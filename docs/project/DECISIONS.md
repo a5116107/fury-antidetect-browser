@@ -63,3 +63,11 @@ was replaced in place with native Windows accessibility; no debug listener was
 opened. A separate installed post-save restart command was also rejected before
 execution and was not retried through another tool. The isolated real-agent
 runtime regression already proved encrypted settings surviving a restart.
+
+## 2026-11-27 — Front-client routing boundary
+
+The global first hop guarantees use of the configured v2rayN listener, not a
+particular v2rayN outbound. Its existing rules still route the exit gateway's
+hostname/IP. A provider that requires an overseas source must have its gateway
+carried by an overseas outbound rather than DIRECT. No rule was changed or
+claimed verified without the actual provider endpoint.

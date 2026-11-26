@@ -199,6 +199,12 @@ proxy**. Select HTTP CONNECT or SOCKS5 and enter the loopback listener of your
 existing v2rayN client. This is an explicit endpoint; Windows/PAC settings are
 not imported automatically and v2rayN/TUN settings are not changed.
 
+Fury makes the first connection to that listener; v2rayN's own routing still
+decides which outbound carries the connection to the dynamic proxy gateway.
+When a provider requires an overseas source IP, that gateway's hostname/IP must
+use an overseas outbound rather than a DIRECT rule. Enabling the Fury front hop
+does not override those rules or prove that provider-specific requirement.
+
 The route is **browser → Fury relay → front proxy → profile exit proxy → site**.
 Import dynamic exit proxies in the usual Proxies screen, then bind them to their
 profiles. A local profile with no exit proxy uses the enabled front hop alone.

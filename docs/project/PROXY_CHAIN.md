@@ -4,7 +4,9 @@
 
 Add a local, global HTTP/SOCKS5 front proxy to Fury. Every profile keeps its own
 existing exit proxy. The path is browser → Fury relay → front proxy → exit proxy
-→ destination. No TUN or changes to v2rayN are required.
+→ destination. This implementation neither requires TUN nor edits v2rayN.
+The front client's existing routing still chooses the outbound to the exit
+gateway; overseas-source requirements need an overseas outbound for that gateway.
 
 The first implementation uses an explicit local proxy endpoint, not automatic
 Windows/PAC discovery. Existing installations retain their previous route while
