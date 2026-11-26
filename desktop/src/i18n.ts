@@ -1,3 +1,4 @@
+import { frontProxyEnglish } from "./locales/front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
@@ -57,6 +58,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 };
 
 const en = {
+  ...frontProxyEnglish,
   // shell
   "app.projects": "Projects",
   "app.newProject": "New project",
@@ -1483,6 +1485,27 @@ export function dictionary(): Record<string, string> {
  *  translation stops the build rather than silently showing an identifier to a
  *  Russian-speaking operator. */
 const ru: Record<Key, string> = {
+  "fp.frontOnly": "Только входной прокси",
+  "fp.frontOnlyHint": "Глобальный входной прокси включён. Без выходного прокси локальный профиль использует только первый узел. Для прямого подключения нужно отключить входной прокси и явно разрешить работу без прокси.",
+  "pxc.frontProxy": "Сбой входного прокси. Проверьте локальный клиент и порт. Прямое подключение не использовалось.",
+  "fp.title": "Глобальный входной прокси",
+  "fp.hint": "Браузер → входной прокси → выходной прокси профиля → сайт. Укажите локальный HTTP/SOCKS5-порт v2rayN; TUN не нужен.",
+  "fp.enable": "Использовать входной прокси на этом компьютере",
+  "fp.protocol": "Протокол входного прокси",
+  "fp.host": "Адрес входного прокси",
+  "fp.port": "Порт входного прокси",
+  "fp.username": "Логин входного прокси (необязательно)",
+  "fp.password": "Пароль входного прокси (необязательно)",
+  "fp.keepPassword": "Оставьте пустым, чтобы сохранить пароль",
+  "fp.clearAuth": "Удалить сохранённые данные авторизации",
+  "fp.scope": "Закройте все профили перед сохранением. Проверки, определение выхода, смена IP и загрузка расширений используют тот же маршрут. При сбое прямого подключения нет. Без выходного прокси локальный профиль использует только входной. Выход WireGuard не поддерживается. При смене адреса введите новые данные авторизации или удалите сохранённые.",
+  "fp.save": "Сохранить входной прокси",
+  "fp.test": "Проверить входной прокси",
+  "fp.working": "Выполняется…",
+  "fp.loading": "Загрузка настроек входного прокси…",
+  "fp.saved": "Сохранено. Новые запуски и проверки используют этот маршрут.",
+  "fp.tested": "Входной прокси доступен: {ip} · {country}. Это проверка первого узла, а не выхода профиля.",
+  "net.code.front_proxy": "Сбой входного прокси. Проверьте локальный клиент и порт; выходной прокси не обходился.",
   "app.projects": "Проекты",
   "app.newProject": "Новый проект",
   "app.newProjectHere": "Новая папка на этой машине",
@@ -2855,6 +2878,27 @@ const ru: Record<Key, string> = {
 
 /** Simplified Chinese. A full record for the same reason as `ru`. */
 const zh: Record<Key, string> = {
+  "fp.frontOnly": "仅走全局前置代理",
+  "fp.frontOnlyHint": "全局前置代理已开启。本地环境未绑定出口代理时，仅以前置作为出口；关闭前置后，仍需明确允许无代理模式才会直连。",
+  "pxc.frontProxy": "前置代理连接失败，请检查本地代理客户端及监听端口。未自动直连。",
+  "fp.title": "全局前置代理",
+  "fp.hint": "浏览器 → 前置代理 → 当前环境的出口代理 → 网站。填写 v2rayN 的本地 HTTP/SOCKS5 入口，无需开启 TUN。",
+  "fp.enable": "在本机启用前置代理",
+  "fp.protocol": "前置代理协议",
+  "fp.host": "前置代理地址",
+  "fp.port": "前置代理端口",
+  "fp.username": "前置代理用户名（可选）",
+  "fp.password": "前置代理密码（可选）",
+  "fp.keepPassword": "留空保留已保存的密码",
+  "fp.clearAuth": "清除已保存的前置代理认证",
+  "fp.scope": "保存前请关闭全部环境。代理检测、出口定位、换 IP 和扩展下载共用这条链路，任一代理失败均不自动直连。本地环境未绑定出口时仅走前置；开启后暂不支持 WireGuard 出口。修改前置地址时请重新填写认证或清除已保存的认证。",
+  "fp.save": "保存前置代理",
+  "fp.test": "测试前置代理",
+  "fp.working": "处理中…",
+  "fp.loading": "正在读取前置代理设置…",
+  "fp.saved": "已保存，后续环境启动和代理检测将使用此链路。",
+  "fp.tested": "前置连通：{ip} · {country}。这是前置节点的出口，不是环境动态代理的最终出口。",
+  "net.code.front_proxy": "前置代理连接失败，请检查本地代理客户端及监听端口；未绕过出口代理。",
   "app.projects": "项目",
   "app.newProject": "新建项目",
   "app.newProjectHere": "在本机新建文件夹",

@@ -318,10 +318,10 @@ mod tests {
         assert!(dock.join("open/A.app").exists());
         assert!(!dock.join("closed").exists());
         assert!(!dock.join("renamed").exists());
-        let mut seen: Vec<String> =
-            seen.into_inner().iter().map(|p| p.strip_prefix(&real).unwrap().display().to_string()).collect();
+        let mut seen: Vec<PathBuf> =
+            seen.into_inner().iter().map(|p| p.strip_prefix(&real).unwrap().to_path_buf()).collect();
         seen.sort();
-        assert_eq!(seen, ["closed/B.app", "renamed/New.app", "renamed/Old.app"]);
+        assert_eq!(seen, ["closed/B.app", "renamed/New.app", "renamed/Old.app"].map(PathBuf::from));
 
         // Nothing there at all is not an error.
         assert_eq!(tidy_in(&root.join("missing"), &[], |_| panic!("nothing to unregister")), 0);

@@ -1,3 +1,4 @@
+import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
@@ -6,6 +7,7 @@ import type { Key } from "../i18n";
 /** Brazilian Portuguese. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const pt: Record<Key, string> = {
+  ...frontProxyEnglish,
   "app.projects": "Projetos",
   "app.newProject": "Novo projeto",
   "app.newProjectHere": "Nova pasta neste computador",

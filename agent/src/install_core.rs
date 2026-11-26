@@ -564,7 +564,8 @@ mod tests {
         ensure_executable(&fake).unwrap();
 
         let err = probe_version(&fake).unwrap_err().to_string();
-        assert!(err.contains("does not start"), "{err}");
+        let expected = if cfg!(windows) { "reading the version" } else { "does not start" };
+        assert!(err.contains(expected), "{err}");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

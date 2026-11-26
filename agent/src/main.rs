@@ -19,6 +19,7 @@ mod cookies;
 mod diagnose;
 mod dock;
 mod core_download;
+mod front_proxy;
 mod logging;
 mod ext;
 mod geoip;
@@ -183,7 +184,7 @@ async fn cmd_relay(args: &[String]) -> anyhow::Result<()> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(0);
 
-    let upstream = parse_upstream(url)?;
+    let upstream = configured_upstream(url).await?;
     tracing::info!(?upstream, "starting relay");
 
     let relay = Relay::new(upstream);
@@ -229,7 +230,7 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
     // the config is derived, not after.
     let relay = match opt("--proxy") {
         Some(url) => {
-            let upstream = parse_upstream(&url)?;
+            let upstream = configured_upstream(&url).await?;
             tracing::info!(?upstream, "starting relay");
             let relay = Relay::new(upstream);
             let start_page = relay.start_url();
@@ -886,6 +887,11 @@ fn cmd_check_fingerprint(args: &[String]) -> anyhow::Result<()> {
 /// Deliberately hand-rolled rather than pulled from a URL crate: proxy strings
 /// in the wild contain characters real URL parsers reject, and silently
 /// mis-parsing one means connecting somewhere unintended.
+async fn configured_upstream(url: &str) -> anyhow::Result<Upstream> {
+    let store = store::Store::open(&paths::db_path()).await?;
+    store.front_proxy().await?.route(parse_upstream(url)?)
+}
+
 pub fn parse_upstream(url: &str) -> anyhow::Result<Upstream> {
     // "No proxy", spelled. A profile that is allowed to open without one still
     // goes through the relay — for the blocklist, the start page and the

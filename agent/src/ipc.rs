@@ -144,6 +144,9 @@ async fn check_failure(upstream: &crate::relay::Upstream, endpoint: &str, e: Opt
         return ("timeout", "The proxy did not answer in time.".into());
     }
     match crate::relay::explain(upstream.clone(), endpoint).await {
+        Some(RelayError::FrontProxy(_)) => {
+            return ("frontProxy", "The front proxy failed; check the local proxy client and listener. No direct fallback was used.".into())
+        }
         Some(RelayError::AuthRejected) => {
             return ("socksAuth", "The proxy refused the login and password.".into())
         }
@@ -251,6 +254,9 @@ impl Drop for Running {
 
 pub struct Agent {
     store: Store,
+    /// Launches hold a read lease until the browser is recorded. A route edit
+    /// takes the write lease and refuses while a browser is still running.
+    route_lock: tokio::sync::RwLock<()>,
     running: Mutex<HashMap<String, Running>>,
     /// Profiles whose launch has begun and whose browser is not in `running`
     /// yet. Checked and taken under the `running` lock, with it, so that two
@@ -410,6 +416,7 @@ impl Agent {
 
         let agent = Arc::new(Self {
             store,
+            route_lock: Default::default(),
             running: Mutex::new(HashMap::new()),
             opening: Default::default(),
             core_download: Default::default(),
@@ -530,6 +537,10 @@ impl Agent {
     /// The core to launch: found, and the Chrome this agent claims to be.
     fn core(&self) -> Option<std::path::PathBuf> {
         crate::core_binary().filter(|exe| crate::core_outdated(exe).is_none())
+    }
+
+    async fn upstream(&self, url: &str) -> anyhow::Result<crate::relay::Upstream> {
+        self.store.front_proxy().await?.route(crate::parse_upstream(url)?)
     }
 
     /// Nothing open and nothing in flight that this process has to finish:
@@ -713,6 +724,36 @@ impl Agent {
             self.exit_when_idle.store(false, std::sync::atomic::Ordering::SeqCst);
         }
         match method {
+            "network.front_proxy.get" => Ok(self.store.front_proxy().await?.view()),
+            "network.front_proxy.set" => {
+                let change: crate::front_proxy::Update = serde_json::from_value(params)
+                    .map_err(|_| anyhow::anyhow!("Invalid front proxy fields"))?;
+                let _route_edit = self.route_lock.write().await;
+                let mut running = self.running.lock().await;
+                for entry in running.values_mut() {
+                    anyhow::ensure!(entry.child.try_wait()?.is_some(), "Close all browser profiles before changing the global front proxy");
+                }
+                let config = self.store.front_proxy().await?.updated(change)?;
+                self.store.save_front_proxy(&config).await?;
+                Ok(config.view())
+            }
+            "network.front_proxy.test" => {
+                let change: crate::front_proxy::Update = serde_json::from_value(params)
+                    .map_err(|_| anyhow::anyhow!("Invalid front proxy fields"))?;
+                let config = self.store.front_proxy().await?.updated(change)?;
+                anyhow::ensure!(config.enabled, "Enable the front proxy before testing it");
+                let route = config.route(crate::relay::Upstream::Direct)?;
+                let checker = crate::geoip::checker(None);
+                let via = crate::relay::via(route.clone(), std::time::Duration::from_secs(15)).await?;
+                let answer = via.client().get(&checker.endpoint).send().await
+                    .map_err(|_| anyhow::anyhow!("Front proxy test failed; no direct fallback was used"))?;
+                let status = answer.status().as_u16();
+                let text = answer.text().await
+                    .map_err(|_| anyhow::anyhow!("Front proxy test response was interrupted"))?;
+                let (body, _) = crate::geoip::exit_ip(status, &text)
+                    .map_err(|_| anyhow::anyhow!("The front proxy did not return a valid exit IP"))?;
+                Ok(json!({ "ok": true, "ip": body.get("ip"), "country": body.get("country") }))
+            }
             // The shell's in-app update stops the agent before it replaces the
             // files: on macOS the bundle is swapped under a running agent,
             // which would go on serving the old code beside the new shell until
@@ -760,6 +801,7 @@ impl Agent {
                 let running = self.running.lock().await;
                 Ok(json!({
                     "version": env!("CARGO_PKG_VERSION"),
+                    "front_proxy_enabled": self.store.front_proxy().await.map(|c| c.enabled).unwrap_or(false),
                     "core": self.core().map(|p| p.display().to_string()),
                     // Installed but the wrong Chrome: what it is and what is
                     // needed, for the shell to say so in its own language.
@@ -1200,7 +1242,8 @@ impl Agent {
                         route
                     };
                     if !fetched.contains_key(&route) {
-                        let got = match crate::webstore::fetch(&ext_id, route.as_deref()).await {
+                        let front = self.store.front_proxy().await?.upstream()?;
+                        let got = match crate::webstore::fetch(&ext_id, route.as_deref(), front).await {
                             Ok(bytes) => match crate::ext::parse(&bytes) {
                                 Ok(parsed) if parsed.id == ext_id => Ok(bytes),
                                 Ok(parsed) => Err(format!("id_mismatch:{}", parsed.id)),
@@ -1451,7 +1494,8 @@ impl Agent {
                     .and_then(|p| u16::try_from(p).ok())
                     .filter(|p| *p > 0)
                     .ok_or_else(|| anyhow::anyhow!("missing parameter \"port\""))?;
-                let kind = crate::relay::sniff_kind(host.trim(), port).await;
+                let front = self.store.front_proxy().await?.upstream()?;
+                let kind = crate::relay::sniff_kind(host.trim(), port, front.as_ref()).await;
                 tracing::info!(kind, "sniffed a pasted proxy's protocol");
                 Ok(json!({ "kind": kind }))
             }
@@ -1475,7 +1519,7 @@ impl Agent {
                 if let Some(proxy) = &stored {
                     url = proxy.url();
                 }
-                let upstream = crate::parse_upstream(&url)?;
+                let upstream = self.upstream(&url).await?;
                 // Parsed first so a malformed proxy string fails here rather
                 // than as an opaque transport error thirty seconds later.
                 tracing::info!(?upstream, "checking proxy");
@@ -1546,6 +1590,7 @@ impl Agent {
                         let suggested = crate::diagnose::speaks_instead(
                             &url,
                             checker_url,
+                            upstream.front().cloned(),
                         )
                         .await;
                         if let Some(kind) = suggested {
@@ -1631,7 +1676,8 @@ impl Agent {
                     .and_then(|v| v.as_str())
                     .map(str::to_string)
                     .or_else(|| stored.as_ref().and_then(|p| p.checker_url.clone()));
-                let report = crate::diagnose::run(&url, checker_owned.as_deref()).await;
+                let front = self.store.front_proxy().await?.upstream()?;
+                let report = crate::diagnose::run(&url, checker_owned.as_deref(), front).await;
                 // Remember a good exit the same way `check` does.
                 if report.ok {
                     if let Some(id) = params.get("id").and_then(|v| v.as_str()) {
@@ -1676,7 +1722,7 @@ impl Agent {
                 // Through a relay of our own, which stops when `_relay` goes at
                 // the end of this arm: reqwest cannot reach a WireGuard peer, and
                 // reads a password holding `#` or `/` as the end of the login.
-                let (route, _relay) = crate::relay::loopback(crate::parse_upstream(&proxy.url())?).await?;
+                let (route, _relay) = crate::relay::loopback(self.upstream(&proxy.url()).await?).await?;
                 let client = reqwest::Client::builder()
                     .proxy(reqwest::Proxy::all(&route)?)
                     .timeout(std::time::Duration::from_secs(30))
@@ -2919,6 +2965,8 @@ impl Agent {
         });
         // Held to the end of this function: by then the browser is in
         // `running`, or the launch failed and the profile is free again.
+        let _route_lease = self.route_lock.read().await;
+        let front_config = self.store.front_proxy().await?;
         let (closed_unseen, _opening) = {
             let mut running = self.running.lock().await;
             let closed_unseen = match running.get_mut(profile_id) {
@@ -2981,7 +3029,7 @@ impl Agent {
         // proxy at all, and a flag arriving inline could otherwise be set by
         // anything that could reach this socket.
         let proxy = profile.proxy.as_ref();
-        if proxy.is_none() && (from_server || !profile.allow_no_proxy) {
+        if proxy.is_none() && (from_server || (!profile.allow_no_proxy && !front_config.enabled)) {
             return Err(Coded {
                 // Two codes for one sentence, because what to do next differs:
                 // a profile of this machine's can be given the permission in
@@ -3030,7 +3078,7 @@ impl Agent {
             );
         }
 
-        let upstream = match proxy {
+        let upstream = front_config.route(match proxy {
             // The persona's OS goes with it: through WireGuard the site's view
             // of this machine's TCP is ours to make, and it has to be the same
             // machine the User-Agent describes (`syn_shape`).
@@ -3040,14 +3088,14 @@ impl Agent {
             // refusal to reach this machine's own services all live there, and
             // a browser pointed straight at the network would have none of them.
             None => {
-                tracing::warn!(
+                if !front_config.enabled { tracing::warn!(
                     profile = %profile.name,
                     "opening with no proxy: this profile is allowed to, and every site it \
                      visits sees this machine's own address"
-                );
+                ); }
                 crate::relay::Upstream::Direct
             }
-        };
+        })?;
         // The profile's lists, unioned. Read at launch rather than held in
         // memory: a list edited between launches should take effect on the
         // next one without anything having to notice it changed.
@@ -3068,7 +3116,7 @@ impl Agent {
         };
         // Kept for the exit lookup below, which has to leave the same way —
         // through WireGuard, the very same tunnel (`wg_stack::Shared`).
-        let exit_upstream = proxy.map(|_| upstream.clone());
+        let exit_upstream = (proxy.is_some() || front_config.enabled).then(|| upstream.clone());
         let relay = crate::relay::Relay::new(upstream).blocking(blocked);
         let start_page = relay.start_url();
         let (relay_port, relay_task) = relay.serve(0).await?;
@@ -4068,7 +4116,20 @@ mod exit_check_tests {
         // SAFETY: the mutex above is what makes this single-threaded.
         unsafe { std::env::set_var("FURY_HOME", &home) };
         let agent = super::Agent::new().await.expect("an agent in a scratch home");
-        let child = std::process::Command::new("sleep").arg("1").spawn().unwrap();
+        let mut sleeper = if cfg!(windows) {
+            let mut cmd = std::process::Command::new("ping.exe");
+            cmd.args(["-n", "2", "127.0.0.1"]);
+            cmd
+        } else {
+            let mut cmd = std::process::Command::new("sleep");
+            cmd.arg("1");
+            cmd
+        };
+        #[cfg(windows)] {
+            use std::os::windows::process::CommandExt;
+            sleeper.creation_flags(0x08000000);
+        }
+        let child = sleeper.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
         agent.running.lock().await.insert(
             "p1".into(),
             super::Running {
@@ -4227,7 +4288,7 @@ mod double_launch_tests {
         unsafe {
             std::env::set_var("FURY_HOME", &home);
             // Exists and is never run: the launch is stopped long before.
-            std::env::set_var("FURY_CORE", "/usr/bin/true");
+            std::env::set_var("FURY_CORE", std::env::current_exe().unwrap());
         }
         let agent = super::Agent::new().await.expect("an agent in a scratch home");
 

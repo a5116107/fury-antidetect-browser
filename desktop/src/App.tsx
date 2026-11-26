@@ -1837,6 +1837,7 @@ export function App() {
             ) : (
               <ProfileTable
                 profiles={shared}
+                frontProxyEnabled={shell.front_proxy_enabled}
                 showProject
                 selected={new Set()}
                 onToggle={() => {}}
@@ -1857,6 +1858,7 @@ export function App() {
           <div className="tableWrap">
             <ProfileTable
               profiles={shown}
+              frontProxyEnabled={shell.front_proxy_enabled}
               showProject={active === null}
               selected={selected}
               onToggle={toggle}
@@ -1958,6 +1960,7 @@ export function App() {
 
         {editing !== undefined && (
           <ProfileDialog
+            frontProxyEnabled={shell.front_proxy_enabled}
             projectId={active?.id ?? null}
             teamProjects={projects.filter((p) => p.origin === "team")}
             editing={editing}

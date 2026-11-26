@@ -271,6 +271,11 @@ impl Store {
                 deleted_at  TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS agent_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS proxies (
                 id            TEXT PRIMARY KEY,
                 name          TEXT NOT NULL,
@@ -774,6 +779,27 @@ impl Store {
     /// values the first could not open.
     pub fn vault(&self) -> &crate::vault::Vault {
         &self.vault
+    }
+
+    pub async fn front_proxy(&self) -> anyhow::Result<crate::front_proxy::Config> {
+        let value: Option<String> = sqlx::query_scalar("SELECT value FROM agent_settings WHERE key = 'front_proxy'")
+            .fetch_optional(&self.pool).await?;
+        let Some(value) = value else { return Ok(Default::default()) };
+        anyhow::ensure!(self.vault.opens(&value), "Unlock the local vault to read the front proxy; no direct fallback was used");
+        let config: crate::front_proxy::Config = serde_json::from_str(&self.vault.open_value(&value))
+            .map_err(|_| anyhow::anyhow!("The saved front proxy configuration is unreadable; no direct fallback was used"))?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub async fn save_front_proxy(&self, config: &crate::front_proxy::Config) -> anyhow::Result<()> {
+        config.validate()?;
+        let plain = serde_json::to_string(config)?;
+        let sealed = self.vault.seal(&plain);
+        anyhow::ensure!(!config.has_credentials() || sealed != plain, "The local vault must be available before saving front proxy credentials");
+        sqlx::query("INSERT INTO agent_settings (key, value) VALUES ('front_proxy', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+            .bind(sealed).execute(&self.pool).await?;
+        Ok(())
     }
 
     /// The vault itself, for the one caller that outlives the borrow: priming
@@ -1348,6 +1374,31 @@ mod tests {
         let dir = crate::tmp::TempDir::new("test");
         let store = Store::open_for_tests(&dir.join("t.db")).await.unwrap();
         TestStore { store, _dir: dir }
+    }
+
+    #[tokio::test]
+    async fn front_proxy_storage_encrypts_credentials_and_reloads_without_exposing_the_password() {
+        let s = store().await;
+        assert!(!s.front_proxy().await.unwrap().enabled);
+        let config = crate::front_proxy::Config {
+            enabled: true,
+            username: "FRONT_USER_SECRET".into(),
+            password: "FRONT_PASSWORD_SECRET".into(),
+            ..Default::default()
+        };
+        s.save_front_proxy(&config).await.unwrap();
+        let saved: String = sqlx::query_scalar("SELECT value FROM agent_settings WHERE key = 'front_proxy'")
+            .fetch_one(&s.pool).await.unwrap();
+        assert!(saved.starts_with("fury:v1:"));
+        assert!(!saved.contains("SECRET"));
+        let loaded = s.front_proxy().await.unwrap();
+        assert_eq!(loaded.password, config.password);
+        assert!(loaded.enabled);
+        assert!(loaded.view().get("password").is_none());
+        let locked = Store { pool: s.pool.clone(), vault: std::sync::Arc::new(crate::vault::Vault::for_tests_without_key()) };
+        assert!(locked.front_proxy().await.is_err(), "locked credentials must not become a direct route");
+        assert!(locked.save_front_proxy(&config).await.is_err(), "never save credentials as plain text");
+        assert_eq!(s.front_proxy().await.unwrap().password, config.password);
     }
 
     fn blank(project: &str, name: &str) -> Profile {

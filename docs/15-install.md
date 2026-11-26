@@ -192,6 +192,63 @@ download, because it cannot be redistributed. The agent stages it out of the
 Chrome already installed on the machine; a machine with no Chrome gets a
 working browser without DRM, and a site that checks for it will notice.
 
+## Local build: global front proxy
+
+This local source includes a front proxy in **Settings → General → Global front
+proxy**. Select HTTP CONNECT or SOCKS5 and enter the loopback listener of your
+existing v2rayN client. This is an explicit endpoint; Windows/PAC settings are
+not imported automatically and v2rayN/TUN settings are not changed.
+
+The route is **browser → Fury relay → front proxy → profile exit proxy → site**.
+Import dynamic exit proxies in the usual Proxies screen, then bind them to their
+profiles. A local profile with no exit proxy uses the enabled front hop alone.
+Disable the front hop to restore the previous route; direct access still needs
+the profile's explicit no-proxy permission. Team profiles retain their existing
+requirement for an exit proxy.
+
+The front-proxy test reports the first hop's IP. Proxy checks and profile exit
+lookups report the final exit's IP. Protocol detection, detailed diagnosis,
+rotation links and Web Store downloads use that same chain. Front and exit
+failures do not fall back to direct or skip the exit. WireGuard exits are
+explicitly rejected while this TCP front hop is enabled.
+
+Close all profiles before saving route changes. A blank password preserves the
+saved password; changing the endpoint requires replacing credentials or selecting
+**Clear saved front proxy authentication**. Credentials are encrypted through the
+existing machine vault in the local `agent_settings` table and never sent to the
+team server. Credentials are not saved if the vault is unavailable. The new
+optional table is ignored by older binaries; no existing profiles are migrated.
+
+Keep this source when updating: installing an official Fury release replaces the
+custom client/agent and removes this feature. The original 0.7.2 installer remains
+in `dist-win/` for rollback. Back up the local database before replacing binaries;
+profile data and the browser core do not need to be replaced for this change.
+
+Runtime regression using local fixtures and a real installed core on Windows:
+
+```powershell
+python tools/verify-front-proxy.py --agent target/release/fury-agent.exe --core "$env:APPDATA\Fury\core.bundle\Fury\chrome.exe"
+```
+
+The installed Chinese-language settings can also be exercised with Windows
+accessibility, without opening a browser debugging port:
+
+```powershell
+$furyPid = (Get-Process fury-desktop | Select-Object -First 1).Id
+./tools/verify-front-proxy-ui.ps1 -FuryProcessId $furyPid -FrontPort 10808
+```
+
+This saves the explicit loopback endpoint, enables it, checks the settings at
+the native agent boundary, and turns off official-release update checks. It also
+checks validation, reopening settings, accessible labels and minimum width.
+For the current local installation, `ipinfo.io/json` answered HTTP 429 while an
+explicit alternate IP checker worked through the installed agent's saved front
+hop. A checker quota error is separate from proxy reachability. The verifier's
+`-ExpectCheckerRejection` switch tests that error presentation only after the
+response has been independently confirmed; it does not count it as a successful
+front-hop IP test or change the default checker. A real dynamic provider's
+overseas-source requirement still needs that provider's endpoint and credentials.
+
 ## Linux
 
 Not a target. This is a decision rather than a gap, and it is worth stating

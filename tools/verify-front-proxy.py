@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Windows runtime regression with local proxies, an isolated agent and real core.
+
+python tools/verify-front-proxy.py --agent PATH --core PATH
+No provider account, external website, TUN or change to the user's Fury data.
+"""
+
+import argparse
+import base64
+import contextlib
+import hashlib
+import http.server
+import json
+import os
+from pathlib import Path
+import select
+import socket
+import socketserver
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+
+
+class Server(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+    block_on_close = False
+
+
+@contextlib.contextmanager
+def serve(server):
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+
+
+def origin(ip):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.startswith("/browse"):
+                body = b"<title>Fury two-hop verified</title><h1>Local proxy chain verified</h1>"
+                content_type = "text/html"
+            else:
+                body = json.dumps({"ip": ip, "country": "US", "timezone": "Etc/UTC"}).encode()
+                content_type = "application/json"
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    return Server(("127.0.0.1", 0), Handler)
+
+
+def proxy(user, password, routes):
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            client = self.request
+            client.settimeout(3)
+            head = bytearray()
+            try:
+                while not head.endswith(b"\r\n\r\n") and len(head) < 16384:
+                    part = client.recv(1)
+                    if not part:
+                        return
+                    head.extend(part)
+                text = head.decode("ascii")
+                expected = base64.b64encode(f"{user}:{password}".encode()).decode()
+                headers = {key.lower(): value.strip() for key, value in
+                           (line.split(":", 1) for line in text.splitlines()[1:] if ":" in line)}
+                if headers.get("proxy-authorization") != f"Basic {expected}":
+                    client.sendall(b"HTTP/1.1 407 Authentication Required\r\n\r\n")
+                    return
+                method, target, _ = text.splitlines()[0].split()
+                if method != "CONNECT" or target not in routes:
+                    client.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+                    return
+                self.server.targets.append(target)
+                with socket.create_connection(routes[target], timeout=3) as remote:
+                    client.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                    client.settimeout(None)
+                    remote.settimeout(None)
+                    while True:
+                        readable, _, _ = select.select([client, remote], [], [], 15)
+                        if not readable:
+                            return
+                        for source in readable:
+                            data = source.recv(65536)
+                            other = remote if source is client else client
+                            if not data:
+                                with contextlib.suppress(OSError):
+                                    other.shutdown(socket.SHUT_WR)
+                                return
+                            other.sendall(data)
+            except (OSError, UnicodeError, ValueError):
+                return
+
+    server = Server(("127.0.0.1", 0), Handler)
+    server.targets = []
+    return server
+
+
+class Agent:
+    def __init__(self, executable, core, home):
+        self.env = os.environ.copy()
+        self.env.update(FURY_HOME=str(home), FURY_CORE=str(core), FURY_IP_CHECK="http://check.invalid/json")
+        tag = hashlib.sha256(str(home).encode("utf-8")).hexdigest()[:8]
+        self.pipe = "\\\\.\\pipe\\fury-" + tag
+        self.executable = executable
+        self.home = home
+        self.process = None
+        self.log = None
+
+    def start(self):
+        self.log = open(self.home / "runtime.log", "ab")
+        self.process = subprocess.Popen([str(self.executable), "serve"], env=self.env,
+                                        stdout=self.log, stderr=self.log,
+                                        creationflags=subprocess.CREATE_NO_WINDOW)
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            if self.process.poll() is not None:
+                raise AssertionError("Isolated agent exited before readiness")
+            try:
+                self.call("status")
+                return
+            except OSError:
+                time.sleep(0.1)
+        raise AssertionError("Isolated agent did not become ready")
+
+    def call(self, method, params=None, error=False):
+        with open(self.pipe, "r+b", buffering=0) as stream:
+            stream.write((json.dumps({"id": 1, "method": method, "params": params or {}}) + "\n").encode())
+            raw = bytearray()
+            while not raw.endswith(b"\n"):
+                part = stream.read(1)
+                if not part:
+                    raise AssertionError("Agent closed the IPC response")
+                raw.extend(part)
+            result = json.loads(raw)
+        if error:
+            assert result.get("err"), "Expected a rejected operation"
+            return result["err"]
+        assert "ok" in result, result.get("err", "No IPC result")
+        return result["ok"]
+
+    def stop(self):
+        if self.process and self.process.poll() is None:
+            with contextlib.suppress(Exception):
+                self.call("agent.shutdown")
+            try:
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.process.terminate()
+                self.process.wait(timeout=5)
+        if self.log:
+            self.log.close()
+            self.log = None
+
+
+def run(args):
+    assert os.name == "nt", "This runtime check exercises the Windows named-pipe boundary"
+    with tempfile.TemporaryDirectory(prefix="fury-front-proxy-") as name, contextlib.ExitStack() as stack:
+        home = Path(name)
+        a = stack.enter_context(serve(origin("198.51.100.24")))
+        b = stack.enter_context(serve(origin("203.0.113.42")))
+        exit_proxy = stack.enter_context(serve(proxy("exit-user", "exit-password", {"check.invalid:80": b.server_address})))
+        exit_name = f"exit.invalid:{exit_proxy.server_address[1]}"
+        front = stack.enter_context(serve(proxy("front-user", "front-password", {exit_name: exit_proxy.server_address, "check.invalid:80": a.server_address})))
+        agent = Agent(args.agent.resolve(), args.core.resolve(), home)
+        profile_id = None
+        try:
+            agent.start()
+            assert not agent.call("network.front_proxy.get")["enabled"]
+            config = {"enabled": True, "kind": "http", "host": "127.0.0.1", "port": front.server_address[1],
+                      "username": "front-user", "password": "front-password", "clear_auth": False}
+            saved = agent.call("network.front_proxy.set", config)
+            assert saved["enabled"] and saved["has_password"] and "password" not in saved
+            with contextlib.closing(sqlite3.connect(home / "fury.db")) as db:
+                cipher = db.execute("SELECT value FROM agent_settings WHERE key='front_proxy'").fetchone()[0]
+                assert cipher.startswith("fury:v1:") and "front-password" not in cipher
+            agent.stop()
+            agent.start()
+            assert agent.call("network.front_proxy.get")["enabled"]
+            print("PASS encrypted settings survive an independent agent restart; password is redacted")
+
+            front_test = agent.call("network.front_proxy.test", config)
+            assert front_test["ip"] == "198.51.100.24"
+            exit_url = f"http://exit-user:exit-password@{exit_name}"
+            checked = agent.call("proxies.check", {"url": exit_url})
+            assert checked["ok"] and checked["ip"] == "203.0.113.42"
+            assert exit_name in front.targets and "check.invalid:80" in exit_proxy.targets
+            sniffed = agent.call("proxies.sniff", {"host": "exit.invalid", "port": exit_proxy.server_address[1]})
+            assert sniffed["kind"] == "http"
+            diagnosis = agent.call("proxies.diagnose", {"url": exit_url})
+            assert diagnosis["ok"] and diagnosis["exit"]["ip"] == "203.0.113.42"
+            print("PASS front-only and two-hop checks report different final exits; exit DNS is remote")
+
+            invalid = {**config, "port": 0}
+            agent.call("network.front_proxy.set", invalid, error=True)
+            assert agent.call("network.front_proxy.get")["port"] == config["port"]
+            before = len(exit_proxy.targets)
+            agent.call("network.front_proxy.set", {**config, "password": "wrong-front-password"})
+            failed = agent.call("proxies.check", {"url": exit_url})
+            assert not failed["ok"] and len(exit_proxy.targets) == before
+            agent.call("network.front_proxy.set", config)
+            print("PASS invalid settings are atomic and front authentication failure never contacts the exit")
+
+            proxy_id = agent.call("proxies.upsert", {
+                "id": "", "name": "Local exit fixture", "kind": "http", "host": "exit.invalid",
+                "port": exit_proxy.server_address[1], "username": "exit-user", "password": "exit-password",
+                "last_country": None, "last_ip": None, "last_timezone": None, "last_location": None,
+                "rotate_url": "http://check.invalid/rotate", "checker_url": None,
+            })["id"]
+            before = len(exit_proxy.targets)
+            assert agent.call("proxies.rotate", {"id": proxy_id})["ok"]
+            assert len(exit_proxy.targets) > before
+            print("PASS import protocol detection, diagnosis and rotation all use the same two-hop route")
+            persona = next(p for p in agent.call("personas.list") if p["os"].startswith("Windows "))
+            profile_id = agent.call("profiles.upsert", {
+                "id": "", "project_id": None, "name": "Local chain regression", "notes": "", "tags": [],
+                "status": "", "persona_id": persona["id"], "fp_seed": 17, "proxy": None, "proxy_id": proxy_id,
+                "timezone": "Etc/UTC", "languages": None, "overrides": {},
+                "start_urls": ["http://check.invalid/browse"], "allow_no_proxy": False, "last_opened_at": None,
+            })["id"]
+            started = agent.call("profile.launch", {"id": profile_id, "cdp": True, "background": True})
+            assert started.get("ws_endpoint"), "Browser launch did not return a CDP endpoint"
+            agent.call("network.front_proxy.set", {**config, "enabled": False}, error=True)
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                page = agent.call("page.read", {"id": profile_id})
+                if "Fury two-hop verified" in json.dumps(page):
+                    break
+                time.sleep(0.2)
+            else:
+                raise AssertionError("The real browser did not load through both proxies")
+            agent.call("profile.stop", {"id": profile_id})
+            profile_id = None
+            agent.call("network.front_proxy.set", {**config, "enabled": False})
+            assert not agent.call("network.front_proxy.get")["enabled"]
+            print("PASS real Chromium page loads through both hops; route changes are blocked until the browser closes")
+            print("FRONT_PROXY_RUNTIME: PASS (isolated local fixtures only)")
+        finally:
+            if profile_id:
+                with contextlib.suppress(Exception):
+                    agent.call("profile.stop", {"id": profile_id})
+            agent.stop()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--agent", type=Path, required=True)
+    parser.add_argument("--core", type=Path, required=True)
+    run(parser.parse_args())

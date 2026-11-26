@@ -80,12 +80,12 @@ fn step(name: &'static str, ok: bool, started: Option<Instant>, detail: String, 
 }
 
 /// Runs every step it can and stops at the first that fails.
-pub async fn run(url: &str, checker_url: Option<&str>) -> Report {
+pub async fn run(url: &str, checker_url: Option<&str>, front: Option<Upstream>) -> Report {
     let mut steps = Vec::new();
     let mut notes = Vec::new();
 
     // 1. parse
-    let upstream = match crate::parse_upstream(url) {
+    let upstream = match crate::parse_upstream(url).and_then(|u| u.with_front(front)) {
         Ok(u) => {
             steps.push(step("parse", true, None, describe(&u), None));
             u
@@ -118,10 +118,13 @@ pub async fn run(url: &str, checker_url: Option<&str>) -> Report {
     // 2. reach
     if let Some((host, port)) = host_port(&upstream) {
         let started = Instant::now();
-        match tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect((host, port))).await {
+        match tokio::time::timeout(Duration::from_secs(20), Relay::new(upstream.clone()).reach_proxy()).await {
             Ok(Ok(_)) => steps.push(step("reach", true, Some(started), format!("{host}:{port} answers"), None)),
             Ok(Err(e)) => {
-                let (code, detail) = classify_io(&e, host, port);
+                let (code, detail) = match &e {
+                    RelayError::UpstreamUnreachable(io) => classify_io(io, host, port),
+                    _ => classify_relay(&e, host),
+                };
                 steps.push(step("reach", false, Some(started), detail, Some(code)));
                 return Report { ok: false, steps, exit: Exit::default(), notes };
             }
@@ -130,7 +133,7 @@ pub async fn run(url: &str, checker_url: Option<&str>) -> Report {
                     "reach",
                     false,
                     Some(started),
-                    format!("nothing answered on {host}:{port} within 8 s"),
+                    format!("the configured route to {host}:{port} did not answer within 20 s"),
                     Some("timeout"),
                 ));
                 return Report { ok: false, steps, exit: Exit::default(), notes };
@@ -144,18 +147,14 @@ pub async fn run(url: &str, checker_url: Option<&str>) -> Report {
     }
 
     // 3. tunnel — through the relay's own dial, to the checker's host.
-    let endpoint = checker_endpoint(checker_url);
-    let target_host = reqwest::Url::parse(&endpoint)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_else(|| "ipinfo.io".to_string());
+    let (target_host, target_port) = checker_target(checker_url);
     {
         let started = Instant::now();
         let relay = Relay::new(upstream.clone());
-        match tokio::time::timeout(Duration::from_secs(20), relay.dial(&target_host, 443)).await {
-            Ok(Ok(_)) => steps.push(step("tunnel", true, Some(started), format!("CONNECT {target_host}:443 accepted"), None)),
+        match tokio::time::timeout(Duration::from_secs(20), relay.dial(&target_host, target_port)).await {
+            Ok(Ok(_)) => steps.push(step("tunnel", true, Some(started), format!("CONNECT {target_host}:{target_port} accepted"), None)),
             Ok(Err(e)) => {
-                let (code, detail) = classify_relay(&e, &target_host);
+                let (code, detail) = classify_relay(&e, &format!("{target_host}:{target_port}"));
                 steps.push(step("tunnel", false, Some(started), detail, Some(code)));
                 return Report { ok: false, steps, exit: Exit::default(), notes };
             }
@@ -228,7 +227,7 @@ pub async fn run(url: &str, checker_url: Option<&str>) -> Report {
 /// means TLS to the proxy (issue 37), and many proxies sold as "HTTPS" are
 /// plain HTTP with CONNECT: until then they worked only because `https://` was
 /// dialled as `http://`, and the button is how such a saved proxy gets fixed.
-pub async fn speaks_instead(url: &str, checker_url: Option<&str>) -> Option<&'static str> {
+pub async fn speaks_instead(url: &str, checker_url: Option<&str>, front: Option<Upstream>) -> Option<&'static str> {
     let (scheme, rest) = url.split_once("://")?;
     let candidates: &[&'static str] = match scheme {
         "socks5" | "socks5h" => &["http"],
@@ -236,16 +235,12 @@ pub async fn speaks_instead(url: &str, checker_url: Option<&str>) -> Option<&'st
         "https" => &["http", "socks5"],
         _ => return None,
     };
-    let endpoint = checker_endpoint(checker_url);
-    let target = reqwest::Url::parse(&endpoint)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_else(|| "ipinfo.io".to_string());
+    let (target, target_port) = checker_target(checker_url);
 
     for &candidate in candidates {
-        let Ok(upstream) = crate::parse_upstream(&format!("{candidate}://{rest}")) else { continue };
+        let Ok(upstream) = crate::parse_upstream(&format!("{candidate}://{rest}")).and_then(|u| u.with_front(front.clone())) else { continue };
         if let Ok(Ok(_)) =
-            tokio::time::timeout(Duration::from_secs(20), Relay::new(upstream).dial(&target, 443)).await
+            tokio::time::timeout(Duration::from_secs(20), Relay::new(upstream).dial(&target, target_port)).await
         {
             return Some(candidate);
         }
@@ -257,6 +252,7 @@ pub async fn speaks_instead(url: &str, checker_url: Option<&str>) -> Option<&'st
 
 fn describe(u: &Upstream) -> String {
     match u {
+        Upstream::Chained { front, exit } => format!("front: {} → exit: {}", describe(front), describe(exit)),
         Upstream::Http { host, port, auth, tls } => {
             let kind = if *tls { "https" } else { "http" };
             format!("{kind} proxy {host}:{port}{}", if auth.is_some() { ", with credentials" } else { ", no credentials" })
@@ -270,10 +266,7 @@ fn describe(u: &Upstream) -> String {
 }
 
 fn host_port(u: &Upstream) -> Option<(&str, u16)> {
-    match u {
-        Upstream::Http { host, port, .. } | Upstream::Socks5 { host, port, .. } => Some((host.as_str(), *port)),
-        Upstream::WireGuard(..) | Upstream::Direct => None,
-    }
+    u.host_port()
 }
 
 fn checker_endpoint(checker_url: Option<&str>) -> String {
@@ -282,6 +275,12 @@ fn checker_endpoint(checker_url: Option<&str>) -> String {
         .filter(|s| !s.trim().is_empty())
         .or_else(|| std::env::var("FURY_IP_CHECK").ok())
         .unwrap_or_else(|| "https://ipinfo.io/json".to_string())
+}
+
+fn checker_target(checker_url: Option<&str>) -> (String, u16) {
+    reqwest::Url::parse(&checker_endpoint(checker_url)).ok()
+        .and_then(|url| Some((url.host_str()?.to_string(), url.port_or_known_default()?)))
+        .unwrap_or_else(|| ("ipinfo.io".into(), 443))
 }
 
 fn classify_io(e: &std::io::Error, host: &str, port: u16) -> (&'static str, String) {
@@ -299,6 +298,7 @@ fn classify_io(e: &std::io::Error, host: &str, port: u16) -> (&'static str, Stri
 
 fn classify_relay(e: &RelayError, target: &str) -> (&'static str, String) {
     match e {
+        RelayError::FrontProxy(_) => ("front_proxy", e.to_string()),
         RelayError::AuthRejected => ("auth", "the proxy refused the username or password".to_string()),
         RelayError::NoLoginAccepted => (
             "auth",
@@ -306,7 +306,7 @@ fn classify_relay(e: &RelayError, target: &str) -> (&'static str, String) {
         ),
         RelayError::ConnectRejected { reason, .. } => (
             "connect_rejected",
-            format!("the proxy accepted us but would not open {target}:443 — {reason}. Usually an exhausted plan, a blocked destination, or a proxy that only allows certain ports"),
+            format!("the proxy accepted us but would not open {target} — {reason}. Usually an exhausted plan, a blocked destination, or a proxy that only allows certain ports"),
         ),
         RelayError::UpstreamUnreachable(io) => ("unreachable", format!("the proxy stopped answering: {io}")),
         // Its own code: the generic protocol sentence talks about http:// and
@@ -415,7 +415,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_string_that_is_not_a_proxy_stops_at_parse() {
-        let r = run("not a proxy", None).await;
+        let r = run("not a proxy", None, None).await;
         assert!(!r.ok);
         assert_eq!(r.steps.len(), 1);
         assert_eq!(r.steps[0].code, Some("not_a_proxy"));
@@ -427,7 +427,7 @@ mod tests {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         drop(l);
-        let r = run(&format!("http://127.0.0.1:{port}"), None).await;
+        let r = run(&format!("http://127.0.0.1:{port}"), None, None).await;
         assert!(!r.ok);
         let reach = r.steps.iter().find(|s| s.step == "reach").expect("reach ran");
         assert_eq!(reach.code, Some("refused"), "{reach:?}");
@@ -452,7 +452,7 @@ mod tests {
                 .await;
             }
         });
-        let r = run(&format!("http://user:wrong@127.0.0.1:{port}"), None).await;
+        let r = run(&format!("http://user:wrong@127.0.0.1:{port}"), None, None).await;
         assert!(!r.ok);
         assert!(r.steps.iter().find(|s| s.step == "reach").unwrap().ok);
         let tunnel = r.steps.iter().find(|s| s.step == "tunnel").expect("tunnel ran");

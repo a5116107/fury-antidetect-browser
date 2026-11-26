@@ -45,12 +45,11 @@ pub struct Credentials {
 /// the session, gets copied into bug reports, and is read by anything that
 /// ships logs anywhere.
 ///
-/// The username stays: telling two accounts on one provider apart is the reason
-/// to look at this at all.
+/// Neither credential belongs in a log; saved proxy ids distinguish accounts.
 impl std::fmt::Debug for Credentials {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Credentials")
-            .field("username", &self.username)
+            .field("username", &"…")
             .field("password", &"…")
             .finish()
     }
@@ -58,6 +57,9 @@ impl std::fmt::Debug for Credentials {
 
 #[derive(Debug, Clone)]
 pub enum Upstream {
+    /// The front hop carries the connection to the exit; destination
+    /// handshakes and credentials still belong to the exit proxy.
+    Chained { front: Box<Upstream>, exit: Box<Upstream> },
     /// An HTTP proxy, spoken to with CONNECT.
     ///
     /// `tls` is an `https://` address: the CONNECT goes inside a TLS session
@@ -133,6 +135,8 @@ const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8)
 
 #[derive(Debug, thiserror::Error)]
 pub enum RelayError {
+    #[error("front proxy failed: {0}")]
+    FrontProxy(#[source] Box<RelayError>),
     #[error("upstream unreachable: {0}")]
     UpstreamUnreachable(#[source] io::Error),
     #[error("upstream refused authentication")]
@@ -171,6 +175,7 @@ pub enum RelayError {
 
 pub struct Relay {
     upstream: Upstream,
+    front: Option<Upstream>,
     /// Hosts this profile refuses to talk to. Empty for most profiles, and
     /// then it costs one `is_empty` per connection.
     blocked: std::sync::Arc<crate::blocklist::Blocklist>,
@@ -185,12 +190,16 @@ pub struct Relay {
 
 impl Relay {
     pub fn new(upstream: Upstream) -> Self {
+        let (upstream, front) = match upstream {
+            Upstream::Chained { front, exit } => (*exit, Some(*front)),
+            other => (other, None),
+        };
         // Sixteen random bytes as hex. A page can enumerate paths on a host it
         // can name; it cannot enumerate 128 bits.
         let token: String = (0..16)
             .map(|_| format!("{:02x}", rand::random::<u8>()))
             .collect();
-        Self { upstream, blocked: Default::default(), token, port: Default::default(), allow_local: false }
+        Self { upstream, front, blocked: Default::default(), token, port: Default::default(), allow_local: false }
     }
 
     /// For a check, not a profile: an IP checker the operator runs on their
@@ -239,6 +248,7 @@ impl Relay {
     /// anywhere near that.
     fn upstream_label(&self) -> String {
         let (host, port, scheme) = match &self.upstream {
+            Upstream::Chained { .. } => return "invalid nested proxy chain".to_string(),
             Upstream::Http { host, port, tls, .. } => (host, port, if *tls { "https" } else { "http" }),
             Upstream::Socks5 { host, port, .. } => (host, port, "socks5"),
             // The peer's address is in the config the operator pasted and is
@@ -442,14 +452,18 @@ impl Relay {
     /// `pub(crate)` for `diagnose`, which wants to fail exactly where a
     /// profile would fail, for the same reason.
     pub(crate) async fn dial(&self, host: &str, port: u16) -> Result<Conn, RelayError> {
+        if self.front.is_some() && !matches!(&self.upstream, Upstream::Http { .. } | Upstream::Socks5 { .. }) {
+            return Err(RelayError::BadRequest);
+        }
         match &self.upstream {
+            Upstream::Chained { .. } => Err(RelayError::BadRequest),
             Upstream::Http {
                 host: phost,
                 port: pport,
                 auth,
                 tls: true,
             } => {
-                let s = connect_upstream(phost, *pport).await?;
+                let s = connect_via_front(phost, *pport, self.front.as_ref()).await?;
                 let mut s = handshake("HTTPS", tls_to_proxy(s, phost)).await?;
                 handshake(
                     "HTTP",
@@ -464,7 +478,7 @@ impl Relay {
                 auth,
                 tls: false,
             } => {
-                let mut s = connect_upstream(phost, *pport).await?;
+                let mut s = connect_via_front(phost, *pport, self.front.as_ref()).await?;
                 handshake(
                     "HTTP",
                     http_connect(&mut s, host, port, auth.as_ref()),
@@ -477,7 +491,7 @@ impl Relay {
                 port: pport,
                 auth,
             } => {
-                let mut s = connect_upstream(phost, *pport).await?;
+                let mut s = connect_via_front(phost, *pport, self.front.as_ref()).await?;
                 handshake(
                     "SOCKS5",
                     socks5_connect(&mut s, host, port, auth.as_ref()),
@@ -542,14 +556,56 @@ impl Relay {
             }
         }
     }
+
+    /// Reach the exit gateway by the very same path used by `dial`.
+    pub(crate) async fn reach_proxy(&self) -> Result<(), RelayError> {
+        if let Some((host, port)) = self.upstream.host_port() {
+            connect_via_front(host, port, self.front.as_ref()).await?;
+        }
+        Ok(())
+    }
 }
 
 impl Upstream {
+    pub fn host_port(&self) -> Option<(&str, u16)> {
+        match self {
+            Self::Http { host, port, .. } | Self::Socks5 { host, port, .. } => Some((host, *port)),
+            Self::Chained { exit, .. } => exit.host_port(),
+            Self::Direct | Self::WireGuard(..) => None,
+        }
+    }
+
+    pub fn front(&self) -> Option<&Upstream> {
+        match self { Self::Chained { front, .. } => Some(front), _ => None }
+    }
+
+    pub fn with_front(self, front: Option<Upstream>) -> anyhow::Result<Self> {
+        let Some(front) = front else { return Ok(self) };
+        anyhow::ensure!(
+            matches!(&front, Self::Http { tls: false, .. } | Self::Socks5 { .. }),
+            "The front proxy must use HTTP or SOCKS5"
+        );
+        anyhow::ensure!(
+            !matches!(&self, Self::WireGuard(..) | Self::Chained { .. }),
+            "WireGuard and nested exits do not support the configured TCP front proxy"
+        );
+        if matches!(&self, Self::Direct) {
+            return Ok(front);
+        }
+        if let (Some((a, ap)), Some((b, bp))) = (front.host_port(), self.host_port()) {
+            anyhow::ensure!(ap != bp || !a.eq_ignore_ascii_case(b), "Front and exit proxy endpoints must differ");
+        }
+        Ok(Self::Chained { front: Box::new(front), exit: Box::new(self) })
+    }
     /// The persona this upstream carries, for the one kind where the machine's
     /// TCP is ours to shape. Through a proxy the site's TCP peer is the proxy
     /// server, so there is nothing to say and this changes nothing.
     pub fn for_os(self, os: crate::syn_shape::Os) -> Upstream {
         match self {
+            Upstream::Chained { front, exit } => Upstream::Chained {
+                front,
+                exit: Box::new(exit.for_os(os)),
+            },
             Upstream::WireGuard(shared, _) => Upstream::WireGuard(shared, os),
             other => other,
         }
@@ -589,6 +645,7 @@ impl Drop for Via {
 pub async fn via(upstream: Upstream, timeout: std::time::Duration) -> anyhow::Result<Via> {
     let (port, task) = Relay::new(upstream).reaching_local().serve(0).await?;
     let client = reqwest::Client::builder()
+        .no_proxy()
         .proxy(reqwest::Proxy::all(format!("http://127.0.0.1:{port}"))?)
         .timeout(timeout)
         .build()?;
@@ -648,6 +705,25 @@ fn hung_up(e: &io::Error) -> bool {
 /// variant of its own, because `diagnose::classify_io` already turns that kind
 /// into the sentence an operator needs and a second spelling of the same fact
 /// would be a second place to keep in step.
+async fn connect_via_front(host: &str, port: u16, front: Option<&Upstream>) -> Result<TcpStream, RelayError> {
+    let Some(front) = front else { return connect_upstream(host, port).await };
+    let attempt = async {
+        let (front_host, front_port) = front.host_port().ok_or(RelayError::BadRequest)?;
+        let mut stream = connect_upstream(front_host, front_port).await?;
+        match front {
+            Upstream::Http { auth, tls: false, .. } => {
+                handshake("HTTP", http_connect(&mut stream, host, port, auth.as_ref())).await?;
+            }
+            Upstream::Socks5 { auth, .. } => {
+                handshake("SOCKS5", socks5_connect(&mut stream, host, port, auth.as_ref())).await?;
+            }
+            _ => return Err(RelayError::BadRequest),
+        }
+        Ok(stream)
+    }.await;
+    attempt.map_err(|error| RelayError::FrontProxy(Box::new(error)))
+}
+
 async fn connect_upstream(host: &str, port: u16) -> Result<TcpStream, RelayError> {
     match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host, port))).await {
         Ok(Ok(s)) => Ok(s),
@@ -832,8 +908,8 @@ const SNIFF_GRACE: std::time::Duration = std::time::Duration::from_millis(1500);
 /// `None` when neither answers (dead, filtered, or something else) and when
 /// both do (a port that speaks both, which several providers run): in both
 /// cases the button the operator pressed is better information than a guess.
-pub async fn sniff_kind(host: &str, port: u16) -> Option<&'static str> {
-    sniff_kind_within(host, port, SNIFF_TIMEOUT, SNIFF_GRACE).await
+pub async fn sniff_kind(host: &str, port: u16, front: Option<&Upstream>) -> Option<&'static str> {
+    sniff_kind_within(host, port, SNIFF_TIMEOUT, SNIFF_GRACE, front).await
 }
 
 async fn sniff_kind_within(
@@ -841,10 +917,11 @@ async fn sniff_kind_within(
     port: u16,
     limit: std::time::Duration,
     grace: std::time::Duration,
+    front: Option<&Upstream>,
 ) -> Option<&'static str> {
     // A probe that runs out of time said no.
-    let http = tokio::time::timeout(limit, answers_http(host, port));
-    let socks = tokio::time::timeout(limit, answers_socks5(host, port));
+    let http = tokio::time::timeout(limit, answers_http(host, port, front));
+    let socks = tokio::time::timeout(limit, answers_socks5(host, port, front));
     tokio::pin!(http, socks);
 
     let (first_http, first) = tokio::select! {
@@ -870,8 +947,8 @@ async fn sniff_kind_within(
 
 /// Does the far end answer a CONNECT with an HTTP status line? Any status: a
 /// 407 asking for the password is as much an HTTP proxy as a 200.
-async fn answers_http(host: &str, port: u16) -> bool {
-    let Ok(mut s) = TcpStream::connect((host, port)).await else { return false };
+async fn answers_http(host: &str, port: u16, front: Option<&Upstream>) -> bool {
+    let Ok(mut s) = connect_via_front(host, port, front).await else { return false };
     let req = b"CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n";
     if s.write_all(req).await.is_err() {
         return false;
@@ -882,8 +959,8 @@ async fn answers_http(host: &str, port: u16) -> bool {
 
 /// Does the far end answer a SOCKS5 greeting with a SOCKS5 method choice?
 /// Offers no-auth and username/password, as the relay does, and stops there.
-async fn answers_socks5(host: &str, port: u16) -> bool {
-    let Ok(mut s) = TcpStream::connect((host, port)).await else { return false };
+async fn answers_socks5(host: &str, port: u16, front: Option<&Upstream>) -> bool {
+    let Ok(mut s) = connect_via_front(host, port, front).await else { return false };
     if s.write_all(&[0x05, 0x02, 0x00, 0x02]).await.is_err() {
         return false;
     }
@@ -1604,7 +1681,7 @@ mod tests {
 
     async fn sniff(port: u16) -> Option<&'static str> {
         use std::time::Duration;
-        sniff_kind_within("127.0.0.1", port, Duration::from_secs(2), Duration::from_millis(200)).await
+        sniff_kind_within("127.0.0.1", port, Duration::from_secs(2), Duration::from_millis(200), None).await
     }
 
     #[tokio::test]
@@ -1933,6 +2010,9 @@ mod tests {
         let relay = Relay::new(Upstream::Direct);
         match relay.dial("127.1", port).await.map(|_| ()) {
             Err(RelayError::ConnectRejected { reason, .. }) => assert!(reason.contains("127.0.0.1"), "{reason}"),
+            // Winsock rejects the abbreviated IPv4 spelling at resolution;
+            // that is an earlier closed failure, not a connection to loopback.
+            Err(RelayError::UpstreamUnreachable(error)) if cfg!(windows) && error.raw_os_error() == Some(11001) => {},
             other => panic!("expected a refusal, got {other:?}"),
         }
         // Through the whole relay too: 502, and the listener never hears of it.
@@ -2286,7 +2366,7 @@ mod tests {
         };
         let printed = format!("{up:?}");
         assert!(!printed.contains("s3cr3t"), "the password is in the log: {printed}");
-        assert!(printed.contains("bob"), "the username is what tells two accounts apart");
+        assert!(!printed.contains("bob"), "proxy usernames must also stay out of logs");
     }
 
     #[test]
@@ -2452,5 +2532,182 @@ mod tests {
         assert!(answer.starts_with("HTTP/1.1 502"), "{answer:?}");
         assert_eq!(seen.lock().unwrap().len(), 1, "a page's request reached the app");
         task.abort();
+    }
+}
+
+#[cfg(test)]
+mod front_proxy_chain_tests {
+    use super::*;
+    use std::time::Duration;
+
+    struct Fixture {
+        upstream: Upstream,
+        seen: Arc<std::sync::Mutex<Vec<String>>>,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) { self.task.abort(); }
+    }
+
+    async fn header(s: &mut TcpStream) -> String {
+        let mut bytes = Vec::new();
+        while !bytes.ends_with(b"\r\n\r\n") {
+            assert!(bytes.len() < 16384);
+            bytes.push(s.read_u8().await.unwrap());
+        }
+        String::from_utf8(bytes).unwrap()
+    }
+
+    /// A real HTTP/SOCKS5 endpoint. A front fixture forwards only the requested
+    /// exit.invalid hostname to its local exit fixture; that name never enters
+    /// the operating system resolver.
+    async fn proxy(socks: bool, front: bool, forward: Option<SocketAddr>, reject: bool) -> Fixture {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let username = if front { "front-user" } else { "exit-user" };
+        let password = if front { "front-password" } else { "exit-password" };
+        let task = tokio::spawn(async move {
+            let mut clients = tokio::task::JoinSet::new();
+            loop {
+                tokio::select! {
+                    accepted = listener.accept() => {
+                        let (mut s, _) = accepted.unwrap();
+                        let log = log.clone();
+                        clients.spawn(async move {
+                            let target;
+                            if socks {
+                                assert_eq!(s.read_u8().await.unwrap(), 5);
+                                let n = s.read_u8().await.unwrap() as usize;
+                                let mut methods = vec![0; n]; s.read_exact(&mut methods).await.unwrap();
+                                assert!(methods.contains(&2));
+                                s.write_all(&[5, 2]).await.unwrap();
+                                assert_eq!(s.read_u8().await.unwrap(), 1);
+                                let n = s.read_u8().await.unwrap() as usize;
+                                let mut user = vec![0; n]; s.read_exact(&mut user).await.unwrap();
+                                let n = s.read_u8().await.unwrap() as usize;
+                                let mut pass = vec![0; n]; s.read_exact(&mut pass).await.unwrap();
+                                assert_eq!(user, username.as_bytes()); assert_eq!(pass, password.as_bytes());
+                                s.write_all(&[1, u8::from(reject)]).await.unwrap();
+                                if reject { return }
+                                let mut head = [0; 4]; s.read_exact(&mut head).await.unwrap();
+                                assert_eq!(head, [5, 1, 0, 3]);
+                                let n = s.read_u8().await.unwrap() as usize;
+                                let mut host = vec![0; n]; s.read_exact(&mut host).await.unwrap();
+                                let port = s.read_u16().await.unwrap();
+                                target = format!("{}:{port}", String::from_utf8(host).unwrap());
+                                s.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0]).await.unwrap();
+                            } else {
+                                let request = header(&mut s).await;
+                                assert!(request.contains(&format!("Proxy-Authorization: Basic {}", base64(format!("{username}:{password}").as_bytes()))));
+                                if reject { s.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await.unwrap(); return }
+                                target = request.lines().next().unwrap().split_whitespace().nth(1).unwrap().to_string();
+                                s.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await.unwrap();
+                            }
+                            log.lock().unwrap().push(target.clone());
+                            if let Some(addr) = forward {
+                                assert_eq!(target, "exit.invalid:1080");
+                                let mut next = TcpStream::connect(addr).await.unwrap();
+                                let _ = tokio::io::copy_bidirectional(&mut s, &mut next).await;
+                            } else {
+                                assert_eq!(target, "target.invalid:80");
+                                let request = header(&mut s).await;
+                                assert!(request.starts_with("GET "));
+                                assert!(!request.to_ascii_lowercase().contains("proxy-authorization"));
+                                let body = "{\"ip\":\"203.0.113.42\",\"country\":\"US\"}";
+                                let response = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                                s.write_all(response.as_bytes()).await.unwrap();
+                                // Drain the other half before dropping a Windows
+                                // socket, so unread peer bytes cannot reset a
+                                // response that was already queued for delivery.
+                                s.shutdown().await.unwrap();
+                                let _ = tokio::time::timeout(Duration::from_secs(2), tokio::io::copy(&mut s, &mut tokio::io::sink())).await;
+                            }
+                        });
+                    }
+                    done = clients.join_next(), if !clients.is_empty() => { done.unwrap().unwrap(); }
+                }
+            }
+        });
+        let auth = Some(Credentials { username: username.into(), password: password.into() });
+        let upstream = if socks { Upstream::Socks5 { host: "127.0.0.1".into(), port, auth } }
+            else { Upstream::Http { host: "127.0.0.1".into(), port, auth, tls: false } };
+        Fixture { upstream, seen, task }
+    }
+
+    async fn pair(front_socks: bool, exit_socks: bool, reject: bool) -> (Fixture, Fixture, Upstream) {
+        let exit = proxy(exit_socks, false, None, reject).await;
+        let (_, port) = exit.upstream.host_port().unwrap();
+        let front = proxy(front_socks, true, Some(SocketAddr::from(([127, 0, 0, 1], port))), false).await;
+        let mut route_exit = exit.upstream.clone();
+        match &mut route_exit {
+            Upstream::Http { host, port, .. } | Upstream::Socks5 { host, port, .. } => { *host = "exit.invalid".into(); *port = 1080; }
+            _ => unreachable!(),
+        }
+        let route = route_exit.with_front(Some(front.upstream.clone())).unwrap();
+        (front, exit, route)
+    }
+
+    #[tokio::test]
+    async fn front_proxy_http_and_socks_combinations_preserve_exit_and_remote_dns() {
+        for a in [false, true] {
+            for b in [false, true] {
+                let (front, exit, route) = pair(a, b, false).await;
+                let via = via(route, Duration::from_secs(3)).await.unwrap();
+                let response = via.client().get("http://target.invalid/").send().await;
+                assert!(response.is_ok(), "front SOCKS={a}, exit SOCKS={b}: {response:?}; front targets={:?}, exit targets={:?}", front.seen.lock().unwrap(), exit.seen.lock().unwrap());
+                let body: serde_json::Value = response.unwrap().json().await.unwrap();
+                assert_eq!(body["ip"], "203.0.113.42");
+                assert_eq!(*front.seen.lock().unwrap(), ["exit.invalid:1080"]);
+                assert_eq!(*exit.seen.lock().unwrap(), ["target.invalid:80"]);
+                assert!(!front.task.is_finished() && !exit.task.is_finished());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn front_proxy_failure_does_not_contact_a_directly_reachable_exit() {
+        let exit = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let front = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let front_port = front.local_addr().unwrap().port(); drop(front);
+        let route = Upstream::Socks5 { host: "127.0.0.1".into(), port: exit.local_addr().unwrap().port(), auth: None }
+            .with_front(Some(Upstream::Http { host: "127.0.0.1".into(), port: front_port, auth: None, tls: false })).unwrap();
+        let err = Relay::new(route).dial("target.invalid", 80).await.err().unwrap();
+        assert!(matches!(err, RelayError::FrontProxy(_)));
+        assert!(tokio::time::timeout(Duration::from_millis(100), exit.accept()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn front_proxy_exit_auth_failure_never_skips_the_exit() {
+        for socks in [false, true] {
+            let (front, _exit, route) = pair(false, socks, true).await;
+            let err = Relay::new(route).dial("target.invalid", 80).await.err().unwrap();
+            assert!(matches!(err, RelayError::AuthRejected));
+            assert_eq!(*front.seen.lock().unwrap(), ["exit.invalid:1080"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn front_proxy_auth_rejection_is_named_before_the_exit_is_contacted() {
+        let front = proxy(true, true, None, true).await;
+        let exit = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let route = Upstream::Http { host: "127.0.0.1".into(), port: exit.local_addr().unwrap().port(), auth: None, tls: false }
+            .with_front(Some(front.upstream.clone())).unwrap();
+        let err = Relay::new(route).dial("target.invalid", 80).await.err().unwrap();
+        assert!(matches!(&err, RelayError::FrontProxy(inner) if matches!(inner.as_ref(), RelayError::AuthRejected)));
+        assert!(!format!("{err:?}").contains("front-password"));
+        assert!(tokio::time::timeout(Duration::from_millis(100), exit.accept()).await.is_err());
+    }
+
+    #[test]
+    fn front_proxy_disabled_and_front_only_routes_are_explicit() {
+        let proxy = Upstream::Socks5 { host: "127.0.0.1".into(), port: 10808, auth: None };
+        assert!(matches!(proxy.clone().with_front(None).unwrap(), Upstream::Socks5 { .. }));
+        assert!(matches!(Upstream::Direct.with_front(Some(proxy.clone())).unwrap(), Upstream::Socks5 { .. }));
+        assert!(proxy.clone().with_front(Some(proxy)).is_err(), "refuse an endpoint chained to itself");
+        let tls_front = Upstream::Http { host: "127.0.0.1".into(), port: 8080, auth: None, tls: true };
+        assert!(Upstream::Direct.with_front(Some(tls_front)).is_err(), "unsupported front protocols must not become direct");
     }
 }

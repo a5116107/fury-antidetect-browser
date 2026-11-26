@@ -63,6 +63,7 @@ export function ProfileTable({
   profiles: given,
   me,
   thisMachine,
+  frontProxyEnabled,
   local,
   busy,
   launching,
@@ -88,6 +89,7 @@ export function ProfileTable({
   profiles: Profile[];
   me: Me | null;
   thisMachine: string;
+  frontProxyEnabled?: boolean;
   local: boolean;
   busy: boolean;
   /** Profiles whose launch is in flight: only their own buttons wait. */
@@ -426,7 +428,7 @@ export function ProfileTable({
                   // machine is the one thing in the list somebody must not
                   // discover by accident.
                   <span className="warn">
-                    {p.allow_no_proxy ? t("row.noProxyAllowed") : t("row.noProxy")}
+                    {frontProxyEnabled && p.origin === "local" ? t("fp.frontOnly") : p.allow_no_proxy ? t("row.noProxyAllowed") : t("row.noProxy")}
                   </span>
                 )}
               </td>

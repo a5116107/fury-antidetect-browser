@@ -2,7 +2,7 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useEffect, useRef, useState } from "react";
-import { api, type DomainList, type KeptPersona, type Shell } from "../api";
+import { api, type DomainList, type FrontProxySettings as FrontProxyConfig, type FrontProxyUpdate, type KeptPersona, type Shell } from "../api";
 import { RecoveryKey } from "./RecoveryKey";
 import { SecondFactor } from "./SecondFactor";
 import { languageNames, languages, useI18n, type Language } from "../i18n";
@@ -30,6 +30,111 @@ type Tab = (typeof TABS)[number];
 /** The issue form that turns a saved capture into a pull request
  *  (.github/workflows/persona-issue.yml). Drop the file in; a robot does the rest. */
 const PERSONA_FORM = "https://github.com/furyteamtop/fury-antidetect-browser/issues/new?template=persona.yml";
+
+function FrontProxySettings({ onSaved }: { onSaved: () => Promise<void> }) {
+  const { t, say } = useI18n();
+  const [config, setConfig] = useState<FrontProxyConfig | null>(null);
+  const [password, setPassword] = useState("");
+  const [clearAuth, setClearAuth] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api.frontProxy().then((value) => { if (active) setConfig(value); })
+      .catch((e) => { if (active) setError(say(e)); });
+    return () => { active = false; };
+  }, []);
+
+  const draft = (test: boolean): FrontProxyUpdate => ({
+    enabled: test || !!config?.enabled,
+    kind: config?.kind ?? "http",
+    host: config?.host.trim() ?? "",
+    port: config?.port ?? 0,
+    username: config?.username ?? null,
+    password: password || null,
+    clear_auth: clearAuth,
+  });
+  const invalid = !config || !config.host.trim() || !Number.isInteger(config.port) || config.port < 1 || config.port > 65535;
+  const change = (value: Partial<FrontProxyConfig>) => {
+    setConfig((previous) => previous ? { ...previous, ...value } : previous);
+    setNotice(null);
+    setError(null);
+  };
+
+  return (
+    <div className="settingsGroup">
+      <h2>{t("fp.title")}</h2>
+      <p>{t("fp.hint")}</p>
+      {config ? (
+        <>
+          <label className="row">
+            <input type="checkbox" style={{ width: 14, height: 14, accentColor: "var(--accent)" }} checked={config.enabled} disabled={busy}
+              onChange={(e) => change({ enabled: e.target.checked })} />
+            <span>{t("fp.enable")}</span>
+          </label>
+          <div className="field">
+            <label htmlFor="front-proxy-kind">{t("fp.protocol")}</label>
+              <select id="front-proxy-kind" value={config.kind} disabled={busy}
+                onChange={(e) => change({ kind: e.target.value as FrontProxyConfig["kind"] })}>
+                <option value="http">HTTP CONNECT</option>
+                <option value="socks5">SOCKS5</option>
+              </select>
+          </div>
+          <div className="field">
+            <label htmlFor="front-proxy-host">{t("fp.host")}</label>
+              <input id="front-proxy-host" value={config.host} disabled={busy} spellCheck={false} autoComplete="off"
+                onChange={(e) => change({ host: e.target.value })} />
+          </div>
+          <div className="field">
+            <label htmlFor="front-proxy-port">{t("fp.port")}</label>
+              <input id="front-proxy-port" type="number" min={1} max={65535} value={config.port || ""} disabled={busy}
+                onChange={(e) => change({ port: Number(e.target.value) })} />
+          </div>
+          <div className="field">
+            <label htmlFor="front-proxy-username">{t("fp.username")}</label>
+              <input id="front-proxy-username" value={config.username} disabled={busy || clearAuth} autoComplete="off" spellCheck={false}
+                onChange={(e) => change({ username: e.target.value })} />
+          </div>
+          <div className="field">
+            <label htmlFor="front-proxy-password">{t("fp.password")}</label>
+              <input id="front-proxy-password" type="password" value={password} disabled={busy || clearAuth} autoComplete="new-password"
+                placeholder={config.has_password ? t("fp.keepPassword") : ""}
+                onChange={(e) => { setPassword(e.target.value); setNotice(null); }} />
+          </div>
+          <label className="row">
+            <input type="checkbox" style={{ width: 14, height: 14, accentColor: "var(--accent)" }} checked={clearAuth} disabled={busy}
+              onChange={(e) => { setClearAuth(e.target.checked); setNotice(null); }} />
+            <span>{t("fp.clearAuth")}</span>
+          </label>
+          <p className="hint">{t("fp.scope")}</p>
+          <div className="row">
+            <button className="primary" disabled={busy || invalid} onClick={async () => {
+              setBusy(true); setError(null); setNotice(null);
+              try {
+                setConfig(await api.saveFrontProxy(draft(false)));
+                await onSaved();
+                setPassword(""); setClearAuth(false); setNotice(t("fp.saved"));
+              } catch (e) { setError(say(e)); }
+              finally { setBusy(false); }
+            }}>{t("fp.save")}</button>
+            <button disabled={busy || invalid} onClick={async () => {
+              setBusy(true); setError(null); setNotice(null);
+              try {
+                const result = await api.testFrontProxy(draft(true));
+                setNotice(t("fp.tested", { ip: result.ip ?? "—", country: result.country ?? "—" }));
+              } catch (e) { setError(say(e)); }
+              finally { setBusy(false); }
+            }}>{busy ? t("fp.working") : t("fp.test")}</button>
+          </div>
+          {notice && <p role="status">{notice}</p>}
+        </>
+      ) : !error && <p>{t("fp.loading")}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  );
+}
 
 export function Settings({
   shell,
@@ -89,6 +194,7 @@ export function Settings({
         <div className="form settings" style={{ flex: 1, overflowY: "auto" }}>
           {tab === "general" && (
             <>
+              <FrontProxySettings onSaved={async () => onChanged(await api.shell())} />
               <div className="settingsGroup">
                 <h2>{t("set.appearance")}</h2>
                 <p>{t("set.appearanceHint")}</p>

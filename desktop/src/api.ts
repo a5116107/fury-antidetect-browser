@@ -588,6 +588,7 @@ export interface Shell {
   /** "local" needs no account at all; "team" is a server someone chose. */
   mode: "local" | "team";
   agent_ready: boolean;
+  front_proxy_enabled?: boolean;
   /** Whether a browser is installed at all. The application and the browser are
    *  two downloads, so "the app runs" and "there is something to launch" are
    *  different questions. */
@@ -797,7 +798,31 @@ function devMachineId(): string {
 
 // ---------------------------------------------------------------------------
 
+export interface FrontProxySettings {
+  enabled: boolean;
+  kind: "http" | "socks5";
+  host: string;
+  port: number;
+  username: string;
+  has_password: boolean;
+}
+
+export interface FrontProxyUpdate {
+  enabled: boolean;
+  kind: "http" | "socks5";
+  host: string;
+  port: number;
+  username: string | null;
+  password: string | null;
+  clear_auth: boolean;
+}
+
 export const api = {
+  frontProxy: (): Promise<FrontProxySettings> => cmd("front_proxy_settings"),
+  saveFrontProxy: (config: FrontProxyUpdate): Promise<FrontProxySettings> =>
+    cmd("save_front_proxy_settings", { config }),
+  testFrontProxy: (config: FrontProxyUpdate): Promise<{ ok: boolean; ip: string | null; country: string | null }> =>
+    cmd("test_front_proxy", { config }),
   shell(): Promise<Shell> {
     if (isDesktop) return cmd<Shell>("shell_state");
     return Promise.resolve({

@@ -152,6 +152,7 @@ function pickWeighted(list: Persona[]): string | undefined {
 }
 
 export function ProfileDialog({
+  frontProxyEnabled,
   projectId,
   teamProjects,
   editing,
@@ -161,6 +162,7 @@ export function ProfileDialog({
   onClose,
   onSaved,
 }: {
+  frontProxyEnabled?: boolean;
   /** Null when Profiles is unfiltered: a new local profile then belongs to
    *  no project, which is a place it can live. It can be filed later. */
   projectId: string | null;
@@ -459,7 +461,7 @@ export function ProfileDialog({
         <span>{t("pd.allowNoProxy")}</span>
       </label>
       <p className={allowNoProxy ? "hint warn" : "hint"}>
-        {allowNoProxy ? t("pd.allowNoProxyOn") : t("pd.proxyRequired")}
+        {frontProxyEnabled && target === "local" ? t("fp.frontOnlyHint") : allowNoProxy ? t("pd.allowNoProxyOn") : t("pd.proxyRequired")}
       </p>
     </div>
   );

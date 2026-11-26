@@ -323,6 +323,7 @@ pub struct Shell {
     pub mode: &'static str,
     /// Whether the local daemon answered. Nothing can be launched without it.
     pub agent_ready: bool,
+    pub front_proxy_enabled: bool,
     /// Whether a browser is installed. Separate from `agent_ready` because the
     /// application is one download and the browser is another, and somebody who
     /// took the first and not the second has an app that works up to the moment
@@ -424,6 +425,7 @@ pub async fn shell_state(state: State<'_, AppState>) -> Result<Shell, ApiErr> {
     // A missing core is a five-minute fix and a confusing failure, and the
     // order those happen in is the whole difference.
     let mut core_download = None;
+    let mut front_proxy_enabled = false;
     let mut core_outdated = None;
     let mut core_stale = None;
     let (core_ready, core_problem) = if agent_ready {
@@ -434,6 +436,7 @@ pub async fn shell_state(state: State<'_, AppState>) -> Result<Shell, ApiErr> {
                     // from it, and a struct here would be a third place that has
                     // to learn about every new field.
                     core_download = v.get("core_download").cloned();
+                    front_proxy_enabled = v.get("front_proxy_enabled").and_then(|v| v.as_bool()).unwrap_or(false);
                     core_outdated = v.get("core_outdated").filter(|o| !o.is_null()).cloned();
                     core_stale = v.get("core_stale").filter(|o| !o.is_null()).cloned();
                     v.get("core").map(|c| !c.is_null()).unwrap_or(false)
@@ -479,6 +482,7 @@ pub async fn shell_state(state: State<'_, AppState>) -> Result<Shell, ApiErr> {
         native: true,
         mode,
         agent_ready,
+        front_proxy_enabled,
         core_download,
         core_ready,
         core_problem,
@@ -3005,6 +3009,25 @@ pub async fn check_proxy(
         serde_json::json!({ "url": url, "checker_url": checker_url, "id": stored_id }),
     )
     .await?)
+}
+
+/// Global first hop stays on this machine, even while the shell uses a team.
+#[tauri::command]
+pub async fn front_proxy_settings() -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("network.front_proxy.get", serde_json::json!({})).await?)
+}
+
+#[tauri::command]
+pub async fn save_front_proxy_settings(config: serde_json::Value) -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("network.front_proxy.set", config).await?)
+}
+
+#[tauri::command]
+pub async fn test_front_proxy(config: serde_json::Value) -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("network.front_proxy.test", config).await?)
 }
 
 /// The check step by step, with the first failure named — see
