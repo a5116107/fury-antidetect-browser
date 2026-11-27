@@ -1,9 +1,9 @@
 # Project state
 
 <!-- resume:start -->
-Task: PM06.1 local API ingress bounds verified; PM09 complete; original total 14.
+Task: PM06.1 ingress bounds committed as 86b38e3; PM09 complete; total 14.
 Authorization: global remaining tasks; local build/install/commit; preserve user data.
-Base: PM09 commit d957c40 on main; no push to official upstream.
+Current: main 86b38e3, based on PM09 commit d957c40; no push to official upstream.
 Verified full tasks: PM01/02/05/09 (4); PM03/06/14 partial (3); PM04/07/08/10/11/12/13 open (7).
 PM09: agent 328 passed/2 ignored; desktop 46 passed; installed Chromium/native
 flow, restart, data preservation, rollback and normal launch all PASS (PRODUCT_MATURITY.md §17).
@@ -19,8 +19,8 @@ Rollback: dist-win/rollback-mirror; installed user data and core preserved.
 PM03.4 pool sharing rule awaits the user answer; existing manual sharing remains unchanged.
 The workspace Widevine fixture was removed. Historical TEMP waits plus five
 task-owned HTTP test scratch dirs remain; deletion was tool-policy rejected.
-Next: implement PM06 from §19 while PM03.4 sharing policy awaits the user answer;
-then continue PM03.4/.5 without changing the original 14-task scope.
+Next: implement PM06 token/listener/settings from §19 while the PM03.4 pool
+allocation rule awaits the user answer; then continue PM03.4/.5 in original scope.
 <!-- resume:end -->
 
 ## Acceptance
@@ -35,7 +35,8 @@ then continue PM03.4/.5 without changing the original 14-task scope.
   .3 source/runtime/native/installed delivery verified; real supplier/team E2E pending.
   .4 pools/leases and .5 optional system/PAC following retain original acceptance.
 - PM04: pending unified real-browser/DNS/WebRTC/IPv6/location check/history.
-- PM06: partial; loopback ingress bounded/timeout verified in source. v1 contract
+- PM06: partial; loopback ingress bounded/timeout committed at 86b38e3, source-verified
+  but not installed. v1 contract
   frozen in PRODUCT_MATURITY.md §19; CRUD/token settings/pagination/idempotency remain pending.
 - PM07: pending task scheduling/cancel/restart/non-idempotent recovery (PM03/PM06).
 - PM08: pending visual RPA/templates/debug/publish (PM07); no placeholder completion.
