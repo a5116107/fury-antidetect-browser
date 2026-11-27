@@ -91,6 +91,7 @@ export function ProxyForm({
   const [error, setError] = useState<string | null>(null);
 
   const complete = validProxyEndpoint(host, port);
+  const nameTooLong = new TextEncoder().encode(name.trim() || `${host.trim()}:${port}`).length > 200;
   const signature = JSON.stringify([kind, host, port, user, pass, conf, checker]);
   const currentSignature = useRef(signature); currentSignature.current = signature;
   const lastSignature = useRef(signature);
@@ -124,7 +125,7 @@ export function ProxyForm({
 
   return (
     <>{dialog}<div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && void close()}>
-      <div ref={modal} className="modal" aria-labelledby="proxy-form-title" style={{ height: "auto", maxHeight: "88vh" }} role="dialog" aria-modal="true">
+      <div ref={modal} className="modal proxyForm" aria-labelledby="proxy-form-title" role="dialog" aria-modal="true">
         <div className="modalHead">
           <h2 id="proxy-form-title">{locked ? t("px.view") : editing ? t("px.edit") : t("px.new")}</h2>
         </div>
@@ -244,7 +245,8 @@ export function ProxyForm({
             <div>
               <input id="f-name" maxLength={200} value={name} readOnly={locked !== null}
                 placeholder={host ? `${host}:${port || "…"}` : "EU residential"}
-                onChange={(e) => setName(e.target.value)} />
+                onChange={(e) => setName(e.target.value)} aria-invalid={nameTooLong || undefined} aria-describedby={nameTooLong ? "proxy-name-error" : undefined} />
+              {nameTooLong && <p id="proxy-name-error" className="error" role="alert">{t("pv.nameTooLong")}</p>}
               {!locked && <p className="hint">{t("px.labelHint")}</p>}
             </div>
           </div>
@@ -268,7 +270,7 @@ export function ProxyForm({
           {error && <span className="error">{error}</span>}
           <div className="spacer" />
           <button className={locked ? undefined : "ghost"} disabled={busy} onClick={() => void close()}>{locked ? t("ui.close") : t("ui.cancel")}</button>
-          {!locked && <button id="proxy-form-save" className="primary" disabled={busy || !complete || checker === "https://"}
+          {!locked && <button id="proxy-form-save" className="primary" disabled={busy || !complete || nameTooLong || checker === "https://"}
             onClick={async () => {
               setBusy(true);
               setError(null);

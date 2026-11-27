@@ -831,7 +831,7 @@ export function App() {
   const dl = shell?.core_download ?? null;
 
   return (
-    <div className="app">
+    <div className={`app${view === "proxies" ? " proxyWorkspace" : ""}`}>
       {askDialog}
       <Sidebar
         projects={projects}
@@ -966,7 +966,7 @@ export function App() {
         }}
       />
       <main className="main">
-        <header className="head">
+        <header className="head" hidden={view === "proxies"}>
           <h1>
             {view === "trash"
               ? t("trash.title")

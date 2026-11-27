@@ -227,3 +227,48 @@ Rollback binaries and both the earlier and latest pre-install database backups
 remain under `dist-win/rollback-proxy-experience/`. No schema migration or upstream
 push. Team E2E, the original ten-row provider timing and inherited host-rejected
 cleanup remain explicitly open; local fixture timing is not a vendor benchmark.
+
+## 2026-11-27 — PV: redesign the proxy UI in place
+
+The user's screenshot rejects the previous visual result, not its routing or
+saved-data behavior. Use ui-studio/frontend-design; retrieve the MIT shadcn
+dashboard-01 reference through AIGC Radar and preserve its notice in NOTICE.
+Adapt the tabbed inventory, integrated toolbar, bordered table and detail sheet
+to existing React primitives. No new UI library, font download, chart or backend
+implementation is added. Shared sidebar geometry stays stable across navigation.
+
+Visual contract: single heading/import action, one-line front path, status
+shortcuts, compact filters/contextual batch controls, 66px two-line rows with
+separate exit/location/timing/assignment columns. Full result/source/timezone
+details and secondary operations live in the accessible side drawer. Input and
+preview share the split import dialog, with independently scrolling content and
+a fixed footer. Narrow windows retain row actions and sticky headers. Light and
+dark themes share semantic colors; delete is quiet until hover.
+
+Actual QA corrected two UX gaps: the saved picker must show loading/error/retry,
+not briefly imply an empty binding; Chinese name length must be validated against
+the existing 200-byte backend rule, not only the input's UTF-16 maxlength. Tests
+read loaded visible text and independently query the saved profile through the
+agent. A long accepted multilingual name is saved/reopened and wraps in details.
+
+Native test infrastructure uses current Win32 window geometry and refreshed UIA
+roots after WebView transitions: cached UIA nodes returned an infinite rectangle
+and missed a restore notice in failed packaged runs. Preserve those failures in
+the existing log, add fixture-only failure capture, then rerun changed tests.
+Do not weaken assertions or change product behavior to fit stale accessibility.
+
+Final verification consumed the packaged release with Vite stopped: complete
+import/check/quota/bind/readback/confirm/draft restart flow, dark/light, 1280x800
+(432px table) and 900x560 (262px table), 66px rows, scroll/header/action access,
+drawer focus/Escape and long-name validation. Page/console errors and failed
+requests were zero. TypeScript/Vite, Node regression and NSIS build passed;
+unchanged Rust/parser evidence is reused rather than claimed as freshly rerun.
+
+Final NSIS install exited 0. Actual installed controls and ordinary restart pass;
+all five SQLite tables and independent agent readback preserve 1 profile,
+21 proxies, settings, checks and encrypted drafts. Candidate/installed hashes
+are in dist-win/proxy-visual-candidate.json and proxy-visual-installed.json;
+desktop differs only at its known three-byte installer marker, agent is exact.
+Rollback uses dist-win/rollback-proxy-visual/. Current installed window is open
+on the new proxy page. Local task commit only; previous team/provider acceptance
+and host-rejected cleanup waits are unchanged. Vite and fixture processes exited.

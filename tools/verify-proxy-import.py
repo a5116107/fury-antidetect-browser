@@ -135,7 +135,7 @@ def run(args):
         # A directory is not a browser binary. FURY_CORE='.' made the agent
         # stage a 23 MB CDM into the repository; a missing isolated path leaves
         # core discovery confined to the fixture home and installed sidecar.
-        agent = Agent(args.agent.resolve(), home / 'missing-core.exe', home)
+        agent = Agent(args.agent.resolve(), args.core.resolve() if args.core else home / 'missing-core.exe', home)
         desktop = None
         try:
             agent.start()
@@ -343,6 +343,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--agent', type=Path, required=True)
     parser.add_argument('--desktop', type=Path)
+    parser.add_argument('--core', type=Path, help='Reuse an installed core for representative native layout checks; no profile is launched')
     parser.add_argument('--active-stdin',action='store_true',help='Diagnose up to two current UI rows from stdin without saving them')
     args=parser.parse_args()
     active_benchmark(args) if args.active_stdin else run(args)

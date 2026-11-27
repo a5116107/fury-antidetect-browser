@@ -88,6 +88,10 @@ const proxy = { id: 'one', name: 'Singapore', kind: 'socks5', host: 'gateway', p
 const filters = { query: '', state: '', protocol: '', country: '', usage: '' };
 assert.equal(matchesProxy(proxy, { ...filters, query: 'SING', usage: 'unused' }, proxy.last_check, false, 0), true);
 assert.equal(matchesProxy(proxy, { ...filters, state: 'failed' }, proxy.last_check, false, 0), false);
+for (const result of [{ ok: false }, { ok: false, proxy_ok: true }, { ok: true, route_changed: true }]) {
+  assert.equal(matchesProxy(proxy, { ...filters, state: 'attention' }, result, false, 0), true);
+}
+assert.equal(matchesProxy(proxy, { ...filters, state: 'attention' }, proxy.last_check, false, 0), false);
 assert.equal(matchesProxy(proxy, { ...filters, country: 'SG', protocol: 'http' }, proxy.last_check, false, 0), false);
 assert.deepEqual(scopedSelection([proxy], new Set(['one', 'hidden'])), [proxy]);
 assert.equal(proxyObservation(proxy, { action: 'check', status: 'pending', afterRotation: true }), undefined);
@@ -113,19 +117,109 @@ if (process.argv.includes('--cdp')) {
   try {
     const page = browser.contexts().flatMap(c => c.pages()).find(p => /tauri|localhost/.test(p.url()));
     assert.ok(page, 'Native Tauri WebView must be the target');
-    if (process.argv.includes('--choose-checker')) {
+    if (process.argv.includes('--diagnose-ui')) {
+      const summary=await page.evaluate(()=>({
+        headings:[...document.querySelectorAll('[role="dialog"] h2')].map(e=>e.textContent),
+        inputCharacters:document.querySelector('#pp-text')?.value?.length,
+        draftRestoreNotice:document.body.innerText.includes('已恢复上次未导入的内容'),
+        draftFailed:document.body.innerText.includes('草稿尚未保存'),
+        previewRows:document.querySelectorAll('.proxyImportPreview tbody tr').length,
+        viewport:[innerWidth,innerHeight],
+      }));
+      await page.screenshot({path:'dist-win/proxy-visual-failure.png'});
+      console.log('FIXTURE_UI_DIAGNOSIS',JSON.stringify(summary));
+    } else if (process.argv.includes('--choose-checker')) {
       const id = process.argv[process.argv.indexOf('--choose-checker') + 1];
       await page.locator(`#${id}`).selectOption('custom');
       await page.locator(`#${id}-url`).waitFor();
       console.log('PASS native WebView selects the scoped custom checker');
+    } else if (process.argv.includes('--layout-only')) {
+      const label = process.argv[process.argv.indexOf('--layout-only') + 1];
+      const errors = [], requests = [];
+      page.on('pageerror', e => errors.push(e.message));
+      page.on('requestfailed', r => requests.push(r.url().split('?')[0]));
+      await page.locator('.proxyInventory tbody tr').first().waitFor();
+      if (label === 'desktop') {
+        const first = page.locator('.proxyInventory tbody tr').first();
+        await first.getByRole('button',{name:'编辑',exact:true}).click();
+        const oldName=await page.locator('#f-name').inputValue();
+        await page.locator('#f-name').fill('很长的代理名称 '.repeat(20));
+        assert.equal(await page.locator('#proxy-form-save').isDisabled(),true,'Multibyte names exceeding the saved contract need inline validation');
+        await page.getByText('名称过长，请缩短后再保存。',{exact:true}).waitFor();
+        const longName='跨地区独立工作环境 / Singapore / '+ '很长的代理名称 '.repeat(5);
+        await page.locator('#f-name').fill(longName);
+        await page.locator('#proxy-form-save').click();
+        await page.locator('#f-name').waitFor({state:'detached'});
+        const named=page.getByRole('button',{name:`查看代理：${longName}`,exact:true});
+        await named.waitFor();
+        assert.equal(await named.evaluate(e=>e.scrollWidth>e.clientWidth),true,'Long proxy names should truncate, not widen the table');
+        await named.click();
+        await page.locator('.proxyDetail').evaluate(e=>Promise.all(e.getAnimations().map(a=>a.finished)));
+        const drawerFits=await page.locator('.proxyDetail').evaluate(e=>e.scrollWidth<=e.clientWidth+1);
+        assert.equal(drawerFits,true,'Long proxy names must wrap inside details');
+        await page.keyboard.press('Escape');
+        await named.locator('xpath=ancestor::tr').getByRole('button',{name:'编辑',exact:true}).click();
+        await page.locator('#f-name').fill(oldName);
+        await page.locator('#proxy-form-save').click();
+        await page.locator('#f-name').waitFor({state:'detached'});
+        console.log('PASS native long-name edit/save/readback: ellipsis in inventory, wrapped title in detail, no horizontal page growth');
+      }
+      const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+      const metrics = await page.locator('.proxyTableScroll').evaluate(e => ({ height:e.clientHeight, top:e.getBoundingClientRect().top }));
+      const rowHeight = await page.locator('.proxyInventory tbody tr').first().evaluate(e => e.getBoundingClientRect().height);
+      assert.ok(metrics.height >= 150, `Native ${label} table too short: ${metrics.height}`);
+      assert.ok(rowHeight <= 76, `Native ${label} row too tall: ${rowHeight}`);
+      const fit = () => page.evaluate(() => [...document.querySelectorAll('.proxyPageHead button,.proxyFilters input,.proxyFilters select,.proxyBatchBar button,.proxyBatchBar select')].filter(e => e.getClientRects().length).every(e => { const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1; }));
+      assert.equal(await fit(), true, `Native ${label} toolbar overflow`);
+      await page.locator('.proxyTableScroll').evaluate(e => { e.scrollTop=e.scrollHeight; });
+      const last = page.locator('.proxyInventory tbody tr').last();
+      await last.getByRole('button', { name:'编辑',exact:true }).click();
+      await page.locator('#f-host').waitFor();
+      await page.getByRole('button', { name:'取消',exact:true }).click();
+      const head = await page.locator('.proxyInventory thead th').first().evaluate(e => e.getBoundingClientRect().top);
+      assert.ok(Math.abs(head-metrics.top)<=2, `Native ${label} table heading not sticky`);
+      await page.locator('.proxyTableScroll').evaluate(e => { e.scrollTop=0;e.scrollLeft=0; });
+      for (const theme of ['dark','light']) {
+        await page.getByRole('button',{name:'设置前置代理',exact:true}).click();
+        await page.getByRole('button',{name:theme==='dark'?'深色':'浅色',exact:true}).click();
+        await page.getByRole('button',{name:'完成',exact:true}).click();
+        assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
+        const deletePaint=await page.locator('.proxyInventory button.icon.danger').first().evaluate(e=>getComputedStyle(e).backgroundColor);
+        assert.equal(deletePaint,'rgba(0, 0, 0, 0)','Delete is quiet until hovered in both themes');
+        await page.screenshot({path:`dist-win/proxy-visual-${label}-${theme}.png`});
+      }
+      await page.locator('.proxyName').first().click();
+      const drawer=page.locator('.proxyDetail');
+      await drawer.waitFor();
+      await drawer.evaluate(e => Promise.all(e.getAnimations().map(a => a.finished)));
+      const focusable=drawer.locator('button:not(:disabled)');
+      await focusable.last().focus();await page.keyboard.press('Tab');
+      assert.equal(await focusable.first().evaluate(e=>e===document.activeElement),true);
+      await page.screenshot({path:`dist-win/proxy-visual-${label}-detail.png`});
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({state:'detached'});
+      await page.getByRole('button',{name:'设置前置代理',exact:true}).click();
+      await page.getByRole('button',{name:'深色',exact:true}).click();
+      await page.getByRole('button',{name:'完成',exact:true}).click();
+      await page.getByRole('button',{name:'批量导入与检测代理',exact:true}).click();
+      await page.locator('#pp-text:not(:disabled)').waitFor();
+      await page.getByText('已选 0 · 有效 0 · 格式错误 0', {exact:true}).waitFor();
+      await page.screenshot({path:`dist-win/proxy-visual-${label}-import.png`});
+      const foot=await page.locator('.proxyImport .modalFoot').evaluate(e=>e.getBoundingClientRect().bottom);
+      assert.ok(foot<=size.height+1,`Native ${label} import footer clipped`);
+      await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+      assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
+      console.log(`PROXY_VISUAL_LAYOUT: PASS (${size.width}x${size.height}; table ${metrics.height}px; row ${rowHeight}px; dark/light, drawer focus, sticky header, scroll actions, import footer)`);
     } else {
     const failures = [], consoleErrors = [], failedRequests = [];
     page.on('pageerror', e => failures.push(e.message));
     page.on('console', e => { if (e.type() === 'error') consoleErrors.push(e.text()); });
     page.on('requestfailed', r => failedRequests.push(r.url().split('?')[0]));
+    const sidebarWidth=await page.locator('.sidebar').evaluate(e=>e.getBoundingClientRect().width);
     await page.getByRole('button', { name: '前往环境绑定', exact: true }).click();
     const profileRow = () => page.getByRole('row').filter({ hasText: 'Proxy guard fixture' });
     await profileRow().getByRole('button', { name: '编辑', exact: true }).click();
+    assert.equal(await page.locator('.sidebar').evaluate(e=>e.getBoundingClientRect().width),sidebarWidth,'Navigation must not shift the shared sidebar');
     await page.getByRole('tab', { name: '代理', exact: true }).click();
     await page.getByRole('button', { name: '已保存', exact: true }).click();
     await page.locator('#p-proxy').click();
@@ -134,7 +228,14 @@ if (process.argv.includes('--cdp')) {
     await page.locator('#p-proxy').waitFor({ state: 'detached' });
     await profileRow().getByRole('button', { name: '编辑', exact: true }).click();
     await page.getByRole('tab', { name: '代理', exact: true }).click();
-    assert.match(await page.locator('#p-proxy').textContent(), /socks.exit.invalid/);
+    await page.locator('#p-proxy:not(:disabled)').waitFor();
+    await page.waitForFunction(() => document.querySelector('#p-proxy')?.innerText.includes('socks.exit.invalid'));
+    assert.match(await page.locator('#p-proxy').innerText(), /socks.exit.invalid/);
+    assert.ok(await page.locator('.proxyCheckbox').evaluate(e=>e.getBoundingClientRect().width<=18),'Saved-proxy usage filter checkbox must retain its compact shared style');
+    assert.equal(await page.evaluate(async () => {
+      const rows=await window.__TAURI_INTERNALS__.invoke('profiles',{projectId:null,origin:'local'});
+      return rows.find(p=>p.name==='Proxy guard fixture')?.proxy?.display?.includes('socks.exit.invalid');
+    }),true,'Independent installed-agent read must confirm the actual binding');
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await page.getByRole('navigation').getByRole('button', { name: '代理', exact: true }).click();
     const assigned = page.locator('.proxyInventory tbody tr').filter({ hasText: 'socks.exit.invalid' }).filter({ hasText: /1 个环境/ });
@@ -178,8 +279,25 @@ if (process.argv.includes('--cdp')) {
     await page.locator('#ask-confirm').click();
     await page.locator('#f-host').waitFor({ state: 'detached' });
     console.log('PASS native WebView keyboard Escape cancels confirmation without losing fields; Tab stays inside the confirmation');
+    const row = page.locator('.proxyInventory tbody tr').first();
+    const trigger = row.locator('.proxyName');
+    await trigger.click();
+    const detail = page.getByRole('dialog', { name: await trigger.textContent(), exact: true });
+    await detail.waitFor();
+    await detail.getByText('连接信息', { exact: true }).waitFor();
+    assert.equal(await detail.locator('input[type="password"]').count(), 0);
+    await page.keyboard.press('Escape');
+    await detail.waitFor({ state: 'detached' });
+    assert.equal(await trigger.evaluate(e => e === document.activeElement), true);
+    await page.getByRole('button', { name: /^待处理/ }).click();
+    assert.equal(await page.locator('.proxyInventory tbody tr').count(), 0);
+    await page.getByRole('button', { name: '清除筛选', exact: true }).click();
+    await page.getByRole('button', { name: /^可用/ }).click();
+    for (const result of await page.locator('.proxyInventory tbody [data-proxy-state]').all()) assert.equal(await result.getAttribute('data-proxy-state'), 'ok');
+    await page.getByRole('button', { name: '清除筛选', exact: true }).click();
+    console.log('PASS native redesign: compact status shortcuts, safe detail drawer, Escape and restored keyboard focus');
     const bounds = await page.evaluate(() => {
-      const controls = [...document.querySelectorAll('.proxyFilters input,.proxyFilters select,.proxyBatchBar button,.proxyBatchBar select')];
+      const controls = [...document.querySelectorAll('.proxyFilters input,.proxyFilters select,.proxyBatchBar button,.proxyBatchBar select')].filter(e => e.getClientRects().length);
       return controls.every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; });
     });
     assert.equal(bounds, true, 'Inventory controls must fit the native viewport');
@@ -196,6 +314,10 @@ if (process.argv.includes('--cdp')) {
       const fg = lum(palette[token]), ratio = (Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05);
       assert.ok(ratio >= 4.5, `${token} contrast ${ratio.toFixed(2)} below 4.5`);
     }
+    const rowHeight = await page.locator('.proxyInventory tbody tr').first().evaluate(e => e.getBoundingClientRect().height);
+    assert.ok(rowHeight <= 76, `Compact rows should be <=76 CSS pixels, observed ${rowHeight}`);
+    const tableHeight = await page.locator('.proxyTableScroll').evaluate(e => e.getBoundingClientRect().height);
+    assert.ok(tableHeight >= 300, `Inventory should retain useful height, observed ${tableHeight}`);
     await page.screenshot({ path: 'dist-win/proxy-experience-inventory.png' });
     assert.deepEqual(failures, []); assert.deepEqual(consoleErrors, []); assert.deepEqual(failedRequests, []);
     console.log('PASS native WebView DOM/overflow/contrast; page errors 0, console errors 0, failed requests 0');

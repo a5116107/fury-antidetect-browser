@@ -20,16 +20,16 @@ export function ProxyResult({ result, pending = false, compact = false }: { resu
     if (result.error_code === "timeout") return t("bi.timeout");
     return t("bi.routeFailed");
   };
-  return <div className={`proxyResult proxyResult-${state}`} data-proxy-state={state}>
-    <div className="proxyState" role={pending ? "status" : undefined}><span className="proxyDot" />{t(`ux.state.${state}`)}</div>
+  return <div className={`proxyResult proxyResult-${state}${compact ? " proxyResultCompact" : ""}`} data-proxy-state={state}>
+    <div className="proxyState" role={pending ? "status" : undefined} title={t(`ux.state.${state}`)}><span className="proxyDot" />{t(compact ? `pv.state.${state}` : `ux.state.${state}`)}</div>
     {result && !pending && <>
       {result.ok && <><div className="mono proxyIp">{result.ip ?? "—"}</div>
-        <div className="small">{[result.country,result.region,result.city,result.timezone].filter(Boolean).join(" · ") || t("bi.geoMissing")}</div>
-        <div className="muted small">{t("px.checkOk",{ms:result.network_ms ?? result.ms ?? 0})}{!compact && <> · {t(result.geo_source === "local" ? "bi.localGeo" : "bi.remoteGeo")}</>}</div></>}
-      {!result.ok && <div className="small">{failure()}</div>}
-      {result.checked_at && <time className="muted small" dateTime={new Date(result.checked_at).toISOString()}>{t("ux.checkedAt",{time:new Date(result.checked_at).toLocaleString()})}</time>}
-      {result.route_changed && <div className="hint">{t("ux.routeChanged")}</div>}
-      {result.suggested_kind && <div className="hint">{t("bi.protocolSuggestion",{kind:result.suggested_kind})}</div>}
+        {!compact && <><div className="small">{[result.country,result.region,result.city,result.timezone].filter(Boolean).join(" · ") || t("bi.geoMissing")}</div>
+        <div className="muted small">{t("px.checkOk",{ms:result.network_ms ?? result.ms ?? 0})} · {t(result.geo_source === "local" ? "bi.localGeo" : "bi.remoteGeo")}</div></>}</>}
+      {!result.ok && <div className={compact ? "proxyFailureBrief" : "small"} title={failure()}>{failure()}</div>}
+      {!compact && result.checked_at && <time className="muted small" dateTime={new Date(result.checked_at).toISOString()}>{t("ux.checkedAt",{time:new Date(result.checked_at).toLocaleString()})}</time>}
+      {!compact && result.route_changed && <div className="hint">{t("ux.routeChanged")}</div>}
+      {!compact && result.suggested_kind && <div className="hint">{t("bi.protocolSuggestion",{kind:result.suggested_kind})}</div>}
       {(result.error_detail || result.error || result.geo_warning) && !compact && <details className="proxyDetails"><summary>{t("ux.details")}</summary><p className="hint">{result.error_detail || result.error || result.geo_warning}</p></details>}
     </>}
   </div>;

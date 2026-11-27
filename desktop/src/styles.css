@@ -147,7 +147,7 @@ textarea {
 
 .app {
   display: grid;
-  grid-template-columns: 216px 1fr;
+  grid-template-columns: 184px minmax(0, 1fr);
   height: 100vh;
 }
 
@@ -158,16 +158,19 @@ textarea {
   background: var(--surface);
   border-right: 1px solid var(--line);
   /* Room at the top for the traffic lights: the window has no title bar. */
-  padding: 30px var(--s-2) var(--s-3);
+  padding: 22px var(--s-2) var(--s-3);
 }
 
 .brand {
   padding: var(--s-1) var(--s-3) var(--s-3);
   color: var(--accent);
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 650;
-  letter-spacing: 0.02em;
+  letter-spacing: -0.03em;
+  margin-bottom: 10px;
 }
+
+.sidebar > button.primary { margin: 0 6px 12px; width: calc(100% - 12px); min-height: 34px; }
 
 .sidebar nav {
   flex: 1;
@@ -198,6 +201,8 @@ textarea {
   background: transparent;
   text-align: left;
   cursor: pointer;
+  min-height: 36px;
+  align-items: center;
 }
 
 .nav:hover {
@@ -205,7 +210,7 @@ textarea {
 }
 
 .nav.active {
-  background: var(--raised);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
@@ -2457,54 +2462,224 @@ button.partnerBuy svg {
 }
 
 /* The existing proxy modal, widened only for its mixed-format preview. */
-.modal.proxyImport { width: min(1160px, 94vw); height: min(940px, 92vh); }
-.proxyImportBody { overflow-y: auto; padding-top: var(--s-4); }
-.proxyImportBody > textarea { width: 100%; font-family: var(--mono); font-size: 12px; min-height: 120px; }
-.proxyImportControls { flex-wrap: wrap; gap: var(--s-2); }
-.proxyImportControls select { width: auto; max-width: 100%; }
-.proxyImportPreview { overflow: auto; border: 1px solid var(--line); border-radius: var(--r); min-height: 100px; }
-.proxyImportPreview table { min-width: 760px; }
-.proxyImportPreview td:last-child { min-width: 220px; max-width: 400px; white-space: normal; overflow-wrap: anywhere; }
-.proxyImport input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--accent); }
-
-/* Proxy workflows reuse Fury's table, dialog and semantic colour tokens. */
-.proxyOverview { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s-3); padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--line); background: var(--surface); }
-.proxyOverview p { margin: var(--s-1) 0 0; overflow-wrap: anywhere; }
-.proxyToolbar { flex-shrink: 0; }
-.proxyFilters, .proxyBatchBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-5); }
-.proxyFilters > input { flex: 1 1 260px; min-width: 140px; }
-.proxyFilters > select { flex: 1 1 130px; min-width: 100px; width: auto; max-width: 220px; }
-.proxyChecker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-width: 0; }
-.proxyChecker label { color: var(--text-dim); font-size: 12px; }
-.proxyChecker select { width: auto; max-width: 100%; }
-.proxyChecker input { flex: 1 1 180px; min-width: 120px; max-width: 340px; }
-.proxyCounts { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-2) var(--s-5); border-bottom: 1px solid var(--line); }
-.proxyResult { display: grid; gap: var(--s-1); margin-top: var(--s-1); color: var(--text); white-space: normal; overflow-wrap: anywhere; }
-.proxyState { display: flex; align-items: center; gap: var(--s-2); font-size: 12px; font-weight: 600; }
-.proxyDot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+/* Proxy workspace: compact, tabbed inventory adapted from shadcn/ui dashboard-01.
+ * Source/permission: NOTICE, section 9. Uses Fury's existing primitives. */
+.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.proxyWorkspace .main { padding: 24px; }
+.proxyWorkspace .head[hidden] { display: none; }
+.proxyPage { min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 16px; }
+.proxyPageHead { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.proxyPageHead h1 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 23px; font-weight: 640; letter-spacing: -.045em; }
+.proxyPageHead p { margin: 4px 0 0; color: var(--text-dim); font-size: 12px; }
+.proxyTotal { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 22px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--text-dim); font: 500 12px var(--mono); letter-spacing: 0; }
+.proxyHeadActions { display: flex; gap: 8px; align-items: center; }
+.proxyPage button, .proxyImport button, .proxyDetail button { display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
+.proxyPage button.primary, .proxyImport button.primary { background: #bf4324; border-color: #bf4324; color: #fff; }
+.proxyPage button.primary:hover:not(:disabled), .proxyImport button.primary:hover:not(:disabled) { background: #a9381d; border-color: #a9381d; }
+.proxyOverview { display: flex; gap: 10px; align-items: center; min-height: 42px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 11.5px; flex-shrink: 0; }
+.proxyRouteIcon { display: inline-flex; color: var(--text-dim); }
+.proxyRouteLabel { font-weight: 550; flex-shrink: 0; }
+.proxyRoutePath { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proxyRouteSettings { margin-left: auto; padding: 4px 6px; font-size: 11.5px; }
+.proxyRouteDot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--ok); }
+.proxyBoard { display: flex; flex-direction: column; flex: 1; min-height: 0; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.proxyStatusBar { display: flex; gap: 4px; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+button.proxyStatusTab { position: relative; gap: 7px; padding: 14px 10px; background: transparent; border: 0; border-radius: 0; color: var(--text-dim); font-size: 12px; }
+button.proxyStatusTab:hover:not(:disabled) { color: var(--text); background: transparent; }
+button.proxyStatusTab.active { color: var(--text); }
+button.proxyStatusTab.active::after { content: ''; position: absolute; inset: auto 10px -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+.proxyStatusMarker { width: 5px; height: 5px; border-radius: 50%; background: var(--text-dim); }
+.proxyStatusMarker-all { display: none; }
+.proxyStatusMarker-ok { background: var(--ok); }
+.proxyStatusMarker-attention { background: var(--warn); }
+.proxyTabCount { color: var(--text-dim); background: var(--raised); padding: 0 5px; min-width: 18px; border-radius: 4px; font-size: 10px; font-variant-numeric: tabular-nums; }
+.proxyFilters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px 8px; flex-shrink: 0; }
+.proxyFilters input, .proxyFilters select { height: 32px; font-size: 12px; border-radius: 6px; }
+.proxyFilters > input { flex: 1 1 210px; min-width: 150px; max-width: 420px; background: var(--bg); }
+.proxyFilters > select { width: auto; flex: 0 1 145px; min-width: 110px; max-width: 180px; background-color: var(--surface); }
+.proxyMoreFilters { position: relative; flex-shrink: 0; }
+.proxyMoreFilters summary { list-style: none; cursor: pointer; padding: 6px 8px; color: var(--text-dim); font-size: 11.5px; border-radius: 6px; }
+.proxyMoreFilters summary::after { content: '⌄'; margin-left: 5px; }
+.proxyMoreFilters summary:hover { background: var(--hover); color: var(--text); }
+.proxyMoreFilters > select { position: absolute; top: 34px; right: 0; width: 170px; z-index: 4; box-shadow: 0 6px 20px #0003; }
+.proxyReset { padding: 5px 7px; font-size: 11px; }
+.proxyBatchBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px 12px; min-height: 44px; flex-shrink: 0; border-bottom: 1px solid var(--line); }
+.proxyBatchBar.hasSelection { background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.proxyBatchBar > button { height: 30px; padding: 4px 9px; font-size: 11.5px; }
+.proxyBatchContext { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
+.proxyBatchContext button { font-size: 11px; padding: 3px 5px; }
+.proxyBatchContext strong { font-weight: 600; }
+.proxyChecker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.proxyChecker label { color: var(--text-dim); font-size: 11px; }
+.proxyChecker select { width: auto; max-width: 220px; font-size: 11.5px; }
+.proxyChecker input { flex: 1 1 160px; min-width: 120px; max-width: 280px; font-size: 11.5px; }
+.proxyBatchBar .proxyChecker select { height: 30px; border-color: transparent; background-color: transparent; }
+.proxyBatchBar .proxyChecker { max-width: 390px; }
+.proxyBatchBar .proxyChecker input { height: 30px; max-width: 210px; }
+.proxyBatchBar .proxyChecker label { display: none; }
+.proxyCheckButton { background: var(--raised); }
+.proxyCheckProgress { display: flex; gap: 8px; align-items: center; font-size: 11px; }
+.proxyCheckProgress button { height: 30px; font-size: 11px; }
+.proxyCheckProgress progress { width: 80px; accent-color: var(--accent); }
+.proxyProtected { display: inline-flex; align-items: center; gap: 3px; }
+.proxyDeleteBatch { color: var(--warn) !important; }
+.proxyMessages { flex-shrink: 0; }
+.proxyMessage { display: flex; align-items: center; gap: 10px; padding: 5px 16px; border-bottom: 1px solid var(--line); font-size: 11.5px; background: color-mix(in srgb, var(--ok) 4%, var(--surface)); }
+.proxyMessage > span { flex: 1; overflow-wrap: anywhere; }
+.proxyMessage > button { font-size: 11px; padding: 4px 6px; }
+.proxyMessage button.icon { width: 24px; height: 24px; }
+.isWarning { color: var(--warn); }
+.proxyTableScroll { border: 0; border-radius: 0; background: var(--surface); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.proxyInventory { table-layout: fixed; min-width: 830px; }
+.proxyInventory th { padding: 9px 12px; font-size: 10.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-dim); background: var(--raised); }
+.proxyInventory th:nth-child(1) { width: 36px; padding-left: 16px; padding-right: 0; }
+.proxyInventory th:nth-child(2) { width: 27%; }
+.proxyInventory th:nth-child(3) { width: 20%; }
+.proxyInventory th:nth-child(4) { width: 16%; }
+.proxyInventory th:nth-child(5) { width: 13%; }
+.proxyInventory th:nth-child(6) { width: 11%; }
+.proxyInventory th:nth-child(7) { width: 106px; text-align: right; }
+.proxyInventory td { padding: 11px 12px; vertical-align: middle; height: 66px; font-size: 12px; }
+.proxyInventory td:first-child { padding-left: 16px; padding-right: 0; }
+.proxyInventory tr.proxySelectedRow td { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.proxyIdentity { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.proxyIdentity > div { min-width: 0; }
+.proxyIndex { color: var(--text-dim); opacity: .8; font: 10px var(--mono); flex-shrink: 0; }
+button.proxyName { display: block; max-width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; font-weight: 560; font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+button.proxyName:hover:not(:disabled) { background: transparent; color: var(--accent-hover); }
+.proxyIdentityMeta { display: flex; align-items: center; gap: 5px; margin-top: 5px; min-width: 0; }
+.proxyProtocol { display: inline-block; flex-shrink: 0; padding: 1px 4px; border: 1px solid var(--line-strong); border-radius: 4px; font: 9px/1.4 var(--mono); color: var(--text-dim); }
+.proxyEndpoint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font: 10px var(--mono); }
+.proxyAuth { display: inline-flex; color: var(--text-dim); flex-shrink: 0; }
+.proxyResult { display: grid; gap: 4px; margin-top: 4px; color: var(--text); white-space: normal; overflow-wrap: anywhere; }
+.proxyState { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 550; }
+.proxyDot { flex-shrink: 0; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .proxyResult-unchecked, .proxyResult-stale { color: var(--text-dim); }
 .proxyResult-ok .proxyState { color: var(--ok); }
 .proxyResult-limited .proxyState, .proxyResult-failed .proxyState { color: var(--warn); }
 .proxyResult-checking .proxyState { color: var(--text-dim); }
-.proxyDetails summary, .proxyHelp summary { cursor: pointer; color: var(--text-dim); font-size: 12px; }
+.proxyResultCompact { margin: 0; gap: 4px; }
+.proxyResultCompact .proxyIp { font: 11px var(--mono); letter-spacing: -.02em; }
+.proxyResultCompact .proxyState { font-size: 11px; }
+.proxyFailureBrief { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; color: var(--text-dim); font-size: 10.5px; }
+.proxyCellSecondary { display: block; color: var(--text-dim); font-size: 10.5px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proxyLocation > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.proxyLocation .flag { margin-right: 3px; }
+.proxyDuration { font: 11.5px var(--mono); }
+.proxyDuration > span { color: var(--text-dim); font-size: 10px; }
+.proxyUsage { font-size: 11px !important; }
+.proxyBound { display: inline-flex; align-items: center; gap: 5px; color: var(--text-dim); }
+.proxyInventory td.actions { position: sticky; right: 0; background: var(--surface); border-left: 1px solid transparent; }
+.proxyInventory th:last-child { position: sticky; right: 0; z-index: 2; }
+.proxyInventory td.actions > div { flex-wrap: nowrap; gap: 1px; }
+.proxyInventory button.icon { width: 28px; height: 28px; border-color: transparent; background: transparent; }
+.proxyPage .proxyInventory button.icon.danger { color: var(--text-dim); border-color: transparent; background: transparent; }
+.proxyPage .proxyInventory button.icon.danger:hover:not(:disabled) { color: var(--warn); background: var(--accent-dim); }
+.proxyInventory input[type="checkbox"], .proxyImport input[type="checkbox"] { width: 13px; height: 13px; accent-color: var(--accent); cursor: pointer; }
+.proxyCheckbox { width: 14px; height: 14px; flex-shrink: 0; accent-color: var(--accent); }
+.proxyTableFoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--text-dim); font-size: 10.5px; flex-shrink: 0; background: var(--surface); }
+.proxyEmpty { padding: 40px 24px; text-align: center; }
+.proxyEmpty h3 { margin: 0 0 8px; }
+.proxyDetails summary, .proxyHelp summary { cursor: pointer; color: var(--text-dim); font-size: 11.5px; }
 .proxyDetails p { max-width: 480px; }
-.proxyInventory { min-width: 920px; }
-.proxyInventory td:nth-child(2), .proxyInventory td:nth-child(3) { max-width: 220px; overflow-wrap: anywhere; white-space: normal; }
-.proxyInventory td:nth-child(4) { min-width: 250px; max-width: 350px; }
-.proxyInventory .actions { white-space: nowrap; }
 .proxyFields { min-inline-size: 0; margin: 0; padding: 0; border: 0; overflow-y: auto; }
-.proxyCheckbox, .proxyInventory input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--accent); }
-.proxyImport .modalHead { flex-wrap: wrap; gap: var(--s-2); }
-.proxyImportBody h3 { margin: var(--s-2) 0; font-size: 13px; }
-.proxyImport progress, .proxyBatchBar progress { width: 100px; max-width: 100%; accent-color: var(--accent); }
-.proxyHelp { padding: var(--s-2) 0; }
+.proxyForm { width: min(660px, 94vw); height: auto; max-height: 90vh; }
+.proxyForm .field { grid-template-columns: 100px minmax(0,1fr); }
+.proxyForm .modalHead { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.proxyForm .form { padding: 20px 24px; }
+.proxyForm .proxyChecker { padding: 8px 0; }
+.proxyDetailScrim { place-items: stretch end; backdrop-filter: none; background: #0005; }
+.proxyDetail { width: min(430px, 94vw); height: 100%; max-height: none; border-radius: 12px 0 0 12px; border-right: 0; animation: proxy-slide-in 160ms ease-out; }
+.proxyDetailHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 24px; border-bottom: 1px solid var(--line); }
+.proxyDetailHead h2 { margin: 6px 0 0; font-size: 17px; font-weight: 600; word-break: break-word; }
+.proxyEyebrow { color: var(--text-dim); font-size: 10.5px; }
+.proxyDetailBody { padding: 24px; overflow: auto; flex: 1; }
+.proxyDetailVerdict { padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.proxyDetailVerdict .proxyIp { margin-top: 6px; font-size: 20px; }
+.proxyDetailVerdict .proxyResult { gap: 8px; }
+.proxyDetailBody h3 { margin: 26px 0 16px; font-size: 12px; font-weight: 600; }
+.proxyDetailFields { display: grid; grid-template-columns: 96px minmax(0,1fr); gap: 16px 12px; font-size: 12px; }
+.proxyDetailFields dt { color: var(--text-dim); }
+.proxyDetailFields dd { margin: 0; overflow-wrap: anywhere; }
+.proxyDetailNote { margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--line); color: var(--text-dim); font-size: 11.5px; }
+.proxyDetailActions { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--line); }
 .askScrim { z-index: 30; }
-@media (max-width: 1000px) { .proxyOverview, .proxyFilters, .proxyBatchBar, .proxyCounts { padding-left: var(--s-3); padding-right: var(--s-3); } }
+@keyframes proxy-slide-in { from { transform: translateX(18px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 
-.proxyEmpty { padding: var(--s-6); text-align: center; }
-.proxyEmpty h3 { margin: 0 0 var(--s-2); }
-.proxyInventory th:nth-child(4) { white-space: normal; }
-.proxyBatchBar > .proxyChecker { flex: 0 1 auto; }
-.proxyBatchBar .proxyChecker { max-width: 440px; }
-.proxyBatchBar .proxyChecker input { max-width: 270px; }
-.proxyBatchBar .proxyChecker select { max-width: 210px; }
+/* Import keeps the input and its interpretation in view at the same time. */
+.modal.proxyImport { width: min(1160px, 96vw); height: min(760px, 92vh); }
+.proxyImport .modalHead { padding: 20px 24px 16px; border-bottom: 1px solid var(--line); }
+.proxyImport .modalHead h2 { font-size: 17px; }
+.proxyImportSubtitle { margin: 5px 0 0; color: var(--text-dim); font-size: 11.5px; }
+.proxyImportBody { display: grid; grid-template-columns: minmax(260px, .75fr) minmax(0, 1.25fr); min-height: 0; flex: 1; }
+.proxyImportInput { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 20px; border-right: 1px solid var(--line); background: var(--bg); }
+.proxyStepTitle { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 12px; font-weight: 600; }
+.proxyStepTitle > span { display: inline-flex; width: 20px; height: 20px; justify-content: center; align-items: center; border: 1px solid var(--line-strong); border-radius: 5px; color: var(--text-dim); font: 11px var(--mono); }
+.proxyImportInput textarea { width: 100%; flex: 1 0 160px; resize: vertical; font-family: var(--mono); font-size: 11px; line-height: 1.7; min-height: 120px; max-height: 280px; background: var(--surface); padding: 12px; }
+.proxyImportFile { margin: 10px 0 18px; }
+.proxyImportFile button { height: 30px; font-size: 11px; background: transparent; }
+.proxyImportSettings { display: flex; flex-direction: column; gap: 6px; }
+.proxyImportSettings h4 { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; }
+.proxyImportSettings label { color: var(--text-dim); font-size: 11px; }
+.proxyImportSettings select, .proxyImportSettings input { width: 100%; height: 31px; font-size: 11px; background-color: var(--surface); }
+.proxyImportPrefix { display: flex; flex-direction: column; gap: 6px; margin: 4px 0; }
+.proxyImportSettings .proxyChecker { display: flex; flex-direction: column; align-items: stretch; margin-top: 4px; }
+.proxyImportSettings .proxyChecker select, .proxyImportSettings .proxyChecker input { max-width: 100%; flex: none; }
+.proxyHelp { margin-top: 14px; }
+.proxyDraftStatus { display: flex; gap: 5px; align-items: center; margin-top: 18px; color: var(--text-dim); font-size: 10px; }
+.proxyImportReview { padding: 20px; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.proxyReviewHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 12px; }
+.proxyReviewHead .proxyStepTitle { margin: 0; }
+.proxyReviewHead > span { font-size: 10.5px; }
+.proxyImportControls { flex-wrap: wrap; gap: 6px; flex-shrink: 0; margin-bottom: 10px; }
+.proxyImportControls > button { font-size: 11px; height: 30px; padding: 4px 8px; }
+.proxyImportControls progress { width: 80px; accent-color: var(--accent); }
+.proxyImportReview > .hint, .proxyImportReview > .small { font-size: 10.5px; margin-bottom: 8px; }
+.proxyImportPreview { flex: 1; min-height: 100px; overflow: auto; border: 1px solid var(--line); border-radius: 7px; scrollbar-width: thin; }
+.proxyImportPreview .grid { table-layout: fixed; min-width: 420px; }
+.proxyImportPreview .grid th { font-size: 10px; text-transform: none; letter-spacing: 0; color: var(--text-dim); background: var(--raised); }
+.proxyImportPreview .grid td { font-size: 11px; padding: 10px 8px; overflow-wrap: anywhere; }
+.proxyImportPreview th:first-child { width: 28px; padding: 8px; }
+.proxyImportPreview th:nth-child(2) { width: 28px; }
+.proxyImportPreview th:nth-child(3) { width: 44%; }
+.proxyImport .hint { color: var(--text-dim); }
+.proxyImportPreview td .mono { font-size: 10.5px; }
+.proxyImportPreview td .small { font-size: 10px; }
+.proxyImportPreview .proxyResult { gap: 3px; }
+.proxyImportPreview .proxyResult .proxyState { font-size: 10.5px; }
+.proxyImportEmpty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; border: 1px dashed var(--line-strong); border-radius: 8px; color: var(--text-dim); text-align: center; padding: 24px; min-height: 140px; }
+.proxyImportEmpty p { max-width: 260px; font-size: 12px; }
+.proxyImportHint { margin: 12px 0 0; font-size: 10.5px; color: var(--text-dim); }
+.proxyImport .modalFoot { flex-shrink: 0; }
+.proxyImport .modalFoot button { font-size: 12px; }
+.proxyPage :focus-visible, .proxyImport :focus-visible, .proxyDetail :focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 3px; }
+@media (max-width: 1100px) {
+  .app { grid-template-columns: 168px minmax(0,1fr); }
+  .app .main { padding: 18px; }
+  .proxyRouteLabel { display: none; }
+  .proxyInventory { min-width: 650px; }
+  .proxyInventory th:nth-child(5), .proxyInventory td:nth-child(5) { display: none; }
+  .proxyInventory th:nth-child(2) { width: 31%; }
+  .proxyInventory th:nth-child(3) { width: 24%; }
+  .proxyInventory th:nth-child(4) { width: 19%; }
+  .proxyInventory th:nth-child(6) { width: 14%; }
+  .proxyInventory td { padding: 10px 8px; }
+  .proxyIndex { display: none; }
+  .proxyFilters { padding: 10px 12px 6px; gap: 6px; }
+  .proxyFilters > select { flex-basis: 115px; min-width: 100px; }
+  .proxyFilters > input { flex-basis: 180px; }
+  .proxyBatchBar { padding: 6px 12px 10px; }
+  .proxyBatchContext { font-size: 11px; }
+  .proxyTableFoot { padding: 8px 12px; }
+  .proxyTableFoot > span:last-child { display: none; }
+}
+@media (max-height: 650px) {
+  .proxyWorkspace .main { padding-top: 16px; padding-bottom: 16px; }
+  .proxyPage { gap: 10px; }
+  .proxyPageHead p { display: none; }
+  .proxyStatusTab { padding-top: 10px !important; padding-bottom: 10px !important; }
+  .proxyImportInput, .proxyImportReview { padding: 14px; }
+  .proxyImportInput textarea { flex-basis: 120px; }
+  .proxyImportFile { margin: 6px 0 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .proxyDetail { animation: none; } }

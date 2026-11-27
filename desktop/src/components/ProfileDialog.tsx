@@ -213,6 +213,9 @@ export function ProfileDialog({
   // right described an RTX 2060 further down.
   const selectedCard = useRef<HTMLButtonElement | null>(null);
   const [proxies, setProxies] = useState<LocalProxy[]>([]);
+  const [proxyLoadState, setProxyLoadState] = useState<"loading" | "ready" | "error">("loading");
+  const [proxyLoadAttempt, setProxyLoadAttempt] = useState(0);
+  const [proxyLoadError, setProxyLoadError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -331,10 +334,10 @@ export function ProfileDialog({
   // behaviour, the shell's own list.
   useEffect(() => {
     let active = true;
-    setProxies([]);
-    void api.proxies(target === "shared" ? undefined : target).then(rows => { if (active) setProxies(rows); }).catch(e => { if (active) setError(say(e)); });
+    setProxies([]); setProxyLoadState("loading"); setProxyLoadError(null);
+    void api.proxies(target === "shared" ? undefined : target).then(rows => { if (active) {setProxies(rows);setProxyLoadState("ready");} }).catch(e => { if (active) {setProxyLoadError(say(e));setProxyLoadState("error");} });
     return () => { active = false; };
-  }, [target]);
+  }, [target, proxyLoadAttempt]);
 
   // Recomputed on every change rather than on a "preview" button: a value you
   // have to ask for is a value nobody looks at.
@@ -692,20 +695,21 @@ export function ProfileDialog({
                     <div>
                       <Select
                         id="p-proxy"
-                        disabled={!!editing?.running}
+                        disabled={!!editing?.running || proxyLoadState !== "ready"}
                         value={proxyId}
                         onChange={(e) => setProxyId(e.target.value)}
                         searchable
                         searchPlaceholder={t("px.searchSaved")}
                         emptySearchText={t("cmd.nothing")}
                       >
-                        <option value="">{t("pd.proxyNone")}</option>
+                        {proxyLoadState !== "ready" ? <option value={proxyId}>{t(proxyLoadState === "loading" ? "pv.loadingSaved" : "pv.loadSavedFailed")}</option> : <option value="">{t("pd.proxyNone")}</option>}
                         {proxies.filter(p => !unusedOnly || assignmentCount(p) <= 0 || p.id === proxyId).map((p) => (
                           <option key={p.id} value={p.id}>
                             {countryPrefix(p.last_country)}{p.name} · {p.kind}://{p.host}:{p.port} · {assignmentCount(p) > 0 ? t("px.usedByN", { n: assignmentCount(p) }) : t("ux.unused")}{proxyUsage(p.id).some(p => p.running) ? ` · ${t("ux.running", { n: proxyUsage(p.id).filter(p => p.running).length })}` : ""}
                           </option>
                         ))}
                       </Select>
+                      {proxyLoadState === "error" && <div role="alert"><p className="error">{proxyLoadError}</p><button className="ghost" onClick={()=>setProxyLoadAttempt(n=>n+1)}>{t("ux.retry")}</button></div>}
                       <label className="row"><input className="proxyCheckbox" type="checkbox" checked={unusedOnly} onChange={e => setUnusedOnly(e.target.checked)} />{t("ux.unused")}</label>
                       {selectedProxy && assignmentCount(selectedProxy) > 0 && <p className="hint warn">{t("ux.sharedWarning", { n: selectedProxy ? assignmentCount(selectedProxy) : 0 })}</p>}
                       {selectedProxy && <><ProxyResult result={pxCheck ?? selectedProxy.last_check} /><button className="ghost" disabled={busy} onClick={async () => {
@@ -1380,7 +1384,7 @@ export function ProfileDialog({
           </button>
           <button
             className="primary"
-            disabled={busy || !personaId || problems.length > 0 || geoBad || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
+            disabled={busy || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
             onClick={save}
           >
             {busy ? t("ui.saving") : editing ? t("ui.save") : t("ui.create")}

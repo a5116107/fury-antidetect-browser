@@ -1,25 +1,33 @@
 # Project state
 
 <!-- resume:start -->
-Task: PX — productize proxy interactions against commercial browser workflows.
-Base: main d359d00; local delivery only, no upstream push.
-Plan: [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md); prior [PROXY_IMPORT.md](PROXY_IMPORT.md).
-PX1-PX4 verified locally: product journeys, scoped inventory/actions, unified
-verdicts, encrypted restart recovery, binding guards and plain-language UI.
-PX5 local delivery verified: agent 307 pass/2 ignored, desktop 43 pass,
-parser 16 pass; native import/bind/immediate reopen/focus/close/restart pass.
-Fixed actual save-before-refresh race and empty-ID bulk-unbind regression.
-Final NSIS installed with exit 0. Installed native controls and normal window
-close/restart/readback pass; current Fury is open on the installed proxy page.
-1 profile, 21 proxies, front settings and drafts unchanged (hash verified).
-Evidence: dist-win/proxy-ux-native.log, proxy-ux-installed.json and build/tests.
-Agent SHA256 ff4735f817c72e17828694bb4199591d8634218864c60d1bd1a289f54faa0074.
-Next: no ready work in this local PX delivery; preserve open external waits.
-No real provider probes/rotation/export for markup QA; no upstream push.
-Pending: inherited host-rejected cleanup; team E2E and original CP ten-row timing.
+Task: PV — proxy frontend visual/interaction redesign, verified local delivery.
+Base: main cb9823d; local task commit only, no upstream push.
+Plan: [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md); earlier [PROXY_IMPORT.md](PROXY_IMPORT.md).
+PX1-PX5 delivered before PV: encrypted draft/observation, scoped actions and
+binding guards; agent 307 pass/2 ignored, desktop 43 pass, parser 16 pass.
+PV1/PV2 verified: compact workspace/table, safe drawer, split-pane import,
+shared sidebar; no backend/dependency/lock changes or real provider QA probes.
+PV3 final packaged checks pass with Vite stopped: import/bind/readback,
+long names, dark/light, focus, close/restart, sticky headers and scroll actions.
+1280x800 table 432px; 900x560 table 262px; rows 66px; console/page errors 0.
+PV4 NSIS exit 0; installed UI and ordinary close/restart/readback pass.
+All five stored tables unchanged: 1 profile, 21 proxies, settings/checks/drafts.
+Evidence: dist-win/proxy-visual-native.log, proxy-visual-candidate.json,
+proxy-visual-installed.json; rollback-proxy-visual/ holds old programs and DB.
+Agent SHA256 c942fa8fa37fd0813305479fb26a850d3847d548eaf3b7fb38c2ac4da0e78b1f.
+Current installed Fury is open on redesigned proxy page; Vite/fixtures exited.
+Next: no ready work in PV local scope. Preserve team/provider acceptance and
+inherited host-rejected cleanup below; no upstream push or cleanup bypass.
 <!-- resume:end -->
 
 ## Acceptance
+- PV1/PV2: verified — sourced design, existing frontend replacement and shared
+  shell, compact table/drawer/import; loading/retry and multibyte name feedback.
+- PV3: verified — final packaged native journeys, dark/light, 900x560/1280x800,
+  details/focus/scroll/long-name save/readback; no real provider operations.
+- PV4: verified local delivery — source build, installer, installed restart,
+  all-table digest/IPC readback; task commit only, no upstream sync.
 - PX1: verified — commercial workflow review and product acceptance in plan.
 - PX2: verified — encrypted recovery, scoped observations, mutation/binding
   guards, safe null/empty-ID unbind and localized recovery errors.

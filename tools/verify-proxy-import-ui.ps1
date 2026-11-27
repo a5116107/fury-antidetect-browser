@@ -7,6 +7,7 @@ param([Parameter(Mandatory)][int]$FuryProcessId,
 . "$PSScriptRoot/windows-ui.ps1"
 trap {
     [Console]::Error.WriteLine($_.ScriptStackTrace)
+    if ($env:FURY_FIXTURE_CDP) { & node tools/verify-proxy-batch.mjs --cdp $env:FURY_FIXTURE_CDP --diagnose-ui }
     throw $_.Exception
 }
 if (!$env:FURY_HOME -or !(Split-Path -Leaf $env:FURY_HOME).StartsWith('fury-proxy-import-')) { throw 'Expected task-owned fixture data directory' }
@@ -83,7 +84,7 @@ assert all(p['checker_url']=='http://check.invalid/json' for p in rows)
 print('PASS native import independently reads two correctly typed proxies from the isolated agent')
 '@ | python -
 if ($LASTEXITCODE -ne 0) { throw 'Independent import read failed' }
-$original=$window.Current.BoundingRectangle
+$original=Get-FuryWindowBounds
 $client=[FuryUiWindow+Rect]::new()
 if (![FuryUiWindow]::GetClientRect($process.MainWindowHandle,[ref]$client)) { throw 'Client rectangle lookup failed' }
 $scale=[FuryUiWindow]::GetDpiForWindow($process.MainWindowHandle)/96.0
@@ -170,6 +171,21 @@ if ($env:FURY_FIXTURE_CDP) {
     $cdp=[int]$env:FURY_FIXTURE_CDP
     & node tools/verify-proxy-batch.mjs --cdp $cdp
     if ($LASTEXITCODE -ne 0) { throw 'Native WebView DOM/keyboard verification failed' }
+    $original=Get-FuryWindowBounds
+    $client=[FuryUiWindow+Rect]::new()
+    if (![FuryUiWindow]::GetClientRect($process.MainWindowHandle,[ref]$client)) { throw 'Visual client rectangle lookup failed' }
+    $scale=[FuryUiWindow]::GetDpiForWindow($process.MainWindowHandle)/96.0
+    $borderWidth=$original.Width-($client.Right-$client.Left)
+    $borderHeight=$original.Height-($client.Bottom-$client.Top)
+    try {
+        foreach($size in @(@(1280,800,'desktop'),@(900,560,'minimum'))) {
+            $width=[int][Math]::Ceiling($size[0]*$scale+$borderWidth)
+            $height=[int][Math]::Ceiling($size[1]*$scale+$borderHeight)
+            if (![FuryUiWindow]::SetWindowPos($process.MainWindowHandle,[IntPtr]::Zero,0,0,$width,$height,6)) { throw 'Native visual resize failed' }
+            & node tools/verify-proxy-batch.mjs --cdp $cdp --layout-only $size[2]
+            if ($LASTEXITCODE -ne 0) { throw 'Native responsive design verification failed' }
+        }
+    } finally { $null=[FuryUiWindow]::SetWindowPos($process.MainWindowHandle,[IntPtr]::Zero,0,0,[int]$original.Width,[int]$original.Height,6) }
 }
 Invoke-Control '批量导入与检测代理'
 Wait-Ui { $b=Find-Control id pp-text; $b -and $b.Current.IsEnabled } 'native-close draft input'

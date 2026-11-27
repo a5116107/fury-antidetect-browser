@@ -10,6 +10,7 @@ import { useProxyDialog } from "../proxyDialog";
 import { ProxyChecker } from "./ProxyChecker";
 import { ProxyResult } from "./ProxyResult";
 import { useAsk } from "./Ask";
+import { Icon, IconButton } from "./Icon";
 
 type Check = { pending?: boolean; result?: ProxyImportCheck };
 /** Mixed formats always use the shared native parser. Drafts never use web storage. */
@@ -158,51 +159,54 @@ export function ProxyPaste({ scope, origin, onClose, onSaved }: { scope: string;
 
   return <>{dialog}<div className="scrim" onMouseDown={e => e.target === e.currentTarget && void close()}>
     <div ref={modal} className="modal proxyImport" role="dialog" aria-modal="true" aria-labelledby="bi-title">
-      <div className="modalHead"><h2 id="bi-title">{t("bi.title")}</h2><span className="muted small" role="status">{t(!ready && draftState !== "error" ? "ux.draftLoading" : draftState === "saving" ? "ux.draftSaving" : draftState === "error" ? "ux.draftFailed" : "ux.draftSaved")}</span></div>
-      <div className="form proxyImportBody">
+      <div className="modalHead"><div><h2 id="bi-title">{t("bi.title")}</h2><p className="proxyImportSubtitle">{t("pv.importHint")}</p></div><div className="spacer" /><IconButton icon="close" label={t("ux.draftKeep")} onClick={() => void close()} disabled={busy} /></div>
+      <div className="proxyImportBody">
+        <div className="proxyImportInput">
         {draftError && <div className="notice warnBar" role="alert">{draftError} <button onClick={() => ready ? void persist().catch(() => {}) : setRestoreAttempt(n => n + 1)}>{t("ux.retry")}</button></div>}
-        <h3>{t("ux.inputStep")}</h3>
-        <label htmlFor="pp-text">{t("pp.list")}</label>
-        <textarea id="pp-text" value={text} autoFocus spellCheck={false} rows={5} disabled={busy || !ready} maxLength={512 * 1024}
+        <h3 className="proxyStepTitle"><span>1</span>{t("pv.inputTitle")}</h3>
+        <label className="srOnly" htmlFor="pp-text">{t("pp.list")}</label>
+        <textarea id="pp-text" value={text} autoFocus spellCheck={false} wrap="off" rows={8} disabled={busy || !ready} maxLength={512 * 1024}
           placeholder={"HOST:PORT:USER:PASSWORD\nsocks5://USER:PASSWORD@HOST:PORT\nHOST,PORT,USER,PASSWORD"} onChange={e => editText(e.target.value)} />
-        <div className="row proxyImportControls">
+        <div className="proxyImportFile">
           <input ref={file} type="file" accept=".txt,.csv,text/plain,text/csv" hidden disabled={busy || !ready} onChange={async e => {
             const input = e.currentTarget, selectedFile = input.files?.[0]; if (!selectedFile) return;
             try { if (selectedFile.size > 512 * 1024) throw new Error(t("bi.fileLarge")); editText(await selectedFile.text()); }
             catch (e) { setError(say(e)); } finally { input.value = ""; }
           }} />
-          <button disabled={busy || !ready} onClick={() => file.current?.click()}>{t("bi.file")}</button>
+          <button disabled={busy || !ready} onClick={() => file.current?.click()}><Icon name="upload" />{t("bi.file")}</button>
+        </div><div className="proxyImportSettings">
+          <h4>{t("pv.importOptions")}</h4>
           <label htmlFor="bi-protocol">{t("bi.protocol")}</label>
           <select id="bi-protocol" value={protocol} disabled={busy || !ready} onChange={e => setProtocol(e.target.value as ImportProtocol)}><option value="auto">{t("bi.auto")}</option><option value="socks5">SOCKS5</option><option value="http">HTTP</option><option value="https">HTTPS</option></select>
+          <div className="proxyImportPrefix"><label htmlFor="pp-prefix">{t("pv.prefix")}</label><input id="pp-prefix" value={prefix} maxLength={80} disabled={busy || !ready} onChange={e => setPrefix(e.target.value)} placeholder={t("pv.prefixExample")} /></div>
           <ProxyChecker id="bi-checker" value={checker === "custom" ? custom : checker} disabled={busy || !ready} onChange={changeChecker} />
         </div>
-        <div className="field"><label htmlFor="pp-prefix">{t("pp.prefix")}</label><input id="pp-prefix" value={prefix} maxLength={80} disabled={busy || !ready} onChange={e => setPrefix(e.target.value)} placeholder={t("pp.prefixPlaceholder")} /></div>
         <details className="proxyHelp"><summary>{t("ux.parseHelp")}</summary><p className="hint">{t("bi.formats")}</p><p className="hint">{t("bi.route")}</p><p className="hint">{t("bi.quickHint")}</p><p className="hint">{t("bi.checkerHint")}</p></details>
+        <div className={`proxyDraftStatus${draftState === "error" ? " isWarning" : ""}`} role="status"><Icon name="lock" size={12} />{t(!ready && draftState !== "error" ? "ux.draftLoading" : draftState === "saving" ? "ux.draftSaving" : draftState === "error" ? "ux.draftFailed" : "ux.draftSaved")}</div>
+        </div><div className="proxyImportReview">
+        <div className="proxyReviewHead"><h3 className="proxyStepTitle"><span>2</span>{t("pv.reviewTitle")}</h3><span className="muted small" role="status">{parsing ? t("bi.parsing") : t("bi.selected", { selected: chosen.length, valid: valid.length, bad: rows.filter(r => r.status === "error").length })}</span></div>
         <div className="row proxyImportControls">
-          <h3>{t("ux.previewStep")}</h3><span className="muted small" role="status">{parsing ? t("bi.parsing") : t("bi.selected", { selected: chosen.length, valid: valid.length, bad: rows.filter(r => r.status === "error").length })}</span>
-          <div className="spacer" />
           {progress ? <><span role="status">{t("px.checkingN", progress)}</span><progress value={progress.done} max={progress.total} aria-label={t("px.checking")} /><button disabled={stopping} onClick={() => { controller.current?.abort(); setStopping(true); }}>{t(stopping ? "bi.stopping" : "bi.stop")}</button></> : <>
             <button disabled={saving || parsing || !chosen.length} onClick={() => void startChecks(chosen)}>{t("bi.checkSelected", { n: chosen.length })}</button>
-            <button disabled={saving || parsing || !valid.length} onClick={() => void startChecks(valid)}>{t("bi.checkAll")}</button>
+            {chosen.length !== valid.length && <button className="ghost" disabled={saving || parsing || !valid.length} onClick={() => void startChecks(valid)}>{t("bi.checkAll")}</button>}
             {failed.length > 0 && <button disabled={saving || parsing} onClick={() => void startChecks(failed)}>{t("ux.retryFailed", { n: failed.length })}</button>}
           </>}
         </div>
         {notice && <p className="hint" role="status">{notice}</p>}
         {!progress && checks.size > 0 && <p className="muted small" role="status">{t("bi.checkSummary", { ok: [...checks.values()].filter(c => c.result?.ok).length, limited: [...checks.values()].filter(c => c.result?.proxy_ok && !c.result.ok).length, bad: [...checks.values()].filter(c => c.result && !c.result.ok && !c.result.proxy_ok).length })}</p>}
         {rows.length ? <div className="proxyImportPreview"><table className="grid">
-          <thead><tr><th><input type="checkbox" aria-label={t("bi.selectAll")} disabled={busy || !valid.length} checked={chosen.length > 0 && chosen.length === valid.length} ref={e => { if (e) e.indeterminate = chosen.length > 0 && chosen.length < valid.length; }} onChange={e => setSelected(new Set(e.target.checked ? valid.map(r => r.line) : []))} /></th><th>{t("pp.line")}</th><th>{t("px.type")}</th><th>{t("pp.address")}</th><th>{t("bi.credentials")}</th><th>{t("bi.result")}</th></tr></thead>
+          <thead><tr><th><input type="checkbox" aria-label={t("bi.selectAll")} disabled={busy || !valid.length} checked={chosen.length > 0 && chosen.length === valid.length} ref={e => { if (e) e.indeterminate = chosen.length > 0 && chosen.length < valid.length; }} onChange={e => setSelected(new Set(e.target.checked ? valid.map(r => r.line) : []))} /></th><th>{t("pp.line")}</th><th>{t("pv.identity")}</th><th>{t("ux.resultHeading")}</th></tr></thead>
           <tbody>{rows.map(r => { const check = checks.get(r.line); return <tr key={r.line}>
-            <td><input type="checkbox" aria-label={t("bi.select", { n: r.line })} disabled={busy || r.status !== "valid"} checked={selected.has(r.line)} onChange={() => toggle(r.line)} /></td><td>{r.line}</td><td>{check?.result?.kind ?? (r.kind === "auto" ? t("bi.auto") : r.kind ?? "—")}</td>
-            <td><div className="mono">{r.host ? `${r.host}:${r.port}` : "—"}</div>{r.shape && <div className="muted small">{t(`pp.shape.${r.shape}` as never)}</div>}{r.has_rotation && <div className="muted small">{t("bi.rotation")}</div>}</td>
-            <td className="muted small">{r.has_auth ? t("bi.authFound") : t("bi.noAuth")}</td>
+            <td><input type="checkbox" aria-label={t("bi.select", { n: r.line })} disabled={busy || r.status !== "valid"} checked={selected.has(r.line)} onChange={() => toggle(r.line)} /></td><td>{r.line}</td>
+            <td><div className="mono" title={r.shape ? t(`pp.shape.${r.shape}` as never) : undefined}>{r.host ? `${r.host}:${r.port}` : "—"}</div>{r.host && <div className="proxyIdentityMeta"><span className="proxyProtocol">{check?.result?.kind ?? (r.kind === "auto" ? t("pv.auto") : r.kind ?? "—")}</span>{r.has_auth && <span className="proxyAuth" title={t("bi.authFound")} aria-label={t("bi.authFound")}><Icon name="lock" size={11} /></span>}{r.has_rotation && <span className="muted small">{t("bi.rotation")}</span>}</div>}</td>
             <td><div className="muted small">{r.existing ? t("ux.existing") : r.status === "duplicate" ? t("bi.duplicate") : r.status === "header" ? t("bi.header") : r.status === "valid" ? t("bi.valid") : why(r)}</div>
               {r.status === "valid" && <ProxyResult result={check?.result} pending={check?.pending} />}</td>
           </tr>; })}</tbody>
-        </table></div> : <p className="empty">{t("bi.empty")}</p>}
-        <p className="hint">{t("ux.saveIndependent")}</p>
+        </table></div> : <div className="proxyImportEmpty"><Icon name="globe" size={30} /><p>{t("bi.empty")}</p></div>}
+        <p className="proxyImportHint">{t("ux.saveIndependent")}</p>
         {imported && <p role="status">{t("bi.summary", { saved: imported.saved.length, skipped: imported.skipped.length, bad: imported.rejected.length })}{imported.rejected.map(r => <span className="warn small" key={r.line}> · {r.line}: {why(r)}</span>)}</p>}
         {error && <p className="error" role="alert">{error}</p>}
-      </div>
+      </div></div>
       <div className="modalFoot">
         {text.trim() && <button className="ghost" disabled={busy || !ready} onClick={() => void discard()}>{t("ux.draftDiscard")}</button>}<div className="spacer" />
         <button disabled={busy} onClick={() => void close()}>{t(text.trim() ? "ux.draftKeep" : imported ? "ui.done" : "ui.cancel")}</button>

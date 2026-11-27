@@ -36,7 +36,7 @@ export function matchesProxy(proxy: LocalProxy, filters: ProxyFilters, result: P
   const text=[proxy.name, proxy.host, String(proxy.port), result?.ip, result?.country ?? proxy.last_country, result?.city, result?.region].filter(Boolean).join(" ").toLocaleLowerCase();
   return (!q || text.includes(q)) && (!filters.protocol || proxy.kind === filters.protocol)
     && (!filters.country || (result?.country ?? proxy.last_country) === filters.country)
-    && (!filters.state || proxyState(result,pending) === filters.state)
+    && (!filters.state || (filters.state === "attention" ? ["limited", "failed", "stale"].includes(proxyState(result,pending)) : proxyState(result,pending) === filters.state))
     && (!filters.usage || (filters.usage === "used" ? used > 0 : used === 0));
 }
 /** Order every write including clear; a slow old save never resurrects a draft. */

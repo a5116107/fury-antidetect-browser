@@ -1,5 +1,92 @@
 # PX — proxy interaction and experience
 
+## PV — visual and interaction redesign (2026-11-27, verified local delivery)
+
+User screenshot correction: the current proxy page is visually poor. Redesign
+the existing frontend in place, without changing routing, stored credentials,
+checks, identity binding or imported data. Use ui-studio and frontend-design.
+
+Direction: a quiet, precise dark desktop workspace, warm Fury accent reserved
+for import, compact two-line rows, distinct column roles, restrained badges and
+an integrated toolbar. No hero cards, decorative charts, giant banners or new UI
+framework. Retain dark/light themes, keyboard access and the 900-CSS-pixel window.
+
+- PV1 design: retrieve AIGC Radar / shadcn dashboard-01 (MIT, pinned
+  `3ba91b1cc83e1bbe4ab35a422ff2a694849c5048`), inspect live preview/source.
+  Adapt its tabbed inventory / integrated toolbar / bordered table / detail-sheet
+  composition to Fury's native React primitives; no Radix/TanStack dependency.
+  Reference: https://aigcnews.cn/ui-library/shadcn-dashboard-01
+- PV2 implementation: one page heading with import/add actions, one-line route,
+  clickable status summaries, compact filters and contextual batch selection.
+  Separate identity, verdict/IP, location, timing and assignment into columns;
+  put full observations and guarded secondary actions into a detail drawer.
+  Import uses an input/settings pane beside preview instead of a tall stacked form.
+- PV3 verification: preserve parser/batch/draft/guard regressions; actual native
+  clicks, drawer/Escape/focus, empty/filter/selection, cancellation, long content,
+  dark/light, 900x560 and 1280x800 layout. Table headers and row actions remain
+  reachable when scrolling. No live provider probes/rotation for visual QA.
+- PV4 delivery: Windows build/install with current-data/draft backup and readback,
+  task-owned local commit, no upstream push. Retain earlier external waits.
+
+### PV observations and regression evidence
+
+- Replaced the old stacked route/filter/count/result layout, not a parallel page.
+  Compact verdicts retain the same result semantics; full time, zone, source and
+  errors live in the drawer. Country filters now display localized names/flags.
+  The `attention` shortcut includes failed, limited and stale; pure tests cover
+  each plus a verified proxy that must not match.
+- Sidebar width/spacing and active treatment are shared by sibling pages rather
+  than changing when navigating from proxies to profiles. Keep the existing
+  compact checkbox contract used by the saved-proxy picker. Native navigation
+  asserts the same sidebar width and the picker checkbox hitbox.
+- Native WebView layout observed at actual window sizes (not emulated metrics):
+  1280x800 has a 432px table; 900x560 has a 262px table; rows are 66px. Native
+  dark/light toggles, sticky headers, last-row edit buttons, import fixed footer,
+  drawer focus trap/Escape and focus return passed. Screenshots use the existing
+  `dist-win/proxy-visual-*` paths. Drawer captures wait for the actual animation;
+  the first immediate capture was a transition frame, not an opaque-panel defect.
+- An immediate reopened profile could briefly show only the unbound option while
+  saved choices were still loading. The old QA used textContent (including hidden
+  option sizers). The picker now explicitly shows loading/error/retry, disables
+  premature selection/save, and verification waits for loaded visible text plus
+  an independent agent binding read. No stored binding was assumed from a label.
+- The long-name fixture initially exceeded the existing 200-byte saved-name
+  contract with Chinese text; the backend correctly rejected it, but the input
+  counted UTF-16 units. Added inline name-too-long feedback before saving, without
+  widening the backend/data contract. Native checks exercise both this rejection
+  and an accepted long multilingual name (save/readback, ellipsis, drawer wrapping).
+- Source scope remains frontend/verification/docs; Rust routes, parser,
+  dependencies and locks are unchanged. No real provider checks or rotations
+  are used for appearance verification. Previous full Rust evidence is reused,
+  not presented as a fresh full-suite run.
+- Packaged UI QA initially exposed a stale UIAutomation root/rectangle after
+  WebView transitions: UIA returned an infinite bounding rectangle and missed
+  the restore notice. Native `GetWindowRect` now supplies resize geometry and
+  accessibility queries refresh the same window's root. Failure capture is
+  fixture-only and records dialog names/counts, not real proxy input. The final
+  packaged run (Vite stopped) passed the complete original flow and both sizes.
+- Final `npm run app:build -- --bundles nsis`: TypeScript/Vite and native release
+  build passed; existing Vite chunk-size and Rust unused-code warnings remain.
+  Final bundle is `index-CS3rOFzF.js` / `index-ZRo8ScWL.css`, identity recorded in
+  `dist-win/proxy-visual-candidate.json`; actual native tests consumed this package.
+- Final packaged native result: `PROXY_IMPORT_RUNTIME: PASS`,
+  `PROXY_NATIVE_CDP: PASS`, and both `PROXY_VISUAL_LAYOUT: PASS`; page errors 0,
+  console errors 0 and failed requests 0. The last-row edit is exercised after
+  actual scrolling, and a saved binding is read independently through the agent.
+- NSIS installation exited 0. Actual installed inventory and split import
+  controls load; normal close/restart/readback passes. All five stored tables,
+  including historical checks and encrypted drafts, match the pre-install digest:
+  1 profile, 21 proxies; no real provider request or rotation for visual QA.
+  Evidence: `dist-win/proxy-visual-installed.json`; rollback program files and
+  SQLite backup: `dist-win/rollback-proxy-visual/`.
+- Installed agent SHA256:
+  `c942fa8fa37fd0813305479fb26a850d3847d548eaf3b7fb38c2ac4da0e78b1f`.
+  Installed desktop SHA256:
+  `1c1923e52d279d56772ed016f76622111e9788978eecabef7bb95ec957b6f514`;
+  differs from the candidate only at the established three-byte installer marker.
+  Source/docs/tests are committed locally; no upstream push. Current installed
+  window is open on the redesigned proxy page. Previous external waits remain.
+
 ## User outcome and preserved contracts
 
 2026-11-27 request: review all proxy interactions and improve them using
