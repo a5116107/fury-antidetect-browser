@@ -1,3 +1,4 @@
+import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,6 +9,7 @@ import type { Key } from "../i18n";
 /** Hindi. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const hi: Record<Key, string> = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   "app.projects": "प्रोजेक्ट",
@@ -286,13 +288,7 @@ export const hi: Record<Key, string> = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "प्लान में टीम के प्रोफ़ाइल इसी विंडो से खोले जाते हैं: उनके सेशन चलने के लिए Fury खुला रखें।",
   "mir.start": "{n} विंडो सिंक्रोनाइज़ करें",
-  "mir.hint": "इनमें से किसी एक विंडो में आप जो करते हैं, बाकी भी वही करती हैं, हर एक अपने समय पर, अपने हाथ से। आप जिस विंडो में हों वही चलाती है; कोई लीडर नहीं है।",
-  "mir.active": "सिंक्रोनाइज़्ड: {n} विंडो",
-  "mir.mirrored": "{n} कार्रवाइयाँ दोहराई गईं",
-  "mir.typing": "टाइपिंग दोहराएँ",
   "mir.stop": "रोकें",
-  "mir.cost": "ये विंडो ग्रुप के पूरे समय तक डीबगिंग पोर्ट खुला रखकर चलती हैं। Local API भी यही समझौता करता है। सेशन पूरा होने पर इन्हें बंद कर दें। बीस खातों में बीस अलग पासवर्ड से लॉग इन करने के लिए टाइपिंग बंद कर दें, बाकी सब कुछ तालमेल में चलता रहेगा।",
-  "mir.refusedOpen": "{name} डीबगिंग पोर्ट के बिना खुला है। उसे बंद करें, फिर ग्रुप दोबारा शुरू करें, तब वह पोर्ट के साथ लॉन्च होगा।",
   "exv.pickTargets": "किन प्रोफ़ाइल में: {n} चुने गए:",
   "exv.team": "टीम",
   "exv.teamNote": "टीम के प्रोफ़ाइल में यह अभी इस मशीन की कॉपी पर है, और बाकी टीम तक तब पहुँचता है जब प्रोफ़ाइल अगली बार यहाँ खोला और बंद किया जाए।",

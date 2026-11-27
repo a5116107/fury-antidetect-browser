@@ -1,3 +1,4 @@
+import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,6 +9,7 @@ import type { Key } from "../i18n";
 /** Indonesian. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const id: Record<Key, string> = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   "app.projects": "Proyek",
@@ -286,13 +288,7 @@ export const id: Record<Key, string> = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "Profil tim dalam rencana dibuka oleh jendela ini: biarkan Fury terbuka agar sesinya berjalan.",
   "mir.start": "Sinkronkan {n} jendela",
-  "mir.hint": "Apa yang Anda lakukan di salah satu jendela ini, juga dilakukan jendela lainnya — masing-masing pada waktunya sendiri, dengan gerakan tangannya sendiri. Jendela mana pun yang sedang Anda pakai menjadi pengendali; tidak ada pemimpin.",
-  "mir.active": "Tersinkron: {n} jendela",
-  "mir.mirrored": "{n} tindakan direplikasi",
-  "mir.typing": "replikasi pengetikan",
   "mir.stop": "Hentikan",
-  "mir.cost": "Jendela-jendela ini berjalan dengan port debugging terbuka selama grup aktif — kompromi yang sama dengan Local API. Tutup setelah sesi selesai. Matikan pengetikan untuk login ke dua puluh akun dengan dua puluh kata sandi sementara hal lain tetap selaras.",
-  "mir.refusedOpen": "{name} terbuka tanpa port debugging — tutup, lalu mulai grup lagi dan profil akan diluncurkan dengan port tersebut.",
   "exv.pickTargets": "Ke profil mana — {n} dipilih:",
   "exv.team": "tim",
   "exv.teamNote": "Di profil tim, ekstensi kini ada di salinan komputer ini, dan sampai ke anggota tim lain saat profil berikutnya dibuka dan ditutup di sini.",

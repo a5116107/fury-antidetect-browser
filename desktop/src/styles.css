@@ -2683,6 +2683,59 @@ button.proxyName:hover:not(:disabled) { background: transparent; color: var(--ac
 .proxyImportFile { margin: 10px 0 18px; }
 .proxyImportFile button { height: 30px; font-size: 11px; background: transparent; }
 .proxyImportModes { margin-bottom: 14px; flex-shrink: 0; }
+.mirrorBanner { display:flex; align-items:center; gap:var(--s-3); padding:var(--s-3) var(--s-4); margin-bottom:var(--s-3); border:1px solid var(--line-strong); border-radius:var(--r); background:var(--surface); flex-wrap:wrap; }
+.mirrorBanner > div:not(.spacer) { display:flex; gap:var(--s-1); flex-direction:column; }
+.mirrorBanner strong { font-size:13px; }
+.mirrorBanner span { color:var(--text-dim); font-size:12px; }
+.modal.mirrorStart { width:min(620px,94vw); max-height:90vh; }
+.modal.mirrorWorkspace { width:min(980px,96vw); height:min(740px,92vh); }
+.mirrorStart .modalBody, .mirrorWorkspace .modalBody { display:block; padding:var(--s-4); overflow:auto; min-height:0; }
+.mirrorStart .modalHead, .mirrorWorkspace .modalHead { padding:var(--s-4); border-bottom:1px solid var(--line); }
+.mirrorStart .modalHead h2, .mirrorWorkspace .modalHead h2 { font-size:18px; }
+.mirrorStart .hint, .mirrorWorkspace .hint { font-size:12px; line-height:1.65; }
+.mirrorStart .modalFoot, .mirrorWorkspace .modalFoot { flex-shrink:0; flex-wrap:wrap; }
+.mirrorRoster { list-style:none; margin:0 0 var(--s-4); padding:0; max-height:200px; overflow:auto; }
+.mirrorRoster li { display:flex; align-items:center; gap:var(--s-2); border-bottom:1px solid var(--line); padding:var(--s-2) 0; }
+.mirrorRoster li > span:first-of-type { flex:1; overflow-wrap:anywhere; }
+.mirrorCaution { display:flex; gap:var(--s-2); padding:var(--s-3); background:var(--bg); border:1px solid var(--line); border-radius:var(--r); font-size:12px; line-height:1.7; margin-bottom:var(--s-3); }
+.mirrorCaution > svg { flex-shrink:0; margin-top:3px; }
+.mirrorCaution p { margin:0; }
+.mirrorCheck { display:flex; align-items:flex-start; gap:var(--s-2); font-size:13px; line-height:1.6; margin:var(--s-2) 0; }
+.mirrorCheck input[type=checkbox] { width:14px; height:14px; flex:0 0 14px; margin:3px 0 0; accent-color:var(--accent); }
+.mirrorRefusals { padding-top:var(--s-3); font-size:12px; line-height:1.7; }
+.mirrorRefusals h3 { font-size:13px; }
+.mirrorWorkspaceBar { display:flex; align-items:center; gap:var(--s-2); padding:var(--s-3) var(--s-4); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+.mirrorWorkspaceBar .segmented button { font-size:12px; }
+.mirrorFields { border:0; padding:0; margin:0; min-width:0; }
+.mirrorFields h3 { font-size:15px; margin:0 0 var(--s-2); }
+.mirrorFields > label { display:block; font-size:12px; margin:var(--s-3) 0 var(--s-2); }
+.mirrorFields > .mirrorCheck { display:flex; font-size:13px; }
+.mirrorFields > input, .mirrorFields > select { width:100%; max-width:480px; }
+.mirrorMemberList { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s-3); margin-top:var(--s-4); }
+.mirrorMember { border:1px solid var(--line); border-radius:var(--r); padding:var(--s-3); min-width:0; }
+.mirrorMember > div:first-child { display:flex; gap:var(--s-2); align-items:center; justify-content:space-between; }
+.mirrorMember strong { font-size:13px; overflow-wrap:anywhere; }
+.mirrorState { font-size:12px; flex-shrink:0; color:var(--text-dim); }
+.mirrorMember > p { font-size:12px; margin:var(--s-2) 0; line-height:1.6; }
+.mirrorMember label { display:flex; flex-direction:column; gap:var(--s-1); font-size:12px; margin:var(--s-2) 0; }
+.mirrorMember select { width:100%; }
+.mirrorMember .row button { font-size:12px; }
+.mirrorFootnote { color:var(--text-dim); font-size:12px; line-height:1.7; margin-top:var(--s-4); }
+.mirrorActionRow { display:flex; gap:var(--s-2); flex-wrap:wrap; margin:var(--s-3) 0; }
+.mirrorLayoutPreview { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s-2); margin:var(--s-3) 0; }
+.mirrorLayoutPreview > div { display:flex; flex-direction:column; gap:var(--s-2); min-width:0; padding:var(--s-3); border:1px solid var(--line); border-radius:var(--r); background:var(--bg); overflow-wrap:anywhere; font-size:12px; }
+.mirrorTextRows { display:flex; flex-direction:column; gap:var(--s-2); margin-top:var(--s-3); }
+.mirrorTextRow { display:grid; grid-template-columns:18px minmax(120px,.7fr) minmax(160px,1fr); align-items:center; gap:var(--s-2); min-width:0; font-size:12px; }
+.mirrorTextRow > span { overflow-wrap:anywhere; }
+.mirrorTextRow input[type=password] { width:100%; min-width:0; }
+.mirrorTextRow input[type=checkbox] { width:14px; height:14px; accent-color:var(--accent); }
+.mirrorOutcome { border:1px solid var(--line); padding:var(--s-3); border-radius:var(--r); font-size:12px; margin:var(--s-3) 0; }
+.mirrorOutcome p { display:flex; gap:var(--s-3); justify-content:space-between; margin:var(--s-2) 0 0; line-height:1.6; }
+.mirrorOutcome p > span { min-width:0; overflow-wrap:anywhere; }
+.mirrorOutcome p > span:last-child { max-width:70%; }
+.mirrorProgress { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:var(--s-2); font-size:12px; margin-top:var(--s-3); }
+.mirrorWorkspace :focus-visible, .mirrorStart :focus-visible { outline:2px solid var(--accent-hover); outline-offset:3px; }
+@media(max-width:940px) { .mirrorMemberList { grid-template-columns:1fr; } .mirrorTextRow { grid-template-columns:18px minmax(90px,.7fr) minmax(140px,1fr); } }
 .proxyImportModes button { flex: 1; font-size: 11px; justify-content: center; }
 .proxySource { display: flex; flex-direction: column; gap: 7px; margin-bottom: 18px; min-width: 0; }
 .proxySource > label, .proxySourceMapping label { color: var(--text-dim); font-size: 11px; }

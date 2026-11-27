@@ -1,3 +1,4 @@
+import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,6 +9,7 @@ import type { Key } from "../i18n";
 /** French. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const fr: Record<Key, string> = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   "app.projects": "Projets",
@@ -286,13 +288,7 @@ export const fr: Record<Key, string> = {
   "farm.lastError": "{name} : {err}",
   "farm.teamNeedsWindow": "Les profils d'équipe d'un plan sont ouverts par cette fenêtre : gardez Fury ouvert pour que leurs sessions se déroulent.",
   "mir.start": "Synchroniser {n} fenêtres",
-  "mir.hint": "Ce que vous faites dans l'une de ces fenêtres, les autres le font aussi, chacune à son rythme et avec sa propre main. La fenêtre où vous êtes pilote ; il n'y a pas de meneur.",
-  "mir.active": "Synchronisées : {n} fenêtres",
-  "mir.mirrored": "{n} actions reproduites",
-  "mir.typing": "reproduire la saisie",
   "mir.stop": "Arrêter",
-  "mir.cost": "Ces fenêtres tournent avec le port de débogage ouvert pendant toute la durée du groupe, le même compromis que pour l'API locale. Fermez-les quand la session est terminée. Désactivez la saisie pour connecter vingt comptes avec vingt mots de passe tandis que tout le reste reste synchronisé.",
-  "mir.refusedOpen": "{name} est ouvert sans port de débogage : fermez-le, puis relancez le groupe et il sera lancé avec un port.",
   "exv.pickTargets": "Dans quels profils : {n} choisis :",
   "exv.team": "équipe",
   "exv.teamNote": "Dans les profils d'équipe, elle est pour l'instant dans la copie de cette machine et parvient au reste de l'équipe à la prochaine ouverture puis fermeture du profil ici.",

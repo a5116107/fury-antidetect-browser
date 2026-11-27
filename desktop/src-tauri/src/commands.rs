@@ -4228,8 +4228,8 @@ pub async fn save_persona_file(persona: serde_json::Value) -> R<String> {
 // ---- synchronised windows -------------------------------------------------
 
 #[tauri::command]
-pub async fn mirror_start(profile_ids: Vec<String>, typing: bool) -> R<serde_json::Value> {
-    Ok(crate::agent::call("mirror.start", serde_json::json!({ "profile_ids": profile_ids, "typing": typing })).await?)
+pub async fn mirror_start(profile_ids: Vec<String>, typing: bool, acknowledge_cdp:bool,reconnect_id:Option<String>) -> R<serde_json::Value> {
+    Ok(crate::agent::call("mirror.start", serde_json::json!({ "profile_ids": profile_ids, "typing": typing,"acknowledge_cdp":acknowledge_cdp,"reconnect_id":reconnect_id })).await?)
 }
 
 #[tauri::command]
@@ -4243,8 +4243,9 @@ pub async fn mirror_status() -> R<serde_json::Value> {
 }
 
 #[tauri::command]
-pub async fn mirror_typing(on: bool) -> R<serde_json::Value> {
-    Ok(crate::agent::call("mirror.typing", serde_json::json!({ "on": on })).await?)
+pub async fn mirror_action(action:String,params:serde_json::Value) -> R<serde_json::Value> {
+    if !matches!(action.as_str(),"layout"|"distribute"|"configure"){return Err(ApiErr::coded("mir.invalid","Invalid synchronizer action"));}
+    Ok(crate::agent::call(&format!("mirror.{action}"),params).await?)
 }
 
 // ---- warming -----------------------------------------------------------------

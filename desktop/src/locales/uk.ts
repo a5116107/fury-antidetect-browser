@@ -1,3 +1,4 @@
+import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,6 +9,7 @@ import type { Key } from "../i18n";
 /** Ukrainian. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const uk: Record<Key, string> = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   "app.projects": "Проєкти",
@@ -286,13 +288,7 @@ export const uk: Record<Key, string> = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "Командні профілі з плану відкриває це вікно: тримайте Fury відкритою, щоб їхні сеанси виконувалися.",
   "mir.start": "Синхронізувати вікон: {n}",
-  "mir.hint": "Те, що ви робите в одному з цих вікон, повторюють інші, кожне у свій час і своєю рукою. Керує те вікно, у якому ви працюєте; ведучого немає.",
-  "mir.active": "Синхронізовано вікон: {n}",
-  "mir.mirrored": "Повторено дій: {n}",
-  "mir.typing": "повторювати введення тексту",
   "mir.stop": "Зупинити",
-  "mir.cost": "Ці вікна працюють з відкритим портом налагодження, поки існує група: на такий самий компроміс іде Local API. Закрийте їх, коли сеанс завершено. Вимкніть введення тексту, щоб увійти в двадцять облікових записів із двадцятьма різними паролями, а все інше при цьому залишалося синхронним.",
-  "mir.refusedOpen": "{name} відкрито без порту налагодження. Закрийте його, потім знову запустіть групу, і він стартує вже з портом.",
   "exv.pickTargets": "У які профілі (вибрано: {n}):",
   "exv.team": "командний",
   "exv.teamNote": "У командних профілях розширення поки що лише в копії на цьому комп'ютері й дійде до решти команди, коли профіль наступного разу буде відкрито й закрито тут.",

@@ -16,6 +16,7 @@ import { ExtensionsView } from "./components/ExtensionsView";
 import { AssistantsView } from "./components/AssistantsView";
 import { WarmDialog } from "./components/WarmDialog";
 import { useAsk } from "./components/Ask";
+import {MirrorStart,MirrorWorkspace} from "./components/MirrorWorkspace";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { ProfileTable, isOpenHere } from "./components/ProfileTable";
 import { Proxies } from "./components/Proxies";
@@ -184,6 +185,9 @@ export function App() {
   // membership stay true to the agent rather than to the click that started it.
   const [mirror, setMirror] = useState<MirrorStatus | null>(null);
   const [mirrorNote, setMirrorNote] = useState<string | null>(null);
+  const [mirrorFor,setMirrorFor]=useState<Profile[]|null>(null);
+  const [mirrorError,setMirrorError]=useState<string|null>(null);
+  const [mirrorRefresh,setMirrorRefresh]=useState(0);
   // Warm-ups in progress, polled while any runs.
   const [warmFor, setWarmFor] = useState<Profile[] | null>(null);
   const [warm, setWarm] = useState<WarmProgress[]>([]);
@@ -267,23 +271,24 @@ export function App() {
     setFarms(list.farms.length > 0 ? list : null);
   };
   useEffect(() => {
-    if (!shell?.agent_ready) return;
+    if (!shell?.agent_ready) {setMirrorError("unavailable");return;}
     let stop = false;
+    let timer:ReturnType<typeof setTimeout>;
     const tick = async () => {
       try {
         const s = await api.mirrorStatus();
-        if (!stop) setMirror(s.active ? s : null);
+        if (!stop) {setMirror(previous=>previous?.instance===s.instance&&previous.revision>s.revision?previous:s.active?s:null);setMirrorError(null);}
       } catch {
-        if (!stop) setMirror(null);
+        if (!stop) setMirrorError("unavailable");
       }
+      if(!stop)timer=setTimeout(()=>void tick(),2000);
     };
     void tick();
-    const h = setInterval(() => void tick(), 2000);
     return () => {
       stop = true;
-      clearInterval(h);
+      clearTimeout(timer);
     };
-  }, [shell?.agent_ready]);
+  }, [shell?.agent_ready,mirrorRefresh]);
   const [view, setView] = useState<View>("profiles");
   const [openOnly, setOpenOnly] = useState(false);
   const workspaceFilters: ProfileFilters = { query, tag, stage, openOnly, favoritesOnly };
@@ -1114,42 +1119,8 @@ export function App() {
           </div>
         )}
 
-        {(mirror || mirrorNote) && (
-          <div className="notice" role="status" style={{ display: "block" }}>
-            {mirror && (
-              <div className="row" style={{ flexWrap: "wrap" }}>
-                <strong>{t("mir.active", { n: mirror.members.length })}</strong>
-                <span className="muted small">{mirror.members.map((m) => m.name).join(" · ")}</span>
-                <span className="muted small">· {t("mir.mirrored", { n: mirror.mirrored })}</span>
-                <div className="spacer" />
-                <label className="row" style={{ gap: 6 }}>
-                  <input
-                    type="checkbox"
-                    style={{ width: 14, height: 14, accentColor: "var(--accent)" }}
-                    checked={mirror.typing}
-                    onChange={async (e) => {
-                      await api.mirrorTyping(e.target.checked);
-                      setMirror({ ...mirror, typing: e.target.checked });
-                    }}
-                  />
-                  <span>{t("mir.typing")}</span>
-                </label>
-                <button
-                  className="ghost"
-                  onClick={async () => {
-                    await api.mirrorStop();
-                    setMirror(null);
-                    setMirrorNote(null);
-                  }}
-                >
-                  {t("mir.stop")}
-                </button>
-              </div>
-            )}
-            {mirror && <div className="hint" style={{ marginTop: "var(--s-1)" }}>{t("mir.cost")}</div>}
-            {mirrorNote && <div className="hint" style={{ marginTop: "var(--s-1)" }}>{mirrorNote}</div>}
-          </div>
-        )}
+        {mirror && <MirrorWorkspace status={mirror} unavailable={mirrorError} onStatus={setMirror} onRefresh={()=>setMirrorRefresh(n=>n+1)}/>}
+        {mirrorNote && <div className="notice" role="status"><span>{mirrorNote}</span><button className="ghost" onClick={()=>setMirrorNote(null)}>{t("app.dismiss")}</button></div>}
 
         {/* Shown before anything is attempted, not after Launch fails. The
             application is one download and the browser is another, and somebody
@@ -1748,27 +1719,8 @@ export function App() {
                 {chosen.length >= 2 && local && (
                   <button
                     disabled={busy}
-                    title={t("mir.hint")}
-                    onClick={async () => {
-                      setMirrorNote(null);
-                      try {
-                        const r = await api.mirrorStart(chosen.map((p) => p.id), mirror?.typing ?? true);
-                        setMirror(r.status.active ? r.status : null);
-                        if (r.refused.length > 0) {
-                          setMirrorNote(
-                            r.refused
-                              .map((x) => {
-                                const name = profiles.find((p) => p.id === x.id)?.name ?? x.id;
-                                return x.reason === "open_without_cdp" ? t("mir.refusedOpen", { name }) : `${name}: ${say({ code: x.code, message: x.reason })}`;
-                              })
-                              .join(" "),
-                          );
-                        }
-                        await refreshProfiles();
-                      } catch (e) {
-                        setMirrorNote(say(e));
-                      }
-                    }}
+                    title={t("mx.startHint")}
+                    onClick={()=>setMirrorFor(chosen)}
                   >
                     {t("mir.start", { n: chosen.length })}
                   </button>
@@ -2057,6 +2009,7 @@ export function App() {
         {cookiesFor && (
           <Cookies profile={cookiesFor} onClose={() => setCookiesFor(null)} />
         )}
+        {mirrorFor&&<MirrorStart profiles={mirrorFor} current={mirror} onStatus={s=>setMirror(s.active?s:null)} onStarted={()=>{void refreshProfiles();}} onClose={()=>setMirrorFor(null)}/>}
         {warmFor && (
           <WarmDialog
             profiles={warmFor}

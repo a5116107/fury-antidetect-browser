@@ -1,3 +1,4 @@
+import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,6 +9,7 @@ import type { Key } from "../i18n";
 /** Turkish. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const tr: Record<Key, string> = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   "app.projects": "Projeler",
@@ -286,13 +288,7 @@ export const tr: Record<Key, string> = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "Bir plandaki ekip profilleri bu pencere tarafından açılır: oturumlarının çalışması için Fury'yi açık tutun.",
   "mir.start": "{n} pencereyi eşitle",
-  "mir.hint": "Bu pencerelerden birinde yaptığınızı diğerleri de yapar; her biri kendi zamanında, kendi eliyle. Hangi penceredeyseniz o yönetir, lider yoktur.",
-  "mir.active": "Eşitlendi: {n} pencere",
-  "mir.mirrored": "{n} eylem yansıtıldı",
-  "mir.typing": "yazmayı yansıt",
   "mir.stop": "Durdur",
-  "mir.cost": "Bu pencereler grup var olduğu sürece hata ayıklama portu açık çalışır; Yerel API'nin yaptığı takasın aynısı. Oturum bitince kapatın. Yazmayı kapatırsanız yirmi hesaba yirmi farklı parolayla giriş yapabilirsiniz, geri kalan her şey uyum içinde kalır.",
-  "mir.refusedOpen": "{name} hata ayıklama portu olmadan açık: kapatın, sonra grubu yeniden başlatın; port açık olarak başlatılır.",
   "exv.pickTargets": "Hangi profillere: {n} seçili:",
   "exv.team": "ekip",
   "exv.teamNote": "Ekip profillerinde şimdilik bu makinedeki kopyaya eklenir ve profil burada bir sonraki açılıp kapatıldığında ekibin geri kalanına ulaşır.",

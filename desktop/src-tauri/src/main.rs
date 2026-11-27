@@ -228,7 +228,7 @@ fn main() {
             commands::mirror_start,
             commands::mirror_stop,
             commands::mirror_status,
-            commands::mirror_typing,
+            commands::mirror_action,
             commands::warm_start,
             commands::vault_status,
             commands::warm_status,

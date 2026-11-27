@@ -153,12 +153,31 @@ fn answer_within(method: &str) -> Duration {
         "profile.launch" => Duration::from_secs(360),
         "proxies.checkImport" => Duration::from_secs(120),
         "proxies.importMany" => Duration::from_secs(900),
+        // The synchronizer may open sixteen local browsers. Its explicit stop
+        // waits for the current launch; each batch action has at most 16 x 5s.
+        "mirror.start" => Duration::from_secs(900),
+        "mirror.stop" => Duration::from_secs(360),
+        "mirror.layout" | "mirror.distribute" => Duration::from_secs(100),
         // Stopping a team profile uploads it, under the same five-minute bound
         // the agent gives the download. Thirty seconds answered "the agent
         // did not answer" for a large profile on a slow link while the upload
         // went on.
         "profile.stop" => Duration::from_secs(360),
         _ => Duration::from_secs(30),
+    }
+}
+
+/// One request, one response.
+#[cfg(test)]
+mod synchronizer_deadline_tests {
+    use super::*;
+    #[test]
+    fn batch_deadlines_outlast_per_member_budgets_without_widening_reads(){
+        assert!(answer_within("mirror.layout")>Duration::from_secs(16*5));
+        assert!(answer_within("mirror.distribute")>Duration::from_secs(16*5));
+        assert!(answer_within("mirror.start")>=answer_within("profile.launch"));
+        assert!(answer_within("mirror.stop")>=answer_within("profile.stop"));
+        assert_eq!(answer_within("mirror.status"),Duration::from_secs(30));
     }
 }
 

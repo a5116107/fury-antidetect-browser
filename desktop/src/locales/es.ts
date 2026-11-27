@@ -1,3 +1,4 @@
+import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,6 +9,7 @@ import type { Key } from "../i18n";
 /** Spanish. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const es: Record<Key, string> = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   "app.projects": "Proyectos",
@@ -286,13 +288,7 @@ export const es: Record<Key, string> = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "Esta ventana abre los perfiles del equipo incluidos en un plan: mantén Fury abierto para que se ejecuten sus sesiones.",
   "mir.start": "Sincronizar {n} ventanas",
-  "mir.hint": "Lo que hagas en una de estas ventanas, lo hacen también las demás, cada una a su ritmo y con su propia mano. La ventana en la que estés es la que manda; no hay líder.",
-  "mir.active": "Sincronizadas: {n} ventanas",
-  "mir.mirrored": "{n} acciones replicadas",
-  "mir.typing": "replicar la escritura",
   "mir.stop": "Detener",
-  "mir.cost": "Estas ventanas se ejecutan con el puerto de depuración abierto mientras dure el grupo: el mismo compromiso que asume la Local API. Ciérralas cuando termines la sesión. Desactiva la escritura para iniciar sesión en veinte cuentas con veinte contraseñas mientras todo lo demás sigue sincronizado.",
-  "mir.refusedOpen": "{name} está abierto sin el puerto de depuración: ciérralo y vuelve a iniciar el grupo, y se lanzará con uno.",
   "exv.pickTargets": "En qué perfiles: {n} elegidos:",
   "exv.team": "equipo",
   "exv.teamNote": "En los perfiles del equipo queda ahora en la copia de este equipo y llega al resto del equipo la próxima vez que el perfil se abra y se cierre aquí.",

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useRef } from "react";
 /** Local modal focus/keyboard contract; no changes to unrelated app dialogs. */
-export function useProxyDialog(close: () => void) {
+export function useProxyDialog(close: () => void, enabled=true) {
   const root=useRef<HTMLDivElement>(null);
   const callback=useRef(close); callback.current=close;
   useEffect(() => {
+    if(!enabled)return;
     const previous=document.activeElement as HTMLElement | null;
     const dialog=root.current;
     if (dialog && !dialog.contains(document.activeElement)) dialog.querySelector<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled)')?.focus();
@@ -20,6 +21,6 @@ export function useProxyDialog(close: () => void) {
     };
     dialog?.addEventListener("keydown",key);
     return ()=>{dialog?.removeEventListener("keydown",key);previous?.isConnected&&previous.focus();};
-  },[]);
+  },[enabled]);
   return root;
 }

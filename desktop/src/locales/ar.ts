@@ -1,3 +1,4 @@
+import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,6 +9,7 @@ import type { Key } from "../i18n";
 /** Arabic. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const ar: Record<Key, string> = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   "app.projects": "المشاريع",
@@ -286,13 +288,7 @@ export const ar: Record<Key, string> = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "تُفتح ملفات الفريق في الخطة من هذه النافذة: أبقِ Fury مفتوحًا لتعمل جلساتها.",
   "mir.start": "مزامنة {n} نوافذ",
-  "mir.hint": "ما تفعله في إحدى هذه النوافذ تفعله الأخرى أيضًا، كل واحدة في وقتها وبيدها. النافذة التي تعمل فيها هي التي تقود، ولا يوجد قائد ثابت.",
-  "mir.active": "متزامنة: {n} نوافذ",
-  "mir.mirrored": "{n} إجراءات منعكسة",
-  "mir.typing": "عكس الكتابة",
   "mir.stop": "إيقاف",
-  "mir.cost": "تعمل هذه النوافذ مع منفذ التصحيح مفتوحًا طوال عمر المجموعة، وهو المقابل نفسه الذي يدفعه Local API. أغلقها عند انتهاء الجلسة. أوقف الكتابة لتسجيل دخول عشرين حسابًا بعشرين كلمة مرور بينما يبقى كل شيء آخر متزامنًا.",
-  "mir.refusedOpen": "{name} مفتوح بدون منفذ التصحيح. أغلقه ثم ابدأ المجموعة من جديد وسيُشغَّل بمنفذ.",
   "exv.pickTargets": "إلى أي ملفات شخصية — تم اختيار {n}:",
   "exv.team": "الفريق",
   "exv.teamNote": "في ملفات الفريق تُضاف الآن إلى نسخة هذا الجهاز، وتصل إلى بقية الفريق عند فتح الملف الشخصي وإغلاقه هنا في المرة القادمة.",

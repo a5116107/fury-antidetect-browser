@@ -1,3 +1,4 @@
+import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,6 +9,7 @@ import type { Key } from "../i18n";
 /** Japanese. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const ja: Record<Key, string> = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   "app.projects": "プロジェクト",
@@ -286,13 +288,7 @@ export const ja: Record<Key, string> = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "プランに含まれるチームのプロファイルは、このウィンドウが開きます。セッションを実行するには Fury を開いたままにしてください。",
   "mir.start": "{n} ウィンドウを同期",
-  "mir.hint": "これらのウィンドウのどれかで行った操作は、他のウィンドウでも行われます。タイミングも動きも、それぞれ別々です。操作しているウィンドウが主導し、固定のリーダーはありません。",
-  "mir.active": "同期中: {n} ウィンドウ",
-  "mir.mirrored": "{n} 件の操作を反映済み",
-  "mir.typing": "入力も反映",
   "mir.stop": "停止",
-  "mir.cost": "これらのウィンドウは、グループが存在する間、デバッグポートを開いた状態で動作します。これはローカルAPIと同じトレードオフです。セッションが終わったら閉じてください。入力の反映をオフにすれば、20個のアカウントに20個のパスワードでログインしながら、他の操作はそろえたままにできます。",
-  "mir.refusedOpen": "{name} はデバッグポートなしで開かれています。いったん閉じてからグループをもう一度開始すると、ポート付きで起動されます。",
   "exv.pickTargets": "対象のプロファイル（{n} 件選択中）:",
   "exv.team": "チーム",
   "exv.teamNote": "チームのプロファイルでは、現在このマシン上のコピーに入ります。次にこのマシンでプロファイルを開いて閉じたとき、他のメンバーにも反映されます。",

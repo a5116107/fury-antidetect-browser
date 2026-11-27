@@ -305,11 +305,19 @@ export interface OrgDomainList {
 }
 
 export interface MirrorStatus {
+  instance:string;
   active: boolean;
   typing: boolean;
-  members: { profile_id: string; name: string; pages: number }[];
+  paused:boolean;
+  revision:number;
+  members: { profile_id: string; name: string; pages: number; connected:boolean; state:"ready"|"waiting"|"attention"|"disconnected";
+    targets:{id:string;title:string}[];target:string;pending:number;delivered:number;failed:number;error:string|null }[];
   mirrored: number;
 }
+export interface MirrorResult { profile_id:string;ok:boolean;code?:string|null;bounds?:MirrorBounds }
+export interface MirrorBounds {left:number;top:number;width:number;height:number}
+export interface MirrorLayout {revision:number;items:{profile_id:string;bounds:MirrorBounds}[]}
+export interface MirrorDistribution {revision:number;results:MirrorResult[]}
 
 export interface Diagnosis {
   ok: boolean;
@@ -1393,12 +1401,12 @@ export const api = {
 
   /** Start mirroring between these profiles. Ones not open are launched with
    *  the debugging port; ones open without it are refused by id. */
-  mirrorStart: (profileIds: string[], typing: boolean): Promise<{
+  mirrorStart: (profileIds: string[], typing: boolean, acknowledgeCdp:boolean,reconnectId?:string): Promise<{
     joined: string[]; refused: Refusal[]; status: MirrorStatus;
-  }> => cmd("mirror_start", { profileIds, typing }),
+  }> => cmd("mirror_start", { profileIds, typing, acknowledgeCdp,reconnectId:reconnectId??null }),
   mirrorStop: (): Promise<unknown> => cmd("mirror_stop"),
   mirrorStatus: (): Promise<MirrorStatus> => cmd<MirrorStatus>("mirror_status"),
-  mirrorTyping: (on: boolean): Promise<unknown> => cmd("mirror_typing", { on }),
+  mirrorAction:<T>(action:"layout"|"distribute"|"configure",params:Record<string,unknown>):Promise<T>=>cmd("mirror_action",{action,params}),
 
   /** Saved local proxies whose password the keychain will not open now
    *  (they read back blank); `retry` asks the keychain again. */

@@ -390,3 +390,29 @@ clearing its local metadata; the selection is now idempotent. Native assertions
 wait for the existing debounced parser, and final screenshots capture loaded
 previews. Final installed open/close/restart, executable identity and unchanged
 five-table/OS-proxy digests pass; no live provider request was used.
+
+
+### PM09 — Synchronizer lifecycle, layout and explicit per-window text
+
+One bounded queue per member owns each existing mirror action; old dispatch is not
+kept. Start is explicitly consented, local-only, duplicate/size bounded; an
+already-open profile without CDP is left running and refused. Member generation
+protects reconnection from old pumps. CDP results count completion, not enqueue;
+queue overflow is bounded and surfaced; pause/stop drains or invalidates pending
+work and disconnects controllers without closing browser windows.
+
+Per-window text is preflighted through the existing CDP editability boundary,
+requires a paused group and unique CSS selector, masks fields, holds text in
+window memory only, never submits, uses revision/epoch checks and an idempotent
+5-minute receipt. Uncertain acknowledgments require human review, not auto replay.
+Window layout uses logical monitor work area and a preview; result fields are
+read back independently. Actual Chromium Browser.getWindowBounds includes the
+extra windowState field. Its earlier strict four-field deserialization produced
+a realistic failure; the final code compares only documented Bounds fields.
+
+Source and user flow both verified through local Chrome, native Tauri and the
+installed app. No user profile launched, sync group belongs only to the disposable
+FURY_HOME. Final install preserved every prior table and OS proxy value.
+
+The synchronizer's 90 obsolete legacy translations and old current/global banner
+were replaced in-place. Current selected-page status remains the sole interface.

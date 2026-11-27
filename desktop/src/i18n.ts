@@ -1,5 +1,6 @@
 import { proxyImportEnglish, proxyImportChinese } from "./locales/proxy-import";
 import { frontProxyEnglish, frontProxyChinese } from "./locales/front-proxy";
+import {mirrorEnglish,mirrorChinese} from "./locales/mirror";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
@@ -59,6 +60,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 };
 
 const en = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   // shell
@@ -341,13 +343,7 @@ const en = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "Team profiles in a plan are opened by this window: keep Fury open for their sessions to run.",
   "mir.start": "Synchronise {n} windows",
-  "mir.hint": "What you do in one of these windows, the others do too — each in its own time, with its own hand. Whichever window you are in drives; there is no leader.",
-  "mir.active": "Synchronised: {n} windows",
-  "mir.mirrored": "{n} actions mirrored",
-  "mir.typing": "mirror typing",
   "mir.stop": "Stop",
-  "mir.cost": "These windows run with the debugging port open for the group's lifetime — the same trade the Local API makes. Close them when the session is done. Turn off typing to log twenty accounts in with twenty passwords while everything else stays in step.",
-  "mir.refusedOpen": "{name} is open without the debugging port — close it, then start the group again and it will be launched with one.",
   "exv.pickTargets": "Into which profiles — {n} chosen:",
   "exv.team": "team",
   "exv.teamNote": "In team profiles it is on this machine's copy now, and reaches the rest of the team when the profile is next opened and closed here.",
@@ -1487,6 +1483,7 @@ export function dictionary(): Record<string, string> {
  *  translation stops the build rather than silently showing an identifier to a
  *  Russian-speaking operator. */
 const ru: Record<Key, string> = {
+  ...mirrorEnglish,
   ...frontProxyEnglish,
   ...proxyImportEnglish,
   "fp.frontOnly": "Только входной прокси",
@@ -1786,13 +1783,7 @@ const ru: Record<Key, string> = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "Командные профили из плана открывает это окно: не закрывайте Fury, иначе их заходы не начнутся.",
   "mir.start": "Синхронизировать {n} окон",
-  "mir.hint": "Что вы делаете в одном из этих окон, повторяют остальные — каждое в своём ритме, своей рукой. Ведёт то окно, в котором вы сейчас; лидера нет.",
-  "mir.active": "Синхронизация: {n} окон",
-  "mir.mirrored": "действий повторено: {n}",
-  "mir.typing": "повторять ввод текста",
   "mir.stop": "Остановить",
-  "mir.cost": "Эти окна работают с открытым портом отладки, пока группа жива, — та же цена, что у Local API. Закройте их, когда сессия закончена. Выключите ввод текста, чтобы войти в двадцать аккаунтов с двадцатью паролями, пока всё остальное идёт синхронно.",
-  "mir.refusedOpen": "{name} открыт без порта отладки — закройте его и запустите группу снова: он откроется уже с портом.",
   "exv.pickTargets": "В какие профили — выбрано {n}:",
   "exv.team": "командный",
   "exv.teamNote": "В командных профилях расширение сейчас стоит в копии на этой машине и дойдёт до остальных, когда профиль откроют и закроют здесь.",
@@ -2881,6 +2872,7 @@ const ru: Record<Key, string> = {
 /** Simplified Chinese. A full record for the same reason as `ru`. */
 const zh: Record<Key, string> = {
   ...frontProxyChinese,
+  ...mirrorChinese,
   ...proxyImportChinese,
   "fp.frontOnly": "仅走全局前置代理",
   "fp.frontOnlyHint": "全局前置代理已开启。本地环境未绑定出口代理时，仅以前置作为出口；关闭前置后，仍需明确允许无代理模式才会直连。",
@@ -3177,13 +3169,7 @@ const zh: Record<Key, string> = {
   "farm.lastError": "{name}：{err}",
   "farm.teamNeedsWindow": "计划中的团队环境由此窗口打开：请保持 Fury 打开，否则它们不会开始浏览。",
   "mir.start": "同步 {n} 个窗口",
-  "mir.hint": "你在其中一个窗口的操作，其他窗口也会执行——各自按自己的节奏和手法。你在哪个窗口操作，哪个窗口就是主控；没有固定的主窗口。",
-  "mir.active": "同步中：{n} 个窗口",
-  "mir.mirrored": "已同步 {n} 个操作",
-  "mir.typing": "同步输入",
   "mir.stop": "停止",
-  "mir.cost": "这些窗口在同步期间会开启调试端口运行——与本地 API 的取舍相同。会话结束后请关闭它们。关闭同步输入后，可用二十个密码登录二十个账号，其他操作仍保持同步。",
-  "mir.refusedOpen": "{name} 已打开但未开启调试端口——请先关闭它，再重新开始同步，届时会以调试端口启动。",
   "exv.pickTargets": "安装到哪些环境——已选 {n} 个：",
   "exv.team": "团队",
   "exv.teamNote": "在团队环境中，扩展现在已装入本机副本，下次在本机打开并关闭该环境后，会同步给团队其他成员。",

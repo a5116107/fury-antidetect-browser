@@ -1,3 +1,4 @@
+import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,6 +9,7 @@ import type { Key } from "../i18n";
 /** Vietnamese. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const vi: Record<Key, string> = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   "app.projects": "Dự án",
@@ -286,13 +288,7 @@ export const vi: Record<Key, string> = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "Hồ sơ của nhóm trong kế hoạch được cửa sổ này mở: hãy để Fury mở thì các phiên của chúng mới chạy.",
   "mir.start": "Đồng bộ {n} cửa sổ",
-  "mir.hint": "Bạn làm gì trong một cửa sổ, các cửa sổ kia cũng làm theo — mỗi cửa sổ vào lúc riêng của nó, với thao tác tay riêng. Bạn ở cửa sổ nào thì cửa sổ đó điều khiển; không có cửa sổ chủ.",
-  "mir.active": "Đang đồng bộ: {n} cửa sổ",
-  "mir.mirrored": "{n} thao tác đã được lặp lại",
-  "mir.typing": "lặp lại thao tác gõ",
   "mir.stop": "Dừng",
-  "mir.cost": "Các cửa sổ này chạy với cổng gỡ lỗi được mở trong suốt thời gian của nhóm — đây là cái giá giống như của Local API. Hãy đóng chúng khi phiên làm việc xong. Tắt chế độ gõ để đăng nhập hai mươi tài khoản bằng hai mươi mật khẩu khác nhau trong khi mọi thao tác còn lại vẫn đồng bộ.",
-  "mir.refusedOpen": "{name} đang mở mà không có cổng gỡ lỗi — hãy đóng nó, rồi bắt đầu lại nhóm và nó sẽ được khởi chạy kèm cổng này.",
   "exv.pickTargets": "Vào những hồ sơ nào — đã chọn {n}:",
   "exv.team": "nhóm",
   "exv.teamNote": "Với hồ sơ của nhóm, tiện ích hiện nằm trong bản sao trên máy này, và sẽ đến với phần còn lại của nhóm khi hồ sơ được mở rồi đóng lần tiếp theo ở đây.",

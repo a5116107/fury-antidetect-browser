@@ -189,6 +189,8 @@ pub struct Agent {
     core_download: crate::core_download::Shared,
     /// The synchronised-windows group, empty when none is running. See mirror.rs.
     mirror: Arc<crate::mirror::Hub>,
+    mirror_start: tokio::sync::Mutex<()>,
+    mirror_start_epoch: std::sync::atomic::AtomicU64,
     /// Profiles being warmed — visiting a list of sites. See warm.rs.
     warmer: Arc<crate::warm::Warmer>,
     /// Farming plans: warm-ups on a schedule, over days. See farm.rs.
@@ -342,6 +344,8 @@ impl Agent {
             opening: Default::default(),
             core_download: Default::default(),
             mirror: crate::mirror::Hub::new(),
+            mirror_start:Default::default(),
+            mirror_start_epoch:Default::default(),
             warmer: crate::warm::Warmer::new(),
             farms: Arc::new(Mutex::new(crate::farm::Farms::load(paths::farms_file()))),
             exit_when_idle: std::sync::atomic::AtomicBool::new(false),
@@ -349,6 +353,120 @@ impl Agent {
         });
         let _ = agent.me.set(Arc::downgrade(&agent));
         Ok(agent)
+    }
+
+    /// Explicit local synchronizer startup, with per-profile failure isolation.
+    async fn start_mirror(
+        &self,
+        params: &serde_json::Value,
+    ) -> anyhow::Result<serde_json::Value> {
+        use serde_json::json;
+
+        let result = async {
+            anyhow::ensure!(
+                params["acknowledge_cdp"].as_bool() == Some(true),
+                "mir.consent"
+            );
+            let reconnect = params["reconnect_id"].as_str();
+            let ids = crate::mirror::profile_ids(&params["profile_ids"], reconnect.is_some())?;
+            anyhow::ensure!(
+                reconnect.is_none_or(|id| ids.iter().any(|value| value == id)),
+                "mir.invalid"
+            );
+            let _start = self
+                .mirror_start
+                .try_lock()
+                .map_err(|_| anyhow::anyhow!("mir.busy"))?;
+            let epoch = self
+                .mirror_start_epoch
+                .load(std::sync::atomic::Ordering::SeqCst);
+            let profiles = self.store.profiles(None).await?;
+            let current = self.mirror.status().await;
+            anyhow::ensure!(
+                reconnect.is_none_or(|id| current.members.iter().any(|m| m.profile_id == id)),
+                "mir.changed"
+            );
+            let typing = params["typing"].as_bool().unwrap_or(false);
+            anyhow::ensure!(!current.active || current.typing == typing, "mir.changed");
+            self.mirror
+                .typing
+                .store(typing, std::sync::atomic::Ordering::SeqCst);
+
+            let mut joined = Vec::new();
+            let mut refused = Vec::new();
+            for id in ids {
+                if epoch != self.mirror_start_epoch.load(std::sync::atomic::Ordering::SeqCst) {
+                    refused.push(json!({"id":id,"reason":"mir.cancelled","code":"mir.cancelled"}));
+                    continue;
+                }
+                let Some(profile) = profiles.iter().find(|p| p.id == id) else {
+                    refused.push(json!({"id":id,"reason":"mir.localOnly","code":"mir.localOnly"}));
+                    continue;
+                };
+                let state = self
+                    .running
+                    .lock()
+                    .await
+                    .get(&id)
+                    .map(|r| r.ws_endpoint.is_some());
+                if state == Some(false) {
+                    refused.push(
+                        json!({"id":id,"reason":"open_without_cdp","code":"mir.openWithoutCdp"}),
+                    );
+                    continue;
+                }
+
+                if state.is_none() {
+                    if let Err(e) = self.launch(&id, None, None, None, None, true, false).await {
+                        let mut failure = refusal(&id, &e);
+                        failure["reason"] = json!("mir.launchFailed");
+                        if failure.get("code").is_none() {
+                            failure["code"] = json!("mir.launchFailed");
+                        }
+                        refused.push(failure);
+                        continue;
+                    }
+                }
+                if epoch != self.mirror_start_epoch.load(std::sync::atomic::Ordering::SeqCst) {
+                    refused.push(json!({"id":id,"reason":"mir.cancelled","code":"mir.cancelled"}));
+                    continue;
+                }
+                let ws = self
+                    .running
+                    .lock()
+                    .await
+                    .get(&id)
+                    .and_then(|r| r.ws_endpoint.clone());
+                if let Some(ws) = ws {
+                    if reconnect == Some(id.as_str()) {
+                        self.mirror.leave(&id).await;
+                    }
+                    match self.mirror.join(&id, &profile.name, &ws).await {
+                        Ok(()) => joined.push(id),
+                        Err(e) => {
+                            let code = crate::mirror::error_code(&e);
+                            refused.push(json!({"id":id,"reason":code,"code":code}));
+                        }
+                    }
+                } else {
+                    refused.push(json!({"id":id,"reason":"mir.connection","code":"mir.connection"}));
+                }
+            }
+            Ok(json!({"joined":joined,"refused":refused,"status":self.mirror.status().await}))
+        }
+        .await;
+        result.map_err(|e: anyhow::Error| {
+            let code = match e.to_string().as_str() {
+                "mir.consent" => "mir.consent",
+                "mir.busy" => "mir.busy",
+                _ => crate::mirror::error_code(&e),
+            };
+            Coded {
+                code,
+                message: "Review the selected local profiles and explicitly acknowledge the synchronizer's CDP access".into(),
+            }
+            .into()
+        })
     }
 
     /// Start a warm-up on a browser that is running with its debugging port.
@@ -1836,53 +1954,14 @@ impl Agent {
             // Synchronised windows. See mirror.rs for the design; here only the
             // plumbing: which running browsers join, and how the ones that are
             // not running get started with the debugging port the mirror needs.
-            "mirror.start" => {
-                let ids: Vec<String> = params
-                    .get("profile_ids")
-                    .and_then(|v| v.as_array())
-                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
-                    .unwrap_or_default();
-                if ids.len() < 2 {
-                    anyhow::bail!("a synchronised group needs at least two profiles");
-                }
-                if let Some(t) = params.get("typing").and_then(|v| v.as_bool()) {
-                    self.mirror.typing.store(t, std::sync::atomic::Ordering::Relaxed);
-                }
-                let mut joined = Vec::new();
-                let mut refused = Vec::new();
-                for id in ids {
-                    // Open without the port: the mirror cannot reach it, and
-                    // relaunching a browser somebody is working in is not
-                    // ours to do. Say so and let them close it.
-                    let open_without_cdp = {
-                        let running = self.running.lock().await;
-                        running.get(&id).map(|r| r.ws_endpoint.is_none()).unwrap_or(false)
-                    };
-                    if open_without_cdp {
-                        refused.push(json!({ "id": id, "reason": "open_without_cdp" }));
-                        continue;
-                    }
-                    let is_running = self.running.lock().await.contains_key(&id);
-                    if !is_running {
-                        if let Err(e) = self.launch(&id, None, None, None, None, true, false).await {
-                            refused.push(refusal(&id, &e));
-                            continue;
-                        }
-                    }
-                    let (ws, name) = {
-                        let running = self.running.lock().await;
-                        let ws = running.get(&id).and_then(|r| r.ws_endpoint.clone());
-                        (ws, self.store.profiles(None).await?.into_iter().find(|p| p.id == id).map(|p| p.name).unwrap_or_else(|| id.clone()))
-                    };
-                    match ws {
-                        Some(ws) => match self.mirror.join(&id, &name, &ws).await {
-                            Ok(()) => joined.push(id),
-                            Err(e) => refused.push(refusal(&id, &e)),
-                        },
-                        None => refused.push(json!({ "id": id, "reason": "no debugging port after launch" })),
-                    }
-                }
-                Ok(json!({ "joined": joined, "refused": refused, "status": self.mirror.status().await }))
+            "mirror.start" => self.start_mirror(&params).await,
+            "mirror.layout" | "mirror.distribute" | "mirror.configure" => {
+                let result=match method {
+                    "mirror.layout"=>self.mirror.layout(&params).await,
+                    "mirror.distribute"=>self.mirror.distribute(&params).await,
+                    _=>self.mirror.configure(&params).await,
+                };
+                result.map_err(|e:anyhow::Error|Coded{code:crate::mirror::error_code(&e),message:"The synchronizer operation did not complete; review its current member state".into()}.into())
             }
 
             // Warming: visit a list of sites in a profile so it has been
@@ -2023,17 +2102,13 @@ impl Agent {
             }
 
             "mirror.stop" => {
+                self.mirror_start_epoch.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
+                let _start=self.mirror_start.lock().await;
                 self.mirror.stop().await;
                 Ok(json!({ "stopped": true }))
             }
 
             "mirror.status" => Ok(serde_json::to_value(self.mirror.status().await)?),
-
-            "mirror.typing" => {
-                let on = params.get("on").and_then(|v| v.as_bool()).unwrap_or(true);
-                self.mirror.typing.store(on, std::sync::atomic::Ordering::Relaxed);
-                Ok(json!({ "typing": on }))
-            }
 
             "persona.capture" => {
                 let captured = crate::capture::run().await.map_err(anyhow::Error::msg)?;

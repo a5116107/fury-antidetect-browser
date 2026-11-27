@@ -1,3 +1,4 @@
+import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,6 +9,7 @@ import type { Key } from "../i18n";
 /** Korean. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const ko: Record<Key, string> = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   "app.projects": "프로젝트",
@@ -286,13 +288,7 @@ export const ko: Record<Key, string> = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "계획에 포함된 팀 프로필은 이 창에서 열립니다. 세션이 실행되려면 Fury를 열어 두세요.",
   "mir.start": "창 {n}개 동기화",
-  "mir.hint": "이 창 중 하나에서 하는 동작을 나머지 창도 따라 합니다. 각자의 타이밍과 각자의 손놀림으로 합니다. 지금 작업하는 창이 곧 기준이며 별도의 리더는 없습니다.",
-  "mir.active": "동기화됨: 창 {n}개",
-  "mir.mirrored": "동작 {n}개 반영됨",
-  "mir.typing": "입력 동기화",
   "mir.stop": "중지",
-  "mir.cost": "이 창들은 그룹이 유지되는 동안 디버깅 포트를 연 채로 실행됩니다. 로컬 API가 치르는 것과 같은 대가입니다. 세션이 끝나면 창을 닫으세요. 계정 스무 개에 각기 다른 비밀번호 스무 개로 로그인하려면 입력 동기화를 끄세요. 다른 동작은 계속 같은 박자로 움직입니다.",
-  "mir.refusedOpen": "{name}은(는) 디버깅 포트 없이 열려 있습니다. 닫은 뒤 그룹을 다시 시작하면 포트와 함께 실행됩니다.",
   "exv.pickTargets": "대상 프로필, {n}개 선택됨:",
   "exv.team": "팀",
   "exv.teamNote": "팀 프로필에서는 지금 이 컴퓨터의 사본에 적용되며, 이 컴퓨터에서 프로필을 다음에 열었다 닫을 때 나머지 팀원에게 전달됩니다.",

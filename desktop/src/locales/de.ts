@@ -1,3 +1,4 @@
+import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,6 +9,7 @@ import type { Key } from "../i18n";
 /** German. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
 export const de: Record<Key, string> = {
+  ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   "app.projects": "Projekte",
@@ -286,13 +288,7 @@ export const de: Record<Key, string> = {
   "farm.lastError": "{name}: {err}",
   "farm.teamNeedsWindow": "Teamprofile in einem Plan werden von diesem Fenster geöffnet: Lassen Sie Fury offen, damit ihre Sitzungen laufen.",
   "mir.start": "{n} Fenster synchronisieren",
-  "mir.hint": "Was Sie in einem dieser Fenster tun, tun die anderen auch, jedes zu seiner eigenen Zeit und mit seiner eigenen Hand. Das Fenster, in dem Sie gerade sind, führt. Es gibt keinen festen Anführer.",
-  "mir.active": "Synchronisiert: {n} Fenster",
-  "mir.mirrored": "{n} Aktionen gespiegelt",
-  "mir.typing": "Tippen spiegeln",
   "mir.stop": "Stopp",
-  "mir.cost": "Diese Fenster laufen für die Lebensdauer der Gruppe mit geöffnetem Debugging-Port, derselbe Kompromiss wie bei der lokalen API. Schließen Sie sie, wenn die Sitzung vorbei ist. Schalten Sie das Tippen aus, um zwanzig Konten mit zwanzig Passwörtern anzumelden, während alles andere im Gleichschritt bleibt.",
-  "mir.refusedOpen": "{name} ist ohne Debugging-Port geöffnet. Schließen Sie es und starten Sie die Gruppe erneut, dann wird es mit einem Port gestartet.",
   "exv.pickTargets": "In welche Profile, {n} gewählt:",
   "exv.team": "Team",
   "exv.teamNote": "In Teamprofilen landet sie jetzt in der Kopie auf diesem Rechner und erreicht den Rest des Teams, wenn das Profil das nächste Mal hier geöffnet und geschlossen wird.",

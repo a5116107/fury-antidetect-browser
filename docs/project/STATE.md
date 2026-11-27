@@ -1,25 +1,28 @@
 # Project state
 
 <!-- resume:start -->
-Task: PM03.3 local API extraction verified, installed and normally started.
-Authorization: global remaining tasks, scoped cleanup/install; preserve user data.
-Source: main, baseline 4f19614; this task commit contains PM03.3 source/docs/tests.
-Plan: PRODUCT_MATURITY.md section 16; original 14 tasks unchanged (3 done).
-Evidence: agent 321 passed/2 ignored; desktop 45 passed; TypeScript/Vite/NSIS PASS.
-Native source main/minimum/restart PASS: text/JSON, front-only, 429/size/8s,
-fast/in-flight cancel, stale snapshot/concurrent import, encryption, paste isolation.
-Final installed native entry/restart PASS; agent hash exact, desktop UNK/NSS only.
-All five business-table digests unchanged: 1 profile/21 proxies, OS proxy unchanged.
-Proof: dist-win/proxy-source-{native,installed,build}.log and installed.json.
-Rollback: dist-win/rollback-proxy-source; user client PID 69192, normal/no CDP.
-No real supplier calls/quota; requested durations only, no expiry countdown.
-Next: PM03.4 source pools/leases, then .5 system/PAC; PM04/PM06 ready independently.
-PM03 overall and PM04/PM06-PM14 remain open; supplier/team E2E stays external.
-Old rejected cleanup targets retained below; new fixture scratch/CDP fully reclaimed.
+Task: PM09 locally committed/installed; next ready task PM03.4, original total 14.
+Authorization: global remaining tasks; local build/install/commit; preserve user data.
+Base: main 4d754aa; no push to official upstream.
+PM09 accepted: PRODUCT_MATURITY.md §17. Original tasks done: PM01/02/05/09 (4),
+PM03 partial, other 9 open. PM09 depends on completed PM05.
+Agent: 328 passed/2 ignored; desktop 46 passed; focused 8/8.
+Real Chromium+IPC and installed native: input on/off, per-window masked text,
+preflight/idempotency/no-submit, layout readback, tabs, disconnect/reconnect,
+stop/no replay, 900x560 dark/light, restart. All PASS; no test-page account/data.
+NSIS/install exit 0; final installed five tables unchanged: 1 profile/21 proxies,
+OS proxy unchanged, integrity_check=ok. User Fury normally started (PID 1592).
+Proof: dist-win/mirror-{native,agent-tests,desktop-tests,build}.log;
+dist-win/mirror-installed-final.log (installed binaries, isolated FURY_HOME, exit 0).
+Rollback: dist-win/rollback-mirror; installed user data and core preserved.
+Workspace fixture Widevine (4 files/22,972,850 bytes) removed; historical four
+TEMP cleanups remain host-rejected and untouched. New fixture/CDP resources gone.
+Next executable: PM03.4 source pool/lease contract, then PM03.5 OS-following;
+PM04/PM06-PM08/PM10-PM14 remain original and unrenamed.
 <!-- resume:end -->
 
 ## Acceptance
-- Original PM total: 14; verified PM01/PM02/PM05 (3); PM03 partial; other 10 open.
+- Original PM total: 14; verified PM01/PM02/PM05/PM09 (4); PM03 partial; other 9 open.
 - PM01: verified plan + actual 8-page/32-state prototype, not future business code.
 - PM02: installed network settings, explicit system fixed-proxy read, validation,
   front failure/recovery and unchanged OS proxy/data. Plan sections 8/13.
@@ -33,7 +36,7 @@ Old rejected cleanup targets retained below; new fixture scratch/CDP fully recla
 - PM06: pending full local HTTP CRUD/OpenAPI/pagination/idempotency/scoped tokens.
 - PM07: pending task scheduling/cancel/restart/non-idempotent recovery (PM03/PM06).
 - PM08: pending visual RPA/templates/debug/publish (PM07); no placeholder completion.
-- PM09: pending synchronizer layout/distribution/disconnect feedback (PM05 ready).
+- PM09: verified complete; real two-core click/text/layout/lifecycle, native UI/install/restart, rollback and data preservation. PRODUCT_MATURITY.md §17.
 - PM10: pending two real Chromium versions/per-profile pin/upgrade recovery (PM04).
 - PM11: pending actual Linux graphical/headless/install/upgrade validation (PM10).
 - PM12: pending independent Firefox/mobile/cloud-device deliveries (PM10/resources).
@@ -55,14 +58,14 @@ Old rejected cleanup targets retained below; new fixture scratch/CDP fully recla
   PM05 metadata-role tests do not close team handoff or PM13.
 
 ## Owned cleanup wait (host/operator release: permitted native removal)
-- WidevineCdm/: 4 files/22,972,850 bytes, created by old FURY_CORE=. fixture.
-  Producer fixed; protect installed core/rollback; never stage or ignore the residue.
-- %TEMP%/fury-front-proxy-iybedsym: about 65KiB; SQLite handle producer fixed.
-- %TEMP%/fury-front-proxy-836xzdwp: runtime.log, 2092 bytes; fixture exited.
-- %TEMP%/fury-profile-metadata-01a21d44-da8c-7b22-9f26-1540b620dc1b,
-  same prefix ending 15568fcd345c and 156ee9febf7d: 9 files/572128 bytes.
-- %TEMP%/fury-profile-metadata-01a21d69-5c5e-74b2-9c24-d77925392b48,
-  01a21d6d-fa63-74d3-9344-e8f699facba7 and 01a21d6d-fa76-75d2-b0fd-adf88cdeb527
-  under same prefix: 3 files/184320 bytes. Native teardown now bounded-retries.
-- Earlier native cleanup was rejected before execution. No alternate tool/shell,
-  move or ignore retry. New fixture producers reclaim their own exited scratch.
+- The workspace former `WidevineCdm/` import (4 files/22,972,850 bytes) is removed
+  after target validation inside the repository. Installed core and rollback were preserved.
+- `%TEMP%/fury-front-proxy-iybedsym`: 3 files/66,144 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
+- `%TEMP%/fury-front-proxy-836xzdwp`: 1 files/2,092 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
+- `%TEMP%/fury-profile-metadata-01a21d44-da8c-7b22-9f26-1540b620dc1b`: 3 files/189,336 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
+- `%TEMP%/fury-profile-metadata-01a21d44-da8c-7b22-9f26-15568fcd345c`: 3 files/189,336 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
+- `%TEMP%/fury-profile-metadata-01a21d44-da8c-7b22-9f26-156ee9febf7d`: 3 files/193,456 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
+- `%TEMP%/fury-profile-metadata-01a21d69-5c5e-74b2-9c24-d77925392b48`: 1 files/61,440 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
+- `%TEMP%/fury-profile-metadata-01a21d6d-fa63-74d3-9344-e8f699facba7`: 1 files/61,440 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
+- `%TEMP%/fury-profile-metadata-01a21d6d-fa76-75d2-b0fd-adf88cdeb527`: 1 files/61,440 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
+- Release condition: host permits removal of these exact inactive paths. Unknown/new files stay protected.
