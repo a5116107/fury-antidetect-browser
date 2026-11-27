@@ -1,26 +1,23 @@
 # Project state
 
 <!-- resume:start -->
-Task: PM06.1 ingress bounds committed as 86b38e3; PM09 complete; total 14.
+Task: PM03.4 pools verified and installed; next PM06.2; original total 14.
 Authorization: global remaining tasks; local build/install/commit; preserve user data.
-Current: main 86b38e3, based on PM09 commit d957c40; no push to official upstream.
+Current: main d3cd186 before PM03.4 delivery commit; no push to origin.
 Verified full tasks: PM01/02/05/09 (4); PM03/06/14 partial (3); PM04/07/08/10/11/12/13 open (7).
-PM09: agent 328 passed/2 ignored; desktop 46 passed; installed Chromium/native
-flow, restart, data preservation, rollback and normal launch all PASS (PRODUCT_MATURITY.md §17).
-PM06.1: API ingress max 32 concurrent requests, 3s header/body read deadline,
-overflow 503 and stalled request 408; dispatch is not under the read deadline.
-Agent: 330 passed/2 ignored; PM06.1 targeted tests 2/2; release check PASS.
-PM06 v1 route/scope/pagination/error contract is frozen in PRODUCT_MATURITY.md §19;
-token lifecycle, CRUD, idempotency, settings UI and installation remain open.
-PM06 source changes are not yet installed.
-Proof: dist-win/mirror-{native,agent-tests,desktop-tests,build}.log;
-dist-win/mirror-installed-final.log (installed binaries, isolated FURY_HOME, exit 0).
-Rollback: dist-win/rollback-mirror; installed user data and core preserved.
-PM03.4 pool sharing rule awaits the user answer; existing manual sharing remains unchanged.
-The workspace Widevine fixture was removed. Historical TEMP waits plus five
-task-owned HTTP test scratch dirs remain; deletion was tool-policy rejected.
-Next: implement PM06 token/listener/settings from §19 while the PM03.4 pool
-allocation rule awaits the user answer; then continue PM03.4/.5 in original scope.
+PM03.4: agent 340 passed/2 ignored; desktop 46 passed; `npm run build` passed;
+release and installed-binary native verifiers passed. NSIS install exit 0; installed
+agent SHA matches release. Normal window opened/closed; user DB integrity OK and
+five existing business-table row counts/digests unchanged. Evidence/screenshots
+in `dist-win/proxy-pools-*.png`; rollback in `dist-win/rollback-proxy-pools`.
+PM06.1 is included in the installed agent; PM06 remains partial pending §19 token,
+CRUD, pagination, idempotency, settings UI and installed API-flow acceptance.
+Cleanup: unused `Tunnel.peer` removed; Dock/Widevine macOS-only members annotated;
+agent Rust dead-code warnings cleared. Cargo workspace metadata cleanup remains verified.
+The old Widevine workspace fixture is removed. Thirteen historical TEMP test dirs
+remain after exact-path inventory; native removal was rejected before execution.
+Next: implement PM06.2 per §19; PM03.5, real supplier/team observations and other
+original task acceptances remain open. No external service was contacted.
 <!-- resume:end -->
 
 ## Acceptance
@@ -33,11 +30,12 @@ allocation rule awaits the user answer; then continue PM03.4/.5 in original scop
   CAS PASS, native 1k/10k and installed restart/data PASS. Plan section 15.
 - PM03: .1/.2 installed, request metadata and guarded manual session change.
   .3 source/runtime/native/installed delivery verified; real supplier/team E2E pending.
-  .4 pools/leases and .5 optional system/PAC following retain original acceptance.
+  .4 local pool implementation and installed acceptance verified per §20; .5
+  optional system/PAC following and real supplier/team acceptance remain pending.
 - PM04: pending unified real-browser/DNS/WebRTC/IPv6/location check/history.
-- PM06: partial; loopback ingress bounded/timeout committed at 86b38e3, source-verified
-  but not installed. v1 contract
-  frozen in PRODUCT_MATURITY.md §19; CRUD/token settings/pagination/idempotency remain pending.
+- PM06: partial; PM06.1 ingress bounds are in the installed agent and source tests pass.
+  v1 contract frozen in PRODUCT_MATURITY.md §19; scoped tokens/CRUD/settings/
+  pagination/idempotency and installed API-flow acceptance remain pending.
 - PM07: pending task scheduling/cancel/restart/non-idempotent recovery (PM03/PM06).
 - PM08: pending visual RPA/templates/debug/publish (PM07); no placeholder completion.
 - PM09: verified complete; real two-core click/text/layout/lifecycle, native UI/install/restart, rollback and data preservation. PRODUCT_MATURITY.md §17.
@@ -64,13 +62,7 @@ allocation rule awaits the user answer; then continue PM03.4/.5 in original scop
 ## Owned cleanup wait (host/operator release: permitted native removal)
 - The workspace former `WidevineCdm/` import (4 files/22,972,850 bytes) is removed
   after target validation inside the repository. Installed core and rollback were preserved.
-- `%TEMP%/fury-front-proxy-iybedsym`: 3 files/66,144 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
-- `%TEMP%/fury-front-proxy-836xzdwp`: 1 files/2,092 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
-- `%TEMP%/fury-profile-metadata-01a21d44-da8c-7b22-9f26-1540b620dc1b`: 3 files/189,336 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
-- `%TEMP%/fury-profile-metadata-01a21d44-da8c-7b22-9f26-15568fcd345c`: 3 files/189,336 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
-- `%TEMP%/fury-profile-metadata-01a21d44-da8c-7b22-9f26-156ee9febf7d`: 3 files/193,456 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
-- `%TEMP%/fury-profile-metadata-01a21d69-5c5e-74b2-9c24-d77925392b48`: 1 files/61,440 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
-- `%TEMP%/fury-profile-metadata-01a21d6d-fa63-74d3-9344-e8f699facba7`: 1 files/61,440 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
-- `%TEMP%/fury-profile-metadata-01a21d6d-fa76-75d2-b0fd-adf88cdeb527`: 1 files/61,440 bytes. Earlier owner/consumer evidence recorded; native removal was denied. No alternate delete, move, or ignore path is used.
-- `%TEMP%/fury-http-api-capacity-01a21e55-9965-7350-bab2-99a0eb614feb`, `%TEMP%/fury-http-api-capacity-01a21e57-5e64-7c82-9db2-0eec4cd93e4e`, `%TEMP%/fury-http-api-capacity-01a21e58-e609-7913-937c-f8ca1361bf9e`, `%TEMP%/fury-http-api-capacity-01a21e59-3c00-7102-a015-61431c193d90`, and `%TEMP%/fury-http-api-timeout-01a21e56-534c-7472-b28f-b4d4d0d5866b`: 9 files/546,512 bytes from this task's early red integration runs. The green test teardown now creates no new leftovers. Exact native PowerShell removal was rejected before execution by tool policy; Resource Reclaim forbids routing the same target through another tool or move.
-- Release condition: host permits removal of these exact inactive paths. Unknown/new files stay protected.
+- `%TEMP%/fury-front-proxy-{iybedsym,836xzdwp}`: 4 files/68,236 bytes.
+- `%TEMP%/fury-profile-metadata-01a21d44-da8c-7b22-9f26-{1540b620dc1b,15568fcd345c,156ee9febf7d}`, `fury-profile-metadata-01a21d69-5c5e-74b2-9c24-d77925392b48`, `fury-profile-metadata-01a21d6d-fa63-74d3-9344-e8f699facba7`, `fury-profile-metadata-01a21d6d-fa76-75d2-b0fd-adf88cdeb527`: 12 files/756,448 bytes.
+- `%TEMP%/fury-http-api-capacity-{01a21e55-9965-7350-bab2-99a0eb614feb,01a21e57-5e64-7c82-9db2-0eec4cd93e4e,01a21e58-e609-7913-937c-f8ca1361bf9e,01a21e59-3c00-7102-a015-61431c193d90}` and `%TEMP%/fury-http-api-timeout-01a21e56-534c-7472-b28f-b4d4d0d5866b`: 9 files/546,512 bytes.
+- Rechecked 2026-11-28: all 13 paths are inside TEMP, no reparse entries or live command references; 25 files/1,371,196 bytes. Exact native PowerShell removal was rejected before execution. No alternate tool/move will be used. Release condition: host policy permits native removal; unknown/new files stay protected.

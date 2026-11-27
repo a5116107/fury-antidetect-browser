@@ -348,6 +348,8 @@ mod tests {
             fp_seed: 0,
             proxy: None,
             proxy_id: None,
+            proxy_pool_id: None,
+            proxy_pool_name: None,
             timezone: Some("Europe/Berlin".into()),
             languages: Some(vec!["de-DE".into()]),
             overrides: Default::default(),

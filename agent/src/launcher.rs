@@ -101,6 +101,7 @@ pub struct LaunchSpec<'a> {
     /// (profile id, profile name): on macOS the core runs from a copy named
     /// after the profile, so the Dock says which account it is (dock.rs).
     /// None runs the core as it is, and the Dock says Fury.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub dock_name: Option<(&'a str, &'a str)>,
 }
 

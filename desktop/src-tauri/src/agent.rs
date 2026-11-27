@@ -99,6 +99,10 @@ pub struct LocalProfile {
     pub persona_id: String,
     pub fp_seed: i64,
     pub proxy: Option<LocalProxy>,
+    #[serde(default)]
+    pub proxy_pool_id: Option<String>,
+    #[serde(default)]
+    pub proxy_pool_name: Option<String>,
     /// May this one open with no proxy? Never set on a team row, and absent
     /// from every response written before the flag existed.
     #[serde(default)]

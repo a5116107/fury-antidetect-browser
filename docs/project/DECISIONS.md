@@ -432,3 +432,33 @@ valid profile start is never cancelled by the read timeout. Routes, token format
 authorization, database schema and installed user data are unchanged. The API v1
 contract is recorded in `PRODUCT_MATURITY.md` §19; scoped-token/CRUD/pagination/
 idempotency implementation and installation acceptance remain open.
+
+### PM03.4 — Pool-only exclusivity, profile-pinned runtime lease
+
+The user confirmed pool auto-assignment is exclusive within the pool; the old
+manual profile-to-proxy sharing behavior remains unchanged. A leased proxy stays
+fixed to that profile for its running lifetime and releases on normal stop/exit.
+Provider extraction remains an explicit user action. Endpoint/API-source/session
+template are distinct; no session expiry or generated provider ID is inferred.
+If a restart cannot prove the browser closed, retain the lease as
+`recovery_required` instead of silently giving the endpoint to another profile.
+
+### Cargo workspace metadata cleanup
+
+Release checks warned that `[workspace.package].rust-version` and `repository`
+were unused. A manifest search found no member inheriting either field, so only
+those two root entries were removed; `cargo metadata --no-deps` and the agent
+release check both pass. Separate dead-code warnings in launcher/Widevine/tunnel
+remain outside this cleanup; they need target and caller review before removal.
+
+## 2026-11-28 — PM03.4 installed acceptance and warning cleanup
+
+Pool auto-assignment is exclusive within a pool while manual proxy sharing stays
+unchanged. Release and installed-binary integration runs verified disjoint real
+Chromium leases, exhaustion, stop release, restart recovery and native profile/
+bulk/recovery UI. The NSIS update preserved the existing five business tables;
+real provider traffic was not used. A targeted warning review found `Tunnel.peer`
+had no caller and removed it; Dock/Widevine members remain for macOS and are now
+marked platform-specific rather than deleted. The old HTTP test scratch roots
+remain task-owned but their native removal was rejected before execution; no
+alternate tool or move is used.

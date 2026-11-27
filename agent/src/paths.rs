@@ -97,6 +97,7 @@ pub fn legacy_core_dirs() -> Vec<PathBuf> {
 /// lists nothing under a `.noindex` directory (core/src/out/*.noindex holds
 /// several Fury.app and none appears). A clone per profile in search would be
 /// a list of fake applications named after accounts.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn dock_dir() -> PathBuf {
     data_dir().join("dock.noindex")
 }

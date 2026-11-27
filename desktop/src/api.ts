@@ -118,6 +118,10 @@ export interface Profile {
   proxy: ProxySummary | null;
   /** Which proxy, on the way IN. `proxy` above is what comes back OUT. */
   proxy_id?: string | null;
+  /** Local-only automatic proxy pool; mutually exclusive with proxy_id. */
+  proxy_pool_id?: string | null;
+  /** Filled in by the local profile list for a human-readable assignment. */
+  proxy_pool_name?: string | null;
   /** May this one open with no proxy at all? Off everywhere it was not asked
    *  for, and never true for a team profile — that one opens on somebody
    *  else's machine, where "this machine" would be theirs. */
@@ -342,6 +346,7 @@ export interface ProfileTemplate {
   name: string;
   pattern: string;
   proxy_id: string;
+  proxy_pool_id?: string;
   tags: string[];
   status: string;
   start_urls: string[];
@@ -628,6 +633,30 @@ export interface LocalProxy {
   rotate_url: string | null;
   /** Where to ask what the exit looks like; null uses the default. */
   checker_url: string | null;
+}
+
+export interface ProxyPoolMember {
+  proxy_id: string;
+  name: string;
+  kind: string;
+  host: string;
+  port: number;
+  resource_kind: "fixed" | "session_template" | "dynamic_extracted";
+  position: number;
+  available: boolean;
+  lease_id: string | null;
+  lease_state: "reserved" | "active" | "recovery_required" | null;
+  lease_profile_id: string | null;
+  lease_profile_name: string | null;
+  lease_owner_pid: number | null;
+}
+
+export interface ProxyPool {
+  id: string;
+  name: string;
+  profile_count: number;
+  trashed_profile_count: number;
+  members: ProxyPoolMember[];
 }
 
 export interface ProxySessionInfo {
@@ -1250,6 +1279,15 @@ export const api = {
   /** `origin` picks this machine's list or the team's; absent, the shell's mode. */
   proxies: (origin?: Origin): Promise<LocalProxy[]> =>
     cmd<LocalProxy[]>("proxies", { origin: origin ?? null }),
+  proxyPools: (): Promise<ProxyPool[]> => cmd<ProxyPool[]>("proxy_pools"),
+  saveProxyPool: (
+    name: string,
+    members: { proxy_id: string; resource_kind: ProxyPoolMember["resource_kind"] }[],
+    id?: string,
+  ): Promise<{ id: string }> => cmd("save_proxy_pool", { id: id ?? null, name, members }),
+  deleteProxyPool: (id: string): Promise<{ deleted: boolean }> => cmd("delete_proxy_pool", { id }),
+  recoverProxyLease: (id: string, confirmClosed: boolean): Promise<{ released: boolean }> =>
+    cmd("recover_proxy_lease", { id, confirmClosed }),
 
   /** Logins stored beside a profile. Local mode only for now — see commands.rs. */
   credentials: (profileId: string): Promise<Credential[]> =>

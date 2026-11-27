@@ -195,6 +195,12 @@ pub struct Profile {
     /// should be able to do.
     #[serde(default)]
     pub proxy_id: Option<String>,
+    /// The local automatic pool for this profile. Profiles keep either a
+    /// hand-bound proxy or a pool binding, never both.
+    #[serde(default)]
+    pub proxy_pool_id: Option<String>,
+    #[serde(default)]
+    pub proxy_pool_name: Option<String>,
     /// `None` means "follow the proxy's exit": resolved at every launch in
     /// `ipc.rs` (timezone, languages and position, from one lookup), never
     /// written back here, so a proxy that moves moves the profile with it.
@@ -207,6 +213,51 @@ pub struct Profile {
     pub overrides: fury_shared::overrides::MachineOverrides,
     pub start_urls: Vec<String>,
     pub last_opened_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProxyPoolMemberInput {
+    pub proxy_id: String,
+    /// `fixed`, `session_template`, or `dynamic_extracted`.
+    pub resource_kind: String,
+}
+
+/// Safe pool row metadata. Credentials and authenticated URLs are never part
+/// of a pool response; the existing proxy ID remains the one source of truth.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProxyPoolMember {
+    pub proxy_id: String,
+    pub name: String,
+    pub kind: String,
+    pub host: String,
+    pub port: u16,
+    pub resource_kind: String,
+    pub position: i64,
+    pub available: bool,
+    pub lease_id: Option<String>,
+    pub lease_state: Option<String>,
+    pub lease_profile_id: Option<String>,
+    pub lease_profile_name: Option<String>,
+    pub lease_owner_pid: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProxyPool {
+    pub id: String,
+    pub name: String,
+    pub profile_count: i64,
+    pub trashed_profile_count: i64,
+    pub members: Vec<ProxyPoolMember>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProxyLease {
+    pub id: String,
+    pub pool_id: String,
+    pub profile_id: String,
+    pub proxy_id: String,
+    pub state: String,
+    pub owner_pid: Option<i64>,
 }
 
 impl Store {
@@ -318,6 +369,52 @@ impl Store {
             );
 
             CREATE INDEX IF NOT EXISTS profiles_by_project ON profiles(project_id);
+
+            CREATE TABLE IF NOT EXISTS proxy_pools (
+                id          TEXT PRIMARY KEY,
+                name        TEXT NOT NULL,
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL,
+                deleted_at  TEXT
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS active_proxy_pool_name
+                ON proxy_pools(name COLLATE NOCASE)
+                WHERE deleted_at IS NULL;
+
+            CREATE TABLE IF NOT EXISTS proxy_pool_members (
+                pool_id     TEXT NOT NULL REFERENCES proxy_pools(id) ON DELETE CASCADE,
+                proxy_id    TEXT NOT NULL REFERENCES proxies(id) ON DELETE RESTRICT,
+                position    INTEGER NOT NULL DEFAULT 0,
+                resource_kind TEXT NOT NULL DEFAULT 'fixed'
+                    CHECK(resource_kind IN ('fixed','session_template','dynamic_extracted')),
+                created_at  TEXT NOT NULL,
+                PRIMARY KEY(pool_id, proxy_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS profile_proxy_pools (
+                profile_id  TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+                pool_id     TEXT NOT NULL REFERENCES proxy_pools(id) ON DELETE RESTRICT,
+                assigned_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS proxy_leases (
+                id          TEXT PRIMARY KEY,
+                pool_id     TEXT NOT NULL REFERENCES proxy_pools(id) ON DELETE RESTRICT,
+                profile_id  TEXT NOT NULL REFERENCES profiles(id) ON DELETE RESTRICT,
+                proxy_id    TEXT NOT NULL REFERENCES proxies(id) ON DELETE RESTRICT,
+                state       TEXT NOT NULL CHECK(state IN ('reserved', 'active', 'recovery_required')),
+                owner_pid   INTEGER,
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL
+            );
+
+            DROP INDEX IF EXISTS one_active_proxy_lease_per_proxy;
+            CREATE UNIQUE INDEX IF NOT EXISTS one_active_proxy_lease_per_pool_proxy
+                ON proxy_leases(pool_id, proxy_id)
+                WHERE state IN ('reserved', 'active', 'recovery_required');
+            CREATE UNIQUE INDEX IF NOT EXISTS one_active_proxy_lease_per_profile
+                ON proxy_leases(profile_id)
+                WHERE state IN ('reserved', 'active', 'recovery_required');
 
             -- What a shared account needs besides the browser: the login, and
             -- the two-factor seed that goes with it.
@@ -833,8 +930,364 @@ impl Store {
     }
 
     pub async fn proxy_references(&self, id: &str) -> anyhow::Result<Vec<String>> {
-        Ok(sqlx::query_scalar("SELECT id FROM profiles WHERE proxy_id=? AND deleted_at IS NULL")
-            .bind(id).fetch_all(&self.pool).await?)
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM profiles WHERE proxy_id=? AND deleted_at IS NULL
+             UNION
+             SELECT profile_id FROM proxy_leases
+             WHERE proxy_id=? AND state IN ('reserved','active','recovery_required')",
+        )
+        .bind(id)
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn proxy_pool_references(&self, id: &str) -> anyhow::Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT DISTINCT pool_id FROM proxy_pool_members WHERE proxy_id=?",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn proxy_has_active_lease(&self, id: &str) -> anyhow::Result<bool> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM proxy_leases WHERE proxy_id=?
+             AND state IN ('reserved','active','recovery_required')",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(count > 0)
+    }
+
+    pub async fn save_proxy_pool(
+        &self,
+        id: Option<&str>,
+        name: &str,
+        members: &[ProxyPoolMemberInput],
+    ) -> anyhow::Result<String> {
+        let name = name.trim();
+        anyhow::ensure!(
+            !name.is_empty() && name.len() <= 80 && !name.chars().any(char::is_control),
+            "pool.invalidName"
+        );
+        anyhow::ensure!(!members.is_empty() && members.len() <= 500, "pool.invalidMembers");
+        let mut seen = std::collections::HashSet::new();
+        for member in members {
+            anyhow::ensure!(
+                seen.insert(member.proxy_id.as_str()),
+                "pool.duplicateMember"
+            );
+            anyhow::ensure!(
+                matches!(
+                    member.resource_kind.as_str(),
+                    "fixed" | "session_template" | "dynamic_extracted"
+                ),
+                "pool.invalidResourceKind"
+            );
+        }
+
+        let requested_id = id.filter(|id| !id.is_empty()).map(str::to_owned);
+        let is_update = requested_id.is_some();
+        let id = requested_id.unwrap_or_else(new_id);
+        let created_at = now();
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let existing: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM proxy_pools WHERE id=? AND deleted_at IS NULL",
+        )
+        .bind(&id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if is_update {
+            anyhow::ensure!(existing == 1, "pool.missing");
+            let active: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM proxy_leases WHERE pool_id=?
+                 AND state IN ('reserved','active','recovery_required')",
+            )
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await?;
+            anyhow::ensure!(active == 0, "pool.leaseActive");
+            sqlx::query("UPDATE proxy_pools SET name=?,updated_at=? WHERE id=? AND deleted_at IS NULL")
+                .bind(name)
+                .bind(&created_at)
+                .bind(&id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| {
+                    if e.to_string().contains("active_proxy_pool_name") {
+                        anyhow::anyhow!("pool.duplicateName")
+                    } else {
+                        anyhow::anyhow!(e)
+                    }
+                })?;
+            sqlx::query("DELETE FROM proxy_pool_members WHERE pool_id=?")
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query(
+                "INSERT INTO proxy_pools(id,name,created_at,updated_at) VALUES(?,?,?,?)",
+            )
+            .bind(&id)
+            .bind(name)
+            .bind(&created_at)
+            .bind(&created_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| {
+            if e.to_string().contains("active_proxy_pool_name") {
+                anyhow::anyhow!("pool.duplicateName")
+            } else {
+                anyhow::anyhow!(e)
+            }
+            })?;
+        }
+
+        for (position, member) in members.iter().enumerate() {
+            let exists: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM proxies WHERE id=? AND deleted_at IS NULL",
+            )
+            .bind(&member.proxy_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            anyhow::ensure!(exists == 1, "pool.proxyMissing");
+            sqlx::query(
+                "INSERT INTO proxy_pool_members(pool_id,proxy_id,position,resource_kind,created_at)
+                 VALUES(?,?,?,?,?)",
+            )
+            .bind(&id)
+            .bind(&member.proxy_id)
+            .bind(position as i64)
+            .bind(&member.resource_kind)
+            .bind(&created_at)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    pub async fn delete_proxy_pool(&self, id: &str) -> anyhow::Result<bool> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let active: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM proxy_leases WHERE pool_id=?
+             AND state IN ('reserved','active','recovery_required')",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        anyhow::ensure!(active == 0, "pool.leaseActive");
+        let assigned: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM profile_proxy_pools WHERE pool_id=?",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        anyhow::ensure!(assigned == 0, "pool.profileBound");
+        let result = sqlx::query("DELETE FROM proxy_pools WHERE id=? AND deleted_at IS NULL")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    pub async fn proxy_pools(&self) -> anyhow::Result<Vec<ProxyPool>> {
+        let rows = sqlx::query(
+            "SELECT pp.id AS pool_id, pp.name AS pool_name,
+                    (SELECT count(*) FROM profile_proxy_pools bound
+                     JOIN profiles f ON f.id=bound.profile_id WHERE bound.pool_id=pp.id) AS profile_count,
+                    (SELECT count(*) FROM profile_proxy_pools bound
+                     JOIN profiles f ON f.id=bound.profile_id AND f.deleted_at IS NOT NULL
+                     WHERE bound.pool_id=pp.id) AS trashed_profile_count,
+                    m.proxy_id, m.position, m.resource_kind,
+                    x.id IS NOT NULL AS proxy_available,
+                    x.name AS proxy_name, x.kind AS proxy_kind, x.host AS proxy_host, x.port AS proxy_port,
+                    l.id AS lease_id, l.state AS lease_state, l.profile_id AS lease_profile_id, f.name AS lease_profile_name,
+                    l.owner_pid AS lease_owner_pid
+             FROM proxy_pools pp
+             LEFT JOIN proxy_pool_members m ON m.pool_id=pp.id
+             LEFT JOIN proxies x ON x.id=m.proxy_id AND x.deleted_at IS NULL
+             LEFT JOIN proxy_leases l ON l.pool_id=m.pool_id AND l.proxy_id=m.proxy_id
+                 AND l.state IN ('reserved','active','recovery_required')
+             LEFT JOIN profiles f ON f.id=l.profile_id AND f.deleted_at IS NULL
+             WHERE pp.deleted_at IS NULL
+             ORDER BY pp.name COLLATE NOCASE, m.position, m.proxy_id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut order = Vec::new();
+        let mut pools = std::collections::HashMap::<String, ProxyPool>::new();
+        for row in rows {
+            let id: String = row.get("pool_id");
+            if !pools.contains_key(&id) {
+                order.push(id.clone());
+                pools.insert(
+                    id.clone(),
+                    ProxyPool {
+                        id: id.clone(),
+                        name: row.get("pool_name"),
+                        profile_count: row.get("profile_count"),
+                        trashed_profile_count: row.get("trashed_profile_count"),
+                        members: Vec::new(),
+                    },
+                );
+            }
+            let Some(proxy_id) = row.try_get::<Option<String>, _>("proxy_id")? else {
+                continue;
+            };
+            pools.get_mut(&id).unwrap().members.push(ProxyPoolMember {
+                proxy_id,
+                name: row.try_get::<Option<String>, _>("proxy_name")?.unwrap_or_else(|| "Unavailable proxy".into()),
+                kind: row.try_get::<Option<String>, _>("proxy_kind")?.unwrap_or_default(),
+                host: row.try_get::<Option<String>, _>("proxy_host")?.unwrap_or_default(),
+                port: row.try_get::<Option<i64>, _>("proxy_port")?.unwrap_or_default() as u16,
+                resource_kind: row.get("resource_kind"),
+                position: row.get("position"),
+                available: row.get("proxy_available"),
+                lease_id: row.try_get("lease_id")?,
+                lease_state: row.try_get("lease_state")?,
+                lease_profile_id: row.try_get("lease_profile_id")?,
+                lease_profile_name: row.try_get("lease_profile_name")?,
+                lease_owner_pid: row.try_get("lease_owner_pid")?,
+            });
+        }
+        Ok(order
+            .into_iter()
+            .filter_map(|id| pools.remove(&id))
+            .collect())
+    }
+
+    /// Reserve a free pool member atomically before a browser starts. The
+    /// profile-to-pool binding remains stable; the active member is released
+    /// after the runtime closes.
+    pub async fn lease_proxy_for_profile(
+        &self,
+        pool_id: &str,
+        profile_id: &str,
+    ) -> anyhow::Result<Option<ProxyLease>> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let bound: Option<String> = sqlx::query_scalar(
+            "SELECT pool_id FROM profile_proxy_pools WHERE profile_id=?",
+        )
+        .bind(profile_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        anyhow::ensure!(bound.as_deref() == Some(pool_id), "pool.profileBindingChanged");
+        let existing: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM proxy_leases WHERE profile_id=?
+             AND state IN ('reserved','active','recovery_required')",
+        )
+        .bind(profile_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        anyhow::ensure!(existing == 0, "pool.leaseActive");
+        let proxy_id: Option<String> = sqlx::query_scalar(
+            "SELECT m.proxy_id FROM proxy_pool_members m
+             JOIN proxies x ON x.id=m.proxy_id AND x.deleted_at IS NULL
+             WHERE m.pool_id=?
+               AND NOT EXISTS (SELECT 1 FROM proxy_leases l WHERE l.pool_id=m.pool_id AND l.proxy_id=m.proxy_id
+                   AND l.state IN ('reserved','active','recovery_required'))
+             ORDER BY m.position, m.proxy_id LIMIT 1",
+        )
+        .bind(pool_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(proxy_id) = proxy_id else {
+            tx.commit().await?;
+            return Ok(None);
+        };
+        let lease = ProxyLease {
+            id: new_id(),
+            pool_id: pool_id.into(),
+            profile_id: profile_id.into(),
+            proxy_id,
+            state: "reserved".into(),
+            owner_pid: None,
+        };
+        sqlx::query(
+            "INSERT INTO proxy_leases(id,pool_id,profile_id,proxy_id,state,owner_pid,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,?)",
+        )
+        .bind(&lease.id)
+        .bind(&lease.pool_id)
+        .bind(&lease.profile_id)
+        .bind(&lease.proxy_id)
+        .bind(&lease.state)
+        .bind(lease.owner_pid)
+        .bind(now())
+        .bind(now())
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Some(lease))
+    }
+
+    pub async fn activate_proxy_lease(&self, id: &str, owner_pid: u32) -> anyhow::Result<bool> {
+        let result = sqlx::query(
+            "UPDATE proxy_leases SET state='active',owner_pid=?,updated_at=? WHERE id=? AND state='reserved'",
+        )
+        .bind(i64::from(owner_pid))
+        .bind(now())
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    pub async fn release_proxy_lease(&self, id: &str) -> anyhow::Result<bool> {
+        let result = sqlx::query(
+            "DELETE FROM proxy_leases WHERE id=? AND state IN ('reserved','active')",
+        )
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    /// Do not reclaim a possibly live browser's proxy after a process restart.
+    pub async fn mark_proxy_leases_for_recovery(&self) -> anyhow::Result<u64> {
+        let result = sqlx::query(
+            "UPDATE proxy_leases SET state='recovery_required',updated_at=?
+             WHERE state IN ('reserved','active')",
+        )
+        .bind(now())
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected())
+    }
+
+    pub async fn mark_proxy_lease_for_recovery(
+        &self,
+        id: &str,
+        owner_pid: Option<u32>,
+    ) -> anyhow::Result<bool> {
+        let result = sqlx::query(
+            "UPDATE proxy_leases SET state='recovery_required',owner_pid=COALESCE(?,owner_pid),updated_at=?
+             WHERE id=? AND state IN ('reserved','active')",
+        )
+        .bind(owner_pid.map(i64::from))
+        .bind(now())
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    pub async fn release_recovered_proxy_lease(
+        &self,
+        id: &str,
+        confirmed_closed: bool,
+    ) -> anyhow::Result<bool> {
+        anyhow::ensure!(confirmed_closed, "pool.confirmCloseRequired");
+        let result = sqlx::query("DELETE FROM proxy_leases WHERE id=? AND state='recovery_required'")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected() == 1)
     }
 
     pub async fn save_front_proxy(&self, config: &crate::front_proxy::Config) -> anyhow::Result<()> {
@@ -897,6 +1350,7 @@ impl Store {
         let rows = sqlx::query(
             "SELECT f.id, f.project_id, f.name, f.notes, f.tags, f.blocklists, f.status, f.persona_id, f.fp_seed,
                     f.timezone, f.languages, f.overrides, f.start_urls, f.allow_no_proxy, f.last_opened_at,
+                    pp.pool_id AS proxy_pool_id, pool.name AS proxy_pool_name,
                     p.name AS project_name,
                     x.id AS px_id, x.name AS px_name, x.kind AS px_kind, x.host AS px_host,
                     x.port AS px_port, x.username AS px_user, x.password AS px_pass,
@@ -904,6 +1358,8 @@ impl Store {
                     x.last_timezone AS px_tz, x.last_location AS px_loc
              FROM profiles f
              LEFT JOIN projects p ON p.id = f.project_id AND p.deleted_at IS NULL
+             LEFT JOIN profile_proxy_pools pp ON pp.profile_id = f.id
+             LEFT JOIN proxy_pools pool ON pool.id = pp.pool_id AND pool.deleted_at IS NULL
              LEFT JOIN proxies x ON x.id = f.proxy_id AND x.deleted_at IS NULL
              WHERE (?1 IS NULL OR f.project_id = ?1) AND f.deleted_at IS NULL
              ORDER BY f.name",
@@ -955,6 +1411,7 @@ impl Store {
         let row = sqlx::query(
             "SELECT f.id, f.project_id, f.name, f.notes, f.tags, f.blocklists, f.status, f.persona_id, f.fp_seed,
                     f.timezone, f.languages, f.overrides, f.start_urls, f.allow_no_proxy, f.last_opened_at,
+                    pp.pool_id AS proxy_pool_id, pool.name AS proxy_pool_name,
                     p.name AS project_name,
                     x.id AS px_id, x.name AS px_name, x.kind AS px_kind, x.host AS px_host,
                     x.port AS px_port, x.username AS px_user, x.password AS px_pass,
@@ -962,6 +1419,8 @@ impl Store {
                     x.last_timezone AS px_tz, x.last_location AS px_loc
              FROM profiles f
              LEFT JOIN projects p ON p.id = f.project_id AND p.deleted_at IS NULL
+             LEFT JOIN profile_proxy_pools pp ON pp.profile_id = f.id
+             LEFT JOIN proxy_pools pool ON pool.id = pp.pool_id AND pool.deleted_at IS NULL
              LEFT JOIN proxies x ON x.id = f.proxy_id AND x.deleted_at IS NULL
              WHERE f.id = ? AND f.deleted_at IS NULL",
         )
@@ -1005,6 +1464,41 @@ impl Store {
     pub async fn upsert_profile(&self, p: &Profile) -> anyhow::Result<String> {
         let id = if p.id.is_empty() { new_id() } else { p.id.clone() };
         let seed = if p.fp_seed == 0 { random_seed() } else { p.fp_seed };
+        let proxy_id = p
+            .proxy_id
+            .clone()
+            .filter(|id| !id.is_empty())
+            .or_else(|| p.proxy.as_ref().map(|x| x.id.clone()).filter(|id| !id.is_empty()));
+        anyhow::ensure!(
+            p.proxy_pool_id.is_none() || proxy_id.is_none(),
+            "pool.manualProxyBound"
+        );
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let old_pool: Option<String> = sqlx::query_scalar(
+            "SELECT pool_id FROM profile_proxy_pools WHERE profile_id=?",
+        )
+        .bind(&id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if old_pool.as_deref() != p.proxy_pool_id.as_deref() {
+            let active: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM proxy_leases WHERE profile_id=?
+                 AND state IN ('reserved','active','recovery_required')",
+            )
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await?;
+            anyhow::ensure!(active == 0, "pool.leaseActive");
+        }
+        if let Some(pool_id) = p.proxy_pool_id.as_deref() {
+            let exists: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM proxy_pools WHERE id=? AND deleted_at IS NULL",
+            )
+            .bind(pool_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            anyhow::ensure!(exists == 1, "pool.missing");
+        }
         sqlx::query(
             "INSERT INTO profiles
                 (id, project_id, name, notes, tags, blocklists, persona_id, fp_seed, proxy_id,
@@ -1028,12 +1522,7 @@ impl Store {
         .bind(to_json_array(&p.blocklists))
         .bind(&p.persona_id)
         .bind(seed)
-        .bind(
-            p.proxy_id
-                .clone()
-                .filter(|id| !id.is_empty())
-                .or_else(|| p.proxy.as_ref().map(|x| x.id.clone())),
-        )
+        .bind(proxy_id)
         .bind(&p.timezone)
         .bind(p.languages.as_ref().map(|l| to_json_array(l)))
         .bind(to_json_array(&p.start_urls))
@@ -1041,8 +1530,25 @@ impl Store {
         .bind(p.status.trim())
         .bind(p.allow_no_proxy)
         .bind(serde_json::to_string(&p.overrides)?)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
+        if let Some(pool_id) = p.proxy_pool_id.as_deref() {
+            sqlx::query(
+                "INSERT INTO profile_proxy_pools(profile_id,pool_id,assigned_at) VALUES(?,?,?)
+                 ON CONFLICT(profile_id) DO UPDATE SET pool_id=excluded.pool_id, assigned_at=excluded.assigned_at",
+            )
+            .bind(&id)
+            .bind(pool_id)
+            .bind(now())
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            sqlx::query("DELETE FROM profile_proxy_pools WHERE profile_id=?")
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
         Ok(id)
     }
 
@@ -1092,11 +1598,14 @@ impl Store {
         let rows = sqlx::query(
             "SELECT f.id, f.project_id, f.name, f.notes, f.tags, f.blocklists, f.status, f.persona_id, f.fp_seed,
                     f.timezone, f.languages, f.overrides, f.start_urls, f.allow_no_proxy, f.deleted_at AS last_opened_at,
+                    pp.pool_id AS proxy_pool_id, pool.name AS proxy_pool_name,
                     x.id AS px_id, x.name AS px_name, x.kind AS px_kind, x.host AS px_host,
                     x.port AS px_port, x.username AS px_user, x.password AS px_pass,
                     x.last_country AS px_country, x.last_ip AS px_ip,
                     x.last_timezone AS px_tz, x.last_location AS px_loc
              FROM profiles f
+             LEFT JOIN profile_proxy_pools pp ON pp.profile_id = f.id
+             LEFT JOIN proxy_pools pool ON pool.id = pp.pool_id AND pool.deleted_at IS NULL
              LEFT JOIN proxies x ON x.id = f.proxy_id AND x.deleted_at IS NULL
              WHERE f.deleted_at IS NOT NULL
              ORDER BY f.deleted_at DESC",
@@ -1139,6 +1648,14 @@ impl Store {
     /// a row pointing at nothing, but an orphaned directory with no row is
     /// worse still.
     pub async fn purge_profile(&self, id: &str, dir: &Path) -> anyhow::Result<()> {
+        let active_leases: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM proxy_leases WHERE profile_id=?
+             AND state IN ('reserved','active','recovery_required')",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
+        anyhow::ensure!(active_leases == 0, "pool.leaseActive");
         if dir.exists() {
             std::fs::remove_dir_all(dir)?;
         }
@@ -1202,6 +1719,8 @@ fn row_to_profile(r: sqlx::sqlite::SqliteRow) -> Profile {
         // that loads a profile, changes a field and saves it back sends the
         // reference rather than a copy of somebody's credentials.
         proxy_id: r.get::<Option<String>, _>("px_id"),
+        proxy_pool_id: r.try_get("proxy_pool_id").unwrap_or(None),
+        proxy_pool_name: r.try_get("proxy_pool_name").unwrap_or(None),
         proxy: r.get::<Option<String>, _>("px_id").map(|id| Proxy {
             id,
             name: r.get("px_name"),
@@ -1293,6 +1812,8 @@ mod credential_tests {
                 fp_seed: 1,
                 proxy: None,
                 proxy_id: None,
+                proxy_pool_id: None,
+                proxy_pool_name: None,
                 timezone: None,
                 languages: None,
                 overrides: Default::default(),
@@ -1498,6 +2019,8 @@ mod tests {
             fp_seed: 0,
             proxy: None,
             proxy_id: None,
+            proxy_pool_id: None,
+            proxy_pool_name: None,
             timezone: None,
             languages: None,
             overrides: Default::default(),
@@ -2075,5 +2598,240 @@ mod profile_metadata_tests {
         assert!(store.patch_profile_metadata(&id,&Edit{expected:snapshot(),changes:stage("ready")}).await.unwrap().is_none());
         assert!(store.profiles(None).await.unwrap().is_empty());
         store.pool.close().await;
+    }
+}
+
+#[cfg(test)]
+mod proxy_pool_tests {
+    use super::*;
+
+    async fn fixture(tag: &str) -> (crate::tmp::TempDir, Store, String, String) {
+        let dir = crate::tmp::TempDir::new(tag);
+        let store = Store::open_for_tests(&dir.join("fury.db")).await.unwrap();
+        let project_id = store.default_project().await.unwrap();
+        let proxy_id = store
+            .upsert_proxy(&Proxy {
+                id: String::new(),
+                name: "pool endpoint".into(),
+                kind: "http".into(),
+                host: "proxy.example".into(),
+                port: 3128,
+                username: None,
+                password: None,
+                last_country: None,
+                last_ip: None,
+                last_timezone: None,
+                last_location: None,
+                rotate_url: None,
+                checker_url: None,
+            })
+            .await
+            .unwrap();
+        (dir, store, project_id, proxy_id)
+    }
+
+    fn profile(project_id: &str, name: &str) -> Profile {
+        Profile {
+            id: String::new(),
+            project_id: Some(project_id.to_owned()),
+            project_name: None,
+            name: name.to_owned(),
+            notes: String::new(),
+            tags: Vec::new(),
+            status: String::new(),
+            blocklists: Vec::new(),
+            inline_lists: Vec::new(),
+            persona_id: "macos-15-m-series-1728x1117".into(),
+            fp_seed: 0,
+            allow_no_proxy: false,
+            proxy: None,
+            proxy_id: None,
+            proxy_pool_id: None,
+            proxy_pool_name: None,
+            timezone: None,
+            languages: None,
+            overrides: Default::default(),
+            start_urls: Vec::new(),
+            last_opened_at: None,
+        }
+    }
+
+    fn member(proxy_id: &str) -> ProxyPoolMemberInput {
+        ProxyPoolMemberInput {
+            proxy_id: proxy_id.to_owned(),
+            resource_kind: "fixed".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn pool_members_profile_bindings_and_leases_have_durable_tables() {
+        let dir = crate::tmp::TempDir::new("proxy-pool-schema");
+        let store = Store::open_for_tests(&dir.join("fury.db")).await.unwrap();
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN \
+             ('proxy_pools','proxy_pool_members','profile_proxy_pools','proxy_leases')",
+        )
+        .fetch_all(&store.pool)
+        .await
+        .unwrap();
+        assert_eq!(names.len(), 4, "pool assignment and active leases must survive restart");
+        let old_index: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM sqlite_master WHERE type='index' AND name='one_active_proxy_lease_per_proxy'",
+        )
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+        let scoped_index: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM sqlite_master WHERE type='index' AND name='one_active_proxy_lease_per_pool_proxy'",
+        )
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+        assert_eq!(old_index, 0, "the previous global lease constraint remains");
+        assert_eq!(scoped_index, 1, "pool-only exclusivity index is missing");
+        store.pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn profile_pool_binding_round_trips_and_conflicts_with_manual_proxy_atomically() {
+        let (_dir, store, project, proxy_id) = fixture("proxy-pool-binding").await;
+        let pool_id = store
+            .save_proxy_pool(None, "Residential US", &[member(&proxy_id)])
+            .await
+            .unwrap();
+        let mut profile = profile(&project, "warm account");
+        profile.proxy_pool_id = Some(pool_id.clone());
+        profile.id = store.upsert_profile(&profile).await.unwrap();
+        let read = store.profile(&profile.id).await.unwrap().unwrap();
+        assert_eq!(read.proxy_pool_id.as_deref(), Some(pool_id.as_str()));
+        assert!(read.proxy_id.is_none());
+
+        profile.proxy_id = Some(proxy_id);
+        let error = store.upsert_profile(&profile).await.unwrap_err();
+        assert!(error.to_string().contains("pool.manualProxyBound"));
+        let after = store.profile(&profile.id).await.unwrap().unwrap();
+        assert_eq!(after.proxy_pool_id.as_deref(), Some(pool_id.as_str()));
+        assert!(after.proxy_id.is_none(), "the failed edit partially wrote a proxy");
+        assert!(store.delete_proxy_pool(&pool_id).await.is_err(), "a bound pool was deleted");
+        profile.proxy_pool_id = None;
+        assert_eq!(store.upsert_profile(&profile).await.unwrap(), profile.id);
+        assert!(store.delete_proxy_pool(&pool_id).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn pool_leases_are_atomic_inside_a_pool_and_released_for_reuse() {
+        let (_dir, store, project, proxy_id) = fixture("proxy-pool-exclusive").await;
+        let pool_id = store
+            .save_proxy_pool(None, "Shared pool", &[member(&proxy_id)])
+            .await
+            .unwrap();
+        let mut first = profile(&project, "first");
+        first.proxy_pool_id = Some(pool_id.clone());
+        first.id = store.upsert_profile(&first).await.unwrap();
+        let mut second = profile(&project, "second");
+        second.proxy_pool_id = Some(pool_id.clone());
+        second.id = store.upsert_profile(&second).await.unwrap();
+
+        let (a, b) = tokio::join!(
+            store.lease_proxy_for_profile(&pool_id, &first.id),
+            store.lease_proxy_for_profile(&pool_id, &second.id),
+        );
+        let a = a.unwrap();
+        let b = b.unwrap();
+        assert_ne!(a.is_some(), b.is_some(), "two profiles reserved one pool member");
+        let lease = a.or(b).unwrap();
+        assert_eq!(lease.proxy_id, proxy_id);
+        assert!(store.release_proxy_lease(&lease.id).await.unwrap());
+        let retry = if lease.profile_id == first.id { &second.id } else { &first.id };
+        assert!(store.lease_proxy_for_profile(&pool_id, retry).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn pool_exclusivity_is_pool_scoped_and_recovery_requires_confirmation() {
+        let (_dir, store, project, proxy_id) = fixture("proxy-pool-recovery").await;
+        let first_pool = store
+            .save_proxy_pool(None, "pool A", &[member(&proxy_id)])
+            .await
+            .unwrap();
+        let second_pool = store
+            .save_proxy_pool(None, "pool B", &[member(&proxy_id)])
+            .await
+            .unwrap();
+        let mut first = profile(&project, "first");
+        first.proxy_pool_id = Some(first_pool.clone());
+        first.id = store.upsert_profile(&first).await.unwrap();
+        let mut second = profile(&project, "second");
+        second.proxy_pool_id = Some(second_pool.clone());
+        second.id = store.upsert_profile(&second).await.unwrap();
+
+        let lease_a = store.lease_proxy_for_profile(&first_pool, &first.id).await.unwrap().unwrap();
+        let lease_b = store.lease_proxy_for_profile(&second_pool, &second.id).await.unwrap().unwrap();
+        assert!(store.activate_proxy_lease(&lease_a.id, 1001).await.unwrap());
+        assert!(store.activate_proxy_lease(&lease_b.id, 1002).await.unwrap());
+        assert_eq!(store.mark_proxy_leases_for_recovery().await.unwrap(), 2);
+        assert!(store.release_proxy_lease(&lease_a.id).await.unwrap() == false);
+        assert!(store.release_recovered_proxy_lease(&lease_a.id, false).await.is_err());
+        assert!(store.release_recovered_proxy_lease(&lease_a.id, true).await.unwrap());
+        assert!(store.release_recovered_proxy_lease(&lease_b.id, true).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn purging_a_trashed_profile_cannot_release_a_recovery_lease() {
+        let (dir, store, project, proxy_id) = fixture("proxy-pool-purge-recovery").await;
+        let pool_id = store.save_proxy_pool(None, "Retained endpoint", &[member(&proxy_id)]).await.unwrap();
+        let mut target = profile(&project, "possibly open");
+        target.proxy_pool_id = Some(pool_id.clone());
+        target.id = store.upsert_profile(&target).await.unwrap();
+        let mut other = profile(&project, "waiting profile");
+        other.id = "other-profile".into();
+        other.proxy_pool_id = Some(pool_id.clone());
+        store.upsert_profile(&other).await.unwrap();
+        let lease = store.lease_proxy_for_profile(&pool_id, &target.id).await.unwrap().unwrap();
+        assert!(store.activate_proxy_lease(&lease.id, 1234).await.unwrap());
+        assert!(store.mark_proxy_lease_for_recovery(&lease.id, Some(1234)).await.unwrap());
+        store.delete_profile(&target.id).await.unwrap();
+        let profile_dir = dir.join("browser-profile");
+        std::fs::create_dir_all(&profile_dir).unwrap();
+        std::fs::write(profile_dir.join("marker"), b"keep until closure is confirmed").unwrap();
+
+        let error = store.purge_profile(&target.id, &profile_dir).await.unwrap_err();
+        assert!(error.to_string().contains("pool.leaseActive"));
+        assert!(profile_dir.join("marker").exists(), "an unconfirmed browser profile was removed");
+        assert!(store.lease_proxy_for_profile(&pool_id, "other-profile").await.unwrap().is_none());
+        assert!(store.release_recovered_proxy_lease(&lease.id, true).await.unwrap());
+        store.purge_profile(&target.id, &profile_dir).await.unwrap();
+        assert!(!profile_dir.exists());
+    }
+
+    #[tokio::test]
+    async fn existing_manual_proxy_sharing_is_not_leased_or_changed() {
+        let (_dir, store, project, proxy_id) = fixture("proxy-pool-manual-sharing").await;
+        let mut first = profile(&project, "first");
+        first.proxy_id = Some(proxy_id.clone());
+        let first_id = store.upsert_profile(&first).await.unwrap();
+        let mut second = profile(&project, "second");
+        second.proxy_id = Some(proxy_id.clone());
+        let second_id = store.upsert_profile(&second).await.unwrap();
+        let refs = store.proxy_references(&proxy_id).await.unwrap();
+        assert_eq!(refs.len(), 2);
+        assert!(store.lease_proxy_for_profile("no-pool", &first_id).await.is_err());
+        assert!(store.lease_proxy_for_profile("no-pool", &second_id).await.is_err());
+        assert_eq!(store.profiles(Some(&project)).await.unwrap().iter().filter(|p| p.proxy_id.as_deref() == Some(proxy_id.as_str())).count(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_pool_with_a_trashed_profile_remains_visible_as_bound() {
+        let (_dir, store, project, proxy_id) = fixture("proxy-pool-trashed-binding").await;
+        let pool_id = store.save_proxy_pool(None, "Retained pool", &[member(&proxy_id)]).await.unwrap();
+        let mut profile = profile(&project, "trashed profile");
+        profile.proxy_pool_id = Some(pool_id.clone());
+        let profile_id = store.upsert_profile(&profile).await.unwrap();
+        store.delete_profile(&profile_id).await.unwrap();
+        let pools = store.proxy_pools().await.unwrap();
+        assert_eq!(pools[0].profile_count, 1);
+        assert_eq!(pools[0].trashed_profile_count, 1);
+        assert!(store.delete_proxy_pool(&pool_id).await.is_err());
+        assert!(store.save_proxy_pool(Some("missing-pool"), "wrong recreation", &[member(&proxy_id)]).await.is_err());
+        assert!(store.proxy_pools().await.unwrap().iter().all(|pool| pool.id != "missing-pool"));
     }
 }

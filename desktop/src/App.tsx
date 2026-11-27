@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n, type Key } from "./i18n";
-import { api, ApiError, type LocalProxy, type Me, type MirrorStatus, type Profile, type Project, type Shell, type UpdateProgress, type WarmProgress, type Farm } from "./api";
+import { api, ApiError, type LocalProxy, type Me, type MirrorStatus, type Profile, type Project, type ProxyPool, type Shell, type UpdateProgress, type WarmProgress, type Farm } from "./api";
 import { Login } from "./components/Login";
 import { ProfileDialog } from "./components/ProfileDialog";
 import { BulkProfiles } from "./components/BulkProfiles";
@@ -57,6 +57,10 @@ const CORE_WHAT: Record<string, Key> = {
   "0.3.8": "app.coreWhat038",
   "0.3.7": "app.coreWhat037",
 };
+
+type PoolAssignmentStatus = "ready" | "running" | "already" | "saving" | "saved" | "failed";
+type PoolAssignmentRow = { profile: Profile; status: PoolAssignmentStatus; error?: string };
+type PoolAssignmentReview = { pool: ProxyPool; phase: "review" | "applying" | "done"; rows: PoolAssignmentRow[] };
 function coreWhat(need: string): Key {
   return CORE_WHAT[need] ?? "app.coreWhatOther";
 }
@@ -84,6 +88,8 @@ export function App() {
   // agent already keeps; refreshed with the rows.
   const [personaIds, setPersonaIds] = useState<Set<string> | null>(null);
   const [proxyList, setProxyList] = useState<LocalProxy[] | null>(null);
+  const [proxyPools, setProxyPools] = useState<ProxyPool[]>([]);
+  const [poolAssignment, setPoolAssignment] = useState<PoolAssignmentReview | null>(null);
   const [proxyActions, setProxyActions] = useState<Map<string, ProxyAction>>(new Map());
   const proxyScope = `${shell?.mode ?? "boot"}:${shell?.server_url ?? ""}:${shell?.signed_in ?? false}:${me?.org_id ?? ""}:${me?.user_id ?? ""}`;
   const proxyScopeRef = useRef(proxyScope);
@@ -436,6 +442,8 @@ export function App() {
       // the list.
       void api.personas().then((ps) => setPersonaIds(new Set(ps.map((x) => x.id))), () => {});
       void api.proxies().then(setProxyList, () => {});
+      if (current.mode === "local") void api.proxyPools().then(setProxyPools, () => setProxyPools([]));
+      else setProxyPools([]);
       // A launch notice outlives its launch by exactly one poll.
       //
       // Here rather than in the Close button, because the browser is closed
@@ -851,12 +859,92 @@ export function App() {
           }
   };
 
+  const reviewPoolAssignment = (pool: ProxyPool) => {
+    setPoolAssignment({
+      pool,
+      phase: "review",
+      rows: chosen.map(profile => ({
+        profile,
+        status: profile.running ? "running" : profile.proxy_pool_id === pool.id ? "already" : "ready",
+      })),
+    });
+  };
+
+  const applyPoolAssignment = async () => {
+    const review = poolAssignment;
+    if (!review || review.phase !== "review") return;
+    setBusy(true);
+    setPoolAssignment(current => current ? {
+      ...current,
+      phase: "applying",
+      rows: current.rows.map(row => row.status === "ready" ? { ...row, status: "saving" } : row),
+    } : current);
+    setError(null);
+    let saved = 0;
+    let failed = 0;
+    for (const row of review.rows) {
+      if (row.status !== "ready") continue;
+      try {
+        await api.saveProfile({
+          ...row.profile,
+          proxy: null,
+          proxy_id: null,
+          proxy_pool_id: review.pool.id,
+          allow_no_proxy: false,
+        }, row.profile.origin);
+        saved++;
+        setPoolAssignment(current => current ? {
+          ...current,
+          rows: current.rows.map(item => item.profile.id === row.profile.id ? { ...item, status: "saved", error: undefined } : item),
+        } : current);
+      } catch (failure) {
+        failed++;
+        setPoolAssignment(current => current ? {
+          ...current,
+          rows: current.rows.map(item => item.profile.id === row.profile.id ? { ...item, status: "failed", error: say(failure) } : item),
+        } : current);
+      }
+    }
+    setSelected(new Set());
+    await refreshProfiles();
+    setBusy(false);
+    setPoolAssignment(current => current ? { ...current, phase: "done" } : current);
+    const skipped = review.rows.filter(row => row.status === "running" || row.status === "already").length;
+    setNotice({ text: t("pool.bulkResult", { saved, failed, skipped }), forProfile: null });
+  };
+
   // Read once per render rather than reached for in three places in the JSX.
   const dl = shell?.core_download ?? null;
 
   return (
     <div className={`app${view === "proxies" ? " proxyWorkspace" : ""}`}>
       {askDialog}
+      {poolAssignment && <div className="scrim" onMouseDown={event => event.target === event.currentTarget && poolAssignment.phase !== "applying" && setPoolAssignment(null)}>
+        <section className="modal poolAssignmentModal" role="dialog" aria-modal="true" aria-labelledby="pool-assignment-title">
+          <header className="modalHead"><h2 id="pool-assignment-title">{t("pool.bulkTitle", { name: poolAssignment.pool.name })}</h2></header>
+          <div className="poolAssignmentBody">
+            <p className="hint">{t("pool.bulkHint", { count: poolAssignment.rows.length })}</p>
+            <p className="small muted">{t("pool.bulkCapacityHint", { endpoints: poolAssignment.pool.members.filter(member => member.available && !member.lease_state).length })}</p>
+            <ul className="poolAssignmentRows" aria-live={poolAssignment.phase === "applying" ? "polite" : undefined}>
+              {poolAssignment.rows.map(row => {
+                const current = row.profile.proxy_pool_name || row.profile.proxy?.name || row.profile.proxy?.display || t("pool.noCurrentProxy");
+                return <li key={row.profile.id}>
+                  <div><strong>{row.profile.name}</strong><span className="small muted">{t("pool.currentAssignment", { current })}</span></div>
+                  <span className={`poolAssignmentStatus is-${row.status}`}>{t(`pool.bulk.${row.status}`)}</span>
+                  {row.error && <p className="error small">{row.error}</p>}
+                </li>;
+              })}
+            </ul>
+          </div>
+          <footer className="modalFoot">
+            <span className="small muted" role="status">{poolAssignment.phase === "applying" ? t("pool.bulkApplying") : poolAssignment.phase === "done" ? t("pool.bulkDone") : ""}</span>
+            <div className="spacer" />
+            {poolAssignment.phase === "review" && <button className="ghost" onClick={() => setPoolAssignment(null)}>{t("ui.cancel")}</button>}
+            {poolAssignment.phase === "review" && <button className="primary" disabled={busy || poolAssignment.rows.every(row => row.status !== "ready")} onClick={() => void applyPoolAssignment()}>{t("pool.bulkApply")}</button>}
+            {poolAssignment.phase === "done" && <button className="primary" onClick={() => setPoolAssignment(null)}>{t("ui.close")}</button>}
+          </footer>
+        </section>
+      </div>}
       <Sidebar
         projects={projects}
         active={active}
@@ -1666,7 +1754,7 @@ export function App() {
                         // object; the server path reads `proxy.id`. Each side
                         // gets the shape it reads.
                         await api.saveProfile(
-                          local ? { ...p, proxy_id: id ?? "", proxy: null } : { ...p, proxy: id ? { id } : null },
+                          local ? { ...p, proxy_id: id ?? "", proxy: null, proxy_pool_id: null } : { ...p, proxy: id ? { id } : null },
                           p.origin,
                         );
                       } catch {
@@ -1709,6 +1797,24 @@ export function App() {
                     </Select>
                   );
                 })()}
+                {local && proxyPools.length > 0 && chosen.every(profile => profile.origin === "local") && (
+                  <Select
+                    style={{ width: "auto" }}
+                    value=""
+                    disabled={busy}
+                    aria-label={t("pool.bulkAssign")}
+                    onChange={event => {
+                      const pool = proxyPools.find(item => item.id === event.target.value);
+                      if (pool) reviewPoolAssignment(pool);
+                    }}
+                  >
+                    <option value="">{t("pool.bulkAssign")}</option>
+                    {proxyPools.map(pool => {
+                      const available = pool.members.filter(member => member.available && !member.lease_state).length;
+                      return <option key={pool.id} value={pool.id}>{pool.name} · {t("pool.freeCount", { free: available, total: pool.members.length })}</option>;
+                    })}
+                  </Select>
+                )}
                 {/* A team profile is warmed the way it is opened: under its
                     lock, so only by someone who may open it. */}
                 {chosen.length >= 1 && chosen.every((p) => p.permissions.includes("launch")) && (

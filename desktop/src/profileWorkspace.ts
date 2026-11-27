@@ -46,7 +46,7 @@ export function sanitizeWorkspace(raw: unknown): WorkspacePrefs {
 }
 export function matchingProfiles(profiles: readonly Profile[], filters: ProfileFilters, favorites: ReadonlySet<string>): Profile[] {
   const q = filters.query.trim().toLocaleLowerCase();
-  return profiles.filter(p => (!q || [p.name, p.persona_id, p.proxy?.display ?? "", p.notes ?? "", ...p.tags].join(" ").toLocaleLowerCase().includes(q))
+  return profiles.filter(p => (!q || [p.name, p.persona_id, p.proxy?.display ?? "", p.proxy_pool_name ?? "", p.notes ?? "", ...p.tags].join(" ").toLocaleLowerCase().includes(q))
     && (!filters.tag || (filters.tag === "\u0000none" ? !p.tags.length : p.tags.includes(filters.tag)))
     && (!filters.stage || (filters.stage === "\u0000none" ? !p.status?.trim() : p.status?.trim().toLocaleLowerCase() === filters.stage))
     && (!filters.openOnly || p.running || !!p.lock)

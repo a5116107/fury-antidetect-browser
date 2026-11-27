@@ -10,7 +10,7 @@ import { ProxyChecker } from "./ProxyChecker";
 import { validProxyEndpoint } from "../proxyExperience";
 import { WireGuardConf } from "./WireGuardConf";
 import { SUGGESTED } from "../status";
-import { api, type DomainList, type LocalProxy, type ProxyCheckResult, type MachineOverrides, type Persona, type Preview, type Profile, type Project } from "../api";
+import { api, type DomainList, type LocalProxy, type ProxyCheckResult, type MachineOverrides, type Persona, type Preview, type Profile, type Project, type ProxyPool } from "../api";
 import { Logins } from "./Logins";
 import { countryPrefix } from "../flag";
 import { ProfileExtensions } from "./ProfileExtensions";
@@ -213,6 +213,9 @@ export function ProfileDialog({
   // right described an RTX 2060 further down.
   const selectedCard = useRef<HTMLButtonElement | null>(null);
   const [proxies, setProxies] = useState<LocalProxy[]>([]);
+  const [proxyPools, setProxyPools] = useState<ProxyPool[]>([]);
+  const [proxyPoolLoadState, setProxyPoolLoadState] = useState<"loading" | "ready" | "error">("loading");
+  const [proxyPoolLoadAttempt, setProxyPoolLoadAttempt] = useState(0);
   const [proxyLoadState, setProxyLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [proxyLoadAttempt, setProxyLoadAttempt] = useState(0);
   const [proxyLoadError, setProxyLoadError] = useState<string | null>(null);
@@ -227,8 +230,8 @@ export function ProfileDialog({
   // "saved" picks one that already exists. AdsPower's split, and it is the
   // right one: the first proxy anyone adds is added while making a profile, and
   // sending them elsewhere to do it loses whatever they had typed.
-  const [proxyMode, setProxyMode] = useState<"configure" | "saved">(
-    editing?.proxy ? "saved" : "configure",
+  const [proxyMode, setProxyMode] = useState<"configure" | "saved" | "pool">(
+    editing?.proxy_pool_id ? "pool" : editing?.proxy ? "saved" : "configure",
   );
   const [pxKind, setPxKind] = useState("socks5");
   // What a pasted address answered on, and whether a type button was pressed
@@ -267,6 +270,7 @@ export function ProfileDialog({
   // The same pool a new profile is given from: this computer's OS, not taken.
   const unused = personas.filter((p) => !foreign(p) && !usedBy.has(p.id) && p.id !== personaId);
   const [proxyId, setProxyId] = useState(editing?.proxy?.id ?? "");
+  const [proxyPoolId, setProxyPoolId] = useState(editing?.proxy_pool_id ?? "");
   useEffect(() => { setPxCheck(null); }, [pxSignature, proxyId, target]);
   /** Permission for THIS profile to open with none. Off unless it was already
    *  on: the refusal is the default and stays the default. */
@@ -339,6 +343,23 @@ export function ProfileDialog({
     return () => { active = false; };
   }, [target, proxyLoadAttempt]);
 
+  useEffect(() => {
+    let active = true;
+    if (target !== "local") {
+      setProxyPools([]);
+      setProxyPoolLoadState("ready");
+      return () => { active = false; };
+    }
+    setProxyPools([]);
+    setProxyPoolLoadState("loading");
+    void api.proxyPools().then(rows => {
+      if (active) { setProxyPools(rows); setProxyPoolLoadState("ready"); }
+    }).catch(() => {
+      if (active) { setProxyPoolLoadState("error"); }
+    });
+    return () => { active = false; };
+  }, [target, proxyPoolLoadAttempt]);
+
   // Recomputed on every change rather than on a "preview" button: a value you
   // have to ask for is a value nobody looks at.
   useEffect(() => {
@@ -377,7 +398,7 @@ export function ProfileDialog({
     setError(null);
     try {
       // A proxy typed inline is saved first, so the profile can point at it.
-      let useProxyId = proxyId;
+      let useProxyId = proxyMode === "saved" ? proxyId : "";
       if (proxyMode === "configure" && pxComplete) {
         const saved = await api.saveProxy({
           id: "",
@@ -416,6 +437,7 @@ export function ProfileDialog({
         // with a proxy from this dialog had never worked, and the error named a
         // field the person had already filled in on another tab.
         proxy_id: useProxyId || null,
+        proxy_pool_id: proxyMode === "pool" ? proxyPoolId || null : null,
         timezone: timezone.trim() || null,
         languages: languages.trim() ? splitList(languages) : null,
         overrides,
@@ -423,7 +445,7 @@ export function ProfileDialog({
         // Only ever true for a profile that has no proxy. Leaving a stale
         // permission on a profile that was later given one would be a switch
         // nobody can see, waiting for the day the proxy is removed again.
-        allow_no_proxy: !useProxyId && allowNoProxy,
+        allow_no_proxy: !useProxyId && proxyMode !== "pool" && allowNoProxy,
         blocklists,
         last_opened_at: null,
       },
@@ -442,6 +464,8 @@ export function ProfileDialog({
   const pxComplete = validProxyEndpoint(pxHost, pxPort);
   const proxyUsage = (id: string) => others.filter(p => p.origin === target && p.proxy?.id === id);
   const selectedProxy = proxies.find(p => p.id === proxyId);
+  const selectedProxyPool = proxyPools.find(pool => pool.id === proxyPoolId);
+  const availablePoolMembers = selectedProxyPool?.members.filter(member => member.available && !member.lease_state).length ?? 0;
   const assignmentCount = (p: LocalProxy) => Math.max(proxyUsage(p.id).length, (p.bound_count ?? p.shared_with_profiles ?? 0) - (editing?.proxy?.id === p.id ? 1 : 0));
   // A team profile goes out through a proxy, always: the server refuses one
   // without, because launching it would send a colleague's traffic from their
@@ -449,7 +473,7 @@ export function ProfileDialog({
   // as an error after Create -- which is where it was said until 21.09.2026,
   // in English, to somebody whose interface was in Russian.
   const needsProxy = target === "team";
-  const hasProxy = proxyMode === "saved" ? proxyId !== "" : pxComplete;
+  const hasProxy = proxyMode === "pool" ? proxyPoolId !== "" : proxyMode === "saved" ? proxyId !== "" : pxComplete;
 
   // Offered in both proxy modes. It lived under "saved" with "none" picked,
   // and a profile with no proxy opens on "configure", so the one place an
@@ -516,6 +540,8 @@ export function ProfileDialog({
                           onClick={() => {
                             setWhere("local");
                             setProxyId("");
+                            setProxyPoolId("");
+                            setProxyMode("configure");
                           }}
                         >
                           {t("pd.whereLocal")}
@@ -525,6 +551,8 @@ export function ProfileDialog({
                           onClick={() => {
                             setWhere("team");
                             setProxyId("");
+                            setProxyPoolId("");
+                            setProxyMode("configure");
                           }}
                         >
                           {t("pd.whereTeam")}
@@ -670,26 +698,54 @@ export function ProfileDialog({
             {tab === "Proxy" && (
               <fieldset className="proxyFields" disabled={busy}>
                 {editing?.running && <p className="hint warn">{t("ux.runningProtected")}</p>}
-                {editing?.proxy?.id && (proxyId !== editing.proxy.id || proxyMode !== "saved") && <p className="hint warn">{t("ux.bindingChange")}</p>}
+                {((editing?.proxy?.id && (proxyId !== editing.proxy.id || proxyMode !== "saved")) || (editing?.proxy_pool_id && (proxyPoolId !== editing.proxy_pool_id || proxyMode !== "pool"))) && <p className="hint warn">{t("ux.bindingChange")}</p>}
                 <div className="field">
                   <label>{t("pd.proxy")}</label>
                   <div className="segmented">
                     <button
                       aria-pressed={proxyMode === "configure"}
-                      disabled={!!editing?.running} onClick={() => setProxyMode("configure")}
+                      disabled={!!editing?.running} onClick={() => { setProxyMode("configure"); setProxyId(""); setProxyPoolId(""); }}
                     >
                       {t("px.configure")}
                     </button>
                     <button
                       aria-pressed={proxyMode === "saved"}
-                      disabled={!!editing?.running} onClick={() => setProxyMode("saved")}
+                      disabled={!!editing?.running} onClick={() => { setProxyMode("saved"); setProxyPoolId(""); }}
                     >
                       {t("px.saved")}
                     </button>
+                    {target === "local" && <button
+                      aria-pressed={proxyMode === "pool"}
+                      disabled={!!editing?.running}
+                      onClick={() => { setProxyMode("pool"); setProxyId(""); setAllowNoProxy(false); }}
+                    >{t("pool.assigned")}</button>}
                   </div>
                 </div>
 
-                {proxyMode === "saved" ? (
+                {proxyMode === "pool" ? (
+                  <div className="field">
+                    <label htmlFor="p-proxy-pool">{t("pool.assigned")}</label>
+                    <div>
+                      <Select
+                        id="p-proxy-pool"
+                        disabled={!!editing?.running || proxyPoolLoadState !== "ready"}
+                        value={proxyPoolId}
+                        onChange={(e) => setProxyPoolId(e.target.value)}
+                      >
+                        <option value="">{t("pool.select")}</option>
+                        {editing?.proxy_pool_id && !selectedProxyPool && <option value={editing.proxy_pool_id}>{editing.proxy_pool_id}</option>}
+                        {proxyPools.map(pool => {
+                          const free = pool.members.filter(member => member.available && !member.lease_state).length;
+                          return <option key={pool.id} value={pool.id}>{pool.name} · {t("pool.freeCount", { free, total: pool.members.length })}</option>;
+                        })}
+                      </Select>
+                      {proxyPoolLoadState === "error" && <div role="alert"><p className="error">{t("pool.loadFailed")}</p><button className="ghost" onClick={() => setProxyPoolLoadAttempt(n => n + 1)}>{t("ux.retry")}</button></div>}
+                      {proxyPoolLoadState === "ready" && proxyPools.length === 0 && <p className="hint">{t("pool.none")}</p>}
+                      {selectedProxyPool && <p className={availablePoolMembers > 0 ? "hint" : "hint warn"}>{t("pool.freeCount", { free: availablePoolMembers, total: selectedProxyPool.members.length })}</p>}
+                      <p className="hint">{t("pool.assignedHint")}</p>
+                    </div>
+                  </div>
+                ) : proxyMode === "saved" ? (
                   <div className="field">
                     <label htmlFor="p-proxy">{t("px.saved")}</label>
                     <div>

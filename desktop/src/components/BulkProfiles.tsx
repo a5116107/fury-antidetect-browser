@@ -2,7 +2,7 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useEffect, useState } from "react";
-import { api, type LocalProxy, type Profile, type ProfileTemplate } from "../api";
+import { api, type LocalProxy, type Profile, type ProfileTemplate, type ProxyPool } from "../api";
 import { useI18n } from "../i18n";
 import { countryPrefix } from "../flag";
 import { SUGGESTED } from "../status";
@@ -55,6 +55,7 @@ export function BulkProfiles({
     cloning ? `${cloneOf.name} {n}` : "Profile {n}",
   );
   const [proxyId, setProxyId] = useState("");
+  const [proxyPoolId, setProxyPoolId] = useState("");
   const [tags, setTags] = useState("");
   // The rest of what a batch shares (5.6): stage, sites, languages, zone,
   // a note. Each is optional; empty means the profile's own default.
@@ -75,6 +76,7 @@ export function BulkProfiles({
   // dialog is open, and threading it through the screen behind would make
   // every profile view refetch proxies it never shows.
   const [proxies, setProxies] = useState<LocalProxy[]>([]);
+  const [proxyPools, setProxyPools] = useState<ProxyPool[]>([]);
   const [where, setWhere] = useState<"local" | "team">(origin);
   useEffect(() => {
     if (cloning) return;
@@ -84,13 +86,16 @@ export function BulkProfiles({
   useEffect(() => {
     if (cloning) return;
     void api.proxies(where).then(setProxies).catch(() => setProxies([]));
+    if (where === "local") void api.proxyPools().then(setProxyPools).catch(() => setProxyPools([]));
+    else setProxyPools([]);
   }, [cloning, where]);
 
   const split = (s: string) => s.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
   const current = (name: string): ProfileTemplate => ({
     name,
     pattern,
-    proxy_id: proxyId,
+    proxy_id: proxyPoolId ? "" : proxyId,
+    proxy_pool_id: proxyPoolId || undefined,
     tags: split(tags),
     status: status.trim(),
     start_urls: split(startUrls),
@@ -100,7 +105,9 @@ export function BulkProfiles({
   });
   const apply = (tp: ProfileTemplate) => {
     setPattern(tp.pattern || "Profile {n}");
-    setProxyId(tp.proxy_id ?? "");
+    const usePool = where === "local" && !!tp.proxy_pool_id;
+    setProxyId(usePool ? "" : tp.proxy_id ?? "");
+    setProxyPoolId(usePool ? tp.proxy_pool_id ?? "" : "");
     setTags(tp.tags.join(", "));
     setStatus(tp.status ?? "");
     setStartUrls(tp.start_urls.join("\n"));
@@ -184,10 +191,10 @@ export function BulkProfiles({
                   <label>{t("pd.where")}</label>
                   <div>
                     <div className="segmented">
-                      <button aria-pressed={where === "local"} onClick={() => { setWhere("local"); setProxyId(""); }}>
+                      <button aria-pressed={where === "local"} onClick={() => { setWhere("local"); setProxyId(""); setProxyPoolId(""); }}>
                         {t("pd.whereLocal")}
                       </button>
-                      <button aria-pressed={where === "team"} onClick={() => { setWhere("team"); setProxyId(""); }}>
+                      <button aria-pressed={where === "team"} onClick={() => { setWhere("team"); setProxyId(""); setProxyPoolId(""); }}>
                         {t("pd.whereTeam")}
                       </button>
                     </div>
@@ -238,7 +245,7 @@ export function BulkProfiles({
                       <Select
                         id="bp-proxy"
                         value={proxyId}
-                        onChange={(e) => setProxyId(e.target.value)}
+                        onChange={(e) => { setProxyId(e.target.value); if (e.target.value) setProxyPoolId(""); }}
                         searchable
                         searchPlaceholder={t("px.searchSaved")}
                         emptySearchText={t("cmd.nothing")}
@@ -254,6 +261,20 @@ export function BulkProfiles({
                       {proxyId && n > 1 && <p className="hint warn">{t("ux.sharedWarning", { n: n - 1 })}</p>}
                     </div>
                   </div>
+
+                  {where === "local" && proxyPools.length > 0 && <div className="field">
+                    <label htmlFor="bp-proxy-pool">{t("pool.assigned")}</label>
+                    <div>
+                      <Select id="bp-proxy-pool" value={proxyPoolId} onChange={e => { setProxyPoolId(e.target.value); if (e.target.value) setProxyId(""); }}>
+                        <option value="">{t("pool.select")}</option>
+                        {proxyPools.map(pool => {
+                          const free = pool.members.filter(member => member.available && !member.lease_state).length;
+                          return <option key={pool.id} value={pool.id}>{pool.name} · {t("pool.freeCount", { free, total: pool.members.length })}</option>;
+                        })}
+                      </Select>
+                      {proxyPoolId && <p className="hint">{t("pool.assignedHint")}</p>}
+                    </div>
+                  </div>}
 
                   <div className="field">
                     <label htmlFor="bp-tags">{t("bp.tags")}</label>
@@ -422,8 +443,11 @@ export function BulkProfiles({
                           persona_id: "",
                           fp_seed: 0,
                           proxy: proxyId
+                            && !proxyPoolId
                             ? (proxies.find((p) => p.id === proxyId) ?? null)
                             : null,
+                          proxy_id: proxyPoolId ? null : proxyId || null,
+                          ...(where === "local" ? { proxy_pool_id: proxyPoolId || null } : {}),
                           // Absent means the profile follows its exit, which is
                           // the better default and the one the rest of the app
                           // now uses.

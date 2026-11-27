@@ -96,6 +96,32 @@ pub struct Coded {
     pub message: String,
 }
 
+fn proxy_pool_error(error: anyhow::Error) -> anyhow::Error {
+    let code = match error.to_string().as_str() {
+        "pool.invalidName" => Some("pool.invalidName"),
+        "pool.invalidMembers" => Some("pool.invalidMembers"),
+        "pool.duplicateMember" => Some("pool.duplicateMember"),
+        "pool.invalidResourceKind" => Some("pool.invalidResourceKind"),
+        "pool.proxyMissing" => Some("pool.proxyMissing"),
+        "pool.duplicateName" => Some("pool.duplicateName"),
+        "pool.missing" => Some("pool.missing"),
+        "pool.leaseActivationFailed" => Some("pool.leaseActivationFailed"),
+        "pool.leaseActive" => Some("pool.leaseActive"),
+        "pool.profileBound" => Some("pool.profileBound"),
+        "pool.manualProxyBound" => Some("pool.manualProxyBound"),
+        "pool.confirmCloseRequired" => Some("pool.confirmCloseRequired"),
+        _ => None,
+    };
+    match code {
+        Some(code) => Coded {
+            code,
+            message: "The proxy pool could not be changed. Review its assignments and try again.".into(),
+        }
+        .into(),
+        None => error,
+    }
+}
+
 /// One profile a bulk action could not take, for the interface to name.
 ///
 /// The code goes with the sentence. Warming and mirroring launch whatever is
@@ -109,6 +135,9 @@ fn refusal(id: &str, e: &anyhow::Error) -> serde_json::Value {
 /// A profile that is open right now.
 struct Running {
     child: std::process::Child,
+    /// Released only after the browser process is closed; a restart turns it
+    /// into an explicit recovery item instead of making it available early.
+    proxy_lease_id: Option<String>,
     /// Set when this launch came from a team server: what to push back to, and
     /// the version that was pulled, so the upload can refuse to clobber someone
     /// who saved in between.
@@ -145,6 +174,54 @@ struct Running {
     /// forwarded to the customer's upstream, so a day of opening and closing
     /// profiles left a machine full of live exits nothing was using.
     relay: tokio::task::JoinHandle<()>,
+}
+
+struct PendingProxyLease {
+    store: Store,
+    id: String,
+    armed: bool,
+}
+
+impl PendingProxyLease {
+    fn new(store: &Store, id: String) -> Self {
+        Self { store: store.clone(), id, armed: true }
+    }
+
+    fn transfer_to_running(&mut self) {
+        self.armed = false;
+    }
+
+    async fn release_now(&mut self) -> anyhow::Result<()> {
+        if !self.armed {
+            return Ok(());
+        }
+        self.armed = false;
+        self.store.release_proxy_lease(&self.id).await?;
+        Ok(())
+    }
+
+    async fn retain_for_recovery(&mut self, owner_pid: Option<u32>) -> anyhow::Result<()> {
+        self.armed = false;
+        self.store.mark_proxy_lease_for_recovery(&self.id, owner_pid).await?;
+        Ok(())
+    }
+}
+
+impl Drop for PendingProxyLease {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let store = self.store.clone();
+        let id = self.id.clone();
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                if let Err(error) = store.mark_proxy_lease_for_recovery(&id, None).await {
+                    tracing::warn!(lease = %id, error = %error, "cancelled-start proxy lease remains reserved for recovery");
+                }
+            });
+        }
+    }
 }
 
 /// The backstop for an entry that leaves the map by any road but `stop`.
@@ -296,6 +373,9 @@ impl Agent {
     pub async fn new() -> anyhow::Result<Arc<Self>> {
         paths::ensure_data_dir()?;
         let store = Store::open(&paths::db_path()).await?;
+        // A browser may outlive an agent crash. Preserve its reservation until
+        // an operator confirms that the old process is closed.
+        store.mark_proxy_leases_for_recovery().await?;
         // Every installation starts with somewhere to put a profile.
         store.default_project().await?;
         // Warm the keychain on its own thread. If the OS wants to ask about it,
@@ -579,6 +659,12 @@ impl Agent {
     }
 
     async fn ensure_proxy_idle(&self, id: &str) -> anyhow::Result<()> {
+        if self.store.proxy_has_active_lease(id).await? {
+            return Err(Coded {
+                code: "ux.runningProtected",
+                message: "Close profiles and resolve any proxy recovery before editing or rotating this endpoint".into(),
+            }.into());
+        }
         let references=self.store.proxy_references(id).await?;
         let mut running=self.running.lock().await;
         for profile in references {
@@ -1488,6 +1574,30 @@ impl Agent {
                 }.await;
                 result.map_err(|e:anyhow::Error|Coded{code:crate::proxy_source::error_code(&e),message:"The supplier operation did not complete; saved proxies and the previous valid preview were preserved".into()}.into())
             }
+            "proxyPools.list" => Ok(serde_json::to_value(self.store.proxy_pools().await?)?),
+            "proxyPools.save" => {
+                let _route = self.route_lock.write().await;
+                let id = params.get("id").and_then(|value| value.as_str());
+                let name = str_param(&params, "name")?;
+                let members: Vec<crate::store::ProxyPoolMemberInput> = serde_json::from_value(
+                    params.get("members").cloned().unwrap_or_else(|| json!([])),
+                )?;
+                let id = self.store.save_proxy_pool(id, &name, &members).await.map_err(proxy_pool_error)?;
+                Ok(json!({ "id": id }))
+            }
+            "proxyPools.delete" => {
+                let _route = self.route_lock.write().await;
+                let id = str_param(&params, "id")?;
+                let deleted = self.store.delete_proxy_pool(&id).await.map_err(proxy_pool_error)?;
+                Ok(json!({ "deleted": deleted }))
+            }
+            "proxyPools.recoverLease" => {
+                let _route = self.route_lock.write().await;
+                let id = str_param(&params, "id")?;
+                let confirmed = params.get("confirm_closed").and_then(|value| value.as_bool()) == Some(true);
+                let released = self.store.release_recovered_proxy_lease(&id, confirmed).await.map_err(proxy_pool_error)?;
+                Ok(json!({ "released": released }))
+            }
             "proxies.upsert" => {
                 let _edit=self.route_lock.write().await;
                 let proxy: Proxy = serde_json::from_value(params)?;
@@ -1725,8 +1835,10 @@ impl Agent {
             "proxies.delete" => {
                 let _edit=self.route_lock.write().await;
                 let id=str_param(&params,"id")?;
-                if !self.store.proxy_references(&id).await?.is_empty() {
-                    return Err(Coded { code:"ux.deleteProtected", message:"Reassign profiles before deleting this proxy".into() }.into());
+                if !self.store.proxy_references(&id).await?.is_empty()
+                    || !self.store.proxy_pool_references(&id).await?.is_empty()
+                {
+                    return Err(Coded { code:"ux.deleteProtected", message:"Remove this proxy from its profiles and pools before deleting it".into() }.into());
                 }
                 self.store.delete_proxy(&id).await?;
                 self.store.save_local_value(&format!("proxy_check:{id}"),None).await?;
@@ -1784,7 +1896,20 @@ impl Agent {
             }
             "profiles.upsert" => {
                 let _route=self.route_lock.write().await;
-                let mut profile: Profile = serde_json::from_value(params)?;
+                let mut profile: Profile = serde_json::from_value(params.clone())?;
+                if params.get("proxy_pool_id").is_none() && !profile.id.is_empty() {
+                    if let Some(old) = self.store.profile(&profile.id).await? {
+                        // Older desktop clients do not know this field. Keep
+                        // the saved pool on an unrelated edit; a newly selected
+                        // manual proxy is an explicit replacement.
+                        let manual_proxy = profile.proxy_id.as_deref()
+                            .or_else(|| profile.proxy.as_ref().map(|proxy| proxy.id.as_str()))
+                            .is_some_and(|id| !id.is_empty());
+                        if !manual_proxy {
+                            profile.proxy_pool_id = old.proxy_pool_id;
+                        }
+                    }
+                }
                 profile.proxy_id=profile.proxy_id.filter(|id|!id.is_empty());
                 if let Some(id)=profile.proxy_id.as_deref().or_else(||profile.proxy.as_ref().map(|p|p.id.as_str())).filter(|id|!id.is_empty()) {
                     if self.store.proxy(id).await?.is_none() {
@@ -1843,7 +1968,8 @@ impl Agent {
                     );
                 }
 
-                Ok(json!({ "id": self.store.upsert_profile(&profile).await? }))
+                let id = self.store.upsert_profile(&profile).await.map_err(proxy_pool_error)?;
+                Ok(json!({ "id": id }))
             }
             // Make many at once. The one-at-a-time dialog is fine for a first
             // profile and useless for the two hundredth, which is the number
@@ -2678,8 +2804,9 @@ impl Agent {
                 Ok(json!({}))
             }
             "profiles.purge" => {
+                let _route = self.route_lock.write().await;
                 let id = str_param(&params, "id")?;
-                self.store.purge_profile(&id, &paths::profile_dir(&id)).await?;
+                self.store.purge_profile(&id, &paths::profile_dir(&id)).await.map_err(proxy_pool_error)?;
                 Ok(json!({}))
             }
 
@@ -2965,7 +3092,7 @@ impl Agent {
         // this is the process that runs a browser executing other people's
         // JavaScript all day. It gets the one profile it was asked for.
         let from_server = inline.is_some();
-        let profile = match inline {
+        let mut profile = match inline {
             Some(p) => p,
             None => self
                 .store
@@ -2973,6 +3100,36 @@ impl Agent {
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("no such profile"))?,
         };
+        let pool_lease = if from_server {
+            None
+        } else if let Some(pool_id) = profile.proxy_pool_id.as_deref() {
+            Some(self
+                .store
+                .lease_proxy_for_profile(pool_id, profile_id)
+                .await
+                .map_err(proxy_pool_error)?
+                .ok_or_else(|| Coded {
+                    code: "pool.exhausted",
+                    message: "Every proxy in this pool is in use. Close another profile or add an available proxy.".into(),
+                })?)
+        } else {
+            None
+        };
+        let proxy_lease_id = pool_lease.as_ref().map(|lease| lease.id.clone());
+        let mut pending_pool_lease = proxy_lease_id
+            .clone()
+            .map(|id| PendingProxyLease::new(&self.store, id));
+        let launch_result = async {
+        if let Some(lease) = pool_lease.as_ref() {
+            let proxy = self
+                .store
+                .proxy(&lease.proxy_id)
+                .await
+                .map_err(proxy_pool_error)?
+                .ok_or_else(|| proxy_pool_error(anyhow::anyhow!("pool.proxyMissing")))?;
+            profile.proxy_id = Some(proxy.id.clone());
+            profile.proxy = Some(proxy);
+        }
 
         // A profile with no proxy is refused, unless its owner has said in as
         // many words that this one may open without.
@@ -3424,7 +3581,7 @@ impl Agent {
                 .map(|e| std::path::PathBuf::from(e.path))
                 .collect();
 
-        let child = launcher::spawn(&launcher::LaunchSpec {
+        let mut child = launcher::spawn(&launcher::LaunchSpec {
             dock_name: Some((&profile.id, &profile.name)),
             core_binary: &core,
             user_data_dir: &dir,
@@ -3450,6 +3607,32 @@ impl Agent {
 
         let pid = child.id();
 
+        if let Some(lease_id) = proxy_lease_id.as_deref() {
+            match self.store.activate_proxy_lease(lease_id, pid).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    let killed = child.kill().is_ok() && child.wait().is_ok();
+                    relay_task.abort();
+                    if !killed {
+                        if let Some(guard) = pending_pool_lease.as_mut() {
+                            let _ = guard.retain_for_recovery(Some(pid)).await;
+                        }
+                    }
+                    return Err(proxy_pool_error(anyhow::anyhow!("pool.leaseActivationFailed")));
+                }
+                Err(error) => {
+                    let killed = child.kill().is_ok() && child.wait().is_ok();
+                    relay_task.abort();
+                    if !killed {
+                        if let Some(guard) = pending_pool_lease.as_mut() {
+                            let _ = guard.retain_for_recovery(Some(pid)).await;
+                        }
+                    }
+                    return Err(error);
+                }
+            }
+        }
+
         // The address a script attaches to, if one was asked for.
         //
         // Read from the file rather than guessed: line one is the port, line two
@@ -3466,7 +3649,16 @@ impl Agent {
         // time belongs to the server, which already records the launch in its
         // audit log when the lock is taken.
         if !from_server {
-            self.store.touch_opened(&profile.id).await?;
+            if let Err(error) = self.store.touch_opened(&profile.id).await {
+                let killed = child.kill().is_ok() && child.wait().is_ok();
+                relay_task.abort();
+                if !killed {
+                    if let Some(guard) = pending_pool_lease.as_mut() {
+                        let _ = guard.retain_for_recovery(Some(pid)).await;
+                    }
+                }
+                return Err(error);
+            }
         }
 
         // Already beating since the launch began; the running entry owns it now.
@@ -3476,6 +3668,7 @@ impl Agent {
             profile.id.clone(),
             Running {
                 child,
+                proxy_lease_id: proxy_lease_id.clone(),
                 relay_port,
                 ws_endpoint: cdp_endpoint.as_ref().map(|(_, ws)| ws.clone()),
                 background,
@@ -3487,6 +3680,9 @@ impl Agent {
                 heartbeat,
             },
         );
+        if let Some(guard) = pending_pool_lease.as_mut() {
+            guard.transfer_to_running();
+        }
 
         // Written only once the browser is actually up: a marker recorded for a
         // launch that failed would refuse the next, correct one.
@@ -3516,6 +3712,15 @@ impl Agent {
             out["ws"] = serde_json::json!({ "puppeteer": ws, "selenium": ws });
         }
         Ok(out)
+        }.await;
+        if launch_result.is_err() {
+            if let Some(guard) = pending_pool_lease.as_mut() {
+                if let Err(error) = guard.release_now().await {
+                    tracing::warn!(lease = %guard.id, error = %error, "failed-start proxy lease cleanup is pending recovery");
+                }
+            }
+        }
+        launch_result
     }
 
     async fn stop(&self, profile_id: &str) -> anyhow::Result<serde_json::Value> {
@@ -3551,10 +3756,12 @@ impl Agent {
         let close_started = std::time::Instant::now();
         // Bounded: a browser that will not close must not hold the UI.
         let mut exited = false;
+        let mut close_probe_error = None;
         for _ in 0..50 {
-            if entry.child.try_wait()?.is_some() {
-                exited = true;
-                break;
+            match entry.child.try_wait() {
+                Ok(Some(_)) => { exited = true; break; }
+                Ok(None) => {}
+                Err(error) => { close_probe_error = Some(error.to_string()); break; }
             }
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         }
@@ -3562,18 +3769,21 @@ impl Agent {
         // yet, and "closing took ten seconds and the cookies were gone" is a
         // report that needs this line to be explained rather than guessed at.
         let close_ms = close_started.elapsed().as_millis() as u64;
-        if exited {
-            tracing::info!(profile = %profile_id, asked, close_ms, "browser closed");
+        let pid = entry.child.id();
+        let killed_and_waited = match entry.child.kill() {
+            Ok(()) => entry.child.wait().is_ok(),
+            Err(_) => matches!(entry.child.try_wait(), Ok(Some(_))),
+        };
+        let confirmed_closed = exited || killed_and_waited;
+        if confirmed_closed {
+            if exited {
+                tracing::info!(profile = %profile_id, asked, close_ms, "browser closed");
+            } else {
+                tracing::warn!(profile = %profile_id, asked, close_ms, "the browser did not close when asked and was terminated; unsaved browser writes may be lost");
+            }
         } else {
-            tracing::warn!(
-                profile = %profile_id,
-                asked,
-                close_ms,
-                "the browser did not close when asked and was killed; what it had not written yet is lost"
-            );
+            tracing::error!(profile = %profile_id, pid, asked, close_ms, probe_error = ?close_probe_error, "browser exit could not be confirmed; proxy lease remains reserved");
         }
-        let _ = entry.child.kill();
-        let _ = entry.child.wait();
 
         // Its copy of the core goes too, so Finder's Open With does not list a
         // Fury per profile (dock.rs). Not awaited: closing does not wait on it.
@@ -3596,6 +3806,29 @@ impl Agent {
         // failed upload, which used to return before this line and leave a port
         // forwarding to the customer's proxy with nothing behind it.
         entry.relay.abort();
+
+        if !confirmed_closed {
+            if let Some(lease_id) = entry.proxy_lease_id.as_deref() {
+                if let Err(error) = self.store.mark_proxy_lease_for_recovery(lease_id, Some(pid)).await {
+                    tracing::warn!(lease = %lease_id, error = %error, "proxy lease could not be marked for recovery and remains reserved");
+                }
+            }
+            self.running.lock().await.insert(profile_id.to_string(), entry);
+            anyhow::bail!("The browser process did not confirm closure. Its proxy remains reserved; close it and resolve the recovery entry before reusing the endpoint.");
+        }
+
+        // The process is closed before the lease is returned. Do this before
+        // any team upload, so a network failure cannot strand a healthy exit.
+        if let Some(lease_id) = entry.proxy_lease_id.take() {
+            match self.store.release_proxy_lease(&lease_id).await {
+                Ok(true) => {}
+                Ok(false) => tracing::warn!(lease = %lease_id, "the browser closed but its proxy lease was already absent"),
+                Err(error) => {
+                    tracing::warn!(lease = %lease_id, error = %error, "the browser closed but its proxy lease could not be released");
+                    let _ = self.store.mark_proxy_lease_for_recovery(&lease_id, None).await;
+                }
+            }
+        }
 
         let mut pushed = serde_json::Value::Null;
         if let Some((srv, base)) = entry.server.take() {
@@ -3887,6 +4120,163 @@ fn str_param(params: &serde_json::Value, name: &str) -> anyhow::Result<String> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn proxy_pool_ipc_round_trips_assignments_and_requires_recovery_confirmation() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let home = std::env::temp_dir().join(format!("fury-proxy-pool-ipc-{}", std::process::id()));
+        std::fs::remove_dir_all(&home).ok();
+        unsafe { std::env::set_var("FURY_HOME", &home) };
+        let agent = super::Agent::new().await.expect("an agent in a scratch home");
+        let proxy_id = agent.store.upsert_proxy(&crate::store::Proxy {
+            id: String::new(), name: "sample endpoint".into(), kind: "http".into(),
+            host: "proxy.example".into(), port: 8080, username: Some("private-user".into()),
+            password: Some("private-password".into()), last_country: None, last_ip: None,
+            last_timezone: None, last_location: None, rotate_url: None, checker_url: None,
+        }).await.unwrap();
+        let saved = agent.dispatch("proxyPools.save", serde_json::json!({
+            "name": "Sample pool",
+            "members": [{ "proxy_id": proxy_id, "resource_kind": "fixed" }]
+        })).await.unwrap();
+        let pool_id = saved["id"].as_str().unwrap().to_owned();
+        let listed = agent.dispatch("proxyPools.list", serde_json::json!({})).await.unwrap();
+        assert_eq!(listed[0]["name"], "Sample pool");
+        let safe_json = listed.to_string();
+        assert!(!safe_json.contains("private-user") && !safe_json.contains("private-password"));
+
+        let project_id = agent.store.default_project().await.unwrap();
+        let persona_id = crate::personas::all().into_iter().next().unwrap().id;
+        let saved_profile = agent.dispatch("profiles.upsert", serde_json::json!({
+            "id": "", "project_id": project_id, "name": "Pool profile", "notes": "",
+            "status": "", "tags": [], "blocklists": [], "persona_id": persona_id,
+            "fp_seed": 0, "proxy_id": null, "proxy_pool_id": pool_id,
+            "timezone": null, "languages": null, "overrides": {}, "start_urls": [],
+            "allow_no_proxy": false
+        })).await.unwrap();
+        let profile_id = saved_profile["id"].as_str().unwrap().to_owned();
+        let profiles = agent.dispatch("profiles.list", serde_json::json!({})).await.unwrap();
+        assert_eq!(profiles[0]["proxy_pool_id"], pool_id);
+        assert_eq!(profiles[0]["proxy_pool_name"], "Sample pool");
+        let mut old_client_update = profiles[0].clone();
+        old_client_update.as_object_mut().unwrap().remove("proxy_pool_id");
+        old_client_update["name"] = serde_json::json!("Pool profile renamed");
+        agent.dispatch("profiles.upsert", old_client_update).await.unwrap();
+        let profiles = agent.dispatch("profiles.list", serde_json::json!({})).await.unwrap();
+        assert_eq!(profiles[0]["proxy_pool_id"], pool_id, "an older client edit erased the pool assignment");
+        assert_eq!(profiles[0]["name"], "Pool profile renamed");
+
+        let bound_error = agent.dispatch("proxyPools.delete", serde_json::json!({"id": pool_id})).await.unwrap_err();
+        assert_eq!(bound_error.downcast_ref::<super::Coded>().map(|error| error.code), Some("pool.profileBound"));
+        let lease = agent.store.lease_proxy_for_profile(&pool_id, &profile_id).await.unwrap().unwrap();
+        assert!(agent.store.activate_proxy_lease(&lease.id, 1234).await.unwrap());
+        assert!(agent.store.mark_proxy_lease_for_recovery(&lease.id, None).await.unwrap());
+        let recovery_error = agent.dispatch("proxyPools.recoverLease", serde_json::json!({ "id": lease.id, "confirm_closed": false })).await.unwrap_err();
+        assert_eq!(recovery_error.downcast_ref::<super::Coded>().map(|error| error.code), Some("pool.confirmCloseRequired"));
+        let recovered = agent.dispatch("proxyPools.recoverLease", serde_json::json!({ "id": lease.id, "confirm_closed": true })).await.unwrap();
+        assert_eq!(recovered["released"], true);
+
+        drop(agent);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn stopping_a_closed_local_profile_releases_its_pool_endpoint() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let home = std::env::temp_dir().join(format!("fury-proxy-pool-stop-{}", std::process::id()));
+        std::fs::remove_dir_all(&home).ok();
+        unsafe { std::env::set_var("FURY_HOME", &home) };
+        let agent = super::Agent::new().await.expect("an agent in a scratch home");
+        let proxy_id = agent.store.upsert_proxy(&crate::store::Proxy {
+            id: String::new(), name: "stop endpoint".into(), kind: "http".into(),
+            host: "proxy.example".into(), port: 8080, username: None, password: None,
+            last_country: None, last_ip: None, last_timezone: None, last_location: None,
+            rotate_url: None, checker_url: None,
+        }).await.unwrap();
+        let pool_id = agent.store.save_proxy_pool(None, "stop pool", &[crate::store::ProxyPoolMemberInput {
+            proxy_id, resource_kind: "fixed".into(),
+        }]).await.unwrap();
+        let profile_id = "stop-profile";
+        let project = agent.store.default_project().await.unwrap();
+        let profile = crate::store::Profile {
+            id: profile_id.into(), project_id: Some(project), project_name: None, name: "stop".into(),
+            notes: String::new(), tags: Vec::new(), status: String::new(), blocklists: Vec::new(),
+            inline_lists: Vec::new(), persona_id: crate::personas::all().into_iter().next().unwrap().id,
+            fp_seed: 1, allow_no_proxy: false, proxy: None, proxy_id: None,
+            proxy_pool_id: Some(pool_id.clone()), proxy_pool_name: None, timezone: None, languages: None,
+            overrides: Default::default(), start_urls: Vec::new(), last_opened_at: None,
+        };
+        agent.store.upsert_profile(&profile).await.unwrap();
+        let lease = agent.store.lease_proxy_for_profile(&pool_id, profile_id).await.unwrap().unwrap();
+        assert!(agent.store.activate_proxy_lease(&lease.id, std::process::id()).await.unwrap());
+
+        let mut command = if cfg!(windows) {
+            let mut cmd = std::process::Command::new("cmd.exe");
+            cmd.args(["/C", "exit"]);
+            cmd
+        } else {
+            let mut cmd = std::process::Command::new("sh");
+            cmd.args(["-c", "exit 0"]);
+            cmd
+        };
+        let mut child = command.spawn().unwrap();
+        child.wait().unwrap();
+        agent.running.lock().await.insert(profile_id.into(), super::Running {
+            child, proxy_lease_id: Some(lease.id.clone()), server: None, profile_key: None,
+            key_generation: None, lock_token: None, heartbeat: None, relay_port: 0,
+            ws_endpoint: None, background: false, relay: tokio::spawn(async {}),
+        });
+        let stopped = agent.stop(profile_id).await.unwrap();
+        assert_eq!(stopped["stopped"], true);
+        assert!(agent.store.lease_proxy_for_profile(&pool_id, profile_id).await.unwrap().is_some());
+        drop(agent);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_failed_pool_profile_start_releases_its_reservation_before_returning() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let home = std::env::temp_dir().join(format!("fury-proxy-pool-failed-start-{}", std::process::id()));
+        std::fs::remove_dir_all(&home).ok();
+        unsafe { std::env::set_var("FURY_HOME", &home) };
+        let previous_core = std::env::var_os("FURY_CORE");
+        unsafe { std::env::set_var("FURY_CORE", home.join("missing-core.exe")) };
+        let agent = super::Agent::new().await.expect("an agent in a scratch home");
+        let proxy_id = agent.store.upsert_proxy(&crate::store::Proxy {
+            id: String::new(), name: "failed start endpoint".into(), kind: "http".into(),
+            host: "proxy.example".into(), port: 8080, username: None, password: None,
+            last_country: None, last_ip: None, last_timezone: None, last_location: None,
+            rotate_url: None, checker_url: None,
+        }).await.unwrap();
+        let pool_id = agent.store.save_proxy_pool(None, "failed start pool", &[crate::store::ProxyPoolMemberInput {
+            proxy_id, resource_kind: "fixed".into(),
+        }]).await.unwrap();
+        let project = agent.store.default_project().await.unwrap();
+        let profile = crate::store::Profile {
+            id: String::new(), project_id: Some(project), project_name: None, name: "failed start".into(),
+            notes: String::new(), tags: Vec::new(), status: String::new(), blocklists: Vec::new(),
+            inline_lists: Vec::new(), persona_id: crate::personas::all().into_iter().next().unwrap().id,
+            fp_seed: 1, allow_no_proxy: false, proxy: None, proxy_id: None,
+            proxy_pool_id: Some(pool_id.clone()), proxy_pool_name: None, timezone: None, languages: None,
+            overrides: Default::default(), start_urls: Vec::new(), last_opened_at: None,
+        };
+        let profile_id = agent.store.upsert_profile(&profile).await.unwrap();
+        let start = agent.launch(&profile_id, None, None, None, None, false, false).await;
+        assert!(start.is_err(), "a missing browser core must stop this test launch");
+        let lease = agent.store.lease_proxy_for_profile(&pool_id, &profile_id).await.unwrap();
+        assert!(lease.is_some(), "the failed launch returned before freeing its reservation");
+        drop(agent);
+        unsafe {
+            match previous_core {
+                Some(value) => std::env::set_var("FURY_CORE", value),
+                None => std::env::remove_var("FURY_CORE"),
+            }
+        }
+        std::fs::remove_dir_all(&home).ok();
+    }
+
     #[test]
     fn a_launch_with_an_ipv4_exit_gives_webrtc_its_address_and_a_fresh_name() {
         let base = serde_json::json!({ "webrtc": { "ipHandlingPolicy": "disable_non_proxied_udp" } });
@@ -4094,6 +4484,7 @@ mod exit_check_tests {
             "p1".into(),
             super::Running {
                 child,
+                proxy_lease_id: None,
                 server: None,
                 profile_key: None,
                 key_generation: None,

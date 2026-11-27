@@ -1464,6 +1464,8 @@ pub struct UiProfile {
     /// interface may invent one.
     pub fp_seed: i64,
     pub proxy: Option<UiProxy>,
+    pub proxy_pool_id: Option<String>,
+    pub proxy_pool_name: Option<String>,
     /// May this one open with no proxy at all? The row says so, because a
     /// profile that goes out from this machine is the one thing in the list
     /// nobody should discover by accident. False for every team row.
@@ -1601,6 +1603,8 @@ async fn local_profiles() -> R<Vec<UiProfile>> {
             tags: p.tags,
             persona_id: p.persona_id,
             fp_seed: p.fp_seed,
+            proxy_pool_id: p.proxy_pool_id,
+            proxy_pool_name: p.proxy_pool_name,
             timezone: p.timezone,
             languages: p.languages,
             overrides: p.overrides,
@@ -1655,6 +1659,8 @@ pub async fn profiles(
                 tags: p.tags,
                 persona_id: p.persona_id,
                 fp_seed: p.fp_seed,
+                proxy_pool_id: p.proxy_pool_id,
+                proxy_pool_name: p.proxy_pool_name,
                 timezone: p.timezone,
                 languages: p.languages,
                 overrides: p.overrides,
@@ -1704,6 +1710,8 @@ pub async fn profiles(
                 tags: p.tags,
                 persona_id: p.persona_id,
                 fp_seed: p.fp_seed,
+                proxy_pool_id: p.proxy_pool_id,
+                proxy_pool_name: p.proxy_pool_name,
                 timezone: p.timezone,
                 languages: p.languages,
                 overrides: p.overrides,
@@ -1746,6 +1754,8 @@ pub async fn profiles(
             tags: p.tags,
             persona_id: p.persona_id,
             fp_seed: 0,
+            proxy_pool_id: None,
+            proxy_pool_name: None,
             proxy: p.proxy.map(|x| UiProxy {
                 id: x.id.to_string(),
                 name: x.name,
@@ -2805,6 +2815,33 @@ pub async fn proxies(
 }
 
 #[tauri::command]
+pub async fn proxy_pools() -> R<serde_json::Value> {
+    Ok(crate::agent::call("proxyPools.list", serde_json::json!({})).await?)
+}
+
+#[tauri::command]
+pub async fn save_proxy_pool(
+    id: Option<String>,
+    name: String,
+    members: serde_json::Value,
+) -> R<serde_json::Value> {
+    Ok(crate::agent::call("proxyPools.save", serde_json::json!({ "id": id, "name": name, "members": members })).await?)
+}
+
+#[tauri::command]
+pub async fn delete_proxy_pool(id: String) -> R<serde_json::Value> {
+    Ok(crate::agent::call("proxyPools.delete", serde_json::json!({ "id": id })).await?)
+}
+
+#[tauri::command]
+pub async fn recover_proxy_lease(
+    id: String,
+    confirm_closed: bool,
+) -> R<serde_json::Value> {
+    Ok(crate::agent::call("proxyPools.recoverLease", serde_json::json!({ "id": id, "confirm_closed": confirm_closed })).await?)
+}
+
+#[tauri::command]
 pub async fn renew_proxy_session(
     state: State<'_, AppState>, id: String, expected_revision: String, origin: Option<String>,
 ) -> R<serde_json::Value> {
@@ -3264,6 +3301,8 @@ pub async fn trash(state: State<'_, AppState>) -> R<Vec<UiProfile>> {
         .enumerate()
         .map(|(i, p)| UiProfile {
             allow_no_proxy: p.allow_no_proxy,
+            proxy_pool_id: p.proxy_pool_id,
+            proxy_pool_name: p.proxy_pool_name,
             proxy: p.proxy.map(|x| UiProxy {
                 display: format!("{}:{}", x.host, x.port),
                 has_rotation: x.has_rotation,
@@ -4654,6 +4693,8 @@ pub async fn shared_with_me(state: State<'_, AppState>) -> R<Vec<UiProfile>> {
             tags: r.tags,
             persona_id: r.persona_id,
             fp_seed: 0,
+            proxy_pool_id: None,
+            proxy_pool_name: None,
             proxy: r.proxy_display.map(|display| UiProxy {
                 id: String::new(),
                 name: String::new(),
@@ -5030,6 +5071,8 @@ mod upload_tests {
             persona_id: "win11-chrome".into(),
             fp_seed: 4985899071852176304,
             proxy: None,
+            proxy_pool_id: None,
+            proxy_pool_name: None,
             start_urls: vec![],
             timezone: None,
             languages: None,

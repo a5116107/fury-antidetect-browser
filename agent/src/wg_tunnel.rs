@@ -40,8 +40,6 @@
 //! timer works for about two minutes and then stops, which is the worst
 //! possible failure interval: long enough to look like it worked.
 
-use std::net::SocketAddr;
-
 use anyhow::{bail, Context, Result};
 use base64::Engine;
 use boringtun::noise::{Tunn, TunnResult};
@@ -56,7 +54,6 @@ const MAX_DATAGRAM: usize = 2048;
 /// One peer, encrypting and decrypting for one profile.
 pub struct Tunnel {
     tunn: Tunn,
-    peer: SocketAddr,
     socket: tokio::net::UdpSocket,
 }
 
@@ -101,11 +98,7 @@ impl Tunnel {
             .await
             .with_context(|| format!("pointing the socket at {peer}"))?;
 
-        Ok(Tunnel { tunn, peer, socket })
-    }
-
-    pub fn peer(&self) -> SocketAddr {
-        self.peer
+        Ok(Tunnel { tunn, socket })
     }
 
     /// Hands one plaintext IP packet to the tunnel.

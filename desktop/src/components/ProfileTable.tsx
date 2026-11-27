@@ -163,7 +163,7 @@ export function ProfileTable({
           ? proxyActions?.get(proxyActionKey(p.origin, p.proxy.id))
           : undefined;
         const exit = proxyExit(action, { country: p.proxy?.country, ip: p.proxy?.last_ip });
-        return [exit?.country, p.proxy?.name || p.proxy?.display, p.name];
+        return [exit?.country, p.proxy?.name || p.proxy?.display || p.proxy_pool_name, p.name];
       }
       case "status": {
         // The account's stage first: that is what a farm sorts by. Then
@@ -436,6 +436,11 @@ export function ProfileTable({
                     {rotation?.status === "error" && (
                       <div className="warn small" title={rotation.error}>{rotation.error ?? t("px.rotateFailed")}</div>
                     )}
+                  </div>
+                ) : p.proxy_pool_id ? (
+                  <div className="proxyCell">
+                    <div className="proxyLabelRow"><span className="proxyPoolTag">{t("pool.assigned")}</span><div className="proxyLabel" title={p.proxy_pool_name ?? p.proxy_pool_id}>{p.proxy_pool_name ?? p.proxy_pool_id}</div></div>
+                    <div className="muted small">{t("pool.profileAssignedHint")}</div>
                   </div>
                 ) : (
                   // Not cosmetic: the agent refuses to launch without one,

@@ -31,6 +31,8 @@ const P = {
   close: "M18 6 6 18M6 6l12 12",
   probe: "M4 7h12M12 3l4 4-4 4M20 17H8M12 13l-4 4 4 4",
   refresh: "M20 11a8 8 0 1 0-.6 4M20 5v6h-6",
+  arrowUp: "M12 19V5M5 12l7-7 7 7",
+  arrowDown: "M12 5v14M19 12l-7 7-7-7",
   pencil: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",
   /** A puzzle piece: extensions, and what else sits on disk beside the profile. */
   puzzle:
