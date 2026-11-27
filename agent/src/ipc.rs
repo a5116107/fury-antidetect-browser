@@ -458,6 +458,19 @@ impl Agent {
         crate::core_binary().filter(|exe| crate::core_outdated(exe).is_none())
     }
 
+    async fn ensure_proxy_idle(&self, id: &str) -> anyhow::Result<()> {
+        let references=self.store.proxy_references(id).await?;
+        let mut running=self.running.lock().await;
+        for profile in references {
+            if let Some(entry)=running.get_mut(&profile) {
+                if entry.child.try_wait()?.is_none() {
+                    return Err(Coded { code:"ux.runningProtected", message:"Close profiles using this proxy before editing or rotating it".into() }.into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     async fn upstream(&self, url: &str) -> anyhow::Result<crate::relay::Upstream> {
         self.store.front_proxy().await?.route(crate::parse_upstream(url)?)
     }
@@ -808,7 +821,26 @@ impl Agent {
             // and for anybody polling without wanting the rest of `status`.
             "core.downloadStatus" => Ok(serde_json::to_value(&*self.core_download.lock().await)?),
 
-            "proxies.list" => Ok(serde_json::to_value(self.store.proxies().await?)?),
+            "proxies.list" => {
+                let signature=crate::proxy_import::front_signature(&self.store.front_proxy().await?);
+                let mut rows=Vec::new();
+                for p in self.store.proxies().await? {
+                    let mut v=serde_json::to_value(&p)?;
+                    let references=self.store.proxy_references(&p.id).await?;
+                    v["bound_count"]=json!(references.len());
+                    let mut running=self.running.lock().await;
+                    let count=references.iter().filter(|id|running.get_mut(*id).is_some_and(|entry|entry.child.try_wait().ok().flatten().is_none())).count();
+                    drop(running);
+                    v["running_count"]=json!(count);
+                    if let Ok(Some(mut last))=self.store.local_value(&format!("proxy_check:{}",p.id)).await {
+                        let changed=last.get("front_signature").and_then(|v|v.as_str())!=Some(signature.as_str());
+                        last.as_object_mut().map(|o|o.remove("front_signature"));
+                        last["route_changed"]=json!(changed); v["last_check"]=last;
+                    }
+                    rows.push(v);
+                }
+                Ok(json!(rows))
+            },
             // How big is it, and how much of that is throwaway.
             //
             // Profiles reach hundreds of megabytes and until now nothing showed
@@ -1318,14 +1350,44 @@ impl Agent {
                 Ok(json!({ "available": available, "unreadable": self.store.unreadable_proxies().await? }))
             }
 
+            "proxies.draft.get" | "proxies.draft.set" | "proxies.draft.clear" => {
+                let scope=str_param(&params,"scope")?;
+                let key=crate::proxy_import::draft_key(&scope)?;
+                let _draft=self.import_lock.lock().await;
+                if method=="proxies.draft.get" {return Ok(self.store.local_value(&key).await?.unwrap_or(serde_json::Value::Null));}
+                if method=="proxies.draft.clear" {self.store.save_local_value(&key,None).await?;}
+                else {
+                    let value=params.get("draft").ok_or_else(||anyhow::anyhow!("Missing draft"))?;
+                    crate::proxy_import::validate_draft(value)?;
+                    self.store.save_local_value(&key,Some(value)).await?;
+                }
+                Ok(json!({"saved":true}))
+            }
             "proxies.upsert" => {
+                let _edit=self.route_lock.write().await;
                 let proxy: Proxy = serde_json::from_value(params)?;
-                Ok(json!({ "id": self.store.upsert_proxy(&proxy).await? }))
+                if !proxy.id.is_empty(){self.ensure_proxy_idle(&proxy.id).await?;}
+                anyhow::ensure!(proxy.port>0 && proxy.name.len()<=200,"Enter a valid proxy port and name");
+                crate::parse_upstream(&proxy.url())?;
+                if proxy.kind != "wireguard" {fury_shared::proxy_list::parse_line(&proxy.url())?;}
+                if let Some(url)=proxy.rotate_url.as_deref().filter(|s|!s.is_empty()){fury_shared::proxy_list::validate_http_url(url)?;}
+                for secret in [&proxy.password,&proxy.rotate_url].into_iter().flatten().filter(|s|!s.is_empty()) {anyhow::ensure!(self.store.vault().seal(secret)!=*secret,"Unlock the vault before saving credentials");}
+                let changed=if proxy.id.is_empty(){false}else{self.store.proxy(&proxy.id).await?.is_some_and(|old|old.url()!=proxy.url())};
+                let id=self.store.upsert_proxy(&proxy).await?;
+                self.store.save_local_value(&format!("proxy_check:{id}"),None).await?;
+                if changed {self.store.record_exit(&id,None,None,None,None).await?;}
+                Ok(json!({ "id": id }))
             }
             "proxies.previewImport" => {
                 let text=str_param(&params,"text")?;
                 let options=crate::proxy_import::Options::read(&params)?;
-                crate::proxy_import::preview(&text,&options.protocol)
+                let mut existing=std::collections::HashSet::new();
+                if params.get("include_existing").and_then(|v|v.as_bool())!=Some(false) {
+                    for p in self.store.proxies().await? {
+                        if let Ok(p)=fury_shared::proxy_list::parse_line(&p.url()) {existing.insert(p.identity());}
+                    }
+                }
+                crate::proxy_import::preview_with_existing(&text,&options.protocol,&existing)
             }
             "proxies.resolveImportKind" => {
                 let host=str_param(&params,"host")?;
@@ -1338,6 +1400,7 @@ impl Agent {
                 Ok(json!({"kind":p.scheme}))
             }
             "proxies.checkImport" => {
+                let _route=self.route_lock.read().await;
                 let text=str_param(&params,"text")?;
                 let options=crate::proxy_import::Options::read(&params)?;
                 let mut rows=fury_shared::proxy_list::parse_import(&text,&options.protocol)?;
@@ -1348,6 +1411,7 @@ impl Agent {
                 crate::proxy_import::check(&self.store,&self.proxy_protocols,&p.url(),automatic,options.checker.as_deref(),None).await
             }
             "proxies.importMany" => {
+                let _route=self.route_lock.read().await;
                 let text=str_param(&params,"text")?;
                 let options=crate::proxy_import::Options::read(&params)?;
                 let _lease=self.import_lock.lock().await;
@@ -1380,6 +1444,7 @@ impl Agent {
             // want to tell ipinfo.io that this proxy exists can point
             // FURY_IP_CHECK at their own.
             "proxies.check" => {
+                let _route=self.route_lock.read().await;
                 let mut url = str_param(&params, "url")?;
                 let stored = if url.is_empty() {
                     let id = str_param(&params, "id")?;
@@ -1392,13 +1457,23 @@ impl Agent {
                 }
                 let checker_url=params.get("checker_url").and_then(|v|v.as_str()).filter(|s|!s.trim().is_empty())
                     .or_else(||stored.as_ref().and_then(|p|p.checker_url.as_deref()));
-                let id=params.get("id").and_then(|v|v.as_str());
-                crate::proxy_import::check(&self.store,&self.proxy_protocols,&url,false,checker_url,id).await
+                // A typed form may pass an old ID for sealed credential lookup.
+                // Only a check of the stored route may update its observation.
+                let id=stored.as_ref().map(|p|p.id.as_str());
+                let mut result=crate::proxy_import::check(&self.store,&self.proxy_protocols,&url,false,checker_url,id).await?;
+                result["checked_at"]=json!(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64);
+                if let Some(id)=id {
+                    let signature=crate::proxy_import::front_signature(&self.store.front_proxy().await?);
+                    let safe=crate::proxy_import::observation(&result,&signature);
+                    self.store.save_local_value(&format!("proxy_check:{id}"),Some(&safe)).await?;
+                }
+                Ok(result)
             }
 
             // The check, step by step, with the first failure named. See
             // diagnose.rs for why "could not connect" was not enough.
             "proxies.diagnose" => {
+                let _route=self.route_lock.read().await;
                 // Either the URL as typed, or the id of a stored proxy — a row
                 // in the profile list knows the id and not the password, and
                 // the password belongs here, not in the interface.
@@ -1421,7 +1496,7 @@ impl Agent {
                 let front = self.store.front_proxy().await?.upstream()?;
                 let report = crate::diagnose::run(&url, checker_owned.as_deref(), front).await;
                 // Remember a good exit the same way `check` does.
-                if report.ok {
+                if report.ok && params.get("url").and_then(|v|v.as_str()).is_none_or(|u|u.trim().is_empty()) {
                     if let Some(id) = params.get("id").and_then(|v| v.as_str()) {
                         let _ = self
                             .store
@@ -1446,7 +1521,9 @@ impl Agent {
             // request goes out *through* the proxy being rotated, because
             // providers key rotation to the session that asks.
             "proxies.rotate" => {
+                let _rotate=self.route_lock.write().await;
                 let id = str_param(&params, "id")?;
+                self.ensure_proxy_idle(&id).await?;
                 let proxy = self
                     .store
                     .proxy(&id)
@@ -1483,6 +1560,7 @@ impl Agent {
                         if let Err(e) = self.store.record_exit(&id, None, None, None, None).await {
                             tracing::warn!(proxy = %id, error = %e, "rotated, but the old exit could not be cleared");
                         }
+                        self.store.save_local_value(&format!("proxy_check:{id}"),None).await?;
                         Ok(json!({ "ok": true, "status": res.status().as_u16() }))
                     }
                     Ok(res) => Ok(json!({
@@ -1500,7 +1578,13 @@ impl Agent {
             }
 
             "proxies.delete" => {
-                self.store.delete_proxy(&str_param(&params, "id")?).await?;
+                let _edit=self.route_lock.write().await;
+                let id=str_param(&params,"id")?;
+                if !self.store.proxy_references(&id).await?.is_empty() {
+                    return Err(Coded { code:"ux.deleteProtected", message:"Reassign profiles before deleting this proxy".into() }.into());
+                }
+                self.store.delete_proxy(&id).await?;
+                self.store.save_local_value(&format!("proxy_check:{id}"),None).await?;
                 Ok(json!({}))
             }
 
@@ -1544,7 +1628,27 @@ impl Agent {
                 Ok(serde_json::to_value(out)?)
             }
             "profiles.upsert" => {
+                let _route=self.route_lock.write().await;
                 let mut profile: Profile = serde_json::from_value(params)?;
+                profile.proxy_id=profile.proxy_id.filter(|id|!id.is_empty());
+                if let Some(id)=profile.proxy_id.as_deref().or_else(||profile.proxy.as_ref().map(|p|p.id.as_str())).filter(|id|!id.is_empty()) {
+                    if self.store.proxy(id).await?.is_none() {
+                        return Err(Coded { code:"ux.proxyRemoved", message:"Choose an existing saved proxy; the selected proxy was removed".into() }.into());
+                    }
+                }
+                if !profile.id.is_empty() {
+                    if let Some(old)=self.store.profile(&profile.id).await? {
+                        let old_id=old.proxy_id.as_deref().or_else(||old.proxy.as_ref().map(|p|p.id.as_str())).filter(|id|!id.is_empty());
+                        let new_id=profile.proxy_id.as_deref().or_else(||profile.proxy.as_ref().map(|p|p.id.as_str())).filter(|id|!id.is_empty());
+                        if old_id!=new_id {
+                            if let Some(entry)=self.running.lock().await.get_mut(&profile.id) {
+                                if entry.child.try_wait()?.is_none() {
+                                    return Err(Coded { code:"ux.closeProfileBeforeBinding", message:"Close the profile before changing its proxy".into() }.into());
+                                }
+                            }
+                        }
+                    }
+                }
 
                 // The persona is checked HERE rather than only at launch.
                 //
@@ -1601,6 +1705,7 @@ impl Agent {
             // Sharing a persona between profiles is fine and is not the same
             // thing. A persona describes a machine millions of people own.
             "profiles.createMany" => {
+                let _route=self.route_lock.read().await;
                 let count = params.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
                 if !(1..=500).contains(&count) {
                     anyhow::bail!(
@@ -1908,6 +2013,7 @@ impl Agent {
             }
 
             "profiles.clone" => {
+                let _route=self.route_lock.read().await;
                 let id = str_param(&params, "id")?;
                 let source = self
                     .store

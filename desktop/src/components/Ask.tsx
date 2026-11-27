@@ -35,8 +35,10 @@ export function useAsk(): {
   const [request, setRequest] = useState<Request | null>(null);
   const [value, setValue] = useState("");
   const resolver = useRef<((v: string | null) => void) | null>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
 
   const ask = useCallback((req: Request) => {
+    previousFocus.current = document.activeElement as HTMLElement | null;
     setRequest(req);
     setValue(req.initial ?? "");
     return new Promise<string | null>((resolve) => {
@@ -48,11 +50,13 @@ export function useAsk(): {
     setRequest(null);
     resolver.current?.(v);
     resolver.current = null;
+    const previous = previousFocus.current;
+    setTimeout(() => { if (previous?.isConnected) previous.focus(); }, 0);
   };
 
   const dialog = request ? (
     <div
-      className="scrim"
+      className="scrim askScrim"
       onMouseDown={(e) => e.target === e.currentTarget && settle(null)}
     >
       <form
@@ -60,6 +64,16 @@ export function useAsk(): {
         style={{ maxHeight: "none" }}
         role="dialog"
         aria-modal="true"
+        aria-labelledby="ask-title"
+        onKeyDown={e => {
+          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); settle(null); }
+          if (e.key === "Tab") {
+            const items=[...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)')];
+            const first=items[0],last=items.at(-1);
+            if (e.shiftKey && document.activeElement===first) {e.preventDefault();last?.focus();}
+            else if (!e.shiftKey && document.activeElement===last) {e.preventDefault();first?.focus();}
+          }
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           // A prompt with nothing typed is a cancel, not an empty name.
@@ -67,7 +81,7 @@ export function useAsk(): {
         }}
       >
         <div style={{ padding: "var(--s-5) var(--s-5) var(--s-3)" }}>
-          <div className="name" style={{ marginBottom: "var(--s-2)" }}>
+          <div id="ask-title" className="name" style={{ marginBottom: "var(--s-2)" }}>
             {request.title}
           </div>
           {request.detail && <p className="hint" style={{ margin: 0 }}>{request.detail}</p>}
@@ -88,6 +102,7 @@ export function useAsk(): {
             {t("ui.cancel")}
           </button>
           <button
+            id="ask-confirm"
             type="submit"
             className={request.danger ? "danger" : "primary"}
             // Autofocus goes to the input when there is one; otherwise the

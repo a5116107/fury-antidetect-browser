@@ -1,0 +1,205 @@
+# PX — proxy interaction and experience
+
+## User outcome and preserved contracts
+
+2026-11-27 request: review all proxy interactions and improve them using
+commercial anti-detect browser workflows. Optimize the existing Fury inventory,
+not a second proxy manager. No subscription/Pro tier, service purchase, new
+dependency, provider rotation, v2rayN rule change or live credential export.
+Keep encrypted credentials, custom IP checkers, explicit protocols, local/team
+separation, per-profile proxy IDs, existing sharing, no-direct-fallback and the
+previous latency corrections. A checker quota error is not a failed proxy.
+
+## Public design references (retrieved 2026-11-27)
+
+- AdsPower [proxy list](https://help.adspower.com/docs/proxy_list): bulk checks,
+  connection-status colors, last check time, conditions/filtering.
+- AdsPower [tags/random assignment](https://help.adspower.com/docs/Proxy-tag-Random-proxies):
+  filtering saved choices, choosing unused proxies, bulk assignment from profiles.
+- AdsPower [export/update](https://help.adspower.com/docs/Export-Update-proxies):
+  progress and per-row failure feedback; permissions before mutation. Its paid
+  update feature and provider sales/billing are not adopted.
+- GoLogin [proxy manager](https://support.gologin.com/en/articles/14442381-built-in-proxy-manager),
+  [adding/managing](https://support.gologin.com/en/articles/14810002-adding-and-managing-proxies)
+  and [proxy page](https://support.gologin.com/en/articles/14810004-proxies-page):
+  official references for saved reusable proxies/profile assignment. Claims are
+  limited to content actually retrieved, not an assumed pixel-for-pixel clone.
+- Dolphin's old help links redirected to an index, not a usable workflow page;
+  it is not evidence of a specific implementation.
+- AIGC Radar UI search returned only an unrelated spark chart. Reuse Fury's
+  existing tables, modal, tokens, Select and icons; no template dependency.
+
+## Journey review and changes
+
+| Journey | Observed gap | Delivery / observable acceptance |
+| --- | --- | --- |
+| Discover/list | no search/filters; promotion crowds actions | header with route and totals; keyword, status, protocol, country, used/unused filters; filtered empty differs from empty inventory |
+| Select/batch | select-all scope unclear; no clear selection | select visible, visible/selected counts; check visible, selected or failed; drain cancellation with progress; no hidden selected deletions |
+| Add one | weak port bounds; stale verdict after editing | validated host/port, explicit protocol precedence; edit invalidates test; save vs test separation; credentials masked; unsaved confirmation |
+| Import | dense instructions, lost selection/results on checker change, volatile draft | input/settings, preview, summary hierarchy; offline parse; checker changes preserve selection; retry failed; existing encrypted draft restored after window/agent restart; explicit discard |
+| Duplicate/error | block-only preview; duplicates found only after save | highlight within-block duplicates; local existing identity recognized when type is known; keep session usernames distinct; line-level reasons and partial-save summary |
+| Health/status | import/form/profile/list show different errors; last check volatile | one semantic result renderer: unchecked/checking/verified/lookup-limited/route-failed/stale; time, source, endpoint evidence; local latest observation survives reopening; no credential-bearing logs/history |
+| Diagnose/retry | only edit form exposes diagnosis | row retry and diagnosis; error actionable; checker change never changes identity; no probe on typing |
+| Edit/delete | mutation not protected against live use; delete hides assigned exit | backend and UI protect running profile routes; delete assigned proxy requires reassign first; selected unused deletion confirmation and partial result |
+| Rotate | one icon can change exit for many profiles | explicit confirmation with affected count, disabled while bound profile runs; backend checks too; successful rotate clears old observation then rechecks through same route |
+| Profile binding | saved picker hides ownership/usage; inline stale results | used/unused and running badges; assignment by saved ID; shared-proxy warning, stop active profiles before assignment; inline checks use same result semantics |
+| Global front | route not visible from proxies; test and saved state confuse | effective route banner and link to current Settings; save requires profiles closed; test explicitly first-hop only; unsaved/error feedback preserved |
+| Close/recovery | accidental scrim/window close loses credentials | encrypted local draft, serialized writes and native close flush; keep/discard choices; keyboard Escape/focus handling; vault failure never falls back to plaintext |
+| Team permissions | controls can imply local scope | keep server permission/sealing; team draft isolated by server/account; no claim of untested server E2E |
+
+## Data/API design and rollback
+
+Reuse `agent_settings`: encrypted draft keys and bounded latest proxy observation
+keys. No new table/column migration. Draft validation bounds bytes/fields but
+does not require a complete valid proxy, allowing partially typed input. Draft
+is machine-local, keyed by scope digest, never localStorage or server-synced.
+Observation contains only whitelisted status/IP/location/timing fields plus
+local timestamp and route fingerprint; no password, username, source URI,
+rotation link or checker token. Endpoint/auth edits and rotation invalidate it.
+Older binaries ignore optional settings keys; rollback keeps existing DB/profile
+schema and previous installed binaries. Deleting an in-use record is guarded
+rather than silently detaching profiles. Existing proxy-sharing remains allowed.
+
+Mutation/launch/check interactions use the existing route lease: profile launch
+and checks take read leases, edits/rotation/deletion take a write lease; edits
+check active profile references before writing. No forced route switch occurs.
+
+## Tasks and acceptance
+
+1. PX1 — review/design: complete journey map, reference evidence and risk review;
+   preserve the earlier CP/BI acceptance and external waits.
+2. PX2 — native correctness/recovery: encrypted draft roundtrip/restart/locked
+   vault, safe latest observation, invalidation, mutation guards and regression
+   cases. No plaintext draft persistence, no accidental provider operations.
+3. PX3 — inventory: route overview, filters, scoped selection, retry/diagnose,
+   timestamps/status, confirmed unused deletion/rotation and loading/error states.
+4. PX4 — import/forms/profile/front: guided existing importer, secure resume,
+   consistent check display, close protection, field validation and binding
+   impact warnings. No stale check result may describe changed fields.
+5. PX5 — delivery: Node/Rust focused tests and applicable full checks,
+   TypeScript/Vite, final Windows installer and actual native controls. Preserve
+   real data and encrypted draft, verify same data scope after restart, commit
+   only task-owned code locally. No upstream push. Inherited host-rejected CDM
+   cleanup stays pending and is not retried.
+
+## Risks reviewed before edits
+
+- Confirmation in WebView uses Fury's `useAsk`, never `window.confirm`.
+- Draft auto-save must not overwrite a restored draft before load completes;
+  writes serialize, failed vault access stays visible, clear waits for prior
+  writes. Old import rows are not re-imported after successful save.
+- Retrying checks never calls rotation. Changing checker preserves parse result
+  selection, but marks previous network results out of date.
+- Latest observations can be stale after time/route/profile changes; expose age
+  and invalidate on edits rather than advertising a historical IP as current.
+- No real provider credentials are needed for markup/QA; native tests use the
+  existing isolated fixture homes and saved data fingerprints.
+
+## 使用说明（本机代理工作流）
+
+- **代理列表**：顶端显示实际前置链路，并提供设置入口。按名称、网关、
+  出口 IP、地区搜索，结合协议、国家、状态、已绑定／未绑定筛选。
+  “全选”只选择当前可见行；改变筛选会清空勾选，避免误操作隐藏行。
+- **批量导入**：粘贴或打开 TXT / CSV 后自动离线解析，最多 100 个代理。
+  显式协议优先，未写协议的行可自动识别；预览隐藏账号密码。
+  调整查询渠道保留勾选并清除旧检测结果，支持重试失败／查询受限行。
+  检测和导入分开：导入只保存选中配置，检测不保存、换 IP 或替换链路。
+- **草稿**：原文、协议、查询渠道、名称前缀和勾选由本机 vault 加密保存，
+  不写 localStorage，也不发到团队服务器。普通关闭保留草稿，窗口关闭先
+  刷新草稿；“丢弃草稿”需要确认。导入成功的行从草稿移除，失败／未选行保留。
+- **检测**：“IP 已验证”“代理连通但查询受限”“链路失败”是不同结果；
+  HTTP 429 不标成死代理。显示出口、国家／省市、时区、检测耗时和检测时间。
+  保存的最近结果超过 15 分钟或前置配置改变，显示历史结果并提示重测。
+  耗时是代理链路请求耗时，不是单独 ICMP ping；定位来源为选定渠道或本地库。
+- **批量检测**：当前列表、选中行、失败／受限行各有明确入口。并发上限仍为
+  3；停止后不再派发新行，已发出的请求完成后反馈实际完成数量。
+- **修改与删除**：端口限制为 1–65535，修改网络字段会清除旧表单检测结果；
+  放弃未保存修改需要确认。已绑定代理先重新分配环境再删，批量删除仅包含
+  未绑定且有修改权限的选中代理；运行中环境阻止其代理被改动或换 IP。
+- **环境绑定**：使用已保存代理 ID，显示已有使用情况、可只看未绑定项，
+  共享代理给出出口共用提示；运行中环境先关闭再改绑定。保持原有共享能力，
+  不擅自把历史共享记录改成独占。
+- **前置设置**：检测前置仅验证第一跳，不代表动态出口已验证；离开带有
+  未保存前置改动的设置页需要确认。保留现有 v2rayN 配置，不设置直连兜底。
+
+## 验证记录
+
+- `node tools/verify-proxy-batch.mjs`：PASS；并发／取消／异常收敛、URI 编码、
+  异步粘贴、统一状态、可见选择、草稿串行和导入后剩余行回归。
+- `cargo test -p fury-agent -p fury-desktop -- --test-threads=1`：
+  agent 307 passed / 2 existing ignored；desktop 43 passed；0 failed。
+- `cargo test -p fury-shared proxy_list -- --test-threads=1`：16 passed。
+- 独立代理 IPC fixture：协议／重复／限流／无直连、草稿加密重启恢复、
+  历史检测安全保存、前置变化失效、未保存字段检测不污染旧代理和绑定删除保护通过。
+- 真实 Chromium fixture：运行中环境的编辑／换 IP／删除／重绑定保护通过，
+  显式打开测试页后两跳加载通过。首次依赖冷启动默认 CDP tab 的检查未通过；
+  改为使用 `page.navigate` 的明确用户动作后通过，不把启动页选择当成链路失败。
+- Windows 原生导入、筛选、鼠标确认／键盘、最小窗口、原生关闭持久化，
+  以及最终产品化界面的安装读回均已通过。
+- 本轮测试目录 `%TEMP%/fury-front-proxy-836xzdwp` 仅余 2092-byte runtime.log，
+  已退出；宿主拦截清理命令，未换工具重试。与既有两个清理等待分别保留。
+
+- Native pointer QA exposed a real confirmation layering defect: equal-z-index
+  sibling scrims covered `useAsk` inside the proxy modal. Fixed the shared ask
+  scrim above its invoking modal, retained keyboard focus/Escape protection;
+  verification clicks the visible button without force or accessibility bypass.
+- Native UI automation setup now waits for encrypted restore before editing,
+  scopes checker selection through native WebView DOM (inventory and dialog
+  intentionally share the same label), and normalizes UIA CRLF on textarea reads.
+  These harness differences do not imply application data loss.
+
+## 产品化补充（用户 2026-11-27 明确要求）
+
+- 产品入口围绕“添加／导入 → 检测 → 绑定 → 维护”，默认给出推荐检测方式；
+  协议、城市库、并发、隧道和恢复机制不占主操作区域。
+- 顶部用“浏览器访问路径”解释前置与出口的关系，具体地址折叠到“连接设置”；
+  检测按是否勾选切换主操作，避免同时堆叠“全部／当前／选中”按钮。
+- 状态先说明是否可用及该做什么；查询服务出错和代理连接失败分开，
+  技术原因放详情。历史结果不冒充当前连接。
+- 空列表提供导入入口；空筛选可清除；有绑定的勾选明确显示保留原因；
+  完成、部分失败和草稿恢复均反馈用户实际保留／导入的内容。
+- 实际鼠标确认、键盘焦点、最小窗口、原生关闭与恢复、安装后沿用真实数据，
+  是产品验收；源代码、单元测试和健康检查不代替这些使用动作。
+- 原生关闭测试发现 Tauri close listener 成功后执行 `destroy`（不是再次 `close`）；
+  现在直接等待草稿刷新并仅开放相应窗口销毁权限，失败时保留窗口和重试提示。
+
+- 导入完成后提供“前往环境绑定”，进入现有环境设置选择已保存代理；
+  不自动替换用户环境的代理，也不自动换 IP。产品流回归会保存后重新打开
+  环境验证绑定，再回到代理列表验证保护状态。
+
+- 立即重开环境的原生用例曾在 `#p-proxy` 超时：保存回调先关闭对话框再
+  刷新主列表，下一次编辑拿到旧对象。现改为等待刷新后关闭，并等待保存回调，
+  不用固定延时掩盖；最终原生用例会再次走保存／立即重开／绑定读回。
+- 新增删除保护时发现旧批量解绑发送空字符串 ID；最小 IPC 用例实测被误判为
+  “代理已删除”。校验现与已有存储语义一致，将空 ID 归一为空绑定；仍拒绝
+  已删除的非空 ID，并给出本地化恢复提示。保留空 ID 与 null 两种回归。
+- 十个并发 IPC 客户端曾触发 Python CRT 的 EINVAL；原生客户端本来就对
+  Windows ERROR_PIPE_BUSY 限时重试。测试客户端现保留原始 Win32 错误码，
+  只在发送请求前重试 busy，最多五秒；请求写入后不重放任何操作。
+
+## 最终交付证据（2026-11-27）
+
+- 最终源码重新运行 agent/desktop 完整测试：307 passed / 2 existing ignored，
+  43 passed，0 failed；未改动的共享解析器复用 16 passed 的同源证据。
+- 最终构建的原生产品流程通过：导入交接 → 选择已保存代理 → 保存环境 →
+  立即重新打开核对 → 回代理列表确认删除保护；确认按钮实际点击，Tab 与
+  Escape、未保存设置丢弃、筛选空态、溢出与对比度通过；页面／控制台错误、
+  失败请求均为 0。侧栏“代理”与表格排序同名，测试现明确在 navigation 内
+  定位按钮，不修改产品语义或强制跳过点击保护。
+- 原生应用关闭前写入未完成文本和前缀，窗口正常关闭、agent 重启后，从同一
+  加密数据目录和 WebView profile 读回完全一致；最后显式丢弃并退出。
+- `verify-front-proxy.py` 在实际已安装 Chromium 上通过两跳页面访问及运行中
+  编辑／换 IP／删除／换绑保护，并断言错误携带可翻译的恢复提示代码。
+  一次错误的 core 根目录参数导致启动失败；定位真实 `core.bundle/Fury/chrome.exe`
+  后通过，没有创建第二份浏览器内核。
+- NSIS 安装返回 0。实际安装程序打开代理页读到 21 条、正确前置路径和导入
+  控件；普通关闭、重新启动后再次核对一致。当前运行的是 `%LOCALAPPDATA%/Fury`
+  下的 desktop 与 agent，不是源码或测试目录的程序。
+- 独立 SQLite 只读摘要及 IPC 读回：1 个环境、21 条代理、前置设置和草稿均
+  与安装前一致。完整摘要为 `dist-win/proxy-ux-installed.json`；无真实凭据输出。
+  agent SHA256 为 `ff4735f817c72e17828694bb4199591d8634218864c60d1bd1a289f54faa0074`；
+  desktop 仅有既定 Tauri `UNK`／`NSS` 三字节安装渠道差异。
+- 保留 `dist-win/rollback-proxy-experience/` 中旧程序及原备份；安装前的最新
+  SQLite 一致性备份为该目录的 `before-install.db`。无数据库 schema 迁移。
+- 本机功能已交付；团队服务器联调、原十条真实供应商测速及继承的宿主拦截
+  清理等待仍按 STATE 保留，未把本地模拟吞吐当作商业代理速度或团队验证。

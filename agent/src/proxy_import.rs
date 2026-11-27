@@ -9,6 +9,36 @@ use fury_shared::proxy_list::{self, ParsedProxy};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
+/// A draft may be incomplete. Validate bounds, not network readiness.
+pub fn draft_key(scope: &str) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    ensure!(!scope.is_empty() && scope.len()<=512 && !scope.chars().any(char::is_control), "Invalid proxy draft scope");
+    Ok(format!("proxy_draft:{:x}", Sha256::digest(scope.as_bytes())))
+}
+pub fn validate_draft(value: &Value) -> Result<()> {
+    let obj=value.as_object().ok_or_else(||anyhow::anyhow!("Invalid proxy draft"))?;
+    ensure!(obj.keys().all(|k|matches!(k.as_str(),"text"|"prefix"|"protocol"|"checker"|"custom"|"selected")),"Invalid proxy draft fields");
+    for (key,limit) in [("text",proxy_list::MAX_IMPORT_BYTES),("prefix",80),("protocol",16),("checker",2048),("custom",2048)] {
+        ensure!(obj.get(key).and_then(Value::as_str).is_some_and(|s|s.len()<=limit), "Proxy draft field exceeds its limit");
+    }
+    ensure!(obj.get("selected").is_none_or(|v|v.as_array().is_some_and(|a|a.len()<=100&&a.iter().all(|n|n.as_u64().is_some_and(|n|n>0&&n<=20000)))),"Invalid draft selection");
+    ensure!(matches!(obj.get("protocol").and_then(Value::as_str),Some("auto"|"http"|"https"|"socks5")),"Invalid draft protocol");
+    Ok(())
+}
+pub fn front_signature(front: &crate::front_proxy::Config) -> String {
+    use sha2::{Digest,Sha256};
+    format!("{:x}",Sha256::digest(serde_json::to_vec(front).unwrap_or_default()))
+}
+pub fn observation(value: &Value, signature: &str) -> Value {
+    let mut safe=serde_json::Map::new();
+    for key in ["ok","proxy_ok","checker_status","ip","country","region","city","timezone","ms","network_ms","kind","geo_source","error_code","suggested_kind"] {
+        if let Some(v)=value.get(key) {safe.insert(key.into(),v.clone());}
+    }
+    safe.insert("checked_at".into(),value.get("checked_at").cloned().unwrap_or_else(||json!(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64)));
+    safe.insert("front_signature".into(),json!(signature));
+    Value::Object(safe)
+}
+
 pub struct Options {
     pub protocol: String,
     pub prefix: String,
@@ -77,14 +107,15 @@ impl Options {
         })
     }
 }
-pub fn preview(text: &str, protocol: &str) -> Result<Value> {
+pub fn preview_with_existing(text: &str, protocol: &str, existing: &HashSet<String>) -> Result<Value> {
     let mut seen = HashSet::new();
     let rows = proxy_list::parse_import(text,protocol)?.into_iter().map(|(line, p)|match p {
         Ok(p) => {
-            let duplicate=!seen.insert(p.identity());
+            let identity=p.identity();
+            let duplicate=!seen.insert(identity.clone()) || existing.contains(&identity);
             json!({"line":line,"kind":p.scheme,"host":p.host,"port":p.port,
                 "has_auth":p.username.is_some(),"has_rotation":p.rotate_url.is_some(),
-                "shape":format!("{:?}",p.shape),"status":if duplicate {"duplicate"} else {"valid"}})
+                "shape":format!("{:?}",p.shape),"status":if duplicate {"duplicate"} else {"valid"},"existing":existing.contains(&identity)})
         }
         Err(e)=>json!({"line":line,"status":if e.code=="header" {"header"} else {"error"},"code":e.code,"error":e.message}),
     }).collect::<Vec<_>>();
@@ -464,8 +495,28 @@ pub async fn check(
 mod tests {
     use super::*;
     #[test]
+    fn draft_scope_validation_and_observations_do_not_leak_secrets() {
+        let mut draft=json!({"text":"incomplete SECRET:bad","prefix":"batch","protocol":"auto","checker":"quick","custom":"","selected":[1]});
+        validate_draft(&draft).unwrap();
+        assert_ne!(draft_key("local").unwrap(),draft_key("team/user").unwrap());
+        assert!(!draft_key("team/SECRET").unwrap().contains("SECRET"));
+        draft["text"]=json!("x".repeat(proxy_list::MAX_IMPORT_BYTES+1));assert!(validate_draft(&draft).is_err());
+        let result=json!({"ok":false,"error":"SECRET_PASSWORD","error_detail":"SECRET_USER","url":"http://SECRET@host","kind":"socks5"});
+        let safe=observation(&result,"route");assert!(!safe.to_string().contains("SECRET"));assert!(safe.get("checked_at").is_some());
+    }
+    #[test]
+    fn existing_preview_is_offline_and_does_not_merge_distinct_sessions() {
+        let p=proxy_list::parse_line("socks5://user:pass@host:1080").unwrap();
+        let seen=HashSet::from([p.identity()]);
+        let v=preview_with_existing("socks5://user:pass@HOST:1080\nsocks5://other:pass@host:1080","auto",&seen).unwrap();
+        assert_eq!(v["rows"][0]["status"],"duplicate");
+        assert_eq!(v["rows"][0]["existing"],true);
+        assert_eq!(v["rows"][1]["status"],"valid");
+        assert!(!v.to_string().contains("user"));assert!(!v.to_string().contains("pass"));
+    }
+    #[test]
     fn preview_has_no_secrets_marks_duplicates_and_preserves_protocols() {
-        let v=preview("HOST.example:1080:SECRET_USER:SECRET_PASSWORD\nhost.example:1080:SECRET_USER:SECRET_PASSWORD\nsocks5://u:p@other.example:80\nbad", "auto").unwrap();
+        let v=preview_with_existing("HOST.example:1080:SECRET_USER:SECRET_PASSWORD\nhost.example:1080:SECRET_USER:SECRET_PASSWORD\nsocks5://u:p@other.example:80\nbad", "auto", &HashSet::new()).unwrap();
         assert!(!v.to_string().contains("SECRET"));
         assert_eq!(v["rows"][0]["kind"], "auto");
         assert_eq!(v["rows"][1]["status"], "duplicate");

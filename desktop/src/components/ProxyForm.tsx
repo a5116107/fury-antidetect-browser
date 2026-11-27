@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useRef, useState } from "react";
-import { api, type LocalProxy } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { api, type LocalProxy, type ProxyCheckResult } from "../api";
 import { Icon } from "./Icon";
 import { NetworkReport } from "./NetworkReport";
 import { useI18n } from "../i18n";
 import { spreadPastedProxy } from "../proxyLine";
 import { proxyUrl, wgEndpoint } from "../proxyUrl";
 import { WireGuardConf } from "./WireGuardConf";
+
+import { ProxyResult } from "./ProxyResult";
+import { ProxyChecker } from "./ProxyChecker";
+import { validProxyEndpoint } from "../proxyExperience";
+import { useProxyDialog } from "../proxyDialog";
+import { useAsk } from "./Ask";
 
 const KINDS = ["socks5", "http", "https", "wireguard"] as const;
 
@@ -41,16 +47,21 @@ export function proxyLock(
 export function ProxyForm({
   editing,
   myEmail = null,
+  boundCount = 0,
+  runningCount = 0,
   onClose,
   onSaved,
 }: {
   editing: LocalProxy | null;
   myEmail?: string | null;
+  boundCount?: number;
+  runningCount?: number;
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
   const { t, say } = useI18n();
-  const locked = editing ? proxyLock(editing, myEmail, t) : null;
+  const locked = (editing ? proxyLock(editing, myEmail, t) : null) ?? (runningCount ? t("ux.runningProtected") : null);
+  const { ask, dialog } = useAsk();
   const [name, setName] = useState(editing?.name ?? "");
   const [kind, setKind] = useState(editing?.kind ?? "socks5");
   /** The type the pasted address answered on, while it is still the one set. */
@@ -74,26 +85,36 @@ export function ProxyForm({
   const [pass, setPass] = useState(editing?.password ?? "");
   const [rotate, setRotate] = useState(editing?.rotate_url ?? "");
   const [checker, setChecker] = useState(editing?.checker_url ?? "");
-  const [check, setCheck] = useState<{
-    ok: boolean; error?: string; ip?: string; country?: string;
-    city?: string; timezone?: string; ms?: number; suggested_kind?: string | null;
-    error_code?: string | null; error_detail?: string | null; checker_country?: string | null;
-  } | null>(null);
+  const [check, setCheck] = useState<ProxyCheckResult | null>(editing?.last_check ?? null);
   const [diagnosing, setDiagnosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const complete = host.trim() !== "" && Number(port) > 0;
+  const complete = validProxyEndpoint(host, port);
+  const signature = JSON.stringify([kind, host, port, user, pass, conf, checker]);
+  const currentSignature = useRef(signature); currentSignature.current = signature;
+  const lastSignature = useRef(signature);
+  useEffect(() => { if (lastSignature.current !== signature) { setCheck(null); lastSignature.current = signature; } }, [signature]);
+  const initial = useRef(JSON.stringify([name, kind, host, port, user, pass, conf, rotate, checker]));
+  const dirty = !locked && initial.current !== JSON.stringify([name, kind, host, port, user, pass, conf, rotate, checker]);
+  const close = async () => {
+    if (busy) return;
+    if (dirty && await ask({ title: t("ux.formUnsaved"), detail: t("ux.formUnsavedDetail"), confirmLabel: t("ux.draftDiscard"), danger: true }) === null) return;
+    onClose();
+  };
+  const modal = useProxyDialog(() => { void close(); });
   /** The address as typed. `k` is passed explicitly when a check follows a
    *  change of protocol in the same click: setKind lands on the next render and
    *  the request would otherwise go out under the kind that just failed. */
   const url = (k = kind) => proxyUrl(k, host, port, user, k === "wireguard" ? conf : pass);
 
   const runCheck = async (k = kind) => {
+    const expected = JSON.stringify([k, host, port, user, pass, conf, checker]);
     setBusy(true);
     setCheck(null); setError(null);
     try {
-      setCheck(await api.checkProxy(url(k), checker, editing?.id ?? null));
+      const result = await api.checkProxy(url(k), checker, editing?.id ?? null);
+      if (currentSignature.current === expected) setCheck({ ...result, checked_at: Date.now() });
     } catch (e) {
       setError(say(e));
     } finally {
@@ -102,10 +123,10 @@ export function ProxyForm({
   };
 
   return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ height: "auto", maxHeight: "88vh" }} role="dialog" aria-modal="true">
+    <>{dialog}<div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && void close()}>
+      <div ref={modal} className="modal" aria-labelledby="proxy-form-title" style={{ height: "auto", maxHeight: "88vh" }} role="dialog" aria-modal="true">
         <div className="modalHead">
-          <h2>{locked ? t("px.view") : editing ? t("px.edit") : t("px.new")}</h2>
+          <h2 id="proxy-form-title">{locked ? t("px.view") : editing ? t("px.edit") : t("px.new")}</h2>
         </div>
 
         {locked && (
@@ -118,6 +139,8 @@ export function ProxyForm({
           </div>
         )}
 
+        {boundCount > 0 && <div className="modalNotice"><p>{t("ux.boundImpact", { n: boundCount })}</p></div>}
+        <fieldset className="proxyFields" disabled={busy}>
         {/* Locked: the fields still show the proxy and the check still runs,
             but nothing reads as editable that Save would only refuse. */}
         <div className={locked ? "form locked" : "form"} style={{ paddingTop: "var(--s-5)" }}>
@@ -140,7 +163,7 @@ export function ProxyForm({
               {wg && <WireGuardConf id="f-conf" value={conf} onChange={setConf} readOnly={locked !== null} />}
               <div className="row" style={wg ? { marginTop: "var(--s-2)" } : undefined}>
                 {!wg && <>
-                <input id="f-host" value={host} autoFocus={!locked} readOnly={locked !== null} placeholder="exit.provider.net"
+                <input id="f-host" maxLength={253} value={host} autoFocus={!locked} readOnly={locked !== null} placeholder="exit.provider.net"
                   onChange={(e) => setHost(e.target.value)}
                   onPaste={spreadPastedProxy((p) => {
                     kindTouched.current = false;
@@ -156,7 +179,7 @@ export function ProxyForm({
                     setKind(k);
                     setSniffed(k);
                   })} />
-                <input style={{ width: 92 }} value={port} readOnly={locked !== null} placeholder="1080" inputMode="numeric"
+                <input id="f-port" aria-label={t("ux.port")} style={{ width: 92 }} value={port} readOnly={locked !== null} placeholder="1080" inputMode="numeric"
                   onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} />
                 </>}
                 <button style={{ whiteSpace: "nowrap" }} disabled={busy || !complete}
@@ -176,18 +199,7 @@ export function ProxyForm({
                   onClose={() => setDiagnosing(false)}
                 />
               )}
-              {check && (
-                <div className={check.ok ? "verdict good" : "verdict bad"} style={{ marginTop: "var(--s-2)" }}>
-                  {check.ok
-                    ? [check.ip, check.country, check.city, check.timezone].filter(Boolean).join(" · ")
-                    : say({ code: check.error_code ? `pxc.${check.error_code}` : null, message: check.error, vars: { why: check.error_detail ?? "" } })}
-                  {check.ok && check.checker_country && (
-                    <div className="small" title={t("px.serverInWhy")}>
-                      {t("px.serverIn", { country: check.checker_country })}
-                    </div>
-                  )}
-                </div>
-              )}
+              {(check || busy) && <ProxyResult result={check} pending={busy} />}
               {/* A provider hands out `host:port:user:pass`, which says nothing
                   about the protocol, so the form has to guess and is wrong
                   about half the time. Being wrong looks identical to a dead
@@ -218,7 +230,7 @@ export function ProxyForm({
               <div className="row">
                 <input id="f-user" value={user} readOnly={locked !== null} placeholder={editing?.sealed ? t("px.savedUser") : t("px.user")} autoComplete="off"
                   onChange={(e) => setUser(e.target.value)} />
-                <input value={pass} readOnly={locked !== null} placeholder={editing?.sealed ? t("px.savedPassword") : t("px.password")} type="password" autoComplete="off"
+                <input id="f-password" aria-label={t("ux.password")} value={pass} readOnly={locked !== null} placeholder={editing?.sealed ? t("px.savedPassword") : t("px.password")} type="password" autoComplete="off"
                   onChange={(e) => setPass(e.target.value)} />
               </div>
               {/* A team proxy's login and password never reach this form, and
@@ -230,7 +242,7 @@ export function ProxyForm({
           <div className="field">
             <label htmlFor="f-name">{t("px.label")}</label>
             <div>
-              <input id="f-name" value={name} readOnly={locked !== null}
+              <input id="f-name" maxLength={200} value={name} readOnly={locked !== null}
                 placeholder={host ? `${host}:${port || "…"}` : "EU residential"}
                 onChange={(e) => setName(e.target.value)} />
               {!locked && <p className="hint">{t("px.labelHint")}</p>}
@@ -248,22 +260,15 @@ export function ProxyForm({
             </div>
           </div>}
 
-          <div className="field">
-            <label htmlFor="f-checker">{t("px.checker")}</label>
-            <div>
-              <input id="f-checker" value={checker} readOnly={locked !== null} autoComplete="off"
-                placeholder={t("px.checkerDefault")}
-                onChange={(e) => setChecker(e.target.value)} />
-              {!locked && <p className="hint">{t("px.checkerHint")}</p>}
-            </div>
-          </div>
-        </div>
+          <div className="field"><label htmlFor="f-checker">{t("px.checker")}</label><div>{locked ? <input id="f-checker" value={checker} readOnly /> : <ProxyChecker id="f-checker" value={checker} onChange={setChecker} disabled={busy} />}</div></div>
+          {!complete && host && <p className="hint warn">{t("ux.invalidEndpoint")}</p>}
+        </div></fieldset>
 
         <div className="modalFoot">
           {error && <span className="error">{error}</span>}
           <div className="spacer" />
-          <button className={locked ? undefined : "ghost"} onClick={onClose}>{locked ? t("ui.close") : t("ui.cancel")}</button>
-          {!locked && <button className="primary" disabled={busy || !complete}
+          <button className={locked ? undefined : "ghost"} disabled={busy} onClick={() => void close()}>{locked ? t("ui.close") : t("ui.cancel")}</button>
+          {!locked && <button id="proxy-form-save" className="primary" disabled={busy || !complete || checker === "https://"}
             onClick={async () => {
               setBusy(true);
               setError(null);
@@ -290,6 +295,6 @@ export function ProxyForm({
           </button>}
         </div>
       </div>
-    </div>
+    </div></>
   );
 }

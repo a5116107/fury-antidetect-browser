@@ -535,7 +535,11 @@ export interface Preview {
 }
 
 export type ImportProtocol = "auto" | "http" | "https" | "socks5";
+export interface ProxyDraft {
+  text: string; prefix: string; protocol: ImportProtocol; checker: string; custom: string; selected?: number[];
+}
 export interface ProxyImportRow {
+  existing?: boolean;
   line: number; status: "valid" | "duplicate" | "header" | "error";
   kind?: string; host?: string; port?: number; shape?: string;
   has_auth?: boolean; has_rotation?: boolean; error?: string; code?: string;
@@ -546,6 +550,8 @@ export interface ProxyImportResult {
   skipped: { line: number; code: string }[];
 }
 export interface ProxyCheckResult {
+    checked_at?: number;
+    route_changed?: boolean;
     proxy_ok?: boolean;
     checker_status?: number;
     region?: string | null;
@@ -582,6 +588,10 @@ export interface ParsedProxyLine {
 }
 
 export interface LocalProxy {
+  bound_count?: number;
+  running_count?: number;
+  shared_with_profiles?: number;
+  last_check?: ProxyCheckResult;
   id: string;
   name: string;
   kind: string;
@@ -855,6 +865,9 @@ export interface FrontProxyUpdate {
 }
 
 export const api = {
+  proxyDraft: (scope: string): Promise<ProxyDraft | null> => cmd("proxy_draft", { action: "get", scope, draft: null }),
+  saveProxyDraft: (scope: string, draft: ProxyDraft): Promise<unknown> => cmd("proxy_draft", { action: "set", scope, draft }),
+  clearProxyDraft: (scope: string): Promise<unknown> => cmd("proxy_draft", { action: "clear", scope, draft: null }),
   frontProxy: (): Promise<FrontProxySettings> => cmd("front_proxy_settings"),
   saveFrontProxy: (config: FrontProxyUpdate): Promise<FrontProxySettings> =>
     cmd("save_front_proxy_settings", { config }),
@@ -1321,8 +1334,8 @@ export const api = {
   sniffProxyKind: (host: string, port: number): Promise<{ kind: "http" | "socks5" | null }> =>
     cmd("sniff_proxy_kind", { host, port }),
 
-  previewProxyImport: (text: string, protocol: ImportProtocol, checkerUrl: string): Promise<{ rows: ProxyImportRow[] }> =>
-    cmd("preview_proxy_import", { text, protocol, checkerUrl: checkerUrl || null }),
+  previewProxyImport: (text: string, protocol: ImportProtocol, checkerUrl?: string, origin?: "local" | "team"): Promise<{ rows: ProxyImportRow[] }> =>
+    cmd("preview_proxy_import", { text, protocol, checkerUrl: checkerUrl || null, origin: origin ?? null }),
   checkProxyImport: (text: string, protocol: ImportProtocol, checkerUrl: string): Promise<ProxyImportCheck> =>
     cmd("check_proxy_import", { text, protocol, checkerUrl: checkerUrl || null }),
   importProxies: (

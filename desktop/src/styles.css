@@ -2466,3 +2466,45 @@ button.partnerBuy svg {
 .proxyImportPreview table { min-width: 760px; }
 .proxyImportPreview td:last-child { min-width: 220px; max-width: 400px; white-space: normal; overflow-wrap: anywhere; }
 .proxyImport input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--accent); }
+
+/* Proxy workflows reuse Fury's table, dialog and semantic colour tokens. */
+.proxyOverview { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s-3); padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--line); background: var(--surface); }
+.proxyOverview p { margin: var(--s-1) 0 0; overflow-wrap: anywhere; }
+.proxyToolbar { flex-shrink: 0; }
+.proxyFilters, .proxyBatchBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-5); }
+.proxyFilters > input { flex: 1 1 260px; min-width: 140px; }
+.proxyFilters > select { flex: 1 1 130px; min-width: 100px; width: auto; max-width: 220px; }
+.proxyChecker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-width: 0; }
+.proxyChecker label { color: var(--text-dim); font-size: 12px; }
+.proxyChecker select { width: auto; max-width: 100%; }
+.proxyChecker input { flex: 1 1 180px; min-width: 120px; max-width: 340px; }
+.proxyCounts { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-2) var(--s-5); border-bottom: 1px solid var(--line); }
+.proxyResult { display: grid; gap: var(--s-1); margin-top: var(--s-1); color: var(--text); white-space: normal; overflow-wrap: anywhere; }
+.proxyState { display: flex; align-items: center; gap: var(--s-2); font-size: 12px; font-weight: 600; }
+.proxyDot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.proxyResult-unchecked, .proxyResult-stale { color: var(--text-dim); }
+.proxyResult-ok .proxyState { color: var(--ok); }
+.proxyResult-limited .proxyState, .proxyResult-failed .proxyState { color: var(--warn); }
+.proxyResult-checking .proxyState { color: var(--text-dim); }
+.proxyDetails summary, .proxyHelp summary { cursor: pointer; color: var(--text-dim); font-size: 12px; }
+.proxyDetails p { max-width: 480px; }
+.proxyInventory { min-width: 920px; }
+.proxyInventory td:nth-child(2), .proxyInventory td:nth-child(3) { max-width: 220px; overflow-wrap: anywhere; white-space: normal; }
+.proxyInventory td:nth-child(4) { min-width: 250px; max-width: 350px; }
+.proxyInventory .actions { white-space: nowrap; }
+.proxyFields { min-inline-size: 0; margin: 0; padding: 0; border: 0; overflow-y: auto; }
+.proxyCheckbox, .proxyInventory input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--accent); }
+.proxyImport .modalHead { flex-wrap: wrap; gap: var(--s-2); }
+.proxyImportBody h3 { margin: var(--s-2) 0; font-size: 13px; }
+.proxyImport progress, .proxyBatchBar progress { width: 100px; max-width: 100%; accent-color: var(--accent); }
+.proxyHelp { padding: var(--s-2) 0; }
+.askScrim { z-index: 30; }
+@media (max-width: 1000px) { .proxyOverview, .proxyFilters, .proxyBatchBar, .proxyCounts { padding-left: var(--s-3); padding-right: var(--s-3); } }
+
+.proxyEmpty { padding: var(--s-6); text-align: center; }
+.proxyEmpty h3 { margin: 0 0 var(--s-2); }
+.proxyInventory th:nth-child(4) { white-space: normal; }
+.proxyBatchBar > .proxyChecker { flex: 0 1 auto; }
+.proxyBatchBar .proxyChecker { max-width: 440px; }
+.proxyBatchBar .proxyChecker input { max-width: 270px; }
+.proxyBatchBar .proxyChecker select { max-width: 210px; }

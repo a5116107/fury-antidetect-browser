@@ -246,11 +246,12 @@ export function BulkProfiles({
                         <option value="">{t("bp.noProxy")}</option>
                         {proxies.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {countryPrefix(p.last_country)}{p.name} · {p.kind}://{p.host}:{p.port}
+                            {countryPrefix(p.last_country)}{p.name} · {p.kind}://{p.host}:{p.port} · {(p.bound_count ?? p.shared_with_profiles ?? 0) > 0 ? t("px.usedByN", { n: p.bound_count ?? p.shared_with_profiles ?? 0 }) : t("ux.unused")}
                           </option>
                         ))}
                       </Select>
                       <p className="hint">{t("bp.proxyHint")}</p>
+                      {proxyId && n > 1 && <p className="hint warn">{t("ux.sharedWarning", { n: n - 1 })}</p>}
                     </div>
                   </div>
 

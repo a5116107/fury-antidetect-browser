@@ -125,7 +125,7 @@ def origin():
 
 
 def run(args):
-    with tempfile.TemporaryDirectory(prefix='fury-proxy-import-') as root, contextlib.ExitStack() as stack:
+    with helpers['fixture_home'](prefix='fury-proxy-import-') as root, contextlib.ExitStack() as stack:
         home = Path(root)
         target = stack.enter_context(serve(origin()))
         exits = [stack.enter_context(serve(exit_proxy(k, {'check.invalid:80': target.server_address})))
@@ -197,6 +197,60 @@ def run(args):
                 passwords = [row[0] for row in db.execute('SELECT password FROM proxies')]
                 assert passwords and all(p.startswith('fury:v1:') and 'fixture-password' not in p for p in passwords)
             print('PASS selected import skips normalized duplicates, preserves distinct sessions and encrypts credentials')
+            saved_id = result['saved'][0]['id']
+            # The read-only preview recognizes existing normalized identities locally.
+            preview = agent.call('proxies.previewImport', {**params, 'text': f'http://fixture-user:fixture-password@{hosts[0]}'})
+            assert preview['rows'][0]['status'] == 'duplicate' and preview['rows'][0]['existing']
+            team_preview = agent.call('proxies.previewImport', {**params, 'include_existing': False, 'text': f'http://fixture-user:fixture-password@{hosts[0]}'})
+            assert team_preview['rows'][0]['status'] == 'valid'
+            print('PASS duplicate preview uses normalized local inventory without leaking local identities into team scope')
+
+            draft = {'text': text, 'prefix': 'fixture draft', 'protocol': 'auto', 'checker': 'quick', 'custom': '', 'selected': [2, 3]}
+            agent.call('proxies.draft.set', {'scope': 'local-fixture', 'draft': draft})
+            assert agent.call('proxies.draft.get', {'scope': 'local-fixture'}) == draft
+            assert agent.call('proxies.draft.get', {'scope': 'team-fixture'}) is None
+            with contextlib.closing(sqlite3.connect(home / 'fury.db')) as db:
+                raw = db.execute("SELECT value FROM agent_settings WHERE key LIKE 'proxy_draft:%'").fetchone()[0]
+                assert raw.startswith('fury:v1:') and 'fixture-password' not in raw
+            agent.stop(); agent.start()
+            assert agent.call('proxies.draft.get', {'scope': 'local-fixture'}) == draft
+            agent.call('proxies.draft.clear', {'scope': 'local-fixture'})
+            assert agent.call('proxies.draft.get', {'scope': 'local-fixture'}) is None
+            print('PASS encrypted partial drafts survive agent restart, retain selection, isolate scope and clear explicitly')
+
+            checked = agent.call('proxies.check', {'url': '', 'id': saved_id, 'checker_url': 'http://check.invalid/json'})
+            assert checked['ok']
+            def saved_proxy():
+                return next(p for p in agent.call('proxies.list') if p['id'] == saved_id)
+            last = saved_proxy()['last_check']
+            assert last['ok'] and last['checked_at'] and last['ip'] == '203.0.113.42'
+            assert 'front_signature' not in last and 'fixture-password' not in json.dumps(last)
+            # An edited unsaved URL passing a saved ID must not update its cached identity.
+            agent.call('proxies.check', {'url': f'http://fixture-user:wrong-password@{hosts[0]}', 'id': saved_id, 'checker_url': 'http://check.invalid/json'})
+            assert saved_proxy()['last_check']['checked_at'] == last['checked_at']
+            agent.call('network.front_proxy.set', {**config, 'password': 'wrong'})
+            assert saved_proxy()['last_check']['route_changed']
+            agent.call('network.front_proxy.set', config)
+            print('PASS latest observations persist safely, detect front changes and reject unsaved-form result pollution')
+
+            persona = next(p for p in agent.call('personas.list') if p['os'].startswith('Windows '))
+            profile = {'id': '', 'project_id': None, 'name': 'Proxy guard fixture', 'notes': '', 'tags': [], 'status': '',
+                'persona_id': persona['id'], 'fp_seed': 17, 'proxy_id': saved_id, 'timezone': None, 'languages': None,
+                'overrides': {}, 'start_urls': [], 'allow_no_proxy': False, 'last_opened_at': None}
+            profile['id'] = agent.call('profiles.upsert', profile)['id']
+            assert 'Reassign' in agent.call('proxies.delete', {'id': saved_id}, error=True, code='ux.deleteProtected')
+            agent.call('profiles.upsert', {**profile, 'proxy_id': None})
+            assert any(p['id'] == saved_id for p in agent.call('proxies.list'))
+            print('PASS deleting an assigned proxy is blocked at IPC; explicit reassignment preserves both records')
+            agent.call('profiles.upsert', profile)
+            agent.call('profiles.upsert', {**profile, 'proxy_id': '', 'proxy': None})
+            assert next(p for p in agent.call('profiles.list') if p['id'] == profile['id'])['proxy'] is None
+            print('PASS bulk unbind accepts its existing empty-ID contract and retains the saved proxy')
+            deleted = agent.call('proxies.upsert', {**saved_proxy(), 'id': '', 'name': 'Disposable deleted proxy'})['id']
+            agent.call('proxies.delete', {'id': deleted})
+            assert 'removed' in agent.call('profiles.upsert', {**profile, 'proxy_id': deleted}, error=True, code='ux.proxyRemoved')
+            print('PASS a stale binding selection is rejected after another action deletes the proxy')
+
 
             before = sum(len(s.targets) for s in exits)
             agent.call('network.front_proxy.set', {**config, 'password': 'wrong'})
@@ -219,13 +273,32 @@ def run(args):
                 fixture.write_text('\n'.join([f'http://ui-user:fixture-password@{hosts[0]}',
                                               f'{hosts[1]}:ui-user:fixture-password',
                                               f'http://ui-user:fixture-password@{hosts[0]}', 'bad-input']), encoding='utf-8')
-                desktop = subprocess.Popen([str(args.desktop.resolve())], env=agent.env,
+                with socket.socket() as listener:
+                    listener.bind(('127.0.0.1', 0))
+                    cdp_port = listener.getsockname()[1]
+                ui_env = agent.env.copy()
+                ui_env['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = f'--remote-debugging-port={cdp_port} --remote-debugging-address=127.0.0.1'
+                ui_env['WEBVIEW2_USER_DATA_FOLDER'] = str(home / 'webview')
+                desktop = subprocess.Popen([str(args.desktop.resolve())], env=ui_env,
                                            stdout=agent.log, stderr=agent.log, creationflags=subprocess.CREATE_NO_WINDOW)
-                env = agent.env.copy()
+                # The UI tool attaches to this native WebView, not a substitute page.
+                env = ui_env.copy()
+                env['FURY_FIXTURE_CDP'] = str(cdp_port)
                 check = subprocess.run(['pwsh', '-NoProfile', '-File', 'tools/verify-proxy-import-ui.ps1',
                                         '-FuryProcessId', str(desktop.pid), '-Fixture', str(fixture),
-                                        '-Checker', 'http://check.invalid/json'], env=env, timeout=150)
+                                        '-Checker', 'http://check.invalid/json'], env=env, timeout=240)
                 assert check.returncode == 0, 'Native UI verifier failed'
+                desktop.wait(timeout=30)
+                agent.stop(); agent.start()
+                # Reuse the exact same encrypted data scope and WebView profile.
+                desktop = subprocess.Popen([str(args.desktop.resolve())], env=ui_env,
+                    stdout=agent.log, stderr=agent.log, creationflags=subprocess.CREATE_NO_WINDOW)
+                check = subprocess.run(['pwsh', '-NoProfile', '-File', 'tools/verify-proxy-import-ui.ps1',
+                    '-FuryProcessId', str(desktop.pid), '-Fixture', str(fixture),
+                    '-Checker', 'http://check.invalid/json', '-ResumeCloseTest'], env=env, timeout=100)
+                assert check.returncode == 0, 'Native restart draft recovery failed'
+                desktop.wait(timeout=30)
+
             print('PROXY_IMPORT_RUNTIME: PASS (isolated local fixtures only)')
         finally:
             if desktop and desktop.poll() is None:

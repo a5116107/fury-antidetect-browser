@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, type DomainList, type FrontProxySettings as FrontProxyConfig, type FrontProxyUpdate, type KeptPersona, type Shell } from "../api";
+import { useAsk } from "./Ask";
 import { RecoveryKey } from "./RecoveryKey";
 import { SecondFactor } from "./SecondFactor";
 import { languageNames, languages, useI18n, type Language } from "../i18n";
@@ -31,7 +32,7 @@ type Tab = (typeof TABS)[number];
  *  (.github/workflows/persona-issue.yml). Drop the file in; a robot does the rest. */
 const PERSONA_FORM = "https://github.com/furyteamtop/fury-antidetect-browser/issues/new?template=persona.yml";
 
-function FrontProxySettings({ onSaved }: { onSaved: () => Promise<void> }) {
+function FrontProxySettings({ onSaved, onDirty }: { onSaved: () => Promise<void>; onDirty: (dirty: boolean) => void }) {
   const { t, say } = useI18n();
   const [config, setConfig] = useState<FrontProxyConfig | null>(null);
   const [password, setPassword] = useState("");
@@ -58,6 +59,7 @@ function FrontProxySettings({ onSaved }: { onSaved: () => Promise<void> }) {
   });
   const invalid = !config || !config.host.trim() || !Number.isInteger(config.port) || config.port < 1 || config.port > 65535;
   const change = (value: Partial<FrontProxyConfig>) => {
+    onDirty(true);
     setConfig((previous) => previous ? { ...previous, ...value } : previous);
     setNotice(null);
     setError(null);
@@ -101,21 +103,21 @@ function FrontProxySettings({ onSaved }: { onSaved: () => Promise<void> }) {
             <label htmlFor="front-proxy-password">{t("fp.password")}</label>
               <input id="front-proxy-password" type="password" value={password} disabled={busy || clearAuth} autoComplete="new-password"
                 placeholder={config.has_password ? t("fp.keepPassword") : ""}
-                onChange={(e) => { setPassword(e.target.value); setNotice(null); }} />
+                onChange={(e) => { setPassword(e.target.value); setNotice(null); onDirty(true); }} />
           </div>
           <label className="row">
             <input type="checkbox" style={{ width: 14, height: 14, accentColor: "var(--accent)" }} checked={clearAuth} disabled={busy}
-              onChange={(e) => { setClearAuth(e.target.checked); setNotice(null); }} />
+              onChange={(e) => { setClearAuth(e.target.checked); setNotice(null); onDirty(true); }} />
             <span>{t("fp.clearAuth")}</span>
           </label>
-          <p className="hint">{t("fp.scope")}</p>
+          <p className="hint">{t("fp.scope")}</p><p className="hint">{t("ux.firstHopOnly")}</p>
           <div className="row">
             <button className="primary" disabled={busy || invalid} onClick={async () => {
               setBusy(true); setError(null); setNotice(null);
               try {
                 setConfig(await api.saveFrontProxy(draft(false)));
                 await onSaved();
-                setPassword(""); setClearAuth(false); setNotice(t("fp.saved"));
+                setPassword(""); setClearAuth(false); onDirty(false); setNotice(t("fp.saved"));
               } catch (e) { setError(say(e)); }
               finally { setBusy(false); }
             }}>{t("fp.save")}</button>
@@ -160,6 +162,10 @@ export function Settings({
   onClose: () => void;
   initialTab?: Tab;
 }) {
+  const [frontDirty, setFrontDirty] = useState(false);
+  const { ask, dialog } = useAsk();
+  const leaveFront = async () => !frontDirty || await ask({ title: t("ux.settingsUnsaved"), confirmLabel: t("ux.draftDiscard"), danger: true }) !== null;
+  const close = async () => { if (await leaveFront()) onClose(); };
   const [theme, setTheme] = useTheme();
   const { t, language, resolved, setLanguage } = useI18n();
   const [whenStyle, setWhenStyle] = useWhenStyle();
@@ -177,7 +183,7 @@ export function Settings({
   const [error, setError] = useState<string | null>(null);
 
   return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <>{dialog}<div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && void close()}>
       <div className="modal" role="dialog" aria-modal="true">
         <div className="modalHead">
           <h2>{t("set.title")}</h2>
@@ -185,7 +191,7 @@ export function Settings({
 
         <div className="tabs" role="tablist">
           {TABS.map((x) => (
-            <button key={x} role="tab" aria-selected={tab === x} onClick={() => setTab(x)}>
+            <button key={x} role="tab" aria-selected={tab === x} onClick={async () => { if (x !== tab && await leaveFront()) { setFrontDirty(false); setTab(x); } }}>
               {t(`set.tab.${x}` as never)}
             </button>
           ))}
@@ -194,7 +200,7 @@ export function Settings({
         <div className="form settings" style={{ flex: 1, overflowY: "auto" }}>
           {tab === "general" && (
             <>
-              <FrontProxySettings onSaved={async () => onChanged(await api.shell())} />
+              <FrontProxySettings onDirty={setFrontDirty} onSaved={async () => onChanged(await api.shell())} />
               <div className="settingsGroup">
                 <h2>{t("set.appearance")}</h2>
                 <p>{t("set.appearanceHint")}</p>
@@ -430,12 +436,12 @@ export function Settings({
 
         <div className="modalFoot">
           <div className="spacer" />
-          <button className="primary" onClick={onClose}>
+          <button className="primary" onClick={() => void close()}>
             {t("set.done")}
           </button>
         </div>
       </div>
-    </div>
+    </div></>
   );
 }
 

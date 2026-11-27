@@ -1,32 +1,35 @@
 # Project state
 
 <!-- resume:start -->
-Task: CP — user reports slow proxy checks, 429 errors and poor location results.
-Source: main 96a3835; only inherited untracked WidevineCdm/ (cleanup blocked).
-Plan: [PROXY_IMPORT.md](PROXY_IMPORT.md); FP plan [PROXY_CHAIN.md](PROXY_CHAIN.md).
-CP1 baseline: auto/ipapi 1782 ms -> 429; SOCKS5/ipify 2865 ms -> IP/no city.
-Causes: custom URL disabled MMDB; repeated sniffs and diagnostic redials.
-CP2 verified: original-request errors; 60s per-front/gateway protocol hints,
-no IP/auth cache. Ten-row fixture opens 10 tunnels (old 30); auth failure one.
-CP3 verified: quick IP + bundled DB-IP geo for custom/default channels;
-short statuses, separate proxy_ok/checker_status. Geo aliases/429 reason fixed.
-Live debug checks of active rows 1/2 succeeded in 2239/2011 ms, SOCKS5, SG,
-Ulu Bedok, Asia/Singapore, source local; second reused the protocol hint.
-CP4 local delivered: NSIS/install exit 0, installed identity verified, native
-success/compact-429/checker-switch/save/readback and narrow/focus checks pass.
-Agent 304 pass/2 ignored; 11 focused GeoIP and cache/queue regressions pass.
-Installed agent SHA256 961a7286…c8f3c95f; no changes to v2rayN or stored records.
-Installed data: 0 profiles, 1 proxy; front HTTP 127.0.0.1:10808; v2rayN unchanged.
-Draft incident: the volatile 10-row draft was lost after fixture failure and
-IntPtr.Zero startup-wait bug. Helper fixed; saved 1 proxy preserved. User informed
-and asked to repaste into ready quick-mode window; 10-row live timing pending.
-Delivery: owned code/tests/docs included in the local commit with this checkpoint.
-Next: await operator's repaste for full live batch; no automatic import/rotation.
-Official origin is never a push target. No new worktree/dependencies planned.
-Pending: inherited host-rejected cleanup below; team live acceptance.
+Task: PX — productize proxy interactions against commercial browser workflows.
+Base: main d359d00; local delivery only, no upstream push.
+Plan: [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md); prior [PROXY_IMPORT.md](PROXY_IMPORT.md).
+PX1-PX4 verified locally: product journeys, scoped inventory/actions, unified
+verdicts, encrypted restart recovery, binding guards and plain-language UI.
+PX5 local delivery verified: agent 307 pass/2 ignored, desktop 43 pass,
+parser 16 pass; native import/bind/immediate reopen/focus/close/restart pass.
+Fixed actual save-before-refresh race and empty-ID bulk-unbind regression.
+Final NSIS installed with exit 0. Installed native controls and normal window
+close/restart/readback pass; current Fury is open on the installed proxy page.
+1 profile, 21 proxies, front settings and drafts unchanged (hash verified).
+Evidence: dist-win/proxy-ux-native.log, proxy-ux-installed.json and build/tests.
+Agent SHA256 ff4735f817c72e17828694bb4199591d8634218864c60d1bd1a289f54faa0074.
+Next: no ready work in this local PX delivery; preserve open external waits.
+No real provider probes/rotation/export for markup QA; no upstream push.
+Pending: inherited host-rejected cleanup; team E2E and original CP ten-row timing.
 <!-- resume:end -->
 
 ## Acceptance
+- PX1: verified — commercial workflow review and product acceptance in plan.
+- PX2: verified — encrypted recovery, scoped observations, mutation/binding
+  guards, safe null/empty-ID unbind and localized recovery errors.
+- PX3: verified — filters, visible selections, batch progress/cancel/retry,
+  delete protections and unified current/historical verdicts in native UI.
+- PX4: verified locally — import-to-binding handoff, immediate saved readback,
+  unsaved confirmations, keyboard/focus, 900-CSS-pixel UI and native restart.
+- PX5: verified local delivery — final source tests/build, NSIS install,
+  installed controls/restart, executable identity and unchanged-data readback;
+  source/docs/tests in the local task commit, no upstream sync authorized.
 - CP1: verified — old boolean-429 reason regression failed, now passes; old
   ten-row fixture needed 30 tunnels, new path needs 10 with distinct sessions.
 - CP2: verified — single-flight route-bound 60-second protocol hints; no cached
@@ -66,10 +69,11 @@ Pending: inherited host-rejected cleanup below; team live acceptance.
 - Default IP-check endpoint: HTTP 429 confirmed independently. An alternate IP
   checker returned HTTP 200 through the same listener and succeeded through the
   installed agent with the saved front hop. Default endpoint was not changed.
-- Installed post-save restart was not executed: host rejected that command before
-  process creation. Installation did close the original release and start the
-  modified runtime; saved-setting restart recovery was proved with an isolated
-  agent. Owner: host execution controls; release: permitted restart observation.
+- Installed normal close/restart is now verified for PX: native controls and
+  independent IPC/SQLite readback retain the front settings and saved inventory.
+- Team-server E2E remains untested; owner: operator of a test team server;
+  release: isolated team roles/sealing/import/binding acceptance. Original CP
+  ten-row provider timing awaits the operator repasting its rows into Fury.
 
 ## Owned cleanup wait
 - Repository `WidevineCdm/`: 4 files, 22,972,850 bytes. Early batch verifier used
@@ -83,3 +87,6 @@ Pending: inherited host-rejected cleanup below; team live acceptance.
   database/logs after a SQLite handle-lifetime bug. Script now closes that handle.
   Native cleanup was rejected by host policy; preserve the path, no tool/shell
   retry. Owner: this task; release: host-supported cleanup permission/status.
+
+- PX fixture cleanup: `%TEMP%/fury-front-proxy-836xzdwp`, runtime.log only
+  (2092 bytes); test exited, host rejected cleanup before execution. No retry.

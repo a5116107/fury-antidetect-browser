@@ -789,6 +789,35 @@ impl Store {
         Ok(config)
     }
 
+    /// Machine-only UI recovery/observations share the existing encrypted vault.
+    /// Keys come from the caller, never a SQL fragment; locked data stays locked.
+    pub async fn local_value(&self, key: &str) -> anyhow::Result<Option<serde_json::Value>> {
+        let value: Option<String> = sqlx::query_scalar("SELECT value FROM agent_settings WHERE key = ?")
+            .bind(key).fetch_optional(&self.pool).await?;
+        value.map(|sealed| {
+            anyhow::ensure!(self.vault.opens(&sealed), "Unlock the local vault to restore saved proxy work");
+            serde_json::from_str(&self.vault.open_value(&sealed)).map_err(|_|anyhow::anyhow!("Saved proxy work is unreadable; it has not been overwritten"))
+        }).transpose()
+    }
+
+    pub async fn save_local_value(&self, key: &str, value: Option<&serde_json::Value>) -> anyhow::Result<()> {
+        if let Some(value) = value {
+            let plain = serde_json::to_string(value)?;
+            let sealed = self.vault.seal(&plain);
+            anyhow::ensure!(sealed != plain, "Unlock the local vault before saving proxy work; plaintext storage is disabled");
+            sqlx::query("INSERT INTO agent_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+                .bind(key).bind(sealed).execute(&self.pool).await?;
+        } else {
+            sqlx::query("DELETE FROM agent_settings WHERE key=?").bind(key).execute(&self.pool).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn proxy_references(&self, id: &str) -> anyhow::Result<Vec<String>> {
+        Ok(sqlx::query_scalar("SELECT id FROM profiles WHERE proxy_id=? AND deleted_at IS NULL")
+            .bind(id).fetch_all(&self.pool).await?)
+    }
+
     pub async fn save_front_proxy(&self, config: &crate::front_proxy::Config) -> anyhow::Result<()> {
         config.validate()?;
         let plain = serde_json::to_string(config)?;
@@ -1396,6 +1425,22 @@ mod tests {
         assert!(locked.front_proxy().await.is_err(), "locked credentials must not become a direct route");
         assert!(locked.save_front_proxy(&config).await.is_err(), "never save credentials as plain text");
         assert_eq!(s.front_proxy().await.unwrap().password, config.password);
+    }
+
+    #[tokio::test]
+    async fn proxy_work_is_encrypted_and_locked_vault_preserves_it() {
+        let s=store().await;
+        let secret=serde_json::json!({"text":"HOST:PORT:SECRET_USER:SECRET_PASSWORD"});
+        s.save_local_value("proxy_draft:test",Some(&secret)).await.unwrap();
+        let raw:String=sqlx::query_scalar("SELECT value FROM agent_settings WHERE key='proxy_draft:test'").fetch_one(&s.pool).await.unwrap();
+        assert!(raw.starts_with("fury:v1:"));assert!(!raw.contains("SECRET"));
+        assert_eq!(s.local_value("proxy_draft:test").await.unwrap(),Some(secret.clone()));
+        let locked=Store{pool:s.pool.clone(),vault:std::sync::Arc::new(crate::vault::Vault::for_tests_without_key())};
+        assert!(locked.local_value("proxy_draft:test").await.is_err());
+        assert!(locked.save_local_value("proxy_draft:test",Some(&secret)).await.is_err());
+        assert_eq!(s.local_value("proxy_draft:test").await.unwrap(),Some(secret));
+        s.save_local_value("proxy_draft:test",None).await.unwrap();
+        assert!(s.local_value("proxy_draft:test").await.unwrap().is_none());
     }
 
     fn blank(project: &str, name: &str) -> Profile {

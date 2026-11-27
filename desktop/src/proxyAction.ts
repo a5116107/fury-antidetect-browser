@@ -9,6 +9,7 @@ export type ProxyAction = {
   /** `null` means a successful rotation invalidated the old exit. */
   exit?: ProxyExit | null;
   ms?: number;
+  checkedAt?: number;
   checkerCountry?: string | null;
   suggestedKind?: string | null;
   proxyConnected?: boolean;

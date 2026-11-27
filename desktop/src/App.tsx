@@ -620,6 +620,12 @@ export function App() {
     const scope = proxyScopeRef.current;
     const activeKey = `${scope}:${key}`;
     if (activeProxyActions.current.has(activeKey)) return false;
+    if (action === "rotate") {
+      const bound=profiles.filter(p=>p.proxy?.id===proxyId && p.origin===origin);
+      if (bound.some(p=>p.running)) {setError(t("ux.runningProtected"));return false;}
+      if (await ask({title:t("ux.rotateTitle"),detail:t("ux.rotateConfirm",{n:bound.length}),confirmLabel:t("px.rotateNow"),danger:true})===null) return false;
+      if (scope!==proxyScopeRef.current || activeProxyActions.current.has(activeKey)) return false;
+    }
     activeProxyActions.current.add(activeKey);
     const previousExit = proxyActions.get(key)?.exit;
     setProxyActions((actions) => new Map(actions).set(key, {
@@ -665,6 +671,7 @@ export function App() {
             ? { ip: result.ip, country: result.country, city: result.city, region: result.region, timezone: result.timezone }
             : rechecking ? null : previousExit,
           ms: result.network_ms ?? result.ms,
+          checkedAt: result.checked_at ?? Date.now(),
           proxyConnected: result.proxy_ok,
           checkerStatus: result.checker_status,
           geoSource: result.geo_source,
@@ -688,6 +695,7 @@ export function App() {
           status: "error",
           exit: rechecking ? null : previousExit,
           error: say(e),
+          checkedAt: Date.now(),
         }));
       }
       return false;
@@ -1788,6 +1796,11 @@ export function App() {
             them looking for a profile list that was never theirs. */}
         {view === "proxies" && (
           <Proxies
+            key={proxyScope}
+            draftScope={proxyScope}
+            settingsOpen={settingsOpen}
+            onFrontSettings={() => {setSettingsTab("general");setSettingsOpen(true);}}
+            onOpenProfiles={() => setView("profiles")}
             profiles={profiles}
             local={local}
             myEmail={me?.email ?? null}
@@ -1974,10 +1987,10 @@ export function App() {
             initialTab={editTab}
             onClose={() => { setEditing(undefined); setEditTab(undefined); }}
             onSaved={async () => {
-              setEditing(undefined);
-              setEditTab(undefined);
               await load();
               await refreshProfiles();
+              setEditing(undefined);
+              setEditTab(undefined);
             }}
           />
         )}

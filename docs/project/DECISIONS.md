@@ -177,3 +177,53 @@ the newly started window. This does not recover that draft: the user was told
 plainly and asked to repaste into the ready quick-mode importer, without sending
 credentials to chat. Stored data is preserved. Full original ten-row live timing
 remains pending; no credential-bearing draft was written to a file or log.
+
+## 2026-11-27 — PX: proxy workflows are a product, not a diagnostics console
+
+The user explicitly requires productized proxy interactions. Reuse the existing
+inventory, forms, profile picker and routing implementation. The commercial
+workflow references, journey map and acceptance are in `PROXY_EXPERIENCE.md`.
+The user-facing path is import → understand the check → bind a saved proxy →
+maintain it. Prefer one context-sensitive batch action, clear empty/error states,
+plain verdicts and actionable recovery. Put implementation detail behind details;
+do not introduce a paid tier, provider purchase flow or a second proxy manager.
+
+Persist unfinished imports only in the existing local encrypted vault, scoped to
+the local/team identity; serialize writes and explicit clearing. Window close
+waits for the latest draft. A failed vault operation preserves visible work and
+does not downgrade to plaintext. Latest saved observations are whitelisted,
+route-bound, aged and invalidated on edits/rotation. Tests do not change or rotate
+real providers. Existing proxy sharing remains supported with usage warnings.
+
+Guard route mutations on the same lease as checks/launch. Assigned proxies must
+be reassigned before deletion; running profiles block route edits and rebinding.
+The empty-ID bulk-unbind request is an established contract: normalize it just
+like storage, while rejecting a deleted nonempty ID. A minimal IPC reproduction
+failed before the correction and passed afterward. Guard failures carry the
+existing translation-code envelope, not raw English-only recovery instructions.
+
+Native click QA found both a confirmation-layer collision and a save-before-
+refresh race. Raise the shared confirmation above its invoking modal, retain
+focus/Escape behavior, and finish profile refresh before closing the saved
+dialog. The regression immediately reopens the saved profile and reads its
+binding, then verifies the corresponding proxy is protected from deletion.
+Harness selectors distinguish navigation from a same-named table header; no
+forced clicks or synthetic DOM updates stand in for the user's actions.
+
+Final evidence: agent 307 passed / 2 existing ignored, desktop 43 passed, shared
+parser 16 passed (unchanged matching evidence), TypeScript/Vite and Windows NSIS
+build. Final native import/check/quota/filter/bind/reopen/confirm/focus/close/
+restart checks pass with zero observed page/console errors or failed requests.
+Actual Chromium loads a local page through both hops and rejects mutations while
+running. The Python named-pipe fixture now matches the native bounded busy-open
+retry and never replays a request after writing it.
+
+NSIS exited 0; actual installed controls, normal close/restart and independent
+IPC/SQLite readback pass. The 1 profile, 21 proxies, front settings and drafts
+match the pre-install digest. Installed agent matches release SHA256
+`ff4735f817c72e17828694bb4199591d8634218864c60d1bd1a289f54faa0074`;
+desktop differs only at the established three-byte installer-channel marker.
+Rollback binaries and both the earlier and latest pre-install database backups
+remain under `dist-win/rollback-proxy-experience/`. No schema migration or upstream
+push. Team E2E, the original ten-row provider timing and inherited host-rejected
+cleanup remain explicitly open; local fixture timing is not a vendor benchmark.

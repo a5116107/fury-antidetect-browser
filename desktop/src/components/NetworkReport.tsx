@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, type Diagnosis, type ProxySummary } from "../api";
 import { useI18n } from "../i18n";
+import { useProxyDialog } from "../proxyDialog";
 
 /** What the world sees when this proxy is used, and — when it cannot be used —
  *  which step failed, in a sentence that names the fix.
@@ -33,6 +34,8 @@ export function NetworkReport({
   const { t, say } = useI18n();
   const [report, setReport] = useState<Diagnosis | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const modal = useProxyDialog(onClose);
+  const address = () => { try { const u=new URL(url ?? ""); return `${u.hostname}:${u.port}`; } catch { return ""; } };
 
   useEffect(() => {
     let cancelled = false;
@@ -58,9 +61,9 @@ export function NetworkReport({
 
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ height: "auto", maxHeight: "88vh", width: 560 }} role="dialog" aria-modal="true">
+      <div ref={modal} className="modal" style={{ height: "auto", maxHeight: "88vh", width: 560 }} role="dialog" aria-modal="true" aria-labelledby="network-report-title">
         <div className="modalHead">
-          <h2>{t("net.title", { name: proxy?.name ?? proxy?.display ?? url ?? "" })}</h2>
+          <h2 id="network-report-title">{t("net.title", { name: proxy?.name ?? proxy?.display ?? address() })}</h2>
         </div>
         <div className="form" style={{ paddingTop: "var(--s-5)", overflowY: "auto" }}>
           {!report && !error && <p className="hint">{t("net.running")}</p>}

@@ -138,8 +138,26 @@ class Agent:
                 time.sleep(0.1)
         raise AssertionError("Isolated agent did not become ready")
 
-    def call(self, method, params=None, error=False):
-        with open(self.pipe, "r+b", buffering=0) as stream:
+    def call(self, method, params=None, error=False, code=None):
+        # Match the native client's bounded ERROR_PIPE_BUSY handling. CRT open()
+        # maps this expected contention to EINVAL and loses the Windows code.
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                      ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        kernel.CreateFileW.restype = wintypes.HANDLE
+        deadline = time.monotonic() + 5
+        while True:
+            handle = kernel.CreateFileW(self.pipe, 0xC0000000, 0, None, 3, 0, None)
+            if handle != ctypes.c_void_p(-1).value:
+                break
+            code = ctypes.get_last_error()
+            if code != 231 or time.monotonic() >= deadline:
+                raise ctypes.WinError(code)
+            time.sleep(0.05)
+        with os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY), "r+b", buffering=0) as stream:
             stream.write((json.dumps({"id": 1, "method": method, "params": params or {}}) + "\n").encode())
             raw = bytearray()
             while not raw.endswith(b"\n"):
@@ -150,6 +168,8 @@ class Agent:
             result = json.loads(raw)
         if error:
             assert result.get("err"), "Expected a rejected operation"
+            if code is not None:
+                assert result.get('code') == code, 'Expected a localized recovery message'
             return result["err"]
         assert "ok" in result, result.get("err", "No IPC result")
         return result["ok"]
@@ -168,9 +188,26 @@ class Agent:
             self.log = None
 
 
+@contextlib.contextmanager
+def fixture_home(prefix):
+    """Browser descendants may release inherited logs after their parent exits."""
+    temp = tempfile.TemporaryDirectory(prefix=prefix)
+    try:
+        yield temp.name
+    finally:
+        for attempt in range(15):
+            try:
+                temp.cleanup()
+                break
+            except OSError:
+                if attempt == 14:
+                    raise
+                time.sleep(0.2)
+
+
 def run(args):
     assert os.name == "nt", "This runtime check exercises the Windows named-pipe boundary"
-    with tempfile.TemporaryDirectory(prefix="fury-front-proxy-") as name, contextlib.ExitStack() as stack:
+    with fixture_home(prefix="fury-front-proxy-") as name, contextlib.ExitStack() as stack:
         home = Path(name)
         a = stack.enter_context(serve(origin("198.51.100.24")))
         b = stack.enter_context(serve(origin("203.0.113.42")))
@@ -236,6 +273,16 @@ def run(args):
             started = agent.call("profile.launch", {"id": profile_id, "cdp": True, "background": True})
             assert started.get("ws_endpoint"), "Browser launch did not return a CDP endpoint"
             agent.call("network.front_proxy.set", {**config, "enabled": False}, error=True)
+            saved_proxy = next(p for p in agent.call("proxies.list") if p["id"] == proxy_id)
+            assert "Close profiles" in agent.call("proxies.upsert", {**saved_proxy, "name": "Changed while running"}, error=True, code="ux.runningProtected")
+            assert "Close profiles" in agent.call("proxies.rotate", {"id": proxy_id}, error=True, code="ux.runningProtected")
+            assert "Reassign" in agent.call("proxies.delete", {"id": proxy_id}, error=True, code="ux.deleteProtected")
+            running_profile = next(p for p in agent.call("profiles.list") if p["id"] == profile_id)
+            assert "Close the profile" in agent.call("profiles.upsert", {**running_profile, "proxy": None, "proxy_id": None}, error=True, code="ux.closeProfileBeforeBinding")
+            print("PASS real running profile blocks proxy edits, rotation, deletion and rebinding at IPC")
+            # Exercise a navigation, rather than depending on the startup tab
+            # selected by a cold Chromium instance for its CDP connection.
+            agent.call("page.navigate", {"id": profile_id, "url": "http://check.invalid/browse"})
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline:
                 page = agent.call("page.read", {"id": profile_id})
@@ -243,6 +290,7 @@ def run(args):
                     break
                 time.sleep(0.2)
             else:
+                print("FIXTURE_PAGE", json.dumps({k: page.get(k) for k in ('url', 'title', 'text')})[:800])
                 raise AssertionError("The real browser did not load through both proxies")
             agent.call("profile.stop", {"id": profile_id})
             profile_id = None

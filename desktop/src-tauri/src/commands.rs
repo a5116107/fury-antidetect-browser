@@ -3607,11 +3607,19 @@ pub async fn sniff_proxy_kind(host: String, port: u16) -> R<serde_json::Value> {
     .await?)
 }
 
+/// Drafts stay encrypted in the local agent, including in team mode.
+#[tauri::command]
+pub async fn proxy_draft(action: String, scope: String, draft: Option<serde_json::Value>) -> R<serde_json::Value> {
+    if !matches!(action.as_str(),"get"|"set"|"clear") {return Err(ApiErr::local("Invalid proxy draft action"));}
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call(&format!("proxies.draft.{action}"),serde_json::json!({"scope":scope,"draft":draft})).await?)
+}
+
 /// Pure parsing, safe preview. No credentials leave the agent in this response.
 #[tauri::command]
-pub async fn preview_proxy_import(text: String, protocol: String, checker_url: Option<String>) -> R<serde_json::Value> {
+pub async fn preview_proxy_import(state: State<'_, AppState>, text: String, protocol: String, checker_url: Option<String>, origin: Option<String>) -> R<serde_json::Value> {
     crate::agent::ensure_running().await?;
-    Ok(crate::agent::call("proxies.previewImport", serde_json::json!({"text":text,"protocol":protocol,"checker_url":checker_url})).await?)
+    Ok(crate::agent::call("proxies.previewImport", serde_json::json!({"text":text,"protocol":protocol,"checker_url":checker_url,"include_existing":local_for(&state, origin.as_deref())})).await?)
 }
 #[tauri::command]
 pub async fn check_proxy_import(text: String, protocol: String, checker_url: Option<String>) -> R<serde_json::Value> {

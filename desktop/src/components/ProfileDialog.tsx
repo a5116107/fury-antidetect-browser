@@ -5,9 +5,12 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import { useI18n } from "../i18n";
 import { spreadPastedProxy } from "../proxyLine";
 import { proxyUrl, wgEndpoint } from "../proxyUrl";
+import { ProxyResult } from "./ProxyResult";
+import { ProxyChecker } from "./ProxyChecker";
+import { validProxyEndpoint } from "../proxyExperience";
 import { WireGuardConf } from "./WireGuardConf";
 import { SUGGESTED } from "../status";
-import { api, type DomainList, type LocalProxy, type MachineOverrides, type Persona, type Preview, type Profile, type Project } from "../api";
+import { api, type DomainList, type LocalProxy, type ProxyCheckResult, type MachineOverrides, type Persona, type Preview, type Profile, type Project } from "../api";
 import { Logins } from "./Logins";
 import { countryPrefix } from "../flag";
 import { ProfileExtensions } from "./ProfileExtensions";
@@ -183,7 +186,7 @@ export function ProfileDialog({
   /** Where to open: "Proxy" when the launch was refused for having none. */
   initialTab?: Tab;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: () => Promise<void>;
 }) {
   const { t, say } = useI18n();
   // The interface language, for naming languages in it.
@@ -241,10 +244,10 @@ export function ProfileDialog({
   const [pxPass, setPxPass] = useState("");
   const [pxRotate, setPxRotate] = useState("");
   const [pxChecker, setPxChecker] = useState("");
-  const [pxCheck, setPxCheck] = useState<{
-    ok: boolean; error?: string; ip?: string; country?: string;
-    city?: string; timezone?: string; ms?: number; error_code?: string | null; error_detail?: string | null;
-  } | null>(null);
+  const [pxCheck, setPxCheck] = useState<ProxyCheckResult | null>(null);
+  const [unusedOnly, setUnusedOnly] = useState(false);
+  const pxSignature = JSON.stringify([pxKind, pxHost, pxPort, pxUser, pxPass, pxConf, pxChecker, proxyMode]);
+  const currentPxSignature = useRef(pxSignature); currentPxSignature.current = pxSignature;
 
   const [name, setName] = useState(editing?.name ?? "");
   const [tags, setTags] = useState((editing?.tags ?? []).join(", "));
@@ -261,6 +264,7 @@ export function ProfileDialog({
   // The same pool a new profile is given from: this computer's OS, not taken.
   const unused = personas.filter((p) => !foreign(p) && !usedBy.has(p.id) && p.id !== personaId);
   const [proxyId, setProxyId] = useState(editing?.proxy?.id ?? "");
+  useEffect(() => { setPxCheck(null); }, [pxSignature, proxyId, target]);
   /** Permission for THIS profile to open with none. Off unless it was already
    *  on: the refusal is the default and stays the default. */
   const [allowNoProxy, setAllowNoProxy] = useState(editing?.allow_no_proxy ?? false);
@@ -326,7 +330,10 @@ export function ProfileDialog({
   // That world's proxies. A borrowed profile ("shared") keeps the old
   // behaviour, the shell's own list.
   useEffect(() => {
-    void api.proxies(target === "shared" ? undefined : target).then(setProxies);
+    let active = true;
+    setProxies([]);
+    void api.proxies(target === "shared" ? undefined : target).then(rows => { if (active) setProxies(rows); }).catch(e => { if (active) setError(say(e)); });
+    return () => { active = false; };
   }, [target]);
 
   // Recomputed on every change rather than on a "preview" button: a value you
@@ -421,7 +428,7 @@ export function ProfileDialog({
       // with both worlds in one list, the shell's mode no longer says which.
       // A new one goes where the dialog says, never to the shell's default.
       editing?.origin ?? where);
-      onSaved();
+      await onSaved();
     } catch (e) {
       setError(say(e));
     } finally {
@@ -429,7 +436,10 @@ export function ProfileDialog({
     }
   };
 
-  const pxComplete = pxHost.trim() !== "" && Number(pxPort) > 0;
+  const pxComplete = validProxyEndpoint(pxHost, pxPort);
+  const proxyUsage = (id: string) => others.filter(p => p.origin === target && p.proxy?.id === id);
+  const selectedProxy = proxies.find(p => p.id === proxyId);
+  const assignmentCount = (p: LocalProxy) => Math.max(proxyUsage(p.id).length, (p.bound_count ?? p.shared_with_profiles ?? 0) - (editing?.proxy?.id === p.id ? 1 : 0));
   // A team profile goes out through a proxy, always: the server refuses one
   // without, because launching it would send a colleague's traffic from their
   // own address. Said here, under the fields, with the button off, rather than
@@ -655,19 +665,21 @@ export function ProfileDialog({
               ))}
 
             {tab === "Proxy" && (
-              <>
+              <fieldset className="proxyFields" disabled={busy}>
+                {editing?.running && <p className="hint warn">{t("ux.runningProtected")}</p>}
+                {editing?.proxy?.id && (proxyId !== editing.proxy.id || proxyMode !== "saved") && <p className="hint warn">{t("ux.bindingChange")}</p>}
                 <div className="field">
                   <label>{t("pd.proxy")}</label>
                   <div className="segmented">
                     <button
                       aria-pressed={proxyMode === "configure"}
-                      onClick={() => setProxyMode("configure")}
+                      disabled={!!editing?.running} onClick={() => setProxyMode("configure")}
                     >
                       {t("px.configure")}
                     </button>
                     <button
                       aria-pressed={proxyMode === "saved"}
-                      onClick={() => setProxyMode("saved")}
+                      disabled={!!editing?.running} onClick={() => setProxyMode("saved")}
                     >
                       {t("px.saved")}
                     </button>
@@ -680,6 +692,7 @@ export function ProfileDialog({
                     <div>
                       <Select
                         id="p-proxy"
+                        disabled={!!editing?.running}
                         value={proxyId}
                         onChange={(e) => setProxyId(e.target.value)}
                         searchable
@@ -687,12 +700,19 @@ export function ProfileDialog({
                         emptySearchText={t("cmd.nothing")}
                       >
                         <option value="">{t("pd.proxyNone")}</option>
-                        {proxies.map((p) => (
+                        {proxies.filter(p => !unusedOnly || assignmentCount(p) <= 0 || p.id === proxyId).map((p) => (
                           <option key={p.id} value={p.id}>
-                            {countryPrefix(p.last_country)}{p.name} · {p.kind}://{p.host}:{p.port}
+                            {countryPrefix(p.last_country)}{p.name} · {p.kind}://{p.host}:{p.port} · {assignmentCount(p) > 0 ? t("px.usedByN", { n: assignmentCount(p) }) : t("ux.unused")}{proxyUsage(p.id).some(p => p.running) ? ` · ${t("ux.running", { n: proxyUsage(p.id).filter(p => p.running).length })}` : ""}
                           </option>
                         ))}
                       </Select>
+                      <label className="row"><input className="proxyCheckbox" type="checkbox" checked={unusedOnly} onChange={e => setUnusedOnly(e.target.checked)} />{t("ux.unused")}</label>
+                      {selectedProxy && assignmentCount(selectedProxy) > 0 && <p className="hint warn">{t("ux.sharedWarning", { n: selectedProxy ? assignmentCount(selectedProxy) : 0 })}</p>}
+                      {selectedProxy && <><ProxyResult result={pxCheck ?? selectedProxy.last_check} /><button className="ghost" disabled={busy} onClick={async () => {
+                        setBusy(true); setError(null);
+                        try { setPxCheck({ ...await api.checkProxy("", selectedProxy.checker_url, selectedProxy.id, target === "shared" ? undefined : target), checked_at: Date.now() }); }
+                        catch(e) { setError(say(e)); } finally { setBusy(false); }
+                      }}>{t("ux.checkSaved")}</button></>}
                       {!proxyId && !needsProxy && noProxyChoice}
                       {!proxyId && needsProxy && <p className="hint">{t("pd.proxyRequired")}</p>}
                     </div>
@@ -740,6 +760,7 @@ export function ProfileDialog({
                           <input
                             style={{ width: 92 }}
                             value={pxPort}
+                            aria-label={t("ux.port")}
                             placeholder="1080"
                             inputMode="numeric"
                             onChange={(e) => setPxPort(e.target.value.replace(/\D/g, ""))}
@@ -754,8 +775,10 @@ export function ProfileDialog({
                               try {
                                 // The inline fields, which carry a typed password — so the URL is
                                 // complete and there is no stored proxy to open.
-                                setPxCheck(await api.checkProxy(pxUrl(), pxChecker));
-                              } finally {
+                                const expected = pxSignature;
+                                const result = await api.checkProxy(pxUrl(), pxChecker);
+                                if (currentPxSignature.current === expected) setPxCheck({ ...result, checked_at: Date.now() });
+                              } catch(e) { setError(say(e)); } finally {
                                 setBusy(false);
                               }
                             }}
@@ -767,18 +790,7 @@ export function ProfileDialog({
                           <p className="hint">{t("pd.proxyRequired")}</p>
                         )}
                         {!needsProxy && !pxComplete && noProxyChoice}
-                        {pxCheck && (
-                          <div
-                            className={pxCheck.ok ? "verdict good" : "verdict bad"}
-                            style={{ marginTop: "var(--s-2)" }}
-                          >
-                            {pxCheck.ok
-                              ? [pxCheck.ip, pxCheck.country, pxCheck.city, pxCheck.timezone]
-                                  .filter(Boolean)
-                                  .join(" · ")
-                              : say({ code: pxCheck.error_code ? `pxc.${pxCheck.error_code}` : null, message: pxCheck.error, vars: { why: pxCheck.error_detail ?? "" } })}
-                          </div>
-                        )}
+                        {(pxCheck || busy) && <ProxyResult result={pxCheck} pending={busy} />}
                         {/* The exit's zone is what the profile has to agree
                             with, so the check offers it rather than leaving the
                             operator to copy it across two tabs. */}
@@ -809,6 +821,7 @@ export function ProfileDialog({
                         />
                         <input
                           value={pxPass}
+                          aria-label={t("ux.password")}
                           placeholder={t("px.password")}
                           type="password"
                           autoComplete="off"
@@ -831,22 +844,10 @@ export function ProfileDialog({
                       </div>
                     </div>}
 
-                    <div className="field">
-                      <label htmlFor="px-checker">{t("px.checker")}</label>
-                      <div>
-                        <input
-                          id="px-checker"
-                          value={pxChecker}
-                          placeholder={t("px.checkerDefault")}
-                          autoComplete="off"
-                          onChange={(e) => setPxChecker(e.target.value)}
-                        />
-                        <p className="hint">{t("px.checkerHint")}</p>
-                      </div>
-                    </div>
+                    <div className="field"><label htmlFor="px-checker">{t("px.checker")}</label><div><ProxyChecker id="px-checker" value={pxChecker} onChange={setPxChecker} /></div></div>
                   </>
                 )}
-              </>
+              </fieldset>
             )}
 
             {tab === "Device" && (
