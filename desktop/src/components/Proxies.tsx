@@ -40,7 +40,7 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
   const [front, setFront] = useState<FrontProxySettings | null>(null);
   const [frontFailed, setFrontFailed] = useState(false);
   const [editing, setEditing] = useState<LocalProxy | null | undefined>(undefined);
-  const [pasting, setPasting] = useState(false);
+  const [pasting, setPasting] = useState<"paste"|"api"|false>(false);
   const [diagnosing, setDiagnosing] = useState<LocalProxy | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const scrollPane = useRef<HTMLDivElement>(null);
@@ -165,7 +165,7 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
   return <>{dialog}<section className="proxyPage" aria-label={t("pv.workspace")}>
     <header className="proxyPageHead">
       <div><h1>{t("pv.title")}<span className="proxyTotal">{rows.length}</span></h1><p>{t("pv.subtitle")}</p></div>
-      <div className="proxyHeadActions"><button onClick={() => setEditing(null)} disabled={busy}>{t("px.newOne")}</button><button className="primary" disabled={busy} onClick={() => setPasting(true)} aria-label={t("bi.title")}><Icon name="upload" />{t("pv.import")}</button></div>
+      <div className="proxyHeadActions"><button onClick={() => setEditing(null)} disabled={busy}>{t("px.newOne")}</button><button disabled={busy} onClick={()=>setPasting("api")}>{t("src.apiTab")}</button><button className="primary" disabled={busy} onClick={() => setPasting("paste")} aria-label={t("bi.title")}><Icon name="upload" />{t("pv.import")}</button></div>
     </header>
     <div className={`proxyOverview${frontFailed ? " isWarning" : ""}`}>
       <span className="proxyRouteIcon"><Icon name="probe" size={16} /></span>
@@ -212,7 +212,7 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
         {unreadable.length > 0 && <div className="proxyMessage isWarning"><span>{t("px.vaultUnreadable", { n: unreadable.length, list: unreadable.join(", ") })}{stillLocked && <> {t("px.vaultStillLocked")}</>}</span><button onClick={async () => { const v = await api.vaultStatus(true).catch(() => null); setStillLocked(v !== null && v.unreadable.length > 0); await load(); }}>{t("px.vaultRetry")}</button></div>}
       </div>}
     <div className="tableWrap proxyTableScroll" ref={scrollPane}>
-      {loading ? <p className="empty" role="status">{t("ux.loading")}</p> : !rows.length ? <div className="proxyEmpty"><h3>{t("ux.emptyTitle")}</h3><p className="hint">{t("ux.emptyHint")}</p><button className="primary" onClick={()=>setPasting(true)}>{t("bi.title")}</button></div> : !shown.length ? <p className="empty">{t("ux.noMatches")}</p> : <table className="grid proxyInventory">
+      {loading ? <p className="empty" role="status">{t("ux.loading")}</p> : !rows.length ? <div className="proxyEmpty"><h3>{t("ux.emptyTitle")}</h3><p className="hint">{t("ux.emptyHint")}</p><button className="primary" onClick={()=>setPasting("paste")}>{t("bi.title")}</button></div> : !shown.length ? <p className="empty">{t("ux.noMatches")}</p> : <table className="grid proxyInventory">
         <thead><tr><th><input type="checkbox" aria-label={t("ux.selectVisible")} disabled={busy} ref={e => { if (e) e.indeterminate = chosen.length > 0 && chosen.length < shown.length; }} checked={chosen.length === shown.length} onChange={e => setSelected(new Set(e.target.checked ? shown.map(p => p.id) : []))} /></th>
           <SortTh k="name" sort={sort}>{t("pv.identity")}</SortTh><SortTh k="lastSeen" sort={sort}>{t("ux.resultHeading")}</SortTh><th>{t("pv.location")}</th><th>{t("pv.checkTime")}</th><SortTh k="usedBy" sort={sort} first="desc">{t("ux.usage")}</SortTh><th>{t("pv.actions")}</th></tr></thead>
         <tbody>{shown.map((p, index) => {
@@ -245,7 +245,7 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
       {sessionFeedback?.id === detail.id && sessionFeedback.error && <button disabled={busy} onClick={async()=>{if(await load()){setSessionFeedback(null);sessionRenewControl.current?.focus();}}}>{t("ps.refresh")}</button>}
     </ProxyDetail>}
     {editing !== undefined && <ProxyForm editing={editing} myEmail={myEmail} boundCount={editing ? usedBy(editing.id) : 0} runningCount={editing ? running(editing.id) : 0} onClose={() => setEditing(undefined)} onSaved={async id => { onProxySaved(id); setEditing(undefined); await load(); }} />}
-    {pasting && <ProxyPaste scope={draftScope} origin={local ? "local" : "team"} onClose={() => setPasting(false)} onSaved={result => {setImportedCount(result.saved.length);void load();}} />}
+    {pasting && <ProxyPaste scope={draftScope} initialMode={pasting} origin={local ? "local" : "team"} onClose={() => setPasting(false)} onSaved={result => {setImportedCount(result.saved.length);void load();}} />}
     {diagnosing && <NetworkReport proxy={{ id: diagnosing.id, name: diagnosing.name, kind: diagnosing.kind, display: `${diagnosing.host}:${diagnosing.port}`, country: diagnosing.last_country }} checkerUrl={checker || null} onClose={() => { setDiagnosing(null); void load(); }} />}
   </>;
 }

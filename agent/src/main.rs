@@ -21,6 +21,7 @@ mod dock;
 mod core_download;
 mod front_proxy;
 mod proxy_import;
+mod proxy_source;
 mod logging;
 mod ext;
 mod geoip;

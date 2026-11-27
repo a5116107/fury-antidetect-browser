@@ -698,15 +698,25 @@ pub async fn via(upstream: Upstream, timeout: std::time::Duration) -> anyhow::Re
 /// WireGuard; the relay speaks all three, so a client pointed here does too.
 /// The relay stops when the guard is dropped.
 pub async fn loopback(upstream: Upstream) -> anyhow::Result<(String, Loopback)> {
-    let (port, task) = Relay::new(upstream).reaching_local().serve(0).await?;
-    Ok((format!("http://127.0.0.1:{port}"), Loopback(task)))
+    let relay=Relay::new(upstream).reaching_local();
+    let observation=relay.observation.clone();
+    let (port, task) = relay.serve(0).await?;
+    Ok((format!("http://127.0.0.1:{port}"), Loopback{task,observation}))
 }
 
-pub struct Loopback(tokio::task::JoinHandle<()>);
+pub struct Loopback {
+    task: tokio::task::JoinHandle<()>,
+    observation: Arc<std::sync::Mutex<Observation>>,
+}
+impl Loopback {
+    pub fn observation(&self)->Observation {
+        self.observation.lock().unwrap_or_else(|e|e.into_inner()).clone()
+    }
+}
 
 impl Drop for Loopback {
     fn drop(&mut self) {
-        self.0.abort();
+        self.task.abort();
     }
 }
 

@@ -206,6 +206,7 @@ fn main() {
             commands::import_proxies,
             commands::preview_proxy_import,
             commands::proxy_draft,
+            commands::proxy_source,
             commands::check_proxy_import,
             commands::parse_proxy_line,
             commands::sniff_proxy_kind,

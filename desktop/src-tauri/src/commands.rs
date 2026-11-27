@@ -3657,6 +3657,35 @@ pub async fn sniff_proxy_kind(host: String, port: u16) -> R<serde_json::Value> {
     .await?)
 }
 
+/// Supplier secrets remain in native code, including for sealed team imports.
+#[tauri::command]
+pub async fn proxy_source(state: State<'_,AppState>, mut params:serde_json::Value)->R<serde_json::Value>{
+    let action=params["action"].as_str().unwrap_or("").to_owned();
+    if !matches!(action.as_str(),"cancel"|"get"|"clear"|"fetch"|"preview"|"check"|"import") {
+        return Err(ApiErr::coded("src.invalid","Invalid supplier operation"));
+    }
+    let origin=params["origin"].as_str().unwrap_or("local").to_owned();
+    if !matches!(origin.as_str(),"local"|"team") {return Err(ApiErr::coded("src.invalid","Invalid proxy destination"));}
+    crate::agent::ensure_running().await?;
+    params["include_existing"]=serde_json::json!(local_for(&state,Some(&origin)));
+    if action=="import" && origin=="team" {
+        params["action"]=serde_json::json!("transfer");
+        let text:String=crate::agent::call("proxies.source",params.clone()).await?;
+        let result=import_proxies(state,text,
+            params["name_prefix"].as_str().unwrap_or("").into(),Some(origin),
+            params["protocol"].as_str().map(str::to_owned),
+            params.get("selected").filter(|v|!v.is_null()).cloned().map(serde_json::from_value).transpose().map_err(|e:serde_json::Error|ApiErr::local(e.to_string()))?,
+            params.get("kinds").filter(|v|!v.is_null()).cloned().map(serde_json::from_value).transpose().map_err(|e:serde_json::Error|ApiErr::local(e.to_string()))?,
+            params["checker_url"].as_str().map(str::to_owned)).await?;
+        params["action"]=serde_json::json!("ack");
+        params["handled"]=serde_json::json!(result["saved"].as_array().into_iter().flatten().chain(result["skipped"].as_array().into_iter().flatten())
+            .filter_map(|r|r["line"].as_u64()).collect::<Vec<_>>());
+        crate::agent::call::<serde_json::Value>("proxies.source",params).await?;
+        return Ok(result);
+    }
+    Ok(crate::agent::call("proxies.source",params).await?)
+}
+
 /// Drafts stay encrypted in the local agent, including in team mode.
 #[tauri::command]
 pub async fn proxy_draft(action: String, scope: String, draft: Option<serde_json::Value>) -> R<serde_json::Value> {

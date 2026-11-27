@@ -362,3 +362,31 @@ errors within 275ms; unknown errors stay non-panicking. A real briefly held file
 regression and repeated focused metadata tests pass without new directories;
 then the full agent suite passes 317/2 ignored. No prior policy-rejected path was
 retried by this helper: it owns only newly constructed test TempDir instances.
+
+### PM03.3 — Explicit supplier extraction and cancellation ordering
+
+User supplied two API templates. This resolves endpoint discovery, not actual
+response/allowlist/expiry verification. Network calls are explicit, through the
+saved front only, with exact host/path/port validation, no redirect, 512KiB/100
+rows and an eight-second request budget. Config/text remain in the existing
+local vault per operator/provider; the shared parser, preview and save path are
+reused. Source IDs pin the imported endpoint; no background rotation is added.
+
+The unavailable-front runtime regression initially returned src.httpError: the
+local relay emits HTTP 502 for a failed hop. Loopback now exposes its existing
+observation and extraction reports src.network from that original connection,
+without another probe or fallback. A fast-stop-before-registration regression
+failed src.network vs src.cancelled; bounded scoped cancellation markers now
+fence a stop that overtakes the route lock. Both preserve the prior snapshot.
+
+The native flow exposed check-queue Stop wording reused for extraction. Source
+specific labels now describe stopping the actual fetch. API mode does not write
+or re-encrypt the unrelated paste draft, and reopen reads encrypted previews
+without supplier traffic. The legacy verification helper also shadowed its
+expected IPC error code with GetLastError; it now checks the original code.
+
+The final native pass also caught re-selecting the already restored supplier
+clearing its local metadata; the selection is now idempotent. Native assertions
+wait for the existing debounced parser, and final screenshots capture loaded
+previews. Final installed open/close/restart, executable identity and unchanged
+five-table/OS-proxy digests pass; no live provider request was used.

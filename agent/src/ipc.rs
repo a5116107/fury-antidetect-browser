@@ -174,6 +174,7 @@ pub struct Agent {
     route_lock: tokio::sync::RwLock<()>,
     import_lock: tokio::sync::Mutex<()>,
     proxy_protocols: crate::proxy_import::ProtocolCache,
+    source_requests: crate::proxy_source::Requests,
     running: Mutex<HashMap<String, Running>>,
     /// Profiles whose launch has begun and whose browser is not in `running`
     /// yet. Checked and taken under the `running` lock, with it, so that two
@@ -336,6 +337,7 @@ impl Agent {
             route_lock: Default::default(),
             import_lock: Default::default(),
             proxy_protocols: Default::default(),
+            source_requests: Default::default(),
             running: Mutex::new(HashMap::new()),
             opening: Default::default(),
             core_download: Default::default(),
@@ -1355,6 +1357,18 @@ impl Agent {
                     self.store.save_local_value(&key,Some(value)).await?;
                 }
                 Ok(json!({"saved":true}))
+            }
+            "proxies.source" => {
+                let action=params["action"].as_str().unwrap_or("");
+                let result=async {
+                    if matches!(action,"cancel"|"get"|"clear") {
+                        return crate::proxy_source::handle(&self.store,&self.source_requests,&self.proxy_protocols,&params).await;
+                    }
+                    let _route=self.route_lock.read().await;
+                    let _import=if action=="import" {Some(self.import_lock.lock().await)} else {None};
+                    crate::proxy_source::handle(&self.store,&self.source_requests,&self.proxy_protocols,&params).await
+                }.await;
+                result.map_err(|e:anyhow::Error|Coded{code:crate::proxy_source::error_code(&e),message:"The supplier operation did not complete; saved proxies and the previous valid preview were preserved".into()}.into())
             }
             "proxies.upsert" => {
                 let _edit=self.route_lock.write().await;

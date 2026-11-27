@@ -535,6 +535,8 @@ export interface Preview {
 }
 
 export type ImportProtocol = "auto" | "http" | "https" | "socks5";
+export interface ProxySourceConfig { provider:string; url:string; allow_http:boolean; response:"text"|"json"; json_path:string; fields:[string,string,string,string] }
+export interface ProxySourceView { provider:string; endpoint:string; source_id:string; parameters:{name:string;value:string}[]; response:"text"|"json"; json_path:string; fields:[string,string,string,string]; allow_http:boolean }
 export interface ProxyDraft {
   text: string; prefix: string; protocol: ImportProtocol; checker: string; custom: string; selected?: number[];
 }
@@ -1359,6 +1361,7 @@ export const api = {
   sniffProxyKind: (host: string, port: number): Promise<{ kind: "http" | "socks5" | null }> =>
     cmd("sniff_proxy_kind", { host, port }),
 
+  proxySource: <T>(params: Record<string,unknown>): Promise<T> => cmd("proxy_source",{params}),
   previewProxyImport: (text: string, protocol: ImportProtocol, checkerUrl?: string, origin?: "local" | "team"): Promise<{ rows: ProxyImportRow[] }> =>
     cmd("preview_proxy_import", { text, protocol, checkerUrl: checkerUrl || null, origin: origin ?? null }),
   checkProxyImport: (text: string, protocol: ImportProtocol, checkerUrl: string): Promise<ProxyImportCheck> =>

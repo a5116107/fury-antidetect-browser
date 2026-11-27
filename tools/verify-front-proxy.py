@@ -175,9 +175,9 @@ class Agent:
             handle = kernel.CreateFileW(self.pipe, 0xC0000000, 0, None, 3, 0, None)
             if handle != ctypes.c_void_p(-1).value:
                 break
-            code = ctypes.get_last_error()
-            if code != 231 or time.monotonic() >= deadline:
-                raise ctypes.WinError(code)
+            last_error = ctypes.get_last_error()
+            if last_error != 231 or time.monotonic() >= deadline:
+                raise ctypes.WinError(last_error)
             time.sleep(0.05)
         with os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY), "r+b", buffering=0) as stream:
             stream.write((json.dumps({"id": 1, "method": method, "params": params or {}}) + "\n").encode())
@@ -191,7 +191,7 @@ class Agent:
         if error:
             assert result.get("err"), "Expected a rejected operation"
             if code is not None:
-                assert result.get('code') == code, 'Expected a localized recovery message'
+                assert result.get('code') == code, f'Expected recovery code {code}, got {result.get("code")}'
             return result["err"]
         assert "ok" in result, result.get("err", "No IPC result")
         return result["ok"]
