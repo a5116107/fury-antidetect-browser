@@ -13,7 +13,10 @@ export interface Spread {
   port: string;
   username?: string;
   password?: string;
+  rotate?: string;
 }
+
+const pasteSequence = new WeakMap<HTMLInputElement, number>();
 
 /** A whole proxy line, pasted into the host box.
  *
@@ -44,16 +47,19 @@ export function spreadPastedProxy(
 ) {
   // Only the latest paste may set the type: a slow answer about the line
   // before must not overwrite the one pasted since.
-  let seq = 0;
   return (e: ClipboardEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const mine = (pasteSequence.get(input) ?? 0) + 1;
+    pasteSequence.set(input, mine);
+    const previousValue = input.value;
     const text = e.clipboardData.getData("text").trim();
     // A line with no separator is a hostname and nothing else. Let the
     // browser paste it and do not make a round trip to say so.
     // Spaces, tabs, ';' and '|' separate fields too (`ip port user pass`).
-    if (!text || !/[:@\s;|]/.test(text) || text.includes("\n")) return;
+    if (!text || !/[:@,\s;|]/.test(text) || text.includes("\n")) return;
     e.preventDefault();
-    const input = e.currentTarget;
     void api.parseProxyLine(text).then((p) => {
+      if (pasteSequence.get(input) !== mine || input.value !== previousValue) return;
       if (!p) {
         // Not a proxy line after all -- give it what the paste would have done.
         const start = input.selectionStart ?? input.value.length;
@@ -70,17 +76,17 @@ export function spreadPastedProxy(
         port: String(p.port),
         username: p.username ?? undefined,
         password: p.password ?? undefined,
+        rotate: p.rotate_url ?? undefined,
       });
       if (p.shape === "Url" || !onKind) return;
-      const mine = ++seq;
       api
         .sniffProxyKind(p.host, p.port)
         .then((r) => {
-          if (mine === seq && r.kind) onKind(r.kind);
+          if (pasteSequence.get(input) === mine && input.value === p.host && r.kind) onKind(r.kind);
         })
         // No agent, or it could not tell: the button stays as it was, which
         // is what happened before there was a guess at all.
         .catch(() => {});
-    });
+    }).catch(() => {});
   };
 }

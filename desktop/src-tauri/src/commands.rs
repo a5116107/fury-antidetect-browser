@@ -2924,10 +2924,7 @@ fn proxy_url(kind: &str, host: &str, port: i64, user: Option<String>, pass: Opti
         let blob = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(pass.unwrap_or_default());
         return format!("wireguard://wg:{blob}@{host}:{port}");
     }
-    match (user, pass) {
-        (Some(u), Some(pw)) => format!("{kind}://{u}:{pw}@{host}:{port}"),
-        _ => format!("{kind}://{host}:{port}"),
-    }
+    fury_shared::proxy_list::proxy_url(kind, host, port as u16, user.as_deref(), pass.as_deref())
 }
 
 /// A team proxy as the server stores it (kind, host, port), with its login
@@ -3588,6 +3585,7 @@ pub fn parse_proxy_line(line: String) -> Option<serde_json::Value> {
         "port": p.port,
         "username": p.username,
         "password": p.password,
+        "rotate_url": p.rotate_url,
         "shape": format!("{:?}", p.shape),
     }))
 }
@@ -3609,66 +3607,61 @@ pub async fn sniff_proxy_kind(host: String, port: u16) -> R<serde_json::Value> {
     .await?)
 }
 
-/// A pasted supplier block.
+/// Pure parsing, safe preview. No credentials leave the agent in this response.
+#[tauri::command]
+pub async fn preview_proxy_import(text: String, protocol: String, checker_url: Option<String>) -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("proxies.previewImport", serde_json::json!({"text":text,"protocol":protocol,"checker_url":checker_url})).await?)
+}
+#[tauri::command]
+pub async fn check_proxy_import(text: String, protocol: String, checker_url: Option<String>) -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("proxies.checkImport", serde_json::json!({"text":text,"protocol":protocol,"checker_url":checker_url})).await?)
+}
+
+/// Same shared parser and sealed save path in local and team modes.
 #[tauri::command]
 pub async fn import_proxies(
-    state: State<'_, AppState>,
-    text: String,
-    name_prefix: String,
-    origin: Option<String>,
+    state: State<'_, AppState>, text: String, name_prefix: String, origin: Option<String>,
+    protocol: Option<String>, selected: Option<Vec<usize>>,
+    kinds: Option<std::collections::HashMap<usize,String>>, checker_url: Option<String>,
 ) -> R<serde_json::Value> {
-    // `origin` as for `proxies`: the CSV and anti-detect imports are local
-    // only and say so, so a connected shell still files them on this machine.
+    let protocol=protocol.unwrap_or_else(||"auto".into());
+    let rows=fury_shared::proxy_list::parse_import(&text,&protocol).map_err(|e|ApiErr::local(e.to_string()))?;
+    if name_prefix.len()>80 || name_prefix.chars().any(char::is_control) {return Err(ApiErr::local("Use a name prefix of at most 80 bytes without control characters"));}
+    let checker_url=checker_url.map(|s|s.trim().to_string()).filter(|s|!s.is_empty());
+    if let Some(c)=&checker_url {fury_shared::proxy_list::validate_http_url(c).map_err(|e|ApiErr::local(e.to_string()))?;}
+    if selected.as_ref().is_some_and(|s|s.len()>100) || kinds.as_ref().is_some_and(|k|k.len()>100||k.values().any(|s|!matches!(s.as_str(),"http"|"https"|"socks5"))) {return Err(ApiErr::local("Invalid proxy selection or protocols"));}
     if local_for(&state, origin.as_deref()) {
-        return Ok(crate::agent::call(
-            "proxies.importMany",
-            serde_json::json!({ "text": text, "name_prefix": name_prefix }),
-        )
-        .await?);
+        return Ok(crate::agent::call("proxies.importMany",serde_json::json!({
+            "text":text,"name_prefix":name_prefix,"protocol":protocol,"selected":selected,
+            "kinds":kinds,"checker_url":checker_url,
+        })).await?);
     }
-
-    // Parsed here, with the same parser the agent uses — one reading of a line,
-    // whichever mode the operator happens to be in. Then each one goes through
-    // `save_proxy`, which is what seals the credentials.
-    let prefix = name_prefix.trim();
-    let mut saved = Vec::new();
-    let mut rejected = Vec::new();
-    for (line, parsed) in fury_shared::proxy_list::parse_block(&text) {
-        match parsed {
-            Ok(p) => {
-                let name = if prefix.is_empty() {
-                    format!("{}:{}", p.host, p.port)
-                } else {
-                    format!("{prefix} {}:{}", p.host, p.port)
-                };
-                let body = serde_json::json!({
-                    "id": "",
-                    "name": name,
-                    "kind": p.scheme,
-                    "host": p.host,
-                    "port": p.port,
-                    "username": p.username,
-                    "password": p.password,
-                });
-                match save_proxy(state.clone(), body, Some("team".into())).await {
-                    Ok(v) => saved.push(serde_json::json!({
-                        "id": v.get("id").cloned().unwrap_or(serde_json::Value::Null),
-                        "line": line,
-                        "host": p.host,
-                        "port": p.port,
-                        "shape": format!("{:?}", p.shape),
-                    })),
-                    Err(e) => {
-                        rejected.push(serde_json::json!({ "line": line, "error": e.message }))
-                    }
+    let mut saved=Vec::new(); let mut rejected=Vec::new(); let mut skipped=Vec::new();
+    let mut seen=std::collections::HashSet::new();
+    let mut protocols=std::collections::HashMap::new();
+    for (line,parsed) in rows {
+        if selected.as_ref().is_some_and(|s|!s.contains(&line)) {continue;}
+        let mut p=match parsed {Ok(p)=>p,Err(e)=>{rejected.push(serde_json::json!({"line":line,"code":e.code,"error":e.message}));continue;}};
+        if p.scheme=="auto" {
+            if let Some(kind)=kinds.as_ref().and_then(|k|k.get(&line)).or_else(||protocols.get(&(p.host.clone(),p.port))) {p.scheme=kind.clone();}
+            else {
+                match crate::agent::call::<serde_json::Value>("proxies.resolveImportKind",serde_json::json!({"host":p.host,"port":p.port})).await {
+                    Ok(v)=>{p.scheme=v["kind"].as_str().unwrap_or("auto").into();protocols.insert((p.host.clone(),p.port),p.scheme.clone());}
+                    Err(_)=>{rejected.push(serde_json::json!({"line":line,"code":"autoProtocol","error":"Protocol was not identified; select a protocol and retry"}));continue;}
                 }
             }
-            Err(e) => rejected.push(
-                serde_json::json!({ "line": line, "error": e.message, "code": e.code }),
-            ),
+        }
+        if !seen.insert(p.identity()) {skipped.push(serde_json::json!({"line":line,"code":"duplicate"}));continue;}
+        let name=if name_prefix.trim().is_empty(){format!("{}:{}",p.host,p.port)}else{format!("{} {}:{}",name_prefix.trim(),p.host,p.port)};
+        let body=serde_json::json!({"id":"","name":name,"kind":p.scheme,"host":p.host,"port":p.port,"username":p.username,"password":p.password,"rotate_url":p.rotate_url,"checker_url":checker_url});
+        match save_proxy(state.clone(),body,Some("team".into())).await {
+            Ok(v)=>saved.push(serde_json::json!({"id":v.get("id"),"line":line,"host":p.host,"port":p.port,"kind":p.scheme,"shape":format!("{:?}",p.shape)})),
+            Err(_)=>rejected.push(serde_json::json!({"line":line,"code":"saveFailed","error":"Saving this proxy failed; verify team permissions"})),
         }
     }
-    Ok(serde_json::json!({ "saved": saved, "rejected": rejected }))
+    Ok(serde_json::json!({"saved":saved,"rejected":rejected,"skipped":skipped}))
 }
 
 /// The name pattern, with `{n}` guaranteed to be in it.

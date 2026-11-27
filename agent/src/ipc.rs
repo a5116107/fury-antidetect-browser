@@ -257,6 +257,7 @@ pub struct Agent {
     /// Launches hold a read lease until the browser is recorded. A route edit
     /// takes the write lease and refuses while a browser is still running.
     route_lock: tokio::sync::RwLock<()>,
+    import_lock: tokio::sync::Mutex<()>,
     running: Mutex<HashMap<String, Running>>,
     /// Profiles whose launch has begun and whose browser is not in `running`
     /// yet. Checked and taken under the `running` lock, with it, so that two
@@ -417,6 +418,7 @@ impl Agent {
         let agent = Arc::new(Self {
             store,
             route_lock: Default::default(),
+            import_lock: Default::default(),
             running: Mutex::new(HashMap::new()),
             opening: Default::default(),
             core_download: Default::default(),
@@ -1403,84 +1405,48 @@ impl Agent {
                 let proxy: Proxy = serde_json::from_value(params)?;
                 Ok(json!({ "id": self.store.upsert_proxy(&proxy).await? }))
             }
-            // A pasted block from a supplier.
-            //
-            // Parsed line by line, and every line reported back with its own
-            // number and its own error — a block of two hundred with three bad
-            // lines should save a hundred and ninety-seven and say which three.
-            // Silently dropping the three is how an operator later finds
-            // profiles pointing at nothing.
-            //
-            // Nothing is checked against the network here. Two hundred proxy
-            // checks is two hundred round trips through two hundred different
-            // exits, which takes minutes; the operator can select and check
-            // afterwards, and a proxy that saves is not a proxy that works.
-            "proxies.importMany" => {
-                let text = str_param(&params, "text")?;
-                let prefix = params
-                    .get("name_prefix")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-
-                let mut saved = Vec::new();
-                let mut rejected = Vec::new();
-                for (line_no, parsed) in fury_shared::proxy_list::parse_block(&text) {
-                    match parsed {
-                        Ok(p) => {
-                            // The name has to be unique enough to pick out of a
-                            // list. host:port is what a person recognises, and
-                            // the prefix is there for "acme batch 3".
-                            let name = if prefix.is_empty() {
-                                format!("{}:{}", p.host, p.port)
-                            } else {
-                                format!("{prefix} {}:{}", p.host, p.port)
-                            };
-                            let proxy = Proxy {
-                                id: String::new(),
-                                name,
-                                kind: p.scheme.clone(),
-                                host: p.host.clone(),
-                                port: p.port,
-                                username: p.username.clone(),
-                                password: p.password.clone(),
-                                last_country: None,
-                                last_ip: None,
-                                last_timezone: None,
-                                last_location: None,
-                                rotate_url: None,
-                                checker_url: None,
-                            };
-                            match self.store.upsert_proxy(&proxy).await {
-                                Ok(id) => saved.push(json!({
-                                    "id": id,
-                                    "line": line_no,
-                                    "host": p.host,
-                                    "port": p.port,
-                                    // Shown back before anything is used: the
-                                    // difference between host:port:user:pass and
-                                    // user:pass:host:port is invisible in the
-                                    // result and expensive when guessed wrong.
-                                    "shape": format!("{:?}", p.shape),
-                                })),
-                                Err(e) => rejected.push(
-                                    json!({ "line": line_no, "error": e.to_string() }),
-                                ),
-                            }
-                        }
-                        Err(e) => rejected.push(json!({
-                            "line": line_no,
-                            "error": e.message,
-                            // A stable name for the reason, so the desktop can
-                            // say it in the operator's own language rather than
-                            // printing an English sentence beside a Russian
-                            // interface.
-                            "code": e.code,
-                        })),
+            "proxies.previewImport" => {
+                let text=str_param(&params,"text")?;
+                let options=crate::proxy_import::Options::read(&params)?;
+                crate::proxy_import::preview(&text,&options.protocol)
+            }
+            "proxies.resolveImportKind" => {
+                let host=str_param(&params,"host")?;
+                let port=params.get("port").and_then(|v|v.as_u64()).filter(|n|*n>0&&*n<=65535)
+                    .ok_or_else(||anyhow::anyhow!("Invalid proxy port"))? as u16;
+                let mut p=fury_shared::proxy_list::parse_line(&fury_shared::proxy_list::proxy_url("http",&host,port,None,None))?;
+                p.scheme="auto".into();
+                let front=self.store.front_proxy().await?.upstream()?;
+                crate::proxy_import::resolve(&mut p,front.as_ref()).await?;
+                Ok(json!({"kind":p.scheme}))
+            }
+            "proxies.checkImport" => {
+                let text=str_param(&params,"text")?;
+                let options=crate::proxy_import::Options::read(&params)?;
+                let mut rows=fury_shared::proxy_list::parse_import(&text,&options.protocol)?;
+                anyhow::ensure!(rows.len()==1,"Check exactly one proxy line at a time");
+                let mut p=rows.remove(0).1?;
+                let front=self.store.front_proxy().await?.upstream()?;
+                if let Err(e)=crate::proxy_import::resolve(&mut p,front.as_ref()).await {
+                    return Ok(json!({"ok":false,"error_code":"autoProtocol","error":e.to_string()}));
+                }
+                let mut result=Box::pin(self.dispatch("proxies.check",json!({"url":p.url(),"checker_url":options.checker}))).await?;
+                result["kind"]=json!(p.scheme);
+                // Some providers echo login data in their error page. Do not
+                // return it to the batch table, logs or translated messages.
+                for key in ["error","error_detail"] {
+                    if let Some(mut value)=result.get(key).and_then(serde_json::Value::as_str).map(str::to_string) {
+                        for secret in [p.username.as_deref(),p.password.as_deref()].into_iter().flatten().filter(|s|!s.is_empty()) {value=value.replace(secret,"[redacted]");}
+                        result[key]=json!(value);
                     }
                 }
-                Ok(json!({ "saved": saved, "rejected": rejected }))
+                Ok(result)
+            }
+            "proxies.importMany" => {
+                let text=str_param(&params,"text")?;
+                let options=crate::proxy_import::Options::read(&params)?;
+                let _lease=self.import_lock.lock().await;
+                crate::proxy_import::save(&self.store,&text,options).await
             }
 
             // Which protocol a pasted `host:port:user:pass` speaks. Talks only
@@ -1566,7 +1532,9 @@ impl Agent {
                             // The proxy carried the request; the checker did
                             // not say which exit it came from (issue 39).
                             Err(why) => {
-                                tracing::warn!(status, why = %why, "the IP checker answered without an IP");
+                                // The provider/checker body can echo secrets.
+                                // Return the bounded UI reason, never log it.
+                                tracing::warn!(status, "the IP checker answered without an IP");
                                 return Ok(json!({
                                     "ok": false,
                                     "error": why.to_string(),

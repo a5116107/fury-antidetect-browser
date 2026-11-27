@@ -1,176 +1,153 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useState } from "react";
-import { api } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { api, type ImportProtocol, type ProxyImportRow, type ProxyImportCheck, type ProxyImportResult } from "../api";
 import { dictionary, useI18n } from "../i18n";
+import { runProxyBatch } from "../proxyBatch";
 
-type Result = Awaited<ReturnType<typeof api.importProxies>>;
+type Check = { pending?: boolean; result?: ProxyImportCheck; error?: string };
 
-/** A supplier's block, pasted.
- *
- *  Two hundred proxies arrive as text, in whichever shape the supplier prefers,
- *  and typing them one at a time is not a thing anyone does. The parser lives in
- *  Rust so the launcher, the agent and the CLI all read a line the same way —
- *  three parsers would be two of them being separately wrong.
- *
- *  What this screen owes the operator is the READING it took. `host:port:user:pass`
- *  and `user:pass:host:port` produce rows that look identical and exits that are
- *  not, so every saved line shows which shape matched, and every refused line
- *  shows its number and what was wrong with it. A silent drop is how someone
- *  later finds profiles pointing at nothing. */
-export function ProxyPaste({
-  onClose,
-  onSaved,
-}: {
-  onClose: () => void;
-  onSaved: () => void;
-}) {
+/** Mixed-format supplier lists use the native shared parser, never a second
+ * browser-side parser. Only source-line selection happens in this component. */
+export function ProxyPaste({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const { t, say } = useI18n();
   const dict = dictionary();
   const [text, setText] = useState("");
   const [prefix, setPrefix] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [protocol, setProtocol] = useState<ImportProtocol>("auto");
+  const [checker, setChecker] = useState("https://ipapi.co/json/");
+  const [custom, setCustom] = useState("");
+  const checkerUrl = checker === "custom" ? custom.trim() : checker;
+  const [rows, setRows] = useState<ProxyImportRow[]>([]);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [checks, setChecks] = useState<Map<number, Check>>(new Map());
+  const [parsing, setParsing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<Result | null>(null);
+  const [imported, setImported] = useState<ProxyImportResult | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const alive = useRef(true);
+  const busy = saving || progress !== null;
+  useEffect(() => { alive.current = true; return () => { alive.current = false; controller.current?.abort(); }; }, []);
 
-  const lines = text.split("\n").filter((l) => {
-    const s = l.trim();
-    return s !== "" && !s.startsWith("#") && !s.startsWith("//");
-  }).length;
+  useEffect(() => {
+    let active = true;
+    setParsing(true); setChecks(new Map()); setImported(null); setRows([]); setSelected(new Set()); setError(null);
+    const timer = setTimeout(() => {
+      api.previewProxyImport(text, protocol, checkerUrl).then(({ rows }) => {
+        if (!active) return;
+        setRows(rows); setSelected(new Set(rows.filter(r => r.status === "valid").map(r => r.line)));
+      }).catch(e => { if (active) setError(say(e)); }).finally(() => { if (active) setParsing(false); });
+    }, 180);
+    return () => { active = false; clearTimeout(timer); };
+  }, [text, protocol, checkerUrl]);
 
-  return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ height: "auto", maxHeight: "88vh" }} role="dialog" aria-modal="true">
-        <div className="modalHead">
-          <h2>{t("pp.title")}</h2>
+  const handled = new Set([...(imported?.saved ?? []), ...(imported?.skipped ?? [])].map(r => r.line));
+  const valid = rows.filter(r => r.status === "valid" && !handled.has(r.line));
+  const toggle = (line: number) => setSelected(s => { const next = new Set(s); next.has(line) ? next.delete(line) : next.add(line); return next; });
+  const why = (r: { code?: string; error?: string }) => r.code && `pp.why.${r.code}` in dict ? t(`pp.why.${r.code}` as never) : r.error;
+  const checkError = (r: ProxyImportCheck) => say({ code: r.error_code ? `pxc.${r.error_code}` : null, message: r.error, vars: { why: r.error_detail ?? "" } });
+  const startChecks = async (list: ProxyImportRow[]) => {
+    if (busy || !list.length) return;
+    const abort = new AbortController(); controller.current = abort;
+    setStopping(false); setProgress({ done: 0, total: list.length }); setError(null);
+    const source = text.split(/\r?\n/);
+    try {
+      await runProxyBatch(list, async row => {
+        if (alive.current) setChecks(m => new Map(m).set(row.line, { pending: true }));
+        let result: Check;
+        try { result = { result: await api.checkProxyImport(source[row.line - 1], protocol, checkerUrl) }; }
+        catch (e) { result = { error: say(e) }; }
+        if (alive.current) setChecks(m => new Map(m).set(row.line, result));
+      }, (done, total) => { if (alive.current) setProgress({ done, total }); }, abort.signal);
+    } catch (e) { if (alive.current) setError(say(e)); }
+    finally { if (alive.current) { setProgress(null); setStopping(false); } controller.current = null; }
+  };
+  const close = () => { if (!busy) onClose(); };
+  const importedLines = new Set(imported?.saved.map(r => r.line) ?? []);
+
+  return <div className="scrim" onMouseDown={e => e.target === e.currentTarget && close()}>
+    <div className="modal proxyImport" role="dialog" aria-modal="true" aria-labelledby="bi-title">
+      <div className="modalHead"><h2 id="bi-title">{t("bi.title")}</h2></div>
+      <div className="form proxyImportBody">
+        <label htmlFor="pp-text">{t("pp.list")}</label>
+        <textarea id="pp-text" value={text} autoFocus spellCheck={false} rows={7} disabled={busy} maxLength={512 * 1024}
+          placeholder={"HOST:PORT:USER:PASSWORD\nsocks5://USER:PASSWORD@HOST:PORT\nHOST,PORT,USER,PASSWORD"}
+          onChange={e => setText(e.target.value)} />
+        <p className="hint">{t("bi.formats")}</p>
+        <div className="row proxyImportControls">
+          <input ref={file} type="file" accept=".txt,.csv,text/plain,text/csv" hidden disabled={busy} onChange={async e => {
+            const input = e.currentTarget; const selectedFile = input.files?.[0];
+            if (!selectedFile) return;
+            try { if (selectedFile.size > 512 * 1024) throw new Error(t("bi.fileLarge")); setText(await selectedFile.text()); }
+            catch (e) { setError(say(e)); } finally { input.value = ""; }
+          }} />
+          <button disabled={busy} onClick={() => file.current?.click()}>{t("bi.file")}</button>
+          <label htmlFor="bi-protocol">{t("bi.protocol")}</label>
+          <select id="bi-protocol" value={protocol} disabled={busy} onChange={e => setProtocol(e.target.value as ImportProtocol)}>
+            <option value="auto">{t("bi.auto")}</option><option value="socks5">SOCKS5</option><option value="http">HTTP</option><option value="https">HTTPS</option>
+          </select>
+          <label htmlFor="bi-checker">{t("bi.checker")}</label>
+          <select id="bi-checker" value={checker} disabled={busy} onChange={e => setChecker(e.target.value)}>
+            <option value="https://ipapi.co/json/">ipapi.co</option><option value="https://api.ipify.org?format=json">ipify (IP)</option>
+            <option value="">ipinfo.io ({t("bi.default")})</option><option value="custom">{t("bi.custom")}</option>
+          </select>
         </div>
-
-        <div className="form" style={{ paddingTop: "var(--s-5)", overflowY: "auto" }}>
-          {!result && (
-            <>
-              <div className="field">
-                <label htmlFor="pp-text">{t("pp.list")}</label>
-                <div>
-                  <textarea
-                    id="pp-text"
-                    value={text}
-                    autoFocus
-                    spellCheck={false}
-                    rows={10}
-                    style={{ width: "100%", fontFamily: "var(--mono)", fontSize: 12 }}
-                    placeholder={"1.2.3.4:8080:user:pass\nsocks5://user:pass@gw.provider.net:1080\n5.6.7.8:3128"}
-                    onChange={(e) => setText(e.target.value)}
-                  />
-                  <p className="hint">{t("pp.formats")}</p>
-                </div>
-              </div>
-
-              <div className="field">
-                <label htmlFor="pp-prefix">{t("pp.prefix")}</label>
-                <div>
-                  <input
-                    id="pp-prefix"
-                    value={prefix}
-                    placeholder={t("pp.prefixPlaceholder")}
-                    onChange={(e) => setPrefix(e.target.value)}
-                  />
-                  <p className="hint">{t("pp.prefixHint")}</p>
-                </div>
-              </div>
-
-              {/* Said before the click, not after: someone pasting a list from a
-                  supplier reasonably expects the proxies to have been tried. */}
-              <p className="hint">{t("pp.noCheck")}</p>
-            </>
-          )}
-
-          {result && (
-            <>
-              <p>{t("pp.saved", { n: result.saved.length })}</p>
-              {result.saved.length > 0 && (
-                <table className="grid">
-                  <thead>
-                    <tr>
-                      <th>{t("pp.line")}</th>
-                      <th>{t("pp.address")}</th>
-                      <th>{t("pp.readAs")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.saved.map((s) => (
-                      <tr key={s.id}>
-                        <td className="muted">{s.line}</td>
-                        <td className="mono">
-                          {s.host}:{s.port}
-                        </td>
-                        <td className="muted small">{t(`pp.shape.${s.shape}` as never)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-
-              {result.rejected.length > 0 && (
-                <div className="settingsGroup">
-                  <h2>{t("pp.rejected", { n: result.rejected.length })}</h2>
-                  <ul className="hint" style={{ paddingLeft: "1.2em", lineHeight: 1.7 }}>
-                    {result.rejected.map((r) => (
-                      <li key={r.line}>
-                        {/* The code is the parser's own name for the reason;
-                            the English sentence it also sends is the fallback
-                            for a reason nobody has translated yet. */}
-                        {t("pp.lineN", { n: r.line })}:{" "}
-                        {r.code && `pp.why.${r.code}` in dict
-                          ? t(`pp.why.${r.code}` as never)
-                          : r.error}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </>
-          )}
-
-          {error && <p className="error">{error}</p>}
-        </div>
-
-        <div className="modalFoot">
+        {checker === "custom" && <div className="field"><label htmlFor="bi-custom">{t("bi.customUrl")}</label><input id="bi-custom" type="url" value={custom} disabled={busy} onChange={e => setCustom(e.target.value)} placeholder="https://HOST/json" /></div>}
+        <div className="field"><label htmlFor="pp-prefix">{t("pp.prefix")}</label><input id="pp-prefix" value={prefix} maxLength={80} disabled={busy} onChange={e => setPrefix(e.target.value)} placeholder={t("pp.prefixPlaceholder")} /></div>
+        <p className="hint">{t("bi.route")}</p>
+        <div className="row proxyImportControls">
+          <h3>{t("bi.preview")}</h3>
+          <span className="muted small" role="status">{parsing ? t("bi.parsing") : t("bi.selected", { selected: selected.size, valid: valid.length, bad: rows.filter(r => r.status === "error").length })}</span>
           <div className="spacer" />
-          {result ? (
-            <button
-              className="primary"
-              onClick={() => {
-                onSaved();
-                onClose();
-              }}
-            >
-              {t("ui.done")}
-            </button>
-          ) : (
-            <>
-              <button onClick={onClose}>{t("ui.cancel")}</button>
-              <button
-                className="primary"
-                disabled={busy || lines === 0}
-                onClick={async () => {
-                  setBusy(true);
-                  setError(null);
-                  try {
-                    setResult(await api.importProxies(text, prefix.trim()));
-                  } catch (e) {
-                    setError(say(e));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                {busy ? t("pp.importing") : t("pp.import", { n: lines })}
-              </button>
-            </>
-          )}
+          {progress ? <><span role="status">{t("px.checkingN", progress)}</span><button disabled={stopping} onClick={() => { controller.current?.abort(); setStopping(true); }}>{t(stopping ? "bi.stopping" : "bi.stop")}</button></> : <>
+            <button disabled={saving || parsing || !selected.size} onClick={() => void startChecks(valid.filter(r => selected.has(r.line)))}>{t("bi.checkSelected", { n: selected.size })}</button>
+            <button disabled={saving || parsing || !valid.length} onClick={() => void startChecks(valid)}>{t("bi.checkAll")}</button>
+          </>}
         </div>
+        {rows.length ? <div className="proxyImportPreview"><table className="grid">
+          <thead><tr><th><input type="checkbox" aria-label={t("bi.selectAll")} disabled={busy || !valid.length} checked={valid.length > 0 && valid.every(r => selected.has(r.line))} onChange={e => setSelected(new Set(e.target.checked ? valid.map(r => r.line) : []))} /></th>
+            <th>{t("pp.line")}</th><th>{t("px.type")}</th><th>{t("pp.address")}</th><th>{t("bi.credentials")}</th><th>{t("bi.result")}</th></tr></thead>
+          <tbody>{rows.map(r => {
+            const check = checks.get(r.line); const result = check?.result;
+            const rejected = imported?.rejected.find(p => p.line === r.line);
+            const duplicate = imported?.skipped.some(p => p.line === r.line);
+            return <tr key={r.line}>
+              <td><input type="checkbox" aria-label={t("bi.select", { n: r.line })} disabled={busy || r.status !== "valid" || importedLines.has(r.line)} checked={selected.has(r.line)} onChange={() => toggle(r.line)} /></td>
+              <td>{r.line}</td><td>{result?.kind ?? (r.kind === "auto" ? t("bi.auto") : r.kind ?? "—")}</td>
+              <td><div className="mono">{r.host ? `${r.host}:${r.port}` : "—"}</div>{r.shape && <div className="muted small">{t(`pp.shape.${r.shape}` as never)}</div>}{r.has_rotation && <div className="muted small">{t("bi.rotation")}</div>}</td>
+              <td className="muted small">{r.has_auth ? t("bi.authFound") : t("bi.noAuth")}</td>
+              <td><div className={importedLines.has(r.line) ? "ok" : "muted small"}>{importedLines.has(r.line) ? t("bi.saved") : duplicate || r.status === "duplicate" ? t("bi.duplicate") : r.status === "header" ? t("bi.header") : r.status === "valid" ? t("bi.valid") : why(r)}</div>
+                {rejected && <div className="warn">{why(rejected)}</div>}
+                {check?.pending ? <div role="status">{t("px.checking")}</div> : result?.ok ? <div className="ok">{[result.ip, result.country, result.city, result.timezone].filter(Boolean).join(" · ")}<div>{t("px.checkOk", { ms: result.ms ?? 0 })}</div></div>
+                  : result || check?.error ? <div className="warn">{check?.error ?? checkError(result!)}{result?.suggested_kind && <div>{t("px.kindSniffed", { kind: result.suggested_kind })}</div>}</div> : <div className="muted small">{t("bi.idle")}</div>}
+              </td>
+            </tr>;
+          })}</tbody>
+        </table></div> : <p className="empty">{t("bi.empty")}</p>}
+        <p className="hint">{t("bi.checkerHint")}</p>
+        {imported && <p role="status">{t("bi.summary", { saved: imported.saved.length, skipped: imported.skipped.length, bad: imported.rejected.length })}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+      </div>
+      <div className="modalFoot"><div className="spacer" />
+        <button disabled={busy} onClick={close}>{t(imported ? "ui.done" : "ui.cancel")}</button>
+        <button className="primary" disabled={busy || parsing || !selected.size || checker === "custom" && !checkerUrl} onClick={async () => {
+          setSaving(true); setError(null);
+          try {
+            const kinds: Record<number, string> = {};
+            for (const [line, check] of checks) if (check.result?.kind) kinds[line] = check.result.kind;
+            const result = await api.importProxies(text, prefix.trim(), undefined, { protocol, selected: [...selected], kinds, checkerUrl });
+            setImported(result);
+            const handled = new Set([...result.saved, ...result.skipped].map(r => r.line));
+            setSelected(s => new Set([...s].filter(line => !handled.has(line))));
+            onSaved();
+          } catch (e) { setError(say(e)); } finally { setSaving(false); }
+        }}>{saving ? t("pp.importing") : t("bi.save", { n: selected.size })}</button>
       </div>
     </div>
-  );
+  </div>;
 }

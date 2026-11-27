@@ -1,3 +1,4 @@
+import { proxyImportEnglish, proxyImportChinese } from "./locales/proxy-import";
 import { frontProxyEnglish } from "./locales/front-proxy";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
@@ -58,6 +59,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 };
 
 const en = {
+  ...proxyImportEnglish,
   ...frontProxyEnglish,
   // shell
   "app.projects": "Projects",
@@ -1485,6 +1487,7 @@ export function dictionary(): Record<string, string> {
  *  translation stops the build rather than silently showing an identifier to a
  *  Russian-speaking operator. */
 const ru: Record<Key, string> = {
+  ...proxyImportEnglish,
   "fp.frontOnly": "Только входной прокси",
   "fp.frontOnlyHint": "Глобальный входной прокси включён. Без выходного прокси локальный профиль использует только первый узел. Для прямого подключения нужно отключить входной прокси и явно разрешить работу без прокси.",
   "pxc.frontProxy": "Сбой входного прокси. Проверьте локальный клиент и порт. Прямое подключение не использовалось.",
@@ -2878,6 +2881,7 @@ const ru: Record<Key, string> = {
 
 /** Simplified Chinese. A full record for the same reason as `ru`. */
 const zh: Record<Key, string> = {
+  ...proxyImportChinese,
   "fp.frontOnly": "仅走全局前置代理",
   "fp.frontOnlyHint": "全局前置代理已开启。本地环境未绑定出口代理时，仅以前置作为出口；关闭前置后，仍需明确允许无代理模式才会直连。",
   "pxc.frontProxy": "前置代理连接失败，请检查本地代理客户端及监听端口。未自动直连。",

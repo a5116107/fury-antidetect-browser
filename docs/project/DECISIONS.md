@@ -71,3 +71,56 @@ particular v2rayN outbound. Its existing rules still route the exit gateway's
 hostname/IP. A provider that requires an overseas source must have its gateway
 carried by an overseas outbound rather than DIRECT. No rule was changed or
 claimed verified without the actual provider endpoint.
+
+## 2026-11-27 — Automatic mixed-format import
+
+The operator supplied screenshots of a supplier-style bulk importer and an
+existing proxy saved as HTTP despite a SOCKS5 example, then explicitly requested
+automatic recognition/parsing. The existing ProxyPaste and Proxies components
+were replaced in place, with one shared Rust format parser used by form pastes,
+preview, local/team import and relay URI decoding. Explicit protocols outrank
+the batch setting; automatic probes travel through the global front, prefer
+SOCKS5 on mixed ports and leave unresolved rows visible rather than guessing HTTP.
+
+The pure preview is offline and omits usernames/passwords/rotation links. Import
+skips credential-aware local duplicates while retaining distinct session users;
+the existing encrypted vault and team sealing/permission paths remain in use.
+Health checks do not save or rotate. Both tables share a bounded three-worker
+queue; cancellation stops new work and drains in-flight checks. The visible IP
+checker selection is explicit; HTTP 429 is distinguished from proxy failure.
+
+Two parser regression tests failed on the old code (invalid host accepted and
+URI password left encoded) and passed after the shared replacement. Current
+checks: 16 parser tests, 302 agent tests (2 existing ignored), 10 focused GeoIP
+checks, five Node queue/form regression groups, TypeScript/Vite and native
+desktop cargo check. Local runtime fixtures proved HTTP/SOCKS5/mixed auto
+detection through a front, selected import, encryption, duplicates/session
+identity, no writes during preview/check and no direct fallback.
+
+The final installed Windows binaries passed ordinary native controls from
+paste through parsing, checks, selected save and independent IPC readback, plus
+accessible labels/focus and the 900-CSS-pixel minimum width. The UI verifier was
+corrected to read WebView2 DataItem names and wait for focus; neither initial
+verifier failure was an app failure. The current-user installer returned zero.
+The final installed agent matches SHA256 51c6382f050d29d71a28496e59ebee28a212fede55edcf54cf19ab1e5ff9befa;
+the shell matches except for the known Tauri installer-channel marker. Real
+data fingerprints match before/after (0 profiles, 1 existing proxy), including
+all proxy fields and enabled front setting; no screenshot credentials were
+imported or tested. Previous custom binaries and database are preserved under
+`dist-win/rollback-front-proxy`.
+
+The first batch fixture set FURY_CORE to '.', causing normal agent startup to
+stage Widevine into the repository. The producing verifier now uses an isolated
+missing-core path and cleans its TempDirectory after success/failure. Native
+cleanup of the original 22,972,850-byte copy was host-rejected and not retried;
+its path remains explicit in STATE.md, untracked and excluded from commits.
+
+The optional full desktop test exposed one untouched CRLF-only harness failure:
+`the_skill_is_the_one_the_server_sends` compared the embedded Markdown prefix
+against LF bytes. Git HEAD checks proved both the source and Markdown content
+unchanged. Only that assertion now compares the first two logical lines; no
+assistant integration/runtime behavior was changed. The full desktop suite is
+rerun after this test-only correction passed 43 tests with zero failures. A final
+parser hardening also recognizes quoted CSV password characters (@, colon and
+URI-like strings) before interpreting credential bytes as an address; all 16
+parser tests pass with these cases added, without weakening existing assertions.

@@ -322,7 +322,9 @@ mod tests {
 
     #[test]
     fn the_skill_is_the_one_the_server_sends() {
-        assert!(SKILL.starts_with("---\nname: fury"));
+        // Git may check Markdown out as CRLF on Windows; YAML frontmatter
+        // has the same first two lines on either platform.
+        assert_eq!(SKILL.lines().take(2).collect::<Vec<_>>(), ["---", "name: fury"]);
         assert!(SKILL.contains("fury_read_page"));
     }
 }

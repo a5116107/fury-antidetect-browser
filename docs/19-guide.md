@@ -107,22 +107,47 @@ this computer open or with none. Import first, then give profiles to the team.
 
 ## 3. Proxies
 
-**Proxies** on the left, **Add proxy**. Paste a list, one per line, in any of
-the usual shapes:
+**Proxies → Bulk import and check proxies** accepts a mixed list or TXT/CSV
+file. Each row is parsed automatically; no format selector is required:
 
+```text
+HOST:PORT
+HOST:PORT:USER:PASSWORD
+USER:PASSWORD@HOST:PORT
+HOST:PORT@USER:PASSWORD
+socks5://USER:PASSWORD@HOST:PORT
+https://USER:PASSWORD@HOST:PORT
+HOST,PORT,USER,PASSWORD
+HOST PORT USER PASSWORD
 ```
-host:port
-host:port:user:pass
-user:pass@host:port
-socks5://user:pass@host:port
-```
 
-**Where does this come out?** checks one, **Check all** the whole list: whether it
-answers, and the country and city it exits in. A profile takes its timezone and
-languages from that country.
+Tab, semicolon and pipe-separated fields, quoted CSV fields, unambiguous
+`USER:PASSWORD:HOST:PORT`, bracketed IPv6 and optional trailing
+`[https://HOST/rotation-link]` are supported too. URI credentials are percent
+decoded once; literal supplier fields are kept as typed. CSV headers are marked,
+blank/comment lines skipped. Limits: 100 proxy rows plus one CSV header, 512 KiB
+input and 4096 bytes per line. Ambiguous/invalid lines stay visible with a reason.
 
-A profile opens without a proxy only if **Let this profile open without a proxy**
-is ticked in it. Sites then see your real address; do that knowingly.
+Preview parsing is offline and does not save. Explicit line protocols take
+precedence. In automatic mode, **Check selected** / **Check all valid rows** or
+**Import selected** probes HTTP/SOCKS5/HTTPS through the configured global front
+hop; a mixed listener prefers SOCKS5. Authentication stays hidden in the preview.
+Import skips identical local records without merging different session usernames
+or changing existing saved protocols. Passwords and rotation links remain in the
+existing encrypted vault. HTTP/HTTPS/SOCKS5 are the supported TCP exit types;
+parsing does not add an SSH or SOCKS4 tunnel.
+
+Select the IP checker explicitly (ipapi, IP-only ipify, default ipinfo, or a
+custom HTTP(S) endpoint). Results show available IP/country/city/timezone and
+latency; IP-only checkers may omit location. HTTP 429 is a checker quota error,
+not proof of a dead proxy. Both the preview and saved inventory check at most
+three rows concurrently, with progress and cancellation. Cancelling stops new
+checks and waits for already-started requests; checking does not save or rotate.
+
+The path is **browser/check → global front → profile exit → site**. No failed hop
+falls back to direct. Without an exit, a local profile may use the enabled front
+alone. With the front disabled, direct browsing still needs the profile's
+explicit **Let this profile open without a proxy** permission.
 
 In a team, proxies can be added by the owner, admins, and anyone who has
 **Attach or detach a proxy, add new ones** in at least one project. Such a

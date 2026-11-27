@@ -8,65 +8,7 @@ param(
     [switch]$ExpectCheckerRejection,
     [string]$Screenshot = 'dist-win/front-proxy-settings.png'
 )
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class FuryUiWindow {
-    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
-    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
-    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out Rect r);
-    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
-    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
-}
-'@
-$process = Get-Process -Id $FuryProcessId
-$window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-$scope = [System.Windows.Automation.TreeScope]::Descendants
-
-function Find-Control([string]$Property, [string]$Value, [string]$Type = '') {
-    $key = if ($Property -eq 'id') { [System.Windows.Automation.AutomationElement]::AutomationIdProperty } else { [System.Windows.Automation.AutomationElement]::NameProperty }
-    $matches = $window.FindAll($scope, [System.Windows.Automation.PropertyCondition]::new($key, $Value))
-    foreach ($item in $matches) {
-        if (!$Type -or $item.Current.ControlType.ProgrammaticName -eq "ControlType.$Type") { return $item }
-    }
-    return $null
-}
-function Require-Control([string]$Property, [string]$Value, [string]$Type = '') {
-    $item = Find-Control $Property $Value $Type
-    if (!$item) { throw "Missing UI control: $Value" }
-    return $item
-}
-function Invoke-Control([string]$Name, [string]$Type = 'Button') {
-    $item = Require-Control name $Name $Type
-    if ($Type -eq 'TabItem') {
-        ([System.Windows.Automation.SelectionItemPattern]$item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
-    } else {
-        ([System.Windows.Automation.InvokePattern]$item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
-    }
-}
-function Set-Value([string]$Id, [string]$Value) {
-    $item = Require-Control id $Id
-    ([System.Windows.Automation.ValuePattern]$item.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)).SetValue($Value)
-}
-function Read-Value([string]$Id) {
-    $item = Require-Control id $Id
-    return ([System.Windows.Automation.ValuePattern]$item.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)).Current.Value
-}
-function Wait-Ui([scriptblock]$Ready, [string]$Description) {
-    $deadline = [DateTime]::UtcNow.AddSeconds(35)
-    while ([DateTime]::UtcNow -lt $deadline) {
-        if (& $Ready) { return }
-        Start-Sleep -Milliseconds 150
-    }
-    throw "UI did not become ready: $Description"
-}
-function Has-Text([string]$Prefix) {
-    $texts = $window.FindAll($scope, [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text))
-    foreach ($item in $texts) { if ($item.Current.Name.StartsWith($Prefix)) { return $true } }
-    return $false
-}
+. "$PSScriptRoot/windows-ui.ps1"
 if (!(Find-Control id front-proxy-host)) { Invoke-Control '设置' }
 Wait-Ui { $null -ne (Find-Control id front-proxy-host) } 'front settings'
 Set-Value front-proxy-port '0'

@@ -2,12 +2,13 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { Icon, IconButton } from "./Icon";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type LocalProxy, type Profile } from "../api";
 import { flag } from "../flag";
 import { useI18n } from "../i18n";
 import { useAsk } from "./Ask";
 import { ProxyForm, addedByMe, proxyLock } from "./ProxyForm";
+import { runProxyBatch } from "../proxyBatch";
 import { ProxyPaste } from "./ProxyPaste";
 import { PartnerCard } from "./Partner";
 import { sortRows, useSort } from "../sort";
@@ -40,7 +41,7 @@ export function Proxies({
   myEmail?: string | null;
   canCheck: boolean;
   canRotate: boolean;
-  onCheckProxy: (proxy: LocalProxy) => Promise<boolean>;
+  onCheckProxy: (proxy: LocalProxy, checker?: string | null) => Promise<boolean>;
   onRotateProxy: (proxy: LocalProxy) => Promise<boolean>;
   proxyActionFor: (proxy: LocalProxy) => ProxyAction | undefined;
   onProxySaved: (id: string) => void;
@@ -54,26 +55,26 @@ export function Proxies({
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
 
-  const checkAll = async () => {
-    const list = rows.filter((proxy) => proxyActionFor(proxy)?.status !== "pending");
-    if (!canCheck || list.length === 0) return;
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [checker, setChecker] = useState("");
+  const [stopping, setStopping] = useState(false);
+  const batch = useRef<AbortController | null>(null);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; batch.current?.abort(); }; }, []);
+  const checkAll = async (selection = false) => {
+    const list = rows.filter(p => (!selection || selected.has(p.id)) && proxyActionFor(p)?.status !== "pending");
+    if (!canCheck || !list.length || batch.current) return;
+    const abort = new AbortController(); batch.current = abort; setStopping(false);
     setChecking({ done: 0, total: list.length });
-    let done = 0;
-    // Three at a time: the checker is a third party, and forty simultaneous
-    // requests from one address is how a checker starts refusing.
-    const queue = [...list];
-    const worker = async () => {
-      for (;;) {
-        const p = queue.shift();
-        if (!p) return;
-        await onCheckProxy(p);
-        done++;
-        setChecking({ done, total: list.length });
-      }
-    };
-    await Promise.all([worker(), worker(), worker()]);
-    setChecking(null);
-    await load();
+    try {
+      await runProxyBatch(list, async p => { await onCheckProxy(p, checker || null); }, (done, total) => {
+        if (alive.current) setChecking({ done, total });
+      }, abort.signal);
+    } catch (e) { if (alive.current) setError(say(e)); }
+    finally {
+      batch.current = null;
+      if (alive.current) { setChecking(null); setStopping(false); await load(); }
+    }
   };
 
   /** Local proxies whose password the keychain will not open now. They read
@@ -84,7 +85,9 @@ export function Proxies({
 
   const load = useCallback(async () => {
     try {
-      setRows(await api.proxies());
+      const loaded = await api.proxies();
+      setRows(loaded);
+      setSelected(previous => new Set([...previous].filter(id => loaded.some(p => p.id === id))));
       setError(null);
     } catch (e) {
       setError(say(e));
@@ -131,12 +134,18 @@ export function Proxies({
         <button className="primary" onClick={() => setEditing(null)}>
           {t("px.newOne")}
         </button>
-        <button onClick={() => setPasting(true)}>{t("pp.paste")}</button>
+        <button onClick={() => setPasting(true)}>{t("bi.title")}</button>
+        <label htmlFor="proxy-checker">{t("bi.checker")}</label>
+        <select id="proxy-checker" value={checker} disabled={checking !== null} style={{ width: "auto" }} onChange={e => setChecker(e.target.value)}>
+          <option value="">{t("bi.default")}</option><option value="https://ipapi.co/json/">ipapi.co</option><option value="https://api.ipify.org?format=json">ipify (IP)</option>
+        </select>
         {canCheck && rows.length > 0 && (
           <button className="ghost" disabled={checking !== null} onClick={() => void checkAll()}>
             {checking ? t("px.checkingN", { done: checking.done, total: checking.total }) : t("px.checkAll", { n: rows.length })}
           </button>
         )}
+        {canCheck && selected.size > 0 && !checking && <button onClick={() => void checkAll(true)}>{t("bi.checkSelected", { n: selected.size })}</button>}
+        {checking && <button disabled={stopping} onClick={() => { batch.current?.abort(); setStopping(true); }}>{t(stopping ? "bi.stopping" : "bi.stop")}</button>}
         {!checking && rows.some((p) => proxyActionFor(p)?.action === "check") && (
           <span className="muted small">
             {t("px.checkSummary", {
@@ -184,6 +193,7 @@ export function Proxies({
           <table className="grid">
             <thead>
               <tr>
+                <th><input type="checkbox" style={{ width: 14, height: 14, accentColor: "var(--accent)" }} aria-label={t("bi.selectAll")} disabled={checking !== null} checked={rows.length > 0 && rows.every(p => selected.has(p.id))} onChange={e => setSelected(new Set(e.target.checked ? rows.map(p => p.id) : []))} /></th>
                 <SortTh k="name" sort={sort}>{t("px.label")}</SortTh>
                 <SortTh k="address" sort={sort}>{t("px.address")}</SortTh>
                 <SortTh k="lastSeen" sort={sort}>{t("px.lastSeen")}</SortTh>
@@ -210,6 +220,7 @@ export function Proxies({
                 const locked = proxyLock(p, myEmail, t);
                 return (
                 <tr key={p.id}>
+                  <td><input type="checkbox" style={{ width: 14, height: 14, accentColor: "var(--accent)" }} aria-label={p.name} disabled={checking !== null} checked={selected.has(p.id)} onChange={() => setSelected(s => { const next = new Set(s); next.has(p.id) ? next.delete(p.id) : next.add(p.id); return next; })} /></td>
                   <td>
                     <div className="name">{p.name}</div>
                     <div className="muted small">
@@ -230,11 +241,12 @@ export function Proxies({
                       </>
                     )}
                     {check?.status === "pending" && check.afterRotation && <div>{t("px.checking")}</div>}
-                    {check?.status === "ok" && <div className="ok">{t("px.checkOk", { ms: check.ms ?? 0 })}</div>}
+                    {check?.status === "ok" && <div className="ok">{t("px.checkOk", { ms: check.ms ?? 0 })}<div>{[exit?.city, exit?.timezone ?? p.last_timezone].filter(Boolean).join(" · ")}</div></div>}
                     {check?.checkerCountry && <div title={t("px.serverInWhy")}>{t("px.serverIn", { country: check.checkerCountry })}</div>}
                     {check?.status === "error" && (
                       <div className="warn" title={check.error}>
-                        {t(check.errorCode === "noIp" ? "px.checkNoIp" : "px.checkBad")}
+                        {check.error ?? t(check.errorCode === "noIp" ? "px.checkNoIp" : "px.checkBad")}
+                        {check.suggestedKind && <div>{t("px.kindSniffed", { kind: check.suggestedKind })} <button className="linky" onClick={() => setEditing(p)}>{t("bi.inspect")}</button></div>}
                       </div>
                     )}
                     {rotation?.status === "error" && <div className="warn" title={rotation.error}>{rotation.error ?? t("px.rotateFailed")}</div>}
@@ -252,7 +264,7 @@ export function Proxies({
                           label={checkLabel}
                           title={checkTitle}
                           disabled={checking !== null || action?.status === "pending"}
-                          onClick={() => void onCheckProxy(p)}
+                          onClick={() => void onCheckProxy(p, checker || null)}
                         />
                       )}
                       {canRotate && !!p.rotate_url && locked === null && (

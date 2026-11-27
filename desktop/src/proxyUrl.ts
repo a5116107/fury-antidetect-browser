@@ -3,9 +3,7 @@
 
 /** The proxy URL the agent's `parse_upstream` reads, built from form fields.
  *
- *  As typed, not percent-encoded: that parser does not decode, and a login
- *  like "id__cr.us;sessttl.60" encoded to "id__cr.us%3Bsessttl.60" was turned
- *  away by the proxy (13.10.2026).
+ *  Userinfo is percent-encoded once and decoded by the shared Rust parser.
  *
  *  A WireGuard proxy has no login: its secret is the whole .conf, kept where a
  *  password goes, and the URL carries it there as unpadded base64url —
@@ -15,8 +13,9 @@ export function proxyUrl(kind: string, host: string, port: number | string, user
   if (kind === "wireguard") {
     return `wireguard://wg:${base64url(pass ?? "")}@${host.trim()}:${Number(port)}`;
   }
-  const auth = user ? `${user}:${pass ?? ""}@` : "";
-  return `${kind}://${auth}${host.trim()}:${Number(port)}`;
+  const auth = user ? `${encodeURIComponent(user)}:${encodeURIComponent(pass ?? "")}@` : "";
+  const address = host.trim().replace(/^\[|\]$/g, "");
+  return `${kind}://${auth}${address.includes(":") ? `[${address}]` : address}:${Number(port)}`;
 }
 
 function base64url(text: string): string {

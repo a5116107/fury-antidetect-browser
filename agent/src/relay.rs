@@ -919,6 +919,27 @@ async fn sniff_kind_within(
     grace: std::time::Duration,
     front: Option<&Upstream>,
 ) -> Option<&'static str> {
+    let (h, s) = sniff_protocols(host, port, limit, grace, front).await;
+    match (h, s) { (true, false) => Some("http"), (false, true) => Some("socks5"), _ => None }
+}
+
+/// Automatic batch mode prefers SOCKS5 if a listener speaks both. Explicit
+/// line protocols are never sent here and are never silently changed.
+pub async fn sniff_import_kind(host: &str, port: u16, front: Option<&Upstream>) -> Option<&'static str> {
+    let (h, s) = sniff_protocols(host, port, SNIFF_TIMEOUT, SNIFF_GRACE, front).await;
+    if s { return Some("socks5"); }
+    if h { return Some("http"); }
+    let https = async {
+        let stream = connect_via_front(host, port, front).await.ok()?;
+        let mut stream = tls_to_proxy(stream, host).await.ok()?;
+        stream.write_all(b"CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n").await.ok()?;
+        let mut head = [0u8; 5]; stream.read_exact(&mut head).await.ok()?;
+        (&head == b"HTTP/").then_some("https")
+    };
+    tokio::time::timeout(SNIFF_TIMEOUT, https).await.ok().flatten()
+}
+
+async fn sniff_protocols(host: &str, port: u16, limit: std::time::Duration, grace: std::time::Duration, front: Option<&Upstream>) -> (bool, bool) {
     // A probe that runs out of time said no.
     let http = tokio::time::timeout(limit, answers_http(host, port, front));
     let socks = tokio::time::timeout(limit, answers_socks5(host, port, front));
@@ -938,11 +959,7 @@ async fn sniff_kind_within(
     };
     let second = matches!(second, Ok(Ok(true)));
     let (h, s) = if first_http { (first, second) } else { (second, first) };
-    match (h, s) {
-        (true, false) => Some("http"),
-        (false, true) => Some("socks5"),
-        _ => None,
-    }
+    (h, s)
 }
 
 /// Does the far end answer a CONNECT with an HTTP status line? Any status: a

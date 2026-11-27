@@ -20,6 +20,7 @@ mod diagnose;
 mod dock;
 mod core_download;
 mod front_proxy;
+mod proxy_import;
 mod logging;
 mod ext;
 mod geoip;
@@ -58,7 +59,7 @@ mod wireguard;
 use std::time::Duration;
 
 use fury_shared::fingerprint::samples;
-use relay::{Credentials, Relay, Upstream};
+use relay::{Relay, Upstream};
 
 /// The port for the local automation API, or `None` when it is off.
 ///
@@ -901,49 +902,19 @@ pub fn parse_upstream(url: &str) -> anyhow::Result<Upstream> {
         return Ok(Upstream::Direct);
     }
 
-    let (scheme, rest) = url
-        .split_once("://")
-        .ok_or_else(|| anyhow::anyhow!("expected scheme://, got {url:?}"))?;
-
-    let (auth, hostport) = match rest.rsplit_once('@') {
-        Some((a, hp)) => {
-            let (u, p) = a
-                .split_once(':')
-                .ok_or_else(|| anyhow::anyhow!("credentials must be user:pass"))?;
-            (
-                Some(Credentials {
-                    username: u.to_string(),
-                    password: p.to_string(),
-                }),
-                hp,
-            )
-        }
-        None => (None, rest),
-    };
-
-    let (host, port) = hostport
-        .rsplit_once(':')
-        .ok_or_else(|| anyhow::anyhow!("expected host:port"))?;
-    let port: u16 = port.parse()?;
-    let host = host.to_string();
-
-    Ok(match scheme {
-        "http" => Upstream::Http { host, port, auth, tls: false },
-        // TLS to the proxy itself; see `Upstream::Http`.
-        "https" => Upstream::Http { host, port, auth, tls: true },
-        // socks5 is treated as socks5h unconditionally: local DNS resolution
-        // would leak the operator's resolver. See docs/05.
-        "socks5" | "socks5h" => Upstream::Socks5 { host, port, auth },
-        // The config rides in the password (`wireguard::url`); host and port
-        // are only the endpoint repeated for display. Windows until a launch
-        // says which persona this is (`Upstream::for_os`): a check has no
-        // persona, and Windows is what most of them are.
-        "wireguard" => {
-            let auth = auth.ok_or_else(|| anyhow::anyhow!("a wireguard:// URL carries its config"))?;
-            let config = wireguard::from_url_secret(&auth.password)?;
-            Upstream::WireGuard(wg_stack::Shared::for_config(config), syn_shape::Os::Windows)
-        }
-        other => anyhow::bail!("unsupported proxy scheme {other:?}"),
+    if let Some(rest) = url.strip_prefix("wireguard://") {
+        let auth = rest.rsplit_once('@').and_then(|(a, _)| a.split_once(':'))
+            .ok_or_else(|| anyhow::anyhow!("A wireguard URL carries its config"))?;
+        let config = wireguard::from_url_secret(auth.1)?;
+        return Ok(Upstream::WireGuard(wg_stack::Shared::for_config(config), syn_shape::Os::Windows));
+    }
+    anyhow::ensure!(url.contains("://"), "Expected a proxy URI with an explicit protocol");
+    let p = fury_shared::proxy_list::parse_line(url)?;
+    let auth = p.username.map(|username| relay::Credentials { username, password: p.password.unwrap_or_default() });
+    Ok(match p.scheme.as_str() {
+        "http" | "https" => Upstream::Http { host: p.host, port: p.port, auth, tls: p.scheme == "https" },
+        "socks5" => Upstream::Socks5 { host: p.host, port: p.port, auth },
+        _ => anyhow::bail!("Unsupported proxy protocol"),
     })
 }
 

@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Real Windows agent and optional native UI checks, local fixtures only.
+
+python tools/verify-proxy-import.py --agent target/release/fury-agent.exe
+Add --desktop PATH after closing the ordinary Fury window (single-instance app).
+No screenshot/provider credentials, external checker, or real Fury database.
+"""
+import argparse
+import base64
+import contextlib
+import http.server
+import json
+import os
+from pathlib import Path
+import runpy
+import select
+import socket
+import socketserver
+import sqlite3
+import subprocess
+import tempfile
+
+helpers = runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
+Server, serve, Agent = (helpers[k] for k in ('Server', 'serve', 'Agent'))
+
+
+def recv_exact(sock, n):
+    data = bytearray()
+    while len(data) < n:
+        part = sock.recv(n - len(data))
+        if not part:
+            raise ConnectionError('Fixture peer closed')
+        data.extend(part)
+    return bytes(data)
+
+
+def exit_proxy(protocols, routes):
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            s = self.request
+            s.settimeout(3)
+            try:
+                first = recv_exact(s, 1)
+                if first == b'\x05':
+                    if 'socks5' not in protocols:
+                        return
+                    methods = recv_exact(s, recv_exact(s, 1)[0])
+                    if 2 not in methods:
+                        return
+                    s.sendall(b'\x05\x02')
+                    assert recv_exact(s, 1) == b'\x01'
+                    user = recv_exact(s, recv_exact(s, 1)[0]).decode()
+                    password = recv_exact(s, recv_exact(s, 1)[0]).decode()
+                    good = user in {'fixture-user', 'fixture-user2', 'ui-user'} and password == 'fixture-password'
+                    s.sendall(bytes([1, 0 if good else 1]))
+                    if not good:
+                        return
+                    head = recv_exact(s, 4)
+                    if head == b'\x05\x01\x00\x03':
+                        host = recv_exact(s, recv_exact(s, 1)[0]).decode()
+                    else:
+                        return
+                    port = int.from_bytes(recv_exact(s, 2), 'big')
+                    target = f'{host}:{port}'
+                    if target not in routes:
+                        return
+                    s.sendall(b'\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x00')
+                else:
+                    if 'http' not in protocols:
+                        return
+                    head = bytearray(first)
+                    while not head.endswith(b'\r\n\r\n') and len(head) < 16384:
+                        head.extend(recv_exact(s, 1))
+                    lines = head.decode().splitlines()
+                    target = lines[0].split()[1]
+                    authorization = next((line.split(':', 1)[1].strip() for line in lines[1:] if line.lower().startswith('proxy-authorization:')), '')
+                    accepted = {f'Basic {base64.b64encode((u + ":fixture-password").encode()).decode()}' for u in ['fixture-user', 'fixture-user2', 'ui-user']}
+                    if authorization not in accepted:
+                        s.sendall(b'HTTP/1.1 407 Proxy Authentication Required\r\n\r\n')
+                        return
+                    if target not in routes:
+                        return
+                    s.sendall(b'HTTP/1.1 200 Connection Established\r\n\r\n')
+                self.server.targets.append(target)
+                with socket.create_connection(routes[target], timeout=3) as remote:
+                    while True:
+                        ready, _, _ = select.select([s, remote], [], [], 5)
+                        if not ready:
+                            return
+                        for peer in ready:
+                            data = peer.recv(65536)
+                            if not data:
+                                return
+                            (remote if peer is s else s).sendall(data)
+            except (OSError, UnicodeError, ValueError):
+                return
+    server = Server(('127.0.0.1', 0), Handler)
+    server.targets = []
+    return server
+
+
+def origin():
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            limited = self.path.startswith('/limited')
+            data = {'error': 'Rate limit hit fixture-password'} if limited else {
+                'ip': '203.0.113.42', 'country': 'SG', 'city': 'Fixture City', 'timezone': 'Asia/Singapore'}
+            body = json.dumps(data).encode()
+            self.send_response(429 if limited else 200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *args):
+            pass
+    return Server(('127.0.0.1', 0), Handler)
+
+
+def run(args):
+    with tempfile.TemporaryDirectory(prefix='fury-proxy-import-') as root, contextlib.ExitStack() as stack:
+        home = Path(root)
+        target = stack.enter_context(serve(origin()))
+        exits = [stack.enter_context(serve(exit_proxy(k, {'check.invalid:80': target.server_address})))
+                 for k in ({'http'}, {'socks5'}, {'http', 'socks5'})]
+        hosts = [f'{name}.exit.invalid:{server.server_address[1]}' for name, server in zip(('http', 'socks', 'mixed'), exits)]
+        front = stack.enter_context(serve(helpers['proxy']('front-user', 'front-password', dict(zip(hosts, [s.server_address for s in exits])))))
+        # A directory is not a browser binary. FURY_CORE='.' made the agent
+        # stage a 23 MB CDM into the repository; a missing isolated path leaves
+        # core discovery confined to the fixture home and installed sidecar.
+        agent = Agent(args.agent.resolve(), home / 'missing-core.exe', home)
+        desktop = None
+        try:
+            agent.start()
+            config = {'enabled': True, 'kind': 'http', 'host': '127.0.0.1', 'port': front.server_address[1],
+                      'username': 'front-user', 'password': 'front-password', 'clear_auth': False}
+            agent.call('network.front_proxy.set', config)
+            lines = [f'{h}:fixture-user:fixture-password' for h in hosts]
+            text = '\n'.join([lines[0], lines[1], lines[2], lines[0].upper().replace('FIXTURE-USER', 'fixture-user').replace('FIXTURE-PASSWORD', 'fixture-password'), 'bad-input'])
+            params = {'text': text, 'protocol': 'auto', 'checker_url': 'http://check.invalid/json'}
+            preview = agent.call('proxies.previewImport', params)
+            assert len(preview['rows']) == 5 and preview['rows'][3]['status'] == 'duplicate'
+            assert preview['rows'][4]['status'] == 'error'
+            assert 'fixture-password' not in json.dumps(preview) and 'fixture-user' not in json.dumps(preview)
+            assert not agent.call('proxies.list') and not front.targets
+            csv_preview = agent.call('proxies.previewImport', {
+                'text': 'HOST,1080,USER,"p@ss,https://credential.example"', 'protocol': 'auto'})
+            assert csv_preview['rows'][0]['status'] == 'valid'
+            assert 'credential.example' not in json.dumps(csv_preview)
+            print('PASS mixed-format preview is offline, redacted and does not write the inventory')
+
+            kinds = {}
+            for i, (line, expected) in enumerate(zip(lines, ('http', 'socks5', 'socks5')), 1):
+                result = agent.call('proxies.checkImport', {**params, 'text': line})
+                assert result['ok'] and result['ip'] == '203.0.113.42' and result['kind'] == expected
+                assert result['country'] == 'SG' and result['timezone'] == 'Asia/Singapore'
+                kinds[str(i)] = result['kind']
+            assert not agent.call('proxies.list') and all(h in front.targets for h in hosts)
+            print('PASS automatic HTTP, SOCKS5 and mixed-port detection follows the front and preserves the final exit')
+
+            limited = agent.call('proxies.checkImport', {**params, 'text': lines[0], 'checker_url': 'http://check.invalid/limited'})
+            assert not limited['ok'] and limited['error_code'] == 'noIp' and '429' in limited['error_detail']
+            assert 'fixture-password' not in json.dumps(limited)
+            print('PASS checker HTTP 429 is not a dead-proxy verdict and echoed credentials are redacted')
+
+            result = agent.call('proxies.importMany', {**params, 'selected': [1, 2, 3, 4], 'kinds': kinds})
+            assert len(result['saved']) == 3 and len(result['skipped']) == 1 and not result['rejected']
+            assert 'fixture-password' not in json.dumps(result) and 'fixture-user' not in json.dumps(result)
+            repeat = agent.call('proxies.importMany', {**params, 'selected': [1, 2, 3], 'kinds': kinds})
+            assert not repeat['saved'] and len(repeat['skipped']) == 3
+            distinct = agent.call('proxies.importMany', {**params, 'text': f'http://fixture-user2:fixture-password@{hosts[0]}', 'selected': [1]})
+            assert len(distinct['saved']) == 1 and len(agent.call('proxies.list')) == 4
+            with contextlib.closing(sqlite3.connect(home / 'fury.db')) as db:
+                passwords = [row[0] for row in db.execute('SELECT password FROM proxies')]
+                assert passwords and all(p.startswith('fury:v1:') and 'fixture-password' not in p for p in passwords)
+            print('PASS selected import skips normalized duplicates, preserves distinct sessions and encrypts credentials')
+
+            before = sum(len(s.targets) for s in exits)
+            agent.call('network.front_proxy.set', {**config, 'password': 'wrong'})
+            failed = agent.call('proxies.checkImport', {**params, 'text': f'http://fixture-user:fixture-password@{hosts[0]}'})
+            assert not failed['ok'] and sum(len(s.targets) for s in exits) == before
+            agent.call('network.front_proxy.set', config)
+            print('PASS a front authentication failure contacts no exit and never falls back to direct')
+
+            if args.desktop:
+                fixture = home / 'ui-list.txt'
+                fixture.write_text('\n'.join([f'http://ui-user:fixture-password@{hosts[0]}',
+                                              f'{hosts[1]}:ui-user:fixture-password',
+                                              f'http://ui-user:fixture-password@{hosts[0]}', 'bad-input']), encoding='utf-8')
+                desktop = subprocess.Popen([str(args.desktop.resolve())], env=agent.env,
+                                           stdout=agent.log, stderr=agent.log, creationflags=subprocess.CREATE_NO_WINDOW)
+                env = agent.env.copy()
+                check = subprocess.run(['pwsh', '-NoProfile', '-File', 'tools/verify-proxy-import-ui.ps1',
+                                        '-FuryProcessId', str(desktop.pid), '-Fixture', str(fixture),
+                                        '-Checker', 'http://check.invalid/json'], env=env, timeout=150)
+                assert check.returncode == 0, 'Native UI verifier failed'
+            print('PROXY_IMPORT_RUNTIME: PASS (isolated local fixtures only)')
+        finally:
+            if desktop and desktop.poll() is None:
+                desktop.terminate()
+                desktop.wait(timeout=10)
+            agent.stop()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--agent', type=Path, required=True)
+    parser.add_argument('--desktop', type=Path)
+    run(parser.parse_args())

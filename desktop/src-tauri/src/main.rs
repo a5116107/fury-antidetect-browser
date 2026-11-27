@@ -201,6 +201,8 @@ fn main() {
             commands::delete_template,
             commands::clone_profile,
             commands::import_proxies,
+            commands::preview_proxy_import,
+            commands::check_proxy_import,
             commands::parse_proxy_line,
             commands::sniff_proxy_kind,
             commands::export_cookies,

@@ -91,9 +91,11 @@ export function ProxyForm({
 
   const runCheck = async (k = kind) => {
     setBusy(true);
-    setCheck(null);
+    setCheck(null); setError(null);
     try {
       setCheck(await api.checkProxy(url(k), checker, editing?.id ?? null));
+    } catch (e) {
+      setError(say(e));
     } finally {
       setBusy(false);
     }
@@ -148,6 +150,7 @@ export function ProxyForm({
                     if (p.kind) setKind(p.kind as (typeof KINDS)[number]);
                     if (p.username !== undefined) setUser(p.username);
                     if (p.password !== undefined) setPass(p.password);
+                    if (p.rotate !== undefined) setRotate(p.rotate);
                   }, (k) => {
                     if (kindTouched.current) return;
                     setKind(k);

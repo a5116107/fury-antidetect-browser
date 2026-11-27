@@ -534,6 +534,35 @@ export interface Preview {
   geolocation: { latitude: number; longitude: number } | null;
 }
 
+export type ImportProtocol = "auto" | "http" | "https" | "socks5";
+export interface ProxyImportRow {
+  line: number; status: "valid" | "duplicate" | "header" | "error";
+  kind?: string; host?: string; port?: number; shape?: string;
+  has_auth?: boolean; has_rotation?: boolean; error?: string; code?: string;
+}
+export interface ProxyImportResult {
+  saved: { id: string; line: number; host: string; port: number; kind: string; shape: string }[];
+  rejected: { line: number; error: string; code?: string }[];
+  skipped: { line: number; code: string }[];
+}
+export interface ProxyCheckResult {
+    ok: boolean; error?: string; ip?: string; country?: string;
+    city?: string; timezone?: string; org?: string; ms?: number;
+    /** ipinfo.io's country when the IP database places the exit elsewhere:
+     *  where the server physically is (agent/src/geodb.rs). */
+    checker_country?: string | null;
+    /** Why it failed, for the interface's own sentence (ipc.rs check_failure). */
+    error_code?: string | null;
+    /** The checker's own words when it answered without an IP (error_code
+     *  noIp, issue 39): "HTTP 429: Rate limit exceeded". */
+    error_detail?: string | null;
+    /** A protocol this address DOES answer on, when the one it was given got
+     *  nothing. Present only on a failure, and only when the other family
+     *  actually worked — see agent/src/diagnose.rs `speaks_instead`. */
+    suggested_kind?: string | null;
+  }
+export type ProxyImportCheck = ProxyCheckResult & { kind?: string };
+
 /** What `parse_proxy_line` found in a pasted line. */
 export interface ParsedProxyLine {
   kind: string;
@@ -542,6 +571,7 @@ export interface ParsedProxyLine {
   username: string | null;
   password: string | null;
   shape: "Url" | "HostPort" | "HostPortUserPass" | "AtSign" | "UserPassHostPort" | "HostPortAtUserPass";
+  rotate_url?: string | null;
 }
 
 export interface LocalProxy {
@@ -1201,22 +1231,7 @@ export const api = {
     cmd<{ id: string }>("save_proxy", { proxy, origin: origin ?? null }),
   deleteProxy: (id: string, origin?: Origin): Promise<unknown> =>
     cmd("delete_proxy", { id, origin: origin ?? null }),
-  checkProxy: (url: string, checkerUrl?: string | null, proxyId?: string | null, origin?: Origin): Promise<{
-    ok: boolean; error?: string; ip?: string; country?: string;
-    city?: string; timezone?: string; org?: string; ms?: number;
-    /** ipinfo.io's country when the IP database places the exit elsewhere:
-     *  where the server physically is (agent/src/geodb.rs). */
-    checker_country?: string | null;
-    /** Why it failed, for the interface's own sentence (ipc.rs check_failure). */
-    error_code?: string | null;
-    /** The checker's own words when it answered without an IP (error_code
-     *  noIp, issue 39): "HTTP 429: Rate limit exceeded". */
-    error_detail?: string | null;
-    /** A protocol this address DOES answer on, when the one it was given got
-     *  nothing. Present only on a failure, and only when the other family
-     *  actually worked — see agent/src/diagnose.rs `speaks_instead`. */
-    suggested_kind?: string | null;
-  }> => cmd("check_proxy", { url, checkerUrl: checkerUrl || null, proxyId: proxyId || null, origin: origin ?? null }),
+  checkProxy: (url: string, checkerUrl?: string | null, proxyId?: string | null, origin?: Origin): Promise<ProxyCheckResult> => cmd("check_proxy", { url, checkerUrl: checkerUrl || null, proxyId: proxyId || null, origin: origin ?? null }),
   /** The check step by step; the first failing step carries a `code` the
    *  interface translates. See agent/src/diagnose.rs. */
   diagnoseProxy: (url: string, checkerUrl?: string | null, proxyId?: string | null): Promise<Diagnosis> =>
@@ -1299,15 +1314,18 @@ export const api = {
   sniffProxyKind: (host: string, port: number): Promise<{ kind: "http" | "socks5" | null }> =>
     cmd("sniff_proxy_kind", { host, port }),
 
-  /** A pasted supplier block. Every line is reported back with its number. */
+  previewProxyImport: (text: string, protocol: ImportProtocol, checkerUrl: string): Promise<{ rows: ProxyImportRow[] }> =>
+    cmd("preview_proxy_import", { text, protocol, checkerUrl: checkerUrl || null }),
+  checkProxyImport: (text: string, protocol: ImportProtocol, checkerUrl: string): Promise<ProxyImportCheck> =>
+    cmd("check_proxy_import", { text, protocol, checkerUrl: checkerUrl || null }),
   importProxies: (
-    text: string,
-    namePrefix: string,
-    origin?: Origin,
-  ): Promise<{
-    saved: { id: string; line: number; host: string; port: number; shape: string }[];
-    rejected: { line: number; error: string; code?: string }[];
-  }> => cmd("import_proxies", { text, namePrefix, origin: origin ?? null }),
+    text: string, namePrefix: string, origin?: Origin,
+    options?: { protocol: ImportProtocol; selected: number[]; kinds: Record<number, string>; checkerUrl: string },
+  ): Promise<ProxyImportResult> => cmd("import_proxies", {
+    text, namePrefix, origin: origin ?? null, protocol: options?.protocol ?? "auto",
+    selected: options?.selected ?? null, kinds: options?.kinds ?? null,
+    checkerUrl: options?.checkerUrl || null,
+  }),
 
   exportCookies: (id: string): Promise<{ cookies: unknown[] }> =>
     cmd("export_cookies", { id }),

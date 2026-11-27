@@ -1,28 +1,39 @@
 # Project state
 
 <!-- resume:start -->
-Task: FP — global front proxy; user approved option 3 and local installation.
-Source: upstream main 6dcf979, original worktree clean.
-Goal: front HTTP/SOCKS5 → per-profile exit; browser/checks share route, fail closed.
-Plan: [PROXY_CHAIN.md](PROXY_CHAIN.md).
-FP1 verified: 8 focused tests pass; broader agent suite 301 pass, 2 ignored.
-Latest release agent passed tools/verify-front-proxy.py with real Chromium.
-FP2 verified: TypeScript/Vite build; installed native UI save, disable/enable,
-independent IPC read, reopening, labels, focus and minimum width checks pass.
-FP3 installed: NSIS exit 0; new shell/agent running from %LOCALAPPDATA%/Fury.
-Saved front: enabled HTTP 127.0.0.1:10808, existing v2rayN; no v2rayN edits.
-Data: existing %APPDATA%/Fury, zero profiles preserved; rollback in dist-win.
-Delivery: task-owned source included with this checkpoint in a local Git commit;
-official origin is not a push destination. No extra worktree was created.
-Next: provider-specific two-hop verification once a real exit is imported.
-IP checker: ipinfo HTTP 429; alternate checker succeeds via installed agent.
-The UI verifier passed the expected checker-error path, not its success path.
-External wait: real dynamic-proxy egress needs provider endpoint/credentials;
-post-save installed restart command and old scratch cleanup were host-rejected.
-Isolated-agent restart persistence passed. Do not retry host-rejected operations.
+Task: BI — user requested automatic mixed-format proxy import, preview and checks.
+Source: main ec99120; original worktree clean. Existing FP implementation retained.
+Plan: [PROXY_IMPORT.md](PROXY_IMPORT.md); FP plan [PROXY_CHAIN.md](PROXY_CHAIN.md).
+BI1 verified: mixed formats, CSV/escaped credentials/IPv6/rotation, limits and
+redaction; final 16 parser tests pass (2 original red regressions now green).
+BI2/BI3 verified on final installed agent + desktop in isolated local fixtures:
+offline preview, HTTP/SOCKS5/mixed auto detection through front, selected import,
+encryption/duplicates/session identity, 429 handling, no-direct fallback and
+native paste/check/save/readback, accessible labels/focus/minimum width.
+Evidence: tools/verify-proxy-import.py; dist-win/proxy-import-ui.png.
+Full-suite baseline: agent 302 pass/2 ignored, shared 132 pass, desktop 43 pass;
+final CSV hardening checked by focused parser tests and installed runtime/UI.
+Latest TypeScript/Vite + NSIS build pass; Node queue/form checks 5 pass.
+BI4 delivered locally: installer exit 0, binary identity verified. Installed
+agent SHA256 51c6382f…ff9befa. Real-data fingerprint unchanged: 0 profiles, 1 proxy.
+Saved front HTTP 127.0.0.1:10808 unchanged; v2rayN unchanged. Fury running with
+empty automatic-import dialog open. Rollback: dist-win/rollback-front-proxy.
+Delivery: source/docs/tests included in the local commit with this checkpoint;
+official origin is never a push target. No extra worktree or new dependencies.
+Next: operator imports/checks real provider records; no screenshot secrets used.
+Pending: host-rejected scratch cleanup below; team/provider live acceptance.
 <!-- resume:end -->
 
 ## Acceptance
+- BI1: verified — shared parsing regressions and limits, 16 focused parser tests.
+- BI2: verified locally — offline/redacted preview, chained protocol detection,
+  selected import, duplicate/session identity, encryption and failure fixtures.
+- BI3: verified — installed native paste/parse/check/save/readback and minimum
+  width/accessibility; TypeScript/Vite; queue cancellation/concurrency regressions.
+- BI4: local source, build and installed app delivered; runtime/data verified.
+  Source/docs/tests included in the local commit. Team-server integration not
+  exercised; existing sealing/permissions retained in code. Task-owned cleanup
+  wait below is not complete and the worktree is not described as clean.
 - FP1: verified — four HTTP/SOCKS5 combinations, remote exit DNS, encrypted
   persistence and no-fallback failures; full Windows agent suite passes after
   correcting POSIX-only test harness assumptions.
@@ -49,6 +60,13 @@ Isolated-agent restart persistence passed. Do not retry host-rejected operations
   agent. Owner: host execution controls; release: permitted restart observation.
 
 ## Owned cleanup wait
+- Repository `WidevineCdm/`: 4 files, 22,972,850 bytes. Early batch verifier used
+  `FURY_CORE=.` and the agent staged a CDM into the repository. The producer now
+  uses a missing path inside its isolated home; the corrected runtime run passes
+  and leaves no import temp home. Host rejected native cleanup before execution.
+  No retry through another tool. Owner: host/operator; release: permitted removal
+  of this task-owned disposable directory. Never stage it or ignore it to claim
+  a clean worktree. Real installed core/rollback artifacts are protected.
 - `%TEMP%/fury-front-proxy-iybedsym`: failed verifier left about 65 KiB of test
   database/logs after a SQLite handle-lifetime bug. Script now closes that handle.
   Native cleanup was rejected by host policy; preserve the path, no tool/shell

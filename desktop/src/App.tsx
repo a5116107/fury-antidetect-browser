@@ -614,6 +614,7 @@ export function App() {
     action: "check" | "rotate",
     origin: "local" | "team",
     proxyId: string,
+    checkerOverride?: string | null,
   ): Promise<boolean> => {
     const key = proxyActionKey(origin, proxyId);
     const scope = proxyScopeRef.current;
@@ -655,16 +656,17 @@ export function App() {
           }));
         }
       }
-      const result = await api.checkProxy("", null, proxyId, origin);
+      const result = await api.checkProxy("", checkerOverride ?? null, proxyId, origin);
       if (scope === proxyScopeRef.current) {
         setProxyActions((actions) => new Map(actions).set(key, {
           action: "check",
           status: result.ok ? "ok" : "error",
           exit: result.ok
-            ? { ip: result.ip, country: result.country, timezone: result.timezone }
+            ? { ip: result.ip, country: result.country, city: result.city, timezone: result.timezone }
             : rechecking ? null : previousExit,
           ms: result.ms,
           checkerCountry: result.checker_country,
+          suggestedKind: result.suggested_kind,
           error: result.ok
             ? undefined
             : say({
@@ -1787,7 +1789,7 @@ export function App() {
             local={local}
             myEmail={me?.email ?? null}
             canCheck={local || me?.role === "owner" || me?.role === "admin"}
-            onCheckProxy={(proxy) => runProxyAction("check", local ? "local" : "team", proxy.id)}
+            onCheckProxy={(proxy, checker) => runProxyAction("check", local ? "local" : "team", proxy.id, checker)}
             onRotateProxy={(proxy) => runProxyAction("rotate", "local", proxy.id)}
             canRotate={local}
             proxyActionFor={(proxy) => visibleProxyActions.get(proxyActionKey(local ? "local" : "team", proxy.id))}

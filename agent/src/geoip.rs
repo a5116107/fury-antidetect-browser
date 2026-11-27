@@ -85,7 +85,8 @@ pub struct Exit {
 /// of whatever it sent.
 pub fn exit_ip(status: u16, text: &str) -> Result<(serde_json::Value, String), NoIp> {
     let body: serde_json::Value = serde_json::from_str(text).unwrap_or(serde_json::Value::Null);
-    if let Some(ip) = body.get("ip").and_then(|v| v.as_str()).map(str::trim).filter(|ip| !ip.is_empty()) {
+    if let Some(ip) = body.get("ip").and_then(|v| v.as_str()).map(str::trim)
+        .filter(|ip| (200..300).contains(&status) && ip.parse::<std::net::IpAddr>().is_ok()) {
         let ip = ip.to_string();
         return Ok((body, ip));
     }
@@ -294,6 +295,8 @@ mod exit_ip_tests {
         assert_eq!(exit_ip(200, "").unwrap_err().short(), "an empty answer");
         assert!(exit_ip(200, r#"{"ip":"  "}"#).is_err());
         assert!(exit_ip(200, r#"{"ip":null,"error":"bogon"}"#).unwrap_err().short().contains("bogon"));
+        assert!(exit_ip(200, r#"{"ip":"not-an-ip"}"#).is_err());
+        assert!(exit_ip(429, r#"{"ip":"203.0.113.42"}"#).is_err());
     }
 }
 

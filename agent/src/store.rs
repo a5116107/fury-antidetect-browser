@@ -116,10 +116,7 @@ impl Proxy {
         if self.kind == "wireguard" {
             return crate::wireguard::url(self.password.as_deref().unwrap_or(""), &self.host, self.port);
         }
-        match (&self.username, &self.password) {
-            (Some(u), Some(p)) => format!("{}://{u}:{p}@{}:{}", self.kind, self.host, self.port),
-            _ => format!("{}://{}:{}", self.kind, self.host, self.port),
-        }
+        fury_shared::proxy_list::proxy_url(&self.kind, &self.host, self.port, self.username.as_deref(), self.password.as_deref())
     }
 }
 
