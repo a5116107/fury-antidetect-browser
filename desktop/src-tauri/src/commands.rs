@@ -2817,6 +2817,16 @@ pub async fn proxies(
     ))
 }
 
+#[tauri::command]
+pub async fn renew_proxy_session(
+    state: State<'_, AppState>, id: String, expected_revision: String, origin: Option<String>,
+) -> R<serde_json::Value> {
+    if !local_for(&state, origin.as_deref()) {
+        return Err(ApiErr::coded("ps.localOnly", "Session changes here apply to this machine's saved proxies only"));
+    }
+    Ok(crate::agent::call("proxies.renewSession", serde_json::json!({"id":id,"expected_revision":expected_revision})).await?)
+}
+
 /// This machine's saved proxies whose secrets the keychain will not open now,
 /// and asking it again. Local proxies only: a team's are sealed under the
 /// organisation key, not the keychain.
@@ -3585,6 +3595,7 @@ pub async fn clone_profile(
 #[tauri::command]
 pub fn parse_proxy_line(line: String) -> Option<serde_json::Value> {
     let p = fury_shared::proxy_list::parse_line(&line).ok()?;
+    let session = fury_shared::proxy_session::describe(&p);
     Some(serde_json::json!({
         "kind": p.scheme,
         "host": p.host,
@@ -3593,7 +3604,38 @@ pub fn parse_proxy_line(line: String) -> Option<serde_json::Value> {
         "password": p.password,
         "rotate_url": p.rotate_url,
         "shape": format!("{:?}", p.shape),
+        "session": session,
     }))
+}
+
+#[cfg(test)]
+mod proxy_line_session_tests {
+    use super::parse_proxy_line;
+
+    #[test]
+    fn form_session_metadata_is_shared_and_credential_redacted() {
+        for (user, country, parameter, duration) in [
+            ("ACCOUNT-region-US-sid-SERIAL12-t-5", "US", "t", 5),
+            ("ACCOUNT-region-SG-session-12345678-sessTime-10", "SG", "sessTime", 10),
+        ] {
+            let parsed = parse_proxy_line(format!("http://{user}:PASSWORD@HOST:3000")).unwrap();
+            assert_eq!(parsed["username"], user);
+            assert_eq!(parsed["session"]["requested_country"], country);
+            assert_eq!(parsed["session"]["duration_parameter"], parameter);
+            assert_eq!(parsed["session"]["requested_duration"], duration);
+            let safe = parsed["session"].to_string();
+            for secret in ["ACCOUNT", "SERIAL12", "12345678", "PASSWORD", "expires_at"] {
+                assert!(!safe.contains(secret));
+            }
+        }
+    }
+
+    #[test]
+    fn form_does_not_claim_ordinary_or_joined_gateway_credentials() {
+        let ordinary = parse_proxy_line("HOST:3000:ORDINARY_ACCOUNT:PASSWORD".into()).unwrap();
+        assert!(ordinary["session"].is_null());
+        assert!(parse_proxy_line("HOST:3000:ACCOUNT-region-US-sid-SERIAL12-t-5:PASSWORDsecond.example:10000:ACCOUNT-region-SG-session-12345678-sessTime-10:PASSWORD".into()).is_none());
+    }
 }
 
 /// Which protocol a pasted proxy speaks, when its line did not say.

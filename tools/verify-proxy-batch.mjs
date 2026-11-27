@@ -96,6 +96,10 @@ assert.equal(matchesProxy(proxy, { ...filters, country: 'SG', protocol: 'http' }
 assert.deepEqual(scopedSelection([proxy], new Set(['one', 'hidden'])), [proxy]);
 assert.equal(proxyObservation(proxy, { action: 'check', status: 'pending', afterRotation: true }), undefined);
 assert.equal(proxyObservation(proxy, { action: 'rotate', status: 'error' }), proxy.last_check);
+const sessionProxy = { ...proxy, session: { requested_country: 'US', label: 'SID-digest01' } };
+assert.equal(matchesProxy(sessionProxy, { ...filters, session: 'dynamic', query: 'SID-digest01' }, undefined, false, 0), true);
+assert.equal(matchesProxy(sessionProxy, { ...filters, session: 'fixed' }, undefined, false, 0), false);
+assert.equal(matchesProxy(proxy, { ...filters, session: 'fixed' }, undefined, false, 0), true);
 console.log('PASS unified verdicts distinguish lookup limits/staleness; filters and batch actions stay scoped');
 const writes = [];
 const writer = draftWriter(async value => { await tick(); writes.push(value); });

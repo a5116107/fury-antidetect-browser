@@ -197,6 +197,9 @@ pub fn parse_line(raw: &str) -> Result<ParsedProxy, ParseError> {
         }
     }
     let mut p = parse_core(line)?;
+    if p.password.as_deref().is_some_and(crate::proxy_session::appears_joined) {
+        return Err(err("joinedRecords", "Two proxy records appear joined on this line. Put each record on its own line and review the credential boundary"));
+    }
     p.host = p.host.trim_end_matches('.').to_ascii_lowercase();
     validate_host(&p.host)?;
     if p.username.as_deref() == Some("") || p.password.is_some() && p.username.is_none() {
@@ -566,6 +569,15 @@ pub fn validate_http_url(s: &str) -> Result<(), ParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joined_provider_records_are_not_silently_saved_as_a_password() {
+        let joined = "gateway.example:3000:ACCOUNT-region-US-sid-SERIAL-t-5:PASSWORDsecond.example:10000:ACCOUNT-zone-custom-region-SG-session-SERIAL-sessTime-10:PASSWORD";
+        let error = parse_line(joined).expect_err("two gateway records need separate lines");
+        assert_eq!(error.code, "joinedRecords");
+        assert!(!error.to_string().contains("ACCOUNT") && !error.to_string().contains("PASSWORD"));
+        assert!(parse_line("gateway.example:3000:ACCOUNT-region-US-sid-SERIAL-t-5:PASS:WITH:COLONS").is_ok());
+    }
 
     #[test]
     fn import_options_limits_rotation_and_normalized_identity() {

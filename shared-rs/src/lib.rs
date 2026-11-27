@@ -20,6 +20,7 @@ pub mod locale;
 pub mod overrides;
 pub mod persona;
 pub mod proxy_list;
+pub mod proxy_session;
 pub mod rbac;
 
 pub use fingerprint::FingerprintConfig;

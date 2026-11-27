@@ -9,6 +9,7 @@ import { draftWriter, remainingDraft } from "../proxyExperience";
 import { useProxyDialog } from "../proxyDialog";
 import { ProxyChecker } from "./ProxyChecker";
 import { ProxyResult } from "./ProxyResult";
+import { ProxySession } from "./ProxySession";
 import { useAsk } from "./Ask";
 import { Icon, IconButton } from "./Icon";
 
@@ -198,8 +199,8 @@ export function ProxyPaste({ scope, origin, onClose, onSaved }: { scope: string;
           <thead><tr><th><input type="checkbox" aria-label={t("bi.selectAll")} disabled={busy || !valid.length} checked={chosen.length > 0 && chosen.length === valid.length} ref={e => { if (e) e.indeterminate = chosen.length > 0 && chosen.length < valid.length; }} onChange={e => setSelected(new Set(e.target.checked ? valid.map(r => r.line) : []))} /></th><th>{t("pp.line")}</th><th>{t("pv.identity")}</th><th>{t("ux.resultHeading")}</th></tr></thead>
           <tbody>{rows.map(r => { const check = checks.get(r.line); return <tr key={r.line}>
             <td><input type="checkbox" aria-label={t("bi.select", { n: r.line })} disabled={busy || r.status !== "valid"} checked={selected.has(r.line)} onChange={() => toggle(r.line)} /></td><td>{r.line}</td>
-            <td><div className="mono" title={r.shape ? t(`pp.shape.${r.shape}` as never) : undefined}>{r.host ? `${r.host}:${r.port}` : "—"}</div>{r.host && <div className="proxyIdentityMeta"><span className="proxyProtocol">{check?.result?.kind ?? (r.kind === "auto" ? t("pv.auto") : r.kind ?? "—")}</span>{r.has_auth && <span className="proxyAuth" title={t("bi.authFound")} aria-label={t("bi.authFound")}><Icon name="lock" size={11} /></span>}{r.has_rotation && <span className="muted small">{t("bi.rotation")}</span>}</div>}</td>
-            <td><div className="muted small">{r.existing ? t("ux.existing") : r.status === "duplicate" ? t("bi.duplicate") : r.status === "header" ? t("bi.header") : r.status === "valid" ? t("bi.valid") : why(r)}</div>
+            <td><div className="mono" title={r.shape ? t(`pp.shape.${r.shape}` as never) : undefined}>{r.host ? `${r.host}:${r.port}` : "—"}</div>{r.host && <div className="proxyIdentityMeta"><span className="proxyProtocol">{check?.result?.kind ?? (r.kind === "auto" ? t("pv.auto") : r.kind ?? "—")}</span>{r.has_auth && <span className="proxyAuth" title={t("bi.authFound")} aria-label={t("bi.authFound")}><Icon name="lock" size={11} /></span>}{r.has_rotation && <span className="muted small">{t("bi.rotation")}</span>}</div>}<ProxySession info={r.session} compact /></td>
+            <td><div className="muted small">{r.existing ? t("ux.existing") : r.status === "duplicate" ? t("bi.duplicate") : r.status === "header" ? t("bi.header") : r.status === "valid" ? t("bi.valid") : r.code === "joinedRecords" ? t("ps.joinedRecords") : why(r)}</div>
               {r.status === "valid" && <ProxyResult result={check?.result} pending={check?.pending} />}</td>
           </tr>; })}</tbody>
         </table></div> : <div className="proxyImportEmpty"><Icon name="globe" size={30} /><p>{t("bi.empty")}</p></div>}

@@ -2654,6 +2654,19 @@ button.proxyName:hover:not(:disabled) { background: transparent; color: var(--ac
 .proxyDetailFields dd { margin: 0; overflow-wrap: anywhere; }
 .proxyDetailNote { margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--line); color: var(--text-dim); font-size: 11.5px; }
 .proxyDetailActions { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--line); }
+.proxySessionCompact { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 5px; color: var(--text-dim); font-size: 12px; }
+.proxySessionCompact > span:first-child { border: 1px solid var(--line-strong); padding: 0 5px; border-radius: var(--r-sm); font-size: 12px; }
+.proxySessionCompact code { font: 12px var(--mono); letter-spacing: .02em; }
+.proxySessionSection { margin-top: var(--s-5); border-top: 1px solid var(--line); }
+.proxySessionSection .proxyDetailFields dd { overflow-wrap: anywhere; }
+.proxySessionHint { margin: var(--s-3) 0 0; font-size: 12px; line-height: 1.7; color: var(--text-dim); }
+.proxySessionOptions { margin-top: var(--s-3); font-size: 12px; color: var(--text-dim); }
+.proxySessionOptions summary { width: fit-content; cursor: pointer; }
+.proxySessionOptions .proxyDetailFields { padding-top: var(--s-3); }
+.proxySessionOptions .proxyDetailFields > div { display: contents; }
+.proxySessionRenew { border-color: var(--line-strong); }
+.proxySessionFeedback { flex-basis: 100%; margin: 4px 0 0; font-size: 12px; color: var(--text-dim); }
+.proxySessionFeedback.error { color: var(--warn); }
 .askScrim { z-index: 30; }
 @keyframes proxy-slide-in { from { transform: translateX(18px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 

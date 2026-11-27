@@ -194,6 +194,7 @@ fn main() {
             commands::test_front_proxy,
             commands::diagnose_proxy,
             commands::rotate_proxy,
+            commands::renew_proxy_session,
             commands::delete_proxy,
             commands::save_profile,
             commands::create_profiles,

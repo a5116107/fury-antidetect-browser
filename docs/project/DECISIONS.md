@@ -284,3 +284,28 @@ The isolated existing-agent regression reproduced HTTP 429 as an IPC error (`The
 ### PM02 busy-state timing regression
 
 A repeated native run caught the settings Done action remaining enabled for one render after the child had entered its test state. The child formerly propagated busy through a passive effect; it now updates both the child and parent busy state in the originating event, keeping close/tab guards consistent. The test retains the immediate disabled assertion rather than hiding the window by increasing waits. The auxiliary native verifier also selects the installed PowerShell 7 host and uses UTF-8 output instead of relying on legacy console encoding.
+
+## 2026-11-27 — PM03 format evidence and no inferred session expiry
+
+User supplied two gateway credential formats and explicitly chose parameter recognition without expiry countdown. Credentials are not copied into fixtures/docs/logs, and providing formats is not treated as a request to consume provider traffic. One supplied line joins two records: report it rather than guessing the password boundary. The initial AIGC Radar reuse search returned unrelated projects; keep the established parser, inventory and encrypted store, without a new dependency/service. Reuse the already loaded shadcn-dashboard-01 reference. Implement gateway session management first, retaining API extraction/pool/follow-system and real-provider/team acceptance as open PM03 scope.
+
+### PM03 native conflict recovery and focus
+
+The real packaged WebView reproduced a session-recovery defect: after a stale
+revision was rejected, refreshing removed the focused recovery button, leaving
+focus on the document body; the drawer-local Escape listener no longer received
+keyboard events. The existing handler now restores focus to Change session when
+refresh succeeds. The native regression checks an actual IPC concurrent change,
+localized conflict, latest-session readback, restored focus and Escape closure;
+it does not mock a success reply. The native verifier also scopes the Proxy
+navigation button to its navigation region to distinguish the profile sort head.
+
+### PM03 single-entry form contract parity
+
+Final contract review found the promised form consumer missing from the initial
+session UI. The existing parse_proxy_line command now returns the same shared
+metadata; the form explains debounced current inputs without moving any field or
+probing the gateway. Metadata is bound to the complete current input and stale
+responses never describe newer credentials. Ordinary or malformed credentials
+clear the previous explanation. Native regression covers both formats, clearing,
+discard confirmation and minimum-window form controls without provider traffic.

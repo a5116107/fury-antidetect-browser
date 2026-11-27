@@ -1,26 +1,29 @@
 # Project state
 
 <!-- resume:start -->
-Task: PM01/PM02 — plan and first-stage network experience, verified local delivery.
-Authorization: plan then PM02 code; operator approved graceful profile closure/install.
-Base: main d1727e7; task-only local commit, no upstream push.
-Plan: [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md), 14 tasks; PM03-PM14 planned only.
-PM01: 8-page/32-state working prototype and plan/link/recovery checks pass.
-PM02: Windows read-only fixed proxy discovery, draft/apply/discard, network tab,
-honest 429/auth/timeout verdicts, keyboard/focus, 4.5:1 primary contrast verified.
-Evidence: final native Tauri/agent and UIA at 900x560/1280x800, dark/light;
-real Chromium two-hop fixtures, 6-second/64KiB/error protections pass.
-Installed: NSIS exit 0; agent exact hash, shell only Tauri installer-marker differs.
-Normal close/restart and all five table digests unchanged; OS proxy unchanged.
-1 profile / 21 proxies / 1 credential / 1 project / 22 settings retained.
-Evidence: dist-win/maturity-network-{runtime,native,build}.log and installed.json;
-rollback-maturity-network/ protects previous executables and DB (integrity=ok).
-Current installed Fury is open at Settings > Network; fixture/prototype tools closed.
-Next: PM03 is proposed. Preserve inherited provider/team/cleanup waits below; no bypass.
+Task: PM03.1/PM03.2 — verified source/runtime/native/installed local delivery.
+Authorization: continue after PM02; two supplier formats; no expiry countdown.
+Base: main 4623c44; local task commit only, no official-upstream push.
+Plan: PRODUCT_MATURITY.md section 14; PM03 remains partial, PM04-PM14 planned.
+Delivered: shared session explanation in preview/inventory/detail/form; explicit
+revision-guarded session change, running protection, same IDs/bindings/auth/front.
+No migration, real provider request/import, automatic rotation or guessed TTL.
+Evidence: parser/session 20 pass; store 3 pass; agent 313 pass/2 ignored;
+desktop 45 pass; batch PASS; TypeScript/Vite and NSIS build/install exit 0.
+Native 1280x800/900x560 dark/light, conflict refresh/focus, running guard,
+encrypted readback/restart PASS; errors 0. Installed session filter/detail/form PASS.
+Installed: agent hash matches; desktop only UNK/NSS marker. All five DB table
+digests unchanged (1 profile/21 proxies); OS proxy unchanged; 21 sessions read.
+Evidence: dist-win/provider-session-{native,build,batch}.log and installed.json.
+Rollback: dist-win/rollback-provider-session/; consistent DB integrity_check=ok.
+Next: PM03.3 mapping awaits provider API/response documentation; PM03.4 pools
+depends on that source contract. PM03.5 follow-system and external tests stay open.
+Native fixture dirs/listener reclaimed; inherited denied cleanup waits unchanged.
 <!-- resume:end -->
-
 ## Acceptance
-- PM01: verified — plan links/14 unique tasks and actual 8-page/32-state prototype.
+- PM03: partial — .1/.2 verified installed; .3/.4/.5 and external acceptance remain open.
+  Duration parameters only; no expiry countdown, per user decision.
+- PM01: verified — 14 unique tasks and actual 8-page/32-state prototype.
 - PM02: verified local delivery — see PRODUCT_MATURITY.md sections 8/13; installed UI/data/OS settings checked.
 - PV1/PV2: verified — sourced design, existing frontend replacement and shared
   shell, compact table/drawer/import; loading/retry and multibyte name feedback.
@@ -69,7 +72,6 @@ Next: PM03 is proposed. Preserve inherited provider/team/cleanup waits below; no
   only at the three-byte Tauri `UNK`/`NSS` installer-channel marker. Source and
   checkpoint are included in this local commit; no upstream push is authorized.
   Source-built NSIS package: `target/release/bundle/nsis/`.
-
 ## Verification limits
 - Real provider source-IP policy and final dynamic egress: owner is the operator
   supplying/importing a provider endpoint and credentials; release is an actual
@@ -82,7 +84,6 @@ Next: PM03 is proposed. Preserve inherited provider/team/cleanup waits below; no
 - Team-server E2E remains untested; owner: operator of a test team server;
   release: isolated team roles/sealing/import/binding acceptance. Original CP
   ten-row provider timing awaits the operator repasting its rows into Fury.
-
 ## Owned cleanup wait
 - Repository `WidevineCdm/`: 4 files, 22,972,850 bytes. Early batch verifier used
   `FURY_CORE=.` and the agent staged a CDM into the repository. The producer now
@@ -95,6 +96,5 @@ Next: PM03 is proposed. Preserve inherited provider/team/cleanup waits below; no
   database/logs after a SQLite handle-lifetime bug. Script now closes that handle.
   Native cleanup was rejected by host policy; preserve the path, no tool/shell
   retry. Owner: this task; release: host-supported cleanup permission/status.
-
 - PX fixture cleanup: `%TEMP%/fury-front-proxy-836xzdwp`, runtime.log only
   (2092 bytes); test exited, host rejected cleanup before execution. No retry.

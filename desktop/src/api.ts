@@ -539,6 +539,7 @@ export interface ProxyDraft {
   text: string; prefix: string; protocol: ImportProtocol; checker: string; custom: string; selected?: number[];
 }
 export interface ProxyImportRow {
+  session?: ProxySessionInfo | null;
   existing?: boolean;
   line: number; status: "valid" | "duplicate" | "header" | "error";
   kind?: string; host?: string; port?: number; shape?: string;
@@ -578,6 +579,7 @@ export type ProxyImportCheck = ProxyCheckResult & { kind?: string };
 
 /** What `parse_proxy_line` found in a pasted line. */
 export interface ParsedProxyLine {
+  session?: ProxySessionInfo | null;
   kind: string;
   host: string;
   port: number;
@@ -588,6 +590,7 @@ export interface ParsedProxyLine {
 }
 
 export interface LocalProxy {
+  session?: ProxySessionInfo | null;
   bound_count?: number;
   running_count?: number;
   shared_with_profiles?: number;
@@ -615,6 +618,16 @@ export interface LocalProxy {
   rotate_url: string | null;
   /** Where to ask what the exit looks like; null uses the default. */
   checker_url: string | null;
+}
+
+export interface ProxySessionInfo {
+  format: "sid" | "session";
+  requested_country: string;
+  label: string;
+  requested_duration: number | null;
+  duration_parameter: string | null;
+  provider_options: Array<[string, string]>;
+  revision: string;
 }
 
 export interface Me {
@@ -1266,6 +1279,8 @@ export const api = {
     cmd<Diagnosis>("diagnose_proxy", { url, checkerUrl: checkerUrl || null, proxyId: proxyId || null }),
   rotateProxy: (id: string, origin?: Origin): Promise<{ ok: boolean; status?: number; error?: string; error_code?: string }> =>
     cmd("rotate_proxy", { id, origin: origin ?? null }),
+  renewProxySession: (id: string, expectedRevision: string, origin?: Origin): Promise<{ id: string; session: ProxySessionInfo }> =>
+    cmd("renew_proxy_session", { id, expectedRevision, origin: origin ?? null }),
   // ---- giving one profile to one person --------------------------------
 
   /** Seals the profile key to the recipient and posts it. All of that happens

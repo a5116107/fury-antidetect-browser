@@ -14,6 +14,7 @@ import type { ProxyAction } from "../proxyAction";
 import { matchesProxy, proxyObservation, proxyState, scopedSelection, type ProxyFilters } from "../proxyExperience";
 import { ProxyResult } from "./ProxyResult";
 import { ProxyChecker } from "./ProxyChecker";
+import { ProxySession } from "./ProxySession";
 import { NetworkReport } from "./NetworkReport";
 import { flag } from "../flag";
 import { useProxyDialog } from "../proxyDialog";
@@ -48,6 +49,10 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
   const [importedCount, setImportedCount] = useState(0);
   const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [renewing, setRenewing] = useState<string | null>(null);
+  const sessionMutation = useRef(false);
+  const sessionRenewControl = useRef<HTMLButtonElement>(null);
+  const [sessionFeedback, setSessionFeedback] = useState<{ id:string; error:boolean; text:string } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [checker, setChecker] = useState("quick");
@@ -63,15 +68,17 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
     return () => { alive.current = false; batch.current?.abort(); clearInterval(timer); };
   }, []);
   const load = useCallback(async () => {
+    let succeeded = false;
     try {
       const loaded = await api.proxies();
       if (!alive.current) return;
-      setRows(loaded);
+      setRows(loaded); succeeded = true;
       setSelected(previous => new Set([...previous].filter(id => loaded.some(p => p.id === id))));
     } catch (e) { if (alive.current) setError(say(e)); }
     finally { if (alive.current) setLoading(false); }
     void api.frontProxy().then(value => { if (alive.current) { setFront(value); setFrontFailed(false); } }, () => { if (alive.current) setFrontFailed(true); });
     if (local) void api.vaultStatus().then(v => { if (alive.current) setUnreadable(v.unreadable); }, () => {});
+    return succeeded;
   }, [local]);
   useEffect(() => { if (!settingsOpen) void load(); }, [load, settingsOpen]);
 
@@ -95,7 +102,7 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
   const failed = shown.filter(p => ["failed", "limited", "stale"].includes(state(p)));
   const removable = chosen.filter(p => usedBy(p.id) === 0 && proxyLock(p, myEmail, t) === null && proxyActionFor(p)?.status !== "pending");
   const countries = [...new Set(rows.map(p => observation(p)?.country ?? p.last_country).filter((c): c is string => !!c))].sort();
-  const busy = checking !== null || deleting;
+  const busy = checking !== null || deleting || renewing !== null;
   const changeFilter = (value: Partial<ProxyFilters>) => {
     setFilters(f => ({ ...f, ...value })); setSelected(new Set());
     scrollPane.current?.scrollTo({ top: 0 });
@@ -139,6 +146,22 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
     setDeleting(false); await load();
   };
 
+  const renewSession = async (proxy: LocalProxy) => {
+    if (busy || sessionMutation.current || !local || !proxy.session || running(proxy.id) || proxyActionFor(proxy)?.status === "pending") return;
+    const snapshot = proxy.session.revision;
+    if (await ask({ title:t("ps.confirmTitle"), detail:t("ps.confirmDetail",{n:usedBy(proxy.id)}), confirmLabel:t("ps.renew"), danger:true }) === null) return;
+    if (sessionMutation.current) return;
+    sessionMutation.current = true;
+    setRenewing(proxy.id); setSessionFeedback(null); setError(null);
+    try {
+      await api.renewProxySession(proxy.id,snapshot,"local");
+      onProxySaved(proxy.id);
+      if (await load()) setSessionFeedback({id:proxy.id,error:false,text:t("ps.updated")});
+      else {setDetailId(null);setError(t("ps.refreshNeeded"));}
+    } catch (e) {setSessionFeedback({id:proxy.id,error:true,text:say(e)});}
+    finally {sessionMutation.current=false;setRenewing(null);}
+  };
+
   return <>{dialog}<section className="proxyPage" aria-label={t("pv.workspace")}>
     <header className="proxyPageHead">
       <div><h1>{t("pv.title")}<span className="proxyTotal">{rows.length}</span></h1><p>{t("pv.subtitle")}</p></div>
@@ -168,6 +191,8 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
         </select>
         <details className="proxyMoreFilters"><summary aria-label={t("pv.moreFilters")}>{t("pv.moreFilters")}</summary><select id="proxy-state-filter" aria-label={t("ux.status")} value={filters.state} disabled={busy} onChange={e => changeFilter({ state: e.target.value })}>
           <option value="">{t("ux.allStatus")}</option><option value="attention">{t("pv.attention")}</option>{(["unchecked", "checking", "ok", "limited", "failed", "stale"] as const).map(s => <option key={s} value={s}>{t(`ux.state.${s}`)}</option>)}
+        </select><select aria-label={t("ps.filter")} value={filters.session ?? ""} disabled={busy} onChange={e=>changeFilter({session:e.target.value as ProxyFilters["session"]})}>
+          <option value="">{t("ps.all")}</option><option value="dynamic">{t("ps.dynamic")}</option><option value="fixed">{t("ps.fixed")}</option>
         </select></details>
         {Object.values(filters).some(Boolean) && <button className="ghost proxyReset" disabled={busy} onClick={() => { changeFilter(EMPTY_FILTERS); }}>{t("ux.reset")}</button>}
       </div>
@@ -196,7 +221,7 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
           const result=observation(p);
           return <tr key={p.id} className={selected.has(p.id) ? "proxySelectedRow" : undefined}>
             <td><input type="checkbox" aria-label={p.name} disabled={busy} checked={selected.has(p.id)} onChange={() => setSelected(s => { const next = new Set(s); next.has(p.id) ? next.delete(p.id) : next.add(p.id); return next; })} /></td>
-            <td><div className="proxyIdentity"><span className="proxyIndex">{String(index+1).padStart(2,"0")}</span><div><button className="proxyName" title={p.name} aria-label={t("pv.openDetail", { name:p.name })} onClick={() => setDetailId(p.id)}>{p.name}</button><div className="proxyIdentityMeta"><span className="proxyProtocol">{p.kind.toUpperCase()}</span><span className="proxyEndpoint" title={`${p.host}:${p.port}`}>{p.host}:{p.port}</span>{p.username && <span className="proxyAuth" title={t("bi.authFound")}><Icon name="lock" size={11} /></span>}</div></div></div></td>
+            <td><div className="proxyIdentity"><span className="proxyIndex">{String(index+1).padStart(2,"0")}</span><div><button className="proxyName" title={p.name} aria-label={t("pv.openDetail", { name:p.name })} onClick={() => {setSessionFeedback(null);setDetailId(p.id);}}>{p.name}</button><div className="proxyIdentityMeta"><span className="proxyProtocol">{p.kind.toUpperCase()}</span><span className="proxyEndpoint" title={`${p.host}:${p.port}`}>{p.host}:{p.port}</span>{p.username && <span className="proxyAuth" title={t("bi.authFound")}><Icon name="lock" size={11} /></span>}</div><ProxySession info={p.session} compact /></div></div></td>
             <td><ProxyResult result={result} pending={action?.status === "pending"} compact />{action?.action === "rotate" && action.status === "error" && <div className="warn small">{t("px.rotateFailed")}</div>}</td>
             <td className="proxyLocation">{result?.ok && result.country ? <><div><span className="flag">{flag(result.country)}</span> {regionName(result.country)}</div><span className="proxyCellSecondary" title={[result.region,result.city,result.timezone].filter(Boolean).join(" · ")}>{result.city || result.region || result.timezone || "—"}</span></> : <span className="muted">—</span>}</td>
             <td className="proxyCheckTime">{result ? <><span className="proxyDuration">{result.network_ms ?? result.ms ?? "—"}{(result.network_ms ?? result.ms) !== undefined && <span> ms</span>}</span>{result.checked_at && <time className="proxyCellSecondary" dateTime={new Date(result.checked_at).toISOString()} aria-label={t("ux.checkedAt", {time:new Date(result.checked_at).toLocaleString()})} title={t("ux.checkedAt", {time:new Date(result.checked_at).toLocaleString()})}>{new Date(result.checked_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time>}</> : <span className="muted">—</span>}</td>
@@ -210,11 +235,14 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
         })}</tbody>
       </table>}
     </div><footer className="proxyTableFoot"><span aria-live="polite">{t("ux.visible", { shown:shown.length, total:rows.length, selected:chosen.length })}</span><span>{t("pv.detailHint")}</span></footer></div></section>
-    {detail && <ProxyDetail proxy={detail} result={observation(detail)} pending={proxyActionFor(detail)?.status === "pending"} boundCount={usedBy(detail.id)} onClose={() => setDetailId(null)}>
+    {detail && <ProxyDetail proxy={detail} result={observation(detail)} pending={proxyActionFor(detail)?.status === "pending"} boundCount={usedBy(detail.id)} onClose={() => {if(!busy)setDetailId(null);}}>
       {canCheck && <button disabled={busy || proxyActionFor(detail)?.status === "pending"} onClick={async () => {await onCheckProxy(detail, checker || null); await load();}}><Icon name="probe" />{t("px.check")}</button>}
       {canCheck && <button disabled={busy} onClick={() => {setDetailId(null); setDiagnosing(detail);}}>{t("net.diagnose")}</button>}
       {canRotate && !!detail.rotate_url && !proxyLock(detail,myEmail,t) && <button disabled={busy || !!running(detail.id) || proxyActionFor(detail)?.status === "pending"} title={running(detail.id) ? t("ux.runningProtected") : undefined} onClick={async () => {await onRotateProxy(detail);await load();}}>{t("px.rotateNow")}</button>}
-      <button className="ghost" onClick={() => {setDetailId(null);setEditing(detail);}}>{t("row.edit")}</button>
+      {local && detail.session && <button ref={sessionRenewControl} className="proxySessionRenew" disabled={busy || !!running(detail.id) || proxyActionFor(detail)?.status === "pending"} title={running(detail.id) ? t("ux.runningProtected") : undefined} onClick={() => void renewSession(detail)}>{t(renewing === detail.id ? "ps.renewing" : "ps.renew")}</button>}
+      <button className="ghost" disabled={busy} onClick={() => {setDetailId(null);setEditing(detail);}}>{t("row.edit")}</button>
+      {sessionFeedback?.id === detail.id && <p className={`proxySessionFeedback ${sessionFeedback.error ? "error" : ""}`} role={sessionFeedback.error ? "alert" : "status"}>{sessionFeedback.text}</p>}
+      {sessionFeedback?.id === detail.id && sessionFeedback.error && <button disabled={busy} onClick={async()=>{if(await load()){setSessionFeedback(null);sessionRenewControl.current?.focus();}}}>{t("ps.refresh")}</button>}
     </ProxyDetail>}
     {editing !== undefined && <ProxyForm editing={editing} myEmail={myEmail} boundCount={editing ? usedBy(editing.id) : 0} runningCount={editing ? running(editing.id) : 0} onClose={() => setEditing(undefined)} onSaved={async id => { onProxySaved(id); setEditing(undefined); await load(); }} />}
     {pasting && <ProxyPaste scope={draftScope} origin={local ? "local" : "team"} onClose={() => setPasting(false)} onSaved={result => {setImportedCount(result.saved.length);void load();}} />}
@@ -229,6 +257,7 @@ function ProxyDetail({proxy, result, pending, boundCount, onClose, children}: {p
     <div className="proxyDetailHead"><div><span className="proxyEyebrow">{t("pv.proxyDetail")}</span><h2 id="proxy-detail-title">{proxy.name}</h2></div><IconButton icon="close" label={t("pv.closeDetail")} onClick={onClose} /></div>
     <div className="proxyDetailBody"><div className="proxyDetailVerdict"><ProxyResult result={result} pending={pending} /></div>
       <h3>{t("pv.connection")}</h3><dl className="proxyDetailFields"><dt>{t("px.type")}</dt><dd><span className="proxyProtocol">{proxy.kind.toUpperCase()}</span></dd><dt>{t("px.address")}</dt><dd className="mono">{proxy.host}:{proxy.port}</dd><dt>{t("bi.credentials")}</dt><dd>{t(proxy.username ? "bi.authFound" : "bi.noAuth")}</dd><dt>{t("ux.usage")}</dt><dd>{boundCount ? t("px.usedByN", {n:boundCount}) : t("ux.unused")}</dd>{proxy.added_by && <><dt>{t("pv.addedBy")}</dt><dd>{proxy.added_by}</dd></>}</dl>
+      <ProxySession info={proxy.session} />
       <p className="proxyDetailNote">{t("ux.saveIndependent")}</p>
     </div><div className="proxyDetailActions">{children}</div>
   </div></div>;

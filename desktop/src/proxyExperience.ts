@@ -30,14 +30,15 @@ export function validProxyEndpoint(host: string, port: string | number): boolean
 export function scopedSelection<T extends { id: string }>(rows: readonly T[], selected: ReadonlySet<string>): T[] {
   return rows.filter(row => selected.has(row.id));
 }
-export interface ProxyFilters { query: string; protocol: string; country: string; state: string; usage: string }
+export interface ProxyFilters { session?: "" | "dynamic" | "fixed"; query: string; protocol: string; country: string; state: string; usage: string }
 export function matchesProxy(proxy: LocalProxy, filters: ProxyFilters, result: ProxyCheckResult | undefined, pending: boolean, used: number): boolean {
   const q=filters.query.trim().toLocaleLowerCase();
-  const text=[proxy.name, proxy.host, String(proxy.port), result?.ip, result?.country ?? proxy.last_country, result?.city, result?.region].filter(Boolean).join(" ").toLocaleLowerCase();
+  const text=[proxy.name, proxy.host, String(proxy.port), result?.ip, result?.country ?? proxy.last_country, result?.city, result?.region, proxy.session?.requested_country, proxy.session?.label].filter(Boolean).join(" ").toLocaleLowerCase();
   return (!q || text.includes(q)) && (!filters.protocol || proxy.kind === filters.protocol)
     && (!filters.country || (result?.country ?? proxy.last_country) === filters.country)
     && (!filters.state || (filters.state === "attention" ? ["limited", "failed", "stale"].includes(proxyState(result,pending)) : proxyState(result,pending) === filters.state))
-    && (!filters.usage || (filters.usage === "used" ? used > 0 : used === 0));
+    && (!filters.usage || (filters.usage === "used" ? used > 0 : used === 0))
+    && (!filters.session || (filters.session === "dynamic" ? !!proxy.session : !proxy.session));
 }
 /** Order every write including clear; a slow old save never resurrects a draft. */
 export function draftWriter(save: (value: ProxyDraft | null) => Promise<unknown>) {

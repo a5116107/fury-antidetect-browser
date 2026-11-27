@@ -210,3 +210,32 @@ PM02 已实现 Windows 只读系统固定代理发现、网络连接独立标签
 关键证据：`dist-win/maturity-network-runtime.log`、`maturity-network-tests.log`、`maturity-network-focused-tests.log`、`maturity-network-native.log`、`maturity-network-build.log`、`maturity-network-installed.json`；截图为 `maturity-network-{dark,light,native-minimum,installed}.png`。回滚程序/数据库在 `dist-win/rollback-maturity-network/`，备份 integrity_check=ok；无上游推送。原型服务/隔离测试进程与本轮临时目录已退出回收，旧宿主拒绝的清理等待原样保留。
 
 交付边界：PM01/PM02 已验证本地交付，PM03–PM14 保持拟议工作。系统读取是“读取后手动保存”，不是 PAC 执行或持续跟随；真实供应商最终动态出口/来源 IP 策略、团队 E2E 仍依 STATE 原等待，不由本地 fixture 替代。
+
+## 14. PM03 当前实施切片：供应商网关会话产品化
+
+授权：用户在 PM02 安装交付后明确要求继续推进任务，并提供两类动态网关格式。仅保留格式事实：一类 `ACCOUNT-region-US-sid-SERIAL-t-5`；另一类 `ACCOUNT-zone-custom-region-SG-asn-ASN-session-SERIAL-sessTime-10-sessAuto-1`。不保存原始样本、密码、账号或真实会话 ID。用户明确选择先识别参数、不显示到期倒计时；时长单位与实际会话期限未证实。公开 HTTPS 文档获取在 requests 与系统 TLS 路径均失败，未关闭证书验证，不从参数猜保证。
+
+PM03.1：在唯一 shared parser 旁增加纯会话元数据解释，并由导入/列表/表单共用。仅返回格式类型、请求地区、短摘要会话标签、时长参数和允许解释的附加项；绝不返回账号前缀/完整会话 ID。一处同一行拼接两条代理的情况必须报逐行错误，不猜凭据边界；普通密码中的冒号行为继续保留。
+
+PM03.2：现有代理列表/详情/导入预览原位展示会话信息，明确“请求地区”不同于“实测出口”；不新增另一套列表。本地代理支持显式更换会话，确认框告知绑定环境影响及需要重测。agent 在路由写锁、运行保护和 expected revision 下执行；只替换会话片段，保留原账号/密码/地区/附加选项与 proxy_id；一次事务更新用户名、清空旧出口/健康观察。读取/检测绝不更换会话；重复旧 revision 请求不重复变更；失败不清旧数据。
+
+本切片不新增表或迁移，也不自动导入用户提供的真实账号，不发起真实供应商认证请求。团队写操作保持现有权限边界，此会话变更入口只对本机资源开放。真实供应商时效/来源 IP 策略、API 提取和响应映射、来源池/租约、持续跟随系统，仍为 PM03 原验收中的后续项；不是已完成或已取消。
+
+产品验收：1) 两类正常记录、重复、混合协议/CSV/URI、拼接行、未知格式、凭据脱敏与精确会话替换；2) 保存/重开后元数据可见且旧记录不变；3) 正常更换、旧 revision 重放、并发、错误和运行中拒绝；4) 900×560/1280×800 明暗、长字段/空状态/失败重试、键盘/未保存状态；5) 源码/安装身份与隔离 native 流程，原用户库表摘要无改写。复用已交付的 shadcn 工作台结构和 Fury tokens（此前已读取固定版本源码），不增加 UI 框架或订阅依赖。
+
+### PM03.1 / PM03.2 已验证交付（2026-11-27）
+
+原拼接行回归先失败后修复；shared parser/session 20 项通过，store 会话事务 3 项通过；agent 全套 313 通过、2 个既有忽略，desktop 45 项通过（含单条表单原生解析合同 2 项）。`node tools/verify-proxy-batch.mjs` 通过，保留三路队列、取消、作用域和草稿恢复合同。TypeScript/Vite 与 `npm run app:build -- --bundles nsis` 成功；既有 Rust unused-code 和 Vite 大 chunk 警告保留，没有隐藏或转成通过。
+
+`python tools/verify-proxy-session.py --agent target/release/fury-agent.exe --core CORE --desktop target/release/fury-desktop.exe` 实测全部通过：29 行虚构同形输入中 28 行有效、1 行拼接错误；预览脱敏；混合 URI/CSV 导入保存；单条编辑表单随当前输入识别两类会话、清除旧摘要并保留未保存确认；会话筛选/搜索空状态；真实 Chromium 运行保护；取消/确认及绑定影响；第二类数字会话语法；旧 revision 重放和真实 IPC 并发变更后的错误/刷新恢复；IPC/SQLite 独立回读及加密；正常关闭后的 agent 重启回读。WebView 的明暗主题在 1280×800/900×560 均验证，焦点/Escape/动作可达、抽屉边界和会话文字对比度通过；page/console errors 和 failed requests 均为 0。原生测试发现并修复刷新按钮消失后的焦点丢失；另修正测试脚本的 DPI 坐标、动画结束等待和正常关闭空闲 agent 的生命周期假设，不放宽原验收。
+
+NSIS 本机安装 exit 0；安装 agent SHA256 与源构建一致，desktop 仅已知 `UNK`→`NSS` 三字节渠道标记差异。实际已安装控件打开会话筛选/详情并正常关闭重开，21 条既存代理的会话信息均可读取、无到期字段。五张表全字段规范化摘要与安装前相同（1 环境、21 代理、1 登录凭据、1 项目、22 设置）；系统代理三项摘要未变；没有真实供应商请求或会话变更。安装失败时可用 `dist-win/rollback-provider-session/` 的旧程序与一致性数据库备份回滚，备份 integrity_check=ok。
+
+证据复用 `dist-win/provider-session-{parser,store,tests,desktop-tests,batch,build,native}.log`、`provider-session-{before,installed}.json` 与 `provider-session-{dark,light,minimum-dark,minimum-light}.png`。本轮隔离目录与 CDP 9331 监听均已回收；旧宿主拒绝清理项原样保留。只提交本地任务变更，不推送官方上游。
+
+### PM03 剩余验收与依赖
+
+- PM03.3 动态提取：供应商 API/文本/JSON 响应映射、脱敏预览、手动确认后固定端点，取消/限流/错误保留原记录；需运营提供官方接口格式和字段语义后冻结供应商契约，不从网关用户名臆造 API。
+- PM03.4 资源池与租约：固定资源、会话模板和动态提取明确区分；预留/占用/释放、并发争用、重启恢复、运行身份保护与批量部分失败，依赖 PM03.3 的来源合同。
+- PM03.5 可选持续跟随系统：仍为原 PM03 范围，启用必须明确；系统变化时不切换运行环境，不静默直连；固定入口/PAC/失效与恢复分别验收。当前 PM02 仍是显式读取后保存，不宣称已持续跟随。
+- 外部验收：真实供应商来源 IP 策略、实际出口/会话行为由运营提供可测试资源后验证；团队端需隔离团队服务与角色账户。会话时长只显示参数，倒计时不在当前授权范围。

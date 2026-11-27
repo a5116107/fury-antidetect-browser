@@ -816,6 +816,9 @@ impl Agent {
                 let mut rows=Vec::new();
                 for p in self.store.proxies().await? {
                     let mut v=serde_json::to_value(&p)?;
+                    if let Ok(parsed)=fury_shared::proxy_list::parse_line(&p.url()) {
+                        v["session"]=serde_json::to_value(fury_shared::proxy_session::describe(&parsed))?;
+                    }
                     let references=self.store.proxy_references(&p.id).await?;
                     v["bound_count"]=json!(references.len());
                     let mut running=self.running.lock().await;
@@ -1367,6 +1370,26 @@ impl Agent {
                 self.store.save_local_value(&format!("proxy_check:{id}"),None).await?;
                 if changed {self.store.record_exit(&id,None,None,None,None).await?;}
                 Ok(json!({ "id": id }))
+            }
+            "proxies.renewSession" => {
+                let _edit = self.route_lock.write().await;
+                let id = str_param(&params, "id")?;
+                let revision = str_param(&params, "expected_revision")?;
+                anyhow::ensure!(revision.len()==64 && revision.bytes().all(|b| b.is_ascii_hexdigit()), "Invalid session revision");
+                self.ensure_proxy_idle(&id).await?;
+                let proxy = self.store.proxy(&id).await?.ok_or_else(||anyhow::anyhow!("Proxy not found"))?;
+                let parsed = fury_shared::proxy_list::parse_line(&proxy.url())?;
+                let info = fury_shared::proxy_session::describe(&parsed).ok_or_else(||anyhow::anyhow!("This proxy has no recognized session format"))?;
+                if info.revision != revision {
+                    return Err(Coded {code:"ps.changed",message:"The session changed. Refresh the proxy and review it before trying again".into()}.into());
+                }
+                let session = if info.format=="session" {
+                    use rand::Rng;
+                    format!("{:08}", rand::thread_rng().gen_range(0..100_000_000u32))
+                } else { format!("{:08x}",rand::random::<u32>()) };
+                let updated = self.store.replace_proxy_session(&id,&revision,&session).await?
+                    .ok_or_else(|| Coded {code:"ps.changed",message:"The session changed or the generated identifier is already in use. Refresh and try again".into()})?;
+                Ok(json!({"id":id,"session":updated}))
             }
             "proxies.previewImport" => {
                 let text=str_param(&params,"text")?;

@@ -16,6 +16,14 @@ not downgraded. An explicit protocol outranks the batch preference. Automatic
 mode probes HTTP/SOCKS5/HTTPS through the configured front; a multi-protocol
 listener prefers SOCKS5. Unresolved rows remain visible for explicit correction.
 
+Gateway usernames with `region-CC-sid-SERIAL-t-N` or
+`region-CC-session-SERIAL-sessTime-N` receive a safe session summary in the
+same preview and inventory. Requested region is not the measured exit; duration
+parameters retain their original names and numbers without inferred units or an
+expiry countdown. Full account/session identifiers remain out of the preview.
+One line containing a second strong gateway signature is a `joinedRecords`
+error: the operator reviews the boundary rather than the parser guessing a split.
+
 Limits: 100 usable rows, 512 KiB input, 4096 bytes per line, 80-byte name prefix,
 2048-byte HTTP(S) checker/rotation URL, 3 concurrent checks. No network on paste
 or parsing; only explicit check/save actions probe. Checks do not rotate, save,

@@ -2,7 +2,7 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useEffect, useRef, useState } from "react";
-import { api, type LocalProxy, type ProxyCheckResult } from "../api";
+import { api, type LocalProxy, type ProxyCheckResult, type ProxySessionInfo } from "../api";
 import { Icon } from "./Icon";
 import { NetworkReport } from "./NetworkReport";
 import { useI18n } from "../i18n";
@@ -12,6 +12,7 @@ import { WireGuardConf } from "./WireGuardConf";
 
 import { ProxyResult } from "./ProxyResult";
 import { ProxyChecker } from "./ProxyChecker";
+import { ProxySession } from "./ProxySession";
 import { validProxyEndpoint } from "../proxyExperience";
 import { useProxyDialog } from "../proxyDialog";
 import { useAsk } from "./Ask";
@@ -108,6 +109,20 @@ export function ProxyForm({
    *  change of protocol in the same click: setKind lands on the next render and
    *  the request would otherwise go out under the kind that just failed. */
   const url = (k = kind) => proxyUrl(k, host, port, user, k === "wireguard" ? conf : pass);
+  const sessionInput = !wg && complete && user ? url() : null;
+  const [session, setSession] = useState<{ input: string; info: ProxySessionInfo | null } | null>(null);
+  useEffect(() => {
+    if (!sessionInput) return;
+    let active = true;
+    // Explain the current input through the shared native parser, without
+    // moving fields, sniffing the gateway or contacting a provider.
+    const timer = setTimeout(() => {
+      void api.parseProxyLine(sessionInput).then(p => {
+        if (active) setSession({ input: sessionInput, info: p?.session ?? null });
+      }, () => { if (active) setSession({ input: sessionInput, info: null }); });
+    }, 150);
+    return () => { active = false; clearTimeout(timer); };
+  }, [sessionInput]);
 
   const runCheck = async (k = kind) => {
     const expected = JSON.stringify([k, host, port, user, pass, conf, checker]);
@@ -237,6 +252,7 @@ export function ProxyForm({
               {/* A team proxy's login and password never reach this form, and
                   two empty fields read as "the update lost them". */}
               {editing?.sealed && !locked && <p className="hint">{t("px.savedHint")}</p>}
+              <ProxySession info={session?.input === sessionInput ? session?.info : null} />
             </div>
           </div>}
 

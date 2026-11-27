@@ -663,6 +663,39 @@ impl Store {
         Ok(id)
     }
 
+    /// One atomic, explicitly requested session change; never a check side effect.
+    /// `None` means the caller's snapshot changed or the generated id collided.
+    pub async fn replace_proxy_session(
+        &self, id: &str, expected_revision: &str, session: &str,
+    ) -> anyhow::Result<Option<fury_shared::proxy_session::SessionInfo>> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query("SELECT id,name,kind,host,port,username,password,last_country,last_ip,last_timezone,rotate_url,checker_url FROM proxies WHERE id=? AND deleted_at IS NULL")
+            .bind(id).fetch_optional(&mut *tx).await?;
+        let Some(row) = row else { return Ok(None); };
+        for key in ["password", "rotate_url"] {
+            if let Some(secret)=row.get::<Option<String>,_>(key) {
+                anyhow::ensure!(self.vault.opens(&secret), "Unlock the local vault before changing a proxy session");
+            }
+        }
+        let mut proxy = self.open_proxy(row_to_proxy(&row));
+        let parsed = fury_shared::proxy_list::parse_line(&proxy.url())?;
+        if fury_shared::proxy_session::revision(&parsed) != expected_revision { return Ok(None); }
+        let Some(username) = fury_shared::proxy_session::replace(&parsed, session) else { return Ok(None); };
+        if proxy.username.as_deref() == Some(username.as_str()) { return Ok(None); }
+        let duplicates: i64 = sqlx::query_scalar("SELECT count(*) FROM proxies WHERE username=? AND host=? AND port=? AND id!=? AND deleted_at IS NULL")
+            .bind(&username).bind(&proxy.host).bind(i64::from(proxy.port)).bind(id).fetch_one(&mut *tx).await?;
+        if duplicates != 0 { return Ok(None); }
+        sqlx::query("UPDATE proxies SET username=?,last_ip=NULL,last_country=NULL,last_timezone=NULL,last_location=NULL,checked_at=NULL WHERE id=?")
+            .bind(&username).bind(id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM agent_settings WHERE key=?").bind(format!("proxy_check:{id}")).execute(&mut *tx).await?;
+        proxy.username = Some(username);
+        let current = fury_shared::proxy_list::parse_line(&proxy.url())?;
+        let info = fury_shared::proxy_session::describe(&current)
+            .ok_or_else(||anyhow::anyhow!("The generated session format is invalid"))?;
+        tx.commit().await?;
+        Ok(Some(info))
+    }
+
     // -----------------------------------------------------------------------
     // Credentials
     // -----------------------------------------------------------------------
@@ -1938,5 +1971,58 @@ mod tests {
         // With the key at hand, clearing is still clearing.
         s.upsert_proxy(&Proxy { password: None, ..back }).await.unwrap();
         assert_eq!(s.proxies().await.unwrap()[0].password, None);
+    }
+}
+
+#[cfg(test)]
+mod proxy_session_tests {
+    use super::*;
+
+    async fn fixture() -> (crate::tmp::TempDir, Store, Proxy) {
+        let dir = crate::tmp::TempDir::new("session-store");
+        let store = Store::open_for_tests(&dir.join("fury.db")).await.unwrap();
+        let mut p = Proxy { id: String::new(), name: "Session fixture".into(), kind: "http".into(),
+            host: "HOST".into(), port: 3000, username: Some("ACCOUNT-region-US-sid-ORIGINAL-t-5".into()),
+            password: Some("PASSWORD".into()), rotate_url: Some("https://rotate.example/TOKEN".into()), checker_url: None,
+            last_country: None, last_ip: None, last_timezone: None, last_location: None };
+        p.id = store.upsert_proxy(&p).await.unwrap();
+        (dir, store, p)
+    }
+
+    #[tokio::test]
+    async fn proxy_session_change_is_atomic_and_replay_safe() {
+        let (_dir, store, p) = fixture().await;
+        let parsed = fury_shared::proxy_list::parse_line(&p.url()).unwrap();
+        let original = fury_shared::proxy_session::describe(&parsed).unwrap();
+        store.record_exit(&p.id,Some("203.0.113.42"),Some("US"),Some("Etc/UTC"),None).await.unwrap();
+        store.save_local_value(&format!("proxy_check:{}",p.id),Some(&serde_json::json!({"ok":true}))).await.unwrap();
+        let current = store.replace_proxy_session(&p.id,&original.revision,"NEXTID01").await.unwrap().unwrap();
+        assert_ne!(current.label,original.label);
+        let loaded = store.proxy(&p.id).await.unwrap().unwrap();
+        assert_eq!(loaded.id,p.id); assert_eq!(loaded.password,p.password); assert_eq!(loaded.rotate_url,p.rotate_url);
+        assert_eq!(loaded.username.as_deref(),Some("ACCOUNT-region-US-sid-NEXTID01-t-5"));
+        assert_eq!(loaded.last_ip,None);assert_eq!(loaded.last_country,None);
+        assert!(store.local_value(&format!("proxy_check:{}",p.id)).await.unwrap().is_none());
+        assert!(store.replace_proxy_session(&p.id,&original.revision,"NEXTID02").await.unwrap().is_none());
+        assert_eq!(store.proxy(&p.id).await.unwrap().unwrap().username,loaded.username);
+    }
+
+    #[tokio::test]
+    async fn concurrent_proxy_session_changes_have_exactly_one_winner() {
+        let (_dir, store, p) = fixture().await;
+        let revision = fury_shared::proxy_session::revision(&fury_shared::proxy_list::parse_line(&p.url()).unwrap());
+        let (a,b) = tokio::join!(store.replace_proxy_session(&p.id,&revision,"NEXTID01"),store.replace_proxy_session(&p.id,&revision,"NEXTID02"));
+        assert_eq!([a.unwrap().is_some(),b.unwrap().is_some()].iter().filter(|v|**v).count(),1);
+        assert_eq!(store.proxies().await.unwrap().len(),1);
+    }
+
+    #[tokio::test]
+    async fn invalid_session_change_preserves_route_and_observation() {
+        let (_dir, store, p) = fixture().await;
+        let revision = fury_shared::proxy_session::revision(&fury_shared::proxy_list::parse_line(&p.url()).unwrap());
+        store.save_local_value(&format!("proxy_check:{}",p.id),Some(&serde_json::json!({"ok":true}))).await.unwrap();
+        assert!(store.replace_proxy_session(&p.id,&revision,"BAD-ID").await.unwrap().is_none());
+        assert_eq!(store.proxy(&p.id).await.unwrap().unwrap().username,p.username);
+        assert!(store.local_value(&format!("proxy_check:{}",p.id)).await.unwrap().is_some());
     }
 }

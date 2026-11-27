@@ -1,5 +1,22 @@
 # PX — proxy interaction and experience
 
+## Gateway sessions (PM03.1/PM03.2)
+
+Import preview, the existing inventory, single-entry form and detail drawer share a redacted
+session explanation. Requested region and parameter values are distinct from
+the measured exit; no countdown or guaranteed lifetime is inferred. The session
+filter groups recognized gateway formats separately from other proxies.
+
+Local details expose **Change session**, with bound-profile impact and a
+cancel/confirm choice. An active bound browser blocks the action. The operation
+keeps the proxy ID, profile bindings, password, account prefix, front route and
+other provider parameters; only the session fragment changes. Previous exit and
+health observations clear atomically. A repeated old revision or concurrent edit
+shows a refresh/review recovery action, not another silent change. After refresh,
+focus returns to Change session so keyboard navigation and Escape still work.
+Changing the saved identifier never probes or rotates the upstream service.
+Team resources retain their existing permission boundary and no such write entry.
+
 ## PV — visual and interaction redesign (2026-11-27, verified local delivery)
 
 User screenshot correction: the current proxy page is visually poor. Redesign

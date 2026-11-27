@@ -115,7 +115,8 @@ pub fn preview_with_existing(text: &str, protocol: &str, existing: &HashSet<Stri
             let duplicate=!seen.insert(identity.clone()) || existing.contains(&identity);
             json!({"line":line,"kind":p.scheme,"host":p.host,"port":p.port,
                 "has_auth":p.username.is_some(),"has_rotation":p.rotate_url.is_some(),
-                "shape":format!("{:?}",p.shape),"status":if duplicate {"duplicate"} else {"valid"},"existing":existing.contains(&identity)})
+                "shape":format!("{:?}",p.shape),"status":if duplicate {"duplicate"} else {"valid"},"existing":existing.contains(&identity),
+                "session":fury_shared::proxy_session::describe(&p)})
         }
         Err(e)=>json!({"line":line,"status":if e.code=="header" {"header"} else {"error"},"code":e.code,"error":e.message}),
     }).collect::<Vec<_>>();
