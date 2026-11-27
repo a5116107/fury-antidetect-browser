@@ -272,3 +272,15 @@ desktop differs only at its known three-byte installer marker, agent is exact.
 Rollback uses dist-win/rollback-proxy-visual/. Current installed window is open
 on the new proxy page. Local task commit only; previous team/provider acceptance
 and host-rejected cleanup waits are unchanged. Vite and fixture processes exited.
+
+## 2026-11-27 — Product maturity scope and first-stage authorization
+
+The user requests productized/mature gap closure with visual and interaction quality, and explicitly selected plan-on-disk followed by first-stage code repairs. PRODUCT_MATURITY.md is the forward plan; the existing proxy delivery contracts remain preserved. PM02 is the current implementation scope: read Windows fixed system proxy into a draft (not continuous follow/PAC), replace the existing settings section in place, and distinguish a reachable but limited IP checker from a failed first hop. No OS proxy writes, user DB migration, provider probes, new UI framework, or official-upstream push. PM03-PM14 retain separate acceptance; delivering this vertical does not close the remaining product gaps.
+
+### PM02 confirmed failures and repair boundaries
+
+The isolated existing-agent regression reproduced HTTP 429 as an IPC error (`The front proxy did not return a valid exit IP`). The new path returns a structured lookup-limited result without response text, with a 6-second total deadline and 64KiB limit. The client's internal timeout could win the outer deadline and was classified as a generic connection failure; reqwest timeout now maps to the same timeout code. A second negative fixture proved relay-generated HTTP 502 after rejected front credentials was mistaken for a checker response: the existing relay observation now decides route failure before interpreting HTTP status, with no extra dial. Network UI dark primary text initially inherited 3.81:1 white/orange contrast; the existing light-theme solid accent is now shared through tokens for >=4.5:1 in this surface. No provider source-IP policy or full-team behavior was inferred from fixtures. The operator explicitly approved graceful closure of the one active environment and local installation after validation.
+
+### PM02 busy-state timing regression
+
+A repeated native run caught the settings Done action remaining enabled for one render after the child had entered its test state. The child formerly propagated busy through a passive effect; it now updates both the child and parent busy state in the originating event, keeping close/tab guards consistent. The test retains the immediate disabled assertion rather than hiding the window by increasing waits. The auxiliary native verifier also selects the installed PowerShell 7 host and uses UTF-8 output instead of relying on legacy console encoding.

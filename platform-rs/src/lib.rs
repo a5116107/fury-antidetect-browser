@@ -48,6 +48,8 @@ pub mod perms;
 pub mod process;
 pub mod tree;
 #[cfg(windows)]
+pub mod system_proxy;
+#[cfg(windows)]
 pub mod version;
 
 pub use carrier::Carrier;

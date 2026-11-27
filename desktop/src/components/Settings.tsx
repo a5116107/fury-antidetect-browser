@@ -2,7 +2,7 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useEffect, useRef, useState } from "react";
-import { api, type DomainList, type FrontProxySettings as FrontProxyConfig, type FrontProxyUpdate, type KeptPersona, type Shell } from "../api";
+import { api, type DomainList, type FrontProxySettings as FrontProxyConfig, type FrontProxyUpdate, type ProxyCheckResult, type SystemFrontProxy, type KeptPersona, type Shell } from "../api";
 import { useAsk } from "./Ask";
 import { RecoveryKey } from "./RecoveryKey";
 import { SecondFactor } from "./SecondFactor";
@@ -14,8 +14,10 @@ import { DEFAULT_SERVER } from "../defaults";
 import { Icon, type IconName } from "./Icon";
 import { PartnerCard } from "./Partner";
 import { USDT_TRC20 } from "../donate";
+import { proxyState, validProxyEndpoint } from "../proxyExperience";
+import { useProxyDialog } from "../proxyDialog";
 
-const TABS = ["general", "team", "data", "about", "products", "partners"] as const;
+const TABS = ["general", "network", "team", "data", "about", "products", "partners"] as const;
 type Tab = (typeof TABS)[number];
 
 /** Everything that is a preference rather than a property of a profile.
@@ -32,108 +34,155 @@ type Tab = (typeof TABS)[number];
  *  (.github/workflows/persona-issue.yml). Drop the file in; a robot does the rest. */
 const PERSONA_FORM = "https://github.com/furyteamtop/fury-antidetect-browser/issues/new?template=persona.yml";
 
-function FrontProxySettings({ onSaved, onDirty }: { onSaved: () => Promise<void>; onDirty: (dirty: boolean) => void }) {
+function FrontProxySettings({ onSaved, onDirty, onBusy }: {
+  onSaved: () => Promise<void>; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void;
+}) {
   const { t, say } = useI18n();
   const [config, setConfig] = useState<FrontProxyConfig | null>(null);
+  const saved = useRef<FrontProxyConfig | null>(null);
   const [password, setPassword] = useState("");
   const [clearAuth, setClearAuth] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"load" | "discover" | "save" | "test" | null>("load");
+  const changeBusy = (next: typeof busy) => { setBusy(next); onBusy(next !== null); };
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
+  const [system, setSystem] = useState<SystemFrontProxy | null>(null);
+  const [result, setResult] = useState<ProxyCheckResult | null>(null);
+  useEffect(() => { onBusy(true); return () => onBusy(false); }, [onBusy]);
   useEffect(() => {
     let active = true;
-    api.frontProxy().then((value) => { if (active) setConfig(value); })
-      .catch((e) => { if (active) setError(say(e)); });
+    api.frontProxy().then(value => { if (active) { saved.current = value; setConfig(value); } })
+      .catch(e => { if (active) setError(say(e)); })
+      .finally(() => { if (active) changeBusy(null); });
     return () => { active = false; };
   }, []);
-
-  const draft = (test: boolean): FrontProxyUpdate => ({
-    enabled: test || !!config?.enabled,
-    kind: config?.kind ?? "http",
-    host: config?.host.trim() ?? "",
-    port: config?.port ?? 0,
-    username: config?.username ?? null,
-    password: password || null,
-    clear_auth: clearAuth,
-  });
-  const invalid = !config || !config.host.trim() || !Number.isInteger(config.port) || config.port < 1 || config.port > 65535;
-  const change = (value: Partial<FrontProxyConfig>) => {
-    onDirty(true);
-    setConfig((previous) => previous ? { ...previous, ...value } : previous);
-    setNotice(null);
-    setError(null);
+  const resetFeedback = () => { setNotice(null); setError(null); setResult(null); };
+  const markDirty = (next: FrontProxyConfig, nextPassword = password, nextClear = clearAuth) => {
+    const baseline = saved.current;
+    onDirty(!baseline || ["enabled", "kind", "host", "port", "username"].some(
+      key => next[key as keyof FrontProxyConfig] !== baseline[key as keyof FrontProxyConfig],
+    ) || !!nextPassword || nextClear);
   };
-
+  const change = (value: Partial<FrontProxyConfig>) => {
+    if (!config) return;
+    const next = { ...config, ...value };
+    setConfig(next); markDirty(next); resetFeedback();
+  };
+  const draft = (test: boolean): FrontProxyUpdate => ({
+    enabled: test || !!config?.enabled, kind: config?.kind ?? "http",
+    host: config?.host.trim() ?? "", port: config?.port ?? 0,
+    username: config?.username ?? null, password: password || null, clear_auth: clearAuth,
+  });
+  const invalid = !config || !validProxyEndpoint(config.host, config.port);
+  const verdict = proxyState(result);
   return (
-    <div className="settingsGroup">
-      <h2>{t("fp.title")}</h2>
-      <p>{t("fp.hint")}</p>
-      {config ? (
-        <>
-          <label className="row">
-            <input type="checkbox" style={{ width: 14, height: 14, accentColor: "var(--accent)" }} checked={config.enabled} disabled={busy}
-              onChange={(e) => change({ enabled: e.target.checked })} />
-            <span>{t("fp.enable")}</span>
-          </label>
-          <div className="field">
-            <label htmlFor="front-proxy-kind">{t("fp.protocol")}</label>
-              <select id="front-proxy-kind" value={config.kind} disabled={busy}
-                onChange={(e) => change({ kind: e.target.value as FrontProxyConfig["kind"] })}>
-                <option value="http">HTTP CONNECT</option>
-                <option value="socks5">SOCKS5</option>
-              </select>
+    <div className="frontNetwork" aria-busy={busy !== null}>
+      <div className="networkHeading">
+        <div><h2>{t("fp.title")}</h2><p>{t("fp.networkIntro")}</p></div>
+        <span className="networkBadge">{t("fp.localOnly")}</span>
+      </div>
+      {config ? <>
+        <section className="networkCard" aria-label={t("fp.hint")}>
+          <div className="networkMode">
+            <label className="row"><input type="checkbox" checked={config.enabled} disabled={busy !== null}
+              onChange={e => change({ enabled: e.target.checked })} /><span>{t("fp.enable")}</span></label>
+            <span className={`networkBadge ${config.enabled ? "ok" : ""}`}>{t(config.enabled ? "fp.active" : "fp.inactive")}</span>
           </div>
-          <div className="field">
-            <label htmlFor="front-proxy-host">{t("fp.host")}</label>
-              <input id="front-proxy-host" value={config.host} disabled={busy} spellCheck={false} autoComplete="off"
-                onChange={(e) => change({ host: e.target.value })} />
+          <ol className="networkRoute">
+            <li><strong>{t("fp.entry")}</strong><span>{config.kind.toUpperCase()} · {config.host.includes(":") ? `[${config.host}]` : config.host}:{config.port || "—"}</span></li>
+            <li><strong>{t("fp.exit")}</strong><span>{t("fp.exitHint")}</span></li>
+            <li><strong>{t("fp.destination")}</strong><span>{t("fp.destinationHint")}</span></li>
+          </ol>
+          {!config.enabled && <p className="hint">{t("fp.routeDisabled")}</p>}
+        </section>
+        <section className="networkCard" aria-labelledby="system-entry-title">
+          <div className="networkSectionHead"><div><h3 id="system-entry-title">{t("fp.systemTitle")}</h3><p>{t("fp.systemHint")}</p></div>
+            <button disabled={busy !== null} onClick={async () => {
+              changeBusy("discover"); setSystem(null); setError(null); setNotice(null);
+              try { setSystem(await api.systemFrontProxy()); }
+              catch { setSystem({ status: "unavailable", candidates: [], has_pac: false }); }
+              finally { changeBusy(null); }
+            }}>{t(busy === "discover" ? "fp.discovering" : "fp.discover")}</button>
           </div>
-          <div className="field">
-            <label htmlFor="front-proxy-port">{t("fp.port")}</label>
-              <input id="front-proxy-port" type="number" min={1} max={65535} value={config.port || ""} disabled={busy}
-                onChange={(e) => change({ port: Number(e.target.value) })} />
-          </div>
-          <div className="field">
-            <label htmlFor="front-proxy-username">{t("fp.username")}</label>
-              <input id="front-proxy-username" value={config.username} disabled={busy || clearAuth} autoComplete="off" spellCheck={false}
-                onChange={(e) => change({ username: e.target.value })} />
-          </div>
-          <div className="field">
-            <label htmlFor="front-proxy-password">{t("fp.password")}</label>
-              <input id="front-proxy-password" type="password" value={password} disabled={busy || clearAuth} autoComplete="new-password"
-                placeholder={config.has_password ? t("fp.keepPassword") : ""}
-                onChange={(e) => { setPassword(e.target.value); setNotice(null); onDirty(true); }} />
-          </div>
-          <label className="row">
-            <input type="checkbox" style={{ width: 14, height: 14, accentColor: "var(--accent)" }} checked={clearAuth} disabled={busy}
-              onChange={(e) => { setClearAuth(e.target.checked); setNotice(null); onDirty(true); }} />
-            <span>{t("fp.clearAuth")}</span>
-          </label>
-          <p className="hint">{t("fp.scope")}</p><p className="hint">{t("ux.firstHopOnly")}</p>
-          <div className="row">
-            <button className="primary" disabled={busy || invalid} onClick={async () => {
-              setBusy(true); setError(null); setNotice(null);
+          {system && <div className="networkDiscovery" role="status">
+            <p>{t(`fp.system.${system.status}` as never)}</p>
+            {system.candidates.map(entry => <div className="networkCandidate" key={`${entry.kind}:${entry.host}:${entry.port}`}>
+              <span><b>{entry.kind.toUpperCase()}</b><code>{entry.host.includes(":") ? `[${entry.host}]` : entry.host}:{entry.port}</code></span>
+              <button disabled={busy !== null} onClick={() => {
+                const next = { ...config, ...entry, username: "" };
+                setConfig(next); setPassword(""); setClearAuth(true); onDirty(true);
+                resetFeedback(); setNotice(t("fp.applied"));
+              }}>{t("fp.useEntry")}</button>
+            </div>)}
+            {system.status === "ready" && system.has_pac && <p className="hint">{t("fp.system.pacNote")}</p>}
+            {system.some_skipped && <p className="hint">{t("fp.system.skipped")}</p>}
+          </div>}
+        </section>
+        <section className="networkCard" aria-labelledby="manual-entry-title">
+          <h3 id="manual-entry-title">{t("fp.manualTitle")}</h3>
+          <fieldset className="networkFields" disabled={busy !== null}>
+            <div className="networkEntryGrid">
+              <label htmlFor="front-proxy-kind">{t("fp.protocol")}<select id="front-proxy-kind" value={config.kind}
+                onChange={e => change({ kind: e.target.value as FrontProxyConfig["kind"] })}>
+                <option value="http">HTTP CONNECT</option><option value="socks5">SOCKS5</option></select></label>
+              <label htmlFor="front-proxy-host">{t("fp.host")}<input id="front-proxy-host" value={config.host} spellCheck={false} autoComplete="off" aria-describedby={invalid ? "front-entry-error" : undefined}
+                onChange={e => change({ host: e.target.value })} /></label>
+              <label htmlFor="front-proxy-port">{t("fp.port")}<input id="front-proxy-port" type="number" min={1} max={65535} step={1} value={config.port || ""} aria-describedby={invalid ? "front-entry-error" : undefined}
+                onChange={e => change({ port: Number(e.target.value) })} /></label>
+            </div>
+            {invalid && <p className="error" id="front-entry-error" role="alert">{t("fp.invalidEntry")}</p>}
+            <details className="networkAuth">
+              <summary>{t("fp.authTitle")}</summary>
+              <div className="networkAuthGrid">
+                <label htmlFor="front-proxy-username">{t("fp.username")}<input id="front-proxy-username" value={config.username} disabled={clearAuth}
+                  autoComplete="off" spellCheck={false} onChange={e => change({ username: e.target.value })} /></label>
+                <label htmlFor="front-proxy-password">{t("fp.password")}<input id="front-proxy-password" type="password" value={password} disabled={clearAuth}
+                  autoComplete="new-password" placeholder={config.has_password ? t("fp.keepPassword") : ""}
+                  onChange={e => { setPassword(e.target.value); markDirty(config, e.target.value); resetFeedback(); }} /></label>
+              </div>
+              <label className="row"><input type="checkbox" checked={clearAuth}
+                onChange={e => { setClearAuth(e.target.checked); markDirty(config, password, e.target.checked); resetFeedback(); }} />{t("fp.clearAuth")}</label>
+            </details>
+          </fieldset>
+          <details className="networkScope"><summary>{t("fp.localOnly")} · {t("fp.exit")}</summary><p className="hint">{t("fp.scope")}</p></details>
+        </section>
+        {result && <section className={`networkVerdict ${verdict}`} role="status">
+          <h3>{t(result.ok ? "fp.result.verified" : result.proxy_ok ? "fp.result.limited" : "fp.result.failed")}</h3>
+          {result.ok ? <><p><code>{result.ip}</code>{result.country ? ` · ${result.country}` : ""} · {result.ms ?? 0} ms</p><p>{t("fp.result.finalHint")}</p></> : <>
+            <p>{t(result.proxy_ok ? "fp.result.limitedHint" : result.error_code === "timedOut" ? "fp.result.timeout" : result.error_code === "authenticationFailed" ? "fp.result.authentication" : "fp.result.connection")}</p>
+            {result.checker_status && <span className="networkBadge">HTTP {result.checker_status}</span>}
+          </>}
+        </section>}
+        {notice && <p className="networkNotice" role="status">{notice}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="networkActions">
+          <p>{t("fp.testHint")}</p><div className="row">
+            <button disabled={busy !== null || invalid} onClick={async () => {
+              changeBusy("test"); resetFeedback();
+              try { setResult(await api.testFrontProxy(draft(true))); }
+              catch (e) { setError(say(e)); }
+              finally { changeBusy(null); }
+            }}>{t(busy === "test" ? "fp.testing" : "fp.test")}</button>
+            <button className="primary" disabled={busy !== null || invalid} onClick={async () => {
+              changeBusy("save"); setError(null); setNotice(null);
               try {
-                setConfig(await api.saveFrontProxy(draft(false)));
-                await onSaved();
-                setPassword(""); setClearAuth(false); onDirty(false); setNotice(t("fp.saved"));
+                const value = await api.saveFrontProxy(draft(false));
+                saved.current = value; setConfig(value); setPassword(""); setClearAuth(false);
+                onDirty(false); setNotice(t("fp.saved"));
+                try { await onSaved(); } catch { setError(t("fp.refreshFailed")); }
               } catch (e) { setError(say(e)); }
-              finally { setBusy(false); }
-            }}>{t("fp.save")}</button>
-            <button disabled={busy || invalid} onClick={async () => {
-              setBusy(true); setError(null); setNotice(null);
-              try {
-                const result = await api.testFrontProxy(draft(true));
-                setNotice(t("fp.tested", { ip: result.ip ?? "—", country: result.country ?? "—" }));
-              } catch (e) { setError(say(e)); }
-              finally { setBusy(false); }
-            }}>{busy ? t("fp.working") : t("fp.test")}</button>
+              finally { changeBusy(null); }
+            }}>{t(busy === "save" ? "fp.saving" : "fp.save")}</button>
           </div>
-          {notice && <p role="status">{notice}</p>}
-        </>
-      ) : !error && <p>{t("fp.loading")}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+        </div>
+      </> : <div className="networkCard" role="status">
+        {error ? <><p className="error" role="alert">{error}</p><button disabled={busy !== null} onClick={async () => {
+          changeBusy("load"); setError(null);
+          try { const value = await api.frontProxy(); saved.current = value; setConfig(value); }
+          catch (e) { setError(say(e)); }
+          finally { changeBusy(null); }
+        }}>{t("fp.reload")}</button></> : <p>{t("fp.loading")}</p>}
+      </div>}
     </div>
   );
 }
@@ -163,9 +212,11 @@ export function Settings({
   initialTab?: Tab;
 }) {
   const [frontDirty, setFrontDirty] = useState(false);
+  const [frontBusy, setFrontBusy] = useState(false);
   const { ask, dialog } = useAsk();
-  const leaveFront = async () => !frontDirty || await ask({ title: t("ux.settingsUnsaved"), confirmLabel: t("ux.draftDiscard"), danger: true }) !== null;
+  const leaveFront = async () => !frontBusy && (!frontDirty || await ask({ title: t("ux.settingsUnsaved"), confirmLabel: t("ux.draftDiscard"), danger: true }) !== null);
   const close = async () => { if (await leaveFront()) onClose(); };
+  const modal = useProxyDialog(() => { void close(); });
   const [theme, setTheme] = useTheme();
   const { t, language, resolved, setLanguage } = useI18n();
   const [whenStyle, setWhenStyle] = useWhenStyle();
@@ -184,23 +235,23 @@ export function Settings({
 
   return (
     <>{dialog}<div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && void close()}>
-      <div className="modal" role="dialog" aria-modal="true">
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" ref={modal}>
         <div className="modalHead">
-          <h2>{t("set.title")}</h2>
+          <h2 id="settings-title">{t("set.title")}</h2>
         </div>
 
         <div className="tabs" role="tablist">
           {TABS.map((x) => (
-            <button key={x} role="tab" aria-selected={tab === x} onClick={async () => { if (x !== tab && await leaveFront()) { setFrontDirty(false); setTab(x); } }}>
+            <button key={x} role="tab" aria-selected={tab === x} disabled={frontBusy} onClick={async () => { if (x !== tab && await leaveFront()) { setFrontDirty(false); setTab(x); } }}>
               {t(`set.tab.${x}` as never)}
             </button>
           ))}
         </div>
 
         <div className="form settings" style={{ flex: 1, overflowY: "auto" }}>
+          {tab === "network" && <FrontProxySettings onDirty={setFrontDirty} onBusy={setFrontBusy} onSaved={async () => onChanged(await api.shell())} />}
           {tab === "general" && (
             <>
-              <FrontProxySettings onDirty={setFrontDirty} onSaved={async () => onChanged(await api.shell())} />
               <div className="settingsGroup">
                 <h2>{t("set.appearance")}</h2>
                 <p>{t("set.appearanceHint")}</p>
@@ -436,7 +487,7 @@ export function Settings({
 
         <div className="modalFoot">
           <div className="spacer" />
-          <button className="primary" onClick={() => void close()}>
+          <button className={tab === "network" ? undefined : "primary"} disabled={frontBusy} onClick={() => void close()}>
             {t("set.done")}
           </button>
         </div>

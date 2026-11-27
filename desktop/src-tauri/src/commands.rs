@@ -3016,6 +3016,12 @@ pub async fn front_proxy_settings() -> R<serde_json::Value> {
 }
 
 #[tauri::command]
+pub async fn system_front_proxy() -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("network.front_proxy.system", serde_json::json!({})).await?)
+}
+
+#[tauri::command]
 pub async fn save_front_proxy_settings(config: serde_json::Value) -> R<serde_json::Value> {
     crate::agent::ensure_running().await?;
     Ok(crate::agent::call("network.front_proxy.set", config).await?)

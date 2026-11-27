@@ -288,7 +288,7 @@ export function App() {
   /** Which settings tab opens. "Connect a server" in Users means the team
    *  tab; it opened on General, one more click away from the only field that
    *  matters there, and a tester could not find where to sign in (14.10.2026). */
-  const [settingsTab, setSettingsTab] = useState<"general" | "team" | "about">("general");
+  const [settingsTab, setSettingsTab] = useState<"general" | "network" | "team" | "about">("general");
   // Applied at the root before anything renders, so the first paint is already
   // the right theme rather than a flash of the wrong one.
   useTheme();
@@ -1799,7 +1799,7 @@ export function App() {
             key={proxyScope}
             draftScope={proxyScope}
             settingsOpen={settingsOpen}
-            onFrontSettings={() => {setSettingsTab("general");setSettingsOpen(true);}}
+            onFrontSettings={() => {setSettingsTab("network");setSettingsOpen(true);}}
             onOpenProfiles={() => setView("profiles")}
             profiles={profiles}
             local={local}

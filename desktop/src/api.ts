@@ -864,14 +864,22 @@ export interface FrontProxyUpdate {
   clear_auth: boolean;
 }
 
+export interface SystemFrontProxy {
+  status: "ready" | "off" | "pac" | "unsupported" | "invalid" | "unavailable";
+  candidates: Array<{ kind: "http" | "socks5"; host: string; port: number }>;
+  has_pac: boolean;
+  some_skipped?: boolean;
+}
+
 export const api = {
   proxyDraft: (scope: string): Promise<ProxyDraft | null> => cmd("proxy_draft", { action: "get", scope, draft: null }),
   saveProxyDraft: (scope: string, draft: ProxyDraft): Promise<unknown> => cmd("proxy_draft", { action: "set", scope, draft }),
   clearProxyDraft: (scope: string): Promise<unknown> => cmd("proxy_draft", { action: "clear", scope, draft: null }),
   frontProxy: (): Promise<FrontProxySettings> => cmd("front_proxy_settings"),
+  systemFrontProxy: (): Promise<SystemFrontProxy> => cmd("system_front_proxy"),
   saveFrontProxy: (config: FrontProxyUpdate): Promise<FrontProxySettings> =>
     cmd("save_front_proxy_settings", { config }),
-  testFrontProxy: (config: FrontProxyUpdate): Promise<{ ok: boolean; ip: string | null; country: string | null }> =>
+  testFrontProxy: (config: FrontProxyUpdate): Promise<ProxyCheckResult> =>
     cmd("test_front_proxy", { config }),
   shell(): Promise<Shell> {
     if (isDesktop) return cmd<Shell>("shell_state");

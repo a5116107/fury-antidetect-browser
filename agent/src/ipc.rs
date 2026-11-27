@@ -657,6 +657,7 @@ impl Agent {
         }
         match method {
             "network.front_proxy.get" => Ok(self.store.front_proxy().await?.view()),
+            "network.front_proxy.system" => Ok(crate::front_proxy::system_settings()),
             "network.front_proxy.set" => {
                 let change: crate::front_proxy::Update = serde_json::from_value(params)
                     .map_err(|_| anyhow::anyhow!("Invalid front proxy fields"))?;
@@ -673,18 +674,7 @@ impl Agent {
                 let change: crate::front_proxy::Update = serde_json::from_value(params)
                     .map_err(|_| anyhow::anyhow!("Invalid front proxy fields"))?;
                 let config = self.store.front_proxy().await?.updated(change)?;
-                anyhow::ensure!(config.enabled, "Enable the front proxy before testing it");
-                let route = config.route(crate::relay::Upstream::Direct)?;
-                let checker = crate::geoip::checker(None);
-                let via = crate::relay::via(route.clone(), std::time::Duration::from_secs(15)).await?;
-                let answer = via.client().get(&checker.endpoint).send().await
-                    .map_err(|_| anyhow::anyhow!("Front proxy test failed; no direct fallback was used"))?;
-                let status = answer.status().as_u16();
-                let text = answer.text().await
-                    .map_err(|_| anyhow::anyhow!("Front proxy test response was interrupted"))?;
-                let (body, _) = crate::geoip::exit_ip(status, &text)
-                    .map_err(|_| anyhow::anyhow!("The front proxy did not return a valid exit IP"))?;
-                Ok(json!({ "ok": true, "ip": body.get("ip"), "country": body.get("country") }))
+                crate::front_proxy::test(&config).await
             }
             // The shell's in-app update stops the agent before it replaces the
             // files: on macOS the bundle is swapped under a running agent,

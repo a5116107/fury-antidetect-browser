@@ -1,27 +1,27 @@
 # Project state
 
 <!-- resume:start -->
-Task: PV — proxy frontend visual/interaction redesign, verified local delivery.
-Base: main cb9823d; local task commit only, no upstream push.
-Plan: [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md); earlier [PROXY_IMPORT.md](PROXY_IMPORT.md).
-PX1-PX5 delivered before PV: encrypted draft/observation, scoped actions and
-binding guards; agent 307 pass/2 ignored, desktop 43 pass, parser 16 pass.
-PV1/PV2 verified: compact workspace/table, safe drawer, split-pane import,
-shared sidebar; no backend/dependency/lock changes or real provider QA probes.
-PV3 final packaged checks pass with Vite stopped: import/bind/readback,
-long names, dark/light, focus, close/restart, sticky headers and scroll actions.
-1280x800 table 432px; 900x560 table 262px; rows 66px; console/page errors 0.
-PV4 NSIS exit 0; installed UI and ordinary close/restart/readback pass.
-All five stored tables unchanged: 1 profile, 21 proxies, settings/checks/drafts.
-Evidence: dist-win/proxy-visual-native.log, proxy-visual-candidate.json,
-proxy-visual-installed.json; rollback-proxy-visual/ holds old programs and DB.
-Agent SHA256 c942fa8fa37fd0813305479fb26a850d3847d548eaf3b7fb38c2ac4da0e78b1f.
-Current installed Fury is open on redesigned proxy page; Vite/fixtures exited.
-Next: no ready work in PV local scope. Preserve team/provider acceptance and
-inherited host-rejected cleanup below; no upstream push or cleanup bypass.
+Task: PM01/PM02 — plan and first-stage network experience, verified local delivery.
+Authorization: plan then PM02 code; operator approved graceful profile closure/install.
+Base: main d1727e7; task-only local commit, no upstream push.
+Plan: [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md), 14 tasks; PM03-PM14 planned only.
+PM01: 8-page/32-state working prototype and plan/link/recovery checks pass.
+PM02: Windows read-only fixed proxy discovery, draft/apply/discard, network tab,
+honest 429/auth/timeout verdicts, keyboard/focus, 4.5:1 primary contrast verified.
+Evidence: final native Tauri/agent and UIA at 900x560/1280x800, dark/light;
+real Chromium two-hop fixtures, 6-second/64KiB/error protections pass.
+Installed: NSIS exit 0; agent exact hash, shell only Tauri installer-marker differs.
+Normal close/restart and all five table digests unchanged; OS proxy unchanged.
+1 profile / 21 proxies / 1 credential / 1 project / 22 settings retained.
+Evidence: dist-win/maturity-network-{runtime,native,build}.log and installed.json;
+rollback-maturity-network/ protects previous executables and DB (integrity=ok).
+Current installed Fury is open at Settings > Network; fixture/prototype tools closed.
+Next: PM03 is proposed. Preserve inherited provider/team/cleanup waits below; no bypass.
 <!-- resume:end -->
 
 ## Acceptance
+- PM01: verified — plan links/14 unique tasks and actual 8-page/32-state prototype.
+- PM02: verified local delivery — see PRODUCT_MATURITY.md sections 8/13; installed UI/data/OS settings checked.
 - PV1/PV2: verified — sourced design, existing frontend replacement and shared
   shell, compact table/drawer/import; loading/retry and multibyte name feedback.
 - PV3: verified — final packaged native journeys, dark/light, 900x560/1280x800,

@@ -44,18 +44,40 @@ def serve(server):
 def origin(ip):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path.startswith('/fixture-status/'):
+                setting = self.path.rsplit('/', 1)[1]
+                self.server.check_delay = 8 if setting == 'slow' else 0
+                self.server.check_status = 200 if setting == 'slow' else int(setting)
+                self.send_response(200)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            delay = getattr(self.server, 'check_delay', 0)
+            if delay:
+                time.sleep(delay)
+            check_status = getattr(self.server, 'check_status', 200)
+            if check_status != 200:
+                body = b'{"error":"CHECKER_PRIVATE_RESPONSE"}'
+                self.send_response(check_status)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                with contextlib.suppress(OSError):
+                    self.wfile.write(body)
+                return
             if self.path.startswith("/browse"):
                 body = b"<title>Fury two-hop verified</title><h1>Local proxy chain verified</h1>"
                 content_type = "text/html"
             else:
                 body = json.dumps({"ip": ip, "country": "US", "timezone": "Etc/UTC"}).encode()
                 content_type = "application/json"
+            body = getattr(self.server, 'check_body', None) or body
             self.send_response(200)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(body)
+            with contextlib.suppress(OSError):
+                self.wfile.write(body)
 
         def log_message(self, *args):
             pass
@@ -192,6 +214,8 @@ class Agent:
 def fixture_home(prefix):
     """Browser descendants may release inherited logs after their parent exits."""
     temp = tempfile.TemporaryDirectory(prefix=prefix)
+    target = Path(temp.name).resolve()
+    assert target.parent == Path(tempfile.gettempdir()).resolve() and target.name.startswith(prefix), 'Cleanup stays inside the task-owned temporary directory'
     try:
         yield temp.name
     finally:
@@ -233,6 +257,35 @@ def run(args):
 
             front_test = agent.call("network.front_proxy.test", config)
             assert front_test["ip"] == "198.51.100.24"
+            before_test = agent.call('network.front_proxy.get')
+            for status in [429, 403, 502]:
+                a.check_status = status
+                limited = agent.call('network.front_proxy.test', config)
+                assert not limited['ok'] and limited['proxy_ok'] and limited['checker_status'] == status
+                assert limited.get('ip') is None
+                assert 'CHECKER_PRIVATE_RESPONSE' not in json.dumps(limited)
+            a.check_status = 200
+            a.check_body = b'{"message":"CHECKER_PRIVATE_RESPONSE"}'
+            no_ip = agent.call('network.front_proxy.test', config)
+            assert not no_ip['ok'] and no_ip['proxy_ok'] and no_ip['error_code'] == 'noIp'
+            assert 'CHECKER_PRIVATE_RESPONSE' not in json.dumps(no_ip)
+            a.check_body = b'x' * (64 * 1024 + 1)
+            oversized = agent.call('network.front_proxy.test', config)
+            assert oversized['proxy_ok'] and oversized['error_code'] == 'responseTooLarge'
+            a.check_body = None
+            a.check_delay = 8
+            start = time.monotonic()
+            timed_out = agent.call('network.front_proxy.test', config)
+            assert not timed_out['ok'] and timed_out['error_code'] == 'timedOut'
+            assert time.monotonic() - start < 6.5, 'The entire front-hop test has one deadline'
+            a.check_delay = 0
+            assert agent.call('network.front_proxy.get') == before_test, 'Testing must not save the draft'
+            assert agent.call('network.front_proxy.test', config)['ok']
+            wrong_front = agent.call('network.front_proxy.test', {**config, 'password': 'wrong-front-password'})
+            assert not wrong_front['ok'] and not wrong_front['proxy_ok'], 'A local relay error is not a checker response'
+            assert wrong_front['error_code'] == 'authenticationFailed'
+            assert 'checker_status' not in wrong_front, 'Only a real checker reply has a checker HTTP status'
+            print('PASS checker 429/403/502, missing IP, 64KiB limit and 6-second deadline; read-only and recoverable')
             exit_url = f"http://exit-user:exit-password@{exit_name}"
             checked = agent.call("proxies.check", {"url": exit_url})
             assert checked["ok"] and checked["ip"] == "203.0.113.42"

@@ -189,6 +189,7 @@ fn main() {
             commands::save_proxy,
             commands::check_proxy,
             commands::front_proxy_settings,
+            commands::system_front_proxy,
             commands::save_front_proxy_settings,
             commands::test_front_proxy,
             commands::diagnose_proxy,
