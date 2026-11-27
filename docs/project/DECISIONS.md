@@ -416,3 +416,19 @@ FURY_HOME. Final install preserved every prior table and OS proxy value.
 
 The synchronizer's 90 obsolete legacy translations and old current/global banner
 were replaced in-place. Current selected-page status remains the sole interface.
+
+### PM06.1 — Bounded local HTTP API ingress
+
+The opt-in loopback HTTP server previously spawned one handler per accepted
+connection and had no deadline while reading request headers/body. A stalled
+local client could retain a task indefinitely and concurrent connections had
+no application-level cap. Red loopback tests observed no over-capacity response
+within 500 ms and no slow-request response within 4 seconds.
+
+The API now holds one of 32 permits through each handler's dispatch, returns a
+structured 503 `busy` when full, and returns 408 `request_timeout` if headers/body
+do not arrive within 3 seconds. The deadline ends before route dispatch so a
+valid profile start is never cancelled by the read timeout. Routes, token format,
+authorization, database schema and installed user data are unchanged. The API v1
+contract is recorded in `PRODUCT_MATURITY.md` §19; scoped-token/CRUD/pagination/
+idempotency implementation and installation acceptance remain open.

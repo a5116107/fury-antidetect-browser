@@ -269,7 +269,7 @@ PM05.1–PM05.5 均已验证，原 PM05（收藏、视图、显示列、批量�
 
 ### 全局剩余执行顺序
 
-PM03.3 本地提取闭环与 PM09 同步器均已验证；PM03.4 随来源快照合同推进、PM03.5 持续跟随系统，PM04 体检与历史和 PM06 本地 API 为后续独立任务。PM07–PM08 自动化、PM10 多版本、PM11 Linux、PM12 Firefox/设备、PM13 团队、PM14 签名/产品内备份恢复仍按原依赖验收。证书、真实 Linux/设备和 IdP 需要对应资源，不以源码编译销项。
+PM03.3 本地提取闭环与 PM09 同步器均已验证；PM03.4 的池内分配规则待确认，期间保留既有手工共享绑定；PM03.5 持续跟随系统、PM04 体检与历史继续按原验收。PM06.1 本地 API 传输边界已完成源码切片，PM06.2 v1 接口合同见 §19；scoped-token/CRUD/分页/幂等/设置入口仍待实现和安装验收。PM07–PM08 自动化、PM10 多版本、PM11 Linux、PM12 Firefox/设备、PM13 团队、PM14 签名/产品内备份恢复仍按原依赖验收。证书、真实 Linux/设备和 IdP 需要对应资源，不以源码编译销项。
 
 ## 16. PM03.3 当前实施：显式 API 提取与安全导入
 
@@ -341,3 +341,30 @@ PM09 原验收全项通过。本轮改动原位替换同步旧生命周期、状
 `dist-win/mirror-installed-final.log`、
 `mirror-{before,installed}.json`、`mirror-minimum-{dark,light}.png`。
 项目决策见 `docs/project/DECISIONS.md` 的 PM09 条目；全局其它原任务等待/验收继续按原总数保留。
+
+## 18. PM06.1 本地 HTTP API 传输边界（2026-11-28）
+
+在不扩展路由、不改 Token 格式/作用域、不改数据库的范围内，收口现有 loopback API 的连接资源：同时处理最多 32 个连接，超量返回结构化 `503 busy`；请求头与 body 必须在 3 秒内到齐，超时返回 `408 request_timeout` 并释放连接槽。该时限只包裹 HTTP 请求读取，不包裹路由 dispatch/环境启动，避免慢启动被取消。原有 API opt-in、仅绑定 `127.0.0.1`、Bearer、Origin 与 Host 检查保持不变。
+
+- 红测：超过原有无界 handler 数量后，超量连接 500ms 内没有响应；不发送请求数据的连接 4 秒后仍占用 handler。修复后相同边界返回 503/408；并发槽释放回归通过。
+- `cargo test -q -p fury-agent`：332 tests，330 passed、0 failed、2 ignored；本地 API 传输用例均通过。
+- `cargo check --release -p fury-agent`：验证 release cfg 编译。源码/UI 未打包安装；PM06 仍为 partial，§19 已冻结 v1 合同，剩余 scoped-token/CRUD/分页/幂等/错误结构/设置入口实现与安装验收。
+- 早期失败集成试验曾留下 5 个 test-owned TEMP 夹具；后续绿色测试已改为无数据库的容量合同和等待 handler 收尾的超时合同，不再产生新夹具。删除尝试被宿主工具策略在执行前拒绝，具体路径与大小保留在 STATE，不通过移动或其它工具绕行。
+
+## 19. PM06.2 本地 API v1 合同
+
+PM06 实施保持 `/v1` 路径版本；现有六条路由维持兼容，旧 start/stop 路径只作旧客户端别名。API 默认关闭、只监听 `127.0.0.1`；不提供 LAN/公网绑定选项，不允许带 `Origin` 的浏览器请求，不加 CORS。请求必须校验 `Host` 与 Bearer；沿用 PM06.1 的 32 并发、3 秒请求读取、1 MiB body 上限。
+
+| 资源 | HTTP 合同 | 权限 scope |
+| --- | --- | --- |
+| 状态 / 画像 | `GET /v1/status`、`GET /v1/personas` | `status:read`、`personas:read` |
+| 环境 | `GET/POST /v1/profiles`、`GET/PATCH/DELETE /v1/profiles/{id}`、`POST /v1/profiles/{id}/start|stop` | `profiles:read`、`profiles:write`、`profiles:start`、`profiles:stop` |
+| 代理 | `GET/POST /v1/proxies`、`GET/PATCH/DELETE /v1/proxies/{id}`、`POST /v1/proxies/import/preview|commit`、`POST /v1/proxies/{id}/check|rotate` | `proxies:read`、`proxies:write`、`proxies:import`、`proxies:check`、`proxies:rotate` |
+| 凭据 | 列表默认永不返回密码/认证 URI；单一凭据读取为独立 endpoint | `proxies:credentials:read`（显式勾选，默认无） |
+| Cookies / 视图 / 任务 / 内核 | 仅随其所属 PM 阶段交付后纳入 OpenAPI | `cookies:*`、`views:*`、`tasks:*`、`kernels:*`；本期不提前注册或冒称支持 |
+
+新增 Token 在“设置→本地 API”由用户创建，256-bit 随机值仅展示一次；持久化 hash、名称、scope、创建/到期/撤销时间，不存明文。新 Token 默认 90 天到期，可在创建时明确选择长期有效；撤销立即生效。Token 管理仅限本机 UI，API token 不得创建或扩大自身权限。保留现有单文件 Token 作为兼容项，在 UI 明示“旧版全权限”，只有用户明确轮换/撤销后才停用；新 Token 均为最小 scope。密钥不得进入 URL、日志、错误、OpenAPI 示例或截图。
+
+所有列表统一用 keyset `cursor` + `limit`，默认 50、最大 200，排序字段白名单、稳定 tie-breaker 为 ID；过滤参数白名单。错误使用 RFC 9457 Problem Details，加稳定 `code` 与 `request_id`，不回显 IPC 原始异常、供应商正文或凭据。所有改变数据的 POST 必须带 `Idempotency-Key`，保留 24 小时；同 key 同 payload 返回原结果，同 key 不同 payload 返回 409。PATCH/DELETE 必须带 `If-Match`；版本冲突或运行占用返回 409，缺少前置版本返回 428。批量写逐项报告成功/失败/未执行，不把局部成功伪装为整体成功。
+
+交付文档固定为 `docs/api/openapi-v1.yaml`，测试覆盖所有路由 allow/deny、Scope 交集、过期/撤销/跨 Token、Origin/Host、分页边界、body/并发上限、expected version、重复幂等键与错误脱敏。安装验收要经普通设置入口启停服务、创建并复制一次性 Token、撤销、关闭/重开回读；API 总体只有所有这些安装级使用流程通过才结项。

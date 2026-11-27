@@ -34,9 +34,14 @@
 //! port on the machines of everyone who never wanted it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
+
+const MAX_API_CONNECTIONS: usize = 32;
+const API_REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Where the token lives. Mode 0600, beside the database.
 pub fn token_path() -> std::path::PathBuf {
@@ -68,6 +73,7 @@ pub fn token() -> anyhow::Result<String> {
 pub async fn serve(agent: Arc<crate::ipc::Agent>, port: u16) -> anyhow::Result<()> {
     let token = token()?;
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+    let connections = Arc::new(Semaphore::new(MAX_API_CONNECTIONS));
     tracing::info!(
         port,
         token = %token_path().display(),
@@ -75,14 +81,39 @@ pub async fn serve(agent: Arc<crate::ipc::Agent>, port: u16) -> anyhow::Result<(
     );
 
     loop {
-        let (stream, _) = listener.accept().await?;
+        let (mut stream, _) = listener.accept().await?;
+        let Some(permit) = acquire_connection(&mut stream, &connections).await? else {
+            continue;
+        };
         let agent = Arc::clone(&agent);
         let token = token.clone();
         tokio::spawn(async move {
+            let _permit = permit;
             if let Err(e) = handle(stream, agent, token).await {
                 tracing::debug!(error = %e, "api connection ended");
             }
         });
+    }
+}
+
+async fn acquire_connection(
+    stream: &mut TcpStream,
+    connections: &Arc<Semaphore>,
+) -> anyhow::Result<Option<tokio::sync::OwnedSemaphorePermit>> {
+    match Arc::clone(connections).try_acquire_owned() {
+        Ok(permit) => Ok(Some(permit)),
+        Err(_) => {
+            let _ = respond(
+                stream,
+                503,
+                &serde_json::json!({
+                    "error": "busy",
+                    "message": "The local API is handling its maximum number of requests. Retry shortly.",
+                }),
+            )
+            .await;
+            Ok(None)
+        }
     }
 }
 
@@ -100,7 +131,22 @@ async fn handle(
     agent: Arc<crate::ipc::Agent>,
     token: String,
 ) -> anyhow::Result<()> {
-    let Some(req) = read_request(&mut stream).await? else {
+    let request = tokio::time::timeout(API_REQUEST_READ_TIMEOUT, read_request(&mut stream)).await;
+    let request = match request {
+        Ok(request) => request?,
+        Err(_) => {
+            return respond(
+                &mut stream,
+                408,
+                &serde_json::json!({
+                    "error": "request_timeout",
+                    "message": "The request headers and body must arrive within three seconds.",
+                }),
+            )
+            .await;
+        }
+    };
+    let Some(req) = request else {
         return Ok(());
     };
 
@@ -186,7 +232,14 @@ async fn handle(
     };
 
     match agent.dispatch_public(method, params).await {
-        Ok(value) => respond(&mut stream, 200, &serde_json::json!({ "ok": true, "data": value })).await,
+        Ok(value) => {
+            respond(
+                &mut stream,
+                200,
+                &serde_json::json!({ "ok": true, "data": value }),
+            )
+            .await
+        }
         Err(e) => {
             respond(
                 &mut stream,
@@ -274,6 +327,8 @@ async fn respond(
             401 => "Unauthorized",
             403 => "Forbidden",
             404 => "Not Found",
+            408 => "Request Timeout",
+            503 => "Service Unavailable",
             _ => "Bad Request",
         },
         body.len()
@@ -298,6 +353,48 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsString;
+    use tokio::io::AsyncReadExt;
+
+    struct TestHome {
+        _directory: crate::tmp::TempDir,
+        previous_home: Option<OsString>,
+        previous_core: Option<OsString>,
+    }
+
+    impl TestHome {
+        fn new(tag: &str) -> Self {
+            let directory = crate::tmp::TempDir::new(tag);
+            let previous_home = std::env::var_os("FURY_HOME");
+            let previous_core = std::env::var_os("FURY_CORE");
+            // SAFETY: each test holds crate::ENV for the lifetime of this value.
+            unsafe {
+                std::env::set_var("FURY_HOME", &*directory);
+                std::env::remove_var("FURY_CORE");
+            }
+            Self {
+                _directory: directory,
+                previous_home,
+                previous_core,
+            }
+        }
+    }
+
+    impl Drop for TestHome {
+        fn drop(&mut self) {
+            // SAFETY: the test still holds crate::ENV while this guard drops.
+            unsafe {
+                match self.previous_home.take() {
+                    Some(value) => std::env::set_var("FURY_HOME", value),
+                    None => std::env::remove_var("FURY_HOME"),
+                }
+                match self.previous_core.take() {
+                    Some(value) => std::env::set_var("FURY_CORE", value),
+                    None => std::env::remove_var("FURY_CORE"),
+                }
+            }
+        }
+    }
 
     #[test]
     fn tokens_compare_without_leaking_where_they_differ() {
@@ -320,5 +417,56 @@ mod tests {
         assert!(ok("127.0.0.1"));
         assert!(!ok("api.attacker.example:35000"));
         assert!(!ok("fury.local:35000"));
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn saturated_api_connections_receive_busy_without_stealing_a_slot() {
+        let slots = Arc::new(Semaphore::new(1));
+        let held = Arc::clone(&slots).try_acquire_owned().unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (mut server, _) = listener.accept().await.unwrap();
+
+        assert!(acquire_connection(&mut server, &slots)
+            .await
+            .unwrap()
+            .is_none());
+        drop(server);
+        let mut client = client;
+        let mut response = Vec::new();
+        client.read_to_end(&mut response).await.unwrap();
+        assert!(response.starts_with(b"HTTP/1.1 503 Service Unavailable"));
+        assert_eq!(slots.available_permits(), 0);
+        drop(held);
+        assert_eq!(slots.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn local_api_closes_a_slow_request_with_a_timeout_response() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-api-timeout");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let client = TcpStream::connect(address).await.unwrap();
+        let (server_stream, _) = listener.accept().await.unwrap();
+        let request = tokio::spawn(handle(server_stream, agent, "test-token".into()));
+        let mut response = Vec::new();
+        let completed = tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            client.into_split().0.read_to_end(&mut response),
+        )
+        .await;
+        assert!(
+            completed.is_ok(),
+            "a stalled client must not retain the request handler"
+        );
+        assert!(response.starts_with(b"HTTP/1.1 408 Request Timeout"));
+        request.abort();
+        let _ = request.await;
     }
 }
