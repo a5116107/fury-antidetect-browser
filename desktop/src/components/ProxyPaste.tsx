@@ -16,7 +16,7 @@ export function ProxyPaste({ onClose, onSaved }: { onClose: () => void; onSaved:
   const [text, setText] = useState("");
   const [prefix, setPrefix] = useState("");
   const [protocol, setProtocol] = useState<ImportProtocol>("auto");
-  const [checker, setChecker] = useState("https://ipapi.co/json/");
+  const [checker, setChecker] = useState("quick");
   const [custom, setCustom] = useState("");
   const checkerUrl = checker === "custom" ? custom.trim() : checker;
   const [rows, setRows] = useState<ProxyImportRow[]>([]);
@@ -50,7 +50,14 @@ export function ProxyPaste({ onClose, onSaved }: { onClose: () => void; onSaved:
   const valid = rows.filter(r => r.status === "valid" && !handled.has(r.line));
   const toggle = (line: number) => setSelected(s => { const next = new Set(s); next.has(line) ? next.delete(line) : next.add(line); return next; });
   const why = (r: { code?: string; error?: string }) => r.code && `pp.why.${r.code}` in dict ? t(`pp.why.${r.code}` as never) : r.error;
-  const checkError = (r: ProxyImportCheck) => say({ code: r.error_code ? `pxc.${r.error_code}` : null, message: r.error, vars: { why: r.error_detail ?? "" } });
+  const checkError = (r: ProxyImportCheck) => {
+    if (r.proxy_ok) return t(r.checker_status === 429 ? "bi.checkerLimited" : "bi.checkerFailed", { status: r.checker_status ?? "—" });
+    if (r.error_code === "socksAuth" || r.error_code === "socksNoLogin") return t("bi.authFailed");
+    if (r.error_code === "frontProxy") return t("bi.frontFailed");
+    if (r.error_code === "protocol" || r.error_code === "notTls") return t("bi.protocolFailed");
+    if (r.error_code === "timeout") return t("bi.timeout");
+    return r.error_code ? t("bi.routeFailed") : r.error;
+  };
   const startChecks = async (list: ProxyImportRow[]) => {
     if (busy || !list.length) return;
     const abort = new AbortController(); controller.current = abort;
@@ -93,13 +100,14 @@ export function ProxyPaste({ onClose, onSaved }: { onClose: () => void; onSaved:
           </select>
           <label htmlFor="bi-checker">{t("bi.checker")}</label>
           <select id="bi-checker" value={checker} disabled={busy} onChange={e => setChecker(e.target.value)}>
-            <option value="https://ipapi.co/json/">ipapi.co</option><option value="https://api.ipify.org?format=json">ipify (IP)</option>
+            <option value="quick">{t("bi.quick")}</option><option value="https://ipapi.co/json/">ipapi.co</option><option value="https://api.ipify.org?format=json">ipify (IP)</option>
             <option value="">ipinfo.io ({t("bi.default")})</option><option value="custom">{t("bi.custom")}</option>
           </select>
         </div>
         {checker === "custom" && <div className="field"><label htmlFor="bi-custom">{t("bi.customUrl")}</label><input id="bi-custom" type="url" value={custom} disabled={busy} onChange={e => setCustom(e.target.value)} placeholder="https://HOST/json" /></div>}
         <div className="field"><label htmlFor="pp-prefix">{t("pp.prefix")}</label><input id="pp-prefix" value={prefix} maxLength={80} disabled={busy} onChange={e => setPrefix(e.target.value)} placeholder={t("pp.prefixPlaceholder")} /></div>
         <p className="hint">{t("bi.route")}</p>
+        <p className="hint">{t("bi.quickHint")}</p>
         <div className="row proxyImportControls">
           <h3>{t("bi.preview")}</h3>
           <span className="muted small" role="status">{parsing ? t("bi.parsing") : t("bi.selected", { selected: selected.size, valid: valid.length, bad: rows.filter(r => r.status === "error").length })}</span>
@@ -109,6 +117,11 @@ export function ProxyPaste({ onClose, onSaved }: { onClose: () => void; onSaved:
             <button disabled={saving || parsing || !valid.length} onClick={() => void startChecks(valid)}>{t("bi.checkAll")}</button>
           </>}
         </div>
+        {!progress && checks.size > 0 && <p className="muted small" role="status">{t("bi.checkSummary", {
+          ok: [...checks.values()].filter(c => c.result?.ok).length,
+          limited: [...checks.values()].filter(c => c.result?.proxy_ok && !c.result.ok).length,
+          bad: [...checks.values()].filter(c => c.error || c.result && !c.result.ok && !c.result.proxy_ok).length,
+        })}</p>}
         {rows.length ? <div className="proxyImportPreview"><table className="grid">
           <thead><tr><th><input type="checkbox" aria-label={t("bi.selectAll")} disabled={busy || !valid.length} checked={valid.length > 0 && valid.every(r => selected.has(r.line))} onChange={e => setSelected(new Set(e.target.checked ? valid.map(r => r.line) : []))} /></th>
             <th>{t("pp.line")}</th><th>{t("px.type")}</th><th>{t("pp.address")}</th><th>{t("bi.credentials")}</th><th>{t("bi.result")}</th></tr></thead>
@@ -123,8 +136,8 @@ export function ProxyPaste({ onClose, onSaved }: { onClose: () => void; onSaved:
               <td className="muted small">{r.has_auth ? t("bi.authFound") : t("bi.noAuth")}</td>
               <td><div className={importedLines.has(r.line) ? "ok" : "muted small"}>{importedLines.has(r.line) ? t("bi.saved") : duplicate || r.status === "duplicate" ? t("bi.duplicate") : r.status === "header" ? t("bi.header") : r.status === "valid" ? t("bi.valid") : why(r)}</div>
                 {rejected && <div className="warn">{why(rejected)}</div>}
-                {check?.pending ? <div role="status">{t("px.checking")}</div> : result?.ok ? <div className="ok">{[result.ip, result.country, result.city, result.timezone].filter(Boolean).join(" · ")}<div>{t("px.checkOk", { ms: result.ms ?? 0 })}</div></div>
-                  : result || check?.error ? <div className="warn">{check?.error ?? checkError(result!)}{result?.suggested_kind && <div>{t("px.kindSniffed", { kind: result.suggested_kind })}</div>}</div> : <div className="muted small">{t("bi.idle")}</div>}
+                {check?.pending ? <div role="status">{t("px.checking")}</div> : result?.ok ? <div className="ok">{[result.ip, result.country, result.region, result.city, result.timezone].filter(Boolean).join(" · ")}<div>{t("px.checkOk", { ms: result.network_ms ?? result.ms ?? 0 })}</div><div className="muted small">{result.geo_source === "local" ? t("bi.localGeo") : result.city || result.country ? t("bi.remoteGeo") : t("bi.geoMissing")}</div></div>
+                  : result || check?.error ? <div className="warn" title={result?.error_detail ?? result?.error}>{check?.error ?? checkError(result!)}{result?.suggested_kind && <div>{t("bi.protocolSuggestion", { kind: result.suggested_kind })}</div>}</div> : <div className="muted small">{t("bi.idle")}</div>}
               </td>
             </tr>;
           })}</tbody>

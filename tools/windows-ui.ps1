@@ -15,11 +15,18 @@ public static class FuryUiWindow {
 '@
 $process = Get-Process -Id $FuryProcessId
 $deadline = [DateTime]::UtcNow.AddSeconds(20)
-while (!$process.HasExited -and !$process.MainWindowHandle -and [DateTime]::UtcNow -lt $deadline) {
-    Start-Sleep -Milliseconds 200; $process.Refresh()
+$handle = [IntPtr]::Zero
+while ([DateTime]::UtcNow -lt $deadline) {
+    $process.Refresh()
+    if ($process.HasExited) { throw 'Fury exited before creating a window' }
+    $handle = $process.MainWindowHandle
+    # IntPtr.Zero is a value-type object and is truthy in PowerShell.
+    # Boolean negation skipped the startup wait and lost the draft restore.
+    if ($handle -ne [IntPtr]::Zero) { break }
+    Start-Sleep -Milliseconds 200
 }
-if (!$process.MainWindowHandle) { throw 'Fury window did not open' }
-$window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+if ($handle -eq [IntPtr]::Zero) { throw 'Fury window did not open' }
+$window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
 $scope = [System.Windows.Automation.TreeScope]::Descendants
 
 function Find-Control([string]$Property, [string]$Value, [string]$Type = '') {

@@ -210,46 +210,6 @@ pub async fn run(url: &str, checker_url: Option<&str>, front: Option<Upstream>) 
     Report { ok: true, steps, exit, notes }
 }
 
-/// Which protocol this address actually speaks, when the one it was given does
-/// not.
-///
-/// A proxy line as providers hand it out — `host:port:user:pass` — says nothing
-/// about whether the far end is SOCKS5 or HTTP, so the form has to default to
-/// one of them and is wrong about half the time. Being wrong is cheap to
-/// recover from and expensive to diagnose: the failure is silence, and silence
-/// is what a firewall, a dead provider and an exhausted plan all look like.
-///
-/// So when a check fails, try the other family before reporting it. One dial,
-/// no request, and only on a failure that already cost the operator fifteen
-/// seconds.
-///
-/// An `https://` address is tried as plain `http://` first. Since 0.5.7 it
-/// means TLS to the proxy (issue 37), and many proxies sold as "HTTPS" are
-/// plain HTTP with CONNECT: until then they worked only because `https://` was
-/// dialled as `http://`, and the button is how such a saved proxy gets fixed.
-pub async fn speaks_instead(url: &str, checker_url: Option<&str>, front: Option<Upstream>) -> Option<&'static str> {
-    let (scheme, rest) = url.split_once("://")?;
-    let candidates: &[&'static str] = match scheme {
-        "socks5" | "socks5h" => &["http"],
-        "http" => &["socks5"],
-        "https" => &["http", "socks5"],
-        _ => return None,
-    };
-    let (target, target_port) = checker_target(checker_url);
-
-    for &candidate in candidates {
-        let Ok(upstream) = crate::parse_upstream(&format!("{candidate}://{rest}")).and_then(|u| u.with_front(front.clone())) else { continue };
-        if let Ok(Ok(_)) =
-            tokio::time::timeout(Duration::from_secs(20), Relay::new(upstream).dial(&target, target_port)).await
-        {
-            return Some(candidate);
-        }
-        // Anything else means the guess is no better than what was tried. Say
-        // nothing rather than send somebody round a second wrong dropdown.
-    }
-    None
-}
-
 fn describe(u: &Upstream) -> String {
     match u {
         Upstream::Chained { front, exit } => format!("front: {} → exit: {}", describe(front), describe(exit)),
@@ -270,11 +230,7 @@ fn host_port(u: &Upstream) -> Option<(&str, u16)> {
 }
 
 fn checker_endpoint(checker_url: Option<&str>) -> String {
-    checker_url
-        .map(str::to_string)
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| std::env::var("FURY_IP_CHECK").ok())
-        .unwrap_or_else(|| "https://ipinfo.io/json".to_string())
+    crate::geoip::checker(checker_url).endpoint
 }
 
 fn checker_target(checker_url: Option<&str>) -> (String, u16) {

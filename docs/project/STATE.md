@@ -1,30 +1,42 @@
 # Project state
 
 <!-- resume:start -->
-Task: BI — user requested automatic mixed-format proxy import, preview and checks.
-Source: main ec99120; original worktree clean. Existing FP implementation retained.
+Task: CP — user reports slow proxy checks, 429 errors and poor location results.
+Source: main 96a3835; only inherited untracked WidevineCdm/ (cleanup blocked).
 Plan: [PROXY_IMPORT.md](PROXY_IMPORT.md); FP plan [PROXY_CHAIN.md](PROXY_CHAIN.md).
-BI1 verified: mixed formats, CSV/escaped credentials/IPv6/rotation, limits and
-redaction; final 16 parser tests pass (2 original red regressions now green).
-BI2/BI3 verified on final installed agent + desktop in isolated local fixtures:
-offline preview, HTTP/SOCKS5/mixed auto detection through front, selected import,
-encryption/duplicates/session identity, 429 handling, no-direct fallback and
-native paste/check/save/readback, accessible labels/focus/minimum width.
-Evidence: tools/verify-proxy-import.py; dist-win/proxy-import-ui.png.
-Full-suite baseline: agent 302 pass/2 ignored, shared 132 pass, desktop 43 pass;
-final CSV hardening checked by focused parser tests and installed runtime/UI.
-Latest TypeScript/Vite + NSIS build pass; Node queue/form checks 5 pass.
-BI4 delivered locally: installer exit 0, binary identity verified. Installed
-agent SHA256 51c6382f…ff9befa. Real-data fingerprint unchanged: 0 profiles, 1 proxy.
-Saved front HTTP 127.0.0.1:10808 unchanged; v2rayN unchanged. Fury running with
-empty automatic-import dialog open. Rollback: dist-win/rollback-front-proxy.
-Delivery: source/docs/tests included in the local commit with this checkpoint;
-official origin is never a push target. No extra worktree or new dependencies.
-Next: operator imports/checks real provider records; no screenshot secrets used.
-Pending: host-rejected scratch cleanup below; team/provider live acceptance.
+CP1 baseline: auto/ipapi 1782 ms -> 429; SOCKS5/ipify 2865 ms -> IP/no city.
+Causes: custom URL disabled MMDB; repeated sniffs and diagnostic redials.
+CP2 verified: original-request errors; 60s per-front/gateway protocol hints,
+no IP/auth cache. Ten-row fixture opens 10 tunnels (old 30); auth failure one.
+CP3 verified: quick IP + bundled DB-IP geo for custom/default channels;
+short statuses, separate proxy_ok/checker_status. Geo aliases/429 reason fixed.
+Live debug checks of active rows 1/2 succeeded in 2239/2011 ms, SOCKS5, SG,
+Ulu Bedok, Asia/Singapore, source local; second reused the protocol hint.
+CP4 local delivered: NSIS/install exit 0, installed identity verified, native
+success/compact-429/checker-switch/save/readback and narrow/focus checks pass.
+Agent 304 pass/2 ignored; 11 focused GeoIP and cache/queue regressions pass.
+Installed agent SHA256 961a7286…c8f3c95f; no changes to v2rayN or stored records.
+Installed data: 0 profiles, 1 proxy; front HTTP 127.0.0.1:10808; v2rayN unchanged.
+Draft incident: the volatile 10-row draft was lost after fixture failure and
+IntPtr.Zero startup-wait bug. Helper fixed; saved 1 proxy preserved. User informed
+and asked to repaste into ready quick-mode window; 10-row live timing pending.
+Delivery: owned code/tests/docs included in the local commit with this checkpoint.
+Next: await operator's repaste for full live batch; no automatic import/rotation.
+Official origin is never a push target. No new worktree/dependencies planned.
+Pending: inherited host-rejected cleanup below; team live acceptance.
 <!-- resume:end -->
 
 ## Acceptance
+- CP1: verified — old boolean-429 reason regression failed, now passes; old
+  ten-row fixture needed 30 tunnels, new path needs 10 with distinct sessions.
+- CP2: verified — single-flight route-bound 60-second protocol hints; no cached
+  IP/auth, actual error observation, no diagnostic redial; hanging checker
+  returns in 6.01 s; no-fallback and real Chromium regressions pass.
+- CP3: verified — live first two rows both returned SG/city/zone in 2239/2011 ms;
+  local DB-IP source and compact connected-but-limited state tested natively.
+- CP4: partial — source/build/installed app and unchanged saved data verified;
+  live original ten-row timing awaits operator repaste after draft loss. Native
+  startup helper corrected and fresh window opening proved. User notified.
 - BI1: verified — shared parsing regressions and limits, 16 focused parser tests.
 - BI2: verified locally — offline/redacted preview, chained protocol detection,
   selected import, duplicate/session identity, encryption and failure fixtures.

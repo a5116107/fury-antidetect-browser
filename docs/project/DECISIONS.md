@@ -124,3 +124,56 @@ rerun after this test-only correction passed 43 tests with zero failures. A fina
 parser hardening also recognizes quoted CSV password characters (@, colon and
 URI-like strings) before interpreting credential bytes as an address; all 16
 parser tests pass with these cases added, without weakening existing assertions.
+
+## 2026-11-27 — Proxy check latency and location correction
+
+The user's next screenshots showed repeated HTTP 429 responses, a boolean
+`true` instead of a reason, and inconsistent HTTP/SOCKS guesses within one
+gateway. Read-only measurements of the active first row: auto/ipapi took 1782 ms
+and returned noIp/429; explicit SOCKS5/ipify took 2865 ms and returned an IP but no
+city/zone. The installed 127 MB DB-IP file was present; an explicit HTTP checker
+disabled it in the old resolver. The old ten-row local fixture opened 30 front
+tunnels because each check repeated unauthenticated protocol sniffing.
+
+Checks now share one actual-request path: SOCKS5-first authenticated automatic
+selection with a 60-second bounded single-flight hint per gateway and front
+configuration; never an exit-IP or credential cache. The relay records the
+original request's status, replacing diagnostic redials and serial alternate
+checks. Explicit protocols do not change; front/auth/checker failures never
+trigger direct fallback or a hidden checker switch. Network budget is six
+seconds per attempt and fifteen total per row. Errors/bodies stay bounded and
+credentials redacted. The removed `check_failure` / `speaks_instead` paths and
+stale call-site references were checked absent.
+
+The visible quick option uses ipify for the IP and local DB-IP City Lite for
+country/region/city/timezone. Explicit remote checker selections also get the
+installed database when available; explicit MMDB-path failures retain their
+required-file semantics. No commercial IP2Location branding or invented fields
+are used. Two real active rows passed in 2239/2011 ms, both SOCKS5, SG, Ulu Bedok,
+Asia/Singapore, source local; the second reused only the protocol hint. These
+two timings are not a ten-row throughput measurement and cannot establish a
+speed advantage over a different vendor's service. The original 429 was an
+endpoint quota error, not a slower successful response.
+
+Evidence: full agent suite 304 pass, two existing ignored; focused GeoIP suite
+11 pass; route/TTL/single-flight cache regression; five Node queue/form groups;
+TypeScript/Vite, native cargo check and Windows NSIS build. Final installed
+fixtures pass with ten distinct-session rows opening ten tunnels, rejected auth
+opening one tunnel, a connected hanging checker returning in 6.01 s, no direct
+fallback, and native success/compact localized HTTP 429/checker-switch/import/
+readback/accessibility/minimum-width checks. The installed agent matches SHA256
+961a7286c04362cdf7eee3b258d397b32bb90a13a6fd3f0f9e56a0a8c8f3c95f;
+desktop differs only at the established Tauri installer-channel marker. The
+pre/post stored-data fingerprint matches (0 profiles, 1 proxy and enabled front).
+Previous custom binaries and a SQLite backup are in `dist-win/rollback-proxy-import`.
+
+The upgrade workflow failed to restore the unsaved ten-row draft. The native
+checker-switch test first dereferenced a transient missing button; its polling
+now tolerates the reparse render. Then the restoration helper treated
+IntPtr.Zero as a boolean (a truthy value-type object), skipped the window-startup
+wait and called FromHandle(0). The command process exited and its volatile draft
+was lost. The helper now compares IntPtr.Zero explicitly and successfully opens
+the newly started window. This does not recover that draft: the user was told
+plainly and asked to repaste into the ready quick-mode importer, without sending
+credentials to chat. Stored data is preserved. Full original ten-row live timing
+remains pending; no credential-bearing draft was written to a file or log.

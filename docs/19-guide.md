@@ -137,10 +137,22 @@ or changing existing saved protocols. Passwords and rotation links remain in the
 existing encrypted vault. HTTP/HTTPS/SOCKS5 are the supported TCP exit types;
 parsing does not add an SSH or SOCKS4 tunnel.
 
-Select the IP checker explicitly (ipapi, IP-only ipify, default ipinfo, or a
-custom HTTP(S) endpoint). Results show available IP/country/city/timezone and
-latency; IP-only checkers may omit location. HTTP 429 is a checker quota error,
-not proof of a dead proxy. Both the preview and saved inventory check at most
+The new default **Fast: IP + local city database** requests only the exit IP
+through the actual proxy, then uses the installed DB-IP City Lite database for
+country, region, city and timezone. Its source is labelled; it is not the
+commercial IP2Location service and individual city assignments may differ.
+You can still explicitly choose ipapi, ipify, default ipinfo or a custom HTTP(S)
+checker. An explicit channel is never silently switched, and custom HTTP
+checkers can also use the installed city database. If that database is absent,
+missing location fields stay absent rather than invented. HTTP 429 appears as
+**Proxy connected · IP checker rate-limited**, not a dead-proxy verdict.
+
+Automatic checks use real authenticated requests (SOCKS5 first), not repeated
+unauthenticated guesses. Same-gateway protocol hints are single-flight, bound to
+the front route, expire after 60 seconds and never cache an exit IP, password or
+session identity. Authentication/front/checker failures are reported from the
+original request without diagnostic redials. A row has a 15-second total network
+deadline; an individual attempt is bounded to six seconds. Both the preview and saved inventory check at most
 three rows concurrently, with progress and cancellation. Cancelling stops new
 checks and waits for already-started requests; checking does not save or rotate.
 

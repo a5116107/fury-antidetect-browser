@@ -3630,7 +3630,7 @@ pub async fn import_proxies(
     let rows=fury_shared::proxy_list::parse_import(&text,&protocol).map_err(|e|ApiErr::local(e.to_string()))?;
     if name_prefix.len()>80 || name_prefix.chars().any(char::is_control) {return Err(ApiErr::local("Use a name prefix of at most 80 bytes without control characters"));}
     let checker_url=checker_url.map(|s|s.trim().to_string()).filter(|s|!s.is_empty());
-    if let Some(c)=&checker_url {fury_shared::proxy_list::validate_http_url(c).map_err(|e|ApiErr::local(e.to_string()))?;}
+    if let Some(c)=&checker_url {if c!="quick" {fury_shared::proxy_list::validate_http_url(c).map_err(|e|ApiErr::local(e.to_string()))?;}}
     if selected.as_ref().is_some_and(|s|s.len()>100) || kinds.as_ref().is_some_and(|k|k.len()>100||k.values().any(|s|!matches!(s.as_str(),"http"|"https"|"socks5"))) {return Err(ApiErr::local("Invalid proxy selection or protocols"));}
     if local_for(&state, origin.as_deref()) {
         return Ok(crate::agent::call("proxies.importMany",serde_json::json!({

@@ -9,6 +9,7 @@ No screenshot/provider credentials, external checker, or real Fury database.
 import argparse
 import base64
 import contextlib
+import concurrent.futures
 import http.server
 import json
 import os
@@ -19,7 +20,9 @@ import socket
 import socketserver
 import sqlite3
 import subprocess
+import sys
 import tempfile
+import time
 
 helpers = runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
 Server, serve, Agent = (helpers[k] for k in ('Server', 'serve', 'Agent'))
@@ -52,7 +55,7 @@ def exit_proxy(protocols, routes):
                     assert recv_exact(s, 1) == b'\x01'
                     user = recv_exact(s, recv_exact(s, 1)[0]).decode()
                     password = recv_exact(s, recv_exact(s, 1)[0]).decode()
-                    good = user in {'fixture-user', 'fixture-user2', 'ui-user'} and password == 'fixture-password'
+                    good = (user in {'fixture-user', 'fixture-user2', 'ui-user'} or user.startswith('fixture-session-')) and password == 'fixture-password'
                     s.sendall(bytes([1, 0 if good else 1]))
                     if not good:
                         return
@@ -85,7 +88,7 @@ def exit_proxy(protocols, routes):
                 self.server.targets.append(target)
                 with socket.create_connection(routes[target], timeout=3) as remote:
                     while True:
-                        ready, _, _ = select.select([s, remote], [], [], 5)
+                        ready, _, _ = select.select([s, remote], [], [], 15)
                         if not ready:
                             return
                         for peer in ready:
@@ -103,6 +106,9 @@ def exit_proxy(protocols, routes):
 def origin():
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path.startswith('/slow'):
+                time.sleep(8)
+                return
             limited = self.path.startswith('/limited')
             data = {'error': 'Rate limit hit fixture-password'} if limited else {
                 'ip': '203.0.113.42', 'country': 'SG', 'city': 'Fixture City', 'timezone': 'Asia/Singapore'}
@@ -159,8 +165,24 @@ def run(args):
             assert not agent.call('proxies.list') and all(h in front.targets for h in hosts)
             print('PASS automatic HTTP, SOCKS5 and mixed-port detection follows the front and preserves the final exit')
 
+            before=len(front.targets)
+            started=time.perf_counter()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+                results=list(pool.map(lambda n:agent.call('proxies.checkImport',{**params,'text':lines[1].replace('fixture-user',f'fixture-session-{n}')}),range(10)))
+            elapsed=time.perf_counter()-started
+            assert all(r['ok'] and r['kind']=='socks5' for r in results)
+            connects=len(front.targets)-before
+            assert connects<=11, f'Ten same-gateway rows opened {connects} front tunnels (expected <=11)'
+            print(f'PASS ten same-gateway rows: {connects} front tunnels; {elapsed:.3f}s; per-row exit/auth not cached')
+
+            before=len(front.targets)
+            bad_auth=agent.call('proxies.checkImport',{**params,'text':lines[1].replace('fixture-password','wrong-password')})
+            assert not bad_auth['ok'] and bad_auth['error_code']=='socksAuth'
+            assert len(front.targets)-before==1, 'Authentication failure triggered a diagnostic redial'
+            print('PASS rejected authentication is reported from the original request, without a second tunnel')
+
             limited = agent.call('proxies.checkImport', {**params, 'text': lines[0], 'checker_url': 'http://check.invalid/limited'})
-            assert not limited['ok'] and limited['error_code'] == 'noIp' and '429' in limited['error_detail']
+            assert not limited['ok'] and limited['proxy_ok'] and limited['checker_status']==429 and limited['error_code'] == 'noIp' and '429' in limited['error_detail']
             assert 'fixture-password' not in json.dumps(limited)
             print('PASS checker HTTP 429 is not a dead-proxy verdict and echoed credentials are redacted')
 
@@ -183,6 +205,15 @@ def run(args):
             agent.call('network.front_proxy.set', config)
             print('PASS a front authentication failure contacts no exit and never falls back to direct')
 
+            before=len(front.targets)
+            started=time.perf_counter()
+            timeout=agent.call('proxies.checkImport',{**params,'text':lines[1],
+                'protocol':'socks5','checker_url':'http://check.invalid/slow'})
+            elapsed=time.perf_counter()-started
+            assert not timeout['ok'] and timeout['proxy_ok'] and timeout['error_code']=='timeout'
+            assert 5<elapsed<7.5 and len(front.targets)-before==1
+            print(f'PASS a connected but hanging checker returns within {elapsed:.2f}s without a diagnostic redial')
+
             if args.desktop:
                 fixture = home / 'ui-list.txt'
                 fixture.write_text('\n'.join([f'http://ui-user:fixture-password@{hosts[0]}',
@@ -203,8 +234,42 @@ def run(args):
             agent.stop()
 
 
+def active_benchmark(args):
+    """Explicit performance diagnosis; rows arrive via stdin, never a file/log."""
+    rows=json.load(sys.stdin)['rows'][:2]
+    user_home=Path(os.environ['APPDATA'])/'Fury'
+    user=Agent(Path('.'),Path('.'),user_home)
+    front=user.call('network.front_proxy.get')
+    assert front['enabled'] and not front['has_password'] and not front['username'], 'Benchmark expects the existing unauthenticated local front'
+    with tempfile.TemporaryDirectory(prefix='fury-proxy-check-') as root:
+        home=Path(root)
+        source=user_home/'geo/dbip-city-lite.mmdb'
+        assert source.is_file(), 'Installed city database is required for this benchmark'
+        (home/'geo').mkdir()
+        # Same-volume hard link: reuse the 127 MB database, do not copy it.
+        os.link(source,home/'geo/dbip-city-lite.mmdb')
+        agent=Agent(args.agent.resolve(),home/'missing-core.exe',home)
+        agent.env.pop('FURY_IP_CHECK',None)
+        try:
+            agent.start()
+            agent.call('network.front_proxy.set',{k:front[k] for k in ('enabled','kind','host','port')})
+            for n,line in enumerate(rows,1):
+                started=time.perf_counter()
+                result=agent.call('proxies.checkImport',{'text':line,'protocol':'auto','checker_url':'quick'})
+                print(json.dumps({'row':n,'elapsed_ms':round((time.perf_counter()-started)*1000),
+                    'ok':result.get('ok'),'has_ip':bool(result.get('ip')),'kind':result.get('kind'),
+                    'country':result.get('country'),'region':result.get('region'),'city':result.get('city'),
+                    'timezone':result.get('timezone'),'geo_source':result.get('geo_source'),
+                    'protocol_cached':result.get('protocol_cached'),'code':result.get('error_code')}))
+            assert not agent.call('proxies.list'), 'Benchmark must not save records'
+        finally:
+            agent.stop()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--agent', type=Path, required=True)
     parser.add_argument('--desktop', type=Path)
-    run(parser.parse_args())
+    parser.add_argument('--active-stdin',action='store_true',help='Diagnose up to two current UI rows from stdin without saving them')
+    args=parser.parse_args()
+    active_benchmark(args) if args.active_stdin else run(args)

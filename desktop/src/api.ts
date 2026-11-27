@@ -546,6 +546,13 @@ export interface ProxyImportResult {
   skipped: { line: number; code: string }[];
 }
 export interface ProxyCheckResult {
+    proxy_ok?: boolean;
+    checker_status?: number;
+    region?: string | null;
+    geo_source?: string;
+    geo_warning?: string;
+    network_ms?: number;
+    protocol_cached?: boolean;
     ok: boolean; error?: string; ip?: string; country?: string;
     city?: string; timezone?: string; org?: string; ms?: number;
     /** ipinfo.io's country when the IP database places the exit elsewhere:
@@ -558,7 +565,7 @@ export interface ProxyCheckResult {
     error_detail?: string | null;
     /** A protocol this address DOES answer on, when the one it was given got
      *  nothing. Present only on a failure, and only when the other family
-     *  actually worked — see agent/src/diagnose.rs `speaks_instead`. */
+     *  previously completed a real request on the same configured route. */
     suggested_kind?: string | null;
   }
 export type ProxyImportCheck = ProxyCheckResult & { kind?: string };

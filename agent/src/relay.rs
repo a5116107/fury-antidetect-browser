@@ -69,7 +69,7 @@ pub enum Upstream {
     /// 502 (issue 37). A proxy sold as "HTTPS" that is really plain HTTP with
     /// CONNECT now fails instead, with a sentence that says to address it as
     /// `http://` (`tls_to_proxy`), and the proxy check offers the switch
-    /// (`diagnose::speaks_instead`). Never a silent fallback to plaintext: the
+    /// from a previously authenticated request. Never silently fall back to plaintext: the
     /// operator chose an encrypted hop to the proxy, and quietly sending the
     /// password in clear would undo that choice behind their back.
     Http {
@@ -173,6 +173,31 @@ pub enum RelayError {
     Io(#[from] io::Error),
 }
 
+/// A check reads the failure from its own request, not a second connection.
+/// Contains no provider reply, endpoint URL or credential.
+#[derive(Clone, Default)]
+pub struct Observation {
+    pub connected: bool,
+    pub code: Option<&'static str>,
+    pub wrong_protocol: bool,
+}
+impl Observation {
+    fn failed(&mut self, error: &RelayError) {
+        self.wrong_protocol = matches!(error, RelayError::WrongProtocol { .. });
+        self.code = Some(match error {
+            RelayError::FrontProxy(_) => "frontProxy",
+            RelayError::AuthRejected => "socksAuth",
+            RelayError::NoLoginAccepted => "socksNoLogin",
+            RelayError::UpstreamUnreachable(_) => "unreachable",
+            RelayError::WrongProtocol { expected: "HTTPS", .. } => "notTls",
+            RelayError::WrongProtocol { .. } => "protocol",
+            RelayError::ProxyCertificate(_) => "tlsCert",
+            RelayError::ConnectRejected { .. } => "tunnel",
+            _ => "connect",
+        });
+    }
+}
+
 pub struct Relay {
     upstream: Upstream,
     front: Option<Upstream>,
@@ -186,6 +211,7 @@ pub struct Relay {
     /// Lets a check reach a checker on the operator's own network. Never set
     /// for a profile; see `is_local_target` in `handle_client`.
     allow_local: bool,
+    observation: Arc<std::sync::Mutex<Observation>>,
 }
 
 impl Relay {
@@ -199,7 +225,7 @@ impl Relay {
         let token: String = (0..16)
             .map(|_| format!("{:02x}", rand::random::<u8>()))
             .collect();
-        Self { upstream, front, blocked: Default::default(), token, port: Default::default(), allow_local: false }
+        Self { upstream, front, blocked: Default::default(), token, port: Default::default(), allow_local: false, observation: Default::default() }
     }
 
     /// For a check, not a profile: an IP checker the operator runs on their
@@ -416,6 +442,13 @@ impl Relay {
         let mut upstream = match dialled {
             Ok(s) => s,
             Err(e) => {
+                {
+                    let mut observation=self.observation.lock().unwrap_or_else(|e| e.into_inner());
+                    observation.failed(&e);
+                    if let Upstream::WireGuard(tunnel,_) = &self.upstream {
+                        observation.code=Some(if tunnel.answered(){"wgTunnel"}else{"wgSilent"});
+                    }
+                }
                 tracing::warn!(target = %host, local, error = %e, "upstream failed — refusing, not falling back");
                 let _ = client
                     .write_all(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
@@ -423,6 +456,8 @@ impl Relay {
                 return Err(e);
             }
         };
+
+        self.observation.lock().unwrap_or_else(|e| e.into_inner()).connected = true;
 
         if method == "CONNECT" {
             client
@@ -628,9 +663,13 @@ impl Upstream {
 pub struct Via {
     client: reqwest::Client,
     task: tokio::task::JoinHandle<()>,
+    observation: Arc<std::sync::Mutex<Observation>>,
 }
 
 impl Via {
+    pub fn observation(&self) -> Observation {
+        self.observation.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
     pub fn client(&self) -> &reqwest::Client {
         &self.client
     }
@@ -643,13 +682,15 @@ impl Drop for Via {
 }
 
 pub async fn via(upstream: Upstream, timeout: std::time::Duration) -> anyhow::Result<Via> {
-    let (port, task) = Relay::new(upstream).reaching_local().serve(0).await?;
+    let relay = Relay::new(upstream).reaching_local();
+    let observation = relay.observation.clone();
+    let (port, task) = relay.serve(0).await?;
     let client = reqwest::Client::builder()
         .no_proxy()
         .proxy(reqwest::Proxy::all(format!("http://127.0.0.1:{port}"))?)
         .timeout(timeout)
         .build()?;
-    Ok(Via { client, task })
+    Ok(Via { client, task, observation })
 }
 
 /// A loopback proxy address that leaves through `upstream`, for a caller that

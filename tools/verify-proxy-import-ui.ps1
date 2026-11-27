@@ -29,6 +29,17 @@ Wait-Ui { Has-Text '203.0.113.42 · SG · Fixture City · Asia/Singapore' } 'two
 Wait-Ui { (Require-Control name '导入选中（2）' Button).Current.IsEnabled } 'check queue completion'
 if (!(Has-Text 'http') -or !(Has-Text 'socks5')) { throw 'Detected protocols are missing from the preview' }
 'PASS native batch check shows automatic HTTP/SOCKS5 protocols and the final IP/location/timezone'
+Set-Value bi-custom ($Checker.Replace('/json','/limited'))
+Wait-Ui { $b=Find-Control name '检测选中（2）' Button; $b -and $b.Current.IsEnabled } 'checker error fixture preview'
+Invoke-Control '检测选中（2）'
+Wait-Ui { Has-Text '代理已连通 · IP 查询渠道限流（HTTP 429）' } 'compact checker-quota status'
+Wait-Ui { (Require-Control name '导入选中（2）' Button).Current.IsEnabled } 'quota check completion'
+'PASS native checker quota failure remains proxy-connected and uses a compact localized status'
+Set-Value bi-custom $Checker
+Wait-Ui { $b=Find-Control name '检测选中（2）' Button; $b -and $b.Current.IsEnabled } 'original checker restored'
+Invoke-Control '检测选中（2）'
+Wait-Ui { Has-Text '203.0.113.42 · SG · Fixture City · Asia/Singapore' } 'restored successful checker'
+Wait-Ui { (Require-Control name '导入选中（2）' Button).Current.IsEnabled } 'restored check completion'
 Invoke-Control '导入选中（2）'
 Wait-Ui { Has-Text '已导入 2 · 重复跳过 0 · 失败 0' } 'selected import result'
 @'

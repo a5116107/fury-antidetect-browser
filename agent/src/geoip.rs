@@ -9,6 +9,10 @@
 //! timezone and coordinates from the file. Per field the file wins when it
 //! has an answer and the checker is the fallback; `org` always comes from
 //! the checker.
+//!
+//! `quick` fetches a small exit-IP reply and uses the bundled city database.
+//! An explicitly selected HTTP checker also uses the bundled database when
+//! available; an explicit MMDB path retains its required-file semantics.
 
 /// The exit IP goes out through the proxy either way; only the geo source
 /// changes, so a path still asks here and not nowhere.
@@ -48,9 +52,15 @@ pub fn checker(field: Option<&str>) -> Checker {
         .map(str::to_string)
         .or_else(|| std::env::var("FURY_IP_CHECK").ok().filter(|s| !s.trim().is_empty()));
     match named {
+        Some(v) if v == "quick" => Checker {
+            endpoint: std::env::var("FURY_IP_CHECK").ok().filter(|s|!s.trim().is_empty())
+                .unwrap_or_else(||"https://api.ipify.org?format=json".into()),
+            db: crate::geodb::ready().map(|p|p.to_string_lossy().into_owned()), bundled: true,
+        },
         Some(v) => {
             let (endpoint, db) = split_checker(&v);
-            Checker { endpoint, db, bundled: false }
+            let explicit_db = db.is_some();
+            Checker { endpoint, db: db.or_else(||crate::geodb::ready().map(|p|p.to_string_lossy().into_owned())), bundled: !explicit_db }
         }
         None => Checker {
             endpoint: DEFAULT_ENDPOINT.to_string(),
@@ -66,6 +76,7 @@ pub struct Exit {
     pub ip: Option<String>,
     pub country: Option<String>,
     pub city: Option<String>,
+    pub region: Option<String>,
     pub timezone: Option<String>,
     /// "lat,lng", already validated.
     pub location: Option<String>,
@@ -84,22 +95,32 @@ pub struct Exit {
 /// can act on: the HTTP status, the checker's own error text, or the start
 /// of whatever it sent.
 pub fn exit_ip(status: u16, text: &str) -> Result<(serde_json::Value, String), NoIp> {
-    let body: serde_json::Value = serde_json::from_str(text).unwrap_or(serde_json::Value::Null);
+    let mut body: serde_json::Value = serde_json::from_str(text).unwrap_or(serde_json::Value::Null);
+    // Common public/custom checker field names, normalized before validation.
+    if let Some(source)=body.as_object().cloned() {
+        for (target,aliases) in [
+            ("ip",vec!["query","ip_address"]),
+            ("country",vec!["country_code","countryCode"]),
+            ("region",vec!["region_name","regionName"]),
+            ("city",vec!["city_name"]),
+        ] {
+            if !source.get(target).is_some_and(|v|v.is_string()) {
+                if let Some(value)=aliases.iter().find_map(|key|source.get(*key).filter(|v|v.is_string())) {body[target]=value.clone();}
+            }
+        }
+        if let Some(timezone)=source.get("timezone").and_then(|v|v.get("id")).and_then(|v|v.as_str()) {body["timezone"]=serde_json::json!(timezone);}
+    }
     if let Some(ip) = body.get("ip").and_then(|v| v.as_str()).map(str::trim)
         .filter(|ip| (200..300).contains(&status) && ip.parse::<std::net::IpAddr>().is_ok()) {
         let ip = ip.to_string();
         return Ok((body, ip));
     }
-    let said = body
-        .get("error")
-        .map(|e| match e {
-            serde_json::Value::String(s) => s.clone(),
-            other => ["title", "message", "detail"]
-                .iter()
-                .find_map(|k| other.get(*k).and_then(|v| v.as_str()).map(str::to_string))
-                .unwrap_or_else(|| other.to_string()),
+    let said = body.get("error").and_then(|e| match e {
+            serde_json::Value::String(s) => Some(s.clone()),
+            serde_json::Value::Object(_) => ["title", "message", "detail"].into_iter().find_map(|k|e.get(k).and_then(|v|v.as_str()).map(str::to_string)),
+            _ => None,
         })
-        .or_else(|| body.get("message").and_then(|v| v.as_str()).map(str::to_string))
+        .or_else(|| ["reason", "message", "detail"].into_iter().find_map(|k|body.get(k).and_then(|v|v.as_str()).map(str::to_string)))
         .unwrap_or_else(|| {
             let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
             let mut cut: String = flat.chars().take(80).collect();
@@ -156,6 +177,7 @@ fn merge(body: &serde_json::Value, geo: Option<anyhow::Result<Geo>>, bundled: bo
         ip: s("ip"),
         country: s("country"),
         city: s("city"),
+        region: s("region"),
         timezone: s("timezone"),
         location: valid(s("loc")),
         ..Default::default()
@@ -167,6 +189,7 @@ fn merge(body: &serde_json::Value, geo: Option<anyhow::Result<Geo>>, bundled: bo
             }
             out.country = geo.country.or(out.country);
             out.city = geo.city.or(out.city);
+            out.region = geo.region.or(out.region);
             // The zone and the position follow the database together: a
             // Mexican exit with New York's clock is what this is for.
             if geo.timezone.is_some() || geo.location.is_some() {
@@ -185,6 +208,7 @@ fn merge(body: &serde_json::Value, geo: Option<anyhow::Result<Geo>>, bundled: bo
 pub struct Geo {
     pub country: Option<String>,
     pub city: Option<String>,
+    pub region: Option<String>,
     pub timezone: Option<String>,
     pub location: Option<String>,
 }
@@ -240,6 +264,7 @@ pub fn lookup(db: &str, ip: &str) -> anyhow::Result<Geo> {
         let out = Geo {
             country: city.country.iso_code.map(str::to_string),
             city: city.city.names.english.map(str::to_string),
+            region: city.subdivisions.first().and_then(|s|s.names.english).map(str::to_string),
             // DB-IP Lite has coordinates and no zone: the zone is where
             // the coordinates are.
             timezone: city
@@ -275,11 +300,22 @@ mod exit_ip_tests {
     }
 
     #[test]
+    fn checker_field_aliases_keep_ip_and_location_separate_from_errors() {
+        let (body,ip)=exit_ip(200,r#"{"query":"203.0.113.42","countryCode":"SG","regionName":"Singapore","city":"Singapore","timezone":"Asia/Singapore"}"#).unwrap();
+        assert_eq!(ip,"203.0.113.42"); assert_eq!(body["country"],"SG"); assert_eq!(body["region"],"Singapore");
+        let (body,_)=exit_ip(200,r#"{"ip":"203.0.113.42","country_code":"SG","timezone":{"id":"Asia/Singapore"}}"#).unwrap();
+        assert_eq!(body["timezone"],"Asia/Singapore");
+    }
+
+    #[test]
     fn a_rate_limit_names_the_status_and_the_checkers_words() {
         let e = exit_ip(429, r#"{"status":429,"error":{"title":"Rate limit exceeded","message":"Upgrade"}}"#).unwrap_err();
         let e = e.to_string();
         assert!(e.contains("HTTP 429"), "{e}");
         assert!(e.contains("Rate limit exceeded"), "{e}");
+        let e=exit_ip(429,r#"{"error":true,"reason":"RateLimited","message":"Quota exhausted"}"#).unwrap_err();
+        assert!(e.short().contains("RateLimited"),"{}",e.short());
+        assert!(!e.short().contains("true"));
     }
 
     #[test]
@@ -329,6 +365,7 @@ mod tests {
         let geo = || Geo {
             country: Some("MX".into()),
             city: Some("Mexico City".into()),
+            region: None,
             timezone: Some("America/Mexico_City".into()),
             location: Some("19.4326,-99.1332".into()),
         };

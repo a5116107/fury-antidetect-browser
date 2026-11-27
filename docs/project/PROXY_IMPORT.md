@@ -58,6 +58,30 @@ explicit alternate checker without silently switching the checker or route.
 
 ## Reproducible checks
 
+### CP — slow checks and incomplete location (user screenshots)
+
+- CP1: reproduce elapsed time and handshake counts without printing credentials.
+  Baseline: first active row returned noIp/429 via ipapi in 1782 ms; an explicit
+  SOCKS5 IP-only check succeeded in 2865 ms but returned no city/timezone.
+  Source: custom HTTP checker disables the installed MMDB; auto detection
+  repeats per row; failed checks re-dial for diagnostics and alternate protocols.
+- CP2: use actual authenticated requests for automatic protocol selection;
+  single-flight, bounded short-lived protocol hints per front route + gateway,
+  never cache exit IP/identity. Capture the actual relay failure instead of
+  repeating handshakes. Bound a row's network deadline; keep custom protocols,
+  checker selections, credentials, no-write/no-rotate/no-direct invariants.
+- CP3: explicit fast mode uses a small IP response plus the installed DB-IP City
+  Lite database, even with an explicitly selected remote checker. Show proxy
+  connectivity separately from IP-check quota failures, compact localized errors,
+  source/latency/country/region/city/timezone when known. Never label DB-IP as
+  IP2Location or make up absent geography. Preserve custom checker selection.
+- CP4: tests include same-gateway ten-row counts/timing, one-hop failure without
+  diagnostic redial, invalid auth, 429 boolean+reason, local geography and cache
+  route/TTL isolation. Verify the real user's active row(s) only for this
+  requested diagnosis; no import or rotation. Build/install once the final
+  runtime/native UI checks pass, preserving the active unsaved draft in memory
+  during the restart and all stored records. Commit locally, no upstream push.
+
 ```powershell
 cargo test --locked -p fury-shared proxy_list:: -- --test-threads=1
 cargo test --locked -p fury-agent -- --test-threads=1

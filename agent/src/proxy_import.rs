@@ -40,7 +40,9 @@ impl Options {
             .filter(|s| !s.is_empty())
             .map(str::to_string);
         if let Some(c) = &checker {
-            proxy_list::validate_http_url(c)?;
+            if c != "quick" {
+                proxy_list::validate_http_url(c)?;
+            }
         }
         let selected: Option<Vec<usize>> = params
             .get("selected")
@@ -201,6 +203,263 @@ pub async fn save(store: &Store, text: &str, options: Options) -> Result<Value> 
     Ok(json!({"saved":saved,"rejected":rejected,"skipped":skipped}))
 }
 
+/// Protocol hints are per front configuration + gateway, never per exit IP.
+/// A single-flight lease avoids racing ten independent unauthenticated probes.
+#[derive(Default)]
+pub struct ProtocolCache {
+    entries: tokio::sync::Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<Hint>>>>,
+}
+#[derive(Default)]
+struct Hint {
+    kind: Option<String>,
+    updated: Option<std::time::Instant>,
+}
+impl Hint {
+    fn current(&self) -> Option<String> {
+        self.updated
+            .filter(|t| t.elapsed() < std::time::Duration::from_secs(60))
+            .and(self.kind.clone())
+    }
+}
+impl ProtocolCache {
+    async fn entry(
+        &self,
+        front: &crate::front_proxy::Config,
+        host: &str,
+        port: u16,
+    ) -> std::sync::Arc<tokio::sync::Mutex<Hint>> {
+        use sha2::{Digest, Sha256};
+        let fingerprint = Sha256::digest(serde_json::to_vec(front).unwrap_or_default());
+        let key = format!("{fingerprint:x}:{host}:{port}");
+        let mut entries = self.entries.lock().await;
+        if entries.len() >= 256 && !entries.contains_key(&key) {
+            entries.clear();
+        }
+        entries.entry(key).or_default().clone()
+    }
+}
+
+fn observed_error(obs: &crate::relay::Observation, timed_out: bool) -> Value {
+    let code = obs.code.unwrap_or(if timed_out {
+        "timeout"
+    } else if obs.connected {
+        "checker"
+    } else {
+        "connect"
+    });
+    let error = match code {
+        "frontProxy" => "The front proxy failed; no direct fallback was used",
+        "socksAuth" => "The exit proxy rejected authentication",
+        "socksNoLogin" => "The proxy does not accept the supplied authentication method",
+        "unreachable" => "The exit gateway was unreachable through the configured route",
+        "protocol" | "notTls" => "The endpoint did not speak the selected proxy protocol",
+        "tlsCert" => "The proxy TLS certificate was not trusted",
+        "tunnel" => "The proxy refused the connection to the IP checker",
+        "timeout" => "The check reached its network deadline",
+        "wgSilent" => "The WireGuard peer did not answer",
+        "wgTunnel" => "The WireGuard tunnel did not complete the checker connection",
+        "checker" => "The proxy connected but the IP checker request failed",
+        _ => "The configured proxy route did not complete the connection",
+    };
+    json!({"ok":false,"proxy_ok":obs.connected,"error_code":code,"error":error})
+}
+
+/// One actual request records its own handshake outcome. No diagnostic redial,
+/// unauthenticated preflight, cached IP or implicit checker switch.
+pub async fn check(
+    store: &Store,
+    cache: &ProtocolCache,
+    url: &str,
+    automatic: bool,
+    checker_url: Option<&str>,
+    saved_id: Option<&str>,
+) -> Result<Value> {
+    use std::time::{Duration, Instant};
+    let started = Instant::now();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let front = store.front_proxy().await?;
+    let original = crate::parse_upstream(url)?;
+    let kind = url.split_once("://").map(|(s, _)| s).unwrap_or("direct");
+    let parsed = proxy_list::parse_line(url).ok();
+    let checker = crate::geoip::checker(checker_url);
+    let endpoint = reqwest::Url::parse(&checker.endpoint)
+        .map_err(|_| anyhow::anyhow!("Invalid IP checker address"))?;
+    ensure!(
+        matches!(endpoint.scheme(), "http" | "https")
+            && endpoint.username().is_empty()
+            && endpoint.password().is_none(),
+        "Use an HTTP(S) checker without URL userinfo"
+    );
+    let entry = if let Some((host, port)) = original.host_port() {
+        Some(cache.entry(&front, host, port).await)
+    } else {
+        None
+    };
+    let mut lease = if automatic {
+        if let Some(e) = &entry {
+            Some(
+                tokio::time::timeout_at(deadline, e.clone().lock_owned())
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Protocol selection deadline reached"))?,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let cached = lease.as_ref().and_then(|h| h.current());
+    if cached.is_some() {
+        lease.take();
+    }
+    let mut order = if automatic {
+        let mut kinds = Vec::new();
+        if let Some(k) = cached.clone() {
+            kinds.push(k);
+        }
+        for k in ["socks5", "http", "https"] {
+            if !kinds.iter().any(|s| s == k) {
+                kinds.push(k.into());
+            }
+        }
+        kinds
+    } else {
+        vec![kind.to_string()]
+    };
+    let mut result = json!({"ok":false,"error_code":"timeout","error":"Check deadline reached"});
+    for candidate in order.drain(..) {
+        let upstream = if automatic {
+            let mut p = parsed.clone().ok_or_else(|| {
+                anyhow::anyhow!("Automatic detection requires an HTTP/SOCKS proxy")
+            })?;
+            p.scheme = candidate.clone();
+            front.route(crate::parse_upstream(&p.url())?)?
+        } else {
+            front.route(original.clone())?
+        };
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let budget = remaining.min(Duration::from_secs(6));
+        let via = crate::relay::via(upstream, budget).await?;
+        let network_started = Instant::now();
+        let response = tokio::time::timeout(budget, async {
+            let mut r = via
+                .client()
+                .get(&checker.endpoint)
+                .send()
+                .await
+                .map_err(|_| ())?;
+            let status = r.status().as_u16();
+            let mut body = Vec::new();
+            while let Some(chunk) = r.chunk().await.map_err(|_| ())? {
+                if body.len() + chunk.len() > 65536 {
+                    return Err(());
+                }
+                body.extend_from_slice(&chunk);
+            }
+            Ok::<_, ()>((status, String::from_utf8_lossy(&body).into_owned()))
+        })
+        .await;
+        let network_ms = network_started.elapsed().as_millis() as u64;
+        let obs = via.observation();
+        let proven =
+            obs.connected || matches!(obs.code, Some("socksAuth" | "socksNoLogin" | "tunnel"));
+        if automatic && proven {
+            if let Some(mut h) = lease.take() {
+                h.kind = Some(candidate.clone());
+                h.updated = Some(Instant::now());
+            } else if let Some(e) = &entry {
+                let mut h = e.lock().await;
+                h.kind = Some(candidate.clone());
+                h.updated = Some(Instant::now());
+            }
+        }
+        result = match response {
+            Ok(Ok((status, text))) if obs.code.is_none() => {
+                match crate::geoip::exit_ip(status, &text) {
+                    Ok((body, _)) => {
+                        let exit = crate::geoip::overlay(&body, &checker);
+                        if exit.db_error.is_some() && !checker.bundled {
+                            let mut error = json!({"ok":false,"proxy_ok":true,"ip":exit.ip,
+                                "error_code":"geoDb","error":"The explicitly selected location database did not provide a location",
+                                "kind":candidate,"ms":started.elapsed().as_millis() as u64,"network_ms":network_ms});
+                            error["geo_source"] = json!("unavailable");
+                            return Ok(error);
+                        }
+                        if let Some(id) = saved_id {
+                            let _ = store
+                                .record_exit(
+                                    id,
+                                    exit.ip.as_deref(),
+                                    exit.country.as_deref(),
+                                    exit.timezone.as_deref(),
+                                    exit.location.as_deref(),
+                                )
+                                .await;
+                        }
+                        json!({"ok":true,"proxy_ok":true,"checker_status":status,"ip":exit.ip,"country":exit.country,
+                            "region":exit.region,"city":exit.city,"timezone":exit.timezone,"org":body.get("org"),
+                            "checker_country":exit.checker_country,"geo_source":if checker.db.is_some()&&exit.db_error.is_none(){"local"}else{"checker"},
+                            "geo_warning":exit.db_error.as_ref().map(|_|"Local location data is unavailable")})
+                    }
+                    Err(why) => {
+                        json!({"ok":false,"proxy_ok":true,"checker_status":status,"error_code":"noIp","error":why.to_string(),"error_detail":why.short()})
+                    }
+                }
+            }
+            _ => observed_error(
+                &obs,
+                response.is_err() || network_ms >= budget.as_millis() as u64,
+            ),
+        };
+        result["kind"] = json!(if automatic && !proven {
+            "auto"
+        } else {
+            &candidate
+        });
+        result["network_ms"] = json!(network_ms);
+        if !automatic && obs.wrong_protocol {
+            if let Some(e) = &entry {
+                if let Ok(h) = e.try_lock() {
+                    if let Some(k) = h.current().filter(|k| k != &candidate) {
+                        result["suggested_kind"] = json!(k);
+                    }
+                }
+            }
+        }
+        // Only auto protocol mismatch/handshake silence may try another type.
+        // Never retry after auth rejection, a front failure or checker response.
+        if !automatic
+            || proven
+            || matches!(obs.code, Some("frontProxy" | "unreachable" | "tlsCert"))
+        {
+            break;
+        }
+        if !obs.wrong_protocol && result["error_code"] != "timeout" {
+            break;
+        }
+    }
+    result["ms"] = json!(started.elapsed().as_millis() as u64);
+    result["protocol_cached"] = json!(cached.is_some());
+    if let Some(p) = parsed {
+        for key in ["error", "error_detail"] {
+            if let Some(mut value) = result.get(key).and_then(Value::as_str).map(str::to_string) {
+                for secret in [p.username.as_deref(), p.password.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .filter(|s| !s.is_empty())
+                {
+                    value = value.replace(secret, "[redacted]");
+                }
+                result[key] = json!(value);
+            }
+        }
+    }
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,5 +471,31 @@ mod tests {
         assert_eq!(v["rows"][1]["status"], "duplicate");
         assert_eq!(v["rows"][2]["kind"], "socks5");
         assert_eq!(v["rows"][3]["status"], "error");
+    }
+
+    #[tokio::test]
+    async fn protocol_hints_are_singleflight_expire_and_are_bound_to_the_front() {
+        let cache = ProtocolCache::default();
+        let front = crate::front_proxy::Config::default();
+        let first = cache.entry(&front, "gateway.invalid", 1080).await;
+        let same = cache.entry(&front, "gateway.invalid", 1080).await;
+        assert!(std::sync::Arc::ptr_eq(&first, &same));
+        let mut h = first.lock().await;
+        h.kind = Some("socks5".into());
+        h.updated = Some(std::time::Instant::now());
+        assert_eq!(h.current().as_deref(), Some("socks5"));
+        h.updated = Some(std::time::Instant::now() - std::time::Duration::from_secs(61));
+        assert!(h.current().is_none());
+        drop(h);
+        let mut changed = front.clone();
+        changed.password = "another-front-credential".into();
+        assert!(!std::sync::Arc::ptr_eq(
+            &first,
+            &cache.entry(&changed, "gateway.invalid", 1080).await
+        ));
+        assert!(!std::sync::Arc::ptr_eq(
+            &first,
+            &cache.entry(&front, "other.invalid", 1080).await
+        ));
     }
 }

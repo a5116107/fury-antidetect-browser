@@ -56,7 +56,7 @@ export function Proxies({
   const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [checker, setChecker] = useState("");
+  const [checker, setChecker] = useState("quick");
   const [stopping, setStopping] = useState(false);
   const batch = useRef<AbortController | null>(null);
   const alive = useRef(true);
@@ -137,7 +137,7 @@ export function Proxies({
         <button onClick={() => setPasting(true)}>{t("bi.title")}</button>
         <label htmlFor="proxy-checker">{t("bi.checker")}</label>
         <select id="proxy-checker" value={checker} disabled={checking !== null} style={{ width: "auto" }} onChange={e => setChecker(e.target.value)}>
-          <option value="">{t("bi.default")}</option><option value="https://ipapi.co/json/">ipapi.co</option><option value="https://api.ipify.org?format=json">ipify (IP)</option>
+          <option value="quick">{t("bi.quick")}</option><option value="">{t("bi.default")}</option><option value="https://ipapi.co/json/">ipapi.co</option><option value="https://api.ipify.org?format=json">ipify (IP)</option>
         </select>
         {canCheck && rows.length > 0 && (
           <button className="ghost" disabled={checking !== null} onClick={() => void checkAll()}>
@@ -149,8 +149,8 @@ export function Proxies({
         {!checking && rows.some((p) => proxyActionFor(p)?.action === "check") && (
           <span className="muted small">
             {t("px.checkSummary", {
-              ok: rows.filter((p) => proxyActionFor(p)?.action === "check" && proxyActionFor(p)?.status === "ok").length,
-              bad: rows.filter((p) => proxyActionFor(p)?.action === "check" && proxyActionFor(p)?.status === "error").length,
+              ok: rows.filter((p) => proxyActionFor(p)?.action === "check" && (proxyActionFor(p)?.status === "ok" || proxyActionFor(p)?.proxyConnected)).length,
+              bad: rows.filter((p) => proxyActionFor(p)?.action === "check" && proxyActionFor(p)?.status === "error" && !proxyActionFor(p)?.proxyConnected).length,
             })}
           </span>
         )}
@@ -241,12 +241,14 @@ export function Proxies({
                       </>
                     )}
                     {check?.status === "pending" && check.afterRotation && <div>{t("px.checking")}</div>}
-                    {check?.status === "ok" && <div className="ok">{t("px.checkOk", { ms: check.ms ?? 0 })}<div>{[exit?.city, exit?.timezone ?? p.last_timezone].filter(Boolean).join(" · ")}</div></div>}
+                    {check?.status === "ok" && <div className="ok">{t("px.checkOk", { ms: check.ms ?? 0 })}<div>{[exit?.region, exit?.city, exit?.timezone ?? p.last_timezone].filter(Boolean).join(" · ")}</div></div>}
                     {check?.checkerCountry && <div title={t("px.serverInWhy")}>{t("px.serverIn", { country: check.checkerCountry })}</div>}
                     {check?.status === "error" && (
                       <div className="warn" title={check.error}>
-                        {check.error ?? t(check.errorCode === "noIp" ? "px.checkNoIp" : "px.checkBad")}
-                        {check.suggestedKind && <div>{t("px.kindSniffed", { kind: check.suggestedKind })} <button className="linky" onClick={() => setEditing(p)}>{t("bi.inspect")}</button></div>}
+                        {check.proxyConnected
+                          ? t(check.checkerStatus === 429 ? "bi.checkerLimited" : "bi.checkerFailed", { status: check.checkerStatus ?? "—" })
+                          : check.error ?? t(check.errorCode === "noIp" ? "px.checkNoIp" : "px.checkBad")}
+                        {check.suggestedKind && <div>{t("bi.protocolSuggestion", { kind: check.suggestedKind })} <button className="linky" onClick={() => setEditing(p)}>{t("bi.inspect")}</button></div>}
                       </div>
                     )}
                     {rotation?.status === "error" && <div className="warn" title={rotation.error}>{rotation.error ?? t("px.rotateFailed")}</div>}

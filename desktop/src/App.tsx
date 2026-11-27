@@ -662,9 +662,12 @@ export function App() {
           action: "check",
           status: result.ok ? "ok" : "error",
           exit: result.ok
-            ? { ip: result.ip, country: result.country, city: result.city, timezone: result.timezone }
+            ? { ip: result.ip, country: result.country, city: result.city, region: result.region, timezone: result.timezone }
             : rechecking ? null : previousExit,
-          ms: result.ms,
+          ms: result.network_ms ?? result.ms,
+          proxyConnected: result.proxy_ok,
+          checkerStatus: result.checker_status,
+          geoSource: result.geo_source,
           checkerCountry: result.checker_country,
           suggestedKind: result.suggested_kind,
           error: result.ok

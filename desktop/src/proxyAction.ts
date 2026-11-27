@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-export type ProxyExit = { ip?: string | null; country?: string | null; city?: string | null; timezone?: string | null };
+export type ProxyExit = { ip?: string | null; country?: string | null; city?: string | null; region?: string | null; timezone?: string | null };
 
 export type ProxyAction = {
   action: "check" | "rotate";
@@ -11,6 +11,9 @@ export type ProxyAction = {
   ms?: number;
   checkerCountry?: string | null;
   suggestedKind?: string | null;
+  proxyConnected?: boolean;
+  checkerStatus?: number;
+  geoSource?: string;
   error?: string;
   errorCode?: string | null;
   /** The displayed exit predates a completed rotation and is being replaced. */
