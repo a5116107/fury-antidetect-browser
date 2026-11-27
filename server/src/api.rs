@@ -116,6 +116,7 @@ pub fn routes() -> Router<Arc<AppState>> {
             "/v1/profiles/{profile_id}",
             axum::routing::patch(edit_profile).delete(delete_profile),
         )
+        .route("/v1/profiles/{profile_id}/metadata", axum::routing::patch(patch_profile_metadata))
         .route(
             "/v1/projects/{project_id}/profiles",
             get(list_profiles).post(create_profile),
@@ -3016,6 +3017,34 @@ async fn edit_profile(
 
     audit(db.as_mut(), &caller, "profile.edit", Some(profile_id), json!({ "name": req.name })).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Compare-and-set annotations without accepting identity fields or secrets.
+async fn patch_profile_metadata(
+    mut db: auth::Db,
+    Path(profile_id): Path<Uuid>,
+    Json(edit): Json<fury_shared::profile_metadata::Edit>,
+) -> ApiResult<Json<serde_json::Value>> {
+    use fury_shared::profile_metadata::Snapshot;
+    let caller = db.caller;
+    if serde_json::to_vec(&edit).unwrap_or_default().len() > 128 * 1024 {
+        return Err(ApiError::BadRequest("Annotation edit exceeds the size limit".into()));
+    }
+    let mut tx = db.begin().await?;
+    let perms = rbac_guard::permissions_for_profile(&mut tx, caller.user_id, profile_id).await?;
+    if perms == PermSet::NONE { return Err(ApiError::NotFound); }
+    if !perms.has(Perm::EditProfile) { return Err(ApiError::Denied(Perm::EditProfile)); }
+    let row: Option<(String, Vec<String>, String)> = sqlx::query_as("SELECT status,tags,notes FROM profiles WHERE id=$1 AND deleted_at IS NULL FOR UPDATE")
+        .bind(profile_id).fetch_optional(&mut *tx).await?;
+    let Some((status,tags,notes)) = row else { return Err(ApiError::NotFound); };
+    let current = Snapshot { status,tags,notes };
+    if current != edit.expected { return Err(ApiError::Conflict("Annotations changed. Refresh and review the preview before applying again".into())); }
+    let next = current.apply(&edit.changes).map_err(|e|ApiError::BadRequest(e.into()))?;
+    sqlx::query("UPDATE profiles SET status=$1,tags=$2,notes=$3 WHERE id=$4 AND deleted_at IS NULL")
+        .bind(&next.status).bind(&next.tags).bind(&next.notes).bind(profile_id).execute(&mut *tx).await?;
+    audit(&mut tx, &caller, "profile.annotations", Some(profile_id), json!({"fields":[edit.changes.status.is_some(),edit.changes.tags.is_some(),edit.changes.notes.is_some()]})).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id":profile_id,"current":next})))
 }
 
 /// Send a profile to the trash.

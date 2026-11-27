@@ -1640,6 +1640,16 @@ impl Agent {
                     .collect();
                 Ok(serde_json::to_value(out)?)
             }
+            "profiles.patchMetadata" => {
+                let _edit = self.route_lock.write().await;
+                let id = str_param(&params, "id")?;
+                let body = params.get("edit").cloned().ok_or_else(||anyhow::anyhow!("Annotation edit is required"))?;
+                anyhow::ensure!(body.to_string().len() <= 128 * 1024, "Annotation edit exceeds the size limit");
+                let edit: fury_shared::profile_metadata::Edit = serde_json::from_value(body)?;
+                let current = self.store.patch_profile_metadata(&id, &edit).await?
+                    .ok_or_else(||Coded { code:"pw.changed", message:"Annotations changed or this profile was removed. Refresh and review the preview before applying again".into() })?;
+                Ok(json!({"id":id,"current":current}))
+            }
             "profiles.upsert" => {
                 let _route=self.route_lock.write().await;
                 let mut profile: Profile = serde_json::from_value(params)?;

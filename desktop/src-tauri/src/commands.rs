@@ -379,10 +379,6 @@ pub struct Shell {
 /// it is absent -- an older caller, or an action that is not about one
 /// particular profile -- the mode decides, which is exactly the previous
 /// behaviour.
-fn team_origin() -> &'static str {
-    "team"
-}
-
 fn local_for(state: &AppState, origin: Option<&str>) -> bool {
     match origin {
         Some("local") => true,
@@ -1421,7 +1417,6 @@ pub struct UiProject {
     /// Added for the same reason UiProfile has one: with both worlds in one
     /// sidebar, the shell's mode no longer says which side a row belongs to,
     /// and every action on it has to follow the row.
-    #[serde(default = "team_origin")]
     pub origin: &'static str,
     pub id: String,
     pub name: String,
@@ -1807,14 +1802,6 @@ fn perm_name(p: &fury_shared::rbac::Perm) -> String {
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default()
-}
-
-#[derive(Serialize)]
-pub struct LockHeld {
-    pub expires_at: String,
-    pub restrictions: serde_json::Value,
-    /// False while nothing renews the lock. The heartbeat belongs to the agent.
-    pub renewed: bool,
 }
 
 /// What the server grants, in full. Only part of it crosses to the webview.
@@ -3314,6 +3301,21 @@ pub async fn trash(state: State<'_, AppState>) -> R<Vec<UiProfile>> {
             origin: if i < local_count { "local" } else { "team" },
         })
         .collect())
+}
+
+/// Operator annotations only: never round-trip a stale browser configuration.
+#[tauri::command]
+pub async fn patch_profile_metadata(
+    state: State<'_, AppState>, id: String, edit: fury_shared::profile_metadata::Edit, origin: String,
+) -> R<serde_json::Value> {
+    if origin == "local" {
+        return Ok(crate::agent::call("profiles.patchMetadata", serde_json::json!({"id":id,"edit":edit})).await?);
+    }
+    if origin != "team" {
+        return Err(ApiErr::coded("pw.noPermission", "Shared profiles are read-only in the annotation editor"));
+    }
+    let id = uuid::Uuid::parse_str(&id).map_err(|_|ApiErr::coded("pw.changed", "Refresh the profile list before editing"))?;
+    state.call(reqwest::Method::PATCH, &format!("/v1/profiles/{id}/metadata"), Body::Json(serde_json::to_value(edit).unwrap()), true).await
 }
 
 /// Put profiles into a project, or take them out of every project.

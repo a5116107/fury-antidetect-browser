@@ -37,6 +37,11 @@ import { isSuggested, setStage as saveStage } from "./status";
 import { Select } from "./components/Select";
 import { OUR_SERVERS, versionNewer } from "./defaults";
 import { proxyActionKey, type ProxyAction } from "./proxyAction";
+import { ProfileViews } from "./components/ProfileViews";
+import { ProfileAnnotations } from "./components/ProfileAnnotations";
+import { useProfileWorkspace } from "./useProfileWorkspace";
+import { matchingProfiles, profileKey, type ProfileView, type ProfileFilters } from "./profileWorkspace";
+import { nextSort } from "./sort";
 
 /** What the browser build the agent asks for changes, for the bar that offers
  *  it. One sentence for every build told a Mac being offered 0.3.8 about a
@@ -163,6 +168,11 @@ export function App() {
   // The stage filter (5.5): "" is every stage, "\u0000none" is no stage.
   const [stage, setStage] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [annotations, setAnnotations] = useState<Profile[] | null>(null);
+  const workspaceScope = shell?.mode === "local" ? "local" : proxyScope;
+  const workspace = useProfileWorkspace(workspaceScope);
+  const favorites = new Set(workspace.prefs.favorites);
   /** `undefined` closed, `null` making new ones, a profile means copying it. */
   const [bulk, setBulk] = useState<Profile | null | undefined>(undefined);
   const [csv, setCsv] = useState(false);
@@ -276,6 +286,19 @@ export function App() {
   }, [shell?.agent_ready]);
   const [view, setView] = useState<View>("profiles");
   const [openOnly, setOpenOnly] = useState(false);
+  const workspaceFilters: ProfileFilters = { query, tag, stage, openOnly, favoritesOnly };
+  useEffect(() => {
+    setSelected(new Set());
+  }, [query, tag, stage, openOnly, favoritesOnly, active?.id, active?.origin, workspaceScope]);
+  useEffect(() => {
+    setQuery(""); setTag(""); setStage(""); setOpenOnly(false); setFavoritesOnly(false); setAnnotations(null);
+  }, [workspaceScope]);
+  const applyView = (v: ProfileView) => {
+    setActive(v.project ? projects.find(p => p.id === v.project!.id && p.origin === v.project!.origin) ?? null : null);
+    setQuery(v.query); setTag(v.tag); setStage(v.stage); setOpenOnly(v.openOnly); setFavoritesOnly(v.favoritesOnly);
+    workspace.update(p => ({ ...p, columns: v.columns, sort: v.sort }));
+    setSelected(new Set());
+  };
   /** A line of information at the top of the window, and — when it is about a
    *  launch — which profile it is about.
    *
@@ -400,6 +423,8 @@ export function App() {
         api.shell(),
       ]);
       setProfiles(rows);
+      const currentKeys = new Set(rows.map(profileKey));
+      setSelected(previous => new Set([...previous].filter(key => currentKeys.has(key))));
       setProjects(list);
       setShell(current);
       // Not awaited with the rows: a failure here costs the verdicts, not
@@ -439,6 +464,7 @@ export function App() {
       } else {
         setShared([]);
       }
+      return rows;
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) void api.shell().then(setShell);
       else setError(say(e));
@@ -597,14 +623,7 @@ export function App() {
   // Stages in use, lower-cased so "Banned" and "banned" are one filter.
   const stages = Array.from(new Set(profiles.map((p) => (p.status ?? "").trim().toLowerCase()).filter(Boolean))).sort();
 
-  const shown = matching(profiles, query)
-    .filter(
-      (p) =>
-        tag === "" ||
-        (tag === "\u0000none" ? p.tags.length === 0 : p.tags.includes(tag)),
-    )
-    .filter((p) => stage === "" || (stage === "\u0000none" ? !p.status : (p.status ?? "").trim().toLowerCase() === stage))
-    .filter((p) => !openOnly || p.running);
+  const shown = matchingProfiles(profiles, workspaceFilters, favorites);
 
   // Exit sharing over EVERY profile, not the filtered view: the question is
   // how many accounts a site sees from one address.
@@ -726,10 +745,10 @@ export function App() {
       // Everything visible, not everything that exists: a search is narrowing
       // on purpose, and selecting rows nobody can see is how bulk deletes go
       // wrong.
-      prev.size === shown.length ? new Set() : new Set(shown.map((p) => p.id)),
+      shown.length > 0 && shown.every(p => prev.has(profileKey(p))) ? new Set() : new Set(shown.map(profileKey)),
     );
 
-  const chosen = shown.filter((p) => selected.has(p.id));
+  const chosen = shown.filter((p) => selected.has(profileKey(p)));
   const openable = chosen.filter((p) => !p.running);
   const closable = chosen.filter((p) => p.running);
 
@@ -1416,6 +1435,7 @@ export function App() {
 
         {view === "profiles" && (
           <div className="toolbar">
+            <ProfileViews key={workspaceScope} prefs={workspace.prefs} filters={workspaceFilters} active={active} projects={projects} onApply={applyView} onChange={workspace.save} error={workspace.error} onReset={workspace.reset} onRetry={workspace.retry} disabled={busy} />
             {/* No "New profile" here. It is the first thing in the sidebar,
                 permanently, and a second copy of the primary action a few
                 pixels away is two places to look for one decision.
@@ -1450,13 +1470,13 @@ export function App() {
               {importsHere && <option value="antidetect">{t("gl.button")}</option>}
             </Select>
             <input
-              className="search"
+              className="search" id="profile-search" aria-label={t("bar.search")} maxLength={500}
               placeholder={t("bar.search")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
             {tags.length > 0 && (
-              <Select style={{ width: "auto" }} value={tag} onChange={(e) => setTag(e.target.value)}>
+              <Select aria-label={t("bar.allTags")} style={{ width: "auto" }} value={tag} onChange={(e) => setTag(e.target.value)}>
                 <option value="">{t("bar.allTags")}</option>
                 <option value={"\u0000none"}>{t("bar.untagged")}</option>
                 {tags.map((x) => (
@@ -1467,7 +1487,7 @@ export function App() {
               </Select>
             )}
             {stages.length > 0 && (
-              <Select style={{ width: "auto" }} value={stage} onChange={(e) => setStage(e.target.value)}>
+              <Select aria-label={t("bar.allStages")} style={{ width: "auto" }} value={stage} onChange={(e) => setStage(e.target.value)}>
                 <option value="">{t("bar.allStages")}</option>
                 <option value={"\u0000none"}>{t("bar.noStage")}</option>
                 {stages.map((x) => (
@@ -1488,6 +1508,8 @@ export function App() {
                 {t("bar.openOnly", { n: profiles.filter((p) => p.running).length })}
               </span>
             </label>
+            <label className="profileFieldToggle"><input type="checkbox" checked={favoritesOnly} onChange={e => setFavoritesOnly(e.target.checked)} />{t("pw.favorites")}</label>
+            {(query || tag || stage || openOnly || favoritesOnly) && <button className="ghost" onClick={() => { setQuery(""); setTag(""); setStage(""); setOpenOnly(false); setFavoritesOnly(false); }}>{t("pw.reset")}</button>}
             <div className="spacer" />
             <IconButton
               icon="refresh"
@@ -1508,6 +1530,7 @@ export function App() {
                     an unlabelled arrow that filed it into a project of its own
                     choosing ("I don't understand how to give my team access"). */}
                 <span className="muted small">{t("bar.selected", { n: chosen.length })}</span>
+                <button disabled={busy} onClick={() => setAnnotations(chosen)}>{t("pw.bulkEdit")}</button>
                 <button className="ghost" onClick={() => setSelected(new Set())}>
                   {t("bar.clearSelection")}
                 </button>
@@ -1874,8 +1897,12 @@ export function App() {
 
         {view === "profiles" && (
           <div className="tableWrap">
-            <ProfileTable
+            <p className="profileListCount" role="status">{t("pw.count", { shown: shown.length, total: profiles.length, selected: chosen.length })}</p>
+            {shown.length === 0 && profiles.length > 0 ? <p className="empty pad">{t("pw.empty")}</p> : <ProfileTable
               profiles={shown}
+              columns={workspace.prefs.columns} favorites={favorites}
+              onFavorite={p => workspace.update(w => ({ ...w, favorites: w.favorites.includes(profileKey(p)) ? w.favorites.filter(k => k !== profileKey(p)) : [...w.favorites, profileKey(p)] }))}
+              sorting={{ ...workspace.prefs.sort, click: (key, first) => workspace.update(p => ({ ...p, sort: nextSort(p.sort, key, first) })) }}
               frontProxyEnabled={shell.front_proxy_enabled}
               showProject={active === null}
               selected={selected}
@@ -1918,9 +1945,11 @@ export function App() {
                       await refreshProfiles();
                 })
               }
-            />
+            />}
           </div>
         )}
+
+        {annotations && <ProfileAnnotations key={workspaceScope} profiles={annotations} onClose={() => setAnnotations(null)} onBusy={setBusy} onRefresh={refreshProfiles} />}
 
         {sharing && (
           <ShareDialog
@@ -2050,18 +2079,6 @@ export function App() {
         )}
       </main>
     </div>
-  );
-}
-
-/** Search across the three things someone actually looks a profile up by. */
-function matching(profiles: Profile[], query: string): Profile[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return profiles;
-  return profiles.filter((p) =>
-    [p.name, p.persona_id, p.proxy?.display ?? "", ...p.tags]
-      .join(" ")
-      .toLowerCase()
-      .includes(q),
   );
 }
 

@@ -197,6 +197,7 @@ fn main() {
             commands::renew_proxy_session,
             commands::delete_proxy,
             commands::save_profile,
+            commands::patch_profile_metadata,
             commands::create_profiles,
             commands::templates,
             commands::save_template,

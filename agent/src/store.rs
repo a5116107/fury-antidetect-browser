@@ -536,20 +536,6 @@ impl Store {
         Ok(detached)
     }
 
-    /// How many profiles a project would take with it.
-    ///
-    /// Asked before the confirmation is shown, so the dialog can name the
-    /// number instead of saying "and its profiles" — the difference between a
-    /// warning someone reads and one they click through.
-    pub async fn project_profile_count(&self, id: &str) -> anyhow::Result<i64> {
-        Ok(sqlx::query_scalar(
-            "SELECT count(*) FROM profiles WHERE project_id = ? AND deleted_at IS NULL",
-        )
-        .bind(id)
-        .fetch_one(&self.pool)
-        .await?)
-    }
-
     /// The project a fresh installation starts in, created on demand.
     ///
     /// Without it the first run would open on an empty sidebar and a "create a
@@ -837,7 +823,7 @@ impl Store {
         if let Some(value) = value {
             let plain = serde_json::to_string(value)?;
             let sealed = self.vault.seal(&plain);
-            anyhow::ensure!(sealed != plain, "Unlock the local vault before saving proxy work; plaintext storage is disabled");
+            anyhow::ensure!(sealed != plain, "Unlock the local vault before saving local work; plaintext storage is disabled");
             sqlx::query("INSERT INTO agent_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
                 .bind(key).bind(sealed).execute(&self.pool).await?;
         } else {
@@ -997,6 +983,25 @@ impl Store {
     /// would silently give an existing profile a different fingerprint, which is
     /// the one thing a warmed account must never do.
     #[allow(clippy::needless_lifetimes)]
+    pub async fn patch_profile_metadata(
+        &self, id: &str, edit: &fury_shared::profile_metadata::Edit,
+    ) -> anyhow::Result<Option<fury_shared::profile_metadata::Snapshot>> {
+        use fury_shared::profile_metadata::Snapshot;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query("SELECT status,tags,notes FROM profiles WHERE id=? AND deleted_at IS NULL")
+            .bind(id).fetch_optional(&mut *tx).await?;
+        let Some(row) = row else { return Ok(None); };
+        let current = Snapshot { status: row.get("status"), tags: serde_json::from_str(row.get::<&str,_>("tags"))?, notes: row.get("notes") };
+        if current != edit.expected { return Ok(None); }
+        let next = current.apply(&edit.changes).map_err(anyhow::Error::msg)?;
+        if next != current {
+            sqlx::query("UPDATE profiles SET status=?,tags=?,notes=? WHERE id=? AND deleted_at IS NULL")
+                .bind(&next.status).bind(to_json_array(&next.tags)).bind(&next.notes).bind(id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(Some(next))
+    }
+
     pub async fn upsert_profile(&self, p: &Profile) -> anyhow::Result<String> {
         let id = if p.id.is_empty() { new_id() } else { p.id.clone() };
         let seed = if p.fp_seed == 0 { random_seed() } else { p.fp_seed };
@@ -1146,6 +1151,7 @@ impl Store {
 
     /// Rows that a soft delete hid. Used by the trash view and by the test that
     /// checks a delete is recoverable.
+    #[cfg(test)]
     pub async fn deleted_profile_exists(&self, id: &str) -> anyhow::Result<bool> {
         let n: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM profiles WHERE id = ? AND deleted_at IS NOT NULL",
@@ -2024,5 +2030,50 @@ mod proxy_session_tests {
         assert!(store.replace_proxy_session(&p.id,&revision,"BAD-ID").await.unwrap().is_none());
         assert_eq!(store.proxy(&p.id).await.unwrap().unwrap().username,p.username);
         assert!(store.local_value(&format!("proxy_check:{}",p.id)).await.unwrap().is_some());
+    }
+}
+
+#[cfg(test)]
+mod profile_metadata_tests {
+    use super::*;
+    use fury_shared::profile_metadata::{Snapshot, Changes, Edit};
+    async fn fixture() -> (crate::tmp::TempDir, Store, String) {
+        let dir = crate::tmp::TempDir::new("profile-metadata");
+        let store = Store::open_for_tests(&dir.join("fury.db")).await.unwrap();
+        let p: Profile = serde_json::from_value(serde_json::json!({"id":"","project_id":null,"name":"Fixture","notes":"kept note","tags":["kept"],"status":"new","persona_id":"persona","fp_seed":99,"timezone":"Etc/UTC","languages":["en"],"start_urls":["https://example.test/"]})).unwrap();
+        let id = store.upsert_profile(&p).await.unwrap();
+        (dir,store,id)
+    }
+    fn snapshot() -> Snapshot { Snapshot { notes:"kept note".into(), tags:vec!["kept".into()], status:"new".into() } }
+    fn stage(value:&str) -> Changes { Changes {status:Some(value.into()),..Default::default()} }
+    #[tokio::test]
+    async fn metadata_patch_preserves_browser_identity_and_guards_undo() {
+        let (_dir,store,id)=fixture().await;
+        let before=store.profile(&id).await.unwrap().unwrap();
+        let next=store.patch_profile_metadata(&id,&Edit{expected:snapshot(),changes:stage("ready")}).await.unwrap().unwrap();
+        let after=store.profile(&id).await.unwrap().unwrap();
+        let mut a=serde_json::to_value(before).unwrap();let mut b=serde_json::to_value(after).unwrap();
+        a.as_object_mut().unwrap().remove("status");b.as_object_mut().unwrap().remove("status");assert_eq!(a,b);
+        assert!(store.patch_profile_metadata(&id,&Edit{expected:snapshot(),changes:stage("banned")}).await.unwrap().is_none());
+        assert_eq!(store.patch_profile_metadata(&id,&Edit{expected:next,changes:stage("new")}).await.unwrap().unwrap(),snapshot());
+        store.pool.close().await;
+    }
+    #[tokio::test]
+    async fn concurrent_metadata_edits_have_one_winner() {
+        let (_dir,store,id)=fixture().await;
+        let a=Edit{expected:snapshot(),changes:stage("ready")};let b=Edit{expected:snapshot(),changes:stage("working")};
+        let (a,b)=tokio::join!(store.patch_profile_metadata(&id,&a),store.patch_profile_metadata(&id,&b));
+        assert_eq!([a.unwrap().is_some(),b.unwrap().is_some()].iter().filter(|v|**v).count(),1);
+        store.pool.close().await;
+    }
+    #[tokio::test]
+    async fn metadata_errors_do_not_change_data_or_resurrect_deleted_profiles() {
+        let (_dir,store,id)=fixture().await;
+        assert!(store.patch_profile_metadata(&id,&Edit{expected:snapshot(),changes:stage(&"x".repeat(81))}).await.is_err());
+        assert_eq!(store.profile(&id).await.unwrap().unwrap().status,"new");
+        store.delete_profile(&id).await.unwrap();
+        assert!(store.patch_profile_metadata(&id,&Edit{expected:snapshot(),changes:stage("ready")}).await.unwrap().is_none());
+        assert!(store.profiles(None).await.unwrap().is_empty());
+        store.pool.close().await;
     }
 }

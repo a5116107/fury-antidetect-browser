@@ -38,16 +38,6 @@ use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-/// The conventional port for the automation API.
-///
-/// Nothing binds it by default — the API is off until `FURY_API_PORT` says
-/// otherwise ([`crate::api_port`]). This is the number the examples and the
-/// documentation use, so that scripts agree with each other.
-///
-/// Not one of the competitors' numbers: a script pointed at the wrong product
-/// should fail to connect rather than half-work against it.
-pub const DEFAULT_PORT: u16 = 35000;
-
 /// Where the token lives. Mode 0600, beside the database.
 pub fn token_path() -> std::path::PathBuf {
     crate::paths::data_dir().join("api-token")

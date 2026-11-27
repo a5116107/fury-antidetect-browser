@@ -282,11 +282,12 @@ fn state_dirs(ext_id: &str) -> [PathBuf; 4] {
 /// directories mixed file by file are one corrupt database. A state directory
 /// the source does not have is removed from the destination too, so the copy
 /// is the source's state and nothing else. Both browsers must be closed.
+#[cfg(test)]
 pub fn copy_with_state(src_profile: &Path, dst_profile: &Path, ext_id: &str) -> Result<Installed> {
     copy(src_profile, dst_profile, ext_id, true)
 }
 
-/// [`copy_with_state`], or with `with_state` false the extension alone: the
+/// Copy the extension and its state, or with `with_state` false the extension alone: the
 /// same id, an empty store, and whatever state the destination already had for
 /// it left as it was. For a new persona that should not share the source's
 /// wallet or account, which a copied login would tie the two together by.

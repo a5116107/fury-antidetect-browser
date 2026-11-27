@@ -1317,6 +1317,8 @@ export const api = {
   /** What other people have given to this account. */
   sharedWithMe: (): Promise<Profile[]> => cmd<Profile[]>("shared_with_me"),
 
+  patchProfileMetadata: (id: string, expected: import("./profileWorkspace").MetadataSnapshot, changes: import("./profileWorkspace").MetadataChanges, origin: Origin): Promise<{ id: string; current: import("./profileWorkspace").MetadataSnapshot }> =>
+    cmd("patch_profile_metadata", { id, edit: { expected, changes }, origin }),
   saveProfile: (profile: unknown, origin?: Origin): Promise<{ id: string }> =>
     cmd<{ id: string }>("save_profile", { profile, origin: origin ?? null }),
   deleteProfile: (id: string, origin?: Origin): Promise<unknown> =>

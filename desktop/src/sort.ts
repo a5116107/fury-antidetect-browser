@@ -20,6 +20,11 @@ export interface SortState<K extends string> {
   dir: Dir;
 }
 
+export function nextSort<K extends string>(state: SortState<K>, key: K, first: Dir = "asc"): SortState<K> {
+  return state.key !== key ? { key, dir: first } : state.dir === first
+    ? { key, dir: first === "asc" ? "desc" : "asc" } : { key: null, dir: "asc" };
+}
+
 export function useSort<K extends string>(storageKey: string, keys: readonly K[]) {
   const [state, setState] = useState<SortState<K>>(() => {
     try {
@@ -36,12 +41,7 @@ export function useSort<K extends string>(storageKey: string, keys: readonly K[]
 
   const click = (key: K, first: Dir = "asc") =>
     setState((s) => {
-      const next: SortState<K> =
-        s.key !== key
-          ? { key, dir: first }
-          : s.dir === first
-            ? { key, dir: first === "asc" ? "desc" : "asc" }
-            : { key: null, dir: "asc" };
+      const next = nextSort(s, key, first);
       try {
         if (next.key === null) localStorage.removeItem(storageKey);
         else localStorage.setItem(storageKey, JSON.stringify(next));

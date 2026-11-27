@@ -2747,3 +2747,31 @@ button.proxyName:hover:not(:disabled) { background: transparent; color: var(--ac
   .proxyImportFile { margin: 6px 0 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .proxyDetail { animation: none; } }
+
+/* Profile workspace: native controls, existing Fury surface and spacing tokens. */
+.profileViews { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s-2); flex-basis:100%; padding-bottom:var(--s-2); border-bottom:1px solid var(--line); }
+.profileViews > select { max-width:240px; }
+.profileViews > p { flex-basis:100%; margin:0; font-size:12px; }
+.profileColumnMenu { position:relative; margin-left:auto; font-size:12px; }
+.profileColumnMenu summary { cursor:pointer; padding:8px 12px; border:1px solid var(--line); border-radius:var(--r-sm); }
+.profileColumnMenu > div { position:absolute; right:0; z-index:10; min-width:180px; padding:var(--s-3); border:1px solid var(--line-strong); border-radius:var(--r); background:var(--surface); }
+.profileColumnMenu label, .profileFieldToggle { display:flex; align-items:center; gap:8px; white-space:nowrap; font-size:12px; }
+.profileColumnMenu label { padding:6px 0; }
+.profileFieldToggle input, .profileColumnMenu input { width:14px; height:14px; accent-color:var(--accent); }
+.profileListCount { margin:0; padding:10px 12px; border-bottom:1px solid var(--line); font-size:12px; color:var(--text-dim); }
+button.profileFavorite { padding:0 5px; min-width:24px; border:0; background:transparent; color:var(--text-dim); }
+button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
+.profileNotes { max-width:240px; overflow-wrap:anywhere; white-space:pre-wrap; font-size:12px; }
+.profileAnnotations { width:min(900px,95vw); max-height:90vh; }
+.profileAnnotationsBody { padding:var(--s-4); overflow:auto; min-height:0; }
+.profileAnnotationFields { display:grid; gap:12px; padding:0; margin:0; border:0; }
+.profileAnnotationFields input:not([type=checkbox]), .profileAnnotationFields textarea { width:100%; }
+.annotationPreview { table-layout:fixed; width:100%; }
+.annotationPreview th:first-child { width:18%; }
+.annotationPreview td { font-size:12px; overflow-wrap:anywhere; }
+.annotationValue { display:flex; flex-direction:column; gap:6px; white-space:pre-wrap; }
+.annotationValue span { max-height:100px; overflow:auto; }
+.profileBatchSummary { font-size:12px; }
+.profileAnnotations .modalFoot { flex-wrap:wrap; }
+.profileViews :focus-visible, .profileFavorite:focus-visible, .profileAnnotations :focus-visible { outline:2px solid var(--accent-hover); outline-offset:2px; }
+@media (max-width:1000px) { .profileViews button { padding-inline:8px; } .profileAnnotations .modalHead { padding:16px; } .profileAnnotationsBody { padding:12px; } }

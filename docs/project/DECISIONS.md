@@ -309,3 +309,56 @@ probing the gateway. Metadata is bound to the complete current input and stale
 responses never describe newer credentials. Ordinary or malformed credentials
 clear the previous explanation. Native regression covers both formats, clearing,
 discard confirmation and minimum-window form controls without provider traffic.
+
+## 2026-11-27 — PM05 full-task authorization and metadata boundary
+
+The user expands implementation to the remaining global plan and requests at
+least one complete task, blocker repair, debt cleanup and a clean workspace.
+Supplier API documentation is scoped to PM03.3; independent PM05 proceeds with
+all original favorites/view/columns/bulk/recovery/performance acceptance intact.
+Annotations use one shared partial CAS contract and change only status/tags/notes;
+no full browser settings round-trip, migration or credentials. Agent serializes
+metadata changes under the route edit lock and a SQLite immediate transaction;
+the team endpoint checks organization/RBAC and locks the profile row, committing
+metadata plus audit atomically. The old farming stage full-upsert path is removed.
+
+Pure tests and native checks distinguish origin-qualified selection/favorites,
+visible scope, corrupt/storage-write recovery, stale preview conflict, cancellation,
+retry and guarded undo. A later edit makes undo fail explicitly without overwriting
+that later value. Saved view preferences are per local operator/server/account;
+legacy global profile sort is migrated only into the local preference scope.
+
+Dead-path review removed unused LockHeld, serialize-only team_origin default,
+project_profile_count and DEFAULT_PORT plus the superseded App matching function;
+test-only helpers remain test-only. Platform-specific live paths stay preserved.
+Native test initially confused ascending/descending saved sort across scale runs;
+the verifier now explicitly chooses the asserted sort rather than guessing order.
+Three new SQLite fixture directories exposed async pool handles surviving Drop;
+new tests close their pool before temporary-directory teardown. The initial failed
+run paths remain identified pending host-supported cleanup; tests do not hide them.
+
+Renewed user cleanup authorization led to one checked native PowerShell deletion
+attempt for the prior exact disposable targets. Host policy rejected execution
+again. No alternative shell/tool retry, relocation or ignore entry is used to
+manufacture cleanliness; real installed core and rollback data remain protected.
+
+### PM05 broad-suite blocker: an unsynchronized process environment test
+
+The broad agent suite failed double_launch_tests after its first launch was
+cancelled: the next attempt unexpectedly returned "no core binary found" instead
+of waiting on the fixture proxy. The core search test
+`a_core_path_that_does_not_exist_does_not_block_the_search` changed and removed
+FURY_CORE without the existing ENV mutex, concurrently with double_launch_tests
+which correctly held it. The unsynchronized test now takes that same mutex;
+the production core lookup and launch guards are unchanged. Full verification
+is rerun because the tested input/causal condition changed, not to erase a failure.
+
+### PM05 cleanup lifecycle follow-up
+
+Closing the SQLite pool alone reduced some failed-run leftovers to a single DB
+file but did not always win the Windows worker-handle release race. TempDir's
+native destructor now retries only known sharing/access/directory-not-empty
+errors within 275ms; unknown errors stay non-panicking. A real briefly held file
+regression and repeated focused metadata tests pass without new directories;
+then the full agent suite passes 317/2 ignored. No prior policy-rejected path was
+retried by this helper: it owns only newly constructed test TempDir instances.

@@ -1,43 +1,35 @@
 # Project state
 
 <!-- resume:start -->
-Task: PM03.1/PM03.2 — verified source/runtime/native/installed local delivery.
-Authorization: continue after PM02; two supplier formats; no expiry countdown.
-Base: main 4623c44; local task commit only, no official-upstream push.
-Plan: PRODUCT_MATURITY.md section 14; PM03 remains partial, PM04-PM14 planned.
-Delivered: shared session explanation in preview/inventory/detail/form; explicit
-revision-guarded session change, running protection, same IDs/bindings/auth/front.
-No migration, real provider request/import, automatic rotation or guessed TTL.
-Evidence: parser/session 20 pass; store 3 pass; agent 313 pass/2 ignored;
-desktop 45 pass; batch PASS; TypeScript/Vite and NSIS build/install exit 0.
-Native 1280x800/900x560 dark/light, conflict refresh/focus, running guard,
-encrypted readback/restart PASS; errors 0. Installed session filter/detail/form PASS.
-Installed: agent hash matches; desktop only UNK/NSS marker. All five DB table
-digests unchanged (1 profile/21 proxies); OS proxy unchanged; 21 sessions read.
-Evidence: dist-win/provider-session-{native,build,batch}.log and installed.json.
-Rollback: dist-win/rollback-provider-session/; consistent DB integrity_check=ok.
-Next: PM03.3 mapping awaits provider API/response documentation; PM03.4 pools
-depends on that source contract. PM03.5 follow-system and external tests stay open.
-Native fixture dirs/listener reclaimed; inherited denied cleanup waits unchanged.
+Task: PM05 verified installed; PM03.3 API extraction now dependency-ready.
+Authorization: global remaining work, complete tasks, scoped cleanup; preserve data.
+Base: main ece8504; local task commits only, no official-upstream push.
+Plan: PRODUCT_MATURITY.md sections 15/14; original 14 tasks retained.
+PM05: favorites/views/columns/metadata preview, stop/retry/conflict/undo,
+per-operator preferences and native 1k/10k verification delivered in place.
+Evidence: shared 141, desktop 45, agent 317 pass/2 ignored; team PostgreSQL
+permission/CAS tests PASS; native main/minimum/restart/storage/1k/10k PASS.
+Installed NSIS exit 0; hashes match (desktop UNK/NSS marker only); five tables
+unchanged (1 profile/21 proxies), OS proxy unchanged; rollback-profile-workspace.
+User supplied two plain-text API templates; endpoint-unknown blocker resolved.
+Next: commit PM05; PM03.3 explicit fetch->redacted preview->confirmed import,
+through saved front, no automatic real-provider requests or quota consumption.
+No guessed expiry; PM03.4/PM03.5 and PM04/PM06-PM14 remain open.
+Cleanup: native PowerShell removal rejected again; no alternate tool/shell retry.
+New fixture producers reclaimed; older exact paths remain in cleanup wait.
 <!-- resume:end -->
 ## Acceptance
-- PM03: partial — .1/.2 verified installed; .3/.4/.5 and external acceptance remain open.
-  Duration parameters only; no expiry countdown, per user decision.
+- PM03: partial — .1/.2 verified installed; .3/.4/.5 and external acceptance remain open. Duration parameters only; no expiry countdown, per user decision.
+- PM05: verified installed — section 15; full original favorites/views/columns/bulk/performance acceptance.
 - PM01: verified — 14 unique tasks and actual 8-page/32-state prototype.
 - PM02: verified local delivery — see PRODUCT_MATURITY.md sections 8/13; installed UI/data/OS settings checked.
-- PV1/PV2: verified — sourced design, existing frontend replacement and shared
-  shell, compact table/drawer/import; loading/retry and multibyte name feedback.
-- PV3: verified — final packaged native journeys, dark/light, 900x560/1280x800,
-  details/focus/scroll/long-name save/readback; no real provider operations.
-- PV4: verified local delivery — source build, installer, installed restart,
-  all-table digest/IPC readback; task commit only, no upstream sync.
+- PV1/PV2: verified — sourced existing UI replacement, shared shell, compact table/ drawer/import; loading/retry and multibyte name feedback.
+- PV3: verified — final packaged native journeys, dark/light, 900x560/1280x800, details/focus/scroll/long-name save/readback; no real provider operations.
+- PV4: verified local delivery — source build, installer, installed restart, all-table digest/IPC readback; task commit only, no upstream sync.
 - PX1: verified — commercial workflow review and product acceptance in plan.
-- PX2: verified — encrypted recovery, scoped observations, mutation/binding
-  guards, safe null/empty-ID unbind and localized recovery errors.
-- PX3: verified — filters, visible selections, batch progress/cancel/retry,
-  delete protections and unified current/historical verdicts in native UI.
-- PX4: verified locally — import-to-binding handoff, immediate saved readback,
-  unsaved confirmations, keyboard/focus, 900-CSS-pixel UI and native restart.
+- PX2: verified — encrypted recovery, scoped observations, mutation/binding guards, safe null/empty-ID unbind and localized recovery errors.
+- PX3: verified — filters, visible selections, batch progress/cancel/retry, delete protections and unified current/historical verdicts in native UI.
+- PX4: verified locally — import-to-binding handoff, immediate saved readback, unsaved confirmations, keyboard/focus, 900-CSS-pixel UI and native restart.
 - PX5: verified local delivery — final source tests/build, NSIS install,
   installed controls/restart, executable identity and unchanged-data readback;
   source/docs/tests in the local task commit, no upstream sync authorized.
@@ -79,10 +71,10 @@ Native fixture dirs/listener reclaimed; inherited denied cleanup waits unchanged
 - Default IP-check endpoint: HTTP 429 confirmed independently. An alternate IP
   checker returned HTTP 200 through the same listener and succeeded through the
   installed agent with the saved front hop. Default endpoint was not changed.
-- Installed normal close/restart is now verified for PX: native controls and
-  independent IPC/SQLite readback retain the front settings and saved inventory.
-- Team-server E2E remains untested; owner: operator of a test team server;
-  release: isolated team roles/sealing/import/binding acceptance. Original CP
+- Installed PX close/restart verified: native controls and independent IPC/SQLite
+  readback retain front settings and saved inventory.
+- Full team sync/launch E2E remains untested; PM05 annotation API roles verified;
+  remaining owner: operator; release: isolated sealing/import/binding acceptance. CP
   ten-row provider timing awaits the operator repasting its rows into Fury.
 ## Owned cleanup wait
 - Repository `WidevineCdm/`: 4 files, 22,972,850 bytes. Early batch verifier used
@@ -98,3 +90,11 @@ Native fixture dirs/listener reclaimed; inherited denied cleanup waits unchanged
   retry. Owner: this task; release: host-supported cleanup permission/status.
 - PX fixture cleanup: `%TEMP%/fury-front-proxy-836xzdwp`, runtime.log only
   (2092 bytes); test exited, host rejected cleanup before execution. No retry.
+
+- PM05 failed-store fixtures: `%TEMP%/fury-profile-metadata-01a21d44-da8c-7b22-9f26-1540b620dc1b`,
+  same prefix ending `15568fcd345c` and `156ee9febf7d`: 9 files/572128 bytes.
+  Tests now close SQLite pools before teardown; originals retained for host cleanup.
+
+- Additional PM05 teardown-race fixtures: `%TEMP%/fury-profile-metadata-01a21d69-5c5e-74b2-9c24-d77925392b48`,
+  `01a21d6d-fa63-74d3-9344-e8f699facba7`, `01a21d6d-fa76-75d2-b0fd-adf88cdeb527` under same prefix:
+  3 files/184320 bytes; producer now bounded-retries native handle release, new runs leave none.

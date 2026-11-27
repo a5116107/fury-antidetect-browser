@@ -68,8 +68,8 @@ use relay::{Relay, Upstream};
 ///
 /// There is no default port on purpose. A local HTTP port is a way into every
 /// logged-in profile on the machine, and it should exist because somebody asked
-/// for it, not because they installed something. [`http::DEFAULT_PORT`] is the
-/// number to use when you do — see examples/.
+/// for it, not because they installed something. `35000` is the
+/// example port to use when explicitly enabling it — see examples/.
 fn api_port() -> Option<u16> {
     std::env::var("FURY_API_PORT")
         .ok()
@@ -1003,6 +1003,7 @@ mod tests {
 
     #[test]
     fn a_core_path_that_does_not_exist_does_not_block_the_search() {
+        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
         // The reversal. A variable naming a file that is not there used to make
         // the application unusable; now it is ignored and reported. Nothing
         // else could be found in a test environment either, so what is asserted

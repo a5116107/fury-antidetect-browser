@@ -2,6 +2,7 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { api, type Profile } from "./api";
+import { metadataOf } from "./profileWorkspace";
 
 /** The account's stage (docs/16 5.5): free text with a suggested vocabulary.
  *
@@ -32,13 +33,7 @@ export function isSuggested(s: string): s is Suggested {
   return (SUGGESTED as readonly string[]).includes(s.trim().toLowerCase());
 }
 
-/** Set one profile's stage, keeping the rest as the list has it. The agent
- *  takes the proxy by id and refuses a partial proxy object; the server reads
- *  `proxy.id` — the same split as the bulk proxy action in App.tsx. Used by
- *  farming, which marks profiles "warming" and, at the end, "ready". */
+/** Compare-and-set the stage without writing a stale browser configuration. */
 export async function setStage(p: Profile, status: string): Promise<void> {
-  await api.saveProfile(
-    p.origin === "local" ? { ...p, proxy_id: p.proxy?.id ?? "", proxy: null, status } : { ...p, status },
-    p.origin,
-  );
+  await api.patchProfileMetadata(p.id, metadataOf(p), { status }, p.origin);
 }

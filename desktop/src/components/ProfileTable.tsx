@@ -9,13 +9,13 @@ import type { Me, Profile } from "../api";
 import { platformOf } from "../platform";
 import { assess } from "../consistency";
 import { isSuggested, statusHue } from "../status";
-import { sortRows, useSort } from "../sort";
+import { sortRows, nextSort, type Dir, type SortState } from "../sort";
+import { profileKey, type ProfileColumn, type ProfileSortKey } from "../profileWorkspace";
 import { useWhenStyle, when } from "../when";
 import { SortTh } from "./SortTh";
 import { proxyActionKey, proxyExit, type ProxyAction } from "../proxyAction";
 
-const SORT_KEYS = ["name", "project", "proxy", "status", "lastOpened"] as const;
-type SortKey = (typeof SORT_KEYS)[number];
+type SortKey = ProfileSortKey;
 
 /** Every row's controls follow the permissions the SERVER resolved. Hiding a
  *  button is presentation, not protection — the server refuses regardless — but
@@ -84,7 +84,7 @@ export function ProfileTable({
   selected,
   onToggle,
   onToggleAll,
-  showProject,
+  showProject, columns: columnPreference, favorites, onFavorite, sorting,
 }: {
   profiles: Profile[];
   me: Me | null;
@@ -128,6 +128,10 @@ export function ProfileTable({
   /** Shown when the list spans projects — inside one, the column would repeat
    *  the same value on every row. */
   showProject: boolean;
+  columns?: readonly ProfileColumn[];
+  favorites?: ReadonlySet<string>;
+  onFavorite?: (profile: Profile) => void;
+  sorting?: SortState<SortKey> & { click: (key: SortKey, first?: Dir) => void };
 }) {
   const { t, resolved } = useI18n();
   const [whenStyle] = useWhenStyle();
@@ -143,7 +147,10 @@ export function ProfileTable({
 
   // Sorted here, before windowing, so the window is a slice of the sorted
   // list. Selection is by id, so a re-sort keeps what was ticked.
-  const sort = useSort<SortKey>("fury.sort.profiles", SORT_KEYS);
+  const [fallbackSort, setFallbackSort] = useState<SortState<SortKey>>({ key: null, dir: "asc" });
+  const sort = sorting ?? { ...fallbackSort, click: (key: SortKey, first?: Dir) => setFallbackSort(s => nextSort(s, key, first)) };
+  const show = (column: ProfileColumn) => columnPreference ? columnPreference.includes(column) : column !== "notes";
+  const projectShown = showProject && show("project");
   const profiles = sortRows(given, sort, (p, key) => {
     switch (key) {
       case "name":
@@ -181,6 +188,12 @@ export function ProfileTable({
   const [rowHeight, setRowHeight] = useState(58);
   const [range, setRange] = useState({ start: 0, end: WINDOW_FROM });
   const windowed = profiles.length > WINDOW_FROM;
+  const rowIdentity = given.map(profileKey).join("|");
+  useLayoutEffect(() => {
+    const scroller = tableRef.current?.parentElement;
+    if (scroller) scroller.scrollTop = 0;
+    setRange({ start: 0, end: WINDOW_FROM });
+  }, [rowIdentity, sort.key, sort.dir]);
   useEffect(() => {
     if (!windowed) return;
     const scroller = tableRef.current?.parentElement;
@@ -200,7 +213,7 @@ export function ProfileTable({
       scroller.removeEventListener("scroll", update);
       ro.disconnect();
     };
-  }, [windowed, rowHeight, profiles.length]);
+  }, [windowed, rowHeight, profiles.length, rowIdentity, sort.key, sort.dir]);
   useLayoutEffect(() => {
     if (!windowed) return;
     // Correct the estimate from the rows actually on screen.
@@ -217,7 +230,8 @@ export function ProfileTable({
   }
 
   const visible = windowed ? profiles.slice(range.start, range.end) : profiles;
-  const columns = 6 + (showProject ? 1 : 0);
+  const columns = 3 + Number(projectShown) + Number(show("proxy")) + Number(show("status")) + Number(show("lastOpened")) + Number(show("notes"));
+  const selectedVisible = profiles.filter(p => selected.has(profileKey(p))).length;
 
   return (
     <table className="grid" ref={tableRef}>
@@ -226,12 +240,12 @@ export function ProfileTable({
           <th className="checkCol">
             <input
               type="checkbox"
-              aria-label="select all"
-              checked={selected.size > 0 && selected.size === profiles.length}
+              aria-label={t("bi.selectAll")}
+              checked={selectedVisible > 0 && selectedVisible === profiles.length}
               // Neither on nor off: some rows are picked. Without this the box
               // reads as "nothing selected" while a bulk action is armed.
               ref={(el) => {
-                if (el) el.indeterminate = selected.size > 0 && selected.size < profiles.length;
+                if (el) el.indeterminate = selectedVisible > 0 && selectedVisible < profiles.length;
               }}
               onChange={onToggleAll}
             />
@@ -239,10 +253,11 @@ export function ProfileTable({
           <SortTh k="name" sort={sort}>{t("col.name")}</SortTh>
           {/* Only when the list spans projects. Inside one project the column
               would repeat the same value on every row. */}
-          {showProject && <SortTh k="project" sort={sort}>{t("col.project")}</SortTh>}
-          <SortTh k="proxy" sort={sort}>{t("col.proxy")}</SortTh>
-          <SortTh k="status" sort={sort}>{t("col.status")}</SortTh>
-          <SortTh k="lastOpened" sort={sort} first="desc">{t("col.lastOpened")}</SortTh>
+          {projectShown && <SortTh k="project" sort={sort}>{t("col.project")}</SortTh>}
+          {show("proxy") && <SortTh k="proxy" sort={sort}>{t("col.proxy")}</SortTh>}
+          {show("status") && <SortTh k="status" sort={sort}>{t("col.status")}</SortTh>}
+          {show("lastOpened") && <SortTh k="lastOpened" sort={sort} first="desc">{t("col.lastOpened")}</SortTh>}
+          {show("notes") && <th>{t("pw.notes")}</th>}
           <th />
         </tr>
       </thead>
@@ -288,17 +303,18 @@ export function ProfileTable({
           const verdictText = verdict.notes.map((n) => t(n.key, n.vars)).join(" · ");
 
           return (
-            <tr key={p.id} data-row className={selected.has(p.id) ? "picked" : undefined}>
+            <tr key={profileKey(p)} data-row className={selected.has(profileKey(p)) ? "picked" : undefined}>
               <td className="checkCol">
                 <input
                   type="checkbox"
                   aria-label={p.name}
-                  checked={selected.has(p.id)}
-                  onChange={() => onToggle(p.id)}
+                  checked={selected.has(profileKey(p))}
+                  onChange={() => onToggle(profileKey(p))}
                 />
               </td>
               <td>
                 <div className="name">
+                  {onFavorite && <button type="button" className="profileFavorite" aria-pressed={favorites?.has(profileKey(p)) ?? false} aria-label={t(favorites?.has(profileKey(p)) ? "pw.unfavorite" : "pw.favorite", {name:p.name})} onClick={() => onFavorite(p)}>♥</button>}
                   {/* Where the profile opens, as a two-letter badge in the
                       platform's colour, so a list of forty scans by platform.
                       Derived from the start URLs, never fetched: see
@@ -352,12 +368,12 @@ export function ProfileTable({
                   <div className="tags">{p.tags.map((t) => <span key={t}>{t}</span>)}</div>
                 )}
               </td>
-              {showProject && (
+              {projectShown && (
                 <td className="muted nowrap">
                   {p.project_name ?? <span className="dim">{t("col.noProject")}</span>}
                 </td>
               )}
-              <td
+              {show("proxy") && <td
                 className={p.proxy && onNetwork ? "clickable" : undefined}
                 title={p.proxy && onNetwork ? t("net.current") : undefined}
                 onClick={() => p.proxy && onNetwork?.(p)}
@@ -431,8 +447,8 @@ export function ProfileTable({
                     {frontProxyEnabled && p.origin === "local" ? t("fp.frontOnly") : p.allow_no_proxy ? t("row.noProxyAllowed") : t("row.noProxy")}
                   </span>
                 )}
-              </td>
-              <td>
+              </td>}
+              {show("status") && <td>
                 {/* A state, not an instruction.
                     This cell rendered `row.open` — the label on the button two
                     columns to the right — so a profile that was open said
@@ -461,8 +477,8 @@ export function ProfileTable({
                     </div>
                   );
                 })()}
-              </td>
-              <td className="muted small">
+              </td>}
+              {show("lastOpened") && <td className="muted small">
                 {/* docs/12: the metric that matters to someone running accounts
                     is which profiles have gone stale. A profile untouched for
                     two months behaves differently from a live one. */}
@@ -481,7 +497,8 @@ export function ProfileTable({
                     {t("row.onServer", { size: formatSize(p.bundle_bytes) })}
                   </div>
                 )}
-              </td>
+              </td>}
+              {show("notes") && <td className="profileNotes" title={p.notes}>{p.notes || "—"}</td>}
               <td className="actions">
                 <div className="rowActions">
                 {!open && !locked && canLaunch && (

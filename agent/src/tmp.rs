@@ -32,6 +32,35 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         // A failing test should not also fail to clean up, and a cleanup that
         // panics would hide the assertion that actually failed.
-        let _ = std::fs::remove_dir_all(&self.0);
+        // SQLite closes its worker-owned Windows handle just after the pool's
+        // close notification. A single remove can lose that short race and
+        // leave an otherwise completed test database behind.
+        for attempt in 0..12 {
+            match std::fs::remove_dir_all(&self.0) {
+                Ok(()) => return,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+                Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33 | 145)) && attempt < 11 => {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                Err(_) => return,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn task_scratch_is_reclaimed_after_a_brief_windows_handle_release() {
+        let temp = super::TempDir::new("cleanup-lifecycle");
+        let path = temp.0.clone();
+        let file = std::fs::File::create(path.join("fixture.db")).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            drop(file);
+        });
+        drop(temp);
+        release.join().unwrap();
+        assert!(!path.exists(), "Scratch must not survive the owned consumer's exit");
     }
 }

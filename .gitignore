@@ -17,7 +17,7 @@ dist-win/
 # Tauri
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
-# The agent sidecar is a build artefact: scripts/sidecar.sh rebuilds it, and a
+# The agent sidecar is a build artefact: scripts/sidecar.mjs rebuilds it, and a
 # 7 MB binary per platform has no business in the history.
 desktop/src-tauri/binaries/
 
