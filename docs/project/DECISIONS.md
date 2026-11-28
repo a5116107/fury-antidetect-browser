@@ -746,3 +746,26 @@ real owned Secret Service PID and disposable XDG roots; settings seal/reopen,
 actual chained imports/checks/source error/cancellation/restart and cleanup pass.
 The native agent is a real x86_64 ELF; it is not a browser. Desktop GTK and native
 Chromium graph/headless/install/rollback acceptances remain separate in STATE.
+
+
+## 2026-11-29 — Native Linux manager smoke and fatal-consumer cleanup
+
+The GTK shell checks and46native unit tests pass. A plain cargo build would load
+the development URL; that owned build was stopped and replaced with the existing
+tauri/custom-protocol feature so runtime evidence comes from embedded assets.
+WSLg X11 is the actual graphical target. A separate Xvfb could not create its
+shared socket listeners, so no shared display permissions were changed. AT-SPI
+initial-document replacement required bounded fresh reads, not injected controls.
+Root-only X11 lookup selected a hidden GTK leader instead of the reparented real
+window: its Gdk capture caused BadMatch. Recursive PID/geometry matching now finds
+the actual client, and capture is guarded by an X error trap. Settings/Done,
+real screenshot and normal owned WM_DELETE_WINDOW exit0 pass twice.
+
+One fatal verifier process left a native Agent behind; its exact private namespace
+was observed and reclaimed. The outer fixture now handles even fatal consumers by
+checking UID, both private HOME/XDG markers and the process start identity before
+bounded TERM/KILL. A real Linux regression leaves an unrelated process alive and
+makes the second cleanup a no-op. No Windows policy-rejected cleanup target was
+retried. Success, earlier ordinary failure, fatal failure and repeated success
+have separate evidence; new GUI/keyring/API scratch is reclaimed. Native manager
+proof is not a genuine Linux Chromium, headless-browser or installer acceptance.

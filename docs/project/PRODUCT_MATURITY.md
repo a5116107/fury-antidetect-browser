@@ -758,3 +758,30 @@ windows-regression,client-windows-runtime}.log`；`tools/verify-linux.py --agent
 <真实Linux Agent>`可重跑隔离原生验收。Linux桌面GTK检查仍独立进行，真正Linux
 Chromium、图形/无头浏览器、安装包/升级回滚的原PM11验收保持未完成；不向用户
 宣称现在已经交付完整Linux浏览器。
+
+
+### PM11.1 原生GTK桌面基础验收
+
+- `cargo check --offline --locked -p fury-desktop` 成功；原生桌面 **46项测试通过**。
+  测试后默认dev-URL构建主动中止（exit130保留于原日志），改用
+  `cargo build --offline --locked -p fury-desktop --features tauri/custom-protocol`
+  成功构建内嵌前端的真实Linux程序，不借本机Vite服务冒充安装态页面。
+- `python3 tools/verify-linux.py --agent <Linux ELF> --desktop <Linux GTK ELF>`
+  连续两次通过：独立DBus/真实钥匙链、实际AT-SPI可见控件点击Settings→Done、
+  客户区截图、只对目标PID窗口发送正常WM_DELETE_WINDOW并exit0，随后原有
+  导入/提取完整链路与清理继续通过。截图`dist-win/linux-desktop.png`已目视检查，
+  是原生WebKit管理界面而非空白或测试注入结果。
+- 本机WSLg共享X11目录不适合另起Xvfb；验证改为实际WSLg显示，不修改共享目录
+  权限。WebKit首次加载替换无障碍文档时只做有界只读重查；WSLg窗口需在装饰
+  框架下递归匹配PID/几何，忽略GTK隐藏leader，避免截图命中错误窗口。
+- 截图工具早期异常退出确实留下1个测试Agent，已按其私有HOME/XDG与实际exe
+  身份回收。验证器外层现按UID、私有目录和PID启动时间核验后有界回收，即使
+  内层异常退出也不遗漏。新增真实进程测试确认只结束本次消费者、保留无关进程，
+  重复调用为零；Linux清理回归4通过/2平台跳过，Windows4通过/2平台跳过。
+- Chromium158.0.8127.89官方源码标签VERSION读取HTTP200（镜像独立429不影响
+  原站证据）；后续Linux内核是实际源码构建工作，不是资源源不存在。当前WSL
+  位于C盘且物理余量约137GiB，Chromium全构建约需150–200GB，H盘约492GiB；
+  后续构建目录需显式做空间/IO选择，保留现有WSL与用户数据，不擅自迁移发行版。
+
+这完成的是Linux管理器/Agent基础，而不是Linux浏览器产品。PM11.2真实内核、
+PM11.3浏览器图形/无头画像与代理、PM11.4发行安装与升级恢复仍按原合同执行。

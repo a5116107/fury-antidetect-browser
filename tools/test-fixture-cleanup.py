@@ -8,6 +8,8 @@ from pathlib import Path
 import runpy
 import json
 import socket
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -19,6 +21,25 @@ fixture_home = helpers["fixture_home"]
 
 
 class FixtureCleanupTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Native Linux process ownership')
+    def test_linux_fatal_consumer_cleanup_protects_unrelated_processes(self):
+        stop = runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))['stop_fixture_processes']
+        with fixture_home('fury-cleanup-linux-') as name:
+            root = Path(name)
+            env = {**os.environ, 'HOME':str(root/'user'), 'XDG_RUNTIME_DIR':str(root/'runtime')}
+            owned = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], env=env)
+            other = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+            try:
+                self.assertEqual(stop(root), 1)
+                self.assertIsNotNone(owned.wait(timeout=3))
+                self.assertIsNone(other.poll())
+                self.assertEqual(stop(root), 0)
+            finally:
+                for process in (owned, other):
+                    if process.poll() is None: process.terminate()
+                    process.wait(timeout=3)
+        self.assertFalse(root.exists())
+
     @unittest.skipUnless(os.name != "nt", "Native Unix socket semantics")
     def test_shared_agent_client_uses_the_isolated_unix_socket_and_reclaims_it(self):
         with fixture_home("fury-cleanup-ipc-") as name:

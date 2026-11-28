@@ -1,26 +1,25 @@
 # Project state
 
 <!-- resume:start -->
-PM10 complete/local75dc1f8: genuine157/158 pins+UA/CH, copy trial/exact backup/
-restore/failed-trial/missing-backup/Trash guards; native/install/restart/rollback
-PASS. 602 source tests (2ignored). Original11tables/profile files/farm/core/
-OSproxy/prefs unchanged (cores-readback.log). rollback-cores pair+DB retained.
-Original14:8done/3partial/3open. No official-origin push; local code/test/build/
-install/commit authorized. PM10 contract24; PM11 contract25.
-Active PM11.1: Ubuntu24.04/WSLg/root; GTK/WebKit/keyring/compiler deps installed.
-Old APT proxy bypassed per-command; Windows/OS configs untouched. Existing
-registry cache reused with Cargo.lock SHA; explicit native Rust1.92 (not1.75).
-Linux397agent/2ignored,22platform,142shared PASS; added unknown-version denial
-PASS. ELF built; Linux actual version/cache/bounded probe repaired (red->green).
-Unit factory reuses existing test Vault; production uses real OS service.
-Native ELF/0600 socket/owned SecretService/encryption/restart/proxy import/source
-and cleanup twice PASS (linux-runtime.log). Windows396 + installed proxy flow PASS.
-Linux foundation ready for local commit. GTK desktop52272 live, seeding/checking
-pinned dependencies; its platform acceptance is independent and still pending. Stable ~/.cache/fury-cargo-target; no second source tree. No real Linux
-Chromium asset yet: graphical/headless/install/upgrade acceptance remains open.
-Rejected historical cleanup paths below protected. Real supplier/signing waits
-separate; PM08/12/13 pending, PM11 partial not shipped. Next finish GTK/source
-review and GTK result; then actual Linux core/desktop acceptance.
+PM10 complete/local75dc1f8: genuine157/158 pins+UA/CH, clone trial/exact backup/
+restore/failure/Trash guards; native/NSIS/restart/rollback PASS. 602source/2ignored.
+Original11tables/profile files/farm/core/OSproxy/prefs unchanged (cores-readback.log).
+rollback-cores pair+DB retained. Original14:8done/3partial/3open.
+No official-origin push; local implementation/test/build/install/commit authorized.
+PM11 foundation7d5981d; GTK additions ready to commit. Contracts24/25.
+Ubuntu24.04/WSLg: Linux397agent/2ignored,22platform,142shared + added unknown-version
+case PASS; Windows396 PASS. Actual version/cache/bounded probe and unit Vault fixed.
+GTK check,46tests and embedded custom-protocol build PASS. Native manager visible
+Settings/Done/screenshot/normal close twice PASS (linux-desktop-native.log/png).
+Real SecretService/0600 IPC/encryption/restart/import/source and cleanup PASS.
+Fatal screenshot verifier had left1Agent, recovered; outer owner/start-identity
+cleanup regression protects unrelated processes, repetition0. New scratch gone.
+Next commit GTK evidence, then PM11.2 actual Linux core: official158 source tag
+HTTP200; no prebuilt Linux browser asset. WSL is on C/free137GiB vs150-200GB build;
+H/free492GiB. Pick bounded build storage without migrating WSL/user data.
+No actual Linux Chromium/graphical+headless browser/install acceptance claimed.
+Registry/cache reused; no source clone yet. Historical rejected deletions below
+protected. Supplier/signing waits separate; PM08/12/13 pending, PM11 partial.
 <!-- resume:end -->
 
 ## Acceptance
@@ -44,7 +43,8 @@ review and GTK result; then actual Linux core/desktop acceptance.
   restart/rollback/data preservation. §17.
 - PM10 verified/installed: genuine157/158 pins/UA+CH, clone trial/backup/recovery,
   failures/Trash/missing pin guards, native/team/NSIS/old-data/rollback. §24.
-- PM11 partial: source/native ELF/keyring/proxy runtime twice PASS; GTK check active;
+- PM11 partial: native Agent/proxy/keyring and GTK check/46tests/embedded build/
+  real Settings/Done/capture/normal exit twice PASS;
   actual native Linux core,
   graphical/headless browser/install/upgrade acceptance remains open. §25.
 - PM12 pending independent Firefox/mobile/cloud-device deliveries (PM10/resources).
