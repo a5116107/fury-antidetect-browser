@@ -238,7 +238,9 @@ def run(args):
                 'persona_id': persona['id'], 'fp_seed': 17, 'proxy_id': saved_id, 'timezone': None, 'languages': None,
                 'overrides': {}, 'start_urls': [], 'allow_no_proxy': False, 'last_opened_at': None}
             profile['id'] = agent.call('profiles.upsert', profile)['id']
-            assert 'Reassign' in agent.call('proxies.delete', {'id': saved_id}, error=True, code='ux.deleteProtected')
+            agent.call('proxies.delete', {'id': saved_id}, error=True, code='ux.deleteProtected')
+            assert any(p['id'] == saved_id for p in agent.call('proxies.list'))
+            assert next(p for p in agent.call('profiles.list') if p['id'] == profile['id'])['proxy_id'] == saved_id
             agent.call('profiles.upsert', {**profile, 'proxy_id': None})
             assert any(p['id'] == saved_id for p in agent.call('proxies.list'))
             print('PASS deleting an assigned proxy is blocked at IPC; explicit reassignment preserves both records')
@@ -248,7 +250,8 @@ def run(args):
             print('PASS bulk unbind accepts its existing empty-ID contract and retains the saved proxy')
             deleted = agent.call('proxies.upsert', {**saved_proxy(), 'id': '', 'name': 'Disposable deleted proxy'})['id']
             agent.call('proxies.delete', {'id': deleted})
-            assert 'removed' in agent.call('profiles.upsert', {**profile, 'proxy_id': deleted}, error=True, code='ux.proxyRemoved')
+            agent.call('profiles.upsert', {**profile, 'proxy_id': deleted}, error=True, code='ux.proxyRemoved')
+            assert next(p for p in agent.call('profiles.list') if p['id'] == profile['id'])['proxy_id'] is None
             print('PASS a stale binding selection is rejected after another action deletes the proxy')
 
 

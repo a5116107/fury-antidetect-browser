@@ -1,53 +1,56 @@
 # Project state
 
 <!-- resume:start -->
-PM10 complete: final Windows NSIS install0, genuine157/158 pin/UA+CH/two-hop,
-copy trial/exact old cookie backup/restart/restore/failed-trial/missing-backup PASS.
-602 source tests PASS (396agent/2ignored,47desktop,142shared,17platform).
-Final native picker/repair/switch/restore/exit/theme/size/keyboard/12px+4.5:1 PASS;
-cores-installed.log. Actual old pair/new app/reopen original data PASS;
-cores-readback.log:11tables/profile files/farm/core/OSproxy unchanged; prefs exact.
-Rollback pair+DB at dist-win/rollback-cores; original baseline cores-before.json.
-Original14:8done/2partial/4open. Source baseline5a49927; local commit next.
-No official-origin push; local code/test/build/install authorized. Contract section24.
-Next PM11: WSL Ubuntu24.04+WSLg+root available; no official Linux core asset.
-Linux cargo network timed out; exact owned check exited. Offline check reusing
-Windows registry needs aes0.8.4, download only lock-checksummed missing crates;
-use stable ~/.cache/fury-cargo-target, no clone or OS proxy change.
-Historical native deletion rejections remain protected (cleanup section).
-Real supplier/signing waits remain separate; PM08/11/12/13 not delivered.
+PM10 complete/local75dc1f8: genuine157/158 pins+UA/CH, copy trial/exact backup/
+restore/failed-trial/missing-backup/Trash guards; native/install/restart/rollback
+PASS. 602 source tests (2ignored). Original11tables/profile files/farm/core/
+OSproxy/prefs unchanged (cores-readback.log). rollback-cores pair+DB retained.
+Original14:8done/3partial/3open. No official-origin push; local code/test/build/
+install/commit authorized. PM10 contract24; PM11 contract25.
+Active PM11.1: Ubuntu24.04/WSLg/root; GTK/WebKit/keyring/compiler deps installed.
+Old APT proxy bypassed per-command; Windows/OS configs untouched. Existing
+registry cache reused with Cargo.lock SHA; explicit native Rust1.92 (not1.75).
+Linux397agent/2ignored,22platform,142shared PASS; added unknown-version denial
+PASS. ELF built; Linux actual version/cache/bounded probe repaired (red->green).
+Unit factory reuses existing test Vault; production uses real OS service.
+Native ELF/0600 socket/owned SecretService/encryption/restart/proxy import/source
+and cleanup twice PASS (linux-runtime.log). Windows396 + installed proxy flow PASS.
+Linux foundation ready for local commit. GTK desktop52272 live, seeding/checking
+pinned dependencies; its platform acceptance is independent and still pending. Stable ~/.cache/fury-cargo-target; no second source tree. No real Linux
+Chromium asset yet: graphical/headless/install/upgrade acceptance remains open.
+Rejected historical cleanup paths below protected. Real supplier/signing waits
+separate; PM08/12/13 pending, PM11 partial not shipped. Next finish GTK/source
+review and GTK result; then actual Linux core/desktop acceptance.
 <!-- resume:end -->
 
 ## Acceptance
-- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM09/PM10 (8); PM03/PM14 partial (2); PM08/PM11/PM12/PM13 open (4).
-- PM01: verified plan + actual 8-page/32-state prototype, not future business code.
-- PM02: installed network settings, explicit system fixed-proxy read, validation,
-  front failure/recovery and unchanged OS proxy/data. Plan sections 8/13.
-- PM05: verified favorites/views/columns/bulk editing/undo/permissions/performance;
-  real PostgreSQL roles/CAS, native 1k/10k, install/restart/data PASS. §15.
-- PM03: .1/.2 installed, request metadata and guarded manual session change.
-  .3 source/runtime/native/installed and native owner team transport verified;
-  real supplier and multi-member handoff acceptance remain pending.
-  .4 local pool implementation and installed acceptance verified per §20; .5
-  system fixed-follow locally verified per §21; real supplier/team acceptance pending.
-- PM04: verified real-browser diagnostics/history, explicit services/permissions,
-  native UI/install/rollback/data and Windows settings isolation. §22.
-- PM06: verified ingress bounds, scoped CRUD/check/import/rotate/credential routes,
-  keyset pagination, ETag/If-Match, token-bound idempotency, RFC 9457/settings UI.
-  Source/native/UI build and NSIS install PASS. §19.
-  Installed Settings → Local API enable/token/copy/use/revoke/401/disable and
-  close/reopen defaults and data preservation PASS; no API test state remains.
-- PM07: verified installed task center, single scheduler, persisted claim/run fence,
-  cancellation cleanup, no restart replay, failed-only retry and current team permissions.
-  Agent380/2 ignored, desktop46; native UI/runtime/team/install/data/rollback PASS. §23.
-- PM08: pending visual RPA/templates/debug/publish (PM07); no placeholder completion.
-- PM09: verified complete; real two-core click/text/layout/lifecycle, native UI/install/restart, rollback and data preservation. PRODUCT_MATURITY.md §17.
-- PM10: verified complete/installed (§24); genuine157/158, pins/UA+CH, copy trial/backup/restore, failed recovery, native/team/installer/original-data/rollback PASS.
-- PM11: pending actual Linux graphical/headless/install/upgrade validation (PM10).
-- PM12: pending independent Firefox/mobile/cloud-device deliveries (PM10/resources).
-- PM13: pending SSO/revocation/cross-org/team handoff (PM06/PM07, isolated IdP).
-- PM14: incremental local installers/data rollback verified; full signed update channel
-  and product backup/restore remain open; certificate owner: operator.
+- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM09/PM10 (8); PM03/PM11/PM14 partial (3); PM08/PM12/PM13 open (3). Contracts/evidence: [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md).
+- PM01 verified plan and 8-page/32-state prototype; not future business code.
+- PM02 verified installed network settings/system fixed proxy/guarded recovery;
+  original Windows settings and data preserved. Plan §§8/13.
+- PM05 verified views/favorites/columns/bulk editing/undo/real team roles/CAS,
+  native 1k/10k performance, install/restart/data. §15.
+- PM03 .1/.2 installed: metadata/guarded session change; .3 API extraction local
+  runtime/native/team owner transport verified, real supplier/multi-member pending.
+  .4 local exclusive pool installed (§20); .5 system fixed-follow verified (§21).
+- PM04 verified browser diagnostics/history, explicit service evidence/permissions,
+  native/theme/install/rollback/data and Windows isolation. §22.
+- PM06 verified scoped API/ETag/idempotency/limits and native Settings enable/token/
+  use/revoke/401/disable/reopen; installed, original data retained, fixture removed. §19.
+- PM07 verified sole scheduler/persisted claim fence/cancel/restart interruption/
+  failed-only retry/current team permissions; native/runtime/install/rollback. §23.
+- PM08 pending visual RPA/templates/debug/publish; PM07 dependency complete.
+- PM09 verified real two-core synchronization/layout/lifecycle and native/install/
+  restart/rollback/data preservation. §17.
+- PM10 verified/installed: genuine157/158 pins/UA+CH, clone trial/backup/recovery,
+  failures/Trash/missing pin guards, native/team/NSIS/old-data/rollback. §24.
+- PM11 partial: source/native ELF/keyring/proxy runtime twice PASS; GTK check active;
+  actual native Linux core,
+  graphical/headless browser/install/upgrade acceptance remains open. §25.
+- PM12 pending independent Firefox/mobile/cloud-device deliveries (PM10/resources).
+- PM13 pending SSO/revocation/cross-org/team handoff (PM06/PM07, isolated IdP).
+- PM14 local installation/data rollback verified incrementally; full signed update
+  channel/product backup-restore open; certificate owner: operator.
 
 ## Preserved prior evidence and external observations
 - Earlier proxy deliveries retain their existing linked contracts; no upstream sync.

@@ -705,3 +705,44 @@ archive produced after opening new Chromium. OS file leases protect active
 versions; saved profiles, Trash and retained rollback pins all protect uninstall.
 No user engine is automatically upgraded, and a missing team pin never falls
 back to another installed version. Final installed acceptance stays in STATE.
+
+
+## 2026-11-29 — PM11 native Linux foundations and evidence separation
+
+Ubuntu24.04/WSLg is available locally. The first Cargo command used a new
+registry and stalled; reuse of the existing Windows crates.io cache avoided a
+second dependency tree. Missing platform crates were fetched only with their
+existing Cargo.lock SHA-256, without changing package versions. Setting
+CARGO_HOME alone selected /usr/bin/rustc1.75 despite Cargo1.92; the native stable
+Rust1.92 bin directory must be explicit. APT independently used an obsolete
+unreachable proxy; per-command Acquire::http/https::Proxy=DIRECT installed the
+required GTK3/WebKit4.1/SecretService/build packages. Original APT and Windows
+proxy configuration was not overwritten. Cache root is the single native
+~/.cache/fury-cargo-target; no second source checkout was created.
+
+Linux core_version previously always returned None; linux-version-red.log shows
+that failing assertion. The existing Unix installer probe now has 2-second and
+16KiB output bounds, owns its process group and shares its result with a
+file-identity-bounded Linux cache. Repeated status reads do not spawn another
+probe, and replaced binaries invalidate cached versions. Linux default selection
+rejects missing evidence rather than inventing the build's 158 identity. Tests
+with version fixtures, changed files, oversized output and a hung child pass;
+these prove the mechanism, not a genuine Linux Chromium delivery.
+
+The first Linux suite had 395pass/2fail/2ignored: two HTTP tests tried to save
+credentials against the host keychain. Agent's unit-only store creation now uses
+its existing open_for_tests/fixed Vault. Production construction is unchanged.
+The repeated suite has397agent/22platform/142shared pass, with2existing ignores;
+the added default-without-version regression separately passes. Windows'396-agent
+suite and the actual installed named-pipe proxy-import regression still pass.
+
+The shared verifier now adapts only its transport (Windows named pipes or private
+Unix sockets); existing import/source assertions are reused. One assertion still
+expected the old English word Reassign after PM03's stable delete error changed.
+It now checks the original error code and independently reads both unchanged
+proxy and profile binding; stale removed-proxy saves also preserve the unbound
+profile. No product guard was removed. Native Linux runtime uses a private DBus,
+real owned Secret Service PID and disposable XDG roots; settings seal/reopen,
+actual chained imports/checks/source error/cancellation/restart and cleanup pass.
+The native agent is a real x86_64 ELF; it is not a browser. Desktop GTK and native
+Chromium graph/headless/install/rollback acceptances remain separate in STATE.

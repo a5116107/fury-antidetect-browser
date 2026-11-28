@@ -345,10 +345,7 @@ fn probe_version(exe: &Path) -> Result<String> {
 
     #[cfg(not(windows))]
     {
-        let out = std::process::Command::new(exe)
-            .arg("--version")
-            .output()
-            .with_context(|| format!("running {}", exe.display()))?;
+        let out = bounded_version_output(exe)?;
 
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);
@@ -377,6 +374,112 @@ fn probe_version(exe: &Path) -> Result<String> {
         }
         Ok(said)
     }
+}
+
+#[cfg(unix)]
+fn bounded_version_output(exe: &Path) -> Result<std::process::Output> {
+    use std::{
+        io::Read,
+        os::unix::process::CommandExt,
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+    struct Probe(std::process::Child);
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            // SAFETY: spawn created this probe's own process group. Its
+            // descendants must also release inherited stdout/stderr handles.
+            unsafe {
+                libc::kill(-(self.0.id() as libc::pid_t), libc::SIGKILL);
+            }
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    fn read(pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<std::io::Result<Vec<u8>>> {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            pipe.take(16385).read_to_end(&mut bytes)?;
+            Ok(bytes)
+        })
+    }
+    let mut probe = Probe(
+        std::process::Command::new(exe)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .context("starting the browser version probe")?,
+    );
+    let stdout = read(probe.0.stdout.take().context("version stdout")?);
+    let stderr = read(probe.0.stderr.take().context("version stderr")?);
+    let started = Instant::now();
+    let status = loop {
+        match probe.0.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Err(error) => break Err(anyhow::Error::from(error)),
+            Ok(None) if started.elapsed() >= Duration::from_secs(2) => {
+                break Err(anyhow::anyhow!("the browser version probe timed out"));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    drop(probe);
+    let stdout = stdout
+        .join()
+        .map_err(|_| anyhow::anyhow!("version stdout reader failed"))??;
+    let stderr = stderr
+        .join()
+        .map_err(|_| anyhow::anyhow!("version stderr reader failed"))??;
+    anyhow::ensure!(
+        stdout.len() <= 16384 && stderr.len() <= 16384,
+        "browser version output exceeds its limit"
+    );
+    Ok(std::process::Output {
+        status: status?,
+        stdout,
+        stderr,
+    })
+}
+
+/// Status polling must not spawn a new browser probe on every refresh. The
+/// bounded cache follows the executable's actual inode, size and modification.
+#[cfg(target_os = "linux")]
+pub(crate) fn cached_linux_version(exe: &Path) -> Option<String> {
+    use std::{
+        collections::HashMap,
+        os::unix::fs::MetadataExt,
+        sync::{Mutex, OnceLock},
+        time::SystemTime,
+    };
+    type Entry = (u64, u64, SystemTime, Option<String>);
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Entry>>> = OnceLock::new();
+    let exe = exe.canonicalize().ok()?;
+    let metadata = exe.metadata().ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    let stamp = (metadata.ino(), metadata.len(), metadata.modified().ok()?);
+    let mut cache = CACHE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some((inode, size, modified, value)) = cache.get(&exe) {
+        if (*inode, *size, *modified) == stamp {
+            return value.clone();
+        }
+    }
+    let value = probe_version(&exe).ok().and_then(|value| {
+        let version = value.split_whitespace().last()?;
+        fury_shared::overrides::browser_version(version).map(|_| version.to_owned())
+    });
+    if cache.len() >= 64 {
+        cache.clear();
+    }
+    cache.insert(exe, (stamp.0, stamp.1, stamp.2, value.clone()));
+    value
 }
 
 fn unpack(archive: &Path, into: &Path) -> Result<()> {
@@ -570,6 +673,32 @@ fn unquarantine(tree: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn version_probe_bounds_hung_processes_and_output_without_leaving_children() {
+        use std::{
+            os::unix::fs::PermissionsExt,
+            time::{Duration, Instant},
+        };
+        let root = crate::tmp::TempDir::new("version-probe-bounds");
+        let exe = root.join("chrome");
+        std::fs::write(&exe, b"#!/bin/sh\nsleep 30 &\necho $!\nwait\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let start = Instant::now();
+        assert!(probe_version(&exe)
+            .unwrap_err()
+            .to_string()
+            .contains("timed out"));
+        assert!(start.elapsed() < Duration::from_secs(4));
+        std::fs::write(&exe, b"#!/bin/sh\nhead -c 65536 /dev/zero\n").unwrap();
+        assert!(probe_version(&exe)
+            .unwrap_err()
+            .to_string()
+            .contains("limit"));
+        std::fs::write(&exe, b"#!/bin/sh\nprintf 'Chromium 158.0.8127.89\\n'\n").unwrap();
+        assert_eq!(probe_version(&exe).unwrap(), "Chromium 158.0.8127.89");
+    }
 
     #[test]
     fn disk_preflight_and_full_version_rollback_paths_do_not_alias_patch_versions() {

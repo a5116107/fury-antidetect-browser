@@ -218,6 +218,9 @@ pub fn select(pin: Option<&str>) -> Result<Selection> {
     let path = crate::core_binary()
         .filter(|p| crate::core_outdated(p).is_none())
         .context("core.missing")?;
+    #[cfg(target_os = "linux")]
+    let version = crate::core_version(&path).context("core.invalid")?;
+    #[cfg(not(target_os = "linux"))]
     let version = crate::core_version(&path).unwrap_or_else(|| crate::CHROME_FULL_VERSION.into());
     Ok(Selection {
         path,
@@ -324,6 +327,31 @@ pub async fn remove(store: &crate::store::Store, version: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_default_without_version_evidence_never_claims_the_build_version() {
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = crate::tmp::TempDir::new("linux-core-selection");
+        let exe = dir.join("chrome");
+        std::fs::write(&exe, b"#!/bin/sh\nprintf 'not a version\\n'\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let home = std::env::var_os("FURY_HOME");
+        let core = std::env::var_os("FURY_CORE");
+        std::env::set_var("FURY_HOME", &*dir);
+        std::env::set_var("FURY_CORE", &exe);
+        let denied = select(None).is_err();
+        for (key, value) in [("FURY_HOME", home), ("FURY_CORE", core)] {
+            match value {
+                Some(v) => std::env::set_var(key, v),
+                None => std::env::remove_var(key),
+            }
+        }
+        assert!(
+            denied,
+            "An unreadable Linux version must not become an invented 158 identity"
+        );
+    }
     #[test]
     fn catalogue_has_real_distinct_versions_and_safe_pinned_assets() {
         for item in catalogue() {

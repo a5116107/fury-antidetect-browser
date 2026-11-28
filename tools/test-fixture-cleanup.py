@@ -6,6 +6,8 @@ import gc
 import os
 from pathlib import Path
 import runpy
+import json
+import socket
 import tempfile
 import threading
 import time
@@ -17,6 +19,40 @@ fixture_home = helpers["fixture_home"]
 
 
 class FixtureCleanupTests(unittest.TestCase):
+    @unittest.skipUnless(os.name != "nt", "Native Unix socket semantics")
+    def test_shared_agent_client_uses_the_isolated_unix_socket_and_reclaims_it(self):
+        with fixture_home("fury-cleanup-ipc-") as name:
+            root = Path(name)
+            client = helpers['Agent'](Path('/no-executable'), Path('/no-core'), root)
+            self.assertEqual(client.env['FURY_SOCKET'], str(root/'agent.sock'))
+            outcomes = [dict(id=1, ok=dict(ready=True)), dict(id=1, err='fixture rejection', code='core.missing')]
+            errors = []
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                server.bind(client.pipe)
+                server.listen(2)
+                server.settimeout(3)
+
+                def reply():
+                    try:
+                        for outcome in outcomes:
+                            with server.accept()[0] as connection, connection.makefile('rwb', buffering=0) as stream:
+                                request = json.loads(stream.readline())
+                                self.assertEqual(request['method'], 'status')
+                                stream.write((json.dumps(outcome)+'\n').encode())
+                    except BaseException as error:
+                        errors.append(error)
+
+                worker = threading.Thread(target=reply)
+                worker.start()
+                try:
+                    self.assertEqual(client.call('status'), dict(ready=True))
+                    self.assertEqual(client.call('status', error=True, code='core.missing'), 'fixture rejection')
+                finally:
+                    worker.join(timeout=4)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(errors, [])
+        self.assertFalse(root.exists())
+
     @unittest.skipUnless(os.name == "nt", "Native Windows Known Folder semantics")
     def test_native_preference_guard_ignores_fake_appdata(self):
         before = helpers["desktop_config_digest"]()

@@ -121,7 +121,7 @@ def ui(args, agent, home, url):
 
 
 def run(args):
-    assert os.name == 'nt'
+    assert not args.desktop or os.name == 'nt', 'The existing WebView UI acceptance targets Windows'
     with helpers['fixture_home'](prefix='fury-proxy-source-') as name, contextlib.ExitStack() as stack:
         home = Path(name)
         target = stack.enter_context(serve(base['origin']()))

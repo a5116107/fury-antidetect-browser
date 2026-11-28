@@ -395,7 +395,12 @@ fn start_urls_for(dir: &std::path::Path, configured: &[String], start_page: &str
 impl Agent {
     pub async fn new() -> anyhow::Result<Arc<Self>> {
         paths::ensure_data_dir()?;
+        #[cfg(not(test))]
         let store = Store::open(&paths::db_path()).await?;
+        // Unit tests own an isolated, deterministic vault. Native acceptance
+        // runs the production binary against the actual OS credential service.
+        #[cfg(test)]
+        let store = Store::open_for_tests(&paths::db_path()).await?;
         // A browser may outlive an agent crash. Preserve its reservation until
         // an operator confirms that the old process is closed.
         store.mark_proxy_leases_for_recovery().await?;

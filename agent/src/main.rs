@@ -421,7 +421,8 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
 /// bundle ships one next to the agent. FURY_CORE overrides for a development
 /// tree, where the build output is somewhere only the developer knows.
 /// The Chrome version of a core, read without starting it: the PE version
-/// resource on Windows, Info.plist on macOS. None when it cannot be read, and
+/// resource on Windows, Info.plist on macOS, bounded --version on Linux.
+/// None when it cannot be read, and
 /// that is not treated as a mismatch -- a core that will not say is a core the
 /// existing checks already deal with at launch.
 pub fn core_version(exe: &std::path::Path) -> Option<String> {
@@ -438,6 +439,10 @@ pub fn core_version(exe: &std::path::Path) -> Option<String> {
         let start = rest.find("<string>")? + "<string>".len();
         let end = rest[start..].find("</string>")?;
         return Some(rest[start..start + end].trim().to_string());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        return install_core::cached_linux_version(exe);
     }
     #[allow(unreachable_code)]
     None
@@ -1109,6 +1114,25 @@ mod tests {
 #[cfg(test)]
 mod core_build_tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_reads_the_real_engine_version_and_invalidates_changed_binaries() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = crate::tmp::TempDir::new("linux-core-version");
+        let exe = root.join("chrome");
+        std::fs::write(&exe, b"#!/bin/sh\nprintf x >> \"${0%/*}/calls\"\nprintf 'Chromium 157.0.8103.39\\n'\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(core_version(&exe).as_deref(), Some("157.0.8103.39"));
+        assert_eq!(core_outdated(&exe).as_deref(), Some("157.0.8103.39"));
+        assert_eq!(std::fs::read(root.join("calls")).unwrap(), b"x");
+        std::fs::write(&exe, b"#!/bin/sh\nprintf y >> \"${0%/*}/calls\"\nprintf 'Chromium 158.0.8127.89\\n'\n# replaced binary\n").unwrap();
+        assert_eq!(core_version(&exe).as_deref(), Some("158.0.8127.89"));
+        assert_eq!(core_outdated(&exe), None);
+        assert_eq!(std::fs::read(root.join("calls")).unwrap(), b"xy");
+        std::fs::write(&exe, b"#!/bin/sh\nprintf 'not a browser version\\n'\n").unwrap();
+        assert_eq!(core_version(&exe), None);
+    }
 
     #[test]
     fn releases_compare_as_numbers_not_text() {

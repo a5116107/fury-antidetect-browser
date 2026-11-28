@@ -148,7 +148,11 @@ class Agent:
         self.env = os.environ.copy()
         self.env.update(FURY_HOME=str(home), FURY_CORE=str(core), FURY_IP_CHECK="http://check.invalid/json")
         tag = hashlib.sha256(str(home).encode("utf-8")).hexdigest()[:8]
-        self.pipe = "\\\\.\\pipe\\fury-" + tag
+        if os.name == "nt":
+            self.pipe = "\\\\.\\pipe\\fury-" + tag
+        else:
+            self.pipe = str(home / "agent.sock")
+            self.env['FURY_SOCKET'] = self.pipe
         self.executable = executable
         self.home = home
         self.process = None
@@ -158,7 +162,7 @@ class Agent:
         self.log = open(self.home / "runtime.log", "ab")
         self.process = subprocess.Popen([str(self.executable), "serve"], env=self.env,
                                         stdout=self.log, stderr=self.log,
-                                        creationflags=subprocess.CREATE_NO_WINDOW)
+                                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
@@ -177,7 +181,15 @@ class Agent:
                 time.sleep(0.1)
         raise AssertionError("Isolated agent did not become ready")
 
-    def call(self, method, params=None, error=False, code=None):
+    @contextlib.contextmanager
+    def connect(self):
+        if os.name != "nt":
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                connection.settimeout(60)
+                connection.connect(self.pipe)
+                with connection.makefile("rwb", buffering=0) as stream:
+                    yield stream
+            return
         # Match the native client's bounded ERROR_PIPE_BUSY handling. CRT open()
         # maps this expected contention to EINVAL and loses the Windows code.
         import ctypes
@@ -197,6 +209,10 @@ class Agent:
                 raise ctypes.WinError(last_error)
             time.sleep(0.05)
         with os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY), "r+b", buffering=0) as stream:
+            yield stream
+
+    def call(self, method, params=None, error=False, code=None):
+        with self.connect() as stream:
             stream.write((json.dumps({"id": 1, "method": method, "params": params or {}}) + "\n").encode())
             raw = bytearray()
             while not raw.endswith(b"\n"):

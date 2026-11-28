@@ -706,3 +706,55 @@ aigcnews.cn 的 Jolly UI Grid List Direct Row Actions（MIT，固定源码修订
 
 PM10原完整验收已完成并安装；全局原14项为8完成、2部分、4待交付。后续继续
 PM11 Linux完整平台合同，不能用已有Windows二进制或Rust编译结果冒充Linux内核。
+
+
+## 25. PM11 Linux平台实施与验收边界
+
+本机目标为Ubuntu 24.04 x86_64，先用现有WSL2/WSLg验证；不新增源码副本或工作树。
+官方v0.7.2资产页实读仅有Windows/macOS浏览器内核，Linux资源是server而非浏览器。
+系统Chrome、Windows程序在WSL中启动、改UA、Rust编译成功都不替代Fury Linux内核。
+
+1. PM11.1：在同一源码与Cargo.lock下编译/测试Linux agent/shared/platform和桌面壳，
+   补实际GTK/WebKit/系统密钥链依赖；Linux编译缓存固定到本机用户缓存，不混用
+   Windows目标文件。registry包可跨平台复用，只按锁文件SHA-256补缺失包，不为
+   WSL网络问题改Windows系统代理，也不创建另一套依赖环境来重复相同尝试。
+2. PM11.2：原位扩展既有core/build脚本与GN参数为真正Linux Chromium，复用原补丁
+   队列与配置载体；校验版本、必需动态库、字体、沙箱和显示后端。Linux版本清单
+   只能登记已经生成并实测的归档摘要，不把Windows清单复制成Linux下载地址。
+3. PM11.3：真实图形和无头环境验证代理双跳、凭据/密钥链隔离、浏览器画像/体检、
+   自动化/任务取消与恢复、独立用户数据和权限。需图形与无头证据分别通过，
+   WSLg观察标明WSL环境，不据此宣称所有发行版适配完成。
+4. PM11.4：Linux本机安装/正常启动/重开、坏安装恢复、已有数据保留和版本回滚；
+   同一900×560与1280×800、深浅主题、键盘/对比度及错误恢复合同。生成可复用
+   安装产物和入口说明，清理本任务scratch，保留Linux可复用缓存/必要回滚。
+
+原PM11完整验收保留。当前仅进入源代码与环境验证，不将缺官方资产当作所有工作
+外部阻塞；编译、补依赖和Linux内核实现仍由本任务推进，源码/运行/用户流分层记录。
+
+
+### PM11.1 已验证的原生Agent基础（2026-11-29）
+
+- 已在同一源码上补齐Ubuntu24.04 GTK3/WebKit4.1/SecretService与编译依赖；
+  已有Cargo缓存跨平台复用，缺包逐个按Cargo.lock摘要验证，没有升级任何依赖。
+  APT旧代理和Rust1.75误选问题已查明并用本次命令参数解除，未更改Windows代理。
+- 原Linux读取内核版本恒为None的回归先失败后通过；原Unix安装探测现有2秒/
+  16KiB边界并回收子进程组，Linux版本缓存随文件变化失效，不因列表刷新反复
+  启动探测。未知版本的默认内核拒绝启动，不用编译常量冒充实际版本。
+- 原生Linux测试397 Agent/22 platform/142 shared通过，保留2个既有忽略；
+  追加的未知版本拒绝用例独立通过。两个原HTTP测试依赖宿主钥匙链的缺口已修复：
+  仅unit构造复用已有固定测试Vault，生产构造仍使用真实OS服务。
+- 真正的x86_64 ELF Agent在私有DBus和可回收XDG目录中使用真实Secret Service，
+  核对实际服务PID、Unix Socket的0600/属主、加密设置与重启读回。原有代理导入
+  和供应商fixture验证器复用，覆盖混合格式、自动HTTP/SOCKS5、十条不同会话、
+  429、认证失败、6秒检测超时、导入去重、草稿/最新观察、占用删除保护、动态
+  提取/JSON映射/取消/8秒超时/重启及不直连回退。连续两次通过并回收全部新
+  keyring/DBus/Agent/scratch；这些是本地fixture，不是用户真实供应商的出口验收。
+- Windows Agent396项回归、共享验证器4项+1个平台跳过，以及实际安装版完整
+  代理导入链路仍通过。验证器删除检查从过时英文单词改为稳定错误码，并补上
+  原代理与环境绑定未被更改的独立读回；没有放松产品删除保护。
+
+证据：`dist-win/linux-{check,source-tests,version-tests,version-red,runtime,
+windows-regression,client-windows-runtime}.log`；`tools/verify-linux.py --agent
+<真实Linux Agent>`可重跑隔离原生验收。Linux桌面GTK检查仍独立进行，真正Linux
+Chromium、图形/无头浏览器、安装包/升级回滚的原PM11验收保持未完成；不向用户
+宣称现在已经交付完整Linux浏览器。
