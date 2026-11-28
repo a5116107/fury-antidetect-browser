@@ -29,6 +29,16 @@ class Server(socketserver.ThreadingTCPServer):
     block_on_close = False
 
 
+def desktop_config_digest():
+    """Hash actual Windows Known Folder preferences, not APPDATA overrides."""
+    import ctypes
+    folder = ctypes.create_unicode_buffer(32768)
+    assert ctypes.windll.shell32.SHGetFolderPathW(None, 0x1a, None, 0, folder) == 0
+    root = Path(folder.value) / 'dev.fury.desktop'
+    return {name: hashlib.sha256((root/name).read_bytes()).hexdigest() if (root/name).exists() else None
+            for name in ('settings.json', '.window-state.json')}
+
+
 @contextlib.contextmanager
 def serve(server):
     thread = threading.Thread(target=server.serve_forever, daemon=True)

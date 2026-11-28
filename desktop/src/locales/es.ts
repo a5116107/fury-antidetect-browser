@@ -1,3 +1,4 @@
+import { healthEnglish } from "./health";
 import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
@@ -16,6 +17,7 @@ export const es: Record<Key, string> = {
   ...frontProxyEnglish,
   ...proxyPoolsEnglish,
   ...localApiEnglish,
+  ...healthEnglish,
   "app.projects": "Proyectos",
   "app.newProject": "Nuevo proyecto",
   "app.newProjectHere": "Nueva carpeta en este equipo",

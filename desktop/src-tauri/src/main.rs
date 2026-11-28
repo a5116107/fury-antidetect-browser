@@ -31,6 +31,19 @@ use session::Session;
 use settings::Settings;
 
 fn main() {
+    // Windows Known Folders do not follow APPDATA overrides. An explicit
+    // FURY_HOME must isolate the shell as well as the agent, including the
+    // window-state plugin that runs before our setup callback.
+    let isolated_config = std::env::var_os("FURY_HOME")
+        .map(|home| std::path::absolute(std::path::PathBuf::from(home).join("desktop")))
+        .transpose()
+        .expect("resolve the explicit Fury home");
+    if let Some(dir) = &isolated_config {
+        std::fs::create_dir_all(dir).expect("create the explicit Fury configuration directory");
+    }
+    let window_state_file = isolated_config.as_ref()
+        .map(|dir| dir.join(".window-state.json").to_string_lossy().into_owned())
+        .unwrap_or_else(|| ".window-state.json".into());
     tauri::Builder::default()
         // Registered first, because plugins run in the order they are added and
         // this one has to decide whether the process should exist at all.
@@ -57,6 +70,7 @@ fn main() {
         // close; a position on a monitor that is gone is moved back on screen.
         .plugin(
             tauri_plugin_window_state::Builder::default()
+                .with_filename(window_state_file)
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::SIZE
                         | tauri_plugin_window_state::StateFlags::POSITION
@@ -64,9 +78,12 @@ fn main() {
                 )
                 .build(),
         )
-        .setup(|app| {
+        .setup(move |app| {
             update::maybe_install_on_start(app.handle());
-            let config_dir = app.path().app_config_dir()?;
+            let config_dir = match &isolated_config {
+                Some(dir) => dir.clone(),
+                None => app.path().app_config_dir()?,
+            };
             let settings = Settings::load(&config_dir);
 
             let session = Session::new();
@@ -193,6 +210,7 @@ fn main() {
             commands::save_proxy,
             commands::check_proxy,
             commands::front_proxy_settings,
+            commands::profile_health,
             commands::system_front_proxy,
             commands::save_front_proxy_settings,
             commands::test_front_proxy,

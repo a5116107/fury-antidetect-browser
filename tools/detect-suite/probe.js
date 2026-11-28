@@ -764,7 +764,7 @@
   // WebRTC
   // ---------------------------------------------------------------------------
 
-  async function collectWebrtc() {
+  async function collectWebrtc(iceServers) {
     if (!window.RTCPeerConnection) return { __absent: true };
     let pc = null;
     return await withTimeout(
@@ -772,7 +772,7 @@
         () =>
           new Promise((resolve, reject) => {
             pc = new RTCPeerConnection({
-              iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+              iceServers: iceServers || [{ urls: 'stun:stun.l.google.com:19302' }],
             });
             const candidates = [];
             pc.onicecandidate = (e) => {
@@ -780,8 +780,8 @@
                 pc.close();
                 const ips = [];
                 for (const c of candidates) {
-                  const m = /([0-9]{1,3}(\.[0-9]{1,3}){3}|[a-f0-9]+(:[a-f0-9]*){2,}|[\w-]+\.local)/i.exec(c);
-                  if (m) ips.push(m[1]);
+                  const address = c.trim().split(/\s+/)[4];
+                  if (address) ips.push(address);
                 }
                 resolve({
                   completed: true,
@@ -1707,9 +1707,50 @@
   // entry point
   // ---------------------------------------------------------------------------
 
-  async function furyProbe() {
+  // Only the in-app health check passes network options. An ordinary capture
+  // keeps its existing contract, and health never silently selects a service.
+  async function healthNetwork(options) {
+    const read = async (url) => {
+      if (!url) return { status: 'not_configured' };
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), 6000);
+      try {
+        const response = await fetch(url.replaceAll('{nonce}', options.nonce), {
+          credentials: 'omit', cache: 'no-store', redirect: 'error',
+          referrerPolicy: 'no-referrer', signal: abort.signal,
+        });
+        if (!response.ok) return { status: 'http_error', http_status: response.status };
+        if (Number(response.headers.get('content-length')) > 65536) return { status: 'too_large' };
+        const reader = response.body.getReader();
+        let bytes = 0;
+        const chunks = [];
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            bytes += value.byteLength;
+            if (bytes > 65536) { await reader.cancel(); return { status: 'too_large' }; }
+            chunks.push(value);
+          }
+        } finally { reader.releaseLock(); }
+        const data = new Uint8Array(bytes);
+        let offset = 0;
+        for (const chunk of chunks) { data.set(chunk, offset); offset += chunk.byteLength; }
+        return { status: 'observed', body: JSON.parse(new TextDecoder().decode(data)) };
+      } catch (error) {
+        return { status: error?.name === 'AbortError' ? 'timeout' : 'unavailable' };
+      } finally { clearTimeout(timer); }
+    };
+    const [exit, dns, ipv6] = await Promise.all([
+      read(options.checker_url), read(options.dns_url), read(options.ipv6_url),
+    ]);
+    return { exit, dns, ipv6 };
+  }
+
+  async function furyProbe(options = {}) {
     const started = Date.now();
     const report = {};
+    const network = options.network ? healthNetwork(options.network) : null;
 
     const [
       clientHints, webgpu, audio, mediaDevices, drm, webrtc,
@@ -1722,7 +1763,9 @@
       vector(report, 'audio', () => collectAudio()),
       vector(report, 'mediaDevices', () => collectMediaDevices()),
       vector(report, 'drm', () => collectDrm(), 16000),
-      vector(report, 'webrtc', () => collectWebrtc(), 14000),
+      vector(report, 'webrtc', () => options.network && !options.network.stun_urls?.length
+        ? { __absent: true, reason: 'not_configured' }
+        : collectWebrtc(options.network?.stun_urls?.map(urls => ({ urls }))), 14000),
       vector(report, 'permissions', () => collectPermissions(), 10000),
       vector(report, 'speech', () => collectSpeech(report), 10000),
       vector(report, 'keyboard', () => collectKeyboard()),
@@ -1786,6 +1829,7 @@
       crossContext: compareContexts(contexts),
       contexts,
     };
+    if (network) dump.network = await network;
 
     // Last, once every vector above has reported. A dump with a timeout in it
     // is still a dump and still saves, and says which part of it is missing.
@@ -1805,6 +1849,6 @@
     answerAsFrame();
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { furyProbe, withTimeout, vector, collectSpeech };
+    module.exports = { furyProbe, withTimeout, vector, collectSpeech, healthNetwork };
   }
 })();

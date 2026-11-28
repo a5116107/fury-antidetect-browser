@@ -12,10 +12,22 @@ import time
 import unittest
 from unittest.mock import patch
 
-fixture_home = runpy.run_path(str(Path(__file__).with_name("verify-front-proxy.py")))["fixture_home"]
+helpers = runpy.run_path(str(Path(__file__).with_name("verify-front-proxy.py")))
+fixture_home = helpers["fixture_home"]
 
 
 class FixtureCleanupTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Native Windows Known Folder semantics")
+    def test_native_preference_guard_ignores_fake_appdata(self):
+        before = helpers["desktop_config_digest"]()
+        with fixture_home("fury-cleanup-regression-") as name:
+            root = Path(name)
+            (root / "dev.fury.desktop").mkdir()
+            (root / "dev.fury.desktop" / "settings.json").write_text("fixture-only")
+            with patch.dict(os.environ, {"APPDATA": str(root)}):
+                self.assertEqual(helpers["desktop_config_digest"](), before)
+        self.assertFalse(root.exists())
+
     def test_delayed_release_repetition_and_failed_body(self):
         original = tempfile.TemporaryDirectory.cleanup
         for failed_body in (False, True, False):

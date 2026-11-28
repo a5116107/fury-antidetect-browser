@@ -1,33 +1,31 @@
 # Project state
 
 <!-- resume:start -->
-Task: global remaining; PM03.5 installed and verified; original total 14.
-Authorization: local code/tests/build/install/commit; preserve user/OS data;
-no push to official origin. Main baseline 351b7c5; one worktree.
-Totals: verified PM01/02/05/06/09 (5); PM03/14 partial (2); 7 open.
-PM06 hardening installed: HMAC validators, draft/token guards, checkbox layout;
-Agent 354/2 ignored, desktop 46, native UI/backend/SQLite/cleanup PASS.
-Farm fixture owns existing TempDir; 13 tests cover normal/unwind/setup/repeat;
-new farm-test directories=0. Production schedule behavior unchanged.
-PM03.5 installed: opt-in fixed follow, coded recovery, one operation snapshot;
-active relays pinned, no credential transfer/direct fallback. Agent 357 passed/
-2 ignored; TypeScript/Vite/NSIS PASS. Release+installed native follow controls,
-reopen/manual recovery, 429/timeout, keyboard/themes/900x560 and cleanup PASS;
-page errors=0. Real Chromium two-hop and supplier-local regression PASS.
-NSIS exit 0; agent matches; desktop matches after UNK→NSS bundle tag; 5 user
-business-table digests and OS fixed/PAC/autodetect fingerprint unchanged.
-Rollback: dist-win/rollback-system-follow; evidence: PRODUCT_MATURITY.md section 21.
-Next: PM04 unified browser health/history. Supplier/team observations are scoped
-external waits for live supplier observations, not a block on PM04/local PM07.
-Local team E2E is ready for harness work: Docker 29.1.3, cached PostgreSQL 16
-and an existing server/core are available; do not label it environment-blocked.
-13 old TEMP roots, 287 farm fixtures and one failed API fixture are policy-rejected;
-do not reroute
-removal. Farm: 287 files/669325 bytes. Owner host/operator; release native removal.
+Task: PM04 health/history verified and installed; original total 14; main.
+Authorization: local edits/tests/build/install/commit; preserve user/OS data and
+rollback; no official-origin push. Base b076566. Totals 6 done/2 partial/6 open.
+Contract/evidence: PRODUCT_MATURITY.md section 22. Agent 367 passed/2 ignored
+(health 10), desktop 46, probe JS 12, fixture/helper regressions 4 passed.
+Installed native health run/cancel/history/settings/copy, 2 themes/2 sizes,
+keyboard, 12px/4.5:1 labels and immediate historical invalidation PASS.
+Real Chromium two-hop/DNS/IPv6/429/tab preservation/restart/encryption PASS.
+Native real-server sealing/import/binding/lock/launch/health/encrypted cookie
+push and owner/foreign boundaries PASS; member handoff remains separate.
+Windows Known Folder fixture isolation fixed: explicit FURY_HOME owns both
+shell settings/window-state; real preferences hashes unchanged. Fixture metadata
+from the failing run removed; local mode and original machine ID retained.
+Actual-user readback PASS: 1 profile/21 proxies; all 11 SQLite table digests,
+core SHA and system proxy unchanged; integrity=ok. Actual rollback/reinstall PASS.
+NSIS exit 0; sidecar exact identity; shell only documented UNK->NSS tag differs.
+Owned fixture processes/containers/scratch reclaimed; historical rejected TEMP
+paths protected. Obsolete 139-line verifier removed after migrated controls PASS.
+Next: PM07 persisted run/claim/cancel/restart contract and existing farm dispatch
+integration, then task-center UI/native acceptance. PM10 manifest/per-profile pin
+is also dependency-ready. Supplier live/signing waits do not block this local work.
 <!-- resume:end -->
 
 ## Acceptance
-- Original PM total: 14; verified PM01/PM02/PM05/PM06/PM09 (5); PM03/PM14 partial (2); PM04/PM07/PM08/PM10/PM11/PM12/PM13 open (7).
+- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM09 (6); PM03/PM14 partial (2); PM07/PM08/PM10/PM11/PM12/PM13 open (6).
 - PM01: verified plan + actual 8-page/32-state prototype, not future business code.
 - PM02: installed network settings, explicit system fixed-proxy read, validation,
   front failure/recovery and unchanged OS proxy/data. Plan sections 8/13.
@@ -35,10 +33,13 @@ removal. Farm: 287 files/669325 bytes. Owner host/operator; release native remov
   shared 141, desktop 45, agent 317/2 ignored at delivery; isolated PostgreSQL roles/
   CAS PASS, native 1k/10k and installed restart/data PASS. Plan section 15.
 - PM03: .1/.2 installed, request metadata and guarded manual session change.
-  .3 source/runtime/native/installed delivery verified; real supplier/team E2E pending.
+  .3 source/runtime/native/installed and native owner team transport verified;
+  real supplier and multi-member handoff acceptance remain pending.
   .4 local pool implementation and installed acceptance verified per §20; .5
   system fixed-follow locally verified per §21; real supplier/team acceptance pending.
-- PM04: pending unified real-browser/DNS/WebRTC/IPv6/location check/history.
+- PM04: verified real-browser identity/context/network/location checks, bounded
+  encrypted history, explicit optional services, permissions, native UI/install/
+  rollback/data preservation and Windows configuration isolation. Plan section 22.
 - PM06: locally verified complete: PM06.1 ingress bounds, PM06.2 scoped
   CRUD/check/import/rotate/credential routes, keyset pagination, ETag/If-Match,
   token-bound idempotency, RFC 9457 and settings UI. Final source: agent 353
@@ -66,9 +67,10 @@ removal. Farm: 287 files/669325 bytes. Owner host/operator; release native remov
   endpoint discovery only. No API was automatically called and no expiry inferred.
 - Default checker independently returned HTTP 429; alternate check via same front
   returned 200. Keep reachability vs lookup-limit verdicts separate; default unchanged.
-- Full team sealing/import/binding/launch E2E remains unverified, not environment-blocked:
-  local Docker/PostgreSQL image/server/core are present; Windows runner/role/crypto
-  journey work remains. PM05 metadata-role tests do not close team handoff or PM13.
+- Native owner sealing/import/binding/lock/launch/health and encrypted bundle push
+  now pass with local Docker/server/core. Multi-member key handoff/takeover and
+  independent-machine restore remain unverified, not environment-blocked; these
+  are distinct from metadata/health permissions and still do not close PM13.
 
 ## Owned cleanup wait (host/operator release: permitted native removal)
 - The workspace former `WidevineCdm/` import (4 files/22,972,850 bytes) is removed
@@ -81,3 +83,4 @@ removal. Farm: 287 files/669325 bytes. Owner host/operator; release native remov
 - Farm test cleanup: identified 287 UUID-named TEMP directories, 287 farms.json files/669,325 bytes, matching the old test producer. A native removal command with path/link/content/process checks was rejected before execution on 2026-11-28; none were deleted. These historical paths remain protected pending host-policy release. New farm-test fixtures leave zero directories after regression.
 - Retained cleanup inventory: `dist-win/pm06-local-api/farm-cleanup-candidates.xml` was part of the rejected native cleanup command; no alternate removal attempted.
 - Interrupted API fixture `%TEMP%/fury-local-api-hccz5rzs`: 139 files/7992874 bytes. Its native removal was rejected before execution; host/operator releases native removal. The shared helper now allows a bounded 10-second WebView flush; real 4-second Windows-lock, failed-body/repetition and bounded-failure tests pass. Installed API verification repeated twice with cleanup PASS.
+- PM04 test scratch: 13 `fury-health-{history,work}-UUID` TEMP roots from this turn, 27 files/4,830,600 bytes; path/link/content/process inventory verified. Native exact-name removal was rejected before execution; keep these roots pending host/operator release, no alternate tool. Producer now explicitly closes SQLite pools before TempDir; focused tests pass with no additional roots.

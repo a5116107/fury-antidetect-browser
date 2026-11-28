@@ -1846,14 +1846,15 @@ pub async fn launch(
     profile_id: String,
     force: bool,
     origin: Option<String>,
+    diagnostics: Option<bool>,
 ) -> R<serde_json::Value> {
     if local_for(&state, origin.as_deref()) {
         let out: serde_json::Value =
-            crate::agent::call("profile.launch", serde_json::json!({ "id": profile_id })).await?;
+            crate::agent::call("profile.launch", serde_json::json!({ "id": profile_id, "cdp":diagnostics.unwrap_or(false) })).await?;
         return Ok(serde_json::json!({ "launched": true, "pid": out.get("pid") }));
     }
 
-    let (grant, out) = take_and_launch(&state, &profile_id, force, false).await?;
+    let (grant, out) = take_and_launch(&state, &profile_id, force, diagnostics.unwrap_or(false)).await?;
 
     Ok(serde_json::json!({
         "launched": true,
@@ -4315,6 +4316,28 @@ pub async fn save_persona_file(persona: serde_json::Value) -> R<String> {
     let text = serde_json::to_string_pretty(&persona).map_err(|e| ApiErr::local(e.to_string()))?;
     std::fs::write(&path, text).map_err(|e| ApiErr::local(format!("Could not write {}: {e}", path.display())))?;
     Ok(path.display().to_string())
+}
+
+#[tauri::command]
+pub async fn profile_health(
+    state: State<'_, AppState>, action: String, id: String, origin: Option<String>,
+    value: Option<serde_json::Value>, run_id: Option<String>,
+) -> R<serde_json::Value> {
+    if !matches!(action.as_str(), "status"|"history"|"run"|"cancel"|"clear"|"settings.get"|"settings.save") {
+        return Err(ApiErr::coded("hc.invalid", "Invalid health-check action"));
+    }
+    crate::agent::ensure_running().await?;
+    let scope = if local_for(&state, origin.as_deref()) { "local".to_string() } else { state.server_url()? };
+    if scope != "local" && !action.starts_with("settings.") {
+        let access: serde_json::Value = state.call(reqwest::Method::GET,
+            &format!("/v1/profiles/{id}/health-access"), Body::None, true).await?;
+        if access["view"] != true || (action == "run" && access["diagnose"] != true) {
+            return Err(ApiErr::coded("hc.denied", "This environment's current permissions do not allow the requested health action"));
+        }
+    }
+    let params = if action == "settings.save" { value.unwrap_or(serde_json::json!({})) }
+        else { serde_json::json!({"id":id,"scope":scope,"run_id":run_id}) };
+    Ok(crate::agent::call(&format!("profile.health.{action}"), params).await?)
 }
 
 // ---- synchronised windows -------------------------------------------------

@@ -78,6 +78,7 @@ export function ProfileTable({
   onExtensions,
   onShare,
   onNetwork,
+  onHealth,
   onClone,
   personas,
   sharing,
@@ -115,6 +116,7 @@ export function ProfileTable({
   onShare?: (p: Profile) => void;
   /** What network this profile is on, step by step. Opens from the proxy cell. */
   onNetwork?: (p: Profile) => void;
+  onHealth?: (p: Profile) => void;
   /** Copies of this one — the same dialog the selection bar opens (5.24). */
   onClone?: (p: Profile) => void;
   /** The catalogue's persona ids, so a row on a persona that no longer exists
@@ -544,6 +546,7 @@ export function ProfileTable({
                     onClick={() => onShare(p)}
                   />
                 )}
+                {onHealth && <IconButton icon="probe" label={t("hc.title")} disabled={busy} onClick={() => onHealth(p)} />}
                 {onExtensions && canEdit && (
                   <IconButton icon="puzzle" label={t("ext.extensions")} disabled={busy} onClick={() => onExtensions(p)} />
                 )}

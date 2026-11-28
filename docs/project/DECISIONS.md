@@ -545,3 +545,87 @@ Installed API validation then passed twice including fixture reclamation. This
 changes test teardown only; no app/schema/process-kill implementation was added.
 The one failed-run directory remains separately protected because the native
 cleanup command was rejected before execution. No alternate deletion was tried.
+
+
+## 2026-11-28 — PM04 evidence boundaries and measured compatibility
+
+The user approved existing IP-checker-only default health checks, with explicit
+optional DNS/STUN/IPv6 endpoints and unknown rather than green when evidence is
+absent. Collection uses a background tab of the actual running browser and its
+existing relay; no current business page is read or navigated. Plain launches
+keep CDP closed. Health-mode launch requires explicit UI acknowledgement and
+uses the normal team lock/deny_cdp rule. Every team history/run access rechecks
+the server's current View and Launch+ExportCookies permissions; actual isolated
+PostgreSQL tests cover foreign/no-grant/limited/withdrawn/deleted access.
+
+A report retains only allowlisted comparisons, parsed IPs/timezones/context
+names and timestamps, not raw probes or provider bodies. Expected fields come
+from the effective launch config, not a newer saved profile. Probe languages
+are comma-joined while configs hold arrays; intentional desktop real-monitor
+mode omits dimension pins. Differential tests found and fixed both false
+mismatches, plus equivalent JSON 1 vs 1.0. Missing fields remain unknown.
+
+Inspection and actual browser tests confirm that core patch 0071 may synthesize
+WebRTC candidates. Candidate/exit consistency is explicitly not real STUN or
+media connectivity evidence. A loopback STUN returns no public evidence and
+stays unknown; an explicit local fixture hostname exercises the browser-exposed
+candidate path without contacting a public STUN server. DNS evidence requires
+this run's hostname nonce and matching request_id/resolvers; IPv6 needs an
+explicit or observed expected-address baseline. No unconfigured service runs.
+
+Settings carry an opaque revision with serialized compare-and-save; reports
+retain that revision so settings changes invalidate their current-session label.
+Jobs are exclusive per environment, bounded to three, cancellation-scoped by
+run ID, and recover as interrupted rather than auto-replaying after restart.
+New test Store pools must close before TempDir drops: Windows worker handles
+outlive a bare Store drop. Explicit worker shutdown now prevents further test
+scratch accumulation. The first 13 health test roots remain a separately
+recorded native-removal policy rejection; no alternate deletion was used.
+
+## 2026-11-28 — PM04 closeout regression boundaries
+
+DNS host templates are validated by substituting two different nonces and
+requiring different parsed hosts. A literal `fury-health-nonce` hostname and a
+nonce only in the URL path both failed the added regression before this fix.
+New-target CDP readiness now tolerates only the known transient context-destroyed
+or missing-context errors within the existing eight-second bound. A protocol
+fixture reproduced the prior terminal error; it also verifies other CDP errors
+remain terminal and owned-tab cleanup runs. The actual probe is never replayed.
+
+The native settings-save regression confirmed a report could retain its current
+label until reopening. Saving now updates the accepted revision immediately;
+the same component fences status responses begun before that save. The native
+test changes settings through ordinary controls, checks the old report becomes
+historical without reopening, then obtains a fresh current report.
+
+Tauri restores its build executable's bundle-type marker after creating NSIS.
+The installed desktop and build differed only at `__TAURI_BUNDLE_TYPE_VAR_`:
+`UNK` versus `NSS`, exactly three bytes. Its packaged identity check permits only
+that documented single marker substitution and requires all other bytes equal;
+the installed sidecar must match SHA-256 exactly. No executable was patched by
+the verifier. This avoids mistaking a packaging marker for an old installation.
+
+Native team transport testing exercised real signup/key generation, source
+extraction, sealed team import, profile binding/lock/launch, browser health and
+encrypted cookie-bundle upload. The first subsequent actual-user readback found
+the fixture login screen: Windows Known Folders ignore APPDATA/LOCALAPPDATA
+environment overrides. Those overrides had never isolated Tauri settings or its
+window-state plugin. The known fixture connection metadata was removed and local
+mode restored, retaining the original machine ID and unrelated preferences.
+
+An explicit FURY_HOME now selects `FURY_HOME/desktop` for both existing Settings
+and the existing window-state plugin; ordinary installs retain their original
+directory. The native fixture drops the ineffective APPDATA directories and
+requires real settings/window-state hashes unchanged plus both isolated outputs
+present. No second settings implementation/store or fixture-only mock was added.
+
+Final installed health and team runs passed that isolation guard. All eleven
+actual-user SQLite table digests and the system-proxy/core hashes match the
+pre-install baseline; ordinary UI reads the original one profile and 21 proxies.
+The native matrix also checks every health label is at least 12px and 4.5:1;
+low-contrast small source labels and duplicate summary labels were replaced.
+The obsolete 139-line standalone team PowerShell verifier was deleted after its
+owner/foreign list/edit/delete/credential/proxy controls were migrated to the
+existing disposable PostgreSQL verifier; actual existing-bundle and active-lock
+foreign denial are paired with native owner success. Multi-member handoff and
+independent-machine restore still retain their separate original acceptance.

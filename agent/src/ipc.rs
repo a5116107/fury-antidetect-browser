@@ -164,6 +164,7 @@ struct Running {
     /// starting a second one on the same directory — two Chromiums on one
     /// user-data-dir is how a cookie jar gets corrupted.
     ws_endpoint: Option<String>,
+    health: Option<crate::health::Snapshot>,
     /// Started in the background (MCP's `background: true`). The page tools
     /// then tell the page it has focus while they act on it; see browse.rs.
     background: bool,
@@ -252,6 +253,7 @@ pub struct Agent {
     import_lock: tokio::sync::Mutex<()>,
     proxy_protocols: crate::proxy_import::ProtocolCache,
     source_requests: crate::proxy_source::Requests,
+    health: Arc<crate::health::Hub>,
     running: Mutex<HashMap<String, Running>>,
     /// Profiles whose launch has begun and whose browser is not in `running`
     /// yet. Checked and taken under the `running` lock, with it, so that two
@@ -441,6 +443,7 @@ impl Agent {
             import_lock: Default::default(),
             proxy_protocols: Default::default(),
             source_requests: Default::default(),
+            health: Default::default(),
             running: Mutex::new(HashMap::new()),
             opening: Default::default(),
             core_download: Default::default(),
@@ -3145,6 +3148,31 @@ impl Agent {
             // browse.rs. Only a profile this agent opened with the debugging
             // port has one to drive; anything else is refused with a reason
             // the assistant can act on.
+            "profile.health.settings.get" => Ok(serde_json::to_value(crate::health::settings(&self.store).await?)?),
+            "profile.health.settings.save" => self.health.save_settings(&self.store, params).await,
+            "profile.health.status" | "profile.health.history" | "profile.health.run" | "profile.health.cancel" | "profile.health.clear" => {
+                let id = str_param(&params, "id")?;
+                let scope = params["scope"].as_str().unwrap_or("local");
+                let key = crate::health::scope(scope, &id)?;
+                let (open, snapshot, ws) = {
+                    let mut running = self.running.lock().await;
+                    let alive = running.get_mut(&id).is_some_and(|r| matches!(r.child.try_wait(), Ok(None)));
+                    let entry = running.get(&id).filter(|_| alive);
+                    (entry.is_some(), entry.as_ref().and_then(|r| r.health.clone()).filter(|s| s.key == key), entry.and_then(|r| r.ws_endpoint.clone()))
+                };
+                match method {
+                    "profile.health.status" => Ok(json!({"running":open,"available":snapshot.is_some()&&ws.is_some(),
+                        "current_launch_id":snapshot.map(|s|s.launch_id),"settings_revision":crate::health::settings(&self.store).await?.revision,"report":self.health.current(&key).await})),
+                    "profile.health.history" => Ok(serde_json::to_value(self.health.history(&self.store,&key).await?)?),
+                    "profile.health.clear" => { self.health.clear(&self.store,&key,open).await?; Ok(json!({"cleared":true})) },
+                    "profile.health.cancel" => Ok(json!({"cancelled":self.health.cancel(&key,params["run_id"].as_str()).await})),
+                    _ => {
+                        let snapshot = snapshot.ok_or_else(|| Coded { code:"hc.notOpen",message:"Start this environment in health-check mode first".into() })?;
+                        let ws = ws.ok_or_else(||Coded{code:"hc.noCdp",message:"Restart explicitly in health-check mode to enable the local automation port".into()})?;
+                        Ok(serde_json::to_value(self.health.start(self.store.clone(),snapshot,ws).await?)?)
+                    }
+                }
+            }
             "page.navigate" | "page.read" | "page.click" | "page.type" | "page.screenshot" => {
                 let id = str_param(&params, "id")?;
                 let ws = {
@@ -3950,6 +3978,10 @@ impl Agent {
 
         // Already beating since the launch began; the running entry owns it now.
         let heartbeat = heartbeat_guard.0.take();
+        let health = crate::health::Snapshot::new(
+            &profile.id, server.as_ref().map(|s| s.url.as_str()).unwrap_or("local"), &probe_url,
+            &crate::geoip::checker(proxy.and_then(|p| p.checker_url.as_deref())).endpoint, &config,
+        ).ok();
 
         self.running.lock().await.insert(
             profile.id.clone(),
@@ -3958,6 +3990,7 @@ impl Agent {
                 proxy_lease_id: proxy_lease_id.clone(),
                 relay_port,
                 ws_endpoint: cdp_endpoint.as_ref().map(|(_, ws)| ws.clone()),
+                health,
                 background,
                 relay: relay_task,
                 server: server.map(|s| (s, pulled_version)),
@@ -4511,7 +4544,7 @@ mod tests {
         agent.running.lock().await.insert(profile_id.into(), super::Running {
             child, proxy_lease_id: Some(lease.id.clone()), server: None, profile_key: None,
             key_generation: None, lock_token: None, heartbeat: None, relay_port: 0,
-            ws_endpoint: None, background: false, relay: tokio::spawn(async {}),
+            ws_endpoint: None, health: None, background: false, relay: tokio::spawn(async {}),
         });
         let stopped = agent.stop(profile_id).await.unwrap();
         assert_eq!(stopped["stopped"], true);
@@ -4779,6 +4812,7 @@ mod exit_check_tests {
                 heartbeat: None,
                 relay_port: 0,
                 ws_endpoint: None,
+                health: None,
                 background: false,
                 relay: tokio::spawn(async {}),
             },

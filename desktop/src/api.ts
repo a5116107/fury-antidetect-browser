@@ -910,6 +910,25 @@ export interface FrontProxySettings {
   has_password: boolean;
 }
 
+export interface HealthSettings {
+  revision?: string;
+  dns_url: string; dns_expected: string[]; ipv6_url: string; ipv6_expected: string[];
+  stun_urls: string[]; allow_http: boolean;
+}
+export interface HealthCheckItem {
+  key: string; verdict: "pass" | "warn" | "unknown"; code: string; source: string; facts: string[];
+}
+export interface HealthReport {
+  settings_revision: string;
+  id: string; profile_id: string; launch_id: string; started_at: number; finished_at: number | null;
+  state: "running" | "complete" | "cancelled" | "interrupted" | "error";
+  verdict: "pass" | "warn" | "unknown"; browser_version: string; checks: HealthCheckItem[];
+}
+export interface HealthStatus {
+  settings_revision: string;
+  running: boolean; available: boolean; current_launch_id: string | null; report: HealthReport | null;
+}
+
 export interface FrontProxyUpdate {
   enabled: boolean;
   follow_system: boolean;
@@ -950,6 +969,8 @@ export interface SystemFrontProxy {
 }
 
 export const api = {
+  health: <T>(action: string, id: string, origin: Origin, value?: HealthSettings, runId?: string): Promise<T> =>
+    cmd<T>("profile_health", { action, id, origin, value: value ?? null, runId: runId ?? null }),
   proxyDraft: (scope: string): Promise<ProxyDraft | null> => cmd("proxy_draft", { action: "get", scope, draft: null }),
   saveProxyDraft: (scope: string, draft: ProxyDraft): Promise<unknown> => cmd("proxy_draft", { action: "set", scope, draft }),
   clearProxyDraft: (scope: string): Promise<unknown> => cmd("proxy_draft", { action: "clear", scope, draft: null }),
@@ -1281,9 +1302,9 @@ export const api = {
       ? cmd<{ moved: number }>("move_profiles", { ids, projectId, origin: origin ?? null })
       : Promise.reject(new ApiError(0, "Moving profiles is desktop-only for now.")),
 
-  launch: (profileId: string, force = false, origin?: Origin): Promise<LaunchResult> =>
+  launch: (profileId: string, force = false, origin?: Origin, diagnostics = false): Promise<LaunchResult> =>
     isDesktop
-      ? cmd<LaunchResult>("launch", { profileId, force, origin: origin ?? null })
+      ? cmd<LaunchResult>("launch", { profileId, force, origin: origin ?? null, diagnostics })
       : http<LaunchResult>(`/v1/profiles/${profileId}/lock`, {
           method: "POST",
           body: JSON.stringify({

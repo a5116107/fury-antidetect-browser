@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import socket
 import subprocess
 import sys
@@ -27,6 +28,54 @@ def cmd(*args):
 
 def free_port():
     with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
+
+def native_health(args, root, base):
+    """Use real native sealing/launch and the browser's real two-hop transport."""
+    helpers=runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
+    health=runpy.run_path(str(Path(__file__).with_name('verify-health.py')))
+    sources=runpy.run_path(str(Path(__file__).with_name('verify-proxy-source.py')))
+    home=root/'native';home.mkdir()
+    native_settings_digest=helpers['desktop_config_digest']
+    before=native_settings_digest()
+    agent=helpers['Agent'](args.agent.resolve(),args.core.resolve(),home)
+    app=None;log=None
+    with contextlib.ExitStack() as stack:
+        origin=stack.enter_context(helpers['serve'](helpers['Server'](('127.0.0.1',0),health['Origin'])))
+        exit=stack.enter_context(helpers['serve'](helpers['proxy']('exit-user','exit-pass',health['Routes'](origin.server_address))))
+        exit_name=f'exit.invalid:{exit.server_address[1]}'
+        supplier=stack.enter_context(helpers['serve'](sources['supplier']([f'http://exit-user:exit-pass@{exit_name}'])))
+        front=stack.enter_context(helpers['serve'](helpers['proxy']('front-user','front-pass',{
+            exit_name:exit.server_address,'global.rrp.bestgo.work:8089':supplier.server_address})))
+        try:
+            agent.start()
+            agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='front-user',password='front-pass',clear_auth=False))
+            port=free_port()
+            env={**agent.env,'FURY_AGENT':str(args.agent.resolve()),
+                'WEBVIEW2_USER_DATA_FOLDER':str(home/'webview'),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':f'--remote-debugging-port={port}'}
+            log=(home/'desktop.log').open('wb')
+            app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}));end=time.monotonic()+25
+            while True:
+                assert app.poll() is None,'Native team desktop remains running'
+                try:
+                    with opener.open(f'http://127.0.0.1:{port}/json/version',timeout=1):break
+                except OSError:assert time.monotonic()<end,'Native team WebView readiness';time.sleep(.2)
+            subprocess.run(['node',str(Path(__file__).with_name('verify-health.mjs')),f'http://127.0.0.1:{port}','--team',base],check=True,timeout=100)
+            assert supplier.calls==['text'],'Exactly one explicitly requested extraction'
+            assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'}
+            assert 'check.invalid:80' in exit.targets,'Browser health uses the same pinned exit'
+            assert not agent.call('proxies.list'),'Sealed team import never writes the local inventory'
+            assert (home/'desktop'/'settings.json').exists(),'Explicit FURY_HOME owns native settings too'
+        finally:
+            if app and app.poll() is None:
+                subprocess.run([shutil.which('pwsh') or 'powershell','-NoProfile','-Command',f'(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=8)
+                try:app.wait(timeout=10)
+                except subprocess.TimeoutExpired:app.terminate();app.wait(timeout=5)
+            agent.stop()
+            if log:log.close()
+            assert native_settings_digest()==before,'Native fixture changed the real desktop configuration'
+            assert (home/'desktop'/'.window-state.json').exists(),'Window-state output is isolated under the same explicit home'
+    print('HEALTH_TEAM_TRANSPORT: PASS (native sealing/import, team binding/lock/launch, real two-hop browser health and encrypted bundle push; local inventory and real native preferences unchanged; explicit home owns both config files)')
 
 def run(args):
     helper=runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
@@ -78,12 +127,36 @@ def run(args):
                 # Built-ins are the shared catalogue, not the org-capture API.
                 persona='win11-rtx4060-1920x1080'
                 profile=api('POST',f'/v1/projects/{project}/profiles',token,dict(name='Fixture profile',persona_id=persona,fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy))['id']
+                # Preserve the old team verifier's stranger/owner controls in
+                # this disposable, credential-redacted server fixture.
+                outsider=stranger['token']
+                assert all(row['id']!=project for row in api('GET','/v1/projects',outsider))
+                code,rows=api('GET',f'/v1/projects/{project}/profiles',outsider,expected=(200,403,404))
+                if code==200:assert not rows
+                assert api('GET',f'/v1/projects/{project}/profiles',token)[0]['id']==profile
+                edit=dict(name='Owner control',timezone='Etc/UTC',languages=['en'],proxy_id=proxy)
+                api('PATCH',f'/v1/profiles/{profile}',outsider,edit,expected=(403,404))
+                api('PATCH',f'/v1/profiles/{profile}',token,edit)
+                api('DELETE',f'/v1/profiles/{profile}',outsider,expected=(403,404))
+                api('GET',f'/v1/profiles/{profile}/credentials',outsider,expected=(403,404))
+                api('GET',f'/v1/profiles/{profile}/credentials',token)
+                assert not api('GET','/v1/proxies',outsider)
+                access=f'/v1/profiles/{profile}/health-access'
+                api('GET',access,expected=401)
+                api('GET',access,stranger['token'],expected=404)
+                api('GET',access,member['token'],expected=404)
+                assert api('GET',access,token)==dict(view=True,diagnose=True)
                 path=f'/v1/profiles/{profile}/metadata';expected=dict(status='',tags=[],notes='')
                 body=dict(expected=expected,changes=dict(status='ready'))
                 api('PATCH',path,body=body,expected=401)
                 api('PATCH',path,stranger['token'],body,404)
                 api('PATCH',path,member['token'],body,404)
                 api('POST',f'/v1/projects/{project}/grants',token,dict(user_id=member['user_id'],permissions=['view'],expires_at=None))
+                assert api('GET',access,member['token'])==dict(view=True,diagnose=False)
+                api('POST',f'/v1/projects/{project}/grants',token,dict(user_id=member['user_id'],permissions=['view','launch','export_cookies'],expires_at=None))
+                assert api('GET',access,member['token'])==dict(view=True,diagnose=True)
+                api('POST',f'/v1/projects/{project}/grants',token,dict(user_id=member['user_id'],permissions=['view'],expires_at=None))
+                assert api('GET',access,member['token'])==dict(view=True,diagnose=False), 'Sensitive health access is revoked immediately'
                 api('PATCH',path,member['token'],body,403)
                 assert api('PATCH',path,token,body)['current']['status']=='ready'
                 api('PATCH',path,token,body,409)
@@ -103,8 +176,12 @@ def run(args):
                 result=api('PATCH',path,member['token'],dict(expected=current,changes=dict(notes='Member allowed note')))
                 assert result['current']['notes']=='Member allowed note'
                 api('DELETE',f'/v1/profiles/{profile}',token)
+                api('GET',access,token,expected=404)
                 api('PATCH',path,token,dict(expected=result['current'],changes=dict(status='new')),404)
                 print('PROFILE_METADATA_TEAM: PASS (actual PostgreSQL/server: owner+member allow, unauthenticated/foreign/no-grant/read-only deny, conflict/replay, identity-field reject, limits, concurrent one-winner, undo, deleted guard, identity preserved)')
+                print('HEALTH_TEAM_ACCESS: PASS (fresh owner/member rights, cross-org/no-grant/unauthenticated deny, export permission revocation, deleted guard)')
+                print('TEAM_LEGACY_BOUNDARIES: PASS (project/profile lists, rename/delete, credential and proxy isolation paired with owner controls; real bundle/lock controls run with --desktop)')
+                if args.desktop:native_health(args,home,base)
         except Exception:
             if (home/'server.log').exists():
                 Path('dist-win/profile-workspace-team-server.log').write_bytes((home/'server.log').read_bytes())
@@ -121,4 +198,8 @@ def run(args):
                 print('PASS fixture server exited; task-owned PostgreSQL container removed; no persistent test volumes')
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--server',type=Path,required=True);run(p.parse_args())
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--server',type=Path,required=True)
+    p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path)
+    args=p.parse_args()
+    if args.desktop and not (args.agent and args.core):p.error('--desktop requires --agent and --core')
+    run(args)

@@ -59,6 +59,38 @@ function speech(script, speed, repeatEvery) {
 }
 const voice = (name) => ({ name, lang: 'en-US', localService: true, default: false });
 
+test('in-app health without configured network services never contacts STUN or an extra endpoint', async () => {
+  let contacted = 0;
+  const probe = load({ fetch: () => { contacted++; throw Error('Unexpected request'); },
+    RTCPeerConnection: function () { contacted++; throw Error('Unexpected STUN'); } });
+  const report = await probe.furyProbe({ network: { nonce: 'nonce', stun_urls: [] } });
+  assert.equal(contacted, 0);
+  assert.equal(report.webrtc.reason, 'not_configured');
+  assert.equal(report.network.dns.status, 'not_configured');
+});
+
+test('health network fetches are bounded, credential-free, nonce-bound and distinguish 429', async () => {
+  const requests = [];
+  const probe = load({ AbortController, TextDecoder, fetch: async (url, options) => {
+    requests.push([url, options]);
+    return url.includes('dns') ? new Response('{"request_id":"nonce","resolvers":["192.0.2.53"]}')
+      : new Response('', { status: 429 });
+  } });
+  const result = await probe.healthNetwork({ nonce: 'nonce', checker_url: 'https://check.test/', dns_url: 'https://{nonce}.dns.test/' });
+  assert.equal(result.exit.http_status, 429);
+  assert.equal(result.dns.body.request_id, 'nonce');
+  assert.equal(requests[1][0], 'https://nonce.dns.test/');
+  assert.ok(requests.every(([,options]) => options.credentials === 'omit' && options.redirect === 'error' && options.cache === 'no-store'));
+});
+
+test('oversized, malformed and failed browser checker replies are observations, not passes', async () => {
+  for (const fetch of [async () => new Response('x'.repeat(65537)), async () => new Response('not JSON'), async () => { throw Error('CORS/network'); }]) {
+    const probe = load({ AbortController, TextDecoder, fetch });
+    const result = await probe.healthNetwork({ nonce: 'n', checker_url: 'https://check.test/' });
+    assert.notEqual(result.exit.status, 'observed');
+  }
+});
+
 test('a promise that never settles times out and is cleaned up', async () => {
   const p = load();
   let closed = 0;

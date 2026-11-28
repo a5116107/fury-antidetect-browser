@@ -373,6 +373,11 @@ impl Store {
         })
     }
 
+    #[cfg(test)]
+    pub async fn close_for_tests(&self) {
+        self.pool.close().await;
+    }
+
     async fn migrate(&self) -> anyhow::Result<()> {
         sqlx::raw_sql(
             r#"

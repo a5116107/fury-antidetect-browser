@@ -11,6 +11,7 @@ import { Cookies } from "./components/Cookies";
 import { Extensions } from "./components/Extensions";
 import { RecoveryBanners } from "./components/RecoveryKey";
 import { NetworkReport } from "./components/NetworkReport";
+import { HealthCheck } from "./components/HealthCheck";
 import { BookmarksView } from "./components/BookmarksView";
 import { ExtensionsView } from "./components/ExtensionsView";
 import { AssistantsView } from "./components/AssistantsView";
@@ -187,6 +188,7 @@ export function App() {
   const [cookiesFor, setCookiesFor] = useState<Profile | null>(null);
   const [extFor, setExtFor] = useState<Profile | null>(null);
   const [netFor, setNetFor] = useState<Profile | null>(null);
+  const [healthFor, setHealthFor] = useState<Profile | null>(null);
   // The synchronised group, polled while it runs so the banner's counter and
   // membership stay true to the agent rather than to the click that started it.
   const [mirror, setMirror] = useState<MirrorStatus | null>(null);
@@ -1948,6 +1950,7 @@ export function App() {
                 launching={launching}
                 onLaunch={onLaunch}
                 onStop={onStop}
+                onHealth={setHealthFor}
               />
             )}
           </div>
@@ -1981,6 +1984,7 @@ export function App() {
               onExtensions={setExtFor}
               onShare={local ? undefined : (p) => setSharing([p])}
               onNetwork={setNetFor}
+              onHealth={setHealthFor}
               onClone={(p) => setBulk(p)}
               personas={personaIds}
               sharing={exitCounts}
@@ -2126,6 +2130,7 @@ export function App() {
             onClose={() => setWarmFor(null)}
           />
         )}
+        {healthFor && <HealthCheck profile={healthFor} onClose={() => setHealthFor(null)} onStarted={async () => { await refreshProfiles(); }} />}
         {netFor && netFor.proxy && (
           <NetworkReport proxy={netFor.proxy} onClose={() => setNetFor(null)} />
         )}

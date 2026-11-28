@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Actual Chromium health and optional native UI, using local two-hop fixtures."""
+import argparse
+import contextlib
+import http.server
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import socket
+import socketserver
+import struct
+import sqlite3
+import subprocess
+import time
+import urllib.request
+import urllib.parse
+
+helpers = runpy.run_path(str(Path(__file__).with_name("verify-front-proxy.py")))
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+class Origin(http.server.BaseHTTPRequestHandler):
+    ip_status = 200
+    def log_message(self, *args): pass
+    def do_GET(self):
+        host = self.headers.get("Host", "").split(":")[0]
+        status = 200
+        content_type = "application/json"
+        if host.endswith(".dns.invalid"):
+            body = {"request_id":host.split(".")[0], "resolvers":["192.0.2.53"]}
+        elif host == "v6.invalid": body = {"ip":"2001:db8::1"}
+        elif self.path.startswith("/business"):
+            body = "<html><head><title>Health business fixture</title></head><body>Original business tab preserved</body></html>"
+            content_type = "text/html"
+        else:
+            status = type(self).ip_status
+            body = {"ip":"203.0.113.42", "timezone":"Etc/UTC", "provider_secret":"NEVER_RETAIN_PROVIDER_BODY"}
+        raw = (body if isinstance(body,str) else json.dumps(body)).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        with contextlib.suppress(BrokenPipeError,ConnectionResetError): self.wfile.write(raw)
+
+class Routes(dict):
+    def __init__(self, address): super().__init__(); self.address = address
+    def __contains__(self, target):
+        return target in ("check.invalid:80", "v6.invalid:80") or target.endswith(".dns.invalid:80")
+    def __getitem__(self, target):
+        if target in self: return self.address
+        raise KeyError(target)
+
+class Stun(socketserver.BaseRequestHandler):
+    def handle(self):
+        data, sock = self.request
+        if len(data)<20 or data[4:8]!=b"\x21\x12\xa4\x42": return
+        port=self.client_address[1]^0x2112
+        address=bytes(a^b for a,b in zip(socket.inet_aton("203.0.113.42"),b"\x21\x12\xa4\x42"))
+        attribute=struct.pack("!HHBBH",0x0020,8,0,1,port)+address
+        sock.sendto(struct.pack("!HH",0x0101,len(attribute))+data[4:20]+attribute,self.client_address)
+
+def free_port():
+    with socket.socket() as sock: sock.bind(("127.0.0.1",0)); return sock.getsockname()[1]
+
+def pages(ws):
+    with opener.open("http://"+urllib.parse.urlsplit(ws).netloc+"/json/list",timeout=3) as answer:
+        return {page["id"]:page["url"] for page in json.load(answer) if page["type"]=="page"}
+
+def await_report(agent, profile, timeout=42):
+    end = time.monotonic()+timeout
+    while time.monotonic()<end:
+        value=agent.call("profile.health.status",{"id":profile})["report"]
+        if value and value["state"]!="running": return value
+        time.sleep(.2)
+    raise AssertionError("Health report did not finish within its bound")
+
+def start(agent, profile): return agent.call("profile.health.run",{"id":profile})
+def item(report,key):
+    value=next((row for row in report["checks"] if row["key"]==key),None)
+    assert value is not None,f"Missing {key} evidence: {json.dumps(report)}"
+    return value
+
+def run(args):
+    app=None;log=None;profile=None;native_before=None
+    with helpers["fixture_home"]("fury-health-") as temporary,contextlib.ExitStack() as stack:
+        home=Path(temporary)
+        stun=stack.enter_context(helpers["serve"](socketserver.ThreadingUDPServer(("127.0.0.1",0),Stun)))
+        origin=stack.enter_context(helpers["serve"](helpers["Server"](("127.0.0.1",0),Origin)))
+        exit=stack.enter_context(helpers["serve"](helpers["proxy"]("exit-user","exit-pass",Routes(origin.server_address))))
+        route_name=f"exit.invalid:{exit.server_address[1]}"
+        front=stack.enter_context(helpers["serve"](helpers["proxy"]("front-user","front-pass",{route_name:exit.server_address})))
+        agent=helpers["Agent"](args.agent.resolve(),args.core.resolve(),home)
+        agent.env["FURY_IP_CHECK"]="http://check.invalid/ip?access=CHECKER_SECRET"
+        try:
+            agent.start()
+            agent.call("network.front_proxy.set",dict(enabled=True,kind="http",host="127.0.0.1",port=front.server_address[1],username="front-user",password="front-pass",clear_auth=False))
+            proxy=agent.call("proxies.upsert",dict(id="",name="Health exit",kind="http",host="exit.invalid",port=exit.server_address[1],username="exit-user",password="exit-pass",checker_url="http://check.invalid/ip?access=CHECKER_SECRET"))["id"]
+            persona=next(p for p in agent.call("personas.list") if p["os"].startswith("Windows "))
+            profile=agent.call("profiles.upsert",dict(id="",project_id=None,name="Health fixture",notes="",tags=[],status="",persona_id=persona["id"],fp_seed=17,proxy_id=proxy,timezone="Etc/UTC",languages=["en-US","en"],overrides={},start_urls=["http://check.invalid/business"],allow_no_proxy=False,last_opened_at=None))["id"]
+            agent.call("profile.health.run",{"id":profile},error=True,code="hc.notOpen")
+            launched=agent.call("profile.launch",{"id":profile,"cdp":True,"background":True})
+            ws=launched["ws_endpoint"]
+            agent.call("page.navigate",{"id":profile,"url":"http://check.invalid/business"})
+            before=pages(ws)
+            start(agent,profile)
+            report=await_report(agent,profile)
+            assert report["state"]=="complete",report
+            assert item(report,"exit")["verdict"]=="pass",report
+            assert item(report,"identity")["verdict"]=="pass",report
+            assert all(item(report,key)["verdict"]=="unknown" for key in ("dns","webrtc","ipv6"))
+            assert before==pages(ws),"Only the diagnostic tab is reclaimed; business tabs remain unchanged"
+            serialized=json.dumps(report)
+            assert "CHECKER_SECRET" not in serialized and "NEVER_RETAIN_PROVIDER_BODY" not in serialized
+            assert not any("dns.invalid" in target or "v6.invalid" in target for target in exit.targets)
+            print("HEALTH_BROWSER_DEFAULT: PASS (actual browser exit; no extra endpoint; business tabs unchanged; owned tab reclaimed; report redacted)",flush=True)
+            config=dict(dns_url="http://{nonce}.dns.invalid/dns",dns_expected=["192.0.2.53"],ipv6_url="http://v6.invalid/ip",ipv6_expected=["2001:db8::1"],stun_urls=[],allow_http=True)
+            config=agent.call("profile.health.settings.save",config)
+            start(agent,profile);report=await_report(agent,profile)
+            assert item(report,"dns")["verdict"]=="pass",report
+            assert item(report,"ipv6")["verdict"]=="pass",report
+            assert front.targets and set(front.targets)=={route_name},"Every external browser request uses front then exit"
+            assert any(target.endswith(".dns.invalid:80") for target in exit.targets),"Fresh DNS hostname reaches the pinned exit"
+            assert before==pages(ws)
+            print("HEALTH_ACTIVE_SERVICES: PASS (nonce-bound DNS and IPv6 evidence through the same real two-hop route)",flush=True)
+            config["stun_urls"]=[f"stun:127.0.0.1:{stun.server_address[1]}"]
+            config=agent.call("profile.health.settings.save",config)
+            start(agent,profile);report=await_report(agent,profile)
+            assert item(report,"webrtc")["verdict"]=="unknown",report
+            assert before==pages(ws)
+            config["stun_urls"]=["stun:stun-fixture.invalid:19302"]
+            config=agent.call("profile.health.settings.save",config)
+            start(agent,profile);report=await_report(agent,profile)
+            assert item(report,"webrtc")["verdict"]=="pass",report
+            assert before==pages(ws)
+            print("HEALTH_WEBRTC: PASS (loopback STUN stays unknown; explicit fixture hostname exposes browser candidates matching known exit, not a connectivity claim)",flush=True)
+            Origin.ip_status=429
+            start(agent,profile);report=await_report(agent,profile)
+            assert item(report,"exit")["code"]=="checkerLimited",report
+            Origin.ip_status=200
+            pending=start(agent,profile)
+            agent.call("profile.health.run",{"id":profile},error=True,code="hc.busy")
+            agent.call("profile.health.cancel",{"id":profile,"run_id":pending["id"]})
+            assert await_report(agent,profile)["state"]=="cancelled"
+            assert before==pages(ws)
+            assert "Original business tab preserved" in json.dumps(agent.call("page.read",{"id":profile}))
+            print("HEALTH_CANCEL: PASS (same-profile exclusion, cancellation, diagnostic cleanup, browser and business tab preserved; 429 stays unknown)",flush=True)
+            pending=start(agent,profile)
+            agent.process.terminate();agent.process.wait(timeout=8);agent.log.close();agent.log=None
+            # Windows may already close the task-owned child when the agent
+            # dies. Teardown is idempotent, not a second required connection.
+            try: pages(ws)
+            except OSError: pass
+            else:
+                closed=subprocess.run(["node",str(Path(__file__).with_suffix(".mjs")),"--close-browser",ws],capture_output=True,timeout=12)
+                if closed.returncode:
+                    try: pages(ws)
+                    except OSError: pass
+                    else: raise AssertionError("The task-owned browser did not close")
+            agent.start()
+            history=agent.call("profile.health.history",{"id":profile})
+            assert next(r for r in history if r["id"]==pending["id"])["state"]=="interrupted"
+            assert agent.call("profile.health.settings.get")==config
+            with contextlib.closing(sqlite3.connect(home/"fury.db")) as db:
+                stored=db.execute("SELECT value FROM agent_settings WHERE key LIKE 'profile_health:%'").fetchall()
+                assert stored and all(row[0].startswith("fury:v1:") for row in stored)
+                assert db.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+            print("HEALTH_RESTART: PASS (interrupted, not auto-retried; encrypted history/settings read back; integrity=ok)",flush=True)
+            if args.desktop:
+                native_before=helpers['desktop_config_digest']()
+                port=free_port()
+                env={**agent.env,"FURY_AGENT":str(args.agent.resolve()),"WEBVIEW2_USER_DATA_FOLDER":str(home/"webview"),"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS":f"--remote-debugging-port={port}"}
+                log=(home/"desktop.log").open("wb")
+                app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+                deadline=time.monotonic()+25
+                while True:
+                    assert app.poll() is None,"Native desktop exited before readiness"
+                    try:
+                        with opener.open(f"http://127.0.0.1:{port}/json/version",timeout=1):break
+                    except OSError:
+                        assert time.monotonic()<deadline,"Native WebView readiness";time.sleep(.2)
+                subprocess.run(["node",str(Path(__file__).with_suffix(".mjs")),f"http://127.0.0.1:{port}"],check=True,timeout=180)
+                agent.call("profile.stop",{"id":profile})
+        finally:
+            Origin.ip_status=200
+            if app and app.poll() is None:
+                subprocess.run([shutil.which("pwsh") or "powershell","-NoProfile","-Command",f"(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=8)
+                try:app.wait(timeout=8)
+                except subprocess.TimeoutExpired:app.terminate();app.wait(timeout=5)
+            if agent.process and agent.process.poll() is None and profile:
+                with contextlib.suppress(Exception):agent.call("profile.stop",{"id":profile})
+            agent.stop()
+            if log:log.close()
+            time.sleep(1)
+            if native_before is not None:
+                assert helpers['desktop_config_digest']()==native_before,'Health fixture changed real desktop preferences'
+    assert not home.exists(),"Health fixture is reclaimed after all consumers exit"
+    print("HEALTH_FIXTURE_CLEANUP: PASS",flush=True)
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--agent",type=Path,required=True);parser.add_argument("--core",type=Path,required=True);parser.add_argument("--desktop",type=Path)
+    run(parser.parse_args())

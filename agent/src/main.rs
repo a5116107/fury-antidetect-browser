@@ -26,6 +26,7 @@ mod logging;
 mod ext;
 mod geoip;
 mod geodb;
+mod health;
 mod http;
 mod import_browser;
 mod import_antidetect;

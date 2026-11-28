@@ -117,6 +117,7 @@ pub fn routes() -> Router<Arc<AppState>> {
             axum::routing::patch(edit_profile).delete(delete_profile),
         )
         .route("/v1/profiles/{profile_id}/metadata", axum::routing::patch(patch_profile_metadata))
+        .route("/v1/profiles/{profile_id}/health-access", get(profile_health_access))
         .route(
             "/v1/projects/{project_id}/profiles",
             get(list_profiles).post(create_profile),
@@ -3017,6 +3018,22 @@ async fn edit_profile(
 
     audit(db.as_mut(), &caller, "profile.edit", Some(profile_id), json!({ "name": req.name })).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Re-resolve access for local health evidence without listing the project or
+/// reading secrets. Revocation and cross-organisation denial are server-owned.
+async fn profile_health_access(
+    mut db: auth::Db,
+    Path(profile_id): Path<Uuid>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let caller = db.caller;
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM profiles WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)")
+        .bind(profile_id).bind(caller.org_id).fetch_one(db.as_mut()).await?;
+    if !exists { return Err(ApiError::NotFound); }
+    let perms = rbac_guard::permissions_for_profile(db.as_mut(), caller.user_id, profile_id).await?;
+    if perms == PermSet::NONE { return Err(ApiError::NotFound); }
+    if !perms.has(Perm::View) { return Err(ApiError::Denied(Perm::View)); }
+    Ok(Json(json!({"view":true,"diagnose":perms.has(Perm::Launch)&&perms.has(Perm::ExportCookies)})))
 }
 
 /// Compare-and-set annotations without accepting identity fields or secrets.
