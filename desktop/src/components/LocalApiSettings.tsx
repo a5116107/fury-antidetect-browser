@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type LocalApiScope, type LocalApiSettings as Settings, type LocalApiToken } from "../api";
 import { useI18n } from "../i18n";
 import { useAsk } from "./Ask";
@@ -24,7 +24,9 @@ const scopes: { key: LocalApiScope; label: string }[] = [
 
 const dateLabel = (seconds: number) => new Date(seconds * 1000).toLocaleDateString();
 
-export function LocalApiSettings({ onBusy }: { onBusy: (busy: boolean) => void }) {
+export function LocalApiSettings({ onBusy, onDirty }: {
+  onBusy: (busy: boolean) => void; onDirty: (dirty: boolean) => void;
+}) {
   const { t, say } = useI18n();
   const { ask, dialog } = useAsk();
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -40,13 +42,19 @@ export function LocalApiSettings({ onBusy }: { onBusy: (busy: boolean) => void }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const secretPanel = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onBusy(loading || busy);
     return () => onBusy(false);
   }, [loading, busy, onBusy]);
 
-  const reload = async (initial = false): Promise<Settings | null> => {
+  const dirty = !!settings && (enabled !== settings.enabled || port !== settings.port)
+    || !!name.trim() || (!!secret && !copied);
+  useLayoutEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
+  useEffect(() => { if (secret) secretPanel.current?.focus(); }, [secret]);
+
+  const reload = async (initial = false, replaceDraft = false): Promise<Settings | null> => {
     if (initial) setLoading(true);
     setError(null);
     try {
@@ -54,8 +62,10 @@ export function LocalApiSettings({ onBusy }: { onBusy: (busy: boolean) => void }
         api.localApiSettings(), api.localApiTokens(),
       ]);
       setSettings(nextSettings);
-      setEnabled(nextSettings.enabled);
-      setPort(nextSettings.port);
+      if (initial || replaceDraft) {
+        setEnabled(nextSettings.enabled);
+        setPort(nextSettings.port);
+      }
       setTokens(nextTokens);
       return nextSettings;
     } catch (problem) {
@@ -70,11 +80,12 @@ export function LocalApiSettings({ onBusy }: { onBusy: (busy: boolean) => void }
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
+    onBusy(true);
     setError(null);
     setNotice(null);
     try { await action(); }
     catch (problem) { setError(say(problem)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); onBusy(false); }
   };
 
   const saveSettings = () => run(async () => {
@@ -83,7 +94,7 @@ export function LocalApiSettings({ onBusy }: { onBusy: (busy: boolean) => void }
     let current: Settings | null = null;
     for (let attempt = 0; attempt < 10; attempt++) {
       await new Promise(resolve => setTimeout(resolve, 100));
-      current = await reload();
+      current = await reload(false, true);
       if (current?.listener.state === expected || current?.listener.state === "error") break;
     }
     setNotice(t("api.saved"));
@@ -137,6 +148,7 @@ export function LocalApiSettings({ onBusy }: { onBusy: (busy: boolean) => void }
     try {
       await navigator.clipboard.writeText(secret);
       setCopied(true);
+      setError(null);
     } catch {
       setError(t("api.oneTime.copyFailed"));
     }
@@ -160,6 +172,18 @@ export function LocalApiSettings({ onBusy }: { onBusy: (busy: boolean) => void }
       <div><h2>{t("api.title")}</h2><p>{t("api.description")}</p></div>
       <span className={`networkBadge ${settings.listener.state === "listening" ? "ok" : ""}`} role="status">{statusLabel}</span>
     </div>
+
+    {secret && <section ref={secretPanel} tabIndex={-1} className="localApiSecret" aria-labelledby="local-api-secret-title">
+      <h3 id="local-api-secret-title">{t("api.oneTime.title")}</h3>
+      <code tabIndex={0}>{secret}</code>
+      <div className="localApiActions">
+        <button className="primary" onClick={() => void copySecret()}>{t(copied ? "api.oneTime.copied" : "api.oneTime.copy")}</button>
+        <button className="ghost" onClick={async () => {
+          if (!copied && await ask({ title: t("api.oneTime.discardConfirm"), confirmLabel: t("api.oneTime.close"), danger: true }) === null) return;
+          setSecret(null);
+        }}>{t("api.oneTime.close")}</button>
+      </div>
+    </section>}
 
     <section className="settingsGroup localApiGroup" aria-labelledby="local-api-listener-title">
       <h2 id="local-api-listener-title">{t("api.listener.title")}</h2>
@@ -203,7 +227,7 @@ export function LocalApiSettings({ onBusy }: { onBusy: (busy: boolean) => void }
           <span>{t(label as never)}</span>
         </label>)}
       </fieldset>
-      <button className="primary" disabled={busy || !name.trim() || !selectedScopes.length} onClick={() => void createToken()}>{t("api.token.create")}</button>
+      <button className="primary" disabled={busy || !!secret || !name.trim() || !selectedScopes.length} onClick={() => void createToken()}>{t("api.token.create")}</button>
       {tokens.length === 0 ? <p className="localApiEmpty">{t("api.tokens.empty")}</p> : <div className="localApiTokenList">
         {tokens.map(token => {
           const tokenState = token.revoked_at ? "revoked" : token.expires_at !== null && token.expires_at <= now ? "expired" : "active";
@@ -228,21 +252,12 @@ export function LocalApiSettings({ onBusy }: { onBusy: (busy: boolean) => void }
         <p className="warnText">{t("api.legacy.warning")}</p>
         <div className="localApiLegacyState"><span className="networkBadge">{t("api.legacy.active")}</span>
           <div className="localApiActions">
-            <button className="ghost" disabled={busy} onClick={() => void rotateLegacy()}>{t("api.legacy.rotate")}</button>
+            <button className="ghost" disabled={busy || !!secret} onClick={() => void rotateLegacy()}>{t("api.legacy.rotate")}</button>
             <button className="danger" disabled={busy} onClick={() => void revokeLegacy()}>{t("api.legacy.revoke")}</button>
           </div>
         </div>
       </> : <p>{t("api.legacy.inactive")}</p>}
     </section>
-
-    {secret && <section className="localApiSecret" aria-labelledby="local-api-secret-title">
-      <h3 id="local-api-secret-title">{t("api.oneTime.title")}</h3>
-      <code tabIndex={0}>{secret}</code>
-      <div className="localApiActions">
-        <button className="primary" onClick={() => void copySecret()}>{t(copied ? "api.oneTime.copied" : "api.oneTime.copy")}</button>
-        <button className="ghost" onClick={() => setSecret(null)}>{t("api.oneTime.close")}</button>
-      </div>
-    </section>}
 
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p className="localApiNotice" role="status">{notice}</p>}

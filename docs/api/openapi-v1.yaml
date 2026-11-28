@@ -188,7 +188,7 @@ components:
       description: Successful operation
       content: {application/json: {schema: {$ref: '#/components/schemas/Envelope'}}}
     ResourceSuccess:
-      description: Successful resource operation; ETag identifies the full resource snapshot.
+      description: Successful resource operation. ETag is an opaque HMAC validator of the complete resource; refresh after Agent restart before writing.
       headers: {ETag: {schema: {type: string}}}
       content: {application/json: {schema: {$ref: '#/components/schemas/Envelope'}}}
     PagedSuccess:

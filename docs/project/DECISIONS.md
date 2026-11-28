@@ -487,3 +487,25 @@ setting were removed, restoring the database to its previous setting state.
 Final pagination applies allowlisted filters, cursor comparison and
 `LIMIT limit+1` inside SQLite; proxy annotations are batch-read for the returned
 window. Existing desktop IPC list behavior remains unchanged.
+Resource ETags use HMAC-SHA256 over the complete resource with an ephemeral
+process-local random key. This prevents bare-hash password guessing while
+preserving conflicts on secret-only changes. Restart rotates the epoch and
+clients refresh their snapshot before writing. The redacted-projection attempt
+was corrected before delivery because it lost secret-change conflicts.
+
+
+## 2026-11-28 — Local API interaction and farm fixture lifecycle
+
+Native UI testing caught full-width checkbox inputs in the API screen. The
+regression now asserts control dimensions and adjacent labels; the fix scopes
+checkbox dimensions to the existing API component. Settings protect unsaved
+listener drafts and uncopied one-time tokens, refresh/revoke preserve drafts,
+and the one-time token receives focus. No replacement API or token store was added.
+
+The farm test helper previously returned a bare Farms after creating a UUID
+TEMP directory. It now returns one fixture owning the schedule and the existing
+TempDir; production scheduling is unchanged. Regression covers normal exit,
+panic unwind, failed setup and repeated cleanup. Historical farm fixtures are
+separate from the lifecycle fix: their guarded native removal was rejected
+before execution, so they remain pending host-policy release without a tool
+switch or move workaround.

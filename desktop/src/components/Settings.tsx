@@ -215,10 +215,11 @@ export function Settings({
   const [frontDirty, setFrontDirty] = useState(false);
   const [frontBusy, setFrontBusy] = useState(false);
   const [apiBusy, setApiBusy] = useState(false);
+  const [apiDirty, setApiDirty] = useState(false);
   const settingsBusy = frontBusy || apiBusy;
   const { ask, dialog } = useAsk();
-  const leaveFront = async () => !settingsBusy && (!frontDirty || await ask({ title: t("ux.settingsUnsaved"), confirmLabel: t("ux.draftDiscard"), danger: true }) !== null);
-  const close = async () => { if (await leaveFront()) onClose(); };
+  const leaveSettings = async () => !settingsBusy && (!(frontDirty || apiDirty) || await ask({ title: t(apiDirty ? "api.unsaved" : "ux.settingsUnsaved"), confirmLabel: t("ux.draftDiscard"), danger: true }) !== null);
+  const close = async () => { if (await leaveSettings()) onClose(); };
   const modal = useProxyDialog(() => { void close(); });
   const [theme, setTheme] = useTheme();
   const { t, language, resolved, setLanguage } = useI18n();
@@ -246,7 +247,7 @@ export function Settings({
 
         <div className="tabs" role="tablist">
           {visibleTabs.map((x) => (
-            <button key={x} role="tab" aria-selected={tab === x} disabled={settingsBusy} onClick={async () => { if (x !== tab && await leaveFront()) { setFrontDirty(false); setTab(x); } }}>
+            <button key={x} role="tab" aria-selected={tab === x} disabled={settingsBusy} onClick={async () => { if (x !== tab && await leaveSettings()) { setFrontDirty(false); setApiDirty(false); setTab(x); } }}>
               {t(`set.tab.${x}` as never)}
             </button>
           ))}
@@ -254,7 +255,7 @@ export function Settings({
 
         <div className="form settings" style={{ flex: 1, overflowY: "auto" }}>
           {tab === "network" && <FrontProxySettings onDirty={setFrontDirty} onBusy={setFrontBusy} onSaved={async () => onChanged(await api.shell())} />}
-          {tab === "api" && shell.mode === "local" && <LocalApiSettings onBusy={setApiBusy} />}
+          {tab === "api" && shell.mode === "local" && <LocalApiSettings onBusy={setApiBusy} onDirty={setApiDirty} />}
           {tab === "general" && (
             <>
               <div className="settingsGroup">

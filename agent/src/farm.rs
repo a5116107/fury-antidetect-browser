@@ -595,12 +595,50 @@ mod tests {
         DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
     }
 
-    fn farms(targets: Vec<Target>) -> Farms {
-        let dir = std::env::temp_dir().join(format!("fury-farm-{}", uuid::Uuid::now_v7()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut f = Farms::load(dir.join("farms.json"));
+    struct Fixture {
+        farms: Farms,
+        // Drop the schedule before reclaiming the directory it writes into.
+        _directory: crate::tmp::TempDir,
+    }
+
+    impl std::ops::Deref for Fixture {
+        type Target = Farms;
+        fn deref(&self) -> &Farms { &self.farms }
+    }
+
+    impl std::ops::DerefMut for Fixture {
+        fn deref_mut(&mut self) -> &mut Farms { &mut self.farms }
+    }
+
+    fn farms(targets: Vec<Target>) -> Fixture {
+        let directory = crate::tmp::TempDir::new("farm-test");
+        let mut f = Farms::load(directory.join("farms.json"));
         f.create(spec(), targets, 0).unwrap();
-        f
+        Fixture { farms: f, _directory: directory }
+    }
+
+    #[test]
+    fn schedule_fixture_reclaims_files_on_normal_exit_and_unwind() {
+        for should_unwind in [false, true, false, true] {
+            let mut directory = None;
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let fixture = farms(vec![target("a", "local")]);
+                let path = fixture.path.parent().unwrap().to_owned();
+                assert!(path.join("farms.json").is_file());
+                directory = Some(path);
+                assert!(!should_unwind, "exercise fixture teardown during unwinding");
+            }));
+            assert_eq!(outcome.is_err(), should_unwind);
+            assert!(!directory.unwrap().exists(), "Fixture scratch outlived its owner");
+        }
+        let directory = crate::tmp::TempDir::new("farm-test");
+        let path = directory.to_owned();
+        let failed_setup = std::panic::catch_unwind(move || {
+            let mut schedule = Farms::load(directory.join("farms.json"));
+            schedule.create(spec(), Vec::new(), 0).unwrap();
+        });
+        assert!(failed_setup.is_err());
+        assert!(!path.exists(), "Failed setup scratch outlived its owner");
     }
 
     #[test]

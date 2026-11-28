@@ -269,7 +269,7 @@ PM05.1–PM05.5 均已验证，原 PM05（收藏、视图、显示列、批量�
 
 ### 全局剩余执行顺序
 
-PM03.3 本地提取闭环、PM03.4 本地资源池/租约与 PM09 同步器均已验证；PM03.5 持续跟随系统、PM04 体检与历史继续按原验收。PM06.1 本地 API 传输边界已安装；PM06.2 v1 合同见 §19，scoped-token/CRUD/分页/幂等/设置入口仍待实现和安装验收。PM07–PM08 自动化、PM10 多版本、PM11 Linux、PM12 Firefox/设备、PM13 团队、PM14 签名/产品内备份恢复仍按原依赖验收。证书、真实 Linux/设备和 IdP 需要对应资源，不以源码编译销项。
+PM03.3 本地提取闭环、PM03.4 本地资源池/租约、PM06 本地 API 与 PM09 同步器均已验证；PM03.5 持续跟随系统、PM04 体检与历史继续按原验收。PM06 安全与交互加固按 §19 追加验证，不再将已完成的 v1 接口列为待实现。PM07–PM08 自动化、PM10 多版本、PM11 Linux、PM12 Firefox/设备、PM13 团队、PM14 签名/产品内备份恢复仍按原依赖验收。证书、真实 Linux/设备和 IdP 需要对应资源，不以源码编译销项。
 
 ## 16. PM03.3 当前实施：显式 API 提取与安全导入
 
@@ -375,7 +375,7 @@ proxy CRUD、生命周期、导入预览/提交、检测/轮换和独立凭据�
 24 小时幂等重放/冲突，PATCH/DELETE 支持完整资源 ETag/If-Match，错误统一
 为 RFC 9457 Problem Details。普通读路径递归移除凭据和轮换链接；仅显式
 `proxies:credentials:read` 可读取凭据。`docs/api/openapi-v1.yaml` 是当前
-实际路由契约。最终源码 `cargo test -p fury-agent --quiet` 为 352 passed、
+实际路由契约。最终源码 `cargo test -p fury-agent --quiet` 为 353 passed、
 2 ignored；桌面 Rust 为 46 passed，TypeScript/Vite build 通过（保留既有
 2.5 MB 主 chunk warning）。OpenAPI YAML 校验为 15 paths / 21 operations /
 12 scopes。HTTP 环境/代理列表在 SQLite 内执行过滤、稳定排序、游标比较与
@@ -387,6 +387,21 @@ proxy CRUD、生命周期、导入预览/提交、检测/轮换和独立凭据�
 重开读回默认关闭与 35000 端口。SQLite integrity_check=ok；profiles/proxies/
 credentials/projects/agent_settings 五表的行数和摘要匹配安装前备份。测试
 Token、幂等记录及临时 API 设置均已清理；本机 API 无剩余缺口。
+ETag 对完整资源使用 Agent 进程内随机密钥的 HMAC-SHA256，不公布可离线
+猜测凭据的裸 hash；凭据变化和可见字段变化均会让旧 If-Match 发生冲突。
+Agent 重启会更换校验 epoch，旧 ETag 需刷新后再写入。
+
+API 加固追加验收：完整资源 ETag 改为进程随机密钥 HMAC，覆盖凭据专用修改
+冲突与重启 epoch；设置离开保护、刷新/撤销不覆盖草稿、一次性令牌焦点/
+复制/隐藏确认均在原生 WebView 验证。API checkbox 尺寸/标签相邻回归先失败，
+原组件样式修正后通过。`cargo test -p fury-agent` 354 passed/2 ignored；
+`cargo test -p fury-desktop` 46 passed；NSIS build/install exit 0。
+`tools/verify-local-api.py` 对 release 和安装二进制的 UI/backend/SQLite/cleanup
+全部 PASS，两主题/两窗口尺寸且 page errors=0。安装 agent SHA 与 release
+一致；desktop 除 Tauri 正常的 `__TAURI_BUNDLE_TYPE_VAR_UNK`→`NSS` 三字节
+打包标记外逐字节一致；五张用户业务表摘要不变，integrity=ok。
+养号测试夹具接入既有 TempDir，13 tests 覆盖正常/失败展开/部分初始化/重复回收；
+生产调度无变化。历史目录清理被宿主策略拒绝，保持 STATE 中的外部等待。
 
 ## 20. PM03.4 资源池与租约实施合同（2026-11-28）
 
@@ -405,3 +420,12 @@ Token、幂等记录及临时 API 设置均已清理；本机 API 无剩余缺�
 - `python tools/verify-proxy-pools.py --agent target/release/fury-agent.exe --core-archive dist-win/fury-core-0.7.2-windows-x64.tar.xz --desktop target/release/fury-desktop.exe`: runtime/recovery/native UI 全部 PASS；同一命令改用 `%LOCALAPPDATA%/Fury` 的已安装 agent/desktop 后再次全 PASS。真实 Chromium、pool exhaustion、manager restart、实际 Tauri controls、批量逐行结果、键盘、明暗和 900×560 均有覆盖；截图见 `dist-win/proxy-pools-{order,light,dark,minimum}.png`。
 - NSIS 本机安装 exit 0；安装 agent SHA-256 与 release 相同。安装主窗口标题 `Fury` 正常打开并关闭（exit 0）；无 profile 被启动。真实用户数据库 `integrity_check=ok`，profiles/proxies/credentials/projects/agent_settings 共 1/21/1/1/22 行，五表摘要与安装前一致；回滚为 `dist-win/rollback-proxy-pools/`（旧 app + 一致性数据库快照）。系统代理和 profile/core 文件未被本验收修改。
 - 清理了无调用的 `Tunnel.peer` 字段/访问器；Dock 与 Widevine 的 macOS 专用字段按平台标注，Windows agent release 不再报告 Rust dead-code 警告。真实供应商请求、动态出口及 PM03.5 均未在本验收中执行。
+
+## 21. PM03.5 系统固定代理跟随（2026-11-28，用户确认）
+
+- 本机设置新增显式“跟随系统固定代理”，默认关闭；原固定入口、认证和手动保存行为保留。
+- 用户确认：仅跟随 Windows 固定代理，变化只作用于新启动环境和新检测；运行中的环境固定原有链路，绝不静默换入口或直连。
+- PAC、多个不同入口、部分未识别入口、系统关闭、读取失败均阻断新的网络操作；以可操作提示解释原因，允许重新读取恢复或明确切回固定入口。相同入口去重后视为单一入口。
+- 不执行 PAC，不改变 Windows/v2rayN 规则，不把固定入口认证发送到系统发现的另一入口。选择跟随时明确清除旧认证。
+- 每项网络操作只解析一次系统快照；协议缓存、检测观察与实际路由使用同一快照，入口变化后旧检测标为过时。
+- 验收：旧配置兼容、加密读回、无认证串用、单入口/去重/多入口/PAC/off/错误；真实本地双前置快照与固定运行链路、无直连；普通设置控件保存/重开/状态/恢复、两主题与窄窗；NSIS 更新、原数据摘要与回滚。真实供应商/团队验收仍独立等待。

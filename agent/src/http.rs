@@ -92,8 +92,22 @@ pub fn api_token_hash(token: &str) -> String {
 }
 
 pub fn resource_etag(value: &serde_json::Value) -> String {
-    let bytes = serde_json::to_vec(value).unwrap_or_default();
-    format!("\"{}\"", sha256_hex(&bytes))
+    use hmac::{Hmac, Mac};
+    use rand::RngCore;
+    // Keep full-resource conflict detection without publishing a password
+    // guessing oracle. A restart rotates the validator epoch: clients refresh
+    // before writing, rather than applying a snapshot from an earlier agent.
+    static KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+    let key = KEY.get_or_init(|| {
+        let mut key = [0; 32];
+        rand::rngs::OsRng.fill_bytes(&mut key);
+        key
+    });
+    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(key).expect("HMAC accepts a 32-byte key");
+    mac.update(b"fury-api-resource-etag-v1\0");
+    mac.update(&serde_json::to_vec(value).expect("JSON values serialize"));
+    let tag: String = mac.finalize().into_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("\"{tag}\"")
 }
 
 fn sha256_hex(value: &[u8]) -> String {
@@ -1289,6 +1303,39 @@ mod tests {
         assert!(constant_time_eq(hash.as_bytes(), api_token_hash(&token).as_bytes()));
     }
 
+    #[test]
+    fn etags_preserve_secret_and_visible_conflicts_without_exposing_bare_hashes() {
+        let resource = serde_json::json!({
+            "id": "proxy-id", "name": "Residential", "kind": "http",
+            "host": "proxy.example", "port": 8080,
+            "username": "account", "password": "guessable-one",
+            "rotate_url": "https://rotate.example/?token=guessable-rotation",
+            "checker_url": "https://check.example/?key=guessable-checker"
+        });
+        let secret_changed = serde_json::json!({
+            "id": "proxy-id", "name": "Residential", "kind": "http",
+            "host": "proxy.example", "port": 8080,
+            "username": "account", "password": "guessable-two",
+            "rotate_url": "https://rotate.example/?token=other-rotation",
+            "checker_url": "https://check.example/?key=other-checker"
+        });
+        assert_ne!(resource_etag(&resource), resource_etag(&secret_changed));
+        assert_eq!(resource_etag(&resource), resource_etag(&resource));
+        assert_ne!(resource_etag(&resource), format!("\"{}\"", sha256_hex(&serde_json::to_vec(&resource).unwrap())));
+        let visible_changed = serde_json::json!({
+            "id": "proxy-id", "name": "Residential renamed", "kind": "http",
+            "host": "proxy.example", "port": 8080,
+            "username": "account", "password": "guessable-one",
+            "rotate_url": "https://rotate.example/?token=guessable-rotation",
+            "checker_url": "https://check.example/?key=guessable-checker"
+        });
+        assert_ne!(resource_etag(&resource), resource_etag(&visible_changed));
+
+        let profile = serde_json::json!({"id":"profile-id","proxy":resource});
+        let changed_nested_secret = serde_json::json!({"id":"profile-id","proxy":secret_changed});
+        assert_ne!(resource_etag(&profile), resource_etag(&changed_nested_secret));
+    }
+
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn rotating_and_revoking_the_legacy_token_takes_effect_immediately() {
@@ -1632,6 +1679,17 @@ mod tests {
         assert!(credentials_body["data"]["rotate_url"].as_str().unwrap().contains("fixture-rotation-secret"));
 
         let proxy_etag = response_header(&proxy, "ETag").unwrap().to_owned();
+        let mut changed_secret = get_resource(&agent, "proxies.get", &proxy_id).await.unwrap();
+        changed_secret["password"] = serde_json::json!("replacement-fixture-password");
+        agent.dispatch_public("proxies.upsert", changed_secret).await.unwrap();
+        let stale_secret = request(
+            std::sync::Arc::clone(&agent), "PATCH", &format!("/v1/proxies/{proxy_id}"), &write_token,
+            Some(serde_json::json!({ "name": "Stale secret write" })), &[("If-Match", &proxy_etag)],
+        ).await;
+        assert!(stale_secret.starts_with("HTTP/1.1 409 Conflict"));
+        let refreshed = get(std::sync::Arc::clone(&agent), &format!("/v1/proxies/{proxy_id}"), &read_token).await;
+        let proxy_etag = response_header(&refreshed, "ETag").unwrap().to_owned();
+        assert!(!refreshed.contains("replacement-fixture-password"));
         let updated = request(
             std::sync::Arc::clone(&agent), "PATCH", &format!("/v1/proxies/{proxy_id}"), &write_token,
             Some(serde_json::json!({ "name": "Renamed proxy" })), &[("If-Match", &proxy_etag)],

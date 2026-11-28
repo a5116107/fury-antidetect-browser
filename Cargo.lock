@@ -1474,6 +1474,7 @@ dependencies = [
  "fury-platform",
  "fury-shared",
  "futures-util",
+ "hmac",
  "keyring",
  "lzma-rs",
  "maxminddb",
