@@ -18,7 +18,9 @@ NSIS exit 0; agent matches; desktop matches after UNK→NSS bundle tag; 5 user
 business-table digests and OS fixed/PAC/autodetect fingerprint unchanged.
 Rollback: dist-win/rollback-system-follow; evidence: PRODUCT_MATURITY.md section 21.
 Next: PM04 unified browser health/history. Supplier/team observations are scoped
-external waits, not a block on PM04/local PM07 design and implementation.
+external waits for live supplier observations, not a block on PM04/local PM07.
+Local team E2E is ready for harness work: Docker 29.1.3, cached PostgreSQL 16
+and an existing server/core are available; do not label it environment-blocked.
 13 old TEMP roots, 287 farm fixtures and one failed API fixture are policy-rejected;
 do not reroute
 removal. Farm: 287 files/669325 bytes. Owner host/operator; release native removal.
@@ -64,8 +66,9 @@ removal. Farm: 287 files/669325 bytes. Owner host/operator; release native remov
   endpoint discovery only. No API was automatically called and no expiry inferred.
 - Default checker independently returned HTTP 429; alternate check via same front
   returned 200. Keep reachability vs lookup-limit verdicts separate; default unchanged.
-- Full team sealing/import/binding/launch E2E remains pending operator/isolated server;
-  PM05 metadata-role tests do not close team handoff or PM13.
+- Full team sealing/import/binding/launch E2E remains unverified, not environment-blocked:
+  local Docker/PostgreSQL image/server/core are present; Windows runner/role/crypto
+  journey work remains. PM05 metadata-role tests do not close team handoff or PM13.
 
 ## Owned cleanup wait (host/operator release: permitted native removal)
 - The workspace former `WidevineCdm/` import (4 files/22,972,850 bytes) is removed
