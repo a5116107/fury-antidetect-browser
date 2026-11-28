@@ -237,6 +237,17 @@ human pauses and scrolling, so it carries everyday cookies before an account
 goes into it. Window sync repeats clicks and typing from one profile in several
 others.
 
+**Task center** — open **Tasks** in the sidebar, choose **New task**, select
+warm-up or health check, choose environments and a one-off or daily schedule,
+then explicitly allow the task to launch them. Each environment has its own
+execution result. Pause stops new dispatches; cancel also stops this task's
+active work and waits for its browsers to close. An environment already opened
+by the operator is left alone. After an interruption, review the result before
+retrying; only selected failed environments run again, never completed ones.
+Local tasks run with the agent; team tasks also require the desktop connection,
+keys and current launch/export permissions. A completed health-check task means
+the check finished, not that every fingerprint check passed; inspect its report.
+
 **Proxies** — paste a list in any common format; the exit is checked through
 the proxy itself (IP, country, timezone), a mobile proxy is rotated by its
 link, and profiles are created in bulk or from CSV.

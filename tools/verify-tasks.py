@@ -3,10 +3,12 @@
 """Task scheduler and native product flow on owned browser/two-hop fixtures."""
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import time
 import urllib.request
@@ -25,6 +27,7 @@ def wait(check,message,timeout=65):
 def run(args):
     assert args.agent.is_file() and args.core.is_file(), 'Provide existing agent and installed Chromium executables'
     assert not args.desktop or args.desktop.is_file(), 'Provide an existing native desktop executable'
+    assert not args.install_archive or args.install_archive.is_file(), 'Provide an existing core archive'
     app=None;log=None;profiles=[]
     with helpers['fixture_home']('fury-tasks-') as directory,contextlib.ExitStack() as stack:
         home=Path(directory)
@@ -43,6 +46,33 @@ def run(args):
             value=task(id)
             return value if len(value['history'])>=count and all(r['state']!='running' for r in value['history']) else None
         try:
+            if args.install_archive:
+                install_env=agent.env.copy();install_env.pop('FURY_CORE',None)
+                for _ in range(2):
+                    result=subprocess.run([str(args.agent.resolve()),'install-core',str(args.install_archive.resolve())],env=install_env,capture_output=True,timeout=240)
+                    assert result.returncode==0,'Actual archive installation succeeds'
+                cores=list((home/'core.bundle').rglob('chrome.exe'))
+                previous=list((home/'core.previous').rglob('chrome.exe'))
+                assert len(cores)==len(previous)==1,'One installed browser and one retained predecessor'
+                def digest(path):
+                    with path.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
+                expected=digest(args.core)
+                assert digest(cores[0])==digest(previous[0])==expected,'Actual installed and rollback executables match the existing core'
+                release=(home/'core.release').read_bytes()
+                bad=home/'wrong-browser';(bad/'Fury').mkdir(parents=True)
+                shutil.copyfile(Path(os.environ['SystemRoot'])/'System32/notepad.exe',bad/'Fury/chrome.exe')
+                result=subprocess.run([str(args.agent.resolve()),'install-core',str(bad)],env=install_env,capture_output=True,timeout=30)
+                assert result.returncode!=0 and b'requires Chromium' in result.stderr,'Wrong-major real PE fails before commit'
+                assert digest(cores[0])==digest(previous[0])==expected
+                assert (home/'core.release').read_bytes()==release
+                assert not (home/'core.incoming').exists() and not (home/'core.decode').exists(),'Failed installation scratch is reclaimed'
+                shutil.copyfile(cores[0],bad/'Fury/chrome.exe')
+                result=subprocess.run([str(args.agent.resolve()),'install-core',str(bad)],env=install_env,capture_output=True,timeout=30)
+                assert result.returncode!=0 and b'archive is incomplete' in result.stderr,'Correct version with missing DLL/resources is rejected before commit'
+                assert digest(cores[0])==digest(previous[0])==expected and (home/'core.release').read_bytes()==release
+                assert not (home/'core.incoming').exists(),'Incomplete browser staging is reclaimed'
+                agent.env['FURY_CORE']=str(cores[0])
+                print('CORE_INSTALL_RUNTIME: PASS (two actual archive installs; installed and retained predecessor hashes; wrong-major PE and incomplete matching-version browser rejected; original path/release preserved; failed staging and decoder work reclaimed)',flush=True)
             agent.start()
             agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='front-user',password='front-pass',clear_auth=False))
             proxy=agent.call('proxies.upsert',dict(id='',name='Task exit',kind='http',host='exit.invalid',port=exit.server_address[1],username='exit-user',password='exit-pass',checker_url='http://check.invalid/ip'))['id']
@@ -132,6 +162,18 @@ def run(args):
                 subprocess.run(['node',str(Path(__file__).with_suffix('.mjs')),f'http://127.0.0.1:{port}'],timeout=180,check=True)
                 subprocess.run(['pwsh','-NoProfile','-Command',f'(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=8)
                 app.wait(timeout=12);assert helpers['desktop_config_digest']()==before
+            if args.install_archive:
+                agent.stop();agent.env['FURY_CORE']=str(previous[0]);agent.start()
+                agent.call('profile.launch',dict(id=profiles[0],cdp=True,background=True))
+                agent.call('profile.health.run',dict(id=profiles[0]))
+                def rollback_health():
+                    report=agent.call('profile.health.status',dict(id=profiles[0])).get('report')
+                    return report if report and report['state']!='running' else None
+                report=wait(rollback_health,'The retained previous browser runs real health')
+                assert report['state']=='complete' and next(c for c in report['checks'] if c['key']=='exit')['verdict']=='pass'
+                agent.call('profile.stop',dict(id=profiles[0]))
+                assert not agent.call('status')['running']
+                print('CORE_ROLLBACK_RUNTIME: PASS (retained predecessor actually launches the same saved profile, completes real two-hop health and releases its browser)',flush=True)
         finally:
             if app and app.poll() is None:app.terminate();app.wait(timeout=8)
             if agent.process and agent.process.poll() is None:
@@ -146,5 +188,5 @@ def run(args):
     print('TASK_FIXTURE_CLEANUP: PASS',flush=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--desktop',type=Path);p.add_argument('--ui-only',action='store_true')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--desktop',type=Path);p.add_argument('--ui-only',action='store_true');p.add_argument('--install-archive',type=Path)
     run(p.parse_args())

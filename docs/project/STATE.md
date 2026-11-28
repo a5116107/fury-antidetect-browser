@@ -1,52 +1,55 @@
 # Project state
 
 <!-- resume:start -->
-PM07 verified/installed; original14; main9bd33ad; local code/tests/build/install/
-commit authorized; user/OS data+rollback preserved; no official-origin push.
-Totals7 done/2 partial/5 open. Contract PRODUCT_MATURITY.md section23.
-Single farm scheduler: once/daily warm+health, persisted fences/global6/OS lease,
-cancel+cleanup, crash review/no replay, failed-only retry, corrupt storage reload,
-request replay guard. Old WarmDialog/duplicated UI and native wrappers removed.
-Final source agent380/2existing ignored, desktop46 PASS; TypeScript/Vite/NSIS PASS.
-Native consent/create/time/pause/reopen/cancel/partial+retry/unsaved/search/delete/
-keyboard/contrast/2themes/2sizes/one-title PASS; tasks-installed-ui.log.
-Real Chromium batch/cancel/occupied/restart/failed-only retry PASS (tasks-runtime).
-Native team task+real lock/permission+encrypted bundle PASS; installed-team.log.
-NSIS exit0; original-data readback+rollback PASS; 11tables/integrity/farm/settings/
-core/OS proxy unchanged. Desktop differs only UNK->NSS Tauri marker; agent exact.
-New fixture cleanup PASS. Prior rejected historical scratch remains protected.
-Next dependency-ready PM10: verify available genuine core versions, extend existing
-installer/launch+profile pin+recovery; PM08 also ready after PM07. Do not mark them
-complete from prototypes. Supplier/signing are scoped waits, not global blockers.
+PM07 complete b455f64; PM10.1 verified/installed; original14:
+7done/3partial(PM03,PM10,PM14)/4open(PM08,PM11,PM12,PM13).
+Authorized local edits/tests/build/install/commit; preserve user/OS data+rollback;
+no official-origin push. PM07 native/runtime/team/install/data/rollback all PASS.
+PM10 contract PRODUCT_MATURITY.md section24; installed158.0.8127.89 unchanged.
+Installer now rejects wrong major/missing DLL before commit, OS file lease,
+failed rename restores old path, keeps predecessor, recovers crash gap; owned
+staging/decoder cleanup replaces the old leaked scratch path. No second installer.
+Final cargo check PASS; agent388/2existing ignored PASS; desktop46 evidence reused
+(unchanged Rust source). TypeScript/Vite/final NSIS build40933 PASS, install exit0.
+Final actual 2 archive installs/new+previous browser/two-hop health plus task
+batch/cancel/occupied/restart/failed-only retry PASS (core-install-runtime.log).
+Final installed native ordinary-controls/2themes/2sizes/keyboard/contrast PASS;
+11tables/integrity/farm/settings/core/OS proxy/rollback PASS (core-install-readback).
+Both genuine157.0.8103.39+158.0.8127.89 CDP versions launched simultaneously;
+resource probe only, not per-profile product pin/upgrade acceptance. Official157
+archive SHA-256 verified; unpacked tree retained under dist-win/cores as cache.
+Next: PM10.2-.4 existing installer/downloader catalogue+per-profile pin+UA/version
+consistency+upgrade/profile recovery/native user flow. PM08 RPA also ready.
+New fixture processes/scratch reclaimed; prior policy-rejected historical paths
+remain protected. Signing/provider observations are scoped external waits only.
 <!-- resume:end -->
 
 ## Acceptance
-- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM09 (7); PM03/PM14 partial (2); PM08/PM10/PM11/PM12/PM13 open (5).
+- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM09 (7); PM03/PM10/PM14 partial (3); PM08/PM11/PM12/PM13 open (4).
 - PM01: verified plan + actual 8-page/32-state prototype, not future business code.
 - PM02: installed network settings, explicit system fixed-proxy read, validation,
   front failure/recovery and unchanged OS proxy/data. Plan sections 8/13.
 - PM05: verified favorites/views/columns/bulk editing/undo/permissions/performance;
-  real PostgreSQL roles/CAS, native 1k/10k, install/restart/data PASS. §15.
+  real PostgreSQL roles/CAS, native 1k/10k, install/restart/data PASS. 搂15.
 - PM03: .1/.2 installed, request metadata and guarded manual session change.
   .3 source/runtime/native/installed and native owner team transport verified;
   real supplier and multi-member handoff acceptance remain pending.
-  .4 local pool implementation and installed acceptance verified per §20; .5
-  system fixed-follow locally verified per §21; real supplier/team acceptance pending.
-- PM04: verified real-browser identity/context/network/location checks, bounded
-  encrypted history, explicit optional services, permissions, native UI/install/
-  rollback/data preservation and Windows configuration isolation. Plan section 22.
+  .4 local pool implementation and installed acceptance verified per 搂20; .5
+  system fixed-follow locally verified per 搂21; real supplier/team acceptance pending.
+- PM04: verified real-browser diagnostics/history, explicit services/permissions,
+  native UI/install/rollback/data and Windows settings isolation. §22.
 - PM06: verified ingress bounds, scoped CRUD/check/import/rotate/credential routes,
   keyset pagination, ETag/If-Match, token-bound idempotency, RFC 9457/settings UI.
-  Source/native/UI build and NSIS install PASS. §19.
-  Installed Settings→Local API enable/token/copy/use/revoke/401/disable and
-  close/reopen defaults pass. Five user table digests match; no test token,
-  idempotency row or API setting remains. Remaining API gap: none locally.
+  Source/native/UI build and NSIS install PASS. 搂19.
+  Installed Settings鈫扡ocal API enable/token/copy/use/revoke/401/disable and
+  close/reopen defaults and data preservation PASS; no API test state remains.
 - PM07: verified installed task center, single scheduler, persisted claim/run fence,
   cancellation cleanup, no restart replay, failed-only retry and current team permissions.
-  Agent380/2 ignored, desktop46; native UI/runtime/team/install/data/rollback PASS. §23.
+  Agent380/2 ignored, desktop46; native UI/runtime/team/install/data/rollback PASS. 搂23.
 - PM08: pending visual RPA/templates/debug/publish (PM07); no placeholder completion.
-- PM09: verified complete; real two-core click/text/layout/lifecycle, native UI/install/restart, rollback and data preservation. PRODUCT_MATURITY.md §17.
-- PM10: pending two real Chromium versions/per-profile pin/upgrade recovery (PM04).
+- PM09: verified complete; real two-core click/text/layout/lifecycle, native UI/install/restart, rollback and data preservation. PRODUCT_MATURITY.md 搂17.
+- PM10: .1 installer recovery verified/installed (§24); genuine158/157 coexistence tested.
+  .2-.4 catalogue/per-profile pin/upgrade recovery and two-version product flow pending.
 - PM11: pending actual Linux graphical/headless/install/upgrade validation (PM10).
 - PM12: pending independent Firefox/mobile/cloud-device deliveries (PM10/resources).
 - PM13: pending SSO/revocation/cross-org/team handoff (PM06/PM07, isolated IdP).

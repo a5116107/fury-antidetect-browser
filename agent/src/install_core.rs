@@ -36,7 +36,11 @@ pub fn migrate_legacy_dir() {
     if new.exists() {
         return;
     }
-    let Some(old) = crate::paths::legacy_core_dirs().into_iter().rev().find(|d| d.is_dir()) else {
+    let Some(old) = crate::paths::legacy_core_dirs()
+        .into_iter()
+        .rev()
+        .find(|d| d.is_dir())
+    else {
         return;
     };
     // LaunchServices keys its records by path, so the old one is forgotten
@@ -63,6 +67,18 @@ pub fn install(src: &Path) -> Result<PathBuf> {
 
     let dest = crate::paths::core_dir();
     let staging = dest.with_extension("incoming");
+    std::fs::create_dir_all(dest.parent().context("the core needs a data directory")?)?;
+    // A second CLI/daemon must not clear the first install's staging tree.
+    let lease = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dest.with_extension("install.lock"))?;
+    lease
+        .try_lock()
+        .context("Another browser installation is in progress; wait for it to finish")?;
+    recover_interrupted(&dest)?;
 
     // A failed install must not eat the working core. Everything lands beside
     // the real directory and only replaces it once it has been checked.
@@ -90,7 +106,7 @@ pub fn install(src: &Path) -> Result<PathBuf> {
             )
         })?;
     }
-    std::fs::create_dir_all(&staging)
+    let _scratch = crate::tmp::TempDir::create(staging.clone())
         .with_context(|| format!("creating {}", staging.display()))?;
 
     if src.is_dir() {
@@ -103,12 +119,13 @@ pub fn install(src: &Path) -> Result<PathBuf> {
 
     // An archive may or may not have a top-level directory, and a copied .app
     // lands as a child. Find the executable rather than assuming the shape.
-    let leaf = find_core(&staging)
-        .ok_or_else(|| anyhow::anyhow!(
+    let leaf = find_core(&staging).ok_or_else(|| {
+        anyhow::anyhow!(
             "no core found in {} — expected {} somewhere inside it",
             src.display(),
             super::core_leaves().join(" or "),
-        ))?;
+        )
+    })?;
 
     // The quarantine flag is set by the browser that downloaded the file and is
     // inherited by everything unpacked from it. Left on, macOS blocks the
@@ -119,30 +136,30 @@ pub fn install(src: &Path) -> Result<PathBuf> {
 
     ensure_executable(&leaf)?;
     let version = probe_version(&leaf)?;
-
-
-    // Only now is the old one worth losing.
-    let previous = dest.with_extension("previous");
-    let _ = std::fs::remove_dir_all(&previous);
-    // Both bundles are forgotten by LaunchServices at the paths they have now:
-    // the old core's record would otherwise outlive it, and the new one was
-    // just run from the staging directory (dock::unregister_core says why).
-    #[cfg(target_os = "macos")]
-    {
-        crate::dock::unregister_core(&dest);
-        crate::dock::unregister_core(&staging);
+    let major = version
+        .split_whitespace()
+        .last()
+        .and_then(|v| v.split('.').next())
+        .and_then(|v| v.parse::<u32>().ok());
+    if major != Some(crate::CHROME_MAJOR) {
+        bail!("This browser reports {version}; this Fury build requires Chromium {}. The existing browser has not been changed.", crate::CHROME_MAJOR);
     }
-    if dest.exists() {
-        std::fs::rename(&dest, &previous)
-            .with_context(|| format!("moving the existing core aside from {}", dest.display()))?;
+    #[cfg(windows)]
+    for required in [
+        "chrome.dll",
+        "icudtl.dat",
+        "resources.pak",
+        "locales/en-US.pak",
+    ] {
+        let path = leaf
+            .parent()
+            .context("the browser needs a directory")?
+            .join(required);
+        if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0) {
+            bail!("The browser archive is incomplete: {required} is missing or empty. The existing browser has not been changed.");
+        }
     }
-    if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::rename(&staging, &dest).with_context(|| {
-        format!("moving the new core into {}", dest.display())
-    })?;
-    let _ = std::fs::remove_dir_all(&previous);
+    replace_validated(&staging, &dest)?;
 
     // Which release this is, for core_stale. Read from the archive's own name,
     // fury-core-<release>-<platform>.tar.xz, which is what the download and
@@ -173,6 +190,46 @@ pub fn install(src: &Path) -> Result<PathBuf> {
     eprintln!("installed {version}");
     eprintln!("  {}", installed.display());
     Ok(installed)
+}
+
+/// Commit only validated staging; keep one working predecessor for recovery.
+fn replace_validated(staging: &Path, dest: &Path) -> Result<()> {
+    let previous = dest.with_extension("previous");
+    recover_interrupted(dest)?;
+    if previous.exists() {
+        std::fs::remove_dir_all(&previous).context(
+            "The preceding browser is still in use; close its windows before installing",
+        )?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        crate::dock::unregister_core(dest);
+        crate::dock::unregister_core(staging);
+    }
+    let had_core = dest.exists();
+    if had_core {
+        std::fs::rename(dest, &previous)
+            .context("The installed browser is in use; close its windows before installing")?;
+    }
+    if let Err(error) = std::fs::rename(staging, dest) {
+        if had_core {
+            if let Err(restore) = std::fs::rename(&previous, dest) {
+                bail!("The new browser was not installed ({error}); restoring its original location also failed ({restore}). The previous browser remains at {}.", previous.display());
+            }
+            bail!("The new browser was not installed ({error}). The previous browser was restored and remains available.");
+        }
+        return Err(error).context("placing the new browser in its installation directory");
+    }
+    Ok(())
+}
+
+fn recover_interrupted(dest: &Path) -> Result<()> {
+    let previous = dest.with_extension("previous");
+    if !dest.exists() && previous.exists() {
+        std::fs::rename(previous, dest)
+            .context("restoring the interrupted browser installation")?;
+    }
+    Ok(())
 }
 
 /// Reports what is installed, without changing anything.
@@ -235,37 +292,37 @@ fn probe_version(exe: &Path) -> Result<String> {
 
     #[cfg(not(windows))]
     {
-    let out = std::process::Command::new(exe)
-        .arg("--version")
-        .output()
-        .with_context(|| format!("running {}", exe.display()))?;
+        let out = std::process::Command::new(exe)
+            .arg("--version")
+            .output()
+            .with_context(|| format!("running {}", exe.display()))?;
 
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        // Deliberately not "run codesign --deep --sign -". That is the usual
-        // advice and it is wrong for this bundle: --deep gives every nested
-        // helper the outer app's entitlements, and the renderer, GPU and
-        // plugin helpers each need different ones. It produces something that
-        // launches and then fails in ways that look like anything but signing.
-        let hint = if err.contains("different Team IDs") {
-            "\nThis build was signed ad-hoc with library validation on, which \
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            // Deliberately not "run codesign --deep --sign -". That is the usual
+            // advice and it is wrong for this bundle: --deep gives every nested
+            // helper the outer app's entitlements, and the renderer, GPU and
+            // plugin helpers each need different ones. It produces something that
+            // launches and then fails in ways that look like anything but signing.
+            let hint = if err.contains("different Team IDs") {
+                "\nThis build was signed ad-hoc with library validation on, which \
              requires a Team ID that an ad-hoc signature does not have. It needs \
              signing with a Developer ID — see tools/release/sign-core.sh."
-        } else if err.contains("code signature") || err.contains("Killed") {
-            "\nmacOS rejected the signature. Do not reach for `codesign --deep` \
+            } else if err.contains("code signature") || err.contains("Killed") {
+                "\nmacOS rejected the signature. Do not reach for `codesign --deep` \
              — Chrome's helpers each need their own entitlements. \
              tools/release/sign-core.sh drives Chromium's own pipeline."
-        } else {
-            ""
-        };
-        bail!("the core does not start: {}{hint}", err.trim());
-    }
+            } else {
+                ""
+            };
+            bail!("the core does not start: {}{hint}", err.trim());
+        }
 
-    let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if said.is_empty() {
-        bail!("the core started but reported no version");
-    }
-    Ok(said)
+        let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if said.is_empty() {
+            bail!("the core started but reported no version");
+        }
+        Ok(said)
     }
 }
 
@@ -318,18 +375,20 @@ fn unpack(archive: &Path, into: &Path) -> Result<()> {
     // `C:\Users\...` as `host:file` -- it tries to rsh to a machine called C.
     // Which tar answers depends on how the user's PATH is ordered, which is
     // not something a support thread can see.
-    // Beside the staging directory rather than inside it: find_core() walks
-    // what was unpacked, and a 500 MB .tar sitting in there would travel into
-    // the installed core.
-    let decoded = name.ends_with(".tar.xz").then(|| {
-        let mut file_name = into.file_name().unwrap_or_default().to_os_string();
-        file_name.push(".tar");
-        into.with_file_name(file_name)
-    });
-    if let Some(decoded) = &decoded {
-        decompress_xz(archive, decoded)?;
-    }
-    let feed = decoded.as_deref().unwrap_or(archive);
+    // An owned scope reclaims the large decoded tar after every exit,
+    // including corrupt xz, a full disk and a failed tar process.
+    let decoded = if name.ends_with(".tar.xz") {
+        let scope = crate::tmp::TempDir::create(into.join(".decode"))?;
+        let file = scope.join("core.tar");
+        decompress_xz(archive, &file)?;
+        Some((scope, file))
+    } else {
+        None
+    };
+    let feed = decoded
+        .as_ref()
+        .map(|(_, path)| path.as_path())
+        .unwrap_or(archive);
 
     let out = std::process::Command::new(tar_binary())
         .arg("-xf")
@@ -338,9 +397,7 @@ fn unpack(archive: &Path, into: &Path) -> Result<()> {
         .arg(into)
         .output()
         .context("running tar")?;
-    if let Some(decoded) = &decoded {
-        let _ = std::fs::remove_file(decoded);
-    }
+    drop(decoded);
     if !out.status.success() {
         // tar's own words, not ours. "could not unpack" on its own sent people
         // to re-download a file that was fine (21.09.2026: the v0.1.3 archive
@@ -349,7 +406,11 @@ fn unpack(archive: &Path, into: &Path) -> Result<()> {
         // a leftover file held open -- tar names each one differently.
         let said = String::from_utf8_lossy(&out.stderr);
         let said = said.trim();
-        let said = if said.is_empty() { "tar said nothing".to_string() } else { said.to_string() };
+        let said = if said.is_empty() {
+            "tar said nothing".to_string()
+        } else {
+            said.to_string()
+        };
         bail!(
             "tar could not unpack {} ({}, {} bytes): {said}",
             archive.display(),
@@ -368,10 +429,9 @@ fn unpack(archive: &Path, into: &Path) -> Result<()> {
 fn decompress_xz(archive: &Path, to: &Path) -> Result<()> {
     use std::io::{BufReader, BufWriter};
 
-    let from = std::fs::File::open(archive)
-        .with_context(|| format!("opening {}", archive.display()))?;
-    let out = std::fs::File::create(to)
-        .with_context(|| format!("creating {}", to.display()))?;
+    let from =
+        std::fs::File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
+    let out = std::fs::File::create(to).with_context(|| format!("creating {}", to.display()))?;
     let mut from = BufReader::with_capacity(1 << 20, from);
     let mut out = BufWriter::with_capacity(1 << 20, out);
 
@@ -379,7 +439,6 @@ fn decompress_xz(archive: &Path, to: &Path) -> Result<()> {
     // two: the file is named, so the next question -- is it the whole thing? --
     // has the size in front of it.
     lzma_rs::xz_decompress(&mut from, &mut out).map_err(|e| {
-        let _ = std::fs::remove_file(to);
         anyhow::anyhow!(
             "{} is not readable as xz ({} bytes): {e}. A download that stopped \
              short looks exactly like this -- check it against SHA256SUMS on \
@@ -389,7 +448,8 @@ fn decompress_xz(archive: &Path, to: &Path) -> Result<()> {
         )
     })?;
     use std::io::Write;
-    out.flush().with_context(|| format!("writing {}", to.display()))?;
+    out.flush()
+        .with_context(|| format!("writing {}", to.display()))?;
     Ok(())
 }
 
@@ -459,9 +519,190 @@ mod tests {
     use super::*;
 
     #[test]
+    fn replacement_retains_one_predecessor_and_recovers_a_failed_second_rename() {
+        let root = crate::tmp::TempDir::new("core-install-commit");
+        let dest = root.join("core.bundle");
+        let staging = root.join("core.incoming");
+        let previous = root.join("core.previous");
+        std::fs::create_dir(&dest).unwrap();
+        std::fs::create_dir(&staging).unwrap();
+        std::fs::write(dest.join("browser"), b"OLD").unwrap();
+        std::fs::write(staging.join("browser"), b"NEW").unwrap();
+        replace_validated(&staging, &dest).unwrap();
+        assert_eq!(std::fs::read(dest.join("browser")).unwrap(), b"NEW");
+        assert_eq!(std::fs::read(previous.join("browser")).unwrap(), b"OLD");
+        assert!(!staging.exists());
+        // Antivirus can remove validated staging before its commit. The
+        // second rename really fails, after the first one has moved the core.
+        let error = replace_validated(&staging, &dest).unwrap_err().to_string();
+        assert!(error.contains("was restored"), "{error}");
+        assert_eq!(std::fs::read(dest.join("browser")).unwrap(), b"NEW");
+        assert!(!previous.exists());
+        std::fs::create_dir(&staging).unwrap();
+        std::fs::write(staging.join("browser"), b"RETRY").unwrap();
+        replace_validated(&staging, &dest).unwrap();
+        assert_eq!(std::fs::read(dest.join("browser")).unwrap(), b"RETRY");
+        assert_eq!(std::fs::read(previous.join("browser")).unwrap(), b"NEW");
+    }
+
+    #[test]
+    fn a_crash_gap_recovers_the_previous_browser_before_attempting_an_install() {
+        let root = crate::tmp::TempDir::new("core-install-recovery");
+        let dest = root.join("core.bundle");
+        let previous = root.join("core.previous");
+        std::fs::create_dir(&previous).unwrap();
+        std::fs::write(previous.join("browser"), b"WORKING").unwrap();
+        assert!(replace_validated(&root.join("missing-stage"), &dest).is_err());
+        assert_eq!(std::fs::read(dest.join("browser")).unwrap(), b"WORKING");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_real_windows_staging_lock_restores_the_original_browser() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = crate::tmp::TempDir::new("core-install-native-lock");
+        let dest = root.join("core.bundle");
+        let staging = root.join("core.incoming");
+        std::fs::create_dir(&dest).unwrap();
+        std::fs::create_dir(&staging).unwrap();
+        std::fs::write(dest.join("browser"), b"WORKING").unwrap();
+        let handle = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .share_mode(0)
+            .open(staging.join("browser"))
+            .unwrap();
+        let result = replace_validated(&staging, &dest);
+        drop(handle);
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("was restored"), "{error}");
+        assert_eq!(std::fs::read(dest.join("browser")).unwrap(), b"WORKING");
+        assert!(staging.exists());
+    }
+
+    #[test]
+    fn corrupt_xz_and_valid_xz_with_bad_tar_reclaim_decoded_work_on_every_run() {
+        let root = crate::tmp::TempDir::new("core-install-corrupt");
+        let staging = root.join("staging");
+        std::fs::create_dir(&staging).unwrap();
+        let archive = root.join("bad.tar.xz");
+        let mut encoded = Vec::new();
+        lzma_rs::xz_compress(&mut &b"not a tar archive"[..], &mut encoded).unwrap();
+        for bytes in [b"not xz".to_vec(), encoded] {
+            for _ in 0..2 {
+                std::fs::write(&archive, &bytes).unwrap();
+                assert!(unpack(&archive, &staging).is_err());
+                assert!(!staging.join(".decode").exists());
+            }
+        }
+    }
+
+    #[test]
+    fn another_installer_holds_the_os_lease_without_touching_working_data() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let root = crate::tmp::TempDir::new("core-install-lease");
+        let source = root.join("candidate.tar");
+        std::fs::write(&source, b"not used").unwrap();
+        let lease = std::fs::OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(root.join("core.install.lock"))
+            .unwrap();
+        lease.try_lock().unwrap();
+        let before = std::env::var_os("FURY_HOME");
+        std::env::set_var("FURY_HOME", &*root);
+        let result = install(&source);
+        match before {
+            Some(value) => std::env::set_var("FURY_HOME", value),
+            None => std::env::remove_var("FURY_HOME"),
+        }
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("installation is in progress"));
+        assert!(!root.join("core.incoming").exists());
+        drop(lease);
+        let available = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(root.join("core.install.lock"))
+            .unwrap();
+        available.try_lock().unwrap();
+    }
+
+    #[test]
+    fn a_bad_candidate_still_restores_an_earlier_interrupted_commit() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let root = crate::tmp::TempDir::new("core-install-invalid-recovery");
+        let previous = root.join("core.previous");
+        std::fs::create_dir(&previous).unwrap();
+        std::fs::write(previous.join("browser"), b"PREVIOUS_WORKING").unwrap();
+        let candidate = root.join("bad.tar.xz");
+        std::fs::write(&candidate, b"bad download").unwrap();
+        let before = std::env::var_os("FURY_HOME");
+        std::env::set_var("FURY_HOME", &*root);
+        let result = install(&candidate);
+        match before {
+            Some(value) => std::env::set_var("FURY_HOME", value),
+            None => std::env::remove_var("FURY_HOME"),
+        }
+        assert!(result.is_err());
+        assert_eq!(
+            std::fs::read(root.join("core.bundle/browser")).unwrap(),
+            b"PREVIOUS_WORKING"
+        );
+        assert!(!root.join("core.incoming").exists());
+        assert!(!previous.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_wrong_browser_version_never_replaces_the_working_core() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = crate::tmp::TempDir::new("core-install-version");
+        let home = temp.join("home");
+        let source = temp.join("candidate");
+        let dest = home.join("core.bundle");
+        let old = dest.join(crate::core_leaf());
+        let candidate = source.join(crate::core_leaf());
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(candidate.parent().unwrap()).unwrap();
+        std::fs::write(&old, b"WORKING_CORE_PRESERVED").unwrap();
+        std::fs::write(home.join("core.release"), b"0.7.2").unwrap();
+        // A real versioned Windows PE, never executed. Merely reading a PE
+        // resource used to accept it as the new browser and delete the old one.
+        let versioned_pe = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32")
+            .join("notepad.exe");
+        std::fs::copy(versioned_pe, &candidate).unwrap();
+        let candidate_version = probe_version(&candidate).unwrap();
+        assert_ne!(
+            candidate_version.split('.').next().unwrap(),
+            crate::CHROME_MAJOR.to_string()
+        );
+        let previous = std::env::var_os("FURY_HOME");
+        std::env::set_var("FURY_HOME", &home);
+        let result = install(&source);
+        match previous {
+            Some(value) => std::env::set_var("FURY_HOME", value),
+            None => std::env::remove_var("FURY_HOME"),
+        }
+        assert!(
+            result.is_err(),
+            "A PE from a different major must not replace the browser"
+        );
+        assert_eq!(std::fs::read(&old).unwrap(), b"WORKING_CORE_PRESERVED");
+        assert_eq!(std::fs::read(home.join("core.release")).unwrap(), b"0.7.2");
+        assert!(
+            !home.join("core.incoming").exists(),
+            "Rejected staging is reclaimed"
+        );
+    }
+
+    #[test]
     fn an_archive_shape_it_cannot_read_is_named_rather_than_attempted() {
-        let dir = std::env::temp_dir().join("fury-install-core-test");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::tmp::TempDir::new("install-core-test");
         let dmg = dir.join("core.dmg");
         std::fs::write(&dmg, b"not really a dmg").unwrap();
 
@@ -469,7 +710,6 @@ mod tests {
         assert!(err.contains(".tar.xz"), "{err}");
         // The point of the check: tar never ran, so there is no half-unpacked
         // directory to explain afterwards.
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -479,8 +719,8 @@ mod tests {
         // This test would pass on the build box either way -- its tar reads xz
         // -- so what it actually pins is that we hand tar a PLAIN .tar: PATH is
         // emptied below, so nothing on this machine could decode xz for us.
-        let dir = std::env::temp_dir().join("fury-xz-test");
-        std::fs::remove_dir_all(&dir).ok();
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = crate::tmp::TempDir::new("xz-test");
         let staging = dir.join("staging");
         std::fs::create_dir_all(&staging).unwrap();
 
@@ -490,7 +730,9 @@ mod tests {
         header.set_size(body.len() as u64);
         header.set_mode(0o755);
         header.set_cksum();
-        builder.append_data(&mut header, "fury-core/hello", &body[..]).unwrap();
+        builder
+            .append_data(&mut header, "fury-core/hello", &body[..])
+            .unwrap();
         let plain = builder.into_inner().unwrap();
 
         let mut xz = Vec::new();
@@ -502,7 +744,9 @@ mod tests {
         // usual places elsewhere; what must NOT be needed is an xz beside it.
         let path = std::env::var_os("PATH");
         #[cfg(not(windows))]
-        unsafe { std::env::set_var("PATH", "/usr/bin:/bin") };
+        unsafe {
+            std::env::set_var("PATH", "/usr/bin:/bin")
+        };
 
         let result = unpack(&archive, &staging);
 
@@ -520,7 +764,7 @@ mod tests {
         // And the half-gigabyte intermediate is not left behind, nor inside
         // the tree find_core() is about to walk.
         assert!(!dir.join("staging.tar").exists());
-        std::fs::remove_dir_all(&dir).ok();
+        assert!(!staging.join(".decode").exists());
     }
 
     #[test]
@@ -533,8 +777,7 @@ mod tests {
 
     #[test]
     fn the_core_is_found_flat_or_one_level_down() {
-        let root = std::env::temp_dir().join("fury-find-core-test");
-        std::fs::remove_dir_all(&root).ok();
+        let root = crate::tmp::TempDir::new("find-core-test");
 
         // An archive with a wrapping directory, which is the commoner shape.
         let nested = root.join("fury-core-155.0.8059.12");
@@ -549,23 +792,23 @@ mod tests {
         std::fs::create_dir_all(flat_leaf.parent().unwrap()).unwrap();
         std::fs::write(&flat_leaf, b"#!/bin/sh\n").unwrap();
         assert_eq!(find_core(&flat), Some(flat_leaf));
-
-        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
     fn a_binary_that_will_not_run_is_not_an_installed_core() {
         // The whole reason the version probe exists. This file unpacks
         // perfectly and is not a browser.
-        let dir = std::env::temp_dir().join("fury-probe-test");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::tmp::TempDir::new("probe-test");
         let fake = dir.join("not-a-browser");
         std::fs::write(&fake, b"#!/bin/sh\nexit 1\n").unwrap();
         ensure_executable(&fake).unwrap();
 
         let err = probe_version(&fake).unwrap_err().to_string();
-        let expected = if cfg!(windows) { "reading the version" } else { "does not start" };
+        let expected = if cfg!(windows) {
+            "reading the version"
+        } else {
+            "does not start"
+        };
         assert!(err.contains(expected), "{err}");
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

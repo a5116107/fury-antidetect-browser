@@ -3,7 +3,7 @@
 
 //! A temporary directory that removes itself.
 //!
-//! Tests here write real files — profile directories, databases, export
+//! Installers and tests write real files — profile directories, databases, export
 //! archives — because the code under test does. Left behind, they accumulate:
 //! a few hundred directories in the machine's temp folder after a week of
 //! runs, each holding a file called `Cookies`. Harmless, and unsettling to
@@ -14,10 +14,16 @@ pub struct TempDir(std::path::PathBuf);
 impl TempDir {
     /// A fresh directory tagged with what it is for, so a run interrupted
     /// before `Drop` leaves something identifiable rather than a bare uuid.
+    #[cfg(test)]
     pub fn new(tag: &str) -> Self {
         let d = std::env::temp_dir().join(format!("fury-{tag}-{}", uuid::Uuid::now_v7()));
-        std::fs::create_dir_all(&d).unwrap();
-        Self(d)
+        Self::create(d).unwrap()
+    }
+
+    /// Own only a directory created by this call, never pre-existing data.
+    pub fn create(path: std::path::PathBuf) -> std::io::Result<Self> {
+        std::fs::create_dir(&path)?;
+        Ok(Self(path))
     }
 }
 
@@ -61,6 +67,16 @@ impl Drop for TempDir {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_preexisting_directory_is_not_owned_or_removed() {
+        let root = super::TempDir::new("cleanup-ownership");
+        let path = root.join("existing");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("keep"), b"PRESERVED").unwrap();
+        assert!(super::TempDir::create(path.clone()).is_err());
+        assert_eq!(std::fs::read(path.join("keep")).unwrap(), b"PRESERVED");
+    }
+
     #[test]
     fn task_scratch_is_reclaimed_after_a_brief_windows_handle_release() {
         let temp = super::TempDir::new("cleanup-lifecycle");
