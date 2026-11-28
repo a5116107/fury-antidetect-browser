@@ -1,9 +1,9 @@
 # Project state
 
 <!-- resume:start -->
-Task: PM06.2 local API; PM03.4 complete in c91495d; original total 14.
+Task: global remaining; PM06.2 local API verified complete; original total 14.
 Authorization: global remaining tasks; local build/install/commit; preserve user data.
-Current: main; PM03.4 delivered at c91495d; PM06.2 final source installed; no push to origin.
+Current: main; PM03.4 delivered at c91495d, PM06.2 at 5086e69; no push to origin.
 Verified full tasks: PM01/02/05/06/09 (5); PM03/14 partial (2); PM04/07/08/10/11/12/13 open (7).
 PM03.4: agent 340 passed/2 ignored; desktop 46 passed; `npm run build` passed;
 release and installed-binary native verifiers passed. NSIS install exit 0; installed
@@ -28,9 +28,10 @@ remain after exact-path inventory; native removal was rejected before execution.
 PM06.2 finding: HTTP reused full local Proxy JSON, exposing passwords/rotation URLs
 in `/v1/proxies` and nested `/v1/profiles`. Added HTTP-only redaction; regression
 ran red (1 failed) then green (1 passed), with IPC/UI shape unchanged.
-Next: commit local PM06 delivery and continue PM03.5/PM04 original acceptance.
-PM03.5, real supplier/team observations and other original task acceptances
-remain open. No external service was contacted.
+Next: PM03.5 system-follow behavior. A product choice is pending on how to
+handle PAC/multiple system endpoints; running environments remain pinned and
+failures must not fall back direct. Real supplier/team observations and other
+original task acceptances remain open. No external service was contacted.
 <!-- resume:end -->
 
 ## Acceptance
