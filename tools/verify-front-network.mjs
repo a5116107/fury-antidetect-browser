@@ -88,6 +88,24 @@ try {
   const done = page.getByRole('button', { name: '完成', exact: true });
   await done.focus(); await page.keyboard.press('Tab');
   assert.equal(await page.getByRole('tab', { name: '常规', exact: true }).evaluate(e => e === document.activeElement), true, 'Focus stays inside settings');
+  const following = page.getByRole('checkbox', { name: '跟随系统固定代理', exact: true });
+  await page.locator('#front-proxy-port').fill('0');
+  await following.check();
+  assert.equal(await page.locator('#front-proxy-host').isDisabled(), true);
+  assert.equal(await page.locator('#front-proxy-username').inputValue(), '', 'Old authentication is cleared, not moved to a system entry');
+  await save().click();
+  await page.locator('.networkNotice').waitFor();
+  await page.getByRole('tab', { name: '常规', exact: true }).click();
+  await network();
+  assert.equal(await following.isChecked(), true, 'Follow preference reloads from encrypted settings');
+  assert.equal(await page.locator('#front-proxy-port').inputValue(), port, 'An invalid abandoned manual draft does not block follow mode or replace its saved fallback');
+  await page.getByRole('button', { name: '读取系统代理', exact: true }).click();
+  await page.locator('.networkDiscovery').waitFor();
+  assert.equal(await following.isChecked(), true, 'Status read does not apply or change the selected mode');
+  if (await page.locator('.frontNetwork .error[role=alert]').count()) {
+    assert.doesNotMatch(await page.locator('.frontNetwork .error[role=alert]').innerText(), /^fp\./,
+      'Follow failures have a translated recovery action');
+  }
   // Use normal theme controls, not injected DOM/storage state.
   for (const theme of ['浅色', '深色']) {
     await page.getByRole('tab', { name: '常规', exact: true }).click();
@@ -112,8 +130,17 @@ try {
     return { overflow: fields.some(e => { const r = e.getBoundingClientRect(); return r.left < form.left || r.right > form.right; }), labels: fields.every(e => e.labels?.length), viewport: [innerWidth, innerHeight] };
   });
   assert.equal(metrics.overflow, false); assert.equal(metrics.labels, true);
+  await following.uncheck();
+  await page.locator('.networkAuth summary').click();
+  await page.locator('.networkAuth input[type=checkbox]').uncheck();
+  await page.locator('#front-proxy-username').fill('front-user');
+  await page.locator('#front-proxy-password').fill('front-password');
+  await save().click();
+  await page.locator('.networkNotice').waitFor();
+  assert.equal(await following.isChecked(), false, 'Explicit manual mode restores the operator-selected entry');
+  await page.locator('.networkAuth summary').click();
   assert.deepEqual(errors, []);
-  console.log('FRONT_NETWORK_NATIVE: PASS (real Tauri/agent, read-only system discovery, validation, 429 vs verified, timeout/busy, stale-result reset, save/reopen, keyboard, dark/light, errors=0)');
+  console.log('FRONT_NETWORK_NATIVE: PASS (real Tauri/agent, read-only system discovery, validation, 429 vs verified, timeout/busy, stale-result reset, follow save/reopen, credentials cleared, manual recovery, keyboard, dark/light, errors=0)');
   console.log('NATIVE_VIEWPORT='+JSON.stringify(metrics.viewport));
   console.log('SYSTEM_FIXED_CANDIDATES='+systemCandidateCount+'; primary-action contrast >=4.5:1 in both themes');
   console.log('SYSTEM_APPLY_DISCARD='+(systemCandidateCount ? 'PASS (actual system candidate)' : 'NOT RUN (current OS has no supported enabled fixed entry)'));

@@ -60,7 +60,7 @@ function FrontProxySettings({ onSaved, onDirty, onBusy }: {
   const resetFeedback = () => { setNotice(null); setError(null); setResult(null); };
   const markDirty = (next: FrontProxyConfig, nextPassword = password, nextClear = clearAuth) => {
     const baseline = saved.current;
-    onDirty(!baseline || ["enabled", "kind", "host", "port", "username"].some(
+    onDirty(!baseline || ["enabled", "follow_system", "kind", "host", "port", "username"].some(
       key => next[key as keyof FrontProxyConfig] !== baseline[key as keyof FrontProxyConfig],
     ) || !!nextPassword || nextClear);
   };
@@ -69,12 +69,17 @@ function FrontProxySettings({ onSaved, onDirty, onBusy }: {
     const next = { ...config, ...value };
     setConfig(next); markDirty(next); resetFeedback();
   };
-  const draft = (test: boolean): FrontProxyUpdate => ({
-    enabled: test || !!config?.enabled, kind: config?.kind ?? "http",
-    host: config?.host.trim() ?? "", port: config?.port ?? 0,
-    username: config?.username ?? null, password: password || null, clear_auth: clearAuth,
-  });
-  const invalid = !config || !validProxyEndpoint(config.host, config.port);
+  const draft = (test: boolean): FrontProxyUpdate => {
+    const manual = config?.follow_system ? saved.current : config;
+    return {
+      enabled: test || !!config?.enabled, kind: manual?.kind ?? "http",
+      follow_system: !!config?.follow_system,
+      host: manual?.host.trim() ?? "127.0.0.1", port: manual?.port ?? 10808,
+      username: config?.username ?? null, password: password || null, clear_auth: clearAuth,
+    };
+  };
+  const invalid = !config || (!config.follow_system && !validProxyEndpoint(config.host, config.port));
+  const entry = config?.follow_system ? config.effective : config;
   const verdict = proxyState(result);
   return (
     <div className="frontNetwork" aria-busy={busy !== null}>
@@ -90,7 +95,8 @@ function FrontProxySettings({ onSaved, onDirty, onBusy }: {
             <span className={`networkBadge ${config.enabled ? "ok" : ""}`}>{t(config.enabled ? "fp.active" : "fp.inactive")}</span>
           </div>
           <ol className="networkRoute">
-            <li><strong>{t("fp.entry")}</strong><span>{config.kind.toUpperCase()} · {config.host.includes(":") ? `[${config.host}]` : config.host}:{config.port || "—"}</span></li>
+            <li><strong>{t("fp.entry")}</strong><span>{config.follow_system ? t("fp.follow.label") : `${config.kind.toUpperCase()} · ${config.host.includes(":") ? `[${config.host}]` : config.host}:${config.port || "—"}`}</span>
+              {config.follow_system && entry && <span>{entry.kind.toUpperCase()} · {entry.host.includes(":") ? `[${entry.host}]` : entry.host}:{entry.port}</span>}</li>
             <li><strong>{t("fp.exit")}</strong><span>{t("fp.exitHint")}</span></li>
             <li><strong>{t("fp.destination")}</strong><span>{t("fp.destinationHint")}</span></li>
           </ol>
@@ -100,17 +106,30 @@ function FrontProxySettings({ onSaved, onDirty, onBusy }: {
           <div className="networkSectionHead"><div><h3 id="system-entry-title">{t("fp.systemTitle")}</h3><p>{t("fp.systemHint")}</p></div>
             <button disabled={busy !== null} onClick={async () => {
               changeBusy("discover"); setSystem(null); setError(null); setNotice(null);
-              try { setSystem(await api.systemFrontProxy()); }
+              try {
+                setSystem(await api.systemFrontProxy());
+                if (config.follow_system && !password && !clearAuth) {
+                  const current = await api.frontProxy();
+                  setConfig(previous => previous ? { ...previous, effective: current.effective, system: current.system, system_error: current.system_error } : previous);
+                }
+              }
               catch { setSystem({ status: "unavailable", candidates: [], has_pac: false }); }
               finally { changeBusy(null); }
             }}>{t(busy === "discover" ? "fp.discovering" : "fp.discover")}</button>
           </div>
+          <label className="row"><input type="checkbox" checked={config.follow_system} disabled={busy !== null}
+            onChange={e => {
+              change({ follow_system: e.target.checked, username: "", effective: undefined, system_error: undefined });
+              setPassword(""); setClearAuth(true); onDirty(true);
+            }} /><span>{t("fp.follow.label")}</span></label>
+          <p className="hint">{t("fp.follow.hint")}</p>
+          {config.follow_system && config.enabled && config.system_error && <p className="error" role="alert">{say({ code: config.system_error })}</p>}
           {system && <div className="networkDiscovery" role="status">
             <p>{t(`fp.system.${system.status}` as never)}</p>
             {system.candidates.map(entry => <div className="networkCandidate" key={`${entry.kind}:${entry.host}:${entry.port}`}>
               <span><b>{entry.kind.toUpperCase()}</b><code>{entry.host.includes(":") ? `[${entry.host}]` : entry.host}:{entry.port}</code></span>
               <button disabled={busy !== null} onClick={() => {
-                const next = { ...config, ...entry, username: "" };
+                const next = { ...config, ...entry, follow_system: false, username: "" };
                 setConfig(next); setPassword(""); setClearAuth(true); onDirty(true);
                 resetFeedback(); setNotice(t("fp.applied"));
               }}>{t("fp.useEntry")}</button>
@@ -121,7 +140,7 @@ function FrontProxySettings({ onSaved, onDirty, onBusy }: {
         </section>
         <section className="networkCard" aria-labelledby="manual-entry-title">
           <h3 id="manual-entry-title">{t("fp.manualTitle")}</h3>
-          <fieldset className="networkFields" disabled={busy !== null}>
+          <fieldset className="networkFields" disabled={busy !== null || config.follow_system}>
             <div className="networkEntryGrid">
               <label htmlFor="front-proxy-kind">{t("fp.protocol")}<select id="front-proxy-kind" value={config.kind}
                 onChange={e => change({ kind: e.target.value as FrontProxyConfig["kind"] })}>

@@ -1,23 +1,27 @@
 # Project state
 
 <!-- resume:start -->
-Task: global remaining; PM06 hardening delivered; next PM03.5; original total 14.
-Authorization: local source/tests/build/install/commit; preserve user/OS data;
-no push to official origin. Main baseline 5e453a9; no additional worktrees.
+Task: global remaining; PM03.5 installed and verified; original total 14.
+Authorization: local code/tests/build/install/commit; preserve user/OS data;
+no push to official origin. Main baseline 351b7c5; one worktree.
 Totals: verified PM01/02/05/06/09 (5); PM03/14 partial (2); 7 open.
-PM06 follow-up installed: HMAC ETags, draft/token guards, scoped checkbox CSS.
-Agent: 354 passed/2 ignored; desktop: 46 passed; farm: 13 passed (normal,
-unwind, failed setup, repeated cleanup). Native API release/installed UI/backend/
-SQLite/cleanup PASS; two themes/two sizes, zero page errors. NSIS exit 0;
-agent hash matches; desktop differs only by expected 3-byte UNK→NSS bundle tag.
-Five business-table digests unchanged, integrity=ok. No real proxy was contacted.
-Next: implement PM03.5 under approved contract in PRODUCT_MATURITY.md section 21.
-User approved: fixed-proxy changes affect new launches; active routes pinned;
-PAC/multiple/off blocks new work with explanation, never direct fallback.
-Existing supplier/team/Linux/device/IdP/certificate observations remain open.
-13 old TEMP paths plus 287 farm fixtures are policy-rejected; do not reroute
-removal. Farm: 287 files/669325 bytes; new fixture roots=0 after regression.
-Evidence: dist-win/pm06-local-api; rollback: dist-win/rollback-pm06-local-api.
+PM06 hardening installed: HMAC validators, draft/token guards, checkbox layout;
+Agent 354/2 ignored, desktop 46, native UI/backend/SQLite/cleanup PASS.
+Farm fixture owns existing TempDir; 13 tests cover normal/unwind/setup/repeat;
+new farm-test directories=0. Production schedule behavior unchanged.
+PM03.5 installed: opt-in fixed follow, coded recovery, one operation snapshot;
+active relays pinned, no credential transfer/direct fallback. Agent 357 passed/
+2 ignored; TypeScript/Vite/NSIS PASS. Release+installed native follow controls,
+reopen/manual recovery, 429/timeout, keyboard/themes/900x560 and cleanup PASS;
+page errors=0. Real Chromium two-hop and supplier-local regression PASS.
+NSIS exit 0; agent matches; desktop matches after UNK→NSS bundle tag; 5 user
+business-table digests and OS fixed/PAC/autodetect fingerprint unchanged.
+Rollback: dist-win/rollback-system-follow; evidence: PRODUCT_MATURITY.md section 21.
+Next: PM04 unified browser health/history. Supplier/team observations are scoped
+external waits, not a block on PM04/local PM07 design and implementation.
+13 old TEMP roots, 287 farm fixtures and one failed API fixture are policy-rejected;
+do not reroute
+removal. Farm: 287 files/669325 bytes. Owner host/operator; release native removal.
 <!-- resume:end -->
 
 ## Acceptance
@@ -31,7 +35,7 @@ Evidence: dist-win/pm06-local-api; rollback: dist-win/rollback-pm06-local-api.
 - PM03: .1/.2 installed, request metadata and guarded manual session change.
   .3 source/runtime/native/installed delivery verified; real supplier/team E2E pending.
   .4 local pool implementation and installed acceptance verified per §20; .5
-  optional system/PAC following and real supplier/team acceptance remain pending.
+  system fixed-follow locally verified per §21; real supplier/team acceptance pending.
 - PM04: pending unified real-browser/DNS/WebRTC/IPv6/location check/history.
 - PM06: locally verified complete: PM06.1 ingress bounds, PM06.2 scoped
   CRUD/check/import/rotate/credential routes, keyset pagination, ETag/If-Match,
@@ -72,3 +76,5 @@ Evidence: dist-win/pm06-local-api; rollback: dist-win/rollback-pm06-local-api.
 - Rechecked 2026-11-28: all 13 paths are inside TEMP, no reparse entries or live command references; 25 files/1,371,196 bytes. Exact native PowerShell removal was rejected before execution. No alternate tool/move will be used. Release condition: host policy permits native removal; unknown/new files stay protected.
 
 - Farm test cleanup: identified 287 UUID-named TEMP directories, 287 farms.json files/669,325 bytes, matching the old test producer. A native removal command with path/link/content/process checks was rejected before execution on 2026-11-28; none were deleted. These historical paths remain protected pending host-policy release. New farm-test fixtures leave zero directories after regression.
+- Retained cleanup inventory: `dist-win/pm06-local-api/farm-cleanup-candidates.xml` was part of the rejected native cleanup command; no alternate removal attempted.
+- Interrupted API fixture `%TEMP%/fury-local-api-hccz5rzs`: 139 files/7992874 bytes. Its native removal was rejected before execution; host/operator releases native removal. The shared helper now allows a bounded 10-second WebView flush; real 4-second Windows-lock, failed-body/repetition and bounded-failure tests pass. Installed API verification repeated twice with cleanup PASS.

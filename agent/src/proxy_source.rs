@@ -204,6 +204,7 @@ pub fn body_text(config: &Config, body: &str) -> Result<String> {
     Ok(text)
 }
 pub fn error_code(error: &anyhow::Error) -> &'static str {
+    if let Some(coded) = error.downcast_ref::<crate::ipc::Coded>() { return coded.code; }
     match error.to_string().as_str() {
         "src.invalid" => "src.invalid",
         "src.https" => "src.https",
@@ -348,8 +349,10 @@ pub async fn handle(
                 if automatic {
                     p.scheme = "socks5".into();
                 }
+                let front = store.front_proxy().await?.resolved()?;
                 return crate::proxy_import::check(
                     store,
+                    &front,
                     protocols,
                     &p.url(),
                     automatic,

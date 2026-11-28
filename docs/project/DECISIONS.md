@@ -509,3 +509,39 @@ panic unwind, failed setup and repeated cleanup. Historical farm fixtures are
 separate from the lifecycle fix: their guarded native removal was rejected
 before execution, so they remain pending host-policy release without a tool
 switch or move workaround.
+
+
+## 2026-11-28 — PM03.5 follow only one fixed system entry
+
+The user explicitly approved Windows fixed-entry following, not PAC evaluation.
+PAC/multiple/partly unsupported/off/read failures stop new network operations;
+active relays are never rebound and no implicit direct fallback is introduced.
+The original persisted manual endpoint remains the explicit fallback choice, not
+an automatically used route. Follow preference is opt-in and encrypted in the
+existing setting; old configurations default to false. Manual credentials are
+cleared, never transferred to a discovered endpoint. A profile launch or check
+resolves one concrete snapshot, shared by transport, protocol cache and saved
+observation. The inventory can still be read when following is paused.
+
+A native regression exposed a draft-mode boundary: an invalid, now-disabled
+manual port could be sent when selecting follow and prevent saving. Follow
+submits the last saved manual endpoint as inactive fallback while resolving
+only the system entry for traffic; it neither persists the abandoned invalid
+draft nor treats the saved endpoint as an automatic recovery route. Normal
+manual save/test continue to validate the draft exactly as before.
+
+
+## 2026-11-28 — Native verifier cleanup waits for WebView flush
+
+An installed API verification passed UI/backend/SQLite but failed scratch cleanup
+on WebView's DIPS file with WinError 32. The common fixture's previous 15 x 200 ms
+retry budget stopped before delayed consumers released their file handles. A
+focused regression reproduced exhaustion at 15 attempts with release at attempt
+19. The existing helper now bounds waiting at 50 attempts (under ten seconds);
+persistent failures still raise rather than being counted as a pass. Three
+regressions pass, including a real Windows exclusive database handle held for
+four seconds, failed-body/repeated cleanup, and visible bounded exhaustion.
+Installed API validation then passed twice including fixture reclamation. This
+changes test teardown only; no app/schema/process-kill implementation was added.
+The one failed-run directory remains separately protected because the native
+cleanup command was rejected before execution. No alternate deletion was tried.

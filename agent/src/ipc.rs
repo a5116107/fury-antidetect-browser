@@ -1911,7 +1911,8 @@ impl Agent {
                 let mut p=rows.remove(0).1?;
                 let automatic=p.scheme=="auto";
                 if automatic {p.scheme="socks5".into();}
-                crate::proxy_import::check(&self.store,&self.proxy_protocols,&p.url(),automatic,options.checker.as_deref(),None).await
+                let front = self.store.front_proxy().await?.resolved()?;
+                crate::proxy_import::check(&self.store,&front,&self.proxy_protocols,&p.url(),automatic,options.checker.as_deref(),None).await
             }
             "proxies.importMany" => {
                 let _route=self.route_lock.read().await;
@@ -1963,10 +1964,11 @@ impl Agent {
                 // A typed form may pass an old ID for sealed credential lookup.
                 // Only a check of the stored route may update its observation.
                 let id=stored.as_ref().map(|p|p.id.as_str());
-                let mut result=crate::proxy_import::check(&self.store,&self.proxy_protocols,&url,false,checker_url,id).await?;
+                let front = self.store.front_proxy().await?.resolved()?;
+                let mut result=crate::proxy_import::check(&self.store,&front,&self.proxy_protocols,&url,false,checker_url,id).await?;
                 result["checked_at"]=json!(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64);
                 if let Some(id)=id {
-                    let signature=crate::proxy_import::front_signature(&self.store.front_proxy().await?);
+                    let signature=crate::proxy_import::front_signature(&front);
                     let safe=crate::proxy_import::observation(&result,&signature);
                     self.store.save_local_value(&format!("proxy_check:{id}"),Some(&safe)).await?;
                 }
@@ -3338,7 +3340,7 @@ impl Agent {
         // Held to the end of this function: by then the browser is in
         // `running`, or the launch failed and the profile is free again.
         let _route_lease = self.route_lock.read().await;
-        let front_config = self.store.front_proxy().await?;
+        let front_config = self.store.front_proxy().await?.resolved()?;
         let (closed_unseen, _opening) = {
             let mut running = self.running.lock().await;
             let closed_unseen = match running.get_mut(profile_id) {

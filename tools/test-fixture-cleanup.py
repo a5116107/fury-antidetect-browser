@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Regression for the shared native verifier's scratch lifecycle."""
+import ctypes
+import gc
+import os
+from pathlib import Path
+import runpy
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+fixture_home = runpy.run_path(str(Path(__file__).with_name("verify-front-proxy.py")))["fixture_home"]
+
+
+class FixtureCleanupTests(unittest.TestCase):
+    def test_delayed_release_repetition_and_failed_body(self):
+        original = tempfile.TemporaryDirectory.cleanup
+        for failed_body in (False, True, False):
+            attempts = 0
+
+            def delayed(directory):
+                nonlocal attempts
+                attempts += 1
+                if attempts <= 18:
+                    raise PermissionError("The fixture consumer still owns a handle")
+                return original(directory)
+
+            root = None
+            with patch.object(tempfile.TemporaryDirectory, "cleanup", delayed), patch("time.sleep"):
+                try:
+                    with fixture_home("fury-cleanup-regression-") as name:
+                        root = Path(name)
+                        (root / "fixture.db").write_bytes(b"fixture")
+                        if failed_body:
+                            raise RuntimeError("Original fixture failure")
+                except RuntimeError as error:
+                    self.assertTrue(failed_body)
+                    self.assertEqual(str(error), "Original fixture failure")
+            self.assertEqual(attempts, 19)
+            self.assertIsNotNone(root)
+            self.assertFalse(root.exists())
+
+    def test_permanent_cleanup_failure_is_bounded_and_visible(self):
+        with self.assertWarnsRegex(ResourceWarning, "Implicitly cleaning up"):
+            with patch.object(tempfile.TemporaryDirectory, "cleanup", side_effect=PermissionError("Locked")) as cleanup, patch("time.sleep"):
+                with self.assertRaisesRegex(PermissionError, "Locked"):
+                    with fixture_home("fury-cleanup-regression-") as name:
+                        root = Path(name)
+                self.assertEqual(cleanup.call_count, 50)
+            gc.collect()
+        self.assertFalse(root.exists(), "The unmodified finalizer reclaims this synthetic fixture")
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows handle semantics")
+    def test_real_windows_database_handle_release_after_four_seconds(self):
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
+                                     ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+        kernel.CreateFileW.restype = ctypes.c_void_p
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        release = None
+        try:
+            with fixture_home("fury-cleanup-regression-") as name:
+                root = Path(name)
+                handle = kernel.CreateFileW(str(root / "DIPS"), 0xC0000000, 0, None, 2, 0x80, None)
+                self.assertNotEqual(handle, ctypes.c_void_p(-1).value)
+
+                def close():
+                    time.sleep(4)
+                    kernel.CloseHandle(handle)
+
+                release = threading.Thread(target=close)
+                release.start()
+        finally:
+            if release:
+                release.join(timeout=6)
+                self.assertFalse(release.is_alive())
+        self.assertFalse(root.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

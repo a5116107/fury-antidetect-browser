@@ -27,7 +27,9 @@ pub fn validate_draft(value: &Value) -> Result<()> {
 }
 pub fn front_signature(front: &crate::front_proxy::Config) -> String {
     use sha2::{Digest,Sha256};
-    format!("{:x}",Sha256::digest(serde_json::to_vec(front).unwrap_or_default()))
+    let snapshot = front.resolved().map(|pinned| serde_json::to_vec(&pinned).unwrap_or_default())
+        .unwrap_or_else(|error| error.to_string().into_bytes());
+    format!("{:x}",Sha256::digest(snapshot))
 }
 pub fn observation(value: &Value, signature: &str) -> Value {
     let mut safe=serde_json::Map::new();
@@ -300,6 +302,7 @@ fn observed_error(obs: &crate::relay::Observation, timed_out: bool) -> Value {
 /// unauthenticated preflight, cached IP or implicit checker switch.
 pub async fn check(
     store: &Store,
+    front: &crate::front_proxy::Config,
     cache: &ProtocolCache,
     url: &str,
     automatic: bool,
@@ -309,7 +312,6 @@ pub async fn check(
     use std::time::{Duration, Instant};
     let started = Instant::now();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    let front = store.front_proxy().await?;
     let original = crate::parse_upstream(url)?;
     let kind = url.split_once("://").map(|(s, _)| s).unwrap_or("direct");
     let parsed = proxy_list::parse_line(url).ok();

@@ -899,6 +899,10 @@ function devMachineId(): string {
 
 export interface FrontProxySettings {
   enabled: boolean;
+  follow_system: boolean;
+  effective?: { kind: "http" | "socks5"; host: string; port: number };
+  system?: SystemFrontProxy;
+  system_error?: string;
   kind: "http" | "socks5";
   host: string;
   port: number;
@@ -908,6 +912,7 @@ export interface FrontProxySettings {
 
 export interface FrontProxyUpdate {
   enabled: boolean;
+  follow_system: boolean;
   kind: "http" | "socks5";
   host: string;
   port: number;

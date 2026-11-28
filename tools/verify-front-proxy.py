@@ -212,19 +212,22 @@ class Agent:
 
 @contextlib.contextmanager
 def fixture_home(prefix):
-    """Browser descendants may release inherited logs after their parent exits."""
+    """Browser descendants may release database handles after their parent exits."""
     temp = tempfile.TemporaryDirectory(prefix=prefix)
     target = Path(temp.name).resolve()
     assert target.parent == Path(tempfile.gettempdir()).resolve() and target.name.startswith(prefix), 'Cleanup stays inside the task-owned temporary directory'
     try:
         yield temp.name
     finally:
-        for attempt in range(15):
+        # WebView can flush its DIPS/LevelDB stores after the window is gone.
+        # Keep reclamation bounded, but allow up to ten seconds for that owner
+        # to release handles rather than abandoning a successful native run.
+        for attempt in range(50):
             try:
                 temp.cleanup()
                 break
             except OSError:
-                if attempt == 14:
+                if attempt == 49:
                     raise
                 time.sleep(0.2)
 
@@ -329,7 +332,8 @@ def run(args):
             saved_proxy = next(p for p in agent.call("proxies.list") if p["id"] == proxy_id)
             assert "Close profiles" in agent.call("proxies.upsert", {**saved_proxy, "name": "Changed while running"}, error=True, code="ux.runningProtected")
             assert "Close profiles" in agent.call("proxies.rotate", {"id": proxy_id}, error=True, code="ux.runningProtected")
-            assert "Reassign" in agent.call("proxies.delete", {"id": proxy_id}, error=True, code="ux.deleteProtected")
+            agent.call("proxies.delete", {"id": proxy_id}, error=True, code="ux.deleteProtected")
+            assert agent.call("proxies.get", {"id": proxy_id})["id"] == proxy_id, "Protected deletion retains the saved proxy"
             running_profile = next(p for p in agent.call("profiles.list") if p["id"] == profile_id)
             assert "Close the profile" in agent.call("profiles.upsert", {**running_profile, "proxy": None, "proxy_id": None}, error=True, code="ux.closeProfileBeforeBinding")
             print("PASS real running profile blocks proxy edits, rotation, deletion and rebinding at IPC")

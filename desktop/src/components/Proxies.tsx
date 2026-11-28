@@ -269,7 +269,7 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
       <span className="proxyRouteIcon"><Icon name="probe" size={16} /></span>
       <span className="proxyRouteLabel">{t("ux.routeTitle")}</span>
       <span className="proxyRoutePath">{frontFailed ? t("ux.routeUnknown") : !front ? t("ux.frontPending") : t(front.enabled ? "ux.routeViaFront" : "ux.frontOff")}</span>
-      <button className="ghost proxyRouteSettings" onClick={onFrontSettings} aria-label={t("ux.routeSettings")} title={front?.enabled ? `${front.kind.toUpperCase()} ${front.host}:${front.port}` : undefined}>{front?.enabled && <span className="proxyRouteDot" />}{t(front?.enabled ? "pv.frontEnabled" : "pv.frontSettings")}</button>
+      <button className="ghost proxyRouteSettings" onClick={onFrontSettings} aria-label={t("ux.routeSettings")} title={front?.enabled ? front.follow_system ? t("fp.follow.label") : `${front.kind.toUpperCase()} ${front.host}:${front.port}` : undefined}>{front?.enabled && <span className="proxyRouteDot" />}{t(front?.enabled ? "pv.frontEnabled" : "pv.frontSettings")}</button>
     </div>
     {local && <section className="proxyPoolShelf" aria-labelledby="proxy-pools-title">
       <header className="proxyPoolHead">

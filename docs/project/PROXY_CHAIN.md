@@ -8,10 +8,16 @@ existing exit proxy. The path is browser → Fury relay → front proxy → exit
 The front client's existing routing still chooses the outbound to the exit
 gateway; overseas-source requirements need an overseas outbound for that gateway.
 
-The first implementation uses an explicit local proxy endpoint, not automatic
-Windows/PAC discovery. Existing installations retain their previous route while
-the front proxy is disabled. Local settings and credentials never sync to the
-team server. Front/exit failures never fall back to direct access or skip a hop.
+The default remains an explicit local proxy endpoint. On Windows the operator
+may instead opt into following one supported system fixed proxy; each new
+launch/check resolves one snapshot, while running relays retain their snapshot.
+PAC, multiple/partly unsupported entries, system-off and read failure pause new
+connections with a recovery action, never direct fallback. Switching to follow
+clears manual credentials rather than copying them to a discovered endpoint.
+Windows/v2rayN settings are read-only; PAC is not evaluated. Existing
+installations retain their previous route while the front proxy is disabled.
+Local settings and credentials never sync to the team server.
+Front/exit failures never fall back to direct access or skip a hop.
 WireGuard exits must fail explicitly while this TCP front proxy is enabled.
 
 ## Contracts
@@ -42,7 +48,7 @@ WireGuard exits must fail explicitly while this TCP front proxy is enabled.
 ## Verification boundaries
 
 Local fixtures prove route order, authentication, final endpoint selection and
-failure behavior. No dynamic proxy credentials were supplied, so the external
+failure behavior. Live supplier requests are separate from these fixtures: the
 provider's source-IP policy and actual overseas egress remain separate checks.
 Installer/core downloads in `dist-win/` are existing reusable artifacts; Cargo,
 npm and build caches use their existing locations. No second checkout is needed.

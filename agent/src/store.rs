@@ -2543,6 +2543,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn system_follow_preference_round_trips_without_copying_manual_credentials() {
+        let s = store().await;
+        let config = crate::front_proxy::Config { enabled: true, follow_system: true, ..Default::default() };
+        s.save_front_proxy(&config).await.unwrap();
+        let loaded = s.front_proxy().await.unwrap();
+        assert!(loaded.enabled && loaded.follow_system);
+        assert!(!loaded.has_credentials());
+        let saved: String = sqlx::query_scalar("SELECT value FROM agent_settings WHERE key='front_proxy'")
+            .fetch_one(&s.pool).await.unwrap();
+        assert!(saved.starts_with("fury:v1:"));
+    }
+
+    #[tokio::test]
     async fn proxy_work_is_encrypted_and_locked_vault_preserves_it() {
         let s=store().await;
         let secret=serde_json::json!({"text":"HOST:PORT:SECRET_USER:SECRET_PASSWORD"});

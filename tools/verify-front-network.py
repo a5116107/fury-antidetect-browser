@@ -69,6 +69,7 @@ def run(args):
                 print(native.stderr.decode('utf-8', errors='replace'))
             assert native.returncode == 0, f'Native accessibility and minimum-width flow must pass (exit {native.returncode})'
             assert agent.call('network.front_proxy.get') == expected, 'Independent IPC readback matches the saved UI entry'
+            assert agent.call('network.front_proxy.system') == discovery, 'Reading/following never edits OS proxy settings'
             with contextlib.closing(sqlite3.connect(home / 'fury.db')) as db:
                 value = db.execute("SELECT value FROM agent_settings WHERE key='front_proxy'").fetchone()[0]
                 assert value.startswith('fury:v1:') and 'front-password' not in value
@@ -89,6 +90,8 @@ def run(args):
                 log.close()
             # WebView descendants may briefly retain the task-owned profile.
             time.sleep(1)
+    assert not home.exists(), 'Native network fixture is reclaimed after consumers exit'
+    print('NETWORK_FIXTURE_CLEANUP: PASS; SYSTEM_SETTINGS_UNCHANGED: PASS')
 
 
 if __name__ == '__main__':
