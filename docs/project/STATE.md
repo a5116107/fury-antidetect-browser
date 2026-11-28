@@ -6,7 +6,8 @@ restore/failure/Trash guards; native/NSIS/restart/rollback PASS. 602source/2igno
 Original11tables/profile files/farm/core/OSproxy/prefs unchanged (cores-readback.log).
 rollback-cores pair+DB retained. Original14:8done/3partial/3open.
 No official-origin push; local implementation/test/build/install/commit authorized.
-PM11 foundation7d5981d; GTK additions ready to commit. Contracts24/25.
+PM11 foundation7d5981d; GTK/cleanup364d698. Contracts24/25.
+Installed Windows user client is intentionally open; not scratch. No browser launched.
 Ubuntu24.04/WSLg: Linux397agent/2ignored,22platform,142shared + added unknown-version
 case PASS; Windows396 PASS. Actual version/cache/bounded probe and unit Vault fixed.
 GTK check,46tests and embedded custom-protocol build PASS. Native manager visible
@@ -14,7 +15,7 @@ Settings/Done/screenshot/normal close twice PASS (linux-desktop-native.log/png).
 Real SecretService/0600 IPC/encryption/restart/import/source and cleanup PASS.
 Fatal screenshot verifier had left1Agent, recovered; outer owner/start-identity
 cleanup regression protects unrelated processes, repetition0. New scratch gone.
-Next commit GTK evidence, then PM11.2 actual Linux core: official158 source tag
+Next PM11.2 actual Linux core: extend existing build/args, official158 source tag
 HTTP200; no prebuilt Linux browser asset. WSL is on C/free137GiB vs150-200GB build;
 H/free492GiB. Pick bounded build storage without migrating WSL/user data.
 No actual Linux Chromium/graphical+headless browser/install acceptance claimed.
