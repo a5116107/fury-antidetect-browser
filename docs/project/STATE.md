@@ -1,27 +1,25 @@
 # Project state
 
 <!-- resume:start -->
-PM07 complete b455f64; PM10.1 verified/installed; original14:
+PM07 complete b455f64; PM10.1 installed42d3e60; original14:
 7done/3partial(PM03,PM10,PM14)/4open(PM08,PM11,PM12,PM13).
-Authorized local edits/tests/build/install/commit; preserve user/OS data+rollback;
-no official-origin push. PM07 native/runtime/team/install/data/rollback all PASS.
-PM10 contract PRODUCT_MATURITY.md section24; installed158.0.8127.89 unchanged.
-Installer now rejects wrong major/missing DLL before commit, OS file lease,
-failed rename restores old path, keeps predecessor, recovers crash gap; owned
-staging/decoder cleanup replaces the old leaked scratch path. No second installer.
-Final cargo check PASS; agent388/2existing ignored PASS; desktop46 evidence reused
-(unchanged Rust source). TypeScript/Vite/final NSIS build40933 PASS, install exit0.
-Final actual 2 archive installs/new+previous browser/two-hop health plus task
-batch/cancel/occupied/restart/failed-only retry PASS (core-install-runtime.log).
-Final installed native ordinary-controls/2themes/2sizes/keyboard/contrast PASS;
-11tables/integrity/farm/settings/core/OS proxy/rollback PASS (core-install-readback).
-Both genuine157.0.8103.39+158.0.8127.89 CDP versions launched simultaneously;
-resource probe only, not per-profile product pin/upgrade acceptance. Official157
-archive SHA-256 verified; unpacked tree retained under dist-win/cores as cache.
-Next: PM10.2-.4 existing installer/downloader catalogue+per-profile pin+UA/version
-consistency+upgrade/profile recovery/native user flow. PM08 RPA also ready.
-New fixture processes/scratch reclaimed; prior policy-rejected historical paths
-remain protected. Signing/provider observations are scoped external waits only.
+Authorized local code/tests/build/install/commit; keep user/OS data+rollback;
+no official-origin push. PM07 native/runtime/team/install/data/rollback PASS.
+PM10 contract PRODUCT_MATURITY.md section24. Real installed158.0.8127.89 unchanged.
+Single installer: precommit version/dependency check, OS lease, failed rename
+restores old path, retained predecessor/crash gap recovery, owned scratch cleanup.
+Final cargo check PASS; agent388/2existing ignored PASS; unchanged desktop46 PASS.
+TypeScript/Vite/NSIS build40933 PASS; final install exit0. Runtime 2archive installs,
+wrong/incomplete candidate preservation, current+previous browser/two-hop PASS;
+task batch/cancel/occupied/restart/failed-only retry PASS (core-install-runtime).
+Installed native controls/themes/sizes/keyboard/contrast PASS; 11tables/integrity/
+farm/settings/core/OS proxy/rollback PASS (core-install-native/readback logs).
+Real157.0.8103.39+158.0.8127.89 CDP versions ran simultaneously. Official157
+archive hash verified; dist-win/cores tree is reusable cache, not disposable.
+Next: PM10.2-.4 version catalogue, profile pin, UA/Client-Hints matching, profile
+upgrade/recovery and native product flow. Resource probe does not close PM10.
+PM08 RPA also ready. New scratch/processes reclaimed; prior rejected historical
+paths stay protected. Provider/signing remain scoped external waits only.
 <!-- resume:end -->
 
 ## Acceptance

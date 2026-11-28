@@ -657,3 +657,28 @@ core and Windows proxy settings remain unchanged. No provider extraction was cal
 New native/runtime fixtures are reclaimed; previously policy-rejected historical
 scratch remains protected, not treated as reclaimed. PM07 closes; the original PM10,
 PM08 and remaining platform/enterprise/recovery acceptances remain separate.
+
+
+## 2026-11-28 — PM10.1 fail-preserving core installation
+
+The old installer accepted any versioned Windows PE renamed chrome.exe. A real
+System32/notepad.exe fixture reproduced `installed 10.0.26100.8737` and replaced
+the working tree. The new regression failed before the repair. Candidate major
+and essential Windows resources are now checked before replacement. This stays
+the single existing installer, protected by an OS file lease. A failed second
+rename restores the old path; success keeps one predecessor. An interrupted gap
+is repaired before examining a candidate, including one later found invalid.
+
+The existing TempDir owns explicitly created install/decoder scopes in production
+and refuses pre-existing data. Bad xz/tar and real Windows lock failures exercise
+cleanup/recovery; no parallel cleaner was added. Final cargo check and 388 agent
+tests pass with two existing ignores. Real archive installs retained identical
+predecessor hashes; wrong-major and matching-version/incomplete candidates kept
+the installed tree/release. Both current and previous browsers ran two-hop health.
+The task runtime and final installed native UI still pass. NSIS exit 0; all eleven
+real user tables and farm/settings/core/OS proxy invariants match the baseline.
+
+The verified genuine 157.0.8103.39 archive/tree is a reusable cache; it and the
+installed 158.0.8127.89 ran simultaneously with matching CDP versions. This proves
+resources only. Profile version pins, managed downloads, UA/Client-Hints version
+matching and profile-data upgrade recovery remain PM10.2-.4, not silently closed.
