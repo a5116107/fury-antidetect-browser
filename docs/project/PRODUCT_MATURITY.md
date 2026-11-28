@@ -785,3 +785,26 @@ Chromium、图形/无头浏览器、安装包/升级回滚的原PM11验收保持
 
 这完成的是Linux管理器/Agent基础，而不是Linux浏览器产品。PM11.2真实内核、
 PM11.3浏览器图形/无头画像与代理、PM11.4发行安装与升级恢复仍按原合同执行。
+
+
+### PM11.2 构建入口与已下载依赖恢复
+
+- 既有构建入口增加原生linux-x64/GN参数；无效目标、缺源码及错误并行数在
+  bootstrap/输出修改前终止。真实命令失败继续传播，不把日志进度当完成。
+- fetch原位去掉强制checkout、递归依赖删除与破坏性恢复建议；保留本地修改，
+  恢复中断后的.gclient，复用已有depot_tools/bootstrap和唯一源码，不自动拉新工具。
+- 本地build-status不再要求SSH，修复计数和mktemp，临时远程脚本按EXIT回收。
+- 官方158.0.8127.89源码实际HEAD为1de57fa19722fa6d6841d4f596c394d015580656，
+  chrome/VERSION对应158/0/8127/89。唯一源码位于H盘稀疏220GiB ext4镜像，
+  core/src为任务进程拥有的挂载点；复用已有WSL，没有迁移发行版或第二份Fury工作树。
+- 原fetch51205实际结束：gclient的core/.cipd位于NTFS而src位于ext4，CIPD的
+  原子rename报invalid cross-device link。已有6650字节缓存移入src/.cipd并使用
+  相对链接；设备号1792相同，续传前源码可用188GiB。fetch新增早期同文件系统
+  检查，回归先失败后通过，避免下载全部包后再重复同一布局错误。
+- tools/test-core-build.py实际6项通过，覆盖目标/源码前置检查、Linux参数选择、
+  构建失败、源修改保留、.gclient恢复、CIPD布局和本地进度/失败识别。
+  bash语法检查与git diff检查另行验证。证据linux-core-{build-tests,cipd-red,
+  fetch-cipd}.log；新fetch复用linux-core-fetch.log。
+
+这些证明构建工具和缓存恢复，不证明完整GN生成、编译或Linux浏览器产品交付。
+PM11.2实际补丁/编译及.3/.4原生浏览器/安装升级验收继续保留。

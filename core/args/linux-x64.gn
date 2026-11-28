@@ -1,0 +1,38 @@
+# Linux x86_64, same privacy/codec feature set as the maintained desktop cores.
+# PGO consumes upstream data; no instrumented build and no proprietary CDM blob.
+target_os = "linux"
+target_cpu = "x64"
+is_official_build = true
+is_component_build = false
+is_debug = false
+symbol_level = 0
+blink_symbol_level = 0
+dcheck_always_on = false
+use_thin_lto = false
+chrome_pgo_phase = 2
+concurrent_links = 1
+use_lld = true
+use_sysroot = true
+use_siso = false
+
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+is_chrome_branded = false
+use_official_google_api_keys = false
+google_api_key = ""
+google_default_client_id = ""
+google_default_client_secret = ""
+enable_reporting = false
+enable_remoting = false
+enable_hangout_services_extension = false
+disable_fieldtrial_testing_config = true
+enable_print_preview = true
+
+enable_widevine = true
+bundle_widevine_cdm = false
+enable_cdm_host_verification = true
+enable_cdm_storage_id = true
+alternate_cdm_storage_id_key = "MIfsWgo4JShIFkSvy5MiOwdhnsGUifeyvcO0xOHPYB3oFG3T"
+
+ozone_platform_x11 = true
+ozone_platform_wayland = true

@@ -30,9 +30,10 @@ set -euo pipefail
 # fine in a private tree and an advertisement in a public one: it tells anybody
 # reading that there is a machine at that address taking root over SSH. The
 # address is somebody's own and belongs in their environment.
-SERVER="${FURY_BUILD_SERVER:?set FURY_BUILD_SERVER to user@host of your Windows build machine}"
+SERVER="${FURY_BUILD_SERVER:-}"
 KEY="${FURY_BUILD_KEY:-$HOME/.ssh/fury_winbuild}"
 TARGET="${1:-windows-x64}"
+case "$TARGET" in *[!a-z0-9-]*) echo "invalid build target" >&2; exit 2 ;; esac
 case "$TARGET" in --watch) TARGET="windows-x64" ;; esac
 
 watch=0
@@ -49,9 +50,10 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # file or directory", and every quoting fix makes the next layer worse -- the
 # command crosses ssh, cmd.exe and bash, each with its own idea of a backslash.
 # A file crosses all three unchanged.
-remote() {
+remote() (
   local tmp
-  tmp=$(mktemp -t fury-status)
+  tmp=$(mktemp "${TMPDIR:-/tmp}/fury-status.XXXXXX")
+  trap 'rm -f -- "$tmp"' EXIT
   cat > "$tmp" <<'REMOTE'
 out=OUT_ROOT_PLACEHOLDER/TARGET_PLACEHOLDER.noindex
 log="$out/build-progress.log"
@@ -88,8 +90,8 @@ echo "fallback_total=$(cat "$out/.fury-total" 2>/dev/null || echo 0)"
 # printed before this line had a fallback.
 echo "started=$(stat -c %Y "$out/args.gn" 2>/dev/null || stat -f %m "$out/args.gn" 2>/dev/null || echo 0)"
 echo "now=$(date +%s)"
-echo "running=$( { ps -W 2>/dev/null || ps ax; } | grep -c '[c]lang' || echo 0)"
-echo "failed=$(grep -c 'ninja: build stopped' "$log" 2>/dev/null || echo 0)"
+echo "running=$( { ps -W 2>/dev/null || ps ax; } | awk '/[c]lang/{n++} END{print n+0}')"
+echo "failed=$(awk '/ninja: build stopped/{n++} END{print n+0}' "$log" 2>/dev/null || echo 0)"
 REMOTE
   # The same probe, asked of whichever machine is doing the building.
   #
@@ -109,13 +111,18 @@ REMOTE
     return
   fi
 
+  if [ -z "$SERVER" ]; then
+    rm -f "$tmp"
+    echo "no local output for $TARGET; set FURY_BUILD_SERVER only for a remote build" >&2
+    return 1
+  fi
   sed -i '' "s#OUT_ROOT_PLACEHOLDER#/c/fury/core/src/out#; s/TARGET_PLACEHOLDER/$TARGET/" "$tmp" 2>/dev/null \
     || sed -i "s#OUT_ROOT_PLACEHOLDER#/c/fury/core/src/out#; s/TARGET_PLACEHOLDER/$TARGET/" "$tmp"
   scp -i "$KEY" -o BatchMode=yes -q "$tmp" "$SERVER:C:/Users/root/fury-status.sh"
   rm -f "$tmp"
   ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" \
     "$BASH_EXE -lc \"bash /c/Users/root/fury-status.sh\""
-}
+)
 
 show() {
   local raw steps started now running failed n total pct elapsed rate left bar filled i

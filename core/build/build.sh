@@ -5,7 +5,7 @@
 # Build the patched Chromium.
 #
 # Usage: core/build/build.sh <target>
-#   targets: macos-arm64 | macos-x64 | windows-x64
+#   targets: macos-arm64 | macos-x64 | windows-x64 | linux-x64
 #
 # Full build: 1.5-3 h on 32+ cores, 4-8 h on a laptop. Incremental after one
 # patch: 5-30 min. Do not delete out/ between runs — that is your ccache.
@@ -13,7 +13,7 @@ set -euo pipefail
 
 CORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$CORE_DIR/src"
-TARGET="${1:?usage: build.sh <macos-arm64|macos-x64|windows-x64>}"
+TARGET="${1:?usage: build.sh <macos-arm64|macos-x64|windows-x64|linux-x64>}"
 # `.noindex` is not decoration: it is the only thing measured to work.
 #
 # ninja writes the five helper applications as standalone bundles beside
@@ -33,27 +33,17 @@ TARGET="${1:?usage: build.sh <macos-arm64|macos-x64|windows-x64>}"
 # steps and 22 seconds on a tree that takes six hours to build from scratch.
 OUT="out/$TARGET.noindex"
 
-# An output directory from before this convention. Renamed rather than left, so
-# the six hours already spent are not spent again.
-if [ -d "$SRC/out/$TARGET" ] && [ ! -d "$SRC/$OUT" ]; then
-  echo "==> moving out/$TARGET to $OUT so Spotlight stops indexing it"
-  mv "$SRC/out/$TARGET" "$SRC/$OUT"
-fi
-
 export PATH="$CORE_DIR/depot_tools:$PATH"
 export DEPOT_TOOLS_UPDATE=0
 DEPOT_TOOLS="$CORE_DIR/depot_tools"
 
-# --- one-time depot_tools bootstrap -----------------------------------------
-# gn and friends need python3_bin_reldir.txt, which only appears after a
-# bootstrap. DEPOT_TOOLS_UPDATE=0 (kept, for reproducible builds) suppresses the
-# implicit one, so run it explicitly — and run it with cwd INSIDE depot_tools,
-# because its scripts resolve relative paths from the working directory, not
-# from their own location. Invoking it as ./depot_tools/ensure_bootstrap fails
-# with a confusing "cipd_client_version.digests: No such file" instead.
-if [ ! -f "$DEPOT_TOOLS/python3_bin_reldir.txt" ]; then
-  echo "==> Bootstrapping depot_tools (one time)"
-  (cd "$DEPOT_TOOLS" && ./ensure_bootstrap)
+# Reject invalid target/path syntax before creating output or bootstrapping tools.
+case "$TARGET" in *[!a-z0-9-]*|"") echo "!! Invalid target: $TARGET" >&2; exit 2 ;; esac
+ARGS_FILE="$CORE_DIR/args/$TARGET.gn"
+[ -f "$ARGS_FILE" ] || { echo "!! Missing args for target: $TARGET" >&2; exit 1; }
+[ -f "$SRC/.gn" ] || { echo "!! No complete Chromium source tree. Run core/build/fetch.sh first." >&2; exit 1; }
+if [ -n "${J:-}" ]; then
+  case "$J" in *[!0-9]*|0) echo "!! J must be a positive job count" >&2; exit 2 ;; esac
 fi
 
 # Prefix match, so variants like macos-arm64-lowmem resolve to the right platform.
@@ -63,6 +53,9 @@ case "$TARGET" in
       echo "!! macOS targets require a physical Mac. There is no cross-compile." >&2
       exit 1
     }
+    ;;
+  linux-x64*)
+    [ "$(uname -s)" = "Linux" ] || { echo "!! Linux targets require Linux." >&2; exit 1; }
     ;;
   windows-x64*)
     case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *)
@@ -129,8 +122,25 @@ case "$TARGET" in
   *) echo "!! Unknown target: $TARGET" >&2; exit 1 ;;
 esac
 
-ARGS_FILE="$CORE_DIR/args/$TARGET.gn"
-[ -f "$ARGS_FILE" ] || { echo "!! Missing $ARGS_FILE" >&2; exit 1; }
+# --- one-time depot_tools bootstrap -----------------------------------------
+# gn and friends need python3_bin_reldir.txt, which only appears after a
+# bootstrap. DEPOT_TOOLS_UPDATE=0 (kept, for reproducible builds) suppresses the
+# implicit one, so run it explicitly — and run it with cwd INSIDE depot_tools,
+# because its scripts resolve relative paths from the working directory, not
+# from their own location. Invoking it as ./depot_tools/ensure_bootstrap fails
+# with a confusing "cipd_client_version.digests: No such file" instead.
+if [ ! -f "$DEPOT_TOOLS/python3_bin_reldir.txt" ]; then
+  echo "==> Bootstrapping depot_tools (one time)"
+  (cd "$DEPOT_TOOLS" && ./ensure_bootstrap)
+fi
+
+# An output directory from before this convention. Renamed rather than left, so
+# the six hours already spent are not spent again.
+if [ -d "$SRC/out/$TARGET" ] && [ ! -d "$SRC/$OUT" ]; then
+  echo "==> moving out/$TARGET to $OUT so Spotlight stops indexing it"
+  mv "$SRC/out/$TARGET" "$SRC/$OUT"
+fi
+
 
 # A 16 GB machine cannot survive a ThinLTO link. Say so before burning four
 # hours, not after the linker gets OOM-killed.

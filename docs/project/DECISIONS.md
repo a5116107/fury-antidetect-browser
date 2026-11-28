@@ -769,3 +769,13 @@ makes the second cleanup a no-op. No Windows policy-rejected cleanup target was
 retried. Success, earlier ordinary failure, fatal failure and repeated success
 have separate evidence; new GUI/keyring/API scratch is reclaimed. Native manager
 proof is not a genuine Linux Chromium, headless-browser or installer acceptance.
+
+
+## 2026-11-29 — PM11 Chromium依赖必须与CIPD暂存同卷
+
+真实官方158源码同步的CIPD安装报invalid cross-device link：gclient根的.cipd
+与ext4源码目录设备不同。将本次产生的6650字节缓存保留移入唯一源码卷并建立
+相对链接后设备号相同；新增早期检查的回归先失败后通过，6项构建脚本测试通过。
+镜像是可复用依赖/构建缓存，不是额外Fury工作树；挂载与仅当前WSL可用的Windows
+固定代理桥由同一任务进程拥有，finally卸载/关闭，不改系统代理、v2ray或防火墙。
+同卷与脚本测试不是GN/内核交付证据，PM11原浏览器验收保持开放。

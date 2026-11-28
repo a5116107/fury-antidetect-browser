@@ -1,26 +1,24 @@
 # Project state
 
 <!-- resume:start -->
-PM10 complete/local75dc1f8: genuine157/158 pins+UA/CH, clone trial/exact backup/
-restore/failure/Trash guards; native/NSIS/restart/rollback PASS. 602source/2ignored.
-Original11tables/profile files/farm/core/OSproxy/prefs unchanged (cores-readback.log).
-rollback-cores pair+DB retained. Original14:8done/3partial/3open.
-No official-origin push; local implementation/test/build/install/commit authorized.
-PM11 foundation7d5981d; GTK/cleanup364d698. Contracts24/25.
-Installed Windows user client is intentionally open; not scratch. No browser launched.
-Ubuntu24.04/WSLg: Linux397agent/2ignored,22platform,142shared + added unknown-version
-case PASS; Windows396 PASS. Actual version/cache/bounded probe and unit Vault fixed.
-GTK check,46tests and embedded custom-protocol build PASS. Native manager visible
-Settings/Done/screenshot/normal close twice PASS (linux-desktop-native.log/png).
-Real SecretService/0600 IPC/encryption/restart/import/source and cleanup PASS.
-Fatal screenshot verifier had left1Agent, recovered; outer owner/start-identity
-cleanup regression protects unrelated processes, repetition0. New scratch gone.
-Next PM11.2 actual Linux core: extend existing build/args, official158 source tag
-HTTP200; no prebuilt Linux browser asset. WSL is on C/free137GiB vs150-200GB build;
-H/free492GiB. Pick bounded build storage without migrating WSL/user data.
-No actual Linux Chromium/graphical+headless browser/install acceptance claimed.
-Registry/cache reused; no source clone yet. Historical rejected deletions below
-protected. Supplier/signing waits separate; PM08/12/13 pending, PM11 partial.
+Goal active: original14 8done/3partial/3open; PM11.2/PM13.1 executable, not shipped.
+Baseline93bc01a; local code/test/build/install/commit authorized; no upstream push.
+PM10 installed genuine157/158, profile recovery/native/data/rollback PASS.
+PM11 Agent397/2ignored,platform22,shared142,GTK46/embedded build/native twice PASS.
+Linux target/early validation/preserved source/interrupted config/local status:
+tools/test-core-build.py 6 PASS; cross-device staging red preserved (§25).
+Official158.0.8127.89 source HEAD1de57fa19722fa6d6841d4f596c394d015580656.
+Fetch51205 terminal: CIPD rename crossed NTFS/ext4; no live handle or mount.
+Fetch66704 now live; reused source/bootstrap, moved6650 cache bytes into ext4;
+core/.cipd -> src/.cipd (same device1792), source free188GiB before resume.
+One sparse220GiB core/.linux-build.ext4; mount core/src only with live owner.
+core/depot_tools -> src/.depot_tools. Reuse image; never format or clone again.
+Task-only WSL->Windows bridge forwards existing fixed proxy, WSL peer only;
+no OS/v2ray/firewall edits. Root finally unmounts; bridge finally closes sockets.
+Next finish66704/real DEPS/apply/build linux-x64 J=6; meanwhile native multi-member
+handoff/cookie restore/revocation acceptance (PM13.1); preserve user app84436/69836.
+Cache/image/rollback and all historical rejected cleanup paths remain protected.
+Supplier/signing external waits separate. PM08/12/13 parents still pending.
 <!-- resume:end -->
 
 ## Acceptance
