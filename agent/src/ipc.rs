@@ -25,6 +25,8 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
 
+mod tasks;
+
 use crate::launcher;
 use crate::paths;
 use crate::store::{Profile, Proxy, Store};
@@ -165,6 +167,7 @@ struct Running {
     /// user-data-dir is how a cookie jar gets corrupted.
     ws_endpoint: Option<String>,
     health: Option<crate::health::Snapshot>,
+    task_run: Option<String>,
     /// Started in the background (MCP's `background: true`). The page tools
     /// then tell the page it has focus while they act on it; see browse.rs.
     background: bool,
@@ -652,15 +655,14 @@ impl Agent {
         let pid = id.to_string();
         let close = plan.close_after;
         let farm_id = plan.farm_id.clone();
+        let run_id = plan.run_id.clone();
         self.warmer
             .start(id, name, ws, plan, move |last| {
                 Box::pin(async move {
-                    if let Some(fid) = &farm_id {
-                        farms.lock().await.report(fid, &pid, &last);
-                    }
-                    let close = close && !last.stopped && (last.error.is_none() || farm_id.is_some());
-                    if let (true, Some(agent)) = (close, agent) {
-                        let _ = agent.stop(&pid).await;
+                    let close = (close || (farm_id.is_some() && (last.stopped || last.error.is_some()))) && (!last.stopped || farm_id.is_some()) && (last.error.is_none() || farm_id.is_some());
+                    let cleanup = if let (true, Some(agent)) = (close, agent) {agent.stop(&pid).await.is_ok()}else{!close};
+                    if let (Some(fid),Some(run)) = (&farm_id,&run_id) {
+                        if farms.lock().await.report(fid,&pid,run,&last,cleanup).is_err(){tracing::warn!("Task completion could not be saved");}
                     }
                 })
             })
@@ -670,57 +672,6 @@ impl Agent {
     /// Profiles with a browser open on this machine right now.
     async fn open_ids(&self) -> std::collections::HashSet<String> {
         self.running.lock().await.keys().cloned().collect()
-    }
-
-    /// The farming loop: every half minute, close days that are over, plan
-    /// the next ones, and start the local sessions that are due. Team sessions
-    /// wait for the shell (`farm.due`). See farm.rs.
-    pub fn start_farming(self: &Arc<Self>) {
-        let me = Arc::downgrade(self);
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
-            loop {
-                tick.tick().await;
-                let Some(agent) = me.upgrade() else { return };
-                let open = agent.open_ids().await;
-                let starts = {
-                    let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::from_entropy();
-                    agent.farms.lock().await.step(chrono::Utc::now(), &open, &mut rng)
-                };
-                for s in starts {
-                    let fid = s.plan.farm_id.clone().unwrap_or_default();
-                    if let Err(e) = agent.farm_local(&s).await {
-                        tracing::warn!(profile = %s.profile_id, error = %e, "a farming session did not start");
-                        agent.farms.lock().await.fail(&fid, &s.profile_id, &e.to_string());
-                    }
-                }
-            }
-        });
-    }
-
-    /// Open a local profile with its debugging port and warm it.
-    async fn farm_local(&self, s: &crate::farm::Start) -> anyhow::Result<()> {
-        self.launch(&s.profile_id, None, None, None, None, true, false).await?;
-        let ws = self
-            .running
-            .lock()
-            .await
-            .get(&s.profile_id)
-            .and_then(|r| r.ws_endpoint.clone())
-            .ok_or_else(|| anyhow::anyhow!("no debugging port after launch"))?;
-        let name = self
-            .store
-            .profiles(None)
-            .await?
-            .into_iter()
-            .find(|p| p.id == s.profile_id)
-            .map(|p| p.name)
-            .unwrap_or_else(|| s.name.clone());
-        if let Err(e) = self.start_warm(&s.profile_id, &name, &ws, s.plan.clone()).await {
-            let _ = self.stop(&s.profile_id).await;
-            return Err(e);
-        }
-        Ok(())
     }
 
     /// Where the browser is, looked up now rather than remembered.
@@ -777,7 +728,7 @@ impl Agent {
             let mut running = self.running.lock().await;
             running.iter_mut().all(|(_, e)| matches!(e.child.try_wait(), Ok(Some(_))))
         };
-        none_open && !self.core_download.lock().await.running
+        none_open && !self.core_download.lock().await.running && !self.farms.lock().await.list.iter().any(|f|!f.paused&&!f.finished()&&f.targets.iter().any(|t|t.is_local()))
     }
 
     /// Notice browsers the operator closed from their own window.
@@ -2445,9 +2396,15 @@ impl Agent {
             }
 
             // Farming: warm-ups on a schedule, over days. See farm.rs.
+            "farm.reload" => {self.farms.lock().await.reload_after_error()?;Ok(json!({"reloaded":true}))}
             "farm.list" => {
+                let progress=self.warmer.status().await;
                 let farms = self.farms.lock().await;
-                Ok(json!({ "now_ms": chrono::Utc::now().timestamp_millis(), "farms": farms.list }))
+                let mut list=serde_json::to_value(&farms.list)?;
+                for f in list.as_array_mut().into_iter().flatten(){for r in f["history"].as_array_mut().into_iter().flatten(){
+                    if r["state"]=="running"{if let Some(p)=progress.iter().find(|p|p.run_id.as_deref()==r["id"].as_str()){r["done"]=json!(p.done);}}
+                }}
+                Ok(json!({ "now_ms": chrono::Utc::now().timestamp_millis(), "farms": list, "error":farms.error }))
             }
             "farm.create" => {
                 let spec: crate::farm::Spec = serde_json::from_value(params.get("spec").cloned().unwrap_or_default())
@@ -2464,19 +2421,19 @@ impl Agent {
                         t.name = p.name.clone();
                         let exit = p.proxy.as_ref().and_then(|x| proxies.iter().find(|q| q.id == x.id)).and_then(|q| q.last_timezone.clone());
                         t.timezone = p.timezone.clone().or(exit).or(t.timezone.take());
-                    }
+                    } else {return Err(Coded{code:"task.profileMissing",message:"task.profileMissing".into()}.into());}
                 }
                 let id = self.farms.lock().await.create(spec, targets, chrono::Utc::now().timestamp_millis().max(0) as u64)?;
                 Ok(json!({ "id": id }))
             }
             "farm.delete" => {
                 let id = str_param(&params, "id")?;
-                Ok(json!({ "deleted": self.farms.lock().await.delete(&id) }))
+                Ok(json!({ "deleted": self.farms.lock().await.delete(&id)? }))
             }
             "farm.pause" => {
                 let id = str_param(&params, "id")?;
                 let paused = params.get("paused").and_then(|v| v.as_bool()).unwrap_or(true);
-                Ok(json!({ "found": self.farms.lock().await.pause(&id, paused) }))
+                Ok(json!({ "found": self.farms.lock().await.pause(&id, paused)? }))
             }
             "farm.due" => {
                 let open = self.open_ids().await;
@@ -2491,12 +2448,36 @@ impl Agent {
             "farm.fail" => {
                 let (farm, profile) = (str_param(&params, "farm_id")?, str_param(&params, "profile_id")?);
                 let error = params.get("error").and_then(|v| v.as_str()).unwrap_or("could not start");
-                self.farms.lock().await.fail(&farm, &profile, error);
+                let run=str_param(&params,"run_id")?;
+                let code=if error=="task.serverChanged" {"task.serverChanged"}else{"task.launch"};
+                self.farms.lock().await.fail(&farm, &profile, &run, code)?;
                 Ok(json!({ "ok": true }))
+            }
+            "farm.execute" => {
+                let (farm,profile,run)=(str_param(&params,"farm_id")?,str_param(&params,"profile_id")?,str_param(&params,"run_id")?);
+                let work=self.farms.lock().await.work(&farm,&profile,&run)?;
+                self.begin_task(work).await?;
+                Ok(json!({"started":true}))
+            }
+            "farm.cancel" => {
+                let id=str_param(&params,"id")?;
+                let runs=self.farms.lock().await.cancel(&id)?;
+                for (pid,run) in runs {self.warmer.stop_run(&pid,&run).await;}
+                Ok(json!({"cancelled":true}))
+            }
+            "farm.retry" => {
+                let id=str_param(&params,"id")?;
+                let runs:Vec<String>=serde_json::from_value(params["run_ids"].clone())?;
+                self.farms.lock().await.retry(&id,&runs,params["ack"].as_bool()==Some(true),chrono::Utc::now().timestamp_millis().max(0) as u64)?;
+                Ok(json!({"retried":true}))
+            }
+            "farm.acknowledge" => {
+                let id=str_param(&params,"id")?;
+                self.farms.lock().await.acknowledge(&id)?;Ok(json!({"acknowledged":true}))
             }
             "farm.stage_applied" => {
                 let (farm, profile) = (str_param(&params, "farm_id")?, str_param(&params, "profile_id")?);
-                self.farms.lock().await.stage_applied(&farm, &profile);
+                self.farms.lock().await.stage_applied(&farm, &profile)?;
                 Ok(json!({ "ok": true }))
             }
 
@@ -3131,16 +3112,17 @@ impl Agent {
                 // way into the browser nobody is watching.
                 let cdp = params.get("cdp").and_then(|v| v.as_bool()).unwrap_or(false);
                 let background = params.get("background").and_then(|v| v.as_bool()).unwrap_or(false);
-                self.launch(
-                    &str_param(&params, "id")?,
-                    server,
-                    lock_token,
-                    inline,
-                    team,
-                    cdp,
-                    background,
-                )
-                .await
+                let id=str_param(&params,"id")?;
+                let task=params["task_run"].as_str();
+                if let Some(run)=task {
+                    let fid=params["task_id"].as_str().unwrap_or("");
+                    if !self.farms.lock().await.active(fid,&id,run){return Err(Coded{code:"task.changed",message:"task.changed".into()}.into());}
+                }
+                let result=self.launch(&id,server,lock_token,inline,team,cdp,background).await?;
+                if let Some(run)=task {
+                    if let Some(r)=self.running.lock().await.get_mut(&id).filter(|r|result["pid"].as_u64()==Some(r.child.id() as u64)){r.task_run=Some(run.into());}
+                }
+                Ok(result)
             }
             "profile.stop" => self.stop(&str_param(&params, "id")?).await,
 
@@ -3991,6 +3973,7 @@ impl Agent {
                 relay_port,
                 ws_endpoint: cdp_endpoint.as_ref().map(|(_, ws)| ws.clone()),
                 health,
+                task_run: None,
                 background,
                 relay: relay_task,
                 server: server.map(|s| (s, pulled_version)),
@@ -4544,7 +4527,7 @@ mod tests {
         agent.running.lock().await.insert(profile_id.into(), super::Running {
             child, proxy_lease_id: Some(lease.id.clone()), server: None, profile_key: None,
             key_generation: None, lock_token: None, heartbeat: None, relay_port: 0,
-            ws_endpoint: None, health: None, background: false, relay: tokio::spawn(async {}),
+            ws_endpoint: None, health: None, task_run: None, background: false, relay: tokio::spawn(async {}),
         });
         let stopped = agent.stop(profile_id).await.unwrap();
         assert_eq!(stopped["stopped"], true);
@@ -4813,6 +4796,7 @@ mod exit_check_tests {
                 relay_port: 0,
                 ws_endpoint: None,
                 health: None,
+                task_run: None,
                 background: false,
                 relay: tokio::spawn(async {}),
             },

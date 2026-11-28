@@ -1,3 +1,4 @@
+import {tasksEnglish} from "./tasks";
 import { healthEnglish } from "./health";
 import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
@@ -18,6 +19,7 @@ export const fr: Record<Key, string> = {
   ...proxyPoolsEnglish,
   ...localApiEnglish,
   ...healthEnglish,
+  ...tasksEnglish,
   "app.projects": "Projets",
   "app.newProject": "Nouveau projet",
   "app.newProjectHere": "Nouveau dossier sur cette machine",

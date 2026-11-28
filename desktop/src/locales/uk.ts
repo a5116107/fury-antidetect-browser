@@ -1,3 +1,4 @@
+import {tasksEnglish} from "./tasks";
 import { healthEnglish } from "./health";
 import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
@@ -18,6 +19,7 @@ export const uk: Record<Key, string> = {
   ...proxyPoolsEnglish,
   ...localApiEnglish,
   ...healthEnglish,
+  ...tasksEnglish,
   "app.projects": "Проєкти",
   "app.newProject": "Новий проєкт",
   "app.newProjectHere": "Нова папка на цьому комп'ютері",

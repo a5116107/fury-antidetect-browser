@@ -1,3 +1,4 @@
+import {tasksEnglish} from "./tasks";
 import { healthEnglish } from "./health";
 import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
@@ -18,6 +19,7 @@ export const ko: Record<Key, string> = {
   ...proxyPoolsEnglish,
   ...localApiEnglish,
   ...healthEnglish,
+  ...tasksEnglish,
   "app.projects": "프로젝트",
   "app.newProject": "새 프로젝트",
   "app.newProjectHere": "이 컴퓨터에 새 폴더",

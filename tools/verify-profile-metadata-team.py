@@ -60,7 +60,7 @@ def native_health(args, root, base):
                 try:
                     with opener.open(f'http://127.0.0.1:{port}/json/version',timeout=1):break
                 except OSError:assert time.monotonic()<end,'Native team WebView readiness';time.sleep(.2)
-            subprocess.run(['node',str(Path(__file__).with_name('verify-health.mjs')),f'http://127.0.0.1:{port}','--team',base],check=True,timeout=100)
+            subprocess.run(['node',str(Path(__file__).with_name('verify-health.mjs')),f'http://127.0.0.1:{port}','--team-tasks' if args.tasks else '--team',base],check=True,timeout=130)
             assert supplier.calls==['text'],'Exactly one explicitly requested extraction'
             assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'}
             assert 'check.invalid:80' in exit.targets,'Browser health uses the same pinned exit'
@@ -199,7 +199,7 @@ def run(args):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--server',type=Path,required=True)
-    p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path)
+    p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path);p.add_argument('--tasks',action='store_true')
     args=p.parse_args()
     if args.desktop and not (args.agent and args.core):p.error('--desktop requires --agent and --core')
     run(args)

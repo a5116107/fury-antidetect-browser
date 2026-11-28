@@ -1854,7 +1854,7 @@ pub async fn launch(
         return Ok(serde_json::json!({ "launched": true, "pid": out.get("pid") }));
     }
 
-    let (grant, out) = take_and_launch(&state, &profile_id, force, diagnostics.unwrap_or(false)).await?;
+    let (grant, out) = take_and_launch(&state, &profile_id, force, diagnostics.unwrap_or(false), None).await?;
 
     Ok(serde_json::json!({
         "launched": true,
@@ -1872,6 +1872,7 @@ async fn take_and_launch(
     profile_id: &str,
     force: bool,
     cdp: bool,
+    task: Option<(&str,&str)>,
 ) -> R<(LockGrant, serde_json::Value)> {
     // A profile on a machine a colleague captured: the persona has to be
     // here before the agent looks it up by id.
@@ -1912,7 +1913,7 @@ async fn take_and_launch(
             "The team has closed automation over the debugging port for this profile, and warming works through it.",
         ))
     } else {
-        launch_from_spec(state, &grant, cdp).await
+        launch_from_spec(state, &grant, cdp, task).await
     };
     if launched.is_err() {
         let _: R<serde_json::Value> = state
@@ -1930,7 +1931,7 @@ async fn take_and_launch(
 
 
 /// Turn a launch spec into a running browser.
-async fn launch_from_spec(state: &AppState, grant: &LockGrant, cdp: bool) -> R<serde_json::Value> {
+async fn launch_from_spec(state: &AppState, grant: &LockGrant, cdp: bool, task: Option<(&str,&str)>) -> R<serde_json::Value> {
     let spec = &grant.spec;
 
     let org_key = state
@@ -2039,6 +2040,8 @@ async fn launch_from_spec(state: &AppState, grant: &LockGrant, cdp: bool) -> R<s
             "profile": profile,
             "server": { "url": server, "token": token },
             "lock_token": grant.lock_token,
+            "task_id":task.map(|t|t.0),
+            "task_run":task.map(|t|t.1),
             "profile_key": hex(&profile_key),
             "cookie_key": hex(&cookie_key),
             "key_generation": spec.key_generation,
@@ -4365,77 +4368,6 @@ pub async fn mirror_action(action:String,params:serde_json::Value) -> R<serde_js
 
 // ---- warming -----------------------------------------------------------------
 
-#[derive(Deserialize)]
-pub struct WarmTarget {
-    id: String,
-    origin: Option<String>,
-}
-
-/// Warm profiles. A local one the agent opens itself. A team one is opened
-/// here first, the way the Open button opens it -- lock, bundle, keys -- with
-/// the debugging port on; the agent then finds it running and drives it, and
-/// closing it afterwards goes through the agent's stop, which pushes the
-/// bundle and gives the lock back.
-#[tauri::command]
-pub async fn warm_start(
-    state: State<'_, AppState>,
-    profiles: Vec<WarmTarget>,
-    plan: serde_json::Value,
-) -> R<serde_json::Value> {
-    let open_here: Vec<String> = crate::agent::call::<serde_json::Value>("status", serde_json::json!({}))
-        .await
-        .ok()
-        .and_then(|s| s.get("running").cloned())
-        .and_then(|r| serde_json::from_value(r).ok())
-        .unwrap_or_default();
-    let mut ids = Vec::new();
-    let mut names = serde_json::Map::new();
-    let mut refused = Vec::new();
-    for p in profiles {
-        // Open here already: the agent warms it if it has the port, and
-        // refuses it by name if not. Taking the lock again would be refused
-        // as this machine's own.
-        if local_for(&state, p.origin.as_deref()) || open_here.contains(&p.id) {
-            ids.push(p.id);
-            continue;
-        }
-        match take_and_launch(&state, &p.id, false, true).await {
-            Ok((grant, _)) => {
-                // The agent's store has no record of a team profile; without
-                // this its progress line would read as an id.
-                names.insert(p.id.clone(), grant.spec.name.clone().into());
-                ids.push(p.id);
-            }
-            Err(e) => refused.push(serde_json::json!({ "id": p.id, "reason": e.message, "code": e.code })),
-        }
-    }
-    let mut out: serde_json::Value = crate::agent::call(
-        "warm.start",
-        serde_json::json!({ "profile_ids": ids, "plan": plan, "names": names }),
-    )
-    .await?;
-    if let Some(list) = out.get_mut("refused").and_then(|v| v.as_array_mut()) {
-        list.extend(refused);
-    }
-    Ok(out)
-}
-#[tauri::command]
-pub async fn warm_status() -> R<serde_json::Value> {
-    Ok(crate::agent::call("warm.status", serde_json::json!({})).await?)
-}
-#[tauri::command]
-pub async fn warm_stop(id: String) -> R<serde_json::Value> {
-    Ok(crate::agent::call("warm.stop", serde_json::json!({ "id": id })).await?)
-}
-#[tauri::command]
-pub async fn warm_clear() -> R<serde_json::Value> {
-    Ok(crate::agent::call("warm.clear", serde_json::json!({})).await?)
-}
-#[tauri::command]
-pub async fn warm_defaults() -> R<serde_json::Value> {
-    Ok(crate::agent::call("warm.defaults", serde_json::json!({})).await?)
-}
-
 // ---- bookmark sets (agent/src/bookmarks.rs) ---------------------------------
 //
 // Kept by the agent on this machine and written into a profile's bookmarks bar
@@ -4458,36 +4390,86 @@ pub async fn bookmarks_delete(id: String) -> R<serde_json::Value> {
 //
 // The agent keeps the plans and starts local sessions itself. A team session
 // it cannot open -- the lock, the bundle and the keys are here -- so the window
-// asks for due ones (`farm_due`), claims each and starts it through
-// `warm_start` above with the plan the claim returns.
+// requests due runs and dispatches them through the persisted claim boundary.
 
 #[tauri::command]
-pub async fn farm_list() -> R<serde_json::Value> {
-    Ok(crate::agent::call("farm.list", serde_json::json!({})).await?)
+pub async fn farm_list(state:State<'_,AppState>) -> R<serde_json::Value> {
+    task_list(&state).await
 }
 #[tauri::command]
-pub async fn farm_create(spec: serde_json::Value, targets: serde_json::Value) -> R<serde_json::Value> {
+pub async fn farm_reload()->R<serde_json::Value>{Ok(crate::agent::call("farm.reload",serde_json::json!({})).await?)}
+async fn task_list(state:&AppState)->R<serde_json::Value>{
+    let mut value:serde_json::Value=crate::agent::call("farm.list",serde_json::json!({})).await?;
+    let server=state.server_url().ok();
+    let has_team=value["farms"].as_array().into_iter().flatten().any(|f|f["targets"].as_array().into_iter().flatten().any(|t|t["origin"]!="local"&&t["server"].as_str()==server.as_deref()&&server.is_some()));
+    let access:std::collections::HashMap<String,bool>=if has_team {
+        let rows:R<Vec<serde_json::Value>>=state.call(reqwest::Method::GET,"/v1/profiles",Body::None,true).await;
+        if rows.is_err() && value["error"].is_null(){value["error"]=serde_json::json!("task.teamUnavailable");}
+        rows.unwrap_or_default().iter().filter_map(|p|p["id"].as_str().map(|id|(id.to_owned(),["launch","export_cookies"].iter().all(|permission|p["permissions"].as_array().is_some_and(|perms|perms.iter().any(|v|v==permission)))))).collect()
+    }else{Default::default()};
+    let visible=value["farms"].as_array().into_iter().flatten().filter(|f|f["targets"].as_array().into_iter().flatten().all(|t|
+        t["origin"]=="local" || (server.is_some()&&t["server"].as_str()==server.as_deref()&&t["id"].as_str().is_some_and(|id|access.contains_key(id)))))
+        .map(|f|{let mut f=f.clone();f["can_control"]=serde_json::json!(f["targets"].as_array().into_iter().flatten().all(|t|t["origin"]=="local"||t["id"].as_str().is_some_and(|id|access.get(id)==Some(&true))));f}).collect();
+    value["farms"]=serde_json::Value::Array(visible);Ok(value)
+}
+async fn task_access(state:&AppState,id:&str)->R<()> {
+    if task_list(state).await?["farms"].as_array().is_some_and(|fs|fs.iter().any(|f|f["id"]==id&&f["can_control"]==true)){Ok(())}
+    else{Err(ApiErr::coded("task.denied","task.denied"))}
+}
+#[tauri::command]
+pub async fn farm_create(state:State<'_,AppState>,spec: serde_json::Value, mut targets: serde_json::Value) -> R<serde_json::Value> {
+    if !targets.as_array().is_some_and(|list|!list.is_empty()&&list.len()<=100){return Err(ApiErr::coded("task.invalid","task.invalid"));}
+    if let Some(list)=targets.as_array_mut(){for t in list{if t["origin"]!="local"{
+        let id=t["id"].as_str().ok_or_else(||ApiErr::coded("task.invalid","task.invalid"))?;
+        let access:serde_json::Value=state.call(reqwest::Method::GET,&format!("/v1/profiles/{id}/health-access"),Body::None,true).await?;
+        if access["diagnose"]!=true{return Err(ApiErr::coded("task.denied","task.denied"));}
+        t["server"]=serde_json::json!(state.server_url()?);
+    }}}
     Ok(crate::agent::call("farm.create", serde_json::json!({ "spec": spec, "targets": targets })).await?)
 }
 #[tauri::command]
-pub async fn farm_delete(id: String) -> R<serde_json::Value> {
+pub async fn farm_delete(state:State<'_,AppState>,id: String) -> R<serde_json::Value> {
+    task_access(&state,&id).await?;
     Ok(crate::agent::call("farm.delete", serde_json::json!({ "id": id })).await?)
 }
 #[tauri::command]
-pub async fn farm_pause(id: String, paused: bool) -> R<serde_json::Value> {
+pub async fn farm_pause(state:State<'_,AppState>,id: String, paused: bool) -> R<serde_json::Value> {
+    task_access(&state,&id).await?;
     Ok(crate::agent::call("farm.pause", serde_json::json!({ "id": id, "paused": paused })).await?)
 }
 #[tauri::command]
-pub async fn farm_due() -> R<serde_json::Value> {
-    Ok(crate::agent::call("farm.due", serde_json::json!({})).await?)
+pub async fn farm_due(state:State<'_,AppState>) -> R<serde_json::Value> {
+    let list=task_list(&state).await?;
+    let mut due:Vec<serde_json::Value>=crate::agent::call("farm.due",serde_json::json!({})).await?;
+    due.retain(|d|list["farms"].as_array().is_some_and(|fs|fs.iter().any(|f|f["id"]==d["farm_id"])));
+    Ok(serde_json::json!(due))
 }
 #[tauri::command]
-pub async fn farm_claim(farm_id: String, profile_id: String) -> R<serde_json::Value> {
-    Ok(crate::agent::call("farm.claim", serde_json::json!({ "farm_id": farm_id, "profile_id": profile_id })).await?)
+pub async fn farm_dispatch(state:State<'_,AppState>,farm_id:String,profile_id:String)->R<serde_json::Value>{
+    task_access(&state,&farm_id).await?;
+    let work:serde_json::Value=crate::agent::call("farm.claim",serde_json::json!({"farm_id":farm_id,"profile_id":profile_id})).await?;
+    let run=work["plan"]["run_id"].as_str().ok_or_else(||ApiErr::coded("task.changed","task.changed"))?;
+    let list:serde_json::Value=crate::agent::call("farm.list",serde_json::json!({})).await?;
+    let target=list["farms"].as_array().and_then(|fs|fs.iter().find(|f|f["id"]==farm_id)).and_then(|f|f["targets"].as_array()).and_then(|ts|ts.iter().find(|t|t["id"]==profile_id));
+    let mut launched=false;
+    let result=async {
+        let server=state.server_url()?;
+        if target.and_then(|t|t["server"].as_str())!=Some(server.as_str()){return Err(ApiErr::coded("task.serverChanged","task.serverChanged"));}
+        take_and_launch(&state,&profile_id,false,true,Some((&farm_id,run))).await?;
+        launched=true;
+        Ok(crate::agent::call::<serde_json::Value>("farm.execute",serde_json::json!({"farm_id":farm_id,"profile_id":profile_id,"run_id":run})).await?)
+    }.await;
+    if let Err(e)=&result {
+        if launched {let _=stop(state.clone(),profile_id.clone(),Some("team".into())).await;}
+        let _:Result<serde_json::Value,_>=crate::agent::call("farm.fail",serde_json::json!({"farm_id":farm_id,"profile_id":profile_id,"run_id":run,"error":e.code.as_deref().filter(|s|*s=="task.serverChanged").unwrap_or("task.launch")})).await;
+    }
+    result
 }
 #[tauri::command]
-pub async fn farm_fail(farm_id: String, profile_id: String, error: String) -> R<serde_json::Value> {
-    Ok(crate::agent::call("farm.fail", serde_json::json!({ "farm_id": farm_id, "profile_id": profile_id, "error": error })).await?)
+pub async fn farm_action(state:State<'_,AppState>,action:String,id:String,run_ids:Option<Vec<String>>,ack:Option<bool>)->R<serde_json::Value>{
+    if !matches!(action.as_str(),"cancel"|"retry"|"acknowledge"){return Err(ApiErr::coded("task.invalid","task.invalid"));}
+    task_access(&state,&id).await?;
+    Ok(crate::agent::call(&format!("farm.{action}"),serde_json::json!({"id":id,"run_ids":run_ids,"ack":ack.unwrap_or(false)})).await?)
 }
 #[tauri::command]
 pub async fn farm_stage_applied(farm_id: String, profile_id: String) -> R<serde_json::Value> {

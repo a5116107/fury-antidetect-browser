@@ -35,14 +35,25 @@ impl Drop for TempDir {
         // SQLite closes its worker-owned Windows handle just after the pool's
         // close notification. A single remove can lose that short race and
         // leave an otherwise completed test database behind.
-        for attempt in 0..12 {
+        for attempt in 0..80 {
             match std::fs::remove_dir_all(&self.0) {
                 Ok(()) => return,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-                Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33 | 145)) && attempt < 11 => {
+                Err(e)
+                    if cfg!(windows)
+                        && matches!(e.raw_os_error(), Some(5 | 32 | 33 | 145))
+                        && attempt < 79 =>
+                {
                     std::thread::sleep(std::time::Duration::from_millis(25));
                 }
-                Err(_) => return,
+                Err(e) => {
+                    eprintln!(
+                        "Task-owned scratch retained after bounded cleanup: {} ({})",
+                        self.0.display(),
+                        e.kind()
+                    );
+                    return;
+                }
             }
         }
     }
@@ -61,6 +72,37 @@ mod tests {
         });
         drop(temp);
         release.join().unwrap();
-        assert!(!path.exists(), "Scratch must not survive the owned consumer's exit");
+        assert!(
+            !path.exists(),
+            "Scratch must not survive the owned consumer's exit"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn native_exclusive_handle_is_released_before_owned_scratch_cleanup_finishes() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let temp = super::TempDir::new("cleanup-lifecycle");
+        let path = temp.0.clone();
+        let file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .share_mode(0)
+            .open(path.join("fixture.db"))
+            .unwrap();
+        let worker = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            drop(file);
+        });
+        drop(temp);
+        worker.join().unwrap();
+        let reclaimed = !path.exists();
+        if !reclaimed {
+            std::fs::remove_dir_all(&path).unwrap();
+        }
+        assert!(
+            reclaimed,
+            "The bounded producer must wait for its actual exclusive Windows handle"
+        );
     }
 }

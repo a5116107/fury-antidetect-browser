@@ -1,45 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-//! Farming: warming a set of profiles a little every day, for a number of days.
-//!
-//! One warm-up (warm.rs) fills a jar in twenty minutes, and a jar filled in
-//! twenty minutes looks like it: every cookie the same age, every site visited
-//! in one sitting, nothing from yesterday. A person's browser has a history
-//! with days in it. Asked for by a tester (31.10.2026): "a schedule — how many
-//! days to farm, how many sites to open each day".
-//!
-//! A plan here is: these profiles, these sites, so many days, so many sites a
-//! day (a range), between these hours. Each profile gets its own day: a number
-//! of sites drawn from the range, taken from the list in a fresh random order,
-//! split into one to three sessions at random times inside the hours. Each
-//! session is an ordinary warm-up that closes the browser when done.
-//!
-//! The hours are the PROFILE's hours, in its own timezone (or its proxy's, as
-//! the shell resolved it when the plan was made), and this machine's only when
-//! it has none. A Berlin account that reads the news at 3 a.m. Berlin time
-//! because its operator lives in Novosibirsk is the odd one out.
-//!
-//! What it does not do, and why:
-//!
-//! - Catch up. A day the machine slept through is not a day; the plan moves on
-//!   by one. Doing yesterday's sites at 9 a.m. today is the same jar with a
-//!   stranger history.
-//! - Take a profile somebody is using. An open profile is the operator's; its
-//!   session waits half an hour and tries again, and gives up when the hours
-//!   run out.
-//! - Open a team profile itself. That takes the server's lock, the bundle and
-//!   the organisation key, which live in the shell. A team session that is due
-//!   waits for the shell to claim it (`farm.due` / `farm.claim`), so team
-//!   profiles farm only while Fury is open. A local one farms whenever the
-//!   agent runs, window or none.
-//! - Run more than `at_once` browsers for one plan. Twenty Chromes started at
-//!   ten o'clock is a frozen laptop, and twenty profiles all active in the same
-//!   minute is a pattern of its own.
-//!
-//! State is one JSON file beside the database, rewritten when it changes. A run
-//! that was in flight when the agent stopped did not report and never will;
-//! loading marks it failed rather than leaving it to hold a slot.
+//! One durable scheduler for task-center runs and existing daily warm-up plans.
+//! Claims are persisted before dispatch; restart never replays in-flight effects.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
@@ -72,6 +35,8 @@ pub struct Target {
     /// IANA name the profile's clock follows; none means this machine's.
     #[serde(default)]
     pub timezone: Option<String>,
+    #[serde(default)]
+    pub server: Option<String>,
 }
 
 fn local() -> String {
@@ -87,6 +52,16 @@ impl Target {
 /// What the operator asked for.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Spec {
+    #[serde(default)]
+    pub request_id: Option<String>,
+    #[serde(default)]
+    pub action: Action,
+    /// None keeps the existing profile-timezone daily schedule.
+    #[serde(default)]
+    pub once_at_ms: Option<u64>,
+    #[serde(default = "yes")]
+    pub close_after: bool,
+
     #[serde(default)]
     pub name: String,
     pub urls: Vec<String>,
@@ -109,6 +84,27 @@ pub struct Spec {
     pub set_stage: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    #[default]
+    Warm,
+    Health,
+}
+fn yes() -> bool {
+    true
+}
+fn run_id() -> String {
+    uuid::Uuid::now_v7().to_string()
+}
+fn err(code: &'static str) -> anyhow::Error {
+    crate::ipc::Coded {
+        code,
+        message: code.into(),
+    }
+    .into()
+}
+
 fn default_hours() -> (u32, u32) {
     (10, 22)
 }
@@ -121,7 +117,14 @@ fn default_at_once() -> u32 {
 
 impl Spec {
     pub fn check(&self) -> anyhow::Result<()> {
-        if self.urls.iter().all(|u| u.trim().is_empty()) {
+        if self
+            .request_id
+            .as_ref()
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_err())
+        {
+            return Err(err("task.invalid"));
+        }
+        if self.action == Action::Warm && self.urls.iter().all(|u| u.trim().is_empty()) {
             anyhow::bail!("nothing to visit: the list is empty");
         }
         if !(1..=MAX_DAYS).contains(&self.days) {
@@ -129,7 +132,9 @@ impl Spec {
         }
         let (lo, hi) = self.sites_per_day;
         if lo < 1 || hi < lo || hi > MAX_SITES_PER_DAY {
-            anyhow::bail!("sites a day: from 1 to {MAX_SITES_PER_DAY}, the first no more than the second");
+            anyhow::bail!(
+                "sites a day: from 1 to {MAX_SITES_PER_DAY}, the first no more than the second"
+            );
         }
         let (from, to) = self.hours;
         if to > 24 || from >= to {
@@ -138,8 +143,25 @@ impl Spec {
         if !(1..=MAX_AT_ONCE).contains(&self.at_once) {
             anyhow::bail!("at once: from 1 to {MAX_AT_ONCE}");
         }
+        if self.name.len() > 160
+            || self.name.chars().any(char::is_control)
+            || self.urls.len() > 100
+            || self.once_at_ms.is_some_and(|n| n > 32_503_680_000_000)
+        {
+            return Err(err("task.invalid"));
+        }
+        for raw in &self.urls {
+            let url = if raw.contains("://") {
+                raw.trim().to_string()
+            } else {
+                format!("https://{}", raw.trim())
+            };
+            if raw.len() > 2048 || fury_shared::proxy_list::validate_http_url(&url).is_err() {
+                return Err(err("task.url"));
+            }
+        }
         let (dlo, dhi) = self.dwell_seconds;
-        if dlo < 1 || dhi < dlo {
+        if dlo < 1 || dhi < dlo || dhi > 900 {
             anyhow::bail!("time per page: the first no more than the second");
         }
         Ok(())
@@ -150,13 +172,30 @@ impl Spec {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Outcome {
-    Done { sites: usize, cookies: usize },
-    Failed { error: String },
-    Skipped { why: String },
+    Done {
+        sites: usize,
+        cookies: usize,
+    },
+    Failed {
+        error: String,
+    },
+    Skipped {
+        why: String,
+    },
+    Partial {
+        sites: usize,
+        cookies: usize,
+        code: String,
+    },
+    Cancelled,
+    Interrupted,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
+    #[serde(default = "run_id")]
+    pub run_id: String,
+
     pub at_ms: u64,
     pub urls: Vec<String>,
     #[serde(default)]
@@ -203,6 +242,15 @@ pub struct Track {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Farm {
+    #[serde(default)]
+    pub cancelled: bool,
+    #[serde(default)]
+    pub review_required: bool,
+    #[serde(default)]
+    pub revision: u64,
+    #[serde(default)]
+    pub history: Vec<Run>,
+
     pub id: String,
     pub created_ms: u64,
     pub spec: Spec,
@@ -215,13 +263,33 @@ pub struct Farm {
 
 impl Farm {
     fn in_flight(&self) -> usize {
-        self.tracks.values().flat_map(|t| &t.sessions).filter(|s| s.in_flight()).count()
+        self.tracks
+            .values()
+            .flat_map(|t| &t.sessions)
+            .filter(|s| s.in_flight())
+            .count()
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Run {
+    pub id: String,
+    pub profile_id: String,
+    pub planned_ms: u64,
+    pub started_ms: u64,
+    pub finished_ms: Option<u64>,
+    pub state: String,
+    pub phase: String,
+    pub done: usize,
+    pub total: usize,
+    pub code: Option<String>,
+}
+
 /// A local session the agent is to start now.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Start {
+    pub action: Action,
+
     pub profile_id: String,
     pub name: String,
     pub plan: warm::Plan,
@@ -240,245 +308,743 @@ pub struct Farms {
     path: PathBuf,
     pub list: Vec<Farm>,
     written: String,
+    pub error: Option<String>,
+    invalid_file: bool,
+    lease: Option<std::fs::File>,
 }
 
 impl Farms {
-    /// Read the file, and fail every run that was in flight: it was in the
-    /// agent that is no longer running.
+    pub fn reload_after_error(&mut self) -> anyhow::Result<()> {
+        if self.error.is_none() {
+            return Ok(());
+        }
+        if self.list.iter().any(|f| f.in_flight() > 0) {
+            return Err(err("task.running"));
+        }
+        let path = self.path.clone();
+        drop(self.lease.take());
+        *self = Self::load(path);
+        if self.error.is_some() {
+            return Err(err("task.storage"));
+        }
+        Ok(())
+    }
     pub fn load(path: PathBuf) -> Self {
-        let raw = std::fs::read_to_string(&path).unwrap_or_default();
-        let mut list: Vec<Farm> = serde_json::from_str(&raw).unwrap_or_default();
-        for farm in &mut list {
-            for track in farm.tracks.values_mut() {
+        // A duplicate daemon must not mark the live owner's claims interrupted
+        // before it discovers the IPC address is already in use.
+        let lease = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path.with_extension("lock"))
+            .ok()
+            .filter(|file| file.try_lock().is_ok());
+        if lease.is_none() {
+            return Self {
+                path,
+                list: Vec::new(),
+                written: "[]".into(),
+                error: Some("task.storage".into()),
+                invalid_file: true,
+                lease: None,
+            };
+        }
+        let read = std::fs::read_to_string(&path);
+        let (raw, invalid) = match read {
+            Ok(raw) => (raw, false),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => ("[]".into(), false),
+            Err(_) => ("[]".into(), true),
+        };
+        let parsed = if raw.len() <= 8 * 1024 * 1024 {
+            serde_json::from_str::<Vec<Farm>>(&raw)
+                .ok()
+                .filter(|tasks| {
+                    tasks.len() <= 100
+                        && tasks.iter().all(|f| {
+                            f.spec.check().is_ok()
+                                && !f.targets.is_empty()
+                                && f.targets.len() <= 100
+                                && f.history.len() <= 100
+                                && f.tracks.len() <= 100
+                                && f.targets.iter().all(|t| {
+                                    !t.id.is_empty()
+                                        && t.id.len() <= 256
+                                        && t.name.len() <= 256
+                                        && !t.id.chars().any(char::is_control)
+                                })
+                                && f.tracks.values().all(|tr| tr.sessions.len() <= 100)
+                        })
+                })
+        } else {
+            None
+        };
+        let invalid = invalid || parsed.is_none();
+        let mut me = Self {
+            path,
+            list: parsed.unwrap_or_default(),
+            written: raw,
+            error: invalid.then(|| "task.storage".into()),
+            invalid_file: invalid,
+            lease,
+        };
+        if invalid {
+            return me;
+        }
+        for farm in &mut me.list {
+            let mut interrupted = false;
+            for (pid, track) in &mut farm.tracks {
                 for s in track.sessions.iter_mut().filter(|s| s.in_flight()) {
-                    s.ended = Some(Outcome::Failed { error: "Fury stopped during the session".into() });
+                    s.ended = Some(Outcome::Interrupted);
+                    if let Some(run) = farm.history.iter_mut().find(|run| run.id == s.run_id) {
+                        run.state = "interrupted".into();
+                        run.phase = "review".into();
+                        run.finished_ms = Some(ms(Utc::now()));
+                        run.code = Some("task.interrupted".into());
+                    } else {
+                        farm.history.push(Run {
+                            id: s.run_id.clone(),
+                            profile_id: pid.clone(),
+                            planned_ms: s.at_ms,
+                            started_ms: s.started_ms.unwrap_or(s.at_ms),
+                            finished_ms: Some(ms(Utc::now())),
+                            state: "interrupted".into(),
+                            phase: "review".into(),
+                            done: 0,
+                            total: s.urls.len(),
+                            code: Some("task.interrupted".into()),
+                        });
+                    }
+                    interrupted = true;
                 }
             }
+            if interrupted {
+                farm.paused = true;
+                farm.review_required = true;
+                farm.revision += 1;
+            }
         }
-        let mut me = Self { path, list, written: raw };
-        me.save();
+        let _ = me.save();
         me
     }
 
-    /// Write if anything changed. Beside and renamed over, like templates.
-    pub fn save(&mut self) {
-        let Ok(body) = serde_json::to_string_pretty(&self.list) else { return };
+    /// A failed write rolls back memory too. No claim may escape before commit.
+    pub fn save(&mut self) -> anyhow::Result<()> {
+        if self.invalid_file {
+            return Err(err("task.storage"));
+        }
+        let body = serde_json::to_string_pretty(&self.list)?;
         if body == self.written {
-            return;
+            return Ok(());
         }
         let tmp = self.path.with_extension("json.tmp");
-        match std::fs::write(&tmp, &body).and_then(|_| std::fs::rename(&tmp, &self.path)) {
-            Ok(()) => self.written = body,
-            Err(e) => tracing::warn!(error = %e, "could not save the farming plans"),
+        let write = || -> std::io::Result<()> {
+            use std::io::Write;
+            let mut file = std::fs::File::create(&tmp)?;
+            file.write_all(body.as_bytes())?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&tmp, &self.path)
+        };
+        if body.len() > 8 * 1024 * 1024 || write().is_err() {
+            self.list = serde_json::from_str(&self.written).unwrap_or_default();
+            self.error = Some("task.storage".into());
+            let _ = std::fs::remove_file(&tmp);
+            return Err(err("task.storage"));
         }
+        self.written = body;
+        self.error = None;
+        Ok(())
     }
-
-    pub fn create(&mut self, spec: Spec, targets: Vec<Target>, now_ms: u64) -> anyhow::Result<String> {
+    pub fn create(
+        &mut self,
+        spec: Spec,
+        targets: Vec<Target>,
+        now_ms: u64,
+    ) -> anyhow::Result<String> {
         spec.check()?;
-        if targets.is_empty() {
-            anyhow::bail!("no profiles in the plan");
+        if self.invalid_file {
+            return Err(err("task.storage"));
         }
-        // One plan per profile: two plans warming the same account would be
-        // two schedules on one person.
-        for t in &targets {
-            if let Some(f) = self.list.iter().find(|f| !f.finished() && f.targets.iter().any(|x| x.id == t.id)) {
-                anyhow::bail!("{} is already in the plan \"{}\"", t.name, f.label());
+        if let Some(existing) = spec.request_id.as_ref().and_then(|id| {
+            self.list
+                .iter()
+                .find(|f| f.spec.request_id.as_ref() == Some(id))
+        }) {
+            if serde_json::to_value(&spec)? != serde_json::to_value(&existing.spec)?
+                || serde_json::to_value(&targets)? != serde_json::to_value(&existing.targets)?
+            {
+                return Err(err("task.changed"));
             }
+            return Ok(existing.id.clone());
         }
-        let id = uuid::Uuid::now_v7().to_string();
-        let spec = Spec { urls: spec.urls.iter().map(|u| u.trim().to_string()).filter(|u| !u.is_empty()).collect(), ..spec };
-        self.list.push(Farm { id: id.clone(), created_ms: now_ms, spec, targets, tracks: BTreeMap::new(), paused: false });
-        self.save();
+        let mut ids = HashSet::new();
+        if targets.is_empty()
+            || targets.len() > 100
+            || self.list.len() >= 100
+            || targets.iter().any(|t| {
+                t.id.is_empty()
+                    || t.id.len() > 256
+                    || t.id.chars().any(char::is_control)
+                    || t.name.len() > 256
+                    || !matches!(t.origin.as_str(), "local" | "team" | "shared")
+                    || !ids.insert(&t.id)
+            })
+        {
+            return Err(err("task.invalid"));
+        }
+        let id = run_id();
+        let spec = Spec {
+            urls: spec
+                .urls
+                .iter()
+                .map(|u| u.trim().to_string())
+                .filter(|u| !u.is_empty())
+                .collect(),
+            ..spec
+        };
+        // Different tasks may queue for a profile; the single dispatcher owns its exclusion.
+        self.list.push(Farm {
+            id: id.clone(),
+            created_ms: now_ms,
+            spec,
+            targets,
+            tracks: BTreeMap::new(),
+            paused: false,
+            cancelled: false,
+            review_required: false,
+            revision: 1,
+            history: Vec::new(),
+        });
+        self.save()?;
         Ok(id)
     }
-
-    pub fn delete(&mut self, id: &str) -> bool {
+    pub fn delete(&mut self, id: &str) -> anyhow::Result<bool> {
+        if self.list.iter().any(|f| f.id == id && f.in_flight() > 0) {
+            return Err(err("task.running"));
+        }
         let before = self.list.len();
         self.list.retain(|f| f.id != id);
-        self.save();
-        self.list.len() != before
+        self.save()?;
+        Ok(before != self.list.len())
     }
-
-    pub fn pause(&mut self, id: &str, paused: bool) -> bool {
-        let found = self.list.iter_mut().find(|f| f.id == id).map(|f| f.paused = paused).is_some();
-        self.save();
-        found
-    }
-
-    /// The run of a session ended. Called from the warm-up's completion.
-    pub fn report(&mut self, farm_id: &str, profile_id: &str, last: &warm::Progress) {
-        let Some(track) = self.track_mut(farm_id, profile_id) else { return };
-        let Some(s) = track.sessions.iter_mut().find(|s| s.in_flight()) else { return };
-        s.ended = Some(match (&last.error, last.done) {
-            (Some(e), 0) => Outcome::Failed { error: e.clone() },
-            (None, 0) if last.stopped => Outcome::Failed { error: "stopped".into() },
-            _ => Outcome::Done { sites: last.done, cookies: last.cookies_now },
-        });
-        track.sites += last.done as u64;
-        if last.cookies_now > 0 {
-            track.cookies = Some(last.cookies_now);
+    pub fn pause(&mut self, id: &str, paused: bool) -> anyhow::Result<bool> {
+        let f = self
+            .list
+            .iter_mut()
+            .find(|f| f.id == id)
+            .ok_or_else(|| err("task.missing"))?;
+        if f.cancelled || (!paused && f.review_required) {
+            return Err(err("task.review"));
         }
-        track.last_error = last.error.clone();
-        self.save();
+        f.paused = paused;
+        f.revision += 1;
+        self.save()?;
+        Ok(true)
     }
-
-    /// The shell could not start a session it claimed.
-    pub fn fail(&mut self, farm_id: &str, profile_id: &str, error: &str) {
-        let Some(track) = self.track_mut(farm_id, profile_id) else { return };
-        if let Some(s) = track.sessions.iter_mut().find(|s| s.in_flight()) {
-            s.ended = Some(Outcome::Failed { error: error.to_string() });
+    pub fn cancel(&mut self, id: &str) -> anyhow::Result<Vec<(String, String)>> {
+        let f = self
+            .list
+            .iter_mut()
+            .find(|f| f.id == id)
+            .ok_or_else(|| err("task.missing"))?;
+        f.cancelled = true;
+        f.paused = true;
+        f.revision += 1;
+        let mut active = Vec::new();
+        for (pid, tr) in &mut f.tracks {
+            for s in &mut tr.sessions {
+                if s.in_flight() {
+                    active.push((pid.clone(), s.run_id.clone()));
+                } else if s.waiting() {
+                    s.ended = Some(Outcome::Cancelled);
+                }
+            }
         }
-        track.last_error = Some(error.to_string());
-        self.save();
+        self.save()?;
+        Ok(active)
     }
-
-    pub fn stage_applied(&mut self, farm_id: &str, profile_id: &str) {
-        if let Some(track) = self.track_mut(farm_id, profile_id) {
-            track.stage_pending = None;
+    pub fn active(&self, id: &str, pid: &str, run: &str) -> bool {
+        self.list
+            .iter()
+            .find(|f| f.id == id && !f.cancelled && !f.review_required)
+            .and_then(|f| f.tracks.get(pid))
+            .is_some_and(|tr| tr.sessions.iter().any(|s| s.run_id == run && s.in_flight()))
+    }
+    pub fn finish(
+        &mut self,
+        id: &str,
+        pid: &str,
+        run: &str,
+        outcome: Outcome,
+        finished: u64,
+    ) -> anyhow::Result<bool> {
+        let f = self
+            .list
+            .iter_mut()
+            .find(|f| f.id == id)
+            .ok_or_else(|| err("task.missing"))?;
+        let Some(tr) = f.tracks.get_mut(pid) else {
+            return Ok(false);
+        };
+        let Some(s) = tr
+            .sessions
+            .iter_mut()
+            .find(|s| s.run_id == run && s.in_flight())
+        else {
+            return Ok(false);
+        };
+        let outcome = if f.cancelled && !matches!(outcome, Outcome::Failed { .. }) {
+            Outcome::Cancelled
+        } else {
+            outcome
+        };
+        if let Some(r) = f.history.iter_mut().find(|r| r.id == run) {
+            r.finished_ms = Some(finished);
+            r.phase = "finished".into();
+            match &outcome {
+                Outcome::Done { sites, cookies } => {
+                    r.state = "done".into();
+                    r.done = *sites;
+                    tr.sites += *sites as u64;
+                    tr.cookies = Some(*cookies);
+                }
+                Outcome::Partial {
+                    sites,
+                    cookies,
+                    code,
+                } => {
+                    r.state = "partial".into();
+                    r.done = *sites;
+                    r.code = Some(code.clone());
+                    tr.sites += *sites as u64;
+                    tr.cookies = Some(*cookies);
+                }
+                Outcome::Failed { error } => {
+                    r.state = "failed".into();
+                    r.code = Some(error.clone());
+                }
+                Outcome::Cancelled => r.state = "cancelled".into(),
+                Outcome::Interrupted => {
+                    r.state = "interrupted".into();
+                    f.paused = true;
+                    f.review_required = true;
+                }
+                Outcome::Skipped { why } => {
+                    r.state = "skipped".into();
+                    r.code = Some(why.clone());
+                }
+            }
+            tr.last_error = r.code.clone();
         }
-        self.save();
+        s.ended = Some(outcome);
+        f.revision += 1;
+        self.save()?;
+        Ok(true)
     }
-
-    fn track_mut(&mut self, farm_id: &str, profile_id: &str) -> Option<&mut Track> {
-        self.list.iter_mut().find(|f| f.id == farm_id)?.tracks.get_mut(profile_id)
+    pub fn work(&self, id: &str, pid: &str, run: &str) -> anyhow::Result<Start> {
+        if !self.active(id, pid, run) {
+            return Err(err("task.changed"));
+        }
+        let f = self.list.iter().find(|f| f.id == id).unwrap();
+        let s = f.tracks[pid]
+            .sessions
+            .iter()
+            .find(|s| s.run_id == run)
+            .unwrap();
+        Ok(Start {
+            action: f.spec.action,
+            profile_id: pid.into(),
+            name: f.targets.iter().find(|t| t.id == pid).unwrap().name.clone(),
+            plan: session_plan(&f.spec, id, run, &s.urls),
+        })
     }
-
-    /// Team sessions that are due and that their plan has room for.
+    pub fn begin(&mut self, id: &str, pid: &str, run: &str) -> anyhow::Result<bool> {
+        if !self.active(id, pid, run) {
+            return Ok(false);
+        }
+        let r = self
+            .list
+            .iter_mut()
+            .find(|f| f.id == id)
+            .and_then(|f| f.history.iter_mut().find(|r| r.id == run))
+            .unwrap();
+        if r.phase != "claimed" {
+            return Ok(false);
+        }
+        r.phase = "launch".into();
+        self.save()?;
+        Ok(true)
+    }
+    pub fn phase(&mut self, id: &str, run: &str, phase: &str) -> anyhow::Result<()> {
+        if let Some(r) = self.list.iter_mut().find(|f| f.id == id).and_then(|f| {
+            f.history
+                .iter_mut()
+                .find(|r| r.id == run && r.state == "running")
+        }) {
+            r.phase = phase.into();
+        }
+        self.save()
+    }
+    pub fn report(
+        &mut self,
+        id: &str,
+        pid: &str,
+        run: &str,
+        last: &warm::Progress,
+        cleanup_ok: bool,
+    ) -> anyhow::Result<bool> {
+        let outcome = if !cleanup_ok {
+            Outcome::Failed {
+                error: "task.cleanup".into(),
+            }
+        } else if last.stopped {
+            Outcome::Cancelled
+        } else if last.done == last.total && last.error.is_none() {
+            Outcome::Done {
+                sites: last.done,
+                cookies: last.cookies_now,
+            }
+        } else if last.done > 0 {
+            Outcome::Partial {
+                sites: last.done,
+                cookies: last.cookies_now,
+                code: "task.execute".into(),
+            }
+        } else {
+            Outcome::Failed {
+                error: "task.execute".into(),
+            }
+        };
+        self.finish(id, pid, run, outcome, ms(Utc::now()))
+    }
+    pub fn fail(&mut self, id: &str, pid: &str, run: &str, code: &str) -> anyhow::Result<bool> {
+        self.finish(
+            id,
+            pid,
+            run,
+            Outcome::Failed { error: code.into() },
+            ms(Utc::now()),
+        )
+    }
+    pub fn stage_applied(&mut self, id: &str, pid: &str) -> anyhow::Result<()> {
+        if let Some(tr) = self
+            .list
+            .iter_mut()
+            .find(|f| f.id == id)
+            .and_then(|f| f.tracks.get_mut(pid))
+        {
+            tr.stage_pending = None;
+        }
+        self.save()
+    }
+    /// Explicit recovery applies only to the selected terminal run identities.
+    pub fn retry(&mut self, id: &str, runs: &[String], ack: bool, now: u64) -> anyhow::Result<()> {
+        if !ack || runs.is_empty() || runs.len() > 100 {
+            return Err(err("task.review"));
+        }
+        let f = self
+            .list
+            .iter_mut()
+            .find(|f| f.id == id)
+            .ok_or_else(|| err("task.missing"))?;
+        if f.in_flight() > 0 {
+            return Err(err("task.running"));
+        }
+        let mut profiles = HashSet::new();
+        for rid in runs {
+            let run = f
+                .history
+                .iter()
+                .find(|r| {
+                    r.id == *rid
+                        && matches!(
+                            r.state.as_str(),
+                            "failed" | "partial" | "interrupted" | "cancelled"
+                        )
+                })
+                .ok_or_else(|| err("task.changed"))?;
+            let tr = &f.tracks[&run.profile_id];
+            if !tr
+                .sessions
+                .iter()
+                .any(|s| s.run_id == *rid && s.ended.is_some())
+                || !profiles.insert(run.profile_id.clone())
+            {
+                return Err(err("task.changed"));
+            }
+        }
+        for pid in profiles {
+            let tr = f.tracks.get_mut(&pid).unwrap();
+            for s in &mut tr.sessions {
+                if runs.contains(&s.run_id) {
+                    s.run_id = run_id();
+                    s.started_ms = None;
+                    s.ended = None;
+                    s.at_ms = now;
+                }
+            }
+            tr.days_done = tr.days_done.min(f.spec.days - 1);
+            tr.window_end_ms = now + 24 * 60 * 60 * 1000;
+        }
+        f.cancelled = false;
+        f.review_required = false;
+        f.paused = false;
+        f.revision += 1;
+        self.save()
+    }
+    pub fn acknowledge(&mut self, id: &str) -> anyhow::Result<()> {
+        let f = self
+            .list
+            .iter_mut()
+            .find(|f| f.id == id)
+            .ok_or_else(|| err("task.missing"))?;
+        if f.in_flight() > 0 {
+            return Err(err("task.running"));
+        }
+        f.review_required = false;
+        f.revision += 1;
+        self.save()
+    }
+    fn occupied(&self) -> HashSet<String> {
+        self.list
+            .iter()
+            .flat_map(|f| f.tracks.iter())
+            .filter(|(_, tr)| tr.sessions.iter().any(Session::in_flight))
+            .map(|(pid, _)| pid.clone())
+            .collect()
+    }
     pub fn due(&self, now: DateTime<Utc>, open: &HashSet<String>) -> Vec<Due> {
-        let now_ms = ms(now);
+        if self.error.is_some() {
+            return Vec::new();
+        }
+        let mut occupied = self.occupied();
+        let mut room = 6usize.saturating_sub(occupied.len());
         let mut out = Vec::new();
-        for farm in self.list.iter().filter(|f| !f.paused) {
-            let mut room = (farm.spec.at_once as usize).saturating_sub(farm.in_flight());
-            for t in farm.targets.iter().filter(|t| !t.is_local()) {
-                if room == 0 {
+        for f in self
+            .list
+            .iter()
+            .filter(|f| !f.paused && !f.cancelled && !f.review_required)
+        {
+            let mut slots = (f.spec.at_once as usize).saturating_sub(f.in_flight());
+            for t in f.targets.iter().filter(|t| !t.is_local()) {
+                if slots == 0 || room == 0 {
                     break;
                 }
-                let Some(track) = farm.tracks.get(&t.id) else { continue };
-                let due = track.sessions.iter().find(|s| s.waiting()).is_some_and(|s| s.at_ms <= now_ms);
-                if due && !open.contains(&t.id) && !track.sessions.iter().any(|s| s.in_flight()) {
-                    out.push(Due { farm_id: farm.id.clone(), profile_id: t.id.clone(), name: t.name.clone(), origin: t.origin.clone() });
+                if f.tracks.get(&t.id).is_some_and(|tr| {
+                    tr.sessions
+                        .iter()
+                        .any(|s| s.waiting() && s.at_ms <= ms(now))
+                }) && !open.contains(&t.id)
+                    && occupied.insert(t.id.clone())
+                {
+                    out.push(Due {
+                        farm_id: f.id.clone(),
+                        profile_id: t.id.clone(),
+                        name: t.name.clone(),
+                        origin: t.origin.clone(),
+                    });
+                    slots -= 1;
                     room -= 1;
                 }
             }
         }
         out
     }
-
-    /// The shell takes a due team session: it is marked started and its plan
-    /// handed over. Refused if it is no longer due, so two windows cannot both
-    /// start it.
-    pub fn claim(&mut self, farm_id: &str, profile_id: &str, now: DateTime<Utc>, open: &HashSet<String>) -> anyhow::Result<warm::Plan> {
-        if !self.due(now, open).iter().any(|d| d.farm_id == farm_id && d.profile_id == profile_id) {
-            anyhow::bail!("that session is not due");
-        }
-        let farm = self.list.iter_mut().find(|f| f.id == farm_id).expect("due found it");
-        let spec = farm.spec.clone();
-        let track = farm.tracks.get_mut(profile_id).expect("due found it");
-        let s = track.sessions.iter_mut().find(|s| s.waiting()).expect("due found it");
-        s.started_ms = Some(ms(now));
-        let plan = session_plan(&spec, farm_id, &s.urls);
-        self.save();
-        Ok(plan)
-    }
-
-    /// One pass over every plan: close days that are over, plan the next,
-    /// move sessions that are due. Returns the local sessions to start now.
-    pub fn step(&mut self, now: DateTime<Utc>, open: &HashSet<String>, rng: &mut impl Rng) -> Vec<Start> {
-        let now_ms = ms(now);
-        let mut starts = Vec::new();
-        for farm in self.list.iter_mut().filter(|f| !f.paused) {
-            let mut room = (farm.spec.at_once as usize).saturating_sub(farm.in_flight());
-            for t in &farm.targets {
-                let track = farm.tracks.entry(t.id.clone()).or_default();
-                if track.days_done >= farm.spec.days {
-                    continue;
-                }
-                if let Some(s) = track.sessions.iter_mut().find(|s| s.in_flight()) {
-                    if now_ms.saturating_sub(s.started_ms.unwrap_or(now_ms)) > STALE_MS {
-                        s.ended = Some(Outcome::Failed { error: "the session never reported back".into() });
-                        room += 1;
-                    }
-                    continue;
-                }
-
-                // Close the day: every session over, or the hours are.
-                if track.day.is_some() && (track.sessions.iter().all(|s| s.ended.is_some()) || now_ms >= track.window_end_ms) {
-                    for s in track.sessions.iter_mut().filter(|s| s.waiting()) {
-                        s.ended = Some(Outcome::Skipped { why: "the day's hours ran out".into() });
-                    }
-                    // A day counts if anything was read in it. Nothing read
-                    // means the plan moves on a day; it does not catch up.
-                    if track.sessions.iter().any(|s| matches!(s.ended, Some(Outcome::Done { .. }))) {
-                        track.days_done += 1;
-                    }
-                    track.day = None;
-                    if track.days_done >= farm.spec.days {
-                        if farm.spec.set_stage {
-                            track.stage_pending = Some("ready".into());
-                        }
-                        continue;
-                    }
-                }
-
-                if track.day.is_none() {
-                    let zone = Zone::of(t.timezone.as_deref());
-                    let after = track.last_day.as_deref().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
-                    let (day, end, sessions) = plan_day(&farm.spec, &zone, after, now, rng);
-                    track.day = Some(day.format("%Y-%m-%d").to_string());
-                    track.last_day = track.day.clone();
-                    track.window_end_ms = end;
-                    track.sessions = sessions;
-                }
-
-                let Some(s) = track.sessions.iter_mut().find(|s| s.waiting()) else { continue };
-                if s.at_ms > now_ms {
-                    continue;
-                }
-                if open.contains(&t.id) {
-                    // Somebody is using it. Try again later in the day.
-                    s.at_ms = now_ms + rng.gen_range(20..=40) * 60 * 1000;
-                    if s.at_ms >= track.window_end_ms {
-                        s.ended = Some(Outcome::Skipped { why: "the profile was open".into() });
-                    }
-                    continue;
-                }
-                if !t.is_local() || room == 0 {
-                    // The shell claims a team one; a local one waits its turn.
-                    continue;
-                }
-                s.started_ms = Some(now_ms);
-                room -= 1;
-                starts.push(Start { profile_id: t.id.clone(), name: t.name.clone(), plan: session_plan(&farm.spec, &farm.id, &s.urls) });
+    fn take(f: &mut Farm, pid: &str, now: u64) -> Start {
+        let tr = f.tracks.get_mut(pid).unwrap();
+        let s = tr.sessions.iter_mut().find(|s| s.waiting()).unwrap();
+        s.started_ms = Some(now);
+        let plan = session_plan(&f.spec, &f.id, &s.run_id, &s.urls);
+        f.history.push(Run {
+            id: s.run_id.clone(),
+            profile_id: pid.into(),
+            planned_ms: s.at_ms,
+            started_ms: now,
+            finished_ms: None,
+            state: "running".into(),
+            phase: "claimed".into(),
+            done: 0,
+            total: if f.spec.action == Action::Health {
+                8
+            } else {
+                s.urls.len()
+            },
+            code: None,
+        });
+        while f.history.len() > 100 {
+            if let Some(old) = f.history.iter().position(|r| r.state != "running") {
+                f.history.remove(old);
+            } else {
+                break;
             }
         }
-        self.save();
+        f.revision += 1;
+        Start {
+            action: f.spec.action,
+            profile_id: pid.into(),
+            name: f.targets.iter().find(|t| t.id == pid).unwrap().name.clone(),
+            plan,
+        }
+    }
+    pub fn claim(
+        &mut self,
+        id: &str,
+        pid: &str,
+        now: DateTime<Utc>,
+        open: &HashSet<String>,
+    ) -> anyhow::Result<Start> {
+        if !self
+            .due(now, open)
+            .iter()
+            .any(|d| d.farm_id == id && d.profile_id == pid)
+        {
+            return Err(err("task.changed"));
+        }
+        let start = Self::take(
+            self.list.iter_mut().find(|f| f.id == id).unwrap(),
+            pid,
+            ms(now),
+        );
+        self.save()?;
+        Ok(start)
+    }
+    pub fn step(
+        &mut self,
+        now: DateTime<Utc>,
+        open: &HashSet<String>,
+        rng: &mut impl Rng,
+    ) -> Vec<Start> {
+        if self.invalid_file {
+            return Vec::new();
+        }
+        let mut occupied = self.occupied();
+        let mut capacity = 6usize.saturating_sub(occupied.len());
+        let now_ms = ms(now);
+        let mut starts = Vec::new();
+        for f in self
+            .list
+            .iter_mut()
+            .filter(|f| !f.paused && !f.cancelled && !f.review_required)
+        {
+            let mut room = (f.spec.at_once as usize).saturating_sub(f.in_flight());
+            let mut ready = Vec::new();
+            for t in &f.targets {
+                let tr = f.tracks.entry(t.id.clone()).or_default();
+                if tr.days_done >= f.spec.days {
+                    continue;
+                }
+                if let Some(s) = tr.sessions.iter_mut().find(|s| s.in_flight()) {
+                    if now_ms.saturating_sub(s.started_ms.unwrap()) > STALE_MS {
+                        s.ended = Some(Outcome::Interrupted);
+                        f.paused = true;
+                        f.review_required = true;
+                        if let Some(r) = f.history.iter_mut().find(|r| r.id == s.run_id) {
+                            r.state = "interrupted".into();
+                            r.phase = "review".into();
+                            r.finished_ms = Some(now_ms);
+                            r.code = Some("task.interrupted".into());
+                        }
+                    }
+                    continue;
+                }
+                if f.spec.once_at_ms.is_some() {
+                    if tr.sessions.is_empty() {
+                        tr.day = Some("once".into());
+                        tr.window_end_ms = u64::MAX;
+                        tr.sessions.push(Session {
+                            run_id: run_id(),
+                            at_ms: f.spec.once_at_ms.unwrap(),
+                            urls: f.spec.urls.clone(),
+                            started_ms: None,
+                            ended: None,
+                        });
+                    }
+                    if tr.sessions.iter().all(|s| s.ended.is_some()) {
+                        tr.days_done = f.spec.days;
+                        continue;
+                    }
+                } else {
+                    if tr.day.is_some()
+                        && (tr.sessions.iter().all(|s| s.ended.is_some())
+                            || now_ms >= tr.window_end_ms)
+                    {
+                        for s in tr.sessions.iter_mut().filter(|s| s.waiting()) {
+                            s.ended = Some(Outcome::Skipped {
+                                why: "task.window".into(),
+                            });
+                        }
+                        if tr
+                            .sessions
+                            .iter()
+                            .any(|s| matches!(s.ended, Some(Outcome::Done { .. })))
+                        {
+                            tr.days_done += 1;
+                        }
+                        tr.day = None;
+                        if tr.days_done >= f.spec.days {
+                            if f.spec.set_stage {
+                                tr.stage_pending = Some("ready".into());
+                            }
+                            continue;
+                        }
+                    }
+                    if tr.day.is_none() {
+                        let zone = Zone::of(t.timezone.as_deref());
+                        let after = tr
+                            .last_day
+                            .as_deref()
+                            .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+                        let (day, end, sessions) = plan_day(&f.spec, &zone, after, now, rng);
+                        tr.day = Some(day.to_string());
+                        tr.last_day = tr.day.clone();
+                        tr.window_end_ms = end;
+                        tr.sessions = sessions;
+                    }
+                }
+                if tr.sessions.iter().any(|s| s.waiting() && s.at_ms <= now_ms)
+                    && !open.contains(&t.id)
+                    && !occupied.contains(&t.id)
+                    && t.is_local()
+                    && room > 0
+                    && capacity > 0
+                {
+                    ready.push(t.id.clone());
+                    occupied.insert(t.id.clone());
+                    room -= 1;
+                    capacity -= 1;
+                }
+            }
+            if !f.review_required {
+                for pid in ready {
+                    starts.push(Self::take(f, &pid, now_ms));
+                }
+            }
+        }
+        if self.save().is_err() {
+            return Vec::new();
+        }
         starts
     }
 }
-
 impl Farm {
     pub fn finished(&self) -> bool {
-        self.targets.iter().all(|t| self.tracks.get(&t.id).is_some_and(|tr| tr.days_done >= self.spec.days))
-    }
-
-    fn label(&self) -> String {
-        if self.spec.name.trim().is_empty() {
-            format!("{} profiles", self.targets.len())
-        } else {
-            self.spec.name.trim().to_string()
-        }
+        self.cancelled
+            || self.targets.iter().all(|t| {
+                self.tracks
+                    .get(&t.id)
+                    .is_some_and(|tr| tr.days_done >= self.spec.days)
+            })
     }
 }
-
-fn session_plan(spec: &Spec, farm_id: &str, urls: &[String]) -> warm::Plan {
+fn session_plan(spec: &Spec, farm_id: &str, run: &str, urls: &[String]) -> warm::Plan {
     warm::Plan {
         urls: urls.to_vec(),
         dwell_seconds: spec.dwell_seconds,
         follow_link: spec.follow_link,
-        // The plan opened it, so the plan closes it: nobody is watching at
-        // 16:40 to close twenty windows.
-        close_after: true,
-        farm_id: Some(farm_id.to_string()),
+        close_after: spec.close_after,
+        farm_id: Some(farm_id.into()),
+        run_id: Some(run.into()),
     }
 }
 
@@ -506,12 +1072,22 @@ impl Zone {
     /// The instant `hour` o'clock on `date` happens here. 24 is the next
     /// midnight; an hour a DST change skips is the one after it.
     fn at(&self, date: NaiveDate, hour: u32) -> DateTime<Utc> {
-        let (date, hour) = if hour >= 24 { (date.succ_opt().unwrap_or(date), 0) } else { (date, hour) };
+        let (date, hour) = if hour >= 24 {
+            (date.succ_opt().unwrap_or(date), 0)
+        } else {
+            (date, hour)
+        };
         let naive = date.and_hms_opt(hour, 0, 0).expect("hour is under 24");
         let pick = |n: chrono::NaiveDateTime| -> Option<DateTime<Utc>> {
             match self {
-                Zone::Named(tz) => tz.from_local_datetime(&n).earliest().map(|d| d.with_timezone(&Utc)),
-                Zone::Host => chrono::Local.from_local_datetime(&n).earliest().map(|d| d.with_timezone(&Utc)),
+                Zone::Named(tz) => tz
+                    .from_local_datetime(&n)
+                    .earliest()
+                    .map(|d| d.with_timezone(&Utc)),
+                Zone::Host => chrono::Local
+                    .from_local_datetime(&n)
+                    .earliest()
+                    .map(|d| d.with_timezone(&Utc)),
             }
         };
         pick(naive)
@@ -522,7 +1098,13 @@ impl Zone {
 
 /// The next day to farm, after `after` and not before today, whose hours have
 /// enough left in them; its end, and its sessions.
-pub fn plan_day(spec: &Spec, zone: &Zone, after: Option<NaiveDate>, now: DateTime<Utc>, rng: &mut impl Rng) -> (NaiveDate, u64, Vec<Session>) {
+pub fn plan_day(
+    spec: &Spec,
+    zone: &Zone,
+    after: Option<NaiveDate>,
+    now: DateTime<Utc>,
+    rng: &mut impl Rng,
+) -> (NaiveDate, u64, Vec<Session>) {
     let mut date = zone.today(now);
     if let Some(last) = after {
         if date <= last {
@@ -547,7 +1129,11 @@ pub fn plan_day(spec: &Spec, zone: &Zone, after: Option<NaiveDate>, now: DateTim
 
     // One sitting for a handful of sites; for more, two or three spread over
     // the hours, the way a person comes back to the browser.
-    let n = if k <= 3 { 1 } else { rng.gen_range(1..=(k / 2).min(3)) };
+    let n = if k <= 3 {
+        1
+    } else {
+        rng.gen_range(1..=(k / 2).min(3))
+    };
     let span = (end - begin).num_milliseconds().max(1) as u64;
     let slot = span / n as u64;
     let mut sessions = Vec::with_capacity(n);
@@ -559,7 +1145,13 @@ pub fn plan_day(spec: &Spec, zone: &Zone, after: Option<NaiveDate>, now: DateTim
         // Early in each slot rather than anywhere in it, so a long session
         // still ends before the next one is due.
         let at = ms(begin) + slot * i as u64 + rng.gen_range(0..=slot * 6 / 10);
-        sessions.push(Session { at_ms: at, urls: mine.to_vec(), started_ms: None, ended: None });
+        sessions.push(Session {
+            run_id: run_id(),
+            at_ms: at,
+            urls: mine.to_vec(),
+            started_ms: None,
+            ended: None,
+        });
     }
     (date, ms(end), sessions)
 }
@@ -569,252 +1161,7 @@ fn ms(t: DateTime<Utc>) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rand::SeedableRng;
+mod tests;
 
-    fn spec() -> Spec {
-        Spec {
-            name: "t".into(),
-            urls: (0..20).map(|i| format!("https://s{i}.example/")).collect(),
-            days: 3,
-            sites_per_day: (5, 8),
-            hours: (10, 22),
-            dwell_seconds: (8, 25),
-            follow_link: false,
-            at_once: 2,
-            set_stage: true,
-        }
-    }
-
-    fn target(id: &str, origin: &str) -> Target {
-        Target { id: id.into(), name: id.into(), origin: origin.into(), timezone: Some("Europe/Berlin".into()) }
-    }
-
-    fn utc(s: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
-    }
-
-    struct Fixture {
-        farms: Farms,
-        // Drop the schedule before reclaiming the directory it writes into.
-        _directory: crate::tmp::TempDir,
-    }
-
-    impl std::ops::Deref for Fixture {
-        type Target = Farms;
-        fn deref(&self) -> &Farms { &self.farms }
-    }
-
-    impl std::ops::DerefMut for Fixture {
-        fn deref_mut(&mut self) -> &mut Farms { &mut self.farms }
-    }
-
-    fn farms(targets: Vec<Target>) -> Fixture {
-        let directory = crate::tmp::TempDir::new("farm-test");
-        let mut f = Farms::load(directory.join("farms.json"));
-        f.create(spec(), targets, 0).unwrap();
-        Fixture { farms: f, _directory: directory }
-    }
-
-    #[test]
-    fn schedule_fixture_reclaims_files_on_normal_exit_and_unwind() {
-        for should_unwind in [false, true, false, true] {
-            let mut directory = None;
-            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let fixture = farms(vec![target("a", "local")]);
-                let path = fixture.path.parent().unwrap().to_owned();
-                assert!(path.join("farms.json").is_file());
-                directory = Some(path);
-                assert!(!should_unwind, "exercise fixture teardown during unwinding");
-            }));
-            assert_eq!(outcome.is_err(), should_unwind);
-            assert!(!directory.unwrap().exists(), "Fixture scratch outlived its owner");
-        }
-        let directory = crate::tmp::TempDir::new("farm-test");
-        let path = directory.to_owned();
-        let failed_setup = std::panic::catch_unwind(move || {
-            let mut schedule = Farms::load(directory.join("farms.json"));
-            schedule.create(spec(), Vec::new(), 0).unwrap();
-        });
-        assert!(failed_setup.is_err());
-        assert!(!path.exists(), "Failed setup scratch outlived its owner");
-    }
-
-    #[test]
-    fn a_day_falls_inside_the_profiles_hours() {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(1);
-        let zone = Zone::of(Some("Europe/Berlin"));
-        // 05:00 UTC is 06:00 in Berlin in winter: before the hours.
-        let now = utc("2026-11-10T05:00:00Z");
-        for _ in 0..200 {
-            let (day, end, sessions) = plan_day(&spec(), &zone, None, now, &mut rng);
-            assert_eq!(day.to_string(), "2026-11-10");
-            assert_eq!(end, ms(utc("2026-11-10T21:00:00Z")));
-            let sites: usize = sessions.iter().map(|s| s.urls.len()).sum();
-            assert!((5..=8).contains(&sites), "{sites}");
-            assert!((1..=3).contains(&sessions.len()));
-            for s in &sessions {
-                assert!(s.at_ms >= ms(utc("2026-11-10T09:00:00Z")) && s.at_ms < end);
-                assert!(!s.urls.is_empty());
-            }
-            assert!(sessions.windows(2).all(|w| w[0].at_ms < w[1].at_ms));
-        }
-    }
-
-    #[test]
-    fn a_day_whose_hours_are_over_starts_tomorrow() {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(2);
-        let zone = Zone::of(Some("Asia/Novosibirsk"));
-        // 16:30 UTC is 23:30 in Novosibirsk.
-        let (day, _, sessions) = plan_day(&spec(), &zone, None, utc("2026-11-10T16:30:00Z"), &mut rng);
-        assert_eq!(day.to_string(), "2026-11-11");
-        assert!(sessions[0].at_ms >= ms(utc("2026-11-11T03:00:00Z")));
-    }
-
-    #[test]
-    fn the_next_day_comes_after_the_last_one() {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(3);
-        let zone = Zone::of(Some("Europe/Berlin"));
-        let last = NaiveDate::from_ymd_opt(2026, 11, 10).unwrap();
-        let (day, _, _) = plan_day(&spec(), &zone, Some(last), utc("2026-11-10T12:00:00Z"), &mut rng);
-        assert_eq!(day.to_string(), "2026-11-11");
-    }
-
-    #[test]
-    fn a_short_list_is_all_visited_and_no_more() {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(4);
-        let s = Spec { urls: vec!["a.example".into(), "b.example".into()], ..spec() };
-        let (_, _, sessions) = plan_day(&s, &Zone::of(Some("UTC")), None, utc("2026-11-10T05:00:00Z"), &mut rng);
-        assert_eq!(sessions.iter().map(|s| s.urls.len()).sum::<usize>(), 2);
-    }
-
-    #[test]
-    fn local_sessions_start_no_more_than_at_once() {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(5);
-        let mut f = farms(vec![target("a", "local"), target("b", "local"), target("c", "local")]);
-        let open = HashSet::new();
-        f.step(utc("2026-11-10T05:00:00Z"), &open, &mut rng);
-        // Late in the hours, everything is due.
-        let starts = f.step(utc("2026-11-10T20:59:00Z"), &open, &mut rng);
-        assert_eq!(starts.len(), 2);
-        assert!(starts.iter().all(|s| s.plan.close_after && s.plan.farm_id.is_some()));
-        assert!(f.step(utc("2026-11-10T20:59:10Z"), &open, &mut rng).is_empty());
-    }
-
-    #[test]
-    fn a_team_session_waits_for_the_shell_and_is_claimed_once() {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(6);
-        let mut f = farms(vec![target("t", "team")]);
-        let open = HashSet::new();
-        f.step(utc("2026-11-10T05:00:00Z"), &open, &mut rng);
-        let now = utc("2026-11-10T20:59:00Z");
-        assert!(f.step(now, &open, &mut rng).is_empty());
-        let due = f.due(now, &open);
-        assert_eq!(due.len(), 1);
-        let fid = due[0].farm_id.clone();
-        let plan = f.claim(&fid, "t", now, &open).unwrap();
-        assert_eq!(plan.farm_id.as_deref(), Some(fid.as_str()));
-        assert!(f.claim(&fid, "t", now, &open).is_err());
-        assert!(f.due(now, &open).is_empty());
-    }
-
-    #[test]
-    fn an_open_profile_is_left_alone() {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(7);
-        let mut f = farms(vec![target("a", "local")]);
-        let open: HashSet<String> = ["a".to_string()].into();
-        f.step(utc("2026-11-10T05:00:00Z"), &open, &mut rng);
-        assert!(f.step(utc("2026-11-10T20:59:00Z"), &open, &mut rng).is_empty());
-        let track = &f.list[0].tracks["a"];
-        assert!(track.sessions.iter().all(|s| s.started_ms.is_none()));
-    }
-
-    fn done(n: usize) -> warm::Progress {
-        warm::Progress {
-            profile_id: "a".into(),
-            name: "a".into(),
-            total: n,
-            done: n,
-            current: None,
-            cookies_before: 0,
-            cookies_now: 40,
-            finished: true,
-            stopped: false,
-            error: None,
-            started_at_ms: 0,
-        }
-    }
-
-    /// Run a local profile through the plan in ten-minute steps, reporting
-    /// every session done.
-    #[test]
-    fn days_are_counted_and_the_stage_is_asked_for_at_the_end() {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(8);
-        let mut f = farms(vec![target("a", "local")]);
-        let fid = f.list[0].id.clone();
-        let open = HashSet::new();
-        let mut t = utc("2026-11-10T05:00:00Z");
-        for _ in 0..(5 * 24 * 60 / 10) {
-            for s in f.step(t, &open, &mut rng) {
-                f.report(&fid, &s.profile_id, &done(s.plan.urls.len()));
-            }
-            t += Duration::minutes(10);
-        }
-        let track = &f.list[0].tracks["a"];
-        assert_eq!(track.days_done, 3);
-        assert_eq!(track.last_day.as_deref(), Some("2026-11-12"));
-        assert_eq!(track.stage_pending.as_deref(), Some("ready"));
-        assert!(track.sites >= 15);
-        assert!(f.list[0].finished());
-    }
-
-    #[test]
-    fn a_day_with_nothing_read_does_not_count() {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(9);
-        let mut f = farms(vec![target("a", "local")]);
-        let fid = f.list[0].id.clone();
-        let open = HashSet::new();
-        let mut t = utc("2026-11-10T05:00:00Z");
-        // Every session fails on the first day.
-        while t < utc("2026-11-10T23:00:00Z") {
-            for s in f.step(t, &open, &mut rng) {
-                f.fail(&fid, &s.profile_id, "no proxy");
-            }
-            t += Duration::minutes(10);
-        }
-        f.step(t, &open, &mut rng);
-        let track = &f.list[0].tracks["a"];
-        assert_eq!(track.days_done, 0);
-        assert_eq!(track.day.as_deref(), Some("2026-11-11"));
-        assert_eq!(track.last_error.as_deref(), Some("no proxy"));
-    }
-
-    #[test]
-    fn a_run_in_flight_when_the_agent_stopped_is_failed_on_load() {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(10);
-        let mut f = farms(vec![target("a", "local")]);
-        let open = HashSet::new();
-        f.step(utc("2026-11-10T05:00:00Z"), &open, &mut rng);
-        assert_eq!(f.step(utc("2026-11-10T20:59:00Z"), &open, &mut rng).len(), 1);
-        let again = Farms::load(f.path.clone());
-        let s = &again.list[0].tracks["a"].sessions[0];
-        assert!(matches!(s.ended, Some(Outcome::Failed { .. })));
-    }
-
-    #[test]
-    fn one_profile_is_in_one_plan() {
-        let mut f = farms(vec![target("a", "local")]);
-        assert!(f.create(spec(), vec![target("a", "local")], 0).is_err());
-        assert!(f.create(spec(), vec![target("b", "local")], 0).is_ok());
-    }
-
-    #[test]
-    fn a_bad_plan_is_refused() {
-        assert!(Spec { days: 0, ..spec() }.check().is_err());
-        assert!(Spec { sites_per_day: (5, 2), ..spec() }.check().is_err());
-        assert!(Spec { hours: (22, 10), ..spec() }.check().is_err());
-        assert!(Spec { urls: vec![" ".into()], ..spec() }.check().is_err());
-        assert!(spec().check().is_ok());
-    }
-}
+#[cfg(test)]
+mod task_tests;

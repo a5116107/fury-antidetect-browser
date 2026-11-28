@@ -19,7 +19,7 @@ if (process.argv[2] === '--close-browser') {
   const browser = await chromium.connectOverCDP(process.argv[2]);
   const page = browser.contexts()[0].pages()[0];
   const readOnly = process.argv[3] === '--read-only';
-  const team = process.argv[3] === '--team';
+  const team = process.argv[3] === '--team' || process.argv[3] === '--team-tasks';
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -83,6 +83,35 @@ if (process.argv[2] === '--close-browser') {
         assert.equal(denied.status, 404, 'Foreign organisation never reads a bundle proven to exist for its owner');
         assert.equal((await action('status')).running, false);
         console.log('HEALTH_NATIVE_TEAM: PASS (real Tauri signup/keys, sealed source import, team profile launch, live browser health/history and encrypted cookie bundle upload; no mocked invoke or DOM state)');
+        if(process.argv[3]==='--team-tasks'){
+          const spec={action:'health',once_at_ms:Date.now(),close_after:true,name:'Native team task',urls:[],days:1,sites_per_day:[1,1],hours:[0,24],dwell_seconds:[1,1],follow_link:false,at_once:1,set_stage:false};
+          const task=(await invoke('farm_create',{spec,targets:[{id:profile,name:'Native team health',origin:'team',timezone:'Etc/UTC'}]})).id;
+          assert.equal((await invoke('farm_list')).farms.find(f=>f.id===task).targets[0].server,base);
+          await until(async()=> (await invoke('farm_due')).some(d=>d.farm_id===task),'Team task becomes due without local takeover');
+          await invoke('farm_dispatch',{farmId:task,profileId:profile});
+          let record;
+          await until(async()=>{record=(await invoke('farm_list')).farms.find(f=>f.id===task);return record.history.length===1&&record.history[0].state!=='running';},'Native team task completes');
+          assert.equal(record.history[0].state,'done');assert.equal((await action('status')).running,false);
+          assert.equal((await action('history')).length,2,'Scheduled task uses the same real browser health store');
+          const invitation=await rest('POST','/v1/org/invitations',{email:'native-task-member@example.test',role:'member'});
+          await invoke('logout');
+          await rest('GET','/v1/projects',undefined,401);
+          token=(await rest('POST','/v1/auth/login',{email:'native-owner@example.test',password})).token;
+          const member=await invoke('enrol',{url:base,code:invitation.code,password:'native-member-password',createsOrg:false,emailProof:null});
+          assert.equal((await invoke('farm_list')).farms.some(f=>f.id===task),false,'No-grant member never sees stored owner task metadata');
+          const denied=await page.evaluate(async id=>{try{await window.__TAURI_INTERNALS__.invoke('farm_pause',{id,paused:true});return false;}catch(e){return e.code==='task.denied';}},task);
+          assert.equal(denied,true,'No-grant member cannot control another profile task');
+          await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:['view'],expires_at:null});
+          assert.equal((await invoke('farm_list')).farms.some(f=>f.id===task),true,'View grant permits only current task visibility');
+          assert.equal((await invoke('farm_list')).farms.find(f=>f.id===task).can_control,false);
+          const readOnlyControl=await page.evaluate(async id=>{try{await window.__TAURI_INTERNALS__.invoke('farm_action',{action:'retry',id,runIds:[],ack:true});return false;}catch(e){return e.code==='task.denied';}},task);
+          assert.equal(readOnlyControl,true,'Read-only task visibility never grants control');
+          const createDenied=await page.evaluate(async args=>{try{await window.__TAURI_INTERNALS__.invoke('farm_create',args);return false;}catch(e){return e.code==='task.denied';}}, {spec,targets:[{id:profile,name:'Native team health',origin:'team',timezone:'Etc/UTC'}]});
+          assert.equal(createDenied,true,'Read-only member does not gain scheduling/automation rights');
+          await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:[],expires_at:null});
+          assert.equal((await invoke('farm_list')).farms.some(f=>f.id===task),false,'Revocation hides task history immediately');
+          console.log('TASK_NATIVE_TEAM: PASS (pinned server; persisted claim; original lock/permission/keys; scheduled browser health and bundle save; view-only/no-grant/revoked task boundaries)');
+        }
       } finally {
         if (profile) await invoke('stop', { profileId: profile, origin: 'team' }).catch(() => {});
         await invoke('logout').catch(() => {});

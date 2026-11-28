@@ -629,3 +629,31 @@ owner/foreign list/edit/delete/credential/proxy controls were migrated to the
 existing disposable PostgreSQL verifier; actual existing-bundle and active-lock
 foreign denial are paired with native owner success. Multi-member handoff and
 independent-machine restore still retain their separate original acceptance.
+
+
+## 2026-11-28 — PM07 task-center delivery and final acceptance
+
+The existing farm scheduler is the only durable dispatcher. Claims precede effects;
+run IDs fence late reports; a process-held OS file lease prevents a second daemon
+from dispatching the same queue. Interrupted work is paused for human review, never
+automatically replayed. Selected retries retain prior history and exclude successes.
+Cancellation remains in progress until task-owned browser/relay cleanup completes.
+The old WarmDialog, duplicate banners and unused native wrappers were removed.
+
+Final unchanged-source regressions: agent 380 passed/2 existing ignored, desktop 46
+passed. Real Chromium batch, occupied-window protection, cancellation, restart and
+failed-only retry pass. Native ordinary-control flows, contrast, keyboard, two themes
+and widths pass. Team task execution uses real keys/lock/browser/bundle transport;
+no-grant, view-only and revoked visibility/control pass on disposable PostgreSQL.
+Two verifier assumptions were corrected without relaxing the product: logout revokes
+all owner sessions, so the independent owner client logs in anew; focus restoration
+must name the editor control focused before opening the discard confirmation.
+
+NSIS installed with exit 0. Installed desktop and build differ only in the expected
+Tauri BUNDLE_TYPE_VAR_UNK/NSS marker; the sidecar is byte-identical. The rollback pair
+and current installed application both read the original data. All eleven SQLite
+tables match the pre-update database snapshot, integrity is ok, and farm/settings/
+core and Windows proxy settings remain unchanged. No provider extraction was called.
+New native/runtime fixtures are reclaimed; previously policy-rejected historical
+scratch remains protected, not treated as reclaimed. PM07 closes; the original PM10,
+PM08 and remaining platform/enterprise/recovery acceptances remain separate.

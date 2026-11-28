@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n, type Key } from "./i18n";
-import { api, ApiError, type LocalProxy, type Me, type MirrorStatus, type Profile, type Project, type ProxyPool, type Shell, type UpdateProgress, type WarmProgress, type Farm } from "./api";
+import { api, ApiError, type LocalProxy, type Me, type MirrorStatus, type Profile, type Project, type ProxyPool, type Shell, type UpdateProgress, type Farm } from "./api";
 import { Login } from "./components/Login";
 import { ProfileDialog } from "./components/ProfileDialog";
 import { BulkProfiles } from "./components/BulkProfiles";
@@ -15,7 +15,7 @@ import { HealthCheck } from "./components/HealthCheck";
 import { BookmarksView } from "./components/BookmarksView";
 import { ExtensionsView } from "./components/ExtensionsView";
 import { AssistantsView } from "./components/AssistantsView";
-import { WarmDialog } from "./components/WarmDialog";
+import { TaskCenter,TaskEditor } from "./components/TaskCenter";
 import { useAsk } from "./components/Ask";
 import {MirrorStart,MirrorWorkspace} from "./components/MirrorWorkspace";
 import { CommandPalette, type Command } from "./components/CommandPalette";
@@ -196,87 +196,45 @@ export function App() {
   const [mirrorFor,setMirrorFor]=useState<Profile[]|null>(null);
   const [mirrorError,setMirrorError]=useState<string|null>(null);
   const [mirrorRefresh,setMirrorRefresh]=useState(0);
-  // Warm-ups in progress, polled while any runs.
-  const [warmFor, setWarmFor] = useState<Profile[] | null>(null);
-  const [warm, setWarm] = useState<WarmProgress[]>([]);
-  useEffect(() => {
-    if (!shell?.agent_ready) return;
-    let stop = false;
-    const tick = async () => {
-      try {
-        const s = await api.warmStatus();
-        if (!stop) setWarm(s);
-      } catch {
-        if (!stop) setWarm([]);
-      }
-    };
-    void tick();
-    const h = setInterval(() => void tick(), 3000);
-    return () => {
-      stop = true;
-      clearInterval(h);
-    };
-  }, [shell?.agent_ready]);
+  const [taskFor,setTaskFor]=useState<Profile[]|null>(null);
   // Farming plans (agent/src/farm.rs). The agent starts local sessions on
   // its own; a team one needs this window -- the lock and the keys are here --
   // so while it is open it claims the due ones and starts them the way the
   // Warm button does. It also sets the stage a finished profile asked for.
-  const [farms, setFarms] = useState<{ now_ms: number; farms: Farm[] } | null>(null);
+  const [farms, setFarms] = useState<{ now_ms: number; farms: Farm[]; error:string|null } | null>(null);
+  const [taskError,setTaskError]=useState<string|null>(null);
   const profilesNow = useRef<Profile[]>([]);
   profilesNow.current = profiles;
   useEffect(() => {
     if (!shell?.agent_ready) return;
     let stop = false;
+    let timer:ReturnType<typeof setTimeout>;
     const tick = async () => {
       try {
-        for (const d of await api.farmDue()) {
-          let plan;
-          try {
-            plan = await api.farmClaim(d.farm_id, d.profile_id);
-          } catch {
-            continue; // no longer due: another window, or the hours ran out
-          }
-          try {
-            const r = await api.warmStart([{ id: d.profile_id, origin: d.origin }], plan);
-            const refused = r.refused.find((x) => x.id === d.profile_id);
-            if (refused) await api.farmFail(d.farm_id, d.profile_id, say({ code: refused.code, message: refused.reason }));
-          } catch (e) {
-            await api.farmFail(d.farm_id, d.profile_id, say(e));
+        if(shell.signed_in && shell.org_key_ready) {
+          for(const d of await api.farmDue()) {
+            if(stop)return;
+            try{await api.farmDispatch(d.farm_id,d.profile_id);}catch{/* The persisted run holds its own failure; list still refreshes. */}
           }
         }
         const list = await api.farmList();
-        for (const f of list.farms) {
-          for (const [pid, tr] of Object.entries(f.tracks)) {
-            if (!tr.stage_pending) continue;
-            const p = profilesNow.current.find((x) => x.id === pid);
-            if (!p) continue; // not in the list being shown; next time
-            // Only over the stage the plan set: one the operator changed by
-            // hand since ("banned") is theirs.
-            if ((p.status ?? "") === "warming") {
-              try {
-                await saveStage(p, tr.stage_pending);
-              } catch {
-                continue;
-              }
-            }
-            await api.farmStageApplied(f.id, pid);
-          }
+        for (const f of list.farms) for(const [pid,tr] of Object.entries(f.tracks)) {
+          if(!tr.stage_pending)continue;
+          const p=profilesNow.current.find(x=>x.id===pid);
+          if(!p)continue;
+          if((p.status??"")==="warming"){try{await saveStage(p,tr.stage_pending);}catch{continue;}}
+          await api.farmStageApplied(f.id,pid);
         }
-        if (!stop) setFarms(list.farms.length > 0 ? list : null);
-      } catch {
-        if (!stop) setFarms(null);
-      }
+        if(!stop){setFarms(list);setTaskError(list.error?say({code:list.error}):null);}
+      }catch(e){if(!stop)setTaskError(say(e));}
+      if(!stop)timer=setTimeout(()=>void tick(),2000);
     };
     void tick();
-    const h = setInterval(() => void tick(), 20_000);
-    return () => {
-      stop = true;
-      clearInterval(h);
-    };
-  }, [shell?.agent_ready]);
+    return ()=>{stop=true;clearTimeout(timer);};
+  }, [shell?.agent_ready,shell?.signed_in,shell?.org_key_ready,shell?.server_url]);
   const refreshFarms = async () => {
-    const list = await api.farmList();
-    setFarms(list.farms.length > 0 ? list : null);
+    await api.farmReload();
+    const list=await api.farmList();setFarms(list);setTaskError(list.error?say({code:list.error}):null);
   };
   useEffect(() => {
     if (!shell?.agent_ready) {setMirrorError("unavailable");return;}
@@ -1080,11 +1038,13 @@ export function App() {
         }}
       />
       <main className="main">
-        <header className="head" hidden={view === "proxies"}>
+        <header className="head" hidden={view === "proxies" || view === "tasks"}>
           <h1>
             {view === "trash"
               ? t("trash.title")
-              : view === "proxies"
+              : view === "tasks"
+                ? t("nav.tasks")
+                : view === "proxies"
                 ? t("nav.proxies")
                 : view === "extensions"
                 ? t("nav.extensions")
@@ -1112,102 +1072,8 @@ export function App() {
           </div>
         )}
 
-        {warm.length > 0 && (
-          <div className="notice" role="status" style={{ display: "block" }}>
-            {warm.map((w) => (
-              <div key={w.profile_id} className="row" style={{ flexWrap: "wrap", marginBottom: "var(--s-1)" }}>
-                <strong>{w.name}</strong>
-                <span className="muted small">
-                  {w.finished
-                    ? w.error
-                      ? t("warm.failed", { err: w.error })
-                      : w.stopped
-                        ? t("warm.stoppedAt", { done: w.done, total: w.total })
-                        : t("warm.doneAll", { total: w.total })
-                    : t("warm.progress", { done: w.done, total: w.total })}
-                  {" · "}
-                  {t("warm.cookies", { before: w.cookies_before, now: w.cookies_now })}
-                </span>
-                {w.current && <span className="mono small muted" style={{ maxWidth: 360, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{w.current}</span>}
-                <div className="spacer" />
-                {!w.finished && (
-                  <button className="ghost" onClick={() => void api.warmStop(w.profile_id)}>{t("mir.stop")}</button>
-                )}
-              </div>
-            ))}
-            {warm.every((w) => w.finished) && (
-              <button className="linky" onClick={async () => { await api.warmClear(); setWarm([]); }}>{t("warm.dismiss")}</button>
-            )}
-          </div>
-        )}
-
-        {farms && (
-          <div className="notice" role="status" style={{ display: "block" }}>
-            {farms.farms.map((f) => {
-              const tracks = f.targets.map((x) => f.tracks[x.id]);
-              const daysDone = Math.min(...tracks.map((tr) => tr?.days_done ?? 0));
-              const finished = tracks.every((tr) => (tr?.days_done ?? 0) >= f.spec.days);
-              const sites = tracks.reduce((n, tr) => n + (tr?.sites ?? 0), 0);
-              const running = tracks.some((tr) => tr?.sessions.some((s) => s.started_ms && !s.ended));
-              const next = Math.min(
-                ...tracks.flatMap((tr) => (tr?.sessions ?? []).filter((s) => !s.started_ms && !s.ended).map((s) => s.at_ms)),
-              );
-              const errors = f.targets
-                .map((x) => ({ name: x.name, err: f.tracks[x.id]?.last_error }))
-                .filter((x) => x.err);
-              const when = (ms: number) => {
-                const d = new Date(ms);
-                const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-                return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${hm}`;
-              };
-              return (
-                <div key={f.id} style={{ marginBottom: "var(--s-1)" }}>
-                  <div className="row" style={{ alignItems: "baseline" }}>
-                    <strong style={{ flexShrink: 0 }}>{f.spec.name || t("farm.untitled")}</strong>
-                    <span className="muted small" style={{ flex: 1, minWidth: 0 }}>
-                      {t("farm.profiles", { n: f.targets.length })}
-                      {" · "}
-                      {finished ? t("farm.finished") : t("farm.dayOf", { done: daysDone, days: f.spec.days })}
-                      {" · "}
-                      {t("farm.sitesRead", { n: sites })}
-                      {!finished && (f.paused
-                        ? ` · ${t("farm.paused")}`
-                        : running
-                          ? ` · ${t("farm.running")}`
-                          : Number.isFinite(next)
-                            ? ` · ${t("farm.next", { at: when(next) })}`
-                            : "")}
-                    </span>
-                    {!finished && (
-                      <button className="ghost" onClick={async () => { await api.farmPause(f.id, !f.paused); await refreshFarms(); }}>
-                        {f.paused ? t("farm.resume") : t("farm.pause")}
-                      </button>
-                    )}
-                    <button
-                      className="ghost"
-                      onClick={async () => {
-                        if (!finished && (await ask({ title: t("farm.deleteAsk"), detail: t("farm.deleteBody"), confirmLabel: t("farm.delete"), danger: true })) === null) return;
-                        await api.farmDelete(f.id);
-                        await refreshFarms();
-                      }}
-                    >
-                      {finished ? t("warm.dismiss") : t("farm.delete")}
-                    </button>
-                  </div>
-                  {errors.length > 0 && (
-                    <div className="hint" title={errors.map((x) => `${x.name}: ${x.err}`).join("\n")}>
-                      {t("farm.lastError", { name: errors[0].name, err: errors[0].err ?? "" })}
-                      {errors.length > 1 ? ` (+${errors.length - 1})` : ""}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            {farms.farms.some((f) => f.targets.some((x) => x.origin !== "local")) && (
-              <div className="hint">{t("farm.teamNeedsWindow")}</div>
-            )}
-          </div>
-        )}
+        {view!=="tasks" && farms?.farms.some(f=>f.review_required) && <div className="notice warnBar" role="status"><span>{t("task.reviewBanner")}</span><button onClick={()=>setView("tasks")}>{t("nav.tasks")}</button></div>}
+        {view === "tasks" && <TaskCenter snapshot={farms} error={taskError} onRefresh={refreshFarms} shell={shell}/>}
 
         {mirror && <MirrorWorkspace status={mirror} unavailable={mirrorError} onStatus={setMirror} onRefresh={()=>setMirrorRefresh(n=>n+1)}/>}
         {mirrorNote && <div className="notice" role="status"><span>{mirrorNote}</span><button className="ghost" onClick={()=>setMirrorNote(null)}>{t("app.dismiss")}</button></div>}
@@ -1820,7 +1686,7 @@ export function App() {
                 {/* A team profile is warmed the way it is opened: under its
                     lock, so only by someone who may open it. */}
                 {chosen.length >= 1 && chosen.every((p) => p.permissions.includes("launch")) && (
-                  <button disabled={busy} title={t("warm.why")} onClick={() => setWarmFor(chosen)}>
+                  <button disabled={busy} title={t("warm.why")} onClick={() => setTaskFor(chosen)}>
                     {t("warm.button", { n: chosen.length })}
                   </button>
                 )}
@@ -2120,16 +1986,7 @@ export function App() {
           <Cookies profile={cookiesFor} onClose={() => setCookiesFor(null)} />
         )}
         {mirrorFor&&<MirrorStart profiles={mirrorFor} current={mirror} onStatus={s=>setMirror(s.active?s:null)} onStarted={()=>{void refreshProfiles();}} onClose={()=>setMirrorFor(null)}/>}
-        {warmFor && (
-          <WarmDialog
-            profiles={warmFor}
-            onStarted={(note) => {
-              setMirrorNote(note);
-              void refreshProfiles();
-            }}
-            onClose={() => setWarmFor(null)}
-          />
-        )}
+        {taskFor&&<TaskEditor initialProfiles={taskFor} shell={shell} onClose={()=>setTaskFor(null)} onCreated={async(_id,note)=>{await refreshFarms();setTaskFor(null);setView("tasks");if(note)setMirrorNote(note);}}/>}
         {healthFor && <HealthCheck profile={healthFor} onClose={() => setHealthFor(null)} onStarted={async () => { await refreshProfiles(); }} />}
         {netFor && netFor.proxy && (
           <NetworkReport proxy={netFor.proxy} onClose={() => setNetFor(null)} />

@@ -53,6 +53,8 @@ pub struct Plan {
     /// back to it when it ends. See farm.rs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub farm_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
 }
 
 fn default_dwell() -> (u64, u64) {
@@ -61,6 +63,7 @@ fn default_dwell() -> (u64, u64) {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Progress {
+    pub run_id: Option<String>,
     pub profile_id: String,
     pub name: String,
     pub total: usize,
@@ -76,6 +79,7 @@ pub struct Progress {
 }
 
 struct Job {
+    run_id: Option<String>,
     progress: Progress,
     stop: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -108,6 +112,19 @@ impl Warmer {
         }
     }
 
+    pub async fn stop_run(&self, profile_id: &str, run_id: &str) -> bool {
+        let jobs = self.jobs.lock().await;
+        if let Some(job) = jobs
+            .get(profile_id)
+            .filter(|j| j.run_id.as_deref() == Some(run_id) && !j.progress.finished)
+        {
+            job.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            true
+        } else {
+            false
+        }
+    }
+
     /// Forget finished jobs so the status list does not grow forever.
     pub async fn clear_finished(&self) {
         self.jobs.lock().await.retain(|_, j| !j.progress.finished);
@@ -123,7 +140,9 @@ impl Warmer {
         name: &str,
         ws_endpoint: &str,
         plan: Plan,
-        on_done: impl FnOnce(Progress) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + 'static,
+        on_done: impl FnOnce(Progress) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>
+            + Send
+            + 'static,
     ) -> anyhow::Result<()> {
         if plan.urls.is_empty() {
             anyhow::bail!("nothing to visit: the list is empty");
@@ -131,13 +150,19 @@ impl Warmer {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         {
             let mut jobs = self.jobs.lock().await;
-            if jobs.get(profile_id).map(|j| !j.progress.finished).unwrap_or(false) {
+            if jobs
+                .get(profile_id)
+                .map(|j| !j.progress.finished)
+                .unwrap_or(false)
+            {
                 anyhow::bail!("{name} is already being warmed");
             }
             jobs.insert(
                 profile_id.to_string(),
                 Job {
+                    run_id: plan.run_id.clone(),
                     progress: Progress {
+                        run_id: plan.run_id.clone(),
                         profile_id: profile_id.to_string(),
                         name: name.to_string(),
                         total: plan.urls.len(),
@@ -185,7 +210,13 @@ impl Warmer {
         }
     }
 
-    async fn run(&self, pid: &str, ws: &str, plan: &Plan, stop: &std::sync::atomic::AtomicBool) -> anyhow::Result<()> {
+    async fn run(
+        &self,
+        pid: &str,
+        ws: &str,
+        plan: &Plan,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> anyhow::Result<()> {
         let mut cdp = Cdp::connect(ws).await?;
 
         let before = count_cookies(&mut cdp).await;
@@ -201,11 +232,20 @@ impl Warmer {
         let target_id = targets
             .get("targetInfos")
             .and_then(|t| t.as_array())
-            .and_then(|a| a.iter().find(|t| t.get("type").and_then(|v| v.as_str()) == Some("page")))
+            .and_then(|a| {
+                a.iter()
+                    .find(|t| t.get("type").and_then(|v| v.as_str()) == Some("page"))
+            })
             .and_then(|t| t.get("targetId").and_then(|v| v.as_str()))
             .ok_or_else(|| anyhow::anyhow!("the browser has no page to drive"))?
             .to_string();
-        let attached = timed(&mut cdp, None, "Target.attachToTarget", json!({ "targetId": target_id, "flatten": true })).await?;
+        let attached = timed(
+            &mut cdp,
+            None,
+            "Target.attachToTarget",
+            json!({ "targetId": target_id, "flatten": true }),
+        )
+        .await?;
         let sid = attached
             .get("sessionId")
             .and_then(|v| v.as_str())
@@ -219,7 +259,9 @@ impl Warmer {
             let url = normalise(url);
             self.set(pid, |p| p.current = Some(url.clone())).await;
 
-            timed(&mut cdp, Some(&sid), "Page.navigate", json!({ "url": url })).await?;
+            navigation_ok(
+                &timed(&mut cdp, Some(&sid), "Page.navigate", json!({ "url": url })).await?,
+            )?;
             // Let it paint. Load events would be more exact and need
             // Page.enable; a pause that varies is closer to a person anyway.
             sleep(jitter(1800, 4200), stop).await;
@@ -229,7 +271,15 @@ impl Warmer {
             if plan.follow_link && !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 if let Some(next) = same_site_link(&mut cdp, &sid).await {
                     self.set(pid, |p| p.current = Some(next.clone())).await;
-                    let _ = timed(&mut cdp, Some(&sid), "Page.navigate", json!({ "url": next })).await;
+                    navigation_ok(
+                        &timed(
+                            &mut cdp,
+                            Some(&sid),
+                            "Page.navigate",
+                            json!({ "url": next }),
+                        )
+                        .await?,
+                    )?;
                     sleep(jitter(1800, 4200), stop).await;
                     self.browse(&mut cdp, &sid, plan, stop).await;
                 }
@@ -249,19 +299,34 @@ impl Warmer {
 
     /// Read the page the way a person does: scroll down in uneven steps,
     /// pause, sometimes scroll back a little, for about the dwell time.
-    async fn browse(&self, cdp: &mut Cdp, sid: &str, plan: &Plan, stop: &std::sync::atomic::AtomicBool) {
+    async fn browse(
+        &self,
+        cdp: &mut Cdp,
+        sid: &str,
+        plan: &Plan,
+        stop: &std::sync::atomic::AtomicBool,
+    ) {
         let (lo, hi) = plan.dwell_seconds;
         let total = Duration::from_millis(jitter(lo.max(1) * 1000, hi.max(lo.max(1)) * 1000));
         let started = Instant::now();
         while started.elapsed() < total && !stop.load(std::sync::atomic::Ordering::Relaxed) {
-            let dy: f64 = if jitter(0, 9) < 2 { -(jitter(80, 240) as f64) } else { jitter(180, 620) as f64 };
-            if timed(cdp, Some(sid), "Input.dispatchMouseEvent", json!({
+            let dy: f64 = if jitter(0, 9) < 2 {
+                -(jitter(80, 240) as f64)
+            } else {
+                jitter(180, 620) as f64
+            };
+            if timed(
+                cdp,
+                Some(sid),
+                "Input.dispatchMouseEvent",
+                json!({
                     "type": "mouseWheel",
                     "x": jitter(200, 700), "y": jitter(200, 500),
                     "deltaX": 0, "deltaY": dy
-                }))
-                .await
-                .is_err()
+                }),
+            )
+            .await
+            .is_err()
             {
                 // The page is not taking input; reading it further is pointless.
                 return;
@@ -295,7 +360,9 @@ async fn same_site_link(cdp: &mut Cdp, sid: &str) -> Option<String> {
         }))
         .await
         .ok()?;
-    r.pointer("/result/value").and_then(|v| v.as_str()).map(str::to_string)
+    r.pointer("/result/value")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
 }
 
 /// A CDP call that gives up rather than hangs. `Input.dispatchMouseEvent` waits
@@ -303,8 +370,18 @@ async fn same_site_link(cdp: &mut Cdp, sid: &str) -> Option<String> {
 /// occluded can take its time; the first live run sat inside one such call
 /// for minutes with Stop pressed. Ten seconds is generous for anything here,
 /// and a timed-out call is logged by name so the next diagnosis is a grep.
-async fn timed(cdp: &mut Cdp, session: Option<&str>, method: &str, params: serde_json::Value) -> anyhow::Result<serde_json::Value> {
-    match tokio::time::timeout(Duration::from_secs(10), cdp.call_in(session, method, params)).await {
+async fn timed(
+    cdp: &mut Cdp,
+    session: Option<&str>,
+    method: &str,
+    params: serde_json::Value,
+) -> anyhow::Result<serde_json::Value> {
+    match tokio::time::timeout(
+        Duration::from_secs(10),
+        cdp.call_in(session, method, params),
+    )
+    .await
+    {
         Ok(r) => r,
         Err(_) => {
             tracing::warn!(method, "CDP call timed out during warm-up");
@@ -323,12 +400,29 @@ async fn count_cookies(cdp: &mut Cdp) -> usize {
 
 fn normalise(url: &str) -> String {
     let u = url.trim();
-    if u.contains("://") { u.to_string() } else { format!("https://{u}") }
+    if u.contains("://") {
+        u.to_string()
+    } else {
+        format!("https://{u}")
+    }
+}
+
+fn navigation_ok(reply: &serde_json::Value) -> anyhow::Result<()> {
+    if reply
+        .get("errorText")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|text| !text.is_empty())
+    {
+        anyhow::bail!("task.navigation");
+    }
+    Ok(())
 }
 
 fn jitter(lo: u64, hi: u64) -> u64 {
     use rand::Rng;
-    if hi <= lo { return lo; }
+    if hi <= lo {
+        return lo;
+    }
     rand::thread_rng().gen_range(lo..=hi)
 }
 
@@ -344,7 +438,10 @@ async fn sleep(ms: u64, stop: &std::sync::atomic::AtomicBool) {
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// The list offered when the operator has none: widely read, cookie-heavy,
@@ -376,6 +473,21 @@ mod tests {
     }
 
     #[test]
+    fn a_cdp_navigation_error_does_not_count_as_a_visited_site() {
+        assert!(navigation_ok(
+            &json!({"frameId":"fixture","errorText":"net::ERR_PROXY_CONNECTION_FAILED SECRET"})
+        )
+        .is_err());
+        assert_eq!(
+            navigation_ok(&json!({"errorText":"SECRET"}))
+                .unwrap_err()
+                .to_string(),
+            "task.navigation"
+        );
+        assert!(navigation_ok(&json!({"frameId":"fixture"})).is_ok());
+    }
+
+    #[test]
     fn a_plan_parses_with_defaults() {
         let p: Plan = serde_json::from_str(r#"{"urls":["a.com"]}"#).unwrap();
         assert_eq!(p.dwell_seconds, (8, 25));
@@ -387,7 +499,20 @@ mod tests {
     async fn an_empty_list_is_refused_before_anything_opens() {
         let w = Warmer::new();
         let r = w
-            .start("p", "n", "ws://127.0.0.1:1/x", Plan { urls: vec![], dwell_seconds: (1, 1), follow_link: false, close_after: false, farm_id: None }, |_| Box::pin(async {}))
+            .start(
+                "p",
+                "n",
+                "ws://127.0.0.1:1/x",
+                Plan {
+                    urls: vec![],
+                    dwell_seconds: (1, 1),
+                    follow_link: false,
+                    close_after: false,
+                    farm_id: None,
+                    run_id: None,
+                },
+                |_| Box::pin(async {}),
+            )
             .await;
         assert!(r.is_err());
         assert!(w.status().await.is_empty());

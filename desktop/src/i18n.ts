@@ -1,3 +1,4 @@
+import {tasksEnglish,tasksChinese} from "./locales/tasks";
 import { healthEnglish, healthChinese } from "./locales/health";
 import { proxyImportEnglish, proxyImportChinese } from "./locales/proxy-import";
 import { frontProxyEnglish, frontProxyChinese } from "./locales/front-proxy";
@@ -65,6 +66,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 const en = {
   ...localApiEnglish,
   ...healthEnglish,
+  ...tasksEnglish,
   ...proxyPoolsEnglish,
   ...mirrorEnglish,
   ...proxyImportEnglish,
@@ -1491,6 +1493,7 @@ export function dictionary(): Record<string, string> {
 const ru: Record<Key, string> = {
   ...localApiEnglish,
   ...healthEnglish,
+  ...tasksEnglish,
   ...mirrorEnglish,
   ...frontProxyEnglish,
   ...proxyImportEnglish,
@@ -2953,6 +2956,7 @@ const ru: Record<Key, string> = {
 const zh: Record<Key, string> = {
   ...localApiChinese,
   ...healthChinese,
+  ...tasksChinese,
   ...frontProxyChinese,
   ...mirrorChinese,
   ...proxyImportChinese,

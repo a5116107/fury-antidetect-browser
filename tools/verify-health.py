@@ -45,7 +45,7 @@ class Origin(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Connection", "close")
         self.end_headers()
-        with contextlib.suppress(BrokenPipeError,ConnectionResetError): self.wfile.write(raw)
+        with contextlib.suppress(BrokenPipeError,ConnectionResetError,ConnectionAbortedError): self.wfile.write(raw)
 
 class Routes(dict):
     def __init__(self, address): super().__init__(); self.address = address

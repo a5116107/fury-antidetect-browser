@@ -189,15 +189,6 @@ export interface SessionRow {
   current: boolean;
 }
 
-export interface WarmPlan {
-  urls: string[];
-  dwell_seconds: [number, number];
-  follow_link: boolean;
-  close_after: boolean;
-  /** Set on a farming session: the run reports back to its plan. */
-  farm_id?: string;
-}
-
 /** A link, or a folder of them: a folder is a node with no `url`. */
 export interface BookmarkNode {
   title: string;
@@ -216,6 +207,10 @@ export interface BookmarkSet {
 
 /** A warm-up on a schedule, over days. See agent/src/farm.rs. */
 export interface FarmSpec {
+  request_id?: string;
+  action?: "warm" | "health";
+  once_at_ms?: number | null;
+  close_after?: boolean;
   name: string;
   urls: string[];
   days: number;
@@ -233,14 +228,18 @@ export interface FarmTarget {
   name: string;
   origin: Origin;
   timezone: string | null;
+  server?: string | null;
 }
 
 export type FarmOutcome =
   | { kind: "done"; sites: number; cookies: number }
   | { kind: "failed"; error: string }
-  | { kind: "skipped"; why: string };
+  | { kind: "skipped"; why: string }
+  | { kind: "partial"; sites: number; cookies: number; code: string }
+  | { kind: "cancelled" | "interrupted" };
 
 export interface FarmSession {
+  run_id: string;
   at_ms: number;
   urls: string[];
   started_ms?: number | null;
@@ -257,7 +256,16 @@ export interface FarmTrack {
   stage_pending?: string | null;
 }
 
+export interface TaskRun {
+  id: string; profile_id: string; planned_ms: number; started_ms: number; finished_ms: number | null;
+  state: "running" | "done" | "partial" | "failed" | "cancelled" | "interrupted" | "skipped";
+  phase: string; done: number; total: number; code: string | null;
+}
+export interface FarmList { now_ms: number; farms: Farm[]; error: string | null }
 export interface Farm {
+  can_control?: boolean;
+  cancelled: boolean; review_required: boolean; revision: number; history: TaskRun[];
+
   id: string;
   created_ms: number;
   spec: FarmSpec;
@@ -273,19 +281,7 @@ export interface FarmDue {
   origin: Origin;
 }
 
-export interface WarmProgress {
-  profile_id: string;
-  name: string;
-  total: number;
-  done: number;
-  current: string | null;
-  cookies_before: number;
-  cookies_now: number;
-  finished: boolean;
-  stopped: boolean;
-  error: string | null;
-  started_at_ms: number;
-}
+
 
 /** A role the organisation named itself: a set of project rights given to
  *  people project by project. Changing it changes everyone on it. */
@@ -1511,17 +1507,6 @@ export const api = {
   vaultStatus: (retry = false): Promise<{ available: boolean; unreadable: string[] }> =>
     cmd("vault_status", { retry }),
 
-  // ---- warming ------------------------------------------------------------
-
-  /** A team profile is opened by the shell first, lock and all, with the
-   *  debugging port; a local one by the agent. */
-  warmStart: (profiles: { id: string; origin: Origin }[], plan: WarmPlan): Promise<{ started: string[]; refused: Refusal[] }> =>
-    cmd("warm_start", { profiles, plan }),
-  warmStatus: (): Promise<WarmProgress[]> => cmd<WarmProgress[]>("warm_status"),
-  warmStop: (id: string): Promise<unknown> => cmd("warm_stop", { id }),
-  warmClear: (): Promise<unknown> => cmd("warm_clear"),
-  warmDefaults: (): Promise<{ urls: string[] }> => cmd("warm_defaults"),
-
   // ---- bookmark sets ---------------------------------------------------------
   bookmarkSets: (): Promise<BookmarkSet[]> =>
     cmd<{ sets: BookmarkSet[] }>("bookmarks_list").then((r) => r.sets),
@@ -1530,14 +1515,14 @@ export const api = {
 
   // ---- farming: warm-ups on a schedule -----------------------------------
 
-  farmList: (): Promise<{ now_ms: number; farms: Farm[] }> => cmd("farm_list"),
+  farmList: (): Promise<FarmList> => cmd("farm_list"),
+  farmReload: (): Promise<unknown> => cmd("farm_reload"),
   farmCreate: (spec: FarmSpec, targets: FarmTarget[]): Promise<{ id: string }> => cmd("farm_create", { spec, targets }),
   farmDelete: (id: string): Promise<unknown> => cmd("farm_delete", { id }),
   farmPause: (id: string, paused: boolean): Promise<unknown> => cmd("farm_pause", { id, paused }),
   farmDue: (): Promise<FarmDue[]> => cmd<FarmDue[]>("farm_due"),
-  /** Marks the session started and returns the warm-up plan to run it with. */
-  farmClaim: (farmId: string, profileId: string): Promise<WarmPlan> => cmd<WarmPlan>("farm_claim", { farmId, profileId }),
-  farmFail: (farmId: string, profileId: string, error: string): Promise<unknown> => cmd("farm_fail", { farmId, profileId, error }),
+  farmDispatch: (farmId:string,profileId:string):Promise<unknown> => cmd("farm_dispatch",{farmId,profileId}),
+  farmAction:(action:"cancel"|"retry"|"acknowledge",id:string,runIds?:string[],ack=false):Promise<unknown> =>cmd("farm_action",{action,id,runIds:runIds??null,ack}),
   farmStageApplied: (farmId: string, profileId: string): Promise<unknown> => cmd("farm_stage_applied", { farmId, profileId }),
 
   // ---- this machine as a persona ----------------------------------------
