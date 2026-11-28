@@ -248,6 +248,17 @@ Local tasks run with the agent; team tasks also require the desktop connection,
 keys and current launch/export permissions. A completed health-check task means
 the check finished, not that every fingerprint check passed; inspect its report.
 
+**Chromium versions (Windows)** — Settings → Browser engines lists verified
+157 and 158 engines. Download or choose the official archive; size, SHA-256,
+real binary version and free disk space are checked before installation.
+Versions coexist without replacing the current default. Select a fixed version
+in an environment’s editor; another machine must install that exact version,
+otherwise launch stops instead of silently substituting an engine. For an
+existing local environment, **Verify and switch** tries a copy with networking
+blocked, preserves the original data, and offers **Restore previous version**
+or an explicit **Keep this version**. Close the environment before switching.
+Engines referenced by saved/trashed environments or recovery copies stay protected.
+
 **Proxies** — paste a list in any common format; the exit is checked through
 the proxy itself (IP, country, timezone), a mobile proxy is rotated by its
 link, and profiles are created in bulk or from CSV.

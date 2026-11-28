@@ -25,10 +25,28 @@ use serde::{Deserialize, Serialize};
 use crate::locale;
 use crate::persona::Persona;
 
+/// A full version also serves as a managed-directory key. No path syntax,
+/// whitespace, leading zero aliases or unbounded numeric components.
+pub fn browser_version(value: &str) -> Option<u32> {
+    if value.len() > 31 { return None; }
+    let parts: Vec<_> = value.split('.').collect();
+    if parts.len() != 4 { return None; }
+    let mut numbers = Vec::new();
+    for part in parts {
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) || (part.len()>1 && part.starts_with('0')) { return None; }
+        numbers.push(part.parse::<u32>().ok().filter(|n| *n <= 1_000_000)?);
+    }
+    (numbers[0] >= 100 && numbers[0] <= 1000).then_some(numbers[0])
+}
+
 /// Everything a profile may pin about its machine. Every field `None` means
 /// "as the persona has it", and an empty struct is the ordinary case.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MachineOverrides {
+    /// Full Chromium version, not a User-Agent-only override. Missing retains
+    /// the installation's existing default selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_version: Option<String>,
     /// The browser's own UI locale (`--lang`, and what `Intl` resolves).
     /// `None` derives it from the first language, as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -293,6 +311,12 @@ impl MachineOverrides {
     /// locale and the position. Everything else in the context still comes
     /// from the exit or from the profile's own timezone and languages.
     pub fn apply_context(&self, ctx: &mut crate::persona::ProfileContext) {
+        if let Some(version) = self.core_version.as_deref() {
+            if let Some(major) = browser_version(version) {
+                ctx.chrome_major = major;
+                ctx.chrome_full_version = version.into();
+            }
+        }
         if let Some(ui) = &self.ui_locale {
             ctx.ui_locale = ui.clone();
         }
@@ -313,6 +337,9 @@ impl MachineOverrides {
     pub fn apply(&self, base: &Persona, catalogue: &[Persona]) -> Result<Persona, Vec<String>> {
         let mut p = base.clone();
         let mut errs = Vec::new();
+        if self.core_version.as_deref().is_some_and(|v| browser_version(v).is_none()) {
+            errs.push("the Chromium version must contain four numeric components".into());
+        }
 
         if let Some(donor_id) = &self.gpu {
             match catalogue.iter().find(|d| &d.id == donor_id) {
@@ -429,6 +456,23 @@ impl MachineOverrides {
 mod tests {
     use super::*;
     use crate::catalogue;
+
+    #[test]
+    fn a_browser_pin_is_validated_and_moves_ua_and_client_hints_together() {
+        let all=catalogue::all();let base=all.iter().find(|p|p.os.name=="Windows").unwrap();
+        let mut context=crate::persona::ProfileContext{timezone:"Etc/UTC".into(),languages:vec!["en-US".into()],ui_locale:"en-US".into(),geolocation:None,chrome_major:158,chrome_full_version:"158.0.8127.89".into()};
+        let pin=MachineOverrides{core_version:Some("157.0.8103.39".into()),..Default::default()};
+        pin.apply(base,&all).unwrap();pin.apply_context(&mut context);
+        let config=base.derive_core_config(17,&context);
+        assert!(config["navigator"]["userAgent"].as_str().unwrap().contains("Chrome/157."));
+        assert_eq!(config["clientHints"]["fullVersion"],"157.0.8103.39");
+        for bad in ["../core","158.0.1.2/evil","0158.0.1.2","158.0.1","158.0.1.1000001"]{
+            let pin=MachineOverrides{core_version:Some(bad.into()),..Default::default()};
+            assert!(pin.apply(base,&all).is_err());assert!(browser_version(bad).is_none());
+        }
+        let saved:MachineOverrides=serde_json::from_str(&serde_json::to_string(&pin).unwrap()).unwrap();assert_eq!(saved,pin);
+        assert_eq!(serde_json::to_value(MachineOverrides::default()).unwrap().get("core_version"),None);
+    }
 
     #[test]
     fn a_new_windows_profile_on_16_gb_starts_on_8_and_nothing_else_moves() {

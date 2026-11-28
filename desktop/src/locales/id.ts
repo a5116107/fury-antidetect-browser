@@ -1,3 +1,4 @@
+import {coresEnglish} from "./cores";
 import {tasksEnglish} from "./tasks";
 import { healthEnglish } from "./health";
 import {mirrorEnglish} from "./mirror";
@@ -19,6 +20,7 @@ export const id: Record<Key, string> = {
   ...proxyPoolsEnglish,
   ...localApiEnglish,
   ...healthEnglish,
+  ...coresEnglish,
   ...tasksEnglish,
   "app.projects": "Proyek",
   "app.newProject": "Proyek baru",

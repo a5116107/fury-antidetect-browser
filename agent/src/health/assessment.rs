@@ -44,18 +44,20 @@ pub(super) fn classify(
         .next()
         .and_then(|v| v.split('.').next())
         .and_then(|n| n.parse::<u32>().ok());
+    let expected_major=snapshot.expected["clientHints"]["fullVersion"].as_str()
+        .and_then(fury_shared::overrides::browser_version).unwrap_or(crate::CHROME_MAJOR);
     out.push(check(
         "core",
         if major.is_none() {
             "unknown"
-        } else if major == Some(crate::CHROME_MAJOR) {
+        } else if major == Some(expected_major) {
             "pass"
         } else {
             "warn"
         },
         if major.is_none() {
             "noEvidence"
-        } else if major == Some(crate::CHROME_MAJOR) {
+        } else if major == Some(expected_major) {
             "coreMatches"
         } else {
             "coreMismatch"

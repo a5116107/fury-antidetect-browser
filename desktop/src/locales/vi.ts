@@ -1,3 +1,4 @@
+import {coresEnglish} from "./cores";
 import {tasksEnglish} from "./tasks";
 import { healthEnglish } from "./health";
 import {mirrorEnglish} from "./mirror";
@@ -19,6 +20,7 @@ export const vi: Record<Key, string> = {
   ...proxyPoolsEnglish,
   ...localApiEnglish,
   ...healthEnglish,
+  ...coresEnglish,
   ...tasksEnglish,
   "app.projects": "Dự án",
   "app.newProject": "Dự án mới",

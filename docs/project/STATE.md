@@ -1,53 +1,48 @@
 # Project state
 
 <!-- resume:start -->
-PM07 complete b455f64; PM10.1 installed42d3e60; original14:
-7done/3partial(PM03,PM10,PM14)/4open(PM08,PM11,PM12,PM13).
-Authorized local code/tests/build/install/commit; keep user/OS data+rollback;
-no official-origin push. PM07 native/runtime/team/install/data/rollback PASS.
-PM10 contract PRODUCT_MATURITY.md section24. Real installed158.0.8127.89 unchanged.
-Single installer: precommit version/dependency check, OS lease, failed rename
-restores old path, retained predecessor/crash gap recovery, owned scratch cleanup.
-Final cargo check PASS; agent388/2existing ignored PASS; unchanged desktop46 PASS.
-TypeScript/Vite/NSIS build40933 PASS; final install exit0. Runtime 2archive installs,
-wrong/incomplete candidate preservation, current+previous browser/two-hop PASS;
-task batch/cancel/occupied/restart/failed-only retry PASS (core-install-runtime).
-Installed native controls/themes/sizes/keyboard/contrast PASS; 11tables/integrity/
-farm/settings/core/OS proxy/rollback PASS (core-install-native/readback logs).
-Real157.0.8103.39+158.0.8127.89 CDP versions ran simultaneously. Official157
-archive hash verified; dist-win/cores tree is reusable cache, not disposable.
-Next: PM10.2-.4 version catalogue, profile pin, UA/Client-Hints matching, profile
-upgrade/recovery and native product flow. Resource probe does not close PM10.
-PM08 RPA also ready. New scratch/processes reclaimed; prior rejected historical
-paths stay protected. Provider/signing remain scoped external waits only.
+PM10 complete: final Windows NSIS install0, genuine157/158 pin/UA+CH/two-hop,
+copy trial/exact old cookie backup/restart/restore/failed-trial/missing-backup PASS.
+602 source tests PASS (396agent/2ignored,47desktop,142shared,17platform).
+Final native picker/repair/switch/restore/exit/theme/size/keyboard/12px+4.5:1 PASS;
+cores-installed.log. Actual old pair/new app/reopen original data PASS;
+cores-readback.log:11tables/profile files/farm/core/OSproxy unchanged; prefs exact.
+Rollback pair+DB at dist-win/rollback-cores; original baseline cores-before.json.
+Original14:8done/2partial/4open. Source baseline5a49927; local commit next.
+No official-origin push; local code/test/build/install authorized. Contract section24.
+Next PM11: WSL Ubuntu24.04+WSLg+root available; no official Linux core asset.
+Linux cargo network timed out; exact owned check exited. Offline check reusing
+Windows registry needs aes0.8.4, download only lock-checksummed missing crates;
+use stable ~/.cache/fury-cargo-target, no clone or OS proxy change.
+Historical native deletion rejections remain protected (cleanup section).
+Real supplier/signing waits remain separate; PM08/11/12/13 not delivered.
 <!-- resume:end -->
 
 ## Acceptance
-- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM09 (7); PM03/PM10/PM14 partial (3); PM08/PM11/PM12/PM13 open (4).
+- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM09/PM10 (8); PM03/PM14 partial (2); PM08/PM11/PM12/PM13 open (4).
 - PM01: verified plan + actual 8-page/32-state prototype, not future business code.
 - PM02: installed network settings, explicit system fixed-proxy read, validation,
   front failure/recovery and unchanged OS proxy/data. Plan sections 8/13.
 - PM05: verified favorites/views/columns/bulk editing/undo/permissions/performance;
-  real PostgreSQL roles/CAS, native 1k/10k, install/restart/data PASS. 搂15.
+  real PostgreSQL roles/CAS, native 1k/10k, install/restart/data PASS. §15.
 - PM03: .1/.2 installed, request metadata and guarded manual session change.
   .3 source/runtime/native/installed and native owner team transport verified;
   real supplier and multi-member handoff acceptance remain pending.
-  .4 local pool implementation and installed acceptance verified per 搂20; .5
-  system fixed-follow locally verified per 搂21; real supplier/team acceptance pending.
+  .4 local pool implementation and installed acceptance verified per §20; .5
+  system fixed-follow locally verified per §21; real supplier/team acceptance pending.
 - PM04: verified real-browser diagnostics/history, explicit services/permissions,
   native UI/install/rollback/data and Windows settings isolation. §22.
 - PM06: verified ingress bounds, scoped CRUD/check/import/rotate/credential routes,
   keyset pagination, ETag/If-Match, token-bound idempotency, RFC 9457/settings UI.
-  Source/native/UI build and NSIS install PASS. 搂19.
-  Installed Settings鈫扡ocal API enable/token/copy/use/revoke/401/disable and
+  Source/native/UI build and NSIS install PASS. §19.
+  Installed Settings → Local API enable/token/copy/use/revoke/401/disable and
   close/reopen defaults and data preservation PASS; no API test state remains.
 - PM07: verified installed task center, single scheduler, persisted claim/run fence,
   cancellation cleanup, no restart replay, failed-only retry and current team permissions.
-  Agent380/2 ignored, desktop46; native UI/runtime/team/install/data/rollback PASS. 搂23.
+  Agent380/2 ignored, desktop46; native UI/runtime/team/install/data/rollback PASS. §23.
 - PM08: pending visual RPA/templates/debug/publish (PM07); no placeholder completion.
-- PM09: verified complete; real two-core click/text/layout/lifecycle, native UI/install/restart, rollback and data preservation. PRODUCT_MATURITY.md 搂17.
-- PM10: .1 installer recovery verified/installed (§24); genuine158/157 coexistence tested.
-  .2-.4 catalogue/per-profile pin/upgrade recovery and two-version product flow pending.
+- PM09: verified complete; real two-core click/text/layout/lifecycle, native UI/install/restart, rollback and data preservation. PRODUCT_MATURITY.md §17.
+- PM10: verified complete/installed (§24); genuine157/158, pins/UA+CH, copy trial/backup/restore, failed recovery, native/team/installer/original-data/rollback PASS.
 - PM11: pending actual Linux graphical/headless/install/upgrade validation (PM10).
 - PM12: pending independent Firefox/mobile/cloud-device deliveries (PM10/resources).
 - PM13: pending SSO/revocation/cross-org/team handoff (PM06/PM07, isolated IdP).
@@ -55,10 +50,8 @@ paths stay protected. Provider/signing remain scoped external waits only.
   and product backup/restore remain open; certificate owner: operator.
 
 ## Preserved prior evidence and external observations
-- FP1-FP3, BI1-BI4, PX1-PX5, PV1-PV4 delivered locally per PROXY_CHAIN.md,
-  PROXY_IMPORT.md and PROXY_EXPERIENCE.md; no upstream sync claimed.
-- CP1-CP3 verified one-tunnel checks, route-bound protocol hints and local geolocation.
-  CP4 partial: original ten-row live timing awaits operator repaste after lost draft.
+- Earlier proxy deliveries retain their existing linked contracts; no upstream sync.
+- CP1-CP3 verified; CP4 live ten-row timing awaits operator repaste after lost draft.
 - Real supplier source-IP allowlist, quota/actual response and final dynamic egress:
   owner operator; release actual two-hop provider observation. Templates resolved
   endpoint discovery only. No API was automatically called and no expiry inferred.
@@ -82,3 +75,6 @@ paths stay protected. Provider/signing remain scoped external waits only.
 - Interrupted API fixture `%TEMP%/fury-local-api-hccz5rzs`: 139 files/7992874 bytes. Its native removal was rejected before execution; host/operator releases native removal. The shared helper now allows a bounded 10-second WebView flush; real 4-second Windows-lock, failed-body/repetition and bounded-failure tests pass. Installed API verification repeated twice with cleanup PASS.
 - Additional failed test scratch `%TEMP%/fury-health-recovery-01a2222d-06ba-7213-95b7-3f4cc8578f05`: one fixture.db/139264 bytes; bounded native removal rejected before execution in PM07. Host/operator releases native removal; producer now covers real 600ms exclusive handles.
 - PM04 test scratch: 13 `fury-health-{history,work}-UUID` TEMP roots from this turn, 27 files/4,830,600 bytes; path/link/content/process inventory verified. Native exact-name removal was rejected before execution; keep these roots pending host/operator release, no alternate tool. Producer now explicitly closes SQLite pools before TempDir; focused tests pass with no additional roots.
+
+- PM10 `%TEMP%/fury-cores-r14gm2mp`: picker exited; first failed recovery
+  `%TEMP%/fury-core-profile-recovery-01a222b8-de6d-7580-902a-27d37af53f84`: 3 files/345,896 bytes. Both native removals rejected before execution; host releases deletion, no alternate tools.

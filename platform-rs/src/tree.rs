@@ -33,6 +33,41 @@
 use std::io;
 use std::path::Path;
 
+/// Free space for the actual installation filesystem, without allocating it.
+pub fn available_bytes(path: &Path) -> io::Result<u64> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut available = 0;
+        // SAFETY: a live NUL-terminated path and valid writable output pointer.
+        if unsafe {
+            windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+                path.as_ptr(),
+                &mut available,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(available)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+        let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+        // SAFETY: both pointers live through the call; initialized only on success.
+        if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let stat = unsafe { stat.assume_init() };
+        Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+    }
+}
+
 /// Copies `src` into `into`, keeping whatever this platform needs kept.
 pub fn copy_tree(src: &Path, into: &Path) -> io::Result<()> {
     #[cfg(unix)]
@@ -137,16 +172,29 @@ mod tests {
         let src = root.join("Fury.app/Contents");
         std::fs::create_dir_all(src.join("MacOS")).unwrap();
         std::fs::write(src.join("MacOS/Fury"), b"#!").unwrap();
-        std::fs::set_permissions(src.join("MacOS/Fury"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(
+            src.join("MacOS/Fury"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
         std::os::unix::fs::symlink("MacOS", src.join("Current")).unwrap();
 
         let dst = root.join("Named.app");
         clone_tree(&root.join("Fury.app"), &dst).unwrap();
         let exe = dst.join("Contents/MacOS/Fury");
         assert_eq!(std::fs::read(&exe).unwrap(), b"#!");
-        assert_eq!(std::fs::metadata(&exe).unwrap().permissions().mode() & 0o777, 0o755);
-        assert!(std::fs::symlink_metadata(dst.join("Contents/Current")).unwrap().file_type().is_symlink());
-        assert!(clone_tree(&root.join("Fury.app"), &dst).is_err(), "an existing target is refused");
+        assert_eq!(
+            std::fs::metadata(&exe).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        assert!(std::fs::symlink_metadata(dst.join("Contents/Current"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert!(
+            clone_tree(&root.join("Fury.app"), &dst).is_err(),
+            "an existing target is refused"
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -162,7 +210,10 @@ mod tests {
         copy_tree_portable(&src, &dst).unwrap();
 
         assert_eq!(std::fs::read(dst.join("chrome.exe")).unwrap(), b"MZ");
-        assert_eq!(std::fs::read(dst.join("Locales/en-GB.pak")).unwrap(), b"pak");
+        assert_eq!(
+            std::fs::read(dst.join("Locales/en-GB.pak")).unwrap(),
+            b"pak"
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -198,7 +249,10 @@ mod tests {
 
         let link = into.join("Fury.app/Versions/Current");
         assert!(
-            std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(),
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
             "the link was followed — a flattened bundle does not launch"
         );
         std::fs::remove_dir_all(&root).unwrap();

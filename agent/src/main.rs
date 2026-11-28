@@ -19,6 +19,7 @@ mod cookies;
 mod diagnose;
 mod dock;
 mod core_download;
+mod cores;
 mod front_proxy;
 mod proxy_import;
 mod proxy_source;

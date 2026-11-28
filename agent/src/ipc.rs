@@ -98,6 +98,20 @@ pub struct Coded {
     pub message: String,
 }
 
+fn core_error(error: anyhow::Error) -> anyhow::Error {
+    let code = error.chain().find_map(|e| match e.to_string().as_str() {
+        "core.missing"=>Some("core.missing"),"core.invalid"=>Some("core.invalid"),
+        "core.unsupported"=>Some("core.unsupported"),"core.busy"=>Some("core.busy"),
+        "core.inUse"=>Some("core.inUse"),"core.referenced"=>Some("core.referenced"),
+        "core.damaged"=>Some("core.damaged"),"core.upgradeRequired"=>Some("core.upgradeRequired"),
+        "core.confirmRequired"=>Some("core.confirmRequired"),"core.recoveryExists"=>Some("core.recoveryExists"),
+        "core.recoveryFailed"=>Some("core.recoveryFailed"),"core.trialFailed"=>Some("core.trialFailed"),
+        "core.backupMissing"=>Some("core.backupMissing"),
+        _=>None,
+    });
+    match code {Some(code)=>Coded{code,message:code.into()}.into(),None=>error}
+}
+
 fn proxy_pool_error(error: anyhow::Error) -> anyhow::Error {
     let code = match error.to_string().as_str() {
         "pool.invalidName" => Some("pool.invalidName"),
@@ -136,6 +150,8 @@ fn refusal(id: &str, e: &anyhow::Error) -> serde_json::Value {
 
 /// A profile that is open right now.
 struct Running {
+    /// Shared OS lease prevents replacing this version while a browser uses it.
+    _core_lease: Option<std::fs::File>,
     child: std::process::Child,
     /// Released only after the browser process is closed; a restart turns it
     /// into an explicit recovery item instead of making it available early.
@@ -728,7 +744,8 @@ impl Agent {
             let mut running = self.running.lock().await;
             running.iter_mut().all(|(_, e)| matches!(e.child.try_wait(), Ok(Some(_))))
         };
-        none_open && !self.core_download.lock().await.running && !self.farms.lock().await.list.iter().any(|f|!f.paused&&!f.finished()&&f.targets.iter().any(|t|t.is_local()))
+        let no_launch=self.opening.lock().unwrap_or_else(|e|e.into_inner()).is_empty();
+        none_open && no_launch && !self.core_download.lock().await.running && !self.farms.lock().await.list.iter().any(|f|!f.paused&&!f.finished()&&f.targets.iter().any(|t|t.is_local()))
     }
 
     /// Notice browsers the operator closed from their own window.
@@ -1200,12 +1217,37 @@ impl Agent {
                         .into());
                     }
                 }
-                crate::core_download::start(Arc::clone(&self.core_download));
+                crate::core_download::start(Arc::clone(&self.core_download), None, None).await?;
                 Ok(json!({ "started": true }))
             }
             // Same thing the shell shows in its bar, on its own, for the CLI
             // and for anybody polling without wanting the rest of `status`.
             "core.downloadStatus" => Ok(serde_json::to_value(&*self.core_download.lock().await)?),
+            "core.versions" => crate::cores::inventory(&self.store).await.map_err(core_error),
+            "core.installVersion" => {
+                let version=str_param(&params,"version")?.to_owned();
+                let path=params.get("path").and_then(|v|v.as_str()).filter(|p|!p.is_empty()).map(std::path::PathBuf::from);
+                crate::core_download::start(Arc::clone(&self.core_download),Some(version),path).await.map_err(core_error)?;
+                Ok(json!({"started":true}))
+            }
+            "core.cancelDownload" => {crate::core_download::cancel(&self.core_download).await?;Ok(json!({"cancelled":true}))}
+            "core.removeVersion" => {let _route=self.route_lock.write().await;crate::cores::remove(&self.store,&str_param(&params,"version")?).await.map_err(core_error)?;Ok(json!({"removed":true}))}
+            "core.profileStatus" => Ok(serde_json::to_value(crate::cores::profile::status(&str_param(&params,"id")?).map_err(core_error)?)?),
+            "core.switchProfile" | "core.restoreProfile" | "core.keepProfile" => {
+                let _route=self.route_lock.read().await;
+                let id=str_param(&params,"id")?;
+                if self.running.lock().await.get_mut(&id).is_some_and(|r|r.child.try_wait().is_ok_and(|s|s.is_none())) {
+                    return Err(core_error(anyhow::anyhow!("core.inUse")));
+                }
+                let _opening=Opening::take(&self.opening,&id).ok_or_else(||core_error(anyhow::anyhow!("core.inUse")))?;
+                let ack=params.get("ack").and_then(|v|v.as_bool()).unwrap_or(false);
+                match method {
+                    "core.switchProfile"=>crate::cores::profile::switch(&self.store,&id,&str_param(&params,"version")?,ack).await,
+                    "core.restoreProfile"=>crate::cores::profile::restore(&self.store,&id,ack).await,
+                    _=>crate::cores::profile::keep(&id,ack),
+                }.map_err(core_error)?;
+                Ok(json!({"completed":true}))
+            }
 
             "proxies.get" => {
                 let id = str_param(&params, "id")?;
@@ -2113,6 +2155,21 @@ impl Agent {
             "profiles.upsert" => {
                 let _route=self.route_lock.write().await;
                 let mut profile: Profile = serde_json::from_value(params.clone())?;
+                if let Some(old)=self.store.profile(&profile.id).await? {
+                    if old.overrides.core_version!=profile.overrides.core_version {
+                        if self.running.lock().await.get_mut(&profile.id).is_some_and(|r|r.child.try_wait().is_ok_and(|s|s.is_none())) {
+                            return Err(core_error(anyhow::anyhow!("core.inUse")));
+                        }
+                        let dir=paths::profile_dir(&profile.id);
+                        if dir.join("Default").exists() {
+                            let actual=std::fs::read_to_string(dir.join("Last Version")).ok();
+                            let selected=profile.overrides.core_version.clone().or_else(||crate::core_binary().and_then(|p|crate::core_version(&p)));
+                            if actual.as_deref().map(str::trim)!=selected.as_deref() {
+                                return Err(core_error(anyhow::anyhow!("core.upgradeRequired")));
+                            }
+                        }
+                    }
+                }
                 if let Some(expected) = params.get("_api_if_match").and_then(|value| value.as_str()) {
                     let current = self.store.profile(&profile.id).await?
                         .ok_or_else(|| anyhow::anyhow!("api.resourceNotFound"))?;
@@ -2980,13 +3037,10 @@ impl Agent {
                             .await?
                             .ok_or_else(|| anyhow::anyhow!("no such profile"))?;
                         let (config, ui_locale) = quiet_config(&profile)?;
-                        let binary = self.core().ok_or_else(|| {
-                            anyhow::anyhow!(
-                                "this profile's cookies have to be converted before they can \
-                                 leave this machine, and that needs the browser, which is not \
-                                 installed. Download it and send the profile again"
-                            )
-                        })?;
+                        let pin=profile.overrides.core_version.clone();
+                        let selection=tokio::task::spawn_blocking(move||crate::cores::select(pin.as_deref())).await?.map_err(core_error)?;
+                        let binary=&selection.path;
+
                         let core = crate::rekey::Core {
                             binary: &binary,
                             config: &config,
@@ -3071,6 +3125,7 @@ impl Agent {
                 let _route = self.route_lock.write().await;
                 let id = str_param(&params, "id")?;
                 self.store.purge_profile(&id, &paths::profile_dir(&id)).await.map_err(proxy_pool_error)?;
+                crate::cores::profile::purge(&id).map_err(core_error)?;
                 Ok(json!({}))
             }
 
@@ -3397,6 +3452,10 @@ impl Agent {
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("no such profile"))?,
         };
+        if !from_server && uuid::Uuid::parse_str(profile_id).is_ok() {
+            crate::cores::profile::recover_interrupted(&self.store,profile_id).await.map_err(core_error)?;
+            profile=self.store.profile(profile_id).await?.ok_or_else(||anyhow::anyhow!("no such profile"))?;
+        }
         let pool_lease = if from_server {
             None
         } else if let Some(pool_id) = profile.proxy_pool_id.as_deref() {
@@ -3457,18 +3516,12 @@ impl Agent {
             .into());
         }
 
-        let core = self.core().ok_or_else(|| {
-            // The reason matters more than the fact. "No core" with a stale
-            // FURY_CORE set reads as "you never installed one", and the person
-            // goes and installs a second copy that is also not used.
-            match crate::core_lookup_problem() {
-                Some(why) => anyhow::anyhow!("no core binary: {why}"),
-                None => anyhow::anyhow!(
-                    "no core binary found. Install one with `fury-agent install-core <file>`, \
-                     build it, or point FURY_CORE at one"
-                ),
-            }
-        })?;
+        let pin=profile.overrides.core_version.clone();
+        let selection=tokio::task::spawn_blocking(move||crate::cores::select(pin.as_deref())).await?
+            .map_err(core_error)?;
+        let core=selection.path;
+        let selected_version=selection.version;
+
 
         // The persona as this profile presents it, with anything the operator
         // pinned by hand applied and the whole re-validated: an override that
@@ -3681,8 +3734,8 @@ impl Agent {
             ui_locale,
             // Same lookup as the timezone, so the two cannot disagree.
             geolocation: exit_location.as_deref().and_then(parse_location),
-            chrome_major: crate::CHROME_MAJOR,
-            chrome_full_version: crate::CHROME_FULL_VERSION.to_string(),
+            chrome_major: fury_shared::overrides::browser_version(&selected_version).unwrap_or(crate::CHROME_MAJOR),
+            chrome_full_version: selected_version.clone(),
         };
         // A pinned UI locale or position wins over the exit. The UI locale is
         // read back out of the context for `--lang` below, so the command line
@@ -3866,6 +3919,13 @@ impl Agent {
         }
 
         // The profile's own pages on every launch, the start page on the first.
+        if profile.overrides.core_version.is_some() && dir.join("Default").exists() {
+            if let Ok(previous)=std::fs::read_to_string(dir.join("Last Version")) {
+                if previous.trim()!=selected_version {
+                    return Err(core_error(anyhow::anyhow!("core.upgradeRequired")));
+                }
+            }
+        }
         let start_urls = start_urls_for(&dir, &profile.start_urls, &start_page);
 
         // Whatever has been installed for this profile. Read from disk rather
@@ -3969,6 +4029,7 @@ impl Agent {
             profile.id.clone(),
             Running {
                 child,
+                _core_lease: Some(selection.lease),
                 proxy_lease_id: proxy_lease_id.clone(),
                 relay_port,
                 ws_endpoint: cdp_endpoint.as_ref().map(|(_, ws)| ws.clone()),
@@ -4227,7 +4288,7 @@ impl Agent {
 /// The profile's own persona and seed, so it is a config the core has already
 /// accepted, with nothing asked of the proxy: the timezone and languages a
 /// launch takes from the exit are fixed here, because no site will see them.
-fn quiet_config(profile: &Profile) -> anyhow::Result<(serde_json::Value, String)> {
+pub(crate) fn quiet_config(profile: &Profile) -> anyhow::Result<(serde_json::Value, String)> {
     let persona = crate::personas::load(&profile.persona_id)?;
     let persona = profile
         .overrides
@@ -4527,7 +4588,7 @@ mod tests {
         agent.running.lock().await.insert(profile_id.into(), super::Running {
             child, proxy_lease_id: Some(lease.id.clone()), server: None, profile_key: None,
             key_generation: None, lock_token: None, heartbeat: None, relay_port: 0,
-            ws_endpoint: None, health: None, task_run: None, background: false, relay: tokio::spawn(async {}),
+            _core_lease: None, ws_endpoint: None, health: None, task_run: None, background: false, relay: tokio::spawn(async {}),
         });
         let stopped = agent.stop(profile_id).await.unwrap();
         assert_eq!(stopped["stopped"], true);
@@ -4787,6 +4848,7 @@ mod exit_check_tests {
             "p1".into(),
             super::Running {
                 child,
+                _core_lease: None,
                 proxy_lease_id: None,
                 server: None,
                 profile_key: None,

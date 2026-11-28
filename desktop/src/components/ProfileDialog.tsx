@@ -10,12 +10,13 @@ import { ProxyChecker } from "./ProxyChecker";
 import { validProxyEndpoint } from "../proxyExperience";
 import { WireGuardConf } from "./WireGuardConf";
 import { SUGGESTED } from "../status";
-import { api, type DomainList, type LocalProxy, type ProxyCheckResult, type MachineOverrides, type Persona, type Preview, type Profile, type Project, type ProxyPool } from "../api";
+import { api, type CoreInventory, type DomainList, type LocalProxy, type ProxyCheckResult, type MachineOverrides, type Persona, type Preview, type Profile, type Project, type ProxyPool } from "../api";
 import { Logins } from "./Logins";
 import { countryPrefix } from "../flag";
 import { ProfileExtensions } from "./ProfileExtensions";
 import { Select } from "./Select";
 import { SuggestInput } from "./SuggestInput";
+import {useAsk} from "./Ask";
 
 // "Logins" only exists for a profile that has been saved: a login belongs to a
 // profile id, and there is no id until the first save. Showing an empty tab on
@@ -285,6 +286,30 @@ export function ProfileDialog({
   // it"; the whole is validated with the persona by the preview, the save and
   // the launch alike.
   const [overrides, setOverrides] = useState<MachineOverrides>(editing?.overrides ?? {});
+  const {ask:askCore,dialog:coreDialog}=useAsk();
+  const [coreBaseline,setCoreBaseline]=useState(editing?.overrides?.core_version??"");
+  const [coreRecovery,setCoreRecovery]=useState<Awaited<ReturnType<typeof api.profileCoreStatus>>>(null);
+  const [coreChanging,setCoreChanging]=useState(false);
+  const coreLock=useRef(false);
+  const coreDirty=!!editing&&(overrides.core_version??"")!==coreBaseline;
+  const changeCore=async(action:"switch"|"restore"|"keep")=>{
+    if(!editing||editing.origin!=="local"||coreLock.current)return;coreLock.current=true;
+    try{
+    const confirm=action==="switch"?"core.switchTitle":action==="restore"?"core.restoreTitle":"core.keepTitle";
+    const detail=action==="switch"?"core.switchDetail":action==="restore"?"core.restoreDetail":"core.keepDetail";
+    if(await askCore({title:t(confirm),detail:t(detail),confirmLabel:t(action==="switch"?"core.switch":action==="restore"?"core.restore":"core.keep"),danger:action!=="switch"})===null)return;
+    setCoreChanging(true);setError(null);
+    try{const version=overrides.core_version||coreInventory?.installed.find(r=>!r.managed)?.version;
+      await api.profileCore(action,editing.id,version);const recovery=await api.profileCoreStatus(editing.id);setCoreRecovery(recovery);
+      const current=(await api.profiles(undefined,"local")).find(p=>p.id===editing.id)?.overrides?.core_version??"";
+      setCoreBaseline(current);setOv({core_version:current||undefined});
+    }catch(e){setError(say(e));}finally{setCoreChanging(false);}
+    }finally{coreLock.current=false;}
+  };
+  const [coreInventory,setCoreInventory]=useState<CoreInventory|null>(null);
+  const [coreLoadError,setCoreLoadError]=useState<string|null>(null);const [coreLoadAttempt,setCoreLoadAttempt]=useState(0);
+  useEffect(()=>{let active=true;if(editing?.origin==="local")void api.profileCoreStatus(editing.id).then(v=>{if(active)setCoreRecovery(v);}).catch(e=>{if(active)setCoreLoadError(say(e));});return()=>{active=false;};},[coreLoadAttempt]);
+  useEffect(()=>{let active=true;setCoreLoadError(null);api.coreVersions().then(v=>{if(active)setCoreInventory(v);}).catch(e=>{if(active)setCoreLoadError(say(e));});return()=>{active=false;};},[coreLoadAttempt]);
   const setOv = (patch: Partial<MachineOverrides>) => setOverrides((o) => compact({ ...o, ...patch }));
   // Typed as text and parsed, so a half-typed "52.5" is not thrown away while
   // it is being written. Only a whole pair reaches the overrides.
@@ -506,13 +531,13 @@ export function ProfileDialog({
   const pxUrl = () => proxyUrl(pxKind, pxHost, pxPort, pxUser, pxWg ? pxConf : pxPass);
 
   return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true">
+    <>{coreDialog}<div className="scrim" onMouseDown={(e) => !coreChanging&&e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" onKeyDownCapture={e=>{if(coreChanging&&e.key==="Escape"){e.preventDefault();e.stopPropagation();}}}>
         <div className="modalHead">
           <h2>{editing ? t("pd.edit") : t("pd.new")}</h2>
         </div>
 
-        <div className="tabs" role="tablist">
+        <div className="tabs" role="tablist" inert={coreChanging}>
           {TABS.map((tb) => (
             <button
               key={tb}
@@ -526,7 +551,7 @@ export function ProfileDialog({
           ))}
         </div>
 
-        <div className="modalBody">
+        <div className="modalBody" inert={coreChanging}>
           <div className={tab === "Device" ? "form fill" : "form"}>
             {tab === "General" && (
               <>
@@ -667,6 +692,19 @@ export function ProfileDialog({
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
                     />
+                  </div>
+                </div>
+                <div className="field coreSelection">
+                  <label htmlFor="p-core-version">{t("core.selection")}</label>
+                  <div><select id="p-core-version" value={overrides.core_version??""} disabled={!coreInventory||!!editing?.running||machineLocked} onChange={e=>setOv({core_version:e.target.value||undefined})}>
+                    <option value="">{t("core.followDefault")}</option>
+                    {[...new Set([...(coreInventory?.installed.filter(r=>r.valid).map(r=>r.version)??[]),...(overrides.core_version?[overrides.core_version]:[])])].map(v=><option key={v} value={v}>Chromium {v}</option>)}
+                  </select><p className="hint">{t("core.selectionHint")}</p><p className="hint">{t("core.manageHint")}</p>
+                    {!coreInventory&&!coreLoadError&&<p role="status">{t("core.loading")}</p>}
+                    {coreLoadError&&<div role="alert"><p className="error">{coreLoadError}</p><button onClick={()=>setCoreLoadAttempt(n=>n+1)}>{t("core.reload")}</button></div>}
+                    {editing?.origin==="local"&&coreDirty&&<><p className="hint">{t("core.switchFirst")}</p><button disabled={coreChanging||!!editing.running||!!coreRecovery} onClick={()=>void changeCore("switch")}>{t(coreChanging?"core.switchBusy":"core.switch")}</button></>}
+                    {coreRecovery&&<div role="status"><p className="hint">{t(coreRecovery.committed&&!coreRecovery.restoring?"core.backupReady":"core.recoveryFailed")}</p><div className="row"><button disabled={coreChanging||!!editing?.running} onClick={()=>void changeCore("restore")}>{t("core.restore")}</button><button className="ghost" disabled={coreChanging||!!editing?.running||!coreRecovery.committed||coreRecovery.restoring} onClick={()=>void changeCore("keep")}>{t("core.keep")}</button></div></div>}
+                    {coreChanging&&<p role="status">{t("core.switchBusy")}</p>}
                   </div>
                 </div>
               </>
@@ -1435,19 +1473,19 @@ export function ProfileDialog({
           {error && <span className="error">{error}</span>}
           {!error && needsProject && !pickedProject && <span className="hint">{t("pd.needProject")}</span>}
           <div className="spacer" />
-          <button className="ghost" onClick={onClose}>
+          <button className="ghost" disabled={coreChanging} onClick={onClose}>
             {t("ui.cancel")}
           </button>
           <button
             className="primary"
-            disabled={busy || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
+            disabled={busy || coreChanging || coreDirty || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
             onClick={save}
           >
             {busy ? t("ui.saving") : editing ? t("ui.save") : t("ui.create")}
           </button>
         </div>
       </div>
-    </div>
+    </div></>
   );
 }
 

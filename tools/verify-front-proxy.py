@@ -168,6 +168,13 @@ class Agent:
                 return
             except OSError:
                 time.sleep(0.1)
+            except AssertionError as error:
+                # A just-stopped named-pipe instance can accept the first
+                # reconnect and close before the replacement starts serving.
+                # Readiness still requires a full actual status response.
+                if str(error) != "Agent closed the IPC response":
+                    raise
+                time.sleep(0.1)
         raise AssertionError("Isolated agent did not become ready")
 
     def call(self, method, params=None, error=False, code=None):

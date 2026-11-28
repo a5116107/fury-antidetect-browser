@@ -175,6 +175,13 @@ def run(args):
                 api('POST',f'/v1/projects/{project}/grants',token,dict(user_id=member['user_id'],permissions=['view','edit_profile'],expires_at=None))
                 result=api('PATCH',path,member['token'],dict(expected=current,changes=dict(notes='Member allowed note')))
                 assert result['current']['notes']=='Member allowed note'
+                fingerprint=dict(name='Owner control',notes='Member allowed note',tags=[],timezone='Etc/UTC',languages=['en'],proxy_id=proxy,start_urls=[],status='working',overrides=dict(core_version='157.0.8103.39'))
+                api('PATCH',f'/v1/profiles/{profile}',member['token'],fingerprint,403)
+                api('PATCH',f'/v1/profiles/{profile}',token,fingerprint)
+                assert api('GET',f'/v1/projects/{project}/profiles',token)[0]['overrides']['core_version']=='157.0.8103.39'
+                fingerprint['overrides']={};api('PATCH',f'/v1/profiles/{profile}',token,fingerprint)
+                print('CORE_TEAM_PERMISSION: PASS (actual server: edit_profile alone denies changing engine; owner allowed; full pin persists; restore control)')
+
                 api('DELETE',f'/v1/profiles/{profile}',token)
                 api('GET',access,token,expected=404)
                 api('PATCH',path,token,dict(expected=result['current'],changes=dict(status='new')),404)

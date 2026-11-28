@@ -63,7 +63,7 @@ impl Snapshot {
             key: scope(server, profile_id)?,
             probe_url: probe_url.into(),
             checker_url: checker_url.into(),
-            expected: json!({"navigator":config["navigator"], "screen":config["screen"], "locale":config["locale"]}),
+            expected: json!({"navigator":config["navigator"], "screen":config["screen"], "locale":config["locale"], "clientHints":config["clientHints"]}),
         })
     }
 }

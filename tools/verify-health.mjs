@@ -56,7 +56,14 @@ if (process.argv[2] === '--close-browser') {
         const proxies = await rest('GET', '/v1/proxies');
         assert.equal(proxies.length, 1);
         assert.doesNotMatch(JSON.stringify(proxies), /exit-pass|exit-user/);
-        profile = (await invoke('save_profile', { origin: 'team', profile: { id: '', project_id: project.id, name: 'Native team health', persona_id: 'win11-rtx4060-1920x1080', timezone: 'Etc/UTC', languages: ['en-US','en'], overrides: {}, start_urls: ['http://check.invalid/business'], proxy_id: imported.saved[0].id } })).id;
+        profile = (await invoke('save_profile', { origin: 'team', profile: { id: '', project_id: project.id, name: 'Native team health', persona_id: 'win11-rtx4060-1920x1080', timezone: 'Etc/UTC', languages: ['en-US','en'], overrides: {core_version:'158.0.8127.89'}, start_urls: ['http://check.invalid/business'], proxy_id: imported.saved[0].id } })).id;
+        assert.equal((await rest('GET',`/v1/projects/${project.id}/profiles`)).find(p=>p.id===profile).overrides.core_version,'158.0.8127.89');
+        const edit={name:'Native team health',notes:'',tags:[],timezone:'Etc/UTC',languages:['en-US','en'],proxy_id:imported.saved[0].id,start_urls:['http://check.invalid/business'],status:'',overrides:{core_version:'157.0.8103.39'}};
+        await rest('PATCH',`/v1/profiles/${profile}`,edit);
+        const missing=await page.evaluate(async id=>{try{await window.__TAURI_INTERNALS__.invoke('launch',{profileId:id,origin:'team',force:false,diagnostics:true});return false;}catch(e){return e.code==='core.missing';}},profile);
+        assert.equal(missing,true,'A team pin missing on this machine never uses the installed default');
+        edit.overrides.core_version='158.0.8127.89';await rest('PATCH',`/v1/profiles/${profile}`,edit);
+        console.log('CORE_TEAM_PIN: PASS (actual server roundtrip; missing pinned version denies native launch without fallback; owner can restore intended pin)');
         await invoke('launch', { profileId: profile, origin: 'team', force: false, diagnostics: true });
         const action = action => invoke('profile_health', { action, id: profile, origin: 'team', value: null, runId: null });
         assert.equal((await action('status')).available, true);

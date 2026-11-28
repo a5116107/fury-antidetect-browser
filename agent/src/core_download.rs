@@ -42,6 +42,10 @@ pub struct Progress {
     /// True while a download is in flight. The shell uses this to keep the
     /// button disabled rather than tracking its own idea of busy.
     pub running: bool,
+    pub stage: String,
+    pub version: Option<String>,
+    #[serde(skip)]
+    pub cancel_requested: bool,
     pub downloaded: u64,
     /// Zero when the server did not send a length, which is why the shell shows
     /// a bar only when this is non-zero and bytes-so-far otherwise.
@@ -96,7 +100,10 @@ async fn newest_asset(client: &reqwest::Client) -> Result<(String, String)> {
         // version rather than pretending to be a browser: this request is the
         // agent asking for its own updates, and saying so is honest and also
         // what makes a rate-limit complaint traceable to us.
-        .header("User-Agent", concat!("fury-agent/", env!("CARGO_PKG_VERSION")))
+        .header(
+            "User-Agent",
+            concat!("fury-agent/", env!("CARGO_PKG_VERSION")),
+        )
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -140,124 +147,239 @@ async fn newest_asset(client: &reqwest::Client) -> Result<(String, String)> {
 /// Spawned rather than awaited by the caller: 134 MB is minutes, and an IPC
 /// call that does not return for minutes is a shell that looks hung. Progress
 /// goes into `shared`, which `status` reports.
-pub fn start(shared: Shared) {
+pub async fn start(
+    shared: Shared,
+    version: Option<String>,
+    archive: Option<PathBuf>,
+) -> Result<()> {
+    if let Some(version) = &version {
+        crate::cores::release(version)?;
+    }
+    anyhow::ensure!(version.is_some() || archive.is_none(), "core.invalid");
+    {
+        let mut state = shared.lock().await;
+        anyhow::ensure!(!state.running, "core.busy");
+        *state = Progress {
+            running: true,
+            stage: "preparing".into(),
+            version: version.clone(),
+            ..Default::default()
+        };
+    }
     tokio::spawn(async move {
-        {
-            let mut p = shared.lock().await;
-            if p.running {
-                // Two presses of the button are one download. Not an error --
-                // the second press is somebody who did not see the first take.
-                return;
-            }
-            *p = Progress {
-                running: true,
-                ..Default::default()
-            };
-        }
-
-        let result = run(&shared).await;
-
-        let mut p = shared.lock().await;
-        p.running = false;
+        let result = run(&shared, version, archive).await;
+        let mut state = shared.lock().await;
+        state.running = false;
         match result {
-            Ok(path) => p.installed = Some(path.display().to_string()),
-            Err(e) => p.error = Some(format!("{e:#}")),
+            Ok(path) => {
+                state.stage = "complete".into();
+                state.installed = Some(path.display().to_string());
+            }
+            Err(error) => {
+                let code = format!("{error:#}");
+                state.stage = if code == "core.cancelled" {
+                    "cancelled"
+                } else {
+                    "failed"
+                }
+                .into();
+                state.error = Some(code);
+            }
         }
     });
+    Ok(())
 }
 
-async fn run(shared: &Shared) -> Result<PathBuf> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(60 * 30))
-        .build()?;
+pub async fn cancel(shared: &Shared) -> Result<()> {
+    let mut state = shared.lock().await;
+    anyhow::ensure!(
+        state.running && state.stage != "installing",
+        "core.notCancellable"
+    );
+    state.cancel_requested = true;
+    Ok(())
+}
 
-    let (name, url) = newest_asset(&client).await?;
-    tracing::info!(%name, "downloading the core");
-
-    let mut response = client
-        .get(&url)
-        .header("User-Agent", concat!("fury-agent/", env!("CARGO_PKG_VERSION")))
-        .send()
-        .await
-        .context("starting the download")?
-        .error_for_status()
-        .context("the download was refused")?;
-
-    {
-        let mut p = shared.lock().await;
-        p.total = response.content_length().unwrap_or(0);
-    }
-
-    // To a temp file rather than to memory: this is 134 MB, and a machine that
-    // is already running several browsers should not have to hold it twice.
-    let tmp = std::env::temp_dir().join(&name);
-    let mut file = std::fs::File::create(&tmp)
-        .with_context(|| format!("creating {}", tmp.display()))?;
-
-    let mut seen: u64 = 0;
-    while let Some(chunk) = response.chunk().await.context("while downloading")? {
-        file.write_all(&chunk).context("while writing the download")?;
-        seen += chunk.len() as u64;
-        // Updated per chunk rather than per byte: the shell polls, so anything
-        // finer is work nobody reads.
-        shared.lock().await.downloaded = seen;
-    }
-    file.flush()?;
-    drop(file);
-
-    // A download that stopped short is not an archive, and xz's complaint
-    // about it ("Unexpected end of file") reads as a broken release. Compare
-    // with what the server promised before handing it to tar, so the message
-    // says what actually happened -- and leave the file, so it can be looked at.
-    let total = shared.lock().await.total;
-    if total != 0 && seen != total {
-        anyhow::bail!(
-            "the download stopped at {seen} of {total} bytes ({}). \
-             Check the connection and press the button again",
-            tmp.display()
-        );
-    }
-
-    tracing::info!(bytes = seen, "downloaded; installing");
-
-    // install() is the same path `fury-agent install-core` takes, deliberately:
-    // it unpacks preserving symlinks, clears the quarantine flag the download
-    // attracted, and RUNS THE BROWSER ONCE to check it starts. A download that
-    // arrives corrupt should fail here, with the previous core still in place,
-    // rather than at the operator's next launch.
-    //
-    // The file is removed only on success. A failed install leaves it in
-    // place, because the failure message names it and the first question
-    // anyone asks is "what is in that file" -- its size, its first bytes,
-    // whether it unpacks by hand -- and that cannot be answered once it is gone.
-    let installed = tokio::task::spawn_blocking(move || {
-        let r = crate::install_core::install(&tmp);
-        if r.is_ok() {
-            let _ = std::fs::remove_file(&tmp);
+async fn interrupted<F: std::future::Future>(shared: &Shared, future: F) -> Result<F::Output> {
+    tokio::pin!(future);
+    loop {
+        tokio::select! {
+            value=&mut future=>return Ok(value),
+            _=tokio::time::sleep(std::time::Duration::from_millis(100))=>{
+                anyhow::ensure!(!shared.lock().await.cancel_requested,"core.cancelled");
+            }
         }
-        r
+    }
+}
+
+async fn run(
+    shared: &Shared,
+    version: Option<String>,
+    archive: Option<PathBuf>,
+) -> Result<PathBuf> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60 * 15))
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .build()?;
+    // The old current-core button and the version manager share this one
+    // download and install lifecycle. Non-Windows keeps its existing feed.
+    let managed = version.is_some();
+    let release = match version {
+        Some(version) => Some(crate::cores::release(&version)?),
+        None => crate::cores::catalogue()
+            .into_iter()
+            .find(|r| r.recommended),
+    };
+    let (name, url) = if let Some(release) = &release {
+        (
+            release.archive.clone(),
+            format!(
+                "https://github.com/furyteamtop/fury-antidetect-browser/releases/download/v{}/{}",
+                release.release, release.archive
+            ),
+        )
+    } else {
+        newest_asset(&client).await?
+    };
+    anyhow::ensure!(
+        !name.is_empty()
+            && std::path::Path::new(&name)
+                .file_name()
+                .and_then(|n| n.to_str())
+                == Some(name.as_str()),
+        "core.invalid"
+    );
+    crate::paths::ensure_data_dir()?;
+    let lease = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(crate::paths::data_dir().join("core-download.lock"))?;
+    lease.try_lock().context("core.busy")?;
+    let path = crate::paths::data_dir().join("core-download.incoming");
+    if path.exists() {
+        anyhow::ensure!(
+            !std::fs::symlink_metadata(&path)?.file_type().is_symlink(),
+            "core.invalid"
+        );
+        std::fs::remove_dir_all(&path)?;
+    }
+    let scratch = crate::tmp::TempDir::create(path)?;
+    let archive = if let Some(archive) = archive {
+        archive
+    } else {
+        let total = release
+            .as_ref()
+            .map(|r| r.size)
+            .unwrap_or(512 * 1024 * 1024);
+        anyhow::ensure!(
+            fury_platform::tree::available_bytes(&scratch)?
+                > total.saturating_mul(9).saturating_add(256 * 1024 * 1024),
+            "core.diskFull"
+        );
+        let mut response = interrupted(
+            shared,
+            client
+                .get(url)
+                .header(
+                    "User-Agent",
+                    concat!("fury-agent/", env!("CARGO_PKG_VERSION")),
+                )
+                .send(),
+        )
+        .await??
+        .error_for_status()
+        .context("core.downloadFailed")?;
+        let announced = response.content_length().unwrap_or(0);
+        if let Some(release) = &release {
+            anyhow::ensure!(
+                announced == 0 || announced == release.size,
+                "core.sizeMismatch"
+            );
+        }
+        {
+            let mut p = shared.lock().await;
+            p.stage = "downloading".into();
+            p.total = if announced == 0 {
+                release.as_ref().map(|r| r.size).unwrap_or(0)
+            } else {
+                announced
+            };
+        }
+        let file_path = scratch.join(name);
+        let mut file = std::fs::File::create(&file_path)?;
+        let mut seen = 0u64;
+        while let Some(chunk) = interrupted(shared, response.chunk()).await?? {
+            seen += chunk.len() as u64;
+            anyhow::ensure!(seen <= total, "core.sizeMismatch");
+            file.write_all(&chunk)?;
+            shared.lock().await.downloaded = seen;
+        }
+        file.sync_all()?;
+        drop(file);
+        anyhow::ensure!(announced == 0 || seen == announced, "core.sizeMismatch");
+        file_path
+    };
+    shared.lock().await.stage = "verifying".into();
+    if let Some(release) = &release {
+        let path = archive.clone();
+        let release = release.clone();
+        tokio::task::spawn_blocking(move || crate::cores::verify_archive(&path, &release))
+            .await??;
+    }
+    {
+        let mut state = shared.lock().await;
+        anyhow::ensure!(!state.cancel_requested, "core.cancelled");
+        state.stage = "installing".into();
+    }
+    let installed = tokio::task::spawn_blocking(move || {
+        if managed {
+            crate::install_core::install_managed(
+                &archive,
+                release.as_ref().context("core.unsupported")?,
+            )
+        } else {
+            crate::install_core::install(&archive)
+        }
     })
     .await??;
-
-    // The install said it worked; make sure the agent can now find a browser
-    // it will run. A tester on Windows pressed Download, watched it reach 100%
-    // and got the Download button back with no error (09.10.2026): whatever
-    // happened between the install and the next look, saying nothing left him
-    // nowhere. An antivirus moving a freshly unpacked, unsigned chrome.exe to
-    // quarantine is the likeliest cause on Windows, so the message names it.
-    match crate::core_binary() {
-        Some(exe) if crate::core_outdated(&exe).is_none() => {}
-        Some(exe) => anyhow::bail!(
-            "the browser was installed, but the one now found at {} is a different Chrome version",
-            exe.display()
-        ),
-        None => anyhow::bail!(
-            "the browser was installed to {} but is not there any more. If an antivirus is running, \
-             it may have moved the browser to quarantine: allow it there, then press the button again",
-            installed.display()
-        ),
-    }
-
-
+    anyhow::ensure!(installed.is_file(), "core.missing");
     Ok(installed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn cancellation_interrupts_stalled_download_and_install_is_fenced() {
+        let shared = Shared::default();
+        {
+            let mut state = shared.lock().await;
+            state.running = true;
+            state.stage = "downloading".into();
+        }
+        cancel(&shared).await.unwrap();
+        assert_eq!(
+            interrupted(&shared, std::future::pending::<()>())
+                .await
+                .unwrap_err()
+                .to_string(),
+            "core.cancelled"
+        );
+        shared.lock().await.stage = "installing".into();
+        assert!(cancel(&shared).await.is_err());
+    }
+    #[tokio::test]
+    async fn unknown_version_and_competing_request_never_start_another_download() {
+        let shared = Shared::default();
+        assert!(start(shared.clone(), Some("999.0.1.1".into()), None)
+            .await
+            .is_err());
+        assert!(!shared.lock().await.running);
+        shared.lock().await.running = true;
+        assert!(start(shared.clone(), Some("157.0.8103.39".into()), None)
+            .await
+            .is_err());
+    }
 }

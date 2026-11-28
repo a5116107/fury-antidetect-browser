@@ -33,6 +33,16 @@ fn fixture() -> (Snapshot, Settings, Value) {
 fn version() -> String {
     format!("Chrome/{}.0.0.0", crate::CHROME_MAJOR)
 }
+
+#[test]
+fn a_real_older_pinned_engine_is_compared_with_its_own_launch_baseline() {
+    let (mut snapshot,settings,dump)=fixture();
+    snapshot.expected["clientHints"]=json!({"fullVersion":"157.0.8103.39"});
+    let checks=classify(&snapshot,&settings,"nonce",&dump,"Chrome/157.0.8103.39");
+    assert_eq!(item(&checks,"core").verdict,"pass");
+    let checks=classify(&snapshot,&settings,"nonce",&dump,"Chrome/158.0.8127.89");
+    assert_eq!(item(&checks,"core").verdict,"warn");
+}
 fn item<'a>(checks: &'a [Check], key: &str) -> &'a Check {
     checks.iter().find(|c| c.key == key).unwrap()
 }

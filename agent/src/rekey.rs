@@ -138,16 +138,17 @@ pub struct Rekeyed {
 ///
 /// Killed when dropped: an early return must not leave a headless Chrome
 /// behind holding a copy of somebody's cookies.
-struct Browser {
+pub(crate) struct Browser {
     child: std::process::Child,
-    ws: String,
+    pub(crate) ws: String,
     /// The port the browser was told is its proxy. Bound and never accepted
     /// on, so anything it tries to fetch waits and goes nowhere.
     _nowhere: std::net::TcpListener,
 }
 
 impl Browser {
-    async fn start(core: &Core<'_>, dir: &Path, key: Option<[u8; 32]>) -> anyhow::Result<Self> {
+    pub(crate) async fn start(core: &Core<'_>, dir: &Path, key: Option<[u8; 32]>) -> anyhow::Result<Self> {
+        let _=std::fs::remove_file(dir.join("DevToolsActivePort"));
         let nowhere = std::net::TcpListener::bind("127.0.0.1:0")?;
         let urls = ["about:blank".to_string()];
         let child = crate::launcher::spawn(&crate::launcher::LaunchSpec {
@@ -177,7 +178,7 @@ impl Browser {
 
     /// Ask it to quit and wait until it has: the jar is committed on the way
     /// out, and a jar copied before that is a jar missing its last writes.
-    async fn close(mut self) -> anyhow::Result<()> {
+    pub(crate) async fn close(mut self) -> anyhow::Result<()> {
         if let Ok(mut cdp) = crate::cookies::Cdp::connect(&self.ws).await {
             // The reply may never come: the browser is closing the socket it
             // would be sent on.

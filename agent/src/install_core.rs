@@ -61,24 +61,53 @@ pub fn migrate_legacy_dir() {
 /// Installs a core from `src`, which may be a `.tar.xz`/`.tar.gz` archive, a
 /// `.app` bundle, or the directory one was unpacked into.
 pub fn install(src: &Path) -> Result<PathBuf> {
+    install_inner(src, None)
+}
+
+/// The same staging/validation/commit path, with an immutable version target.
+pub fn install_managed(src: &Path, release: &crate::cores::Release) -> Result<PathBuf> {
+    crate::cores::verify_archive(src, release)?;
+    install_inner(src, Some(release))
+}
+
+fn install_inner(src: &Path, managed: Option<&crate::cores::Release>) -> Result<PathBuf> {
     if !src.exists() {
         bail!("{} does not exist", src.display());
     }
 
-    let dest = crate::paths::core_dir();
-    let staging = dest.with_extension("incoming");
+    let dest = match managed {
+        Some(release) => crate::cores::directory(&release.version)?,
+        None => crate::paths::core_dir(),
+    };
+    let staging = if managed.is_some() {
+        dest.with_file_name(format!(
+            "{}.incoming",
+            dest.file_name().unwrap().to_string_lossy()
+        ))
+    } else {
+        dest.with_extension("incoming")
+    };
     std::fs::create_dir_all(dest.parent().context("the core needs a data directory")?)?;
     // A second CLI/daemon must not clear the first install's staging tree.
-    let lease = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(dest.with_extension("install.lock"))?;
-    lease
-        .try_lock()
+    let _lease = crate::cores::lease(managed.map(|r| r.version.as_str()), true)
         .context("Another browser installation is in progress; wait for it to finish")?;
+    if let Some(release) = managed {
+        if let Ok(exe) = crate::cores::managed(&release.version) {
+            return Ok(exe);
+        }
+    }
     recover_interrupted(&dest)?;
+    if src.is_file() {
+        let required = src
+            .metadata()?
+            .len()
+            .saturating_mul(8)
+            .saturating_add(256 * 1024 * 1024);
+        ensure_space(
+            fury_platform::tree::available_bytes(dest.parent().unwrap())?,
+            required,
+        )?;
+    }
 
     // A failed install must not eat the working core. Everything lands beside
     // the real directory and only replaces it once it has been checked.
@@ -141,7 +170,10 @@ pub fn install(src: &Path) -> Result<PathBuf> {
         .last()
         .and_then(|v| v.split('.').next())
         .and_then(|v| v.parse::<u32>().ok());
-    if major != Some(crate::CHROME_MAJOR) {
+    if managed.is_some_and(|r| version.split_whitespace().last() != Some(r.version.as_str())) {
+        bail!("core.versionMismatch");
+    }
+    if managed.is_none() && major != Some(crate::CHROME_MAJOR) {
         bail!("This browser reports {version}; this Fury build requires Chromium {}. The existing browser has not been changed.", crate::CHROME_MAJOR);
     }
     #[cfg(windows)]
@@ -159,6 +191,9 @@ pub fn install(src: &Path) -> Result<PathBuf> {
             bail!("The browser archive is incomplete: {required} is missing or empty. The existing browser has not been changed.");
         }
     }
+    if let Some(release) = managed {
+        crate::cores::write_manifest(&staging, &leaf, release)?;
+    }
     replace_validated(&staging, &dest)?;
 
     // Which release this is, for core_stale. Read from the archive's own name,
@@ -174,8 +209,10 @@ pub fn install(src: &Path) -> Result<PathBuf> {
         .filter(|r| crate::parse_release(r).is_some())
         .unwrap_or("manual")
         .to_string();
-    if let Err(e) = std::fs::write(crate::paths::core_release_file(), &release) {
-        tracing::warn!(error = %e, "could not record which release the core came from");
+    if managed.is_none() {
+        if let Err(e) = std::fs::write(crate::paths::core_release_file(), &release) {
+            tracing::warn!(error = %e, "could not record which release the core came from");
+        }
     }
 
     // Where core_binary() will look, which is not necessarily where it landed:
@@ -192,9 +229,14 @@ pub fn install(src: &Path) -> Result<PathBuf> {
     Ok(installed)
 }
 
+fn ensure_space(available: u64, required: u64) -> Result<()> {
+    anyhow::ensure!(available >= required, "core.diskFull");
+    Ok(())
+}
+
 /// Commit only validated staging; keep one working predecessor for recovery.
 fn replace_validated(staging: &Path, dest: &Path) -> Result<()> {
-    let previous = dest.with_extension("previous");
+    let previous = previous_path(dest);
     recover_interrupted(dest)?;
     if previous.exists() {
         std::fs::remove_dir_all(&previous).context(
@@ -224,12 +266,23 @@ fn replace_validated(staging: &Path, dest: &Path) -> Result<()> {
 }
 
 fn recover_interrupted(dest: &Path) -> Result<()> {
-    let previous = dest.with_extension("previous");
+    let previous = previous_path(dest);
     if !dest.exists() && previous.exists() {
         std::fs::rename(previous, dest)
             .context("restoring the interrupted browser installation")?;
     }
     Ok(())
+}
+
+fn previous_path(dest: &Path) -> PathBuf {
+    if dest.parent().is_some_and(|p| p == crate::cores::root()) {
+        dest.with_file_name(format!(
+            "{}.previous",
+            dest.file_name().unwrap().to_string_lossy()
+        ))
+    } else {
+        dest.with_extension("previous")
+    }
 }
 
 /// Reports what is installed, without changing anything.
@@ -517,6 +570,19 @@ fn unquarantine(tree: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_preflight_and_full_version_rollback_paths_do_not_alias_patch_versions() {
+        assert!(ensure_space(1023, 1024).is_err());
+        assert!(ensure_space(1024, 1024).is_ok());
+        let a = crate::cores::directory("158.0.8127.89").unwrap();
+        let b = crate::cores::directory("158.0.8127.90").unwrap();
+        assert_ne!(previous_path(&a), previous_path(&b));
+        assert_eq!(
+            previous_path(&a).file_name().unwrap(),
+            "158.0.8127.89.previous"
+        );
+    }
 
     #[test]
     fn replacement_retains_one_predecessor_and_recovers_a_failed_second_rename() {

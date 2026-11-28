@@ -155,6 +155,7 @@ use fury_platform::dirs::{data_dir, short_tag};
 fn answer_within(method: &str) -> Duration {
     match method {
         "profile.launch" => Duration::from_secs(360),
+        "core.switchProfile" | "core.restoreProfile" | "core.keepProfile" => Duration::from_secs(900),
         "proxies.checkImport" => Duration::from_secs(120),
         "proxies.importMany" => Duration::from_secs(900),
         // The synchronizer may open sixteen local browsers. Its explicit stop

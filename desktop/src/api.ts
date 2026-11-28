@@ -422,6 +422,7 @@ export interface Usage {
 
 /** Mirrors fury_shared::overrides::MachineOverrides. Every key optional. */
 export interface MachineOverrides {
+  core_version?: string;
   ui_locale?: string;
   screen?: { width: number; height: number; device_pixel_ratio: number };
   cores?: number;
@@ -439,6 +440,10 @@ export interface MachineOverrides {
   };
   fonts_hidden?: string[];
 }
+
+export interface CoreRelease {version:string;release:string;archive:string;size:number;sha256:string;recommended:boolean}
+export interface CoreInventory {installed:{version:string;managed:boolean;valid:boolean;references:number}[];available:CoreRelease[]}
+export interface CoreProgress {running:boolean;stage:string;version:string|null;downloaded:number;total:number;installed:string|null;error:string|null}
 
 /** What the pickers may offer for one machine, filtered by its OS. */
 export interface OverrideOptions {
@@ -1356,6 +1361,14 @@ export const api = {
   /** Ask the agent to fetch and install the browser. Returns once the download
    *  has started; watch shell.core_download for the rest. */
   downloadCore: (): Promise<void> => cmd<void>("download_core"),
+  coreVersions: (): Promise<CoreInventory> => cmd("core_versions", {action:"list",version:null,path:null}),
+  coreInstall: (version:string,path?:string):Promise<unknown> => cmd("core_versions",{action:"install",version,path:path||null}),
+  coreRemove: (version:string):Promise<unknown> => cmd("core_versions",{action:"remove",version,path:null}),
+  coreProgress: ():Promise<CoreProgress> => cmd("core_versions",{action:"status",version:null,path:null}),
+  coreCancel: ():Promise<unknown> => cmd("core_versions",{action:"cancel",version:null,path:null}),
+  pickCoreArchive: ():Promise<string|null> => cmd("choose_core_archive"),
+  profileCoreStatus: (id:string):Promise<{old:string|null;selected:string;committed:boolean;restoring:boolean}|null>=>cmd("profile_core",{action:"status",id,version:null,ack:null}),
+  profileCore: (action:"switch"|"restore"|"keep",id:string,version?:string):Promise<unknown>=>cmd("profile_core",{action,id,version:version??null,ack:true}),
 
   /** Open a link in the operator's own browser. An <a target="_blank"> inside
    *  the application window has nowhere to go — the window is not a browser —

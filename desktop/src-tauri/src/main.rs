@@ -16,6 +16,7 @@
 mod agent;
 mod assistants;
 mod commands;
+mod file_picker;
 mod crypto;
 mod session;
 mod settings;
@@ -124,6 +125,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::shell_state,
             commands::download_core,
+            commands::core_versions,
+            commands::choose_core_archive,
+            commands::profile_core,
             commands::set_server,
             commands::invitation,
             commands::verify_code,
@@ -312,6 +316,7 @@ fn main() {
             // hung here for good (see update.rs, request_restart). Whatever
             // happens to the call, the exit goes on after 1.5 s.
             if let tauri::RunEvent::Exit = event {
+                file_picker::close();
                 let (done, wait) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
                     if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {

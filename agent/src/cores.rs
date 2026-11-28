@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Installed Chromium versions: immutable verified trees and OS-held use leases.
+use anyhow::{ensure, Context, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::File,
+    io::Read,
+    path::{Component, Path, PathBuf},
+};
+pub mod profile;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Release {
+    pub version: String,
+    pub release: String,
+    pub archive: String,
+    pub size: u64,
+    pub sha256: String,
+    pub recommended: bool,
+}
+
+pub fn catalogue() -> Vec<Release> {
+    #[cfg(windows)]
+    return [
+        (
+            "158.0.8127.89",
+            "0.7.2",
+            154432780,
+            "8b47a53e413d15f63787852216ca0fa14ca46197ea12100ecdadb09dac27b8a6",
+            true,
+        ),
+        (
+            "157.0.8103.39",
+            "0.5.0",
+            150550308,
+            "af9d5559ca1e147bad8123a5c41d68d3a12cc15357901ffdd8ddc46333f3cae4",
+            false,
+        ),
+    ]
+    .into_iter()
+    .map(|(version, release, size, sha256, recommended)| Release {
+        version: version.into(),
+        release: release.into(),
+        archive: format!("fury-core-{release}-windows-x64.tar.xz"),
+        size,
+        sha256: sha256.into(),
+        recommended,
+    })
+    .collect();
+    #[cfg(not(windows))]
+    Vec::new()
+}
+
+pub fn release(version: &str) -> Result<Release> {
+    catalogue()
+        .into_iter()
+        .find(|r| r.version == version)
+        .context("core.unsupported")
+}
+
+pub fn root() -> PathBuf {
+    crate::paths::data_dir().join("core-versions")
+}
+
+pub fn directory(version: &str) -> Result<PathBuf> {
+    fury_shared::overrides::browser_version(version).context("core.invalid")?;
+    Ok(root().join(version))
+}
+
+pub fn digest(path: &Path) -> Result<String> {
+    let mut source = File::open(path)?;
+    let mut digest = Sha256::new();
+    let mut bytes = [0; 128 * 1024];
+    loop {
+        let n = source.read(&mut bytes)?;
+        if n == 0 {
+            break;
+        }
+        digest.update(&bytes[..n]);
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+pub fn verify_archive(path: &Path, release: &Release) -> Result<()> {
+    ensure!(
+        path.is_file() && path.metadata()?.len() == release.size,
+        "core.sizeMismatch"
+    );
+    ensure!(digest(path)? == release.sha256, "core.hashMismatch");
+    Ok(())
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Manifest {
+    pub schema: u32,
+    pub version: String,
+    pub release: String,
+    pub archive_sha256: String,
+    pub executable: PathBuf,
+    pub executable_sha256: String,
+}
+
+pub fn write_manifest(staging: &Path, exe: &Path, release: &Release) -> Result<()> {
+    let manifest = Manifest {
+        schema: 1,
+        version: release.version.clone(),
+        release: release.release.clone(),
+        archive_sha256: release.sha256.clone(),
+        executable: exe.strip_prefix(staging)?.into(),
+        executable_sha256: digest(exe)?,
+    };
+    std::fs::write(
+        staging.join("manifest.json"),
+        serde_json::to_vec_pretty(&manifest)?,
+    )?;
+    Ok(())
+}
+
+pub fn managed(version: &str) -> Result<PathBuf> {
+    let dir = directory(version)?;
+    let path = dir.join("manifest.json");
+    ensure!(
+        path.metadata().is_ok_and(|m| m.len() <= 16384),
+        "core.missing"
+    );
+    let manifest: Manifest =
+        serde_json::from_slice(&std::fs::read(path)?).context("core.damaged")?;
+    let known = release(version)?;
+    ensure!(
+        manifest.schema == 1
+            && manifest.version == version
+            && manifest.release == known.release
+            && manifest.archive_sha256 == known.sha256,
+        "core.damaged"
+    );
+    ensure!(
+        !manifest.executable.as_os_str().is_empty()
+            && manifest
+                .executable
+                .components()
+                .all(|p| matches!(p, Component::Normal(_))),
+        "core.damaged"
+    );
+    let exe = dir.join(&manifest.executable);
+    ensure!(
+        exe.canonicalize()?.starts_with(dir.canonicalize()?),
+        "core.damaged"
+    );
+    ensure!(
+        digest(&exe)? == manifest.executable_sha256
+            && crate::core_version(&exe).as_deref() == Some(version),
+        "core.damaged"
+    );
+    Ok(exe)
+}
+
+/// Shared for the whole browser lifetime; installs/removal require exclusivity.
+pub fn lease(version: Option<&str>, exclusive: bool) -> Result<File> {
+    let path = if let Some(version) = version {
+        directory(version)?;
+        let locks = root().join(".locks");
+        std::fs::create_dir_all(&locks)?;
+        locks.join(format!("{version}.lock"))
+    } else {
+        crate::paths::core_dir().with_extension("install.lock")
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    if exclusive {
+        file.try_lock().context("core.inUse")?;
+    } else {
+        file.try_lock_shared().context("core.inUse")?;
+    }
+    Ok(file)
+}
+
+pub struct Selection {
+    pub path: PathBuf,
+    pub version: String,
+    pub lease: File,
+}
+
+pub fn select(pin: Option<&str>) -> Result<Selection> {
+    if let Some(version) = pin {
+        directory(version)?;
+        #[cfg(windows)]
+        release(version)?;
+        if let Some(default) =
+            crate::core_binary().filter(|p| crate::core_version(p).as_deref() == Some(version))
+        {
+            let lease = lease(None, false)?;
+            ensure!(
+                crate::core_version(&default).as_deref() == Some(version),
+                "core.changed"
+            );
+            return Ok(Selection {
+                path: default,
+                version: version.into(),
+                lease,
+            });
+        }
+        let lease = lease(Some(version), false)?;
+        return Ok(Selection {
+            path: managed(version).context("core.missing")?,
+            version: version.into(),
+            lease,
+        });
+    }
+    let lease = lease(None, false)?;
+    let path = crate::core_binary()
+        .filter(|p| crate::core_outdated(p).is_none())
+        .context("core.missing")?;
+    let version = crate::core_version(&path).unwrap_or_else(|| crate::CHROME_FULL_VERSION.into());
+    Ok(Selection {
+        path,
+        version,
+        lease,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct Installed {
+    pub version: String,
+    pub managed: bool,
+    pub valid: bool,
+    pub references: usize,
+}
+
+pub async fn inventory(store: &crate::store::Store) -> Result<serde_json::Value> {
+    let mut profiles = store.profiles(None).await?;
+    profiles.extend(store.deleted_profiles().await?);
+    let mut versions = Vec::new();
+    for profile in profiles {
+        if let Some(version) = profile.overrides.core_version {
+            versions.push(version);
+        }
+        if uuid::Uuid::parse_str(&profile.id).is_ok() {
+            if let Some(recovery) = profile::status(&profile.id)? {
+                if let Some(version) = recovery.old {
+                    versions.push(version);
+                }
+            }
+        }
+    }
+    let installed = tokio::task::spawn_blocking(move || {
+        let mut rows = Vec::new();
+        if let Some(version) = crate::core_binary().and_then(|p| crate::core_version(&p)) {
+            rows.push(Installed {
+                references: versions.iter().filter(|v| **v == version).count(),
+                version,
+                managed: false,
+                valid: true,
+            });
+        }
+        for release in catalogue() {
+            if directory(&release.version)?.exists() {
+                rows.push(Installed {
+                    references: versions.iter().filter(|v| **v == release.version).count(),
+                    valid: managed(&release.version).is_ok(),
+                    version: release.version,
+                    managed: true,
+                });
+            }
+        }
+        Ok::<_, anyhow::Error>(rows)
+    })
+    .await??;
+    Ok(serde_json::json!({"installed":installed,"available":catalogue()}))
+}
+
+pub async fn remove(store: &crate::store::Store, version: &str) -> Result<()> {
+    release(version)?;
+    let mut profiles = store.profiles(None).await?;
+    profiles.extend(store.deleted_profiles().await?);
+    ensure!(
+        !profiles
+            .iter()
+            .any(|p| p.overrides.core_version.as_deref() == Some(version)),
+        "core.referenced"
+    );
+    let version = version.to_owned();
+    for profile in &profiles {
+        if uuid::Uuid::parse_str(&profile.id).is_ok() {
+            ensure!(
+                !profile::status(&profile.id)?
+                    .is_some_and(|r| r.old.as_deref() == Some(version.as_str())),
+                "core.referenced"
+            );
+        }
+    }
+    tokio::task::spawn_blocking(move || {
+        let _lease = lease(Some(&version), true)?;
+        let dir = directory(&version)?;
+        if dir.exists() {
+            ensure!(
+                !std::fs::symlink_metadata(&dir)?.file_type().is_symlink(),
+                "core.damaged"
+            );
+            std::fs::remove_dir_all(dir).context("core.removeFailed")?;
+        }
+        for suffix in ["previous", "incoming"] {
+            let path = root().join(format!("{version}.{suffix}"));
+            if path.exists() {
+                ensure!(
+                    !std::fs::symlink_metadata(&path)?.file_type().is_symlink(),
+                    "core.damaged"
+                );
+                std::fs::remove_dir_all(path).context("core.removeFailed")?;
+            }
+        }
+        Ok(())
+    })
+    .await?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn catalogue_has_real_distinct_versions_and_safe_pinned_assets() {
+        for item in catalogue() {
+            assert!(directory(&item.version).unwrap().starts_with(root()));
+            assert_eq!(item.sha256.len(), 64);
+            assert!(item.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
+            assert!(item.size > 100_000_000 && item.size < 512 * 1024 * 1024);
+        }
+        for value in [
+            "../158",
+            "158.0.1.2/../x",
+            "C:\\browser",
+            "158",
+            "158.0.1.2\0",
+        ] {
+            assert!(directory(value).is_err());
+        }
+    }
+    #[test]
+    fn corrupt_or_truncated_archives_never_become_install_candidates() {
+        let dir = crate::tmp::TempDir::new("core-catalogue");
+        let file = dir.join("core.tar.xz");
+        std::fs::write(&file, b"changed").unwrap();
+        let mut release = Release {
+            version: "158.0.1.2".into(),
+            release: "0.7.2".into(),
+            archive: "core.tar.xz".into(),
+            size: 6,
+            sha256: "0".repeat(64),
+            recommended: true,
+        };
+        assert!(verify_archive(&file, &release)
+            .unwrap_err()
+            .to_string()
+            .contains("sizeMismatch"));
+        release.size = 7;
+        assert!(verify_archive(&file, &release)
+            .unwrap_err()
+            .to_string()
+            .contains("hashMismatch"));
+        release.sha256 = digest(&file).unwrap();
+        assert!(verify_archive(&file, &release).is_ok());
+    }
+    #[test]
+    fn real_os_use_lease_blocks_replacement_and_is_released() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = crate::tmp::TempDir::new("core-use-lease");
+        let before = std::env::var_os("FURY_HOME");
+        std::env::set_var("FURY_HOME", &*dir);
+        let a = lease(Some("157.0.8103.39"), false).unwrap();
+        let b = lease(Some("157.0.8103.39"), false).unwrap();
+        let denied = lease(Some("157.0.8103.39"), true).is_err();
+        drop(a);
+        drop(b);
+        let exclusive = lease(Some("157.0.8103.39"), true);
+        let released = exclusive.is_ok();
+        drop(exclusive);
+        match before {
+            Some(v) => std::env::set_var("FURY_HOME", v),
+            None => std::env::remove_var("FURY_HOME"),
+        };
+        assert!(denied && released);
+    }
+}

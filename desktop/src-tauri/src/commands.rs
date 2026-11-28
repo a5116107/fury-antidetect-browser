@@ -409,6 +409,28 @@ pub async fn download_core(_state: State<'_, AppState>) -> Result<(), ApiErr> {
         .map_err(ApiErr::from)
 }
 
+/// Native IPC only. No arbitrary method or download URL enters this boundary.
+#[tauri::command]
+pub async fn core_versions(action: String, version: Option<String>, path: Option<String>) -> R<serde_json::Value> {
+    let method=match action.as_str(){
+        "list"=>"core.versions","install"=>"core.installVersion","remove"=>"core.removeVersion",
+        "status"=>"core.downloadStatus","cancel"=>"core.cancelDownload",
+        _=>return Err(ApiErr::coded("core.invalid","core.invalid")),
+    };
+    Ok(crate::agent::call(method,serde_json::json!({"version":version,"path":path})).await?)
+}
+
+#[tauri::command]
+pub async fn profile_core(action:String,id:String,version:Option<String>,ack:Option<bool>) -> R<serde_json::Value> {
+    let method=match action.as_str(){"status"=>"core.profileStatus","switch"=>"core.switchProfile","restore"=>"core.restoreProfile","keep"=>"core.keepProfile",_=>return Err(ApiErr::coded("core.invalid","core.invalid"))};
+    Ok(crate::agent::call(method,serde_json::json!({"id":id,"version":version,"ack":ack.unwrap_or(false)})).await?)
+}
+
+#[tauri::command]
+pub async fn choose_core_archive() -> R<Option<String>> {
+    crate::file_picker::choose().await
+}
+
 #[tauri::command]
 pub async fn shell_state(state: State<'_, AppState>) -> Result<Shell, ApiErr> {
     let mode = mode_of(&state);

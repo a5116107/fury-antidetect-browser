@@ -682,3 +682,26 @@ The verified genuine 157.0.8103.39 archive/tree is a reusable cache; it and the
 installed 158.0.8127.89 ran simultaneously with matching CDP versions. This proves
 resources only. Profile version pins, managed downloads, UA/Client-Hints version
 matching and profile-data upgrade recovery remain PM10.2-.4, not silently closed.
+
+## 2026-11-28 — PM10 recovery must restore data and engine as one outcome
+
+The explicit keep action removes an old profile tree before clearing its journal.
+A process exit between these operations leaves a committed journal with no backup.
+The old restore path accepted that state, updated only the old engine pin and
+reported success while retaining newer-version data. The failing regression is
+preserved in `dist-win/cores-recovery-red.log` (1 failed: missing backup returned
+success). Restore now requires an actual backup, or an existing original tree
+with evidence of an already-started recovery. Missing source trees also preserve
+any displaced tree instead of deleting its last remaining bytes. The regression
+passes inside the final 396-agent suite, and the real IPC fixture rejects
+`core.backupMissing` without changing the Cookie database or the current pin.
+Explicit keep can finish the interrupted acceptance. The native editor displays
+incomplete recovery as such and disables acceptance while restoration is pending.
+
+Managed versions reuse the single installer/downloader and the existing rekey
+browser lifecycle. A version change first launches only a copied profile with
+networking blocked. Its exact pre-switch directory is the rollback, not an
+archive produced after opening new Chromium. OS file leases protect active
+versions; saved profiles, Trash and retained rollback pins all protect uninstall.
+No user engine is automatically upgraded, and a missing team pin never falls
+back to another installed version. Final installed acceptance stays in STATE.
