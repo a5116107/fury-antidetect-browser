@@ -1,0 +1,225 @@
+openapi: 3.1.0
+info:
+  title: Fury local automation API
+  version: 1.0.0
+  description: >-
+    Opt-in loopback API for scripts. The listener binds only to 127.0.0.1,
+    rejects requests carrying Origin, and requires a scoped Bearer token.
+servers:
+  - url: http://127.0.0.1:{port}/v1
+    variables:
+      port:
+        default: "35000"
+security:
+  - bearerAuth: []
+paths:
+  /status:
+    get:
+      operationId: getStatus
+      security: [{bearerAuth: []}]
+      x-required-scope: status:read
+      responses: {"200": {$ref: '#/components/responses/Success'}}
+  /personas:
+    get:
+      operationId: listPersonas
+      security: [{bearerAuth: []}]
+      x-required-scope: personas:read
+      parameters: [{$ref: '#/components/parameters/Limit'}, {$ref: '#/components/parameters/Cursor'}, {$ref: '#/components/parameters/Sort'}, {$ref: '#/components/parameters/Order'}, {$ref: '#/components/parameters/Search'}]
+      responses: {"200": {$ref: '#/components/responses/PagedSuccess'}, "400": {$ref: '#/components/responses/Problem'}}
+  /profiles:
+    get:
+      operationId: listProfiles
+      security: [{bearerAuth: []}]
+      x-required-scope: profiles:read
+      parameters: [{$ref: '#/components/parameters/Limit'}, {$ref: '#/components/parameters/Cursor'}, {$ref: '#/components/parameters/Sort'}, {$ref: '#/components/parameters/Order'}, {$ref: '#/components/parameters/Search'}, {name: project_id, in: query, schema: {type: string}}, {name: status, in: query, schema: {type: string}}]
+      responses: {"200": {$ref: '#/components/responses/PagedSuccess'}, "400": {$ref: '#/components/responses/Problem'}}
+    post:
+      operationId: createProfile
+      security: [{bearerAuth: []}]
+      x-required-scope: profiles:write
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {$ref: '#/components/requestBodies/JsonObject'}
+      responses: {"201": {$ref: '#/components/responses/Success'}, "400": {$ref: '#/components/responses/Problem'}, "409": {$ref: '#/components/responses/Problem'}}
+  /profiles/start:
+    post:
+      operationId: legacyStartProfile
+      description: Compatibility alias for older clients; new clients should use /profiles/{id}/start.
+      x-required-scope: profiles:start
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {$ref: '#/components/requestBodies/JsonObject'}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "409": {$ref: '#/components/responses/Problem'}}
+  /profiles/stop:
+    post:
+      operationId: legacyStopProfile
+      description: Compatibility alias for older clients; new clients should use /profiles/{id}/stop.
+      x-required-scope: profiles:stop
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {$ref: '#/components/requestBodies/JsonObject'}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "409": {$ref: '#/components/responses/Problem'}}
+  /profiles/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getProfile
+      security: [{bearerAuth: []}]
+      x-required-scope: profiles:read
+      responses: {"200": {$ref: '#/components/responses/ResourceSuccess'}, "404": {$ref: '#/components/responses/Problem'}}
+    patch:
+      operationId: patchProfile
+      security: [{bearerAuth: []}]
+      x-required-scope: profiles:write
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      requestBody: {$ref: '#/components/requestBodies/JsonObject'}
+      responses: {"200": {$ref: '#/components/responses/ResourceSuccess'}, "409": {$ref: '#/components/responses/Problem'}, "428": {$ref: '#/components/responses/Problem'}}
+    delete:
+      operationId: deleteProfile
+      security: [{bearerAuth: []}]
+      x-required-scope: profiles:write
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      responses: {"200": {$ref: '#/components/responses/Success'}, "409": {$ref: '#/components/responses/Problem'}, "428": {$ref: '#/components/responses/Problem'}}
+  /profiles/{id}/start:
+    post:
+      operationId: startProfile
+      security: [{bearerAuth: []}]
+      x-required-scope: profiles:start
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses: {"200": {$ref: '#/components/responses/Success'}, "409": {$ref: '#/components/responses/Problem'}}
+  /profiles/{id}/stop:
+    post:
+      operationId: stopProfile
+      security: [{bearerAuth: []}]
+      x-required-scope: profiles:stop
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses: {"200": {$ref: '#/components/responses/Success'}, "409": {$ref: '#/components/responses/Problem'}}
+  /proxies:
+    get:
+      operationId: listProxies
+      security: [{bearerAuth: []}]
+      x-required-scope: proxies:read
+      parameters: [{$ref: '#/components/parameters/Limit'}, {$ref: '#/components/parameters/Cursor'}, {$ref: '#/components/parameters/Sort'}, {$ref: '#/components/parameters/Order'}, {$ref: '#/components/parameters/Search'}, {name: kind, in: query, schema: {type: string}}, {name: country, in: query, schema: {type: string}}]
+      responses: {"200": {$ref: '#/components/responses/PagedSuccess'}, "400": {$ref: '#/components/responses/Problem'}}
+    post:
+      operationId: createProxy
+      security: [{bearerAuth: []}]
+      x-required-scope: proxies:write
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {$ref: '#/components/requestBodies/JsonObject'}
+      responses: {"201": {$ref: '#/components/responses/Success'}, "400": {$ref: '#/components/responses/Problem'}}
+  /proxies/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getProxy
+      security: [{bearerAuth: []}]
+      x-required-scope: proxies:read
+      responses: {"200": {$ref: '#/components/responses/ResourceSuccess'}, "404": {$ref: '#/components/responses/Problem'}}
+    patch:
+      operationId: patchProxy
+      security: [{bearerAuth: []}]
+      x-required-scope: proxies:write
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      requestBody: {$ref: '#/components/requestBodies/JsonObject'}
+      responses: {"200": {$ref: '#/components/responses/ResourceSuccess'}, "409": {$ref: '#/components/responses/Problem'}, "428": {$ref: '#/components/responses/Problem'}}
+    delete:
+      operationId: deleteProxy
+      security: [{bearerAuth: []}]
+      x-required-scope: proxies:write
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      responses: {"200": {$ref: '#/components/responses/Success'}, "409": {$ref: '#/components/responses/Problem'}, "428": {$ref: '#/components/responses/Problem'}}
+  /proxies/{id}/credentials:
+    get:
+      operationId: getProxyCredentials
+      security: [{bearerAuth: []}]
+      x-required-scope: proxies:credentials:read
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses: {"200": {$ref: '#/components/responses/Success'}, "403": {$ref: '#/components/responses/Problem'}}
+  /proxies/import/preview:
+    post:
+      operationId: previewProxyImport
+      security: [{bearerAuth: []}]
+      x-required-scope: proxies:import
+      requestBody: {$ref: '#/components/requestBodies/JsonObject'}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "400": {$ref: '#/components/responses/Problem'}}
+  /proxies/import/commit:
+    post:
+      operationId: commitProxyImport
+      security: [{bearerAuth: []}]
+      x-required-scope: proxies:import
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {$ref: '#/components/requestBodies/JsonObject'}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "409": {$ref: '#/components/responses/Problem'}}
+  /proxies/{id}/check:
+    post:
+      operationId: checkProxy
+      security: [{bearerAuth: []}]
+      x-required-scope: proxies:check
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses: {"200": {$ref: '#/components/responses/Success'}, "502": {$ref: '#/components/responses/Problem'}}
+  /proxies/{id}/rotate:
+    post:
+      operationId: rotateProxy
+      security: [{bearerAuth: []}]
+      x-required-scope: proxies:rotate
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses: {"200": {$ref: '#/components/responses/Success'}, "502": {$ref: '#/components/responses/Problem'}}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string, pattern: '^[A-Za-z0-9._-]+$'}}
+    Limit: {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+    Cursor: {name: cursor, in: query, schema: {type: string, maxLength: 1024}}
+    Sort: {name: sort, in: query, schema: {type: string}}
+    Order: {name: order, in: query, schema: {type: string, enum: [asc, desc], default: asc}}
+    Search: {name: search, in: query, schema: {type: string, maxLength: 256}}
+    IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}
+    IfMatch: {name: If-Match, in: header, required: true, schema: {type: string}}
+  requestBodies:
+    JsonObject:
+      required: true
+      content:
+        application/json:
+          schema: {type: object, additionalProperties: true}
+  responses:
+    Success:
+      description: Successful operation
+      content: {application/json: {schema: {$ref: '#/components/schemas/Envelope'}}}
+    ResourceSuccess:
+      description: Successful resource operation; ETag identifies the full resource snapshot.
+      headers: {ETag: {schema: {type: string}}}
+      content: {application/json: {schema: {$ref: '#/components/schemas/Envelope'}}}
+    PagedSuccess:
+      description: Keyset-paged response. The legacy data array remains stable.
+      content: {application/json: {schema: {$ref: '#/components/schemas/PagedEnvelope'}}}
+    Problem:
+      description: RFC 9457 Problem Details; detail never contains credentials or upstream bodies.
+      content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
+  schemas:
+    Envelope:
+      type: object
+      required: [ok, data]
+      properties: {ok: {const: true}, data: {type: object, additionalProperties: true}}
+    PagedEnvelope:
+      type: object
+      required: [ok, data, pagination]
+      properties:
+        ok: {const: true}
+        data: {type: array, items: {type: object, additionalProperties: true}}
+        pagination:
+          type: object
+          required: [limit, next_cursor]
+          properties: {limit: {type: integer}, next_cursor: {type: [string, 'null']}}
+    Problem:
+      type: object
+      required: [type, title, status, detail, instance, code, request_id]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        instance: {type: string}
+        code: {type: string}
+        request_id: {type: string, format: uuid}

@@ -279,6 +279,8 @@ pub struct Agent {
     /// The shell quit while profiles were open: go once the last one has
     /// closed (and pushed its bundle). See `agent.shutdown`.
     exit_when_idle: std::sync::atomic::AtomicBool,
+    api_settings: tokio::sync::watch::Sender<crate::store::LocalApiSettings>,
+    api_status: tokio::sync::watch::Sender<crate::http::ApiListenerStatus>,
 }
 
 /// A profile's place in [`Agent::opening`], given back when dropped.
@@ -378,6 +380,25 @@ impl Agent {
         store.mark_proxy_leases_for_recovery().await?;
         // Every installation starts with somewhere to put a profile.
         store.default_project().await?;
+        let persisted_api_settings = match store.local_api_settings().await {
+            Ok(settings) => settings,
+            Err(error) => {
+                tracing::warn!(error = %error, "local API settings could not be read; starting disabled");
+                None
+            }
+        };
+        let mut api_settings = persisted_api_settings
+            .clone()
+            .unwrap_or_else(crate::http::settings_from_environment);
+        if api_settings.port == 0 {
+            api_settings.enabled = false;
+            api_settings.port = 35000;
+        }
+        if persisted_api_settings.is_none() && api_settings.enabled {
+            crate::http::token()?;
+        }
+        let (api_settings, _) = tokio::sync::watch::channel(api_settings);
+        let (api_status, _) = tokio::sync::watch::channel(crate::http::ApiListenerStatus::default());
         // Warm the keychain on its own thread. If the OS wants to ask about it,
         // it asks while the agent is already listening rather than instead of.
         store.vault_handle().prime();
@@ -429,10 +450,75 @@ impl Agent {
             warmer: crate::warm::Warmer::new(),
             farms: Arc::new(Mutex::new(crate::farm::Farms::load(paths::farms_file()))),
             exit_when_idle: std::sync::atomic::AtomicBool::new(false),
+            api_settings,
+            api_status,
             me: std::sync::OnceLock::new(),
         });
         let _ = agent.me.set(Arc::downgrade(&agent));
         Ok(agent)
+    }
+
+    pub fn local_api_settings_receiver(
+        &self,
+    ) -> tokio::sync::watch::Receiver<crate::store::LocalApiSettings> {
+        self.api_settings.subscribe()
+    }
+
+    pub fn local_api_settings(&self) -> crate::store::LocalApiSettings {
+        self.api_settings.borrow().clone()
+    }
+
+    pub fn local_api_status(&self) -> crate::http::ApiListenerStatus {
+        self.api_status.borrow().clone()
+    }
+
+    pub(crate) fn set_local_api_status(&self, status: crate::http::ApiListenerStatus) {
+        self.api_status.send_replace(status);
+    }
+
+    pub async fn authenticate_api_token(
+        &self,
+        presented: &str,
+    ) -> anyhow::Result<Option<Vec<String>>> {
+        if let Some(legacy) = crate::http::legacy_token()? {
+            if crate::http::constant_time_eq(presented.as_bytes(), legacy.as_bytes()) {
+                return Ok(Some(vec!["*".into()]));
+            }
+        }
+        self.store
+            .api_token_scopes(
+                &crate::http::api_token_hash(presented),
+                time::OffsetDateTime::now_utc().unix_timestamp(),
+            )
+            .await
+    }
+
+    pub async fn claim_api_idempotency(
+        &self,
+        token_hash: &str,
+        request_key: &str,
+        payload_hash: &str,
+    ) -> anyhow::Result<crate::store::ApiIdempotencyClaim> {
+        self.store
+            .claim_api_idempotency(
+                token_hash,
+                request_key,
+                payload_hash,
+                time::OffsetDateTime::now_utc().unix_timestamp(),
+            )
+            .await
+    }
+
+    pub async fn finish_api_idempotency(
+        &self,
+        token_hash: &str,
+        request_key: &str,
+        status: u16,
+        body: &str,
+    ) -> anyhow::Result<bool> {
+        self.store
+            .finish_api_idempotency(token_hash, request_key, status, body)
+            .await
     }
 
     /// Explicit local synchronizer startup, with per-profile failure isolation.
@@ -851,6 +937,94 @@ impl Agent {
         self.dispatch(method, params).await
     }
 
+    pub async fn api_profiles_page(
+        &self,
+        spec: &crate::store::ApiPageSpec,
+    ) -> anyhow::Result<crate::store::ApiPage<serde_json::Value>> {
+        let page = self.store.api_profiles_page(spec).await?;
+        let running: std::collections::HashSet<String> = self
+            .running
+            .lock()
+            .await
+            .iter_mut()
+            .filter_map(|(id, entry)| {
+                matches!(entry.child.try_wait(), Ok(None)).then(|| id.clone())
+            })
+            .collect();
+        let rows = page
+            .rows
+            .into_iter()
+            .map(|row| {
+                let profile = row.profile;
+                let mut value = serde_json::to_value(&profile).unwrap_or_default();
+                value["running"] = serde_json::json!(running.contains(&profile.id));
+                if profile.proxy.is_some() {
+                    value["proxy"]["has_rotation"] = serde_json::json!(row.proxy_has_rotation);
+                    value["proxy"]["has_credentials"] = serde_json::json!(row.proxy_has_credentials);
+                }
+                value
+            })
+            .collect();
+        Ok(crate::store::ApiPage {
+            rows,
+            has_more: page.has_more,
+        })
+    }
+
+    pub async fn api_proxies_page(
+        &self,
+        spec: &crate::store::ApiPageSpec,
+    ) -> anyhow::Result<crate::store::ApiPage<serde_json::Value>> {
+        let page = self.store.api_proxies_page(spec).await?;
+        let signature = crate::proxy_import::front_signature(&self.store.front_proxy().await?);
+        let ids: Vec<String> = page.rows.iter().map(|row| row.proxy.id.clone()).collect();
+        let references = self.store.proxy_references_for(&ids).await?;
+        let observation_keys: Vec<String> = ids.iter().map(|id| format!("proxy_check:{id}")).collect();
+        let mut observations = self.store.local_values(&observation_keys).await?;
+        let mut running = self.running.lock().await;
+        let rows = page
+            .rows
+            .into_iter()
+            .map(|row| {
+                let proxy = row.proxy;
+                let refs = references.get(&proxy.id).map(Vec::as_slice).unwrap_or_default();
+                let running_count = refs
+                    .iter()
+                    .filter(|profile_id| {
+                        running.get_mut(*profile_id).is_some_and(|entry| {
+                            entry.child.try_wait().ok().flatten().is_none()
+                        })
+                    })
+                    .count();
+                let mut value = serde_json::to_value(&proxy).unwrap_or_default();
+                value["has_credentials"] = serde_json::json!(row.has_credentials);
+                value["has_rotation"] = serde_json::json!(row.has_rotation);
+                value["has_custom_checker"] = serde_json::json!(row.has_custom_checker);
+                if let Ok(parsed) = fury_shared::proxy_list::parse_line(&proxy.url()) {
+                    value["session"] = serde_json::to_value(
+                        fury_shared::proxy_session::describe(&parsed),
+                    )
+                    .unwrap_or(serde_json::Value::Null);
+                }
+                value["bound_count"] = serde_json::json!(refs.len());
+                value["running_count"] = serde_json::json!(running_count);
+                if let Some(mut observation) = observations.remove(&format!("proxy_check:{}", proxy.id)) {
+                    let changed = observation.get("front_signature").and_then(|v| v.as_str())
+                        != Some(signature.as_str());
+                    observation.as_object_mut().map(|object| object.remove("front_signature"));
+                    observation["route_changed"] = serde_json::json!(changed);
+                    value["last_check"] = observation;
+                }
+                value
+            })
+            .collect();
+        drop(running);
+        Ok(crate::store::ApiPage {
+            rows,
+            has_more: page.has_more,
+        })
+    }
+
     async fn dispatch(
         &self,
         method: &str,
@@ -925,6 +1099,68 @@ impl Agent {
                 Ok(json!({ "stopping": true }))
             }
 
+            "localApi.settings.get" => {
+                let mut result = serde_json::to_value(self.local_api_settings())?;
+                result["listener"] = serde_json::to_value(self.local_api_status())?;
+                result["legacy_token_active"] = json!(crate::http::legacy_token()?.is_some());
+                Ok(result)
+            }
+            "localApi.settings.save" => {
+                let settings: crate::store::LocalApiSettings = serde_json::from_value(params)?;
+                anyhow::ensure!((1024..=u16::MAX).contains(&settings.port), "api.portInvalid");
+                self.store.save_local_api_settings(&settings).await?;
+                self.api_settings.send_replace(settings.clone());
+                Ok(serde_json::to_value(settings)?)
+            }
+            "localApi.tokens.list" => Ok(serde_json::to_value(self.store.api_tokens().await?)?),
+            "localApi.tokens.create" => {
+                let name = str_param(&params, "name")?;
+                let scopes: Vec<String> = serde_json::from_value(
+                    params.get("scopes").cloned().unwrap_or(serde_json::Value::Null),
+                )
+                .map_err(|_| anyhow::anyhow!("api.scopesInvalid"))?;
+                crate::http::validate_api_scopes(&scopes)?;
+                let never_expires = params
+                    .get("never_expires")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(true);
+                let expires_at = if never_expires {
+                    None
+                } else {
+                    let days = params
+                        .get("expires_in_days")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(90);
+                    anyhow::ensure!((1..=3650).contains(&days), "api.expiryInvalid");
+                    Some(
+                        time::OffsetDateTime::now_utc().unix_timestamp()
+                            + days * 24 * 60 * 60,
+                    )
+                };
+                let token = crate::http::new_api_token();
+                let summary = self
+                    .store
+                    .create_api_token(
+                        &name,
+                        &crate::http::api_token_hash(&token),
+                        &scopes,
+                        expires_at,
+                    )
+                    .await?;
+                let mut result = serde_json::to_value(summary)?;
+                result["token"] = json!(token);
+                Ok(result)
+            }
+            "localApi.tokens.revoke" => {
+                let id = str_param(&params, "id")?;
+                Ok(json!({ "revoked": self.store.revoke_api_token(&id).await? }))
+            }
+            "localApi.legacyToken.rotate" => {
+                Ok(json!({ "token": crate::http::rotate_legacy_token()? }))
+            }
+            "localApi.legacyToken.revoke" => {
+                Ok(json!({ "revoked": crate::http::revoke_legacy_token()? }))
+            }
             "status" => {
                 let running = self.running.lock().await;
                 Ok(json!({
@@ -1017,6 +1253,10 @@ impl Agent {
             // and for anybody polling without wanting the rest of `status`.
             "core.downloadStatus" => Ok(serde_json::to_value(&*self.core_download.lock().await)?),
 
+            "proxies.get" => {
+                let id = str_param(&params, "id")?;
+                Ok(serde_json::to_value(self.store.proxy(&id).await?)?)
+            }
             "proxies.list" => {
                 let signature=crate::proxy_import::front_signature(&self.store.front_proxy().await?);
                 let mut rows=Vec::new();
@@ -1600,7 +1840,15 @@ impl Agent {
             }
             "proxies.upsert" => {
                 let _edit=self.route_lock.write().await;
-                let proxy: Proxy = serde_json::from_value(params)?;
+                let proxy: Proxy = serde_json::from_value(params.clone())?;
+                if let Some(expected) = params.get("_api_if_match").and_then(|value| value.as_str()) {
+                    let current = self.store.proxy(&proxy.id).await?
+                        .ok_or_else(|| anyhow::anyhow!("api.resourceNotFound"))?;
+                    let current = serde_json::to_value(current)?;
+                    if crate::http::resource_etag(&current) != expected {
+                        return Err(Coded { code: "api.versionConflict", message: "This proxy changed. Refresh it and review your edits.".into() }.into());
+                    }
+                }
                 if !proxy.id.is_empty(){self.ensure_proxy_idle(&proxy.id).await?;}
                 anyhow::ensure!(proxy.port>0 && proxy.name.len()<=200,"Enter a valid proxy port and name");
                 crate::parse_upstream(&proxy.url())?;
@@ -1835,6 +2083,14 @@ impl Agent {
             "proxies.delete" => {
                 let _edit=self.route_lock.write().await;
                 let id=str_param(&params,"id")?;
+                if let Some(expected) = params.get("_api_if_match").and_then(|value| value.as_str()) {
+                    let current = self.store.proxy(&id).await?
+                        .ok_or_else(|| anyhow::anyhow!("api.resourceNotFound"))?;
+                    let current = serde_json::to_value(current)?;
+                    if crate::http::resource_etag(&current) != expected {
+                        return Err(Coded { code: "api.versionConflict", message: "This proxy changed. Refresh it before deleting.".into() }.into());
+                    }
+                }
                 if !self.store.proxy_references(&id).await?.is_empty()
                     || !self.store.proxy_pool_references(&id).await?.is_empty()
                 {
@@ -1845,6 +2101,10 @@ impl Agent {
                 Ok(json!({}))
             }
 
+            "profiles.get" => {
+                let id = str_param(&params, "id")?;
+                Ok(serde_json::to_value(self.store.profile(&id).await?)?)
+            }
             "profiles.list" => {
                 // No project_id means every profile on this machine. That is
                 // the Profiles view and the ordinary case; a project narrows it.
@@ -1897,6 +2157,14 @@ impl Agent {
             "profiles.upsert" => {
                 let _route=self.route_lock.write().await;
                 let mut profile: Profile = serde_json::from_value(params.clone())?;
+                if let Some(expected) = params.get("_api_if_match").and_then(|value| value.as_str()) {
+                    let current = self.store.profile(&profile.id).await?
+                        .ok_or_else(|| anyhow::anyhow!("api.resourceNotFound"))?;
+                    let current = serde_json::to_value(current)?;
+                    if crate::http::resource_etag(&current) != expected {
+                        return Err(Coded { code: "api.versionConflict", message: "This profile changed. Refresh it and review your edits.".into() }.into());
+                    }
+                }
                 if params.get("proxy_pool_id").is_none() && !profile.id.is_empty() {
                     if let Some(old) = self.store.profile(&profile.id).await? {
                         // Older desktop clients do not know this field. Keep
@@ -2306,7 +2574,17 @@ impl Agent {
                 Ok(json!({ "moved": self.store.move_profiles(&ids, project).await? }))
             }
             "profiles.delete" => {
-                self.store.delete_profile(&str_param(&params, "id")?).await?;
+                let _route = self.route_lock.write().await;
+                let id = str_param(&params, "id")?;
+                if let Some(expected) = params.get("_api_if_match").and_then(|value| value.as_str()) {
+                    let current = self.store.profile(&id).await?
+                        .ok_or_else(|| anyhow::anyhow!("api.resourceNotFound"))?;
+                    let current = serde_json::to_value(current)?;
+                    if crate::http::resource_etag(&current) != expected {
+                        return Err(Coded { code: "api.versionConflict", message: "This profile changed. Refresh it before deleting.".into() }.into());
+                    }
+                }
+                self.store.delete_profile(&id).await?;
                 Ok(json!({}))
             }
 
@@ -2902,6 +3180,13 @@ impl Agent {
             "credentials.list" => {
                 let profile_id = str_param(&params, "profile_id")?;
                 Ok(serde_json::to_value(self.store.credentials(&profile_id).await?)?)
+            }
+            "credentials.get" => {
+                let profile_id = str_param(&params, "profile_id")?;
+                let id = str_param(&params, "id")?;
+                let credential = self.store.credentials(&profile_id).await?
+                    .into_iter().find(|credential| credential.id == id);
+                Ok(serde_json::to_value(credential)?)
             }
             "credentials.upsert" => {
                 let c: crate::store::Credential = serde_json::from_value(params)?;

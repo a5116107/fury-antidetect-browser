@@ -1470,6 +1470,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "flate2",
+ "form_urlencoded",
  "fury-platform",
  "fury-shared",
  "futures-util",

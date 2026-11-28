@@ -260,6 +260,71 @@ pub struct ProxyLease {
     pub owner_pid: Option<i64>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LocalApiSettings {
+    pub enabled: bool,
+    pub port: u16,
+}
+
+impl Default for LocalApiSettings {
+    fn default() -> Self {
+        Self { enabled: false, port: 35000 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ApiTokenSummary {
+    pub id: String,
+    pub name: String,
+    pub scopes: Vec<String>,
+    pub created_at: i64,
+    pub expires_at: Option<i64>,
+    pub revoked_at: Option<i64>,
+}
+
+pub enum ApiIdempotencyClaim {
+    New,
+    Replay { status: u16, body: String },
+    Conflict,
+    Pending,
+}
+
+/// Validated local-API page selection. The HTTP adapter accepts only named
+/// sort/filter fields and decodes its opaque cursor before constructing this.
+#[derive(Debug, Clone, Default)]
+pub struct ApiPageSpec {
+    pub limit: usize,
+    pub sort: String,
+    pub descending: bool,
+    pub search: Option<String>,
+    pub project_id: Option<String>,
+    pub status: Option<String>,
+    pub kind: Option<String>,
+    pub country: Option<String>,
+    pub cursor: Option<(String, String)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ApiPage<T> {
+    pub rows: Vec<T>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ApiProxyRow {
+    pub proxy: Proxy,
+    pub has_credentials: bool,
+    pub has_rotation: bool,
+    pub has_custom_checker: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ApiProfileRow {
+    pub profile: Profile,
+    pub proxy_has_credentials: bool,
+    pub proxy_has_rotation: bool,
+}
+
 impl Store {
     pub async fn open(path: &Path) -> anyhow::Result<Self> {
         if let Some(parent) = path.parent() {
@@ -323,6 +388,30 @@ impl Store {
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS api_tokens (
+                id          TEXT PRIMARY KEY,
+                name        TEXT NOT NULL,
+                token_hash  TEXT NOT NULL UNIQUE,
+                scopes      TEXT NOT NULL,
+                created_at  INTEGER NOT NULL,
+                expires_at  INTEGER,
+                revoked_at  INTEGER
+            );
+            CREATE INDEX IF NOT EXISTS api_tokens_active
+                ON api_tokens(expires_at, revoked_at);
+
+            CREATE TABLE IF NOT EXISTS api_idempotency (
+                token_hash     TEXT NOT NULL,
+                request_key    TEXT NOT NULL,
+                payload_hash   TEXT NOT NULL,
+                created_at     INTEGER NOT NULL,
+                response_status INTEGER,
+                response_body  TEXT,
+                PRIMARY KEY(token_hash, request_key)
+            );
+            CREATE INDEX IF NOT EXISTS api_idempotency_age
+                ON api_idempotency(created_at);
 
             CREATE TABLE IF NOT EXISTS proxies (
                 id            TEXT PRIMARY KEY,
@@ -667,6 +756,231 @@ impl Store {
         Ok(rows.iter().map(|r| self.open_proxy(row_to_proxy(r))).collect())
     }
 
+    /// Fetch only one bounded API window. Cursor ordering and filtering happen
+    /// in SQLite so a caller cannot force the HTTP service to decrypt or sort
+    /// the entire saved proxy inventory before returning a page.
+    pub async fn api_proxies_page(&self, spec: &ApiPageSpec) -> anyhow::Result<ApiPage<ApiProxyRow>> {
+        anyhow::ensure!((1..=200).contains(&spec.limit), "api.queryInvalid");
+        let sort = match spec.sort.as_str() {
+            "id" => "id",
+            "name" => "name",
+            "kind" => "kind",
+            "country" => "COALESCE(last_country, '')",
+            _ => anyhow::bail!("api.queryInvalid"),
+        };
+        let direction = if spec.descending { "DESC" } else { "ASC" };
+        let comparison = if spec.descending { "<" } else { ">" };
+        let mut query = sqlx::QueryBuilder::new(
+            "SELECT id,name,kind,host,port,username,NULL AS password,last_country,last_ip,last_timezone,last_location,\
+             NULL AS rotate_url,NULL AS checker_url,\
+             ((username IS NOT NULL AND username!='') OR (password IS NOT NULL AND password!='')) AS has_credentials,\
+             (rotate_url IS NOT NULL AND rotate_url!='') AS has_rotation,\
+             (checker_url IS NOT NULL AND checker_url!='') AS has_custom_checker \
+             FROM proxies WHERE deleted_at IS NULL",
+        );
+        if let Some(kind) = spec.kind.as_deref() {
+            query.push(" AND lower(kind)=lower(").push_bind(kind).push(")");
+        }
+        if let Some(country) = spec.country.as_deref() {
+            query.push(" AND lower(COALESCE(last_country,''))=lower(")
+                .push_bind(country)
+                .push(")");
+        }
+        if let Some(search) = spec.search.as_deref() {
+            query.push(" AND (instr(lower(id),lower(")
+                .push_bind(search)
+                .push("))>0 OR instr(lower(name),lower(")
+                .push_bind(search)
+                .push("))>0 OR instr(lower(host),lower(")
+                .push_bind(search)
+                .push("))>0)");
+        }
+        if let Some((value, id)) = &spec.cursor {
+            query
+                .push(" AND ((")
+                .push(sort)
+                .push(" COLLATE NOCASE ")
+                .push(comparison)
+                .push(" ")
+                .push_bind(value)
+                .push(" COLLATE NOCASE) OR (")
+                .push(sort)
+                .push(" COLLATE NOCASE = ")
+                .push_bind(value)
+                .push(" COLLATE NOCASE AND id ")
+                .push(comparison)
+                .push(" ")
+                .push_bind(id)
+                .push("))");
+        }
+        query
+            .push(" ORDER BY ")
+            .push(sort)
+            .push(" COLLATE NOCASE ")
+            .push(direction)
+            .push(", id ")
+            .push(direction)
+            .push(" LIMIT ")
+            .push_bind((spec.limit + 1) as i64);
+        let rows = query.build().fetch_all(&self.pool).await?;
+        let mut rows: Vec<ApiProxyRow> = rows
+            .iter()
+            .map(|row| ApiProxyRow {
+                proxy: row_to_proxy(row),
+                has_credentials: row.get("has_credentials"),
+                has_rotation: row.get("has_rotation"),
+                has_custom_checker: row.get("has_custom_checker"),
+            })
+            .collect();
+        let has_more = rows.len() > spec.limit;
+        rows.truncate(spec.limit);
+        Ok(ApiPage { rows, has_more })
+    }
+
+    /// Profile API pages share the profile-list projection, but apply the
+    /// filter, cursor and limit before loading rows instead of paging an
+    /// unbounded desktop list in memory.
+    pub async fn api_profiles_page(&self, spec: &ApiPageSpec) -> anyhow::Result<ApiPage<ApiProfileRow>> {
+        anyhow::ensure!((1..=200).contains(&spec.limit), "api.queryInvalid");
+        let sort = match spec.sort.as_str() {
+            "id" => "f.id",
+            "name" => "f.name",
+            "status" => "f.status",
+            _ => anyhow::bail!("api.queryInvalid"),
+        };
+        let direction = if spec.descending { "DESC" } else { "ASC" };
+        let comparison = if spec.descending { "<" } else { ">" };
+        let mut query = sqlx::QueryBuilder::new(
+            r#"SELECT f.id, f.project_id, f.name, f.notes, f.tags, f.blocklists, f.status, f.persona_id, f.fp_seed,
+                    f.timezone, f.languages, f.overrides, f.start_urls, f.allow_no_proxy, f.last_opened_at,
+                    pp.pool_id AS proxy_pool_id, pool.name AS proxy_pool_name, p.name AS project_name,
+                    x.id AS px_id, x.name AS px_name, x.kind AS px_kind, x.host AS px_host,
+                    x.port AS px_port, x.username AS px_user, NULL AS px_pass,
+                    x.last_country AS px_country, x.last_ip AS px_ip, x.last_timezone AS px_tz, x.last_location AS px_loc,
+                    ((x.username IS NOT NULL AND x.username!='') OR (x.password IS NOT NULL AND x.password!='')) AS px_has_credentials,
+                    (x.rotate_url IS NOT NULL AND x.rotate_url!='') AS px_has_rotation
+             FROM profiles f
+             LEFT JOIN projects p ON p.id=f.project_id AND p.deleted_at IS NULL
+             LEFT JOIN profile_proxy_pools pp ON pp.profile_id=f.id
+             LEFT JOIN proxy_pools pool ON pool.id=pp.pool_id AND pool.deleted_at IS NULL
+             LEFT JOIN proxies x ON x.id=f.proxy_id AND x.deleted_at IS NULL
+             WHERE f.deleted_at IS NULL"#,
+        );
+        if let Some(project_id) = spec.project_id.as_deref() {
+            query.push(" AND f.project_id=").push_bind(project_id);
+        }
+        if let Some(status) = spec.status.as_deref() {
+            query.push(" AND lower(f.status)=lower(").push_bind(status).push(")");
+        }
+        if let Some(search) = spec.search.as_deref() {
+            query.push(" AND (instr(lower(f.id),lower(")
+                .push_bind(search)
+                .push("))>0 OR instr(lower(f.name),lower(")
+                .push_bind(search)
+                .push("))>0 OR instr(lower(f.notes),lower(")
+                .push_bind(search)
+                .push("))>0 OR instr(lower(f.status),lower(")
+                .push_bind(search)
+                .push("))>0)");
+        }
+        if let Some((value, id)) = &spec.cursor {
+            query
+                .push(" AND ((")
+                .push(sort)
+                .push(" COLLATE NOCASE ")
+                .push(comparison)
+                .push(" ")
+                .push_bind(value)
+                .push(" COLLATE NOCASE) OR (")
+                .push(sort)
+                .push(" COLLATE NOCASE = ")
+                .push_bind(value)
+                .push(" COLLATE NOCASE AND f.id ")
+                .push(comparison)
+                .push(" ")
+                .push_bind(id)
+                .push("))");
+        }
+        query
+            .push(" ORDER BY ")
+            .push(sort)
+            .push(" COLLATE NOCASE ")
+            .push(direction)
+            .push(", f.id ")
+            .push(direction)
+            .push(" LIMIT ")
+            .push_bind((spec.limit + 1) as i64);
+        let rows = query.build().fetch_all(&self.pool).await?;
+        let mut rows: Vec<ApiProfileRow> = rows
+            .into_iter()
+            .map(|row| {
+                let proxy_has_credentials = row.get("px_has_credentials");
+                let proxy_has_rotation = row.get("px_has_rotation");
+                ApiProfileRow {
+                    profile: row_to_profile(row),
+                    proxy_has_credentials,
+                    proxy_has_rotation,
+                }
+            })
+            .collect();
+        let has_more = rows.len() > spec.limit;
+        rows.truncate(spec.limit);
+        Ok(ApiPage { rows, has_more })
+    }
+
+    pub async fn proxy_references_for(
+        &self,
+        ids: &[String],
+    ) -> anyhow::Result<std::collections::HashMap<String, Vec<String>>> {
+        if ids.is_empty() {
+            return Ok(Default::default());
+        }
+        let mut query = sqlx::QueryBuilder::new(
+            "SELECT proxy_id, profile_id FROM (\
+               SELECT proxy_id, id AS profile_id FROM profiles WHERE deleted_at IS NULL AND proxy_id IN (",
+        );
+        {
+            let mut separated = query.separated(",");
+            for id in ids { separated.push_bind(id); }
+        }
+        query.push(") UNION SELECT proxy_id,profile_id FROM proxy_leases WHERE state IN ('reserved','active','recovery_required') AND proxy_id IN (");
+        {
+            let mut separated = query.separated(",");
+            for id in ids { separated.push_bind(id); }
+        }
+        query.push(")) ORDER BY proxy_id,profile_id");
+        let rows: Vec<(String, String)> = query.build_query_as().fetch_all(&self.pool).await?;
+        let mut result = std::collections::HashMap::<String, Vec<String>>::new();
+        for (proxy_id, profile_id) in rows {
+            result.entry(proxy_id).or_default().push(profile_id);
+        }
+        Ok(result)
+    }
+
+    pub async fn local_values(
+        &self,
+        keys: &[String],
+    ) -> anyhow::Result<std::collections::HashMap<String, serde_json::Value>> {
+        if keys.is_empty() {
+            return Ok(Default::default());
+        }
+        let mut query = sqlx::QueryBuilder::new("SELECT key,value FROM agent_settings WHERE key IN (");
+        {
+            let mut separated = query.separated(",");
+            for key in keys { separated.push_bind(key); }
+        }
+        query.push(")");
+        let rows: Vec<(String, String)> = query.build_query_as().fetch_all(&self.pool).await?;
+        let mut result = std::collections::HashMap::new();
+        for (key, sealed) in rows {
+            anyhow::ensure!(self.vault.opens(&sealed), "Unlock the local vault to read saved proxy observations");
+            let value = serde_json::from_str(&self.vault.open_value(&sealed))
+                .map_err(|_| anyhow::anyhow!("A saved local observation is unreadable"))?;
+            result.insert(key, value);
+        }
+        Ok(result)
+    }
+
     /// One saved proxy, opened only for an action that needs its credential.
     pub async fn proxy(&self, id: &str) -> anyhow::Result<Option<Proxy>> {
         let row = sqlx::query(
@@ -927,6 +1241,199 @@ impl Store {
             sqlx::query("DELETE FROM agent_settings WHERE key=?").bind(key).execute(&self.pool).await?;
         }
         Ok(())
+    }
+
+    pub async fn local_api_settings(&self) -> anyhow::Result<Option<LocalApiSettings>> {
+        let raw: Option<String> = sqlx::query_scalar(
+            "SELECT value FROM agent_settings WHERE key='local_api_settings'",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        raw.map(|value| serde_json::from_str(&value).map_err(Into::into))
+            .transpose()
+    }
+
+    pub async fn save_local_api_settings(&self, settings: &LocalApiSettings) -> anyhow::Result<()> {
+        let value = serde_json::to_string(settings)?;
+        sqlx::query(
+            "INSERT INTO agent_settings(key,value) VALUES ('local_api_settings',?) \
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        )
+        .bind(value)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn create_api_token(
+        &self,
+        name: &str,
+        token_hash: &str,
+        scopes: &[String],
+        expires_at: Option<i64>,
+    ) -> anyhow::Result<ApiTokenSummary> {
+        let name = name.trim();
+        anyhow::ensure!(!name.is_empty() && name.len() <= 160, "api.tokenNameInvalid");
+        anyhow::ensure!(
+            token_hash.len() == 64 && token_hash.bytes().all(|b| b.is_ascii_hexdigit()),
+            "api.tokenHashInvalid"
+        );
+        anyhow::ensure!(!scopes.is_empty() && scopes.len() <= 32, "api.scopesInvalid");
+        let id = new_id();
+        let created_at = time::OffsetDateTime::now_utc().unix_timestamp();
+        let mut tx = self.pool.begin().await?;
+        let active: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM api_tokens WHERE revoked_at IS NULL \
+             AND (expires_at IS NULL OR expires_at > ?)",
+        )
+        .bind(created_at)
+        .fetch_one(&mut *tx)
+        .await?;
+        anyhow::ensure!(active < 100, "api.tokenLimitReached");
+        sqlx::query(
+            "INSERT INTO api_tokens(id,name,token_hash,scopes,created_at,expires_at) \
+             VALUES (?,?,?,?,?,?)",
+        )
+        .bind(&id)
+        .bind(name)
+        .bind(token_hash.to_ascii_lowercase())
+        .bind(serde_json::to_string(scopes)?)
+        .bind(created_at)
+        .bind(expires_at)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(ApiTokenSummary {
+            id,
+            name: name.to_owned(),
+            scopes: scopes.to_vec(),
+            created_at,
+            expires_at,
+            revoked_at: None,
+        })
+    }
+
+    pub async fn api_tokens(&self) -> anyhow::Result<Vec<ApiTokenSummary>> {
+        let rows: Vec<(String, String, String, i64, Option<i64>, Option<i64>)> = sqlx::query_as(
+            "SELECT id,name,scopes,created_at,expires_at,revoked_at \
+             FROM api_tokens ORDER BY created_at DESC,id DESC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(id, name, scopes, created_at, expires_at, revoked_at)| {
+                Ok(ApiTokenSummary {
+                    id,
+                    name,
+                    scopes: serde_json::from_str(&scopes)?,
+                    created_at,
+                    expires_at,
+                    revoked_at,
+                })
+            })
+            .collect()
+    }
+
+    pub async fn api_token_scopes(
+        &self,
+        token_hash: &str,
+        now: i64,
+    ) -> anyhow::Result<Option<Vec<String>>> {
+        let scopes: Option<String> = sqlx::query_scalar(
+            "SELECT scopes FROM api_tokens WHERE token_hash=? AND revoked_at IS NULL \
+             AND (expires_at IS NULL OR expires_at > ?)",
+        )
+        .bind(token_hash.to_ascii_lowercase())
+        .bind(now)
+        .fetch_optional(&self.pool)
+        .await?;
+        scopes.map(|value| serde_json::from_str(&value).map_err(Into::into))
+            .transpose()
+    }
+
+    pub async fn revoke_api_token(&self, id: &str) -> anyhow::Result<bool> {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let result = sqlx::query(
+            "UPDATE api_tokens SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
+        )
+        .bind(now)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    pub async fn claim_api_idempotency(
+        &self,
+        token_hash: &str,
+        request_key: &str,
+        payload_hash: &str,
+        now: i64,
+    ) -> anyhow::Result<ApiIdempotencyClaim> {
+        anyhow::ensure!(
+            !request_key.is_empty()
+                && request_key.len() <= 128
+                && request_key.bytes().all(|byte| (0x21..=0x7e).contains(&byte)),
+            "api.idempotencyKeyInvalid"
+        );
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query("DELETE FROM api_idempotency WHERE created_at <= ?")
+            .bind(now - 24 * 60 * 60)
+            .execute(&mut *tx)
+            .await?;
+        let existing: Option<(String, Option<i64>, Option<String>)> = sqlx::query_as(
+            "SELECT payload_hash,response_status,response_body FROM api_idempotency \
+             WHERE token_hash=? AND request_key=?",
+        )
+        .bind(token_hash)
+        .bind(request_key)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let result = match existing {
+            Some((existing_hash, _, _)) if existing_hash != payload_hash => {
+                ApiIdempotencyClaim::Conflict
+            }
+            Some((_, Some(status), Some(body))) => ApiIdempotencyClaim::Replay {
+                status: u16::try_from(status).unwrap_or(500),
+                body,
+            },
+            Some(_) => ApiIdempotencyClaim::Pending,
+            None => {
+                sqlx::query(
+                    "INSERT INTO api_idempotency(token_hash,request_key,payload_hash,created_at) \
+                     VALUES(?,?,?,?)",
+                )
+                .bind(token_hash)
+                .bind(request_key)
+                .bind(payload_hash)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+                ApiIdempotencyClaim::New
+            }
+        };
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn finish_api_idempotency(
+        &self,
+        token_hash: &str,
+        request_key: &str,
+        status: u16,
+        body: &str,
+    ) -> anyhow::Result<bool> {
+        let result = sqlx::query(
+            "UPDATE api_idempotency SET response_status=?,response_body=? \
+             WHERE token_hash=? AND request_key=? AND response_status IS NULL",
+        )
+        .bind(i64::from(status))
+        .bind(body)
+        .bind(token_hash)
+        .bind(request_key)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
     }
 
     pub async fn proxy_references(&self, id: &str) -> anyhow::Result<Vec<String>> {
@@ -1960,6 +2467,54 @@ mod tests {
         let dir = crate::tmp::TempDir::new("test");
         let store = Store::open_for_tests(&dir.join("t.db")).await.unwrap();
         TestStore { store, _dir: dir }
+    }
+
+    #[tokio::test]
+    async fn local_api_tokens_store_hashes_and_revoke_or_expire_immediately() {
+        let store = store().await;
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let scopes = vec!["status:read".to_string(), "profiles:read".to_string()];
+        let token = store
+            .create_api_token("readonly", hash, &scopes, Some(now + 60))
+            .await
+            .unwrap();
+
+        assert_eq!(token.scopes, scopes);
+        assert_eq!(store.api_tokens().await.unwrap(), vec![token.clone()]);
+        assert!(!serde_json::to_string(&token).unwrap().contains(hash));
+        assert_eq!(store.api_token_scopes(hash, now).await.unwrap(), Some(token.scopes.clone()));
+        assert_eq!(store.api_token_scopes(hash, now + 60).await.unwrap(), None);
+
+        assert!(store.revoke_api_token(&token.id).await.unwrap());
+        assert!(!store.revoke_api_token(&token.id).await.unwrap());
+        assert_eq!(store.api_token_scopes(hash, now).await.unwrap(), None);
+        assert!(store.local_api_settings().await.unwrap().is_none());
+        let settings = LocalApiSettings { enabled: true, port: 35000 };
+        store.save_local_api_settings(&settings).await.unwrap();
+        assert_eq!(store.local_api_settings().await.unwrap(), Some(settings));
+    }
+
+    #[tokio::test]
+    async fn api_idempotency_claims_once_replays_and_rejects_payload_changes() {
+        let store = store().await;
+        let first = store.claim_api_idempotency("token-hash", "request-1", "payload-a", 10_000).await.unwrap();
+        assert!(matches!(first, ApiIdempotencyClaim::New));
+        assert!(store.finish_api_idempotency("token-hash", "request-1", 201, "{\"id\":\"profile-1\"}").await.unwrap());
+
+        // A key is namespaced to the authenticated token: a second token with
+        // the same key and payload gets its own operation, never the first
+        // token's response.
+        let other_token = store.claim_api_idempotency("other-token-hash", "request-1", "payload-a", 10_001).await.unwrap();
+        assert!(matches!(other_token, ApiIdempotencyClaim::New));
+
+        let replay = store.claim_api_idempotency("token-hash", "request-1", "payload-a", 10_001).await.unwrap();
+        assert!(matches!(replay, ApiIdempotencyClaim::Replay { status: 201, ref body } if body == "{\"id\":\"profile-1\"}"));
+        let conflict = store.claim_api_idempotency("token-hash", "request-1", "payload-b", 10_002).await.unwrap();
+        assert!(matches!(conflict, ApiIdempotencyClaim::Conflict));
+
+        let recycled = store.claim_api_idempotency("token-hash", "request-1", "payload-b", 10_000 + 24 * 60 * 60 + 1).await.unwrap();
+        assert!(matches!(recycled, ApiIdempotencyClaim::New));
     }
 
     #[tokio::test]

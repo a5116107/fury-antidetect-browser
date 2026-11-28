@@ -16,8 +16,9 @@ import { PartnerCard } from "./Partner";
 import { USDT_TRC20 } from "../donate";
 import { proxyState, validProxyEndpoint } from "../proxyExperience";
 import { useProxyDialog } from "../proxyDialog";
+import { LocalApiSettings } from "./LocalApiSettings";
 
-const TABS = ["general", "network", "team", "data", "about", "products", "partners"] as const;
+const TABS = ["general", "network", "api", "team", "data", "about", "products", "partners"] as const;
 type Tab = (typeof TABS)[number];
 
 /** Everything that is a preference rather than a property of a profile.
@@ -213,14 +214,17 @@ export function Settings({
 }) {
   const [frontDirty, setFrontDirty] = useState(false);
   const [frontBusy, setFrontBusy] = useState(false);
+  const [apiBusy, setApiBusy] = useState(false);
+  const settingsBusy = frontBusy || apiBusy;
   const { ask, dialog } = useAsk();
-  const leaveFront = async () => !frontBusy && (!frontDirty || await ask({ title: t("ux.settingsUnsaved"), confirmLabel: t("ux.draftDiscard"), danger: true }) !== null);
+  const leaveFront = async () => !settingsBusy && (!frontDirty || await ask({ title: t("ux.settingsUnsaved"), confirmLabel: t("ux.draftDiscard"), danger: true }) !== null);
   const close = async () => { if (await leaveFront()) onClose(); };
   const modal = useProxyDialog(() => { void close(); });
   const [theme, setTheme] = useTheme();
   const { t, language, resolved, setLanguage } = useI18n();
   const [whenStyle, setWhenStyle] = useWhenStyle();
-  const [tab, setTab] = useState<Tab>(initialTab ?? "general");
+  const [tab, setTab] = useState<Tab>(initialTab === "api" && shell.mode !== "local" ? "general" : initialTab ?? "general");
+  const visibleTabs = TABS.filter((item) => item !== "api" || shell.mode === "local");
   // Prefilled with the server this machine used last. The first screen already
   // does this, and somebody working locally never reaches the first screen --
   // the window opens straight into the profile list, so THIS is where the way
@@ -241,8 +245,8 @@ export function Settings({
         </div>
 
         <div className="tabs" role="tablist">
-          {TABS.map((x) => (
-            <button key={x} role="tab" aria-selected={tab === x} disabled={frontBusy} onClick={async () => { if (x !== tab && await leaveFront()) { setFrontDirty(false); setTab(x); } }}>
+          {visibleTabs.map((x) => (
+            <button key={x} role="tab" aria-selected={tab === x} disabled={settingsBusy} onClick={async () => { if (x !== tab && await leaveFront()) { setFrontDirty(false); setTab(x); } }}>
               {t(`set.tab.${x}` as never)}
             </button>
           ))}
@@ -250,6 +254,7 @@ export function Settings({
 
         <div className="form settings" style={{ flex: 1, overflowY: "auto" }}>
           {tab === "network" && <FrontProxySettings onDirty={setFrontDirty} onBusy={setFrontBusy} onSaved={async () => onChanged(await api.shell())} />}
+          {tab === "api" && shell.mode === "local" && <LocalApiSettings onBusy={setApiBusy} />}
           {tab === "general" && (
             <>
               <div className="settingsGroup">
@@ -487,7 +492,7 @@ export function Settings({
 
         <div className="modalFoot">
           <div className="spacer" />
-          <button className={tab === "network" ? undefined : "primary"} disabled={frontBusy} onClick={() => void close()}>
+          <button className={tab === "network" ? undefined : "primary"} disabled={settingsBusy} onClick={() => void close()}>
             {t("set.done")}
           </button>
         </div>

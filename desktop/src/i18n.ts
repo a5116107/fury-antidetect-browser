@@ -2,6 +2,7 @@ import { proxyImportEnglish, proxyImportChinese } from "./locales/proxy-import";
 import { frontProxyEnglish, frontProxyChinese } from "./locales/front-proxy";
 import {mirrorEnglish,mirrorChinese} from "./locales/mirror";
 import { proxyPoolsEnglish } from "./locales/proxy-pools";
+import { localApiEnglish, localApiChinese } from "./locales/local-api";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
@@ -61,6 +62,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 };
 
 const en = {
+  ...localApiEnglish,
   ...proxyPoolsEnglish,
   ...mirrorEnglish,
   ...proxyImportEnglish,
@@ -1485,6 +1487,7 @@ export function dictionary(): Record<string, string> {
  *  translation stops the build rather than silently showing an identifier to a
  *  Russian-speaking operator. */
 const ru: Record<Key, string> = {
+  ...localApiEnglish,
   ...mirrorEnglish,
   ...frontProxyEnglish,
   ...proxyImportEnglish,
@@ -2945,6 +2948,7 @@ const ru: Record<Key, string> = {
 
 /** Simplified Chinese. A full record for the same reason as `ru`. */
 const zh: Record<Key, string> = {
+  ...localApiChinese,
   ...frontProxyChinese,
   ...mirrorChinese,
   ...proxyImportChinese,

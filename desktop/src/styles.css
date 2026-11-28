@@ -1269,6 +1269,43 @@ input::placeholder {
   max-width: 620px;
 }
 
+.localApiSettings { max-width: 820px; margin: 0 auto; }
+.localApiHeading, .localApiLegacyState, .localApiActions { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.localApiHeading { margin-bottom: var(--s-4); align-items: flex-start; }
+.localApiHeading h2 { margin: 0 0 var(--s-1); font-size: 17px; }
+.localApiHeading p, .localApiGroup > p { margin: 0 0 var(--s-3); color: var(--text-dim); font-size: 12px; }
+.localApiGroup { max-width: none; border-top: 1px solid var(--line); padding-top: var(--s-4); }
+.localApiListener { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(120px, 180px); align-items: end; gap: var(--s-3); }
+.localApiListener .row { margin: 0; }
+.localApiPort { display: grid; gap: var(--s-1); color: var(--text-dim); font-size: 12px; }
+.localApiPort input { width: 100%; }
+.localApiBase { grid-column: 1 / -1; margin: 0; color: var(--text-dim); font: 12px var(--mono); overflow-wrap: anywhere; }
+.localApiActions { justify-content: flex-start; margin-top: var(--s-3); flex-wrap: wrap; }
+.localApiTokenForm { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(150px, 220px); gap: var(--s-3); margin-bottom: var(--s-3); }
+.localApiName, .localApiExpiry { display: grid; gap: var(--s-1); color: var(--text-dim); font-size: 12px; }
+.localApiName input, .localApiExpiry select { width: 100%; }
+.localApiScopes { border: 0; margin: 0 0 var(--s-3); padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-4); }
+.localApiScopes legend { margin-bottom: var(--s-2); color: var(--text-dim); font-size: 12px; }
+.localApiScopes .row { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.localApiEmpty { margin-top: var(--s-4) !important; }
+.localApiTokenList { margin-top: var(--s-3); border-top: 1px solid var(--line); }
+.localApiTokenRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
+.localApiTokenInfo { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); min-width: 0; }
+.localApiTokenInfo strong { min-width: 100px; }
+.localApiTokenInfo small { flex-basis: 100%; color: var(--text-dim); overflow-wrap: anywhere; }
+.localApiLegacyState { flex-wrap: wrap; }
+.localApiLegacyState .localApiActions { margin: 0; }
+.localApiSecret { max-width: 820px; padding: var(--s-4); margin: 0 0 var(--s-4); border: 1px solid var(--line-strong); border-left: 3px solid var(--accent-solid); border-radius: var(--r-sm); background: var(--raised); }
+.localApiSecret h3 { margin: 0 0 var(--s-3); font-size: 14px; }
+.localApiSecret code { display: block; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); overflow-wrap: anywhere; user-select: all; }
+.localApiNotice { margin: var(--s-3) 0; color: var(--ok); }
+.warnText { color: var(--warn); }
+@media(max-width: 640px) {
+  .localApiListener, .localApiTokenForm { grid-template-columns: 1fr; }
+  .localApiScopes { grid-template-columns: 1fr; }
+  .localApiTokenRow { align-items: start; }
+}
+
 /* Network onboarding uses the same shell tokens as the proxy workspace. */
 .frontNetwork { max-width: 820px; margin: 0 auto; }
 .networkHeading, .networkSectionHead, .networkMode, .networkCandidate { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }

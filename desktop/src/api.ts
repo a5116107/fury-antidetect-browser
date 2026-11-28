@@ -916,6 +916,27 @@ export interface FrontProxyUpdate {
   clear_auth: boolean;
 }
 
+export type LocalApiScope =
+  | "status:read" | "personas:read" | "profiles:read" | "profiles:write"
+  | "profiles:start" | "profiles:stop" | "proxies:read" | "proxies:write"
+  | "proxies:import" | "proxies:check" | "proxies:rotate" | "proxies:credentials:read";
+
+export interface LocalApiToken {
+  id: string;
+  name: string;
+  scopes: LocalApiScope[];
+  created_at: number;
+  expires_at: number | null;
+  revoked_at: number | null;
+}
+
+export interface LocalApiSettings {
+  enabled: boolean;
+  port: number;
+  listener: { state: "disabled" | "listening" | "error"; error: string | null };
+  legacy_token_active: boolean;
+}
+
 export interface SystemFrontProxy {
   status: "ready" | "off" | "pac" | "unsupported" | "invalid" | "unavailable";
   candidates: Array<{ kind: "http" | "socks5"; host: string; port: number }>;
@@ -928,6 +949,19 @@ export const api = {
   saveProxyDraft: (scope: string, draft: ProxyDraft): Promise<unknown> => cmd("proxy_draft", { action: "set", scope, draft }),
   clearProxyDraft: (scope: string): Promise<unknown> => cmd("proxy_draft", { action: "clear", scope, draft: null }),
   frontProxy: (): Promise<FrontProxySettings> => cmd("front_proxy_settings"),
+  localApiSettings: (): Promise<LocalApiSettings> => cmd("local_api_settings"),
+  saveLocalApiSettings: (enabled: boolean, port: number): Promise<{ enabled: boolean; port: number }> =>
+    cmd("save_local_api_settings", { enabled, port }),
+  localApiTokens: (): Promise<LocalApiToken[]> => cmd("local_api_tokens"),
+  createLocalApiToken: (
+    name: string, scopes: LocalApiScope[], expiresInDays: number | null,
+    neverExpires: boolean,
+  ): Promise<LocalApiToken & { token: string }> =>
+    cmd("create_local_api_token", { name, scopes, expiresInDays, neverExpires }),
+  revokeLocalApiToken: (id: string): Promise<{ revoked: boolean }> =>
+    cmd("revoke_local_api_token", { id }),
+  rotateLegacyApiToken: (): Promise<{ token: string }> => cmd("rotate_legacy_api_token"),
+  revokeLegacyApiToken: (): Promise<{ revoked: boolean }> => cmd("revoke_legacy_api_token"),
   systemFrontProxy: (): Promise<SystemFrontProxy> => cmd("system_front_proxy"),
   saveFrontProxy: (config: FrontProxyUpdate): Promise<FrontProxySettings> =>
     cmd("save_front_proxy_settings", { config }),

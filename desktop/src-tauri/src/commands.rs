@@ -3067,6 +3067,59 @@ pub async fn test_front_proxy(config: serde_json::Value) -> R<serde_json::Value>
     Ok(crate::agent::call("network.front_proxy.test", config).await?)
 }
 
+#[tauri::command]
+pub async fn local_api_settings() -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("localApi.settings.get", serde_json::json!({})).await?)
+}
+
+#[tauri::command]
+pub async fn save_local_api_settings(enabled: bool, port: u16) -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call(
+        "localApi.settings.save",
+        serde_json::json!({ "enabled": enabled, "port": port }),
+    ).await?)
+}
+
+#[tauri::command]
+pub async fn local_api_tokens() -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("localApi.tokens.list", serde_json::json!({})).await?)
+}
+
+#[tauri::command]
+pub async fn create_local_api_token(
+    name: String,
+    scopes: Vec<String>,
+    expires_in_days: Option<i64>,
+    never_expires: bool,
+) -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call(
+        "localApi.tokens.create",
+        serde_json::json!({ "name": name, "scopes": scopes, "expires_in_days": expires_in_days, "never_expires": never_expires }),
+    ).await?)
+}
+
+#[tauri::command]
+pub async fn revoke_local_api_token(id: String) -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("localApi.tokens.revoke", serde_json::json!({ "id": id })).await?)
+}
+
+#[tauri::command]
+pub async fn rotate_legacy_api_token() -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("localApi.legacyToken.rotate", serde_json::json!({})).await?)
+}
+
+#[tauri::command]
+pub async fn revoke_legacy_api_token() -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("localApi.legacyToken.revoke", serde_json::json!({})).await?)
+}
+
 /// The check step by step, with the first failure named — see
 /// agent/src/diagnose.rs. Same URL resolution as `check_proxy`.
 #[tauri::command]

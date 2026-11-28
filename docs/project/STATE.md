@@ -1,27 +1,40 @@
 # Project state
 
 <!-- resume:start -->
-Task: PM03.4 pools verified and installed; next PM06.2; original total 14.
+Task: PM06.2 local API; PM03.4 complete in c91495d; original total 14.
 Authorization: global remaining tasks; local build/install/commit; preserve user data.
-Current: main d3cd186 before PM03.4 delivery commit; no push to origin.
-Verified full tasks: PM01/02/05/09 (4); PM03/06/14 partial (3); PM04/07/08/10/11/12/13 open (7).
+Current: main; PM03.4 delivered at c91495d; PM06.2 final source installed; no push to origin.
+Verified full tasks: PM01/02/05/06/09 (5); PM03/14 partial (2); PM04/07/08/10/11/12/13 open (7).
 PM03.4: agent 340 passed/2 ignored; desktop 46 passed; `npm run build` passed;
 release and installed-binary native verifiers passed. NSIS install exit 0; installed
 agent SHA matches release. Normal window opened/closed; user DB integrity OK and
 five existing business-table row counts/digests unchanged. Evidence/screenshots
 in `dist-win/proxy-pools-*.png`; rollback in `dist-win/rollback-proxy-pools`.
-PM06.1 is included in the installed agent; PM06 remains partial pending §19 token,
-CRUD, pagination, idempotency, settings UI and installed API-flow acceptance.
+PM06.1/PM06.2 final source is packaged and installed. Windows NSIS exited 0;
+installed Agent SHA matches final Release. HTTP lists use SQLite keyset/limit
+queries and bounded batch annotations. Settings→Local API enabled a loopback
+listener, copied an ephemeral read-only token, exercised SQL profile/proxy pages,
+cursor continuation, filters, redaction/scope/Origin/RFC 9457, revoked to
+immediate 401, stopped the listener, and close/reopen read back defaults.
+`dist-win/pm06-local-api/` contains the installer, before/after DB summaries and
+the native acceptance verifier; `dist-win/rollback-pm06-local-api/` contains the
+pre-update executable pair and pre-update DB. UI-created setting and revoked
+test token were removed; DB integrity is OK and five business-table digests
+match the pre-install backup.
 Cleanup: unused `Tunnel.peer` removed; Dock/Widevine macOS-only members annotated;
 agent Rust dead-code warnings cleared. Cargo workspace metadata cleanup remains verified.
 The old Widevine workspace fixture is removed. Thirteen historical TEMP test dirs
 remain after exact-path inventory; native removal was rejected before execution.
-Next: implement PM06.2 per §19; PM03.5, real supplier/team observations and other
-original task acceptances remain open. No external service was contacted.
+PM06.2 finding: HTTP reused full local Proxy JSON, exposing passwords/rotation URLs
+in `/v1/proxies` and nested `/v1/profiles`. Added HTTP-only redaction; regression
+ran red (1 failed) then green (1 passed), with IPC/UI shape unchanged.
+Next: commit local PM06 delivery and continue PM03.5/PM04 original acceptance.
+PM03.5, real supplier/team observations and other original task acceptances
+remain open. No external service was contacted.
 <!-- resume:end -->
 
 ## Acceptance
-- Original PM total: 14; verified PM01/PM02/PM05/PM09 (4); PM03/PM06/PM14 partial (3); PM04/PM07/PM08/PM10/PM11/PM12/PM13 open (7).
+- Original PM total: 14; verified PM01/PM02/PM05/PM06/PM09 (5); PM03/PM14 partial (2); PM04/PM07/PM08/PM10/PM11/PM12/PM13 open (7).
 - PM01: verified plan + actual 8-page/32-state prototype, not future business code.
 - PM02: installed network settings, explicit system fixed-proxy read, validation,
   front failure/recovery and unchanged OS proxy/data. Plan sections 8/13.
@@ -33,9 +46,13 @@ original task acceptances remain open. No external service was contacted.
   .4 local pool implementation and installed acceptance verified per §20; .5
   optional system/PAC following and real supplier/team acceptance remain pending.
 - PM04: pending unified real-browser/DNS/WebRTC/IPv6/location check/history.
-- PM06: partial; PM06.1 ingress bounds are in the installed agent and source tests pass.
-  v1 contract frozen in PRODUCT_MATURITY.md §19; scoped tokens/CRUD/settings/
-  pagination/idempotency and installed API-flow acceptance remain pending.
+- PM06: locally verified complete: PM06.1 ingress bounds, PM06.2 scoped
+  CRUD/check/import/rotate/credential routes, keyset pagination, ETag/If-Match,
+  token-bound idempotency, RFC 9457 and settings UI. Final source: agent 352
+  passed/2 ignored; desktop 46 passed; UI build and NSIS install exit 0.
+  Installed Settings→Local API enable/token/copy/use/revoke/401/disable and
+  close/reopen defaults pass. Five user table digests match; no test token,
+  idempotency row or API setting remains. Remaining API gap: none locally.
 - PM07: pending task scheduling/cancel/restart/non-idempotent recovery (PM03/PM06).
 - PM08: pending visual RPA/templates/debug/publish (PM07); no placeholder completion.
 - PM09: verified complete; real two-core click/text/layout/lifecycle, native UI/install/restart, rollback and data preservation. PRODUCT_MATURITY.md §17.

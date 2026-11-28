@@ -369,6 +369,25 @@ PM06 实施保持 `/v1` 路径版本；现有六条路由维持兼容，旧 star
 
 交付文档固定为 `docs/api/openapi-v1.yaml`，测试覆盖所有路由 allow/deny、Scope 交集、过期/撤销/跨 Token、Origin/Host、分页边界、body/并发上限、expected version、重复幂等键与错误脱敏。安装验收要经普通设置入口启停服务、创建并复制一次性 Token、撤销、关闭/重开回读；API 总体只有所有这些安装级使用流程通过才结项。
 
+实施状态（2026-11-28）：源码已按本合同实现 status/personas、profile 与
+proxy CRUD、生命周期、导入预览/提交、检测/轮换和独立凭据读取；列表支持
+白名单过滤与 keyset cursor（默认 50、上限 200），写入支持 token 绑定的
+24 小时幂等重放/冲突，PATCH/DELETE 支持完整资源 ETag/If-Match，错误统一
+为 RFC 9457 Problem Details。普通读路径递归移除凭据和轮换链接；仅显式
+`proxies:credentials:read` 可读取凭据。`docs/api/openapi-v1.yaml` 是当前
+实际路由契约。最终源码 `cargo test -p fury-agent --quiet` 为 352 passed、
+2 ignored；桌面 Rust 为 46 passed，TypeScript/Vite build 通过（保留既有
+2.5 MB 主 chunk warning）。OpenAPI YAML 校验为 15 paths / 21 operations /
+12 scopes。HTTP 环境/代理列表在 SQLite 内执行过滤、稳定排序、游标比较与
+`LIMIT limit+1`，仅将一页返回 HTTP；本地 profile/proxy 正常 UI IPC 列表合同
+未改变。代理页关联和观察按该页批量读取，避免列表 HTTP 路径扫描全部资源及
+按代理逐条访问存储。最终 NSIS 安装 exit 0，安装版 Agent SHA256 与 Release 一致；实际
+设置入口启停回环 listener、复制临时只读 Token、读取状态与分页列表、检查
+凭据脱敏与 Scope/Origin/RFC 9457、UI 撤销后收到 401、关闭 listener，并关闭/
+重开读回默认关闭与 35000 端口。SQLite integrity_check=ok；profiles/proxies/
+credentials/projects/agent_settings 五表的行数和摘要匹配安装前备份。测试
+Token、幂等记录及临时 API 设置均已清理；本机 API 无剩余缺口。
+
 ## 20. PM03.4 资源池与租约实施合同（2026-11-28）
 
 用户确认：池内自动分配独占；现有手工 profile→proxy 绑定仍允许共享；租约只覆盖环境运行期间，正常停止/退出后释放；供应商 API 仍必须由用户显式点击提取。本项只在本机现有代理库之上引用稳定 proxy ID，不复制认证凭据，不触碰 API 提取额度，也不推断 `t-5`/`sessTime-10` 的真实有效期。

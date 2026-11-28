@@ -62,22 +62,6 @@ use std::time::Duration;
 use fury_shared::fingerprint::samples;
 use relay::{Relay, Upstream};
 
-/// The port for the local automation API, or `None` when it is off.
-///
-/// `FURY_API_PORT=35000` turns it on; `0` and anything unparseable leave it
-/// off, so a typo fails closed.
-///
-/// There is no default port on purpose. A local HTTP port is a way into every
-/// logged-in profile on the machine, and it should exist because somebody asked
-/// for it, not because they installed something. `35000` is the
-/// example port to use when explicitly enabling it — see examples/.
-fn api_port() -> Option<u16> {
-    std::env::var("FURY_API_PORT")
-        .ok()
-        .and_then(|v| v.trim().parse::<u16>().ok())
-        .filter(|p| *p > 0)
-}
-
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let log = logging::start();
@@ -103,17 +87,13 @@ async fn main() -> anyhow::Result<()> {
             // alone, as it always did. See geodb.rs.
             geodb::spawn_refresher();
 
-            // Only when asked for. See http.rs: a loopback port is reachable
-            // from a page the browser itself opens, and the defences are worth
-            // nothing on a machine whose owner never wanted the port.
-            if let Some(port) = api_port() {
-                let for_api = std::sync::Arc::clone(&agent);
-                tokio::spawn(async move {
-                    if let Err(e) = http::serve(for_api, port).await {
-                        tracing::error!(error = %e, "the local API stopped");
-                    }
-                });
-            }
+            let for_api = std::sync::Arc::clone(&agent);
+            let api_settings = agent.local_api_settings_receiver();
+            tokio::spawn(async move {
+                if let Err(error) = http::serve(for_api, api_settings).await {
+                    tracing::error!(error = %error, "the local API control loop stopped");
+                }
+            });
 
             agent.serve().await
         }

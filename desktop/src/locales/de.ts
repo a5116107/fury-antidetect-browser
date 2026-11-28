@@ -2,6 +2,7 @@ import {mirrorEnglish} from "./mirror";
 import { proxyImportEnglish } from "./proxy-import";
 import { frontProxyEnglish } from "./front-proxy";
 import { proxyPoolsEnglish } from "./proxy-pools";
+import { localApiEnglish } from "./local-api";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
@@ -14,6 +15,7 @@ export const de: Record<Key, string> = {
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   ...proxyPoolsEnglish,
+  ...localApiEnglish,
   "app.projects": "Projekte",
   "app.newProject": "Neues Projekt",
   "app.newProjectHere": "Neuer Ordner auf diesem Rechner",

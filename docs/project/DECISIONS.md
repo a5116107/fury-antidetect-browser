@@ -462,3 +462,28 @@ had no caller and removed it; Dock/Widevine members remain for macOS and are now
 marked platform-specific rather than deleted. The old HTTP test scratch roots
 remain task-owned but their native removal was rejected before execution; no
 alternate tool or move is used.
+
+## 2026-11-28 — PM06.2 local API v1 delivery boundary
+
+The local API keeps the opt-in loopback listener and legacy start/stop aliases,
+but now exposes only the implemented v1 resources: status/personas, profile and
+proxy CRUD, profile lifecycle, proxy import preview/commit, check/rotate and a
+separate credential read endpoint. New tokens are hashed, scoped, expiring and
+revocable; the legacy file token remains full-access until the user explicitly
+rotates or revokes it. Lists use allowlisted keyset pagination (default 50,
+maximum 200), writes use 24-hour token-bound idempotency keys, and PATCH/DELETE
+use full-resource ETags with mandatory `If-Match`. HTTP errors are RFC 9457
+Problem Details with a request id and stable code, never an IPC message,
+provider response or secret. Ordinary resource reads recursively redact proxy
+credentials; only `proxies:credentials:read` can use the explicit credential
+endpoint. Final acceptance used the ordinary installed Settings → Local API UI:
+enable loopback listener, create/copy a temporary read-only token, call status
+and paged lists, verify secret redaction/scope/Origin/Problem Details, revoke and
+observe immediate 401, disable the listener, then close/reopen and read back the
+disabled 35000 default. Final NSIS exit was 0 and installed agent SHA256 matches
+the release. The user database passed integrity_check; all five prior business
+table hashes match. Task token/idempotency rows and its one temporary listener
+setting were removed, restoring the database to its previous setting state.
+Final pagination applies allowlisted filters, cursor comparison and
+`LIMIT limit+1` inside SQLite; proxy annotations are batch-read for the returned
+window. Existing desktop IPC list behavior remains unchanged.

@@ -33,6 +33,7 @@
 //! Off unless switched on. A port that exists because it shipped enabled is a
 //! port on the machines of everyone who never wanted it.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -43,6 +44,106 @@ use tokio::sync::Semaphore;
 const MAX_API_CONNECTIONS: usize = 32;
 const API_REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(3);
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct ApiListenerStatus {
+    pub state: String,
+    pub error: Option<String>,
+}
+
+impl Default for ApiListenerStatus {
+    fn default() -> Self {
+        Self { state: "disabled".into(), error: None }
+    }
+}
+
+pub fn settings_from_environment() -> crate::store::LocalApiSettings {
+    std::env::var("FURY_API_PORT")
+        .ok()
+        .and_then(|value| value.trim().parse::<u16>().ok())
+        .filter(|port| *port > 0)
+        .map(|port| crate::store::LocalApiSettings { enabled: true, port })
+        .unwrap_or_default()
+}
+
+pub fn validate_api_scopes(scopes: &[String]) -> anyhow::Result<()> {
+    const ALLOWED: &[&str] = &[
+        "status:read", "personas:read", "profiles:read", "profiles:write",
+        "profiles:start", "profiles:stop", "proxies:read", "proxies:write",
+        "proxies:import", "proxies:check", "proxies:rotate",
+        "proxies:credentials:read",
+    ];
+    anyhow::ensure!(!scopes.is_empty() && scopes.len() <= ALLOWED.len(), "api.scopesInvalid");
+    let mut seen = std::collections::HashSet::new();
+    for scope in scopes {
+        anyhow::ensure!(ALLOWED.contains(&scope.as_str()) && seen.insert(scope), "api.scopeInvalid");
+    }
+    Ok(())
+}
+
+pub fn new_api_token() -> String {
+    use rand::RngCore;
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn api_token_hash(token: &str) -> String {
+    sha256_hex(token.as_bytes())
+}
+
+pub fn resource_etag(value: &serde_json::Value) -> String {
+    let bytes = serde_json::to_vec(value).unwrap_or_default();
+    format!("\"{}\"", sha256_hex(&bytes))
+}
+
+fn sha256_hex(value: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(value)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+pub fn legacy_token() -> anyhow::Result<Option<String>> {
+    match std::fs::read_to_string(token_path()) {
+        Ok(value) => {
+            let value = value.trim().to_owned();
+            Ok((!value.is_empty()).then_some(value))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub fn rotate_legacy_token() -> anyhow::Result<String> {
+    use std::io::Write;
+    let path = token_path();
+    let token = new_api_token();
+    let staged = path.with_file_name(format!("api-token-next-{}", uuid::Uuid::now_v7()));
+    {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&staged)?;
+        file.write_all(token.as_bytes())?;
+        file.sync_all()?;
+    }
+    if let Err(error) = fury_platform::perms::owner_only_file(&staged) {
+        let _ = std::fs::remove_file(&staged);
+        return Err(error.into());
+    }
+    if let Err(error) = std::fs::rename(&staged, &path) {
+        let _ = std::fs::remove_file(&staged);
+        return Err(error.into());
+    }
+    Ok(token)
+}
+
+pub fn revoke_legacy_token() -> anyhow::Result<bool> {
+    match std::fs::remove_file(token_path()) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// Where the token lives. Mode 0600, beside the database.
 pub fn token_path() -> std::path::PathBuf {
     crate::paths::data_dir().join("api-token")
@@ -50,19 +151,11 @@ pub fn token_path() -> std::path::PathBuf {
 
 /// The token, created on first use.
 pub fn token() -> anyhow::Result<String> {
-    let path = token_path();
-    if let Ok(existing) = std::fs::read_to_string(&path) {
-        let trimmed = existing.trim().to_string();
-        if !trimmed.is_empty() {
-            return Ok(trimmed);
-        }
+    if let Some(existing) = legacy_token()? {
+        return Ok(existing);
     }
-
-    use rand::RngCore;
-    let mut bytes = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut bytes);
-    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-
+    let path = token_path();
+    let token = new_api_token();
     std::fs::write(&path, &token)?;
     // The whole authorisation story, in one file — so it is restricted to this
     // user explicitly rather than left to inherit whatever the directory had.
@@ -70,29 +163,74 @@ pub fn token() -> anyhow::Result<String> {
     Ok(token)
 }
 
-pub async fn serve(agent: Arc<crate::ipc::Agent>, port: u16) -> anyhow::Result<()> {
-    let token = token()?;
-    let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+pub async fn serve(
+    agent: Arc<crate::ipc::Agent>,
+    mut settings: tokio::sync::watch::Receiver<crate::store::LocalApiSettings>,
+) -> anyhow::Result<()> {
     let connections = Arc::new(Semaphore::new(MAX_API_CONNECTIONS));
-    tracing::info!(
-        port,
-        token = %token_path().display(),
-        "local automation API listening"
-    );
-
     loop {
-        let (mut stream, _) = listener.accept().await?;
-        let Some(permit) = acquire_connection(&mut stream, &connections).await? else {
-            continue;
-        };
-        let agent = Arc::clone(&agent);
-        let token = token.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            if let Err(e) = handle(stream, agent, token).await {
-                tracing::debug!(error = %e, "api connection ended");
+        let config = settings.borrow().clone();
+        if !config.enabled {
+            agent.set_local_api_status(ApiListenerStatus::default());
+            if settings.changed().await.is_err() {
+                return Ok(());
             }
+            continue;
+        }
+
+        let listener = match TcpListener::bind(("127.0.0.1", config.port)).await {
+            Ok(listener) => listener,
+            Err(error) => {
+                tracing::warn!(port = config.port, error = %error, "local API could not bind its loopback port");
+                agent.set_local_api_status(ApiListenerStatus {
+                    state: "error".into(),
+                    error: Some("bind_failed".into()),
+                });
+                if settings.changed().await.is_err() {
+                    return Ok(());
+                }
+                continue;
+            }
+        };
+        tracing::info!(port = config.port, "local automation API listening");
+        agent.set_local_api_status(ApiListenerStatus {
+            state: "listening".into(),
+            error: None,
         });
+
+        loop {
+            tokio::select! {
+                changed = settings.changed() => {
+                    if changed.is_err() {
+                        return Ok(());
+                    }
+                    break;
+                }
+                accepted = listener.accept() => {
+                    let (mut stream, _) = match accepted {
+                        Ok(accepted) => accepted,
+                        Err(error) => {
+                            tracing::warn!(error = %error, "local API accept failed");
+                            agent.set_local_api_status(ApiListenerStatus {
+                                state: "error".into(),
+                                error: Some("listener_failed".into()),
+                            });
+                            break;
+                        }
+                    };
+                    let Some(permit) = acquire_connection(&mut stream, &connections).await? else {
+                        continue;
+                    };
+                    let agent = Arc::clone(&agent);
+                    tokio::spawn(async move {
+                        let _permit = permit;
+                        if let Err(error) = handle(stream, agent).await {
+                            tracing::debug!(error = %error, "api connection ended");
+                        }
+                    });
+                }
+            }
+        }
     }
 }
 
@@ -103,15 +241,8 @@ async fn acquire_connection(
     match Arc::clone(connections).try_acquire_owned() {
         Ok(permit) => Ok(Some(permit)),
         Err(_) => {
-            let _ = respond(
-                stream,
-                503,
-                &serde_json::json!({
-                    "error": "busy",
-                    "message": "The local API is handling its maximum number of requests. Retry shortly.",
-                }),
-            )
-            .await;
+            let request_id = uuid::Uuid::now_v7().to_string();
+            let _ = respond_problem(stream, 503, "busy", &request_id, "").await;
             Ok(None)
         }
     }
@@ -120,133 +251,744 @@ async fn acquire_connection(
 struct Request {
     method: String,
     path: String,
+    query: String,
     body: String,
+    content_type: Option<String>,
     origin: Option<String>,
     host: Option<String>,
     auth: Option<String>,
+    if_match: Option<String>,
+    idempotency_key: Option<String>,
 }
 
-async fn handle(
-    mut stream: TcpStream,
-    agent: Arc<crate::ipc::Agent>,
-    token: String,
-) -> anyhow::Result<()> {
-    let request = tokio::time::timeout(API_REQUEST_READ_TIMEOUT, read_request(&mut stream)).await;
-    let request = match request {
-        Ok(request) => request?,
-        Err(_) => {
-            return respond(
-                &mut stream,
-                408,
-                &serde_json::json!({
-                    "error": "request_timeout",
-                    "message": "The request headers and body must arrive within three seconds.",
-                }),
-            )
-            .await;
-        }
-    };
-    let Some(req) = request else {
-        return Ok(());
-    };
+#[derive(Debug, Clone)]
+enum ApiAction {
+    Status,
+    PersonasList,
+    ProfilesList,
+    ProfileGet(String),
+    ProfileCreate,
+    ProfilePatch(String),
+    ProfileDelete(String),
+    ProfileStart(String),
+    ProfileStop(String),
+    LegacyProfileStart,
+    LegacyProfileStop,
+    ProxiesList,
+    ProxyGet(String),
+    ProxyCreate,
+    ProxyPatch(String),
+    ProxyDelete(String),
+    ProxyCredentials(String),
+    ProxyImportPreview,
+    ProxyImportCommit,
+    ProxyCheck(String),
+    ProxyRotate(String),
+}
 
-    // (2) and (3) before anything else, and before the token is even compared:
-    // a page must not be able to learn whether its guess was right.
-    if req.origin.is_some() {
-        return respond(
-            &mut stream,
-            403,
-            &serde_json::json!({
-                "error": "origin_present",
-                "message": "This endpoint refuses requests from a browser. It is for scripts.",
-            }),
-        )
-        .await;
+struct ApiEndpoint {
+    action: ApiAction,
+    scope: &'static str,
+    requires_idempotency: bool,
+    requires_if_match: bool,
+}
+
+fn endpoint(action: ApiAction, scope: &'static str, method: &str) -> ApiEndpoint {
+    let requires_if_match = matches!(
+        &action,
+        ApiAction::ProfilePatch(_) | ApiAction::ProfileDelete(_)
+            | ApiAction::ProxyPatch(_) | ApiAction::ProxyDelete(_)
+    );
+    let requires_idempotency = method == "POST" && !matches!(&action, ApiAction::ProxyImportPreview);
+    ApiEndpoint {
+        action,
+        scope,
+        requires_idempotency,
+        requires_if_match,
     }
-    let host_ok = req
-        .host
-        .as_deref()
-        .map(|h| {
-            let name = h.rsplit_once(':').map(|(n, _)| n).unwrap_or(h);
-            name == "127.0.0.1" || name == "localhost" || name == "[::1]"
-        })
-        .unwrap_or(false);
-    if !host_ok {
-        return respond(
-            &mut stream,
-            403,
-            &serde_json::json!({
-                "error": "bad_host",
-                "message": "Address this by its loopback address.",
-            }),
-        )
-        .await;
-    }
+}
 
-    let presented = req
-        .auth
-        .as_deref()
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .unwrap_or("");
-    // Constant time, because the comparison is against a secret and the
-    // attacker controls one side of it.
-    if !constant_time_eq(presented.as_bytes(), token.as_bytes()) {
-        return respond(
-            &mut stream,
-            401,
-            &serde_json::json!({
-                "error": "unauthenticated",
-                "message": "Send the token from the api-token file as a bearer token.",
-            }),
-        )
-        .await;
-    }
+fn valid_path_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
 
-    let params: serde_json::Value =
-        serde_json::from_str(&req.body).unwrap_or(serde_json::Value::Null);
-    let params = if params.is_null() {
-        serde_json::json!({})
-    } else {
-        params
-    };
-
-    // Thin on purpose: every route is one IPC method, so the HTTP surface
-    // cannot drift away from what the shell uses and be separately wrong.
-    let route = match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/v1/status") => Some(("status", params)),
-        ("GET", "/v1/profiles") => Some(("profiles.list", params)),
-        ("GET", "/v1/proxies") => Some(("proxies.list", params)),
-        ("GET", "/v1/personas") => Some(("personas.list", params)),
-        ("POST", "/v1/profiles/start") => Some(("profile.launch", params)),
-        ("POST", "/v1/profiles/stop") => Some(("profile.stop", params)),
+fn resolve_endpoint(method: &str, path: &str) -> Option<ApiEndpoint> {
+    let exact = match (method, path) {
+        ("GET", "/v1/status") => Some(endpoint(ApiAction::Status, "status:read", method)),
+        ("GET", "/v1/personas") => Some(endpoint(ApiAction::PersonasList, "personas:read", method)),
+        ("GET", "/v1/profiles") => Some(endpoint(ApiAction::ProfilesList, "profiles:read", method)),
+        ("POST", "/v1/profiles") => Some(endpoint(ApiAction::ProfileCreate, "profiles:write", method)),
+        ("GET", "/v1/proxies") => Some(endpoint(ApiAction::ProxiesList, "proxies:read", method)),
+        ("POST", "/v1/proxies") => Some(endpoint(ApiAction::ProxyCreate, "proxies:write", method)),
+        ("POST", "/v1/profiles/start") => Some(endpoint(ApiAction::LegacyProfileStart, "profiles:start", method)),
+        ("POST", "/v1/profiles/stop") => Some(endpoint(ApiAction::LegacyProfileStop, "profiles:stop", method)),
+        ("POST", "/v1/proxies/import/preview") => Some(endpoint(ApiAction::ProxyImportPreview, "proxies:import", method)),
+        ("POST", "/v1/proxies/import/commit") => Some(endpoint(ApiAction::ProxyImportCommit, "proxies:import", method)),
         _ => None,
     };
+    if exact.is_some() {
+        return exact;
+    }
 
-    let Some((method, params)) = route else {
-        return respond(
-            &mut stream,
-            404,
-            &serde_json::json!({ "error": "not_found", "message": "No such endpoint." }),
-        )
-        .await;
+    let parts: Vec<_> = path.strip_prefix("/v1/")?.split('/').collect();
+    match parts.as_slice() {
+        ["profiles", id] if valid_path_id(id) => match method {
+            "GET" => Some(endpoint(ApiAction::ProfileGet((*id).into()), "profiles:read", method)),
+            "PATCH" => Some(endpoint(ApiAction::ProfilePatch((*id).into()), "profiles:write", method)),
+            "DELETE" => Some(endpoint(ApiAction::ProfileDelete((*id).into()), "profiles:write", method)),
+            _ => None,
+        },
+        ["profiles", id, "start"] if valid_path_id(id) && method == "POST" => {
+            Some(endpoint(ApiAction::ProfileStart((*id).into()), "profiles:start", method))
+        }
+        ["profiles", id, "stop"] if valid_path_id(id) && method == "POST" => {
+            Some(endpoint(ApiAction::ProfileStop((*id).into()), "profiles:stop", method))
+        }
+        ["proxies", id] if valid_path_id(id) => match method {
+            "GET" => Some(endpoint(ApiAction::ProxyGet((*id).into()), "proxies:read", method)),
+            "PATCH" => Some(endpoint(ApiAction::ProxyPatch((*id).into()), "proxies:write", method)),
+            "DELETE" => Some(endpoint(ApiAction::ProxyDelete((*id).into()), "proxies:write", method)),
+            _ => None,
+        },
+        ["proxies", id, "credentials"] if valid_path_id(id) && method == "GET" => {
+            Some(endpoint(ApiAction::ProxyCredentials((*id).into()), "proxies:credentials:read", method))
+        }
+        ["proxies", id, "check"] if valid_path_id(id) && method == "POST" => {
+            Some(endpoint(ApiAction::ProxyCheck((*id).into()), "proxies:check", method))
+        }
+        ["proxies", id, "rotate"] if valid_path_id(id) && method == "POST" => {
+            Some(endpoint(ApiAction::ProxyRotate((*id).into()), "proxies:rotate", method))
+        }
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone)]
+struct ApiListQuery {
+    limit: usize,
+    cursor: Option<ListCursor>,
+    sort: String,
+    order: String,
+    filters: BTreeMap<String, String>,
+    filter_hash: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct ListCursor {
+    collection: String,
+    sort: String,
+    order: String,
+    filter_hash: String,
+    value: String,
+    id: String,
+}
+
+fn parse_list_query(raw: &str, collection: &str) -> anyhow::Result<ApiListQuery> {
+    let mut values = BTreeMap::new();
+    for (key, value) in form_urlencoded::parse(raw.as_bytes()) {
+        anyhow::ensure!(values.insert(key.into_owned(), value.into_owned()).is_none(), "api.queryInvalid");
+    }
+
+    let limit = values.remove("limit").map(|value| value.parse::<usize>()).transpose()
+        .map_err(|_| anyhow::anyhow!("api.queryInvalid"))?.unwrap_or(50);
+    anyhow::ensure!((1..=200).contains(&limit), "api.queryInvalid");
+    let sort = values.remove("sort").unwrap_or_else(|| "id".into());
+    let order = values.remove("order").unwrap_or_else(|| "asc".into());
+    let cursor_raw = values.remove("cursor").filter(|value| !value.is_empty());
+    let allowed_sort: &[&str] = match collection {
+        "profiles" => &["id", "name", "status"],
+        "proxies" => &["id", "name", "kind", "country"],
+        "personas" => &["id", "name"],
+        _ => &[],
+    };
+    anyhow::ensure!(allowed_sort.contains(&sort.as_str()) && ["asc", "desc"].contains(&order.as_str()), "api.queryInvalid");
+
+    let mut filters = BTreeMap::new();
+    for (key, value) in values {
+        match key.as_str() {
+            "project_id" | "status" if collection == "profiles" => { filters.insert(key, value); }
+            "kind" | "country" if collection == "proxies" => { filters.insert(key, value); }
+            "search" if matches!(collection, "profiles" | "proxies" | "personas") => { filters.insert(key, value); }
+            _ => anyhow::bail!("api.queryInvalid"),
+        }
+    }
+    anyhow::ensure!(filters.values().all(|value| value.len() <= 256), "api.queryInvalid");
+    let filter_hash = sha256_hex(serde_json::to_string(&filters)?.as_bytes());
+    let cursor = cursor_raw.map(|raw| {
+        use base64::Engine;
+        anyhow::ensure!(raw.len() <= 1024, "api.cursorInvalid");
+        let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(raw.as_bytes()).map_err(|_| anyhow::anyhow!("api.cursorInvalid"))?;
+        let cursor: ListCursor = serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("api.cursorInvalid"))?;
+        anyhow::ensure!(cursor.collection == collection && cursor.sort == sort && cursor.order == order
+            && cursor.filter_hash == filter_hash && valid_path_id(&cursor.id), "api.cursorInvalid");
+        Ok(cursor)
+    }).transpose()?;
+
+    Ok(ApiListQuery { limit, cursor, sort, order, filters, filter_hash })
+}
+
+fn list_sort_value(item: &serde_json::Value, collection: &str, sort: &str) -> String {
+    let key = match (collection, sort) {
+        (_, "id") => "id",
+        (_, "name") => "name",
+        ("profiles", "status") => "status",
+        ("proxies", "kind") => "kind",
+        ("proxies", "country") => "last_country",
+        _ => "id",
+    };
+    item.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned()
+}
+
+fn list_sort_key(item: &serde_json::Value, collection: &str, sort: &str) -> String {
+    list_sort_value(item, collection, sort).to_lowercase()
+}
+
+fn list_id(item: &serde_json::Value) -> &str {
+    item.get("id").and_then(serde_json::Value::as_str).unwrap_or_default()
+}
+
+fn list_matches(item: &serde_json::Value, collection: &str, filters: &BTreeMap<String, String>) -> bool {
+    for (key, expected) in filters {
+        let expected_lower = expected.to_lowercase();
+        match key.as_str() {
+            "project_id" if collection == "profiles" => {
+                if item.get(key).and_then(serde_json::Value::as_str).unwrap_or_default() != expected.as_str() { return false; }
+            }
+            "status" if collection == "profiles" => {
+                if item.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_lowercase() != expected_lower { return false; }
+            }
+            "kind" if collection == "proxies" => {
+                if item.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_lowercase() != expected_lower { return false; }
+            }
+            "country" if collection == "proxies" => {
+                if item.get("last_country").and_then(serde_json::Value::as_str).unwrap_or_default().to_lowercase() != expected_lower { return false; }
+            }
+            "search" => {
+                let fields: &[&str] = match collection {
+                    "profiles" => &["id", "name", "notes", "status"],
+                    "proxies" => &["id", "name", "host"],
+                    _ => &["id", "name"],
+                };
+                if !fields.iter().any(|field| item.get(*field).and_then(serde_json::Value::as_str)
+                    .is_some_and(|value| value.to_lowercase().contains(&expected_lower))) { return false; }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn page_list(
+    value: serde_json::Value,
+    collection: &str,
+    query: &ApiListQuery,
+) -> anyhow::Result<(Vec<serde_json::Value>, serde_json::Value)> {
+    let mut rows = value.as_array().cloned().ok_or_else(|| anyhow::anyhow!("api.invalidListResponse"))?;
+    rows.retain(|item| list_matches(item, collection, &query.filters));
+    rows.sort_by(|left, right| {
+        let ordering = (list_sort_key(left, collection, &query.sort), list_id(left))
+            .cmp(&(list_sort_key(right, collection, &query.sort), list_id(right)));
+        if query.order == "desc" { ordering.reverse() } else { ordering }
+    });
+    if let Some(cursor) = &query.cursor {
+        rows.retain(|item| {
+            let ordering = (list_sort_key(item, collection, &query.sort), list_id(item))
+                .cmp(&(cursor.value.to_lowercase(), cursor.id.as_str()));
+            if query.order == "desc" { ordering.is_lt() } else { ordering.is_gt() }
+        });
+    }
+
+    let has_more = rows.len() > query.limit;
+    rows.truncate(query.limit);
+    page_response(rows, has_more, collection, query)
+}
+
+fn store_page_spec(query: &ApiListQuery, collection: &str) -> crate::store::ApiPageSpec {
+    crate::store::ApiPageSpec {
+        limit: query.limit,
+        sort: query.sort.clone(),
+        descending: query.order == "desc",
+        search: query.filters.get("search").cloned(),
+        project_id: if collection == "profiles" { query.filters.get("project_id").cloned() } else { None },
+        status: if collection == "profiles" { query.filters.get("status").cloned() } else { None },
+        kind: if collection == "proxies" { query.filters.get("kind").cloned() } else { None },
+        country: if collection == "proxies" { query.filters.get("country").cloned() } else { None },
+        cursor: query.cursor.as_ref().map(|cursor| (cursor.value.clone(), cursor.id.clone())),
+    }
+}
+
+fn page_response(
+    mut rows: Vec<serde_json::Value>,
+    has_more: bool,
+    collection: &str,
+    query: &ApiListQuery,
+) -> anyhow::Result<(Vec<serde_json::Value>, serde_json::Value)> {
+    let next_cursor = if has_more {
+        rows.last().map(|last| {
+            use base64::Engine;
+            let cursor = ListCursor {
+                collection: collection.into(),
+                sort: query.sort.clone(),
+                order: query.order.clone(),
+                filter_hash: query.filter_hash.clone(),
+                value: list_sort_value(last, collection, &query.sort),
+                id: list_id(last).to_owned(),
+            };
+            serde_json::to_vec(&cursor).map(|bytes| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
+        }).transpose()?
+    } else {
+        None
+    };
+    rows.truncate(query.limit);
+    Ok((rows, serde_json::json!({ "limit": query.limit, "next_cursor": next_cursor })))
+}
+
+fn redact_api_secrets(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Array(rows) => rows.iter_mut().for_each(redact_api_secrets),
+        serde_json::Value::Object(fields) => {
+            let proxy = fields.contains_key("kind") && fields.contains_key("host") && fields.contains_key("port");
+            if proxy {
+                let has_credentials = ["username", "password"].iter().any(|key| fields.get(*key)
+                    .and_then(serde_json::Value::as_str).is_some_and(|value| !value.is_empty()))
+                    || fields.get("has_credentials").and_then(serde_json::Value::as_bool) == Some(true);
+                let has_rotation = fields.get("rotate_url").and_then(serde_json::Value::as_str)
+                    .is_some_and(|value| !value.is_empty())
+                    || fields.get("has_rotation").and_then(serde_json::Value::as_bool) == Some(true);
+                let has_custom_checker = fields.get("checker_url").and_then(serde_json::Value::as_str)
+                    .is_some_and(|value| !value.is_empty())
+                    || fields.get("has_custom_checker").and_then(serde_json::Value::as_bool) == Some(true);
+                for key in ["username", "password", "rotate_url", "checker_url"] { fields.remove(key); }
+                fields.insert("has_credentials".into(), has_credentials.into());
+                fields.insert("has_rotation".into(), has_rotation.into());
+                fields.insert("has_custom_checker".into(), has_custom_checker.into());
+            }
+            fields.values_mut().for_each(redact_api_secrets);
+        }
+        _ => {}
+    }
+}
+
+struct ApiResult {
+    status: u16,
+    body: serde_json::Value,
+    etag: Option<String>,
+}
+
+fn api_success(data: serde_json::Value) -> ApiResult {
+    ApiResult { status: 200, body: serde_json::json!({ "ok": true, "data": data }), etag: None }
+}
+
+async fn get_resource(agent: &crate::ipc::Agent, method: &str, id: &str) -> anyhow::Result<serde_json::Value> {
+    let value = agent.dispatch_public(method, serde_json::json!({ "id": id })).await?;
+    if value.is_null() { anyhow::bail!("api.resourceNotFound"); }
+    Ok(value)
+}
+
+fn merge_patch(target: &mut serde_json::Value, patch: serde_json::Value) -> anyhow::Result<()> {
+    let patch = patch.as_object().ok_or_else(|| anyhow::anyhow!("api.objectBodyRequired"))?;
+    let target = target.as_object_mut().ok_or_else(|| anyhow::anyhow!("api.resourceNotFound"))?;
+    for (key, value) in patch {
+        if value.is_null() {
+            target.remove(key);
+        } else if value.is_object() {
+            let entry = target.entry(key.clone()).or_insert_with(|| serde_json::json!({}));
+            if !entry.is_object() { *entry = serde_json::json!({}); }
+            merge_patch(entry, value.clone())?;
+        } else {
+            target.insert(key.clone(), value.clone());
+        }
+    }
+    Ok(())
+}
+
+fn resource_params(body: &serde_json::Value, id: &str, etag: &str) -> anyhow::Result<serde_json::Value> {
+    let mut value = body.clone();
+    let fields = value.as_object_mut().ok_or_else(|| anyhow::anyhow!("api.objectBodyRequired"))?;
+    fields.insert("id".into(), id.into());
+    fields.insert("_api_if_match".into(), etag.into());
+    Ok(value)
+}
+
+async fn execute_endpoint(
+    agent: &crate::ipc::Agent,
+    action: &ApiAction,
+    body: serde_json::Value,
+    list_query: Option<ApiListQuery>,
+    if_match: Option<&str>,
+) -> anyhow::Result<ApiResult> {
+    match action {
+        ApiAction::Status => Ok(api_success(agent.dispatch_public("status", serde_json::json!({})).await?)),
+        ApiAction::PersonasList => {
+            let query = list_query.as_ref().ok_or_else(|| anyhow::anyhow!("api.queryInvalid"))?;
+            let value = agent.dispatch_public("personas.list", serde_json::json!({})).await?;
+            let (rows, pagination) = page_list(value, "personas", query)?;
+            Ok(ApiResult { status: 200, body: serde_json::json!({ "ok": true, "data": rows, "pagination": pagination }), etag: None })
+        }
+        ApiAction::ProfilesList => {
+            let query = list_query.as_ref().ok_or_else(|| anyhow::anyhow!("api.queryInvalid"))?;
+            let page = agent.api_profiles_page(&store_page_spec(query, "profiles")).await?;
+            let (mut rows, pagination) = page_response(page.rows, page.has_more, "profiles", query)?;
+            for row in &mut rows { redact_api_secrets(row); }
+            Ok(ApiResult { status: 200, body: serde_json::json!({ "ok": true, "data": rows, "pagination": pagination }), etag: None })
+        }
+        ApiAction::ProfileGet(id) => {
+            let mut value = get_resource(agent, "profiles.get", id).await?;
+            let etag = resource_etag(&value);
+            redact_api_secrets(&mut value);
+            Ok(ApiResult { status: 200, body: serde_json::json!({ "ok": true, "data": value }), etag: Some(etag) })
+        }
+        ApiAction::ProfileCreate => {
+            let mut value = body;
+            let fields = value.as_object_mut().ok_or_else(|| anyhow::anyhow!("api.objectBodyRequired"))?;
+            match fields.get("id") {
+                Some(serde_json::Value::String(id)) if id.is_empty() => {}
+                Some(_) => anyhow::bail!("api.createIdNotAllowed"),
+                None => { fields.insert("id".into(), serde_json::Value::String(String::new())); }
+            }
+            let created = agent.dispatch_public("profiles.upsert", value).await?;
+            let id = created.get("id").and_then(serde_json::Value::as_str).ok_or_else(|| anyhow::anyhow!("api.invalidWriteResponse"))?;
+            let mut value = get_resource(agent, "profiles.get", id).await?;
+            redact_api_secrets(&mut value);
+            Ok(ApiResult { status: 201, body: serde_json::json!({ "ok": true, "data": value }), etag: None })
+        }
+        ApiAction::ProfilePatch(id) => {
+            let etag = if_match.ok_or_else(|| anyhow::anyhow!("api.preconditionRequired"))?;
+            let mut current = get_resource(agent, "profiles.get", id).await?;
+            if resource_etag(&current) != etag { anyhow::bail!("api.versionConflict"); }
+            merge_patch(&mut current, body)?;
+            let params = resource_params(&current, id, etag)?;
+            agent.dispatch_public("profiles.upsert", params).await?;
+            let mut value = get_resource(agent, "profiles.get", id).await?;
+            let next_etag = resource_etag(&value);
+            redact_api_secrets(&mut value);
+            Ok(ApiResult { status: 200, body: serde_json::json!({ "ok": true, "data": value }), etag: Some(next_etag) })
+        }
+        ApiAction::ProfileDelete(id) => {
+            let etag = if_match.ok_or_else(|| anyhow::anyhow!("api.preconditionRequired"))?;
+            let mut params = serde_json::json!({ "id": id });
+            params["_api_if_match"] = serde_json::json!(etag);
+            agent.dispatch_public("profiles.delete", params).await?;
+            Ok(api_success(serde_json::json!({ "id": id, "deleted": true })))
+        }
+        ApiAction::ProfileStart(id) => Ok(api_success(agent.dispatch_public("profile.launch", serde_json::json!({ "id": id })).await?)),
+        ApiAction::ProfileStop(id) => Ok(api_success(agent.dispatch_public("profile.stop", serde_json::json!({ "id": id })).await?)),
+        ApiAction::LegacyProfileStart | ApiAction::LegacyProfileStop => {
+            let id = body.get("id").and_then(serde_json::Value::as_str).filter(|id| valid_path_id(id))
+                .ok_or_else(|| anyhow::anyhow!("api.profileIdRequired"))?;
+            let method = if matches!(action, ApiAction::LegacyProfileStart) { "profile.launch" } else { "profile.stop" };
+            Ok(api_success(agent.dispatch_public(method, serde_json::json!({ "id": id })).await?))
+        }
+        ApiAction::ProxiesList => {
+            let query = list_query.as_ref().ok_or_else(|| anyhow::anyhow!("api.queryInvalid"))?;
+            let page = agent.api_proxies_page(&store_page_spec(query, "proxies")).await?;
+            let (mut rows, pagination) = page_response(page.rows, page.has_more, "proxies", query)?;
+            for row in &mut rows { redact_api_secrets(row); }
+            Ok(ApiResult { status: 200, body: serde_json::json!({ "ok": true, "data": rows, "pagination": pagination }), etag: None })
+        }
+        ApiAction::ProxyGet(id) => {
+            let mut value = get_resource(agent, "proxies.get", id).await?;
+            let etag = resource_etag(&value);
+            redact_api_secrets(&mut value);
+            Ok(ApiResult { status: 200, body: serde_json::json!({ "ok": true, "data": value }), etag: Some(etag) })
+        }
+        ApiAction::ProxyCredentials(id) => {
+            let value = get_resource(agent, "proxies.get", id).await?;
+            Ok(api_success(serde_json::json!({
+                "username": value.get("username").cloned().unwrap_or(serde_json::Value::Null),
+                "password": value.get("password").cloned().unwrap_or(serde_json::Value::Null),
+                "rotate_url": value.get("rotate_url").cloned().unwrap_or(serde_json::Value::Null),
+                "checker_url": value.get("checker_url").cloned().unwrap_or(serde_json::Value::Null),
+            })))
+        }
+        ApiAction::ProxyCreate => {
+            let mut value = body;
+            let fields = value.as_object_mut().ok_or_else(|| anyhow::anyhow!("api.objectBodyRequired"))?;
+            match fields.get("id") {
+                Some(serde_json::Value::String(id)) if id.is_empty() => {}
+                Some(_) => anyhow::bail!("api.createIdNotAllowed"),
+                None => { fields.insert("id".into(), serde_json::Value::String(String::new())); }
+            }
+            let created = agent.dispatch_public("proxies.upsert", value).await?;
+            let id = created.get("id").and_then(serde_json::Value::as_str).ok_or_else(|| anyhow::anyhow!("api.invalidWriteResponse"))?;
+            let mut value = get_resource(agent, "proxies.get", id).await?;
+            redact_api_secrets(&mut value);
+            Ok(ApiResult { status: 201, body: serde_json::json!({ "ok": true, "data": value }), etag: None })
+        }
+        ApiAction::ProxyPatch(id) => {
+            let etag = if_match.ok_or_else(|| anyhow::anyhow!("api.preconditionRequired"))?;
+            let mut current = get_resource(agent, "proxies.get", id).await?;
+            if resource_etag(&current) != etag { anyhow::bail!("api.versionConflict"); }
+            merge_patch(&mut current, body)?;
+            let params = resource_params(&current, id, etag)?;
+            agent.dispatch_public("proxies.upsert", params).await?;
+            let mut value = get_resource(agent, "proxies.get", id).await?;
+            let next_etag = resource_etag(&value);
+            redact_api_secrets(&mut value);
+            Ok(ApiResult { status: 200, body: serde_json::json!({ "ok": true, "data": value }), etag: Some(next_etag) })
+        }
+        ApiAction::ProxyDelete(id) => {
+            let etag = if_match.ok_or_else(|| anyhow::anyhow!("api.preconditionRequired"))?;
+            let mut params = serde_json::json!({ "id": id });
+            params["_api_if_match"] = serde_json::json!(etag);
+            agent.dispatch_public("proxies.delete", params).await?;
+            Ok(api_success(serde_json::json!({ "id": id, "deleted": true })))
+        }
+        ApiAction::ProxyImportPreview => {
+            let mut value = agent.dispatch_public("proxies.previewImport", body).await?;
+            redact_api_secrets(&mut value);
+            Ok(api_success(value))
+        }
+        ApiAction::ProxyImportCommit => {
+            let mut value = agent.dispatch_public("proxies.importMany", body).await?;
+            redact_api_secrets(&mut value);
+            Ok(api_success(value))
+        }
+        ApiAction::ProxyCheck(id) => Ok(api_success(agent.dispatch_public("proxies.check", serde_json::json!({ "id": id, "url": "" })).await?)),
+        ApiAction::ProxyRotate(id) => Ok(api_success(agent.dispatch_public("proxies.rotate", serde_json::json!({ "id": id })).await?)),
+    }
+}
+
+fn problem_body(status: u16, code: &str, request_id: &str, instance: &str) -> serde_json::Value {
+    let title = match status {
+        400 => "Invalid request",
+        401 => "Authentication required",
+        403 => "Permission denied",
+        404 => "Resource not found",
+        408 => "Request timeout",
+        409 => "Resource conflict",
+        413 => "Request body too large",
+        415 => "Unsupported media type",
+        422 => "Request could not be processed",
+        428 => "Precondition required",
+        431 => "Request headers too large",
+        500 => "Internal error",
+        502 => "Upstream request failed",
+        503 => "Service busy",
+        _ => "Request failed",
+    };
+    serde_json::json!({
+        "type": format!("urn:fury:problem:{code}"),
+        "title": title,
+        "status": status,
+        "detail": "The request could not be completed. Check the code and request state, then retry if appropriate.",
+        "instance": instance,
+        "code": code,
+        "request_id": request_id,
+    })
+}
+
+fn status_for_code(code: &str) -> u16 {
+    match code {
+        "api.resourceNotFound" => 404,
+        "api.versionConflict" | "ux.deleteProtected" | "ux.closeProfileBeforeBinding" | "ps.changed" => 409,
+        "api.preconditionRequired" => 428,
+        "api.contentTypeInvalid" => 415,
+        "api.queryInvalid" | "api.cursorInvalid" | "api.jsonInvalid" | "api.objectBodyRequired"
+        | "api.createIdNotAllowed" | "api.profileIdRequired" | "api.idempotencyKeyInvalid"
+        | "api.idempotencyKeyRequired" | "api.getBodyNotSupported" | "api.queryNotSupported" => 400,
+        "api.invalidListResponse" | "api.invalidWriteResponse" => 500,
+        value if value.starts_with("pool.") => 409,
+        _ => 422,
+    }
+}
+
+fn operation_problem(error: &anyhow::Error) -> (u16, String) {
+    if let Some(coded) = error.downcast_ref::<crate::ipc::Coded>() {
+        return (status_for_code(coded.code), coded.code.into());
+    }
+    let text = error.to_string();
+    if text.starts_with("api.") {
+        let code = text.split_whitespace().next().unwrap_or("api.operationFailed").to_owned();
+        return (status_for_code(&code), code);
+    }
+    if error.is::<reqwest::Error>() { return (502, "upstream_failed".into()); }
+    if error.is::<sqlx::Error>() || error.is::<std::io::Error>() { return (500, "internal_error".into()); }
+    if error.is::<serde_json::Error>() { return (422, "invalid_resource".into()); }
+    (400, "invalid_request".into())
+}
+
+fn read_problem(error: &anyhow::Error) -> (u16, &'static str) {
+    match error.to_string().as_str() {
+        "request head too large" => (431, "request_headers_too_large"),
+        "request body too large" => (413, "request_body_too_large"),
+        _ => (400, "invalid_http_request"),
+    }
+}
+
+fn host_is_loopback(host: &str) -> bool {
+    let host = host.trim();
+    let (name, port) = if let Some(rest) = host.strip_prefix('[') {
+        let Some((name, suffix)) = rest.split_once(']') else { return false; };
+        let port = if suffix.is_empty() { None } else {
+            let Some(port) = suffix.strip_prefix(':') else { return false; };
+            Some(port)
+        };
+        (format!("[{name}]"), port)
+    } else {
+        let (name, port) = host.split_once(':').map_or((host, None), |(name, port)| (name, Some(port)));
+        (name.to_owned(), port)
+    };
+    let valid_port = port.is_none_or(|port| port.parse::<u16>().is_ok_and(|port| port > 0));
+    valid_port && matches!(name.as_str(), "127.0.0.1" | "localhost" | "[::1]")
+}
+
+fn parse_body(request: &Request) -> anyhow::Result<serde_json::Value> {
+    if request.body.is_empty() { return Ok(serde_json::json!({})); }
+    if request.content_type.as_deref().and_then(|value| value.split(';').next())
+        .is_none_or(|value| !value.trim().eq_ignore_ascii_case("application/json")) {
+        anyhow::bail!("api.contentTypeInvalid");
+    }
+    let value: serde_json::Value = serde_json::from_str(&request.body).map_err(|_| anyhow::anyhow!("api.jsonInvalid"))?;
+    anyhow::ensure!(value.is_object(), "api.objectBodyRequired");
+    Ok(value)
+}
+
+fn valid_idempotency_key(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 128 && value.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
+}
+
+fn scope_allowed(scopes: &[String], required_scope: &str) -> bool {
+    scopes
+        .iter()
+        .any(|scope| scope == "*" || scope == required_scope)
+}
+
+async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow::Result<()> {
+    let request_id = uuid::Uuid::now_v7().to_string();
+    let request = tokio::time::timeout(API_REQUEST_READ_TIMEOUT, read_request(&mut stream)).await;
+    let request = match request {
+        Ok(Ok(request)) => request,
+        Ok(Err(error)) => {
+            let (status, code) = read_problem(&error);
+            return respond_problem(&mut stream, status, code, &request_id, "").await;
+        }
+        Err(_) => return respond_problem(&mut stream, 408, "request_timeout", &request_id, "").await,
+    };
+    let Some(request) = request else { return Ok(()); };
+
+    // Reject browser-originated requests before looking up a bearer token.
+    if request.origin.is_some() {
+        return respond_problem(&mut stream, 403, "origin_present", &request_id, &request.path).await;
+    }
+    if !request.host.as_deref().is_some_and(host_is_loopback) {
+        return respond_problem(&mut stream, 403, "bad_host", &request_id, &request.path).await;
+    }
+
+    let presented = request.auth.as_deref().and_then(|value| {
+        let (scheme, credential) = value.split_once(' ')?;
+        scheme.eq_ignore_ascii_case("Bearer").then_some(credential.trim())
+    }).unwrap_or("");
+    let scopes = match agent.authenticate_api_token(presented).await {
+        Ok(Some(scopes)) => scopes,
+        Ok(None) => return respond_problem(&mut stream, 401, "unauthenticated", &request_id, &request.path).await,
+        Err(_) => return respond_problem(&mut stream, 500, "internal_error", &request_id, &request.path).await,
     };
 
-    match agent.dispatch_public(method, params).await {
-        Ok(value) => {
-            respond(
-                &mut stream,
-                200,
-                &serde_json::json!({ "ok": true, "data": value }),
-            )
-            .await
+    let Some(endpoint) = resolve_endpoint(&request.method, &request.path) else {
+        return respond_problem(&mut stream, 404, "not_found", &request_id, &request.path).await;
+    };
+    if !scope_allowed(&scopes, endpoint.scope) {
+        return respond_problem(&mut stream, 403, "insufficient_scope", &request_id, &request.path).await;
+    }
+    if endpoint.requires_if_match && request.if_match.as_deref().is_none_or(str::is_empty) {
+        return respond_problem(&mut stream, 428, "precondition_required", &request_id, &request.path).await;
+    }
+    let idempotency_key = if endpoint.requires_idempotency {
+        match request.idempotency_key.as_deref() {
+            None => return respond_problem(&mut stream, 400, "api.idempotencyKeyRequired", &request_id, &request.path).await,
+            Some(key) if !valid_idempotency_key(key) => return respond_problem(&mut stream, 400, "api.idempotencyKeyInvalid", &request_id, &request.path).await,
+            Some(key) => Some(key),
         }
-        Err(e) => {
-            respond(
-                &mut stream,
-                400,
-                &serde_json::json!({ "error": "failed", "message": e.to_string() }),
-            )
-            .await
+    } else { None };
+
+    if request.method == "GET" && !request.body.is_empty() {
+        return respond_problem(&mut stream, 400, "api.getBodyNotSupported", &request_id, &request.path).await;
+    }
+    let body = match parse_body(&request) {
+        Ok(body) => body,
+        Err(error) => {
+            let (status, code) = operation_problem(&error);
+            return respond_problem(&mut stream, status, &code, &request_id, &request.path).await;
+        }
+    };
+    let list_query = if matches!(endpoint.action, ApiAction::ProfilesList | ApiAction::ProxiesList | ApiAction::PersonasList) {
+        let collection = match endpoint.action {
+            ApiAction::ProfilesList => "profiles",
+            ApiAction::ProxiesList => "proxies",
+            _ => "personas",
+        };
+        match parse_list_query(&request.query, collection) {
+            Ok(query) => Some(query),
+            Err(error) => {
+                let (status, code) = operation_problem(&error);
+                return respond_problem(&mut stream, status, &code, &request_id, &request.path).await;
+            }
+        }
+    } else {
+        if !request.query.is_empty() {
+            return respond_problem(&mut stream, 400, "api.queryNotSupported", &request_id, &request.path).await;
+        }
+        None
+    };
+
+    let token_hash = api_token_hash(presented);
+    let payload_hash = if idempotency_key.is_some() {
+        let payload = serde_json::json!({
+            "method": request.method,
+            "path": request.path,
+            "query": request.query,
+            "body": body,
+        });
+        sha256_hex(&serde_json::to_vec(&payload)?)
+    } else { String::new() };
+
+    if let Some(key) = idempotency_key {
+        let claim = match agent.claim_api_idempotency(&token_hash, key, &payload_hash).await {
+            Ok(claim) => claim,
+            Err(_) => return respond_problem(&mut stream, 500, "internal_error", &request_id, &request.path).await,
+        };
+        match claim {
+            crate::store::ApiIdempotencyClaim::New => {}
+            crate::store::ApiIdempotencyClaim::Replay { status, body } => {
+                return respond_raw(&mut stream, status, "application/json", body.as_bytes(), None).await;
+            }
+            crate::store::ApiIdempotencyClaim::Conflict => {
+                return respond_problem(&mut stream, 409, "idempotency_conflict", &request_id, &request.path).await;
+            }
+            crate::store::ApiIdempotencyClaim::Pending => {
+                return respond_problem(&mut stream, 409, "idempotency_in_progress", &request_id, &request.path).await;
+            }
+        }
+    }
+
+    let result = execute_endpoint(&agent, &endpoint.action, body, list_query, request.if_match.as_deref()).await;
+    match result {
+        Ok(mut result) => {
+            redact_api_secrets(&mut result.body);
+            let serialized = serde_json::to_string(&result.body)?;
+            if let Some(key) = idempotency_key {
+                if !matches!(agent.finish_api_idempotency(&token_hash, key, result.status, &serialized).await, Ok(true)) {
+                    return respond_problem(&mut stream, 500, "idempotency_receipt_failed", &request_id, &request.path).await;
+                }
+            }
+            respond_raw(&mut stream, result.status, "application/json", serialized.as_bytes(), result.etag.as_deref()).await
+        }
+        Err(error) => {
+            let (status, code) = operation_problem(&error);
+            let body = problem_body(status, &code, &request_id, &request.path);
+            let serialized = serde_json::to_string(&body)?;
+            if let Some(key) = idempotency_key {
+                if !matches!(agent.finish_api_idempotency(&token_hash, key, status, &serialized).await, Ok(true)) {
+                    return respond_problem(&mut stream, 500, "idempotency_receipt_failed", &request_id, &request.path).await;
+                }
+            }
+            respond_raw(&mut stream, status, "application/problem+json", serialized.as_bytes(), None).await
         }
     }
 }
@@ -272,69 +1014,103 @@ async fn read_request(stream: &mut TcpStream) -> anyhow::Result<Option<Request>>
         }
     };
 
-    let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+    let head = String::from_utf8(buf[..head_end].to_vec()).map_err(|_| anyhow::anyhow!("invalid request head"))?;
     let mut lines = head.lines();
     let start = lines.next().unwrap_or_default();
-    let mut parts = start.split_whitespace();
-    let method = parts.next().unwrap_or_default().to_string();
-    let target = parts.next().unwrap_or_default();
-    let path = target.split('?').next().unwrap_or("").to_string();
+    let parts = start.split_whitespace().collect::<Vec<_>>();
+    anyhow::ensure!(parts.len() == 3 && parts[2] == "HTTP/1.1" && parts[1].starts_with('/'), "invalid request line");
+    let method = parts[0].to_string();
+    let target = parts[1];
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let path = path.to_string();
+    let query = query.to_string();
 
-    let header = |name: &str| -> Option<String> {
-        head.lines()
-            .skip(1)
-            .find(|l| l.to_ascii_lowercase().starts_with(&format!("{name}:")))
-            .map(|l| l[l.find(':').unwrap() + 1..].trim().to_string())
-    };
-
-    let length: usize = header("content-length")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+    let mut headers = std::collections::HashMap::new();
+    for line in lines {
+        if line.is_empty() { continue; }
+        anyhow::ensure!(!line.starts_with(' ') && !line.starts_with('\t'), "invalid header");
+        let (name, value) = line.split_once(':').ok_or_else(|| anyhow::anyhow!("invalid header"))?;
+        let name = name.trim().to_ascii_lowercase();
+        anyhow::ensure!(!name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'), "invalid header");
+        anyhow::ensure!(headers.insert(name, value.trim().to_string()).is_none(), "duplicate header");
+    }
+    anyhow::ensure!(!headers.contains_key("transfer-encoding"), "transfer encoding unsupported");
+    let length = headers.get("content-length").map(|value| value.parse::<usize>())
+        .transpose().map_err(|_| anyhow::anyhow!("invalid content length"))?.unwrap_or(0);
     if length > 1024 * 1024 {
         anyhow::bail!("request body too large");
     }
 
     let mut body = buf[head_end..].to_vec();
+    anyhow::ensure!(body.len() <= length, "extra request bytes");
     while body.len() < length {
         let n = stream.read(&mut chunk).await?;
         if n == 0 {
-            break;
+            anyhow::bail!("request body truncated");
         }
         body.extend_from_slice(&chunk[..n]);
+        anyhow::ensure!(body.len() <= length, "extra request bytes");
     }
 
     Ok(Some(Request {
         method,
         path,
-        body: String::from_utf8_lossy(&body).to_string(),
-        origin: header("origin"),
-        host: header("host"),
-        auth: header("authorization"),
+        query,
+        body: String::from_utf8(body).map_err(|_| anyhow::anyhow!("invalid request body"))?,
+        content_type: headers.remove("content-type"),
+        origin: headers.remove("origin"),
+        host: headers.remove("host"),
+        auth: headers.remove("authorization"),
+        if_match: headers.remove("if-match"),
+        idempotency_key: headers.remove("idempotency-key"),
     }))
 }
 
-async fn respond(
+async fn respond_problem(
     stream: &mut TcpStream,
     status: u16,
-    body: &serde_json::Value,
+    code: &str,
+    request_id: &str,
+    instance: &str,
 ) -> anyhow::Result<()> {
-    let body = serde_json::to_vec(body)?;
-    let head = format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-         Connection: close\r\n\r\n",
-        match status {
-            200 => "OK",
-            401 => "Unauthorized",
-            403 => "Forbidden",
-            404 => "Not Found",
-            408 => "Request Timeout",
-            503 => "Service Unavailable",
-            _ => "Bad Request",
-        },
+    let body = serde_json::to_vec(&problem_body(status, code, request_id, instance))?;
+    respond_raw(stream, status, "application/problem+json", &body, None).await
+}
+
+async fn respond_raw(
+    stream: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+    etag: Option<&str>,
+) -> anyhow::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        201 => "Created",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        408 => "Request Timeout",
+        409 => "Conflict",
+        413 => "Content Too Large",
+        415 => "Unsupported Media Type",
+        422 => "Unprocessable Content",
+        428 => "Precondition Required",
+        431 => "Request Header Fields Too Large",
+        500 => "Internal Server Error",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        _ => "Error",
+    };
+    let mut head = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n",
         body.len()
     );
+    if let Some(etag) = etag { head.push_str(&format!("ETag: {etag}\r\n")); }
+    head.push_str("Connection: close\r\n\r\n");
     stream.write_all(head.as_bytes()).await?;
-    stream.write_all(&body).await?;
+    stream.write_all(body).await?;
     stream.flush().await?;
     Ok(())
 }
@@ -343,7 +1119,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -360,6 +1136,7 @@ mod tests {
         _directory: crate::tmp::TempDir,
         previous_home: Option<OsString>,
         previous_core: Option<OsString>,
+        previous_api_port: Option<OsString>,
     }
 
     impl TestHome {
@@ -367,15 +1144,18 @@ mod tests {
             let directory = crate::tmp::TempDir::new(tag);
             let previous_home = std::env::var_os("FURY_HOME");
             let previous_core = std::env::var_os("FURY_CORE");
+            let previous_api_port = std::env::var_os("FURY_API_PORT");
             // SAFETY: each test holds crate::ENV for the lifetime of this value.
             unsafe {
                 std::env::set_var("FURY_HOME", &*directory);
                 std::env::remove_var("FURY_CORE");
+                std::env::remove_var("FURY_API_PORT");
             }
             Self {
                 _directory: directory,
                 previous_home,
                 previous_core,
+                previous_api_port,
             }
         }
     }
@@ -392,8 +1172,103 @@ mod tests {
                     Some(value) => std::env::set_var("FURY_CORE", value),
                     None => std::env::remove_var("FURY_CORE"),
                 }
+                match self.previous_api_port.take() {
+                    Some(value) => std::env::set_var("FURY_API_PORT", value),
+                    None => std::env::remove_var("FURY_API_PORT"),
+                }
             }
         }
+    }
+
+    async fn get(
+        agent: std::sync::Arc<crate::ipc::Agent>,
+        path: &str,
+        token: &str,
+    ) -> String {
+        request(agent, "GET", path, token, None, &[]).await
+    }
+
+    async fn request(
+        agent: std::sync::Arc<crate::ipc::Agent>,
+        method: &str,
+        path: &str,
+        token: &str,
+        body: Option<serde_json::Value>,
+        headers: &[(&str, &str)],
+    ) -> String {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let client = TcpStream::connect(address).await.unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        let task = tokio::spawn(handle(server, agent));
+        let mut client = client;
+        let body = body.map(|body| serde_json::to_string(&body).unwrap()).unwrap_or_default();
+        let host = headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("host"))
+            .map(|(_, value)| (*value).to_owned()).unwrap_or_else(|| format!("127.0.0.1:{}", address.port()));
+        let mut raw = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\n"
+        );
+        if !body.is_empty() {
+            raw.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len()));
+        }
+        for (name, value) in headers {
+            if !name.eq_ignore_ascii_case("host") { raw.push_str(&format!("{name}: {value}\r\n")); }
+        }
+        raw.push_str("\r\n");
+        raw.push_str(&body);
+        client.write_all(raw.as_bytes()).await.unwrap();
+        let mut response = Vec::new();
+        client.read_to_end(&mut response).await.unwrap();
+        task.await.unwrap().unwrap();
+        String::from_utf8(response).unwrap()
+    }
+
+    fn response_body(response: &str) -> serde_json::Value {
+        serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+    }
+
+    fn response_header<'a>(response: &'a str, name: &str) -> Option<&'a str> {
+        response.lines().find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.eq_ignore_ascii_case(name).then(|| value.trim())
+        })
+    }
+
+    fn profile_input(name: &str, persona_id: &str, proxy_id: Option<&str>) -> serde_json::Value {
+        serde_json::json!({
+            "id": "", "project_id": null, "name": name, "notes": "", "tags": [],
+            "status": "", "persona_id": persona_id, "fp_seed": 0, "proxy": null,
+            "proxy_id": proxy_id, "proxy_pool_id": null, "timezone": null,
+            "languages": null, "overrides": {}, "blocklists": [], "start_urls": [],
+            "allow_no_proxy": false, "last_opened_at": null
+        })
+    }
+
+    async fn create_token(
+        agent: &std::sync::Arc<crate::ipc::Agent>,
+        name: &str,
+        scopes: &[&str],
+    ) -> String {
+        let scopes = scopes.iter().map(|scope| (*scope).to_owned()).collect::<Vec<_>>();
+        agent.dispatch_public("localApi.tokens.create", serde_json::json!({
+            "name": name, "scopes": scopes, "expires_in_days": 90
+        })).await.unwrap()["token"].as_str().unwrap().to_owned()
+    }
+
+    async fn get_listener(port: u16, path: &str, token: &str) -> String {
+        let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        client
+            .write_all(
+                format!(
+                    "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let mut response = Vec::new();
+        client.read_to_end(&mut response).await.unwrap();
+        String::from_utf8(response).unwrap()
     }
 
     #[test]
@@ -404,19 +1279,44 @@ mod tests {
     }
 
     #[test]
+    fn scoped_tokens_have_256_bits_of_entropy_and_a_separate_hash() {
+        let token = new_api_token();
+        assert_eq!(token.len(), 64);
+        assert!(token.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        let hash = api_token_hash(&token);
+        assert_eq!(hash.len(), 64);
+        assert_ne!(hash, token);
+        assert!(constant_time_eq(hash.as_bytes(), api_token_hash(&token).as_bytes()));
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn rotating_and_revoking_the_legacy_token_takes_effect_immediately() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-api-legacy-token");
+        let first = rotate_legacy_token().unwrap();
+        assert_eq!(legacy_token().unwrap().as_deref(), Some(first.as_str()));
+        let second = rotate_legacy_token().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(legacy_token().unwrap().as_deref(), Some(second.as_str()));
+        assert!(revoke_legacy_token().unwrap());
+        assert!(legacy_token().unwrap().is_none());
+        assert!(!revoke_legacy_token().unwrap());
+    }
+
+    #[test]
     fn a_loopback_host_is_accepted_and_a_rebound_name_is_not() {
         // The check as `handle` performs it. A name that resolves to 127.0.0.1
         // would otherwise make this same-origin for a page, which is the whole
         // of DNS rebinding.
-        let ok = |h: &str| {
-            let name = h.rsplit_once(':').map(|(n, _)| n).unwrap_or(h);
-            name == "127.0.0.1" || name == "localhost" || name == "[::1]"
-        };
-        assert!(ok("127.0.0.1:35000"));
-        assert!(ok("localhost:35000"));
-        assert!(ok("127.0.0.1"));
-        assert!(!ok("api.attacker.example:35000"));
-        assert!(!ok("fury.local:35000"));
+        assert!(host_is_loopback("127.0.0.1:35000"));
+        assert!(host_is_loopback("localhost:35000"));
+        assert!(host_is_loopback("127.0.0.1"));
+        assert!(host_is_loopback("[::1]:35000"));
+        assert!(!host_is_loopback("api.attacker.example:35000"));
+        assert!(!host_is_loopback("fury.local:35000"));
+        assert!(!host_is_loopback("localhost:70000"));
+        assert!(!host_is_loopback("[::1]attacker"));
     }
 
     #[tokio::test]
@@ -454,7 +1354,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let client = TcpStream::connect(address).await.unwrap();
         let (server_stream, _) = listener.accept().await.unwrap();
-        let request = tokio::spawn(handle(server_stream, agent, "test-token".into()));
+        let request = tokio::spawn(handle(server_stream, agent));
         let mut response = Vec::new();
         let completed = tokio::time::timeout(
             std::time::Duration::from_secs(4),
@@ -468,5 +1368,475 @@ mod tests {
         assert!(response.starts_with(b"HTTP/1.1 408 Request Timeout"));
         request.abort();
         let _ = request.await;
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn proxy_and_profile_lists_never_return_proxy_secrets() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-api-redaction");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        let proxy_id = agent
+            .dispatch_public(
+                "proxies.upsert",
+                serde_json::json!({
+                    "id": "", "name": "Fixture proxy", "kind": "http",
+                    "host": "proxy.example", "port": 8080,
+                    "username": "fixture-user", "password": "fixture-password",
+                    "rotate_url": "https://rotate.example/change?token=fixture-rotation-secret",
+                    "checker_url": null, "last_ip": null, "last_country": null,
+                    "last_timezone": null, "last_location": null
+                }),
+            )
+            .await
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let personas = agent
+            .dispatch_public("personas.list", serde_json::json!({}))
+            .await
+            .unwrap();
+        let persona_id = personas[0]["id"].as_str().unwrap();
+        agent
+            .dispatch_public(
+                "profiles.upsert",
+                serde_json::json!({
+                    "id": "", "project_id": null, "name": "Fixture profile",
+                    "notes": "", "tags": [], "status": "", "persona_id": persona_id,
+                    "fp_seed": 0, "proxy": null, "proxy_id": proxy_id,
+                    "proxy_pool_id": null, "timezone": null, "languages": null,
+                    "overrides": {}, "blocklists": [], "start_urls": [],
+                    "allow_no_proxy": false, "last_opened_at": null
+                }),
+            )
+            .await
+            .unwrap();
+        std::fs::write(token_path(), "fixture-token").unwrap();
+
+        for path in ["/v1/proxies", "/v1/profiles"] {
+            let response = get(std::sync::Arc::clone(&agent), path, "fixture-token").await;
+            assert!(response.contains("Fixture proxy"), "{path}: {response}");
+            assert!(!response.contains("fixture-password"), "{path} leaked a password");
+            assert!(!response.contains("fixture-rotation-secret"), "{path} leaked a credential URL");
+        }
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn scoped_api_tokens_enforce_permissions_and_revoke_without_restart() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-api-scoped-token");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        let created = agent
+            .dispatch_public(
+                "localApi.tokens.create",
+                serde_json::json!({
+                    "name": "status only", "scopes": ["status:read"],
+                    "expires_in_days": 90
+                }),
+            )
+            .await
+            .unwrap();
+        let secret = created["token"].as_str().unwrap().to_owned();
+        let id = created["id"].as_str().unwrap().to_owned();
+        assert_eq!(created["scopes"][0], "status:read");
+
+        let listed = agent
+            .dispatch_public("localApi.tokens.list", serde_json::json!({}))
+            .await
+            .unwrap();
+        assert!(!listed.to_string().contains(&secret));
+        assert!(get(std::sync::Arc::clone(&agent), "/v1/status", &secret)
+            .await
+            .starts_with("HTTP/1.1 200 OK"));
+        let denied = get(std::sync::Arc::clone(&agent), "/v1/profiles", &secret).await;
+        assert!(denied.starts_with("HTTP/1.1 403 Forbidden"));
+        assert!(denied.contains("insufficient_scope"));
+
+        let origin_denied = request(
+            std::sync::Arc::clone(&agent), "GET", "/v1/status", &secret, None,
+            &[("Origin", "https://example.test")],
+        ).await;
+        assert!(origin_denied.starts_with("HTTP/1.1 403 Forbidden"));
+        assert_eq!(response_body(&origin_denied)["code"], "origin_present");
+        let rebound_host_denied = request(
+            std::sync::Arc::clone(&agent), "GET", "/v1/status", &secret, None,
+            &[("Host", "api.attacker.example")],
+        ).await;
+        assert!(rebound_host_denied.starts_with("HTTP/1.1 403 Forbidden"));
+        assert_eq!(response_body(&rebound_host_denied)["code"], "bad_host");
+
+        agent
+            .dispatch_public("localApi.tokens.revoke", serde_json::json!({ "id": id }))
+            .await
+            .unwrap();
+        assert!(get(agent, "/v1/status", &secret)
+            .await
+            .starts_with("HTTP/1.1 401 Unauthorized"));
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn v1_rest_crud_uses_keyset_pages_etags_and_idempotent_create() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-api-rest-contract");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        let token = rotate_legacy_token().unwrap();
+        let persona_id = agent.dispatch_public("personas.list", serde_json::json!({})).await.unwrap()[0]["id"]
+            .as_str().unwrap().to_owned();
+
+        let mut ids = Vec::new();
+        for name in ["Alpha", "Bravo", "Charlie"] {
+            let created = agent.dispatch_public("profiles.upsert", profile_input(name, &persona_id, None)).await.unwrap();
+            ids.push(created["id"].as_str().unwrap().to_owned());
+        }
+
+        let profile_page = agent.api_profiles_page(&store_page_spec(
+            &parse_list_query("limit=2&sort=name", "profiles").unwrap(),
+            "profiles",
+        )).await.unwrap();
+        assert_eq!(profile_page.rows.len(), 2);
+        assert!(profile_page.has_more);
+
+        let page_one = request(
+            std::sync::Arc::clone(&agent), "GET", "/v1/profiles?limit=2&sort=name", &token, None, &[],
+        ).await;
+        assert!(page_one.starts_with("HTTP/1.1 200 OK"));
+        let first = response_body(&page_one);
+        assert_eq!(first["data"].as_array().unwrap().len(), 2);
+        let cursor = first["pagination"]["next_cursor"].as_str().unwrap();
+        let page_two = request(
+            std::sync::Arc::clone(&agent), "GET", &format!("/v1/profiles?limit=2&sort=name&cursor={cursor}"), &token, None, &[],
+        ).await;
+        let second = response_body(&page_two);
+        assert_eq!(second["data"].as_array().unwrap().len(), 1);
+        let first_ids = first["data"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect::<Vec<_>>();
+        assert!(!first_ids.contains(&second["data"][0]["id"].as_str().unwrap()));
+        let mismatched_cursor = request(
+            std::sync::Arc::clone(&agent), "GET",
+            &format!("/v1/profiles?limit=2&sort=name&search=Alpha&cursor={cursor}"), &token, None, &[],
+        ).await;
+        assert!(mismatched_cursor.starts_with("HTTP/1.1 400 Bad Request"));
+        assert!(response_body(&mismatched_cursor).get("request_id").is_some());
+
+        let mut create = profile_input("Delta", &persona_id, None);
+        create.as_object_mut().unwrap().remove("id");
+        let created = request(
+            std::sync::Arc::clone(&agent), "POST", "/v1/profiles", &token, Some(create.clone()),
+            &[("Idempotency-Key", "profile-create-1")],
+        ).await;
+        assert!(created.starts_with("HTTP/1.1 201 Created"));
+        let created_body = response_body(&created);
+        let created_id = created_body["data"]["id"].as_str().unwrap().to_owned();
+        let replay = request(
+            std::sync::Arc::clone(&agent), "POST", "/v1/profiles", &token, Some(create.clone()),
+            &[("Idempotency-Key", "profile-create-1")],
+        ).await;
+        assert!(replay.starts_with("HTTP/1.1 201 Created"));
+        assert_eq!(response_body(&replay), created_body);
+        create["name"] = serde_json::json!("Changed payload");
+        let conflict = request(
+            std::sync::Arc::clone(&agent), "POST", "/v1/profiles", &token, Some(create),
+            &[("Idempotency-Key", "profile-create-1")],
+        ).await;
+        assert!(conflict.starts_with("HTTP/1.1 409 Conflict"));
+        assert_eq!(response_body(&conflict)["code"], "idempotency_conflict");
+
+        let detail = get(std::sync::Arc::clone(&agent), &format!("/v1/profiles/{created_id}"), &token).await;
+        let etag = response_header(&detail, "ETag").unwrap().to_owned();
+        let missing_match = request(
+            std::sync::Arc::clone(&agent), "PATCH", &format!("/v1/profiles/{created_id}"), &token,
+            Some(serde_json::json!({ "name": "Renamed" })), &[],
+        ).await;
+        assert!(missing_match.starts_with("HTTP/1.1 428 Precondition Required"));
+
+        let updated = request(
+            std::sync::Arc::clone(&agent), "PATCH", &format!("/v1/profiles/{created_id}"), &token,
+            Some(serde_json::json!({ "name": "Renamed" })), &[("If-Match", &etag)],
+        ).await;
+        assert!(updated.starts_with("HTTP/1.1 200 OK"));
+        assert_eq!(response_body(&updated)["data"]["name"], "Renamed");
+        let stale = request(
+            std::sync::Arc::clone(&agent), "PATCH", &format!("/v1/profiles/{created_id}"), &token,
+            Some(serde_json::json!({ "name": "Stale write" })), &[("If-Match", &etag)],
+        ).await;
+        assert!(stale.starts_with("HTTP/1.1 409 Conflict"));
+        assert_eq!(response_body(&stale)["code"], "api.versionConflict");
+        let after = get(agent, &format!("/v1/profiles/{created_id}"), &token).await;
+        assert_eq!(response_body(&after)["data"]["name"], "Renamed");
+        assert_eq!(ids.len(), 3);
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn proxy_credentials_are_separate_and_proxy_routes_keep_secrets_redacted() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-api-proxy-credentials");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        let proxy_id = agent.dispatch_public("proxies.upsert", serde_json::json!({
+            "id": "", "name": "Credential fixture", "kind": "http", "host": "proxy.example", "port": 8080,
+            "username": "fixture-user", "password": "fixture-password",
+            "rotate_url": "https://rotate.example/change?token=fixture-rotation-secret", "checker_url": null,
+            "last_ip": null, "last_country": null, "last_timezone": null, "last_location": null
+        })).await.unwrap()["id"].as_str().unwrap().to_owned();
+        agent.dispatch_public("proxies.upsert", serde_json::json!({
+            "id": "", "name": "Other fixture", "kind": "http", "host": "other.example", "port": 8081,
+            "username": null, "password": null, "rotate_url": null, "checker_url": null,
+            "last_ip": null, "last_country": null, "last_timezone": null, "last_location": null
+        })).await.unwrap();
+        let persona_id = agent.dispatch_public("personas.list", serde_json::json!({})).await.unwrap()[0]["id"]
+            .as_str().unwrap().to_owned();
+        let profile = agent.dispatch_public("profiles.upsert", profile_input("Bound fixture", &persona_id, Some(&proxy_id))).await.unwrap();
+        let profile_id = profile["id"].as_str().unwrap().to_owned();
+
+        let read_token = create_token(&agent, "proxy read", &["proxies:read", "profiles:read"]).await;
+        let credential_token = create_token(&agent, "credential read", &["proxies:credentials:read"]).await;
+        let write_token = create_token(&agent, "proxy write", &["proxies:write"]).await;
+
+        let first_page = request(
+            std::sync::Arc::clone(&agent), "GET", "/v1/proxies?limit=1&sort=name", &read_token, None, &[],
+        ).await;
+        assert!(first_page.starts_with("HTTP/1.1 200 OK"));
+        let first_page_body = response_body(&first_page);
+        assert_eq!(first_page_body["data"].as_array().unwrap().len(), 1);
+        let cursor = first_page_body["pagination"]["next_cursor"].as_str().unwrap();
+        let second_page = request(
+            std::sync::Arc::clone(&agent), "GET", &format!("/v1/proxies?limit=1&sort=name&cursor={cursor}"), &read_token, None, &[],
+        ).await;
+        let second_page_body = response_body(&second_page);
+        assert_eq!(second_page_body["data"].as_array().unwrap().len(), 1);
+        assert_ne!(first_page_body["data"][0]["id"], second_page_body["data"][0]["id"]);
+        assert!(second_page_body["pagination"]["next_cursor"].is_null());
+        let filtered = request(
+            std::sync::Arc::clone(&agent), "GET", "/v1/proxies?kind=http&search=credential", &read_token, None, &[],
+        ).await;
+        assert_eq!(response_body(&filtered)["data"].as_array().unwrap().len(), 1);
+
+        let proxy = get(std::sync::Arc::clone(&agent), &format!("/v1/proxies/{proxy_id}"), &read_token).await;
+        assert!(proxy.starts_with("HTTP/1.1 200 OK"));
+        assert!(response_header(&proxy, "ETag").is_some());
+        assert!(!proxy.contains("fixture-password"));
+        assert!(!proxy.contains("fixture-rotation-secret"));
+        let profile = get(std::sync::Arc::clone(&agent), &format!("/v1/profiles/{profile_id}"), &read_token).await;
+        assert!(!profile.contains("fixture-password"));
+        assert!(!profile.contains("fixture-rotation-secret"));
+
+        let denied = get(std::sync::Arc::clone(&agent), &format!("/v1/proxies/{proxy_id}/credentials"), &read_token).await;
+        assert!(denied.starts_with("HTTP/1.1 403 Forbidden"));
+        let credentials = get(std::sync::Arc::clone(&agent), &format!("/v1/proxies/{proxy_id}/credentials"), &credential_token).await;
+        assert!(credentials.starts_with("HTTP/1.1 200 OK"));
+        let credentials_body = response_body(&credentials);
+        assert_eq!(credentials_body["data"]["username"], "fixture-user");
+        assert_eq!(credentials_body["data"]["password"], "fixture-password");
+        assert!(credentials_body["data"]["rotate_url"].as_str().unwrap().contains("fixture-rotation-secret"));
+
+        let proxy_etag = response_header(&proxy, "ETag").unwrap().to_owned();
+        let updated = request(
+            std::sync::Arc::clone(&agent), "PATCH", &format!("/v1/proxies/{proxy_id}"), &write_token,
+            Some(serde_json::json!({ "name": "Renamed proxy" })), &[("If-Match", &proxy_etag)],
+        ).await;
+        assert!(updated.starts_with("HTTP/1.1 200 OK"));
+        assert_eq!(response_body(&updated)["data"]["name"], "Renamed proxy");
+        let updated_etag = response_header(&updated, "ETag").unwrap();
+        let delete = request(
+            std::sync::Arc::clone(&agent), "DELETE", &format!("/v1/proxies/{proxy_id}"), &write_token,
+            None, &[("If-Match", updated_etag)],
+        ).await;
+        assert!(delete.starts_with("HTTP/1.1 409 Conflict"));
+        assert_eq!(response_body(&delete)["code"], "ux.deleteProtected");
+
+        let denied_check = request(
+            agent, "POST", &format!("/v1/proxies/{proxy_id}/check"), &read_token, None,
+            &[("Idempotency-Key", "check-denied")],
+        ).await;
+        assert!(denied_check.starts_with("HTTP/1.1 403 Forbidden"));
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn proxy_import_routes_require_import_scope_and_commit_replays_once() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-api-proxy-import");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        let token = create_token(&agent, "proxy import", &["proxies:import"]).await;
+        let preview = request(
+            std::sync::Arc::clone(&agent), "POST", "/v1/proxies/import/preview", &token,
+            Some(serde_json::json!({ "text": "http://import.example:8080", "protocol": "http" })), &[],
+        ).await;
+        assert!(preview.starts_with("HTTP/1.1 200 OK"));
+        assert_eq!(response_body(&preview)["data"]["rows"][0]["status"], "valid");
+
+        let payload = serde_json::json!({ "text": "http://import.example:8080", "protocol": "http" });
+        let committed = request(
+            std::sync::Arc::clone(&agent), "POST", "/v1/proxies/import/commit", &token,
+            Some(payload.clone()), &[("Idempotency-Key", "proxy-import-1")],
+        ).await;
+        assert!(committed.starts_with("HTTP/1.1 200 OK"));
+        assert_eq!(response_body(&committed)["data"]["saved"].as_array().unwrap().len(), 1);
+        let replay = request(
+            std::sync::Arc::clone(&agent), "POST", "/v1/proxies/import/commit", &token,
+            Some(payload), &[("Idempotency-Key", "proxy-import-1")],
+        ).await;
+        assert_eq!(response_body(&replay), response_body(&committed));
+        assert_eq!(agent.dispatch_public("proxies.list", serde_json::json!({})).await.unwrap().as_array().unwrap().len(), 1);
+
+        let committed_body = response_body(&committed);
+        let saved_id = committed_body["data"]["saved"][0]["id"].as_str().unwrap().to_owned();
+        for (method, path) in [
+            ("GET", "/v1/profiles".to_owned()),
+            ("POST", format!("/v1/proxies/{saved_id}/check")),
+            ("POST", format!("/v1/proxies/{saved_id}/rotate")),
+            ("POST", format!("/v1/profiles/{saved_id}/start")),
+            ("POST", format!("/v1/profiles/{saved_id}/stop")),
+        ] {
+            let headers: &[(&str, &str)] = if method == "POST" { &[("Idempotency-Key", "scope-denied")] } else { &[] };
+            let denied = request(std::sync::Arc::clone(&agent), method, &path, &token, None, headers).await;
+            assert!(denied.starts_with("HTTP/1.1 403 Forbidden"));
+            assert_eq!(response_body(&denied)["code"], "insufficient_scope");
+        }
+    }
+
+    #[test]
+    fn scope_allowlist_covers_only_the_v1_surface() {
+        let scopes = [
+            "status:read", "personas:read", "profiles:read", "profiles:write", "profiles:start",
+            "profiles:stop", "proxies:read", "proxies:write", "proxies:import", "proxies:check",
+            "proxies:rotate", "proxies:credentials:read",
+        ].map(str::to_owned);
+        assert!(validate_api_scopes(&scopes).is_ok());
+        assert!(validate_api_scopes(&["tasks:write".into()]).is_err());
+        assert!(validate_api_scopes(&["proxies:read".into(), "proxies:read".into()]).is_err());
+    }
+
+    #[test]
+    fn every_v1_route_has_a_narrow_scope_and_the_required_write_headers() {
+        let routes = [
+            ("GET", "/v1/status", "status:read"),
+            ("GET", "/v1/personas", "personas:read"),
+            ("GET", "/v1/profiles", "profiles:read"),
+            ("POST", "/v1/profiles", "profiles:write"),
+            ("GET", "/v1/profiles/profile-1", "profiles:read"),
+            ("PATCH", "/v1/profiles/profile-1", "profiles:write"),
+            ("DELETE", "/v1/profiles/profile-1", "profiles:write"),
+            ("POST", "/v1/profiles/profile-1/start", "profiles:start"),
+            ("POST", "/v1/profiles/profile-1/stop", "profiles:stop"),
+            ("POST", "/v1/profiles/start", "profiles:start"),
+            ("POST", "/v1/profiles/stop", "profiles:stop"),
+            ("GET", "/v1/proxies", "proxies:read"),
+            ("POST", "/v1/proxies", "proxies:write"),
+            ("GET", "/v1/proxies/proxy-1", "proxies:read"),
+            ("PATCH", "/v1/proxies/proxy-1", "proxies:write"),
+            ("DELETE", "/v1/proxies/proxy-1", "proxies:write"),
+            ("GET", "/v1/proxies/proxy-1/credentials", "proxies:credentials:read"),
+            ("POST", "/v1/proxies/import/preview", "proxies:import"),
+            ("POST", "/v1/proxies/import/commit", "proxies:import"),
+            ("POST", "/v1/proxies/proxy-1/check", "proxies:check"),
+            ("POST", "/v1/proxies/proxy-1/rotate", "proxies:rotate"),
+        ];
+        assert_eq!(routes.len(), 21);
+        for (method, path, expected_scope) in routes {
+            let route = resolve_endpoint(method, path)
+                .unwrap_or_else(|| panic!("missing route {method} {path}"));
+            assert_eq!(route.scope, expected_scope, "{method} {path}");
+            assert!(scope_allowed(&[expected_scope.to_owned()], route.scope), "allow {path}");
+            let wrong_scope = if expected_scope == "status:read" { "proxies:read" } else { "status:read" };
+            assert!(!scope_allowed(&[wrong_scope.into()], route.scope), "deny {path}");
+            assert_eq!(route.requires_idempotency, method == "POST" && path != "/v1/proxies/import/preview", "Idempotency-Key {path}");
+            assert_eq!(route.requires_if_match, matches!(method, "PATCH" | "DELETE"), "If-Match {path}");
+        }
+        assert!(scope_allowed(&["*".into()], "proxies:credentials:read"));
+        assert!(resolve_endpoint("GET", "/v1/profiles/profile-1/launch").is_none());
+        assert!(resolve_endpoint("PUT", "/v1/profiles/profile-1").is_none());
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn local_api_listener_tracks_settings_and_reports_bind_conflicts() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-api-listener-control");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        let token = agent
+            .dispatch_public(
+                "localApi.tokens.create",
+                serde_json::json!({
+                    "name": "listener test", "scopes": ["status:read"],
+                    "expires_in_days": 1
+                }),
+            )
+            .await
+            .unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let free = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+
+        let service = tokio::spawn(serve(
+            std::sync::Arc::clone(&agent),
+            agent.local_api_settings_receiver(),
+        ));
+        agent
+            .dispatch_public(
+                "localApi.settings.save",
+                serde_json::json!({ "enabled": true, "port": port }),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while agent.local_api_status().state != "listening" {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(get_listener(port, "/v1/status", &token)
+            .await
+            .starts_with("HTTP/1.1 200 OK"));
+
+        agent
+            .dispatch_public(
+                "localApi.settings.save",
+                serde_json::json!({ "enabled": false, "port": port }),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while agent.local_api_status().state != "disabled" {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+
+        let blocker = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let blocked_port = blocker.local_addr().unwrap().port();
+        agent
+            .dispatch_public(
+                "localApi.settings.save",
+                serde_json::json!({ "enabled": true, "port": blocked_port }),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while agent.local_api_status().state != "error" {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(agent.local_api_status().error.as_deref(), Some("bind_failed"));
+        drop(blocker);
+        agent
+            .dispatch_public(
+                "localApi.settings.save",
+                serde_json::json!({ "enabled": false, "port": blocked_port }),
+            )
+            .await
+            .unwrap();
+        service.abort();
+        let _ = service.await;
     }
 }
