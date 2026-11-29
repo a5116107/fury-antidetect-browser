@@ -1,3 +1,4 @@
+import {workflowsEnglish} from "./workflows";
 import {coresEnglish} from "./cores";
 import {tasksEnglish} from "./tasks";
 import { healthEnglish } from "./health";
@@ -24,6 +25,7 @@ export const de: Record<Key, string> = {
   ...healthEnglish,
   ...coresEnglish,
   ...tasksEnglish,
+  ...workflowsEnglish,
   "app.projects": "Projekte",
   "app.newProject": "Neues Projekt",
   "app.newProjectHere": "Neuer Ordner auf diesem Rechner",

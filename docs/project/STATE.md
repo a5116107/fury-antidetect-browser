@@ -1,35 +1,29 @@
 # Project state
 
 <!-- resume:start -->
-Goal active: original14 =9 verified/3 partial/2 pending. Local commits authorized;
-one main/worktree; never push official origin. Manual-only backup confirmed.
-PM14.2/.3 manual snapshot/verify/cancel/retry/isolated native copy and actual
-Cookie/secret/storage/ID/restart PASS on installed Windows/Linux private X11.
-Linux dark/light900/1280 nonblank; restored Chinese copy font/readback PASS.
-WSLg input still fails separately; backup-full-linux-installed-native.log retained.
-Urgent startup repair: Windows39372 had1071Agents; normal close released1070
-duplicates, original1880+1browser then stopped normally under update authority.
-Now startup serializes/spawn-on-absence only; one slow Child/cooldown; Agent
-locks data before SQLite/vault/jobs. Windows/Linux8cold starts/1daemon PASS,
-locked invalid DB untouched and restart PASS. Windows desktop51 tests PASS;
-Linux desktop50 PASS. Prior Agent419/422+2ignored reused for unchanged internals.
-Final Windows NSIS exit0; Agent exact hash, desktop NSS/UNK3-byte marker only;
-11original table digests unchanged; normal updated UI256772 reopened idle.
-Installed native32parallel shell requests/1Agent + complete backup/theme/keyboard
-PASS: dist-win/agent-startup-installed-native.log; first chooser failure retained.
-Linux deb updated; full native restore PASS with Chinese900/1280 screenshots.
-Final installed Linux twice-open/proxy smoke exit0. Packager10tests PASS;
-verifier15Windows/4skips,15Linux/2skips; frontend build/UI3/syntax PASS.
-Next PM08 visual RPA/templates/debug/publish: PM07 ready; research located
-MIT FlowGram via AIGC Radar, no dependency adopted or implementation claimed.
-PM03 supplier allowlist/quota/egress, PM12 engines/devices, PM13 SSO/IdP,
-PM14 signed feed/cert/physical-machine/OS-bound passwords/RTO remain open.
-Historical host-rejected TEMP roots and desktop/dist/assets114 obsolete files
-(200244322B) protected; no retry via other tool. Details DECISIONS.md.
+Goal active: original14 =10 verified/3 partial/1 pending. Local commit authorized;
+one main/worktree; official origin never pushed. Manual-only backup confirmed.
+PM08.1-4 §30 now verified and installed Windows/Linux. Model9/UI4 tests;
+Agent428pass+2ignored; desktop51pass; tsc/build/unused/syntax/diff PASS.
+Real scheduled 2-browser batch, Step/Continue/cancel/restart/no-replay/version-pin,
+encrypted workflow backup/restore and native create/edit/publish/task PASS.
+Both installed native dark/light900/1280, rename/output, unsaved focus, no overflow
+PASS. Logs: workflows-{runtime,linux-runtime,installed-native-ui,
+linux-installed-native}.log. New scratch/browser/X11/DBus sessions reclaimed.
+Windows NSIS exit0; Agent exact/desktop3-byte NSS-UNK marker;11tables unchanged.
+Normal updated Windows UI114960/Agent150048 reopened idle. Linux deb exit0 and
+both installed executables exact matches. Delivery installers+SHA256SUMS updated.
+Next ready acceptance: PM12 independent Firefox engine/client/device PoCs;
+PM13.2 SSO/IdP and PM14 signing/physical-machine/RTO remain separate open work.
+PM03 real supplier allowlist/quota/egress needs operator observation; no expiry
+inferred and provider API still manual. Previous PM14 backup/startup proof §§28/29.
+Historical rejected TEMP and old desktop assets protected. Added native-delete
+rejection: fury-workflows-8261gq6r,172files/11316901B/0consumers; no alternate retry.
+Details DECISIONS.md. No automatic backup, upstream push or user data deletion.
 <!-- resume:end -->
 
 ## Acceptance
-- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM09/PM10/PM11 (9); PM03/PM13/PM14 partial (3); PM08/PM12 open (2). Contracts/evidence: [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md).
+- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM08/PM09/PM10/PM11 (10); PM03/PM13/PM14 partial (3); PM12 open (1). Contracts/evidence: [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md).
 - PM01 verified plan and 8-page/32-state prototype; not future business code.
 - PM02 verified installed network settings/system fixed proxy/guarded recovery;
   original Windows settings and data preserved. Plan §§8/13.
@@ -44,7 +38,9 @@ Historical host-rejected TEMP roots and desktop/dist/assets114 obsolete files
   use/revoke/401/disable/reopen; installed, original data retained, fixture removed. §19.
 - PM07 verified sole scheduler/persisted claim fence/cancel/restart interruption/
   failed-only retry/current team permissions; native/runtime/install/rollback. §23.
-- PM08 pending visual RPA/templates/debug/publish; PM07 dependency complete.
+- PM08 verified/installed on Windows and Linux: workflow library/templates/typed
+  inputs+outputs/conditions+loops/credentials/version pin/debug/batch/results;
+  native dark/light900/1280/keyboard/error/readback, original data retained. §30.
 - PM09 verified real two-core synchronization/layout/lifecycle and native/install/
   restart/rollback/data preservation. §17.
 - PM10 verified/installed: genuine157/158 pins/UA+CH, clone trial/backup/recovery,
@@ -75,4 +71,4 @@ Historical host-rejected TEMP roots and desktop/dist/assets114 obsolete files
   previous metadata/health permissions do not close enterprise or independent restore.
 
 ## Historical cleanup wait
-- Named TEMP/test-fixture roots (including23 completed transfer-fixture roots/3887860B) and desktop/dist/assets114 obsolete files(200244322B) have host-rejected native deletion requests; remain until host/operator releases the original native command. No alternate tool or move. Paths/sizes/history: [DECISIONS.md](DECISIONS.md#2026-11-29-—-retained-host-rejected-fixture-cleanup-inventory). User data, caches and rollback releases remain protected.
+- Named TEMP/test-fixture roots (including23 completed transfer-fixture roots/3887860B and workflow8261gq6r/11316901B) and desktop/dist/assets114 obsolete files(200244322B) have host-rejected native deletion requests; remain until host/operator releases the original native command. No alternate tool or move. Paths/sizes/history: [DECISIONS.md](DECISIONS.md#2026-11-29-—-retained-host-rejected-fixture-cleanup-inventory). User data, caches and rollback releases remain protected.

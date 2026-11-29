@@ -1,3 +1,4 @@
+import {workflowsEnglish} from "./workflows";
 import {coresEnglish} from "./cores";
 import {tasksEnglish} from "./tasks";
 import { healthEnglish } from "./health";
@@ -24,6 +25,7 @@ export const vi: Record<Key, string> = {
   ...healthEnglish,
   ...coresEnglish,
   ...tasksEnglish,
+  ...workflowsEnglish,
   "app.projects": "Dự án",
   "app.newProject": "Dự án mới",
   "app.newProjectHere": "Thư mục mới trên máy này",

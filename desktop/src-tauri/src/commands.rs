@@ -4409,6 +4409,25 @@ pub async fn bookmarks_delete(id: String) -> R<serde_json::Value> {
 }
 
 // ---- farming: warm-ups on a schedule (agent/src/farm.rs) ----------------------
+
+#[tauri::command]
+pub async fn workflows(action:String,params:serde_json::Value)->R<serde_json::Value>{
+    if !matches!(action.as_str(),"list"|"save"|"publish"|"delete"|"version.delete"|"validate"|"secrets.list"|"secrets.save"|"secrets.delete") {
+        return Err(ApiErr::coded("wf.request","wf.request"));
+    }
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call(&format!("workflows.{action}"),params).await?)
+}
+#[tauri::command]
+pub async fn workflow_runtime(state:State<'_,AppState>,action:String,task_id:String,run_id:String,value:Option<serde_json::Value>)->R<serde_json::Value>{
+    if !matches!(action.as_str(),"trace"|"image"|"control"|"clear") {return Err(ApiErr::coded("wf.request","wf.request"));}
+    if matches!(action.as_str(),"control"|"clear") {task_access(&state,&task_id).await?;}
+    else if !task_list(&state).await?["farms"].as_array().is_some_and(|fs|fs.iter().any(|f|f["id"]==task_id)) {
+        return Err(ApiErr::coded("task.denied","task.denied"));
+    }
+    let value=value.unwrap_or(serde_json::json!({}));
+    Ok(crate::agent::call(&format!("workflows.{action}"),serde_json::json!({"task_id":task_id,"run_id":run_id,"action":value["action"],"sequence":value["sequence"]})).await?)
+}
 //
 // The agent keeps the plans and starts local sessions itself. A team session
 // it cannot open -- the lock, the bundle and the keys are here -- so the window

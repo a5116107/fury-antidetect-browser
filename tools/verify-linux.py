@@ -191,7 +191,7 @@ def type_input(pid, control, value):
     """Use one focused native X11 key sequence; never set a DOM/input value."""
     from gi.repository import Atspi
     text=str(value)
-    assert all(character.isascii() and (character.isalnum() or character in ' ._-/') for character in text), 'The fixture uses ordinary ASCII keyboard input'
+    assert all(' ' <= character <= '~' for character in text), 'The fixture uses printable ASCII keyboard input'
     x=ctypes.CDLL('libX11.so.6');xtest=ctypes.CDLL('libXtst.so.6')
     pointer=ctypes.c_void_p;ulong=ctypes.c_ulong
     x.XOpenDisplay.argtypes=[ctypes.c_char_p];x.XOpenDisplay.restype=pointer
@@ -213,9 +213,10 @@ def type_input(pid, control, value):
         time.sleep(.08)
         key(0xffe3,1);key(ord('a'),1);key(ord('a'),0);key(0xffe3,0)
         x.XSync(display,False);time.sleep(.05)
+        shifted_keys=dict(zip('~!@#$%^&*()_+{}|:"<>?', '`1234567890-=[]\\;\',./'))
         for character in text:
-            shifted=character.isupper() or character=='_'
-            symbol=ord('-' if character=='_' else character.lower())
+            shifted=character.isupper() or character in shifted_keys
+            symbol=ord(shifted_keys.get(character,character.lower()))
             if shifted:key(0xffe1,1)
             key(symbol,1);key(symbol,0)
             if shifted:key(0xffe1,0)

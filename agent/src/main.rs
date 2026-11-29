@@ -52,6 +52,7 @@ mod transfer;
 mod usage;
 mod vault;
 mod warm;
+mod workflow;
 mod farm;
 mod webstore;
 mod widevine;

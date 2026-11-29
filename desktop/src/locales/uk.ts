@@ -1,3 +1,4 @@
+import {workflowsEnglish} from "./workflows";
 import {coresEnglish} from "./cores";
 import {tasksEnglish} from "./tasks";
 import { healthEnglish } from "./health";
@@ -24,6 +25,7 @@ export const uk: Record<Key, string> = {
   ...healthEnglish,
   ...coresEnglish,
   ...tasksEnglish,
+  ...workflowsEnglish,
   "app.projects": "Проєкти",
   "app.newProject": "Новий проєкт",
   "app.newProjectHere": "Нова папка на цьому комп'ютері",

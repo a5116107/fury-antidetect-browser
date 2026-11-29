@@ -1377,6 +1377,24 @@ impl Store {
         Ok(())
     }
 
+    pub async fn clear_workflow_record(&self,run:&str) -> anyhow::Result<()> {
+        uuid::Uuid::parse_str(run).map_err(|_|crate::workflow::error("wf.runMissing"))?;
+        sqlx::query("DELETE FROM agent_settings WHERE key=? OR key GLOB ?")
+            .bind(format!("workflow_run:{run}")).bind(format!("workflow_image:{run}:*"))
+            .execute(&self.pool).await?;Ok(())
+    }
+    pub async fn cleanup_workflow_records(&self,keep:&std::collections::HashSet<String>) -> anyhow::Result<()> {
+        let keys:Vec<String>=sqlx::query_scalar("SELECT key FROM agent_settings WHERE key GLOB 'workflow_run:*' OR key GLOB 'workflow_image:*' OR key GLOB 'workflow_snapshot:*'")
+            .fetch_all(&self.pool).await?;
+        let mut tx=self.pool.begin().await?;
+        for key in keys {
+            let run=key.strip_prefix("workflow_run:").or_else(||key.strip_prefix("workflow_snapshot:")).or_else(||key.strip_prefix("workflow_image:").and_then(|v|v.split_once(':').map(|(id,_)|id)));
+            if run.is_some_and(|id|!keep.contains(id)) {
+                sqlx::query("DELETE FROM agent_settings WHERE key=?").bind(key).execute(&mut *tx).await?;
+            }
+        }
+        tx.commit().await?;Ok(())
+    }
     pub async fn local_api_settings(&self) -> anyhow::Result<Option<LocalApiSettings>> {
         let raw: Option<String> = sqlx::query_scalar(
             "SELECT value FROM agent_settings WHERE key='local_api_settings'",

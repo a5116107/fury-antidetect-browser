@@ -56,6 +56,8 @@ pub struct Spec {
     pub request_id: Option<String>,
     #[serde(default)]
     pub action: Action,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<crate::workflow::Invocation>,
     /// None keeps the existing profile-timezone daily schedule.
     #[serde(default)]
     pub once_at_ms: Option<u64>,
@@ -90,6 +92,7 @@ pub enum Action {
     #[default]
     Warm,
     Health,
+    Workflow,
 }
 fn yes() -> bool {
     true
@@ -117,6 +120,11 @@ fn default_at_once() -> u32 {
 
 impl Spec {
     pub fn check(&self) -> anyhow::Result<()> {
+        match (self.action, &self.workflow) {
+            (Action::Workflow, Some(workflow)) => workflow.check()?,
+            (Action::Workflow, None) | (Action::Warm | Action::Health, Some(_)) => return Err(crate::workflow::error("wf.version")),
+            _ => {},
+        }
         if self
             .request_id
             .as_ref()
@@ -289,6 +297,8 @@ pub struct Run {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Start {
     pub action: Action,
+    #[serde(default)]
+    pub workflow: Option<crate::workflow::Invocation>,
 
     pub profile_id: String,
     pub name: String,
@@ -471,6 +481,9 @@ impl Farms {
         now_ms: u64,
     ) -> anyhow::Result<String> {
         spec.check()?;
+        if spec.workflow.as_ref().is_some_and(|w|w.debug) && (targets.len()!=1 || spec.at_once!=1 || spec.once_at_ms.is_none()) {
+            return Err(crate::workflow::error("wf.debugSingle"));
+        }
         if self.invalid_file {
             return Err(err("task.storage"));
         }
@@ -662,6 +675,7 @@ impl Farms {
             .unwrap();
         Ok(Start {
             action: f.spec.action,
+            workflow: f.spec.workflow.clone(),
             profile_id: pid.into(),
             name: f.targets.iter().find(|t| t.id == pid).unwrap().name.clone(),
             plan: session_plan(&f.spec, id, run, &s.urls),
@@ -692,6 +706,14 @@ impl Farms {
         }) {
             r.phase = phase.into();
         }
+        self.save()
+    }
+    pub fn workflow_progress(&mut self,id:&str,run:&str,done:usize) -> anyhow::Result<()> {
+        let result=self.list.iter_mut().find(|f|f.id==id)
+            .and_then(|f|f.history.iter_mut().find(|r|r.id==run && r.state=="running"))
+            .ok_or_else(||err("task.changed"))?;
+        result.done=done;
+        result.total=done;
         self.save()
     }
     pub fn report(
@@ -873,7 +895,7 @@ impl Farms {
             state: "running".into(),
             phase: "claimed".into(),
             done: 0,
-            total: if f.spec.action == Action::Health {
+            total: if f.spec.action == Action::Workflow { 0 } else if f.spec.action == Action::Health {
                 8
             } else {
                 s.urls.len()
@@ -890,6 +912,7 @@ impl Farms {
         f.revision += 1;
         Start {
             action: f.spec.action,
+            workflow: f.spec.workflow.clone(),
             profile_id: pid.into(),
             name: f.targets.iter().find(|t| t.id == pid).unwrap().name.clone(),
             plan,

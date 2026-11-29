@@ -1017,3 +1017,48 @@ screenshots show actual text.10 packager regressions include the recommendation.
 This font prerequisite is distinct from the separately retained WSLg input
 failure. English/Russian password-recovery guidance now follows the existing
 RecoveryKey/RecoveryFlow instead of instructing deletion of the original account.
+
+## 2026-11-29 — PM08 native fixture cleanup observation
+
+The first new native workflow run overlapped the broad source suite and failed
+its initial navigation; this does not prove resource pressure was the cause.
+Its fixture's runtime.log remained locked during bounded teardown, leaving
+`%TEMP%/fury-workflows-ccrk20gk/runtime.log` (1547B) after other files were removed.
+No matching fixture process remained in the later inventory. The validated
+native Remove-Item request was rejected by the host policy; this path is protected
+and will not be retried through another tool. Subsequent workflow verification
+teardown closes only the fixture's actual CDP browser before stopping the Agent.
+
+
+## 2026-11-29 — PM08 native interaction and release identity
+
+Native controls exposed a renamed read variable still selected under its old
+output name. The editor now renames exact interpolation/condition/list references
+and declared outputs together; loop item shadowing stays scoped. Four model UI
+regressions and actual Windows/Linux native publication/readback cover this path.
+Keep-editing also left focus on a removed button; returning focus to the edited
+field restores the next Escape and retains the unsaved document.
+
+Native harness failures were separate: an asynchronous library can have neither
+rows nor the empty state while loading; wait for actual completion. WebKit AT-SPI
+text uses the Text interface and actions must be scoped to the visible dialog.
+A direct cargo debug build without custom-protocol navigates to the dev URL;
+packaged checks use embedded frontend assets. The encrypted-backup verifier now
+restores to a sibling workspace, preserving the no-recursive-source contract.
+
+Tauri stages the external Agent sidecar into its output directory. Stage the
+new Agent before building the desktop; Cargo metadata target_directory is the
+source for the sidecar script, including configured caches. Installed Windows
+Agent hash is exact, desktop differs only by its 3-byte NSS/UNK bundle marker;
+Linux installed executables are exact release copies. Eleven original Windows
+business-table hashes stay unchanged. New tests keep OS/keyring/browser/display
+resources in their private namespace and reclaim them on exit.
+
+## 2026-11-29 — retained host-rejected workflow scratch
+
+`%TEMP%/fury-workflows-8261gq6r` belongs to an earlier failed native run:
+172 files,11,316,901 bytes; no reparse points or live command-line consumers.
+The validated native recursive Remove-Item was rejected before execution with
+`blocked by policy`. Keep the directory; no alternative tool/move/retry.
+Owner: host/operator; release: permit the original native deletion command.
+Existing ccrk20gk and other previously rejected candidates remain protected.

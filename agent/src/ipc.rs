@@ -26,6 +26,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
 
 mod tasks;
+mod workflows;
 mod backup;
 
 use crate::launcher;
@@ -296,6 +297,8 @@ pub struct Agent {
     warmer: Arc<crate::warm::Warmer>,
     /// Farming plans: warm-ups on a schedule, over days. See farm.rs.
     farms: Arc<Mutex<crate::farm::Farms>>,
+    workflow_lock: Mutex<()>,
+    workflows: crate::workflow::Hub,
     /// A handle back to the Arc this agent lives in, for background work
     /// that outlives the IPC call that started it — a warm-up closing its
     /// browser through `stop`, so a team profile still pushes its bundle.
@@ -481,6 +484,8 @@ impl Agent {
             mirror_start_epoch:Default::default(),
             warmer: crate::warm::Warmer::new(),
             farms: Arc::new(Mutex::new(crate::farm::Farms::load(paths::farms_file()))),
+            workflow_lock: Mutex::new(()),
+            workflows: Default::default(),
             exit_when_idle: std::sync::atomic::AtomicBool::new(false),
             api_settings,
             api_status,
@@ -1017,6 +1022,7 @@ impl Agent {
             self.exit_when_idle.store(false, std::sync::atomic::Ordering::SeqCst);
         }
         match method {
+            method if method.starts_with("workflows.") => self.workflow_dispatch(&method[10..],params).await,
             "backup.start" => self.start_backup(serde_json::from_value(params)?).await,
             "backup.status" => self.backup_status().await,
             "backup.history" => Ok(json!({"items":self.store.local_value("backup_history").await?.unwrap_or(json!([])),
@@ -2493,8 +2499,27 @@ impl Agent {
                 Ok(json!({ "now_ms": chrono::Utc::now().timestamp_millis(), "farms": list, "error":farms.error }))
             }
             "farm.create" => {
-                let spec: crate::farm::Spec = serde_json::from_value(params.get("spec").cloned().unwrap_or_default())
+                let _workflow_guard=if params["spec"]["action"]=="workflow" {Some(self.workflow_lock.lock().await)}else{None};
+                let mut spec: crate::farm::Spec = serde_json::from_value(params.get("spec").cloned().unwrap_or_default())
                     .map_err(|e| anyhow::anyhow!("plan: {e}"))?;
+                if let Some(request)=spec.workflow.take() {
+                    let snapshot_id=spec.request_id.clone().ok_or_else(||crate::workflow::error("wf.request"))?;
+                    let previous={let farms=self.farms.lock().await;spec.request_id.as_ref().and_then(|request_id|
+                        farms.list.iter().find(|f|f.spec.request_id.as_ref()==Some(request_id)).and_then(|f|f.spec.workflow.clone()))};
+                    if let Some(previous)=previous {
+                        let snapshot=previous.resolve(&self.store).await?;
+                        if previous.id!=request.id || previous.version!=request.version || previous.debug!=request.debug
+                            || previous.debug && previous.draft_revision!=request.draft_revision
+                            || snapshot.definition.bindings(&request.bindings)?!=snapshot.bindings {
+                            return Err(Coded{code:"task.changed",message:"task.changed".into()}.into());
+                        }
+                        spec.workflow=Some(previous);
+                    }else{
+                        let pinned=crate::workflow::Library::load(&self.store).await?.pin(request)?;
+                        uuid::Uuid::parse_str(&snapshot_id).map_err(|_|crate::workflow::error("wf.request"))?;
+                        spec.workflow=Some(pinned);
+                    }
+                }
                 let mut targets: Vec<crate::farm::Target> =
                     serde_json::from_value(params.get("targets").cloned().unwrap_or_default())
                         .map_err(|e| anyhow::anyhow!("profiles: {e}"))?;
@@ -2509,12 +2534,21 @@ impl Agent {
                         t.timezone = p.timezone.clone().or(exit).or(t.timezone.take());
                     } else {return Err(Coded{code:"task.profileMissing",message:"task.profileMissing".into()}.into());}
                 }
-                let id = self.farms.lock().await.create(spec, targets, chrono::Utc::now().timestamp_millis().max(0) as u64)?;
+                if let Some(invocation)=spec.workflow.take() {
+                    spec.workflow=Some(if invocation.snapshot_id.is_some(){invocation}else{
+                        invocation.persist(&self.store,spec.request_id.clone().unwrap()).await?
+                    });
+                }
+                let result = self.farms.lock().await.create(spec, targets, chrono::Utc::now().timestamp_millis().max(0) as u64);
+                if result.is_err() {self.cleanup_workflow_records().await?;}
+                let id=result?;
                 Ok(json!({ "id": id }))
             }
             "farm.delete" => {
                 let id = str_param(&params, "id")?;
-                Ok(json!({ "deleted": self.farms.lock().await.delete(&id)? }))
+                let deleted=self.farms.lock().await.delete(&id)?;
+                self.cleanup_workflow_records().await?;
+                Ok(json!({ "deleted": deleted }))
             }
             "farm.pause" => {
                 let id = str_param(&params, "id")?;

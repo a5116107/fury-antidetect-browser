@@ -226,7 +226,8 @@ export interface BookmarkSet {
 /** A warm-up on a schedule, over days. See agent/src/farm.rs. */
 export interface FarmSpec {
   request_id?: string;
-  action?: "warm" | "health";
+  action?: "warm" | "health" | "workflow";
+  workflow?: import("./workflow").WorkflowInvocation|null;
   once_at_ms?: number | null;
   close_after?: boolean;
   name: string;
@@ -1554,6 +1555,8 @@ export const api = {
   // ---- farming: warm-ups on a schedule -----------------------------------
 
   farmList: (): Promise<FarmList> => cmd("farm_list"),
+  workflows:<T>(action:"list"|"save"|"publish"|"delete"|"version.delete"|"validate"|"secrets.list"|"secrets.save"|"secrets.delete",params:Record<string,unknown>={}):Promise<T>=>cmd("workflows",{action,params}),
+  workflowRuntime:<T>(action:"trace"|"image"|"control"|"clear",taskId:string,runId:string,value:Record<string,unknown>={}):Promise<T>=>cmd("workflow_runtime",{action,taskId,runId,value}),
   farmReload: (): Promise<unknown> => cmd("farm_reload"),
   farmCreate: (spec: FarmSpec, targets: FarmTarget[]): Promise<{ id: string }> => cmd("farm_create", { spec, targets }),
   farmDelete: (id: string): Promise<unknown> => cmd("farm_delete", { id }),

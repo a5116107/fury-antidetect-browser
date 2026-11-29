@@ -76,7 +76,15 @@ impl Agent {
         Ok(())
     }
 
-    async fn execute_task(self: Arc<Self>, work: Start) {
+    async fn execute_task(self: Arc<Self>, mut work: Start) {
+        if let Some(invocation)=&work.workflow {
+            match invocation.resolve(&self.store).await {
+                Ok(resolved)=>work.workflow=Some(resolved),
+                Err(_)=>{
+                    let _=self.farms.lock().await.fail(work.plan.farm_id.as_deref().unwrap_or(""),&work.profile_id,work.plan.run_id.as_deref().unwrap_or(""),"wf.version");return;
+                }
+            }
+        }
         let (id, run, pid) = (
             work.plan.farm_id.as_deref().unwrap_or(""),
             work.plan.run_id.as_deref().unwrap_or(""),
@@ -91,6 +99,20 @@ impl Agent {
                 .finish(id, pid, run, Outcome::Cancelled, now());
             return;
         }
+        let workflow_vars=if let Some(invocation)=&work.workflow {
+            let prepared=async {
+                invocation.check()?;
+                let _guard=self.workflow_lock.lock().await;
+                crate::workflow::Library::load(&self.store).await?.variables(invocation)
+            }.await;
+            match prepared {
+                Ok(vars)=>Some(vars),
+                Err(problem)=>{
+                    let code=problem.downcast_ref::<crate::ipc::Coded>().map(|e|e.code).unwrap_or("wf.storage");
+                    let _=self.farms.lock().await.fail(id,pid,run,code);return;
+                }
+            }
+        }else{None};
         let already_open = self.running.lock().await.contains_key(pid);
         if already_open {
             if self
@@ -167,7 +189,11 @@ impl Agent {
             }
             return;
         }
-        let outcome = if let (Some(snapshot), Some(ws)) = (snapshot, ws) {
+        let outcome = if work.action==Action::Workflow {
+            if let (Some(invocation),Some(ws),Some(vars))=(work.workflow,ws,workflow_vars) {
+                self.workflows.execute(self.store.clone(),self.farms.clone(),id,run,pid,invocation,&ws,vars).await
+            }else{Outcome::Failed{error:"wf.browser".into()}}
+        } else if let (Some(snapshot), Some(ws)) = (snapshot, ws) {
             match self
                 .health
                 .start(self.store.clone(), snapshot.clone(), ws)
@@ -233,6 +259,9 @@ impl Agent {
             outcome
         };
         let _ = self.farms.lock().await.finish(id, pid, run, outcome, now());
+        if self.cleanup_workflow_records().await.is_err() {
+            tracing::warn!("Workflow record reclamation did not complete");
+        }
     }
 }
 fn now() -> u64 {

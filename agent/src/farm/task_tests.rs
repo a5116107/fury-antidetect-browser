@@ -5,6 +5,7 @@ fn once() -> Spec {
     Spec {
         request_id: None,
         action: Action::Warm,
+        workflow: None,
         once_at_ms: Some(1),
         close_after: true,
         name: "Task".into(),

@@ -102,10 +102,38 @@ this computer open or with none. Import first, then give profiles to the team.
   hours you set, in its own timezone (its proxy's if it has none), and closes
   again. Fury has to be running and the computer awake; a day it slept
   through is skipped, not made up. A profile you have open is left alone, and
-  team profiles farm only while the Fury window is open. Plans show above the
-  list, with **Pause** and **Remove plan**.
+  team profiles run only while the Fury window is open. Review plans in
+  **Tasks**, with dispatch pause, cancellation, execution history and retries.
+  Interrupted work pauses for review instead of replaying automatically.
 - Search matches name, tag and proxy; tag and stage filters sit beside it.
 - A profile's **cookies** can be exported and imported as JSON.
+
+### Reusable browser workflows
+
+Open **Tasks → Workflows**. Start with **Read a page title**, **Fill in a form**,
+**Visit a list of pages**, or a blank workflow. Select a step to edit it; drag
+sibling steps or use **Alt + ↑ / ↓** to reorder them. Conditions and loops own
+the steps shown inside their branch. **Undo** and **Redo** preserve your edits.
+
+Declare named inputs and returned outputs in **Inputs & outputs**. Insert an
+input into an action with `{{name}}`. Renaming an input or result updates its
+references and selected outputs. Keep passwords in **Credentials** and select
+the saved name when starting a task. Credential values remain on this device,
+are entered through **Enter text**, and stay masked in execution records.
+
+Use **Check workflow** to locate an incomplete step. **Save draft** keeps work
+in progress. **Try in one environment** opens a single environment and pauses
+before the first action; **Step** executes one action, **Continue** runs on,
+and **Cancel task** stops further actions. The execution details show each
+completed or failed step, returned values and any screenshots you explicitly
+added. Review page changes before retrying an interrupted run.
+
+**Publish version** creates a fixed version. **Create workflow task** chooses
+that version, its inputs, environments, schedule and concurrency. Later edits
+or removal of a library version do not change an already saved task. Complete
+manual backups include the workflow library, credentials and task definitions;
+restored tasks start paused. Screenshots and detailed records can be cleared
+without removing the task summary.
 
 ## 3. Proxies
 

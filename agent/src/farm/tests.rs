@@ -6,6 +6,7 @@ fn spec() -> Spec {
     Spec {
         request_id: None,
         action: Action::Warm,
+        workflow: None,
         once_at_ms: None,
         close_after: true,
         name: "t".into(),

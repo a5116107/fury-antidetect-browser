@@ -119,7 +119,7 @@ pub fn normalise(url: &str) -> anyhow::Result<String> {
     Ok(full)
 }
 
-struct Page {
+pub(crate) struct Page {
     cdp: Cdp,
     session: String,
     target: String,
@@ -128,7 +128,7 @@ struct Page {
 impl Page {
     /// The tab the person is looking at: the first page target, which is the
     /// one Chrome lists as most recently active.
-    async fn attach(ws: &str) -> anyhow::Result<Self> {
+    pub(crate) async fn attach(ws: &str) -> anyhow::Result<Self> {
         let mut cdp = Cdp::connect(ws).await?;
         let targets = timed(&mut cdp, None, "Target.getTargets", json!({})).await?;
         let target = targets
@@ -162,7 +162,7 @@ impl Page {
         Ok(Self { cdp, session, target })
     }
 
-    async fn detach(mut self) {
+    pub(crate) async fn detach(mut self) {
         let _ = timed(
             &mut self.cdp,
             None,
@@ -172,13 +172,13 @@ impl Page {
         .await;
     }
 
-    async fn call(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
+    pub(crate) async fn call(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
         timed(&mut self.cdp, Some(&self.session), method, params).await
     }
 
     /// A script's value, run in a world of its own. A fresh world per call:
     /// one made earlier dies with the document it was made for.
-    async fn eval(&mut self, expression: &str) -> anyhow::Result<Value> {
+    pub(crate) async fn eval(&mut self, expression: &str) -> anyhow::Result<Value> {
         let tree = self.call("Page.getFrameTree", json!({})).await?;
         let frame = tree
             .pointer("/frameTree/frame/id")
@@ -223,7 +223,7 @@ impl Page {
             .unwrap_or_else(|_| json!({}))
     }
 
-    async fn navigate(&mut self, url: &str) -> anyhow::Result<Value> {
+    pub(crate) async fn navigate(&mut self, url: &str) -> anyhow::Result<Value> {
         let url = normalise(url)?;
         let r = self.call("Page.navigate", json!({ "url": url })).await?;
         if let Some(e) = r.get("errorText").and_then(Value::as_str) {
@@ -297,7 +297,7 @@ impl Page {
         }
     }
 
-    async fn click_at(&mut self, x: f64, y: f64) -> anyhow::Result<()> {
+    pub(crate) async fn click_at(&mut self, x: f64, y: f64) -> anyhow::Result<()> {
         self.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y }))
             .await?;
         for kind in ["mousePressed", "mouseReleased"] {
@@ -319,7 +319,7 @@ impl Page {
         Ok(self.where_am_i().await)
     }
 
-    async fn type_text(&mut self, target: Option<usize>, text: &str, submit: bool) -> anyhow::Result<Value> {
+    pub(crate) async fn type_text(&mut self, target: Option<usize>, text: &str, submit: bool) -> anyhow::Result<Value> {
         if let Some(n) = target {
             let (x, y) = self.locate(n).await?;
             self.click_at(x, y).await?;
@@ -344,7 +344,7 @@ impl Page {
         Ok(self.where_am_i().await)
     }
 
-    async fn screenshot(&mut self) -> anyhow::Result<Value> {
+    pub(crate) async fn screenshot(&mut self) -> anyhow::Result<Value> {
         // Bringing the tab forward first: a background tab paints nothing.
         // In a background start this switches the tab and nothing more: patch
         // 0305 keeps the window itself where it is (BrowserView::Activate).

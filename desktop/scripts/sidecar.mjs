@@ -64,11 +64,12 @@ const exe = triple.includes('windows') ? '.exe' : ''
 
 console.log('==> cargo build --release -p fury-agent')
 run('cargo', ['build', '--release', '-p', 'fury-agent'], { stdio: 'inherit' })
+const targetDirectory = JSON.parse(run('cargo', ['metadata', '--no-deps', '--format-version', '1'])).target_directory
 
 const binaries = join(repo, 'desktop', 'src-tauri', 'binaries')
 mkdirSync(binaries, { recursive: true })
 copyFileSync(
-  join(repo, 'target', 'release', `fury-agent${exe}`),
+  join(targetDirectory, 'release', `fury-agent${exe}`),
   join(binaries, `fury-agent-${triple}${exe}`),
 )
 console.log(`==> sidecar: fury-agent-${triple}${exe}`)

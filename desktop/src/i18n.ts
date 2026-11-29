@@ -1,6 +1,7 @@
 import {coresEnglish,coresChinese} from "./locales/cores";
 import {backupEnglish,backupChinese} from "./locales/backup";
 import {tasksEnglish,tasksChinese} from "./locales/tasks";
+import {workflowsEnglish,workflowsChinese} from "./locales/workflows";
 import { healthEnglish, healthChinese } from "./locales/health";
 import { proxyImportEnglish, proxyImportChinese } from "./locales/proxy-import";
 import { frontProxyEnglish, frontProxyChinese } from "./locales/front-proxy";
@@ -71,6 +72,7 @@ const en = {
   ...healthEnglish,
   ...coresEnglish,
   ...tasksEnglish,
+  ...workflowsEnglish,
   ...proxyPoolsEnglish,
   ...mirrorEnglish,
   ...proxyImportEnglish,
@@ -1500,6 +1502,7 @@ const ru: Record<Key, string> = {
   ...healthEnglish,
   ...coresEnglish,
   ...tasksEnglish,
+  ...workflowsEnglish,
   ...mirrorEnglish,
   ...frontProxyEnglish,
   ...proxyImportEnglish,
@@ -2965,6 +2968,7 @@ const zh: Record<Key, string> = {
   ...healthChinese,
   ...coresChinese,
   ...tasksChinese,
+  ...workflowsChinese,
   ...frontProxyChinese,
   ...mirrorChinese,
   ...proxyImportChinese,

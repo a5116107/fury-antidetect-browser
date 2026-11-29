@@ -388,6 +388,32 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
+    #[tokio::test]
+    async fn readiness_probes_that_close_immediately_do_not_stop_the_listener() {
+        let ep=super::endpoint(&format!("probe-{}",std::process::id()));
+        let mut listener=Listener::bind(&ep).unwrap();
+        let server=tokio::spawn(async move {
+            loop {
+                let stream=listener.accept().await.expect("A closed readiness probe leaves the listener serving");
+                tokio::spawn(async move {
+                    let mut reader=BufReader::new(stream);let mut line=String::new();
+                    if reader.read_line(&mut line).await.unwrap_or(0)>0 {
+                        let _=reader.get_mut().write_all(b"ready\n").await;
+                    }
+                });
+            }
+        });
+        let outcome=tokio::time::timeout(std::time::Duration::from_secs(12),async {
+            for _ in 0..64 {drop(Stream::connect(&ep).await.unwrap());}
+            let mut stream=Stream::connect(&ep).await.unwrap();stream.write_all(b"status\n").await.unwrap();
+            let mut line=String::new();BufReader::new(stream).read_line(&mut line).await.unwrap();
+            assert_eq!(line,"ready\n");
+        }).await;
+        server.abort();let stopped=server.await;
+        assert!(stopped.as_ref().err().is_some_and(|e|e.is_cancelled()),"The listener task must still be running: {stopped:?}");
+        assert!(outcome.is_ok(),"A real request after readiness probes is served within its bound");
+    }
+
     /// The whole point of the abstraction: the same test passes on both
     /// platforms, so the Windows transport is exercised by the suite the moment
     /// it runs on Windows rather than by a separate script somebody remembers
