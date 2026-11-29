@@ -9,7 +9,10 @@
 //! runs, each holding a file called `Cookies`. Harmless, and unsettling to
 //! find. So every test directory is owned by a value, and the value cleans up.
 
-pub struct TempDir(std::path::PathBuf);
+pub struct TempDir {
+    path: std::path::PathBuf,
+    keep: bool,
+}
 
 impl TempDir {
     /// A fresh directory tagged with what it is for, so a run interrupted
@@ -23,26 +26,32 @@ impl TempDir {
     /// Own only a directory created by this call, never pre-existing data.
     pub fn create(path: std::path::PathBuf) -> std::io::Result<Self> {
         std::fs::create_dir(&path)?;
-        Ok(Self(path))
+        Ok(Self { path, keep: false })
+    }
+
+    /// Retain this newly owned directory after its durable consumer commits.
+    pub fn keep(mut self) {
+        self.keep = true;
     }
 }
 
 impl std::ops::Deref for TempDir {
     type Target = std::path::Path;
     fn deref(&self) -> &std::path::Path {
-        &self.0
+        &self.path
     }
 }
 
 impl Drop for TempDir {
     fn drop(&mut self) {
+        if self.keep { return; }
         // A failing test should not also fail to clean up, and a cleanup that
         // panics would hide the assertion that actually failed.
         // SQLite closes its worker-owned Windows handle just after the pool's
         // close notification. A single remove can lose that short race and
         // leave an otherwise completed test database behind.
         for attempt in 0..80 {
-            match std::fs::remove_dir_all(&self.0) {
+            match std::fs::remove_dir_all(&self.path) {
                 Ok(()) => return,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
                 Err(e)
@@ -55,7 +64,7 @@ impl Drop for TempDir {
                 Err(e) => {
                     eprintln!(
                         "Task-owned scratch retained after bounded cleanup: {} ({})",
-                        self.0.display(),
+                        self.path.display(),
                         e.kind()
                     );
                     return;
@@ -67,6 +76,16 @@ impl Drop for TempDir {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn committed_data_is_kept_but_uncommitted_data_is_reclaimed() {
+        let root = super::TempDir::new("import-lifecycle");
+        let committed = root.join("committed");
+        let pending = root.join("pending");
+        super::TempDir::create(committed.clone()).unwrap().keep();
+        drop(super::TempDir::create(pending.clone()).unwrap());
+        assert!(committed.is_dir());
+        assert!(!pending.exists());
+    }
     #[test]
     fn a_preexisting_directory_is_not_owned_or_removed() {
         let root = super::TempDir::new("cleanup-ownership");
@@ -80,7 +99,7 @@ mod tests {
     #[test]
     fn task_scratch_is_reclaimed_after_a_brief_windows_handle_release() {
         let temp = super::TempDir::new("cleanup-lifecycle");
-        let path = temp.0.clone();
+        let path = temp.path.clone();
         let file = std::fs::File::create(path.join("fixture.db")).unwrap();
         let release = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(40));
@@ -99,7 +118,7 @@ mod tests {
     fn native_exclusive_handle_is_released_before_owned_scratch_cleanup_finishes() {
         use std::os::windows::fs::OpenOptionsExt;
         let temp = super::TempDir::new("cleanup-lifecycle");
-        let path = temp.0.clone();
+        let path = temp.path.clone();
         let file = std::fs::OpenOptions::new()
             .create_new(true)
             .write(true)

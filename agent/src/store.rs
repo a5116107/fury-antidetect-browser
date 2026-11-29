@@ -680,13 +680,18 @@ impl Store {
     }
 
     pub async fn create_project(&self, name: &str, notes: &str) -> anyhow::Result<String> {
+        let mut connection = self.pool.acquire().await?;
+        Self::create_project_in(name, notes, &mut connection).await
+    }
+
+    async fn create_project_in(name: &str, notes: &str, connection: &mut sqlx::SqliteConnection) -> anyhow::Result<String> {
         let id = new_id();
         sqlx::query("INSERT INTO projects (id, name, notes, created_at) VALUES (?, ?, ?, ?)")
             .bind(&id)
             .bind(name)
             .bind(notes)
             .bind(now())
-            .execute(&self.pool)
+            .execute(&mut *connection)
             .await?;
         Ok(id)
     }
@@ -1010,6 +1015,11 @@ impl Store {
     }
 
     pub async fn upsert_proxy(&self, p: &Proxy) -> anyhow::Result<String> {
+        let mut connection = self.pool.acquire().await?;
+        self.upsert_proxy_in(p, &mut connection).await
+    }
+
+    async fn upsert_proxy_in(&self, p: &Proxy, connection: &mut sqlx::SqliteConnection) -> anyhow::Result<String> {
         let id = if p.id.is_empty() { new_id() } else { p.id.clone() };
         // A secret this machine cannot open right now was shown to the form as
         // blank, and the form sends the blank back. Writing it would turn "the
@@ -1021,7 +1031,7 @@ impl Store {
         } else {
             sqlx::query_as("SELECT password, rotate_url FROM proxies WHERE id = ?")
                 .bind(&id)
-                .fetch_optional(&self.pool)
+                .fetch_optional(&mut *connection)
                 .await?
         };
         let (old_password, old_rotate) = stored.unwrap_or((None, None));
@@ -1060,7 +1070,7 @@ impl Store {
         .bind(rotate_url)
         .bind(&p.checker_url)
         .bind(now())
-        .execute(&self.pool)
+        .execute(&mut *connection)
         .await?;
         Ok(id)
     }
@@ -1974,6 +1984,13 @@ impl Store {
     }
 
     pub async fn upsert_profile(&self, p: &Profile) -> anyhow::Result<String> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let id = self.upsert_profile_in(p, &mut tx).await?;
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    async fn upsert_profile_in(&self, p: &Profile, connection: &mut sqlx::SqliteConnection) -> anyhow::Result<String> {
         let id = if p.id.is_empty() { new_id() } else { p.id.clone() };
         let seed = if p.fp_seed == 0 { random_seed() } else { p.fp_seed };
         let proxy_id = p
@@ -1985,12 +2002,11 @@ impl Store {
             p.proxy_pool_id.is_none() || proxy_id.is_none(),
             "pool.manualProxyBound"
         );
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let old_pool: Option<String> = sqlx::query_scalar(
             "SELECT pool_id FROM profile_proxy_pools WHERE profile_id=?",
         )
         .bind(&id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *connection)
         .await?;
         if old_pool.as_deref() != p.proxy_pool_id.as_deref() {
             let active: i64 = sqlx::query_scalar(
@@ -1998,7 +2014,7 @@ impl Store {
                  AND state IN ('reserved','active','recovery_required')",
             )
             .bind(&id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *connection)
             .await?;
             anyhow::ensure!(active == 0, "pool.leaseActive");
         }
@@ -2007,7 +2023,7 @@ impl Store {
                 "SELECT count(*) FROM proxy_pools WHERE id=? AND deleted_at IS NULL",
             )
             .bind(pool_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *connection)
             .await?;
             anyhow::ensure!(exists == 1, "pool.missing");
         }
@@ -2042,7 +2058,7 @@ impl Store {
         .bind(p.status.trim())
         .bind(p.allow_no_proxy)
         .bind(serde_json::to_string(&p.overrides)?)
-        .execute(&mut *tx)
+        .execute(&mut *connection)
         .await?;
         if let Some(pool_id) = p.proxy_pool_id.as_deref() {
             sqlx::query(
@@ -2052,16 +2068,34 @@ impl Store {
             .bind(&id)
             .bind(pool_id)
             .bind(now())
-            .execute(&mut *tx)
+            .execute(&mut *connection)
             .await?;
         } else {
             sqlx::query("DELETE FROM profile_proxy_pools WHERE profile_id=?")
                 .bind(&id)
-                .execute(&mut *tx)
+                .execute(&mut *connection)
                 .await?;
         }
-        tx.commit().await?;
         Ok(id)
+    }
+
+    /// Publish one fully staged local restore. Reuse the ordinary write rules,
+    /// but make project/proxy/profile creation a single database transaction.
+    pub async fn import_project(&self, name: &str, proxies: &[Proxy], profiles: &[Profile]) -> anyhow::Result<String> {
+        anyhow::ensure!(proxies.iter().all(|proxy| proxy.password.is_none() && proxy.rotate_url.is_none()) || self.vault.available(),
+            "Unlock the local vault before restoring proxy credentials");
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let project_id = Self::create_project_in(name, "", &mut tx).await?;
+        for proxy in proxies {
+            self.upsert_proxy_in(proxy, &mut tx).await?;
+        }
+        for profile in profiles {
+            let mut fresh = profile.clone();
+            fresh.project_id = Some(project_id.clone());
+            self.upsert_profile_in(&fresh, &mut tx).await?;
+        }
+        tx.commit().await?;
+        Ok(project_id)
     }
 
     /// A new fingerprint seed for an existing profile. Separate from `upsert`

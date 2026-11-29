@@ -326,8 +326,10 @@ application without deleting the data or keyring. Linux acceptance covers Ubuntu
 
 ## Where things are kept
 
-Everything Fury owns is under one directory, so "back it up" and "remove it" are
-each one operation:
+The agent keeps its main local files under one directory. The OS keyring and
+desktop preferences are separate: copying this directory alone is not a portable
+backup of encrypted proxy credentials or browser cookies. Preserve the keyring
+for same-machine recovery; project transfer has its own explicit passphrase:
 
 ```
 ~/Library/Application Support/Fury/

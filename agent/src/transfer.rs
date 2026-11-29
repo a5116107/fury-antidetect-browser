@@ -178,11 +178,13 @@ pub async fn import_project(
     let mut archive = tar::Archive::new(tar_bytes.as_slice());
     let mut manifest: Option<Manifest> = None;
     let mut data: Vec<(String, PathBuf, Vec<u8>)> = Vec::new();
+    let mut files = std::collections::HashSet::new();
 
     for entry in archive.entries()? {
         let mut entry = entry?;
         let path = entry.path()?.to_path_buf();
         if path == Path::new("manifest.json") {
+            anyhow::ensure!(manifest.is_none() && entry.header().entry_type().is_file(), "the export contains a duplicate or invalid manifest");
             let mut buf = Vec::new();
             entry.read_to_end(&mut buf)?;
             manifest = Some(serde_json::from_slice(&buf)?);
@@ -194,10 +196,13 @@ pub async fn import_project(
             // Refuse anything that would climb out of the profile directory. A
             // crafted archive with ../.. in a path is the classic way to write
             // outside the destination.
-            if inner.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+            if inner.components().any(|c| !matches!(c, std::path::Component::Normal(_)))
+                || inner.to_string_lossy().contains([':', '\\']) {
                 anyhow::bail!("the archive contains a path that escapes its directory");
             }
+            anyhow::ensure!(entry.header().entry_type().is_file() || entry.header().entry_type().is_dir(), "the export contains a link or unsupported browser-data entry");
             if entry.header().entry_type().is_file() {
+                anyhow::ensure!(!inner.as_os_str().is_empty() && files.insert((id.clone(), inner.clone())), "the export contains duplicate or empty browser-data paths");
                 let mut buf = Vec::new();
                 entry.read_to_end(&mut buf)?;
                 data.push((id, inner, buf));
@@ -206,6 +211,7 @@ pub async fn import_project(
     }
 
     let manifest = manifest.ok_or_else(|| anyhow::anyhow!("the archive has no manifest"))?;
+    anyhow::ensure!(manifest.with_data || data.is_empty(), "the export contains browser data excluded by its manifest");
     // Marked, because an import lands beside the project it came from as often
     // as not — and two identical names in a sidebar is a question the operator
     // has to answer by clicking.
@@ -215,46 +221,63 @@ pub async fn import_project(
     } else {
         manifest.project_name.clone()
     };
-    let project_id = store.create_project(&name, "").await?;
-
     // Proxies first: a profile references one, so it has to exist. Ids are
     // remapped, because the receiving machine may already have a proxy under
     // the same id from an earlier import of the same file.
     let mut proxy_ids = std::collections::HashMap::new();
+    let mut proxies = Vec::new();
     for proxy in &manifest.proxies {
         let mut fresh = proxy.clone();
-        fresh.id = String::new();
-        let new_id = store.upsert_proxy(&fresh).await?;
-        proxy_ids.insert(proxy.id.clone(), new_id);
+        fresh.id = uuid::Uuid::now_v7().to_string();
+        anyhow::ensure!(proxy_ids.insert(proxy.id.clone(), fresh.id.clone()).is_none(), "the export contains duplicate proxy identities");
+        proxies.push(fresh);
     }
 
     let mut ids = std::collections::HashMap::new();
+    let mut profiles = Vec::new();
     for profile in &manifest.profiles {
         let mut fresh = profile.clone();
-        fresh.id = String::new();
-        fresh.project_id = Some(project_id.clone());
+        fresh.id = uuid::Uuid::now_v7().to_string();
+        fresh.project_id = None;
         fresh.proxy = profile.proxy.as_ref().and_then(|x| {
             proxy_ids.get(&x.id).map(|id| Proxy {
                 id: id.clone(),
                 ..x.clone()
             })
         });
+        fresh.proxy_id = profile.proxy_id.as_deref()
+            .or_else(|| profile.proxy.as_ref().map(|proxy| proxy.id.as_str()))
+            .map(|id| proxy_ids.get(id).cloned().ok_or_else(|| anyhow::anyhow!("the export references a missing proxy")))
+            .transpose()?;
         // The seed rides along deliberately: a profile that comes back with a
         // different fingerprint is a different machine, and the account it
         // holds would notice.
-        let new_id = store.upsert_profile(&fresh).await?;
-        ids.insert(profile.id.clone(), new_id);
+        anyhow::ensure!(ids.insert(profile.id.clone(), fresh.id.clone()).is_none(), "the export contains duplicate profile identities");
+        profiles.push(fresh);
     }
 
+    // Write only newly created, owned directories before publishing any rows.
+    // Errors, cancellation or a failed database transaction drop these guards;
+    // existing profiles and user files never enter this cleanup ownership.
+    let mut staged = std::collections::HashMap::new();
     for (old_id, inner, bytes) in data {
-        let Some(new_id) = ids.get(&old_id) else { continue };
-        let target = profile_dir(new_id).join(&inner);
+        let new_id = ids.get(&old_id).ok_or_else(|| anyhow::anyhow!("the export contains data for an unknown profile"))?;
+        if !staged.contains_key(new_id) {
+            let path = profile_dir(new_id);
+            if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
+            let owned = crate::tmp::TempDir::create(path)?;
+            fury_platform::perms::owner_only_dir(&owned)?;
+            staged.insert(new_id.clone(), owned);
+        }
+        let target = staged[new_id].join(&inner);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(&target, &bytes)?;
     }
 
+    let project_id = store.import_project(&name, &proxies, &profiles).await?;
+    for owned in staged.into_values() { owned.keep(); }
     Ok((project_id, manifest.profiles.len()))
 }
 
@@ -327,9 +350,10 @@ mod tests {
 
     /// The directory comes back as a guard, not a path: every test here already
     /// holds it for the whole body, and now holding it is what cleans it up.
-    async fn store() -> (Store, crate::tmp::TempDir) {
+    async fn store() -> (crate::tmp::TempDir, Store) {
         let dir = crate::tmp::TempDir::new("x");
-        (Store::open_for_tests(&dir.join("t.db")).await.unwrap(), dir)
+        let store = Store::open_for_tests(&dir.join("t.db")).await.unwrap();
+        (dir, store)
     }
 
     fn profile(project: &str, name: &str) -> Profile {
@@ -360,7 +384,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_project_survives_a_round_trip_with_its_fingerprints() {
-        let (s, dir) = store().await;
+        let (dir, s) = store().await;
         let project = s.default_project().await.unwrap();
         let proxy_id = s
             .upsert_proxy(&Proxy {
@@ -429,12 +453,104 @@ mod tests {
         // The proxy came with it, credentials included, under a new id.
         let px = r.proxy.as_ref().expect("proxy did not survive");
         assert_eq!(px.host, "exit.example");
-        assert_ne!(px.id, "", "proxy id was not remapped");
+        assert_ne!(px.id, p.proxy.as_ref().unwrap().id, "Imported profiles must bind the remapped proxy, not the source record");
+        assert_eq!(r.proxy_id.as_deref(), Some(px.id.as_str()));
         // And the browser data.
         assert_eq!(
             std::fs::read(profile_dir(&r.id).join("Cookies")).unwrap(),
             b"warm"
         );
+        s.close_for_tests().await;
+    }
+
+    #[tokio::test]
+    async fn failed_browser_data_write_leaves_no_partial_project_or_profiles() {
+        let (source_root, source) = store().await;
+        let project = source.default_project().await.unwrap();
+        let id = source.upsert_profile(&profile(&project, "Restore fixture")).await.unwrap();
+        let source_dirs = |id: &str| source_root.join("profiles").join(id);
+        std::fs::create_dir_all(source_dirs(&id)).unwrap();
+        std::fs::write(source_dirs(&id).join("Cookies"), b"ORIGINAL_BROWSER_DATA").unwrap();
+        let archive = source_root.join("snapshot.fury");
+        export_project(&source, &project, &archive, "correct horse battery", true, source_dirs).await.unwrap();
+        let (destination_root, destination) = store().await;
+        let blocked = destination_root.join("not-a-directory");
+        std::fs::write(&blocked, b"PRESERVED_USER_FILE").unwrap();
+        let result = import_project(&destination, &archive, "correct horse battery", |id| blocked.join(id)).await;
+        assert!(result.is_err(), "The real browser-data write must fail");
+        assert!(destination.projects().await.unwrap().is_empty(), "Failed restore left a ghost project");
+        assert!(destination.profiles(None).await.unwrap().is_empty(), "Failed restore left a partial profile");
+        assert_eq!(std::fs::read(&blocked).unwrap(), b"PRESERVED_USER_FILE");
+        destination.close_for_tests().await;
+        source.close_for_tests().await;
+    }
+
+    #[tokio::test]
+    async fn a_late_database_failure_rolls_back_the_project_and_staged_browser_data() {
+        use sqlx::Connection;
+        let (source_root, source) = store().await;
+        let project = source.default_project().await.unwrap();
+        let id = source.upsert_profile(&profile(&project, "Restore fixture")).await.unwrap();
+        let source_dirs = |id: &str| source_root.join("profiles").join(id);
+        std::fs::create_dir_all(source_dirs(&id)).unwrap();
+        std::fs::write(source_dirs(&id).join("Cookies"), b"ORIGINAL_BROWSER_DATA").unwrap();
+        let archive = source_root.join("snapshot.fury");
+        export_project(&source, &project, &archive, "correct horse battery", true, source_dirs).await.unwrap();
+        let (destination_root, destination) = store().await;
+        let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(destination_root.join("t.db"))).await.unwrap();
+        sqlx::query("CREATE TRIGGER fail_import BEFORE INSERT ON profiles BEGIN SELECT RAISE(ABORT, 'owned restore failure'); END").execute(&mut connection).await.unwrap();
+        connection.close().await.unwrap();
+        let data = destination_root.join("profiles");
+        let result = import_project(&destination, &archive, "correct horse battery", |id| data.join(id)).await;
+        assert!(result.is_err(), "The actual database trigger rejects the profile write");
+        assert!(destination.projects().await.unwrap().is_empty(), "A failed database commit left a ghost project");
+        assert!(destination.profiles(None).await.unwrap().is_empty());
+        assert!(!data.exists() || std::fs::read_dir(&data).unwrap().next().is_none(), "Staged browser data survived a failed database commit");
+        assert_eq!(std::fs::read(source_dirs(&id).join("Cookies")).unwrap(), b"ORIGINAL_BROWSER_DATA");
+        destination.close_for_tests().await;
+        source.close_for_tests().await;
+    }
+
+    #[tokio::test]
+    async fn ambiguous_paths_and_links_are_rejected_before_any_restore_write() {
+        let (root, destination) = store().await;
+        let mut profile = profile("source", "Archive fixture");
+        profile.id = "source-profile".into();
+        let manifest = serde_json::to_vec(&Manifest {
+            project_name: "Archive fixture".into(), exported_at: now(),
+            profiles: vec![profile], proxies: vec![], with_data: true,
+        }).unwrap();
+        for case in ["manifest", "file", "link", "windows-path"] {
+            let mut archive = tar::Builder::new(Vec::new());
+            append_bytes(&mut archive, "manifest.json", &manifest).unwrap();
+            match case {
+                "manifest" => append_bytes(&mut archive, "manifest.json", &manifest).unwrap(),
+                "file" => {
+                    append_bytes(&mut archive, "data/source-profile/Cookies", b"FIRST").unwrap();
+                    append_bytes(&mut archive, "data/source-profile/Cookies", b"SECOND").unwrap();
+                }
+                "link" => {
+                    let mut header = tar::Header::new_gnu();
+                    header.set_entry_type(tar::EntryType::Symlink);
+                    header.set_size(0); header.set_mode(0o600);
+                    header.set_link_name("../../outside").unwrap(); header.set_cksum();
+                    archive.append_data(&mut header, "data/source-profile/link", std::io::empty()).unwrap();
+                }
+                _ => append_bytes(&mut archive, "data/source-profile/C:outside", b"NOT_RESTORED").unwrap(),
+            }
+            let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            gz.write_all(&archive.into_inner().unwrap()).unwrap();
+            let salt = [31; SALT_LEN]; let nonce = [17; NONCE_LEN];
+            let key = derive_key("fixture legacy passphrase", &salt, Version::V1).unwrap();
+            let sealed = XChaCha20Poly1305::new((&key).into()).encrypt(XNonce::from_slice(&nonce), gz.finish().unwrap().as_slice()).unwrap();
+            let raw = [MAGIC_V1.as_slice(), &salt, &nonce, sealed.as_slice()].concat();
+            let file = root.join(format!("{case}.fury")); std::fs::write(&file, raw).unwrap();
+            let data = root.join("profiles");
+            assert!(import_project(&destination, &file, "fixture legacy passphrase", |id| data.join(id)).await.is_err(), "{case}");
+            assert!(destination.projects().await.unwrap().is_empty(), "{case} wrote a project");
+            assert!(!data.exists(), "{case} wrote browser data before validation");
+        }
+        destination.close_for_tests().await;
     }
 
     #[test]
@@ -451,7 +567,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_wrong_passphrase_does_not_open_it() {
-        let (s, dir) = store().await;
+        let (dir, s) = store().await;
         let project = s.default_project().await.unwrap();
         s.upsert_profile(&profile(&project, "a")).await.unwrap();
         let out = dir.join("x.fury");
@@ -464,11 +580,12 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("passphrase"), "{err}");
+        s.close_for_tests().await;
     }
 
     #[tokio::test]
     async fn a_tampered_file_fails_to_open_rather_than_importing_something_else() {
-        let (s, dir) = store().await;
+        let (dir, s) = store().await;
         let project = s.default_project().await.unwrap();
         s.upsert_profile(&profile(&project, "a")).await.unwrap();
         let out = dir.join("x.fury");
@@ -485,21 +602,23 @@ mod tests {
         std::fs::write(&out, &raw).unwrap();
 
         assert!(import_project(&s, &out, "a good passphrase", nowhere).await.is_err());
+        s.close_for_tests().await;
     }
 
     #[tokio::test]
     async fn a_short_passphrase_is_refused_before_anything_is_written() {
-        let (s, dir) = store().await;
+        let (dir, s) = store().await;
         let project = s.default_project().await.unwrap();
         let out = dir.join("short.fury");
         let nowhere = |_: &str| dir.join("nope");
         assert!(export_project(&s, &project, &out, "abc", false, nowhere).await.is_err());
         assert!(!out.exists(), "a refused export still wrote a file");
+        s.close_for_tests().await;
     }
 
     #[tokio::test]
     async fn a_foreign_file_is_named_as_such() {
-        let (s, dir) = store().await;
+        let (dir, s) = store().await;
         let out = dir.join("notours.fury");
         std::fs::write(&out, b"PK\x03\x04 this is a zip").unwrap();
         let err = import_project(&s, &out, "whatever", |_| dir.join("nope"))
@@ -507,5 +626,6 @@ mod tests {
             .unwrap_err();
         // Not "wrong passphrase" — that is the error people spend an hour on.
         assert!(err.to_string().contains("not a Fury export"), "{err}");
+        s.close_for_tests().await;
     }
 }

@@ -2821,6 +2821,9 @@ impl Agent {
             }
 
             "projects.export" => {
+                // Hold the existing route/lifecycle boundary until the
+                // snapshot is sealed; a launch must not race the idle check.
+                let _snapshot = self.route_lock.write().await;
                 let id = str_param(&params, "id")?;
                 let dest = std::path::PathBuf::from(str_param(&params, "path")?);
                 let passphrase = str_param(&params, "passphrase")?;
@@ -2852,6 +2855,7 @@ impl Agent {
             }
 
             "projects.import" => {
+                let _restore = self.route_lock.write().await;
                 let src = std::path::PathBuf::from(str_param(&params, "path")?);
                 let passphrase = str_param(&params, "passphrase")?;
                 let (project_id, count) = crate::transfer::import_project(

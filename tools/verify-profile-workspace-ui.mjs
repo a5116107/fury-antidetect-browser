@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
-const [endpoint,mode]=process.argv.slice(2);const browser=await chromium.connectOverCDP(endpoint);const page=browser.contexts()[0].pages()[0];
+const [endpoint,mode,archive]=process.argv.slice(2);const browser=await chromium.connectOverCDP(endpoint);const page=browser.contexts()[0].pages()[0];
 const errors=[],failed=[],reloadAborts=[];let reloading=false;
 page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
 page.on('requestfailed',r=>{const error=r.failure()?.errorText;if(reloading&&error==='net::ERR_ABORTED')reloadAborts.push(error);else failed.push(error)});
@@ -17,7 +17,25 @@ const settings=async(theme)=>{await button('设置').click();if(theme)await butt
 const native=()=>page.evaluate(()=>!!window.__TAURI_INTERNALS__);
 try {
   await page.waitForLoadState('domcontentloaded');assert.equal(await native(),true);
-  if(mode==='main') {
+  if(mode==='transfer') {
+    await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
+    await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
+    await page.locator('.sidebar').getByRole('button',{name:/^Restore fixture/}).click();
+    const action=async name=>{await button('设置').click();await page.getByRole('tab',{name:'数据',exact:true}).click();await button(name).click()};
+    const prompt=async value=>{await page.locator('.askScrim input').fill(value);await page.locator('#ask-confirm').click()};
+    const passphrase='fixture restore password';
+    await action('导出项目…');await prompt(archive);
+    assert.equal(await page.locator('.askScrim input').getAttribute('type'),'password','Export passphrase is masked');
+    await prompt(passphrase);await page.getByText(/已导出/).waitFor({timeout:45000});
+    await action('导入项目…');await prompt(archive);
+    assert.equal(await page.locator('.askScrim input').getAttribute('type'),'password','Import passphrase is masked');
+    await prompt('wrong fixture password');await page.locator('.notice').filter({hasText:/passphrase|密码|口令/}).first().waitFor({timeout:45000});
+    assert.equal(await page.locator('.sidebar').getByRole('button',{name:/^Restore fixture/}).count(),1,'Bad password leaves no partial project');
+    await action('导入项目…');await prompt(archive);await prompt(passphrase);
+    await wait(async()=>await page.locator('.sidebar').getByRole('button',{name:/^Restore fixture/}).count()===2,'Successful retry publishes one restored project',45000);
+    await page.screenshot({path:resolve('dist-win/backup-restore-native.png')});
+    console.log('PROJECT_RESTORE_UI: PASS (existing Settings/Data controls, masked passphrases, wrong-password error/no ghost project, successful ordinary retry, native UI/console errors=0)');
+  } else if(mode==='main') {
     await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
     await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
     await page.getByRole('navigation').getByRole('button',{name:'环境',exact:true}).click();

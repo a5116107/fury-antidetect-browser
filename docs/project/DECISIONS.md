@@ -889,3 +889,64 @@ Remove-Item request was rejected by host policy before execution. Nothing was
 removed, moved or retried through another tool; subsequent builds explicitly
 retain this directory. Release owner: host/operator enabling the original native
 cleanup. Installed app/user data/core cache/0.7.2 rollback installers are distinct.
+
+
+## 2026-11-29 — PM14 project restore failure evidence and scratch release boundary
+
+The existing project import failed three discriminating tests: restored profiles
+kept proxy_id pointing at the original record, a browser-data filesystem failure
+left a ghost project, and an actual SQLite abort trigger left partial metadata.
+The repair reuses ordinary Store write helpers under one transaction, allocates
+fresh IDs before writes, stages only newly owned profile directories and retains
+them only after database commit. No second importer, new encryption scheme or
+third-party backup service was adopted. Public encrypted-backup project discovery
+(AIGC Radar/aigcnews.cn, borgbase/vykar GPL-3.0) did not establish a need to replace
+the already accepted transfer/store/vault architecture; no dependency was added.
+This fixes project-restore failure handling, not full-machine/scheduled backup or
+independent-machine browser-cookie key migration.
+
+The first Windows transfer regression runs also exposed test lifecycle drift:
+dropping Store merely signals its SQLite worker; the directory guard can run while
+its handle is still open. Reversing variable drop order alone did not release it.
+The producer tests now explicitly await the existing close_for_tests before the
+owned directory exits. A successful assertion is not treated as scratch cleanup.
+Retained paths from the earlier completed runs are recorded below; the validated
+native Remove-Item request for the first9 was rejected by host policy. None are
+moved or retried through another deletion route; host/operator releases the
+original native cleanup. These are fixture data, not installed/browser user data:
+- `%TEMP%/fury-x-01a225f3-3754-7490-9db6-167c0bfc3f16`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f3-4064-7c60-9999-a6daaf9f4bc0`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f3-5d8b-7680-9e82-a59dcc9a3ff8`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f3-8a2f-7161-af7d-ed30a42f4c75`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f3-c7b2-7063-8332-bf651d9dc6e4`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f3-d0c8-7161-85ce-04046749b385`: 2 files/139779 bytes.
+- `%TEMP%/fury-x-01a225f4-0871-7620-8aed-0de3029bd55d`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f4-25a3-74a3-b050-66b4e3d576d9`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f4-52ca-7ae3-99a1-d0a4ce340c62`: 4 files/367011 bytes.
+- `%TEMP%/fury-x-01a225f7-3c64-7472-91ee-46426d363ca2`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f7-5cd7-71b2-9f4b-a03248074397`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f7-7e21-74c1-a24f-663c11d7f546`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f7-b345-7573-b810-dd0faf867fe4`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f7-bc2a-7410-ab90-d5551ec84404`: 2 files/139778 bytes.
+- `%TEMP%/fury-x-01a225f8-1513-75c1-8d42-01f335a1a9c6`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225f8-3c5a-7e61-9c60-ced9080e3b3e`: 4 files/367012 bytes.
+- `%TEMP%/fury-x-01a225fe-4f36-73a0-a3ca-2604bc4c2b29`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225fe-5528-7ba1-ae68-d0a3cc2f1b34`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225fe-5888-7ec3-8426-dbd60e5708d2`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225fe-61cc-7853-ab57-8ce102f2bef9`: 2 files/139780 bytes.
+- `%TEMP%/fury-x-01a225fe-70e3-7fd1-9c9e-421dad4b8674`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225fe-8ada-7302-9034-d802979ab373`: 1 files/139264 bytes.
+- `%TEMP%/fury-x-01a225fe-961e-7093-8af6-c1f4592a1cd8`: 4 files/367012 bytes.
+Inventory total: 23 directories/35 files/3887860 logical bytes; no removal claimed.
+
+
+PM14 project-restore closeout evidence: final9 transfer tests and4 directory
+lifecycle tests pass; a measured before/after snapshot finds zero new completed
+transfer-fixture roots. Windows full401/2ignored, Linux405/2ignored and malformed
+archive test pass. The actual installed0.7.3 Windows export/wrong-pass/retry/
+independent database-ID/data/seed/encrypted-secret/restart journey passes; final
+Linux system-installed native UI opens twice and its full proxy fixture flow
+passes. NSIS reinstall exit0; installed agent hash matches the verified build;
+all11 original user table hashes remain unchanged. Normal user desktop30276 and
+adjacent Agent70116 are now running, version0.7.3, no active browser profile.
+No signed feed or complete portable-cookie/scheduled-backup claim was made.

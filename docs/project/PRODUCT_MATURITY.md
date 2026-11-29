@@ -871,8 +871,8 @@ PM11已按原合同完成**Ubuntu24.04 x86_64/WSLg**本地交付；没有扩称�
 实际内核安装/坏包保留/真实Cookie重开/保留前驱启动的既有证据继续有效。
 
 - 原生release Agent/GTK桌面0.7.3使用同一源码/Cargo.lock与已有缓存构建成功，
-  没有升级第三方依赖。`dist/linux/fury-0.7.3-linux-x64.deb`为55,248,284字节，
-  SHA-256 `37b909fa8973a70280b82a2fe4acfc180822f57f26e988baf479fce2afcf292c`。
+  没有升级第三方依赖。`dist/linux/fury-0.7.3-linux-x64.deb`为55,778,638字节，
+  SHA-256 `b309818bd6c2277eb9fdf36de717e46e51a1621ebb3c39b45c43e1edd7bf367d`。
   实际`dpkg --install`完成0.7.2→0.7.3，入口`/usr/lib/fury/fury-desktop`，
   自动启动相邻Agent，不需FURY_AGENT/Vite。系统库依赖和启动器图标随包声明。
 - `dist-win/linux-desktop-upgrade.log`退出0：保留真实0.7.2包，实际原生客户端按
@@ -926,3 +926,44 @@ PM13.1使用现有自托管服务、成员验证码/密钥封装、项目权限�
 
 PM13.2 SSO/隔离IdP仍开放：保留现有成员准入/私钥解锁/项目权限、2FA及会话
 撤销规则，SSO身份不自动产生管理员或跨组织授权。此切片不关闭原PM13总验收。
+
+
+## 27. PM14 项目恢复失败边界修复
+
+这次完成的是现有加密项目导入/导出的可靠性修复，不将其扩称整机备份、定期备份、
+跨机器Cookie密钥迁移或签名更新渠道。PM14总任务保持partial；这些原验收继续开放。
+
+三个实际回归先失败：导入profile.proxy_id仍引用源代理；浏览器数据写入错误后残留
+项目/代理；SQLite真实触发器在profile写入中止后残留半份元数据。现在保留同一导入
+入口/EX1兼容读取/EX2 Argon2id+XChaCha加密，原位复用Store普通写规则：
+
+- 预生成全新profile/proxy ID，同时重映射proxy_id与对象引用；原环境/代理不改动。
+- 浏览器数据只进入本次create成功的目录，先完整写入，再在同一个SQLite事务内
+  发布项目/代理/环境。文件错误/数据库中止回滚元数据和新目录，既存用户文件保护。
+- 恢复代理认证前要求本机钥匙链可用，不把凭据降级成明文。拒绝重复manifest/
+  profile/proxy/data文件、未知profile数据、链接及跨平台路径歧义，验证发生在落盘前。
+- 沿用既有route/lifecycle锁覆盖导出空闲检查到封装完成，避免检查后突然启动浏览器。
+  没有新引入依赖、平行导入器、后台自动调用供应商或隐式恢复操作。
+- 现有设置→数据→导出/导入中，口令输入改为password，进行中锁定重复操作，失败
+  可以用普通控件重试。原生UI验证真实导出、错口令不落项目、重新输入成功导入；
+  独立IPC/SQLite读回新代理ID、加密密码、浏览器目录文件、画像seed/notes及重启后数据。
+  测试不把合成文件叫作真实Cookie，也不把同机恢复说成独立机器恢复。
+
+证据沿用`dist-win/backup-restore-{red,tests,windows-tests,linux-tests,archive-tests,
+native,linux-native,windows-build,linux-build}.log`。原定点测试红3项→绿8项；
+Windows全Agent401通过/2既有忽略，Linux405通过/2既有忽略；最终9项恢复/4项
+生命周期通过，新的成功/失败/重复测试临时目录差集为0。另有畸形归档实测
+覆盖重复manifest/重复文件/链接/Windows路径，保留EX1/EX2既有行为。
+
+测试本身的SQLite池异步关闭导致临时数据库句柄未释放也已定位：仅调换局部变量
+析构顺序不足，现等待既有close_for_tests再退出目录。旧失败运行保留的精确目录/
+字节和原生清理被宿主拒绝的事实已写入DECISIONS；不绕路删除，不以Git干净冒充
+磁盘全部清理。新生产者的成功/失败/重复执行按实际目录差集单独验收。
+
+
+最终交付：Windows0.7.3重新NSIS安装exit0，安装Agent摘要匹配构建，
+`backup-restore-installed-native.log`以实际安装程序完成同一导出/错口令/成功恢复/
+加密读回/重启流程。Ubuntu0.7.3实际deb重装与两次原生打开、主题/键盘/代理校验/
+混合格式导入/供应商fixture再验证退出0(`backup-restore-linux-native.log`)。
+两个最终安装包沿用既有产物路径；源码/实际加载/用户操作三层分别有证据。
+Windows原11表内容摘要、1环境/21代理未改变，原系统代理未改；没有调用真实供应商。

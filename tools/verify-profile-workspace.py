@@ -59,11 +59,42 @@ def run(args):
                 except subprocess.TimeoutExpired:app.terminate();app.wait(timeout=5)
             if log:log.close();log=None
             agent.stop();time.sleep(.5)
-        def ui(mode):
-            result=subprocess.run(['node',str(Path(__file__).with_name('verify-profile-workspace-ui.mjs')),'http://127.0.0.1:9331',mode],timeout=130)
+        def ui(mode, *options):
+            result=subprocess.run(['node',str(Path(__file__).with_name('verify-profile-workspace-ui.mjs')),'http://127.0.0.1:9331',mode,*options],timeout=150)
             assert result.returncode==0,f'Native workspace {mode} acceptance'
         try:
             agent.start();persona=next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
+            if args.transfer:
+                project=agent.call('projects.create',dict(name='Restore fixture',notes=''))['id']
+                proxy=agent.call('proxies.upsert',dict(id='',name='Restore route',kind='http',host='exit.invalid',port=3000,
+                    username='fixture-user',password='fixture-secret',last_country=None,last_ip=None,last_timezone=None,
+                    last_location=None,rotate_url=None,checker_url=None))['id']
+                profile=agent.call('profiles.upsert',dict(id='',project_id=project,name='Restore Alpha',notes='Retained note',tags=['restore'],status='ready',
+                    persona_id=persona,fp_seed=741,proxy_id=proxy,timezone='Etc/UTC',languages=['en'],start_urls=[],overrides={},allow_no_proxy=False,last_opened_at=None))['id']
+                source=home/'profiles'/profile;source.mkdir(parents=True)
+                (source/'fixture-data').write_bytes(b'PRESERVED_BROWSER_DIRECTORY')
+                archive=home/'snapshot.fury'
+                before_projects={row['id'] for row in agent.call('projects.list')}
+                before_proxies={row['id'] for row in agent.call('proxies.list')}
+                start();ui('transfer',str(archive))
+                assert archive.is_file() and b'fixture-secret' not in archive.read_bytes()
+                rows=agent.call('profiles.list');restored=next(row for row in rows if row['id']!=profile)
+                assert len(rows)==2 and restored['fp_seed']==741 and restored['notes']=='Retained note'
+                assert restored['proxy_id']!=proxy and restored['proxy']['host']=='exit.invalid'
+                assert (home/'profiles'/restored['id']/'fixture-data').read_bytes()==b'PRESERVED_BROWSER_DIRECTORY'
+                assert (source/'fixture-data').read_bytes()==b'PRESERVED_BROWSER_DIRECTORY'
+                after_projects={row['id'] for row in agent.call('projects.list')}
+                after_proxies={row['id'] for row in agent.call('proxies.list')}
+                assert before_projects<=after_projects and len(after_projects-before_projects)==1,'Successful retry adds exactly one project, retaining the installation default'
+                assert before_proxies<=after_proxies and len(after_proxies-before_proxies)==1,'Successful retry adds exactly one remapped proxy'
+                close();agent.start()
+                assert len(agent.call('profiles.list'))==2
+                assert next(row for row in agent.call('proxies.list') if row['id']==restored['proxy_id'])['password']=='fixture-secret'
+                with contextlib.closing(sqlite3.connect(home/'fury.db')) as db:
+                    assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+                    assert db.execute('SELECT password FROM proxies WHERE id=?',(restored['proxy_id'],)).fetchone()[0].startswith('fury:v1:')
+                print('PROJECT_RESTORE_NATIVE: PASS (real masked export/import prompts, wrong-password retry, native IPC, independent proxy-ID remap/browser data/seed/notes, encrypted secrets and restart; not a portable-cookie/full-machine backup claim)')
+                return
             ids=[]
             for name in ['Workspace Alpha','Workspace Beta','Workspace Gamma']:
                 body=dict(id='',project_id=None,name=name,notes='Original note',tags=['original'],status='new',persona_id=persona,fp_seed=len(ids)+19,
@@ -84,4 +115,4 @@ def run(args):
         finally:close()
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);run(p.parse_args())
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');run(p.parse_args())

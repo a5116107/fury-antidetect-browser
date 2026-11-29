@@ -3,24 +3,24 @@
 <!-- resume:start -->
 Goal active, original14: 9 verified/3 partial/2 pending. Local commits authorized;
 never push official origin. Deliver local0.7.3 on existing main/worktree.
-PM11 Linux158 full build57939/57939; zygote fix94/94; graphic/headless6/6
-each, two-hop health/tasks/cancel/restart PASS. Archive143244404B/hash: plan§25.
-Install13/native+13/Windows; Agent402/2ignored; packager10/helper12 PASS.
+PM11 Linux158 build/zygote/graphic+headless/health/tasks PASS; plan§25.
 Real installed-core discovery/cookie/reinstall/reopen/retained-core PASS.
-Native GTK dark/light900/1280, Tab/Escape/focus, adjacent Agent/cleanup PASS.
-Windows settled normal4.91/hover6.17:1; never weakened4.5 assertion.
 PM11 verified: actual .deb/system install, native0.7.2->0.7.3->0.7.2->0.7.3,
 same encrypted DB/keyring/marker, native invalid-port recovery and cleanup PASS;
-dist-win/linux-desktop-upgrade.log. Linux .deb55248284B; checksum: plan§25.
+dist-win/linux-desktop-upgrade.log. Linux .deb55778638B; checksum: plan§25.
 Scope WSLg/Ubuntu24.04 x64 only.
 Windows0.7.3 NSIS exit0; installed agent hash match; native network flow PASS;
 11 original business table hashes unchanged(1profile/21proxies). Normal installed
-UI22088/agent59204 reopened. No upstream publishing or signed-update claim.
+UI30276/agent70116 reopened. No upstream publishing or signed-update claim.
 PM13.1 two native clients/handoff/cookie/locks/revoke/rotation PASS;
 dist-win/team-handoff.log, Rust49. SSO open.
-Next: PM14 local encrypted backup/restore using existing export/store/vault;
-inspect actual callers and acceptance, implement in place with independent restore.
-Keep same core/.linux-build.ext4/target caches and0.7.2 rollback installers.
+PM14 project restore fix verified/installed: red3->green9; tmp4/new roots0;
+Windows401+2ignored/Linux405+2ignored; masked prompts/ordinary wrong-pass
+retry, independent ID/data/seed/secret/restart. Existing Store transaction,
+new-directory guards; final installed native Windows/Linux PASS:
+dist-win/backup-restore-{installed-native,linux-native,tests}.log.
+Next: full PM14 scheduled backup/retention/independent-cookie-key restore;
+PM08 RPA/PM13 SSO remain ready independent tasks; preserve original criteria.
 PM08 RPA, PM12 Firefox/mobile/cloud, PM14 signed updates/full backup open.
 Native asset cleanup rejected by host: desktop/dist/assets114 obsolete files,
 200244322B retained; subsequent builds explicitly preserve them. No alternate
@@ -56,7 +56,8 @@ Provider allowlist/quota and signing cert: operator/external observation needed.
 - PM13 partial: two native clients verify actual team handoff/cookie roundtrip/lock,
   fresh permissions/session revoke/key rotation/data restoration; SSO/IdP still open.
 - PM14 local installation/data rollback verified incrementally; full signed update
-  channel/product backup-restore open; certificate owner: operator.
+  channel/full scheduled backup and portable restore open; project restore atomicity/
+  remapped proxy/data/secret/masked UI installed and verified (§27); cert: operator.
 
 ## Preserved prior evidence and external observations
 - Earlier proxy deliveries retain their existing linked contracts; no upstream sync.
@@ -71,4 +72,4 @@ Provider allowlist/quota and signing cert: operator/external observation needed.
   previous metadata/health permissions do not close enterprise or independent restore.
 
 ## Historical cleanup wait
-- Named TEMP/test-fixture roots and desktop/dist/assets114 obsolete files(200244322B) have host-rejected native deletion requests; remain until host/operator releases the original native command. No alternate tool or move. Paths/sizes/history: [DECISIONS.md](DECISIONS.md#2026-11-29-—-retained-host-rejected-fixture-cleanup-inventory). User data, caches and rollback releases remain protected.
+- Named TEMP/test-fixture roots (including23 completed transfer-fixture roots/3887860B) and desktop/dist/assets114 obsolete files(200244322B) have host-rejected native deletion requests; remain until host/operator releases the original native command. No alternate tool or move. Paths/sizes/history: [DECISIONS.md](DECISIONS.md#2026-11-29-—-retained-host-rejected-fixture-cleanup-inventory). User data, caches and rollback releases remain protected.

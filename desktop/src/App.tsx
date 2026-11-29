@@ -769,7 +769,7 @@ export function App() {
   // Lives here rather than in Settings because it needs the active project, the
   // ask() dialog and the notice bar — all of which belong to this screen.
   const exportProject = async () => {
-          if (!active) return;
+          if (!active || busy) return;
           const path = await ask({
             title: t("ex.exportTitle"),
             detail: t("ex.exportDetail"),
@@ -780,11 +780,14 @@ export function App() {
           if (!path) return;
           const pass = await ask({
             title: t("ex.passphrase"),
+            secret: true,
             detail: t("ex.exportDetail"),
             placeholder: t("ex.passphrase"),
             confirmLabel: t("nav.export"),
           });
           if (!pass) return;
+          setBusy(true);
+          setError(null);
           try {
             const r = await api.exportProject(active.id, path, pass);
             setNotice({
@@ -793,10 +796,13 @@ export function App() {
             });
           } catch (e) {
             setError(say(e));
+          } finally {
+            setBusy(false);
           }
   };
 
   const importProject = async () => {
+          if (busy) return;
           const path = await ask({
             title: t("ex.importTitle"),
             detail: t("ex.importDetail"),
@@ -806,16 +812,21 @@ export function App() {
           if (!path) return;
           const pass = await ask({
             title: t("ex.passphrase"),
+            secret: true,
             placeholder: t("ex.passphrase"),
             confirmLabel: t("nav.import"),
           });
           if (!pass) return;
+          setBusy(true);
+          setError(null);
           try {
             const r = await api.importProject(path, pass);
             setNotice({ text: t("ex.imported", { n: r.profiles }), forProfile: null });
             await load();
           } catch (e) {
             setError(say(e));
+          } finally {
+            setBusy(false);
           }
   };
 
