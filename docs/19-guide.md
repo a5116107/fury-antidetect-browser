@@ -31,9 +31,11 @@ If your team runs its own server, type its address in the field instead of ours.
 
 All of it is free, alone or as a team.
 
-**A team account's password cannot be recovered.** It encrypts the team's data
-on your machine and nobody holds a copy, the server included. Put it in a
-password manager right away.
+**Save your team account's recovery key.** Make one in Settings while signed in,
+and store it separately from your password. **Forgot password?** on the sign-in
+screen uses that key to restore access and set a new password; the server then
+requests the configured second factor or waiting period. Keep the replacement
+key shown after recovery. See [Account recovery](25-account-recovery.md).
 
 Profiles made before connecting stay on the computer, under **On this machine**
 on the left. After signing out of a team account Fury opens on the sign-in
@@ -315,6 +317,7 @@ The operation can continue after leaving Settings. **Cancel operation** stops
 unfinished work and cleans up its staging files. Restart-interrupted work is
 reported and never replayed automatically. Backups are manual; no schedule or
 automatic file deletion is enabled.
+The workspace recovery passphrase is separate from a team account's recovery key.
 
 **A new profile will not save.** It is probably being made "In the team", which
 needs a proxy. Pick one, or choose "On this computer".
@@ -342,8 +345,11 @@ before that a copy stayed for every profile ever opened, and Finder's "Open With
 listed each of them as a separate Fury; the agent clears those out when it starts.
 What really takes space is the `profiles` folder: cookies, cache, history.
 
-**Forgot the team account password.** It cannot be recovered. The owner or an
-admin removes the account and invites it again.
+**Forgot the team account password.** Choose **Forgot password?** and use your
+saved recovery key. After the second verification step, set a new password and
+save the new recovery key. Without a saved key, ask a current owner or admin to
+invite another address and grant access again; retain the original account and
+data while arranging the handoff.
 
 **Windows says "Windows protected your PC".** The installer is not yet signed
 with a Microsoft certificate. **More info → Run anyway**.

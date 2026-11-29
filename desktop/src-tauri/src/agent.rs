@@ -191,11 +191,7 @@ pub async fn call<T: DeserializeOwned>(method: &str, params: Value) -> Result<T,
     let endpoint = ipc_endpoint();
     let stream = match fury_platform::Stream::connect(&endpoint).await {
         Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound
-            || e.kind() == std::io::ErrorKind::ConnectionRefused =>
-        {
-            return Err(AgentError::NotRunning)
-        }
+        Err(e) if absent(&e) => return Err(AgentError::NotRunning),
         Err(e) => return Err(AgentError::Io(e)),
     };
 
@@ -242,10 +238,18 @@ pub async fn call<T: DeserializeOwned>(method: &str, params: Value) -> Result<T,
 /// keeps holding locks and relays after this window closes, which is the whole
 /// reason it is a separate process.
 pub async fn ensure_running() -> Result<(), AgentError> {
-    if fury_platform::Stream::connect(&ipc_endpoint()).await.is_ok() {
-        if !retire_other_version().await {
-            return Ok(());
+    static STARTUP: tokio::sync::Mutex<Startup> = tokio::sync::Mutex::const_new(Startup::new());
+    // Shell polling and commands can arrive together. Hold one startup claim,
+    // and keep a slow child's handle across polls instead of spawning again.
+    let mut startup = STARTUP.lock().await;
+    match fury_platform::Stream::connect(&ipc_endpoint()).await {
+        Ok(_) => {
+            if !retire_other_version().await {
+                return Ok(());
+            }
         }
+        Err(error) if absent(&error) => {}
+        Err(error) => return Err(AgentError::Io(error)),
     }
     // Mid-update the agent is stopped on purpose, and the binary beside this
     // one may be the old bundle on its way out. See update::installing.
@@ -286,17 +290,45 @@ pub async fn ensure_running() -> Result<(), AgentError> {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
-    cmd.spawn()?;
+    startup.start(cmd)?;
+    drop(startup);
 
     // The socket appears a moment after the process does. Poll rather than
     // sleep once: on a cold start the database has to be created first.
     for _ in 0..40 {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        if fury_platform::Stream::connect(&ipc_endpoint()).await.is_ok() {
-            return Ok(());
+        match fury_platform::Stream::connect(&ipc_endpoint()).await {
+            Ok(_) => return Ok(()),
+            Err(error) if absent(&error) => {},
+            Err(error) => return Err(AgentError::Io(error)),
         }
+        if STARTUP.lock().await.exited()? { return Err(AgentError::NotRunning); }
     }
     Err(AgentError::NotRunning)
+}
+
+fn absent(error: &std::io::Error) -> bool {
+    matches!(error.kind(),std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused)
+}
+
+struct Startup {
+    child: Option<std::process::Child>,
+    retry_after: Option<std::time::Instant>,
+}
+impl Startup {
+    const fn new() -> Self { Self { child: None,retry_after: None } }
+    fn exited(&mut self) -> std::io::Result<bool> {
+        Ok(self.child.as_mut().map(|child|child.try_wait()).transpose()?.flatten().is_some())
+    }
+    fn start(&mut self,mut command: std::process::Command) -> Result<(),AgentError> {
+        if self.child.is_some() && !self.exited()? { return Ok(()); }
+        if self.retry_after.is_some_and(|until|std::time::Instant::now()<until) {
+            return Err(AgentError::NotRunning);
+        }
+        self.retry_after=Some(std::time::Instant::now()+Duration::from_secs(5));
+        self.child=Some(command.spawn()?);
+        Ok(())
+    }
 }
 
 /// Whether the agent that answered is another version's, and has been asked
@@ -353,6 +385,60 @@ pub(crate) fn agent_binary() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn busy_or_denied_connections_do_not_authorize_a_new_daemon() {
+        for kind in [std::io::ErrorKind::PermissionDenied,std::io::ErrorKind::WouldBlock,
+            std::io::ErrorKind::TimedOut,std::io::ErrorKind::InvalidData] {
+            assert!(!absent(&std::io::Error::from(kind)));
+        }
+        assert!(absent(&std::io::Error::from(std::io::ErrorKind::NotFound)));
+        assert!(absent(&std::io::Error::from(std::io::ErrorKind::ConnectionRefused)));
+    }
+
+    #[tokio::test]
+    async fn concurrent_cold_starts_and_failed_retry_keep_one_child() {
+        if std::env::var_os("FURY_STARTUP_CHILD_FIXTURE").is_some() {
+            std::thread::sleep(Duration::from_secs(20));return;
+        }
+        fn command() -> std::process::Command {
+            let mut cmd=std::process::Command::new(std::env::current_exe().unwrap());
+            cmd.args(["--exact","agent::tests::concurrent_cold_starts_and_failed_retry_keep_one_child"])
+                .env("FURY_STARTUP_CHILD_FIXTURE","1")
+                .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            #[cfg(windows)] {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x08000000);
+            }
+            cmd
+        }
+        let state=std::sync::Arc::new(tokio::sync::Mutex::new(Startup::new()));
+        let mut tasks=Vec::new();
+        for _ in 0..32 {
+            let state=state.clone();
+            tasks.push(tokio::spawn(async move {
+                let mut startup=state.lock().await;
+                startup.start(command()).unwrap();
+                startup.child.as_ref().unwrap().id()
+            }));
+        }
+        let mut ids=std::collections::HashSet::new();
+        for task in tasks { ids.insert(task.await.unwrap()); }
+        let mut startup=state.lock().await;
+        let mut child=startup.child.take().unwrap();
+        child.kill().unwrap();child.wait().unwrap();
+        assert_eq!(ids.len(),1,"All callers share the slow real child before IPC is ready");
+        assert!(matches!(startup.start(command()),Err(AgentError::NotRunning)),"A crash is cooled down");
+        startup.retry_after=None;
+        let missing=std::process::Command::new(std::env::temp_dir().join("fury-missing-startup-executable"));
+        assert!(matches!(startup.start(missing),Err(AgentError::Io(_))));
+        assert!(matches!(startup.start(command()),Err(AgentError::NotRunning)));
+        startup.retry_after=None;
+        startup.start(command()).unwrap();
+        let mut child=startup.child.take().unwrap();
+        assert!(child.try_wait().unwrap().is_none(),"A corrected startup recovers");
+        child.kill().unwrap();child.wait().unwrap();
+    }
 
     #[test]
     fn the_address_is_the_one_the_agent_uses() {

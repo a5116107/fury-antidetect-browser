@@ -6,6 +6,17 @@ import {promisify} from 'node:util';
 export async function chooseWindowsPath(path, appId, mode='file') {
   const script=`$Path=$env:FURY_TEST_PICKER_PATH; $AppId=[int]$env:FURY_TEST_APP_ID
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class FuryPickerControl {
+ [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent,int id);
+ [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr window,StringBuilder name,int size);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr window,uint message,IntPtr w,IntPtr l,uint flags,uint timeout,out IntPtr result);
+}
+'@
 $end=[DateTime]::UtcNow.AddSeconds(25);$dialog=$null
 while([DateTime]::UtcNow -lt $end){
  $children=@(Get-CimInstance Win32_Process | Where-Object {$_.ParentProcessId -eq $AppId -and $_.Name -eq 'powershell.exe'} | Select-Object -ExpandProperty ProcessId)
@@ -28,8 +39,16 @@ while([DateTime]::UtcNow -lt $actionsUntil){
  $button=$dialog.FindFirst($scope,$condition)
  if($button -and $button.Current.IsEnabled){break};Start-Sleep -Milliseconds 100
 }
-if(!$button){$ids=@($dialog.FindAll($scope,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.AutomationId+':'+$_.Current.ControlType.ProgrammaticName}) -join ',';throw ('Owned chooser action missing; controls='+$ids)}
-$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+if($button -and $button.Current.IsEnabled){$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()}
+else {
+ # Some native shell providers expose standard buttons as UIA Pane. Check
+ # the real owned dialog's exact control ID and Win32 class before clicking.
+ $control=[FuryPickerControl]::GetDlgItem([IntPtr]$dialog.Current.NativeWindowHandle,[int]$buttonId)
+ $class=[Text.StringBuilder]::new(256)
+ if($control -eq [IntPtr]::Zero -or ![FuryPickerControl]::IsWindowEnabled($control) -or [FuryPickerControl]::GetClassName($control,$class,256) -eq 0 -or $class.ToString() -ne 'Button'){throw 'Owned native chooser button is missing or disabled'}
+ $result=[IntPtr]::Zero
+ if([FuryPickerControl]::SendMessageTimeout($control,0x00F5,[IntPtr]::Zero,[IntPtr]::Zero,2,3000,[ref]$result) -eq [IntPtr]::Zero){throw 'Owned native chooser button did not respond'}
+}
 Write-Output 'NATIVE_FILE_PICKER: PASS'
 if($env:FURY_TEST_PICKER_MODE -ne 'cancel'){Write-Output $Path}
 `;

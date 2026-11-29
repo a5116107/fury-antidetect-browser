@@ -240,9 +240,9 @@ def native_windows(args, root):
             f'(Get-Process -Id {pid} -ErrorAction SilentlyContinue).CloseMainWindow() | Out-Null'],creationflags=subprocess.CREATE_NO_WINDOW,
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=8)
     try:
-        agent.start()
         with socket.socket() as sock:sock.bind(('127.0.0.1',9336))
-        env={**agent.env,'FURY_AGENT':str(args.agent),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':'--remote-debugging-port=9336','WEBVIEW2_USER_DATA_FOLDER':str(home/'webview')}
+        env={**agent.env,'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':'--remote-debugging-port=9336','WEBVIEW2_USER_DATA_FOLDER':str(home/'webview')}
+        env.pop('FURY_AGENT',None)
         log=(home/'native.log').open('ab')
         app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
         def ready():
@@ -251,6 +251,10 @@ def native_windows(args, root):
                 with urllib.request.urlopen(endpoint+'/json/version',timeout=1):return True
             except OSError:return False
         wait(ready,'Native desktop CDP readiness',25)
+        await_agent(agent);ui('startup')
+        children=subprocess.check_output([shutil.which('pwsh') or 'powershell','-NoProfile','-Command',
+            f'@(Get-CimInstance Win32_Process | Where-Object {{$_.ParentProcessId -eq {app.pid} -and $_.Name -eq \'fury-agent.exe\'}}).Count'],creationflags=subprocess.CREATE_NO_WINDOW,text=True,timeout=8)
+        assert int(children.strip())==1,'Parallel native shell polling owns exactly one real Agent'
         resize(app.pid,1280,800);ui('flow')
         child=subprocess.check_output([shutil.which('pwsh') or 'powershell','-NoProfile','-Command',
             f'Get-CimInstance Win32_Process | Where-Object {{$_.ParentProcessId -eq {app.pid} -and $_.Name -eq \'fury-desktop.exe\'}} | Select-Object -ExpandProperty ProcessId'],creationflags=subprocess.CREATE_NO_WINDOW,text=True,timeout=8)
@@ -279,6 +283,7 @@ def native_windows(args, root):
             try:app.wait(timeout=12)
             except subprocess.TimeoutExpired:app.terminate();app.wait(timeout=5)
         if log:log.close()
+        with contextlib.suppress(Exception):agent.call('agent.shutdown')
         agent.stop()
 
 def native_linux(args, root):
@@ -291,10 +296,11 @@ def native_linux(args, root):
     app=None;copy_pid=None;copy_agent=None
     target=root/'backups'/'native-restored-linux'
     log=(root/'linux-backup-desktop.log').open('wb')
-    def nodes():
+    def nodes(pid=None):
+        pid=pid or app.pid
         desktop=Atspi.get_desktop(0)
         queue=[desktop.get_child_at_index(i) for i in range(desktop.get_child_count())]
-        queue=[n for n in queue if n.get_process_id()==app.pid]
+        queue=[n for n in queue if n.get_process_id()==pid]
         result=[]
         while queue and len(result)<2000:
             n=queue.pop(0);result.append(n)
@@ -368,6 +374,11 @@ def native_linux(args, root):
         assert not copy_agent.call('localApi.settings.get')['enabled']
         assert copy_agent.call('farm.list')['farms'][0]['paused']
         with origin(facts['port']) as port:browser_state(copy_agent,facts['profile'],f'http://127.0.0.1:{port}/account')
+        assert any('环境' in node.get_name() for node in nodes(copy_pid)),'Restored preferences select the actual Chinese interface'
+        fonts=subprocess.run(['fc-list',':lang=zh','family'],capture_output=True,text=True,check=True,timeout=5)
+        assert fonts.stdout.strip(),'The Linux Chinese interface has an installed glyph font'
+        for width,height in [(1280,800),(900,560)]:
+            linux['capture_window'](copy_pid,width,height,HERE.parent/f'dist-win/backup-full-linux-copy-zh-{width}.png')
         linux['owned_window'](copy_pid,close=True)
         wait(lambda:not Path(f'/proc/{copy_pid}/exe').exists(),'Restored native window closes normally',15)
         copy_pid=None

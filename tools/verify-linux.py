@@ -452,6 +452,7 @@ def session(agent_path, home, desktop, core=None, install_archive=None, previous
             assert not client.call('core.versions')['installed'], 'No Windows or stock browser masquerades as a Linux core'
             client.stop()
             print('LINUX_AGENT_KEYRING: PASS (native ELF/Unix socket; real isolated Secret Service; encrypted settings/restart; integrity=ok; no browser claimed)', flush=True)
+            helpers['verify_startup'](agent_path,local/'missing-core')
             if desktop:
                 if previous_desktop:
                     current_version = tomllib.loads((HERE.parent/'Cargo.toml').read_text())['workspace']['package']['version']

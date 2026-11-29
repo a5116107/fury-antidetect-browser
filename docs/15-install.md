@@ -269,6 +269,9 @@ not a published or signed automatic-update channel; see
 
 Runtime dependencies on Ubuntu include GTK3, WebKit2GTK 4.1, NSS/NSPR, ALSA,
 Liberation/Noto fonts and a working Secret Service (for example GNOME Keyring).
+Keep APT's recommended packages enabled: `fonts-noto-cjk` supplies the Chinese
+interface glyphs, including in independently restored workspaces. On a minimal
+installation, add it with `sudo apt install fonts-noto-cjk`.
 Run as the normal desktop user, with the session D-Bus and a graphical display.
 Keep Chromium's sandbox enabled; a root launch or `--no-sandbox` is not the
 supported desktop path.

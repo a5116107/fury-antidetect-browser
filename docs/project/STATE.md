@@ -2,29 +2,28 @@
 
 <!-- resume:start -->
 Goal active: original14 =9 verified/3 partial/2 pending. Local commits authorized;
-one main/worktree; never push official origin. User chose manual-only backup.
-PM14.2 complete local data/key slice: STREAM authenticated snapshots, atomic
-no-clobber restore, real OS Cookie/secret/storage/ID/restart/cancel readback.
-Windows installed0.7.3 manual UI/chooser/background/retry/second window/theme/
-900+1280/keyboard PASS; dist-win/backup-full-installed-native.log.
-Windows NSIS exit0; Agent exact hash, desktop only NSS/UNK3-byte bundle marker;
-10 original table digests unchanged; normal installed UI39372 reopened.
-Linux .deb installed via WSL root, release ELF/staged sidecar byte-identical;
-two independent Secret Services+actual Cookie restore PASS on installed Agent:
-dist-win/backup-full-linux-installed-runtime.log.
-Full suites: Windows419+2ignored/desktop49; Linux422+2ignored/desktop48;
-frontend build and3 UI logic tests PASS. Source/native/release evidence plan§28.
-Linux installed native full backup/restore/copy/Cookie PASS on private X11;
-backup-full-linux-x11.log exit0, rendered dark/light900/1280 reviewed (not blank).
-Installed Linux twice-reopen/keyboard/proxy-fixture smoke exit0. WSLg input still
-fails separately; installed-native.log retains failure. Verifier regression:
-Windows15 (4platform skips)/Linux15 (2platform skips), syntax4 PASS.
-Next urgent PM14 repair: installed Windows39372 spawned1071 Agents, main normal
-close released1070 duplicates;1880 retained with1live environment. Fix startup
-serialization/error classification and pre-database instance lock, test/install.
-Then independent ready PM08 visual RPA design/code. No automatic backup schedule.
-PM03 supplier allowlist/quota/actual egress, PM12 devices/engines, PM13 SSO/IdP,
-PM14 signed update/cert/other physical machine/password/RTO remain open.
+one main/worktree; never push official origin. Manual-only backup confirmed.
+PM14.2/.3 manual snapshot/verify/cancel/retry/isolated native copy and actual
+Cookie/secret/storage/ID/restart PASS on installed Windows/Linux private X11.
+Linux dark/light900/1280 nonblank; restored Chinese copy font/readback PASS.
+WSLg input still fails separately; backup-full-linux-installed-native.log retained.
+Urgent startup repair: Windows39372 had1071Agents; normal close released1070
+duplicates, original1880+1browser then stopped normally under update authority.
+Now startup serializes/spawn-on-absence only; one slow Child/cooldown; Agent
+locks data before SQLite/vault/jobs. Windows/Linux8cold starts/1daemon PASS,
+locked invalid DB untouched and restart PASS. Windows desktop51 tests PASS;
+Linux desktop50 PASS. Prior Agent419/422+2ignored reused for unchanged internals.
+Final Windows NSIS exit0; Agent exact hash, desktop NSS/UNK3-byte marker only;
+11original table digests unchanged; normal updated UI256772 reopened idle.
+Installed native32parallel shell requests/1Agent + complete backup/theme/keyboard
+PASS: dist-win/agent-startup-installed-native.log; first chooser failure retained.
+Linux deb updated; full native restore PASS with Chinese900/1280 screenshots.
+Final installed Linux twice-open/proxy smoke exit0. Packager10tests PASS;
+verifier15Windows/4skips,15Linux/2skips; frontend build/UI3/syntax PASS.
+Next PM08 visual RPA/templates/debug/publish: PM07 ready; research located
+MIT FlowGram via AIGC Radar, no dependency adopted or implementation claimed.
+PM03 supplier allowlist/quota/egress, PM12 engines/devices, PM13 SSO/IdP,
+PM14 signed feed/cert/physical-machine/OS-bound passwords/RTO remain open.
 Historical host-rejected TEMP roots and desktop/dist/assets114 obsolete files
 (200244322B) protected; no retry via other tool. Details DECISIONS.md.
 <!-- resume:end -->
@@ -60,6 +59,8 @@ Historical host-rejected TEMP roots and desktop/dist/assets114 obsolete files
   Windows/Linux; installed Windows and Linux private-X11 native flows complete
   (§28). WSLg input, signed feed/cert, physical-machine/OS-bound fields and RTO
   remain open; project restore fixed and installed (§27). No automatic schedule.
+  Startup contention fixed and installed; 8-way cold race/32-way native requests
+  and 11 original table hashes verified; Linux CJK glyphs fixed. §29.
 
 ## Preserved prior evidence and external observations
 - Earlier proxy deliveries retain their existing linked contracts; no upstream sync.

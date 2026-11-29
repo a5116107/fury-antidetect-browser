@@ -175,6 +175,7 @@ class CoreBuildTests(unittest.TestCase):
         self.assertIn('Package: fury-browser', metadata)
         self.assertIn('Version: 0.7.2', metadata)
         self.assertIn('libwebkit2gtk-4.1-0', metadata)
+        self.assertIn('fonts-noto-cjk',metadata,'Chinese interface glyphs are included in default APT recommendations')
         extracted = self.root/'installed'
         subprocess.run(['dpkg-deb', '-x', str(archive), str(extracted)], check=True, timeout=10)
         self.assertEqual((extracted/'usr/lib/fury/fury-desktop').read_bytes(), desktop.read_bytes())

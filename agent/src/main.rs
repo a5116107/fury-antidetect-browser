@@ -76,6 +76,15 @@ async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("serve") => {
+            // Claim the data directory before opening SQLite, vaults or jobs.
+            // Duplicate cold starts must exit without touching live state.
+            paths::ensure_data_dir()?;
+            let lease = std::fs::OpenOptions::new().create(true).truncate(false)
+                .read(true).write(true).open(paths::data_dir().join("agent.lock"))?;
+            lease.try_lock().map_err(|_|anyhow::anyhow!("another fury-agent is already running on this machine"))?;
+            if fury_platform::Stream::connect(&paths::ipc_endpoint()).await.is_ok() {
+                anyhow::bail!("another fury-agent is already running on this machine");
+            }
             // Before anything opens a socket. See fury_platform::fdlimit: 256
             // from the Finder was the agent's ceiling, and it hit it.
             if let Some((before, after)) = fury_platform::raise_fd_limit() {
@@ -97,7 +106,9 @@ async fn main() -> anyhow::Result<()> {
                 }
             });
 
-            agent.serve().await
+            let result=agent.serve().await;
+            drop(lease);
+            result
         }
         // An MCP server on stdin/stdout, for Claude Desktop, Cursor and the
         // rest. See mcp.rs; the desktop's AI assistants screen points them here.

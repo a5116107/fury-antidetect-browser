@@ -16,7 +16,11 @@ const pick=async(kind,path,label)=>{const action=chooseWindowsPath(path,appId,ki
 const terminal=async label=>{await page.getByRole('heading',{name:label,exact:true}).waitFor({timeout:90000});await until(async()=>await button('完成').isEnabled(),'Settings remains usable')};
 try {
  await page.waitForLoadState('domcontentloaded');assert.ok(await page.evaluate(()=>!!window.__TAURI_INTERNALS__));
- if(mode==='flow'){
+ if(mode==='startup'){
+   const results=await page.evaluate(()=>Promise.all(Array.from({length:32},()=>window.__TAURI_INTERNALS__.invoke('shell_state'))));
+   assert.equal(results.length,32);assert.ok(results.every(s=>s.mode==='local'));
+   console.log('AGENT_STARTUP_NATIVE: PASS (actual packaged desktop cold start; 32 parallel shell requests return normally)');
+ }else if(mode==='flow'){
    if(await page.getByRole('tab',{name:'数据',exact:true}).count())await button('完成').click();
    await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');
    await page.getByRole('tab',{name:'数据',exact:true}).click();

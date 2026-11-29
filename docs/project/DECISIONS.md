@@ -992,3 +992,28 @@ keyboard implementation. Actual dark/light900/1280 screenshots were inspected.
 The installed twice-reopen/keyboard/invalid-port/recovery and proxy runtime suite
 passes in the same private-X11 profile. Windows15 verifier tests/4platform skips
 and Linux15/2platform skips pass; success/failure/repeated display teardown tested.
+
+## 2026-11-29 — Bound native Agent startup before opening live state
+
+The installed Windows desktop39372 was observed with1071 child Agents;1880
+still served IPC and owned1browser. Closing only the recorded desktop normally
+released1070 duplicate children, retaining the real service. A later ordinary
+profile.stop and agent.shutdown used the existing update authorization.
+No name-wide process termination or user data deletion was used.
+
+ensure_running spawned after any transport error and had no shared cold-start
+claim. It now treats only absence/refused connection as a start condition,
+retains one slow Child and a5second retry interval, and releases the mutex before
+readiness polling. The daemon claims agent.lock before SQLite/vault/job state;
+native Windows/Linux8-process tests show one winner, unchanged locked invalid
+database bytes, rejected duplicates and normal restart after release. Packaged
+Windows32parallel shell-state requests and the complete manual recovery journey
+pass;11 original business-table hashes remain unchanged after NSIS exit0.
+
+Linux recovered Chinese preferences exposed missing glyphs: fc-list returned no
+Chinese font and the screenshot had blank Chinese labels. fonts-noto-cjk is now
+an APT recommendation, installed on the local Ubuntu; recovered Chinese900/1280
+screenshots show actual text.10 packager regressions include the recommendation.
+This font prerequisite is distinct from the separately retained WSLg input
+failure. English/Russian password-recovery guidance now follows the existing
+RecoveryKey/RecoveryFlow instead of instructing deletion of the original account.

@@ -269,8 +269,59 @@ def fixture_home(prefix):
                 time.sleep(0.2)
 
 
+def verify_startup(executable,core):
+    """Real process checks: a duplicate never opens data; a cold race has one owner."""
+    with fixture_home('fury-startup-') as name:
+        root=Path(name);blocked=root/'locked';blocked.mkdir()
+        marker=blocked/'fury.db';marker.write_bytes(b'UNCHANGED_NOT_SQLITE_FIXTURE')
+        client=Agent(executable,core,blocked)
+        with (blocked/'agent.lock').open('w+b') as lease:
+            lease.write(b'0');lease.flush();lease.seek(0)
+            if os.name=='nt':
+                import msvcrt
+                msvcrt.locking(lease.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(lease,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            rejected=subprocess.run([str(executable),'serve'],env=client.env,capture_output=True,
+                creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=12)
+            assert rejected.returncode!=0 and b'another fury-agent' in rejected.stderr,'Duplicate exits before SQLite/vault/job initialization'
+            assert marker.read_bytes()==b'UNCHANGED_NOT_SQLITE_FIXTURE'
+        home=root/'cold';home.mkdir();client=Agent(executable,core,home)
+        processes=[]
+        try:
+            for _ in range(8):
+                processes.append(subprocess.Popen([str(executable),'serve'],env=client.env,
+                    stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,
+                    creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)))
+            deadline=time.monotonic()+20
+            while True:
+                live=[p for p in processes if p.poll() is None]
+                try:ready=client.call('status')
+                except (OSError,AssertionError):ready=None
+                if ready and len(live)==1:break
+                assert time.monotonic()<deadline,'Concurrent cold start has exactly one real ready daemon'
+                time.sleep(.05)
+            assert not ready['running']
+            for process in processes:
+                if process is live[0]:continue
+                assert process.returncode!=0 and b'another fury-agent' in process.stderr.read()
+            assert client.call('agent.shutdown').get('stopping')
+            assert live[0].wait(timeout=10)==0
+            client.start();assert not client.call('status')['running'];client.stop()
+            print('AGENT_STARTUP_RUNTIME: PASS (locked invalid database untouched; eight cold starts/one daemon; duplicate exits; ordinary shutdown and stale-lock restart)',flush=True)
+        finally:
+            client.stop()
+            for process in processes:
+                if process.poll() is None:process.terminate()
+                process.wait(timeout=8)
+                process.stderr.close()
+    assert not root.exists()
+
+
 def run(args):
     assert os.name == "nt", "This runtime check exercises the Windows named-pipe boundary"
+    verify_startup(args.agent.resolve(),args.core.resolve())
     with fixture_home(prefix="fury-front-proxy-") as name, contextlib.ExitStack() as stack:
         home = Path(name)
         a = stack.enter_context(serve(origin("198.51.100.24")))

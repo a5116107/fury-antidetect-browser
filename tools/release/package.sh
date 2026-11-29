@@ -316,7 +316,7 @@ Maintainer: Fury local build <build@localhost>
 Section: web
 Priority: optional
 Depends: libc6 (>= 2.39), libgcc-s1, libstdc++6, libgtk-3-0t64, libwebkit2gtk-4.1-0, libdbus-1-3, libnss3, libnspr4, libasound2t64
-Recommends: gnome-keyring, fonts-liberation, fonts-noto-core
+Recommends: gnome-keyring, fonts-liberation, fonts-noto-core, fonts-noto-cjk
 Description: Fury desktop browser environment manager
  Native Ubuntu 24.04 x64 desktop and local agent. Browser core installs separately.
 EOF
