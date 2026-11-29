@@ -175,11 +175,21 @@ impl Vault {
         self.key().is_some()
     }
 
+    /// Used only inside an already encrypted full-backup envelope. Never
+    /// returned through IPC, logs or a separately stored sidecar file.
+    pub(crate) fn backup_key(&self) -> anyhow::Result<[u8; 32]> {
+        self.key().ok_or_else(|| anyhow::anyhow!("backup.unlockVault"))
+    }
+
+    pub(crate) fn from_backup_key(key: [u8; 32]) -> Self {
+        Self { key: std::sync::Mutex::new(Key::Have(key)) }
+    }
+
     /// A vault with a known key, so tests never touch the real keychain — and
     /// never leave an entry behind on the machine that ran them.
     #[cfg(test)]
     pub fn for_tests(key: [u8; 32]) -> Self {
-        Self { key: std::sync::Mutex::new(Key::Have(key)) }
+        Self::from_backup_key(key)
     }
 
     #[cfg(test)]

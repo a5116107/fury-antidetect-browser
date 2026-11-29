@@ -427,8 +427,8 @@ pub async fn profile_core(action:String,id:String,version:Option<String>,ack:Opt
 }
 
 #[tauri::command]
-pub async fn choose_core_archive() -> R<Option<String>> {
-    crate::file_picker::choose().await
+pub async fn choose_core_archive(app: tauri::AppHandle) -> R<Option<String>> {
+    crate::file_picker::choose(app, crate::file_picker::Kind::CoreArchive, None).await
 }
 
 #[tauri::command]

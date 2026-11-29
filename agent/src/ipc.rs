@@ -26,6 +26,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
 
 mod tasks;
+mod backup;
 
 use crate::launcher;
 use crate::paths;
@@ -273,6 +274,8 @@ pub struct Agent {
     proxy_protocols: crate::proxy_import::ProtocolCache,
     source_requests: crate::proxy_source::Requests,
     health: Arc<crate::health::Hub>,
+    backup_jobs: crate::backup::Jobs,
+    backup_lock: Mutex<()>,
     running: Mutex<HashMap<String, Running>>,
     /// Profiles whose launch has begun and whose browser is not in `running`
     /// yet. Checked and taken under the `running` lock, with it, so that two
@@ -468,6 +471,8 @@ impl Agent {
             proxy_protocols: Default::default(),
             source_requests: Default::default(),
             health: Default::default(),
+            backup_jobs: Default::default(),
+            backup_lock: Default::default(),
             running: Mutex::new(HashMap::new()),
             opening: Default::default(),
             core_download: Default::default(),
@@ -750,7 +755,7 @@ impl Agent {
             running.iter_mut().all(|(_, e)| matches!(e.child.try_wait(), Ok(Some(_))))
         };
         let no_launch=self.opening.lock().unwrap_or_else(|e|e.into_inner()).is_empty();
-        none_open && no_launch && !self.core_download.lock().await.running && !self.farms.lock().await.list.iter().any(|f|!f.paused&&!f.finished()&&f.targets.iter().any(|t|t.is_local()))
+        none_open && no_launch && !self.backup_jobs.running() && self.backup_lock.try_lock().is_ok() && !self.core_download.lock().await.running && !self.farms.lock().await.list.iter().any(|f|!f.paused&&!f.finished()&&f.targets.iter().any(|t|t.is_local()))
     }
 
     /// Notice browsers the operator closed from their own window.
@@ -1012,6 +1017,11 @@ impl Agent {
             self.exit_when_idle.store(false, std::sync::atomic::Ordering::SeqCst);
         }
         match method {
+            "backup.start" => self.start_backup(serde_json::from_value(params)?).await,
+            "backup.status" => self.backup_status().await,
+            "backup.history" => Ok(json!({"items":self.store.local_value("backup_history").await?.unwrap_or(json!([])),
+                "restored":paths::data_dir().join(".restored-workspace.json").is_file()})),
+            "backup.cancel" => Ok(json!({"cancelled":self.backup_jobs.cancel(&str_param(&params, "id")?)})),
             "network.front_proxy.get" => Ok(self.store.front_proxy().await?.view()),
             "network.front_proxy.system" => Ok(crate::front_proxy::system_settings()),
             "network.front_proxy.set" => {
@@ -1062,6 +1072,20 @@ impl Agent {
             }
 
             "agent.shutdown" => {
+                let _gate = self.backup_lock.lock().await;
+                if self.backup_jobs.running() {
+                    let agent = self.me.get().and_then(|weak| weak.upgrade()).ok_or_else(|| anyhow::anyhow!("backup.failed"))?;
+                    tokio::spawn(async move {
+                        loop {
+                            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                            let _gate = agent.backup_lock.lock().await;
+                            if !agent.backup_jobs.running() && agent.running.lock().await.is_empty() {
+                                std::process::exit(0);
+                            }
+                        }
+                    });
+                    return Ok(json!({"stopping":false,"waiting_for_backup":true}));
+                }
                 let open = self.running.lock().await.len();
                 if open > 0 {
                     anyhow::bail!("{open} profile(s) are open; close them first");
@@ -3808,10 +3832,11 @@ impl Agent {
         // be caught HERE, before the browser sees the directory, because after
         // that the damage is done and saved. Refusing to launch is the only
         // answer that leaves the data intact.
-        let os_crypt_key = team.as_ref().map(|t| {
-            t.cookie_key
-                .unwrap_or_else(|| fury_shared::keys::os_crypt_key(&t.profile_key, &profile.id))
-        });
+        let os_crypt_key = if let Some(team) = team.as_ref() {
+            Some(team.cookie_key.unwrap_or_else(|| fury_shared::keys::os_crypt_key(&team.profile_key, &profile.id)))
+        } else {
+            self.store.local_cookie_key(&profile.id).await?
+        };
         let key_marker = dir.join("Fury Key Id");
         if let Some(key) = os_crypt_key.as_ref() {
             let want = fury_shared::keys::key_fingerprint(key);

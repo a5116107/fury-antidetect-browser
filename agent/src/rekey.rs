@@ -103,27 +103,10 @@ pub struct Core<'a> {
     pub ui_locale: &'a str,
 }
 
-/// A directory that removes itself, for the browser's short visit.
-pub struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> std::io::Result<Self> {
-        let dir = std::env::temp_dir().join(format!("fury-rekey-{}", uuid::Uuid::now_v7()));
-        std::fs::create_dir_all(&dir)?;
-        Ok(Self(dir))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// A rewritten jar, and the directory that keeps it alive.
 pub struct Rekeyed {
     /// Holds `jar` and `marker`; they go when this does.
-    _scratch: Scratch,
+    _scratch: crate::tmp::TempDir,
     /// The jar, every row under the profile's key.
     pub jar: PathBuf,
     /// A file holding the key's fingerprint, to travel as `KEY_MARKER`.
@@ -238,8 +221,8 @@ pub async fn rekey(profile_dir: &Path, core: &Core<'_>, key: [u8; 32]) -> anyhow
         return Ok(None);
     }
 
-    let scratch = Scratch::new()?;
-    let dir = scratch.0.join("profile");
+    let scratch = crate::tmp::TempDir::create(std::env::temp_dir().join(format!("fury-rekey-{}", uuid::Uuid::now_v7())))?;
+    let dir = scratch.join("profile");
     let copy = dir.join(&rel);
     std::fs::create_dir_all(copy.parent().expect("a jar path has a parent"))?;
     std::fs::copy(profile_dir.join(&rel), &copy)?;
@@ -310,7 +293,7 @@ pub async fn rekey(profile_dir: &Path, core: &Core<'_>, key: [u8; 32]) -> anyhow
         );
     }
 
-    let marker = scratch.0.join("key-id");
+    let marker = scratch.join("key-id");
     std::fs::write(&marker, fury_shared::keys::key_fingerprint(&key))?;
     tracing::info!(
         rows_before = before.rows,

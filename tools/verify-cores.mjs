@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {chooseWindowsPath} from './native-file-picker.mjs';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
 if(process.argv[2]==='--engines'){
   for(const [index,endpoint] of process.argv.slice(3).entries()){
@@ -26,31 +25,7 @@ if(process.argv[2]==='--engines'){
   const button=name=>page.getByRole('button',{name,exact:true});
   const row=()=>page.locator('.coreRow').filter({hasText:'157.0.8103.39'});
   const until=async(check,label,ms=120000)=>{const end=Date.now()+ms;while(Date.now()<end){if(await check())return;await page.waitForTimeout(120);}assert.fail(label);};
-  const choose=async path=>{
-    const script=`$Path=$env:FURY_TEST_CORE_PATH; $AppId=[int]$env:FURY_TEST_APP_ID
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-$end=[DateTime]::UtcNow.AddSeconds(25);$dialog=$null
-while([DateTime]::UtcNow -lt $end){
- $children=@(Get-CimInstance Win32_Process | Where-Object {$_.ParentProcessId -eq $AppId -and $_.Name -eq 'powershell.exe'} | Select-Object -ExpandProperty ProcessId)
- $windows=[System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)
- foreach($window in $windows){if($children -contains $window.Current.ProcessId -and $window.Current.ClassName -eq '#32770'){$dialog=$window;break}}
- if($dialog){break};Start-Sleep -Milliseconds 100
-}
-if(!$dialog){throw 'Owned native file picker did not open'}
-$scope=[System.Windows.Automation.TreeScope]::Descendants
-$editCondition=[System.Windows.Automation.AndCondition]::new([System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'1148'),[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))
-$edit=$dialog.FindFirst($scope,$editCondition)
-if(!$edit){throw 'Native filename field not found'}
-$value=$edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern);$value.SetValue($Path)
-$openCondition=[System.Windows.Automation.AndCondition]::new([System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'1'),[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))
-$open=$dialog.FindFirst($scope,$openCondition)
-$open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-Write-Output 'CORE_NATIVE_FILE_PICKER: PASS (owned standard filename field and Open action)'
-`;
-    // The script is fixed; filenames are parameters, never command fragments.
-    const {stdout}=await promisify(execFile)('pwsh',['-NoProfile','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,timeout:35000,env:{...process.env,FURY_TEST_CORE_PATH:path,FURY_TEST_APP_ID:process.argv[4]}});
-    assert.match(stdout,/CORE_NATIVE_FILE_PICKER: PASS/);
-  };
+  const choose=path=>chooseWindowsPath(path,process.argv[4]);
   const importArchive=async(path)=>{
     const picker=choose(path);await row().getByRole('button',{name:'导入安装包',exact:true}).click();await picker;
     await page.locator('#ask-confirm').click();

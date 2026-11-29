@@ -14,6 +14,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agent;
+mod backup;
 mod assistants;
 mod commands;
 mod crypto;
@@ -143,6 +144,10 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::shell_state,
+            backup::backup_job,
+            backup::backup_choose,
+            backup::backup_open,
+            backup::backup_preferences,
             commands::download_core,
             commands::core_versions,
             commands::choose_core_archive,

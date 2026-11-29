@@ -950,3 +950,29 @@ passes. NSIS reinstall exit0; installed agent hash matches the verified build;
 all11 original user table hashes remain unchanged. Normal user desktop30276 and
 adjacent Agent70116 are now running, version0.7.3, no active browser profile.
 No signed feed or complete portable-cookie/scheduled-backup claim was made.
+## 2026-11-29 — PM14 manual backup scope and no-clobber recovery
+
+The user selected “先只做手动备份恢复” in the existing backup-policy question.
+PM14.2/.3 therefore deliver manual create/verify/isolated restore only, without
+scheduling, automatic retention or deletion. This replaces the proposed automatic
+policy; signed updates and the original independent restore observations remain.
+The new real filesystem regression disproved the assumption that Windows Rust
+rename preserves an existing empty target (15 passed / 1 failed, backup-full-red.log).
+Recovery now uses MoveFileW without replacement on Windows and RENAME_NOREPLACE
+on Linux; source and user-owned target remain intact in a competing-name case.
+
+Windows native and installed acceptance now covers actual folder/file choosers,
+background/reopen/cancel/wrong-pass retry, a second isolated native window and
+real Cookie/storage/proxy-secret readback. Original10 table digests are unchanged.
+The installed desktop differs from the build only at Tauri's three-byte NSS/UNK
+bundle marker; the Agent is byte-identical. Windows419+2ignored/desktop49 and
+Linux422+2ignored/desktop48 pass. Two real independent Linux Secret Services and
+the same Chromium Cookie readback pass separately from the native UI criterion.
+
+Manual simultaneous cargo builds staged a stale Linux sidecar into the runtime
+directory once (actual unknown backup.start response). Production preparation
+now builds/stages the Agent before the desktop and compares the resulting ELF
+with the staged sidecar. Shared Cargo caches are retained. WSLg native password
+input remains an unverified observation after AT-SPI, X11 and owned Windows-host
+keyboard attempts; its full UI recovery criterion remains open with the failure
+log, rather than being replaced by the successful IPC or Windows native journey.

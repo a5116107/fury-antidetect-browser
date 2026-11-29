@@ -1,4 +1,5 @@
 import {coresEnglish,coresChinese} from "./locales/cores";
+import {backupEnglish,backupChinese} from "./locales/backup";
 import {tasksEnglish,tasksChinese} from "./locales/tasks";
 import { healthEnglish, healthChinese } from "./locales/health";
 import { proxyImportEnglish, proxyImportChinese } from "./locales/proxy-import";
@@ -65,6 +66,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 };
 
 const en = {
+  ...backupEnglish,
   ...localApiEnglish,
   ...healthEnglish,
   ...coresEnglish,
@@ -1493,6 +1495,7 @@ export function dictionary(): Record<string, string> {
  *  translation stops the build rather than silently showing an identifier to a
  *  Russian-speaking operator. */
 const ru: Record<Key, string> = {
+  ...backupEnglish,
   ...localApiEnglish,
   ...healthEnglish,
   ...coresEnglish,
@@ -2957,6 +2960,7 @@ const ru: Record<Key, string> = {
 
 /** Simplified Chinese. A full record for the same reason as `ru`. */
 const zh: Record<Key, string> = {
+  ...backupChinese,
   ...localApiChinese,
   ...healthChinese,
   ...coresChinese,

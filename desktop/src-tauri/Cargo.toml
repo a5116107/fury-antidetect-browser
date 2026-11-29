@@ -67,3 +67,7 @@ whoami = "1"
 base64 = "0.22"
 rand.workspace = true
 tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already used by Tauri: share its native GTK loop for the file chooser.
+gtk = "0.18"

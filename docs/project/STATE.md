@@ -1,31 +1,29 @@
 # Project state
 
 <!-- resume:start -->
-Goal active, original14: 9 verified/3 partial/2 pending. Local commits authorized;
-never push official origin. Deliver local0.7.3 on existing main/worktree.
-PM11 Linux158 build/zygote/graphic+headless/health/tasks PASS; plan§25.
-Real installed-core discovery/cookie/reinstall/reopen/retained-core PASS.
-PM11 verified: actual .deb/system install, native0.7.2->0.7.3->0.7.2->0.7.3,
-same encrypted DB/keyring/marker, native invalid-port recovery and cleanup PASS;
-dist-win/linux-desktop-upgrade.log. Linux .deb55778638B; checksum: plan§25.
-Scope WSLg/Ubuntu24.04 x64 only.
-Windows0.7.3 NSIS exit0; installed agent hash match; native network flow PASS;
-11 original business table hashes unchanged(1profile/21proxies). Normal installed
-UI30276/agent70116 reopened. No upstream publishing or signed-update claim.
-PM13.1 two native clients/handoff/cookie/locks/revoke/rotation PASS;
-dist-win/team-handoff.log, Rust49. SSO open.
-PM14 project restore fix verified/installed: red3->green9; tmp4/new roots0;
-Windows401+2ignored/Linux405+2ignored; masked prompts/ordinary wrong-pass
-retry, independent ID/data/seed/secret/restart. Existing Store transaction,
-new-directory guards; final installed native Windows/Linux PASS:
-dist-win/backup-restore-{installed-native,linux-native,tests}.log.
-Next: full PM14 scheduled backup/retention/independent-cookie-key restore;
-PM08 RPA/PM13 SSO remain ready independent tasks; preserve original criteria.
-PM08 RPA, PM12 Firefox/mobile/cloud, PM14 signed updates/full backup open.
-Native asset cleanup rejected by host: desktop/dist/assets114 obsolete files,
-200244322B retained; subsequent builds explicitly preserve them. No alternate
-deletion route. Earlier rejected TEMP roots stay protected at DECISIONS.md.
-Provider allowlist/quota and signing cert: operator/external observation needed.
+Goal active: original14 =9 verified/3 partial/2 pending. Local commits authorized;
+one main/worktree; never push official origin. User chose manual-only backup.
+PM14.2 complete local data/key slice: STREAM authenticated snapshots, atomic
+no-clobber restore, real OS Cookie/secret/storage/ID/restart/cancel readback.
+Windows installed0.7.3 manual UI/chooser/background/retry/second window/theme/
+900+1280/keyboard PASS; dist-win/backup-full-installed-native.log.
+Windows NSIS exit0; Agent exact hash, desktop only NSS/UNK3-byte bundle marker;
+10 original table digests unchanged; normal installed UI39372 reopened.
+Linux .deb installed via WSL root, release ELF/staged sidecar byte-identical;
+two independent Secret Services+actual Cookie restore PASS on installed Agent:
+dist-win/backup-full-linux-installed-runtime.log.
+Full suites: Windows419+2ignored/desktop49; Linux422+2ignored/desktop48;
+frontend build and3 UI logic tests PASS. Source/native/release evidence plan§28.
+Linux native backup full UI remains partial: source creates/verifies, but WSLg
+password/focus automation unstable at restore; native-red.log retains failure.
+Existing installed smoke first full reopen PASS; second invalid-port keyboard
+assertion failed; backup-full-linux-installed-smoke.log exit1, not all-pass.
+Next PM14.3: reproduce stable native Linux input/restore/reopen on real desktop
+(owner operator/verification host); independent ready PM08 visual RPA design/code.
+PM03 supplier allowlist/quota/actual egress, PM12 devices/engines, PM13 SSO/IdP,
+PM14 signed update/cert/other physical machine/password/RTO remain open.
+Historical host-rejected TEMP roots and desktop/dist/assets114 obsolete files
+(200244322B) protected; no retry via other tool. Details DECISIONS.md.
 <!-- resume:end -->
 
 ## Acceptance
@@ -55,9 +53,10 @@ Provider allowlist/quota and signing cert: operator/external observation needed.
 - PM12 pending independent Firefox/mobile/cloud-device deliveries (PM10/resources).
 - PM13 partial: two native clients verify actual team handoff/cookie roundtrip/lock,
   fresh permissions/session revoke/key rotation/data restoration; SSO/IdP still open.
-- PM14 local installation/data rollback verified incrementally; full signed update
-  channel/full scheduled backup and portable restore open; project restore atomicity/
-  remapped proxy/data/secret/masked UI installed and verified (§27); cert: operator.
+- PM14 partial: manual full-data backup/independent key recovery verified on
+  Windows/Linux; installed Windows native flow complete (§28). Linux full native
+  input/restore/reopen, signed feed/cert, physical-machine/OS-bound fields and RTO
+  remain open; project restore fixed and installed (§27). No automatic schedule.
 
 ## Preserved prior evidence and external observations
 - Earlier proxy deliveries retain their existing linked contracts; no upstream sync.

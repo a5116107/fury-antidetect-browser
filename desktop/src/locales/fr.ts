@@ -13,7 +13,9 @@ import type { Key } from "../i18n";
 
 /** French. Typed as a full record, like the other languages in i18n.ts: a key
  *  added to the English table without a translation here stops the build. */
+import {backupEnglish} from "./backup";
 export const fr: Record<Key, string> = {
+  ...backupEnglish,
   ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,

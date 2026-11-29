@@ -18,6 +18,7 @@ import { proxyState, validProxyEndpoint } from "../proxyExperience";
 import { useProxyDialog } from "../proxyDialog";
 import { LocalApiSettings } from "./LocalApiSettings";
 import {CoreManager} from "./CoreManager";
+import {BackupSettings} from "./BackupSettings";
 
 const TABS = ["general", "network", "cores", "api", "team", "data", "about", "products", "partners"] as const;
 type Tab = (typeof TABS)[number];
@@ -237,9 +238,11 @@ export function Settings({
   const [apiBusy, setApiBusy] = useState(false);
   const [apiDirty, setApiDirty] = useState(false);
   const [coreBusy,setCoreBusy]=useState(false);
-  const settingsBusy = frontBusy || apiBusy || coreBusy;
+  const [backupBusy,setBackupBusy]=useState(false);
+  const [backupDirty,setBackupDirty]=useState(false);
+  const settingsBusy = frontBusy || apiBusy || coreBusy || backupBusy;
   const { ask, dialog } = useAsk();
-  const leaveSettings = async () => !settingsBusy && (!(frontDirty || apiDirty) || await ask({ title: t(apiDirty ? "api.unsaved" : "ux.settingsUnsaved"), confirmLabel: t("ux.draftDiscard"), danger: true }) !== null);
+  const leaveSettings = async () => !settingsBusy && (!(frontDirty || apiDirty || backupDirty) || await ask({ title: t(apiDirty ? "api.unsaved" : "ux.settingsUnsaved"), confirmLabel: t("ux.draftDiscard"), danger: true }) !== null);
   const close = async () => { if (await leaveSettings()) onClose(); };
   const modal = useProxyDialog(() => { void close(); });
   const [theme, setTheme] = useTheme();
@@ -459,6 +462,7 @@ export function Settings({
 
           {tab === "data" && (
             <>
+              {shell.mode === "local" && <BackupSettings onBusy={setBackupBusy} onDirty={setBackupDirty}/>}
               {shell.mode === "local" && (
                 <div className="settingsGroup">
                   <h2>{t("set.transfer")}</h2>

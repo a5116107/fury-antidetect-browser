@@ -1,46 +1,48 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! A task-owned Windows archive chooser, closed before its desktop exits.
+//! One native chooser, shared by core imports and local backup operations.
 use std::sync::atomic::{AtomicBool, Ordering};
+use crate::commands::ApiErr;
 static CLOSING: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Copy)]
+pub enum Kind { CoreArchive, BackupArchive, Directory }
+
+impl Kind {
+    #[cfg(target_os = "linux")]
+    fn title(self) -> &'static str { match self {
+        Self::CoreArchive => "Choose a Chromium archive", Self::BackupArchive => "Choose a Fury backup", Self::Directory => "Choose a folder",
+    } }
+    fn failed(self) -> ApiErr { let code = if matches!(self, Self::CoreArchive) { "core.pickerFailed" } else { "backup.pickerFailed" }; ApiErr::coded(code, code) }
+}
+
+struct Active;
+impl Drop for Active { fn drop(&mut self) { OPEN.store(false, Ordering::SeqCst); } }
 
 pub fn close() {
     CLOSING.store(true, Ordering::SeqCst);
     for _ in 0..30 {
-        if !OPEN.load(Ordering::SeqCst) {
-            break;
-        }
+        if !OPEN.load(Ordering::SeqCst) { break; }
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
 }
 
-#[cfg(windows)]
-fn collect(
-    mut child: std::process::Child,
-    closing: &AtomicBool,
-) -> std::io::Result<Option<String>> {
+#[cfg(not(target_os = "linux"))]
+fn collect(mut child: std::process::Child, closing: &AtomicBool) -> std::io::Result<Option<String>> {
     use std::io::Read;
     loop {
         if closing.load(Ordering::SeqCst) {
             fury_platform::process::ask_to_close(&child);
             for _ in 0..10 {
-                if child.try_wait()?.is_some() {
-                    return Ok(None);
-                }
+                if child.try_wait()?.is_some() { return Ok(None); }
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
-            child.kill()?;
-            child.wait()?;
-            return Ok(None);
+            child.kill()?; child.wait()?; return Ok(None);
         }
         if let Some(status) = child.try_wait()? {
-            if !status.success() {
-                return Err(std::io::Error::other("archive chooser failed"));
-            }
+            if !status.success() { return Err(std::io::Error::other("native chooser failed")); }
             let mut data = Vec::new();
-            if let Some(out) = child.stdout.take() {
-                out.take(131072).read_to_end(&mut data)?;
-            }
+            if let Some(out) = child.stdout.take() { out.take(131072).read_to_end(&mut data)?; }
             let path = String::from_utf8_lossy(&data).trim().to_owned();
             return Ok((!path.is_empty()).then_some(path));
         }
@@ -48,24 +50,66 @@ fn collect(
     }
 }
 
-pub async fn choose() -> Result<Option<String>, crate::commands::ApiErr> {
-    use crate::commands::ApiErr;
-    #[cfg(windows)]
-    return tokio::task::spawn_blocking(||{
-        use std::os::windows::process::CommandExt;
-        if CLOSING.load(Ordering::SeqCst)||OPEN.swap(true,Ordering::SeqCst){return Err(ApiErr::coded("core.busy","core.busy"));}
-        struct Active;impl Drop for Active{fn drop(&mut self){OPEN.store(false,Ordering::SeqCst);}}
-        let _active=Active;
-        let shell=std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(||std::path::PathBuf::from(r"C:\Windows"))
-            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let child=std::process::Command::new(shell).args(["-NoProfile","-NonInteractive","-STA","-Command",
-            "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); Add-Type -AssemblyName System.Windows.Forms; $d=[Windows.Forms.OpenFileDialog]::new(); $d.Filter='Chromium archive (*.tar.xz)|*.tar.xz'; $d.CheckFileExists=$true; try { if($d.ShowDialog() -eq 'OK'){[Console]::Write($d.FileName)} } finally {$d.Dispose()}"])
-            .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
-            .creation_flags(0x08000000).spawn().map_err(|_|ApiErr::coded("core.pickerFailed","core.pickerFailed"))?;
-        collect(child,&CLOSING).map_err(|_|ApiErr::coded("core.pickerFailed","core.pickerFailed"))
-    }).await.map_err(|_|ApiErr::coded("core.pickerFailed","core.pickerFailed"))?;
-    #[cfg(not(windows))]
-    Err(ApiErr::coded("core.unsupported", "core.unsupported"))
+pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>) -> Result<Option<String>, ApiErr> {
+    if CLOSING.load(Ordering::SeqCst) || OPEN.swap(true, Ordering::SeqCst) { return Err(kind.failed()); }
+    let active = Active;
+    #[cfg(target_os = "linux")]
+    {
+        let (send, receive) = tokio::sync::oneshot::channel();
+        _app.clone().run_on_main_thread(move || {
+            use gtk::prelude::*;
+            use tauri::Manager;
+            let _active = active;
+            let parent = _app.get_webview_window("main").and_then(|w| w.gtk_window().ok());
+            let action = if matches!(kind, Kind::Directory) { gtk::FileChooserAction::SelectFolder } else { gtk::FileChooserAction::Open };
+            let dialog = gtk::FileChooserDialog::with_buttons(Some(kind.title()), parent.as_ref(), action,
+                &[("_Cancel", gtk::ResponseType::Cancel), ("_Open", gtk::ResponseType::Accept)]);
+            dialog.set_modal(true);
+            if let Some(initial) = initial { dialog.set_current_folder(initial); }
+            if !matches!(kind, Kind::Directory) {
+                let filter = gtk::FileFilter::new(); filter.set_name(Some(kind.title()));
+                filter.add_pattern(if matches!(kind, Kind::CoreArchive) { "*.tar.xz" } else { "*.furybackup" });
+                dialog.add_filter(filter);
+            }
+            let closing = dialog.clone();
+            let timer = gtk::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+                if CLOSING.load(Ordering::SeqCst) { closing.response(gtk::ResponseType::Cancel); }
+                gtk::glib::ControlFlow::Continue
+            });
+            let path = if dialog.run() == gtk::ResponseType::Accept { dialog.filename().map(|p| p.to_string_lossy().into_owned()) } else { None };
+            timer.remove(); dialog.close();
+            let _ = send.send(path);
+        }).map_err(|_| kind.failed())?;
+        receive.await.map_err(|_| kind.failed())
+    }
+    #[cfg(not(target_os = "linux"))]
+    tokio::task::spawn_blocking(move || {
+        let _active = active;
+        #[cfg(windows)]
+        let mut command = {
+            use std::os::windows::process::CommandExt;
+            let shell = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
+                .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+            let setup = match kind {
+                Kind::CoreArchive => "$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Chromium archive (*.tar.xz)|*.tar.xz';$d.CheckFileExists=$true;",
+                Kind::BackupArchive => "$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Fury backup (*.furybackup)|*.furybackup';$d.CheckFileExists=$true;",
+                Kind::Directory => "$d=[Windows.Forms.FolderBrowserDialog]::new();$d.Description='Choose a Fury backup or recovery folder';$d.ShowNewFolderButton=$true;if($env:FURY_PICKER_INITIAL){$d.SelectedPath=$env:FURY_PICKER_INITIAL;}",
+            };
+            let selected = if matches!(kind, Kind::Directory) { "$d.SelectedPath" } else { "$d.FileName" };
+            let script = format!("[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);Add-Type -AssemblyName System.Windows.Forms;{setup}try{{if($d.ShowDialog() -eq 'OK'){{[Console]::Write({selected})}}}}finally{{$d.Dispose()}}");
+            let mut command = std::process::Command::new(shell);
+            command.args(["-NoProfile", "-NonInteractive", "-STA", "-Command", &script]).creation_flags(0x08000000); command
+        };
+        #[cfg(target_os = "macos")]
+        let mut command = {
+            let script = if matches!(kind, Kind::Directory) { "try\nPOSIX path of (choose folder)\non error number -128\nreturn \"\"\nend try" }
+                else { "try\nPOSIX path of (choose file)\non error number -128\nreturn \"\"\nend try" };
+            let mut command = std::process::Command::new("/usr/bin/osascript"); command.args(["-e", script]); command
+        };
+        if let Some(initial) = initial { command.env("FURY_PICKER_INITIAL", initial); }
+        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+        collect(command.spawn().map_err(|_| kind.failed())?, &CLOSING).map_err(|_| kind.failed())
+    }).await.map_err(|_| kind.failed())?
 }
 
 #[cfg(all(test, windows))]
@@ -74,13 +118,8 @@ mod tests {
     #[test]
     fn closing_the_application_reaps_the_owned_picker_child_within_a_bound() {
         use std::os::windows::process::CommandExt;
-        let mut command = std::process::Command::new("ping.exe");
-        command
-            .args(["-n", "30", "127.0.0.1"])
-            .creation_flags(0x08000000)
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null());
-        let child = command.spawn().unwrap();
+        let child = std::process::Command::new("ping.exe").args(["-n", "30", "127.0.0.1"]).creation_flags(0x08000000)
+            .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
         let start = std::time::Instant::now();
         assert!(collect(child, &AtomicBool::new(true)).unwrap().is_none());
         assert!(start.elapsed() < std::time::Duration::from_secs(2));

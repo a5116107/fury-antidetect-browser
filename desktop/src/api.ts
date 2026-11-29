@@ -21,6 +21,24 @@ import { invoke } from "@tauri-apps/api/core";
 export const isDesktop =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+export interface BackupSummary {
+  id: string; path: string; created_at: string; app_version: string;
+  profiles: number; proxies: number; cookie_profiles: number; files: number;
+  bytes: number; plain_bytes: number; sha256: string;
+}
+export interface BackupRestored {
+  id: string; path: string; profiles: number; proxies: number; cookie_profiles: number; files: number; plain_bytes: number;
+}
+export interface BackupStatus {
+  id: string | null; operation: "create" | "verify" | "restore" | null;
+  state: "idle" | "running" | "cancelling" | "complete" | "cancelled" | "interrupted" | "failed";
+  stage: string; result: BackupSummary | BackupRestored | null; error: string | null;
+}
+export type BackupOperation =
+  | {operation: "create"; directory: string; password: string; ui: Record<string, string>}
+  | {operation: "verify"; path: string; password: string}
+  | {operation: "restore"; path: string; password: string; target: string};
+
 export type Perm =
   | "view" | "launch" | "edit_profile" | "edit_fingerprint" | "edit_proxy"
   | "reveal_secrets" | "export_cookies" | "create_profile" | "delete_profile"
@@ -1367,6 +1385,13 @@ export const api = {
   coreProgress: ():Promise<CoreProgress> => cmd("core_versions",{action:"status",version:null,path:null}),
   coreCancel: ():Promise<unknown> => cmd("core_versions",{action:"cancel",version:null,path:null}),
   pickCoreArchive: ():Promise<string|null> => cmd("choose_core_archive"),
+  backupStatus: ():Promise<BackupStatus> => cmd("backup_job", {action:"status",request:null,id:null}),
+  backupHistory: ():Promise<{items:BackupSummary[];restored:boolean}> => cmd("backup_job",{action:"history",request:null,id:null}),
+  backupStart: (operation:BackupOperation,requestId:string):Promise<BackupStatus> => cmd("backup_job",{action:"start",request:{...operation,request_id:requestId},id:null}),
+  backupCancel: (id:string):Promise<{cancelled:boolean}> => cmd("backup_job",{action:"cancel",request:null,id}),
+  backupChoose: (kind:"archive"|"directory",initial:string|null=null):Promise<string|null> => cmd("backup_choose",{kind,initial}),
+  backupOpen: ():Promise<void> => cmd("backup_open"),
+  backupPreferences: (applied=false):Promise<Record<string,string>> => cmd("backup_preferences",{applied}),
   profileCoreStatus: (id:string):Promise<{old:string|null;selected:string;committed:boolean;restoring:boolean}|null>=>cmd("profile_core",{action:"status",id,version:null,ack:null}),
   profileCore: (action:"switch"|"restore"|"keep",id:string,version?:string):Promise<unknown>=>cmd("profile_core",{action,id,version:version??null,ack:true}),
 

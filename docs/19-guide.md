@@ -287,6 +287,35 @@ and its account are yours; Fury sends nothing anywhere.
 
 ## 7. Common questions
 
+### Back up or restore this workspace
+
+In local mode, open **Settings → Data → Local backup & recovery**.
+
+1. Close running environments, choose **Create backup** and a backup folder,
+   then enter and confirm a recovery passphrase with at least 8 characters.
+   **Start backup** creates and verifies one encrypted `.furybackup` file.
+2. Keep the passphrase separately. **Verify backup** reads the whole file and
+   checks its authentication and file inventory without changing workspace data.
+3. **Restore a copy** asks for the backup, passphrase, parent folder and a new
+   copy name. An existing destination is preserved. When recovery finishes,
+   **Open independent copy** opens a separate Fury window for that workspace.
+
+The backup includes local projects, environments, proxy credentials, account
+storage, portable Cookies and supported preferences. Browser engines, caches
+and logs are excluded; install matching engine versions in the restored copy.
+Team sign-ins and organisation keys are not transferred. Browser passwords
+encrypted by the operating system need separate checking on another machine.
+
+Recovery preserves the current workspace. The new copy starts with API access
+disabled, old API tokens revoked and scheduled tasks paused; review its routes,
+engines and accounts before enabling them. A wrong passphrase or damaged file
+leaves the source and existing destination unchanged.
+
+The operation can continue after leaving Settings. **Cancel operation** stops
+unfinished work and cleans up its staging files. Restart-interrupted work is
+reported and never replayed automatically. Backups are manual; no schedule or
+automatic file deletion is enabled.
+
 **A new profile will not save.** It is probably being made "In the team", which
 needs a proxy. Pick one, or choose "On this computer".
 

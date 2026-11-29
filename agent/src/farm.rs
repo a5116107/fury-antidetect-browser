@@ -314,6 +314,14 @@ pub struct Farms {
 }
 
 impl Farms {
+    /// Restoring files is not approval to replay scheduled browser actions.
+    pub(crate) fn suspend_restored(path: PathBuf) -> anyhow::Result<()> {
+        if !path.exists() { return Ok(()); }
+        let mut farms = Self::load(path);
+        anyhow::ensure!(farms.error.is_none(), "backup.tasksInvalid");
+        for farm in &mut farms.list { farm.paused = true; }
+        farms.save()
+    }
     pub fn reload_after_error(&mut self) -> anyhow::Result<()> {
         if self.error.is_none() {
             return Ok(());

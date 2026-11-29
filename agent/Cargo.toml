@@ -62,7 +62,7 @@ rsa = "0.9"
 # this crate and a Windows release. Measured on the 0.1.6 Windows core,
 # 139 MB in, 508 MB out: 7.1s, against 1s for a multi-threaded system xz.
 lzma-rs = "0.3"
-chacha20poly1305 = "0.10"
+chacha20poly1305 = { version = "0.10", features = ["stream"] }
 argon2 = "0.5"
 keyring = "4"
 # Userspace WireGuard. `wg-quick` routes the whole machine, which is the

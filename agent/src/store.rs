@@ -20,6 +20,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 
+const VAULT_COLUMNS: &[(&str, &str, &[&str])] = &[
+    ("proxies", "id", &["password", "rotate_url"]),
+    ("credentials", "id", &["password", "totp"]),
+    ("agent_settings", "key", &["value"]),
+];
+
 #[derive(Clone)]
 pub struct Store {
     pool: SqlitePool,
@@ -1221,6 +1227,119 @@ impl Store {
     /// values the first could not open.
     pub fn vault(&self) -> &crate::vault::Vault {
         &self.vault
+    }
+
+    /// SQLite's own snapshot operation includes committed WAL content. A file
+    /// copy of fury.db alone does not, and checkpointing is not a snapshot.
+    pub(crate) async fn backup_snapshot(&self, dest: &Path) -> anyhow::Result<()> {
+        anyhow::ensure!(!dest.exists(), "backup.destinationExists");
+        sqlx::query("VACUUM INTO ?").bind(dest.to_string_lossy().as_ref())
+            .execute(&self.pool).await?;
+        fury_platform::perms::owner_only_file(dest)?;
+        Ok(())
+    }
+
+    /// Counts, profiles and carried cookie keys come from the same SQLite
+    /// snapshot, not a second read of a live store that may already have edits.
+    pub(crate) async fn backup_inventory(path: &Path, key: [u8; 32]) -> anyhow::Result<(Vec<Profile>, usize, std::collections::BTreeMap<String, [u8; 32]>)> {
+        let pool = SqlitePoolOptions::new().max_connections(1).connect_with(
+            SqliteConnectOptions::new().filename(path).read_only(true).pragma("trusted_schema", "OFF")).await?;
+        let snapshot = Self { pool, vault: std::sync::Arc::new(crate::vault::Vault::from_backup_key(key)) };
+        let result = async {
+            let mut connection = snapshot.pool.acquire().await?;
+            Self::check_snapshot_secrets(&mut connection, &snapshot.vault).await?;
+            drop(connection);
+            let mut profiles = snapshot.profiles(None).await?;
+            profiles.extend(snapshot.deleted_profiles().await?);
+            let proxies = snapshot.proxies().await?.len();
+            let mut keys = std::collections::BTreeMap::new();
+            for profile in &profiles {
+                if let Some(key) = snapshot.local_cookie_key(&profile.id).await? { keys.insert(profile.id.clone(), key); }
+            }
+            anyhow::Ok((profiles, proxies, keys))
+        }.await;
+        snapshot.pool.close().await;
+        result
+    }
+
+    async fn check_snapshot_secrets(connection: &mut sqlx::SqliteConnection, source: &crate::vault::Vault) -> anyhow::Result<()> {
+        for (table, _, columns) in VAULT_COLUMNS {
+            for column in *columns {
+                let values: Vec<String> = sqlx::query_scalar(&format!("SELECT {column} FROM {table} WHERE {column} IS NOT NULL"))
+                    .fetch_all(&mut *connection).await?;
+                anyhow::ensure!(values.iter().all(|value| !value.starts_with("fury:v1:") || source.opens(value)), "backup.sourceVaultInvalid");
+            }
+        }
+        Ok(())
+    }
+
+    /// A restored local profile may carry its own cookie key. A locked or
+    /// malformed saved key is an error, never permission to try the OS key.
+    pub(crate) async fn local_cookie_key(&self, id: &str) -> anyhow::Result<Option<[u8; 32]>> {
+        self.local_value(&format!("profile_cookie_key:{id}")).await?.map(|value| {
+            let raw = value.as_str().ok_or_else(|| anyhow::anyhow!("backup.cookieKeyInvalid"))?;
+            crate::bundle::decode_key(raw).ok_or_else(|| anyhow::anyhow!("backup.cookieKeyInvalid"))
+        }).transpose()
+    }
+
+    /// Re-encrypt only a staged snapshot, under the destination machine's
+    /// vault. No live store is closed, replaced or rewritten during recovery.
+    pub(crate) async fn restore_snapshot_vault(
+        path: &Path, source: &crate::vault::Vault, target: &crate::vault::Vault,
+        cookie_keys: &std::collections::BTreeMap<String, String>,
+    ) -> anyhow::Result<()> {
+        use sqlx::Connection;
+        anyhow::ensure!(target.available(), "backup.unlockVault");
+        let options = SqliteConnectOptions::new().filename(path).foreign_keys(true)
+            .pragma("trusted_schema", "OFF").journal_mode(sqlx::sqlite::SqliteJournalMode::Delete);
+        let mut connection = sqlx::SqliteConnection::connect_with(&options).await?;
+        let result = async {
+            let integrity: String = sqlx::query_scalar("PRAGMA integrity_check").fetch_one(&mut connection).await?;
+            anyhow::ensure!(integrity == "ok", "backup.databaseInvalid");
+            let mut tx = connection.begin().await?;
+            // These are the entire local Store's sealed-column registry, not
+            // arbitrary table/column names from an untrusted manifest.
+            for (table, key, columns) in VAULT_COLUMNS {
+                for column in *columns {
+                    let rows: Vec<(String, String)> = sqlx::query_as(&format!("SELECT {key}, {column} FROM {table} WHERE {column} IS NOT NULL"))
+                        .fetch_all(&mut *tx).await?;
+                    for (id, stored) in rows {
+                        if *table == "agent_settings" && !stored.starts_with("fury:v1:") { continue; }
+                        anyhow::ensure!(source.opens(&stored), "backup.sourceVaultInvalid");
+                        let plain = source.open_value(&stored);
+                        let sealed = target.seal(&plain);
+                        anyhow::ensure!(sealed != plain, "backup.unlockVault");
+                        sqlx::query(&format!("UPDATE {table} SET {column}=? WHERE {key}=?"))
+                            .bind(sealed).bind(id).execute(&mut *tx).await?;
+                    }
+                }
+            }
+            // Restoring a file is not permission to expose another HTTP API or
+            // resume callers holding old tokens on a new installation.
+            sqlx::query("DELETE FROM agent_settings WHERE key IN ('local_api_settings','backup_policy','backup_status','backup_history')")
+                .execute(&mut *tx).await?;
+            // Persist an explicit disabled setting: removing it alone would
+            // re-enable an API inherited through the target process environment.
+            sqlx::query("INSERT INTO agent_settings(key,value) VALUES('local_api_settings',?)")
+                .bind(serde_json::to_string(&LocalApiSettings::default())?).execute(&mut *tx).await?;
+            sqlx::query("UPDATE api_tokens SET revoked_at=COALESCE(revoked_at,strftime('%s','now'))")
+                .execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM api_idempotency").execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM proxy_leases").execute(&mut *tx).await?;
+            for (id, key) in cookie_keys {
+                anyhow::ensure!(uuid::Uuid::parse_str(id).is_ok() && crate::bundle::decode_key(key).is_some(), "backup.cookieKeyInvalid");
+                let found: i64 = sqlx::query_scalar("SELECT count(*) FROM profiles WHERE id=?")
+                    .bind(id).fetch_one(&mut *tx).await?;
+                anyhow::ensure!(found == 1, "backup.cookieKeyInvalid");
+                let sealed = target.seal(&serde_json::to_string(key)?);
+                sqlx::query("INSERT INTO agent_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+                    .bind(format!("profile_cookie_key:{id}")).bind(sealed).execute(&mut *tx).await?;
+            }
+            tx.commit().await?;
+            anyhow::Ok(())
+        }.await;
+        let closed = connection.close().await;
+        result?; closed?; Ok(())
     }
 
     pub async fn front_proxy(&self) -> anyhow::Result<crate::front_proxy::Config> {

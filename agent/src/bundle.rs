@@ -384,7 +384,7 @@ pub fn unpack(
     if sealed.len() < MAGIC.len() + NONCE_LEN || &sealed[..MAGIC.len()] != MAGIC {
         anyhow::bail!("this is not a Fury bundle");
     }
-    let key = unhex(&sealer.open(wrapped_key)).ok_or_else(|| {
+    let key = decode_key(&sealer.open(wrapped_key)).ok_or_else(|| {
         anyhow::anyhow!(
             "this bundle's key will not open here. A team profile needs the organisation key, \
              and a personal one needs the machine that packed it"
@@ -437,21 +437,7 @@ fn append_dir<W: Write>(
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if SKIP.iter().any(|s| *s == name) || SKIP_CACHES.iter().any(|s| *s == name) {
-            continue;
-        }
-        if dir == root && SKIP_COMPONENTS.iter().any(|s| *s == name) {
-            continue;
-        }
-        // Spell-check dictionaries, one per language the profile checks,
-        // downloaded by the browser into the top of the profile under a
-        // versioned name (de-DE-3-0.bdic, 6.5 MB on the tester's profile). The
-        // name changes with the version, so a suffix and not a list.
-        if dir == root && name.ends_with(".bdic") {
-            continue;
-        }
+        if !include_profile_path(path.strip_prefix(root)?) { continue; }
         if path.is_dir() {
             append_dir(archive, root, &path, swaps, used)?;
         } else if path.is_file() {
@@ -473,11 +459,18 @@ fn append_dir<W: Write>(
     Ok(())
 }
 
-fn hex(bytes: &[u8]) -> String {
+/// One account-state/cache boundary for team bundles and complete backups.
+pub(crate) fn include_profile_path(relative: &Path) -> bool {
+    let parts: Vec<_> = relative.components().map(|part| part.as_os_str().to_string_lossy()).collect();
+    if parts.iter().any(|name| SKIP.contains(&name.as_ref()) || SKIP_CACHES.contains(&name.as_ref())) { return false; }
+    !parts.first().is_some_and(|name| SKIP_COMPONENTS.contains(&name.as_ref()) || name.ends_with(".bdic"))
+}
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn unhex(s: &str) -> Option<[u8; 32]> {
+pub(crate) fn decode_key(s: &str) -> Option<[u8; 32]> {
     if s.len() != 64 {
         return None;
     }
