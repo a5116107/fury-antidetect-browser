@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import secrets
 import signal
 import socket
 import sqlite3
@@ -25,6 +26,45 @@ import tomllib
 
 HERE = Path(__file__).resolve().parent
 helpers = runpy.run_path(str(HERE / 'verify-front-proxy.py'))
+
+
+@contextlib.contextmanager
+def native_display(virtual=False):
+    """An optional authenticated X11 fixture; preserve the user's WSLg display."""
+    if not virtual:
+        yield
+        return
+    with helpers['fixture_home']('fury-x11-') as name:
+        root=Path(name);authority=root/'Xauthority';authority.touch(mode=0o600)
+        with socket.socket() as reservation:
+            reservation.bind(('127.0.0.1',0));port=reservation.getsockname()[1]
+        display='127.0.0.1:'+str(port-6000)
+        subprocess.run(['xauth','-f',str(authority),'source','-'],
+            input='add '+display+' . '+secrets.token_hex(16)+'\n',text=True,check=True,timeout=5)
+        prior={key:os.environ.get(key) for key in ('DISPLAY','XAUTHORITY','LIBGL_ALWAYS_SOFTWARE')}
+        with (root/'Xvfb.log').open('wb') as log:
+            server=subprocess.Popen(['Xvfb',':'+str(port-6000),'-screen','0','1600x1000x24',
+                '-nolisten','unix','-listen','tcp','-auth',str(authority)],stdout=log,stderr=log)
+            try:
+                deadline=time.monotonic()+8
+                while True:
+                    assert server.poll() is None,'Owned X11 server exited: '+(root/'Xvfb.log').read_text(errors='replace')[-1000:]
+                    try:
+                        with socket.create_connection(('127.0.0.1',port),timeout=.2):break
+                    except OSError:
+                        assert time.monotonic()<deadline,'Owned X11 display starts within its deadline'
+                        time.sleep(.05)
+                os.environ.update(DISPLAY=display,XAUTHORITY=str(authority),LIBGL_ALWAYS_SOFTWARE='1')
+                yield server
+            finally:
+                for key,value in prior.items():
+                    if value is None:os.environ.pop(key,None)
+                    else:os.environ[key]=value
+                if server.poll() is None:
+                    server.terminate()
+                    try:server.wait(timeout=5)
+                    except subprocess.TimeoutExpired:server.kill();server.wait(timeout=3)
+        print('LINUX_X11_CLEANUP: PASS (owned authenticated display exited; shared desktop unchanged)',flush=True)
 
 
 def stop_fixture_processes(home):
@@ -147,6 +187,74 @@ def owned_window(pid, close=False, key=None, modifiers=()):
         x.XCloseDisplay(display)
 
 
+def type_input(pid, control, value):
+    """Use one focused native X11 key sequence; never set a DOM/input value."""
+    from gi.repository import Atspi
+    text=str(value)
+    assert all(character.isascii() and (character.isalnum() or character in ' ._-/') for character in text), 'The fixture uses ordinary ASCII keyboard input'
+    x=ctypes.CDLL('libX11.so.6');xtest=ctypes.CDLL('libXtst.so.6')
+    pointer=ctypes.c_void_p;ulong=ctypes.c_ulong
+    x.XOpenDisplay.argtypes=[ctypes.c_char_p];x.XOpenDisplay.restype=pointer
+    x.XSetInputFocus.argtypes=[pointer,ulong,ctypes.c_int,ulong]
+    x.XKeysymToKeycode.argtypes=[pointer,ulong];x.XKeysymToKeycode.restype=ctypes.c_uint
+    x.XSync.argtypes=[pointer,ctypes.c_int];x.XCloseDisplay.argtypes=[pointer]
+    xtest.XTestFakeKeyEvent.argtypes=[pointer,ctypes.c_uint,ctypes.c_int,ulong]
+    display=x.XOpenDisplay(None);assert display
+    def key(symbol,pressed):
+        code=x.XKeysymToKeycode(display,symbol);assert code
+        assert xtest.XTestFakeKeyEvent(display,code,pressed,0)
+    try:
+        x.XSetInputFocus(display,owned_window(pid),1,0);x.XSync(display,False)
+        assert control.get_component_iface().grab_focus()
+        deadline=time.monotonic()+3
+        while not control.get_state_set().contains(Atspi.StateType.FOCUSED):
+            assert time.monotonic()<deadline,'The actual native input receives focus'
+            time.sleep(.02)
+        time.sleep(.08)
+        key(0xffe3,1);key(ord('a'),1);key(ord('a'),0);key(0xffe3,0)
+        x.XSync(display,False);time.sleep(.05)
+        for character in text:
+            shifted=character.isupper() or character=='_'
+            symbol=ord('-' if character=='_' else character.lower())
+            if shifted:key(0xffe1,1)
+            key(symbol,1);key(symbol,0)
+            if shifted:key(0xffe1,0)
+            x.XSync(display,False);time.sleep(.012)
+        time.sleep(.1)
+    finally:x.XCloseDisplay(display)
+
+
+def rendered_picture(picture):
+    """Reject empty/flat captures before they can become visual evidence."""
+    if picture is None:return False
+    pixels=picture.get_pixels();channels=picture.get_n_channels();stride=picture.get_rowstride()
+    colors={tuple(pixels[y*stride+x*channels:y*stride+x*channels+3])
+        for y in range(0,picture.get_height(),7) for x in range(0,picture.get_width(),7)}
+    return len(colors)>16
+
+
+def capture_window(pid,width,height,path):
+    import gi
+    gi.require_version('Gdk','3.0');gi.require_version('GdkX11','3.0')
+    from gi.repository import Gdk,GdkX11,GLib
+    display=Gdk.Display.get_default()
+    window=GdkX11.X11Window.foreign_new_for_display(display,owned_window(pid))
+    window.raise_();window.resize(width,height);display.sync()
+    time.sleep(.25)
+    deadline=time.monotonic()+8
+    while time.monotonic()<deadline:
+        while GLib.MainContext.default().pending():GLib.MainContext.default().iteration(False)
+        if tuple(window.get_geometry()[2:])==(width,height):
+            Gdk.error_trap_push()
+            picture=Gdk.pixbuf_get_from_window(window,0,0,width,height)
+            display.sync();error=Gdk.error_trap_pop()
+            if not error and rendered_picture(picture):
+                picture.savev(str(path),'png',[],[])
+                return picture
+        time.sleep(.15)
+    raise AssertionError('Owned native window must render nonblank pixels at '+str((width,height)))
+
+
 def desktop_smoke(desktop, client, home, expected_version=None):
     app = None
     prior = {key: os.environ.get(key) for key in ('DISPLAY', 'GDK_BACKEND', 'WAYLAND_DISPLAY')}
@@ -160,8 +268,8 @@ def desktop_smoke(desktop, client, home, expected_version=None):
             env.pop('WAYLAND_DISPLAY', None)
             app = subprocess.Popen([str(desktop)], env=env, stdout=log, stderr=log)
             import gi
-            gi.require_version('Atspi', '2.0'); gi.require_version('Gdk', '3.0'); gi.require_version('GdkX11', '3.0')
-            from gi.repository import Atspi, Gdk, GdkX11, GLib
+            gi.require_version('Atspi', '2.0'); gi.require_version('Gdk', '3.0')
+            from gi.repository import Atspi, Gdk, GLib
             Atspi.init(); Atspi.set_timeout(2000, 2000)
             def nodes():
                 desktop_root = Atspi.get_desktop(0)
@@ -213,7 +321,6 @@ def desktop_smoke(desktop, client, home, expected_version=None):
             assert settings.get_action_iface().do_action(0)
             done = button(('Done', 'Готово', '完成'))
             Gdk.init([])
-            window = GdkX11.X11Window.foreign_new_for_display(Gdk.Display.get_default(), owned_window(app.pid))
             samples = {}
             for theme, names in [('dark', ('Dark', 'Тёмная', '深色')), ('light', ('Light', 'Светлая', '浅色'))]:
                 choice = button(names)
@@ -223,20 +330,7 @@ def desktop_smoke(desktop, client, home, expected_version=None):
                     assert time.monotonic() < deadline, 'The actual native theme choice is pressed'
                     time.sleep(.1)
                 for width, height in [(900, 560), (1280, 800)]:
-                    window.resize(width, height)
-                    Gdk.Display.get_default().sync()
-                    deadline = time.monotonic() + 5
-                    while tuple(window.get_geometry()[2:]) != (width, height):
-                        while GLib.MainContext.default().pending(): GLib.MainContext.default().iteration(False)
-                        assert time.monotonic() < deadline, f'The actual owned client reaches {(width, height)}; measured {tuple(window.get_geometry()[2:])}'
-                        time.sleep(.1)
-                    time.sleep(.15)
-                    Gdk.error_trap_push()
-                    picture = Gdk.pixbuf_get_from_window(window, 0, 0, width, height)
-                    Gdk.Display.get_default().sync()
-                    error = Gdk.error_trap_pop()
-                    assert not error and picture, 'Capture the actual owned application, not a hidden GTK leader'
-                    picture.savev(str(HERE.parent / f'dist-win/linux-desktop-{theme}-{width}.png'), 'png', [], [])
+                    picture=capture_window(app.pid,width,height,HERE.parent/f'dist-win/linux-desktop-{theme}-{width}.png')
                     samples[theme] = tuple(picture.get_pixels()[:3])
                     assert button(('Done', 'Готово', '完成')).get_state_set().contains(Atspi.StateType.SHOWING)
             assert samples['dark'] != samples['light'], 'Theme screenshots must show different rendered pixels'
@@ -245,10 +339,7 @@ def desktop_smoke(desktop, client, home, expected_version=None):
             assert network.get_action_iface().do_action(0)
             port = button(('Front proxy port', '前置代理端口'), (Atspi.Role.SPIN_BUTTON, Atspi.Role.ENTRY))
             def type_port(value):
-                assert port.get_component_iface().grab_focus()
-                owned_window(app.pid, key=Gdk.KEY_a, modifiers=(Gdk.KEY_Control_L,))
-                for character in str(value):
-                    owned_window(app.pid, key=ord(character))
+                type_input(app.pid,port,value)
             type_port(0)
             save = button(('Save front proxy', '保存前置代理'))
             deadline = time.monotonic() + 5
@@ -480,6 +571,7 @@ def run(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--virtual-display',action='store_true',help='Use a private authenticated Xvfb, preserving the shared desktop')
     parser.add_argument('--agent', required=True, type=Path)
     parser.add_argument('--desktop', type=Path, help='Also exercise a native desktop built with tauri/custom-protocol')
     parser.add_argument('--desktop-package', type=Path, help='Extract and run the actual Debian desktop/adjacent agent in the owned fixture')
@@ -489,4 +581,5 @@ if __name__ == '__main__':
     parser.add_argument('--core', type=Path, help='Also exercise the real Linux Chromium in graphical and headless modes')
     parser.add_argument('--install-archive', type=Path, help='Verify core installation/replacement/rejection/rollback and tasks instead of repeating display-mode health checks')
     parser.add_argument('--session-home', type=Path, help=argparse.SUPPRESS)
-    run(parser.parse_args())
+    args=parser.parse_args()
+    with native_display(args.virtual_display):run(args)

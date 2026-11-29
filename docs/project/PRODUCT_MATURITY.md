@@ -1039,15 +1039,20 @@ LocalApiSettings/CoreManager已验证的视觉与控件，不为备份另换设�
   与完整备份复用同一账号数据/缓存边界；内核与备份复用原生选择器和Windows验收辅助，
   原有unhex更名并更新全部调用。未保留旧并行实现，未新增待实现占位符。
 
-剩余验收保持开放：Linux完整原生“口令→创建→错口令→恢复→独立窗口”的自动操作
-在WSLg未稳定通过，失败保存在`backup-full-linux-native-red.log`；目前证明了GTK界面、
-选择器与部分创建/校验操作，整套界面恢复流程仍待实际输入复核，不把Windows流程或
-Linux IPC成功替代该项。签名渠道/运营证书、其他物理机器与系统绑定浏览器密码、
+Linux安装版完整原生“口令→创建→错口令重试→恢复→独立窗口”已在认证隔离X11上
+通过，见`backup-full-linux-x11.log`。真实GTK选择器、AT-SPI普通控件与XTest键盘操作；
+副本关闭后捕获原窗口的深浅主题900/1280画面，拒绝纯黑/纯白画面，人工复核可见内容。
+独立副本的真实Cookie、代理凭据和Local Storage读回、原ID/API关闭/任务暂停/重启通过；
+两次独立Secret Service与原归档摘要保持不变。原WSLg输入仍失败，记录在
+`backup-full-linux-installed-native.log`，不把独立X11结果等同于WSLg输入稳定性。
+签名渠道/运营证书、其他物理机器与系统绑定浏览器密码、
 大规模目录/RTO仍保留原验收。按用户“先只做手动备份恢复”，自动策略不启用；RPO取决
 手动备份频率，当前不承诺每日一次。原始14项总量与PM14 partial状态不变。
 
-Linux最终安装冒烟的整体命令exit1：首次原生打开、实际相邻Agent、主题/900/1280/
-Tab/Escape/端口校验与退出全部PASS；第二次打开的无效端口键盘断言未通过。
-`backup-full-linux-installed-smoke.log`保留首次成功与第二次失败，不以其中PASS行
-宣布双次重开或完整Linux备份界面验收。用户原PM11历史基线见§25，当前增量观察
-在本节与STATE保留，等待可靠原生输入复核。
+Linux最终安装冒烟复核exit0：两次原生打开、实际相邻Agent、深浅主题/900/1280/
+Tab/Escape/端口校验/纠正与退出全部PASS，代理导入及提取全套本地运行回归也通过。
+`backup-full-linux-installed-smoke.log`现为认证隔离X11的成功结果，早先WSLg失败
+仍见原生失败记录。输入与捕获原位复用verify-linux，删除备份验证器的Windows宿主
+SendKeys/重复X11输入实现；副本客户端按生产规则计算独立socket，不继承源socket。
+验证器生命周期/原生socket/空白截图回归：Windows15项（11通过/4平台跳过），
+Linux15项（13通过/2平台跳过），独立显示成功/失败/重复运行均回收且还原环境。

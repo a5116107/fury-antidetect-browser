@@ -976,3 +976,19 @@ with the staged sidecar. Shared Cargo caches are retained. WSLg native password
 input remains an unverified observation after AT-SPI, X11 and owned Windows-host
 keyboard attempts; its full UI recovery criterion remains open with the failure
 log, rather than being replaced by the successful IPC or Windows native journey.
+
+## 2026-11-29 — Linux backup native acceptance and verifier evidence repair
+
+The installed0.7.3 GTK/WebKit backup create/wrong-pass retry/verify/restore/second
+window and real Cookie/secret/storage readback now pass on private authenticated
+X11. Xvfb uses a separate TCP display with an owner-only Xauthority cookie; no
+WSLg socket or shared permissions change. WSLg focus/input still fails and its
+installed-native log remains evidence of that specific observation.
+
+The earlier X11 run saved black screenshots despite passing interaction. The
+verifier now rejects flat frames, disables unsupported DMABUF capture, closes
+the tested copy before capturing the original window and shares one capture and
+keyboard implementation. Actual dark/light900/1280 screenshots were inspected.
+The installed twice-reopen/keyboard/invalid-port/recovery and proxy runtime suite
+passes in the same private-X11 profile. Windows15 verifier tests/4platform skips
+and Linux15/2platform skips pass; success/failure/repeated display teardown tested.

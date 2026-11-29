@@ -14,12 +14,15 @@ two independent Secret Services+actual Cookie restore PASS on installed Agent:
 dist-win/backup-full-linux-installed-runtime.log.
 Full suites: Windows419+2ignored/desktop49; Linux422+2ignored/desktop48;
 frontend build and3 UI logic tests PASS. Source/native/release evidence plan§28.
-Linux native backup full UI remains partial: source creates/verifies, but WSLg
-password/focus automation unstable at restore; native-red.log retains failure.
-Existing installed smoke first full reopen PASS; second invalid-port keyboard
-assertion failed; backup-full-linux-installed-smoke.log exit1, not all-pass.
-Next PM14.3: reproduce stable native Linux input/restore/reopen on real desktop
-(owner operator/verification host); independent ready PM08 visual RPA design/code.
+Linux installed native full backup/restore/copy/Cookie PASS on private X11;
+backup-full-linux-x11.log exit0, rendered dark/light900/1280 reviewed (not blank).
+Installed Linux twice-reopen/keyboard/proxy-fixture smoke exit0. WSLg input still
+fails separately; installed-native.log retains failure. Verifier regression:
+Windows15 (4platform skips)/Linux15 (2platform skips), syntax4 PASS.
+Next urgent PM14 repair: installed Windows39372 spawned1071 Agents, main normal
+close released1070 duplicates;1880 retained with1live environment. Fix startup
+serialization/error classification and pre-database instance lock, test/install.
+Then independent ready PM08 visual RPA design/code. No automatic backup schedule.
 PM03 supplier allowlist/quota/actual egress, PM12 devices/engines, PM13 SSO/IdP,
 PM14 signed update/cert/other physical machine/password/RTO remain open.
 Historical host-rejected TEMP roots and desktop/dist/assets114 obsolete files
@@ -54,8 +57,8 @@ Historical host-rejected TEMP roots and desktop/dist/assets114 obsolete files
 - PM13 partial: two native clients verify actual team handoff/cookie roundtrip/lock,
   fresh permissions/session revoke/key rotation/data restoration; SSO/IdP still open.
 - PM14 partial: manual full-data backup/independent key recovery verified on
-  Windows/Linux; installed Windows native flow complete (§28). Linux full native
-  input/restore/reopen, signed feed/cert, physical-machine/OS-bound fields and RTO
+  Windows/Linux; installed Windows and Linux private-X11 native flows complete
+  (§28). WSLg input, signed feed/cert, physical-machine/OS-bound fields and RTO
   remain open; project restore fixed and installed (§27). No automatic schedule.
 
 ## Preserved prior evidence and external observations

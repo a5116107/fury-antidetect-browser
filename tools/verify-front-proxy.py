@@ -144,15 +144,19 @@ def proxy(user, password, routes):
 
 
 class Agent:
-    def __init__(self, executable, core, home):
+    def __init__(self, executable, core, home, native_endpoint=False):
         self.env = os.environ.copy()
         self.env.update(FURY_HOME=str(home), FURY_CORE=str(core), FURY_IP_CHECK="http://check.invalid/json")
         tag = hashlib.sha256(str(home).encode("utf-8")).hexdigest()[:8]
         if os.name == "nt":
             self.pipe = "\\\\.\\pipe\\fury-" + tag
         else:
-            self.pipe = str(home / "agent.sock")
-            self.env['FURY_SOCKET'] = self.pipe
+            if native_endpoint:
+                self.pipe = str(Path(self.env.get('TMPDIR', '/tmp')) / f'fury-{tag}.sock')
+                self.env.pop('FURY_SOCKET', None)
+            else:
+                self.pipe = str(home / "agent.sock")
+                self.env['FURY_SOCKET'] = self.pipe
         self.executable = executable
         self.home = home
         self.process = None

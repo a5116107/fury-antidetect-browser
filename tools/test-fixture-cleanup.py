@@ -3,6 +3,7 @@
 """Regression for the shared native verifier's scratch lifecycle."""
 import ctypes
 import gc
+import hashlib
 import os
 from pathlib import Path
 import runpy
@@ -77,6 +78,17 @@ class BrowserCloseTests(unittest.TestCase):
 
 
 class FixtureCleanupTests(unittest.TestCase):
+    @unittest.skipUnless(os.name != 'nt', 'Native desktop Unix socket semantics')
+    def test_native_copy_uses_its_production_socket_without_inherited_override(self):
+        with fixture_home('fury-native-ipc-') as name:
+            root=Path(name)
+            with patch.dict(os.environ, {'TMPDIR':str(root), 'FURY_SOCKET':'/unrelated/agent.sock'}):
+                client=helpers['Agent'](Path('/no-executable'),Path('/no-core'),root/'copy',native_endpoint=True)
+            tag=hashlib.sha256(str(root/'copy').encode('utf-8')).hexdigest()[:8]
+            self.assertEqual(client.pipe,str(root/f'fury-{tag}.sock'))
+            self.assertNotIn('FURY_SOCKET',client.env)
+        self.assertFalse(root.exists())
+
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Native Linux process ownership')
     def test_linux_fatal_consumer_cleanup_protects_unrelated_processes(self):
         stop = runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))['stop_fixture_processes']
@@ -203,6 +215,48 @@ class FixtureCleanupTests(unittest.TestCase):
                 release.join(timeout=6)
                 self.assertFalse(release.is_alive())
         self.assertFalse(root.exists())
+
+
+class NativeCaptureTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith('linux'),'Native X11 process lifecycle')
+    def test_private_display_releases_server_and_restores_shared_session_on_failure(self):
+        display=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))['native_display']
+        prior={key:os.environ.get(key) for key in ('DISPLAY','XAUTHORITY','LIBGL_ALWAYS_SOFTWARE')}
+        for failed_body in (False,True,False):
+            server=None;authority=None
+            try:
+                with display(True) as server:
+                    self.assertIsNone(server.poll())
+                    authority=Path(os.environ['XAUTHORITY'])
+                    self.assertTrue(authority.is_file())
+                    self.assertEqual(authority.stat().st_mode & 0o777,0o600)
+                    self.assertTrue(os.environ['DISPLAY'].startswith('127.0.0.1:'))
+                    self.assertEqual(os.environ['LIBGL_ALWAYS_SOFTWARE'],'1')
+                    if failed_body:raise RuntimeError('Original native display fixture failure')
+            except RuntimeError as error:
+                self.assertTrue(failed_body)
+                self.assertEqual(str(error),'Original native display fixture failure')
+            self.assertIsNotNone(server.returncode)
+            self.assertFalse(authority.parent.exists())
+            self.assertEqual({key:os.environ.get(key) for key in prior},prior)
+
+    def test_flat_frames_are_rejected_and_rendered_content_survives_row_padding(self):
+        rendered=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))['rendered_picture']
+        picture=Mock()
+        picture.get_n_channels.return_value=3
+        picture.get_width.return_value=90
+        picture.get_height.return_value=50
+        picture.get_rowstride.return_value=272
+        self.assertFalse(rendered(None))
+        for color in (b'\0\0\0',b'\xff\xff\xff'):
+            picture.get_pixels.return_value=(color*90+b'\0\0')*50
+            self.assertFalse(rendered(picture),'A flat GPU frame is not UI evidence')
+        picture.get_pixels.return_value=b''.join(bytes((x,y,100)) for y in range(50) for x in range(90))
+        picture.get_rowstride.return_value=270
+        self.assertTrue(rendered(picture))
+        picture.get_pixels.return_value=b''.join(b''.join(bytes((x,y,100)) for x in range(90))+b'\0\0' for y in range(50))
+        picture.get_rowstride.return_value=272
+        self.assertTrue(rendered(picture))
 
 
 if __name__ == "__main__":

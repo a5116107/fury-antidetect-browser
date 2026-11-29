@@ -3,7 +3,6 @@
 """Manual backup acceptance using real SQLite, OS vaults, Chromium and native UI."""
 import argparse
 import contextlib
-import ctypes
 import hashlib
 import http.server
 import json
@@ -256,7 +255,7 @@ def native_windows(args, root):
         child=subprocess.check_output([shutil.which('pwsh') or 'powershell','-NoProfile','-Command',
             f'Get-CimInstance Win32_Process | Where-Object {{$_.ParentProcessId -eq {app.pid} -and $_.Name -eq \'fury-desktop.exe\'}} | Select-Object -ExpandProperty ProcessId'],creationflags=subprocess.CREATE_NO_WINDOW,text=True,timeout=8)
         copy_pid=int(child.strip());assert copy_pid!=app.pid
-        copy_agent=helpers['Agent'](args.agent,args.core,target)
+        copy_agent=helpers['Agent'](args.agent,args.core,target,native_endpoint=True)
         wait(lambda: target.is_dir() and not (target/'.restore-ui.json').exists(),'Independent native copy applies whitelisted preferences',30)
         await_agent(copy_agent)
         assert copy_agent.call('backup.history')==dict(items=[],restored=True)
@@ -284,8 +283,8 @@ def native_windows(args, root):
 
 def native_linux(args, root):
     import gi
-    gi.require_version('Atspi','2.0');gi.require_version('Gdk','3.0')
-    from gi.repository import Atspi,Gdk,GdkX11,GLib
+    gi.require_version('Atspi','2.0')
+    from gi.repository import Atspi,GLib
     Atspi.init();Atspi.set_timeout(1500,1500)
     facts=json.loads((root/'fixture.json').read_text())
     home=root/'source';agent=helpers['Agent'](args.agent,args.core,home)
@@ -324,45 +323,15 @@ def native_linux(args, root):
         node=find(name,roles,True);assert node.get_action_iface().do_action(0)
     def fill(name,value):
         node=find(name,(Atspi.Role.ENTRY,Atspi.Role.PASSWORD_TEXT),True)
-        # WSLg forwards real desktop keyboard events through its Windows host.
-        # Give only this owned window a unique caption before host automation.
-        caption='Fury backup fixture '+str(app.pid)
-        x=ctypes.CDLL('libX11.so.6')
-        x.XOpenDisplay.argtypes=[ctypes.c_char_p];x.XOpenDisplay.restype=ctypes.c_void_p
-        x.XStoreName.argtypes=[ctypes.c_void_p,ctypes.c_ulong,ctypes.c_char_p]
-        x.XInternAtom.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_int];x.XInternAtom.restype=ctypes.c_ulong
-        x.XChangeProperty.argtypes=[ctypes.c_void_p,ctypes.c_ulong,ctypes.c_ulong,ctypes.c_ulong,ctypes.c_int,ctypes.c_int,ctypes.c_char_p,ctypes.c_int]
-        x.XFlush.argtypes=[ctypes.c_void_p];x.XCloseDisplay.argtypes=[ctypes.c_void_p]
-        display=x.XOpenDisplay(None);assert display
-        try:
-            main=linux['owned_window'](app.pid)
-            assert x.XStoreName(display,main,caption.encode())
-            x.XChangeProperty(display,main,x.XInternAtom(display,b'_NET_WM_NAME',0),x.XInternAtom(display,b'UTF8_STRING',0),8,0,caption.encode(),len(caption))
-            x.XFlush(display)
-        finally:x.XCloseDisplay(display)
-        shell=Path('/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe')
-        assert shell.is_file(),'This native keyboard acceptance targets the recorded WSLg host'
-        escaped=value.replace("'","''")
-        import base64
-        def host(script):
-            command=[str(shell),'-NoProfile','-OutputFormat','Text','-EncodedCommand',base64.b64encode(script.encode('utf-16le')).decode()]
-            completed=subprocess.run(command,capture_output=True,timeout=8)
-            assert completed.returncode==0,'Owned WSLg native keyboard bridge: '+completed.stderr.decode('utf-8',errors='replace')[-1000:]
-        setup="$ErrorActionPreference='Stop';$s=New-Object -ComObject WScript.Shell;"
-        host(setup+f"if(!$s.AppActivate('{caption}')){{throw 'Owned WSLg window is not active'}};Start-Sleep -Milliseconds 200")
-        assert find(name,(Atspi.Role.ENTRY,Atspi.Role.PASSWORD_TEXT),True).get_component_iface().grab_focus()
-        time.sleep(.2)
-        host(setup+"$s.SendKeys('^a');Start-Sleep -Milliseconds 100;"+f"$s.SendKeys('{escaped}');Start-Sleep -Milliseconds 200")
-        time.sleep(.2)
-        # Password accessibility names do not promise a masked character count.
-        # The enabled action and actual encrypted job outcome verify the input.
+        linux['type_input'](app.pid,node,value)
     def completed(name):
         find(name)
         wait(lambda:agent.call('backup.status')['state']=='complete','Native completion is durable')
     try:
         agent.start()
         env={**agent.env,'FURY_AGENT':str(args.agent),'GDK_BACKEND':'x11',
-            'GTK_IM_MODULE':'gtk-im-context-simple','XMODIFIERS':'@im=none'}
+            'GTK_IM_MODULE':'gtk-im-context-simple','XMODIFIERS':'@im=none',
+            'WEBKIT_DISABLE_DMABUF_RENDERER':'1'}
         env.pop('WAYLAND_DISPLAY',None)
         app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log)
         click('Settings');click('Data',(Atspi.Role.PAGE_TAB,))
@@ -390,7 +359,7 @@ def native_linux(args, root):
         copy_pid=wait(opened,'Actual second Linux native process')
         assert Path(f'/proc/{copy_pid}/exe').resolve()==args.desktop.resolve()
         wait(lambda:target.is_dir() and not (target/'.restore-ui.json').exists(),'Native restored preferences applied',30)
-        copy_agent=helpers['Agent'](args.agent,args.core,target)
+        copy_agent=helpers['Agent'](args.agent,args.core,target,native_endpoint=True)
         assert copy_agent.pipe!=agent.pipe
         await_agent(copy_agent)
         assert copy_agent.call('backup.history')==dict(items=[],restored=True)
@@ -399,17 +368,18 @@ def native_linux(args, root):
         assert not copy_agent.call('localApi.settings.get')['enabled']
         assert copy_agent.call('farm.list')['farms'][0]['paused']
         with origin(facts['port']) as port:browser_state(copy_agent,facts['profile'],f'http://127.0.0.1:{port}/account')
-        window=GdkX11.X11Window.foreign_new_for_display(Gdk.Display.get_default(),linux['owned_window'](app.pid))
+        linux['owned_window'](copy_pid,close=True)
+        wait(lambda:not Path(f'/proc/{copy_pid}/exe').exists(),'Restored native window closes normally',15)
+        copy_pid=None
+        with contextlib.suppress(OSError):copy_agent.call('agent.shutdown')
+        copy_agent=None
+        samples={}
         for theme,label in [('dark','Dark'),('light','Light')]:
             click('General',(Atspi.Role.PAGE_TAB,));click(label);click('Data',(Atspi.Role.PAGE_TAB,))
             for width,height in [(1280,800),(900,560)]:
-                window.resize(width,height);Gdk.Display.get_default().sync()
-                wait(lambda:tuple(window.get_geometry()[2:])==(width,height),'Linux native window geometry',5)
-                time.sleep(.2);Gdk.error_trap_push()
-                picture=Gdk.pixbuf_get_from_window(window,0,0,width,height)
-                Gdk.Display.get_default().sync();error=Gdk.error_trap_pop()
-                assert not error and picture
-                picture.savev(str(HERE.parent/f'dist-win/backup-full-linux-{theme}-{width}.png'),'png',[],[])
+                picture=linux['capture_window'](app.pid,width,height,HERE.parent/f'dist-win/backup-full-linux-{theme}-{width}.png')
+                samples[theme]=tuple(picture.get_pixels()[:3])
+        assert samples['dark']!=samples['light'],'Native backup themes render different backgrounds'
         assert digest(facts['path'])==facts['sha256']
         print('MANUAL_BACKUP_LINUX_NATIVE: PASS (actual GTK/WebKit forms and native chooser; create/verify/wrong-pass/restore; independent native home/socket/preferences; real Cookie/secret/account storage; dark/light 900/1280; original archive retained)',flush=True)
     finally:
@@ -461,7 +431,10 @@ def run(args):
 if __name__=='__main__':
     sys.stdout.reconfigure(encoding='utf-8',errors='replace')
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--virtual-display',action='store_true',help='Use the shared native Linux verifier\'s private X11 fixture')
     p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True)
     p.add_argument('--desktop',type=Path)
     p.add_argument('--session',choices=['source','target']);p.add_argument('--root',type=Path)
-    run(p.parse_args())
+    args=p.parse_args()
+    assert not args.virtual_display or linux,'The private X11 option applies to Linux verification'
+    with linux['native_display'](args.virtual_display) if linux else contextlib.nullcontext():run(args)
