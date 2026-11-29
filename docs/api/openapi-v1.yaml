@@ -13,6 +13,32 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /identity:
+    get:
+      operationId: getNodeIdentity
+      description: Persistent installation identity and scopes of the presented token. Restored installations receive a new identity.
+      x-required-scope: status:read
+      responses: {"200": {$ref: '#/components/responses/Success'}}
+  /tasks:
+    get:
+      operationId: listLocalTaskSummaries
+      description: Local-only task summaries, excluding workflow bindings, target servers, and URLs. Team tasks require the team client.
+      x-required-scope: tasks:read
+      parameters: [{$ref: '#/components/parameters/Limit'}, {$ref: '#/components/parameters/Cursor'}, {$ref: '#/components/parameters/Sort'}, {$ref: '#/components/parameters/Order'}, {$ref: '#/components/parameters/Search'}]
+      responses: {"200": {$ref: '#/components/responses/PagedSuccess'}, "400": {$ref: '#/components/responses/Problem'}}
+  /tasks/{id}/cancel:
+    post:
+      operationId: cancelLocalTask
+      x-required-scope: tasks:cancel
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses: {"200": {$ref: '#/components/responses/Success'}, "404": {$ref: '#/components/responses/Problem'}, "409": {$ref: '#/components/responses/Problem'}}
+  /profiles/{id}/health:
+    get:
+      operationId: readLocalHealthVerdicts
+      description: Observed local history only; empty means untested. Omits raw network facts and configured endpoints. Does not start a probe.
+      x-required-scope: health:read
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses: {"200": {$ref: '#/components/responses/Success'}, "404": {$ref: '#/components/responses/Problem'}}
   /status:
     get:
       operationId: getStatus
@@ -201,7 +227,7 @@ components:
     Envelope:
       type: object
       required: [ok, data]
-      properties: {ok: {const: true}, data: {type: object, additionalProperties: true}}
+      properties: {ok: {const: true}, data: {type: [object, array], additionalProperties: true}}
     PagedEnvelope:
       type: object
       required: [ok, data, pagination]

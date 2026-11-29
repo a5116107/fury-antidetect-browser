@@ -64,6 +64,10 @@ try {
   await page.getByRole('checkbox', { name: '启用本地 API', exact: true }).check();
   await button('保存设置').click();
   await until(async () => /正在监听/.test(await page.locator('.localApiHeading').innerText()), 'Real listener starts');
+  await page.getByRole('checkbox', { name: '读取本机任务摘要', exact: true }).check();
+  await page.getByRole('checkbox', { name: '读取本机环境体检结论', exact: true }).check();
+  assert.equal(await page.getByRole('checkbox', { name: '取消本机任务', exact: true }).isChecked(), false,
+    'Mobile write access is opt-in');
   await page.getByRole('textbox', { name: '令牌名称', exact: true }).fill('Native local API verifier');
   await button('创建令牌').click();
   await page.locator('.localApiSecret code').waitFor();
@@ -87,6 +91,10 @@ try {
 
   const get = path => fetch(`http://127.0.0.1:${port}/v1${path}`, { headers: { Authorization: `Bearer ${token}` } });
   assert.equal((await get('/status')).status, 200);
+  const identity = await (await get('/identity')).json();
+  assert.equal(identity.data.scope, 'local');
+  assert.ok(identity.data.scopes.includes('tasks:read') && identity.data.scopes.includes('health:read'));
+  assert.equal((await get('/tasks')).status, 200);
   const proxies = await (await get('/proxies?limit=1&sort=name')).json();
   assert.equal(proxies.data.length, 1);
   assert.ok(proxies.pagination.next_cursor);

@@ -1316,7 +1316,7 @@ impl Store {
             }
             // Restoring a file is not permission to expose another HTTP API or
             // resume callers holding old tokens on a new installation.
-            sqlx::query("DELETE FROM agent_settings WHERE key IN ('local_api_settings','backup_policy','backup_status','backup_history')")
+            sqlx::query("DELETE FROM agent_settings WHERE key IN ('local_api_settings','local_api_node_id','backup_policy','backup_status','backup_history')")
                 .execute(&mut *tx).await?;
             // Persist an explicit disabled setting: removing it alone would
             // re-enable an API inherited through the target process environment.
@@ -1395,6 +1395,13 @@ impl Store {
         }
         tx.commit().await?;Ok(())
     }
+    pub async fn api_node_id(&self) -> anyhow::Result<String> {
+        sqlx::query("INSERT OR IGNORE INTO agent_settings(key,value) VALUES('local_api_node_id',?)")
+            .bind(uuid::Uuid::now_v7().to_string()).execute(&self.pool).await?;
+        Ok(sqlx::query_scalar("SELECT value FROM agent_settings WHERE key='local_api_node_id'")
+            .fetch_one(&self.pool).await?)
+    }
+
     pub async fn local_api_settings(&self) -> anyhow::Result<Option<LocalApiSettings>> {
         let raw: Option<String> = sqlx::query_scalar(
             "SELECT value FROM agent_settings WHERE key='local_api_settings'",

@@ -71,6 +71,7 @@ pub fn validate_api_scopes(scopes: &[String]) -> anyhow::Result<()> {
         "profiles:start", "profiles:stop", "proxies:read", "proxies:write",
         "proxies:import", "proxies:check", "proxies:rotate",
         "proxies:credentials:read",
+        "tasks:read", "tasks:cancel", "health:read",
     ];
     anyhow::ensure!(!scopes.is_empty() && scopes.len() <= ALLOWED.len(), "api.scopesInvalid");
     let mut seen = std::collections::HashSet::new();
@@ -277,6 +278,10 @@ struct Request {
 
 #[derive(Debug, Clone)]
 enum ApiAction {
+    Identity,
+    TasksList,
+    TaskCancel(String),
+    ProfileHealth(String),
     Status,
     PersonasList,
     ProfilesList,
@@ -332,6 +337,8 @@ fn valid_path_id(id: &str) -> bool {
 
 fn resolve_endpoint(method: &str, path: &str) -> Option<ApiEndpoint> {
     let exact = match (method, path) {
+        ("GET", "/v1/identity") => Some(endpoint(ApiAction::Identity, "status:read", method)),
+        ("GET", "/v1/tasks") => Some(endpoint(ApiAction::TasksList, "tasks:read", method)),
         ("GET", "/v1/status") => Some(endpoint(ApiAction::Status, "status:read", method)),
         ("GET", "/v1/personas") => Some(endpoint(ApiAction::PersonasList, "personas:read", method)),
         ("GET", "/v1/profiles") => Some(endpoint(ApiAction::ProfilesList, "profiles:read", method)),
@@ -350,6 +357,12 @@ fn resolve_endpoint(method: &str, path: &str) -> Option<ApiEndpoint> {
 
     let parts: Vec<_> = path.strip_prefix("/v1/")?.split('/').collect();
     match parts.as_slice() {
+        ["tasks", id, "cancel"] if valid_path_id(id) && method == "POST" => {
+            Some(endpoint(ApiAction::TaskCancel((*id).into()), "tasks:cancel", method))
+        }
+        ["profiles", id, "health"] if valid_path_id(id) && method == "GET" => {
+            Some(endpoint(ApiAction::ProfileHealth((*id).into()), "health:read", method))
+        }
         ["profiles", id] if valid_path_id(id) => match method {
             "GET" => Some(endpoint(ApiAction::ProfileGet((*id).into()), "profiles:read", method)),
             "PATCH" => Some(endpoint(ApiAction::ProfilePatch((*id).into()), "profiles:write", method)),
@@ -416,7 +429,7 @@ fn parse_list_query(raw: &str, collection: &str) -> anyhow::Result<ApiListQuery>
     let allowed_sort: &[&str] = match collection {
         "profiles" => &["id", "name", "status"],
         "proxies" => &["id", "name", "kind", "country"],
-        "personas" => &["id", "name"],
+        "personas" | "tasks" => &["id", "name"],
         _ => &[],
     };
     anyhow::ensure!(allowed_sort.contains(&sort.as_str()) && ["asc", "desc"].contains(&order.as_str()), "api.queryInvalid");
@@ -426,7 +439,7 @@ fn parse_list_query(raw: &str, collection: &str) -> anyhow::Result<ApiListQuery>
         match key.as_str() {
             "project_id" | "status" if collection == "profiles" => { filters.insert(key, value); }
             "kind" | "country" if collection == "proxies" => { filters.insert(key, value); }
-            "search" if matches!(collection, "profiles" | "proxies" | "personas") => { filters.insert(key, value); }
+            "search" if matches!(collection, "profiles" | "proxies" | "personas" | "tasks") => { filters.insert(key, value); }
             _ => anyhow::bail!("api.queryInvalid"),
         }
     }
@@ -637,6 +650,34 @@ async fn execute_endpoint(
     if_match: Option<&str>,
 ) -> anyhow::Result<ApiResult> {
     match action {
+        ApiAction::Identity => Ok(api_success(agent.api_identity().await?)),
+        ApiAction::TasksList => {
+            let query = list_query.as_ref().ok_or_else(|| anyhow::anyhow!("api.queryInvalid"))?;
+            let value = agent.api_local_tasks().await?;
+            let (rows, pagination) = page_list(value, "tasks", query)?;
+            Ok(ApiResult { status: 200, body: serde_json::json!({ "ok": true, "data": rows, "pagination": pagination }), etag: None })
+        }
+        ApiAction::TaskCancel(id) => {
+            // A local token grants no authority over team tasks that require
+            // a current server role/session. Never forward those blindly.
+            let tasks = agent.api_local_tasks().await?;
+            anyhow::ensure!(tasks.as_array().is_some_and(|rows| rows.iter().any(|row| row["id"] == *id)), "api.resourceNotFound");
+            Ok(api_success(agent.dispatch_public("farm.cancel", serde_json::json!({"id": id})).await?))
+        }
+        ApiAction::ProfileHealth(id) => {
+            get_resource(agent, "profiles.get", id).await?;
+            let value = agent.dispatch_public("profile.health.history", serde_json::json!({"id": id, "scope": "local"})).await?;
+            // Only observed verdicts; omit configured URLs, raw network facts
+            // and launch data. An empty history remains explicitly untested.
+            let reports: Vec<_> = value.as_array().into_iter().flatten().map(|report| {
+                let checks: Vec<_> = report["checks"].as_array().into_iter().flatten().map(|check|
+                    serde_json::json!({"key":check["key"],"verdict":check["verdict"],"code":check["code"]})
+                ).collect();
+                serde_json::json!({"id":report["id"],"profile_id":report["profile_id"],"state":report["state"],
+                    "verdict":report["verdict"],"started_at":report["started_at"],"finished_at":report["finished_at"],"checks":checks})
+            }).collect();
+            Ok(api_success(serde_json::json!(reports)))
+        }
         ApiAction::Status => Ok(api_success(agent.dispatch_public("status", serde_json::json!({})).await?)),
         ApiAction::PersonasList => {
             let query = list_query.as_ref().ok_or_else(|| anyhow::anyhow!("api.queryInvalid"))?;
@@ -931,10 +972,11 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
             return respond_problem(&mut stream, status, &code, &request_id, &request.path).await;
         }
     };
-    let list_query = if matches!(endpoint.action, ApiAction::ProfilesList | ApiAction::ProxiesList | ApiAction::PersonasList) {
+    let list_query = if matches!(endpoint.action, ApiAction::ProfilesList | ApiAction::ProxiesList | ApiAction::PersonasList | ApiAction::TasksList) {
         let collection = match endpoint.action {
             ApiAction::ProfilesList => "profiles",
             ApiAction::ProxiesList => "proxies",
+            ApiAction::TasksList => "tasks",
             _ => "personas",
         };
         match parse_list_query(&request.query, collection) {
@@ -984,6 +1026,10 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
     let result = execute_endpoint(&agent, &endpoint.action, body, list_query, request.if_match.as_deref()).await;
     match result {
         Ok(mut result) => {
+            if matches!(endpoint.action, ApiAction::Identity) {
+                // Self introspection, not token management or scope escalation.
+                result.body["data"]["scopes"] = serde_json::json!(scopes);
+            }
             redact_api_secrets(&mut result.body);
             let serialized = serde_json::to_string(&result.body)?;
             if let Some(key) = idempotency_key {
@@ -1401,7 +1447,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let client = TcpStream::connect(address).await.unwrap();
         let (server_stream, _) = listener.accept().await.unwrap();
-        let request = tokio::spawn(handle(server_stream, agent));
+        let request = tokio::spawn(handle(server_stream, agent.clone()));
         let mut response = Vec::new();
         let completed = tokio::time::timeout(
             std::time::Duration::from_secs(4),
@@ -1415,6 +1461,7 @@ mod tests {
         assert!(response.starts_with(b"HTTP/1.1 408 Request Timeout"));
         request.abort();
         let _ = request.await;
+        agent.close_for_tests().await;
     }
 
     #[tokio::test]
@@ -1467,6 +1514,7 @@ mod tests {
             assert!(!response.contains("fixture-password"), "{path} leaked a password");
             assert!(!response.contains("fixture-rotation-secret"), "{path} leaked a credential URL");
         }
+        agent.close_for_tests().await;
     }
 
     #[tokio::test]
@@ -1518,9 +1566,10 @@ mod tests {
             .dispatch_public("localApi.tokens.revoke", serde_json::json!({ "id": id }))
             .await
             .unwrap();
-        assert!(get(agent, "/v1/status", &secret)
+        assert!(get(agent.clone(), "/v1/status", &secret)
             .await
             .starts_with("HTTP/1.1 401 Unauthorized"));
+        agent.close_for_tests().await;
     }
 
     #[tokio::test]
@@ -1610,9 +1659,10 @@ mod tests {
         ).await;
         assert!(stale.starts_with("HTTP/1.1 409 Conflict"));
         assert_eq!(response_body(&stale)["code"], "api.versionConflict");
-        let after = get(agent, &format!("/v1/profiles/{created_id}"), &token).await;
+        let after = get(agent.clone(), &format!("/v1/profiles/{created_id}"), &token).await;
         assert_eq!(response_body(&after)["data"]["name"], "Renamed");
         assert_eq!(ids.len(), 3);
+        agent.close_for_tests().await;
     }
 
     #[tokio::test]
@@ -1705,10 +1755,11 @@ mod tests {
         assert_eq!(response_body(&delete)["code"], "ux.deleteProtected");
 
         let denied_check = request(
-            agent, "POST", &format!("/v1/proxies/{proxy_id}/check"), &read_token, None,
+            agent.clone(), "POST", &format!("/v1/proxies/{proxy_id}/check"), &read_token, None,
             &[("Idempotency-Key", "check-denied")],
         ).await;
         assert!(denied_check.starts_with("HTTP/1.1 403 Forbidden"));
+        agent.close_for_tests().await;
     }
 
     #[tokio::test]
@@ -1753,6 +1804,7 @@ mod tests {
             assert!(denied.starts_with("HTTP/1.1 403 Forbidden"));
             assert_eq!(response_body(&denied)["code"], "insufficient_scope");
         }
+        agent.close_for_tests().await;
     }
 
     #[test]
@@ -1806,6 +1858,85 @@ mod tests {
         assert!(scope_allowed(&["*".into()], "proxies:credentials:read"));
         assert!(resolve_endpoint("GET", "/v1/profiles/profile-1/launch").is_none());
         assert!(resolve_endpoint("PUT", "/v1/profiles/profile-1").is_none());
+    }
+
+    #[test]
+    fn mobile_routes_are_narrow_and_do_not_expose_ipc_or_device_commands() {
+        for (method, path, scope) in [
+            ("GET", "/v1/identity", "status:read"),
+            ("GET", "/v1/tasks", "tasks:read"),
+            ("POST", "/v1/tasks/task-1/cancel", "tasks:cancel"),
+            ("GET", "/v1/profiles/profile-1/health", "health:read"),
+        ] {
+            let route = resolve_endpoint(method, path).expect("mobile API route exists");
+            assert_eq!(route.scope, scope);
+            assert_eq!(route.requires_idempotency, method == "POST");
+            assert!(!scope_allowed(&["profiles:read".into()], scope));
+        }
+        for path in ["/v1/ipc", "/v1/adb", "/v1/tasks/a/execute", "/v1/profiles/a/health/run"] {
+            assert!(resolve_endpoint("POST", path).is_none());
+        }
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn mobile_identity_tasks_and_health_obey_scopes_and_revoke() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-mobile-contract");
+        let agent = Box::pin(crate::ipc::Agent::new()).await.unwrap();
+        let created = Box::pin(agent.dispatch_public("localApi.tokens.create", serde_json::json!({
+            "name":"Mobile reader", "scopes":["status:read","profiles:read","tasks:read","health:read"]
+        }))).await.unwrap();
+        let token = created["token"].as_str().unwrap();
+        let first = Box::pin(get(agent.clone(), "/v1/identity", token)).await;
+        let identity = response_body(&first);
+        assert_eq!(identity["data"]["scope"], "local");
+        assert_eq!(identity["data"]["scopes"].as_array().unwrap().len(), 4);
+        assert_eq!(identity["data"]["node_id"], response_body(&Box::pin(get(agent.clone(), "/v1/identity", token)).await)["data"]["node_id"]);
+        assert!(!first.contains(token));
+        assert!(!first.contains("data_dir"));
+        let personas = crate::personas::catalogue();
+        let persona = &personas[0].id;
+        let profile = Box::pin(agent.dispatch_public("profiles.upsert", profile_input("Mobile fixture", persona, None))).await.unwrap();
+        let pid = profile["id"].as_str().unwrap();
+        let task = Box::pin(agent.dispatch_public("farm.create", serde_json::json!({
+            "spec":{"name":"Local mobile task", "action":"health", "urls":[], "days":1,
+                "sites_per_day":[1,1],"once_at_ms":chrono::Utc::now().timestamp_millis() + 3_600_000},
+            "targets":[{"id":pid,"name":"fixture","origin":"local"}]
+        }))).await.unwrap();
+        let tid = task["id"].as_str().unwrap();
+        let list = Box::pin(get(agent.clone(), "/v1/tasks?limit=1", token)).await;
+        assert_eq!(response_body(&list)["data"][0]["id"], tid);
+        assert!(!list.contains("bindings"));
+        assert!(!list.contains("targets"));
+        assert!(!list.contains("urls"));
+        let team_task = Box::pin(agent.dispatch_public("farm.create", serde_json::json!({
+            "spec":{"name":"Team-only mobile fixture", "action":"health", "urls":[], "days":1,
+                "sites_per_day":[1,1],"once_at_ms":chrono::Utc::now().timestamp_millis() + 3_600_000},
+            "targets":[{"id":"team-fixture","name":"Team fixture","origin":"team","server":"https://team.invalid"}]
+        }))).await.unwrap();
+        let team_id = team_task["id"].as_str().unwrap();
+        let local_only = Box::pin(get(agent.clone(), "/v1/tasks", token)).await;
+        assert_eq!(response_body(&local_only)["data"].as_array().unwrap().len(), 1);
+        assert!(!local_only.contains(team_id));
+        assert!(!local_only.contains("team.invalid"));
+        let health = Box::pin(get(agent.clone(), &format!("/v1/profiles/{pid}/health"), token)).await;
+        assert_eq!(response_body(&health)["data"], serde_json::json!([]));
+        let path = format!("/v1/tasks/{tid}/cancel");
+        assert!(Box::pin(request(agent.clone(), "POST", &path, token, None, &[("Idempotency-Key","mobile-no-cancel")])).await.starts_with("HTTP/1.1 403"));
+        let writer = Box::pin(create_token(&agent,"Mobile operator",&["tasks:cancel"])).await;
+        let team_cancel = Box::pin(request(agent.clone(),"POST",&format!("/v1/tasks/{team_id}/cancel"),&writer,None,
+            &[("Idempotency-Key","mobile-team-denied")])).await;
+        assert!(team_cancel.starts_with("HTTP/1.1 404"));
+        assert_eq!(agent.api_local_tasks().await.unwrap().as_array().unwrap().len(), 1);
+        let cancelled = Box::pin(request(agent.clone(),"POST",&path,&writer,None,&[("Idempotency-Key","mobile-cancel")])).await;
+        assert_eq!(response_body(&cancelled)["data"]["cancelled"], true);
+        let replay = Box::pin(request(agent.clone(),"POST",&path,&writer,None,&[("Idempotency-Key","mobile-cancel")])).await;
+        assert_eq!(response_body(&replay),response_body(&cancelled));
+        Box::pin(agent.dispatch_public("localApi.tokens.revoke",serde_json::json!({"id":created["id"]}))).await.unwrap();
+        assert!(Box::pin(get(agent.clone(),"/v1/identity",token)).await.starts_with("HTTP/1.1 401"));
+        assert!(Box::pin(get(agent.clone(),"/v1/tasks",&writer)).await.starts_with("HTTP/1.1 403"));
+        agent.close_for_tests().await;
     }
 
     #[tokio::test]
@@ -1896,5 +2027,6 @@ mod tests {
             .unwrap();
         service.abort();
         let _ = service.await;
+        agent.close_for_tests().await;
     }
 }

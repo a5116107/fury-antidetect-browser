@@ -1,31 +1,28 @@
 # Project state
 
 <!-- resume:start -->
-Goal active: original14=10verified/4partial. Main/one worktree; local commit only;
-no upstream push. Preserve user data/manual-only backup. PM12.1 §31 VERIFIED.
-Camoufox159beta43/MPL2 installed Windows/Linux; actual Windows user managed core
-also imported from local verified ZIP. Normal desktop310356 reopened idle; no
-original environment launched/switched;2profiles/11table hashes unchanged.
-Windows installed-native gecko-installed-native.log and Linux system-installed
-gecko-linux-installed-native.log PASS: real chooser/install/new/pin/proxy/start/
-close/reopen, themes900/1280/keyboard, actual Cookie+storage/isolation/import/
-two-hop/RPA/health/missing+damaged/Trash/Chromium regression and scratch cleanup.
-Windows OS location Deny returns error1 despite site grant; not marked PASS.
-Native Linux coordinates PASS. Windows Agent exact/desktop3-byte bundle marker;
-Linux both exact; NSIS/dpkg exit0; final installers+checksums and rollback retained.
-Agent437pass+2ignored/platform18/shared143/desktop52, final model4/tsc/workflow4PASS.
-Fixed languages/default memory/SameSite/preview/recovery/reset and two shutdown
-races; one Page executor replaces duplicate warm CDP (520→426 lines). No old
-Gecko rekey path left. Final actual repeat10 idle cancellations and normal
-no-debugger launch→page→close→0orphan consumers PASS.
-Next: finish diff/docs validation + local commit for PM12.1, then PM12.2a §32.
-User confirmed Android native manager+self-hosted Emulator/AOSP/KVM devices.
-SDK37/Java17/adb/Docker present;no devices;KVM yes. Tapflow pinned MIT is Mac-
-agent-only, not adopted. §32 defines pairing/TLS/scopes and real device criteria.
-PM03 provider egress/operator;PM13 SSO/IdP;PM14 signer/physical-machine/RTO open.
-Host-rejected cleanup preserved (DECISIONS):kjelzn9a2.67GB,vsi241w52.77GB,
-expanded candidate/windows2.60GB;0consumers;no alternate tool/retry. Historical
-rejected roots and tiny idle-unitDB retained; producer now awaits pool close.
+Goal active original14=10verified/4partial. main, one worktree; local commit only,
+no upstream push. PM12.1 parent bc6904a; mobile slice verified, with local-only
+delivery recorded by Git (source, docs and tests).
+PM12.2a native management full local flow and PM12.3a AOSP/KVM runtime VERIFIED;
+PM12.2b emulator UX VERIFIED, physical phone pending. Plan §32.2 has acceptance.
+Final APK 3a59527263a92c8a13fddc4eab4c5e0ef88a57ba05ed3598d31af2c960bba010.
+Final exec95214 exit0 with installed Linux Agent: TLS/Keystore/revoke/lifecycle/
+tasks/offline/themes/rotation/large text/logout/stop/scratch PASS. No ADB/emulator
+or /tmp/fury-mobile-* remains. Linux installed native exec72678 exit0, including
+proxy import/source/two-hop and X11/keyring/fixture cleanup. Agent SHA256
+ d2a7300cd396e7363ad58c8234e8b6f629c4b7351ad42d53b204785bf1c6a8a5.
+Windows NSIS/install PASS, normal app reopened; original2profiles/11table hashes
+unchanged/0running. Native API scopes/identity/revoke/themes/sizes/cleanup PASS.
+API439pass/2ignored; HTTP17pass + team exclusion/cancel denial1PASS; TS/VitePASS;
+gateway/SDK/Java14PASS (cancel/low disk); APK v2/v3PASS; OpenAPI19paths/109refsPASS.
+ADB/IME/stale emulator proxy/null cursor/friendly errors/Linux staged-sidecar
+recovery recorded in DECISIONS.11 old daemons+2 diagnostic processes stopped,
+8 obsolete logs/26995B removed; caches and prior installers retained.
+Next PM12.3b: actual device manager/provider state, pools/network, two devices,
+persistence/isolation/crash recovery, desktop integration (§32). Phone hardware,
+PM03 live suppliers/operator, PM13 SSO/IdP, PM14 signer/physical/RTO remain open.
+Historical host-rejected cleanup roots stay protected; no alternate retry.
 <!-- resume:end -->
 
 ## Acceptance
@@ -54,7 +51,10 @@ rejected roots and tiny idle-unitDB retained; producer now awaits pool close.
 - PM11 verified: real Linux158 graphical/headless/two-hop/tasks; runtime archive,
   real .deb/system install/normal reopen,0.7.2↔0.7.3 encrypted data/keyring,
   native dark/light900/1280/keyboard/contrast/invalid-port recovery and cleanup. §25.
-- PM12 partial: PM12.1 independent Firefox verified/installed on Windows/Linux (§31); PM12.2 Android native manager and PM12.3 Emulator/AOSP/KVM devices have confirmed contracts (§32), implementation/actual device acceptance open.
+- PM12 partial: PM12.1 Firefox verified/installed on Windows/Linux (§31); PM12.2a
+  native Android management local full flow and PM12.3a AOSP/KVM runtime verified,
+  Windows/Linux updated (§32.2). PM12.2b emulator UX verified; physical phone and
+  PM12.3b complete device/pool/network/isolation/recovery remain open.
 - PM13 partial: two native clients verify actual team handoff/cookie roundtrip/lock,
   fresh permissions/session revoke/key rotation/data restoration; SSO/IdP still open.
 - PM14 partial: manual full-data backup/independent key recovery verified on

@@ -1325,3 +1325,74 @@ running/stopping/needs_recovery/error，未知不变绿；销毁和快照不互�
    权限不退化。以APK/设备真实运行、最终安装身份和业务闭环分别记证据。
 
 此节是已确认范围的增量设计，不是APK或设备交付证明；实时执行只在STATE。
+
+### 32.1 本轮依赖就绪执行细化
+- 原生端采用 Android SDK 35 / Java 17 的平台原生 Activity、列表与系统控件，
+  不引入 WebView、GMS、订阅 SDK 或另一个前端运行时。构建直接调用已有 SDK
+  的 aapt2/javac/d8/zipalign/apksigner，脚本固定版本并复用 SDK 缓存；本地验收
+  签名明确为本机测试签名，不替代 PM14 的正式签名证书。
+- 移动客户端只连接显式 HTTPS 节点，首次粘贴主机签发的连接信息，校验服务端
+  证书 SHA256 和节点身份后保存；Android Keystore AES-GCM 封装令牌。只读
+  scope 默认，启停/任务取消单独授权；TLS 失败不回退 HTTP，不自动追随重定向。
+- 增量 API 复用同一个 PM06 listener / scoped token / 幂等存储，增加身份、
+  已交付任务摘要/取消、环境体检历史的窄接口。任务只返回摘要，不发工作流
+  绑定、目标服务器、URL 或凭据；不注册任意 IPC/ADB/命令执行端点。
+- 宿主 TLS 入口为显式运维配置，代理到原有 loopback API，固定上游、路径与
+  请求界限，保留 Origin 拒绝；默认 API 监听地址和原用户配置不变。真实 TLS、
+  scope/撤销、离线与写入超时不重发为 PM12.2a 的本地闭环验收。
+- PM12.3a 本地先使用一个共享 SDK 缓存：稳定 Emulator37.3.10、AOSP35r2 x86_64
+  无 Google APIs/Play 镜像。官方包 SHA1 先校验后记录 SHA256；解压前核查
+  包内许可证（开源组件与 SDK 分发条款分别说明），不据 AOSP 名称声称所有
+  预编译文件可再分发。只有真实 KVM 启动、ADB/画面/输入/退出证据才记通过。
+
+### 32.2 原生移动管理与 AOSP 基础运行验收
+
+PM12.2a 本地完整闭环、PM12.2b 模拟器交互部分和 PM12.3a 基础运行已验证。
+交付 `dist-win/fury-manager-0.7.3-android.apk`，最低 Android8/API26，使用本机
+持久测试签名（v2/v3）；应用图标复用现有 Fury 品牌资源，无 WebView/GMS、
+订阅或 Pro 解锁。入口与安装/权限/TLS说明在 [移动端指南](../../mobile/README.md)。
+
+- 普通原生表单完成 HTTPS 地址/证书 SHA256/节点身份验证，再保存凭据；
+  实际 AOSP15/Keystore AES-GCM 密文与强制结束进程后的连接恢复 PASS。
+  只读令牌隐藏启停按钮；主机撤销→真实401→擦除本机秘密并返回配对页 PASS。
+  节点重装可移除旧记录后重新核对，不自动接受另一个节点身份。
+- 原生按钮确认后实际启动/停止 Chromium，沿用既有前置＋出口代理链；操作
+  确认后独立读回状态 PASS。原生任务列表/取消→同一个调度器→持久化读回
+  PASS；不创建移动专用队列。没有体检历史时显示待检测，不伪造通过。
+- 离线保留上次摘要、关闭执行按钮；恢复后手动刷新，写入不自动重发；
+  退出清除本机秘密/缓存而保留节点名称，主机环境仍存在，PASS。错误提示
+  使用可操作的中文，不把供应商/入口内部错误码展示在普通页面。
+- 最终 APK 在真实 KVM 模拟器中验证明暗主题、横竖屏、1.3倍字体与重建恢复；
+  横屏使用紧凑标题和同行搜索/刷新，任务卡片正常可见；输入框/选中标签/
+  环境和任务卡片统一层级，触控区至少48dp。空游标不出现“加载更多”。
+  截图只在离开禁止截屏的凭据页后保存，不保留令牌/XML/私人设备数据。
+- 真实 Android15、KVM API12、无 Play/GMS、ADB安装/输入/画面、正常停止与
+  退出后私有设备/钥匙链/TLS目录回收 PASS；最后检查无残留 ADB/模拟器进程。
+  官方固定 SDK/Emulator/AOSP 工件复用共享缓存；14项 Python/TLS/Java 回归
+  PASS，覆盖坏缓存、路径越界、下载中断/清理、磁盘不足与旧镜像保留。
+
+API 复用现有回环 listener/scoped token/idempotency，增加身份、只含本机任务
+摘要/取消和体检历史；TLS入口只开放实际管理端使用的窄路由，不开放任意
+IPC/ADB/执行接口或完整环境详情。团队任务在列表中不可见，本机令牌取消
+团队任务返回404；实际 HTTP 回归 PASS。原 `farm.list` 与 API 共用唯一任务
+摘要路径，删掉重复的运行进度拼装；Windows HTTP 大 future 通过原位 boxing
+修复，不提高默认测试栈。测试明确等待 Store 关闭再回收夹具。
+
+验证：Agent439pass/2ignored、HTTP17pass；补强的团队隔离/取消权限回归1pass；
+最终 gateway/SDK/Java14pass；TypeScript/Vite、Python/Node语法、OpenAPI19路径/
+109引用与diff检查 PASS。Windows原生 API 设置选择权限、创建/复制/隐藏/撤销
+令牌、身份/任务请求、2主题×2尺寸、0页面错误与夹具回收 PASS。
+
+Windows NSIS 构建及更新 exit0，正常用户桌面重新打开，Agent逐字节一致、
+桌面只有预期 bundle 标记差异；原2环境/11业务表哈希不变。Linux最终 deb
+已安装，真实 GTK界面、代理导入/提取/两跳与回收回归 PASS；已安装 Agent、
+staged sidecar 与最终 Android 完整联调的 Agent 一致。修复直接 Cargo 构建会
+复制旧 sidecar 的构建顺序，安装指南原位更新；保留更新前安装包用于回滚。
+最终工件校验值在既有 `dist-win/SHA256SUMS`，不创建平行进度台账。
+
+证据：`dist-win/mobile-native-runtime.log`、`mobile-native/*.png`、
+`mobile-linux-installed-native.log`、`mobile-policy-tests.log`、`mobile-apk-build.log`、
+`mobile-windows-package.log`。本轮已移除8份过时诊断日志/26995B，历史宿主拒绝
+删除项保留原记录。下一项仍是 PM12.3b 的设备管理、资源池、双设备持久化/
+网络隔离与崩溃恢复；真实手持设备验收、正式签名和其他宿主不由 AOSP 截图
+替代。PM12 原任务保持 partial，不用这些子任务完成代替全部云设备交付。

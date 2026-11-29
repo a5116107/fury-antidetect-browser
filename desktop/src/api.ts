@@ -963,7 +963,8 @@ export interface FrontProxyUpdate {
 export type LocalApiScope =
   | "status:read" | "personas:read" | "profiles:read" | "profiles:write"
   | "profiles:start" | "profiles:stop" | "proxies:read" | "proxies:write"
-  | "proxies:import" | "proxies:check" | "proxies:rotate" | "proxies:credentials:read";
+  | "proxies:import" | "proxies:check" | "proxies:rotate" | "proxies:credentials:read"
+  | "tasks:read" | "tasks:cancel" | "health:read";
 
 export interface LocalApiToken {
   id: string;

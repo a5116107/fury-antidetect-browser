@@ -1166,3 +1166,89 @@ The native validated deletion of later orphan fixture vsi241w5 was also host-
 rejected before execution:2301files/2768794536B/0links/0executable consumers. Keep
 it and do not retry via another tool. Expanded candidate windows has2240files/
 2599412954B and is independently rejected; user data/rollback/cache stay intact.
+
+## 2026-11-30 — Native Android acceptance boundaries and local cleanup
+
+User confirmed Emulator/AOSP/KVM. Reused shared SDK caches and official pinned
+Emulator37.3.10/AOSP35r2/adb37.0.3; verified archive bytes/SHA1 and recorded SHA256.
+Added the WSL user to its existing kvm group; actual KVM API12 and Android15 boot,
+native APK installation/pairing form, clean emulator stop and test scratch removal
+passed. This does not prove the complete mobile management flow or PM12.3b.
+
+The native manager uses Java17/SDK35 platform controls, Keystore AES-GCM,
+certificate SHA256 and host identity; TLS ingress reuses unchanged loopback API
+and scoped-token/idempotency storage. Full Agent tests439pass/2ignored; HTTP17pass;
+TS/VitePASS (existing large-chunk warning); gateway/SDK/native-Java11pass. APK
+build/signature v2/v3 pass. API dispatch's large future caused default-stack
+Windows test overflow; boxing the existing dispatcher fixes it without increasing
+host test-stack settings. Native tests must match XML leaves using `is not None`,
+not bool(Element), and handle fresh AOSP keyboard contacts permission explicitly.
+The contacts permission is denied; no real contacts or user Android device used.
+
+Two new owned API fixtures have no remaining consumers,3files/432416B each:
+`C:/Users/Administrator/AppData/Local/Temp/fury-http-mobile-contract-01a2284b-2e14-71d1-9ddf-d4e90b6f0791`
+and `C:/Users/Administrator/AppData/Local/Temp/fury-http-mobile-contract-01a2284f-44e8-7273-a2cd-ef79e89f473c`.
+Native Remove-Item was rejected before execution by automatic host approval with
+`blocked by policy`; preserve these paths, no alternate deletion tool or retry.
+Producer now explicitly awaits the same Store close_for_tests before TempDir
+teardown; the new mobile contract test no longer reports retained scratch.
+The earlier two same-prefix directories from Nov29 remain untouched/unknown here.
+
+## 2026-11-30 — Native mobile fixture and Linux sidecar recovery
+
+Actual native field readback found an extra U+0079 after changing focus: the
+test tapped an IME-covered field coordinate and hit the keyboard's y key.
+Hide the IME before locating/tapping controls. UI XML leaf presence checks use
+`is None`/`is not None`, never Element truthiness. Android JSONObject's null
+cursor also needs an explicit isNull check; otherwise it becomes the string
+"null" and exposes a spurious next page. The native last-page check covers it.
+
+ADB server startup combined incompatible -P/-L options; a readiness ADB client
+then silently forked a replacement daemon. Use one tracked `nodaemon server`,
+`-L tcp:PORT` (default loopback; hostname syntax is rejected by this version),
+and socket readiness without an auto-starting client. Eleven old fixture daemons
+were identified by executable/environment/removed AVD root and stopped; two
+diagnostic client/server processes were also rechecked and stopped. Shared SDK,
+signing key and archive caches remain reusable, not scratch.
+
+WSL login-shell proxy environment pointed to an unreachable host proxy. Emulator
+TCP to 10.0.2.2 timed out even though synthetic ICMP answered. Filter proxy vars
+only from the owned emulator's environment and give it private Android/config
+roots; do not change the operator's proxy settings. Actual pinned TLS pairing,
+Keystore restoration, revoke, Chromium lifecycle, task cancellation and offline
+recovery then passed. Internal upstream codes were subsequently replaced by
+actionable Chinese read/write failure messages; final acceptance lives in STATE.
+
+Direct Linux Cargo desktop builds can copy an old staged Tauri sidecar over a
+new release Agent. The first installed mobile flow caught `api.scopeInvalid`
+despite a successful desktop build and unchanged executable hashes. Use existing
+`desktop/scripts/sidecar.mjs` with native Linux Node/Cargo, then build the desktop
+with `tauri/custom-protocol`; compare staged, packaged and installed Agent bytes.
+Installed Linux Agent now matches tested SHA256
+`d2a7300cd396e7363ad58c8234e8b6f629c4b7351ad42d53b204785bf1c6a8a5`.
+The local Node18 package supports that build helper; frontend assets still use
+the established build. Both installation guides now carry the correct sequence.
+
+Windows NSIS install exit0; normal user app reopened, Agent exact and desktop
+bundle marker only, two original profiles and eleven table hashes unchanged.
+Actual native API settings expose the new read scopes and opt-in cancel scope;
+identity/tasks/readback/revocation, two themes/two sizes and fixture cleanup pass.
+The HTTP mobile regression also excludes team tasks and denies cancelling them.
+Thirteen gateway/SDK/Java tests pass, including interrupted download and low disk
+without publishing partial packages or damaging previous images/cache. Eight
+superseded native red logs (26995B) are disposable after these causes are retained;
+the original host-rejected fixture directories remain protected as above.
+
+Final observation: exec95214 exited0 with the final APK and installed Linux Agent.
+Native full business flow, compact landscape, friendly offline state, logout and
+owned emulator/ADB/keyring/TLS scratch cleanup all PASS. exec72678 final installed
+Linux native/loopback/proxy-chain regression also exited0. No ADB/emulator or
+/tmp/fury-mobile-* remains. OpenAPI19paths/109local refs and13 gateway/SDK/Java
+tests PASS; mobile TLS ingress no longer registers unused full profile detail.
+PM12.2a and PM12.3a close locally; physical phone and PM12.3b remain open.
+
+A final CLI reproduction found fullchain PEM caused ssl.PEM_cert_to_DER_cert
+to raise Incorrect padding. Startup now fingerprints the first certificate and
+still loads the complete chain into the TLS context. Actual CLI startup and
+TLS forwarding with a multi-certificate PEM pass; gateway/SDK/Java final suite
+is14pass. No Android or Agent binary changed for this ingress-only correction.

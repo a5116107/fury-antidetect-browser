@@ -210,10 +210,11 @@ Secret Service, например GNOME Keyring. Запуск — от обычн
 Явный `FURY_HOME` изолирует агент, настройки интерфейса, профили и идентичность
 связки ключей; при обновлении сохраняйте каталог данных и системную связку.
 
-Для интерфейса соберите `fury-agent` и `fury-desktop` с
-`--features tauri/custom-protocol`, затем:
+Перед сборкой интерфейса обновите staged sidecar нативными Linux Node/Cargo:
 
 ```bash
+node desktop/scripts/sidecar.mjs
+cargo build --locked --release -p fury-desktop --features tauri/custom-protocol
 bash tools/release/package.sh --shell target/release/fury-desktop \
   --version 0.7.3 --out dist/linux
 sudo apt install ./dist/linux/fury-0.7.3-linux-x64.deb

@@ -499,6 +499,45 @@ impl Agent {
         Ok(agent)
     }
 
+    pub async fn api_identity(&self) -> anyhow::Result<serde_json::Value> {
+        Ok(serde_json::json!({"node_id": self.store.api_node_id().await?, "version": env!("CARGO_PKG_VERSION"),
+            "api_version": 1, "scope": "local"}))
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn close_for_tests(&self) {
+        self.store.close_for_tests().await;
+    }
+
+    async fn task_list(&self) -> anyhow::Result<serde_json::Value> {
+        use serde_json::json;
+        let progress = self.warmer.status().await;
+        let farms = self.farms.lock().await;
+        let mut list = serde_json::to_value(&farms.list)?;
+        for farm in list.as_array_mut().into_iter().flatten() {
+            for run in farm["history"].as_array_mut().into_iter().flatten() {
+                if run["state"] == "running" {
+                    if let Some(p) = progress.iter().find(|p| p.run_id.as_deref() == run["id"].as_str()) {
+                        run["done"] = json!(p.done);
+                    }
+                }
+            }
+        }
+        Ok(json!({"now_ms": chrono::Utc::now().timestamp_millis(), "farms":list, "error":farms.error}))
+    }
+
+    pub async fn api_local_tasks(&self) -> anyhow::Result<serde_json::Value> {
+        let value = self.task_list().await?;
+        let rows: Vec<_> = value["farms"].as_array().into_iter().flatten()
+            .filter(|farm| farm["targets"].as_array().is_some_and(|targets|
+                targets.iter().all(|target| target["origin"].as_str().is_none_or(|s| s == "local"))))
+            .map(|farm| serde_json::json!({"id": farm["id"], "name": farm["spec"]["name"],
+                "action": farm["spec"]["action"], "created_ms": farm["created_ms"],
+                "paused": farm["paused"], "cancelled": farm["cancelled"],
+                "review_required": farm["review_required"], "history": farm["history"]})).collect();
+        Ok(serde_json::json!(rows))
+    }
+
     pub fn local_api_settings_receiver(
         &self,
     ) -> tokio::sync::watch::Receiver<crate::store::LocalApiSettings> {
@@ -936,7 +975,9 @@ impl Agent {
         method: &str,
         params: serde_json::Value,
     ) -> anyhow::Result<serde_json::Value> {
-        self.dispatch(method, params).await
+        // The dispatcher covers every native action and has a large future.
+        // Keep it off each HTTP handler's stack as the scoped API grows.
+        Box::pin(self.dispatch(method, params)).await
     }
 
     pub async fn api_profiles_page(
@@ -2501,13 +2542,7 @@ impl Agent {
             // Farming: warm-ups on a schedule, over days. See farm.rs.
             "farm.reload" => {self.farms.lock().await.reload_after_error()?;Ok(json!({"reloaded":true}))}
             "farm.list" => {
-                let progress=self.warmer.status().await;
-                let farms = self.farms.lock().await;
-                let mut list=serde_json::to_value(&farms.list)?;
-                for f in list.as_array_mut().into_iter().flatten(){for r in f["history"].as_array_mut().into_iter().flatten(){
-                    if r["state"]=="running"{if let Some(p)=progress.iter().find(|p|p.run_id.as_deref()==r["id"].as_str()){r["done"]=json!(p.done);}}
-                }}
-                Ok(json!({ "now_ms": chrono::Utc::now().timestamp_millis(), "farms": list, "error":farms.error }))
+                self.task_list().await
             }
             "farm.create" => {
                 let _workflow_guard=if params["spec"]["action"]=="workflow" {Some(self.workflow_lock.lock().await)}else{None};

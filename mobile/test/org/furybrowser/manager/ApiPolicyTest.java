@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.furybrowser.manager;
+
+final class ApiPolicyTest {
+    interface Check { void run() throws Exception; }
+    static void rejects(Check check) throws Exception {
+        try { check.run(); } catch (IllegalArgumentException expected) { return; }
+        throw new AssertionError("Invalid connection was accepted");
+    }
+    public static void main(String[] args) throws Exception {
+        for(String value:new String[]{"http://host:1","https://user:pass@host","https://host/path","https://host?token=x","https://host/#x","https://host:0"})
+            rejects(()->ApiPolicy.endpoint(value));
+        if(!ApiPolicy.endpoint("https://HOST:35443/").toString().equals("https://host:35443"))throw new AssertionError("normalization");
+        rejects(()->ApiPolicy.token("a\r\nAuthorization: Bearer x"));
+        rejects(()->ApiPolicy.fingerprint("a"));
+        String pin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(new byte[]{1}));
+        if(!ApiPolicy.samePin(new byte[]{1},pin)||ApiPolicy.samePin(new byte[]{2},pin))throw new AssertionError("pin mismatch");
+        if(!ApiPolicy.route("POST","/v1/profiles/a/start")||!ApiPolicy.route("GET","/v1/tasks?limit=50"))throw new AssertionError("management route");
+        for(String path:new String[]{"/v1/ipc","/v1/adb","/v1/tasks/a/execute","https://host/v1/identity","/v1/profiles/a/start\r\n"})
+            if(ApiPolicy.route("POST",path))throw new AssertionError("unexpected route");
+        if(!ApiPolicy.problem(502,false).contains("上次记录")||!ApiPolicy.problem(502,true).contains("没有自动重发"))
+            throw new AssertionError("Read failure and unconfirmed write need distinct recovery guidance");
+        if(!ApiPolicy.problem(401,false).contains("重新配对")||!ApiPolicy.problem(429,false).contains("稍后"))
+            throw new AssertionError("Revocation and throttling need actionable messages");
+        System.out.println("MOBILE_POLICY: PASS (HTTPS, URI, header injection, pins, route allowlist)");
+    }
+}

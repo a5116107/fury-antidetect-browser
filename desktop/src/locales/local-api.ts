@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export const localApiEnglish = {
+  "api.scope.tasksRead": "Read local task summaries",
+  "api.scope.tasksCancel": "Cancel local tasks",
+  "api.scope.healthRead": "Read local health verdicts",
   "set.tab.api": "Local API",
   "api.title": "Local API",
   "api.description": "A loopback-only interface for local automation. It does not accept browser-origin requests.",
@@ -71,6 +74,9 @@ export const localApiEnglish = {
 } as const;
 
 export const localApiChinese = {
+  "api.scope.tasksRead": "读取本机任务摘要",
+  "api.scope.tasksCancel": "取消本机任务",
+  "api.scope.healthRead": "读取本机环境体检结论",
   "set.tab.api": "本地 API",
   "api.title": "本地 API",
   "api.description": "供本机自动化使用，仅监听回环地址，并拒绝浏览器来源请求。",

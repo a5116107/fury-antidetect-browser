@@ -16,7 +16,7 @@ pays for the signing certificate and the machine that rebuilds the core for
 every Chrome release: **USDT (TRC20)** `TNvKC6tXKtsxA4tDrjU86zbmwMGuxfmatq`
 ([more about it](#support)).
 
-> **Status: in development, and now on both macOS and Windows.** The core builds
+> **Status: in development, with desktop builds for macOS, Windows and Ubuntu 24.04 x64.** The core builds
 > and spoofs; the agent launches profiles; the server and desktop shell work.
 > Builds are on the [Releases](https://github.com/furyteamtop/fury-antidetect-browser/releases)
 > page. **macOS builds are signed and notarised since
@@ -67,6 +67,13 @@ every Chrome release: **USDT (TRC20)** `TNvKC6tXKtsxA4tDrjU86zbmwMGuxfmatq`
 > headless runtime verification. See [the local delivery evidence](docs/project/PRODUCT_MATURITY.md)
 > and the [user guide](docs/19-guide.md). Other Linux distributions still need
 > their own installation and runtime checks.
+>
+> **Android management** has a native APK for connecting to an explicitly configured
+> HTTPS node: scoped environment start/stop, task summaries/cancellation and health
+> history, with Android Keystore credentials and offline read-only records.
+> See [installation and connection](mobile/README.md). Self-hosted AOSP/KVM device
+> management and physical-phone acceptance remain separate work; this APK manages
+> desktop environments rather than running a desktop browser on the phone.
 >
 > Everything that is *not* done is listed at the bottom, honestly.
 
@@ -313,10 +320,11 @@ the release criteria and exits non-zero on failure, so it drops into CI
 | [13 — Self-hosting](docs/13-self-hosting.md) | Standing up a team server |
 | [14 — Team server](docs/14-team-server.md) | Accounts, enrolment, the RBAC model in practice |
 | [15 — Installing](docs/15-install.md) | For somebody with no toolchain ([ru](docs/15-install.ru.md)) |
+| [Android manager](mobile/README.md) | Native APK, HTTPS pairing, permissions, TLS node setup and reproducible builds |
 | [17 — Apple signing](docs/17-apple-signing.md) | Getting the Developer ID certificate that task 0.2 waits on, and what still has to be written once it exists |
 
-Documents are in Russian except 15, which is the one a downloader reads;
-translation of the rest is planned.
+Most architecture documents are in Russian. The installation guide is in English
+and Russian; the Android manager guide is in Chinese.
 
 ## Not done yet
 

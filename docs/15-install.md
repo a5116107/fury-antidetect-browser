@@ -297,8 +297,8 @@ directory instead of `target/release/` in the packaging command:
 
 ```bash
 npm --prefix desktop run build
-cargo build --locked --release -p fury-agent -p fury-desktop \
-  --features tauri/custom-protocol
+node desktop/scripts/sidecar.mjs
+cargo build --locked --release -p fury-desktop --features tauri/custom-protocol
 bash tools/release/package.sh --shell target/release/fury-desktop \
   --version 0.7.3 --out dist/linux
 sudo apt install ./dist/linux/fury-0.7.3-linux-x64.deb
@@ -306,6 +306,12 @@ sudo apt install ./dist/linux/fury-0.7.3-linux-x64.deb
   "$PWD/dist/linux/fury-core-0.7.2-linux-x64.tar.xz"
 /usr/lib/fury/fury-desktop
 ```
+
+Run the sidecar step with native Linux Node/Cargo before building the desktop.
+It builds the Agent and refreshes Tauri's staged copy. A direct desktop Cargo
+build can copy an older staged Agent over the adjacent binary, even when the
+Agent was built separately; a successful desktop build alone does not verify
+that the package contains the current Agent.
 
 The desktop appears in the application launcher. It starts its adjacent agent
 without `FURY_AGENT`, a development web server or a browser-path override. The
