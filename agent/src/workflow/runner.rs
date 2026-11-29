@@ -146,7 +146,7 @@ async fn operation(page:&mut Page,step:&super::Step,vars:&Variables,store:&Store
             if at["readonly"]==true { return Err(error("wf.readOnly")); }
             page.click_at(at["x"].as_f64().unwrap(),at["y"].as_f64().unwrap()).await.map_err(|_|error("wf.execute"))?;
             if *clear {
-                for kind in ["keyDown","keyUp"] { page.call("Input.dispatchKeyEvent",json!({"type":kind,"key":"a","code":"KeyA","windowsVirtualKeyCode":65,"modifiers":if cfg!(target_os="macos"){4}else{2}})).await.map_err(|_|error("wf.execute"))?; }
+                page.select_all().await.map_err(|_|error("wf.execute"))?;
             }
             let text=render(text,vars,true)?;
             page.type_text(None,&text,*submit).await.map_err(|_|error("wf.execute"))?;

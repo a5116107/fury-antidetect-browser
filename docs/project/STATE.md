@@ -1,29 +1,35 @@
 # Project state
 
 <!-- resume:start -->
-Goal active: original14 =10 verified/3 partial/1 pending. Local commit authorized;
-one main/worktree; official origin never pushed. Manual-only backup confirmed.
-PM08.1-4 §30 now verified and installed Windows/Linux. Model9/UI4 tests;
-Agent428pass+2ignored; desktop51pass; tsc/build/unused/syntax/diff PASS.
-Real scheduled 2-browser batch, Step/Continue/cancel/restart/no-replay/version-pin,
-encrypted workflow backup/restore and native create/edit/publish/task PASS.
-Both installed native dark/light900/1280, rename/output, unsaved focus, no overflow
-PASS. Logs: workflows-{runtime,linux-runtime,installed-native-ui,
-linux-installed-native}.log. New scratch/browser/X11/DBus sessions reclaimed.
-Windows NSIS exit0; Agent exact/desktop3-byte NSS-UNK marker;11tables unchanged.
-Normal updated Windows UI114960/Agent150048 reopened idle. Linux deb exit0 and
-both installed executables exact matches. Delivery installers+SHA256SUMS updated.
-Next ready acceptance: PM12 independent Firefox engine/client/device PoCs;
-PM13.2 SSO/IdP and PM14 signing/physical-machine/RTO remain separate open work.
-PM03 real supplier allowlist/quota/egress needs operator observation; no expiry
-inferred and provider API still manual. Previous PM14 backup/startup proof §§28/29.
-Historical rejected TEMP and old desktop assets protected. Added native-delete
-rejection: fury-workflows-8261gq6r,172files/11316901B/0consumers; no alternate retry.
-Details DECISIONS.md. No automatic backup, upstream push or user data deletion.
+Goal active: original14=10verified/4partial. Main/one worktree; local commit only;
+no upstream push. Preserve user data/manual-only backup. PM12.1 §31 VERIFIED.
+Camoufox159beta43/MPL2 installed Windows/Linux; actual Windows user managed core
+also imported from local verified ZIP. Normal desktop310356 reopened idle; no
+original environment launched/switched;2profiles/11table hashes unchanged.
+Windows installed-native gecko-installed-native.log and Linux system-installed
+gecko-linux-installed-native.log PASS: real chooser/install/new/pin/proxy/start/
+close/reopen, themes900/1280/keyboard, actual Cookie+storage/isolation/import/
+two-hop/RPA/health/missing+damaged/Trash/Chromium regression and scratch cleanup.
+Windows OS location Deny returns error1 despite site grant; not marked PASS.
+Native Linux coordinates PASS. Windows Agent exact/desktop3-byte bundle marker;
+Linux both exact; NSIS/dpkg exit0; final installers+checksums and rollback retained.
+Agent437pass+2ignored/platform18/shared143/desktop52, final model4/tsc/workflow4PASS.
+Fixed languages/default memory/SameSite/preview/recovery/reset and two shutdown
+races; one Page executor replaces duplicate warm CDP (520→426 lines). No old
+Gecko rekey path left. Final actual repeat10 idle cancellations and normal
+no-debugger launch→page→close→0orphan consumers PASS.
+Next: finish diff/docs validation + local commit for PM12.1, then PM12.2a §32.
+User confirmed Android native manager+self-hosted Emulator/AOSP/KVM devices.
+SDK37/Java17/adb/Docker present;no devices;KVM yes. Tapflow pinned MIT is Mac-
+agent-only, not adopted. §32 defines pairing/TLS/scopes and real device criteria.
+PM03 provider egress/operator;PM13 SSO/IdP;PM14 signer/physical-machine/RTO open.
+Host-rejected cleanup preserved (DECISIONS):kjelzn9a2.67GB,vsi241w52.77GB,
+expanded candidate/windows2.60GB;0consumers;no alternate tool/retry. Historical
+rejected roots and tiny idle-unitDB retained; producer now awaits pool close.
 <!-- resume:end -->
 
 ## Acceptance
-- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM08/PM09/PM10/PM11 (10); PM03/PM13/PM14 partial (3); PM12 open (1). Contracts/evidence: [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md).
+- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM08/PM09/PM10/PM11 (10); PM03/PM12/PM13/PM14 partial (4). Contracts/evidence: [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md).
 - PM01 verified plan and 8-page/32-state prototype; not future business code.
 - PM02 verified installed network settings/system fixed proxy/guarded recovery;
   original Windows settings and data preserved. Plan §§8/13.
@@ -48,7 +54,7 @@ Details DECISIONS.md. No automatic backup, upstream push or user data deletion.
 - PM11 verified: real Linux158 graphical/headless/two-hop/tasks; runtime archive,
   real .deb/system install/normal reopen,0.7.2↔0.7.3 encrypted data/keyring,
   native dark/light900/1280/keyboard/contrast/invalid-port recovery and cleanup. §25.
-- PM12 pending independent Firefox/mobile/cloud-device deliveries (PM10/resources).
+- PM12 partial: PM12.1 independent Firefox verified/installed on Windows/Linux (§31); PM12.2 Android native manager and PM12.3 Emulator/AOSP/KVM devices have confirmed contracts (§32), implementation/actual device acceptance open.
 - PM13 partial: two native clients verify actual team handoff/cookie roundtrip/lock,
   fresh permissions/session revoke/key rotation/data restoration; SSO/IdP still open.
 - PM14 partial: manual full-data backup/independent key recovery verified on

@@ -39,11 +39,27 @@ pub fn browser_version(value: &str) -> Option<u32> {
     (numbers[0] >= 100 && numbers[0] <= 1000).then_some(numbers[0])
 }
 
+/// A Gecko kernel pin has its own identity, distinct from a Chromium version.
+pub fn camoufox_version(value: &str) -> Option<u32> {
+    let tag=value.strip_prefix("camoufox-")?;
+    let (number,beta)=tag.split_once("-beta.")?;
+    let parts:Vec<_>=number.split('.').collect();
+    if !(2..=3).contains(&parts.len()) || beta.is_empty() || beta.len()>4 {return None;}
+    let numeric=|part:&str| !part.is_empty() && part.len()<=4 && part.bytes().all(|b|b.is_ascii_digit()) && (part.len()==1 || !part.starts_with('0'));
+    if !parts.iter().all(|p|numeric(p)) || !numeric(beta) {return None;}
+    let major=parts[0].parse::<u32>().ok()?;
+    (100..=1000).contains(&major).then_some(major)
+}
+
+pub fn valid_core_version(value:&str)->bool {
+    browser_version(value).is_some() || camoufox_version(value).is_some()
+}
+
 /// Everything a profile may pin about its machine. Every field `None` means
 /// "as the persona has it", and an empty struct is the ordinary case.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MachineOverrides {
-    /// Full Chromium version, not a User-Agent-only override. Missing retains
+    /// Verified browser kernel ID, not a User-Agent-only override. Missing retains
     /// the installation's existing default selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core_version: Option<String>,
@@ -337,10 +353,14 @@ impl MachineOverrides {
     pub fn apply(&self, base: &Persona, catalogue: &[Persona]) -> Result<Persona, Vec<String>> {
         let mut p = base.clone();
         let mut errs = Vec::new();
-        if self.core_version.as_deref().is_some_and(|v| browser_version(v).is_none()) {
-            errs.push("the Chromium version must contain four numeric components".into());
+        if self.core_version.as_deref().is_some_and(|v| !valid_core_version(v)) {
+            errs.push("choose a complete Chromium version or a valid Camoufox kernel ID".into());
         }
 
+        if self.core_version.as_deref().is_some_and(|v|camoufox_version(v).is_some()){
+            if base.is_android(){errs.push("This Firefox engine needs a desktop persona".into());}
+            if self.gpu.is_some()||self.memory_gb.is_some()||self.netinfo.is_some(){errs.push("Firefox uses its native GPU and does not expose Chromium deviceMemory or NetworkInformation overrides".into());}
+        }
         if let Some(donor_id) = &self.gpu {
             match catalogue.iter().find(|d| &d.id == donor_id) {
                 Some(donor) if donor.os.name != base.os.name => errs.push(format!(
@@ -446,6 +466,9 @@ impl MachineOverrides {
     /// alone: the gain there is smaller and several of those machines were never
     /// sold with 8 GB.
     pub fn settle_for_new_profile(&mut self, persona: &Persona) {
+        if self.core_version.as_deref().is_some_and(|v| camoufox_version(v).is_some()) {
+            return;
+        }
         if self.memory_gb.is_none() && persona.os.name == "Windows" && persona.memory_gb == 16 {
             self.memory_gb = Some(8);
         }
@@ -456,6 +479,15 @@ impl MachineOverrides {
 mod tests {
     use super::*;
     use crate::catalogue;
+
+    #[test]
+    fn a_gecko_profile_keeps_native_memory_instead_of_a_chromium_default() {
+        let base=persona("win11-rtx4060-1920x1080");
+        let mut overrides=MachineOverrides {core_version:Some("camoufox-159.0-beta.43".into()),..Default::default()};
+        overrides.settle_for_new_profile(&base);
+        assert!(overrides.memory_gb.is_none());
+        assert!(overrides.apply(&base,&catalogue::all()).is_ok());
+    }
 
     #[test]
     fn a_browser_pin_is_validated_and_moves_ua_and_client_hints_together() {

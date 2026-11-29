@@ -51,18 +51,35 @@ const ELEMENTS: &str = r#"(() => {
 /// windows that are not in front). It ends with the detach below, and the page
 /// sees a focus/blur pair around the action, as it would around somebody
 /// switching to the window, doing one thing and switching back.
-pub async fn dispatch(method: &str, ws: &str, params: &Value, background: bool) -> anyhow::Result<Value> {
+pub async fn dispatch(
+    method: &str,
+    ws: &str,
+    params: &Value,
+    background: bool,
+) -> anyhow::Result<Value> {
     let mut page = Page::attach(ws).await?;
-    if background {
+    if background && !crate::bidi::is_endpoint(ws) {
         // Not fatal: without it the action still happens, only from a page
         // that thinks it is unfocused.
-        if let Err(e) = page.call("Emulation.setFocusEmulationEnabled", json!({ "enabled": true })).await {
-            tracing::warn!(error = format!("{e:#}"), "could not give the background page focus");
+        if let Err(e) = page
+            .call(
+                "Emulation.setFocusEmulationEnabled",
+                json!({ "enabled": true }),
+            )
+            .await
+        {
+            tracing::warn!(
+                error = format!("{e:#}"),
+                "could not give the background page focus"
+            );
         }
     }
     let out = match method {
         "page.navigate" => {
-            let url = params.get("url").and_then(Value::as_str).unwrap_or_default();
+            let url = params
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             page.navigate(url).await
         }
         "page.read" => {
@@ -75,9 +92,18 @@ pub async fn dispatch(method: &str, ws: &str, params: &Value, background: bool) 
         }
         "page.click" => page.click(element(params)?).await,
         "page.type" => {
-            let text = params.get("text").and_then(Value::as_str).unwrap_or_default();
-            let target = params.get("element").and_then(Value::as_u64).map(|n| n as usize);
-            let submit = params.get("submit").and_then(Value::as_bool).unwrap_or(false);
+            let text = params
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let target = params
+                .get("element")
+                .and_then(Value::as_u64)
+                .map(|n| n as usize);
+            let submit = params
+                .get("submit")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             page.type_text(target, text, submit).await
         }
         "page.screenshot" => page.screenshot().await,
@@ -106,22 +132,35 @@ pub fn normalise(url: &str) -> anyhow::Result<String> {
     let has_scheme = url.contains("://")
         || url.split_once(':').is_some_and(|(head, rest)| {
             head.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-                && head.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+                && head
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
                 && !rest.starts_with(|c: char| c.is_ascii_digit())
         });
-    let full = if has_scheme { url.to_string() } else { format!("https://{url}") };
+    let full = if has_scheme {
+        url.to_string()
+    } else {
+        format!("https://{url}")
+    };
     // chrome:// and file:// reach the browser and the disk rather than a site,
     // and nothing an assistant was asked to do on the web needs either.
-    let scheme = full.split(':').next().unwrap_or_default().to_ascii_lowercase();
+    let scheme = full
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     if !matches!(scheme.as_str(), "http" | "https" | "about") {
         anyhow::bail!("only http and https addresses can be opened, not {scheme}:");
     }
     Ok(full)
 }
 
+enum Transport {
+    Cdp { client: Cdp, session: String },
+    Bidi { client: crate::bidi::Client },
+}
 pub(crate) struct Page {
-    cdp: Cdp,
-    session: String,
+    transport: Transport,
     target: String,
 }
 
@@ -129,6 +168,14 @@ impl Page {
     /// The tab the person is looking at: the first page target, which is the
     /// one Chrome lists as most recently active.
     pub(crate) async fn attach(ws: &str) -> anyhow::Result<Self> {
+        if crate::bidi::is_endpoint(ws) {
+            let mut client = crate::bidi::Client::connect(ws).await?;
+            let target = client.context().await?;
+            return Ok(Self {
+                transport: Transport::Bidi { client },
+                target,
+            });
+        }
         let mut cdp = Cdp::connect(ws).await?;
         let targets = timed(&mut cdp, None, "Target.getTargets", json!({})).await?;
         let target = targets
@@ -159,26 +206,47 @@ impl Page {
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow::anyhow!("attaching to the tab gave no session"))?
             .to_string();
-        Ok(Self { cdp, session, target })
+        Ok(Self {
+            transport: Transport::Cdp {
+                client: cdp,
+                session,
+            },
+            target,
+        })
     }
 
-    pub(crate) async fn detach(mut self) {
-        let _ = timed(
-            &mut self.cdp,
-            None,
-            "Target.detachFromTarget",
-            json!({ "sessionId": self.session }),
-        )
-        .await;
+    pub(crate) async fn detach(self) {
+        match self.transport {
+            Transport::Bidi { client } => client.detach().await,
+            Transport::Cdp {
+                mut client,
+                session,
+            } => {
+                let _ = timed(
+                    &mut client,
+                    None,
+                    "Target.detachFromTarget",
+                    json!({"sessionId":session}),
+                )
+                .await;
+            }
+        }
     }
-
     pub(crate) async fn call(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
-        timed(&mut self.cdp, Some(&self.session), method, params).await
+        match &mut self.transport {
+            Transport::Cdp { client, session } => {
+                timed(client, Some(session), method, params).await
+            }
+            Transport::Bidi { .. } => anyhow::bail!("core.protocolUnsupported"),
+        }
     }
 
     /// A script's value, run in a world of its own. A fresh world per call:
     /// one made earlier dies with the document it was made for.
     pub(crate) async fn eval(&mut self, expression: &str) -> anyhow::Result<Value> {
+        if let Transport::Bidi { client } = &mut self.transport {
+            return client.eval(&self.target, expression).await;
+        }
         let tree = self.call("Page.getFrameTree", json!({})).await?;
         let frame = tree
             .pointer("/frameTree/frame/id")
@@ -225,6 +293,10 @@ impl Page {
 
     pub(crate) async fn navigate(&mut self, url: &str) -> anyhow::Result<Value> {
         let url = normalise(url)?;
+        if let Transport::Bidi { client } = &mut self.transport {
+            client.navigate(&self.target, &url).await?;
+            return Ok(self.where_am_i().await);
+        }
         let r = self.call("Page.navigate", json!({ "url": url })).await?;
         if let Some(e) = r.get("errorText").and_then(Value::as_str) {
             // net::ERR_PROXY_CONNECTION_FAILED and friends: the proxy, not the
@@ -298,8 +370,17 @@ impl Page {
     }
 
     pub(crate) async fn click_at(&mut self, x: f64, y: f64) -> anyhow::Result<()> {
-        self.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y }))
-            .await?;
+        if let Transport::Bidi { client } = &mut self.transport {
+            client.actions(&self.target,json!([{"type":"pointer","id":"fury-mouse","parameters":{"pointerType":"mouse"},"actions":[
+                {"type":"pointerMove","x":x.round(),"y":y.round(),"duration":0,"origin":"viewport"},
+                {"type":"pointerDown","button":0},{"type":"pointerUp","button":0}]}])).await?;
+            return Ok(());
+        }
+        self.call(
+            "Input.dispatchMouseEvent",
+            json!({ "type": "mouseMoved", "x": x, "y": y }),
+        )
+        .await?;
         for kind in ["mousePressed", "mouseReleased"] {
             self.call(
                 "Input.dispatchMouseEvent",
@@ -319,13 +400,39 @@ impl Page {
         Ok(self.where_am_i().await)
     }
 
-    pub(crate) async fn type_text(&mut self, target: Option<usize>, text: &str, submit: bool) -> anyhow::Result<Value> {
+    pub(crate) async fn type_text(
+        &mut self,
+        target: Option<usize>,
+        text: &str,
+        submit: bool,
+    ) -> anyhow::Result<Value> {
         if let Some(n) = target {
             let (x, y) = self.locate(n).await?;
             self.click_at(x, y).await?;
         }
+        if let Transport::Bidi { client } = &mut self.transport {
+            let mut keys = Vec::new();
+            for ch in text.chars() {
+                keys.push(json!({"type":"keyDown","value":ch.to_string()}));
+                keys.push(json!({"type":"keyUp","value":ch.to_string()}));
+            }
+            if submit {
+                keys.push(json!({"type":"keyDown","value":"\u{e007}"}));
+                keys.push(json!({"type":"keyUp","value":"\u{e007}"}));
+            }
+            if !keys.is_empty() {
+                client
+                    .actions(
+                        &self.target,
+                        json!([{"type":"key","id":"fury-keyboard","actions":keys}]),
+                    )
+                    .await?;
+            }
+            return Ok(self.where_am_i().await);
+        }
         if !text.is_empty() {
-            self.call("Input.insertText", json!({ "text": text })).await?;
+            self.call("Input.insertText", json!({ "text": text }))
+                .await?;
         }
         if submit {
             for kind in ["keyDown", "keyUp"] {
@@ -344,13 +451,81 @@ impl Page {
         Ok(self.where_am_i().await)
     }
 
+    pub(crate) async fn scroll(&mut self, x: f64, y: f64, dy: f64) -> anyhow::Result<()> {
+        match &mut self.transport {
+            Transport::Bidi { client } => {
+                client.actions(&self.target,json!([{"type":"wheel","id":"fury-wheel","actions":[{"type":"scroll","x":x as i64,"y":y as i64,"deltaX":0,"deltaY":dy as i64,"duration":0,"origin":"viewport"}]}])).await?;
+            }
+            Transport::Cdp { client, session } => {
+                timed(
+                    client,
+                    Some(session),
+                    "Input.dispatchMouseEvent",
+                    json!({"type":"mouseWheel","x":x,"y":y,"deltaX":0,"deltaY":dy}),
+                )
+                .await?;
+            }
+        }
+        Ok(())
+    }
+    pub(crate) async fn cookie_count(&mut self) -> usize {
+        let response = match &mut self.transport {
+            Transport::Bidi { client } => client.call("storage.getCookies", json!({})).await,
+            Transport::Cdp { client, .. } => {
+                timed(client, None, "Storage.getCookies", json!({})).await
+            }
+        };
+        response
+            .ok()
+            .and_then(|v| v["cookies"].as_array().map(Vec::len))
+            .unwrap_or(0)
+    }
+    pub(crate) async fn select_all(&mut self) -> anyhow::Result<()> {
+        if let Transport::Bidi { client } = &mut self.transport {
+            let modifier = if cfg!(target_os = "macos") {
+                "\u{e03d}"
+            } else {
+                "\u{e009}"
+            };
+            client.actions(&self.target,json!([{"type":"key","id":"fury-keyboard","actions":[{"type":"keyDown","value":modifier},{"type":"keyDown","value":"a"},{"type":"keyUp","value":"a"},{"type":"keyUp","value":modifier}]}])).await?;
+        } else {
+            for kind in ["keyDown", "keyUp"] {
+                self.call("Input.dispatchKeyEvent",json!({"type":kind,"key":"a","code":"KeyA","windowsVirtualKeyCode":65,"modifiers":if cfg!(target_os="macos"){4}else{2}})).await?;
+            }
+        }
+        Ok(())
+    }
     pub(crate) async fn screenshot(&mut self) -> anyhow::Result<Value> {
+        if let Transport::Bidi { client } = &mut self.transport {
+            client
+                .call("browsingContext.activate", json!({"context":self.target}))
+                .await?;
+            let response=client.call("browsingContext.captureScreenshot",json!({"context":self.target,"format":{"type":"image/jpeg","quality":0.7},"origin":"viewport"})).await?;
+            let data = response["data"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("wf.imageMissing"))?
+                .to_string();
+            let mut out = self.where_am_i().await;
+            out["image"] = json!({"mime":"image/jpeg","data":data});
+            return Ok(out);
+        }
         // Bringing the tab forward first: a background tab paints nothing.
         // In a background start this switches the tab and nothing more: patch
         // 0305 keeps the window itself where it is (BrowserView::Activate).
-        let _ = timed(&mut self.cdp, None, "Target.activateTarget", json!({ "targetId": self.target })).await;
+        if let Transport::Cdp { client, .. } = &mut self.transport {
+            let _ = timed(
+                client,
+                None,
+                "Target.activateTarget",
+                json!({"targetId":self.target}),
+            )
+            .await;
+        }
         let r = self
-            .call("Page.captureScreenshot", json!({ "format": "jpeg", "quality": 70 }))
+            .call(
+                "Page.captureScreenshot",
+                json!({ "format": "jpeg", "quality": 70 }),
+            )
             .await?;
         let data = r
             .get("data")
@@ -364,8 +539,18 @@ impl Page {
 
 /// A CDP call that gives up rather than hangs; see warm.rs for the call that
 /// taught this.
-async fn timed(cdp: &mut Cdp, session: Option<&str>, method: &str, params: Value) -> anyhow::Result<Value> {
-    match tokio::time::timeout(Duration::from_secs(20), cdp.call_in(session, method, params)).await {
+async fn timed(
+    cdp: &mut Cdp,
+    session: Option<&str>,
+    method: &str,
+    params: Value,
+) -> anyhow::Result<Value> {
+    match tokio::time::timeout(
+        Duration::from_secs(20),
+        cdp.call_in(session, method, params),
+    )
+    .await
+    {
         Ok(r) => r,
         Err(_) => anyhow::bail!("{method} timed out"),
     }
@@ -380,7 +565,10 @@ mod tests {
         assert_eq!(normalise("example.com").unwrap(), "https://example.com");
         assert_eq!(normalise(" http://a.b/c ").unwrap(), "http://a.b/c");
         assert_eq!(normalise("about:blank").unwrap(), "about:blank");
-        assert_eq!(normalise("localhost:3000/x").unwrap(), "https://localhost:3000/x");
+        assert_eq!(
+            normalise("localhost:3000/x").unwrap(),
+            "https://localhost:3000/x"
+        );
     }
 
     #[test]

@@ -148,7 +148,8 @@ fn install_inner(src: &Path, managed: Option<&crate::cores::Release>) -> Result<
 
     // An archive may or may not have a top-level directory, and a copied .app
     // lands as a child. Find the executable rather than assuming the shape.
-    let leaf = find_core(&staging).ok_or_else(|| {
+    let gecko=managed.is_some_and(|r|r.is_gecko());
+    let leaf = find_core(&staging,gecko).ok_or_else(|| {
         anyhow::anyhow!(
             "no core found in {} — expected {} somewhere inside it",
             src.display(),
@@ -170,12 +171,13 @@ fn install_inner(src: &Path, managed: Option<&crate::cores::Release>) -> Result<
         .last()
         .and_then(|v| v.split('.').next())
         .and_then(|v| v.parse::<u32>().ok());
-    if managed.is_some_and(|r| version.split_whitespace().last() != Some(r.version.as_str())) {
+    if managed.is_some_and(|r| version.split_whitespace().last() != Some(if r.is_gecko(){crate::gecko::VERSION}else{r.version.as_str()})) {
         bail!("core.versionMismatch");
     }
     if managed.is_none() && major != Some(crate::CHROME_MAJOR) {
         bail!("This browser reports {version}; this Fury build requires Chromium {}. The existing browser has not been changed.", crate::CHROME_MAJOR);
     }
+    if gecko {crate::gecko::validate_bundle(&leaf)?;}
     #[cfg(windows)]
     let required = [
         "chrome.dll",
@@ -195,7 +197,7 @@ fn install_inner(src: &Path, managed: Option<&crate::cores::Release>) -> Result<
         "locales/en-US.pak",
     ];
     #[cfg(any(windows, target_os = "linux"))]
-    for required in required {
+    for required in required.into_iter().filter(|_|!gecko) {
         let path = leaf
             .parent()
             .context("the browser needs a directory")?
@@ -234,7 +236,7 @@ fn install_inner(src: &Path, managed: Option<&crate::cores::Release>) -> Result<
     let installed = if installed.exists() {
         installed
     } else {
-        find_core(&dest).unwrap_or(installed)
+        find_core(&dest,gecko).unwrap_or(installed)
     };
 
     eprintln!("installed {version}");
@@ -345,6 +347,11 @@ pub fn status() -> Result<()> {
 /// unpack perfectly and all fail here, in two seconds, next to the command that
 /// caused them — rather than an hour later when a profile will not start.
 fn probe_version(exe: &Path) -> Result<String> {
+    if crate::gecko::is_binary(exe){
+        crate::gecko::validate_bundle(exe)?;
+        #[cfg(windows)] anyhow::ensure!(fury_platform::version::file_version(exe)?.starts_with("159."),"core.versionMismatch");
+        return Ok(format!("Camoufox {}",crate::gecko::VERSION));
+    }
     // Windows does not get to be asked this way. `chrome.exe --version` there
     // is not a fast path: it starts a browser, takes the process singleton, and
     // never exits, so `output()` below would wait forever and the install would
@@ -510,6 +517,7 @@ fn unpack(archive: &Path, into: &Path) -> Result<()> {
         );
     }
 
+    if archive.extension().is_some_and(|ext|ext=="zip") {return unpack_zip(archive,into);}
     // .xz is decoded HERE, not by tar, and the temporary .tar is what tar gets.
     //
     // Windows ships bsdtar, and whether that bsdtar can read xz depends on the
@@ -590,6 +598,38 @@ fn unpack(archive: &Path, into: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Native bounded extraction. A provider archive never writes through a link,
+/// escapes staging or overwrites an earlier entry, even with a valid outer hash.
+fn unpack_zip(archive:&Path,into:&Path)->Result<()> {
+    use std::io::{Read,Write};
+    let file=std::fs::File::open(archive)?;
+    let mut zip=zip::ZipArchive::new(file)?;
+    anyhow::ensure!(zip.len()<=100_000,"core.damaged");
+    let mut total=0u64;
+    let mut names=std::collections::HashSet::new();
+    for index in 0..zip.len(){
+        let mut entry=zip.by_index(index)?;
+        anyhow::ensure!(!entry.name()?.chars().any(|c|c.is_control()||c=='\\'||c==':'),"core.damaged");
+        let relative=entry.enclosed_name().context("core.damaged")?.to_path_buf();
+        anyhow::ensure!(!entry.is_symlink()&&relative.components().all(|p|matches!(p,std::path::Component::Normal(_))),"core.damaged");
+        anyhow::ensure!(!relative.as_os_str().is_empty()&&names.insert(relative.to_string_lossy().to_ascii_lowercase()),"core.damaged");
+        total=total.checked_add(entry.size()).context("core.diskFull")?;
+        anyhow::ensure!(total<=12*1024*1024*1024,"core.diskFull");
+        let target=into.join(&relative);
+        if entry.is_dir(){std::fs::create_dir_all(&target)?;continue;}
+        std::fs::create_dir_all(target.parent().context("core.damaged")?)?;
+        let mut output=std::fs::OpenOptions::new().write(true).create_new(true).open(&target)?;
+        let limit=entry.size();let copied=std::io::copy(&mut (&mut entry).take(limit.saturating_add(1)),&mut output)?;
+        anyhow::ensure!(copied==limit,"core.damaged");output.flush()?;
+        #[cfg(unix)]{
+            use std::os::unix::fs::PermissionsExt;
+            let mode=entry.unix_mode().unwrap_or(0o644)&0o777;
+            std::fs::set_permissions(target,std::fs::Permissions::from_mode(mode))?;
+        }
+    }
+    Ok(())
+}
+
 /// Decodes an .xz file to `to`, in this process.
 ///
 /// Streamed through buffers rather than read into memory: the core is 139 MB
@@ -643,18 +683,19 @@ fn tar_binary() -> PathBuf {
 /// Bounded rather than a full walk: an archive is either flat or has one
 /// wrapping directory, and descending further would find helper executables
 /// with the same name inside the framework.
-fn find_core(root: &Path) -> Option<PathBuf> {
+fn find_core(root: &Path,gecko:bool) -> Option<PathBuf> {
+    let leaves=if gecko{crate::gecko::leaves()}else{super::core_leaves()};
     // Every accepted name, at the top level and one directory down. An archive
     // may or may not have a top-level directory, and the core may or may not be
     // branded -- see core_leaves() for why the unbranded name is accepted.
-    for leaf in super::core_leaves() {
+    for leaf in leaves {
         let direct = root.join(leaf);
         if direct.exists() {
             return Some(direct);
         }
     }
     for entry in std::fs::read_dir(root).ok()?.flatten() {
-        for leaf in super::core_leaves() {
+        for leaf in leaves {
             let candidate = entry.path().join(leaf);
             if candidate.exists() {
                 return Some(candidate);
@@ -1041,14 +1082,34 @@ mod tests {
         let leaf = nested.join(super::super::core_leaf());
         std::fs::create_dir_all(leaf.parent().unwrap()).unwrap();
         std::fs::write(&leaf, b"#!/bin/sh\n").unwrap();
-        assert_eq!(find_core(&root), Some(leaf));
+        assert_eq!(find_core(&root,false), Some(leaf));
 
         // And one without.
         let flat = root.join("flat");
         let flat_leaf = flat.join(super::super::core_leaf());
         std::fs::create_dir_all(flat_leaf.parent().unwrap()).unwrap();
         std::fs::write(&flat_leaf, b"#!/bin/sh\n").unwrap();
-        assert_eq!(find_core(&flat), Some(flat_leaf));
+        assert_eq!(find_core(&flat,false), Some(flat_leaf));
+    }
+
+    #[test]
+    fn zip_extraction_rejects_traversal_and_links_and_preserves_native_bytes(){
+        use std::io::Write;
+        let root=crate::tmp::TempDir::new("native-zip");
+        let archive=root.join("test.zip");
+        for name in ["../outside","C:/outside","nested\\outside"]{
+            let mut writer=zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+            writer.start_file(name,zip::write::SimpleFileOptions::default()).unwrap();writer.write_all(b"private").unwrap();writer.finish().unwrap();
+            let into=crate::tmp::TempDir::new("zip-rejected");assert!(unpack_zip(&archive,&into).is_err(),"{name}");
+        }
+        let mut writer=zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        writer.add_symlink("link","../outside",zip::write::SimpleFileOptions::default()).unwrap();writer.finish().unwrap();
+        let into=crate::tmp::TempDir::new("zip-link");assert!(unpack_zip(&archive,&into).is_err());
+        let mut writer=zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        writer.start_file("nested/browser",zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();writer.write_all(b"Native bytes").unwrap();writer.finish().unwrap();
+        let into=crate::tmp::TempDir::new("zip-native");unpack_zip(&archive,&into).unwrap();
+        assert_eq!(std::fs::read(into.join("nested/browser")).unwrap(),b"Native bytes");
+        assert!(!root.join("outside").exists());
     }
 
     #[test]

@@ -1062,3 +1062,107 @@ The validated native recursive Remove-Item was rejected before execution with
 `blocked by policy`. Keep the directory; no alternative tool/move/retry.
 Owner: host/operator; release: permit the original native deletion command.
 Existing ccrk20gk and other previously rejected candidates remain protected.
+
+
+## 2026-11-29 — PM12 engine decision and observed integration repairs
+
+The user selected unmodified Camoufox159.0-beta.43/MPL-2.0 as the independent
+Firefox route, and native Android management plus self-hosted Android cloud
+devices as two separate PM12.2/.3 deliveries. Desktop Android web personas do
+not close either device criterion. Fixed release/source/hash details live in §31.
+
+Actual Windows and Linux Cookie round-trip checks exposed a BiDi translation
+error: Firefox `sameSite: default` had been exported as explicit `None`. A plain
+HTTP cookie then failed native import because SameSite=None requires Secure.
+The default is now omitted, preserving native semantics; the mock protocol
+round-trip passes and native import remains in the full verifier. No database
+Cookie bytes are edited. New-profile Chromium memory defaulting also now leaves
+Gecko's non-existent deviceMemory field alone; languages map their full list.
+
+Windows native ZIP import passed through the real chooser and ordinary settings.
+Its subsequent shell close reproduced an idle exit race: when_idle scheduled an
+unconditional300ms process::exit, even though a new client/launch cancelled the
+exit flag. A browser was orphaned when that old timer fired during launch. The
+idle case now uses the existing sole reaper, rechecks the flag under the launch
+fence, and client/direct launches cancel it under the same fence. Focused
+idle→status→400ms→status regression passes. The test explicitly closes its SQLite
+pool before scratch teardown; an earlier retained test DB is accounted below.
+
+Tauri's native build copies its configured sidecar to the target executable
+directory. A direct cargo desktop build with an old sidecar overwrote the newer
+debug Agent; the kernel-catalogue assertion caught the mismatched runtime. For
+direct native checks refresh that same sidecar first; final installers use the
+normal sidecar-before-desktop build hook. No second implementation or checkout.
+
+## 2026-11-29 — retained host-rejected Gecko scratch
+
+`%TEMP%/fury-gecko-kjelzn9a` is the partially reclaimed failed Windows native
+fixture above:1845files/2667998840B,0reparse points,0remaining executable consumers.
+Eight owned browser processes were gracefully closed or boundedly reaped (0 left).
+The validated native recursive deletion command was rejected before execution
+with `blocked by policy`; retain this path, with no alternative deletion/move.
+Owner: host/operator; release: permit the original native deletion command.
+The earlier unit fixture `fury-idle-shell-reopen-01a227a8-d8f8-7ab0-98fa-89b43b9cec77`
+retained only its SQLite files (4096+32768+317272B); its producer is now corrected
+to await pool closure. No installed profiles, proxies or rollback data are removed.
+
+
+## 2026-11-29 — native Gecko lifecycle and final acceptance boundary
+
+Ordinary Windows Firefox without BiDi reproduced an additional lifecycle issue:
+Mozilla's launcher exited while the actual browser remained. The manager saw
+"closed" and a second open created a competing process against that profile.
+The official launcher source confirms that remote-debugging/headless implicitly
+wait, while ordinary launches require `-wait-for-browser`. Fury now passes that
+Windows option. Normal close follows only an alive direct child with matching
+full executable path and creation time newer than the owned launcher handle; it
+does not kill arbitrary same-name windows. Real non-debugger navigation, live
+supervision, normal close and zero executable consumers now pass.
+
+Linux private X11 native chooser tests revealed that AT-SPI synthetic mouse
+requests did not deliver actual input in this session; XTest motion/button input
+on the discovered native control did. The same fixture now owns its optional
+lightweight twm window manager, Xauthority and DBus/keyring session and releases
+all on exit. Native chooser/install/new profile/engine/proxy/save/launch/close/
+reopen and dark/light900/1280 pass, along with actual Gecko and Chromium runtime.
+No alternate production chooser or simulated DOM was introduced.
+
+Windows location access is explicitly Deny at the machine ConsentStore. Firefox
+returns permission-denied even with the website grant; Linux native coordinates
+pass. The Windows observation stays open for host/operator enablement, and the
+profile UI documents this boundary rather than claiming a passing location.
+
+Expanded candidate scratch `dist-win/camoufox-candidate/windows` has2240files/
+2599412954B,0links/0executable consumers. Its native validated Remove-Item was
+rejected before execution with blocked by policy; retain with no alternate retry.
+Official archive packages remain reusable cache. Later native failure root
+`%TEMP%/fury-gecko-vsi241w5` also had launcher-orphan browsers; those were
+identity-checked and closed/reaped. Its filesystem retention still needs the
+original native cleanup allowance after inventory.
+
+
+## 2026-11-29 — PM12.1 installed acceptance and device direction
+
+Windows final NSIS exit0; actual installed native full Gecko flow and resource
+reclamation PASS gecko-installed-native.log. Final binary Agent matches exactly;
+desktop differs only in the expected Tauri3-byte bundle marker. The normal
+original desktop310356 reopened; actual UI engine readback PASS. Camoufox was
+imported from the already verified local archive into the user's managed cores,
+without new downloads, launching or changing an existing environment. Eleven
+original business-table hashes and both saved profiles are unchanged. Linux
+final deb dpkg exit0, both system-installed executables exact, full native
+Gecko acceptance PASS gecko-linux-installed-native.log, X11/DBus/keyring/browsers
+and the new fixture homes reclaimed. Existing rollback installers retained.
+
+User selected Android native management + self-hosted Emulator/AOSP/KVM.
+AIGC Radar discovery plus pinned official tapflow source show its device agent
+is Mac-only, so it is not adopted for the local Windows/Linux host. SDK/Java/adb
+exist but no attached devices; WSL KVM present/binder absent. §32 carries native
+connection/auth/permission/device/network/persistence acceptance; source presence
+and KVM do not prove an APK or real Android device. No Google Play subscription
+or feature unlock is accepted as a dependency.
+
+The native validated deletion of later orphan fixture vsi241w5 was also host-
+rejected before execution:2301files/2768794536B/0links/0executable consumers. Keep
+it and do not retry via another tool. Expanded candidate windows has2240files/
+2599412954B and is independently rejected; user data/rollback/cache stay intact.

@@ -66,6 +66,7 @@ pub async fn recover_interrupted(store: &Store, id: &str) -> Result<()> {
 pub async fn switch(store: &Store, id: &str, version: &str, ack: bool) -> Result<()> {
     ensure!(ack, "core.confirmRequired");
     let mut profile = store.profile(id).await?.context("core.missing")?;
+    ensure!(!crate::gecko::is_pin(Some(version))&&!crate::gecko::is_pin(profile.overrides.core_version.as_deref()),"core.engineMismatch");
     ensure!(status(id)?.is_none(), "core.recoveryExists");
     let pin = version.to_owned();
     let selected = tokio::task::spawn_blocking(move || select(Some(&pin))).await??;

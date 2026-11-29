@@ -228,15 +228,12 @@ async fn run(
         Some(version) => Some(crate::cores::release(&version)?),
         None => crate::cores::catalogue()
             .into_iter()
-            .find(|r| r.recommended),
+            .find(|r| r.recommended && !r.is_gecko()),
     };
     let (name, url) = if let Some(release) = &release {
         (
             release.archive.clone(),
-            format!(
-                "https://github.com/furyteamtop/fury-antidetect-browser/releases/download/v{}/{}",
-                release.release, release.archive
-            ),
+            release.download_url(),
         )
     } else {
         newest_asset(&client).await?

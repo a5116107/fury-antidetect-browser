@@ -11,7 +11,11 @@ pub enum Kind { CoreArchive, BackupArchive, Directory }
 impl Kind {
     #[cfg(target_os = "linux")]
     fn title(self) -> &'static str { match self {
-        Self::CoreArchive => "Choose a Chromium archive", Self::BackupArchive => "Choose a Fury backup", Self::Directory => "Choose a folder",
+        Self::CoreArchive => "Choose a browser archive", Self::BackupArchive => "Choose a Fury backup", Self::Directory => "Choose a folder",
+    } }
+    #[cfg(any(windows, target_os = "linux"))]
+    fn patterns(self) -> &'static [&'static str] { match self {
+        Self::CoreArchive => &["*.tar.xz", "*.zip"], Self::BackupArchive => &["*.furybackup"], Self::Directory => &[],
     } }
     fn failed(self) -> ApiErr { let code = if matches!(self, Self::CoreArchive) { "core.pickerFailed" } else { "backup.pickerFailed" }; ApiErr::coded(code, code) }
 }
@@ -68,7 +72,7 @@ pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>)
             if let Some(initial) = initial { dialog.set_current_folder(initial); }
             if !matches!(kind, Kind::Directory) {
                 let filter = gtk::FileFilter::new(); filter.set_name(Some(kind.title()));
-                filter.add_pattern(if matches!(kind, Kind::CoreArchive) { "*.tar.xz" } else { "*.furybackup" });
+                for pattern in kind.patterns() { filter.add_pattern(pattern); }
                 dialog.add_filter(filter);
             }
             let closing = dialog.clone();
@@ -91,9 +95,9 @@ pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>)
             let shell = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
                 .join("System32/WindowsPowerShell/v1.0/powershell.exe");
             let setup = match kind {
-                Kind::CoreArchive => "$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Chromium archive (*.tar.xz)|*.tar.xz';$d.CheckFileExists=$true;",
-                Kind::BackupArchive => "$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Fury backup (*.furybackup)|*.furybackup';$d.CheckFileExists=$true;",
-                Kind::Directory => "$d=[Windows.Forms.FolderBrowserDialog]::new();$d.Description='Choose a Fury backup or recovery folder';$d.ShowNewFolderButton=$true;if($env:FURY_PICKER_INITIAL){$d.SelectedPath=$env:FURY_PICKER_INITIAL;}",
+                Kind::CoreArchive => { let filter=kind.patterns().join(";"); format!("$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Browser archives ({filter})|{filter}';$d.CheckFileExists=$true;") },
+                Kind::BackupArchive => "$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Fury backup (*.furybackup)|*.furybackup';$d.CheckFileExists=$true;".into(),
+                Kind::Directory => "$d=[Windows.Forms.FolderBrowserDialog]::new();$d.Description='Choose a Fury backup or recovery folder';$d.ShowNewFolderButton=$true;if($env:FURY_PICKER_INITIAL){$d.SelectedPath=$env:FURY_PICKER_INITIAL;}".into(),
             };
             let selected = if matches!(kind, Kind::Directory) { "$d.SelectedPath" } else { "$d.FileName" };
             let script = format!("[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);Add-Type -AssemblyName System.Windows.Forms;{setup}try{{if($d.ShowDialog() -eq 'OK'){{[Console]::Write({selected})}}}}finally{{$d.Dispose()}}");
@@ -110,6 +114,17 @@ pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>)
         command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
         collect(command.spawn().map_err(|_| kind.failed())?, &CLOSING).map_err(|_| kind.failed())
     }).await.map_err(|_| kind.failed())?
+}
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod archive_tests {
+    use super::*;
+    #[test]
+    fn native_filters_offer_both_browser_archive_formats() {
+        assert_eq!(Kind::CoreArchive.patterns(), &["*.tar.xz", "*.zip"]);
+        assert_eq!(Kind::BackupArchive.patterns(), &["*.furybackup"]);
+        assert!(Kind::Directory.patterns().is_empty());
+    }
 }
 
 #[cfg(all(test, windows))]

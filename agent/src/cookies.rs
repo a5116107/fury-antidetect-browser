@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-//! Cookie import and export, over CDP.
+//! Cookie import and export through the running engine: Chromium CDP or Gecko BiDi.
 //!
 //! # Why not the SQLite file
 //!
@@ -34,6 +34,8 @@
 //! format, both directions, and it is the wire format of the thing doing the
 //! writing — any other choice would need a translation table between Fury's idea
 //! of a cookie and Chromium's, which is a second source of truth for one fact.
+//! Gecko translates this existing portable format at its native BiDi boundary;
+//! it never edits Firefox's SQLite jar or treats a BiDi socket as CDP.
 
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
@@ -119,6 +121,7 @@ impl Cdp {
 
 /// Every cookie in the profile, in CDP's `Network.Cookie` shape.
 pub async fn export(ws_endpoint: &str) -> anyhow::Result<Vec<serde_json::Value>> {
+    if crate::bidi::is_endpoint(ws_endpoint){return crate::bidi::export(ws_endpoint).await;}
     let mut cdp = Cdp::connect(ws_endpoint).await?;
     // No browserContextId: the default context is the profile's own jar, which
     // is the one that was loaded from disk and the one that gets written back.
@@ -136,6 +139,7 @@ pub async fn export(ws_endpoint: &str) -> anyhow::Result<Vec<serde_json::Value>>
 /// destructive, and the case that matters — seeding a fresh profile — has
 /// nothing to clear.
 pub async fn import(ws_endpoint: &str, cookies: &[serde_json::Value]) -> anyhow::Result<Imported> {
+    if crate::bidi::is_endpoint(ws_endpoint){return crate::bidi::import(ws_endpoint,cookies).await;}
     let prepared = prepare(cookies)?;
     if prepared.is_empty() {
         anyhow::bail!("nothing to import: no line carried both a name and a domain");

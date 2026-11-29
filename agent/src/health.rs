@@ -63,7 +63,7 @@ impl Snapshot {
             key: scope(server, profile_id)?,
             probe_url: probe_url.into(),
             checker_url: checker_url.into(),
-            expected: json!({"navigator":config["navigator"], "screen":config["screen"], "locale":config["locale"], "clientHints":config["clientHints"]}),
+            expected: json!({"navigator":config["navigator"], "screen":config["screen"], "locale":config["locale"], "clientHints":config["clientHints"],"engine":config["engine"],"engine_major":config["engine_major"]}),
         })
     }
 }
@@ -310,6 +310,7 @@ async fn collect(
     nonce: &str,
     mut cancel: watch::Receiver<bool>,
 ) -> (std::result::Result<(Value, String), &'static str>, bool) {
+    if crate::bidi::is_endpoint(ws){return collect_gecko(ws,snapshot,config,nonce,cancel).await;}
     let url = format!("{}?health_run={nonce}", snapshot.probe_url);
     let mut target = None;
     let operation = async {
@@ -412,6 +413,29 @@ async fn collect(
         Ok(Ok(()))
     );
     (result, cleanup_ok)
+}
+
+async fn collect_gecko(ws:&str,snapshot:&Snapshot,config:&Settings,nonce:&str,mut cancel:watch::Receiver<bool>)->(std::result::Result<(Value,String),&'static str>,bool){
+    let mut client=match crate::bidi::Client::connect(ws).await{Ok(c)=>c,Err(_)=>return(Err("browserUnavailable"),true)};
+    let mut target=None;
+    let operation=async{
+        let created=client.call("browsingContext.create",json!({"type":"tab","background":true})).await?;
+        let context=created["context"].as_str().ok_or_else(||error("hc.browserUnavailable"))?.to_string();target=Some(context.clone());
+        client.navigate(&context,&format!("{}?health_run={nonce}",snapshot.probe_url)).await?;
+        let options=json!({"network":{"nonce":nonce,"checker_url":snapshot.checker_url,"dns_url":config.dns_url,"ipv6_url":config.ipv6_url,"stun_urls":config.stun_urls}});
+        let dump=client.evaluate(&context,&format!("window.furyProbe({options})"),false).await?;
+        Ok::<_,anyhow::Error>((dump,format!("Firefox/{}",client.browser_version.as_deref().unwrap_or("unknown"))))
+    };
+    let result=if *cancel.borrow(){drop(operation);Err("cancelled")}else{
+        tokio::select!{
+            _=cancel.changed()=>Err("cancelled"),
+            value=tokio::time::timeout(Duration::from_secs(35),operation)=>match value{Ok(Ok(value))=>Ok(value),Ok(Err(_))=>Err("browserUnavailable"),Err(_)=>Err("timedOut")}
+        }
+    };
+    let cleanup=if let Some(target)=target{
+        matches!(tokio::time::timeout(Duration::from_secs(4),client.call("browsingContext.close",json!({"context":target}))).await,Ok(Ok(_)))
+    }else{true};
+    client.detach().await;(result,cleanup)
 }
 
 #[cfg(test)]

@@ -19,10 +19,17 @@ pub struct Release {
     pub sha256: String,
     pub recommended: bool,
 }
+impl Release {
+    pub fn is_gecko(&self)->bool {fury_shared::overrides::camoufox_version(&self.version).is_some()}
+    pub fn download_url(&self)->String {
+        if self.is_gecko(){format!("https://github.com/daijro/camoufox/releases/download/{}/{}",self.release,self.archive)}
+        else{format!("https://github.com/furyteamtop/fury-antidetect-browser/releases/download/v{}/{}",self.release,self.archive)}
+    }
+}
 
 pub fn catalogue() -> Vec<Release> {
     #[cfg(windows)]
-    return [
+    let mut releases:Vec<Release> = [
         (
             "158.0.8127.89",
             "0.7.2",
@@ -49,7 +56,9 @@ pub fn catalogue() -> Vec<Release> {
     })
     .collect();
     #[cfg(not(windows))]
-    Vec::new()
+    let mut releases:Vec<Release>=Vec::new();
+    if let Some(release)=crate::gecko::release(){releases.push(release);}
+    releases
 }
 
 pub fn release(version: &str) -> Result<Release> {
@@ -64,7 +73,7 @@ pub fn root() -> PathBuf {
 }
 
 pub fn directory(version: &str) -> Result<PathBuf> {
-    fury_shared::overrides::browser_version(version).context("core.invalid")?;
+    ensure!(fury_shared::overrides::valid_core_version(version),"core.invalid");
     Ok(root().join(version))
 }
 
@@ -144,12 +153,12 @@ pub fn managed(version: &str) -> Result<PathBuf> {
     );
     let exe = dir.join(&manifest.executable);
     ensure!(
-        exe.canonicalize()?.starts_with(dir.canonicalize()?),
+        exe.canonicalize().context("core.damaged")?.starts_with(dir.canonicalize().context("core.damaged")?),
         "core.damaged"
     );
     ensure!(
         digest(&exe)? == manifest.executable_sha256
-            && crate::core_version(&exe).as_deref() == Some(version),
+            && (if known.is_gecko(){crate::gecko::validate_bundle(&exe).is_ok()}else{crate::core_version(&exe).as_deref()==Some(version)}),
         "core.damaged"
     );
     Ok(exe)
@@ -209,7 +218,7 @@ pub fn select(pin: Option<&str>) -> Result<Selection> {
         }
         let lease = lease(Some(version), false)?;
         return Ok(Selection {
-            path: managed(version).context("core.missing")?,
+            path: managed(version)?,
             version: version.into(),
             lease,
         });
@@ -358,7 +367,13 @@ mod tests {
             assert!(directory(&item.version).unwrap().starts_with(root()));
             assert_eq!(item.sha256.len(), 64);
             assert!(item.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
-            assert!(item.size > 100_000_000 && item.size < 512 * 1024 * 1024);
+            assert!(item.size > 100_000_000 && item.size < 2 * 1024 * 1024 * 1024);
+            if item.is_gecko() {
+                assert_eq!(item.version, crate::gecko::ID);
+                assert!(!item.recommended);
+                assert!(item.archive.ends_with(".zip"));
+                assert!(item.download_url().starts_with("https://github.com/daijro/camoufox/releases/"));
+            }
         }
         for value in [
             "../158",
@@ -369,6 +384,18 @@ mod tests {
         ] {
             assert!(directory(value).is_err());
         }
+    }
+    #[test]
+    fn a_damaged_pin_keeps_its_repair_code_instead_of_becoming_missing() {
+        let _guard=crate::ENV.lock().unwrap_or_else(|e|e.into_inner());
+        let home=crate::tmp::TempDir::new("core-repair-code");
+        let old=std::env::var_os("FURY_HOME");std::env::set_var("FURY_HOME",&*home);
+        let pin=crate::gecko::ID;
+        assert_eq!(select(Some(pin)).err().unwrap().to_string(),"core.missing");
+        let dir=directory(pin).unwrap();std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("manifest.json"),b"{}").unwrap();
+        assert_eq!(select(Some(pin)).err().unwrap().to_string(),"core.damaged");
+        match old {Some(value)=>std::env::set_var("FURY_HOME",value),None=>std::env::remove_var("FURY_HOME")};
     }
     #[test]
     fn corrupt_or_truncated_archives_never_become_install_candidates() {

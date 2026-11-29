@@ -164,6 +164,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+Optional Firefox engine — Camoufox
+---------------------------------
+Fury can separately download the unmodified Camoufox v159.0-beta.43 engine.
+Camoufox is an independent Gecko engine, licensed under MPL-2.0, and is not
+included in the Fury desktop installer. Its own notices remain in its archive.
+Upstream: https://github.com/daijro/camoufox
+Corresponding source: https://github.com/daijro/camoufox/tree/f24d59ce091bb6a8abdb69a9a1943cba501020e9
+License: https://www.mozilla.org/en-US/MPL/2.0/
+
 
 10. TASK CENTER FILTER DESIGN REFERENCE
 --------------------------------------

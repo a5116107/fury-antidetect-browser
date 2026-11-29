@@ -374,6 +374,10 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
 /// — a valid persona cannot produce a contradictory config — so what is checked
 /// here is the other failure: a config the core will not understand.
 pub fn spawn(spec: &LaunchSpec) -> Result<std::process::Child, LaunchError> {
+    if crate::gecko::is_binary(spec.core_binary){
+        return crate::gecko::spawn(spec).map_err(|e|LaunchError::Inconsistent(e.to_string()));
+    }
+    crate::gecko::check_profile(spec.user_data_dir,false).map_err(|e|LaunchError::Inconsistent(e.to_string()))?;
     if let Err(missing) = fury_shared::fingerprint::check_core_config(spec.config) {
         let msg = missing
             .iter()

@@ -17,6 +17,7 @@ import { ProfileExtensions } from "./ProfileExtensions";
 import { Select } from "./Select";
 import { SuggestInput } from "./SuggestInput";
 import {useAsk} from "./Ask";
+import {engineName,isGeckoVersion} from "../browserEngine";
 
 // "Logins" only exists for a profile that has been saved: a login belongs to a
 // profile id, and there is no id until the first save. Showing an empty tab on
@@ -137,6 +138,7 @@ export function hostOs(): string | null {
   const ua = navigator.userAgent;
   if (/Macintosh|Mac OS X/.test(ua)) return "macOS";
   if (/Windows/.test(ua)) return "Windows";
+  if (/Linux|X11/.test(ua) && !/Android/.test(ua)) return "Linux";
   return null;
 }
 const HOST_OS = hostOs();
@@ -292,6 +294,7 @@ export function ProfileDialog({
   const [coreChanging,setCoreChanging]=useState(false);
   const coreLock=useRef(false);
   const coreDirty=!!editing&&(overrides.core_version??"")!==coreBaseline;
+  const isGecko=isGeckoVersion(overrides.core_version);
   const changeCore=async(action:"switch"|"restore"|"keep")=>{
     if(!editing||editing.origin!=="local"||coreLock.current)return;coreLock.current=true;
     try{
@@ -352,7 +355,8 @@ export function ProfileDialog({
       // one machine per profile by default.
       const taken = new Set(rows.filter((r) => r.id !== editing?.id).map((r) => r.persona_id));
       const here = p.filter((x) => !foreign(x));
-      const pool = here.length ? here : p;
+      const desktop = p.filter((x) => !x.os.startsWith("Android"));
+      const pool = here.length ? here : desktop.length ? desktop : p;
       const fresh = pool.filter((x) => !taken.has(x.id));
       setPersonaId((current) => current || pickWeighted(fresh.length ? fresh : pool) || "");
     });
@@ -696,10 +700,10 @@ export function ProfileDialog({
                 </div>
                 <div className="field coreSelection">
                   <label htmlFor="p-core-version">{t("core.selection")}</label>
-                  <div><select id="p-core-version" value={overrides.core_version??""} disabled={!coreInventory||!!editing?.running||machineLocked} onChange={e=>setOv({core_version:e.target.value||undefined})}>
-                    <option value="">{t("core.followDefault")}</option>
-                    {[...new Set([...(coreInventory?.installed.filter(r=>r.valid).map(r=>r.version)??[]),...(overrides.core_version?[overrides.core_version]:[])])].map(v=><option key={v} value={v}>Chromium {v}</option>)}
-                  </select><p className="hint">{t("core.selectionHint")}</p><p className="hint">{t("core.manageHint")}</p>
+                  <div><select id="p-core-version" value={overrides.core_version??""} disabled={!coreInventory||!!editing?.running||machineLocked} onChange={e=>setOv({core_version:e.target.value||undefined,...(isGeckoVersion(e.target.value)?{memory_gb:undefined,gpu:undefined,netinfo:undefined}:{})})}>
+                    <option value="" disabled={!!editing&&coreBaseline.startsWith("camoufox-")}>{t("core.followDefault")}</option>
+                    {[...new Set([...(coreInventory?.installed.filter(r=>r.valid).map(r=>r.version)??[]),...(overrides.core_version?[overrides.core_version]:[])])].map(v=><option key={v} value={v} disabled={(target==="team"&&isGeckoVersion(v))||(!!editing&&isGeckoVersion(v)!==isGeckoVersion(coreBaseline))}>{engineName(v)}</option>)}
+                  </select><p className="hint">{t("core.selectionHint")}</p>{overrides.core_version?.startsWith("camoufox-")&&<p className="hint">{t("core.geckoHint")}</p>}<p className="hint">{t("core.manageHint")}</p>
                     {!coreInventory&&!coreLoadError&&<p role="status">{t("core.loading")}</p>}
                     {coreLoadError&&<div role="alert"><p className="error">{coreLoadError}</p><button onClick={()=>setCoreLoadAttempt(n=>n+1)}>{t("core.reload")}</button></div>}
                     {editing?.origin==="local"&&coreDirty&&<><p className="hint">{t("core.switchFirst")}</p><button disabled={coreChanging||!!editing.running||!!coreRecovery} onClick={()=>void changeCore("switch")}>{t(coreChanging?"core.switchBusy":"core.switch")}</button></>}
@@ -1131,6 +1135,7 @@ export function ProfileDialog({
                       onChange={(e) => setGeoText(e.target.value)}
                     />
                     <p className={geoBad ? "hint error" : "hint"}>{geoBad ? t("pd.geoBad") : t("pd.geoHint")}</p>
+                    {isGecko&&<p className="hint">{t("core.geckoLocationHint")}</p>}
                   </div>
                 </div>
                 <div className="field">
@@ -1196,10 +1201,11 @@ export function ProfileDialog({
                   <div>
                     <Select
                       id="p-mem"
+                      disabled={isGecko}
                       value={overrides.memory_gb ?? ""}
                       onChange={(e) => setOv({ memory_gb: e.target.value ? Number(e.target.value) : undefined })}
                     >
-                      <option value="">{t("pd.asMachine", { v: preview?.base?.memory_gb ?? "…" })}</option>
+                      <option value="">{isGecko?t("core.geckoNative"):t("pd.asMachine", { v: preview?.base?.memory_gb ?? "…" })}</option>
                       {(preview?.options?.memory_gb ?? []).map((m) => <option key={m} value={m}>{m}</option>)}
                     </Select>
                     <p className="hint">{t("pd.memoryHint")}</p>
@@ -1210,10 +1216,11 @@ export function ProfileDialog({
                   <div>
                     <Select
                       id="p-gpu"
+                      disabled={isGecko}
                       value={overrides.gpu ?? ""}
                       onChange={(e) => setOv({ gpu: e.target.value || undefined })}
                     >
-                      <option value="">{t("pd.asMachine", { v: preview?.base ? gpuName(preview.base.gpu) : "…" })}</option>
+                      <option value="">{isGecko?t("core.geckoNative"):t("pd.asMachine", { v: preview?.base ? gpuName(preview.base.gpu) : "…" })}</option>
                       {(preview?.options?.gpus ?? []).map((g) => (
                         <option key={g.id} value={g.id}>{gpuName(g.renderer)}</option>
                       ))}
@@ -1221,11 +1228,11 @@ export function ProfileDialog({
                     <p className="hint">{t("pd.gpuHint")}</p>
                   </div>
                 </div>
-                {Object.keys(overrides).length > 0 && (
+                {Object.entries(overrides).some(([key,value])=>key!=="core_version"&&value!==undefined) && (
                   <div className="field">
                     <label />
                     <div>
-                      <button className="ghost" onClick={() => { setOverrides({}); setGeoText(""); }}>
+                      <button className="ghost" onClick={() => { setOverrides(overrides.core_version?{core_version:overrides.core_version}:{}); setGeoText(""); }}>
                         {t("pd.resetOverrides")}
                       </button>
                     </div>
@@ -1239,7 +1246,7 @@ export function ProfileDialog({
                 <div className="field">
                   <label htmlFor="pd-net-type">{t("pd.netType")}</label>
                   <div>
-                    <select id="pd-net-type" disabled={machineLocked}
+                    <select id="pd-net-type" disabled={machineLocked||isGecko}
                       value={overrides.netinfo?.effectiveType ?? ""}
                       onChange={(e) => setOv({ netinfo: { ...overrides.netinfo,
                         effectiveType: (e.target.value || undefined) as NonNullable<MachineOverrides["netinfo"]>["effectiveType"] } })}>
@@ -1254,7 +1261,7 @@ export function ProfileDialog({
                     <label htmlFor={`pd-net-${key}`}>{t(key === "rtt" ? "pd.netRtt" : "pd.netDownlink")}</label>
                     <input id={`pd-net-${key}`} type="number" min="0"
                       max={key === "rtt" ? 3000 : 10} step={key === "rtt" ? 50 : 0.05}
-                      disabled={machineLocked} placeholder={String(key === "rtt" ? 150 : 5.5)}
+                      disabled={machineLocked||isGecko} placeholder={String(key === "rtt" ? 150 : 5.5)}
                       value={overrides.netinfo?.[key] ?? ""}
                       onChange={(e) => setOv({ netinfo: { ...overrides.netinfo,
                         [key]: e.target.value === "" ? undefined : Number(e.target.value) } })} />
@@ -1262,7 +1269,7 @@ export function ProfileDialog({
                 ))}
                 <div className="field">
                   <label htmlFor="pd-net-save">{t("pd.netSave")}</label>
-                  <select id="pd-net-save" disabled={machineLocked}
+                  <select id="pd-net-save" disabled={machineLocked||isGecko}
                     value={overrides.netinfo?.saveData === undefined ? "" : String(overrides.netinfo.saveData)}
                     onChange={(e) => setOv({ netinfo: { ...overrides.netinfo,
                       saveData: e.target.value === "" ? undefined : e.target.value === "true" } })}>
@@ -1364,7 +1371,7 @@ export function ProfileDialog({
                   <dd>{preview.platform}</dd>
                   <dt>{t("pd.ovUserAgent")}</dt>
                   <dd className="mono small">{preview.user_agent}</dd>
-                  <dt>{t("pd.ovChrome")}</dt>
+                  <dt>{t(isGecko?"core.versionLabel":"pd.ovChrome")}</dt>
                   <dd>{preview.chrome_version}</dd>
                   <dt>{t("pd.ovClientHints")}</dt>
                   <dd className="small">{preview.client_hints}</dd>
@@ -1386,15 +1393,15 @@ export function ProfileDialog({
                   </dd>
                   <dt>{t("pd.ovGpu")}</dt>
                   <dd className="small">
-                    {preview.gpu_renderer}
-                    <div className="muted">{preview.gpu_vendor} · {t("pd.ovWebglExt", { n: preview.webgl_extensions })}</div>
+                    {isGecko?t("core.geckoNative"):preview.gpu_renderer}
+                    {!isGecko&&<div className="muted">{preview.gpu_vendor} · {t("pd.ovWebglExt", { n: preview.webgl_extensions })}</div>}
                   </dd>
                   <dt>{t("pd.ovWebgpu")}</dt>
                   <dd>{preview.webgpu ?? t("pd.ovFollowsHost")}</dd>
                   <dt>{t("pd.ovCpuRam")}</dt>
                   <dd>
-                    {t("pd.ovCores", { n: preview.hardware_concurrency, gb: preview.device_memory })}
-                    {preview.js_heap_gb !== null && (
+                    {isGecko?t("core.geckoCpu",{n:preview.hardware_concurrency}):t("pd.ovCores", { n: preview.hardware_concurrency, gb: preview.device_memory })}
+                    {!isGecko&&preview.js_heap_gb !== null && (
                       <span className="muted small"> · {t("pd.ovHeap", { gb: preview.js_heap_gb })}</span>
                     )}
                   </dd>
@@ -1419,7 +1426,7 @@ export function ProfileDialog({
                   <dt>{t("pd.ovFonts")}</dt>
                   <dd>{preview.fonts}</dd>
                   <dt>{t("pd.ovAudio")}</dt>
-                  <dd>{t("pd.ovAudioRate", { hz: preview.audio_sample_rate })}</dd>
+                  <dd>{isGecko?t("core.geckoNative"):t("pd.ovAudioRate", { hz: preview.audio_sample_rate })}</dd>
                   <dt>{t("pd.ovVoices")}</dt>
                   <dd>{preview.voices ?? t("pd.ovFollowsHost")}</dd>
                   <dt>{t("pd.ovMedia")}</dt>
@@ -1478,7 +1485,7 @@ export function ProfileDialog({
           </button>
           <button
             className="primary"
-            disabled={busy || coreChanging || coreDirty || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
+            disabled={busy || coreChanging || coreDirty || (target === "team" && isGecko) || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
             onClick={save}
           >
             {busy ? t("ui.saving") : editing ? t("ui.save") : t("ui.create")}

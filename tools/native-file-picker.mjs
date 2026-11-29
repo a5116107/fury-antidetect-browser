@@ -28,9 +28,30 @@ if(!$dialog){throw 'Owned native file picker did not open'}
 $scope=[System.Windows.Automation.TreeScope]::Descendants
 if($env:FURY_TEST_PICKER_MODE -eq 'file'){
  $editCondition=[System.Windows.Automation.AndCondition]::new([System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'1148'),[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))
- $edit=$dialog.FindFirst($scope,$editCondition)
- if(!$edit){throw 'Native filename field not found'}
- $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+ $edit=$null;$filenameUntil=[DateTime]::UtcNow.AddSeconds(10)
+ while([DateTime]::UtcNow -lt $filenameUntil){
+  $edit=$dialog.FindFirst($scope,$editCondition)
+  if($edit){break};Start-Sleep -Milliseconds 100
+ }
+ if(!$edit){
+  $comboCondition=[System.Windows.Automation.AndCondition]::new([System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'1148'),[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ComboBox))
+  $combo=$dialog.FindFirst($scope,$comboCondition)
+  if($combo){$edit=$combo.FindFirst($scope,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))}
+ }
+ if(!$edit){
+  $native=[FuryPickerControl]::GetDlgItem([IntPtr]$dialog.Current.NativeWindowHandle,1148)
+  $class=[Text.StringBuilder]::new(256)
+  if($native -ne [IntPtr]::Zero -and [FuryPickerControl]::IsWindowEnabled($native) -and [FuryPickerControl]::GetClassName($native,$class,256) -gt 0 -and $class.ToString() -in @('Edit','ComboBox','ComboBoxEx32')){
+   $pointer=[Runtime.InteropServices.Marshal]::StringToHGlobalUni($Path)
+   try{$setResult=[IntPtr]::Zero;if([FuryPickerControl]::SendMessageTimeout($native,0x000C,[IntPtr]::Zero,$pointer,2,3000,[ref]$setResult) -eq [IntPtr]::Zero){throw 'Owned native filename control did not respond'}}finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($pointer)}
+  }else{
+  $all=$dialog.FindAll($scope,[System.Windows.Automation.Condition]::TrueCondition)
+  $ids=@(foreach($item in $all){if($item.Current.ControlType -in @([System.Windows.Automation.ControlType]::Edit,[System.Windows.Automation.ControlType]::ComboBox)){"$($item.Current.ControlType.ProgrammaticName)/$($item.Current.AutomationId)/$($item.Current.ClassName)"}})
+  throw ('Native filename field not found; owned dialog fields: '+($ids -join ','))
+  }
+ }else{
+  $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+ }
 }
 $buttonId=if($env:FURY_TEST_PICKER_MODE -eq 'cancel'){'2'}else{'1'}
 $condition=[System.Windows.Automation.AndCondition]::new([System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$buttonId),[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))

@@ -53,6 +53,8 @@ mod usage;
 mod vault;
 mod warm;
 mod workflow;
+mod gecko;
+mod bidi;
 mod farm;
 mod webstore;
 mod widevine;

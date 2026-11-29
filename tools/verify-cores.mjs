@@ -33,13 +33,13 @@ if(process.argv[2]==='--engines'){
   try{
     if(process.argv[3]==='--installed'){
       await button('编辑').first().click();
-      const picker=page.getByLabel('Chromium 版本',{exact:true});
+      const picker=page.getByLabel('浏览器内核',{exact:true});
       await until(async()=>await picker.isEnabled(),'Original environment engine inventory loads');
       assert.equal(await picker.inputValue(),'','Existing environment still follows its unchanged default');
       assert.equal(await picker.getByRole('option',{name:'Chromium 158.0.8127.89',exact:true}).count(),1);
       await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
       await button('设置').click();await page.getByRole('tab',{name:'浏览器内核',exact:true}).click();
-      await until(async()=>await page.locator('.coreRow').count()===2,'Installed native engine manager loads');
+      await until(async()=>await page.locator('.coreRow').count()===3,'Installed native engine manager loads');
       const current=page.locator('.coreRow').filter({hasText:'158.0.8127.89'});
       await current.getByText('当前默认',{exact:true}).waitFor();
       assert.equal(await current.getByRole('button',{name:'已安装',exact:true}).isDisabled(),true);
@@ -80,7 +80,7 @@ if(process.argv[2]==='--engines'){
     await button('完成').click();
     const profileRow=page.locator('.tableWrap tr[data-row]').filter({hasText:'Core fixture 0'});
     await profileRow.getByRole('button',{name:'编辑',exact:true}).click();
-    const picker=page.getByLabel('Chromium 版本',{exact:true});await until(async()=>await picker.getByRole('option',{name:'Chromium 158.0.8127.89',exact:true}).count()===1,'Installed version choices load');await picker.selectOption('158.0.8127.89');
+    const picker=page.getByLabel('浏览器内核',{exact:true});await until(async()=>await picker.getByRole('option',{name:'Chromium 158.0.8127.89',exact:true}).count()===1,'Installed version choices load');await picker.selectOption('158.0.8127.89');
     assert.equal(await button('保存').isDisabled(),true,'Direct save does not bypass the backed-up version switch');
     await button('验证并切换').click();await page.locator('#ask-confirm').click();
     await page.getByText('已保留原版本和数据，可恢复。恢复会舍弃切换版本之后产生的浏览数据。',{exact:true}).waitFor({timeout:90000});

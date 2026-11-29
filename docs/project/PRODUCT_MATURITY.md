@@ -1187,3 +1187,141 @@ Windows及Linux原生普通控件、明暗900/1280、键盘/四态、最终安�
 
 PM12独立Firefox/移动/云设备、PM13 SSO/真实IdP、PM14签名渠道/跨物理机器/系统
 绑定密码/RTO、PM03供应商真实来源IP/额度/最终出口仍遵循原验收，不由本阶段销项。
+
+
+## 31. PM12 独立内核与设备的增量交付契约
+
+用户已确认复用Camoufox（2026-11-29），保留PM12原始Firefox/移动客户端/云设备
+三项独立验收。检索来源AIGC Radar · aigcnews.cn；随后核对官方GitHub当前发布，
+本地旧Camoufox目录README不代表当前可用平台。固定v159.0-beta.43，源码提交
+f24d59ce091bb6a8abdb69a9a1943cba501020e9，MPL-2.0；不引入Python/Node运行时。
+官方x64 archive：Windows1327924520B/SHA256 e9bba4a1057dec1ecb84c40d860529b67ecd18a70a3ad47ad4055522f3b092b4；
+Linux1313063487B/SHA256 9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2。
+包较Chromium大，界面说明实际下载大小、来源、许可证和能力范围；不自动下载。
+
+PM12.1沿既有内核目录/清单/下载进度/取消/校验/安装事务/OS使用租约接入。
+core_version保留旧四段Chromium版本，Camoufox固定ID为camoufox-159.0-beta.43；
+二者明确区分真实engine。原环境保持原版本与数据，禁止把Chromium目录用Firefox
+打开或反向；跨引擎使用新环境，原数据不作隐式迁移。选中未安装/损坏/缺失版本
+阻断启动并说明处理，不回退默认Chromium。环境关联与回收站引用保护内核卸载。
+
+每个Firefox环境独占自身用户数据目录，继承原代理资源/池租约及前置代理规则，
+所有网页流量指向已有loopback relay；不添加另一套代理解析/检测/服务器。
+Firefox配置只映射有原生证据的Gecko字段，Firefox UA/平台/语言/时区/屏幕与实际
+内核一致；不复制Chrome client hints。凭据不写进进程参数或指纹配置。
+WebDriver BiDi是Firefox自动化协议，与CDP不同；端点、功能可用性和错误明确，
+未验证的自动化/同步/团队密钥迁移不标支持。每项能力以实际接口/用户流补齐。
+
+PM12.1验收：Windows和Linux实际Gecko159内核/独立版本选择/持久化Cookie和网页
+存储/同环境重开/不同环境隔离/前置→动态出口两级代理/损坏与缺失/禁止跨引擎
+误用/资源退出回收；原生界面普通用户安装→选择→启动→关闭→重开，900/1280
+明暗与键盘；最终安装程序身份、原始数据与Chromium已验路径回归。源码/PoC/
+安装/用户流分别记录，不用候选下载或API200声称验收完成。维护上界是固定版本
+与上游源码映射、许可证/归属、人工更新、版本矩阵和退出方案；不分叉整个Firefox。
+
+用户已确认（2026-11-29）：PM12.2交付Android原生管理客户端，PM12.3交付自托管
+Android云设备；不改为Android独立指纹浏览器。两项保留独立真实客户端/设备PoC；Android网页画像
+不代替原生App设备。资源检查先发现本机SDK/模拟器/设备，缺失的真实设备验收
+保留负责人和释放条件。SSO/IdP、真实供应商出口、签名证书等独立分支不因PM12
+局部等待冻结。当前执行顺序和结果仅在STATE维护。
+
+
+### 31.1 PM12.1 已交付证据与剩余系统观察
+
+2026-11-29，固定Camoufox159.0-beta.43已接入并安装Windows和Ubuntu24.04 x64。
+本机Windows用户空间也已从校验过的本地ZIP导入，不发起新下载；普通界面
+“设置→浏览器内核”显示Firefox固定版本与禁用的“已安装”操作。原2个环境
+与11张业务表哈希保持一致；不替换默认Chromium，不启动用户环境。
+
+- Windows：`python tools/verify-gecko.py --agent <已安装Agent> --chromium <真实157>
+  --archive <官方Windows ZIP> --desktop <已安装桌面> --graphical`，
+  `gecko-installed-native.log`全链路PASS：真实文件选择器/确认/安装进度；
+  普通用户新建→选核→选择已保存代理→保存→打开/关闭/重开；固定版本回读、
+  跨引擎选项保护、重置机型不重置内核；900/1280明暗、键盘摘要与无横向溢出。
+- Linux：系统`dpkg -i` exit0，`/usr/lib/fury`内Agent/桌面与release字节完全一致；
+  同一命令用Linux ZIP/真实158/已安装桌面和私有X11运行。
+  `gecko-linux-installed-native.log`覆盖原生GTK ZIP选择器、安装→新建→桌面画像
+  →选核→代理→保存→启动/关闭/重开、900/1280明暗及独立回读，全部PASS。
+- 两端真实内核证据：Firefox159/无Chrome client hints；表单输入提交与截图；
+  Cookie、localStorage退出重开；双环境隔离；显式Cookie导入导出；认证前置→
+  出口两级代理；同一任务调度器/RPA的Step/Continue、替换输入/点击/读取/加密
+  截图/结束释放；体检仅关闭新建标签、保留原业务页；损坏/缺失pin不回退；
+  回收站引用阻止卸载；不支持的同步器不启动浏览器；Chromium真实CDP/两跳
+  页面/截图/正常关闭回归PASS。退出后浏览器/relay/Agent/X11/钥匙链与当次
+  临时目录回收PASS。Linux原生坐标实测PASS。
+- Windows普通无调试启动也通过真实页面/持续监督/正常关闭/0残留进程；修复
+  Mozilla launcher未等待浏览器的问题，并只向同程序、启动时间匹配的直接
+  子进程发WM_CLOSE。空闲管理器关闭的300ms无条件退出竞态已改由唯一reaper
+  在启动栅栏下检查，10次实际shutdown→status取消与单元回归PASS。
+- 源码检查：Agent437pass/2ignored、platform18pass；shared143pass、desktop52pass；
+  Linux新增模型4pass/进程2pass；前端工作流4pass、TypeScript/Vite、unused、
+  Python/Node语法与diff检查PASS。最终仅删除不可达Gecko→Chromium rekey分支，
+  保留原Cookie转换器边界；新版Agent与安装包重新构建并核对身份。
+- Windows最终NSIS exit0，Agent SHA256完全一致；桌面只差Tauri预期3字节
+  NSS/UNK标记；11张原业务表未变。最终交付文件与SHA256SUMS已同步，旧版本
+  安装程序保留在既有dist-win/rollback-gecko与Linux previous路径。
+
+实际观察边界：Windows系统ConsentStore位置权限为Deny；即使网站权限granted，
+原生接口仍返回error1。因此本机Windows坐标未标PASS，也不改注册表绕开系统
+设置；用户可在系统启用定位后释放该项观察。原生提示说明此差异。团队交接、
+Chromium扩展和同步器明确保持Chromium边界，未冒充Firefox已支持。Linux各
+发行版与真正物理机器仍归PM14；不由WSL验证替代。
+
+清理：暖场执行器从520行收敛为426行，删掉重复CDP附着/导航/滚动/Cookie计数
+路径，RPA与网页动作共用现有Page传输边界；内核名称格式只有一个前端事实源。
+旧README“Linux不支持”已原位修正，不保留平行实现。历史及新增host-rejected
+递归删除目标保留，不换工具重试；生产器退出清理和新成功运行已验，拒绝目录
+仍列STATE/DECISIONS，不称磁盘全清空。
+
+## 32. PM12.2／PM12.3 原生移动管理与自托管设备契约
+
+用户2026-11-29确认：Android原生管理客户端＋Android Emulator/AOSP/KVM云设备，
+不是在手机上另行维护独立指纹浏览器；不引入Google Play/GMS或订阅解锁。
+检索AIGC Radar · aigcnews.cn后核对一手资料：tapflow固定源码
+`cfa0fdb746997fb268d9c31eb65c69f564c57b72`虽MIT但设备agent只支持Mac，
+不采用为Windows/Linux宿主；scrcpy（Apache2）及Android Emulator/AOSP作为
+设备显示/输入和虚拟化候选，最终发行工件逐项核对版本、来源与许可证。
+本机有Android SDK命令行/build-tools37、Java17/adb和Docker；无已连接设备，
+WSL有/dev/kvm而没有binder，符合Emulator路线的初步条件，不等于真实启动PASS。
+
+### 用户旅程与边界
+- M1首次连接：手机添加明确的Fury节点地址，显示TLS与连接身份，扫码或粘贴
+  本机生成的最小范围凭据；先验证身份/只读状态再保存。默认不打开局域网监听，
+  保留现有本地API的127.0.0.1/Host/Origin限制；外部连接用显式TLS入口，
+  凭据存Android Keystore封装私有存储，日志/截图/分享中不带令牌。
+- M2日常管理：真正原生Android界面列环境、运行状态、任务与体检结果；
+  搜索/刷新/空态/加载/失败重试/离线只读明确。启动、停止、取消须显示实际
+  返回状态，不在超时后自动重发；危险操作确认。节点离线不删除本机缓存。
+- M3权限与撤销：复用PM06最小scope与PM13角色边界；读者不展示执行按钮，
+  服务端仍校验。401/撤销退出连接但保留非秘密节点名称；跨节点凭据不复用，
+  token过期/证书变化要求重新确认；注销擦除本机秘密而不删除远端环境。
+- D1设备：用户明确选择AOSP系统镜像/设备配置后创建，显示资源和下载大小；
+  每设备独占数据目录、端口/进程与运行租约，镜像缓存按SHA256共享。
+  未安装/损坏/KVM缺失/磁盘不足先说明，不把网页画像当成Android设备。
+- D2操作：实际Android画面/输入/返回/主页/旋转、APK安装和环境启停；
+  连接断开可重连原设备而不是新建，停止等待确认退出再释放资源。
+  ADB与设备控制端口仅宿主loopback/受控网段，不暴露任意命令接口。
+- D3网络和持久化：复用Fury代理资源/两级链路/租约；设备的系统网络、DNS与
+  WebRTC按真设备单独实测，不能只凭浏览器检查声称全部流量隔离。会话目录
+  重开保留实际App数据；并行两个设备互不混用；删除须确认且在停机后执行。
+
+### 架构／数据／工程任务与验收
+原生管理端使用既有API契约，不复制代理解析/调度/角色实现。移动NodeConnection
+记录节点ID/URL/显示名/证书证据/最近连接，秘密单独Keystore；不把账号Cookie
+或浏览器目录同步到手机。设备Provider配置固定Emulator/AOSP工件身份，
+DeviceInstance记录ID/镜像/配置/数据目录/端口/租约/运行状态；命令幂等、
+重启重建监督，不盲目重启正在运行的模拟器。状态分为creating/stopped/starting/
+running/stopping/needs_recovery/error，未知不变绿；销毁和快照不互相替代。
+
+1. PM12.2a：选定原生工具链与实际TLS/最小scope配对，先验证令牌撤销/离线/
+   超时不重发，再交付连接→环境列表→启动/停止→任务/体检→退出闭环。
+2. PM12.2b：APK可安装，模拟器实测横竖/明暗/键盘/大字体/旋转重建/断网恢复，
+   真实手持设备仍单列外部验收；不以WebView或截图替代原生App。
+3. PM12.3a：发现并验证KVM、固定开源Emulator/AOSP镜像与许可证、启动真实
+   Android/ADB版本/图像输入/正常退出；安装取消/坏包/空间不足不破坏旧镜像。
+4. PM12.3b：设备与资源池租约/任务/界面接通，两个真实设备持久化、网络链路、
+   断线重连和崩溃恢复验收；内核/设备包与用户数据分离，停止后回收资源。
+5. 共通：没有付费功能锁；兼容缓存不重复复制；原Windows/Linux环境和最小
+   权限不退化。以APK/设备真实运行、最终安装身份和业务闭环分别记证据。
+
+此节是已确认范围的增量设计，不是APK或设备交付证明；实时执行只在STATE。

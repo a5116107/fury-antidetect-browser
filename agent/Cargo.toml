@@ -48,6 +48,8 @@ sqlx = { version = "0.8", default-features = false, features = [
     "macros",
 ] }
 tar = "0.4"
+# Existing workspace ZIP version, native extraction on Windows and Linux.
+zip = { version = "=9.5.0", default-features = false, features = ["deflate-flate2"] }
 # TLS to an https:// proxy (relay.rs, `tls_to_proxy`). Both already in the lock
 # through reqwest; ring and no default features, so aws-lc stays out of the tree.
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }

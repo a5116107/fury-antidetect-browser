@@ -44,8 +44,8 @@ pub(super) fn classify(
         .next()
         .and_then(|v| v.split('.').next())
         .and_then(|n| n.parse::<u32>().ok());
-    let expected_major=snapshot.expected["clientHints"]["fullVersion"].as_str()
-        .and_then(fury_shared::overrides::browser_version).unwrap_or(crate::CHROME_MAJOR);
+    let expected_major=snapshot.expected["engine_major"].as_u64().map(|n|n as u32).or_else(||snapshot.expected["clientHints"]["fullVersion"].as_str()
+        .and_then(fury_shared::overrides::browser_version)).unwrap_or(crate::CHROME_MAJOR);
     out.push(check(
         "core",
         if major.is_none() {

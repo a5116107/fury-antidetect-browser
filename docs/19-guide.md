@@ -308,6 +308,42 @@ once from the [releases page](https://github.com/furyteamtop/fury-antidetect-bro
 Sometimes the browser itself updates; Fury then shows **Update the browser**, a
 separate download that leaves profiles alone.
 
+### Choose a Chromium or Firefox engine
+
+Open **Settings → Browser engines**. Each entry names its actual engine,
+version, download size and archive SHA-256. Download it explicitly, or import
+the matching official `.tar.xz` (Chromium) or `.zip` (Camoufox) archive. Installing
+an engine does not change existing profiles or the current Chromium default.
+
+For Firefox, create a **new local profile**, choose a desktop machine, and select
+**Firefox · Camoufox 159.0-beta.43** under **General → Browser engine**. Save its
+proxy as usual, then open, close and reopen it from the profile list. The profile
+keeps its own Firefox cookies and web storage and uses the same proxy and front
+proxy rules as other local profiles. Chromium and Firefox profile directories
+are different formats; keep the original profile rather than changing its
+engine family or pointing the other browser at its directory.
+
+Camoufox is optional, MPL-2.0-licensed, and downloaded separately from the desktop
+installer. Its official x64 archives are about 1.3 GB. No Python, Node runtime,
+subscription or paid feature unlock is required to use the installed engine.
+The selected fixed version must also be installed on another machine before
+that profile opens there. A missing or damaged engine blocks opening and shows
+the repair action; it does not silently substitute Chromium or another version.
+
+Firefox page actions, Cookie import/export, workflows and diagnostics use
+**WebDriver BiDi**, not CDP. Automation launch results identify `engine: gecko`
+and `automation_protocol: webdriver-bidi`; `bidi_endpoint` is the loopback
+BiDi endpoint. `ws_endpoint` names the same protocol-specific socket and is not
+a Chromium/Puppeteer CDP URL. Chromium keeps its existing CDP response.
+Chromium extensions, the Chromium window synchronizer and encrypted team
+handoff retain their Chromium boundary; they are not advertised as Firefox
+features. Firefox uses native GPU capabilities and does not expose Chromium's
+device-memory or NetworkInformation overrides. Machine-default reset preserves
+the selected engine.
+Firefox also respects system location access. When Windows location access is
+disabled, a website can receive a denied result despite its own granted
+permission and configured coordinates; that is not a passing location check.
+
 ## 6. AI assistants
 
 **AI assistants**: Claude, Cursor and other assistants with MCP support can work

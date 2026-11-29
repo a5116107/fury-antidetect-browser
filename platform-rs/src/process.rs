@@ -60,7 +60,7 @@ pub fn ask_to_close(child: &std::process::Child) -> bool {
 
     #[cfg(windows)]
     {
-        win::post_close(child.id())
+        win::post_close(child.id()) || win::post_close_launcher_child(child)
     }
 }
 
@@ -108,6 +108,83 @@ mod win {
         // EnumWindows is synchronous and does not retain the pointer.
         unsafe { EnumWindows(Some(visit), &mut search as *mut Search as isize) };
         search.posted
+    }
+
+    /// Firefox's waiting launcher owns no window. Only its direct child with
+    /// the same executable identity and a newer creation time may receive the
+    /// request; an arbitrary same-name process is never part of this close.
+    pub fn post_close_launcher_child(child: &std::process::Child) -> bool {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::{
+            Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE},
+            System::{
+                Diagnostics::ToolHelp::{
+                    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+                    TH32CS_SNAPPROCESS,
+                },
+                Threading::{
+                    GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
+                    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+                },
+            },
+        };
+        fn identity(handle: windows_sys::Win32::Foundation::HANDLE) -> Option<(Vec<u16>, u64)> {
+            let mut path = vec![0u16; 32768];
+            let mut size = path.len() as u32;
+            let mut created: FILETIME = unsafe { std::mem::zeroed() };
+            let mut exited = created;
+            let mut kernel = created;
+            let mut user = created;
+            if unsafe { QueryFullProcessImageNameW(handle, 0, path.as_mut_ptr(), &mut size) } == 0
+                || unsafe {
+                    GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user)
+                } == 0
+            {
+                return None;
+            }
+            path.truncate(size as usize);
+            Some((
+                path,
+                ((created.dwHighDateTime as u64) << 32) | created.dwLowDateTime as u64,
+            ))
+        }
+        let parent = child.as_raw_handle().cast();
+        if unsafe { WaitForSingleObject(parent, 0) } != 258 {
+            return false;
+        }
+        let Some((path, started)) = identity(parent) else {
+            return false;
+        };
+        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if snapshot == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = unsafe { Process32FirstW(snapshot, &mut entry) } != 0;
+        let mut posted = false;
+        while more {
+            if entry.th32ParentProcessID == child.id() {
+                let handle = unsafe {
+                    OpenProcess(
+                        PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                        0,
+                        entry.th32ProcessID,
+                    )
+                };
+                if !handle.is_null() {
+                    if identity(handle).is_some_and(|(exe, time)| exe == path && time >= started)
+                        && unsafe { WaitForSingleObject(handle, 0) } == 258
+                    {
+                        posted = post_close(entry.th32ProcessID) || posted;
+                    }
+                    unsafe { CloseHandle(handle) };
+                }
+            }
+            more = unsafe { Process32NextW(snapshot, &mut entry) } != 0;
+        }
+        unsafe { CloseHandle(snapshot) };
+        posted
     }
 }
 
@@ -162,7 +239,12 @@ mod tests {
     fn this_process_is_among_the_executables() {
         let me = std::env::current_exe().unwrap().canonicalize().unwrap();
         let all = executables().expect("the process list");
-        assert!(all.contains(&me), "{} not in {} paths", me.display(), all.len());
+        assert!(
+            all.contains(&me),
+            "{} not in {} paths",
+            me.display(),
+            all.len()
+        );
     }
 
     /// Closing must be a request the child can act on, not a kill.

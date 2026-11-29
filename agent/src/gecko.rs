@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Camoufox is a separate Gecko engine, not a Chromium UA preset.
+use anyhow::{ensure, Context, Result};
+use serde_json::{json, Value};
+use std::{
+    path::Path,
+    process::{Child, Command, Stdio},
+};
+
+pub const ID: &str = "camoufox-159.0-beta.43";
+pub const VERSION: &str = "159.0-beta.43";
+pub fn release() -> Option<crate::cores::Release> {
+    #[cfg(all(target_arch = "x86_64", windows))]
+    let (platform, size, sha) = (
+        "win",
+        1_327_924_520,
+        "e9bba4a1057dec1ecb84c40d860529b67ecd18a70a3ad47ad4055522f3b092b4",
+    );
+    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    let (platform, size, sha) = (
+        "lin",
+        1_313_063_487,
+        "9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2",
+    );
+    #[cfg(not(all(target_arch = "x86_64", any(windows, target_os = "linux"))))]
+    return None;
+    #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+    Some(crate::cores::Release {
+        version: ID.into(),
+        release: format!("v{VERSION}"),
+        archive: format!("camoufox-{VERSION}-{platform}.x86_64.zip"),
+        size,
+        sha256: sha.into(),
+        recommended: false,
+    })
+}
+pub fn is_pin(pin: Option<&str>) -> bool {
+    pin.is_some_and(|p| fury_shared::overrides::camoufox_version(p).is_some())
+}
+pub fn is_binary(path: &Path) -> bool {
+    matches!(
+        path.file_name().and_then(|n| n.to_str()),
+        Some("camoufox.exe" | "camoufox-bin" | "camoufox")
+    )
+}
+pub fn leaves() -> &'static [&'static str] {
+    #[cfg(windows)]
+    {
+        &["camoufox.exe"]
+    }
+    #[cfg(not(windows))]
+    {
+        &["camoufox-bin", "camoufox"]
+    }
+}
+pub fn validate_bundle(exe: &Path) -> Result<()> {
+    let root = exe.parent().context("core.damaged")?;
+    for name in [
+        "application.ini",
+        "platform.ini",
+        "omni.ja",
+        "properties.json",
+        "camoufox.cfg",
+    ] {
+        ensure!(
+            root.join(name)
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.len() > 0),
+            "core.damaged"
+        );
+    }
+    let text = std::fs::read_to_string(root.join("application.ini"))?;
+    ensure!(
+        text.lines().any(|l| l.trim() == "Name=Camoufox")
+            && text
+                .lines()
+                .any(|l| l.trim() == format!("Version={VERSION}")),
+        "core.versionMismatch"
+    );
+    Ok(())
+}
+
+/// Used on write and launch, including imported profiles. No cross-engine reuse.
+pub fn check_profile(dir: &Path, gecko: bool) -> Result<()> {
+    let marker = dir.join(".fury-engine");
+    if marker.exists() {
+        ensure!(
+            std::fs::read_to_string(&marker)?.trim() == if gecko { "gecko" } else { "chromium" },
+            "core.engineMismatch"
+        );
+    }
+    if gecko {
+        ensure!(
+            !dir.join("Default").exists() && !dir.join("Last Version").exists(),
+            "core.engineMismatch"
+        );
+    } else {
+        ensure!(
+            !dir.join("compatibility.ini").exists() && !dir.join("cookies.sqlite").exists(),
+            "core.engineMismatch"
+        );
+    }
+    Ok(())
+}
+
+/// Only native Gecko keys reach the engine. The manager keeps its existing
+/// persona/context model; Chrome-specific client hints and ANGLE are not copied.
+pub fn configuration(source: &Value) -> Result<(Value, Value)> {
+    let ua = source
+        .pointer("/navigator/userAgent")
+        .and_then(Value::as_str)
+        .context("core.invalid")?;
+    let (os, platform, oscpu) = if ua.contains("Windows") {
+        (
+            "Windows NT 10.0; Win64; x64",
+            "Win32",
+            "Windows NT 10.0; Win64; x64",
+        )
+    } else if ua.contains("Macintosh") {
+        (
+            "Macintosh; Intel Mac OS X 10.15",
+            "MacIntel",
+            "Intel Mac OS X 10.15",
+        )
+    } else if ua.contains("X11") || ua.contains("Linux") {
+        ensure!(!ua.contains("Android"), "core.deviceUnsupported");
+        ("X11; Linux x86_64", "Linux x86_64", "Linux x86_64")
+    } else {
+        anyhow::bail!("core.deviceUnsupported")
+    };
+    let firefox = format!("Mozilla/5.0 ({os}; rv:159.0) Gecko/20100101 Firefox/159.0");
+    let languages = source
+        .pointer("/navigator/languages")
+        .and_then(Value::as_array)
+        .context("core.invalid")?;
+    let language = languages.first().and_then(Value::as_str).unwrap_or("en-US");
+    let mut config = json!({"navigator.userAgent":firefox,"navigator.appVersion":format!("5.0 ({os})"),
+        "navigator.platform":platform,"navigator.oscpu":oscpu,"navigator.language":language,"navigator.languages":languages,
+        "navigator.hardwareConcurrency":source.pointer("/navigator/hardwareConcurrency").unwrap_or(&json!(8)),
+        "navigator.maxTouchPoints":source.pointer("/navigator/maxTouchPoints").unwrap_or(&json!(0)),
+        "timezone":source.pointer("/locale/timezone").unwrap_or(&json!("UTC")),
+        "locale:all":languages.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(","),"voices:blockIfNotDefined":true});
+    for name in [
+        "width",
+        "height",
+        "availWidth",
+        "availHeight",
+        "availTop",
+        "availLeft",
+        "colorDepth",
+    ] {
+        if let Some(value) = source.pointer(&format!("/screen/{name}")) {
+            config[format!("screen.{name}")] = value.clone();
+        }
+    }
+    if let Some(value) = config.get("screen.colorDepth").cloned() {
+        config["screen.pixelDepth"] = value;
+    }
+    if let Some(fonts) = source["fonts"].as_array() {
+        let hidden = source["fontsHidden"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        config["fonts"] = Value::Array(
+            fonts
+                .iter()
+                .filter(|font| {
+                    !hidden.iter().any(|name| {
+                        name.as_str()
+                            .zip(font.as_str())
+                            .is_some_and(|(hidden, font)| hidden.eq_ignore_ascii_case(font))
+                    })
+                })
+                .cloned()
+                .collect(),
+        );
+    }
+    for key in ["latitude", "longitude", "accuracy"] {
+        if let Some(value) = source.pointer(&format!("/geolocation/{key}")) {
+            config[format!("geolocation:{key}")] = value.clone();
+        }
+    }
+    let accept = languages
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut prefs = json!({"intl.accept_languages":accept,"intl.locale.requested":language,
+        "network.proxy.type":1,"network.proxy.http":"127.0.0.1","network.proxy.ssl":"127.0.0.1",
+        "network.proxy.no_proxies_on":"","network.proxy.allow_hijacking_localhost":true,
+        "network.proxy.failover_direct":false,"network.proxy.share_proxy_settings":true,
+        "network.trr.mode":5,"network.dns.disablePrefetch":true,"network.prefetch-next":false,
+        "network.http.speculative-parallel-limit":0,"media.peerconnection.ice.proxy_only":true,
+        "media.peerconnection.ice.no_host":true,"media.peerconnection.ice.default_address_only":true,
+        "media.peerconnection.enabled":false,"app.update.auto":false,"app.update.enabled":false,
+        "extensions.update.enabled":false,"browser.shell.checkDefaultBrowser":false,
+        "browser.startup.page":3,"browser.sessionstore.resume_from_crash":false,
+        "browser.sessionstore.restore_on_demand":true,"browser.aboutwelcome.enabled":false,
+        "browser.startup.homepage_override.mstone":"ignore","browser.newtabpage.enabled":false,
+        "datareporting.healthreport.uploadEnabled":false,"toolkit.telemetry.enabled":false,
+        "datareporting.policy.dataSubmissionEnabled":false});
+    if source.pointer("/noise/canvasSeed").is_some() {
+        // Native, per-profile canvas protection; the removed canvas:seed config
+        // key is intentionally not used by this Camoufox generation.
+        prefs["privacy.fingerprintingProtection"] = json!(true);
+        prefs["privacy.fingerprintingProtection.overrides"] = json!("+CanvasRandomization");
+        prefs["privacy.fingerprintingProtection.randomization.daily_reset.enabled"] = json!(false);
+        prefs["privacy.fingerprintingProtection.randomization.enabled"] = json!(true);
+    }
+    if let Some(ratio) = source
+        .pointer("/screen/devicePixelRatio")
+        .and_then(Value::as_f64)
+    {
+        prefs["layout.css.devPixelsPerPx"] = json!(ratio.to_string());
+    }
+    Ok((config, prefs))
+}
+
+fn env_json(cmd: &mut Command, prefix: &str, value: &Value) -> Result<()> {
+    // ensure_ascii avoids Windows autoconfig's ANSI getenv boundary.
+    let text = serde_json::to_string(value)?;
+    let mut ascii = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii() {
+            ascii.push(ch)
+        } else {
+            for unit in ch.encode_utf16(&mut [0; 2]).iter() {
+                ascii.push_str(&format!("\\u{unit:04x}"));
+            }
+        }
+    }
+    for (i, part) in ascii.as_bytes().chunks(2047).enumerate() {
+        cmd.env(format!("{prefix}_{}", i + 1), std::str::from_utf8(part)?);
+    }
+    Ok(())
+}
+pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
+    ensure!(
+        !spec.restrictions.lock_devtools
+            && !spec.restrictions.lock_data_export
+            && !spec.restrictions.autofill_only,
+        "core.teamUnsupported"
+    );
+    ensure!(spec.extensions.is_empty(), "core.extensionsUnsupported");
+    check_profile(spec.user_data_dir, true)?;
+    let (config, mut prefs) = configuration(spec.config)?;
+    prefs["network.proxy.http_port"] = json!(spec.relay_port);
+    prefs["network.proxy.ssl_port"] = json!(spec.relay_port);
+    let mut cmd = Command::new(spec.core_binary);
+    #[cfg(windows)]
+    cmd.arg("-wait-for-browser");
+    cmd.args(["-no-remote", "-new-instance", "-profile"])
+        .arg(spec.user_data_dir)
+        .stdin(Stdio::null());
+    // Never inherit stale configuration chunks from a caller's environment.
+    for (key, _) in std::env::vars_os() {
+        if key
+            .to_str()
+            .is_some_and(|k| k.starts_with("CAMOU_CONFIG_") || k.starts_with("CAMOU_PREFS_"))
+        {
+            cmd.env_remove(key);
+        }
+    }
+    env_json(&mut cmd, "CAMOU_CONFIG", &config)?;
+    env_json(&mut cmd, "CAMOU_PREFS", &prefs)?;
+    if spec.headless {
+        cmd.arg("-headless");
+    }
+    if let Some(port) = spec.debug_port.filter(|_| !spec.restrictions.deny_cdp) {
+        cmd.arg("--remote-debugging-port").arg(port.to_string());
+    }
+    if spec.start_urls.is_empty() {
+        cmd.arg("about:blank");
+    } else {
+        cmd.args(spec.start_urls);
+    }
+    let child = cmd.spawn()?;
+    Ok(child)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn kernel_ids_remain_distinct_and_bounded() {
+        assert_eq!(fury_shared::overrides::camoufox_version(ID), Some(159));
+        for bad in [
+            "camoufox-../159",
+            "camoufox-0159.0-beta.43",
+            "camoufox-159.0-beta.043",
+            "camoufox-159.0-beta.43/..",
+        ] {
+            assert!(!fury_shared::overrides::valid_core_version(bad), "{bad}");
+        }
+        assert!(fury_shared::overrides::valid_core_version("158.0.8127.89"));
+        if let Some(release) = release() {
+            assert!(release.download_url().contains("/daijro/camoufox/"));
+            assert!(!release.recommended);
+        } else {
+            assert!(!cfg!(all(target_arch="x86_64",any(windows,target_os="linux"))));
+        }
+    }
+    #[test]
+    fn real_profile_formats_are_never_interchangeable() {
+        let dir = crate::tmp::TempDir::new("engine-boundary");
+        std::fs::create_dir(dir.join("Default")).unwrap();
+        assert!(check_profile(&dir, true).is_err());
+        assert!(check_profile(&dir, false).is_ok());
+        let other = crate::tmp::TempDir::new("gecko-boundary");
+        std::fs::write(other.join("compatibility.ini"), b"Gecko").unwrap();
+        assert!(check_profile(&other, false).is_err());
+        assert!(check_profile(&other, true).is_ok());
+    }
+    #[test]
+    fn configured_languages_and_timezone_use_native_gecko_fields() {
+        let source = json!({"navigator":{"userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64)","languages":["en-US","en"]},"locale":{"timezone":"America/New_York"}});
+        let (native, prefs) = configuration(&source).unwrap();
+        assert_eq!(
+            native["navigator.languages"],
+            source["navigator"]["languages"]
+        );
+        assert_eq!(native["navigator.language"], "en-US");
+        assert_eq!(native["timezone"], "America/New_York");
+        assert_eq!(prefs["intl.accept_languages"], "en-US, en");
+        assert!(native["navigator.userAgent"]
+            .as_str()
+            .unwrap()
+            .contains("Firefox/159.0"));
+        assert!(native.get("clientHints").is_none());
+    }
+    #[test]
+    fn native_coordinates_and_hidden_fonts_follow_the_existing_profile_settings() {
+        let source = json!({"navigator":{"userAgent":"Windows NT 10.0","languages":["en-US"]},"fonts":["Arial","Cambria"],"fontsHidden":["ARIAL"],"geolocation":{"latitude":1.25,"longitude":2.5,"accuracy":1000}});
+        let (native, _) = configuration(&source).unwrap();
+        assert_eq!(native["geolocation:latitude"], 1.25);
+        assert_eq!(native["geolocation:longitude"], 2.5);
+        assert_eq!(native["geolocation:accuracy"], 1000);
+        assert_eq!(native["fonts"], json!(["Cambria"]));
+    }
+}
+
+/// Firefox's own profile marker, loopback-only and bounded; no guessed CDP URL.
+pub async fn endpoint(dir: &Path) -> Option<(u16, String)> {
+    for _ in 0..200 {
+        if let Ok(text) = std::fs::read_to_string(dir.join("WebDriverBiDiServer.json")) {
+            if text.len() <= 1024 {
+                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                    if value["ws_host"] == "127.0.0.1" {
+                        if let Some(port) =
+                            value["ws_port"].as_u64().filter(|p| *p > 0 && *p <= 65535)
+                        {
+                            return Some((port as u16, format!("ws://127.0.0.1:{port}/session")));
+                        }
+                    }
+                }
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    None
+}
+
+pub fn expected(source: &Value) -> Result<Value> {
+    let (native, _) = configuration(source)?;
+    let mut expected = source.clone();
+    expected["navigator"]["userAgent"] = native["navigator.userAgent"].clone();
+    expected["navigator"]["platform"] = native["navigator.platform"].clone();
+    expected["navigator"]
+        .as_object_mut()
+        .context("core.invalid")?
+        .remove("deviceMemory");
+    expected["clientHints"] = Value::Null;
+    for key in [
+        "gpu",
+        "audio",
+        "speech",
+        "engine",
+        "netinfo",
+        "mediaDevices",
+        "engineFlags",
+    ] {
+        expected[key] = Value::Null;
+    }
+    expected["webrtc"] = json!({"ipHandlingPolicy":"disabled"});
+    if let Some(noise)=expected["noise"].as_object_mut() {
+        noise.remove("audioSeed");
+        noise.remove("clientRectsSeed");
+    }
+    expected["engine"] = json!("gecko");
+    expected["engine_major"] = json!(159);
+    Ok(expected)
+}

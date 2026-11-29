@@ -32,10 +32,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::json;
 use tokio::sync::Mutex;
 
-use crate::cookies::Cdp;
+use crate::browse::Page;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Plan {
@@ -217,95 +218,56 @@ impl Warmer {
         plan: &Plan,
         stop: &std::sync::atomic::AtomicBool,
     ) -> anyhow::Result<()> {
-        let mut cdp = Cdp::connect(ws).await?;
-
-        let before = count_cookies(&mut cdp).await;
+        let mut page = Page::attach(ws).await?;
+        let before = page.cookie_count().await;
         self.set(pid, |p| {
             p.cookies_before = before;
             p.cookies_now = before;
         })
         .await;
-
-        // The first page target: the one the launch opened. A new tab per site
-        // would leave the operator forty tabs to close.
-        let targets = timed(&mut cdp, None, "Target.getTargets", json!({})).await?;
-        let target_id = targets
-            .get("targetInfos")
-            .and_then(|t| t.as_array())
-            .and_then(|a| {
-                a.iter()
-                    .find(|t| t.get("type").and_then(|v| v.as_str()) == Some("page"))
-            })
-            .and_then(|t| t.get("targetId").and_then(|v| v.as_str()))
-            .ok_or_else(|| anyhow::anyhow!("the browser has no page to drive"))?
-            .to_string();
-        let attached = timed(
-            &mut cdp,
-            None,
-            "Target.attachToTarget",
-            json!({ "targetId": target_id, "flatten": true }),
-        )
-        .await?;
-        let sid = attached
-            .get("sessionId")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| anyhow::anyhow!("attach gave no session"))?
-            .to_string();
-
-        for (i, url) in plan.urls.iter().enumerate() {
-            if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                break;
-            }
-            let url = normalise(url);
-            self.set(pid, |p| p.current = Some(url.clone())).await;
-
-            navigation_ok(
-                &timed(&mut cdp, Some(&sid), "Page.navigate", json!({ "url": url })).await?,
-            )?;
-            // Let it paint. Load events would be more exact and need
-            // Page.enable; a pause that varies is closer to a person anyway.
-            sleep(jitter(1800, 4200), stop).await;
-
-            self.browse(&mut cdp, &sid, plan, stop).await;
-
-            if plan.follow_link && !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                if let Some(next) = same_site_link(&mut cdp, &sid).await {
-                    self.set(pid, |p| p.current = Some(next.clone())).await;
-                    navigation_ok(
-                        &timed(
-                            &mut cdp,
-                            Some(&sid),
-                            "Page.navigate",
-                            json!({ "url": next }),
-                        )
-                        .await?,
-                    )?;
-                    sleep(jitter(1800, 4200), stop).await;
-                    self.browse(&mut cdp, &sid, plan, stop).await;
+        let outcome = async {
+            for (i, url) in plan.urls.iter().enumerate() {
+                if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
                 }
-            }
+                let url = normalise(url);
+                self.set(pid, |p| p.current = Some(url.clone())).await;
 
-            let now = count_cookies(&mut cdp).await;
-            self.set(pid, |p| {
-                p.done = i + 1;
-                p.cookies_now = now;
-            })
-            .await;
-            // Between sites: a person switches context, not tabs.
-            sleep(jitter(1500, 6000), stop).await;
+                navigation_ok(page.navigate(&url).await)?;
+                // Let it paint. Load events would be more exact and need
+                // Page.enable; a pause that varies is closer to a person anyway.
+                sleep(jitter(1800, 4200), stop).await;
+
+                self.browse(&mut page, plan, stop).await;
+
+                if plan.follow_link && !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    if let Some(next) = same_site_link(&mut page).await {
+                        self.set(pid, |p| p.current = Some(next.clone())).await;
+                        navigation_ok(page.navigate(&next).await)?;
+                        sleep(jitter(1800, 4200), stop).await;
+                        self.browse(&mut page, plan, stop).await;
+                    }
+                }
+
+                let now = page.cookie_count().await;
+                self.set(pid, |p| {
+                    p.done = i + 1;
+                    p.cookies_now = now;
+                })
+                .await;
+                // Between sites: a person switches context, not tabs.
+                sleep(jitter(1500, 6000), stop).await;
+            }
+            Ok(())
         }
-        Ok(())
+        .await;
+        page.detach().await;
+        outcome
     }
 
     /// Read the page the way a person does: scroll down in uneven steps,
     /// pause, sometimes scroll back a little, for about the dwell time.
-    async fn browse(
-        &self,
-        cdp: &mut Cdp,
-        sid: &str,
-        plan: &Plan,
-        stop: &std::sync::atomic::AtomicBool,
-    ) {
+    async fn browse(&self, page: &mut Page, plan: &Plan, stop: &std::sync::atomic::AtomicBool) {
         let (lo, hi) = plan.dwell_seconds;
         let total = Duration::from_millis(jitter(lo.max(1) * 1000, hi.max(lo.max(1)) * 1000));
         let started = Instant::now();
@@ -315,18 +277,10 @@ impl Warmer {
             } else {
                 jitter(180, 620) as f64
             };
-            if timed(
-                cdp,
-                Some(sid),
-                "Input.dispatchMouseEvent",
-                json!({
-                    "type": "mouseWheel",
-                    "x": jitter(200, 700), "y": jitter(200, 500),
-                    "deltaX": 0, "deltaY": dy
-                }),
-            )
-            .await
-            .is_err()
+            if page
+                .scroll(jitter(200, 700) as f64, jitter(200, 500) as f64, dy)
+                .await
+                .is_err()
             {
                 // The page is not taking input; reading it further is pointless.
                 return;
@@ -338,9 +292,8 @@ impl Warmer {
 
 /// One anchor on the same site, chosen at random, or nothing. A single
 /// `Runtime.evaluate` — no `Runtime.enable`.
-async fn same_site_link(cdp: &mut Cdp, sid: &str) -> Option<String> {
-    let r = timed(cdp, Some(sid), "Runtime.evaluate", json!({
-            "expression": r#"(() => {
+async fn same_site_link(page: &mut Page) -> Option<String> {
+    page.eval(r#"(() => {
                 const here = location.host;
                 const links = [...document.querySelectorAll('a[href]')]
                   .map(a => a.href)
@@ -355,47 +308,7 @@ async fn same_site_link(cdp: &mut Cdp, sid: &str) -> Option<String> {
                   } catch (e) { return false; } });
                 if (!links.length) return null;
                 return links[Math.floor(Math.random() * links.length)];
-            })()"#,
-            "returnByValue": true
-        }))
-        .await
-        .ok()?;
-    r.pointer("/result/value")
-        .and_then(|v| v.as_str())
-        .map(str::to_string)
-}
-
-/// A CDP call that gives up rather than hangs. `Input.dispatchMouseEvent` waits
-/// for the renderer to acknowledge the event, and a renderer that is busy or
-/// occluded can take its time; the first live run sat inside one such call
-/// for minutes with Stop pressed. Ten seconds is generous for anything here,
-/// and a timed-out call is logged by name so the next diagnosis is a grep.
-async fn timed(
-    cdp: &mut Cdp,
-    session: Option<&str>,
-    method: &str,
-    params: serde_json::Value,
-) -> anyhow::Result<serde_json::Value> {
-    match tokio::time::timeout(
-        Duration::from_secs(10),
-        cdp.call_in(session, method, params),
-    )
-    .await
-    {
-        Ok(r) => r,
-        Err(_) => {
-            tracing::warn!(method, "CDP call timed out during warm-up");
-            anyhow::bail!("{method} timed out")
-        }
-    }
-}
-
-async fn count_cookies(cdp: &mut Cdp) -> usize {
-    timed(cdp, None, "Storage.getCookies", json!({}))
-        .await
-        .ok()
-        .and_then(|v| v.get("cookies").and_then(|c| c.as_array()).map(|a| a.len()))
-        .unwrap_or(0)
+            })()"#).await.ok()?.as_str().map(str::to_owned)
 }
 
 fn normalise(url: &str) -> String {
@@ -407,15 +320,10 @@ fn normalise(url: &str) -> String {
     }
 }
 
-fn navigation_ok(reply: &serde_json::Value) -> anyhow::Result<()> {
-    if reply
-        .get("errorText")
-        .and_then(serde_json::Value::as_str)
-        .is_some_and(|text| !text.is_empty())
-    {
-        anyhow::bail!("task.navigation");
-    }
-    Ok(())
+fn navigation_ok(reply: anyhow::Result<serde_json::Value>) -> anyhow::Result<()> {
+    reply
+        .map(|_| ())
+        .map_err(|_| anyhow::anyhow!("task.navigation"))
 }
 
 fn jitter(lo: u64, hi: u64) -> u64 {
@@ -473,18 +381,16 @@ mod tests {
     }
 
     #[test]
-    fn a_cdp_navigation_error_does_not_count_as_a_visited_site() {
-        assert!(navigation_ok(
-            &json!({"frameId":"fixture","errorText":"net::ERR_PROXY_CONNECTION_FAILED SECRET"})
-        )
-        .is_err());
+    fn a_browser_navigation_error_does_not_count_as_a_visited_site() {
         assert_eq!(
-            navigation_ok(&json!({"errorText":"SECRET"}))
-                .unwrap_err()
-                .to_string(),
+            navigation_ok(Err(anyhow::anyhow!(
+                "net::ERR_PROXY_CONNECTION_FAILED SECRET"
+            )))
+            .unwrap_err()
+            .to_string(),
             "task.navigation"
         );
-        assert!(navigation_ok(&json!({"frameId":"fixture"})).is_ok());
+        assert!(navigation_ok(Ok(json!({"url":"https://example.test"}))).is_ok());
     }
 
     #[test]

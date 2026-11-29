@@ -109,6 +109,10 @@ fn core_error(error: anyhow::Error) -> anyhow::Error {
         "core.confirmRequired"=>Some("core.confirmRequired"),"core.recoveryExists"=>Some("core.recoveryExists"),
         "core.recoveryFailed"=>Some("core.recoveryFailed"),"core.trialFailed"=>Some("core.trialFailed"),
         "core.backupMissing"=>Some("core.backupMissing"),
+        "core.engineMismatch"=>Some("core.engineMismatch"),"core.deviceUnsupported"=>Some("core.deviceUnsupported"),
+        "core.teamUnsupported"=>Some("core.teamUnsupported"),"core.extensionsUnsupported"=>Some("core.extensionsUnsupported"),
+        "core.protocolUnsupported"=>Some("core.protocolUnsupported"),
+        "core.browserOperationFailed"=>Some("core.browserOperationFailed"),"core.browserClosed"=>Some("core.browserClosed"),"core.browserTimeout"=>Some("core.browserTimeout"),
         _=>None,
     });
     match code {Some(code)=>Coded{code,message:code.into()}.into(),None=>error}
@@ -606,6 +610,10 @@ impl Agent {
                     refused.push(json!({"id":id,"reason":"mir.localOnly","code":"mir.localOnly"}));
                     continue;
                 };
+                if crate::gecko::is_pin(profile.overrides.core_version.as_deref()) {
+                    refused.push(json!({"id":id,"reason":"core.syncUnsupported","code":"core.syncUnsupported"}));
+                    continue;
+                }
                 let state = self
                     .running
                     .lock()
@@ -754,6 +762,11 @@ impl Agent {
 
     /// Nothing open and nothing in flight that this process has to finish:
     /// no browser alive, no core download half done.
+    fn cancel_idle_exit(&self) {
+        let _opening=self.opening.lock().unwrap_or_else(|e|e.into_inner());
+        self.exit_when_idle.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
     async fn idle(&self) -> bool {
         let none_open = {
             let mut running = self.running.lock().await;
@@ -802,8 +815,11 @@ impl Agent {
                 // After the stops above, so a team profile's bundle has been
                 // pushed before the process that pushes it goes.
                 if agent.exit_when_idle.load(std::sync::atomic::Ordering::SeqCst) && agent.idle().await {
-                    tracing::info!("the last profile closed after the shell quit; exiting");
-                    std::process::exit(0);
+                    let opening=agent.opening.lock().unwrap_or_else(|e|e.into_inner());
+                    if opening.is_empty() && agent.exit_when_idle.load(std::sync::atomic::Ordering::SeqCst) {
+                        tracing::info!("the last profile closed after the shell quit; exiting");
+                        std::process::exit(0);
+                    }
                 }
             }
         });
@@ -1019,7 +1035,7 @@ impl Agent {
         use serde_json::json;
 
         if matches!(method, "status" | "profile.launch") {
-            self.exit_when_idle.store(false, std::sync::atomic::Ordering::SeqCst);
+            self.cancel_idle_exit();
         }
         match method {
             method if method.starts_with("workflows.") => self.workflow_dispatch(&method[10..],params).await,
@@ -1064,17 +1080,11 @@ impl Agent {
             // agent again in the meantime -- the shell reopening, a launch,
             // MCP -- calls `status` or `profile.launch` and cancels that.
             "agent.shutdown" if params.get("when_idle").and_then(|v| v.as_bool()) == Some(true) => {
-                if !self.idle().await {
-                    self.exit_when_idle.store(true, std::sync::atomic::Ordering::SeqCst);
-                    tracing::info!("the shell quit with profiles open; exiting after the last one");
-                    return Ok(json!({ "stopping": false, "when_idle": true }));
-                }
-                tracing::info!("the shell quit and nothing is open; exiting");
-                tokio::spawn(async {
-                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-                    std::process::exit(0);
-                });
-                Ok(json!({ "stopping": true }))
+                self.exit_when_idle.store(true, std::sync::atomic::Ordering::SeqCst);
+                let idle=self.idle().await;
+                // The sole reaper checks the flag again at exit. A returning
+                // shell or launch cancels even the currently-idle case.
+                Ok(json!({ "stopping": idle, "when_idle": true }))
             }
 
             "agent.shutdown" => {
@@ -2196,6 +2206,7 @@ impl Agent {
                             return Err(core_error(anyhow::anyhow!("core.inUse")));
                         }
                         let dir=paths::profile_dir(&profile.id);
+                        crate::gecko::check_profile(&dir,crate::gecko::is_pin(profile.overrides.core_version.as_deref())).map_err(core_error)?;
                         if dir.join("Default").exists() {
                             let actual=std::fs::read_to_string(dir.join("Last Version")).ok();
                             let selected=profile.overrides.core_version.clone().or_else(||crate::core_binary().and_then(|p|crate::core_version(&p)));
@@ -2772,6 +2783,9 @@ impl Agent {
 
                 let mut cfg = persona.derive_core_config(seed.max(1) as u64, &ctx);
                 overrides.apply_config(&mut cfg);
+                if crate::gecko::is_pin(overrides.core_version.as_deref()){
+                    match crate::gecko::expected(&cfg){Ok(value)=>cfg=value,Err(_)=>problems.push("Choose a desktop persona for this Firefox engine".into())}
+                }
                 let get = |path: &str| -> serde_json::Value {
                     path.split('.')
                         .try_fold(&cfg, |n, part| n.get(part))
@@ -2784,7 +2798,7 @@ impl Agent {
                 // Windows it is not the release (7.0.0 is Windows 10 1809),
                 // so the release is named beside it. "Windows 7.0.0" alone
                 // read as a bug (13.10.2026).
-                let client_hints = {
+                let client_hints = if crate::gecko::is_pin(overrides.core_version.as_deref()) {"—".to_string()}else{
                     let platform = get("clientHints.platform").as_str().unwrap_or("").to_string();
                     let version = get("clientHints.platformVersion").as_str().unwrap_or("").to_string();
                     let release = if platform == "Windows" {
@@ -2823,7 +2837,7 @@ impl Agent {
                     // competitor lists 25 rows here; ours were 10, and a
                     // reader concluded there were 10 things spoofed (docs/12,
                     // audit of 12.09.2026).
-                    "chrome_version": get("clientHints.fullVersion"),
+                    "chrome_version": if crate::gecko::is_pin(overrides.core_version.as_deref()){json!(crate::gecko::VERSION)}else{get("clientHints.fullVersion")},
                     "client_hints": client_hints,
                     "avail": (!real_screen).then(|| format!(
                         "{}×{}",
@@ -3313,7 +3327,7 @@ impl Agent {
                     }
                     .into());
                 };
-                crate::browse::dispatch(method, &ws, &params, background).await
+                crate::browse::dispatch(method, &ws, &params, background).await.map_err(core_error)
             }
 
             "credentials.list" => {
@@ -3453,6 +3467,7 @@ impl Agent {
         background: bool,
         headless: bool,
     ) -> anyhow::Result<serde_json::Value> {
+        self.cancel_idle_exit();
         let profile_key = team.as_ref().map(|t| t.profile_key);
         let key_generation = team.as_ref().and_then(|t| t.key_generation);
         // The lock is renewed from here, before the exit check and the bundle
@@ -3594,6 +3609,9 @@ impl Agent {
             .map_err(core_error)?;
         let core=selection.path;
         let selected_version=selection.version;
+        let is_gecko=crate::gecko::is_pin(Some(&selected_version));
+        crate::gecko::check_profile(&paths::profile_dir(&profile.id),is_gecko).map_err(core_error)?;
+        if is_gecko && from_server{return Err(core_error(anyhow::anyhow!("core.teamUnsupported")));}
 
 
         // The persona as this profile presents it, with anything the operator
@@ -3660,6 +3678,8 @@ impl Agent {
         let relay = crate::relay::Relay::new(upstream).blocking(blocked);
         let start_page = relay.start_url();
         let (relay_port, relay_task) = relay.serve(0).await?;
+        let mut relay_guard=AbortOnDrop(Some(relay_task));
+        let relay_task=relay_guard.0.as_ref().unwrap();
         // The detect-suite probe, on the relay's own loopback address rather
         // than on `fury.invalid`, and the difference is not cosmetic: loopback
         // is a potentially trustworthy origin, so the page is a secure context
@@ -3866,7 +3886,7 @@ impl Agent {
         // be caught HERE, before the browser sees the directory, because after
         // that the damage is done and saved. Refusing to launch is the only
         // answer that leaves the data intact.
-        let os_crypt_key = if let Some(team) = team.as_ref() {
+        let os_crypt_key = if is_gecko {None} else if let Some(team) = team.as_ref() {
             Some(team.cookie_key.unwrap_or_else(|| fury_shared::keys::os_crypt_key(&team.profile_key, &profile.id)))
         } else {
             self.store.local_cookie_key(&profile.id).await?
@@ -3980,11 +4000,11 @@ impl Agent {
         // The bookmark sets this profile has, onto its bookmarks bar. Never a
         // reason not to open the browser: a profile without its working links
         // is still a profile somebody needs open.
-        match crate::bookmarks::apply(&dir, &crate::bookmarks::Book::load(paths::bookmarks_file()).sets, &profile.id) {
+        if !is_gecko {match crate::bookmarks::apply(&dir, &crate::bookmarks::Book::load(paths::bookmarks_file()).sets, &profile.id) {
             Ok(true) => tracing::info!(profile = %profile.name, "wrote the profile's bookmark sets"),
             Ok(false) => {}
             Err(e) => tracing::warn!(error = %e, profile = %profile.name, "could not write the profile's bookmark sets"),
-        }
+        }}
 
         // Last time it was killed rather than closed (or the machine went
         // down): without this Chromium would not restore the tabs.
@@ -4012,6 +4032,7 @@ impl Agent {
                 .map(|e| std::path::PathBuf::from(e.path))
                 .collect();
 
+        if is_gecko {let _=std::fs::remove_file(dir.join("WebDriverBiDiServer.json"));}
         let mut child = launcher::spawn(&launcher::LaunchSpec {
             dock_name: Some((&profile.id, &profile.name)),
             core_binary: &core,
@@ -4072,7 +4093,7 @@ impl Agent {
         // core refused the flag — deny_cdp does exactly that — and the answer
         // says so by carrying no endpoint rather than a wrong one.
         let cdp_endpoint = if wants_cdp {
-            devtools_endpoint(&dir).await
+            if is_gecko{crate::gecko::endpoint(&dir).await}else{devtools_endpoint(&dir).await}
         } else {
             None
         };
@@ -4094,9 +4115,10 @@ impl Agent {
 
         // Already beating since the launch began; the running entry owns it now.
         let heartbeat = heartbeat_guard.0.take();
+        let health_config=if is_gecko{crate::gecko::expected(&config)?}else{config.clone()};
         let health = crate::health::Snapshot::new(
             &profile.id, server.as_ref().map(|s| s.url.as_str()).unwrap_or("local"), &probe_url,
-            &crate::geoip::checker(proxy.and_then(|p| p.checker_url.as_deref())).endpoint, &config,
+            &crate::geoip::checker(proxy.and_then(|p| p.checker_url.as_deref())).endpoint, &health_config,
         ).ok();
 
         self.running.lock().await.insert(
@@ -4110,7 +4132,7 @@ impl Agent {
                 health,
                 task_run: None,
                 background,
-                relay: relay_task,
+                relay: relay_guard.0.take().unwrap(),
                 server: server.map(|s| (s, pulled_version)),
                 profile_key,
                 key_generation,
@@ -4141,13 +4163,16 @@ impl Agent {
         // The probe address travels with the launch result and is kept on the
         // running entry, so "what does a site see in this profile" can be
         // opened later without a second launch. See docs/16, 5.16.
-        let mut out = serde_json::json!({ "pid": pid, "relay_port": relay_port, "probe_url": probe_url });
+        let _=std::fs::write(dir.join(".fury-engine"),if is_gecko{"gecko"}else{"chromium"});
+        let mut out = serde_json::json!({ "pid": pid, "relay_port": relay_port, "probe_url": probe_url,
+            "engine":if is_gecko{"gecko"}else{"chromium"},"automation_protocol":if is_gecko{"webdriver-bidi"}else{"cdp"} });
         if let Some((port, ws)) = cdp_endpoint {
             out["debug_port"] = serde_json::json!(port);
             out["ws_endpoint"] = serde_json::json!(ws);
+            if is_gecko {out["bidi_endpoint"]=serde_json::json!(ws.clone());}
             // Both names, because the two libraries people actually use spell
             // it differently and neither accepts the other's.
-            out["ws"] = serde_json::json!({ "puppeteer": ws, "selenium": ws });
+            if !is_gecko{out["ws"] = serde_json::json!({ "puppeteer": ws, "selenium": ws });}
         }
         Ok(out)
         }.await;
@@ -4190,7 +4215,9 @@ impl Agent {
         // `ask_to_close` is a SIGHUP on macOS and a WM_CLOSE on Windows; see
         // fury_platform::process for why it is a function both platforms have
         // to implement rather than a `#[cfg(unix)]` one of them can skip.
-        let asked = fury_platform::ask_to_close(&entry.child);
+        let asked = if let Some(ws)=entry.ws_endpoint.as_deref().filter(|s|crate::bidi::is_endpoint(s)){
+            crate::bidi::close(ws).await.is_ok() || fury_platform::ask_to_close(&entry.child)
+        }else{fury_platform::ask_to_close(&entry.child)};
         let close_started = std::time::Instant::now();
         // Bounded: a browser that will not close must not hold the UI.
         let mut exited = false;
@@ -4975,6 +5002,25 @@ mod exit_check_tests {
         assert!(flag());
         assert!(agent.idle().await, "the browser is gone; the reaper may let the agent go");
         std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn an_idle_shell_exit_is_cancellable_by_a_returning_client() {
+        let _guard=crate::ENV.lock().unwrap_or_else(|e|e.into_inner());
+        let home=crate::tmp::TempDir::new("idle-shell-reopen");
+        let old=std::env::var_os("FURY_HOME");
+        std::env::set_var("FURY_HOME",&*home);
+        let agent=super::Agent::new().await.unwrap();
+        let answer=agent.dispatch("agent.shutdown",serde_json::json!({"when_idle":true})).await.unwrap();
+        assert_eq!(answer["stopping"],true);
+        assert!(agent.exit_when_idle.load(std::sync::atomic::Ordering::SeqCst));
+        agent.dispatch("status",serde_json::json!({})).await.unwrap();
+        assert!(!agent.exit_when_idle.load(std::sync::atomic::Ordering::SeqCst));
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        assert!(agent.dispatch("status",serde_json::json!({})).await.is_ok());
+        agent.store.close_for_tests().await;
+        match old {Some(value)=>std::env::set_var("FURY_HOME",value),None=>std::env::remove_var("FURY_HOME")};
     }
 
     /// 8 GB is where a new Windows profile on a 16 GB machine starts. The other
