@@ -60,10 +60,9 @@ pub struct LaunchSpec<'a> {
     /// See the switches in `build_args` and patch 0305.
     pub background: bool,
 
-    /// No window at all. Never for a profile somebody browses with: a headless
-    /// Chrome differs from a windowed one in ways a site can measure. It is for
-    /// the agent's own errands on a directory no page is loaded in, which today
-    /// is one: moving a jar onto the profile's key before an upload (rekey.rs).
+    /// Explicit windowless execution for automation and internal cookie rekeying.
+    /// Off by default: interactive profiles keep their normal browser windows,
+    /// and headless-specific permission behavior must be verified separately.
     pub headless: bool,
 
     /// The key the core encrypts this profile's cookies with, or `None` to
@@ -583,6 +582,19 @@ mod tests {
         assert_eq!(disable, ["--disable-features=DeviceBoundSessions,KeychainKeyProviderUserDataDirProtection"]);
         #[cfg(not(target_os = "macos"))]
         assert_eq!(disable, ["--disable-features=DeviceBoundSessions"]);
+    }
+
+    #[test]
+    fn windowless_automation_is_explicit_and_keeps_the_sandbox() {
+        let cfg = sample_config();
+        let mut spec = spec_for(LaunchRestrictions::for_perms(PermSet::full_profile_work()), &cfg);
+        assert!(!build_args(&spec).iter().any(|arg| arg == "--headless=new"));
+        spec.headless = true;
+        let args = build_args(&spec);
+        assert_eq!(args.iter().filter(|arg| *arg == "--headless=new").count(), 1);
+        assert!(!args.iter().any(|arg| arg == "--no-sandbox"));
+        spec.restrictions.deny_cdp = true;
+        assert!(!build_args(&spec).iter().any(|arg| arg.starts_with("--remote-debugging-port=")));
     }
 
     #[test]

@@ -14,10 +14,66 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+import urllib.error
+from unittest.mock import Mock, patch
 
 helpers = runpy.run_path(str(Path(__file__).with_name("verify-front-proxy.py")))
 fixture_home = helpers["fixture_home"]
+
+
+class BrowserCloseTests(unittest.TestCase):
+    def setUp(self):
+        self.close = runpy.run_path(str(Path(__file__).with_name('verify-health.py')))['close_browser']
+        self.scope = self.close.__globals__
+        self.control = Mock()
+        self.load = patch.object(runpy, 'run_path', return_value={'WS': Mock(return_value=self.control)})
+        self.loader = self.load.start()
+        self.addCleanup(self.load.stop)
+        self.ws = 'ws://127.0.0.1:1/devtools/browser/fixture'
+        self.closed = urllib.error.URLError(ConnectionRefusedError('owned endpoint exited'))
+
+    def test_an_already_exited_browser_needs_no_second_connection(self):
+        with patch.dict(self.scope, {'pages': Mock(side_effect=self.closed)}):
+            self.close(self.ws)
+        self.loader.assert_not_called()
+
+    def test_browser_switches_match_argv_and_rewritten_linux_titles(self):
+        has = self.scope['has_browser_switch']
+        for command in (b'chrome\0--headless=new\0--no-sandbox\0',
+                        b'chrome --headless=new --no-sandbox\0\0'):
+            self.assertTrue(has(command, b'--headless=new'))
+            self.assertTrue(has(command, b'--no-sandbox'))
+        self.assertFalse(has(b'chrome --headless=newer\0', b'--headless=new'))
+        self.assertFalse(has(b'chrome https://example.invalid/--no-sandbox\0', b'--no-sandbox'))
+
+    def test_close_requires_endpoint_exit_and_reclaims_control_socket(self):
+        with patch.dict(self.scope, {'pages': Mock(side_effect=[{}, self.closed])}):
+            self.close(self.ws)
+        self.control.call.assert_called_once_with('Browser.close')
+        self.control.close.assert_called_once_with()
+
+    def test_exit_before_the_cdp_response_is_still_verified(self):
+        self.control.call.side_effect = RuntimeError('peer closed')
+        with patch.dict(self.scope, {'pages': Mock(side_effect=[{}, self.closed])}):
+            self.close(self.ws)
+        self.control.close.assert_called_once_with()
+
+    def test_a_rejected_close_does_not_pass_with_an_open_endpoint(self):
+        self.control.call.side_effect = RuntimeError('Browser.close: fixture rejection')
+        with patch.dict(self.scope, {'pages': Mock(return_value={})}), \
+                patch.object(time, 'monotonic', side_effect=[0, 9]):
+            with self.assertRaisesRegex(AssertionError, 'remained open'):
+                self.close(self.ws)
+        self.control.close.assert_called_once_with()
+
+    def test_http_errors_and_timeouts_are_not_evidence_of_exit(self):
+        for error in (urllib.error.HTTPError('http://127.0.0.1/', 503, 'busy', {}, None),
+                      urllib.error.URLError(TimeoutError('busy'))):
+            with self.subTest(error=type(error).__name__), \
+                    patch.dict(self.scope, {'pages': Mock(side_effect=error)}), \
+                    patch.object(time, 'monotonic', side_effect=[0, 9]):
+                with self.assertRaisesRegex(AssertionError, 'remained open'):
+                    self.close(self.ws)
 
 
 class FixtureCleanupTests(unittest.TestCase):

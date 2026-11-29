@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useRef } from "react";
 /** Local modal focus/keyboard contract; no changes to unrelated app dialogs. */
-export function useProxyDialog(close: () => void, enabled=true) {
-  const root=useRef<HTMLDivElement>(null);
+export function useProxyDialog<T extends HTMLElement = HTMLDivElement>(close: () => void, enabled=true) {
+  const root=useRef<T>(null);
   const callback=useRef(close); callback.current=close;
   useEffect(() => {
     if(!enabled)return;

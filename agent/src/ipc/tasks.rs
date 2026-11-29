@@ -105,7 +105,7 @@ impl Agent {
                 return;
             }
         } else {
-            match self.launch(pid, None, None, None, None, true, false).await {
+            match self.launch(pid, None, None, None, None, true, false, false).await {
                 Ok(result) => {
                     if let Some(r) = self
                         .running

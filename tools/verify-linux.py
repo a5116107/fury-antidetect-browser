@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Native Linux agent/Secret Service and optional GTK desktop acceptance.
 
-The optional desktop check verifies the manager shell, not a Linux Chromium engine.
+The desktop option verifies the manager shell; --core additionally exercises the
+real Chromium in graphical and headless modes with the existing health verifier.
 All data, keyring entries and the DBus session belong to one disposable fixture.
 """
 import argparse
@@ -13,11 +14,14 @@ from pathlib import Path
 import re
 import runpy
 import signal
+import socket
 import sqlite3
 import stat
+import struct
 import subprocess
 import sys
 import time
+import tomllib
 
 HERE = Path(__file__).resolve().parent
 helpers = runpy.run_path(str(HERE / 'verify-front-proxy.py'))
@@ -56,7 +60,7 @@ def stop_fixture_processes(home):
     return len(seen)
 
 
-def owned_window(pid, close=False):
+def owned_window(pid, close=False, key=None, modifiers=()):
     """Find the owned X11 window; optionally send normal WM_DELETE_WINDOW."""
     x = ctypes.CDLL('libX11.so.6')
     pointer = ctypes.c_void_p
@@ -113,6 +117,24 @@ def owned_window(pid, close=False):
                 # GTK also owns a tiny, unmapped leader window. It is not the
                 # visible application and cannot be used as a screenshot GC.
                 if width.value < 400 or height.value < 300 or depth.value == 0: continue
+                if key is not None:
+                    xtest = ctypes.CDLL('libXtst.so.6')
+                    x.XSetInputFocus.argtypes = [pointer, ulong, ctypes.c_int, ulong]
+                    x.XKeysymToKeycode.argtypes = [pointer, ulong]
+                    x.XKeysymToKeycode.restype = ctypes.c_uint
+                    xtest.XTestFakeKeyEvent.argtypes = [pointer, ctypes.c_uint, ctypes.c_int, ulong]
+                    code = x.XKeysymToKeycode(display, key)
+                    assert code, 'The keyboard symbol maps to a native X11 key'
+                    x.XSetInputFocus(display, window, 1, 0)
+                    modifier_codes = [x.XKeysymToKeycode(display, symbol) for symbol in modifiers]
+                    for modifier in modifier_codes:
+                        assert modifier and xtest.XTestFakeKeyEvent(display, modifier, 1, 0)
+                    assert xtest.XTestFakeKeyEvent(display, code, 1, 0)
+                    assert xtest.XTestFakeKeyEvent(display, code, 0, 0)
+                    for modifier in reversed(modifier_codes):
+                        assert xtest.XTestFakeKeyEvent(display, modifier, 0, 0)
+                    x.XFlush(display)
+                    return
                 if not close: return window
                 event = Event(); event.client.type = 33; event.client.display = display
                 event.client.window = window; event.client.message_type = x.XInternAtom(display, b'WM_PROTOCOLS', 0)
@@ -125,7 +147,7 @@ def owned_window(pid, close=False):
         x.XCloseDisplay(display)
 
 
-def desktop_smoke(desktop, client, home):
+def desktop_smoke(desktop, client, home, expected_version=None):
     app = None
     prior = {key: os.environ.get(key) for key in ('DISPLAY', 'GDK_BACKEND', 'WAYLAND_DISPLAY')}
     with (home / 'desktop.log').open('wb') as log:
@@ -133,9 +155,9 @@ def desktop_smoke(desktop, client, home):
             assert os.environ.get('DISPLAY'), 'Use the existing graphical Linux display'
             os.environ['GDK_BACKEND'] = 'x11'; os.environ.pop('WAYLAND_DISPLAY', None)
             env = {**client.env, 'DISPLAY': os.environ['DISPLAY'], 'GDK_BACKEND': 'x11',
-                'FURY_AGENT': str(client.executable), 'GTK_A11Y': 'always', 'NO_AT_BRIDGE': '0', 'WEBKIT_DISABLE_DMABUF_RENDERER': '1'}
+                'GTK_A11Y': 'always', 'NO_AT_BRIDGE': '0', 'WEBKIT_DISABLE_DMABUF_RENDERER': '1'}
+            env.pop('FURY_AGENT', None)
             env.pop('WAYLAND_DISPLAY', None)
-            client.start()
             app = subprocess.Popen([str(desktop)], env=env, stdout=log, stderr=log)
             import gi
             gi.require_version('Atspi', '2.0'); gi.require_version('Gdk', '3.0'); gi.require_version('GdkX11', '3.0')
@@ -150,7 +172,7 @@ def desktop_smoke(desktop, client, home):
                     node = queue.pop(0); result.append(node)
                     queue.extend(node.get_child_at_index(i) for i in range(min(node.get_child_count(), 1500-len(result))))
                 return result
-            def button(names):
+            def button(names, roles=(Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)):
                 deadline = time.monotonic() + 35
                 observed = []
                 while time.monotonic() < deadline:
@@ -159,31 +181,118 @@ def desktop_smoke(desktop, client, home):
                         observed = []
                         for node in nodes():
                             name = node.get_name()
-                            if name: observed.append(name)
-                            if name in names and node.get_role() == Atspi.Role.PUSH_BUTTON and node.get_state_set().contains(Atspi.StateType.SHOWING):
-                                return node
+                            if name:
+                                observed.append((name, node.get_role_name(),
+                                    [state.value_name for state in node.get_state_set().get_states()]))
+                            # WebKit exposes the current value after an input's
+                            # accessible label, e.g. "Front proxy port 1".
+                            named = name in names or (node.get_role() in (Atspi.Role.ENTRY, Atspi.Role.SPIN_BUTTON)
+                                and any(name.startswith(label+' ') for label in names))
+                            if named and node.get_role() in roles:
+                                if not node.get_state_set().contains(Atspi.StateType.SHOWING):
+                                    node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+                                if node.get_state_set().contains(Atspi.StateType.SHOWING):
+                                    return node
                     except GLib.GError as error:
                         # WebKit replaces its initial accessible document while
                         # loading. Re-query only this live fixture, within the
                         # same deadline; never manufacture a control/result.
                         if error.domain != 'atspi_error': raise
                     time.sleep(.15)
-                raise AssertionError('Native accessible control not found: '+repr((names, observed[:40])))
-            assert button(('Settings', 'Настройки', '设置')).get_action_iface().do_action(0)
+                raise AssertionError('Native accessible control not found: '+repr((names, observed[:15], observed[-40:])))
+            settings = button(('Settings', 'Настройки', '设置'))
+            version = client.call('status')['version']
+            if expected_version:
+                assert version == expected_version, f'The actual desktop agent is {version}, expected {expected_version}'
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                connection.connect(client.pipe)
+                agent_pid, uid, _ = struct.unpack('3i', connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                assert uid == os.getuid()
+                assert (Path('/proc') / str(agent_pid) / 'exe').resolve(strict=True) == client.executable.resolve(), 'The installed desktop auto-starts its adjacent native agent without a path override'
+            assert settings.get_component_iface().grab_focus()
+            assert settings.get_action_iface().do_action(0)
             done = button(('Done', 'Готово', '完成'))
             Gdk.init([])
             window = GdkX11.X11Window.foreign_new_for_display(Gdk.Display.get_default(), owned_window(app.pid))
-            Gdk.error_trap_push()
-            picture = Gdk.pixbuf_get_from_window(window, 0, 0, window.get_width(), window.get_height())
-            Gdk.Display.get_default().sync()
-            error = Gdk.error_trap_pop()
-            assert not error and picture, 'Capture the actual owned application, not a hidden GTK leader'
-            picture.savev(str(HERE.parent / 'dist-win/linux-desktop.png'), 'png', [], [])
-            assert done.get_action_iface().do_action(0)
-            button(('Settings', 'Настройки', '设置'))
+            samples = {}
+            for theme, names in [('dark', ('Dark', 'Тёмная', '深色')), ('light', ('Light', 'Светлая', '浅色'))]:
+                choice = button(names)
+                assert choice.get_action_iface().do_action(0)
+                deadline = time.monotonic() + 5
+                while not button(names).get_state_set().contains(Atspi.StateType.PRESSED):
+                    assert time.monotonic() < deadline, 'The actual native theme choice is pressed'
+                    time.sleep(.1)
+                for width, height in [(900, 560), (1280, 800)]:
+                    window.resize(width, height)
+                    Gdk.Display.get_default().sync()
+                    deadline = time.monotonic() + 5
+                    while tuple(window.get_geometry()[2:]) != (width, height):
+                        while GLib.MainContext.default().pending(): GLib.MainContext.default().iteration(False)
+                        assert time.monotonic() < deadline, f'The actual owned client reaches {(width, height)}; measured {tuple(window.get_geometry()[2:])}'
+                        time.sleep(.1)
+                    time.sleep(.15)
+                    Gdk.error_trap_push()
+                    picture = Gdk.pixbuf_get_from_window(window, 0, 0, width, height)
+                    Gdk.Display.get_default().sync()
+                    error = Gdk.error_trap_pop()
+                    assert not error and picture, 'Capture the actual owned application, not a hidden GTK leader'
+                    picture.savev(str(HERE.parent / f'dist-win/linux-desktop-{theme}-{width}.png'), 'png', [], [])
+                    samples[theme] = tuple(picture.get_pixels()[:3])
+                    assert button(('Done', 'Готово', '完成')).get_state_set().contains(Atspi.StateType.SHOWING)
+            assert samples['dark'] != samples['light'], 'Theme screenshots must show different rendered pixels'
+            original_front = client.call('network.front_proxy.get')
+            network = button(('Network', '网络连接'), (Atspi.Role.PAGE_TAB,))
+            assert network.get_action_iface().do_action(0)
+            port = button(('Front proxy port', '前置代理端口'), (Atspi.Role.SPIN_BUTTON, Atspi.Role.ENTRY))
+            def type_port(value):
+                assert port.get_component_iface().grab_focus()
+                owned_window(app.pid, key=Gdk.KEY_a, modifiers=(Gdk.KEY_Control_L,))
+                for character in str(value):
+                    owned_window(app.pid, key=ord(character))
+            type_port(0)
+            save = button(('Save front proxy', '保存前置代理'))
+            deadline = time.monotonic() + 5
+            while save.get_state_set().contains(Atspi.StateType.ENABLED):
+                assert time.monotonic() < deadline, 'An invalid port disables native Save before any write'
+                time.sleep(.1)
+            assert client.call('network.front_proxy.get') == original_front, 'Invalid native edits leave the saved route intact'
+            type_port(original_front['port'])
+            deadline = time.monotonic() + 5
+            while not save.get_state_set().contains(Atspi.StateType.ENABLED):
+                assert time.monotonic() < deadline, 'Correcting the port restores native Save without reopening'
+                time.sleep(.1)
+            general = button(('General', '常规'), (Atspi.Role.PAGE_TAB,))
+            assert general.get_action_iface().do_action(0)
+            print('LINUX_NATIVE_VALIDATION: PASS (actual editable proxy port, invalid save disabled, saved route preserved, correction recovers)', flush=True)
+            assert button(('Light', 'Светлая', '浅色')).get_component_iface().grab_focus()
+            for _ in range(24):
+                owned_window(app.pid, key=Gdk.KEY_Tab)
+                time.sleep(.05)
+                focused = [node for node in nodes()
+                    if node.get_role() in (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON,
+                        Atspi.Role.COMBO_BOX, Atspi.Role.PAGE_TAB, Atspi.Role.ENTRY)
+                    and node.get_state_set().contains(Atspi.StateType.FOCUSED)]
+                assert focused, 'Native keyboard navigation has a real focused control'
+                for node in focused:
+                    ancestors = 0
+                    while node and node.get_role() != Atspi.Role.DIALOG and ancestors < 30:
+                        node = node.get_parent(); ancestors += 1
+                    assert node and node.get_role() == Atspi.Role.DIALOG, 'Tab stays inside the actual Settings dialog'
+            owned_window(app.pid, key=Gdk.KEY_Escape)
+            deadline = time.monotonic() + 5
+            while not button(('Settings', 'Настройки', '设置')).get_state_set().contains(Atspi.StateType.FOCUSED):
+                assert time.monotonic() < deadline, 'Escape closes the real dialog and restores keyboard focus'
+                time.sleep(.1)
             owned_window(app.pid, close=True)
             assert app.wait(timeout=12) == 0
-            print('LINUX_DESKTOP_NATIVE: PASS (embedded native GTK/WebKit UI; real accessible Settings/Done controls; screenshot; normal owned WM_DELETE_WINDOW exit; no browser/core download)', flush=True)
+            deadline = time.monotonic() + 5
+            while True:
+                try: (Path('/proc') / str(agent_pid) / 'exe').resolve(strict=True)
+                except OSError: break
+                assert time.monotonic() < deadline, 'Normal desktop exit releases the auto-started idle agent'
+                time.sleep(.1)
+            print('LINUX_DESKTOP_NATIVE: PASS (embedded GTK/WebKit UI; adjacent agent auto-start; actual theme controls; dark/light 900x560 and 1280x800 captures; native Tab/Escape/focus; normal owned window/idle-agent exit)', flush=True)
+            return version
         except BaseException:
             log.flush()
             (HERE.parent / 'dist-win/linux-desktop-failure.log').write_bytes((home / 'desktop.log').read_bytes()[-65536:])
@@ -197,7 +306,7 @@ def desktop_smoke(desktop, client, home):
                 else: os.environ[key] = value
 
 
-def session(agent_path, home, desktop):
+def session(agent_path, home, desktop, core=None, install_archive=None, previous_desktop=None, previous_version=None):
     assert Path(os.environ['HOME']) == home / 'user'
     assert Path(os.environ['XDG_DATA_HOME']) == home / 'data'
     assert Path(os.environ['XDG_RUNTIME_DIR']) == home / 'runtime'
@@ -205,6 +314,9 @@ def session(agent_path, home, desktop):
     local = home / 'agent'
     local.mkdir()
     client = helpers['Agent'](agent_path, local / 'missing-core', local)
+    current_client = client
+    if previous_desktop:
+        client = helpers['Agent'](previous_desktop.with_name('fury-agent'), local / 'missing-core', local)
     with (home / 'keyring.log').open('wb') as log:
         try:
             # --unlock creates only this session's isolated login collection.
@@ -250,7 +362,45 @@ def session(agent_path, home, desktop):
             client.stop()
             print('LINUX_AGENT_KEYRING: PASS (native ELF/Unix socket; real isolated Secret Service; encrypted settings/restart; integrity=ok; no browser claimed)', flush=True)
             if desktop:
-                desktop_smoke(desktop, client, home)
+                if previous_desktop:
+                    current_version = tomllib.loads((HERE.parent/'Cargo.toml').read_text())['workspace']['package']['version']
+                    assert previous_version != current_version, 'Upgrade acceptance requires distinct actual application versions'
+                    marker = local/'retained-user-data'
+                    marker.write_bytes(b'USER_DATA_BEFORE_DESKTOP_UPGRADE')
+                    versions = []
+                    for binary, candidate, expected in [(previous_desktop, client, previous_version),
+                            (desktop, current_client, current_version), (previous_desktop, client, previous_version),
+                            (desktop, current_client, current_version)]:
+                        versions.append(desktop_smoke(binary, candidate, home, expected))
+                        candidate.start()
+                        try:
+                            assert candidate.call('network.front_proxy.get') == saved, 'Upgrade and rollback preserve encrypted proxy settings'
+                            assert candidate.call('vault.retry')['available'], 'The same real keyring remains usable across both versions'
+                            assert marker.read_bytes() == b'USER_DATA_BEFORE_DESKTOP_UPGRADE'
+                            with contextlib.closing(sqlite3.connect(local/'fury.db')) as db:
+                                assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+                                assert db.execute("SELECT value FROM agent_settings WHERE key='front_proxy'").fetchone()[0] == cipher
+                        finally:
+                            candidate.stop()
+                    assert versions == [previous_version, current_version, previous_version, current_version]
+                    client = current_client
+                    print('LINUX_DESKTOP_UPGRADE_ROLLBACK: PASS ('+' -> '.join(versions)+'; actual native UI, same encrypted database/keyring/user marker, normal agent cleanup)', flush=True)
+                else:
+                    for _ in range(2): desktop_smoke(desktop, client, home)
+                    print('LINUX_DESKTOP_REOPEN: PASS (same isolated settings/window state and adjacent packaged agent used twice)', flush=True)
+            if core:
+                health = runpy.run_path(str(HERE / 'verify-health.py'))
+                for headless in (() if install_archive else (False, True)):
+                    subprocess.run([sys.executable,
+                        str(HERE.parent / 'core/verify/verify-0001.py'), str(core)],
+                        env={**os.environ, 'FURY_VERIFY_HEADLESS': '1' if headless else '0'},
+                        check=True, timeout=90)
+                    health['run'](argparse.Namespace(agent=agent_path, core=core, desktop=None, headless=headless))
+                    print(f'LINUX_BROWSER_{"HEADLESS" if headless else "GRAPHICAL"}: PASS (native Chromium, enabled sandbox, real two-hop browser health, identity, cancellation and encrypted restart)', flush=True)
+                tasks = runpy.run_path(str(HERE / 'verify-tasks.py'))
+                tasks['run'](argparse.Namespace(agent=agent_path, core=core,
+                    desktop=None, ui_only=False, install_archive=install_archive))
+                print('LINUX_BROWSER_TASKS: PASS (real scheduler, batch, occupied-environment guard, cancellation, restart and failed-only retry)', flush=True)
             for name in ('verify-proxy-import.py', 'verify-proxy-source.py'):
                 subprocess.run([sys.executable, str(HERE / name), '--agent', str(agent_path)],
                                check=True, timeout=210)
@@ -268,14 +418,38 @@ def session(agent_path, home, desktop):
 
 def run(args):
     assert sys.platform.startswith('linux'), 'Run this entrypoint inside Linux'
+    install_archive = getattr(args, 'install_archive', None)
+    desktop_package = getattr(args, 'desktop_package', None)
+    previous_package = getattr(args, 'previous_desktop_package', None)
+    assert not install_archive or args.core, '--install-archive requires the matching --core executable'
     agent = args.agent.resolve()
     with agent.open('rb') as source:
         assert source.read(4) == b'\x7fELF', 'Provide the real native Linux agent'
     if args.session_home:
-        session(agent, args.session_home.resolve(), args.desktop.resolve() if args.desktop else None)
+        session(agent, args.session_home.resolve(), args.desktop.resolve() if args.desktop else None,
+            args.core.resolve() if args.core else None, install_archive.resolve() if install_archive else None,
+            args.previous_desktop.resolve() if args.previous_desktop else None, args.previous_version)
         return
     with helpers['fixture_home']('fury-linux-') as directory:
         home = Path(directory)
+        desktop = args.desktop.resolve() if args.desktop else None
+        previous_desktop = None
+        previous_version = None
+        if desktop_package:
+            assert not desktop, 'Choose the packaged desktop or an explicit desktop, not both'
+            installed = home / 'installation'
+            subprocess.run(['dpkg-deb', '-x', str(desktop_package.resolve()), str(installed)], check=True, timeout=30)
+            agent = installed / 'usr/lib/fury/fury-agent'
+            desktop = installed / 'usr/lib/fury/fury-desktop'
+            assert agent.is_file() and desktop.is_file(), 'The actual Debian package includes both native applications'
+            assert (installed/'usr/share/applications/dev.fury.desktop.desktop').is_file()
+        if previous_package:
+            assert desktop, '--previous-desktop-package requires the current desktop'
+            previous = home/'previous-installation'
+            subprocess.run(['dpkg-deb', '-x', str(previous_package.resolve()), str(previous)], check=True, timeout=30)
+            previous_desktop = previous/'usr/lib/fury/fury-desktop'
+            assert previous_desktop.is_file() and previous_desktop.with_name('fury-agent').is_file()
+            previous_version = subprocess.check_output(['dpkg-deb', '-f', str(previous_package.resolve()), 'Version'], text=True, timeout=10).strip()
         env = dict(os.environ)
         for name, value in dict(HOME='user', XDG_DATA_HOME='data', XDG_CONFIG_HOME='config',
                                 XDG_CACHE_HOME='cache', XDG_RUNTIME_DIR='runtime', TMPDIR='tmp').items():
@@ -284,10 +458,13 @@ def run(args):
             env[name] = str(path)
         command = ['dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()),
             '--agent', str(agent), '--session-home', str(home)]
-        if args.desktop: command.extend(['--desktop', str(args.desktop.resolve())])
+        if desktop: command.extend(['--desktop', str(desktop)])
+        if previous_desktop: command.extend(['--previous-desktop', str(previous_desktop), '--previous-version', previous_version])
+        if args.core: command.extend(['--core', str(args.core.resolve())])
+        if install_archive: command.extend(['--install-archive', str(install_archive.resolve())])
         process = subprocess.Popen(command, env=env, start_new_session=True)
         try:
-            assert process.wait(timeout=460) == 0, 'Native Linux acceptance failed'
+            assert process.wait(timeout=700 if args.core else 460) == 0, 'Native Linux acceptance failed'
         finally:
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGTERM)
@@ -305,5 +482,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--agent', required=True, type=Path)
     parser.add_argument('--desktop', type=Path, help='Also exercise a native desktop built with tauri/custom-protocol')
+    parser.add_argument('--desktop-package', type=Path, help='Extract and run the actual Debian desktop/adjacent agent in the owned fixture')
+    parser.add_argument('--previous-desktop-package', type=Path, help='Also verify the actual previous desktop version, upgrade, rollback and re-upgrade with the same private data')
+    parser.add_argument('--previous-desktop', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--previous-version', help=argparse.SUPPRESS)
+    parser.add_argument('--core', type=Path, help='Also exercise the real Linux Chromium in graphical and headless modes')
+    parser.add_argument('--install-archive', type=Path, help='Verify core installation/replacement/rejection/rollback and tasks instead of repeating display-mode health checks')
     parser.add_argument('--session-home', type=Path, help=argparse.SUPPRESS)
     run(parser.parse_args())

@@ -177,12 +177,25 @@ fn install_inner(src: &Path, managed: Option<&crate::cores::Release>) -> Result<
         bail!("This browser reports {version}; this Fury build requires Chromium {}. The existing browser has not been changed.", crate::CHROME_MAJOR);
     }
     #[cfg(windows)]
-    for required in [
+    let required = [
         "chrome.dll",
         "icudtl.dat",
         "resources.pak",
         "locales/en-US.pak",
-    ] {
+    ];
+    #[cfg(target_os = "linux")]
+    let required = [
+        "chrome_crashpad_handler",
+        "chrome_100_percent.pak",
+        "chrome_200_percent.pak",
+        "icudtl.dat",
+        "resources.pak",
+        "v8_context_snapshot.bin",
+        "snapshot_blob.bin",
+        "locales/en-US.pak",
+    ];
+    #[cfg(any(windows, target_os = "linux"))]
+    for required in required {
         let path = leaf
             .parent()
             .context("the browser needs a directory")?
@@ -893,6 +906,55 @@ mod tests {
             !home.join("core.incoming").exists(),
             "Rejected staging is reclaimed"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_matching_linux_version_without_runtime_files_keeps_the_working_core() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let root = crate::tmp::TempDir::new("core-install-linux-incomplete");
+        let home = root.join("home");
+        let source = root.join("candidate");
+        let old = home.join("core.bundle/chrome");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(&old, b"WORKING_CORE_PRESERVED").unwrap();
+        std::fs::write(home.join("core.release"), b"0.7.2").unwrap();
+        let fixture = root.join("probe.c");
+        std::fs::write(
+            &fixture,
+            format!(
+                "#include <stdio.h>\nint main(void){{puts(\"Fury {}.0.0.1\");return 0;}}\n",
+                crate::CHROME_MAJOR
+            ),
+        )
+        .unwrap();
+        assert!(std::process::Command::new("cc")
+            .arg(&fixture)
+            .arg("-o")
+            .arg(source.join("chrome"))
+            .status()
+            .unwrap()
+            .success());
+        let previous = std::env::var_os("FURY_HOME");
+        std::env::set_var("FURY_HOME", &home);
+        let result = install(&source);
+        match previous {
+            Some(value) => std::env::set_var("FURY_HOME", value),
+            None => std::env::remove_var("FURY_HOME"),
+        }
+        assert!(
+            result.is_err(),
+            "A version probe alone does not prove a complete Linux browser"
+        );
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("archive is incomplete"));
+        assert_eq!(std::fs::read(&old).unwrap(), b"WORKING_CORE_PRESERVED");
+        assert_eq!(std::fs::read(home.join("core.release")).unwrap(), b"0.7.2");
+        assert!(!home.join("core.incoming").exists());
+        assert!(!home.join("core.previous").exists());
     }
 
     #[test]

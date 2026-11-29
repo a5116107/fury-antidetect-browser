@@ -779,3 +779,113 @@ proof is not a genuine Linux Chromium, headless-browser or installer acceptance.
 镜像是可复用依赖/构建缓存，不是额外Fury工作树；挂载与仅当前WSL可用的Windows
 固定代理桥由同一任务进程拥有，finally卸载/关闭，不改系统代理、v2ray或防火墙。
 同卷与脚本测试不是GN/内核交付证据，PM11原浏览器验收保持开放。
+
+
+## 2026-11-29 — Retained host-rejected fixture cleanup inventory
+
+The historical cleanup wait has not been deleted, relinked or moved. Exact paths,
+byte counts, fixture ownership, native removal rejection and producer fixes were
+transferred intact from STATE to the linked project decisions to keep STATE under
+its limit. The original host/operator remains the release owner; no alternate
+removal route is attempted. Removed Widevine source and all application rollback
+core releases are distinct from these unresolved TEMP candidates.
+
+## Owned cleanup wait (host/operator release: permitted native removal)
+- The workspace former `WidevineCdm/` import (4 files/22,972,850 bytes) is removed
+  after target validation inside the repository. Installed core and rollback were preserved.
+- `%TEMP%/fury-front-proxy-{iybedsym,836xzdwp}`: 4 files/68,236 bytes.
+- `%TEMP%/fury-profile-metadata-01a21d44-da8c-7b22-9f26-{1540b620dc1b,15568fcd345c,156ee9febf7d}`, `fury-profile-metadata-01a21d69-5c5e-74b2-9c24-d77925392b48`, `fury-profile-metadata-01a21d6d-fa63-74d3-9344-e8f699facba7`, `fury-profile-metadata-01a21d6d-fa76-75d2-b0fd-adf88cdeb527`: 12 files/756,448 bytes.
+- `%TEMP%/fury-http-api-capacity-{01a21e55-9965-7350-bab2-99a0eb614feb,01a21e57-5e64-7c82-9db2-0eec4cd93e4e,01a21e58-e609-7913-937c-f8ca1361bf9e,01a21e59-3c00-7102-a015-61431c193d90}` and `%TEMP%/fury-http-api-timeout-01a21e56-534c-7472-b28f-b4d4d0d5866b`: 9 files/546,512 bytes.
+- Rechecked 2026-11-28: all 13 paths are inside TEMP, no reparse entries or live command references; 25 files/1,371,196 bytes. Exact native PowerShell removal was rejected before execution. No alternate tool/move will be used. Release condition: host policy permits native removal; unknown/new files stay protected.
+
+- Farm test cleanup: identified 287 UUID-named TEMP directories, 287 farms.json files/669,325 bytes, matching the old test producer. A native removal command with path/link/content/process checks was rejected before execution on 2026-11-28; none were deleted. These historical paths remain protected pending host-policy release. New farm-test fixtures leave zero directories after regression.
+- Retained cleanup inventory: `dist-win/pm06-local-api/farm-cleanup-candidates.xml` was part of the rejected native cleanup command; no alternate removal attempted.
+- Interrupted API fixture `%TEMP%/fury-local-api-hccz5rzs`: 139 files/7992874 bytes. Its native removal was rejected before execution; host/operator releases native removal. The shared helper now allows a bounded 10-second WebView flush; real 4-second Windows-lock, failed-body/repetition and bounded-failure tests pass. Installed API verification repeated twice with cleanup PASS.
+- Additional failed test scratch `%TEMP%/fury-health-recovery-01a2222d-06ba-7213-95b7-3f4cc8578f05`: one fixture.db/139264 bytes; bounded native removal rejected before execution in PM07. Host/operator releases native removal; producer now covers real 600ms exclusive handles.
+- PM04 test scratch: 13 `fury-health-{history,work}-UUID` TEMP roots from this turn, 27 files/4,830,600 bytes; path/link/content/process inventory verified. Native exact-name removal was rejected before execution; keep these roots pending host/operator release, no alternate tool. Producer now explicitly closes SQLite pools before TempDir; focused tests pass with no additional roots.
+
+- PM10 `%TEMP%/fury-cores-r14gm2mp`: picker exited; first failed recovery
+  `%TEMP%/fury-core-profile-recovery-01a222b8-de6d-7580-902a-27d37af53f84`: 3 files/345,896 bytes. Both native removals rejected before execution; host releases deletion, no alternate tools.
+
+
+## 2026-11-29 — PM13 independent native team handoff
+
+The original handoff form closed before its sequential grant writes completed;
+the second client could observe the key yet lack its intended project permission.
+It now retains its confirmation and busy lock until key/grants finish, retains
+errors for retry and reuses the existing modal focus contract. Explicit FURY_HOME
+also needs distinct native instance IDs and keyring service names; isolating only
+the agent/socket or WebView does not isolate two clients on one Windows login.
+The normal installed identity and keyring locations are unchanged.
+
+The actual two-client verifier now passes owner-to-member and member-to-owner
+browser cookie readback, exclusive lock, default CDP denial, explicit export
+grant, permission/session revocation and membership removal/key rotation with
+restored data. Cookies for team environments must be read from the running
+browser session, not through the local inventory after stop. Rust49/frontend/
+native build and real UI keyboard controls pass; temporary server/database and
+clients exit and reclaim. These observations close PM13.1, not SSO/IdP or the
+original enterprise parent. Windows installed data remain preserved.
+
+
+## 2026-11-29 — PM11 Linux zygote config and runtime evidence
+
+Linux renderer initialization resumes after ZygoteMain/fork, not through the
+exec-only Initialize branch. Actual identity measurements proved that receiving
+the shared-memory descriptor did not initialize FuryConfig. The existing0001
+patch now calls one child loader after the zygote installs descriptors and before
+embedder/Blink work; direct-exec children use the same loader. Configured and
+unconfigured controls, both display modes and the original two-hop health/task
+acceptance pass on the rebuilt native158, not on a Windows or stock browser.
+
+Rebuilding the agent did not fix the headless argv assertion: a direct native
+observation showed Chromium rewrites /proc/cmdline to one process-title element.
+Exact switch-token normalization now covers both layouts and still catches
+no-sandbox. Do not weaken the identity, timezone or sandbox verifier to hide a
+runtime/configuration failure. An 8-second Node close mode hung beyond its outer
+12-second bound; the shared existing Python CDP client actually closed the owned
+endpoint. Both restart verifiers now reuse that path; HTTP errors/timeouts remain
+unconfirmed rather than successful teardown. Native Windows regression passes.
+
+The Linux installer also needs runtime resource validation, not just --version:
+a real native test executable reporting158 replaced the fixture's old browser
+without any Chromium resources. The fail-first regression now passes through the
+same installer staging/validation/commit path, preserving old core/release data.
+Runtime-only packaging excludes compiler output and produces one local archive;
+public catalogue/signing, desktop installers, cross-version upgrades and the full
+visual matrix remain independent open acceptance, never inferred from a tarball.
+
+
+## 2026-11-29 — PM11 verified local Linux delivery and cross-version recovery
+
+PM11 now satisfies the existing Ubuntu24.04 x64/WSLg contract: actual native158
+core graphical/headless health/tasks and installer recovery, Debian desktop
+system install, real0.7.2→0.7.3→0.7.2→0.7.3 UI with one encrypted database,
+Secret Service and user marker. Native Tab/Escape, two themes/two viewports and
+invalid-port recovery pass. The same Windows update installs0.7.3, retains all
+11 business table row hashes (1profile/21proxies), and passes installed native
+network controls/contrast/readback. Official origin is not a delivery remote.
+
+The old runtime CSS really used the old primary colour; regeneration fixed the
+source→artifact link. A later2.20:1 observation used the new asset but captured an
+in-flight native colour transition (RGB222,160,144), not the settled button.
+Waiting for actual animation completion yields4.91:1 normal/6.17:1 hover;4.5
+assertions remain. GTK screenshots independently contain the expected rendered
+fill/white text. AT-SPI entry labels include their values and WebKit exposes no
+EditableText interface here; normal native Ctrl+A/key input proves validation,
+not DOM/storage injection. The shipped Windows default UI is again running.
+
+The package command also silently selected a historical cross-platform baseline
+and started an unrelated report compilation. A failing actual-entrypoint test
+confirmed the cause. The existing packager now creates a measurement report only
+with explicit FURY_CAPTURE;10 entrypoint regressions pass, no new reporter/path.
+No historical capture is presented as evidence for a newly packaged binary.
+
+Additional protected cleanup wait: resolved repository-local
+`desktop/dist/assets/` contains114 unreferenced prior `index-*.js/css` files,
+200,244,322 logical bytes.117 total files/203,004,461 bytes were inventoried;
+current index references2 bundles and1 font. The validated native PowerShell
+Remove-Item request was rejected by host policy before execution. Nothing was
+removed, moved or retried through another tool; subsequent builds explicitly
+retain this directory. Release owner: host/operator enabling the original native
+cleanup. Installed app/user data/core cache/0.7.2 rollback installers are distinct.

@@ -16,8 +16,8 @@
 mod agent;
 mod assistants;
 mod commands;
-mod file_picker;
 mod crypto;
+mod file_picker;
 mod session;
 mod settings;
 mod update;
@@ -31,6 +31,13 @@ use commands::AppState;
 use session::Session;
 use settings::Settings;
 
+fn isolated_identifier(config_dir: &std::path::Path) -> String {
+    format!(
+        "dev.fury.desktop.client{}",
+        fury_platform::dirs::short_tag(config_dir)
+    )
+}
+
 fn main() {
     // Windows Known Folders do not follow APPDATA overrides. An explicit
     // FURY_HOME must isolate the shell as well as the agent, including the
@@ -42,9 +49,21 @@ fn main() {
     if let Some(dir) = &isolated_config {
         std::fs::create_dir_all(dir).expect("create the explicit Fury configuration directory");
     }
-    let window_state_file = isolated_config.as_ref()
-        .map(|dir| dir.join(".window-state.json").to_string_lossy().into_owned())
+    let window_state_file = isolated_config
+        .as_ref()
+        .map(|dir| {
+            dir.join(".window-state.json")
+                .to_string_lossy()
+                .into_owned()
+        })
         .unwrap_or_else(|| ".window-state.json".into());
+    let mut context = tauri::generate_context!();
+    if let Some(dir) = &isolated_config {
+        // A fixture and every explicitly isolated FURY_HOME represent distinct
+        // clients even when they use one team server. Keep the shipped ID,
+        // global window mutex and protocol namespace unchanged in normal use.
+        context.config_mut().identifier = isolated_identifier(dir);
+    }
     tauri::Builder::default()
         // Registered first, because plugins run in the order they are added and
         // this one has to decide whether the process should exist at all.
@@ -296,7 +315,7 @@ fn main() {
             commands::delete_project,
             commands::create_project,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running Fury")
         .run(|_app, event| {
             // The agent this shell started outlives it on purpose: open
@@ -319,7 +338,10 @@ fn main() {
                 file_picker::close();
                 let (done, wait) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
-                    if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                    if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                    {
                         rt.block_on(async {
                             let _ = tokio::time::timeout(
                                 Duration::from_millis(1500),
@@ -336,4 +358,20 @@ fn main() {
                 let _ = wait.recv_timeout(Duration::from_millis(1600));
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_installation_roots_get_distinct_native_instance_ids() {
+        let root = std::env::temp_dir().join("fury-instance-id-test");
+        let first = isolated_identifier(&root.join("first"));
+        let second = isolated_identifier(&root.join("second"));
+        assert_ne!(first, second);
+        assert!(first.starts_with("dev.fury.desktop."));
+        assert!(first.split('.').all(|part| part.as_bytes()[0].is_ascii_alphabetic()));
+        assert_eq!(first, isolated_identifier(&root.join("first")));
+    }
 }

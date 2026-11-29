@@ -5,6 +5,11 @@ target_cpu = "x64"
 is_official_build = true
 is_component_build = false
 is_debug = false
+# Chromium enables CFI by default for optimized Linux builds, but CFI requires
+# ThinLTO. ThinLTO's whole-program link exceeds this WSL host's 6 GiB swap and
+# would turn a workable native build into an OOM kill. Keep release optimization
+# and upstream PGO; disable only CFI explicitly instead of violating GN's check.
+is_cfi = false
 symbol_level = 0
 blink_symbol_level = 0
 dcheck_always_on = false
@@ -30,9 +35,10 @@ enable_print_preview = true
 
 enable_widevine = true
 bundle_widevine_cdm = false
-enable_cdm_host_verification = true
-enable_cdm_storage_id = true
-alternate_cdm_storage_id_key = "MIfsWgo4JShIFkSvy5MiOwdhnsGUifeyvcO0xOHPYB3oFG3T"
+# These Chromium CDM attestation/storage features are restricted to macOS/Windows.
+# Keep the build self-hostable: no platform-impossible flags or redistributed CDM.
+enable_cdm_host_verification = false
+enable_cdm_storage_id = false
 
 ozone_platform_x11 = true
 ozone_platform_wayland = true

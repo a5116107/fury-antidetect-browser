@@ -610,7 +610,7 @@ impl Agent {
                 }
 
                 if state.is_none() {
-                    if let Err(e) = self.launch(&id, None, None, None, None, true, false).await {
+                    if let Err(e) = self.launch(&id, None, None, None, None, true, false, false).await {
                         let mut failure = refusal(&id, &e);
                         failure["reason"] = json!("mir.launchFailed");
                         if failure.get("code").is_none() {
@@ -2401,7 +2401,7 @@ impl Agent {
                     }
                     let is_running = self.running.lock().await.contains_key(&id);
                     if !is_running {
-                        if let Err(e) = self.launch(&id, None, None, None, None, true, false).await {
+                        if let Err(e) = self.launch(&id, None, None, None, None, true, false, false).await {
                             refused.push(refusal(&id, &e));
                             continue;
                         }
@@ -2911,7 +2911,7 @@ impl Agent {
                                  CDP enabled"
                             );
                         }
-                        let out = self.launch(&id, None, None, None, None, true, false).await?;
+                        let out = self.launch(&id, None, None, None, None, true, false, false).await?;
                         let ws = out
                             .get("ws_endpoint")
                             .and_then(|v| v.as_str())
@@ -3172,13 +3172,18 @@ impl Agent {
                 // way into the browser nobody is watching.
                 let cdp = params.get("cdp").and_then(|v| v.as_bool()).unwrap_or(false);
                 let background = params.get("background").and_then(|v| v.as_bool()).unwrap_or(false);
+                let headless = match params.get("headless") {
+                    None => false,
+                    Some(serde_json::Value::Bool(value)) => *value,
+                    _ => return Err(Coded { code: "profile.badHeadless", message: "headless must be a boolean".into() }.into()),
+                };
                 let id=str_param(&params,"id")?;
                 let task=params["task_run"].as_str();
                 if let Some(run)=task {
                     let fid=params["task_id"].as_str().unwrap_or("");
                     if !self.farms.lock().await.active(fid,&id,run){return Err(Coded{code:"task.changed",message:"task.changed".into()}.into());}
                 }
-                let result=self.launch(&id,server,lock_token,inline,team,cdp,background).await?;
+                let result=self.launch(&id,server,lock_token,inline,team,cdp,background,headless).await?;
                 if let Some(run)=task {
                     if let Some(r)=self.running.lock().await.get_mut(&id).filter(|r|result["pid"].as_u64()==Some(r.child.id() as u64)){r.task_run=Some(run.into());}
                 }
@@ -3384,6 +3389,7 @@ impl Agent {
         team: Option<TeamKeys>,
         cdp: bool,
         background: bool,
+        headless: bool,
     ) -> anyhow::Result<serde_json::Value> {
         let profile_key = team.as_ref().map(|t| t.profile_key);
         let key_generation = team.as_ref().and_then(|t| t.key_generation);
@@ -3964,7 +3970,7 @@ impl Agent {
             // started without CDP for no visible reason.
             debug_port: wants_cdp.then_some(0),
             background,
-            headless: false,
+            headless,
         })?;
 
         let pid = child.id();
@@ -4491,6 +4497,29 @@ mod tests {
 
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
+    async fn launch_rejects_non_boolean_headless_before_resolving_a_profile() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let home = crate::tmp::TempDir::new("launch-mode");
+        let old_home = std::env::var_os("FURY_HOME");
+        unsafe { std::env::set_var("FURY_HOME", &*home) };
+        let agent = super::Agent::new().await.unwrap();
+        let result = agent.dispatch("profile.launch", serde_json::json!({
+            "id": "missing", "headless": "true"
+        })).await;
+        agent.store.close_for_tests().await;
+        drop(agent);
+        unsafe {
+            match old_home {
+                Some(value) => std::env::set_var("FURY_HOME", value),
+                None => std::env::remove_var("FURY_HOME"),
+            }
+        }
+        let error = format!("{:#}", result.expect_err("headless must be a boolean"));
+        assert!(error.contains("headless must be a boolean"), "{error}");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
     async fn proxy_pool_ipc_round_trips_assignments_and_requires_recovery_confirmation() {
         let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
         let home = std::env::temp_dir().join(format!("fury-proxy-pool-ipc-{}", std::process::id()));
@@ -4632,7 +4661,7 @@ mod tests {
             overrides: Default::default(), start_urls: Vec::new(), last_opened_at: None,
         };
         let profile_id = agent.store.upsert_profile(&profile).await.unwrap();
-        let start = agent.launch(&profile_id, None, None, None, None, false, false).await;
+        let start = agent.launch(&profile_id, None, None, None, None, false, false, false).await;
         assert!(start.is_err(), "a missing browser core must stop this test launch");
         let lease = agent.store.lease_proxy_for_profile(&pool_id, &profile_id).await.unwrap();
         assert!(lease.is_some(), "the failed launch returned before freeing its reservation");
@@ -5005,13 +5034,28 @@ mod double_launch_tests {
     #[allow(clippy::await_holding_lock)]
     async fn a_launch_in_flight_refuses_a_second_one() {
         let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let home = std::env::temp_dir().join(format!("fury-double-launch-{}", std::process::id()));
-        std::fs::remove_dir_all(&home).ok();
+        let home = crate::tmp::TempDir::new("double-launch");
+        let previous_home = std::env::var_os("FURY_HOME");
+        let previous_core = std::env::var_os("FURY_CORE");
+        #[cfg(target_os = "linux")]
+        let core = {
+            use std::os::unix::fs::PermissionsExt;
+            let core = home.join("chrome");
+            std::fs::write(&core, format!(
+                "#!/bin/sh\nprintf 'Fury {}\\n'\n", crate::CHROME_FULL_VERSION
+            )).unwrap();
+            std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o700)).unwrap();
+            core
+        };
+        #[cfg(not(target_os = "linux"))]
+        let core = std::env::current_exe().unwrap();
         // SAFETY: the mutex above is what makes this single-threaded.
         unsafe {
-            std::env::set_var("FURY_HOME", &home);
-            // Exists and is never run: the launch is stopped long before.
-            std::env::set_var("FURY_CORE", std::env::current_exe().unwrap());
+            std::env::set_var("FURY_HOME", &*home);
+            // Linux verifies the version before checking the proxy. The
+            // test runner itself has no Chromium version, so use a bounded
+            // version fixture; the actual browser launch is never reached.
+            std::env::set_var("FURY_CORE", core);
         }
         let agent = super::Agent::new().await.expect("an agent in a scratch home");
 
@@ -5036,7 +5080,7 @@ mod double_launch_tests {
             "timezone": null, "languages": null, "start_urls": [], "last_opened_at": null
         }))
         .unwrap();
-        let launch = || agent.launch("p-double", None, None, Some(profile.clone()), None, false, false);
+        let launch = || agent.launch("p-double", None, None, Some(profile.clone()), None, false, false, false);
 
         // Boxed, so that dropping it below drops the launch and not a pin.
         let mut first = Box::pin(launch());
@@ -5062,8 +5106,13 @@ mod double_launch_tests {
         );
 
         hold.abort();
+        agent.store.close_for_tests().await;
         // SAFETY: as above.
-        unsafe { std::env::remove_var("FURY_CORE") };
-        std::fs::remove_dir_all(&home).ok();
+        for (name, previous) in [("FURY_HOME", previous_home), ("FURY_CORE", previous_core)] {
+            match previous {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
     }
 }

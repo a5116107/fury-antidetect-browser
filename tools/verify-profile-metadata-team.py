@@ -29,53 +29,74 @@ def cmd(*args):
 def free_port():
     with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
 
+@contextlib.contextmanager
+def native_client(args, home, front, helpers):
+    """Each client has its own agent, vault, pipe and WebView data; cores are reused."""
+    home.mkdir()
+    agent=helpers['Agent'](args.agent.resolve(),args.core.resolve(),home)
+    app=None;log=None;completed=False
+    try:
+        agent.start()
+        agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='front-user',password='front-pass',clear_auth=False))
+        port=free_port()
+        env={**agent.env,'FURY_AGENT':str(args.agent.resolve()),
+            'WEBVIEW2_USER_DATA_FOLDER':str(home/'webview'),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':f'--remote-debugging-port={port}'}
+        log=(home/'desktop.log').open('wb')
+        app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}));end=time.monotonic()+25
+        while True:
+            assert app.poll() is None,'Native team desktop remains running'
+            try:
+                with opener.open(f'http://127.0.0.1:{port}/json/version',timeout=1):break
+            except OSError:assert time.monotonic()<end,'Native team WebView readiness';time.sleep(.2)
+        yield f'http://127.0.0.1:{port}', agent
+        assert (home/'desktop'/'settings.json').exists(),'Explicit FURY_HOME owns native settings too'
+        completed=True
+    except BaseException:
+        if log:log.flush()
+        for name in ('desktop.log','runtime.log'):
+            source=home/name
+            if source.exists():
+                Path('dist-win',f'team-handoff-{home.name}-{name}').write_bytes(source.read_bytes())
+        raise
+    finally:
+        if app and app.poll() is None:
+            subprocess.run([shutil.which('pwsh') or 'powershell','-NoProfile','-Command',f'(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=8)
+            try:app.wait(timeout=10)
+            except subprocess.TimeoutExpired:app.terminate();app.wait(timeout=5)
+        agent.stop()
+        if log:log.close()
+        if completed:assert (home/'desktop'/'.window-state.json').exists(),'Window-state output stays in explicit home'
+
 def native_health(args, root, base):
-    """Use real native sealing/launch and the browser's real two-hop transport."""
+    """Real team transport, optionally including a second isolated native client."""
     helpers=runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
     health=runpy.run_path(str(Path(__file__).with_name('verify-health.py')))
     sources=runpy.run_path(str(Path(__file__).with_name('verify-proxy-source.py')))
-    home=root/'native';home.mkdir()
-    native_settings_digest=helpers['desktop_config_digest']
-    before=native_settings_digest()
-    agent=helpers['Agent'](args.agent.resolve(),args.core.resolve(),home)
-    app=None;log=None
-    with contextlib.ExitStack() as stack:
-        origin=stack.enter_context(helpers['serve'](helpers['Server'](('127.0.0.1',0),health['Origin'])))
-        exit=stack.enter_context(helpers['serve'](helpers['proxy']('exit-user','exit-pass',health['Routes'](origin.server_address))))
-        exit_name=f'exit.invalid:{exit.server_address[1]}'
-        supplier=stack.enter_context(helpers['serve'](sources['supplier']([f'http://exit-user:exit-pass@{exit_name}'])))
-        front=stack.enter_context(helpers['serve'](helpers['proxy']('front-user','front-pass',{
-            exit_name:exit.server_address,'global.rrp.bestgo.work:8089':supplier.server_address})))
-        try:
-            agent.start()
-            agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='front-user',password='front-pass',clear_auth=False))
-            port=free_port()
-            env={**agent.env,'FURY_AGENT':str(args.agent.resolve()),
-                'WEBVIEW2_USER_DATA_FOLDER':str(home/'webview'),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':f'--remote-debugging-port={port}'}
-            log=(home/'desktop.log').open('wb')
-            app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
-            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}));end=time.monotonic()+25
-            while True:
-                assert app.poll() is None,'Native team desktop remains running'
-                try:
-                    with opener.open(f'http://127.0.0.1:{port}/json/version',timeout=1):break
-                except OSError:assert time.monotonic()<end,'Native team WebView readiness';time.sleep(.2)
-            subprocess.run(['node',str(Path(__file__).with_name('verify-health.mjs')),f'http://127.0.0.1:{port}','--team-tasks' if args.tasks else '--team',base],check=True,timeout=130)
+    before=helpers['desktop_config_digest']()
+    try:
+        with contextlib.ExitStack() as stack:
+            origin=stack.enter_context(helpers['serve'](helpers['Server'](('127.0.0.1',0),health['Origin'])))
+            exit=stack.enter_context(helpers['serve'](helpers['proxy']('exit-user','exit-pass',health['Routes'](origin.server_address))))
+            exit_name=f'exit.invalid:{exit.server_address[1]}'
+            supplier=stack.enter_context(helpers['serve'](sources['supplier']([f'http://exit-user:exit-pass@{exit_name}'])))
+            front=stack.enter_context(helpers['serve'](helpers['proxy']('front-user','front-pass',{
+                exit_name:exit.server_address,'global.rrp.bestgo.work:8089':supplier.server_address})))
+            owner,agent=stack.enter_context(native_client(args,root/'native',front,helpers))
+            clients=[agent];extra=[]
+            if args.handoff:
+                member,member_agent=stack.enter_context(native_client(args,root/'member',front,helpers))
+                extra=[member];clients.append(member_agent)
+            mode='--team-handoff' if args.handoff else '--team-tasks' if args.tasks else '--team'
+            subprocess.run(['node',str(Path(__file__).with_name('verify-health.mjs')),owner,mode,base,*extra],check=True,timeout=300 if args.handoff else 130)
             assert supplier.calls==['text'],'Exactly one explicitly requested extraction'
             assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'}
             assert 'check.invalid:80' in exit.targets,'Browser health uses the same pinned exit'
-            assert not agent.call('proxies.list'),'Sealed team import never writes the local inventory'
-            assert (home/'desktop'/'settings.json').exists(),'Explicit FURY_HOME owns native settings too'
-        finally:
-            if app and app.poll() is None:
-                subprocess.run([shutil.which('pwsh') or 'powershell','-NoProfile','-Command',f'(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=8)
-                try:app.wait(timeout=10)
-                except subprocess.TimeoutExpired:app.terminate();app.wait(timeout=5)
-            agent.stop()
-            if log:log.close()
-            assert native_settings_digest()==before,'Native fixture changed the real desktop configuration'
-            assert (home/'desktop'/'.window-state.json').exists(),'Window-state output is isolated under the same explicit home'
-    print('HEALTH_TEAM_TRANSPORT: PASS (native sealing/import, team binding/lock/launch, real two-hop browser health and encrypted bundle push; local inventory and real native preferences unchanged; explicit home owns both config files)')
+            for client in clients:
+                assert not client.call('proxies.list'),'Team credentials never write a local inventory'
+    finally:
+        assert helpers['desktop_config_digest']()==before,'Native fixture changed real desktop configuration'
+    print('HEALTH_TEAM_TRANSPORT: PASS (native sealing/import, binding/lock/launch, two-hop browser health and encrypted bundle; isolated vaults/configs and original desktop preferences preserved)')
 
 def run(args):
     helper=runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
@@ -206,7 +227,9 @@ def run(args):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--server',type=Path,required=True)
-    p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path);p.add_argument('--tasks',action='store_true')
+    p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path)
+    modes=p.add_mutually_exclusive_group();modes.add_argument('--tasks',action='store_true');modes.add_argument('--handoff',action='store_true')
     args=p.parse_args()
     if args.desktop and not (args.agent and args.core):p.error('--desktop requires --agent and --core')
+    if (args.tasks or args.handoff) and not args.desktop:p.error('--tasks/--handoff requires --desktop')
     run(args)

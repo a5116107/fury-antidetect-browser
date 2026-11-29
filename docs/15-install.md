@@ -257,13 +257,72 @@ overseas-source requirement still needs that provider's endpoint and credentials
 
 ## Linux
 
-Not a target. This is a decision rather than a gap, and it is worth stating
-plainly because an earlier version of this page promised a Linux release.
+The maintained source now includes a native `linux-x64` Chromium build, agent,
+GTK/WebKit desktop and a runtime-only core packager. The current acceptance
+environment is **Ubuntu 24.04 x86_64 under WSLg**; this is not a claim of support
+for every Linux distribution. The public Windows/macOS release assets are not
+Linux browser packages. The local **0.7.3 Debian desktop installer** is verified
+with the native 158 core, graphical/headless browser checks, dark/light desktop
+matrix and actual 0.7.2 → 0.7.3 upgrade/rollback. These are local delivery results,
+not a published or signed automatic-update channel; see
+[PM11](project/PRODUCT_MATURITY.md#25-pm11-linux平台实施与验收边界).
 
-The Rust still compiles on Linux — CI runs there and contributors can run the
-test suite — but there is no packaged release, no build configuration for the
-core, and no plan for one. Two platforms that get tested are worth more than
-three where one is a guess.
+Runtime dependencies on Ubuntu include GTK3, WebKit2GTK 4.1, NSS/NSPR, ALSA,
+Liberation/Noto fonts and a working Secret Service (for example GNOME Keyring).
+Run as the normal desktop user, with the session D-Bus and a graphical display.
+Keep Chromium's sandbox enabled; a root launch or `--no-sandbox` is not the
+supported desktop path.
+
+After the [Chromium source/build prerequisites](03-chromium-fork.md), the native
+core is built and packaged in place:
+
+```bash
+bash core/build/build.sh linux-x64
+bash tools/release/package.sh --core core/src/out/linux-x64.noindex \
+  --version 0.7.2 --out dist/linux
+(cd dist/linux && shasum -a 256 -c SHA256SUMS)
+```
+
+Only runtime files are included; the Chromium `obj`, `gen` and download caches
+stay in the build tree. The local archive is
+`dist/linux/fury-core-0.7.2-linux-x64.tar.xz`. It is not an automatically published
+or signed update.
+
+Build the embedded desktop and agent from the same checkout, then package and
+install the desktop. If `CARGO_TARGET_DIR` is configured, use its `release/`
+directory instead of `target/release/` in the packaging command:
+
+```bash
+npm --prefix desktop run build
+cargo build --locked --release -p fury-agent -p fury-desktop \
+  --features tauri/custom-protocol
+bash tools/release/package.sh --shell target/release/fury-desktop \
+  --version 0.7.3 --out dist/linux
+sudo apt install ./dist/linux/fury-0.7.3-linux-x64.deb
+/usr/lib/fury/fury-agent install-core \
+  "$PWD/dist/linux/fury-core-0.7.2-linux-x64.tar.xz"
+/usr/lib/fury/fury-desktop
+```
+
+The desktop appears in the application launcher. It starts its adjacent agent
+without `FURY_AGENT`, a development web server or a browser-path override. The
+desktop 0.7.3 package and core 0.7.2 archive have independent versions: the core
+archive still contains the verified Chromium **158.0.8127.89**. Packaging does not
+attach a historical fingerprint capture; set `FURY_CAPTURE` explicitly only when
+that capture describes the packaged binary/platform.
+
+The default agent data root is `${XDG_DATA_HOME:-$HOME/.local/share}/fury`.
+An explicit `FURY_HOME` isolates the agent, desktop configuration, browser data
+and keyring identity. Preserve that directory and the OS keyring across updates.
+Native runtime checks are available through `python3 tools/verify-linux.py
+--agent <native-agent> --core <native-chrome>`; add `--install-archive <archive>`
+for replacement, invalid-package and retained-browser rollback checks.
+Add `--desktop /usr/lib/fury/fury-desktop --previous-desktop-package
+dist/linux/previous/fury-0.7.2-linux-x64.deb` for isolated native desktop upgrade,
+rollback and re-upgrade against the same encrypted settings/keyring. Keep the
+previous installer until recovery is verified; reinstall it to roll back the
+application without deleting the data or keyring. Linux acceptance covers Ubuntu
+24.04/WSLg only, not every distribution or an automatic signed update.
 
 ## Where things are kept
 

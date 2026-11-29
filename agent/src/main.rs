@@ -835,7 +835,10 @@ fn core_leaves() -> &'static [&'static str] {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        &["fury-core", "chrome"]
+        // The runtime archive wraps chrome in Fury/. Bare names still cover
+        // build outputs and existing manual installs. Installation and normal
+        // startup must discover the same tree without a FURY_CORE override.
+        &["Fury/chrome", "Fury/fury-core", "fury-core", "chrome"]
     }
 }
 
@@ -969,6 +972,31 @@ mod tests {
         unsafe { std::env::set_var("FURY_CORE", &real) };
         assert_eq!(super::core_lookup_problem(), None);
         unsafe { std::env::remove_var("FURY_CORE") };
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_default_lookup_accepts_the_packaged_and_flat_core_layouts() {
+        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let root = crate::tmp::TempDir::new("linux-core-layout");
+        for (index, relative) in ["Fury/chrome", "fury-core", "chrome"].iter().enumerate() {
+            let home = root.join(index.to_string());
+            let core = home.join("core.bundle").join(relative);
+            std::fs::create_dir_all(core.parent().unwrap()).unwrap();
+            std::fs::write(&core, b"resolver fixture, never executed").unwrap();
+            let previous_home = std::env::var_os("FURY_HOME");
+            let previous_core = std::env::var_os("FURY_CORE");
+            std::env::set_var("FURY_HOME", &home);
+            std::env::remove_var("FURY_CORE");
+            let found = super::core_binary();
+            for (name, previous) in [("FURY_HOME", previous_home), ("FURY_CORE", previous_core)] {
+                match previous {
+                    Some(value) => std::env::set_var(name, value),
+                    None => std::env::remove_var(name),
+                }
+            }
+            assert_eq!(found, Some(core), "The default lookup must find {relative} without FURY_CORE");
+        }
     }
 
     #[test]

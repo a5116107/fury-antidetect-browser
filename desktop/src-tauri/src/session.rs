@@ -34,6 +34,23 @@ fn org_key_account(server_url: &str) -> String {
     format!("ork:{server_url}")
 }
 
+fn keyring_service_for_home(home: Option<&std::path::Path>) -> String {
+    home.map(fury_platform::dirs::short_tag)
+        .map(|tag| format!("{SERVICE}.{tag}"))
+        .unwrap_or_else(|| SERVICE.to_string())
+}
+
+fn keyring_service() -> String {
+    std::env::var_os("FURY_HOME")
+        .filter(|home| !home.is_empty())
+        .map(std::path::PathBuf::from)
+        .as_deref()
+        .map_or_else(
+            || keyring_service_for_home(None),
+            |home| keyring_service_for_home(Some(home)),
+        )
+}
+
 /// Holds the token for the current process and mirrors it into the keychain.
 pub struct Session {
     /// Keyed by server URL, so pointing the app at a second server does not
@@ -181,7 +198,7 @@ impl Session {
         }
         use base64::Engine;
         let encoded = base64::engine::general_purpose::STANDARD.encode(key);
-        if let Ok(e) = keyring::Entry::new(SERVICE, &org_key_account(&account)) {
+        if let Ok(e) = keyring::Entry::new(&keyring_service(), &org_key_account(&account)) {
             if let Err(err) = e.set_password(&encoded) {
                 eprintln!("session: could not remember the organisation key: {err}");
             }
@@ -200,7 +217,7 @@ impl Session {
         }
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let found = keyring::Entry::new(SERVICE, &org_key_account(&account))
+            let found = keyring::Entry::new(&keyring_service(), &org_key_account(&account))
                 .ok()
                 .and_then(|e| e.get_password().ok());
             let _ = tx.send(found);
@@ -216,7 +233,7 @@ impl Session {
 
     pub fn forget_org_key(&self) {
         let account = self.account.lock().unwrap().clone();
-        if let Ok(e) = keyring::Entry::new(SERVICE, &org_key_account(&account)) {
+        if let Ok(e) = keyring::Entry::new(&keyring_service(), &org_key_account(&account)) {
             match e.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => {}
                 Err(err) => eprintln!("session: could not forget the organisation key: {err}"),
@@ -247,7 +264,7 @@ fn entry(account: &str) -> Option<keyring::Entry> {
     if account.is_empty() {
         return None;
     }
-    keyring::Entry::new(SERVICE, account)
+    keyring::Entry::new(&keyring_service(), account)
         .inspect_err(|e| eprintln!("session: no credential store available: {e}"))
         .ok()
 }
@@ -280,5 +297,15 @@ mod tests {
         s.store("token-value");
         s.clear();
         assert!(!s.is_signed_in());
+    }
+
+    #[test]
+    fn fixture_homes_isolate_sessions_without_moving_the_installed_credential() {
+        let root = std::env::temp_dir().join("fury-session-identity-test");
+        let first = keyring_service_for_home(Some(&root.join("first")));
+        let second = keyring_service_for_home(Some(&root.join("second")));
+        assert_ne!(first, second);
+        assert_eq!(keyring_service_for_home(None), SERVICE);
+        assert_eq!(first, keyring_service_for_home(Some(&root.join("first"))));
     }
 }

@@ -35,10 +35,9 @@
 //! Windows Credential Manager, so there is nothing to write and nothing to
 //! check — see `agent/src/vault.rs`.
 //!
-//! Linux is not a target. Nothing in this crate is macOS-specific — the Unix
-//! side is plain POSIX and would work — but the project builds for macOS and
-//! Windows and says so, and a third platform nobody tests is a claim rather
-//! than a port.
+//! The Linux port uses the POSIX implementation. Native Ubuntu/WSLg verification
+//! lives in `tools/verify-linux.py`; source checks, browser runtime checks and
+//! packaged desktop delivery remain separate acceptance boundaries.
 
 pub mod carrier;
 pub mod dirs;

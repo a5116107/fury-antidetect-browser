@@ -47,9 +47,9 @@
 //!
 //! The core side is patch 0001 for the config and 0110 for the OS-crypt key.
 //! Each reads `--<stem>-fd` on Unix and `--<stem>-file-handle` on Windows. The
-//! Windows branch of each is written and applies; neither has been run, because
-//! there is no Windows core yet. See `switch` for the name collision that
-//! reading those patches turned up.
+//! native Windows carrier is exercised against the installed Chromium core;
+//! Linux runtime verification uses the POSIX descriptor path. See `switch` for
+//! the file-handle/shared-memory name collision these paths must avoid.
 
 use std::io;
 

@@ -17,6 +17,7 @@ import subprocess
 import time
 import urllib.request
 import urllib.parse
+import urllib.error
 
 helpers = runpy.run_path(str(Path(__file__).with_name("verify-front-proxy.py")))
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -71,6 +72,48 @@ def pages(ws):
     with opener.open("http://"+urllib.parse.urlsplit(ws).netloc+"/json/list",timeout=3) as answer:
         return {page["id"]:page["url"] for page in json.load(answer) if page["type"]=="page"}
 
+def has_browser_switch(command, switch):
+    # Chromium rewrites Linux argv into one process-title string. Accept that
+    # layout as well as NUL-separated argv, but still match the entire switch.
+    return switch in command.replace(b'\0', b' ').split()
+
+def close_browser(ws):
+    """Close an owned browser over CDP; confirm its endpoint actually exits."""
+    def endpoint_closed():
+        try:
+            pages(ws)
+        except urllib.error.HTTPError:
+            return False
+        except urllib.error.URLError as error:
+            return isinstance(error.reason, ConnectionRefusedError)
+        except ConnectionRefusedError:
+            return True
+        except OSError:
+            return False
+        return False
+
+    if endpoint_closed():
+        return
+    cdp = runpy.run_path(str(Path(__file__).resolve().parent.parent / 'core/verify/cdp.py'))
+    control = None
+    failure = None
+    try:
+        control = cdp['WS'](ws, timeout=3)
+        control.call('Browser.close')
+    except (OSError, RuntimeError) as error:
+        # Browser.close may close the connection before returning its response.
+        # Only the vanished endpoint below establishes successful teardown.
+        failure = error
+    finally:
+        if control:
+            control.close()
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if endpoint_closed():
+            return
+        time.sleep(.1)
+    raise AssertionError('The task-owned browser endpoint remained open after Browser.close') from failure
+
 def await_report(agent, profile, timeout=42):
     end = time.monotonic()+timeout
     while time.monotonic()<end:
@@ -98,13 +141,22 @@ def run(args):
         agent.env["FURY_IP_CHECK"]="http://check.invalid/ip?access=CHECKER_SECRET"
         try:
             agent.start()
+            if os.name == 'posix':
+                probe = subprocess.run([str(args.core.resolve()), '--version'], env=agent.env,
+                    stdin=subprocess.DEVNULL, capture_output=True, timeout=4)
+                assert probe.returncode == 0, probe.stderr.decode(errors='replace')
+                print('NATIVE_CORE_VERSION:', probe.stdout.decode(errors='replace').strip(), flush=True)
             agent.call("network.front_proxy.set",dict(enabled=True,kind="http",host="127.0.0.1",port=front.server_address[1],username="front-user",password="front-pass",clear_auth=False))
             proxy=agent.call("proxies.upsert",dict(id="",name="Health exit",kind="http",host="exit.invalid",port=exit.server_address[1],username="exit-user",password="exit-pass",checker_url="http://check.invalid/ip?access=CHECKER_SECRET"))["id"]
             persona=next(p for p in agent.call("personas.list") if p["os"].startswith("Windows "))
             profile=agent.call("profiles.upsert",dict(id="",project_id=None,name="Health fixture",notes="",tags=[],status="",persona_id=persona["id"],fp_seed=17,proxy_id=proxy,timezone="Etc/UTC",languages=["en-US","en"],overrides={},start_urls=["http://check.invalid/business"],allow_no_proxy=False,last_opened_at=None))["id"]
             agent.call("profile.health.run",{"id":profile},error=True,code="hc.notOpen")
-            launched=agent.call("profile.launch",{"id":profile,"cdp":True,"background":True})
+            launched=agent.call("profile.launch",{"id":profile,"cdp":True,"background":True,"headless":getattr(args,"headless",False)})
             ws=launched["ws_endpoint"]
+            if os.sys.platform.startswith('linux'):
+                command=(Path('/proc')/str(launched['pid'])/'cmdline').read_bytes()
+                assert has_browser_switch(command,b'--headless=new')==getattr(args,"headless",False),'The actual native browser matches the requested display mode'
+                assert not has_browser_switch(command,b'--no-sandbox'),'Native acceptance keeps the Chromium sandbox enabled'
             agent.call("page.navigate",{"id":profile,"url":"http://check.invalid/business"})
             before=pages(ws)
             start(agent,profile)
@@ -112,12 +164,14 @@ def run(args):
             assert report["state"]=="complete",report
             assert item(report,"exit")["verdict"]=="pass",report
             assert item(report,"identity")["verdict"]=="pass",report
+            assert item(report,"contexts")["verdict"]=="pass",report
+            assert item(report,"location")["verdict"]=="pass",report
             assert all(item(report,key)["verdict"]=="unknown" for key in ("dns","webrtc","ipv6"))
             assert before==pages(ws),"Only the diagnostic tab is reclaimed; business tabs remain unchanged"
             serialized=json.dumps(report)
             assert "CHECKER_SECRET" not in serialized and "NEVER_RETAIN_PROVIDER_BODY" not in serialized
             assert not any("dns.invalid" in target or "v6.invalid" in target for target in exit.targets)
-            print("HEALTH_BROWSER_DEFAULT: PASS (actual browser exit; no extra endpoint; business tabs unchanged; owned tab reclaimed; report redacted)",flush=True)
+            print("HEALTH_BROWSER_DEFAULT: PASS (actual browser identity/contexts/timezone/exit; no extra endpoint; business tabs unchanged; owned tab reclaimed; report redacted)",flush=True)
             config=dict(dns_url="http://{nonce}.dns.invalid/dns",dns_expected=["192.0.2.53"],ipv6_url="http://v6.invalid/ip",ipv6_expected=["2001:db8::1"],stun_urls=[],allow_http=True)
             config=agent.call("profile.health.settings.save",config)
             start(agent,profile);report=await_report(agent,profile)
@@ -151,16 +205,7 @@ def run(args):
             print("HEALTH_CANCEL: PASS (same-profile exclusion, cancellation, diagnostic cleanup, browser and business tab preserved; 429 stays unknown)",flush=True)
             pending=start(agent,profile)
             agent.process.terminate();agent.process.wait(timeout=8);agent.log.close();agent.log=None
-            # Windows may already close the task-owned child when the agent
-            # dies. Teardown is idempotent, not a second required connection.
-            try: pages(ws)
-            except OSError: pass
-            else:
-                closed=subprocess.run(["node",str(Path(__file__).with_suffix(".mjs")),"--close-browser",ws],capture_output=True,timeout=12)
-                if closed.returncode:
-                    try: pages(ws)
-                    except OSError: pass
-                    else: raise AssertionError("The task-owned browser did not close")
+            close_browser(ws)
             agent.start()
             history=agent.call("profile.health.history",{"id":profile})
             assert next(r for r in history if r["id"]==pending["id"])["state"]=="interrupted"
@@ -185,6 +230,11 @@ def run(args):
                         assert time.monotonic()<deadline,"Native WebView readiness";time.sleep(.2)
                 subprocess.run(["node",str(Path(__file__).with_suffix(".mjs")),f"http://127.0.0.1:{port}"],check=True,timeout=180)
                 agent.call("profile.stop",{"id":profile})
+        except BaseException:
+            if agent.log: agent.log.flush()
+            if (home/'runtime.log').exists():
+                (Path(__file__).resolve().parent.parent/'dist-win/health-runtime-failed.log').write_bytes((home/'runtime.log').read_bytes()[-65536:])
+            raise
         finally:
             Origin.ip_status=200
             if app and app.poll() is None:
@@ -204,4 +254,6 @@ def run(args):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--agent",type=Path,required=True);parser.add_argument("--core",type=Path,required=True);parser.add_argument("--desktop",type=Path)
+    parser.add_argument("--headless",action="store_true",help="Exercise the actual windowless browser path")
+    if os.name != "nt" and "--desktop" in os.sys.argv:parser.error("The native desktop UI option uses WebView2; use verify-linux.py for GTK")
     run(parser.parse_args())

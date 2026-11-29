@@ -51,8 +51,9 @@ def run(args):
                 for _ in range(2):
                     result=subprocess.run([str(args.agent.resolve()),'install-core',str(args.install_archive.resolve())],env=install_env,capture_output=True,timeout=240)
                     assert result.returncode==0,'Actual archive installation succeeds'
-                cores=list((home/'core.bundle').rglob('chrome.exe'))
-                previous=list((home/'core.previous').rglob('chrome.exe'))
+                leaf='chrome.exe' if os.name=='nt' else 'chrome'
+                cores=list((home/'core.bundle').rglob(leaf))
+                previous=list((home/'core.previous').rglob(leaf))
                 assert len(cores)==len(previous)==1,'One installed browser and one retained predecessor'
                 def digest(path):
                     with path.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
@@ -60,19 +61,20 @@ def run(args):
                 assert digest(cores[0])==digest(previous[0])==expected,'Actual installed and rollback executables match the existing core'
                 release=(home/'core.release').read_bytes()
                 bad=home/'wrong-browser';(bad/'Fury').mkdir(parents=True)
-                shutil.copyfile(Path(os.environ['SystemRoot'])/'System32/notepad.exe',bad/'Fury/chrome.exe')
+                wrong_browser=Path(os.environ['SystemRoot'])/'System32/notepad.exe' if os.name=='nt' else Path('/usr/bin/true')
+                shutil.copy2(wrong_browser,bad/'Fury'/leaf)
                 result=subprocess.run([str(args.agent.resolve()),'install-core',str(bad)],env=install_env,capture_output=True,timeout=30)
-                assert result.returncode!=0 and b'requires Chromium' in result.stderr,'Wrong-major real PE fails before commit'
+                assert result.returncode!=0 and b'requires Chromium' in result.stderr,'Wrong-version native executable fails before commit'
                 assert digest(cores[0])==digest(previous[0])==expected
                 assert (home/'core.release').read_bytes()==release
                 assert not (home/'core.incoming').exists() and not (home/'core.decode').exists(),'Failed installation scratch is reclaimed'
-                shutil.copyfile(cores[0],bad/'Fury/chrome.exe')
+                shutil.copy2(cores[0],bad/'Fury'/leaf)
                 result=subprocess.run([str(args.agent.resolve()),'install-core',str(bad)],env=install_env,capture_output=True,timeout=30)
-                assert result.returncode!=0 and b'archive is incomplete' in result.stderr,'Correct version with missing DLL/resources is rejected before commit'
+                assert result.returncode!=0 and b'archive is incomplete' in result.stderr,'Correct version with missing runtime resources is rejected before commit'
                 assert digest(cores[0])==digest(previous[0])==expected and (home/'core.release').read_bytes()==release
                 assert not (home/'core.incoming').exists(),'Incomplete browser staging is reclaimed'
-                agent.env['FURY_CORE']=str(cores[0])
-                print('CORE_INSTALL_RUNTIME: PASS (two actual archive installs; installed and retained predecessor hashes; wrong-major PE and incomplete matching-version browser rejected; original path/release preserved; failed staging and decoder work reclaimed)',flush=True)
+                agent.env.pop('FURY_CORE',None)
+                print('CORE_INSTALL_RUNTIME: PASS (two actual archive installs; installed and retained predecessor hashes; wrong-version native executable and incomplete matching-version browser rejected; original path/release preserved; failed staging and decoder work reclaimed)',flush=True)
             agent.start()
             agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='front-user',password='front-pass',clear_auth=False))
             proxy=agent.call('proxies.upsert',dict(id='',name='Task exit',kind='http',host='exit.invalid',port=exit.server_address[1],username='exit-user',password='exit-pass',checker_url='http://check.invalid/ip'))['id']
@@ -111,16 +113,7 @@ def run(args):
                 portfile=home/'profiles'/profiles[0]/'DevToolsActivePort'
                 port,path=portfile.read_text().splitlines()[:2];ws=f'ws://127.0.0.1:{port}{path}'
                 agent.process.terminate();agent.process.wait(timeout=8);agent.log.close();agent.log=None
-                # Windows may already have closed its owned child when the agent
-                # died; an absent CDP endpoint is successful cleanup, not a failure.
-                try:health['pages'](ws)
-                except OSError:pass
-                else:
-                    closed=subprocess.run(['node',str(Path(__file__).with_name('verify-health.mjs')),'--close-browser',ws],timeout=12,capture_output=True)
-                    if closed.returncode:
-                        try:health['pages'](ws)
-                        except OSError:pass
-                        else:raise AssertionError('Interrupted task browser did not exit')
+                health['close_browser'](ws)
                 agent.start();value=task(interrupted)
                 assert value['paused'] and value['review_required'] and value['history'][-1]['state']=='interrupted'
                 run=value['history'][-1]['id'];time.sleep(1.2);assert len(task(interrupted)['history'])==1
@@ -163,8 +156,33 @@ def run(args):
                 subprocess.run(['pwsh','-NoProfile','-Command',f'(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=8)
                 app.wait(timeout=12);assert helpers['desktop_config_digest']()==before
             if args.install_archive:
+                agent.call('profile.launch',dict(id=profiles[0],cdp=True,background=True))
+                agent.call('profile.cookies.import',dict(id=profiles[0],cookies=[dict(
+                    name='linux-install-retained',value='OWNED_BROWSER_STATE',domain='check.invalid',
+                    path='/',expires=int(time.time())+3600)]))
+                agent.call('profile.stop',dict(id=profiles[0]))
+                marker=home/'profiles'/profiles[0]/'install-data-marker.txt'
+                marker.write_bytes(b'PRE_UPDATE_PROFILE_DATA')
+                saved_profile=next(row for row in agent.call('profiles.list') if row['id']==profiles[0])
+                agent.stop()
+                result=subprocess.run([str(args.agent.resolve()),'install-core',str(args.install_archive.resolve())],env=install_env,capture_output=True,timeout=240)
+                assert result.returncode==0,'Reinstall after real browser use succeeds'
+                assert marker.read_bytes()==b'PRE_UPDATE_PROFILE_DATA'
+                agent.start()
+                restored_profile=next(row for row in agent.call('profiles.list') if row['id']==profiles[0])
+                for field in ('name','persona_id','fp_seed','timezone','languages','overrides','proxy_id'):
+                    assert restored_profile[field]==saved_profile[field],f'Update preserves saved {field}'
+                for _ in range(2):
+                    agent.call('profile.launch',dict(id=profiles[0],cdp=True,background=True))
+                    cookies=agent.call('profile.cookies.export',dict(id=profiles[0]))['cookies']
+                    assert any(cookie['name']=='linux-install-retained' and cookie['value']=='OWNED_BROWSER_STATE' for cookie in cookies),'The actual reopened browser decrypts its retained cookie'
+                    agent.call('profile.stop',dict(id=profiles[0]))
+                assert marker.read_bytes()==b'PRE_UPDATE_PROFILE_DATA'
+                print('CORE_UPDATE_DATA_RUNTIME: PASS (default installed-core discovery with no path override; real cookie import; reinstall after use; saved profile/route/marker preserved; twice reopened browser decrypts its cookie)',flush=True)
                 agent.stop();agent.env['FURY_CORE']=str(previous[0]);agent.start()
                 agent.call('profile.launch',dict(id=profiles[0],cdp=True,background=True))
+                cookies=agent.call('profile.cookies.export',dict(id=profiles[0]))['cookies']
+                assert any(cookie['name']=='linux-install-retained' and cookie['value']=='OWNED_BROWSER_STATE' for cookie in cookies),'The retained predecessor decrypts the original cookie'
                 agent.call('profile.health.run',dict(id=profiles[0]))
                 def rollback_health():
                     report=agent.call('profile.health.status',dict(id=profiles[0])).get('report')
@@ -173,7 +191,8 @@ def run(args):
                 assert report['state']=='complete' and next(c for c in report['checks'] if c['key']=='exit')['verdict']=='pass'
                 agent.call('profile.stop',dict(id=profiles[0]))
                 assert not agent.call('status')['running']
-                print('CORE_ROLLBACK_RUNTIME: PASS (retained predecessor actually launches the same saved profile, completes real two-hop health and releases its browser)',flush=True)
+                assert marker.read_bytes()==b'PRE_UPDATE_PROFILE_DATA'
+                print('CORE_ROLLBACK_RUNTIME: PASS (retained predecessor actually launches the same saved profile, decrypts its cookie, completes real two-hop health, preserves profile data and releases its browser)',flush=True)
         finally:
             if app and app.poll() is None:app.terminate();app.wait(timeout=8)
             if agent.process and agent.process.poll() is None:

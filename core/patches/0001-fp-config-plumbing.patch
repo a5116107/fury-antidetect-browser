@@ -772,7 +772,35 @@ index ea24446519..58d253df70 100644
  #include "ui/base/l10n/l10n_util_win.h"
  #include "ui/display/win/dpi.h"
  #elif BUILDFLAG(IS_MAC)
-@@ -920,6 +925,12 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
+@@ -588,6 +593,15 @@
+ struct MainFunction {
+   const char* name;
+   int (*function)(MainFunctionParams);
+ };
+
++void MaybeInitializeFuryConfigInChild(const base::CommandLine& command_line) {
++  if (command_line.HasSwitch(fury::switches::kFingerprintHandle)) {
++    if (!fury::FuryConfig::InitializeInChild(command_line.GetSwitchValueASCII(
++            fury::switches::kFingerprintHandle))) {
++      LOG(FATAL) << "fury: child could not map the fingerprint config";
++    }
++  }
++}
++
+ #if BUILDFLAG(USE_ZYGOTE)
+@@ -639,6 +653,11 @@ NO_STACK_PROTECTOR int RunZygote(ContentMainDelegate* delegate) {
+   // the new child, so populate base::FileDescriptorStore with a subset of the
+   // FDs currently stored in base::GlobalDescriptors.
+   PopulateFileDescriptorStoreFromGlobalDescriptors();
+
++  // Linux children resume here after fork, not in Initialize(). The zygote
++  // has now installed this child's command line and descriptor mapping; load
++  // its config before embedder callbacks, Blink or worker threads can read it.
++  MaybeInitializeFuryConfigInChild(*command_line);
++
+   delegate->ZygoteForked();
+
+@@ -920,6 +939,12 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
    g_fds->Set(kPseudonymizationSaltDescriptor,
               kPseudonymizationSaltDescriptor +
                   base::GlobalDescriptors::kBaseDescriptor);
@@ -785,7 +813,7 @@ index ea24446519..58d253df70 100644
  #endif  // !BUILDFLAG(IS_ANDROID)
  
  #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_OPENBSD)
-@@ -930,6 +941,69 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
+@@ -930,6 +955,66 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
  
  #endif  // !BUILDFLAG(IS_WIN)
  
@@ -845,11 +873,8 @@ index ea24446519..58d253df70 100644
 +      }
 +    }
 +#endif
-+  } else if (command_line.HasSwitch(fury::switches::kFingerprintHandle)) {
-+    if (!fury::FuryConfig::InitializeInChild(command_line.GetSwitchValueASCII(
-+            fury::switches::kFingerprintHandle))) {
-+      LOG(FATAL) << "fury: child could not map the fingerprint config";
-+    }
++  } else {
++    MaybeInitializeFuryConfigInChild(command_line);
 +  }
 +
    is_initialized_ = true;

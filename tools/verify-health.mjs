@@ -5,21 +5,12 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
-if (process.argv[2] === '--close-browser') {
-  const socket = new WebSocket(process.argv[3]);
-  const timer = setTimeout(() => { socket.close(); process.exitCode = 1; }, 8000);
-  await new Promise((done, fail) => {
-    socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
-    socket.onclose = done;
-    socket.onerror = fail;
-  });
-  clearTimeout(timer);
-} else {
+{
   const { chromium } = await import(pathToFileURL(process.env.FURY_PLAYWRIGHT || join(homedir(), 'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
   const browser = await chromium.connectOverCDP(process.argv[2]);
   const page = browser.contexts()[0].pages()[0];
   const readOnly = process.argv[3] === '--read-only';
-  const team = process.argv[3] === '--team' || process.argv[3] === '--team-tasks';
+  const team = ['--team','--team-tasks','--team-handoff'].includes(process.argv[3]);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -35,7 +26,14 @@ if (process.argv[2] === '--close-browser') {
     await page.waitForLoadState('domcontentloaded');
     if (team) {
       const base = process.argv[4];
-      const invoke = (command, args = {}) => page.evaluate(([command, args]) => window.__TAURI_INTERNALS__.invoke(command, args), [command, args]);
+      const invoke = async (command, args = {}) => {
+        const result = await page.evaluate(async ([command,args]) => {
+          try { return {ok:true,value:await window.__TAURI_INTERNALS__.invoke(command,args)}; }
+          catch (error) { return {ok:false,status:error.status,code:error.code}; }
+        }, [command,args]);
+        assert.ok(result.ok,`Owner ${command} denied: status=${result.status ?? 'unknown'} code=${result.code ?? 'unknown'}`);
+        return result.value;
+      };
       const password = 'native-fixture-password';
       let token, profile;
       const rest = async (method, path, body, expected = 200) => {
@@ -90,6 +88,117 @@ if (process.argv[2] === '--close-browser') {
         assert.equal(denied.status, 404, 'Foreign organisation never reads a bundle proven to exist for its owner');
         assert.equal((await action('status')).running, false);
         console.log('HEALTH_NATIVE_TEAM: PASS (real Tauri signup/keys, sealed source import, team profile launch, live browser health/history and encrypted cookie bundle upload; no mocked invoke or DOM state)');
+        if (process.argv[3] === '--team-handoff') {
+          const memberBrowser = await chromium.connectOverCDP(process.argv[5]);
+          const memberPage = memberBrowser.contexts()[0].pages()[0];
+          memberPage.on('pageerror', error => errors.push(error.message));
+          memberPage.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+          const memberInvoke = async (command, args = {}) => {
+            const result = await memberPage.evaluate(async ([command,args]) => {
+              try { return {ok:true,value:await window.__TAURI_INTERNALS__.invoke(command,args)}; }
+              catch (error) { return {ok:false,status:error.status,code:error.code}; }
+            }, [command,args]);
+            assert.ok(result.ok,`Member ${command} denied: status=${result.status ?? 'unknown'} code=${result.code ?? 'unknown'}`);
+            return result.value;
+          };
+          const memberEmail = 'native-handoff-member@example.test';
+          const memberPassword = 'native-member-password';
+          const rejected = async (target, command, args, status, code) => {
+            const result = await target.evaluate(async ([command,args]) => {
+              try { await window.__TAURI_INTERNALS__.invoke(command,args); return {accepted:true}; }
+              catch (error) { return {accepted:false,status:error.status,code:error.code}; }
+            }, [command,args]);
+            assert.equal(result.accepted,false,`${command} must be denied`);
+            if(status) assert.equal(result.status,status,`${command} denial status`);
+            if(code) assert.equal(result.code,code,`${command} denial code`);
+          };
+          try {
+            const invitation = await invoke('invite',{email:memberEmail,role:'member'});
+            const member = await memberInvoke('enrol',{url:base,code:invitation.code,password:memberPassword,createsOrg:false,emailProof:null});
+            assert.equal(member.org_id,(await invoke('me')).org_id,'The second client joins the exact organisation');
+            const verification = await memberInvoke('own_verify_code');
+            assert.equal(typeof verification,'string');
+            await memberPage.reload();
+            await memberPage.getByText('你的验证码：',{exact:true}).waitFor();
+            assert.ok(await memberPage.getByText(verification,{exact:true}).isVisible(),'The member sees their native public-key verification code');
+            await page.reload();
+            await page.getByRole('navigation').getByRole('button',{name:'用户',exact:true}).click();
+            const memberRow = page.getByRole('row').filter({hasText:memberEmail});
+            await memberRow.getByRole('button',{name:'允许加入',exact:true}).click();
+            const admission = page.getByRole('dialog').filter({hasText:memberEmail});
+            await admission.waitFor();
+            assert.ok(await admission.evaluate(dialog=>dialog===document.activeElement.closest('[role="dialog"]')),'Opening admission moves keyboard focus inside its named dialog');
+            await page.keyboard.press('Escape');
+            await admission.waitFor({state:'hidden'});
+            assert.ok(await memberRow.getByRole('button',{name:'允许加入',exact:true}).evaluate(button=>document.activeElement===button),'Escape closes admission and restores focus to the initiating member');
+            await memberRow.getByRole('button',{name:'允许加入',exact:true}).click();
+            await admission.waitFor();
+            assert.ok(await admission.getByText(verification,{exact:true}).isVisible(),'The owner sees the same public-key verification code');
+            const tabStops=await admission.locator('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary,[tabindex="0"]').evaluateAll(items=>items.filter(e=>e.getClientRects().length).length);
+            for(let i=0;i<tabStops+1;i++){
+              await page.keyboard.press('Tab');
+              assert.ok(await admission.evaluate(dialog=>dialog.contains(document.activeElement)),'Tab and Shift+Tab stay within the modal workflow');
+            }
+            await page.keyboard.press('Shift+Tab');
+            assert.ok(await admission.evaluate(dialog=>dialog.contains(document.activeElement)),'Reverse keyboard navigation stays inside the confirmation dialog');
+            const projectBox = admission.getByRole('checkbox',{name:'Native health project',exact:true});
+            const confirmed = admission.getByRole('checkbox',{name:'对方告知的就是此验证码',exact:true});
+            assert.equal(await projectBox.isChecked(),false,'No project is pre-authorised');
+            assert.equal(await confirmed.isChecked(),false,'Verification is never pre-confirmed');
+            assert.equal(await admission.getByRole('button',{name:'交出密钥',exact:true}).isDisabled(),true);
+            await projectBox.check();
+            assert.equal(await admission.getByRole('button',{name:'允许加入',exact:true}).isDisabled(),true,'Project selection never skips identity verification');
+            await confirmed.check();
+            await admission.screenshot({path:'dist-win/team-admission.png'});
+            const named = await admission.getAttribute('aria-labelledby') || await admission.getAttribute('aria-label');
+            assert.ok(named,'The real handoff dialog must have an accessible name');
+            await admission.getByRole('button',{name:'允许加入',exact:true}).click();
+            await admission.waitFor({state:'hidden'});
+            await memberPage.getByRole('button',{name:'重新检查',exact:true}).click();
+            await memberPage.getByPlaceholder('密码',{exact:true}).fill(memberPassword);
+            await memberPage.getByRole('button',{name:'解锁',exact:true}).click();
+            await memberPage.getByRole('navigation').waitFor();
+            assert.equal((await memberInvoke('me')).role,'member');
+            const launch = {profileId:profile,origin:'team',force:false,diagnostics:false};
+            await invoke('launch',launch);
+            await rejected(memberPage,'launch',launch,409);
+            assert.equal((await action('status')).running,true,'A rejected takeover leaves the owner running');
+            await invoke('stop',{profileId:profile,origin:'team'});
+            const restricted=await memberInvoke('launch',launch);
+            assert.equal(restricted.restrictions.deny_cdp,true,'The default operator grant never gains DevTools or cookie export');
+            await memberInvoke('stop',{profileId:profile,origin:'team'});
+            await rejected(memberPage,'launch',{...launch,diagnostics:true},undefined,'err.cdpDenied');
+            await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:['view','launch','edit_profile','export_cookies'],expires_at:null});
+            const sensitive=await memberInvoke('launch',{...launch,diagnostics:true});
+            assert.equal(sensitive.restrictions.deny_cdp,false,'Explicit cookie-export permission permits the requested data channel');
+            const memberCookies = await memberInvoke('export_cookies',{id:profile});
+            assert.equal(memberCookies.cookies.find(c=>c.name==='health-team-cookie')?.value,'HEALTH_TEAM_COOKIE_SECRET','The independent client decrypts/restores the owner browser cookie');
+            await memberInvoke('import_cookies',{id:profile,cookies:[{name:'handoff-return-cookie',value:'MEMBER_RETURN_COOKIE_SECRET',domain:'check.invalid',path:'/',expires:Math.floor(Date.now()/1000)+3600}]});
+            await memberInvoke('stop',{profileId:profile,origin:'team'});
+            await invoke('launch',{...launch,diagnostics:true});
+            const returned = await invoke('export_cookies',{id:profile});
+            assert.equal(returned.cookies.find(c=>c.name==='handoff-return-cookie')?.value,'MEMBER_RETURN_COOKIE_SECRET','The owner restores the member browser changes, not just an uploaded archive');
+            await invoke('stop',{profileId:profile,origin:'team'});
+            await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:['view'],expires_at:null});
+            await rejected(memberPage,'launch',launch,403);
+            await invoke('revoke_member_sessions',{userId:member.user_id});
+            await rejected(memberPage,'me',{},401);
+            await memberInvoke('logout');
+            await memberPage.reload();
+            await memberPage.getByRole('button',{name:'登录',exact:true}).waitFor();
+            await invoke('remove_member',{userId:member.user_id});
+            await invoke('launch',{...launch,diagnostics:true});
+            const rotated = await invoke('export_cookies',{id:profile});
+            assert.equal(rotated.cookies.find(c=>c.name==='handoff-return-cookie')?.value,'MEMBER_RETURN_COOKIE_SECRET','Actual membership removal/key rotation preserves authorised browser data');
+            await invoke('stop',{profileId:profile,origin:'team'});
+            assert.equal((await invoke('org_members')).members.some(m=>m.user_id===member.user_id),false);
+            console.log('TEAM_NATIVE_HANDOFF: PASS (two isolated native clients; normal verification/grant/unlock controls; real owner-to-member and member-to-owner cookies; exclusive lock; permission/session revocation; key rotation with restored data)');
+          } finally {
+            await memberInvoke('stop',{profileId:profile,origin:'team'}).catch(()=>{});
+            await memberInvoke('logout').catch(()=>{});
+            await memberBrowser.close();
+          }
+        }
         if(process.argv[3]==='--team-tasks'){
           const spec={action:'health',once_at_ms:Date.now(),close_after:true,name:'Native team task',urls:[],days:1,sites_per_day:[1,1],hours:[0,24],dwell_seconds:[1,1],follow_link:false,at_once:1,set_stage:false};
           const task=(await invoke('farm_create',{spec,targets:[{id:profile,name:'Native team health',origin:'team',timezone:'Etc/UTC'}]})).id;

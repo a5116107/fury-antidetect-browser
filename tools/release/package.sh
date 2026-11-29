@@ -32,13 +32,15 @@ usage() {
   cat <<'EOF'
 usage: package.sh [--core PATH] [--shell PATH] [--version V] [--out DIR]
 
-  --core PATH     A signed Fury.app for the browser core. Produce one with
-                  tools/release/sign-core.sh.
+  --core PATH     A signed macOS Fury.app, or the Linux Chromium output directory.
+                  Linux packages contain runtime files only, not obj/gen/caches.
   --shell PATH    The desktop application, from `npm run app:build`. Prefer the
                   installer that build produced — target/release/bundle/dmg/*.dmg
                   on macOS, bundle/nsis/*-setup.exe on Windows — which is copied
                   through as-is. A Fury.app directory is also accepted and gets
                   tarred, which is what you have if you built `app` only.
+                  On Ubuntu 24.04 x64, pass the native release fury-desktop ELF;
+                  its adjacent fury-agent is included in a Debian installer.
   --version V     Release version. Default: the agent crate's version.
   --out DIR       Where to write (default dist/).
   --allow-unsigned
@@ -94,7 +96,10 @@ fi
 arch=$(uname -m)
 case "$(uname -s)" in
   Darwin) platform="macos" ;;
-  Linux)  platform="linux" ;;
+  Linux)
+    platform="linux"
+    case "$arch" in x86_64) arch="x64" ;; aarch64) arch="arm64" ;; esac
+    ;;
   *) echo "!! packaging is macOS and Linux only for now" >&2; exit 1 ;;
 esac
 
@@ -110,7 +115,9 @@ package_core() {
   # questions. Shipping that produces a first-run crash for every downloader.
   echo "== checking the core starts"
   local said
-  if ! said=$("$app/Contents/MacOS/Fury" --version 2>&1); then
+  local binary="$app/Contents/MacOS/Fury"
+  if [ "$platform" = "linux" ]; then binary="$app/chrome"; fi
+  if ! said=$("$binary" --version 2>&1); then
     echo "!! it does not:" >&2
     echo "$said" | head -3 >&2
     exit 1
@@ -119,6 +126,49 @@ package_core() {
 
   local name="fury-core-$version-$platform-$arch.tar.xz"
   echo "== packing $name"
+  if [ "$platform" = "linux" ]; then
+    # A Chromium output tree also contains every object and build dependency.
+    # Explicit runtime selection keeps the installer small and self-contained.
+    [ "$(head -c 4 "$binary" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] || {
+      echo "!! the Linux core must be a native ELF executable" >&2; exit 1;
+    }
+    if ldd "$binary" | grep -q 'not found'; then
+      echo "!! install the Linux runtime libraries before packaging" >&2; exit 1
+    fi
+    (
+      scratch=$(mktemp -d "${TMPDIR:-/tmp}/fury-linux-package.XXXXXX")
+      trap 'rm -rf -- "$scratch"' EXIT
+      mkdir "$scratch/Fury"
+      for item in chrome chrome_crashpad_handler chrome_100_percent.pak chrome_200_percent.pak \
+                  icudtl.dat resources.pak v8_context_snapshot.bin snapshot_blob.bin; do
+        [ -f "$app/$item" ] && [ ! -L "$app/$item" ] || { echo "!! missing Linux runtime file: $item" >&2; exit 1; }
+        cp -p "$app/$item" "$scratch/Fury/"
+      done
+      [ -f "$app/locales/en-US.pak" ] || { echo "!! missing Linux browser locales" >&2; exit 1; }
+      for item in locales resources; do
+        [ -d "$app/$item" ] || continue
+        [ ! -L "$app/$item" ] && [ -z "$(find "$app/$item" -type l -print -quit)" ] || {
+          echo "!! runtime resources must not link outside the package" >&2; exit 1;
+        }
+        cp -a "$app/$item" "$scratch/Fury/"
+      done
+      for item in chrome_sandbox libEGL.so libGLESv2.so libvk_swiftshader.so libvulkan.so.1 \
+                  vk_swiftshader_icd.json libqt5_shim.so libqt6_shim.so; do
+        [ -f "$app/$item" ] || continue
+        [ ! -L "$app/$item" ] || { echo "!! linked Linux runtime file: $item" >&2; exit 1; }
+        cp -p "$app/$item" "$scratch/Fury/"
+      done
+      for item in LICENSE NOTICE; do
+        [ ! -f "$here/$item" ] || cp "$here/$item" "$scratch/Fury/$item.Fury"
+      done
+      # Deterministic metadata makes one source identity reuse one archive/hash.
+      XZ_OPT='-T2 -6' tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+        -cJf "$scratch/core.tar.xz" -C "$scratch" Fury
+      mv "$scratch/core.tar.xz" "$out/$name"
+    )
+    size_of "$out/$name"
+    return
+  fi
   # -J is xz. Measured against the alternatives on this bundle: 544 MB becomes
   # 134 MB, which is worth the ninety seconds; gzip gives about 200 MB in
   # fifteen. A download happens far more often than a compression does.
@@ -219,6 +269,68 @@ package_shell() {
   local app="$1"
   local name
 
+  if [ "$platform" = "linux" ] && [ -f "$app" ]; then
+    local agent="$(dirname "$app")/fury-agent"
+    local icon="$here/desktop/src-tauri/icons/128x128.png"
+    [ "$arch" = "x64" ] || { echo "!! the Linux desktop package is verified on Ubuntu 24.04 x64 only" >&2; exit 1; }
+    command -v dpkg-deb >/dev/null || { echo "!! dpkg-deb is required for the Linux desktop package" >&2; exit 1; }
+    for native in "$app" "$agent"; do
+      [ -f "$native" ] && [ -x "$native" ] && [ ! -L "$native" ] || {
+        echo "!! missing native desktop/agent executable: $native" >&2; exit 1;
+      }
+      [ "$(head -c 4 "$native" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] || {
+        echo "!! the Linux desktop and agent must be native ELF executables" >&2; exit 1;
+      }
+      if ldd "$native" | grep -q 'not found'; then
+        echo "!! install the native desktop/agent runtime libraries before packaging" >&2; exit 1
+      fi
+    done
+    [ -f "$icon" ] || { echo "!! missing desktop icon: $icon" >&2; exit 1; }
+    name="fury-$version-linux-$arch.deb"
+    echo "== packing $name"
+    (
+      scratch=$(mktemp -d "${TMPDIR:-/tmp}/fury-linux-package.XXXXXX")
+      trap 'rm -rf -- "$scratch"' EXIT
+      local root="$scratch/package"
+      install -Dm755 "$app" "$root/usr/lib/fury/fury-desktop"
+      install -Dm755 "$agent" "$root/usr/lib/fury/fury-agent"
+      install -Dm644 "$icon" "$root/usr/share/icons/hicolor/128x128/apps/dev.fury.desktop.png"
+      mkdir -p "$root/DEBIAN" "$root/usr/share/applications" "$root/usr/share/doc/fury-browser"
+      cat > "$root/usr/share/applications/dev.fury.desktop.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Fury
+Comment=Browser environments, proxies and automation
+Exec=/usr/lib/fury/fury-desktop
+Icon=dev.fury.desktop
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=true
+StartupWMClass=Fury
+EOF
+      cat > "$root/DEBIAN/control" <<EOF
+Package: fury-browser
+Version: ${version/-/~}
+Architecture: amd64
+Maintainer: Fury local build <build@localhost>
+Section: web
+Priority: optional
+Depends: libc6 (>= 2.39), libgcc-s1, libstdc++6, libgtk-3-0t64, libwebkit2gtk-4.1-0, libdbus-1-3, libnss3, libnspr4, libasound2t64
+Recommends: gnome-keyring, fonts-liberation, fonts-noto-core
+Description: Fury desktop browser environment manager
+ Native Ubuntu 24.04 x64 desktop and local agent. Browser core installs separately.
+EOF
+      for item in LICENSE NOTICE; do
+        [ ! -f "$here/$item" ] || install -m644 "$here/$item" "$root/usr/share/doc/fury-browser/$item"
+      done
+      chmod 755 "$root/DEBIAN"
+      dpkg-deb --root-owner-group --build "$root" "$scratch/desktop.deb"
+      mv "$scratch/desktop.deb" "$out/$name"
+    )
+    size_of "$out/$name"
+    return
+  fi
+
   if [ -f "$app" ]; then
     # Already an installer. Keep the extension it came with — the whole point is
     # that macOS sees .dmg and Windows sees .exe.
@@ -286,7 +398,7 @@ echo "== checksums"
 # find rather than a glob so the failure mode is an empty release directory
 # refusing loudly, not a shell passing an unmatched pattern through as a literal.
 shopt -s nullglob
-artifacts=("$out"/*.tar.xz "$out"/*.dmg "$out"/*.exe "$out"/*.msi)
+artifacts=("$out"/*.tar.xz "$out"/*.dmg "$out"/*.exe "$out"/*.msi "$out"/*.deb "$out"/*.AppImage)
 shopt -u nullglob
 if [ ${#artifacts[@]} -eq 0 ]; then
   echo "!! nothing was packaged into $out — no checksums to write" >&2
@@ -315,7 +427,10 @@ echo "in $out"
 # Skipped rather than fatal when there is no capture to report on. A release
 # built on a machine that has not run the probe is a release with no
 # measurement, and saying so beats inventing one.
-CAPTURE="${FURY_CAPTURE:-tools/detect-suite/baselines/ctx-fury-redacted.json}"
+# A checked-in baseline can describe another platform or an older executable.
+# Packaging must not silently attach that evidence to the new download, or
+# start an unrelated Cargo build when only an installer was requested.
+CAPTURE="${FURY_CAPTURE:-}"
 
 # CORE_BINARY is derived here. It used to be referenced on the line below and
 # assigned nowhere at all, so `--core` never reached the report: every release
@@ -335,15 +450,15 @@ CAPTURE="${FURY_CAPTURE:-tools/detect-suite/baselines/ctx-fury-redacted.json}"
 # missing is worse than no claim.
 CORE_BINARY="${CORE_BINARY:-}"
 if [ -z "$CORE_BINARY" ] && [ -n "$core_app" ]; then
-  CORE_BINARY="$core_app/Contents/MacOS/Fury"
+  if [ "$platform" = "linux" ]; then CORE_BINARY="$core_app/chrome"; else CORE_BINARY="$core_app/Contents/MacOS/Fury"; fi
   [ -x "$CORE_BINARY" ] || CORE_BINARY=""
 fi
 
-if [ -f "$CAPTURE" ]; then
+if [ -n "$CAPTURE" ] && [ -f "$CAPTURE" ]; then
   echo "==> measurement report"
-  cargo run -q -p fury-detect -- report "$CAPTURE" \
+  cargo run --locked -q -p fury-detect -- report "$CAPTURE" \
     ${CORE_BINARY:+--core "$CORE_BINARY"} \
     --out "$out/REPORT.md" || echo "!! the gate failed — see $out/REPORT.md"
 else
-  echo "==> no capture at $CAPTURE — the release will carry no measurement report"
+  echo "==> no explicit measurement capture — no measurement report (set FURY_CAPTURE to select one)"
 fi

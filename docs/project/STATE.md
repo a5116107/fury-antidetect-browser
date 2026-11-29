@@ -1,28 +1,35 @@
 # Project state
 
 <!-- resume:start -->
-Goal active: original14 8done/3partial/3open; PM11.2/PM13.1 executable, not shipped.
-Baseline93bc01a; local code/test/build/install/commit authorized; no upstream push.
-PM10 installed genuine157/158, profile recovery/native/data/rollback PASS.
-PM11 Agent397/2ignored,platform22,shared142,GTK46/embedded build/native twice PASS.
-Linux target/early validation/preserved source/interrupted config/local status:
-tools/test-core-build.py 6 PASS; cross-device staging red preserved (§25).
-Official158.0.8127.89 source HEAD1de57fa19722fa6d6841d4f596c394d015580656.
-Fetch51205 terminal: CIPD rename crossed NTFS/ext4; no live handle or mount.
-Fetch66704 now live; reused source/bootstrap, moved6650 cache bytes into ext4;
-core/.cipd -> src/.cipd (same device1792), source free188GiB before resume.
-One sparse220GiB core/.linux-build.ext4; mount core/src only with live owner.
-core/depot_tools -> src/.depot_tools. Reuse image; never format or clone again.
-Task-only WSL->Windows bridge forwards existing fixed proxy, WSL peer only;
-no OS/v2ray/firewall edits. Root finally unmounts; bridge finally closes sockets.
-Next finish66704/real DEPS/apply/build linux-x64 J=6; meanwhile native multi-member
-handoff/cookie restore/revocation acceptance (PM13.1); preserve user app84436/69836.
-Cache/image/rollback and all historical rejected cleanup paths remain protected.
-Supplier/signing external waits separate. PM08/12/13 parents still pending.
+Goal active, original14: 9 verified/3 partial/2 pending. Local commits authorized;
+never push official origin. Deliver local0.7.3 on existing main/worktree.
+PM11 Linux158 full build57939/57939; zygote fix94/94; graphic/headless6/6
+each, two-hop health/tasks/cancel/restart PASS. Archive143244404B/hash: plan§25.
+Install13/native+13/Windows; Agent402/2ignored; packager10/helper12 PASS.
+Real installed-core discovery/cookie/reinstall/reopen/retained-core PASS.
+Native GTK dark/light900/1280, Tab/Escape/focus, adjacent Agent/cleanup PASS.
+Windows settled normal4.91/hover6.17:1; never weakened4.5 assertion.
+PM11 verified: actual .deb/system install, native0.7.2->0.7.3->0.7.2->0.7.3,
+same encrypted DB/keyring/marker, native invalid-port recovery and cleanup PASS;
+dist-win/linux-desktop-upgrade.log. Linux .deb55248284B; checksum: plan§25.
+Scope WSLg/Ubuntu24.04 x64 only.
+Windows0.7.3 NSIS exit0; installed agent hash match; native network flow PASS;
+11 original business table hashes unchanged(1profile/21proxies). Normal installed
+UI22088/agent59204 reopened. No upstream publishing or signed-update claim.
+PM13.1 two native clients/handoff/cookie/locks/revoke/rotation PASS;
+dist-win/team-handoff.log, Rust49. SSO open.
+Next: PM14 local encrypted backup/restore using existing export/store/vault;
+inspect actual callers and acceptance, implement in place with independent restore.
+Keep same core/.linux-build.ext4/target caches and0.7.2 rollback installers.
+PM08 RPA, PM12 Firefox/mobile/cloud, PM14 signed updates/full backup open.
+Native asset cleanup rejected by host: desktop/dist/assets114 obsolete files,
+200244322B retained; subsequent builds explicitly preserve them. No alternate
+deletion route. Earlier rejected TEMP roots stay protected at DECISIONS.md.
+Provider allowlist/quota and signing cert: operator/external observation needed.
 <!-- resume:end -->
 
 ## Acceptance
-- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM09/PM10 (8); PM03/PM11/PM14 partial (3); PM08/PM12/PM13 open (3). Contracts/evidence: [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md).
+- Original PM total: 14; verified PM01/PM02/PM04/PM05/PM06/PM07/PM09/PM10/PM11 (9); PM03/PM13/PM14 partial (3); PM08/PM12 open (2). Contracts/evidence: [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md).
 - PM01 verified plan and 8-page/32-state prototype; not future business code.
 - PM02 verified installed network settings/system fixed proxy/guarded recovery;
   original Windows settings and data preserved. Plan §§8/13.
@@ -42,12 +49,12 @@ Supplier/signing external waits separate. PM08/12/13 parents still pending.
   restart/rollback/data preservation. §17.
 - PM10 verified/installed: genuine157/158 pins/UA+CH, clone trial/backup/recovery,
   failures/Trash/missing pin guards, native/team/NSIS/old-data/rollback. §24.
-- PM11 partial: native Agent/proxy/keyring and GTK check/46tests/embedded build/
-  real Settings/Done/capture/normal exit twice PASS;
-  actual native Linux core,
-  graphical/headless browser/install/upgrade acceptance remains open. §25.
+- PM11 verified: real Linux158 graphical/headless/two-hop/tasks; runtime archive,
+  real .deb/system install/normal reopen,0.7.2↔0.7.3 encrypted data/keyring,
+  native dark/light900/1280/keyboard/contrast/invalid-port recovery and cleanup. §25.
 - PM12 pending independent Firefox/mobile/cloud-device deliveries (PM10/resources).
-- PM13 pending SSO/revocation/cross-org/team handoff (PM06/PM07, isolated IdP).
+- PM13 partial: two native clients verify actual team handoff/cookie roundtrip/lock,
+  fresh permissions/session revoke/key rotation/data restoration; SSO/IdP still open.
 - PM14 local installation/data rollback verified incrementally; full signed update
   channel/product backup-restore open; certificate owner: operator.
 
@@ -59,24 +66,9 @@ Supplier/signing external waits separate. PM08/12/13 parents still pending.
   endpoint discovery only. No API was automatically called and no expiry inferred.
 - Default checker independently returned HTTP 429; alternate check via same front
   returned 200. Keep reachability vs lookup-limit verdicts separate; default unchanged.
-- Native owner sealing/import/binding/lock/launch/health and encrypted bundle push
-  now pass with local Docker/server/core. Multi-member key handoff/takeover and
-  independent-machine restore remain unverified, not environment-blocked; these
-  are distinct from metadata/health permissions and still do not close PM13.
+- Native owner sealing/import/binding/lock/launch/health/encrypted bundle passes with
+  local server/core. PM13.1 dual-client secret handoff/cookies/rotation now verified;
+  previous metadata/health permissions do not close enterprise or independent restore.
 
-## Owned cleanup wait (host/operator release: permitted native removal)
-- The workspace former `WidevineCdm/` import (4 files/22,972,850 bytes) is removed
-  after target validation inside the repository. Installed core and rollback were preserved.
-- `%TEMP%/fury-front-proxy-{iybedsym,836xzdwp}`: 4 files/68,236 bytes.
-- `%TEMP%/fury-profile-metadata-01a21d44-da8c-7b22-9f26-{1540b620dc1b,15568fcd345c,156ee9febf7d}`, `fury-profile-metadata-01a21d69-5c5e-74b2-9c24-d77925392b48`, `fury-profile-metadata-01a21d6d-fa63-74d3-9344-e8f699facba7`, `fury-profile-metadata-01a21d6d-fa76-75d2-b0fd-adf88cdeb527`: 12 files/756,448 bytes.
-- `%TEMP%/fury-http-api-capacity-{01a21e55-9965-7350-bab2-99a0eb614feb,01a21e57-5e64-7c82-9db2-0eec4cd93e4e,01a21e58-e609-7913-937c-f8ca1361bf9e,01a21e59-3c00-7102-a015-61431c193d90}` and `%TEMP%/fury-http-api-timeout-01a21e56-534c-7472-b28f-b4d4d0d5866b`: 9 files/546,512 bytes.
-- Rechecked 2026-11-28: all 13 paths are inside TEMP, no reparse entries or live command references; 25 files/1,371,196 bytes. Exact native PowerShell removal was rejected before execution. No alternate tool/move will be used. Release condition: host policy permits native removal; unknown/new files stay protected.
-
-- Farm test cleanup: identified 287 UUID-named TEMP directories, 287 farms.json files/669,325 bytes, matching the old test producer. A native removal command with path/link/content/process checks was rejected before execution on 2026-11-28; none were deleted. These historical paths remain protected pending host-policy release. New farm-test fixtures leave zero directories after regression.
-- Retained cleanup inventory: `dist-win/pm06-local-api/farm-cleanup-candidates.xml` was part of the rejected native cleanup command; no alternate removal attempted.
-- Interrupted API fixture `%TEMP%/fury-local-api-hccz5rzs`: 139 files/7992874 bytes. Its native removal was rejected before execution; host/operator releases native removal. The shared helper now allows a bounded 10-second WebView flush; real 4-second Windows-lock, failed-body/repetition and bounded-failure tests pass. Installed API verification repeated twice with cleanup PASS.
-- Additional failed test scratch `%TEMP%/fury-health-recovery-01a2222d-06ba-7213-95b7-3f4cc8578f05`: one fixture.db/139264 bytes; bounded native removal rejected before execution in PM07. Host/operator releases native removal; producer now covers real 600ms exclusive handles.
-- PM04 test scratch: 13 `fury-health-{history,work}-UUID` TEMP roots from this turn, 27 files/4,830,600 bytes; path/link/content/process inventory verified. Native exact-name removal was rejected before execution; keep these roots pending host/operator release, no alternate tool. Producer now explicitly closes SQLite pools before TempDir; focused tests pass with no additional roots.
-
-- PM10 `%TEMP%/fury-cores-r14gm2mp`: picker exited; first failed recovery
-  `%TEMP%/fury-core-profile-recovery-01a222b8-de6d-7580-902a-27d37af53f84`: 3 files/345,896 bytes. Both native removals rejected before execution; host releases deletion, no alternate tools.
+## Historical cleanup wait
+- Named TEMP/test-fixture roots and desktop/dist/assets114 obsolete files(200244322B) have host-rejected native deletion requests; remain until host/operator releases the original native command. No alternate tool or move. Paths/sizes/history: [DECISIONS.md](DECISIONS.md#2026-11-29-—-retained-host-rejected-fixture-cleanup-inventory). User data, caches and rollback releases remain protected.

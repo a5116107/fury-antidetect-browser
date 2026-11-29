@@ -12,6 +12,7 @@ import { TeamDomainLists } from "./TeamDomainLists";
 import type { OrgDomainList } from "../api";
 import { useAsk } from "./Ask";
 import { Select } from "./Select";
+import { useProxyDialog } from "../proxyDialog";
 
 type Members = Awaited<ReturnType<typeof api.orgMembers>>;
 type Grants = Awaited<ReturnType<typeof api.grants>>;
@@ -171,6 +172,9 @@ export function Users({
     code: string | null;
     confirmed: boolean;
   } | null>(null);
+  const admittingDialog = useProxyDialog<HTMLFormElement>(() => {
+    if (!busy) setAdmitting(null);
+  }, admitting !== null);
   // The organisation's domain lists, for attaching to a grant in the row.
   const [orgLists, setOrgLists] = useState<OrgDomainList[]>([]);
   useEffect(() => {
@@ -300,17 +304,18 @@ export function Users({
       {admitting && (
         <div
           className="scrim"
-          onMouseDown={(e) => e.target === e.currentTarget && setAdmitting(null)}
+          onMouseDown={(e) => e.target === e.currentTarget && !busy && setAdmitting(null)}
         >
           <form
             className="palette"
             style={{ maxHeight: "none" }}
             role="dialog"
             aria-modal="true"
+            aria-labelledby="team-admit-title"
+            ref={admittingDialog}
             onSubmit={(e) => {
               e.preventDefault();
               const { member, picked, accessRole } = admitting;
-              setAdmitting(null);
               void run(async () => {
                 await api.handOverKey(member.user_id, member.public_key);
                 // Sequential rather than concurrent: each is audited, and a
@@ -321,11 +326,12 @@ export function Users({
                     await api.grantAccess(p.id, member.user_id, MEMBER_PERMS, undefined, accessRole || null);
                   }
                 }
+                setAdmitting(null);
               });
             }}
           >
             <div style={{ padding: "var(--s-5) var(--s-5) var(--s-3)" }}>
-              <div className="name" style={{ marginBottom: "var(--s-2)" }}>
+              <div className="name" id="team-admit-title" style={{ marginBottom: "var(--s-2)" }}>
                 {t("team.letInTitle", { email: admitting.member.email })}
               </div>
               {/* The check that the key about to be trusted is theirs. An
@@ -341,12 +347,15 @@ export function Users({
                     type="checkbox"
                     style={{ width: "auto", marginTop: 3 }}
                     checked={admitting.confirmed}
+                    disabled={busy}
                     onChange={(e) => setAdmitting({ ...admitting, confirmed: e.target.checked })}
                   />
                   <span className="small">{t("team.verifyConfirm")}</span>
                 </label>
                 <div className="hint small" style={{ marginTop: "var(--s-1)" }}>{t("team.verifyMismatch")}</div>
               </div>
+              {busy && <p className="hint" role="status" aria-live="polite">{t("ui.saving")}</p>}
+              {error && <p className="error" role="alert">{error}</p>}
               {teamProjects.length > 0 && (
                 <p className="hint" style={{ margin: 0 }}>
                   {t("team.letInPick")}
@@ -367,6 +376,7 @@ export function Users({
                       type="checkbox"
                       style={{ width: "auto" }}
                       checked={admitting.picked.has(p.id)}
+                      disabled={busy}
                       onChange={(e) => {
                         const picked = new Set(admitting.picked);
                         if (e.target.checked) picked.add(p.id);
@@ -384,6 +394,7 @@ export function Users({
                   <Select
                     style={{ width: "auto" }}
                     value={admitting.accessRole}
+                    disabled={busy}
                     onChange={(e) => setAdmitting({ ...admitting, accessRole: e.target.value })}
                   >
                     <option value="">{t("ar.default")}</option>
@@ -398,17 +409,17 @@ export function Users({
             </div>
             <div className="modalFoot">
               <div className="spacer" />
-              <button type="button" className="ghost" onClick={() => setAdmitting(null)}>
+              <button type="button" className="ghost" disabled={busy} onClick={() => setAdmitting(null)}>
                 {t("ui.cancel")}
               </button>
-              <button type="submit" className="primary" disabled={!admitting.confirmed || !admitting.code}>
+              <button type="submit" className="primary" disabled={busy || !admitting.confirmed || !admitting.code}>
                 {admitting.picked.size > 0 ? t("team.letIn") : t("team.giveKey")}
               </button>
             </div>
           </form>
         </div>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && !admitting && <p className="error">{error}</p>}
 
       {/* Tabs rather than one long page (the owner, 14.10.2026): the team,
           who reaches which project, what the roles mean, and the owner's and

@@ -25,10 +25,10 @@ on installing something is a verification that gets skipped.
 State claims, not steps. "position is the configured one" is a claim; "call
 getCurrentPosition" is a step, and a step cannot fail informatively.
 
-Run headed. `--headless=new` denies notification permission by policy and
-reports `navigator.webdriver`, and a browser configured in a way the product
-never uses answers questions nobody asked. Park the window off-screen
-(`--window-position=-4000,-4000`) instead.
+Run headed for interactive-flow and permission claims. Park the window off-screen
+(`--window-position=-4000,-4000`). Explicit headless automation is tested separately
+with `FURY_VERIFY_HEADLESS=1`: `--headless=new` has different notification and
+automation policies, so its results do not substitute for a headed measurement.
 
 Watch what the harness itself changes. `Browser.grantPermissions` *replaces* an
 origin's permissions — everything not in the list becomes denied — which cost a

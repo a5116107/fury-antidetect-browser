@@ -17,6 +17,31 @@ const settings = async () => {
 const network = async () => { await page.getByRole('tab', { name: /^(网络连接|Network)$/ }).click(); };
 const test = () => page.getByRole('button', { name: '测试前置代理', exact: true });
 const save = () => page.getByRole('button', { name: '保存前置代理', exact: true });
+const readablePrimary = async (control, label) => {
+  for (const hovered of [false, true]) {
+    if (hovered) await control.hover(); else await page.mouse.move(0, 0);
+    await control.evaluate(async e => {
+      // Measure the settled native theme, not the browser's in-flight colour
+      // transition while WebView2 applies the window colour scheme.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await Promise.all(e.getAnimations().map(animation => animation.finished.catch(() => {})));
+    });
+    const rendered = await control.evaluate(e => {
+      const luminance = color => {
+        const c = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(x => x / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+        return c[0] * .2126 + c[1] * .7152 + c[2] * .0722;
+      };
+      const style = getComputedStyle(e);
+      const [low, high] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => a - b);
+      return { contrast: (high + .05) / (low + .05), color: style.color,
+        background: style.backgroundColor, opacity: style.opacity,
+        disabled: e.disabled, theme: document.documentElement.dataset.theme,
+        sheets: [...document.styleSheets].map(sheet => sheet.href) };
+    });
+    assert.ok(rendered.contrast >= 4.5, `${label} ${hovered ? 'hover' : 'normal'} primary-action contrast ${rendered.contrast.toFixed(2)}:1 must meet 4.5:1: ${JSON.stringify(rendered)}`);
+    console.log(`PASS ${rendered.theme} ${label} ${hovered ? 'hover' : 'normal'} contrast ${rendered.contrast.toFixed(2)}:1 (${rendered.background})`);
+  }
+};
 const assertEventually = async (fn, message, timeout = 10_000) => {
   const end = Date.now() + timeout;
   while (Date.now() < end) { if (await fn()) return; await page.waitForTimeout(75); }
@@ -110,18 +135,10 @@ try {
   for (const theme of ['浅色', '深色']) {
     await page.getByRole('tab', { name: '常规', exact: true }).click();
     await page.getByRole('button', { name: theme, exact: true }).click();
+    await readablePrimary(page.getByRole('button', { name: '完成', exact: true }), 'General settings');
     await network();
     await page.locator('#front-proxy-host').waitFor();
-    const contrast = await save().evaluate(e => {
-      const luminance = color => {
-        const c = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(x => x / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
-        return c[0] * .2126 + c[1] * .7152 + c[2] * .0722;
-      };
-      const style = getComputedStyle(e);
-      const [low, high] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => a - b);
-      return (high + .05) / (low + .05);
-    });
-    assert.ok(contrast >= 4.5, 'Primary action text must meet 4.5:1 in both themes');
+    await readablePrimary(save(), 'Network settings');
     await page.screenshot({ path: resolve(`dist-win/maturity-network-${theme === '深色' ? 'dark' : 'light'}.png`) });
   }
   const metrics = await page.evaluate(() => {
