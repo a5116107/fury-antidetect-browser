@@ -2,7 +2,7 @@
 use super::*;
 use sqlx::Connection;
 
-async fn fixture() -> (TempDir, Store, String, String) {
+async fn fixture() -> (TempDir, Store, String, String, String) {
     let root = TempDir::new("full-backup");
     let store = Store::open_for_tests(&root.join("fury.db")).await.unwrap();
     let project = store.default_project().await.unwrap();
@@ -20,9 +20,17 @@ async fn fixture() -> (TempDir, Store, String, String) {
     std::fs::create_dir_all(account.join("Default/Cache")).unwrap();
     std::fs::write(account.join("Default/Local Storage/account.data"), b"PRESERVED_ACCOUNT_STORAGE").unwrap();
     std::fs::write(account.join("Default/Cache/download"), b"DISPOSABLE_CACHE").unwrap();
+    let device_id=uuid::Uuid::now_v7().to_string();
+    let device_data=root.join("devices").join(&device_id).join("avds/FuryDevice.avd");
+    std::fs::create_dir_all(&device_data).unwrap();
+    std::fs::write(device_data.join("userdata-qemu.img"),b"PRESERVED_ANDROID_APP_DATA").unwrap();
+    let device=crate::devices::model::Device{id:device_id.clone(),name:"Retained device".into(),node:Default::default(),ram_mib:2048,cores:2,
+        width:720,height:1280,density:320,proxy_id:Some(proxy.clone()),pool_id:None,dns_url:"https://dns.invalid/query".into(),dns_ca_pem:None,
+        state:crate::devices::model::State::Stopped,generation:String::new(),revision:uuid::Uuid::now_v7().to_string(),created_at:0,updated_at:0,last_error:None};
+    store.save_device(&device,None).await.unwrap();
     std::fs::write(root.join("bookmarks.json"), b"[]").unwrap();
     std::fs::write(root.join("farms.json"), b"[]").unwrap();
-    (root, store, profile, proxy)
+    (root, store, profile, proxy, device_id)
 }
 
 fn key() -> KeyMaterial { KeyMaterial { salt: [19; 16], key: [71; 32] } }
@@ -30,7 +38,7 @@ fn cancel() -> Arc<AtomicBool> { Arc::new(AtomicBool::new(false)) }
 
 #[tokio::test]
 async fn a_full_snapshot_preserves_ids_wal_data_and_independently_rewraps_secrets() {
-    let (root, store, profile, proxy) = fixture().await;
+    let (root, store, profile, proxy, device_id) = fixture().await;
     let directory = root.join("backups");
     let material = KeyMaterial::derive("a real recovery passphrase").unwrap();
     store.save_local_api_settings(&crate::store::LocalApiSettings { enabled:true, port:35000 }).await.unwrap();
@@ -52,6 +60,7 @@ async fn a_full_snapshot_preserves_ids_wal_data_and_independently_rewraps_secret
     let result = restore(file, "a real recovery passphrase", &target, &other_vault, &cancel()).await.unwrap();
     assert_eq!(result.profiles, 1);
     assert_eq!(std::fs::read(target.join("profiles").join(&profile).join("Default/Local Storage/account.data")).unwrap(), b"PRESERVED_ACCOUNT_STORAGE");
+    assert_eq!(std::fs::read(target.join("devices").join(&device_id).join("avds/FuryDevice.avd/userdata-qemu.img")).unwrap(),b"PRESERVED_ANDROID_APP_DATA");
     assert!(!target.join("profiles").join(&profile).join("Default/Cache").exists());
     assert!(target.join("bookmarks.json").exists());
     let (profiles, count, _) = Store::backup_inventory(&target.join("fury.db"), [9; 32]).await.unwrap();
@@ -60,6 +69,9 @@ async fn a_full_snapshot_preserves_ids_wal_data_and_independently_rewraps_secret
     assert_eq!(profiles[0].proxy_id.as_deref(), Some(proxy.as_str()));
     assert_eq!(profiles[0].fp_seed, 741);
     let mut database = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(target.join("fury.db"))).await.unwrap();
+    let sealed_device:String=sqlx::query_scalar("SELECT record FROM android_devices WHERE id=?").bind(&device_id).fetch_one(&mut database).await.unwrap();
+    assert!(other_vault.open_value(&sealed_device).contains("Retained device"));
+    assert!(!store.vault().opens(&sealed_device),"Device credentials/settings are rebound to the restored machine vault");
     let sealed: String = sqlx::query_scalar("SELECT password FROM proxies WHERE id=?").bind(&proxy).fetch_one(&mut database).await.unwrap();
     assert_eq!(other_vault.open_value(&sealed), "PRIVATE_PROXY_PASSWORD");
     assert!(!store.vault().opens(&sealed), "The restored database is not still bound to the original vault");
@@ -80,7 +92,7 @@ async fn a_full_snapshot_preserves_ids_wal_data_and_independently_rewraps_secret
 
 #[tokio::test]
 async fn failed_cancelled_or_corrupt_backups_preserve_the_last_good_file_and_user_destination() {
-    let (root, store, _, _) = fixture().await;
+    let (root, store, _, _, _) = fixture().await;
     let directory = root.join("backups");
     let material = KeyMaterial::derive("restore fixture password").unwrap();
     let summary = create(&store, &root, &directory, &material, Default::default(), DEFAULT_LIMIT, cancel()).await.unwrap();
@@ -108,7 +120,7 @@ async fn failed_cancelled_or_corrupt_backups_preserve_the_last_good_file_and_use
 
 #[tokio::test]
 async fn snapshot_metadata_does_not_follow_later_live_database_edits() {
-    let (root, store, profile, _) = fixture().await;
+    let (root, store, profile, _, _) = fixture().await;
     let snapshot = root.join("snapshot.db");
     store.backup_snapshot(&snapshot).await.unwrap();
     let mut changed = store.profile(&profile).await.unwrap().unwrap();
@@ -163,7 +175,7 @@ fn user_paths_remain_usable_by_standard_file_choosers() {
 
 #[tokio::test]
 async fn an_unreadable_source_secret_is_rejected_before_publishing_a_backup() {
-    let (root, store, _, proxy) = fixture().await;
+    let (root, store, _, proxy, _) = fixture().await;
     let mut database = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(root.join("fury.db"))).await.unwrap();
     let sealed = Vault::for_tests([9;32]).seal("A_SECRET_FROM_A_DIFFERENT_VAULT");
     sqlx::query("UPDATE proxies SET password=? WHERE id=?").bind(sealed).bind(proxy).execute(&mut database).await.unwrap();

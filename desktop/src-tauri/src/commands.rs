@@ -419,6 +419,40 @@ pub async fn device_host(action:String, config:Option<serde_json::Value>) -> R<s
 }
 
 #[tauri::command]
+pub async fn devices(action:String,params:serde_json::Value)->R<serde_json::Value>{
+    if !["list","create","start","stop","recover","delete","call"].contains(&action.as_str()){
+        return Err(ApiErr::coded("device.invalid","device.invalid"));
+    }
+    if action=="call" && !["status","screenshot","tap","swipe","key","rotate","text"].contains(&params["command"]["action"].as_str().unwrap_or("")){
+        return Err(ApiErr::coded("device.invalid","device.invalid"));
+    }
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call(&format!("devices.{action}"),params).await?)
+}
+
+#[tauri::command]
+pub async fn device_install(app:tauri::AppHandle,id:String,generation:String)->R<Option<serde_json::Value>>{
+    use tokio::io::{AsyncReadExt,AsyncSeekExt};use sha2::{Digest,Sha256};use base64::Engine;
+    let Some(path)=crate::file_picker::choose(app,crate::file_picker::Kind::AndroidApk,None).await? else{return Ok(None);};
+    let mut file=tokio::fs::File::open(path).await.map_err(|_|ApiErr::coded("device.apkInvalid","device.apkInvalid"))?;
+    let meta=file.metadata().await.map_err(|_|ApiErr::coded("device.apkInvalid","device.apkInvalid"))?;
+    if !meta.is_file() || !(1..=512*1024*1024).contains(&meta.len()){return Err(ApiErr::coded("device.apkInvalid","device.apkInvalid"));}
+    let mut buffer=vec![0;1024*1024];let mut hash=Sha256::new();
+    loop{let n=file.read(&mut buffer).await.map_err(|e|ApiErr::local(e.to_string()))?;if n==0{break;}hash.update(&buffer[..n]);}
+    file.seek(std::io::SeekFrom::Start(0)).await.map_err(|e|ApiErr::local(e.to_string()))?;
+    let send=|command:serde_json::Value|{let params=serde_json::json!({"id":id,"generation":generation,"command":command});async move{crate::agent::call("devices.call",params).await}};
+    let result=async{
+        send(serde_json::json!({"action":"install_begin","size":meta.len(),"sha256":format!("{:x}",hash.finalize())})).await?;
+        loop{let n=file.read(&mut buffer).await.map_err(|e|ApiErr::local(e.to_string()))?;if n==0{break;}
+            send(serde_json::json!({"action":"install_chunk","data":base64::engine::general_purpose::STANDARD.encode(&buffer[..n])})).await?;
+        }
+        Ok::<_,ApiErr>(Some(send(serde_json::json!({"action":"install_finish"})).await?))
+    }.await;
+    if result.is_err(){let _=send(serde_json::json!({"action":"install_cancel"})).await;}
+    result
+}
+
+#[tauri::command]
 pub async fn core_versions(action: String, version: Option<String>, path: Option<String>) -> R<serde_json::Value> {
     let method=match action.as_str(){
         "list"=>"core.versions","install"=>"core.installVersion","remove"=>"core.removeVersion",

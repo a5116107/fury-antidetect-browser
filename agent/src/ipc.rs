@@ -202,22 +202,22 @@ struct Running {
     relay: tokio::task::JoinHandle<()>,
 }
 
-struct PendingProxyLease {
+pub(crate) struct PendingProxyLease {
     store: Store,
-    id: String,
+    pub(crate) id: String,
     armed: bool,
 }
 
 impl PendingProxyLease {
-    fn new(store: &Store, id: String) -> Self {
+    pub(crate) fn new(store: &Store, id: String) -> Self {
         Self { store: store.clone(), id, armed: true }
     }
 
-    fn transfer_to_running(&mut self) {
+    pub(crate) fn transfer_to_running(&mut self) {
         self.armed = false;
     }
 
-    async fn release_now(&mut self) -> anyhow::Result<()> {
+    pub(crate) async fn release_now(&mut self) -> anyhow::Result<()> {
         if !self.armed {
             return Ok(());
         }
@@ -279,6 +279,7 @@ pub struct Agent {
     proxy_protocols: crate::proxy_import::ProtocolCache,
     source_requests: crate::proxy_source::Requests,
     health: Arc<crate::health::Hub>,
+    devices: Arc<crate::devices::Hub>,
     backup_jobs: crate::backup::Jobs,
     backup_lock: Mutex<()>,
     running: Mutex<HashMap<String, Running>>,
@@ -414,6 +415,10 @@ impl Agent {
         // A browser may outlive an agent crash. Preserve its reservation until
         // an operator confirms that the old process is closed.
         store.mark_proxy_leases_for_recovery().await?;
+        let devices=Arc::new(crate::devices::Hub::default());
+        if let Err(error)=devices.initialize(&store).await {
+            tracing::warn!(error=%error,"saved devices remain protected until the vault is unlocked");
+        }
         // Every installation starts with somewhere to put a profile.
         store.default_project().await?;
         let persisted_api_settings = match store.local_api_settings().await {
@@ -478,6 +483,7 @@ impl Agent {
             proxy_protocols: Default::default(),
             source_requests: Default::default(),
             health: Default::default(),
+            devices,
             backup_jobs: Default::default(),
             backup_lock: Default::default(),
             running: Mutex::new(HashMap::new()),
@@ -777,6 +783,9 @@ impl Agent {
     }
 
     async fn ensure_proxy_idle(&self, id: &str) -> anyhow::Result<()> {
+        if self.devices.uses_proxy(id).await || self.store.devices().await?.iter().any(|d|d.proxy_id.as_deref()==Some(id) && (d.state.active()||d.state==crate::devices::model::State::NeedsRecovery)){
+            return Err(Coded{code:"device.proxyInUse",message:"device.proxyInUse".into()}.into());
+        }
         if self.store.proxy_has_active_lease(id).await? {
             return Err(Coded {
                 code: "ux.runningProtected",
@@ -812,7 +821,7 @@ impl Agent {
             running.iter_mut().all(|(_, e)| matches!(e.child.try_wait(), Ok(Some(_))))
         };
         let no_launch=self.opening.lock().unwrap_or_else(|e|e.into_inner()).is_empty();
-        none_open && no_launch && !self.backup_jobs.running() && self.backup_lock.try_lock().is_ok() && !self.core_download.lock().await.running && !self.farms.lock().await.list.iter().any(|f|!f.paused&&!f.finished()&&f.targets.iter().any(|t|t.is_local()))
+        none_open && no_launch && !self.devices.active().await && !self.backup_jobs.running() && self.backup_lock.try_lock().is_ok() && !self.core_download.lock().await.running && !self.farms.lock().await.list.iter().any(|f|!f.paused&&!f.finished()&&f.targets.iter().any(|t|t.is_local()))
     }
 
     /// Notice browsers the operator closed from their own window.
@@ -1075,11 +1084,20 @@ impl Agent {
     ) -> anyhow::Result<serde_json::Value> {
         use serde_json::json;
 
-        if matches!(method, "status" | "profile.launch") {
+        if matches!(method, "status" | "profile.launch") || method.starts_with("devices.") {
             self.cancel_idle_exit();
         }
         match method {
-            method if method.starts_with("deviceHost.") => crate::device_host::dispatch(&self.store,&method[11..],params).await.map_err(crate::device_host::coded),
+            method if method.starts_with("devices.") => {
+                let _route=if matches!(method,"devices.list"|"devices.call"){None}else{Some(self.route_lock.write().await)};
+                if _route.is_some(){anyhow::ensure!(!self.backup_jobs.running(),"backup.alreadyRunning");}
+                self.devices.dispatch(&self.store,&method[8..],params).await.map_err(crate::devices::coded)
+            },
+            method if method.starts_with("deviceHost.") => {
+                let _route=if method=="deviceHost.save"{Some(self.route_lock.write().await)}else{None};
+                if method=="deviceHost.save" && self.devices.active().await{return Err(Coded{code:"device.closeFirst",message:"device.closeFirst".into()}.into());}
+                crate::device_host::dispatch(&self.store,&method[11..],params).await.map_err(crate::device_host::coded)
+            },
             method if method.starts_with("workflows.") => self.workflow_dispatch(&method[10..],params).await,
             "backup.start" => self.start_backup(serde_json::from_value(params)?).await,
             "backup.status" => self.backup_status().await,
@@ -1092,6 +1110,7 @@ impl Agent {
                 let change: crate::front_proxy::Update = serde_json::from_value(params)
                     .map_err(|_| anyhow::anyhow!("Invalid front proxy fields"))?;
                 let _route_edit = self.route_lock.write().await;
+                if self.devices.active().await{return Err(Coded{code:"device.frontInUse",message:"device.frontInUse".into()}.into());}
                 let mut running = self.running.lock().await;
                 for entry in running.values_mut() {
                     anyhow::ensure!(entry.child.try_wait()?.is_some(), "Close all browser profiles before changing the global front proxy");
@@ -1131,13 +1150,14 @@ impl Agent {
 
             "agent.shutdown" => {
                 let _gate = self.backup_lock.lock().await;
+                if self.devices.active().await{return Err(Coded{code:"device.closeFirst",message:"device.closeFirst".into()}.into());}
                 if self.backup_jobs.running() {
                     let agent = self.me.get().and_then(|weak| weak.upgrade()).ok_or_else(|| anyhow::anyhow!("backup.failed"))?;
                     tokio::spawn(async move {
                         loop {
                             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                             let _gate = agent.backup_lock.lock().await;
-                            if !agent.backup_jobs.running() && agent.running.lock().await.is_empty() {
+                            if !agent.backup_jobs.running() && agent.running.lock().await.is_empty() && !agent.devices.active().await {
                                 std::process::exit(0);
                             }
                         }
@@ -1223,6 +1243,7 @@ impl Agent {
                 let running = self.running.lock().await;
                 Ok(json!({
                     "version": env!("CARGO_PKG_VERSION"),
+                    "devices_active": self.devices.active().await,
                     "front_proxy_enabled": self.store.front_proxy().await.map(|c| c.enabled).unwrap_or(false),
                     "core": self.core().map(|p| p.display().to_string()),
                     // Installed but the wrong Chrome: what it is and what is
@@ -2178,6 +2199,7 @@ impl Agent {
                 }
                 if !self.store.proxy_references(&id).await?.is_empty()
                     || !self.store.proxy_pool_references(&id).await?.is_empty()
+                    || self.store.devices().await?.iter().any(|d|d.proxy_id.as_deref()==Some(&id))
                 {
                     return Err(Coded { code:"ux.deleteProtected", message:"Remove this proxy from its profiles and pools before deleting it".into() }.into());
                 }

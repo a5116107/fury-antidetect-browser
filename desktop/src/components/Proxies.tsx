@@ -247,7 +247,7 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
   };
   const recoverPoolLease = async (member: ProxyPoolMember) => {
     if (poolBusy || member.lease_state !== "recovery_required" || !member.lease_id) return;
-    const profile = member.lease_profile_name || member.lease_profile_id || member.name;
+    const profile = member.lease_device_name || member.lease_profile_name || member.lease_profile_id || member.name;
     if (await ask({
       title: t("pool.confirmRecoverTitle"),
       detail: t("pool.confirmRecoverDetail", { profile }),
@@ -314,7 +314,7 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
                     <select aria-label={`${t("pool.memberKind")}: ${member.name}`} value={member.resource_kind} disabled={poolBusy || occupied} onChange={e => changePoolMemberKind(pool, member.proxy_id, e.target.value as ProxyPoolMember["resource_kind"])}>
                       <option value="fixed">{t("pool.kind.fixed")}</option><option value="session_template">{t("pool.kind.session_template")}</option><option value="dynamic_extracted">{t("pool.kind.dynamic_extracted")}</option>
                     </select>
-                    {member.lease_state === "recovery_required" ? <div className="proxyPoolRecovery" role="status"><span className="warn">{t("pool.recovery")}</span><span className="small">{t("pool.recoveryHint", { profile: member.lease_profile_name ?? member.lease_profile_id ?? "—", pid: member.lease_owner_pid ?? "?" })}</span><button className="ghost" disabled={poolBusy} onClick={() => void recoverPoolLease(member)}>{t("pool.recover")}</button></div> : inUse ? <span className="proxyPoolLeaseBadge" role="status">{t("pool.inUse", { profile: member.lease_profile_name ?? member.lease_profile_id ?? "—" })}</span> : <span className="proxyPoolLeaseBadge isFree">{t("pool.free")}</span>}
+                    {member.lease_state === "recovery_required" ? <div className="proxyPoolRecovery" role="status"><span className="warn">{t("pool.recovery")}</span><span className="small">{member.lease_device_id?t("pool.deviceRecovery",{device:member.lease_device_name??member.lease_device_id}):t("pool.recoveryHint", { profile: member.lease_profile_name ?? member.lease_profile_id ?? "—", pid: member.lease_owner_pid ?? "?" })}</span>{!member.lease_device_id&&<button className="ghost" disabled={poolBusy} onClick={() => void recoverPoolLease(member)}>{t("pool.recover")}</button>}</div> : inUse ? <span className="proxyPoolLeaseBadge" role="status">{t("pool.inUse", { profile: member.lease_device_name ?? member.lease_profile_name ?? member.lease_profile_id ?? "—" })}</span> : <span className="proxyPoolLeaseBadge isFree">{t("pool.free")}</span>}
                     <div className="proxyPoolMemberActions">
                       <IconButton icon="arrowUp" label={t("pool.moveUp")} disabled={poolBusy || occupied || member.position <= 0} onClick={() => movePoolMember(pool, member.proxy_id, -1)} />
                       <IconButton icon="arrowDown" label={t("pool.moveDown")} disabled={poolBusy || occupied || member.position >= pool.members.length - 1} onClick={() => movePoolMember(pool, member.proxy_id, 1)} />

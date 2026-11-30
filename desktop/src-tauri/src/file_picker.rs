@@ -6,18 +6,22 @@ static CLOSING: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy)]
-pub enum Kind { CoreArchive, BackupArchive, Directory }
+pub enum Kind { CoreArchive, BackupArchive, AndroidApk, Directory }
 
 impl Kind {
     #[cfg(target_os = "linux")]
     fn title(self) -> &'static str { match self {
         Self::CoreArchive => "Choose a browser archive", Self::BackupArchive => "Choose a Fury backup", Self::Directory => "Choose a folder",
+        Self::AndroidApk => "Choose an Android APK",
     } }
     #[cfg(any(windows, target_os = "linux"))]
     fn patterns(self) -> &'static [&'static str] { match self {
         Self::CoreArchive => &["*.tar.xz", "*.zip"], Self::BackupArchive => &["*.furybackup"], Self::Directory => &[],
+        Self::AndroidApk => &["*.apk"],
     } }
-    fn failed(self) -> ApiErr { let code = if matches!(self, Self::CoreArchive) { "core.pickerFailed" } else { "backup.pickerFailed" }; ApiErr::coded(code, code) }
+    fn failed(self) -> ApiErr { let code = match self {
+        Self::CoreArchive=>"core.pickerFailed",Self::AndroidApk=>"device.pickerFailed",Self::BackupArchive|Self::Directory=>"backup.pickerFailed",
+    }; ApiErr::coded(code, code) }
 }
 
 struct Active;
@@ -97,6 +101,7 @@ pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>)
             let setup = match kind {
                 Kind::CoreArchive => { let filter=kind.patterns().join(";"); format!("$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Browser archives ({filter})|{filter}';$d.CheckFileExists=$true;") },
                 Kind::BackupArchive => "$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Fury backup (*.furybackup)|*.furybackup';$d.CheckFileExists=$true;".into(),
+                Kind::AndroidApk => "$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Android APK (*.apk)|*.apk';$d.CheckFileExists=$true;".into(),
                 Kind::Directory => "$d=[Windows.Forms.FolderBrowserDialog]::new();$d.Description='Choose a Fury backup or recovery folder';$d.ShowNewFolderButton=$true;if($env:FURY_PICKER_INITIAL){$d.SelectedPath=$env:FURY_PICKER_INITIAL;}".into(),
             };
             let selected = if matches!(kind, Kind::Directory) { "$d.SelectedPath" } else { "$d.FileName" };

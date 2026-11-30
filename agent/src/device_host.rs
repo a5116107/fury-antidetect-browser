@@ -39,6 +39,7 @@ impl Check {
 pub struct Report {
     pub protocol: u32,
     pub sdk_root: String,
+    #[serde(default)] pub data_root: String,
     pub checks: Vec<Check>,
     pub verified: bool,
     pub memory_available: u64,
@@ -95,7 +96,7 @@ pub async fn native_probe(sdk: &str) -> Result<Report> {
         packages.iter().map(|(id,p)|package_check(&probe_root,id,p)).collect::<Vec<_>>()
     }).await?);
     checks.push(Check::new("resources",memory>=4*1024*1024*1024 && disk>=8*1024*1024*1024,"minimum"));
-    Ok(Report {protocol:1,sdk_root:root.to_string_lossy().into(),verified:checks.iter().all(|c|c.state=="verified"),checks,memory_available:memory,disk_available:disk})
+    Ok(Report {protocol:1,sdk_root:root.to_string_lossy().into(),data_root:crate::paths::data_dir().join("devices").to_string_lossy().into(),verified:checks.iter().all(|c|c.state=="verified"),checks,memory_available:memory,disk_available:disk})
 }
 
 #[cfg(not(target_os="linux"))]

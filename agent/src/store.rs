@@ -20,10 +20,14 @@ use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 
+#[path = "devices/store.rs"]
+mod devices;
+
 const VAULT_COLUMNS: &[(&str, &str, &[&str])] = &[
     ("proxies", "id", &["password", "rotate_url"]),
     ("credentials", "id", &["password", "totp"]),
     ("agent_settings", "key", &["value"]),
+    ("android_devices", "id", &["record"]),
 ];
 
 #[derive(Clone)]
@@ -244,6 +248,8 @@ pub struct ProxyPoolMember {
     pub lease_state: Option<String>,
     pub lease_profile_id: Option<String>,
     pub lease_profile_name: Option<String>,
+    pub lease_device_id: Option<String>,
+    pub lease_device_name: Option<String>,
     pub lease_owner_pid: Option<i64>,
 }
 
@@ -260,7 +266,8 @@ pub struct ProxyPool {
 pub struct ProxyLease {
     pub id: String,
     pub pool_id: String,
-    pub profile_id: String,
+    pub profile_id: Option<String>,
+    pub device_id: Option<String>,
     pub proxy_id: String,
     pub state: String,
     pub owner_pid: Option<i64>,
@@ -591,6 +598,7 @@ impl Store {
         }
 
         self.allow_profiles_without_a_project().await?;
+        self.migrate_device_leases().await?;
         Ok(())
     }
 
@@ -959,11 +967,13 @@ impl Store {
             let mut separated = query.separated(",");
             for id in ids { separated.push_bind(id); }
         }
-        query.push(") UNION SELECT proxy_id,profile_id FROM proxy_leases WHERE state IN ('reserved','active','recovery_required') AND proxy_id IN (");
+        query.push(") UNION SELECT proxy_id,COALESCE(profile_id,device_id) FROM proxy_leases WHERE state IN ('reserved','active','recovery_required') AND proxy_id IN (");
         {
             let mut separated = query.separated(",");
             for id in ids { separated.push_bind(id); }
         }
+        query.push(") UNION SELECT proxy_id,id FROM android_devices WHERE proxy_id IN (");
+        {let mut separated=query.separated(",");for id in ids{separated.push_bind(id);}}
         query.push(")) ORDER BY proxy_id,profile_id");
         let rows: Vec<(String, String)> = query.build_query_as().fetch_all(&self.pool).await?;
         let mut result = std::collections::HashMap::<String, Vec<String>>::new();
@@ -1264,6 +1274,7 @@ impl Store {
 
     async fn check_snapshot_secrets(connection: &mut sqlx::SqliteConnection, source: &crate::vault::Vault) -> anyhow::Result<()> {
         for (table, _, columns) in VAULT_COLUMNS {
+            if *table=="android_devices" && sqlx::query_scalar::<_,i64>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='android_devices'").fetch_one(&mut *connection).await?==0 {continue;}
             for column in *columns {
                 let values: Vec<String> = sqlx::query_scalar(&format!("SELECT {column} FROM {table} WHERE {column} IS NOT NULL"))
                     .fetch_all(&mut *connection).await?;
@@ -1300,6 +1311,7 @@ impl Store {
             // These are the entire local Store's sealed-column registry, not
             // arbitrary table/column names from an untrusted manifest.
             for (table, key, columns) in VAULT_COLUMNS {
+                if *table=="android_devices" && sqlx::query_scalar::<_,i64>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='android_devices'").fetch_one(&mut *tx).await?==0 {continue;}
                 for column in *columns {
                     let rows: Vec<(String, String)> = sqlx::query_as(&format!("SELECT {key}, {column} FROM {table} WHERE {column} IS NOT NULL"))
                         .fetch_all(&mut *tx).await?;
@@ -1599,9 +1611,11 @@ impl Store {
         Ok(sqlx::query_scalar(
             "SELECT id FROM profiles WHERE proxy_id=? AND deleted_at IS NULL
              UNION
-             SELECT profile_id FROM proxy_leases
-             WHERE proxy_id=? AND state IN ('reserved','active','recovery_required')",
+             SELECT COALESCE(profile_id,device_id) FROM proxy_leases
+             WHERE proxy_id=? AND state IN ('reserved','active','recovery_required')
+             UNION SELECT id FROM android_devices WHERE proxy_id=?",
         )
+        .bind(id)
         .bind(id)
         .bind(id)
         .fetch_all(&self.pool)
@@ -1747,8 +1761,9 @@ impl Store {
         .await?;
         anyhow::ensure!(active == 0, "pool.leaseActive");
         let assigned: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM profile_proxy_pools WHERE pool_id=?",
+            "SELECT (SELECT count(*) FROM profile_proxy_pools WHERE pool_id=?) + (SELECT count(*) FROM android_devices WHERE pool_id=?)",
         )
+        .bind(id)
         .bind(id)
         .fetch_one(&mut *tx)
         .await?;
@@ -1773,7 +1788,7 @@ impl Store {
                     x.id IS NOT NULL AS proxy_available,
                     x.name AS proxy_name, x.kind AS proxy_kind, x.host AS proxy_host, x.port AS proxy_port,
                     l.id AS lease_id, l.state AS lease_state, l.profile_id AS lease_profile_id, f.name AS lease_profile_name,
-                    l.owner_pid AS lease_owner_pid
+                    l.owner_pid AS lease_owner_pid, l.device_id AS lease_device_id
              FROM proxy_pools pp
              LEFT JOIN proxy_pool_members m ON m.pool_id=pp.id
              LEFT JOIN proxies x ON x.id=m.proxy_id AND x.deleted_at IS NULL
@@ -1785,6 +1800,7 @@ impl Store {
         )
         .fetch_all(&self.pool)
         .await?;
+        let device_names = self.devices().await?.into_iter().map(|d|(d.id,d.name)).collect::<std::collections::HashMap<_,_>>();
         let mut order = Vec::new();
         let mut pools = std::collections::HashMap::<String, ProxyPool>::new();
         for row in rows {
@@ -1818,6 +1834,8 @@ impl Store {
                 lease_state: row.try_get("lease_state")?,
                 lease_profile_id: row.try_get("lease_profile_id")?,
                 lease_profile_name: row.try_get("lease_profile_name")?,
+                lease_device_name: row.try_get::<Option<String>,_>("lease_device_id")?.and_then(|id|device_names.get(&id).cloned()),
+                lease_device_id: row.try_get("lease_device_id")?,
                 lease_owner_pid: row.try_get("lease_owner_pid")?,
             });
         }
@@ -1835,19 +1853,29 @@ impl Store {
         pool_id: &str,
         profile_id: &str,
     ) -> anyhow::Result<Option<ProxyLease>> {
+        self.lease_proxy(pool_id, Some(profile_id), None).await
+    }
+
+    pub async fn lease_proxy_for_device(&self, pool_id: &str, device_id: &str) -> anyhow::Result<Option<ProxyLease>> {
+        self.lease_proxy(pool_id, None, Some(device_id)).await
+    }
+
+    async fn lease_proxy(&self, pool_id: &str, profile_id: Option<&str>, device_id: Option<&str>) -> anyhow::Result<Option<ProxyLease>> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        anyhow::ensure!(profile_id.is_some() ^ device_id.is_some(), "pool.invalidOwner");
         let bound: Option<String> = sqlx::query_scalar(
-            "SELECT pool_id FROM profile_proxy_pools WHERE profile_id=?",
+            if device_id.is_some() {"SELECT pool_id FROM android_devices WHERE id=?"} else {"SELECT pool_id FROM profile_proxy_pools WHERE profile_id=?"},
         )
-        .bind(profile_id)
+        .bind(profile_id.or(device_id))
         .fetch_optional(&mut *tx)
         .await?;
         anyhow::ensure!(bound.as_deref() == Some(pool_id), "pool.profileBindingChanged");
         let existing: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM proxy_leases WHERE profile_id=?
+            "SELECT count(*) FROM proxy_leases WHERE (profile_id=? OR device_id=?)
              AND state IN ('reserved','active','recovery_required')",
         )
         .bind(profile_id)
+        .bind(device_id)
         .fetch_one(&mut *tx)
         .await?;
         anyhow::ensure!(existing == 0, "pool.leaseActive");
@@ -1869,18 +1897,20 @@ impl Store {
         let lease = ProxyLease {
             id: new_id(),
             pool_id: pool_id.into(),
-            profile_id: profile_id.into(),
+            profile_id: profile_id.map(str::to_owned),
+            device_id: device_id.map(str::to_owned),
             proxy_id,
             state: "reserved".into(),
             owner_pid: None,
         };
         sqlx::query(
-            "INSERT INTO proxy_leases(id,pool_id,profile_id,proxy_id,state,owner_pid,created_at,updated_at)
-             VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT INTO proxy_leases(id,pool_id,profile_id,device_id,proxy_id,state,owner_pid,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,?,?)",
         )
         .bind(&lease.id)
         .bind(&lease.pool_id)
         .bind(&lease.profile_id)
+        .bind(&lease.device_id)
         .bind(&lease.proxy_id)
         .bind(&lease.state)
         .bind(lease.owner_pid)
@@ -1949,6 +1979,8 @@ impl Store {
         confirmed_closed: bool,
     ) -> anyhow::Result<bool> {
         anyhow::ensure!(confirmed_closed, "pool.confirmCloseRequired");
+        let device:Option<String>=sqlx::query_scalar("SELECT device_id FROM proxy_leases WHERE id=?").bind(id).fetch_optional(&self.pool).await?.flatten();
+        anyhow::ensure!(device.is_none(),"device.recoveryRequired");
         let result = sqlx::query("DELETE FROM proxy_leases WHERE id=? AND state='recovery_required'")
             .bind(id)
             .execute(&self.pool)
@@ -2534,6 +2566,8 @@ mod credential_tests {
         let after = store.profiles(None).await.unwrap();
         let after = after.iter().find(|p| p.id == id).expect("the profile");
         assert!(after.allow_no_proxy, "the permission was not kept");
+        store.close_for_tests().await;
+        _d.close().await;
     }
 
     #[tokio::test]
@@ -2575,6 +2609,8 @@ mod credential_tests {
         let stored = read[0].totp.as_deref().unwrap();
         assert!(stored.starts_with("otpauth://totp/"), "{stored}");
         assert!(stored.contains("algorithm=SHA1"), "{stored}");
+        store.close_for_tests().await;
+        _d.close().await;
     }
 
     #[tokio::test]
@@ -2597,6 +2633,8 @@ mod credential_tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("base32"), "{err}");
+        store.close_for_tests().await;
+        _d.close().await;
     }
 
     #[tokio::test]
@@ -2624,6 +2662,8 @@ mod credential_tests {
             .await
             .unwrap();
         assert_eq!(left, 0, "a deleted login is still in the database");
+        store.close_for_tests().await;
+        _d.close().await;
     }
 }
 
@@ -2637,6 +2677,14 @@ mod tests {
     struct TestStore {
         store: Store,
         _dir: crate::tmp::TempDir,
+    }
+
+    impl TestStore {
+        async fn close(self) {
+            self.store.close_for_tests().await;
+            drop(self.store);
+            self._dir.close().await;
+        }
     }
 
     impl std::ops::Deref for TestStore {
@@ -2676,6 +2724,7 @@ mod tests {
         let settings = LocalApiSettings { enabled: true, port: 35000 };
         store.save_local_api_settings(&settings).await.unwrap();
         assert_eq!(store.local_api_settings().await.unwrap(), Some(settings));
+        store.close().await;
     }
 
     #[tokio::test]
@@ -2698,6 +2747,7 @@ mod tests {
 
         let recycled = store.claim_api_idempotency("token-hash", "request-1", "payload-b", 10_000 + 24 * 60 * 60 + 1).await.unwrap();
         assert!(matches!(recycled, ApiIdempotencyClaim::New));
+        store.close().await;
     }
 
     #[tokio::test]
@@ -2723,6 +2773,7 @@ mod tests {
         assert!(locked.front_proxy().await.is_err(), "locked credentials must not become a direct route");
         assert!(locked.save_front_proxy(&config).await.is_err(), "never save credentials as plain text");
         assert_eq!(s.front_proxy().await.unwrap().password, config.password);
+        s.close().await;
     }
 
     #[tokio::test]
@@ -2736,6 +2787,7 @@ mod tests {
         let saved: String = sqlx::query_scalar("SELECT value FROM agent_settings WHERE key='front_proxy'")
             .fetch_one(&s.pool).await.unwrap();
         assert!(saved.starts_with("fury:v1:"));
+        s.close().await;
     }
 
     #[tokio::test]
@@ -2752,6 +2804,7 @@ mod tests {
         assert_eq!(s.local_value("proxy_draft:test").await.unwrap(),Some(secret));
         s.save_local_value("proxy_draft:test",None).await.unwrap();
         assert!(s.local_value("proxy_draft:test").await.unwrap().is_none());
+        s.close().await;
     }
 
     fn blank(project: &str, name: &str) -> Profile {
@@ -2788,6 +2841,7 @@ mod tests {
         // a project to the sidebar.
         assert_eq!(id, s.default_project().await.unwrap());
         assert_eq!(s.projects().await.unwrap().len(), 1);
+        s.close().await;
     }
 
     #[tokio::test]
@@ -2801,6 +2855,7 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert_ne!(all[0].fp_seed, all[1].fp_seed, "two profiles shared a seed");
         assert!(all.iter().all(|p| p.fp_seed > 0));
+        s.close().await;
     }
 
     #[tokio::test]
@@ -2818,6 +2873,7 @@ mod tests {
         s.upsert_profile(&p).await.unwrap();
 
         assert_eq!(s.profile(&p.id).await.unwrap().unwrap().fp_seed, seed);
+        s.close().await;
     }
 
     #[tokio::test]
@@ -2865,6 +2921,7 @@ mod tests {
         let after = s.profiles(Some(&project)).await.unwrap();
         assert_eq!(after.len(), 1, "the profile went with the proxy");
         assert!(after[0].proxy.is_none());
+        s.close().await;
     }
 
     #[tokio::test]
@@ -2878,6 +2935,7 @@ mod tests {
         assert!(s.profile(&id).await.unwrap().is_none());
         // Still recoverable — that is what the trash in docs/12 restores from.
         assert!(s.deleted_profile_exists(&id).await.unwrap());
+        s.close().await;
     }
 
     #[tokio::test]
@@ -2899,6 +2957,7 @@ mod tests {
         assert_eq!(all.len(), 1, "the profile disappeared with its project");
         assert_eq!(all[0].name, "warmed");
         assert_eq!(all[0].project_id, None, "still filed under a deleted project");
+        s.close().await;
     }
 
     #[tokio::test]
@@ -2960,6 +3019,7 @@ mod tests {
             Some("Europe/Berlin"),
             "the launch path cannot see the exit it is supposed to follow"
         );
+        s.close().await;
     }
 
     #[tokio::test]
@@ -3019,6 +3079,7 @@ mod tests {
         // And the listing still shows nothing it does not need to.
         let listed = s.profiles(None).await.unwrap();
         assert_eq!(listed[0].proxy.as_ref().unwrap().password, None);
+        s.close().await;
     }
 
     #[tokio::test]
@@ -3037,6 +3098,7 @@ mod tests {
         assert!(names.contains(&Some("Shops")) && names.contains(&Some("Ads")));
 
         assert_eq!(s.profiles(Some(&a)).await.unwrap().len(), 1, "a project narrows it");
+        s.close().await;
     }
 
     #[tokio::test]
@@ -3053,6 +3115,7 @@ mod tests {
         assert_eq!(s.profile(&id).await.unwrap().unwrap().project_id, None);
         // Out of every project is still in the Profiles list.
         assert_eq!(s.profiles(None).await.unwrap().len(), 1);
+        s.close().await;
     }
 
     #[tokio::test]
@@ -3070,6 +3133,7 @@ mod tests {
         let back = s.profile(&id).await.unwrap().unwrap();
         assert_eq!(back.project_id, None);
         assert_eq!(s.profiles(None).await.unwrap().len(), 1);
+        s.close().await;
     }
 
     #[tokio::test]
@@ -3091,6 +3155,7 @@ mod tests {
         assert_eq!(back.fp_seed, seed);
         assert_eq!(back.tags, vec!["de".to_string()]);
         assert!(s.deleted_profiles().await.unwrap().is_empty());
+        s.close().await;
     }
 
     #[tokio::test]
@@ -3110,6 +3175,7 @@ mod tests {
         // Leaving a cookie jar behind for a profile the operator believes they
         // destroyed is the opposite of what emptying a trash means.
         assert!(!dir.exists(), "the profile directory survived the purge");
+        s.close().await;
     }
 
     #[tokio::test]
@@ -3123,6 +3189,7 @@ mod tests {
         // Still there: purge only ever touches rows a delete already hid, so a
         // stray call cannot destroy something in use.
         assert!(s.profile(&id).await.unwrap().is_some());
+        s.close().await;
     }
 
     #[test]
@@ -3251,6 +3318,7 @@ mod tests {
         // With the key at hand, clearing is still clearing.
         s.upsert_proxy(&Proxy { password: None, ..back }).await.unwrap();
         assert_eq!(s.proxies().await.unwrap()[0].password, None);
+        s.close().await;
     }
 }
 
@@ -3285,6 +3353,8 @@ mod proxy_session_tests {
         assert!(store.local_value(&format!("proxy_check:{}",p.id)).await.unwrap().is_none());
         assert!(store.replace_proxy_session(&p.id,&original.revision,"NEXTID02").await.unwrap().is_none());
         assert_eq!(store.proxy(&p.id).await.unwrap().unwrap().username,loaded.username);
+        store.close_for_tests().await;
+        _dir.close().await;
     }
 
     #[tokio::test]
@@ -3294,6 +3364,8 @@ mod proxy_session_tests {
         let (a,b) = tokio::join!(store.replace_proxy_session(&p.id,&revision,"NEXTID01"),store.replace_proxy_session(&p.id,&revision,"NEXTID02"));
         assert_eq!([a.unwrap().is_some(),b.unwrap().is_some()].iter().filter(|v|**v).count(),1);
         assert_eq!(store.proxies().await.unwrap().len(),1);
+        store.close_for_tests().await;
+        _dir.close().await;
     }
 
     #[tokio::test]
@@ -3304,6 +3376,8 @@ mod proxy_session_tests {
         assert!(store.replace_proxy_session(&p.id,&revision,"BAD-ID").await.unwrap().is_none());
         assert_eq!(store.proxy(&p.id).await.unwrap().unwrap().username,p.username);
         assert!(store.local_value(&format!("proxy_check:{}",p.id)).await.unwrap().is_some());
+        store.close_for_tests().await;
+        _dir.close().await;
     }
 }
 
@@ -3331,6 +3405,7 @@ mod profile_metadata_tests {
         assert!(store.patch_profile_metadata(&id,&Edit{expected:snapshot(),changes:stage("banned")}).await.unwrap().is_none());
         assert_eq!(store.patch_profile_metadata(&id,&Edit{expected:next,changes:stage("new")}).await.unwrap().unwrap(),snapshot());
         store.pool.close().await;
+        _dir.close().await;
     }
     #[tokio::test]
     async fn concurrent_metadata_edits_have_one_winner() {
@@ -3339,6 +3414,7 @@ mod profile_metadata_tests {
         let (a,b)=tokio::join!(store.patch_profile_metadata(&id,&a),store.patch_profile_metadata(&id,&b));
         assert_eq!([a.unwrap().is_some(),b.unwrap().is_some()].iter().filter(|v|**v).count(),1);
         store.pool.close().await;
+        _dir.close().await;
     }
     #[tokio::test]
     async fn metadata_errors_do_not_change_data_or_resurrect_deleted_profiles() {
@@ -3349,6 +3425,7 @@ mod profile_metadata_tests {
         assert!(store.patch_profile_metadata(&id,&Edit{expected:snapshot(),changes:stage("ready")}).await.unwrap().is_none());
         assert!(store.profiles(None).await.unwrap().is_empty());
         store.pool.close().await;
+        _dir.close().await;
     }
 }
 
@@ -3356,7 +3433,7 @@ mod profile_metadata_tests {
 mod proxy_pool_tests {
     use super::*;
 
-    async fn fixture(tag: &str) -> (crate::tmp::TempDir, Store, String, String) {
+    pub(super) async fn fixture(tag: &str) -> (crate::tmp::TempDir, Store, String, String) {
         let dir = crate::tmp::TempDir::new(tag);
         let store = Store::open_for_tests(&dir.join("fury.db")).await.unwrap();
         let project_id = store.default_project().await.unwrap();
@@ -3381,7 +3458,7 @@ mod proxy_pool_tests {
         (dir, store, project_id, proxy_id)
     }
 
-    fn profile(project_id: &str, name: &str) -> Profile {
+    pub(super) fn profile(project_id: &str, name: &str) -> Profile {
         Profile {
             id: String::new(),
             project_id: Some(project_id.to_owned()),
@@ -3467,6 +3544,8 @@ mod proxy_pool_tests {
         profile.proxy_pool_id = None;
         assert_eq!(store.upsert_profile(&profile).await.unwrap(), profile.id);
         assert!(store.delete_proxy_pool(&pool_id).await.unwrap());
+        store.close_for_tests().await;
+        _dir.close().await;
     }
 
     #[tokio::test]
@@ -3493,8 +3572,10 @@ mod proxy_pool_tests {
         let lease = a.or(b).unwrap();
         assert_eq!(lease.proxy_id, proxy_id);
         assert!(store.release_proxy_lease(&lease.id).await.unwrap());
-        let retry = if lease.profile_id == first.id { &second.id } else { &first.id };
+        let retry = if lease.profile_id.as_deref() == Some(&first.id) { &second.id } else { &first.id };
         assert!(store.lease_proxy_for_profile(&pool_id, retry).await.unwrap().is_some());
+        store.close_for_tests().await;
+        _dir.close().await;
     }
 
     #[tokio::test]
@@ -3524,6 +3605,8 @@ mod proxy_pool_tests {
         assert!(store.release_recovered_proxy_lease(&lease_a.id, false).await.is_err());
         assert!(store.release_recovered_proxy_lease(&lease_a.id, true).await.unwrap());
         assert!(store.release_recovered_proxy_lease(&lease_b.id, true).await.unwrap());
+        store.close_for_tests().await;
+        _dir.close().await;
     }
 
     #[tokio::test]
@@ -3552,6 +3635,8 @@ mod proxy_pool_tests {
         assert!(store.release_recovered_proxy_lease(&lease.id, true).await.unwrap());
         store.purge_profile(&target.id, &profile_dir).await.unwrap();
         assert!(!profile_dir.exists());
+        store.close_for_tests().await;
+        dir.close().await;
     }
 
     #[tokio::test]
@@ -3568,6 +3653,8 @@ mod proxy_pool_tests {
         assert!(store.lease_proxy_for_profile("no-pool", &first_id).await.is_err());
         assert!(store.lease_proxy_for_profile("no-pool", &second_id).await.is_err());
         assert_eq!(store.profiles(Some(&project)).await.unwrap().iter().filter(|p| p.proxy_id.as_deref() == Some(proxy_id.as_str())).count(), 2);
+        store.close_for_tests().await;
+        _dir.close().await;
     }
 
     #[tokio::test]
@@ -3584,5 +3671,7 @@ mod proxy_pool_tests {
         assert!(store.delete_proxy_pool(&pool_id).await.is_err());
         assert!(store.save_proxy_pool(Some("missing-pool"), "wrong recreation", &[member(&proxy_id)]).await.is_err());
         assert!(store.proxy_pools().await.unwrap().iter().all(|pool| pool.id != "missing-pool"));
+        store.close_for_tests().await;
+        _dir.close().await;
     }
 }

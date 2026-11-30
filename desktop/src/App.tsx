@@ -16,6 +16,7 @@ import { BookmarksView } from "./components/BookmarksView";
 import { ExtensionsView } from "./components/ExtensionsView";
 import { AssistantsView } from "./components/AssistantsView";
 import { TaskCenter } from "./components/TaskCenter";
+import {Devices} from "./components/Devices";
 import { TaskEditor } from "./components/TaskEditor";
 import { useAsk } from "./components/Ask";
 import {MirrorStart,MirrorWorkspace} from "./components/MirrorWorkspace";
@@ -283,7 +284,7 @@ export function App() {
   /** Which settings tab opens. "Connect a server" in Users means the team
    *  tab; it opened on General, one more click away from the only field that
    *  matters there, and a tester could not find where to sign in (14.10.2026). */
-  const [settingsTab, setSettingsTab] = useState<"general" | "network" | "team" | "about">("general");
+  const [settingsTab, setSettingsTab] = useState<"general" | "network" | "team" | "about" | "devices">("general");
   // Applied at the root before anything renders, so the first paint is already
   // the right theme rather than a flash of the wrong one.
   useTheme();
@@ -1050,7 +1051,7 @@ export function App() {
         }}
       />
       <main className="main">
-        <header className="head" hidden={view === "proxies" || view === "tasks"}>
+        <header className="head" hidden={view === "proxies" || view === "tasks" || view === "devices"}>
           <h1>
             {view === "trash"
               ? t("trash.title")
@@ -1058,6 +1059,8 @@ export function App() {
                 ? t("nav.tasks")
                 : view === "proxies"
                 ? t("nav.proxies")
+                : view === "devices"
+                ? t("nav.devices")
                 : view === "extensions"
                 ? t("nav.extensions")
                 : view === "bookmarks"
@@ -1110,7 +1113,7 @@ export function App() {
             predictable time is a beacon, and this is the same request the user
             would have made by visiting the releases page. See
             agent/src/core_download.rs. */}
-        {shell.agent_ready && !shell.core_ready && (
+        {view!=="devices" && shell.agent_ready && !shell.core_ready && (
           <div className="notice warnBar" role="status">
             <div style={{ flex: 1 }}>
               <strong>
@@ -1755,6 +1758,7 @@ export function App() {
         {/* No project selected is not the same as a project with no profiles,
             and saying the latter to someone who has been granted nothing sends
             them looking for a profile list that was never theirs. */}
+        {view === "devices" && local && <Devices onConfigure={()=>{setSettingsTab("devices");setSettingsOpen(true);}}/>}
         {view === "proxies" && (
           <Proxies
             key={proxyScope}

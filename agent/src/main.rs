@@ -20,8 +20,8 @@ mod cookies;
 mod diagnose;
 mod dock;
 mod device_host;
-#[cfg(any(target_os="linux",test))]
 mod device_network;
+mod devices;
 mod packet_wire;
 mod core_download;
 mod cores;
@@ -74,6 +74,10 @@ use relay::{Relay, Upstream};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os="linux")]
+    if args.first().is_some_and(|s|s=="android-worker") {
+        return devices::worker::run().await;
+    }
     #[cfg(target_os="linux")]
     if args.first().is_some_and(|s|s=="android-network") {
         return device_network::cli(args.get(1).ok_or_else(||anyhow::anyhow!("deviceNetwork.fdInvalid"))?.parse()?).await;

@@ -1,30 +1,29 @@
 # Project state
 
 <!-- resume:start -->
-Goal active original14=10verified/4partial. main,one worktree;local commit only,
-no upstream push. Node150d097 installed Windows/Linux (§32.4),original2profiles/
-11table hashes retained,native flows/cleanupPASS. Installed UI remains verified.
-PM12.3b TCP/DNS verified source/installed Linux CLI: sole Relay::dial,explicit DoH,shared wire
-(old wg wire/Pump.out deleted),one frame-policy,bounded flow/queue/read/DNS.
-DHCP8focused/WireGuard6PASS; latest fullAgent450pass/2ignored (25931),mobile20PASS.
-Installed Linux AOSP Wi-Fi TAP/DHCP70933 exit0:4DHCP replies,system/raw DNS→auth
-front/exit,TCP response,bad DNS ID rejected,front outage blocks,UDP/IPv6/private
-no bypass. Namespace/TAP/ADB/guest/scratch reclaimed. No static network setup.
-AOSP phone has no Ethernet service; use namespace-local VirtioWifi TAP.
-Final Agent/sidecar/build38312 exit0,deb installed exit0; byte identityPASS.
-Windows normal app unchanged; node150d097 installed UI proof remains valid.
-Retained node rollback dist/linux/previous/fury-0.7.3-pre-device-network-linux-x64.deb.
-Full suite earlier health fixture cleanup failures preserved (last449/1failed/2ignored).
-Focused11healthPASS; diagnostics now include raw OS code,not claiming root fixed.
-Health-recovery-01a22b67-af93-7f70-8677-9b5d8b4150af139264B native delete also
-host-rejected before execution; retained without alternate retry;
-prior host-rejected roots+health-work-01a22b1c-4747-7191-a4bf-90cc671577bc protected.
-Next persistent device worker/control with namespace-local Wi-Fi TAP,then
-create/start/stop/view/input/APK/pool leases/two-device isolation/persistence/
-reconnect/crash recovery/native UI. PM12 stayspartial. Explicit encrypted DNS
-only; unanswered product rule does not enable implicit services or UDP.
-Other waits: PM03 suppliers/operator,PM12 phone,PM13 SSO/IdP,PM14 signer/physical/
-RTO. No provider calls. No alternate deletion retry. Source/tests owned cleanup.
+Goal original14=10verified/4partial;main/one worktree;local commit only.
+PM12.3b persistent-device desktop workspace DELIVERED (§32.8); PM12 remains
+partial for Unicode bridge/device tasks/full mobile controls/physical phone.
+Final installed Win18324/Linux77089 native exit0: create/start/screen/APK/stop/
+delete/restart, actual DHCP+systemDNS→host front→exit→HTTPS PASS; themes/sizes/
+keyboard/0-errors and owned scratch PASS. Installed Linux11660 exit0:2AOSP,
+pool exclusivity, App/data reopen, crash/recovery, namespace/data cleanup PASS.
+Agent Win459PASS/2ignored, Linux465PASS/2ignored; desktop52PASS; TS/Vite/Python/
+Node/diff PASS; final full suites retained-scratch warnings0. 20 Store guards+
+16 tuple teardown fixed; TcpSocket fixes proven released-port reuse race.
+Final NSIS/deb built+installed; Win Agent exact CE2f2484, desktop only3-byte
+bundle mark; Linux Agent3240c5f0/desktop1dbe38a5 exact release. Real Windows
+normal app(no home/agent overrides) cloud/create/cancel/environment PASS;
+normal app reopened w/o debug, debug port closed; original2profiles/11table
+hashes unchanged, integrity=ok. Rollback installers retained. No upstream push.
+Next: Unicode input bridge and device task integration
+under original §32 contract. PM03 supplier/operator;PM13 SSO/IdP;PM14 signer/
+physical/RTO remain. SDK/cache reused; no supplier API calls.
+Cleanup host-rejected: prior35 roots5599273B+kfrtp4z6 138857215B; newp2ptude5
+8013883B+11 intermediate roots1712128B+obsolete dist-win Linuxdeb66235394B.
+Exact paths in DECISIONS/logs; no alternate retry. Final fixtures reclaimed.
+Optional Linux mobile suite19PASS/1missingJAVA_HOME; same pure-Java testPASS
+on existing WindowsJDK, not claimed Linux20PASS. No new toolchain installed.
 <!-- resume:end -->
 
 ## Acceptance
@@ -56,8 +55,10 @@ RTO. No provider calls. No alternate deletion retry. Source/tests owned cleanup.
 - PM12 partial: PM12.1 Firefox verified/installed on Windows/Linux (§31); PM12.2a
   native Android management local full flow and PM12.3a AOSP/KVM runtime verified,
   Windows/Linux updated (§32.2). PM12.2b emulator UX verified; physical phone and
-  PM12.3b node preparation installed (§32.4); device/pool/network/isolation/recovery remain open.
-- PM13 partial: two native clients verify actual team handoff/cookie roundtrip/lock,
+  PM12.3b installed workspace/network/pool/isolation/recovery verified (§32.8);
+  Unicode input, device tasks, full mobile control and physical phone remain open.
+- PM13 partial: SSO implementation and actual IdP integration remain open;
+  two native clients verify actual team handoff/cookie roundtrip/lock,
   fresh permissions/session revoke/key rotation/data restoration; SSO/IdP still open.
 - PM14 partial: manual full-data backup/independent key recovery verified on
   Windows/Linux; installed Windows and Linux private-X11 native flows complete
@@ -80,3 +81,8 @@ RTO. No provider calls. No alternate deletion retry. Source/tests owned cleanup.
 
 ## Historical cleanup wait
 - Named TEMP/test-fixture roots (including23 completed transfer-fixture roots/3887860B and workflow8261gq6r/11316901B) and desktop/dist/assets114 obsolete files(200244322B) have host-rejected native deletion requests; remain until host/operator releases the original native command. No alternate tool or move. Paths/sizes/history: [DECISIONS.md](DECISIONS.md#2026-11-29-—-retained-host-rejected-fixture-cleanup-inventory). User data, caches and rollback releases remain protected.
+
+- Current rejected cleanup: native Windows p2ptude5 8013883B;11 intermediate unit
+  roots1712128B; obsolete duplicate dist-win/fury-0.7.3-linux-x64.deb66235394B
+  (same hash as retained rollback). Host/operator owns release of native deletion.
+  Evidence: DECISIONS latest entry and devices-unit-windows-*-red.log; no retry.

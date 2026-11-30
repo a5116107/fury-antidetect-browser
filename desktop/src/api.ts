@@ -28,6 +28,13 @@ export interface BackupSummary {
 }
 
 export interface DeviceHostConfig {distribution:string;sdk_root:string}
+export interface CloudDevice {
+  id:string;name:string;node:DeviceHostConfig;ram_mib:number;cores:number;width:number;height:number;density:number;
+  proxy_id:string|null;pool_id:string|null;dns_url:string;dns_ca_pem:string|null;
+  state:"creating"|"stopped"|"starting"|"running"|"stopping"|"needs_recovery"|"error";
+  generation:string;revision:string;created_at:number;updated_at:number;last_error:string|null;
+}
+export type DeviceDraft=Pick<CloudDevice,"name"|"ram_mib"|"cores"|"width"|"height"|"density"|"proxy_id"|"pool_id"|"dns_url"|"dns_ca_pem">;
 export interface DeviceHostReport {
   protocol:number;sdk_root:string;verified:boolean;memory_available:number;disk_available:number;
   checks:{id:string;state:"verified"|"action_required";detail:string}[];
@@ -675,6 +682,8 @@ export interface ProxyPoolMember {
   lease_state: "reserved" | "active" | "recovery_required" | null;
   lease_profile_id: string | null;
   lease_profile_name: string | null;
+  lease_device_id: string | null;
+  lease_device_name: string | null;
   lease_owner_pid: number | null;
 }
 
@@ -1001,6 +1010,11 @@ export const api = {
   deviceHostNodes: ():Promise<{items:string[]}>=>cmd("device_host",{action:"nodes",config:null}),
   deviceHostCheck: (config:DeviceHostConfig):Promise<DeviceHostChecked>=>cmd("device_host",{action:"check",config}),
   deviceHostSave: (config:DeviceHostConfig):Promise<DeviceHostChecked>=>cmd("device_host",{action:"save",config}),
+  devices: ():Promise<{items:CloudDevice[]}>=>cmd("devices",{action:"list",params:{}}),
+  deviceCreate: (params:DeviceDraft):Promise<CloudDevice>=>cmd("devices",{action:"create",params}),
+  deviceAction:(action:"start"|"stop"|"recover"|"delete",device:CloudDevice,confirmed=false):Promise<CloudDevice>=>cmd("devices",{action,params:{id:device.id,revision:device.revision,confirmed}}),
+  deviceCall:<T>(device:CloudDevice,command:Record<string,unknown>):Promise<T>=>cmd("devices",{action:"call",params:{id:device.id,generation:device.generation,command}}),
+  deviceInstall:(device:CloudDevice):Promise<{installed:boolean}|null>=>cmd("device_install",{id:device.id,generation:device.generation}),
   health: <T>(action: string, id: string, origin: Origin, value?: HealthSettings, runId?: string): Promise<T> =>
     cmd<T>("profile_health", { action, id, origin, value: value ?? null, runId: runId ?? null }),
   proxyDraft: (scope: string): Promise<ProxyDraft | null> => cmd("proxy_draft", { action: "get", scope, draft: null }),

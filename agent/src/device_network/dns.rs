@@ -7,7 +7,7 @@ pub(crate) struct Resolver {
     _relay: crate::relay::Loopback,
 }
 impl Resolver {
-    pub(super) async fn new(upstream: Upstream, url: &str, ca: Option<&str>) -> Result<Self> {
+    pub(crate) async fn new(upstream: Upstream, url: &str, ca: Option<&str>) -> Result<Self> {
         let url = reqwest::Url::parse(url)?;
         ensure!(
             url.scheme() == "https"

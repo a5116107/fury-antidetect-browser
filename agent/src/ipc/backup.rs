@@ -20,6 +20,7 @@ impl Agent {
     }
 
     pub(super) async fn start_backup(&self, request: BackupRequest) -> anyhow::Result<serde_json::Value> {
+        if self.devices.active().await{return Err(Coded{code:"device.closeFirst",message:"device.closeFirst".into()}.into());}
         // Recovery and durable status transitions share one gate. A new job
         // must not overtake the previous worker's final SQLite write.
         let _gate = self.backup_lock.lock().await;

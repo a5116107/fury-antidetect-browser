@@ -153,6 +153,21 @@ class FixtureCleanupTests(unittest.TestCase):
                 self.assertEqual(helpers["desktop_config_digest"](), before)
         self.assertFalse(root.exists())
 
+    @unittest.skipUnless(os.name == "nt", "Native Windows WebView lifecycle")
+    def test_webview_exit_scope_is_the_exact_owned_temporary_profile(self):
+        wait_exit=helpers["wait_windows_webview_exit"]
+        with fixture_home("fury-webview-regression-") as name:
+            root=Path(name)
+            with patch.object(subprocess,"run") as run:
+                wait_exit(root/"webview",12345)
+                command=run.call_args.args[0]
+                self.assertEqual(command[-4:],["-Profile",str(root/"webview"),"-Owner","12345"])
+                self.assertIn("$live.CreationDate -eq $candidate.CreationDate",command[3])
+                self.assertIn("$_.ParentProcessId -eq $Owner",command[3])
+                with self.assertRaises(AssertionError):wait_exit(root/"other-profile",12345)
+                self.assertEqual(run.call_count,1,"Invalid scope starts no process cleanup")
+        self.assertFalse(root.exists())
+
     def test_delayed_release_repetition_and_failed_body(self):
         original = tempfile.TemporaryDirectory.cleanup
         for failed_body in (False, True, False):

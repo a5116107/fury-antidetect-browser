@@ -1489,3 +1489,122 @@ DHCP标识及分配边界；WireGuard共用wire回归6项。完整设备监督�
 最终Agent450pass／2既有ignored，网络8／WireGuard6／定点体检11pass，Python工具
 20pass；之前体检夹具回收失败及宿主拒删仍保留，不称根因已修复。CLI和验证
 桥接不是完整设备工作台：生产设备监督／画面输入／APK／租约／持久化恢复仍开放。
+
+
+### 32.6 PM12.3b 持久设备与原生工作台实施契约
+
+设备网络连接器留在操作者所在的 Fury Agent：Windows 的系统／前置代理仍由
+Windows解析和连接，不把127.0.0.1误当WSL的回环。Linux／WSL只运行设备worker，
+以受限、分帧的stdin/stdout复用控制与网络报文，不开放LAN／ADB／任意shell接口，
+不向设备或worker传代理凭据。Linux本机沿用同一协议，非两套监督实现。
+
+设备记录以UUID、节点／固定镜像、名称、资源预设、代理ID／池ID、显式DNS配置、
+运行代次和状态持久保存；沿用本机加密设置。设备数据按节点和设备独占目录，
+OS文件租约覆盖创建与整个运行期。creating/stopped/starting/running/stopping/
+needs_recovery/error真实回读，超时不自动重发启动。Agent退出／崩溃关闭传输后，
+worker回收QEMU／ADB和命名空间，保留用户盘；重启显示需恢复，不盲目重启。
+只有确认worker退出和租约释放后才能释放代理或删除数据，旧代次退出不得覆盖
+新运行。活跃设备也阻止Agent空闲退出／安装替换；已有浏览器行为和手工共享不变。
+
+worker只处理启停、状态、截图、触控、返回／主页／旋转、文本输入和APK安装等
+固定动作，参数逐项验证；不接受任意ADB／shell字符串。命令ID与超时相关联；
+失败显示未确认／重试，不把发送当成完成。APK经本机文件选择、大小与SHA256
+校验传输至节点私有暂存，安装结束回收，不留下多份包。Unicode输入需原生输入
+桥接并实测，不把英文ADB输入冒称多语言支持；管理APK在个人手机上的默认输入法
+和系统设置不被改变。正式设备记录／用户盘不由验收脚本临时目录替代。
+
+原生工作台提供设备列表／搜索／创建、资源／出口概要、准确状态、打开设备画面、
+输入、APK安装、停止确认和恢复／删除确认；无设备／节点离线／DNS未配置／资源
+不足／代理占用／失败重试与未保存状态统一。设备通道跟随既有最小权限边界，
+不增加公开HTTP任意命令路由。资源池必须复用PM03的同一事务选择和占用规则，
+不复制选择器或建立隐藏浏览器环境；结构迁移保留旧绑定与回滚证据。
+
+验收顺序：真实双设备创建→启动→画面／输入／APK→正常停止／重开数据→同池
+互斥→节点断线／Agent崩溃恢复；各层分别核对源码、安装身份和普通控件业务回读。
+Windows／Linux明暗与最小窗口、键盘、0页面错误及用户数据保留包含在每个交付
+切片；局部监督或接口通过不关闭PM12原始全部验收。物理手机观察仍单列。
+
+
+### 32.7 持久设备监督与桌面工作台验证记录
+
+已实现生产 Agent 设备记录、OS 存储租约、受限进程监督、代次／revision 围栏与
+共享池分配。没有创建隐藏浏览器环境；原池选择 SQL 仅保留一处，浏览器和设备
+持有同一类资源占用。迁移在 SQLite 事务中将旧 profile-only 租约改为
+profile/device 二选一，原代理、浏览器绑定、进程号和时间字段保留；重复打开不
+重复迁移。旧备份缺少 Android 表时继续兼容，不降低旧密文校验。
+
+Linux 生产监督的真实双 AOSP 验证：并行启动、池内互斥、截屏／按键、只向一台
+安装 APK、独立数据、正常停止后 APK／数据重开、Agent 强制结束、重启标待恢复、
+系统锁确认后释放占用、删除和命名空间／ADB／用户盘夹具回收，通过。启动就绪
+需唤醒屏幕、解除非安全键盘锁并启用设备 Wi-Fi；不绕过用户 PIN 或改变实体手机。
+
+修复已复现的三类生命周期缺口：分帧读取被 select! 取消会丢半帧，因此读任务
+独占一个有界消息通道；Tokio 通用 stdin 的阻塞读让已停止的 worker 等待到永远，
+改用 epoll 管理的继承管道；安装 APK 后立即终止 QEMU 会丢未刷盘的包状态，
+正常停止先执行设备 sync，再确认模拟器／worker 退出，最后释放租约。
+
+回归：Linux 全 Agent 464pass／2既有 ignored；Windows 设备定点8pass、桌面52pass；
+加密完整备份带 Android 用户盘与记录密钥重封装通过。Windows 全 Agent 曾出现
+456pass／1体检夹具回收失败／2ignored，保留原失败，不因 Linux 通过宣称其已修复。
+35份该次 Windows 夹具共5599273B的原生清理请求被宿主在执行前拒绝；另一次
+APK 选择器验收使用了错误的 helper mode，已按真实 PID 身份关闭任务独占的
+选择器；该失败夹具138857215B原生删除亦被宿主拒绝，保留且不换工具重试。
+
+普通桌面入口是侧栏“云设备”，提供搜索、创建、资源与出口、运行状态、画面和
+有限动作、系统 APK 选择器、停止／恢复／删除确认。两主题与900／1280窗口
+由原生客户端观察；CA高级区继承旧 modalBody 双栏导致最小窗口被底栏挡住，
+已在设备编辑器原位改为独立滚动正文，不以强制点击绕过。
+
+资料参照：AIGC Radar · aigcnews.cn 获取 Shadcn UI Blocks Empty State 01，
+固定提交73a69e9e458ed3633897445f6588f8a001f43f29、MIT；仅适配现有 Fury
+原语和容器，无新增 UI 依赖，完整许可写入 NOTICE。
+
+该记录不关闭 PM12：Unicode 输入桥接、设备任务整合、完整移动设备控制、实体
+手机及最终安装身份仍按原验收分开记录。Linux 本机备份包含其 devices 用户盘；
+Windows 备份不声称跨 WSL 打包用户盘，工作台和移动指南明确提示另行备份节点。
+
+
+### 32.8 持久云设备工作台本地交付（2026-11-30）
+
+本切片已完成源码、安装身份与原生业务闭环；原 PM12 总项和 PM12.3b 中尚未交付
+的设备任务整合保持开放，不以此工作台代替 Unicode 输入、完整移动设备控制或
+实体手机验收。入口为本机侧栏“云设备”；设置中的设备节点沿用已确认的
+Android Emulator＋AOSP＋KVM，Windows 连接已运行的 WSL，Linux 复用同一 worker。
+
+- 已安装 Windows 普通控件：创建／未保存确认／搜索／池选择／显式 DNS 与 CA／
+  启动／真实设备画面、主页和点击／系统 APK 选择器安装／停止／导航回读／删除／
+  Agent 重启；明暗×900／1280、键盘及0页面／控制台错误／失败请求全部通过。
+  APK 安装后等待20秒并采样真实图像颜色，拒绝将纯黑帧当作画面验收；未替换 DOM
+  或模拟 IPC。已安装 Linux GTK/WebKit 完成相应启停／画面／主页／删除、明暗
+  与窄窗／重启回读；私有 X11、DBus 和钥匙链在结束后回收。
+- 真实联网观察：Android wlan0 获得唯一 DHCP 地址，系统解析器主动解析本地
+  NXDOMAIN；原始 DNS-message 实际到达“宿主认证前置→认证出口→显式 HTTPS DNS”。
+  Windows 的连接器留在 Windows，未把宿主127.0.0.1替换为 WSL 回环；没有服务端
+  请求或“启动成功”冒充设备流量，也未访问供应商或消耗真实提取额度。
+- 最终已安装 Linux Agent 再验两台 AOSP：同池独占、并行隔离、截图／按键／APK、
+  正常停止后原 App／数据重开、Agent 强制结束后需恢复、OS 租约确认、删除及
+  guest／ADB／namespace／用户盘夹具回收全部通过。备份回归包含 Android 记录
+  密钥重封装与 Linux 节点用户盘；Windows 跨 WSL 用户盘仍明确另行备份。
+- 技术债修复：共用唯一池选择器，不再复制租约算法；20个 Store guard 和16个
+  tuple 夹具显式关闭 SQLite 并异步回收，最终两端全量均为0遗留目录告警。
+  原生 WebView 按准确 profile／PID／父进程／创建时间回收；GTK 等待动作启用，
+  不强制点击；端口拒绝测试持有不监听的 socket，消除被并行测试复用的竞态。
+  Windows Agent459pass／2既有 ignored；Linux465pass／2既有 ignored；desktop52pass；
+  TypeScript／Vite／Python语法／Node／diff 检查通过；夹具回收回归 Windows12项、
+  Linux13项通过（各4／3项平台跳过）。附加移动源码测试 Linux19项通过，Java项
+  缺少 JAVA_HOME；同一纯 Java 策略用既有 Windows JDK17单独通过，不宣称 Linux
+  20项全通过。既有大 chunk 告警没有隐藏。
+- 最终 Windows NSIS 和 Linux deb 均已安装；Windows Agent 与 release 字节相同，
+  桌面只有预期3字节 UNK→NSS 标记差异；Linux 两个安装可执行文件与 release
+  字节相同。普通 Windows 客户端无 FURY_HOME／FURY_AGENT 覆盖，实际用户数据
+  完成云设备创建入口／取消／环境列表；关闭诊断实例后无调试参数正常重开，
+  检测端口已关闭。原2环境和11张业务表哈希保持，SQLite integrity=ok。
+- 保留上一版安装包在既有交付目录的 rollback-devices；未推送官方上游。交付
+  校验和引用唯一 dist/linux 包；失败日志和最小截图保留为证据。历史及本轮
+  被宿主拒绝的原生目录删除仍依 STATE／DECISIONS 保留，不将其记为已清理。
+
+证据：`dist-win/devices-installed-{native-windows,native-linux,runtime}.log`、
+`devices-unit-{windows,linux}-final.log`、`devices-installed-identity.log`、
+`devices-linux-installed-identity.log`、`devices/installed-normal-user.png` 与
+`devices/native-live-screen.png`。真实供应商、SSO、正式签名与物理机器等原始
+验收不由这些本机夹具替代。实时执行状态仍仅在 STATE.md。

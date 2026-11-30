@@ -271,6 +271,42 @@ def fixture_home(prefix):
                 time.sleep(0.2)
 
 
+def wait_windows_webview_exit(profile, owner_pid):
+    """Wait for the exact owned WebView profile, not every desktop WebView."""
+    assert os.name == "nt"
+    profile=Path(profile).resolve()
+    assert profile.name=="webview" and profile.parent.parent==Path(tempfile.gettempdir()).resolve()
+    script=r'''
+param([string]$Profile,[uint32]$Owner)
+$ErrorActionPreference='Stop'
+$needle='--user-data-dir="'+$Profile+'"'
+function Owned {
+    @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($needle) })
+}
+$deadline=[DateTime]::UtcNow.AddSeconds(25)
+do {
+    $remaining=Owned
+    if (!$remaining.Count) { exit 0 }
+    Start-Sleep -Milliseconds 250
+} while ([DateTime]::UtcNow -lt $deadline)
+$root=@($remaining | Where-Object { $_.ParentProcessId -eq $Owner })
+if (!$root.Count) { throw 'Owned WebView parent identity changed; retained for inspection' }
+foreach ($candidate in $remaining) {
+    $live=Get-CimInstance Win32_Process -Filter ('ProcessId='+$candidate.ProcessId)
+    if ($live -and $live.CreationDate -eq $candidate.CreationDate -and
+        $live.CommandLine -eq $candidate.CommandLine) {
+        Stop-Process -Id $live.ProcessId -ErrorAction SilentlyContinue
+    }
+}
+$deadline=[DateTime]::UtcNow.AddSeconds(8)
+while ((Owned).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
+if ((Owned).Count) { throw 'Task-owned WebView did not release its profile' }
+'''
+    subprocess.run(["pwsh","-NoProfile","-Command",script,"-Profile",str(profile),"-Owner",str(owner_pid)],
+        check=True,timeout=45,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
+
+
 def verify_startup(executable,core):
     """Real process checks: a duplicate never opens data; a cold race has one owner."""
     with fixture_home('fury-startup-') as name:

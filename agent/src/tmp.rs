@@ -33,6 +33,12 @@ impl TempDir {
     pub fn keep(mut self) {
         self.keep = true;
     }
+
+    /// Let pending async consumers finish while Windows releases SQLite files.
+    #[cfg(test)]
+    pub async fn close(self) {
+        tokio::task::spawn_blocking(move || drop(self)).await.unwrap();
+    }
 }
 
 impl std::ops::Deref for TempDir {
@@ -76,6 +82,27 @@ impl Drop for TempDir {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test(flavor = "current_thread")]
+    async fn async_cleanup_allows_the_runtime_to_release_its_owned_file() {
+        let directory = super::TempDir::new("cleanup-async-consumer");
+        let path = directory.to_owned();
+        #[cfg(windows)]
+        let file = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new().create_new(true).write(true).share_mode(0)
+                .open(path.join("fixture.db")).unwrap()
+        };
+        #[cfg(not(windows))]
+        let file = std::fs::File::create(path.join("fixture.db")).unwrap();
+        let consumer = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            drop(file);
+        });
+        directory.close().await;
+        consumer.await.unwrap();
+        assert!(!path.exists(), "Cleanup must not block the runtime that owns its file");
+    }
+
     #[test]
     fn committed_data_is_kept_but_uncommitted_data_is_reclaimed() {
         let root = super::TempDir::new("import-lifecycle");

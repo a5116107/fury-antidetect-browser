@@ -265,7 +265,7 @@ async fn history_is_encrypted_bounded_scoped_recoverable_and_clearable() {
     store.close_for_tests().await;
     drop(store);
     let path = directory.to_owned();
-    drop(directory);
+    directory.close().await;
     assert!(
         !path.exists(),
         "Health history fixture is reclaimed after SQLite worker exit"
@@ -386,7 +386,7 @@ async fn work_is_exclusive_bounded_cancel_scoped_and_releases_its_owned_tabs() {
     store.close_for_tests().await;
     drop(store);
     let path = directory.to_owned();
-    drop(directory);
+    directory.close().await;
     assert!(
         !path.exists(),
         "Health work fixture is reclaimed after SQLite worker exit"

@@ -379,10 +379,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_closed_port_is_refused_not_unreachable() {
-        // Bind and drop: the port exists, nothing listens.
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        drop(l);
+        // Reserve without listening. Dropping a listener lets parallel tests
+        // reuse its ephemeral port before the refusal probe reaches it.
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = socket.local_addr().unwrap().port();
         let r = run(&format!("http://127.0.0.1:{port}"), None, None).await;
         assert!(!r.ok);
         let reach = r.steps.iter().find(|s| s.step == "reach").expect("reach ran");

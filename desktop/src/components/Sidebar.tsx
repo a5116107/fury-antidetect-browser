@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { Me, Project, Shell } from "../api";
 import { Icon } from "./Icon";
 
-export type View = "profiles" | "sharedWithMe" | "proxies" | "extensions" | "bookmarks" | "assistants" | "trash" | "users" | "tasks";
+export type View = "profiles" | "sharedWithMe" | "proxies" | "extensions" | "bookmarks" | "assistants" | "trash" | "users" | "tasks" | "devices";
 
 export function Sidebar({
   projects,
@@ -67,7 +67,7 @@ export function Sidebar({
         {/* "Shared with me" only when there is a server to be shared from.
             On a machine working alone it would be a permanently empty room. */}
         {((local
-          ? (["profiles", "proxies", "tasks", "extensions", "bookmarks", "assistants", "users", "trash"] as const)
+          ? (["profiles", "proxies", "devices", "tasks", "extensions", "bookmarks", "assistants", "users", "trash"] as const)
           : (["profiles", "sharedWithMe", "proxies", "tasks", "extensions", "bookmarks", "assistants", "users", "trash"] as const)) as readonly View[]
         ).map((v) => (
               <button

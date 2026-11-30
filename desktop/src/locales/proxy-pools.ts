@@ -1,6 +1,7 @@
 // Shared fallback text for proxy pools. English is the fallback for locales
 // without translated keys; Chinese and Russian override it in i18n.ts.
 export const proxyPoolsEnglish = {
+  "pool.deviceRecovery":"Device {device} was interrupted. Recover it in Cloud devices before releasing this proxy.",
   "pool.title": "Proxy pools",
   "pool.toggle": "Manage pools",
   "pool.close": "Hide pools",

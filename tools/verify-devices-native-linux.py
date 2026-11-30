@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""GTK/WebKit cloud-device controls, private X11/DBus/keyring and real AOSP."""
+import argparse
+import contextlib
+import http.server
+import os
+from pathlib import Path
+import runpy
+import signal
+import ssl
+import subprocess
+import sys
+
+HERE=Path(__file__).resolve().parent
+helpers=runpy.run_path(str(HERE/"verify-front-proxy.py"))
+backup=runpy.run_path(str(HERE/"verify-backup.py"))
+linux=runpy.run_path(str(HERE/"verify-linux.py"))
+mobile=runpy.run_path(str(HERE/"test-mobile.py"))
+devices=runpy.run_path(str(HERE/"verify-devices.py"))
+wait=backup["wait"]
+
+
+def session(args):
+    import gi
+    gi.require_version("Atspi","2.0")
+    from gi.repository import Atspi,GLib
+    Atspi.init();Atspi.set_timeout(1500,1500)
+    root=args.session_root;home=root/"agent";home.mkdir()
+    agent=helpers["Agent"](args.agent,home/"missing-core",home,native_endpoint=True)
+    evidence=HERE.parent/"dist-win/devices";evidence.mkdir(exist_ok=True)
+    app=wm=None
+    with backup["secret_service"](root),contextlib.ExitStack() as stack,(home/"desktop.log").open("wb") as log:
+        cert,key,_=mobile["certificate"](root)
+        doh=http.server.ThreadingHTTPServer(("127.0.0.1",0),devices["Dns"]);doh.hits=0
+        context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.load_cert_chain(cert,key)
+        doh.socket=context.wrap_socket(doh.socket,server_side=True);stack.enter_context(mobile["serving"](doh))
+        exit_proxy=stack.enter_context(helpers["serve"](helpers["proxy"]("linux-exit","exit-pass",{f"127.0.0.1:{doh.server_port}":doh.server_address})))
+        target=f"exit.invalid:{exit_proxy.server_address[1]}"
+        front=stack.enter_context(helpers["serve"](helpers["proxy"]("linux-front","front-pass",{target:exit_proxy.server_address})))
+        def nodes():
+            desktop=Atspi.get_desktop(0);queue=[desktop.get_child_at_index(i) for i in range(desktop.get_child_count())]
+            queue=[n for n in queue if n and n.get_process_id()==app.pid];found=[]
+            while queue and len(found)<2500:
+                node=queue.pop(0)
+                if node is None:continue
+                found.append(node);queue.extend(node.get_child_at_index(i) for i in range(min(node.get_child_count(),2500-len(found))))
+            return found
+        def find(name,roles=None,contains=False):
+            names=(name,) if isinstance(name,str) else name
+            def locate():
+                assert app.poll() is None,"Owned native Linux device workspace stays open"
+                try:
+                    for node in nodes():
+                        title=node.get_name()
+                        if not title and node.get_text_iface():title=Atspi.Text.get_text(node,0,-1)
+                        if (title in names or contains and any(value in title for value in names)) and (roles is None or node.get_role() in roles):
+                            if not node.get_state_set().contains(Atspi.StateType.SHOWING):node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+                            if node.get_state_set().contains(Atspi.StateType.SHOWING):return node
+                except GLib.GError:pass
+                return None
+            try:return wait(locate,"Native Linux control "+repr(names),100)
+            except Exception:
+                print("DEVICE_LINUX_CONTROLS:",[(n.get_role_name(),n.get_name()) for n in nodes() if n.get_name()][-60:],flush=True);raise
+        def click(name,roles=(Atspi.Role.PUSH_BUTTON,Atspi.Role.TOGGLE_BUTTON),contains=False):
+            def enabled():
+                node=find(name,roles,contains)
+                return node if node.get_state_set().contains(Atspi.StateType.SENSITIVE) else None
+            node=wait(enabled,"Native Linux enabled action "+repr(name),30);action=node.get_action_iface()
+            if action and action.get_n_actions():assert action.do_action(0)
+            else:
+                box=node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+                Atspi.generate_mouse_event(box.x+box.width//2,box.y+box.height//2,"b1c")
+        def fill(name,value):linux["type_input"](app.pid,find(name,(Atspi.Role.ENTRY,Atspi.Role.PASSWORD_TEXT),True),value)
+        def row():return next(iter(agent.call("devices.list")["items"]),None)
+        def state(expected):
+            def check():
+                device=row()
+                if device and device["state"]=="needs_recovery" and expected!="needs_recovery":raise AssertionError(device["last_error"])
+                return device if device and device["state"]==expected else None
+            return wait(check,"Native Linux device "+expected,240)
+        try:
+            agent.start();report=agent.call("deviceHost.save",dict(distribution="",sdk_root=str(args.sdk)))["report"]
+            agent.call("network.front_proxy.set",dict(enabled=True,kind="http",host="127.0.0.1",port=front.server_address[1],username="linux-front",password="front-pass",clear_auth=False))
+            proxy=agent.call("proxies.upsert",dict(id="",name="Linux native exit",kind="http",host="exit.invalid",port=exit_proxy.server_address[1],username="linux-exit",password="exit-pass",
+                last_country=None,last_ip=None,last_timezone=None,last_location=None,rotate_url=None,checker_url=None))["id"]
+            pool=agent.call("proxyPools.save",dict(name="Linux native pool",members=[dict(proxy_id=proxy,resource_kind="fixed")]))["id"]
+            # Source independent runtime evidence already covers the creation
+            # form. This observer verifies the actual Linux shell's controls.
+            device=agent.call("devices.create",dict(name="Linux native device",ram_mib=2048,cores=2,width=720,height=1280,density=320,proxy_id=None,pool_id=pool,
+                dns_url=f"https://127.0.0.1:{doh.server_port}/dns-query",dns_ca_pem=cert.read_text()))
+            state("stopped")
+            env={**agent.env,"FURY_AGENT":str(args.agent),"GDK_BACKEND":"x11","GTK_A11Y":"always","NO_AT_BRIDGE":"0",
+                "WEBKIT_DISABLE_DMABUF_RENDERER":"1","GTK_IM_MODULE":"gtk-im-context-simple","XMODIFIERS":"@im=none"}
+            env.pop("WAYLAND_DISPLAY",None)
+            config=home/"twmrc";config.write_text('RandomPlacement\nNoGrabServer\nTitleFont "fixed"\nResizeFont "fixed"\n')
+            wm=subprocess.Popen(["twm","-f",str(config)],env=env,stdout=log,stderr=log)
+            app=subprocess.Popen([str(args.desktop)],env=env,stdout=log,stderr=log)
+            click(("Cloud devices","云设备"));find("Linux native device")
+            fill(("Search devices","搜索设备"),"no-matching-device");find(("No matching devices","没有匹配的设备"));click(("Clear search","清空搜索"))
+            click(("Start device","启动设备"));state("running")
+            devices["observe_guest_dns"](report,row(),doh,front,exit_proxy)
+            click(("Open screen","打开画面"));find(("Device screen: click or swipe to interact","设备画面：点击或滑动进行操作"),None,True)
+            click(("Home","主页"));click(("Close device screen","关闭设备画面"))
+            click(("Stop device","停止设备"));click(("Stop device","停止设备"));state("stopped")
+            for theme,labels in (("dark",("Dark","深色")),("light",("Light","浅色"))):
+                click(("Settings","设置"));click(("General","常规"),(Atspi.Role.PAGE_TAB,));click(labels);click(("Done","完成"))
+                for width,height in ((900,560),(1280,800)):
+                    linux["capture_window"](app.pid,width,height,evidence/f"linux-{theme}-{width}.png")
+                    find(("Start device","启动设备"));find(("Delete device","删除设备"))
+            click(("Delete device","删除设备"));click(("Delete device","删除设备"));wait(lambda:row() is None,"Native Linux delete confirmed in real store",60)
+            find(("Your first Android device","创建第一台 Android 设备"))
+            linux["owned_window"](app.pid,close=True);app.wait(timeout=15);agent.stop();agent.start();assert not agent.call("devices.list")["items"]
+            assert doh.hits>0 and target in front.targets
+            print("DEVICE_NATIVE_LINUX: PASS (actual GTK controls: search/start/real AOSP screen/home/stop/delete, 2 themes/2 widths, Agent restart, same two-hop DNS)",flush=True)
+        finally:
+            if app and app.poll() is None:
+                with contextlib.suppress(Exception):linux["capture_window"](app.pid,1280,800,evidence/"linux-native-last.png")
+            if app and app.poll() is None:app.terminate();app.wait(timeout=8)
+            devices["reap_workers"](home);agent.stop()
+            if wm and wm.poll() is None:wm.terminate();wm.wait(timeout=5)
+            log.flush();(evidence/"linux-native.log").write_bytes((home/"desktop.log").read_bytes())
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--agent",required=True,type=Path);parser.add_argument("--desktop",required=True,type=Path);parser.add_argument("--sdk",required=True,type=Path)
+    parser.add_argument("--session-root",type=Path,help=argparse.SUPPRESS)
+    args=parser.parse_args();args.agent=args.agent.resolve();args.desktop=args.desktop.resolve();args.sdk=args.sdk.resolve()
+    if args.session_root:session(args);return
+    with linux["native_display"](True),helpers["fixture_home"]("fury-devices-gtk-") as name:
+        root=Path(name);env=dict(os.environ)
+        for key in ("DBUS_SESSION_BUS_ADDRESS","FURY_HOME","FURY_SOCKET","GNOME_KEYRING_CONTROL","SSH_AUTH_SOCK"):env.pop(key,None)
+        for key,folder in dict(HOME="user",XDG_DATA_HOME="data",XDG_CONFIG_HOME="config",XDG_CACHE_HOME="cache",XDG_RUNTIME_DIR="runtime",TMPDIR="tmp").items():
+            path=root/folder;path.mkdir(mode=0o700);env[key]=str(path)
+        process=subprocess.Popen(["dbus-run-session","--",sys.executable,str(Path(__file__).resolve()),"--agent",str(args.agent),"--desktop",str(args.desktop),"--sdk",str(args.sdk),"--session-root",str(root)],env=env,start_new_session=True)
+        try:assert process.wait(timeout=700)==0,"Native GTK cloud-device flow"
+        finally:
+            if process.poll() is None:os.killpg(process.pid,signal.SIGTERM);process.wait(timeout=10)
+            linux["stop_fixture_processes"](root)
+    assert not root.exists();print("DEVICE_NATIVE_LINUX_SCRATCH: PASS (private native/guest/Agent/X11/DBus/keyring/data reclaimed)",flush=True)
+
+
+if __name__=="__main__":main()

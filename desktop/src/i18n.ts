@@ -1,5 +1,6 @@
 import {coresEnglish,coresChinese} from "./locales/cores";
 import {deviceHostEnglish,deviceHostChinese} from "./locales/device-host";
+import {devicesEnglish,devicesChinese} from "./locales/devices";
 import {backupEnglish,backupChinese} from "./locales/backup";
 import {tasksEnglish,tasksChinese} from "./locales/tasks";
 import {workflowsEnglish,workflowsChinese} from "./locales/workflows";
@@ -68,6 +69,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 };
 
 const en = {
+  ...devicesEnglish,
   ...backupEnglish,
   ...localApiEnglish,
   ...healthEnglish,
@@ -1499,6 +1501,8 @@ export function dictionary(): Record<string, string> {
  *  translation stops the build rather than silently showing an identifier to a
  *  Russian-speaking operator. */
 const ru: Record<Key, string> = {
+  "pool.deviceRecovery":"Устройство «{device}» было прервано. Восстановите его в разделе Cloud devices перед освобождением прокси.",
+  ...devicesEnglish,
   ...backupEnglish,
   ...localApiEnglish,
   ...healthEnglish,
@@ -2966,6 +2970,8 @@ const ru: Record<Key, string> = {
 
 /** Simplified Chinese. A full record for the same reason as `ru`. */
 const zh: Record<Key, string> = {
+  "pool.deviceRecovery":"设备“{device}”的运行已中断，请到云设备页面恢复设备，再释放代理占用。",
+  ...devicesChinese,
   ...backupChinese,
   ...localApiChinese,
   ...healthChinese,

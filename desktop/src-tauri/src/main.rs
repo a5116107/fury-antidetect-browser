@@ -151,6 +151,8 @@ fn main() {
             commands::download_core,
             commands::core_versions,
             commands::device_host,
+            commands::devices,
+            commands::device_install,
             commands::choose_core_archive,
             commands::profile_core,
             commands::set_server,

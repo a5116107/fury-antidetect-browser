@@ -3202,3 +3202,60 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 .deviceHostChecks li > div { min-width: 0; }
 .deviceHostChecks p { margin: var(--s-1) 0 0; color: var(--text-dim); line-height: 1.55; overflow-wrap: anywhere; }
 .deviceHostChecks .networkBadge { flex: 0 0 auto; }
+
+/* Private Android device workspace; follows existing shell tokens. */
+.deviceToolbar { display:flex; align-items:center; gap:var(--s-2); flex-wrap:wrap; margin:var(--s-4) 0; }
+.deviceToolbar input[type="search"] { flex:1 1 220px; min-width:160px; }
+.deviceToolbar .small { margin-left:auto; }
+.deviceTableWrap { width:100%; overflow:auto; border:1px solid var(--line); border-radius:var(--r); }
+.deviceTable { width:100%; border-collapse:collapse; min-width:690px; }
+.deviceTable th,.deviceTable td { padding:var(--s-3) var(--s-4); border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
+.deviceTable th { color:var(--text-dim); font-size:12px; font-weight:550; }
+.deviceTable tbody tr:last-child td { border-bottom:0; }
+.deviceTable td > strong,.deviceTable td > .small { display:block; }
+.deviceTable td .small { margin-top:var(--s-1); color:var(--text-dim); }
+.deviceRowError { color:var(--warn); overflow-wrap:anywhere; }
+.deviceState { display:inline-flex; align-items:center; padding:4px 9px; border:1px solid var(--line-strong); border-radius:999px; color:var(--text-dim); font-size:12px; white-space:nowrap; }
+.deviceState.is-running { color:var(--ok); border-color:color-mix(in srgb,var(--ok) 50%,var(--line)); }
+.deviceState.is-needs_recovery,.deviceState.is-error { color:var(--warn); border-color:color-mix(in srgb,var(--warn) 55%,var(--line)); }
+.deviceRowActions { display:flex; flex-wrap:wrap; gap:var(--s-1); }
+.deviceRowActions button { min-height:32px; }
+.deviceEmpty { display:grid; place-items:center; min-height:300px; padding:var(--s-5); border:1px solid var(--line); border-radius:var(--r-lg); background:var(--surface); }
+.deviceEmptyCard { width:min(100%,480px); overflow:hidden; border:1px solid var(--line); border-radius:var(--r); background:var(--raised); }
+.deviceEmptyCard > header { padding:var(--s-4) var(--s-5); border-bottom:1px solid var(--line); }
+.deviceEmptyCard > header p { margin:var(--s-1) 0 0; color:var(--text-dim); font-size:13px; }
+.deviceEmptyBody { display:grid; justify-items:center; gap:var(--s-3); padding:var(--s-6) var(--s-5); text-align:center; }
+.deviceEmptyBody h3,.deviceEmptyBody p { margin:0; }
+.deviceEmptyBody p { max-width:370px; color:var(--text-dim); line-height:1.55; }
+.deviceEmptyBody > div { display:flex; justify-content:center; gap:var(--s-2); flex-wrap:wrap; }
+.deviceEditor { width:min(640px,calc(100vw - 32px)); }
+.deviceEditorBody { display:block; padding:var(--s-4) var(--s-5); overflow:auto; min-height:0; }
+.deviceEditor > .modalHead,.deviceViewer > .modalHead { padding-bottom:var(--s-3); border-bottom:1px solid var(--line); flex-shrink:0; }
+.deviceEditor > .modalHead > button,.deviceViewer > .modalHead > button { margin-left:auto; }
+.deviceEditor > .modalFoot { flex-shrink:0; justify-content:flex-end; }
+.deviceEditorBody fieldset,.deviceControls fieldset { display:grid; gap:var(--s-3); min-width:0; margin:0; padding:0; border:0; }
+.deviceEditorBody fieldset > label,.deviceFormGrid label,.deviceControls label { display:grid; gap:var(--s-1); font-weight:550; }
+.deviceFormGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s-3); }
+.deviceEditorBody details { display:grid; gap:var(--s-2); border-top:1px solid var(--line); padding-top:var(--s-3); }
+.deviceEditorBody details summary { cursor:pointer; color:var(--text-dim); }
+.deviceEditorBody textarea,.deviceControls textarea { width:100%; box-sizing:border-box; resize:vertical; }
+.deviceEditorBody .notice,.deviceEditorBody .error { overflow-wrap:anywhere; }
+.deviceViewer { width:min(1100px,calc(100vw - 32px)); height:min(850px,calc(100vh - 32px)); }
+.deviceViewer > .modalHead > div { display:flex; align-items:center; gap:var(--s-3); min-width:0; }
+.deviceViewerBody { display:grid; grid-template-columns:minmax(220px,1.1fr) minmax(220px,.9fr); gap:var(--s-4); padding:var(--s-4); min-height:0; overflow:auto; }
+.devicePhone { display:grid; place-items:center; min-height:250px; min-width:0; overflow:hidden; border:1px solid var(--line); border-radius:var(--r); background:#090b0e; }
+.deviceTouch { display:grid; place-items:center; width:100%; height:100%; min-height:250px; padding:0; border:0; background:transparent; touch-action:none; cursor:crosshair; }
+.deviceTouch img { display:block; max-width:100%; max-height:68vh; object-fit:contain; user-select:none; -webkit-user-drag:none; }
+.deviceControls { min-width:0; }
+.deviceControls fieldset { margin-top:var(--s-3); }
+.deviceControls form { display:grid; gap:var(--s-2); }
+.deviceNavigation { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s-2); }
+.deviceControls .hint { line-height:1.5; overflow-wrap:anywhere; }
+@media (max-width:720px) {
+  .deviceViewer { min-height:0; }
+  .deviceViewerBody { grid-template-columns:minmax(0,1fr); }
+  .devicePhone { min-height:190px; max-height:45vh; }
+  .deviceTouch { min-height:190px; }
+  .deviceTouch img { max-height:43vh; }
+  .deviceFormGrid { grid-template-columns:minmax(0,1fr); }
+}

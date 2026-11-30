@@ -1345,3 +1345,81 @@ Remove-Item of the newly owned health-recovery root above was also rejected by
 automatic host review before execution with `blocked by policy`. Keep that exact
 139264B root protected too; no alternate deletion tool or retry. This is a
 cleanup wait, not proof the intermittent producer error is fixed.
+
+
+## 2026-11-30 — persistent Android worker ownership and verified shutdown
+
+One Agent supervisor now serves native Linux and Windows→WSL through the same
+bounded frame/control protocol. The operator-side Agent owns front/exit/DNS
+credentials and Relay::dial. The PID+network-namespace worker owns the device
+OS file lease, guest data, private ADB and TAP; EOF stops it, not a hidden daemon.
+Pool selection remains the existing single SQLite transaction, with a nullable
+profile/device owner XOR and data-preserving migration; browser sharing is not
+converted into global endpoint exclusivity.
+
+Real two-device runtime disproved three assumptions: cancellation-safe select
+requires an owned frame reader (not dropped read_exact futures); Tokio stdin
+uses an uninterruptible blocking reader, so a live read kept the stopped worker
+process alive; QEMU console kill after APK install could lose PackageManager
+writes. Fixed in place with bounded reader channels, epoll pipes and guest sync
+before normal emulator exit. Actual APK and settings marker survive reopen;
+Agent crash leads to needs_recovery and OS-lease confirmation before release.
+
+New native Windows fixture exposed inherited modalBody two-column overflow at
+900px; the device editor body now owns a single scrollable column. APK picker
+acceptance initially passed helper mode `open`, which skips the filename field;
+use the existing `file` mode, never inject a file through Tauri or bypass UI.
+PID165516 was verified by parent253256/start2026-11-30T18:59:18.993185+08:00 and
+exact Android APK chooser arguments before termination. Its exited scratch
+`C:/Users/Administrator/AppData/Local/Temp/fury-device-native-kfrtp4z6`
+(138857215B) and35 earlier unit-test roots (5599273B; exact paths in
+dist-win/devices-unit-windows.log) had native Remove-Item rejected before
+execution. Preserve these roots, no alternate tool/move/deletion retry.
+
+Windows full unit456pass/1health-work cleanupfail/2ignored remains a failure;
+Linux full464pass/2ignored and Windows focused8/device+52/desktop do not waive it.
+Normal data and installed version identity are separately verified at delivery;
+a source test or private ephemeral guest is not proof of installation.
+
+
+### 2026-11-30 — device acceptance and fixture teardown corrections
+
+Native controls did not themselves guarantee a DNS query. The verifier now
+observes the exact guest OS lease, waits for wlan0 DHCP, requests a local
+NXDOMAIN through Android's real resolver and verifies both authenticated hops
+and the explicit HTTPS DNS service. This is observation, not a new product
+shell/ADB route. GTK actions now await SENSITIVE after asynchronous commands;
+Windows teardown waits for the exact owned WebView profile and rechecks PID,
+creation time, parent and command before a bounded hung-consumer stop.
+
+The Windows full-suite failure exposed test consumers closing SQLite only
+implicitly; synchronous directory Drop could block the current-thread runtime
+that still owned pending cleanup. Explicit close + async finalization now covers
+20 Store guards and16 tuple fixtures; the new exclusive-handle/current-thread
+regression and final Windows459pass/Linux465pass (2existing ignored each)
+reported zero retained-scratch warnings. A separate full run caught the actual
+closed-port probe reaching a listener that had reused its released port. The
+fixture now keeps a bound, non-listening TcpSocket until the probe finishes.
+Original failures remain in devices-unit-windows{-cleanup,-port}-red.log and
+devices-native-{windows,linux}-red.log; passing runs do not rewrite those results.
+
+Native Windows p2ptude5/113files/8013883B and11 completed intermediate unit
+roots/1712128B had native Remove-Item requests rejected before execution;
+retained without an alternate tool/move/retry. Exact eleven-root inventory is
+recoverable from devices-unit-windows-cleanup-red.log and -port-red.log.
+These remain distinct from the earlier35 rejected roots andkfrtp4z6, and from
+successfully reclaimed final runtime/native fixtures. No shared cache, user
+profile, active device or rollback installer was deleted.
+
+
+The obsolete `dist-win/fury-0.7.3-linux-x64.deb` (66235394B) is byte-identical to
+`dist/linux/rollback-devices/fury-0.7.3-linux-x64.deb`; its native single-file
+Remove-Item request was also host-rejected before execution. Retain the file,
+with no alternate retry. The delivery checksum manifest now points directly to
+the canonical new `dist/linux` package, not this stale copy.
+
+An optional Linux mobile-source test command finished19pass/1environment error
+because JAVA_HOME/native JDK is absent in that node. The identical pure-Java
+policy regression passed with the existing Windows JDK17; no Linux20pass claim
+or new duplicate toolchain. Final fixture-cleanup tests Windows12pass/4platform
+skips and Linux13pass/3platform skips cover the changed shared verifier.

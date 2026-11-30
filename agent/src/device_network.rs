@@ -5,7 +5,9 @@ use crate::{
     relay::{Relay, Upstream},
 };
 use anyhow::{ensure, Result};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+#[cfg(any(target_os="linux",test))]
+use serde::Deserialize;
 use smoltcp::{
     iface::{Config, Interface, SocketHandle, SocketSet},
     phy::{ChecksumCapabilities, Medium},
@@ -29,7 +31,7 @@ use tokio::{
 };
 
 mod dhcp;
-mod dns;
+pub(crate) mod dns;
 #[cfg(test)]
 mod tests;
 use dns::{question, Resolver};
@@ -57,6 +59,7 @@ pub struct Counters {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg(any(target_os="linux",test))]
 pub struct Settings {
     proxy_url: String,
     #[serde(default)]
@@ -67,6 +70,7 @@ pub struct Settings {
     dns_ca_pem: Option<String>,
 }
 
+#[cfg(any(target_os="linux",test))]
 impl Settings {
     pub async fn prepare(self) -> Result<(Upstream, Option<Arc<Resolver>>)> {
         let exit = crate::parse_upstream(&self.proxy_url)

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use crate::{store::Store, tmp::TempDir, vault::Vault};
 
-const ROOTS: &[&str] = &["profiles", "personas", "blocklists", "extensions", "templates.json",
+const ROOTS: &[&str] = &["profiles", "devices", "personas", "blocklists", "extensions", "templates.json",
     "farms.json", "bookmarks.json", "extension-keys.json"];
 const MAX_DECODED: u64 = 128 * 1024 * 1024 * 1024;
 const MAX_FILES: usize = 100_000;

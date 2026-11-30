@@ -343,6 +343,7 @@ async fn install(app: &tauri::AppHandle) -> Result<(), crate::commands::ApiErr> 
     // locks and relays, and the installer on Windows kills it outright.
     if let Ok(status) = crate::agent::call::<serde_json::Value>("status", serde_json::json!({})).await {
         let open = status["running"].as_array().map_or(0, Vec::len);
+        if status["devices_active"].as_bool()==Some(true){return Err(coded("device.closeFirst","device.closeFirst"));}
         if open > 0 {
             return Err(coded("profiles_open", format!("{open} profile(s) are open; close them first")));
         }
@@ -401,6 +402,10 @@ async fn install(app: &tauri::AppHandle) -> Result<(), crate::commands::ApiErr> 
                 }
             }
         }
+        Err(crate::agent::AgentError::Refused{message,code:Some(code)})=>{
+            INSTALLING.store(false,Ordering::SeqCst);
+            return Err(coded(&code,message));
+        },
         Err(e) => eprintln!("agent did not stop before the update: {e}"),
     }
 
