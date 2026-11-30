@@ -73,6 +73,39 @@ def session(args):
                 box=node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
                 linux["click_pointer"](app.pid,box.x+box.width//2,box.y+box.height//2)
         def fill(name,value):linux["type_input"](app.pid,find(name,(Atspi.Role.ENTRY,Atspi.Role.PASSWORD_TEXT),True),value)
+        def schedule_device(name,action):
+            click(("Tasks","任务中心"));click(("New task","新建任务"))
+            fill(("Task name","任务名称"),name)
+            combo=find(("Action","执行内容"),(Atspi.Role.COMBO_BOX,),True)
+            assert combo.get_component_iface().grab_focus()
+            linux["owned_window"](app.pid,key=0xff50)
+            for _ in range(3 if action=="device_start" else 4):linux["owned_window"](app.pid,key=0xff54)
+            linux["owned_window"](app.pid,key=0xff0d)
+            click("Linux native device",(Atspi.Role.CHECK_BOX,))
+            save=find(("Save task","保存任务"),(Atspi.Role.PUSH_BUTTON,))
+            assert not save.get_state_set().contains(Atspi.StateType.SENSITIVE)
+            click(("Allow this task to start or stop","允许任务在计划时间启动或停止"),(Atspi.Role.CHECK_BOX,),True)
+            click(("Save task","保存任务"))
+            def completed():
+                task=next((f for f in agent.call("farm.list")["farms"] if f["spec"]["name"]==name),None)
+                if task and task["history"]:
+                    latest=task["history"][-1]
+                    assert latest["state"]!="failed",latest.get("code")
+                    return task if latest["state"] in ("done","skipped") else None
+                # Closing a native WebKit modal replaces its accessible subtree.
+                try:
+                    for control in nodes():
+                        if control.get_role()==Atspi.Role.PARAGRAPH and control.get_text_iface():
+                            message=Atspi.Text.get_text(control,0,-1)
+                            assert not message.startswith("plan:"),message
+                except GLib.GError as error:
+                    if error.domain!="atspi_error":raise
+                return None
+            task=wait(completed,"Native Linux real device task "+name,300)
+            click(name);find(("Results reflect the confirmed device state.","结果以设备实际状态为准。"),None,True)
+            assert not any(n.get_name() in ("URLs (one per line)","访问网址（每行一个）") for n in nodes())
+            click("Linux native device")
+            return task
         def row():return next(iter(agent.call("devices.list")["items"]),None)
         def state(expected):
             def check():
@@ -99,7 +132,8 @@ def session(args):
             app=subprocess.Popen([str(args.desktop)],env=env,stdout=log,stderr=log)
             click(("Cloud devices","云设备"));find("Linux native device")
             fill(("Search devices","搜索设备"),"no-matching-device");find(("No matching devices","没有匹配的设备"));click(("Clear search","清空搜索"))
-            click(("Start device","启动设备"));state("running")
+            schedule_device("Linux scheduled start","device_start");state("running")
+            noop=schedule_device("Linux running no-op","device_start");assert noop["history"][-1]["code"]=="task.deviceAlready"
             devices["observe_guest_dns"](report,row(),doh,front,exit_proxy)
             click(("Open screen","打开画面"));find(("Device screen: click or swipe to interact","设备画面：点击或滑动进行操作"),None,True)
             devices["install_fixture"](agent,row(),args.apk)
@@ -138,7 +172,8 @@ def session(args):
             assert Atspi.Text.get_text(entry,0,-1)=="not-sent"
             print("DEVICE_NATIVE_LINUX_UNICODE: PASS (native clipboard/controls; actual Android Unicode readback; ordinary UID rejected; ACK/clear and no-editor retention)",flush=True)
             click(("Home","主页"));click(("Close device screen","关闭设备画面"))
-            click(("Stop device","停止设备"));click(("Stop device","停止设备"));state("stopped")
+            schedule_device("Linux scheduled stop","device_stop");state("stopped")
+            print("DEVICE_NATIVE_LINUX_TASKS: PASS (ordinary typed task editor/consent/keyboard/real start/no-op/stop/result navigation; persisted scheduler readback)",flush=True)
             for theme,labels in (("dark",("Dark","深色")),("light",("Light","浅色"))):
                 click(("Settings","设置"));click(("General","常规"),(Atspi.Role.PAGE_TAB,));click(labels);click(("Done","完成"))
                 for width,height in ((900,560),(1280,800)):

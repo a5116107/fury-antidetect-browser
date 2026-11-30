@@ -174,6 +174,27 @@ fn reclaim_interrupted_runs(root: &Path) -> Result<()> {
         );
         std::fs::remove_dir_all(path)?;
     }
+    // The caller owns the device's lifetime OS lease; its previous PID namespace
+    // has exited. Emulator's small PID file can otherwise match a reused PID in
+    // the next namespace and falsely report a running copy of this same AVD.
+    let avds = root.join("avds");
+    let avd = avds.join("FuryDevice.avd");
+    for dir in [&avds, &avd] {
+        match std::fs::symlink_metadata(dir) {
+            Ok(meta) => ensure!(meta.is_dir() && !meta.file_type().is_symlink(), "device.dataInvalid"),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let pid_lock = avd.join("hardware-qemu.ini.lock");
+    match std::fs::symlink_metadata(&pid_lock) {
+        Ok(meta) => {
+            ensure!(meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= 64, "device.dataInvalid");
+            std::fs::remove_file(pid_lock)?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+        Err(error) => return Err(error.into()),
+    }
     Ok(())
 }
 
@@ -911,6 +932,33 @@ esac
         assert_eq!(std::fs::read(disk).unwrap(), b"personal data");
     }
     #[test]
+    fn recovery_preserves_unexpected_pid_lock_shapes_and_link_targets() {
+        let root = crate::tmp::TempDir::new("device-recovery-lock-boundary");
+        let outside = crate::tmp::TempDir::new("device-recovery-lock-protected");
+        let avds = root.join("avds");
+        let avd = avds.join("FuryDevice.avd");
+        std::fs::create_dir(&avds).unwrap();
+        let protected = outside.join("hardware-qemu.ini.lock");
+        std::fs::write(&protected, b"outside data").unwrap();
+        std::os::unix::fs::symlink(&*outside, &avd).unwrap();
+        assert!(reclaim_interrupted_runs(&root).is_err());
+        std::fs::remove_file(&avd).unwrap();
+        std::fs::create_dir(&avd).unwrap();
+        let lock = avd.join("hardware-qemu.ini.lock");
+        std::os::unix::fs::symlink(&protected, &lock).unwrap();
+        assert!(reclaim_interrupted_runs(&root).is_err());
+        assert_eq!(std::fs::read(&protected).unwrap(), b"outside data");
+        std::fs::remove_file(&lock).unwrap();
+        std::fs::write(&lock, [b'x'; 65]).unwrap();
+        assert!(reclaim_interrupted_runs(&root).is_err());
+        assert_eq!(std::fs::metadata(&lock).unwrap().len(), 65);
+        std::fs::remove_file(&lock).unwrap();
+        std::fs::create_dir(&lock).unwrap();
+        assert!(reclaim_interrupted_runs(&root).is_err());
+        assert!(lock.is_dir());
+    }
+
+    #[test]
     fn recovery_reclaims_only_generation_scratch() {
         let root = crate::tmp::TempDir::new("device-recovery-scratch");
         let run = root.join(format!("run-{}", uuid::Uuid::now_v7()));
@@ -918,8 +966,20 @@ esac
         std::fs::create_dir(&run).unwrap();
         std::fs::write(run.join("install.apk"), b"partial").unwrap();
         std::fs::create_dir(&settings).unwrap();
+        let avd = root.join("avds/FuryDevice.avd");
+        std::fs::create_dir_all(&avd).unwrap();
+        let pid_lock = avd.join("hardware-qemu.ini.lock");
+        std::fs::write(&pid_lock, b"33\0").unwrap();
+        std::fs::write(avd.join("multiinstance.lock"), b"").unwrap();
+        std::fs::write(avd.join("userdata-qemu.img"), b"personal data").unwrap();
+        std::fs::write(avd.join("operator.lock"), b"keep").unwrap();
         reclaim_interrupted_runs(&root).unwrap();
         assert!(!run.exists());
         assert!(settings.is_dir());
+        assert!(!pid_lock.exists(), "An exited PID namespace can reuse the emulator PID; its abandoned PID lock is not a live owner");
+        assert!(avd.join("multiinstance.lock").is_file(), "Do not unlink another lock inode");
+        assert!(avd.join("operator.lock").is_file());
+        assert_eq!(std::fs::read(avd.join("userdata-qemu.img")).unwrap(), b"personal data");
+        reclaim_interrupted_runs(&root).unwrap();
     }
 }

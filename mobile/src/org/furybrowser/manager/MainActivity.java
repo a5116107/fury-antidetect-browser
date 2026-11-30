@@ -176,18 +176,6 @@ public final class MainActivity extends Activity implements ManagerApp.Listener 
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.setMargins(0,dp(12),0,dp(4));
         parent.addView(group,params);content=group;return parent;
     }
-    String state(String value){
-        switch(value){
-            case "pending":case "queued":case "scheduled":return "等待执行";
-            case "running":return "运行中";
-            case "succeeded":case "completed":case "complete":return "已完成";
-            case "failed":case "error":return "执行失败";
-            case "cancelled":return "已取消";
-            case "interrupted":return "已中断";
-            case "skipped":return "已跳过";
-            default:return "待确认";
-        }
-    }
     String verdict(String value){
         switch(value){
             case "pass":case "passed":return "通过";
@@ -207,17 +195,28 @@ public final class MainActivity extends Activity implements ManagerApp.Listener 
         if(id.equals(model.snapshot.optString("health_profile"))){
             JSONArray reports=model.snapshot.optJSONArray("health");
             if(reports==null||reports.length()==0)notice("待检测 · 主机尚无体检记录");
-            else{JSONObject report=reports.optJSONObject(0);notice("体检："+verdict(report.optString("verdict"))+" · "+state(report.optString("state")));}
+            else{JSONObject report=reports.optJSONObject(0);notice("体检："+verdict(report.optString("verdict"))+" · "+ApiPolicy.state(report.optString("state")));}
         }
         content=parent;
     }
     void task(JSONObject row){
         LinearLayout parent=resourceCard();
         String id=row.optString("id");boolean cancelled=row.optBoolean("cancelled");
-        heading(row,cancelled?"已取消":row.optBoolean("review_required")?"需要在主机确认":row.optBoolean("paused")?"已暂停":"已登记");
         JSONArray history=row.optJSONArray("history");
-        if(history!=null&&history.length()>0){JSONObject run=history.optJSONObject(history.length()-1);notice("最近运行："+state(run.optString("state"))+" · "+run.optInt("done")+"/"+run.optInt("total"));}
-        if(!cancelled&&(model.scopes.contains("tasks:cancel")||model.scopes.contains("*")))action("取消任务",model.allowed("tasks:cancel"),()->confirm("取消这个任务？","取消后不会自动重试。",()->model.command("/v1/tasks/"+id+"/cancel")));
+        String action=row.optString("action");boolean device=action.equals("device_start")||action.equals("device_stop");
+        boolean running=false,effect=false,failed=false;
+        if(history!=null)for(int i=0;i<history.length();i++){
+            JSONObject run=history.optJSONObject(i);if(run==null)continue;String status=run.optString("state");
+            running|=status.equals("running");effect|=status.equals("done")||status.equals("partial");failed|=status.equals("failed");
+        }
+        heading(row,ApiPolicy.taskSummary(cancelled,row.optBoolean("review_required"),row.optBoolean("paused"),running,effect,failed,device));
+        if(device)notice(action.equals("device_start")?"启动 Android 设备":"停止 Android 设备");
+        if(history!=null&&history.length()>0){JSONObject run=history.optJSONObject(history.length()-1);if(run!=null){
+            notice("最近运行："+ApiPolicy.state(run.optString("state"))+" · "+run.optInt("done")+"/"+run.optInt("total"));
+            if(run.optString("code").equals("task.deviceAppliedAfterCancel"))notice("已提交的设备动作已经生效；取消没有发送反向操作，请在主机核对设备。");
+            if(run.optString("code").equals("task.deviceAlready"))notice("设备已处于目标状态，本次无需变更。");
+        }}
+        if(!cancelled&&(model.scopes.contains("tasks:cancel")||model.scopes.contains("*")))action("取消任务",model.allowed("tasks:cancel"),()->confirm("取消这个任务？",device?"停止后续派发；已提交的设备动作仍会核对结果，取消不会撤回已生效的动作。":"取消后不会自动重试。",()->model.command("/v1/tasks/"+id+"/cancel")));
         content=parent;
     }
     void confirm(String title,String detail,Runnable action){new AlertDialog.Builder(this).setTitle(title).setMessage(detail)

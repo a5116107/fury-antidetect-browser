@@ -22,6 +22,11 @@ final class ApiPolicyTest {
             throw new AssertionError("Read failure and unconfirmed write need distinct recovery guidance");
         if(!ApiPolicy.problem(401,false).contains("重新配对")||!ApiPolicy.problem(429,false).contains("稍后"))
             throw new AssertionError("Revocation and throttling need actionable messages");
+        if(!ApiPolicy.state("done").equals("已完成")||!ApiPolicy.state("partial").equals("部分完成"))throw new AssertionError("Actual scheduler states");
+        if(!ApiPolicy.taskSummary(true,false,false,true,false,false,true).startsWith("正在取消"))throw new AssertionError("Running cancellation is not a terminal result");
+        if(!ApiPolicy.taskSummary(true,false,false,false,true,false,true).startsWith("有已生效动作"))throw new AssertionError("Cancellation does not conceal applied device effects");
+        if(!ApiPolicy.taskSummary(true,false,false,false,false,true,true).startsWith("执行失败"))throw new AssertionError("Device failure survives cancellation");
+        if(!ApiPolicy.taskSummary(true,false,false,false,true,false,false).equals("已取消"))throw new AssertionError("Old browser cancellation remains compatible");
         System.out.println("MOBILE_POLICY: PASS (HTTPS, URI, header injection, pins, route allowlist)");
     }
 }

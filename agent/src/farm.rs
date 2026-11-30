@@ -26,6 +26,8 @@ const MIN_WINDOW_MS: i64 = 10 * 60 * 1000;
 /// One profile in a plan, as the shell described it when the plan was made.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Target {
+    #[serde(default)]
+    pub resource: Resource,
     pub id: String,
     pub name: String,
     /// "local", "team" or "shared", as the shell has it. Anything but local is
@@ -39,6 +41,14 @@ pub struct Target {
     pub server: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Resource {
+    #[default]
+    Profile,
+    Device,
+}
+
 fn local() -> String {
     "local".into()
 }
@@ -46,6 +56,13 @@ fn local() -> String {
 impl Target {
     pub fn is_local(&self) -> bool {
         self.origin == "local"
+    }
+    fn owner_key(&self) -> (Resource, String) {
+        (self.resource, self.id.clone())
+    }
+    fn matches_action(&self,action:Action)->bool {
+        (self.resource==Resource::Device)==action.is_device()
+            && (self.resource!=Resource::Device || self.is_local() && self.server.is_none())
     }
 }
 
@@ -93,6 +110,11 @@ pub enum Action {
     Warm,
     Health,
     Workflow,
+    DeviceStart,
+    DeviceStop,
+}
+impl Action {
+    pub fn is_device(self)->bool {matches!(self,Self::DeviceStart|Self::DeviceStop)}
 }
 fn yes() -> bool {
     true
@@ -120,6 +142,9 @@ fn default_at_once() -> u32 {
 
 impl Spec {
     pub fn check(&self) -> anyhow::Result<()> {
+        if self.action.is_device() && (!self.urls.is_empty() || self.workflow.is_some() || self.close_after || self.follow_link || self.set_stage) {
+            return Err(err("task.deviceParameters"));
+        }
         match (self.action, &self.workflow) {
             (Action::Workflow, Some(workflow)) => workflow.check()?,
             (Action::Workflow, None) | (Action::Warm | Action::Health, Some(_)) => return Err(crate::workflow::error("wf.version")),
@@ -296,6 +321,8 @@ pub struct Run {
 /// A local session the agent is to start now.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Start {
+    #[serde(default)]
+    pub resource: Resource,
     pub action: Action,
     #[serde(default)]
     pub workflow: Option<crate::workflow::Invocation>,
@@ -390,6 +417,7 @@ impl Farms {
                                         && t.id.len() <= 256
                                         && t.name.len() <= 256
                                         && !t.id.chars().any(char::is_control)
+                                        && t.matches_action(f.spec.action)
                                 })
                                 && f.tracks.values().all(|tr| tr.sessions.len() <= 100)
                         })
@@ -509,6 +537,7 @@ impl Farms {
                     || t.id.chars().any(char::is_control)
                     || t.name.len() > 256
                     || !matches!(t.origin.as_str(), "local" | "team" | "shared")
+                    || !t.matches_action(spec.action)
                     || !ids.insert(&t.id)
             })
         {
@@ -615,8 +644,15 @@ impl Farms {
         else {
             return Ok(false);
         };
-        let outcome = if f.cancelled && !matches!(outcome, Outcome::Failed { .. }) {
-            Outcome::Cancelled
+        let outcome = if f.cancelled {
+            match outcome {
+                Outcome::Done { sites, cookies } if f.spec.action.is_device() => Outcome::Partial {
+                    sites, cookies, code: "task.deviceAppliedAfterCancel".into(),
+                },
+                Outcome::Failed { .. } | Outcome::Partial { .. } if f.spec.action.is_device() => outcome,
+                Outcome::Failed { .. } => outcome,
+                _ => Outcome::Cancelled,
+            }
         } else {
             outcome
         };
@@ -674,6 +710,7 @@ impl Farms {
             .find(|s| s.run_id == run)
             .unwrap();
         Ok(Start {
+            resource: f.targets.iter().find(|t|t.id==pid).unwrap().resource,
             action: f.spec.action,
             workflow: f.spec.workflow.clone(),
             profile_id: pid.into(),
@@ -836,12 +873,12 @@ impl Farms {
         f.revision += 1;
         self.save()
     }
-    fn occupied(&self) -> HashSet<String> {
+    fn occupied(&self) -> HashSet<(Resource, String)> {
         self.list
             .iter()
-            .flat_map(|f| f.tracks.iter())
-            .filter(|(_, tr)| tr.sessions.iter().any(Session::in_flight))
-            .map(|(pid, _)| pid.clone())
+            .flat_map(|f| f.tracks.iter().map(move |(pid,tr)|(pid,f.targets.iter().find(|t|&t.id==pid),tr)))
+            .filter(|(_, _,tr)| tr.sessions.iter().any(Session::in_flight))
+            .map(|(pid,target, _)| target.map(Target::owner_key).unwrap_or_else(||(Resource::Profile,pid.clone())))
             .collect()
     }
     pub fn due(&self, now: DateTime<Utc>, open: &HashSet<String>) -> Vec<Due> {
@@ -866,7 +903,7 @@ impl Farms {
                         .iter()
                         .any(|s| s.waiting() && s.at_ms <= ms(now))
                 }) && !open.contains(&t.id)
-                    && occupied.insert(t.id.clone())
+                    && occupied.insert(t.owner_key())
                 {
                     out.push(Due {
                         farm_id: f.id.clone(),
@@ -895,7 +932,7 @@ impl Farms {
             state: "running".into(),
             phase: "claimed".into(),
             done: 0,
-            total: if f.spec.action == Action::Workflow { 0 } else if f.spec.action == Action::Health {
+            total: if f.spec.action.is_device(){1}else if f.spec.action == Action::Workflow { 0 } else if f.spec.action == Action::Health {
                 8
             } else {
                 s.urls.len()
@@ -911,6 +948,7 @@ impl Farms {
         }
         f.revision += 1;
         Start {
+            resource: f.targets.iter().find(|t|t.id==pid).unwrap().resource,
             action: f.spec.action,
             workflow: f.spec.workflow.clone(),
             profile_id: pid.into(),
@@ -1008,7 +1046,7 @@ impl Farms {
                         if tr
                             .sessions
                             .iter()
-                            .any(|s| matches!(s.ended, Some(Outcome::Done { .. })))
+                            .any(|s| matches!(s.ended, Some(Outcome::Done { .. })) || f.spec.action.is_device() && matches!(&s.ended,Some(Outcome::Skipped{why}) if why=="task.deviceAlready"))
                         {
                             tr.days_done += 1;
                         }
@@ -1034,14 +1072,14 @@ impl Farms {
                     }
                 }
                 if tr.sessions.iter().any(|s| s.waiting() && s.at_ms <= now_ms)
-                    && !open.contains(&t.id)
-                    && !occupied.contains(&t.id)
+                    && (t.resource==Resource::Device || !open.contains(&t.id))
+                    && !occupied.contains(&t.owner_key())
                     && t.is_local()
                     && room > 0
                     && capacity > 0
                 {
                     ready.push(t.id.clone());
-                    occupied.insert(t.id.clone());
+                    occupied.insert(t.owner_key());
                     room -= 1;
                     capacity -= 1;
                 }

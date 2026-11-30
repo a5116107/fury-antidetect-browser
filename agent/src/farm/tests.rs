@@ -23,6 +23,7 @@ fn spec() -> Spec {
 
 fn target(id: &str, origin: &str) -> Target {
     Target {
+        resource: Resource::Profile,
         id: id.into(),
         name: id.into(),
         origin: origin.into(),

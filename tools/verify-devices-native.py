@@ -18,6 +18,7 @@ import ssl
 import subprocess
 import time
 import urllib.request
+import uuid
 
 HERE=Path(__file__).resolve().parent
 helpers=runpy.run_path(str(HERE/"verify-front-proxy.py"))
@@ -88,6 +89,22 @@ def main():
                     assert not any(m["lease_id"] for m in agent.call("proxyPools.list")[0]["members"])
                     assert doh.hits>0 and target in front.targets and f"127.0.0.1:{doh.server_port}" in exit_proxy.targets,"Windows front/exit carry real WSL Android DNS"
                     print("DEVICE_NATIVE_WINDOWS_ROUTE: PASS (host-side authenticated front/exit; namespace Android DNS; no hidden WSL localhost substitution)",flush=True)
+                if not args.empty_only:
+                    batch=[]
+                    for name in ("Native batch ready","Native batch removed"):
+                        batch.append(agent.call("devices.create",dict(name=name,ram_mib=2048,cores=1,width=720,height=1280,density=320,
+                            proxy_id=proxy,pool_id=None,dns_url=f"https://127.0.0.1:{doh.server_port}/dns-query",dns_ca_pem=cert.read_text())))
+                    wait(lambda:len(agent.call("devices.list")["items"])==2 and all(d["state"]=="stopped" for d in agent.call("devices.list")["items"]),"Mixed task fixtures initialized",70)
+                    spec=dict(request_id=str(uuid.uuid4()),name="Native mixed device task",action="device_stop",once_at_ms=int(time.time()*1000)+12000,
+                        close_after=False,urls=[],days=1,sites_per_day=[1,1],hours=[0,24],dwell_seconds=[1,1],follow_link=False,set_stage=False,at_once=2)
+                    agent.call("farm.create",dict(spec=spec,targets=[dict(id=d["id"],name=d["name"],origin="local",resource="device") for d in batch]))
+                    removed=next(d for d in agent.call("devices.list")["items"] if d["id"]==batch[1]["id"])
+                    agent.call("devices.delete",dict(id=removed["id"],revision=removed["revision"],confirmed=True))
+                    wait(lambda:len(agent.call("devices.list")["items"])==1,"One scheduled target removed before dispatch",60)
+                    ui("task-batch")
+                    remaining=agent.call("devices.list")["items"][0]
+                    agent.call("devices.delete",dict(id=remaining["id"],revision=remaining["revision"],confirmed=True))
+                    wait(lambda:not agent.call("devices.list")["items"],"Mixed task owned device reclaimed",60)
                 subprocess.run(["pwsh","-NoProfile","-Command",f"(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null"],capture_output=True,check=True,timeout=8)
                 app.wait(timeout=15);agent.stop();agent.start();assert not agent.call("devices.list")["items"]
                 print("DEVICE_NATIVE_READBACK: PASS (independent IPC/Agent restart; no remaining device or pool lease)",flush=True)

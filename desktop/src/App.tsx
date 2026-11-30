@@ -258,6 +258,8 @@ export function App() {
     };
   }, [shell?.agent_ready,mirrorRefresh]);
   const [view, setView] = useState<View>("profiles");
+  const [taskDeviceId,setTaskDeviceId]=useState<string>();
+  useEffect(()=>{if(view!=="devices")setTaskDeviceId(undefined);},[view]);
   const [openOnly, setOpenOnly] = useState(false);
   const workspaceFilters: ProfileFilters = { query, tag, stage, openOnly, favoritesOnly };
   useEffect(() => {
@@ -1088,7 +1090,7 @@ export function App() {
         )}
 
         {view!=="tasks" && farms?.farms.some(f=>f.review_required) && <div className="notice warnBar" role="status"><span>{t("task.reviewBanner")}</span><button onClick={()=>setView("tasks")}>{t("nav.tasks")}</button></div>}
-        {view === "tasks" && <TaskCenter snapshot={farms} error={taskError} onRefresh={refreshFarms} shell={shell}/>}
+        {view === "tasks" && <TaskCenter snapshot={farms} error={taskError} onRefresh={refreshFarms} shell={shell} onOpenDevice={id=>{setTaskDeviceId(id);setView("devices");}}/>}
 
         {mirror && <MirrorWorkspace status={mirror} unavailable={mirrorError} onStatus={setMirror} onRefresh={()=>setMirrorRefresh(n=>n+1)}/>}
         {mirrorNote && <div className="notice" role="status"><span>{mirrorNote}</span><button className="ghost" onClick={()=>setMirrorNote(null)}>{t("app.dismiss")}</button></div>}
@@ -1113,7 +1115,7 @@ export function App() {
             predictable time is a beacon, and this is the same request the user
             would have made by visiting the releases page. See
             agent/src/core_download.rs. */}
-        {view!=="devices" && shell.agent_ready && !shell.core_ready && (
+        {view!=="devices" && view!=="tasks" && shell.agent_ready && !shell.core_ready && (
           <div className="notice warnBar" role="status">
             <div style={{ flex: 1 }}>
               <strong>
@@ -1758,7 +1760,7 @@ export function App() {
         {/* No project selected is not the same as a project with no profiles,
             and saying the latter to someone who has been granted nothing sends
             them looking for a profile list that was never theirs. */}
-        {view === "devices" && local && <Devices onConfigure={()=>{setSettingsTab("devices");setSettingsOpen(true);}}/>}
+        {view === "devices" && local && <Devices initialDeviceId={taskDeviceId} onConfigure={()=>{setSettingsTab("devices");setSettingsOpen(true);}}/>}
         {view === "proxies" && (
           <Proxies
             key={proxyScope}

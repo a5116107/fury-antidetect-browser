@@ -7,7 +7,6 @@ supplier endpoint, user browser, desktop proxy or shared ADB daemon is touched.
 """
 import argparse
 import base64
-import concurrent.futures
 import contextlib
 import hashlib
 import http.server
@@ -22,6 +21,11 @@ import sys
 import signal
 import re
 import xml.etree.ElementTree as ET
+import time
+import uuid
+import socket
+import urllib.request
+import urllib.error
 
 HERE=Path(__file__).resolve().parent
 support=runpy.run_path(str(HERE/"verify-front-proxy.py"))
@@ -186,6 +190,19 @@ def session(args):
             current=row(device);return agent.call("devices.call",dict(id=device["id"],generation=current["generation"],command=command))
         def adb(device,*parts):
             return guest_adb(report,device,*parts)
+        def task(action,device,name,other=()):
+            spec=dict(request_id=str(uuid.uuid4()),action=action,once_at_ms=1,close_after=False,name=name,urls=[],days=1,
+                sites_per_day=[1,1],hours=[0,24],dwell_seconds=[1,1],follow_link=False,at_once=2,set_stage=False,workflow=None)
+            params=dict(spec=spec,targets=[dict(id=d["id"],name="Stale caller label",origin="local",resource="device",timezone=None) for d in (device,*other)])
+            identity=agent.call("farm.create",params)["id"]
+            assert agent.call("farm.create",params)["id"]==identity,"Creation reuses the sole task idempotency identity"
+            return identity
+        def task_row(identity):return next(f for f in agent.call("farm.list")["farms"] if f["id"]==identity)
+        def task_done(identity):
+            def completed():
+                record=task_row(identity);history=record["history"]
+                return history[-1] if len(history)>=len(record["targets"]) and all(r["state"]!="running" for r in history) else None
+            return wait(completed,"Actual device task terminal result",280)
         try:
             agent.start();assert agent.call("vault.retry")["available"]
             report=agent.call("deviceHost.save",dict(distribution="",sdk_root=str(args.sdk)))["report"]
@@ -200,9 +217,40 @@ def session(args):
             for name in ("Device A","Device B","Pool wait"):
                 device=agent.call("devices.create",dict(name=name,**spec));devices.append(device);state(device,"stopped",60)
             a,b,c=devices
-            with concurrent.futures.ThreadPoolExecutor(2) as executor:
-                list(executor.map(lambda d:operate(d,"start"),(a,b)))
+            with socket.socket() as reservation:reservation.bind(("127.0.0.1",0));api_port=reservation.getsockname()[1]
+            agent.call("localApi.settings.save",dict(enabled=True,port=api_port))
+            wait(lambda:agent.call("localApi.settings.get")["listener"]["state"]=="listening","Existing scoped HTTP API",10)
+            reader=agent.call("localApi.tokens.create",dict(name="Device task reader",scopes=["tasks:read"]))["token"]
+            writer=agent.call("localApi.tokens.create",dict(name="Device task cancellation",scopes=["tasks:cancel"]))["token"]
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            def request(method,path,token,key=None):
+                headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}
+                if key:headers["Idempotency-Key"]=key
+                request=urllib.request.Request(f"http://127.0.0.1:{api_port}"+path,method=method,headers=headers,data=b"{}" if method=="POST" else None)
+                try:
+                    with opener.open(request,timeout=10) as response:return response.status,json.load(response)
+                except urllib.error.HTTPError as error:return error.code,json.load(error)
+            start_task=task("device_start",a,"Scheduled device start")
+            wait(lambda:any(r["phase"]=="device_wait" for r in task_row(start_task)["history"]),"Task start was really submitted before cancellation",180)
+            cancel_path=f"/v1/tasks/{start_task}/cancel";key=str(uuid.uuid4())
+            assert request("POST",cancel_path,reader,key)[0]==403
+            cancelled=request("POST",cancel_path,writer,key);assert cancelled[0]==200
+            assert request("POST",cancel_path,writer,key)==cancelled,"HTTP cancel uses the existing idempotency boundary"
+            listed=request("GET","/v1/tasks",reader);assert listed[0]==200
+            assert any(t["id"]==start_task and t["action"]=="device_start" for t in listed[1]["data"])
+            assert all("targets" not in t and "urls" not in t and "bindings" not in t for t in listed[1]["data"])
+            assert request("POST",f"/v1/tasks/{start_task}/execute",writer,str(uuid.uuid4()))[0]==404
+            print("DEVICE_TASK_API: PASS (actual task read/cancel, scope 403, idempotent cancellation, narrow result payload; no arbitrary execute route)",flush=True)
+            operate(b,"start")
             state(a,"running");state(b,"running")
+            applied=task_done(start_task)
+            assert applied["state"]=="partial" and applied["code"]=="task.deviceAppliedAfterCancel","Cancellation never conceals a real device effect"
+            assert task_row(start_task)["targets"][0]["name"]=="Device A"
+            current_generation=row(a)["generation"]
+            noop=task("device_start",a,"Already running device")
+            assert task_done(noop)["code"]=="task.deviceAlready" and row(a)["generation"]==current_generation
+            assert not agent.call("status")["running"],"Device scheduling creates no hidden browser profile"
+            print("DEVICE_TASK_START: PASS (sole scheduler/idempotency/typed device owner; cancel-after-submission records real effect; already-target is no-op; no browser launch)",flush=True)
             observe_guest_dns(report,a,doh,front,exit_proxy)
             live=workers(home)
             if len(live)!=2:
@@ -213,6 +261,12 @@ def session(args):
             error=agent.call("devices.start",dict(id=c["id"],revision=row(c)["revision"]),error=True)
             assert "pool.exhausted" in json.dumps(error)
             assert row(c)["state"]=="stopped"
+            exhausted=task("device_start",c,"Scheduled mixed device batch",other=(a,))
+            task_done(exhausted);mixed=task_row(exhausted)["history"]
+            failed=next(r for r in mixed if r["state"]=="failed");assert failed["code"]=="pool.exhausted"
+            assert next(r for r in mixed if r["profile_id"]==a["id"])["code"]=="task.deviceAlready"
+            assert row(c)["state"]=="stopped"
+            print("DEVICE_TASK_FAILURE: PASS (actual pool exhaustion is an actionable task failure; no guest or supplier request)",flush=True)
             assert not agent.call("agent.shutdown",dict(when_idle=True))["stopping"]
             agent.call("agent.shutdown",error=True)
             agent.call("devices.stop",dict(id=a["id"],revision=row(a)["revision"],confirmed=False),error=True)
@@ -228,7 +282,10 @@ def session(args):
             assert b"org.furybrowser.inputtest" not in adb(b,"shell","pm","list","packages")
             observe_guest_unicode(agent,report,row(a))
             print("DEVICE_POOL_INPUT_APK: PASS (same-pool exclusivity, scoped commands, actual screenshot/key/APK install, independent app/data)",flush=True)
-            for device in (a,b):operate(device,"stop",confirmed=True);state(device,"stopped",50)
+            stop_task=task("device_stop",a,"Scheduled device stop")
+            assert task_done(stop_task)["state"]=="done";state(a,"stopped",50)
+            operate(b,"stop",confirmed=True);state(b,"stopped",50)
+            print("DEVICE_TASK_STOP: PASS (real scheduled stop confirms worker exit and releases the shared proxy lease)",flush=True)
             wait(lambda:not workers(home),"Stopped namespace and ADB reclaimed",20)
             assert all(not m["lease_id"] for m in agent.call("proxyPools.list")[0]["members"])
             operate(a,"start");state(a,"running")
@@ -249,6 +306,26 @@ def session(args):
             agent.call("proxyPools.recoverLease",dict(id=lease,confirm_closed=True),error=True)
             operate(a,"recover",confirmed=True);state(a,"stopped",60)
             assert all(not m["lease_id"] for m in agent.call("proxyPools.list")[0]["members"])
+            interrupted=task("device_start",c,"Interrupted scheduled device")
+            wait(lambda:any(r["phase"]=="device_wait" for r in task_row(interrupted)["history"]),"Persisted scheduled device submission before crash",180)
+            agent.process.kill();agent.process.wait(timeout=10);agent.log.close()
+            wait(lambda:not workers(home),"Scheduled worker closes after Agent crash",45)
+            agent.start();state(c,"needs_recovery",20)
+            assert task_row(interrupted)["review_required"] and task_row(interrupted)["history"][-1]["state"]=="interrupted"
+            time.sleep(2);assert not workers(home) and row(c)["state"]=="needs_recovery","Restart never replays a device start"
+            operate(c,"recover",confirmed=True);state(c,"stopped",60)
+            retry=failed["id"]
+            agent.call("farm.retry",dict(id=exhausted,run_ids=[retry],ack=True))
+            wait(lambda:len(task_row(exhausted)["history"])==3,"Explicit failed-only retry is scheduled",20)
+            def retried():
+                result=task_row(exhausted)["history"][-1]
+                assert result["state"]!="failed",result.get("code")
+                return result["state"]=="done"
+            wait(retried,"Failed-only retry reaches actual running guest",280)
+            assert next(r for r in task_row(exhausted)["history"] if r["id"]==failed["id"])["code"]=="pool.exhausted"
+            assert len([r for r in task_row(exhausted)["history"] if r["profile_id"]==a["id"]])==1,"No-op/successful target was not replayed";state(c,"running")
+            operate(c,"stop",confirmed=True);state(c,"stopped",60)
+            print("DEVICE_TASK_RESTART_RETRY: PASS (actual in-flight claim interrupted, no replay, explicit recovery and failed-only retry; immutable original failure)",flush=True)
             print("DEVICE_CRASH_RECOVERY: PASS (Agent kill tears down guests; restart is needs_recovery, no blind restart; OS-lease recovery before release)",flush=True)
             with contextlib.closing(sqlite3.connect(home/"fury.db")) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone()[0]=="ok"

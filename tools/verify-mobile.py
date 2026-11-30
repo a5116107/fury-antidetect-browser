@@ -179,6 +179,21 @@ def manager_flow(args,root,command,tree,stack):
         proxy_id=proxy,timezone="Etc/UTC",languages=["en-US","en"],overrides={},start_urls=["http://check.invalid/business"],allow_no_proxy=False,last_opened_at=None))["id"]
     task=agent.call("farm.create",dict(spec=dict(name="Mobile pending task",action="health",urls=[],days=1,sites_per_day=[1,1],once_at_ms=int(time.time()*1000)+3600000),
         targets=[dict(id=profile,name="Mobile acceptance",origin="local")]))["id"]
+    # Prepare the saved, stopped task target before the slow native pairing
+    # journey. It allocates no second guest and fails early with real node evidence.
+    agent.call("deviceHost.save",dict(distribution="",sdk_root=str(args.sdk)))
+    device=agent.call("devices.create",dict(name="Mobile scheduled device",ram_mib=2048,cores=1,width=720,height=1280,density=320,
+        proxy_id=proxy,pool_id=None,dns_url="https://dns.invalid/query",dns_ca_pem=None))
+    def device_row():return next(d for d in agent.call("devices.list")["items"] if d["id"]==device["id"])
+    def prepared_device():
+        row=device_row()
+        if row["state"] in ("needs_recovery","error"):
+            print("MOBILE_PREPARE_DEVICE_ERROR:",row.get("last_error"),flush=True)
+            log=home/"runtime.log"
+            if log.exists():(args.evidence/"device-task-agent-failure.log").write_bytes(log.read_bytes())
+            raise AssertionError("Saved mobile task device: "+str(row.get("last_error")))
+        return row["state"]=="stopped"
+    wait(prepared_device,"Saved mobile task device readiness",60)
     scopes=["status:read","profiles:read","tasks:read","health:read"]
     credential=agent.call("localApi.tokens.create",dict(name="Mobile reader",scopes=scopes))
     cert,key,pin=support["certificate"](root)
@@ -187,11 +202,18 @@ def manager_flow(args,root,command,tree,stack):
     stack.enter_context(support["serving"](ingress))
 
     def nodes():return list(tree().iter("node"))
+    density=int(re.findall(r"\d+",command("shell","wm","density").decode())[-1])
+    minimum_button_height=round(48*density/160)
     def find(label):
         visible=[]
         for node in nodes():
             bounds=list(map(int,re.findall(r"\d+",node.attrib.get("bounds",""))))
-            if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]:visible.append(node)
+            if len(bounds)!=4 or bounds[2]<=bounds[0] or bounds[3]<=bounds[1]:continue
+            # UIAutomator also exposes a button's clipped sliver beneath the
+            # navigation inset. Scroll the ordinary control fully into view
+            # instead of tapping a tiny visible rectangle/system navigation.
+            if node.attrib.get("class")=="android.widget.Button" and (bounds[3]-bounds[1]<minimum_button_height or node.attrib.get("enabled")=="false"):continue
+            visible.append(node)
         labeled=next((n for n in visible if n.attrib.get("content-desc")==label),None)
         return labeled if labeled is not None else next((n for n in visible if n.attrib.get("text")==label),None)
     def deny_keyboard_contacts():
@@ -235,7 +257,9 @@ def manager_flow(args,root,command,tree,stack):
         command("shell","input","keycombination","113","29")
         command("shell","input","keyevent","67")
         # All supplied values are fixture-only ASCII, never printed to evidence.
-        command("shell","input","text",value)
+        # adb shell joins argv: input's %s token preserves literal spaces.
+        # Empty input is already cleared; do not invoke input with no text arg.
+        if value:command("shell","input","text",value.replace(" ","%s"))
         if not label.startswith("访问令牌"):
             observed=next(n for n in nodes() if n.attrib.get("content-desc")==label)
             actual=observed.attrib.get("text","")
@@ -307,6 +331,37 @@ def manager_flow(args,root,command,tree,stack):
     wait(lambda:next(f for f in agent.call("farm.list")["farms"] if f["id"]==task)["cancelled"],"Native cancellation persists")
     click("刷新");wait(lambda:find("已取消"),"Native cancelled readback")
     print("MOBILE_TASKS: PASS (native task summary/cancel → sole scheduler → persisted cancellation and readback)",flush=True)
+    def device_task(name,action,at):
+        return agent.call("farm.create",dict(spec=dict(name=name,action=action,urls=[],days=1,sites_per_day=[1,1],once_at_ms=at,
+            close_after=False,follow_link=False,set_stage=False),targets=[dict(id=device["id"],name=device["name"],origin="local",resource="device")]))["id"]
+    future=device_task("Mobile device future","device_start",int(time.time()*1000)+3600000)
+    click("刷新");wait(lambda:find("Mobile device future"),"Phone reads actual typed device task")
+    click("取消任务")
+    try:
+        wait(lambda:find("停止后续派发；已提交的设备动作仍会核对结果，取消不会撤回已生效的动作。"),"Device-specific cancellation confirmation")
+    except AssertionError:
+        screenshot("manager-device-task-failure.png")
+        labels=[(n.attrib.get("class"),n.attrib.get("text"),n.attrib.get("bounds")) for n in nodes() if n.attrib.get("class")!="android.widget.EditText"]
+        print("MOBILE_DEVICE_TASK_CONTROLS:",labels,flush=True)
+        raise
+    click("确认");wait(lambda:next(f for f in agent.call("farm.list")["farms"] if f["id"]==future)["cancelled"],"Phone cancellation persists for device task")
+    print("MOBILE_DEVICE_CANCEL: PASS (actual device-specific confirmation, ordinary phone control and persisted cancel; no opposite action)",flush=True)
+    noop=device_task("Mobile device no-op","device_stop",1)
+    def noop_finished():
+        record=next(f for f in agent.call("farm.list")["farms"] if f["id"]==noop)
+        return record["history"] and record["history"][-1]["code"]=="task.deviceAlready"
+    wait(noop_finished,"Actual stopped-device task finishes")
+    fill("搜索任务","Mobile device no-op");click("搜索")
+    wait(lambda:find("Mobile device no-op"),"Phone reads the actual device no-op task")
+    for _ in range(4):
+        if find("设备已处于目标状态，本次无需变更。") is not None:break
+        swipe(False)
+    assert find("设备已处于目标状态，本次无需变更。") is not None,"Phone displays the actual no-op result instead of unknown"
+    fill("搜索任务","");click("搜索");wait(lambda:find("Mobile pending task"),"Original task list restored after search")
+    assert device_row()["state"]=="stopped","Phone task management did not launch any cloud guest"
+    current=device_row();agent.call("devices.delete",dict(id=current["id"],revision=current["revision"],confirmed=True))
+    wait(lambda:not agent.call("devices.list")["items"],"Saved test device removed",60)
+    print("MOBILE_DEVICE_TASKS: PASS (actual APK device task read/cancel/explicit device confirmation/no-op result; least scope unchanged, no cloud guest launched)",flush=True)
     for mode in ("yes","no"):
         command("shell","cmd","uimode","night",mode)
         wait(lambda:find("环境随行"),"Native theme recreation")

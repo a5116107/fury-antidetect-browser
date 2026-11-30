@@ -2597,7 +2597,10 @@ impl Agent {
                 let local = self.store.profiles(None).await?;
                 let proxies = self.store.proxies().await?;
                 for t in targets.iter_mut().filter(|t| t.is_local()) {
-                    if let Some(p) = local.iter().find(|p| p.id == t.id) {
+                    if t.resource==crate::farm::Resource::Device {
+                        let d=self.store.device(&t.id).await?.ok_or_else(||Coded{code:"task.deviceMissing",message:"task.deviceMissing".into()})?;
+                        t.name=d.name;t.timezone=None;
+                    }else if let Some(p) = local.iter().find(|p| p.id == t.id) {
                         t.name = p.name.clone();
                         let exit = p.proxy.as_ref().and_then(|x| proxies.iter().find(|q| q.id == x.id)).and_then(|q| q.last_timezone.clone());
                         t.timezone = p.timezone.clone().or(exit).or(t.timezone.take());

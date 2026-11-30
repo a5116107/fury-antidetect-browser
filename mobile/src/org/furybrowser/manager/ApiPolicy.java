@@ -46,6 +46,31 @@ final class ApiPolicy {
                 || path.matches("/v1/tasks/" + id + "/cancel"));
     }
 
+    static String state(String value) {
+        switch(value){
+            case "pending":case "queued":case "scheduled":return "等待执行";
+            case "running":return "运行中";
+            case "done":case "succeeded":case "completed":case "complete":return "已完成";
+            case "partial":return "部分完成";
+            case "failed":case "error":return "执行失败";
+            case "cancelled":return "已取消";
+            case "interrupted":return "已中断";
+            case "skipped":return "无需变更或已跳过";
+            default:return "待确认";
+        }
+    }
+
+    static String taskSummary(boolean cancelled, boolean review, boolean paused,
+            boolean running, boolean effect, boolean failed, boolean device) {
+        if(cancelled){
+            if(running)return "正在取消 · 核对实际结果";
+            if(device&&effect)return "有已生效动作 · 请核对设备";
+            if(device&&failed)return "执行失败 · 请核对设备";
+            return "已取消";
+        }
+        return review?"需要在主机确认":paused?"已暂停":running?"运行中":"已登记";
+    }
+
     static String problem(int status, boolean write) {
         switch(status){
             case 401:return "连接凭据已过期或撤销，请重新配对";

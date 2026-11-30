@@ -41,7 +41,7 @@ impl Agent {
         let id = work.plan.farm_id.clone().unwrap_or_default();
         let run = work.plan.run_id.clone().unwrap_or_default();
         if !self.farms.lock().await.active(&id, &work.profile_id, &run) {
-            let owns = self
+            let owns = work.resource == crate::farm::Resource::Profile && self
                 .running
                 .lock()
                 .await
@@ -77,6 +77,14 @@ impl Agent {
     }
 
     async fn execute_task(self: Arc<Self>, mut work: Start) {
+        if work.action.is_device() {
+            self.execute_device_task(work).await;
+            return;
+        }
+        if work.resource!=crate::farm::Resource::Profile {
+            let _=self.farms.lock().await.fail(work.plan.farm_id.as_deref().unwrap_or(""),&work.profile_id,work.plan.run_id.as_deref().unwrap_or(""),"task.invalid");
+            return;
+        }
         if let Some(invocation)=&work.workflow {
             match invocation.resolve(&self.store).await {
                 Ok(resolved)=>work.workflow=Some(resolved),
@@ -263,7 +271,73 @@ impl Agent {
             tracing::warn!("Workflow record reclamation did not complete");
         }
     }
+
+    async fn execute_device_task(&self, work: Start) {
+        use crate::devices::model::State;
+        let id = work.plan.farm_id.as_deref().unwrap_or("");
+        let run = work.plan.run_id.as_deref().unwrap_or("");
+        let pid = work.profile_id.as_str();
+        let operation = async {
+            if work.resource != crate::farm::Resource::Device {
+                return Err(task_error("task.invalid"));
+            }
+            let start = work.action == Action::DeviceStart;
+            let desired = if start { State::Running } else { State::Stopped };
+            let submitted = {
+                let _route = self.route_lock.write().await;
+                if self.backup_jobs.running() {
+                    return Err(task_error("backup.alreadyRunning"));
+                }
+                let record = self.store.device(pid).await?
+                    .ok_or_else(|| task_error("task.deviceMissing"))?;
+                {
+                    let mut farms = self.farms.lock().await;
+                    if !farms.active(id, pid, run) {
+                        return Ok(Outcome::Cancelled);
+                    }
+                    if record.state == desired {
+                        return Ok(Outcome::Skipped { why: "task.deviceAlready".into() });
+                    }
+                    farms.phase(id, run, if start { "device_start" } else { "device_stop" })?;
+                }
+                // Beyond submission, observe this generation to completion.
+                // Cancellation never kills the guest or sends an inverse action.
+                self.devices.dispatch(&self.store, if start { "start" } else { "stop" },
+                    serde_json::json!({"id":pid,"revision":record.revision,"confirmed":true}))
+                    .await.map_err(crate::devices::coded)?
+            };
+            let generation = submitted["generation"].as_str()
+                .ok_or_else(|| task_error("task.deviceChanged"))?;
+            self.farms.lock().await.phase(id, run, "device_wait")?;
+            let deadline = tokio::time::Instant::now()
+                + Duration::from_secs(if start { 240 } else { 70 });
+            loop {
+                let device = self.store.device(pid).await?
+                    .ok_or_else(|| task_error("task.deviceMissing"))?;
+                if device.generation != generation {
+                    return Err(task_error("task.deviceChanged"));
+                }
+                if device.state == desired {
+                    return Ok(Outcome::Done { sites: 1, cookies: 0 });
+                }
+                if matches!(device.state, State::Error | State::NeedsRecovery) {
+                    return Err(crate::devices::coded(anyhow::anyhow!(device.last_error
+                        .unwrap_or_else(|| "device.recoveryRequired".into()))));
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(task_error("task.deviceUnconfirmed"));
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        };
+        let outcome = operation.await.unwrap_or_else(|error: anyhow::Error| Outcome::Failed {
+            error: error.downcast_ref::<super::Coded>().map(|e| e.code)
+                .unwrap_or("task.deviceFailed").into(),
+        });
+        let _ = self.farms.lock().await.finish(id, pid, run, outcome, now());
+    }
 }
+fn task_error(code:&'static str)->anyhow::Error {super::Coded{code,message:code.into()}.into()}
 fn now() -> u64 {
     chrono::Utc::now().timestamp_millis().max(0) as u64
 }

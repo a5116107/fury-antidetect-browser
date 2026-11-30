@@ -13,7 +13,7 @@ function trap(event:KeyboardEvent<HTMLElement>){
   else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
 }
 
-export function Devices({onConfigure}:{onConfigure:()=>void}){
+export function Devices({onConfigure,initialDeviceId}:{onConfigure:()=>void;initialDeviceId?:string}){
   const {t,say}=useI18n();const {ask,dialog}=useAsk();
   const [items,setItems]=useState<CloudDevice[]|null>(null);const [error,setError]=useState<string|null>(null);
   const [problem,setProblem]=useState<string|null>(null);const sayRef=useRef(say);sayRef.current=say;
@@ -25,6 +25,8 @@ export function Devices({onConfigure}:{onConfigure:()=>void}){
     catch(e){if(alive.current)setError(sayRef.current(e));}finally{reading.current=false;}
   },[]);
   useEffect(()=>{alive.current=true;void load();const timer=setInterval(()=>void load(),2500);return()=>{alive.current=false;clearInterval(timer);};},[load]);
+  const focused=useRef<string|null>(null);
+  useEffect(()=>{if(!initialDeviceId||items===null||focused.current===initialDeviceId)return;focused.current=initialDeviceId;const device=items.find(d=>d.id===initialDeviceId);if(device)setQuery(device.name);else setProblem(t("task.deviceMissing"));},[initialDeviceId,items,t]);
   const operation=async(device:CloudDevice,action:"start"|"stop"|"recover"|"delete")=>{
     if(guard.current)return;guard.current=true;setBusy(true);setProblem(null);
     try{

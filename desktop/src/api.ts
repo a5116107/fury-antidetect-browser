@@ -240,7 +240,7 @@ export interface BookmarkSet {
 /** A warm-up on a schedule, over days. See agent/src/farm.rs. */
 export interface FarmSpec {
   request_id?: string;
-  action?: "warm" | "health" | "workflow";
+  action?: "warm" | "health" | "workflow" | "device_start" | "device_stop";
   workflow?: import("./workflow").WorkflowInvocation|null;
   once_at_ms?: number | null;
   close_after?: boolean;
@@ -257,6 +257,7 @@ export interface FarmSpec {
 }
 
 export interface FarmTarget {
+  resource?: "profile"|"device";
   id: string;
   name: string;
   origin: Origin;

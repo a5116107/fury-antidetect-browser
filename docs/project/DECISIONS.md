@@ -1476,3 +1476,85 @@ helper now has two actual native callers and reclaims its display handle.
 The private clipboard owner exits on success and setup failure; normal user's
 clipboard stays outside this isolated X server. Final GTK source only changed
 its observer; no production tap bypass or parallel input path was added.
+
+
+## 2026-11-30 — Typed device scheduling and release sidecar identity
+
+The original task-center claim/cancel/restart owner now carries an explicit
+profile/device resource. A RED regression demonstrated that device string-prefix
+owners collided with a browser ID containing that prefix; tuple(resource,id)
+fixes the collision without introducing another scheduler. Device cancellation
+records a submitted, confirmed effect as partial; failed observation remains
+failed rather than a fictitious cancellation. Old browser cancellation is kept.
+
+Installed GTK verification exposed a release identity trap: a direct Tauri cargo
+build copied the old staged sidecar into the release directory, overwriting the
+previously verified standalone Agent. Matching package/installed/release hashes
+therefore did not prove it supported the current typed actions. The real form
+returned `plan: unknown variant device_start`. The current linked compiler
+artifact retained task markers; restoring that exact artifact and running the
+existing `node desktop/scripts/sidecar.mjs` before the embedded desktop build
+uses the established install procedure, not a second build pipeline. The proper
+feature is `tauri/custom-protocol`, as docs/15-install.md already specifies;
+plain cargo release loads the dev URL. Keep devURL/feature/stale-sidecar RED logs.
+Final acceptance must exercise a typed device task on the actual installed
+Agent, not accept hashes alone. No supplier call or user-data migration occurs.
+
+Additional owned bundle scratch cleanup was rejected by the host before native
+PowerShell executed. Retain without another tool/move/retry:
+`desktop/dist/assets/index--Evpcyyh.js`2739151B,
+`desktop/dist/assets/index-DDN_Qbx4.js`2740227B,
+`desktop/dist/assets/index-CpUN4guJ.js`2741065B (total8220443B). These are
+this task's unreferenced intermediate builds; current CymuHA3I JS/T-teLg8z CSS
+and font, existing protected history/caches/rollback remain intact. Host/operator
+clears the original native deletion; Git cleanliness is not disk reclamation.
+
+
+## 2026-11-30 — Recover interrupted emulator PID ownership before retry
+
+The expanded actual-device task crash/retry test disproved that namespace exit
+and generation-scratch reclamation alone restored an AVD. After a start was
+submitted, Agent kill correctly interrupted the claim and killed the namespace;
+explicit recovery then reported stopped, but a retry failed with Emulator
+`Running multiple emulators with the same AVD`. The owned AVD's
+`hardware-qemu.ini.lock` retained `33\0`; the next PID namespace reused33.
+`multiinstance.lock` was a separate zero-byte advisory lock. No guest was live.
+
+The existing confirmed recovery, while holding the device lifetime OS lease,
+now removes only the small regular hardware PID file. It keeps the separate
+multiinstance lock inode, userdata, arbitrary lock names and operator settings;
+symlinked AVD parents/lock files, directories and oversized lock contents are
+rejected, not followed or recursively removed. No normal-start lock bypass or
+read-only clone was added. The focused RED failed at stale PID-lock retention;
+normal/repeated recovery and boundary/data-preservation regressions follow the
+same path. Keep device-tasks-runtime-stale-pid-red.log and lock RED evidence.
+Actual installed failed-only retry must pass before closing this observation.
+
+Final mixed-state UI rebuild made one additional unreferenced intermediate
+`desktop/dist/assets/index-CymuHA3I.js`2741308B. Its first exact native deletion
+was also host-rejected before execution; retain without retry/move/other tool.
+Current frontend is DYtf39Ix JS/T-teLg8z CSS/font. This task's rejected JS
+subtotal is now4files10961751B; previous114file historical wait remains distinct.
+
+
+## 2026-12-01 — Confirmed next product boundaries
+
+User confirmed standard OIDC with a self-hosted Keycloak acceptance IdP for PM13.2.
+Keep explicit membership admission, current project permissions, key unlock and
+2FA/session revocation; OIDC identity grants neither admin nor cross-org access.
+User confirmed PM12 phone's first cloud-device surface: list/actual state/start/
+stop plus existing task read/cancel, each separately scoped. Screen/touch/text,
+APK install and device delete remain desktop-only. These answers release the
+previous product-decision dependencies, not complete their implementations.
+
+Phone task observer learned two separate native boundaries. A clipped button
+sliver at the navigation bar was not a usable hit target; require the actual
+48dp button height and enabled state, then scroll normally. Device cancellation
+confirmation/persistence passed after this fix. The subsequent search field
+expected19 characters but read6 (`Mobile`); adb shell joins argv and `input text`
+only consumed the first word. This disproves the earlier busy/rerender guess for
+that observation. Use Android input's %s space token for fixture-only ASCII and
+skip input entirely after clearing to an empty string; preserve the exact
+readback assertion. No production text/input bypass or acceptance waiver.
+
+The final device-copy rebuild leaves `desktop/dist/assets/index-DYtf39Ix.js`2741377B unreferenced. It is retained in the same previously host-blocked assets root without another deletion attempt; current entry references D6Bw_BJ8 JS. This is retained scratch, not required evidence or a second implementation.

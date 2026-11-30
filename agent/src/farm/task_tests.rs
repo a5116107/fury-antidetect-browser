@@ -21,6 +21,7 @@ fn once() -> Spec {
 }
 fn target(id: &str, origin: &str) -> Target {
     Target {
+        resource: Resource::Profile,
         id: id.into(),
         name: id.into(),
         origin: origin.into(),
@@ -37,6 +38,82 @@ fn step(f: &mut Farms) -> Vec<Start> {
         &HashSet::new(),
         &mut rand::rngs::StdRng::seed_from_u64(1),
     )
+}
+
+#[test]
+fn device_tasks_use_typed_local_targets_and_the_existing_claim_fence() {
+    let dir=crate::tmp::TempDir::new("device-task-schedule");
+    let mut f=Farms::load(dir.join("farms.json"));
+    let mut value=serde_json::to_value(once()).unwrap();
+    value["action"]=serde_json::json!("device_start");value["urls"]=serde_json::json!([]);
+    value["close_after"]=serde_json::json!(false);
+    let spec:Spec=serde_json::from_value(value).expect("The sole scheduler understands device start");
+    let device:Target=serde_json::from_value(serde_json::json!({"id":"same-id","name":"Device","origin":"local","resource":"device"})).unwrap();
+    let mut wrong=device.clone();wrong.origin="team".into();assert!(f.create(spec.clone(),vec![wrong],0).is_err());
+    let profile=target("same-id","local");assert!(f.create(spec.clone(),vec![profile],0).is_err());
+    let id=f.create(spec,vec![device],0).unwrap();
+    let open=HashSet::from(["same-id".to_string()]);
+    let claimed=f.step(now(),&open,&mut rand::rngs::StdRng::seed_from_u64(1));
+    assert_eq!(claimed.len(),1,"A device is not a hidden or occupied browser profile");
+    assert!(step(&mut f).is_empty());
+    let run=claimed[0].plan.run_id.as_ref().unwrap();
+    assert!(f.begin(&id,"same-id",run).unwrap());assert!(!f.begin(&id,"same-id",run).unwrap());
+    f.cancel(&id).unwrap();
+    f.finish(&id,"same-id",run,Outcome::Partial{sites:1,cookies:0,code:"task.deviceAppliedAfterCancel".into()},1).unwrap();
+    assert_eq!(f.list[0].history[0].state,"partial","A real completed device effect is not rewritten as cancelled");
+}
+
+#[test]
+fn device_task_restart_daily_noop_and_browser_compatibility_keep_real_owners() {
+    let dir=crate::tmp::TempDir::new("device-task-restart");let path=dir.join("farms.json");
+    let old:Target=serde_json::from_value(serde_json::json!({"id":"legacy","name":"Old browser","origin":"local"})).unwrap();
+    assert_eq!(old.resource,Resource::Profile);
+    let mut spec=once();spec.action=Action::DeviceStop;spec.close_after=false;spec.urls.clear();
+    let device=Target{resource:Resource::Device,..target("same-id","local")};
+    let mut f=Farms::load(path.clone());let id=f.create(spec.clone(),vec![device.clone()],0).unwrap();
+    let work=step(&mut f).remove(0);drop(f);
+    let mut f=Farms::load(path);assert!(step(&mut f).is_empty());
+    assert_eq!(f.list[0].history[0].state,"interrupted");
+    assert!(!f.begin(&id,"same-id",work.plan.run_id.as_deref().unwrap()).unwrap());
+    let mut browser=once();browser.request_id=Some(uuid::Uuid::now_v7().to_string());
+    f.create(browser,vec![target("same-id","local")],0).unwrap();
+    assert_eq!(step(&mut f).len(),1,"Typed device identity does not claim a browser of the same ID");
+    spec.once_at_ms=None;spec.days=2;
+    let mut invalid=device.clone();invalid.resource=Resource::Profile;
+    assert!(f.create(spec.clone(),vec![invalid],0).is_err());
+    spec.close_after=true;assert!(f.create(spec,vec![device],0).is_err());
+}
+
+#[test]
+fn device_and_profile_owners_never_collide_and_cancel_preserves_effects() {
+    let dir=crate::tmp::TempDir::new("device-task-owners");
+    let mut f=Farms::load(dir.join("farms.json"));
+    let mut spec=once();spec.action=Action::DeviceStart;spec.close_after=false;spec.urls.clear();
+    let id=f.create(spec,vec![Target{resource:Resource::Device,..target("same-id","local")}],0).unwrap();
+    let work=step(&mut f).remove(0);
+    f.create(once(),vec![target("same-id","local"),target("device:same-id","local")],0).unwrap();
+    assert_eq!(step(&mut f).len(),2,"Resource identity is typed, not a string prefix that a profile ID can collide with");
+    f.cancel(&id).unwrap();
+    f.finish(&id,"same-id",work.plan.run_id.as_deref().unwrap(),Outcome::Done{sites:1,cookies:0},1).unwrap();
+    assert_eq!(f.list[0].history[0].state,"partial");
+    assert_eq!(f.list[0].history[0].code.as_deref(),Some("task.deviceAppliedAfterCancel"));
+}
+
+#[test]
+fn device_daily_noop_counts_once_and_cancelled_waits_do_not_execute() {
+    let dir=crate::tmp::TempDir::new("device-task-daily");
+    let mut f=Farms::load(dir.join("farms.json"));
+    let mut spec=once();spec.action=Action::DeviceStop;spec.close_after=false;spec.urls.clear();spec.once_at_ms=None;spec.days=2;
+    let id=f.create(spec,vec![Target{resource:Resource::Device,..target("device","local")}],0).unwrap();
+    assert!(step(&mut f).is_empty());
+    let at=f.list[0].tracks["device"].sessions[0].at_ms;
+    let when=chrono::DateTime::from_timestamp_millis(at as i64).unwrap();
+    let work=f.step(when,&HashSet::new(),&mut rand::rngs::StdRng::seed_from_u64(3)).remove(0);
+    f.finish(&id,"device",work.plan.run_id.as_deref().unwrap(),Outcome::Skipped{why:"task.deviceAlready".into()},at+1).unwrap();
+    assert!(f.step(when+chrono::Duration::seconds(1),&HashSet::new(),&mut rand::rngs::StdRng::seed_from_u64(3)).is_empty());
+    assert_eq!(f.list[0].tracks["device"].days_done,1);
+    f.cancel(&id).unwrap();
+    assert!(f.step(when+chrono::Duration::days(2),&HashSet::new(),&mut rand::rngs::StdRng::seed_from_u64(3)).is_empty());
 }
 
 #[test]
