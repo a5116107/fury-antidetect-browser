@@ -39,7 +39,7 @@ def port():
         sock.bind(("127.0.0.1",0));return sock.getsockname()[1]
 
 
-def run(args, root):
+def run(args, root, guest_check=None):
     avds = root / "avds";avds.mkdir();avd=avds / "FuryAcceptance.avd";avd.mkdir()
     image = args.sdk / "system-images/android-35/default/x86_64"
     assert (image / "system.img").is_file(), "Pinned AOSP image installed"
@@ -75,6 +75,8 @@ showDeviceFrame=no
                 a.bind(("127.0.0.1",console));b.bind(("127.0.0.1",console+1))
             break
         except OSError: continue
+    else:
+        raise RuntimeError("No free emulator console/ADB port pair in the acceptance range")
     env={**{k:v for k,v in os.environ.items() if k.lower() not in ("http_proxy","https_proxy","all_proxy")},
          "ANDROID_AVD_HOME":str(avds),"ANDROID_SDK_ROOT":str(args.sdk),
          "ANDROID_USER_HOME":str(root/"android-user"),"ANDROID_EMULATOR_HOME":str(root/"emulator-home"),
@@ -106,7 +108,8 @@ showDeviceFrame=no
             wait(adb_ready,"Owned ADB server readiness",10)
             emulator=subprocess.Popen([str(args.sdk / "emulator/emulator"),"-avd","FuryAcceptance","-port",str(console),
                 "-no-window","-no-audio","-no-boot-anim","-no-snapshot","-gpu","swiftshader","-accel","on",
-                "-no-metrics","-no-snapshot-save"],env=env,stdout=log,stderr=log,start_new_session=True)
+                "-no-metrics","-no-snapshot-save",*getattr(args,"extra_emulator_args",[])],env=env,stdout=log,stderr=log,
+                pass_fds=getattr(args,"emulator_fds",()),start_new_session=True)
             processes.append(emulator)
             def booted():
                 if emulator.poll() is not None:
@@ -128,6 +131,8 @@ showDeviceFrame=no
             wait(lambda:any(n.attrib.get("text")=="验证并连接" for n in tree().iter("node")),"Actual native manager form",30)
             # Capture only after leaving the credential form (FLAG_SECURE).
             print(f"AOSP_NATIVE_BOOT: PASS (Android {version}, KVM, no GMS/Play, APK installed, actual native pairing form)",flush=True)
+            if guest_check is not None:
+                guest_check(command)
             if not args.boot_only:
                 manager_flow(args,root,command,tree,stack)
             command("emu","kill")

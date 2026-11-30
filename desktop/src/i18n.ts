@@ -1,4 +1,5 @@
 import {coresEnglish,coresChinese} from "./locales/cores";
+import {deviceHostEnglish,deviceHostChinese} from "./locales/device-host";
 import {backupEnglish,backupChinese} from "./locales/backup";
 import {tasksEnglish,tasksChinese} from "./locales/tasks";
 import {workflowsEnglish,workflowsChinese} from "./locales/workflows";
@@ -71,6 +72,7 @@ const en = {
   ...localApiEnglish,
   ...healthEnglish,
   ...coresEnglish,
+  ...deviceHostEnglish,
   ...tasksEnglish,
   ...workflowsEnglish,
   ...proxyPoolsEnglish,
@@ -1501,6 +1503,7 @@ const ru: Record<Key, string> = {
   ...localApiEnglish,
   ...healthEnglish,
   ...coresEnglish,
+  ...deviceHostEnglish,
   ...tasksEnglish,
   ...workflowsEnglish,
   ...mirrorEnglish,
@@ -2967,6 +2970,7 @@ const zh: Record<Key, string> = {
   ...localApiChinese,
   ...healthChinese,
   ...coresChinese,
+  ...deviceHostChinese,
   ...tasksChinese,
   ...workflowsChinese,
   ...frontProxyChinese,

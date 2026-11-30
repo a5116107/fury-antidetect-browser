@@ -411,6 +411,14 @@ pub async fn download_core(_state: State<'_, AppState>) -> Result<(), ApiErr> {
 
 /// Native IPC only. No arbitrary method or download URL enters this boundary.
 #[tauri::command]
+pub async fn device_host(action:String, config:Option<serde_json::Value>) -> R<serde_json::Value> {
+    let method=match action.as_str(){"get"=>"deviceHost.get","nodes"=>"deviceHost.nodes",
+        "check"=>"deviceHost.check","save"=>"deviceHost.save",_=>return Err(ApiErr::coded("deviceHost.invalid","deviceHost.invalid"))};
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call(method,config.unwrap_or(serde_json::json!({}))).await?)
+}
+
+#[tauri::command]
 pub async fn core_versions(action: String, version: Option<String>, path: Option<String>) -> R<serde_json::Value> {
     let method=match action.as_str(){
         "list"=>"core.versions","install"=>"core.installVersion","remove"=>"core.removeVersion",

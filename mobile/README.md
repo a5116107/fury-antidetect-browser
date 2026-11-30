@@ -66,3 +66,23 @@ AOSP/KVM 设备测试 APK，隔离 ADB、设备数据、主机 API、TLS 与代�
 
 完整设备管理页、设备代理资源池、两设备隔离/持久化与崩溃恢复属于 PM12.3b；
 真实手持设备验收单独保留，不用模拟器截图替代。
+
+
+## 云设备节点准备
+
+桌面“设置 → 设备节点”可选择正在运行的 WSL 节点（Windows）或本机 Linux，
+填写已有 Android 运行目录后检查 KVM、独立网络边界、固定版本文件与资源。
+留空时使用节点用户的 `~/.cache/fury/android-sdk`；Windows 目录不能填入此处。
+检查通过后点击“保存已验证节点”，保存会重新校验，失败保留原配置。
+“节点检查通过”仅代表当前节点的运行条件已通过检查；完整设备管理仍按下方范围交付。
+
+Windows 连接到所选分发版中已安装的 `/usr/lib/fury/fury-agent`。提示更新节点
+时，先安装同一版本的 Fury Linux 包，再重试；不会自动启动分发版、下载镜像
+或更改宿主代理。固定包清单由 `assets/android-runtime.json` 维护，SDK 安装工具
+和节点检查共用，修改本地 `fury-package.json` 不会让损坏文件变成已验证。
+
+开发验收 `tools/verify-android-network.py --sdk SDK_PATH --apk APK_PATH --evidence EVIDENCE_PATH`
+只访问任务自建的 TCP/DNS 服务，先验证有网对照，再检查独立命名空间内的
+TCP/DNS/IPv6 阻断；运行结束回收设备与临时数据。仅 `-net-socket` 会留下额外
+Wi-Fi NAT，不能作为全部流量隔离的依据。此命令仍是网络资格验证，正式代理
+转发、设备租约、持久化与恢复继续按 PM12.3b 验收。

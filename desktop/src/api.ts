@@ -26,6 +26,13 @@ export interface BackupSummary {
   profiles: number; proxies: number; cookie_profiles: number; files: number;
   bytes: number; plain_bytes: number; sha256: string;
 }
+
+export interface DeviceHostConfig {distribution:string;sdk_root:string}
+export interface DeviceHostReport {
+  protocol:number;sdk_root:string;verified:boolean;memory_available:number;disk_available:number;
+  checks:{id:string;state:"verified"|"action_required";detail:string}[];
+}
+export interface DeviceHostChecked {config:DeviceHostConfig;report:DeviceHostReport}
 export interface BackupRestored {
   id: string; path: string; profiles: number; proxies: number; cookie_profiles: number; files: number; plain_bytes: number;
 }
@@ -990,6 +997,10 @@ export interface SystemFrontProxy {
 }
 
 export const api = {
+  deviceHost: ():Promise<{platform:string;config:DeviceHostConfig}>=>cmd("device_host",{action:"get",config:null}),
+  deviceHostNodes: ():Promise<{items:string[]}>=>cmd("device_host",{action:"nodes",config:null}),
+  deviceHostCheck: (config:DeviceHostConfig):Promise<DeviceHostChecked>=>cmd("device_host",{action:"check",config}),
+  deviceHostSave: (config:DeviceHostConfig):Promise<DeviceHostChecked>=>cmd("device_host",{action:"save",config}),
   health: <T>(action: string, id: string, origin: Origin, value?: HealthSettings, runId?: string): Promise<T> =>
     cmd<T>("profile_health", { action, id, origin, value: value ?? null, runId: runId ?? null }),
   proxyDraft: (scope: string): Promise<ProxyDraft | null> => cmd("proxy_draft", { action: "get", scope, draft: null }),

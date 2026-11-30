@@ -19,6 +19,7 @@ mod capture;
 mod cookies;
 mod diagnose;
 mod dock;
+mod device_host;
 mod core_download;
 mod cores;
 mod front_proxy;
@@ -69,6 +70,12 @@ use relay::{Relay, Upstream};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|s|s=="android-host-probe") {
+        let report=device_host::native_probe(args.get(1).map(String::as_str).unwrap_or("")).await?;
+        println!("{}",serde_json::to_string(&report)?);
+        return Ok(());
+    }
     let log = logging::start();
     if let Some(path) = &log {
         // Said at the top of every run, so the first line of the file answers
@@ -76,7 +83,6 @@ async fn main() -> anyhow::Result<()> {
         tracing::info!(path = %path.display(), "logging here as well as to stderr");
     }
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("serve") => {
             // Claim the data directory before opening SQLite, vaults or jobs.

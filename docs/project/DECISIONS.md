@@ -1252,3 +1252,42 @@ to raise Incorrect padding. Startup now fingerprints the first certificate and
 still loads the complete chain into the TLS context. Actual CLI startup and
 TLS forwarding with a multi-certificate PEM pass; gateway/SDK/Java final suite
 is14pass. No Android or Agent binary changed for this ingress-only correction.
+
+
+## 2026-11-30 — Android device network qualification and node pins
+
+The inherited socket sink answered no ARP and falsely appeared to prove guest
+isolation. A real working TCP/DNS control plus ARP replies disproved that claim:
+Emulator37.3.10 also constructs `user,id=virtio-wifi` and a virtio-wifi device.
+The actual guest selected wlan0 and reached the owned host origin. Neither an
+Android HTTP proxy nor `-net-socket` alone is a complete device network boundary.
+
+The replacement verifier launches the guest/ADB/netsim in unprivileged user/net
+namespaces, with no host IPv4/IPv6 routes, and inherits only an Ethernet socket.
+Extra Wifi/VirtioWifi/WiFiPacketStream are disabled. Its owned guest static IPv4
+route avoids Android netd's separate route table; IPv6 uses an explicit fixture
+route, no DAD and ping6 (Android's ping does not accept -6 here). Real Ethernet
+TCP/DNS/IPv6 frames are observed and dropped after ARP replies; positive control
+origins receive no bypass. exec10405 exit0 and normal stop/temp teardown PASS.
+Toybox nc -w only bounds UDP connect; `timeout` bounds its receive loop. Guest
+boot_completed/native form can precede DHCP, so positive control waits bounded
+for actual connectivity. These are qualification fixtures, not production DHCP,
+proxy forwarding, device networking or complete PM12.3b delivery.
+
+Node preparation uses existing native settings/IPC and encrypted agent_settings.
+Linux and Windows→running WSL probe the actual KVM API and namespace capability;
+local receipts do not establish binary identity. One immutable manifest pins all
+434 files from the three previously SHA256-verified official archives; the SDK
+helper and node probe share it. No new SDK download or copied dependency cache.
+Check/save are separate, saves repeat validation and preserve prior data on
+failure. Concurrent checks are rejected, not queued. No new public HTTP route,
+arbitrary shell command or cloud-device launch is exposed by node preparation.
+
+
+The first all-Agent test run ended441pass/1failed/2ignored: the existing health
+work test passed its behavior but retained SQLite fixture.db after worker close.
+The exact case rerun passed, and the full rerun442pass/2ignored. The native
+Remove-Item cleanup of the exited owned root below was rejected before execution
+by automatic host review (`blocked by policy`), so preserve it without another
+tool/retry: `C:/Users/Administrator/AppData/Local/Temp/fury-health-work-01a22b1c-4747-7191-a4bf-90cc671577bc`
+(one fixture.db139264B). New native fixtures still require own producer teardown.

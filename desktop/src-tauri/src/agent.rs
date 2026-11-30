@@ -154,6 +154,7 @@ use fury_platform::dirs::{data_dir, short_tag};
 /// so an answer, or the agent's own error, always arrives.
 fn answer_within(method: &str) -> Duration {
     match method {
+        "deviceHost.check" | "deviceHost.save" => Duration::from_secs(100),
         "profile.launch" => Duration::from_secs(360),
         "core.switchProfile" | "core.restoreProfile" | "core.keepProfile" => Duration::from_secs(900),
         "proxies.checkImport" => Duration::from_secs(120),

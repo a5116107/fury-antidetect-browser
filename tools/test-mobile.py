@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Deterministic TLS ingress, SDK transaction and native Java boundary regressions."""
 import contextlib
+import collections
 import datetime
 import hashlib
 import http.client
@@ -13,6 +14,7 @@ from pathlib import Path
 import runpy
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -156,6 +158,18 @@ class MobileGatewayTests(unittest.TestCase):
 
 
 class SdkTransactionTests(unittest.TestCase):
+    def test_edited_local_receipt_does_not_replace_runtime_pins(self):
+        with tempfile.TemporaryDirectory(prefix="fury-sdk-test-") as temporary:
+            root=Path(temporary);runtime=sdk["RUNTIME"]["adb-linux"]
+            installed=root/runtime["destination"];installed.mkdir()
+            (installed/"adb").write_bytes(b"changed executable")
+            (installed/"fury-package.json").write_text(json.dumps({"sha1":runtime["sha1"],"required":["adb"],
+                "required_sha256":{"adb":hashlib.sha256(b"changed executable").hexdigest()}}))
+            with patch.object(sdk["urllib"].request,"urlopen",side_effect=AssertionError("No download during cache validation")):
+                with self.assertRaisesRegex(RuntimeError,"Existing unverified SDK directory preserved"):
+                    sdk["install"](root,"adb-linux")
+            self.assertEqual((installed/"adb").read_bytes(),b"changed executable")
+
     def install(self, entry, expected_error=False, corrupt=False, low_disk=False):
         with tempfile.TemporaryDirectory(prefix="fury-sdk-test-") as temporary:
             root = Path(temporary); cache = root / ".fury-downloads"; cache.mkdir()
@@ -205,6 +219,75 @@ class SdkTransactionTests(unittest.TestCase):
                 self.assertFalse((root/"platforms/android-35").exists())
                 self.assertEqual(list(root.glob(".fury-sdk-stage-*")),[])
             finally:sdk["PACKAGES"]["platform"]=previous
+
+
+class AndroidNetworkTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.network = runpy.run_path(str(HERE / "verify-android-network.py"))
+
+    def test_arp_reply_and_non_gateway_requests(self):
+        mac = bytes.fromhex("525400123456")
+        source = socket.inet_aton("10.0.2.15")
+        gateway_ip = socket.inet_aton("10.0.2.2")
+        request = (b"\xff" * 6 + mac + b"\x08\x06" + bytes.fromhex("0001080006040001") +
+                   mac + source + b"\0" * 6 + gateway_ip)
+        counts = collections.Counter()
+        reply = self.network["inspect_frame"](request, counts, 5300)
+        self.assertEqual(reply[:6], mac)
+        self.assertEqual(reply[20:22], b"\0\x02")
+        self.assertEqual(reply[28:32], gateway_ip)
+        self.assertEqual(reply[32:42], mac + source)
+        self.assertEqual(counts["arp_answered"], 1)
+        self.assertIsNone(self.network["inspect_frame"](request[:-4] + socket.inet_aton("10.0.2.99"), counts, 5300))
+
+    def test_dns_and_ipv6_observations_require_the_actual_payload(self):
+        counts = collections.Counter()
+        ethernet = b"\0" * 12 + b"\x08\x00"
+        ipv4 = bytearray(20)
+        ipv4[0] = 0x45
+        ipv4[9] = 17
+        query = self.network["DNS_QUERY"]
+        frame = ethernet + ipv4 + struct.pack("!HHHH", 40000, 5300, 8 + len(query), 0) + query
+        self.network["inspect_frame"](frame, counts, 5300)
+        self.assertEqual(counts["owned_dns"], 1)
+        self.network["inspect_frame"](frame[:-1], counts, 5300)
+        self.assertEqual(counts["owned_dns"], 1)
+        ipv6 = bytearray(40)
+        ipv6[0] = 0x60
+        ipv6[6] = 58
+        self.network["inspect_frame"](b"\0" * 12 + b"\x86\xdd" + ipv6 + b"\x80" + b"\0" * 7, counts, 5300)
+        self.assertEqual(counts["ipv6_echo"], 1)
+        with self.assertRaises(ValueError):
+            self.network["inspect_frame"](b"short", counts, 5300)
+
+    def test_socket_fragmentation_invalid_lengths_and_early_disconnect_cleanup(self):
+        for payload, expected in ((b"\0\0\0\x0d", "size"), (b"\0\x01\0\x01", "size"),
+                                  (b"\0\0", "Truncated"), (b"", None)):
+            with self.subTest(payload=payload):
+                with self.network["EthernetSink"](5300) as sink:
+                    with socket.create_connection(("127.0.0.1", sink.port), timeout=2) as connection:
+                        for byte in payload:
+                            connection.sendall(bytes([byte]))
+                    sink.thread.join(timeout=2)
+                    self.assertFalse(sink.thread.is_alive())
+                    _, errors = sink.snapshot()
+                    if expected:
+                        self.assertEqual(len(errors), 1)
+                        self.assertIn(expected, errors[0])
+                    else:
+                        self.assertEqual(errors, [])
+                with socket.socket() as reclaimed:
+                    reclaimed.bind(("127.0.0.1", sink.port))
+
+    def test_worker_reclaimed_before_connection_and_on_callback_failure(self):
+        with self.network["EthernetSink"](5300) as sink:
+            pass
+        self.assertFalse(sink.thread.is_alive())
+        with self.assertRaisesRegex(RuntimeError, "owned failure"):
+            with self.network["EthernetSink"](5300) as sink:
+                raise RuntimeError("owned failure")
+        self.assertFalse(sink.thread.is_alive())
 
 
 class JavaPolicyTests(unittest.TestCase):

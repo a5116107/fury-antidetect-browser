@@ -18,9 +18,10 @@ import { proxyState, validProxyEndpoint } from "../proxyExperience";
 import { useProxyDialog } from "../proxyDialog";
 import { LocalApiSettings } from "./LocalApiSettings";
 import {CoreManager} from "./CoreManager";
+import {DeviceHostSettings} from "./DeviceHostSettings";
 import {BackupSettings} from "./BackupSettings";
 
-const TABS = ["general", "network", "cores", "api", "team", "data", "about", "products", "partners"] as const;
+const TABS = ["general", "network", "cores", "devices", "api", "team", "data", "about", "products", "partners"] as const;
 type Tab = (typeof TABS)[number];
 
 /** Everything that is a preference rather than a property of a profile.
@@ -240,9 +241,11 @@ export function Settings({
   const [coreBusy,setCoreBusy]=useState(false);
   const [backupBusy,setBackupBusy]=useState(false);
   const [backupDirty,setBackupDirty]=useState(false);
-  const settingsBusy = frontBusy || apiBusy || coreBusy || backupBusy;
+  const [deviceBusy,setDeviceBusy]=useState(false);
+  const [deviceDirty,setDeviceDirty]=useState(false);
+  const settingsBusy = frontBusy || apiBusy || coreBusy || backupBusy || deviceBusy;
   const { ask, dialog } = useAsk();
-  const leaveSettings = async () => !settingsBusy && (!(frontDirty || apiDirty || backupDirty) || await ask({ title: t(apiDirty ? "api.unsaved" : "ux.settingsUnsaved"), confirmLabel: t("ux.draftDiscard"), danger: true }) !== null);
+  const leaveSettings = async () => !settingsBusy && (!(frontDirty || apiDirty || backupDirty || deviceDirty) || await ask({ title: t(apiDirty ? "api.unsaved" : "ux.settingsUnsaved"), confirmLabel: t("ux.draftDiscard"), danger: true }) !== null);
   const close = async () => { if (await leaveSettings()) onClose(); };
   const modal = useProxyDialog(() => { void close(); });
   const [theme, setTheme] = useTheme();
@@ -271,7 +274,7 @@ export function Settings({
 
         <div className="tabs" role="tablist">
           {visibleTabs.map((x) => (
-            <button key={x} role="tab" aria-selected={tab === x} disabled={settingsBusy} onClick={async () => { if (x !== tab && await leaveSettings()) { setFrontDirty(false); setApiDirty(false); setTab(x); } }}>
+            <button key={x} role="tab" aria-selected={tab === x} disabled={settingsBusy} onClick={async () => { if (x !== tab && await leaveSettings()) { setFrontDirty(false); setApiDirty(false); setDeviceDirty(false); setTab(x); } }}>
               {t(`set.tab.${x}` as never)}
             </button>
           ))}
@@ -281,6 +284,7 @@ export function Settings({
           {tab === "network" && <FrontProxySettings onDirty={setFrontDirty} onBusy={setFrontBusy} onSaved={async () => onChanged(await api.shell())} />}
           {tab === "api" && shell.mode === "local" && <LocalApiSettings onBusy={setApiBusy} onDirty={setApiDirty} />}
           {tab === "cores" && <CoreManager onBusy={setCoreBusy} onChanged={async()=>onChanged(await api.shell())}/>}
+          {tab === "devices" && <DeviceHostSettings onBusy={setDeviceBusy} onDirty={setDeviceDirty}/>}
           {tab === "general" && (
             <>
               <div className="settingsGroup">

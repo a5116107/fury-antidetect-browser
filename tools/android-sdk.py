@@ -15,15 +15,11 @@ import tempfile
 import urllib.request
 import zipfile
 
+RUNTIME = json.loads((Path(__file__).resolve().parent.parent / "assets/android-runtime.json").read_text())
 PACKAGES = {
     "platform": ("platforms/android-35", "android-35", "repository/platform-35_r02.zip", 64273788,
                  "0bb560a90a7a2cbd0dd8348224d518b638fe7949"),
-    "emulator-linux": ("emulator", "emulator", "repository/emulator-linux_x64-16970787.zip", 350068887,
-                       "5f7314368fc6c05c937f6991bb4106214dc389e7"),
-    "adb-linux": ("platform-tools", "platform-tools", "repository/platform-tools_r37.0.3-linux.zip", 9571024,
-                  "e1579b288a7ae4e9bc28dedec6a154d78b3c04ed"),
-    "aosp35": ("system-images/android-35/default/x86_64", "x86_64", "repository/sys-img/android/x86_64-35_r02.zip", 782404023,
-               "2d857d170c0d1b827149565da34b3383e5306f7f"),
+    **{name: (p["destination"], p["top"], p["archive"], p["size"], p["sha1"]) for name, p in RUNTIME.items()},
 }
 
 
@@ -40,7 +36,7 @@ def install(root, name, download_only=False, cache_root=None):
     archive = cache / Path(suffix).name
     if receipt.is_file():
         record = json.loads(receipt.read_text())
-        expected = record.get("required_sha256", {})
+        expected = RUNTIME[name]["required_sha256"] if name in RUNTIME else record.get("required_sha256", {})
         if not expected and archive.is_file() and archive.stat().st_size == size and digest(archive, "sha1") == sha1:
             with zipfile.ZipFile(archive) as package:
                 for path in record["required"]:
@@ -48,7 +44,9 @@ def install(root, name, download_only=False, cache_root=None):
                         expected[path] = hashlib.file_digest(stream, "sha256").hexdigest()
             record["required_sha256"] = expected
         if record.get("sha1") == sha1 and expected and all((destination / p).is_file()
-                and digest(destination / p, "sha256") == expected.get(p) for p in record["required"]):
+                and digest(destination / p, "sha256") == checksum for p,checksum in expected.items()):
+            record["required"] = list(expected)
+            record["required_sha256"] = expected
             serialized = json.dumps(record, indent=2) + "\n"
             if receipt.read_text() != serialized:
                 receipt.write_text(serialized)
@@ -95,8 +93,7 @@ def install(root, name, download_only=False, cache_root=None):
     if download_only:
         print("ANDROID_ARCHIVE: " + json.dumps(record), flush=True)
         return record
-    required = {"platform": ["android.jar"], "emulator-linux": ["emulator", "NOTICE.csv"],
-                "adb-linux": ["adb"], "aosp35": ["system.img", "kernel-ranchu", "ramdisk.img"]}[name]
+    required = list(RUNTIME[name]["required_sha256"]) if name in RUNTIME else ["android.jar"]
     # Validate every ZIP entry before extraction, including symlink/traversal cases.
     with tempfile.TemporaryDirectory(prefix=".fury-sdk-stage-", dir=root) as stage:
         stage = Path(stage)
@@ -120,6 +117,8 @@ def install(root, name, download_only=False, cache_root=None):
             raise RuntimeError(f"Required files missing from {name}")
         record["required"] = required
         record["required_sha256"] = {p: digest(extracted / p, "sha256") for p in required}
+        if name in RUNTIME and record["required_sha256"] != RUNTIME[name]["required_sha256"]:
+            raise RuntimeError("Extracted SDK files differ from the pinned runtime")
         record["notices"] = [str(p.relative_to(extracted)) for p in extracted.rglob("*")
                              if p.is_file() and any(term in p.name.lower() for term in ("notice", "license"))]
         (extracted / "fury-package.json").write_text(json.dumps(record, indent=2) + "\n")

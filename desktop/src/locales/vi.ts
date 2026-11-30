@@ -1,3 +1,4 @@
+import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
 import {coresEnglish} from "./cores";
 import {tasksEnglish} from "./tasks";
@@ -24,6 +25,7 @@ export const vi: Record<Key, string> = {
   ...localApiEnglish,
   ...healthEnglish,
   ...coresEnglish,
+  ...deviceHostEnglish,
   ...tasksEnglish,
   ...workflowsEnglish,
   "app.projects": "Dự án",

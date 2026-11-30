@@ -62,7 +62,7 @@ npm run app:build -- --bundles nsis   # Windows 当前用户安装包
 
 打包前的 scripts/sidecar.mjs 自动构建并放置 fury-agent，
 不需要手工往安装目录补复制 sidecar。产物：
-target/release/bundle/nsis/Fury_0.7.2_x64-setup.exe（相对仓库根目录）。
+target/release/bundle/nsis/Fury_0.7.3_x64-setup.exe（相对仓库根目录）。
 
 前端开发模式使用 Vite 代理和开发用会话存储；正式原生模式的团队 Token 留在 Rust /
 系统钥匙链，不进入页面。开发页成功不证明原生 IPC、系统代理或实际浏览器路径已通过。

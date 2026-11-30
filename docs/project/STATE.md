@@ -1,28 +1,29 @@
 # Project state
 
 <!-- resume:start -->
-Goal active original14=10verified/4partial. main, one worktree; local commit only,
-no upstream push. PM12.1 parent bc6904a; mobile slice verified, with local-only
-delivery recorded by Git (source, docs and tests).
-PM12.2a native management full local flow and PM12.3a AOSP/KVM runtime VERIFIED;
-PM12.2b emulator UX VERIFIED, physical phone pending. Plan §32.2 has acceptance.
-Final APK 3a59527263a92c8a13fddc4eab4c5e0ef88a57ba05ed3598d31af2c960bba010.
-Final exec95214 exit0 with installed Linux Agent: TLS/Keystore/revoke/lifecycle/
-tasks/offline/themes/rotation/large text/logout/stop/scratch PASS. No ADB/emulator
-or /tmp/fury-mobile-* remains. Linux installed native exec72678 exit0, including
-proxy import/source/two-hop and X11/keyring/fixture cleanup. Agent SHA256
- d2a7300cd396e7363ad58c8234e8b6f629c4b7351ad42d53b204785bf1c6a8a5.
-Windows NSIS/install PASS, normal app reopened; original2profiles/11table hashes
-unchanged/0running. Native API scopes/identity/revoke/themes/sizes/cleanup PASS.
-API439pass/2ignored; HTTP17pass + team exclusion/cancel denial1PASS; TS/VitePASS;
-gateway/SDK/Java14PASS (cancel/low disk); APK v2/v3PASS; OpenAPI19paths/109refsPASS.
-ADB/IME/stale emulator proxy/null cursor/friendly errors/Linux staged-sidecar
-recovery recorded in DECISIONS.11 old daemons+2 diagnostic processes stopped,
-8 obsolete logs/26995B removed; caches and prior installers retained.
-Next PM12.3b: actual device manager/provider state, pools/network, two devices,
-persistence/isolation/crash recovery, desktop integration (§32). Phone hardware,
-PM03 live suppliers/operator, PM13 SSO/IdP, PM14 signer/physical/RTO remain open.
-Historical host-rejected cleanup roots stay protected; no alternate retry.
+Goal active original14=10verified/4partial. main,one worktree; local commit only,
+no upstream push. Prior mobile81f49ad/Firefoxbc6904a preserved; APK unchanged.
+PM12.3b NODE PREPARATION VERIFIED/INSTALLED Windows+Linux (§32.4). Node selection,
+KVM/namespace/all434 pinned files/resources, check/save/reopen/restart/invalid,
+concurrent lease,2themes/2sizes,native controls and fixture cleanupPASS.
+Installed Windows exec89308/Linux exec59577 exit0. Agent442pass/2ignored,
+desktop52pass; gateway/SDK/Java/network19pass;TS/VitePASS. Health test initial
+cleanup failure retained; focused and full rerunsPASS. No warnings hidden.
+NSIS/install exit0,Agent SHA256=1ec129255ca4599cc374249c06b08f8c373287259c74e9e0d35115e72de9eeac;
+desktop3expected bundle bytes only. Original2profiles/11table hashes unchanged.
+Linux deb installed; two binaries byte-identical. Original Windows app reopened.
+Network qualification exec10405 exit0: working TCP/DNS control; ARP answered;
+actual TCP/DNS/IPv6 dropped/no bypass. Devices/ADB/socket/temp roots reclaimed.
+Socket-only bypass from extra Wi-Fi NAT disproved; use private user/net namespace
++inherited Ethernet FD +disabled Wi-Fi; no production guest launch path yet.
+Next PM12.3b: production TCP/DNS relay through existing two-hop, then persistent
+provider/device state+create/start/stop/view/input/APK, exclusive pool leases,
+two-device isolation/persistence/reconnect/crash recovery + native UI acceptance.
+Pending async DNS/UDP rule: TCP chained, explicitly configured encrypted DNS,
+unsupported UDP blocked. No provider API calls or expiry inference.
+Other waits: PM03 live suppliers/operator,PM12 phone,PM13 SSO/IdP,PM14 signer/
+physical/RTO. Historical deletion rejects +health-work-01a22b1c-4747-7191-a4bf-
+90cc671577bc(139264B) remain protected; no alternate retry.
 <!-- resume:end -->
 
 ## Acceptance
@@ -54,7 +55,7 @@ Historical host-rejected cleanup roots stay protected; no alternate retry.
 - PM12 partial: PM12.1 Firefox verified/installed on Windows/Linux (§31); PM12.2a
   native Android management local full flow and PM12.3a AOSP/KVM runtime verified,
   Windows/Linux updated (§32.2). PM12.2b emulator UX verified; physical phone and
-  PM12.3b complete device/pool/network/isolation/recovery remain open.
+  PM12.3b node preparation installed (§32.4); device/pool/network/isolation/recovery remain open.
 - PM13 partial: two native clients verify actual team handoff/cookie roundtrip/lock,
   fresh permissions/session revoke/key rotation/data restoration; SSO/IdP still open.
 - PM14 partial: manual full-data backup/independent key recovery verified on

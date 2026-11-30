@@ -150,6 +150,7 @@ fn main() {
             backup::backup_preferences,
             commands::download_core,
             commands::core_versions,
+            commands::device_host,
             commands::choose_core_archive,
             commands::profile_core,
             commands::set_server,

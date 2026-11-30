@@ -921,6 +921,7 @@ input::placeholder {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s-1);
   padding: 0 var(--s-5);
   border-bottom: 1px solid var(--line);
@@ -3185,3 +3186,19 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 @media(max-width:1100px) {.wfBranches {grid-template-columns:1fr;}.wfEditorColumns {grid-template-columns:minmax(0,1fr) 290px;}.wfCanvas {padding:var(--s-4);}}
 @media(max-width:980px) {.wfTemplates {grid-template-columns:1fr;}.wfTemplates>button {flex-direction:row;align-items:center;justify-content:space-between;}.wfEditorMeta {padding:var(--s-3) var(--s-4);}.wfEditorColumns {display:block;overflow:auto;}.wfCanvas,.wfInspector {overflow:visible;}.wfInspector {border-inline-start:0;border-top:1px solid var(--line-strong);}.wfInspectorFields,.wfIO {max-width:none;}.wfRunColumns {grid-template-columns:1fr;}.wfRunColumns>aside {border-inline-start:0;border-top:1px solid var(--line);padding:var(--s-4) 0 0;}.wfEditorFoot .spacer {display:none;}.wfEditorFoot>button {flex:1;}.wfDebugBar {padding-inline:var(--s-4);}.wfRunBody {padding-inline:var(--s-4);}.wfEditorMeta {grid-template-columns:1fr;gap:var(--s-2);}.wfEditorMeta label {flex-direction:row;align-items:center;}.wfEditorMeta input {flex:1;min-width:0;}.wfEditorHead,.wfRunHead {padding:var(--s-3) var(--s-4);}}
 @media(prefers-reduced-motion:reduce) {.wfEditor,.wfRun {animation:none;transition:none;}}
+/* Device-node settings use the same cards and states as network settings. */
+.deviceHostSettings { display: grid; gap: var(--s-4); min-width: 0; }
+.deviceHostSettings .networkCard { min-width: 0; }
+.deviceHostSettings .networkCard > label { display: block; margin-bottom: var(--s-2); font-weight: 600; }
+.deviceHostSettings #device-host-sdk { width: 100%; box-sizing: border-box; }
+.deviceHostNode { margin-bottom: var(--s-4); }
+.deviceHostNode > label { display: block; font-weight: 600; margin-bottom: var(--s-2); }
+.deviceHostNode .row { flex-wrap: wrap; }
+.deviceHostNode .row > :first-child { flex: 1; min-width: 140px; }
+.deviceHostActions { display: flex; gap: var(--s-2); flex-wrap: wrap; margin-top: var(--s-4); }
+.deviceHostResult h3 { margin: 0 0 var(--s-3); font-size: 14px; }
+.deviceHostChecks { list-style: none; padding: 0; margin: 0; }
+.deviceHostChecks li { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.deviceHostChecks li > div { min-width: 0; }
+.deviceHostChecks p { margin: var(--s-1) 0 0; color: var(--text-dim); line-height: 1.55; overflow-wrap: anywhere; }
+.deviceHostChecks .networkBadge { flex: 0 0 auto; }

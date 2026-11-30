@@ -1079,6 +1079,7 @@ impl Agent {
             self.cancel_idle_exit();
         }
         match method {
+            method if method.starts_with("deviceHost.") => crate::device_host::dispatch(&self.store,&method[11..],params).await.map_err(crate::device_host::coded),
             method if method.starts_with("workflows.") => self.workflow_dispatch(&method[10..],params).await,
             "backup.start" => self.start_backup(serde_json::from_value(params)?).await,
             "backup.status" => self.backup_status().await,
