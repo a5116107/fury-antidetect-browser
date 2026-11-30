@@ -1423,3 +1423,56 @@ because JAVA_HOME/native JDK is absent in that node. The identical pure-Java
 policy regression passed with the existing Windows JDK17; no Linux20pass claim
 or new duplicate toolchain. Final fixture-cleanup tests Windows12pass/4platform
 skips and Linux13pass/3platform skips cover the changed shared verifier.
+
+
+### 2026-11-30 — cloud-only native Unicode input boundary
+
+ASCII-only adb input was replaced in place by a small owned Java IME and a
+correlated, length-bounded UTF-8 protocol over namespace-private ADB forward /
+LocalSocket. The source is mobile/input and the embedded APK is a deliverable,
+not a test cache. It has no permissions, Activity or Receiver; BIND_INPUT_METHOD
+protects the service and root/shell peer UID is required. The phone manager
+manifest and default IME are unchanged. No submitted text enters argv or logs.
+AIGC Radar search supplied adjacent keyboard/remote-control projects; InputShare
+was declined because it would add a second control stack. No upstream source
+was copied and no dependency/license changed.
+
+True old-installed regression device-input-baseline-fixed-observer.log fails at
+textUnsupported for the actual editable Android test field. New real AOSP run
+device-input-ready-runtime.log passes exact CJK/Arabic/accent/emoji/newline/tab/
+literal punctuation readback, ordinary-app rejection, no-editor rejection,
+two-device isolation, data restart, crash recovery and scratch teardown.
+PackageManager success precedes InputMethodManager registration: bounded
+read-only ime list readiness replaces immediate enable. Cache hash validation
+preserves real Android ~~ base.apk paths; its regression tests delayed
+registration and no repeated install. Home key acknowledgement precedes the
+actual home transition; acceptance now observes removal of the editable surface
+before asserting no-editor behavior, rather than replaying a failed text send.
+
+Native GTK verification found two observer-specific failures: WebKit prunes an
+image inside a button from the accessibility tree; coordinates must use the
+native button extents and actual letterboxing. Serving the private clipboard
+on the same thread as synchronous AT-SPI reads can deadlock; a bounded child
+Gtk loop now owns that clipboard, with teardown on readiness failure and exit.
+Production input does not use a clipboard. Private-X11 acceptance never touches
+the user's shared clipboard. Earlier role/clipboard/focus failures are preserved.
+
+The broad Windows regression exposed one completed transfer-test directory
+fury-x-01a22cad-13b0-7d21-bfdb-aa1129cd033e (155648B). Five existing transfer
+consumers now await asynchronous directory finalization; final full Windows
+461pass/2ignored and Linux468pass/2ignored have zero retained-scratch warnings.
+The exact native deletion request for that earlier directory was host-rejected
+before execution; retain without alternate tool/move/retry. Concurrent native
+and two-device verification also hit live load/timeout limits; keep these failed
+logs and serialize the remaining native acceptance instead of raising timeouts.
+
+
+Final private GTK evidence distinguishes the pointer hypotheses: X11 native
+origin and AT-SPI document origin were both(0,0), so offset was not the cause.
+The registry process retained WAYLAND_DISPLAY=wayland-0 while DISPLAY pointed
+to the private TCP X server. Direct XTest pointer events against that explicit
+X server focused the real guest editor and passed Unicode readback; the shared
+helper now has two actual native callers and reclaims its display handle.
+The private clipboard owner exits on success and setup failure; normal user's
+clipboard stays outside this isolated X server. Final GTK source only changed
+its observer; no production tap bypass or parallel input path was added.

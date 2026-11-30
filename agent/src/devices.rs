@@ -3,6 +3,8 @@
 pub mod model;
 mod supervisor;
 pub mod wire;
+#[cfg(any(target_os = "linux", test))]
+mod input;
 pub use supervisor::{coded, Hub};
 #[cfg(target_os = "linux")]
 pub mod worker;

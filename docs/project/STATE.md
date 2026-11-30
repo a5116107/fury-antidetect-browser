@@ -2,28 +2,27 @@
 
 <!-- resume:start -->
 Goal original14=10verified/4partial;main/one worktree;local commit only.
-PM12.3b persistent-device desktop workspace DELIVERED (§32.8); PM12 remains
-partial for Unicode bridge/device tasks/full mobile controls/physical phone.
-Final installed Win18324/Linux77089 native exit0: create/start/screen/APK/stop/
-delete/restart, actual DHCP+systemDNS→host front→exit→HTTPS PASS; themes/sizes/
-keyboard/0-errors and owned scratch PASS. Installed Linux11660 exit0:2AOSP,
-pool exclusivity, App/data reopen, crash/recovery, namespace/data cleanup PASS.
-Agent Win459PASS/2ignored, Linux465PASS/2ignored; desktop52PASS; TS/Vite/Python/
-Node/diff PASS; final full suites retained-scratch warnings0. 20 Store guards+
-16 tuple teardown fixed; TcpSocket fixes proven released-port reuse race.
-Final NSIS/deb built+installed; Win Agent exact CE2f2484, desktop only3-byte
-bundle mark; Linux Agent3240c5f0/desktop1dbe38a5 exact release. Real Windows
-normal app(no home/agent overrides) cloud/create/cancel/environment PASS;
-normal app reopened w/o debug, debug port closed; original2profiles/11table
-hashes unchanged, integrity=ok. Rollback installers retained. No upstream push.
-Next: Unicode input bridge and device task integration
-under original §32 contract. PM03 supplier/operator;PM13 SSO/IdP;PM14 signer/
-physical/RTO remain. SDK/cache reused; no supplier API calls.
-Cleanup host-rejected: prior35 roots5599273B+kfrtp4z6 138857215B; newp2ptude5
-8013883B+11 intermediate roots1712128B+obsolete dist-win Linuxdeb66235394B.
-Exact paths in DECISIONS/logs; no alternate retry. Final fixtures reclaimed.
-Optional Linux mobile suite19PASS/1missingJAVA_HOME; same pure-Java testPASS
-on existing WindowsJDK, not claimed Linux20PASS. No new toolchain installed.
+PM12 Unicode DELIVERED+installed (§32.9/32.11). Phone manager unchanged.
+Cloud-only no-permission IME/private UID-checked socket/correlated ACK; old
+ASCII path deleted. Source+embeddedAPK16851B a4144f7d. No text argv/log/replay.
+Installed Win53740/Linux GTK52823 native exit0: actualUnicode→Android independent
+readback, ACK-clear/no-editor-retain, ordinaryUID rejection; full deviceflow,
+themes/sizes/0errors/restart/owned scratchPASS. Registry retained WAYLAND;
+explicit privateXTest fixed observer; (0,0) origins disproved offset hypothesis.
+Final installed Linux16964 exit0: 2AOSP/pool/Unicode/data reopen/crash recovery/
+delete/scratchPASS.10 failed scratch roots recovered from logs now absent;
+no live Android workers. Failed load/role/clipboard/pointer logs preserved.
+Windows NSISinstall0;WinAgent8c200bbf, LinuxAgentd379b1c2/Desktop52354593 exact
+release (Win desktop only bundlemark). Normal Win app reopened(no overrides/
+debug);debugportclosed; original2profiles/11tablehashes preserved/integrityok.
+FinalWin461PASS/Linux468PASS (2ignored each),0scratchwarnings;mobile21PASS;
+Java2PASS;TS/Vite/syntax/diffPASS; fixtureLinux13PASS/3platformskips. Five transfer
+fixture async finalizers fixed. Previousfury-x155648B native cleanup host-rejected
+(retain,no retry), exactpath DECISIONS. All current edits owned; no other agent.
+Next device task integration per §32.10: extend sole scheduler with typed device
+owners/start-stop, preserve old profile tasks/claims/cancel/restart/permissions.
+PM12 tasks/fullmobile/physical phone;PM03 suppliers;PM13SSO;PM14signer/physical/
+RTO remain. Prior rejected paths unchanged/no retry. No suppliers/upstream push.
 <!-- resume:end -->
 
 ## Acceptance
@@ -56,7 +55,8 @@ on existing WindowsJDK, not claimed Linux20PASS. No new toolchain installed.
   native Android management local full flow and PM12.3a AOSP/KVM runtime verified,
   Windows/Linux updated (§32.2). PM12.2b emulator UX verified; physical phone and
   PM12.3b installed workspace/network/pool/isolation/recovery verified (§32.8);
-  Unicode input, device tasks, full mobile control and physical phone remain open.
+  Unicode input installed/native verified (§32.11); device tasks, full mobile
+  control and physical phone remain open.
 - PM13 partial: SSO implementation and actual IdP integration remain open;
   two native clients verify actual team handoff/cookie roundtrip/lock,
   fresh permissions/session revoke/key rotation/data restoration; SSO/IdP still open.
@@ -86,3 +86,7 @@ on existing WindowsJDK, not claimed Linux20PASS. No new toolchain installed.
   roots1712128B; obsolete duplicate dist-win/fury-0.7.3-linux-x64.deb66235394B
   (same hash as retained rollback). Host/operator owns release of native deletion.
   Evidence: DECISIONS latest entry and devices-unit-windows-*-red.log; no retry.
+
+- New older transfer fixture155648B host-rejected native cleanup: exact path in
+  latest checkpoint/DECISIONS. Final Windows/Linux full regressions report0 retained
+  scratch; prior failed cleanup is not rewritten as successful reclamation.

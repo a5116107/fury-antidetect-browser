@@ -3,6 +3,7 @@
 """GTK/WebKit cloud-device controls, private X11/DBus/keyring and real AOSP."""
 import argparse
 import contextlib
+import ctypes
 import http.server
 import os
 from pathlib import Path
@@ -70,7 +71,7 @@ def session(args):
             if action and action.get_n_actions():assert action.do_action(0)
             else:
                 box=node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
-                Atspi.generate_mouse_event(box.x+box.width//2,box.y+box.height//2,"b1c")
+                linux["click_pointer"](app.pid,box.x+box.width//2,box.y+box.height//2)
         def fill(name,value):linux["type_input"](app.pid,find(name,(Atspi.Role.ENTRY,Atspi.Role.PASSWORD_TEXT),True),value)
         def row():return next(iter(agent.call("devices.list")["items"]),None)
         def state(expected):
@@ -101,6 +102,41 @@ def session(args):
             click(("Start device","启动设备"));state("running")
             devices["observe_guest_dns"](report,row(),doh,front,exit_proxy)
             click(("Open screen","打开画面"));find(("Device screen: click or swipe to interact","设备画面：点击或滑动进行操作"),None,True)
+            devices["install_fixture"](agent,row(),args.apk)
+            point=devices["open_input_fixture"](report,row())
+            # WebKit exposes an image inside a button as the button itself.
+            # Preserve native pointer input and account for CSS letterboxing.
+            control=find(("Device screen: click or swipe to interact","设备画面：点击或滑动进行操作"),(Atspi.Role.PUSH_BUTTON,),True)
+            box=control.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+            document=next(n for n in nodes() if n.get_role()==Atspi.Role.DOCUMENT_WEB)
+            viewport=document.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+            height=min(box.height,viewport.height*(.43 if viewport.width<=720 else .68),box.width*1280/720)
+            width=height*720/1280
+            x=int(box.x+(box.width-width)/2+point["x"]*width/720);y=int(box.y+(box.height-height)/2+point["y"]*height/1280)
+            native=ctypes.CDLL("libX11.so.6");native.XOpenDisplay.argtypes=[ctypes.c_char_p];native.XOpenDisplay.restype=ctypes.c_void_p
+            native.XDefaultRootWindow.argtypes=[ctypes.c_void_p];native.XDefaultRootWindow.restype=ctypes.c_ulong
+            native.XTranslateCoordinates.argtypes=[ctypes.c_void_p,ctypes.c_ulong,ctypes.c_ulong,ctypes.c_int,ctypes.c_int,ctypes.POINTER(ctypes.c_int),ctypes.POINTER(ctypes.c_int),ctypes.POINTER(ctypes.c_ulong)]
+            native.XCloseDisplay.argtypes=[ctypes.c_void_p]
+            display=native.XOpenDisplay(None);assert display
+            try:
+                origin_x=ctypes.c_int();origin_y=ctypes.c_int();child=ctypes.c_ulong()
+                assert native.XTranslateCoordinates(display,linux["owned_window"](app.pid),native.XDefaultRootWindow(display),0,0,ctypes.byref(origin_x),ctypes.byref(origin_y),ctypes.byref(child))
+                x+=origin_x.value-viewport.x;y+=origin_y.value-viewport.y
+            finally:native.XCloseDisplay(display)
+            print("NATIVE_GUEST_FOCUS_COORDINATES:",dict(viewport=(viewport.x,viewport.y,viewport.width,viewport.height),native_origin=(origin_x.value,origin_y.value),button=(box.x,box.y,box.width,box.height),guest=(point["x"],point["y"]),pointer=(x,y)),flush=True)
+            linux["click_pointer"](app.pid,x,y)
+            wait(lambda:any(n.get("content-desc")=="Fury input fixture" and n.get("focused")=="true" for n in devices["guest_nodes"](report,row())),"Native pointer focuses the actual Android editor",15)
+            fill(("Text to enter","要输入的文字"),point["text"]);click(("Enter text","输入文字"))
+            find(("Text accepted by the device input field.","文字已由设备输入框接受。"),None,True)
+            devices["verify_input_readback"](report,row())
+            entry=find(("Text to enter","要输入的文字"),(Atspi.Role.ENTRY,))
+            assert Atspi.Text.get_text(entry,0,-1)=="","Confirmed input clears the native desktop field"
+            click(("Home","主页"))
+            wait(lambda:not any(n.get("package")=="org.furybrowser.inputtest" for n in devices["guest_nodes"](report,row())),"Native Home transition removes editable guest surface",20)
+            fill(("Text to enter","要输入的文字"),"not-sent");click(("Enter text","输入文字"))
+            find(("Focus an editable field on the device","请先在设备画面中点选可编辑的输入框"),None,True)
+            assert Atspi.Text.get_text(entry,0,-1)=="not-sent"
+            print("DEVICE_NATIVE_LINUX_UNICODE: PASS (native clipboard/controls; actual Android Unicode readback; ordinary UID rejected; ACK/clear and no-editor retention)",flush=True)
             click(("Home","主页"));click(("Close device screen","关闭设备画面"))
             click(("Stop device","停止设备"));click(("Stop device","停止设备"));state("stopped")
             for theme,labels in (("dark",("Dark","深色")),("light",("Light","浅色"))):
@@ -125,6 +161,7 @@ def session(args):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--agent",required=True,type=Path);parser.add_argument("--desktop",required=True,type=Path);parser.add_argument("--sdk",required=True,type=Path)
+    parser.add_argument("--apk",required=True,type=Path)
     parser.add_argument("--session-root",type=Path,help=argparse.SUPPRESS)
     args=parser.parse_args();args.agent=args.agent.resolve();args.desktop=args.desktop.resolve();args.sdk=args.sdk.resolve()
     if args.session_root:session(args);return
@@ -133,7 +170,7 @@ def main():
         for key in ("DBUS_SESSION_BUS_ADDRESS","FURY_HOME","FURY_SOCKET","GNOME_KEYRING_CONTROL","SSH_AUTH_SOCK"):env.pop(key,None)
         for key,folder in dict(HOME="user",XDG_DATA_HOME="data",XDG_CONFIG_HOME="config",XDG_CACHE_HOME="cache",XDG_RUNTIME_DIR="runtime",TMPDIR="tmp").items():
             path=root/folder;path.mkdir(mode=0o700);env[key]=str(path)
-        process=subprocess.Popen(["dbus-run-session","--",sys.executable,str(Path(__file__).resolve()),"--agent",str(args.agent),"--desktop",str(args.desktop),"--sdk",str(args.sdk),"--session-root",str(root)],env=env,start_new_session=True)
+        process=subprocess.Popen(["dbus-run-session","--",sys.executable,str(Path(__file__).resolve()),"--agent",str(args.agent),"--desktop",str(args.desktop),"--sdk",str(args.sdk),"--apk",str(args.apk.resolve()),"--session-root",str(root)],env=env,start_new_session=True)
         try:assert process.wait(timeout=700)==0,"Native GTK cloud-device flow"
         finally:
             if process.poll() is None:os.killpg(process.pid,signal.SIGTERM);process.wait(timeout=10)

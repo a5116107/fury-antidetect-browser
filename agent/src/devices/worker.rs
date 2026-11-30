@@ -225,6 +225,48 @@ impl Adb {
     }
 }
 
+async fn input_bridge(adb: &Adb, staging: &Path) -> Result<u16> {
+    const APK: &[u8] = include_bytes!("../../../assets/android-input.apk");
+    const IME: &str = "org.furybrowser.input/.CloudInputService";
+    let expected = format!("{:x}",Sha256::digest(APK));
+    let packages=adb.run(&["shell","pm","list","packages","org.furybrowser.input"],6,4096).await.map_err(|_|anyhow::anyhow!("device.inputPackageFailed"))?;
+    let present=String::from_utf8_lossy(&packages).lines().any(|s|s.trim()=="package:org.furybrowser.input");
+    let current = if present {adb.run(&["shell","pm","path","org.furybrowser.input"],6,4096).await?}else{Vec::new()};
+    let current = String::from_utf8_lossy(&current);
+    let installed = if let Some(path)=current.trim().strip_prefix("package:") {
+        ensure!(path.starts_with("/data/app/") && path.ends_with("/base.apk")
+            && !path.split('/').any(|p|p=="..")
+            && path.bytes().all(|c|c.is_ascii_alphanumeric() || b"/=_-.+~".contains(&c)),"device.inputUnavailable");
+        let checksum=adb.run(&["shell","sha256sum",path],6,4096).await?;
+        String::from_utf8_lossy(&checksum).split_whitespace().next()==Some(expected.as_str())
+    } else {false};
+    if !installed {
+        let path=staging.join("input.apk");
+        tokio::fs::write(&path,APK).await?;
+        let result=adb.run(&["install","-r",path.to_str().ok_or_else(||anyhow::anyhow!("device.inputUnavailable"))?],45,8192).await;
+        tokio::fs::remove_file(path).await?;
+        let result=result.map_err(|_|anyhow::anyhow!("device.inputInstallFailed"))?;
+        ensure!(String::from_utf8_lossy(&result).lines().any(|s|s.trim()=="Success"),"device.inputInstallFailed");
+    }
+    // PackageManager's successful install precedes InputMethodManager's
+    // asynchronous package registration. Poll read-only visibility, never
+    // replay installation or enabling as an implicit retry.
+    let deadline=tokio::time::Instant::now()+Duration::from_secs(10);
+    loop {
+        let methods=adb.run(&["shell","ime","list","-a","-s"],3,16384).await.map_err(|_|anyhow::anyhow!("device.inputEnableFailed"))?;
+        if String::from_utf8_lossy(&methods).lines().any(|s|s.trim()==IME){break;}
+        ensure!(tokio::time::Instant::now()<deadline,"device.inputEnableFailed");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    adb.run(&["shell","ime","enable",IME],6,4096).await.map_err(|_|anyhow::anyhow!("device.inputEnableFailed"))?;
+    adb.run(&["shell","ime","set",IME],6,4096).await.map_err(|_|anyhow::anyhow!("device.inputEnableFailed"))?;
+    let selected=adb.run(&["shell","settings","get","secure","default_input_method"],6,4096).await?;
+    ensure!(selected.trim_ascii()==IME.as_bytes(),"device.inputUnavailable");
+    let port=adb.run(&["forward","tcp:0","localabstract:org.furybrowser.input"],6,128).await.map_err(|_|anyhow::anyhow!("device.inputForwardFailed"))?;
+    Ok(std::str::from_utf8(&port)?.trim().parse::<u16>().ok().filter(|p|*p!=0)
+        .ok_or_else(||anyhow::anyhow!("device.inputUnavailable"))?)
+}
+
 struct Upload {
     path: PathBuf,
     file: tokio::fs::File,
@@ -307,6 +349,7 @@ async fn action(
     screen: &mut (u16, u16),
     upload: &mut Option<Upload>,
     staging: &Path,
+    input_port: u16,
     action: Action,
 ) -> Result<serde_json::Value> {
     use serde_json::json;
@@ -419,21 +462,7 @@ async fn action(
             Ok(json!({"applied":true}))
         }
         Action::Text { text } => {
-            // adb shell input is deliberately not a Unicode/shell transport.
-            ensure!(
-                !text.is_empty()
-                    && text.len() <= 4096
-                    && text
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b" .,_-@:/".contains(&b)),
-                "device.textUnsupported"
-            );
-            adb.run(
-                &["shell", "input", "text", &text.replace(' ', "%s")],
-                8,
-                128,
-            )
-            .await?;
+            super::input::send(input_port,&text).await?;
             Ok(json!({"applied":true}))
         }
         Action::InstallBegin { size, sha256 } => {
@@ -511,6 +540,7 @@ async fn commands(
         .await?;
     adb.run(&["shell", "svc", "wifi", "enable"], 6, 1024)
         .await?;
+    let input_port=input_bridge(&adb,&staging).await?;
     out.send(Message::Event {
         state: "running".into(),
     })
@@ -519,7 +549,7 @@ async fn commands(
     let mut screen = (launch.width, launch.height);
     while let Some((id, call)) = calls.recv().await {
         let stop = matches!(call, Action::Stop);
-        let value = action(&adb, &mut screen, &mut upload, &staging, call).await;
+        let value = action(&adb, &mut screen, &mut upload, &staging, input_port, call).await;
         let (result, error) = match value {
             Ok(v) => (Some(v), None),
             Err(e) => {
@@ -763,7 +793,9 @@ pub async fn run() -> Result<()> {
                 _=>anyhow::bail!("device.protocol"),
             },
             Some(message)=messages.recv()=>wire::write(&mut output,&message).await?,
-            value=&mut job=>{commands_done=true;value??;break;},
+            value=&mut job=>{commands_done=true;let result=value.map_err(anyhow::Error::from).and_then(|v|v);
+                if let Err(error)=&result{wire::write(&mut output,&Message::Failed{code:super::coded(anyhow::anyhow!(error.to_string())).to_string()}).await?;}
+                result?;break;},
             _=monitor.tick()=>{ensure!(emulator.try_wait()?.is_none() && server.try_wait()?.is_none(),"device.processExited");ensure!(!frames.is_finished(),"device.networkFailed");},
         }}Ok(())
     }.await;
@@ -799,6 +831,36 @@ pub async fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn input_bridge_installs_a_missing_package_and_reuses_exact_embedded_bytes() {
+        let root=crate::tmp::TempDir::new("device-input-package");
+        let tools=root.join("sdk/platform-tools");std::fs::create_dir_all(&tools).unwrap();
+        let expected=format!("{:x}",Sha256::digest(include_bytes!("../../../assets/android-input.apk")));
+        let source=format!(r#"#!/bin/sh
+set -eu
+base=$(dirname "$0")
+shift 4
+case "$*" in
+  'shell pm list packages org.furybrowser.input') if test -f "$base/installed"; then echo package:org.furybrowser.input; fi ;;
+  'shell pm path org.furybrowser.input') echo package:/data/app/~~random-id==/fury/base.apk ;;
+  'shell sha256sum /data/app/~~random-id==/fury/base.apk') echo '{expected}  /data/app/~~random-id==/fury/base.apk' ;;
+  'shell ime list -a -s') if test -f "$base/registered"; then echo org.furybrowser.input/.CloudInputService; else touch "$base/registered"; fi ;;
+  install*) test -s "$3"; echo installed >> "$base/installs"; touch "$base/installed"; echo Success ;;
+  'shell ime enable org.furybrowser.input/.CloudInputService') : ;;
+  'shell ime set org.furybrowser.input/.CloudInputService') : ;;
+  'shell settings get secure default_input_method') echo org.furybrowser.input/.CloudInputService ;;
+  'forward tcp:0 localabstract:org.furybrowser.input') echo 12345 ;;
+  *) exit 9 ;;
+esac
+"#);
+        let tool=tools.join("adb");std::fs::write(&tool,source).unwrap();std::fs::set_permissions(&tool,std::fs::Permissions::from_mode(0o700)).unwrap();
+        let adb=Adb{sdk:root.join("sdk"),root:root.to_path_buf()};
+        assert_eq!(input_bridge(&adb,&root).await.unwrap(),12345);
+        assert_eq!(input_bridge(&adb,&root).await.unwrap(),12345);
+        assert_eq!(std::fs::read_to_string(tools.join("installs")).unwrap().lines().count(),1);
+        assert!(!root.join("input.apk").exists(),"The staged helper is reclaimed after installing");
+    }
+
     #[tokio::test]
     async fn upload_checks_size_hash_and_reclaims_on_failure() {
         let root = crate::tmp::TempDir::new("device-upload");

@@ -94,7 +94,7 @@ function DeviceEditor({onClose,onSaved,onConfigure}:{onClose:()=>void;onSaved:()
 
 function DeviceScreen({device,onClose}:{device:CloudDevice;onClose:()=>void}){
   const {t,say}=useI18n();const [image,setImage]=useState<string|null>(null);const [error,setError]=useState<string|null>(null);const [commandError,setCommandError]=useState<string|null>(null);const [busy,setBusy]=useState(false);
-  const [text,setText]=useState("");const [notice,setNotice]=useState(false);const [landscape,setLandscape]=useState(false);
+  const [text,setText]=useState("");const [notice,setNotice]=useState<"device.installed"|"device.textEntered"|null>(null);const [landscape,setLandscape]=useState(false);
   const guard=useRef(false),capturing=useRef(false),alive=useRef(true);const previous=useRef(document.activeElement as HTMLElement|null);
   const sayRef=useRef(say);sayRef.current=say;
   const drag=useRef<{x:number;y:number;at:number}|null>(null);
@@ -104,7 +104,7 @@ function DeviceScreen({device,onClose}:{device:CloudDevice;onClose:()=>void}){
   },[device.id,device.generation,device.state]);
   useEffect(()=>{alive.current=true;void capture();const timer=setInterval(()=>void capture(),1500);return()=>{alive.current=false;clearInterval(timer);};},[capture]);
   useEffect(()=>()=>{previous.current?.isConnected&&previous.current.focus();},[]);
-  const work=async(action:()=>Promise<unknown>)=>{if(guard.current)return;guard.current=true;setBusy(true);setCommandError(null);setNotice(false);try{await action();}catch(e){if(alive.current)setCommandError(say(e));}finally{guard.current=false;if(alive.current){setBusy(false);void capture();}}};
+  const work=async(action:()=>Promise<unknown>)=>{if(guard.current)return;guard.current=true;setBusy(true);setCommandError(null);setNotice(null);try{await action();}catch(e){if(alive.current)setCommandError(say(e));}finally{guard.current=false;if(alive.current){setBusy(false);void capture();}}};
   const command=(command:Record<string,unknown>)=>work(()=>api.deviceCall(device,command));
   const ready=device.state==="running";
   const point=(element:HTMLImageElement,x:number,y:number)=>{const box=element.getBoundingClientRect();return {x:Math.max(0,Math.min(element.naturalWidth-1,Math.round((x-box.left)*element.naturalWidth/box.width))),y:Math.max(0,Math.min(element.naturalHeight-1,Math.round((y-box.top)*element.naturalHeight/box.height)))};};
@@ -121,9 +121,9 @@ function DeviceScreen({device,onClose}:{device:CloudDevice;onClose:()=>void}){
       {commandError&&<p className="error" role="alert">{commandError}</p>}
       <fieldset disabled={busy||!ready}><div className="deviceNavigation">{(["back","home","recent"] as const).map(key=><button key={key} onClick={()=>void command({action:"key",key})}>{t(`device.${key}`)}</button>)}</div>
         <button onClick={()=>void work(async()=>{await api.deviceCall(device,{action:"rotate",landscape:!landscape});if(alive.current)setLandscape(!landscape);})}>{t("device.rotate")}</button>
-        <button onClick={()=>void work(async()=>{const result=await api.deviceInstall(device);if(alive.current)setNotice(!!result?.installed);})}>{t("device.install")}</button>
-        <form onSubmit={e=>{e.preventDefault();void command({action:"text",text});}}><label htmlFor="device-input">{t("device.text")}</label><textarea id="device-input" maxLength={4096} rows={3} value={text} onChange={e=>setText(e.target.value)} aria-describedby="device-input-hint"/><p className="hint" id="device-input-hint">{t("device.textHint")}</p><button disabled={!text.trim()||busy||!ready}>{t("device.sendText")}</button></form>
-      </fieldset>{busy&&<p role="status">{t("device.working")}</p>}{notice&&<p className="notice" role="status">{t("device.installed")}</p>}
+        <button onClick={()=>void work(async()=>{const result=await api.deviceInstall(device);if(alive.current)setNotice(result?.installed?"device.installed":null);})}>{t("device.install")}</button>
+        <form onSubmit={e=>{e.preventDefault();void work(async()=>{await api.deviceCall(device,{action:"text",text});if(alive.current){setText("");setNotice("device.textEntered");}});}}><label htmlFor="device-input">{t("device.text")}</label><textarea id="device-input" maxLength={8192} rows={3} value={text} onChange={e=>{const value=e.target.value;e.currentTarget.setCustomValidity([...value].length>4096?t("device.inputLimit"):"");setText(value);setNotice(null);}} aria-describedby="device-input-hint"/><p className="hint" id="device-input-hint">{t("device.textHint")}</p><button disabled={!text.length||[...text].length>4096||busy||!ready}>{t("device.sendText")}</button></form>
+      </fieldset>{busy&&<p role="status">{t("device.working")}</p>}{notice&&<p className="notice" role="status">{t(notice)}</p>}
       <p className="hint">{t("device.dnsHint")}</p>
     </div></div>
   </section></div>;

@@ -28,6 +28,9 @@ pub enum Message {
     Event {
         state: String,
     },
+    Failed {
+        code: String,
+    },
 }
 
 pub async fn read<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Option<Message>> {

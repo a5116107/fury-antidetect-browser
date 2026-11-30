@@ -86,4 +86,7 @@ core/branding/
 
 # Native Android manager build products; signing keys stay outside this checkout.
 *.apk
+# Owned cloud-only input helper: full Java source is in mobile/input; embedded
+# in the Linux worker so node operation never needs an Android build toolchain.
+!assets/android-input.apk
 *.idsig

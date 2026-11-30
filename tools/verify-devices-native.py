@@ -8,6 +8,7 @@ browser environments, proxy settings and the node's other Android devices.
 import argparse
 import concurrent.futures
 import contextlib
+import json
 import http.server
 import os
 from pathlib import Path
@@ -72,9 +73,16 @@ def main():
                         device=wait(lambda:next((d for d in agent.call("devices.list")["items"] if d["state"]=="running"),None),
                             "Ordinary native start reaches the real guest",300)
                         devices["observe_guest_dns"](report,device,doh,front,exit_proxy)
+                        wait(lambda:b"package:org.furybrowser.inputtest" in devices["guest_adb"](report,device,"shell","pm","list","packages","org.furybrowser.inputtest"),
+                            "Native APK picker installs the real Unicode fixture",180)
+                        sync.write_text(json.dumps(devices["open_input_fixture"](report,device)),encoding="utf-8")
+                        wait(lambda:sync.with_suffix(".sent").exists(),"Ordinary desktop input was submitted",80)
+                        devices["verify_input_readback"](report,device)
+                        sync.with_suffix(".verified").write_text("verified",encoding="utf-8")
+                    sync=home/"input-ready.json"
                     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as observers:
                         observation=observers.submit(network_observation)
-                        ui("flow",f"https://127.0.0.1:{doh.server_port}/dns-query",cert.read_text())
+                        ui("flow",f"https://127.0.0.1:{doh.server_port}/dns-query",cert.read_text(),str(sync))
                         observation.result(timeout=60)
                     assert not agent.call("devices.list")["items"],"Ordinary native delete removed the actual record"
                     assert not any(m["lease_id"] for m in agent.call("proxyPools.list")[0]["members"])

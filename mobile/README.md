@@ -90,8 +90,9 @@ AOSP/KVM 设备测试 APK，隔离 ADB、设备数据、主机 API、TLS 与代�
 镜像无 Google APIs/Play。官方 SDK 二进制分发条款和各组件开源许可证分别
 保存在安装目录，核对后使用；不随 Fury APK 分发模拟器镜像。
 
-完整设备管理页、设备代理资源池、两设备隔离/持久化与崩溃恢复属于 PM12.3b；
-真实手持设备验收单独保留，不用模拟器截图替代。
+PM12.3b 桌面云设备工作台已交付设备启停、专用代理池、实际两跳 TCP／DNS、
+双设备隔离、数据持久化与崩溃恢复。设备任务整合、完整移动端设备控制及真实
+手持设备验收仍单独保留，不用模拟器截图替代。
 
 
 ## 云设备节点准备
@@ -100,7 +101,7 @@ AOSP/KVM 设备测试 APK，隔离 ADB、设备数据、主机 API、TLS 与代�
 填写已有 Android 运行目录后检查 KVM、独立网络边界、固定版本文件与资源。
 留空时使用节点用户的 `~/.cache/fury/android-sdk`；Windows 目录不能填入此处。
 检查通过后点击“保存已验证节点”，保存会重新校验，失败保留原配置。
-“节点检查通过”仅代表当前节点的运行条件已通过检查；完整设备管理仍按下方范围交付。
+“节点检查通过”仅代表运行底座通过检查；设备操作从桌面侧栏“云设备”进入。
 
 Windows 连接到所选分发版中已安装的 `/usr/lib/fury/fury-agent`。提示更新节点
 时，先安装同一版本的 Fury Linux 包，再重试；不会自动启动分发版、下载镜像
@@ -110,5 +111,38 @@ Windows 连接到所选分发版中已安装的 `/usr/lib/fury/fury-agent`。提
 开发验收 `tools/verify-android-network.py --sdk SDK_PATH --apk APK_PATH --evidence EVIDENCE_PATH`
 只访问任务自建的 TCP/DNS 服务，先验证有网对照，再检查独立命名空间内的
 TCP/DNS/IPv6 阻断；运行结束回收设备与临时数据。仅 `-net-socket` 会留下额外
-Wi-Fi NAT，不能作为全部流量隔离的依据。此命令仍是网络资格验证，正式代理
-转发、设备租约、持久化与恢复继续按 PM12.3b 验收。
+Wi-Fi NAT，不能作为全部流量隔离的依据。该命令用于网络资格检查。维护者在
+Linux 节点中使用独立测试 APK 完成实际代理、租约、隔离、持久化和恢复回归：
+
+```bash
+python3 tools/verify-devices.py --agent AGENT --sdk SDK_PATH --apk dist-win/fury-input-test-android.apk
+```
+
+
+## 云设备多语言输入
+
+云设备画面中的“输入文字”使用独立的 Fury 原生输入桥接：先在设备画面中点选
+输入框，再发送中文、日文、阿拉伯文、重音字母、emoji、制表符或换行，最多
+4,096 个 Unicode 字符。确认由输入框接受后，桌面文字栏会清空；拒绝或结果
+未确认时保留文字，且不会自动重发。无焦点时先点选设备内的输入框。
+
+`mobile/input` 是无网络权限、无 Activity／Receiver 的小型 IME，仅由设备
+worker 安装和选用在 Fury 自有 AOSP 云设备中；个人手机上的管理 APK 不包含、
+安装或启用此输入法。文字走 namespace 内专用 ADB forward／LocalSocket，
+服务只接受 root／shell UID；不通过 shell argv、广播、剪贴板或日志传递。
+桌面会校验节点协议2，旧节点需更新 Linux 包；不会静默退回 ASCII 输入。
+
+桥接的完整 Java 源码、协议回归与测试编辑器分别位于 `mobile/input/src`、
+`mobile/input/test`、`mobile/input-test`。约17KiB的 `assets/android-input.apk`
+是与源码一起维护、内嵌于 Linux Agent 的交付组件，不是临时测试输出。
+节点不需要 JDK 或 Android 构建工具；维护者复用现有 SDK/JDK 构建：
+
+```powershell
+python mobile/build.py --target input --sdk-root ANDROID_SDK_ROOT
+python mobile/build.py --target input-test --sdk-root ANDROID_SDK_ROOT
+python tools/test-mobile.py JavaPolicyTests
+```
+
+本机验收签名仍使用原持久化私有测试密钥，未当作正式发布签名。升级须维持
+输入组件签名身份；签名不兼容时保留原 App／设备数据并显示错误，不自动卸载
+规避。测试编辑器仅用于隔离设备验收，不进入 Fury 安装包或个人手机管理 APK。

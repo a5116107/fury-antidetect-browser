@@ -130,7 +130,14 @@ pub fn coded(error: anyhow::Error) -> anyhow::Error {
         "device.apkInstallFailed",
         "device.apkBusy",
         "device.inputInvalid",
-        "device.textUnsupported",
+        "device.inputUnavailable",
+        "device.inputPackageFailed",
+        "device.inputInstallFailed",
+        "device.inputEnableFailed",
+        "device.inputForwardFailed",
+        "device.inputUnconfirmed",
+        "device.inputRejected",
+        "device.noEditor",
         "device.leaseBusy",
         "device.processExited",
         "device.bootTimeout",
@@ -662,6 +669,7 @@ impl Hub {
             tokio::select! {
                 message=incoming.recv()=>match message.ok_or_else(||anyhow::anyhow!("device.connectionLost"))??{
                     None=>break,
+                    Some(Message::Failed{code})=>return Err(coded(anyhow::anyhow!(code))),
                     Some(Message::Frame{data})=>{ensure!(matches!(launch.mode,Mode::Run) && data.len()<=2020,"device.protocol");
                         let frame=STANDARD.decode(data)?;ensure!((14..=1514).contains(&frame.len()),"device.protocol");
                         frame_writer.write_u32(frame.len() as u32).await?;frame_writer.write_all(&frame).await?;},

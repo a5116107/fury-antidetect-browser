@@ -461,6 +461,7 @@ mod tests {
             b"warm"
         );
         s.close_for_tests().await;
+        dir.close().await;
     }
 
     #[tokio::test]
@@ -581,6 +582,7 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("passphrase"), "{err}");
         s.close_for_tests().await;
+        dir.close().await;
     }
 
     #[tokio::test]
@@ -603,6 +605,7 @@ mod tests {
 
         assert!(import_project(&s, &out, "a good passphrase", nowhere).await.is_err());
         s.close_for_tests().await;
+        dir.close().await;
     }
 
     #[tokio::test]
@@ -614,6 +617,7 @@ mod tests {
         assert!(export_project(&s, &project, &out, "abc", false, nowhere).await.is_err());
         assert!(!out.exists(), "a refused export still wrote a file");
         s.close_for_tests().await;
+        dir.close().await;
     }
 
     #[tokio::test]
@@ -627,5 +631,6 @@ mod tests {
         // Not "wrong passphrase" — that is the error people spend an hour on.
         assert!(err.to_string().contains("not a Fury export"), "{err}");
         s.close_for_tests().await;
+        dir.close().await;
     }
 }

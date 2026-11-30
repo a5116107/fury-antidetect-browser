@@ -1608,3 +1608,91 @@ Android Emulator＋AOSP＋KVM，Windows 连接已运行的 WSL，Linux 复用同
 `devices-linux-installed-identity.log`、`devices/installed-normal-user.png` 与
 `devices/native-live-screen.png`。真实供应商、SSO、正式签名与物理机器等原始
 验收不由这些本机夹具替代。实时执行状态仍仅在 STATE.md。
+
+
+### 32.9 Unicode 输入桥接实施与验收契约
+
+原位替换 ASCII-only adb input，不保留旧输入通道。独立的最小原生 IME 仅由
+cloud worker 安装／启用在 Fury 独占 AOSP 用户盘，管理 APK 不包含或切换输入法，
+实体手机设置不变。桥接源码与可重建 APK 一起交付；运行包内嵌自己的小型 APK，
+不下载第三方键盘、不引入 Gradle／Maven／订阅／网络权限，复用既有 SDK／JDK。
+
+worker 通过私有 namespace 中 ADB 的 loopback forward 与 Android LocalSocket
+连接；IME 检查对端为 shell／root UID，拒绝普通 APK UID。只传有界长度的 UTF-8
+文字和随机请求 ID，不接受任意 ADB、命令、剪贴板或系统动作；文字不放进 argv、
+环境变量或日志。服务使用当前 InputConnection.commitText，只有收到匹配请求 ID
+的实际提交回执才报成功；无焦点、不可编辑、超时和协议错误明确区分，超时不
+重发。中文／日文／阿拉伯文／重音／emoji／空格换行和 shell 字符完整保留；
+无输入框不成功，设备间不混入，停止回收 forward 与服务，原 App 数据不清空。
+
+验收：纯 Java UTF-8/协议边界回归；真实 AOSP 原生编辑器输入与 UIAutomator
+独立回读、无焦点拒绝、恶意普通 APK 接入拒绝、两个设备隔离、App数据重开；
+Windows/Linux 原生输入控件与反馈、安装身份／原业务表哈希，以及资源回收。
+该切片不关闭设备任务整合、完整移动设备控制或实体手机的原验收。
+
+
+### 32.10 后续依赖就绪：设备任务整合的执行边界
+
+保持原 PM12.3b 验收，复用 PM07 的唯一持久化 claim／调度／取消／重启围栏，
+不建立另一个任务中心或用隐藏浏览器环境代表 Android 设备。Target 在保留旧
+profile 默认值的前提下显式标识设备资源；本机设备任务不冒充 team/shared，
+移动与 HTTP 接口仍按最小 scope 明确开放，不注册任意 shell／ADB／输入脚本。
+
+第一组可用任务是“启动设备／停止设备”，在现有任务编辑器选动作、设备和时间，
+不要求填写 URL、画像或其他浏览器专用参数。调度只操作保存的设备 UUID；开始
+时重新检查 revision、节点、资源、代理池及运行代次。已经达到目标状态记为
+明确的无需变更，不重复启动；需恢复、节点离线、代理耗尽和权限变化分别展示
+可处理结果，不后台提取供应商或切换出口。用户数据与停止确认语义保留。
+
+取消只阻断尚未产生效果的执行；已经提交的设备动作必须核对真实状态，界面
+不把取消请求当作撤回成功。Agent 重启保留中断结果而不重放启停。批量部分失败
+可选失败项重试，任务中心结果可返回对应设备；文字、APK 与一般自动化动作不
+用“先加任意命令字段”代替完整契约。验收覆盖旧浏览器任务兼容、跨资源并发、
+重复请求／重启不重放／取消与效果竞争、真正设备业务回读、原生四态及原库保护。
+该条是原计划的可执行细化，未实施前不计入 done。
+
+
+### 32.11 Unicode 输入交付与原生验收增量
+
+旧的 ASCII-only adb input 分支和 textUnsupported UI 文案已删除。输入通道
+仅在 Fury 自有云设备中安装独立的无权限 IME；输入文字走 UID 校验的私有
+LocalSocket，不放在 argv／环境／日志，不使用广播或设备剪贴板。当前节点
+协议为2，旧 Windows／WSL 节点组合明确提示更新，不静默回退旧输入路径。
+
+- 最终已安装 Linux Agent 双设备串行复验通过：多语言回读、两跳 DNS、同池独占、
+  原 App／数据重开、崩溃恢复、删除和清理。此前并行负载超时作为失败记录保留，
+  未放宽生产启动时限；失败日志中恢复的10个任务暂存根最终均不存在，无活跃设备
+  worker；这不改写历史 Windows 宿主拒绝删除的等待。
+- 真 RED：旧安装 Agent 在实际 Android 可编辑输入框拒绝多语言请求，返回
+  device.textUnsupported；不是仅字符串或模拟依赖断言。新原生桥接通过独立
+  UIAutomator 回读中文／日文／阿拉伯文／重音／emoji／换行／制表／引号和
+  shell 字符原文；普通 APK UID 被拒绝，离开编辑页后准确返回 noEditor。
+- 最终 Windows 安装版普通文字栏→真实 WSL Android 编辑器→独立回读通过。
+  实际接受后清空文字并反馈成功；无焦点时保留待发送文字、明确提示并保持
+  可编辑，不自动重发。原生创建／画面／APK／停止／删除／重启、明暗×900／
+  1280与0页面错误／失败请求通过；最终测试 App／设备／进程／暂存均回收。
+- 最终 Linux 已安装 GTK/WebKit 普通文字栏与设备内原生编辑器回读通过，成功
+  清空及无焦点保留通过。验证端私有 X11 剪贴板由独立 Gtk 进程服务；指针用
+  任务指定的 XTest display，不走仍携带 WAYLAND_DISPLAY 的 AT-SPI registry。
+  使用真实按钮尺寸／画面比例和 guest focused 观察，不模拟 IPC 或设置 DOM。
+  失败的 role／clipboard／pointer／load 记录保留，最终回归私有剪贴板进程、
+  原生 App／Agent／X11／DBus／钥匙链和设备数据暂存回收通过。
+- Java 边界／UID／UTF-8／截断／长度和 Rust 实际回执相关／拒绝／不重试回归
+  通过；新增包安装／注册延迟／缓存摘要回归通过。最终全 Agent Windows461项、
+  Linux468项通过，各保留2项既有 ignored，0遗留目录告警；移动／网关／SDK／
+  Java共21项通过。补齐5个现存 transfer 夹具的异步关闭回收，并修复 Windows
+  非UTF-8错误输出触发的测试读取线程异常，不扩大生产输入或测试接受范围。
+- Windows NSIS 与 Linux deb 安装成功；Windows Agent 与 release 字节一致，
+  桌面只有预期 UNK→NSS 标记差异；Linux 安装 Agent／桌面与 release 相同。
+  普通 Windows 客户端无 home／agent 覆盖，云设备入口及环境返回通过，已无
+  调试参数正常重开，原2环境／11业务表哈希保持，SQLite integrity=ok。
+
+交付内嵌的 `assets/android-input.apk` 16851B 是有完整 Java 源码和构建入口的
+小型组件，维护者复用既有 SDK／JDK 重建，不让节点安装编译链；不修改个人手机
+管理 APK 的输入法或系统设置。仍使用原本机验收签名，不冒充 PM14 正式签名。
+输入只是 PM12.3b 一条已实现的分支；设备任务整合／完整移动控制／实体手机
+继续开放，按 §32.10 执行，不改原14项总数或把 PM12 提前标为 done。
+
+证据沿用 `dist-win/device-input-{installed-native-windows,native-linux,
+ready-runtime,full-windows-final,full-linux-final,mobile-tests,installed-identity}.log`
+及既有 devices 截图目录；实时执行状态只在 STATE.md。

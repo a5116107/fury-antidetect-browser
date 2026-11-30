@@ -20,11 +20,14 @@ import ssl
 import subprocess
 import sys
 import signal
+import re
+import xml.etree.ElementTree as ET
 
 HERE=Path(__file__).resolve().parent
 support=runpy.run_path(str(HERE/"verify-front-proxy.py"))
 backup=runpy.run_path(str(HERE/"verify-backup.py"))
 wait=backup["wait"]
+INPUT_SAMPLE='Fury 中文 日本語 العربية café 🙂\nsecond line\t "quotes" $(); \\ %s'
 
 
 class Dns(http.server.BaseHTTPRequestHandler):
@@ -81,6 +84,56 @@ def observe_guest_dns(report, device, doh, front, exit_proxy):
     assert f"exit.invalid:{exit_proxy.server_address[1]}" in front.targets
     assert f"127.0.0.1:{doh.server_port}" in exit_proxy.targets
     print("DEVICE_GUEST_DNS: PASS (real wlan0 DHCP; Android resolver → authenticated host front → exit → explicit HTTPS DNS; NXDOMAIN observed)",flush=True)
+
+
+def guest_nodes(report,device):
+    guest_adb(report,device,"shell","uiautomator","dump","/sdcard/fury-input-observer.xml")
+    return list(ET.fromstring(guest_adb(report,device,"exec-out","cat","/sdcard/fury-input-observer.xml")).iter("node"))
+
+
+def open_input_fixture(report, device):
+    guest_adb(report,device,"shell","input","keyevent","224")
+    guest_adb(report,device,"shell","wm","dismiss-keyguard")
+    launched=guest_adb(report,device,"shell","am","start","-W","-n","org.furybrowser.inputtest/.MainActivity")
+    assert b"Error" not in launched,launched.decode(errors="replace")
+    try:field=wait(lambda:[n for n in guest_nodes(report,device) if n.get("content-desc")=="Fury input fixture"],"Real Android editor is available",25)[0]
+    except Exception:
+        print("INPUT_EDITOR_OBSERVATION:",[(n.get("class"),n.get("content-desc"),n.get("text")) for n in guest_nodes(report,device)],flush=True)
+        print("INPUT_GUEST_POWER:",guest_adb(report,device,"shell","dumpsys","power").decode(errors="replace")[-3500:],flush=True)
+        print("INPUT_GUEST_ACTIVITY:",guest_adb(report,device,"shell","dumpsys","activity","activities").decode(errors="replace")[-3500:],flush=True)
+        raise
+    bounds=list(map(int,re.findall(r"\d+",field.get("bounds"))))
+    return dict(x=(bounds[0]+bounds[2])//2,y=(bounds[1]+bounds[3])//2,text=INPUT_SAMPLE)
+
+
+def verify_input_readback(report,device):
+    nodes=guest_nodes(report,device)
+    assert next(n for n in nodes if n.get("content-desc")=="Fury input fixture").get("text")==INPUT_SAMPLE,"Real focused Android field preserves every Unicode scalar and literal punctuation"
+    peer=next(n for n in nodes if n.get("content-desc")=="Fury peer boundary").get("text")
+    assert peer=="ordinary UID rejected","Ordinary APK UID is disconnected from the live native input bridge: "+peer
+
+
+def install_fixture(agent,device,apk):
+    def call(command):return agent.call("devices.call",dict(id=device["id"],generation=device["generation"],command=command))
+    data=Path(apk).read_bytes()
+    call(dict(action="install_begin",size=len(data),sha256=hashlib.sha256(data).hexdigest()))
+    for offset in range(0,len(data),1024*1024):call(dict(action="install_chunk",data=base64.b64encode(data[offset:offset+1024*1024]).decode()))
+    assert call(dict(action="install_finish"))["installed"]
+
+
+def observe_guest_unicode(agent, report, device):
+    def call(command):
+        return agent.call("devices.call",dict(id=device["id"],generation=device["generation"],command=command))
+    field=open_input_fixture(report,device)
+    call(dict(action="tap",x=field["x"],y=field["y"]))
+    guest_adb(report,device,"shell","input","keycombination","113","29")
+    assert call(dict(action="text",text=INPUT_SAMPLE))["applied"]
+    verify_input_readback(report,device)
+    call(dict(action="key",key="home"))
+    wait(lambda:not any(n.get("package")=="org.furybrowser.inputtest" for n in guest_nodes(report,device)),"Home transition removes the previous editable surface",20)
+    error=agent.call("devices.call",dict(id=device["id"],generation=device["generation"],command=dict(action="text",text="not-sent")),error=True)
+    assert "device.noEditor" in json.dumps(error),"No focused editor is an explicit rejection, not success"
+    print("DEVICE_UNICODE: PASS (real Android editor roundtrip; CJK/Arabic/accent/emoji/quotes/shell punctuation; no-editor rejection; no text in argv)",flush=True)
 
 
 def workers(home):
@@ -170,12 +223,10 @@ def session(args):
                 assert adb(device,"shell","settings","get","system","fury_fixture_marker")==marker.encode()
                 shot=call(device,dict(action="screenshot"));(evidence/(device["name"].replace(" ","-")+".png")).write_bytes(base64.b64decode(shot["png"]))
                 assert call(device,dict(action="key",key="home"))["applied"]
-            apk=args.apk.read_bytes()
-            call(a,dict(action="install_begin",size=len(apk),sha256=hashlib.sha256(apk).hexdigest()))
-            for offset in range(0,len(apk),1024*1024):call(a,dict(action="install_chunk",data=base64.b64encode(apk[offset:offset+1024*1024]).decode()))
-            assert call(a,dict(action="install_finish"))["installed"]
-            assert b"org.furybrowser.manager" in adb(a,"shell","pm","list","packages"),"APK present immediately after confirmed installation"
-            assert b"org.furybrowser.manager" not in adb(b,"shell","pm","list","packages")
+            install_fixture(agent,row(a),args.apk)
+            assert b"org.furybrowser.inputtest" in adb(a,"shell","pm","list","packages"),"APK present immediately after confirmed installation"
+            assert b"org.furybrowser.inputtest" not in adb(b,"shell","pm","list","packages")
+            observe_guest_unicode(agent,report,row(a))
             print("DEVICE_POOL_INPUT_APK: PASS (same-pool exclusivity, scoped commands, actual screenshot/key/APK install, independent app/data)",flush=True)
             for device in (a,b):operate(device,"stop",confirmed=True);state(device,"stopped",50)
             wait(lambda:not workers(home),"Stopped namespace and ADB reclaimed",20)
@@ -183,7 +234,7 @@ def session(args):
             operate(a,"start");state(a,"running")
             assert adb(a,"shell","settings","get","system","fury_fixture_marker")==b"DEVICE_A_DATA"
             installed=adb(a,"shell","pm","list","packages")
-            assert b"org.furybrowser.manager" in installed,"Reopened APK state: "+installed.decode(errors="replace")[-2000:]+"\n"+adb(a,"shell","ls","-l","/data/app").decode(errors="replace")[-1500:]
+            assert b"org.furybrowser.inputtest" in installed,"Reopened APK state: "+installed.decode(errors="replace")[-2000:]+"\n"+adb(a,"shell","ls","-l","/data/app").decode(errors="replace")[-1500:]
             print("DEVICE_PERSISTENCE: PASS (confirmed stop releases pool; restart preserves actual Android data and installed app)",flush=True)
             before=workers(home);agent.process.kill();agent.process.wait(timeout=10);agent.log.close()
             wait(lambda:not workers(home),"Agent crash closes worker/QEMU/ADB namespace",40)

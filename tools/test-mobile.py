@@ -147,9 +147,9 @@ class MobileGatewayTests(unittest.TestCase):
         result=subprocess.run([sys.executable,str(HERE/"mobile-gateway.py"),"--bind","127.0.0.1",
             "--port",str(self.gateway.server_port),"--authority",self.gateway.authority,
             "--api-port",str(self.upstream.server_port),"--cert",str(chain),"--key",str(key)],
-            capture_output=True,text=True,timeout=5)
+            capture_output=True,timeout=5)
         self.assertNotEqual(result.returncode,0)
-        self.assertEqual(result.stdout.splitlines(),["TLS_SHA256="+expected])
+        self.assertEqual(result.stdout.splitlines(),[("TLS_SHA256="+expected).encode("ascii")])
         original=self.gateway
         with serving(gateway["Gateway"](("127.0.0.1",0),gateway["tls_context"](chain,key),"",self.upstream.server_port)) as chained:
             try:
@@ -309,14 +309,17 @@ class AndroidNetworkTests(unittest.TestCase):
 
 
 class JavaPolicyTests(unittest.TestCase):
-    def test_native_connection_policy(self):
+    def java_test(self,sources,main):
         java = Path(os.environ["JAVA_HOME"]) / "bin"
         suffix = ".exe" if os.name == "nt" else ""
-        root = HERE.parent / "mobile"
         with tempfile.TemporaryDirectory(prefix="fury-mobile-java-test-") as output:
             subprocess.run([str(java / ("javac"+suffix)),"-encoding","UTF-8","-d",output,
-                str(root / "src/org/furybrowser/manager/ApiPolicy.java"),str(root / "test/org/furybrowser/manager/ApiPolicyTest.java")],check=True)
-            subprocess.run([str(java / ("java"+suffix)),"-cp",output,"org.furybrowser.manager.ApiPolicyTest"],check=True)
+                *[str(HERE.parent/"mobile"/source) for source in sources]],check=True)
+            subprocess.run([str(java / ("java"+suffix)),"-cp",output,main],check=True)
+    def test_native_connection_policy(self):
+        self.java_test(["src/org/furybrowser/manager/ApiPolicy.java","test/org/furybrowser/manager/ApiPolicyTest.java"],"org.furybrowser.manager.ApiPolicyTest")
+    def test_unicode_input_protocol(self):
+        self.java_test(["input/src/org/furybrowser/input/InputProtocol.java","input/test/org/furybrowser/input/InputProtocolTest.java"],"org.furybrowser.input.InputProtocolTest")
 
 
 if __name__ == "__main__":

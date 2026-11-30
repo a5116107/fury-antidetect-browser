@@ -187,11 +187,37 @@ def owned_window(pid, close=False, key=None, modifiers=()):
         x.XCloseDisplay(display)
 
 
+def click_pointer(pid,x_position,y_position):
+    """Send pointer events to the fixture X11 display, never the WSLg registry."""
+    assert os.environ.get('DISPLAY','').startswith('127.0.0.1:'),'Native pointer acceptance owns a private X11 display'
+    x=ctypes.CDLL('libX11.so.6');test=ctypes.CDLL('libXtst.so.6');pointer=ctypes.c_void_p;ulong=ctypes.c_ulong
+    x.XOpenDisplay.argtypes=[ctypes.c_char_p];x.XOpenDisplay.restype=pointer
+    x.XSetInputFocus.argtypes=[pointer,ulong,ctypes.c_int,ulong]
+    x.XSync.argtypes=[pointer,ctypes.c_int];x.XCloseDisplay.argtypes=[pointer]
+    test.XTestFakeMotionEvent.argtypes=[pointer,ctypes.c_int,ctypes.c_int,ctypes.c_int,ulong]
+    test.XTestFakeButtonEvent.argtypes=[pointer,ctypes.c_uint,ctypes.c_int,ulong]
+    display=x.XOpenDisplay(None);assert display
+    try:
+        x.XSetInputFocus(display,owned_window(pid),1,0)
+        assert test.XTestFakeMotionEvent(display,-1,int(x_position),int(y_position),0)
+        assert test.XTestFakeButtonEvent(display,1,1,0);x.XSync(display,False);time.sleep(.1)
+        assert test.XTestFakeButtonEvent(display,1,0,0);x.XSync(display,False)
+    finally:x.XCloseDisplay(display)
+
+
 def type_input(pid, control, value):
-    """Use one focused native X11 key sequence; never set a DOM/input value."""
+    """Use native X11 keys/paste; never set a DOM/input value."""
     from gi.repository import Atspi
     text=str(value)
-    assert all(' ' <= character <= '~' for character in text), 'The fixture uses printable ASCII keyboard input'
+    paste=not all(' ' <= character <= '~' for character in text)
+    clipboard=None;previous=None;owner=None
+    if paste:
+        assert os.environ.get('DISPLAY','').startswith('127.0.0.1:'),'Unicode clipboard acceptance uses only the task private X11 display'
+        import gi
+        gi.require_version('Gtk','3.0')
+        from gi.repository import Gtk,Gdk
+        Gtk.init([]);clipboard=Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        previous=clipboard.wait_for_text()
     x=ctypes.CDLL('libX11.so.6');xtest=ctypes.CDLL('libXtst.so.6')
     pointer=ctypes.c_void_p;ulong=ctypes.c_ulong
     x.XOpenDisplay.argtypes=[ctypes.c_char_p];x.XOpenDisplay.restype=pointer
@@ -204,6 +230,17 @@ def type_input(pid, control, value):
         code=x.XKeysymToKeycode(display,symbol);assert code
         assert xtest.XTestFakeKeyEvent(display,code,pressed,0)
     try:
+        if paste:
+            # Clipboard requests originate in WebKit's process. Its synchronous
+            # AT-SPI read must not block the same thread that serves the clipboard.
+            owner=subprocess.Popen([sys.executable,'-u','-c',
+                'import sys,gi;gi.require_version("Gtk","3.0");from gi.repository import Gtk,Gdk,GLib;'
+                'Gtk.init([]);c=Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD);c.set_text(sys.stdin.buffer.read().decode("utf-8"),-1);'
+                'print("CLIPBOARD_READY",flush=True);GLib.timeout_add_seconds(30,lambda:(Gtk.main_quit(),False)[1]);Gtk.main()'],
+                stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+            owner.stdin.write(text.encode('utf-8'));owner.stdin.close()
+            import select
+            assert select.select([owner.stdout],[],[],5)[0] and owner.stdout.readline()==b'CLIPBOARD_READY\n','Private native clipboard owner is ready'
         x.XSetInputFocus(display,owned_window(pid),1,0);x.XSync(display,False)
         assert control.get_component_iface().grab_focus()
         deadline=time.monotonic()+3
@@ -214,15 +251,30 @@ def type_input(pid, control, value):
         key(0xffe3,1);key(ord('a'),1);key(ord('a'),0);key(0xffe3,0)
         x.XSync(display,False);time.sleep(.05)
         shifted_keys=dict(zip('~!@#$%^&*()_+{}|:"<>?', '`1234567890-=[]\\;\',./'))
-        for character in text:
+        for character in text if not paste else '':
             shifted=character.isupper() or character in shifted_keys
             symbol=ord(shifted_keys.get(character,character.lower()))
             if shifted:key(0xffe1,1)
             key(symbol,1);key(symbol,0)
             if shifted:key(0xffe1,0)
             x.XSync(display,False);time.sleep(.012)
+        if paste:
+            key(0xffe3,1);key(ord('v'),1);key(ord('v'),0);key(0xffe3,0);x.XSync(display,False)
+            deadline=time.monotonic()+4
+            while True:
+                if Atspi.Text.get_text(control,0,-1)==text:break
+                assert time.monotonic()<deadline,'Native clipboard paste reaches the focused editor unchanged'
+                time.sleep(.01)
         time.sleep(.1)
-    finally:x.XCloseDisplay(display)
+    finally:
+        x.XCloseDisplay(display)
+        if clipboard is not None:
+            if owner is not None:
+                if owner.poll() is None:owner.terminate()
+                owner.wait(timeout=5);owner.stdout.close()
+                if not owner.stdin.closed:owner.stdin.close()
+            if previous is None:clipboard.clear()
+            else:clipboard.set_text(previous,-1)
 
 
 def rendered_picture(picture):
