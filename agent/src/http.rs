@@ -71,7 +71,7 @@ pub fn validate_api_scopes(scopes: &[String]) -> anyhow::Result<()> {
         "profiles:start", "profiles:stop", "proxies:read", "proxies:write",
         "proxies:import", "proxies:check", "proxies:rotate",
         "proxies:credentials:read",
-        "tasks:read", "tasks:cancel", "health:read",
+        "tasks:read", "tasks:cancel", "health:read", "devices:read", "devices:start", "devices:stop",
     ];
     anyhow::ensure!(!scopes.is_empty() && scopes.len() <= ALLOWED.len(), "api.scopesInvalid");
     let mut seen = std::collections::HashSet::new();
@@ -279,6 +279,9 @@ struct Request {
 #[derive(Debug, Clone)]
 enum ApiAction {
     Identity,
+    DevicesList,
+    DeviceStart(String),
+    DeviceStop(String),
     TasksList,
     TaskCancel(String),
     ProfileHealth(String),
@@ -315,7 +318,7 @@ struct ApiEndpoint {
 fn endpoint(action: ApiAction, scope: &'static str, method: &str) -> ApiEndpoint {
     let requires_if_match = matches!(
         &action,
-        ApiAction::ProfilePatch(_) | ApiAction::ProfileDelete(_)
+        ApiAction::DeviceStart(_) | ApiAction::DeviceStop(_) | ApiAction::ProfilePatch(_) | ApiAction::ProfileDelete(_)
             | ApiAction::ProxyPatch(_) | ApiAction::ProxyDelete(_)
     );
     let requires_idempotency = method == "POST" && !matches!(&action, ApiAction::ProxyImportPreview);
@@ -338,6 +341,7 @@ fn valid_path_id(id: &str) -> bool {
 fn resolve_endpoint(method: &str, path: &str) -> Option<ApiEndpoint> {
     let exact = match (method, path) {
         ("GET", "/v1/identity") => Some(endpoint(ApiAction::Identity, "status:read", method)),
+        ("GET", "/v1/devices") => Some(endpoint(ApiAction::DevicesList, "devices:read", method)),
         ("GET", "/v1/tasks") => Some(endpoint(ApiAction::TasksList, "tasks:read", method)),
         ("GET", "/v1/status") => Some(endpoint(ApiAction::Status, "status:read", method)),
         ("GET", "/v1/personas") => Some(endpoint(ApiAction::PersonasList, "personas:read", method)),
@@ -357,6 +361,12 @@ fn resolve_endpoint(method: &str, path: &str) -> Option<ApiEndpoint> {
 
     let parts: Vec<_> = path.strip_prefix("/v1/")?.split('/').collect();
     match parts.as_slice() {
+        ["devices", id, "start"] if valid_path_id(id) && method == "POST" => {
+            Some(endpoint(ApiAction::DeviceStart((*id).into()), "devices:start", method))
+        }
+        ["devices", id, "stop"] if valid_path_id(id) && method == "POST" => {
+            Some(endpoint(ApiAction::DeviceStop((*id).into()), "devices:stop", method))
+        }
         ["tasks", id, "cancel"] if valid_path_id(id) && method == "POST" => {
             Some(endpoint(ApiAction::TaskCancel((*id).into()), "tasks:cancel", method))
         }
@@ -430,6 +440,7 @@ fn parse_list_query(raw: &str, collection: &str) -> anyhow::Result<ApiListQuery>
         "profiles" => &["id", "name", "status"],
         "proxies" => &["id", "name", "kind", "country"],
         "personas" | "tasks" => &["id", "name"],
+        "devices" => &["id", "name", "state"],
         _ => &[],
     };
     anyhow::ensure!(allowed_sort.contains(&sort.as_str()) && ["asc", "desc"].contains(&order.as_str()), "api.queryInvalid");
@@ -438,8 +449,9 @@ fn parse_list_query(raw: &str, collection: &str) -> anyhow::Result<ApiListQuery>
     for (key, value) in values {
         match key.as_str() {
             "project_id" | "status" if collection == "profiles" => { filters.insert(key, value); }
+            "state" if collection == "devices" => { filters.insert(key, value); }
             "kind" | "country" if collection == "proxies" => { filters.insert(key, value); }
-            "search" if matches!(collection, "profiles" | "proxies" | "personas" | "tasks") => { filters.insert(key, value); }
+            "search" if matches!(collection, "profiles" | "proxies" | "personas" | "tasks" | "devices") => { filters.insert(key, value); }
             _ => anyhow::bail!("api.queryInvalid"),
         }
     }
@@ -464,6 +476,7 @@ fn list_sort_value(item: &serde_json::Value, collection: &str, sort: &str) -> St
         (_, "id") => "id",
         (_, "name") => "name",
         ("profiles", "status") => "status",
+        ("devices", "state") => "state",
         ("proxies", "kind") => "kind",
         ("proxies", "country") => "last_country",
         _ => "id",
@@ -487,6 +500,9 @@ fn list_matches(item: &serde_json::Value, collection: &str, filters: &BTreeMap<S
                 if item.get(key).and_then(serde_json::Value::as_str).unwrap_or_default() != expected.as_str() { return false; }
             }
             "status" if collection == "profiles" => {
+                if item.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_lowercase() != expected_lower { return false; }
+            }
+            "state" if collection == "devices" => {
                 if item.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_lowercase() != expected_lower { return false; }
             }
             "kind" if collection == "proxies" => {
@@ -651,6 +667,16 @@ async fn execute_endpoint(
 ) -> anyhow::Result<ApiResult> {
     match action {
         ApiAction::Identity => Ok(api_success(agent.api_identity().await?)),
+        ApiAction::DevicesList => {
+            let query = list_query.as_ref().ok_or_else(|| anyhow::anyhow!("api.queryInvalid"))?;
+            let (rows, pagination) = page_list(agent.api_local_devices().await?, "devices", query)?;
+            Ok(ApiResult {status:200, body:serde_json::json!({"ok":true,"data":rows,"pagination":pagination}), etag:None})
+        }
+        ApiAction::DeviceStart(id) | ApiAction::DeviceStop(id) => {
+            anyhow::ensure!(body.as_object().is_some_and(|fields|fields.is_empty()), "api.deviceParameters");
+            let (value, submitted) = agent.api_device_action(id, if_match.ok_or_else(||anyhow::anyhow!("api.preconditionRequired"))?, matches!(action,ApiAction::DeviceStart(_))).await?;
+            Ok(ApiResult {status:if submitted{202}else{200}, body:serde_json::json!({"ok":true,"data":value}), etag:None})
+        }
         ApiAction::TasksList => {
             let query = list_query.as_ref().ok_or_else(|| anyhow::anyhow!("api.queryInvalid"))?;
             let value = agent.api_local_tasks().await?;
@@ -841,6 +867,8 @@ fn problem_body(status: u16, code: &str, request_id: &str, instance: &str) -> se
 fn status_for_code(code: &str) -> u16 {
     match code {
         "api.resourceNotFound" => 404,
+        "api.preconditionFailed" => 412,
+        "api.deviceBusy" | "api.deviceRecoveryRequired" | "device.busy" | "device.changed" | "device.recoveryRequired" | "device.notRunning" => 409,
         "api.versionConflict" | "ux.deleteProtected" | "ux.closeProfileBeforeBinding" | "ps.changed" => 409,
         "api.preconditionRequired" => 428,
         "api.contentTypeInvalid" => 415,
@@ -911,7 +939,7 @@ fn valid_idempotency_key(value: &str) -> bool {
 fn scope_allowed(scopes: &[String], required_scope: &str) -> bool {
     scopes
         .iter()
-        .any(|scope| scope == "*" || scope == required_scope)
+        .any(|scope| scope == required_scope || scope == "*" && !required_scope.starts_with("devices:"))
 }
 
 async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow::Result<()> {
@@ -972,11 +1000,12 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
             return respond_problem(&mut stream, status, &code, &request_id, &request.path).await;
         }
     };
-    let list_query = if matches!(endpoint.action, ApiAction::ProfilesList | ApiAction::ProxiesList | ApiAction::PersonasList | ApiAction::TasksList) {
+    let list_query = if matches!(endpoint.action, ApiAction::ProfilesList | ApiAction::ProxiesList | ApiAction::PersonasList | ApiAction::TasksList | ApiAction::DevicesList) {
         let collection = match endpoint.action {
             ApiAction::ProfilesList => "profiles",
             ApiAction::ProxiesList => "proxies",
             ApiAction::TasksList => "tasks",
+            ApiAction::DevicesList => "devices",
             _ => "personas",
         };
         match parse_list_query(&request.query, collection) {
@@ -995,12 +1024,13 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
 
     let token_hash = api_token_hash(presented);
     let payload_hash = if idempotency_key.is_some() {
-        let payload = serde_json::json!({
+        let mut payload = serde_json::json!({
             "method": request.method,
             "path": request.path,
             "query": request.query,
             "body": body,
         });
+        if endpoint.requires_if_match { payload["if_match"] = serde_json::json!(request.if_match); }
         sha256_hex(&serde_json::to_vec(&payload)?)
     } else { String::new() };
 
@@ -1147,12 +1177,14 @@ async fn respond_raw(
     let reason = match status {
         200 => "OK",
         201 => "Created",
+        202 => "Accepted",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         408 => "Request Timeout",
         409 => "Conflict",
+        412 => "Precondition Failed",
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
         422 => "Unprocessable Content",
@@ -1817,6 +1849,80 @@ mod tests {
         assert!(validate_api_scopes(&scopes).is_ok());
         assert!(validate_api_scopes(&["tasks:write".into()]).is_err());
         assert!(validate_api_scopes(&["proxies:read".into(), "proxies:read".into()]).is_err());
+    }
+
+    #[test]
+    fn mobile_devices_have_only_scoped_list_and_versioned_start_stop() {
+        assert!(!scope_allowed(&["*".into()], "devices:read"), "Old broad tokens do not gain new device authority");
+        assert!(scope_allowed(&["*".into()], "profiles:read"));
+        assert!(validate_api_scopes(&["devices:read".into(), "devices:start".into(), "devices:stop".into()]).is_ok());
+        let read = resolve_endpoint("GET", "/v1/devices").expect("Minimal device list route");
+        assert_eq!(read.scope, "devices:read");
+        assert!(!read.requires_idempotency && !read.requires_if_match);
+        for action in ["start", "stop"] {
+            let route = resolve_endpoint("POST", &format!("/v1/devices/device-1/{action}")).expect("Device lifecycle route");
+            assert_eq!(route.scope, format!("devices:{action}"));
+            assert!(route.requires_idempotency && route.requires_if_match);
+        }
+        for (method,path) in [("POST","/v1/devices"),("DELETE","/v1/devices/device-1"),
+            ("POST","/v1/devices/device-1/call"),("GET","/v1/devices/device-1/screen"),
+            ("POST","/v1/devices/device-1/install"),("POST","/v1/devices/device-1/recover")] {
+            assert!(resolve_endpoint(method,path).is_none(), "Desktop-only action: {method} {path}");
+        }
+        assert!(parse_list_query("search=device&state=running&sort=state", "devices").is_ok());
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn mobile_device_api_redacts_versions_scopes_and_idempotent_noops() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e|e.into_inner());
+        let _home = TestHome::new("http-mobile-devices");
+        let agent = Box::pin(crate::ipc::Agent::new()).await.unwrap();
+        let store = crate::store::Store::open_for_tests(&crate::paths::db_path()).await.unwrap();
+        let proxy = Box::pin(agent.dispatch_public("proxies.upsert",serde_json::json!({"id":"","name":"Private route","kind":"http","host":"private-exit.invalid","port":3000,
+            "username":"PRIVATE_USER","password":"PRIVATE_PASSWORD","last_country":null,"last_ip":null,"last_timezone":null,"last_location":null,"rotate_url":null,"checker_url":null}))).await.unwrap();
+        let mut device = crate::devices::model::Device {
+            id:uuid::Uuid::now_v7().to_string(),name:"Phone device".into(),node:crate::device_host::Config{distribution:String::new(),sdk_root:"/PRIVATE_SDK".into()},
+            ram_mib:2048,cores:1,width:720,height:1280,density:320,proxy_id:Some(proxy["id"].as_str().unwrap().into()),pool_id:None,
+            dns_url:"https://PRIVATE_DNS.invalid/query".into(),dns_ca_pem:None,state:crate::devices::model::State::Stopped,
+            generation:"PRIVATE_GENERATION".into(),revision:uuid::Uuid::now_v7().to_string(),created_at:0,updated_at:0,last_error:Some("PRIVATE_INTERNAL_ERROR".into()),
+        };
+        store.save_device(&device,None).await.unwrap();
+        let credential = Box::pin(agent.dispatch_public("localApi.tokens.create",serde_json::json!({"name":"Device reader","scopes":["status:read","devices:read"]}))).await.unwrap();
+        let reader=credential["token"].as_str().unwrap();
+        let stop=Box::pin(create_token(&agent,"Device stop",&["devices:stop"])).await;
+        let start=Box::pin(create_token(&agent,"Device start",&["devices:start"])).await;
+        let legacy=Box::pin(create_token(&agent,"Old browser reader",&["profiles:read"])).await;
+        let response=Box::pin(get(agent.clone(),"/v1/devices?limit=1&search=Phone&state=stopped",reader)).await;
+        let rows=response_body(&response)["data"].as_array().unwrap().clone();
+        assert_eq!(rows.len(),1);
+        let keys:std::collections::HashSet<_>=rows[0].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys,std::collections::HashSet::from(["id","name","state","ram_mib","cores","width","height","etag"]));
+        for private in ["PRIVATE_","private-exit.invalid",device.proxy_id.as_deref().unwrap(),&device.revision] {assert!(!response.contains(private),"Private device field escaped summary");}
+        assert!(Box::pin(get(agent.clone(),"/v1/devices",&legacy)).await.starts_with("HTTP/1.1 403"));
+        assert!(Box::pin(get(agent.clone(),"/v1/devices",&start)).await.starts_with("HTTP/1.1 403"));
+        let etag=rows[0]["etag"].as_str().unwrap();
+        let path=format!("/v1/devices/{}/stop",device.id);
+        assert!(Box::pin(request(agent.clone(),"POST",&path,reader,None,&[("If-Match",etag),("Idempotency-Key","read-no-write")])).await.starts_with("HTTP/1.1 403"));
+        assert!(Box::pin(request(agent.clone(),"POST",&path,&start,None,&[("If-Match",etag),("Idempotency-Key","start-no-stop")])).await.starts_with("HTTP/1.1 403"));
+        assert!(Box::pin(request(agent.clone(),"POST",&path,&stop,None,&[("Idempotency-Key","missing-version")])).await.starts_with("HTTP/1.1 428"));
+        assert!(Box::pin(request(agent.clone(),"POST",&path,&stop,None,&[("If-Match",etag)])).await.starts_with("HTTP/1.1 400"));
+        assert!(Box::pin(request(agent.clone(),"POST",&path,&stop,Some(serde_json::json!({"command":"shell"})),&[("If-Match",etag),("Idempotency-Key","no-hidden-command")])).await.starts_with("HTTP/1.1 422"));
+        let headers=[("If-Match",etag),("Idempotency-Key","stopped-noop")];
+        let first=Box::pin(request(agent.clone(),"POST",&path,&stop,None,&headers)).await;
+        assert!(first.starts_with("HTTP/1.1 200"));
+        assert_eq!(response_body(&first)["data"]["state"],"stopped");
+        assert_eq!(store.device(&device.id).await.unwrap().unwrap().revision,device.revision);
+        let old=device.revision.clone();device.name="Changed after first noop".into();device.changed();store.save_device(&device,Some(&old)).await.unwrap();
+        let replay=Box::pin(request(agent.clone(),"POST",&path,&stop,None,&headers)).await;
+        assert_eq!(response_body(&first),response_body(&replay),"A replay observes its own acknowledged action, not a new device command");
+        let fresh=response_body(&Box::pin(get(agent.clone(),"/v1/devices",reader)).await)["data"][0]["etag"].as_str().unwrap().to_owned();
+        assert!(Box::pin(request(agent.clone(),"POST",&path,&stop,None,&[("If-Match",&fresh),("Idempotency-Key","stopped-noop")])).await.starts_with("HTTP/1.1 409"),"Version is part of device idempotency identity");
+        assert!(Box::pin(request(agent.clone(),"POST",&path,&stop,None,&[("If-Match",etag),("Idempotency-Key","stale-version")])).await.starts_with("HTTP/1.1 412"));
+        Box::pin(agent.dispatch_public("localApi.tokens.revoke",serde_json::json!({"id":credential["id"]}))).await.unwrap();
+        assert!(Box::pin(get(agent.clone(),"/v1/devices",reader)).await.starts_with("HTTP/1.1 401"));
+        store.close_for_tests().await;
+        agent.close_for_tests().await;
     }
 
     #[test]

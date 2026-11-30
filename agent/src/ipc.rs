@@ -532,6 +532,33 @@ impl Agent {
         Ok(json!({"now_ms": chrono::Utc::now().timestamp_millis(), "farms":list, "error":farms.error}))
     }
 
+    fn api_device_view(device: &crate::devices::model::Device) -> serde_json::Value {
+        serde_json::json!({"id":device.id,"name":device.name,"state":device.state,
+            "ram_mib":device.ram_mib,"cores":device.cores,"width":device.width,"height":device.height,
+            "etag":crate::http::resource_etag(&serde_json::json!({"id":device.id,"revision":device.revision}))})
+    }
+
+    pub async fn api_local_devices(&self) -> anyhow::Result<serde_json::Value> {
+        Ok(serde_json::Value::Array(self.store.devices().await?.iter().map(Self::api_device_view).collect()))
+    }
+
+    pub async fn api_device_action(&self, id: &str, expected: &str, start: bool) -> anyhow::Result<(serde_json::Value, bool)> {
+        use crate::devices::model::{Device, State};
+        self.cancel_idle_exit();
+        let _route = self.route_lock.write().await;
+        if self.backup_jobs.running() { anyhow::bail!("api.deviceBusy"); }
+        let record = self.store.device(id).await?.ok_or_else(|| anyhow::anyhow!("api.resourceNotFound"))?;
+        if Self::api_device_view(&record)["etag"].as_str() != Some(expected) { anyhow::bail!("api.preconditionFailed"); }
+        if record.state == if start { State::Running } else { State::Stopped } {
+            return Ok((Self::api_device_view(&record), false));
+        }
+        if record.state == State::NeedsRecovery { anyhow::bail!("api.deviceRecoveryRequired"); }
+        let result = self.devices.dispatch(&self.store, if start {"start"} else {"stop"},
+            serde_json::json!({"id":id,"revision":record.revision,"confirmed":true})).await.map_err(crate::devices::coded)?;
+        let device: Device = serde_json::from_value(result)?;
+        Ok((Self::api_device_view(&device), true))
+    }
+
     pub async fn api_local_tasks(&self) -> anyhow::Result<serde_json::Value> {
         let value = self.task_list().await?;
         let rows: Vec<_> = value["farms"].as_array().into_iter().flatten()

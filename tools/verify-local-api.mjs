@@ -64,6 +64,10 @@ try {
   await page.getByRole('checkbox', { name: '启用本地 API', exact: true }).check();
   await button('保存设置').click();
   await until(async () => /正在监听/.test(await page.locator('.localApiHeading').innerText()), 'Real listener starts');
+  for (const name of ['读取本机 Android 设备状态','启动本机 Android 设备','停止本机 Android 设备']) {
+    assert.equal(await page.getByRole('checkbox',{name,exact:true}).isChecked(),false,'Device permissions are opt-in');
+  }
+  await page.getByRole('checkbox',{name:'读取本机 Android 设备状态',exact:true}).check();
   await page.getByRole('checkbox', { name: '读取本机任务摘要', exact: true }).check();
   await page.getByRole('checkbox', { name: '读取本机环境体检结论', exact: true }).check();
   assert.equal(await page.getByRole('checkbox', { name: '取消本机任务', exact: true }).isChecked(), false,
@@ -91,6 +95,10 @@ try {
 
   const get = path => fetch(`http://127.0.0.1:${port}/v1${path}`, { headers: { Authorization: `Bearer ${token}` } });
   assert.equal((await get('/status')).status, 200);
+  const devices=await get('/devices');assert.equal(devices.status,200);
+  assert.deepEqual((await devices.json()).data,[],'Device read scope grants only saved device summaries');
+  const noDeviceWrite=await fetch(`http://127.0.0.1:${port}/v1/devices/missing/start`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Idempotency-Key':'no-device-write','If-Match':'"'+ 'ab'.repeat(32)+'"'}});
+  assert.equal(noDeviceWrite.status,403,'The UI-created device reader cannot start a device');
   const identity = await (await get('/identity')).json();
   assert.equal(identity.data.scope, 'local');
   assert.ok(identity.data.scopes.includes('tasks:read') && identity.data.scopes.includes('health:read'));

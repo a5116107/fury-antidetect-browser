@@ -27,7 +27,14 @@ final class ApiClient {
     }
 
     static JSONObject request(Node node, String method, String path) throws Exception {
+        return request(node,method,path,null);
+    }
+
+    static JSONObject request(Node node, String method, String path, String etag) throws Exception {
         if (!ApiPolicy.route(method, path)) throw new IllegalArgumentException("请求不在移动管理权限范围");
+        boolean deviceWrite=method.equals("POST")&&path.startsWith("/v1/devices/");
+        if(deviceWrite)ApiPolicy.etag(etag);
+        else if(etag!=null)throw new IllegalArgumentException("此操作不接受设备版本参数");
         URI uri = ApiPolicy.endpoint(node.url);
         SSLContext tls = SSLContext.getInstance("TLS");
         tls.init(null, new TrustManager[]{new X509TrustManager() {
@@ -59,6 +66,7 @@ final class ApiClient {
             String body = method.equals("POST") ? "{}" : "";
             String head = method + " " + path + " HTTP/1.1\r\nHost: " + uri.getRawAuthority()
                     + "\r\nAuthorization: Bearer " + node.token + "\r\nConnection: close\r\n";
+            if(deviceWrite)head += "If-Match: "+etag+"\r\n";
             if (method.equals("POST")) head += "Content-Type: application/json\r\nContent-Length: 2\r\nIdempotency-Key: " + UUID.randomUUID() + "\r\n";
             socket.getOutputStream().write((head + "\r\n" + body).getBytes(StandardCharsets.UTF_8));
             socket.getOutputStream().flush();
@@ -92,8 +100,8 @@ final class ApiClient {
                 count += size;
             }
             JSONObject reply = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
-            if (status != 200) {
-                throw new Problem(status, ApiPolicy.problem(status,method.equals("POST")));
+            if (status != 200 && !(deviceWrite && status == 202)) {
+                throw new Problem(status, ApiPolicy.problem(status,method.equals("POST"),reply.optString("code")));
             }
             if (!reply.optBoolean("ok")) throw new Problem(0, "节点响应缺少确认状态");
             return reply;

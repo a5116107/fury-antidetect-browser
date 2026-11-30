@@ -21,7 +21,7 @@ public final class ManagerApp extends Application {
     volatile JSONObject snapshot = new JSONObject();
     volatile Set<String> scopes = new HashSet<>();
     volatile boolean busy, online;
-    volatile String message = "", query = "", tab = "profiles", cursor = "";
+    volatile String message = "", query = "", tab = "profiles", cursor = "", pendingDeviceId = "";
     volatile int generation;
     String draftName, draftUrl, draftPin;
     Listener listener;
@@ -37,8 +37,20 @@ public final class ManagerApp extends Application {
             message = "本机凭据需要重新配对，远端环境未改变";
         }
     }
-    void changed() { main.post(() -> { if (listener != null) listener.changed(); }); }
-    boolean allowed(String scope) { return online && (scopes.contains(scope) || scopes.contains("*")); }
+    final Runnable deviceRefresh = () -> {
+        if(listener!=null&&online&&!busy&&tab.equals("devices"))refresh();
+    };
+    void trackDeviceState() {
+        main.removeCallbacks(deviceRefresh);
+        if(listener==null||busy||!online||!tab.equals("devices"))return;
+        JSONArray rows=snapshot.optJSONArray("devices");
+        if(rows!=null)for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);if(row==null)continue;String state=row.optString("state");
+            if(state.equals("starting")||state.equals("stopping")){main.postDelayed(deviceRefresh,3000);return;}
+        }
+    }
+    void changed() { main.post(() -> { if (listener != null) listener.changed(); trackDeviceState(); }); }
+    boolean allowed(String scope) { return online && ApiPolicy.granted(scopes,scope); }
 
     private void work(Work action, boolean write) {
         if (busy) return;
@@ -70,19 +82,18 @@ public final class ManagerApp extends Application {
             if (!candidate.id.isEmpty() && !candidate.id.equals(identity.getString("node_id")))
                 throw new ApiClient.Problem(0,"节点身份已变化，请在主机重新生成连接信息");
             Set<String> granted = scopeSet(identity.getJSONArray("scopes"));
-            if (!granted.contains("profiles:read") && !granted.contains("*"))
-                throw new ApiClient.Problem(403,"此令牌没有环境读取权限，请在主机重新授权");
+            String section=ApiPolicy.firstSection(granted);
             Node verified = candidate.authenticated(identity.getString("node_id"));
-            JSONObject page = ApiClient.request(verified,"GET","/v1/profiles?limit=50");
+            JSONObject page = ApiClient.request(verified,"GET","/v1/"+section+"?limit=50");
             JSONArray minimal = new JSONArray();
             JSONArray original = page.getJSONArray("data");
-            for(int i=0;i<original.length();i++)minimal.put(profileSummary(original.getJSONObject(i)));
-            JSONObject fresh = new JSONObject().put("profiles",minimal)
+            for(int i=0;i<original.length();i++)minimal.put(summary(section,original.getJSONObject(i)));
+            JSONObject fresh = new JSONObject().put(section,minimal)
                     .put("updated",System.currentTimeMillis());
             vault.save(verified); vault.cache(fresh);
             node = verified; scopes = granted; snapshot = fresh;
             cursor = nextCursor(page);
-            query = ""; tab = "profiles"; online = true; message = "";
+            query = ""; tab = section; online = true; message = "";
             draftName = verified.name; draftUrl = verified.url; draftPin = verified.pin;
         },false);
     }
@@ -103,50 +114,75 @@ public final class ManagerApp extends Application {
             .put("running",raw.optBoolean("running")).put("status",raw.optString("status"));
     }
 
+    static JSONObject summary(String section,JSONObject raw) throws Exception {
+        if(section.equals("profiles"))return profileSummary(raw);
+        if(!section.equals("devices"))return raw;
+        JSONObject result=new JSONObject();
+        for(String key:new String[]{"id","name","state","ram_mib","cores","width","height","etag"})
+            if(raw.has(key))result.put(key,raw.get(key));
+        return result;
+    }
+
     void refresh() { load(false); }
     void load(boolean more) {
         if (node == null || node.token.isEmpty()) return;
-        final Node selected = node; final String section = tab, search = query, after = more ? cursor : "";
+        final Node selected = node; final String requested = tab, search = query, after = more ? cursor : "";
         work(() -> {
             JSONObject identity = ApiClient.request(selected,"GET","/v1/identity").getJSONObject("data");
             if (!selected.id.equals(identity.optString("node_id"))) throw new ApiClient.Problem(0,"节点身份变化，请重新配对");
             scopes = scopeSet(identity.getJSONArray("scopes"));
-            String scope = section.equals("tasks") ? "tasks:read" : "profiles:read";
-            if (!scopes.contains(scope) && !scopes.contains("*")) throw new ApiClient.Problem(403,"此连接没有此列表的读取权限");
-            String path = "/v1/" + section + "?limit=50&search=" + URLEncoder.encode(search,"UTF-8");
+            String section=ApiPolicy.granted(scopes,ApiPolicy.sectionScope(requested))?requested:ApiPolicy.firstSection(scopes);
+            tab=section;
+            String scope = ApiPolicy.sectionScope(section);
+            if (!ApiPolicy.granted(scopes,scope)) throw new ApiClient.Problem(403,"此连接没有此列表的读取权限");
+            JSONArray saved=snapshot.optJSONArray(section);
+            int limit=section.equals("devices")&&!more&&saved!=null?Math.min(200,Math.max(50,saved.length())):50;
+            String path = "/v1/" + section + "?limit="+limit+"&search=" + URLEncoder.encode(search,"UTF-8");
             if (!after.isEmpty()) path += "&cursor=" + URLEncoder.encode(after,"UTF-8");
             JSONObject reply = ApiClient.request(selected,"GET",path);
             JSONArray rows = more ? new JSONArray(snapshot.optJSONArray(section).toString()) : new JSONArray();
             JSONArray incoming = reply.getJSONArray("data");
             for (int i=0;i<incoming.length();i++) {
                 JSONObject raw = incoming.getJSONObject(i);
-                if (section.equals("profiles")) {
-                    // No proxy endpoints, notes or credential-bearing fields in the mobile cache.
-                    rows.put(profileSummary(raw));
-                } else rows.put(raw);
+                // Resource summaries are allowlisted before entering the offline cache.
+                rows.put(summary(section,raw));
             }
             JSONObject fresh = new JSONObject(snapshot.toString()).put(section,rows).put("updated",System.currentTimeMillis());
             vault.cache(fresh); snapshot = fresh; online = true;
+            if(section.equals("devices")&&!pendingDeviceId.isEmpty())for(int i=0;i<rows.length();i++){
+                JSONObject observed=rows.getJSONObject(i);
+                if(!observed.optString("id").equals(pendingDeviceId))continue;
+                String state=observed.optString("state");
+                if(!state.equals("starting")&&!state.equals("stopping")){
+                    pendingDeviceId="";
+                    message=state.equals("running")||state.equals("stopped")?"设备实际状态已确认":"设备需要在桌面端检查后处理，已停止跟踪本次操作";
+                }
+                break;
+            }
             cursor = nextCursor(reply);
         },false);
     }
 
-    void command(String path) {
+    void command(String path) { command(path,null); }
+    void command(String path,String etag) {
         final Node selected = node;
         work(() -> {
-            ApiClient.request(selected,"POST",path);
+            ApiClient.request(selected,"POST",path,etag);
             try {
                 String[] parts=path.split("/");
                 String section=parts[2],id=parts[3];
                 JSONArray latest=ApiClient.request(selected,"GET","/v1/"+section+"?limit=1&search="+URLEncoder.encode(id,"UTF-8")).getJSONArray("data");
                 if(latest.length()!=1||!latest.getJSONObject(0).optString("id").equals(id))
                     throw new Exception("Resource changed after acknowledgement");
-                JSONObject updated=section.equals("profiles")?profileSummary(latest.getJSONObject(0)):latest.getJSONObject(0);
+                JSONObject updated=summary(section,latest.getJSONObject(0));
                 JSONObject fresh=new JSONObject(snapshot.toString());
                 JSONArray rows=fresh.optJSONArray(section);
                 if(rows!=null)for(int i=0;i<rows.length();i++)if(rows.getJSONObject(i).optString("id").equals(id))rows.put(i,updated);
                 fresh.put("updated",System.currentTimeMillis());snapshot=fresh;vault.cache(fresh);
-                online=true;message="主机已确认操作，状态已更新";
+                online=true;
+                boolean pending=section.equals("devices")&&(updated.optString("state").equals("starting")||updated.optString("state").equals("stopping"));
+                pendingDeviceId=pending?id:"";
+                message=pending?"设备启停请求已提交，正在读取实际状态；不会重复发送操作":"主机已确认操作，状态已更新";
             } catch(Exception readback) {
                 online=false;message="主机已确认操作，状态刷新失败；请手动刷新核对";
             }
@@ -166,7 +202,7 @@ public final class ManagerApp extends Application {
     void disconnect() {
         if (busy) return;
         try {
-            vault.disconnect(); generation++; online = false; scopes = new HashSet<>();
+            vault.disconnect(); generation++; online = false; pendingDeviceId=""; scopes = new HashSet<>();
             if (node != null) node = node.withoutToken(); snapshot = new JSONObject();
             message = "已清除本机连接凭据，远端环境保持原样"; changed();
         } catch (Exception error) { message = "本机凭据清除失败，请重试"; changed(); }

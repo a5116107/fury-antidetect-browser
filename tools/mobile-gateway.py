@@ -20,8 +20,8 @@ MAX_BODY = 1024 * 1024
 MAX_REPLY = 8 * MAX_BODY
 ID = r"[A-Za-z0-9_.-]{1,128}"
 ROUTES = {
-    "GET": re.compile(rf"/v1/(identity|profiles|tasks|profiles/{ID}/health)\Z"),
-    "POST": re.compile(rf"/v1/(profiles/{ID}/(start|stop)|tasks/{ID}/cancel)\Z"),
+    "GET": re.compile(rf"/v1/(identity|profiles|devices|tasks|profiles/{ID}/health)\Z"),
+    "POST": re.compile(rf"/v1/((profiles|devices)/{ID}/(start|stop)|tasks/{ID}/cancel)\Z"),
 }
 
 
@@ -97,6 +97,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self.forward()
 
+    def do_DELETE(self):
+        self.forward()
+
     def do_OPTIONS(self):
         self.reply(403, "origin_present")
 
@@ -111,8 +114,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(403, "bad_host")
         if "Transfer-Encoding" in self.headers or "Expect" in self.headers:
             return self.reply(400, "unsupported_framing")
-        if not allowed_route(self.command, self.path):
-            return self.reply(404, "not_found")
         if not re.fullmatch(r"Bearer [A-Fa-f0-9]{64}", self.headers.get("Authorization", "")):
             return self.reply(401, "unauthenticated")
         raw_length = self.headers.get("Content-Length", "0")
@@ -126,6 +127,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else None
         if body is not None and len(body) != length:
             return self.reply(400, "incomplete_body")
+        # Consume the bounded body before rejecting a route. Closing TLS with
+        # unread POST bytes can reset the connection and truncate the problem
+        # response, leaving the phone with an ambiguous network failure.
+        if not allowed_route(self.command, self.path):
+            return self.reply(404, "not_found")
         headers = {"Host": f"127.0.0.1:{self.server.api_port}", "Connection": "close"}
         for name in ("Authorization", "Content-Type", "Idempotency-Key", "If-Match"):
             if name in self.headers:

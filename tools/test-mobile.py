@@ -121,6 +121,19 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertEqual(len(self.upstream.calls), 1)
         self.assertEqual(self.upstream.calls[0][2]["Idempotency-Key"], "test-one")
 
+    def test_device_scope_routes_forward_versions_but_keep_desktop_actions_closed(self):
+        self.assertEqual(self.request(target="/v1/devices?search=phone")[0],200)
+        version='"'+'ab'*32+'"'
+        code,body=self.request("POST","/v1/devices/device-1/start",**{"If-Match":version,"Idempotency-Key":"device-start"})
+        self.assertEqual(code,502)
+        self.assertIn("unconfirmed",body["code"])
+        self.assertEqual(self.upstream.calls[-1][2]["If-Match"],version)
+        self.assertEqual(len(self.upstream.calls),2)
+        for method,path in [("POST","/v1/devices"),("DELETE","/v1/devices/device-1"),("POST","/v1/devices/device-1/call"),
+            ("GET","/v1/devices/device-1/screen"),("POST","/v1/devices/device-1/install"),("POST","/v1/devices/device-1/recover")]:
+            self.assertEqual(self.request(method,path)[0],404)
+        self.assertEqual(len(self.upstream.calls),2)
+
     def test_framing_limits_and_missing_token(self):
         self.assertEqual(self.request(Authorization="Bearer bad")[0], 401)
         self.assertEqual(self.request(**{"Content-Length": "1048577"})[0], 413)

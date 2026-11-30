@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export const localApiEnglish = {
+  "api.scope.devicesRead":"Read local Android device status", "api.scope.devicesStart":"Start local Android devices", "api.scope.devicesStop":"Stop local Android devices",
   "api.scope.tasksRead": "Read local task summaries",
   "api.scope.tasksCancel": "Cancel local tasks",
   "api.scope.healthRead": "Read local health verdicts",
@@ -74,6 +75,7 @@ export const localApiEnglish = {
 } as const;
 
 export const localApiChinese = {
+  "api.scope.devicesRead":"读取本机 Android 设备状态", "api.scope.devicesStart":"启动本机 Android 设备", "api.scope.devicesStop":"停止本机 Android 设备",
   "api.scope.tasksRead": "读取本机任务摘要",
   "api.scope.tasksCancel": "取消本机任务",
   "api.scope.healthRead": "读取本机环境体检结论",

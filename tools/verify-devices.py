@@ -223,9 +223,10 @@ def session(args):
             reader=agent.call("localApi.tokens.create",dict(name="Device task reader",scopes=["tasks:read"]))["token"]
             writer=agent.call("localApi.tokens.create",dict(name="Device task cancellation",scopes=["tasks:cancel"]))["token"]
             opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            def request(method,path,token,key=None):
+            def request(method,path,token,key=None,etag=None):
                 headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}
                 if key:headers["Idempotency-Key"]=key
+                if etag:headers["If-Match"]=etag
                 request=urllib.request.Request(f"http://127.0.0.1:{api_port}"+path,method=method,headers=headers,data=b"{}" if method=="POST" else None)
                 try:
                     with opener.open(request,timeout=10) as response:return response.status,json.load(response)
@@ -241,8 +242,20 @@ def session(args):
             assert all("targets" not in t and "urls" not in t and "bindings" not in t for t in listed[1]["data"])
             assert request("POST",f"/v1/tasks/{start_task}/execute",writer,str(uuid.uuid4()))[0]==404
             print("DEVICE_TASK_API: PASS (actual task read/cancel, scope 403, idempotent cancellation, narrow result payload; no arbitrary execute route)",flush=True)
-            operate(b,"start")
+            device_read=agent.call("localApi.tokens.create",dict(name="Device status",scopes=["devices:read"]))["token"]
+            device_start=agent.call("localApi.tokens.create",dict(name="Device start",scopes=["devices:start"]))["token"]
+            device_stop=agent.call("localApi.tokens.create",dict(name="Device stop",scopes=["devices:stop"]))["token"]
+            def summary(device):
+                code,reply=request("GET","/v1/devices",device_read);assert code==200
+                return next(d for d in reply["data"] if d["id"]==device["id"])
+            before=summary(b);path=f"/v1/devices/{b['id']}/start";key=str(uuid.uuid4())
+            assert request("POST",path,device_read,key,before["etag"])[0]==403
+            accepted=request("POST",path,device_start,key,before["etag"]);assert accepted[0]==202 and accepted[1]["data"]["state"]=="starting"
+            assert set(accepted[1]["data"])=={"id","name","state","ram_mib","cores","width","height","etag"}
             state(a,"running");state(b,"running")
+            assert request("POST",path,device_start,key,before["etag"])==accepted,"Accepted HTTP start replays its receipt rather than starting a second guest"
+            assert summary(b)["state"]=="running" and row(b)["generation"]
+            print("DEVICE_LIFECYCLE_API_START: PASS (scope403, real202 then running, minimal DTO, stale-version receipt replay, one guest)",flush=True)
             applied=task_done(start_task)
             assert applied["state"]=="partial" and applied["code"]=="task.deviceAppliedAfterCancel","Cancellation never conceals a real device effect"
             assert task_row(start_task)["targets"][0]["name"]=="Device A"
@@ -284,7 +297,11 @@ def session(args):
             print("DEVICE_POOL_INPUT_APK: PASS (same-pool exclusivity, scoped commands, actual screenshot/key/APK install, independent app/data)",flush=True)
             stop_task=task("device_stop",a,"Scheduled device stop")
             assert task_done(stop_task)["state"]=="done";state(a,"stopped",50)
-            operate(b,"stop",confirmed=True);state(b,"stopped",50)
+            before=summary(b);path=f"/v1/devices/{b['id']}/stop";key=str(uuid.uuid4())
+            accepted=request("POST",path,device_stop,key,before["etag"]);assert accepted[0]==202
+            state(b,"stopped",50);assert request("POST",path,device_stop,key,before["etag"])==accepted
+            assert summary(b)["state"]=="stopped"
+            print("DEVICE_LIFECYCLE_API_STOP: PASS (real versioned202/stop/exit/lease release; idempotent receipt; status only becomes stopped after actual exit)",flush=True)
             print("DEVICE_TASK_STOP: PASS (real scheduled stop confirms worker exit and releases the shared proxy lease)",flush=True)
             wait(lambda:not workers(home),"Stopped namespace and ADB reclaimed",20)
             assert all(not m["lease_id"] for m in agent.call("proxyPools.list")[0]["members"])

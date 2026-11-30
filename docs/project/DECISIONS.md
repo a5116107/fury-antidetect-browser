@@ -1558,3 +1558,23 @@ skip input entirely after clearing to an empty string; preserve the exact
 readback assertion. No production text/input bypass or acceptance waiver.
 
 The final device-copy rebuild leaves `desktop/dist/assets/index-DYtf39Ix.js`2741377B unreferenced. It is retained in the same previously host-blocked assets root without another deletion attempt; current entry references D6Bw_BJ8 JS. This is retained scratch, not required evidence or a second implementation.
+
+
+## 2026-12-01 — Phone minimal management and acceptance lifetime boundaries
+
+Phone device scopes remain explicit; old wildcard credentials gain no new device
+rights. Real device-only phone and legacy manager flows passed on AOSP/KVM with
+installed Agent5075d9bb and APKbb5053d1; full details are in plan §32.14.
+The reconnect observation failed because the stopped-device control was below
+the viewport, not because the TLS reconnection failed. The unchanged product
+passes connection readback plus ordinary scroll to the enabled 48dp control;
+refresh leaves the device stopped and never replays the write.
+
+Windows native API acceptance also reproduced a verifier lifetime error: closing
+the desktop schedules its idle Agent to exit, so subsequent HTTP writes raced
+that expected exit. Run backend acceptance before closing its owning desktop;
+packaged and installed native API now pass without changing production shutdown.
+A health regression test used synchronous TempDir Drop on its Tokio worker;
+reuse its existing async close after SQLite teardown. Original RED retained,
+focused test and full Windows467/Linux475 regressions pass (2 ignored each).
+OpenAPI and mobile guidance now document the actual minimal device contract.

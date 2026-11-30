@@ -40,16 +40,41 @@ final class ApiPolicy {
     static boolean route(String method, String path) {
         String id = "[a-zA-Z0-9_.-]{1,128}";
         if (path.indexOf('\r') >= 0 || path.indexOf('\n') >= 0 || path.indexOf('#') >= 0) return false;
-        if (method.equals("GET")) return path.matches("/v1/(identity|profiles|tasks)(\\?[^\\s]*)?")
+        if (method.equals("GET")) return path.matches("/v1/(identity|profiles|devices|tasks)(\\?[^\\s]*)?")
                 || path.matches("/v1/profiles/" + id + "/health");
-        return method.equals("POST") && (path.matches("/v1/profiles/" + id + "/(start|stop)")
+        return method.equals("POST") && (path.matches("/v1/(profiles|devices)/" + id + "/(start|stop)")
                 || path.matches("/v1/tasks/" + id + "/cancel"));
+    }
+
+    static String sectionScope(String section) {
+        if(!section.equals("profiles")&&!section.equals("devices")&&!section.equals("tasks"))throw new IllegalArgumentException("管理列表无效");
+        return section+":read";
+    }
+
+    static boolean granted(java.util.Set<String> scopes,String scope) {
+        return scopes.contains(scope)||scopes.contains("*")&&!scope.startsWith("devices:");
+    }
+
+    static String firstSection(java.util.Set<String> scopes) {
+        for(String section:new String[]{"profiles","devices","tasks"})
+            if(granted(scopes,sectionScope(section)))return section;
+        throw new IllegalArgumentException("此连接没有环境、设备或任务读取权限，请在主机重新授权");
+    }
+
+    static String etag(String value) {
+        if(value==null||!value.matches("\"[a-f0-9]{64}\""))throw new IllegalArgumentException("设备版本尚未读取，请刷新后再操作");
+        return value;
     }
 
     static String state(String value) {
         switch(value){
             case "pending":case "queued":case "scheduled":return "等待执行";
             case "running":return "运行中";
+            case "creating":return "正在准备";
+            case "starting":return "正在启动";
+            case "stopping":return "正在停止";
+            case "stopped":return "已停止";
+            case "needs_recovery":return "需要在主机恢复";
             case "done":case "succeeded":case "completed":case "complete":return "已完成";
             case "partial":return "部分完成";
             case "failed":case "error":return "执行失败";
@@ -71,11 +96,23 @@ final class ApiPolicy {
         return review?"需要在主机确认":paused?"已暂停":running?"运行中":"已登记";
     }
 
+    static String problem(int status, boolean write, String code) {
+        switch(code){
+            case "api.deviceRecoveryRequired":case "device.recoveryRequired":return "设备需要恢复，请先在桌面端核对并恢复，手机不会自动重启";
+            case "pool.exhausted":return "代理池暂时没有可分配的资源，请在主机释放占用或调整资源池后刷新";
+            case "device.resources":return "设备节点资源不足，请在主机检查运行设备和可用内存";
+            case "deviceHost.nodeUnavailable":case "device.nodeRequired":case "deviceHost.needsAction":return "设备节点尚未就绪，请在桌面端检查节点后刷新";
+            case "api.deviceBusy":case "device.busy":return "设备或主机正在处理其他操作，请先刷新实际状态再操作";
+            default:return problem(status,write);
+        }
+    }
+
     static String problem(int status, boolean write) {
         switch(status){
             case 401:return "连接凭据已过期或撤销，请重新配对";
             case 403:return "此连接没有操作权限，请在主机调整授权后重新配对";
-            case 404:return "此环境或任务已变更，请刷新列表后核对";
+            case 404:return "此环境、设备或任务已变更，请刷新列表后核对";
+            case 412:case 428:return "设备状态或版本已变化，请刷新核对后再操作";
             case 409:return "主机状态已变化，请刷新核对后再操作";
             case 429:return "请求较频繁，请稍后刷新";
             default:return write?"操作结果尚未确认，请手动刷新核对；本次操作没有自动重发"

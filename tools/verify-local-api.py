@@ -133,12 +133,14 @@ def run(args):
                     time.sleep(.2)
             subprocess.run(["node", str(Path(__file__).with_suffix(".mjs")),
                             f"http://127.0.0.1:{debug_port}", str(api_port)], check=True, timeout=150)
+            # Native exit requests the idle Agent to stop. Exercise the API
+            # while its owning desktop is still open, before that shutdown.
+            backend(agent, api_port)
             subprocess.run([shutil.which("pwsh") or "powershell", "-NoProfile", "-Command",
                             f"(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null"],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            creationflags=subprocess.CREATE_NO_WINDOW, timeout=8)
             app.wait(timeout=10)
-            backend(agent, api_port)
             with contextlib.closing(sqlite3.connect(home / "fury.db")) as database:
                 assert database.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
                 tokens = database.execute("SELECT token_hash FROM api_tokens").fetchall()

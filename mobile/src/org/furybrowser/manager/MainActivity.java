@@ -30,12 +30,14 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity implements ManagerApp.Listener {
     ManagerApp model;
     LinearLayout content;
+    ScrollView currentScroll;
+    String visibleSection="";
     int ink, muted, card, accent, line, tint;
     int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 
     @Override public void onCreate(Bundle state) { super.onCreate(state); model=(ManagerApp)getApplication(); }
-    @Override public void onResume() { super.onResume(); model.listener=this; render(); }
-    @Override public void onPause() { if(model.listener==this)model.listener=null; super.onPause(); }
+    @Override public void onResume() { super.onResume(); model.listener=this; render(); model.trackDeviceState(); }
+    @Override public void onPause() { if(model.listener==this)model.listener=null; model.main.removeCallbacks(model.deviceRefresh); super.onPause(); }
     @Override public void changed() { if(!isFinishing()) render(); }
 
     TextView text(String value, int size, boolean bold) {
@@ -85,6 +87,7 @@ public final class MainActivity extends Activity implements ManagerApp.Listener 
     }
 
     void render() {
+        final int previousY=currentScroll!=null&&model.tab.equals("devices")&&visibleSection.equals("devices")?currentScroll.getScrollY():0;
         boolean landscape=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
         boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         ink=Color.parseColor(dark?"#F1F3FA":"#1D2433"); muted=Color.parseColor(dark?"#B9C1D4":"#535F76");
@@ -94,6 +97,8 @@ public final class MainActivity extends Activity implements ManagerApp.Listener 
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(24),dp(landscape?12:24),dp(24),dp(28));
         content.setFocusableInTouchMode(true);content.requestFocus();
         scroll.addView(content);setContentView(scroll);
+        currentScroll=scroll;visibleSection=model.tab;
+        if(previousY>0)scroll.post(()->scroll.scrollTo(0,previousY));
         // Apply actual system insets, including Android 15 edge-to-edge and IME.
         scroll.setOnApplyWindowInsetsListener((view,insets)->{
             if(android.os.Build.VERSION.SDK_INT>=30){
@@ -114,15 +119,15 @@ public final class MainActivity extends Activity implements ManagerApp.Listener 
         long updated=model.snapshot.optLong("updated");
         if(updated>0)notice("上次读取 "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(new Date(updated)));
         LinearLayout tabs=new LinearLayout(this);
-        for(String tab:new String[]{"profiles","tasks"}){
-            if(tab.equals("tasks")&&!model.scopes.contains("tasks:read")&&!model.scopes.contains("*"))continue;
-            String title=tab.equals("profiles")?"环境":"任务";
+        for(String tab:new String[]{"profiles","devices","tasks"}){
+            if(!ApiPolicy.granted(model.scopes,ApiPolicy.sectionScope(tab)))continue;
+            String title=tab.equals("profiles")?"环境":tab.equals("devices")?"设备":"任务";
             Button b=button((model.tab.equals(tab)?"● ":"")+title,true,()->{model.tab=tab;model.query="";model.cursor="";model.refresh();});
             if(model.tab.equals(tab)){b.setBackgroundTintList(ColorStateList.valueOf(tint));b.setTextColor(accent);b.setSelected(true);}
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(48),1);params.setMargins(0,dp(8),dp(4),dp(12));
             tabs.addView(b,params);
         }content.addView(tabs);
-        String searchLabel=model.tab.equals("profiles")?"搜索环境":"搜索任务";
+        String searchLabel=model.tab.equals("profiles")?"搜索环境":model.tab.equals("devices")?"搜索设备":"搜索任务";
         EditText search=landscape?input(searchLabel,model.query,InputType.TYPE_CLASS_TEXT):field(searchLabel,model.query,InputType.TYPE_CLASS_TEXT);
         track(search,value->model.query=value);
         LinearLayout tools=new LinearLayout(this);
@@ -133,10 +138,10 @@ public final class MainActivity extends Activity implements ManagerApp.Listener 
         tools.addView(button("刷新",true,model::refresh),new LinearLayout.LayoutParams(landscape?dp(80):0,dp(48),landscape?0:1));content.addView(tools);
         if(!model.online)notice("离线记录仅供查看。重新连接并刷新后才开放操作。");
         JSONArray rows=model.snapshot.optJSONArray(model.tab);
-        if(rows==null||rows.length()==0)notice(model.busy?"正在读取…":model.tab.equals("tasks")?"暂无可见的本机任务":"没有匹配的环境");
+        if(rows==null||rows.length()==0)notice(model.busy?"正在读取…":model.tab.equals("tasks")?"暂无可见的本机任务":model.tab.equals("devices")?"没有匹配的设备，请在主机创建并准备设备":"没有匹配的环境");
         else for(int i=0;i<rows.length();i++){
             JSONObject row=rows.optJSONObject(i);if(row==null)continue;
-            if(model.tab.equals("profiles"))profile(row);else task(row);
+            if(model.tab.equals("profiles"))profile(row);else if(model.tab.equals("devices"))device(row);else task(row);
         }
         if(!model.cursor.isEmpty())action("加载更多",model.online,()->model.load(true));
         action("断开此节点",true,()->new AlertDialog.Builder(this).setTitle("清除本机连接凭据？")
@@ -185,6 +190,21 @@ public final class MainActivity extends Activity implements ManagerApp.Listener 
             default:return "待检测或证据不足";
         }
     }
+    void device(JSONObject row){
+        LinearLayout parent=resourceCard();
+        String id=row.optString("id"),state=row.optString("state");
+        heading(row,ApiPolicy.state(state));
+        notice(row.optInt("ram_mib")/1024+" GiB · "+row.optInt("cores")+" vCPU · "+row.optInt("width")+" × "+row.optInt("height"));
+        if(state.equals("needs_recovery"))notice("请先在桌面端恢复并核对设备，手机不会自动重启或更换代理。");
+        else if(state.equals("error"))notice("请在桌面端检查节点和设备后处理，数据保持不变。");
+        else if(state.equals("starting")||state.equals("stopping"))notice("正在读取实际状态；已提交的操作不会自动重发。");
+        String verb=state.equals("running")?"stop":state.equals("stopped")?"start":"";
+        if(!verb.isEmpty()&&ApiPolicy.granted(model.scopes,"devices:"+verb))action(verb.equals("start")?"启动设备":"停止设备",model.allowed("devices:"+verb),()->confirm(
+            verb.equals("start")?"启动这台设备？":"停止这台设备？",row.optString("name")+" · 应用与数据保留；操作未确认时请先刷新核对。",()->model.command("/v1/devices/"+id+"/"+verb,row.optString("etag"))));
+        notice("画面、输入、APK 安装、恢复和删除请在桌面端操作。");
+        content=parent;
+    }
+
     void profile(JSONObject row){
         LinearLayout parent=resourceCard();
         String id=row.optString("id");boolean running=row.optBoolean("running");heading(row,running?"运行中":"已停止");

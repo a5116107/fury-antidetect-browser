@@ -19,6 +19,68 @@ paths:
       description: Persistent installation identity and scopes of the presented token. Restored installations receive a new identity.
       x-required-scope: status:read
       responses: {"200": {$ref: '#/components/responses/Success'}}
+  /devices:
+    get:
+      operationId: listLocalDevices
+      description: >-
+        Minimal saved-device summaries. Explicit devices:read is required;
+        legacy wildcard tokens gain no device authority. No node paths,
+        proxy credentials, DNS settings, ADB ports or screen data are returned.
+        Sort supports id, name and state.
+      x-required-scope: devices:read
+      parameters: [{$ref: '#/components/parameters/Limit'}, {$ref: '#/components/parameters/Cursor'}, {$ref: '#/components/parameters/Sort'}, {$ref: '#/components/parameters/Order'}, {$ref: '#/components/parameters/Search'}, {name: state, in: query, schema: {type: string, enum: [creating, stopped, starting, running, stopping, needs_recovery, error]}}]
+      responses:
+        "200":
+          description: Saved device summaries and keyset pagination
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/PagedEnvelope'}
+                  - {properties: {data: {type: array, items: {$ref: '#/components/schemas/DeviceSummary'}}}}
+        "400": {$ref: '#/components/responses/Problem'}
+        "403": {$ref: '#/components/responses/Problem'}
+  /devices/{id}/start:
+    post:
+      operationId: startLocalDevice
+      description: >-
+        Start one saved device using its existing route and node. Requires
+        explicit devices:start, the latest summary etag and a unique receipt
+        key. An accepted request is not a confirmed running state; read the
+        list until actual running or recovery/error is observed. Never replay
+        an unconfirmed write automatically. No arbitrary parameters accepted.
+      x-required-scope: devices:start
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {$ref: '#/components/requestBodies/DeviceAction'}
+      responses:
+        "200": {$ref: '#/components/responses/DeviceState'}
+        "202": {$ref: '#/components/responses/DeviceState'}
+        "400": {$ref: '#/components/responses/Problem'}
+        "403": {$ref: '#/components/responses/Problem'}
+        "404": {$ref: '#/components/responses/Problem'}
+        "409": {$ref: '#/components/responses/Problem'}
+        "412": {$ref: '#/components/responses/Problem'}
+        "428": {$ref: '#/components/responses/Problem'}
+  /devices/{id}/stop:
+    post:
+      operationId: stopLocalDevice
+      description: >-
+        Stop one saved device, preserving its applications and data. Requires
+        explicit devices:stop and the same version and receipt rules as start.
+        200 means already stopped; 202 means submitted. Read actual stopped
+        state before treating exit and proxy-lease release as confirmed.
+      x-required-scope: devices:stop
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {$ref: '#/components/requestBodies/DeviceAction'}
+      responses:
+        "200": {$ref: '#/components/responses/DeviceState'}
+        "202": {$ref: '#/components/responses/DeviceState'}
+        "400": {$ref: '#/components/responses/Problem'}
+        "403": {$ref: '#/components/responses/Problem'}
+        "404": {$ref: '#/components/responses/Problem'}
+        "409": {$ref: '#/components/responses/Problem'}
+        "412": {$ref: '#/components/responses/Problem'}
+        "428": {$ref: '#/components/responses/Problem'}
   /tasks:
     get:
       operationId: listLocalTaskSummaries
@@ -204,12 +266,25 @@ components:
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}
     IfMatch: {name: If-Match, in: header, required: true, schema: {type: string}}
   requestBodies:
+    DeviceAction:
+      required: true
+      content:
+        application/json:
+          schema: {type: object, additionalProperties: false, maxProperties: 0}
     JsonObject:
       required: true
       content:
         application/json:
           schema: {type: object, additionalProperties: true}
   responses:
+    DeviceState:
+      description: Minimal actual device state at response time; 202 is a submission acknowledgement.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok, data]
+            properties: {ok: {const: true}, data: {$ref: '#/components/schemas/DeviceSummary'}}
     Success:
       description: Successful operation
       content: {application/json: {schema: {$ref: '#/components/schemas/Envelope'}}}
@@ -224,6 +299,19 @@ components:
       description: RFC 9457 Problem Details; detail never contains credentials or upstream bodies.
       content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
   schemas:
+    DeviceSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, state, ram_mib, cores, width, height, etag]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        state: {type: string, enum: [creating, stopped, starting, running, stopping, needs_recovery, error]}
+        ram_mib: {type: integer}
+        cores: {type: integer}
+        width: {type: integer}
+        height: {type: integer}
+        etag: {type: string, description: Opaque version validator; send unchanged as If-Match.}
     Envelope:
       type: object
       required: [ok, data]

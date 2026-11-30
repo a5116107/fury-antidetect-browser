@@ -8,6 +8,9 @@ import { useAsk } from "./Ask";
 
 const defaultScopes: LocalApiScope[] = ["status:read", "profiles:read", "proxies:read"];
 const scopes: { key: LocalApiScope; label: string }[] = [
+  { key: "devices:read", label: "api.scope.devicesRead" },
+  { key: "devices:start", label: "api.scope.devicesStart" },
+  { key: "devices:stop", label: "api.scope.devicesStop" },
   { key: "tasks:read", label: "api.scope.tasksRead" },
   { key: "tasks:cancel", label: "api.scope.tasksCancel" },
   { key: "health:read", label: "api.scope.healthRead" },

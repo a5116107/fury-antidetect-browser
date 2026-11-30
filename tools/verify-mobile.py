@@ -9,6 +9,8 @@ import argparse
 import contextlib
 import os
 from pathlib import Path
+import http.server
+import ssl
 import re
 import runpy
 import signal
@@ -163,8 +165,16 @@ def manager_flow(args,root,command,tree,stack):
     home=root/"agent";home.mkdir()
     agent=helpers["Agent"](args.agent,args.core,home)
     health=runpy.run_path(str(HERE/"verify-health.py"))
+    devices_runtime=runpy.run_path(str(HERE/"verify-devices.py"))
+    cert,key,pin=support["certificate"](root)
+    dns_server=http.server.ThreadingHTTPServer(("127.0.0.1",0),devices_runtime["Dns"]);dns_server.hits=0
+    tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);tls.load_cert_chain(cert,key)
+    dns_server.socket=tls.wrap_socket(dns_server.socket,server_side=True);stack.enter_context(support["serving"](dns_server))
     origin=stack.enter_context(helpers["serve"](helpers["Server"](("127.0.0.1",0),health["Origin"])))
-    exit_proxy=stack.enter_context(helpers["serve"](helpers["proxy"]("exit-user","exit-pass",health["Routes"](origin.server_address))))
+    class Routes(health["Routes"]):
+        def __contains__(self,target):return target==f"127.0.0.1:{dns_server.server_port}" or super().__contains__(target)
+        def __getitem__(self,target):return dns_server.server_address if target==f"127.0.0.1:{dns_server.server_port}" else super().__getitem__(target)
+    exit_proxy=stack.enter_context(helpers["serve"](helpers["proxy"]("exit-user","exit-pass",Routes(origin.server_address))))
     target=f"exit.invalid:{exit_proxy.server_address[1]}"
     front=stack.enter_context(helpers["serve"](helpers["proxy"]("front-user","front-pass",{target:exit_proxy.server_address})))
     agent.env["FURY_IP_CHECK"]="http://check.invalid/ip"
@@ -183,7 +193,7 @@ def manager_flow(args,root,command,tree,stack):
     # journey. It allocates no second guest and fails early with real node evidence.
     agent.call("deviceHost.save",dict(distribution="",sdk_root=str(args.sdk)))
     device=agent.call("devices.create",dict(name="Mobile scheduled device",ram_mib=2048,cores=1,width=720,height=1280,density=320,
-        proxy_id=proxy,pool_id=None,dns_url="https://dns.invalid/query",dns_ca_pem=None))
+        proxy_id=proxy,pool_id=None,dns_url=f"https://127.0.0.1:{dns_server.server_port}/dns-query",dns_ca_pem=cert.read_text()))
     def device_row():return next(d for d in agent.call("devices.list")["items"] if d["id"]==device["id"])
     def prepared_device():
         row=device_row()
@@ -196,7 +206,6 @@ def manager_flow(args,root,command,tree,stack):
     wait(prepared_device,"Saved mobile task device readiness",60)
     scopes=["status:read","profiles:read","tasks:read","health:read"]
     credential=agent.call("localApi.tokens.create",dict(name="Mobile reader",scopes=scopes))
-    cert,key,pin=support["certificate"](root)
     tls_port=port()
     ingress=gateway["Gateway"](("127.0.0.1",tls_port),gateway["tls_context"](cert,key),f"10.0.2.2:{tls_port}",api_port)
     stack.enter_context(support["serving"](ingress))
@@ -269,7 +278,7 @@ def manager_flow(args,root,command,tree,stack):
         data=command("exec-out","screencap","-p")
         assert data.startswith(b"\x89PNG")
         (args.evidence/name).write_bytes(data)
-    def pair(token):
+    def pair(token,expected_resource="Mobile acceptance"):
         fill("节点名称","Acceptance")
         fill("HTTPS 节点地址",f"https://10.0.2.2:{tls_port}")
         fill("证书 SHA256 指纹",pin)
@@ -291,7 +300,73 @@ def manager_flow(args,root,command,tree,stack):
             crash=command("logcat","-d","-s","AndroidRuntime:E",check=False).decode(errors="replace")
             if crash.strip():print("MOBILE_CRASH: "+crash[-3500:],flush=True)
             raise
-        wait(lambda:find("Mobile acceptance"),"Native environment list from actual host",30)
+        wait(lambda:find(expected_resource),"Native resource list from actual host",30)
+    if args.devices_only:
+        reader=agent.call("localApi.tokens.create",dict(name="Phone device reader",scopes=["status:read","devices:read"]))
+        pair(reader["token"],"Mobile scheduled device")
+        assert find("环境") is None and find("任务") is None,"Device-only pairing requires no browser/task authority"
+        assert find("启动设备") is None and find("停止设备") is None,"Reader hides device write controls"
+        prefs=command("shell","su","0","cat","/data/data/org.furybrowser.manager/shared_prefs/connection.xml").decode()
+        for private in (reader["token"],"exit.invalid","front-pass","exit-pass","sdk_root","dns_url","generation"):
+            assert private not in prefs,"Device cache is minimal and token is encrypted"
+        screenshot("devices-reader-light.png")
+        command("shell","am","force-stop","org.furybrowser.manager");launch()
+        wait(lambda:find("Mobile scheduled device"),"Device-only process recreation selects an authorized section",35)
+        agent.call("localApi.tokens.revoke",dict(id=reader["id"]));click("刷新")
+        wait(lambda:find("验证并连接"),"Device-only revoke clears local secret",25)
+        operator=agent.call("localApi.tokens.create",dict(name="Phone device operator",scopes=["status:read","devices:read","devices:start","devices:stop"]))
+        pair(operator["token"],"Mobile scheduled device")
+        for closed in ("环境","任务","打开画面","输入文字","安装 APK","删除设备","恢复设备"):
+            assert find(closed) is None,"Desktop-only device operation is absent on the phone"
+        fill("搜索设备","no-device-match");click("搜索")
+        wait(lambda:find("没有匹配的设备，请在主机创建并准备设备"),"Native device filtered empty state")
+        fill("搜索设备","");click("搜索");wait(lambda:find("Mobile scheduled device"),"Native device search restores actual record")
+        click("启动设备");wait(lambda:find("启动这台设备？"),"Start requires explicit confirmation")
+        click("确认")
+        wait(lambda:device_row()["state"]=="running","Actual phone command starts independent AOSP cloud device",300)
+        wait(lambda:find("停止设备"),"Phone follows submitted action to confirmed running state",55)
+        assert not agent.call("status")["running"],"A cloud device start is not a browser profile"
+        print("MOBILE_CLOUD_START: PASS (device-only pair/read/write scopes, revoke/recreate, ordinary native confirm → actual AOSP running; no hidden browser/ADB UI)",flush=True)
+        for mode in ("yes","no"):
+            command("shell","cmd","uimode","night",mode)
+            wait(lambda:find("环境随行"),"Native device theme recreation")
+            screenshot("devices-"+("dark" if mode=="yes" else "light")+".png")
+        command("shell","settings","put","system","accelerometer_rotation","0");command("shell","settings","put","system","user_rotation","1")
+        wait(lambda:find("环境随行"),"Native device landscape");screenshot("devices-landscape.png")
+        command("shell","settings","put","system","user_rotation","0");command("shell","settings","put","system","font_scale","1.3")
+        wait(lambda:find("环境随行"),"Native device large font");screenshot("devices-large-text.png")
+        command("shell","settings","put","system","font_scale","1.0")
+        click("停止设备");wait(lambda:find("停止这台设备？"),"Phone stop is separately confirmed");click("确认")
+        wait(lambda:device_row()["state"]=="stopped","Actual device exit confirmed after phone stop",80)
+        wait(lambda:find("启动设备"),"Phone follows actual exit to stopped state",40)
+        assert not devices_runtime["workers"](home),"No cloud worker after confirmed stop"
+        agent.call("localApi.settings.save",dict(enabled=False,port=api_port));click("刷新")
+        wait(lambda:any("离线" in n.attrib.get("text","") for n in nodes()),"Device-only offline cache")
+        assert find("Mobile scheduled device") is not None
+        assert not any(n.attrib.get("text")=="启动设备" and n.attrib.get("enabled")=="true" for n in nodes()),"Offline device cache stays read-only"
+        screenshot("devices-offline.png")
+        agent.call("localApi.settings.save",dict(enabled=True,port=api_port));wait(lambda:agent.call("localApi.settings.get")["listener"]["state"]=="listening","Device API recovery")
+        click("刷新")
+        try:
+            wait(lambda:any("已连接 · TLS 已验证" in n.attrib.get("text","") for n in nodes()),"Device manual reconnect")
+            # A successful refresh can leave the action below the viewport.
+            # Require an ordinary scroll to an enabled full-size control.
+            for _ in range(3):
+                if find("启动设备") is not None:break
+                swipe(False)
+            assert find("启动设备") is not None,"Recovered device start control is enabled and reachable"
+            assert device_row()["state"]=="stopped","Reconnection never replays a device action"
+            screenshot("devices-reconnected.png")
+        except AssertionError:
+            screenshot("devices-reconnect-failure.png")
+            labels=[(n.attrib.get("text"),n.attrib.get("enabled"),n.attrib.get("bounds")) for n in nodes() if n.attrib.get("class")!="android.widget.EditText"]
+            print("MOBILE_DEVICE_RECONNECT_DIAGNOSTIC:",labels,flush=True)
+            raise
+        click("断开此节点");click("断开连接");wait(lambda:find("验证并连接"),"Device logout clears phone secrets")
+        current=device_row();agent.call("devices.delete",dict(id=current["id"],revision=current["revision"],confirmed=True))
+        wait(lambda:not agent.call("devices.list")["items"],"Fixture device data removed",70)
+        print("MOBILE_CLOUD_STOP_RECOVERY: PASS (actual stop/exit, 2 themes/rotation/large font, search/empty/offline read-only/manual recovery/logout, desktop-only deletion and zero cloud worker)",flush=True)
+        return
     pair(credential["token"])
     assert find("加载更多") is None,"A null API cursor means the last page, not another request"
     assert find("启动环境") is None and find("停止环境") is None,"Reader has no lifecycle controls"
@@ -402,6 +477,7 @@ def main():
     parser.add_argument("--agent",type=Path)
     parser.add_argument("--core",type=Path)
     parser.add_argument("--boot-only",action="store_true")
+    parser.add_argument("--devices-only",action="store_true",help="Verify native device-only pairing and real cloud-device lifecycle")
     parser.add_argument("--evidence",type=Path,required=True)
     parser.add_argument("--session-root",type=Path)
     args=parser.parse_args();args.evidence.mkdir(parents=True,exist_ok=True)
@@ -411,7 +487,7 @@ def main():
         root=Path(temporary)
         env={**os.environ,"XDG_DATA_HOME":str(root/"keyring-data"),"XDG_RUNTIME_DIR":str(root/"runtime")}
         Path(env["XDG_RUNTIME_DIR"]).mkdir(mode=0o700)
-        subprocess.run(["dbus-run-session","--",sys.executable,str(Path(__file__).resolve()),*sys.argv[1:],"--session-root",str(root)],env=env,check=True,timeout=600)
+        subprocess.run(["dbus-run-session","--",sys.executable,str(Path(__file__).resolve()),*sys.argv[1:],"--session-root",str(root)],env=env,check=True,timeout=1000 if args.devices_only else 600)
     assert not root.exists()
     print("MOBILE_SCRATCH: PASS (all owned device/keyring/TLS data reclaimed; caches retained)",flush=True)
 

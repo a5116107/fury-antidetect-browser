@@ -504,6 +504,6 @@ async fn failed_tab_cleanup_requires_browser_close_but_does_not_lock_history_for
     store.close_for_tests().await;
     drop(store);
     let path = directory.to_owned();
-    drop(directory);
+    directory.close().await;
     assert!(!path.exists());
 }
