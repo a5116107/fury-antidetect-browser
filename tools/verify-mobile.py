@@ -127,7 +127,11 @@ showDeviceFrame=no
             command("shell","am","start","-n","org.furybrowser.manager/.MainActivity")
             def tree():
                 command("shell","uiautomator","dump","/data/local/tmp/fury-ui.xml",timeout=15)
-                return ET.fromstring(command("shell","cat","/data/local/tmp/fury-ui.xml"))
+                # A fresh Activity may not be idle yet; uiautomator can exit0
+                # without publishing a hierarchy. Keep the bounded readiness
+                # check pending rather than failing before the form exists.
+                content=command("shell","cat","/data/local/tmp/fury-ui.xml",check=False)
+                return ET.fromstring(content) if content.strip() else ET.Element("hierarchy")
             wait(lambda:any(n.attrib.get("text")=="验证并连接" for n in tree().iter("node")),"Actual native manager form",30)
             # Capture only after leaving the credential form (FLAG_SECURE).
             print(f"AOSP_NATIVE_BOOT: PASS (Android {version}, KVM, no GMS/Play, APK installed, actual native pairing form)",flush=True)

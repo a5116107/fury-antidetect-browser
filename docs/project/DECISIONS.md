@@ -1291,3 +1291,57 @@ Remove-Item cleanup of the exited owned root below was rejected before execution
 by automatic host review (`blocked by policy`), so preserve it without another
 tool/retry: `C:/Users/Administrator/AppData/Local/Temp/fury-health-work-01a22b1c-4747-7191-a4bf-90cc671577bc`
 (one fixture.db139264B). New native fixtures still require own producer teardown.
+
+
+## 2026-11-30 — Android TCP/DNS data-plane evidence and fixture half-close
+
+The new adapter reuses Relay::dial and the already vendored smoltcp; common
+in-memory wire was extracted in place from wg_stack, removing its unused
+Pump.out field. Guest TCP never selects Direct; explicit encrypted DNS shares
+the same front→exit route. Frame/flow/DNS buffers, partial-frame reads, handshake,
+idle and upstream writes are bounded. UDP/IPv6/private targets are blocked.
+
+Actual AOSP exec34889 exited0: real TCP body and same-chain DoH response, both
+hops independently observed, mismatched DNS response ID rejected and front
+outage failed closed, with all guest/ADB/namespace/socket/temp data reclaimed.
+The first integration reached the actual origin but discarded its reply: the
+Python proxy fixture returned when either side half-closed instead of finishing
+the reverse receive stream. Its single shared implementation now tracks both
+receive halves; a concrete half-close HTTP regression passes. Synthetic real
+smoltcp guest transfer covers384KiB upload/response after FIN and proxy rejection,
+plus absent DNS(no proxy dial), partial-frame timeout and malformed frame cleanup.
+
+Additional production DHCP qualification remains separate from static-route
+transport evidence: the first automatic lease attempt emitted zero Ethernet
+frames while the owned guest interface was down. Bringing only that interface
+up (not configuring a static IP) is the next discriminating observation. No
+static-route transport PASS closes Android netd/network readiness acceptance.
+
+
+Actual automatic networking narrowed the image boundary: AOSP35 default phone
+has no Android Ethernet service (`Can't find service: ethernet`); link-up emits
+IPv6 but no DHCP. WSL supports namespace-local TAP/AF_PACKET without host root.
+Keeping VirtioWifi, disabling only WiFiPacketStream, and `-wifi-tap furywifi`
+inside the same no-route private namespace gives Android its native Wi-Fi/DHCP
+and DNS resolver. exec59801 exit0:4DHCP replies, system domain→explicit HTTPS DNS
+→guest TCP through the same authenticated chain, invalid DNS ID rejected,
+front outage blocked, UDP/IPv6/private no bypass. No static ADB network setup.
+The phone now emits normal connectivity DNS queries too; the owned DNS fixture
+answers those independently rather than asserting every packet is the manual
+query. Actual namespace/TAP/guest/ADB/relay processes and writable data reclaimed.
+
+A later all-Agent run ended449pass/1failed/2ignored: the existing health-recovery
+case retained139264B fixture.db despite close_for_tests; focused11health cases
+pass. Source review confirms sqlx's graceful connection shutdown drops its
+connection before acknowledgement, so a blanket SQLite-worker explanation is
+not established. TempDir failure diagnostics now preserve full OS error and raw
+code; keep the cause unconfirmed until that evidence exists. The retained root
+`C:/Users/Administrator/AppData/Local/Temp/fury-health-recovery-01a22b67-af93-7f70-8677-9b5d8b4150af`
+is named here; the previously host-rejected work root is not retried.
+
+
+After final focused/full reruns (11healthPASS,450AgentPASS/2ignored), native
+Remove-Item of the newly owned health-recovery root above was also rejected by
+automatic host review before execution with `blocked by policy`. Keep that exact
+139264B root protected too; no alternate deletion tool or retry. This is a
+cleanup wait, not proof the intermittent producer error is fixed.

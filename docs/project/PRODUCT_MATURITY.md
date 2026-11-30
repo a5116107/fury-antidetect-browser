@@ -1454,3 +1454,38 @@ AOSP35r2 与可用资源；用户检查后显式保存，保存重新核查。�
 继续使用既有 dist-win／dist/linux，不生成另一份任务台账。此切片交付不关闭
 PM12.3b：实际代理／DNS链路、设备创建启停／画面输入／APK、独占池租约、双
 设备持久化、断线重连和崩溃恢复仍是原验收；物理手机与其他原PM等待不变。
+
+
+### 32.5 PM12.3b 设备数据面实施契约
+
+宿主数据面复用现有 `Relay::dial`，只接受 HTTP／HTTPS／SOCKS5 出口以及同一
+前置组合，不接受 Direct。设备 Ethernet 流量由进程内已有 smoltcp 承接；不
+更改系统路由或全局代理。连接数、帧长、缓冲、握手、空闲与DNS并发均设上限；
+单连接背压不阻塞其他设备流。未知IPv6／UDP／QUIC先阻断，显式DNS请求独立
+记录，不声称完整UDP可用。目的地本机／私网／组播不进入宿主直连。
+
+DNS服务只接收用户明确配置的HTTPS DNS-message端点，沿同一代理链传送原始
+DNS报文，校验响应标识与边界；没有设置时阻断，不使用宿主解析器或隐含默认
+DNS服务。CLI仅作为节点内部数据面入口：配置由stdin传入，不把凭据放argv／
+日志；只继承父进程已连接socket，不暴露任意命令或公网listener。数据面退出
+关闭所有连接并回收任务。实际Emulator与两跳／DNS本地服务先验，之后接通
+持久设备监督、资源池和普通界面；本切片不替代完整设备产品验收。
+
+
+数据面真实网络增量验收：AOSP 手机镜像没有 Ethernet 系统服务，静态路由的
+TCP验证不能代替正常App联网。命名空间内的 TAP＋VirtioWifi 路线保留 Android
+原生Wi-Fi，真实DHCP Offer/ACK设置唯一设备地址、网关和DNS。exec59801 exit0：
+4次DHCP回复，Android系统解析域名和原始DNS请求经明确配置的HTTPS服务、
+同一认证前置→出口；真实HTTP响应返回，错误DNS标识拒绝，前置断开不直连，
+额外UDP／IPv6／私网阻断。结束后命名空间／TAP／设备／ADB／连接和暂存回收。
+8项网络回归覆盖384KiB双向背压／半关闭／代理拒绝／无DNS不拨号／残缺帧超时／
+DHCP标识及分配边界；WireGuard共用wire回归6项。完整设备监督与交互仍开放。
+
+
+最终Linux数据面安装：既有deb重新打包／dpkg安装exit0，Agent与相邻staged sidecar
+由同一个原生构建产生；安装Agent／桌面分别与release字节相同。exec70933使用
+`/usr/lib/fury/fury-agent`和已交付APK、固定AOSP/KVM再验，4次DHCP回复、系统DNS、
+两跳TCP／DNS、坏响应与前置故障、UDP／IPv6／私网阻断、退出清理全部PASS。
+最终Agent450pass／2既有ignored，网络8／WireGuard6／定点体检11pass，Python工具
+20pass；之前体检夹具回收失败及宿主拒删仍保留，不称根因已修复。CLI和验证
+桥接不是完整设备工作台：生产设备监督／画面输入／APK／租约／持久化恢复仍开放。

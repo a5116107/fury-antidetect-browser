@@ -63,9 +63,9 @@ impl Drop for TempDir {
                 }
                 Err(e) => {
                     eprintln!(
-                        "Task-owned scratch retained after bounded cleanup: {} ({})",
+                        "Task-owned scratch retained after bounded cleanup: {} ({}; OS code {:?}; {})",
                         self.path.display(),
-                        e.kind()
+                        e.kind(), e.raw_os_error(), e
                     );
                     return;
                 }

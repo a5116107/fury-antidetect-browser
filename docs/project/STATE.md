@@ -1,29 +1,30 @@
 # Project state
 
 <!-- resume:start -->
-Goal active original14=10verified/4partial. main,one worktree; local commit only,
-no upstream push. Prior mobile81f49ad/Firefoxbc6904a preserved; APK unchanged.
-PM12.3b NODE PREPARATION VERIFIED/INSTALLED Windows+Linux (§32.4). Node selection,
-KVM/namespace/all434 pinned files/resources, check/save/reopen/restart/invalid,
-concurrent lease,2themes/2sizes,native controls and fixture cleanupPASS.
-Installed Windows exec89308/Linux exec59577 exit0. Agent442pass/2ignored,
-desktop52pass; gateway/SDK/Java/network19pass;TS/VitePASS. Health test initial
-cleanup failure retained; focused and full rerunsPASS. No warnings hidden.
-NSIS/install exit0,Agent SHA256=1ec129255ca4599cc374249c06b08f8c373287259c74e9e0d35115e72de9eeac;
-desktop3expected bundle bytes only. Original2profiles/11table hashes unchanged.
-Linux deb installed; two binaries byte-identical. Original Windows app reopened.
-Network qualification exec10405 exit0: working TCP/DNS control; ARP answered;
-actual TCP/DNS/IPv6 dropped/no bypass. Devices/ADB/socket/temp roots reclaimed.
-Socket-only bypass from extra Wi-Fi NAT disproved; use private user/net namespace
-+inherited Ethernet FD +disabled Wi-Fi; no production guest launch path yet.
-Next PM12.3b: production TCP/DNS relay through existing two-hop, then persistent
-provider/device state+create/start/stop/view/input/APK, exclusive pool leases,
-two-device isolation/persistence/reconnect/crash recovery + native UI acceptance.
-Pending async DNS/UDP rule: TCP chained, explicitly configured encrypted DNS,
-unsupported UDP blocked. No provider API calls or expiry inference.
-Other waits: PM03 live suppliers/operator,PM12 phone,PM13 SSO/IdP,PM14 signer/
-physical/RTO. Historical deletion rejects +health-work-01a22b1c-4747-7191-a4bf-
-90cc671577bc(139264B) remain protected; no alternate retry.
+Goal active original14=10verified/4partial. main,one worktree;local commit only,
+no upstream push. Node150d097 installed Windows/Linux (§32.4),original2profiles/
+11table hashes retained,native flows/cleanupPASS. Installed UI remains verified.
+PM12.3b TCP/DNS verified source/installed Linux CLI: sole Relay::dial,explicit DoH,shared wire
+(old wg wire/Pump.out deleted),one frame-policy,bounded flow/queue/read/DNS.
+DHCP8focused/WireGuard6PASS; latest fullAgent450pass/2ignored (25931),mobile20PASS.
+Installed Linux AOSP Wi-Fi TAP/DHCP70933 exit0:4DHCP replies,system/raw DNS→auth
+front/exit,TCP response,bad DNS ID rejected,front outage blocks,UDP/IPv6/private
+no bypass. Namespace/TAP/ADB/guest/scratch reclaimed. No static network setup.
+AOSP phone has no Ethernet service; use namespace-local VirtioWifi TAP.
+Final Agent/sidecar/build38312 exit0,deb installed exit0; byte identityPASS.
+Windows normal app unchanged; node150d097 installed UI proof remains valid.
+Retained node rollback dist/linux/previous/fury-0.7.3-pre-device-network-linux-x64.deb.
+Full suite earlier health fixture cleanup failures preserved (last449/1failed/2ignored).
+Focused11healthPASS; diagnostics now include raw OS code,not claiming root fixed.
+Health-recovery-01a22b67-af93-7f70-8677-9b5d8b4150af139264B native delete also
+host-rejected before execution; retained without alternate retry;
+prior host-rejected roots+health-work-01a22b1c-4747-7191-a4bf-90cc671577bc protected.
+Next persistent device worker/control with namespace-local Wi-Fi TAP,then
+create/start/stop/view/input/APK/pool leases/two-device isolation/persistence/
+reconnect/crash recovery/native UI. PM12 stayspartial. Explicit encrypted DNS
+only; unanswered product rule does not enable implicit services or UDP.
+Other waits: PM03 suppliers/operator,PM12 phone,PM13 SSO/IdP,PM14 signer/physical/
+RTO. No provider calls. No alternate deletion retry. Source/tests owned cleanup.
 <!-- resume:end -->
 
 ## Acceptance

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Deterministic TLS ingress, SDK transaction and native Java boundary regressions."""
 import contextlib
+import base64
 import collections
 import datetime
 import hashlib
@@ -288,6 +289,23 @@ class AndroidNetworkTests(unittest.TestCase):
             with self.network["EthernetSink"](5300) as sink:
                 raise RuntimeError("owned failure")
         self.assertFalse(sink.thread.is_alive())
+
+    def test_proxy_fixture_keeps_reply_alive_after_client_half_close(self):
+        helpers=self.network["driver"]["helpers"]
+        with serving(http.server.ThreadingHTTPServer(("127.0.0.1",0),self.network["Origin"])) as origin:
+            origin.hits=0
+            with helpers["serve"](helpers["proxy"]("fixture-user","fixture-pass",{"203.0.113.81:80":origin.server_address})) as proxy:
+                with socket.create_connection(proxy.server_address,timeout=3) as connection:
+                    token=base64.b64encode(b"fixture-user:fixture-pass").decode()
+                    connection.sendall(f"CONNECT 203.0.113.81:80 HTTP/1.1\r\nProxy-Authorization: Basic {token}\r\n\r\n".encode())
+                    header=b""
+                    while not header.endswith(b"\r\n\r\n"):header+=connection.recv(1)
+                    self.assertIn(b"200",header)
+                    connection.sendall(b"GET /probe HTTP/1.0\r\n\r\n");connection.shutdown(socket.SHUT_WR)
+                    data=b""
+                    while chunk:=connection.recv(65536):data+=chunk
+                    self.assertIn(self.network["MARKER"],data)
+                    self.assertEqual(origin.hits,1)
 
 
 class JavaPolicyTests(unittest.TestCase):

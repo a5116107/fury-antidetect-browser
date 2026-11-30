@@ -20,6 +20,9 @@ mod cookies;
 mod diagnose;
 mod dock;
 mod device_host;
+#[cfg(any(target_os="linux",test))]
+mod device_network;
+mod packet_wire;
 mod core_download;
 mod cores;
 mod front_proxy;
@@ -71,6 +74,10 @@ use relay::{Relay, Upstream};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os="linux")]
+    if args.first().is_some_and(|s|s=="android-network") {
+        return device_network::cli(args.get(1).ok_or_else(||anyhow::anyhow!("deviceNetwork.fdInvalid"))?.parse()?).await;
+    }
     if args.first().is_some_and(|s|s=="android-host-probe") {
         let report=device_host::native_probe(args.get(1).map(String::as_str).unwrap_or("")).await?;
         println!("{}",serde_json::to_string(&report)?);

@@ -123,8 +123,9 @@ def proxy(user, password, routes):
                     client.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                     client.settimeout(None)
                     remote.settimeout(None)
-                    while True:
-                        readable, _, _ = select.select([client, remote], [], [], 15)
+                    receiving = [client, remote]
+                    while receiving:
+                        readable, _, _ = select.select(receiving, [], [], 15)
                         if not readable:
                             return
                         for source in readable:
@@ -133,7 +134,8 @@ def proxy(user, password, routes):
                             if not data:
                                 with contextlib.suppress(OSError):
                                     other.shutdown(socket.SHUT_WR)
-                                return
+                                receiving.remove(source)
+                                continue
                             other.sendall(data)
             except (OSError, UnicodeError, ValueError):
                 return

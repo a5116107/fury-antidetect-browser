@@ -37,7 +37,8 @@ use std::net::{IpAddr, SocketAddr};
 
 use anyhow::{bail, Context, Result};
 use smoltcp::iface::{Config, Interface, SocketSet};
-use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
+use smoltcp::phy::Medium;
+use crate::packet_wire::Wire;
 use smoltcp::socket::tcp;
 use smoltcp::time::Instant;
 use smoltcp::wire::{IpAddress, IpCidr};
@@ -52,59 +53,6 @@ const MTU: usize = 1420;
 /// Buffers per connection. A browser opens many, so this is per-socket cost.
 const RX_BUF: usize = 64 * 1024;
 const TX_BUF: usize = 64 * 1024;
-
-/// The device smoltcp writes to: two queues, drained by the task that owns it.
-#[derive(Default)]
-struct Wire {
-    /// Packets that arrived from the peer, waiting to be given to smoltcp.
-    inbound: std::collections::VecDeque<Vec<u8>>,
-    /// Packets smoltcp produced, waiting to go into the tunnel.
-    outbound: std::collections::VecDeque<Vec<u8>>,
-}
-
-impl Device for Wire {
-    type RxToken<'a> = RxTok;
-    type TxToken<'a> = TxTok<'a>;
-
-    fn receive(&mut self, _now: Instant) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
-        let packet = self.inbound.pop_front()?;
-        // Both tokens borrow the device in smoltcp's model; the rx one owns its
-        // bytes so the outbound queue stays mutably borrowed by the tx token.
-        Some((RxTok(packet), TxTok(&mut self.outbound)))
-    }
-
-    fn transmit(&mut self, _now: Instant) -> Option<Self::TxToken<'_>> {
-        Some(TxTok(&mut self.outbound))
-    }
-
-    fn capabilities(&self) -> DeviceCapabilities {
-        let mut caps = DeviceCapabilities::default();
-        // IP rather than Ethernet: there are no frames in a tunnel and no ARP.
-        // Choosing Ethernet here would have smoltcp emit frames the peer does
-        // not expect, and the symptom is a tunnel that establishes and carries
-        // nothing.
-        caps.medium = Medium::Ip;
-        caps.max_transmission_unit = MTU;
-        caps
-    }
-}
-
-struct RxTok(Vec<u8>);
-impl RxToken for RxTok {
-    fn consume<R, F: FnOnce(&[u8]) -> R>(self, f: F) -> R {
-        f(&self.0)
-    }
-}
-
-struct TxTok<'a>(&'a mut std::collections::VecDeque<Vec<u8>>);
-impl TxToken for TxTok<'_> {
-    fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, len: usize, f: F) -> R {
-        let mut buf = vec![0u8; len];
-        let out = f(&mut buf);
-        self.0.push_back(buf);
-        out
-    }
-}
 
 /// A name to resolve, inside the tunnel.
 struct Resolve {
@@ -321,7 +269,7 @@ async fn run(
     mut dials: tokio::sync::mpsc::Receiver<Dial>,
     mut resolves: tokio::sync::mpsc::Receiver<Resolve>,
 ) {
-    let mut wire = Wire::default();
+    let mut wire = Wire::new(Medium::Ip, MTU);
     let mut iface = Interface::new(
         Config::new(smoltcp::wire::HardwareAddress::Ip),
         &mut wire,
@@ -376,7 +324,7 @@ async fn run(
                 let endpoint = (IpAddress::from(dial.to.ip()), dial.to.port());
                 match s.connect(iface.context(), endpoint, port) {
                     Ok(()) => {
-                        pumps.insert(handle, Pump { stream: dial.stream, ready: Some(dial.ready), out: Vec::new() });
+                        pumps.insert(handle, Pump { stream: dial.stream, ready: Some(dial.ready) });
                     }
                     Err(e) => {
                         let _ = dial.ready.send(Err(anyhow::anyhow!("{e:?}")));
@@ -526,8 +474,6 @@ async fn run(
 struct Pump {
     stream: DuplexStream,
     ready: Option<tokio::sync::oneshot::Sender<Result<()>>>,
-    #[allow(dead_code)]
-    out: Vec<u8>,
 }
 
 /// `10.2.0.2/32` into an address and a prefix.
@@ -547,6 +493,7 @@ fn parse_cidr(s: &str) -> Result<(IpAddr, u8)> {
 
 #[cfg(test)]
 mod tests {
+    use smoltcp::phy::{Device,RxToken,TxToken};
     use super::*;
 
     #[test]
@@ -598,7 +545,7 @@ mod tests {
     /// and carries nothing, so the choice is asserted rather than assumed.
     #[test]
     fn the_device_speaks_ip_rather_than_ethernet() {
-        let caps = Wire::default().capabilities();
+        let caps = Wire::new(Medium::Ip, MTU).capabilities();
         assert_eq!(caps.medium, Medium::Ip, "a tunnel has no frames and no ARP");
         assert_eq!(caps.max_transmission_unit, 1420);
     }
@@ -607,7 +554,7 @@ mod tests {
     /// the smallest claim the stack rests on.
     #[test]
     fn the_wire_carries_packets_in_order() {
-        let mut wire = Wire::default();
+        let mut wire = Wire::new(Medium::Ip, MTU);
         wire.inbound.push_back(vec![1, 2, 3]);
         wire.inbound.push_back(vec![4, 5]);
 

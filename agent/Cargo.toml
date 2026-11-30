@@ -86,10 +86,13 @@ boringtun = { version = "0.7", default-features = false }
 smoltcp = { version = "0.12", default-features = false, features = [
     "std",
     "medium-ip",
+    "medium-ethernet",
     "proto-ipv4",
     "proto-ipv6",
     "socket-tcp",
     "socket-dns",
+    "socket-udp",
+    "proto-dhcpv4",
 ] }
 base64 = "0.22"
 # Issue #4: the checker field also takes a local MMDB path, consulted for
