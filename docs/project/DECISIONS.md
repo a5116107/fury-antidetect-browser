@@ -1613,3 +1613,24 @@ New OIDC-owned scratch/containers/processes were reclaimed after both failed and
 successful acceptance. Prior host-rejected cleanup paths stay untouched. Vite's
 old unreferenced source outputs in that retained root remain historical scratch,
 not a duplicate runtime implementation; no second cleanup path or archive used.
+
+
+## 2026-12-01 — Reject sticky identity-row overlap in native SSO acceptance
+
+Post-commit screenshot review disproved the first width-only layout check:
+shared sticky grid headers overlap the admitted member row by32.4167px when
+scrolled inside the SSO palette. Reopen the original PM13 visual acceptance;
+never close a parent on the narrower passing assertion. The scoped SSO dialog
+now uses normal document flow/static wrapping headers; other sticky grids stay.
+The actual old installed binary fails the geometry regression, the rebuilt and
+installed binary passes all four theme/width cases plus the complete IdP flow.
+Missing header/member row is a failing observation, not overlap0. Focused actual
+assertion-function controls cover overlap, normal flow and both missing nodes.
+
+Final installed Windows6783496c/f617d95d and Linux05a300a6/5075d9bb match builds;
+current frontendCapHVoMW/DuH21KPI. Actual user Windows reopen preserves original
+2profiles/11table hashes/settings/integrity; native Linux installed-path reopen
+and teardown pass. Rust/SQL/encrypted-data logic is unchanged from3bcf6eb, so its
+66+52 and old-team/rollback evidence is reused rather than invented as rerun.
+Prior DsSsWhR3(2760430B)/C5NW_qUH(99480B) outputs in the host-rejected assets root
+are now unreferenced retained scratch; no alternate deletion or move attempted.

@@ -2,26 +2,27 @@
 
 <!-- resume:start -->
 Goal14=11verified/3partial;main/oneworktree/localcommitonly.
-PM13 verified J7: realKeycloak26.8.2 HTTPS/rotation; native2clients owner/bind,
-locked identity→wrongpassword→localunlock; invitedmember waiting/code→explicit
-keyhandoff→unlock/no project/admin grant; unbind401/passwordclient retained.
-RealNOSUPERUSERPG66PASS inclTOTP/exactorgRLS/pinnedexpiry/oldlogin+recovery.
-Oldteam native2client Cookie/lock/revoke/keyrotation restored PASS; Tauri52PASS.
-TS/Vite DsSsWhR3/C5NW_qUH PASS; WinNSIS install/rollback/reinstall exit0,
-actual priorDtxgSu9R/currentDsSsWhR3 open; original2profiles/11tablehashes/settings
-and SQLite integrity unchanged. Installed agentf617d95d/desktop2249de1f PASS.
-Linux release/deb/native dark/light900/1280/keys/0.7.2↔0.7.3 encrypted rollback
-PASS; dpkg installed desktop350b965e/agent5075d9bb equal verified binaries.
-Proof: PRODUCT_MATURITY§33.2 and dist-win/oidc-*.log/json/native-settings*.png.
-Current normalWindowsPID249324 no debugport. OIDC-owned scratch/containers0;
-no live server build/test handle remains. Historical rejected cleanup untouched.
-OIDCmigration0023 ONLY disposablePG; no externalteamDB migration/upstream push.
-Original13 criteria now closed, not the original14 goal. PM03 real supplier,
-PM12 physicalphone, PM14 signer/channel+physicalRTO remain partial; owners below.
-Next: collect those new observations via existing product, no unchanged repeats.
-No automatic supplierAPI calls, no expiry inference, no scheduled backup.
-Audit notgreen: preexistingRSA0071(privateops absent in OIDC)/GTKglib/yanked;
-new directOIDC/oauth2 OSV no records is not a full-audit claim. See§33.1.
+PM13 J7 verified: actualKeycloak26.8.2 HTTPS/rotation, native2clients explicit
+binding/cancel/error/locked→badpassword→localunlock; pendingmember publiccode→
+ordinary keyhandoff→unlock/no project/admin grant; unbind401/password retained.
+NOSUPERUSERPG66PASS TOTP/exactorgRLS/pinnedexpiry/oldpassword+recovery; Tauri52PASS;
+oldteam two-way Cookie/lock/revoke/keyrotation/restoration PASS. Plan§33.2–33.3.
+Visual review reopened originalPM13: actual old native RED32.4167px header/row
+intersection. Scoped normalflow/staticheaders fixed; rebuilt installed native
+all4theme/width geometry and fullSSO PASS; missing-node assertion controls PASS.
+Final TS/Vite CapHVoMW/DuH21KPI; WinNSIS install0/usernative reload/data PASS.
+Windows desktop6783496c/agentf617d95d; Linux desktop05a300a6/agent5075d9bb match
+builds. FinalLinux dpkg+installedpath native2reopen/themes/keys/proxy/cleanup PASS.
+Original2profiles/11tablehashes/settings+integrity unchanged, browsersrunning0.
+NormalWindowsPID142040 no debugport. OIDC scratch/containers0; historical
+host-rejected cleanup untouched. Proof dist-win/oidc-*.log/json/native*.png.
+No externalteamDB migration (0023 disposablePG only), upstream push, supplierAPI
+call, physicalphone install or signing credential creation. Manual backups only.
+Original14goal remains open: PM03 supplier real IP/quota/response/timing;
+PM12 physicalhandset; PM14 owned signer/channel+secondphysicalmachine/RTO.
+Next collect changed observations via existing product; owners/release below.
+Fullaudit notgreen: preexistingRSA0071(privateops absent in OIDC)/GTKglib/yanked;
+directOIDC/oauth2 OSV no records is not fullaudit proof; see§33.1.
 <!-- resume:end -->
 
 ## Acceptance
@@ -56,9 +57,9 @@ new directOIDC/oauth2 OSV no records is not a full-audit claim. See§33.1.
   .3 AOSP/KVM workspace/two-device persistence/network/pool/isolation/recovery,
   Unicode/native/device tasks and minimal phone control verified/installed.
   §§32.2–32.14. Screen/input/APK/delete remain desktop-only as confirmed.
-- PM13 verified original J7: previous actual team handoff plus OIDC/Keycloak,
-  explicit existing-member binding, project rights/2FA/session revoke/exactorg
-  and encrypted-key boundaries; real native/IdP/runtime/install/rollback. §33.2.
+- PM13 verified original J7: real team handoff plus OIDC/Keycloak; scrolled
+  identity-table visual regression fixed and installed. Explicit member binding, project rights/2FA/session revoke/exactorg
+  and encrypted-key boundaries; real native/IdP/runtime/install/rollback. §§33.2–33.3.
 - PM14 partial: manual full-data backup/independent key recovery Windows/Linux
   and private-X11 native flows verified(§28), project restore fixed(§27).
   Startup contention8-way cold/32-way native +11tablehashes verified(§29).

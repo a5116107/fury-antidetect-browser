@@ -820,6 +820,7 @@ input::placeholder {
 }
 
 .ssoSettingsDialog {
+  display: block;
   max-width: 660px;
   max-height: 90vh;
   overflow-y: auto;
@@ -835,6 +836,12 @@ input::placeholder {
 }
 .ssoSettingsDialog .field > label { width: auto; }
 .ssoSettingsDialog .field > input { width: 100%; min-width: 0; }
+.ssoSettingsDialog .grid th {
+  position: static;
+  white-space: normal;
+  text-transform: none;
+  letter-spacing: normal;
+}
 .ssoSettingsDialog .ssoToggle {
   display: flex;
   align-items: center;

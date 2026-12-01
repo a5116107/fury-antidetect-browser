@@ -61,6 +61,18 @@ try{
       assert.equal(await dialog.evaluate(el=>el.scrollWidth>el.clientWidth+2),false,'No modal horizontal overflow');
       await dialog.getByRole('textbox',{name:'工作区代码',exact:true}).focus();await a.keyboard.press('Shift+Tab');
       assert.equal(await dialog.evaluate(el=>el.contains(document.activeElement)),true,'Keyboard focus stays inside modal');
+      const overlap=await dialog.evaluate(el=>{
+        const header=el.querySelector('.grid th')?.getBoundingClientRect();
+        const row=el.querySelector('.grid tbody tr')?.getBoundingClientRect();
+        const modal=el.getBoundingClientRect();
+        if(!header||!row)throw new Error('Identity table header and member row must both exist');
+        return Math.min(header.bottom,row.bottom,modal.bottom)-Math.max(header.top,row.top,modal.top);
+      });
+      assert.ok(overlap<=1,'Scrolling never overlays the identity table header on a member row: '+overlap);
+      if(size.width===900)await a.screenshot({path:join(evidence,`native-settings-${theme==='深色'?'dark':'light'}-900-scrolled.png`)});
+      // Reset only the viewport for the overview capture; keep all actual
+      // provider/binding state from the ordinary controls above unchanged.
+      await dialog.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));
       await a.screenshot({path:join(evidence,`native-settings-${theme==='深色'?'dark':'light'}-${size.width}.png`)});
     }
     await dialog.getByRole('button',{name:'完成',exact:true}).click();
