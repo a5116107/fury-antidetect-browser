@@ -1,3 +1,4 @@
+import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
@@ -20,6 +21,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const pt: Record<Key, string> = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -51,7 +53,6 @@ export const pt: Record<Key, string> = {
   "app.browserDev": "dev no navegador",
   "app.dismiss": "Dispensar",
   "app.openProxySettings": "Abrir configurações de proxy",
-  "app.agentDown": "O agente local não está em execução, por isso nada pode ser iniciado. Normalmente ele inicia sozinho. Se o problema persistir, execute fury-agent serve.",
   "pd.tabLogins": "Logins",
   "pd.loginsAfterSave": "Salve o perfil primeiro: o login é armazenado nele, e o perfil não tem identidade até ser salvo.",
   "cred.unreadable": "Protegido com outra chave da organização",
@@ -476,7 +477,6 @@ export const pt: Record<Key, string> = {
   "auth.unlock": "Desbloquear",
   "auth.unlockWhy": "Sua sessão ainda é válida, mas este computador não tem a chave que abre os dados da equipe. Ou você pediu para não mantê-la ao reabrir o aplicativo, ou ninguém a entregou a você ainda; nesse caso, uma senha não ajuda e um proprietário precisa concedê-la.",
   "err.notSignedIn": "Você não entrou na sua conta.",
-  "err.agentDown": "O agente local não está em execução, por isso este computador não consegue listar personas nem abrir um perfil. Ele inicia automaticamente; se o problema persistir, feche e abra o Fury de novo.",
   "err.cdpDenied": "a equipe fechou a automação pela porta de depuração para este perfil, e o aquecimento depende dela.",
   "err.proxyBothHalves": "Digite tanto o login quanto a senha: eles são salvos juntos, e esta conta não tem permissão para ler os valores salvos, então não dá para manter o campo deixado em branco.",
   "err.noProxy": "Este perfil não tem proxy, então sairia pelo endereço deste computador. Defina um ou marque \"Permitir que este perfil abra sem proxy\" na aba Proxy das configurações dele (o lápis).",

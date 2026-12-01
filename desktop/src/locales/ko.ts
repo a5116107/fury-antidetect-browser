@@ -1,3 +1,4 @@
+import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
@@ -20,6 +21,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const ko: Record<Key, string> = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -51,7 +53,6 @@ export const ko: Record<Key, string> = {
   "app.browserDev": "브라우저 개발",
   "app.dismiss": "닫기",
   "app.openProxySettings": "프록시 설정 열기",
-  "app.agentDown": "로컬 에이전트가 실행 중이 아니어서 아무것도 실행할 수 없습니다. 보통 자동으로 시작됩니다. 계속 이런 상태라면 fury-agent serve를 실행하세요.",
   "pd.tabLogins": "로그인 정보",
   "pd.loginsAfterSave": "먼저 프로필을 저장하세요. 로그인 정보는 프로필에 연결되어 저장되는데, 저장하기 전에는 프로필에 식별 정보가 없습니다.",
   "cred.unreadable": "다른 조직 키로 봉인되어 있습니다",
@@ -476,7 +477,6 @@ export const ko: Record<Key, string> = {
   "auth.unlock": "잠금 해제",
   "auth.unlockWhy": "세션은 아직 유효하지만 이 컴퓨터에는 팀 데이터를 여는 키가 없습니다. 실행 사이에 키를 보관하지 않도록 설정했거나, 아직 아무도 키를 전달하지 않은 경우입니다. 후자라면 비밀번호로는 해결되지 않으며 소유자가 권한을 부여해야 합니다.",
   "err.notSignedIn": "로그인되어 있지 않습니다.",
-  "err.agentDown": "로컬 에이전트가 실행 중이 아니어서 이 컴퓨터에서 페르소나 목록을 가져오거나 프로필을 열 수 없습니다. 에이전트는 자동으로 시작됩니다. 계속 이런 상태라면 Fury를 종료한 뒤 다시 여세요.",
   "err.cdpDenied": "팀에서 이 프로필의 디버깅 포트를 통한 자동화를 차단했는데, 워밍업은 그 포트로 작동합니다.",
   "err.proxyBothHalves": "로그인과 비밀번호를 모두 입력하세요. 둘은 함께 저장되며, 이 계정은 저장된 값을 읽을 수 없으므로 비워 둔 쪽을 유지할 수 없습니다.",
   "err.noProxy": "이 프로필에는 프록시가 없어서 이 컴퓨터 자체의 주소로 접속하게 됩니다. 프록시를 지정하거나, 프로필 설정(연필 아이콘)의 프록시 탭에서 \"이 프로필을 프록시 없이 열도록 허용\"을 체크하세요.",

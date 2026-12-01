@@ -1,28 +1,28 @@
 # Project state
 
 <!-- resume:start -->
-Goal14=11verified/3partial;main/oneworktree/localcommitonly;SQLitecommitd48be29.
-PM14§35.1 SQLite/SQLx verified;§36.1 ownedchannelguard verified/installed.
-SQLx0.9.1/SQLite3.54.1/Tokio1.53.3/rustix1.1.6;old3.46floorREDretained.
-WinAgent468/Linux476(+2ignored each),shared143;finalDesktopWin57/Linux56;
-realNOSUPERUSERPG68; actualold/new/old/newDB/session/key preservationPASS.
-§35 installedOSvault/Cookie/manualbackup/restore/SSO/Keycloak/AOSP evidence reused.
-§36 originalimplicitownerRED→10config/actualCLI-signaturecasesPASS. Unconfigured
-makes no request/install; no unsigned fallback/runtime override/startup hook.
-FinalWin810e94b2/b467e023 installed; original2profiles/11tablecontents/settings/
-integrity same; normalPID102904/no debugport; UI DvwErqoc/DdugRU5d.
-FinalLinux348f3dd7/9a9f6aa4=release/configuredsidecar/install; documented
-node sidecar(--locked)→desktop fixed skipped-prebuild stale5075 overwrite.
-Finalpackage57b3c670/dpkg0/installedGTK+proxy+reopen2+cleanupPASS;WinNSIS9a8ab440.
-Both native About/theming/sizes/keyboard/rejection/Agent-survivalPASS;REDretained.
-New signing/build/native scratch0; public1318Bfixture retained,privatekeysgone.
-Rollback-updates retains prior verifiedNSIS/deb; no upstream push/real supplier/
-externalDBmigration/auto backup. Audit2vulns+GTK warnings retained,notignored.
-Localdelivery verified; Git identity remains authoritative; next external observations:
-PM03supplier+CP4/realteam;PM12physicalphone;PM14owned signer/channel/platform
-update+physicalrestore/RTO+manualWSLginput(3prior automation paths failed).
-Historicalhost-rejected cleanup retained, incl new unreferencedBv6neEVy2757559B;
-no alternate delete/move. Preserve original14criteria;do not claim globaldone.
+Goal14=11verified/3partial;main/oneworktree/localcommitonly.
+User§37 automaticAgent recovery fixed/verified/installed; oldnativeRED retained.
+Only ordinary initialabsent connect restoresAgent before send; no sent-op replay;
+shutdown/versionnegotiation neverstart;originalCWD,busy/denied,cooldown retained.
+Sequential shell→list publishesrecovery,retainslastrows;singlebanner+no terminalcopy.
+FinalWin57/Linux56,typecheck/buildPASS. Windowsactualcold/no prestart+privatecrash
+withJSclockpaused→ordinaryproxyread+32concurrentPASS;exclusiveAgentlock→onebanner/
+retainedrow→automatichealPASS. Samefinalinstallednative/zeroerrors/cleanupPASS.
+LinuxactualinstalledSIGKILL2→normalnetworkcontrols/autorecovery/encrypteddata/
+themes/sizes/keyboard/reopen2/cleanup/proxyregressionsPASS. Snapshot §37.1.
+FinalWin358899a8/b467e023;normalPID275160/no debugport; no oldwarningsvisible.
+Useropenedthenclosedbrowser/editedproxies during delivery;no stop command sent.
+Manager-only replacement preserveslatest2profiles/11tablecontent/settings/integrity;
+unchangedAgent. FinalNSIS716a76cb delivered(notclaiminstalled);rollbackretained.
+FinalLinux5d69c4ab/9a9f6aa4=sidecar/build/install;deb62d3b710 dpkg0.
+UI_OxuG6MH/DdugRU5d. Newnative scratch+212Bgeometry reclaimed;REDshots retained.
+§35SQLx0.9/SQLite3.54.1/manualbackup/SSO/PG68/AOSP evidence remains valid.
+§36 ownedchannel guard unconfigured/no unsignedfallback preserved.
+No upstream push,real supplier,externalDBmigration,auto backup or olddelete retry.
+ExternalPM03supplier+CP4,PM12physicalphone,PM14signer/channel/platformupdate+
+physicalrestore/RTO/WSLg remain pending with owners below. Historicalassets
+retained incl Bv6neEVy2757559B;do not claim globaldone or all disk reclaimed.
 <!-- resume:end -->
 
 ## Acceptance
@@ -64,7 +64,8 @@ no alternate delete/move. Preserve original14criteria;do not claim globaldone.
   and private-X11 native flows verified(§28), project restore fixed(§27).
   Startup contention8-way cold/32-way native +11tablehashes verified(§29).
   Compatible13package patches(§34) and SQLite/SQLx upgrade(§35) verified/installed;
-  Custom-build channel protection verified/installed(§36); RSA/curve/GTK warnings retained.
+  Custom-build channel(§36) and automatic Agent recovery(§37) verified/installed;
+  RSA/curve/GTK warnings retained.
   WSLg input, signed feed/cert, physical-machine/OS-bound fields and RTO open.
   User chose manual backups only; no automatic schedule.
 

@@ -91,7 +91,7 @@ impl From<crate::agent::AgentError> for ApiErr {
         match e {
             crate::agent::AgentError::NotRunning => ApiErr::coded(
                 "err.agentDown",
-                "The local agent is not running. Nothing can be launched without it.",
+                "The local service is reconnecting automatically. Saved environments are kept.",
             ),
             // A refusal the agent gave a name to keeps it, so the window can
             // say it in the operator's language instead of passing on an
@@ -480,7 +480,7 @@ pub async fn shell_state(state: State<'_, AppState>) -> Result<Shell, ApiErr> {
     // Started on demand rather than announced as missing: telling someone to
     // open a terminal would make the desktop app useless to the people it is
     // for.
-    let agent_ready = crate::agent::ensure_running().await.is_ok();
+    let mut agent_ready = crate::agent::ensure_running().await.is_ok();
 
     // Asked once, here, rather than discovered on the first launch attempt.
     // A missing core is a five-minute fix and a confusing failure, and the
@@ -508,7 +508,7 @@ pub async fn shell_state(state: State<'_, AppState>) -> Result<Shell, ApiErr> {
             ),
             // The agent answered the socket and not this call. Not worth a
             // second warning bar — agent_ready is already false-ish territory.
-            Err(_) => (true, None),
+            Err(_) => { agent_ready = false; (true, None) },
         }
     } else {
         (true, None)
@@ -1593,10 +1593,11 @@ fn all_permissions() -> Vec<String> {
 /// could not be made at all -- "why is a local folder not being created" is
 /// exactly right, it was not, the + made a project on the server.
 pub async fn projects(state: State<'_, AppState>) -> R<Vec<UiProject>> {
-    let local: Vec<crate::agent::LocalProject> =
-        crate::agent::call("projects.list", serde_json::json!({}))
-            .await
-            .unwrap_or_default();
+    let local: Vec<crate::agent::LocalProject> = match crate::agent::call("projects.list", serde_json::json!({})).await {
+        Ok(rows) => rows,
+        Err(error) if mode_of(&state) == "local" => return Err(error.into()),
+        Err(_) => Vec::new(), // Team projects remain readable when local IPC is down.
+    };
     let mine: Vec<UiProject> = local
         .into_iter()
         .map(|p| UiProject {

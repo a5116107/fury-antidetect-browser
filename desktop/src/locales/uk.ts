@@ -1,3 +1,4 @@
+import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
@@ -20,6 +21,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const uk: Record<Key, string> = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -51,7 +53,6 @@ export const uk: Record<Key, string> = {
   "app.browserDev": "browser dev",
   "app.dismiss": "Закрити",
   "app.openProxySettings": "Відкрити налаштування проксі",
-  "app.agentDown": "Локальний агент не запущено, тому нічого не можна відкрити. Зазвичай він стартує сам. Якщо так і лишається, запустіть fury-agent serve.",
   "pd.tabLogins": "Логіни",
   "pd.loginsAfterSave": "Спершу збережіть профіль: логін зберігається саме в ньому, а до цього в профілю ще немає ідентичності.",
   "cred.unreadable": "Запечатано іншим ключем організації",
@@ -476,7 +477,6 @@ export const uk: Record<Key, string> = {
   "auth.unlock": "Розблокувати",
   "auth.unlockWhy": "Ваш сеанс ще чинний, але цей комп'ютер не має ключа, який відкриває дані команди. Або ви просили не зберігати його між запусками, або його вам ще ніхто не передав; у такому разі пароль не допоможе, і власник має його надати.",
   "err.notSignedIn": "Вхід не виконано.",
-  "err.agentDown": "Локальний агент не запущено, тому цей комп'ютер не може показати список персон чи відкрити профіль. Він стартує автоматично: якщо проблема не зникає, закрийте Fury і відкрийте знову.",
   "err.cdpDenied": "команда закрила автоматизацію через порт налагодження для цього профілю, а прогрів працює саме через нього.",
   "err.proxyBothHalves": "Введіть і логін, і пароль: вони зберігаються разом, а цей обліковий запис не може прочитати збережені, щоб залишити незмінною порожню половину.",
   "err.noProxy": "У цього профілю немає проксі, тож він виходив би з власної адреси цього комп'ютера. Додайте проксі або позначте «Дозволити цьому профілю відкриватися без проксі» на вкладці «Проксі» його налаштувань (олівець).",

@@ -1,3 +1,4 @@
+import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
@@ -20,6 +21,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const id: Record<Key, string> = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -51,7 +53,6 @@ export const id: Record<Key, string> = {
   "app.browserDev": "pengembangan browser",
   "app.dismiss": "Tutup",
   "app.openProxySettings": "Buka pengaturan proxy",
-  "app.agentDown": "Agen lokal tidak berjalan, jadi tidak ada yang bisa diluncurkan. Biasanya agen mulai sendiri — jika masalah ini berlanjut, jalankan fury-agent serve.",
   "pd.tabLogins": "Login",
   "pd.loginsAfterSave": "Simpan profil terlebih dahulu — login disimpan untuk sebuah profil, dan profil belum punya identitas sebelum itu.",
   "cred.unreadable": "Disegel dengan kunci organisasi yang berbeda",
@@ -476,7 +477,6 @@ export const id: Record<Key, string> = {
   "auth.unlock": "Buka kunci",
   "auth.unlockWhy": "Sesi Anda masih valid, tetapi komputer ini tidak memegang kunci yang membuka data tim. Entah Anda meminta untuk tidak menyimpannya antar peluncuran, atau belum ada yang memberikannya kepada Anda — dalam hal ini kata sandi tidak membantu dan pemilik harus memberikannya.",
   "err.notSignedIn": "Belum login.",
-  "err.agentDown": "Agen lokal tidak berjalan, sehingga komputer ini tidak dapat mendaftar persona atau membuka profil. Agen dimulai otomatis — jika masalah ini berlanjut, tutup dan buka kembali Fury.",
   "err.cdpDenied": "tim telah menutup otomatisasi lewat port debugging untuk profil ini, dan pemanasan bekerja melaluinya.",
   "err.proxyBothHalves": "Ketik login dan kata sandi sekaligus: keduanya disimpan bersama, dan akun ini tidak boleh membaca yang tersimpan untuk mempertahankan bagian yang dikosongkan.",
   "err.noProxy": "Profil ini tidak punya proxy, sehingga akan keluar dari alamat komputer ini sendiri. Berikan proxy, atau centang \"Izinkan profil ini terbuka tanpa proxy\" di tab Proxy pada pengaturannya (ikon pensil).",

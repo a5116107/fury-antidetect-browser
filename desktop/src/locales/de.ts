@@ -1,3 +1,4 @@
+import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
@@ -20,6 +21,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const de: Record<Key, string> = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -51,7 +53,6 @@ export const de: Record<Key, string> = {
   "app.browserDev": "Browser-Entwicklung",
   "app.dismiss": "Schließen",
   "app.openProxySettings": "Proxy-Einstellungen öffnen",
-  "app.agentDown": "Der lokale Agent läuft nicht, daher lässt sich nichts starten. Normalerweise startet er von selbst. Besteht das Problem weiter, führen Sie fury-agent serve aus.",
   "pd.tabLogins": "Zugangsdaten",
   "pd.loginsAfterSave": "Speichern Sie zuerst das Profil. Zugangsdaten werden einem Profil zugeordnet, und vorher hat es keine Identität.",
   "cred.unreadable": "Mit einem anderen Organisationsschlüssel versiegelt",
@@ -476,7 +477,6 @@ export const de: Record<Key, string> = {
   "auth.unlock": "Entsperren",
   "auth.unlockWhy": "Ihre Sitzung ist weiterhin gültig, aber dieser Rechner hält nicht den Schlüssel, der die Daten des Teams öffnet. Entweder haben Sie darum gebeten, ihn nicht zwischen Starts zu behalten, oder ihn hat Ihnen noch niemand übergeben. In dem Fall hilft ein Passwort nicht, und ein Inhaber muss ihn freigeben.",
   "err.notSignedIn": "Nicht angemeldet.",
-  "err.agentDown": "Der lokale Agent läuft nicht, daher kann dieser Rechner keine Geräte auflisten und kein Profil öffnen. Er startet automatisch. Besteht das Problem weiter, beenden Sie Fury und öffnen Sie es erneut.",
   "err.cdpDenied": "das Team hat die Automatisierung über den Debugging-Port für dieses Profil gesperrt, und das Aufwärmen läuft darüber.",
   "err.proxyBothHalves": "Geben Sie Benutzername und Passwort beide ein: Sie werden zusammen gespeichert, und dieses Konto darf die gespeicherten nicht lesen, um die leer gelassene Hälfte zu behalten.",
   "err.noProxy": "Dieses Profil hat keinen Proxy und ginge daher von der eigenen Adresse dieses Rechners aus. Weisen Sie ihm einen zu oder setzen Sie auf dem Tab Proxy in seinen Einstellungen (dem Stift) das Häkchen bei „Dieses Profil ohne Proxy öffnen lassen“.",

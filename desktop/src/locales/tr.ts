@@ -1,3 +1,4 @@
+import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
@@ -20,6 +21,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const tr: Record<Key, string> = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -51,7 +53,6 @@ export const tr: Record<Key, string> = {
   "app.browserDev": "tarayıcı geliştirme",
   "app.dismiss": "Kapat",
   "app.openProxySettings": "Proxy ayarlarını aç",
-  "app.agentDown": "Yerel ajan çalışmıyor, bu yüzden hiçbir şey başlatılamıyor. Normalde kendiliğinden başlar; bu durum sürerse fury-agent serve komutunu çalıştırın.",
   "pd.tabLogins": "Girişler",
   "pd.loginsAfterSave": "Önce profili kaydedin: giriş bilgisi bir profile bağlı olarak saklanır ve profil kaydedilene kadar kimliği yoktur.",
   "cred.unreadable": "Başka bir kuruluş anahtarıyla mühürlenmiş",
@@ -476,7 +477,6 @@ export const tr: Record<Key, string> = {
   "auth.unlock": "Kilidi aç",
   "auth.unlockWhy": "Oturumunuz hâlâ geçerli ama bu makinede ekibin verilerini açan anahtar yok. Ya anahtarın açılışlar arasında saklanmamasını istediniz ya da henüz kimse size vermedi; ikinci durumda parola işe yaramaz, bir sahibin vermesi gerekir.",
   "err.notSignedIn": "Oturum açılmamış.",
-  "err.agentDown": "Yerel ajan çalışmıyor, bu yüzden bu makine personaları listeleyemiyor ya da profil açamıyor. Otomatik olarak başlatılır; bu durum sürerse Fury'den çıkıp yeniden açın.",
   "err.cdpDenied": "ekip bu profil için hata ayıklama portu üzerinden otomasyonu kapattı ve ısıtma bunun üzerinden çalışıyor.",
   "err.proxyBothHalves": "Hem kullanıcı adını hem parolayı yazın: ikisi birlikte kaydedilir ve bu hesap, boş bırakılan yarıyı korumak için kayıtlı olanları okuyamayabilir.",
   "err.noProxy": "Bu profilin proxy'si yok, bu yüzden bu makinenin kendi adresinden çıkar. Ona bir proxy verin ya da ayarlarının (kalem simgesi) Proxy sekmesinde \"Bu profil proxy olmadan açılsın\" seçeneğini işaretleyin.",

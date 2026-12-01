@@ -2235,3 +2235,70 @@ installed-before／identity／normal.json及update-channel[-linux]-主题-尺寸
 出口和CP4实测；PM12实体手机；PM14拥有者渠道／签名证书／对应平台正式更新、
 真实不同物理机／系统绑定字段／RTO及WSLg输入观察。RSA／curve／GTK等已记录
 路径与上游兼容维护告警继续可见，未强行覆写不兼容ABI、屏蔽审计或宣布消除。
+
+## 37. PM14 本地后台服务自动启动与恢复修复
+
+用户截图显示正常管理器存活但Agent缺失、两个重复错误条和错误空列表，要求
+产品自行处理而非终端命令。真实正常冷启动可成功；新增安装版故障注入在只
+暂停JS轮询后、仅结束私有测试Agent，再调用普通代理读取，旧版稳定返回
+err.agentDown。原检测预先启动Agent，未覆盖此业务边界，保留RED不归因用户。
+
+- 普通IPC仅在尚未发送请求且端点确实不存在时沿唯一启动控制器恢复相邻
+  Agent；不重放已发送的读写，不把权限／busy／超时误当缺失，不绕过更新
+  停机保护或自动重放浏览器、供应商及任务。退出shutdown不启动新进程。
+- 管理器恢复检测独立于环境读取的成败；先确认服务状态，再读取列表。故障
+  时保留上次记录，不把读取失败吞成零环境／零项目；恢复后自行刷新、清掉
+  服务错误。界面只有一条自动恢复状态，取消终端／手工重开服务的文案。
+- 原32并发单子进程／冷启动／失败冷却合同保留。验证使用真实Tauri、相邻
+  发行Agent、独立FURY_HOME而不预启动或覆盖Agent路径；实际故障、普通命令
+  恢复、并发、明暗／窄窗／错误状态和退出回收。正常安装保留原数据与回滚。
+- Windows及Linux共享IPC代码回归／原生实际入口、同版本安装身份及重开均
+  验收；不启动系统登录自启、创建Windows服务或更改系统代理。故障恢复只
+  恢复Fury本地后台，不擅自启动此前的浏览器环境或云设备。
+
+### 37.1 自动服务恢复交付与真实安装验收
+
+- 定位到两个可达缺口：普通代理等IPC没有启动保障；Promise.all中的数据
+  失败会丢掉已成功的shell状态。原项目读取还吞掉本地IPC错误为零项目。
+  已在原入口修复；启动版本协商复用同一request函数但不递归启动，shutdown
+  不拉起服务。已发送请求的错误原样返回，不重放任何业务操作；崩溃冷却
+  在唯一启动锁内等待，既有单子进程与退避不变。保持原child工作目录，避免
+  改变相对FURY_HOME／FURY_CORE解析。安装原Agent不变，本次只替换管理器。
+- 单一服务提示替换旧黄／红重复条，所有界面语言删除终端／手工重开文案；
+  独立服务错误不再污染业务错误，保存的环境／项目不被故障清成空列表，
+  服务就绪后自动刷新。回归截图见agent-autostart-recovering-{900,1280}.png
+  与agent-autostart-recovered.png，真实窄窗／已保存行／提示出现及消失均实测。
+- `cargo test --locked -p fury-desktop`最终Windows57／Linux56通过，0失败／
+  0忽略；保留权限／busy不启动、32并发单子进程、失败冷却和后续纠正回归。
+  TypeScript／Vite／Rust check和Python／JS语法通过。旧手工启动文案live
+  搜索0命中，不新增服务、系统登录自启、第三方依赖或第二套启动器。
+- Windows打包版及最后实际安装版都从只启动桌面开始，不预启动Agent／不
+  覆盖相邻路径；暂停JS轮询、对精确私有pipe持有者TerminateProcess，再以
+  普通代理命令恢复成功，32并发读取与加密设置读回相同。持有该私有Agent
+  启动文件锁时只有一条恢复提示且保留已保存环境；释放后无人点击即恢复。
+  故障注入只涉及临时FURY_HOME，未结束用户Agent或浏览器。全网络／更新
+  渠道原生流程、主按钮对比度／键盘／明暗／双尺寸及page errors=0通过。
+- 原生观察最初把收藏图标与名称处于同一文本节点误判成缺行；独立IPC与
+  页面快照均有原行，改为真实row文本断言后通过，未替换产品DOM或放宽
+  数据保留要求。失败清理补齐确切pipe所有者的关闭／退出，日志先保留。
+  新故障／成功运行退出后私有Agent／窗口／服务与临时数据完整回收。
+- Linux在最终安装路径对私有idleAgent两次SIGKILL，普通“设置→网络”自动
+  恢复相邻Agent且同一加密配置不变；明暗双尺寸、Tab／Esc／端口校验／
+  关于页渠道保护／重开两次／实际退出回收及代理导入提取完整回归PASS。
+  sidecar→桌面→安装三方身份一致：桌面5d69c4ab／Agent9a9f6aa4，SQLite
+  安全修复身份保留；Debian62d3b710安装exit0。
+- Windows交付期间用户新打开后又关闭一个环境，并修改profiles／proxies；
+  这是本轮之外的实际使用，不重置到前轮历史摘要。安装前重新取当前11表
+  内容／2环境／设置／integrity基线，关闭的只有管理器；没有发送profile.stop，
+  Agent未替换或终止。最终桌面358899a8仅原有UNK→NSS三字节bundle标记
+  区别，Agent仍b467e023；正常入口PID275160无调试端口，最新基线相同且
+  真实UI旧提示0。本轮采用管理器原位替换，不冒称执行过完整NSIS安装；
+  已生成的最终NSIS716a76cb仍交付原安装包路径，原版保留rollback-agent-recovery。
+
+证据：dist-win/agent-autostart-{native-red,native-green,installed-final-native,
+ windows-tests,linux-tests,windows-check,windows-package,windows-final-package,
+ linux-final-build,linux-final-package,linux-final-install,linux-final-native}.log，
+installed-before／installed-identity.json与恢复截图。运行故障RED保留；本轮
+多余212B窗口geometry已清理，不改用户偏好／旧宿主拒绝路径或缓存。
+原始14项仍11 verified／3 partial，§37用户报告修复已完成，不关闭供应商、
+实体手机、发行签名／跨物理机和WSLg输入等独立外部验收。

@@ -1,3 +1,4 @@
+import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
@@ -20,6 +21,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const ar: Record<Key, string> = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -51,7 +53,6 @@ export const ar: Record<Key, string> = {
   "app.browserDev": "نسخة المطورين",
   "app.dismiss": "إغلاق",
   "app.openProxySettings": "فتح إعدادات الوكيل",
-  "app.agentDown": "الوكيل المحلي غير قيد التشغيل، لذا لا يمكن تشغيل أي شيء. يبدأ عادةً من تلقاء نفسه. إذا استمرت المشكلة، شغّل fury-agent serve.",
   "pd.tabLogins": "بيانات الدخول",
   "pd.loginsAfterSave": "احفظ الملف الشخصي أولًا، فبيانات الدخول تُخزَّن مرتبطة به وليس له هوية قبل ذلك.",
   "cred.unreadable": "مشفّر بمفتاح مؤسسة مختلفة",
@@ -476,7 +477,6 @@ export const ar: Record<Key, string> = {
   "auth.unlock": "فتح القفل",
   "auth.unlockWhy": "جلستك ما زالت صالحة، لكن هذا الجهاز لا يحمل المفتاح الذي يفتح بيانات الفريق. إما أنك طلبت عدم الاحتفاظ به بين مرات التشغيل، أو لم يسلّمه لك أحد بعد، وفي هذه الحالة لن تفيد كلمة المرور ويجب أن يمنحه مالك.",
   "err.notSignedIn": "لم يتم تسجيل الدخول.",
-  "err.agentDown": "الوكيل المحلي غير قيد التشغيل، لذا لا يستطيع هذا الجهاز سرد الأجهزة أو فتح ملف شخصي. يبدأ تلقائيًا، وإذا استمرت المشكلة فأغلق Fury وافتحه من جديد.",
   "err.cdpDenied": "أغلق الفريق الأتمتة عبر منفذ التصحيح لهذا الملف الشخصي، والتسخين يعمل من خلالها.",
   "err.proxyBothHalves": "اكتب اسم المستخدم وكلمة المرور معًا: يُحفظان معًا، ولا يستطيع هذا الحساب قراءة المخزّن منهما للاحتفاظ بالنصف المتروك فارغًا.",
   "err.noProxy": "ليس لهذا الملف الشخصي بروكسي، لذا سيخرج من عنوان هذا الجهاز نفسه. أعطه بروكسي، أو فعّل \"السماح لهذا الملف الشخصي بالفتح بدون بروكسي\" في تبويب البروكسي ضمن إعداداته (القلم).",

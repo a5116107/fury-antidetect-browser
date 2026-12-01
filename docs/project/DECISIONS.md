@@ -1753,3 +1753,44 @@ host-rejected assets root remains protected; new unreferenced intermediate
 Bv6neEVy.js2757559B is explicitly retained there, not moved or retried through
 another cleaner. Keep rollback/evidence/cache; do not conflate clean Git with
 all historical disk cleanup or label the global14-task goal complete.
+
+
+## 2026-12-01 — Automatic local service recovery, not a terminal handoff
+
+User screenshot shows two manual-service warnings and zero environments with
+the manager alive but no Agent. Normal cold start succeeds, so this is not proof
+of lost data or a consistently broken executable. Real private native acceptance
+freezes JS polling, kills its exact named-pipe server, then invokes a normal
+proxy read: old build returns err.agentDown. Previous native tests prestarted the
+Agent and therefore did not cover this acceptance. Preserve that RED.
+
+All ordinary calls now use the existing startup controller only when initial
+connect establishes an absent endpoint, before sending a request. Do not replay
+any sent operation. Negotiation uses the same serializer/response function on
+an already-running socket, avoiding recursive startup under its lock; shutdown
+never starts. Preserve permission/busy distinction, single-child concurrency,
+crash cooldown, original child cwd and update-stop protection. Publish service
+readiness before list reads; keep last-known rows and a single recovery banner;
+local project failure is an error, not zero projects. All manual terminal/reopen
+copy removed, and service faults no longer duplicate business error banners.
+
+FinalWin57/Linux56 regressions and both installed native recovery flows pass.
+Windows starts only desktop/adjacent Agent, real owned crash while polling is
+paused, ordinary-call recovery,32 concurrent reads, encrypted data, exclusive
+startup lock→one banner/retained row→automatic recovery. Linux twice kills the
+private idle Agent and normal network settings recover it, with actual theme/
+keyboard/size/exit and proxy regressions. A favorite glyph shares the row text
+node, so exact getByText was a verifier error; actual row/IPC snapshot proves
+the retained row. Keep the failure and use the row, not DOM injection.
+
+User opened and then closed a browser during delivery and changed profiles/
+proxies. Do not call that data drift to undo. Capture the latest11table content/
+2profile/settings/integrity baseline. Replace only manager, keep unchanged
+Agent/browsers; no profile.stop or full NSIS process kill. FinalWin358899a8/
+b467e023, normalPID275160, current snapshot unchanged and old visible notices0.
+Linux5d69c4ab/9a9f6aa4 equals build/sidecar/install;deb62d3b710 installed0.
+FinalNSIS716a76cb is a delivered installer, not a claimed actual installation.
+Rollback uses prior verified installers. Temporary212B geometry and owned
+native failure scratch reclaimed; logs/screenshots preserved; old host-rejected
+targets untouched. Original supplier/phone/signer/physicalrestore/WSLg criteria
+remain open, while this concrete user-reported recovery task is complete.

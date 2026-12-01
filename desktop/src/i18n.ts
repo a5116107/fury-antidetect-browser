@@ -1,3 +1,4 @@
+import {serviceEnglish,serviceChinese,serviceRussian} from "./locales/service";
 import {updatesEnglish,updatesChinese} from "./locales/updates";
 import {coresEnglish,coresChinese} from "./locales/cores";
 import {deviceHostEnglish,deviceHostChinese} from "./locales/device-host";
@@ -71,6 +72,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 };
 
 const en = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -103,8 +105,6 @@ const en = {
   "app.browserDev": "browser dev",
   "app.dismiss": "Dismiss",
   "app.openProxySettings": "Open proxy settings",
-  "app.agentDown":
-    "The local agent is not running, so nothing can be launched. It normally starts on its own — if this persists, run fury-agent serve.",
   "pd.tabLogins": "Logins",
   "pd.loginsAfterSave": "Save the profile first — a login is stored against it, and it has no identity until then.",
   "cred.unreadable": "Sealed with a different organisation key",
@@ -541,7 +541,6 @@ const en = {
   "auth.unlock": "Unlock",
   "auth.unlockWhy": "Your session is still valid, but this machine is not holding the key that opens the team's data. Either you asked not to keep it between launches, or nobody has handed it to you yet — in which case a password will not help and an owner has to grant it.",
   "err.notSignedIn": "Not signed in.",
-  "err.agentDown": "The local agent is not running, so this machine cannot list personas or open a profile. It is started automatically — if this persists, quit and reopen Fury.",
   "err.cdpDenied": "the team has closed automation over the debugging port for this profile, and warming works through it.",
   "err.proxyBothHalves": "Type both the login and the password: they are saved together, and this account may not read the stored ones to keep the half left blank.",
   "err.noProxy":
@@ -1501,6 +1500,7 @@ export function dictionary(): Record<string, string> {
  *  translation stops the build rather than silently showing an identifier to a
  *  Russian-speaking operator. */
 const ru: Record<Key, string> = {
+  ...serviceRussian,
   ...ssoEnglish,
   "pool.deviceRecovery":"Устройство «{device}» было прервано. Восстановите его в разделе Cloud devices перед освобождением прокси.",
   ...devicesEnglish,
@@ -1550,8 +1550,6 @@ const ru: Record<Key, string> = {
   "app.browserDev": "браузерный режим",
   "app.dismiss": "Скрыть",
   "app.openProxySettings": "Открыть настройки прокси",
-  "app.agentDown":
-    "Локальный агент не запущен, поэтому открыть ничего нельзя. Обычно он стартует сам — если это повторяется, запустите fury-agent serve.",
   "pd.tabLogins": "Логины",
   "pd.loginsAfterSave": "Сначала сохраните профиль — логин хранится при нём, а до сохранения профиля ещё нет.",
   "cred.unreadable": "Запечатано другим ключом организации",
@@ -1985,7 +1983,6 @@ const ru: Record<Key, string> = {
   "auth.unlock": "Разблокировать",
   "auth.unlockWhy": "Сессия жива, но на этой машине нет ключа, которым открываются данные команды. Либо вы просили не хранить его между запусками, либо вам его ещё не выдали — тогда пароль не поможет и ключ должен выдать владелец.",
   "err.notSignedIn": "Вы не вошли.",
-  "err.agentDown": "Локальный агент не запущен, поэтому эта машина не может показать список машин и открыть профиль. Он поднимается сам — если не проходит, закройте и откройте Fury.",
   "err.cdpDenied": "команда закрыла для этого профиля автоматизацию через отладочный порт, а прогрев работает через неё.",
   "err.proxyBothHalves": "Впишите и логин, и пароль: они сохраняются вместе, а этой учётной записи нельзя читать сохранённые, чтобы оставить пустую половину как была.",
   "err.noProxy":
@@ -2974,6 +2971,7 @@ const ru: Record<Key, string> = {
 
 /** Simplified Chinese. A full record for the same reason as `ru`. */
 const zh: Record<Key, string> = {
+  ...serviceChinese,
   ...updatesChinese,
   "pool.deviceRecovery":"设备“{device}”的运行已中断，请到云设备页面恢复设备，再释放代理占用。",
   ...devicesChinese,
@@ -3024,7 +3022,6 @@ const zh: Record<Key, string> = {
   "app.browserDev": "浏览器开发模式",
   "app.dismiss": "关闭",
   "app.openProxySettings": "打开代理设置",
-  "app.agentDown": "本地后台服务未运行，因此无法打开任何环境。它通常会自动启动——如果一直如此，请运行 fury-agent serve。",
   "pd.tabLogins": "账号",
   "pd.loginsAfterSave": "请先保存环境——账号绑定在环境上，保存前环境还没有身份。",
   "cred.unreadable": "已用另一个组织密钥加密",
@@ -3449,7 +3446,6 @@ const zh: Record<Key, string> = {
   "auth.unlock": "解锁",
   "auth.unlockWhy": "你的会话仍然有效，但本机未持有解密团队数据的密钥。要么是你选择了不在启动之间保留它，要么是还没有人将其交给你——后一种情况下输入密码也无济于事，需要所有者授予。",
   "err.notSignedIn": "未登录。",
-  "err.agentDown": "本地后台服务未运行，因此本机无法列出人设或打开环境。它会自动启动——如问题持续，请退出并重新打开 Fury。",
   "err.cdpDenied": "团队已关闭此环境通过调试端口的自动化，而养号预热依赖于此。",
   "err.proxyBothHalves": "请同时填写账号和密码：两者一起保存，且此账号无权读取已保存的值来保留留空的一项。",
   "err.noProxy": "此环境没有代理，将直接使用本机自己的 IP 地址上网。请为其设置代理，或在其设置（铅笔图标）的“代理”选项卡中勾选“允许此环境不使用代理打开”。",

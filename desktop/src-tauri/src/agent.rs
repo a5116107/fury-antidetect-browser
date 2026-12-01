@@ -193,10 +193,25 @@ pub async fn call<T: DeserializeOwned>(method: &str, params: Value) -> Result<T,
     let endpoint = ipc_endpoint();
     let stream = match fury_platform::Stream::connect(&endpoint).await {
         Ok(s) => s,
+        Err(e) if absent(&e) && method != "agent.shutdown" => {
+            // No request has been sent: restore the shared service, not the
+            // operation. Errors after sending still return without replay.
+            ensure_running().await?;
+            fury_platform::Stream::connect(&endpoint).await?
+        }
         Err(e) if absent(&e) => return Err(AgentError::NotRunning),
         Err(e) => return Err(AgentError::Io(e)),
     };
+    request(stream, method, params).await
+}
 
+/// Startup/version negotiation and shutdown must never recursively start.
+async fn call_running<T: DeserializeOwned>(method: &str, params: Value) -> Result<T, AgentError> {
+    let stream = fury_platform::Stream::connect(&ipc_endpoint()).await?;
+    request(stream, method, params).await
+}
+
+async fn request<T: DeserializeOwned>(stream: fury_platform::Stream, method: &str, params: Value) -> Result<T, AgentError> {
     let (read, mut write) = stream.into_split();
     let request = serde_json::json!({ "id": 1, "method": method, "params": params });
     let mut bytes = serde_json::to_vec(&request).map_err(|e| AgentError::Protocol(e.to_string()))?;
@@ -292,6 +307,15 @@ pub async fn ensure_running() -> Result<(), AgentError> {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
+    if startup.exited()? {
+        if let Some(until) = startup.retry_after {
+            // A request arriving just after a crash waits for the existing
+            // cooldown instead of asking the user to retry the operation.
+            if let Some(delay) = until.checked_duration_since(std::time::Instant::now()) {
+                tokio::time::sleep(delay).await;
+            }
+        }
+    }
     startup.start(cmd)?;
     drop(startup);
 
@@ -348,7 +372,7 @@ async fn retire_other_version() -> bool {
     if CHECKED.load(Ordering::SeqCst) {
         return false;
     }
-    let Ok(status) = call::<Value>("status", serde_json::json!({})).await else {
+    let Ok(status) = call_running::<Value>("status", serde_json::json!({})).await else {
         return false;
     };
     CHECKED.store(true, Ordering::SeqCst);
@@ -358,7 +382,7 @@ async fn retire_other_version() -> bool {
         return false;
     }
     eprintln!("agent {theirs} answered a {} shell; asking it to go", env!("CARGO_PKG_VERSION"));
-    if call::<Value>("agent.shutdown", serde_json::json!({})).await.is_err() {
+    if call_running::<Value>("agent.shutdown", serde_json::json!({})).await.is_err() {
         return false;
     }
     for _ in 0..30 {

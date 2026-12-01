@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const { chromium } = await import(pathToFileURL(process.env.FURY_PLAYWRIGHT || join(homedir(), 'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
-const [endpoint, port, origin] = process.argv.slice(2);
+const [endpoint, port, origin, recovery] = process.argv.slice(2);
 const browser = await chromium.connectOverCDP(endpoint);
 const page = browser.contexts()[0].pages()[0];
 const errors = [];
@@ -50,6 +50,54 @@ const assertEventually = async (fn, message, timeout = 10_000) => {
 try {
   await page.waitForLoadState('domcontentloaded');
   assert.equal(await page.evaluate(() => '__TAURI_INTERNALS__' in window), true, 'Packaged Tauri, not a mock');
+  if (recovery) {
+    await page.waitForFunction(() => document.querySelector('main header'));
+    const call = (name, args = {}) => page.evaluate(([command, params]) => window.__TAURI_INTERNALS__.invoke(command, params), [name, args]);
+    const before = await call('proxies', { origin: 'local' });
+    const retained = page.getByRole('row').filter({ hasText: 'Recovery retained profile' });
+    await page.clock.install();
+    await page.clock.pauseAt(new Date());
+    // Let pre-existing native calls settle. Frozen JS polling must not be
+    // what starts the Agent on behalf of the next ordinary data request.
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    const crashed = await fetch(`${recovery}/crash`, { method: 'POST' });
+    assert.equal(crashed.status, 200, 'Only the disposable owning Agent is crashed');
+    const actual = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('proxies', { origin: 'local' }).then(rows => ({ rows }), error => ({ error })));
+    assert.deepEqual(actual, { rows: before }, 'An ordinary proxy read automatically starts a missing Agent without shell polling or replaying a write');
+    const concurrent = await Promise.all(Array.from({ length: 32 }, () => call('proxies', { origin: 'local' })));
+    for (const rows of concurrent) assert.deepEqual(rows, before);
+    assert.equal((await call('shell_state')).agent_ready, true);
+    await page.clock.resume();
+    try {
+      await assertEventually(async () => await retained.count() === 1, 'Ordinary polling shows the persisted profile');
+    } catch (error) {
+      console.log('RECOVERY_READBACK_DIAGNOSTIC', JSON.stringify({ shell: await call('shell_state'), rows: await call('profiles', {}), text: (await page.locator('main').innerText()).slice(0, 1800), errors }));
+      await page.screenshot({ path: resolve('dist-win/agent-autostart-native-failure.png') });
+      throw error;
+    }
+    await page.clock.pauseAt(new Date(Date.now() + 100));
+    const held = await fetch(`${recovery}/hold`, { method: 'POST' });
+    assert.equal(held.status, 200, 'An exclusive fixture lock creates a real, reversible startup failure');
+    await page.clock.resume();
+    await page.locator('[data-service-recovery]').waitFor({ timeout: 25_000 });
+    assert.equal(await page.locator('[data-service-recovery]').count(), 1, 'Exactly one automatic-recovery notice');
+    assert.equal(await retained.count(), 1, 'Service interruption retains the last known rows');
+    assert.equal(await page.getByText(/fury-agent serve/).count(), 0, 'No terminal handoff');
+    assert.equal(await page.getByText(/quit and reopen Fury|请退出并重新打开 Fury/).count(), 0, 'No manual restart handoff');
+    for (const [width,height] of [[900,560],[1280,800]]) {
+      await page.setViewportSize({ width,height });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+      await page.screenshot({ path:resolve(`dist-win/agent-autostart-recovering-${width}.png`) });
+    }
+    const released = await fetch(`${recovery}/release`, { method: 'POST' });
+    assert.equal(released.status, 200);
+    await page.locator('[data-service-recovery]').waitFor({ state: 'detached', timeout: 25_000 });
+    assert.equal(await retained.count(), 1);
+    await page.screenshot({ path:resolve('dist-win/agent-autostart-recovered.png') });
+    assert.equal(await page.locator('main > .notice').filter({ hasText: /local (agent|service).*not running|后台服务未运行/ }).count(), 0);
+    console.log('AGENT_NATIVE_RECOVERY: PASS (real owned crash; JS polling paused; ordinary request restores adjacent Agent; 32 concurrent reads; saved data unchanged)');
+    console.log('AGENT_NATIVE_FAILURE_RECOVERY: PASS (exclusive startup lock; one recovery notice; last-known profile retained; automatic retry clears notice; no terminal/reopen instruction)');
+  }
   await settings();
   const language = page.getByRole('combobox', { name: /^(语言|Language)$/ });
   await language.selectOption('zh');

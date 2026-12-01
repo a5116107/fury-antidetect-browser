@@ -288,6 +288,15 @@ export function App() {
   // the right theme rather than a flash of the wrong one.
   useTheme();
   const { t, say } = useI18n();
+  const reportError = (failure: unknown) => {
+    if (failure instanceof ApiError && failure.code === "err.agentDown") {
+      // The service banner owns recovery; do not duplicate it as a business
+      // failure or leave a stale error after the next successful connection.
+      setShell(previous => previous ? { ...previous, agent_ready: false } : previous);
+      return;
+    }
+    setError(say(failure));
+  };
   const { ask, dialog: askDialog } = useAsk();
 
   const [fatal, setFatal] = useState<string | null>(null);
@@ -349,7 +358,7 @@ export function App() {
       setMe(local ? null : await api.me());
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) void api.shell().then(setShell);
-      else setError(say(e));
+      else reportError(e);
     }
   }, [local]);
 
@@ -369,6 +378,11 @@ export function App() {
       return;
     }
     try {
+      // Publish recovery even when a dependent list read fails. Keep last
+      // known rows during reconnection rather than replacing them with zero.
+      const current = await api.shell();
+      setShell(current);
+      if (!current.agent_ready) return;
       // Projects come along, because their counts change whenever a profile is
       // created, deleted or restored — including from another window or from
       // the agent directly. Refreshing only the rows left the sidebar showing a
@@ -376,7 +390,7 @@ export function App() {
       // No project selected means every profile on this machine. That is the
       // Profiles view: the master list an operator actually works from, with a
       // project as a filter over it rather than the only way in.
-      const [rows, list, current] = await Promise.all([
+      const [rows, list] = await Promise.all([
         api.profiles(
           scope === undefined ? active?.id : (scope ?? undefined),
           // Which side the chosen folder is on. A local folder's contents come
@@ -385,20 +399,11 @@ export function App() {
           scope === undefined ? active?.origin : projects.find((p) => p.id === scope)?.origin,
         ),
         api.projects(),
-        // The shell too, on every poll rather than only at startup.
-        //
-        // shell_state is what restarts the agent if it died, and it was called
-        // once, on mount. So an agent that stopped while the app was open — a
-        // crash, a machine waking from sleep — left the warning on screen for
-        // ever and every persona list, launch and proxy call failing, with
-        // nothing trying to fix it.
-        api.shell(),
       ]);
       setProfiles(rows);
       const currentKeys = new Set(rows.map(profileKey));
       setSelected(previous => new Set([...previous].filter(key => currentKeys.has(key))));
       setProjects(list);
-      setShell(current);
       // Not awaited with the rows: a failure here costs the verdicts, not
       // the list.
       void api.personas().then((ps) => setPersonaIds(new Set(ps.map((x) => x.id))), () => {});
@@ -441,7 +446,7 @@ export function App() {
       return rows;
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) void api.shell().then(setShell);
-      else setError(say(e));
+      else reportError(e);
     }
   }, [active, ready, me?.user_id]);
 
@@ -579,7 +584,7 @@ export function App() {
       }
       await refreshProfiles();
     } catch (e) {
-      setError(say(e));
+      reportError(e);
       if (e instanceof ApiError && e.code === "err.noProxy") setNoProxyFor(profile);
     } finally {
       setLaunching((prev) => {
@@ -742,7 +747,7 @@ export function App() {
       }
       setError(null);
     } catch (e) {
-      setError(say(e));
+      reportError(e);
     } finally {
       setBusy(false);
     }
@@ -754,7 +759,7 @@ export function App() {
       await api.stop(profile.id, profile.origin);
       await refreshProfiles();
     } catch (e) {
-      setError(say(e));
+      reportError(e);
     } finally {
       setBusy(false);
     }
@@ -796,7 +801,7 @@ export function App() {
               forProfile: null,
             });
           } catch (e) {
-            setError(say(e));
+            reportError(e);
           } finally {
             setBusy(false);
           }
@@ -825,7 +830,7 @@ export function App() {
             setNotice({ text: t("ex.imported", { n: r.profiles }), forProfile: null });
             await load();
           } catch (e) {
-            setError(say(e));
+            reportError(e);
           } finally {
             setBusy(false);
           }
@@ -959,7 +964,7 @@ export function App() {
             // Reported rather than swallowed. Without this the delete failed
             // in silence and the project simply stayed in the sidebar, which
             // is indistinguishable from a click that did not register.
-            setError(say(e));
+            reportError(e);
             return;
           }
           setActive(null);
@@ -1022,7 +1027,7 @@ export function App() {
                   }),
             );
           } catch (e) {
-            setError(say(e));
+            reportError(e);
           } finally {
             setBusy(false);
             await load();
@@ -1081,8 +1086,8 @@ export function App() {
         </header>
 
         {!shell.agent_ready && (
-          <div className="notice warnBar" role="status">
-            {t("app.agentDown")}
+          <div className="notice" role="status" aria-live="polite" data-service-recovery>
+            {t("app.serviceRecovering")}
           </div>
         )}
 
@@ -1153,7 +1158,7 @@ export function App() {
                 } catch (e) {
                   // Said, not swallowed: a refusal here used to vanish and the
                   // button looked dead (09.10.2026).
-                  setError(say(e));
+                  reportError(e);
                 } finally {
                   // Cleared by the next poll seeing running: true. Held only
                   // for the gap between the click and that poll, so the button
@@ -1317,7 +1322,7 @@ export function App() {
                 try {
                   await api.downloadCore();
                 } catch (e) {
-                  setError(say(e));
+                  reportError(e);
                 } finally {
                   setTimeout(() => setCoreBusy(false), 3000);
                 }
@@ -1529,7 +1534,7 @@ export function App() {
                         moved += 1;
                       }
                     } catch (e) {
-                      setError(say(e));
+                      reportError(e);
                     } finally {
                       setSelected(new Set());
                       await load();
@@ -1570,7 +1575,7 @@ export function App() {
                           await load();
                           await refreshProfiles();
                         } catch (err) {
-                          setError(say(err));
+                          reportError(err);
                         } finally {
                           setBusy(false);
                         }

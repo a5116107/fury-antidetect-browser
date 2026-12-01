@@ -1,3 +1,4 @@
+import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
@@ -20,6 +21,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const es: Record<Key, string> = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -51,7 +53,6 @@ export const es: Record<Key, string> = {
   "app.browserDev": "navegador en desarrollo",
   "app.dismiss": "Descartar",
   "app.openProxySettings": "Abrir ajustes de proxy",
-  "app.agentDown": "El agente local no está en ejecución, así que no se puede iniciar nada. Normalmente arranca solo; si el problema persiste, ejecuta fury-agent serve.",
   "pd.tabLogins": "Accesos",
   "pd.loginsAfterSave": "Guarda primero el perfil: un acceso se almacena asociado a él y, hasta entonces, el perfil no tiene identidad.",
   "cred.unreadable": "Cifrado con otra clave de la organización",
@@ -476,7 +477,6 @@ export const es: Record<Key, string> = {
   "auth.unlock": "Desbloquear",
   "auth.unlockWhy": "Tu sesión sigue siendo válida, pero este equipo no tiene la clave que abre los datos del equipo de trabajo. O pediste no conservarla entre inicios, o nadie te la ha entregado aún; en ese caso una contraseña no sirve y un propietario tiene que concedértela.",
   "err.notSignedIn": "Sesión no iniciada.",
-  "err.agentDown": "El agente local no está en ejecución, así que este equipo no puede listar dispositivos ni abrir un perfil. Se inicia automáticamente; si el problema persiste, cierra Fury y vuelve a abrirlo.",
   "err.cdpDenied": "el equipo ha cerrado la automatización por el puerto de depuración para este perfil, y el calentamiento funciona a través de él.",
   "err.proxyBothHalves": "Escribe el usuario y la contraseña: se guardan juntos, y esta cuenta no puede leer los guardados para conservar la mitad que dejaste en blanco.",
   "err.noProxy": "Este perfil no tiene proxy, así que saldría desde la propia dirección de este equipo. Asígnale uno o marca \"Permitir que este perfil se abra sin proxy\" en la pestaña Proxy de sus ajustes (el lápiz).",

@@ -1,3 +1,4 @@
+import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
@@ -20,6 +21,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const vi: Record<Key, string> = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -51,7 +53,6 @@ export const vi: Record<Key, string> = {
   "app.browserDev": "bản dev của trình duyệt",
   "app.dismiss": "Đóng",
   "app.openProxySettings": "Mở cài đặt proxy",
-  "app.agentDown": "Agent cục bộ chưa chạy nên không thể khởi chạy gì cả. Bình thường nó tự khởi động — nếu tình trạng này kéo dài, hãy chạy fury-agent serve.",
   "pd.tabLogins": "Đăng nhập",
   "pd.loginsAfterSave": "Hãy lưu hồ sơ trước — thông tin đăng nhập được lưu theo hồ sơ, mà hồ sơ chưa có danh tính cho đến lúc đó.",
   "cred.unreadable": "Được mã hóa bằng khóa của tổ chức khác",
@@ -476,7 +477,6 @@ export const vi: Record<Key, string> = {
   "auth.unlock": "Mở khóa",
   "auth.unlockWhy": "Phiên của bạn vẫn còn hiệu lực, nhưng máy này không giữ khóa mở dữ liệu của nhóm. Hoặc bạn đã chọn không giữ khóa giữa các lần khởi chạy, hoặc chưa ai trao nó cho bạn — trong trường hợp đó mật khẩu không giúp được gì và chủ sở hữu phải cấp khóa.",
   "err.notSignedIn": "Chưa đăng nhập.",
-  "err.agentDown": "Agent cục bộ chưa chạy nên máy này không thể liệt kê thiết bị hay mở hồ sơ. Nó thường tự khởi động — nếu tình trạng này kéo dài, hãy thoát rồi mở lại Fury.",
   "err.cdpDenied": "nhóm đã đóng tự động hóa qua cổng gỡ lỗi cho hồ sơ này, mà tính năng làm nóng hoạt động qua cổng đó.",
   "err.proxyBothHalves": "Hãy nhập cả tên đăng nhập lẫn mật khẩu: chúng được lưu cùng nhau, và tài khoản này không được đọc phần đã lưu để giữ lại nửa còn trống.",
   "err.noProxy": "Hồ sơ này không có proxy, nên nó sẽ đi ra từ chính địa chỉ của máy này. Hãy gán proxy cho nó, hoặc đánh dấu \"Cho phép hồ sơ này mở không cần proxy\" ở tab Proxy trong cài đặt của hồ sơ (biểu tượng cây bút).",

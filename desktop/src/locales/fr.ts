@@ -1,3 +1,4 @@
+import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
@@ -20,6 +21,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const fr: Record<Key, string> = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -51,7 +53,6 @@ export const fr: Record<Key, string> = {
   "app.browserDev": "navigateur dev",
   "app.dismiss": "Fermer",
   "app.openProxySettings": "Ouvrir les réglages du proxy",
-  "app.agentDown": "L'agent local n'est pas en cours d'exécution, aucun lancement n'est possible. Il démarre normalement tout seul ; si le problème persiste, exécutez fury-agent serve.",
   "pd.tabLogins": "Identifiants",
   "pd.loginsAfterSave": "Enregistrez d'abord le profil : un identifiant est rattaché à un profil, qui n'a pas d'identité tant qu'il n'est pas enregistré.",
   "cred.unreadable": "Scellé avec une autre clé d'organisation",
@@ -476,7 +477,6 @@ export const fr: Record<Key, string> = {
   "auth.unlock": "Déverrouiller",
   "auth.unlockWhy": "Votre session est toujours valide, mais cette machine ne détient pas la clé qui ouvre les données de l'équipe. Soit vous avez demandé à ne pas la conserver entre les lancements, soit personne ne vous l'a encore remise : dans ce cas, un mot de passe n'y changera rien et un propriétaire doit vous l'accorder.",
   "err.notSignedIn": "Non connecté.",
-  "err.agentDown": "L'agent local n'est pas en cours d'exécution, cette machine ne peut donc ni lister les appareils ni ouvrir un profil. Il démarre automatiquement ; si le problème persiste, quittez Fury et rouvrez-le.",
   "err.cdpDenied": "l'équipe a fermé l'automatisation via le port de débogage pour ce profil, et le préchauffage passe par là.",
   "err.proxyBothHalves": "Saisissez l'identifiant et le mot de passe : ils sont enregistrés ensemble, et ce compte n'a pas le droit de lire ceux qui sont stockés pour conserver la moitié laissée vide.",
   "err.noProxy": "Ce profil n'a pas de proxy : il sortirait donc depuis l'adresse propre de cette machine. Donnez-lui-en un, ou cochez « Autoriser ce profil à s'ouvrir sans proxy » dans l'onglet Proxy de ses paramètres (le crayon).",

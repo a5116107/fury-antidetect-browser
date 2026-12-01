@@ -372,6 +372,23 @@ did not set up yourself.
 
 ## Updating
 
+### Local service startup and recovery
+
+Open Fury normally. Its adjacent local service starts automatically; there is
+no terminal command, separate service installation or sign-in startup setting
+to configure. When the service exits unexpectedly, an ordinary request restores
+it before sending that request. Operations already sent are never blindly
+replayed, and browser environments or cloud devices are not reopened as part of
+service recovery.
+
+While reconnecting, the manager retains the last known environment list and
+shows one recovery status. The list refreshes and that status clears after the
+connection returns. Temporary startup contention retries automatically without
+creating a second service process. Existing database and credential data stays
+in place; recovery does not delete or reset it.
+
+### Application updates
+
 This maintained source build has **no implicit upstream update channel**.
 **Settings → About** says it is locally maintained; update checking and
 installation stay inactive until its publisher explicitly configures a feed

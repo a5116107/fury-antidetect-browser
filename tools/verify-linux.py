@@ -309,7 +309,7 @@ def capture_window(pid,width,height,path):
     raise AssertionError('Owned native window must render nonblank pixels at '+str((width,height)))
 
 
-def desktop_smoke(desktop, client, home, expected_version=None, update_channel=None):
+def desktop_smoke(desktop, client, home, expected_version=None, update_channel=None, service_recovery=False):
     app = None
     prior = {key: os.environ.get(key) for key in ('DISPLAY', 'GDK_BACKEND', 'WAYLAND_DISPLAY')}
     with (home / 'desktop.log').open('wb') as log:
@@ -390,8 +390,25 @@ def desktop_smoke(desktop, client, home, expected_version=None, update_channel=N
                     assert button(('Done', 'Готово', '完成')).get_state_set().contains(Atspi.StateType.SHOWING)
             assert samples['dark'] != samples['light'], 'Theme screenshots must show different rendered pixels'
             original_front = client.call('network.front_proxy.get')
+            if service_recovery:
+                assert client.home.resolve().is_relative_to(home.resolve()), 'Recovery affects only this private fixture'
+                os.kill(agent_pid,signal.SIGKILL)
             network = button(('Network', '网络连接'), (Atspi.Role.PAGE_TAB,))
             assert network.get_action_iface().do_action(0)
+            if service_recovery:
+                with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as connection:
+                    def recovered():
+                        try:return client.call('network.front_proxy.get')==original_front
+                        except (OSError,AssertionError):return False
+                    deadline=time.monotonic()+20
+                    while not recovered():
+                        assert time.monotonic()<deadline,'Native settings action automatically recovers the missing Agent';time.sleep(.1)
+                    connection.connect(client.pipe)
+                    recovered_pid,uid,_=struct.unpack('3i',connection.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
+                    assert uid==os.getuid() and recovered_pid!=agent_pid
+                    assert (Path('/proc')/str(recovered_pid)/'exe').resolve()==client.executable.resolve()
+                    agent_pid=recovered_pid
+                print('LINUX_AGENT_NATIVE_RECOVERY: PASS (real owned SIGKILL; ordinary settings flow restores adjacent Agent; same encrypted data; no environment replay)',flush=True)
             port = button(('Front proxy port', '前置代理端口'), (Atspi.Role.SPIN_BUTTON, Atspi.Role.ENTRY))
             def type_port(value):
                 type_input(app.pid,port,value)
@@ -466,7 +483,7 @@ def desktop_smoke(desktop, client, home, expected_version=None, update_channel=N
                 else: os.environ[key] = value
 
 
-def session(agent_path, home, desktop, core=None, install_archive=None, previous_desktop=None, previous_version=None, update_channel=None):
+def session(agent_path, home, desktop, core=None, install_archive=None, previous_desktop=None, previous_version=None, update_channel=None, service_recovery=False):
     assert Path(os.environ['HOME']) == home / 'user'
     assert Path(os.environ['XDG_DATA_HOME']) == home / 'data'
     assert Path(os.environ['XDG_RUNTIME_DIR']) == home / 'runtime'
@@ -541,7 +558,7 @@ def session(agent_path, home, desktop, core=None, install_archive=None, previous
                     for binary, candidate, expected in [(previous_desktop, client, previous_version),
                             (desktop, current_client, current_version), (previous_desktop, client, previous_version),
                             (desktop, current_client, current_version)]:
-                        versions.append(desktop_smoke(binary, candidate, home, expected, update_channel if binary==desktop else None))
+                        versions.append(desktop_smoke(binary, candidate, home, expected, update_channel if binary==desktop else None, service_recovery and binary==desktop))
                         candidate.start()
                         try:
                             assert candidate.call('network.front_proxy.get') == saved, 'Upgrade and rollback preserve encrypted proxy settings'
@@ -556,7 +573,7 @@ def session(agent_path, home, desktop, core=None, install_archive=None, previous
                     client = current_client
                     print('LINUX_DESKTOP_UPGRADE_ROLLBACK: PASS ('+' -> '.join(versions)+'; actual native UI, same encrypted database/keyring/user marker, normal agent cleanup)', flush=True)
                 else:
-                    for _ in range(2): desktop_smoke(desktop, client, home, update_channel=update_channel)
+                    for _ in range(2): desktop_smoke(desktop, client, home, update_channel=update_channel, service_recovery=service_recovery)
                     print('LINUX_DESKTOP_REOPEN: PASS (same isolated settings/window state and adjacent packaged agent used twice)', flush=True)
             if core:
                 health = runpy.run_path(str(HERE / 'verify-health.py'))
@@ -598,7 +615,7 @@ def run(args):
     if args.session_home:
         session(agent, args.session_home.resolve(), args.desktop.resolve() if args.desktop else None,
             args.core.resolve() if args.core else None, install_archive.resolve() if install_archive else None,
-            args.previous_desktop.resolve() if args.previous_desktop else None, args.previous_version, args.update_channel)
+            args.previous_desktop.resolve() if args.previous_desktop else None, args.previous_version, args.update_channel, args.service_recovery)
         return
     with helpers['fixture_home']('fury-linux-') as directory:
         home = Path(directory)
@@ -633,6 +650,7 @@ def run(args):
         if args.core: command.extend(['--core', str(args.core.resolve())])
         if install_archive: command.extend(['--install-archive', str(install_archive.resolve())])
         if args.update_channel: command.extend(['--update-channel', args.update_channel])
+        if args.service_recovery: command.append('--service-recovery')
         process = subprocess.Popen(command, env=env, start_new_session=True)
         try:
             assert process.wait(timeout=700 if args.core else 460) == 0, 'Native Linux acceptance failed'
@@ -655,6 +673,7 @@ if __name__ == '__main__':
     parser.add_argument('--agent', required=True, type=Path)
     parser.add_argument('--desktop', type=Path, help='Also exercise a native desktop built with tauri/custom-protocol')
     parser.add_argument('--update-channel', choices=['unconfigured'], help='Also verify the current build has no implicit publisher in native About controls')
+    parser.add_argument('--service-recovery', action='store_true', help='Crash only the owned idle Agent and verify native settings recover it automatically')
     parser.add_argument('--desktop-package', type=Path, help='Extract and run the actual Debian desktop/adjacent agent in the owned fixture')
     parser.add_argument('--previous-desktop-package', type=Path, help='Also verify the actual previous desktop version, upgrade, rollback and re-upgrade with the same private data')
     parser.add_argument('--previous-desktop', type=Path, help=argparse.SUPPRESS)

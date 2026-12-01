@@ -1,3 +1,4 @@
+import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
@@ -20,6 +21,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const ja: Record<Key, string> = {
+  ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
@@ -51,7 +53,6 @@ export const ja: Record<Key, string> = {
   "app.browserDev": "ブラウザ開発",
   "app.dismiss": "閉じる",
   "app.openProxySettings": "プロキシ設定を開く",
-  "app.agentDown": "ローカルエージェントが起動していないため、何も起動できません。通常は自動的に起動します。改善しない場合は fury-agent serve を実行してください。",
   "pd.tabLogins": "ログイン情報",
   "pd.loginsAfterSave": "先にプロファイルを保存してください。ログイン情報はプロファイルに紐づけて保存されるため、保存するまでは紐づけ先がありません。",
   "cred.unreadable": "別の組織キーで暗号化されています",
@@ -476,7 +477,6 @@ export const ja: Record<Key, string> = {
   "auth.unlock": "ロック解除",
   "auth.unlockWhy": "セッションはまだ有効ですが、このマシンにはチームのデータを開くキーがありません。起動のたびに保持しない設定にしたか、まだ誰からもキーを渡されていないかのどちらかです。後者の場合、パスワードを入力しても解決せず、オーナーが付与する必要があります。",
   "err.notSignedIn": "サインインしていません。",
-  "err.agentDown": "ローカルエージェントが起動していないため、このマシンではペルソナの一覧表示もプロファイルの起動もできません。通常は自動的に起動します。改善しない場合は、Fury を終了してもう一度開いてください。",
   "err.cdpDenied": "チームがこのプロファイルのデバッグポート経由の自動操作を無効にしています。ウォームアップはこれを通して動作します。",
   "err.proxyBothHalves": "ログイン名とパスワードの両方を入力してください。この2つは一緒に保存されます。このアカウントには保存済みの値を読む権限がないため、片方を空欄のまま残すことはできません。",
   "err.noProxy": "このプロファイルにはプロキシがないため、このマシン自身のアドレスから接続してしまいます。プロキシを設定するか、プロファイルの設定（鉛筆アイコン）のプロキシタブで「このプロファイルをプロキシなしで開けるようにする」にチェックを入れてください。",
