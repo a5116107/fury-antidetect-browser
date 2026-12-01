@@ -11,7 +11,7 @@ import { ProxyPaste } from "./ProxyPaste";
 import { sortRows, useSort } from "../sort";
 import { SortTh } from "./SortTh";
 import type { ProxyAction } from "../proxyAction";
-import { matchesProxy, proxyObservation, proxyState, scopedSelection, type ProxyFilters } from "../proxyExperience";
+import { matchesProxy, proxyObservation, proxyExitCountry, groupProxiesByExit, proxyState, scopedSelection, type ProxyFilters } from "../proxyExperience";
 import { ProxyResult } from "./ProxyResult";
 import { ProxyChecker } from "./ProxyChecker";
 import { ProxySession } from "./ProxySession";
@@ -130,7 +130,8 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
   const chosen = scopedSelection(shown, selected);
   const failed = shown.filter(p => ["failed", "limited", "stale"].includes(state(p)));
   const removable = chosen.filter(p => usedBy(p.id) === 0 && poolCount(p.id) === 0 && (!local || poolDataReady) && proxyLock(p, myEmail, t) === null && proxyActionFor(p)?.status !== "pending");
-  const countries = [...new Set(rows.map(p => observation(p)?.country ?? p.last_country).filter((c): c is string => !!c))].sort();
+  const countries = [...new Set(rows.map(p => proxyExitCountry(p, observation(p))).filter(Boolean))].sort();
+  const groups = groupProxiesByExit(shown, observation);
   const busy = checking !== null || deleting || renewing !== null;
   const changeFilter = (value: Partial<ProxyFilters>) => {
     setFilters(f => ({ ...f, ...value })); setSelected(new Set());
@@ -344,7 +345,7 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
           <option value="">{t("ux.allProtocols")}</option>{["socks5", "http", "https", "wireguard"].map(s => <option key={s} value={s}>{s.toUpperCase()}</option>)}
         </select>
         <select id="proxy-country-filter" aria-label={t("ux.country")} value={filters.country} disabled={busy} onChange={e => changeFilter({ country: e.target.value })}>
-          <option value="">{t("ux.allCountries")}</option>{countries.map(s => <option key={s} value={s}>{flag(s)} {regionName(s)}</option>)}
+          <option value="">{t("ux.allCountries")}</option>{countries.map(s => <option key={s} value={s}>{flag(s)} {regionName(s)}</option>)}<option value="unknown">{t("pv.unknownExit")}</option>
         </select>
         <select id="proxy-usage-filter" aria-label={t("ux.usage")} value={filters.usage} disabled={busy} onChange={e => changeFilter({ usage: e.target.value })}>
           <option value="">{t("ux.allUsage")}</option><option value="unused">{t("ux.unused")}</option><option value="used">{t("ux.used")}</option>
@@ -375,7 +376,12 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
       {loading ? <p className="empty" role="status">{t("ux.loading")}</p> : !rows.length ? <div className="proxyEmpty"><h3>{t("ux.emptyTitle")}</h3><p className="hint">{t("ux.emptyHint")}</p><button className="primary" onClick={()=>setPasting("paste")}>{t("bi.title")}</button></div> : !shown.length ? <p className="empty">{t("ux.noMatches")}</p> : <table className="grid proxyInventory">
         <thead><tr><th><input type="checkbox" aria-label={t("ux.selectVisible")} disabled={busy} ref={e => { if (e) e.indeterminate = chosen.length > 0 && chosen.length < shown.length; }} checked={chosen.length === shown.length} onChange={e => setSelected(new Set(e.target.checked ? shown.map(p => p.id) : []))} /></th>
           <SortTh k="name" sort={sort}>{t("pv.identity")}</SortTh><SortTh k="lastSeen" sort={sort}>{t("ux.resultHeading")}</SortTh><th>{t("pv.location")}</th><th>{t("pv.checkTime")}</th><SortTh k="usedBy" sort={sort} first="desc">{t("ux.usage")}</SortTh><th>{t("pv.actions")}</th></tr></thead>
-        <tbody>{shown.map((p, index) => {
+        {groups.map(group => <tbody key={group.country || "unknown"} data-exit-country={group.country || "unknown"}>
+          <tr className="proxyRegionHeading"><td><input type="checkbox" aria-label={t("pv.selectRegion", { region:group.country ? regionName(group.country) : t("pv.unknownExit") })} disabled={busy}
+            checked={group.rows.every(p => selected.has(p.id))} ref={e=>{if(e)e.indeterminate=group.rows.some(p=>selected.has(p.id))&&!group.rows.every(p=>selected.has(p.id));}}
+            onChange={e=>{const checked=e.target.checked;setSelected(previous=>{const next=new Set(previous);for(const p of group.rows)checked?next.add(p.id):next.delete(p.id);return next;});}} /></td>
+            <th colSpan={6} scope="rowgroup"><span>{group.country ? <><span className="flag">{flag(group.country)}</span> {regionName(group.country)}</> : t("pv.unknownExit")}</span><span className="proxyRegionCount">{t("pv.regionCount", { n:group.rows.length })}</span></th></tr>
+          {group.rows.map((p, index) => {
           const action = proxyActionFor(p), locked = proxyLock(p, myEmail, t), live = running(p.id);
           const protectedReason = locked ?? (usedBy(p.id) || poolCount(p.id) ? t("ux.deleteProtected") : local && !poolDataReady ? t("pool.loadFailed") : undefined);
           const result=observation(p);
@@ -392,9 +398,9 @@ export function Proxies({ profiles, local, draftScope, settingsOpen, onFrontSett
               <IconButton icon="trash" danger label={t("row.delete")} title={protectedReason} disabled={busy || !!protectedReason || action?.status === "pending"} onClick={() => void deleteRows([p])} />
             </div></td>
           </tr>;
-        })}</tbody>
+        })}</tbody>)}
       </table>}
-    </div><footer className="proxyTableFoot"><span aria-live="polite">{t("ux.visible", { shown:shown.length, total:rows.length, selected:chosen.length })}</span><span>{t("pv.detailHint")}</span></footer></div></section>
+    </div><footer className="proxyTableFoot"><span aria-live="polite">{t("ux.visible", { shown:shown.length, total:rows.length, selected:chosen.length })}</span><span title={t("pv.detailHint")}>{t("pv.groupHint")}</span></footer></div></section>
     {detail && <ProxyDetail proxy={detail} result={observation(detail)} pending={proxyActionFor(detail)?.status === "pending"} boundCount={usedBy(detail.id)} onClose={() => {if(!busy)setDetailId(null);}}>
       {canCheck && <button disabled={busy || proxyActionFor(detail)?.status === "pending"} onClick={async () => {await onCheckProxy(detail, checker || null); await load();}}><Icon name="probe" />{t("px.check")}</button>}
       {canCheck && <button disabled={busy} onClick={() => {setDetailId(null); setDiagnosing(detail);}}>{t("net.diagnose")}</button>}

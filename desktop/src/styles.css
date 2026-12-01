@@ -2781,6 +2781,9 @@ button.proxyStatusTab.active::after { content: ''; position: absolute; inset: au
 .proxyInventory td { padding: 11px 12px; vertical-align: middle; height: 66px; font-size: 12px; }
 .proxyInventory td:first-child { padding-left: 16px; padding-right: 0; }
 .proxyInventory tr.proxySelectedRow td { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.proxyInventory .proxyRegionHeading td, .proxyInventory .proxyRegionHeading th { position: static; height: auto; padding-block: 9px; background: var(--raised); border-bottom: 1px solid var(--line); }
+.proxyInventory .proxyRegionHeading th { text-align: start; color: var(--text); font-size: 11.5px; font-weight: 600; }
+.proxyRegionCount { margin-inline-start: 10px; color: var(--text-dim); font-size: 10.5px; font-weight: 400; }
 .proxyIdentity { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .proxyIdentity > div { min-width: 0; }
 .proxyIndex { color: var(--text-dim); opacity: .8; font: 10px var(--mono); flex-shrink: 0; }

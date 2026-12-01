@@ -112,6 +112,8 @@ def origin():
             limited = self.path.startswith('/limited')
             data = {'error': 'Rate limit hit fixture-password'} if limited else {
                 'ip': '203.0.113.42', 'country': 'SG', 'city': 'Fixture City', 'timezone': 'Asia/Singapore'}
+            if self.path.startswith('/us'):
+                data.update(country='US', city='Fixture US', timezone='America/New_York')
             body = json.dumps(data).encode()
             self.send_response(429 if limited else 200)
             self.send_header('Content-Type', 'application/json')

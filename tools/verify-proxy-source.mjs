@@ -29,7 +29,92 @@ const contrast=async()=>{
 try{
   await page.waitForLoadState('domcontentloaded');
   assert.equal(await page.evaluate(()=>'__TAURI_INTERNALS__'in window),true,'Real Tauri, not mocked invoke');
-  if(mode==='installed'){
+  if(mode==='responsive'){
+    const calls=[];
+    page.on('request',request=>{
+      const target=new URL(request.url());
+      if(target.hostname==='ipc.localhost')calls.push(target.pathname);
+    });
+    await page.getByRole('navigation').getByRole('button',{name:/^(Proxies|代理)$/}).click();
+    await page.locator('.proxyName').first().waitFor();
+    await page.waitForTimeout(500);
+    const start=calls.length;
+    await page.waitForTimeout(2000);
+    const idle=calls.slice(start).filter(name=>name==='/proxies').length;
+    assert.ok(calls.includes('/proxies'),'The observer must see the real native transport');
+    console.log(`Native inventory: ${idle} list reads during 2 idle seconds`);
+    assert.ok(idle<=2,'Idle inventory must not refetch on every render');
+    assert.equal(await page.locator('.proxyInventory tbody[data-exit-country="SG"]').count(),1,'Saved native observation creates its exit group');
+    await page.locator('.proxyPageHead').getByRole('button',{name:/^(API extraction|API 提取)$/}).click();
+    await page.locator('#source-url').waitFor({timeout:2000});
+    assert.equal(await page.locator('#bi-protocol').inputValue(),'auto','Supplier text without a scheme must not be assumed HTTP');
+    assert.equal(await dialog.locator('.modalHead button').isEnabled(),true);
+    await dialog.locator('.modalHead button').click();
+    await page.getByRole('button',{name:/^(Batch import and check proxies|批量导入与检测代理)$/}).click();
+    await page.locator('#pp-text').waitFor();
+    await page.locator('#pp-prefix').fill('Responsiveness fixture');
+    const lines=Array.from({length:100},(_,i)=>`http://USER:PASSWORD@fixture${i}.invalid:3000`).join('\n');
+    const began=Date.now();
+    await page.locator('#pp-text').fill(lines);
+    await wait(async()=>await dialog.locator('.proxyImportPreview tbody tr').count()===100,'A 100-line offline preview completes');
+    const elapsed=Date.now()-began;
+    console.log(`Native 100-line preview: ${elapsed} ms`);
+    assert.ok(elapsed<1500,'Offline parsing must not wait for network checks or request storms');
+    assert.equal(await dialog.locator('.modalFoot button.primary').isEnabled(),true);
+    const importing=Date.now();
+    await dialog.locator('.modalFoot button.primary').click();
+    await wait(async()=>await page.locator('.proxyName').count()===101,'All 100 explicitly typed proxies are saved without network detection');
+    const importMs=Date.now()-importing;
+    console.log(`Native 100-line import: ${importMs} ms`);
+    assert.ok(importMs<5000,'Import must not be queued behind repeated inventory reads');
+    await dialog.locator('.modalHead button').click();
+    assert.equal(await page.locator('.proxyInventory tbody[data-exit-country="unknown"] .proxyName').count(),100);
+    assert.equal(await page.locator('.proxyInventory tbody[data-exit-country="SG"] .proxyName').count(),1);
+    await page.screenshot({path:resolve('dist-win/proxy-regions-dark.png')});
+    await page.locator('#proxy-search').fill('Responsiveness fixture');
+    await page.locator('.proxyRegionHeading input').check();
+    assert.equal(await page.locator('.proxyInventory tr.proxySelectedRow').count(),100,'Selecting a region stays inside the filtered group');
+    await page.locator('.proxyDeleteBatch').click();await confirm();
+    await wait(async()=>await page.locator('.proxyName').count()===0,'Only the 100 task-owned fixture proxies are removed');
+    await page.locator('#proxy-search').fill('');
+    await page.locator('#proxy-checker').selectOption('custom');
+    await page.locator('#proxy-checker-url').fill('http://check.invalid/us');
+    await page.locator('.proxyInventory .actions button').first().click();
+    await wait(async()=>await page.locator('.proxyInventory tbody[data-exit-country="US"] .proxyName').count()===1,'A new real local check automatically moves SG into US');
+    assert.equal(await page.locator('.proxyInventory tbody[data-exit-country="SG"]').count(),0);
+    await page.locator('#proxy-country-filter').selectOption('unknown');
+    assert.equal(await page.locator('.proxyName').count(),0,'Unknown filter does not include observed US exits');
+    await page.locator('#proxy-country-filter').selectOption('');
+    // Delay only read-only native transport; keep the real Rust result. This
+    // verifies timeout/unmount recovery without mocking invoke or a supplier.
+    let release;
+    const held=new Promise(resolve=>{release=resolve;});
+    await page.route('http://ipc.localhost/proxy_source',async route=>{await held;await route.continue();});
+    await page.locator('.proxyPageHead').getByRole('button',{name:/^(API extraction|API 提取)$/}).click();
+    await page.locator('#source-provider').waitFor();
+    assert.equal(await dialog.locator('.modalHead button').isEnabled(),true,'Reading must never lock Close');
+    assert.equal(await page.locator('#bi-protocol').isEnabled(),true,'Reading source must not lock import settings');
+    await dialog.locator('.proxySource').getByRole('button',{name:/^(Retry|重试)$/}).waitFor({timeout:7000});
+    await dialog.locator('.modalHead button').click();
+    release();await page.unrouteAll({behavior:'wait'});
+    await page.locator('.proxyPageHead').getByRole('button',{name:/^(API extraction|API 提取)$/}).click();
+    await page.locator('#source-url').waitFor({timeout:2000});
+    await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
+    let releasePreview;
+    const heldPreview=new Promise(resolve=>{releasePreview=resolve;});
+    await page.route('http://ipc.localhost/preview_proxy_import',async route=>{await heldPreview;await route.continue();});
+    await page.getByRole('button',{name:/^(Batch import and check proxies|批量导入与检测代理)$/}).click();
+    const tenLines=lines.split('\n').slice(0,10).join('\n');
+    await page.locator('#pp-text').fill(tenLines);
+    await dialog.locator('.proxyImportReview').getByRole('button',{name:/^(Retry|重试)$/}).waitFor({timeout:7000});
+    assert.equal(await page.locator('#pp-text').inputValue(),tenLines,'A slow preview must not discard typed input');
+    assert.equal(await dialog.locator('.modalHead button').isEnabled(),true);
+    releasePreview();await page.unrouteAll({behavior:'wait'});
+    await dialog.locator('.proxyImportReview').getByRole('button',{name:/^(Retry|重试)$/}).click();
+    await wait(async()=>await dialog.locator('.proxyImportPreview tbody tr').count()===10,'An explicit retry restores the unchanged ten-line preview');
+    await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
+    console.log('PROXY_RESPONSIVENESS_NATIVE: PASS (bounded idle reads, 100-line preview/import, automatic regroup, scoped region selection, read timeout/close/reopen/keyboard recovery)');
+  }else if(mode==='installed'){
     await page.getByRole('navigation').getByRole('button',{name:/^(Proxies|代理)$/}).click();
     await page.locator('.proxyPageHead').getByRole('button',{name:/^(API extraction|API 提取)$/}).click();
     await page.locator('#source-provider').waitFor();
@@ -40,6 +125,8 @@ try{
     console.log('PROXY_SOURCE_INSTALLED: PASS (real installed native entry, protected URL input, read-only open/close, no supplier fetch)');
   }else if(mode==='main'){
     await page.getByRole('button',{name:/^(Settings|设置)$/}).click();
+    await page.getByRole('combobox',{name:/^(Language|语言)$/}).selectOption('en');
+    await page.getByRole('navigation').getByRole('button',{name:'Proxies',exact:true}).waitFor();
     await page.getByRole('combobox',{name:/^(Language|语言)$/}).selectOption('zh');
     await page.getByRole('button',{name:'完成',exact:true}).click();
     await page.getByRole('navigation').getByRole('button',{name:'代理',exact:true}).click();
@@ -49,6 +136,7 @@ try{
     await page.locator('#pp-prefix').fill('Manual preserved');
     await dialog.locator('.modalHead button').click();await dialog.waitFor({state:'detached'});
     await open();
+    assert.equal(await page.locator('#bi-protocol').inputValue(),'auto','Switching from a SOCKS5 manual draft must not force the API source protocol');
     await page.locator('#source-provider').selectOption('bestgo');
     await wait(async()=>await page.locator('#source-url').isEnabled(),'Bestgo input ready');
     await page.locator('#source-url').fill(url+'&TOKEN=SUPPLIER_TOKEN_SECRET');
@@ -100,12 +188,13 @@ try{
     await page.getByRole('button',{name:'批量导入与检测代理',exact:true}).click();
     await wait(async()=>await page.locator('#pp-text').isEnabled(),'Manual draft restores separately from API source');
     assert.equal(await page.locator('#pp-text').inputValue(),'manual.invalid:12345:USER:PASSWORD');
-    assert.equal(await page.locator('#bi-protocol').inputValue(),'socks5');
+    assert.equal(await page.locator('#bi-protocol').inputValue(),'auto','Reopened drafts default to automatic recognition, not a previous forced protocol');
     assert.equal(await page.locator('#pp-prefix').inputValue(),'Manual preserved');
     await dialog.locator('.modalHead button').click();
     console.log('PROXY_SOURCE_NATIVE_MAIN: PASS (HTTP consent, explicit fetch, secret redaction, shared preview/check/import, quota failure/cancel recovery, save/reopen, unsaved-input confirmation)');
   }else{
     await open();await page.locator('#source-provider').selectOption('bestgo');await page.locator('.proxySourceSaved').waitFor();
+    assert.equal(await page.locator('.proxyInventory tbody[data-exit-country="US"] .proxyName').count(),1,'Observed exit groups survive a desktop restart');
     await wait(async()=>await page.locator('.proxyImportPreview tbody tr').count()===1,'Saved preview restored after process restart');
     assert.equal(await page.locator('#source-url').inputValue(),'');
     if(mode==='minimum'){
@@ -115,6 +204,7 @@ try{
       await dialog.locator('.modalHead button').click();
       for(const [theme,name] of [['light','浅色'],['dark','深色']]){
         await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('button',{name,exact:true}).click();await page.getByRole('button',{name:'完成',exact:true}).click();
+        await page.screenshot({path:resolve('dist-win/proxy-regions-minimum-'+theme+'.png')});
         await open();await page.locator('#source-provider').selectOption('bestgo');await page.locator('.proxySourceSaved').waitFor();await contrast();
         await wait(async()=>await page.locator('.proxyImportPreview tbody tr').count()===1,'Minimum screenshot captures the completed restored preview, not loading');
         await page.locator('#source-url').focus();assert.equal(await page.locator('#source-url').evaluate(e=>e===document.activeElement),true);

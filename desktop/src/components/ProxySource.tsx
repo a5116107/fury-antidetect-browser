@@ -4,6 +4,7 @@ import { api, type ProxySourceConfig, type ProxySourceView } from "../api";
 import { useI18n } from "../i18n";
 import { useAsk } from "./Ask";
 import { Icon } from "./Icon";
+import { readWithin } from "../proxyExperience";
 
 const fields = ["host", "port", "username", "password"] as const;
 const templates: Record<string,string> = {
@@ -34,23 +35,24 @@ export function ProxySource({ scope, disabled, onSource, onBusy, onDirty, onErro
   const callbacks=useRef({onSource,onBusy,onDirty,onError,say});
   callbacks.current={onSource,onBusy,onDirty,onError,say};
   const alive=useRef(true);
-  const locked=disabled||loading||fetching;
+  const locked=disabled||fetching;
   const dirty=!!url;
   useEffect(()=>{onDirty(dirty);},[dirty,onDirty]);
-  useEffect(()=>{onBusy(loading||fetching);},[loading,fetching,onBusy]);
+  useEffect(()=>{onBusy(fetching);},[fetching,onBusy]);
   const restore=(v:ProxySourceView|null)=>{
     setSaved(v);setUrl("");setAllowHttp(v?.allow_http??false);setResponse(v?.response??"text");
     setJsonPath(v?.json_path??"");setMapping(v?.fields??[...fields]);callbacks.current.onSource(v);
   };
   useEffect(()=>{
     let active=true;setLoading(true);setLoadError(false);callbacks.current.onSource(null);
-    api.proxySource<ProxySourceView|null>({action:"get",scope,provider}).then(async v=>{
+    const read=(provider:string)=>readWithin(api.proxySource<ProxySourceView|null>({action:"get",scope,provider}),t("ux.readTimeout"));
+    read(provider).then(async v=>{
       if(!active)return;
       // Restore an existing preview on first open; this only reads the vault,
       // never fetches from the supplier or overwrites a user's provider choice.
       if(initialRestore.current&&!v&&provider==="1024proxy"){
         initialRestore.current=false;
-        const other=await api.proxySource<ProxySourceView|null>({action:"get",scope,provider:"bestgo"});
+        const other=await read("bestgo");
         if(!active)return;
         if(other){setProvider("bestgo");return;}
       }
@@ -65,7 +67,7 @@ export function ProxySource({ scope, disabled, onSource, onBusy, onDirty, onErro
     return ()=>{alive.current=false;if(request.current)void api.proxySource({action:"cancel",scope,provider,request_id:request.current}).catch(()=>{});};
   },[scope,provider]);
   const fetchSource=async()=>{
-    if(locked||loadError||(!url&&!saved))return;
+    if(locked||loading||loadError||(!url&&!saved))return;
     if(saved&&await ask({title:t("src.replaceTitle"),detail:t("src.replaceDetail"),confirmLabel:t("src.fetchAgain")})===null)return;
     const id=crypto.randomUUID();request.current=id;setFetching(true);setStopping(false);onError(null);
     try{

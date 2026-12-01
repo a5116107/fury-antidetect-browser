@@ -80,12 +80,15 @@ def reject(agent, action, code, **kwargs):
 
 
 def ui(args, agent, home, url):
+    saved = agent.call('proxies.list')[0]
+    checked = agent.call('proxies.check', {'id': saved['id'], 'url': '', 'checker_url': 'http://check.invalid/json'})
+    assert checked['ok'] and checked['country'] == 'SG'
     env = {**agent.env, 'FURY_AGENT': str(args.agent.resolve()),
            'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': '--remote-debugging-port=9331',
            'WEBVIEW2_USER_DATA_FOLDER': str(home/'webview')}
     with socket.socket() as s:
         s.bind(('127.0.0.1', 9331))
-    for mode in ['main', 'minimum', 'restart']:
+    for mode in ['responsive', 'main', 'minimum', 'restart']:
         app = None
         with (home/'desktop.log').open('ab') as log:
             try:
@@ -128,7 +131,7 @@ def run(args):
         exit_server = stack.enter_context(serve(base['exit_proxy']({'socks5'}, {'check.invalid:80': target.server_address})))
         exit_name = f'source.exit.invalid:{exit_server.server_address[1]}'
         lines = [f'socks5://fixture-user:fixture-password@{exit_name}',
-                 f'socks5://fixture-user2:fixture-password@{exit_name}']
+                 f'{exit_name}:fixture-user2:fixture-password']
         supplier_server = stack.enter_context(serve(supplier(lines)))
         front = stack.enter_context(serve(helpers['proxy']('front-user','front-password', {
             'global.rrp.bestgo.work:8089': supplier_server.server_address, exit_name: exit_server.server_address})))
@@ -215,6 +218,9 @@ def run(args):
             if args.desktop:
                 # Native journey uses its actual operator scope, not fixture IPC scope.
                 ui(args,agent,home,URL)
+                inventory = agent.call('proxies.list')
+                assert len(inventory) == 2 and all(p['kind'] == 'socks5' for p in inventory), 'Native API import must automatically identify the scheme-free supplier row and preserve its peer URI'
+                print('PASS native scheme-free supplier import independently reads back SOCKS5 without a protocol override')
             operation(agent,'clear')
             assert len(agent.call('proxies.list')) >= 1, 'Discard never deletes saved endpoints'
         finally:

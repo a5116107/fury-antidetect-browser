@@ -16,7 +16,7 @@ import { ssoEnglish, ssoChinese } from "./locales/sso";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ar } from "./locales/ar";
 import { de } from "./locales/de";
 import { es } from "./locales/es";
@@ -4452,12 +4452,11 @@ export function useI18n(): {
   const resolved = resolve(language);
   const dict = dictionaries[resolved];
 
-  const t = (key: Key, vars?: Record<string, string | number>) =>
-    format(dict[key] ?? en[key], vars);
-
-  return {
-    t,
-    say: (e) => {
+  // Consumers use these callbacks as effect dependencies. Changing their
+  // identity on unrelated renders turns a list refresh into an IPC loop.
+  const t = useCallback((key: Key, vars?: Record<string, string | number>) =>
+    format(dict[key] ?? en[key], vars), [dict]);
+  const say = useCallback((e: unknown) => {
       const code = (e as { code?: unknown } | null)?.code;
       // `vars` fills a code's sentence with what only the agent knows, such
       // as the checker's own words for pxc.noIp (issue 39).
@@ -4470,12 +4469,17 @@ export function useI18n(): {
         if (label in dict) return t("err.denied", { perm: t(label as Key) });
       }
       return (e as Error)?.message ?? String(e);
-    },
+    }, [dict, t]);
+  const setLanguage = useCallback((l: Language) => {
+    localStorage.setItem(KEY, l);
+    listeners.forEach((fn) => fn());
+  }, []);
+
+  return {
+    t,
+    say,
     language,
     resolved: resolve(language),
-    setLanguage: (l) => {
-      localStorage.setItem(KEY, l);
-      listeners.forEach((fn) => fn());
-    },
+    setLanguage,
   };
 }

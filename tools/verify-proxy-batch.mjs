@@ -73,7 +73,7 @@ try {
   assert.equal(input.value, 'manually-edited'); assert.equal(applied.length, 1);
   console.log('PASS mixed-format single paste rejects stale responses across renders and preserves newer typing');
 } finally { delete globalThis.__proxyApiFixture; }
-const { proxyState, matchesProxy, proxyObservation, validProxyEndpoint, scopedSelection, draftWriter, remainingDraft } = await loadPure('../desktop/src/proxyExperience.ts');
+const { proxyState, matchesProxy, proxyObservation, proxyExitCountry, groupProxiesByExit, validProxyEndpoint, scopedSelection, draftWriter, remainingDraft, readWithin } = await loadPure('../desktop/src/proxyExperience.ts');
 assert.equal(proxyState(), 'unchecked');
 assert.equal(proxyState({ ok: true }, true), 'checking');
 assert.equal(proxyState({ ok: false, proxy_ok: true, checker_status: 429 }), 'limited');
@@ -96,18 +96,42 @@ assert.equal(matchesProxy(proxy, { ...filters, country: 'SG', protocol: 'http' }
 assert.deepEqual(scopedSelection([proxy], new Set(['one', 'hidden'])), [proxy]);
 assert.equal(proxyObservation(proxy, { action: 'check', status: 'pending', afterRotation: true }), undefined);
 assert.equal(proxyObservation(proxy, { action: 'rotate', status: 'error' }), proxy.last_check);
+const latest={...proxy,last_check:{ok:true,country:'SG',checked_at:200}};
+assert.equal(proxyObservation(latest,{action:'check',status:'error',checkedAt:100}),latest.last_check,'A stale UI action must not hide a newer saved check');
+assert.equal(proxyObservation(latest,{action:'check',status:'error',checkedAt:300}).ok,false,'A newer active-session verdict still wins');
 const sessionProxy = { ...proxy, session: { requested_country: 'US', label: 'SID-digest01' } };
 assert.equal(matchesProxy(sessionProxy, { ...filters, session: 'dynamic', query: 'SID-digest01' }, undefined, false, 0), true);
 assert.equal(matchesProxy(sessionProxy, { ...filters, session: 'fixed' }, undefined, false, 0), false);
 assert.equal(matchesProxy(proxy, { ...filters, session: 'fixed' }, undefined, false, 0), true);
 console.log('PASS unified verdicts distinguish lookup limits/staleness; filters and batch actions stay scoped');
+const unknown={...proxy,id:'unknown',last_country:null,last_check:undefined,session:{requested_country:'US'}};
+const us={...proxy,id:'us',last_country:'us',last_check:undefined};
+assert.equal(proxyExitCountry(unknown),'');
+assert.equal(proxyExitCountry(us),'US');
+assert.equal(proxyExitCountry({...us,last_check:{ok:true,country:'SG'}}),'SG');
+assert.equal(proxyExitCountry({...unknown,last_country:'unknown'}),'');
+assert.deepEqual(groupProxiesByExit([us,proxy,unknown,{...proxy,id:'sg2'}]).map(g=>[g.country,g.rows.map(p=>p.id)]),[['SG',['one','sg2']],['US',['us']],['',['unknown']]]);
+assert.deepEqual(groupProxiesByExit([us],()=>({ok:true,country:'JP'})).map(g=>g.country),['JP']);
+assert.equal(matchesProxy(unknown,{...filters,country:'unknown'},undefined,false,0),true);
+assert.equal(matchesProxy(us,{...filters,country:'US'},undefined,false,0),true);
+assert.deepEqual(groupProxiesByExit([]),[]);
+console.log('PASS automatic exit groups follow observed countries, preserve row order and keep requested-only regions unknown');
+assert.equal(await readWithin(Promise.resolve('ready'),'slow',20),'ready');
+await assert.rejects(readWithin(new Promise(()=>{}),'slow',10),/slow/);
+await assert.rejects(readWithin(Promise.reject(new Error('read failed')),'slow',20),/read failed/);
+console.log('PASS read deadlines release loading and retain the real failure without replaying requests');
 const writes = [];
 const writer = draftWriter(async value => { await tick(); writes.push(value); });
 await Promise.all([writer.write({ text: 'first' }), writer.write({ text: 'second' }), writer.write(null)]);
-assert.deepEqual(writes, [{ text: 'first' }, { text: 'second' }, null]);
+assert.deepEqual(writes, [{ text: 'first' }, null]);
+let recovered=false;
+const failingWriter=draftWriter(async value=>{if(value?.text==='fail')throw new Error('vault locked');recovered=true;});
+await assert.rejects(failingWriter.write({text:'fail'}),/vault locked/);
+await failingWriter.write(null);
+assert.equal(recovered,true,'A failed save must not poison the next clear');
 const draft = { text: 'saved\nfailed\nnot selected', protocol: 'auto', prefix: '', checker: 'quick', custom: '', selected: [1, 2] };
 assert.deepEqual(remainingDraft(draft, new Set([1])), { ...draft, text: 'failed\nnot selected', selected: [1] });
-console.log('PASS encrypted draft writes serialize; handled rows are removed without losing remaining selection');
+console.log('PASS encrypted drafts serialize and coalesce superseded writes; handled rows retain selection');
 console.log('PROXY_BATCH_QUEUE: PASS');
 
 // Optional real native WebView checks. Reuse the installed browser tool's
@@ -142,9 +166,9 @@ if (process.argv.includes('--cdp')) {
       const errors = [], requests = [];
       page.on('pageerror', e => errors.push(e.message));
       page.on('requestfailed', r => requests.push(r.url().split('?')[0]));
-      await page.locator('.proxyInventory tbody tr').first().waitFor();
+      await page.locator('.proxyInventory tbody tr:not(.proxyRegionHeading)').first().waitFor();
       if (label === 'desktop') {
-        const first = page.locator('.proxyInventory tbody tr').first();
+        const first = page.locator('.proxyInventory tbody tr:not(.proxyRegionHeading)').first();
         await first.getByRole('button',{name:'编辑',exact:true}).click();
         const oldName=await page.locator('#f-name').inputValue();
         await page.locator('#f-name').fill('很长的代理名称 '.repeat(20));
@@ -170,13 +194,13 @@ if (process.argv.includes('--cdp')) {
       }
       const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
       const metrics = await page.locator('.proxyTableScroll').evaluate(e => ({ height:e.clientHeight, top:e.getBoundingClientRect().top }));
-      const rowHeight = await page.locator('.proxyInventory tbody tr').first().evaluate(e => e.getBoundingClientRect().height);
+      const rowHeight = await page.locator('.proxyInventory tbody tr:not(.proxyRegionHeading)').first().evaluate(e => e.getBoundingClientRect().height);
       assert.ok(metrics.height >= 150, `Native ${label} table too short: ${metrics.height}`);
       assert.ok(rowHeight <= 76, `Native ${label} row too tall: ${rowHeight}`);
       const fit = () => page.evaluate(() => [...document.querySelectorAll('.proxyPageHead button,.proxyFilters input,.proxyFilters select,.proxyBatchBar button,.proxyBatchBar select')].filter(e => e.getClientRects().length).every(e => { const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1; }));
       assert.equal(await fit(), true, `Native ${label} toolbar overflow`);
       await page.locator('.proxyTableScroll').evaluate(e => { e.scrollTop=e.scrollHeight; });
-      const last = page.locator('.proxyInventory tbody tr').last();
+      const last = page.locator('.proxyInventory tbody tr:not(.proxyRegionHeading)').last();
       await last.getByRole('button', { name:'编辑',exact:true }).click();
       await page.locator('#f-host').waitFor();
       await page.getByRole('button', { name:'取消',exact:true }).click();
@@ -184,7 +208,7 @@ if (process.argv.includes('--cdp')) {
       assert.ok(Math.abs(head-metrics.top)<=2, `Native ${label} table heading not sticky`);
       await page.locator('.proxyTableScroll').evaluate(e => { e.scrollTop=0;e.scrollLeft=0; });
       for (const theme of ['dark','light']) {
-        await page.getByRole('button',{name:'设置前置代理',exact:true}).click();
+        await page.getByRole('button',{name:'设置',exact:true}).click();
         await page.getByRole('button',{name:theme==='dark'?'深色':'浅色',exact:true}).click();
         await page.getByRole('button',{name:'完成',exact:true}).click();
         assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
@@ -202,7 +226,7 @@ if (process.argv.includes('--cdp')) {
       await page.screenshot({path:`dist-win/proxy-visual-${label}-detail.png`});
       await page.keyboard.press('Escape');
       await drawer.waitFor({state:'detached'});
-      await page.getByRole('button',{name:'设置前置代理',exact:true}).click();
+      await page.getByRole('button',{name:'设置',exact:true}).click();
       await page.getByRole('button',{name:'深色',exact:true}).click();
       await page.getByRole('button',{name:'完成',exact:true}).click();
       await page.getByRole('button',{name:'批量导入与检测代理',exact:true}).click();
@@ -242,7 +266,7 @@ if (process.argv.includes('--cdp')) {
     }),true,'Independent installed-agent read must confirm the actual binding');
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await page.getByRole('navigation').getByRole('button', { name: '代理', exact: true }).click();
-    const assigned = page.locator('.proxyInventory tbody tr').filter({ hasText: 'socks.exit.invalid' }).filter({ hasText: /1 个环境/ });
+    const assigned = page.locator('.proxyInventory tbody tr:not(.proxyRegionHeading)').filter({ hasText: 'socks.exit.invalid' }).filter({ hasText: /1 个环境/ });
     await assigned.first().waitFor();
     assert.equal(await assigned.first().getByRole('button', { name: '删除', exact: true }).isDisabled(), true);
     console.log('PASS native product journey: import handoff, assign saved proxy, reopen persisted profile and protect its proxy from deletion');
@@ -283,7 +307,7 @@ if (process.argv.includes('--cdp')) {
     await page.locator('#ask-confirm').click();
     await page.locator('#f-host').waitFor({ state: 'detached' });
     console.log('PASS native WebView keyboard Escape cancels confirmation without losing fields; Tab stays inside the confirmation');
-    const row = page.locator('.proxyInventory tbody tr').first();
+    const row = page.locator('.proxyInventory tbody tr:not(.proxyRegionHeading)').first();
     const trigger = row.locator('.proxyName');
     await trigger.click();
     const detail = page.getByRole('dialog', { name: await trigger.textContent(), exact: true });
@@ -294,7 +318,7 @@ if (process.argv.includes('--cdp')) {
     await detail.waitFor({ state: 'detached' });
     assert.equal(await trigger.evaluate(e => e === document.activeElement), true);
     await page.getByRole('button', { name: /^待处理/ }).click();
-    assert.equal(await page.locator('.proxyInventory tbody tr').count(), 0);
+    assert.equal(await page.locator('.proxyInventory tbody tr:not(.proxyRegionHeading)').count(), 0);
     await page.getByRole('button', { name: '清除筛选', exact: true }).click();
     await page.getByRole('button', { name: /^可用/ }).click();
     for (const result of await page.locator('.proxyInventory tbody [data-proxy-state]').all()) assert.equal(await result.getAttribute('data-proxy-state'), 'ok');
@@ -318,7 +342,7 @@ if (process.argv.includes('--cdp')) {
       const fg = lum(palette[token]), ratio = (Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05);
       assert.ok(ratio >= 4.5, `${token} contrast ${ratio.toFixed(2)} below 4.5`);
     }
-    const rowHeight = await page.locator('.proxyInventory tbody tr').first().evaluate(e => e.getBoundingClientRect().height);
+    const rowHeight = await page.locator('.proxyInventory tbody tr:not(.proxyRegionHeading)').first().evaluate(e => e.getBoundingClientRect().height);
     assert.ok(rowHeight <= 76, `Compact rows should be <=76 CSS pixels, observed ${rowHeight}`);
     const tableHeight = await page.locator('.proxyTableScroll').evaluate(e => e.getBoundingClientRect().height);
     assert.ok(tableHeight >= 300, `Inventory should retain useful height, observed ${tableHeight}`);

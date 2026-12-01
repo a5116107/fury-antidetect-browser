@@ -1,30 +1,31 @@
 # Project state
 
 <!-- resume:start -->
-Goal14=11verified/3partial;main/oneworktree;ownedForksyncauthorized2026-12-01.
-origin=a5116107/fury-antidetect-browser(publictrueFork);officialupstreamfetchonly/
-pushdisabled. UserconfirmedalsoPiBrowseForkaronhy/pibrowse→a5116107/pibrowse.
-BothForkscreated/actionsdisabled. Furycustom/main=verifiedForkdefault;
-localcaf8d51+49custom vs upstream9d1c411+18new since6dcf979. Noforce/merge.
-Furylocalmaintracksorigin/custom/main;sourceSHAs+agent.rsblobmatchremote.
-PiBrowselocalmaintracksorigin/main;officialc89bd5d+deliverydocsonly synced.
-Bothghdefault=ownedFork;dryrunpushEverythingup-to-date;upstreampushblocked.
-Beforepushcustomhistorygitleaks6reviewed:5archiveSHA256+1unchangedpublicCDM
-constant;explicitprivate-input/tokens/privatekeyscan0matches. Evidencegithub-source-*.
-User§37 automaticAgent recovery fixed/verified/installed. Win57/Linux56,type/build/
-truecold/crash/32concurrent/exclusivelock→onebanner/retainedrow→autohealPASS.
-FinalWin358899a8/b467e023;normalPID275160;latest2profiles/11table/settingsintact;
-manager-onlyreplacement/no browserstop. NSIS716a76cb delivered;rollbackretained.
-Linux5d69c4ab/9a9f6aa4=build/sidecar/install;deb62d3b710 dpkg0;SIGKILL2→native
-settings/autorecovery/encryption/themes/keyboard/reopen/cleanup/proxyPASS.
-§35SQLx0.9/SQLite3.54.1/manualbackup/SSO/PG68/AOSP and§36channelguard retained.
-UI_OxuG6MH/DdugRU5d;newnative scratch0/212Bgeometrygone;REDshots retained.
-No officialpush,PR/release/deploy,real supplier,externalDBmigration,autobackup
-or olddelete retry. ExternalPM03supplier/CP4,PM12phone,PM14signer/physicalrestore/
-WSLg pending. Original14unchanged;historicalassetsBv6neEVy2757559Bretained.
+PV5 verified+installed:responsiveproxyimport/autorecognition/measuredexitgroups.
+Fury/main→ownedorigin/custom/main;oneworktree;upstreamfetchonly;PiBrowseunchanged.
+RED674idlelistreads/2s→stablei18ncallbackfix→0/2s;final source421mspreview/
+596msimport;installed413ms/581ms for100lines. 5sreadtimeout,retryclose/reopen,
+keyboardfocus,language,light/dark,900x560,groupSG→US/selection/restartPASS.
+Scheme-freeAPIautoSOCKS5 independentreadbackPASS;legacydraftauto/URIpreserved;
+newerpersistedcheckoutranksoldUIaction;encrypteddraftcoalescing/order/errorPASS.
+Userapproved10unboundHTTPgatewayautocorrection;SOCKS5detect+finalcheck10/10
+SG/2002.5–5s;IDs/accounts/passwords/session/otherrecordspreserved+readback.
+Installedmanagerce81af68=build/bundle;Agentunchangedb467e023;12tablehashes
+unchanged/integrityok. Finalnormalclose/reopenPID73716;normaluserdraft/API/
+grouping/ClosePASS. Installedfullsource+fullimportnativePASS;profilebinding/
+deleteguards/draftrestart and min256px/66pxrow themes/scroll/sticky/actionsPASS;
+page/console/requesterrors0. tsc/Vite/build/NSIS/models/syntax/secretsPASS.
+NSIS3c824912 atdist-win/fury-0.7.3-windows-x64-setup.exe;rollbackdirectory
+protects originalmanager/package/encryptedprecorrectionDB. Evidenceexisting
+proxy-responsiveness-*;fixturetemps/processesreclaimed;normaluserappretained.
+Tasksource deliverytoownedForkonly;GitHEAD/remoteidentify synchronizedrevision.
+No upstreammerge/force/PR/release/OSproxychange/autosupplierfetch/autobackup.
+Original14=11verified/3partial;nextobservationsPM03supplierAPI/CP4,PM12phone,
+PM14signer/physicalrestore/WSLg remain with operator/external owners below.
 <!-- resume:end -->
-
 ## Acceptance
+- PV5 verified/installed and delivered to the owned Fork: responsive import,
+  automatic protocols and measured exit groups. [Proxy contract](PROXY_EXPERIENCE.md).
 - Original PM total14: verified PM01/PM02/PM04/PM05/PM06/PM07/PM08/PM09/PM10/
   PM11/PM13 (11); PM03/PM12/PM14 partial (3). Full contract and evidence:
   [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md); original criteria never waived.

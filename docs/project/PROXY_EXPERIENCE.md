@@ -307,3 +307,91 @@ check active profile references before writing. No forced route switch occurs.
   SQLite 一致性备份为该目录的 `before-install.db`。无数据库 schema 迁移。
 - 本机功能已交付；团队服务器联调、原十条真实供应商测速及继承的宿主拦截
   清理等待仍按 STATE 保留，未把本地模拟吞吐当作商业代理速度或团队验证。
+
+
+## PV5 — responsive import and automatic exit groups (2026-12-01)
+
+User reported disabled API extraction controls, unresponsive clicks and a manual
+paste stuck at parsing/saving. The old real Windows release issued **674 proxy
+list reads in two idle seconds**. `useI18n` recreated `say` on every render;
+`Proxies.load` depended on it, so each completed read triggered the next read.
+Native IPC observation established the loop; directly reading the same agent's
+preview took 14 ms, so parsing or supplier latency was not the cause of that loop.
+
+- Stabilize translation/error/language callbacks until the language actually
+  changes. Keep the one existing list, parser, vault and transport.
+- Configuration reads never lock Close, source-mode selection or import settings.
+  Read-only draft/source/preview waits expire after five seconds with retry;
+  writes and supplier requests are never automatically replayed. Preserve stale
+  response/unmount guards and explicit supplier-quota confirmation.
+- Draft writes keep one active write and one coalesced latest snapshot, including
+  clear. Pending older saves never resurrect a cleared draft or build a typing
+  backlog. Importing does not require a network health check when the protocol
+  is explicit.
+- The saved inventory automatically groups by the last observed exit country,
+  preserves the existing sort within each region, and shows unobserved or unknown
+  regions separately. Account `region` parameters are not measured locations.
+  Country filters and group checkboxes respect the filtered inventory; rechecks
+  move rows into their observed group without rewriting proxy IDs or leases.
+- User additionally confirmed protocol recognition must be automatic. API imports
+  now default to `auto`, like paste/file; reopening an older draft resets its
+  protocol fallback to `auto` without changing its text or any explicit URI
+  scheme. A deliberately selected override has a clear consequence hint. The
+  existing native shared parser/protocol resolver still owns recognition.
+- A later user screenshot showed 6-second HTTP failures on a newly supplied
+  gateway. One bounded unmodified check reproduced that; auto-check identified
+  SOCKS5 and returned HTTP200 in3084ms. User approved automatic correction of
+  unbound/non-running records only. Ten eligible records were independently
+  detected, updated only in protocol, and checked again:10/10 succeeded, all SG,
+  2500–4965ms final checks. IDs/account/password/session/other records preserved;
+  no supplier fetch, rotation, direct fallback or running-environment change.
+  Encrypted rollback DB and redacted result metadata stay in ignored dist-win.
+- Verification: pure queue/filter/group/deadline/draft recovery and TypeScript/Vite
+  pass. The initial fixed release passes 100-line native parsing612ms/import525ms,
+  idle0listreads/2s, group selection/SG→US/regroup/restart, 5s stalled-source
+  close/reopen, themes/minimum sizes and keyboard. Full native import covers
+  profile assignment/readback/delete guards, draft persistence and layout:
+  1280x800 table353px,900x560 table256px,66px rows;console/page/network errors0.
+  Final auto-default/legacy-draft/delayed-preview/language-switch rerun passes:
+  preview421ms/import596ms,0idlelistreads/2s; scheme-free API row independently
+  read back as SOCKS5. The installed executable passes the same full journey:
+  preview413ms/import581ms, no source/network/console errors. Normal user data
+  scope also opens/parses the retained draft and API configuration with auto
+  selected, usable Close and ordinary navigation; no supplier fetch or inventory
+  mutation is submitted by that smoke check. The delayed-preview test exposed focus
+  being left on its removed Retry button; retry now focuses the live input before
+  replacing its content so Escape and keyboard navigation remain inside the modal. Evidence reuses `dist-win/proxy-responsiveness-*` and
+  `proxy-regions-*.png`; screenshots contain task-owned local fixtures only.
+
+
+### PV5 delivery identity
+
+- Final Windows manager installed in the existing `%LOCALAPPDATA%/Fury` location:
+  SHA256 `ce81af680a26ee0f3cd17dc762cf45a543f44ae79ecf1f6a59ce53f44571ee56`,
+  equal to the built/bundled executable. Agent remains byte-identical
+  `b467e0233362aff6f95b7de67a5014c93db03626105006627503f84421343e88`.
+- Latest12 user-table hashes were identical across replacement; SQLite integrity
+  was `ok`. The final manager closed normally, reopened at normal entry PID73716,
+  and its real local import/API/grouping smoke passed. Runtime data may continue
+  changing through normal operator actions; no historical table snapshot is
+  restored over them. Deliberate protocol correction is separately recorded.
+- NSIS package at `dist-win/fury-0.7.3-windows-x64-setup.exe`:
+  SHA256 `3c8249126508cdb3b78ba70d3f5a9b61722af1ba43033f5df73ba4cf5cf32fad`.
+  This session applied manager-only replacement, not the installer-wide kill
+  hook. Original manager/package and encrypted pre-correction snapshot remain
+  in the existing task-owned rollback directory. No OS proxy, Agent, browser
+  environment, cloud device, automatic supplier fetch or upstream branch changed.
+- Evidence: `proxy-responsiveness-{native,installed-native,normal-user,installed-
+  identity,provider-correction,frontend-build,windows-build,windows-package}.*`,
+  focused model output and region/source/import screenshots in ignored dist-win.
+  The first unknown-route missing-core layout failure, network-tab-only theme
+  selector failure, delayed transport test release race, retry-focus failure and
+  Windows bundle-in-use failure are retained with causal corrections. Thresholds
+  and business assertions were not weakened to pass those checks.
+
+- Final installed full manual-import/profile-binding/draft/permission/visual suite
+  also passes (`proxy-responsiveness-final-import.log`):900x560 table256px,66px
+  rows, native close/restart and original guards; page/console/request errors0.
+  Both source/native and installed/normal-user evidence establish loading and
+  behavior separately from the Git source delivery. This completes PV5, not the
+  original14-product-task external observations.

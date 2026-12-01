@@ -1836,3 +1836,63 @@ separate maintained source from official release downloads; no code, runtime
 endpoint, executable or database changed for repository publication. Final
 delivery notes are synchronized on those same tracked branches, not a new
 branch or mirror. Existing external product acceptance remains pending.
+
+
+## 2026-12-01 — PV5 proxy responsiveness, measured regions and protocol defaults
+
+The user's disabled API dialog and slow paste were reproduced on the real
+Windows native release:674 proxy inventory reads in two idle seconds. The
+translation hook recreated callbacks, including `say`, on every render;
+`Proxies.load` depended on that reference and its state writes retriggered the
+fetch. Direct offline preview on the same normal Agent took14ms. Stabilize the
+existing hook callbacks until the language changes, rather than debounce the
+symptom or add another parser/list/transport. Native read observation—not an
+injected invoke wrapper—must pin the regression.
+
+Only supplier extraction/check/import is a mutation lock. Reading saved supplier
+configuration leaves Close, source tabs and settings usable. Read-only local
+waits bound to5s with retry and late-result/unmount protection; never retry or
+replay a supplier request or save automatically. Coalesce pending encrypted
+snapshots behind the single active draft write; latest clear/save wins and a
+failed save does not poison future writes. Newer persisted check timestamps
+outrank an older settled UI action so stale red verdicts cannot hide recovery.
+
+The inventory's only renderer now groups by last observed exit country and
+retains sorting within each group. Unknown exits stay separate, including
+records with requested session-country parameters but no measured location.
+Group selection uses only filtered members. A real check can move a row to its
+new country; group labels/counts derive from evidence, not a proxy-name change
+or lease/resource-pool reassignment.
+
+After the first manager update, the user showed six-second HTTP failures for a
+new gateway. One unchanged live check reproduced it; automatic checking on the
+same route returned SOCKS5/HTTP200 in3084ms. User approved correcting unbound,
+non-running records and then clarified that recognition must be automatic.
+API extraction defaults to auto, as paste/file does; reopening legacy drafts
+resets the fallback protocol to auto but retains the text/selection/checker and
+explicit line schemes. Explicit overrides explain their effect. Ten eligible
+old records were independently detected/corrected/checked:10/10 succeeded in
+SG, final per-row checks2500–4965ms. IDs/accounts/passwords/session fragments,
+other records and the front route were preserved; no supplier fetch/rotation,
+direct fallback or bound/running-environment change. An encrypted SQLite
+snapshot in the existing ignored rollback root and redacted row-result metadata
+provide rollback/evidence without publishing credentials.
+
+The first replacement preserved12 user-table hashes and the latest1079-character
+paste read via UIA, then encrypted and independently read back via IPC. Normal
+close of the original wedged manager did not complete, so only that exact
+manager was stopped after preservation. Original Agent/sidecar remained
+b467e023; no browser-stop command or installer process-wide kill hook was used.
+Final source/installed acceptance and delivery evidence live in STATE and the
+existing proxy contract; original14 product criteria/external waits are retained.
+
+
+PV5 final installed manager ce81af68 equals the final built/bundled binary;
+Agent b467e023 is unchanged.12 tables stayed identical across replacement,
+normal close/reopen and normal draft/API/grouping smoke passed. Actual installed
+source+import suites (isolated data) passed automatic scheme-free imports,
+legacy drafts, stalled reads, focus/Escape, language switching and themes/sizes.
+Native idle reads0/2s;100linepreview413ms/import581ms. Final NSIS3c824912 is
+at the existing deliverable path; original rollback and encrypted pre-correction
+DB are retained. One stable root/branch, all task-owned source is delivered to
+the owned custom/main Fork; no official push, PR, release or automatic cloud sync.
