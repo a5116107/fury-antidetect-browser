@@ -1794,3 +1794,36 @@ Rollback uses prior verified installers. Temporary212B geometry and owned
 native failure scratch reclaimed; logs/screenshots preserved; old host-rejected
 targets untouched. Original supplier/phone/signer/physicalrestore/WSLg criteria
 remain open, while this concrete user-reported recovery task is complete.
+
+
+## 2026-12-01 — User-owned official GitHub forks and source synchronization
+
+User explicitly requests GitHub repository creation, source sync and actual
+official Fork relationships, then confirms both Fury and PiBrowse. Authenticated
+owner is a5116107. Public upstreams imply public Forks, stated before creation.
+Fury destination https://github.com/a5116107/fury-antidetect-browser is a real
+GitHub Fork of furyteamtop/fury-antidetect-browser, not an independent mirror.
+origin now points to the owned Fork; upstream retains the official fetch URL
+and an invalid push URL to guard against accidental writes. Default pushes
+target origin. No PR, official write, release, update signing or deployment.
+
+Official main9d1c411 has18 newer commits, while local caf8d51 has49 custom
+commits since integrated6dcf979. Preserve both histories without force-pushing,
+rebasing or marking unreviewed updates integrated. Push maintained local main
+to owned custom/main and make that the Fork default; keep owned main as the
+initial official checkout. Adopt upstream separately only after compatibility
+review and applicable custom regressions. PiBrowse's existing directory was
+empty, so initialize/fetch its true aronhy/pibrowse Fork into that same root;
+never import Fury customizations into an unrelated PiBrowse branch.
+
+Before publication gitleaks scans all49 outgoing custom commits:6 candidates,
+not an empty report. Five are fixed public Android runtime file SHA256 values;
+one is the exact pre-existing public upstream alternate CDM build constant,
+confirmed against baseline GN files. A separate bounded history scan finds
+no actual user-supplied proxy auth, GitHub tokens or private-key headers in
+custom blobs. Ignore rules keep builds, caches, actual profiles/databases,
+logs and real secrets local; original licenses/attribution remain unchanged.
+Evidence stays under existing ignored dist-win/github-source-*. Actions are
+disabled on both new Forks before push: synchronization is not CI, Pages or
+release/deploy authorization. Remote tip and local tree are checked after push;
+runtime installation acceptance is unchanged by publishing the source.

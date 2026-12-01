@@ -1,28 +1,26 @@
 # Project state
 
 <!-- resume:start -->
-Goal14=11verified/3partial;main/oneworktree/localcommitonly.
-User§37 automaticAgent recovery fixed/verified/installed; oldnativeRED retained.
-Only ordinary initialabsent connect restoresAgent before send; no sent-op replay;
-shutdown/versionnegotiation neverstart;originalCWD,busy/denied,cooldown retained.
-Sequential shell→list publishesrecovery,retainslastrows;singlebanner+no terminalcopy.
-FinalWin57/Linux56,typecheck/buildPASS. Windowsactualcold/no prestart+privatecrash
-withJSclockpaused→ordinaryproxyread+32concurrentPASS;exclusiveAgentlock→onebanner/
-retainedrow→automatichealPASS. Samefinalinstallednative/zeroerrors/cleanupPASS.
-LinuxactualinstalledSIGKILL2→normalnetworkcontrols/autorecovery/encrypteddata/
-themes/sizes/keyboard/reopen2/cleanup/proxyregressionsPASS. Snapshot §37.1.
-FinalWin358899a8/b467e023;normalPID275160/no debugport; no oldwarningsvisible.
-Useropenedthenclosedbrowser/editedproxies during delivery;no stop command sent.
-Manager-only replacement preserveslatest2profiles/11tablecontent/settings/integrity;
-unchangedAgent. FinalNSIS716a76cb delivered(notclaiminstalled);rollbackretained.
-FinalLinux5d69c4ab/9a9f6aa4=sidecar/build/install;deb62d3b710 dpkg0.
-UI_OxuG6MH/DdugRU5d. Newnative scratch+212Bgeometry reclaimed;REDshots retained.
-§35SQLx0.9/SQLite3.54.1/manualbackup/SSO/PG68/AOSP evidence remains valid.
-§36 ownedchannel guard unconfigured/no unsignedfallback preserved.
-No upstream push,real supplier,externalDBmigration,auto backup or olddelete retry.
-ExternalPM03supplier+CP4,PM12physicalphone,PM14signer/channel/platformupdate+
-physicalrestore/RTO/WSLg remain pending with owners below. Historicalassets
-retained incl Bv6neEVy2757559B;do not claim globaldone or all disk reclaimed.
+Goal14=11verified/3partial;main/oneworktree;ownedForksyncauthorized2026-12-01.
+origin=a5116107/fury-antidetect-browser(publictrueFork);officialupstreamfetchonly/
+pushdisabled. UserconfirmedalsoPiBrowseForkaronhy/pibrowse→a5116107/pibrowse.
+BothForkscreated/actionsdisabled. Fyrmaintainedcustom/main proposeddefault;
+localcaf8d51+49custom vs upstream9d1c411+18new since6dcf979. Noforce/merge.
+Next commitnewdeliverypolicy→pushmain:custom/main→setdefault→verifySHA;
+PiBrowseexistingemptyrootnowinitializedc89bd5d=origin/main=upstream/main.
+Beforepushcustomhistorygitleaks6reviewed:5archiveSHA256+1unchangedpublicCDM
+constant;explicitprivate-input/tokens/privatekeyscan0matches. Evidencegithub-source-*.
+User§37 automaticAgent recovery fixed/verified/installed. Win57/Linux56,type/build/
+truecold/crash/32concurrent/exclusivelock→onebanner/retainedrow→autohealPASS.
+FinalWin358899a8/b467e023;normalPID275160;latest2profiles/11table/settingsintact;
+manager-onlyreplacement/no browserstop. NSIS716a76cb delivered;rollbackretained.
+Linux5d69c4ab/9a9f6aa4=build/sidecar/install;deb62d3b710 dpkg0;SIGKILL2→native
+settings/autorecovery/encryption/themes/keyboard/reopen/cleanup/proxyPASS.
+§35SQLx0.9/SQLite3.54.1/manualbackup/SSO/PG68/AOSP and§36channelguard retained.
+UI_OxuG6MH/DdugRU5d;newnative scratch0/212Bgeometrygone;REDshots retained.
+No officialpush,PR/release/deploy,real supplier,externalDBmigration,autobackup
+or olddelete retry. ExternalPM03supplier/CP4,PM12phone,PM14signer/physicalrestore/
+WSLg pending. Original14unchanged;historicalassetsBv6neEVy2757559Bretained.
 <!-- resume:end -->
 
 ## Acceptance
