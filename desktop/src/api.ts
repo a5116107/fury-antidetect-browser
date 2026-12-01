@@ -199,6 +199,12 @@ export interface SecurityPolicy {
   sensitive_actions_2fa: boolean;
 }
 
+export interface SsoProvider {
+  org_id:string; slug:string; label:string; issuer:string; client_id:string;
+  redirect_uri:string; enabled:boolean; revision:string;
+}
+export interface SsoBinding {id:string;user_id:string;email:string;subject:string}
+
 export interface LoginEvent {
   id: number;
   email: string;
@@ -1140,6 +1146,15 @@ export const api = {
   },
   loginTotp: (email: string, password: string, challenge: string, code: string): Promise<LoginOutcome> =>
     cmd<LoginOutcome>("login_totp", { email, password, challenge, code }),
+  unlockWorkspace:(password:string):Promise<Me>=>cmd("unlock_workspace",{password}),
+  ssoBegin:(workspace:string):Promise<{authorize_url:string;expires_in:number}>=>cmd("sso_begin",{workspace}),
+  ssoStatus:():Promise<{state:"pending"|"ready"|"failed";code?:string}>=>cmd("sso_status"),
+  ssoComplete:(challenge:string|null=null,code:string|null=null):Promise<LoginOutcome>=>cmd("sso_complete",{challenge,code}),
+  ssoCancel:():Promise<void>=>cmd("sso_cancel"),
+  ssoConfiguration:(provider:SsoProvider|null=null):Promise<{provider:SsoProvider|null}>=>cmd("sso_configuration",{provider}),
+  ssoBindings:():Promise<{bindings:SsoBinding[]}>=>cmd("sso_bindings",{action:"list",value:null}),
+  ssoBind:(user_id:string,subject:string):Promise<{id:string}>=>cmd("sso_bindings",{action:"bind",value:{user_id,subject}}),
+  ssoUnbind:(id:string):Promise<unknown>=>cmd("sso_bindings",{action:"unbind",value:{id}}),
 
   // ---- team security -----------------------------------------------------
 

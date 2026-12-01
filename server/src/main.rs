@@ -11,6 +11,7 @@
 mod shares;
 mod api;
 mod auth;
+mod oidc;
 mod enroll;
 mod error;
 mod mail;
@@ -33,6 +34,7 @@ use sqlx::PgPool;
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
+    pub oidc: Arc<oidc::Broker>,
     /// Whether a stranger may make themselves an account.
     ///
     /// Off unless `FURY_OPEN_SIGNUP=1`. A self-hosted server is somebody's own
@@ -182,11 +184,16 @@ async fn main() -> anyhow::Result<()> {
         },
         None => tracing::info!("mail: off (no FURY_SMTP_URL), invited addresses are not confirmed"),
     }
-    let state = Arc::new(AppState { db, open_signup, limits, mailer });
+    let state = Arc::new(AppState { db, oidc: Default::default(), open_signup, limits, mailer });
     let app = Router::new()
         .route("/healthz", get(healthz))
         .merge(api::routes())
-        .layer(tower_http::trace::TraceLayer::new_for_http())
+        .layer(tower_http::trace::TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<axum::body::Body>| {
+            // Authorization callbacks contain one-time codes. Trace only the
+            // matched route, never a raw path/query or bearer header.
+            let route=request.extensions().get::<axum::extract::MatchedPath>().map(|p|p.as_str()).unwrap_or("unmatched");
+            tracing::info_span!("http",method=%request.method(),route)
+        }))
         .with_state(state);
 
     tracing::info!(%bind, "fury-server listening");
@@ -219,14 +226,12 @@ pub async fn connect() -> anyhow::Result<PgPool> {
         // user's request reading another user's rows — is the exact failure RLS
         // exists to stop, and a defence that depends on one line never being
         // deleted is not a defence.
-        .after_release(|conn, _meta| {
-            Box::pin(async move {
-                sqlx::query("SELECT set_config('app.user_id', '', false)")
-                    .execute(conn)
-                    .await?;
-                Ok(true)
-            })
-        })
+        .after_release(|conn,_|Box::pin(clear_request_identity(conn)))
         .connect(&database_url)
         .await?)
+}
+
+pub(crate) async fn clear_request_identity(conn:&mut sqlx::PgConnection)->Result<bool,sqlx::Error> {
+    sqlx::query("SELECT set_config('app.user_id','',false),set_config('app.org_id','',false)").execute(conn).await?;
+    Ok(true)
 }

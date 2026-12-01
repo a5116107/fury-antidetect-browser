@@ -10,6 +10,7 @@ import { frontProxyEnglish, frontProxyChinese } from "./locales/front-proxy";
 import {mirrorEnglish,mirrorChinese} from "./locales/mirror";
 import { proxyPoolsEnglish } from "./locales/proxy-pools";
 import { localApiEnglish, localApiChinese } from "./locales/local-api";
+import { ssoEnglish, ssoChinese } from "./locales/sso";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
@@ -69,6 +70,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 };
 
 const en = {
+  ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
   ...localApiEnglish,
@@ -1501,6 +1503,7 @@ export function dictionary(): Record<string, string> {
  *  translation stops the build rather than silently showing an identifier to a
  *  Russian-speaking operator. */
 const ru: Record<Key, string> = {
+  ...ssoEnglish,
   "pool.deviceRecovery":"Устройство «{device}» было прервано. Восстановите его в разделе Cloud devices перед освобождением прокси.",
   ...devicesEnglish,
   ...backupEnglish,
@@ -2974,6 +2977,7 @@ const zh: Record<Key, string> = {
   ...devicesChinese,
   ...backupChinese,
   ...localApiChinese,
+  ...ssoChinese,
   ...healthChinese,
   ...coresChinese,
   ...deviceHostChinese,

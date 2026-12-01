@@ -59,6 +59,7 @@ pub struct AppState {
     /// attempt through. The attempt's handle is also in settings, so a 24-hour
     /// wait survives a restart; the code never is.
     pub recovery: Mutex<Option<Recovering>>,
+    pub sso: Mutex<Option<crate::oidc::Pending>>,
 }
 
 pub struct Recovering {
@@ -124,13 +125,13 @@ type R<T> = Result<T, ApiErr>;
 // transport
 // ---------------------------------------------------------------------------
 
-enum Body {
+pub(crate) enum Body {
     None,
     Json(serde_json::Value),
 }
 
 impl AppState {
-    fn server_url(&self) -> R<String> {
+    pub(crate) fn server_url(&self) -> R<String> {
         self.settings
             .lock()
             .unwrap()
@@ -179,7 +180,7 @@ impl AppState {
     ///
     /// Lazy: the first command that needs it pays for the keychain read, and
     /// nothing on the startup path does.
-    fn org_key(&self) -> Option<[u8; 32]> {
+    pub(crate) fn org_key(&self) -> Option<[u8; 32]> {
         if let Some(key) = *self.org_key.lock().unwrap() {
             return Some(key);
         }
@@ -198,7 +199,7 @@ impl AppState {
     /// One request. Locks are taken and released before any `.await`, because a
     /// guard held across a suspension point would make the future non-Send and,
     /// worse, could deadlock two commands issued from the same click.
-    async fn call<T: serde::de::DeserializeOwned>(
+    pub(crate) async fn call<T: serde::de::DeserializeOwned>(
         &self,
         method: reqwest::Method,
         path: &str,
@@ -647,7 +648,8 @@ pub struct Me {
 }
 
 #[derive(Deserialize)]
-struct LoginOk {
+pub(crate) struct LoginOk {
+    #[serde(default)]
     token: String,
     wrapped_private_key: String,
     kdf_salt: String,
@@ -717,7 +719,7 @@ pub async fn login_totp(state: State<'_, AppState>, email: String, password: Str
     Ok(LoginOutcome { me: Some(me), challenge: None, must_enrol_totp: false })
 }
 
-async fn finish_login(state: &State<'_, AppState>, ok: LoginOk, email: &str, password: &str) -> R<Me> {
+pub(crate) async fn finish_login(state: &State<'_, AppState>, ok: LoginOk, email: &str, password: &str) -> R<Me> {
     // Never backwards. A generation below what this machine has already seen
     // from this server is a rollback, whatever produced it. Before the token
     // is kept: a sign-in that is refused must not leave a session behind.
@@ -737,7 +739,7 @@ async fn finish_login(state: &State<'_, AppState>, ok: LoginOk, email: &str, pas
         }
     }
 
-    state.session.store(&ok.token);
+    if !ok.token.is_empty() {state.session.store(&ok.token);}
 
     // Unwrap the organisation key while the password is still in hand — it is
     // the only moment it exists in this process. A failure here is not fatal to

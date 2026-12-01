@@ -35,6 +35,7 @@ use crate::AppState;
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
+        .merge(crate::oidc::routes())
         .route("/v1/auth/login", post(login))
         .route("/v1/auth/logout", post(logout))
         .route("/v1/auth/login/totp", post(crate::security::login_totp))
@@ -70,6 +71,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/v1/auth/signup", post(signup))
         .route("/v1/server", get(server_info))
         .route("/v1/me", get(whoami))
+        .route("/v1/me/keys", get(own_key_material))
         .route("/v1/projects", get(list_projects).post(create_project))
         .route(
             "/v1/projects/{project_id}",
@@ -255,7 +257,7 @@ async fn login(
         return Ok(Json(json!({ "second_factor": "totp", "challenge": challenge })));
     }
 
-    let body = issue_session(&state, user_id, &req.machine_name, req.machine_id.as_deref(), ip, ua.as_deref()).await?;
+    let body = issue_session(&state, user_id, &req.machine_name, req.machine_id.as_deref(), ip, ua.as_deref(), None).await?;
     security::record_login(&state.db, attempt(org_id, Some(user_id), "ok")).await;
     if let (Some(o), false) = (org_id, known) {
         security::audit_login_event(&state.db, o, user_id, "login.new_device", json!({
@@ -283,17 +285,22 @@ pub(crate) async fn issue_session(
     machine_id: Option<&str>,
     ip: Option<std::net::IpAddr>,
     user_agent: Option<&str>,
+    source: Option<crate::oidc::SessionSource>,
 ) -> ApiResult<serde_json::Value> {
-    let (wrapped_private_key, kdf_salt): (Vec<u8>, Vec<u8>) =
-        sqlx::query_as("SELECT wrapped_private_key, kdf_salt FROM users WHERE id = $1")
-            .bind(user_id)
-            .fetch_one(&state.db)
-            .await?;
-
+    let mut transaction=state.db.begin().await?;
+    if let Some(source)=&source {
+        let active:Option<(Uuid,)> = sqlx::query_as("SELECT b.id FROM oidc_bindings b JOIN org_oidc p ON p.org_id=b.org_id \
+            JOIN users u ON u.id=b.user_id JOIN org_members m ON m.org_id=b.org_id AND m.user_id=b.user_id \
+            WHERE b.id=$1 AND b.user_id=$2 AND b.org_id=$3 AND p.revision=$4 AND p.enabled AND u.disabled_at IS NULL AND $5>now() FOR SHARE OF b,p,u,m")
+            .bind(source.binding_id).bind(user_id).bind(source.org_id).bind(source.revision).bind(source.expires_at)
+            .fetch_optional(&mut *transaction).await?;
+        if active.is_none(){return Err(ApiError::Unauthenticated);}
+    }
+    let mut body=key_material(&mut transaction,user_id,source.as_ref().map(|s|s.org_id)).await?;
     let (raw, digest) = auth::new_token();
     sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, expires_at, machine_name, machine_id, ip, user_agent) \
-         VALUES ($1, $2, now() + ($3 || ' hours')::interval, $4, $5, $6::inet, $7)",
+        "INSERT INTO sessions (token_hash, user_id, expires_at, machine_name, machine_id, ip, user_agent, org_id, oidc_binding_id, oidc_expires_at) \
+         VALUES ($1, $2, now() + ($3 || ' hours')::interval, $4, $5, $6::inet, $7, $8, $9, $10)",
     )
     .bind(&digest)
     .bind(user_id)
@@ -302,43 +309,39 @@ pub(crate) async fn issue_session(
     .bind(machine_id)
     .bind(ip.map(|i| i.to_string()))
     .bind(user_agent)
-    .execute(&state.db)
+    .bind(source.as_ref().map(|s|s.org_id))
+    .bind(source.as_ref().map(|s|s.binding_id))
+    .bind(source.as_ref().map(|s|s.expires_at))
+    .execute(&mut *transaction)
     .await?;
 
-    // The wrapped keys travel with the session, because the client needs them
-    // on every machine and holding them locally would mean a second place they
-    // can be lost. They are useless to anyone who intercepts them: the private
-    // key opens only under a key derived from the password, and the ORK opens
-    // only under the private key.
-    let org: Option<(Uuid, Option<Vec<u8>>, String, Option<i32>)> = sqlx::query_as(
-        "SELECT org_id, wrapped_ork, role::text, ork_generation \
-         FROM org_members WHERE user_id = $1 LIMIT 1",
-    )
-    .bind(user_id)
-    .fetch_optional(&state.db)
-    .await?;
+    transaction.commit().await?;
+    body["token"]=json!(raw);
+    Ok(body)
+}
 
+/// Encrypted key material is available only for the authenticated member's
+/// selected workspace. It still needs that member's local unlock password;
+/// OIDC and a remembered opaque session do not supply an organization key.
+async fn own_key_material(mut db: auth::Db) -> ApiResult<Json<serde_json::Value>> {
+    let caller=db.caller;
+    Ok(Json(key_material(db.as_mut(),caller.user_id,Some(caller.org_id)).await?))
+}
+
+async fn key_material(connection:&mut sqlx::PgConnection,user_id:Uuid,org_id:Option<Uuid>) -> ApiResult<serde_json::Value> {
+    let (email,public_key,wrapped_private_key,kdf_salt):(String,Vec<u8>,Vec<u8>,Vec<u8>)=
+        sqlx::query_as("SELECT email,public_key,wrapped_private_key,kdf_salt FROM users WHERE id=$1 AND disabled_at IS NULL")
+        .bind(user_id).fetch_one(&mut *connection).await?;
+    let org:Option<(Uuid,Option<Vec<u8>>,String,Option<i32>)>=sqlx::query_as(
+        "SELECT org_id,wrapped_ork,role::text,ork_generation FROM org_members WHERE user_id=$1 AND ($2::uuid IS NULL OR org_id=$2) LIMIT 1")
+        .bind(user_id).bind(org_id).fetch_optional(connection).await?;
     use base64::Engine;
-    let b64 = |v: &[u8]| base64::engine::general_purpose::STANDARD.encode(v);
-
+    let b64=|v:&[u8]|base64::engine::general_purpose::STANDARD.encode(v);
     Ok(json!({
-        "token": raw,
-        "user_id": user_id,
-        "wrapped_private_key": b64(&wrapped_private_key),
-        "kdf_salt": b64(&kdf_salt),
-        "org_id": org.as_ref().map(|(id, _, _, _)| *id),
-        "role": org.as_ref().map(|(_, _, r, _)| r.clone()),
-        // None means enrolled but not yet handed the organisation key: they can
-        // sign in and see the shape of the team, and decrypt nothing.
-        "wrapped_ork": org.as_ref().and_then(|(_, ork, _, _)| ork.as_deref()).map(b64),
-        // Which generation this wrapping belongs to.
-        //
-        // Without it a client cannot tell a current key from a retired one, and
-        // the wrapping carries no signature — `seal_to` is anonymous by design.
-        // A server that kept a member's pre-rotation blob could serve it back
-        // and quietly return them to a key somebody else still holds. The
-        // client refuses anything below the highest generation it has seen.
-        "ork_generation": org.as_ref().and_then(|(_, _, _, g)| *g),
+        "email":email,"user_id":user_id,"public_key":b64(&public_key),"wrapped_private_key":b64(&wrapped_private_key),"kdf_salt":b64(&kdf_salt),
+        "org_id":org.as_ref().map(|(id,_,_,_)|*id),"role":org.as_ref().map(|(_,_,role,_)|role.clone()),
+        "wrapped_ork":org.as_ref().and_then(|(_,key,_,_)|key.as_deref()).map(b64),
+        "ork_generation":org.as_ref().and_then(|(_,_,_,generation)|*generation),
     }))
 }
 
@@ -954,7 +957,7 @@ async fn complete_enrollment(
 /// can be checked is a real database.
 pub(crate) const WHOAMI_SQL: &str = "SELECT u.email, EXISTS ( \
          SELECT 1 FROM org_members m \
-         WHERE m.user_id = u.id AND m.wrapped_ork IS NOT NULL \
+         WHERE m.user_id = u.id AND m.org_id = $2 AND m.wrapped_ork IS NOT NULL \
      ) FROM users u WHERE u.id = $1";
 
 /// Who the presented token belongs to.
@@ -969,6 +972,7 @@ async fn whoami(
 ) -> ApiResult<Json<serde_json::Value>> {
     let (email, has_org_key): (String, bool) = sqlx::query_as(WHOAMI_SQL)
         .bind(caller.user_id)
+        .bind(caller.org_id)
         .fetch_one(&state.db)
         .await?;
     Ok(Json(json!({

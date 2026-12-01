@@ -60,7 +60,7 @@ async fn world() -> Option<World> {
             .bind(ORG_A).bind(id).bind(role).bind(ork).execute(&mut c).await.unwrap();
     }
     let pool = crate::connect().await.unwrap();
-    let state = Arc::new(crate::AppState { db: pool.clone(), open_signup: false, limits: Default::default(), mailer: None });
+    let state = Arc::new(crate::AppState { db: pool.clone(), oidc: Default::default(), open_signup: false, limits: Default::default(), mailer: None });
     let app = axum::Router::new().merge(crate::api::routes()).with_state(state);
     Some(World { app, pool, owner_secret: owner.secret })
 }

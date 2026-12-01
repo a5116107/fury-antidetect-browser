@@ -30,7 +30,7 @@ def free_port():
     with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
 
 @contextlib.contextmanager
-def native_client(args, home, front, helpers):
+def native_client(args, home, front, helpers, extra_env=None):
     """Each client has its own agent, vault, pipe and WebView data; cores are reused."""
     home.mkdir()
     agent=helpers['Agent'](args.agent.resolve(),args.core.resolve(),home)
@@ -39,7 +39,7 @@ def native_client(args, home, front, helpers):
         agent.start()
         agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='front-user',password='front-pass',clear_auth=False))
         port=free_port()
-        env={**agent.env,'FURY_AGENT':str(args.agent.resolve()),
+        env={**agent.env,**(extra_env or {}),'FURY_AGENT':str(args.agent.resolve()),
             'WEBVIEW2_USER_DATA_FOLDER':str(home/'webview'),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':f'--remote-debugging-port={port}'}
         log=(home/'desktop.log').open('wb')
         app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)

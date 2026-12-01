@@ -356,15 +356,15 @@ pub async fn login_totp(
     // request: they were recorded when the password was checked, and a code
     // presented from a different address than the password is worth seeing
     // in the journal as the address that started it.
-    let row: Option<(Uuid, Option<String>, String, Option<String>, Option<String>, i32)> =
+    let row: Option<(Uuid, Option<String>, String, Option<String>, Option<String>, i32, Option<Uuid>, Option<Uuid>, Option<time::OffsetDateTime>, Option<Uuid>)> =
         sqlx::query_as(
-            "SELECT user_id, host(ip), machine_name, machine_id, user_agent, attempts FROM login_challenges \
+            "SELECT user_id, host(ip), machine_name, machine_id, user_agent, attempts, org_id, oidc_binding_id, oidc_expires_at, oidc_revision FROM login_challenges \
              WHERE id = $1 AND expires_at > now()",
         )
         .bind(req.challenge)
         .fetch_optional(&state.db)
         .await?;
-    let Some((user_id, ip, machine_name, machine_id, ua, attempts)) = row else {
+    let Some((user_id, ip, machine_name, machine_id, ua, attempts, source_org, binding, source_expiry, revision)) = row else {
         return Err(ApiError::Unauthenticated);
     };
     // Five wrong codes end the challenge: a six-digit code with a thirty
@@ -375,7 +375,7 @@ pub async fn login_totp(
     }
 
     let secret: Option<(Option<Vec<u8>>, String)> =
-        sqlx::query_as("SELECT totp_secret, email FROM users WHERE id = $1 AND totp_enabled_at IS NOT NULL")
+        sqlx::query_as("SELECT totp_secret, email FROM users WHERE id = $1 AND totp_enabled_at IS NOT NULL AND disabled_at IS NULL")
             .bind(user_id)
             .fetch_optional(&state.db)
             .await?;
@@ -395,9 +395,24 @@ pub async fn login_totp(
         return Err(ApiError::Unauthenticated);
     }
 
-    sqlx::query("DELETE FROM login_challenges WHERE id = $1").bind(req.challenge).execute(&state.db).await?;
-    let body = crate::api::issue_session(&state, user_id, &machine_name, machine_id.as_deref(), ip_addr, ua.as_deref()).await?;
-    let org = org_of(&state.db, user_id).await;
+    let claimed=sqlx::query("DELETE FROM login_challenges WHERE id = $1 AND attempts < 5 AND expires_at > now()")
+        .bind(req.challenge).execute(&state.db).await?;
+    if claimed.rows_affected()!=1{return Err(ApiError::Unauthenticated);}
+    let source=match (source_org,binding,source_expiry,revision) {
+        (Some(org_id),Some(binding_id),Some(expires_at),Some(revision))=>Some(crate::oidc::SessionSource{org_id,binding_id,expires_at,revision}),
+        (None,None,None,None)=>None,
+        _=>return Err(ApiError::Unauthenticated),
+    };
+    let org = source.as_ref().map(|s|s.org_id).or(org_of(&state.db,user_id).await);
+    if let Some(org)=org {
+        let role:Option<(String,)> = sqlx::query_as("SELECT role::text FROM org_members WHERE org_id=$1 AND user_id=$2")
+            .bind(org).bind(user_id).fetch_optional(&state.db).await?;
+        let role=role.and_then(|(r,)|crate::auth::parse_role(&r)).ok_or(ApiError::Unauthenticated)?;
+        let mut conn=state.db.acquire().await?;
+        if !policy_of(&mut conn,org).await?.admits(ip_addr,role){return Err(ApiError::Refused("ip_not_allowed"));}
+    }
+    let mut body = crate::api::issue_session(&state, user_id, &machine_name, machine_id.as_deref(), ip_addr, ua.as_deref(), source).await?;
+    body["email"]=json!(email);
     let fresh = !known_device(&state.db, user_id, machine_id.as_deref()).await;
     record_login(&state.db, Attempt {
         org, user: Some(user_id), email: &email, outcome: "ok", ip: ip_addr,
@@ -777,7 +792,8 @@ pub async fn list_sessions(mut db: Db, headers: HeaderMap, Query(q): Query<std::
         sqlx::query_as(&format!(
             "SELECT s.token_hash, s.user_id, u.email, s.machine_name, host(s.ip), s.user_agent, {}, {} \
              FROM sessions s JOIN users u ON u.id = s.user_id JOIN org_members m ON m.user_id = s.user_id \
-             WHERE s.expires_at > now() AND m.org_id = $1 AND ($2::boolean OR s.user_id = $3) \
+             WHERE s.expires_at > now() AND m.org_id = $1 AND (s.org_id IS NULL OR s.org_id=$1) \
+               AND (s.oidc_expires_at IS NULL OR s.oidc_expires_at>now()) AND ($2::boolean OR s.user_id = $3) \
              ORDER BY s.last_seen_at DESC",
             rfc3339("s.created_at"),
             rfc3339("s.last_seen_at")
@@ -815,7 +831,7 @@ pub async fn revoke_session(mut db: Db, Path(id): Path<String>) -> ApiResult<Jso
     let manages = matches!(caller.role, OrgRole::Owner | OrgRole::Admin);
     let rows: Vec<(Vec<u8>, Uuid, String)> = sqlx::query_as(
         "SELECT s.token_hash, s.user_id, s.machine_name FROM sessions s JOIN org_members m ON m.user_id = s.user_id \
-         WHERE m.org_id = $1 AND encode(substring(s.token_hash from 1 for 4), 'hex') = $2",
+         WHERE m.org_id = $1 AND (s.org_id IS NULL OR s.org_id=$1) AND encode(substring(s.token_hash from 1 for 4), 'hex') = $2",
     )
     .bind(caller.org_id)
     .bind(&id)
@@ -841,7 +857,7 @@ pub async fn revoke_member_sessions(mut db: Db, headers: HeaderMap, Path(user_id
     }
     require_step_up(db.as_mut(), &caller, &headers).await?;
     let n = sqlx::query(
-        "DELETE FROM sessions WHERE user_id = $1 AND user_id IN (SELECT user_id FROM org_members WHERE org_id = $2)",
+        "DELETE FROM sessions WHERE user_id = $1 AND (org_id IS NULL OR org_id=$2) AND user_id IN (SELECT user_id FROM org_members WHERE org_id = $2)",
     )
     .bind(user_id)
     .bind(caller.org_id)

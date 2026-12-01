@@ -1,3 +1,4 @@
+import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
 import {coresEnglish} from "./cores";
@@ -18,6 +19,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const id: Record<Key, string> = {
+  ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
   ...mirrorEnglish,

@@ -5,6 +5,7 @@ import { Brand } from "./Brand";
 import { useEffect, useState } from "react";
 import { useI18n } from "../i18n";
 import { RecoveryFlow } from "./RecoveryFlow";
+import { SsoLogin } from "./SsoLogin";
 import { api, type Shell } from "../api";
 
 export function Login({
@@ -66,13 +67,18 @@ export function Login({
   const { t } = useI18n();
   // "Forgot password?" (docs/25): a screen of its own while it lasts.
   const [recovering, setRecovering] = useState(false);
+  const [enterprise,setEnterprise]=useState(false);
+  useEffect(()=>{
+    if(!unlockFor)return;
+    setEmail(unlockFor);setPassword("");setChallenge(null);setCode("");setEnterprise(false);setError(null);
+  },[unlockFor]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const outcome = challenge
+      const outcome = unlockFor ? {me:await api.unlockWorkspace(password),challenge:null,must_enrol_totp:false} : challenge
         ? await api.loginTotp(email, password, challenge, code)
         : await api.login(email, password);
       if (outcome.challenge) {
@@ -112,7 +118,7 @@ export function Login({
       // both read as a mistyped password to somebody who had typed it right.
       const err = e as { code?: string; status?: number; message?: string } | null;
       if (err?.status === 401) setError(challenge ? t("auth.wrongCode") : t("auth.wrong"));
-      else if (err?.code === "err.ipNotAllowed" || err?.code === "err.staleOrgKey") setError(t(err.code));
+      else if (err?.code === "err.ipNotAllowed" || err?.code === "err.staleOrgKey" || err?.code === "sso.unlockFailed") setError(t(err.code));
       else setError(err?.message || (challenge ? t("auth.wrongCode") : t("auth.wrong")));
     } finally {
       setBusy(false);
@@ -257,17 +263,18 @@ export function Login({
     );
   }
 
+  if(enterprise&&!unlockFor)return <SsoLogin version={version} onSuccess={onSuccess} onBack={()=>setEnterprise(false)}/>;
   return (
     <form className="login" onSubmit={submit}>
       <Brand version={version} />
       {unlockFor && <p className="muted center">{t("auth.unlockWhy")}</p>}
-      <input
+      {unlockFor?<p className="muted center">{unlockFor}</p>:<input
         type="email"
         placeholder={t("auth.email")}
         value={email}
         autoFocus
         onChange={(e) => setEmail(e.target.value)}
-      />
+      />}
       <input
         type="password"
         placeholder={t("auth.password")}
@@ -290,7 +297,7 @@ export function Login({
         </>
       )}
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy || !email || !password || (challenge !== null && code.length !== 6)}>
+      <button type="submit" disabled={busy || (!unlockFor&&!email) || !password || (challenge !== null && code.length !== 6)}>
         {busy ? t("auth.signingIn") : challenge ? t("auth.confirmCode") : unlockFor ? t("auth.unlock") : t("auth.signIn")}
       </button>
       {challenge && (
@@ -305,6 +312,7 @@ export function Login({
       )}
       {!unlockFor && (
         <>
+          <button type="button" className="alt" disabled={busy||challenge!==null} onClick={()=>setEnterprise(true)}>{t("sso.use")}</button>
           {/* Two doors, and they are not the same one. An invitation joins a
               team that exists; a sign-up makes a new one. Someone who picks
               the wrong one ends up owning an organisation of one and wondering

@@ -224,14 +224,7 @@ db_test!(the_reset_hook_clears_the_binding, c, {
     let Some(u) = url() else { return };
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1) // one connection, so the second acquire is the first one back
-        .after_release(|conn, _| {
-            Box::pin(async move {
-                sqlx::query("SELECT set_config('app.user_id','',false)")
-                    .execute(conn)
-                    .await?;
-                Ok(true)
-            })
-        })
+        .after_release(|conn,_|Box::pin(crate::clear_request_identity(conn)))
         .connect(&u)
         .await
         .expect("pool");
@@ -239,6 +232,7 @@ db_test!(the_reset_hook_clears_the_binding, c, {
     {
         let mut held = pool.acquire().await.expect("acquire");
         bind(&mut held, USER_A).await;
+        sqlx::query("SELECT set_config('app.org_id',$1,false)").bind(ORG_A).execute(&mut *held).await.unwrap();
     } // released here
 
     let mut again = pool.acquire().await.expect("re-acquire");
@@ -247,6 +241,8 @@ db_test!(the_reset_hook_clears_the_binding, c, {
         .await
         .expect("read setting");
     let carried = carried.unwrap_or_default();
+    let org:Option<String>=sqlx::query_scalar("SELECT current_setting('app.org_id',true)").fetch_one(&mut *again).await.unwrap();
+    assert!(org.unwrap_or_default().is_empty(),"organization binding returned to pool");
     assert!(
         carried.is_empty(),
         "a connection carried {carried} back into the pool — the next request would run as them"
@@ -555,6 +551,7 @@ db_test!(whoami_can_tell_a_member_holding_the_key_from_one_waiting_for_it, c, {
 
     let (email, has_key): (String, bool) = sqlx::query_as(crate::api::WHOAMI_SQL)
         .bind(uuid::Uuid::parse_str(USER_A).unwrap())
+        .bind(uuid::Uuid::parse_str(ORG_A).unwrap())
         .fetch_one(&mut c)
         .await
         .expect("the whoami query no longer matches the schema");
@@ -563,6 +560,7 @@ db_test!(whoami_can_tell_a_member_holding_the_key_from_one_waiting_for_it, c, {
 
     let (email, has_key): (String, bool) = sqlx::query_as(crate::api::WHOAMI_SQL)
         .bind(uuid::Uuid::parse_str(waiting).unwrap())
+        .bind(uuid::Uuid::parse_str(ORG_A).unwrap())
         .fetch_one(&mut c)
         .await
         .expect("whoami for a member without a key");

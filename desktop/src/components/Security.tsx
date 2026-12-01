@@ -7,6 +7,7 @@ import { useI18n } from "../i18n";
 import { withStepUp } from "../stepUp";
 import { useAsk } from "./Ask";
 import { Select } from "./Select";
+import { SsoSettings } from "./SsoSettings";
 
 /** The organisation's sign-in policy, its login journal, and everyone's
  *  sessions. Owners and admins; the policy itself is the owner's to change.
@@ -56,6 +57,7 @@ export function Security({ isOwner }: { isOwner: boolean }) {
   return (
     <div>
       {dialog}
+      <SsoSettings isOwner={isOwner} members={members}/>
       <h2 className="sectionTitle" style={{ marginTop: "var(--s-6)" }}>{t("sec.policy")}</h2>
       <div className="field">
         <label>{t("sec.secondFactor")}</label>

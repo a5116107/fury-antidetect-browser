@@ -626,7 +626,7 @@ pub async fn finish(
     sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(a.user_id).execute(&mut *tx).await?;
     tx.commit().await?;
 
-    let body = crate::api::issue_session(&state, a.user_id, &req.machine_name, req.machine_id.as_deref(), ip, ua.as_deref()).await?;
+    let body = crate::api::issue_session(&state, a.user_id, &req.machine_name, req.machine_id.as_deref(), ip, ua.as_deref(), None).await?;
     let org = security::org_of(&state.db, a.user_id).await;
     let (email,): (String,) = sqlx::query_as("SELECT email::text FROM users WHERE id = $1")
         .bind(a.user_id)

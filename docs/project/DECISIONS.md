@@ -1578,3 +1578,38 @@ A health regression test used synchronous TempDir Drop on its Tokio worker;
 reuse its existing async close after SQLite teardown. Original RED retained,
 focused test and full Windows467/Linux475 regressions pass (2 ignored each).
 OpenAPI and mobile guidance now document the actual minimal device contract.
+
+
+## 2026-12-01 — OIDC identity, local unlock and installed enterprise acceptance
+
+PM13 is verified on its original J7 scope after real Keycloak26.8.2 HTTPS,
+exact callback/PKCE/state/nonce, owner-only explicit binding, TOTP/absolute expiry,
+organization-pinned RLS and independently verified revocation. Identity never
+creates membership, an admin role, an organization key or a project grant.
+The installed two-client flow includes the waiting member's public verification
+identity, ordinary owner key handoff, then local password unlock. Passwords for
+that unlock stay in Rust; IdP sign-in and encrypted-key possession stay separate.
+
+The actual Login regression was component identity reuse: changing unlockFor on
+a mounted Login retained its initial empty email and disabled unlock. Synchronize
+form state to the new read-only identity; installed wrong-password/correct-password
+and invited-member handoff now pass. A failed native start clears only its own
+proof attempt, so another generation's pending sign-in is not discarded.
+
+Native verifier corrections retain the original assertions: team health expects
+real158, with157 as the absent-pin negative control; a native Select closes on
+external scrolling, so use visible/stable pointer selection rather than racing
+focus-driven scrolling with keyboard events in a background WebView. All normal
+permission and key-handoff controls are unchanged. Original RED logs are retained.
+
+Windows old/new installer native reopen preserves original2profiles/11table hashes,
+settings and SQLite integrity; normal app reopened without a debug port. Linux
+actual package native upgrade/rollback shares one encrypted DB/keyring, and dpkg
+installed binaries equal those verified. Plan33.2 owns evidence and remaining
+external acceptance. No supplier request, physical-phone acceptance, external
+team migration, upstream push or signing-credential creation is implied.
+
+New OIDC-owned scratch/containers/processes were reclaimed after both failed and
+successful acceptance. Prior host-rejected cleanup paths stay untouched. Vite's
+old unreferenced source outputs in that retained root remain historical scratch,
+not a duplicate runtime implementation; no second cleanup path or archive used.

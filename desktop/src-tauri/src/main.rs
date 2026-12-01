@@ -17,6 +17,7 @@ mod agent;
 mod backup;
 mod assistants;
 mod commands;
+mod oidc;
 mod crypto;
 mod file_picker;
 mod session;
@@ -139,11 +140,19 @@ fn main() {
                 locks: Default::default(),
                 org_key: Default::default(),
                 recovery: Default::default(),
+                sso: Default::default(),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::shell_state,
+            oidc::sso_begin,
+            oidc::sso_status,
+            oidc::sso_complete,
+            oidc::sso_cancel,
+            oidc::sso_configuration,
+            oidc::sso_bindings,
+            oidc::unlock_workspace,
             backup::backup_job,
             backup::backup_choose,
             backup::backup_open,

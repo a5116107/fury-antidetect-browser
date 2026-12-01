@@ -803,6 +803,52 @@ input::placeholder {
   font-weight: 560;
 }
 
+.login .ssoBrowserLink {
+  display: block;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  padding: 9px;
+  text-align: center;
+  color: var(--accent);
+  font-weight: 560;
+  text-decoration: none;
+}
+
+.login .ssoBrowserLink:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.ssoSettingsDialog {
+  max-width: 660px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: var(--s-5);
+}
+
+.ssoSettingsDialog > h2 { margin: 0 0 var(--s-4); }
+.ssoSettingsDialog .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-1);
+  margin: var(--s-3) 0;
+}
+.ssoSettingsDialog .field > label { width: auto; }
+.ssoSettingsDialog .field > input { width: 100%; min-width: 0; }
+.ssoSettingsDialog .ssoToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-4) 0;
+}
+.ssoSettingsDialog .ssoToggle input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.ssoSettingsDialog > .quiet { margin-top: var(--s-4); }
+
 /* The ways in that are not the primary one.
  *
  * `.linky` cannot do this job here: it is a single class and `.login button` is

@@ -160,6 +160,8 @@ impl FromRequestParts<Arc<AppState>> for Caller {
             JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = $1
               AND s.expires_at > now()
+              AND (s.org_id IS NULL OR s.org_id = m.org_id)
+              AND (s.oidc_expires_at IS NULL OR s.oidc_expires_at > now())
               AND u.disabled_at IS NULL
             "#,
         )
@@ -249,8 +251,9 @@ impl FromRequestParts<Arc<AppState>> for Db {
         let mut conn = state.db.acquire().await?;
         // `false` is session scope. See the note on this type, and the
         // after_release hook in main.rs that undoes it.
-        sqlx::query("SELECT set_config('app.user_id', $1, false)")
+        sqlx::query("SELECT set_config('app.user_id', $1, false), set_config('app.org_id', $2, false)")
             .bind(caller.user_id.to_string())
+            .bind(caller.org_id.to_string())
             .execute(&mut *conn)
             .await?;
 
