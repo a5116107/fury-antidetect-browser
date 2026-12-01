@@ -2241,6 +2241,12 @@ button.selectBtn:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.selectLabel.hasDescription { display: grid; min-width: 0; gap: 3px; padding-block: 3px; }
+.selectLabel.hasDescription > span { overflow: hidden; text-overflow: ellipsis; }
+.selectDescription { color: var(--text-dim); font-size: 11px; }
+.proxySavedRegion { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); }
+.proxySavedRegion > label { color: var(--text-dim); font-size: 12px; }
+.proxySavedRegion .selectBtn { flex: 1; min-width: 0; }
 
 /* ---- the application's own calendar (components/DatePicker.tsx) -------- */
 

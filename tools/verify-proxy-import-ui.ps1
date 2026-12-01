@@ -91,12 +91,14 @@ $scale=[FuryUiWindow]::GetDpiForWindow($process.MainWindowHandle)/96.0
 $width=[int][Math]::Ceiling(900*$scale+$original.Width-($client.Right-$client.Left))
 try {
     if (![FuryUiWindow]::SetWindowPos($process.MainWindowHandle,[IntPtr]::Zero,0,0,$width,[int]$original.Height,6)) { throw 'Minimum-width resize failed' }
-    Start-Sleep -Milliseconds 250
-    $bounds=$window.Current.BoundingRectangle
     foreach($id in @('pp-text','bi-protocol','bi-checker','bi-checker-url','pp-prefix')) {
-        $item=Require-Control id $id
-        $r=$item.Current.BoundingRectangle
-        if (!$item.Current.Name -or $r.Left -lt $bounds.Left -or $r.Right -gt $bounds.Right) { throw "Unlabelled or overflowing batch control: $id" }
+        Wait-Ui {
+            $item=Find-Control id $id
+            if (!$item -or !$item.Current.Name) { return $false }
+            $bounds=Get-FuryWindowBounds
+            $r=$item.Current.BoundingRectangle
+            $r.Width -gt 0 -and $r.Left -ge $bounds.Left -and $r.Right -le $bounds.Right
+        } "labelled in-viewport batch control after native resize: $id"
     }
     $field=Require-Control id pp-prefix
     $field.SetFocus()
@@ -179,13 +181,15 @@ if ($env:FURY_FIXTURE_CDP) {
     $borderHeight=$original.Height-($client.Bottom-$client.Top)
     try {
         foreach($size in @(@(1280,800,'desktop'),@(900,560,'minimum'))) {
+            $process.Refresh()
+            if ($process.HasExited) { throw "Native fixture exited before $($size[2]) resize, exit $($process.ExitCode)" }
             $width=[int][Math]::Ceiling($size[0]*$scale+$borderWidth)
             $height=[int][Math]::Ceiling($size[1]*$scale+$borderHeight)
             if (![FuryUiWindow]::SetWindowPos($process.MainWindowHandle,[IntPtr]::Zero,0,0,$width,$height,6)) { throw 'Native visual resize failed' }
             & node tools/verify-proxy-batch.mjs --cdp $cdp --layout-only $size[2]
             if ($LASTEXITCODE -ne 0) { throw 'Native responsive design verification failed' }
         }
-    } finally { $null=[FuryUiWindow]::SetWindowPos($process.MainWindowHandle,[IntPtr]::Zero,0,0,[int]$original.Width,[int]$original.Height,6) }
+    } finally { $process.Refresh();if (!$process.HasExited) { $null=[FuryUiWindow]::SetWindowPos($process.MainWindowHandle,[IntPtr]::Zero,0,0,[int]$original.Width,[int]$original.Height,6) } }
 }
 Invoke-Control '批量导入与检测代理'
 Wait-Ui { $b=Find-Control id pp-text; $b -and $b.Current.IsEnabled } 'native-close draft input'

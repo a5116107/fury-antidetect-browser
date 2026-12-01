@@ -73,7 +73,7 @@ try {
   assert.equal(input.value, 'manually-edited'); assert.equal(applied.length, 1);
   console.log('PASS mixed-format single paste rejects stale responses across renders and preserves newer typing');
 } finally { delete globalThis.__proxyApiFixture; }
-const { proxyState, matchesProxy, proxyObservation, proxyExitCountry, groupProxiesByExit, validProxyEndpoint, scopedSelection, draftWriter, remainingDraft, readWithin } = await loadPure('../desktop/src/proxyExperience.ts');
+const { proxyState, matchesProxy, proxyObservation, proxyExitCountry, groupProxiesByExit, proxyChoiceIdentity, validProxyEndpoint, scopedSelection, draftWriter, remainingDraft, readWithin } = await loadPure('../desktop/src/proxyExperience.ts');
 assert.equal(proxyState(), 'unchecked');
 assert.equal(proxyState({ ok: true }, true), 'checking');
 assert.equal(proxyState({ ok: false, proxy_ok: true, checker_status: 429 }), 'limited');
@@ -116,6 +116,13 @@ assert.equal(matchesProxy(unknown,{...filters,country:'unknown'},undefined,false
 assert.equal(matchesProxy(us,{...filters,country:'US'},undefined,false,0),true);
 assert.deepEqual(groupProxiesByExit([]),[]);
 console.log('PASS automatic exit groups follow observed countries, preserve row order and keep requested-only regions unknown');
+const sameGateway={...proxy,name:'gateway:1080',username:'SECRET_ACCOUNT',password:'SECRET_PASSWORD',rotate_url:'https://rotate.invalid/SECRET_TOKEN'};
+const firstIdentity=proxyChoiceIdentity({...sameGateway,id:'first-id',session:{label:'SID-digest01'}});
+const secondIdentity=proxyChoiceIdentity({...sameGateway,id:'second-id',session:{label:'SID-digest02'}});
+assert.notEqual(firstIdentity,secondIdentity,'Same-gateway sessions need distinguishable labels');
+assert.doesNotMatch(firstIdentity,/SECRET|rotate\.invalid/,'A picker label never exposes credential or rotation fields');
+assert.notEqual(proxyChoiceIdentity({...sameGateway,id:'first-id'}),proxyChoiceIdentity({...sameGateway,id:'second-id'}));
+console.log('PASS saved-proxy choice identities distinguish same-gateway sessions without credentials');
 assert.equal(await readWithin(Promise.resolve('ready'),'slow',20),'ready');
 await assert.rejects(readWithin(new Promise(()=>{}),'slow',10),/slow/);
 await assert.rejects(readWithin(Promise.reject(new Error('read failed')),'slow',20),/read failed/);
@@ -145,6 +152,70 @@ if (process.argv.includes('--cdp')) {
   try {
     const page = browser.contexts().flatMap(c => c.pages()).find(p => /tauri|localhost/.test(p.url()));
     assert.ok(page, 'Native Tauri WebView must be the target');
+    const verifySavedPicker = async () => {
+      const sidebarWidth=await page.locator('.sidebar').evaluate(e=>e.getBoundingClientRect().width);
+      await page.getByRole('navigation').getByRole('button',{name:'环境',exact:true}).click();
+      const profileRow = () => page.getByRole('row').filter({ hasText: 'Proxy guard fixture' });
+      await profileRow().getByRole('button', { name: '编辑', exact: true }).click();
+      assert.equal(await page.locator('.sidebar').evaluate(e=>e.getBoundingClientRect().width),sidebarWidth,'Navigation must not shift the shared sidebar');
+      await page.getByRole('tab', { name: '代理', exact: true }).click();
+      await page.getByRole('button', { name: '已保存', exact: true }).click();
+      await page.locator('#p-proxy-country:not(:disabled)').waitFor();
+      await page.locator('#p-proxy').click();
+      await page.getByRole('listbox').getByRole('option').filter({hasText:'— 无 —'}).click();
+      await page.locator('#p-proxy-country').click();
+      await page.getByRole('option').filter({hasText:'日本'}).click();
+      await page.locator('#p-proxy').click();
+      assert.match(await page.locator('.selectHeading').innerText(),/日本/);
+      assert.doesNotMatch(await page.getByRole('listbox').innerText(),/新加坡|待检测/);
+      await page.keyboard.press('Escape');
+      await page.locator('#p-proxy-country').click();
+      await page.getByRole('option').filter({hasText:'待检测 / 地区未知'}).click();
+      await page.locator('#p-proxy').click();
+      assert.match(await page.locator('.selectHeading').innerText(),/待检测/);
+      await page.keyboard.press('Escape');
+      await page.locator('#p-proxy-country').click();
+      await page.getByRole('option').filter({hasText:'新加坡'}).click();
+      await page.locator('#p-proxy').click();
+      const search=page.locator('.selectSearch');
+      const popup=page.locator('.selectPop');
+      await search.fill('新加坡');
+      await popup.getByRole('option').first().waitFor();
+      assert.ok(await popup.getByRole('option').count()>0,'Searching a group name finds its proxy members');
+      await search.fill('no-matching-region');
+      await page.locator('.selectEmpty').waitFor();
+      assert.equal(await popup.getByRole('option').count(),0);
+      await search.fill('');
+      await popup.getByRole('option').filter({hasText:'socks.exit.invalid'}).first().waitFor();
+      assert.equal(await popup.getByRole('option').evaluateAll(options=>new Set(options.map(o=>o.textContent)).size===options.length),true,'Same-gateway proxy choices are distinguishable');
+      assert.doesNotMatch(await page.getByRole('listbox').innerText(),/fixture-password|fixture-user|Proxy-Authorization/);
+      await page.screenshot({path:'dist-win/proxy-picker-desktop-dark.png'});
+      await page.getByRole('option').filter({ hasText: 'socks.exit.invalid' }).first().click();
+      await page.getByRole('button', { name: '保存', exact: true }).click();
+      await page.locator('#p-proxy').waitFor({ state: 'detached' });
+      await profileRow().getByRole('button', { name: '编辑', exact: true }).click();
+      await page.getByRole('tab', { name: '代理', exact: true }).click();
+      await page.locator('#p-proxy:not(:disabled)').waitFor();
+      await page.waitForFunction(() => document.querySelector('#p-proxy')?.innerText.includes('socks.exit.invalid'));
+      assert.match(await page.locator('#p-proxy').innerText(), /socks.exit.invalid/);
+      const selectedBefore=await page.locator('#p-proxy').innerText();
+      await page.locator('#p-proxy-country').click();
+      await page.getByRole('option').filter({hasText:'日本'}).click();
+      assert.equal(await page.locator('#p-proxy').innerText(),selectedBefore,'Filtering another country must not change the saved binding');
+      await page.locator('#p-proxy').click();
+      assert.ok(await page.getByRole('listbox').getByRole('option',{selected:true}).count()===1,'The current binding remains available outside the region filter');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#p-proxy').evaluate(e=>e===document.activeElement),true,'Escape restores focus without closing the profile');
+      await page.locator('.proxyCheckbox').check();
+      assert.equal(await page.locator('#p-proxy').innerText(),selectedBefore,'Unused-only filtering also retains the current binding');
+      console.log('PASS saved proxy picker groups measured countries, filters/searches, distinguishes sessions and retains current binding');
+      assert.ok(await page.locator('.proxyCheckbox').evaluate(e=>e.getBoundingClientRect().width<=18),'Saved-proxy usage filter checkbox must retain its compact shared style');
+      assert.equal(await page.evaluate(async () => {
+        const rows=await window.__TAURI_INTERNALS__.invoke('profiles',{projectId:null,origin:'local'});
+        return rows.find(p=>p.name==='Proxy guard fixture')?.proxy?.display?.includes('socks.exit.invalid');
+      }),true,'Independent installed-agent read must confirm the actual binding');
+      await page.getByRole('button', { name: '取消', exact: true }).click();
+    };
     if (process.argv.includes('--diagnose-ui')) {
       const summary=await page.evaluate(()=>({
         headings:[...document.querySelectorAll('[role="dialog"] h2')].map(e=>e.textContent),
@@ -161,6 +232,39 @@ if (process.argv.includes('--cdp')) {
       await page.locator(`#${id}`).selectOption('custom');
       await page.locator(`#${id}-url`).waitFor();
       console.log('PASS native WebView selects the scoped custom checker');
+    } else if (process.argv.includes('--picker-only')) {
+      const label=process.argv[process.argv.indexOf('--picker-only')+1];
+      const width=label==='minimum'?900:1280,height=label==='minimum'?560:800;
+      const errors=[],requests=[];
+      page.on('pageerror',error=>errors.push(error.message));
+      page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+      page.on('requestfailed',request=>requests.push(request.failure()?.errorText));
+      await page.waitForFunction(({width,height})=>Math.abs(innerWidth-width)<2&&Math.abs(innerHeight-height)<2,{width,height});
+      await page.getByRole('button',{name:/^(Settings|设置)$/,exact:true}).click();
+      await page.getByRole('combobox',{name:/^(Language|语言)$/}).selectOption('zh');
+      await page.getByRole('button',{name:'完成',exact:true}).click();
+      await verifySavedPicker();
+      for(const theme of ['dark','light']) {
+        await page.getByRole('button',{name:'设置',exact:true}).click();
+        await page.getByRole('button',{name:theme==='dark'?'深色':'浅色',exact:true}).click();
+        await page.getByRole('button',{name:'完成',exact:true}).click();
+        await page.getByRole('row').filter({hasText:'Proxy guard fixture'}).getByRole('button',{name:'编辑',exact:true}).click();
+        await page.getByRole('tab',{name:'代理',exact:true}).click();
+        await page.locator('#p-proxy:not(:disabled)').waitFor();
+        await page.locator('#p-proxy-country').click();
+        const region=await page.locator('.selectPop').boundingBox();
+        assert.ok(region.x>=0&&region.x+region.width<=width+1,'Country popup fits');
+        await page.keyboard.press('Escape');
+        await page.locator('#p-proxy').click();
+        const box=await page.locator('.selectPop').boundingBox();
+        assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=width+1&&box.y+box.height<=height+1,'Grouped proxy popup fits the actual native viewport');
+        await page.screenshot({path:`dist-win/proxy-picker-${label}-${theme}.png`});
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('#p-proxy').evaluate(e=>e===document.activeElement),true);
+        await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+      }
+      assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
+      console.log(`PROXY_PICKER_NATIVE: PASS (${width}x${height}; grouped country choice/search/unknown/current binding/save/reopen/keyboard/dark/light; page/console/network errors0)`);
     } else if (process.argv.includes('--layout-only')) {
       const label = process.argv[process.argv.indexOf('--layout-only') + 1];
       const errors = [], requests = [];
@@ -215,6 +319,23 @@ if (process.argv.includes('--cdp')) {
         const deletePaint=await page.locator('.proxyInventory button.icon.danger').first().evaluate(e=>getComputedStyle(e).backgroundColor);
         assert.equal(deletePaint,'rgba(0, 0, 0, 0)','Delete is quiet until hovered in both themes');
         await page.screenshot({path:`dist-win/proxy-visual-${label}-${theme}.png`});
+        await page.getByRole('navigation').getByRole('button',{name:'环境',exact:true}).click();
+        await page.getByRole('row').filter({hasText:'Proxy guard fixture'}).getByRole('button',{name:'编辑',exact:true}).click();
+        await page.getByRole('tab',{name:'代理',exact:true}).click();
+        await page.locator('#p-proxy:not(:disabled)').waitFor();
+        await page.locator('#p-proxy-country').click();
+        const countryPopup=await page.locator('.selectPop').boundingBox();
+        assert.ok(countryPopup.x>=0&&countryPopup.x+countryPopup.width<=size.width+1,'Country menu fits the native viewport');
+        await page.keyboard.press('Escape');
+        await page.locator('#p-proxy').click();
+        const popup=await page.locator('.selectPop').boundingBox();
+        assert.ok(popup.x>=0&&popup.y>=0&&popup.x+popup.width<=size.width+1&&popup.y+popup.height<=size.height+1,'Grouped saved-proxy popup fits without horizontal or vertical clipping');
+        assert.ok(await page.locator('.selectDescription').count()>0,'Two-line choices show protocol, exit IP and usage separately');
+        await page.screenshot({path:`dist-win/proxy-picker-${label}-${theme}.png`});
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('#p-proxy').evaluate(e=>e===document.activeElement),true);
+        await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+        await page.getByRole('navigation').getByRole('button',{name:'代理',exact:true}).click();
       }
       await page.locator('.proxyName').first().click();
       const drawer=page.locator('.proxyDetail');
@@ -243,28 +364,8 @@ if (process.argv.includes('--cdp')) {
     page.on('pageerror', e => failures.push(e.message));
     page.on('console', e => { if (e.type() === 'error') consoleErrors.push(e.text()); });
     page.on('requestfailed', r => failedRequests.push(r.url().split('?')[0]));
-    const sidebarWidth=await page.locator('.sidebar').evaluate(e=>e.getBoundingClientRect().width);
     await page.getByRole('button', { name: '前往环境绑定', exact: true }).click();
-    const profileRow = () => page.getByRole('row').filter({ hasText: 'Proxy guard fixture' });
-    await profileRow().getByRole('button', { name: '编辑', exact: true }).click();
-    assert.equal(await page.locator('.sidebar').evaluate(e=>e.getBoundingClientRect().width),sidebarWidth,'Navigation must not shift the shared sidebar');
-    await page.getByRole('tab', { name: '代理', exact: true }).click();
-    await page.getByRole('button', { name: '已保存', exact: true }).click();
-    await page.locator('#p-proxy').click();
-    await page.getByRole('option').filter({ hasText: 'socks.exit.invalid' }).first().click();
-    await page.getByRole('button', { name: '保存', exact: true }).click();
-    await page.locator('#p-proxy').waitFor({ state: 'detached' });
-    await profileRow().getByRole('button', { name: '编辑', exact: true }).click();
-    await page.getByRole('tab', { name: '代理', exact: true }).click();
-    await page.locator('#p-proxy:not(:disabled)').waitFor();
-    await page.waitForFunction(() => document.querySelector('#p-proxy')?.innerText.includes('socks.exit.invalid'));
-    assert.match(await page.locator('#p-proxy').innerText(), /socks.exit.invalid/);
-    assert.ok(await page.locator('.proxyCheckbox').evaluate(e=>e.getBoundingClientRect().width<=18),'Saved-proxy usage filter checkbox must retain its compact shared style');
-    assert.equal(await page.evaluate(async () => {
-      const rows=await window.__TAURI_INTERNALS__.invoke('profiles',{projectId:null,origin:'local'});
-      return rows.find(p=>p.name==='Proxy guard fixture')?.proxy?.display?.includes('socks.exit.invalid');
-    }),true,'Independent installed-agent read must confirm the actual binding');
-    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await verifySavedPicker();
     await page.getByRole('navigation').getByRole('button', { name: '代理', exact: true }).click();
     const assigned = page.locator('.proxyInventory tbody tr:not(.proxyRegionHeading)').filter({ hasText: 'socks.exit.invalid' }).filter({ hasText: /1 个环境/ });
     await assigned.first().waitFor();

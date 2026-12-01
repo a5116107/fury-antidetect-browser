@@ -1896,3 +1896,43 @@ Native idle reads0/2s;100linepreview413ms/import581ms. Final NSIS3c824912 is
 at the existing deliverable path; original rollback and encrypted pre-correction
 DB are retained. One stable root/branch, all task-owned source is delivered to
 the owned custom/main Fork; no official push, PR, release or automatic cloud sync.
+
+
+## 2026-12-02 — PV6 grouped saved-proxy selector
+
+The user asked that the environment editor's saved-proxy dropdown offer the same
+country grouping as the inventory. Reuse groupProxiesByExit/proxyExitCountry and
+the existing Select optgroups; do not fork the parser, picker or country contract.
+Only the last observed exit establishes a country; requested session regions
+remain metadata and unknown observations stay separate.
+
+Add a localized country filter/counts before the existing picker, two-line
+redacted choices (session digest or short record ID, endpoint/protocol, exit IP,
+assignment), and group-name/metadata search. Filtering never changes proxyId:
+the current selection stays in a separately labelled group when outside the
+country, and remains available under unused-only. Explicitly preserve original
+shared bindings, server permissions, running guards and pool semantics. No
+supplier request, automatic check or binding mutation is implied by a filter.
+
+The shared Select gains optional descriptions, inherited optgroup disabled state,
+group-aware search and viewport-bounded horizontal placement. Ordinary selectors
+still use their original simple options. Native tests reuse the original profile
+journey, plus an existing DPI-aware resize helper for actual1280x800/900x560
+screens. Focused source and installed native runs pass search/unknown/selection/
+save/reopen/independent IPC/keyboard/themes/overflow, errors0. The broad UIA
+harness remained intermittent around geometry/resize/draft observation; retain
+those failures and distinguish focused acceptance from an unproved full suite.
+
+Installed manager4317da7e equals the final bundled build; Agentb467e023 unchanged.
+All12 database table hashes/integrity are preserved across manager replacement
+and normal existing-profile read/cancel. Final manager was opened visibly;
+original manager/package retained in rollback-proxy-picker, setup58d53214 at the
+existing delivery path. No normal user binding, proxy credential, lease, running
+browser or OS proxy changed; no real supplier probes for this visual task.
+
+A failed-run private WebView outlived teardown; reuse exact-profile-owner exit
+waiting before cleanup in the existing fixture. One preceding remaining root,
+%TEMP%/fury-proxy-import-cntyjbx7, had its scope-checked native Remove-Item
+request rejected by the host. Do not retry via another shell/tool or move it;
+host/operator releases the original cleanup. Later fixture roots reclaim after
+exit. This is a local cleanup wait, not missing country-selector behavior.

@@ -47,6 +47,10 @@ export function groupProxiesByExit(rows: readonly LocalProxy[], observation: (pr
   return [...groups].sort(([a], [b]) => a ? b ? a.localeCompare(b) : -1 : b ? 1 : 0)
     .map(([country, rows]) => ({ country, rows }));
 }
+/** A redacted, stable choice identity even when many accounts use one gateway. */
+export function proxyChoiceIdentity(proxy: LocalProxy): string {
+  return `${proxy.session?.label || `#${proxy.id.slice(-8)}`} · ${proxy.name || `${proxy.host}:${proxy.port}`}`;
+}
 export function matchesProxy(proxy: LocalProxy, filters: ProxyFilters, result: ProxyCheckResult | undefined, pending: boolean, used: number): boolean {
   const q=filters.query.trim().toLocaleLowerCase();
   const text=[proxy.name, proxy.host, String(proxy.port), result?.ip, result?.country ?? proxy.last_country, result?.city, result?.region, proxy.session?.requested_country, proxy.session?.label].filter(Boolean).join(" ").toLocaleLowerCase();

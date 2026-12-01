@@ -114,6 +114,8 @@ def origin():
                 'ip': '203.0.113.42', 'country': 'SG', 'city': 'Fixture City', 'timezone': 'Asia/Singapore'}
             if self.path.startswith('/us'):
                 data.update(country='US', city='Fixture US', timezone='America/New_York')
+            if self.path.startswith('/jp'):
+                data.update(country='JP', city='Fixture Japan', timezone='Asia/Tokyo')
             body = json.dumps(data).encode()
             self.send_response(429 if limited else 200)
             self.send_header('Content-Type', 'application/json')
@@ -274,6 +276,8 @@ def run(args):
             print(f'PASS a connected but hanging checker returns within {elapsed:.2f}s without a diagnostic redial')
 
             if args.desktop:
+                measured = agent.call('proxies.check', {'id': saved_id, 'url': '', 'checker_url': 'http://check.invalid/jp'})
+                assert measured['ok'] and measured['country'] == 'JP'
                 fixture = home / 'ui-list.txt'
                 fixture.write_text('\n'.join([f'http://ui-user:fixture-password@{hosts[0]}',
                                               f'{hosts[1]}:ui-user:fixture-password',
@@ -289,6 +293,32 @@ def run(args):
                 # The UI tool attaches to this native WebView, not a substitute page.
                 env = ui_env.copy()
                 env['FURY_FIXTURE_CDP'] = str(cdp_port)
+                if args.picker_only:
+                    imported = agent.call('proxies.importMany', {'text':fixture.read_text(encoding='utf-8'),
+                        'protocol':'auto','selected':[1,2],'kinds':{'1':'http','2':'socks5'},'checker_url':'http://check.invalid/json'})
+                    assert len(imported['saved']) == 2
+                    for row in imported['saved']:
+                        assert agent.call('proxies.check',{'id':row['id'],'url':'','checker_url':'http://check.invalid/json'})['ok']
+                    import urllib.request
+                    deadline=time.monotonic()+25
+                    while time.monotonic()<deadline:
+                        assert desktop.poll() is None,'Native picker app exited'
+                        try:
+                            with urllib.request.urlopen(f'http://127.0.0.1:{cdp_port}/json/version',timeout=1): break
+                        except OSError: time.sleep(.2)
+                    else: raise AssertionError('Native picker WebView not ready')
+                    resize=runpy.run_path(str(Path(__file__).with_name('verify-proxy-session.py')))['window_size']
+                    for label,width,height in [('desktop',1280,800),('minimum',900,560)]:
+                        resize(desktop.pid,width,height)
+                        result=subprocess.run(['node','tools/verify-proxy-batch.mjs','--cdp',str(cdp_port),'--picker-only',label],env=env,timeout=100)
+                        assert result.returncode == 0,'Focused native picker acceptance failed'
+                        bound=next(p for p in agent.call('profiles.list') if p['id']==profile['id'])
+                        assert bound['proxy_id'] and next(p for p in agent.call('proxies.list') if p['id']==bound['proxy_id'])['last_country']=='SG'
+                    subprocess.run(['pwsh','-NoProfile','-Command',f'(Get-Process -Id {desktop.pid}).CloseMainWindow() | Out-Null'],
+                        capture_output=True,timeout=8,creationflags=subprocess.CREATE_NO_WINDOW)
+                    desktop.wait(timeout=15)
+                    print('PROXY_PICKER_RUNTIME: PASS (actual native sizes, independent binding readback, isolated fixtures only)')
+                    return
                 check = subprocess.run(['pwsh', '-NoProfile', '-File', 'tools/verify-proxy-import-ui.ps1',
                                         '-FuryProcessId', str(desktop.pid), '-Fixture', str(fixture),
                                         '-Checker', 'http://check.invalid/json'], env=env, timeout=240)
@@ -310,6 +340,9 @@ def run(args):
                 desktop.terminate()
                 desktop.wait(timeout=10)
             agent.stop()
+
+            if desktop and os.name == 'nt':
+                helpers['wait_windows_webview_exit'](home / 'webview', desktop.pid)
 
 
 def active_benchmark(args):
@@ -348,6 +381,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--agent', type=Path, required=True)
     parser.add_argument('--desktop', type=Path)
+    parser.add_argument('--picker-only',action='store_true',help='Run the shared native saved-proxy picker journey at actual desktop/minimum sizes')
     parser.add_argument('--core', type=Path, help='Reuse an installed core for representative native layout checks; no profile is launched')
     parser.add_argument('--active-stdin',action='store_true',help='Diagnose up to two current UI rows from stdin without saving them')
     args=parser.parse_args()

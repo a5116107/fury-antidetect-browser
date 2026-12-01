@@ -395,3 +395,81 @@ preview took 14 ms, so parsing or supplier latency was not the cause of that loo
   Both source/native and installed/normal-user evidence establish loading and
   behavior separately from the Git source delivery. This completes PV5, not the
   original14-product-task external observations.
+
+
+## PV6 — grouped saved-proxy choice in environment settings (2026-12-01)
+
+User screenshots show the inventory grouped by exit country but the environment
+editor still exposes a flat, repetitive gateway list. Replace that picker in
+place; keep proxy IDs and the existing local/team/running/binding rules.
+
+- A country/region filter with counts precedes the saved-proxy selector. Default
+  All displays optgroups matching the inventory's measured-country contract;
+  unknown stays separate even if the account requests a country. The same
+  groupProxiesByExit/proxyExitCountry helpers define both surfaces.
+- Localized region headings and redacted two-line choices expose session digest
+  (or stable short record ID), gateway/protocol, last exit IP and assignment.
+  Raw usernames, passwords and rotation URLs never enter these labels.
+- Search matches group names, codes and option metadata. Region and unused-only
+  filtering never change the chosen proxy ID: a current selection outside the
+  filter is retained explicitly. A zero-match country remains visible with0.
+  Switching local/team origin resets only the country filter before loading its
+  existing data scope. No automatic proxy check, rotation or assignment.
+- Extend the existing Select's optional descriptions/optgroup search and popup
+  viewport positioning, rather than build another picker. Preserve ordinary
+  selectors, keyboard Escape/Tab/arrows, portal scrolling and focus return.
+- Acceptance verified: native region/unknown/search/selection retention and
+  save/reopen/independent binding read, same-gateway distinction, both themes
+  and actual900px layout. Final installed identity and normal user read/cancel
+  preserve all12 user-table hashes; evidence reuses dist-win/proxy-picker-*.
+
+
+PV6 native progress: country/unknown filters, localized group-name searching,
+no-result recovery, same-gateway choice uniqueness, current selection outside
+another region/unused-only filter, save/reopen and independent Agent binding
+read all passed; desktop dark/light screenshots show the intended two-line
+optgroups. Initial verifier failures were a React-render timing/overbroad option
+locator, stale UIA geometry after resize, and a cached HWND before the second
+resize; the verifier now waits the actual empty state/native bounds and refreshes
+its process handle. No business assertion or layout threshold was relaxed.
+The fixture now waits for its exact WebView profile owner to exit before cleanup.
+One earlier failed-run root `fury-proxy-import-cntyjbx7` received a host rejection
+for the native scoped Remove-Item request; it is retained, not retried via another
+shell/tool. Owner host/operator releases that original cleanup operation.
+
+
+PV6 focused native acceptance passed at actual1280x800 and900x560 WebView
+sizes using the existing DPI-aware window helper. Both runs execute the same
+profile-binding journey reused by the broad import verifier, not a second page
+or mocked API: countries/unknown/search/empty/recovery, current selection outside
+filter, unused-only preservation, save/reopen/independent IPC read, two themes,
+Escape/focus and popup bounds all pass with zero page/console/network errors.
+The broad verifier's first transient failures remain evidence; these focused
+runs cover the affected acceptance without weakening its actual-size assertions.
+
+
+### PV6 local delivery and identity
+
+- Manager `%LOCALAPPDATA%/Fury/fury-desktop.exe` SHA256:
+  `4317da7ec3764c25cc05934bd7179e8fe98304ef7d5576955e8e57da6d41ec01`,
+  byte-identical to the final bundled build. Agent remains unchangedb467e023.
+- Existing normal manager closed gracefully only after checking that no user
+  profile/import/network editor was open; only the manager was replaced. All12
+  user-table hashes and SQLite integrity stayed unchanged, including after the
+  real normal-user editor/country-selector/read/cancel smoke. No binding save,
+  proxy check, supplier fetch, lease change or environment stop was submitted in
+  that normal-user verification. Normal entry reopened visibly at PID308236.
+- Both source and actual installed executables passed the shared focused picker
+  journey at1280x800 and900x560, dark/light, with zero page/console/network
+  errors and independent persisted binding readback in isolated data. Source
+  extraction regression, queue/group/identity models, syntax, tsc/Vite and build
+  pass. The original broad harness's intermittent UIA/resize/draft failures are
+  retained, not called a full-suite pass.
+- NSIS at the existing `dist-win/fury-0.7.3-windows-x64-setup.exe` is
+  `58d532149f5c15f3a36bfeda469e6b371ac94304b27275fd92b2a4066c818a61`.
+  The old manager/package remain in `dist-win/rollback-proxy-picker`; the actual
+  update used manager-only replacement, not the installer-wide kill hook.
+  No Linux binary was built or installed for this Windows screenshot task.
+- Commit/push uses the existing owned Fork `custom/main`; no upstream merge,
+  PR, release or global product-completion claim. Host-rejected temporary-root
+  cleanup remains explicitly pending with its original owner/release condition.

@@ -7,7 +7,7 @@ import { spreadPastedProxy } from "../proxyLine";
 import { proxyUrl, wgEndpoint } from "../proxyUrl";
 import { ProxyResult } from "./ProxyResult";
 import { ProxyChecker } from "./ProxyChecker";
-import { validProxyEndpoint } from "../proxyExperience";
+import { validProxyEndpoint, groupProxiesByExit, proxyExitCountry, proxyChoiceIdentity } from "../proxyExperience";
 import { WireGuardConf } from "./WireGuardConf";
 import { SUGGESTED } from "../status";
 import { api, type CoreInventory, type DomainList, type LocalProxy, type ProxyCheckResult, type MachineOverrides, type Persona, type Preview, type Profile, type Project, type ProxyPool } from "../api";
@@ -191,7 +191,7 @@ export function ProfileDialog({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const { t, say } = useI18n();
+  const { t, say, resolved } = useI18n();
   // The interface language, for naming languages in it.
   const lang = document.documentElement.lang || "en";
   const [tab, setTab] = useState<Tab>(initialTab ?? "General");
@@ -255,6 +255,7 @@ export function ProfileDialog({
   const [pxChecker, setPxChecker] = useState("");
   const [pxCheck, setPxCheck] = useState<ProxyCheckResult | null>(null);
   const [unusedOnly, setUnusedOnly] = useState(false);
+  const [proxyCountry, setProxyCountry] = useState("");
   const pxSignature = JSON.stringify([pxKind, pxHost, pxPort, pxUser, pxPass, pxConf, pxChecker, proxyMode]);
   const currentPxSignature = useRef(pxSignature); currentPxSignature.current = pxSignature;
 
@@ -367,7 +368,7 @@ export function ProfileDialog({
   // behaviour, the shell's own list.
   useEffect(() => {
     let active = true;
-    setProxies([]); setProxyLoadState("loading"); setProxyLoadError(null);
+    setProxies([]); setProxyCountry(""); setProxyLoadState("loading"); setProxyLoadError(null);
     void api.proxies(target === "shared" ? undefined : target).then(rows => { if (active) {setProxies(rows);setProxyLoadState("ready");} }).catch(e => { if (active) {setProxyLoadError(say(e));setProxyLoadState("error");} });
     return () => { active = false; };
   }, [target, proxyLoadAttempt]);
@@ -496,6 +497,17 @@ export function ProfileDialog({
   const selectedProxyPool = proxyPools.find(pool => pool.id === proxyPoolId);
   const availablePoolMembers = selectedProxyPool?.members.filter(member => member.available && !member.lease_state).length ?? 0;
   const assignmentCount = (p: LocalProxy) => Math.max(proxyUsage(p.id).length, (p.bound_count ?? p.shared_with_profiles ?? 0) - (editing?.proxy?.id === p.id ? 1 : 0));
+  const pickerObservation = (p: LocalProxy) => p.id === proxyId ? pxCheck ?? p.last_check : p.last_check;
+  const proxyRegions = groupProxiesByExit(proxies.filter(p => !unusedOnly || assignmentCount(p) <= 0 || p.id === proxyId), pickerObservation);
+  const shownProxyRegions = proxyRegions.filter(group => !proxyCountry || group.country === (proxyCountry === "unknown" ? "" : proxyCountry));
+  const selectedOutsideRegion = selectedProxy && !shownProxyRegions.some(group => group.rows.some(p => p.id === proxyId));
+  const regionNames = useMemo(() => new Intl.DisplayNames([resolved], { type: "region" }), [resolved]);
+  const proxyRegionLabel = (country: string) => country ? `${countryPrefix(country)}${regionNames.of(country) ?? country}` : t("pv.unknownExit");
+  const proxyChoice = (p: LocalProxy) => <option key={p.id} value={p.id} data-description={[
+    `${p.kind.toUpperCase()} · ${p.host}:${p.port}`, pickerObservation(p)?.ip || p.last_ip,
+    assignmentCount(p) > 0 ? t("px.usedByN", { n: assignmentCount(p) }) : t("ux.unused"),
+    proxyUsage(p.id).some(profile => profile.running) ? t("ux.running", { n: proxyUsage(p.id).filter(profile => profile.running).length }) : null,
+  ].filter(Boolean).join(" · ")}>{countryPrefix(proxyExitCountry(p, pickerObservation(p)))}{proxyChoiceIdentity(p)}</option>;
   // A team profile goes out through a proxy, always: the server refuses one
   // without, because launching it would send a colleague's traffic from their
   // own address. Said here, under the fields, with the button off, rather than
@@ -791,6 +803,14 @@ export function ProfileDialog({
                   <div className="field">
                     <label htmlFor="p-proxy">{t("px.saved")}</label>
                     <div>
+                      <div className="proxySavedRegion">
+                        <label htmlFor="p-proxy-country">{t("pv.pickRegion")}</label>
+                        <Select id="p-proxy-country" value={proxyCountry} disabled={!!editing?.running || proxyLoadState !== "ready"} onChange={e => setProxyCountry(e.target.value)}>
+                          <option value="">{t("ux.allCountries")}</option>
+                          {proxyCountry && !proxyRegions.some(group => (group.country || "unknown") === proxyCountry) && <option value={proxyCountry}>{proxyRegionLabel(proxyCountry === "unknown" ? "" : proxyCountry)} · 0</option>}
+                          {proxyRegions.map(group => <option key={group.country || "unknown"} value={group.country || "unknown"}>{proxyRegionLabel(group.country)} · {group.rows.length}</option>)}
+                        </Select>
+                      </div>
                       <Select
                         id="p-proxy"
                         disabled={!!editing?.running || proxyLoadState !== "ready"}
@@ -801,12 +821,11 @@ export function ProfileDialog({
                         emptySearchText={t("cmd.nothing")}
                       >
                         {proxyLoadState !== "ready" ? <option value={proxyId}>{t(proxyLoadState === "loading" ? "pv.loadingSaved" : "pv.loadSavedFailed")}</option> : <option value="">{t("pd.proxyNone")}</option>}
-                        {proxies.filter(p => !unusedOnly || assignmentCount(p) <= 0 || p.id === proxyId).map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {countryPrefix(p.last_country)}{p.name} · {p.kind}://{p.host}:{p.port} · {assignmentCount(p) > 0 ? t("px.usedByN", { n: assignmentCount(p) }) : t("ux.unused")}{proxyUsage(p.id).some(p => p.running) ? ` · ${t("ux.running", { n: proxyUsage(p.id).filter(p => p.running).length })}` : ""}
-                          </option>
-                        ))}
+                        {selectedOutsideRegion && <optgroup label={t("pv.currentOutsideRegion")}>{proxyChoice(selectedProxy)}</optgroup>}
+                        {shownProxyRegions.map(group => <optgroup key={group.country || "unknown"} label={`${proxyRegionLabel(group.country)} · ${t("pv.regionCount", { n:group.rows.length })}`}>{group.rows.map(proxyChoice)}</optgroup>)}
                       </Select>
+                      {proxyCountry && <p className="hint" role="status">{t("pv.regionFilterHint")}</p>}
+                      {proxyLoadState === "ready" && shownProxyRegions.length === 0 && <p className="hint" role="status">{t("ux.noMatches")}</p>}
                       {proxyLoadState === "error" && <div role="alert"><p className="error">{proxyLoadError}</p><button className="ghost" onClick={()=>setProxyLoadAttempt(n=>n+1)}>{t("ux.retry")}</button></div>}
                       <label className="row"><input className="proxyCheckbox" type="checkbox" checked={unusedOnly} onChange={e => setUnusedOnly(e.target.checked)} />{t("ux.unused")}</label>
                       {selectedProxy && assignmentCount(selectedProxy) > 0 && <p className="hint warn">{t("ux.sharedWarning", { n: selectedProxy ? assignmentCount(selectedProxy) : 0 })}</p>}

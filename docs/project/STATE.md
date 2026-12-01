@@ -1,29 +1,29 @@
 # Project state
 
 <!-- resume:start -->
-PV5 verified+installed:responsiveproxyimport/autorecognition/measuredexitgroups.
-Fury/main→ownedorigin/custom/main;oneworktree;upstreamfetchonly;PiBrowseunchanged.
-RED674idlelistreads/2s→stablei18ncallbackfix→0/2s;final source421mspreview/
-596msimport;installed413ms/581ms for100lines. 5sreadtimeout,retryclose/reopen,
-keyboardfocus,language,light/dark,900x560,groupSG→US/selection/restartPASS.
-Scheme-freeAPIautoSOCKS5 independentreadbackPASS;legacydraftauto/URIpreserved;
-newerpersistedcheckoutranksoldUIaction;encrypteddraftcoalescing/order/errorPASS.
-Userapproved10unboundHTTPgatewayautocorrection;SOCKS5detect+finalcheck10/10
-SG/2002.5–5s;IDs/accounts/passwords/session/otherrecordspreserved+readback.
-Installedmanagerce81af68=build/bundle;Agentunchangedb467e023;12tablehashes
-unchanged/integrityok. Finalnormalclose/reopenPID73716;normaluserdraft/API/
-grouping/ClosePASS. Installedfullsource+fullimportnativePASS;profilebinding/
-deleteguards/draftrestart and min256px/66pxrow themes/scroll/sticky/actionsPASS;
-page/console/requesterrors0. tsc/Vite/build/NSIS/models/syntax/secretsPASS.
-NSIS3c824912 atdist-win/fury-0.7.3-windows-x64-setup.exe;rollbackdirectory
-protects originalmanager/package/encryptedprecorrectionDB. Evidenceexisting
-proxy-responsiveness-*;fixturetemps/processesreclaimed;normaluserappretained.
-Tasksource deliverytoownedForkonly;GitHEAD/remoteidentify synchronizedrevision.
-No upstreammerge/force/PR/release/OSproxychange/autosupplierfetch/autobackup.
-Original14=11verified/3partial;nextobservationsPM03supplierAPI/CP4,PM12phone,
-PM14signer/physicalrestore/WSLg remain with operator/external owners below.
+PV6 verified+installed+deliveredtoownedFork. Fury/main→ownedorigin/
+custom/main;oneworktree53a3d78;PiBrowseuntouched;userUI/install/syncauthorized.
+Saved-proxypicker reusesmeasuredexitgroups+Selectoptgroups;countryfilter/counts,
+redacted2line(sessionorID/endpoint/IP/usage),groupsearch/unknown;filtersretain
+currentselection+bindingID/unused/pools/permission/runningsemantics. Noprobes.
+Models/tsc/Vite/release/build/NSIS/source-extractionPASS. Source+installedfocused
+actual1280x800/900x560/darklight/search/unknown/currentoutsidefilter/save/
+reopen/independentIPC/keyboard/overflowPASS,errors0. Broadharness mainjourney+
+desktopPASS but intermittentUIAresize/draft;REDretained,notfullsuitePASS.
+Normaloriginalclosedgracefullywithouteditform;manager4317da7e=bundledbuild;
+Agentunchangedb467e023;all12tablehashes/integrityok across replacementAND
+normalexistingprofilecountryselector/read/cancel. NormalPID308236visible.
+NSIS58d53214 existingdeliverypath;oldmanager/package rollback-proxy-picker.
+Evidenceproxy-picker-*;models/native/install/syntax/secrets/docsPASS;GitHEAD
++remoteSHA identify deliveredrevision;next external observations below only.
+HostrejectedscopecheckedRemove-ItemTEMProotfury-proxy-import-cntyjbx7 remains;
+noalternativecleanupretry;host/operatorreleasesoriginalnativeoperation.
+Original14=11verified/3partial;PM03supplierCP4/PM12phone/PM14signerphysical/
+WSLg external retained;PV6 complete behavior doesnotclose globalcriteria.
 <!-- resume:end -->
 ## Acceptance
+- PV6 verified/installed: grouped saved-proxy country selector, search and
+  binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
 - PV5 verified/installed and delivered to the owned Fork: responsive import,
   automatic protocols and measured exit groups. [Proxy contract](PROXY_EXPERIENCE.md).
 - Original PM total14: verified PM01/PM02/PM04/PM05/PM06/PM07/PM08/PM09/PM10/

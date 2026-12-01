@@ -33,7 +33,7 @@ import { createPortal } from "react-dom";
  *  Enter or Space to choose, Escape to close, letters to jump. */
 
 /** `heading` is an `<optgroup>`'s label: shown in the list, never chosen. */
-type Opt = { value: string; label: string; disabled: boolean; heading?: boolean };
+type Opt = { value: string; label: string; description?: string; group?: string; disabled: boolean; heading?: boolean };
 
 export interface SelectChange {
   target: { value: string };
@@ -50,11 +50,11 @@ function text(node: ReactNode): string {
 
 /** The `<option>`s, wherever they are: in arrays from a map, in fragments,
  *  behind a `cond && (...)`. */
-function collect(children: ReactNode, out: Opt[] = []): Opt[] {
+function collect(children: ReactNode, out: Opt[] = [], group = "", disabled = false): Opt[] {
   Children.forEach(children, (child) => {
-    if (!isValidElement<{ value?: unknown; disabled?: boolean; children?: ReactNode }>(child)) return;
+    if (!isValidElement<{ value?: unknown; disabled?: boolean; children?: ReactNode; "data-description"?: string }>(child)) return;
     if (child.type === Fragment) {
-      collect(child.props.children, out);
+      collect(child.props.children, out, group, disabled);
       return;
     }
     // A group: its label as a heading, then its options. The value is one no
@@ -62,7 +62,7 @@ function collect(children: ReactNode, out: Opt[] = []): Opt[] {
     if (child.type === "optgroup") {
       const label = String((child.props as { label?: unknown }).label ?? "");
       out.push({ value: `\u0000group:${label}`, label, disabled: true, heading: true });
-      collect(child.props.children, out);
+      collect(child.props.children, out, label, disabled || !!child.props.disabled);
       return;
     }
     if (child.type === "option") {
@@ -70,7 +70,8 @@ function collect(children: ReactNode, out: Opt[] = []): Opt[] {
       out.push({
         value: child.props.value === undefined ? label : String(child.props.value),
         label,
-        disabled: !!child.props.disabled,
+        disabled: disabled || !!child.props.disabled,
+        description: child.props["data-description"], group,
       });
     }
   });
@@ -130,7 +131,7 @@ export function Select({
     for (const option of options) {
       if (option.heading) {
         heading = option;
-      } else if (option.label.toLowerCase().includes(query)) {
+      } else if ([option.label, option.description, option.group].filter(Boolean).join(" ").toLowerCase().includes(query)) {
         if (heading) filtered.push(heading);
         heading = null;
         filtered.push(option);
@@ -184,10 +185,11 @@ export function Select({
     const above = r.top - 8;
     const want = Math.min(320, shown.length * 30 + (searchable ? 48 : 10));
     const up = below < want && above > below;
+    const width = Math.min(r.width, window.innerWidth - 16);
     setPlace({
-      left: r.left,
+      left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)),
       top: up ? r.top - 4 : r.bottom + 4,
-      width: r.width,
+      width,
       maxHeight: Math.max(120, Math.min(320, up ? above : below)),
       up,
     });
@@ -378,6 +380,7 @@ export function Select({
                   id={`${listId}-${i}`}
                   data-index={i}
                   role="option"
+                  title={[o.label, o.description].filter(Boolean).join(" · ")}
                   aria-selected={o.value === current}
                   aria-disabled={o.disabled || undefined}
                   className={"selectOption" + (i === active ? " active" : "") + (o.disabled ? " disabled" : "")}
@@ -386,7 +389,7 @@ export function Select({
                   onClick={() => choose(i)}
                 >
                   <span className="selectCheck">{o.value === current ? "✓" : ""}</span>
-                  <span className="selectLabel">{o.label || " "}</span>
+                  <span className={"selectLabel" + (o.description ? " hasDescription" : "")}>{o.description ? <><span>{o.label || " "}</span><span className="selectDescription">{o.description}</span></> : o.label || " "}</span>
                 </div>
               ),
               )}
