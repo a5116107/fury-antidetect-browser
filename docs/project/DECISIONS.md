@@ -1665,3 +1665,44 @@ onlyX25519 x-only and stableSIMD, excluded by the upstream AVX512 condition.
 These qualified paths and GTK/glib upstream maintenance remain visible, not
 scanner-ignore entries or claims of whole-product safety. Original14total and
 external supplier/physicalphone/signer/physicalrestore acceptance unchanged.
+
+
+## 2026-12-01 — Patched SQLite, SQLx SQL safety and native acceptance recovery
+
+Upgrade the existing SQLx stack to0.9.1/libsqlite3-sys0.39.1, not an incompatible
+native-link override or parallel store. Actual oldSQLite3.46.0 fails the engine
+floor and new3.54.1 passes. This is version-floor evidence, not a claimed memory
+exploit reproduction. Rust minimum1.94 is reflected in workspace/manifests and
+the exact embedded server kit. Linux uses named1.100 without changing stable1.92.
+Official component/archive hashes and existing registry caches are reused.
+
+SQLx0.9 requires explicit trusted SQL expressions:26 static projections/vault
+registry statements,2 typed builders and17 raw fixture batches are audited;
+request data remains bound. RealPG first exposed multi-statement fixture use,
+an untyped NULL fixture parameter and an incomplete profile update fixture;
+the same assertions now pass with proper calls. Non-superuser68 and actual
+oldSQLx0.8→new→old→new same-database/session/key/migration/readwrite acceptance
+pass. No external service or user schema migration is implied.
+
+Windows468/143/52 and Linux476/143/51 regressions pass (Agent2ignored each).
+Installed Windows IdP/native/embedded-kit, complete OS-vault Cookie backup/
+independent restore/cancel/restart, NSIS rollback and original2profiles/11table
+hashes/settings/integrity pass. Final Windows14959c04/b467e023, normalPID59752
+without debug port. Linux finala899086f/9a9f6aa4 matches release/package/install;
+the earliera57bfcf9 Agent precedes worker-format cleanup. Real two-AOSP device
+network/Unicode/pool/tasks/persistence/crash/recovery/teardown passes.
+
+Last installed Linux native acceptance RED was an AT-SPI subtree replaced by
+WebKit during task-result navigation, not product exit. Retry only read-only
+observation for atspi_error while the owned process lives, within a deadline;
+keep wrong controls, missing details, unrelated errors and process exit failing.
+The first repair exposed unnamed paragraph Text interface semantics, retained as
+a second RED. Reuse the existing name→Text rule at both real call sites. Seven
+regressions plus the full installed GTK/AOSP flow now pass, including actual
+URL-field absence, task start/stop, Unicode readback, themes/sizes and cleanup.
+No action replay or widened deadline replaces original acceptance.
+
+New scratch is reclaimed; required evidence/rollback/cache retained; historical
+host-rejected targets untouched. Audit remains exit1 with2vulnerabilities and
+GTK/glib maintenance warnings. PM14 channel readiness remains executable before
+supplier/physical-phone/owner-signing/cross-machine acceptance can be closed.

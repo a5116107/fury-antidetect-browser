@@ -6,7 +6,7 @@ import {join,resolve} from 'node:path';
 import {mkdirSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
-const [first,second,server,issuer,callback,subject]=process.argv.slice(2);
+const [first,second,server,issuer,callback,subject,serverKit]=process.argv.slice(2);
 const owner=await chromium.connectOverCDP(first),client=await chromium.connectOverCDP(second);
 const a=owner.contexts()[0].pages()[0],b=client.contexts()[0].pages()[0];
 const evidence=resolve('dist-win/oidc');mkdirSync(evidence,{recursive:true});
@@ -23,6 +23,10 @@ try{
     await page.waitForFunction(()=>"__TAURI_INTERNALS__" in window&&document.querySelector('button'));
   }
   for(const page of [a,b])await page.evaluate(()=>{localStorage.setItem('fury.language','zh');localStorage.setItem('fury.update.auto','false');});
+  if(serverKit){
+    const kit=await invoke(a,'save_server_kit',{dir:serverKit});
+    assert.ok(kit.files>20,'The actual embedded self-hosting kit is exported');
+  }
   // Real native account/key generation is setup; the new surfaces below use
   // ordinary controls, not forged sessions or substituted IPC.
   const me=await invoke(a,'signup',{url:server,email:'native-owner@example.com',password,orgName:'Native OIDC fixture'});

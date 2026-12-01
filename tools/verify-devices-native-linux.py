@@ -22,6 +22,34 @@ devices=runpy.run_path(str(HERE/"verify-devices.py"))
 wait=backup["wait"]
 
 
+def read_accessibility(app, read, label, timeout=30):
+    from gi.repository import GLib
+
+    def check():
+        assert app.poll() is None,"Owned native Linux device workspace stays open"
+        try:
+            return read()
+        except GLib.GError as error:
+            # WebKit replaces accessible subtrees when a modal is closed or
+            # result navigation settles. Re-read, never replay a UI action.
+            if error.domain!="atspi_error":raise
+            return None
+    return wait(check,label,timeout)
+
+
+def accessible_title(node):
+    from gi.repository import Atspi
+    title=node.get_name()
+    if not title and node.get_text_iface():title=Atspi.Text.get_text(node,0,-1)
+    return title or ""
+
+
+def device_task_details(nodes):
+    titles=[accessible_title(node) for node in nodes()]
+    assert not any(title in ("URLs (one per line)","访问网址（每行一个）") for title in titles),"Device task has no browser URL fields"
+    return titles if any(any(label in title for label in ("Results reflect the confirmed device state.","结果以设备实际状态为准。")) for title in titles) else None
+
+
 def session(args):
     import gi
     gi.require_version("Atspi","2.0")
@@ -50,17 +78,13 @@ def session(args):
         def find(name,roles=None,contains=False):
             names=(name,) if isinstance(name,str) else name
             def locate():
-                assert app.poll() is None,"Owned native Linux device workspace stays open"
-                try:
-                    for node in nodes():
-                        title=node.get_name()
-                        if not title and node.get_text_iface():title=Atspi.Text.get_text(node,0,-1)
-                        if (title in names or contains and any(value in title for value in names)) and (roles is None or node.get_role() in roles):
-                            if not node.get_state_set().contains(Atspi.StateType.SHOWING):node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
-                            if node.get_state_set().contains(Atspi.StateType.SHOWING):return node
-                except GLib.GError:pass
+                for node in nodes():
+                    title=accessible_title(node)
+                    if (title in names or contains and any(value in title for value in names)) and (roles is None or node.get_role() in roles):
+                        if not node.get_state_set().contains(Atspi.StateType.SHOWING):node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+                        if node.get_state_set().contains(Atspi.StateType.SHOWING):return node
                 return None
-            try:return wait(locate,"Native Linux control "+repr(names),100)
+            try:return read_accessibility(app,locate,"Native Linux control "+repr(names),100)
             except Exception:
                 print("DEVICE_LINUX_CONTROLS:",[(n.get_role_name(),n.get_name()) for n in nodes() if n.get_name()][-60:],flush=True);raise
         def click(name,roles=(Atspi.Role.PUSH_BUTTON,Atspi.Role.TOGGLE_BUTTON),contains=False):
@@ -102,8 +126,8 @@ def session(args):
                     if error.domain!="atspi_error":raise
                 return None
             task=wait(completed,"Native Linux real device task "+name,300)
-            click(name);find(("Results reflect the confirmed device state.","结果以设备实际状态为准。"),None,True)
-            assert not any(n.get_name() in ("URLs (one per line)","访问网址（每行一个）") for n in nodes())
+            click(name)
+            read_accessibility(app,lambda:device_task_details(nodes),"Native device task details without browser URL fields")
             click("Linux native device")
             return task
         def row():return next(iter(agent.call("devices.list")["items"]),None)

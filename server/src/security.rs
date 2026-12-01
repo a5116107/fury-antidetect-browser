@@ -221,7 +221,7 @@ pub async fn record_login(db: &sqlx::PgPool, a: Attempt<'_>) {
 /// counted zero earlier sign-ins for a device that had two, and called every
 /// sign-in a new device. Bound as the user, whose organisation the rows
 /// belong to, the count is real. The after_release hook clears the binding.
-async fn journal_count(db: &sqlx::PgPool, user: Uuid, sql: &str, arg: &str) -> i64 {
+async fn journal_count(db: &sqlx::PgPool, user: Uuid, sql: &'static str, arg: &str) -> i64 {
     let r: Result<i64, sqlx::Error> = async {
         let mut conn = db.acquire().await?;
         sqlx::query("SELECT set_config('app.user_id', $1, false)")
@@ -524,10 +524,10 @@ pub async fn totp_verify(mut db: Db, headers: HeaderMap, Json(req): Json<CodeReq
 /// `GET /v1/me/totp`
 pub async fn totp_status(mut db: Db) -> ApiResult<Json<serde_json::Value>> {
     let caller = db.caller;
-    let row: Option<(Option<Vec<u8>>, Option<String>)> = sqlx::query_as(&format!(
+    let row: Option<(Option<Vec<u8>>, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT totp_secret, {} FROM users WHERE id = $1",
         rfc3339("totp_enabled_at")
-    ))
+    )))
     .bind(caller.user_id)
     .fetch_optional(db.as_mut())
     .await?;
@@ -546,10 +546,10 @@ pub async fn totp_status(mut db: Db) -> ApiResult<Json<serde_json::Value>> {
 /// typing. Calling it again replaces a pending secret and never an enabled one.
 pub async fn totp_setup(mut db: Db) -> ApiResult<Json<serde_json::Value>> {
     let caller = db.caller;
-    let enabled: Option<(Option<String>,)> = sqlx::query_as(&format!(
+    let enabled: Option<(Option<String>,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM users WHERE id = $1",
         rfc3339("totp_enabled_at")
-    ))
+    )))
     .bind(caller.user_id)
     .fetch_optional(db.as_mut())
     .await?;
@@ -657,10 +657,10 @@ pub async fn get_policy(mut db: Db) -> ApiResult<Json<serde_json::Value>> {
     let policy = policy_of(db.as_mut(), caller.org_id).await?;
     // Who has the factor and who has not: the screen that sets "always" needs
     // to show who it is about to lock out at their next sign-in.
-    let members: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(&format!(
+    let members: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT u.id, u.email, {} FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 ORDER BY u.email",
         rfc3339("u.totp_enabled_at")
-    ))
+    )))
     .bind(caller.org_id)
     .fetch_all(db.as_mut())
     .await?;
@@ -737,13 +737,13 @@ pub async fn list_logins(mut db: Db, Query(q): Query<LoginsQuery>) -> ApiResult<
     }
     let limit = q.limit.unwrap_or(200).clamp(1, 1000);
     let rows: Vec<(i64, String, String, Option<String>, String, Option<String>, String)> =
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT id, email, outcome, host(ip), machine_name, user_agent, {} FROM login_events \
              WHERE org_id = $1 AND ($2::bigint IS NULL OR id < $2) \
                AND ($4::text IS NULL OR outcome = $4) AND ($5::text IS NULL OR email = $5) \
              ORDER BY id DESC LIMIT $3",
             rfc3339("at")
-        ))
+        )))
         .bind(caller.org_id)
         .bind(q.before)
         .bind(limit)
@@ -789,7 +789,7 @@ pub async fn list_sessions(mut db: Db, headers: HeaderMap, Query(q): Query<std::
     }
     let mine = auth::token_hash_from_headers(&headers);
     let rows: Vec<(Vec<u8>, Uuid, String, String, Option<String>, Option<String>, String, String)> =
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT s.token_hash, s.user_id, u.email, s.machine_name, host(s.ip), s.user_agent, {}, {} \
              FROM sessions s JOIN users u ON u.id = s.user_id JOIN org_members m ON m.user_id = s.user_id \
              WHERE s.expires_at > now() AND m.org_id = $1 AND (s.org_id IS NULL OR s.org_id=$1) \
@@ -797,7 +797,7 @@ pub async fn list_sessions(mut db: Db, headers: HeaderMap, Query(q): Query<std::
              ORDER BY s.last_seen_at DESC",
             rfc3339("s.created_at"),
             rfc3339("s.last_seen_at")
-        ))
+        )))
         .bind(caller.org_id)
         .bind(all)
         .bind(caller.user_id)

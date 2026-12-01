@@ -232,6 +232,75 @@ class FixtureCleanupTests(unittest.TestCase):
         self.assertFalse(root.exists())
 
 
+@unittest.skipUnless(sys.platform.startswith('linux'),'Native Linux AT-SPI error semantics')
+class NativeAccessibilityTests(unittest.TestCase):
+    def setUp(self):
+        import gi
+        gi.require_version('Atspi','2.0')
+        from gi.repository import GLib
+        self.GLib=GLib
+        native=runpy.run_path(str(Path(__file__).with_name('verify-devices-native-linux.py')))
+        self.read=native['read_accessibility']
+        self.details=native['device_task_details']
+        self.app=Mock()
+        self.app.poll.return_value=None
+
+    def tree(self,*titles):
+        return [Mock(get_name=Mock(return_value=title)) for title in titles]
+
+    def test_replaced_tree_is_reread_without_replaying_an_action(self):
+        stale=Mock(get_name=Mock(side_effect=self.GLib.Error('The application no longer exists','atspi_error',0)))
+        current=self.tree('Results reflect the confirmed device state.')
+        nodes=Mock(side_effect=[[stale],current])
+        with patch('time.sleep'):
+            self.assertEqual(self.read(self.app,lambda:self.details(nodes),'real device details'),[current[0].get_name()])
+        self.assertEqual(nodes.call_count,2)
+        self.assertEqual(self.app.poll.call_count,2)
+
+    def test_url_fields_fail_the_actual_detail_assertion_in_both_locales(self):
+        for marker,url in (('Results reflect the confirmed device state.','URLs (one per line)'),
+                           ('结果以设备实际状态为准。','访问网址（每行一个）')):
+            with self.subTest(marker=marker):
+                nodes=Mock(return_value=self.tree(marker,url))
+                with self.assertRaisesRegex(AssertionError,'no browser URL fields'):
+                    self.read(self.app,lambda:self.details(nodes),'real device details')
+                nodes.assert_called_once_with()
+
+    def test_unnamed_webkit_paragraph_uses_its_real_text_interface(self):
+        from gi.repository import Atspi
+        paragraph=Mock(get_name=Mock(return_value=''))
+        marker='Results reflect the confirmed device state. Select a device below to return to its workspace.'
+        with patch.object(Atspi.Text,'get_text',return_value=marker) as text:
+            self.assertEqual(self.read(self.app,lambda:self.details(lambda:[paragraph]),'real device details'),[marker])
+        text.assert_called_once_with(paragraph,0,-1)
+
+    def test_missing_details_are_not_a_passing_empty_snapshot(self):
+        for titles in ((),('Tasks',)):
+            with self.subTest(titles=titles),patch('time.sleep'),patch('time.monotonic',side_effect=[0,0,2]):
+                with self.assertRaisesRegex(AssertionError,'real device details'):
+                    self.read(self.app,lambda:self.details(lambda:self.tree(*titles)),'real device details',1)
+
+    def test_unrelated_error_is_not_suppressed(self):
+        read=Mock(side_effect=self.GLib.Error('Access denied','g-io-error-quark',0))
+        with self.assertRaises(self.GLib.Error):
+            self.read(self.app,read,'real device details')
+        read.assert_called_once_with()
+
+    def test_exited_window_fails_before_reading_a_cached_tree(self):
+        self.app.poll.return_value=17
+        read=Mock(return_value=True)
+        with self.assertRaisesRegex(AssertionError,'workspace stays open'):
+            self.read(self.app,read,'real device details')
+        read.assert_not_called()
+
+    def test_permanently_stale_tree_has_a_bounded_failure(self):
+        read=Mock(side_effect=self.GLib.Error('The application no longer exists','atspi_error',0))
+        with patch('time.sleep'),patch('time.monotonic',side_effect=[0,0,2]):
+            with self.assertRaisesRegex(AssertionError,'real device details'):
+                self.read(self.app,read,'real device details',1)
+        read.assert_called_once_with()
+
+
 class NativeCaptureTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith('linux'),'Native X11 process lifecycle')
     def test_private_display_releases_server_and_restores_shared_session_on_failure(self):

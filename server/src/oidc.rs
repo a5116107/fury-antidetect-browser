@@ -163,9 +163,9 @@ async fn configuration(mut db: Db) -> ApiResult<Json<Value>> {
     if !matches!(db.caller.role, OrgRole::Owner | OrgRole::Admin) {
         return Err(ApiError::Denied(Perm::ManageAccess));
     }
-    let provider = sqlx::query_as::<_, Provider>(&format!(
+    let provider = sqlx::query_as::<_, Provider>(sqlx::AssertSqlSafe(format!(
         "SELECT {PROVIDER_FIELDS} FROM org_oidc WHERE org_id=$1"
-    ))
+    )))
     .bind(db.caller.org_id)
     .fetch_optional(db.as_mut())
     .await?;
@@ -461,9 +461,9 @@ async fn start(
     {
         return Err(invalid());
     }
-    let provider = sqlx::query_as::<_, Provider>(&format!(
+    let provider = sqlx::query_as::<_, Provider>(sqlx::AssertSqlSafe(format!(
         "SELECT {PROVIDER_FIELDS} FROM org_oidc WHERE slug=$1 AND enabled"
-    ))
+    )))
     .bind(&req.workspace)
     .fetch_optional(&state.db)
     .await?

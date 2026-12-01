@@ -1231,7 +1231,7 @@ pub(crate) async fn profiles_in(
         Option<Uuid>, Option<String>, Option<String>, Option<String>, Option<String>,
         String,
     )> = sqlx::query_as(
-        &format!(
+        sqlx::AssertSqlSafe(format!(
             r#"
         SELECT f.id, f.name, f.tags, f.persona_id, f.current_version,
                x.id, x.name, x.kind::text, x.host || ':' || x.port, x.last_country,
@@ -1247,7 +1247,7 @@ pub(crate) async fn profiles_in(
         "#,
             acquired = rfc3339("l.acquired_at"),
             expires = rfc3339("l.expires_at"),
-        ),
+        )),
     )
     .bind(project_id)
     .fetch_all(&mut *db)
@@ -1366,12 +1366,12 @@ async fn with_share_counts(
     // has been recorded there as `profile.launch` since the first release, so
     // the answer is right at once for every launch already made, and there is
     // no second copy of the fact to fall out of step with the first.
-    let launched: Vec<(Uuid, String)> = sqlx::query_as(&format!(
+    let launched: Vec<(Uuid, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT target_id, {} FROM audit_events \
          WHERE target_id = ANY($1) AND action = 'profile.launch' \
          GROUP BY target_id",
         rfc3339("max(at)")
-    ))
+    )))
     .bind(&ids)
     .fetch_all(&mut *db)
     .await?;
@@ -1468,7 +1468,9 @@ async fn list_all_profiles(
 ///
 /// The argument is always a column reference written in this file, never
 /// anything derived from a request.
-pub(crate) fn rfc3339(column: &str) -> String {
+/// Runtime filter values stay in bound parameters; only static projection
+/// expressions are accepted here, as required by SQLx's audited SQL contract.
+pub(crate) fn rfc3339(column: &'static str) -> String {
     format!(r#"to_char({column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')"#)
 }
 
@@ -1646,11 +1648,11 @@ pub(crate) async fn org_catalogue(db: &mut sqlx::PgConnection, org_id: Uuid) -> 
 /// agent: a team profile on one of them opens on any computer in the team.
 async fn list_org_personas(mut db: auth::Db) -> ApiResult<Json<serde_json::Value>> {
     let caller = db.caller;
-    let rows: Vec<(String, serde_json::Value, Option<String>, String)> = sqlx::query_as(&format!(
+    let rows: Vec<(String, serde_json::Value, Option<String>, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.persona, u.email, {} FROM org_personas p \
          LEFT JOIN users u ON u.id = p.created_by WHERE p.org_id = $1 ORDER BY p.id",
         rfc3339("p.created_at")
-    ))
+    )))
     .bind(caller.org_id)
     .fetch_all(db.as_mut())
     .await?;
@@ -1752,10 +1754,10 @@ async fn delete_org_persona(mut db: auth::Db, Path(id): Path<String>) -> ApiResu
 
 async fn list_domain_lists(mut db: auth::Db) -> ApiResult<Json<serde_json::Value>> {
     let caller = db.caller;
-    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(&format!(
+    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, name, body, {} FROM org_domain_lists WHERE org_id = $1 ORDER BY name",
         rfc3339("updated_at")
-    ))
+    )))
     .bind(caller.org_id)
     .fetch_all(db.as_mut())
     .await?;
@@ -1846,12 +1848,12 @@ struct AccessRoleUpsert {
 /// member sees what the name on their row means.
 async fn list_access_roles(mut db: auth::Db) -> ApiResult<Json<serde_json::Value>> {
     let caller = db.caller;
-    let rows: Vec<(Uuid, String, i64, String, i64)> = sqlx::query_as(&format!(
+    let rows: Vec<(Uuid, String, i64, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT r.id, r.name, r.permissions, {}, \
                 (SELECT count(*) FROM project_grants g WHERE g.access_role = r.id) \
          FROM org_access_roles r WHERE r.org_id = $1 ORDER BY r.name",
         rfc3339("r.updated_at")
-    ))
+    )))
     .bind(caller.org_id)
     .fetch_all(db.as_mut())
     .await?;
@@ -1986,7 +1988,7 @@ async fn list_grants(
     rbac_guard::require(db.as_mut(), caller.user_id, project_id, Perm::ManageAccess).await?;
 
     let rows: Vec<(Uuid, String, String, i64, Option<String>, Vec<Uuid>, Option<Uuid>)> = sqlx::query_as(
-        &format!(
+        sqlx::AssertSqlSafe(format!(
         "SELECT u.id, u.email, m.role::text, g.permissions, {}, g.domain_lists, g.access_role \
          FROM project_grants g \
          JOIN users u ON u.id = g.user_id \
@@ -1995,7 +1997,7 @@ async fn list_grants(
          WHERE g.project_id = $1 \
          ORDER BY u.email",
         rfc3339("g.expires_at"),
-    ))
+    )))
     .bind(project_id)
     .fetch_all(db.as_mut())
     .await?;
@@ -2198,8 +2200,8 @@ async fn create_proxy(
 /// through `query_as`, which checks at run time. The compile-time `query_as!`
 /// cannot be used here — the timestamp expression is interpolated — so the
 /// guard is `the_audit_page_query_matches_the_schema` in rls_tests.rs.
-pub(crate) fn audit_page_sql() -> String {
-    format!(
+pub(crate) fn audit_page_sql() -> sqlx::AssertSqlSafe<String> {
+    sqlx::AssertSqlSafe(format!(
         "SELECT e.id, u.email, e.action, e.target_id, e.detail, {} \
          FROM audit_events e LEFT JOIN users u ON u.id = e.actor_user_id \
          WHERE e.org_id = $1 AND ($2::bigint IS NULL OR e.id < $2) \
@@ -2209,7 +2211,7 @@ pub(crate) fn audit_page_sql() -> String {
            AND ($7::text IS NULL OR e.at <= $7::timestamptz) \
          ORDER BY e.id DESC LIMIT $3",
         rfc3339("e.at"),
-    )
+    ))
 }
 
 /// Who did what, and when.
@@ -2252,7 +2254,7 @@ async fn list_audit(
     let limit = q.limit.unwrap_or(200).clamp(1, 1000);
 
     let rows: Vec<(i64, Option<String>, String, Option<Uuid>, serde_json::Value, String)> =
-        sqlx::query_as(&audit_page_sql())
+        sqlx::query_as(audit_page_sql())
         .bind(caller.org_id)
         .bind(q.before)
         .bind(limit)
@@ -2315,8 +2317,8 @@ pub(crate) type ProxyRow = (
 
 /// The organisation's proxies, with who added each, as SQL. A function so a
 /// test runs the real query against the real schema.
-pub(crate) fn list_proxies_sql() -> String {
-    format!(
+pub(crate) fn list_proxies_sql() -> sqlx::AssertSqlSafe<String> {
+    sqlx::AssertSqlSafe(format!(
         "SELECT x.id, x.name, x.kind::text, x.host, x.port, x.last_country, \
                 x.last_kind_detected, {}, \
                 (SELECT count(*) FROM profiles f WHERE f.proxy_id = x.id AND f.deleted_at IS NULL), \
@@ -2325,7 +2327,7 @@ pub(crate) fn list_proxies_sql() -> String {
          WHERE x.org_id = $1 AND x.deleted_at IS NULL \
          ORDER BY x.name",
         rfc3339("x.last_checked_at"),
-    )
+    ))
 }
 
 /// The organisation's proxies, for the picker on a profile.
@@ -2342,7 +2344,7 @@ async fn list_proxies(
     let caller = db.caller;
 
     let reveal = caller.implicit_permissions().has(Perm::RevealSecrets);
-    let rows: Vec<ProxyRow> = sqlx::query_as(&list_proxies_sql())
+    let rows: Vec<ProxyRow> = sqlx::query_as(list_proxies_sql())
         .bind(caller.org_id)
         .fetch_all(db.as_mut())
         .await?;
@@ -3213,7 +3215,7 @@ async fn list_trash(
     let caller = db.caller;
 
     let rows: Vec<(Uuid, Uuid, String, String, Vec<String>, String, String)> =
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT f.id, f.project_id, p.name, f.name, f.tags, f.persona_id, {} \
              FROM profiles f \
              JOIN projects p ON p.id = f.project_id \
@@ -3223,7 +3225,7 @@ async fn list_trash(
              WHERE f.deleted_at IS NOT NULL AND ($2 OR g.permissions IS NOT NULL) \
              ORDER BY f.deleted_at DESC",
             rfc3339("f.deleted_at"),
-        ))
+        )))
         .bind(caller.user_id)
         .bind(fury_shared::rbac::has_implicit_project_access(caller.role))
         .fetch_all(db.as_mut())
@@ -3341,13 +3343,13 @@ async fn list_members(
     caller: Caller,
 ) -> ApiResult<Json<serde_json::Value>> {
     let rows: Vec<(Uuid, String, String, Vec<u8>, Option<Vec<u8>>, String)> =
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT u.id, u.email, m.role::text, u.public_key, m.wrapped_ork, {} \
              FROM org_members m JOIN users u ON u.id = m.user_id \
              WHERE m.org_id = $1 AND u.disabled_at IS NULL \
              ORDER BY m.joined_at",
             rfc3339("m.joined_at"),
-        ))
+        )))
         .bind(caller.org_id)
         .fetch_all(&state.db)
         .await?;
@@ -3357,11 +3359,11 @@ async fn list_members(
 
     // Pending invitations are part of the picture: an owner who cannot see that
     // they already invited someone issues a second code and wonders why.
-    let pending: Vec<(String, String, String)> = sqlx::query_as(&format!(
+    let pending: Vec<(String, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT email, role::text, {} FROM enrollments \
          WHERE org_id = $1 AND used_at IS NULL AND expires_at > now() ORDER BY created_at",
         rfc3339("expires_at"),
-    ))
+    )))
     .bind(caller.org_id)
     .fetch_all(&state.db)
     .await?;
@@ -4295,10 +4297,10 @@ async fn acquire_lock(
     let restrictions = LaunchRestrictions::for_perms(perms);
 
     // Reported back so the agent knows when its heartbeat must land.
-    let expires_at: (String,) = sqlx::query_as(&format!(
+    let expires_at: (String,) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM profile_locks WHERE profile_id = $1",
         rfc3339("expires_at")
-    ))
+    )))
     .bind(profile_id)
     .fetch_one(db.as_mut())
     .await?;

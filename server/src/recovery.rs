@@ -107,10 +107,10 @@ fn check_material(m: &KeyMaterial) -> ApiResult<Checked> {
 /// new recovery code. The same three a sign-in already hands over.
 pub async fn status(mut db: Db) -> ApiResult<Json<serde_json::Value>> {
     let me = db.caller.user_id;
-    let (created, kdf_salt, wrapped, public): (Option<String>, Vec<u8>, Vec<u8>, Vec<u8>) = sqlx::query_as(&format!(
+    let (created, kdf_salt, wrapped, public): (Option<String>, Vec<u8>, Vec<u8>, Vec<u8>) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {}, kdf_salt, wrapped_private_key, public_key FROM users WHERE id = $1",
         crate::api::rfc3339("recovery_created_at")
-    ))
+    )))
     .bind(me)
     .fetch_one(db.as_mut())
     .await?;
@@ -190,14 +190,14 @@ async fn open_attempts(
     filter: &str,
     bind: Uuid,
 ) -> ApiResult<Vec<serde_json::Value>> {
-    let rows: Vec<(Uuid, String, String, String, Option<String>, Option<String>, String)> = sqlx::query_as(&format!(
+    let rows: Vec<(Uuid, String, String, String, Option<String>, Option<String>, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT r.id, u.email::text, r.factor, {}, {}, host(r.ip), r.machine_name \
          FROM recovery_requests r JOIN users u ON u.id = r.user_id \
          WHERE {filter} AND r.cancelled_at IS NULL AND r.completed_at IS NULL AND r.expires_at > now() \
          ORDER BY r.created_at DESC",
         crate::api::rfc3339("r.created_at"),
         crate::api::rfc3339("r.ready_at"),
-    ))
+    )))
     .bind(bind)
     .fetch_all(&mut *db)
     .await?;
@@ -404,10 +404,10 @@ pub async fn start(
             "factor": factor, "ip": ip.map(|i| i.to_string()), "machine_name": req.machine_name,
         })).await;
     }
-    let ready_at: Option<(Option<String>,)> = sqlx::query_as(&format!(
+    let ready_at: Option<(Option<String>,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM recovery_requests WHERE id = $1",
         crate::api::rfc3339("ready_at")
-    ))
+    )))
     .bind(id)
     .fetch_optional(&state.db)
     .await?;
@@ -443,12 +443,12 @@ struct Open {
 /// The attempt a handle names, if it is still open. Anything else -- a wrong
 /// secret, cancelled, finished, lapsed -- is one answer.
 async fn open_attempt(db: &sqlx::PgPool, h: &Handle) -> ApiResult<Open> {
-    let row: Option<(Uuid, String, Option<Vec<u8>>, i32, bool, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(&format!(
+    let row: Option<(Uuid, String, Option<Vec<u8>>, i32, bool, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT user_id, factor, code_hash, attempts, coalesce(ready_at <= now(), false), {}, challenge_hash \
          FROM recovery_requests \
          WHERE id = $1 AND secret_hash = $2 AND cancelled_at IS NULL AND completed_at IS NULL AND expires_at > now()",
         crate::api::rfc3339("ready_at")
-    ))
+    )))
     .bind(h.request)
     .bind(auth::hash_token(&h.secret))
     .fetch_optional(db)

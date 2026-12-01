@@ -1276,7 +1276,7 @@ impl Store {
         for (table, _, columns) in VAULT_COLUMNS {
             if *table=="android_devices" && sqlx::query_scalar::<_,i64>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='android_devices'").fetch_one(&mut *connection).await?==0 {continue;}
             for column in *columns {
-                let values: Vec<String> = sqlx::query_scalar(&format!("SELECT {column} FROM {table} WHERE {column} IS NOT NULL"))
+                let values: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT {column} FROM {table} WHERE {column} IS NOT NULL")))
                     .fetch_all(&mut *connection).await?;
                 anyhow::ensure!(values.iter().all(|value| !value.starts_with("fury:v1:") || source.opens(value)), "backup.sourceVaultInvalid");
             }
@@ -1313,7 +1313,7 @@ impl Store {
             for (table, key, columns) in VAULT_COLUMNS {
                 if *table=="android_devices" && sqlx::query_scalar::<_,i64>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='android_devices'").fetch_one(&mut *tx).await?==0 {continue;}
                 for column in *columns {
-                    let rows: Vec<(String, String)> = sqlx::query_as(&format!("SELECT {key}, {column} FROM {table} WHERE {column} IS NOT NULL"))
+                    let rows: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {key}, {column} FROM {table} WHERE {column} IS NOT NULL")))
                         .fetch_all(&mut *tx).await?;
                     for (id, stored) in rows {
                         if *table == "agent_settings" && !stored.starts_with("fury:v1:") { continue; }
@@ -1321,7 +1321,7 @@ impl Store {
                         let plain = source.open_value(&stored);
                         let sealed = target.seal(&plain);
                         anyhow::ensure!(sealed != plain, "backup.unlockVault");
-                        sqlx::query(&format!("UPDATE {table} SET {column}=? WHERE {key}=?"))
+                        sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE {table} SET {column}=? WHERE {key}=?")))
                             .bind(sealed).bind(id).execute(&mut *tx).await?;
                     }
                 }
@@ -2670,6 +2670,17 @@ mod credential_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn sqlite_engine_includes_the_database_wal_security_fix() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        let version: String = sqlx::query_scalar("SELECT sqlite_version()")
+            .fetch_one(&pool).await.unwrap();
+        pool.close().await;
+        let parts: Vec<u32> = version.split('.').map(|v| v.parse().unwrap()).collect();
+        assert!(parts.as_slice() >= [3, 54, 0].as_slice(),
+            "SQLite {version} predates the mismatched database/WAL fix (RUSTSEC-2026-0459)");
+    }
 
     /// A store that owns its directory. The guard has to outlive the pool —
     /// SQLite writes its journal next to the database — so the two travel

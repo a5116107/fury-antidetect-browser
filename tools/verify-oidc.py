@@ -6,6 +6,7 @@ No existing team database, OS certificate store or user browser is modified.
 Containers use tmpfs/ephemeral data and are removed on success and failure.
 """
 import argparse
+import base64
 import contextlib
 import hashlib
 import http.client
@@ -136,10 +137,12 @@ def live(args):
         ingress=http.server.ThreadingHTTPServer(('127.0.0.1',callback_port),CallbackIngress);ingress.api_port=api_port
         tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);tls.load_cert_chain(cert,key);ingress.socket=tls.wrap_socket(ingress.socket,server_side=True)
         stack.enter_context(support['serving'](ingress))
-        environment={**os.environ,'DATABASE_URL':url,'BIND':f'127.0.0.1:{api_port}','FURY_OPEN_SIGNUP':'1',
+        environment={**os.environ,'DATABASE_URL':url,'BIND':f'127.0.0.1:{api_port}','FURY_OPEN_SIGNUP':'1','FURY_SMTP_URL':'',
             'FURY_BUNDLE_DIR':str(root/'bundles'),'SSL_CERT_FILE':str(cert),'SSL_CERT_DIR':str(root/'no-certificate-directory')}
         log=stack.enter_context((root/'server.log').open('wb'))
-        server=subprocess.Popen([str(args.server.resolve())],cwd=REPO,env=environment,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+        def launch(binary):
+            return subprocess.Popen([str(binary.resolve())],cwd=REPO,env=environment,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+        server=launch(args.previous_server or args.server)
         def stop():
             if server.poll() is None:server.terminate();server.wait(timeout=10)
             (REPO/'dist-win/oidc-server-runtime.log').write_bytes((root/'server.log').read_bytes())
@@ -154,6 +157,33 @@ def live(args):
             assert status==expected,f'{method} {path.split("?")[0]}: expected{expected}, got{status}; '+data.decode(errors='replace')[:160]
             return json.loads(data) if data else None
         wait(lambda:server.poll() is None and api('GET','/v1/server'),'Actual Fury server readiness',40)
+        if args.previous_server:
+            old_hash=hashlib.sha256(args.previous_server.read_bytes()).hexdigest()
+            assert old_hash!=hashlib.sha256(args.server.read_bytes()).hexdigest(),'Actual old/new server builds must differ'
+            material=base64.b64encode(bytes(range(32))).decode()
+            legacy=api('POST','/v1/auth/signup',{'email':'legacy-sqlx@example.com','password':'Legacy-Fixture-Only-91!',
+                'org_name':'SQLx compatibility','public_key':material,'wrapped_private_key':material,'kdf_salt':material,'wrapped_ork':material})
+            legacy_token=legacy['token'];legacy_me=api('GET','/v1/me',token=legacy_token)
+            project=api('POST','/v1/projects',{'name':"Legacy'; SELECT 1; --"},legacy_token)['id']
+            proxy=api('POST','/v1/proxies',{'name':'Legacy SQLx proxy','kind':'http','host':'legacy.fixture.invalid','port':8080,
+                'credentials_enc':'01'*60,'wrapped_dek':'02'*60},legacy_token)['id']
+            profile=api('POST',f'/v1/projects/{project}/profiles',{'name':'Legacy SQLx profile','persona_id':'win11-rtx4060-1920x1080',
+                'fp_seed':'0123456789abcdef','timezone':'Etc/UTC','languages':['en'],'proxy_id':proxy},legacy_token)['id']
+            expected=api('GET',f'/v1/projects/{project}/profiles',token=legacy_token)
+            def table_digests():
+                tables=('users','organizations','org_members','sessions','projects','profiles','proxies','_sqlx_migrations')
+                query=' UNION ALL '.join("SELECT '"+table+"',md5(COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text)::text,'[]')) FROM public.\""+table+'\" t' for table in tables)
+                return command('docker','exec','-i',cid,'psql','-U','fury_oidc','-d','fury_fixture','-At','-v','ON_ERROR_STOP=1',input=query)
+            for binary,phase in ((args.server,'upgrade'),(args.previous_server,'rollback'),(args.server,'re-upgrade')):
+                before=table_digests();stop();server=launch(binary)
+                wait(lambda:server.poll() is None and api('GET','/v1/server'),'Same-database '+phase+' readiness',40)
+                assert table_digests()==before,'User/key/session/profile/migration data changes on '+phase+' startup'
+                assert api('GET','/v1/me',token=legacy_token)==legacy_me,'Existing opaque session survives '+phase
+                assert api('GET',f'/v1/projects/{project}/profiles',token=legacy_token)==expected,'Existing profile readback after '+phase
+                api('PATCH',f'/v1/profiles/{profile}',{'name':'Compatibility '+phase,'timezone':'Etc/UTC','languages':['en'],'proxy_id':proxy},legacy_token)
+                expected=api('GET',f'/v1/projects/{project}/profiles',token=legacy_token)
+                assert expected[0]['name']=='Compatibility '+phase
+            print('SQLX_POSTGRES_UPGRADE_ROLLBACK: PASS (actual distinct old/new server→old→new; same non-superuser database, 8table digests/migration checksums/session/key material preserved; real profile reads and writes)',flush=True)
         if args.desktop:
             assert args.agent and args.core,'Native acceptance needs actual Agent/core paths'
             launcher=runpy.run_path(str(HERE/'verify-profile-metadata-team.py'))
@@ -161,12 +191,16 @@ def live(args):
             front=stack.enter_context(helpers['serve'](helpers['proxy']('front-user','front-pass',{'check.invalid:80':origin.server_address})))
             first,_=stack.enter_context(launcher['native_client'](args,root/'owner',front,helpers,{'SSL_CERT_FILE':str(cert),'SSL_CERT_DIR':str(root/'no-certificate-directory')}))
             second,_=stack.enter_context(launcher['native_client'](args,root/'sso',front,helpers,{'SSL_CERT_FILE':str(cert),'SSL_CERT_DIR':str(root/'no-certificate-directory')}))
-            result=subprocess.run(['node',str(HERE/'verify-oidc-native.mjs'),first,second,base,issuer,callback,subject],cwd=REPO,timeout=300)
+            kit=root/'embedded-server-kit'
+            result=subprocess.run(['node',str(HERE/'verify-oidc-native.mjs'),first,second,base,issuer,callback,subject,str(kit)],cwd=REPO,timeout=300)
             assert result.returncode==0,'Actual native enterprise login/configuration/unlock/permissions'
+            for relative in ('deploy/workspace.toml','server/Cargo.toml','server/src/api.rs','server/src/oidc.rs','server/src/security.rs',
+                'server/src/rls_tests.rs','server/migrations/0023_oidc.sql','shared-rs/Cargo.toml'):
+                assert (kit/relative).read_bytes()==(REPO/relative).read_bytes(),'Embedded server kit source drift: '+relative
+            print('EMBEDDED_SERVER_KIT: PASS (actual installed Rust command exports exact maintained manifest, SQLx/API/auth/migration sources; no external deployment)',flush=True)
         password='Local-Unlock-Fixture-93!'
         # The server stores ciphertext as supplied. Native client/key roundtrip
         # is verified separately using its real key generation entry point.
-        import base64
         encoded=lambda data:base64.b64encode(data).decode()
         owner=api('POST','/v1/auth/signup',{'email':'owner@example.com','password':password,'org_name':'OIDC fixture',
             'public_key':encoded(os.urandom(32)),'wrapped_private_key':encoded(os.urandom(72)),'kdf_salt':encoded(os.urandom(16)),'wrapped_ork':encoded(os.urandom(80))})
@@ -297,10 +331,12 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--db-tests',action='store_true',help='Run server regression against non-superuser ephemeral PostgreSQL')
     parser.add_argument('--server',type=Path,help='Real server executable for Keycloak/browser acceptance')
+    parser.add_argument('--previous-server',type=Path,help='Verify old/new PostgreSQL migration and rollback in the same disposable database first')
     parser.add_argument('--desktop',type=Path,help='Native desktop and second client acceptance')
     parser.add_argument('--agent',type=Path)
     parser.add_argument('--core',type=Path)
     args=parser.parse_args()
+    if args.previous_server and not args.server:parser.error('--previous-server requires --server')
     if args.db_tests:
         with database() as (_,url):
             result=subprocess.run(['cargo','test','-p','fury-server','--','--nocapture'],cwd=REPO,

@@ -227,7 +227,7 @@ pub async fn shared_with_me(mut db: auth::Db) -> ApiResult<Json<Vec<SharedProfil
         Option<Vec<u8>>,
         Option<String>,
         Option<i32>,
-    )> = sqlx::query_as(&format!(
+    )> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.name, p.persona_id, p.tags, u.email::text, g.permissions, {expires}, \
                 g.wrapped_key, g.wrapped_proxy_key, x.host, x.port \
          FROM profile_grants g \
@@ -239,7 +239,7 @@ pub async fn shared_with_me(mut db: auth::Db) -> ApiResult<Json<Vec<SharedProfil
            AND (g.expires_at IS NULL OR g.expires_at > now()) \
          ORDER BY p.name",
         expires = crate::api::rfc3339("g.expires_at"),
-    ))
+    )))
     .bind(caller.user_id)
     .fetch_all(db.as_mut())
     .await?;
@@ -282,13 +282,13 @@ pub async fn list_shares(
         return Err(ApiError::Denied(Perm::ManageAccess));
     }
 
-    let rows: Vec<(Uuid, String, i64, Option<String>)> = sqlx::query_as(&format!(
+    let rows: Vec<(Uuid, String, i64, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT u.id, u.email::text, g.permissions, {expires} \
          FROM profile_grants g JOIN users u ON u.id = g.user_id \
          WHERE g.profile_id = $1 AND g.wrapped_key IS NOT NULL \
          ORDER BY u.email",
         expires = crate::api::rfc3339("g.expires_at"),
-    ))
+    )))
     .bind(profile_id)
     .fetch_all(db.as_mut())
     .await?;

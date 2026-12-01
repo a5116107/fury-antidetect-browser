@@ -5,6 +5,7 @@ members = ["server", "agent", "shared-rs", "platform-rs", "tools/detect-suite", 
 [workspace.package]
 version = "0.7.3"
 edition = "2021"
+rust-version = "1.94"
 license = "AGPL-3.0-or-later"
 
 [workspace.dependencies]

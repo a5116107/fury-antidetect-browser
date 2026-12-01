@@ -2,6 +2,7 @@
 name = "fury-agent"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
@@ -38,7 +39,7 @@ reqwest = { version = "0.12", default-features = false, features = [
     "socks",
 ] }
 
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { version = "0.9.1", default-features = false, features = [
     "runtime-tokio",
     "tls-rustls-ring",
     "sqlite",

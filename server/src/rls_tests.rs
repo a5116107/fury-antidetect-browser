@@ -62,9 +62,11 @@ pub(crate) async fn fixture() -> Option<PgConnection> {
         .filter(|p| p.extension().is_some_and(|e| e == "sql"))
         .collect();
     files.sort();
+    // These raw batches are repository migrations or fixed UUID fixture seeds,
+    // not request data. Keep multi-statement execution explicit under SQLx 0.9.
     for f in files {
         let sql = std::fs::read_to_string(&f).expect("read migration");
-        c.execute(sql.as_str())
+        c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str())))
             .await
             .unwrap_or_else(|e| panic!("{}: {e}", f.display()));
     }
@@ -80,7 +82,7 @@ pub(crate) async fn fixture() -> Option<PgConnection> {
            VALUES ('{ORG_A}','{USER_A}','owner','\\x00',1),
                   ('{ORG_B}','{USER_B}','owner','\\x00',1);"
     );
-    c.execute(seed.as_str()).await.expect("seed");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(seed.as_str()))).await.expect("seed");
     Some(c)
 }
 
@@ -372,7 +374,7 @@ async fn make_shared_fixture(c: &mut PgConnection) {
            VALUES ('{SHARED}','{ORG_A}','{PROJECT_A}','shared','win11','\\x0101010101010101','{USER_A}'),
                   ('{PRIVATE}','{ORG_A}','{PROJECT_A}','private','win11','\\x0202020202020202','{USER_A}');"
     );
-    c.execute(sql.as_str()).await.expect("seed profiles");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed profiles");
 }
 
 async fn share_with_b(c: &mut PgConnection, expires: &str, key: &str) {
@@ -381,7 +383,7 @@ async fn share_with_b(c: &mut PgConnection, expires: &str, key: &str) {
            (profile_id, user_id, permissions, granted_by, expires_at, wrapped_key)
          VALUES ('{SHARED}','{USER_B}', 1, '{USER_A}', {expires}, {key});"
     );
-    c.execute(sql.as_str()).await.expect("share");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("share");
 }
 
 async fn profiles_visible(c: &mut PgConnection) -> Vec<String> {
@@ -456,7 +458,7 @@ db_test!(the_grantee_sees_their_own_grant_and_not_anybody_elses, c, {
          INSERT INTO profile_grants (profile_id, user_id, permissions, granted_by, wrapped_key)
            VALUES ('{SHARED}','{other}', 1, '{USER_A}', '\\x02');"
     );
-    c.execute(sql.as_str()).await.expect("second grantee");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("second grantee");
 
     bind(&mut c, USER_B).await;
     let mine: i64 = sqlx::query_scalar("SELECT count(*) FROM profile_grants")
@@ -479,7 +481,7 @@ db_test!(sharing_a_profile_does_not_share_the_organisations_proxy_list, c, {
                   ('{spare}','{ORG_A}','spare','http','h2',2);
          UPDATE profiles SET proxy_id = '{used}' WHERE id = '{SHARED}';"
     );
-    c.execute(sql.as_str()).await.expect("seed proxies");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed proxies");
     share_with_b(&mut c, "NULL", "'\\x01'").await;
 
     bind(&mut c, USER_B).await;
@@ -511,10 +513,10 @@ db_test!(the_audit_page_query_matches_the_schema, c, {
         "INSERT INTO audit_events (org_id, actor_user_id, action, target_id, detail)
            VALUES ('{ORG_A}','{USER_A}','profile.launch',NULL,'{{\"n\":1}}');"
     );
-    c.execute(sql.as_str()).await.expect("seed an event");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed an event");
 
     let rows: Vec<(i64, Option<String>, String, Option<uuid::Uuid>, serde_json::Value, String)> =
-        sqlx::query_as(&crate::api::audit_page_sql())
+        sqlx::query_as(crate::api::audit_page_sql())
             .bind(uuid::Uuid::parse_str(ORG_A).unwrap())
             .bind(None::<i64>)
             .bind(200i64)
@@ -547,7 +549,7 @@ db_test!(whoami_can_tell_a_member_holding_the_key_from_one_waiting_for_it, c, {
          INSERT INTO org_members (org_id, user_id, role, wrapped_ork, ork_generation)
            VALUES ('{ORG_A}','{waiting}','member',NULL,1);"
     );
-    c.execute(sql.as_str()).await.expect("seed a member without a key");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed a member without a key");
 
     let (email, has_key): (String, bool) = sqlx::query_as(crate::api::WHOAMI_SQL)
         .bind(uuid::Uuid::parse_str(USER_A).unwrap())
@@ -692,7 +694,7 @@ db_test!(a_members_grant_carries_the_lists_into_the_launch_and_an_owners_does_no
            VALUES ('dddddddd-0000-0000-0000-000000000001','{ORG_A}','fb-only','@allow-only\nfacebook.com\n','{USER_A}'),
                   ('dddddddd-0000-0000-0000-000000000002','{ORG_A}','ads','doubleclick.net\n','{USER_A}');"
     );
-    c.execute(sql.as_str()).await.expect("seed a profile and two lists");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed a profile and two lists");
 
     // A member of A, let into the project with one of the two lists.
     let member = "cccccccc-0000-0000-0000-00000000000c";
@@ -704,7 +706,7 @@ db_test!(a_members_grant_carries_the_lists_into_the_launch_and_an_owners_does_no
          INSERT INTO project_grants (project_id, user_id, permissions, granted_by, domain_lists)
            VALUES ('{PROJECT_A}','{member}',1,'{USER_A}','{{dddddddd-0000-0000-0000-000000000001}}');"
     );
-    c.execute(sql.as_str()).await.expect("seed a member with a grant");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed a member with a grant");
 
     let profile = uuid::Uuid::parse_str(SHARED).unwrap();
     let for_member = crate::api::domain_lists_for(&mut c, uuid::Uuid::parse_str(member).unwrap(), profile).await.unwrap();
@@ -740,7 +742,7 @@ db_test!(the_listing_carries_the_last_launch_from_the_audit, c, {
            ('{ORG_A}','{USER_A}','profile.launch','{SHARED}','2026-09-24 08:30:00+00'),
            ('{ORG_A}','{USER_A}','profile.edit','{PRIVATE}','2026-09-24 09:00:00+00');"
     );
-    c.execute(sql.as_str()).await.expect("seed the audit");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed the audit");
 
     let axum::Json(rows) = crate::api::profiles_in(&mut c, &caller, project).await.expect("list");
     let at = |name: &str| rows.iter().find(|r| r.name == name).unwrap().last_opened_at.clone();
@@ -768,7 +770,7 @@ db_test!(the_listing_carries_the_current_bundle_size, c, {
            (gen_random_uuid(),'{SHARED}',2,'snapshot','k2',5662310,'\\x00','\\x00','{USER_A}');
          UPDATE profiles SET current_version = 2 WHERE id = '{SHARED}';"
     );
-    c.execute(sql.as_str()).await.expect("seed two bundle versions");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed two bundle versions");
 
     let axum::Json(rows) = crate::api::profiles_in(&mut c, &caller, project).await.expect("list");
     let size = |name: &str| rows.iter().find(|r| r.name == name).unwrap().bundle_bytes;
@@ -806,7 +808,7 @@ db_test!(edit_proxy_on_a_project_adds_proxies_and_changes_only_ones_own, c, {
                   ('00000000-0000-0000-0000-0000000000e2','{ORG_A}','members','http','h2',2,'{with}'),
                   ('00000000-0000-0000-0000-0000000000e3','{ORG_A}','old','http','h3',3,NULL);"
     );
-    c.execute(sql.as_str()).await.expect("seed two members and three proxies");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed two members and three proxies");
     let with = uuid::Uuid::parse_str(with).unwrap();
     let without = uuid::Uuid::parse_str(without).unwrap();
     let owner = uuid::Uuid::parse_str(USER_A).unwrap();
@@ -868,13 +870,13 @@ db_test!(a_proxy_older_than_its_author_column_is_claimed_by_the_log, c, {
                   ('{ORG_A}','{USER_A}','proxy.create','00000000-0000-0000-0000-0000000000f2'),
                   ('{ORG_A}','{was_admin}','proxy.update','00000000-0000-0000-0000-0000000000f3');"
     );
-    c.execute(sql.as_str()).await.expect("seed proxies without an author");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed proxies without an author");
 
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
     let backfill = std::fs::read_to_string(dir.join("0021_proxy_author_from_audit.sql")).unwrap();
     // As the migrator runs it: nobody bound, which under FORCE sees no rows.
     sqlx::query("SELECT set_config('app.user_id', '', false)").execute(&mut c).await.unwrap();
-    c.execute(backfill.as_str()).await.expect("0021 again, over the seeded rows");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(backfill.as_str()))).await.expect("0021 again, over the seeded rows");
     bind(&mut c, USER_A).await;
 
     let org = uuid::Uuid::parse_str(ORG_A).unwrap();
@@ -890,7 +892,7 @@ db_test!(a_proxy_older_than_its_author_column_is_claimed_by_the_log, c, {
     assert_eq!(change!("f3"), Some(ProxyChange::NotTheirs));
 
     // The list names the author, so the form can say it before Save does.
-    let rows: Vec<crate::api::ProxyRow> = sqlx::query_as(&crate::api::list_proxies_sql())
+    let rows: Vec<crate::api::ProxyRow> = sqlx::query_as(crate::api::list_proxies_sql())
         .bind(org)
         .fetch_all(&mut c)
         .await
@@ -965,7 +967,7 @@ db_test!(a_role_rewrites_the_grants_on_it_under_each_persons_ceiling, c, {
            VALUES ('{PROJECT_A}','{member}',1,'{USER_A}','{role}'),
                   ('{PROJECT_A}','{manager}',1,'{USER_A}','{role}');"
     );
-    c.execute(sql.as_str()).await.expect("seed a role and two people on it");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed a role and two people on it");
     let role = uuid::Uuid::parse_str(role).unwrap();
     let member = uuid::Uuid::parse_str(member).unwrap();
     let manager = uuid::Uuid::parse_str(manager).unwrap();
@@ -1026,7 +1028,7 @@ db_test!(rotation_material_lists_what_the_old_key_reaches, c, {
            ('00000000-0000-0000-0000-0000000000c1','{SHARED}','x','\\x00',convert_to('abcd','UTF8'));
          UPDATE profiles SET wrapped_cookie_key = '\\x0a0b' WHERE id = '{SHARED}';"
     );
-    c.execute(sql.as_str()).await.expect("seed");
+    c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed");
 
     let mut bundles: Vec<String> = crate::api::rotation_bundles(&mut c, org)
         .await

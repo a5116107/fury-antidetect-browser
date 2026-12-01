@@ -1,27 +1,28 @@
 # Project state
 
 <!-- resume:start -->
-Goal14=11verified/3partial;main/oneworktree/localcommitonly.
-PM14 compatible dependencymaintenance verifiedinstalled;13patches/0newpackages.
-FreshRustSec1591@8cfccd2c(2026-11-30):5073f26 baseline23vulns/2yanks→current3/0;
-audit still exit1/no ignores. §34 versions/licenses/source/remaining applicability.
-WindowsAgent467PASS/2ignored,shared143/desktop52PASS; LinuxAgent475PASS/2ignored,
-shared143/desktop51PASS; realNOSUPERUSERPG68PASS; realSMTP2PASS on bothOS.
-InstalledWin native2client Keycloak/fullSSO/bind/unlock/revoke/claims/rotation and
-Windowsfullencryptedbackup/wrongpass/restore/actualCookie/restart/cleanup PASS.
-WinNSIS install0; actual normaluser2profiles/11tablehashes/settings+integrity
-unchanged,0browsersrunning. InstalledWin desktop8c07f339/agent7226510c.
-Linux release/deb/dpkg0; installed28608c35/e479a733 matchbuilds; actualGTK2reopen/
-themes900/1280/keyboard/SecretService/proxy/runtimecleanup PASS. FrontCapHVoMW.
-NormalWindowsPID85548 no debugport. No live build/testhandle; newtestscratch0.
-Proof dist-win/dependency-maintenance-*.log/json, PRODUCT_MATURITY§34.3.
-Next SQLx0.9.1+libsqlite3-sys>=0.39 patchedSQLite migration/data/rollback;
-currentSQLx0.8 pins^0.30.1, Linuxstable1.92 needsnamed>=1.94 withoutglobalchange.
-RSA0.9 onlypubverify/extensionkeygen;curve4.1.3 onlyX25519 xonly/stableSIMD,
-not affected private-op/AVX512 path; GTK3/glibwarning remains. Noauditgreen.
-OriginalPM03supplier/PM12physicalphone/PM14signer+physicalrestore waitsremain.
-No suppliercalls/upstreampush/externalDBmigration/automaticbackup. Userdata,
-compatiblecaches/rollback-dependencies retained; oldhostrejectedcleanup untouched.
+Goal14=11verified/3partial;main/oneworktree/localcommitonly;SQLite§35verified.
+SQLx0.9.1/libsqlite3.39.1/Tokio1.53.3/rustix1.1.6; Win/LinuxcheckPASS.
+SQLite3.46.0RED→3.54.1GREEN; WinAgent468/2ignored+shared143/desktop52;
+LinuxAgent476/2ignored+shared143/desktop51; realNOSUPERUSERPG68PASS.
+Actualold0.8server→new→old→new8tablehashes/migration/session/readwritePASS.
+InstalledWin nativeSSO/Keycloak/claims/rotation/exactembeddedkit and complete
+OSvault/Cookie/manualbackup/restore/cancel/restart/cleanupPASS. NSISold/new/
+old/new0; original2profiles/11tables/settings/integrity unchanged.
+FinalWin14959c04/b467e023; normalPID59752/no debugport; identityJSONsaved.
+FinalLinuxa899086f/9a9f6aa4=release; package/dpkgPASS. SameDB/keyringnative
+old/new/old/newPASS. TwoAOSP/net/DNS/Unicode/pool/task/restart/crash/cleanupPASS.
+FinalinstalledLinuxnativePASS after verifierstaleATSPInode/text-interfacefix;
+all realcontrols +two themes/two widths/restart/cleanup verified, REDretained.
+7negative/regressioncasesPASS;23verifier tests: Linux20/3skip,Win12/11skip.
+26staticSQLprojections/VAULTregistry,2typedbuilders,17rawfixturebatches audited;
+requestdatabound;OwnedFd contract inplace;workerformatdebtremoved.
+NamedRust1.100 officialhashPASS/defaultLinux1.92unchanged;19cratecache reused.
+DeployUTF8 exactWin/Linuxhash507cbfd3/stale-negativePASS. Audit2vulns+6unmaint/
+10unsound retained, noignore/green. Evidence PRODUCT_MATURITY§35.1/sqlite-*.
+Next PM14 custombuildchannelreadiness: inspect officialfeed replacement risk;
+then readyknownmaintenance. PM03supplier/PM12phone/PM14signer+physicalRTOwait.
+No supplierAPI/upstreampush/externalDBmigration/auto backup/olddelete retries.
 <!-- resume:end -->
 
 ## Acceptance
@@ -62,7 +63,8 @@ compatiblecaches/rollback-dependencies retained; oldhostrejectedcleanup untouche
 - PM14 partial: manual full-data backup/independent key recovery Windows/Linux
   and private-X11 native flows verified(§28), project restore fixed(§27).
   Startup contention8-way cold/32-way native +11tablehashes verified(§29).
-  Compatible13package patches verified/installed(§34); SQLite/RSA/GTK retained.
+  Compatible13package patches(§34) and SQLite/SQLx upgrade(§35) verified/installed;
+  RSA/curve/GTK warnings retained; next custom-build update-channel readiness.
   WSLg input, signed feed/cert, physical-machine/OS-bound fields and RTO open.
   User chose manual backups only; no automatic schedule.
 

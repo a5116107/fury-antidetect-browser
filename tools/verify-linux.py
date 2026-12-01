@@ -9,6 +9,7 @@ All data, keyring entries and the DBus session belong to one disposable fixture.
 import argparse
 import contextlib
 import ctypes
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -509,7 +510,16 @@ def session(agent_path, home, desktop, core=None, install_archive=None, previous
             if desktop:
                 if previous_desktop:
                     current_version = tomllib.loads((HERE.parent/'Cargo.toml').read_text())['workspace']['package']['version']
-                    assert previous_version != current_version, 'Upgrade acceptance requires distinct actual application versions'
+                    # A local security rebuild can retain its application
+                    # version while replacing the native SQLite engine.
+                    # Require genuinely distinct artifacts, not merely names.
+                    def build_identity(binary):
+                        with binary.open('rb') as source:
+                            desktop_hash = hashlib.file_digest(source, 'sha256').hexdigest()
+                        with binary.with_name('fury-agent').open('rb') as source:
+                            agent_hash = hashlib.file_digest(source, 'sha256').hexdigest()
+                        return desktop_hash, agent_hash
+                    assert build_identity(previous_desktop) != build_identity(desktop), 'Upgrade acceptance requires distinct actual desktop/agent builds'
                     marker = local/'retained-user-data'
                     marker.write_bytes(b'USER_DATA_BEFORE_DESKTOP_UPGRADE')
                     versions = []

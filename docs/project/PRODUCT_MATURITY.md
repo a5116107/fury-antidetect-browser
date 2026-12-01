@@ -2073,3 +2073,80 @@ TLS／OIDC／旧数据备份恢复与安装身份；对应最小证据复用depe
 当前审计exit1／3条漏洞和GTK／glib维护告警仍是事实，不把漏洞记录数量减少
 写成所有攻击已复现并修好。可执行后续为SQLx0.9／libsqlite3-sys0.39升级与
 旧加密库双向迁移／回滚验证，保留当前已验证安装器与全部用户数据。
+
+
+## 35. PM14 SQLite 安全引擎与 SQLx 升级执行契约
+
+承接§34.2可执行维护，升级现有SQLx调用，不并存另一套存储实现。官方元数据
+SQLx0.9.1要求Rust>=1.94，并允许libsqlite3-sys>=0.30.1,<0.41；当前SQLx0.8.6
+固定^0.30.1，不能只替换它声明不兼容的原生链接库。选定修复库0.39.1／
+SQLite3.54.1；应用新增真实sqlite_version()安全基线测试，旧版实际3.46.0先
+失败（sqlite-security-baseline-red.log），此断言证明版本底线，不冒称已复现
+内存泄漏或完整攻击。现有SQL／加密／Cookie格式和全部业务数据不改。
+
+- 只安装独立命名Linux Rust1.100.0最小工具链，与现Windows编译器同版；原
+  stable1.92与其他项目默认不变。组件来自Rust官方原清单与SHA256，复用
+  原rustup下载缓存，任务专属loopback分发服务／清单硬链接finally回收。
+- 两处原SQLx依赖统一升级0.9.1及修正实际API调用；Agent／server声明真实
+  rust-version1.94，桌面不再保留过时1.88最低要求。部署workspace从已有
+  generator原位再生成，并验证应用内自托管kit构建入口，不更改外部服务器。
+- 同一新库还记录Tokio1.53.1／rustix1.1.4可兼容修复的I/O／xattr unsound警告；
+  本次同步精确更新1.53.3／1.1.6，保留其他未知／不兼容维护警告，不忽略。
+- 验收：真实SQLite>=3.54.0；Windows与Linux编译／全Agent+shared+desktop、
+  真实非超级用户PG／邮件／OIDC／角色与组织隔离；原数据库原位打开无内容
+  变化，完整加密备份与独立恢复、旧新引擎双向读写／回滚；失败／取消保护
+  旧数据，未改变备份只手动、不覆盖恢复的规则；新安装包／实际加载身份。
+- 安装前保留当前a65feba发行安装器与原2环境／11张表／设置摘要。数据库
+  兼容失败时修复新实现，不删用户库／WAL，不关闭相关断言或把旧数据验收
+  改成新建空库。真实供应商、实体手机、签名渠道和跨物理机验收继续开放。
+
+### 35.1 SQLite 安全引擎升级完整本地交付（2026-12-01）
+
+本切片完成源码、安装身份和真实用户流程验收；原14项仍为11 verified／3
+partial，PM14签名渠道和跨物理机器恢复等原条件不变。
+
+- SQLx统一为0.9.1、libsqlite3-sys0.39.1（实际SQLite3.54.1）、Tokio1.53.3、
+  rustix1.1.6。真实sqlite_version()版本基线由旧3.46.0 RED变为GREEN；不宣称
+  已复现漏洞全部攻击。Rust1.94最低要求与部署manifest已同步；Linux使用独立
+  1.100.0命名工具链，未改变其他项目的stable1.92默认值。Windows和Linux
+  generator输出SHA256前缀507cbfd3一致，过期内容负控失败，实际安装命令
+  导出的内嵌server kit逐字节等于维护源码。
+- SQLx0.9的SQL安全合同原位迁移：26处静态投影／VAULT_COLUMNS注册表、两处
+  返回具型SQL的builder、17处测试迁移／固定种子多语句batch；所有请求值
+  继续bind。保留真实非超级用户PG下先失败的多语句／NULL参数／profile契约
+  证据，修正对应调用而非放宽权限／旧数据断言。Linux AsyncFd注册使用独占
+  OwnedFd及安全契约，清理同模块既有格式债务，不并存旧注册路径。
+- `cargo test --locked -p fury-agent -p fury-shared -p fury-desktop`：Windows
+  Agent468／shared143／desktop52通过，Linux476／143／51通过；Agent各有
+  两项原有ignored，0失败。真实NOSUPERUSER PostgreSQL68通过，Windows／
+  Linux SMTP各两项通过；无真实邮件或外部团队服务迁移。
+- 实际旧SQLx0.8 server（EE4B9A03）→新→旧→新使用同一个PG库，八张表摘要、
+  migration校验和、既有会话及密钥材料不变，原profile读取／实际写入通过。
+  已安装Windows又通过真实KeycloakHTTPS／两客户端原生SSO、显式成员准入／
+  密钥交接／本地解锁、撤销401、JWK轮换、恶意声明与跨源discovery拒绝。
+- Windows实际OS加密Cookie／完整手动备份、错口令纠正、取消／重启不重放、
+  独立副本恢复／Cookie读回、原ID／账号存储／代理／种子保留及完整回收通过。
+  NSIS旧→新→旧→新退出0；原用户2环境／11表／设置摘要及integrity保持。
+  正常入口PID59752不带调试端口，桌面14959c04／Agentb467e023匹配构建。
+- LinuxDebian／dpkg安装成功，旧新GTK／同库keyring读写与回滚通过；最终安装
+  桌面a899086f／Agent9a9f6aa4逐字节等于release产物。此前a57bfcf9是最终
+  worker格式调整前的中间Agent，不是当前安装身份。真实两个AOSP的网络／
+  DNS／Unicode／池独占／持久任务／重启／crash恢复／完整清理均通过。
+- 最后原生验收先在WebKit替换后的AT-SPI节点失败，保留原RED；修复只对
+  存活窗口的atspi_error有界重读，不重放动作。随后发现无障碍paragraph
+  无name但有Text接口，复用实际文本读取并保留该次RED。最终已安装原生
+  搜索／任务启停／结果导航／真实画面／Unicode／双跳DNS／明暗双尺寸／
+  删除／Agent重启读回全部PASS；7条新回归覆盖过期、缺控件、真实URL
+  字段负控、非AT-SPI错误及窗口退出。验证器总23条：Linux20通过／3平台
+  skip，Windows12通过／11平台skip。私有X11／DBus／keyring／设备数据
+  退出回收，未动用户网页或原环境。
+
+证据复用`dist-win/sqlite-{windows-tests,linux-tests,database-tests,
+ postgres-upgrade,installed-native,backup-restore,linux-upgrade-native,
+ device-runtime,final-linux-device-native-green,verifier-linux-tests,
+ verifier-windows-tests}.log`及安装before／identity／normal.json；原生截图
+ 在`dist-win/devices/linux-{dark,light}-{900,1280}.png`。最终审计仍exit1：
+ 两条漏洞记录（curve25519-dalek／rsa）、6个unmaintained及10个unsound
+ 告警，未ignore或写成全产品安全通过。下一项原有可执行验收为自定义版本
+ 更新渠道准备／维护边界；真实供应商、实体手机、拥有者签名及跨物理机观察
+ 继续开放，历史宿主拒绝的删除目标仍保留。

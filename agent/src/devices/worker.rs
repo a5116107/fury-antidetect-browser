@@ -52,7 +52,9 @@ impl Ethernet {
                 } == 0,
             "device.networkFailed"
         );
-        Ok(Self(tokio::io::unix::AsyncFd::new(fd)?))
+        // SAFETY: this fresh OwnedFd is moved into AsyncFd. No other owner
+        // closes or replaces its descriptor before registration is dropped.
+        Ok(Self(unsafe { tokio::io::unix::AsyncFd::register(fd)? }))
     }
     async fn receive(&self) -> Result<Vec<u8>> {
         loop {
@@ -181,7 +183,10 @@ fn reclaim_interrupted_runs(root: &Path) -> Result<()> {
     let avd = avds.join("FuryDevice.avd");
     for dir in [&avds, &avd] {
         match std::fs::symlink_metadata(dir) {
-            Ok(meta) => ensure!(meta.is_dir() && !meta.file_type().is_symlink(), "device.dataInvalid"),
+            Ok(meta) => ensure!(
+                meta.is_dir() && !meta.file_type().is_symlink(),
+                "device.dataInvalid"
+            ),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error.into()),
         }
@@ -189,10 +194,13 @@ fn reclaim_interrupted_runs(root: &Path) -> Result<()> {
     let pid_lock = avd.join("hardware-qemu.ini.lock");
     match std::fs::symlink_metadata(&pid_lock) {
         Ok(meta) => {
-            ensure!(meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= 64, "device.dataInvalid");
+            ensure!(
+                meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= 64,
+                "device.dataInvalid"
+            );
             std::fs::remove_file(pid_lock)?;
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
     Ok(())
@@ -249,43 +257,116 @@ impl Adb {
 async fn input_bridge(adb: &Adb, staging: &Path) -> Result<u16> {
     const APK: &[u8] = include_bytes!("../../../assets/android-input.apk");
     const IME: &str = "org.furybrowser.input/.CloudInputService";
-    let expected = format!("{:x}",Sha256::digest(APK));
-    let packages=adb.run(&["shell","pm","list","packages","org.furybrowser.input"],6,4096).await.map_err(|_|anyhow::anyhow!("device.inputPackageFailed"))?;
-    let present=String::from_utf8_lossy(&packages).lines().any(|s|s.trim()=="package:org.furybrowser.input");
-    let current = if present {adb.run(&["shell","pm","path","org.furybrowser.input"],6,4096).await?}else{Vec::new()};
+    let expected = format!("{:x}", Sha256::digest(APK));
+    let packages = adb
+        .run(
+            &["shell", "pm", "list", "packages", "org.furybrowser.input"],
+            6,
+            4096,
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("device.inputPackageFailed"))?;
+    let present = String::from_utf8_lossy(&packages)
+        .lines()
+        .any(|s| s.trim() == "package:org.furybrowser.input");
+    let current = if present {
+        adb.run(&["shell", "pm", "path", "org.furybrowser.input"], 6, 4096)
+            .await?
+    } else {
+        Vec::new()
+    };
     let current = String::from_utf8_lossy(&current);
-    let installed = if let Some(path)=current.trim().strip_prefix("package:") {
-        ensure!(path.starts_with("/data/app/") && path.ends_with("/base.apk")
-            && !path.split('/').any(|p|p=="..")
-            && path.bytes().all(|c|c.is_ascii_alphanumeric() || b"/=_-.+~".contains(&c)),"device.inputUnavailable");
-        let checksum=adb.run(&["shell","sha256sum",path],6,4096).await?;
-        String::from_utf8_lossy(&checksum).split_whitespace().next()==Some(expected.as_str())
-    } else {false};
+    let installed = if let Some(path) = current.trim().strip_prefix("package:") {
+        ensure!(
+            path.starts_with("/data/app/")
+                && path.ends_with("/base.apk")
+                && !path.split('/').any(|p| p == "..")
+                && path
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"/=_-.+~".contains(&c)),
+            "device.inputUnavailable"
+        );
+        let checksum = adb.run(&["shell", "sha256sum", path], 6, 4096).await?;
+        String::from_utf8_lossy(&checksum).split_whitespace().next() == Some(expected.as_str())
+    } else {
+        false
+    };
     if !installed {
-        let path=staging.join("input.apk");
-        tokio::fs::write(&path,APK).await?;
-        let result=adb.run(&["install","-r",path.to_str().ok_or_else(||anyhow::anyhow!("device.inputUnavailable"))?],45,8192).await;
+        let path = staging.join("input.apk");
+        tokio::fs::write(&path, APK).await?;
+        let result = adb
+            .run(
+                &[
+                    "install",
+                    "-r",
+                    path.to_str()
+                        .ok_or_else(|| anyhow::anyhow!("device.inputUnavailable"))?,
+                ],
+                45,
+                8192,
+            )
+            .await;
         tokio::fs::remove_file(path).await?;
-        let result=result.map_err(|_|anyhow::anyhow!("device.inputInstallFailed"))?;
-        ensure!(String::from_utf8_lossy(&result).lines().any(|s|s.trim()=="Success"),"device.inputInstallFailed");
+        let result = result.map_err(|_| anyhow::anyhow!("device.inputInstallFailed"))?;
+        ensure!(
+            String::from_utf8_lossy(&result)
+                .lines()
+                .any(|s| s.trim() == "Success"),
+            "device.inputInstallFailed"
+        );
     }
     // PackageManager's successful install precedes InputMethodManager's
     // asynchronous package registration. Poll read-only visibility, never
     // replay installation or enabling as an implicit retry.
-    let deadline=tokio::time::Instant::now()+Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
-        let methods=adb.run(&["shell","ime","list","-a","-s"],3,16384).await.map_err(|_|anyhow::anyhow!("device.inputEnableFailed"))?;
-        if String::from_utf8_lossy(&methods).lines().any(|s|s.trim()==IME){break;}
-        ensure!(tokio::time::Instant::now()<deadline,"device.inputEnableFailed");
+        let methods = adb
+            .run(&["shell", "ime", "list", "-a", "-s"], 3, 16384)
+            .await
+            .map_err(|_| anyhow::anyhow!("device.inputEnableFailed"))?;
+        if String::from_utf8_lossy(&methods)
+            .lines()
+            .any(|s| s.trim() == IME)
+        {
+            break;
+        }
+        ensure!(
+            tokio::time::Instant::now() < deadline,
+            "device.inputEnableFailed"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    adb.run(&["shell","ime","enable",IME],6,4096).await.map_err(|_|anyhow::anyhow!("device.inputEnableFailed"))?;
-    adb.run(&["shell","ime","set",IME],6,4096).await.map_err(|_|anyhow::anyhow!("device.inputEnableFailed"))?;
-    let selected=adb.run(&["shell","settings","get","secure","default_input_method"],6,4096).await?;
-    ensure!(selected.trim_ascii()==IME.as_bytes(),"device.inputUnavailable");
-    let port=adb.run(&["forward","tcp:0","localabstract:org.furybrowser.input"],6,128).await.map_err(|_|anyhow::anyhow!("device.inputForwardFailed"))?;
-    Ok(std::str::from_utf8(&port)?.trim().parse::<u16>().ok().filter(|p|*p!=0)
-        .ok_or_else(||anyhow::anyhow!("device.inputUnavailable"))?)
+    adb.run(&["shell", "ime", "enable", IME], 6, 4096)
+        .await
+        .map_err(|_| anyhow::anyhow!("device.inputEnableFailed"))?;
+    adb.run(&["shell", "ime", "set", IME], 6, 4096)
+        .await
+        .map_err(|_| anyhow::anyhow!("device.inputEnableFailed"))?;
+    let selected = adb
+        .run(
+            &["shell", "settings", "get", "secure", "default_input_method"],
+            6,
+            4096,
+        )
+        .await?;
+    ensure!(
+        selected.trim_ascii() == IME.as_bytes(),
+        "device.inputUnavailable"
+    );
+    let port = adb
+        .run(
+            &["forward", "tcp:0", "localabstract:org.furybrowser.input"],
+            6,
+            128,
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("device.inputForwardFailed"))?;
+    Ok(std::str::from_utf8(&port)?
+        .trim()
+        .parse::<u16>()
+        .ok()
+        .filter(|p| *p != 0)
+        .ok_or_else(|| anyhow::anyhow!("device.inputUnavailable"))?)
 }
 
 struct Upload {
@@ -483,7 +564,7 @@ async fn action(
             Ok(json!({"applied":true}))
         }
         Action::Text { text } => {
-            super::input::send(input_port,&text).await?;
+            super::input::send(input_port, &text).await?;
             Ok(json!({"applied":true}))
         }
         Action::InstallBegin { size, sha256 } => {
@@ -561,7 +642,7 @@ async fn commands(
         .await?;
     adb.run(&["shell", "svc", "wifi", "enable"], 6, 1024)
         .await?;
-    let input_port=input_bridge(&adb,&staging).await?;
+    let input_port = input_bridge(&adb, &staging).await?;
     out.send(Message::Event {
         state: "running".into(),
     })
@@ -854,10 +935,15 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn input_bridge_installs_a_missing_package_and_reuses_exact_embedded_bytes() {
-        let root=crate::tmp::TempDir::new("device-input-package");
-        let tools=root.join("sdk/platform-tools");std::fs::create_dir_all(&tools).unwrap();
-        let expected=format!("{:x}",Sha256::digest(include_bytes!("../../../assets/android-input.apk")));
-        let source=format!(r#"#!/bin/sh
+        let root = crate::tmp::TempDir::new("device-input-package");
+        let tools = root.join("sdk/platform-tools");
+        std::fs::create_dir_all(&tools).unwrap();
+        let expected = format!(
+            "{:x}",
+            Sha256::digest(include_bytes!("../../../assets/android-input.apk"))
+        );
+        let source = format!(
+            r#"#!/bin/sh
 set -eu
 base=$(dirname "$0")
 shift 4
@@ -873,13 +959,28 @@ case "$*" in
   'forward tcp:0 localabstract:org.furybrowser.input') echo 12345 ;;
   *) exit 9 ;;
 esac
-"#);
-        let tool=tools.join("adb");std::fs::write(&tool,source).unwrap();std::fs::set_permissions(&tool,std::fs::Permissions::from_mode(0o700)).unwrap();
-        let adb=Adb{sdk:root.join("sdk"),root:root.to_path_buf()};
-        assert_eq!(input_bridge(&adb,&root).await.unwrap(),12345);
-        assert_eq!(input_bridge(&adb,&root).await.unwrap(),12345);
-        assert_eq!(std::fs::read_to_string(tools.join("installs")).unwrap().lines().count(),1);
-        assert!(!root.join("input.apk").exists(),"The staged helper is reclaimed after installing");
+"#
+        );
+        let tool = tools.join("adb");
+        std::fs::write(&tool, source).unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let adb = Adb {
+            sdk: root.join("sdk"),
+            root: root.to_path_buf(),
+        };
+        assert_eq!(input_bridge(&adb, &root).await.unwrap(), 12345);
+        assert_eq!(input_bridge(&adb, &root).await.unwrap(), 12345);
+        assert_eq!(
+            std::fs::read_to_string(tools.join("installs"))
+                .unwrap()
+                .lines()
+                .count(),
+            1
+        );
+        assert!(
+            !root.join("input.apk").exists(),
+            "The staged helper is reclaimed after installing"
+        );
     }
 
     #[tokio::test]
@@ -977,9 +1078,15 @@ esac
         assert!(!run.exists());
         assert!(settings.is_dir());
         assert!(!pid_lock.exists(), "An exited PID namespace can reuse the emulator PID; its abandoned PID lock is not a live owner");
-        assert!(avd.join("multiinstance.lock").is_file(), "Do not unlink another lock inode");
+        assert!(
+            avd.join("multiinstance.lock").is_file(),
+            "Do not unlink another lock inode"
+        );
         assert!(avd.join("operator.lock").is_file());
-        assert_eq!(std::fs::read(avd.join("userdata-qemu.img")).unwrap(), b"personal data");
+        assert_eq!(
+            std::fs::read(avd.join("userdata-qemu.img")).unwrap(),
+            b"personal data"
+        );
         reclaim_interrupted_runs(&root).unwrap();
     }
 }
