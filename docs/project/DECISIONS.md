@@ -1827,3 +1827,12 @@ Evidence stays under existing ignored dist-win/github-source-*. Actions are
 disabled on both new Forks before push: synchronization is not CI, Pages or
 release/deploy authorization. Remote tip and local tree are checked after push;
 runtime installation acceptance is unchanged by publishing the source.
+
+Both first pushes and actual remote SHA comparisons passed. GitHub and local
+default push targets now point to the owned Forks; dry-run plain git push says
+Everything up-to-date. Fury agent.rs and PiBrowse Cargo.toml blob hashes equal
+GitHub contents API hashes, supplementing commit/ref equality. README notes
+separate maintained source from official release downloads; no code, runtime
+endpoint, executable or database changed for repository publication. Final
+delivery notes are synchronized on those same tracked branches, not a new
+branch or mirror. Existing external product acceptance remains pending.

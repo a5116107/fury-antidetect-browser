@@ -4,10 +4,11 @@
 Goal14=11verified/3partial;main/oneworktree;ownedForksyncauthorized2026-12-01.
 origin=a5116107/fury-antidetect-browser(publictrueFork);officialupstreamfetchonly/
 pushdisabled. UserconfirmedalsoPiBrowseForkaronhy/pibrowse→a5116107/pibrowse.
-BothForkscreated/actionsdisabled. Fyrmaintainedcustom/main proposeddefault;
+BothForkscreated/actionsdisabled. Furycustom/main=verifiedForkdefault;
 localcaf8d51+49custom vs upstream9d1c411+18new since6dcf979. Noforce/merge.
-Next commitnewdeliverypolicy→pushmain:custom/main→setdefault→verifySHA;
-PiBrowseexistingemptyrootnowinitializedc89bd5d=origin/main=upstream/main.
+Furylocalmaintracksorigin/custom/main;sourceSHAs+agent.rsblobmatchremote.
+PiBrowselocalmaintracksorigin/main;officialc89bd5d+deliverydocsonly synced.
+Bothghdefault=ownedFork;dryrunpushEverythingup-to-date;upstreampushblocked.
 Beforepushcustomhistorygitleaks6reviewed:5archiveSHA256+1unchangedpublicCDM
 constant;explicitprivate-input/tokens/privatekeyscan0matches. Evidencegithub-source-*.
 User§37 automaticAgent recovery fixed/verified/installed. Win57/Linux56,type/build/

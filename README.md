@@ -3,6 +3,14 @@
   <img src="assets/logo.png" alt="Fury" width="420">
 </picture>
 
+> **Maintained source fork:** [a5116107/fury-antidetect-browser](https://github.com/a5116107/fury-antidetect-browser),
+> forked from [furyteamtop/fury-antidetect-browser](https://github.com/furyteamtop/fury-antidetect-browser).
+> The default `custom/main` branch preserves the locally developed features;
+> upstream `main` is retained separately, not silently merged over them.
+> Source synchronization does not publish installers or configure a signed
+> update channel. Upstream releases below are not this fork's custom builds.
+> Current scope, verification and pending acceptance: [project state](docs/project/STATE.md).
+
 A free, open-source anti-detect browser with real team collaboration. Own
 Chromium fork, works standalone with no server, self-hostable when you need a
 team. No seats, no per-profile pricing, no telemetry.
