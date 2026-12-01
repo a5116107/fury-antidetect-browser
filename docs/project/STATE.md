@@ -2,27 +2,26 @@
 
 <!-- resume:start -->
 Goal14=11verified/3partial;main/oneworktree/localcommitonly.
-PM13 J7 verified: actualKeycloak26.8.2 HTTPS/rotation, native2clients explicit
-binding/cancel/error/locked→badpassword→localunlock; pendingmember publiccode→
-ordinary keyhandoff→unlock/no project/admin grant; unbind401/password retained.
-NOSUPERUSERPG66PASS TOTP/exactorgRLS/pinnedexpiry/oldpassword+recovery; Tauri52PASS;
-oldteam two-way Cookie/lock/revoke/keyrotation/restoration PASS. Plan§33.2–33.3.
-Visual review reopened originalPM13: actual old native RED32.4167px header/row
-intersection. Scoped normalflow/staticheaders fixed; rebuilt installed native
-all4theme/width geometry and fullSSO PASS; missing-node assertion controls PASS.
-Final TS/Vite CapHVoMW/DuH21KPI; WinNSIS install0/usernative reload/data PASS.
-Windows desktop6783496c/agentf617d95d; Linux desktop05a300a6/agent5075d9bb match
-builds. FinalLinux dpkg+installedpath native2reopen/themes/keys/proxy/cleanup PASS.
-Original2profiles/11tablehashes/settings+integrity unchanged, browsersrunning0.
-NormalWindowsPID142040 no debugport. OIDC scratch/containers0; historical
-host-rejected cleanup untouched. Proof dist-win/oidc-*.log/json/native*.png.
-No externalteamDB migration (0023 disposablePG only), upstream push, supplierAPI
-call, physicalphone install or signing credential creation. Manual backups only.
-Original14goal remains open: PM03 supplier real IP/quota/response/timing;
-PM12 physicalhandset; PM14 owned signer/channel+secondphysicalmachine/RTO.
-Next collect changed observations via existing product; owners/release below.
-Fullaudit notgreen: preexistingRSA0071(privateops absent in OIDC)/GTKglib/yanked;
-directOIDC/oauth2 OSV no records is not fullaudit proof; see§33.1.
+PM14 compatible dependencymaintenance verifiedinstalled;13patches/0newpackages.
+FreshRustSec1591@8cfccd2c(2026-11-30):5073f26 baseline23vulns/2yanks→current3/0;
+audit still exit1/no ignores. §34 versions/licenses/source/remaining applicability.
+WindowsAgent467PASS/2ignored,shared143/desktop52PASS; LinuxAgent475PASS/2ignored,
+shared143/desktop51PASS; realNOSUPERUSERPG68PASS; realSMTP2PASS on bothOS.
+InstalledWin native2client Keycloak/fullSSO/bind/unlock/revoke/claims/rotation and
+Windowsfullencryptedbackup/wrongpass/restore/actualCookie/restart/cleanup PASS.
+WinNSIS install0; actual normaluser2profiles/11tablehashes/settings+integrity
+unchanged,0browsersrunning. InstalledWin desktop8c07f339/agent7226510c.
+Linux release/deb/dpkg0; installed28608c35/e479a733 matchbuilds; actualGTK2reopen/
+themes900/1280/keyboard/SecretService/proxy/runtimecleanup PASS. FrontCapHVoMW.
+NormalWindowsPID85548 no debugport. No live build/testhandle; newtestscratch0.
+Proof dist-win/dependency-maintenance-*.log/json, PRODUCT_MATURITY§34.3.
+Next SQLx0.9.1+libsqlite3-sys>=0.39 patchedSQLite migration/data/rollback;
+currentSQLx0.8 pins^0.30.1, Linuxstable1.92 needsnamed>=1.94 withoutglobalchange.
+RSA0.9 onlypubverify/extensionkeygen;curve4.1.3 onlyX25519 xonly/stableSIMD,
+not affected private-op/AVX512 path; GTK3/glibwarning remains. Noauditgreen.
+OriginalPM03supplier/PM12physicalphone/PM14signer+physicalrestore waitsremain.
+No suppliercalls/upstreampush/externalDBmigration/automaticbackup. Userdata,
+compatiblecaches/rollback-dependencies retained; oldhostrejectedcleanup untouched.
 <!-- resume:end -->
 
 ## Acceptance
@@ -63,6 +62,7 @@ directOIDC/oauth2 OSV no records is not fullaudit proof; see§33.1.
 - PM14 partial: manual full-data backup/independent key recovery Windows/Linux
   and private-X11 native flows verified(§28), project restore fixed(§27).
   Startup contention8-way cold/32-way native +11tablehashes verified(§29).
+  Compatible13package patches verified/installed(§34); SQLite/RSA/GTK retained.
   WSLg input, signed feed/cert, physical-machine/OS-bound fields and RTO open.
   User chose manual backups only; no automatic schedule.
 

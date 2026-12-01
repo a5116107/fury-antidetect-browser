@@ -1979,3 +1979,97 @@ oidc-linux-{build,package,native,install}.log、oidc-installed-{before,identity,
   去掉验证调试端口重开。此次新增测试数据／容器／Linux私有显示资源均已回收。
 
 PM13恢复为原范围已验证；原始14项仍是11已验证／3部分完成，外部等待不变。
+
+
+## 34. PM14 依赖风险与撤回版本维护（2026-12-01）
+
+本条承接原全局技术债清理／供应链要求，不新增原PM总项，不覆盖真实供应商、
+实体手机、签名渠道或跨物理机器恢复。先完成可兼容的补丁维护，再按真实边界
+处理主版本依赖；不关闭审计规则，不把无命中或不可达路径写成整个产品安全。
+
+### 34.1 新证据与补丁范围
+
+- `cargo audit0.22.2 --json`实际刷新到RustSec1591条、commit
+  8cfccd2c20916f01964332b40623bc7cb8e1f211、更新时间2026-11-30T14:01:19+01:00。
+  使用同一库对5073f26的原锁文件复核为23项漏洞记录／2项撤回版本；此前
+  §33.1的1166条离线审计只保留历史，不支持当前完整审计结论。
+- 原位更新13个已锁定包，没有增减包数或增加付费服务：async-executor
+  1.14.0→1.14.1、chacha20 0.10.1→0.10.2、cookie0.18.1→0.18.3、
+  h2 0.4.15→0.4.16、lettre0.11.23→0.11.24、quinn-proto0.11.16→0.11.19、
+  quinn-udp0.5.15→0.5.16、rustls-webpki0.103.15→0.103.16、url2.5.8→2.5.9、
+  webpki-root-certs／webpki-roots1.0.9→1.0.10，以及依赖带动email-encoding
+  0.4.2→0.4.3、form_urlencoded1.2.2→1.2.3。均为原semver允许的补丁版本。
+- crates.io官方元数据确认补丁未撤回、保留原MIT／Apache／ISC／CDLA-Permissive-2.0许可证；下载后以锁定
+  SHA256校验。Windows已下载的13份官方crate及稀疏索引复用于原Linux缓存，
+  解除WSL下载30秒超时，不新建环境／克隆、不清兼容缓存。
+- 上游CHANGELOG明确async-executor补丁修复Executor析构时Waker触发的UAF；
+  chacha20补丁修复SSE2后端误用SSE4.1指令。其他修复官方来源见本次RustSec
+  JSON对应公告链接，不从版本号推导攻击已在本机发生。
+- 同一库对更新后锁文件实际审计仍exit1：23→3项漏洞记录，撤回2→0；不是
+  整体安全审计通过。当前证据dist-win/dependency-maintenance-{baseline-,}audit.json。
+
+### 34.2 剩余主版本边界与验收
+
+1. curve25519-dalek4.1.3的RUSTSEC-2026-0620需受影响AVX-512 Edwards／Ristretto
+   标量乘路径；当前只经x25519-dalek2.0.1用于X25519（上游明确x-only不受影响），
+   Windows1.100／Linux1.92均stable，当前构建输出backend=simd，不是受影响
+   nightlyAVX512路径。属于锁文件命中但当前构建排除条件，不用ignore抹去记录。
+2. rsa0.9.10的RUSTSEC-2023-0071新库已给出>=0.10.0修复，旧“无补丁”信息已
+   过时。实际Agent只为扩展生成一次性私钥并导出公钥，不提供可被对端计时的
+   RSA签名／解密接口；OIDC仅公钥验签。升级仍须检查openidconnect4.1.0的
+   rsa0.9约束与并行版本，不能强行覆盖不兼容API或新增自制JWT验证。
+3. libsqlite3-sys0.30.1的RUSTSEC-2026-0459涉及恶意数据库＋不匹配页大小WAL。
+   当前备份根库只接受workspace/fury.db，拒绝根WAL，真实原库保持owner-only；
+   这些约束不是整个浏览器数据输入的排除证明。补丁>=0.39需SQLx0.9／Rust>=1.94
+   的兼容性验证，现Linux工具链1.92。保留升级／数据迁移与回滚为可执行后续，
+   不通过删除WAL或跳过备份／恢复验收换取审计通过。
+4. GTK3维护告警／glib0.18 VariantStrIter unsound仍保留。现有Tauri2／wry使用
+   GTK3整族，不能把glib0.20塞进0.18ABI或以另一套并存桌面冒充替换；跟随上游
+   受支持迁移并验证实际原生文件选择／可访问性／窗口生命周期。应用未检出
+   直接VariantStrIter调用，不据此声称传递调用已全部排除。
+
+补丁验收依赖：Windows／Linux Agent+shared+desktop全回归→真实PG+SMTP→
+TLS／OIDC／旧数据备份恢复与安装身份；对应最小证据复用dependency-maintenance-*。
+新增SMTP只在本机临时端口测试真实Mailer.send：一个收件人／一个DATA，正文
+点转义不被当命令；纯空白EHLO回复返回错误而非panic。测试不改变产品TLS配置，
+不访问实际邮箱或读取真实SMTP配置。
+
+
+### 34.3 兼容补丁维护完整交付与验证
+
+13包补丁切片已完成源码／测试／实际加载与业务验收，原PM14仍部分完成，
+不以本项代替§34.2中SQLite等后续维护或原外部验收。
+
+- `cargo test --locked -p fury-agent -p fury-shared -p fury-desktop`：Windows
+  Agent467通过／2既有忽略，共享143／桌面52通过；Linux原兼容缓存下同一命令
+  Agent475通过／2既有忽略，共享143／桌面51通过。原生命周期、并发、代理、
+  加密、备份和任务等均无失败；Linux与Windows平台测试数不同，不合并报数。
+- 真实一次性NOSUPERUSER PostgreSQL全套68通过、0忽略／跳过。新增本机SMTP
+  两项在Windows和Linux均通过：真正发送生成的验证码邮件，正文中的点及
+  伪SMTP命令仍属于同一DATA；恶意纯空白EHLO返回错误而非panic。未发送真实
+  邮件、未读取实际邮箱配置，loopback listener随测试退出释放。
+- Windows NSIS／Linux release／Debian／dpkg成功。实际已安装Windows桌面
+  8c07f339／Agent7226510c、Linux桌面28608c35／Agente479a733，均匹配构建
+  （Windows桌面仅原有三字节UNK→NSS渠道标记差异）。前端CapHVoMW／DuH21KPI
+  不变。Linux安装路径正常重开两次、真实Secret Service加密／重启、明暗／
+  窄宽／Tab／Escape、端口错误恢复及代理导入／提取运行完整通过。
+- 已安装Windows与最新实际server再次通过KeycloakHTTPS、两原生客户端的
+  普通配置／成员绑定／未保存关闭保护、身份后本地解锁／错误恢复、等待成员
+  的显式密钥交接、解绑401、实际JWK轮换、恶意声明与跨源discovery拒绝，
+  以及滚动布局回归；不是只验证健康接口或连接成功。
+- `python tools/verify-backup.py --agent <相邻已安装Agent> --core <原158>`退出0：
+  Windows真实OS钥匙链／加密Cookie读回、完整加密备份、错口令重试、取消／
+  重启不重放、独立副本恢复、账号存储／代理／种子／ID保持，归档不变，恢复
+  默认API关闭／任务暂停，源／目标进程及pending目录全部回收。仍不冒称跨
+  物理机器验证，RTO原验收保留。
+- 原用户2环境／11张业务表和桌面设置摘要不变、SQLite integrity=ok，未启动
+  用户浏览器；正常已安装入口不带调试端口重开。新测试服务／容器／私有
+  X11／DBus／临时数据退出回收，原兼容缓存及rollback-dependencies安装器
+  保留；先前宿主拒绝的历史删除目标不重试、不经其他工具搬移。
+
+实际证据位于dist-win/dependency-maintenance-{windows-tests,linux-tests,
+ database-tests,smtp-tests,linux-smtp,installed-oidc,backup,windows-package,
+ linux-build,linux-package,linux-install,linux-native}.log及before／identity／normal.json。
+当前审计exit1／3条漏洞和GTK／glib维护告警仍是事实，不把漏洞记录数量减少
+写成所有攻击已复现并修好。可执行后续为SQLx0.9／libsqlite3-sys0.39升级与
+旧加密库双向迁移／回滚验证，保留当前已验证安装器与全部用户数据。

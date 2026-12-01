@@ -1634,3 +1634,34 @@ and teardown pass. Rust/SQL/encrypted-data logic is unchanged from3bcf6eb, so it
 66+52 and old-team/rollback evidence is reused rather than invented as rerun.
 Prior DsSsWhR3(2760430B)/C5NW_qUH(99480B) outputs in the host-rejected assets root
 are now unreferenced retained scratch; no alternate deletion or move attempted.
+
+
+## 2026-12-01 — Refresh dependency evidence and remove withdrawn patches
+
+A fresh official RustSec database1591@8cfccd2c(2026-11-30) supersedes the old
+1166-entry offline coverage. Same-database baseline5073f26 has23vulnerability
+records/2withdrawn packages;13 compatible patch updates reduce that to3/0,
+without ignores or changing package count. Sources, exact versions, licenses
+(MIT/Apache/ISC/CDLA-Permissive-2.0), applicability and raw audit evidence live
+in plan34 and dist-win/dependency-maintenance-*. audit still exits1.
+
+async-executor1.14.1 fixes the 1.14.0 drop/waker UAF regression; chacha20.10.2
+fixes its SSE2 backend's SSE4.1 instruction use. The affected Linux executor
+actually runs under zbus/keyring/single-instance. Reuse13 official SHA256-checked
+Windows crate archives and sparse entries in the existing Linux registry after
+observed static.crates download timeouts; do not add a second environment/cache.
+Windows467/143/52 and Linux475/143/51 regressions plus realPG68/SMTP2, installed
+IdP/native/SecretService, full encrypted Windows backup/restore and original
+2profile/11tablehash/settings preservation pass. Final installed Windows
+8c07f339/7226510c and Linux28608c35/e479a733 match builds. No data/schema change.
+
+Remaining SQLite0.30.1 risk is not dismissed by rejecting a root WAL in backups:
+profile database inputs still need analysis. SQLx0.8 requires^0.30.1; official
+SQLx0.9.1 permits>=0.30.1,<0.41, but requiresRust1.94 (currentLinux1.92).
+Next ready acceptance is patchedSQLite with native/old-data/recovery/rollback;
+not a forced semver override or removal of old-data acceptance. RSA0.9 current
+paths do no observable private signing/decryption; curve25519-dalek4.1.3 is
+onlyX25519 x-only and stableSIMD, excluded by the upstream AVX512 condition.
+These qualified paths and GTK/glib upstream maintenance remain visible, not
+scanner-ignore entries or claims of whole-product safety. Original14total and
+external supplier/physicalphone/signer/physicalrestore acceptance unchanged.

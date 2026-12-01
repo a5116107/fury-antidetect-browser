@@ -83,3 +83,21 @@ substitute for it. It does not make anything legal that was not.
 control, and it is deliberately not enforced in code — a browser that decides
 what you may visit is a browser with an opinion, and one that reports the
 decision is worse than the problem.
+
+
+## Local dependency maintenance (2026-12-01)
+
+The current dependency review is in [product maintenance §34](docs/project/PRODUCT_MATURITY.md#34-pm14-依赖风险与撤回版本维护2026-12-01).
+A refreshed official RustSec snapshot has 1591 entries (2026-11-30). The same
+snapshot reports 23 vulnerability records and 2 withdrawn versions in the old
+lockfile, versus 3 records and 0 withdrawn versions after 13 compatible patch
+updates. The audit still exits 1; no advisory is ignored to change that result.
+
+The remaining records concern SQLite's crafted database/WAL boundary, RSA
+private-operation timing, and an AVX-512 curve backend. The recorded current
+RSA and X25519/stable-SIMD paths exclude the latter two attack conditions;
+that is not a claim that the entire application is secure. SQLite upgrade and
+old-data/restore compatibility remain open. GTK3 maintenance and glib iterator
+soundness warnings are also retained. See §34 for exact versions, constraints,
+upstream sources, runtime evidence and the next acceptance; an old offline
+report or a passing source test does not replace that evidence.

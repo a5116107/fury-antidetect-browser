@@ -121,3 +121,84 @@ pub fn email_code_letter(lang: &str, org: &str, code: &str, minutes: i64) -> (St
         )
     }
 }
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use std::time::Duration;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    fn mailer(port: u16) -> Mailer {
+        // Plain SMTP is confined to this loopback fixture, never product config.
+        Mailer {
+            transport: AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
+                .port(port)
+                .timeout(Some(Duration::from_secs(3)))
+                .build(),
+            from: "Fury fixture <sender@example.test>".parse().unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn verification_mail_uses_one_envelope_and_dot_stuffs_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let sender = mailer(listener.local_addr().unwrap().port());
+        let peer = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(socket);
+            stream.get_mut().write_all(b"220 fixture ESMTP\r\n").await.unwrap();
+            let mut commands = Vec::new();
+            loop {
+                let mut line = String::new();
+                assert!(stream.read_line(&mut line).await.unwrap() > 0);
+                assert!(line.len() < 4096 && commands.len() < 8);
+                commands.push(line.clone());
+                let reply = if line.starts_with("EHLO ") {
+                    b"250 fixture\r\n".as_slice()
+                } else if line.starts_with("MAIL FROM:") || line.starts_with("RCPT TO:") {
+                    b"250 accepted\r\n".as_slice()
+                } else if line == "DATA\r\n" {
+                    stream.get_mut().write_all(b"354 message\r\n").await.unwrap();
+                    let mut message = String::new();
+                    loop {
+                        let mut body = String::new();
+                        assert!(stream.read_line(&mut body).await.unwrap() > 0);
+                        if body == ".\r\n" { break; }
+                        message.push_str(&body);
+                        assert!(message.len() < 65536);
+                    }
+                    stream.get_mut().write_all(b"250 queued\r\n").await.unwrap();
+                    return (commands, message);
+                } else { panic!("Unexpected command in owned SMTP fixture"); };
+                stream.get_mut().write_all(reply).await.unwrap();
+            }
+        });
+        let (subject, mut body) = email_code_letter("en", "Fixture workspace", "123456", 5);
+        body.push_str("\r\n.\r\nMAIL FROM:<injected@example.test>\r\n.");
+        tokio::time::timeout(Duration::from_secs(5), sender.send("member@example.test", &subject, body))
+            .await.unwrap().unwrap();
+        let (commands, message) = tokio::time::timeout(Duration::from_secs(5), peer).await.unwrap().unwrap();
+        assert_eq!(commands.len(), 4);
+        assert_eq!(commands[2], "RCPT TO:<member@example.test>\r\n");
+        assert!(message.contains("123456") && message.contains("MAIL FROM:<injected@example.test>"));
+        assert!(message.contains("\r\n..\r\n"), "A body dot never terminates the SMTP message");
+    }
+
+    #[tokio::test]
+    async fn whitespace_only_ehlo_reply_returns_error_without_panicking() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let sender = mailer(listener.local_addr().unwrap().port());
+        let peer = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(socket);
+            stream.get_mut().write_all(b"220 fixture ESMTP\r\n").await.unwrap();
+            let mut command = String::new();
+            stream.read_line(&mut command).await.unwrap();
+            assert!(command.starts_with("EHLO "));
+            stream.get_mut().write_all(b"250-   \r\n250 \r\n").await.unwrap();
+        });
+        assert!(tokio::time::timeout(Duration::from_secs(5), sender.check()).await.unwrap().is_err());
+        tokio::time::timeout(Duration::from_secs(5), peer).await.unwrap().unwrap();
+    }
+}
