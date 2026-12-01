@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const tr: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const tr: Record<Key, string> = {
   "ai.cannot": "Bir profili kalıcı olarak silemez (çöp kutusu onu saklar), profilin fingerprint'ini değiştiremez, cookie'leri dışa aktaramaz ve kayıtlı parolaları okuyamaz. Yalnızca bu makinedeki profillerle çalışır, ekip profilleriyle değil. Her profil, kendi proxy'si üzerinden görünür bir pencerede açılır.",
   "app.updateAvailable": "Fury {version} yayında. Sizdeki sürüm {current}.",
   "app.updateHow": "Güncelle düğmesine basın: Fury yeni sürümü indirir, imzasını doğrular, kurar ve yeniden başlar. Profiller, proxy'ler ve ayarlar korunur.",
-  "app.updateDownload": "Yükleyiciyi indir",
   "app.updateInstall": "Güncelle",
   "app.updateCloseProfiles": "Önce açık profilleri kapatın, ardından Güncelle düğmesine basın.",
-  "app.updateFailed": "Güncelleme kurulamadı: {message}. Yükleyiciyi elle indirebilirsiniz.",
   "app.updateStage.checking": "Güncelleme denetleniyor...",
   "app.updateStage.stopping": "Arka plan hizmeti durduruluyor...",
   "app.updateStage.downloading": "İndiriliyor... %{percent}",
@@ -448,8 +448,6 @@ export const tr: Record<Key, string> = {
   "about.upToDate": "Bu en yeni sürüm.",
   "about.autoCheck": "Fury başlarken yeni sürümü denetle",
   "about.available": "{version} sürümü yayında.",
-  "about.openRelease": "Sürüm sayfasını aç",
-  "about.noReleases": "Henüz hiçbir şey yayınlanmadı; kaynak koddan derlenmiş bir yapı çalıştırıyorsunuz.",
   "about.unreachable": "Sürüm akışına ulaşılamadı.",
   "about.noAutoInstall": "Fury denetler ama hiçbir zaman kendiliğinden kurmaz. Uygulamayı sormadan değiştirmek, bir anti-detect tarayıcının sakladığı hesaplar üzerinde sahip olmaması gereken türden bir güçtür; bu yüzden güncellemeler sizin kararınız olarak kalır.",
   "about.licence": "Lisans",

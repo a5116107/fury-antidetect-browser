@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const id: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const id: Record<Key, string> = {
   "ai.cannot": "Asisten tidak bisa menghapus profil secara permanen (Sampah menyimpannya), mengubah fingerprint profil, mengekspor cookie, atau membaca kata sandi tersimpan. Hanya profil di komputer ini, bukan profil tim. Setiap profil dibuka di jendela yang terlihat, melalui proxy-nya sendiri.",
   "app.updateAvailable": "Fury {version} telah dirilis. Anda memakai {current}.",
   "app.updateHow": "Tekan Perbarui: Fury mengunduh versi baru, memeriksa tanda tangannya, memasangnya, dan memulai ulang. Profil, proxy, dan pengaturan tetap ada.",
-  "app.updateDownload": "Unduh penginstal",
   "app.updateInstall": "Perbarui",
   "app.updateCloseProfiles": "Tutup profil yang terbuka terlebih dahulu, lalu tekan Perbarui.",
-  "app.updateFailed": "Pembaruan gagal dipasang: {message}. Penginstal dapat diunduh secara manual.",
   "app.updateStage.checking": "Memeriksa pembaruan...",
   "app.updateStage.stopping": "Menghentikan layanan latar belakang...",
   "app.updateStage.downloading": "Mengunduh... {percent}%",
@@ -448,8 +448,6 @@ export const id: Record<Key, string> = {
   "about.upToDate": "Ini rilis terbaru.",
   "about.autoCheck": "Periksa versi baru saat Fury dimulai",
   "about.available": "Versi {version} telah dirilis.",
-  "about.openRelease": "Buka halaman rilis",
-  "about.noReleases": "Belum ada yang dipublikasikan — Anda menjalankan build dari source.",
   "about.unreachable": "Tidak dapat menjangkau feed rilis.",
   "about.noAutoInstall": "Fury memeriksa, dan tidak pernah memasang sendiri. Mengganti aplikasi tanpa diminta adalah kekuasaan yang tidak seharusnya dimiliki browser anti-deteksi atas akun-akun yang dipegangnya, jadi pembaruan tetap menjadi keputusan Anda.",
   "about.licence": "Lisensi",

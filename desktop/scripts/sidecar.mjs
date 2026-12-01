@@ -62,9 +62,9 @@ if (!triple) {
 // reports as missing, in a message that names the triple and not the extension.
 const exe = triple.includes('windows') ? '.exe' : ''
 
-console.log('==> cargo build --release -p fury-agent')
-run('cargo', ['build', '--release', '-p', 'fury-agent'], { stdio: 'inherit' })
-const targetDirectory = JSON.parse(run('cargo', ['metadata', '--no-deps', '--format-version', '1'])).target_directory
+console.log('==> cargo build --locked --release -p fury-agent')
+run('cargo', ['build', '--locked', '--release', '-p', 'fury-agent'], { stdio: 'inherit' })
+const targetDirectory = JSON.parse(run('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1'])).target_directory
 
 const binaries = join(repo, 'desktop', 'src-tauri', 'binaries')
 mkdirSync(binaries, { recursive: true })

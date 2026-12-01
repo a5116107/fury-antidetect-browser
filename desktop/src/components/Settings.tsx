@@ -656,8 +656,14 @@ function Support({ focus }: { focus: boolean }) {
 }
 
 function About({ shell, support }: { shell: Shell; support: boolean }) {
-  const { t } = useI18n();
+  const { t, say } = useI18n();
   const [check, setCheck] = useState<Check | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.checkUpdate(false).then(value => { if (live) setCheck(value); }, e => { if (live) setError(say(e)); });
+    return () => { live = false; };
+  }, []);
   const [autoCheck, setAutoCheck] = useState(() => {
     try {
       return localStorage.getItem("fury.update.auto") !== "off";
@@ -686,11 +692,14 @@ function About({ shell, support }: { shell: Shell; support: boolean }) {
 
         <div className="row">
           <button
-            disabled={busy}
+            disabled={busy || check?.status === "unconfigured"}
             onClick={async () => {
               setBusy(true);
+              setError(null);
               try {
                 setCheck(await api.checkUpdate());
+              } catch (e) {
+                setError(say(e));
               } finally {
                 setBusy(false);
               }
@@ -700,44 +709,24 @@ function About({ shell, support }: { shell: Shell; support: boolean }) {
           </button>
         </div>
 
-        {check && (
-          <p className={check.status === "available" ? "" : "hint"}>
-            {check.status === "available" && (
-              <>
-                {t("about.available", { version: check.latest ?? "" })}{" "}
-                {check.url && (
-                  <a
-                    href={check.url}
-                    onClick={(e) => {
-                      // The href stays for the address it shows on hover and
-                      // for a right-click copy; the click is handled, because
-                      // in a Tauri window the navigation itself goes nowhere.
-                      e.preventDefault();
-                      void api.openUrl(check.url!);
-                    }}
-                  >
-                    {t("about.openRelease")}
-                  </a>
-                )}
-              </>
-            )}
+        {error && <p className="error" role="alert">{error}</p>}
+        {check && !error && (
+          <p className={check.status === "available" ? "" : "hint"} role="status">
+            {check.status === "available" && t("about.available", { version: check.latest ?? "" })}
             {check.status === "current" && t("about.upToDate")}
-            {/* Nothing published yet is the honest state of a project before
-                its first release, and saying "you are up to date" would be a
-                claim the feed did not make. */}
-            {check.status === "unpublished" && t("about.noReleases")}
-            {check.status === "unreachable" && (check.message ?? t("about.unreachable"))}
+            {check.status === "unconfigured" && t("about.localBuild")}
+            {check.status === "unchecked" && t("about.channelReady")}
+            {check.status === "unreachable" && t("about.unreachable")}
           </p>
         )}
 
-        {/* On by default since 0.2.18: a check nobody presses is a check that
-            does not happen. Off for whoever does not want the application to
-            ask GitHub anything; App.tsx reads the same key. */}
+        {/* Keep the operator's preference, but never offer an unbound feed. */}
         <label className="row" style={{ marginTop: "var(--s-2)" }}>
           <input
             type="checkbox"
             style={{ width: 14, height: 14, accentColor: "var(--accent)" }}
-            checked={autoCheck}
+            checked={check?.status !== "unconfigured" && autoCheck}
+            disabled={!check || check.status === "unconfigured" || !!error}
             onChange={(e) => {
               setAutoCheck(e.target.checked);
               try {

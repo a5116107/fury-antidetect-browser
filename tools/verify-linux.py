@@ -309,7 +309,7 @@ def capture_window(pid,width,height,path):
     raise AssertionError('Owned native window must render nonblank pixels at '+str((width,height)))
 
 
-def desktop_smoke(desktop, client, home, expected_version=None):
+def desktop_smoke(desktop, client, home, expected_version=None, update_channel=None):
     app = None
     prior = {key: os.environ.get(key) for key in ('DISPLAY', 'GDK_BACKEND', 'WAYLAND_DISPLAY')}
     with (home / 'desktop.log').open('wb') as log:
@@ -334,7 +334,7 @@ def desktop_smoke(desktop, client, home, expected_version=None):
                     node = queue.pop(0); result.append(node)
                     queue.extend(node.get_child_at_index(i) for i in range(min(node.get_child_count(), 1500-len(result))))
                 return result
-            def button(names, roles=(Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)):
+            def button(names, roles=(Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON), contains=False):
                 deadline = time.monotonic() + 35
                 observed = []
                 while time.monotonic() < deadline:
@@ -343,14 +343,15 @@ def desktop_smoke(desktop, client, home, expected_version=None):
                         observed = []
                         for node in nodes():
                             name = node.get_name()
+                            if not name and node.get_text_iface(): name = Atspi.Text.get_text(node,0,-1)
                             if name:
                                 observed.append((name, node.get_role_name(),
                                     [state.value_name for state in node.get_state_set().get_states()]))
                             # WebKit exposes the current value after an input's
                             # accessible label, e.g. "Front proxy port 1".
-                            named = name in names or (node.get_role() in (Atspi.Role.ENTRY, Atspi.Role.SPIN_BUTTON)
+                            named = name in names or contains and any(label in name for label in names) or (node.get_role() in (Atspi.Role.ENTRY, Atspi.Role.SPIN_BUTTON)
                                 and any(name.startswith(label+' ') for label in names))
-                            if named and node.get_role() in roles:
+                            if named and (roles is None or node.get_role() in roles):
                                 if not node.get_state_set().contains(Atspi.StateType.SHOWING):
                                     node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
                                 if node.get_state_set().contains(Atspi.StateType.SHOWING):
@@ -409,6 +410,20 @@ def desktop_smoke(desktop, client, home, expected_version=None):
             general = button(('General', '常规'), (Atspi.Role.PAGE_TAB,))
             assert general.get_action_iface().do_action(0)
             print('LINUX_NATIVE_VALIDATION: PASS (actual editable proxy port, invalid save disabled, saved route preserved, correction recovers)', flush=True)
+            if update_channel == 'unconfigured':
+                for theme, names in [('dark', ('Dark', 'Тёмная', '深色')), ('light', ('Light', 'Светлая', '浅色'))]:
+                    assert button(('General', '常规'),(Atspi.Role.PAGE_TAB,)).get_action_iface().do_action(0)
+                    assert button(names).get_action_iface().do_action(0)
+                    assert button(('About', '关于'),(Atspi.Role.PAGE_TAB,)).get_action_iface().do_action(0)
+                    button(('Locally maintained build.', 'Локальная сборка.', '当前为本地维护版本'),None,True)
+                    assert not button(('Check for updates', '检查更新')).get_state_set().contains(Atspi.StateType.ENABLED)
+                    automatic=button(('Check for a new version when Fury starts', 'Fury 启动时检查新版本'),(Atspi.Role.CHECK_BOX,))
+                    assert not automatic.get_state_set().contains(Atspi.StateType.ENABLED)
+                    assert not automatic.get_state_set().contains(Atspi.StateType.CHECKED)
+                    for width,height in [(900,560),(1280,800)]:
+                        capture_window(app.pid,width,height,HERE.parent/f'dist-win/update-channel-linux-{theme}-{width}.png')
+                assert button(('General','常规'),(Atspi.Role.PAGE_TAB,)).get_action_iface().do_action(0)
+                print('LINUX_UPDATE_CHANNEL_NATIVE: PASS (actual GTK About state; unbound update/check controls disabled; real dark/light two-size captures; no false latest claim)',flush=True)
             assert button(('Light', 'Светлая', '浅色')).get_component_iface().grab_focus()
             for _ in range(24):
                 owned_window(app.pid, key=Gdk.KEY_Tab)
@@ -451,7 +466,7 @@ def desktop_smoke(desktop, client, home, expected_version=None):
                 else: os.environ[key] = value
 
 
-def session(agent_path, home, desktop, core=None, install_archive=None, previous_desktop=None, previous_version=None):
+def session(agent_path, home, desktop, core=None, install_archive=None, previous_desktop=None, previous_version=None, update_channel=None):
     assert Path(os.environ['HOME']) == home / 'user'
     assert Path(os.environ['XDG_DATA_HOME']) == home / 'data'
     assert Path(os.environ['XDG_RUNTIME_DIR']) == home / 'runtime'
@@ -526,7 +541,7 @@ def session(agent_path, home, desktop, core=None, install_archive=None, previous
                     for binary, candidate, expected in [(previous_desktop, client, previous_version),
                             (desktop, current_client, current_version), (previous_desktop, client, previous_version),
                             (desktop, current_client, current_version)]:
-                        versions.append(desktop_smoke(binary, candidate, home, expected))
+                        versions.append(desktop_smoke(binary, candidate, home, expected, update_channel if binary==desktop else None))
                         candidate.start()
                         try:
                             assert candidate.call('network.front_proxy.get') == saved, 'Upgrade and rollback preserve encrypted proxy settings'
@@ -541,7 +556,7 @@ def session(agent_path, home, desktop, core=None, install_archive=None, previous
                     client = current_client
                     print('LINUX_DESKTOP_UPGRADE_ROLLBACK: PASS ('+' -> '.join(versions)+'; actual native UI, same encrypted database/keyring/user marker, normal agent cleanup)', flush=True)
                 else:
-                    for _ in range(2): desktop_smoke(desktop, client, home)
+                    for _ in range(2): desktop_smoke(desktop, client, home, update_channel=update_channel)
                     print('LINUX_DESKTOP_REOPEN: PASS (same isolated settings/window state and adjacent packaged agent used twice)', flush=True)
             if core:
                 health = runpy.run_path(str(HERE / 'verify-health.py'))
@@ -583,7 +598,7 @@ def run(args):
     if args.session_home:
         session(agent, args.session_home.resolve(), args.desktop.resolve() if args.desktop else None,
             args.core.resolve() if args.core else None, install_archive.resolve() if install_archive else None,
-            args.previous_desktop.resolve() if args.previous_desktop else None, args.previous_version)
+            args.previous_desktop.resolve() if args.previous_desktop else None, args.previous_version, args.update_channel)
         return
     with helpers['fixture_home']('fury-linux-') as directory:
         home = Path(directory)
@@ -617,6 +632,7 @@ def run(args):
         if previous_desktop: command.extend(['--previous-desktop', str(previous_desktop), '--previous-version', previous_version])
         if args.core: command.extend(['--core', str(args.core.resolve())])
         if install_archive: command.extend(['--install-archive', str(install_archive.resolve())])
+        if args.update_channel: command.extend(['--update-channel', args.update_channel])
         process = subprocess.Popen(command, env=env, start_new_session=True)
         try:
             assert process.wait(timeout=700 if args.core else 460) == 0, 'Native Linux acceptance failed'
@@ -638,6 +654,7 @@ if __name__ == '__main__':
     parser.add_argument('--virtual-display',action='store_true',help='Use a private authenticated Xvfb, preserving the shared desktop')
     parser.add_argument('--agent', required=True, type=Path)
     parser.add_argument('--desktop', type=Path, help='Also exercise a native desktop built with tauri/custom-protocol')
+    parser.add_argument('--update-channel', choices=['unconfigured'], help='Also verify the current build has no implicit publisher in native About controls')
     parser.add_argument('--desktop-package', type=Path, help='Extract and run the actual Debian desktop/adjacent agent in the owned fixture')
     parser.add_argument('--previous-desktop-package', type=Path, help='Also verify the actual previous desktop version, upgrade, rollback and re-upgrade with the same private data')
     parser.add_argument('--previous-desktop', type=Path, help=argparse.SUPPRESS)

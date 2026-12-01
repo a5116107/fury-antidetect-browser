@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const fr: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const fr: Record<Key, string> = {
   "ai.cannot": "Il ne peut pas effacer définitivement un profil (la corbeille le conserve), modifier l'empreinte d'un profil, exporter des cookies ni lire les mots de passe enregistrés. Uniquement les profils de cette machine, pas ceux de l'équipe. Chaque profil s'ouvre dans une fenêtre visible, via son propre proxy.",
   "app.updateAvailable": "Fury {version} est disponible. Vous avez la version {current}.",
   "app.updateHow": "Appuyez sur Mettre à jour : Fury télécharge la nouvelle version, vérifie sa signature, l'installe et redémarre. Les profils, les proxys et les paramètres sont conservés.",
-  "app.updateDownload": "Télécharger l'installateur",
   "app.updateInstall": "Mettre à jour",
   "app.updateCloseProfiles": "Fermez d'abord les profils ouverts, puis appuyez sur Mettre à jour.",
-  "app.updateFailed": "La mise à jour n'a pas pu être installée : {message}. Vous pouvez télécharger l'installateur à la main.",
   "app.updateStage.checking": "Vérification de la mise à jour...",
   "app.updateStage.stopping": "Arrêt du service en arrière-plan...",
   "app.updateStage.downloading": "Téléchargement... {percent} %",
@@ -448,8 +448,6 @@ export const fr: Record<Key, string> = {
   "about.upToDate": "Vous avez la dernière version.",
   "about.autoCheck": "Rechercher une nouvelle version au démarrage de Fury",
   "about.available": "La version {version} est disponible.",
-  "about.openRelease": "Ouvrir la page de la version",
-  "about.noReleases": "Rien n'a encore été publié : vous utilisez une build compilée depuis les sources.",
   "about.unreachable": "Impossible de joindre le flux des versions.",
   "about.noAutoInstall": "Fury vérifie, et n'installe jamais rien de lui-même. Remplacer l'application sans qu'on le lui demande est exactement le pouvoir qu'un navigateur anti-détection ne doit pas avoir sur les comptes qu'il contient : les mises à jour restent donc une décision que vous prenez.",
   "about.licence": "Licence",

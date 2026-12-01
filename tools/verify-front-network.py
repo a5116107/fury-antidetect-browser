@@ -59,6 +59,7 @@ def run(args):
                 raise AssertionError('Native WebView debugging endpoint was not ready')
             result = subprocess.run(['node', str(Path(__file__).with_suffix('.mjs')), 'http://127.0.0.1:9331', str(front.server_address[1]), f'http://127.0.0.1:{origin.server_address[1]}'], timeout=90)
             assert result.returncode == 0, 'Native control journey must pass'
+            assert agent.process.poll() is None, 'Unconfigured update rejection leaves the actual owning Agent running'
             origin.check_status = 429
             native = subprocess.run([shutil.which('pwsh') or 'powershell', '-NoProfile', '-File', str(Path(__file__).with_name('verify-front-proxy-ui.ps1')),
                                      '-FuryProcessId', str(app.pid), '-FrontPort', str(front.server_address[1]),

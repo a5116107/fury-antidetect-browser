@@ -1,232 +1,202 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-//! Is there a newer version, and installing it.
-//!
-//! The check asks the release feed and reports. The install (from 0.3.0) is
-//! Tauri's updater: it downloads the build named in `latest.json` on the
-//! newest release, checks its minisign signature against the public key in
-//! tauri.conf.json, and only then replaces the application. Installing an
-//! update is running code the person did not choose, so the signature is the
-//! whole point: the private key lives on the release machine
-//! (~/.private_keys/fury-updater.key) and nothing that reaches GitHub, the
-//! network or this process can make an unsigned build install.
-//!
-//! What a person sees: one button. If profiles are open it says to close them
-//! (the agent holds their locks and relays). Otherwise the agent is stopped,
-//! the build downloads with progress, installs, and the application restarts
-//! on the new version. A release without a signed build falls back to the
-//! download link, which is all the button did before.
+//! Updates belong to this build's publisher, never an implicit upstream.
+//! An unconfigured local build makes no update request. A configured build
+//! uses one pinned HTTPS feed/key and Tauri's signed-version verification.
+//! Verification precedes Agent shutdown; no unsigned installer fallback.
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri_plugin_updater::UpdaterExt;
 
-/// Where releases are published. The repository is also in Cargo.toml; here it
-/// is the API host, so a fork changes one constant.
-//
-// The LIST, not `/releases/latest`, and the difference is not cosmetic:
-// `/releases/latest` excludes pre-releases and answers 404 when every release
-// is one. This project's releases are all pre-releases today, so the endpoint
-// that sounds right would have told every user "nothing has been published"
-// while two releases sat on the page. Measured 16.08.2026, the day the second
-// one went up. The list is newest-first, so the first entry is the answer.
-const RELEASES: &str = "https://api.github.com/repos/furyteamtop/fury-antidetect-browser/releases?per_page=5";
-
 #[derive(Serialize)]
 pub struct UpdateCheck {
     pub current: &'static str,
-    /// `None` when nothing has been published yet, which is not an error.
     pub latest: Option<String>,
-    pub url: Option<String>,
-    /// The installer for this platform in that release, so the bar's button
-    /// downloads the file rather than leaving the person on a page of six.
-    pub download: Option<String>,
     pub notes: Option<String>,
-    /// `"current" | "available" | "unpublished" | "unreachable"`
+    /// `unconfigured | unchecked | current | available | unreachable`
     pub status: &'static str,
-    pub message: Option<String>,
 }
 
 fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// Compare two dotted versions numerically.
-///
-/// String comparison would call 0.10.0 older than 0.9.0, which is the classic
-/// way for an update check to go quiet exactly when it matters. Anything
-/// unparseable sorts as 0 rather than failing the check.
-fn newer(latest: &str, current: &str) -> bool {
-    let parts = |v: &str| -> Vec<u64> {
-        v.trim_start_matches(['v', 'V'])
-            // Drop any pre-release suffix: 1.2.0-rc.1 compares as 1.2.0.
-            .split(['-', '+'])
-            .next()
-            .unwrap_or("")
-            .split('.')
-            .map(|p| p.parse().unwrap_or(0))
-            .collect()
-    };
-    let (a, b) = (parts(latest), parts(current));
-    for i in 0..a.len().max(b.len()) {
-        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
-        if x != y {
-            return x > y;
-        }
-    }
-    false
+fn secure_url(url: &tauri::Url) -> bool {
+    url.scheme() == "https" && url.host_str().is_some()
+        && url.username().is_empty() && url.password().is_none()
+        && url.fragment().is_none()
 }
 
-/// The asset a person on this machine installs: the dmg on a Mac, the setup
-/// on Windows. Never the core archives, which the application fetches itself.
-fn installer(release: &serde_json::Value) -> Option<String> {
-    let suffix = if cfg!(target_os = "macos") {
-        "-macos-arm64.dmg"
-    } else if cfg!(windows) {
-        "-windows-x64-setup.exe"
-    } else {
-        return None;
-    };
-    release
-        .get("assets")?
-        .as_array()?
-        .iter()
-        .find(|a| a.get("name").and_then(|n| n.as_str()).is_some_and(|n| n.ends_with(suffix)))?
-        .get("browser_download_url")?
-        .as_str()
-        .filter(|u| u.starts_with("https://"))
-        .map(str::to_string)
+/// Only build-embedded configuration establishes the publisher's authority.
+/// Keep the two empty values useful for source builds, but fail closed on
+/// partially configured channels and all transport/signature downgrades.
+fn channel_config(raw: Option<&serde_json::Value>) -> Result<Option<tauri_plugin_updater::Config>, crate::commands::ApiErr> {
+    let Some(raw) = raw else { return Ok(None); };
+    let invalid = || coded("update.channelInvalid", "The signed update channel is not configured securely.");
+    let config: tauri_plugin_updater::Config = serde_json::from_value(raw.clone()).map_err(|_| invalid())?;
+    if config.pubkey.trim().is_empty() && config.endpoints.is_empty() {
+        return Ok(None);
+    }
+    if config.pubkey.trim().is_empty() || config.endpoints.is_empty()
+        || config.endpoints.iter().any(|url| !secure_url(url) || url.query().is_some())
+        || config.dangerous_insecure_transport_protocol || config.dangerous_accept_invalid_certs
+        || config.dangerous_accept_invalid_hostnames || config.allow_downgrades
+        || !config.require_signed_version
+    {
+        return Err(invalid());
+    }
+    Ok(Some(config))
+}
+
+fn updater(app: &tauri::AppHandle) -> Result<Option<tauri_plugin_updater::Updater>, crate::commands::ApiErr> {
+    if channel_config(app.config().plugins.0.get("updater"))?.is_none() {
+        return Ok(None);
+    }
+    app.updater_builder().timeout(std::time::Duration::from_secs(30))
+        .configure_client(|client| client.https_only(true)).build()
+        .map(Some).map_err(|_| coded("update.channelInvalid", "The signed update channel is not configured securely."))
 }
 
 #[tauri::command]
-pub async fn check_update(state: tauri::State<'_, crate::commands::AppState>) -> Result<UpdateCheck, crate::commands::ApiErr> {
-    let unreachable = |message: String| UpdateCheck {
-        current: current(),
-        latest: None,
-        url: None,
-        download: None,
-        notes: None,
-        status: "unreachable",
-        message: Some(message),
-    };
-
-    let res = state
-        .http
-        .get(RELEASES)
-        // GitHub refuses anonymous requests without one, and a version in it
-        // makes a support question answerable from the server's own logs.
-        .header("User-Agent", format!("Fury/{}", current()))
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await;
-
-    let res = match res {
-        Ok(r) => r,
-        // Not an error dialog. A machine behind a captive portal, or one
-        // deliberately kept off the internet, is a normal way to run this.
-        Err(e) => return Ok(unreachable(format!("Could not reach the release feed: {e}"))),
-    };
-
-    if res.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok(UpdateCheck {
-            current: current(),
-            latest: None,
-            url: None,
-            download: None,
-            notes: None,
-            status: "unpublished",
-            message: None,
-        });
+pub async fn check_update(app: tauri::AppHandle, network: Option<bool>) -> Result<UpdateCheck, crate::commands::ApiErr> {
+    let observation = |status, latest, notes| UpdateCheck { current: current(), latest, notes, status };
+    let Some(updater) = updater(&app)? else { return Ok(observation("unconfigured", None, None)); };
+    // About may inspect readiness even when the operator disabled all checks.
+    if network == Some(false) { return Ok(observation("unchecked", None, None)); }
+    match updater.check().await {
+        Ok(Some(update)) if secure_url(&update.download_url) => Ok(observation("available", Some(update.version),
+            update.body.map(|notes| notes.chars().take(16_384).collect()))),
+        Ok(None) => Ok(observation("current", None, None)),
+        _ => Ok(observation("unreachable", None, None)),
     }
-    if !res.status().is_success() {
-        return Ok(unreachable(format!("The release feed answered {}", res.status())));
-    }
-
-    let body: serde_json::Value = match res.json().await {
-        Ok(v) => v,
-        Err(e) => return Ok(unreachable(format!("The release feed was unreadable: {e}"))),
-    };
-
-    // The feed is an array now. An empty one is a repository with no releases,
-    // which is the same honest "unpublished" the 404 used to mean.
-    let newest = body.as_array().and_then(|a| a.first());
-    let body = match newest {
-        Some(r) => r.clone(),
-        None => {
-            return Ok(UpdateCheck {
-                current: current(),
-                latest: None,
-                url: None,
-                download: None,
-                notes: None,
-                status: "unpublished",
-                message: None,
-            })
-        }
-    };
-
-    let latest = body.get("tag_name").and_then(|v| v.as_str()).unwrap_or_default();
-    if latest.is_empty() {
-        return Ok(UpdateCheck {
-            current: current(),
-            latest: None,
-            url: None,
-            download: None,
-            notes: None,
-            status: "unpublished",
-            message: None,
-        });
-    }
-
-    Ok(UpdateCheck {
-        current: current(),
-        latest: Some(latest.to_string()),
-        url: body.get("html_url").and_then(|v| v.as_str()).map(str::to_string),
-        download: installer(&body),
-        notes: body.get("body").and_then(|v| v.as_str()).map(str::to_string),
-        status: if newer(latest, current()) { "available" } else { "current" },
-        message: None,
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
 
-    #[test]
-    fn versions_compare_as_numbers_not_as_text() {
-        // The one that matters: alphabetically "0.10.0" < "0.9.0".
-        assert!(newer("0.10.0", "0.9.0"));
-        assert!(!newer("0.9.0", "0.10.0"));
+    fn fixture() -> Value {
+        serde_json::from_str(include_str!("update-test-fixture.json")).unwrap()
+    }
+
+    fn owner_config() -> Value {
+        json!({"pubkey":fixture()["public_key"],"endpoints":["https://updates.example.invalid/latest.json"],"requireSignedVersion":true})
+    }
+
+    fn offline_updater(raw: &Value) -> tauri_plugin_updater::Updater {
+        assert!(channel_config(Some(raw)).unwrap().is_some());
+        let mut context=tauri::test::mock_context(tauri::test::noop_assets());
+        context.config_mut().plugins.0.insert("updater".into(),raw.clone());
+        let app=tauri::test::mock_builder().plugin(tauri_plugin_updater::Builder::new().build()).build(context).unwrap();
+        app.updater_builder()
+            .target("regression").executable_path("fury-update-regression")
+            .configure_client(|_| panic!("Offline signature regression must make no request"))
+            .build().unwrap()
+    }
+
+    fn release() -> Value {
+        let fixture=fixture();
+        json!({"version":fixture["version"],"platforms":{"regression":{"url":"https://updates.example.invalid/fixture.txt","signature":fixture["signature"]}}})
     }
 
     #[test]
-    fn the_same_version_is_not_an_update() {
-        assert!(!newer("1.2.3", "1.2.3"));
-        assert!(!newer("v1.2.3", "1.2.3"), "a v prefix is not a new version");
+    fn local_builds_have_no_implicit_release_owner() {
+        let config: Value=serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let raw=&config["plugins"]["updater"];
+        assert!(raw["endpoints"].as_array().unwrap().is_empty(),"Local custom builds must not fetch another publisher's releases");
+        assert_eq!(raw["pubkey"],"","Local custom builds must not trust another publisher's signing key");
+        assert!(channel_config(Some(raw)).unwrap().is_none());
+        assert!(channel_config(None).unwrap().is_none());
     }
 
     #[test]
-    fn shorter_versions_still_compare() {
-        assert!(newer("1.1", "1.0.9"));
-        assert!(!newer("1.0", "1.0.0"));
+    fn a_channel_needs_both_an_explicit_endpoint_and_key() {
+        for field in ["endpoints","pubkey"] {
+            let mut raw=owner_config();
+            raw[field]=if field=="endpoints"{json!([])}else{json!("")};
+            assert!(channel_config(Some(&raw)).is_err(),"Missing {field}");
+        }
+        assert!(channel_config(Some(&owner_config())).unwrap().is_some());
     }
 
     #[test]
-    fn a_release_candidate_does_not_beat_its_own_release() {
-        assert!(!newer("1.2.0-rc.1", "1.2.0"));
-        assert!(newer("1.2.0-rc.1", "1.1.9"));
+    fn transport_and_signature_downgrades_are_rejected() {
+        for field in ["dangerousInsecureTransportProtocol","dangerousAcceptInvalidCerts","dangerousAcceptInvalidHostnames","allowDowngrades"] {
+            let mut raw=owner_config();raw[field]=json!(true);
+            assert!(channel_config(Some(&raw)).is_err(),"Rejected {field}");
+        }
+        let mut raw=owner_config();raw["requireSignedVersion"]=json!(false);
+        assert!(channel_config(Some(&raw)).is_err());
     }
 
     #[test]
-    fn nonsense_does_not_announce_an_update() {
-        assert!(!newer("banana", "0.0.1"));
+    fn endpoint_credentials_queries_fragments_and_insecure_schemes_fail_closed() {
+        for endpoint in ["http://127.0.0.1/latest.json","file:///tmp/latest.json","https://user:secret@updates.example.invalid/latest.json", "https://updates.example.invalid/latest.json#fragment","https://updates.example.invalid/latest.json?token=fixture"] {
+            let mut raw=owner_config();raw["endpoints"]=json!([endpoint]);
+            assert!(channel_config(Some(&raw)).is_err(),"Rejected endpoint");
+        }
+        assert!(!secure_url(&"http://127.0.0.1/installer".parse().unwrap()));
+        assert!(!secure_url(&"https://user:secret@updates.example.invalid/installer".parse().unwrap()));
+        assert!(secure_url(&"https://updates.example.invalid/installer".parse().unwrap()));
+    }
+
+    #[test]
+    fn the_locked_updater_verifies_real_version_bound_cli_signatures() {
+        let updater=offline_updater(&owner_config());
+        let update=updater.restore_update(release()).unwrap().unwrap();
+        update.verify(fixture()["payload"].as_str().unwrap().as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn the_locked_updater_rejects_tampered_artifacts() {
+        let updater=offline_updater(&owner_config());
+        let update=updater.restore_update(release()).unwrap().unwrap();
+        let mut bytes=fixture()["payload"].as_str().unwrap().as_bytes().to_vec();bytes[0]^=1;
+        assert!(update.verify(&bytes).is_err());
+    }
+
+    #[test]
+    fn another_publishers_key_cannot_verify_the_artifact() {
+        let mut raw=owner_config();raw["pubkey"]=fixture()["other_public_key"].clone();
+        let updater=offline_updater(&raw);
+        let update=updater.restore_update(release()).unwrap().unwrap();
+        assert!(update.verify(fixture()["payload"].as_str().unwrap().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn inflated_manifest_versions_cannot_relabel_a_genuinely_signed_artifact() {
+        let updater=offline_updater(&owner_config());
+        let mut release=release();release["version"]=json!("999.1.1");
+        let update=updater.restore_update(release).unwrap().unwrap();
+        assert!(matches!(update.verify(fixture()["payload"].as_str().unwrap().as_bytes()),Err(tauri_plugin_updater::Error::SignedVersionMismatch{..})));
+    }
+
+    #[test]
+    fn legacy_signatures_without_a_signed_version_do_not_pass() {
+        let updater=offline_updater(&owner_config());
+        let mut release=release();release["platforms"]["regression"]["signature"]=fixture()["unversioned_signature"].clone();
+        let update=updater.restore_update(release).unwrap().unwrap();
+        assert!(matches!(update.verify(fixture()["payload"].as_str().unwrap().as_bytes()),Err(tauri_plugin_updater::Error::MissingSignedVersion)));
+    }
+
+    #[test]
+    fn actual_semver_rejects_invalid_equal_and_older_releases() {
+        let updater=offline_updater(&owner_config());
+        let current=updater.restore_update(release()).unwrap().unwrap().current_version;
+        for version in [current.as_str(),"0.0.0"] {
+            let mut release=release();release["version"]=json!(version);
+            assert!(updater.restore_update(release).unwrap().is_none());
+        }
+        let mut release=release();release["version"]=json!("banana");
+        assert!(updater.restore_update(release).is_err());
     }
 }
 
-/// Open a release page in the operator's own browser.
+/// Open an explicit help, attribution or project link in the operator's browser.
 ///
 /// Tauri needs this because an <a target="_blank"> inside the application window
 /// has nowhere to go: the window is not a browser and has no tab to open. The
@@ -238,9 +208,7 @@ mod tests {
 /// re-parse, so there is no quoting to get wrong and nothing to inject into.
 ///
 /// The scheme is checked because the argument arrives from a network response.
-/// The release feed is ours today, and a `file:` or `javascript:` URL from a
-/// feed that stopped being ours is exactly the kind of thing that should fail
-/// here rather than be handed to the operating system.
+/// Untrusted `file:` or `javascript:` URLs are never handed to the OS.
 #[tauri::command]
 pub async fn open_url(url: String) -> Result<(), crate::commands::ApiErr> {
     // mailto: as well, for "send the invitation by email" (Users): it opens a
@@ -319,9 +287,8 @@ fn coded(code: &str, message: impl Into<String>) -> crate::commands::ApiErr {
 
 /// Download, verify, install and restart. See the module notes.
 ///
-/// Errors with code `profiles_open` (nothing was touched), `no_signed_update`
-/// (the newest release has no signed build: the bar opens the download link
-/// instead) or `update_failed`.
+/// Channel errors, active-environment guards and verification failures leave
+/// the installed application and data intact. There is no download fallback.
 #[tauri::command]
 pub async fn install_update(app: tauri::AppHandle) -> Result<(), crate::commands::ApiErr> {
     let result = install(&app).await;
@@ -335,39 +302,29 @@ pub async fn install_update(app: tauri::AppHandle) -> Result<(), crate::commands
 }
 
 async fn install(app: &tauri::AppHandle) -> Result<(), crate::commands::ApiErr> {
+    let updater = updater(app)?.ok_or_else(|| coded("update.channelUnconfigured", "This local build has no signed update channel."))?;
     if let Ok(mut p) = PROGRESS.lock() {
         *p = InstallProgress { stage: "checking", ..Default::default() };
     }
 
     // Open profiles first: stopping the agent under them would drop their
     // locks and relays, and the installer on Windows kills it outright.
-    if let Ok(status) = crate::agent::call::<serde_json::Value>("status", serde_json::json!({})).await {
-        let open = status["running"].as_array().map_or(0, Vec::len);
+    {
+        let status = crate::agent::call::<serde_json::Value>("status", serde_json::json!({})).await
+            .map_err(|_| coded("update.stateUnavailable", "Environment state is not confirmed; the current version was kept."))?;
+        let open = status["running"].as_array().ok_or_else(|| coded("update.stateUnavailable", "Environment state is not confirmed; the current version was kept."))?.len();
         if status["devices_active"].as_bool()==Some(true){return Err(coded("device.closeFirst","device.closeFirst"));}
         if open > 0 {
             return Err(coded("profiles_open", format!("{open} profile(s) are open; close them first")));
         }
     }
 
-    // FURY_UPDATE_FEED points the check at another latest.json, for testing an
-    // install end to end. It cannot weaken anything: whatever it names still
-    // has to carry a signature from the release key.
-    let mut builder = app.updater_builder();
-    if let Ok(feed) = std::env::var("FURY_UPDATE_FEED") {
-        let url = feed
-            .parse()
-            .map_err(|e| coded("update_failed", format!("FURY_UPDATE_FEED: {e}")))?;
-        builder = builder
-            .endpoints(vec![url])
-            .map_err(|e| coded("update_failed", e.to_string()))?;
+    let update = updater.check().await
+        .map_err(|_| coded("update_failed", "The signed update channel could not be reached."))?
+        .ok_or_else(|| coded("update.notAvailable", "No newer signed release is available on this channel."))?;
+    if !secure_url(&update.download_url) {
+        return Err(coded("update.channelInvalid", "The signed update channel is not configured securely."));
     }
-    let update = builder
-        .build()
-        .map_err(|e| coded("update_failed", e.to_string()))?
-        .check()
-        .await
-        .map_err(|e| coded("update_failed", e.to_string()))?
-        .ok_or_else(|| coded("no_signed_update", "the newest release has no signed build for this system"))?;
 
     // Downloaded and checked against the release key before anything else is
     // touched: a build that fails here leaves the agent running and the
@@ -385,7 +342,7 @@ async fn install(app: &tauri::AppHandle) -> Result<(), crate::commands::ApiErr> 
             || {},
         )
         .await
-        .map_err(|e| coded("update_failed", e.to_string()))?;
+        .map_err(|_| coded("update_failed", "The update could not be downloaded and verified."))?;
 
     // The agent runs from inside the application: on macOS the bundle is
     // replaced under it, and it would go on serving the old code until the
@@ -432,19 +389,4 @@ async fn install(app: &tauri::AppHandle) -> Result<(), crate::commands::ApiErr> 
     set_stage("restarting");
     app.request_restart();
     Ok(())
-}
-
-/// FURY_UPDATE_INSTALL_NOW with FURY_UPDATE_FEED: install at start, for an end
-/// to end test on a machine nobody is clicking on. Same checks, same signature.
-pub fn maybe_install_on_start(app: &tauri::AppHandle) {
-    if std::env::var("FURY_UPDATE_INSTALL_NOW").is_err() || std::env::var("FURY_UPDATE_FEED").is_err() {
-        return;
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        if let Err(e) = install(&app).await {
-            eprintln!("install on start failed: {} ({:?})", e.message, e.code);
-        }
-    });
 }

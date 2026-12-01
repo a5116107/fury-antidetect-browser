@@ -69,3 +69,7 @@ tracing.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 # Already used by Tauri: share its native GTK loop for the file chooser.
 gtk = "0.18"
+
+[dev-dependencies]
+# Exercise the actual locked updater without a native window or network.
+tauri = { version = "2", features = ["test"] }

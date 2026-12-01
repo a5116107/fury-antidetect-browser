@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const de: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const de: Record<Key, string> = {
   "ai.cannot": "Er kann kein Profil endgültig löschen (der Papierkorb behält es), den Fingerprint eines Profils nicht ändern, keine Cookies exportieren und keine gespeicherten Passwörter lesen. Nur Profile auf diesem Rechner, keine Teamprofile. Jedes Profil öffnet sich in einem sichtbaren Fenster und über seinen eigenen Proxy.",
   "app.updateAvailable": "Fury {version} ist erschienen. Sie haben {current}.",
   "app.updateHow": "Klicken Sie auf Aktualisieren: Fury lädt die neue Version herunter, prüft ihre Signatur, installiert sie und startet neu. Profile, Proxys und Einstellungen bleiben erhalten.",
-  "app.updateDownload": "Installer herunterladen",
   "app.updateInstall": "Aktualisieren",
   "app.updateCloseProfiles": "Schließen Sie zuerst die geöffneten Profile und klicken Sie dann auf Aktualisieren.",
-  "app.updateFailed": "Die Aktualisierung wurde nicht installiert: {message}. Der Installer lässt sich von Hand herunterladen.",
   "app.updateStage.checking": "Update wird geprüft ...",
   "app.updateStage.stopping": "Hintergrunddienst wird beendet ...",
   "app.updateStage.downloading": "Wird heruntergeladen ... {percent} %",
@@ -448,8 +448,6 @@ export const de: Record<Key, string> = {
   "about.upToDate": "Das ist die neueste Version.",
   "about.autoCheck": "Beim Start von Fury nach einer neuen Version suchen",
   "about.available": "Version {version} ist erschienen.",
-  "about.openRelease": "Release-Seite öffnen",
-  "about.noReleases": "Es wurde noch nichts veröffentlicht. Sie verwenden einen aus dem Quellcode erstellten Build.",
   "about.unreachable": "Der Release-Feed war nicht erreichbar.",
   "about.noAutoInstall": "Fury prüft und installiert nie von selbst. Die Anwendung ungefragt zu ersetzen ist genau die Macht, die ein Anti-Detect-Browser nicht über die Konten haben sollte, die er enthält. Updates bleiben deshalb Ihre Entscheidung.",
   "about.licence": "Lizenz",

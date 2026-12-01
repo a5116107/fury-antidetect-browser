@@ -2150,3 +2150,88 @@ partial，PM14签名渠道和跨物理机器恢复等原条件不变。
  告警，未ignore或写成全产品安全通过。下一项原有可执行验收为自定义版本
  更新渠道准备／维护边界；真实供应商、实体手机、拥有者签名及跨物理机观察
  继续开放，历史宿主拒绝的删除目标仍保留。
+
+## 36. PM14 自定义发行更新渠道保护实施契约
+
+承接原PM14签名更新，不创建或上传真实签名身份。检查发现定制版仍硬编码
+官方GitHub列表、latest.json与官方公钥，并在验签相关失败后提供外部安装器
+跳转；这会将“上游真实性”误当作“本地定制版发行授权”。当前原位替换为：
+
+- 唯一渠道源为构建内嵌的Tauri updater配置。地址和公钥均未配置时返回
+  `unconfigured`，不发请求、不停止Agent；只配置一项、非HTTPS、认证URL、
+  不安全TLS选项／降级选项或未启用签名版本绑定均明确拒绝。界面展示本地
+  维护版本状态，自动检查选项在该状态下不可启用；既有开关偏好不暗改。
+- 后续运营以Tauri构建配置覆盖同时绑定自己管理的HTTPS feed和公钥；不
+  继承官方仓库、不接受运行时环境变量替换信任根。复用实际锁定的官方
+  updater检查／语义版本／下载／签名验证，不保留另一套GitHub版本比较器。
+- 使用`requireSignedVersion=true`，发布脚本签名时传`--app-version`；变更
+  feed的version不能复用旧包签名冒充新包。签名失败不打开手工下载入口；
+  未知／不可达不标“最新”。未配置渠道时直接调用安装命令也返回具名错误。
+- 保留显式点击安装、下载验证在停止Agent前、活跃环境／云设备保护、进度、
+  安装失败恢复和本机数据／回滚。移除无实际调用的开机自动安装测试钩子；
+  不新增线上服务、账户、收费能力、更新证书或自动备份。
+- 验收覆盖原配置RED、无渠道／部分配置／危险配置、官方插件对真实签名样本
+  的正常／篡改／错误key／签名版本不符等负控；Windows／Linux源码和原生
+  关于页的状态／键盘／明暗窄窗；安装包实际加载身份／原数据保留。签名
+  样本只用任务临时密钥和不可执行文本，私钥finally回收，不作真实发行身份。
+  拥有者正式端点／签名证书与跨物理机验收继续单列等待。
+
+### 36.1 自定义渠道保护完整本地交付与安装验收
+
+本切片已完成源码、安装身份和原生用户流程，原PM14仍partial，不以本地
+测试签名替代正式发行者／证书或完整线上更新验收。
+
+- 原默认官方endpoint／公钥断言先RED；现构建默认两者均空。检查与安装复用
+  同一内嵌配置和官方updater，不再保留GitHub列表解析、手写版本比较、资产
+  匹配、运行时feed覆盖、自动安装钩子或验签失败下载跳转。旧三处解析／钩子
+  live符号3→0；对应DTO／按钮／所有语言中的失效文案同步删除。
+- 空渠道返回unconfigured且不建网络客户端；只读准备状态可由关于页在关闭
+  自动检查时读取，不暗改已保存偏好。部分配置、不安全TLS、HTTP／认证URL／
+  query／fragment、降级选项和无签名版本绑定均拒绝；HTTP重定向也由官方
+  client的https_only限制。环境状态读取失败停止安装，不当作空闲。
+- `cargo test --locked -p fury-desktop`最终Windows57／Linux56通过、0失败／
+  0忽略。10项更新回归实际加载锁定updater，验证CLI生成的不可执行文本签名；
+  正常签名通过，文件篡改／另一公钥／签名版本错配／无签名版本／无效语义
+  版本／相同或旧版本均保持拒绝。仅保留1318B公开验证材料；两把临时测试
+  私钥finally回收，未创建正式发行身份。
+- TypeScript／Vite、Rust check、JS／Python／shell语法及部署manifest一致性
+  通过。feed脚本要求显式publisher基础URL和key，并以--app-version签名；
+  缺key／缺URL／HTTP负控及HTTPS到制品检查的边界均通过，无网络／输出。
+  没有运行macOS公证或上传发行渠道。复用同一已构建前端DvwErqoc／DdugRU5d。
+- 打包版与已安装Windows两次真实Tauri／Agent流程均PASS：网络四态、系统
+  只读／跟随、凭据保护、429／超时、保存／重开、独立IPC／SQLite读回；关于
+  页明确本地维护状态，检查／自动检查禁用且未误标最新，直接安装命令返回
+  update.channelUnconfigured，真实原Agent进程仍存活。明暗／900与1280
+  CSS视口／Esc焦点恢复和无页面错误通过；主动作对比度4.91:1／hover6.17:1。
+  最初负控因在Playwright evaluate外捕获而丢失Tauri Error DTO的code；保留
+  RED，改为在真实WebView内捕获原DTO，原断言随后通过，未放宽产品边界。
+- Linux实际旧／新／旧／新GTK共用加密数据库／keyring／用户marker读写及
+  回滚通过；新关于页双主题／真实900×560与1280×800、Tab／Esc、端口错误
+  恢复和正常退出通过。最后身份复核发现本次手动构建跳过已文档化的sidecar
+  前置步骤，tauri-build把旧5075d9bb Agent复制回release。该中间包／原生
+  PASS不证明§35安全引擎加载；已重新执行既有node sidecar→desktop构建，
+  原位为该脚本加--locked，构建／配置sidecar／最终安装三方字节一致，再
+  打包／dpkg／完整安装路径原生重开两次及代理回归PASS。最终Agent9a9f6aa4
+  正是§35真实SQLite3.54.1／AOSP验收身份；旧5075不是最终交付。
+- 最终Windows桌面810e94b2／Agentb467e023匹配构建，仅桌面原UNK→NSS三字节
+  标记差异；NSIS exit0。原用户2环境／11表内容摘要／设置／integrity在安装
+  和正常重开后相同。正常安装入口PID102904无调试端口。Linux最终桌面
+  348f3dd7／Agent9a9f6aa4等于release／sidecar及安装文件，Debian安装exit0。
+- 交付沿用dist-win/fury-0.7.3-windows-x64-setup.exe（SHA256前缀9a8ab440）
+  与dist/linux/fury-0.7.3-linux-x64.deb（57b3c670）；既有SHA256SUMS已更新。
+  前一完整已验证SQLx修复版安装器保存在dist-win/rollback-updates，供明确
+  回滚；不以无渠道状态表示已有正式签名发行或Linux Debian自动更新能力。
+
+证据：dist-win/update-channel-{owner-red,tests,windows-desktop-tests,
+ linux-desktop-tests,frontend-build,feed-tests,windows-native,
+ windows-installed-native,linux-package-native,linux-sidecar-build,
+ linux-final-package,linux-final-install,linux-final-installed-native}.log，
+installed-before／identity／normal.json及update-channel[-linux]-主题-尺寸.png。
+私有临时环境／进程按生产者finally回收；所需截图、RED、公开签名样本、安装器
+及兼容缓存保留。历史宿主拒绝清理的assets根仍保留，其中本轮中间Bv6neEVy.js
+2757559B已无当前入口引用；不经另一工具删除或搬移，不把它说成已经回收。
+
+本地可执行交付完成后只保留原验收前提：PM03供应商实际提取／白名单／额度／
+出口和CP4实测；PM12实体手机；PM14拥有者渠道／签名证书／对应平台正式更新、
+真实不同物理机／系统绑定字段／RTO及WSLg输入观察。RSA／curve／GTK等已记录
+路径与上游兼容维护告警继续可见，未强行覆写不兼容ABI、屏蔽审计或宣布消除。

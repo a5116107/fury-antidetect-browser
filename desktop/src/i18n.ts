@@ -1,3 +1,4 @@
+import {updatesEnglish,updatesChinese} from "./locales/updates";
 import {coresEnglish,coresChinese} from "./locales/cores";
 import {deviceHostEnglish,deviceHostChinese} from "./locales/device-host";
 import {devicesEnglish,devicesChinese} from "./locales/devices";
@@ -70,6 +71,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 };
 
 const en = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -216,10 +218,8 @@ const en = {
   "ai.cannot": "It cannot erase a profile for good (the Trash keeps it), change a profile's fingerprint, export cookies or read saved passwords. Only profiles on this machine, not team profiles. Every profile opens in a visible window, through its own proxy.",
   "app.updateAvailable": "Fury {version} is out. You have {current}.",
   "app.updateHow": "Press Update: Fury downloads the new version, checks its signature, installs it and restarts. Profiles, proxies and settings stay.",
-  "app.updateDownload": "Download the installer",
   "app.updateInstall": "Update",
   "app.updateCloseProfiles": "Close the open profiles first, then press Update.",
-  "app.updateFailed": "The update did not install: {message}. The installer can be downloaded by hand.",
   "app.updateStage.checking": "Checking the update...",
   "app.updateStage.stopping": "Stopping the background service...",
   "app.updateStage.downloading": "Downloading... {percent}%",
@@ -509,8 +509,6 @@ const en = {
   "about.upToDate": "This is the newest release.",
   "about.autoCheck": "Check for a new version when Fury starts",
   "about.available": "Version {version} is out.",
-  "about.openRelease": "Open the release page",
-  "about.noReleases": "Nothing has been published yet — you are running a build from source.",
   "about.unreachable": "Could not reach the release feed.",
   "about.noAutoInstall": "Fury checks, and never installs by itself. Replacing the application without being asked is exactly the power an anti-detect browser should not have over the accounts it holds, so updates stay a decision you make.",
   "about.licence": "Licence",
@@ -1666,10 +1664,9 @@ const ru: Record<Key, string> = {
   "ai.cannot": "Удалить профиль насовсем (корзина его хранит), менять отпечаток профиля, выгружать куки и читать сохранённые пароли он не может. Доступны только профили этой машины, командные пока нет. Каждый профиль открывается в видимом окне, через свой прокси.",
   "app.updateAvailable": "Вышла Fury {version}. У вас {current}.",
   "app.updateHow": "Нажмите «Обновить»: Fury скачает новую версию, проверит подпись, установит её и перезапустится. Профили, прокси и настройки сохранятся.",
-  "app.updateDownload": "Скачать установщик",
   "app.updateInstall": "Обновить",
   "app.updateCloseProfiles": "Сначала закройте открытые профили, потом нажмите «Обновить».",
-  "app.updateFailed": "Обновление не установилось: {message}. Установщик можно скачать вручную.",
+  "app.updateFailed": "Обновление не установилось: {message}. Текущая версия сохранена.",
   "app.updateStage.checking": "Проверяю обновление...",
   "app.updateStage.stopping": "Останавливаю фоновую службу...",
   "app.updateStage.downloading": "Скачиваю... {percent}%",
@@ -1954,8 +1951,12 @@ const ru: Record<Key, string> = {
   "about.upToDate": "Это последняя версия.",
   "about.autoCheck": "Проверять новую версию при запуске Fury",
   "about.available": "Вышла версия {version}.",
-  "about.openRelease": "Открыть страницу релиза",
-  "about.noReleases": "Релизов пока нет — у вас сборка из исходников.",
+  "about.localBuild": "Локальная сборка. Подписанный канал обновлений не настроен; релизы upstream не заменят ваши изменения. Используйте установщик от сопровождающего.",
+  "about.channelReady": "Подписанный канал настроен. Проверка обновлений ещё не выполнялась.",
+  "update.channelUnconfigured": "Для этой локальной сборки канал обновлений не настроен.",
+  "update.channelInvalid": "Проверьте настройки издателя канала обновлений. Обратитесь к сопровождающему.",
+  "update.notAvailable": "В этом канале нет более нового подписанного выпуска.",
+  "update.stateUnavailable": "Состояние окружений не подтверждено. Текущая версия сохранена; перезапустите Fury и проверьте окружения перед обновлением.",
   "about.unreachable": "Не удалось получить список релизов.",
   "about.noAutoInstall": "Fury проверяет обновления, но никогда не ставит их сам. Возможность незаметно подменить приложение — ровно то, чего у антидетект-браузера быть не должно: он держит ваши аккаунты. Обновление остаётся вашим решением.",
   "about.licence": "Лицензия",
@@ -2973,6 +2974,7 @@ const ru: Record<Key, string> = {
 
 /** Simplified Chinese. A full record for the same reason as `ru`. */
 const zh: Record<Key, string> = {
+  ...updatesChinese,
   "pool.deviceRecovery":"设备“{device}”的运行已中断，请到云设备页面恢复设备，再释放代理占用。",
   ...devicesChinese,
   ...backupChinese,
@@ -3134,10 +3136,8 @@ const zh: Record<Key, string> = {
   "ai.cannot": "它不能彻底删除环境（回收站会保留）、不能修改环境指纹、不能导出 Cookie 或读取已保存的密码。仅限本机环境，不含团队环境。每个环境都在可见窗口中打开，并使用其自身的代理。",
   "app.updateAvailable": "Fury {version} 已发布。当前版本为 {current}。",
   "app.updateHow": "点击“更新”：Fury 会下载新版本、校验签名、安装并重启。环境、代理和设置均会保留。",
-  "app.updateDownload": "下载安装包",
   "app.updateInstall": "更新",
   "app.updateCloseProfiles": "请先关闭已打开的环境，再点击“更新”。",
-  "app.updateFailed": "更新未能安装：{message}。可手动下载安装包。",
   "app.updateStage.checking": "正在检查更新...",
   "app.updateStage.stopping": "正在停止后台服务...",
   "app.updateStage.downloading": "正在下载... {percent}%",
@@ -3421,8 +3421,6 @@ const zh: Record<Key, string> = {
   "about.upToDate": "已是最新版本。",
   "about.autoCheck": "Fury 启动时检查新版本",
   "about.available": "已发布 {version} 版本。",
-  "about.openRelease": "打开发布页面",
-  "about.noReleases": "尚未发布任何版本——你运行的是从源码构建的版本。",
   "about.unreachable": "无法连接到发布源。",
   "about.noAutoInstall": "Fury 只检查更新，从不自行安装。未经询问就替换应用程序，恰恰是防关联浏览器不应对其保管的账号拥有的权力，因此是否更新始终由你决定。",
   "about.licence": "许可证",

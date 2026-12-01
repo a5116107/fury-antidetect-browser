@@ -1,28 +1,28 @@
 # Project state
 
 <!-- resume:start -->
-Goal14=11verified/3partial;main/oneworktree/localcommitonly;SQLite§35verified.
-SQLx0.9.1/libsqlite3.39.1/Tokio1.53.3/rustix1.1.6; Win/LinuxcheckPASS.
-SQLite3.46.0RED→3.54.1GREEN; WinAgent468/2ignored+shared143/desktop52;
-LinuxAgent476/2ignored+shared143/desktop51; realNOSUPERUSERPG68PASS.
-Actualold0.8server→new→old→new8tablehashes/migration/session/readwritePASS.
-InstalledWin nativeSSO/Keycloak/claims/rotation/exactembeddedkit and complete
-OSvault/Cookie/manualbackup/restore/cancel/restart/cleanupPASS. NSISold/new/
-old/new0; original2profiles/11tables/settings/integrity unchanged.
-FinalWin14959c04/b467e023; normalPID59752/no debugport; identityJSONsaved.
-FinalLinuxa899086f/9a9f6aa4=release; package/dpkgPASS. SameDB/keyringnative
-old/new/old/newPASS. TwoAOSP/net/DNS/Unicode/pool/task/restart/crash/cleanupPASS.
-FinalinstalledLinuxnativePASS after verifierstaleATSPInode/text-interfacefix;
-all realcontrols +two themes/two widths/restart/cleanup verified, REDretained.
-7negative/regressioncasesPASS;23verifier tests: Linux20/3skip,Win12/11skip.
-26staticSQLprojections/VAULTregistry,2typedbuilders,17rawfixturebatches audited;
-requestdatabound;OwnedFd contract inplace;workerformatdebtremoved.
-NamedRust1.100 officialhashPASS/defaultLinux1.92unchanged;19cratecache reused.
-DeployUTF8 exactWin/Linuxhash507cbfd3/stale-negativePASS. Audit2vulns+6unmaint/
-10unsound retained, noignore/green. Evidence PRODUCT_MATURITY§35.1/sqlite-*.
-Next PM14 custombuildchannelreadiness: inspect officialfeed replacement risk;
-then readyknownmaintenance. PM03supplier/PM12phone/PM14signer+physicalRTOwait.
-No supplierAPI/upstreampush/externalDBmigration/auto backup/olddelete retries.
+Goal14=11verified/3partial;main/oneworktree/localcommitonly;SQLitecommitd48be29.
+PM14§35.1 SQLite/SQLx verified;§36.1 ownedchannelguard verified/installed.
+SQLx0.9.1/SQLite3.54.1/Tokio1.53.3/rustix1.1.6;old3.46floorREDretained.
+WinAgent468/Linux476(+2ignored each),shared143;finalDesktopWin57/Linux56;
+realNOSUPERUSERPG68; actualold/new/old/newDB/session/key preservationPASS.
+§35 installedOSvault/Cookie/manualbackup/restore/SSO/Keycloak/AOSP evidence reused.
+§36 originalimplicitownerRED→10config/actualCLI-signaturecasesPASS. Unconfigured
+makes no request/install; no unsigned fallback/runtime override/startup hook.
+FinalWin810e94b2/b467e023 installed; original2profiles/11tablecontents/settings/
+integrity same; normalPID102904/no debugport; UI DvwErqoc/DdugRU5d.
+FinalLinux348f3dd7/9a9f6aa4=release/configuredsidecar/install; documented
+node sidecar(--locked)→desktop fixed skipped-prebuild stale5075 overwrite.
+Finalpackage57b3c670/dpkg0/installedGTK+proxy+reopen2+cleanupPASS;WinNSIS9a8ab440.
+Both native About/theming/sizes/keyboard/rejection/Agent-survivalPASS;REDretained.
+New signing/build/native scratch0; public1318Bfixture retained,privatekeysgone.
+Rollback-updates retains prior verifiedNSIS/deb; no upstream push/real supplier/
+externalDBmigration/auto backup. Audit2vulns+GTK warnings retained,notignored.
+Localdelivery verified; Git identity remains authoritative; next external observations:
+PM03supplier+CP4/realteam;PM12physicalphone;PM14owned signer/channel/platform
+update+physicalrestore/RTO+manualWSLginput(3prior automation paths failed).
+Historicalhost-rejected cleanup retained, incl new unreferencedBv6neEVy2757559B;
+no alternate delete/move. Preserve original14criteria;do not claim globaldone.
 <!-- resume:end -->
 
 ## Acceptance
@@ -64,7 +64,7 @@ No supplierAPI/upstreampush/externalDBmigration/auto backup/olddelete retries.
   and private-X11 native flows verified(§28), project restore fixed(§27).
   Startup contention8-way cold/32-way native +11tablehashes verified(§29).
   Compatible13package patches(§34) and SQLite/SQLx upgrade(§35) verified/installed;
-  RSA/curve/GTK warnings retained; next custom-build update-channel readiness.
+  Custom-build channel protection verified/installed(§36); RSA/curve/GTK warnings retained.
   WSLg input, signed feed/cert, physical-machine/OS-bound fields and RTO open.
   User chose manual backups only; no automatic schedule.
 
@@ -79,14 +79,18 @@ No supplierAPI/upstreampush/externalDBmigration/auto backup/olddelete retries.
   Android handset and exercise installed APK TLS/pair/revoke/offline/device
   start/stop/tasks. Emulator evidence never closes handheld acceptance.
 - PM14 channel/signing: owner operator; provide owned release endpoint and
-  signing/certificate identity. Physical restore/RTO: owner with a second
-  actual machine/OS-bound data and accepted measurement dataset/window.
+  signing/certificate identity and actual target-platform signed-update check.
+  Physical restore/RTO: owner with a second actual machine/OS-bound data and
+  accepted measurement dataset/window. WSLg input: operator to observe real
+  keyboard/passphrase in owned interactive WSLg; prior AT-SPI/X11/host-key
+  attempts failed, private X11 passes but does not replace this observation.
 - External team service migration/deployment is separate from local delivery:
   existing password/key data retained; migration0023 tested only disposablePG.
 - Historical host-rejected TEMP/fixtures and assets stay retained, not retried
   via another tool or moved. Exact inventories/reasons are in existing
   [DECISIONS.md](DECISIONS.md), including23 transfer roots/3887860B, workflow
   root/11316901B, p2ptude5/8013883B,11 unit roots/1712128B, transfer155648B,
-  old duplicate deb66235394B and unreferenced frontend assets. Owner host/
+  old duplicate deb66235394B and unreferenced frontend assets, including new
+  Bv6neEVy.js2757559B. Owner host/
   operator releases the original native delete request. Caches, user data and
   required rollback packages remain protected. New OIDC scratch is0.

@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const ar: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const ar: Record<Key, string> = {
   "ai.cannot": "لا يستطيع محو ملف شخصي نهائيًا (تحتفظ به سلة المهملات)، ولا تغيير البصمة الرقمية للملف الشخصي، ولا تصدير ملفات تعريف الارتباط، ولا قراءة كلمات المرور المحفوظة. يعمل فقط مع الملفات الشخصية على هذا الجهاز، لا ملفات الفريق. يُفتح كل ملف شخصي في نافذة مرئية، عبر البروكسي الخاص به.",
   "app.updateAvailable": "صدر Fury {version}. لديك {current}.",
   "app.updateHow": "اضغط تحديث: ينزّل Fury الإصدار الجديد ويتحقق من توقيعه ويثبّته ثم يعيد التشغيل. تبقى الملفات الشخصية والبروكسيات والإعدادات.",
-  "app.updateDownload": "تنزيل المثبّت",
   "app.updateInstall": "تحديث",
   "app.updateCloseProfiles": "أغلق الملفات الشخصية المفتوحة أولًا ثم اضغط تحديث.",
-  "app.updateFailed": "لم يتم تثبيت التحديث: {message}. يمكنك تنزيل المثبّت يدويًا.",
   "app.updateStage.checking": "جارٍ التحقق من التحديث...",
   "app.updateStage.stopping": "جارٍ إيقاف الخدمة الخلفية...",
   "app.updateStage.downloading": "جارٍ التنزيل... {percent}%",
@@ -448,8 +448,6 @@ export const ar: Record<Key, string> = {
   "about.upToDate": "هذا أحدث إصدار.",
   "about.autoCheck": "التحقق من وجود إصدار جديد عند بدء Fury",
   "about.available": "صدر الإصدار {version}.",
-  "about.openRelease": "فتح صفحة الإصدار",
-  "about.noReleases": "لم يُنشر شيء بعد، وأنت تشغّل إصدارًا مبنيًا من المصدر.",
   "about.unreachable": "تعذّر الوصول إلى موجز الإصدارات.",
   "about.noAutoInstall": "يتحقق Fury ولا يثبّت شيئًا بنفسه. استبدال التطبيق دون طلب هو بالضبط السلطة التي لا ينبغي أن تكون لمتصفح مكافحة الكشف على الحسابات التي يحتفظ بها، لذا تبقى التحديثات قرارًا تتخذه أنت.",
   "about.licence": "الترخيص",

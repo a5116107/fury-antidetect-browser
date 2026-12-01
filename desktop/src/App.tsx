@@ -141,13 +141,10 @@ export function App() {
       await api.installUpdate();
     } catch (e: any) {
       const code = e instanceof ApiError ? e.code : null;
-      if (code === "no_signed_update") {
-        // A release without a signed build: the link, as before 0.3.0.
-        void api.openUrl(update.download ?? update.url ?? "");
-      } else if (code === "profiles_open") {
+      if (code === "profiles_open") {
         setInstallError(t("app.updateCloseProfiles"));
       } else {
-        setInstallError(t("app.updateFailed", { message: e?.message ?? String(e) }));
+        setInstallError(t("app.updateFailed", { message: say(e) }));
       }
       setInstalling(null);
     } finally {
@@ -1175,8 +1172,8 @@ export function App() {
             owner ran 0.2.10 for a week of releases and asked why the
             application never said (08.10.2026). Checked at start and every
             six hours; dismissed per version. From 0.3.0 the button installs a
-            signed build and restarts; a release without one falls back to the
-            download link. See src-tauri/update.rs. */}
+            signed build and restarts. Only this build's explicit publisher
+            channel is used; verification failures have no download fallback. */}
         {update && update.status === "available" && update.latest !== dismissedUpdate && (
           <div className="notice" role="status">
             <div style={{ flex: 1 }}>
@@ -1191,15 +1188,11 @@ export function App() {
                   : installError ?? t("app.updateHow")}
               </div>
             </div>
-            {update.url && (
-              <button className="ghost" onClick={() => void api.openUrl(update.url!)}>
-                {t("app.updateNotes")}
-              </button>
-            )}
-            {installError && (update.download ?? update.url) && (
-              <button className="ghost" onClick={() => void api.openUrl(update.download ?? update.url!)}>
-                {t("app.updateDownload")}
-              </button>
+            {update.notes && (
+              <details className="updateReleaseNotes">
+                <summary>{t("app.updateNotes")}</summary>
+                <p>{update.notes}</p>
+              </details>
             )}
             <button className="primary" disabled={!!installing} onClick={() => void installUpdate()}>
               {t("app.updateInstall")}

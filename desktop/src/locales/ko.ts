@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const ko: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const ko: Record<Key, string> = {
   "ai.cannot": "프로필을 영구 삭제하거나(휴지통에 보관됨), 프로필의 fingerprint를 변경하거나, 쿠키를 내보내거나, 저장된 비밀번호를 읽을 수 없습니다. 이 컴퓨터의 프로필만 가능하며 팀 프로필은 해당되지 않습니다. 모든 프로필은 각자의 프록시를 거쳐 보이는 창으로 열립니다.",
   "app.updateAvailable": "Fury {version}이(가) 출시되었습니다. 현재 버전은 {current}입니다.",
   "app.updateHow": "업데이트를 누르면 Fury가 새 버전을 내려받고 서명을 확인한 뒤 설치하고 다시 시작합니다. 프로필, 프록시, 설정은 그대로 유지됩니다.",
-  "app.updateDownload": "설치 프로그램 다운로드",
   "app.updateInstall": "업데이트",
   "app.updateCloseProfiles": "열려 있는 프로필을 먼저 닫은 뒤 업데이트를 누르세요.",
-  "app.updateFailed": "업데이트를 설치하지 못했습니다: {message}. 설치 프로그램을 직접 내려받을 수 있습니다.",
   "app.updateStage.checking": "업데이트 확인 중...",
   "app.updateStage.stopping": "백그라운드 서비스 중지 중...",
   "app.updateStage.downloading": "다운로드 중... {percent}%",
@@ -448,8 +448,6 @@ export const ko: Record<Key, string> = {
   "about.upToDate": "최신 릴리스입니다.",
   "about.autoCheck": "Fury를 시작할 때 새 버전 확인",
   "about.available": "버전 {version}이(가) 출시되었습니다.",
-  "about.openRelease": "릴리스 페이지 열기",
-  "about.noReleases": "아직 게시된 릴리스가 없습니다. 소스에서 빌드한 버전을 실행하고 있습니다.",
   "about.unreachable": "릴리스 피드에 연결할 수 없습니다.",
   "about.noAutoInstall": "Fury는 확인만 하고 스스로 설치하지 않습니다. 요청하지 않은 애플리케이션 교체는 안티디텍트 브라우저가 보관 중인 계정에 대해 가져서는 안 되는 권한이므로, 업데이트는 항상 사용자가 결정합니다.",
   "about.licence": "라이선스",

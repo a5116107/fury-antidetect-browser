@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const uk: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const uk: Record<Key, string> = {
   "ai.cannot": "Він не може стерти профіль назавжди (кошик його зберігає), змінити відбиток профілю, експортувати cookie чи прочитати збережені паролі. Лише профілі на цьому комп'ютері, не командні. Кожен профіль відкривається у видимому вікні, через власне проксі.",
   "app.updateAvailable": "Вийшла Fury {version}. У вас {current}.",
   "app.updateHow": "Натисніть «Оновити»: Fury завантажить нову версію, перевірить її підпис, встановить і перезапуститься. Профілі, проксі та налаштування збережуться.",
-  "app.updateDownload": "Завантажити інсталятор",
   "app.updateInstall": "Оновити",
   "app.updateCloseProfiles": "Спершу закрийте відкриті профілі, потім натисніть «Оновити».",
-  "app.updateFailed": "Оновлення не встановилося: {message}. Інсталятор можна завантажити вручну.",
   "app.updateStage.checking": "Перевірка оновлення...",
   "app.updateStage.stopping": "Зупинка фонової служби...",
   "app.updateStage.downloading": "Завантаження... {percent}%",
@@ -448,8 +448,6 @@ export const uk: Record<Key, string> = {
   "about.upToDate": "Це найновіший реліз.",
   "about.autoCheck": "Перевіряти нову версію під час запуску Fury",
   "about.available": "Вийшла версія {version}.",
-  "about.openRelease": "Відкрити сторінку релізу",
-  "about.noReleases": "Нічого ще не опубліковано: ви запустили збірку з вихідного коду.",
   "about.unreachable": "Не вдалося зв'язатися зі стрічкою релізів.",
   "about.noAutoInstall": "Fury перевіряє наявність оновлень, але ніколи не встановлює їх сама. Замінювати застосунок без запиту — саме та влада над збереженими обліковими записами, якої не повинно бути в антидетект-браузера, тож оновлення залишаються вашим рішенням.",
   "about.licence": "Ліцензія",

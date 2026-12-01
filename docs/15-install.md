@@ -308,6 +308,12 @@ sudo apt install ./dist/linux/fury-0.7.3-linux-x64.deb
 ```
 
 Run the sidecar step with native Linux Node/Cargo before building the desktop.
+It is required even when an adjacent `release/fury-agent` already exists:
+Tauri copies its configured sidecar back into the release directory. Skipping
+this step can silently replace a freshly built Agent with an old cached one
+while both still report the same app version. Compare the built, configured
+sidecar and installed Agent hashes after a security rebuild; a desktop version
+or successful package install alone does not establish the loaded engine.
 It builds the Agent and refreshes Tauri's staged copy. A direct desktop Cargo
 build can copy an older staged Agent over the adjacent binary, even when the
 Agent was built separately; a successful desktop build alone does not verify
@@ -366,11 +372,18 @@ did not set up yourself.
 
 ## Updating
 
-From 0.3.0 the bar that says a new version is out has an **Update** button:
-Fury downloads the new version, checks its signature, installs it and restarts.
-Profiles, proxies and settings stay. Close open profiles first; the button
-says so if they are open. Before 0.3.0, and whenever you prefer to do it by
-hand: download the new `.dmg` and drag the application over the old one. For a new core, run
+This maintained source build has **no implicit upstream update channel**.
+**Settings → About** says it is locally maintained; update checking and
+installation stay inactive until its publisher explicitly configures a feed
+and signing key. This prevents an upstream installer from replacing custom
+features. To update this build manually, use the installer supplied by its
+maintainer, keep a manual data backup and retain the previous working installer.
+
+With a configured channel, the **Update** button downloads the new version,
+checks its signature and signed version, then installs and restarts. Profiles,
+proxies and settings stay. Close open browser environments and cloud devices
+first; the application checks their real state before stopping anything.
+For a new core, run
 `install-core` again with the new archive — it verifies the new one starts
 before it replaces the one you have, so a bad download leaves you with a working
 browser rather than none.
@@ -382,14 +395,42 @@ be no wider than a person downloading the installer themselves:
 
 - **Nothing installs on its own.** The check only shows the bar; the install
   starts when you press the button, never on a schedule.
-- **Only a build signed with the project's key installs.** Every release
+- **Only a build signed with this build's publisher key installs.** Every release
   carries `latest.json` and a minisign signature for each platform's build; the
   application checks it against the public key it was built with, before it
   stops anything. A changed file, a different key or a release without a
-  signature is refused, and the button falls back to the download link. The
-  private key lives on the release machine and nowhere else.
+  signature leaves the current version in place. A failed verification never
+  opens an unverified installer link. The signature must also bind the exact
+  announced version, so a modified manifest cannot relabel an older signed file.
+  The private key stays on the publisher's signing machine.
 - **Open profiles are never interrupted.** The button refuses while any is
   open; the background service is stopped only after the download has been
   verified.
-- The download comes from GitHub over this machine's own connection, like the
+- The download comes from the explicitly configured HTTPS channel over this machine's own connection, like the
   check, not through a profile's proxy.
+
+### Publisher configuration
+
+Supply a Tauri build configuration override, not a runtime environment override:
+
+```json
+{
+  "plugins": {
+    "updater": {
+      "pubkey": "PUBLISHER_PUBLIC_KEY",
+      "endpoints": ["https://HOST/latest.json"],
+      "requireSignedVersion": true
+    }
+  }
+}
+```
+
+Pass that file with `npm run app:build -- --config PATH_TO_CONFIG`. Both the
+HTTPS address and public key must be explicit. Insecure TLS, credential-bearing
+endpoint URLs and downgrade settings are rejected; a partial configuration is
+an error, not a direct or upstream fallback. Runtime `FURY_UPDATE_FEED` and
+startup install hooks are removed. The publisher's release command requires
+explicit `FURY_RELEASE_BASE_URL` and `FURY_UPDATER_KEY`, and signs with
+`tauri signer sign --app-version VERSION`. Never distribute the private key.
+The repository's plain-text signature fixture is only public test material;
+it does not establish a real signing identity, certificate or published channel.

@@ -1706,3 +1706,50 @@ New scratch is reclaimed; required evidence/rollback/cache retained; historical
 host-rejected targets untouched. Audit remains exit1 with2vulnerabilities and
 GTK/glib maintenance warnings. PM14 channel readiness remains executable before
 supplier/physical-phone/owner-signing/cross-machine acceptance can be closed.
+
+
+## 2026-12-01 — Bind custom updates to an explicit publisher and keep native identity
+
+Default official feed/key authenticated upstream releases, not permission to
+replace this custom build. The default now has no update channel; no network
+client or Agent shutdown is created in that state. About explains local
+maintenance, disables unbound controls and preserves the operator's preference.
+The same embedded publisher config drives check/install; insecure transport,
+credential/query/fragment endpoints, downgrades and missing signed-version
+binding fail closed. Tauri's locked updater owns semantic versioning and crypto;
+the old GitHub parser, hand-written comparator, asset matcher, runtime override,
+startup install hook and unverified installer fallback are removed in place.
+Release signing requires explicit publisher URL/key plus --app-version. No real
+key, certificate, endpoint or external publishing authority was created.
+
+Actual locked CLI signatures over non-executable text verify under the pinned
+updater; tampering, wrong key, missing/mismatched signed version and bad/old
+semver fail. Public fixture1318B is source; both temporary private keys are gone.
+Windows57/Linux56 desktop regressions pass. Full native Windows installed and
+Linux package/installed About, themes/sizes, keyboard, actual Agent survival,
+same encrypted data/keyring and normal shutdown pass. A native verifier must
+catch rejected Tauri DTOs inside the WebView: after the Playwright boundary it
+becomes a Node Error and loses code. Original RED retained; assertion unchanged.
+
+Post-build identity caught the manual Linux command skipping the documented
+sidecar prebuild. tauri-build copied configured old5075d9bb over the new adjacent
+Agent. Source tests/desktop version/native PASS were insufficient to prove the
+SQLite engine loaded. Rerun the existing node sidecar→desktop path, with --locked
+added to sidecar build/metadata, then compare source-sidecar/build/install bytes.
+Final Linux348f3dd7/9a9f6aa4, not the intermediate5075 Agent. Same current
+SQLx0.9/SQLite3.54.1 Agent identity and installed native flows pass again.
+
+Windows installer0 leaves original2profiles/11table hashes/settings/integrity
+unchanged; installed810e94b2/b467e023 equals builds except exact UNK→NSS marker;
+normalPID102904 has no debug port. Final NSIS9a8ab440/deb57b3c670 replace only
+the existing delivery paths; prior verified installers remain rollback-updates.
+No upstream push, supplier fetch, external DB migration or automatic backup.
+Physical phone, owned signed channel/platform update, physical restore/RTO and
+WSLg input remain original external observations; qualification does not close
+them. Upstream-dependent RSA/curve/GTK warnings remain visible, not ignored.
+
+New signing/build/native scratch is reclaimed at producer exit. The historical
+host-rejected assets root remains protected; new unreferenced intermediate
+Bv6neEVy.js2757559B is explicitly retained there, not moved or retried through
+another cleaner. Keep rollback/evidence/cache; do not conflate clean Git with
+all historical disk cleanup or label the global14-task goal complete.

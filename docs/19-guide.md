@@ -298,12 +298,18 @@ encrypted on your machines; the server, ours or yours, cannot read it.
 
 ## 5. Updating
 
-When a new version is out, a bar at the top says so with an **Update** button:
-Fury downloads it, checks its signature, installs it and restarts. Profiles,
-proxies and settings stay. Close open profiles first; the button reminds you.
+This maintained build does not use upstream releases to replace its custom
+features. **Settings → About** shows **Locally maintained build** until its
+publisher configures a signed update channel; that state is not a claim of
+being up to date. Use the maintainer's installer for manual updates and retain
+your previous installer and a manual data backup.
 
-The button arrived in 0.3.0. From an older version, install the new one by hand
-once from the [releases page](https://github.com/furyteamtop/fury-antidetect-browser/releases/latest).
+When a configured publisher channel has a newer version, a bar offers **Update**:
+Fury downloads it, checks its signature, installs it and restarts. Profiles,
+proxies and settings stay. Close open browser environments and cloud devices
+first. Failed signature or signed-version verification keeps the current
+application; it never opens an unverified installer link. Publisher setup is
+documented in [the installation guide](15-install.md#publisher-configuration).
 
 Sometimes the browser itself updates; Fury then shows **Update the browser**, a
 separate download that leaves profiles alone.

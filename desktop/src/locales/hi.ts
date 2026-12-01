@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const hi: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const hi: Record<Key, string> = {
   "ai.cannot": "वह किसी प्रोफ़ाइल को हमेशा के लिए नहीं मिटा सकता (ट्रैश उसे रखता है), प्रोफ़ाइल का fingerprint नहीं बदल सकता, कुकी एक्सपोर्ट नहीं कर सकता और सेव किए गए पासवर्ड नहीं पढ़ सकता। सिर्फ़ इस मशीन के प्रोफ़ाइल, टीम के प्रोफ़ाइल नहीं। हर प्रोफ़ाइल दिखने वाली विंडो में, अपनी प्रॉक्सी के ज़रिए खुलता है।",
   "app.updateAvailable": "Fury {version} आ गया है। आपके पास {current} है।",
   "app.updateHow": "अपडेट दबाएँ: Fury नया वर्शन डाउनलोड करता है, उसका सिग्नेचर जाँचता है, इंस्टॉल करता है और रीस्टार्ट हो जाता है। प्रोफ़ाइल, प्रॉक्सी और सेटिंग जैसी हैं वैसी ही रहती हैं।",
-  "app.updateDownload": "इंस्टॉलर डाउनलोड करें",
   "app.updateInstall": "अपडेट करें",
   "app.updateCloseProfiles": "पहले खुले प्रोफ़ाइल बंद करें, फिर अपडेट दबाएँ।",
-  "app.updateFailed": "अपडेट इंस्टॉल नहीं हुआ: {message}। इंस्टॉलर हाथ से डाउनलोड किया जा सकता है।",
   "app.updateStage.checking": "अपडेट जाँचा जा रहा है...",
   "app.updateStage.stopping": "बैकग्राउंड सेवा रोकी जा रही है...",
   "app.updateStage.downloading": "डाउनलोड हो रहा है... {percent}%",
@@ -448,8 +448,6 @@ export const hi: Record<Key, string> = {
   "about.upToDate": "यह नवीनतम रिलीज़ है।",
   "about.autoCheck": "Fury शुरू होने पर नया वर्शन जाँचें",
   "about.available": "वर्शन {version} आ गया है।",
-  "about.openRelease": "रिलीज़ पेज खोलें",
-  "about.noReleases": "अभी तक कुछ प्रकाशित नहीं हुआ है। आप सोर्स से बना बिल्ड चला रहे हैं।",
   "about.unreachable": "रिलीज़ फ़ीड तक नहीं पहुँचा जा सका।",
   "about.noAutoInstall": "Fury जाँचता है, पर कभी खुद इंस्टॉल नहीं करता। बिना पूछे एप्लिकेशन बदल देना ठीक वही ताकत है जो anti-detect ब्राउज़र के पास अपने रखे खातों पर नहीं होनी चाहिए, इसलिए अपडेट आपका अपना फ़ैसला रहता है।",
   "about.licence": "लाइसेंस",

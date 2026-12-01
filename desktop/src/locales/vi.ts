@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const vi: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const vi: Record<Key, string> = {
   "ai.cannot": "Nó không thể xóa hẳn hồ sơ (Thùng rác vẫn giữ lại), đổi fingerprint của hồ sơ, xuất cookie hay đọc mật khẩu đã lưu. Chỉ áp dụng cho hồ sơ trên máy này, không phải hồ sơ của nhóm. Mỗi hồ sơ mở trong một cửa sổ hiển thị, qua proxy riêng của nó.",
   "app.updateAvailable": "Fury {version} đã ra mắt. Bạn đang dùng {current}.",
   "app.updateHow": "Bấm Cập nhật: Fury sẽ tải phiên bản mới, kiểm tra chữ ký, cài đặt và khởi động lại. Hồ sơ, proxy và cài đặt được giữ nguyên.",
-  "app.updateDownload": "Tải bộ cài",
   "app.updateInstall": "Cập nhật",
   "app.updateCloseProfiles": "Hãy đóng các hồ sơ đang mở trước, rồi bấm Cập nhật.",
-  "app.updateFailed": "Không cài được bản cập nhật: {message}. Bạn có thể tải bộ cài về và cài thủ công.",
   "app.updateStage.checking": "Đang kiểm tra bản cập nhật...",
   "app.updateStage.stopping": "Đang dừng dịch vụ nền...",
   "app.updateStage.downloading": "Đang tải... {percent}%",
@@ -448,8 +448,6 @@ export const vi: Record<Key, string> = {
   "about.upToDate": "Đây là bản phát hành mới nhất.",
   "about.autoCheck": "Kiểm tra phiên bản mới khi Fury khởi động",
   "about.available": "Đã có phiên bản {version}.",
-  "about.openRelease": "Mở trang phát hành",
-  "about.noReleases": "Chưa có bản nào được phát hành — bạn đang chạy một bản dựng từ mã nguồn.",
   "about.unreachable": "Không kết nối được tới nguồn phát hành.",
   "about.noAutoInstall": "Fury chỉ kiểm tra, không bao giờ tự cài. Thay ứng dụng mà không hỏi chính là quyền mà một trình duyệt anti-detect không nên có đối với các tài khoản nó giữ, nên việc cập nhật luôn là quyết định của bạn.",
   "about.licence": "Giấy phép",

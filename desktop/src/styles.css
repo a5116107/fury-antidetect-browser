@@ -3312,3 +3312,5 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
   .deviceTouch img { max-height:43vh; }
   .deviceFormGrid { grid-template-columns:minmax(0,1fr); }
 }
+.updateReleaseNotes { max-width: 28rem; }
+.updateReleaseNotes p { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow-y: auto; }

@@ -156,6 +156,37 @@ try {
   await page.locator('.networkNotice').waitFor();
   assert.equal(await following.isChecked(), false, 'Explicit manual mode restores the operator-selected entry');
   await page.locator('.networkAuth summary').click();
+  const invoke = (command, args = {}) => page.evaluate(([name, data]) => window.__TAURI_INTERNALS__.invoke(name, data), [command, args]);
+  const autoPreference = await page.evaluate(() => localStorage.getItem('fury.update.auto'));
+  for (const network of [false, true]) {
+    assert.deepEqual(await invoke('check_update', { network }), { current: '0.7.3', latest: null, notes: null, status: 'unconfigured' });
+  }
+  // Preserve the actual Tauri error DTO inside the WebView; a rejection that
+  // crosses Playwright's evaluate boundary becomes a Node Error without code.
+  const refusedInstall = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('install_update').then(() => null, error => error));
+  assert.equal(refusedInstall?.code, 'update.channelUnconfigured', 'A direct native call cannot install from an implicit publisher');
+  for (const theme of ['浅色', '深色']) {
+    await page.getByRole('tab', { name: '常规', exact: true }).click();
+    await page.getByRole('button', { name: theme, exact: true }).click();
+    await page.getByRole('tab', { name: '关于', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: '当前为本地维护版本' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '检查更新', exact: true }).isDisabled(), true);
+    const automatic = page.getByRole('checkbox', { name: 'Fury 启动时检查新版本', exact: true });
+    assert.equal(await automatic.isDisabled(), true);
+    assert.equal(await automatic.isChecked(), false);
+    assert.equal(await page.getByText('已是最新版本。', { exact: true }).count(), 0, 'No feed evidence is not an up-to-date verdict');
+    for (const [width, height] of [[900, 560], [1280, 800]]) {
+      await page.setViewportSize({ width, height });
+      await page.getByRole('status').filter({ hasText: '当前为本地维护版本' }).scrollIntoViewIfNeeded();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await page.screenshot({ path: resolve(`dist-win/update-channel-${theme === '深色' ? 'dark' : 'light'}-${width}.png`) });
+    }
+  }
+  assert.equal(await page.evaluate(() => localStorage.getItem('fury.update.auto')), autoPreference, 'Readiness does not overwrite the operator preference');
+  await page.getByRole('button', { name: '完成', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('button', { name: '设置', exact: true }).evaluate(e => document.activeElement === e), true);
+  console.log('UPDATE_CHANNEL_NATIVE: PASS (real native check/install guards; no implicit publisher; explicit local-build state, disabled unbound controls, preference preserved; themes/CSS widths/keyboard; no unsigned fallback)');
   assert.deepEqual(errors, []);
   console.log('FRONT_NETWORK_NATIVE: PASS (real Tauri/agent, read-only system discovery, validation, 429 vs verified, timeout/busy, stale-result reset, follow save/reopen, credentials cleared, manual recovery, keyboard, dark/light, errors=0)');
   console.log('NATIVE_VIEWPORT='+JSON.stringify(metrics.viewport));

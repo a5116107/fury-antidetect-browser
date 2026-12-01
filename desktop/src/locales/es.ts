@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const es: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const es: Record<Key, string> = {
   "ai.cannot": "No puede borrar un perfil definitivamente (la papelera lo conserva), cambiar la huella de un perfil, exportar cookies ni leer contraseñas guardadas. Solo perfiles de este equipo, no los del equipo de trabajo. Cada perfil se abre en una ventana visible, a través de su propio proxy.",
   "app.updateAvailable": "Ya está disponible Fury {version}. Tienes la {current}.",
   "app.updateHow": "Pulsa Actualizar: Fury descarga la nueva versión, comprueba su firma, la instala y se reinicia. Los perfiles, proxies y ajustes se conservan.",
-  "app.updateDownload": "Descargar el instalador",
   "app.updateInstall": "Actualizar",
   "app.updateCloseProfiles": "Cierra primero los perfiles abiertos y luego pulsa Actualizar.",
-  "app.updateFailed": "La actualización no se instaló: {message}. Puedes descargar el instalador a mano.",
   "app.updateStage.checking": "Comprobando la actualización...",
   "app.updateStage.stopping": "Deteniendo el servicio en segundo plano...",
   "app.updateStage.downloading": "Descargando... {percent}%",
@@ -448,8 +448,6 @@ export const es: Record<Key, string> = {
   "about.upToDate": "Esta es la versión más reciente.",
   "about.autoCheck": "Buscar una versión nueva al iniciar Fury",
   "about.available": "Ya está disponible la versión {version}.",
-  "about.openRelease": "Abrir la página de la versión",
-  "about.noReleases": "Aún no se ha publicado nada: estás ejecutando una compilación desde el código fuente.",
   "about.unreachable": "No se pudo acceder al canal de versiones.",
   "about.noAutoInstall": "Fury comprueba, pero nunca instala por sí solo. Reemplazar la aplicación sin que se lo pidan es justo el poder que un navegador antidetección no debe tener sobre las cuentas que guarda, así que las actualizaciones siguen siendo una decisión tuya.",
   "about.licence": "Licencia",

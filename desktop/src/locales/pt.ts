@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const pt: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const pt: Record<Key, string> = {
   "ai.cannot": "Ele não pode apagar um perfil de vez (a Lixeira o guarda), alterar a impressão digital de um perfil, exportar cookies nem ler senhas salvas. Só perfis deste computador, não perfis da equipe. Todo perfil abre numa janela visível, pelo próprio proxy.",
   "app.updateAvailable": "O Fury {version} foi lançado. Você tem a {current}.",
   "app.updateHow": "Clique em Atualizar: o Fury baixa a nova versão, verifica a assinatura, instala e reinicia. Perfis, proxies e configurações são mantidos.",
-  "app.updateDownload": "Baixar o instalador",
   "app.updateInstall": "Atualizar",
   "app.updateCloseProfiles": "Feche os perfis abertos primeiro e depois clique em Atualizar.",
-  "app.updateFailed": "A atualização não foi instalada: {message}. O instalador pode ser baixado manualmente.",
   "app.updateStage.checking": "Verificando a atualização...",
   "app.updateStage.stopping": "Parando o serviço em segundo plano...",
   "app.updateStage.downloading": "Baixando... {percent}%",
@@ -448,8 +448,6 @@ export const pt: Record<Key, string> = {
   "about.upToDate": "Esta é a versão mais recente.",
   "about.autoCheck": "Verificar se há uma nova versão ao iniciar o Fury",
   "about.available": "A versão {version} foi lançada.",
-  "about.openRelease": "Abrir a página da versão",
-  "about.noReleases": "Nada foi publicado ainda: você está executando uma versão compilada a partir do código-fonte.",
   "about.unreachable": "Não foi possível acessar o feed de versões.",
   "about.noAutoInstall": "O Fury verifica, mas nunca instala por conta própria. Substituir o aplicativo sem ser solicitado é exatamente o poder que um navegador anti-detect não deve ter sobre as contas que guarda, então as atualizações continuam sendo uma decisão sua.",
   "about.licence": "Licença",

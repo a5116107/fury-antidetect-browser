@@ -101,7 +101,6 @@ fn main() {
                 .build(),
         )
         .setup(move |app| {
-            update::maybe_install_on_start(app.handle());
             let config_dir = match &isolated_config {
                 Some(dir) => dir.clone(),
                 None => app.path().app_config_dir()?,

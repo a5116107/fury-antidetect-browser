@@ -1333,25 +1333,19 @@ export const api = {
 
   /** Ask the release feed whether there is a newer build. Installing is
    *  installUpdate, below. */
-  checkUpdate: (): Promise<{
+  checkUpdate: (network = true): Promise<{
     current: string;
     latest: string | null;
-    url: string | null;
-    download: string | null;
     notes: string | null;
-    status: "current" | "available" | "unpublished" | "unreachable";
-    message: string | null;
+    status: "unconfigured" | "unchecked" | "current" | "available" | "unreachable";
   }> =>
     isDesktop
-      ? cmd("check_update")
+      ? cmd("check_update", { network })
       : Promise.resolve({
           current: "dev",
           latest: null,
-          url: null,
-          download: null,
           notes: null,
-          status: "unreachable" as const,
-          message: "Update checks are desktop-only.",
+          status: "unconfigured" as const,
         }),
 
   /** Move profiles into a project, or out of every project with `null`. */
@@ -1445,7 +1439,7 @@ export const api = {
 
   /** Download, verify against the release key, install and restart (from
    *  0.3.0; src-tauri/update.rs). Rejects with code `profiles_open`,
-   *  `no_signed_update` or `update_failed`; on success the application
+   *  a channel error or `update_failed`; on success the application
    *  restarts and the promise never settles. */
   installUpdate: (): Promise<void> => cmd<void>("install_update"),
   updateProgress: (): Promise<UpdateProgress> => cmd<UpdateProgress>("update_progress"),

@@ -1,3 +1,4 @@
+import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
 import {deviceHostEnglish} from "./device-host";
 import {workflowsEnglish} from "./workflows";
@@ -19,6 +20,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const ja: Record<Key, string> = {
+  ...updatesEnglish,
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
@@ -161,10 +163,8 @@ export const ja: Record<Key, string> = {
   "ai.cannot": "プロファイルの完全削除（ゴミ箱に残ります）、フィンガープリントの変更、Cookie のエクスポート、保存されたパスワードの読み取りはできません。対象はこのマシン上のプロファイルのみで、チームのプロファイルは操作できません。すべてのプロファイルは、それぞれのプロキシを通して、表示されるウィンドウで開きます。",
   "app.updateAvailable": "Fury {version} がリリースされました。現在のバージョンは {current} です。",
   "app.updateHow": "「更新」を押すと、Fury が新しいバージョンをダウンロードし、署名を確認してインストールし、再起動します。プロファイル、プロキシ、設定はそのまま残ります。",
-  "app.updateDownload": "インストーラをダウンロード",
   "app.updateInstall": "更新",
   "app.updateCloseProfiles": "先に開いているプロファイルを閉じてから、「更新」を押してください。",
-  "app.updateFailed": "更新をインストールできませんでした: {message}。インストーラを手動でダウンロードできます。",
   "app.updateStage.checking": "更新を確認しています...",
   "app.updateStage.stopping": "バックグラウンドサービスを停止しています...",
   "app.updateStage.downloading": "ダウンロード中... {percent}%",
@@ -448,8 +448,6 @@ export const ja: Record<Key, string> = {
   "about.upToDate": "最新のリリースです。",
   "about.autoCheck": "Fury の起動時に新しいバージョンを確認する",
   "about.available": "バージョン {version} がリリースされました。",
-  "about.openRelease": "リリースページを開く",
-  "about.noReleases": "まだ何も公開されていません。ソースからビルドしたものを実行しています。",
   "about.unreachable": "リリースフィードに接続できませんでした。",
   "about.noAutoInstall": "Fury は確認だけを行い、自動ではインストールしません。頼まれもしないのにアプリケーションを置き換える権限は、アンチディテクトブラウザが、預かっているアカウントに対して持つべきではないものです。そのため、更新はあくまであなたが決めることにしています。",
   "about.licence": "ライセンス",
