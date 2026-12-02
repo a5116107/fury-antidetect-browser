@@ -1997,3 +1997,9 @@ Final setup `6add718fb01617fc105eafc49912de8b3d9a76dc26a1ea744b06188fb5c66800` r
 4317da7e/setup58d53214 remain in rollback-proxy-team-source. No actual provider
 call, original-environment launch/stop, new data migration or external team
 service update was performed. Owned Fork sync is the final delivery action.
+
+Implementation commit a686520 was pushed to the confirmed owned Fork
+custom/main; git ls-remote confirmed the exact SHA. One existing worktree and
+a clean source checkout were verified; PiBrowse stayed untouched. Final state
+documents retain only the genuine external acceptance conditions and do not
+close PM03/PM12/PM14 or rename the original14 total.

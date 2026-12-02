@@ -1,8 +1,8 @@
 # Project state
 
 <!-- resume:start -->
-PM03.3local-teamacceptanceverified/installed2026-12-02;14=11done/3partial.
-Fury/main;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
+PM03.3teamrepairdelivered/installed2026-12-02;14=11verified/3partial.
+Fury/maina686520source;ownedorigin/custom/mainsynced;oneworktree;PiBrowseuntouched.
 Fixed4concurrentimports=>4duplicatesandqueuedimportteam-switchretargeting.
 Native+installed2-clientGREEN:1save/lost-confirmation/originalciphertext/
 old-server/memberkeyhandoff/grant/revoke/switch(newteam0rows). RealPG8-wayPASS.
@@ -14,7 +14,8 @@ unchanged(4profiles/46proxies). Setup6add718fatcurrentdeliverypath;
 original4317da7e/58d53214retainedinrollback-proxy-team-source.
 Read-onlyfingerprint32newdistinctnonzeroseeds;rename/restartstable;
 UIprefersunusedhost-OSpersonas;finitecataloguemayrepeat.
-Next=committask-owned12pathsandpushconfirmedownedcustom/main;verifyremoteSHA.
+Sourcecommita686520pushed;actualownedremoteSHAequal;tasksourceclean.
+Next=onlyexternalobservationsbelow;noauthorizeddependency-readycodeworkleft.
 Noactualsupplieroruser-recordprobe/OSchange/externalteamdeployment.
 ExternalPM03supplierAPI/quota+CP4,PM12handset,PM14signer/physicalrestore/WSLg
 andhistoricalhost-rejectedcleanupremainopenwithconditionsbelow.
