@@ -981,6 +981,7 @@ async fn whoami(
         "org_id": caller.org_id,
         "role": caller.role,
         "has_org_key": has_org_key,
+        "proxy_import_receipts": 1,
         // So the application can tell a self-hosting owner their server is
         // behind the latest release; the tester who runs his own learned of
         // server updates only when told (14.10.2026). Here and not in
@@ -2098,6 +2099,22 @@ pub struct ProxyRequest {
     wrapped_dek: String,
     #[serde(default)]
     rotate_url_enc: Option<String>,
+    /// Native pinned-source retry identity. First successful creation wins;
+    /// replay never replaces ciphertext, metadata or a deleted record.
+    #[serde(default)]
+    import_request_id: Option<Uuid>,
+}
+
+fn proxy_import_id(org: Uuid, user: Uuid, request: Uuid) -> Uuid {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(b"fury-team-proxy-import-v1\0");
+    for id in [org, user, request] { hash.update(id.as_bytes()); }
+    let digest = hash.finalize();
+    let mut bytes: [u8; 16] = digest[..16].try_into().expect("SHA256 has 16 bytes");
+    bytes[6] = (bytes[6] & 0x0f) | 0x80;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Uuid::from_bytes(bytes)
 }
 
 /// Add a proxy the team can use.
@@ -2161,11 +2178,14 @@ async fn create_proxy(
         }
     }
 
-    let id = Uuid::now_v7();
-    sqlx::query(
+    let id = req.import_request_id.map(|request| proxy_import_id(caller.org_id, caller.user_id, request))
+        .unwrap_or_else(Uuid::now_v7);
+    let mut tx = db.begin().await?;
+    let inserted = sqlx::query(
         "INSERT INTO proxies (id, org_id, project_id, name, kind, host, port, \
                               credentials_enc, wrapped_dek, rotate_url_enc, created_by) \
-         VALUES ($1, $2, $3, $4, $5::proxy_kind, $6, $7, $8, $9, $10, $11)",
+         VALUES ($1, $2, $3, $4, $5::proxy_kind, $6, $7, $8, $9, $10, $11) \
+         ON CONFLICT (id) DO NOTHING",
     )
     .bind(id)
     .bind(caller.org_id)
@@ -2178,11 +2198,41 @@ async fn create_proxy(
     .bind(&wrapped_dek)
     .bind(&rotate_url_enc)
     .bind(caller.user_id)
-    .execute(db.as_mut())
-    .await?;
+    .execute(&mut *tx)
+    .await?.rows_affected();
 
-    audit(db.as_mut(), &caller, "proxy.create", Some(id), json!({ "host": req.host })).await?;
+    if inserted == 0 {
+        let original: Option<(Uuid, Option<Uuid>, String, String, String, i32, bool, Option<Uuid>)> = sqlx::query_as(
+            "SELECT org_id,project_id,name,kind::text,host,port,deleted_at IS NOT NULL,created_by FROM proxies WHERE id=$1")
+            .bind(id).fetch_optional(&mut *tx).await?;
+        let matches = original.is_some_and(|(org, project, name, kind, host, port, deleted, author)|
+            org == caller.org_id && author == Some(caller.user_id) && !deleted
+            && project == req.project_id && name == req.name.trim() && kind == req.kind
+            && host == req.host.trim() && port == req.port);
+        if req.import_request_id.is_none() || !matches {
+            return Err(ApiError::Conflict("This import was already handled with different or deleted proxy data. Refresh the preview before retrying.".into()));
+        }
+        tx.commit().await?;
+        return Ok(Json(json!({ "id": id, "replayed": true })));
+    }
+
+    audit(&mut tx, &caller, "proxy.create", Some(id), json!({ "host": req.host })).await?;
+    tx.commit().await?;
     Ok(Json(json!({ "id": id })))
+}
+
+#[cfg(test)]
+mod proxy_import_identity_tests {
+    use super::*;
+    #[test]
+    fn receipt_identity_is_stable_and_scoped_to_org_and_member() {
+        let org=Uuid::now_v7(); let user=Uuid::now_v7(); let request=Uuid::now_v7();
+        let id=proxy_import_id(org,user,request);
+        assert_eq!(id,proxy_import_id(org,user,request));
+        assert_ne!(id,proxy_import_id(Uuid::now_v7(),user,request));
+        assert_ne!(id,proxy_import_id(org,Uuid::now_v7(),request));
+        assert_ne!(id,proxy_import_id(org,user,Uuid::now_v7()));
+    }
 }
 
 /// One page of the log, as SQL.

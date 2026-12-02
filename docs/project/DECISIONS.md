@@ -1936,3 +1936,64 @@ waiting before cleanup in the existing fixture. One preceding remaining root,
 request rejected by the host. Do not retry via another shell/tool or move it;
 host/operator releases the original cleanup. Later fixture roots reclaim after
 exit. This is a local cleanup wait, not missing country-selector behavior.
+
+
+## 2026-12-02 — PM03.3 pinned team-source import identity and recovery
+
+The interrupted task reproduced four concurrent imports of one pinned supplier
+row creating four team records when real server saves were delayed by 500 ms.
+A UI busy flag alone does not protect the native transfer/save/ack boundary.
+Serialize that boundary in the existing Tauri path and send a stable opaque
+request identity, derived from scope/snapshot/line. The server scopes it again
+to organization and member, uses its existing proxy primary key atomically and
+returns the first record on a permitted replay. No new schema/migration, second
+inventory or parser. Existing ordinary creates remain independent. A replay
+retains the original encrypted credentials; deleted/changed records and revoked
+rights are rejected, with unconfirmed lines kept for review.
+
+A subsequent real native account-switch test found a second cause: capturing
+team identity after waiting on the mutex retargeted a queued row to the newly
+signed-in team. Capture server/session/key before the first await instead.
+Before correction the new team received one record; after correction it receives
+zero while the original team owns both active and queued imports. A stale 401
+only clears the token that made that request. The server advertises receipt
+support; old-server detection preserves the preview without submitting proxies.
+
+The real PostgreSQL/server fixture covers eight-way one-winner replay, original
+ciphertext, metadata conflict, malformed receipt, organization/member isolation,
+permission revocation, deleted guard and ordinary creation. Two independent
+native clients cover encrypted supplier import/check, lost confirmation/retry,
+real member key handoff and editing grant, member secret-access denial, revoke,
+old server and account switching. Source native checks pass. The first native
+attempt used a development URL without IPC; use custom-protocol for a runnable
+fixture. Member list shape and reveal-secrets expectations were corrected to the
+actual existing contract; no application permission was broadened.
+
+Desktop tests: 57 passed, zero failed. Local supplier IPC and frontend queue/group
+regressions pass. Cleanup tests: 23, 11 platform skips; nested member WebView
+profiles are accepted only beneath a Fury-owned TEMP root, retaining exact
+profile/PID/creation-time checks. All newly created fixtures and their tmpfs
+PostgreSQL containers exit and reclaim on both failure and success. Historical
+host-rejected cleanup remains untouched. Required source/installed evidence and
+rollback use the existing dist-win/proxy-team-source-* and
+rollback-proxy-team-source paths. Actual supplier allowlist/quota/final egress,
+physical handset and signed-channel/physical restore/WSLg acceptance stay open.
+
+The user's fingerprint question was checked with an isolated real Agent: 32 new
+environments with automatic seed assignment produced 32 distinct nonzero seeds;
+renaming with an automatic-seed input and restarting the Agent preserved all
+seeds. New-profile UI prefers unused host-OS catalogue entries; the catalogue is
+finite and hardware can repeat. Default language/timezone follow successful exit
+lookup; unknown lookup currently falls back to English/UTC. This observation
+adds no new fingerprint settings or user-data mutation.
+
+Final installed manager `7e1958e862490fdc640bd575fc9549733d03e5bf3df30d8ea5eb022af46f5c07` is byte-identical to the final bundled build;
+Agent remains b467e023. Full extended two-client native acceptance passed from
+the installed path, including zero rows in the newly switched team. Ordinary
+entry opens the environment list, enables the new form, cancels without saving,
+and reopens visibly with no debug switches. All12 user-table digests/integrity
+and system-proxy digest match the pre-update baseline (4 profiles,46 proxies).
+Final setup `6add718fb01617fc105eafc49912de8b3d9a76dc26a1ea744b06188fb5c66800` reuses the established delivery path. Original manager
+4317da7e/setup58d53214 remain in rollback-proxy-team-source. No actual provider
+call, original-environment launch/stop, new data migration or external team
+service update was performed. Owned Fork sync is the final delivery action.

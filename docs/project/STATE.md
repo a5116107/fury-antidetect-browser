@@ -1,25 +1,23 @@
 # Project state
 
 <!-- resume:start -->
-PV6 verified+installed+deliveredtoownedFork. Fury/main→ownedorigin/
-custom/main;oneworktree53a3d78;PiBrowseuntouched;userUI/install/syncauthorized.
-Saved-proxypicker reusesmeasuredexitgroups+Selectoptgroups;countryfilter/counts,
-redacted2line(sessionorID/endpoint/IP/usage),groupsearch/unknown;filtersretain
-currentselection+bindingID/unused/pools/permission/runningsemantics. Noprobes.
-Models/tsc/Vite/release/build/NSIS/source-extractionPASS. Source+installedfocused
-actual1280x800/900x560/darklight/search/unknown/currentoutsidefilter/save/
-reopen/independentIPC/keyboard/overflowPASS,errors0. Broadharness mainjourney+
-desktopPASS but intermittentUIAresize/draft;REDretained,notfullsuitePASS.
-Normaloriginalclosedgracefullywithouteditform;manager4317da7e=bundledbuild;
-Agentunchangedb467e023;all12tablehashes/integrityok across replacementAND
-normalexistingprofilecountryselector/read/cancel. NormalPID308236visible.
-NSIS58d53214 existingdeliverypath;oldmanager/package rollback-proxy-picker.
-Evidenceproxy-picker-*;models/native/install/syntax/secrets/docsPASS;GitHEAD
-+remoteSHA identify deliveredrevision;next external observations below only.
-HostrejectedscopecheckedRemove-ItemTEMProotfury-proxy-import-cntyjbx7 remains;
-noalternativecleanupretry;host/operatorreleasesoriginalnativeoperation.
-Original14=11verified/3partial;PM03supplierCP4/PM12phone/PM14signerphysical/
-WSLg external retained;PV6 complete behavior doesnotclose globalcriteria.
+PM03.3local-teamacceptanceverified/installed2026-12-02;14=11done/3partial.
+Fury/main;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
+Fixed4concurrentimports=>4duplicatesandqueuedimportteam-switchretargeting.
+Native+installed2-clientGREEN:1save/lost-confirmation/originalciphertext/
+old-server/memberkeyhandoff/grant/revoke/switch(newteam0rows). RealPG8-wayPASS.
+Desktop57PASS;serverreceiptunitPASS;localIPC/queue/group/tsc/VitePASS;
+cleanup23PASS(11platformskips);newfixtures/tmpfscontainersreclaimedonexit.
+Installedmanager7e1958e8equalsfinalbuild;Agentunchangedb467e023.
+Normalnew-formopen/cancel/reopenPASS,nodebugswitches;12table+OSdigests
+unchanged(4profiles/46proxies). Setup6add718fatcurrentdeliverypath;
+original4317da7e/58d53214retainedinrollback-proxy-team-source.
+Read-onlyfingerprint32newdistinctnonzeroseeds;rename/restartstable;
+UIprefersunusedhost-OSpersonas;finitecataloguemayrepeat.
+Next=committask-owned12pathsandpushconfirmedownedcustom/main;verifyremoteSHA.
+Noactualsupplieroruser-recordprobe/OSchange/externalteamdeployment.
+ExternalPM03supplierAPI/quota+CP4,PM12handset,PM14signer/physicalrestore/WSLg
+andhistoricalhost-rejectedcleanupremainopenwithconditionsbelow.
 <!-- resume:end -->
 ## Acceptance
 - PV6 verified/installed: grouped saved-proxy country selector, search and
@@ -33,7 +31,7 @@ WSLg external retained;PV6 complete behavior doesnotclose globalcriteria.
 - PM02 verified installed network settings/system fixed proxy/guarded recovery,
   Windows original settings/data preserved. Plan§§8/13.
 - PM03 .1/.2 installed metadata/guarded session change; .3 API extraction local
-  runtime/native/team transport verified; real supplier/multi-member pending.
+  runtime/native/two-member import/retry/isolation verified; real supplier pending.
   .4 local exclusive pool installed(§20); .5 system fixed-follow verified(§21).
 - PM04 verified/installed diagnostics/history/service evidence/permissions,
   native/theme/rollback/data and Windows isolation. §22.

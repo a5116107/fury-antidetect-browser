@@ -275,7 +275,9 @@ def wait_windows_webview_exit(profile, owner_pid):
     """Wait for the exact owned WebView profile, not every desktop WebView."""
     assert os.name == "nt"
     profile=Path(profile).resolve()
-    assert profile.name=="webview" and profile.parent.parent==Path(tempfile.gettempdir()).resolve()
+    temp_root=Path(tempfile.gettempdir()).resolve()
+    assert profile.name=="webview" and profile.is_relative_to(temp_root)
+    assert profile.relative_to(temp_root).parts[0].startswith('fury-'), 'Only task-owned Fury fixture profiles may be reclaimed'
     script=r'''
 param([string]$Profile,[uint32]$Owner)
 $ErrorActionPreference='Stop'

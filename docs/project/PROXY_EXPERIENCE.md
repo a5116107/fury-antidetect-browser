@@ -17,6 +17,25 @@ focus returns to Change session so keyboard navigation and Escape still work.
 Changing the saved identifier never probes or rotates the upstream service.
 Team resources retain their existing permission boundary and no such write entry.
 
+## Team supplier import recovery (PM03.3)
+
+Importing a pinned supplier row is one transfer/save/ack operation. Repeated
+submissions and retries after a lost confirmation resolve to the first saved
+record; the original sealed credentials stay intact. Unconfirmed or denied rows
+remain in the preview. A deleted or changed saved record needs a fresh preview.
+The team, session and encryption key are pinned before entering the import
+queue, so switching teams never sends an already queued import to the new team.
+An older team server shows an update message before any proxy is submitted.
+Member key handoff, project edit rights and secret-reading permissions retain
+their existing boundaries. Verified local native/server evidence and remaining
+real supplier observations are in [PM03.3](PRODUCT_MATURITY.md#pm033-团队供应商导入与失败恢复2026-12-02).
+
+Final source and installed native checks pass, including the account-switch
+regression. Manager `7e1958e8` matches the packaged build; Agent stays
+`b467e023`. Normal new-profile open/cancel and reopen work. All12 user-table
+digests and system-proxy digest remain unchanged (4 profiles,46 proxies).
+Existing delivery setup `6add718f` and original rollback are retained.
+
 ## PV — visual and interaction redesign (2026-11-27, verified local delivery)
 
 User screenshot correction: the current proxy page is visually poor. Redesign

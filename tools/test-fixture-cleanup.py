@@ -164,8 +164,12 @@ class FixtureCleanupTests(unittest.TestCase):
                 self.assertEqual(command[-4:],["-Profile",str(root/"webview"),"-Owner","12345"])
                 self.assertIn("$live.CreationDate -eq $candidate.CreationDate",command[3])
                 self.assertIn("$_.ParentProcessId -eq $Owner",command[3])
+                wait_exit(root/"member"/"webview",12345)
+                self.assertEqual(run.call_args.args[0][-4:],["-Profile",str(root/"member"/"webview"),"-Owner","12345"])
                 with self.assertRaises(AssertionError):wait_exit(root/"other-profile",12345)
-                self.assertEqual(run.call_count,1,"Invalid scope starts no process cleanup")
+                with self.assertRaises(AssertionError):wait_exit(root.parent/"unowned"/"webview",12345)
+                with self.assertRaises(AssertionError):wait_exit(root.parent.parent/"fury-outside"/"webview",12345)
+                self.assertEqual(run.call_count,2,"Invalid scope starts no process cleanup")
         self.assertFalse(root.exists())
 
     def test_delayed_release_repetition_and_failed_body(self):

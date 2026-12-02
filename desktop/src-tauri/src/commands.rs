@@ -60,6 +60,8 @@ pub struct AppState {
     /// wait survives a restart; the code never is.
     pub recovery: Mutex<Option<Recovering>>,
     pub sso: Mutex<Option<crate::oidc::Pending>>,
+    /// Serializes a source transfer/save/ack; ordinary reads stay independent.
+    pub proxy_source_import: tokio::sync::Mutex<()>,
 }
 
 pub struct Recovering {
@@ -219,6 +221,15 @@ impl AppState {
             None
         };
 
+        self.call_to(&base,token.as_deref(),method,path,body).await
+    }
+
+    /// Uses the same transport with a destination/session captured before a
+    /// multi-step import. Signing into another team cannot redirect its writes.
+    async fn call_to<T: serde::de::DeserializeOwned>(
+        &self, base: &str, token: Option<&str>, method: reqwest::Method,
+        path: &str, body: Body,
+    ) -> R<T> {
         let mut req = self.http.request(method, format!("{base}{path}"));
         if let Some(t) = token {
             req = req.bearer_auth(t);
@@ -243,7 +254,7 @@ impl AppState {
             // A dead session is dropped immediately. Keeping it would produce a
             // wall of identical failures on every subsequent poll.
             if status == reqwest::StatusCode::UNAUTHORIZED {
-                self.session.clear();
+                if self.session.token().as_deref()==token { self.session.clear(); }
             }
             // A policy refusal names its reason; the interface has a sentence
             // for it. Everything else stays a status the interface describes.
@@ -2948,13 +2959,20 @@ pub async fn save_proxy(
     proxy: serde_json::Value,
     origin: Option<String>,
 ) -> R<serde_json::Value> {
+    save_proxy_inner(state, proxy, origin, None).await
+}
+
+async fn save_proxy_inner(
+    state: State<'_, AppState>, proxy: serde_json::Value, origin: Option<String>,
+    import: Option<(uuid::Uuid, &TeamImportTarget)>,
+) -> R<serde_json::Value> {
     if local_for(&state, origin.as_deref()) {
         return Ok(crate::agent::call("proxies.upsert", proxy).await?);
     }
 
     let id = proxy.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
 
-    let org_key = state.org_key().ok_or_else(|| {
+    let org_key = import.map(|(_,target)|target.org_key).or_else(||state.org_key()).ok_or_else(|| {
         ApiErr::coded("err.noOrgKeySeal", 
             "This machine does not hold the organisation key yet, so it cannot seal a proxy's \
              credentials. An owner or admin has to hand the key over first.",
@@ -3011,6 +3029,10 @@ pub async fn save_proxy(
 
     if id.is_empty() {
         body["project_id"] = serde_json::Value::Null;
+        if let Some((request,target)) = import {
+            body["import_request_id"] = serde_json::json!(request);
+            return state.call_to(&target.base,Some(&target.token),reqwest::Method::POST,"/v1/proxies",Body::Json(body)).await;
+        }
         state.call(reqwest::Method::POST, "/v1/proxies", Body::Json(body), true).await
     } else {
         state
@@ -3829,17 +3851,26 @@ pub async fn proxy_source(state: State<'_,AppState>, mut params:serde_json::Valu
     }
     let origin=params["origin"].as_str().unwrap_or("local").to_owned();
     if !matches!(origin.as_str(),"local"|"team") {return Err(ApiErr::coded("src.invalid","Invalid proxy destination"));}
+    // Capture before the first await: a queued import still belongs to the
+    // team that submitted it if sign-in changes while another import finishes.
+    let target=if action=="import" && origin=="team" {Some(TeamImportTarget::capture(&state)?)} else {None};
     crate::agent::ensure_running().await?;
     params["include_existing"]=serde_json::json!(local_for(&state,Some(&origin)));
-    if action=="import" && origin=="team" {
+    if let Some(target)=target {
+        let _import = state.proxy_source_import.lock().await;
+        let me: serde_json::Value = state.call_to(&target.base,Some(&target.token),reqwest::Method::GET,"/v1/me",Body::None).await?;
+        if me["proxy_import_receipts"].as_u64() != Some(1) {
+            return Err(ApiErr::coded("src.teamUpgrade", "Update the team server before importing supplier previews; the preview is kept."));
+        }
+        let receipt=SourceImportReceipt::read(&params,target)?;
         params["action"]=serde_json::json!("transfer");
         let text:String=crate::agent::call("proxies.source",params.clone()).await?;
-        let result=import_proxies(state,text,
+        let result=import_proxies_inner(state.clone(),text,
             params["name_prefix"].as_str().unwrap_or("").into(),Some(origin),
             params["protocol"].as_str().map(str::to_owned),
             params.get("selected").filter(|v|!v.is_null()).cloned().map(serde_json::from_value).transpose().map_err(|e:serde_json::Error|ApiErr::local(e.to_string()))?,
             params.get("kinds").filter(|v|!v.is_null()).cloned().map(serde_json::from_value).transpose().map_err(|e:serde_json::Error|ApiErr::local(e.to_string()))?,
-            params["checker_url"].as_str().map(str::to_owned)).await?;
+            params["checker_url"].as_str().map(str::to_owned),Some(receipt)).await?;
         params["action"]=serde_json::json!("ack");
         params["handled"]=serde_json::json!(result["saved"].as_array().into_iter().flatten().chain(result["skipped"].as_array().into_iter().flatten())
             .filter_map(|r|r["line"].as_u64()).collect::<Vec<_>>());
@@ -3876,6 +3907,42 @@ pub async fn import_proxies(
     protocol: Option<String>, selected: Option<Vec<usize>>,
     kinds: Option<std::collections::HashMap<usize,String>>, checker_url: Option<String>,
 ) -> R<serde_json::Value> {
+    import_proxies_inner(state,text,name_prefix,origin,protocol,selected,kinds,checker_url,None).await
+}
+
+struct TeamImportTarget { base: String, token: String, org_key: [u8;32] }
+impl TeamImportTarget {
+    fn capture(state: &AppState) -> R<Self> {
+        Ok(Self { base:state.server_url()?, token:state.session.token().ok_or_else(unauthenticated)?,
+            org_key:state.org_key().ok_or_else(||ApiErr::coded("err.noOrgKeySeal","Unlock the team key before importing proxies"))? })
+    }
+}
+struct SourceImportReceipt { scope: String, source: uuid::Uuid, target: TeamImportTarget }
+impl SourceImportReceipt {
+    fn read(params: &serde_json::Value, target: TeamImportTarget) -> R<Self> {
+        let scope=params["scope"].as_str().filter(|s|!s.is_empty()&&s.len()<=512&&!s.chars().any(char::is_control))
+            .ok_or_else(||ApiErr::coded("src.invalid","Invalid source scope"))?.to_owned();
+        let source=params["source_id"].as_str().and_then(|s|uuid::Uuid::parse_str(s).ok())
+            .ok_or_else(||ApiErr::coded("src.invalid","Invalid source preview"))?;
+        Ok(Self {scope,source,target})
+    }
+    fn row(&self, line: usize) -> uuid::Uuid {
+        use sha2::{Digest,Sha256};
+        let mut hash=Sha256::new(); hash.update(b"fury-source-row-v1\0");
+        hash.update(self.scope.as_bytes()); hash.update([0]); hash.update(self.source.as_bytes());
+        hash.update((line as u64).to_be_bytes());
+        let digest=hash.finalize();let mut bytes:[u8;16]=digest[..16].try_into().expect("SHA256 has 16 bytes");
+        bytes[6]=(bytes[6]&0x0f)|0x80;bytes[8]=(bytes[8]&0x3f)|0x80;
+        uuid::Uuid::from_bytes(bytes)
+    }
+}
+
+async fn import_proxies_inner(
+    state: State<'_, AppState>, text: String, name_prefix: String, origin: Option<String>,
+    protocol: Option<String>, selected: Option<Vec<usize>>,
+    kinds: Option<std::collections::HashMap<usize,String>>, checker_url: Option<String>,
+    receipt: Option<SourceImportReceipt>,
+) -> R<serde_json::Value> {
     let protocol=protocol.unwrap_or_else(||"auto".into());
     let rows=fury_shared::proxy_list::parse_import(&text,&protocol).map_err(|e|ApiErr::local(e.to_string()))?;
     if name_prefix.len()>80 || name_prefix.chars().any(char::is_control) {return Err(ApiErr::local("Use a name prefix of at most 80 bytes without control characters"));}
@@ -3906,7 +3973,8 @@ pub async fn import_proxies(
         if !seen.insert(p.identity()) {skipped.push(serde_json::json!({"line":line,"code":"duplicate"}));continue;}
         let name=if name_prefix.trim().is_empty(){format!("{}:{}",p.host,p.port)}else{format!("{} {}:{}",name_prefix.trim(),p.host,p.port)};
         let body=serde_json::json!({"id":"","name":name,"kind":p.scheme,"host":p.host,"port":p.port,"username":p.username,"password":p.password,"rotate_url":p.rotate_url,"checker_url":checker_url});
-        match save_proxy(state.clone(),body,Some("team".into())).await {
+        match save_proxy_inner(state.clone(),body,Some("team".into()),receipt.as_ref().map(|r|(r.row(line),&r.target))).await {
+            Ok(v) if v["replayed"].as_bool()==Some(true)=>skipped.push(serde_json::json!({"id":v.get("id"),"line":line,"code":"duplicate"})),
             Ok(v)=>saved.push(serde_json::json!({"id":v.get("id"),"line":line,"host":p.host,"port":p.port,"kind":p.scheme,"shape":format!("{:?}",p.shape)})),
             Err(_)=>rejected.push(serde_json::json!({"line":line,"code":"saveFailed","error":"Saving this proxy failed; verify team permissions"})),
         }

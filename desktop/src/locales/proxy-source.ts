@@ -56,6 +56,7 @@ export const proxySourceEnglish = {
   "src.cancelled": "Extraction stopped. The previous valid preview and saved proxies are kept.",
   "src.timeout": "Extraction reached the 8-second limit. Check the front connection before manually retrying.",
   "src.failed": "The supplier operation was not completed. Saved proxies and the previous valid preview are kept.",
+  "src.teamUpgrade": "Update the team server before importing supplier previews. This preview is kept; no proxies were submitted.",
 } as const;
 
 export const proxySourceChinese = {
@@ -115,4 +116,5 @@ export const proxySourceChinese = {
   "src.cancelled": "提取已停止，上次有效预览和已保存代理保持不变。",
   "src.timeout": "提取达到 8 秒时限，请检查前置连接后手动重试。",
   "src.failed": "供应商操作未完成，已保存代理与上次有效预览保持不变。",
+  "src.teamUpgrade": "请先更新团队服务器再导入提取结果。当前预览已保留，本次未提交代理。",
 } as const;

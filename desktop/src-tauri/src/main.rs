@@ -140,6 +140,7 @@ fn main() {
                 org_key: Default::default(),
                 recovery: Default::default(),
                 sso: Default::default(),
+                proxy_source_import: Default::default(),
             });
             Ok(())
         })

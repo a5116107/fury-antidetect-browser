@@ -16,6 +16,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 sys.stdout.reconfigure(encoding='utf-8',errors='replace')
 sys.stderr.reconfigure(encoding='utf-8',errors='replace')
@@ -66,6 +67,7 @@ def native_client(args, home, front, helpers, extra_env=None):
             except subprocess.TimeoutExpired:app.terminate();app.wait(timeout=5)
         agent.stop()
         if log:log.close()
+        if app and os.name=='nt':helpers['wait_windows_webview_exit'](home/'webview',app.pid)
         if completed:assert (home/'desktop'/'.window-state.json').exists(),'Window-state output stays in explicit home'
 
 def native_health(args, root, base):
@@ -79,24 +81,61 @@ def native_health(args, root, base):
             origin=stack.enter_context(helpers['serve'](helpers['Server'](('127.0.0.1',0),health['Origin'])))
             exit=stack.enter_context(helpers['serve'](helpers['proxy']('exit-user','exit-pass',health['Routes'](origin.server_address))))
             exit_name=f'exit.invalid:{exit.server_address[1]}'
-            supplier=stack.enter_context(helpers['serve'](sources['supplier']([f'http://exit-user:exit-pass@{exit_name}'])))
+            lines=[f'http://exit-user:exit-pass@{exit_name}']
+            if args.proxy_source:lines.append(f'http://other-user:other-pass@{exit_name}')
+            supplier=stack.enter_context(helpers['serve'](sources['supplier'](lines)))
             front=stack.enter_context(helpers['serve'](helpers['proxy']('front-user','front-pass',{
                 exit_name:exit.server_address,'global.rrp.bestgo.work:8089':supplier.server_address})))
             owner,agent=stack.enter_context(native_client(args,root/'native',front,helpers))
             clients=[agent];extra=[]
-            if args.handoff:
+            if args.handoff or args.proxy_source:
                 member,member_agent=stack.enter_context(native_client(args,root/'member',front,helpers))
                 extra=[member];clients.append(member_agent)
             mode='--team-handoff' if args.handoff else '--team-tasks' if args.tasks else '--team'
-            subprocess.run(['node',str(Path(__file__).with_name('verify-health.mjs')),owner,mode,base,*extra],check=True,timeout=300 if args.handoff else 130)
-            assert supplier.calls==['text'],'Exactly one explicitly requested extraction'
+            command=['node',str(Path(__file__).with_name('verify-proxy-team.mjs')),owner,base,*extra] if args.proxy_source else ['node',str(Path(__file__).with_name('verify-health.mjs')),owner,mode,base,*extra]
+            subprocess.run(command,check=True,timeout=300 if args.handoff else 130)
+            assert supplier.calls==(['text','text','text'] if args.proxy_source else ['text']),'Only explicitly requested extractions'
             assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'}
             assert 'check.invalid:80' in exit.targets,'Browser health uses the same pinned exit'
             for client in clients:
                 assert not client.call('proxies.list'),'Team credentials never write a local inventory'
     finally:
         assert helpers['desktop_config_digest']()==before,'Native fixture changed real desktop configuration'
-    print('HEALTH_TEAM_TRANSPORT: PASS (native sealing/import, binding/lock/launch, two-hop browser health and encrypted bundle; isolated vaults/configs and original desktop preferences preserved)')
+    if args.proxy_source:
+        print('PROXY_TEAM_TRANSPORT: PASS (two native clients, real sealing/import/check/retry/rights; isolated vaults/configs and original desktop preferences preserved)')
+    else:
+        print('HEALTH_TEAM_TRANSPORT: PASS (native sealing/import, binding/lock/launch, two-hop browser health and encrypted bundle; isolated vaults/configs and original desktop preferences preserved)')
+
+def verify_proxy_receipts(api, owner, stranger, member, project):
+    token=owner['token']
+    body=dict(name='Receipt proxy',kind='http',host='HOST',port=8080,
+        credentials_enc='01'*60,wrapped_dek='02'*60,import_request_id=str(uuid.uuid4()))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        results=list(pool.map(lambda _:api('POST','/v1/proxies',token,body),range(8)))
+    ids={row['id'] for row in results}
+    assert len(ids)==1 and sum(row.get('replayed',False) for row in results)==7
+    proxy=ids.pop()
+    credentials=api('GET',f'/v1/proxies/{proxy}/credentials',token)
+    retry=api('POST','/v1/proxies',token,{**body,'credentials_enc':'03'*60,'wrapped_dek':'04'*60})
+    assert retry==dict(id=proxy,replayed=True)
+    assert api('GET',f'/v1/proxies/{proxy}/credentials',token)==credentials,'Retry must retain the original sealed data'
+    api('POST','/v1/proxies',token,{**body,'host':'changed.invalid'},409)
+    api('POST','/v1/proxies',token,{**body,'import_request_id':'malformed'},422)
+    # A valid receipt never grants rights, crosses tenants or resurrects a row.
+    api('POST','/v1/proxies',member['token'],body,403)
+    other=api('POST','/v1/proxies',stranger['token'],body)
+    assert other['id']!=proxy
+    api('POST','/v1/projects/'+project+'/grants',token,dict(user_id=member['user_id'],permissions=['view','edit_proxy'],expires_at=None))
+    member_proxy=api('POST','/v1/proxies',member['token'],body)
+    assert member_proxy['id'] not in (proxy,other['id'])
+    api('POST','/v1/projects/'+project+'/grants',token,dict(user_id=member['user_id'],permissions=['view'],expires_at=None))
+    api('POST','/v1/proxies',member['token'],body,403)
+    api('DELETE',f'/v1/proxies/{proxy}',token)
+    api('POST','/v1/proxies',token,body,409)
+    legacy={k:v for k,v in body.items() if k!='import_request_id'}
+    assert api('POST','/v1/proxies',token,legacy)['id']!=api('POST','/v1/proxies',token,legacy)['id']
+    print('PROXY_TEAM_RECEIPTS: PASS (8-way one-winner/replay, original ciphertext retained, payload conflict, malformed ID, tenant/member isolation, revoked rights, deleted guard and ordinary creates)')
+
 
 def run(args):
     helper=runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
@@ -209,6 +248,7 @@ def run(args):
                 print('PROFILE_METADATA_TEAM: PASS (actual PostgreSQL/server: owner+member allow, unauthenticated/foreign/no-grant/read-only deny, conflict/replay, identity-field reject, limits, concurrent one-winner, undo, deleted guard, identity preserved)')
                 print('HEALTH_TEAM_ACCESS: PASS (fresh owner/member rights, cross-org/no-grant/unauthenticated deny, export permission revocation, deleted guard)')
                 print('TEAM_LEGACY_BOUNDARIES: PASS (project/profile lists, rename/delete, credential and proxy isolation paired with owner controls; real bundle/lock controls run with --desktop)')
+                verify_proxy_receipts(api,owner,stranger,member,project)
                 if args.desktop:native_health(args,home,base)
         except Exception:
             if (home/'server.log').exists():
@@ -228,8 +268,8 @@ def run(args):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--server',type=Path,required=True)
     p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path)
-    modes=p.add_mutually_exclusive_group();modes.add_argument('--tasks',action='store_true');modes.add_argument('--handoff',action='store_true')
+    modes=p.add_mutually_exclusive_group();modes.add_argument('--tasks',action='store_true');modes.add_argument('--handoff',action='store_true');modes.add_argument('--proxy-source',action='store_true')
     args=p.parse_args()
     if args.desktop and not (args.agent and args.core):p.error('--desktop requires --agent and --core')
-    if (args.tasks or args.handoff) and not args.desktop:p.error('--tasks/--handoff requires --desktop')
+    if (args.tasks or args.handoff or args.proxy_source) and not args.desktop:p.error('Native modes require --desktop')
     run(args)
