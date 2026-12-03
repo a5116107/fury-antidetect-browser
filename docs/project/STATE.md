@@ -2,7 +2,7 @@
 
 <!-- resume:start -->
 PV7localrepairverified/installed2026-12-03;14=11verified/3partial,notallDone.
-Fury/main;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
+Fury/maindabf3b7source;ownedorigin/custom/mainsynced;oneworktree;PiBrowseuntouched.
 Fixauthawareautoimport+truthfultimeout/EOF+localizedrowfailures/compactsummary/
 recheck/queued/cancel/focus/restoredselection/partiallineremap;noautotypeedit.
 Agent468PASS/2ignored;desktop57PASS;IPC/source/models/tscPASS;cleanup23/11skips.
@@ -16,7 +16,8 @@ Noactualsave/rebind/rotation/providerextract/OSchangeorbrowserstop.
 ActualtwosampleprobesviaoriginalfrontstillTIMEOUT;notwrongprotocolor
 providerrecoveryproof. Usercanrecheckwithnewclassification;oldhistoryretained.
 Newtaskfixtures/Docker/supersededJSreclaimed;evidence/caches/rollbackretained.
-Next=committask-owned17paths,pushownedcustom/main,verifyremoteSHA/status.
+Sourcecommitdabf3b7pushed;actualownedremoteSHAequal;sourcecheckoutclean.
+Next=actualgateway/otherexternalobservationsbelow;noindependentcodeworkleft.
 ExternalPM03actualprovider/CP4,PM12handset,PM14signer/restore/WSLg+historical
 host-rejectedcleanupremainwithownersbelow;PV7localrepairnotgatewayhealth.
 <!-- resume:end -->
