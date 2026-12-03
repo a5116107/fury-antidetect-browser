@@ -14,7 +14,7 @@ import { ProxySource } from "./ProxySource";
 import { useAsk } from "./Ask";
 import { Icon, IconButton } from "./Icon";
 
-type Check = { pending?: boolean; result?: ProxyImportCheck };
+type Check = { pending?: boolean; queued?: boolean; result?: ProxyImportCheck };
 /** Mixed formats always use the shared native parser. Drafts never use web storage. */
 export function ProxyPaste({ scope, origin, initialMode="paste", onClose, onSaved }: { scope: string; origin: "local" | "team"; initialMode?:"paste"|"api"; onClose: () => void; onSaved: (result: ProxyImportResult) => void }) {
   const { t, say } = useI18n();
@@ -106,6 +106,14 @@ export function ProxyPaste({ scope, origin, initialMode="paste", onClose, onSave
     if (ready) modal.current?.querySelector<HTMLElement>(mode==="api"?"#source-provider":"#pp-text")?.focus();
   }, [ready,mode]);
   useEffect(() => {
+    // Replacing Stop with the normal actions removes the focused button.
+    // Keep keyboard navigation and Escape inside this dialog after the queue drains.
+    if (ready && document.activeElement===document.body) {
+      const control=modal.current?.querySelector<HTMLElement>(".proxyImportControls button:not(:disabled)");
+      (control??modal.current)?.focus();
+    }
+  }, [ready,progress,stopping]);
+  useEffect(() => {
     if (!ready || mode!=="paste" || discarded.current) return;
     const timer = setTimeout(() => { void persist().catch(() => {}); }, 350);
     return () => clearTimeout(timer);
@@ -140,10 +148,15 @@ export function ProxyPaste({ scope, origin, initialMode="paste", onClose, onSave
   }, [ready, text, protocol, origin,mode,source,sourceRefresh,scope]);
   const valid = rows.filter(r => r.status === "valid");
   const chosen = valid.filter(r => selected.has(r.line));
-  const failed = valid.filter(r => { const c = checks.get(r.line); return c?.result && !c.result.ok; });
+  const importFailures = new Map(imported?.rejected.map(row => [row.line,row]) ?? []);
+  const failed = valid.filter(r => { const c = checks.get(r.line); return c?.result && !c.result.ok || importFailures.has(r.line); });
   const toggle = (line: number) => setSelected(s => { const next = new Set(s); next.has(line) ? next.delete(line) : next.add(line); return next; });
-  const why = (r: { code?: string; error?: string }) => r.code && `pp.why.${r.code}` in dict ? t(`pp.why.${r.code}` as never) : r.error;
-  const editText = (value: string) => { setText(value); setImported(null); setNotice(null); };
+  const why = (r: { code?: string; error?: string }) => {
+    if (r.code && `pp.why.${r.code}` in dict) return t(`pp.why.${r.code}` as never);
+    if (r.code && `pxc.${r.code}` in dict) return t(`pxc.${r.code}` as never);
+    return t("pp.why.saveFailed");
+  };
+  const editText = (value: string) => { restoreSelection.current=undefined;setText(value); setImported(null); setNotice(null); };
   const changeChecker = (value: string) => {
     setChecker(value); setCustom(""); setChecks(new Map()); setNotice(t("ux.checkerChanged"));
   };
@@ -151,7 +164,8 @@ export function ProxyPaste({ scope, origin, initialMode="paste", onClose, onSave
     if (busy || !list.length) return;
     const apiSource=source;
     const abort = new AbortController(); controller.current = abort;
-    setStopping(false); setProgress({ done: 0, total: list.length }); setError(null);
+    setStopping(false); setProgress({ done: 0, total: list.length }); setError(null); setImported(null);
+    setChecks(previous=>{const next=new Map(previous);for(const row of list)next.set(row.line,{queued:true});return next;});
     const sourceLines = text.split(/\r?\n/);
     let done = 0;
     try {
@@ -167,7 +181,7 @@ export function ProxyPaste({ scope, origin, initialMode="paste", onClose, onSave
       }, (n, total) => { done = n; if (alive.current) setProgress({ done, total }); }, abort.signal);
     } catch (e) { if (alive.current) setError(say(e)); }
     finally {
-      if (alive.current) { setProgress(null); setStopping(false); setNotice(t(abort.signal.aborted ? "ux.batchCancelled" : "ux.batchComplete", { done, total: list.length })); }
+      if (alive.current) { setProgress(null); setStopping(false); setChecks(previous=>new Map([...previous].map(([line,check])=>[line,check.queued?{}:check])));setNotice(t(abort.signal.aborted ? "ux.batchCancelled" : "ux.batchComplete", { done, total: list.length })); }
       controller.current = null;
     }
   };
@@ -178,7 +192,7 @@ export function ProxyPaste({ scope, origin, initialMode="paste", onClose, onSave
   };
 
   return <>{dialog}<div className="scrim" onMouseDown={e => e.target === e.currentTarget && void close()}>
-    <div ref={modal} className="modal proxyImport" role="dialog" aria-modal="true" aria-labelledby="bi-title">
+    <div ref={modal} className="modal proxyImport" role="dialog" aria-modal="true" aria-labelledby="bi-title" tabIndex={-1}>
       <div className="modalHead"><div><h2 id="bi-title">{t(mode==="api"?"src.title":"bi.title")}</h2><p className="proxyImportSubtitle">{t(mode==="api"?"src.subtitle":"pv.importHint")}</p></div><div className="spacer" /><IconButton icon="close" label={t(mode==="api"?"src.keep":"ux.draftKeep")} onClick={() => void close()} disabled={busy} /></div>
       <div className="proxyImportBody">
         <div className="proxyImportInput">
@@ -208,7 +222,7 @@ export function ProxyPaste({ scope, origin, initialMode="paste", onClose, onSave
         </div></>}<div className="proxyImportSettings">
           <h4>{t("pv.importOptions")}</h4>
           <label htmlFor="bi-protocol">{t("bi.protocol")}</label>
-          <select id="bi-protocol" value={protocol} disabled={busy || (mode==="paste"&&!ready)} onChange={e => setProtocol(e.target.value as ImportProtocol)}><option value="auto">{t("bi.auto")}</option><option value="socks5">SOCKS5</option><option value="http">HTTP</option><option value="https">HTTPS</option></select>
+          <select id="bi-protocol" value={protocol} disabled={busy || (mode==="paste"&&!ready)} onChange={e => {setImported(null);setProtocol(e.target.value as ImportProtocol);}}><option value="auto">{t("bi.auto")}</option><option value="socks5">SOCKS5</option><option value="http">HTTP</option><option value="https">HTTPS</option></select>
           {protocol!=="auto"&&<p className="hint">{t("bi.fixedHint",{kind:protocol.toUpperCase()})}</p>}
           <div className="proxyImportPrefix"><label htmlFor="pp-prefix">{t("pv.prefix")}</label><input id="pp-prefix" value={prefix} maxLength={80} disabled={busy || (mode==="paste"&&!ready)} onChange={e => setPrefix(e.target.value)} placeholder={t("pv.prefixExample")} /></div>
           <ProxyChecker id="bi-checker" value={checker === "custom" ? custom : checker} disabled={busy || (mode==="paste"&&!ready)} onChange={changeChecker} />
@@ -221,7 +235,7 @@ export function ProxyPaste({ scope, origin, initialMode="paste", onClose, onSave
           {progress ? <><span role="status">{t("px.checkingN", progress)}</span><progress value={progress.done} max={progress.total} aria-label={t("px.checking")} /><button disabled={stopping} onClick={() => { controller.current?.abort(); setStopping(true); }}>{t(stopping ? "bi.stopping" : "bi.stop")}</button></> : <>
             <button disabled={busy || parsing || sourceDirty || !chosen.length} onClick={() => void startChecks(chosen)}>{t("bi.checkSelected", { n: chosen.length })}</button>
             {chosen.length !== valid.length && <button className="ghost" disabled={busy || parsing || sourceDirty || !valid.length} onClick={() => void startChecks(valid)}>{t("bi.checkAll")}</button>}
-            {failed.length > 0 && <button disabled={busy || parsing || sourceDirty} onClick={() => void startChecks(failed)}>{t("ux.retryFailed", { n: failed.length })}</button>}
+            {failed.length > 0 && <button disabled={busy || parsing || sourceDirty} onClick={() => void startChecks(failed)}>{t("bi.recheckFailed", { n: failed.length })}</button>}
           </>}
         </div>
         {notice && <p className="hint" role="status">{notice}</p>}
@@ -233,15 +247,16 @@ export function ProxyPaste({ scope, origin, initialMode="paste", onClose, onSave
         {!progress && checks.size > 0 && <p className="muted small" role="status">{t("bi.checkSummary", { ok: [...checks.values()].filter(c => c.result?.ok).length, limited: [...checks.values()].filter(c => c.result?.proxy_ok && !c.result.ok).length, bad: [...checks.values()].filter(c => c.result && !c.result.ok && !c.result.proxy_ok).length })}</p>}
         {rows.length ? <div className="proxyImportPreview"><table className="grid">
           <thead><tr><th><input type="checkbox" aria-label={t("bi.selectAll")} disabled={busy || !valid.length} checked={chosen.length > 0 && chosen.length === valid.length} ref={e => { if (e) e.indeterminate = chosen.length > 0 && chosen.length < valid.length; }} onChange={e => setSelected(new Set(e.target.checked ? valid.map(r => r.line) : []))} /></th><th>{t("pp.line")}</th><th>{t("pv.identity")}</th><th>{t("ux.resultHeading")}</th></tr></thead>
-          <tbody>{rows.map(r => { const check = checks.get(r.line); return <tr key={r.line}>
+          <tbody>{rows.map(r => { const check = checks.get(r.line); const rejected=importFailures.get(r.line); return <tr key={r.line} data-import-line={r.line}>
             <td><input type="checkbox" aria-label={t("bi.select", { n: r.line })} disabled={busy || r.status !== "valid"} checked={selected.has(r.line)} onChange={() => toggle(r.line)} /></td><td>{r.line}</td>
             <td><div className="mono" title={r.shape ? t(`pp.shape.${r.shape}` as never) : undefined}>{r.host ? `${r.host}:${r.port}` : "—"}</div>{r.host && <div className="proxyIdentityMeta"><span className="proxyProtocol">{check?.result?.kind ?? (r.kind === "auto" ? t("pv.auto") : r.kind ?? "—")}</span>{r.has_auth && <span className="proxyAuth" title={t("bi.authFound")} aria-label={t("bi.authFound")}><Icon name="lock" size={11} /></span>}{r.has_rotation && <span className="muted small">{t("bi.rotation")}</span>}</div>}<ProxySession info={r.session} compact /></td>
             <td><div className="muted small">{r.existing ? t("ux.existing") : r.status === "duplicate" ? t("bi.duplicate") : r.status === "header" ? t("bi.header") : r.status === "valid" ? t("bi.valid") : r.code === "joinedRecords" ? t("ps.joinedRecords") : why(r)}</div>
-              {r.status === "valid" && <ProxyResult result={check?.result} pending={check?.pending} />}</td>
+              {rejected && <p className="warn small" role="alert">{t("bi.importFailed")} · {why(rejected)}</p>}
+              {r.status === "valid" && (check?.queued?<p className="muted small" role="status">{t("bi.queued")}</p>:<ProxyResult result={check?.result} pending={check?.pending} />)}</td>
           </tr>; })}</tbody>
         </table></div> : <div className="proxyImportEmpty"><Icon name="globe" size={30} /><p>{t(parsing?"bi.parsing":mode==="api"?"src.emptyPreview":"bi.empty")}</p></div>}
         <p className="proxyImportHint">{t("ux.saveIndependent")}</p>
-        {imported && <p role="status">{t("bi.summary", { saved: imported.saved.length, skipped: imported.skipped.length, bad: imported.rejected.length })}{imported.rejected.map(r => <span className="warn small" key={r.line}> · {r.line}: {why(r)}</span>)}</p>}
+        {imported && <p role="status">{t("bi.summary", { saved: imported.saved.length, skipped: imported.skipped.length, bad: imported.rejected.length })}{imported.rejected.length>0 && <span className="muted small"> · {t("bi.failuresInRows")}</span>}</p>}
         {error && <p className="error" role="alert">{error}</p>}
       </div></div>
       <div className="modalFoot">
@@ -256,10 +271,11 @@ export function ProxyPaste({ scope, origin, initialMode="paste", onClose, onSave
             const result = mode==="api"
               ?await api.proxySource<ProxyImportResult>({action:"import",scope,provider:source!.provider,source_id:source!.source_id,origin,protocol,name_prefix:prefix.trim(),selected:chosen.map(r=>r.line),kinds,checker_url:checkerUrl})
               :await api.importProxies(text, prefix.trim(), origin, { protocol, selected: chosen.map(r => r.line), kinds, checkerUrl });
-            setImported(result);
-            if(mode==="api"){setSourceRefresh(n=>n+1);onSaved(result);return;}
+            if(mode==="api"){setImported(result);setSourceRefresh(n=>n+1);onSaved(result);return;}
             const handled = new Set([...result.saved, ...result.skipped].map(r => r.line));
             const remaining = remainingDraft(current, handled);
+            const lineNumbers=new Map(current.text.split(/\r?\n/).map((_,i)=>i+1).filter(line=>!handled.has(line)).map((line,i)=>[line,i+1]));
+            setImported({...result,rejected:result.rejected.map(row=>({...row,line:lineNumbers.get(row.line)??row.line}))});
             restoreSelection.current = remaining.selected;
             setText(remaining.text); setSelected(new Set(remaining.selected)); snapshot.current = remaining;
             await persist(remaining); onSaved(result);

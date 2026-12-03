@@ -79,10 +79,10 @@ def native_health(args, root, base):
     try:
         with contextlib.ExitStack() as stack:
             origin=stack.enter_context(helpers['serve'](helpers['Server'](('127.0.0.1',0),health['Origin'])))
-            exit=stack.enter_context(helpers['serve'](helpers['proxy']('exit-user','exit-pass',health['Routes'](origin.server_address))))
+            exit=stack.enter_context(helpers['serve'](helpers['proxy']('exit-user','exit-pass',health['Routes'](origin.server_address),hide_unauthenticated=args.proxy_source)))
             exit_name=f'exit.invalid:{exit.server_address[1]}'
             lines=[f'http://exit-user:exit-pass@{exit_name}']
-            if args.proxy_source:lines.append(f'http://other-user:other-pass@{exit_name}')
+            if args.proxy_source:lines=[f'{exit_name}:exit-user:exit-pass',f'{exit_name}:other-user:other-pass']
             supplier=stack.enter_context(helpers['serve'](sources['supplier'](lines)))
             front=stack.enter_context(helpers['serve'](helpers['proxy']('front-user','front-pass',{
                 exit_name:exit.server_address,'global.rrp.bestgo.work:8089':supplier.server_address})))

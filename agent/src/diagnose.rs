@@ -281,7 +281,8 @@ fn classify_relay(e: &RelayError, target: &str) -> (&'static str, String) {
             format!("this address does not speak {expected}: {saw}"),
         ),
         RelayError::BadRequest => ("protocol", "the proxy did not speak the protocol its address claims — http:// for a SOCKS proxy or the other way round".to_string()),
-        RelayError::Io(io) => ("protocol", format!("the proxy answered something unexpected: {io}")),
+        RelayError::Io(io) if io.kind()==std::io::ErrorKind::TimedOut => ("timeout", "the proxy handshake did not finish in time; its protocol is not disproved".into()),
+        RelayError::Io(io) => ("handshake_closed", format!("the proxy handshake was interrupted: {io}")),
     }
 }
 

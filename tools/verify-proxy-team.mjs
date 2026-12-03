@@ -67,7 +67,7 @@ try {
   token=(await rest('POST','/v1/auth/login',{email:'proxy-owner@example.test',password:'native-fixture-password'},200,null)).token;
   const snapshot=await source('fetch',{request_id:crypto.randomUUID(),config});
   assert.doesNotMatch(JSON.stringify(snapshot),/exit-user|exit-pass/);
-  const params={source_id:snapshot.source_id,protocol:'http',selected:[1],name_prefix:'Team source'};
+  const params={source_id:snapshot.source_id,protocol:'auto',selected:[1],name_prefix:'Team source'};
   const concurrent=await Promise.all(Array.from({length:4},()=>source('import',params)));
   const rows=await rest('GET','/v1/proxies');
   console.log(`TEAM_SOURCE_CONCURRENT: ${concurrent.flatMap(r=>r.saved).length} new saves; ${rows.length} inventory rows`);

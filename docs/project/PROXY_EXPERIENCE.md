@@ -492,3 +492,94 @@ runs cover the affected acceptance without weakening its actual-size assertions.
 - Commit/push uses the existing owned Fork `custom/main`; no upstream merge,
   PR, release or global product-completion claim. Host-rejected temporary-root
   cleanup remains explicitly pending with its original owner/release condition.
+
+
+## PV7 — automatic import and truthful handshake failures (2026-12-03)
+
+Two new screenshots reopen dependency-ready repair: ten scheme-free rows fail
+identification and print the same English reason in a global paragraph; one
+saved SOCKS5 session is labelled a protocol mismatch after a slow handshake.
+Do not silently change saved protocols, guess a working exit or restore an old
+user database. Keep encrypted drafts, selections, bindings, explicit schemes,
+no-direct-fallback, provider quota and the current front route.
+
+Acceptance: automatic import must identify an authentication-only HTTP gateway
+through the configured front without requiring manual protocol selection or an
+IP-checker GET. Timeout/early close must not assert a protocol mismatch; only
+positive contradictory protocol bytes do. Independent health checks remain
+separate from import. Local and team import use the same native resolver.
+Show localized failed-import reasons on the affected rows, a compact count
+summary, retained unsaved selection and a check/retry path; no repeated raw
+English wall or stale failure after a user changes the input. Prove these with
+real local TCP/front/Agent fixtures, native desktop flows and the installed
+program, with user-table/config hashes and rollback. Actual provider failure
+remains observed failure rather than a claimed repair of an external gateway.
+
+
+### PV7 source and native evidence
+
+- The RED local authentication-only HTTP fixture accepts a real credentialled
+  check but originally rejects automatic import. The resolver now uses that
+  row's actual credentials and the selected checker's CONNECT host/port through
+  the same front route, without any checker GET, supplier extraction or direct
+  fallback. Prefer SOCKS5, then HTTP/TLS only on ambiguous failure; one bounded
+  15-second sweep per gateway, reused across the batch. Explicit URI protocols
+  and successful preceding check results remain authoritative.
+- Replaced silent/EOF WrongProtocol assumptions in the actual relay, import
+  checker and diagnostic classifier. Timeouts and early close are separate
+  observations. A received contradictory protocol response still produces the
+  genuine mismatch verdict. Auto checks retain the first interruption instead
+  of replacing it with the last TLS guess; saved protocols are never rewritten.
+- The existing row renderer translates import codes using the same dictionary
+  as checks. Each failed row has one localized reason, with only counts and a
+  recovery sentence in the footer. Recheck failed rows includes import failures.
+  Unsaved row selections/drafts survive close/reopen, partial saves remap line
+  numbers, and edits clear stale error/restore-selection state. Pending rows
+  distinguish queued from active; Stop drains active checks, clears queued
+  markers and restores dialog keyboard focus for Escape.
+- Agent full tests468 passed/0failed/2ignored; desktop57 passed/0failed. Original
+  import IPC, source extraction IPC, queue/group models and front failure/429
+  handling pass. Dedicated real native900x560 dark/light acceptance passes all
+  listed repair states and independent persisted readback, page/console/network
+  errors0. Verification remains on the actual Tauri WebView and loopback routes.
+  Early verifier timing/duplicate-locator observations are retained, not a
+  claimed application regression. Native acceptance additionally found/fixed
+  the restored-selection omission and lost focus after Stop.
+- The actual user's draft and one saved screenshot row were read-only checked
+  via the existing front using an isolated candidate Agent: both time out.
+  No evidence establishes a wrong SOCKS5 protocol or working provider exit.
+  All12 user-table digests remain unchanged; no save, binding change, rotation,
+  supplier API extraction or OS proxy edit was made. The actual gateway health
+  remains separate from local product-repair acceptance.
+- Evidence reuses dist-win/proxy-protocol-*; current final package/installed
+  acceptance and ordinary reopen are recorded in STATE, not inferred from these
+  source checks. UI lookup through AIGC Radar returned only an unrelated number
+  field; existing Fury row/status/alert primitives were reused without a visual
+  dependency or parallel dialog. Cleanup regressions23 pass with11 platform
+  skips; task-owned superseded frontend intermediates are reclaimed after use,
+  historical host-rejected assets/roots remain protected.
+
+
+### PV7 installed delivery
+
+Final Windows manager `0e45daee883ae5277f29a2cb76f4d945094afa95cb01eb37918f06edcfb828a9` and Agent `bc5692be29446e81a4efbb7d3e2a0023d5d51d7ac5d7574a3e0fda8f251cb379` are installed in the
+existing local Fury directory, byte-identical to the final build. Agent also
+matches the exact external sidecar. NSIS `dd41fbd6175a1f4bcd5786f81e5bee4f1138cdca8937ec2e9747fb2ab298faa5` reuses
+`dist-win/fury-0.7.3-windows-x64-setup.exe`. The original manager7e1958e8,
+Agentb467e023 and setup6add718f remain in rollback-proxy-protocol; no installer
+kill hook was used. Close was graceful with zero running browser environments.
+
+The final installed pair passed the complete protocol-failure900x560 native
+journey (dark/light, compact localized failures, draft/selection/partial-save,
+auth detection/import, queued/cancel/focus/Escape, independent persisted read,
+page/console/network errors0) and the two-client real team authentication-only
+source-import/retry/permission/account-switch flow. Normal user entry confirms
+proxy/import controls enabled, new-profile form/cancel and visible ordinary
+restart. All12 table/ciphertext/draft digests match the pre-update baseline,
+SQLite integrity is ok and the system-proxy digest is unchanged:4 profiles,
+46 proxies. No actual provider record was imported, rotated or rewritten. Old
+historical observations keep their timestamps; rechecking uses the new honest
+classification. The two actual sample probes remain timeout observations,
+not established provider recovery. All new fixture roots/containers reclaimed;
+required evidence, reusable caches, original rollback and historically rejected
+cleanup stay protected. Final source delivery uses the owned Fork only.

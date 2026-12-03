@@ -3958,15 +3958,23 @@ async fn import_proxies_inner(
     let mut saved=Vec::new(); let mut rejected=Vec::new(); let mut skipped=Vec::new();
     let mut seen=std::collections::HashSet::new();
     let mut protocols=std::collections::HashMap::new();
+    let mut protocol_failures=std::collections::HashMap::new();
     for (line,parsed) in rows {
         if selected.as_ref().is_some_and(|s|!s.contains(&line)) {continue;}
         let mut p=match parsed {Ok(p)=>p,Err(e)=>{rejected.push(serde_json::json!({"line":line,"code":e.code,"error":e.message}));continue;}};
         if p.scheme=="auto" {
             if let Some(kind)=kinds.as_ref().and_then(|k|k.get(&line)).or_else(||protocols.get(&(p.host.clone(),p.port))) {p.scheme=kind.clone();}
             else {
-                match crate::agent::call::<serde_json::Value>("proxies.resolveImportKind",serde_json::json!({"host":p.host,"port":p.port})).await {
-                    Ok(v)=>{p.scheme=v["kind"].as_str().unwrap_or("auto").into();protocols.insert((p.host.clone(),p.port),p.scheme.clone());}
-                    Err(_)=>{rejected.push(serde_json::json!({"line":line,"code":"autoProtocol","error":"Protocol was not identified; select a protocol and retry"}));continue;}
+                // Native-only credential transfer; the WebView only receives a
+                // protocol/error code. Preserve URI encoding and selected route.
+                let endpoint=(p.host.clone(),p.port);
+                if let Some(code)=protocol_failures.get(&endpoint) {
+                    rejected.push(serde_json::json!({"line":line,"code":code,"error":"Automatic protocol identification did not complete through the configured route"}));continue;
+                }
+                match crate::agent::call::<serde_json::Value>("proxies.resolveImportKind",serde_json::json!({"text":text.lines().nth(line-1).unwrap_or_default(),"checker_url":checker_url})).await {
+                    Ok(v) if matches!(v["kind"].as_str(),Some("http"|"https"|"socks5"))=>{p.scheme=v["kind"].as_str().unwrap().into();protocols.insert((p.host.clone(),p.port),p.scheme.clone());}
+                    Ok(v)=>{let code=v["error_code"].as_str().unwrap_or("autoProtocol").to_owned();protocol_failures.insert(endpoint,code.clone());rejected.push(serde_json::json!({"line":line,"code":code,"error":"Automatic protocol identification did not complete through the configured route"}));continue;}
+                    Err(_)=>{protocol_failures.insert(endpoint,"autoProtocol".into());rejected.push(serde_json::json!({"line":line,"code":"autoProtocol","error":"Automatic protocol identification did not complete through the configured route"}));continue;}
                 }
             }
         }

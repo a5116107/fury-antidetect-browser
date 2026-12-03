@@ -1,24 +1,24 @@
 # Project state
 
 <!-- resume:start -->
-PM03.3teamrepairdelivered/installed2026-12-02;14=11verified/3partial.
-Fury/maina686520source;ownedorigin/custom/mainsynced;oneworktree;PiBrowseuntouched.
-Fixed4concurrentimports=>4duplicatesandqueuedimportteam-switchretargeting.
-Native+installed2-clientGREEN:1save/lost-confirmation/originalciphertext/
-old-server/memberkeyhandoff/grant/revoke/switch(newteam0rows). RealPG8-wayPASS.
-Desktop57PASS;serverreceiptunitPASS;localIPC/queue/group/tsc/VitePASS;
-cleanup23PASS(11platformskips);newfixtures/tmpfscontainersreclaimedonexit.
-Installedmanager7e1958e8equalsfinalbuild;Agentunchangedb467e023.
-Normalnew-formopen/cancel/reopenPASS,nodebugswitches;12table+OSdigests
-unchanged(4profiles/46proxies). Setup6add718fatcurrentdeliverypath;
-original4317da7e/58d53214retainedinrollback-proxy-team-source.
-Read-onlyfingerprint32newdistinctnonzeroseeds;rename/restartstable;
-UIprefersunusedhost-OSpersonas;finitecataloguemayrepeat.
-Sourcecommita686520pushed;actualownedremoteSHAequal;tasksourceclean.
-Next=onlyexternalobservationsbelow;noauthorizeddependency-readycodeworkleft.
-Noactualsupplieroruser-recordprobe/OSchange/externalteamdeployment.
-ExternalPM03supplierAPI/quota+CP4,PM12handset,PM14signer/physicalrestore/WSLg
-andhistoricalhost-rejectedcleanupremainopenwithconditionsbelow.
+PV7localrepairverified/installed2026-12-03;14=11verified/3partial,notallDone.
+Fury/main;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
+Fixauthawareautoimport+truthfultimeout/EOF+localizedrowfailures/compactsummary/
+recheck/queued/cancel/focus/restoredselection/partiallineremap;noautotypeedit.
+Agent468PASS/2ignored;desktop57PASS;IPC/source/models/tscPASS;cleanup23/11skips.
+Finalinstallednative900x560dark/lightandreal2-clientteamautoauthE2EPASS,
+page/console/networkerrors0;originalreceipt/retry/revoke/switchboundariespass.
+Manager0e45daee/Agentbc5692beequalsfinalbuild/sidecar;setupdd41fbd6at
+currentdeliverypath;rollback-proxy-protocolkeepsold7e1958e8/b467e023/6add718f.
+NormalmanagerPID291764openonProxies(no-debug);entries/form/cancel/reopen
+PASS;all12table/draftciphertext+OSdigestsunchanged(4profiles/46proxies).
+Noactualsave/rebind/rotation/providerextract/OSchangeorbrowserstop.
+ActualtwosampleprobesviaoriginalfrontstillTIMEOUT;notwrongprotocolor
+providerrecoveryproof. Usercanrecheckwithnewclassification;oldhistoryretained.
+Newtaskfixtures/Docker/supersededJSreclaimed;evidence/caches/rollbackretained.
+Next=committask-owned17paths,pushownedcustom/main,verifyremoteSHA/status.
+ExternalPM03actualprovider/CP4,PM12handset,PM14signer/restore/WSLg+historical
+host-rejectedcleanupremainwithownersbelow;PV7localrepairnotgatewayhealth.
 <!-- resume:end -->
 ## Acceptance
 - PV6 verified/installed: grouped saved-proxy country selector, search and

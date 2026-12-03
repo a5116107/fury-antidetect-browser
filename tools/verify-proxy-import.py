@@ -38,7 +38,7 @@ def recv_exact(sock, n):
     return bytes(data)
 
 
-def exit_proxy(protocols, routes):
+def exit_proxy(protocols, routes, hide_unauthenticated=False):
     class Handler(socketserver.BaseRequestHandler):
         def handle(self):
             s = self.request
@@ -80,6 +80,8 @@ def exit_proxy(protocols, routes):
                     authorization = next((line.split(':', 1)[1].strip() for line in lines[1:] if line.lower().startswith('proxy-authorization:')), '')
                     accepted = {f'Basic {base64.b64encode((u + ":fixture-password").encode()).decode()}' for u in ['fixture-user', 'fixture-user2', 'ui-user']}
                     if authorization not in accepted:
+                        if hide_unauthenticated:
+                            return
                         s.sendall(b'HTTP/1.1 407 Proxy Authentication Required\r\n\r\n')
                         return
                     if target not in routes:
@@ -345,6 +347,95 @@ def run(args):
                 helpers['wait_windows_webview_exit'](home / 'webview', desktop.pid)
 
 
+def protocol_failures(args):
+    """No supplier/API traffic: authenticate-only and interrupted handshakes."""
+    with helpers['fixture_home']('fury-proxy-protocol-') as root, contextlib.ExitStack() as stack:
+        home=Path(root)
+        target=stack.enter_context(serve(origin()))
+        authenticated=stack.enter_context(serve(exit_proxy({'http'},{'check.invalid:80':target.server_address},hide_unauthenticated=True)))
+        endpoint=f'auth.exit.invalid:{authenticated.server_address[1]}'
+        class Interrupted(socketserver.BaseRequestHandler):
+            def handle(self):
+                self.request.settimeout(2)
+                try:self.request.recv(4096)
+                except OSError:return
+                if self.server.silent:time.sleep(7)
+        broken=stack.enter_context(serve(Server(('127.0.0.1',0),Interrupted)));broken.silent=False
+        silent=stack.enter_context(serve(Server(('127.0.0.1',0),Interrupted)));silent.silent=True
+        broken_name=f'closed.exit.invalid:{broken.server_address[1]}'
+        silent_name=f'silent.exit.invalid:{silent.server_address[1]}'
+        routes={endpoint:authenticated.server_address,broken_name:broken.server_address,silent_name:silent.server_address}
+        front=stack.enter_context(serve(helpers['proxy']('front-user','front-password',routes)))
+        agent=Agent(args.agent.resolve(),args.core.resolve() if args.core else home/'missing-core.exe',home)
+        desktop=None
+        try:
+            agent.start()
+            config=dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='front-user',password='front-password',clear_auth=False)
+            agent.call('network.front_proxy.set',config)
+            line=f'{endpoint}:fixture-user:fixture-password'
+            params=dict(text=line,protocol='auto',checker_url='http://check.invalid/json')
+            checked=agent.call('proxies.checkImport',params)
+            assert checked['ok'] and checked['kind']=='http','The gateway works with its actual credentials'
+            saved=agent.call('proxies.importMany',params)
+            assert len(saved['saved'])==1 and not saved['rejected'],'Automatic import must identify the same authentication-only HTTP gateway without a preceding check override'
+            assert saved['saved'][0]['kind']=='http'
+            assert authenticated.targets==['check.invalid:80','check.invalid:80'],'Import handshakes use the selected checker target without sending a checker GET'
+            print('PASS authentication-only automatic import through the configured front; no unauthenticated invalid-target prerequisite')
+            for kind in ('http','socks5'):
+                interrupted=agent.call('proxies.checkImport',dict(text=f'{kind}://fixture-user:fixture-password@{broken_name}',protocol='auto',checker_url='http://check.invalid/json'))
+                assert not interrupted['ok'] and interrupted['error_code']=='handshakeClosed', 'EOF is not evidence of a different protocol'
+                assert interrupted['kind']==kind and not interrupted.get('suggested_kind')
+            timed=agent.call('proxies.checkImport',dict(text=f'socks5://fixture-user:fixture-password@{silent_name}',protocol='auto',checker_url='http://check.invalid/json'))
+            assert not timed['ok'] and timed['error_code']=='timeout' and timed['kind']=='socks5'
+            print('PASS HTTP/SOCKS early close and silent timeout preserve selected protocol and never suggest changing it')
+            count=len(front.targets)
+            rejected=agent.call('proxies.importMany',dict(text='\n'.join(f'{broken_name}:fixture-session-{i}:fixture-password' for i in range(10)),protocol='auto',checker_url='http://check.invalid/json'))
+            assert len(rejected['rejected'])==10 and not rejected['saved']
+            assert {row['code'] for row in rejected['rejected']}=={'handshakeClosed'}
+            assert len(front.targets)-count<=3,'Same-gateway ten-row import must not repeat a failed protocol sweep per row'
+            before=len(front.targets)
+            explicit=agent.call('proxies.importMany',dict(text=f'socks5://fixture-user:fixture-password@{broken_name}',protocol='auto',checker_url='http://check.invalid/json'))
+            assert len(explicit['saved'])==1 and len(front.targets)==before,'Explicit imports do not demand a health or protocol probe'
+            agent.call('network.front_proxy.set',{**config,'password':'wrong'})
+            blocked=agent.call('proxies.importMany',dict(text=f'{endpoint}:fixture-user2:fixture-password',protocol='auto',checker_url='http://check.invalid/json'))
+            assert len(blocked['rejected'])==1 and blocked['rejected'][0]['code']=='frontProxy'
+            assert len(front.targets)==before,'A front failure must not contact an exit or fall back direct'
+            agent.call('network.front_proxy.set',config)
+            print('PROXY_PROTOCOL_FAILURES: PASS (authentication-aware import, bounded gateway work, timeout/close classification, explicit import independence and no-direct fallback)')
+            if args.desktop:
+                fixture=home/'protocol-ui.json'
+                fixture.write_text(json.dumps(dict(
+                    closed='\n'.join(f'{broken_name}:fixture-session-{i}:fixture-password' for i in range(10)),
+                    silent='\n'.join(f'socks5://fixture-session-{i}:fixture-password@{silent_name}' for i in range(10)),
+                    valid=f'{endpoint}:fixture-user2:fixture-password',
+                    validNew=f'{endpoint}:ui-user:fixture-password')),encoding='utf-8')
+                with socket.socket() as listener:listener.bind(('127.0.0.1',0));port=listener.getsockname()[1]
+                env={**agent.env,'FURY_AGENT':str(args.agent.resolve()),'WEBVIEW2_USER_DATA_FOLDER':str(home/'webview'),
+                    'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':f'--remote-debugging-port={port}'}
+                desktop=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=agent.log,stderr=agent.log,creationflags=subprocess.CREATE_NO_WINDOW)
+                import urllib.request
+                end=time.monotonic()+25
+                while time.monotonic()<end:
+                    assert desktop.poll() is None,'Protocol fixture desktop remains running'
+                    try:
+                        with urllib.request.urlopen(f'http://127.0.0.1:{port}/json/version',timeout=1):break
+                    except OSError:time.sleep(.2)
+                else:raise AssertionError('Protocol fixture WebView readiness')
+                runpy.run_path(str(Path(__file__).with_name('verify-proxy-session.py')))['window_size'](desktop.pid,900,560)
+                subprocess.run(['node','tools/verify-proxy-batch.mjs','--cdp',str(port),'--protocol-failures',str(fixture)],check=True,timeout=150)
+                records=agent.call('proxies.list')
+                assert len(records)==4,'Only the intended local successful imports were saved'
+                assert sum(row['host']=='auth.exit.invalid' for row in records)==3
+                print('PASS protocol native readback: successful rows persisted independently; rejected rows never saved')
+        finally:
+            if desktop and desktop.poll() is None:
+                subprocess.run(['pwsh','-NoProfile','-Command',f'(Get-Process -Id {desktop.pid}).CloseMainWindow() | Out-Null'],capture_output=True,timeout=8,creationflags=subprocess.CREATE_NO_WINDOW)
+                try:desktop.wait(timeout=10)
+                except subprocess.TimeoutExpired:desktop.terminate();desktop.wait(timeout=5)
+            agent.stop()
+            if desktop:helpers['wait_windows_webview_exit'](home/'webview',desktop.pid)
+
+
 def active_benchmark(args):
     """Explicit performance diagnosis; rows arrive via stdin, never a file/log."""
     rows=json.load(sys.stdin)['rows'][:2]
@@ -382,7 +473,8 @@ if __name__ == '__main__':
     parser.add_argument('--agent', type=Path, required=True)
     parser.add_argument('--desktop', type=Path)
     parser.add_argument('--picker-only',action='store_true',help='Run the shared native saved-proxy picker journey at actual desktop/minimum sizes')
+    parser.add_argument('--protocol-failures',action='store_true',help='Exercise automatic import and interrupted-handshake regressions with local fixtures')
     parser.add_argument('--core', type=Path, help='Reuse an installed core for representative native layout checks; no profile is launched')
     parser.add_argument('--active-stdin',action='store_true',help='Diagnose up to two current UI rows from stdin without saving them')
     args=parser.parse_args()
-    active_benchmark(args) if args.active_stdin else run(args)
+    active_benchmark(args) if args.active_stdin else protocol_failures(args) if args.protocol_failures else run(args)

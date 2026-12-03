@@ -95,7 +95,7 @@ def origin(ip):
     return Server(("127.0.0.1", 0), Handler)
 
 
-def proxy(user, password, routes):
+def proxy(user, password, routes, hide_unauthenticated=False):
     class Handler(socketserver.BaseRequestHandler):
         def handle(self):
             client = self.request
@@ -112,6 +112,8 @@ def proxy(user, password, routes):
                 headers = {key.lower(): value.strip() for key, value in
                            (line.split(":", 1) for line in text.splitlines()[1:] if ":" in line)}
                 if headers.get("proxy-authorization") != f"Basic {expected}":
+                    if hide_unauthenticated and "proxy-authorization" not in headers:
+                        return
                     client.sendall(b"HTTP/1.1 407 Authentication Required\r\n\r\n")
                     return
                 method, target, _ = text.splitlines()[0].split()

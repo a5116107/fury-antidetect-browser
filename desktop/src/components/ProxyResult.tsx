@@ -18,6 +18,7 @@ export function ProxyResult({ result, pending = false, compact = false }: { resu
     if (result.error_code === "frontProxy") return t("bi.frontFailed");
     if (["protocol","notTls"].includes(result.error_code ?? "")) return t("bi.protocolFailed");
     if (result.error_code === "timeout") return t("bi.timeout");
+    if (result.error_code === "handshakeClosed") return t("pxc.handshakeClosed");
     return t("bi.routeFailed");
   };
   return <div className={`proxyResult proxyResult-${state}${compact ? " proxyResultCompact" : ""}`} data-proxy-state={state}>

@@ -124,12 +124,25 @@ pub fn preview_with_existing(text: &str, protocol: &str, existing: &HashSet<Stri
     }).collect::<Vec<_>>();
     Ok(json!({"rows":rows}))
 }
-pub async fn resolve(p: &mut ParsedProxy, front: Option<&Upstream>) -> Result<()> {
+pub async fn resolve(p: &mut ParsedProxy, front: Option<&Upstream>, checker: Option<&str>) -> Result<()> {
     if p.scheme == "auto" {
-        p.scheme=crate::relay::sniff_import_kind(&p.host,p.port,front).await
-            .ok_or_else(||anyhow::anyhow!("Protocol not identified through the configured route; select HTTP, HTTPS or SOCKS5 and retry"))?.into();
+        let checker=crate::geoip::checker(checker);
+        let endpoint=reqwest::Url::parse(&checker.endpoint)?;
+        let host=endpoint.host_str().ok_or_else(||anyhow::anyhow!("Invalid checker destination"))?;
+        let port=endpoint.port_or_known_default().ok_or_else(||anyhow::anyhow!("Invalid checker port"))?;
+        p.scheme=crate::relay::sniff_import_kind(p,front,(host,port)).await?.into();
     }
     Ok(())
+}
+pub fn identification_error(error: &anyhow::Error) -> &'static str {
+    error.downcast_ref::<crate::relay::RelayError>().map(|error| {
+        let mut observation=crate::relay::Observation::default();
+        observation.failed(error);
+        match observation.code {
+            Some("frontProxy"|"unreachable"|"tlsCert"|"timeout"|"handshakeClosed")=>observation.code.unwrap(),
+            _=>"autoProtocol",
+        }
+    }).unwrap_or("autoProtocol")
 }
 pub async fn save(store: &Store, text: &str, options: Options) -> Result<Value> {
     let rows = proxy_list::parse_import(text, &options.protocol)?;
@@ -145,23 +158,23 @@ pub async fn save(store: &Store, text: &str, options: Options) -> Result<Value> 
     let mut saved = Vec::new();
     let mut rejected = Vec::new();
     let mut skipped = Vec::new();
-    let endpoints: HashSet<_> = rows
+    let endpoints: HashMap<_,_> = rows
         .iter()
         .filter(|(line, _)| options.selected.as_ref().is_none_or(|s| s.contains(line)))
         .filter(|(line, _)| !options.kinds.contains_key(line))
         .filter_map(|(_, p)| p.as_ref().ok())
         .filter(|p| p.scheme == "auto")
-        .map(|p| (p.host.clone(), p.port))
+        .map(|p| ((p.host.clone(), p.port), p.clone()))
         .collect();
     use futures_util::{stream, StreamExt};
     let protocols: HashMap<_, _> = stream::iter(endpoints)
-        .map(|(host, port)| {
+        .map(|(endpoint, mut proxy)| {
             let front = front.as_ref();
+            let checker=options.checker.as_deref();
             async move {
-                let kind = crate::relay::sniff_import_kind(&host, port, front)
-                    .await
-                    .map(str::to_string);
-                ((host, port), kind)
+                let kind=resolve(&mut proxy,front,checker).await
+                    .map(|()|proxy.scheme).map_err(|e|identification_error(&e));
+                (endpoint, kind)
             }
         })
         .buffer_unordered(3)
@@ -187,11 +200,12 @@ pub async fn save(store: &Store, text: &str, options: Options) -> Result<Value> 
             if let Some(kind) = options
                 .kinds
                 .get(&line)
-                .or_else(|| protocols.get(&key).and_then(Option::as_ref))
+                .or_else(|| protocols.get(&key).and_then(|result|result.as_ref().ok()))
             {
                 p.scheme = kind.clone();
             } else {
-                rejected.push(json!({"line":line,"code":"autoProtocol","error":"Protocol not identified through the configured route; select a protocol and retry"}));
+                let code=protocols.get(&key).and_then(|result|result.as_ref().err()).copied().unwrap_or("autoProtocol");
+                rejected.push(json!({"line":line,"code":code,"error":"Automatic protocol identification did not complete through the configured route"}));
                 continue;
             }
         }
@@ -290,6 +304,7 @@ fn observed_error(obs: &crate::relay::Observation, timed_out: bool) -> Value {
         "tlsCert" => "The proxy TLS certificate was not trusted",
         "tunnel" => "The proxy refused the connection to the IP checker",
         "timeout" => "The check reached its network deadline",
+        "handshakeClosed" => "The proxy closed the connection before its handshake completed; the protocol was not disproved",
         "wgSilent" => "The WireGuard peer did not answer",
         "wgTunnel" => "The WireGuard tunnel did not complete the checker connection",
         "checker" => "The proxy connected but the IP checker request failed",
@@ -361,6 +376,7 @@ pub async fn check(
         vec![kind.to_string()]
     };
     let mut result = json!({"ok":false,"error_code":"timeout","error":"Check deadline reached"});
+    let mut interruption=None;
     for candidate in order.drain(..) {
         let upstream = if automatic {
             let mut p = parsed.clone().ok_or_else(|| {
@@ -454,6 +470,9 @@ pub async fn check(
             &candidate
         });
         result["network_ms"] = json!(network_ms);
+        if automatic && !proven && interruption.is_none() && matches!(obs.code,Some("timeout"|"handshakeClosed")) {
+            interruption=Some(result.clone());
+        }
         if !automatic && obs.wrong_protocol {
             if let Some(e) = &entry {
                 if let Ok(h) = e.try_lock() {
@@ -471,9 +490,12 @@ pub async fn check(
         {
             break;
         }
-        if !obs.wrong_protocol && result["error_code"] != "timeout" {
+        if !obs.wrong_protocol && !matches!(result["error_code"].as_str(),Some("timeout"|"handshakeClosed")) {
             break;
         }
+    }
+    if automatic && result["kind"]=="auto" && matches!(result["error_code"].as_str(),Some("protocol"|"notTls"|"connect")) {
+        if let Some(prior)=interruption {result=prior;}
     }
     result["ms"] = json!(started.elapsed().as_millis() as u64);
     result["protocol_cached"] = json!(cached.is_some());

@@ -2024,14 +2024,16 @@ impl Agent {
                 crate::proxy_import::preview_with_existing(&text,&options.protocol,&existing)
             }
             "proxies.resolveImportKind" => {
-                let host=str_param(&params,"host")?;
-                let port=params.get("port").and_then(|v|v.as_u64()).filter(|n|*n>0&&*n<=65535)
-                    .ok_or_else(||anyhow::anyhow!("Invalid proxy port"))? as u16;
-                let mut p=fury_shared::proxy_list::parse_line(&fury_shared::proxy_list::proxy_url("http",&host,port,None,None))?;
-                p.scheme="auto".into();
+                let text=str_param(&params,"text")?;
+                let mut rows=fury_shared::proxy_list::parse_import(&text,"auto")?;
+                anyhow::ensure!(rows.len()==1,"Identify exactly one proxy line");
+                let mut p=rows.remove(0).1?;
+                let _route=self.route_lock.read().await;
                 let front=self.store.front_proxy().await?.upstream()?;
-                crate::proxy_import::resolve(&mut p,front.as_ref()).await?;
-                Ok(json!({"kind":p.scheme}))
+                match crate::proxy_import::resolve(&mut p,front.as_ref(),params["checker_url"].as_str()).await {
+                    Ok(())=>Ok(json!({"kind":p.scheme})),
+                    Err(error)=>Ok(json!({"kind":"auto","error_code":crate::proxy_import::identification_error(&error)})),
+                }
             }
             "proxies.checkImport" => {
                 let _route=self.route_lock.read().await;

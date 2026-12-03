@@ -2003,3 +2003,73 @@ custom/main; git ls-remote confirmed the exact SHA. One existing worktree and
 a clean source checkout were verified; PiBrowse stayed untouched. Final state
 documents retain only the genuine external acceptance conditions and do not
 close PM03/PM12/PM14 or rename the original14 total.
+
+
+## 2026-12-03 — PV7 auto import and handshake evidence must agree
+
+The user supplied two screenshots: ten scheme-free imports all failed with a
+repeated English paragraph, and one saved SOCKS5 session reported a protocol
+mismatch. The existing native resolver used an unauthenticated greeting and an
+invalid CONNECT destination, while the normal checker supplied credentials.
+A real local authentication-only HTTP fixture proved that check succeeds and
+auto import fails. Replace the existing import resolver with credentialled
+CONNECT through the same pinned front and selected checker target; never send
+an IP lookup GET, provider extraction or login replay to a website. Protocol
+recognition remains distinct from health. SOCKS5 is preferred, then HTTP/TLS
+only for unresolved handshake candidates, with one bounded15s sweep per
+same-gateway batch. Team import transfers the original row only within native
+code, retaining escaping and existing receipt/session/permission boundaries.
+
+Timeout and EOF were incorrectly turned into WrongProtocol in relay handshake,
+HTTP parsing and TLS close paths; diagnose also called every I/O failure a
+protocol error. Silence and premature close now report timeout/handshakeClosed,
+while received contradictory protocol bytes remain real mismatch evidence.
+The actual screenshot draft and saved failure were read-only probed from an
+isolated candidate Agent on the existing front: both still timed out; the saved
+row stayed SOCKS5. That proves classification, not provider availability. No
+user record, credential, session, binding or system proxy was edited or fetched.
+
+The UI previously translated only pp.why.* and printed every unhandled import
+reason globally. Reuse the existing row/status primitives and pxc.* dictionary:
+one localized reason per rejected row, compact counts/recovery text, retained
+selection and recheck-failed action. Native acceptance found two further causes:
+restored selection could exclude a newly typed row before first preview, and
+removing the focused Stop button lost Escape focus. Clear the restore mask on
+user edits and restore dialog focus after active checks drain; no parallel UI.
+Queue markers distinguish waiting from active; cancellation clears them.
+
+Agent full468pass/2ignored and desktop57pass; local import/source IPC, models,
+real team authentication-only import/handoff/retry/revoke/switch isolation and
+actual native900x560 dark/light/error/draft/partial-import/cancel acceptance all
+pass. Exact user data remains4profiles/46proxies with12 table hashes preserved
+through the isolated checks. Verifier failures for observation timing and
+ambiguous close/summary locators remain evidence; do not report them as a
+first-attempt full pass. A stale debug executable alias was observed despite a
+prior build result; reconcile Cargo JSON's actual executable identity before
+runtime claims and serialize binary writes with consumers. Final release and
+installed identity verification use the same established output paths.
+
+The stale debug alias cause was confirmed in the installed tauri-build2.7.4
+source (lib.rs735 copy_binaries into target_dir): direct cargo desktop builds
+copy the configured external sidecar into the debug output, overwriting a
+separately built debug Agent. Rebuild/reconcile the Agent after a direct desktop
+build, or consume Cargo's verified explicit executable. The production path
+already runs scripts/sidecar.mjs before Tauri: it rebuilds the locked release
+Agent and refreshes the exact sidecar. Final release Agent/sidecar hashes are
+checked together, and installed paths are re-exercised before delivery claims.
+
+Final installed delivery: manager0e45daee, Agentbc5692be equal the final
+release outputs; Agent equals the bundled sidecar; setupdd41fbd6 remains at
+the established deliverable path. The installed pair passed native protocol
+failures and the complete real team source-import flow. Ordinary no-debug
+manager PID291764 is visibly open on Proxies; import controls,
+new-profile/cancel and reopen pass. All12 user-table hashes (including draft
+ciphertext), SQLite integrity and OS proxy digest match the baseline. Four
+profiles and46 proxies preserved. Graceful manager close raced with its idle
+Agent shutdown (IPC EOF); processes were verified absent before replacing
+executables. No original environment was stopped. Original7e1958e8/b467e023
+and setup6add718f remain in rollback-proxy-protocol. Current-task superseded JS
+bundles removed (5519728B+2760055B); fresh protocol/team fixture roots and their
+PostgreSQL container are absent. Required evidence/caches and all historical
+host-rejected cleanup remain protected. Actual screenshot gateways are still
+observed timeout, with provider-side acceptance open, never relabelled done.

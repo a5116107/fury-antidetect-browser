@@ -129,8 +129,8 @@ const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Shorter than the connect, and deliberately: a SOCKS5 server replies to a
 /// three-byte greeting within one round trip, and an HTTP proxy that received
 /// that greeting is sitting there waiting for a request line that will never
-/// come. Silence here is evidence about what the far end is, which is why the
-/// timeout produces [`RelayError::WrongProtocol`] rather than "unreachable".
+/// come. Silence is inconclusive: report the timeout without asserting a
+/// different protocol or suggesting a destructive change to a saved record.
 const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
 #[derive(Debug, thiserror::Error)]
@@ -182,7 +182,7 @@ pub struct Observation {
     pub wrong_protocol: bool,
 }
 impl Observation {
-    fn failed(&mut self, error: &RelayError) {
+    pub(crate) fn failed(&mut self, error: &RelayError) {
         self.wrong_protocol = matches!(error, RelayError::WrongProtocol { .. });
         self.code = Some(match error {
             RelayError::FrontProxy(_) => "frontProxy",
@@ -193,6 +193,8 @@ impl Observation {
             RelayError::WrongProtocol { .. } => "protocol",
             RelayError::ProxyCertificate(_) => "tlsCert",
             RelayError::ConnectRejected { .. } => "tunnel",
+            RelayError::Io(error) if error.kind() == io::ErrorKind::TimedOut => "timeout",
+            RelayError::Io(error) if hung_up(error) => "handshakeClosed",
             _ => "connect",
         });
     }
@@ -847,23 +849,15 @@ fn timed_out(host: &str, port: u16, what: &str) -> RelayError {
     ))
 }
 
-/// Run a proxy handshake within [`HANDSHAKE_TIMEOUT`], and read silence as an
-/// answer about what the far end is.
+/// Bound the handshake. Silence proves a timeout, not a different protocol.
 async fn handshake<T>(
     expected: &'static str,
     f: impl std::future::Future<Output = Result<T, RelayError>>,
 ) -> Result<T, RelayError> {
     match tokio::time::timeout(HANDSHAKE_TIMEOUT, f).await {
         Ok(r) => r,
-        Err(_) => Err(RelayError::WrongProtocol {
-            expected,
-            saw: format!(
-                "it took the connection and then said nothing for {} s. A proxy of another \
-                 kind behaves exactly like this — it is still waiting for the protocol it \
-                 does speak",
-                HANDSHAKE_TIMEOUT.as_secs()
-            ),
-        }),
+        Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut,
+            format!("{expected} handshake did not finish within {} s", HANDSHAKE_TIMEOUT.as_secs())).into()),
     }
 }
 
@@ -974,20 +968,38 @@ async fn sniff_kind_within(
     match (h, s) { (true, false) => Some("http"), (false, true) => Some("socks5"), _ => None }
 }
 
-/// Automatic batch mode prefers SOCKS5 if a listener speaks both. Explicit
-/// line protocols are never sent here and are never silently changed.
-pub async fn sniff_import_kind(host: &str, port: u16, front: Option<&Upstream>) -> Option<&'static str> {
-    let (h, s) = sniff_protocols(host, port, SNIFF_TIMEOUT, SNIFF_GRACE, front).await;
-    if s { return Some("socks5"); }
-    if h { return Some("http"); }
-    let https = async {
-        let stream = connect_via_front(host, port, front).await.ok()?;
-        let mut stream = tls_to_proxy(stream, host).await.ok()?;
-        stream.write_all(b"CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n\r\n").await.ok()?;
-        let mut head = [0u8; 5]; stream.read_exact(&mut head).await.ok()?;
-        (&head == b"HTTP/").then_some("https")
-    };
-    tokio::time::timeout(SNIFF_TIMEOUT, https).await.ok().flatten()
+/// Use the supplied credentials and the selected checker's CONNECT destination.
+/// No HTTP request reaches the checker. Authentication/tunnel rejections still
+/// prove the protocol; neither imports nor this probe claim a healthy exit.
+pub async fn sniff_import_kind(
+    proxy: &fury_shared::proxy_list::ParsedProxy, front: Option<&Upstream>, target: (&str, u16),
+) -> Result<&'static str, RelayError> {
+    let mut failure = None;
+    let deadline=tokio::time::Instant::now()+std::time::Duration::from_secs(15);
+    for kind in ["socks5", "http", "https"] {
+        let mut candidate = proxy.clone();
+        candidate.scheme = kind.into();
+        let exit = crate::parse_upstream(&candidate.url()).map_err(|_| RelayError::BadRequest)?;
+        let route = exit.with_front(front.cloned()).map_err(|_| RelayError::BadRequest)?;
+        let relay = Relay::new(route);
+        let budget=deadline.saturating_duration_since(tokio::time::Instant::now()).min(std::time::Duration::from_secs(6));
+        if budget.is_zero() {return Err(io::Error::new(io::ErrorKind::TimedOut,"Proxy identification deadline reached").into());}
+        let attempt = tokio::time::timeout(budget, relay.dial(target.0, target.1)).await;
+        let error = match attempt {
+            Ok(Ok(_)) => return Ok(kind),
+            Ok(Err(RelayError::AuthRejected | RelayError::NoLoginAccepted | RelayError::ConnectRejected { .. })) => return Ok(kind),
+            Ok(Err(error)) => error,
+            Err(_) => io::Error::new(io::ErrorKind::TimedOut, "Proxy identification handshake timed out").into(),
+        };
+        if matches!(&error, RelayError::FrontProxy(_) | RelayError::UpstreamUnreachable(_) | RelayError::ProxyCertificate(_)) {
+            return Err(error);
+        }
+        // A later TLS/plaintext mismatch must not hide an earlier interruption.
+        if failure.is_none() || failure.as_ref().is_some_and(|e|matches!(e, RelayError::WrongProtocol { .. })) {
+            failure = Some(error);
+        }
+    }
+    Err(failure.unwrap_or(RelayError::BadRequest))
 }
 
 async fn sniff_protocols(host: &str, port: u16, limit: std::time::Duration, grace: std::time::Duration, front: Option<&Upstream>) -> (bool, bool) {
@@ -1053,17 +1065,7 @@ async fn socks5_connect(
     s.write_all(&greeting).await?;
 
     let mut resp = [0u8; 2];
-    if let Err(e) = s.read_exact(&mut resp).await {
-        if hung_up(&e) {
-            return Err(RelayError::WrongProtocol {
-                expected: "SOCKS5",
-                saw: "it closed the connection without answering the greeting. A proxy of \
-                      another kind does this — try http://"
-                    .to_string(),
-            });
-        }
-        return Err(e.into());
-    }
+    s.read_exact(&mut resp).await?;
     if resp[0] != 0x05 {
         // This used to be AuthRejected, which is the wrong sentence for it: a
         // version byte that is not 5 says the far end is not a SOCKS5 server,
@@ -1144,15 +1146,6 @@ async fn socks5_connect(
 
 /// The one sentence for "this is not an HTTP proxy", in the three places that
 /// reach that conclusion.
-fn wrong_http() -> RelayError {
-    RelayError::WrongProtocol {
-        expected: "HTTP",
-        saw: "it closed the connection without answering. A SOCKS proxy does this with an \
-              HTTP request — address it as socks5://"
-            .to_string(),
-    }
-}
-
 fn socks5_reply_reason(code: u8) -> &'static str {
     match code {
         0x01 => "general SOCKS server failure",
@@ -1245,12 +1238,7 @@ fn tls_failure(e: &io::Error) -> RelayError {
         Some(other) => RelayError::ProxyTls(other.to_string()),
         // A SOCKS5 server, and some HTTP proxies, hang up on a ClientHello
         // without a word.
-        None if hung_up(e) => RelayError::WrongProtocol {
-            expected: "HTTPS",
-            saw: "it closed the connection when TLS began. Many proxies sold as \"HTTPS\" are \
-                  ordinary HTTP proxies: address it as http:// (or socks5:// for a SOCKS proxy)"
-                .to_string(),
-        },
+        None if hung_up(e) => io::Error::new(e.kind(), "The connection closed during the proxy TLS handshake").into(),
         None => RelayError::ProxyTls(e.to_string()),
     }
 }
@@ -1271,22 +1259,9 @@ async fn http_connect<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         req.push_str(&format!("Proxy-Authorization: Basic {token}\r\n"));
     }
     req.push_str("Proxy-Connection: Keep-Alive\r\n\r\n");
-    if let Err(e) = s.write_all(req.as_bytes()).await {
-        if hung_up(&e) {
-            return Err(wrong_http());
-        }
-        return Err(e.into());
-    }
+    s.write_all(req.as_bytes()).await?;
 
-    let (head, _) = match read_request_head(s).await {
-        Ok(v) => v,
-        Err(RelayError::Io(e)) if hung_up(&e) => return Err(wrong_http()),
-        // A SOCKS5 server reads the `C` of CONNECT as a version byte it does
-        // not know and hangs up without a word. From here that is an empty
-        // answer, and "malformed request" would blame the browser for it.
-        Err(RelayError::BadRequest) => return Err(wrong_http()),
-        Err(e) => return Err(e),
-    };
+    let (head, _) = read_request_head(s).await?;
     if !head.starts_with("HTTP/") {
         return Err(RelayError::WrongProtocol {
             expected: "HTTP",
@@ -1321,7 +1296,7 @@ async fn read_request_head<S: tokio::io::AsyncRead + Unpin>(s: &mut S) -> Result
     loop {
         let n = s.read(&mut chunk).await?;
         if n == 0 {
-            return Err(RelayError::BadRequest);
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "The connection closed before returning complete HTTP headers").into());
         }
         buf.extend_from_slice(&chunk[..n]);
 
@@ -1926,15 +1901,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_proxy_that_hangs_up_on_tls_is_named_too() {
+    async fn a_proxy_that_hangs_up_on_tls_is_not_a_proven_protocol_mismatch() {
         let (host, port) = fake_proxy(b"", true).await;
         let relay = Relay::new(Upstream::Http { host, port, auth: None, tls: true });
         match relay.dial("example.com", 443).await.map(|_| ()) {
-            Err(RelayError::WrongProtocol { expected, saw }) => {
-                assert_eq!(expected, "HTTPS");
-                assert!(saw.contains("http://"), "{saw}");
-            }
-            other => panic!("expected a protocol mismatch, got {other:?}"),
+            Err(RelayError::Io(error)) => assert!(hung_up(&error)),
+            other => panic!("expected an interrupted handshake, got {other:?}"),
         }
     }
 
@@ -1996,17 +1968,14 @@ mod tests {
     /// The other direction: a SOCKS5 server reads the `C` of CONNECT as a
     /// version it does not know and hangs up without a word.
     #[tokio::test]
-    async fn a_socks_proxy_addressed_as_http_names_the_protocol() {
+    async fn an_empty_http_handshake_does_not_claim_a_different_protocol() {
         let (host, port) = fake_proxy(b"", true).await;
         let relay = Relay::new(Upstream::Http { host, port, auth: None, tls: false });
 
         // Mapped to () so a failure can be printed: a live socket is not Debug.
         match relay.dial("example.com", 443).await.map(|_| ()) {
-            Err(RelayError::WrongProtocol { expected, saw }) => {
-                assert_eq!(expected, "HTTP");
-                assert!(saw.contains("socks5://"), "{saw}");
-            }
-            other => panic!("expected a protocol mismatch, got {other:?}"),
+            Err(RelayError::Io(error)) => assert!(hung_up(&error)),
+            other => panic!("expected an interrupted handshake, got {other:?}"),
         }
     }
 
@@ -2029,10 +1998,7 @@ mod tests {
         let mut s = TcpStream::connect((host.as_str(), port)).await.unwrap();
 
         match handshake("SOCKS5", socks5_connect(&mut s, "example.com", 443, None)).await {
-            Err(RelayError::WrongProtocol { expected, saw }) => {
-                assert_eq!(expected, "SOCKS5");
-                assert!(saw.contains("said nothing"), "{saw}");
-            }
+            Err(RelayError::Io(error)) => assert_eq!(error.kind(),io::ErrorKind::TimedOut),
             other => panic!("expected the handshake to give up, got {other:?}"),
         }
     }
