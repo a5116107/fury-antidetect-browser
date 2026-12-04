@@ -1,14 +1,14 @@
 # Project state
 
 <!-- resume:start -->
-EWimplementationauthorized2026-12-04;26=EW01/EW02verified2/EW03partial1/pending23.
+EWimplementationauthorized2026-12-04;26=EW01/EW02/EW03verified3/pending23.
 EW01WinC158/Gecko159cookie-key/partition+storage/cache/historyPASS;focus/Linuxlimits§19.
 EW02prototype168states+2themes/3sizes/zoom/keyboard/dataflowsPASS,notproduction.
-EW03stablebits/oldgrant+frozenlegacytokens/localrights-sourcePASS;
-shared145PASS/http20PASS/desktop4PASS/Python3PASS/tsc/servercheckPASS.
-Next=EW03DBcontracts/migration/rollback+oldclient+viewcompat;thenEW04lifecycle.
-Noinstall/OSproxychange/realcookie-historyread/userbrowserstart-stop/migration.
-Fury/mainf1a38aaresearchbaseline;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
+EW03SQLite4/realPGmigration-rollback/oldclient/CAS/legacyroles/prefsPASS;
+server69PASS(realDB)/Agent473PASS-2ignored/desktop58PASS/prefs-tsc-ruffPASS.
+Next=EW04data-operationownership/locks/cancel;groupCRUD/UIEW15-18stillpending.
+Noinstall/OSproxychange/realcookie-historyread/userbrowserstart-stop/usermigration.
+Fury/mainfd9356fpreviousdelivery;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
 Failedscratch%TEMP%/fury-ew-capabilities-pm4_6lci44922829B:hostdenieddelete;ownerhost/operatorreleaseoriginalrequest;latestfixturecleanupPASS;donotretry.
 Original14=11verified/3partial;PM03/PM12/PM14externalacceptanceretained.
 PV7localrepairverified/installed2026-12-03;Agent468PASS/2ignored;desktop57PASS;
@@ -22,9 +22,9 @@ ExternalPM03provider/CP4,PM12handset,PM14signer/restore/WSLg+host-rejected
 cleanupremainwithownersbelow;EWplanningdoesnotclosethem.
 <!-- resume:end -->
 ## Acceptance
-- EW original26: verified EW01 capability research/EW02 interactive prototype;
-  EW03 partial stable rights/token boundary, DB/view migration acceptance open;
-  EW04–EW26 pending. [Plan/contracts](ENVIRONMENT_WORKSPACE.md), §19 evidence.
+- EW original26: verified EW01 capability research/EW02 interactive prototype/
+  EW03 data-rights/real migrations/rollback/compatibility; EW04–EW26 pending.
+  [Plan/contracts](ENVIRONMENT_WORKSPACE.md), §§19–21 evidence; not installed UI.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
 - PV5 verified/installed and delivered to the owned Fork: responsive import,

@@ -24,6 +24,23 @@ for(const raw of [{},null,{...prefs,columns:['secret']},{...prefs,views:[...pref
 assert.equal(viewNameValid('界'.repeat(27)),false);
 assert.equal(viewNameValid(' Daily '),true);
 console.log('PASS bounded persisted view/column/sort contract and corrupt/duplicate/UTF-8 recovery');
+const {grouping:ignoredGrouping,...legacy}=prefs;
+const migrated=sanitizeWorkspace(legacy);
+assert.deepEqual(migrated.favorites,sanitizeWorkspace(prefs).favorites);
+assert.deepEqual(migrated.views[0],sanitizeWorkspace(prefs).views[0]);
+assert.equal(migrated.grouping.version,1);
+assert.equal(migrated.version,1,'Keep the outer format readable by old clients');
+migrated.grouping={version:1,sort:{key:'manual',dir:'desc'},selected:'local:project-a:group-a',collapsed:['local:project-a:group-a','local:project-a:group-a'],profileSorts:{'local:project-a:group-a':{key:'name',dir:'asc'}},recentProfiles:['local:1','team:1','local:1']};
+migrated.views[0].grouping=structuredClone(migrated.grouping);
+const roundtrip=sanitizeWorkspace(JSON.parse(JSON.stringify(migrated)));
+assert.deepEqual(roundtrip.grouping.collapsed,['local:project-a:group-a']);
+assert.deepEqual(roundtrip.grouping.recentProfiles,['local:1','team:1']);
+assert.equal(roundtrip.views[0].grouping.sort.key,'manual');
+for(const bad of [null,{version:9},{...migrated.grouping,collapsed:['shared:other']},{...migrated.grouping,profileSorts:{'__proto__':{key:'name',dir:'asc'}}},{...migrated.grouping,profileSorts:{'local:x':{key:'unknown',dir:'asc'}}}]){
+ let recovered=false;const restored=sanitizeWorkspace({...migrated,grouping:bad},()=>{recovered=true;});
+ assert.equal(recovered,true);assert.deepEqual(restored.favorites,migrated.favorites);assert.deepEqual(restored.columns,migrated.columns);assert.equal(restored.grouping.selected,null);
+}
+console.log('PASS additive versioned group preferences, old-format compatibility, saved-view roundtrip and group-only corruption recovery');
 const before=metadataOf(rows[0]);
 assert.equal(metadataValid({status:'ready'}),true);assert.equal(metadataValid({}),false);
 assert.equal(metadataValid({tags:['']}),false);assert.equal(metadataValid({notes:'x'.repeat(8193)}),false);

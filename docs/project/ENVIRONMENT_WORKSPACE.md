@@ -482,4 +482,19 @@ Windows与Linux真实管理器、实际Chromium与Camoufox内核验证，Linux�
 
 关联校验环境与组属于同一项目；本地无项目作用域单独处理，团队org／project从受权上下文取得，不信任前端传来的组织ID。删除组将关联转未分组且保留环境；跨项目移动仍是显式原业务动作。已有稳定顺序在迁移中保留，未知创建时间不伪造。
 
-现有WorkspacePrefs version1的收藏、视图、列和排序须保持；新增显示字段在同一结构中做版本化迁移，localStorage不存共享组库存。数据库迁移、回滚／旧客户端写入、双客户端CAS、实际受限团队成员及偏好迁移仍是EW03的未完验收，不能用已通过的权限单测替代。
+现有WorkspacePrefs外层version1保持旧客户端可读，在同一结构中增加独立版本的grouping显示字段；localStorage不存共享组库存。数据库、回滚／旧客户端写入、双客户端CAS、实际受限团队权限与偏好兼容的证据见§21，不以权限单测替代。组管理业务接口、完整UI和同步仍归EW15–EW18／EW22，基础迁移完成不等于这些功能已上线。
+
+## 21. EW03 迁移与兼容实证（2026-12-05）
+
+本地实现：[SQLite模式](../../agent/src/profile_groups/schema.sql)由[Store原有迁移入口](../../agent/src/store.rs)事务调用，[模式回归](../../agent/src/profile_groups/store.rs)使用隔离数据库。团队实现：[0024迁移](../../server/migrations/0024_profile_groups.sql)追加到既有链路，[真实PostgreSQL验证器](../../tools/verify-profile-group-schema.py)只创建本机Docker Desktop带任务标签、tmpfs存储、随机loopback端口的独立容器；退出时验证删除自有容器，无新持久volume。
+
+- 三类侧表记录scope/revision、组定义和profile关联／rank；不把group字段加到旧Profile写入DTO，不重写原Cookie、指纹、代理或项目数据。
+- SQLite验证事务回滚、重复启动迁移不重排、旧环境稳定初始化、同名组键唯一、跨scope拒绝、旧客户端常规编辑保组、跨项目移动清关联且返回不复活、删组保环境、删项目转本地未分组、回收站恢复保组，以及两连接CAS一胜一负。
+- PostgreSQL使用真实非superuser的数据库所有者应用全部迁移。0024在单事务持锁期间暂免项目／环境的owner FORCE约束以完整初始化两个组织，提交前恢复FORCE；事务回滚后没有半套表或遗留宽松策略。提交后对源表和新表逐一核对ENABLE＋FORCE。
+- 团队新表的RLS按组织及有效项目权限执行。旧1023权限不获得新组管理权；显式4101允许组管理＋环境移组；到期后不再看到项目组；跨组织／项目关联被拒。旧View＋CreateProfile129仍可创建未分组环境，旧EditProfile5仍可跨项目移动，旧DeleteProfile257仍可处理回收站并推进revision，不要求旧操作先购买或获授新能力。
+- 两个真实独立PostgreSQL客户端同时使用同一expected revision，只有一个写入成功；旧版本请求不改动状态。后续API仍需统一错误与逐项结果，不能直接把SQL诊断交给用户。
+- 偏好沿用原key／操作者scope，新增grouping只存稳定引用与排序／折叠／最近使用。旧v1收藏／视图／列／排序保留；保存视图携带分组显示偏好，旧视图缺失该字段时不擦当前偏好。分组偏好损坏只恢复该部分并提示，不自动丢收藏或原视图；运行状态和写盘数据使用同一次规范化结果。降级旧程序可读原偏好，旧程序保存时可能舍弃新增显示偏好，但共享组、成员和rank在数据库中保持。
+
+实际PostgreSQL服务器全套69测试通过，未跳过RLS验收；本地Agent及桌面完整回归与最新计数见STATE。前一次PG验证夹具误用不足8字节的seed，被原fp_seed约束拒绝，修正夹具后通过，原失败保留；SQLx0.9拒绝动态DROP标识符测试代码后，限定只来自隔离库的字母数字／下划线名称再使用AssertSqlSafe，没有放宽生产SQL边界。原型与已有真实双核结果未因本次迁移重复运行。
+
+交付层级：源码、隔离模式迁移与兼容验收；没有安装新版或迁移用户本机／外部团队库。下一依赖就绪任务是EW04统一数据操作生命周期；分组CRUD／排序／界面仍按EW15–EW18接入，原PM外部观察不变。

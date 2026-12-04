@@ -268,7 +268,7 @@ export function App() {
   const applyView = (v: ProfileView) => {
     setActive(v.project ? projects.find(p => p.id === v.project!.id && p.origin === v.project!.origin) ?? null : null);
     setQuery(v.query); setTag(v.tag); setStage(v.stage); setOpenOnly(v.openOnly); setFavoritesOnly(v.favoritesOnly);
-    workspace.update(p => ({ ...p, columns: v.columns, sort: v.sort }));
+    workspace.update(p => ({ ...p, columns: v.columns, sort: v.sort, grouping: v.grouping ? structuredClone(v.grouping) : p.grouping }));
     setSelected(new Set());
   };
   /** A line of information at the top of the window, and — when it is about a

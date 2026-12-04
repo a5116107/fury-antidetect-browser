@@ -23,6 +23,9 @@ use sqlx::{Row, SqlitePool};
 #[path = "devices/store.rs"]
 mod devices;
 
+#[path = "profile_groups/store.rs"]
+mod profile_groups;
+
 const VAULT_COLUMNS: &[(&str, &str, &[&str])] = &[
     ("proxies", "id", &["password", "rotate_url"]),
     ("credentials", "id", &["password", "totp"]),
@@ -599,6 +602,7 @@ impl Store {
 
         self.allow_profiles_without_a_project().await?;
         self.migrate_device_leases().await?;
+        self.migrate_profile_groups().await?;
         Ok(())
     }
 

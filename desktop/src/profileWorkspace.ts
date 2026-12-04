@@ -8,18 +8,27 @@ export type ProfileColumn = typeof PROFILE_COLUMNS[number];
 export type ProfileSortKey = typeof PROFILE_SORT_KEYS[number];
 export interface ProfileFilters { query: string; tag: string; stage: string; openOnly: boolean; favoritesOnly: boolean }
 export const EMPTY_PROFILE_FILTERS: ProfileFilters = { query: "", tag: "", stage: "", openOnly: false, favoritesOnly: false };
+/** IDs and display choices only; shared groups and ranks remain in the store. */
+export interface GroupPresentation {
+  version: 1; sort: { key: "name" | "created" | "manual"; dir: "asc" | "desc" };
+  selected: string | null; collapsed: string[];
+  profileSorts: Record<string, SortState<ProfileSortKey>>;
+  recentProfiles: string[];
+}
+const newGroupPresentation = (): GroupPresentation => ({ version: 1, sort: { key: "name", dir: "asc" }, selected: null, collapsed: [], profileSorts: {}, recentProfiles: [] });
 export interface ProfileView extends ProfileFilters {
   id: string; name: string; project: { id: string; origin: Origin } | null;
-  columns: ProfileColumn[]; sort: SortState<ProfileSortKey>;
+  columns: ProfileColumn[]; sort: SortState<ProfileSortKey>; grouping?: GroupPresentation;
 }
 export interface WorkspacePrefs {
   version: 1; favorites: string[]; views: ProfileView[]; columns: ProfileColumn[]; sort: SortState<ProfileSortKey>;
+  grouping: GroupPresentation;
 }
-export const newWorkspacePrefs = (): WorkspacePrefs => ({ version: 1, favorites: [], views: [], columns: ["project", "proxy", "status", "lastOpened"], sort: { key: null, dir: "asc" } });
+export const newWorkspacePrefs = (): WorkspacePrefs => ({ version: 1, favorites: [], views: [], columns: ["project", "proxy", "status", "lastOpened"], sort: { key: null, dir: "asc" }, grouping: newGroupPresentation() });
 export const profileKey = (p: Pick<Profile, "id" | "origin">) => `${p.origin}:${p.id}`;
 const bounded = (value: unknown, max: number): value is string => typeof value === "string" && new TextEncoder().encode(value).length <= max;
 export const viewNameValid = (name: string) => typeof name === "string" && !!name.trim() && bounded(name.trim(), 80) && !/[\u0000-\u001f\u007f]/.test(name);
-export function sanitizeWorkspace(raw: unknown): WorkspacePrefs {
+export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void): WorkspacePrefs {
   const base = newWorkspacePrefs();
   if (!raw || typeof raw !== "object" || (raw as WorkspacePrefs).version !== 1) throw new Error("pw.storageInvalid");
   const x = raw as WorkspacePrefs;
@@ -32,6 +41,25 @@ export function sanitizeWorkspace(raw: unknown): WorkspacePrefs {
     if (!v || (v.key !== null && !PROFILE_SORT_KEYS.includes(v.key)) || !["asc", "desc"].includes(v.dir)) throw new Error("pw.storageInvalid");
     return { key: v.key, dir: v.dir };
   };
+  const grouping = (value: unknown): GroupPresentation => {
+    if (value === undefined) return newGroupPresentation();
+    try {
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
+      const v = value as GroupPresentation;
+      const groupKey = (key: unknown): key is string => bounded(key, 300) && /^(local|team):[^\u0000-\u001f\u007f]+$/.test(key);
+      if (v.version !== 1 || !v.sort || !["name", "created", "manual"].includes(v.sort.key) || !["asc", "desc"].includes(v.sort.dir)
+        || (v.selected !== null && !groupKey(v.selected)) || !Array.isArray(v.collapsed) || v.collapsed.length > 1000 || v.collapsed.some(k => !groupKey(k))
+        || !v.profileSorts || typeof v.profileSorts !== "object" || Array.isArray(v.profileSorts)
+        || Object.getPrototypeOf(v.profileSorts) !== Object.prototype
+        || Object.keys(v.profileSorts).length > 1000 || Object.keys(v.profileSorts).some(k => !groupKey(k))
+        || !Array.isArray(v.recentProfiles) || v.recentProfiles.length > 50 || v.recentProfiles.some(k => !bounded(k, 160) || !/^(local|team|shared):[^\u0000-\u001f\u007f]+$/.test(k))) throw new Error();
+      return { version: 1, sort: { key: v.sort.key, dir: v.sort.dir }, selected: v.selected, collapsed: [...new Set(v.collapsed)],
+        profileSorts: Object.fromEntries(Object.entries(v.profileSorts).map(([k, value]) => [k, sort(value)])), recentProfiles: [...new Set(v.recentProfiles)] };
+    } catch {
+      onGroupingRecovery?.();
+      return newGroupPresentation();
+    }
+  };
   if (!Array.isArray(x.views) || x.views.length > 30) throw new Error("pw.storageInvalid");
   const ids = new Set<string>(), names = new Set<string>();
   const views = x.views.map(v => {
@@ -40,9 +68,9 @@ export function sanitizeWorkspace(raw: unknown): WorkspacePrefs {
       || (v.project !== null && (!v.project || !bounded(v.project.id, 128) || !["local", "team"].includes(v.project.origin)))) throw new Error("pw.storageInvalid");
     ids.add(v.id); names.add(v.name.trim().toLowerCase());
     return { id: v.id, name: v.name.trim(), query: v.query, tag: v.tag, stage: v.stage, openOnly: v.openOnly, favoritesOnly: v.favoritesOnly,
-      project: v.project, columns: columns(v.columns), sort: sort(v.sort) };
+      project: v.project, columns: columns(v.columns), sort: sort(v.sort), ...(v.grouping === undefined ? {} : { grouping: grouping(v.grouping) }) };
   });
-  return { ...base, favorites: [...new Set(x.favorites)], views, columns: columns(x.columns), sort: sort(x.sort) };
+  return { ...base, favorites: [...new Set(x.favorites)], views, columns: columns(x.columns), sort: sort(x.sort), grouping: grouping(x.grouping) };
 }
 export function matchingProfiles(profiles: readonly Profile[], filters: ProfileFilters, favorites: ReadonlySet<string>): Profile[] {
   const q = filters.query.trim().toLocaleLowerCase();

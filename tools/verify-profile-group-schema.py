@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""EW03: actual PostgreSQL owner/RLS migration and legacy-client compatibility.
+
+Uses one labelled, disposable, tmpfs-only container in local Docker Desktop.
+No existing database, service, volume, port or personal profile is used.
+"""
+import argparse
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+NAME = "fury-ew-groups-fixture"
+A = "11111111-1111-1111-1111-111111111111"
+B = "22222222-2222-2222-2222-222222222222"
+UA = "aaaaaaaa-0000-0000-0000-000000000001"
+UB = "bbbbbbbb-0000-0000-0000-000000000002"
+UM = "aaaaaaaa-0000-0000-0000-000000000003"
+PA = "aaaaaaaa-1111-0000-0000-000000000001"
+PA2 = "aaaaaaaa-1111-0000-0000-000000000002"
+PB = "bbbbbbbb-1111-0000-0000-000000000001"
+FA = "aaaaaaaa-2222-0000-0000-000000000001"
+FB = "bbbbbbbb-2222-0000-0000-000000000001"
+GA = "aaaaaaaa-3333-0000-0000-000000000001"
+GB = "bbbbbbbb-3333-0000-0000-000000000001"
+GM = "aaaaaaaa-3333-0000-0000-000000000003"
+
+
+def cmd(*args, input=None):
+    result = subprocess.run(args, input=input, text=True, encoding="utf-8", capture_output=True,
+                            timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if result.returncode:
+        raise AssertionError(result.stderr[-4000:])
+    return result.stdout.strip()
+
+
+def run(server_tests=False):
+    cid = None
+    assert cmd("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").startswith("npipe:"), "Local Docker Desktop only"
+    assert not cmd("docker", "ps", "-aq", "--filter", f"name=^/{NAME}$"), "An existing fixture remains protected"
+    cmd("docker", "image", "inspect", "postgres:16-alpine", "--format", "{{.Id}}")
+    try:
+        cid = cmd("docker", "run", "--rm", "-d", "--name", NAME, "--label", "fury.task=environment-groups",
+                  "--tmpfs", "/var/lib/postgresql/data:rw,size=256m", "-p", "127.0.0.1::5432", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
+                  "postgres:16-alpine")
+        mounts = json.loads(cmd("docker", "inspect", "--format", "{{json .Mounts}}", cid))
+        assert not any(m["Type"] in ("volume", "bind") for m in mounts), "No persistent storage allocated"
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline:
+            ready = subprocess.run(["docker", "exec", cid, "pg_isready", "-U", "postgres"], capture_output=True)
+            if ready.returncode == 0:
+                break
+            time.sleep(.25)
+        else:
+            raise AssertionError("Owned PostgreSQL readiness")
+        cmd("docker", "exec", "-i", cid, "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-U", "postgres",
+            input="CREATE ROLE fury_ew LOGIN NOSUPERUSER; CREATE DATABASE fury_fixture OWNER fury_ew;")
+
+        def sql(text, user=None, atomic=True):
+            prefix = f"SET app.user_id = '{user}';\n" if user else ""
+            return cmd("docker", "exec", "-i", cid, "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
+                       *(["-1"] if atomic else []), "-U", "fury_ew", "-d", "fury_fixture", input=prefix + text)
+
+        for path in sorted((ROOT / "server/migrations").glob("*.sql")):
+            if path.name < "0024_":
+                sql(path.read_text(encoding="utf-8"))
+        sql(f"""
+        INSERT INTO organizations(id,name) VALUES ('{A}','A'),('{B}','B');
+        INSERT INTO users(id,email,password_hash,public_key,wrapped_private_key,kdf_salt) VALUES
+          ('{UA}','a@example.test','fixture','\\x00','\\x00','\\x00'),
+          ('{UB}','b@example.test','fixture','\\x00','\\x00','\\x00'),
+          ('{UM}','m@example.test','fixture','\\x00','\\x00','\\x00');
+        INSERT INTO org_members(org_id,user_id,role,wrapped_ork,ork_generation) VALUES
+          ('{A}','{UA}','owner','\\x00',1),('{B}','{UB}','owner','\\x00',1),('{A}','{UM}','member','\\x00',1);
+        """)
+        for org, owner, project, profile in ((A, UA, PA, FA), (B, UB, PB, FB)):
+            sql(f"""
+              INSERT INTO projects(id,org_id,name,created_by) VALUES ('{project}','{org}','Project','{owner}');
+              INSERT INTO profiles(id,org_id,project_id,name,persona_id,fp_seed,created_by)
+                VALUES ('{profile}','{org}','{project}','Legacy','fixture','\\x0102030405060708','{owner}');
+            """, owner)
+        sql(f"INSERT INTO project_grants(project_id,user_id,permissions,granted_by) VALUES ('{PA}','{UM}',1023,'{UA}');", UA)
+        migration = (ROOT / "server/migrations/0024_profile_groups.sql").read_text(encoding="utf-8")
+        sql("BEGIN;\n" + migration + "\nROLLBACK;", atomic=False)
+        assert sql("SELECT to_regclass('profile_groups') IS NULL;") == "t"
+        assert sql("SELECT bool_and(relforcerowsecurity) FROM pg_class WHERE relname IN ('projects','profiles');") == "t"
+        sql(migration)
+        assert sql("SELECT rolsuper FROM pg_roles WHERE rolname=current_user;") == "f"
+        assert sql("SELECT count(*) FROM profile_group_members;", UA) == "1"
+        assert sql("SELECT count(*) FROM profile_group_members;", UB) == "1", "Migration seeded all tenants under forced owner RLS"
+        assert sql(f"SELECT permissions FROM project_grants WHERE user_id='{UM}';", UA) == "1023"
+        assert sql("SELECT bool_and(relrowsecurity AND relforcerowsecurity) FROM pg_class WHERE relname IN ('projects','profiles','profile_groups','profile_group_scopes','profile_group_members');") == "t"
+        print("EW03_PG_MIGRATION: PASS (real non-superuser owner; transactional rollback; two-tenant seed; forced RLS restored; numeric grants unchanged)", flush=True)
+
+        for org, user, project, group in ((A, UA, PA, GA), (B, UB, PB, GB)):
+            sql(f"INSERT INTO profile_groups(id,project_id,org_id,name,name_key,rank) VALUES ('{group}','{project}','{org}','Group','group',1024);", user)
+        sql(f"UPDATE profile_group_members SET group_id='{GA}',rank=8192 WHERE profile_id='{FA}';", UA)
+        sql(f"UPDATE profiles SET name='Old client rename',notes='kept',fp_seed='\\x0807060504030201' WHERE id='{FA}';", UA)
+        assert sql(f"SELECT group_id::text||':'||rank FROM profile_group_members WHERE profile_id='{FA}';", UA) == GA + ":8192"
+        assert sql("SELECT count(*) FROM profile_groups;", UB) == "1", "Other org cannot see A group"
+        sql(f"""
+          DO $$ BEGIN
+            BEGIN
+              UPDATE profile_group_members SET group_id='{GB}' WHERE profile_id='{FA}';
+              RAISE EXCEPTION 'Unexpected cross-scope assignment';
+            EXCEPTION WHEN raise_exception THEN
+              IF SQLERRM <> 'groups.scopeMismatch' THEN RAISE; END IF;
+            END;
+          END $$;
+        """, UA)
+        sql(f"""
+          DO $$ BEGIN
+            BEGIN
+              INSERT INTO profile_groups(id,project_id,org_id,name,name_key,rank) VALUES
+                ('{GM}','{PA}','{A}','Denied','denied',2048);
+              RAISE EXCEPTION 'Unexpected legacy grant expansion';
+            EXCEPTION WHEN insufficient_privilege THEN NULL;
+            END;
+          END $$;
+        """, UM)
+        assert sql("UPDATE profile_groups SET name='Denied' RETURNING id;", UM) == ""
+        assert sql(f"SELECT name FROM profile_groups WHERE id='{GA}';", UA) == "Group"
+
+        # A genuinely authorised explicit grant enables the new action.
+        sql(f"UPDATE project_grants SET permissions=4101 WHERE user_id='{UM}';", UA)
+        sql(f"INSERT INTO profile_groups(id,project_id,org_id,name,name_key,rank) VALUES ('{GM}','{PA}','{A}','Allowed','allowed',2048);", UM)
+        sql(f"UPDATE profile_group_members SET group_id='{GM}' WHERE profile_id='{FA}';", UM)
+        assert sql(f"SELECT group_id FROM profile_group_members WHERE profile_id='{FA}';", UM) == GM
+        sql(f"UPDATE project_grants SET expires_at=now()-interval '1 second' WHERE user_id='{UM}';", UA)
+        assert sql("SELECT count(*) FROM profile_groups;", UM) == "0", "Expired membership loses read access"
+        print("EW03_PG_RBAC: PASS (tenant/project isolation; old grant denied; explicit grant allowed; expiry; cross-scope writes rejected)", flush=True)
+
+        # New profiles from an old client with only View+CreateProfile still work.
+        sql(f"UPDATE project_grants SET permissions=129,expires_at=NULL WHERE user_id='{UM}';", UA)
+        old_revision = int(sql(f"SELECT revision FROM profile_group_scopes WHERE project_id='{PA}';", UA))
+        sql(f"""INSERT INTO profiles(id,org_id,project_id,name,persona_id,fp_seed,created_by)
+          VALUES ('aaaaaaaa-2222-0000-0000-000000000099','{A}','{PA}','Old create','fixture','\\x0102030405060708','{UM}');""", UM)
+        assert int(sql(f"SELECT revision FROM profile_group_scopes WHERE project_id='{PA}';", UA)) > old_revision
+
+        sql(f"INSERT INTO projects(id,org_id,name,created_by) VALUES ('{PA2}','{A}','Target','{UA}');", UA)
+        sql(f"UPDATE profiles SET project_id='{PA2}' WHERE id='{FA}';", UA)
+        assert sql(f"SELECT group_id IS NULL AND project_id='{PA2}' FROM profile_group_members WHERE profile_id='{FA}';", UA) == "t"
+        sql(f"UPDATE profiles SET project_id='{PA}' WHERE id='{FA}';", UA)
+        assert sql(f"SELECT group_id IS NULL FROM profile_group_members WHERE profile_id='{FA}';", UA) == "t"
+        # An old EditProfile grant can still perform the original project move.
+        sql(f"UPDATE project_grants SET permissions=5 WHERE user_id='{UM}'; INSERT INTO project_grants(project_id,user_id,permissions,granted_by) VALUES ('{PA2}','{UM}',5,'{UA}');", UA)
+        sql(f"UPDATE profiles SET project_id='{PA2}' WHERE id='{FA}';", UM)
+        assert sql(f"SELECT group_id IS NULL FROM profile_group_members WHERE profile_id='{FA}';", UA) == "t"
+        sql(f"UPDATE profiles SET project_id='{PA}' WHERE id='{FA}';", UM)
+        sql(f"UPDATE profile_group_members SET group_id='{GA}' WHERE profile_id='{FA}';", UA)
+        sql(f"DELETE FROM profile_groups WHERE id='{GA}';", UA)
+        assert sql(f"SELECT count(*) FROM profiles WHERE id='{FA}';", UA) == "1"
+        assert sql(f"SELECT group_id IS NULL FROM profile_group_members WHERE profile_id='{FA}';", UA) == "t"
+        sql(f"UPDATE project_grants SET permissions=257 WHERE user_id='{UM}';", UA)
+        revision_before_trash = int(sql(f"SELECT revision FROM profile_group_scopes WHERE project_id='{PA}';", UA))
+        sql(f"UPDATE profiles SET deleted_at=now() WHERE id='{FA}';", UM)
+        assert int(sql(f"SELECT revision FROM profile_group_scopes WHERE project_id='{PA}';", UA)) > revision_before_trash
+        sql(f"UPDATE profiles SET deleted_at=NULL WHERE id='{FA}';", UM)
+        print("EW03_PG_COMPATIBILITY: PASS (old profile edits preserve groups; old narrow creator works; moves detach without resurrection; deleting group retains profile)", flush=True)
+
+        revision = int(sql(f"SELECT revision FROM profile_group_scopes WHERE project_id='{PA}';", UA))
+        query = f"UPDATE profile_group_scopes SET revision=revision+1 WHERE project_id='{PA}' AND revision={revision} RETURNING revision;"
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: sql(query, UA), range(2)))
+        assert sum(bool(value) for value in results) == 1
+        print("EW03_PG_CAS: PASS (two actual independent sessions; one revision winner, stale write changes nothing)", flush=True)
+        if server_tests:
+            port = cmd("docker", "port", cid, "5432/tcp").rsplit(":", 1)[1]
+            env = {**os.environ, "DATABASE_URL": f"postgres://fury_ew@127.0.0.1:{port}/fury_fixture"}
+            result = subprocess.run(["cargo", "test", "--locked", "-p", "fury-server"], cwd=ROOT,
+                                    env=env, timeout=300, capture_output=True, text=True, encoding="utf-8",
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            evidence = ROOT / "dist-win/environment-group-server-tests.log"
+            evidence.parent.mkdir(parents=True, exist_ok=True)
+            evidence.write_text(result.stdout + result.stderr, encoding="utf-8")
+            for line in (result.stdout + result.stderr).splitlines():
+                if line.startswith(("running ", "test result:", "SKIPPED")) or "FAILED" in line:
+                    print(line, flush=True)
+            assert result.returncode == 0, "Real owner/RLS server suite failed"
+            print("EW03_SERVER_SUITE: PASS (DATABASE_URL pointed only at the owned tmpfs fixture)", flush=True)
+    finally:
+        if cid:
+            labels = json.loads(cmd("docker", "inspect", "--format", "{{json .Config.Labels}}", cid))
+            assert labels.get("fury.task") == "environment-groups", "Only this owned container may be removed"
+            cmd("docker", "rm", "-f", cid)
+            assert not cmd("docker", "ps", "-aq", "--filter", f"name=^/{NAME}$")
+            print("EW03_PG_CLEANUP: PASS (owned tmpfs container removed; no volume or host fixture allocated)", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server-tests", action="store_true")
+    run(parser.parse_args().server_tests)

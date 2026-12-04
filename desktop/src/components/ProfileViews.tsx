@@ -18,7 +18,7 @@ export function ProfileViews({ prefs, filters, active, projects, onApply, onChan
     if (name === null) return;
     if (!viewNameValid(name) || (!rename && prefs.views.length >= 30) || prefs.views.some(v => v.id !== (rename ? chosen : "") && v.name.toLowerCase() === name.toLowerCase())) { setMessage(t("pw.nameInvalid")); return; }
     const id = rename ? chosen : crypto.randomUUID();
-    const view: ProfileView = rename && current ? { ...current, name } : { ...filters, id, name, project: active ? { id: active.id, origin: active.origin } : null, columns: [...prefs.columns], sort: prefs.sort };
+    const view: ProfileView = rename && current ? { ...current, name } : { ...filters, id, name, project: active ? { id: active.id, origin: active.origin } : null, columns: [...prefs.columns], sort: prefs.sort, grouping: structuredClone(prefs.grouping) };
     onChange({ ...prefs, views: rename ? prefs.views.map(v => v.id === id ? view : v) : [...prefs.views, view] });
     setChosen(id); setMessage("");
   };

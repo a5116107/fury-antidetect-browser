@@ -2185,3 +2185,46 @@ Python验证器3通过；ruff通过；desktop tsc --noEmit exit0；server cargo 
 exit0。新权限位测试6项是共享145的子集，不重复相加。原型及真实双核证据
 不能替代DB升级／回滚、旧客户端写入和偏好迁移；EW03保持partial，EW04–26
 未完成，源码合同未声称已加载到用户安装版。
+
+## 2026-12-05 — EW03 分组模式与旧客户端／偏好兼容验收
+
+接续用户“继续推进任务”，在同一Fury工作区完成增量模式和兼容层；前阶段
+fd9356f已提交并核对用户Fork custom/main，保留原官方upstream只读边界。
+
+SQLite与PostgreSQL都采用独立scope/revision、组和环境关联表，不向旧Profile
+写入DTO加group字段，避免旧客户端编辑时擦掉新元数据。当前原Store迁移
+入口事务执行新模式，已有环境初始化按原name＋稳定ID排序，重复打开只补
+缺失关联而不重排现有rank。组删除SET NULL保留环境；跨项目移动解除旧组，
+移回不恢复旧关联；回收站保留组并推进scope revision。核心数据没有重写。
+
+PostgreSQL0024由SQLx单事务执行；初始化读取两个组织前在事务锁内暂免
+projects／profiles的owner FORCE约束，随后恢复，外界没有可提交的宽松窗口。
+用真实非superuser数据库所有者验证迁移、事务回滚后无半套对象、提交后源表
+与新表FORCE均恢复、跨组织／项目FK和RLS。旧1023不获新权，显式4101可操作，
+到期撤权；旧129创建、5跨项目移动、257回收站处理保留原行为。两个独立会话
+对同一revision实际竞争，一次成功一次不改动状态。新增group业务路由仍属
+EW15／EW22，不把模式和SQL验收冒称已装到用户界面。
+
+偏好保留外层version1及原localStorage key，内嵌grouping独立version1：仅显示
+引用／排序／折叠／最近使用，不是第二环境库存。旧收藏、视图、列、排序保留，
+新视图可存和恢复grouping；老视图缺字段时不清当前grouping。损坏新字段只
+恢复新字段并提示，不能把原收藏与视图一起清空。保存后内存与磁盘使用同一
+sanitize结果。旧程序降级可读原数据，保存可能丢新增显示偏好，但数据库里的
+业务组／关联／rank保持；不为了兼容维持两套工作台存储实现。
+
+实际验证：Agent全套473PASS／2既有ignored；桌面全套58PASS；服务器全套
+69PASS、真实DATABASE_URL只指向自有tmpfs PostgreSQL；SQLite模式4项为
+473的子集。偏好模型回归／tsc／ruff通过，迁移与CAS实际用例通过。
+tools/verify-profile-group-schema.py在finally移除带任务标签的自有容器，验证
+无volume／host fixture；旧宿主拒绝的44922829B目录仍保留，未重试清理。
+
+失败保留：初始PG夹具seed不足8字节被既有约束拒绝，修正夹具后通过；
+SQLx0.9拒绝测试动态DROP标识符后，对隔离库实际标识符限制ASCII字符再用
+AssertSqlSafe；偏好测试发现原型对象可绕过空Object.entries校验，增加plain
+object约束后通过。第一次服务器子进程日志未捕获完整计数，修复验证器的
+capture_output后重跑，实际输出69PASS，非据exit0猜测测试数或RLS执行。
+
+EW原26项现EW01–EW03已验收3项，余23项；EW04生命周期依赖就绪，组CRUD、
+精准清理和正式UI仍保留各自原验收。没有安装／替换用户程序、运行用户环境、
+读取真实Cookie／历史、修改系统代理或迁移外部团队服务。原PM仍14＝11已验收
+／3部分，不取消供应商、实体手机、签名／实体恢复和WSLg等外部观察。

@@ -8,7 +8,8 @@ export function useProfileWorkspace(scope: string) {
   const read = () => {
     try {
       const raw = localStorage.getItem(key);
-      const prefs = raw ? sanitizeWorkspace(JSON.parse(raw)) : newWorkspacePrefs();
+      let groupingRecovered = false;
+      const prefs = raw ? sanitizeWorkspace(JSON.parse(raw), () => { groupingRecovered = true; }) : newWorkspacePrefs();
       // Migrate the old global profile sort once, into this machine's local
       // presentation scope; never reuse it for another operator's account.
       if (!raw && scope === "local") {
@@ -20,7 +21,7 @@ export function useProfileWorkspace(scope: string) {
           return { key, prefs: migrated, error: "" };
         }
       }
-      return { key, prefs, error: "" };
+      return { key, prefs, error: groupingRecovered ? "pw.storageInvalid" : "" };
     } catch { return { key, prefs: newWorkspacePrefs(), error: "pw.storageInvalid" }; }
   };
   const [state, setState] = useState(read);
@@ -29,9 +30,13 @@ export function useProfileWorkspace(scope: string) {
   const visible = state.key === key ? state : { key, prefs: newWorkspacePrefs(), error: "" };
   const save = (prefs: WorkspacePrefs) => {
     let error = "";
-    try { localStorage.setItem(key, JSON.stringify(sanitizeWorkspace(prefs))); }
+    let clean = prefs;
+    try {
+      clean = sanitizeWorkspace(prefs, () => { error = "pw.storageInvalid"; });
+      localStorage.setItem(key, JSON.stringify(clean));
+    }
     catch { error = "pw.storageFailed"; }
-    const next = { key, prefs, error }; latest.current = next; setState(next);
+    const next = { key, prefs: clean, error }; latest.current = next; setState(next);
   };
   return { ...visible, save, update: (change: (p: WorkspacePrefs) => WorkspacePrefs) => save(change(latest.current.key === key ? latest.current.prefs : visible.prefs)),
     reset: () => save(newWorkspacePrefs()), retry: () => save(visible.prefs) };
