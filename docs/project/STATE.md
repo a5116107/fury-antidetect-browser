@@ -1,27 +1,28 @@
 # Project state
 
 <!-- resume:start -->
-PV7localrepairverified/installed2026-12-03;14=11verified/3partial,notallDone.
-Fury/maindabf3b7source;ownedorigin/custom/mainsynced;oneworktree;PiBrowseuntouched.
-Fixauthawareautoimport+truthfultimeout/EOF+localizedrowfailures/compactsummary/
-recheck/queued/cancel/focus/restoredselection/partiallineremap;noautotypeedit.
-Agent468PASS/2ignored;desktop57PASS;IPC/source/models/tscPASS;cleanup23/11skips.
-Finalinstallednative900x560dark/lightandreal2-clientteamautoauthE2EPASS,
-page/console/networkerrors0;originalreceipt/retry/revoke/switchboundariespass.
-Manager0e45daee/Agentbc5692beequalsfinalbuild/sidecar;setupdd41fbd6at
-currentdeliverypath;rollback-proxy-protocolkeepsold7e1958e8/b467e023/6add718f.
-NormalmanagerPID291764openonProxies(no-debug);entries/form/cancel/reopen
-PASS;all12table/draftciphertext+OSdigestsunchanged(4profiles/46proxies).
-Noactualsave/rebind/rotation/providerextract/OSchangeorbrowserstop.
-ActualtwosampleprobesviaoriginalfrontstillTIMEOUT;notwrongprotocolor
-providerrecoveryproof. Usercanrecheckwithnewclassification;oldhistoryretained.
-Newtaskfixtures/Docker/supersededJSreclaimed;evidence/caches/rollbackretained.
-Sourcecommitdabf3b7pushed;actualownedremoteSHAequal;sourcecheckoutclean.
-Next=actualgateway/otherexternalobservationsbelow;noindependentcodeworkleft.
-ExternalPM03actualprovider/CP4,PM12handset,PM14signer/restore/WSLg+historical
-host-rejectedcleanupremainwithownersbelow;PV7localrepairnotgatewayhealth.
+EWplanonly2026-12-04:ENVIRONMENT_WORKSPACE.md;26implementationtasksnotstarted.
+10requirements/7acceptancegroups;59dependencyedgesDAG/16locallinksPASS.
+Noappcode/build/install/migration/realcookie-historyread/cleanup/start/stop.
+Next=EW01/EW02onlyafterexplicitimplementationinstruction;notautoresumedcode.
+UserconfirmedbothEW20focusandEW21reseed;separateactions,all26notstarted.
+Fury/main0dd8b96researchbaseline;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
+Original14=11verified/3partial;PM03/PM12/PM14externalacceptanceretained.
+PV7localrepairverified/installed2026-12-03;Agent468PASS/2ignored;desktop57PASS;
+IPC/source/models/tsc/native900x560dark-light/real2-clientteamautoauthPASS.
+InstalledManager0e45daee/Agentbc5692be=finalbuild/sidecar;setupdd41fbd6;
+rollback-proxy-protocol=7e1958e8/b467e023/6add718f;prior4profiles/46proxies
+and12table/OSdigestsunchanged;notremeasuredbythisdocumentationtask.
+Actual2gatewayprobesviaoriginalfrontTIMEOUT;notproviderrecoveryproof.
+PV7dabf3b7pushed/verified;newfixturesreclaimed;evidence/caches/rollbackretained.
+ExternalPM03provider/CP4,PM12handset,PM14signer/restore/WSLg+host-rejected
+cleanupremainwithownersbelow;EWplanningdoesnotclosethem.
 <!-- resume:end -->
 ## Acceptance
+- EW new scope: [detailed plan and 26-task definitions](ENVIRONMENT_WORKSPACE.md)
+  documented; 10 requirements/7 acceptance groups, unique IDs/acyclic deps/
+  local links checked. Plan only, all implementation pending; user confirmed
+  both quick switching and separately confirmed fingerprint regeneration.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
 - PV5 verified/installed and delivered to the owned Fork: responsive import,

@@ -2079,3 +2079,55 @@ custom/main; actual remote SHA equals the local commit and the source checkout
 is clean with one worktree. The final state retains original14=11verified/3
 partial and the actual two gateway timeout observations; source delivery and
 local repair do not close provider/handset/signing/physical-restore acceptance.
+
+## 2026-12-04 — EW 新增环境工作台范围，仅交付规划
+
+用户在 Cookie 编辑／导入／导出、曾访问网站及单站点 Cookie／缓存清理需求上，
+追加一键切换环境、业务分组和排序，明确要求详细方案与任务清单。本轮采用
+plan-only 边界，不沿用此前全局继续指令擅自启动这一新增范围的业务实现。
+
+在 Fury main@0dd8b96、单 worktree、初始干净的工作区上检查现有实现，原位复用
+Cookies.tsx、cookies.rs／bidi.rs、项目 ACL、WorkspacePrefs、sort.ts／虚拟列表、
+CommandPalette 和既有 reseed。新增专题 ENVIRONMENT_WORKSPACE.md，26 项任务、
+10 条需求、7 组验收；原 PM 总数仍14，11 verified／3 partial，不把新增计划
+记为已实现或取消原供应商／实体手机／签名／物理恢复／WSLg观察。
+
+提案区分激活／启动已有环境与重新生成指纹；前者保留原身份和登录态，后者
+仍是独立风险操作。之前的一次语义澄清尚未收到回答，EW21 新增范围待确认；
+文档中的推荐方案不等于用户已批准。业务分组与项目授权分开，个人显示偏好
+与团队共享手动 rank 分开，旧权限 bit、旧视图和现有用户数据不得静默改变。
+
+技术研究约束：CDP Network.clearBrowserCache 是全环境操作；Chrome 按 origin
+的缓存清理候选不等于 Firefox 已支持同一能力，Chrome 批量 Cookie 删除还可能
+扩大可注册域。实际 Gecko 启动路径限制扩展加载。双核缓存／分区隔离必须由
+EW01／EW12／EW13 实证，不允许用“显示不支持”把用户原目标标成完成。
+
+本轮执行的内存内 Python 文档合约检查实际返回：26 个任务 ID 唯一完整、
+56 条依赖无环、10/10 需求映射、7/7 验收定义、16 条本地链接解析通过。
+8 条官方参考链接沿用本轮先前只读查阅，不重复联网验证；不声称做过新增
+业务测试或真实站点清理。仅交付专题、全局索引、STATE 与本追加记录，
+没有修改应用代码、迁移、构建／安装、真实 Cookie／历史或运行中的环境。
+
+同日用户回复已解除上述语义等待：“两者都要：快速切换已有环境；另提供明确
+确认的重新生成指纹”。据此把 EW20／EW21 都列为必做，更新专题、全局索引和
+STATE，不再将 EW21 标为待确认。新增指纹重建的变化预览、新身份副本默认不带
+登录数据、原地替换恢复点、版本／幂等和实证验收；EW23 新增依赖 EW21，
+依赖边由56变为57，需在最终文档检查复核。本回复确认需求，不把本轮
+“详细方案与任务清单”的交付边界改成业务实现授权。
+
+范围更新后的最终结构检查实际通过：26 个唯一任务、57 条依赖无环、
+10/10 需求映射、7/7 验收组（含指纹重建）、16 条本地链接与全局／STATE
+交叉引用；STATE 为98行／6963字节，当时未超过100行／8192字节预算。
+设计复核另澄清：已运行环境激活不申请租约，未运行目标启动正常申请；
+新身份副本另需 CreateProfile，Cookie 带入走受权导入／导出而非复制会话目录；
+迁移保留旧稳定顺序，并纳入 Cookie 容量／旧记录逐出验证。这些是实施验收
+要求，不是本轮已执行的业务操作。
+
+依赖复核发现：双核缓存若只写成正文条件，任务图仍可能先关闭最终回归。
+已将 EW12／EW13 都补为 EW23 的完整关单依赖，独立已就绪用例仍可先测；
+当前依赖边为59。EW02 的原型和四态显式补入用户已确认的指纹重建流程。
+
+最终内容检查实际返回26任务／59依赖无环、10需求／7验收组、16本地链接，
+STATE为98行／6953字节；仅4个本轮Markdown且DECISIONS追加约束通过。
+首次暂存差异检查发现专题EOF多一个空行（exit2），已原位去掉该空行，
+重跑 git diff --cached --check 实际exit0；不是声称首次所有检查全通过。
