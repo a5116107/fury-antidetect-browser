@@ -28,6 +28,7 @@ use tokio::sync::Mutex;
 mod tasks;
 mod workflows;
 mod backup;
+mod cookies;
 
 use crate::launcher;
 use crate::paths;
@@ -283,11 +284,9 @@ pub struct Agent {
     backup_jobs: crate::backup::Jobs,
     backup_lock: Mutex<()>,
     running: Mutex<HashMap<String, Running>>,
-    /// Profiles whose launch has begun and whose browser is not in `running`
-    /// yet. Checked and taken under the `running` lock, with it, so that two
-    /// launches of one profile cannot both get past "already open" in the
-    /// seconds a launch takes (exit check, bundle pull). See [`Opening`].
-    opening: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    /// One lifecycle/data operation per profile, including launch and the full
+    /// close/push phase after removal from `running`. See [`ProfileOperation`].
+    profile_operations: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
     /// Deliberately NOT a field holding the path. See [`Self::core`].
     /// Progress of a core download, if one was asked for. Shared rather than
     /// owned because the download outlives the IPC call that started it: 134 MB
@@ -315,26 +314,26 @@ pub struct Agent {
     api_status: tokio::sync::watch::Sender<crate::http::ApiListenerStatus>,
 }
 
-/// A profile's place in [`Agent::opening`], given back when dropped.
-///
-/// Dropped on every way out of a launch: success (the browser is in `running`
-/// by then), an error at any of its `?`, and a launch future dropped half way
-/// -- an IPC client that went away -- which an explicit release at each
-/// return would miss.
-struct Opening {
+/// An operation's exclusive profile lease, released on every return/drop.
+/// Multi-step exchanges reuse the same lease for normal launch and close.
+struct ProfileOperation {
     set: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
     id: String,
 }
 
-impl Opening {
-    /// None when a launch of this profile is already under way.
+impl ProfileOperation {
+    /// None when another lifecycle/data operation owns this profile.
     fn take(set: &Arc<std::sync::Mutex<std::collections::HashSet<String>>>, id: &str) -> Option<Self> {
         let fresh = set.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
         fresh.then(|| Self { set: Arc::clone(set), id: id.to_string() })
     }
+
+    fn require(set: &Arc<std::sync::Mutex<std::collections::HashSet<String>>>, id: &str) -> anyhow::Result<Self> {
+        Self::take(set, id).ok_or_else(|| Coded { code: "profile.operationBusy", message: "profile.operationBusy".into() }.into())
+    }
 }
 
-impl Drop for Opening {
+impl Drop for ProfileOperation {
     fn drop(&mut self) {
         self.set.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
     }
@@ -487,7 +486,7 @@ impl Agent {
             backup_jobs: Default::default(),
             backup_lock: Default::default(),
             running: Mutex::new(HashMap::new()),
-            opening: Default::default(),
+            profile_operations: Default::default(),
             core_download: Default::default(),
             mirror: crate::mirror::Hub::new(),
             mirror_start:Default::default(),
@@ -838,8 +837,21 @@ impl Agent {
     /// Nothing open and nothing in flight that this process has to finish:
     /// no browser alive, no core download half done.
     fn cancel_idle_exit(&self) {
-        let _opening=self.opening.lock().unwrap_or_else(|e|e.into_inner());
+        let _opening=self.profile_operations.lock().unwrap_or_else(|e|e.into_inner());
         self.exit_when_idle.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    async fn profile_operation(&self, id: &str) -> anyhow::Result<ProfileOperation> {
+        // Register under the same gate that starts a backup job. Either the
+        // backup has begun and this action stops here, or its worker observes
+        // this profile lease before taking a snapshot.
+        let _backup = self.backup_lock.lock().await;
+        if self.backup_jobs.running() {
+            return Err(Coded { code: "backup.alreadyRunning", message: "backup.alreadyRunning".into() }.into());
+        }
+        let operation = ProfileOperation::require(&self.profile_operations, id)?;
+        self.cancel_idle_exit();
+        Ok(operation)
     }
 
     async fn idle(&self) -> bool {
@@ -847,7 +859,7 @@ impl Agent {
             let mut running = self.running.lock().await;
             running.iter_mut().all(|(_, e)| matches!(e.child.try_wait(), Ok(Some(_))))
         };
-        let no_launch=self.opening.lock().unwrap_or_else(|e|e.into_inner()).is_empty();
+        let no_launch=self.profile_operations.lock().unwrap_or_else(|e|e.into_inner()).is_empty();
         none_open && no_launch && !self.devices.active().await && !self.backup_jobs.running() && self.backup_lock.try_lock().is_ok() && !self.core_download.lock().await.running && !self.farms.lock().await.list.iter().any(|f|!f.paused&&!f.finished()&&f.targets.iter().any(|t|t.is_local()))
     }
 
@@ -890,7 +902,7 @@ impl Agent {
                 // After the stops above, so a team profile's bundle has been
                 // pushed before the process that pushes it goes.
                 if agent.exit_when_idle.load(std::sync::atomic::Ordering::SeqCst) && agent.idle().await {
-                    let opening=agent.opening.lock().unwrap_or_else(|e|e.into_inner());
+                    let opening=agent.profile_operations.lock().unwrap_or_else(|e|e.into_inner());
                     if opening.is_empty() && agent.exit_when_idle.load(std::sync::atomic::Ordering::SeqCst) {
                         tracing::info!("the last profile closed after the shell quit; exiting");
                         std::process::exit(0);
@@ -1374,7 +1386,7 @@ impl Agent {
                 if self.running.lock().await.get_mut(&id).is_some_and(|r|r.child.try_wait().is_ok_and(|s|s.is_none())) {
                     return Err(core_error(anyhow::anyhow!("core.inUse")));
                 }
-                let _opening=Opening::take(&self.opening,&id).ok_or_else(||core_error(anyhow::anyhow!("core.inUse")))?;
+                let _opening=ProfileOperation::take(&self.profile_operations,&id).ok_or_else(||core_error(anyhow::anyhow!("core.inUse")))?;
                 let ack=params.get("ack").and_then(|v|v.as_bool()).unwrap_or(false);
                 match method {
                     "core.switchProfile"=>crate::cores::profile::switch(&self.store,&id,&str_param(&params,"version")?,ack).await,
@@ -1433,6 +1445,7 @@ impl Agent {
             // and the operator would have no way to tell it happened.
             "profiles.trim" => {
                 let id = str_param(&params, "id")?;
+                let _operation = self.profile_operation(&id).await?;
                 if self.running.lock().await.contains_key(&id) {
                     anyhow::bail!("close the profile first — Chromium holds its cache open");
                 }
@@ -2718,6 +2731,7 @@ impl Agent {
 
             "profiles.reseed" => {
                 let id = str_param(&params, "id")?;
+                let _operation = self.profile_operation(&id).await?;
                 if self.running.lock().await.contains_key(&id) {
                     anyhow::bail!("close the profile first — a fingerprint must not change mid-session");
                 }
@@ -3048,80 +3062,22 @@ impl Agent {
             // would be on this machine and nowhere else.
             "profile.cookies.export" | "profile.cookies.import" => {
                 let id = str_param(&params, "id")?;
-                let importing = method.ends_with("import");
-
-                let incoming: Vec<serde_json::Value> = if importing {
-                    let raw = params
-                        .get("cookies")
-                        .ok_or_else(|| anyhow::anyhow!("missing parameter \"cookies\""))?;
-                    serde_json::from_value(raw.clone())
-                        .map_err(|e| anyhow::anyhow!("cookies must be a JSON array: {e}"))?
-                } else {
-                    Vec::new()
-                };
-
-                let open = self
-                    .running
-                    .lock()
-                    .await
-                    .get(&id)
-                    .and_then(|r| r.ws_endpoint.clone());
-
-                let (ws, opened_here) = match open {
-                    Some(ws) => (ws, false),
-                    None => {
-                        if self.running.lock().await.contains_key(&id) {
-                            anyhow::bail!(
-                                "this profile is open without a debugging port, so its cookies \
-                                 cannot be reached. Close it and try again, or launch it with \
-                                 CDP enabled"
-                            );
-                        }
-                        let out = self.launch(&id, None, None, None, None, true, false, false).await?;
-                        let ws = out
-                            .get("ws_endpoint")
-                            .and_then(|v| v.as_str())
-                            .map(str::to_string)
-                            .ok_or_else(|| {
-                                anyhow::anyhow!(
-                                    "the browser started but never wrote a debugging endpoint, so \
-                                     there is nothing to read cookies through"
-                                )
-                            })?;
-                        (ws, true)
-                    }
-                };
-
-                let result = if importing {
-                    crate::cookies::import(&ws, &incoming).await.map(|r| {
-                        json!({
-                            "imported": r.accepted,
-                            // Named rather than buried: a session cookie does
-                            // not survive the profile closing, and this call
-                            // closes it.
-                            "session_only": r.session_only,
-                            "skipped": r.skipped,
-                        })
-                    })
-                } else {
-                    crate::cookies::export(&ws)
-                        .await
-                        .map(|c| json!({ "cookies": c }))
-                };
-
-                // Closed whatever happened. A browser left running because the
-                // import failed is a locked profile nobody else can open, and
-                // the operator has no reason to know it is there.
-                if opened_here {
-                    if let Err(e) = self.stop(&id).await {
-                        tracing::warn!(error = %e, "could not close the profile after a cookie exchange");
-                    }
-                }
-                result
+                let incoming = if method.ends_with("import") {
+                    Some(serde_json::from_value::<Vec<serde_json::Value>>(
+                        params.get("cookies").cloned().ok_or_else(|| anyhow::anyhow!("missing cookies"))?,
+                    ).map_err(|_| anyhow::anyhow!("cookies must be a JSON array"))?)
+                } else { None };
+                let agent = self.me.get().and_then(|weak| weak.upgrade())
+                    .ok_or_else(|| anyhow::anyhow!("profile.operationUnavailable"))?;
+                // The worker owns launch -> exchange -> normal close. A vanished
+                // client drops only this waiter, never the mandatory cleanup.
+                tokio::spawn(agent.exchange_cookies(id, incoming)).await
+                    .map_err(|_| Coded { code: "ck.outcomeUnknown", message: "ck.outcomeUnknown".into() })?
             }
 
             "profile.pack" => {
                 let id = str_param(&params, "id")?;
+                let _operation = self.profile_operation(&id).await?;
                 {
                     let running = self.running.lock().await;
                     if running.contains_key(&id) {
@@ -3557,6 +3513,23 @@ impl Agent {
         background: bool,
         headless: bool,
     ) -> anyhow::Result<serde_json::Value> {
+        let operation = self.profile_operation(profile_id).await?;
+        self.launch_with_operation(profile_id, server, lock_token, inline, team, cdp, background, headless, &operation).await
+    }
+
+    async fn launch_with_operation(
+        &self,
+        profile_id: &str,
+        server: Option<crate::sync::Server>,
+        lock_token: Option<String>,
+        inline: Option<Profile>,
+        team: Option<TeamKeys>,
+        cdp: bool,
+        background: bool,
+        headless: bool,
+        operation: &ProfileOperation,
+    ) -> anyhow::Result<serde_json::Value> {
+        anyhow::ensure!(operation.id == profile_id, "profile.operationMismatch");
         self.cancel_idle_exit();
         let profile_key = team.as_ref().map(|t| t.profile_key);
         let key_generation = team.as_ref().and_then(|t| t.key_generation);
@@ -3584,7 +3557,7 @@ impl Agent {
         // `running`, or the launch failed and the profile is free again.
         let _route_lease = self.route_lock.read().await;
         let front_config = self.store.front_proxy().await?.resolved()?;
-        let (closed_unseen, _opening) = {
+        let closed_unseen = {
             let mut running = self.running.lock().await;
             let closed_unseen = match running.get_mut(profile_id) {
                 // try_wait rather than a stored flag: the browser may have been
@@ -3598,17 +3571,14 @@ impl Agent {
                 }
                 None => false,
             };
-            // The same sentence: to whoever clicked twice, it is open.
-            let opening = Opening::take(&self.opening, profile_id)
-                .ok_or_else(|| anyhow::anyhow!("this profile is already open"))?;
-            (closed_unseen, opening)
+            closed_unseen
         };
         // Closed from its own window and not yet reaped. The whole teardown,
         // not just the relay: this used to abort the relay and drop the entry,
         // so a team profile reopened within two seconds of closing never
         // pushed the session it had just finished.
         if closed_unseen {
-            if let Err(e) = self.stop(profile_id).await {
+            if let Err(e) = self.stop_with_operation(profile_id, operation).await {
                 tracing::warn!(profile = %profile_id, error = format!("{e:#}"), "could not tidy up after it");
             }
         }
@@ -4277,6 +4247,12 @@ impl Agent {
     }
 
     async fn stop(&self, profile_id: &str) -> anyhow::Result<serde_json::Value> {
+        let operation = self.profile_operation(profile_id).await?;
+        self.stop_with_operation(profile_id, &operation).await
+    }
+
+    async fn stop_with_operation(&self, profile_id: &str, operation: &ProfileOperation) -> anyhow::Result<serde_json::Value> {
+        anyhow::ensure!(operation.id == profile_id, "profile.operationMismatch");
         // A browser that closes leaves the synchronised group; its socket is
         // about to die anyway, and a member with no browser is a target that
         // swallows every mirrored action.
@@ -5291,8 +5267,12 @@ mod double_launch_tests {
         let second = tokio::time::timeout(std::time::Duration::from_secs(2), launch())
             .await
             .expect("the second launch must answer at once, not wait on the proxy too");
-        let err = format!("{:#}", second.expect_err("a second launch of a profile being opened"));
-        assert!(err.contains("already open"), "{err}");
+        let error = second.expect_err("a second launch of a profile being opened");
+        assert_eq!(error.downcast_ref::<super::Coded>().unwrap().code, "profile.operationBusy");
+        for method in ["profile.stop", "profiles.reseed", "profiles.trim", "profile.pack", "profile.cookies.export"] {
+            let error = agent.dispatch(method, serde_json::json!({"id":"p-double"})).await.unwrap_err();
+            assert_eq!(error.downcast_ref::<super::Coded>().unwrap().code, "profile.operationBusy", "Concurrent {method}");
+        }
 
         // A launch that goes away -- here dropped, in life failed -- frees the
         // profile: the next one gets as far as the proxy again.

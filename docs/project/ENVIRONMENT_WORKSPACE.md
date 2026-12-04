@@ -498,3 +498,17 @@ Windows与Linux真实管理器、实际Chromium与Camoufox内核验证，Linux�
 实际PostgreSQL服务器全套69测试通过，未跳过RLS验收；本地Agent及桌面完整回归与最新计数见STATE。前一次PG验证夹具误用不足8字节的seed，被原fp_seed约束拒绝，修正夹具后通过，原失败保留；SQLx0.9拒绝动态DROP标识符测试代码后，限定只来自隔离库的字母数字／下划线名称再使用AssertSqlSafe，没有放宽生产SQL边界。原型与已有真实双核结果未因本次迁移重复运行。
 
 交付层级：源码、隔离模式迁移与兼容验收；没有安装新版或迁移用户本机／外部团队库。下一依赖就绪任务是EW04统一数据操作生命周期；分组CRUD／排序／界面仍按EW15–EW18接入，原PM外部观察不变。
+
+## 22. EW04 首批生命周期修复与保留验收（2026-12-05）
+
+原位扩展原来的Opening租约为ProfileOperation，只有一份registry；常规launch／stop持有至启动登记或正常关闭／推包完成，缓存trim、reseed、pack及原内核切换参与同一互斥。备份沿用原backup_lock和操作registry，Cookie交换不另造调度器或隐藏启动路径。
+
+原IPC内联Cookie交换被替换为[同一生命周期下的工作函数](../../agent/src/ipc/cookies.rs)：工作函数拥有一次操作租约，并复用普通launch／stop；等候客户端离开只丢弃waiter，不中断必要清理。运行中的环境不归该交换关闭；临时启动的环境在解析endpoint失败、Cookie交换失败等路径也正常关闭／推包。清理／回传失败显示“可能已执行，请核对”，不再仅写日志却返回成功；协议等待有30秒边界，超过时显示结果待核对，不盲目重放。
+
+desktop仅为Cookie命令覆盖普通launch＋交换＋stop的IPC上限，status等普通读取仍30秒；这不承诺总启动耗时，也不代替后续进度／取消界面。Busy通过结构化code呈现，HTTP映射409；Cookie缺数据通道、清理失败和结果未定均提供本地化原因。主表3语言与12套完整locale同时补齐，不用英文fallback掩盖缺失翻译。会话Cookie提示改为依内核／会话设置、重启核对，不再作“所有内核关闭后必丢失”的统一断言。
+
+验收层级：新增单测覆盖清理失败不报成功、取消waiter后工作函数仍持租约至结束、备份互斥／idle退出保护；既有并发启动用例扩展验证同时stop／reseed／trim／pack／Cookie读取均明确busy，失败／future丢弃后租约释放。Agent完整476PASS／2既有ignored；desktop59PASS；全部locale的tsc和验证器ruff通过。
+
+[真实managed Chromium验证](../../tools/verify-cookie-lifecycle.py)使用Cargo实际产物SHA前缀3b466fe4和隔离Agent／profile／本地认证代理：关闭环境import→关闭→export重新启动读回、运行环境成功／失败交换都保持运行、另一无数据通道环境报ck.debugRequired且两环境不误关、失败的临时交换正常释放。当前运行的临时目录、Agent、浏览器和代理服务已回收，原桌面偏好与所用程序摘要不变。证据dist-win/environment-cookie-{build-identity.json,lifecycle-runtime.log,agent-suite.log,desktop-suite.log,typecheck.log}；没有声称用户安装版已加载此代码。
+
+EW04仍未完整完成：统一任务进度与显式取消、执行时团队最新权限复核、解包／导入／恢复／批量身份写入等剩余互斥、真实Firefox同等流程和受限团队交接仍需后续验收。当前切片不关闭EW04，不把worker对调用方消失的保护冒充完整取消功能。

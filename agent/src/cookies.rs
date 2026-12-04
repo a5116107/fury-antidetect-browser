@@ -145,13 +145,9 @@ pub async fn import(ws_endpoint: &str, cookies: &[serde_json::Value]) -> anyhow:
         anyhow::bail!("nothing to import: no line carried both a name and a domain");
     }
     let accepted = prepared.len();
-    // A cookie with no expiry is a session cookie, and Chromium does not write
-    // those to disk — so when this import opened the profile itself, they are
-    // gone the moment it closes again. Measured: two cookies in, one out.
-    //
-    // That is the browser behaving correctly, and it is still a surprise worth
-    // naming. Someone importing a warmed account from a dump full of session
-    // cookies would otherwise see "imported: 40" and find eleven.
+    // Report missing expiry without inventing a restart guarantee. Session
+    // restoration depends on the engine and its settings; never turn a session
+    // cookie into a persistent one merely to hide that distinction.
     let session_only = prepared
         .iter()
         .filter(|c| c.get("expires").is_none())

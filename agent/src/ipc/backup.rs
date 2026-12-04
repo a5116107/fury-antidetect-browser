@@ -49,7 +49,7 @@ impl Agent {
                             let mut running = agent.running.lock().await;
                             anyhow::ensure!(running.values_mut().all(|entry| matches!(entry.child.try_wait(), Ok(Some(_)))), "backup.environmentsOpen");
                         }
-                        anyhow::ensure!(agent.opening.lock().unwrap_or_else(|e|e.into_inner()).is_empty(), "backup.environmentsOpen");
+                        anyhow::ensure!(agent.profile_operations.lock().unwrap_or_else(|e|e.into_inner()).is_empty(), "backup.environmentsOpen");
                         agent.backup_jobs.stage(&id, "securing");
                         let material = tokio::task::spawn_blocking(move || crate::backup::KeyMaterial::derive(&password)).await??;
                         agent.backup_jobs.stage(&id, "creating");

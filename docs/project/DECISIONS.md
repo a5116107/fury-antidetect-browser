@@ -2228,3 +2228,42 @@ EW原26项现EW01–EW03已验收3项，余23项；EW04生命周期依赖就绪�
 精准清理和正式UI仍保留各自原验收。没有安装／替换用户程序、运行用户环境、
 读取真实Cookie／历史、修改系统代理或迁移外部团队服务。原PM仍14＝11已验收
 ／3部分，不取消供应商、实体手机、签名／实体恢复和WSLg等外部观察。
+
+## 2026-12-05 — EW04 首批：复用生命周期租约，Cookie交换诚实收尾
+
+EW03提交4c311c1并核对用户Fork后继续依赖就绪的EW04。源码发现旧Cookie
+交换只凭opened_here决定关闭，未与启停／推包共用互斥，endpoint解析提前
+返回会跳过收尾；stop失败只告警而仍返回Cookie成功。原Opening只保护启动，
+stop在移出running后推包期间另一次launch没有同一租约保护。
+
+原位将Opening registry扩为ProfileOperation，不保留第二份实现／registry；
+launch／stop薄入口取得同一租约，多步骤Cookie工作函数借用此租约复用普通
+launch与stop，直到收尾完成才释放。trim／reseed／pack及原内核保护共用它。
+与已有backup_lock串行登记，active backup与数据操作互斥，idle退出也看见
+工作函数持有的租约。调用方取消waiter不会abort交换工作函数，避免半途退出
+留下自启动浏览器。真正可见取消／任务中心仍为EW04未完，不混淆二者。
+
+闭合失败返回ck.cleanupFailed，说明可能已执行、先核对不盲重试；缺endpoint
+有ck.debugRequired，协议超时结果未定；Busy为结构化code且HTTP409。
+Cookie IPC专用deadline覆盖已有launch＋stop边界，其他读取保持30秒。
+15语言（主表EN／RU／ZH及12完整locale）补齐新错误及真实提示。会话Cookie
+关闭后持久性依浏览器设置验证，不再将旧单一实验推广成全内核必丢失。
+
+实际检查：Agent476PASS／2既有ignored，桌面59PASS，tsc／ruff通过。并发启动
+原验收仍验证第二请求立即失败／首个future丢弃后可再进，错误断言从旧英文
+字符串更新为稳定profile.operationBusy，并扩展stop／reseed／trim／pack／
+Cookie请求的同源并发保护。新增3项覆盖取消waiter不丢租约、收尾失败不报
+成功、备份／idle互斥；是476的子集。最初IPC回归因旧英文断言失败，修正
+契约断言后通过；初次tsc发现12语言缺键，补全本地化后通过，非首次全绿。
+
+使用Cargo JSON解析实际Agent产物，桌面测试完成后最后重建核对，避免旧
+sidecar覆盖debug别名的既有陷阱。最终SHA3b466fe4，新源码实际managed
+Chromium流程通过：临时import／close／reopen持久Cookie、运行环境成功和
+失败都不关闭、另一无调试环境明确报错且不误关任何环境、失败临时交换正常
+关闭。该fixture只有本地认证前置与loopback origin；自有Agent、浏览器、代理、
+服务和新profile目录均退出／回收，桌面偏好与二进制摘要不变。未安装或替换
+用户程序，没有触及用户Cookie／历史／代理和运行环境。
+
+当前EW26＝3 verified／1 partial（EW04）／22 pending。EW04的任务进度／显式
+取消、最新团队权限复核、其他身份写入互斥和真实Gecko／团队流程保留原验收。
+原PM14项状态不变；已有宿主拒绝清理根目录仍保留，不重试或改工具绕过。

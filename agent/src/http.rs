@@ -873,7 +873,7 @@ fn status_for_code(code: &str) -> u16 {
         "api.resourceNotFound" => 404,
         "api.preconditionFailed" => 412,
         "api.deviceBusy" | "api.deviceRecoveryRequired" | "device.busy" | "device.changed" | "device.recoveryRequired" | "device.notRunning" => 409,
-        "api.versionConflict" | "ux.deleteProtected" | "ux.closeProfileBeforeBinding" | "ps.changed" => 409,
+        "api.versionConflict" | "ux.deleteProtected" | "ux.closeProfileBeforeBinding" | "ps.changed" | "profile.operationBusy" | "backup.alreadyRunning" => 409,
         "api.preconditionRequired" => 428,
         "api.contentTypeInvalid" => 415,
         "api.queryInvalid" | "api.cursorInvalid" | "api.jsonInvalid" | "api.objectBodyRequired"

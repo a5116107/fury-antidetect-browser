@@ -157,6 +157,8 @@ fn answer_within(method: &str) -> Duration {
         "deviceHost.check" | "deviceHost.save" => Duration::from_secs(100),
         "devices.create" | "devices.start" | "devices.recover" | "devices.delete" | "devices.call" => Duration::from_secs(110),
         "profile.launch" => Duration::from_secs(360),
+        // Exchange may include the ordinary bounded launch and team close/push.
+        "profile.cookies.import" | "profile.cookies.export" => Duration::from_secs(780),
         "core.switchProfile" | "core.restoreProfile" | "core.keepProfile" => Duration::from_secs(900),
         "proxies.checkImport" => Duration::from_secs(120),
         "proxies.importMany" => Duration::from_secs(900),
@@ -185,6 +187,13 @@ mod synchronizer_deadline_tests {
         assert!(answer_within("mirror.start")>=answer_within("profile.launch"));
         assert!(answer_within("mirror.stop")>=answer_within("profile.stop"));
         assert_eq!(answer_within("mirror.status"),Duration::from_secs(30));
+    }
+    #[test]
+    fn cookie_deadline_covers_both_lifecycle_bounds_without_widening_status() {
+        for method in ["profile.cookies.import", "profile.cookies.export"] {
+            assert!(answer_within(method) > answer_within("profile.launch") + answer_within("profile.stop") + Duration::from_secs(30));
+        }
+        assert_eq!(answer_within("status"), Duration::from_secs(30));
     }
 }
 
