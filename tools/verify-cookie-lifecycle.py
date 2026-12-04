@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """EW04 real managed Cookie lifecycle, using only disposable local fixtures."""
 import argparse
+import base64
 import concurrent.futures
 import contextlib
 import hashlib
@@ -90,12 +91,73 @@ def run(args):
                 assert ids[0] not in agent.call("status")["running"]
                 print(f"EW04_REAL_{engine}_CLOSED: PASS (ordinary managed launch/import/close/reopen/readback; persistent Cookie retained)", flush=True)
 
-                agent.call("profile.launch", dict(id=ids[0], cdp=True, headless=True))
+                launched = agent.call("profile.launch", dict(id=ids[0], cdp=True, headless=True))
                 agent.call("profile.cookies.export", dict(id=ids[0]))
                 assert ids[0] in agent.call("status")["running"], "Pre-existing browser is never closed by exchange"
                 agent.call("profile.cookies.import", dict(id=ids[0], cookies=[]), error=True)
                 assert ids[0] in agent.call("status")["running"], "Failed import also preserves the existing browser"
                 print(f"EW04_REAL_{engine}_RUNNING: PASS (reuse and successful/failed exchanges preserve the existing browser)", flush=True)
+
+                invalid = {**cookies[0], "name":"invalid-partition", "partitionKey":{"topLevelSite":"https://top.invalid","hasCrossSiteAncestor":False}} if engine == "GECKO" else {
+                    **cookies[0], "name":"invalid-partition", "partition":{"type":"storageKey","userContext":"default"}}
+                agent.call("profile.cookies.import", dict(id=ids[0],cookies=[{**cookies[0],"name":"preflight-must-not-write"},invalid]),
+                           error=True,code="core.protocolUnsupported")
+                observed = agent.call("profile.cookies.export",dict(id=ids[0]))
+                assert not any(c["name"] in {"preflight-must-not-write","invalid-partition"} for c in observed["cookies"])
+                if engine == "GECKO":
+                    assert observed["scope"] == "default_partition" and observed["complete"] is False
+                    assert all(c["partition"]["type"] == "storageKey" for c in observed["cookies"])
+                    binary = bytes([128,129,254,255])
+                    cookie = {**cookies[0],"name":"native-bytes","value":{"type":"base64","value":base64.b64encode(binary).decode()},
+                              "partition":{"type":"storageKey","userContext":"default"}}
+                    assert agent.call("profile.cookies.import",dict(id=ids[0],cookies=[cookie]))["imported"] == 1
+                    row = next(c for c in agent.call("profile.cookies.export",dict(id=ids[0]))["cookies"] if c["name"]==cookie["name"])
+                    if isinstance(row["value"],str):
+                        # Camoufox159 returns these native bytes as a string,
+                        # not the optional base64 response assumed by the
+                        # initial fixture. Compare actual codepoints and roundtrip.
+                        assert [ord(char) for char in row["value"]] == list(binary)
+                    else:
+                        assert row["value"]["type"]=="base64" and base64.b64decode(row["value"]["value"])==binary
+                    assert row["expires"] == cookie["expires"] and row["httpOnly"] and row["sameSite"]=="Lax"
+                    assert row["partitionKeyOpaque"] is True
+                    agent.call("profile.cookies.import",dict(id=ids[0],cookies=[row]),error=True,code="core.protocolUnsupported")
+                    # Explicit fixture target supplied by this test, not an
+                    # inference made by the product or an automatic downgrade.
+                    explicit={**row,"partition":cookie["partition"]}
+                    explicit.pop("partitionKeyOpaque")
+                    agent.call("profile.cookies.import",dict(id=ids[0],cookies=[explicit]))
+                    repeated=next(c for c in agent.call("profile.cookies.export",dict(id=ids[0]))["cookies"] if c["name"]==cookie["name"])
+                    assert repeated["value"]==row["value"] and repeated["partition"]==row["partition"]
+                    native = runpy.run_path(str(HERE / "verify-environment-data.py"))
+                    def wire_call(method,params=None):
+                        wire=native["Wire"](launched["ws_endpoint"])
+                        try:
+                            wire.call("session.new",{"capabilities":{"alwaysMatch":{}}})
+                            return wire.call(method,params)
+                        finally:
+                            with contextlib.suppress(Exception):wire.call("session.end")
+                            wire.close()
+                    user=wire_call("browser.createUserContext")["userContext"]
+                    partition={"type":"storageKey","userContext":user}
+                    wrong={**cookies[0],"name":"wrong-context","partition":{"type":"storageKey","userContext":"gone-context"}}
+                    agent.call("profile.cookies.import",dict(id=ids[0],cookies=[{**cookies[0],"name":"preflight-must-not-write"},wrong]),
+                               error=True,code="core.protocolUnsupported")
+                    assert not any(c["name"]=="preflight-must-not-write" for c in agent.call("profile.cookies.export",dict(id=ids[0]))["cookies"])
+                    scoped={**cookies[0],"name":"user-context","value":"keep-in-user-context","partition":partition}
+                    agent.call("profile.cookies.import",dict(id=ids[0],cookies=[scoped]))
+                    default=agent.call("profile.cookies.export",dict(id=ids[0]))["cookies"]
+                    assert not any(c["name"]==scoped["name"] for c in default)
+                    native_rows=wire_call("storage.getCookies",{"partition":partition})["cookies"]
+                    assert any(c["name"]==scoped["name"] and c["value"]["value"]==scoped["value"] for c in native_rows)
+                    partitions=[{**partition,"sourceOrigin":f"https://top-{key}.test"} for key in "ab"]
+                    for index,partitioned in enumerate(partitions):
+                        cookie={**cookies[0],"name":"origin-context","value":f"fixture-origin-{index}","secure":True,"partition":partitioned}
+                        agent.call("profile.cookies.import",dict(id=ids[0],cookies=[cookie]))
+                    for index,partitioned in enumerate(partitions):
+                        native_rows=wire_call("storage.getCookies",{"partition":partitioned})["cookies"]
+                        assert [c["value"]["value"] for c in native_rows if c["name"]=="origin-context"]==[f"fixture-origin-{index}"]
+                print(f"EW05_REAL_{engine}_FIELDS: PASS (incompatible tail rejected before any write; supported identity/value/expiry retained; explicit export scope)",flush=True)
 
                 agent.call("profile.launch", dict(id=ids[1], cdp=False, headless=False))
                 agent.call("profile.cookies.export", dict(id=ids[1]), error=True, code="ck.debugRequired")

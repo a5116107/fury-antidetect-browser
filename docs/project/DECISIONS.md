@@ -2299,3 +2299,34 @@ EW26现4 verified／22 pending，EW04完整关闭；下一依赖就绪验收EW05
 Cookie管理，EW06–08及其他原任务不合并／降格。当前只交付源码与隔离测试
 产物，不安装或动用户浏览器数据／系统代理／外部团队库。原14项的3个部分
 完成及宿主拒绝清理观察保持；只有其原owner释放条件满足才改变状态。
+
+## 2026-12-05 — EW05 首批：字节不重编码，未知来源分区不冒充默认
+
+EW04以15b579a提交并核对owned origin/custom/main同SHA后，继续EW05字段
+保真。原位全批预检阻止跨内核分区字段静默丢失；显式native partition与
+base64值保留；不存在的userContext、不能保真的高级字段／分数到期时间在
+首个写入前拒绝。expiry别名本来已支持，不把新测试的JSON整数／浮点比较
+差异宣称为旧程序缺陷；新增会话语义回归保留session:true和expires:-1。
+
+真实Camoufox159证实协议字符串并非可靠Unicode往返：输入原始高位字节，
+getCookies按Latin-1码位给string，再setCookie按UTF8重编码。实际0x80变成
+0xc2,0x80；用显式base64封装原字节后真实往返一致。不能只通过mock就关闭
+这个适配问题。真实探针同时证实不传partition聚合所有userContext，显式
+default仍聚合多sourceOrigin；最初分区假设已撤回，失败证据保留。
+
+读取现显式限定默认userContext，不混其他上下文。BiDi聚合响应没有每条
+sourceOrigin，故其Cookie标partitionKeyOpaque:true，直接重放在预检阻止；
+不伪造精确身份。接口complete:false并在15语言面板披露范围与导入限制。
+实际已验证明确userContext及两个sourceOrigin同键隔离写入，但全分区枚举、
+Cookie精确CRUD／冲突补偿仍EW05未完，不把保护边界等同于完整产品。
+
+Agent8c566ff4源码实际双核全生命周期＋字段边界＋两跳池夹具通过并回收；
+完整485PASS／2既有ignored；UI真实组件／明暗／窄宽／键盘和构建通过。
+原生EW04双客户端证据继续绑定其已验版本，不冒称新提示已在用户安装版。
+新源码和证据见原计划§23，EW26＝4 verified／1 partial／21 pending；原PM
+的供应商、实体设备、签名／恢复／WSLg及宿主清理等待均保持原验收条件。
+
+本轮两个已失去当前HTML引用的自有中间前端bundle经路径／文件非链接身份
+校验后原生Remove-Item成功：index-BuuZ36jr.js2796359B、index-CTyN-eVl.js
+2798423B，实际回收5594782B；当前构建、最小证据、二进制与回滚包保留。
+这不代表历史拒删项已回收，没有重新尝试原被拒目标或移动其路径。

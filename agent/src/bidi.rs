@@ -196,17 +196,55 @@ pub async fn close(ws: &str) -> Result<()> {
 }
 pub async fn export(ws: &str) -> Result<Vec<Value>> {
     let mut client = Client::connect(ws).await?;
-    let result = client.call("storage.getCookies", json!({})).await;
+    // Omitted partition aggregates different user contexts on Camoufox159.
+    // Restrict the query explicitly; do not relabel aggregated rows as default.
+    let result = client.call("storage.getCookies", json!({"partition":{"type":"storageKey","userContext":"default"}})).await;
     client.detach().await;
-    Ok(result?["cookies"]
+    let result = result?;
+    let partition = result["partitionKey"].as_object().map(|key| {
+        let mut descriptor = json!({"type":"storageKey","userContext":"default"});
+        for name in ["userContext", "sourceOrigin"] {
+            if let Some(value) = key.get(name) { descriptor[name] = value.clone(); }
+        }
+        descriptor
+    });
+    result["cookies"]
         .as_array()
         .context("core.browserOperationFailed")?
         .iter()
         .map(|cookie| {
             let mut out = cookie.clone();
-            out["value"] = cookie["value"]["value"].clone();
+            out["value"] = match cookie["value"]["type"].as_str() {
+                Some("string") => {
+                    let text = cookie["value"]["value"].as_str().context("core.browserOperationFailed")?;
+                    if text.is_ascii() { json!(text) }
+                    else {
+                        // Camoufox159 returns cookie bytes as Latin-1 codepoints
+                        // in a BiDi string. Sending that string back UTF-8 encodes
+                        // it again (0x80 becomes 0xc2,0x80). Preserve the bytes in
+                        // the native base64 envelope instead; do not use lossy
+                        // Unicode replacement or treat the encoded text as value.
+                        use base64::Engine;
+                        let bytes = text.chars().map(|character|u8::try_from(character as u32))
+                            .collect::<std::result::Result<Vec<_>,_>>()
+                            .map_err(|_|anyhow::anyhow!("core.protocolUnsupported"))?;
+                        json!({"type":"base64","value":base64::engine::general_purpose::STANDARD.encode(bytes)})
+                    }
+                },
+                Some("base64") => cookie["value"].clone(),
+                _ => anyhow::bail!("core.protocolUnsupported"),
+            };
+            if let Some(partition) = &partition { out["partition"] = partition.clone(); }
+            if result["partitionKey"].as_object().is_some_and(|key|!key.contains_key("sourceOrigin")) {
+                // A userContext-only response can aggregate source origins too.
+                // BiDi gives no per-cookie sourceOrigin in this response. Keep
+                // that provenance unknown and block direct replay rather than
+                // flattening a partitioned login into the unpartitioned jar.
+                out["partitionKeyOpaque"] = json!(true);
+            }
             if let Some(expiry) = cookie.get("expiry") {
                 out["expires"] = expiry.clone();
+                out.as_object_mut().unwrap().remove("expiry");
             }
             if let Some(same) = cookie["sameSite"].as_str() {
                 match same {
@@ -218,23 +256,78 @@ pub async fn export(ws: &str) -> Result<Vec<Value>> {
                     }
                 }
             }
-            out
+            Ok(out)
         })
-        .collect())
+        .collect()
 }
+
+/// Build every native command before opening the socket: an incompatible tail
+/// must not be discovered after earlier cookies were already written.
+fn cookie_parameters(cookie: &Value) -> Result<Value> {
+    ensure!(["partitionKey", "partitionKeyOpaque", "priority", "sameParty", "sourceScheme", "sourcePort"]
+        .iter().all(|key|cookie.get(key).is_none()), "core.protocolUnsupported");
+    let url = cookie["url"].as_str().map(reqwest::Url::parse).transpose()?;
+    let domain = cookie["domain"].as_str().or_else(||url.as_ref().and_then(|url|url.host_str())).context("wf.input")?;
+    ensure!(!domain.is_empty(), "wf.input");
+    let value = if let Some(value) = cookie["value"].as_str() {
+        json!({"type":"string","value":value})
+    } else {
+        use base64::Engine;
+        let value = &cookie["value"];
+        let object = value.as_object().context("wf.input")?;
+        ensure!(object.len()==2 && value["type"]=="base64", "wf.input");
+        base64::engine::general_purpose::STANDARD.decode(value["value"].as_str().context("wf.input")?)
+            .map_err(|_|anyhow::anyhow!("wf.input"))?;
+        value.clone()
+    };
+    let mut native = json!({"name":cookie["name"],"value":value,"domain":domain,
+        "path":cookie["path"].as_str().unwrap_or("/"),"secure":cookie["secure"].as_bool().unwrap_or(false),
+        "httpOnly":cookie["httpOnly"].as_bool().unwrap_or(false)});
+    if let Some(expiry) = cookie.get("expires") {
+        let expiry = expiry.as_f64().context("wf.input")?;
+        // Chromium uses -1 for a session cookie. Other actual expiry times
+        // stay unchanged, including past timestamps; no silently extended life.
+        if expiry != -1.0 {
+            ensure!(expiry>=0.0 && expiry.fract()==0.0 && expiry<(u64::MAX as f64), "core.protocolUnsupported");
+            native["expiry"] = json!(expiry as u64);
+        }
+    }
+    if let Some(same) = cookie["sameSite"].as_str() { native["sameSite"] = json!(same.to_ascii_lowercase()); }
+    let mut params = json!({"cookie":native});
+    if let Some(partition) = cookie.get("partition") {
+        let object = partition.as_object().context("wf.input")?;
+        ensure!(partition["type"]=="storageKey" && object.keys().all(|key|matches!(key.as_str(),"type"|"userContext"|"sourceOrigin")), "core.protocolUnsupported");
+        if let Some(user) = object.get("userContext") {
+            ensure!(user.as_str().is_some_and(|user|!user.is_empty()&&user.len()<=128), "wf.input");
+        }
+        if let Some(origin) = object.get("sourceOrigin") {
+            let origin = origin.as_str().context("wf.input")?;
+            let parsed = reqwest::Url::parse(origin).map_err(|_|anyhow::anyhow!("wf.input"))?;
+            ensure!(matches!(parsed.scheme(),"http"|"https") && parsed.origin().ascii_serialization()==origin, "wf.input");
+        }
+        params["partition"] = partition.clone();
+    }
+    Ok(params)
+}
+
 pub async fn import(ws: &str, cookies: &[Value]) -> Result<crate::cookies::Imported> {
+    ensure!(cookies.iter().all(|cookie| cookie.get("partitionKey").is_none()
+        && cookie.get("partitionKeyOpaque").is_none()), "core.protocolUnsupported");
     let prepared = crate::cookies::prepare(cookies)?;
     ensure!(!prepared.is_empty(), "wf.input");
+    let parameters = prepared.iter().map(cookie_parameters).collect::<Result<Vec<_>>>()?;
     let mut client = Client::connect(ws).await?;
     let result=async{
-        for cookie in &prepared{
-            let url=cookie["url"].as_str().and_then(|u|reqwest::Url::parse(u).ok());
-            let domain=cookie["domain"].as_str().or_else(||url.as_ref().and_then(|u|u.host_str())).context("wf.input")?;
-            let mut out=json!({"name":cookie["name"],"value":{"type":"string","value":cookie["value"]},"domain":domain,
-                "path":cookie["path"].as_str().unwrap_or("/"),"secure":cookie["secure"].as_bool().unwrap_or(false),"httpOnly":cookie["httpOnly"].as_bool().unwrap_or(false)});
-            if let Some(expiry)=cookie["expires"].as_f64().filter(|n|*n>0.0){out["expiry"]=json!(expiry as u64);}
-            if let Some(same)=cookie["sameSite"].as_str(){out["sameSite"]=json!(same.to_ascii_lowercase());}
-            client.call("storage.setCookie",json!({"cookie":out})).await?;
+        let requested: std::collections::HashSet<_> = parameters.iter()
+            .filter_map(|params|params["partition"]["userContext"].as_str())
+            .filter(|user|*user!="default").collect();
+        if !requested.is_empty() {
+            let contexts = client.call("browser.getUserContexts",json!({})).await?;
+            ensure!(requested.iter().all(|user|contexts["userContexts"].as_array()
+                .is_some_and(|items|items.iter().any(|item|item["userContext"].as_str()==Some(user)))), "core.protocolUnsupported");
+        }
+        for params in parameters {
+            client.call("storage.setCookie",params).await?;
         }
         Ok(crate::cookies::Imported{accepted:prepared.len(),skipped:cookies.len()-prepared.len(),session_only:prepared.iter().filter(|c|c.get("expires").is_none()).count()})
     }.await;
@@ -245,6 +338,71 @@ pub async fn import(ws: &str, cookies: &[Value]) -> Result<crate::cookies::Impor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn incompatible_partitions_fail_preflight_before_a_valid_earlier_cookie_is_written() {
+        let cookies = json!([
+            {"name":"first","value":"keep","domain":"example.test","path":"/"},
+            {"name":"second","value":"partitioned","domain":"example.test","path":"/",
+             "partitionKey":{"topLevelSite":"https://top.test","hasCrossSiteAncestor":false}}
+        ]);
+        let error = import("ws://127.0.0.1:0/session", cookies.as_array().unwrap()).await.err().unwrap();
+        assert_eq!(error.to_string(), "core.protocolUnsupported", "Never flatten CHIPS into Gecko's default jar, or connect before whole-batch preflight");
+        for incompatible in [
+            json!({"priority":"High"}), json!({"sourcePort":443}),
+            json!({"expires":1893456000.25}),
+            json!({"partition":{"type":"context","context":"other-browser"}}),
+            json!({"partition":{"type":"storageKey","sourceOrigin":"https://user:password@top.test"}}),
+            json!({"value":{"type":"base64","value":"not valid base64"}}),
+        ] {
+            let mut cookie = json!({"name":"second","value":"keep","domain":"example.test","path":"/"});
+            cookie.as_object_mut().unwrap().extend(incompatible.as_object().unwrap().clone());
+            let rows = [cookies[0].clone(), cookie];
+            let error = import("ws://127.0.0.1:0/session", &rows).await.err().unwrap().to_string();
+            assert!(matches!(error.as_str(), "core.protocolUnsupported"|"wf.input"));
+            assert!(!error.contains("password") && !error.contains("base64"));
+        }
+    }
+
+    #[tokio::test]
+    async fn native_binary_values_expiry_and_user_context_survive_the_adapter() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}/session", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let mut observed = Vec::new();
+            for index in 0..4 {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                while let Some(Ok(Message::Text(text))) = socket.next().await {
+                    let request: Value = serde_json::from_str(&text).unwrap();
+                    let method = request["method"].as_str().unwrap();
+                    let result = match method {
+                        "session.new" => json!({"capabilities":{"browserVersion":"159.0-beta.43"}}),
+                        "storage.getCookies" => json!({"cookies":[{"name":"binary","value":if index<2 {json!({"type":"base64","value":"AAEC/w=="})} else {json!({"type":"string","value":"\u{0}\u{1}\u{2}\u{ff}"})},
+                            "domain":"example.test","path":"/","expiry":1893456000,"sameSite":"default"}],"partitionKey":{"userContext":"default","sourceOrigin":"https://top.test"}}),
+                        "storage.setCookie" => { observed.push(request["params"].clone()); json!({}) },
+                        _ => json!({}),
+                    };
+                    socket.send(Message::Text(json!({"type":"success","id":request["id"],"result":result}).to_string())).await.unwrap();
+                    if method == "session.end" { break; }
+                }
+            }
+            observed
+        });
+        for _ in 0..2 {
+            let rows = export(&endpoint).await.unwrap();
+            assert_eq!(rows[0]["value"], json!({"type":"base64","value":"AAEC/w=="}));
+            assert_eq!(rows[0]["expires"], 1893456000);
+            assert_eq!(rows[0]["partition"], json!({"type":"storageKey","userContext":"default","sourceOrigin":"https://top.test"}));
+            assert_eq!(import(&endpoint, &rows).await.unwrap().accepted, 1);
+        }
+        for written in server.await.unwrap() {
+            assert_eq!(written["cookie"]["value"], json!({"type":"base64","value":"AAEC/w=="}));
+            assert_eq!(written["cookie"]["expiry"], 1893456000);
+            assert_eq!(written["partition"], json!({"type":"storageKey","userContext":"default","sourceOrigin":"https://top.test"}));
+        }
+    }
+
     #[test]
     fn remote_values_preserve_types_without_evaluating_strings() {
         let input = json!({"type":"object","value":[["x",{"type":"array","value":[{"type":"string","value":"{{text}}"},{"type":"number","value":7},{"type":"null"}]}],["yes",{"type":"boolean","value":true}]]});

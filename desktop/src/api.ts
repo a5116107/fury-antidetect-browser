@@ -1552,7 +1552,7 @@ export const api = {
     checkerUrl: options?.checkerUrl || null,
   }),
 
-  exportCookies: (id: string, origin: Origin, requestId?: string): Promise<{ cookies: unknown[] }> =>
+  exportCookies: (id: string, origin: Origin, requestId?: string): Promise<{ cookies: unknown[]; scope?: string; complete?: boolean }> =>
     cmd("export_cookies", { id, origin, requestId: requestId ?? null }),
   importCookies: (
     id: string,

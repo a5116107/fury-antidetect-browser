@@ -1236,6 +1236,7 @@ export const ko: Record<Key, string> = {
   "ck.import": "프로필에 쓰기",
   "ck.working": "작업 중…",
   "ck.exported": "{n}개를 읽었습니다.",
+  "ck.defaultScope": "기본 사용자 컨텍스트만 읽었습니다. 전체 내보내기가 아닙니다. 원본 파티션이 확인되지 않은 항목은 직접 가져올 수 없습니다.",
   "ck.imported": "{n}개를 썼습니다.",
   "ck.sessionOnly": "{n}개에 만료 시간이 없습니다. 재시작 후 유지 여부는 브라우저 세션 설정에 따라 달라지므로 다시 열어 확인하세요.",
   "ck.skipped": "이름이나 도메인이 없어서 {n}줄을 건너뛰었습니다.",

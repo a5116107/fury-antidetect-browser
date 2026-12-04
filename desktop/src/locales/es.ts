@@ -1236,6 +1236,7 @@ export const es: Record<Key, string> = {
   "ck.import": "Escribir en el perfil",
   "ck.working": "Trabajando…",
   "ck.exported": "{n} leídas.",
+  "ck.defaultScope": "Solo se leyó el contexto de usuario predeterminado. La exportación está incompleta; no se pueden importar directamente entradas cuya partición de origen no esté confirmada.",
   "ck.imported": "{n} escritas.",
   "ck.sessionOnly": "{n} no tienen caducidad. Su conservación tras reiniciar depende de los ajustes de sesión; vuelve a abrir y comprueba el resultado.",
   "ck.skipped": "Se omitieron {n} líneas por no tener nombre o dominio.",

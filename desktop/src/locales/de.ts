@@ -1236,6 +1236,7 @@ export const de: Record<Key, string> = {
   "ck.import": "In Profil schreiben",
   "ck.working": "Wird bearbeitet …",
   "ck.exported": "{n} gelesen.",
+  "ck.defaultScope": "Nur der Standard-Benutzerkontext wurde gelesen. Der Export ist unvollständig; Einträge mit ungeklärter Quellpartition dürfen nicht direkt importiert werden.",
   "ck.imported": "{n} geschrieben.",
   "ck.sessionOnly": "{n} haben kein Ablaufdatum. Ob sie einen Neustart überstehen, hängt von den Sitzungseinstellungen ab; öffnen Sie die Umgebung erneut und prüfen Sie das Ergebnis.",
   "ck.skipped": "{n} Zeilen wurden übersprungen, weil Name oder Domain fehlte.",

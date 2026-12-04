@@ -520,3 +520,15 @@ desktop仅为Cookie命令覆盖普通launch＋交换＋stop的IPC上限，status
 `verify-cookie-panel.mjs`验证真实React组件的权限／显式团队启动／阶段／取消／重试、2主题×2尺寸、可访问名称与键盘；page／console／network错误0，属于模拟transport的UI证据，不替代上述原生与双核证据。产物身份：Agent SHA256前缀e4135cfe、Desktop f0160516、Server932bb451；完整来源和摘要见dist-win/environment-data-access-identity.json，日志为environment-data-access-agent、environment-cookie-two-engines、environment-cookie-team-native、environment-cookie-panel。新夹具、浏览器、socket、服务／PG容器均已回收，原桌面偏好和所用内核摘要保持；没有安装新版、读取用户Cookie／历史、启停用户环境、改系统代理或迁移外部团队库。
 
 EW04源码与隔离／原生生命周期验收完成；EW总26项＝4已验证、22待实施。完整Cookie精确CRUD／字段保真／多格式预览／范围导出／新管理界面仍为EW05–EW08，历史／站点清理、分组排序、切换和跨平台交付各自保留原任务验收，不因本节生命周期通过而提前关单。
+
+## 23. EW05 字段保真与分区边界首批修复（2026-12-05）
+
+在同一cookies.rs／bidi.rs适配器原位修复，不增加第二套解析器。BiDi写入前先构造整批原生命令并校验所有非默认userContext存在，后项不兼容时前项尚未发出；跨内核的partitionKey／不透明分区／native partition及不能保真的高级字段、分数秒到期时间不静默降级。expiry原本已有别名映射，最初新断言误将整数与JSON浮点类型差异当数值丢失，改用数值比较后保留覆盖；真正新增修复是session:true／expires:-1保持会话语义，而非编造持久化到期时间。
+
+真实Camoufox159暴露字节往返缺陷：base64输入字节128／129／254／255会被内核返回为同值Latin-1字符；直接按BiDi string回写变为194／128／194／129／195／190／195／191。适配器现在把该原始字节序列保存在native base64值封装，ASCII仍是普通字符串；超出字节范围的未知表示不作有损替换。显式BiDi base64响应也保留类型，导入不把编码文本当Cookie正文。模拟协议覆盖两种返回形态，真实内核核对导入、导出、明确目标下再导入、再次导出的字节／expiry／HttpOnly／SameSite一致。
+
+分区实测否定了原先“无partition即默认”的假设：不指定partition返回所有userContext和sourceOrigin；只指定default userContext仍聚合该上下文的多个sourceOrigin。默认读取现显式限定default userContext，不混其他上下文；响应标为complete:false，面板15语言明确不是完整环境导出。更重要的是，没有每条sourceOrigin证据的记录带partitionKeyOpaque:true，导入整批预检会阻止直接重放，不伪造未分区归属。明确指定userContext／sourceOrigin的原生写入已通过两个sourceOrigin同键不同值的独立读回；这不等于已完成全分区枚举或CHIPS祖先链映射。
+
+真实验证器使用Agent SHA前缀8c566ff4，C158／Gecko159均验证不兼容尾项零写入；Gecko验证字节往返、未知来源记录直接重放被阻止、显式目标保真、丢失userContext在任何写入前阻止、不同上下文及两个sourceOrigin隔离。该命令同时继续覆盖EW04关闭／运行／取消／两跳池租约与回收。证据为dist-win/environment-cookie-fields-{identity.json,agent.log,build.log,runtime.log,team.log,frontend.log}和同一cookie-panel日志／截图。完整Agent485PASS／2既有ignored；组件浏览器检查、TypeScript／Vite生产构建和Python F/E9通过。前端现有大bundle警告保留，未改阈值掩盖。
+
+EW05仍部分完成：精确键列表／新建／编辑／删除、读回冲突／非事务补偿、完整partition provenance及其正式管理UI尚未验收；未知来源不可直接重放是保护边界，不是把缺口标完成。下一可执行验收仍是EW05精确管理和完整分区资格，再接EW06–EW08。EW总26项为4已验证／1部分／21待实施，原PM外部验收不变；源码与隔离产物已交付，不代表安装版已加载。

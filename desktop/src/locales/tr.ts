@@ -1236,6 +1236,7 @@ export const tr: Record<Key, string> = {
   "ck.import": "Profile yaz",
   "ck.working": "Çalışıyor…",
   "ck.exported": "{n} okundu.",
+  "ck.defaultScope": "Yalnızca varsayılan kullanıcı bağlamı okundu. Dışa aktarım eksiktir; kaynak bölümü belirsiz kayıtlar doğrudan içe aktarılmamalıdır.",
   "ck.imported": "{n} yazıldı.",
   "ck.sessionOnly": "{n} tanesinin son kullanma tarihi yok. Yeniden başlatma sonrası korunmaları tarayıcı oturum ayarlarına bağlıdır; yeniden açıp kontrol edin.",
   "ck.skipped": "{n} satır, adı veya alan adı olmadığı için atlandı.",

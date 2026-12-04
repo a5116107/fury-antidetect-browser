@@ -156,6 +156,12 @@ pub async fn export(ws_endpoint: &str) -> anyhow::Result<Vec<serde_json::Value>>
 /// nothing to clear.
 pub async fn import(ws_endpoint: &str, cookies: &[serde_json::Value]) -> anyhow::Result<Imported> {
     if crate::bidi::is_endpoint(ws_endpoint){return crate::bidi::import(ws_endpoint,cookies).await;}
+    // BiDi partition descriptors and byte values are not CDP CookieParams.
+    // Reject the whole input before connecting rather than dropping identity
+    // fields into an unpartitioned cookie or interpreting base64 as its value.
+    anyhow::ensure!(cookies.iter().all(|cookie| cookie.get("partition").is_none()
+        && cookie.get("partitionKeyOpaque").and_then(|v|v.as_bool()) != Some(true)
+        && cookie.get("value").is_none_or(|value|value.is_string())), "core.protocolUnsupported");
     let prepared = prepare(cookies)?;
     if prepared.is_empty() {
         anyhow::bail!("nothing to import: no line carried both a name and a domain");
@@ -200,7 +206,7 @@ pub struct Imported {
 pub(crate) fn prepare(cookies: &[serde_json::Value]) -> anyhow::Result<Vec<serde_json::Value>> {
     const KNOWN: &[&str] = &[
         "name", "value", "url", "domain", "path", "secure", "httpOnly", "sameSite", "expires",
-        "priority", "sameParty", "sourceScheme", "sourcePort", "partitionKey",
+        "priority", "sameParty", "sourceScheme", "sourcePort", "partitionKey", "partition",
     ];
 
     let mut out = Vec::with_capacity(cookies.len());
@@ -239,6 +245,10 @@ pub(crate) fn prepare(cookies: &[serde_json::Value]) -> anyhow::Result<Vec<serde
         // A session cookie is one with no expiry, which is how CDP already reads
         // an absent field — so `session: true` needs nothing but removing, and
         // it is not in KNOWN.
+        if object.get("session").and_then(|v|v.as_bool()) == Some(true)
+            || cookie.get("expires").and_then(|v|v.as_f64()) == Some(-1.0) {
+            cookie.remove("expires");
+        }
 
         // sameSite arrives lowercase from several exporters and CDP wants
         // "Strict" | "Lax" | "None". A value it does not recognise fails the
@@ -333,6 +343,27 @@ mod tests {
         assert_eq!(out.len(), 2, "{out:?}");
         assert_eq!(out[0]["name"], "good");
         assert_eq!(out[1]["name"], "by-url");
+    }
+
+    #[tokio::test]
+    async fn chromium_rejects_native_gecko_partitions_before_connecting() {
+        let rows = serde_json::json!([{"name":"fixture","value":"keep","domain":"example.test",
+            "partition":{"type":"storageKey","userContext":"other-context"}}]);
+        let error = import("ws://127.0.0.1:0/fixture", rows.as_array().unwrap()).await.err().unwrap();
+        assert_eq!(error.to_string(), "core.protocolUnsupported");
+    }
+
+    #[test]
+    fn native_expiry_alias_keeps_persistence_without_inventing_it() {
+        let rows = serde_json::json!([{"name":"fixture","value":"keep","domain":"example.test","expiry":1893456000}]);
+        let prepared = prepare(rows.as_array().unwrap()).unwrap();
+        assert_eq!(prepared[0]["expires"].as_f64(), Some(1893456000.0));
+        assert!(prepared[0].get("expiry").is_none());
+        let sessions = serde_json::json!([
+            {"name":"explicit","value":"keep","domain":"example.test","session":true,"expiry":1893456000},
+            {"name":"cdp","value":"keep","domain":"example.test","expires":-1}
+        ]);
+        assert!(prepare(sessions.as_array().unwrap()).unwrap().iter().all(|cookie|cookie.get("expires").is_none()));
     }
 
     #[tokio::test]

@@ -327,7 +327,9 @@ impl Agent {
                 match incoming {
                     Some(cookies) => crate::cookies::import(&ws, &cookies).await.map(|r|
                         json!({"imported":r.accepted,"session_only":r.session_only,"skipped":r.skipped})),
-                    None => crate::cookies::export(&ws).await.map(|rows| json!({"cookies":rows})),
+                    None => crate::cookies::export(&ws).await.map(|rows| json!({"cookies":rows,
+                        "scope":if crate::bidi::is_endpoint(&ws){"default_partition"}else{"profile"},
+                        "complete":!crate::bidi::is_endpoint(&ws)})),
                 }
             };
             let result = tokio::time::timeout(Duration::from_secs(30), exchange).await
@@ -364,7 +366,7 @@ impl Agent {
                 code: "ck.outcomeUnknown",
                 message: "ck.outcomeUnknown".into(),
             })?;
-        result
+        result.map_err(super::core_error)
     }
 }
 

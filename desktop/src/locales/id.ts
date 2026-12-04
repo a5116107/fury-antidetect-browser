@@ -1236,6 +1236,7 @@ export const id: Record<Key, string> = {
   "ck.import": "Tulis ke profil",
   "ck.working": "Memproses…",
   "ck.exported": "{n} dibaca.",
+  "ck.defaultScope": "Hanya konteks pengguna bawaan yang dibaca. Ekspor belum lengkap; entri dengan partisi sumber yang belum pasti tidak boleh langsung diimpor.",
   "ck.imported": "{n} ditulis.",
   "ck.sessionOnly": "{n} tidak memiliki waktu kedaluwarsa. Penyimpanan setelah mulai ulang bergantung pada pengaturan sesi browser; buka kembali dan periksa hasilnya.",
   "ck.skipped": "{n} baris dilewati karena tidak punya nama atau domain.",

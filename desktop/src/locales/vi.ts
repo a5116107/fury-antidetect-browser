@@ -1236,6 +1236,7 @@ export const vi: Record<Key, string> = {
   "ck.import": "Ghi vào hồ sơ",
   "ck.working": "Đang xử lý…",
   "ck.exported": "Đã đọc {n}.",
+  "ck.defaultScope": "Chỉ đọc ngữ cảnh người dùng mặc định. Bản xuất chưa đầy đủ; không nhập trực tiếp mục có phân vùng nguồn chưa xác định.",
   "ck.imported": "Đã ghi {n}.",
   "ck.sessionOnly": "{n} không có thời hạn. Việc giữ lại sau khi khởi động lại phụ thuộc cài đặt phiên trình duyệt; hãy mở lại và kiểm tra.",
   "ck.skipped": "Đã bỏ qua {n} dòng vì thiếu tên hoặc thiếu tên miền.",

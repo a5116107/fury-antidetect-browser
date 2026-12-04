@@ -24,7 +24,7 @@ try{
   'api.exportCookies=async()=>{active=true;stage="starting";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};',
   'api.importCookies=async()=>{active=true;stage="exchanging";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};',
   'api.cookieOperation=async(_id,_request,cancel)=>{if(cancel&&stage==="starting"){requested=true;setTimeout(()=>{active=false;reject?.({code:"ck.cancelled"})},120)}return {active,operation:{stage,can_cancel:stage==="starting",cancel_requested:requested}}};',
-  '(window as any).fixtureFinish=()=>{active=false;complete?.({imported:1,skipped:0,session_only:0,cookies:[{name:"fixture",value:"not-a-token",domain:"example.test"}]})};',
+  '(window as any).fixtureFinish=()=>{active=false;complete?.({imported:1,skipped:0,session_only:0,complete:false,scope:"default_partition",cookies:[{name:"fixture",value:"not-a-token",domain:"example.test"}]})};',
   'function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};',
   'createRoot(document.getElementById("root")!).render(<App/>);',
  ].join('\n');
@@ -66,6 +66,10 @@ try{
  assert.equal(await button('取消操作').count(),0,'Dispatched protocol writes cannot be presented as reversible cancellation');
  await page.evaluate(()=>window.fixtureFinish());
  await dialog.getByText(/已写入/).waitFor();
+ await button('从环境读取').click();
+ await button('取消操作').waitFor();
+ await page.evaluate(()=>window.fixtureFinish());
+ await dialog.getByText(/本次只读取默认用户上下文，非完整环境导出/).waitFor();
  for(const size of [{width:900,height:560},{width:1280,height:800}]){
   await page.setViewportSize(size);
   for(const theme of ['dark','light']){

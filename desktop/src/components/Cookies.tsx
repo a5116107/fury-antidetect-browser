@@ -119,9 +119,9 @@ export function Cookies({
               setNote(null);
               try {
                 const requestId = crypto.randomUUID(); setRequest(requestId); setProgress(null);
-                const { cookies } = await api.exportCookies(profile.id, profile.origin, requestId);
+                const { cookies, complete } = await api.exportCookies(profile.id, profile.origin, requestId);
                 setText(JSON.stringify(cookies, null, 2));
-                setNote(t("ck.exported", { n: cookies.length }));
+                setNote([t("ck.exported", { n: cookies.length }), complete === false ? t("ck.defaultScope") : ""].filter(Boolean).join(" "));
               } catch (e) {
                 setError(say(e));
               } finally {
