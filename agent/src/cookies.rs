@@ -40,6 +40,8 @@
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
 
+pub mod manage;
+
 /// A CDP connection, alive for one exchange.
 ///
 /// Deliberately not pooled or kept: a socket held open across a launch would
@@ -156,30 +158,26 @@ pub async fn export(ws_endpoint: &str) -> anyhow::Result<Vec<serde_json::Value>>
 /// nothing to clear.
 pub async fn import(ws_endpoint: &str, cookies: &[serde_json::Value]) -> anyhow::Result<Imported> {
     if crate::bidi::is_endpoint(ws_endpoint){return crate::bidi::import(ws_endpoint,cookies).await;}
+    let prepared = prepare_chromium(cookies)?;
+    if prepared.is_empty() {
+        anyhow::bail!("nothing to import: no line carried both a name and a domain");
+    }
+    let accepted = prepared.len();
+    let session_only = prepared.iter().filter(|cookie|cookie.get("expires").is_none()).count();
+    let skipped = cookies.len().saturating_sub(accepted);
+    let mut cdp = Cdp::connect(ws_endpoint).await?;
+    cdp.call("Storage.setCookies", serde_json::json!({ "cookies": prepared })).await?;
+    Ok(Imported { accepted, session_only, skipped })
+}
+
+fn prepare_chromium(cookies: &[serde_json::Value]) -> anyhow::Result<Vec<serde_json::Value>> {
     // BiDi partition descriptors and byte values are not CDP CookieParams.
     // Reject the whole input before connecting rather than dropping identity
     // fields into an unpartitioned cookie or interpreting base64 as its value.
     anyhow::ensure!(cookies.iter().all(|cookie| cookie.get("partition").is_none()
         && cookie.get("partitionKeyOpaque").and_then(|v|v.as_bool()) != Some(true)
         && cookie.get("value").is_none_or(|value|value.is_string())), "core.protocolUnsupported");
-    let prepared = prepare(cookies)?;
-    if prepared.is_empty() {
-        anyhow::bail!("nothing to import: no line carried both a name and a domain");
-    }
-    let accepted = prepared.len();
-    // Report missing expiry without inventing a restart guarantee. Session
-    // restoration depends on the engine and its settings; never turn a session
-    // cookie into a persistent one merely to hide that distinction.
-    let session_only = prepared
-        .iter()
-        .filter(|c| c.get("expires").is_none())
-        .count();
-    let skipped = cookies.len().saturating_sub(accepted);
-
-    let mut cdp = Cdp::connect(ws_endpoint).await?;
-    cdp.call("Storage.setCookies", serde_json::json!({ "cookies": prepared }))
-        .await?;
-    Ok(Imported { accepted, session_only, skipped })
+    prepare(cookies)
 }
 
 /// What an import did, in enough detail to explain a number that looks wrong.

@@ -281,6 +281,7 @@ fn main() {
             commands::sniff_proxy_kind,
             commands::export_cookies,
             commands::cookie_operation,
+            commands::manage_cookies,
             commands::extensions,
             commands::install_extension,
             commands::remove_extension,

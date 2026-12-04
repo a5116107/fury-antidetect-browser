@@ -1012,6 +1012,26 @@ export interface SystemFrontProxy {
   some_skipped?: boolean;
 }
 
+export interface CookieData {
+  name: string; domain: string; path: string; value?: string | {type: string; value: string};
+  expires?: number; session?: boolean; secure?: boolean; httpOnly?: boolean; sameSite?: string;
+  partitionKey?: { topLevelSite: string; hasCrossSiteAncestor: boolean }; partitionKeyOpaque?: boolean;
+  partition?: unknown; priority?: string; sourceScheme?: string; sourcePort?: number; sameParty?: boolean;
+}
+export interface CookieRecord { id: string; revision: string; cookie: CookieData; editable: boolean; session: boolean }
+export type CookieOperation =
+  | {action:"list"; query?:string; domain?:string|null; session?:boolean|null; cursor?:string|null; limit?:number; reveal?:boolean}
+  | {action:"get"; id:string; revision:string; reveal?:boolean}
+  | {action:"create"; cookie:CookieData; reveal?:boolean}
+  | {action:"update"; id:string; revision:string; cookie:CookieData; reveal?:boolean}
+  | {action:"delete"; targets:{id:string;revision:string}[]};
+export interface CookieResult {
+  records?: CookieRecord[]; record?:CookieRecord; total?:number; environment_total?:number;
+  next_cursor?:string|null; snapshot_revision?:string; complete?:boolean; engine?:string;
+  can_modify?:boolean; domains?:Record<string,number>; state?:"applied"|"compensated"|"not_applied"|"needs_review";
+  results?:{id:string;state:string}[];
+}
+
 export const api = {
   deviceHost: ():Promise<{platform:string;config:DeviceHostConfig}>=>cmd("device_host",{action:"get",config:null}),
   deviceHostNodes: ():Promise<{items:string[]}>=>cmd("device_host",{action:"nodes",config:null}),
@@ -1552,6 +1572,8 @@ export const api = {
     checkerUrl: options?.checkerUrl || null,
   }),
 
+  manageCookies: (id: string, origin: Origin, requestId: string, operation: CookieOperation): Promise<CookieResult> =>
+    cmd("manage_cookies", { id, origin, requestId, operation }),
   exportCookies: (id: string, origin: Origin, requestId?: string): Promise<{ cookies: unknown[]; scope?: string; complete?: boolean }> =>
     cmd("export_cookies", { id, origin, requestId: requestId ?? null }),
   importCookies: (

@@ -4051,6 +4051,12 @@ pub async fn import_cookies(state: State<'_, AppState>, id: String, cookies: ser
 }
 
 #[tauri::command]
+pub async fn manage_cookies(state: State<'_, AppState>, id: String, origin: Option<String>, request_id: String, operation: serde_json::Value) -> R<serde_json::Value> {
+    let actor = cookie_actor(&state,origin.as_deref())?;
+    Ok(crate::agent::call("profile.cookies.manage",serde_json::json!({"id":id,"server":actor,"request_id":request_id,"operation":operation})).await?)
+}
+
+#[tauri::command]
 pub async fn cookie_operation(state: State<'_, AppState>, id: String, origin: Option<String>, request_id: String, cancel: bool) -> R<serde_json::Value> {
     let actor = cookie_actor(&state, origin.as_deref())?;
     let method = if cancel { "profile.cookies.cancel" } else { "profile.cookies.status" };

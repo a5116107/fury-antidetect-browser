@@ -166,6 +166,10 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
     permissions(base_rights)
     held=lock(member['token'])
     payload['lock_token']=held['lock_token']
+    permissions(['view','launch','read_site_activity'])
+    assert api('POST',access,member['token'],{**payload,'action':'cookies_metadata'})['action']=='cookies_metadata'
+    api('POST',access,member['token'],payload,403)
+    permissions(base_rights)
     assert api('POST',access,member['token'],payload)==dict(profile_id=profile,action='cookies_export')
     api('POST',access,member['token'],{**payload,'action':'cookies_import'},403)
     api('POST',access,token,payload,409) # a different actor cannot borrow the lease
@@ -215,6 +219,20 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             member_agent.call('profile.cookies.export',dict(id=profile),error=True,code='ck.accessChanged')
             member_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=token)),error=True,code='ck.accessChanged')
             assert member_agent.call('profile.cookies.import',dict(id=profile,cookies=[cookie],server=dict(url=base,token=member['token'])))['imported']==1
+            def manage(operation, error=False, code=None):
+                return member_agent.call('profile.cookies.manage',dict(id=profile,request_id=str(uuid.uuid4()),operation=operation,
+                    server=dict(url=base,token=member['token'])),error=error,code=code)
+            permissions(['view','launch','read_site_activity'])
+            metadata=manage(dict(action='list'))
+            assert metadata['records'] and all('value' not in row['cookie'] for row in metadata['records'])
+            observed=next(row for row in metadata['records'] if row['cookie']['name']=='ew_team')
+            manage(dict(action='get',id=observed['id'],revision=observed['revision'],reveal=True),error=True,code='ck.accessChanged')
+            manage(dict(action='delete',targets=[dict(id=observed['id'],revision=observed['revision'])]),error=True,code='ck.accessChanged')
+            permissions(full_rights)
+            edited=manage(dict(action='update',id=observed['id'],revision=observed['revision'],cookie={**cookie,'value':'fixture-team-edited'}))
+            assert edited['state']=='applied'
+            assert manage(dict(action='update',id=edited['record']['id'],revision=edited['record']['revision'],cookie=cookie))['state']=='applied'
+            print('COOKIE_TEAM_MANAGER: PASS (metadata-only right reads no values; reveal/delete denied; explicit write right edits and reads back actual cookie)',flush=True)
             permissions(base_rights)
             member_agent.call('profile.cookies.import',dict(id=profile,cookies=[{**cookie,'value':'must-not-apply'}],server=dict(url=base,token=member['token'])),
                               error=True,code='ck.accessChanged')

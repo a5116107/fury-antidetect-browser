@@ -25,6 +25,19 @@ struct Receipt {
     state: String,
 }
 
+pub(super) enum Exchange {
+    Export,
+    Import(Vec<Value>),
+    Manage(crate::cookies::manage::Request),
+}
+impl Exchange {
+    fn authority(&self) -> fury_shared::api::ProfileDataAction {
+        use fury_shared::api::ProfileDataAction::*;
+        match self {Self::Export=>CookiesExport,Self::Import(_)=>CookiesImport,Self::Manage(request)=>request.authority()}
+    }
+    fn receipt(&self) -> bool { !matches!(self,Self::Manage(request) if request.read_only()) }
+}
+
 impl Agent {
     async fn reserve_cookie_request(
         &self,
@@ -268,13 +281,13 @@ impl Agent {
     pub(super) async fn exchange_cookies(
         self: Arc<Self>,
         id: String,
-        incoming: Option<Vec<Value>>,
+        incoming: Exchange,
         actor: Option<crate::sync::Server>,
         request: String,
     ) -> anyhow::Result<Value> {
         let operation = self.profile_operation(&id).await?;
-        self.reserve_cookie_request(&id, &request, actor.as_ref())
-            .await?;
+        let receipt = incoming.receipt();
+        if receipt { self.reserve_cookie_request(&id,&request,actor.as_ref()).await?; }
         *operation
             .control
             .cookie
@@ -286,11 +299,7 @@ impl Agent {
             can_cancel: true,
             actor: actor_key(actor.as_ref()),
         });
-        let action = if incoming.is_some() {
-            fury_shared::api::ProfileDataAction::CookiesImport
-        } else {
-            fury_shared::api::ProfileDataAction::CookiesExport
-        };
+        let action = incoming.authority();
         let mut opened_here = false;
         let result = async {
             operation.cookie_cancelled()?;
@@ -325,11 +334,13 @@ impl Agent {
             operation.begin_cookie_exchange()?;
             let exchange = async {
                 match incoming {
-                    Some(cookies) => crate::cookies::import(&ws, &cookies).await.map(|r|
+                    Exchange::Import(cookies) => crate::cookies::import(&ws, &cookies).await.map(|r|
                         json!({"imported":r.accepted,"session_only":r.session_only,"skipped":r.skipped})),
-                    None => crate::cookies::export(&ws).await.map(|rows| json!({"cookies":rows,
+                    Exchange::Export => crate::cookies::export(&ws).await.map(|rows| json!({"cookies":rows,
                         "scope":if crate::bidi::is_endpoint(&ws){"default_partition"}else{"profile"},
                         "complete":!crate::bidi::is_endpoint(&ws)})),
+                    Exchange::Manage(request) => crate::cookies::manage::run(&ws,&id,self.store.vault(),request,
+                        ||self.cookie_authority(&id,action,actor.as_ref())).await,
                 }
             };
             let result = tokio::time::timeout(Duration::from_secs(30), exchange).await
@@ -348,24 +359,17 @@ impl Agent {
             Ok(json!({"stopped":false}))
         };
         let result = finish_exchange(result, cleanup);
-        let state = if result.is_ok() {
-            "complete"
-        } else if result
-            .as_ref()
-            .unwrap_err()
-            .downcast_ref::<Coded>()
-            .is_some_and(|error| error.code == "ck.cancelled")
-        {
-            "cancelled"
-        } else {
-            "needs_review"
+        let state = match &result {
+            Ok(value) if value.get("state").is_none_or(|state|state=="applied")=>"complete",
+            Err(error) if error.downcast_ref::<Coded>().is_some_and(|error|error.code=="ck.cancelled")=>"cancelled",
+            _=>"needs_review",
         };
-        self.finish_cookie_request(&id, &request, state)
+        if receipt { self.finish_cookie_request(&id, &request, state)
             .await
             .map_err(|_| Coded {
                 code: "ck.outcomeUnknown",
                 message: "ck.outcomeUnknown".into(),
-            })?;
+            })?; }
         result.map_err(super::core_error)
     }
 }

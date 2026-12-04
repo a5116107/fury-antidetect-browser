@@ -175,6 +175,18 @@ impl Vault {
         self.key().is_some()
     }
 
+    /// Domain-separated opaque tags. Neither the vault key nor a low-entropy
+    /// secret's unsalted digest is exposed in a Cookie revision or cursor.
+    pub(crate) fn authenticate(&self, domain: &[u8], payload: &[u8]) -> anyhow::Result<String> {
+        use hmac::Mac;
+        let key = self.key().ok_or_else(||anyhow::anyhow!("ck.vaultRequired"))?;
+        let mut mac = <hmac::Hmac<sha2::Sha256> as Mac>::new_from_slice(&key)?;
+        mac.update(domain);
+        mac.update(&[0]);
+        mac.update(payload);
+        Ok(mac.finalize().into_bytes().iter().map(|byte|format!("{byte:02x}")).collect())
+    }
+
     /// Used only inside an already encrypted full-backup envelope. Never
     /// returned through IPC, logs or a separately stored sidecar file.
     pub(crate) fn backup_key(&self) -> anyhow::Result<[u8; 32]> {

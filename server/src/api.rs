@@ -3104,9 +3104,14 @@ async fn profile_data_access(
     let caller = db.caller;
     let perms = rbac_guard::permissions_for_profile(db.as_mut(), caller.user_id, profile_id).await?;
     if perms == PermSet::NONE { return Err(ApiError::NotFound); }
-    for permission in [Perm::View, Perm::Launch, Perm::ExportCookies] {
+    for permission in [Perm::View, Perm::Launch] {
         if !perms.has(permission) { return Err(ApiError::Denied(permission)); }
     }
+    if request.action == ProfileDataAction::CookiesMetadata {
+        if !perms.has(Perm::ReadSiteActivity) && !perms.has(Perm::ExportCookies) {
+            return Err(ApiError::Denied(Perm::ReadSiteActivity));
+        }
+    } else if !perms.has(Perm::ExportCookies) { return Err(ApiError::Denied(Perm::ExportCookies)); }
     if request.action == ProfileDataAction::CookiesImport && !perms.has(Perm::ManageSiteData) {
         return Err(ApiError::Denied(Perm::ManageSiteData));
     }

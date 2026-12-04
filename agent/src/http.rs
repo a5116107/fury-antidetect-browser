@@ -873,6 +873,7 @@ fn status_for_code(code: &str) -> u16 {
         "api.resourceNotFound" => 404,
         "ck.accessChanged" => 403,
         "ck.accessUnavailable" => 503,
+        "ck.changed" | "ck.partitionUnknown" => 409,
         "ck.cleanupFailed" | "ck.outcomeUnknown" | "ck.alreadyHandled" => 409,
         "api.preconditionFailed" => 412,
         "api.deviceBusy" | "api.deviceRecoveryRequired" | "device.busy" | "device.changed" | "device.recoveryRequired" | "device.notRunning" => 409,

@@ -298,6 +298,7 @@ pub struct BundlePart {
 pub enum ProfileDataAction {
     CookiesExport,
     CookiesImport,
+    CookiesMetadata,
 }
 
 #[derive(Serialize, Deserialize)]

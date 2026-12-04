@@ -2330,3 +2330,9 @@ Agent8c566ff4源码实际双核全生命周期＋字段边界＋两跳池夹具�
 校验后原生Remove-Item成功：index-BuuZ36jr.js2796359B、index-CTyN-eVl.js
 2798423B，实际回收5594782B；当前构建、最小证据、二进制与回滚包保留。
 这不代表历史拒删项已回收，没有重新尝试原被拒目标或移动其路径。
+
+### 2026-12-05 — EW05精确管理不以Firefox聚合结果冒充完整分区
+
+Chromium精确管理沿现有生命周期服务完成；HMAC键与版本不存明文值，读写后核对及有界补偿不伪称协议事务。仅元数据权可看默认遮罩列表，ExportCookies控制值，ManageSiteData另控制写入，真实双Agent与原生团队交接已回归。
+
+Camoufox159的BiDi既有聚合响应缺少每条sourceOrigin；自有临时扩展安装成功不证明可受控调用。隔离探针实测getTree／getRealms未返回其页面；固定UUID后导航明确unsupported operation。保留只读保护，不扩大普通网页能力、不把未知分区扁平化，也不据此永久放弃完整适配。原计划§24保留证据与未完验收；依赖就绪EW15先继续。

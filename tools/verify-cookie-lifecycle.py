@@ -24,6 +24,61 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def verify_management(agent, profile, engine):
+    def manage(operation, error=False, code=None, request=None):
+        return agent.call("profile.cookies.manage", dict(id=profile, request_id=request or str(uuid.uuid4()), operation=operation), error=error, code=code)
+
+    metadata = manage(dict(action="list"))
+    assert not any("value" in row["cookie"] for row in metadata["records"]), "Metadata projection does not include Cookie values"
+    row = next(row for row in metadata["records"] if row["cookie"]["name"] == "ew_identity")
+    revealed = manage(dict(action="get", id=row["id"], revision=row["revision"], reveal=True))
+    assert revealed["record"]["cookie"]["value"] == "fixture-not-a-login"
+    if engine == "GECKO":
+        assert metadata["can_modify"] is False and metadata["complete"] is False
+        assert all(not row["editable"] for row in metadata["records"])
+        manage(dict(action="delete", targets=[dict(id=row["id"],revision=row["revision"])]), error=True, code="ck.partitionUnknown")
+        assert agent.call("profile.cookies.export", dict(id=profile))["cookies"]
+        print("EW05_REAL_GECKO_MANAGER: PASS (real metadata masking/on-demand value; unknown partition readonly; delete refused without data loss)", flush=True)
+        return
+
+    cookie = dict(name="ew_manage",domain="check.invalid",path="/",value="fixture-root",secure=False,httpOnly=True,
+                  sameSite="Lax",expires=int(time.time())+1800)
+    siblings = [{**cookie,"path":"/keep","value":"fixture-other-path"},
+                {**cookie,"domain":"other.invalid","value":"fixture-other-domain"},
+                {**cookie,"secure":True,"sameSite":"None","partitionKey":{"topLevelSite":"https://top.invalid","hasCrossSiteAncestor":False},"value":"fixture-partition"}]
+    for sibling in siblings:
+        assert manage(dict(action="create",cookie=sibling))["state"] == "applied"
+    request = str(uuid.uuid4())
+    created = manage(dict(action="create",cookie=cookie),request=request)
+    assert created["state"] == "applied" and "value" not in created["record"]["cookie"]
+    manage(dict(action="create",cookie=cookie),request=request,error=True,code="ck.alreadyHandled")
+    target = {k:created["record"][k] for k in ("id","revision")}
+    updated = manage(dict(action="update",**target,cookie={**cookie,"value":"fixture-edited"},reveal=True))
+    assert updated["state"] == "applied" and updated["record"]["cookie"]["value"] == "fixture-edited"
+    manage(dict(action="update",**target,cookie={**cookie,"value":"must-not-write"}),error=True,code="ck.changed")
+    current = {k:updated["record"][k] for k in ("id","revision")}
+    manage(dict(action="create",cookie={**cookie,"value":"must-not-overwrite"}),error=True,code="ck.changed")
+    manage(dict(action="delete",targets=[current,target]),error=True,code="ck.invalid")
+    renamed = manage(dict(action="update",**current,cookie={**cookie,"path":"/renamed","value":"fixture-renamed"},reveal=True))
+    assert renamed["state"] == "applied"
+    current = {k:renamed["record"][k] for k in ("id","revision")}
+    assert manage(dict(action="delete",targets=[current]))["state"] == "applied"
+    rows = agent.call("profile.cookies.export",dict(id=profile))["cookies"]
+    for sibling in siblings:
+        assert any(row["name"]==sibling["name"] and row["domain"]==sibling["domain"] and row["path"]==sibling["path"]
+                   and row.get("partitionKey")==sibling.get("partitionKey") and row["value"]==sibling["value"] for row in rows)
+    assert not any(row["name"]==cookie["name"] and row["domain"]==cookie["domain"] and row["path"] in {"/","/renamed"} and not row.get("partitionKey") for row in rows)
+    first = manage(dict(action="list",limit=2))
+    assert first["next_cursor"] and len(first["records"])==2
+    second = manage(dict(action="list",limit=2,cursor=first["next_cursor"]))
+    assert not {row["id"] for row in first["records"]} & {row["id"] for row in second["records"]}
+    chosen = next(row for row in manage(dict(action="list"))["records"] if row["cookie"]["name"]=="ew_manage" and row["cookie"]["path"]=="/keep")
+    actual = manage(dict(action="get",id=chosen["id"],revision=chosen["revision"],reveal=True))["record"]["cookie"]
+    assert manage(dict(action="update",id=chosen["id"],revision=chosen["revision"],cookie={**actual,"value":"changed-again"}))["state"] == "applied"
+    manage(dict(action="list",limit=2,cursor=first["next_cursor"]),error=True,code="ck.changed")
+    print("EW05_REAL_CHROMIUM_MANAGER: PASS (actual create/edit/identity-change/delete/readback; duplicate/replay/stale/batch/cursor guards; host/path/CHIPS peers retained)", flush=True)
+
+
 def run(args):
     agent_digest, core_digest = digest(args.agent), digest(args.core)
     before = helper["desktop_config_digest"]()
@@ -92,6 +147,7 @@ def run(args):
                 print(f"EW04_REAL_{engine}_CLOSED: PASS (ordinary managed launch/import/close/reopen/readback; persistent Cookie retained)", flush=True)
 
                 launched = agent.call("profile.launch", dict(id=ids[0], cdp=True, headless=True))
+                verify_management(agent, ids[0], engine)
                 agent.call("profile.cookies.export", dict(id=ids[0]))
                 assert ids[0] in agent.call("status")["running"], "Pre-existing browser is never closed by exchange"
                 agent.call("profile.cookies.import", dict(id=ids[0], cookies=[]), error=True)

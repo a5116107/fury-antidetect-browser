@@ -532,3 +532,20 @@ EW04源码与隔离／原生生命周期验收完成；EW总26项＝4已验证�
 真实验证器使用Agent SHA前缀8c566ff4，C158／Gecko159均验证不兼容尾项零写入；Gecko验证字节往返、未知来源记录直接重放被阻止、显式目标保真、丢失userContext在任何写入前阻止、不同上下文及两个sourceOrigin隔离。该命令同时继续覆盖EW04关闭／运行／取消／两跳池租约与回收。证据为dist-win/environment-cookie-fields-{identity.json,agent.log,build.log,runtime.log,team.log,frontend.log}和同一cookie-panel日志／截图。完整Agent485PASS／2既有ignored；组件浏览器检查、TypeScript／Vite生产构建和Python F/E9通过。前端现有大bundle警告保留，未改阈值掩盖。
 
 EW05仍部分完成：精确键列表／新建／编辑／删除、读回冲突／非事务补偿、完整partition provenance及其正式管理UI尚未验收；未知来源不可直接重放是保护边界，不是把缺口标完成。下一可执行验收仍是EW05精确管理和完整分区资格，再接EW06–EW08。EW总26项为4已验证／1部分／21待实施，原PM外部验收不变；源码与隔离产物已交付，不代表安装版已加载。
+
+## 24. EW05 Chromium精确管理、原生界面与团队权限实证（2026-12-05）
+
+在既有Cookie领域服务中增加精确管理请求，不另建Cookie数据库或调度器。环境作用域HMAC身份／版本、完整CHIPS祖先位、host-only域与路径参与定位；默认元数据投影不带value，显式查看值另需ExportCookies。创建／编辑／改键／批量删除均预检旧版本，写后从真实内核读回；改键失败的补偿仅删除未被网页再次改写的新键，部分结果显示需核对，拒绝盲目重放。
+
+原Cookies.tsx已原位替换为管理表格，支持搜索、域与会话筛选、遮罩／按需查看、结构化编辑、选中删除、分页、关闭草稿确认与冲突保留草稿。原导入导出入口仍复用现有服务；多格式预览／文件范围化导出和完整面板验收仍属EW06–EW08，不因基础管理表格通过提前关单。
+
+- Agent全量：493 passed、0 failed、2既有ignored；精确管理8个测试覆盖旧版本零写入、重放、同键冲突、混合批次预检、逐出／读回异常、权限变化及非事务补偿。桌面59 passed；真实PostgreSQL下Server69 passed。
+- `python tools/verify-cookie-lifecycle.py --agent target/debug/fury-agent.exe --core <现有158> --gecko-root <现有Camoufox159>`：真实Chromium创建、编辑、改键、删除、读回、分页游标失效与同名其他路径／域／CHIPS分区保留；既有双核生命周期、取消和两跳池租约回归。
+- `python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core <现有158> --desktop target/debug/fury-desktop.exe --cookie-lifecycle --handoff`：真实两Agent／两原生客户端、元数据权限不泄值、显式写权保存读回、撤权和强制失锁、双向加密交接、原生正常管理控件读改删、签入团队时本地来源隔离。
+- `node tools/verify-cookie-panel.mjs`：真实React组件的遮罩、查看／编辑／冲突／删除、草稿保护、权限变化、两主题／两宽度和键盘；console／page／network错误0。TypeScript／Vite构建通过，现有大bundle警告保留。
+
+原生验收构建明确使用`cargo build --locked -p fury-desktop --features tauri/custom-protocol`。一次普通多包debug构建覆盖了产物槽并走devUrl，隔离客户端signup检查因此失败；未把它算作业务通过。恢复custom-protocol后重新验证，失败证据保留在environment-cookie-manage-native-devurl-failed.log。
+
+构建身份、命令结果、最小截图保留在dist-win/environment-cookie-manage-*及environment-cookie-panel-*，源码与实际产物分层记录；没有安装新版、操作真实环境或迁移用户库。
+
+Firefox精确管理仍未通过：当前BiDi响应没有逐条sourceOrigin，故保留只读行，不把默认userContext聚合当完整身份。隔离159内核确认webExtension.install可接受自有临时包，但getTree／getRealms未暴露其页面；固定UUID后browsingContext.navigate明确返回unsupported operation（moz-extension导航被禁止）。三次不同假设的夹具均正常退出／回收；这些事实不等于扩展路线已交付，也不说明内核永远缺少能力。后续需要实际可验证的全分区适配方案，EW05继续部分完成。EW15仅依赖已完成EW03，先推进组CRUD／成员关联／团队权限与同步，不让该分区缺口冻结独立工作。

@@ -13,21 +13,40 @@ const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(ho
 const cache=join(process.env.LOCALAPPDATA,'ms-playwright');
 const executablePath=readdirSync(cache).filter(n=>/^chromium-\d+$/.test(n)).sort((a,b)=>Number(b.split('-')[1])-Number(a.split('-')[1]))
  .flatMap(n=>[join(cache,n,'chrome-win64/chrome.exe'),join(cache,n,'chrome-win/chrome.exe')]).find(existsSync);
-let browser,server;
+let browser,server,page;
 const errors=[],failures=[];
 try{
- const moduleSource=[
-  'import React,{useState} from "react";import{createRoot}from"react-dom/client";',
-  'import{Cookies}from"./src/components/Cookies";import{api}from"./src/api";import"./src/styles.css";',
-  'localStorage.setItem("fury.language","zh");',
-  'let complete:((value:unknown)=>void)|null=null,reject:((value:unknown)=>void)|null=null,active=false,stage="starting",requested=false;',
-  'api.exportCookies=async()=>{active=true;stage="starting";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};',
-  'api.importCookies=async()=>{active=true;stage="exchanging";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};',
-  'api.cookieOperation=async(_id,_request,cancel)=>{if(cancel&&stage==="starting"){requested=true;setTimeout(()=>{active=false;reject?.({code:"ck.cancelled"})},120)}return {active,operation:{stage,can_cancel:stage==="starting",cancel_requested:requested}}};',
-  '(window as any).fixtureFinish=()=>{active=false;complete?.({imported:1,skipped:0,session_only:0,complete:false,scope:"default_partition",cookies:[{name:"fixture",value:"not-a-token",domain:"example.test"}]})};',
-  'function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};',
-  'createRoot(document.getElementById("root")!).render(<App/>);',
- ].join('\n');
+ const moduleSource=String.raw`
+ import React,{useState} from "react";import{createRoot}from"react-dom/client";
+ import{Cookies}from"./src/components/Cookies";import{api}from"./src/api";import"./src/styles.css";
+ localStorage.setItem("fury.language","zh");
+ let complete:any=null,reject:any=null,active=false,stage="starting",requested=false;
+ let counter=0;
+ let records=[
+  {id:"root",revision:"r1",editable:true,session:true,cookie:{name:"same-name",domain:"example.test",path:"/",value:"SECRET_ROOT",httpOnly:true}},
+  {id:"nested",revision:"r2",editable:true,session:false,cookie:{name:"same-name",domain:"example.test",path:"/scope",value:"SECRET_NESTED",expires:2000000000,secure:true}},
+  {id:"other",revision:"r3",editable:true,session:true,cookie:{name:"other-site",domain:"other.test",path:"/",value:"SECRET_OTHER"}}
+ ];
+ const copy=(row:any,reveal:boolean)=>{const result=structuredClone(row);if(!reveal)delete result.cookie.value;return result;};
+ api.manageCookies=async(_id,_origin,_request,op:any)=>{
+  if(op.action==="list"){
+   const items=records.filter(row=>(!op.query||row.cookie.name.includes(op.query)||row.cookie.domain.includes(op.query))&&(!op.domain||row.cookie.domain===op.domain)&&(op.session==null||row.session===op.session));
+   return {records:items.map(row=>copy(row,op.reveal)),total:items.length,environment_total:records.length,next_cursor:null,complete:true,engine:"chromium",can_modify:true,domains:{"example.test":2,"other.test":1}};
+  }
+  if(op.action==="get"){const row=records.find(row=>row.id===op.id&&row.revision===op.revision);if(!row)throw {code:"ck.changed"};return {record:copy(row,op.reveal)};}
+  if(op.action==="delete"){records=records.filter(row=>!op.targets.some((target:any)=>target.id===row.id));return {state:"applied"};}
+  if(op.cookie.name==="conflict")throw {code:"ck.changed"};
+  if(op.action==="update")records=records.filter(row=>row.id!==op.id);
+  const row={id:"saved-"+(++counter),revision:"v"+counter,editable:true,session:!op.cookie.expires,cookie:structuredClone(op.cookie)};
+  records.push(row);return {state:"applied",record:copy(row,false)};
+ };
+ api.exportCookies=async()=>{active=true;stage="starting";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
+ api.importCookies=async()=>{active=true;stage="exchanging";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
+ api.cookieOperation=async(_id,_request,cancel)=>{if(cancel&&stage==="starting"){requested=true;setTimeout(()=>{active=false;reject?.({code:"ck.cancelled"})},120)}return {active,operation:{stage,can_cancel:stage==="starting",cancel_requested:requested}}};
+ (window as any).fixtureFinish=()=>{active=false;complete?.({imported:1,skipped:0,session_only:0,complete:false,scope:"default_partition",cookies:[{name:"fixture",value:"fixture-text",domain:"example.test"}]})};
+ function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};
+ createRoot(document.getElementById("root")!).render(<App/>);
+ `;
  server=await createServer({root,server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error',plugins:[{
   name:'cookie-panel-isolated-fixture',
   resolveId(id){if(id==='/__cookie_panel_fixture.tsx')return virtual;},
@@ -41,56 +60,105 @@ try{
  await server.listen();
  const address=server.httpServer.address(),base='http://127.0.0.1:'+address.port;
  browser=await chromium.launch({executablePath,headless:true});
- const page=await browser.newPage({viewport:{width:900,height:560}});
+ page=await browser.newPage({viewport:{width:900,height:560}});
+ page.setDefaultTimeout(10000);
  page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
  page.on('requestfailed',r=>failures.push(r.url()));
  await page.goto(base+'/cookie-panel-fixture/');
  // Resolve the existing language key via its actual selector only if the fixture
  // language differs. This is fixture setup, never evidence of a saved business edit.
- const dialog=page.getByRole('dialog'),button=(name,root=dialog)=>root.getByRole('button',{name,exact:true});
+ const dialog=page.getByRole('dialog').filter({has:page.locator('#ck-title')}),button=name=>dialog.getByRole('button',{name,exact:true});
  await dialog.waitFor();
- assert.equal(await dialog.getAttribute('aria-labelledby'),'ck-title','The panel has an accessible name');
- assert.equal(await button('从环境读取').isDisabled(),true,'A closed team environment cannot silently start through raw Cookie IPC');
- await button('打开').click();assert.equal(await button('从环境读取').isEnabled(),true);
- await page.locator('#ck-text').fill('[{"name":"fixture","value":"x","domain":"example.test"}]');
- assert.equal(await button('写入环境').isDisabled(),true,'Import requires the explicit new write right');
- await button('从环境读取').click();await button('取消操作').waitFor();
- assert.match(await dialog.innerText(),/按原连接启动环境/);
- await button('取消操作').click();await dialog.getByText('已在 Cookie 交换前取消，现有数据未改动。',{exact:true}).waitFor();
- assert.equal(await button('从环境读取').isEnabled(),true,'Cancelled operation releases the panel');
- await button('关闭').click();await page.getByRole('button',{name:'授予测试写权限',exact:true}).click();
+ assert.equal(await dialog.getAttribute('aria-labelledby'),'ck-title');
+ assert.equal(await button('刷新').isDisabled(),true);
+ await button('打开').click();
+ await dialog.getByText('3 条 Cookie',{exact:true}).waitFor();
+ assert.ok(!(await dialog.innerText()).includes('SECRET_'),'Metadata table never receives or renders Cookie values');
+ assert.equal(await button('新增 Cookie').isDisabled(),true,'Write right is explicit');
+ const rootRow=dialog.locator('tr[data-cookie-id="root"]');
+ await rootRow.getByRole('button',{name:'显示值',exact:true}).click();
+ await rootRow.getByText('SECRET_ROOT',{exact:true}).waitFor();
+ await rootRow.getByRole('button',{name:'隐藏值',exact:true}).click();
+ assert.ok(!(await dialog.innerText()).includes('SECRET_ROOT'));
+ await dialog.getByLabel('搜索名称或域名',{exact:true}).fill('other-site');
+ await dialog.getByText('1 条 Cookie',{exact:true}).waitFor();
+ assert.equal(await dialog.locator('tr[data-cookie-id]').count(),1);
+ await dialog.getByLabel('搜索名称或域名',{exact:true}).fill('');
+ await dialog.getByText('3 条 Cookie',{exact:true}).waitFor();
+ await button('关闭').click();
+ await page.getByRole('button',{name:'授予测试写权限',exact:true}).click();
  await page.getByRole('button',{name:'重新打开面板',exact:true}).click();
- await page.locator('#ck-text').fill('[{"name":"fixture","value":"x","domain":"example.test"}]');
- assert.equal(await button('写入环境').isEnabled(),true);
- await button('写入环境').click();await dialog.getByText('正在交换 Cookie，等待确定结果…',{exact:true}).waitFor();
- assert.equal(await button('取消操作').count(),0,'Dispatched protocol writes cannot be presented as reversible cancellation');
- await page.evaluate(()=>window.fixtureFinish());
- await dialog.getByText(/已写入/).waitFor();
- await button('从环境读取').click();
- await button('取消操作').waitFor();
- await page.evaluate(()=>window.fixtureFinish());
- await dialog.getByText(/本次只读取默认用户上下文，非完整环境导出/).waitFor();
+ await dialog.getByText('3 条 Cookie',{exact:true}).waitFor();
+ await button('新增 Cookie').click();
+ await dialog.getByLabel('名称',{exact:true}).fill('ui-created');
+ await dialog.getByLabel('域名',{exact:true}).fill('example.test');
+ await dialog.getByLabel('值',{exact:true}).fill('SECRET_CREATED');
+ await button('保存').click();
+ await dialog.getByText('已执行并从内核读回确认。',{exact:true}).waitFor();
+ await dialog.getByText('4 条 Cookie',{exact:true}).waitFor();
+ assert.ok(!(await dialog.innerText()).includes('SECRET_CREATED'));
+ const added=dialog.getByRole('row').filter({hasText:'ui-created'});
+ await added.getByRole('button',{name:'编辑',exact:true}).click();
+ assert.equal(await dialog.getByLabel('值',{exact:true}).inputValue(),'SECRET_CREATED');
+ await dialog.getByLabel('名称',{exact:true}).fill('conflict');
+ await button('保存').click();
+ const confirm=page.getByRole('dialog').filter({hasText:'更改这条 Cookie 的身份键？'});
+ await confirm.getByRole('button',{name:'保存',exact:true}).click();
+ await dialog.getByText('Cookie 已被网页或其他操作修改，或列表已过期；请刷新后再保存。',{exact:true}).waitFor();
+ assert.equal(await dialog.getByLabel('名称',{exact:true}).inputValue(),'conflict','Conflict preserves the draft');
+ await dialog.getByLabel('名称',{exact:true}).fill('ui-created');
+ await dialog.getByLabel('值',{exact:true}).fill('SECRET_EDITED');
+ await button('保存').click();
+ await dialog.getByText('已执行并从内核读回确认。',{exact:true}).waitFor();
+ await added.getByRole('button',{name:'编辑',exact:true}).click();
+ assert.equal(await dialog.getByLabel('值',{exact:true}).inputValue(),'SECRET_EDITED','Reopening the form reads the saved transport state');
+ await button('取消').click();
+ await added.getByRole('checkbox').check();
+ await button('删除所选（1）').click();
+ const deletion=page.getByRole('dialog').filter({hasText:'删除这 1 条 Cookie？'});
+ assert.match(await deletion.innerText(),/共享父域 Cookie/);
+ await deletion.getByRole('button',{name:'删除',exact:true}).click();
+ await dialog.getByText('3 条 Cookie',{exact:true}).waitFor();
+ assert.equal(await dialog.locator('tr[data-cookie-id="nested"]').count(),1);
+ assert.equal(await dialog.locator('tr[data-cookie-id="other"]').count(),1);
  for(const size of [{width:900,height:560},{width:1280,height:800}]){
   await page.setViewportSize(size);
   for(const theme of ['dark','light']){
    await page.evaluate(value=>{document.documentElement.dataset.theme=value;},theme);
-   // Existing controls transition their backgrounds for 90 ms on theme change.
-   // Capture the settled theme, not an intermediate dark/light blend.
    await page.waitForTimeout(150);
    assert.ok(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
-   const close=button('关闭');await close.focus();await page.keyboard.press('Shift+Tab');
-   assert.ok(await page.evaluate(()=>document.activeElement!==document.body));
+   await button('刷新').focus();
+   for(let n=0;n<25;n++){await page.keyboard.press('Tab');assert.ok(await dialog.evaluate(e=>e.contains(document.activeElement)));}
    await page.screenshot({path:resolve('dist-win/environment-cookie-panel-'+theme+'-'+size.width+'.png')});
   }
  }
+ await dialog.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
+ await button('从环境读取').click();await button('取消操作').waitFor();
+ await button('取消操作').click();
+ await dialog.getByText('已在 Cookie 交换前取消，现有数据未改动。',{exact:true}).waitFor();
+ await page.locator('#ck-text').fill('[{"name":"fixture","value":"x","domain":"example.test"}]');
+ await button('写入环境').click();await dialog.getByText('正在交换 Cookie，等待确定结果…',{exact:true}).waitFor();
+ assert.equal(await button('取消操作').count(),0);
+ await page.evaluate(()=>window.fixtureFinish());
+ await dialog.getByText(/已写入/).waitFor();
+ await button('从环境读取').click();await button('取消操作').waitFor();
+ await page.evaluate(()=>window.fixtureFinish());
+ await dialog.getByText(/本次只读取默认用户上下文，非完整环境导出/).waitFor();
  await button('关闭').click();
+ const discard=page.getByRole('dialog').filter({hasText:'放弃未保存的 Cookie 修改？'});
+ await discard.getByRole('button',{name:'丢弃草稿',exact:true}).click();
  await page.getByRole('button',{name:'撤销测试读取权限',exact:true}).click();
  await page.getByRole('button',{name:'重新打开面板',exact:true}).click();
+ await dialog.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
  await page.locator('#ck-text').fill('[{"name":"fixture","value":"x","domain":"example.test"}]');
- assert.equal(await button('从环境读取').isDisabled(),true,'Revoked export authority disables reading');
- assert.equal(await button('写入环境').isDisabled(),true,'Write authority never grants implicit value/CDP access');
+ assert.equal(await button('从环境读取').isDisabled(),true);
+ assert.equal(await button('写入环境').isDisabled(),true);
  assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);
- console.log('EW04_COOKIE_UI: PASS (real component; explicit team start; import right; observed phases/cancel; no fake mid-write rollback; retry; 2 themes/2 sizes; keyboard; console/page/network errors=0)');
+ console.log('EW05_COOKIE_UI: PASS (real component; metadata masking; on-demand reveal; create/edit/reopen/conflict/delete; peer preservation; search; phases/cancel; draft guard; revoked rights; 2 themes/2 sizes; keyboard; console/page/network errors=0)');
+}catch(error){
+ if(page){console.log('UI_FAILURE_ERRORS',errors); await page.screenshot({path:resolve('dist-win/environment-cookie-manage-ui-failure.png')});
+  console.log('UI_FAILURE_ALERTS',await page.getByRole('alert').allTextContents());}
+ throw error;
 }finally{
  if(browser)await browser.close();
  if(server)await server.close();

@@ -1,0 +1,1202 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Exact, optimistic Cookie operations. The running browser remains the only
+//! data source; opaque cursors contain no Cookie values or retained snapshots.
+use super::Cdp;
+use anyhow::Result;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use futures_util::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::future::Future;
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    List {
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        domain: Option<String>,
+        #[serde(default)]
+        session: Option<bool>,
+        #[serde(default)]
+        cursor: Option<String>,
+        #[serde(default = "page_size")]
+        limit: usize,
+        #[serde(default)]
+        reveal: bool,
+    },
+    Get {
+        id: String,
+        revision: String,
+        #[serde(default)]
+        reveal: bool,
+    },
+    Create {
+        cookie: Value,
+        #[serde(default)]
+        reveal: bool,
+    },
+    Update {
+        id: String,
+        revision: String,
+        cookie: Value,
+        #[serde(default)]
+        reveal: bool,
+    },
+    Delete {
+        targets: Vec<Target>,
+    },
+}
+fn page_size() -> usize {
+    100
+}
+impl Request {
+    pub fn authority(&self) -> fury_shared::api::ProfileDataAction {
+        use fury_shared::api::ProfileDataAction::*;
+        match self {
+            Self::List { reveal: false, .. } | Self::Get { reveal: false, .. } => CookiesMetadata,
+            Self::List { .. } | Self::Get { .. } => CookiesExport,
+            _ => CookiesImport,
+        }
+    }
+    pub fn read_only(&self) -> bool {
+        matches!(self, Self::List { .. } | Self::Get { .. })
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    pub id: String,
+    pub revision: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
+struct Key {
+    name: String,
+    domain: String,
+    path: String,
+    partition: Option<Value>,
+}
+impl Key {
+    fn from(cookie: &Value, chromium: bool) -> Option<Self> {
+        if !chromium || cookie["partitionKeyOpaque"] == true {
+            return None;
+        }
+        let partition = match cookie.get("partitionKey") {
+            None | Some(Value::Null) => None,
+            Some(key) => {
+                let top = key["topLevelSite"].as_str()?;
+                let ancestor = key["hasCrossSiteAncestor"].as_bool()?;
+                if key.as_object()?.len() != 2 || !valid_origin(top) {
+                    return None;
+                }
+                Some(json!({"topLevelSite":top,"hasCrossSiteAncestor":ancestor}))
+            }
+        };
+        Some(Self {
+            name: cookie["name"].as_str()?.into(),
+            domain: cookie["domain"].as_str()?.into(),
+            path: cookie["path"].as_str()?.into(),
+            partition,
+        })
+    }
+}
+
+fn coded(code: &'static str) -> anyhow::Error {
+    crate::ipc::Coded {
+        code,
+        message: code.into(),
+    }
+    .into()
+}
+fn check(ok: bool, code: &'static str) -> Result<()> {
+    if ok {
+        Ok(())
+    } else {
+        Err(coded(code))
+    }
+}
+fn valid_origin(value: &str) -> bool {
+    reqwest::Url::parse(value).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https") && url.origin().ascii_serialization() == value
+    })
+}
+fn now() -> f64 {
+    time::OffsetDateTime::now_utc().unix_timestamp() as f64
+}
+fn session(cookie: &Value) -> bool {
+    cookie["session"]
+        .as_bool()
+        .unwrap_or_else(|| cookie["expires"].as_f64().is_none_or(|v| v <= 0.0))
+}
+
+/// Management is stricter than batch normalization: field loss and browser
+/// expiry clamping must not look like an exact successful save.
+fn draft(raw: &Value) -> Result<Value> {
+    let object = raw.as_object().ok_or_else(|| coded("ck.invalid"))?;
+    check(
+        object.keys().all(|key| {
+            matches!(
+                key.as_str(),
+                "name"
+                    | "value"
+                    | "domain"
+                    | "path"
+                    | "secure"
+                    | "httpOnly"
+                    | "sameSite"
+                    | "expires"
+                    | "expiry"
+                    | "expirationDate"
+                    | "priority"
+                    | "sameParty"
+                    | "sourceScheme"
+                    | "sourcePort"
+                    | "partitionKey"
+                    | "partitionKeyOpaque"
+                    | "partition"
+                    | "session"
+                    | "size"
+                    | "hostOnly"
+            )
+        }),
+        "ck.invalid",
+    )?;
+    for field in ["expires", "expiry", "expirationDate"] {
+        check(
+            object.get(field).is_none_or(|value| value.is_number()),
+            "ck.invalidExpiry",
+        )?;
+    }
+    let name = raw["name"].as_str().ok_or_else(|| coded("ck.invalid"))?;
+    let value = raw["value"].as_str().ok_or_else(|| coded("ck.invalid"))?;
+    check(
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic() && !b"()<>@,;:\\\"/[]?={} ".contains(&byte)),
+        "ck.invalid",
+    )?;
+    check(
+        !value.chars().any(|c| c.is_control() || c == ';') && name.len() + value.len() <= 4096,
+        "ck.invalid",
+    )?;
+    let input_domain = raw["domain"]
+        .as_str()
+        .ok_or_else(|| coded("ck.invalidDomain"))?;
+    let domain_cookie = input_domain.starts_with('.');
+    if let Some(host_only) = object.get("hostOnly") {
+        check(
+            host_only.as_bool() == Some(!domain_cookie),
+            "ck.invalidDomain",
+        )?;
+    }
+    let host = input_domain.strip_prefix('.').unwrap_or(input_domain);
+    check(
+        !host.is_empty()
+            && !host.starts_with('.')
+            && !host.ends_with('.')
+            && host.len() <= 253
+            && !host
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || "/@?#\\".contains(c)),
+        "ck.invalidDomain",
+    )?;
+    let url =
+        reqwest::Url::parse(&format!("https://{host}/")).map_err(|_| coded("ck.invalidDomain"))?;
+    check(
+        url.port().is_none() && url.username().is_empty() && url.password().is_none(),
+        "ck.invalidDomain",
+    )?;
+    let host = url.host_str().ok_or_else(|| coded("ck.invalidDomain"))?;
+    let ip = host
+        .trim_matches(['[', ']'])
+        .parse::<std::net::IpAddr>()
+        .is_ok();
+    check(!(domain_cookie && ip), "ck.invalidDomain")?;
+    if !ip && host != "localhost" {
+        check(
+            !psl::suffix(host.as_bytes())
+                .is_some_and(|suffix| suffix.is_known() && psl::domain(host.as_bytes()).is_none()),
+            "ck.invalidDomain",
+        )?;
+        check(!domain_cookie || host.contains('.'), "ck.invalidDomain")?;
+    }
+    let domain = if domain_cookie {
+        format!(".{host}")
+    } else {
+        host.into()
+    };
+    let path = raw["path"].as_str().unwrap_or("/");
+    check(
+        path.starts_with('/')
+            && path.len() <= 2048
+            && !path.chars().any(|c| c.is_control() || c == ';'),
+        "ck.invalid",
+    )?;
+    for flag in ["secure", "httpOnly", "session", "sameParty"] {
+        check(
+            object.get(flag).is_none_or(|v| v.is_boolean()),
+            "ck.invalid",
+        )?;
+    }
+    if let Some(same) = object.get("sameSite") {
+        check(
+            same.as_str().is_some_and(|v| {
+                ["strict", "lax", "none", "no_restriction", "unspecified"]
+                    .contains(&v.to_ascii_lowercase().as_str())
+            }),
+            "ck.invalid",
+        )?;
+    }
+    let secure = raw["secure"].as_bool().unwrap_or(false);
+    let http_only = raw["httpOnly"].as_bool().unwrap_or(false);
+    let mut prepared = super::prepare_chromium(std::slice::from_ref(raw))
+        .map_err(|_| coded("ck.partitionUnknown"))?;
+    check(prepared.len() == 1, "ck.invalid")?;
+    let mut out = prepared.remove(0);
+    out["domain"] = json!(domain);
+    out["path"] = json!(path);
+    out["secure"] = json!(secure);
+    out["httpOnly"] = json!(http_only);
+    out.as_object_mut().unwrap().remove("url");
+    check(out["sameSite"] != "None" || secure, "ck.invalid")?;
+    check(!name.starts_with("__Secure-") || secure, "ck.invalid")?;
+    check(
+        !name.starts_with("__Host-") || (secure && !domain_cookie && path == "/"),
+        "ck.invalid",
+    )?;
+    check(
+        !(name.starts_with("__Http-") || name.starts_with("__Host-Http-")) || (secure && http_only),
+        "ck.invalid",
+    )?;
+    if let Some(expiry) = out.get("expires") {
+        check(
+            expiry
+                .as_f64()
+                .is_some_and(|v| v > now() && v <= now() + 400.0 * 86400.0),
+            "ck.invalidExpiry",
+        )?;
+    }
+    if let Some(priority) = out.get("priority") {
+        check(
+            priority
+                .as_str()
+                .is_some_and(|v| ["Low", "Medium", "High"].contains(&v)),
+            "ck.invalid",
+        )?;
+    }
+    if let Some(scheme) = out.get("sourceScheme") {
+        check(
+            scheme
+                .as_str()
+                .is_some_and(|v| ["Unset", "NonSecure", "Secure"].contains(&v)),
+            "ck.invalid",
+        )?;
+    }
+    if let Some(port) = out.get("sourcePort") {
+        check(
+            port.as_i64()
+                .is_some_and(|v| v == -1 || (1..=65535).contains(&v)),
+            "ck.invalid",
+        )?;
+    }
+    check(Key::from(&out, true).is_some(), "ck.partitionUnknown")?;
+    if out.get("partitionKey").is_some() {
+        check(secure, "ck.invalid")?;
+    }
+    Ok(out)
+}
+
+struct Observed {
+    key: Option<Key>,
+    raw: Value,
+    id: String,
+    revision: String,
+}
+struct Snapshot {
+    rows: Vec<Observed>,
+    complete: bool,
+}
+struct Tags<'a> {
+    vault: &'a crate::vault::Vault,
+    profile: &'a str,
+}
+impl Tags<'_> {
+    fn tag(&self, purpose: &str, value: &Value) -> Result<String> {
+        self.vault.authenticate(
+            format!("fury-cookie-{purpose}:{}", self.profile).as_bytes(),
+            &serde_json::to_vec(value)?,
+        )
+    }
+    fn observed(&self, raw: Value, chromium: bool, index: usize) -> Result<Observed> {
+        let key = Key::from(&raw, chromium);
+        let identity = match &key {
+            Some(key) => serde_json::to_value(key)?,
+            None => json!({"unknown":index,"raw":raw}),
+        };
+        let id = self.tag("key", &identity)?;
+        let revision = self.tag("revision", &json!({"id":id,"cookie":raw}))?;
+        Ok(Observed {
+            key,
+            raw,
+            id,
+            revision,
+        })
+    }
+}
+impl Snapshot {
+    fn new(raw: Vec<Value>, chromium: bool, tags: &Tags<'_>) -> Result<Self> {
+        check(
+            raw.len() <= 25000 && serde_json::to_vec(&raw)?.len() <= 64 * 1024 * 1024,
+            "ck.tooLarge",
+        )?;
+        check(
+            raw.iter().all(|row| {
+                row.is_object()
+                    && row["name"].is_string()
+                    && row["domain"].is_string()
+                    && row["path"].is_string()
+            }),
+            "ck.outcomeUnknown",
+        )?;
+        let rows = raw
+            .into_iter()
+            .enumerate()
+            .map(|(index, row)| tags.observed(row, chromium, index))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self {
+            rows,
+            complete: chromium,
+        })
+    }
+    fn find(&self, key: &Key) -> Option<&Observed> {
+        self.rows.iter().find(|row| row.key.as_ref() == Some(key))
+    }
+    fn target(&self, target: &Target) -> Result<&Observed> {
+        let row = self
+            .rows
+            .iter()
+            .find(|row| row.id == target.id)
+            .ok_or_else(|| coded("ck.changed"))?;
+        check(row.revision == target.revision, "ck.changed")?;
+        check(row.key.is_some(), "ck.partitionUnknown")?;
+        Ok(row)
+    }
+}
+fn record(row: &Observed, reveal: bool) -> Value {
+    let mut cookie = serde_json::Map::new();
+    for name in [
+        "name",
+        "domain",
+        "path",
+        "expires",
+        "session",
+        "httpOnly",
+        "secure",
+        "sameSite",
+        "priority",
+        "sameParty",
+        "sourceScheme",
+        "sourcePort",
+        "partitionKey",
+        "partitionKeyOpaque",
+        "partition",
+        "hostOnly",
+        "size",
+    ] {
+        if let Some(value) = row.raw.get(name) {
+            cookie.insert(name.into(), value.clone());
+        }
+    }
+    if reveal {
+        if let Some(value) = row.raw.get("value") {
+            cookie.insert("value".into(), value.clone());
+        }
+    }
+    json!({"id":row.id,"revision":row.revision,"cookie":cookie,"editable":row.key.is_some(),"session":session(&row.raw)})
+}
+
+trait Jar {
+    fn chromium(&self) -> bool;
+    fn read(&mut self) -> BoxFuture<'_, Result<Vec<Value>>>;
+    fn write<'a>(&'a mut self, cookie: &'a Value) -> BoxFuture<'a, Result<()>>;
+}
+struct ChromiumJar(Cdp);
+impl Jar for ChromiumJar {
+    fn chromium(&self) -> bool {
+        true
+    }
+    fn read(&mut self) -> BoxFuture<'_, Result<Vec<Value>>> {
+        Box::pin(async move {
+            self.0.call("Storage.getCookies", json!({})).await?["cookies"]
+                .as_array()
+                .cloned()
+                .ok_or_else(|| coded("ck.outcomeUnknown"))
+        })
+    }
+    fn write<'a>(&'a mut self, cookie: &'a Value) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            self.0
+                .call("Storage.setCookies", json!({"cookies":[cookie]}))
+                .await
+                .map(|_| ())
+        })
+    }
+}
+struct GeckoJar<'a>(&'a str);
+impl Jar for GeckoJar<'_> {
+    fn chromium(&self) -> bool {
+        false
+    }
+    fn read(&mut self) -> BoxFuture<'_, Result<Vec<Value>>> {
+        Box::pin(super::super::bidi::export(self.0))
+    }
+    fn write<'a>(&'a mut self, _cookie: &'a Value) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Err(coded("ck.partitionUnknown")) })
+    }
+}
+
+async fn read(jar: &mut impl Jar, tags: &Tags<'_>) -> Result<Snapshot> {
+    let chromium = jar.chromium();
+    Snapshot::new(jar.read().await?, chromium, tags)
+}
+fn tombstone(cookie: &Value) -> Result<Value> {
+    let mut rows = super::prepare_chromium(std::slice::from_ref(cookie))?;
+    let mut out = rows.remove(0);
+    out["value"] = json!("");
+    out["expires"] = json!(1);
+    Ok(out)
+}
+fn matches_draft(observed: &Observed, wanted: &Value) -> bool {
+    session(&observed.raw) == wanted.get("expires").is_none()
+        && wanted.as_object().is_some_and(|object| {
+            object.iter().all(|(name, value)| {
+                if name == "expires" {
+                    observed.raw[name].as_f64() == value.as_f64()
+                } else {
+                    &observed.raw[name] == value
+                }
+            })
+        })
+}
+
+fn peers_unchanged(before: &Snapshot, after: &Snapshot, touched: &[&Key]) -> bool {
+    let revisions: std::collections::HashMap<_, _> = after
+        .rows
+        .iter()
+        .map(|row| (&row.id, &row.revision))
+        .collect();
+    before
+        .rows
+        .iter()
+        .filter(|row| row.key.as_ref().is_none_or(|key| !touched.contains(&key)))
+        .all(|old| {
+            revisions
+                .get(&old.id)
+                .is_some_and(|revision| *revision == &old.revision)
+        })
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cursor {
+    snapshot: String,
+    filter: String,
+    offset: usize,
+}
+fn list(
+    snapshot: Snapshot,
+    tags: &Tags<'_>,
+    query: String,
+    domain: Option<String>,
+    only_session: Option<bool>,
+    cursor: Option<String>,
+    limit: usize,
+    reveal: bool,
+) -> Result<Value> {
+    check(
+        query.len() <= 200
+            && domain.as_ref().is_none_or(|v| v.len() <= 253)
+            && (1..=200).contains(&limit),
+        "ck.invalid",
+    )?;
+    let query = query.trim().to_lowercase();
+    let filter = tags.tag("filter", &json!([query, domain, only_session]))?;
+    let mut rows: Vec<_> = snapshot
+        .rows
+        .iter()
+        .filter(|row| {
+            let name = row.raw["name"].as_str().unwrap_or("").to_lowercase();
+            let host = row.raw["domain"].as_str().unwrap_or("");
+            (query.is_empty() || name.contains(&query) || host.to_lowercase().contains(&query))
+                && domain.as_deref().is_none_or(|domain| domain == host)
+                && only_session.is_none_or(|wanted| wanted == session(&row.raw))
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        (
+            a.raw["domain"].as_str(),
+            a.raw["name"].as_str(),
+            a.raw["path"].as_str(),
+            &a.id,
+        )
+            .cmp(&(
+                b.raw["domain"].as_str(),
+                b.raw["name"].as_str(),
+                b.raw["path"].as_str(),
+                &b.id,
+            ))
+    });
+    let revision = tags.tag(
+        "snapshot",
+        &json!(rows
+            .iter()
+            .map(|row| (&row.id, &row.revision))
+            .collect::<Vec<_>>()),
+    )?;
+    let offset = if let Some(cursor) = cursor {
+        check(cursor.len() <= 1024, "ck.changed")?;
+        let (body, signature) = cursor.split_once('.').ok_or_else(|| coded("ck.changed"))?;
+        let raw = URL_SAFE_NO_PAD
+            .decode(body)
+            .map_err(|_| coded("ck.changed"))?;
+        let parsed: Cursor = serde_json::from_slice(&raw).map_err(|_| coded("ck.changed"))?;
+        let value = serde_json::to_value(&parsed)?;
+        check(
+            tags.tag("cursor", &value)? == signature
+                && parsed.snapshot == revision
+                && parsed.filter == filter
+                && parsed.offset <= rows.len(),
+            "ck.changed",
+        )?;
+        parsed.offset
+    } else {
+        0
+    };
+    let end = (offset + limit).min(rows.len());
+    let next = if end < rows.len() {
+        let next = Cursor {
+            snapshot: revision.clone(),
+            filter,
+            offset: end,
+        };
+        Some(format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&next)?),
+            tags.tag("cursor", &serde_json::to_value(next)?)?
+        ))
+    } else {
+        None
+    };
+    let mut domains = std::collections::BTreeMap::<String, usize>::new();
+    for row in &snapshot.rows {
+        *domains
+            .entry(row.raw["domain"].as_str().unwrap_or("").into())
+            .or_default() += 1;
+    }
+    Ok(
+        json!({"records":rows[offset..end].iter().map(|row|record(row,reveal)).collect::<Vec<_>>(),"total":rows.len(),
+        "environment_total":snapshot.rows.len(),"next_cursor":next,"snapshot_revision":revision,"complete":snapshot.complete,
+        "engine":if snapshot.complete{"chromium"}else{"gecko"},"can_modify":snapshot.complete,"domains":domains}),
+    )
+}
+
+async fn remove(jar: &mut impl Jar, tags: &Tags<'_>, key: &Key, expected: &str) -> Result<bool> {
+    let current = read(jar, tags).await?;
+    let Some(row) = current.find(key) else {
+        return Ok(true);
+    };
+    if row.revision != expected {
+        return Ok(false);
+    }
+    let marker = tombstone(&row.raw)?;
+    let _write = jar.write(&marker).await;
+    let after = read(jar, tags).await?;
+    Ok(after.find(key).is_none() && peers_unchanged(&current, &after, &[key]))
+}
+
+async fn execute<J, A, F>(
+    jar: &mut J,
+    tags: &Tags<'_>,
+    request: Request,
+    mut authorize: A,
+) -> Result<Value>
+where
+    J: Jar,
+    A: FnMut() -> F,
+    F: Future<Output = Result<()>> + Send,
+{
+    match request {
+        Request::List {
+            query,
+            domain,
+            session,
+            cursor,
+            limit,
+            reveal,
+        } => list(
+            read(jar, tags).await?,
+            tags,
+            query,
+            domain,
+            session,
+            cursor,
+            limit,
+            reveal,
+        ),
+        Request::Get {
+            id,
+            revision,
+            reveal,
+        } => {
+            let snapshot = read(jar, tags).await?;
+            let row = snapshot
+                .rows
+                .iter()
+                .find(|row| row.id == id && row.revision == revision)
+                .ok_or_else(|| coded("ck.changed"))?;
+            Ok(json!({"record":record(row,reveal)}))
+        }
+        Request::Delete { targets } => {
+            check(jar.chromium(), "ck.partitionUnknown")?;
+            check(!targets.is_empty() && targets.len() <= 100, "ck.invalid")?;
+            let snapshot = read(jar, tags).await?;
+            let mut seen = std::collections::HashSet::new();
+            for target in &targets {
+                check(seen.insert(&target.id), "ck.invalid")?;
+                snapshot.target(target)?;
+            }
+            let mut results = Vec::new();
+            let mut stopped = false;
+            for target in targets {
+                let status = if stopped {
+                    "not_run"
+                } else {
+                    authorize().await?;
+                    let row = snapshot.target(&target)?;
+                    match remove(jar, tags, row.key.as_ref().unwrap(), &row.revision).await {
+                        Ok(true) => "applied",
+                        Ok(false) => {
+                            stopped = true;
+                            "changed"
+                        }
+                        Err(_) => {
+                            stopped = true;
+                            "needs_review"
+                        }
+                    }
+                };
+                results.push(json!({"id":target.id,"state":status}));
+            }
+            Ok(json!({"state":if stopped{"needs_review"}else{"applied"},"results":results}))
+        }
+        other => save(jar, tags, other, authorize).await,
+    }
+}
+
+async fn save<J, A, F>(
+    jar: &mut J,
+    tags: &Tags<'_>,
+    request: Request,
+    mut authorize: A,
+) -> Result<Value>
+where
+    J: Jar,
+    A: FnMut() -> F,
+    F: Future<Output = Result<()>> + Send,
+{
+    let (old, cookie, reveal) = match request {
+        Request::Create { cookie, reveal } => (None, cookie, reveal),
+        Request::Update {
+            id,
+            revision,
+            cookie,
+            reveal,
+        } => (Some(Target { id, revision }), cookie, reveal),
+        _ => return Err(coded("ck.invalid")),
+    };
+    check(jar.chromium(), "ck.partitionUnknown")?;
+    let wanted = draft(&cookie)?;
+    let key = Key::from(&wanted, true).ok_or_else(|| coded("ck.partitionUnknown"))?;
+    let snapshot = read(jar, tags).await?;
+    let original = old
+        .as_ref()
+        .map(|target| snapshot.target(target))
+        .transpose()?;
+    let changed_key = original.is_some_and(|row| row.key.as_ref() != Some(&key));
+    if original.is_none() || changed_key {
+        check(snapshot.find(&key).is_none(), "ck.changed")?;
+    }
+    authorize().await?;
+    let write = jar.write(&wanted).await;
+    let observed = match read(jar, tags).await {
+        Ok(snapshot) => snapshot,
+        Err(_) => return Ok(json!({"state":"needs_review"})),
+    };
+    let Some(saved) = observed
+        .find(&key)
+        .filter(|row| matches_draft(row, &wanted))
+    else {
+        let unchanged = original.is_some_and(|old| {
+            observed
+                .find(old.key.as_ref().unwrap())
+                .is_some_and(|row| row.revision == old.revision)
+        });
+        return Ok(
+            json!({"state":if write.is_err() && (unchanged || (original.is_none() && observed.find(&key).is_none())){"not_applied"}else{"needs_review"}}),
+        );
+    };
+    let mut touched = vec![&key];
+    if let Some(old) = original {
+        touched.push(old.key.as_ref().unwrap());
+    }
+    // Cookie capacity eviction and independent page changes are not a clean
+    // exact save. Preserve remaining entries rather than manufacturing rollback.
+    if !peers_unchanged(&snapshot, &observed, &touched) {
+        return Ok(json!({"state":"needs_review"}));
+    }
+    if changed_key {
+        let old = original.unwrap();
+        authorize().await?;
+        match remove(jar, tags, old.key.as_ref().unwrap(), &old.revision).await {
+            Ok(true) => {}
+            _ => {
+                authorize().await?;
+                let compensated = remove(jar, tags, &key, &saved.revision)
+                    .await
+                    .unwrap_or(false);
+                return Ok(json!({"state":if compensated{"compensated"}else{"needs_review"}}));
+            }
+        }
+        let final_state = match read(jar, tags).await {
+            Ok(snapshot) => snapshot,
+            Err(_) => return Ok(json!({"state":"needs_review"})),
+        };
+        if let Some(row) = final_state
+            .find(&key)
+            .filter(|row| row.revision == saved.revision)
+        {
+            return Ok(json!({"state":"applied","record":record(row,reveal)}));
+        }
+        return Ok(json!({"state":"needs_review"}));
+    }
+    Ok(json!({"state":"applied","record":record(saved,reveal)}))
+}
+
+pub async fn run<A, F>(
+    ws: &str,
+    profile: &str,
+    vault: &crate::vault::Vault,
+    request: Request,
+    authorize: A,
+) -> Result<Value>
+where
+    A: FnMut() -> F,
+    F: Future<Output = Result<()>> + Send,
+{
+    let tags = Tags { vault, profile };
+    if crate::bidi::is_endpoint(ws) {
+        execute(&mut GeckoJar(ws), &tags, request, authorize).await
+    } else {
+        execute(
+            &mut ChromiumJar(Cdp::connect(ws).await?),
+            &tags,
+            request,
+            authorize,
+        )
+        .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct MemoryJar {
+        rows: Vec<Value>,
+        writes: usize,
+        fail_at: Vec<usize>,
+        changes: Vec<(usize, Key, String)>,
+        reads: usize,
+        fail_read: Option<usize>,
+    }
+    impl Jar for MemoryJar {
+        fn chromium(&self) -> bool {
+            true
+        }
+        fn read(&mut self) -> BoxFuture<'_, Result<Vec<Value>>> {
+            Box::pin(async move {
+                self.reads += 1;
+                if self.fail_read == Some(self.reads) {
+                    anyhow::bail!("COOKIE_SECRET");
+                }
+                Ok(self.rows.clone())
+            })
+        }
+        fn write<'a>(&'a mut self, cookie: &'a Value) -> BoxFuture<'a, Result<()>> {
+            Box::pin(async move {
+                self.writes += 1;
+                for (_, key, value) in self.changes.iter().filter(|(at, _, _)| *at == self.writes) {
+                    if let Some(row) = self
+                        .rows
+                        .iter_mut()
+                        .find(|row| Key::from(row, true).as_ref() == Some(key))
+                    {
+                        row["value"] = json!(value);
+                    }
+                }
+                if self.fail_at.contains(&self.writes) {
+                    anyhow::bail!("COOKIE_SECRET");
+                }
+                let key = Key::from(cookie, true).unwrap();
+                self.rows
+                    .retain(|row| Key::from(row, true).as_ref() != Some(&key));
+                if cookie["expires"].as_f64() != Some(1.0) {
+                    self.rows.push(cookie.clone());
+                }
+                Ok(())
+            })
+        }
+    }
+    fn cookie(name: &str, domain: &str, path: &str, value: &str) -> Value {
+        json!({"name":name,"value":value,"domain":domain,"path":path,"secure":false,"httpOnly":true})
+    }
+    fn request(value: Value) -> Request {
+        serde_json::from_value(value).unwrap()
+    }
+    fn target(row: &Value) -> Target {
+        Target {
+            id: row["id"].as_str().unwrap().into(),
+            revision: row["revision"].as_str().unwrap().into(),
+        }
+    }
+    async fn page(jar: &mut MemoryJar, tags: &Tags<'_>, reveal: bool) -> Value {
+        execute(
+            jar,
+            tags,
+            request(json!({"action":"list","reveal":reveal})),
+            || async { Ok(()) },
+        )
+        .await
+        .unwrap()
+    }
+
+    #[test]
+    fn keys_keep_host_only_paths_and_complete_partition_ancestor_identity() {
+        let base = cookie("same", "example.test", "/", "value");
+        let key = Key::from(&base, true).unwrap();
+        for other in [
+            json!({"domain":".example.test"}),
+            json!({"path":"/other"}),
+            json!({"partitionKey":{"topLevelSite":"https://top.test","hasCrossSiteAncestor":false}}),
+        ] {
+            let mut row = base.clone();
+            row.as_object_mut()
+                .unwrap()
+                .extend(other.as_object().unwrap().clone());
+            assert!(key != Key::from(&row, true).unwrap());
+        }
+        let mut a = base.clone();
+        a["partitionKey"] = json!({"topLevelSite":"https://top.test","hasCrossSiteAncestor":false});
+        let mut b = a.clone();
+        b["partitionKey"]["hasCrossSiteAncestor"] = json!(true);
+        assert!(Key::from(&a, true) != Key::from(&b, true));
+        assert!(Key::from(&a, false).is_none());
+        a["partitionKeyOpaque"] = json!(true);
+        assert!(Key::from(&a, true).is_none());
+    }
+
+    #[test]
+    fn validation_rejects_prefix_suffix_field_loss_and_expiry_without_echoing_values() {
+        for change in [
+            json!({"domain":".com"}),
+            json!({"domain":".co.uk"}),
+            json!({"domain":"bad.test/path"}),
+            json!({"domain":"user:password@host.test"}),
+            json!({"path":"relative"}),
+            json!({"sameSite":"Other"}),
+            json!({"sameSite":"None","secure":false}),
+            json!({"name":"__Host-login","domain":".example.test","secure":true}),
+            json!({"name":"__Secure-login","secure":false}),
+            json!({"name":"bad;name"}),
+            json!({"expires":now()-1.0}),
+            json!({"expires":now()+401.0*86400.0}),
+            json!({"partition":{"type":"storageKey","userContext":"default"}}),
+        ] {
+            let mut row = cookie("fixture", "example.test", "/", "COOKIE_SECRET");
+            row.as_object_mut()
+                .unwrap()
+                .extend(change.as_object().unwrap().clone());
+            let error = draft(&row).unwrap_err();
+            assert!(!format!("{error:#}").contains("COOKIE_SECRET"));
+        }
+        let mut valid = cookie("__Host-login", "example.test", "/", "COOKIE_SECRET");
+        valid["secure"] = json!(true);
+        assert!(draft(&valid).is_ok());
+        valid["domain"] = json!("bücher.test");
+        assert_eq!(draft(&valid).unwrap()["domain"], "xn--bcher-kva.test");
+    }
+
+    #[tokio::test]
+    async fn metadata_is_allowlisted_tags_are_profile_scoped_and_cursors_detect_change() {
+        let vault = crate::vault::Vault::for_tests([7; 32]);
+        let tags = Tags {
+            vault: &vault,
+            profile: "a",
+        };
+        let mut jar = MemoryJar {
+            rows: (0..205)
+                .map(|index| {
+                    cookie(
+                        &format!("cookie-{index:03}"),
+                        "example.test",
+                        "/",
+                        "COOKIE_SECRET",
+                    )
+                })
+                .collect(),
+            ..Default::default()
+        };
+        jar.rows[0]["futureSecretField"] = json!("COOKIE_SECRET");
+        let first = page(&mut jar, &tags, false).await;
+        assert_eq!(first["records"].as_array().unwrap().len(), 100);
+        assert!(!first.to_string().contains("COOKIE_SECRET"));
+        let shown = page(&mut jar, &tags, true).await;
+        assert_eq!(shown["records"][0]["cookie"]["value"], "COOKIE_SECRET");
+        let other = page(
+            &mut jar,
+            &Tags {
+                vault: &vault,
+                profile: "b",
+            },
+            false,
+        )
+        .await;
+        assert_ne!(first["records"][0]["id"], other["records"][0]["id"]);
+        let cursor = first["next_cursor"].clone();
+        let next = execute(
+            &mut jar,
+            &tags,
+            request(json!({"action":"list","cursor":cursor})),
+            || async { Ok(()) },
+        )
+        .await
+        .unwrap();
+        assert_ne!(first["records"][0]["id"], next["records"][0]["id"]);
+        jar.rows[0]["value"] = json!("changed");
+        let error = execute(
+            &mut jar,
+            &tags,
+            request(json!({"action":"list","cursor":cursor})),
+            || async { Ok(()) },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<crate::ipc::Coded>().unwrap().code,
+            "ck.changed"
+        );
+        let tampered = format!("{}x", cursor.as_str().unwrap());
+        assert!(execute(
+            &mut jar,
+            &tags,
+            request(json!({"action":"list","cursor":tampered})),
+            || async { Ok(()) }
+        )
+        .await
+        .is_err());
+    }
+
+    #[tokio::test]
+    async fn stale_edits_duplicate_creates_and_mixed_stale_delete_batches_write_nothing() {
+        let vault = crate::vault::Vault::for_tests([7; 32]);
+        let tags = Tags {
+            vault: &vault,
+            profile: "a",
+        };
+        let mut jar = MemoryJar {
+            rows: vec![
+                cookie("one", "example.test", "/", "one"),
+                cookie("two", "example.test", "/", "two"),
+            ],
+            ..Default::default()
+        };
+        let view = page(&mut jar, &tags, false).await;
+        let first = target(&view["records"][0]);
+        let second = target(&view["records"][1]);
+        jar.rows[1]["value"] = json!("webpage-write");
+        for operation in [
+            json!({"action":"delete","targets":[{"id":first.id,"revision":first.revision},{"id":second.id,"revision":second.revision}]}),
+            json!({"action":"create","cookie":jar.rows[0]}),
+            json!({"action":"update","id":second.id,"revision":second.revision,"cookie":jar.rows[1]}),
+        ] {
+            assert!(
+                execute(&mut jar, &tags, request(operation), || async { Ok(()) })
+                    .await
+                    .is_err()
+            );
+        }
+        assert_eq!(jar.writes, 0);
+        assert_eq!(jar.rows.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn exact_create_edit_key_change_and_delete_preserve_other_paths_and_partitions() {
+        let vault = crate::vault::Vault::for_tests([7; 32]);
+        let tags = Tags {
+            vault: &vault,
+            profile: "a",
+        };
+        let mut partitioned = cookie("same", "example.test", "/", "partition");
+        partitioned["secure"] = json!(true);
+        partitioned["partitionKey"] =
+            json!({"topLevelSite":"https://top.test","hasCrossSiteAncestor":false});
+        let peers = vec![
+            cookie("same", "example.test", "/other", "other"),
+            partitioned,
+        ];
+        let mut jar = MemoryJar {
+            rows: peers.clone(),
+            ..Default::default()
+        };
+        let created = execute(
+            &mut jar,
+            &tags,
+            request(
+                json!({"action":"create","cookie":cookie("same","example.test","/","created")}),
+            ),
+            || async { Ok(()) },
+        )
+        .await
+        .unwrap();
+        assert_eq!(created["state"], "applied");
+        assert!(created["record"]["cookie"].get("value").is_none());
+        let mut changed = cookie("same", "example.test", "/renamed", "edited");
+        changed["sameSite"] = json!("Lax");
+        let edited = execute(&mut jar,&tags,request(json!({"action":"update","id":created["record"]["id"],"revision":created["record"]["revision"],"cookie":changed,"reveal":true})),||async{Ok(())}).await.unwrap();
+        assert_eq!(edited["state"], "applied");
+        assert_eq!(jar.rows.len(), 3);
+        assert!(jar
+            .rows
+            .iter()
+            .all(|row| row["path"] != "/" || row.get("partitionKey").is_some()));
+        let removed = execute(&mut jar,&tags,request(json!({"action":"delete","targets":[{"id":edited["record"]["id"],"revision":edited["record"]["revision"]}]})),||async{Ok(())}).await.unwrap();
+        assert_eq!(removed["state"], "applied");
+        assert_eq!(jar.rows, peers);
+    }
+
+    #[tokio::test]
+    async fn a_failed_old_key_delete_compensates_only_the_unchanged_new_key() {
+        for web_changed in [false, true] {
+            let vault = crate::vault::Vault::for_tests([7; 32]);
+            let tags = Tags {
+                vault: &vault,
+                profile: "a",
+            };
+            let old = cookie("same", "example.test", "/", "old");
+            let new = cookie("same", "example.test", "/new", "new");
+            let new_key = Key::from(&new, true).unwrap();
+            let mut jar = MemoryJar {
+                rows: vec![old.clone()],
+                fail_at: vec![2],
+                ..Default::default()
+            };
+            if web_changed {
+                jar.changes.push((2, new_key, "webpage-new".into()));
+            }
+            let view = page(&mut jar, &tags, false).await;
+            let target = target(&view["records"][0]);
+            let result=execute(&mut jar,&tags,request(json!({"action":"update","id":target.id,"revision":target.revision,"cookie":new})),||async{Ok(())}).await.unwrap();
+            assert_eq!(
+                result["state"],
+                if web_changed {
+                    "needs_review"
+                } else {
+                    "compensated"
+                }
+            );
+            assert_eq!(jar.rows[0], old);
+            assert_eq!(jar.rows.len(), if web_changed { 2 } else { 1 });
+            if web_changed {
+                assert_eq!(jar.rows[1]["value"], "webpage-new");
+            }
+            assert!(!result.to_string().contains("COOKIE_SECRET"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_changed_source_is_not_deleted_and_unconfirmed_readback_never_claims_applied() {
+        let vault = crate::vault::Vault::for_tests([7; 32]);
+        let tags = Tags {
+            vault: &vault,
+            profile: "a",
+        };
+        let old = cookie("same", "example.test", "/", "old");
+        let old_key = Key::from(&old, true).unwrap();
+        let mut jar = MemoryJar {
+            rows: vec![old],
+            changes: vec![(1, old_key, "webpage-old".into())],
+            ..Default::default()
+        };
+        let view = page(&mut jar, &tags, false).await;
+        let target = target(&view["records"][0]);
+        let result=execute(&mut jar,&tags,request(json!({"action":"update","id":target.id,"revision":target.revision,"cookie":cookie("same","example.test","/new","new")})),||async{Ok(())}).await.unwrap();
+        assert_eq!(result["state"], "compensated");
+        assert_eq!(jar.rows.len(), 1);
+        assert_eq!(jar.rows[0]["value"], "webpage-old");
+        jar.fail_read = Some(jar.reads + 2);
+        let result = execute(
+            &mut jar,
+            &tags,
+            request(json!({"action":"create","cookie":cookie("created","example.test","/","new")})),
+            || async { Ok(()) },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["state"], "needs_review");
+        assert!(!result.to_string().contains("COOKIE_SECRET"));
+    }
+
+    #[tokio::test]
+    async fn peer_changes_and_latest_authority_failures_never_become_clean_success() {
+        let vault = crate::vault::Vault::for_tests([7; 32]);
+        let tags = Tags {
+            vault: &vault,
+            profile: "a",
+        };
+        let peer = cookie("peer", "other.test", "/", "other-value");
+        let mut jar = MemoryJar {
+            rows: vec![peer.clone()],
+            changes: vec![(1, Key::from(&peer, true).unwrap(), "webpage-peer".into())],
+            ..Default::default()
+        };
+        let result = execute(
+            &mut jar,
+            &tags,
+            request(json!({"action":"create","cookie":cookie("created","example.test","/","new")})),
+            || async { Ok(()) },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["state"], "needs_review");
+        assert_eq!(jar.rows[0]["value"], "webpage-peer");
+        let before = jar.writes;
+        let error = execute(
+            &mut jar,
+            &tags,
+            request(json!({"action":"create","cookie":cookie("denied","example.test","/","new")})),
+            || async { Err(coded("ck.accessChanged")) },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<crate::ipc::Coded>().unwrap().code,
+            "ck.accessChanged"
+        );
+        assert_eq!(jar.writes, before);
+    }
+}

@@ -3323,3 +3323,59 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 }
 .updateReleaseNotes { max-width: 28rem; }
 .updateReleaseNotes p { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow-y: auto; }
+
+/* Cookie workspace extends the approved EW02 table/editor with existing shell
+   primitives. Secret values stay outside the metadata table until requested. */
+.modal.cookieWorkspace { width:min(1120px,96vw); height:min(790px,94vh); }
+.cookieWorkspace .modalHead { justify-content:space-between; align-items:flex-start; padding-bottom:var(--s-3); }
+.cookieWorkspace .modalHead > div { min-width:0; }
+.cookieWorkspace .modalHead h2 { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cookieWorkspace .modalHead .hint { margin:var(--s-2) 0 0; }
+.cookieWorkspace .tabs { flex-shrink:0; }
+.cookieNotices { padding:0 var(--s-5); flex-shrink:0; max-height:28vh; overflow:auto; }
+.cookieNotices p { margin:var(--s-2) 0; }
+.cookieNotices [role="status"] { font-size:13px; padding:var(--s-2) 0; }
+.cookieNotices [role="status"] button { margin-inline-start:var(--s-3); }
+.cookieStart { display:flex; align-items:center; justify-content:space-between; gap:var(--s-3); padding:var(--s-3) 0; font-size:13px; }
+.cookieToolbar { display:flex; flex-wrap:wrap; gap:var(--s-2); padding:var(--s-3) var(--s-5); flex-shrink:0; }
+.cookieToolbar > input { flex:1 1 200px; min-width:120px; }
+.cookieToolbar select { width:auto; min-width:120px; max-width:250px; }
+.cookieScope { padding:0 var(--s-5); margin:0 0 var(--s-2); }
+.cookieCount { display:flex; justify-content:space-between; align-items:center; gap:var(--s-2); padding:0 var(--s-5) var(--s-2); font-size:13px; }
+.cookieTable { margin:0 var(--s-5); }
+.cookieTable .grid { table-layout:fixed; }
+.cookieTable .grid th:first-child { width:36px; }
+.cookieTable .grid th:nth-child(2) { width:26%; }
+.cookieTable .grid th:nth-child(3) { width:25%; }
+.cookieTable .grid th:nth-child(4) { width:25%; }
+.cookieTable .grid th:last-child { width:146px; }
+.cookieTable td { vertical-align:top; overflow-wrap:anywhere; }
+.cookieTable input[type="checkbox"],.cookieFlags input[type="checkbox"] { width:16px; height:16px; }
+.cookieTable button { padding:var(--s-1) var(--s-2); font-size:12px; }
+.cookieTable .hint { line-height:1.5; margin-top:var(--s-1); }
+.cookieValue { font-family:var(--mono); font-size:12px; max-height:72px; overflow:auto; margin-bottom:var(--s-1); white-space:pre-wrap; }
+.cookieRowActions { display:flex; flex-wrap:wrap; gap:var(--s-1); }
+.cookieEmpty { padding:var(--s-6) var(--s-4); text-align:center; }
+.cookiePagination { display:flex; justify-content:flex-end; gap:var(--s-2); padding:var(--s-3) var(--s-5); }
+.cookieEditor,.cookieTransfer { padding:var(--s-4) var(--s-5); overflow:auto; min-height:0; }
+.cookieEditorTitle { display:flex; flex-direction:column; gap:var(--s-1); margin-bottom:var(--s-4); }
+.cookieEditorTitle h3 { font-size:15px; margin:0; }
+.cookieFields { display:grid; grid-template-columns:1fr 1fr; gap:var(--s-3); }
+.cookieFields label,.cookieValueEdit { display:flex; flex-direction:column; gap:var(--s-2); font-size:13px; }
+.cookieValueEdit { margin-top:var(--s-3); }
+.cookieValueEdit textarea,.cookieEditor details textarea,.cookieTransfer > textarea { width:100%; font-family:var(--mono); font-size:12px; }
+.cookieFlags { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-4); padding:var(--s-3) 0; }
+.cookieFlags label { display:flex; gap:var(--s-2); align-items:center; font-size:13px; }
+.cookieFlags select { width:120px; }
+.cookieEditor details { font-size:13px; margin:var(--s-2) 0; }
+.cookieEditor summary { cursor:pointer; margin-bottom:var(--s-2); }
+.cookieEditorActions { display:flex; justify-content:flex-end; gap:var(--s-2); margin-top:var(--s-4); }
+.cookieTransfer > label { display:block; font-size:13px; margin-bottom:var(--s-2); }
+.cookieTransfer > input { margin-top:var(--s-2); }
+@media(max-width:920px) {
+  .cookieWorkspace .modalHead,.cookieToolbar { padding-inline:var(--s-3); }
+  .cookieNotices,.cookieScope,.cookieCount,.cookiePagination,.cookieEditor,.cookieTransfer { padding-inline:var(--s-3); }
+  .cookieTable { margin-inline:var(--s-3); }
+  .cookieTable .grid { min-width:730px; }
+}
+@media(max-width:600px) { .cookieFields { grid-template-columns:1fr; } }

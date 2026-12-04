@@ -3129,13 +3129,16 @@ impl Agent {
                     .map(|value|serde_json::from_value::<crate::sync::Server>(value.clone())).transpose()?;
                 self.cookie_progress(&id, &request, actor.as_ref(), method.ends_with("cancel"))
             }
-            "profile.cookies.export" | "profile.cookies.import" => {
+            "profile.cookies.export" | "profile.cookies.import" | "profile.cookies.manage" => {
                 let id = str_param(&params, "id")?;
-                let incoming = if method.ends_with("import") {
-                    Some(serde_json::from_value::<Vec<serde_json::Value>>(
+                let incoming = if method.ends_with("manage") {
+                    cookies::Exchange::Manage(serde_json::from_value::<crate::cookies::manage::Request>(
+                        params.get("operation").cloned().unwrap_or(serde_json::Value::Null)).map_err(|_|Coded{code:"ck.invalid",message:"ck.invalid".into()})?)
+                } else if method.ends_with("import") {
+                    cookies::Exchange::Import(serde_json::from_value::<Vec<serde_json::Value>>(
                         params.get("cookies").cloned().ok_or_else(|| anyhow::anyhow!("missing cookies"))?,
                     ).map_err(|_| anyhow::anyhow!("cookies must be a JSON array"))?)
-                } else { None };
+                } else { cookies::Exchange::Export };
                 let actor = params.get("server").filter(|value| !value.is_null())
                     .map(|value| serde_json::from_value::<crate::sync::Server>(value.clone())).transpose()?;
                 let request = params.get("request_id").and_then(|value|value.as_str())

@@ -158,7 +158,7 @@ fn answer_within(method: &str) -> Duration {
         "devices.create" | "devices.start" | "devices.recover" | "devices.delete" | "devices.call" => Duration::from_secs(110),
         "profile.launch" => Duration::from_secs(360),
         // Exchange may include the ordinary bounded launch and team close/push.
-        "profile.cookies.import" | "profile.cookies.export" => Duration::from_secs(780),
+        "profile.cookies.import" | "profile.cookies.export" | "profile.cookies.manage" => Duration::from_secs(780),
         "core.switchProfile" | "core.restoreProfile" | "core.keepProfile" => Duration::from_secs(900),
         "proxies.checkImport" => Duration::from_secs(120),
         "proxies.importMany" => Duration::from_secs(900),
