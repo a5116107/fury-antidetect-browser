@@ -1228,6 +1228,8 @@ export const tr: Record<Key, string> = {
   "ck.phase.exchanging": "Cookie aktarılıyor; doğrulanmış sonuç bekleniyor…",
   "ck.phase.confirming": "Yetkiler ve sonuç doğrulanıyor…",
   "ck.phase.finishing": "Geçici ortam kapatılıyor ve eşitleme tamamlanıyor…",
+  "perm.read_site_activity": "Ziyaret edilen siteleri ve çerez meta verilerini görüntüle",
+  "perm.manage_groups": "Ortam gruplarını ve paylaşılan sıralamayı yönet",
   "perm.manage_site_data": "Site verilerini içe aktar, düzenle ve temizle",
   "ck.json": "JSON olarak cookie'ler",
   "ck.formats": "Bir cookie düzenleyici uzantısının dışa aktardığı dizi, başka bir Fury profilinden gelen bir dizi ya da aşağıdaki site için a=1;b=2.",

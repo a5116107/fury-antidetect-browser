@@ -549,3 +549,22 @@ EW05仍部分完成：精确键列表／新建／编辑／删除、读回冲突�
 构建身份、命令结果、最小截图保留在dist-win/environment-cookie-manage-*及environment-cookie-panel-*，源码与实际产物分层记录；没有安装新版、操作真实环境或迁移用户库。
 
 Firefox精确管理仍未通过：当前BiDi响应没有逐条sourceOrigin，故保留只读行，不把默认userContext聚合当完整身份。隔离159内核确认webExtension.install可接受自有临时包，但getTree／getRealms未暴露其页面；固定UUID后browsingContext.navigate明确返回unsupported operation（moz-extension导航被禁止）。三次不同假设的夹具均正常退出／回收；这些事实不等于扩展路线已交付，也不说明内核永远缺少能力。后续需要实际可验证的全分区适配方案，EW05继续部分完成。EW15仅依赖已完成EW03，先推进组CRUD／成员关联／团队权限与同步，不让该分区缺口冻结独立工作。
+
+## 25. EW15 业务分组领域服务、权限与同步（2026-12-05）
+
+沿EW03既有表与触发器落地组创建／改名／删除、批量成员分配和一致快照，不给Profile DTO另加可被旧客户端覆盖的组字段。组名按UTF-8字节限额、空白归一化与大小写键去重；每项目最多200组；分配最多1000个显式环境。组删除只解除成员关系，保留全部环境与浏览器身份。组和新成员的手动初始rank在服务端生成，不接受客户端直接指定；正式邻居重排与稳定显示排序仍归EW16。
+
+同一`fury_shared::profile_groups`请求模型供Agent SQLite与Server PostgreSQL使用：
+- `profileGroups.list`／`profileGroups.edit`（Agent IPC）以及`profile_groups`（Tauri）严格按local／team／project来源路由；shared来源不借用当前登录团队。浏览器开发传输沿原api.ts接入。
+- 团队`GET /v1/projects/{project_id}/groups`读快照，`POST`接收`expected_revision`与create／rename／delete／assign变更；不把GET变成写操作。SQLite先取得写预留；PostgreSQL锁定scope，单语句读取revision／组／计数／成员，成功后事务提交。旧版本冲突、跨项目或混合不可写批次不部分提交。
+- 读取先View；组定义写入再ManageGroups；成员分配逐环境另查EditProfile，提交前复核权限。组权限不会赋予启动／Cookie／指纹／授权他人的能力。计数只含当前可见、未删除的环境。
+
+非超级用户数据库实际API验收揭示原0024成员写策略遗漏“项目ManageGroups＋直接环境EditProfile”的组合：API允许而RLS拒绝。新增0025只修正成员写权限条件，仍要求项目View＋ManageGroups及本组织资格；旧数字grant、组可见性及窄CreateProfile兼容不扩权。真实迁移事务回滚恢复原策略；应用后保留FORCE RLS。验证器改用NOSUPERUSER／NOBYPASSRLS实际服务所有者，不再以postgres连接掩盖策略缺口。
+
+团队原有权限界面现在显式列出已实现的ReadSiteActivity与ManageGroups，15语言标签齐全；新权限默认未选中，不修改现有授权。正常控件的授权／撤权读回另见原生验证日志。侧栏分组、拖拽、视图偏好和完整用户旅程仍按EW17／EW18／EW24验收，本节不冒充这些UI已交付。
+
+已运行证据：共享合同146PASS；Agent496PASS／2既有ignored；桌面59PASS；真实非超级用户PG迁移／回滚／旧客户端／CAS及Server69PASS。分组领域7个SQLite测试含两个独立连接一次胜出、持久重开、同组不改rank、混合失败回滚、跨项目、垃圾箱计数与删除保留环境。真实API覆盖组CRUD、两客户端冲突、直接环境权、撤权、移动项目不复活旧组、无权者及外组织无泄漏；原Cookie／任务等回归保持。TypeScript／Vite构建与Python F/E9通过，原bundle大小警告未掩盖。最终`verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/release/fury-agent.exe --core <既有158> --desktop target/debug/fury-desktop.exe --cookie-lifecycle --handoff`退出0：真实Tauri本地CRUD／删除保留环境、团队写入由独立HTTP读回、普通权限复选框键盘授权／指针撤权及UI读回、新权限默认关闭、原双客户端加密交接均PASS；截图environment-groups-native-permissions.png已目检。
+
+本轮发现构建身份陷阱：Tauri构建会将binaries中的侧车复制到target/debug/fury-agent.exe；旧侧车bc5692be覆盖了刚编好的调试Agent，Cookie的拒权回归正确检出不匹配。正常beforeBuildCommand本就先运行desktop/scripts/sidecar.mjs。本轮恢复使用该正式侧车流程，并把原生验收Agent绑定到不被桌面构建覆盖的target/release产物与SHA-256；不改安装版、不关闭用户环境。失败证据与实际产物身份保留在dist-win，测试进程和自有PG／profile夹具在退出时回收。
+
+原生权限复选框是受控表单，等待服务端保存后回显；验证器原先用Playwright check()立即断言状态造成误报。已改为普通Space／点击输入，然后分别等待服务器与界面读回，未注入DOM状态或绕过控件。构建身份environment-groups-service-identity.json绑定正式Agent SHA前缀5bdbaf970a6e与桌面5a732201962e；测试前后摘要一致。Cookie旧管理界面已原位替换，新组服务无第二套表／调度器；本轮已失去HTML引用的自有index-RB_6blzG.js实际删除2851865B，当前前端、复用缓存、最小失败证据和回滚包保留，历史拒删项未重试。EW15领域服务验收完成；分组产品界面仍EW17／EW18，不代表已安装。

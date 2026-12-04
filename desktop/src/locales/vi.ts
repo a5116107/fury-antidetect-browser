@@ -1228,6 +1228,8 @@ export const vi: Record<Key, string> = {
   "ck.phase.exchanging": "Đang trao đổi Cookie; chờ kết quả xác nhận…",
   "ck.phase.confirming": "Đang xác nhận quyền và kết quả…",
   "ck.phase.finishing": "Đang đóng môi trường tạm và hoàn tất đồng bộ…",
+  "perm.read_site_activity": "Xem trang web đã truy cập và siêu dữ liệu Cookie",
+  "perm.manage_groups": "Quản lý nhóm môi trường và thứ tự dùng chung",
   "perm.manage_site_data": "Nhập, chỉnh sửa và xóa dữ liệu trang web",
   "ck.json": "Cookie, dạng JSON",
   "ck.formats": "Mảng mà tiện ích chỉnh sửa cookie xuất ra, mảng từ một hồ sơ Fury khác, hoặc a=1;b=2 cho trang web bên dưới.",

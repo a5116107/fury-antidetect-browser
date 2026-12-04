@@ -1,29 +1,30 @@
 # Project state
 
 <!-- resume:start -->
-EWauthorized2026-12-04;26=EW01-04verified4/EW05partial1/pending21.
-EW05ChromiumexactCRUD/HMAC-CAS/CHIPS/readback/compensationPASS;
-Agent493PASS-2existingignored/Desktop59PASS/realPGServer69PASS;tsc/VitePASS.
-RealC158/Gecko159lifecycle+native2clientteamrights/handoffPASS;§24evidence.
-Geckoallpartitionprovenanceopen;BiDigetTree/getRealmsnoextensioncontext;
-fixedUUIDmoz-extensionnavigationunsupported;3differentprobehypothesesexhausted.
-Readonlyprotectsunknownpartitions;notcompleteEW05;noinstall/realuserdataread.
-Next=EW15projectgroupCRUD/membership/RBAC/sync(dependsEW03only);
-EW06-10cookieformats/files/historyremainpending;donotfreezeindependentwork.
-Fury/main;EW05base109df43;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
+EWauthorized2026-12-04;26=verifiedEW01-04+EW15(5)/EW05partial1/pending20.
+EW15CRUD/member/scopes/CAS/nativepermissions+syncPASS;§25.
+PG0025direct-profileEditProfileRLSfix/rollback/legacy/server69PASS;
+Agent496PASS-2existingignored/Desktop59/Shared146PASS;tsc/Vite/ruffPASS.
+StandardsidecarAgent5bdbaf970a6e/Desktop5a732201962e/native2clientPASS;
+usecanonicalreleaseAgent:Tauricopiedoldsidecaroverdebugslot;notauthbug.
+EW05ChromiumexactCRUD/HMAC-CAS/CHIPS/compensation/nativePASS;§24.
+Geckoallpartitionprovenanceopen;extensioncontextabsent/navigationunsupported;
+unknownpartitionreadonly;EW05partialnotwaived.
+Next=EW16neighbor-rankCAS/stablesort,thenEW17-18productgroups/preferences;
+EW06-10cookieformats/files/historypending;EW05partitionresearchindependent.
+Fury/main;EW05commit0161fe9;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
 Noinstall/OSproxychange/userbrowserstart-stop/usermigration.
+LatestPG/profile/probefixturesreclaimed;oldownedJS2851865Breclaimed.
 Failedscratch%TEMP%/fury-ew-capabilities-pm4_6lci44922829B:hostdenieddelete;
-ownerhost/operatorreleaseoriginalrequest;donotretry.LatestfixturecleanupPASS.
-Original14=11verified/3partial;PM03/PM12/PM14externalacceptanceretained.
-PriorinstalledPV7androllbackretained;newEWsourceisnotinstalled.
+ownerhost/operatorreleaseoriginalrequest;donotretry. Original14=11verified/3partial;PM03/PM12/PM14externalacceptanceretained.
 ExternalPM03provider/CP4,PM12handset,PM14signer/restore/WSLg+host-rejected
 cleanupremainwithownersbelow;EWdeliverydoesnotclosethem.
 <!-- resume:end -->
 ## Acceptance
-- EW26: verified EW01–04(4); EW05 partial(1), EW06–26 pending(21). EW04 real
+- EW26: verified EW01–04/EW15(5); EW05 partial(1), remaining20 pending. EW04 real
   lifecycle/rights/cancel/handoff; EW05 Chromium CRUD/native/team verified,
   Firefox full-partition CRUD open.
-  [Plan/contracts](ENVIRONMENT_WORKSPACE.md), §§19–24 evidence; not installed.
+  [Plan/contracts](ENVIRONMENT_WORKSPACE.md), §§19–25 evidence; not installed.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
 - PV5 verified/installed and delivered to the owned Fork: responsive import,

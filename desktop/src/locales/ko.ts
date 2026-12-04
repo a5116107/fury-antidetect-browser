@@ -1228,6 +1228,8 @@ export const ko: Record<Key, string> = {
   "ck.phase.exchanging": "Cookie 교환 중; 확정된 결과를 기다리는 중…",
   "ck.phase.confirming": "권한과 결과 확인 중…",
   "ck.phase.finishing": "임시 환경 종료 및 동기화 마무리 중…",
+  "perm.read_site_activity": "방문 사이트 및 쿠키 메타데이터 보기",
+  "perm.manage_groups": "환경 그룹 및 공유 순서 관리",
   "perm.manage_site_data": "사이트 데이터 가져오기, 편집 및 지우기",
   "ck.json": "쿠키(JSON)",
   "ck.formats": "쿠키 편집 확장 프로그램이 내보낸 배열, 다른 Fury 프로필의 배열 또는 아래 사이트용 a=1;b=2 형식입니다.",

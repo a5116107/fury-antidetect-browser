@@ -1,8 +1,146 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Project-local group metadata. Profile serialization remains unchanged.
 use super::Store;
+use fury_shared::profile_groups::{self as groups, Change, Edit, Group, Membership, Snapshot};
+use sqlx::{Row, SqliteConnection};
+
+fn scope(project: Option<&str>) -> String {
+    project.map_or_else(|| "local".into(), |id| format!("project:{id}"))
+}
+
+fn db_error(error: sqlx::Error) -> anyhow::Error {
+    if error
+        .as_database_error()
+        .is_some_and(|e| e.is_unique_violation())
+    {
+        anyhow::anyhow!("groups.duplicateName")
+    } else {
+        error.into()
+    }
+}
+
+async fn snapshot(conn: &mut SqliteConnection, scope: &str) -> anyhow::Result<Snapshot> {
+    let revision: Option<i64> =
+        sqlx::query_scalar("SELECT revision FROM profile_group_scopes WHERE scope_key=?")
+            .bind(scope)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let revision = revision.ok_or_else(|| anyhow::anyhow!("groups.missing"))?;
+    let groups = sqlx::query("SELECT g.id,g.name,g.rank,g.revision,g.created_at,(SELECT count(*) FROM profile_group_members m JOIN profiles p ON p.id=m.profile_id WHERE m.group_id=g.id AND p.deleted_at IS NULL) AS profile_count FROM profile_groups g WHERE g.scope_key=? ORDER BY g.rank,g.id")
+        .bind(scope).fetch_all(&mut *conn).await?.iter().map(|row| Ok(Group {
+            id: row.try_get("id")?, name: row.try_get("name")?, rank: row.try_get("rank")?,
+            revision: row.try_get("revision")?, created_at: row.try_get("created_at")?, profile_count: row.try_get("profile_count")?,
+        })).collect::<Result<Vec<_>,sqlx::Error>>()?;
+    let members = sqlx::query("SELECT m.profile_id,m.group_id,m.rank FROM profile_group_members m JOIN profiles p ON p.id=m.profile_id WHERE m.scope_key=? AND p.deleted_at IS NULL ORDER BY m.rank,m.profile_id")
+        .bind(scope).fetch_all(conn).await?.iter().map(|row| Ok(Membership {
+            profile_id: row.try_get("profile_id")?, group_id: row.try_get("group_id")?, rank: row.try_get("rank")?,
+        })).collect::<Result<Vec<_>,sqlx::Error>>()?;
+    Ok(Snapshot {
+        revision,
+        groups,
+        members,
+    })
+}
 
 impl Store {
+    pub async fn profile_groups(&self, project: Option<&str>) -> anyhow::Result<Snapshot> {
+        let mut tx = self.pool.begin().await?;
+        let result = snapshot(&mut tx, &scope(project)).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn edit_profile_groups(
+        &self,
+        project: Option<&str>,
+        edit: &Edit,
+    ) -> anyhow::Result<Snapshot> {
+        edit.validate().map_err(anyhow::Error::msg)?;
+        let scope = scope(project);
+        let mut tx = self.pool.begin().await?;
+        // Take SQLite's write reservation before observing any group/member.
+        // A second client compares against the committed revision, not a stale
+        // read transaction which fails later with SQLITE_BUSY_SNAPSHOT.
+        let matched = sqlx::query(
+            "UPDATE profile_group_scopes SET revision=revision WHERE scope_key=? AND revision=?",
+        )
+        .bind(&scope)
+        .bind(edit.expected_revision)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        anyhow::ensure!(matched == 1, "groups.changed");
+        match &edit.change {
+            Change::Create { name } => {
+                let (name, key) = groups::name(name).map_err(anyhow::Error::msg)?;
+                let (count, max): (i64, i64) = sqlx::query_as(
+                    "SELECT count(*),COALESCE(max(rank),0) FROM profile_groups WHERE scope_key=?",
+                )
+                .bind(&scope)
+                .fetch_one(&mut *tx)
+                .await?;
+                anyhow::ensure!(count < groups::MAX_GROUPS, "groups.limit");
+                let rank = groups::next_rank(max).map_err(anyhow::Error::msg)?;
+                sqlx::query("INSERT INTO profile_groups(id,scope_key,name,name_key,rank,created_at) VALUES (?,?,?,?,?,?)")
+                    .bind(uuid::Uuid::now_v7().to_string()).bind(&scope).bind(name).bind(key).bind(rank)
+                    .bind(super::now()).execute(&mut *tx).await.map_err(db_error)?;
+            }
+            Change::Rename { id, name } => {
+                let (name, key) = groups::name(name).map_err(anyhow::Error::msg)?;
+                let changed = sqlx::query("UPDATE profile_groups SET name=?,name_key=?,revision=revision+1 WHERE id=? AND scope_key=?")
+                    .bind(name).bind(key).bind(id).bind(&scope).execute(&mut *tx).await.map_err(db_error)?.rows_affected();
+                anyhow::ensure!(changed == 1, "groups.missing");
+            }
+            Change::Delete { id } => {
+                let changed = sqlx::query("DELETE FROM profile_groups WHERE id=? AND scope_key=?")
+                    .bind(id)
+                    .bind(&scope)
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected();
+                anyhow::ensure!(changed == 1, "groups.missing");
+            }
+            Change::Assign {
+                profile_ids,
+                group_id,
+            } => {
+                if let Some(id) = group_id {
+                    let exists: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM profile_groups WHERE id=? AND scope_key=?)",
+                    )
+                    .bind(id)
+                    .bind(&scope)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    anyhow::ensure!(exists, "groups.scopeMismatch");
+                }
+                let mut current = Vec::with_capacity(profile_ids.len());
+                for id in profile_ids {
+                    let row: Option<(Option<String>,)> = sqlx::query_as("SELECT m.group_id FROM profile_group_members m JOIN profiles p ON p.id=m.profile_id WHERE m.profile_id=? AND m.scope_key=? AND p.deleted_at IS NULL")
+                        .bind(id).bind(&scope).fetch_optional(&mut *tx).await?;
+                    current.push((
+                        id,
+                        row.ok_or_else(|| anyhow::anyhow!("groups.scopeMismatch"))?
+                            .0,
+                    ));
+                }
+                let mut rank: i64 = sqlx::query_scalar("SELECT COALESCE(max(rank),0) FROM profile_group_members WHERE scope_key=? AND group_id IS ?")
+                    .bind(&scope).bind(group_id).fetch_one(&mut *tx).await?;
+                for (id, old) in current {
+                    if old == *group_id {
+                        continue;
+                    }
+                    rank = groups::next_rank(rank).map_err(anyhow::Error::msg)?;
+                    sqlx::query("UPDATE profile_group_members SET group_id=?,rank=? WHERE profile_id=? AND scope_key=?")
+                        .bind(group_id).bind(rank).bind(id).bind(&scope).execute(&mut *tx).await?;
+                }
+            }
+        }
+        let result = snapshot(&mut tx, &scope).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
     pub(super) async fn migrate_profile_groups(&self) -> anyhow::Result<()> {
         // One transaction: an interrupted additive migration never leaves half
         // of the FK/trigger contract installed. No user profile rows are rewritten.
@@ -39,6 +177,228 @@ mod tests {
             .fetch_one(&store.pool)
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn group_crud_membership_is_atomic_scoped_and_preserves_profiles() {
+        let (_dir, store) = fixture().await;
+        let a = store.create_project("A", "").await.unwrap();
+        let b = store.create_project("B", "").await.unwrap();
+        add_profile(&store, "one", Some(&a), "One").await;
+        add_profile(&store, "two", Some(&a), "Two").await;
+        add_profile(&store, "foreign", Some(&b), "Foreign").await;
+        add_profile(&store, "local", None, "Local").await;
+        let before: Vec<(String, String, i64)> =
+            sqlx::query_as("SELECT id,name,fp_seed FROM profiles ORDER BY id")
+                .fetch_all(&store.pool)
+                .await
+                .unwrap();
+        let initial = store.profile_groups(Some(&a)).await.unwrap();
+        let created = store
+            .edit_profile_groups(
+                Some(&a),
+                &Edit {
+                    expected_revision: initial.revision,
+                    change: Change::Create {
+                        name: "  US   运营 ".into(),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+        let group = created.groups[0].id.clone();
+        assert_eq!(created.groups[0].name, "US 运营");
+        let duplicate = store
+            .edit_profile_groups(
+                Some(&a),
+                &Edit {
+                    expected_revision: created.revision,
+                    change: Change::Create {
+                        name: "us 运营".into(),
+                    },
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(duplicate.to_string(), "groups.duplicateName");
+        let mixed = Edit {
+            expected_revision: created.revision,
+            change: Change::Assign {
+                profile_ids: vec!["one".into(), "foreign".into()],
+                group_id: Some(group.clone()),
+            },
+        };
+        assert!(store.edit_profile_groups(Some(&a), &mixed).await.is_err());
+        assert_eq!(
+            store.profile_groups(Some(&a)).await.unwrap(),
+            created,
+            "Rejected batches change neither revision nor membership"
+        );
+        let assigned = store
+            .edit_profile_groups(
+                Some(&a),
+                &Edit {
+                    expected_revision: created.revision,
+                    change: Change::Assign {
+                        profile_ids: vec!["two".into(), "one".into()],
+                        group_id: Some(group.clone()),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(assigned.groups[0].profile_count, 2);
+        assert!(assigned
+            .members
+            .iter()
+            .all(|m| m.group_id.as_ref() == Some(&group)));
+        assert!(assigned.members[0].rank < assigned.members[1].rank);
+        assert!(store
+            .edit_profile_groups(
+                Some(&b),
+                &Edit {
+                    expected_revision: store.profile_groups(Some(&b)).await.unwrap().revision,
+                    change: Change::Delete { id: group.clone() }
+                }
+            )
+            .await
+            .is_err());
+        let renamed = store
+            .edit_profile_groups(
+                Some(&a),
+                &Edit {
+                    expected_revision: assigned.revision,
+                    change: Change::Rename {
+                        id: group.clone(),
+                        name: "日常账号".into(),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            renamed.members, assigned.members,
+            "Renaming never rewrites environment ranks"
+        );
+        assert!(store
+            .edit_profile_groups(
+                Some(&a),
+                &Edit {
+                    expected_revision: assigned.revision,
+                    change: Change::Delete { id: group.clone() }
+                }
+            )
+            .await
+            .is_err());
+        let deleted = store
+            .edit_profile_groups(
+                Some(&a),
+                &Edit {
+                    expected_revision: renamed.revision,
+                    change: Change::Delete { id: group },
+                },
+            )
+            .await
+            .unwrap();
+        assert!(deleted.groups.is_empty());
+        assert!(deleted.members.iter().all(|m| m.group_id.is_none()));
+        assert_eq!(deleted.members.len(), 2);
+        let after: Vec<(String, String, i64)> =
+            sqlx::query_as("SELECT id,name,fp_seed FROM profiles ORDER BY id")
+                .fetch_all(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            before, after,
+            "Group CRUD leaves browser identity/profile fields untouched"
+        );
+        assert_eq!(store.profile_groups(None).await.unwrap().members.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn group_edits_have_one_revision_winner_and_persist_across_reopen() {
+        let (dir, store) = fixture().await;
+        let start = store.profile_groups(None).await.unwrap();
+        let edit = Edit {
+            expected_revision: start.revision,
+            change: Change::Create { name: "one".into() },
+        };
+        let second = Store::open_for_tests(&dir.join("store.db")).await.unwrap();
+        let (a, b) = tokio::join!(
+            store.edit_profile_groups(None, &edit),
+            second.edit_profile_groups(None, &edit)
+        );
+        assert_eq!([a.is_ok(), b.is_ok()].iter().filter(|v| **v).count(), 1);
+        assert_eq!(store.profile_groups(None).await.unwrap().groups.len(), 1);
+        assert_eq!(
+            store.profile_groups(None).await.unwrap(),
+            second.profile_groups(None).await.unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn group_visibility_and_noop_moves_do_not_resurrect_membership() {
+        let (_dir, store) = fixture().await;
+        add_profile(&store, "one", None, "One").await;
+        let start = store.profile_groups(None).await.unwrap();
+        let group = store
+            .edit_profile_groups(
+                None,
+                &Edit {
+                    expected_revision: start.revision,
+                    change: Change::Create { name: "one".into() },
+                },
+            )
+            .await
+            .unwrap();
+        let assigned = store
+            .edit_profile_groups(
+                None,
+                &Edit {
+                    expected_revision: group.revision,
+                    change: Change::Assign {
+                        profile_ids: vec!["one".into()],
+                        group_id: Some(group.groups[0].id.clone()),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+        let same = store
+            .edit_profile_groups(
+                None,
+                &Edit {
+                    expected_revision: assigned.revision,
+                    change: Change::Assign {
+                        profile_ids: vec!["one".into()],
+                        group_id: Some(group.groups[0].id.clone()),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(assigned, same, "Same-group moves are real no-ops");
+        sqlx::query("UPDATE profiles SET deleted_at=1 WHERE id='one'")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let hidden = store.profile_groups(None).await.unwrap();
+        assert_eq!(hidden.groups[0].profile_count, 0);
+        assert!(hidden.members.is_empty());
+        assert!(hidden.revision > same.revision);
+        assert!(store
+            .edit_profile_groups(
+                None,
+                &Edit {
+                    expected_revision: hidden.revision,
+                    change: Change::Assign {
+                        profile_ids: vec!["one".into()],
+                        group_id: None
+                    }
+                }
+            )
+            .await
+            .is_err());
     }
 
     #[tokio::test]

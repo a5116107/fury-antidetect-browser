@@ -255,11 +255,89 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             active.clear();unlock(token,replacement['lock_token'])
             assert all(not agent.call('profiles.list') for agent in agents),'Team records never enter local inventory'
             print('COOKIE_TEAM_MANAGED: PASS (two actual Agents; fresh rights gate real writes/reads; revoke; normal encrypted handoff; force-lock loss; no local inventory)',flush=True)
+        except BaseException:
+            for agent in agents:
+                if agent.log:agent.log.flush()
+                source=agent.home/'runtime.log'
+                if source.exists():
+                    Path('dist-win',f'cookie-team-{agent.home.name}-runtime.log').write_bytes(source.read_bytes())
+            raise
         finally:
             for agent,actor,lease in active:
                 with contextlib.suppress(Exception):agent.call('profile.stop',dict(id=profile))
                 with contextlib.suppress(Exception):unlock(actor,lease)
             for agent in agents:agent.stop()
+
+
+def verify_groups(api,owner,stranger,member):
+    token=owner['token']; actor=member['token']
+    project=api('POST','/v1/projects',token,dict(name='Business groups fixture'))['id']
+    other=api('POST','/v1/projects',token,dict(name='Other group scope'))['id']
+    path=f'/v1/projects/{project}/groups'
+    proxy=api('POST','/v1/proxies',token,dict(name='Group metadata proxy',kind='http',host='HOST',port=8080,credentials_enc='01'*60,wrapped_dek='02'*60))['id']
+    def profile(project,name):
+        return api('POST',f'/v1/projects/{project}/profiles',token,dict(name=name,persona_id='win11-rtx4060-1920x1080',fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy))['id']
+    one,two,foreign=profile(project,'One'),profile(project,'Two'),profile(other,'Foreign')
+    def grant(perms):
+        api('POST',f'/v1/projects/{project}/grants',token,dict(user_id=member['user_id'],permissions=perms,expires_at=None))
+    def change(change,who=token,expected=200,revision=None):
+        current=api('GET',path,token)
+        return api('POST',path,who,dict(expected_revision=current['revision'] if revision is None else revision,change=change),expected)
+    api('GET',path,expected=401);api('GET',path,stranger['token'],expected=404);api('GET',path,actor,expected=404)
+    grant(['view'])
+    assert len(api('GET',path,actor)['members'])==2
+    change(dict(action='create',name='Denied'),actor,403)
+    grant(['view','manage_groups'])
+    created=change(dict(action='create',name='  US   运营 '),actor)
+    group=created['groups'][0]['id'];assert created['groups'][0]['name']=='US 运营'
+    assert api('GET',path,actor)==created
+    change(dict(action='create',name='us 运营'),expected=409)
+    change(dict(action='create',name='stale'),revision=created['revision']-1,expected=409)
+    change(dict(action='assign',profile_ids=[one],group_id=group),actor,403)
+    grant(['view','manage_groups','edit_profile'])
+    before=api('GET',path,token)
+    change(dict(action='assign',profile_ids=[one,foreign],group_id=group),actor,404)
+    assert api('GET',path,token)==before,'Mixed invalid batches are atomic'
+    assigned=change(dict(action='assign',profile_ids=[one,two],group_id=group),actor)
+    assert assigned['groups'][0]['profile_count']==2 and all(m['group_id']==group for m in assigned['members'])
+    renamed=change(dict(action='rename',id=group,name='Daily'),actor)
+    assert renamed['members']==assigned['members'],'Rename preserves ranks'
+    revision=renamed['revision']
+    def competing_edit(name):
+        return change(dict(action='create',name=name),expected=(200,409),revision=revision)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(competing_edit,['Concurrent one','Concurrent two']))
+    assert sorted(status for status,_ in results)==[200,409],'Exactly one revision winner'
+    # A direct profile edit grant adds to the project grant, as it does for
+    # normal profile editing. Grouping must not silently drop that permission.
+    grant(['view','manage_groups'])
+    api('POST',f'/v1/profiles/{one}/shares',token,dict(user_id=member['user_id'],permissions=['view','edit_profile'],wrapped_key=base64.b64encode(bytes(range(32))).decode(),wrapped_proxy_key=None,expires_at=None))
+    direct=change(dict(action='create',name='Direct edit target'),actor)
+    target=next(g['id'] for g in direct['groups'] if g['name']=='Direct edit target')
+    change(dict(action='assign',profile_ids=[one],group_id=target),actor)
+    before=api('GET',path,token)
+    change(dict(action='assign',profile_ids=[one,two],group_id=None),actor,403)
+    assert api('GET',path,token)==before,'A later denied member rolls back all assignments'
+    # Deleting only the business group never requires deleting its profiles.
+    removed=change(dict(action='delete',id=group),actor)
+    assert any(m['profile_id']==two and m['group_id'] is None for m in removed['members'])
+    api('DELETE',f'/v1/profiles/{one}/shares/{member["user_id"]}',token)
+    change(dict(action='assign',profile_ids=[one],group_id=None),actor,403)
+    api('POST','/v1/profiles/move',token,dict(ids=[two],project_id=other))
+    assert all(m['profile_id']!=two for m in api('GET',path,token)['members'])
+    api('POST','/v1/profiles/move',token,dict(ids=[two],project_id=project))
+    assert next(m for m in api('GET',path,token)['members'] if m['profile_id']==two)['group_id'] is None
+    api('DELETE',f'/v1/profiles/{one}',token)
+    snapshot=api('GET',path,token)
+    assert all(m['profile_id']!=one for m in snapshot['members'])
+    assert next(g for g in snapshot['groups'] if g['id']==target)['profile_count']==0
+    grant(['view'])
+    change(dict(action='delete',id=target),actor,403)
+    change(dict(action='delete',id=target),stranger['token'],404)
+    assert api('GET',path,token)==snapshot,'Denied edits never advance revisions'
+    assert len(api('GET',f'/v1/projects/{project}/profiles',token))==1,'Groups preserve existing profiles'
+    api('POST',path,token,dict(expected_revision=snapshot['revision'],change=dict(action='create',name='Invalid',permissions=['all'])),422)
+    print('GROUPS_TEAM_SERVICE: PASS (real PG/API; scoped CRUD; exact counts; two-client CAS; project/direct edit rights; atomic denied batches; revoke; move/trash; profiles retained)',flush=True)
 
 
 def run(args):
@@ -292,7 +370,11 @@ def run(args):
                 if result.returncode==0:break
                 time.sleep(.3)
             else:raise AssertionError('Fixture PostgreSQL readiness')
-            env={**os.environ,'DATABASE_URL':f'postgres://postgres@127.0.0.1:{db_port}/fury_fixture','BIND':f'127.0.0.1:{http_port}',
+            cmd('docker','exec',cid,'psql','-X','-q','-v','ON_ERROR_STOP=1','-U','postgres','-c',
+                'CREATE ROLE fury_fixture LOGIN NOSUPERUSER NOBYPASSRLS; ALTER DATABASE fury_fixture OWNER TO fury_fixture;')
+            assert cmd('docker','exec',cid,'psql','-X','-qAt','-U','postgres','-c',
+                       "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname='fury_fixture';")=='f','Actual service owner never bypasses RLS'
+            env={**os.environ,'DATABASE_URL':f'postgres://fury_fixture@127.0.0.1:{db_port}/fury_fixture','BIND':f'127.0.0.1:{http_port}',
                 'FURY_OPEN_SIGNUP':'1','FURY_BUNDLE_DIR':str(home/'bundles')}
             with (home/'server.log').open('wb') as log:
                 server=subprocess.Popen([str(args.server.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -374,6 +456,7 @@ def run(args):
                 print('HEALTH_TEAM_ACCESS: PASS (fresh owner/member rights, cross-org/no-grant/unauthenticated deny, export permission revocation, deleted guard)')
                 print('TEAM_LEGACY_BOUNDARIES: PASS (project/profile lists, rename/delete, credential and proxy isolation paired with owner controls; real bundle/lock controls run with --desktop)')
                 verify_proxy_receipts(api,owner,stranger,member,project)
+                verify_groups(api,owner,stranger,member)
                 verify_cookie_access(api,owner,stranger,member,home,base,args)
                 if args.desktop:native_health(args,home,base)
         except Exception:

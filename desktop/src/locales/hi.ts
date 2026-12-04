@@ -1228,6 +1228,8 @@ export const hi: Record<Key, string> = {
   "ck.phase.exchanging": "Cookie डेटा का आदान-प्रदान; पुष्ट परिणाम की प्रतीक्षा…",
   "ck.phase.confirming": "अनुमति और परिणाम की पुष्टि…",
   "ck.phase.finishing": "अस्थायी परिवेश बंद करके सिंक पूरा किया जा रहा है…",
+  "perm.read_site_activity": "देखी गई साइटें और Cookie मेटाडेटा देखें",
+  "perm.manage_groups": "परिवेश समूह और साझा क्रम प्रबंधित करें",
   "perm.manage_site_data": "साइट डेटा आयात, संपादित और साफ़ करें",
   "ck.json": "कुकी, JSON के रूप में",
   "ck.formats": "कुकी-एडिटर एक्सटेंशन जो ऐरे एक्सपोर्ट करता है, किसी दूसरे Fury प्रोफ़ाइल से लिया गया, या नीचे की साइट के लिए a=1;b=2।",

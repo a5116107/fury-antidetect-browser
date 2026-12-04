@@ -2336,3 +2336,11 @@ Agent8c566ff4源码实际双核全生命周期＋字段边界＋两跳池夹具�
 Chromium精确管理沿现有生命周期服务完成；HMAC键与版本不存明文值，读写后核对及有界补偿不伪称协议事务。仅元数据权可看默认遮罩列表，ExportCookies控制值，ManageSiteData另控制写入，真实双Agent与原生团队交接已回归。
 
 Camoufox159的BiDi既有聚合响应缺少每条sourceOrigin；自有临时扩展安装成功不证明可受控调用。隔离探针实测getTree／getRealms未返回其页面；固定UUID后导航明确unsupported operation。保留只读保护，不扩大普通网页能力、不把未知分区扁平化，也不据此永久放弃完整适配。原计划§24保留证据与未完验收；依赖就绪EW15先继续。
+
+### 2026-12-05 — EW15真实RLS与构建产物身份
+
+分组沿既有0024表，删除组保留环境、CAS保护批量分配与跨项目边界；本地与团队同一共享请求模型。团队实际服务改用非超级用户／NOBYPASSRLS夹具，发现0024成员写策略遗漏直接环境EditProfile与项目ManageGroups组合；0025原位修正策略条件，事务回滚与旧客户端／窄CreateProfile兼容通过，未扩张旧grant数字位。组元数据不会授予Cookie值或访问其他环境的能力。
+
+Tauri构建会把binaries侧车复制到target/debug，旧bc5692be因此覆盖新调试Agent；Cookie拒权回归正确检出，不能归因为供应商或权限服务故障。恢复原beforeBuildCommand的desktop/scripts/sidecar.mjs，并绑定target/release Agent5bdbaf970a6e与桌面5a732201962e重测，源码／产物摘要、原生业务流分层验收。调试裸多包构建不作为安装或侧车身份凭据。
+
+原生复选框等待服务端保存后回显；Playwright check()的立即checked断言误报。保留正常Space／点击，等待实际API保存和控件读回后通过；没有把DOM注入当业务证据。真实两客户端交接、撤权和本地来源隔离回归通过；原计划§25有命令与边界。EW15完成但EW17侧栏／拖拽、EW18偏好及EW26安装交付仍独立未完。本轮只删除失去引用的自有旧JS2851865B，历史拒删项未重试。

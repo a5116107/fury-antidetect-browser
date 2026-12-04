@@ -1228,6 +1228,8 @@ export const es: Record<Key, string> = {
   "ck.phase.exchanging": "Intercambiando cookies; esperando el resultado confirmado…",
   "ck.phase.confirming": "Confirmando permisos y resultado…",
   "ck.phase.finishing": "Cerrando el entorno temporal y completando la sincronización…",
+  "perm.read_site_activity": "Ver sitios visitados y metadatos de cookies",
+  "perm.manage_groups": "Gestionar grupos de entornos y orden compartido",
   "perm.manage_site_data": "Importar, editar y borrar datos de sitios",
   "ck.json": "Cookies, como JSON",
   "ck.formats": "El array que exporta una extensión de edición de cookies, uno de otro perfil de Fury, o a=1;b=2 para el sitio de abajo.",

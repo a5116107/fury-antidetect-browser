@@ -3504,6 +3504,27 @@ pub async fn trash(state: State<'_, AppState>) -> R<Vec<UiProfile>> {
         .collect())
 }
 
+/// Business groups are metadata, never browser configuration or permissions.
+#[tauri::command]
+pub async fn profile_groups(
+    state: State<'_, AppState>, project_id: Option<String>, origin: String,
+    edit: Option<fury_shared::profile_groups::Edit>,
+) -> R<serde_json::Value> {
+    if let Some(edit) = &edit {
+        edit.validate().map_err(|code| ApiErr::coded(code, code))?;
+    }
+    if origin == "local" {
+        return Ok(crate::agent::call(if edit.is_some(){"profileGroups.edit"}else{"profileGroups.list"},
+            serde_json::json!({"project_id":project_id,"edit":edit})).await?);
+    }
+    if origin != "team" { return Err(ApiErr::coded("pw.noPermission", "Shared project groups are not available")); }
+    let project = project_id.and_then(|id|uuid::Uuid::parse_str(&id).ok())
+        .ok_or_else(||ApiErr::coded("groups.missing", "Select an available project"))?;
+    state.call(if edit.is_some(){reqwest::Method::POST}else{reqwest::Method::GET},
+        &format!("/v1/projects/{project}/groups"),
+        match edit {Some(edit)=>Body::Json(serde_json::to_value(edit).unwrap()),None=>Body::None},true).await
+}
+
 /// Operator annotations only: never round-trip a stale browser configuration.
 #[tauri::command]
 pub async fn patch_profile_metadata(

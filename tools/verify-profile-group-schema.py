@@ -52,7 +52,9 @@ def run(server_tests=False):
         assert not any(m["Type"] in ("volume", "bind") for m in mounts), "No persistent storage allocated"
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
-            ready = subprocess.run(["docker", "exec", cid, "pg_isready", "-U", "postgres"], capture_output=True)
+            # The image's bootstrap server accepts Unix sockets briefly, then
+            # exits. Only the final daemon listens on TCP throughout this run.
+            ready = subprocess.run(["docker", "exec", cid, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], capture_output=True)
             if ready.returncode == 0:
                 break
             time.sleep(.25)
@@ -96,6 +98,16 @@ def run(server_tests=False):
         assert sql(f"SELECT permissions FROM project_grants WHERE user_id='{UM}';", UA) == "1023"
         assert sql("SELECT bool_and(relrowsecurity AND relforcerowsecurity) FROM pg_class WHERE relname IN ('projects','profiles','profile_groups','profile_group_scopes','profile_group_members');") == "t"
         print("EW03_PG_MIGRATION: PASS (real non-superuser owner; transactional rollback; two-tenant seed; forced RLS restored; numeric grants unchanged)", flush=True)
+
+        policy_query = "SELECT string_agg(policyname || ':' || COALESCE(qual,'') || ':' || COALESCE(with_check,''),'|' ORDER BY policyname) FROM pg_policies WHERE tablename='profile_group_members';"
+        policies = sql(policy_query)
+        permissions = (ROOT / "server/migrations/0025_group_member_permissions.sql").read_text(encoding="utf-8")
+        sql("BEGIN;\n" + permissions + "\nROLLBACK;", atomic=False)
+        assert sql(policy_query) == policies, "Policy migration rollback restores the original boundary"
+        assert sql("SELECT to_regprocedure('profile_group_member_can(uuid,uuid,uuid)') IS NULL;") == "t"
+        sql(permissions)
+        assert sql("SELECT bool_and(relrowsecurity AND relforcerowsecurity) FROM pg_class WHERE relname IN ('profile_groups','profile_group_scopes','profile_group_members');") == "t"
+        print("EW15_PG_POLICY_MIGRATION: PASS (non-superuser owner; original policies restored on rollback; forced RLS preserved)", flush=True)
 
         for org, user, project, group in ((A, UA, PA, GA), (B, UB, PB, GB)):
             sql(f"INSERT INTO profile_groups(id,project_id,org_id,name,name_key,rank) VALUES ('{group}','{project}','{org}','Group','group',1024);", user)

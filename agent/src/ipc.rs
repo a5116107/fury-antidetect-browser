@@ -1366,6 +1366,30 @@ impl Agent {
             "personas.list" => Ok(serde_json::to_value(crate::personas::catalogue())?),
 
             "projects.list" => Ok(serde_json::to_value(self.store.projects().await?)?),
+            "profileGroups.list" | "profileGroups.edit" => {
+                let project = match params.get("project_id") {
+                    None | Some(serde_json::Value::Null)=>None,
+                    Some(serde_json::Value::String(id)) if !id.is_empty() && id.len()<=128=>Some(id.as_str()),
+                    _=>return Err(Coded{code:"groups.invalid",message:"groups.invalid".into()}.into()),
+                };
+                let result = async {
+                    if method == "profileGroups.list" {
+                        self.store.profile_groups(project).await
+                    } else {
+                        anyhow::ensure!(params.to_string().len() <= 160 * 1024, "groups.invalid");
+                        let edit: fury_shared::profile_groups::Edit = serde_json::from_value(
+                            params.get("edit").cloned().ok_or_else(||anyhow::anyhow!("groups.invalid"))?
+                        ).map_err(|_|anyhow::anyhow!("groups.invalid"))?;
+                        self.store.edit_profile_groups(project, &edit).await
+                    }
+                }.await.map_err(|error| {
+                    match fury_shared::profile_groups::error_code(&error.to_string()) {
+                        Some(code)=>Coded { code, message:code.into() }.into(),
+                        None=>error,
+                    }
+                })?;
+                Ok(serde_json::to_value(result)?)
+            }
             "projects.create" => {
                 let name = str_param(&params, "name")?;
                 let notes = params.get("notes").and_then(|v| v.as_str()).unwrap_or("");

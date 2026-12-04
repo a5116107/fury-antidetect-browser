@@ -43,10 +43,8 @@ const FURY_SITE = "https://furybrowser.dev";
  *  anyway (`role_ceiling`), so a generous list here cannot promote anyone. */
 const MEMBER_PERMS = ["view", "launch", "edit_profile"] as Perm[];
 
-/** Every flag the server knows, in the order `Perm::ALL` lists them
- *  (shared-rs/src/rbac.rs). The row's editor shows all ten; for a long time
- *  the seven past MEMBER_PERMS could only be set with a request to the API,
- *  which docs/14 said out loud and nobody was going to do. */
+/** Editing choices for implemented capabilities, never a default grant.
+ *  The server independently resolves and caps the saved permission set. */
 const ALL_PERMS: Perm[] = [
   "view",
   "launch",
@@ -56,6 +54,8 @@ const ALL_PERMS: Perm[] = [
   "reveal_secrets",
   "export_cookies",
   "manage_site_data",
+  "read_site_activity",
+  "manage_groups",
   "create_profile",
   "delete_profile",
   "manage_access",

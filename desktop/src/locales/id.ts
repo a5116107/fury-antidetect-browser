@@ -1228,6 +1228,8 @@ export const id: Record<Key, string> = {
   "ck.phase.exchanging": "Menukar data Cookie; menunggu hasil terkonfirmasi…",
   "ck.phase.confirming": "Mengonfirmasi hak akses dan hasil…",
   "ck.phase.finishing": "Menutup lingkungan sementara dan menyelesaikan sinkronisasi…",
+  "perm.read_site_activity": "Lihat situs yang dikunjungi dan metadata Cookie",
+  "perm.manage_groups": "Kelola grup lingkungan dan urutan bersama",
   "perm.manage_site_data": "Impor, edit, dan hapus data situs",
   "ck.json": "Cookie, sebagai JSON",
   "ck.formats": "Array yang diekspor ekstensi cookie-editor, satu dari profil Fury lain, atau a=1;b=2 untuk situs di bawah.",

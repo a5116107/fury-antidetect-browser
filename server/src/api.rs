@@ -33,8 +33,11 @@ use crate::error::{ApiError, ApiResult};
 use crate::rbac_guard;
 use crate::AppState;
 
+mod profile_groups;
+
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
+        .merge(profile_groups::routes())
         .merge(crate::oidc::routes())
         .route("/v1/auth/login", post(login))
         .route("/v1/auth/logout", post(logout))

@@ -122,6 +122,17 @@ export interface TotpCode {
  *  on ONE existing profile passes it. */
 export type Origin = "local" | "team" | "shared";
 
+export interface ProfileGroupSnapshot {
+  revision: number;
+  groups: { id: string; name: string; rank: number; revision: number; created_at: string; profile_count: number }[];
+  members: { profile_id: string; group_id: string | null; rank: number }[];
+}
+export type ProfileGroupEdit = {
+  expected_revision: number;
+  change: { action: "create"; name: string } | { action: "rename"; id: string; name: string }
+    | { action: "delete"; id: string } | { action: "assign"; profile_ids: string[]; group_id: string | null };
+};
+
 export interface Profile {
   id: string;
   origin: Origin;
@@ -1518,6 +1529,9 @@ export const api = {
 
   patchProfileMetadata: (id: string, expected: import("./profileWorkspace").MetadataSnapshot, changes: import("./profileWorkspace").MetadataChanges, origin: Origin): Promise<{ id: string; current: import("./profileWorkspace").MetadataSnapshot }> =>
     cmd("patch_profile_metadata", { id, edit: { expected, changes }, origin }),
+  profileGroups: (projectId: string | null, origin: "local" | "team", edit: ProfileGroupEdit | null = null): Promise<ProfileGroupSnapshot> =>
+    isDesktop ? cmd("profile_groups", { projectId, origin, edit })
+      : http(`/v1/projects/${encodeURIComponent(projectId ?? "")}/groups`, edit ? { method:"POST", body:JSON.stringify(edit) } : {}),
   saveProfile: (profile: unknown, origin?: Origin): Promise<{ id: string }> =>
     cmd<{ id: string }>("save_profile", { profile, origin: origin ?? null }),
   deleteProfile: (id: string, origin?: Origin): Promise<unknown> =>

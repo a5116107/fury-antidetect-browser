@@ -1228,6 +1228,8 @@ export const uk: Record<Key, string> = {
   "ck.phase.exchanging": "Обмін Cookie; очікування підтвердженого результату…",
   "ck.phase.confirming": "Підтвердження прав і результату…",
   "ck.phase.finishing": "Закриття тимчасового середовища й завершення синхронізації…",
+  "perm.read_site_activity": "Переглядати відвідані сайти та метадані Cookie",
+  "perm.manage_groups": "Керувати групами профілів і спільним порядком",
   "perm.manage_site_data": "Імпортувати, редагувати й очищати дані сайтів",
   "ck.json": "Cookie у форматі JSON",
   "ck.formats": "Масив, який експортує розширення-редактор cookie, масив з іншого профілю Fury або a=1;b=2 для сайту нижче.",

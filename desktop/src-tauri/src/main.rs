@@ -267,6 +267,7 @@ fn main() {
             commands::delete_proxy,
             commands::save_profile,
             commands::patch_profile_metadata,
+            commands::profile_groups,
             commands::create_profiles,
             commands::templates,
             commands::save_template,

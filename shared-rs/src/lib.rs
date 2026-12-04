@@ -22,6 +22,7 @@ pub mod persona;
 pub mod proxy_list;
 pub mod proxy_session;
 pub mod profile_metadata;
+pub mod profile_groups;
 pub mod rbac;
 
 pub use fingerprint::FingerprintConfig;

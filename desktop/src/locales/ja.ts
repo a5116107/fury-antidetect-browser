@@ -1228,6 +1228,8 @@ export const ja: Record<Key, string> = {
   "ck.phase.exchanging": "Cookie を交換中。確定した結果を待っています…",
   "ck.phase.confirming": "権限と結果を確認中…",
   "ck.phase.finishing": "一時環境を終了し、同期を完了中…",
+  "perm.read_site_activity": "閲覧したサイトと Cookie のメタデータを表示",
+  "perm.manage_groups": "環境グループと共有の並び順を管理",
   "perm.manage_site_data": "サイトデータのインポート・編集・消去",
   "ck.json": "Cookie（JSON 形式）",
   "ck.formats": "Cookie エディタ拡張機能がエクスポートする配列、別の Fury プロファイルのもの、または下のサイト用の a=1;b=2 の形式が使えます。",

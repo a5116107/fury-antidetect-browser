@@ -1228,6 +1228,8 @@ export const de: Record<Key, string> = {
   "ck.phase.exchanging": "Cookies werden ausgetauscht; Bestätigung wird abgewartet…",
   "ck.phase.confirming": "Rechte und Ergebnis werden bestätigt…",
   "ck.phase.finishing": "Temporäre Umgebung wird geschlossen und synchronisiert…",
+  "perm.read_site_activity": "Besuchte Websites und Cookie-Metadaten anzeigen",
+  "perm.manage_groups": "Umgebungsgruppen und gemeinsame Reihenfolge verwalten",
   "perm.manage_site_data": "Websitedaten importieren, bearbeiten und löschen",
   "ck.json": "Cookies als JSON",
   "ck.formats": "Das Array, das eine Cookie-Editor-Erweiterung exportiert, eines aus einem anderen Fury-Profil oder a=1;b=2 für die Website unten.",
