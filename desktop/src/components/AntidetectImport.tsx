@@ -167,7 +167,7 @@ export function AntidetectImport({
           if (d.cookie_note) row.notes.push(d.cookie_note);
           if (d.cookies.length > 0) {
             try {
-              const r = await api.importCookies(saved.id, d.cookies);
+              const r = await api.importCookies(saved.id, d.cookies, "local");
               row.cookies = r.imported;
             } catch (e) {
               row.notes.push(t("gl.cookiesFailed", { error: say(e) }));

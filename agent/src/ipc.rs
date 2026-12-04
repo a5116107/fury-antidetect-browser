@@ -286,7 +286,7 @@ pub struct Agent {
     running: Mutex<HashMap<String, Running>>,
     /// One lifecycle/data operation per profile, including launch and the full
     /// close/push phase after removal from `running`. See [`ProfileOperation`].
-    profile_operations: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    profile_operations: Arc<std::sync::Mutex<HashMap<String, Arc<ProfileControl>>>>,
     /// Deliberately NOT a field holding the path. See [`Self::core`].
     /// Progress of a core download, if one was asked for. Shared rather than
     /// owned because the download outlives the IPC call that started it: 134 MB
@@ -317,19 +317,46 @@ pub struct Agent {
 /// An operation's exclusive profile lease, released on every return/drop.
 /// Multi-step exchanges reuse the same lease for normal launch and close.
 struct ProfileOperation {
-    set: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    set: Arc<std::sync::Mutex<HashMap<String, Arc<ProfileControl>>>>,
     id: String,
+    control: Arc<ProfileControl>,
+}
+
+#[derive(Default)]
+struct ProfileControl {
+    cookie: std::sync::Mutex<Option<cookies::Progress>>,
+    cancel: std::sync::atomic::AtomicBool,
+}
+
+fn profile_busy() -> anyhow::Error {
+    Coded { code: "profile.operationBusy", message: "profile.operationBusy".into() }.into()
 }
 
 impl ProfileOperation {
     /// None when another lifecycle/data operation owns this profile.
-    fn take(set: &Arc<std::sync::Mutex<std::collections::HashSet<String>>>, id: &str) -> Option<Self> {
-        let fresh = set.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
-        fresh.then(|| Self { set: Arc::clone(set), id: id.to_string() })
+    fn take(set: &Arc<std::sync::Mutex<HashMap<String, Arc<ProfileControl>>>>, id: &str) -> Option<Self> {
+        let mut registry = set.lock().unwrap_or_else(|e| e.into_inner());
+        if registry.contains_key(id) { return None; }
+        let control = Arc::new(ProfileControl::default());
+        registry.insert(id.into(), Arc::clone(&control));
+        Some(Self { set: Arc::clone(set), id: id.to_string(), control })
     }
 
-    fn require(set: &Arc<std::sync::Mutex<std::collections::HashSet<String>>>, id: &str) -> anyhow::Result<Self> {
-        Self::take(set, id).ok_or_else(|| Coded { code: "profile.operationBusy", message: "profile.operationBusy".into() }.into())
+    fn require(set: &Arc<std::sync::Mutex<HashMap<String, Arc<ProfileControl>>>>, id: &str) -> anyhow::Result<Self> {
+        Self::take(set, id).ok_or_else(profile_busy)
+    }
+
+    fn require_many(set: &Arc<std::sync::Mutex<HashMap<String, Arc<ProfileControl>>>>, ids: &[String]) -> anyhow::Result<Vec<Self>> {
+        let ids: std::collections::BTreeSet<_> = ids.iter().cloned().collect();
+        let mut taken = set.lock().unwrap_or_else(|e| e.into_inner());
+        if ids.iter().any(|id| taken.contains_key(id)) {
+            return Err(profile_busy());
+        }
+        Ok(ids.into_iter().map(|id| {
+            let control = Arc::new(ProfileControl::default());
+            taken.insert(id.clone(), Arc::clone(&control));
+            Self { set: Arc::clone(set), id, control }
+        }).collect())
     }
 }
 
@@ -854,6 +881,23 @@ impl Agent {
         Ok(operation)
     }
 
+    async fn profile_operations_for(&self, ids: &[String]) -> anyhow::Result<Vec<ProfileOperation>> {
+        let _backup = self.backup_lock.lock().await;
+        if self.backup_jobs.running() {
+            return Err(Coded { code: "backup.alreadyRunning", message: "backup.alreadyRunning".into() }.into());
+        }
+        let operations = ProfileOperation::require_many(&self.profile_operations, ids)?;
+        self.cancel_idle_exit();
+        Ok(operations)
+    }
+
+    async fn require_data_closed(&self, id: &str) -> anyhow::Result<()> {
+        if self.running.lock().await.contains_key(id) {
+            return Err(Coded { code: "ex.closeFirst", message: "ex.closeFirst".into() }.into());
+        }
+        Ok(())
+    }
+
     async fn idle(&self) -> bool {
         let none_open = {
             let mut running = self.running.lock().await;
@@ -1189,6 +1233,9 @@ impl Agent {
 
             "agent.shutdown" => {
                 let _gate = self.backup_lock.lock().await;
+                if !self.profile_operations.lock().unwrap_or_else(|e|e.into_inner()).is_empty() {
+                    return Err(profile_busy());
+                }
                 if self.devices.active().await{return Err(Coded{code:"device.closeFirst",message:"device.closeFirst".into()}.into());}
                 if self.backup_jobs.running() {
                     let agent = self.me.get().and_then(|weak| weak.upgrade()).ok_or_else(|| anyhow::anyhow!("backup.failed"))?;
@@ -1196,7 +1243,8 @@ impl Agent {
                         loop {
                             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                             let _gate = agent.backup_lock.lock().await;
-                            if !agent.backup_jobs.running() && agent.running.lock().await.is_empty() && !agent.devices.active().await {
+                            if !agent.backup_jobs.running() && agent.running.lock().await.is_empty() && !agent.devices.active().await
+                                && agent.profile_operations.lock().unwrap_or_else(|e|e.into_inner()).is_empty() {
                                 std::process::exit(0);
                             }
                         }
@@ -1208,11 +1256,10 @@ impl Agent {
                     anyhow::bail!("{open} profile(s) are open; close them first");
                 }
                 tracing::info!("shutting down on request");
-                // After the answer is written, not before: the caller waits for it.
-                tokio::spawn(async {
-                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-                    std::process::exit(0);
-                });
+                // Reuse the sole reaper's guarded exit. A new data operation
+                // or returning client cancels it instead of racing an
+                // unconditional process exit scheduled before that work began.
+                self.exit_when_idle.store(true, std::sync::atomic::Ordering::SeqCst);
                 Ok(json!({ "stopping": true }))
             }
 
@@ -1332,7 +1379,11 @@ impl Agent {
                 Ok(json!({}))
             }
             "projects.delete" => {
-                self.store.delete_project(&str_param(&params, "id")?).await?;
+                let _route = self.route_lock.try_write().map_err(|_| profile_busy())?;
+                let id = str_param(&params, "id")?;
+                let ids = self.store.profiles(Some(&id)).await?.into_iter().map(|p|p.id).collect::<Vec<_>>();
+                let _operations = self.profile_operations_for(&ids).await?;
+                self.store.delete_project(&id).await?;
                 Ok(json!({}))
             }
 
@@ -1386,7 +1437,7 @@ impl Agent {
                 if self.running.lock().await.get_mut(&id).is_some_and(|r|r.child.try_wait().is_ok_and(|s|s.is_none())) {
                     return Err(core_error(anyhow::anyhow!("core.inUse")));
                 }
-                let _opening=ProfileOperation::take(&self.profile_operations,&id).ok_or_else(||core_error(anyhow::anyhow!("core.inUse")))?;
+                let _operation = self.profile_operation(&id).await?;
                 let ack=params.get("ack").and_then(|v|v.as_bool()).unwrap_or(false);
                 match method {
                     "core.switchProfile"=>crate::cores::profile::switch(&self.store,&id,&str_param(&params,"version")?,ack).await,
@@ -1478,12 +1529,12 @@ impl Agent {
             // the rows rather than to complain. An import that quietly carried
             // it would report success and open signed out of everything.
             "import.profile" => {
+                let _route = self.route_lock.try_read().map_err(|_| profile_busy())?;
                 let id = str_param(&params, "profile_id")?;
+                let _operation = self.profile_operation(&id).await?;
                 let source = str_param(&params, "path")?;
 
-                if self.running.lock().await.contains_key(&id) {
-                    anyhow::bail!("close the profile before importing into it");
-                }
+                self.require_data_closed(&id).await?;
                 if self.store.profile(&id).await?.is_none() {
                     anyhow::bail!("no profile {id}");
                 }
@@ -2304,8 +2355,10 @@ impl Agent {
                 Ok(json!({"id":id,"current":current}))
             }
             "profiles.upsert" => {
-                let _route=self.route_lock.write().await;
+                let _route=self.route_lock.try_write().map_err(|_| profile_busy())?;
                 let mut profile: Profile = serde_json::from_value(params.clone())?;
+                let ids = if profile.id.is_empty() { Vec::new() } else { vec![profile.id.clone()] };
+                let _operations = self.profile_operations_for(&ids).await?;
                 if let Some(old)=self.store.profile(&profile.id).await? {
                     if old.overrides.core_version!=profile.overrides.core_version {
                         if self.running.lock().await.get_mut(&profile.id).is_some_and(|r|r.child.try_wait().is_ok_and(|s|s.is_none())) {
@@ -2419,7 +2472,8 @@ impl Agent {
             // Sharing a persona between profiles is fine and is not the same
             // thing. A persona describes a machine millions of people own.
             "profiles.createMany" => {
-                let _route=self.route_lock.read().await;
+                let _route=self.route_lock.try_read().map_err(|_| profile_busy())?;
+                let _operations = self.profile_operations_for(&[]).await?;
                 let count = params.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
                 if !(1..=500).contains(&count) {
                     anyhow::bail!(
@@ -2740,8 +2794,9 @@ impl Agent {
             }
 
             "profiles.clone" => {
-                let _route=self.route_lock.read().await;
+                let _route=self.route_lock.try_read().map_err(|_| profile_busy())?;
                 let id = str_param(&params, "id")?;
+                let _operation = self.profile_operation(&id).await?;
                 let source = self
                     .store
                     .profile(&id)
@@ -2792,11 +2847,15 @@ impl Agent {
                 // Absent or null means "out of every project", which is a
                 // destination like any other, not a missing argument.
                 let project = params.get("project_id").and_then(|v| v.as_str());
+                let _route = self.route_lock.try_read().map_err(|_| profile_busy())?;
+                let _operations = self.profile_operations_for(&ids).await?;
                 Ok(json!({ "moved": self.store.move_profiles(&ids, project).await? }))
             }
             "profiles.delete" => {
-                let _route = self.route_lock.write().await;
+                let _route = self.route_lock.try_write().map_err(|_| profile_busy())?;
                 let id = str_param(&params, "id")?;
+                let _operation = self.profile_operation(&id).await?;
+                self.require_data_closed(&id).await?;
                 if let Some(expected) = params.get("_api_if_match").and_then(|value| value.as_str()) {
                     let current = self.store.profile(&id).await?
                         .ok_or_else(|| anyhow::anyhow!("api.resourceNotFound"))?;
@@ -2999,8 +3058,10 @@ impl Agent {
             "projects.export" => {
                 // Hold the existing route/lifecycle boundary until the
                 // snapshot is sealed; a launch must not race the idle check.
-                let _snapshot = self.route_lock.write().await;
+                let _snapshot = self.route_lock.try_write().map_err(|_| profile_busy())?;
                 let id = str_param(&params, "id")?;
+                let ids = self.store.profiles(Some(&id)).await?.into_iter().map(|p|p.id).collect::<Vec<_>>();
+                let _operations = self.profile_operations_for(&ids).await?;
                 let dest = std::path::PathBuf::from(str_param(&params, "path")?);
                 let passphrase = str_param(&params, "passphrase")?;
                 let with_data = params
@@ -3031,7 +3092,8 @@ impl Agent {
             }
 
             "projects.import" => {
-                let _restore = self.route_lock.write().await;
+                let _restore = self.route_lock.try_write().map_err(|_| profile_busy())?;
+                let _operations = self.profile_operations_for(&[]).await?;
                 let src = std::path::PathBuf::from(str_param(&params, "path")?);
                 let passphrase = str_param(&params, "passphrase")?;
                 let (project_id, count) = crate::transfer::import_project(
@@ -3060,6 +3122,13 @@ impl Agent {
             // takes the lock, and the stop packs and pushes. An import that
             // spawned its own browser would skip all four, and the cookies
             // would be on this machine and nowhere else.
+            "profile.cookies.status" | "profile.cookies.cancel" => {
+                let id = str_param(&params, "id")?;
+                let request = str_param(&params, "request_id")?;
+                let actor = params.get("server").filter(|value|!value.is_null())
+                    .map(|value|serde_json::from_value::<crate::sync::Server>(value.clone())).transpose()?;
+                self.cookie_progress(&id, &request, actor.as_ref(), method.ends_with("cancel"))
+            }
             "profile.cookies.export" | "profile.cookies.import" => {
                 let id = str_param(&params, "id")?;
                 let incoming = if method.ends_with("import") {
@@ -3067,15 +3136,20 @@ impl Agent {
                         params.get("cookies").cloned().ok_or_else(|| anyhow::anyhow!("missing cookies"))?,
                     ).map_err(|_| anyhow::anyhow!("cookies must be a JSON array"))?)
                 } else { None };
+                let actor = params.get("server").filter(|value| !value.is_null())
+                    .map(|value| serde_json::from_value::<crate::sync::Server>(value.clone())).transpose()?;
+                let request = params.get("request_id").and_then(|value|value.as_str())
+                    .map(uuid::Uuid::parse_str).transpose()?.unwrap_or_else(uuid::Uuid::now_v7).to_string();
                 let agent = self.me.get().and_then(|weak| weak.upgrade())
                     .ok_or_else(|| anyhow::anyhow!("profile.operationUnavailable"))?;
                 // The worker owns launch -> exchange -> normal close. A vanished
                 // client drops only this waiter, never the mandatory cleanup.
-                tokio::spawn(agent.exchange_cookies(id, incoming)).await
+                tokio::spawn(agent.exchange_cookies(id, incoming, actor, request)).await
                     .map_err(|_| Coded { code: "ck.outcomeUnknown", message: "ck.outcomeUnknown".into() })?
             }
 
             "profile.pack" => {
+                let _route = self.route_lock.try_read().map_err(|_| profile_busy())?;
                 let id = str_param(&params, "id")?;
                 let _operation = self.profile_operation(&id).await?;
                 {
@@ -3118,9 +3192,11 @@ impl Agent {
             // insists: a browser writes its cookie jar on its own schedule, and
             // a bundle taken mid-run restores logged out.
             "profile.uploadTo" => {
+                let _route = self.route_lock.try_read().map_err(|_| profile_busy())?;
                 let id = str_param(&params, "id")?;
+                let _operation = self.profile_operation(&id).await?;
                 let remote_id = str_param(&params, "remote_id")?;
-                let key_hex = str_param(&params, "key")?;
+                let key = key_param(&params, "key")?.ok_or_else(|| anyhow::anyhow!("missing key"))?;
                 let lock_token = str_param(&params, "lock_token")?;
                 let server = crate::sync::Server {
                     url: str_param(&params, "url")?,
@@ -3136,17 +3212,6 @@ impl Agent {
                         );
                     }
                 }
-
-                let mut key = [0u8; 32];
-                let raw = (0..key_hex.len())
-                    .step_by(2)
-                    .map(|i| u8::from_str_radix(&key_hex[i..i + 2], 16))
-                    .collect::<Result<Vec<u8>, _>>()
-                    .map_err(|_| anyhow::anyhow!("the profile key is not hex"))?;
-                if raw.len() != 32 {
-                    anyhow::bail!("the profile key is not 32 bytes");
-                }
-                key.copy_from_slice(&raw);
 
                 // The cookies first. They are under this machine's key, and
                 // packed as they are they would arrive unreadable, which the
@@ -3216,7 +3281,10 @@ impl Agent {
             }
 
             "profile.unpack" => {
+                let _route = self.route_lock.try_read().map_err(|_| profile_busy())?;
                 let id = str_param(&params, "id")?;
+                let _operation = self.profile_operation(&id).await?;
+                self.require_data_closed(&id).await?;
                 let path = std::path::PathBuf::from(str_param(&params, "path")?);
                 let wrapped_key = str_param(&params, "wrapped_key")?;
                 let files = crate::bundle::unpack(
@@ -3245,12 +3313,18 @@ impl Agent {
                 Ok(serde_json::to_value(out)?)
             }
             "profiles.restore" => {
-                self.store.restore_profile(&str_param(&params, "id")?).await?;
+                let _route = self.route_lock.try_read().map_err(|_| profile_busy())?;
+                let id = str_param(&params, "id")?;
+                let _operation = self.profile_operation(&id).await?;
+                self.require_data_closed(&id).await?;
+                self.store.restore_profile(&id).await?;
                 Ok(json!({}))
             }
             "profiles.purge" => {
-                let _route = self.route_lock.write().await;
+                let _route = self.route_lock.try_write().map_err(|_| profile_busy())?;
                 let id = str_param(&params, "id")?;
+                let _operation = self.profile_operation(&id).await?;
+                self.require_data_closed(&id).await?;
                 self.store.purge_profile(&id, &paths::profile_dir(&id)).await.map_err(proxy_pool_error)?;
                 crate::cores::profile::purge(&id).map_err(core_error)?;
                 Ok(json!({}))
@@ -4281,17 +4355,36 @@ impl Agent {
         // `ask_to_close` is a SIGHUP on macOS and a WM_CLOSE on Windows; see
         // fury_platform::process for why it is a function both platforms have
         // to implement rather than a `#[cfg(unix)]` one of them can skip.
-        let asked = if let Some(ws)=entry.ws_endpoint.as_deref().filter(|s|crate::bidi::is_endpoint(s)){
-            crate::bidi::close(ws).await.is_ok() || fury_platform::ask_to_close(&entry.child)
-        }else{fury_platform::ask_to_close(&entry.child)};
+        // Headless Chromium has no visible Windows window for WM_CLOSE.
+        // Ask the engine itself to flush/exit before the OS fallback; merely
+        // killing it after a wait loses newly imported, not-yet-committed data.
+        let protocol_closed = if let Some(ws) = entry.ws_endpoint.as_deref() {
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                if crate::bidi::is_endpoint(ws) { crate::bidi::close(ws).await }
+                else {
+                    let mut cdp = crate::cookies::Cdp::connect(ws).await?;
+                    cdp.call("Browser.close", serde_json::json!({})).await.map(|_| ())
+                }
+            }).await.is_ok_and(|result|result.is_ok())
+        } else { false };
+        let mut asked = protocol_closed || fury_platform::ask_to_close(&entry.child);
         let close_started = std::time::Instant::now();
         // Bounded: a browser that will not close must not hold the UI.
         let mut exited = false;
         let mut close_probe_error = None;
-        for _ in 0..50 {
+        for attempt in 0..50 {
             match entry.child.try_wait() {
                 Ok(Some(_)) => { exited = true; break; }
-                Ok(None) => {}
+                Ok(None) => {
+                    // A non-debug launch returns before its browser window
+                    // exists. Gecko can first expose a startup dialog which
+                    // accepts WM_CLOSE, then replaces it with the real window.
+                    // Delivery is not exit: retry once per second inside this
+                    // same bound, including after that early dialog accepted it.
+                    if attempt % 5 == 0 {
+                        asked = fury_platform::ask_to_close(&entry.child) || asked;
+                    }
+                }
                 Err(error) => { close_probe_error = Some(error.to_string()); break; }
             }
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -4361,6 +4454,17 @@ impl Agent {
             }
         }
 
+        if !exited {
+            if let Some((server, base)) = entry.server.as_ref() {
+                // A confirmed kill is not a confirmed data flush. Preserve
+                // the previous server version and the local recovery marker.
+                crate::unsynced::mark(profile_id, *base);
+                if let Some(token) = entry.lock_token.as_deref() {
+                    let _ = server.release_lock(profile_id, token).await;
+                }
+            }
+            return Err(Coded { code: "ck.cleanupFailed", message: "ck.cleanupFailed".into() }.into());
+        }
         let mut pushed = serde_json::Value::Null;
         if let Some((srv, base)) = entry.server.take() {
             // A server launch always carries a lock; the pair is set together at
@@ -4446,7 +4550,7 @@ impl Agent {
             }
             pushed = serde_json::json!(pushed_result?);
         }
-        Ok(serde_json::json!({ "stopped": true, "uploaded_version": pushed }))
+        Ok(serde_json::json!({ "stopped": true, "forced": !exited, "uploaded_version": pushed }))
     }
 }
 
@@ -5269,9 +5373,21 @@ mod double_launch_tests {
             .expect("the second launch must answer at once, not wait on the proxy too");
         let error = second.expect_err("a second launch of a profile being opened");
         assert_eq!(error.downcast_ref::<super::Coded>().unwrap().code, "profile.operationBusy");
-        for method in ["profile.stop", "profiles.reseed", "profiles.trim", "profile.pack", "profile.cookies.export"] {
+        for method in ["profile.stop", "profiles.reseed", "profiles.trim", "profile.pack", "profile.cookies.export", "agent.shutdown"] {
             let error = agent.dispatch(method, serde_json::json!({"id":"p-double"})).await.unwrap_err();
             assert_eq!(error.downcast_ref::<super::Coded>().unwrap().code, "profile.operationBusy", "Concurrent {method}");
+        }
+        for method in ["profiles.upsert", "profiles.clone", "profiles.move", "profiles.delete", "profiles.restore", "profiles.purge",
+            "import.profile", "profile.unpack", "profile.uploadTo", "projects.import", "projects.export", "core.switchProfile"] {
+            let params = match method {
+                "profiles.upsert" => serde_json::to_value(&profile).unwrap(),
+                "profiles.move" => serde_json::json!({"ids":["p-double","p-double"],"project_id":null}),
+                "import.profile" => serde_json::json!({"profile_id":"p-double","path":"not-read"}),
+                _ => serde_json::json!({"id":"p-double"}),
+            };
+            let result = tokio::time::timeout(std::time::Duration::from_millis(200), agent.dispatch(method, params)).await
+                .unwrap_or_else(|_| panic!("{method} waited on another data operation"));
+            assert_eq!(result.unwrap_err().downcast_ref::<super::Coded>().unwrap().code, "profile.operationBusy", "Concurrent {method}");
         }
 
         // A launch that goes away -- here dropped, in life failed -- frees the

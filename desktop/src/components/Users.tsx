@@ -55,6 +55,7 @@ const ALL_PERMS: Perm[] = [
   "edit_proxy",
   "reveal_secrets",
   "export_cookies",
+  "manage_site_data",
   "create_profile",
   "delete_profile",
   "manage_access",

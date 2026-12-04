@@ -1552,13 +1552,19 @@ export const api = {
     checkerUrl: options?.checkerUrl || null,
   }),
 
-  exportCookies: (id: string): Promise<{ cookies: unknown[] }> =>
-    cmd("export_cookies", { id }),
+  exportCookies: (id: string, origin: Origin, requestId?: string): Promise<{ cookies: unknown[] }> =>
+    cmd("export_cookies", { id, origin, requestId: requestId ?? null }),
   importCookies: (
     id: string,
     cookies: unknown[],
+    origin: Origin,
+    requestId?: string,
   ): Promise<{ imported: number; session_only: number; skipped: number }> =>
-    cmd("import_cookies", { id, cookies }),
+    cmd("import_cookies", { id, cookies, origin, requestId: requestId ?? null }),
+
+  cookieOperation: (id: string, requestId: string, cancel: boolean, origin: Origin): Promise<{
+    active: boolean; operation?: { stage: string; can_cancel: boolean; cancel_requested: boolean };
+  }> => cmd("cookie_operation", { id, requestId, cancel, origin }),
 
   /** Another anti-detect browser, through its API. The token is passed per
    *  call and kept nowhere; `base` overrides where a local API answers. */

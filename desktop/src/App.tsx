@@ -263,7 +263,7 @@ export function App() {
     setSelected(new Set());
   }, [query, tag, stage, openOnly, favoritesOnly, active?.id, active?.origin, workspaceScope]);
   useEffect(() => {
-    setQuery(""); setTag(""); setStage(""); setOpenOnly(false); setFavoritesOnly(false); setAnnotations(null);
+    setQuery(""); setTag(""); setStage(""); setOpenOnly(false); setFavoritesOnly(false); setAnnotations(null); setCookiesFor(null);
   }, [workspaceScope]);
   const applyView = (v: ProfileView) => {
     setActive(v.project ? projects.find(p => p.id === v.project!.id && p.origin === v.project!.origin) ?? null : null);
@@ -1999,7 +1999,10 @@ export function App() {
         )}
 
         {cookiesFor && (
-          <Cookies profile={cookiesFor} onClose={() => setCookiesFor(null)} />
+          <Cookies key={`${workspaceScope}:${cookiesFor.origin}:${cookiesFor.id}`}
+            profile={profiles.find(p => p.id === cookiesFor.id && p.origin === cookiesFor.origin) ?? cookiesFor}
+            onClose={() => setCookiesFor(null)}
+            onStart={async () => { await api.launch(cookiesFor.id, false, cookiesFor.origin, true); await refreshProfiles(); }} />
         )}
         {mirrorFor&&<MirrorStart profiles={mirrorFor} current={mirror} onStatus={s=>setMirror(s.active?s:null)} onStarted={()=>{void refreshProfiles();}} onClose={()=>setMirrorFor(null)}/>}
         {taskFor&&<TaskEditor initialProfiles={taskFor} shell={shell} onClose={()=>setTaskFor(null)} onCreated={async(_id,note)=>{await refreshFarms();setTaskFor(null);setView("tasks");if(note)setMirrorNote(note);}}/>}

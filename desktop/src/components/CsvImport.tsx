@@ -106,7 +106,7 @@ export function CsvImport({
         warnings.push(t("csv.cookiesNoProxy"));
       } else {
         try {
-          await api.importCookies(profileId, list);
+          await api.importCookies(profileId, list, "local");
         } catch (e) {
           notes.push(`Cookies: ${cookies}`);
           warnings.push(t("csv.cookiesFailed", { error: say(e) }));

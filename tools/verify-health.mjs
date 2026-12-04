@@ -45,6 +45,17 @@ import { execFileSync } from 'node:child_process';
         await invoke('signup', { url: base, email: 'native-owner@example.test', password, orgName: 'Native health fixture' });
         token = (await rest('POST', '/v1/auth/login', { email: 'native-owner@example.test', password })).token;
         assert.equal(typeof token, 'string');
+        if (process.argv[3] === '--team-handoff') {
+          const local = await invoke('save_profile', {origin:'local', profile:{id:'',project_id:null,
+            name:'Local Cookie origin fixture',notes:'',tags:[],status:'',persona_id:'win11-rtx4060-1920x1080',
+            fp_seed:0,proxy_id:null,allow_no_proxy:true,timezone:'Etc/UTC',languages:['en-US','en'],overrides:{},start_urls:[]}});
+          const cookies = [{name:'local-cookie-scope',value:'fixture-local-value',domain:'check.invalid',path:'/',expires:Math.floor(Date.now()/1000)+3600}];
+          assert.equal((await invoke('import_cookies',{id:local.id,origin:'local',cookies})).imported,1);
+          const observed=await invoke('export_cookies',{id:local.id,origin:'local'});
+          assert.equal(observed.cookies.find(cookie=>cookie.name==='local-cookie-scope')?.value,'fixture-local-value');
+          await invoke('delete_profile',{id:local.id,origin:'local'});
+          console.log('COOKIE_NATIVE_ORIGIN: PASS (signed-in team shell; explicit local import/export; normal temporary close; no team credentials borrowed)');
+        }
         const project = await invoke('create_project', { name: 'Native health project' });
         const params = { origin: 'team', scope: 'native-health-team', provider: 'bestgo' };
         const source = await invoke('proxy_source', { params: { ...params, action: 'fetch', request_id: crypto.randomUUID(), config: { provider: 'bestgo', url: 'http://global.rrp.bestgo.work:8089/gen?count=1', allow_http: true, response: 'text', json_path: '', fields: ['host','port','username','password'] } } });
@@ -168,7 +179,7 @@ import { execFileSync } from 'node:child_process';
             assert.equal(restricted.restrictions.deny_cdp,true,'The default operator grant never gains DevTools or cookie export');
             await memberInvoke('stop',{profileId:profile,origin:'team'});
             await rejected(memberPage,'launch',{...launch,diagnostics:true},undefined,'err.cdpDenied');
-            await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:['view','launch','edit_profile','export_cookies'],expires_at:null});
+            await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:['view','launch','edit_profile','export_cookies','manage_site_data'],expires_at:null});
             const sensitive=await memberInvoke('launch',{...launch,diagnostics:true});
             assert.equal(sensitive.restrictions.deny_cdp,false,'Explicit cookie-export permission permits the requested data channel');
             const memberCookies = await memberInvoke('export_cookies',{id:profile});

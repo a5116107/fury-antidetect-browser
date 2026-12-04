@@ -84,8 +84,10 @@ def native_health(args, root, base):
             lines=[f'http://exit-user:exit-pass@{exit_name}']
             if args.proxy_source:lines=[f'{exit_name}:exit-user:exit-pass',f'{exit_name}:other-user:other-pass']
             supplier=stack.enter_context(helpers['serve'](sources['supplier'](lines)))
-            front=stack.enter_context(helpers['serve'](helpers['proxy']('front-user','front-pass',{
-                exit_name:exit.server_address,'global.rrp.bestgo.work:8089':supplier.server_address})))
+            routes={exit_name:exit.server_address,'global.rrp.bestgo.work:8089':supplier.server_address}
+            if args.handoff:
+                routes['check.invalid:80']=origin.server_address
+            front=stack.enter_context(helpers['serve'](helpers['proxy']('front-user','front-pass',routes)))
             owner,agent=stack.enter_context(native_client(args,root/'native',front,helpers))
             clients=[agent];extra=[]
             if args.handoff or args.proxy_source:
@@ -95,7 +97,7 @@ def native_health(args, root, base):
             command=['node',str(Path(__file__).with_name('verify-proxy-team.mjs')),owner,base,*extra] if args.proxy_source else ['node',str(Path(__file__).with_name('verify-health.mjs')),owner,mode,base,*extra]
             subprocess.run(command,check=True,timeout=300 if args.handoff else 130)
             assert supplier.calls==(['text','text','text'] if args.proxy_source else ['text']),'Only explicitly requested extractions'
-            assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'}
+            assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'} | ({'check.invalid:80'} if args.handoff else set())
             assert 'check.invalid:80' in exit.targets,'Browser health uses the same pinned exit'
             for client in clients:
                 assert not client.call('proxies.list'),'Team credentials never write a local inventory'
@@ -135,6 +137,111 @@ def verify_proxy_receipts(api, owner, stranger, member, project):
     legacy={k:v for k,v in body.items() if k!='import_request_id'}
     assert api('POST','/v1/proxies',token,legacy)['id']!=api('POST','/v1/proxies',token,legacy)['id']
     print('PROXY_TEAM_RECEIPTS: PASS (8-way one-winner/replay, original ciphertext retained, payload conflict, malformed ID, tenant/member isolation, revoked rights, deleted guard and ordinary creates)')
+
+
+
+def verify_cookie_access(api, owner, stranger, member, home, base, args):
+    """Current rights + exact lease, optionally exercised by two real Agents."""
+    helper=runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
+    token=owner['token']
+    project=api('POST','/v1/projects',token,dict(name='Cookie authority fixture'))['id']
+    proxy=api('POST','/v1/proxies',token,dict(name='Cookie proxy metadata',kind='http',host='HOST',port=8080,
+        credentials_enc='01'*60,wrapped_dek='02'*60))['id']
+    profile=api('POST',f'/v1/projects/{project}/profiles',token,dict(name='Cookie team environment',
+        persona_id='win11-rtx4060-1920x1080',fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy))['id']
+    access=f'/v1/profiles/{profile}/data-access'
+    grant_path=f'/v1/projects/{project}/grants'
+    def permissions(names):
+        api('POST',grant_path,token,dict(user_id=member['user_id'],permissions=names,expires_at=None))
+    def lock(actor,force=False):
+        return api('POST',f'/v1/profiles/{profile}/lock',actor,dict(machine_id=str(uuid.uuid4()),machine_name='Cookie fixture',force=force))
+    def unlock(actor,lease):
+        api('POST',f'/v1/profiles/{profile}/unlock',actor,dict(lock_token=lease))
+    base_rights=['view','launch','export_cookies']
+    full_rights=[*base_rights,'manage_site_data']
+    payload=dict(action='cookies_export',lock_token='fixture-not-a-valid-lease')
+    api('POST',access,body=payload,expected=401)
+    api('POST',access,stranger['token'],payload,404)
+    api('POST',access,member['token'],payload,404)
+    permissions(base_rights)
+    held=lock(member['token'])
+    payload['lock_token']=held['lock_token']
+    assert api('POST',access,member['token'],payload)==dict(profile_id=profile,action='cookies_export')
+    api('POST',access,member['token'],{**payload,'action':'cookies_import'},403)
+    api('POST',access,token,payload,409) # a different actor cannot borrow the lease
+    api('POST',access,member['token'],{**payload,'lock_token':'wrong-lease'},409)
+    api('POST',access,member['token'],{**payload,'action':'arbitrary_debugger'},422)
+    api('POST',access,member['token'],{**payload,'cookies':'forbidden extra field'},422)
+    permissions(full_rights)
+    assert api('POST',access,member['token'],{**payload,'action':'cookies_import'})['profile_id']==profile
+    permissions(['view','launch'])
+    api('POST',access,member['token'],payload,403)
+    permissions(full_rights)
+    replacement=lock(token,True)
+    api('POST',access,member['token'],payload,409)
+    unlock(token,replacement['lock_token'])
+    print('COOKIE_TEAM_ACCESS: PASS (real owner/member/foreign/no-grant; fresh import right; revoke; actor/token/force-lock fence; strict DTO)',flush=True)
+    if not args.cookie_lifecycle:
+        return
+    realm=home/'cookie-agents';realm.mkdir()
+    active=[];agents=[]
+    with contextlib.ExitStack() as stack:
+        origin=stack.enter_context(helper['serve'](helper['origin']('203.0.113.42')))
+        exit_proxy=stack.enter_context(helper['serve'](helper['proxy']('exit-user','exit-secret',{'check.invalid:80':origin.server_address})))
+        exit_address='127.0.0.1:'+str(exit_proxy.server_address[1])
+        front=stack.enter_context(helper['serve'](helper['proxy']('fixture-user','fixture-secret',{exit_address:exit_proxy.server_address})))
+        api('PATCH',f'/v1/proxies/{proxy}',token,dict(name='Cookie proxy metadata',kind='http',host='127.0.0.1',port=exit_proxy.server_address[1]))
+        try:
+            for name in ['member','owner']:
+                local=realm/name;local.mkdir()
+                agent=helper['Agent'](args.agent.resolve(),args.core.resolve(),local)
+                agents.append(agent);agent.start()
+                agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],
+                    username='fixture-user',password='fixture-secret'))
+            member_agent,owner_agent=agents
+            inline=dict(id=profile,project_id=None,name='Cookie team environment',notes='',tags=[],status='',
+                persona_id='win11-rtx4060-1920x1080',fp_seed=int('0123456789abcdef',16),
+                proxy_id=proxy,proxy=dict(id=proxy,name='Cookie fixture exit',kind='http',host='127.0.0.1',port=exit_proxy.server_address[1],
+                    username='exit-user',password='exit-secret',last_country=None,last_ip=None,last_timezone=None,last_location=None,rotate_url=None,checker_url=None),
+                timezone='Etc/UTC',languages=['en'],overrides={},start_urls=[],allow_no_proxy=False,last_opened_at=None)
+            def launch(agent,actor):
+                held=lock(actor)
+                agent.call('profile.launch',dict(id=profile,profile=inline,server=dict(url=base,token=actor),
+                    lock_token=held['lock_token'],profile_key='01'*32,key_generation=held['spec'].get('key_generation'),cdp=True,headless=True))
+                active.append((agent,actor,held['lock_token']))
+            launch(member_agent,member['token'])
+            cookie=dict(name='ew_team',value='fixture-team-value',domain='check.invalid',path='/',
+                expires=int(time.time())+3600,httpOnly=True,secure=False,sameSite='Lax')
+            member_agent.call('profile.cookies.export',dict(id=profile),error=True,code='ck.accessChanged')
+            member_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=token)),error=True,code='ck.accessChanged')
+            assert member_agent.call('profile.cookies.import',dict(id=profile,cookies=[cookie],server=dict(url=base,token=member['token'])))['imported']==1
+            permissions(base_rights)
+            member_agent.call('profile.cookies.import',dict(id=profile,cookies=[{**cookie,'value':'must-not-apply'}],server=dict(url=base,token=member['token'])),
+                              error=True,code='ck.accessChanged')
+            rows=member_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=member['token'])))['cookies']
+            assert any(c['name']=='ew_team' and c['value']=='fixture-team-value' for c in rows)
+            permissions(['view','launch'])
+            member_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=member['token'])),error=True,code='ck.accessChanged')
+            assert profile in member_agent.call('status')['running'],'Revocation stops the data action, not the user browser'
+            permissions(full_rights)
+            member_agent.call('profile.stop',dict(id=profile));active.clear()
+            launch(owner_agent,token)
+            rows=owner_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=token)))['cookies']
+            assert any(c['name']=='ew_team' and c['value']=='fixture-team-value' for c in rows),'Normal team push/pull preserves the actual cookie'
+            owner_agent.call('profile.stop',dict(id=profile));active.clear()
+            launch(member_agent,member['token'])
+            replacement=lock(token,True)
+            member_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=member['token'])),error=True,code='ck.accessChanged')
+            # Old lock cannot upload, but normal close still retains local data.
+            member_agent.call('profile.stop',dict(id=profile),error=True)
+            active.clear();unlock(token,replacement['lock_token'])
+            assert all(not agent.call('profiles.list') for agent in agents),'Team records never enter local inventory'
+            print('COOKIE_TEAM_MANAGED: PASS (two actual Agents; fresh rights gate real writes/reads; revoke; normal encrypted handoff; force-lock loss; no local inventory)',flush=True)
+        finally:
+            for agent,actor,lease in active:
+                with contextlib.suppress(Exception):agent.call('profile.stop',dict(id=profile))
+                with contextlib.suppress(Exception):unlock(actor,lease)
+            for agent in agents:agent.stop()
 
 
 def run(args):
@@ -249,6 +356,7 @@ def run(args):
                 print('HEALTH_TEAM_ACCESS: PASS (fresh owner/member rights, cross-org/no-grant/unauthenticated deny, export permission revocation, deleted guard)')
                 print('TEAM_LEGACY_BOUNDARIES: PASS (project/profile lists, rename/delete, credential and proxy isolation paired with owner controls; real bundle/lock controls run with --desktop)')
                 verify_proxy_receipts(api,owner,stranger,member,project)
+                verify_cookie_access(api,owner,stranger,member,home,base,args)
                 if args.desktop:native_health(args,home,base)
         except Exception:
             if (home/'server.log').exists():
@@ -267,9 +375,11 @@ def run(args):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--server',type=Path,required=True)
+    p.add_argument('--cookie-lifecycle',action='store_true')
     p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path)
     modes=p.add_mutually_exclusive_group();modes.add_argument('--tasks',action='store_true');modes.add_argument('--handoff',action='store_true');modes.add_argument('--proxy-source',action='store_true')
     args=p.parse_args()
+    if args.cookie_lifecycle and not (args.agent and args.core):p.error('--cookie-lifecycle requires --agent and --core')
     if args.desktop and not (args.agent and args.core):p.error('--desktop requires --agent and --core')
     if (args.tasks or args.handoff or args.proxy_source) and not args.desktop:p.error('Native modes require --desktop')
     run(args)

@@ -120,6 +120,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         )
         .route("/v1/profiles/{profile_id}/metadata", axum::routing::patch(patch_profile_metadata))
         .route("/v1/profiles/{profile_id}/health-access", get(profile_health_access))
+        .route("/v1/profiles/{profile_id}/data-access", post(profile_data_access))
         .route(
             "/v1/projects/{project_id}/profiles",
             get(list_profiles).post(create_profile),
@@ -3090,6 +3091,33 @@ async fn profile_health_access(
     if perms == PermSet::NONE { return Err(ApiError::NotFound); }
     if !perms.has(Perm::View) { return Err(ApiError::Denied(Perm::View)); }
     Ok(Json(json!({"view":true,"diagnose":perms.has(Perm::Launch)&&perms.has(Perm::ExportCookies)})))
+}
+
+/// Revalidate current rights and the exact active launch lease, rather than
+/// relying on the permission set that existed when this browser was launched.
+async fn profile_data_access(
+    mut db: auth::Db,
+    Path(profile_id): Path<Uuid>,
+    Json(request): Json<fury_shared::api::ProfileDataAccessRequest>,
+) -> ApiResult<Json<fury_shared::api::ProfileDataAccessResponse>> {
+    use fury_shared::api::{ProfileDataAction, ProfileDataAccessResponse};
+    let caller = db.caller;
+    let perms = rbac_guard::permissions_for_profile(db.as_mut(), caller.user_id, profile_id).await?;
+    if perms == PermSet::NONE { return Err(ApiError::NotFound); }
+    for permission in [Perm::View, Perm::Launch, Perm::ExportCookies] {
+        if !perms.has(permission) { return Err(ApiError::Denied(permission)); }
+    }
+    if request.action == ProfileDataAction::CookiesImport && !perms.has(Perm::ManageSiteData) {
+        return Err(ApiError::Denied(Perm::ManageSiteData));
+    }
+    if request.lock_token.is_empty() || request.lock_token.len() > 256 {
+        return Err(ApiError::BadRequest("invalid lock identity".into()));
+    }
+    let held: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM profile_locks WHERE profile_id=$1 AND user_id=$2 AND token_hash=$3 AND expires_at>now())")
+        .bind(profile_id).bind(caller.user_id).bind(auth::hash_token(&request.lock_token))
+        .fetch_one(db.as_mut()).await?;
+    if !held { return Err(ApiError::Conflict("the active environment lease changed".into())); }
+    Ok(Json(ProfileDataAccessResponse { profile_id, action: request.action }))
 }
 
 /// Compare-and-set annotations without accepting identity fields or secrets.

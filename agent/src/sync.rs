@@ -77,7 +77,40 @@ pub struct Server {
     pub token: String,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum DataAccessError {
+    #[error("current profile authority changed")]
+    Changed,
+    #[error("profile authority was not confirmed")]
+    Unavailable,
+}
+
 impl Server {
+    /// Bounded and non-redirecting: an old/unavailable server grants nothing,
+    /// and credentials never follow a redirected authority check.
+    pub async fn require_data_access(
+        &self, profile_id: &str, lock_token: &str, action: fury_shared::api::ProfileDataAction,
+    ) -> Result<(), DataAccessError> {
+        use fury_shared::api::{ProfileDataAccessRequest, ProfileDataAccessResponse};
+        let id = uuid::Uuid::parse_str(profile_id).map_err(|_| DataAccessError::Changed)?;
+        let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none())
+            .build().map_err(|_| DataAccessError::Unavailable)?;
+        let mut response = client.post(format!("{}/v1/profiles/{id}/data-access", self.url.trim_end_matches('/')))
+            .bearer_auth(&self.token).json(&ProfileDataAccessRequest { action, lock_token: lock_token.into() })
+            .send().await.map_err(|_| DataAccessError::Unavailable)?;
+        if matches!(response.status().as_u16(), 401 | 403 | 404 | 409) { return Err(DataAccessError::Changed); }
+        if !response.status().is_success() { return Err(DataAccessError::Unavailable); }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| DataAccessError::Unavailable)? {
+            if body.len() + chunk.len() > 4096 { return Err(DataAccessError::Unavailable); }
+            body.extend_from_slice(&chunk);
+        }
+        let granted: ProfileDataAccessResponse = serde_json::from_slice(&body).map_err(|_| DataAccessError::Unavailable)?;
+        if granted.profile_id != id || granted.action != action { return Err(DataAccessError::Unavailable); }
+        Ok(())
+    }
+
     fn client() -> anyhow::Result<reqwest::Client> {
         Ok(reqwest::Client::builder()
             // Generous: a bundle is tens of megabytes and a loaded box is slow,
@@ -293,6 +326,60 @@ fn header(res: &reqwest::Response, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn data_authority_correlates_identity_and_never_follows_redirects() {
+        use fury_shared::api::ProfileDataAction;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let id = uuid::Uuid::now_v7();
+        for (status, body, expected) in [
+            (200, serde_json::json!({"profile_id":id,"action":"cookies_export"}).to_string(), "allowed"),
+            (200, serde_json::json!({"profile_id":uuid::Uuid::now_v7(),"action":"cookies_export"}).to_string(), "unavailable"),
+            (200, serde_json::json!({"profile_id":id,"action":"cookies_import"}).to_string(), "unavailable"),
+            (200, "<html>not an authority response</html>".into(), "unavailable"),
+            (200, "x".repeat(4097), "unavailable"),
+            (403, "fixture-denied".into(), "changed"),
+            (409, "fixture-lock-lost".into(), "changed"),
+            (503, "fixture-unavailable".into(), "unavailable"),
+            (302, String::new(), "unavailable"),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let task = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0u8;1024];
+                while !request.windows(4).any(|v|v==b"\r\n\r\n") {
+                    let n=stream.read(&mut buffer).await.unwrap();assert!(n>0);request.extend_from_slice(&buffer[..n]);
+                }
+                let text=String::from_utf8_lossy(&request);
+                assert!(text.starts_with(&format!("POST /v1/profiles/{id}/data-access HTTP/1.1\r\n")));
+                assert!(!text.lines().next().unwrap().contains("fixture-lock"), "Never put the lock secret in a URL");
+                let head_end=request.windows(4).position(|v|v==b"\r\n\r\n").unwrap()+4;
+                let length=text.lines().find_map(|line|line.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v|v.trim().parse::<usize>().ok())).unwrap();
+                while request.len()<head_end+length {
+                    let n=stream.read(&mut buffer).await.unwrap();assert!(n>0);request.extend_from_slice(&buffer[..n]);
+                }
+                let posted:serde_json::Value=serde_json::from_slice(&request[head_end..head_end+length]).unwrap();
+                assert_eq!(posted["action"],"cookies_export");
+                assert_eq!(posted["lock_token"],"fixture-lock");
+                let reply=format!("HTTP/1.1 {status} Fixture\r\nContent-Length: {}\r\nLocation: http://{address}/redirect-target\r\nConnection: close\r\n\r\n{body}",body.len());
+                stream.write_all(reply.as_bytes()).await.unwrap();
+                if status == 302 {
+                    drop(stream);
+                    assert!(tokio::time::timeout(Duration::from_millis(200),listener.accept()).await.is_err(), "Authority requests must not follow a redirect");
+                }
+            });
+            let server=Server{url:format!("http://{address}"),token:"fixture-session".into()};
+            let result=server.require_data_access(&id.to_string(),"fixture-lock",ProfileDataAction::CookiesExport).await;
+            match expected {
+                "allowed"=>assert!(result.is_ok()),
+                "changed"=>assert!(matches!(result,Err(DataAccessError::Changed))),
+                _=>assert!(matches!(result,Err(DataAccessError::Unavailable))),
+            }
+            task.await.unwrap();
+        }
+    }
 
     #[test]
     fn the_heartbeat_leaves_room_for_failures() {

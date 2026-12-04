@@ -1,17 +1,17 @@
 # Project state
 
 <!-- resume:start -->
-EWauthorized2026-12-04;26=EW01-03verified3/EW04partial1/pending22.
+EWauthorized2026-12-04;26=EW01-04verified4/pending22.
 EW01WinC158/Gecko159cookie-key/partition+storage/cache/historyPASS;focus/Linuxlimits§19.
 EW02prototype168states+2themes/3sizes/zoom/keyboard/dataflowsPASS,notproduction.
 EW03SQLite4/realPGmigration-rollback/oldclient/CAS/legacyroles/prefsPASS;
-server69PASS(realDB);latestAgent476PASS-2ignored/desktop59PASS/tsc-ruffPASS.
-EW04oneRAIIlease+detachedcookie-worker+truthfulcleanup/bounds/codedUX;
-actualnewAgent3b466fe4managedChromiumclosed/reopen/running/failure/cleanupPASS.
-Next=EW04teamrevalidation/jobcancel+fullmutationfence/Geckorealflow;
-thenEW05cookieCRUD;groupCRUD/UIEW15-18stillpending;notinstalled.
+server69PASS(realDB);latestAgent481PASS-2ignored/desktop59PASS/tsc-ruffPASS.
+EW04freshteamrights/lock+encryptedrequestreceipts+phase/cancel+allwritefencesPASS;
+Agent e4135cfe/Desktop f0160516:actualC158/Gecko159closed/running/cancel/poolPASS;
+2nativeclientsbidirectionalcookiehandoff/revoke/force-lock/localoriginPASS.
+Next=EW05exactcookieCRUD;EW06-10import/export/panel/history;EW15-18groupspending.
 Noinstall/OSproxychange/realcookie-historyread/userbrowserstart-stop/usermigration.
-Fury/main4c311c1previousdelivery;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
+Fury/main03feb2epreviousdelivery;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
 Failedscratch%TEMP%/fury-ew-capabilities-pm4_6lci44922829B:hostdenieddelete;ownerhost/operatorreleaseoriginalrequest;latestfixturecleanupPASS;donotretry.
 Original14=11verified/3partial;PM03/PM12/PM14externalacceptanceretained.
 PV7priorinstalledManager0e45daee/Agentbc5692be/setupdd41fbd6;rollbackretained.
@@ -22,9 +22,9 @@ ExternalPM03provider/CP4,PM12handset,PM14signer/restore/WSLg+host-rejected
 cleanupremainwithownersbelow;EWplanningdoesnotclosethem.
 <!-- resume:end -->
 ## Acceptance
-- EW26: verified EW01–03; EW04 partial managed Chromium lifecycle/concurrency/
-  cleanup; job/rights/remaining writes/Gecko flow open; EW05–26 pending.
-  [Plan/contracts](ENVIRONMENT_WORKSPACE.md), §§19–22 evidence; not installed UI.
+- EW26: verified EW01–04(4); EW05–26 pending(22). EW04 includes real two-core
+  lifecycle, cancellation, pool leases, current team rights and native handoff.
+  [Plan/contracts](ENVIRONMENT_WORKSPACE.md), §§19–22 evidence; not installed.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
 - PV5 verified/installed and delivered to the owned Fork: responsive import,

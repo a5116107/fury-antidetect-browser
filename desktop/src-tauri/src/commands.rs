@@ -4026,21 +4026,35 @@ fn naming(pattern: &str, fallback: Option<&str>) -> String {
 
 /// Cookies out of a profile, and cookies in.
 ///
-/// Both modes: the agent opens the profile through the ordinary launch path, so
-/// a team profile still pulls its bundle, takes its lock and pushes what
-/// changed.
-#[tauri::command]
-pub async fn export_cookies(id: String) -> R<serde_json::Value> {
-    Ok(crate::agent::call("profile.cookies.export", serde_json::json!({ "id": id })).await?)
+/// Local closed profiles use the ordinary temporary lifecycle. Team profiles
+/// are explicitly launched by the normal desktop command before the exchange.
+/// Supply the current session, never reuse the launching actor after sign-out.
+fn cookie_actor(state: &AppState, origin: Option<&str>) -> R<Option<serde_json::Value>> {
+    if local_for(state, origin) { return Ok(None); }
+    Ok(Some(serde_json::json!({"url":state.server_url()?,"token":state.session.token().ok_or_else(unauthenticated)?})))
 }
 
 #[tauri::command]
-pub async fn import_cookies(id: String, cookies: serde_json::Value) -> R<serde_json::Value> {
+pub async fn export_cookies(state: State<'_, AppState>, id: String, origin: Option<String>, request_id: Option<String>) -> R<serde_json::Value> {
+    let actor = cookie_actor(&state, origin.as_deref())?;
+    Ok(crate::agent::call("profile.cookies.export", serde_json::json!({ "id": id, "server":actor, "request_id":request_id })).await?)
+}
+
+#[tauri::command]
+pub async fn import_cookies(state: State<'_, AppState>, id: String, cookies: serde_json::Value, origin: Option<String>, request_id: Option<String>) -> R<serde_json::Value> {
+    let actor = cookie_actor(&state, origin.as_deref())?;
     Ok(crate::agent::call(
         "profile.cookies.import",
-        serde_json::json!({ "id": id, "cookies": cookies }),
+        serde_json::json!({ "id": id, "cookies": cookies, "server":actor, "request_id":request_id }),
     )
     .await?)
+}
+
+#[tauri::command]
+pub async fn cookie_operation(state: State<'_, AppState>, id: String, origin: Option<String>, request_id: String, cancel: bool) -> R<serde_json::Value> {
+    let actor = cookie_actor(&state, origin.as_deref())?;
+    let method = if cancel { "profile.cookies.cancel" } else { "profile.cookies.status" };
+    Ok(crate::agent::call(method, serde_json::json!({"id":id,"request_id":request_id,"server":actor})).await?)
 }
 
 /// Another anti-detect browser's profiles, read through its API with the

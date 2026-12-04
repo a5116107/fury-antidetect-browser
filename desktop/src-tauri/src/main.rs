@@ -280,6 +280,7 @@ fn main() {
             commands::parse_proxy_line,
             commands::sniff_proxy_kind,
             commands::export_cookies,
+            commands::cookie_operation,
             commands::extensions,
             commands::install_extension,
             commands::remove_extension,

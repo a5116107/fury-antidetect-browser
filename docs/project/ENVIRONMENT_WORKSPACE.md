@@ -499,16 +499,24 @@ Windows与Linux真实管理器、实际Chromium与Camoufox内核验证，Linux�
 
 交付层级：源码、隔离模式迁移与兼容验收；没有安装新版或迁移用户本机／外部团队库。下一依赖就绪任务是EW04统一数据操作生命周期；分组CRUD／排序／界面仍按EW15–EW18接入，原PM外部观察不变。
 
-## 22. EW04 首批生命周期修复与保留验收（2026-12-05）
+## 22. EW04 生命周期、权限、取消与真实交接验收（2026-12-05）
 
 原位扩展原来的Opening租约为ProfileOperation，只有一份registry；常规launch／stop持有至启动登记或正常关闭／推包完成，缓存trim、reseed、pack及原内核切换参与同一互斥。备份沿用原backup_lock和操作registry，Cookie交换不另造调度器或隐藏启动路径。
 
 原IPC内联Cookie交换被替换为[同一生命周期下的工作函数](../../agent/src/ipc/cookies.rs)：工作函数拥有一次操作租约，并复用普通launch／stop；等候客户端离开只丢弃waiter，不中断必要清理。运行中的环境不归该交换关闭；临时启动的环境在解析endpoint失败、Cookie交换失败等路径也正常关闭／推包。清理／回传失败显示“可能已执行，请核对”，不再仅写日志却返回成功；协议等待有30秒边界，超过时显示结果待核对，不盲目重放。
 
-desktop仅为Cookie命令覆盖普通launch＋交换＋stop的IPC上限，status等普通读取仍30秒；这不承诺总启动耗时，也不代替后续进度／取消界面。Busy通过结构化code呈现，HTTP映射409；Cookie缺数据通道、清理失败和结果未定均提供本地化原因。主表3语言与12套完整locale同时补齐，不用英文fallback掩盖缺失翻译。会话Cookie提示改为依内核／会话设置、重启核对，不再作“所有内核关闭后必丢失”的统一断言。
+desktop仅为Cookie命令覆盖普通launch＋交换＋stop的IPC上限，status等普通读取仍30秒。现有面板原位显示准备／启动／权限检查／交换／确认／收尾阶段；只有交换前开放取消，接受取消与不可逆派发共用同一原子边界，已派发写入等待真实结果。status／cancel同时匹配request_id与操作者摘要，不让陈旧请求或其他会话干预。主表3语言与12套完整locale补齐文案；取消不会显示虚假的全部撤销，会话Cookie仍按内核实际重启结果说明。
 
-验收层级：新增单测覆盖清理失败不报成功、取消waiter后工作函数仍持租约至结束、备份互斥／idle退出保护；既有并发启动用例扩展验证同时stop／reseed／trim／pack／Cookie读取均明确busy，失败／future丢弃后租约释放。Agent完整476PASS／2既有ignored；desktop59PASS；全部locale的tsc和验证器ruff通过。
+正常启停、Cookie、trim／reseed／pack、内核切换、解包／浏览器数据导入、上传、复制、移动、保存、回收站恢复／彻底删除及项目导入导出共用原租约／路由边界；批量租约去重且全取或全退，不等待另一个长启动才返回busy。轻量注释CAS仍保留。备份、idle与显式Agent退出均保护尚未登记running的工作；唯一reaper复核退出条件，不保留另一个延时强退入口。
 
-[真实managed Chromium验证](../../tools/verify-cookie-lifecycle.py)使用Cargo实际产物SHA前缀3b466fe4和隔离Agent／profile／本地认证代理：关闭环境import→关闭→export重新启动读回、运行环境成功／失败交换都保持运行、另一无数据通道环境报ck.debugRequired且两环境不误关、失败的临时交换正常释放。当前运行的临时目录、Agent、浏览器和代理服务已回收，原桌面偏好与所用程序摘要不变。证据dist-win/environment-cookie-{build-identity.json,lifecycle-runtime.log,agent-suite.log,desktop-suite.log,typecheck.log}；没有声称用户安装版已加载此代码。
+团队环境先通过正常桌面启动取锁／拉包，Cookie交换不另造静默团队启动。Agent在执行前及返回敏感结果前，使用当前桌面会话向Server的data-access窄接口复核View／Launch／ExportCookies；导入另需ManageSiteData，并核对同一操作者仍持有未过期的运行锁。服务器不可达／旧版本／跳转／过大或身份不匹配的响应均不授予操作。临时本地启动与团队环境分开，CSV／原厂导入入口显式传local，避免登录团队后本地导入走错授权上下文。
 
-EW04仍未完整完成：统一任务进度与显式取消、执行时团队最新权限复核、解包／导入／恢复／批量身份写入等剩余互斥、真实Firefox同等流程和受限团队交接仍需后续验收。当前切片不关闭EW04，不把worker对调用方消失的保护冒充完整取消功能。
+每环境最近20个请求回执通过既有加密local_value保存，只有请求ID、操作者摘要与complete／cancelled／needs_review／running状态；无Cookie值、请求正文或会话Token。重复已处理请求不重放；重启遇running显示结果需核对。协议错误也不回显上游可能带Cookie值的message／data；体检仅用类型化ContextChanged重试新标签只读就绪检查，不重放实际探测或写入。
+
+本次真实运行暴露并修复两种停止回归：Windows无调试启动返回时还没有主窗口，Gecko还会先显示MozillaDialogClass启动窗口。只发送一次WM_CLOSE会误走强杀；现在在原10秒边界内每秒向本会话窗口重试正常关闭。Headless Chromium通过Browser.close正常刷盘。若仍被强制结束，返回明确失败／保留本地待同步标记，绝不把未确认落盘的目录覆盖团队上一版本。最初失败及后续检查中发现的体检文本匹配回归均保留在命令记录，修复后再验收。
+
+验证结果：Agent完整`481 passed; 0 failed; 2 ignored`；desktop59及真实PG69的匹配证据复用；`npm --prefix desktop run build`和ruff(F/E9)通过。`verify-cookie-lifecycle.py --agent … --core … --gecko-root …`实际Chromium158和Camoufox159分别通过临时导入／关闭／重开读回、运行环境保持、缺通道报错、交换前取消／拒绝旧请求重放、Agent退出保护，以及真实两跳池独占／取消和临时操作归还／运行操作保持同一租约。`verify-profile-metadata-team.py … --cookie-lifecycle --handoff`通过实际Server／PG／两台隔离Agent和原生桌面双向Cookie交接、撤读写权、会话撤销、强抢锁、密钥轮换和团队登录下显式local导入读回。无mock invoke或DOM改值冒充交接。
+
+`verify-cookie-panel.mjs`验证真实React组件的权限／显式团队启动／阶段／取消／重试、2主题×2尺寸、可访问名称与键盘；page／console／network错误0，属于模拟transport的UI证据，不替代上述原生与双核证据。产物身份：Agent SHA256前缀e4135cfe、Desktop f0160516、Server932bb451；完整来源和摘要见dist-win/environment-data-access-identity.json，日志为environment-data-access-agent、environment-cookie-two-engines、environment-cookie-team-native、environment-cookie-panel。新夹具、浏览器、socket、服务／PG容器均已回收，原桌面偏好和所用内核摘要保持；没有安装新版、读取用户Cookie／历史、启停用户环境、改系统代理或迁移外部团队库。
+
+EW04源码与隔离／原生生命周期验收完成；EW总26项＝4已验证、22待实施。完整Cookie精确CRUD／字段保真／多格式预览／范围导出／新管理界面仍为EW05–EW08，历史／站点清理、分组排序、切换和跨平台交付各自保留原任务验收，不因本节生命周期通过而提前关单。

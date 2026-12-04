@@ -1,28 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type Profile } from "../api";
-import { useI18n } from "../i18n";
+import { useI18n, type Key } from "../i18n";
 import { parseCookieCell } from "../csv";
 
-/** Cookies in and out of one profile.
- *
- *  This is how a warmed account arrives from somewhere else, and how it leaves.
- *
- *  Two things are said on the screen rather than discovered afterwards. The
- *  profile is opened and closed to do the exchange — the browser holds the
- *  encryption key, so nothing else can read or write the jar, and a person who
- *  sees a window appear should know why. And a cookie with no expiry is a
- *  session cookie, which Chromium never writes to disk, so it does not survive
- *  the profile closing again: importing forty and finding eleven is a bad
- *  surprise, and the count is reported instead. */
+/** Reuse a running environment; disclose temporary local startup and explicit
+ *  team startup. Session persistence is verified, never invented by the UI. */
 export function Cookies({
   profile,
   onClose,
+  onStart,
 }: {
   profile: Profile;
   onClose: () => void;
+  onStart: () => Promise<void>;
 }) {
   const { t, say } = useI18n();
   const [text, setText] = useState("");
@@ -30,6 +23,21 @@ export function Cookies({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [request, setRequest] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ stage: string; can_cancel: boolean; cancel_requested: boolean } | null>(null);
+  useEffect(() => {
+    if (!request) return;
+    let alive = true, timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const result = await api.cookieOperation(profile.id, request, false, profile.origin);
+        if (alive && result.active && result.operation) setProgress(result.operation);
+      } catch (error) { if (alive) setError(say(error)); }
+      if (alive) timer = setTimeout(() => void poll(), 500);
+    };
+    void poll();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [request, profile.id, profile.origin, say]);
 
   // A bare array is the native shape, but DevTools and a few exporters wrap it
   // as `{"cookies":[…]}` — which is also exactly what our own export looks like
@@ -41,16 +49,37 @@ export function Cookies({
   const isString = text.trim() !== "" && !/^[[{]/.test(text.trim());
   const parsed = (): unknown[] | null => parseCookieCell(text, site, Math.floor(Date.now() / 1000));
   const ready = text.trim() !== "" && parsed() !== null;
+  const canRead = profile.origin === "local" || (["view", "launch", "export_cookies"] as const).every(permission => profile.permissions.includes(permission));
+  const canImport = canRead && (profile.origin === "local" || profile.permissions.includes("manage_site_data"));
+  const needsStart = profile.origin !== "local" && !profile.running;
 
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ height: "auto", maxHeight: "88vh" }} role="dialog" aria-modal="true">
+      <div className="modal" style={{ height: "auto", maxHeight: "88vh" }} role="dialog" aria-modal="true" aria-labelledby="ck-title">
         <div className="modalHead">
-          <h2>{t("ck.title", { name: profile.name })}</h2>
+          <h2 id="ck-title">{t("ck.title", { name: profile.name })}</h2>
         </div>
 
         <div className="form" style={{ paddingTop: "var(--s-5)", overflowY: "auto" }}>
           <p className="hint">{t("ck.opens")}</p>
+          {needsStart && <div>
+            <p className="hint">{t("ck.teamStart")}</p>
+            <button disabled={busy || !canRead} onClick={async () => {
+              setBusy(true); setError(null);
+              try { await onStart(); } catch (e) { setError(say(e)); } finally { setBusy(false); }
+            }}>{busy ? t("ck.working") : t("row.open")}</button>
+          </div>}
+          {!canImport && <p className="hint">{t("err.denied", { perm: t("perm.manage_site_data") })}</p>}
+          {request && <div role="status" aria-live="polite">
+            <p>{t((`ck.phase.${progress?.stage ?? "preparing"}`) as Key)}</p>
+            {progress?.cancel_requested && <p className="hint">{t("ck.cancelling")}</p>}
+            {progress?.can_cancel && <button disabled={progress.cancel_requested} onClick={async () => {
+              try {
+                const result = await api.cookieOperation(profile.id, request, true, profile.origin);
+                if (result.operation) setProgress(result.operation);
+              } catch (error) { setError(say(error)); }
+            }}>{t("ck.cancel")}</button>}
+          </div>}
 
           <div className="field">
             <label htmlFor="ck-text">{t("ck.json")}</label>
@@ -83,18 +112,20 @@ export function Cookies({
 
         <div className="modalFoot">
           <button
-            disabled={busy}
+            disabled={busy || needsStart || !canRead}
             onClick={async () => {
               setBusy(true);
               setError(null);
               setNote(null);
               try {
-                const { cookies } = await api.exportCookies(profile.id);
+                const requestId = crypto.randomUUID(); setRequest(requestId); setProgress(null);
+                const { cookies } = await api.exportCookies(profile.id, profile.origin, requestId);
                 setText(JSON.stringify(cookies, null, 2));
                 setNote(t("ck.exported", { n: cookies.length }));
               } catch (e) {
                 setError(say(e));
               } finally {
+                setRequest(null); setProgress(null);
                 setBusy(false);
               }
             }}
@@ -105,13 +136,14 @@ export function Cookies({
           <button onClick={onClose}>{t("ui.close")}</button>
           <button
             className="primary"
-            disabled={busy || !ready}
+            disabled={busy || needsStart || !ready || !canImport}
             onClick={async () => {
               setBusy(true);
               setError(null);
               setNote(null);
               try {
-                const r = await api.importCookies(profile.id, parsed() ?? []);
+                const requestId = crypto.randomUUID(); setRequest(requestId); setProgress(null);
+                const r = await api.importCookies(profile.id, parsed() ?? [], profile.origin, requestId);
                 setNote(
                   [
                     t("ck.imported", { n: r.imported }),
@@ -124,6 +156,7 @@ export function Cookies({
               } catch (e) {
                 setError(say(e));
               } finally {
+                setRequest(null); setProgress(null);
                 setBusy(false);
               }
             }}

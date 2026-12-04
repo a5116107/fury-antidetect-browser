@@ -2267,3 +2267,35 @@ Chromium流程通过：临时import／close／reopen持久Cookie、运行环境�
 当前EW26＝3 verified／1 partial（EW04）／22 pending。EW04的任务进度／显式
 取消、最新团队权限复核、其他身份写入互斥和真实Gecko／团队流程保留原验收。
 原PM14项状态不变；已有宿主拒绝清理根目录仍保留，不重试或改工具绕过。
+
+## 2026-12-05 — EW04 闭环：真实撤权、取消、双核停止与交接
+
+续接03feb2e后的同一工作区改动，没有重建仓库或并行实现。Cookie操作复用
+原ProfileOperation登记进度与取消；派发前取消和不可逆派发在同一mutex下
+裁决。当前会话在执行前／敏感结果返回前经Server核对权限及精确运行锁，
+导入另需ManageSiteData；已运行环境不由交换关闭。Server旧版本、失联、
+跳转、响应超限或身份不符都不授予访问。已有加密local_value保存最近20条
+无正文请求回执，重启中断／重复请求只核对，不自动重放。
+
+新增真实双核与原生团队验收一度暴露停止回归：无调试启动很早返回，Windows
+主窗口尚未出现；Gecko还先显示启动对话框。观测到Chromium最初无窗口、
+稍后出现Chrome_WidgetWin_1，Gecko由MozillaDialogClass换成MozillaWindowClass；
+等待后手动正常Stop通过，立即Stop旧逻辑强杀。原位修复为原边界内重试窗口
+关闭，并用真实立即Stop／重启后持久Cookie读回验证。Headless Chromium改走
+Browser.close正常刷盘；强杀后不上传可能丢尾写的数据，保留待同步标记。
+
+补齐解包／导入／恢复／保存／复制／移动／项目交换等操作的原路由和租约
+互斥，批量全取或全退；显式Agent退出也保护未登记running的操作，并复用
+唯一reaper消除延迟强退竞态。本地Cookie调用显式传local，防团队模式混淆。
+
+错误保密回归先证实Cdp原错误会回显测试Cookie秘密；脱敏后完整Agent回归
+发现health依赖错误文本做只读context-transition重试。改为类型化CdpError，
+不保留上游message/data且保留原就绪重试，不扩大实际探测／写入重放。
+最新完整Agent481PASS／2既有ignored，UI生产构建与F/E9检查通过；真实
+双核关闭／重开／取消／池两跳租约、两台隔离原生客户端双向交接／撤权／
+抢锁／密钥轮换和团队模式下local读写均通过。详见现有计划§22及最小证据。
+
+EW26现4 verified／22 pending，EW04完整关闭；下一依赖就绪验收EW05精确
+Cookie管理，EW06–08及其他原任务不合并／降格。当前只交付源码与隔离测试
+产物，不安装或动用户浏览器数据／系统代理／外部团队库。原14项的3个部分
+完成及宿主拒绝清理观察保持；只有其原owner释放条件满足才改变状态。

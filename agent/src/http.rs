@@ -871,9 +871,12 @@ fn problem_body(status: u16, code: &str, request_id: &str, instance: &str) -> se
 fn status_for_code(code: &str) -> u16 {
     match code {
         "api.resourceNotFound" => 404,
+        "ck.accessChanged" => 403,
+        "ck.accessUnavailable" => 503,
+        "ck.cleanupFailed" | "ck.outcomeUnknown" | "ck.alreadyHandled" => 409,
         "api.preconditionFailed" => 412,
         "api.deviceBusy" | "api.deviceRecoveryRequired" | "device.busy" | "device.changed" | "device.recoveryRequired" | "device.notRunning" => 409,
-        "api.versionConflict" | "ux.deleteProtected" | "ux.closeProfileBeforeBinding" | "ps.changed" | "profile.operationBusy" | "backup.alreadyRunning" => 409,
+        "api.versionConflict" | "ux.deleteProtected" | "ux.closeProfileBeforeBinding" | "ps.changed" | "profile.operationBusy" | "backup.alreadyRunning" | "ex.closeFirst" => 409,
         "api.preconditionRequired" => 428,
         "api.contentTypeInvalid" => 415,
         "api.queryInvalid" | "api.cursorInvalid" | "api.jsonInvalid" | "api.objectBodyRequired"
@@ -1841,6 +1844,20 @@ mod tests {
             assert_eq!(response_body(&denied)["code"], "insufficient_scope");
         }
         agent.close_for_tests().await;
+    }
+
+    #[test]
+    fn profile_data_errors_preserve_permission_conflict_and_availability_statuses() {
+        for (code, status) in [
+            ("ck.accessChanged", 403), ("ck.accessUnavailable", 503),
+            ("ck.cleanupFailed", 409), ("ck.outcomeUnknown", 409),
+            ("ck.alreadyHandled", 409), ("profile.operationBusy", 409),
+            ("backup.alreadyRunning", 409), ("ex.closeFirst", 409),
+        ] {
+            let error = anyhow::Error::from(crate::ipc::Coded { code, message: "COOKIE_SECRET".into() });
+            assert_eq!(operation_problem(&error), (status, code.into()));
+            assert!(!problem_body(status, code, "request", "/fixture").to_string().contains("COOKIE_SECRET"));
+        }
     }
 
     #[test]

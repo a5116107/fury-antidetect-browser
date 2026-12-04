@@ -347,8 +347,8 @@ async fn collect(
                 // A new target may still be committing its first navigation.
                 // Only its read-only readiness query is safe to retry; the
                 // actual probe and network requests below are never replayed.
-                Err(error) if ["Execution context was destroyed", "Cannot find context with specified id"]
-                    .iter().any(|message| error.to_string().contains(message)) => {}
+                Err(error) if matches!(error.downcast_ref::<crate::cookies::CdpError>(),
+                    Some(crate::cookies::CdpError::ContextChanged)) => {}
                 Err(error) => return Err(error),
             }
             ensure!(tokio::time::Instant::now() < ready, "hc.probeUnavailable");

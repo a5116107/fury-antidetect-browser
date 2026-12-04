@@ -50,6 +50,15 @@ pub struct Cdp {
     next_id: u64,
 }
 
+/// Preserve the one retryable read condition without retaining upstream text.
+#[derive(Debug, thiserror::Error)]
+pub enum CdpError {
+    #[error("core.browserOperationFailed")]
+    ContextChanged,
+    #[error("core.browserOperationFailed")]
+    Failed,
+}
+
 impl Cdp {
     pub async fn connect(ws_endpoint: &str) -> anyhow::Result<Self> {
         // Loopback only, and worth stating: the endpoint comes from
@@ -112,7 +121,14 @@ impl Cdp {
                 continue;
             }
             if let Some(error) = value.get("error") {
-                anyhow::bail!("{method} failed: {error}");
+                // Browser validation errors may quote Cookie values or page
+                // input. Match BiDi: never send that payload to UI or IPC logs.
+                let context_changed = method == "Runtime.evaluate"
+                    && error["code"].as_i64() == Some(-32000)
+                    && error["message"].as_str().is_some_and(|message|
+                        message.starts_with("Execution context was destroyed")
+                            || message.starts_with("Cannot find context with specified id"));
+                return Err(if context_changed { CdpError::ContextChanged } else { CdpError::Failed }.into());
             }
             return Ok(value.get("result").cloned().unwrap_or(serde_json::Value::Null));
         }
@@ -163,8 +179,8 @@ pub async fn import(ws_endpoint: &str, cookies: &[serde_json::Value]) -> anyhow:
 /// What an import did, in enough detail to explain a number that looks wrong.
 pub struct Imported {
     pub accepted: usize,
-    /// Of those, how many have no expiry and will not survive the profile
-    /// closing.
+    /// Of those, how many have no expiry. Restart persistence depends on the
+    /// engine's session-restoration behavior, not an invented expiry.
     pub session_only: usize,
     /// Entries that carried no name, or neither a domain nor a url.
     pub skipped: usize,
@@ -317,6 +333,29 @@ mod tests {
         assert_eq!(out.len(), 2, "{out:?}");
         assert_eq!(out[0]["name"], "good");
         assert_eq!(out[1]["name"], "by-url");
+    }
+
+    #[tokio::test]
+    async fn cdp_errors_do_not_echo_browser_messages_or_cookie_values() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}/devtools/browser/fixture", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let Message::Text(request) = socket.next().await.unwrap().unwrap() else {
+                panic!("expected a protocol request");
+            };
+            let request: serde_json::Value = serde_json::from_str(&request).unwrap();
+            socket.send(Message::Text(serde_json::json!({
+                "id": request["id"],
+                "error": {"code": -32602, "message": "COOKIE_SECRET invalid cookie", "data": "COOKIE_SECRET"}
+            }).to_string())).await.unwrap();
+        });
+        let mut client = Cdp::connect(&endpoint).await.unwrap();
+        let error = client.call("Storage.setCookies", serde_json::json!({"cookies":[]})).await.unwrap_err();
+        assert!(!format!("{error:#}").contains("COOKIE_SECRET"));
+        assert_eq!(error.to_string(), "core.browserOperationFailed");
+        server.await.unwrap();
     }
 
     #[tokio::test]

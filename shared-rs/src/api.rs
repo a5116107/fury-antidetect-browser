@@ -292,6 +292,28 @@ pub struct BundlePart {
 // Agent local API
 // ---------------------------------------------------------------------------
 
+/// Current-authority check, never carrying Cookie values or raw endpoints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileDataAction {
+    CookiesExport,
+    CookiesImport,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileDataAccessRequest {
+    pub action: ProfileDataAction,
+    pub lock_token: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileDataAccessResponse {
+    pub profile_id: Uuid,
+    pub action: ProfileDataAction,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StartProfileResponse {
     pub pid: u32,
