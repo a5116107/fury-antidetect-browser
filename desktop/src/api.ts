@@ -56,7 +56,7 @@ export type BackupOperation =
 export type Perm =
   | "view" | "launch" | "edit_profile" | "edit_fingerprint" | "edit_proxy"
   | "reveal_secrets" | "export_cookies" | "create_profile" | "delete_profile"
-  | "manage_access";
+  | "manage_access" | "read_site_activity" | "manage_site_data" | "manage_groups";
 
 export interface Project {
   /** Which world it lives in: this machine, or the server. */

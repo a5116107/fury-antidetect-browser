@@ -2131,3 +2131,57 @@ STATE，不再将 EW21 标为待确认。新增指纹重建的变化预览、新
 STATE为98行／6953字节；仅4个本轮Markdown且DECISIONS追加约束通过。
 首次暂存差异检查发现专题EOF多一个空行（exit2），已原位去掉该空行，
 重跑 git diff --cached --check 实际exit0；不是声称首次所有检查全通过。
+
+## 2026-12-04 — 用户授权实施 EW；资格验证、原型与权限基础
+
+用户明确“开始推进任务”，解除先前plan-only边界。在Fury main@f1a38aa的
+同一worktree实施，未修改PiBrowse，不调用个人Agent、不读取真实Cookie／历史、
+不调整系统代理、启停用户环境、安装程序或迁移实际数据库。仍区分原PM14项
+11 verified／3 partial与EW新增26项，实时状态在STATE，不建立第二执行台账。
+
+EW01通过tools/verify-environment-data.py在临时profile及loopback站点实测
+Chromium158.0.8127.89（exe6494e2de）和Camoufox159.0-beta.43（47527daa）：
+精确Cookie删除保留另一同名路径／主机，前者CHIPS topLevelSite隔离通过，
+后者BiDi userContext隔离通过而非CHIPS全矩阵。Chromium按origin清
+LocalStorage／IndexedDB／CacheStorage保留另一origin，HTTP缓存仍命中；
+Network.clearBrowserCache导致两站重新请求，因此它确为全环境操作。
+Gecko实际拒绝CDP存储命令，BiDi缓存bypass不是删除证明。两核关闭后从
+原生History／places读取到访问origin，窗口发现不等于OS焦点。活跃WAL、
+SW、完整第三方分区、精准HTTP缓存和Linux／真实焦点均留在原下游验收。
+
+保留失败与修正：Network命令发到browser级返回-32601，改为page session；
+Chromium Storage.clearDataForOrigin在browser级返回-32603，page session
+实际成功。首次完整运行结束清理失败，原因是sqlite3连接的with只结束事务而
+没有close，History句柄持续到进程退出。已改contextlib.closing；3项Python
+回归测试含保留连接对象／禁GC的close断言。最新双核实测正常释放自有进程、
+socket、HTTP服务及临时目录，资格结果和限制在dist-win/environment-capabilities.json。
+
+宿主拒绝了失败目录的原生清理请求，未换工具、移动或再试拒绝目标。
+保留路径C:/Users/Administrator/AppData/Local/Temp/fury-ew-capabilities-pm4_6lci，
+只读盘点236文件／44922829字节；owner为host/operator，解除条件是释放原
+删除请求。此残留与最新运行已正常回收分别报告，不以Git干净宣称磁盘无残留。
+
+EW02交付docs/project/prototypes/environment-workspace.html及其浏览器验证器。
+AIGC Radar UI检索无匹配，沿用现有产品原型／桌面tokens而非引入新框架。
+原型明确是独立示例数据、CSP禁止外部连接，包含7页面／4态／2主题／3尺寸
+168组合、150%／200%缩放、键盘／焦点、双主题对比度和6张截图。
+普通控件验证分组创建／改名／手动组与组内排序／刷新／隐藏选择移组／删组
+保留环境，Cookie遮罩／编辑／三格式识别／无效输入／范围导出／精准删除，
+网站／标签区分、清理计划更改失效和他站保留，快捷键切换、运行保护、
+独立指纹预览／确认／副本不带Cookie／替换恢复。页面／console错误0、外部
+请求0；不把演示导入器或模拟身份更新作为真实业务实现。首次原型检测发现
+已关闭dialog保留重复ID，原位清空关闭内容后通过。agent-browser旧CLI把file
+URL错当https，停止该自有session后改用既有Playwright库，未安装新浏览器。
+
+EW03首批落定权限位1024／2048／4096，旧bit不改，旧Manager／Member显式
+1023不自动获新权，无grant仍无权；Owner／Admin原隐式权限规则保留。
+本地权利字符串改由共享enum派生，删除桌面重复清单。旧API通配Token原先
+会命中未来cookies:read，新增测试先实际失败exit101，再固定为原15个scope。
+20项HTTP回归通过，devices及未来未知scope不自动获权，原有合法权限保持。
+新增scope及团队设置按钮在相应业务命令交付前不开放，不造空入口。
+
+相关验证实际结果：共享145测试通过；HTTP20通过；桌面权限相关4通过；
+Python验证器3通过；ruff通过；desktop tsc --noEmit exit0；server cargo check
+exit0。新权限位测试6项是共享145的子集，不重复相加。原型及真实双核证据
+不能替代DB升级／回滚、旧客户端写入和偏好迁移；EW03保持partial，EW04–26
+未完成，源码合同未声称已加载到用户安装版。

@@ -65,18 +65,22 @@ pub fn settings_from_environment() -> crate::store::LocalApiSettings {
         .unwrap_or_default()
 }
 
+// Freeze the authority of existing wildcard tokens. New capabilities require
+// explicit scopes rather than silently enlarging an old credential.
+const LEGACY_API_SCOPES: &[&str] = &[
+    "status:read", "personas:read", "profiles:read", "profiles:write",
+    "profiles:start", "profiles:stop", "proxies:read", "proxies:write",
+    "proxies:import", "proxies:check", "proxies:rotate",
+    "proxies:credentials:read", "tasks:read", "tasks:cancel", "health:read",
+];
+const DEVICE_API_SCOPES: &[&str] = &["devices:read", "devices:start", "devices:stop"];
+
 pub fn validate_api_scopes(scopes: &[String]) -> anyhow::Result<()> {
-    const ALLOWED: &[&str] = &[
-        "status:read", "personas:read", "profiles:read", "profiles:write",
-        "profiles:start", "profiles:stop", "proxies:read", "proxies:write",
-        "proxies:import", "proxies:check", "proxies:rotate",
-        "proxies:credentials:read",
-        "tasks:read", "tasks:cancel", "health:read", "devices:read", "devices:start", "devices:stop",
-    ];
-    anyhow::ensure!(!scopes.is_empty() && scopes.len() <= ALLOWED.len(), "api.scopesInvalid");
+    anyhow::ensure!(!scopes.is_empty() && scopes.len() <= LEGACY_API_SCOPES.len() + DEVICE_API_SCOPES.len(), "api.scopesInvalid");
     let mut seen = std::collections::HashSet::new();
     for scope in scopes {
-        anyhow::ensure!(ALLOWED.contains(&scope.as_str()) && seen.insert(scope), "api.scopeInvalid");
+        anyhow::ensure!((LEGACY_API_SCOPES.contains(&scope.as_str()) || DEVICE_API_SCOPES.contains(&scope.as_str()))
+            && seen.insert(scope), "api.scopeInvalid");
     }
     Ok(())
 }
@@ -939,7 +943,7 @@ fn valid_idempotency_key(value: &str) -> bool {
 fn scope_allowed(scopes: &[String], required_scope: &str) -> bool {
     scopes
         .iter()
-        .any(|scope| scope == required_scope || scope == "*" && !required_scope.starts_with("devices:"))
+        .any(|scope| scope == required_scope || scope == "*" && LEGACY_API_SCOPES.contains(&required_scope))
 }
 
 async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow::Result<()> {
@@ -1849,6 +1853,18 @@ mod tests {
         assert!(validate_api_scopes(&scopes).is_ok());
         assert!(validate_api_scopes(&["tasks:write".into()]).is_err());
         assert!(validate_api_scopes(&["proxies:read".into(), "proxies:read".into()]).is_err());
+    }
+
+    #[test]
+    fn legacy_wildcard_does_not_gain_workspace_data_authority() {
+        for scope in ["cookies:read", "cookies:export", "cookies:write", "sites:read",
+            "sites:clear", "profile-groups:write", "profiles:focus", "future:capability"] {
+            assert!(!scope_allowed(&["*".into()], scope), "Old wildcard gained {scope}");
+            assert!(scope_allowed(&[scope.into()], scope), "Explicit authority remains scoped");
+        }
+        for scope in ["profiles:read", "profiles:start", "proxies:credentials:read", "tasks:read", "health:read"] {
+            assert!(scope_allowed(&["*".into()], scope), "Preserve old authority {scope}");
+        }
     }
 
     #[test]

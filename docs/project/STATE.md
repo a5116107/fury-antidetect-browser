@@ -1,12 +1,15 @@
 # Project state
 
 <!-- resume:start -->
-EWplanonly2026-12-04:ENVIRONMENT_WORKSPACE.md;26implementationtasksnotstarted.
-10requirements/7acceptancegroups;59dependencyedgesDAG/16locallinksPASS.
-Noappcode/build/install/migration/realcookie-historyread/cleanup/start/stop.
-Next=EW01/EW02onlyafterexplicitimplementationinstruction;notautoresumedcode.
-UserconfirmedbothEW20focusandEW21reseed;separateactions,all26notstarted.
-Fury/main0dd8b96researchbaseline;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
+EWimplementationauthorized2026-12-04;26=EW01/EW02verified2/EW03partial1/pending23.
+EW01WinC158/Gecko159cookie-key/partition+storage/cache/historyPASS;focus/Linuxlimits§19.
+EW02prototype168states+2themes/3sizes/zoom/keyboard/dataflowsPASS,notproduction.
+EW03stablebits/oldgrant+frozenlegacytokens/localrights-sourcePASS;
+shared145PASS/http20PASS/desktop4PASS/Python3PASS/tsc/servercheckPASS.
+Next=EW03DBcontracts/migration/rollback+oldclient+viewcompat;thenEW04lifecycle.
+Noinstall/OSproxychange/realcookie-historyread/userbrowserstart-stop/migration.
+Fury/mainf1a38aaresearchbaseline;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
+Failedscratch%TEMP%/fury-ew-capabilities-pm4_6lci44922829B:hostdenieddelete;ownerhost/operatorreleaseoriginalrequest;latestfixturecleanupPASS;donotretry.
 Original14=11verified/3partial;PM03/PM12/PM14externalacceptanceretained.
 PV7localrepairverified/installed2026-12-03;Agent468PASS/2ignored;desktop57PASS;
 IPC/source/models/tsc/native900x560dark-light/real2-clientteamautoauthPASS.
@@ -19,10 +22,9 @@ ExternalPM03provider/CP4,PM12handset,PM14signer/restore/WSLg+host-rejected
 cleanupremainwithownersbelow;EWplanningdoesnotclosethem.
 <!-- resume:end -->
 ## Acceptance
-- EW new scope: [detailed plan and 26-task definitions](ENVIRONMENT_WORKSPACE.md)
-  documented; 10 requirements/7 acceptance groups, unique IDs/acyclic deps/
-  local links checked. Plan only, all implementation pending; user confirmed
-  both quick switching and separately confirmed fingerprint regeneration.
+- EW original26: verified EW01 capability research/EW02 interactive prototype;
+  EW03 partial stable rights/token boundary, DB/view migration acceptance open;
+  EW04–EW26 pending. [Plan/contracts](ENVIRONMENT_WORKSPACE.md), §19 evidence.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
 - PV5 verified/installed and delivered to the owned Fork: responsive import,

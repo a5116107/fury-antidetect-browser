@@ -1586,14 +1586,19 @@ pub struct UiProfile {
 /// Everything a local profile allows. There are no roles without a server —
 /// whoever can open the agent socket owns the machine and the data.
 fn all_permissions() -> Vec<String> {
-    [
-        "view", "launch", "edit_profile", "edit_fingerprint", "edit_proxy",
-        "reveal_secrets", "export_cookies", "create_profile", "delete_profile",
-        "manage_access",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect()
+    // The shared enum owns both stable bits and their serialized names.
+    // Avoid a second list silently omitting newly introduced local rights.
+    fury_shared::rbac::PermSet::all()
+        .to_vec()
+        .into_iter()
+        .map(|permission| {
+            serde_json::to_value(permission)
+                .expect("permission enum serializes")
+                .as_str()
+                .expect("permission enum is a string")
+                .to_owned()
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -3268,6 +3273,17 @@ fn proxy_id_of(profile: &serde_json::Value) -> Option<&str> {
 mod save_profile_tests {
     use super::proxy_id_of;
     use serde_json::json;
+
+    #[test]
+    fn local_permissions_follow_the_shared_serialized_contract() {
+        let permissions = super::all_permissions();
+        assert_eq!(permissions.len(), fury_shared::rbac::Perm::ALL.len());
+        for name in ["view", "export_cookies", "manage_access", "read_site_activity", "manage_site_data", "manage_groups"] {
+            assert!(permissions.iter().any(|value| value == name), "Missing local right {name}");
+        }
+        let unique: std::collections::BTreeSet<_> = permissions.iter().collect();
+        assert_eq!(unique.len(), permissions.len());
+    }
 
     #[test]
     fn the_dialog_shape_names_a_proxy() {

@@ -4,8 +4,9 @@
 //! Permission model.
 //!
 //! Permissions are a bitmask stored in `project_grants.permissions` and
-//! `profile_grants.permissions`. The bit values are duplicated in
-//! `server/migrations/0001_init.sql` — keep both in sync.
+//! `profile_grants.permissions`. The original ten bits are documented in
+//! `server/migrations/0001_init.sql`; later capabilities append stable bits.
+//! An existing numeric grant is never expanded when this enum grows.
 //!
 //! The organisation role sets a *ceiling*. The grant sets the actual set.
 //! Effective permissions = role ceiling ∩ grant.
@@ -44,10 +45,18 @@ pub enum Perm {
     DeleteProfile = 256,
     /// Grant access to others, and force-unlock a stuck profile.
     ManageAccess = 512,
+    /// Read retained site activity and cookie metadata, not cookie values.
+    ReadSiteActivity = 1024,
+    /// Import, edit or delete cookies and explicitly scoped site data.
+    /// Does not permit exporting cookie values or obtaining raw CDP access.
+    ManageSiteData = 2048,
+    /// Manage project-local business groups and their shared manual order.
+    /// Does not grant access to profiles or permission to move them.
+    ManageGroups = 4096,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 10] = [
+    pub const ALL: [Perm; 13] = [
         Perm::View,
         Perm::Launch,
         Perm::EditProfile,
@@ -58,6 +67,9 @@ impl Perm {
         Perm::CreateProfile,
         Perm::DeleteProfile,
         Perm::ManageAccess,
+        Perm::ReadSiteActivity,
+        Perm::ManageSiteData,
+        Perm::ManageGroups,
     ];
 }
 
@@ -184,6 +196,42 @@ impl LaunchRestrictions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspace_rights_do_not_expand_existing_explicit_grants() {
+        let old_all = PermSet(1023);
+        for role in [OrgRole::Manager, OrgRole::Member] {
+            let actual = effective(role, Some(old_all));
+            for permission in [Perm::ReadSiteActivity, Perm::ManageSiteData, Perm::ManageGroups] {
+                assert!(!actual.has(permission), "A legacy grant gained {permission:?}");
+            }
+        }
+        assert_eq!(Perm::ManageAccess as i64, 512);
+        assert_eq!(Perm::ReadSiteActivity as i64, 1024);
+        assert_eq!(Perm::ManageSiteData as i64, 2048);
+        assert_eq!(Perm::ManageGroups as i64, 4096);
+        assert_eq!(serde_json::to_value(old_all).unwrap(), serde_json::json!(1023));
+        for permission in Perm::ALL {
+            let encoded = serde_json::to_value(permission).unwrap();
+            assert_eq!(serde_json::from_value::<Perm>(encoded).unwrap(), permission);
+        }
+    }
+
+    #[test]
+    fn narrow_workspace_rights_never_open_cookie_values_or_debugger() {
+        let permissions = PermSet::from_iter([
+            Perm::View,
+            Perm::ReadSiteActivity,
+            Perm::ManageSiteData,
+            Perm::ManageGroups,
+        ]);
+        assert!(!permissions.has(Perm::ExportCookies));
+        assert!(!permissions.has(Perm::ManageAccess));
+        assert!(!permissions.has(Perm::EditProfile));
+        assert!(LaunchRestrictions::for_perms(permissions).deny_cdp);
+        assert_eq!(effective(OrgRole::Member, Some(permissions)), permissions);
+        assert_eq!(effective(OrgRole::Member, None), PermSet::NONE);
+    }
 
     #[test]
     fn operator_cannot_take_data_home() {
