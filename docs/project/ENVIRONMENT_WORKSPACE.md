@@ -568,3 +568,19 @@ Firefox精确管理仍未通过：当前BiDi响应没有逐条sourceOrigin，故
 本轮发现构建身份陷阱：Tauri构建会将binaries中的侧车复制到target/debug/fury-agent.exe；旧侧车bc5692be覆盖了刚编好的调试Agent，Cookie的拒权回归正确检出不匹配。正常beforeBuildCommand本就先运行desktop/scripts/sidecar.mjs。本轮恢复使用该正式侧车流程，并把原生验收Agent绑定到不被桌面构建覆盖的target/release产物与SHA-256；不改安装版、不关闭用户环境。失败证据与实际产物身份保留在dist-win，测试进程和自有PG／profile夹具在退出时回收。
 
 原生权限复选框是受控表单，等待服务端保存后回显；验证器原先用Playwright check()立即断言状态造成误报。已改为普通Space／点击输入，然后分别等待服务器与界面读回，未注入DOM状态或绕过控件。构建身份environment-groups-service-identity.json绑定正式Agent SHA前缀5bdbaf970a6e与桌面5a732201962e；测试前后摘要一致。Cookie旧管理界面已原位替换，新组服务无第二套表／调度器；本轮已失去HTML引用的自有index-RB_6blzG.js实际删除2851865B，当前前端、复用缓存、最小失败证据和回滚包保留，历史拒删项未重试。EW15领域服务验收完成；分组产品界面仍EW17／EW18，不代表已安装。
+
+## 26. EW16 共享邻居重排与权限隔离首批实现（2026-12-05）
+
+沿EW15同一请求／事务增加reorder_group与reorder_profiles，不接受客户端直接写rank；请求给出移动ID、组ID及移除移动块后的前后邻居与expected_revision。服务端针对完整当前序列校验邻居必须相邻，隐藏／过滤行导致的缺口不猜位置。常规重排只改移动块稀疏整数rank；无空整数时有限窗口重排，只有空间不足才扩大窗口；最多50k源记录／1000移动项，rank限制在JavaScript精确整数范围。没有顺序变化时为真实no-op；其他分组、成员归属、浏览器指纹与运行状态不被改写。
+
+共享算法在fury_shared::profile_groups中供SQLite／PostgreSQL两处实际调用，不维护第二套前端数值分配器；本地仍先取得scope写预留，团队仍锁定scope，事务中重排，原有scope revision随实际更新递增。过期expected_revision或不再相邻的完整序列返回冲突；团队409增加current_revision，不用一个旧全量ID数组覆盖其他成员的变化。
+
+新增0026将“共享顺序需View＋ManageGroups”与“改变所属组还需该环境EditProfile”分开：RLS只开放管理组者的rank更新，BEFORE触发器保护group_id变化；既有复合外键、profile_group_validate、组删除SET NULL和旧客户端跨项目移动合同保留。真实非超级用户SQL验证仅有管理组权限可改rank，但直接SQL修改所属组仍拒绝；普通API重复验证该边界。迁移在事务回滚后恢复策略和原函数不存在状态，再应用通过，FORCE RLS保留。
+
+已验：共享算法3PASS，覆盖10k序列只写一个移动项、不相邻／已选邻居／跨范围／重复ID、密集及重复rank的100次重排；SQLite领域8PASS，含真实双连接重排一次胜出、持久读回、错误缺口零写入、所属组和指纹不变。真实非超级用户PG/API的组／环境重排、无EditProfile时只改顺序、独立读回及409最新版本通过；原Server69PASS与旧客户端／窄创建者／跨项目／组删除回归通过。类型检查与原生重排验证使用同一正式侧车流程继续，不使用会被Tauri覆盖的裸debug Agent槽作为身份依据。
+
+EW16仍部分完成：本节是领域服务与权限证据，完整前端“业务键→持久rank→来源／ID”的稳定排序链、同名／自然数字／空值与刷新不抖动的实际列表验收未结束；EW17拖拽／键盘控件和EW18偏好也未完成，不以API重排通过冒充这些产品界面已可用。源码交付不等于已安装；下一项继续原排序链而非新建第二个环境列表。
+
+最终原生验收退出0，产物身份environment-group-order-identity.json：Agent631aa04f8430／桌面310f15518b31／Server e41a9bc1d4d1。正常Tauri传输完成本地环境邻居重排、团队组邻居重排和独立API读回；Cookie管理、两客户端锁／加密交接与普通权限控件继续PASS；临时PG和profile夹具已退出回收。一次在实际Server尚被夹具持有时重建遇到Windows文件占用，未终止用户服务；待该自有夹具正常退出后构建和完整原生回归通过。
+
+测试回收补修已验：Fixture在成功和panic时先关闭同一SQLite pool，再释放TempDir；仅多worker不够的原失败已保留。`cargo test --locked -p fury-agent profile_groups`修复后9PASS；同命令再运行9PASS，目录集合前后比较新增根0。此差异只在cfg(test)，生产产物身份未改变。此前11个已确认归属的单测目录共5050240B，原生递归删除请求被host policy拒绝，未换工具／路径重试；精确ID和owner/release在DECISIONS.md，保留不计回收。

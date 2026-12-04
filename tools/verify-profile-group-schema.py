@@ -106,6 +106,12 @@ def run(server_tests=False):
         assert sql(policy_query) == policies, "Policy migration rollback restores the original boundary"
         assert sql("SELECT to_regprocedure('profile_group_member_can(uuid,uuid,uuid)') IS NULL;") == "t"
         sql(permissions)
+        rank_permissions = (ROOT / "server/migrations/0026_group_rank_permissions.sql").read_text(encoding="utf-8")
+        policies = sql(policy_query)
+        sql("BEGIN;\n" + rank_permissions + "\nROLLBACK;", atomic=False)
+        assert sql(policy_query) == policies
+        assert sql("SELECT to_regprocedure('profile_group_members_edit_guard()') IS NULL;") == "t"
+        sql(rank_permissions)
         assert sql("SELECT bool_and(relrowsecurity AND relforcerowsecurity) FROM pg_class WHERE relname IN ('profile_groups','profile_group_scopes','profile_group_members');") == "t"
         print("EW15_PG_POLICY_MIGRATION: PASS (non-superuser owner; original policies restored on rollback; forced RLS preserved)", flush=True)
 
@@ -143,6 +149,19 @@ def run(server_tests=False):
         sql(f"INSERT INTO profile_groups(id,project_id,org_id,name,name_key,rank) VALUES ('{GM}','{PA}','{A}','Allowed','allowed',2048);", UM)
         sql(f"UPDATE profile_group_members SET group_id='{GM}' WHERE profile_id='{FA}';", UM)
         assert sql(f"SELECT group_id FROM profile_group_members WHERE profile_id='{FA}';", UM) == GM
+        sql(f"UPDATE project_grants SET permissions=4097 WHERE user_id='{UM}';", UA)
+        assert sql(f"UPDATE profile_group_members SET rank=12345 WHERE profile_id='{FA}' RETURNING rank;", UM)=="12345", "Shared rank needs ManageGroups, not browser EditProfile"
+        sql(f"""
+          DO $$ BEGIN
+            BEGIN
+              UPDATE profile_group_members SET group_id='{GA}' WHERE profile_id='{FA}';
+              RAISE EXCEPTION 'Rank permission became membership editing';
+            EXCEPTION WHEN insufficient_privilege THEN NULL;
+            END;
+          END $$;
+        """, UM)
+        assert sql(f"SELECT group_id FROM profile_group_members WHERE profile_id='{FA}';", UM)==GM
+        sql(f"UPDATE project_grants SET permissions=4101 WHERE user_id='{UM}';", UA)
         sql(f"UPDATE project_grants SET expires_at=now()-interval '1 second' WHERE user_id='{UM}';", UA)
         assert sql("SELECT count(*) FROM profile_groups;", UM) == "0", "Expired membership loses read access"
         print("EW03_PG_RBAC: PASS (tenant/project isolation; old grant denied; explicit grant allowed; expiry; cross-scope writes rejected)", flush=True)

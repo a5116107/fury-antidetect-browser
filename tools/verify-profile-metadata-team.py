@@ -302,7 +302,22 @@ def verify_groups(api,owner,stranger,member):
     assert assigned['groups'][0]['profile_count']==2 and all(m['group_id']==group for m in assigned['members'])
     renamed=change(dict(action='rename',id=group,name='Daily'),actor)
     assert renamed['members']==assigned['members'],'Rename preserves ranks'
-    revision=renamed['revision']
+    grant(['view','manage_groups'])
+    identities=api('GET',f'/v1/projects/{project}/profiles',token)
+    ordered=change(dict(action='reorder_profiles',profile_ids=[two],group_id=group,previous_id=None,next_id=one),actor)
+    assert [m['profile_id'] for m in ordered['members']]==[two,one]
+    assert identities==api('GET',f'/v1/projects/{project}/profiles',token),'Reordering never edits browser identity'
+    latest=api('GET',path,token)
+    stale=change(dict(action='reorder_profiles',profile_ids=[one],group_id=group,previous_id=None,next_id=two),actor,409,renamed['revision'])
+    assert stale['current_revision']==latest['revision']
+    change(dict(action='reorder_profiles',profile_ids=[one],group_id=group,previous_id=two,next_id=two),actor,400)
+    extra=change(dict(action='create',name='Order anchor'),actor)
+    anchor=next(g['id'] for g in extra['groups'] if g['name']=='Order anchor')
+    ordered=change(dict(action='reorder_group',id=anchor,previous_id=None,next_id=group),actor)
+    assert ordered['groups'][0]['id']==anchor
+    assert api('GET',path,actor)==ordered,'Independent caller reads the shared rank sequence'
+    change(dict(action='assign',profile_ids=[one],group_id=anchor),actor,403)
+    revision=ordered['revision']
     def competing_edit(name):
         return change(dict(action='create',name=name),expected=(200,409),revision=revision)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
@@ -338,6 +353,7 @@ def verify_groups(api,owner,stranger,member):
     assert len(api('GET',f'/v1/projects/{project}/profiles',token))==1,'Groups preserve existing profiles'
     api('POST',path,token,dict(expected_revision=snapshot['revision'],change=dict(action='create',name='Invalid',permissions=['all'])),422)
     print('GROUPS_TEAM_SERVICE: PASS (real PG/API; scoped CRUD; exact counts; two-client CAS; project/direct edit rights; atomic denied batches; revoke; move/trash; profiles retained)',flush=True)
+    print('GROUP_ORDER_TEAM: PASS (actual non-superuser RLS/API; group and profile neighbour ordering; rank-only right never changes membership/identity; current revision on conflict; independent readback)',flush=True)
 
 
 def run(args):

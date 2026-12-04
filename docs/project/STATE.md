@@ -1,27 +1,27 @@
 # Project state
 
 <!-- resume:start -->
-EWauthorized2026-12-04;26=verifiedEW01-04+EW15(5)/EW05partial1/pending20.
+EWauthorized2026-12-04;26=verifiedEW01-04+EW15(5)/EW05+EW16partial2/pending19.
 EW15CRUD/member/scopes/CAS/nativepermissions+syncPASS;§25.
 PG0025direct-profileEditProfileRLSfix/rollback/legacy/server69PASS;
 Agent496PASS-2existingignored/Desktop59/Shared146PASS;tsc/Vite/ruffPASS.
-StandardsidecarAgent5bdbaf970a6e/Desktop5a732201962e/native2clientPASS;
+LatestAgent631aa04f8430/Desktop310f15518b31/Servere41a9bc1d4d1nativePASS;
 usecanonicalreleaseAgent:Tauricopiedoldsidecaroverdebugslot;notauthbug.
 EW05ChromiumexactCRUD/HMAC-CAS/CHIPS/compensation/nativePASS;§24.
-Geckoallpartitionprovenanceopen;extensioncontextabsent/navigationunsupported;
-unknownpartitionreadonly;EW05partialnotwaived.
-Next=EW16neighbor-rankCAS/stablesort,thenEW17-18productgroups/preferences;
-EW06-10cookieformats/files/historypending;EW05partitionresearchindependent.
+Geckoprovenanceopen;extensionnavigationunsupported;readonly;EW05partial.
+EW16rankservice/RLS/CAS/nativePASS;frontendchainopen;fixture9PASS/repeat0newroots.
+Next=EW16stablefrontendtie-chain,thenEW17-18productgroups/preferences;
 Fury/main;EW05commit0161fe9;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
 Noinstall/OSproxychange/userbrowserstart-stop/usermigration.
-LatestPG/profile/probefixturesreclaimed;oldownedJS2851865Breclaimed.
+PG/profile/probefixturesreclaimed;oldJS2851865Breclaimed;11unitroots5050240B
+hostdelete-rejected,notretried;exactIDsDECISIONS;ownerhost/operator.
 Failedscratch%TEMP%/fury-ew-capabilities-pm4_6lci44922829B:hostdenieddelete;
 ownerhost/operatorreleaseoriginalrequest;donotretry. Original14=11verified/3partial;PM03/PM12/PM14externalacceptanceretained.
 ExternalPM03provider/CP4,PM12handset,PM14signer/restore/WSLg+host-rejected
 cleanupremainwithownersbelow;EWdeliverydoesnotclosethem.
 <!-- resume:end -->
 ## Acceptance
-- EW26: verified EW01–04/EW15(5); EW05 partial(1), remaining20 pending. EW04 real
+- EW26: verified EW01–04/EW15(5); EW05/EW16 partial(2), remaining19 pending. EW04 real
   lifecycle/rights/cancel/handoff; EW05 Chromium CRUD/native/team verified,
   Firefox full-partition CRUD open.
   [Plan/contracts](ENVIRONMENT_WORKSPACE.md), §§19–25 evidence; not installed.

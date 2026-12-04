@@ -11,7 +11,32 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
 fn input(code: &'static str) -> ApiError {
     ApiError::BadRequest(code.into())
 }
+fn rank_error(code: &'static str, revision: i64) -> ApiError {
+    if code == "groups.changed" {
+        ApiError::RevisionConflict {
+            code,
+            current_revision: revision,
+        }
+    } else {
+        input(code)
+    }
+}
 fn db_error(error: sqlx::Error) -> ApiError {
+    if let Some(db) = error.as_database_error() {
+        if db.code().as_deref() == Some("42501") {
+            return ApiError::Denied(if db.message() == "groups.permissionDenied" {
+                Perm::EditProfile
+            } else {
+                Perm::ManageGroups
+            });
+        }
+    }
+    if error.as_database_error().is_some_and(|e| {
+        e.code()
+            .is_some_and(|code| matches!(code.as_ref(), "40P01" | "40001"))
+    }) {
+        return ApiError::Conflict("groups.changed".into());
+    }
     if error
         .as_database_error()
         .is_some_and(|e| e.is_unique_violation())
@@ -74,7 +99,10 @@ async fn edit(
     .await?;
     let (revision, org) = current.ok_or(ApiError::NotFound)?;
     if revision != edit.expected_revision {
-        return Err(ApiError::Conflict("groups.changed".into()));
+        return Err(ApiError::RevisionConflict {
+            code: "groups.changed",
+            current_revision: revision,
+        });
     }
     let action = match &edit.change {
         Change::Create { name } => {
@@ -159,11 +187,78 @@ async fn edit(
                 }
                 rank = groups::next_rank(rank).map_err(input)?;
                 if sqlx::query("UPDATE profile_group_members SET group_id=$1,rank=$2 WHERE profile_id=$3 AND project_id=$4")
-                    .bind(group).bind(rank).bind(id).bind(project).execute(&mut *tx).await?.rows_affected()!=1 {
+                    .bind(group).bind(rank).bind(id).bind(project).execute(&mut *tx).await.map_err(db_error)?.rows_affected()!=1 {
                     return Err(ApiError::Denied(Perm::EditProfile));
                 }
             }
             "groups.assign"
+        }
+        Change::ReorderGroup {
+            id,
+            previous_id,
+            next_id,
+        } => {
+            let current = snapshot(&mut tx, project).await?;
+            let items = current
+                .groups
+                .into_iter()
+                .map(|g| groups::Ranked {
+                    id: g.id,
+                    rank: g.rank,
+                })
+                .collect();
+            let plan = groups::rank_plan(
+                items,
+                std::slice::from_ref(id),
+                previous_id.as_deref(),
+                next_id.as_deref(),
+            )
+            .map_err(|code| rank_error(code, revision))?;
+            for row in plan {
+                let id = Uuid::parse_str(&row.id).map_err(|_| ApiError::NotFound)?;
+                if sqlx::query("UPDATE profile_groups SET rank=$1,revision=revision+1 WHERE id=$2 AND project_id=$3")
+                    .bind(row.rank).bind(id).bind(project).execute(&mut *tx).await.map_err(db_error)?.rows_affected()!=1 {
+                    return Err(ApiError::Conflict("groups.changed".into()));
+                }
+            }
+            "groups.reorder"
+        }
+        Change::ReorderProfiles {
+            profile_ids,
+            group_id,
+            previous_id,
+            next_id,
+        } => {
+            let current = snapshot(&mut tx, project).await?;
+            let items = current
+                .members
+                .into_iter()
+                .filter(|m| m.group_id == *group_id)
+                .map(|m| groups::Ranked {
+                    id: m.profile_id,
+                    rank: m.rank,
+                })
+                .collect();
+            let plan = groups::rank_plan(
+                items,
+                profile_ids,
+                previous_id.as_deref(),
+                next_id.as_deref(),
+            )
+            .map_err(|code| rank_error(code, revision))?;
+            let group = group_id
+                .as_deref()
+                .map(Uuid::parse_str)
+                .transpose()
+                .map_err(|_| ApiError::NotFound)?;
+            for row in plan {
+                let id = Uuid::parse_str(&row.id).map_err(|_| ApiError::NotFound)?;
+                if sqlx::query("UPDATE profile_group_members SET rank=$1 WHERE profile_id=$2 AND project_id=$3 AND group_id IS NOT DISTINCT FROM $4")
+                    .bind(row.rank).bind(id).bind(project).bind(group).execute(&mut *tx).await.map_err(db_error)?.rows_affected()!=1 {
+                    return Err(ApiError::Conflict("groups.changed".into()));
+                }
+            }
+            "groups.reorder_profiles"
         }
     };
     // Revocation/project removal observed while queued must roll back the

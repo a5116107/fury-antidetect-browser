@@ -130,7 +130,9 @@ export interface ProfileGroupSnapshot {
 export type ProfileGroupEdit = {
   expected_revision: number;
   change: { action: "create"; name: string } | { action: "rename"; id: string; name: string }
-    | { action: "delete"; id: string } | { action: "assign"; profile_ids: string[]; group_id: string | null };
+    | { action: "delete"; id: string } | { action: "assign"; profile_ids: string[]; group_id: string | null }
+    | { action: "reorder_group"; id: string; previous_id: string | null; next_id: string | null }
+    | { action: "reorder_profiles"; profile_ids: string[]; group_id: string | null; previous_id: string | null; next_id: string | null };
 };
 
 export interface Profile {

@@ -2344,3 +2344,25 @@ Camoufox159的BiDi既有聚合响应缺少每条sourceOrigin；自有临时扩�
 Tauri构建会把binaries侧车复制到target/debug，旧bc5692be因此覆盖新调试Agent；Cookie拒权回归正确检出，不能归因为供应商或权限服务故障。恢复原beforeBuildCommand的desktop/scripts/sidecar.mjs，并绑定target/release Agent5bdbaf970a6e与桌面5a732201962e重测，源码／产物摘要、原生业务流分层验收。调试裸多包构建不作为安装或侧车身份凭据。
 
 原生复选框等待服务端保存后回显；Playwright check()的立即checked断言误报。保留正常Space／点击，等待实际API保存和控件读回后通过；没有把DOM注入当业务证据。真实两客户端交接、撤权和本地来源隔离回归通过；原计划§25有命令与边界。EW15完成但EW17侧栏／拖拽、EW18偏好及EW26安装交付仍独立未完。本轮只删除失去引用的自有旧JS2851865B，历史拒删项未重试。
+
+### 2026-12-05 — EW16排序与自有单测回收边界
+
+共享邻居重排沿EW15表／事务，rank-only权限与成员归属分开；0026触发器不让ManageGroups等于编辑环境。真实非超级用户SQL与API、两客户端CAS、原生本地环境／团队组读回通过。完整前端稳定排序链和分组工作台仍未验收，EW16保持部分，不降低26项原验收。
+
+新增分组单测的tuple绑定在异常展开时可先销毁TempDir，而Store仍持有SQLite；仅增加Tokio worker不足以解决，panic回归已真实失败。改为测试Fixture持有同一pool并先close，再释放目录；成功、混合失败、panic与重复运行逐项验证，不修改生产临时目录实现。
+
+本轮明确归属的10个分组单测遗留目录原生递归删除请求被host policy拒绝，未换工具／路径重试；随后失败探针另保留1根。11根共27文件／5050240B，均在%TEMP%，ID如下：
+- fury-profile-group-schema-01a242f6-b8e6-73d3-a235-a6fcaa29134b
+- fury-profile-group-schema-01a242f6-b8e6-73d3-a235-a71db7c6669d
+- fury-profile-group-schema-01a242f6-b8e6-73d3-a235-a73d676d584c
+- fury-profile-group-schema-01a242fd-4aa7-7513-9877-d2ac7e85ecdb
+- fury-profile-group-schema-01a242fd-4b43-79c0-bd26-f82b5d33a953
+- fury-profile-group-schema-01a242fd-4b65-7872-bb03-62352cff9030
+- fury-profile-group-schema-01a24313-abbc-7280-8cc3-a3b38cb5b8e4
+- fury-profile-group-schema-01a24313-abbc-7280-8cc3-a3db89bed5d0
+- fury-profile-group-schema-01a24313-abbc-7280-8cc3-a3e10dc992ef
+- fury-profile-group-schema-01a24313-abbc-7280-8cc3-a3fe36c9e21f
+- fury-profile-group-schema-01a2431f-efee-7823-a027-b5a1bc6a97e8
+owner=host/operator，release=解除原生自有目录删除请求限制；不把保留目录或Git干净算成已回收。不重试早先历史拒删项，不移动其路径。
+
+同一Fixture关闭pool再异步close的修复后，分组9测试PASS，重复同命令9PASS且TEMP根集合新增0。运行身份631aa04f8430／310f15518b31／e41a9bc1d4d1的原生组／环境重排与双客户端Cookie交接PASS；fixture-only改动不要求重造生产副本。EW16完整前端排序链仍开放。

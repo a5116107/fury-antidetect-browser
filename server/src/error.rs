@@ -51,6 +51,9 @@ pub enum ApiError {
     #[error("stale base version")]
     Conflict(String),
 
+    #[error("stale metadata revision")]
+    RevisionConflict { code: &'static str, current_revision: i64 },
+
     #[error(transparent)]
     Db(#[from] sqlx::Error),
 
@@ -61,6 +64,10 @@ pub enum ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, body) = match &self {
+            ApiError::RevisionConflict { code, current_revision } => (
+                StatusCode::CONFLICT,
+                json!({"error":"conflict","detail":code,"current_revision":current_revision}),
+            ),
             ApiError::Unauthenticated => (
                 StatusCode::UNAUTHORIZED,
                 json!({ "error": "unauthenticated" }),

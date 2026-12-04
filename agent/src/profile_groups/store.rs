@@ -135,6 +135,60 @@ impl Store {
                         .bind(group_id).bind(rank).bind(id).bind(&scope).execute(&mut *tx).await?;
                 }
             }
+            Change::ReorderGroup {
+                id,
+                previous_id,
+                next_id,
+            } => {
+                let current = snapshot(&mut tx, &scope).await?;
+                let items = current
+                    .groups
+                    .into_iter()
+                    .map(|g| groups::Ranked {
+                        id: g.id,
+                        rank: g.rank,
+                    })
+                    .collect();
+                let plan = groups::rank_plan(
+                    items,
+                    std::slice::from_ref(id),
+                    previous_id.as_deref(),
+                    next_id.as_deref(),
+                )
+                .map_err(anyhow::Error::msg)?;
+                for row in plan {
+                    anyhow::ensure!(sqlx::query("UPDATE profile_groups SET rank=?,revision=revision+1 WHERE id=? AND scope_key=?")
+                        .bind(row.rank).bind(row.id).bind(&scope).execute(&mut *tx).await?.rows_affected()==1,"groups.changed");
+                }
+            }
+            Change::ReorderProfiles {
+                profile_ids,
+                group_id,
+                previous_id,
+                next_id,
+            } => {
+                let current = snapshot(&mut tx, &scope).await?;
+                let items = current
+                    .members
+                    .into_iter()
+                    .filter(|m| m.group_id == *group_id)
+                    .map(|m| groups::Ranked {
+                        id: m.profile_id,
+                        rank: m.rank,
+                    })
+                    .collect();
+                let plan = groups::rank_plan(
+                    items,
+                    profile_ids,
+                    previous_id.as_deref(),
+                    next_id.as_deref(),
+                )
+                .map_err(anyhow::Error::msg)?;
+                for row in plan {
+                    anyhow::ensure!(sqlx::query("UPDATE profile_group_members SET rank=? WHERE profile_id=? AND scope_key=? AND group_id IS ?")
+                        .bind(row.rank).bind(row.id).bind(&scope).bind(group_id).execute(&mut *tx).await?.rows_affected()==1,"groups.changed");
+                }
+            }
         }
         let result = snapshot(&mut tx, &scope).await?;
         tx.commit().await?;
@@ -158,10 +212,48 @@ mod tests {
     use super::*;
     use sqlx::Row;
 
-    async fn fixture() -> (crate::tmp::TempDir, Store) {
+    struct Fixture {
+        dir: Option<crate::tmp::TempDir>,
+        pool: sqlx::SqlitePool,
+    }
+    impl std::ops::Deref for Fixture {
+        type Target = std::path::Path;
+        fn deref(&self) -> &Self::Target {
+            self.dir.as_deref().unwrap()
+        }
+    }
+    impl Fixture {
+        async fn close(mut self) {
+            self.pool.close().await;
+            if let Some(dir) = self.dir.take() {
+                dir.close().await;
+            }
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            if let Some(dir) = self.dir.take() {
+                // Tuple bindings can unwind the directory before the Store.
+                // Close the actual pool even while another Store clone lives,
+                // allowing its async workers to finish before deleting files.
+                tokio::task::block_in_place(|| {
+                    tokio::runtime::Handle::current().block_on(self.pool.close());
+                    drop(dir);
+                });
+            }
+        }
+    }
+
+    async fn fixture() -> (Fixture, Store) {
         let dir = crate::tmp::TempDir::new("profile-group-schema");
         let store = Store::open_for_tests(&dir.join("store.db")).await.unwrap();
-        (dir, store)
+        (
+            Fixture {
+                dir: Some(dir),
+                pool: store.pool.clone(),
+            },
+            store,
+        )
     }
     async fn add_profile(store: &Store, id: &str, project: Option<&str>, name: &str) {
         sqlx::query("INSERT INTO profiles(id,project_id,name,persona_id,fp_seed,created_at) VALUES (?,?,?,'fixture',701,'2026-01-01T00:00:00Z')")
@@ -179,9 +271,22 @@ mod tests {
             .unwrap()
     }
 
-    #[tokio::test]
+    async fn finish_fixture(dir: Fixture, stores: Vec<Store>) {
+        let path = dir.to_path_buf();
+        for store in stores {
+            store.pool.close().await;
+            drop(store);
+        }
+        dir.close().await;
+        assert!(
+            !path.exists(),
+            "Finished fixture leaves no database directory"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn group_crud_membership_is_atomic_scoped_and_preserves_profiles() {
-        let (_dir, store) = fixture().await;
+        let (dir, store) = fixture().await;
         let a = store.create_project("A", "").await.unwrap();
         let b = store.create_project("B", "").await.unwrap();
         add_profile(&store, "one", Some(&a), "One").await;
@@ -313,9 +418,10 @@ mod tests {
             "Group CRUD leaves browser identity/profile fields untouched"
         );
         assert_eq!(store.profile_groups(None).await.unwrap().members.len(), 1);
+        finish_fixture(dir, vec![store]).await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn group_edits_have_one_revision_winner_and_persist_across_reopen() {
         let (dir, store) = fixture().await;
         let start = store.profile_groups(None).await.unwrap();
@@ -334,11 +440,103 @@ mod tests {
             store.profile_groups(None).await.unwrap(),
             second.profile_groups(None).await.unwrap()
         );
+        finish_fixture(dir, vec![store, second]).await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn neighbour_reorder_is_persistent_and_never_changes_membership_or_profiles() {
+        let (dir, store) = fixture().await;
+        for id in ["one", "two", "three"] {
+            add_profile(&store, id, None, id).await;
+        }
+        let current = store.profile_groups(None).await.unwrap();
+        let reordered = store
+            .edit_profile_groups(
+                None,
+                &Edit {
+                    expected_revision: current.revision,
+                    change: Change::ReorderProfiles {
+                        profile_ids: vec!["three".into()],
+                        group_id: None,
+                        previous_id: Some("one".into()),
+                        next_id: Some("two".into()),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            reordered
+                .members
+                .iter()
+                .map(|m| m.profile_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["one", "three", "two"]
+        );
+        assert!(reordered.members.iter().all(|m| m.group_id.is_none()));
+        let stale = Edit {
+            expected_revision: current.revision,
+            change: Change::ReorderProfiles {
+                profile_ids: vec!["two".into()],
+                group_id: None,
+                previous_id: None,
+                next_id: Some("one".into()),
+            },
+        };
+        assert_eq!(
+            store
+                .edit_profile_groups(None, &stale)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "groups.changed"
+        );
+        let gap = Edit {
+            expected_revision: reordered.revision,
+            change: Change::ReorderProfiles {
+                profile_ids: vec!["two".into()],
+                group_id: None,
+                previous_id: Some("one".into()),
+                next_id: None,
+            },
+        };
+        assert!(
+            store.edit_profile_groups(None, &gap).await.is_err(),
+            "Hidden middle rows never become a guessed destination"
+        );
+        assert_eq!(store.profile_groups(None).await.unwrap(), reordered);
+        let second = Store::open_for_tests(&dir.join("store.db")).await.unwrap();
+        let edit = Edit {
+            expected_revision: reordered.revision,
+            change: Change::ReorderProfiles {
+                profile_ids: vec!["two".into()],
+                group_id: None,
+                previous_id: None,
+                next_id: Some("one".into()),
+            },
+        };
+        let (a, b) = tokio::join!(
+            store.edit_profile_groups(None, &edit),
+            second.edit_profile_groups(None, &edit)
+        );
+        assert_eq!([a.is_ok(), b.is_ok()].iter().filter(|ok| **ok).count(), 1);
+        assert_eq!(
+            store.profile_groups(None).await.unwrap(),
+            second.profile_groups(None).await.unwrap()
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM profiles WHERE fp_seed=701")
+                .fetch_one(&store.pool)
+                .await
+                .unwrap(),
+            3
+        );
+        finish_fixture(dir, vec![store, second]).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn group_visibility_and_noop_moves_do_not_resurrect_membership() {
-        let (_dir, store) = fixture().await;
+        let (dir, store) = fixture().await;
         add_profile(&store, "one", None, "One").await;
         let start = store.profile_groups(None).await.unwrap();
         let group = store
@@ -399,9 +597,38 @@ mod tests {
             )
             .await
             .is_err());
+        finish_fixture(dir, vec![store]).await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn failed_and_repeated_group_fixtures_release_their_sqlite_handles() {
+        // A panic must also leave a runtime worker available for SQLx's async
+        // shutdown while TempDir's synchronous fallback waits for file handles.
+        let path = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let slot = path.clone();
+        let failed = tokio::spawn(async move {
+            let (dir, _store) = fixture().await;
+            *slot.lock().unwrap() = Some(dir.to_path_buf());
+            panic!("fixture cleanup failure probe");
+        })
+        .await
+        .unwrap_err();
+        assert!(failed.is_panic());
+        let path = path.lock().unwrap().clone().unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while path.exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("Failed fixture must reclaim its directory");
+        for _ in 0..2 {
+            let (dir, store) = fixture().await;
+            finish_fixture(dir, vec![store]).await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn old_client_profile_writes_preserve_metadata_and_project_moves_detach() {
         let (dir, store) = fixture().await;
         let a = store.create_project("A", "").await.unwrap();
@@ -462,7 +689,7 @@ mod tests {
         dir.close().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn group_deletion_keeps_profiles_and_rejects_cross_scope_links() {
         let (dir, store) = fixture().await;
         let a = store.create_project("A", "").await.unwrap();
@@ -530,7 +757,7 @@ mod tests {
         dir.close().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn additive_migration_is_atomic_idempotent_and_leaves_legacy_rows_untouched() {
         let (dir, store) = fixture().await;
         add_profile(&store, "p2", None, "Same").await;
@@ -608,7 +835,7 @@ mod tests {
         dir.close().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn independent_connections_share_one_cas_and_trash_keeps_the_assignment() {
         let (dir, store) = fixture().await;
         let project = store.create_project("A", "").await.unwrap();
