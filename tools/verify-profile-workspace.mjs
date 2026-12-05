@@ -2,11 +2,32 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 const require=createRequire(new URL('../desktop/package.json',import.meta.url));
 const ts=require('typescript');
+const sortSource=readFileSync(new URL('../desktop/src/sort.ts',import.meta.url),'utf8');
+const sortJs=ts.transpileModule(sortSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText
+  .replace('from "react"',`from ${JSON.stringify(pathToFileURL(require.resolve('react')).href)}`);
+const {sortRows}=await import(`data:text/javascript;base64,${Buffer.from(sortJs).toString('base64')}`);
+const sortFixture=[{id:'c',name:'Same',rank:null},{id:'a',name:'Same',rank:20},{id:'b',name:'Same',rank:10},{id:'missing',name:'',rank:5}];
+for(const dir of ['asc','desc']){
+ const sorted=sortRows(sortFixture,{key:'name',dir},p=>p.name,p=>[p.rank,p.id]);
+ assert.deepEqual(sorted.map(p=>p.id),['b','a','c','missing']);
+ assert.deepEqual(sortRows([...sortFixture].reverse(),{key:'name',dir},p=>p.name,p=>[p.rank,p.id]).map(p=>p.id),sorted.map(p=>p.id));
+}
+assert.deepEqual(sortRows([{id:'10',name:'Account 10'},{id:'2',name:'Account 2'},{id:'bad',name:''}],{key:'name',dir:'asc'},p=>p.name,p=>[p.id]).map(p=>p.id),['2','10','bad']);
+assert.deepEqual(sortRows([{id:'missing',date:NaN},{id:'known',date:10}],{key:'date',dir:'desc'},p=>p.date,p=>[p.id]).map(p=>p.id),['known','missing']);
+assert.deepEqual(sortRows([{id:'A',name:'same'},{id:'a',name:'same'}],{key:'name',dir:'asc'},p=>p.name,p=>[p.id]),sortRows([{id:'a',name:'same'},{id:'A',name:'same'}],{key:'name',dir:'asc'},p=>p.name,p=>[p.id]));
+console.log('PASS persistent-rank tie chain independent of direction/input order; natural names; exact identities; missing/invalid values last');
+const groupsSource=readFileSync(new URL('../desktop/src/profileGroups.ts',import.meta.url),'utf8');
+const groupJs=ts.transpileModule(groupsSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
+const {profileSections,completeGroupScope,adjacentMove,groupRef}=await import(`data:text/javascript;base64,${Buffer.from(groupJs).toString('base64')}`);
 const source=readFileSync(new URL('../desktop/src/profileWorkspace.ts',import.meta.url),'utf8');
 const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
-const {newWorkspacePrefs,sanitizeWorkspace,profileKey,matchingProfiles,metadataOf,applyMetadata,metadataValid,sameMetadata,viewNameValid}=await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const {newWorkspacePrefs,sanitizeWorkspace,profileKey,profileListScope,matchingProfiles,metadataOf,applyMetadata,metadataValid,sameMetadata,viewNameValid}=await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+assert.notEqual(profileListScope('operator',{id:'same',origin:'local'}),profileListScope('operator',{id:'same',origin:'team'}));
+assert.notEqual(profileListScope('operator',null),profileListScope('other',null));
+assert.notEqual(profileListScope('operator',{id:'same',origin:'local'}),profileListScope('operator',null));
 const profile=(id,origin='local')=>({id,origin,name:`Profile ${id}`,tags:['alpha'],status:'new',notes:'memo',persona_id:'win11',proxy:null,running:false,lock:null});
 assert.notEqual(profileKey(profile('SAME')),profileKey(profile('SAME','team')));
 const rows=[profile('1'),profile('1','team'),{...profile('2'),tags:[],status:'',running:true}];
@@ -54,3 +75,23 @@ const start=performance.now();const matching=matchingProfiles(many,{...filters,f
 assert.equal(matching.length,1);
 console.log(`PASS 10k pure filter: ${(performance.now()-start).toFixed(2)}ms; native render still verified separately`);
 console.log('PROFILE_WORKSPACE_LOGIC: PASS');
+const project={id:'project',origin:'team',name:'Project',profile_count:3};
+const groupedRows=['one','two','three'].map(id=>({...profile(id,'team'),project_id:'project'}));
+const groupData={revision:3,groups:[{id:'g10',name:'Group 10',rank:1,profile_count:1,created_at:'2026-01-01'}, {id:'g2',name:'Group 2',rank:2,profile_count:1,created_at:'invalid'}],members:[{profile_id:'one',group_id:'g10',rank:1},{profile_id:'two',group_id:'g2',rank:2},{profile_id:'three',group_id:null,rank:3}]};
+assert.equal(completeGroupScope(project,groupData,groupedRows),true);
+assert.equal(completeGroupScope(project,groupData,[...groupedRows,{...profile('foreign'),project_id:'project'}]),false);
+assert.equal(completeGroupScope(project,{...groupData,members:groupData.members.slice(1)},groupedRows),false);
+assert.equal(completeGroupScope(project,{...groupData,members:[groupData.members[0],groupData.members[0],groupData.members[2]]},groupedRows),false);
+let presentation=newWorkspacePrefs().grouping;
+assert.deepEqual(profileSections(project,groupData,groupedRows,presentation).map(g=>g.id),['g2','g10',null]);
+presentation={...presentation,sort:{key:'created',dir:'desc'},collapsed:[groupRef(project,'g10')],profileSorts:{[groupRef(project,'g10')]:{key:'manual',dir:'asc'}}};
+let sections=profileSections(project,groupData,groupedRows,presentation);
+assert.deepEqual(sections.map(g=>g.id),['g10','g2',null]);
+assert.equal(sections[0].collapsed,true);assert.equal(sections[0].sort.key,'manual');
+sections=profileSections(project,groupData,groupedRows.slice(0,1),presentation);
+assert.equal(sections.find(g=>g.id==='g2').total,1);assert.equal(sections.find(g=>g.id==='g2').profiles.length,0);
+assert.deepEqual(adjacentMove(['a','b','c'],'c',-1),{previous_id:'a',next_id:'b'});
+assert.deepEqual(adjacentMove(['a','b','c'],'a',1),{previous_id:'b',next_id:'c'});
+assert.equal(adjacentMove(['a','b'],'a',-1),null);
+assert.deepEqual(groupData.members.map(m=>m.rank),[1,2,3],'Presentation never writes shared ranks');
+console.log('GROUP_PRESENTATION_LOGIC: PASS (scope completeness; natural/created/manual groups; ungrouped last; collapsed/filter counts; per-group sort; full-sequence neighbours)');

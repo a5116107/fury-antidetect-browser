@@ -1,3 +1,4 @@
+import { groupsEnglish } from "./groups";
 import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
 import {ssoEnglish} from "./sso";
@@ -21,6 +22,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const hi: Record<Key, string> = {
+  ...groupsEnglish,
   ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,

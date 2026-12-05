@@ -3,8 +3,6 @@
 """Actual packaged profile workspace in disposable native/SQLite data."""
 import argparse
 import contextlib
-import json
-import os
 from pathlib import Path
 import runpy
 import shutil
@@ -96,6 +94,33 @@ def run(args):
                 print('PROJECT_RESTORE_NATIVE: PASS (real masked export/import prompts, wrong-password retry, native IPC, independent proxy-ID remap/browser data/seed/notes, encrypted secrets and restart; not a portable-cookie/full-machine backup claim)')
                 return
             ids=[]
+            if args.groups:
+                project=agent.call('projects.create',dict(name='Group workspace',notes=''))['id']
+                for index,name in enumerate(['Account 10','Account 2','Same name','Same name']):
+                    ids.append(agent.call('profiles.upsert',dict(id='',project_id=project,name=name,notes='Original note',tags=['original'],status='new',persona_id=persona,fp_seed=index+19,
+                        proxy=None,proxy_id=None,timezone='Etc/UTC',languages=['en'],start_urls=[],overrides={},allow_no_proxy=False,last_opened_at=None))['id'])
+                snapshot=agent.call('profileGroups.list',dict(project_id=project))
+                for name in ['Group 10','Group 2']:
+                    snapshot=agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=dict(action='create',name=name))))
+                target=snapshot['groups'][0]['id']
+                snapshot=agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=dict(action='assign',profile_ids=list(reversed(ids)),group_id=target))))
+                original={p['id']:(p['status'],p['tags'],p['notes'],p['fp_seed'],p['persona_id']) for p in agent.call('profiles.list')}
+                start();ui('groups');resize(app.pid,900,560);ui('groups-minimum');close()
+                agent.start();start();ui('groups-restart')
+                assert original=={p['id']:(p['status'],p['tags'],p['notes'],p['fp_seed'],p['persona_id']) for p in agent.call('profiles.list')},'Grouping never changes browser identity or annotations'
+                seed_scale(home,10000,ids[0])
+                snapshot=agent.call('profileGroups.list',dict(project_id=project));scale_groups=[]
+                for index in range(100-len(snapshot['groups'])):
+                    name=f'Scale group {index:03}'
+                    snapshot=agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=dict(action='create',name=name))))
+                    scale_groups.append(next(g['id'] for g in snapshot['groups'] if g['name']==name))
+                scale_ids=[p['id'] for p in agent.call('profiles.list') if p['name'].startswith('Scale ')]
+                for index,target in enumerate(scale_groups[:9]):
+                    snapshot=agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=dict(action='assign',profile_ids=scale_ids[index*1000:(index+1)*1000],group_id=target))))
+                assert len(snapshot['groups'])==100 and len(snapshot['members'])==10004
+                ui('groups-scale')
+                print('PROFILE_GROUP_WORKSPACE_RUNTIME: PASS (real native controls/IPC/SQLite; groups CRUD/move/neighbour order/conflict; saved grouping restart; 100 groups/10k single virtual list; original identity/notes retained)',flush=True)
+                return
             for name in ['Workspace Alpha','Workspace Beta','Workspace Gamma']:
                 body=dict(id='',project_id=None,name=name,notes='Original note',tags=['original'],status='new',persona_id=persona,fp_seed=len(ids)+19,
                     proxy=None,proxy_id=None,timezone='Etc/UTC',languages=['en'],start_urls=[],overrides={},allow_no_proxy=False,last_opened_at=None)
@@ -112,7 +137,9 @@ def run(args):
             close();agent.start()
             assert len(agent.call('profiles.list'))==10003
             print('PROFILE_WORKSPACE_RUNTIME: PASS (real packaged UI/IPC/SQLite, scoped preferences/restart, bulk conflict/retry/undo, 1k/10k virtual list, no provider traffic or user-data write)')
-        finally:close()
+        finally:
+            close()
+            if app:helper['wait_windows_webview_exit'](home/'webview',app.pid)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');run(p.parse_args())
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');p.add_argument('--groups',action='store_true');run(p.parse_args())

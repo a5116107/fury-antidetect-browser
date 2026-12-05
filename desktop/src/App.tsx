@@ -3,6 +3,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n, type Key } from "./i18n";
+import { useProfileGroups } from "./useProfileGroups";
+import { adjacentMove, completeGroupScope, profileSections } from "./profileGroups";
+import { ProfileGroupNavigation, ProfileGroupToolbar } from "./components/ProfileGroups";
 import { api, ApiError, type LocalProxy, type Me, type MirrorStatus, type Profile, type Project, type ProxyPool, type Shell, type UpdateProgress, type Farm } from "./api";
 import { Login } from "./components/Login";
 import { ProfileDialog } from "./components/ProfileDialog";
@@ -44,7 +47,7 @@ import { proxyActionKey, type ProxyAction } from "./proxyAction";
 import { ProfileViews } from "./components/ProfileViews";
 import { ProfileAnnotations } from "./components/ProfileAnnotations";
 import { useProfileWorkspace } from "./useProfileWorkspace";
-import { matchingProfiles, profileKey, type ProfileView, type ProfileFilters } from "./profileWorkspace";
+import { matchingProfiles, profileKey, profileListScope, type ProfileView, type ProfileFilters } from "./profileWorkspace";
 import { nextSort } from "./sort";
 
 /** What the browser build the agent asks for changes, for the bar that offers
@@ -85,7 +88,8 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [active, setActive] = useState<Project | null>(null);
-  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [profileList, setProfiles] = useState<Profile[]>([]);
+  const [loadedProfileScope, setLoadedProfileScope] = useState("");
   // For the row verdicts (consistency.ts): which personas exist, and which
   // exit each proxy was last seen coming out of. Both are cheap lists the
   // agent already keeps; refreshed with the rows.
@@ -179,6 +183,12 @@ export function App() {
   const [annotations, setAnnotations] = useState<Profile[] | null>(null);
   const workspaceScope = shell?.mode === "local" ? "local" : proxyScope;
   const workspace = useProfileWorkspace(workspaceScope);
+  const expectedProfileScope = profileListScope(workspaceScope, active);
+  const profileScopeRef = useRef(expectedProfileScope); profileScopeRef.current = expectedProfileScope;
+  const profileReadEpoch = useRef(0);
+  const profiles = loadedProfileScope === expectedProfileScope ? profileList : [];
+  const groupDraftDirty = useRef(false);
+  const navigationPending = useRef(false);
   const favorites = new Set(workspace.prefs.favorites);
   /** `undefined` closed, `null` making new ones, a profile means copying it. */
   const [bulk, setBulk] = useState<Profile | null | undefined>(undefined);
@@ -265,11 +275,17 @@ export function App() {
   useEffect(() => {
     setQuery(""); setTag(""); setStage(""); setOpenOnly(false); setFavoritesOnly(false); setAnnotations(null); setCookiesFor(null);
   }, [workspaceScope]);
-  const applyView = (v: ProfileView) => {
-    setActive(v.project ? projects.find(p => p.id === v.project!.id && p.origin === v.project!.origin) ?? null : null);
-    setQuery(v.query); setTag(v.tag); setStage(v.stage); setOpenOnly(v.openOnly); setFavoritesOnly(v.favoritesOnly);
-    workspace.update(p => ({ ...p, columns: v.columns, sort: v.sort, grouping: v.grouping ? structuredClone(v.grouping) : p.grouping }));
-    setSelected(new Set());
+  const applyView = async (v: ProfileView) => {
+    if (navigationPending.current) return false;
+    navigationPending.current = true;
+    try {
+      if (groupDraftDirty.current && await ask({title: t("cm.unsaved"), confirmLabel: t("ux.draftDiscard"), danger: true}) === null) return false;
+      setActive(v.project ? projects.find(p => p.id === v.project!.id && p.origin === v.project!.origin) ?? null : null);
+      setQuery(v.query); setTag(v.tag); setStage(v.stage); setOpenOnly(v.openOnly); setFavoritesOnly(v.favoritesOnly);
+      workspace.update(p => ({ ...p, columns: v.columns, sort: v.sort, grouping: v.grouping ? structuredClone(v.grouping) : p.grouping }));
+      setSelected(new Set());
+      return true;
+    } finally { navigationPending.current = false; }
   };
   /** A line of information at the top of the window, and — when it is about a
    *  launch — which profile it is about.
@@ -298,6 +314,15 @@ export function App() {
     setError(say(failure));
   };
   const { ask, dialog: askDialog } = useAsk();
+  const navigateWorkspace = async (nextView: View, project = active) => {
+    if (navigationPending.current || (nextView === view && project?.id === active?.id && project?.origin === active?.origin)) return;
+    navigationPending.current = true;
+    try {
+      if (groupDraftDirty.current && await ask({title: t("cm.unsaved"), confirmLabel: t("ux.draftDiscard"), danger: true}) === null) return;
+      setActive(project);
+      setView(nextView);
+    } finally { navigationPending.current = false; }
+  };
 
   const [fatal, setFatal] = useState<string | null>(null);
 
@@ -342,6 +367,17 @@ export function App() {
   // Local mode has nobody to sign in as. Team mode does, and until it happens
   // there is nothing to show.
   const ready = shell !== null && (local || shell.signed_in);
+  const groupProject = active ? projects.find(p => p.origin === active.origin && p.id === active.id) ?? active : null;
+  const groupWorkspace = useProfileGroups(workspaceScope, groupProject, ready && view === "profiles");
+  useEffect(() => {
+    if (!active || !groupWorkspace.data || groupWorkspace.error) return;
+    const ref = workspace.prefs.grouping.selected;
+    const prefix = `${active.origin}:${active.id}:`;
+    if (ref?.startsWith(prefix) && !profileSections(active, groupWorkspace.data, [], workspace.prefs.grouping).some(s => s.ref === ref)) {
+      workspace.update(p => ({...p, grouping: {...p.grouping, selected: null}}));
+      setNotice({text: t("groups.missing"), forProfile: null});
+    }
+  }, [active?.id, active?.origin, groupWorkspace.data, groupWorkspace.error, workspace.prefs.grouping.selected]);
 
   const load = useCallback(async () => {
     setError(null);
@@ -353,7 +389,7 @@ export function App() {
       // for them hides the rest of their work behind a click they did not know
       // they had to make. A project that disappears while selected drops the
       // filter rather than jumping to another one.
-      setActive((current) => (current ? (list.find((p) => p.id === current.id) ?? null) : null));
+      setActive((current) => (current ? (list.find((p) => p.id === current.id && p.origin === current.origin) ?? null) : null));
       // Identity only exists with a server.
       setMe(local ? null : await api.me());
     } catch (e) {
@@ -373,8 +409,12 @@ export function App() {
   // exists — which answers 404, and 404 renders as "not found, or you no
   // longer have access" next to a delete that in fact worked.
   const refreshProfiles = useCallback(async (scope?: string | null) => {
+    const project = scope === undefined ? active : scope === null ? null : projects.find(p => p.id === scope) ?? null;
+    const requestScope = profileListScope(workspaceScope, project), request = ++profileReadEpoch.current;
+    const isCurrent = () => requestScope === profileScopeRef.current && request === profileReadEpoch.current;
     if (!ready) {
       setProfiles([]);
+      setLoadedProfileScope("");
       return;
     }
     try {
@@ -400,7 +440,11 @@ export function App() {
         ),
         api.projects(),
       ]);
+      // A previous project's slow response must not repopulate a newer scope,
+      // including the unfiltered master list that has no project guard.
+      if (!isCurrent()) return;
       setProfiles(rows);
+      setLoadedProfileScope(requestScope);
       const currentKeys = new Set(rows.map(profileKey));
       setSelected(previous => new Set([...previous].filter(key => currentKeys.has(key))));
       setProjects(list);
@@ -445,10 +489,11 @@ export function App() {
       }
       return rows;
     } catch (e) {
+      if (!isCurrent()) return;
       if (e instanceof ApiError && e.status === 401) void api.shell().then(setShell);
       else reportError(e);
     }
-  }, [active, ready, me?.user_id]);
+  }, [active, ready, me?.user_id, workspaceScope]);
 
   useEffect(() => {
     void refreshProfiles();
@@ -595,14 +640,45 @@ export function App() {
     }
   };
 
-  // Tags in use. Groups were a second, weaker version of this — one label where
-  // a tag list allows several — and two ways to sort the same profiles is one
-  // too many. Projects are the unit that carries access, so nothing was lost.
+  // Tags are searchable annotations; business groups are independent project
+  // metadata and never grant access to a profile.
   const tags = Array.from(new Set(profiles.flatMap((p) => p.tags))).sort();
   // Stages in use, lower-cased so "Banned" and "banned" are one filter.
   const stages = Array.from(new Set(profiles.map((p) => (p.status ?? "").trim().toLowerCase()).filter(Boolean))).sort();
 
-  const shown = matchingProfiles(profiles, workspaceFilters, favorites);
+  const matches = matchingProfiles(profiles, workspaceFilters, favorites);
+  const groupData = active ? groupWorkspace.data : null;
+  const groupsComplete = !!active && !!groupData && completeGroupScope(active, groupData, profiles);
+  const sections = active && groupData && groupsComplete ? profileSections(active, groupData, matches, workspace.prefs.grouping)
+    .filter(section => !workspace.prefs.grouping.selected || !workspace.prefs.grouping.selected.startsWith(`${active.origin}:${active.id}:`) || section.ref === workspace.prefs.grouping.selected) : undefined;
+  const shown = sections ? sections.flatMap(section => section.collapsed ? [] : section.profiles) : matches;
+  const groupRanks = active && groupData ? new Map(groupData.members.map(m => [`${active.origin}:${m.profile_id}`, m.rank])) : undefined;
+  const canManageGroups = !!groupProject && (groupProject.origin === "local" || !!groupProject.permissions?.includes("manage_groups"));
+  const unfiltered = !query.trim() && !tag && !stage && !openOnly && !favoritesOnly;
+  const canReorder = canManageGroups && groupsComplete && unfiltered && !groupWorkspace.saving && !groupWorkspace.error;
+  const selectedSection = sections?.find(section => section.ref === workspace.prefs.grouping.selected);
+  const currentGroupSort = selectedSection?.sort ?? workspace.prefs.sort;
+  const setGroupSort = (key: import("./profileWorkspace").ProfileSortKey | null) => workspace.update(p => {
+    const ref = selectedSection?.ref;
+    if (!ref) return {...p, sort: {key, dir: key === "lastOpened" ? "desc" : "asc"}};
+    const profileSorts = {...p.grouping.profileSorts};
+    if (key === null) delete profileSorts[ref]; else profileSorts[ref] = {key, dir: key === "lastOpened" ? "desc" : "asc"};
+    return {...p, grouping: {...p.grouping, profileSorts}};
+  });
+  const reorderGroup = async (id: string, direction: -1 | 1) => {
+    if (!canReorder || !groupData || workspace.prefs.grouping.sort.key !== "manual" || sections?.length !== groupData.groups.length + 1) return;
+    const ids = [...groupData.groups].sort((a,b) => a.rank - b.rank || a.id.localeCompare(b.id)).map(g => g.id);
+    const neighbours = adjacentMove(ids, id, direction);
+    if (neighbours) await groupWorkspace.apply({action: "reorder_group", id, ...neighbours});
+  };
+  const reorderProfile = async (profile: Profile, direction: -1 | 1) => {
+    if (!canReorder || !groupData) return;
+    const member = groupData.members.find(m => m.profile_id === profile.id);
+    if (!member) return;
+    const ids = groupData.members.filter(m => m.group_id === member.group_id).sort((a,b) => a.rank - b.rank || a.profile_id.localeCompare(b.profile_id)).map(m => m.profile_id);
+    const neighbours = adjacentMove(ids, profile.id, direction);
+    if (neighbours) await groupWorkspace.apply({action: "reorder_profiles", profile_ids: [profile.id], group_id: member.group_id, ...neighbours});
+  };
 
   // Exit sharing over EVERY profile, not the filtered view: the question is
   // how many accounts a site sees from one address.
@@ -768,7 +844,7 @@ export function App() {
   const commands: Command[] = [
     { id: "act:new", label: t("cmd.newProfile"), run: () => setEditing(null) },
     { id: "act:settings", label: t("cmd.settings"), run: () => { setSettingsTab("general"); setSettingsOpen(true); } },
-    { id: "act:trash", label: t("cmd.trash"), run: () => setView("trash") },
+    { id: "act:trash", label: t("cmd.trash"), run: () => void navigateWorkspace("trash") },
   ];
 
 
@@ -927,9 +1003,13 @@ export function App() {
         active={active}
         shell={shell}
         me={me}
-        onSelect={setActive}
+        groupNavigation={active && <ProfileGroupNavigation key={groupWorkspace.key} project={active} data={groupData} error={groupWorkspace.error} loading={groupWorkspace.loading} saving={groupWorkspace.saving}
+          prefs={workspace.prefs.grouping} canManage={canManageGroups}
+          onChange={grouping => workspace.update(p => ({...p, grouping}))}
+          onSelect={ref => {setSelected(new Set()); workspace.update(p => ({...p, grouping: {...p.grouping, selected: ref}}));}}
+          onApply={groupWorkspace.apply} onRefresh={groupWorkspace.refresh} onDraftChange={dirty => {groupDraftDirty.current = dirty;}} />}
+        onNavigate={(nextView, project) => void navigateWorkspace(nextView, project)}
         view={view}
-        onView={setView}
         onNewProfile={() => setEditing(null)}
         onSettings={() => { setSettingsTab("general"); setSettingsOpen(true); }}
         onSupport={() => { setSettingsTab("about"); setSettingsOpen(true); }}
@@ -1078,7 +1158,7 @@ export function App() {
                     : (active?.name ?? t("nav.profiles"))}
           </h1>
           {view === "profiles" && (
-            <span className="muted">{t("app.profileCount", { n: profiles.length })}</span>
+            <span className="muted">{loadedProfileScope === expectedProfileScope ? t("app.profileCount", { n: profiles.length }) : t("pg.loadingProfiles")}</span>
           )}
           {view === "sharedWithMe" && (
             <span className="muted">{t("app.profileCount", { n: shared.length })}</span>
@@ -1091,7 +1171,7 @@ export function App() {
           </div>
         )}
 
-        {view!=="tasks" && farms?.farms.some(f=>f.review_required) && <div className="notice warnBar" role="status"><span>{t("task.reviewBanner")}</span><button onClick={()=>setView("tasks")}>{t("nav.tasks")}</button></div>}
+        {view!=="tasks" && farms?.farms.some(f=>f.review_required) && <div className="notice warnBar" role="status"><span>{t("task.reviewBanner")}</span><button onClick={()=>void navigateWorkspace("tasks")}>{t("nav.tasks")}</button></div>}
         {view === "tasks" && <TaskCenter snapshot={farms} error={taskError} onRefresh={refreshFarms} shell={shell} onOpenDevice={id=>{setTaskDeviceId(id);setView("devices");}}/>}
 
         {mirror && <MirrorWorkspace status={mirror} unavailable={mirrorError} onStatus={setMirror} onRefresh={()=>setMirrorRefresh(n=>n+1)}/>}
@@ -1840,12 +1920,22 @@ export function App() {
 
         {view === "profiles" && (
           <div className="tableWrap">
-            <p className="profileListCount" role="status">{t("pw.count", { shown: shown.length, total: profiles.length, selected: chosen.length })}</p>
-            {shown.length === 0 && profiles.length > 0 ? <p className="empty pad">{t("pw.empty")}</p> : <ProfileTable
+            {active && groupData && <ProfileGroupToolbar project={active} data={groupData} selected={chosen} sorting={selectedSection?.sort?.key ?? (selectedSection ? null : workspace.prefs.sort.key)}
+              canManage={canManageGroups} disabled={busy || groupWorkspace.saving || !!groupWorkspace.error} complete={groupsComplete}
+              onSort={setGroupSort} onMove={async (ids, groupId) => {if (await groupWorkspace.apply({action: "assign", profile_ids: ids, group_id: groupId})) setSelected(new Set());}}
+              onRefresh={async () => {await refreshProfiles(); await groupWorkspace.refresh();}} />}
+            {active && groupData && <p className="hint small profileGroupHint">{t("pg.sharedOrder")}</p>}
+            <p className="profileListCount" role="status">{loadedProfileScope === expectedProfileScope ? t("pw.count", { shown: shown.length, total: profiles.length, selected: chosen.length }) : t("pg.loadingProfiles")}</p>
+            {loadedProfileScope !== expectedProfileScope ? <p className="empty pad">{t("pg.loadingProfiles")}</p> : !sections && shown.length === 0 && profiles.length > 0 ? <p className="empty pad">{t("pw.empty")}</p> : <ProfileTable
               profiles={shown}
+              sections={sections} manualRanks={groupRanks}
+              onCollapseSection={ref => {setSelected(new Set()); workspace.update(p => ({...p, grouping: {...p.grouping, collapsed: p.grouping.collapsed.includes(ref) ? p.grouping.collapsed.filter(key => key !== ref) : [...p.grouping.collapsed, ref]}}));}}
+              onMoveGroup={(id, direction) => void reorderGroup(id, direction)} onMoveProfile={(p,direction) => void reorderProfile(p,direction)}
+              canReorderGroups={canReorder && workspace.prefs.grouping.sort.key === "manual" && sections?.length === (groupData?.groups.length ?? 0) + 1}
+              canReorderProfiles={canReorder}
               columns={workspace.prefs.columns} favorites={favorites}
               onFavorite={p => workspace.update(w => ({ ...w, favorites: w.favorites.includes(profileKey(p)) ? w.favorites.filter(k => k !== profileKey(p)) : [...w.favorites, profileKey(p)] }))}
-              sorting={{ ...workspace.prefs.sort, click: (key, first) => workspace.update(p => ({ ...p, sort: nextSort(p.sort, key, first) })) }}
+              sorting={{ ...currentGroupSort, click: (key, first) => workspace.update(p => selectedSection ? {...p, grouping: {...p.grouping, profileSorts: {...p.grouping.profileSorts, [selectedSection.ref]: nextSort(currentGroupSort, key, first)}}} : { ...p, sort: nextSort(p.sort, key, first) }) }}
               frontProxyEnabled={shell.front_proxy_enabled}
               showProject={active === null}
               selected={selected}
@@ -1919,10 +2009,7 @@ export function App() {
                 id: `go:${p.id}`,
                 label: p.name,
                 hint: t("app.projects"),
-                run: () => {
-                  setActive(p);
-                  setView("profiles");
-                },
+                run: () => void navigateWorkspace("profiles", p),
               })),
             ]}
             onClose={() => setPaletteOpen(false)}

@@ -1498,6 +1498,7 @@ pub struct UiProject {
     pub id: String,
     pub name: String,
     pub profile_count: i64,
+    pub permissions: Vec<fury_shared::rbac::Perm>,
 }
 
 #[derive(Serialize)]
@@ -1621,6 +1622,7 @@ pub async fn projects(state: State<'_, AppState>) -> R<Vec<UiProject>> {
             name: p.name,
             profile_count: p.profile_count,
             origin: "local",
+            permissions: fury_shared::rbac::Perm::ALL.to_vec(),
         })
         .collect();
 
@@ -1638,6 +1640,7 @@ pub async fn projects(state: State<'_, AppState>) -> R<Vec<UiProject>> {
             name: p.name,
             profile_count: p.profile_count,
             origin: "team",
+            permissions: p.permissions,
         })
         .collect();
     // The server's first, then this machine's: a team's folders are what

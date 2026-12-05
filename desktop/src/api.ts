@@ -64,6 +64,8 @@ export interface Project {
   id: string;
   name: string;
   profile_count: number;
+  /** Resolved on the server; absent on older clients means no new authority. */
+  permissions?: Perm[];
 }
 
 export interface ProxySummary {

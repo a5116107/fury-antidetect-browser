@@ -2366,3 +2366,15 @@ Tauri构建会把binaries侧车复制到target/debug，旧bc5692be因此覆盖�
 owner=host/operator，release=解除原生自有目录删除请求限制；不把保留目录或Git干净算成已回收。不重试早先历史拒删项，不移动其路径。
 
 同一Fixture关闭pool再异步close的修复后，分组9测试PASS，重复同命令9PASS且TEMP根集合新增0。运行身份631aa04f8430／310f15518b31／e41a9bc1d4d1的原生组／环境重排与双客户端Cookie交接PASS；fixture-only改动不要求重造生产副本。EW16完整前端排序链仍开放。
+
+### 2026-12-05 — AliasMode补齐路线与EW16稳定排序收口
+
+PRODUCT_MATURITY§38已独立落盘并以0639d73推用户Fork：新增AG01–17，已有EW／PM缺口沿原ID继续，不引入AliasMode Cloud订阅、托管AI余额、第二套脚本调度器或组级ACL。默认先本地／自带模型；外部资源费用与功能开源分开。该方案是多波次路线，计划完成不是17项实现完成。
+
+原ProfileTable的稳定tie扩展为同来源／项目持久rank再不变身份；主排序降序不反转同名rank，自然数字与空值末尾保留。组头／环境共用原虚拟列表；分组真相只在Agent／Server，WorkspacePrefs仅显示偏好。普通业务控件在100个真实组／10004环境、正常重启和真实第二团队客户端验证；EW16收口，EW17／EW18保留拖拽／总览／默认归组／移组撤销与MRU等原验收。
+
+最小原生冲突回归真实失败：后台5秒轮询清除写冲突，导致未核对草稿重新可提交；现在写失败按scope锁定显式核对，自动poll不能当作用户确认。背景轮询超过一周期仍禁止旧草稿保存，普通刷新／保存读回通过。另将Sidebar拆分的异步onSelect＋同步onView替换为唯一导航回调，确认前不切页；同scope取消保存视图不误标下拉已应用。Server解析的ManageGroups撤权使已有草稿保存也禁用，后台真实请求仍403；没有推导管理员或给旧Token新增授权。
+
+最终Agent631aa04f8430／桌面8e1a20e95d40／Servere41a9bc1d4d1，identity JSON绑定源码、锁文件和实际产物；sidecar与release Agent相同，裸debug Agent槽不作为身份依据。原生100组／10k流程247ms、69条环境DOM；原列表10k实际读取704ms／20DOM、搜索滚动回收129ms。真实非超级用户PG／普通成员UI授权撤权／双客户端Cookie交接等最终回归退出0；Rust桌面59通过、tsc／Vite／Python F,E9与JS语法通过。明暗截图已目检，新组样式沿原token，text／dim／warn对surface／raised最低暗色6.57:1、浅色5.28:1。
+
+本轮五个无引用自有中间JS和已退出构建的JSONL实际删除6文件／14843505B；当前index-3V8IDxy2.js、CSS、缓存、最小失败证据、构建产物和回滚包保留。历史宿主拒删路径未改名、未移动、未重试；保留项不冒充已回收。原生fixture通过finally关闭自有进程／WebView／PG并回收，本轮不安装新版、不读真实Cookie／历史、不改系统代理、不停止用户浏览器；PiBrowse未改。

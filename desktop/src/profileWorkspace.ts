@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Origin, Profile } from "./api";
+import type { Origin, Profile, Project } from "./api";
 import type { SortState } from "./sort";
 
 export const PROFILE_COLUMNS = ["project", "proxy", "status", "lastOpened", "notes"] as const;
-export const PROFILE_SORT_KEYS = ["name", "project", "proxy", "status", "lastOpened"] as const;
+export const PROFILE_SORT_KEYS = ["name", "project", "proxy", "status", "lastOpened", "manual"] as const;
 export type ProfileColumn = typeof PROFILE_COLUMNS[number];
 export type ProfileSortKey = typeof PROFILE_SORT_KEYS[number];
 export interface ProfileFilters { query: string; tag: string; stage: string; openOnly: boolean; favoritesOnly: boolean }
@@ -26,6 +26,7 @@ export interface WorkspacePrefs {
 }
 export const newWorkspacePrefs = (): WorkspacePrefs => ({ version: 1, favorites: [], views: [], columns: ["project", "proxy", "status", "lastOpened"], sort: { key: null, dir: "asc" }, grouping: newGroupPresentation() });
 export const profileKey = (p: Pick<Profile, "id" | "origin">) => `${p.origin}:${p.id}`;
+export const profileListScope = (operator: string, project: Pick<Project, "id" | "origin"> | null) => JSON.stringify([operator, project?.origin ?? null, project?.id ?? null]);
 const bounded = (value: unknown, max: number): value is string => typeof value === "string" && new TextEncoder().encode(value).length <= max;
 export const viewNameValid = (name: string) => typeof name === "string" && !!name.trim() && bounded(name.trim(), 80) && !/[\u0000-\u001f\u007f]/.test(name);
 export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void): WorkspacePrefs {

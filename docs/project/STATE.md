@@ -1,30 +1,30 @@
 # Project state
 
 <!-- resume:start -->
-EWauthorized2026-12-04;26=verifiedEW01-04+EW15(5)/EW05+EW16partial2/pending19.
-PG0025direct-profileEditProfileRLSfix/rollback/legacy/server69PASS;
+EWauthorized2026-12-04;26=verifiedEW01-04+EW15-16(6)/EW05+EW17-18partial3/pending17.
+PG0025RLSfix/rollback/legacy/server69PASS;
 Agent496PASS-2existingignored/Desktop59/Shared146PASS;tsc/Vite/ruffPASS.
-LatestAgent631aa04f8430/Desktop310f15518b31/Servere41a9bc1d4d1nativePASS;
-usecanonicalreleaseAgent:Tauricopiedoldsidecaroverdebugslot;notauthbug.
+LatestAgent631aa04f8430/Desktop8e1a20e95d40/Servere41a9bc1d4d1nativePASS;
 EW05ChromiumexactCRUD/HMAC-CAS/CHIPS/compensation/nativePASS;§24.
 Geckoprovenanceopen;extensionnavigationunsupported;readonly;EW05partial.
-EW16rankservice/RLS/CAS/nativePASS;frontendchainopen;fixture9PASS/repeat0newroots.
-AG17newtasksapproved2026-12-05;planPRODUCT_MATURITY§38;0verified.
-Next=EW16stablefrontendtie-chain,thenEW17-18productgroups/preferences;
-Fury/main;EW05commit0161fe9;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
+EW16verified§27;poll-CASreview/draft-nav/scopeguardsfixed;EW17/18partial;
+Native100groups/10k247ms69DOM+oldworkspace+teamUI/handoffPASS;notinstalled.
+AG01-17scopeapproved2026-12-05;planPRODUCT_MATURITY§38;0verified.
+Next=EW17drag/top-bottom/master-scope/create-group/undo;EW18MRU/multioperator;
+Fury/main;plan0639d73;EW16delivery=thiscommit;ownedorigin/custom/main;oneworktree.
 Noinstall/OSproxychange/userbrowserstart-stop/usermigration.
-PG/profile/probefixturesreclaimed;oldJS2851865Breclaimed;11unitroots5050240B
-hostdelete-rejected,notretried;exactIDsDECISIONS;ownerhost/operator.
+Thisround6ownedfiles14843505Breclaimed;11unitroots5050240Bhostdelete-rejected;
+notretried;exactIDsDECISIONS;ownerhost/operator.
 Failedscratch%TEMP%/fury-ew-capabilities-pm4_6lci44922829B:hostdenieddelete;
 ownerhost/operatorreleaseoriginalrequest;donotretry. Original14=11verified/3partial;PM03/PM12/PM14externalacceptanceretained.
 ExternalPM03provider/CP4,PM12handset,PM14signer/restore/WSLg+host-rejected
 cleanupremainwithownersbelow;EWdeliverydoesnotclosethem.
 <!-- resume:end -->
 ## Acceptance
-- EW26: verified EW01–04/EW15(5); EW05/EW16 partial(2), remaining19 pending. EW04 real
-  lifecycle/rights/cancel/handoff; EW05 Chromium CRUD/native/team verified,
-  Firefox full-partition CRUD open.
-  [Plan/contracts](ENVIRONMENT_WORKSPACE.md), §§19–25 evidence; not installed.
+- EW26: verified EW01–04/EW15–16(6); EW05/EW17–18 partial(3); pending17.
+  EW05 Firefox full-partition CRUD open; EW17 drag/master scope/default group/
+  undo; EW18 MRU/multioperator native remain. [EW plan](ENVIRONMENT_WORKSPACE.md)§27.
+  AG17 pending implementation; [AliasMode gap plan](PRODUCT_MATURITY.md)§38; not installed.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
 - PV5 verified/installed and delivered to the owned Fork: responsive import,

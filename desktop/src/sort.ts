@@ -62,7 +62,7 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "bas
 export type SortValue = string | number | null | undefined;
 
 function isEmpty(v: SortValue): boolean {
-  return v === null || v === undefined || v === "";
+  return v === null || v === undefined || v === "" || (typeof v === "number" && !Number.isFinite(v));
 }
 
 function compareOne(a: SortValue, b: SortValue): number {
@@ -70,18 +70,20 @@ function compareOne(a: SortValue, b: SortValue): number {
   return collator.compare(String(a), String(b));
 }
 
-/** A sorted copy. Stable, so rows that tie keep the order they came in. */
+/** A sorted copy. Optional persistent tie keys never reverse with the user's
+ *  primary direction, and keep equal business values stable across refreshes. */
 export function sortRows<T, K extends string>(
   rows: T[],
   state: SortState<K>,
   valueOf: (row: T, key: K) => SortValue | SortValue[],
+  stableKeyOf?: (row: T) => SortValue[],
 ): T[] {
   const key = state.key;
   if (key === null) return rows;
   const sign = state.dir === "asc" ? 1 : -1;
   const keyed = rows.map((row) => {
     const v = valueOf(row, key);
-    return { row, v: Array.isArray(v) ? v : [v] };
+    return { row, v: Array.isArray(v) ? v : [v], stable: stableKeyOf?.(row) };
   });
   keyed.sort((x, y) => {
     for (let i = 0; i < Math.max(x.v.length, y.v.length); i++) {
@@ -96,6 +98,20 @@ export function sortRows<T, K extends string>(
       if (eb) return -1;
       const c = compareOne(a, b);
       if (c !== 0) return c * sign;
+    }
+    if (x.stable && y.stable) {
+      for (let i = 0; i < Math.max(x.stable.length, y.stable.length); i++) {
+        const a = x.stable[i], b = y.stable[i];
+        if (isEmpty(a) && isEmpty(b)) continue;
+        if (isEmpty(a)) return 1;
+        if (isEmpty(b)) return -1;
+        const c = compareOne(a, b);
+        if (c !== 0) return c;
+      }
+      // Natural/case-blind collation can equate distinct IDs. An exact final
+      // comparison prevents those identities from inheriting network order.
+      const a = JSON.stringify(x.stable), b = JSON.stringify(y.stable);
+      return a < b ? -1 : a > b ? 1 : 0;
     }
     return 0;
   });

@@ -579,8 +579,30 @@ Firefox精确管理仍未通过：当前BiDi响应没有逐条sourceOrigin，故
 
 已验：共享算法3PASS，覆盖10k序列只写一个移动项、不相邻／已选邻居／跨范围／重复ID、密集及重复rank的100次重排；SQLite领域8PASS，含真实双连接重排一次胜出、持久读回、错误缺口零写入、所属组和指纹不变。真实非超级用户PG/API的组／环境重排、无EditProfile时只改顺序、独立读回及409最新版本通过；原Server69PASS与旧客户端／窄创建者／跨项目／组删除回归通过。类型检查与原生重排验证使用同一正式侧车流程继续，不使用会被Tauri覆盖的裸debug Agent槽作为身份依据。
 
-EW16仍部分完成：本节是领域服务与权限证据，完整前端“业务键→持久rank→来源／ID”的稳定排序链、同名／自然数字／空值与刷新不抖动的实际列表验收未结束；EW17拖拽／键盘控件和EW18偏好也未完成，不以API重排通过冒充这些产品界面已可用。源码交付不等于已安装；下一项继续原排序链而非新建第二个环境列表。
+本节只记录EW16领域服务与权限证据；后续完整前端稳定排序链和原生工作台的验收见§27。EW17／EW18各自剩余验收仍按原任务保留，不以API重排通过冒充全部产品界面已可用。源码交付不等于已安装。
 
 最终原生验收退出0，产物身份environment-group-order-identity.json：Agent631aa04f8430／桌面310f15518b31／Server e41a9bc1d4d1。正常Tauri传输完成本地环境邻居重排、团队组邻居重排和独立API读回；Cookie管理、两客户端锁／加密交接与普通权限控件继续PASS；临时PG和profile夹具已退出回收。一次在实际Server尚被夹具持有时重建遇到Windows文件占用，未终止用户服务；待该自有夹具正常退出后构建和完整原生回归通过。
 
 测试回收补修已验：Fixture在成功和panic时先关闭同一SQLite pool，再释放TempDir；仅多worker不够的原失败已保留。`cargo test --locked -p fury-agent profile_groups`修复后9PASS；同命令再运行9PASS，目录集合前后比较新增根0。此差异只在cfg(test)，生产产物身份未改变。此前11个已确认归属的单测目录共5050240B，原生递归删除请求被host policy拒绝，未换工具／路径重试；精确ID和owner/release在DECISIONS.md，保留不计回收。
+
+## 27. EW16稳定排序与EW17–18分组工作台首批原生验收（2026-12-05）
+
+沿原ProfileTable、sortRows、WorkspacePrefs和EW15–16唯一领域命令原位扩展，没有第二张环境表或本地分组影子库存。排序先按业务键，再按同来源／项目的持久rank和不变ID；业务键降序不反转同名环境的rank。自然数字、大小写等价ID、NaN／缺失时间、空代理均有逻辑回归；空值升降序都末尾。已保存的列、收藏和排序偏好仍沿version1兼容读取。
+
+项目侧栏可新建、改名、删除、选择全部／未分组及业务组；同一表格展平组头与环境行，折叠后不渲染隐藏环境。组名／创建时间／共享手动顺序、独立组内排序与折叠偏好可重开读回；删除组保留环境和全部浏览器身份。批量移组经过数量／目标确认，完整未筛选的手动范围开放上移／下移；缺成员、筛选或来源不一致不猜邻居。组头显示匹配／权限可见总数；未分组固定末尾。新文本有中英文，其他语言复用英文fallback，不称全部语言均已翻译。
+
+冲突回归实际检出5秒轮询自动清除写冲突的缺陷：现在失败写入保留草稿与错误，暂停该scope的自动确认，必须显式刷新核对再提交；刷新途中不提前开放保存。另一客户端通过真实IPC创建组后，普通保存返回冲突，等待超过一轮轮询仍保持禁用，刷新后正常重试成功。再次新建／改名不会替换现有草稿。页面、项目和保存视图切换统一处理未提交草稿，取消保留文本；Sidebar不再分别触发异步onSelect与同步onView，避免确认完成前就切页。保存视图更新包含grouping，取消应用不把下拉框误标为已应用。
+
+项目权限使用Server实际解析集合，经UiProject传递；本地显式全权，旧服务缺字段不推导新权。真实第二客户端使用正常分组控件完成创建与共享排序，由Owner独立API读回；撤回ManageGroups后新建入口消失、重排及已打开草稿保存禁用，草稿可显式取消；绕过UI的旧请求仍403。按操作者／来源／项目隔离缓存，旧请求generation不回填新scope，拒权清除组元数据。原环境列表也绑定读回scope与request generation，切项目不短暂显示前一范围，首次读取显示加载而不是0条。
+
+已运行的隔离验收入口：
+- `node tools/verify-profile-workspace.mjs`：PROFILE_WORKSPACE_LOGIC／GROUP_PRESENTATION_LOGIC PASS，覆盖偏好迁移／损坏恢复、持久tie、完整scope和邻居计算。
+- `npm --prefix desktop run build`：tsc与Vite通过；原bundle大于500kB警告保留，不调阈值掩盖。
+- `cargo test --locked -p fury-desktop --features tauri/custom-protocol`：59通过、0失败；后续仅React与验证器变化，复用同一Rust测试证据。
+- `python tools/verify-profile-workspace.py --agent target/release/fury-agent.exe --desktop target/debug/fury-desktop.exe --groups`：真实Tauri／Agent／SQLite普通控件CRUD、冲突恢复、移组／删除保留、同名稳定顺序、筛选禁重排、明暗／900×560／键盘、实际重启与100个真实组／10004环境的单列表验收。
+- 同一命令去掉`--groups`：原收藏／视图／列、批量冲突／取消／重试／撤销、空态、存储失败恢复、跨操作者偏好、1k／10k虚拟列表原生回归通过。
+- `python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/release/fury-agent.exe --core <已安装158内核> --desktop target/debug/fury-desktop.exe --cookie-lifecycle --handoff`：真实非超级用户PG、邻居重排／CAS、普通成员授权撤权与分组UI、双客户端Cookie管理／加密交接／失锁／撤销会话回归通过。临时Server／PG／原生窗口及WebView在finally正常退出回收，不改真实配置。
+
+证据保留在dist-win/environment-groups-workspace-{identity.json,frontend.log,desktop-tests.log,native.log,regression.log,team.log}及明暗截图。首个reload定位器未重新选择项目的失败日志保留；随后scope清除使旧测试的即时断言过早，改为等待真实读取，不注入DOM或凭据。最初的轮询冲突失败另保留environment-groups-conflict-before.log。最终构建身份、实测规模耗时与清理字节见STATE及DECISIONS，生产实现冻结后才做最终读回核验。
+
+EW16领域服务与完整稳定显示排序链收口；EW17和EW18只完成上述首批产品路径，仍部分完成。EW17继续拖拽、置顶／置底、跨项目／无项目总览、创建／导入默认组、移组预览／可撤销与动态排序交互冻结；EW18继续MRU实际记录／失效引用清理和多账号／组织完整原生旅程。EW05 Firefox全分区CRUD保持部分；AG新增17项只有方案落盘，尚未当成实现完成。本节交付是源码和隔离原生验证，不是安装新版或用户库迁移。

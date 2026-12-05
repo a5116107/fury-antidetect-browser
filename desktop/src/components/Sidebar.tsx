@@ -3,6 +3,7 @@
 
 import { useI18n } from "../i18n";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import type { Me, Project, Shell } from "../api";
 import { Icon } from "./Icon";
 
@@ -13,7 +14,7 @@ export function Sidebar({
   active,
   shell,
   me,
-  onSelect,
+  onNavigate,
   onNewProject,
   onSendProject,
   onShareProject,
@@ -21,15 +22,15 @@ export function Sidebar({
   onDeleteProject,
   onNewProfile,
   view,
-  onView,
   onSettings,
   onSupport,
+  groupNavigation,
 }: {
   projects: Project[];
   active: Project | null;
   shell: Shell;
   me: Me | null;
-  onSelect: (p: Project | null) => void;
+  onNavigate: (view: View, project?: Project | null) => void;
   onNewProject: (origin: "local" | "team") => void;
   /** Copy every profile in a local folder onto the server, into a project of
    *  the same name. */
@@ -39,11 +40,11 @@ export function Sidebar({
   onRenameProject: (p: Project) => void;
   onDeleteProject: (p: Project) => void;
   view: View;
-  onView: (v: View) => void;
   onNewProfile: () => void;
   onSettings: () => void;
   /** Settings at the About tab, scrolled to the donation address. */
   onSupport: () => void;
+  groupNavigation?: ReactNode;
 }) {
   const { t } = useI18n();
   const local = shell.mode === "local";
@@ -81,8 +82,7 @@ export function Sidebar({
                 onClick={() => {
                   // Choosing Profiles clears the filter. It is the master list:
                   // every profile on this machine, whatever project it is in.
-                  if (v === "profiles") onSelect(null);
-                  onView(v);
+                  onNavigate(v, v === "profiles" ? null : undefined);
                 }}
               >
                 <span>{t(`nav.${v}` as never)}</span>
@@ -125,8 +125,7 @@ export function Sidebar({
             <button
               className={p.id === active?.id && view === "profiles" ? "nav active" : "nav"}
               onClick={() => {
-                onSelect(p);
-                onView("profiles");
+                onNavigate("profiles", p);
               }}
               // Right-click is where renaming and deleting live: a row that
               // grows two buttons on hover moves the thing being aimed at.
@@ -187,6 +186,7 @@ export function Sidebar({
                 </button>
               </div>
             )}
+            {p.id === active?.id && p.origin === active.origin && view === "profiles" && groupNavigation}
           </div>
               ))}
           </div>

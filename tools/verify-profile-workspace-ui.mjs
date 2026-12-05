@@ -17,7 +17,92 @@ const settings=async(theme)=>{await button('设置').click();if(theme)await butt
 const native=()=>page.evaluate(()=>!!window.__TAURI_INTERNALS__);
 try {
   await page.waitForLoadState('domcontentloaded');assert.equal(await native(),true);
-  if(mode==='transfer') {
+  if(mode.startsWith('groups')) {
+    const invoke=(command,args={})=>page.evaluate(([command,args])=>window.__TAURI_INTERNALS__.invoke(command,args),[command,args]);
+    if(mode==='groups'){
+      await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
+      await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
+    }
+    await page.locator('.sidebar').getByRole('button',{name:/^Group workspace/}).click();
+    const nav=page.getByRole('region',{name:'业务分组',exact:true});
+    await nav.getByRole('button',{name:/^全部分组/}).waitFor();
+    const projects=await invoke('projects'),project=projects.find(p=>p.name==='Group workspace');
+    const read=()=>invoke('profile_groups',{origin:'local',projectId:project.id,edit:null});
+    const rowKeys=()=>page.locator('.tableWrap tr[data-profile-key]').evaluateAll(rows=>rows.map(row=>row.dataset.profileKey));
+    const saveDraft=async()=>{await page.locator('.profileGroupDraft').getByRole('button',{name:'保存',exact:true}).click()};
+    if(mode==='groups') {
+      await wait(async()=>await page.locator('tr[data-group]').count()===3,'Actual group headers share the original table');
+      assert.deepEqual(await page.locator('tr[data-group] strong').allTextContents(),['Group 2','Group 10','未分组']);
+      await nav.getByRole('button',{name:'新建分组',exact:true}).click();
+      await page.getByRole('textbox',{name:'分组名称',exact:true}).fill('Work group');await saveDraft();
+      await nav.getByRole('button',{name:'Work group的分组操作',exact:true}).click();await nav.getByRole('button',{name:'重命名分组',exact:true}).click();
+      await page.getByRole('textbox',{name:'分组名称',exact:true}).fill('Daily work');
+      assert.equal(await nav.getByRole('button',{name:'新建分组',exact:true}).isDisabled(),true,'A second create must not replace an existing draft');
+      for(const destination of ['任务中心','环境']) {
+        await page.locator('.sidebar nav').getByRole('button',{name:destination,exact:true}).click();
+        await page.locator('#ask-confirm').waitFor();await page.locator('.askScrim').getByRole('button',{name:'取消',exact:true}).click();
+        assert.equal(await page.getByRole('textbox',{name:'分组名称',exact:true}).inputValue(),'Daily work','Cancel navigation keeps the current group draft');
+      }
+      const current=await read();await invoke('profile_groups',{origin:'local',projectId:project.id,edit:{expected_revision:current.revision,change:{action:'create',name:'External peer'}}});
+      await saveDraft();await page.getByRole('alert').filter({hasText:'草稿已保留'}).waitFor();
+      assert.equal(await page.getByRole('textbox',{name:'分组名称',exact:true}).inputValue(),'Daily work');
+      await page.waitForTimeout(5600);
+      assert.equal(await page.locator('.profileGroupDraft').getByRole('button',{name:'保存',exact:true}).isDisabled(),true,'Background polling must not silently acknowledge a conflict');
+      await nav.getByRole('button',{name:'刷新后核对',exact:true}).click();
+      await wait(async()=>await page.locator('.profileGroupDraft').getByRole('button',{name:'保存',exact:true}).isEnabled(),'Fresh group revision permits reviewed retry');await saveDraft();
+      await nav.getByRole('button',{name:'Daily work的分组操作',exact:true}).waitFor();
+      await page.getByRole('combobox',{name:'分组排序',exact:true}).selectOption('manual:asc');
+      await page.getByRole('button',{name:'上移Group 2',exact:true}).click();
+      await wait(async()=>(await read()).groups[0].name==='Group 2','Native group order independently read back');
+      await nav.getByRole('button',{name:/^Group 10\s*4$/}).click();
+      await page.getByRole('combobox',{name:'环境排序',exact:true}).selectOption('manual');
+      const group=(await read()).groups.find(g=>g.name==='Group 10');
+      let members=(await read()).members.filter(m=>m.group_id===group.id).sort((a,b)=>a.rank-b.rank||a.profile_id.localeCompare(b.profile_id));
+      assert.deepEqual(await rowKeys(),members.map(m=>'local:'+m.profile_id));
+      await page.getByRole('button',{name:'上移Account 10',exact:true}).click();
+      await wait(async()=>{members=(await read()).members.filter(m=>m.group_id===group.id).sort((a,b)=>a.rank-b.rank||a.profile_id.localeCompare(b.profile_id));return JSON.stringify(await rowKeys())===JSON.stringify(members.map(m=>'local:'+m.profile_id))},'Neighbour profile order saved and rendered');
+      await page.getByRole('button',{name:'名称',exact:true}).click();
+      let named=await rowKeys();await page.getByRole('button',{name:'名称',exact:true}).click();
+      const descending=await rowKeys();assert.deepEqual(descending.slice(0,2),named.slice(-2),'Equal names retain persistent rank under descending business order');
+      await reload();await page.locator('.sidebar').getByRole('button',{name:/^Group workspace/}).click();await nav.getByRole('button',{name:/^全部分组/}).waitFor();
+      await wait(async()=>JSON.stringify(await rowKeys())===JSON.stringify(descending),'Reopening reads the saved group selection and sort after its scoped environment response');
+      await search().fill('Account 10');assert.equal(await page.getByRole('button',{name:'上移Account 10',exact:true}).isDisabled(),true,'Filtered rows never guess a shared reorder');await search().fill('');
+      await page.getByRole('checkbox',{name:'Account 10',exact:true}).check();
+      await page.getByRole('combobox',{name:'移动所选到分组…',exact:true}).selectOption('~ungrouped');await page.locator('#ask-confirm').click();
+      await wait(async()=>await page.getByRole('checkbox',{name:'Account 10',exact:true}).count()===0,'Moved profile leaves the selected group, not the project');
+      const independent=await read();const profiles=await invoke('profiles',{projectId:project.id,origin:'local'});
+      const moved=profiles.find(p=>p.name==='Account 10');assert.equal(independent.members.find(m=>m.profile_id===moved.id).group_id,null);
+      await nav.getByRole('button',{name:/^全部分组/}).click();
+      await nav.getByRole('button',{name:'External peer的分组操作',exact:true}).click();await nav.getByRole('button',{name:'删除分组',exact:true}).click();
+      await page.locator('#ask-confirm').click();await wait(async()=>!(await read()).groups.some(g=>g.name==='External peer'),'Normal group delete retains all environments');
+      assert.equal((await invoke('profiles',{projectId:project.id,origin:'local'})).length,4);
+      await page.getByRole('button',{name:'折叠Group 10',exact:true}).click();
+      assert.equal(await page.getByRole('checkbox',{name:'Account 2',exact:true}).count(),0);
+      await page.screenshot({path:resolve('dist-win/environment-groups-workspace-native-dark.png')});
+      console.log('GROUP_WORKSPACE_NATIVE: PASS (ordinary CRUD/conflict draft/retry; group and profile rank readback; selection move/delete preservation; filtered reorder guard; saved group sort; original table)');
+    } else if(mode==='groups-minimum') {
+      await settings('浅色');await page.getByRole('button',{name:'展开Group 10',exact:true}).focus();await page.keyboard.press('Enter');
+      await page.getByRole('checkbox',{name:'Account 2',exact:true}).waitFor();
+      await page.screenshot({path:resolve('dist-win/environment-groups-workspace-native-light-900.png')});
+      await page.getByRole('button',{name:'折叠Group 10',exact:true}).click();
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Group controls fit the supported narrow native viewport');
+      console.log('GROUP_WORKSPACE_NARROW: PASS (light theme/900x560; normal keyboard expand/collapse; no root overflow)');
+    } else if(mode==='groups-restart') {
+      await page.getByRole('button',{name:'展开Group 10',exact:true}).waitFor();
+      assert.equal(await page.getByRole('combobox',{name:'分组排序',exact:true}).inputValue(),'manual:asc');
+      await page.getByRole('button',{name:'展开Group 10',exact:true}).click();
+      await page.getByRole('checkbox',{name:'Account 2',exact:true}).waitFor();
+      console.log('GROUP_WORKSPACE_RESTART: PASS (saved group order/collapse persists after real native/Agent restart)');
+    } else if(mode==='groups-scale') {
+      assert.equal((await read()).groups.length,100,'One hundred actual persisted business groups, not synthetic DOM headings');
+      const begin=performance.now();await button('刷新分组').click();
+      await wait(async()=> (await page.locator('.profileListCount').innerText()).includes('10004'),'Full real 10k project read',25000);
+      const rendered=await page.locator('tr[data-row]').count();assert.ok(rendered<100,'Same table virtualizes grouped rows');
+      await search().fill('Scale 09999');await page.getByRole('checkbox',{name:'Scale 09999',exact:true}).waitFor();await search().fill('');
+      await page.locator('.tableWrap').evaluate(e=>{e.scrollTop=e.scrollHeight});await page.getByRole('checkbox',{name:'Scale 09999',exact:true}).waitFor();
+      console.log(`GROUP_WORKSPACE_10K: PASS (100 real groups; ${(performance.now()-begin).toFixed(0)}ms refresh/search/end flow; ${rendered} profile DOM rows; one virtual list)`);
+    }
+  } else if(mode==='transfer') {
     await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
     await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
     await page.locator('.sidebar').getByRole('button',{name:/^Restore fixture/}).click();

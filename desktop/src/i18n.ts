@@ -1,3 +1,4 @@
+import { groupsEnglish, groupsChinese } from "./locales/groups";
 import {serviceEnglish,serviceChinese,serviceRussian} from "./locales/service";
 import {updatesEnglish,updatesChinese} from "./locales/updates";
 import {coresEnglish,coresChinese} from "./locales/cores";
@@ -72,6 +73,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 };
 
 const en = {
+  ...groupsEnglish,
   ...serviceEnglish,
   ...updatesEnglish,
   ...ssoEnglish,
@@ -1565,6 +1567,7 @@ export function dictionary(): Record<string, string> {
  *  translation stops the build rather than silently showing an identifier to a
  *  Russian-speaking operator. */
 const ru: Record<Key, string> = {
+  ...groupsEnglish,
   ...serviceRussian,
   ...ssoEnglish,
   "pool.deviceRecovery":"Устройство «{device}» было прервано. Восстановите его в разделе Cloud devices перед освобождением прокси.",
@@ -3101,6 +3104,7 @@ const ru: Record<Key, string> = {
 
 /** Simplified Chinese. A full record for the same reason as `ru`. */
 const zh: Record<Key, string> = {
+  ...groupsChinese,
   ...serviceChinese,
   ...updatesChinese,
   "pool.deviceRecovery":"设备“{device}”的运行已中断，请到云设备页面恢复设备，再释放代理占用。",

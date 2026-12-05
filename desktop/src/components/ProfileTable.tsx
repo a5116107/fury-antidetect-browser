@@ -14,6 +14,7 @@ import { profileKey, type ProfileColumn, type ProfileSortKey } from "../profileW
 import { useWhenStyle, when } from "../when";
 import { SortTh } from "./SortTh";
 import { proxyActionKey, proxyExit, type ProxyAction } from "../proxyAction";
+import type { ProfileSection } from "../profileGroups";
 
 type SortKey = ProfileSortKey;
 
@@ -85,7 +86,8 @@ export function ProfileTable({
   selected,
   onToggle,
   onToggleAll,
-  showProject, columns: columnPreference, favorites, onFavorite, sorting,
+  showProject, columns: columnPreference, favorites, onFavorite, sorting, manualRanks,
+  sections, onCollapseSection, onMoveGroup, onMoveProfile, canReorderGroups, canReorderProfiles,
 }: {
   profiles: Profile[];
   me: Me | null;
@@ -134,6 +136,14 @@ export function ProfileTable({
   favorites?: ReadonlySet<string>;
   onFavorite?: (profile: Profile) => void;
   sorting?: SortState<SortKey> & { click: (key: SortKey, first?: Dir) => void };
+  /** Domain metadata, keyed by origin:id, never copied into a Profile write. */
+  manualRanks?: ReadonlyMap<string, number>;
+  sections?: ProfileSection[];
+  onCollapseSection?: (ref: string) => void;
+  onMoveGroup?: (id: string, direction: -1 | 1) => void;
+  onMoveProfile?: (profile: Profile, direction: -1 | 1) => void;
+  canReorderGroups?: boolean;
+  canReorderProfiles?: boolean;
 }) {
   const { t, resolved } = useI18n();
   const [whenStyle] = useWhenStyle();
@@ -153,7 +163,7 @@ export function ProfileTable({
   const sort = sorting ?? { ...fallbackSort, click: (key: SortKey, first?: Dir) => setFallbackSort(s => nextSort(s, key, first)) };
   const show = (column: ProfileColumn) => columnPreference ? columnPreference.includes(column) : column !== "notes";
   const projectShown = showProject && show("project");
-  const profiles = sortRows(given, sort, (p, key) => {
+  const ordered = (rows: Profile[], order = sort) => sortRows(rows, order.key === null ? {...order, key: "name" as SortKey} : order, (p, key) => {
     switch (key) {
       case "name":
         return p.name;
@@ -175,8 +185,25 @@ export function ProfileTable({
       }
       case "lastOpened":
         return p.last_opened_at ? Date.parse(p.last_opened_at) : null;
+      case "manual":
+        return manualRanks?.get(profileKey(p));
     }
-  });
+  }, p => [p.origin, p.project_id, manualRanks?.get(profileKey(p)), profileKey(p)]);
+
+  type Item = {kind: "profile"; profile: Profile; section?: ProfileSection} | {kind: "group"; section: ProfileSection};
+  const items: Item[] = sections ? sections.flatMap(section => [
+    {kind: "group", section} as Item,
+    ...(section.collapsed ? [] : ordered(section.profiles, section.sort ? {...sort, ...section.sort} : sort).map(profile => ({kind: "profile", profile, section} as Item))),
+  ]) : ordered(given).map(profile => ({kind: "profile", profile}));
+  const profiles = items.flatMap(item => item.kind === "profile" ? [item.profile] : []);
+  const positions = new Map<string, {index: number; count: number}>();
+  const sectionKeys = new Map<string, string[]>();
+  for (const item of items) if (item.kind === "profile" && item.section) {
+    const keys = sectionKeys.get(item.section.ref) ?? []; keys.push(profileKey(item.profile)); sectionKeys.set(item.section.ref, keys);
+  }
+  for (const keys of sectionKeys.values()) {
+    keys.forEach((key, index) => positions.set(key, {index, count: keys.length}));
+  }
 
   // Windowing (docs/16 5.8). Measured before it was written: a full render
   // of 2 000 rows cost ~120 ms and 4 MB of DOM, and the list re-renders on
@@ -189,8 +216,8 @@ export function ProfileTable({
   const tableRef = useRef<HTMLTableElement>(null);
   const [rowHeight, setRowHeight] = useState(58);
   const [range, setRange] = useState({ start: 0, end: WINDOW_FROM });
-  const windowed = profiles.length > WINDOW_FROM;
-  const rowIdentity = given.map(profileKey).join("|");
+  const windowed = items.length > WINDOW_FROM;
+  const rowIdentity = items.map(item => item.kind === "profile" ? profileKey(item.profile) : `group:${item.section.ref}`).join("|");
   useLayoutEffect(() => {
     const scroller = tableRef.current?.parentElement;
     if (scroller) scroller.scrollTop = 0;
@@ -204,7 +231,7 @@ export function ProfileTable({
       const top = scroller.scrollTop;
       const view = scroller.clientHeight || 600;
       const start = Math.max(0, Math.floor(top / rowHeight) - BUFFER);
-      const end = Math.min(profiles.length, Math.ceil((top + view) / rowHeight) + BUFFER);
+      const end = Math.min(items.length, Math.ceil((top + view) / rowHeight) + BUFFER);
       setRange((r) => (r.start === start && r.end === end ? r : { start, end }));
     };
     update();
@@ -215,7 +242,7 @@ export function ProfileTable({
       scroller.removeEventListener("scroll", update);
       ro.disconnect();
     };
-  }, [windowed, rowHeight, profiles.length, rowIdentity, sort.key, sort.dir]);
+  }, [windowed, rowHeight, items.length, rowIdentity, sort.key, sort.dir]);
   useLayoutEffect(() => {
     if (!windowed) return;
     // Correct the estimate from the rows actually on screen.
@@ -227,11 +254,11 @@ export function ProfileTable({
     if (avg > 20 && Math.abs(avg - rowHeight) > 2) setRowHeight(avg);
   });
 
-  if (profiles.length === 0) {
+  if (items.length === 0) {
     return <p className="empty pad">{t("row.emptyProject")}</p>;
   }
 
-  const visible = windowed ? profiles.slice(range.start, range.end) : profiles;
+  const visible = windowed ? items.slice(range.start, range.end) : items;
   const columns = 3 + Number(projectShown) + Number(show("proxy")) + Number(show("status")) + Number(show("lastOpened")) + Number(show("notes"));
   const selectedVisible = profiles.filter(p => selected.has(profileKey(p))).length;
 
@@ -269,7 +296,18 @@ export function ProfileTable({
             <td colSpan={columns} style={{ padding: 0, border: 0 }} />
           </tr>
         )}
-        {visible.map((p) => {
+        {visible.map((item) => {
+          if (item.kind === "group") {
+            const section = item.section, name = section.id ? section.name : t("pg.ungrouped");
+            const groupIndex = sections!.filter(s => s.id !== null).findIndex(s => s.id === section.id);
+            return <tr key={`group:${section.ref}`} data-group={section.ref} className="profileGroupHeader" style={{height: rowHeight}}><td colSpan={columns}>
+              <div className="profileGroupHeading"><button className="ghost small" aria-expanded={!section.collapsed} aria-label={t(section.collapsed ? "pg.expand" : "pg.collapse", {name})} onClick={() => onCollapseSection?.(section.ref)}>{section.collapsed ? "+" : "−"}</button>
+                <strong>{name}</strong><span className="muted small">{t("pg.count", {shown: section.profiles.length, total: section.total})}</span><div className="spacer" />
+                {section.id && onMoveGroup && <><button className="ghost small" disabled={!canReorderGroups || groupIndex === 0} aria-label={t("pg.moveUp", {name})} onClick={() => onMoveGroup(section.id!, -1)}>↑</button><button className="ghost small" disabled={!canReorderGroups || groupIndex === sections!.filter(s => s.id !== null).length - 1} aria-label={t("pg.moveDown", {name})} onClick={() => onMoveGroup(section.id!, 1)}>↓</button></>}
+              </div>
+            </td></tr>;
+          }
+          const p = item.profile;
           const canLaunch = p.permissions.includes("launch");
           const canForce = p.permissions.includes("manage_access");
           const canReveal = p.permissions.includes("reveal_secrets");
@@ -305,7 +343,7 @@ export function ProfileTable({
           const verdictText = verdict.notes.map((n) => t(n.key, n.vars)).join(" · ");
 
           return (
-            <tr key={profileKey(p)} data-row className={selected.has(profileKey(p)) ? "picked" : undefined}>
+            <tr key={profileKey(p)} data-row data-profile-key={profileKey(p)} className={selected.has(profileKey(p)) ? "picked" : undefined}>
               <td className="checkCol">
                 <input
                   type="checkbox"
@@ -508,6 +546,10 @@ export function ProfileTable({
               {show("notes") && <td className="profileNotes" title={p.notes}>{p.notes || "—"}</td>}
               <td className="actions">
                 <div className="rowActions">
+                {item.section && onMoveProfile && <>
+                  <button className="ghost small" disabled={!canReorderProfiles || (item.section.sort?.key ?? sort.key) !== "manual" || positions.get(profileKey(p))?.index === 0} aria-label={t("pg.moveUp", {name: p.name})} onClick={() => onMoveProfile(p, -1)}>↑</button>
+                  <button className="ghost small" disabled={!canReorderProfiles || (item.section.sort?.key ?? sort.key) !== "manual" || positions.get(profileKey(p))?.index === (positions.get(profileKey(p))?.count ?? 0) - 1} aria-label={t("pg.moveDown", {name: p.name})} onClick={() => onMoveProfile(p, 1)}>↓</button>
+                </>}
                 {!open && !locked && canLaunch && (
                   <button
                     disabled={busy || starting || verdict.level === "block"}
@@ -571,8 +613,8 @@ export function ProfileTable({
             </tr>
           );
         })}
-        {windowed && range.end < profiles.length && (
-          <tr aria-hidden="true" style={{ height: (profiles.length - range.end) * rowHeight }}>
+        {windowed && range.end < items.length && (
+          <tr aria-hidden="true" style={{ height: (items.length - range.end) * rowHeight }}>
             <td colSpan={columns} style={{ padding: 0, border: 0 }} />
           </tr>
         )}
