@@ -465,6 +465,7 @@ def native(args, agent, home, profile, verifier="verify-profile-identity.mjs", s
                     ],
                     check=True,
                     timeout=180 if verifier=="verify-activity-panel.mjs" else 120,
+                    env={**os.environ,"FURY_NATIVE_OWNER_PID":str(app.pid),"FURY_COOKIE_EXPORT_HOME":str(home)},
                 )
         finally:
             if app.poll() is None:

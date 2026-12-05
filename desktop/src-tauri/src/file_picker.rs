@@ -1,26 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! One native chooser, shared by core imports and local backup operations.
+//! One native chooser for imports, backups and explicitly saved Cookie files.
 use std::sync::atomic::{AtomicBool, Ordering};
 use crate::commands::ApiErr;
 static CLOSING: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy)]
-pub enum Kind { CoreArchive, BackupArchive, AndroidApk, Directory }
+pub enum Kind { CoreArchive, BackupArchive, AndroidApk, Directory, CookieJson, CookieText }
 
 impl Kind {
     #[cfg(target_os = "linux")]
     fn title(self) -> &'static str { match self {
         Self::CoreArchive => "Choose a browser archive", Self::BackupArchive => "Choose a Fury backup", Self::Directory => "Choose a folder",
         Self::AndroidApk => "Choose an Android APK",
+        Self::CookieJson|Self::CookieText => "Save cookies",
     } }
     #[cfg(any(windows, target_os = "linux"))]
     fn patterns(self) -> &'static [&'static str] { match self {
         Self::CoreArchive => &["*.tar.xz", "*.zip"], Self::BackupArchive => &["*.furybackup"], Self::Directory => &[],
         Self::AndroidApk => &["*.apk"],
+        Self::CookieJson=> &["*.json"],Self::CookieText=> &["*.txt"],
     } }
     fn failed(self) -> ApiErr { let code = match self {
         Self::CoreArchive=>"core.pickerFailed",Self::AndroidApk=>"device.pickerFailed",Self::BackupArchive|Self::Directory=>"backup.pickerFailed",
+        Self::CookieJson|Self::CookieText=>"ce.pickerFailed",
     }; ApiErr::coded(code, code) }
 }
 
@@ -69,10 +72,12 @@ pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>)
             use tauri::Manager;
             let _active = active;
             let parent = _app.get_webview_window("main").and_then(|w| w.gtk_window().ok());
-            let action = if matches!(kind, Kind::Directory) { gtk::FileChooserAction::SelectFolder } else { gtk::FileChooserAction::Open };
+            let saving=matches!(kind,Kind::CookieJson|Kind::CookieText);
+            let action = if saving{gtk::FileChooserAction::Save}else if matches!(kind, Kind::Directory) { gtk::FileChooserAction::SelectFolder } else { gtk::FileChooserAction::Open };
             let dialog = gtk::FileChooserDialog::with_buttons(Some(kind.title()), parent.as_ref(), action,
-                &[("_Cancel", gtk::ResponseType::Cancel), ("_Open", gtk::ResponseType::Accept)]);
+                &[("_Cancel", gtk::ResponseType::Cancel), (if saving{"_Save"}else{"_Open"}, gtk::ResponseType::Accept)]);
             dialog.set_modal(true);
+            if saving{dialog.set_do_overwrite_confirmation(true);dialog.set_current_name(if matches!(kind,Kind::CookieJson){"fury-cookies.json"}else{"fury-cookies.txt"});}
             if let Some(initial) = initial { dialog.set_current_folder(initial); }
             if !matches!(kind, Kind::Directory) {
                 let filter = gtk::FileFilter::new(); filter.set_name(Some(kind.title()));
@@ -102,6 +107,8 @@ pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>)
                 Kind::CoreArchive => { let filter=kind.patterns().join(";"); format!("$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Browser archives ({filter})|{filter}';$d.CheckFileExists=$true;") },
                 Kind::BackupArchive => "$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Fury backup (*.furybackup)|*.furybackup';$d.CheckFileExists=$true;".into(),
                 Kind::AndroidApk => "$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Android APK (*.apk)|*.apk';$d.CheckFileExists=$true;".into(),
+                Kind::CookieJson=>"$d=[Windows.Forms.SaveFileDialog]::new();$d.Title='Save cookies';$d.Filter='JSON (*.json)|*.json';$d.FileName='fury-cookies.json';$d.DefaultExt='json';$d.AddExtension=$true;$d.OverwritePrompt=$true;".into(),
+                Kind::CookieText=>"$d=[Windows.Forms.SaveFileDialog]::new();$d.Title='Save cookies';$d.Filter='Text (*.txt)|*.txt';$d.FileName='fury-cookies.txt';$d.DefaultExt='txt';$d.AddExtension=$true;$d.OverwritePrompt=$true;".into(),
                 Kind::Directory => "$d=[Windows.Forms.FolderBrowserDialog]::new();$d.Description='Choose a Fury backup or recovery folder';$d.ShowNewFolderButton=$true;if($env:FURY_PICKER_INITIAL){$d.SelectedPath=$env:FURY_PICKER_INITIAL;}".into(),
             };
             let selected = if matches!(kind, Kind::Directory) { "$d.SelectedPath" } else { "$d.FileName" };
@@ -111,7 +118,9 @@ pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>)
         };
         #[cfg(target_os = "macos")]
         let mut command = {
-            let script = if matches!(kind, Kind::Directory) { "try\nPOSIX path of (choose folder)\non error number -128\nreturn \"\"\nend try" }
+            let script = if matches!(kind,Kind::CookieJson){"try\nPOSIX path of (choose file name default name \"fury-cookies.json\")\non error number -128\nreturn \"\"\nend try"}
+                else if matches!(kind,Kind::CookieText){"try\nPOSIX path of (choose file name default name \"fury-cookies.txt\")\non error number -128\nreturn \"\"\nend try"}
+                else if matches!(kind, Kind::Directory) { "try\nPOSIX path of (choose folder)\non error number -128\nreturn \"\"\nend try" }
                 else { "try\nPOSIX path of (choose file)\non error number -128\nreturn \"\"\nend try" };
             let mut command = std::process::Command::new("/usr/bin/osascript"); command.args(["-e", script]); command
         };

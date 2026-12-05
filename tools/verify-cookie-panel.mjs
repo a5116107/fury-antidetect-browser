@@ -40,8 +40,10 @@ try{
   const row={id:"saved-"+(++counter),revision:"v"+counter,editable:true,session:!op.cookie.expires,cookie:structuredClone(op.cookie)};
   records.push(row);return {state:"applied",record:copy(row,false)};
  };
- api.exportCookies=async()=>{active=true;stage="starting";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
- api.importCookies=async()=>{active=true;stage="exchanging";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
+ let exportComplete=true;
+ (window as any).exportComplete=(value:boolean)=>{exportComplete=value;};
+ api.previewCookieExport=async()=>({token:{expires_at:Math.floor(Date.now()/1000)+600,version:"fixture",signature:"fixture"},count:1,complete:exportComplete,shared:0,third_party:0,domains:[{domain:"example.test",count:1}],formats:Object.fromEntries(["json","netscape","header"].map(format=>[format,{allowed:exportComplete&&format==="json",reason:exportComplete?"ce.lossy":"ck.partitionUnknown"}]))}) as any;
+ api.finishCookieExport=async()=>{active=true;stage="starting";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
  api.previewCookieImport=async(_id,_origin,_request,input)=>({token:{expires_at:Math.floor(Date.now()/1000)+600,signature:"fixture"},total:3,counts:{ready:1,duplicate:1,invalid:1},rows:[
   {index:1,line:1,format:"json",state:"ready",code:null,superseded_by:null,cookie:{name:"import-fixture",domain:"example.test",path:"/"},effect:"add"},
   {index:2,line:2,format:"json",state:"duplicate",code:null,superseded_by:1,cookie:{name:"duplicate",domain:"example.test",path:"/"},effect:"update"},
@@ -49,7 +51,8 @@ try{
  api.applyCookieImport=async()=>{active=true;stage="exchanging";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
  (window as any).importFinish=()=>{active=false;complete?.({state:"applied",reason:null,applied:1,failed:0,not_run:0,results:[{index:1,state:"applied"}]})};
  api.cookieOperation=async(_id,_request,cancel)=>{if(cancel&&stage==="starting"){requested=true;setTimeout(()=>{active=false;reject?.({code:"ck.cancelled"})},120)}return {active,operation:{stage,can_cancel:stage==="starting",cancel_requested:requested}}};
- (window as any).fixtureFinish=()=>{active=false;complete?.({imported:1,skipped:0,session_only:0,complete:false,scope:"default_partition",cookies:[{name:"fixture",value:"fixture-text",domain:"example.test"}]})};
+ (window as any).fixtureFinish=()=>{active=false;complete?.({count:1,text:'[{"name":"fixture","value":"fixture-text","domain":"example.test"}]'})};
+ (window as any).exportCancel=()=>{active=false;complete?.({cancelled:true})};
  let activityDone:any=null,activityReject:any=null;
  const activityResult={snapshot:"activity-fixture",expires_in_seconds:120,engine:"chromium",source:"native_retained_history",observed_at_ms:Date.now(),days:30,history_state:"retained_snapshot",tabs_state:"not_running",tabs_observed_at_ms:null,kind:"sites",offset:0,total:1,items:[{key:"activity.example.test",registrable_domain:"example.test",origins:["https://activity.example.test"],retained_visits:2,last_visit_ms:Date.now(),current_tabs:0}],next_offset:null,retained_visits:2,current_tabs:0};
  (window as any).activityReleased=0;
@@ -59,7 +62,7 @@ try{
   return new Promise((res,rej)=>{activityDone=res;activityReject=rej;});
  }) as any;
  (window as any).activityFinish=(busy=false)=>activityDone?.({...activityResult,...busy?{history_state:"busy",retained_visits:null,items:activityResult.items.map(row=>({...row,retained_visits:null}))}:{}});
- function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);(window as any).activityGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","read_site_activity"]:["view","launch"]}));return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};
+ function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);(window as any).activityGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","read_site_activity"]:["view","launch"]}));(window as any).exportGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","export_cookies","manage_site_data"]:["view","launch"]}));return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};
  createRoot(document.getElementById("root")!).render(<App/>);
  `;
  server=await createServer({root,server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error',plugins:[{
@@ -163,15 +166,26 @@ try{
  await dialog.getByRole('checkbox',{name:'确认导入所选 1 条，并更新其中匹配的已有记录。',exact:true}).check();
  await button('导入 1 条').click();await dialog.getByText('正在交换 Cookie，等待确定结果…',{exact:true}).waitFor();
  await page.evaluate(()=>window.importFinish());await dialog.getByText('导入已核对',{exact:true}).waitFor();
- await dialog.locator('summary').filter({hasText:'从环境读取'}).click();
- await button('读取导出 JSON').click();await button('取消操作').waitFor();await button('取消操作').click();
+ await dialog.getByRole('group',{name:'导入 / 导出',exact:true}).getByRole('button',{name:'导出 Cookie',exact:true}).click();
+ await page.evaluate(()=>window.exportComplete(false));await button('预览导出').click();
+ assert.equal(await button('高级：显示文件内容').isDisabled(),true,'Unknown full-partition provenance is not presented as a full environment export');
+ await page.evaluate(()=>window.exportComplete(true));await button('预览导出').click();
+ await dialog.getByRole('checkbox',{name:'确认导出这 1 条含登录数据的记录。',exact:true}).check();
+ await button('保存文件…').click();await page.evaluate(()=>window.exportCancel());await dialog.getByText('已取消保存，未写入文件。',{exact:true}).waitFor();
+ await dialog.getByRole('checkbox',{name:'确认导出这 1 条含登录数据的记录。',exact:true}).check();
+ await button('高级：显示文件内容').click();await button('取消操作').waitFor();await button('取消操作').click();
  await dialog.getByText('已在 Cookie 交换前取消，现有数据未改动。',{exact:true}).waitFor();
- await button('读取导出 JSON').click();await page.evaluate(()=>window.fixtureFinish());
- await dialog.getByText(/本次只读取默认用户上下文，非完整环境导出/).waitFor();
- assert.ok((await page.locator('#ck-text').inputValue()).includes('fixture-text'));
+ await dialog.getByRole('checkbox',{name:'确认导出这 1 条含登录数据的记录。',exact:true}).check();
+ await button('高级：显示文件内容').click();await page.evaluate(()=>window.fixtureFinish());
+ assert.ok((await dialog.getByRole('textbox',{name:'导出文件内容',exact:true}).inputValue()).includes('fixture-text'));
+ await page.evaluate(()=>window.exportGrant(false));await dialog.getByRole('textbox',{name:'导出文件内容',exact:true}).waitFor({state:'detached'});
+ assert.equal(await button('预览导出').isDisabled(),true,'Revocation clears visible export text');
+ await page.evaluate(()=>window.exportGrant(true));await button('预览导出').click();
+ await dialog.getByRole('checkbox',{name:'确认导出这 1 条含登录数据的记录。',exact:true}).check();
+ await button('高级：显示文件内容').click();await page.evaluate(()=>{window.exportGrant(false);window.fixtureFinish();});
+ await page.waitForTimeout(50);assert.equal(await dialog.getByRole('textbox',{name:'导出文件内容',exact:true}).count(),0,'Late export results never repopulate a revoked view');
+ console.log('COOKIE_EXPORT_UI: PASS (actual component with synthetic transport; explicit preview/consent; cancel; advanced reveal; incomplete scope guards; visible-text and late-result revocation isolation)');
  await button('关闭').click();
- const discard=page.getByRole('dialog').filter({hasText:'放弃未保存的 Cookie 修改？'});
- await discard.getByRole('button',{name:'丢弃草稿',exact:true}).click();
  await page.getByRole('button',{name:'撤销测试读取权限',exact:true}).click();await page.getByRole('button',{name:'重新打开面板',exact:true}).click();
  await dialog.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
  assert.equal(await page.locator('#cookie-import-input').isDisabled(),true);

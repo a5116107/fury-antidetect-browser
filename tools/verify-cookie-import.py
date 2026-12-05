@@ -238,6 +238,49 @@ def verify(agent, profile):
     )
 
 
+def verify_export(agent, profile):
+    def manage(operation, error=False, code=None):
+        return agent.call("profile.cookies.manage", dict(id=profile, request_id=str(uuid.uuid4()), operation=operation), error=error, code=code)
+    def preview(scope, format="json"):
+        return manage(dict(action="export_preview", scope=scope, format=format))
+    def read(scope, plan, format="json", **flags):
+        return manage(dict(action="export_read", scope=scope, format=format, token=plan["token"], ack=True), **flags)
+    def cookies():
+        return agent.call("profile.cookies.export", dict(id=profile))["cookies"]
+    def canonical(rows):
+        return sorted(json.dumps(row,sort_keys=True) for row in rows)
+    partitioned=[dict(name="export_partition",value=value,domain="cdn.third.invalid",path="/",secure=True,partitionKey=dict(topLevelSite=site,hasCrossSiteAncestor=True)) for site,value in [("https://check.invalid","SITE_EXPORT_SECRET"),("https://other.invalid","OTHER_EXPORT_SECRET")]]
+    agent.call("profile.cookies.import",dict(id=profile,cookies=partitioned))
+    original=cookies();all_scope=dict(kind="all")
+    plan=preview(all_scope)
+    assert plan["count"]==len(original) and "SECRET" not in json.dumps(plan)
+    result=read(all_scope,plan)
+    assert canonical(json.loads(result["text"]))==canonical(original)
+    scope=dict(kind="site",url="https://www.check.invalid/")
+    plan=preview(scope)
+    assert plan["shared"]>=1 and plan["third_party"]==1
+    result=read(scope,plan)
+    rows=json.loads(result["text"])
+    assert any(c["value"]=="SITE_EXPORT_SECRET" for c in rows)
+    assert not any(c["value"]=="OTHER_EXPORT_SECRET" for c in rows)
+    assert all(c.get("partitionKey") or c["domain"] in ["www.check.invalid",".check.invalid"] for c in rows)
+    metadata=manage(dict(action="list",limit=100))
+    first=metadata["records"][0];selected=dict(kind="selected",targets=[dict(id=first["id"],revision=first["revision"])])
+    plan=preview(selected);assert plan["count"]==1
+    assert len(json.loads(read(selected,plan)["text"]))==1
+    read(selected,plan,"netscape",error=True,code="ce.changed")
+    expired=json.loads(json.dumps(plan));expired["token"]["expires_at"]=0
+    read(selected,expired,error=True,code="ce.expired")
+    plan=preview(all_scope,"netscape");assert not plan["formats"]["netscape"]["allowed"]
+    read(all_scope,plan,"netscape",error=True,code="ce.lossy")
+    assert canonical(cookies())==canonical(original), "Exports never mutate the browser jar"
+    plan=preview(all_scope)
+    agent.call("profile.cookies.import",dict(id=profile,cookies=[dict(name="export_concurrent",value="PEER_EXPORT_SECRET",domain="other.invalid",path="/")]))
+    read(all_scope,plan,error=True,code="ce.changed")
+    manage(dict(action="export_preview",scope=dict(kind="site",url="https://user:secret@check.invalid/"),format="json"),error=True,code="ce.invalidSite")
+    print("COOKIE_EXPORT_RUNTIME: PASS (real all/selected/site scopes; shared parent and exact schemeful third-party partitions; JSON field/value fidelity; lossy formats blocked; masked metadata tokens; expiry/format/concurrent-jar fences; original cookies unchanged)",flush=True)
+
+
 def verify_short_writes():
     class Writer:
         def __init__(self, width):
@@ -263,6 +306,69 @@ def verify_short_writes():
         "IPC_SHORT_WRITE: PASS (actual shared writer, >1MiB fragmented frames and closed-stream failure)",
         flush=True,
     )
+
+
+def native_linux_export(args,agent,home,profile,stack):
+    import gi
+    gi.require_version("Atspi","2.0")
+    from gi.repository import Atspi,GLib
+    helpers=runpy.run_path(str(HERE/"verify-focus.py"))
+    fixture=[dict(name="linux_export",value="LINUX_EXPORT_SECRET",domain="check.invalid",path="/",expires=int(time.time())+3600)]
+    agent.call("profile.cookies.import",dict(id=profile,cookies=fixture))
+    original=agent.call("profile.cookies.export",dict(id=profile))["cookies"]
+    nodes,button,desktop=helpers["native_linux_client"](args,agent,home,stack)
+    def action(label,role=None):
+        def locate():
+            assert desktop.poll() is None,"Linux export desktop remains open"
+            try:return next((node for node in nodes() if node.get_name()==label and (role is None or node.get_role()==role)),None)
+            except GLib.GError as error:
+                if error.domain!="atspi_error":raise
+                return None
+        node=IDENTITY["WAIT"](locate,"Linux export control "+label,20)
+        if not node.get_state_set().contains(Atspi.StateType.SHOWING):node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+        assert node.get_action_iface().do_action(0)
+        return node
+    source=agent.call("profiles.get",dict(id=profile))
+    action(source["name"],Atspi.Role.CHECK_BOX)
+    button("Websites & data").get_action_iface().do_action(0)
+    action("Import / export",Atspi.Role.PAGE_TAB)
+    action("Export cookies")
+    button("Review export").get_action_iface().do_action(0)
+    consent=f"I confirm exporting these {len(original)} records containing login data."
+    action(consent,Atspi.Role.CHECK_BOX)
+    button("Save file…").get_action_iface().do_action(0)
+    button("Cancel").get_action_iface().do_action(0)
+    def cancelled():
+        try:
+            for n in nodes():
+                if n.get_name()=="Save cancelled; no file was written.":return True
+                try:
+                    text=n.get_text_iface()
+                    if text and Atspi.Text.get_text(text,0,-1)=="Save cancelled; no file was written.":return True
+                except GLib.GError as error:
+                    if error.domain!="atspi_error":raise
+        except GLib.GError as error:
+            if error.domain!="atspi_error":raise
+        return False
+    IDENTITY["WAIT"](cancelled,"GTK cancel returns without file",15)
+    action(consent,Atspi.Role.CHECK_BOX)
+    button("Save file…").get_action_iface().do_action(0)
+    def name_entry():
+        try:
+            for n in nodes():
+                if n.get_editable_text_iface() and n.get_text_iface() and n.get_state_set().contains(Atspi.StateType.EDITABLE):
+                    if Atspi.Text.get_text(n,0,-1)=="fury-cookies.json":return n
+        except GLib.GError as error:
+            if error.domain!="atspi_error":raise
+        return None
+    edit=IDENTITY["WAIT"](name_entry,"GTK native file name",15)
+    path=home/"linux-export.json"
+    assert Atspi.EditableText.set_text_contents(edit,str(path))
+    button("Save").get_action_iface().do_action(0)
+    IDENTITY["WAIT"](path.exists,"Actual GTK export file",20)
+    data=json.loads(path.read_text(encoding="utf-8"));assert data==original
+    assert agent.call("profile.cookies.export",dict(id=profile))["cookies"]==original
+    print("COOKIE_EXPORT_LINUX_NATIVE: PASS (actual GTK/WebKit controls; explicit range preview and sensitive consent; GTK save dialog cancel and filename/save; actual file and independent browser unchanged readback)",flush=True)
 
 
 def run(args):
@@ -326,14 +432,18 @@ def run(args):
                     last_opened_at=None,
                 ),
             )["id"]
-            agent.call("profile.launch", dict(id=profile, cdp=True, headless=True))
             if not args.native_only:
+                agent.call("profile.launch", dict(id=profile, cdp=True, headless=True))
                 verify(agent, profile)
-            agent.call("profile.stop", dict(id=profile))
+                verify_export(agent, profile)
+                agent.call("profile.stop", dict(id=profile))
             if args.desktop:
-                IDENTITY["native"](
-                    args, agent, home, profile, "verify-cookie-import-panel.mjs"
-                )
+                if os.name!="nt":native_linux_export(args,agent,home,profile,stack)
+                else:
+                    IDENTITY["native"](
+                        args, agent, home, profile, "verify-cookie-export-panel.mjs" if getattr(args,"export_panel",False) else "verify-cookie-import-panel.mjs",
+                        [(900,560)] if getattr(args,"compact_only",False) else None
+                    )
         finally:
             if agent.process and agent.process.poll() is None:
                 with contextlib.suppress(Exception):
@@ -341,7 +451,8 @@ def run(args):
                         agent.call("profile.stop", dict(id=id))
             agent.stop()
             if (home / "runtime.log").exists():
-                (HERE.parent / "dist-win/cookie-import-agent.log").write_bytes(
+                evidence=f"cookie-{'export' if getattr(args,'export_panel',False) or (os.name!='nt' and args.desktop) else 'import'}-{os.name}-agent.log"
+                (HERE.parent / "dist-win" / evidence).write_bytes(
                     (home / "runtime.log").read_bytes()
                 )
     if before is not None:
@@ -358,4 +469,6 @@ if __name__ == "__main__":
     p.add_argument("--core", type=Path, required=True)
     p.add_argument("--desktop", type=Path)
     p.add_argument("--native-only", action="store_true")
+    p.add_argument("--export-panel", action="store_true")
+    p.add_argument("--compact-only", action="store_true")
     run(p.parse_args())

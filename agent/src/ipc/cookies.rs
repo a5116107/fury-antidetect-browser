@@ -332,7 +332,7 @@ impl Agent {
                         .to_owned()
                 }
             };
-            let import_scope={
+            let snapshot_scope={
                 let running=self.running.lock().await;let entry=running.get(&id).ok_or_else(||Coded{code:"ck.changed",message:"ck.changed".into()})?;
                 let capability=entry.health.as_ref().map(|health|json!({"engine":health.expected["engine"],"major":health.expected["engine_major"],"clientHints":health.expected["clientHints"]})).unwrap_or(Value::Null);
                 format!("{}:{:x}:{:x}",id,sha2::Sha256::digest(serde_json::to_vec(&capability)?),sha2::Sha256::digest(actor_key(actor.as_ref())))
@@ -351,14 +351,14 @@ impl Agent {
                         "scope":if crate::bidi::is_endpoint(&ws){"default_partition"}else{"profile"},
                         "complete":!crate::bidi::is_endpoint(&ws)})),
                     Exchange::Manage(request) if batched => {
-                        crate::cookies::manage::run(&ws,&import_scope,self.store.vault(),request,|dispatch| {let operation=&operation;let actor=&actor;let id=&id;let agent=self.as_ref();async move {
+                        crate::cookies::manage::run(&ws,&id,&snapshot_scope,self.store.vault(),request,|dispatch| {let operation=&operation;let actor=&actor;let id=&id;let agent=self.as_ref();async move {
                             agent.profile_data_authority(&id,action,actor.as_ref()).await?;
                             if dispatch {operation.begin_cookie_exchange()?;}else{operation.cookie_stage("exchanging",true);operation.cookie_cancelled()?;}
                             Ok(())
                         }}).await
                     },
                     Exchange::Manage(request) => crate::cookies::manage::run(&ws,
-                        &if matches!(request,crate::cookies::manage::Request::ImportPreview{..}) {import_scope.clone()}else{id.clone()},self.store.vault(),request,
+                        &id,&snapshot_scope,self.store.vault(),request,
                         |_|self.profile_data_authority(&id,action,actor.as_ref())).await,
                 }
             };

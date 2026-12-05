@@ -1067,6 +1067,9 @@ export interface CookieData {
 }
 export interface CookieRecord { id: string; revision: string; cookie: CookieData; editable: boolean; session: boolean }
 export interface CookieInput {text:string;target:string}
+export type CookieExportFormat="json"|"netscape"|"header";
+export type CookieExportScope={kind:"all"}|{kind:"site";url:string}|{kind:"selected";targets:{id:string;revision:string}[]};
+export interface CookieExportPreview {token:{expires_at:number;version:string;signature:string};count:number;complete:boolean;shared:number;third_party:number;domains:{domain:string;count:number}[];formats:Record<CookieExportFormat,{allowed:boolean;reason:string|null}>}
 export interface CookieImportToken {expires_at:number;signature:string;jar_version:string;chromium:boolean;updates:number[];capacity_ok:boolean}
 export interface CookieImportRow {index:number;line:number;format:string;state:"ready"|"needs_target"|"unsupported"|"duplicate"|"invalid";code:string|null;superseded_by:number|null;cookie:Partial<CookieData>;effect:"add"|"update"}
 export interface CookieImportPreview {token:CookieImportToken;total:number;counts:Record<string,number>;rows:CookieImportRow[];ready:number[];capacity_ok:boolean;engine:string;offset:number;next_offset:number|null}
@@ -1634,6 +1637,8 @@ export const api = {
   }),
 
   parseCookieInput: async (input:CookieInput):Promise<{cookies:unknown[]}> => isDesktop ? cmd("parse_cookie_input",{input}) : http("/v1/cookies/parse",{method:"POST",body:JSON.stringify(input)}),
+  previewCookieExport:(id:string,origin:Origin,requestId:string,scope:CookieExportScope,format:CookieExportFormat):Promise<CookieExportPreview>=>cmd("manage_cookies",{id,origin,requestId,operation:{action:"export_preview",scope,format}}),
+  finishCookieExport:(id:string,origin:Origin,requestId:string,scope:CookieExportScope,format:CookieExportFormat,token:CookieExportPreview["token"],save:boolean):Promise<{saved?:boolean;cancelled?:boolean;count?:number;text?:string}>=>cmd("finish_cookie_export",{id,origin,requestId,operation:{action:"export_read",scope,format,token,ack:true},save}),
   previewCookieImport: (id:string,origin:Origin,requestId:string,input:CookieInput,token?:CookieImportToken,offset=0):Promise<CookieImportPreview> => cmd("manage_cookies",{id,origin,requestId,operation:{action:"import_preview",input,token,offset,limit:100}}),
   applyCookieImport: (id:string,origin:Origin,requestId:string,input:CookieInput,token:CookieImportToken,selected:number[]):Promise<CookieImportResult> => cmd("manage_cookies",{id,origin,requestId,operation:{action:"import_apply",input,token,selected}}),
   manageCookies: (id: string, origin: Origin, requestId: string, operation: CookieOperation): Promise<CookieResult> =>

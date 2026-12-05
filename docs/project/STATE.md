@@ -1,26 +1,26 @@
 # Project state
 <!-- resume:start -->
-Fury/main;origin/custom/main;base8615b09;EW06 Chromium source/runtime/native verified;§34.1.
-EW26=12verified/3partial(EW05,06,21)/11pending;PM14=11verified/3partial;AG17pending.
-One Rust parser;55line CSV duplicate+90 stale translations removed;15 CSV warnings corrected.
-FinalAgent670f457d4729/Desktop86c47a01da1b/Serverd9b01c449648;sidecar SHA match.
-Native final1280/900 10k1180/1254ms,100DOM;explicitdark/light;draft discard regression PASS.
-Full baselineAgent518+2ignored/Desktop61/Server69/Shared152;finalCookies36/parser3/UI PASS.
-Linux finalreal10k177ms;cancel50applied950notSent;IPC short-write regression PASS.
-Finalnative team cookie-lifecycle PASS;extendedhandoff cookie+handoff PASS but OSfocus rejected.
-Host foreground wait scoped to extended native switch;no fake click/no whole-suitePASS.
-9 unreferenced owned JS/CSS deleted20728196B;new Cookie/team scratch0;old denied retained.
-NextEW07 scoped lossless export+system save,thenEW08;Gecko full partition+deterministic restore open.
-No install/OSproxy/userbrowserstart-stop/usermigration;all verification disposable.
-Externalprovider/CP4,handset,signing,physical restore/RTO,WSLg owned by operator.
+Fury/main;origin/custom/main;EW06 delivered7d51448;EW07 verified Chromium delivery;§35.2.
+EW26=12verified/4partial(EW05,06,07,21)/10pending;PM14=11verified/3partial;AG17pending.
+EW07 signed all/selected/site previews;shared parents+CHIPS;JSON fidelity;lossy formats denied.
+Windows1280+900 actual save/cancel/file+browser readback,themes/keyboard PASS.
+Linux finalreal IPC+GTK save/cancel/file readback PASS;Agentcookies38/Desktop62/UI PASS.
+FinalWindowsAgentdd17ade58456/Desktop975099099422/Serverd9b01c449648;sidecar match.
+FinalLinuxAgent8ba37f304563/Desktop71f1bbbf243d;sidecar match.
+Final Windows IPC and standard native team export/revocation/handoff/data controls PASS.
+Extended team handoff OSfocus still denied after owned-thread experiment;experiment removed.
+13 owned obsolete JS/CSS deleted29643615B;new task scratch0;historic denied retained.
+NextEW08 supported journey+EW11 exact site cleanup,then per-core HTTP cache EW12/13+EW14.
+EW05/06/07 full Firefox partition provenance+EW21 deterministic restore remain open.
+No install/OSproxy/userdata mutation;operator owns external provider/device/signing/restore waits.
 <!-- resume:end -->
 ## Acceptance
-- EW26: verified EW01–04/EW09–10/EW15–20(12); EW05/EW06/EW21 partial(3); pending11.
+- EW26: verified EW01–04/EW09–10/EW15–20(12); EW05/EW06/EW07/EW21 partial(4); pending10.
   EW05 Firefox full-partition CRUD open; EW19–20 actual native switch verified;
   EW21 Chromium replacement/restore and dual-core clean copy verified; Firefox
   deterministic replacement/restore remains open (§31); EW09 service verified (§32),
   EW10 native/focus/closing/expiry/team verified; EW06 Chromium verified, Gecko open;
-  next EW07–08 ([EW plan](ENVIRONMENT_WORKSPACE.md)§34.1).
+  EW07 Chromium/native verified, Gecko open; next EW08/EW11 ([EW plan](ENVIRONMENT_WORKSPACE.md)§35.2).
   AG17 pending; AG05 contract/dependencies fixed, not implemented. [AG plan](PRODUCT_MATURITY.md)§38.7.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
@@ -94,5 +94,5 @@ Externalprovider/CP4,handset,signing,physical restore/RTO,WSLg owned by operator
   host-rejected for native delete; owner host/operator releases original request.
   No retry via other tools; later successful test roots are0.
 - Extended native handoff switch: host/operator must allow the owned fixture
-  window foreground input, then rerun that OS-activation substep. Cookie import
-  and final standard native team flow PASS; full handoff run remains failed.
+  window foreground input, then rerun that OS-activation substep. New owned-
+  thread attempt also denied; removed. Final Cookie/native team PASS; full run failed.

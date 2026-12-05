@@ -9,10 +9,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::future::Future;
 mod importing;
+mod exporting;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    ExportPreview {scope:exporting::Scope,format:exporting::Format},
+    ExportRead {scope:exporting::Scope,format:exporting::Format,token:exporting::Token,ack:bool},
     ImportPreview {
         input: fury_shared::cookie_input::Input,
         #[serde(default)] token: Option<importing::Token>,
@@ -68,17 +71,17 @@ impl Request {
         use fury_shared::api::ProfileDataAction::*;
         match self {
             Self::List { reveal: false, .. } | Self::Get { reveal: false, .. } => CookiesMetadata,
-            Self::List { .. } | Self::Get { .. } => CookiesExport,
+            Self::List { .. } | Self::Get { .. } | Self::ExportPreview {..} | Self::ExportRead {..} => CookiesExport,
             _ => CookiesImport,
         }
     }
     pub fn read_only(&self) -> bool {
-        matches!(self, Self::List { .. } | Self::Get { .. } | Self::ImportPreview { .. })
+        matches!(self, Self::List { .. } | Self::Get { .. } | Self::ImportPreview { .. } | Self::ExportPreview {..} | Self::ExportRead {..})
     }
     pub fn batched(&self) -> bool { matches!(self,Self::ImportApply{..}) }
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
     pub id: String,
@@ -336,6 +339,21 @@ struct Snapshot {
 struct Tags<'a> {
     vault: &'a crate::vault::Vault,
     profile: &'a str,
+    context: &'a str,
+}
+// Preserve the existing tag namespace for imported previews while sharing
+// the same collection revision with exports.
+fn snapshot_version(snapshot: &Snapshot, tags: &Tags<'_>) -> Result<String> {
+    let mut rows = snapshot
+        .rows
+        .iter()
+        .map(|row| (&row.id, &row.revision))
+        .collect::<Vec<_>>();
+    rows.sort();
+    tags.tag("import-jar", &json!(rows))
+}
+fn matching_tag(expected:&str,provided:&str)->bool {
+    expected.len()==64 && provided.len()==64 && expected.as_bytes().iter().zip(provided.as_bytes()).fold(0u8,|diff,(a,b)|diff|(a^b))==0
 }
 impl Tags<'_> {
     fn tag(&self, purpose: &str, value: &Value) -> Result<String> {
@@ -649,6 +667,7 @@ where
     F: Future<Output = Result<()>> + Send,
 {
     match request {
+        other @ (Request::ExportPreview{..}|Request::ExportRead{..}) => exporting::run(jar,tags,other,authorize).await,
         other @ (Request::ImportPreview{..}|Request::ImportApply{..}) => importing::run(jar,tags,other,move |_|authorize()).await,
         Request::List {
             query,
@@ -806,10 +825,10 @@ where
     Ok(json!({"state":"applied","record":record(saved,reveal)}))
 }
 
-pub async fn run<A,F>(ws:&str,profile:&str,vault:&crate::vault::Vault,request:Request,mut checkpoint:A)->Result<Value>
+pub async fn run<A,F>(ws:&str,profile:&str,context:&str,vault:&crate::vault::Vault,request:Request,mut checkpoint:A)->Result<Value>
 where A:FnMut(bool)->F,F:Future<Output=Result<()>>+Send {
-    let tags=Tags{vault,profile};
     let batched=matches!(request,Request::ImportPreview{..}|Request::ImportApply{..});
+    let tags=Tags{vault,profile:if batched{context}else{profile},context};
     if crate::bidi::is_endpoint(ws) {
         let mut jar=GeckoJar(ws);
         if batched {importing::run(&mut jar,&tags,request,checkpoint).await}
@@ -954,7 +973,7 @@ mod tests {
     #[tokio::test]
     async fn metadata_is_allowlisted_tags_are_profile_scoped_and_cursors_detect_change() {
         let vault = crate::vault::Vault::for_tests([7; 32]);
-        let tags = Tags {
+        let tags = Tags{context:"test-actor",
             vault: &vault,
             profile: "a",
         };
@@ -979,7 +998,7 @@ mod tests {
         assert_eq!(shown["records"][0]["cookie"]["value"], "COOKIE_SECRET");
         let other = page(
             &mut jar,
-            &Tags {
+            &Tags{context:"test-actor",
                 vault: &vault,
                 profile: "b",
             },
@@ -1024,7 +1043,7 @@ mod tests {
     #[tokio::test]
     async fn stale_edits_duplicate_creates_and_mixed_stale_delete_batches_write_nothing() {
         let vault = crate::vault::Vault::for_tests([7; 32]);
-        let tags = Tags {
+        let tags = Tags{context:"test-actor",
             vault: &vault,
             profile: "a",
         };
@@ -1057,7 +1076,7 @@ mod tests {
     #[tokio::test]
     async fn exact_create_edit_key_change_and_delete_preserve_other_paths_and_partitions() {
         let vault = crate::vault::Vault::for_tests([7; 32]);
-        let tags = Tags {
+        let tags = Tags{context:"test-actor",
             vault: &vault,
             profile: "a",
         };
@@ -1103,7 +1122,7 @@ mod tests {
     async fn a_failed_old_key_delete_compensates_only_the_unchanged_new_key() {
         for web_changed in [false, true] {
             let vault = crate::vault::Vault::for_tests([7; 32]);
-            let tags = Tags {
+            let tags = Tags{context:"test-actor",
                 vault: &vault,
                 profile: "a",
             };
@@ -1141,7 +1160,7 @@ mod tests {
     #[tokio::test]
     async fn a_changed_source_is_not_deleted_and_unconfirmed_readback_never_claims_applied() {
         let vault = crate::vault::Vault::for_tests([7; 32]);
-        let tags = Tags {
+        let tags = Tags{context:"test-actor",
             vault: &vault,
             profile: "a",
         };
@@ -1174,7 +1193,7 @@ mod tests {
     #[tokio::test]
     async fn peer_changes_and_latest_authority_failures_never_become_clean_success() {
         let vault = crate::vault::Vault::for_tests([7; 32]);
-        let tags = Tags {
+        let tags = Tags{context:"test-actor",
             vault: &vault,
             profile: "a",
         };
@@ -1211,7 +1230,7 @@ mod tests {
     }
     #[tokio::test]
     async fn import_preview_is_masked_deduplicates_only_valid_exact_keys_and_stays_read_only(){
-        let vault=crate::vault::Vault::for_tests([7;32]);let tags=Tags{vault:&vault,profile:"actor:a"};
+        let vault=crate::vault::Vault::for_tests([7;32]);let tags=Tags{context:"test-actor",vault:&vault,profile:"actor:a"};
         let mut jar=MemoryJar{rows:vec![cookie("same","host.test","/","old")],..Default::default()};
         let input=json!({"text":serde_json::to_string(&json!([
             cookie("same","host.test","/","SECRET_FIRST"),cookie("same","host.test","/","SECRET_LAST"),
@@ -1227,18 +1246,18 @@ mod tests {
     }
     #[tokio::test]
     async fn import_preview_fences_input_actor_jar_version_and_whole_selection_before_writes(){
-        let vault=crate::vault::Vault::for_tests([9;32]);let tags=Tags{vault:&vault,profile:"actor:a"};let mut jar=MemoryJar::default();
+        let vault=crate::vault::Vault::for_tests([9;32]);let tags=Tags{context:"test-actor",vault:&vault,profile:"actor:a"};let mut jar=MemoryJar::default();
         let input=json!({"text":"Cookie: sid=SECRET; another=value","target":"https://www.example.test/"});
         let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
         let commit=json!({"action":"import_apply","input":input,"token":p["token"],"selected":[1,2]});
-        let other=Tags{vault:&vault,profile:"actor:b"};assert!(importing::run(&mut jar,&other,request(commit.clone()),|_|async{Ok(())}).await.is_err());
+        let other=Tags{context:"test-actor",vault:&vault,profile:"actor:b"};assert!(importing::run(&mut jar,&other,request(commit.clone()),|_|async{Ok(())}).await.is_err());
         let mut modified=commit.clone();modified["input"]["text"]=json!("sid=changed");assert!(importing::run(&mut jar,&tags,request(modified),|_|async{Ok(())}).await.is_err());
         let mut wrong=commit.clone();wrong["selected"]=json!([1,999]);assert!(importing::run(&mut jar,&tags,request(wrong),|_|async{Ok(())}).await.is_err());assert_eq!(jar.writes,0);
         jar.rows.push(cookie("peer","peer.test","/","peer-secret"));assert!(importing::run(&mut jar,&tags,request(commit),|_|async{Ok(())}).await.is_err());assert_eq!(jar.writes,0);
     }
     #[tokio::test]
     async fn import_batches_report_applied_and_unstarted_on_cancel_and_capacity_is_not_silent_eviction(){
-        let vault=crate::vault::Vault::for_tests([3;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
+        let vault=crate::vault::Vault::for_tests([3;32]);let tags=Tags{context:"test-actor",vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
         let rows=(0..70).map(|i|cookie(&format!("i{i}"),"example.test","/","SECRET")).collect::<Vec<_>>();let input=json!({"text":serde_json::to_string(&rows).unwrap(),"target":""});
         let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
         let mut batches=0;let result=importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":p["ready"]})),|dispatch|{if dispatch{batches+=1;}let stop=!dispatch&&batches>=1;async move{if stop{Err(coded("ck.cancelled"))}else{Ok(())}}}).await.unwrap();
@@ -1249,7 +1268,7 @@ mod tests {
     }
     #[tokio::test]
     async fn import_detects_partial_protocol_failure_and_preserves_unattempted_rows(){
-        let vault=crate::vault::Vault::for_tests([2;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar{fail_at:vec![3],..Default::default()};
+        let vault=crate::vault::Vault::for_tests([2;32]);let tags=Tags{context:"test-actor",vault:&vault,profile:"scope"};let mut jar=MemoryJar{fail_at:vec![3],..Default::default()};
         let input=json!({"text":serde_json::to_string(&(0..40).map(|i|cookie(&format!("i{i}"),"example.test","/","SECRET")).collect::<Vec<_>>()).unwrap(),"target":""});
         let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
         let result=importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":p["ready"]})),|_|async{Ok(())}).await.unwrap();
@@ -1257,7 +1276,7 @@ mod tests {
     }
     #[tokio::test]
     async fn import_ten_thousand_preview_has_bounded_pages_and_no_secret_projection(){
-        let vault=crate::vault::Vault::for_tests([4;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
+        let vault=crate::vault::Vault::for_tests([4;32]);let tags=Tags{context:"test-actor",vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
         let input=json!({"text":serde_json::to_string(&(0..10000).map(|i|cookie(&format!("i{i}"),&format!("host{i}.test"),"/","SECRET")).collect::<Vec<_>>()).unwrap(),"target":""});
         let now=std::time::Instant::now();let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
         println!("COOKIE_IMPORT_10K_PREVIEW_MS={}",now.elapsed().as_millis());assert_eq!(p["total"],10000);assert_eq!(p["rows"].as_array().unwrap().len(),100);assert_eq!(p["ready"].as_array().unwrap().len(),10000);assert!(!p.to_string().contains("SECRET"));assert_eq!(jar.writes,0);
@@ -1265,7 +1284,7 @@ mod tests {
 
     #[tokio::test]
     async fn import_expired_preview_and_revoked_authority_send_no_writes(){
-        let vault=crate::vault::Vault::for_tests([11;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
+        let vault=crate::vault::Vault::for_tests([11;32]);let tags=Tags{context:"test-actor",vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
         let input=json!({"text":serde_json::to_string(&json!([{ "name":"plain_domain","value":"SECRET","domain":"example.test","hostOnly":false}])).unwrap(),"target":""});
         let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
         assert_eq!(p["rows"][0]["cookie"]["domain"],".example.test");
@@ -1279,7 +1298,7 @@ mod tests {
 
     #[tokio::test]
     async fn import_pages_keep_signed_preview_snapshot_but_commit_rechecks_actual_jar(){
-        let vault=crate::vault::Vault::for_tests([5;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
+        let vault=crate::vault::Vault::for_tests([5;32]);let tags=Tags{context:"test-actor",vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
         let input=json!({"text":serde_json::to_string(&(0..120).map(|i|cookie(&format!("i{i}"),"example.test","/","SECRET")).collect::<Vec<_>>()).unwrap(),"target":""});
         let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
         jar.rows.push(cookie("i110","example.test","/","PEER_CHANGE"));
@@ -1290,13 +1309,49 @@ mod tests {
 
     #[tokio::test]
     async fn import_final_receipt_does_not_count_an_earlier_verified_row_after_eviction(){
-        let vault=crate::vault::Vault::for_tests([6;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
+        let vault=crate::vault::Vault::for_tests([6;32]);let tags=Tags{context:"test-actor",vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
         let rows=(0..30).map(|i|cookie(&format!("i{i}"),"example.test","/","SECRET")).collect::<Vec<_>>();
         jar.changes.push((26,Key::from(&rows[0],true).unwrap(),"CHANGED_AFTER_BATCH".into()));
         let input=json!({"text":serde_json::to_string(&rows).unwrap(),"target":""});
         let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
         let result=importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":p["ready"]})),|_|async{Ok(())}).await.unwrap();
         assert_eq!(result["reason"],"peers_changed");assert_eq!(result["applied"],29);assert_eq!(result["failed"],1);assert_eq!(result["results"][0]["state"],"needs_review");
+    }
+
+    #[tokio::test]
+    async fn export_scope_preview_is_masked_and_read_rechecks_the_actual_jar() {
+        let vault=crate::vault::Vault::for_tests([21;32]);let tags=Tags{context:"test-actor",vault:&vault,profile:"export-fixture"};
+        let mut third=cookie("third","cdn.other.test","/","THIRD_SECRET");
+        third["partitionKey"]=json!({"topLevelSite":"https://example.test","hasCrossSiteAncestor":true});
+        let mut jar=MemoryJar{rows:vec![cookie("parent",".example.test","/","PARENT_SECRET"),cookie("peer","other.test","/","PEER_SECRET"),third],..Default::default()};
+        let scope=json!({"kind":"site","url":"https://shop.example.test/"});
+        let plan=execute(&mut jar,&tags,request(json!({"action":"export_preview","scope":scope,"format":"json"})),||async{Ok(())}).await.unwrap();
+        assert_eq!(plan["count"],2);assert_eq!(plan["shared"],1);assert_eq!(plan["third_party"],1);assert!(!plan.to_string().contains("SECRET"));assert_eq!(jar.writes,0);
+        let command=json!({"action":"export_read","scope":scope,"format":"json","token":plan["token"],"ack":true});
+        let exported=execute(&mut jar,&tags,request(command.clone()),||async{Ok(())}).await.unwrap();
+        let rows:Vec<Value>=serde_json::from_str(exported["text"].as_str().unwrap()).unwrap();assert_eq!(rows.len(),2);assert!(rows.iter().any(|r|r["name"]=="third"&&r.get("partitionKey").is_some()));assert_eq!(jar.writes,0);
+        let mut denied=command.clone();denied["ack"]=json!(false);assert!(execute(&mut jar,&tags,request(denied),||async{Ok(())}).await.is_err());
+        jar.rows.push(cookie("new","other.test","/","LATER_SECRET"));assert!(execute(&mut jar,&tags,request(command),||async{Ok(())}).await.is_err());assert_eq!(jar.writes,0);
+    }
+
+    #[tokio::test]
+    async fn export_selection_formats_actor_expiry_and_authority_preserve_scope() {
+        let vault=crate::vault::Vault::for_tests([22;32]);let tags=Tags{vault:&vault,profile:"export-formats",context:"member-a"};
+        let mut plain=cookie("plain","example.test","/","VALUE");plain["httpOnly"]=json!(false);
+        let mut jar=MemoryJar{rows:vec![plain.clone(),cookie("other","other.test","/","OTHER")],..Default::default()};
+        let metadata=page(&mut jar,&tags,false).await;let row=metadata["records"].as_array().unwrap().iter().find(|r|r["cookie"]["name"]=="plain").unwrap();
+        let selected=json!({"kind":"selected","targets":[{"id":row["id"],"revision":row["revision"]}]});
+        let plan=execute(&mut jar,&tags,request(json!({"action":"export_preview","scope":selected,"format":"netscape"})),||async{Ok(())}).await.unwrap();
+        assert_eq!(plan["count"],1);assert_eq!(plan["formats"]["netscape"]["allowed"],true);assert_eq!(plan["formats"]["header"]["allowed"],false);
+        let command=json!({"action":"export_read","scope":selected,"format":"netscape","token":plan["token"],"ack":true});
+        let output=execute(&mut jar,&tags,request(command.clone()),||async{Ok(())}).await.unwrap();let input=fury_shared::cookie_input::Input{text:output["text"].as_str().unwrap().into(),target:String::new()};let parsed=fury_shared::cookie_input::parse(&input).unwrap();assert_eq!(parsed.len(),1);assert_eq!(parsed[0].cookie.as_ref().unwrap()["value"],"VALUE");
+        let foreign=Tags{vault:&vault,profile:tags.profile,context:"member-b"};assert!(execute(&mut jar,&foreign,request(command.clone()),||async{Ok(())}).await.is_err());
+        assert!(execute(&mut jar,&tags,request(command.clone()),||async{Err(coded("ck.accessChanged"))}).await.is_err());
+        let mut expired=command.clone();expired["token"]["expires_at"]=json!(0);assert!(execute(&mut jar,&tags,request(expired),||async{Ok(())}).await.is_err());
+        let mut changed=command.clone();changed["format"]=json!("json");assert!(execute(&mut jar,&tags,request(changed),||async{Ok(())}).await.is_err());
+        let scope=json!({"kind":"site","url":"http://example.test/"});let header=execute(&mut jar,&tags,request(json!({"action":"export_preview","scope":scope,"format":"header"})),||async{Ok(())}).await.unwrap();assert_eq!(header["formats"]["header"]["allowed"],true);
+        let output=execute(&mut jar,&tags,request(json!({"action":"export_read","scope":scope,"format":"header","token":header["token"],"ack":true})),||async{Ok(())}).await.unwrap();assert_eq!(output["text"],"Cookie: plain=VALUE\n");
+        jar.rows[0]["sameSite"]=json!("Lax");let guarded=execute(&mut jar,&tags,request(json!({"action":"export_preview","scope":scope,"format":"netscape"})),||async{Ok(())}).await.unwrap();assert_eq!(guarded["formats"]["json"]["allowed"],true);assert_eq!(guarded["formats"]["netscape"]["allowed"],false);assert_eq!(jar.writes,0);
     }
 
 }

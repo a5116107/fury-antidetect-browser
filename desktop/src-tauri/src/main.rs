@@ -20,6 +20,7 @@ mod commands;
 mod oidc;
 mod crypto;
 mod file_picker;
+mod private_file;
 mod session;
 mod settings;
 mod update;
@@ -287,6 +288,7 @@ fn main() {
             commands::cookie_operation,
             commands::manage_cookies,
             commands::parse_cookie_input,
+            commands::finish_cookie_export,
             commands::site_activity,
             commands::extensions,
             commands::install_extension,

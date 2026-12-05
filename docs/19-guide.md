@@ -563,12 +563,52 @@ silently retried. Existing unrelated cookies are never cleared to make room.
 The conservative safety limits are 150 records per registrable domain and
 3,000 total; select a smaller subset when the preview warns about capacity.
 
-The existing advanced JSON export remains separately expandable. It contains
-login data and is not an encrypted backup. Full file/range export is still the
-EW07 follow-up; the import preview does not represent it as delivered.
+Import and export now have separate controls within the same panel. Export
+uses its own explicit scope preview and sensitive-data confirmation described
+below; reading or importing never automatically copies login data.
 
 **Current engine boundary:** verified import previews/commits apply to Chromium.
 Camoufox 159's full-partition provenance remains unverified: this new import
 review labels those records incompatible and does not flatten them into an
 unknown partition. Existing narrowly scoped Gecko import/export behavior is
 preserved separately; it is not claimed as full-partition management.
+
+
+## Exporting a precise Cookie range
+
+Select Cookie rows and use **Export N selected**, or open **Import / export →
+Export cookies**. Choose the selected exact records, an explicit HTTP(S)
+website origin, or the whole environment. A website includes applicable
+host-only/shared parent-domain cookies and partitions owned by its schemeful
+registrable site, including third-party domains. Partitions of other top-level
+sites are excluded. A website is not a fuzzy text search or every subdomain.
+
+Click **Review export**. The ten-minute preview shows counts, up to twenty
+domain summaries, shared-parent records and third-party partitions without
+revealing values. JSON preserves the browser fields. Netscape and Cookie
+headers are blocked when the selected records have attributes the format would
+lose, such as SameSite, partitions or source policies. Headers also require an
+explicit site and unambiguous names/paths/session attributes. This conservative
+check does not silently flatten data to make another format available.
+
+Confirm the exact sensitive-data count and choose **Save file…**. The ordinary
+path uses the system save dialog and its overwrite confirmation. Cancelling
+writes no file. Cookie contents are re-read and the actor, scope, format,
+expiry, current lease and collection revision are verified again before a
+private same-directory temporary file is written, synced and atomically
+replaces the selected destination. A failed write preserves the previous file;
+no browser Cookie is changed. A changed environment requires a fresh preview,
+not an automatic retry.
+
+The normal save does not send Cookie contents back to the WebView. **Advanced:
+show contents** is an explicit separate action, limited to 1 MiB; larger
+exports use Save file. Copying is also explicit. Contents disappear when the
+format/range changes, permission is revoked or this view is left. These are
+plaintext login credentials, not an encrypted backup. Keep them private.
+
+Full-partition Gecko exports remain gated by the original provenance gap.
+Existing narrowly scoped Gecko transports are preserved separately; an
+incomplete default-context observation is never labelled an entire-environment
+file. Windows and Linux native validation and any outstanding observations are
+recorded in the [environment workspace plan](project/ENVIRONMENT_WORKSPACE.md),
+§35; no new installer is implied.

@@ -54,8 +54,6 @@ export const cookieImportEnglish = {
   "ci.reason.changed": "The browser cookie set changed; later batches were not sent.",
   "ci.reason.needs_review": "A write or readback was not confirmed. Inspect the current browser data.",
   "ci.reason.peers_changed": "Other cookies changed or were evicted during this batch. Later batches were stopped.",
-  "ci.exportHint": "This existing advanced JSON export contains login data. Copy/store it deliberately; it is not an encrypted backup.",
-  "ci.readExport": "Read JSON for export",
 };
 export const cookieImportChinese: Record<keyof typeof cookieImportEnglish,string> = {
   "ci.editInput":"输入内容与目标网站",
@@ -112,6 +110,4 @@ export const cookieImportChinese: Record<keyof typeof cookieImportEnglish,string
   "ci.reason.changed": "浏览器 Cookie 集合已变化，后续批次未执行。",
   "ci.reason.needs_review": "部分写入或读回未获确认，请核对当前浏览器数据。",
   "ci.reason.peers_changed": "本批次中其他 Cookie 被修改或逐出，已停止后续批次。",
-  "ci.exportHint": "现有高级 JSON 导出包含登录数据，请明确选择后自行保存；这不是加密备份。",
-  "ci.readExport": "读取导出 JSON",
 };

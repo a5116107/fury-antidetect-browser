@@ -1032,7 +1032,7 @@ pub async fn save_recovery_file(state: State<'_, AppState>, code: String, email:
          Sign-in screen > \"Forgot password?\". Keep this away from the computer it was made on.\n\
          Экран входа > «Забыли пароль?». Храните не на том компьютере, где ключ создан.\n"
     );
-    std::fs::write(&path, text).map_err(|e| ApiErr::local(format!("Could not write {}: {e}", path.display())))?;
+    crate::private_file::write(&path, text.as_bytes()).map_err(|e| ApiErr::local(format!("Could not write {}: {e}", path.display())))?;
     Ok(path.display().to_string())
 }
 
@@ -4165,6 +4165,25 @@ pub async fn parse_cookie_input(input:fury_shared::cookie_input::Input)->R<serde
     tokio::task::spawn_blocking(move || fury_shared::cookie_input::complete(&input)
         .map(|cookies|serde_json::json!({"cookies":cookies})).map_err(|code|ApiErr::coded(code,code)))
         .await.map_err(|_|ApiErr::coded("ci.invalid","ci.invalid"))?
+}
+
+#[tauri::command]
+pub async fn finish_cookie_export(app:tauri::AppHandle,state:State<'_,AppState>,id:String,origin:Option<String>,request_id:String,operation:serde_json::Value,save:bool)->R<serde_json::Value>{
+    if operation["action"]!="export_read"||operation["ack"]!=true{return Err(ApiErr::coded("ce.confirmRequired","ce.confirmRequired"));}
+    let actor=cookie_actor(&state,origin.as_deref())?;
+    let kind=match operation["format"].as_str(){Some("json")=>crate::file_picker::Kind::CookieJson,Some("netscape"|"header")=>crate::file_picker::Kind::CookieText,_=>return Err(ApiErr::coded("ce.invalid","ce.invalid"))};
+    let path=if save {let Some(path)=crate::file_picker::choose(app,kind,None).await? else{return Ok(serde_json::json!({"cancelled":true}));};Some(path)}else{None};
+    if cookie_actor(&state,origin.as_deref())?!=actor{return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged"));}
+    let result:serde_json::Value=crate::agent::call("profile.cookies.manage",serde_json::json!({"id":id,"server":actor,"request_id":request_id,"operation":operation})).await?;
+    if cookie_actor(&state,origin.as_deref())?!=actor{return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged"));}
+    let text=result["text"].as_str().ok_or_else(||ApiErr::coded("ce.invalid","ce.invalid"))?;
+    if let Some(path)=path {
+        let body=text.as_bytes().to_vec();tokio::task::spawn_blocking(move||crate::private_file::write(std::path::Path::new(&path),&body)).await.map_err(|_|ApiErr::coded("ce.writeFailed","ce.writeFailed"))?.map_err(|_|ApiErr::coded("ce.writeFailed","ce.writeFailed"))?;
+        Ok(serde_json::json!({"saved":true,"count":result["count"],"format":result["format"]}))
+    }else{
+        if text.len()>1024*1024{return Err(ApiErr::coded("ce.advancedLarge","ce.advancedLarge"));}
+        Ok(result)
+    }
 }
 
 #[tauri::command]

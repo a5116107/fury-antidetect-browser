@@ -795,3 +795,44 @@ EW09和EW10源码与其服务／产品验收收口：EW原26项为12已验证／
 新成功和失败夹具均退出并回收自有浏览器／Agent／WebView／PG／私有Linux会话，新Cookie与团队临时根为0。按当前entry、文件归属和链接检查后，9个本轮无引用中间JS／CSS已用原生Remove-Item实际删除20728196B；当前JS／CSS／字体、复用缓存和回滚包保留。历史宿主拒删对象没有重试。未安装新版、变更系统代理、启动／停止真实用户环境或迁移用户库。
 
 EW原26项仍为12已验证／3部分／11待办：EW06的Chromium完整导入链路已验，Firefox全分区来源仍依赖EW05，不以“不支持”冲销验收；EW21确定性Firefox恢复缺口也保留。下一就绪任务是EW07范围／格式无损检查与系统文件保存，继而EW08整合完整管理旅程；EW11–14、EW22–26及AG17和原PM外部验收不被本次导入关闭。
+
+## 35. EW07 范围化导出与保存实施合同（2026-12-06）
+
+继续原manage_cookies领域和导入／导出面板，替换原“整环境JSON直接进入文本框”的导出控件，不另建读取器。范围为已选精确记录（ID＋revision）、明确HTTP(S)站点、整个环境。站点按明确URL的主机包含可适用的未分区host-only／共享父域Cookie，并按协议＋可注册站点包含其所属分区Cookie；其他顶层站点的分区不属于该范围。同站点的其他子域／第三方分区数与共享域数必须在确认前说明，原数据从不修改。未知来源／分区保留不完整状态，不把默认Gecko上下文冒称整个环境。
+
+先读取不含值的范围预览，显示条数／域摘要、共享域和第三方分区、格式兼容性与10分钟期限。HMAC绑定操作者／环境／内核／范围／格式／完整集合修订；导出重新读取并验证，不重用陈旧记录。JSON保留原字段；Netscape／请求头只有全部所选属性都可表达时开放，分区、SameSite等字段丢失明确阻止；请求头还要求明确站点、无同名歧义，不忽略path／domain／会话／安全属性。选择或格式变化使确认失效。
+
+普通路径为风险勾选→系统保存对话框→重新核对→私有临时文件完整写入／同步→同目录原子替换；取消对话框不导出、不落盘。复用file_picker的Windows Forms／GTK／macOS实现，增加保存动作，不引入第二套对话框或依赖；系统覆盖确认先于任何旧文件替换。失败回收本操作的临时文件且保留旧文件，文件正文不进入日志或前端普通回执。高级查看／复制为用户显式操作，不自动写剪贴板；不是加密备份，退出／撤权清除已显示正文。
+
+验收沿T01／T06：真实Chromium包含不同域／路径／分区／共享父域，选中／站点／全量和格式边界、过期／修改／操作者隔离、取消零文件、实际文件与浏览器原值一致、原记录不变；真实Tauri保存／高级查看／两主题／900×560／键盘、团队当前权限与租约；Linux服务与GTK保存单独记实际证据。Gecko全分区与EW24／26安装交付仍按原定义保留，不用仅单元测试或保存成功提示关闭。
+
+### 35.1 Chromium 范围导出、系统保存及敏感内容验证
+
+原管理领域新增export_preview／export_read，直接复用现有生命周期／当前授权／读回与完整Cookie键。操作者和内核上下文只参与签名，不改变原列表ID／revision作用域；导入／导出使用同一集合修订函数及签名比较，旧签名命名空间保留。预览不包含Cookie值；10分钟令牌绑定范围、格式、整个实际集合与当前操作者。提交复核集合和导出权，任何输入／格式／操作者／集合变化要求重新预览。JSON输出保留内核原字段，Netscape和请求头按所选记录逐字段拒绝有损转换，不为显示更多格式静默丢分区、SameSite、source策略或同名路径。
+
+原“读取整环境JSON到文本框”控件已删除，改为同一导入／导出区的独立导出任务；管理列表可直接导出所选精确记录，也可明确选择站点或整个环境。站点预览说明共享父域和按schemeful site归属的第三方分区，不把域字符串搜索当数据范围。系统保存前必须勾选准确敏感条数；普通保存结果不将正文返回WebView。高级显示上限1MiB、复制必须再次显式点击，切范围／格式／离开／撤权清正文，迟回执不会回填。明文文件不冒称加密备份。
+
+文件保存沿唯一file_picker扩展Windows Forms／GTK／macOS保存动作，没有新依赖或第二套对话框。私有写入函数同时替换原恢复密钥的直接截断写入：同目录唯一临时文件、完整write_all／sync_all后原子替换；失败只回收本操作确已创建的临时文件，拒绝符号链接／目录／只读目标。Unix明确0600，Windows沿所选目录的OS访问控制；用户仍需选择私密保存位置。旧目标在失败时保留，不静默修改浏览器Cookie或系统代理。
+
+证据分层如下，不把测试数量或保存成功提示当文件证据：
+
+- `cargo test --locked -p fury-agent cookies -- --nocapture` 最终38通过／0失败，覆盖原导入／管理、导出范围、精确勾选修订、共享父域、第三方CHIPS、格式保真、确认、过期／操作者／撤权／并发修改与零写入。`cargo test --locked -p fury-desktop --features tauri/custom-protocol` 62通过，新增私有文件真实创建／替换、拒绝目标、打开后rename失败与临时文件回收；原恢复与加密测试保留。新Rust文件格式、TypeScript／Vite、Python Ruff／语法、JS与PowerShell语法检查通过；大bundle警告未隐藏。
+- `python tools/verify-cookie-import.py --agent target/debug/fury-agent.exe --core <现有158>`：真实Windows Cookie集合的all／selected／site、共享父域、两顶层站点的第三方分区、JSON原字段／原值、有损格式拒绝、格式／过期／并发集合栅栏及导入／取消回归PASS。Linux同一脚本和真实内核亦PASS；没有用合成协议代替浏览器数据。
+- 同入口加`--desktop target/debug/fury-desktop.exe --export-panel --native-only`：Windows最终视觉矩阵的1280普通控件、系统对话框取消零文件、准确文件名、实际保存JSON、站点／共享／第三方范围、Netscape拒绝、高级显示及切范围／重开清正文、明暗／键盘PASS。该次900受宿主前台归属拦截，整条命令的失败保留；再加`--compact-only`仅重验900×560，完整同一旅程PASS，未重复宣称整条首跑成功。截图／文件与独立浏览器逐项读回一致，普通保存没有WebView明文正文。
+- `python3 tools/verify-focus.py --agent <复用Linux release> --desktop <同缓存release> --core <现有158> --window-manager <现有私有WM> --cookie-import`：私有X11／DBus／keyring中的真实GTK／WebKit常规选环境、导出预览、明确敏感确认、GTK文件对话框取消与填写文件名／保存、实际文件与原Cookie集合读回PASS。私有X11不冒充原PM14的WSLg人工输入观察。
+- `python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --core <现有158> --cookie-lifecycle`：真实PG／RLS、当前运行租约、导出权撤销阻止新预览与旧令牌读取、Tauri finish_cookie_export正文读回、原加密会话／Cookie管理／组／顺序／体检PASS。最后的集合函数归位与无数量占位符的拒绝文案构建后，实际Windows IPC、团队Tauri和LinuxGTK按final日志重验；完整handoff的最终状态另按真实结果记录。
+- `node tools/verify-cookie-panel.mjs`：真实React组件＋合成传输的导出确认／取消／未完整分区保护／高级显示、已显示正文撤权清除与迟回执隔离PASS，原Cookie／网站／草稿／主题／键盘回归保留。此证据不替代前述真实原生和服务。
+
+验证器问题保留原始失败与修正：Windows UIA匹配到了同ID的导航控件及不承载实际文件名的旧Edit；直接赋值／通知／读取隐藏文本不能证明系统文件选择。最终对准确归属的自有对话框核验前台与输入线程后走原生键盘，再用真实落盘路径和正文验证，未改产品来迁就测试。LinuxGTK按钮的toggle角色、节点随重绘失效、Text接口空值／GI同名方法冲突均按现有项目Atspi.Text静态调用方式修正。异步预览完成前聚焦禁用按钮的立即断言也已改为等待实际控件恢复，未放宽焦点范围。
+
+原1280＋900视觉／文件矩阵的Windows Agent d529c22c30015043／Desktop146d21fa37266df0，加载index-BG_nBech.js／index-CLPOF8h2.css。最终仅共享修订函数归位和未确认错误文案分离，前述正向保存／范围／控件实现不变；不将两个构建摘要混成一个。最终构建身份、服务与原生证据在dist-win/cookie-export-artifacts.json及cookie-export-*，安装／用户库迁移／新HTTP权限均未执行。所有完整Firefox分区导出能力仍依赖EW05，EW07保持部分完成；EW08／EW11–14／EW22–26按原定义继续，不用单核交付关闭整体。
+
+### 35.2 最终身份、原生切换观察与就绪后续
+
+最终Windows Agent／release／正式侧车均dd17ade58456fde7，Desktop975099099422841a、Serverd9b01c449648b7cf；加载index-D-Oz63k1.js／index-CLPOF8h2.css。最终Linux Agent／侧车均8ba37f30456332ce，Desktop71f1bbbf243da9b0。最终Windows实际IPC导入／导出PASS（10k预览94ms、并行取消225已读回／775未派发）；最终Linux实际服务＋GTK保存／取消PASS（10k103ms、取消50／950）。这些为单次观测，不称p95。最末尾的共享集合修订函数归位保留旧签名命名空间，正常输入输出不变；未确认拒绝使用ce.confirmRequired，避免错误提示显示数量占位符。
+
+最终普通团队命令的Cookie、导出撤权、Tauri、加密包、组／顺序／体检及退出回收全部PASS，见cookie-export-team-standard-final.log。扩展handoff中相同领域流程和双向原生交接亦PASS，但末尾要求真实OS前台的启动切换仍未通过：对自有目标窗口临时AttachThreadInput的新尝试仍得到明确的前台归属拒绝。已删除这一未成功的实验改动，保留7d51448中已交付的DPI／前台／遮挡／归属检查，不让测试绕过真实输入。整条扩展命令继续失败，原始日志在cookie-export-team-final.log；owner宿主交互会话／操作者，释放条件是该自有测试窗口获得真实前台后重新验证此单一步骤。它不否定本次独立的Cookie导入／导出验收，也不被作为“已解除的阻塞”。
+
+清理以当前entry和明确归属为准：本节4个中间JS／CSS已实际删除8915419B，连同§34的9个共13文件／29643615B。本轮新Cookie／团队／私有文件／Linux会话根均0，自有Agent／桌面／浏览器／PG／对话框均退出；真实用户环境与运行中的已安装Fury保持原样。当前产物／最小成功与失败证据／复用缓存／必要回滚包保留；历史宿主拒删对象没有再试。
+
+EW原26项仍为12已验证／EW05、EW06、EW07、EW21部分4／待办10。EW06、EW07的Chromium产品链路已验证；Firefox完整分区来源和确定性恢复不冲销。就绪执行顺序为EW08管理旅程的已支持分支、EW11精确站点清理计划／执行器，再推进EW12／EW13各核HTTP缓存隔离资格验证与EW14清理反馈；EW22–26的整体接口、完整回归／平台／清理／安装交付保留原前置条件。原PM03／PM12／PM14外部验收与AG17保持不变，公开HTTP权限没有因桌面导出而扩大。

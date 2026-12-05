@@ -105,15 +105,6 @@ fn items(input: &Input) -> Result<Vec<Item>> {
     }
     Ok(out)
 }
-fn version(snapshot: &Snapshot, tags: &Tags<'_>) -> Result<String> {
-    let mut rows = snapshot
-        .rows
-        .iter()
-        .map(|row| (&row.id, &row.revision))
-        .collect::<Vec<_>>();
-    rows.sort();
-    tags.tag("import-jar", &json!(rows))
-}
 fn signature(input: &Input, tags: &Tags<'_>, token: &Token) -> Result<String> {
     tags.tag(
         "import-preview",
@@ -140,13 +131,7 @@ fn verify(token: &Token, input: &Input, tags: &Tags<'_>) -> Result<()> {
         "ci.expired",
     )?;
     let expected = signature(input, tags, token)?;
-    let different = token
-        .signature
-        .as_bytes()
-        .iter()
-        .zip(expected.as_bytes())
-        .fold(0u8, |diff, (a, b)| diff | (a ^ b));
-    check(different == 0, "ci.changed")
+    check(matching_tag(&expected, &token.signature), "ci.changed")
 }
 
 fn safe_metadata(item: &Item) -> Value {
@@ -245,7 +230,7 @@ fn preview(
         let mut token = Token {
             expires_at: now() as i64 + 600,
             signature: String::new(),
-            jar_version: version(snapshot, tags)?,
+            jar_version: snapshot_version(snapshot, tags)?,
             chromium: snapshot.complete,
             updates,
             capacity_ok: capacity(snapshot, &chosen),
@@ -322,7 +307,7 @@ where
     verify(token.as_ref().unwrap(), &input, tags)?;
     check(
         token.as_ref().unwrap().chromium == snapshot.complete
-            && token.as_ref().unwrap().jar_version == version(&snapshot, tags)?,
+            && token.as_ref().unwrap().jar_version == snapshot_version(&snapshot, tags)?,
         "ci.changed",
     )?;
     check(jar.chromium(), "ck.partitionUnknown")?;
@@ -344,7 +329,7 @@ where
         chosen.push(item);
     }
     check(capacity(&snapshot, &chosen), "ci.capacity")?;
-    let mut expected = version(&snapshot, tags)?;
+    let mut expected = snapshot_version(&snapshot, tags)?;
     let mut results = Vec::<Value>::new();
     let mut stopped: Option<&str> = None;
     for (batch_index, batch) in chosen.chunks(25).enumerate() {
@@ -379,7 +364,7 @@ where
                 continue;
             }
         };
-        if version(&before, tags)? != expected {
+        if snapshot_version(&before, tags)? != expected {
             stopped = Some("changed");
             for i in 0..batch.len() {
                 results.push(json!({"index":selected[base+i],"state":"not_run"}));
@@ -462,7 +447,7 @@ where
                 {
                     stopped = Some("peers_changed");
                 }
-                expected = version(&after, tags)?;
+                expected = snapshot_version(&after, tags)?;
             }
             Err(_) => {
                 stopped = Some("needs_review");
