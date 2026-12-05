@@ -226,7 +226,7 @@ impl AppState {
 
     /// Uses the same transport with a destination/session captured before a
     /// multi-step import. Signing into another team cannot redirect its writes.
-    async fn call_to<T: serde::de::DeserializeOwned>(
+    pub(crate) async fn call_to<T: serde::de::DeserializeOwned>(
         &self, base: &str, token: Option<&str>, method: reqwest::Method,
         path: &str, body: Body,
     ) -> R<T> {
@@ -731,11 +731,15 @@ pub async fn login_totp(state: State<'_, AppState>, email: String, password: Str
 }
 
 pub(crate) async fn finish_login(state: &State<'_, AppState>, ok: LoginOk, email: &str, password: &str) -> R<Me> {
-    // Never backwards. A generation below what this machine has already seen
-    // from this server is a rollback, whatever produced it. Before the token
+    let base = state.server_url()?;
+    let token = if ok.token.is_empty() {state.session.token().ok_or_else(unauthenticated)?} else {ok.token.clone()};
+    // Resolve the organization using this exact reply's token, before keeping
+    // it or opening key material. The previous account is not its identity.
+    let identity: Me = state.call_to(&base, Some(&token), reqwest::Method::GET, "/v1/me", Body::None).await?;
+    // Never backwards for the same organization on the same server. Before the token
     // is kept: a sign-in that is refused must not leave a session behind.
     {
-        let seen = state.settings.lock().unwrap().seen_generation();
+        let seen = state.settings.lock().unwrap().seen_generation_for(&identity.org_id);
         if let Some(g) = ok.ork_generation {
             if g < seen {
                 return Err(ApiErr::coded(
@@ -758,6 +762,7 @@ pub(crate) async fn finish_login(state: &State<'_, AppState>, ok: LoginOk, email
     // account, and should be able to see the team rather than a login error.
     {
         let mut settings = state.settings.lock().unwrap();
+        settings.bind_generation_org(&base, &identity.org_id);
         settings.last_email = Some(email.to_string());
         let _ = settings.save(&state.config_dir);
     }
@@ -799,11 +804,7 @@ pub(crate) async fn finish_login(state: &State<'_, AppState>, ok: LoginOk, email
         }
     }
 
-    // Fetch identity immediately: every later screen needs it, and a login that
-    // succeeds but whose session cannot be used should fail here, visibly.
-    state
-        .call(reqwest::Method::GET, "/v1/me", Body::None, true)
-        .await
+    Ok(identity)
 }
 
 // ---- account recovery and owner hand-over (docs/25) ------------------------
@@ -1300,8 +1301,6 @@ pub async fn signup(
         s.server_url = Some(base.clone());
         s.last_server = Some(base.clone());
         s.last_email = Some(email);
-        // A sign-up makes the organisation and its first key, here.
-        s.start_generation(&base, 1);
         s.save(&state.config_dir)
             .map_err(|err| ApiErr::local(format!("Could not save settings: {err}")))?;
     }
@@ -1314,9 +1313,15 @@ pub async fn signup(
         }
     }
 
-    state
+    let me: Me = state
         .call(reqwest::Method::GET, "/v1/me", Body::None, true)
-        .await
+        .await?;
+    {
+        let mut s = state.settings.lock().unwrap();
+        s.start_generation(&base, &me.org_id);
+        let _ = s.save(&state.config_dir);
+    }
+    Ok(me)
 }
 
 /// Complete an invitation: generate the keys, post the wrapped results, sign in.
@@ -1384,9 +1389,6 @@ pub async fn enrol(
         let mut s = state.settings.lock().unwrap();
         s.server_url = Some(base.clone());
         s.last_server = Some(base.clone());
-        // An owner's invitation makes the organisation's first key here; a
-        // member's makes an account that holds none yet.
-        s.start_generation(&base, if e.org_key.is_some() { 1 } else { 0 });
         s.save(&state.config_dir)
             .map_err(|err| ApiErr::local(format!("Could not save settings: {err}")))?;
     }
@@ -1410,6 +1412,8 @@ pub async fn enrol(
     // typed it in.
     {
         let mut s = state.settings.lock().unwrap();
+        if e.org_key.is_some() { s.start_generation(&base, &me.org_id); }
+        else { s.bind_generation_org(&base, &me.org_id); }
         s.last_email = Some(me.email.clone());
         // What the code on the waiting screen is computed from: the key made
         // here a moment ago, not what the server will later say it is.
@@ -1468,9 +1472,16 @@ pub async fn logout(state: State<'_, AppState>) -> R<()> {
 
 #[tauri::command]
 pub async fn me(state: State<'_, AppState>) -> R<Me> {
-    state
+    let me: Me = state
         .call(reqwest::Method::GET, "/v1/me", Body::None, true)
-        .await
+        .await?;
+    let mut s = state.settings.lock().unwrap();
+    if let Some(server) = s.server_url.clone() {
+        if s.bind_generation_org(&server, &me.org_id) {
+            let _ = s.save(&state.config_dir);
+        }
+    }
+    Ok(me)
 }
 
 // ---------------------------------------------------------------------------

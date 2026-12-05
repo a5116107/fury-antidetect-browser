@@ -21,6 +21,12 @@ pub struct OwnPublicKey {
     pub key: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GenerationOrg {
+    pub server: String,
+    pub org_id: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Settings {
     /// Base URL of the Fury server, without a trailing slash. `None` until the
@@ -69,22 +75,13 @@ pub struct Settings {
     #[serde(default)]
     pub ork_generation: i32,
 
-    /// The highest organisation-key generation this machine has accepted from
-    /// each server, by address. Only ever moves forward, except when this
-    /// machine itself starts over on a server (`start_generation`).
-    ///
-    /// The wrapping of an organisation key carries no signature, so a server
-    /// that kept a member's pre-rotation blob could serve it back and return
-    /// them to a key a removed colleague still holds. A watermark that only
-    /// moves forward makes that a refusal.
-    ///
-    /// Per server because generations are counted per organisation. Until
-    /// 0.5.2 it was one number for the machine: somebody who had rotated a key
-    /// on one server and then set up a second one could create its owner and
-    /// never sign in again, the new organisation being at generation 1 and the
-    /// machine remembering 2. The sign-in screen called that a wrong password.
+    /// Highest accepted generation per JSON [server, organization] identity.
+    /// Bare server keys are legacy watermarks retained as a conservative
+    /// fallback: an old file does not prove which organizations used them.
     #[serde(default)]
     pub ork_generations: std::collections::BTreeMap<String, i32>,
+    #[serde(default)]
+    pub generation_org: Option<GenerationOrg>,
 
     /// Whether the organisation key is remembered between launches.
     ///
@@ -140,6 +137,7 @@ impl Settings {
                 own_public_key: None,
                 ork_generation: 0,
                 ork_generations: Default::default(),
+                generation_org: None,
                 remember_org_key: true,
                 pending_recovery: None,
                 server_url: None,
@@ -168,31 +166,48 @@ impl Settings {
     /// version was last pointed at: the only one it can have come from that
     /// this file still names.
     fn adopt_legacy_generation(&mut self) {
-        if self.ork_generation == 0 {
-            return;
-        }
-        if let Some(server) = self.server_url.clone().or_else(|| self.last_server.clone()) {
-            let seen = self.ork_generations.entry(server).or_insert(0);
-            *seen = (*seen).max(self.ork_generation);
+        if self.ork_generation > 0 {
+            if let Some(server) = self.server_url.clone().or_else(|| self.last_server.clone()) {
+                let seen = self.ork_generations.entry(server).or_insert(0);
+                *seen = (*seen).max(self.ork_generation);
+            }
         }
         self.ork_generation = 0;
     }
 
-    /// The highest generation accepted from the server this installation is
-    /// pointed at. 0 when it is pointed at none, or has accepted none.
+    fn generation_key(server: &str, org_id: &str) -> String {
+        serde_json::to_string(&(server, org_id)).expect("string tuple serializes")
+    }
+
+    pub fn seen_generation_for(&self, org_id: &str) -> i32 {
+        self.server_url.as_ref().and_then(|server| self.ork_generations
+            .get(&Self::generation_key(server, org_id)).or_else(|| self.ork_generations.get(server)))
+            .copied().unwrap_or(0)
+    }
+
     pub fn seen_generation(&self) -> i32 {
-        self.server_url
-            .as_deref()
-            .and_then(|s| self.ork_generations.get(s))
-            .copied()
-            .unwrap_or(0)
+        if let Some(scope) = self.generation_org.as_ref().filter(|scope| Some(&scope.server) == self.server_url.as_ref()) {
+            self.seen_generation_for(&scope.org_id)
+        } else {
+            self.server_url.as_ref().and_then(|server| self.ork_generations.get(server)).copied().unwrap_or(0)
+        }
+    }
+
+    /// Bind only an identity resolved by the authenticated server transport.
+    /// Moving to a different org never resets another org's watermark.
+    pub fn bind_generation_org(&mut self, server: &str, org_id: &str) -> bool {
+        let scope = GenerationOrg {server: server.to_string(), org_id: org_id.to_string()};
+        let changed = self.generation_org.as_ref() != Some(&scope);
+        self.generation_org = Some(scope);
+        changed
     }
 
     /// Record a generation this machine opened a key of. Never lowers it.
     /// True when the number moved, which is when the file needs saving.
     pub fn accept_generation(&mut self, generation: i32) -> bool {
-        let Some(server) = self.server_url.clone() else { return false };
-        let seen = self.ork_generations.entry(server).or_insert(0);
+        let baseline = self.seen_generation();
+        let Some(scope) = self.generation_org.as_ref().filter(|scope| Some(&scope.server) == self.server_url.as_ref()) else { return false };
+        let seen = self.ork_generations.entry(Self::generation_key(&scope.server, &scope.org_id)).or_insert(baseline);
         if generation > *seen {
             *seen = generation;
             true
@@ -201,20 +216,15 @@ impl Settings {
         }
     }
 
-    /// This machine has just made a new identity on `server`: an account from
-    /// an invitation or a sign-up, with a key pair generated here a moment
-    /// ago. Whatever was remembered for that address described an identity
-    /// this one replaces (a server set up again on the same address is the
-    /// usual case), so the count starts where the new one stands: 1 for
-    /// somebody who created the organisation and its key, 0 for a member who
-    /// holds no key yet.
-    ///
-    /// The one place the number may go down. It is safe here and nowhere
-    /// else: no blob the server kept can be opened by a private key that did
-    /// not exist until now.
-    pub fn start_generation(&mut self, server: &str, generation: i32) {
-        self.ork_generations.insert(server.to_string(), generation);
+    /// Only for a brand-new org whose first keypair was made locally by
+    /// signup/owner invitation. Never resets an already known org, or assigns
+    /// a previous server-wide watermark to a newly created identity.
+    pub fn start_generation(&mut self, server: &str, org_id: &str) {
+        let seen = self.ork_generations.entry(Self::generation_key(server, org_id)).or_insert(0);
+        *seen = (*seen).max(1);
+        self.generation_org = Some(GenerationOrg {server: server.to_string(), org_id: org_id.to_string()});
     }
+
 }
 
 fn new_machine_id() -> String {
@@ -330,7 +340,9 @@ mod tests {
     }
 
     fn pointed_at(server: &str) -> Settings {
-        Settings { server_url: Some(server.into()), ..Default::default() }
+        let mut s = Settings { server_url: Some(server.into()), ..Default::default() };
+        s.bind_generation_org(server, "org-a");
+        s
     }
 
     #[test]
@@ -341,9 +353,11 @@ mod tests {
         assert!(s.accept_generation(2));
         s.server_url = Some("https://new.example".into());
         assert_eq!(s.seen_generation(), 0);
+        s.bind_generation_org("https://new.example", "org-a");
         assert!(s.accept_generation(1));
         // And going back, the old server's number is still there.
         s.server_url = Some("https://old.example".into());
+        s.bind_generation_org("https://old.example", "org-a");
         assert_eq!(s.seen_generation(), 2);
     }
 
@@ -356,12 +370,52 @@ mod tests {
     }
 
     #[test]
-    fn a_new_identity_starts_the_count_again() {
-        // The same address, a server set up from nothing behind it.
+    fn organizations_on_one_server_keep_independent_monotonic_watermarks() {
         let mut s = pointed_at("https://a.example");
         s.accept_generation(4);
-        s.start_generation("https://a.example", 1);
+        assert_eq!(s.seen_generation_for("org-b"), 0);
+        s.bind_generation_org("https://a.example", "org-b");
+        s.accept_generation(1);
         assert_eq!(s.seen_generation(), 1);
+        s.bind_generation_org("https://a.example", "org-a");
+        assert_eq!(s.seen_generation(), 4, "A new member of the same org never resets its watermark");
+        assert!(!s.accept_generation(1));
+        let reread: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(reread.seen_generation_for("org-b"), 1);
+        assert_eq!(reread.seen_generation_for("org-a"), 4);
+    }
+
+    #[test]
+    fn ambiguous_legacy_watermarks_are_never_assigned_or_lowered_by_account_switches() {
+        let mut s: Settings = serde_json::from_str(r#"{"server_url":"https://a.example","machine_id":"m","last_email":"A@example.test","ork_generations":{"https://a.example":4,"https://unknown.example":8}}"#).unwrap();
+        s.adopt_legacy_generation();
+        assert_eq!(s.seen_generation_for("org-b"),4,"Unknown orgs keep the legacy rollback guard");
+        s.bind_generation_org("https://a.example","org-b");
+        assert_eq!(s.ork_generations["https://a.example"],4,"Another account never consumes the old watermark");
+        assert!(!s.accept_generation(2));
+        assert_eq!(s.seen_generation(),4,"An unscoped legacy guard is never lowered by runtime observation");
+        s.last_email=Some("b@example.test".into());
+        s.adopt_legacy_generation();
+        s.bind_generation_org("https://a.example","org-a");
+        assert_eq!(s.ork_generations["https://a.example"],4);
+        assert_eq!(s.seen_generation(),4);
+        assert_eq!(s.seen_generation_for("org-b"),4);
+        s.bind_generation_org("https://unknown.example","foreign-org");
+        assert_eq!(s.ork_generations["https://unknown.example"],8,"Missing legacy owner remains unresolved, never assigned to a later account");
+    }
+
+    #[test]
+    fn locally_created_org_does_not_inherit_or_erase_a_legacy_server_guard() {
+        let mut s: Settings = serde_json::from_str(r#"{"server_url":"https://a.example","machine_id":"m","last_email":"a@example.test","ork_generation":4}"#).unwrap();
+        s.adopt_legacy_generation();
+        s.start_generation("https://a.example","new-org");
+        assert_eq!(s.seen_generation(),1);
+        s.bind_generation_org("https://a.example","new-org");
+        assert_eq!(s.seen_generation(),1);
+        assert_eq!(s.seen_generation_for("old-unknown-org"),4);
+        s.accept_generation(3);
+        s.start_generation("https://a.example","new-org");
+        assert_eq!(s.seen_generation(),3,"A local enrollment cannot reset the same org either");
     }
 
     #[test]

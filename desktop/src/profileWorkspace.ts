@@ -14,11 +14,18 @@ export interface GroupPresentation {
   selected: string | null; collapsed: string[];
   profileSorts: Record<string, SortState<ProfileSortKey>>;
   recentProfiles: string[];
+  recentUsedAt: Record<string, number>;
 }
-const newGroupPresentation = (): GroupPresentation => ({ version: 1, sort: { key: "name", dir: "asc" }, selected: null, collapsed: [], profileSorts: {}, recentProfiles: [] });
+const newGroupPresentation = (): GroupPresentation => ({ version: 1, sort: { key: "name", dir: "asc" }, selected: null, collapsed: [], profileSorts: {}, recentProfiles: [], recentUsedAt: {} });
+export type GroupViewPresentation = Omit<GroupPresentation, "recentProfiles" | "recentUsedAt">;
+/** A saved layout is not a snapshot of personal activity. */
+export const groupViewPreferences = (p: GroupViewPresentation): GroupViewPresentation => ({
+  version: p.version, sort: {...p.sort}, selected: p.selected, collapsed: [...p.collapsed],
+  profileSorts: Object.fromEntries(Object.entries(p.profileSorts).map(([key, value]) => [key, {...value}])),
+});
 export interface ProfileView extends ProfileFilters {
   id: string; name: string; project: { id: string; origin: Origin } | null;
-  columns: ProfileColumn[]; sort: SortState<ProfileSortKey>; grouping?: GroupPresentation;
+  columns: ProfileColumn[]; sort: SortState<ProfileSortKey>; grouping?: GroupViewPresentation;
 }
 export interface WorkspacePrefs {
   version: 1; favorites: string[]; views: ProfileView[]; columns: ProfileColumn[]; sort: SortState<ProfileSortKey>;
@@ -28,12 +35,22 @@ export const newWorkspacePrefs = (): WorkspacePrefs => ({ version: 1, favorites:
 export const profileKey = (p: Pick<Profile, "id" | "origin">) => `${p.origin}:${p.id}`;
 export const profileListScope = (operator: string, project: Pick<Project, "id" | "origin"> | null) => JSON.stringify([operator, project?.origin ?? null, project?.id ?? null]);
 const bounded = (value: unknown, max: number): value is string => typeof value === "string" && new TextEncoder().encode(value).length <= max;
+const profileReferenceValid = (key: unknown): key is string => bounded(key, 160) && /^(local|team|shared):[^\u0000-\u001f\u007f]+$/.test(key);
+/** Only a confirmed successful use reaches this operation. No URLs or names. */
+export function recordProfileUse(prefs: WorkspacePrefs, profile: Pick<Profile, "id" | "origin">, usedAt: number): WorkspacePrefs {
+  const key = profileKey(profile);
+  if (!profileReferenceValid(key) || !Number.isSafeInteger(usedAt) || usedAt <= 0) throw new Error("pw.storageInvalid");
+  const recentProfiles = [key, ...prefs.grouping.recentProfiles.filter(ref => ref !== key)].slice(0, 50);
+  const times = {...prefs.grouping.recentUsedAt, [key]: usedAt};
+  return {...prefs, grouping: {...prefs.grouping, recentProfiles,
+    recentUsedAt: Object.fromEntries(recentProfiles.filter(ref => times[ref] !== undefined).map(ref => [ref, times[ref]]))}};
+}
 export const viewNameValid = (name: string) => typeof name === "string" && !!name.trim() && bounded(name.trim(), 80) && !/[\u0000-\u001f\u007f]/.test(name);
 export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void): WorkspacePrefs {
   const base = newWorkspacePrefs();
   if (!raw || typeof raw !== "object" || (raw as WorkspacePrefs).version !== 1) throw new Error("pw.storageInvalid");
   const x = raw as WorkspacePrefs;
-  if (!Array.isArray(x.favorites) || x.favorites.length > 10000 || x.favorites.some(k => !bounded(k, 160) || !/^(local|team|shared):[^\u0000-\u001f]+$/.test(k))) throw new Error("pw.storageInvalid");
+  if (!Array.isArray(x.favorites) || x.favorites.length > 10000 || x.favorites.some(k => !profileReferenceValid(k))) throw new Error("pw.storageInvalid");
   const columns = (v: unknown): ProfileColumn[] => {
     if (!Array.isArray(v) || v.length > PROFILE_COLUMNS.length || v.some(k => !PROFILE_COLUMNS.includes(k))) throw new Error("pw.storageInvalid");
     return [...new Set(v)];
@@ -42,7 +59,7 @@ export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void)
     if (!v || (v.key !== null && !PROFILE_SORT_KEYS.includes(v.key)) || !["asc", "desc"].includes(v.dir)) throw new Error("pw.storageInvalid");
     return { key: v.key, dir: v.dir };
   };
-  const grouping = (value: unknown): GroupPresentation => {
+  const grouping = (value: unknown, history = true): GroupPresentation => {
     if (value === undefined) return newGroupPresentation();
     try {
       if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
@@ -52,10 +69,14 @@ export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void)
         || (v.selected !== null && !groupKey(v.selected)) || !Array.isArray(v.collapsed) || v.collapsed.length > 1000 || v.collapsed.some(k => !groupKey(k))
         || !v.profileSorts || typeof v.profileSorts !== "object" || Array.isArray(v.profileSorts)
         || Object.getPrototypeOf(v.profileSorts) !== Object.prototype
-        || Object.keys(v.profileSorts).length > 1000 || Object.keys(v.profileSorts).some(k => !groupKey(k))
-        || !Array.isArray(v.recentProfiles) || v.recentProfiles.length > 50 || v.recentProfiles.some(k => !bounded(k, 160) || !/^(local|team|shared):[^\u0000-\u001f\u007f]+$/.test(k))) throw new Error();
+        || Object.keys(v.profileSorts).length > 1000 || Object.keys(v.profileSorts).some(k => !groupKey(k))) throw new Error();
+      const recentProfiles = history ? v.recentProfiles ?? [] : [];
+      const times = history ? v.recentUsedAt ?? {} : {};
+      if (!Array.isArray(recentProfiles) || recentProfiles.length > 50 || recentProfiles.some(k => !profileReferenceValid(k))
+        || !times || typeof times !== "object" || Array.isArray(times) || Object.getPrototypeOf(times) !== Object.prototype
+        || Object.keys(times).length > 50 || Object.entries(times).some(([key, time]) => !recentProfiles.includes(key) || !Number.isSafeInteger(time) || time <= 0)) throw new Error();
       return { version: 1, sort: { key: v.sort.key, dir: v.sort.dir }, selected: v.selected, collapsed: [...new Set(v.collapsed)],
-        profileSorts: Object.fromEntries(Object.entries(v.profileSorts).map(([k, value]) => [k, sort(value)])), recentProfiles: [...new Set(v.recentProfiles)] };
+        profileSorts: Object.fromEntries(Object.entries(v.profileSorts).map(([k, value]) => [k, sort(value)])), recentProfiles: [...new Set(recentProfiles)], recentUsedAt: {...times} };
     } catch {
       onGroupingRecovery?.();
       return newGroupPresentation();
@@ -69,7 +90,7 @@ export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void)
       || (v.project !== null && (!v.project || !bounded(v.project.id, 128) || !["local", "team"].includes(v.project.origin)))) throw new Error("pw.storageInvalid");
     ids.add(v.id); names.add(v.name.trim().toLowerCase());
     return { id: v.id, name: v.name.trim(), query: v.query, tag: v.tag, stage: v.stage, openOnly: v.openOnly, favoritesOnly: v.favoritesOnly,
-      project: v.project, columns: columns(v.columns), sort: sort(v.sort), ...(v.grouping === undefined ? {} : { grouping: grouping(v.grouping) }) };
+      project: v.project, columns: columns(v.columns), sort: sort(v.sort), ...(v.grouping === undefined ? {} : { grouping: groupViewPreferences(grouping(v.grouping, false)) }) };
   });
   return { ...base, favorites: [...new Set(x.favorites)], views, columns: columns(x.columns), sort: sort(x.sort), grouping: grouping(x.grouping) };
 }

@@ -383,6 +383,51 @@ import { execFileSync } from 'node:child_process';
           assert.equal((await invoke('farm_list')).farms.some(f=>f.id===task),false,'Revocation hides task history immediately');
           console.log('TASK_NATIVE_TEAM: PASS (pinned server; persisted claim; original lock/permission/keys; scheduled browser health and bundle save; view-only/no-grant/revoked task boundaries)');
         }
+        if(process.argv[3]==='--team-handoff') {
+          // Same native window, actual sign-out/login and distinct org keys;
+          // no fabricated localStorage scope or mocked transport.
+          await page.reload();await page.getByRole('navigation').waitFor();
+          const identity=await invoke('me');
+          const preference=async who=>page.evaluate(user=>{
+            const key=Object.keys(localStorage).find(k=>k.startsWith('fury.workspace.profiles:team:')&&k.endsWith(`:${user.org_id}:${user.user_id}`));
+            return key ? {key,prefs:JSON.parse(localStorage.getItem(key))} : null;
+          },who);
+          const signOutUi=async()=>{
+            await button('设置').click();await page.getByRole('tab',{name:'团队服务器',exact:true}).click();await button('退出登录').click();await button('登录').waitFor();
+          };
+          const signInUi=async(email,pass)=>{
+            await page.locator('form.login input[type=email]').fill(email);await page.getByPlaceholder('密码',{exact:true}).fill(pass);await button('登录').click();
+            await page.getByRole('navigation').waitFor();
+          };
+          const saveViewUi=async name=>{await button('保存视图').click();await page.locator('.askScrim input').fill(name);await page.locator('#ask-confirm').click()};
+          await page.locator('.sidebar').getByRole('button',{name:/^Native health project/}).click();
+          const teamRow=page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:'Native team health',exact:true})});
+          await teamRow.locator('.profileFavorite').click();
+          await teamRow.getByRole('button',{name:'打开',exact:true}).click();await teamRow.getByRole('button',{name:'关闭',exact:true}).waitFor({timeout:35000});
+          await teamRow.getByRole('button',{name:'关闭',exact:true}).click();await teamRow.getByRole('button',{name:'打开',exact:true}).waitFor({timeout:20000});
+          await saveViewUi('Owner continuity view');
+          const original=await preference(identity);assert.ok(original.prefs.favorites.includes(`team:${profile}`));assert.equal(original.prefs.grouping.recentProfiles[0],`team:${profile}`);
+          await signOutUi();
+          const otherEmail='workspace-other-owner@example.test',otherPassword='workspace-other-password';
+          await invoke('signup',{url:base,email:otherEmail,password:otherPassword,orgName:'Other workspace organization'});
+          await page.reload();await page.getByRole('navigation').waitFor();
+          const other=await invoke('me');assert.notEqual(other.org_id,identity.org_id);assert.notEqual(other.user_id,identity.user_id);
+          assert.equal(await page.getByRole('combobox',{name:'保存的视图'}).getByRole('option',{name:'Owner continuity view',exact:true}).count(),0);
+          await page.locator('.profileFavorite').first().waitFor();assert.equal(await page.locator('.profileFavorite[aria-pressed=true]').count(),0,'The second real account inherits no favorites');
+          await page.locator('.profileFavorite').first().click();await saveViewUi('Other continuity view');
+          const separate=await preference(other);assert.equal(separate.prefs.grouping.recentProfiles.length,0);assert.notEqual(separate.key,original.key);
+          assert.deepEqual((await preference(identity)).prefs,original.prefs,'Other organization edits leave owner preferences byte-equivalent');
+          await signOutUi();await signInUi('native-owner@example.test',password);
+          await page.getByRole('combobox',{name:'保存的视图'}).getByRole('option',{name:'Owner continuity view',exact:true}).waitFor({state:'attached'});
+          assert.equal(await page.getByRole('combobox',{name:'保存的视图'}).getByRole('option',{name:'Other continuity view',exact:true}).count(),0);
+          assert.deepEqual((await preference(identity)).prefs,original.prefs,'Returning via actual login restores owner preferences');
+          await page.keyboard.press('Control+k');assert.match(await page.locator('.paletteRow').first().innerText(),/Native team health.*最近使用/s);await page.keyboard.press('Escape');
+          await signOutUi();await signInUi(otherEmail,otherPassword);
+          assert.deepEqual((await preference(other)).prefs,separate.prefs,'Second account roundtrip restores its independent preferences');
+          await signOutUi();await signInUi('native-owner@example.test',password);
+          await page.screenshot({path:'dist-win/environment-workspace-account-isolation.png'});
+          console.log('WORKSPACE_ACCOUNT_ORG_NATIVE: PASS (same actual WebView A/B/A/B/A sign-out/login; distinct server-resolved account/org; normal favorite/view/start controls; MRU/history/columns isolated and recovered)');
+        }
       } finally {
         if (profile) await invoke('stop', { profileId: profile, origin: 'team' }).catch(() => {});
         await invoke('logout').catch(() => {});

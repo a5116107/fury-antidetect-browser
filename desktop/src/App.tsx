@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n, type Key } from "./i18n";
 import { useProfileGroups, useProfileGroupOverview } from "./useProfileGroups";
-import { reorderChange, completeGroupScope, profileSections, overviewSections, groupRef, type GroupScope, type GroupOrderIntent } from "./profileGroups";
+import { reorderChange, completeGroupScope, profileSections, overviewSections, groupRef, reconcileWorkspaceGroups, type GroupScope, type GroupOrderIntent } from "./profileGroups";
 import { ProfileGroupNavigation, ProfileGroupToolbar } from "./components/ProfileGroups";
 import { api, ApiError, type LocalProxy, type Me, type MirrorStatus, type Profile, type Project, type ProxyPool, type Shell, type UpdateProgress, type Farm } from "./api";
 import { Login } from "./components/Login";
@@ -47,7 +47,7 @@ import { proxyActionKey, type ProxyAction } from "./proxyAction";
 import { ProfileViews } from "./components/ProfileViews";
 import { ProfileAnnotations } from "./components/ProfileAnnotations";
 import { useProfileWorkspace } from "./useProfileWorkspace";
-import { matchingProfiles, profileKey, profileListScope, type ProfileView, type ProfileFilters } from "./profileWorkspace";
+import { matchingProfiles, profileKey, profileListScope, recordProfileUse, type ProfileView, type ProfileFilters } from "./profileWorkspace";
 import { nextSort } from "./sort";
 
 /** What the browser build the agent asks for changes, for the bar that offers
@@ -85,7 +85,12 @@ export function App() {
   // running, so one button press cannot become two downloads.
   const [coreBusy, setCoreBusy] = useState(false);
   const [signingUp, setSigningUp] = useState(false);
-  const [me, setMe] = useState<Me | null>(null);
+  const authKey = JSON.stringify([shell?.mode, shell?.server_url, shell?.signed_in, shell?.last_email]);
+  const authSession = useRef({key: authKey});
+  if (authSession.current.key !== authKey) authSession.current = {key: authKey};
+  const authOwner = authSession.current;
+  const [account, setAccount] = useState<{owner: object; value: Me} | null>(null);
+  const me = account?.owner === authOwner ? account.value : null;
   const [projects, setProjects] = useState<Project[]>([]);
   const [active, setActive] = useState<Project | null>(null);
   const [profileList, setProfiles] = useState<Profile[]>([]);
@@ -275,15 +280,18 @@ export function App() {
   }, [query, tag, stage, openOnly, favoritesOnly, active?.id, active?.origin, workspaceScope]);
   useEffect(() => {
     setQuery(""); setTag(""); setStage(""); setOpenOnly(false); setFavoritesOnly(false); setAnnotations(null); setCookiesFor(null);
+    setShared([]); setHealthFor(null); setExtFor(null); setNetFor(null); setPaletteOpen(false);
+    setEditing(undefined); setBulk(undefined); setCsv(false); setGologin(false);
   }, [workspaceScope]);
   const applyView = async (v: ProfileView) => {
-    if (navigationPending.current) return false;
+    if (navigationPending.current || !workspace.isCurrent()) return false;
     navigationPending.current = true;
     try {
       if (groupDraftDirty.current && await ask({title: t("cm.unsaved"), confirmLabel: t("ux.draftDiscard"), danger: true}) === null) return false;
+      if (!workspace.isCurrent()) return false;
       setActive(v.project ? projects.find(p => p.id === v.project!.id && p.origin === v.project!.origin) ?? null : null);
       setQuery(v.query); setTag(v.tag); setStage(v.stage); setOpenOnly(v.openOnly); setFavoritesOnly(v.favoritesOnly);
-      workspace.update(p => ({ ...p, columns: v.columns, sort: v.sort, grouping: v.grouping ? structuredClone(v.grouping) : p.grouping }));
+      workspace.update(p => ({ ...p, columns: v.columns, sort: v.sort, grouping: v.grouping ? {...p.grouping, ...structuredClone(v.grouping)} : p.grouping }));
       setSelected(new Set());
       return true;
     } finally { navigationPending.current = false; }
@@ -368,25 +376,29 @@ export function App() {
   // Local mode has nobody to sign in as. Team mode does, and until it happens
   // there is nothing to show.
   const ready = shell !== null && (local || shell.signed_in);
+  const workspaceReady = ready && (local || me !== null);
   const groupProject = active ? projects.find(p => p.origin === active.origin && p.id === active.id) ?? active : null;
-  const groupWorkspace = useProfileGroups(workspaceScope, groupProject, ready && view === "profiles");
+  const groupWorkspace = useProfileGroups(workspaceScope, groupProject, workspaceReady && view === "profiles");
   const overviewScopes: GroupScope[] = projects.filter(project => profiles.some(p => p.origin === project.origin && p.project_id === project.id));
   if (profiles.some(p => p.origin === "local" && p.project_id === null)) overviewScopes.push({origin: "local", id: null, name: t("pg.noProject")});
-  const groupOverview = useProfileGroupOverview(workspaceScope, overviewScopes, ready && view === "profiles" && !active);
+  const groupOverview = useProfileGroupOverview(workspaceScope, overviewScopes, workspaceReady && view === "profiles" && !active);
   useEffect(() => {
-    if (!active || !groupWorkspace.data || groupWorkspace.error) return;
-    const ref = workspace.prefs.grouping.selected;
-    const prefix = `${active.origin}:${active.id}:`;
-    if (ref?.startsWith(prefix) && !profileSections(active, groupWorkspace.data, [], workspace.prefs.grouping).some(s => s.ref === ref)) {
-      workspace.update(p => ({...p, grouping: {...p.grouping, selected: null}}));
-      setNotice({text: t("groups.missing"), forProfile: null});
-    }
-  }, [active?.id, active?.origin, groupWorkspace.data, groupWorkspace.error, workspace.prefs.grouping.selected]);
+    const snapshots = active ? [{project: active, data: groupWorkspace.data, error: groupWorkspace.error}] : groupOverview;
+    let missing = false;
+    workspace.update(p => {
+      let next = p;
+      for (const {project, data, error} of snapshots) if (data && !error) next = reconcileWorkspaceGroups(next, project, data);
+      missing = next.grouping.selected !== p.grouping.selected;
+      return next;
+    });
+    if (missing) setNotice({text: t("groups.missing"), forProfile: null});
+  }, [active?.id, active?.origin, groupWorkspace.data, groupWorkspace.error, groupOverview, workspaceScope]);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const list = await api.projects();
+      const [list, identity] = await Promise.all([api.projects(), local ? Promise.resolve(null) : api.me()]);
+      if (authOwner !== authSession.current) return;
       setProjects(list);
       // The app opens on every profile, not on whichever project happened to
       // sort first. A project is a filter the operator chooses; choosing one
@@ -395,12 +407,13 @@ export function App() {
       // filter rather than jumping to another one.
       setActive((current) => (current ? (list.find((p) => p.id === current.id && p.origin === current.origin) ?? null) : null));
       // Identity only exists with a server.
-      setMe(local ? null : await api.me());
+      setAccount(identity ? {owner: authOwner, value: identity} : null);
     } catch (e) {
+      if (authOwner !== authSession.current) return;
       if (e instanceof ApiError && e.status === 401) void api.shell().then(setShell);
       else reportError(e);
     }
-  }, [local]);
+  }, [local, authOwner]);
 
   useEffect(() => {
     if (ready) void load();
@@ -415,8 +428,8 @@ export function App() {
   const refreshProfiles = useCallback(async (scope?: string | null) => {
     const project = scope === undefined ? active : scope === null ? null : projects.find(p => p.id === scope) ?? null;
     const requestScope = profileListScope(workspaceScope, project), request = ++profileReadEpoch.current;
-    const isCurrent = () => requestScope === profileScopeRef.current && request === profileReadEpoch.current;
-    if (!ready) {
+    const isCurrent = () => workspace.isCurrent() && requestScope === profileScopeRef.current && request === profileReadEpoch.current;
+    if (!workspaceReady) {
       setProfiles([]);
       setLoadedProfileScope("");
       return;
@@ -425,6 +438,7 @@ export function App() {
       // Publish recovery even when a dependent list read fails. Keep last
       // known rows during reconnection rather than replacing them with zero.
       const current = await api.shell();
+      if (!isCurrent()) return;
       setShell(current);
       if (!current.agent_ready) return;
       // Projects come along, because their counts change whenever a profile is
@@ -454,9 +468,9 @@ export function App() {
       setProjects(list);
       // Not awaited with the rows: a failure here costs the verdicts, not
       // the list.
-      void api.personas().then((ps) => setPersonaIds(new Set(ps.map((x) => x.id))), () => {});
-      void api.proxies().then(setProxyList, () => {});
-      if (current.mode === "local") void api.proxyPools().then(setProxyPools, () => setProxyPools([]));
+      void api.personas().then((ps) => {if (isCurrent()) setPersonaIds(new Set(ps.map((x) => x.id)));}, () => {});
+      void api.proxies().then(rows => {if (isCurrent()) setProxyList(rows);}, () => {});
+      if (current.mode === "local") void api.proxyPools().then(rows => {if (isCurrent()) setProxyPools(rows);}, () => {if (isCurrent()) setProxyPools([]);});
       else setProxyPools([]);
       // A launch notice outlives its launch by exactly one poll.
       //
@@ -484,9 +498,10 @@ export function App() {
       // cost you the borrowed ones only.
       if (current.mode !== "local") {
         try {
-          setShared(await api.sharedWithMe());
+          const shared = await api.sharedWithMe();
+          if (isCurrent()) setShared(shared);
         } catch {
-          setShared([]);
+          if (isCurrent()) setShared([]);
         }
       } else {
         setShared([]);
@@ -497,7 +512,7 @@ export function App() {
       if (e instanceof ApiError && e.status === 401) void api.shell().then(setShell);
       else reportError(e);
     }
-  }, [active, ready, me?.user_id, workspaceScope]);
+  }, [active, workspaceReady, me?.user_id, workspaceScope]);
 
   useEffect(() => {
     void refreshProfiles();
@@ -596,9 +611,12 @@ export function App() {
     );
   }
 
+  if (!local && !me) return <div className="splash"><div>Fury</div><p role="status">{error ?? t("pw.identityLoading")}</p>
+    {error && <button onClick={() => void load()}>{t("app.retry")}</button>}</div>;
+
   const signOut = async () => {
     await api.logout();
-    setMe(null);
+    setAccount(null);
     setProjects([]);
     setActive(null);
     setShell(await api.shell());
@@ -611,6 +629,8 @@ export function App() {
     setNoProxyFor(null);
     try {
       const res = await api.launch(profile.id, force, profile.origin);
+      workspace.update(p => recordProfileUse(p, profile, Date.now()));
+      if (!workspace.isCurrent()) return;
       // Restrictions are the technical half of "an operator cannot take the
       // data home", and they are applied silently. Saying which ones landed is
       // the difference between a browser that behaves oddly and one whose
@@ -829,7 +849,9 @@ export function App() {
     setError(t("bar.openingMany"));
     try {
       for (const p of openable) {
+        if (!workspace.isCurrent()) break;
         await api.launch(p.id, false, p.origin);
+        workspace.update(w => recordProfileUse(w, p, Date.now()));
         await refreshProfiles();
       }
       setError(null);
@@ -857,6 +879,12 @@ export function App() {
     { id: "act:settings", label: t("cmd.settings"), run: () => { setSettingsTab("general"); setSettingsOpen(true); } },
     { id: "act:trash", label: t("cmd.trash"), run: () => void navigateWorkspace("trash") },
   ];
+  const recentRanks = new Map(workspace.prefs.grouping.recentProfiles.map((key, index) => [key, index]));
+  const profileCommands: Command[] = paletteOpen ? [...profiles]
+    .sort((a, b) => (recentRanks.get(profileKey(a)) ?? Infinity) - (recentRanks.get(profileKey(b)) ?? Infinity))
+    .map(p => ({id: `run:${profileKey(p)}`, label: `${p.running ? t("cmd.closeProfile") : t("cmd.openProfile")} ${p.name}`,
+      hint: p.proxy?.display, recentAt: recentRanks.has(profileKey(p)) ? workspace.prefs.grouping.recentUsedAt[profileKey(p)] ?? null : undefined,
+      run: () => void (p.running ? onStop(p) : onLaunch(p))})) : [];
 
 
   // Lives here rather than in Settings because it needs the active project, the
@@ -1468,7 +1496,7 @@ export function App() {
 
         {view === "profiles" && (
           <div className="toolbar">
-            <ProfileViews key={workspaceScope} prefs={workspace.prefs} filters={workspaceFilters} active={active} projects={projects} onApply={applyView} onChange={workspace.save} error={workspace.error} onReset={workspace.reset} onRetry={workspace.retry} disabled={busy} />
+            <ProfileViews key={workspaceScope} prefs={workspace.prefs} filters={workspaceFilters} active={active} projects={projects} onApply={applyView} onChange={workspace.update} error={workspace.error} onReset={workspace.reset} onRetry={workspace.retry} disabled={busy} />
             {/* No "New profile" here. It is the first thing in the sidebar,
                 permanently, and a second copy of the primary action a few
                 pixels away is two places to look for one decision.
@@ -2014,15 +2042,11 @@ export function App() {
         {paletteOpen && (
           <CommandPalette
             actions={[
+              ...profileCommands.filter(c => c.recentAt !== undefined),
               ...commands,
-              ...profiles.map((p) => ({
-                id: `run:${p.id}`,
-                label: `${p.running ? t("cmd.closeProfile") : t("cmd.openProfile")} ${p.name}`,
-                hint: p.proxy?.display,
-                run: () => void (p.running ? onStop(p) : onLaunch(p)),
-              })),
+              ...profileCommands.filter(c => c.recentAt === undefined),
               ...projects.map((p) => ({
-                id: `go:${p.id}`,
+                id: `go:${p.origin}:${p.id}`,
                 label: p.name,
                 hint: t("app.projects"),
                 run: () => void navigateWorkspace("profiles", p),
@@ -2106,11 +2130,11 @@ export function App() {
           <Cookies key={`${workspaceScope}:${cookiesFor.origin}:${cookiesFor.id}`}
             profile={profiles.find(p => p.id === cookiesFor.id && p.origin === cookiesFor.origin) ?? cookiesFor}
             onClose={() => setCookiesFor(null)}
-            onStart={async () => { await api.launch(cookiesFor.id, false, cookiesFor.origin, true); await refreshProfiles(); }} />
+            onStart={async () => { await api.launch(cookiesFor.id, false, cookiesFor.origin, true); workspace.update(p => recordProfileUse(p, cookiesFor, Date.now())); await refreshProfiles(); }} />
         )}
         {mirrorFor&&<MirrorStart profiles={mirrorFor} current={mirror} onStatus={s=>setMirror(s.active?s:null)} onStarted={()=>{void refreshProfiles();}} onClose={()=>setMirrorFor(null)}/>}
         {taskFor&&<TaskEditor initialProfiles={taskFor} shell={shell} onClose={()=>setTaskFor(null)} onCreated={async(_id,note)=>{await refreshFarms();setTaskFor(null);setView("tasks");if(note)setMirrorNote(note);}}/>}
-        {healthFor && <HealthCheck profile={healthFor} onClose={() => setHealthFor(null)} onStarted={async () => { await refreshProfiles(); }} />}
+        {healthFor && <HealthCheck key={`${workspaceScope}:${profileKey(healthFor)}`} profile={healthFor} onClose={() => setHealthFor(null)} onStarted={async () => { workspace.update(p => recordProfileUse(p, healthFor, Date.now())); await refreshProfiles(); }} />}
         {netFor && netFor.proxy && (
           <NetworkReport proxy={netFor.proxy} onClose={() => setNetFor(null)} />
         )}

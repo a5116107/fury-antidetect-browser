@@ -65,6 +65,31 @@ def run(args):
             assert result.returncode==0,f'Native workspace {mode} acceptance'
         try:
             agent.start();persona=next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
+            if args.continuity:
+                project=agent.call('projects.create',dict(name='Continuity workspace',notes=''))['id']
+                for index,name in enumerate(['Continuity Alpha','Continuity Beta','Continuity refused']):
+                    agent.call('profiles.upsert',dict(id='',project_id=project,name=name,notes='Retained continuity note',tags=['continuity'],status='new',persona_id=persona,fp_seed=71+index,
+                        proxy_id=None,timezone='Etc/UTC',languages=['en'],start_urls=['about:blank'],overrides={},allow_no_proxy=index<2,last_opened_at=None))
+                snapshot=agent.call('profileGroups.list',dict(project_id=project))
+                snapshot=agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=dict(action='create',name='Continuity layout'))))
+                alpha=next(p for p in agent.call('profiles.list') if p['name']=='Continuity Alpha')
+                agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=dict(action='assign',profile_ids=[alpha['id']],group_id=snapshot['groups'][0]['id']))))
+                original={p['id']:(p['notes'],p['fp_seed'],p['persona_id']) for p in agent.call('profiles.list')}
+                class Check(http.server.BaseHTTPRequestHandler):
+                    def do_GET(self):
+                        body=json.dumps(dict(ip='203.0.113.10',country='US',timezone='America/New_York',city='Fixture')).encode()
+                        self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(body)
+                    def log_message(self,*args):pass
+                checker=http.server.ThreadingHTTPServer(('127.0.0.1',0),Check);thread=threading.Thread(target=checker.serve_forever,daemon=True);thread.start()
+                try:
+                    agent.stop();agent.env['FURY_IP_CHECK']=f'http://127.0.0.1:{checker.server_address[1]}/json';agent.start()
+                    start();ui('continuity');resize(app.pid,900,560);ui('continuity-minimum');close()
+                    agent.start();start();ui('continuity-restart')
+                    assert original=={p['id']:(p['notes'],p['fp_seed'],p['persona_id']) for p in agent.call('profiles.list')}
+                    assert all(not p['running'] for p in agent.call('profiles.list'))
+                    print('WORKSPACE_CONTINUITY_RUNTIME: PASS (actual local browser success/refusal; recent references/layout/restart; exact group recovery; original identities retained)',flush=True)
+                finally:checker.shutdown();checker.server_close();thread.join(timeout=5)
+                return
             if args.transfer:
                 project=agent.call('projects.create',dict(name='Restore fixture',notes=''))['id']
                 proxy=agent.call('proxies.upsert',dict(id='',name='Restore route',kind='http',host='exit.invalid',port=3000,
@@ -170,4 +195,6 @@ def run(args):
             if app:helper['wait_windows_webview_exit'](home/'webview',app.pid)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');p.add_argument('--groups',action='store_true');p.add_argument('--group-creation',action='store_true');run(p.parse_args())
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');p.add_argument('--groups',action='store_true');p.add_argument('--group-creation',action='store_true');p.add_argument('--continuity',action='store_true');args=p.parse_args()
+    if args.continuity and not args.core:p.error('--continuity requires --core for actual launch acceptance')
+    run(args)

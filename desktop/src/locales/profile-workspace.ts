@@ -2,6 +2,9 @@
 export const profileWorkspaceEnglish = {
   "pw.undoFailed": "Undo failed", "pw.undoChanged": "This profile was edited after the batch. The later values were kept; review and edit it separately.",
   "pw.workspace": "Profile workspace", "pw.favorites": "Favorites", "pw.favorite": "Favorite: {name}", "pw.unfavorite": "Remove favorite: {name}",
+  "pw.recent": "Recently used", "pw.viewChanged": "This saved view changed. Select it again before renaming.",
+  "pw.identityLoading": "Loading your workspace…",
+  "pw.groupingInvalid": "Group display preferences were recovered. Favorites, columns and saved view filters were kept.", "pw.recoverGrouping": "Save recovered group preferences",
   "pw.views": "Saved views", "pw.unsavedView": "Current filters", "pw.saveView": "Save view", "pw.updateView": "Update view", "pw.renameView": "Rename view", "pw.deleteView": "Delete view",
   "pw.viewName": "View name", "pw.nameInvalid": "Use a unique name of 1–80 UTF-8 bytes; up to 30 views are supported.", "pw.missingProject": "This view's project is no longer available. No project was changed.",
   "pw.viewDeleted": "Delete this saved view? Profiles and favorites are kept.", "pw.columns": "Display columns", "pw.column.project": "Project", "pw.column.proxy": "Proxy", "pw.column.status": "Status", "pw.column.lastOpened": "Last opened", "pw.column.notes": "Notes",
@@ -19,6 +22,9 @@ export const profileWorkspaceEnglish = {
 export const profileWorkspaceChinese: Record<keyof typeof profileWorkspaceEnglish, string> = {
   "pw.undoFailed": "撤销失败", "pw.undoChanged": "此环境在批量修改后有新的编辑，已保留后续值；请单独核对后编辑。",
   "pw.workspace": "环境工作台", "pw.favorites": "仅收藏", "pw.favorite": "收藏：{name}", "pw.unfavorite": "取消收藏：{name}",
+  "pw.recent": "最近使用", "pw.viewChanged": "保存的视图已发生变化，请重新选择后再命名。",
+  "pw.identityLoading": "正在载入你的工作台…",
+  "pw.groupingInvalid": "分组显示偏好已恢复，收藏、显示列和视图筛选均保留。", "pw.recoverGrouping": "保存恢复的分组偏好",
   "pw.views": "保存的视图", "pw.unsavedView": "当前筛选", "pw.saveView": "保存视图", "pw.updateView": "更新视图", "pw.renameView": "重命名视图", "pw.deleteView": "删除视图",
   "pw.viewName": "视图名称", "pw.nameInvalid": "名称需唯一，长度为 1–80 个 UTF-8 字节；最多保存 30 个视图。", "pw.missingProject": "此视图关联的项目已删除或失去访问权限，未切换项目。",
   "pw.viewDeleted": "删除这个保存的视图？环境和收藏均保留。", "pw.columns": "显示列", "pw.column.project": "项目", "pw.column.proxy": "代理", "pw.column.status": "状态", "pw.column.lastOpened": "最近打开", "pw.column.notes": "备注",

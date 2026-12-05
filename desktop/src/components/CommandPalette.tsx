@@ -8,6 +8,7 @@ export interface Command {
   id: string;
   label: string;
   hint?: string;
+  recentAt?: number | null;
   run: () => void;
 }
 
@@ -111,6 +112,7 @@ export function CommandPalette({
               }}
             >
               <span className="ellipsis">{c.label}</span>
+              {c.recentAt !== undefined && <span className="badge" title={c.recentAt ? new Date(c.recentAt).toLocaleString() : undefined}>{t("pw.recent")}</span>}
               {c.hint && <span className="muted small ellipsis">{c.hint}</span>}
             </button>
           ))}

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 const require=createRequire(new URL('../desktop/package.json',import.meta.url));
 const ts=require('typescript');
 const sortSource=readFileSync(new URL('../desktop/src/sort.ts',import.meta.url),'utf8');
@@ -21,10 +21,10 @@ assert.deepEqual(sortRows([{id:'A',name:'same'},{id:'a',name:'same'}],{key:'name
 console.log('PASS persistent-rank tie chain independent of direction/input order; natural names; exact identities; missing/invalid values last');
 const groupsSource=readFileSync(new URL('../desktop/src/profileGroups.ts',import.meta.url),'utf8');
 const groupJs=ts.transpileModule(groupsSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
-const {profileSections,overviewSections,completeGroupScope,reorderChange,groupRef}=await import(`data:text/javascript;base64,${Buffer.from(groupJs).toString('base64')}`);
+const {profileSections,overviewSections,completeGroupScope,reorderChange,groupRef,reconcileWorkspaceGroups}=await import(`data:text/javascript;base64,${Buffer.from(groupJs).toString('base64')}`);
 const source=readFileSync(new URL('../desktop/src/profileWorkspace.ts',import.meta.url),'utf8');
 const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
-const {newWorkspacePrefs,sanitizeWorkspace,profileKey,profileListScope,matchingProfiles,metadataOf,applyMetadata,metadataValid,sameMetadata,viewNameValid}=await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const {newWorkspacePrefs,sanitizeWorkspace,profileKey,profileListScope,matchingProfiles,metadataOf,applyMetadata,metadataValid,sameMetadata,viewNameValid,recordProfileUse,groupViewPreferences}=await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 assert.notEqual(profileListScope('operator',{id:'same',origin:'local'}),profileListScope('operator',{id:'same',origin:'team'}));
 assert.notEqual(profileListScope('operator',null),profileListScope('other',null));
 assert.notEqual(profileListScope('operator',{id:'same',origin:'local'}),profileListScope('operator',null));
@@ -62,6 +62,26 @@ for(const bad of [null,{version:9},{...migrated.grouping,collapsed:['shared:othe
  assert.equal(recovered,true);assert.deepEqual(restored.favorites,migrated.favorites);assert.deepEqual(restored.columns,migrated.columns);assert.equal(restored.grouping.selected,null);
 }
 console.log('PASS additive versioned group preferences, old-format compatibility, saved-view roundtrip and group-only corruption recovery');
+let recent=recordProfileUse(newWorkspacePrefs(),profile('same'),100);
+recent=recordProfileUse(recent,profile('same','team'),200);
+recent=recordProfileUse(recent,profile('same'),300);
+assert.deepEqual(recent.grouping.recentProfiles,['local:same','team:same']);
+assert.deepEqual(recent.grouping.recentUsedAt,{'local:same':300,'team:same':200});
+for(let i=0;i<55;i++)recent=recordProfileUse(recent,profile(String(i)),400+i);
+assert.equal(recent.grouping.recentProfiles.length,50);
+assert.equal(Object.keys(recent.grouping.recentUsedAt).length,50);
+assert.equal(recent.grouping.recentProfiles[0],'local:54');
+assert.equal(recent.grouping.recentUsedAt['local:same'],undefined);
+assert.throws(()=>recordProfileUse(recent,profile('bad'),NaN));
+const savedGrouping=groupViewPreferences(recent.grouping);
+assert.equal('recentProfiles' in savedGrouping,false);
+assert.equal('recentUsedAt' in savedGrouping,false);
+const legacyHistory=sanitizeWorkspace({...migrated,views:[{...migrated.views[0],grouping:migrated.grouping}]});
+assert.deepEqual(legacyHistory.grouping.recentProfiles,['local:1','team:1']);
+assert.deepEqual(legacyHistory.grouping.recentUsedAt,{});
+assert.equal('recentProfiles' in legacyHistory.views[0].grouping,false);
+assert.deepEqual(sanitizeWorkspace({...recent,grouping:{...recent.grouping,recentUsedAt:{'local:54':-1}}}).favorites,recent.favorites);
+console.log('PASS personal recent references/timestamps, 50-item cap, origin identity, legacy unknown time and history-free saved views');
 const before=metadataOf(rows[0]);
 assert.equal(metadataValid({status:'ready'}),true);assert.equal(metadataValid({}),false);
 assert.equal(metadataValid({tags:['']}),false);assert.equal(metadataValid({notes:'x'.repeat(8193)}),false);
@@ -78,6 +98,22 @@ console.log('PROFILE_WORKSPACE_LOGIC: PASS');
 const project={id:'project',origin:'team',name:'Project',profile_count:3};
 const groupedRows=['one','two','three'].map(id=>({...profile(id,'team'),project_id:'project'}));
 const groupData={revision:3,groups:[{id:'g10',name:'Group 10',rank:1,profile_count:1,created_at:'2026-01-01'}, {id:'g2',name:'Group 2',rank:2,profile_count:1,created_at:'invalid'}],members:[{profile_id:'one',group_id:'g10',rank:1},{profile_id:'two',group_id:'g2',rank:2},{profile_id:'three',group_id:null,rank:3}]};
+const deletedRef=groupRef(project,'deleted'),validRef=groupRef(project,'g10'),foreignRef='local:other:keep';
+let recovery=recordProfileUse(newWorkspacePrefs(),profile('unknown-to-project'),123);
+recovery.favorites=['local:keep','shared:unavailable'];
+recovery.grouping={...recovery.grouping,selected:deletedRef,collapsed:[deletedRef,validRef,foreignRef,groupRef(project,'~project')],profileSorts:{[deletedRef]:{key:'name',dir:'asc'},[validRef]:{key:'manual',dir:'asc'},[foreignRef]:{key:'proxy',dir:'desc'}}};
+recovery.views=[{...filters,id:'recover',name:'Saved recovery',project,columns:[],sort:{key:null,dir:'asc'},grouping:groupViewPreferences(recovery.grouping)}];
+const repaired=reconcileWorkspaceGroups(recovery,project,groupData);
+assert.equal(repaired.grouping.selected,null);
+assert.deepEqual(repaired.grouping.collapsed,[validRef,foreignRef,groupRef(project,'~project')]);
+assert.equal(repaired.grouping.profileSorts[deletedRef],undefined);
+assert.equal(repaired.views[0].grouping.selected,null);
+assert.deepEqual(repaired.favorites,recovery.favorites);
+assert.deepEqual(repaired.grouping.recentProfiles,recovery.grouping.recentProfiles);
+assert.deepEqual(repaired.grouping.recentUsedAt,recovery.grouping.recentUsedAt);
+assert.equal(reconcileWorkspaceGroups(repaired,project,groupData),repaired,'Unchanged snapshot is a write-free no-op');
+assert.deepEqual(recovery.grouping.collapsed[0],deletedRef,'Never mutate the input preferences');
+console.log('PASS authoritative exact-project group reference recovery; other sources, favorites and unavailable recent references preserved');
 assert.equal(completeGroupScope(project,groupData,groupedRows),true);
 assert.equal(completeGroupScope(project,groupData,[...groupedRows,{...profile('foreign'),project_id:'project'}]),false);
 assert.equal(completeGroupScope(project,{...groupData,members:groupData.members.slice(1)},groupedRows),false);
@@ -108,3 +144,70 @@ assert.equal(overview.at(-1).unavailable,true,'Missing metadata never fabricates
 const collapsed=overviewSections([{project,data:groupData}],groupedRows,groupedRows,{...newWorkspacePrefs().grouping,collapsed:[groupRef(project,'~project')]});
 assert.equal(collapsed.length,1);assert.equal(collapsed[0].projectHeader,true);assert.equal(collapsed[0].collapsed,true);
 console.log('GROUP_PRESENTATION_LOGIC: PASS (scope completeness; natural/created/manual groups; ungrouped last; collapsed/filter counts; per-group sort; full-sequence neighbours)');
+
+if(process.argv.includes('--hooks')) {
+ const {join}=await import('node:path'),{homedir}=await import('node:os');
+ const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
+ const {build}=require('esbuild');
+ const bundle=await build({stdin:{contents:`
+  import React,{StrictMode,useLayoutEffect} from 'react';
+  import {createRoot} from 'react-dom/client';
+  import {flushSync} from 'react-dom';
+  import {useProfileWorkspace} from './src/useProfileWorkspace';
+  function Probe({scope}) {const store=useProfileWorkspace(scope);useLayoutEffect(()=>{window.activeWorkspace=store});return <p>{scope}</p>}
+  const root=createRoot(document.getElementById('root'));
+  window.renderWorkspace=scope=>flushSync(()=>root.render(<StrictMode><Probe scope={scope}/></StrictMode>));
+  window.unmountWorkspace=()=>flushSync(()=>root.unmount());
+ `,resolveDir:fileURLToPath(new URL('../desktop/',import.meta.url)),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"development"'}});
+ const browser=await chromium.launch({channel:'msedge',headless:true});
+ try {
+  const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.route('http://workspace.fixture/**',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
+  await page.goto('http://workspace.fixture/');await page.addScriptTag({content:bundle.outputFiles[0].text});
+  const outcome=await page.evaluate(async base=>{
+   const key=scope=>`fury.workspace.profiles:${scope}`,read=scope=>JSON.parse(localStorage.getItem(key(scope)));
+   localStorage.setItem(key('A'),JSON.stringify(base));
+   const flush=async()=>new Promise(resolve=>setTimeout(resolve,0));
+   window.renderWorkspace('A');await flush();
+   const old=window.activeWorkspace;
+   old.update(p=>({...p,favorites:[...p.favorites,'local:first']}));await flush();
+   window.renderWorkspace('B');await flush();
+   const b=window.activeWorkspace, initialA=localStorage.getItem(key('A'));
+   const rejectedAway=[old.update(p=>({...p,favorites:[]})),old.retry(),old.reset()];
+   if(rejectedAway.some(Boolean)||localStorage.getItem(key('A'))!==initialA)throw Error('Stale A callback wrote after B');
+   if(b.prefs.favorites.length)throw Error('B inherited A favorites');
+   b.update(p=>({...p,favorites:['team:second']}));await flush();
+   window.renderWorkspace('A');await flush();
+   const returned=window.activeWorkspace;
+   const rejectedReturn=[old.update(p=>({...p,favorites:[]})),old.retry(),old.reset(),b.update(p=>({...p,favorites:[]}))];
+   if(rejectedReturn.some(Boolean))throw Error('A -> B -> A revived a stale callback');
+   if(returned.prefs.favorites.join()!=='local:first')throw Error('A favorites were lost');
+   // Same-turn updates and a later confirmation both consume current state.
+   returned.update(p=>({...p,favorites:[...p.favorites,'local:concurrent']}));
+   returned.update(p=>({...p,columns:['notes']}));await flush();
+   if(read('A').favorites.length!==2||read('A').columns.join()!=='notes')throw Error('Functional edit replaced newer preferences');
+   const actualSet=Storage.prototype.setItem;
+   Storage.prototype.setItem=function(k,v){if(k===key('A'))throw new DOMException('Fixture quota','QuotaExceededError');return actualSet.call(this,k,v)};
+   window.activeWorkspace.update(p=>({...p,favorites:[...p.favorites,'local:window-only']}));await flush();
+   if(window.activeWorkspace.error!=='pw.storageFailed'||read('A').favorites.length!==2)throw Error('Failed write lost its window-only state');
+   Storage.prototype.setItem=actualSet;window.activeWorkspace.retry();await flush();
+   if(read('A').favorites.length!==3||window.activeWorkspace.error)throw Error('Retry did not save latest state');
+   const corrupt={...base,favorites:['local:preserved'],columns:['notes'],grouping:{version:99}};
+   localStorage.setItem(key('C'),JSON.stringify(corrupt));window.renderWorkspace('C');await flush();
+   if(window.activeWorkspace.error!=='pw.groupingInvalid')throw Error('Grouping damage was misclassified');
+   window.activeWorkspace.reset();await flush();
+   if(read('C').favorites.join()!=='local:preserved'||read('C').columns.join()!=='notes')throw Error('Group recovery erased independent preferences');
+   localStorage.setItem(key('damaged'),'{unreadable-original');window.renderWorkspace('damaged');await flush();
+   if(window.activeWorkspace.error!=='pw.storageInvalid')throw Error('Unreadable original is not flagged');
+   window.activeWorkspace.update(p=>({...p,grouping:{...p.grouping,recentProfiles:['local:successful-use']}}));await flush();
+   if(localStorage.getItem(key('damaged'))!=='{unreadable-original')throw Error('Automatic activity overwrote the unreadable original before explicit recovery');
+   window.activeWorkspace.reset();await flush();
+   if(window.activeWorkspace.error||read('damaged').version!==1)throw Error('Explicit reset did not recover the unreadable store');
+   const closed=window.activeWorkspace;window.unmountWorkspace();
+   if(closed.update(p=>({...p,favorites:[]}))||closed.retry()||closed.reset())throw Error('Unmounted callbacks still write');
+   if(read('B').favorites.join()!=='team:second')throw Error('Another operator preference was modified');
+   return 'A/B/A and unmount fence; latest functional writes; quota retry; group-only recovery; unreadable-original protection; StrictMode';
+  },newWorkspacePrefs());
+  assert.deepEqual(errors,[]);console.log(`WORKSPACE_SCOPE_HOOKS: PASS (${outcome})`);
+ } finally {await browser.close()}
+}

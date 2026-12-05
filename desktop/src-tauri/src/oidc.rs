@@ -200,7 +200,9 @@ pub async fn sso_complete(
         .as_str()
         .ok_or_else(|| error("sso.invalidIdentity"))?;
     let generation = raw["ork_generation"].as_i64();
-    if generation.is_some_and(|g| g < state.settings.lock().unwrap().seen_generation() as i64) {
+    let base = state.server_url()?;
+    let me: Me = state.call_to(&base, Some(token), Method::GET, "/v1/me", Body::None).await?;
+    if generation.is_some_and(|g| g < state.settings.lock().unwrap().seen_generation_for(&me.org_id) as i64) {
         return Err(error("err.staleOrgKey"));
     }
     state.session.store(token);
@@ -209,6 +211,7 @@ pub async fn sso_complete(
     state.session.forget_org_key();
     {
         let mut settings = state.settings.lock().unwrap();
+        settings.bind_generation_org(&base, &me.org_id);
         settings.last_email = Some(email.to_owned());
         if let (Some(server), Some(public)) =
             (settings.server_url.clone(), raw["public_key"].as_str())
@@ -225,7 +228,6 @@ pub async fn sso_complete(
         }
         let _ = settings.save(&state.config_dir);
     }
-    let me = state.call(Method::GET, "/v1/me", Body::None, true).await?;
     Ok(LoginOutcome {
         me: Some(me),
         challenge: None,

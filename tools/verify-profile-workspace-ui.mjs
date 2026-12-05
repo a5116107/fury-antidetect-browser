@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
 const [endpoint,mode,archive]=process.argv.slice(2);const browser=await chromium.connectOverCDP(endpoint);const page=browser.contexts()[0].pages()[0];
 const errors=[],failed=[],reloadAborts=[];let reloading=false;
@@ -17,7 +18,81 @@ const settings=async(theme)=>{await button('设置').click();if(theme)await butt
 const native=()=>page.evaluate(()=>!!window.__TAURI_INTERNALS__);
 try {
   await page.waitForLoadState('domcontentloaded');assert.equal(await native(),true);
-  if(mode==='groups-creation') {
+  const expectedEntry=readFileSync(new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"/]+\.js)"/)[1];
+  const loadedEntry=await page.locator('script[type=module][src]').getAttribute('src');
+  assert.ok(loadedEntry.endsWith(`/assets/${expectedEntry}`),'The actual native window loaded the current built entry');
+  console.log(`WORKSPACE_LOADED_ENTRY: PASS (${expectedEntry})`);
+  if(mode.startsWith('continuity')) {
+    const invoke=(command,args={})=>page.evaluate(([command,args])=>window.__TAURI_INTERNALS__.invoke(command,args),[command,args]);
+    const prefs=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('fury.workspace.profiles:local')));
+    if(mode==='continuity') {
+      await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
+      await settings('浅色');
+      await page.locator('.sidebar').getByRole('button',{name:/^Continuity workspace/}).click();
+      const project=(await invoke('projects')).find(p=>p.name==='Continuity workspace');
+      await row('Continuity Alpha').waitFor();await row('Continuity Alpha').locator('.profileFavorite').click();
+      const nav=page.getByRole('region',{name:'业务分组',exact:true});await nav.getByRole('button',{name:/^Continuity layout\s*1$/}).click();
+      // Pick the stable section's explicit collapse control rather than a row's launch action.
+      const section=page.locator('tr[data-group]').filter({hasText:'Continuity layout'});
+      await section.getByRole('button',{name:'折叠Continuity layout',exact:true}).click();
+      await button('保存视图').click();await page.locator('.askScrim input').fill('Continuity layout view');await page.locator('#ask-confirm').click();
+      await nav.getByRole('button',{name:/^全部分组/}).click();
+      // A no-proxy refusal exercises the genuine API result, not a mocked invoke.
+      await row('Continuity refused').getByRole('button',{name:'打开',exact:true}).click();
+      await wait(async()=>await row('Continuity refused').getByRole('button',{name:'打开',exact:true}).isEnabled(),'Actual refused launch returns');
+      assert.equal((await prefs()).grouping.recentProfiles.length,0,'Refused launch never records activity');
+      const start=async name=>{
+        await row(name).getByRole('button',{name:'打开',exact:true}).click();
+        await row(name).getByRole('button',{name:'关闭',exact:true}).waitFor({timeout:35000});
+        await row(name).getByRole('button',{name:'关闭',exact:true}).click();
+        await row(name).getByRole('button',{name:'打开',exact:true}).waitFor({timeout:20000});
+      };
+      // Unfold the group if the stored display was collapsed.
+      if(!await row('Continuity Alpha').count())await section.getByRole('button',{name:'展开Continuity layout',exact:true}).click();
+      await start('Continuity Alpha');await start('Continuity Beta');
+      const used=await prefs();assert.equal(used.grouping.recentProfiles.length,2);assert.equal(Object.keys(used.grouping.recentUsedAt).length,2);
+      assert.equal('recentProfiles' in used.views[0].grouping,false,'Saved layout contains no activity snapshot');
+      await page.getByRole('combobox',{name:'保存的视图'}).selectOption('');await page.getByRole('combobox',{name:'保存的视图'}).selectOption({label:'Continuity layout view'});
+      assert.deepEqual((await prefs()).grouping.recentProfiles,used.grouping.recentProfiles,'Applying an older layout never rewinds activity');
+      const snapshot=await invoke('profile_groups',{origin:'local',projectId:project.id,edit:null});
+      await invoke('profile_groups',{origin:'local',projectId:project.id,edit:{expected_revision:snapshot.revision,change:{action:'delete',id:snapshot.groups[0].id}}});
+      await button('刷新分组').click();
+      await wait(async()=>{const p=await prefs();return p.grouping.selected===null&&p.views[0].grouping.selected===null&&p.grouping.collapsed.length===0},'Successful exact-scope read repairs both live and saved stale group references');
+      assert.equal((await prefs()).favorites.length,1);
+      await page.keyboard.press('Control+k');
+      const names=await page.locator('.paletteRow').allTextContents();assert.match(names[0],/Continuity Beta.*最近使用/);assert.match(names[1],/Continuity Alpha.*最近使用/);
+      await page.keyboard.press('ArrowDown');assert.match(await page.locator('.paletteRow.on').innerText(),/Continuity Alpha/);await page.keyboard.press('ArrowUp');assert.match(await page.locator('.paletteRow.on').innerText(),/Continuity Beta/);
+      await page.screenshot({path:resolve('dist-win/environment-workspace-continuity-light.png')});await page.keyboard.press('Escape');
+      console.log('WORKSPACE_RECENT_NATIVE: PASS (genuine success/refusal; two persisted recent identities/timestamps; history-free view apply; exact project reference recovery; favorites retained)');
+    } else {
+      await page.locator('.sidebar').getByRole('button',{name:/^Continuity workspace/}).click();await row('Continuity Beta').waitFor();
+      const p=await prefs();assert.equal(p.grouping.recentProfiles.length,2);assert.equal(p.favorites.length,1);assert.equal(p.views[0].name,'Continuity layout view');
+      if(mode==='continuity-minimum')await settings('深色');
+      await page.keyboard.press('Control+k');await page.locator('.paletteRow').first().waitFor();
+      assert.match(await page.locator('.paletteRow').first().innerText(),/Continuity Beta.*最近使用/s);
+      assert.equal(await page.locator('.palette').evaluate(e=>e.scrollWidth>e.clientWidth),false);
+      await page.screenshot({path:resolve(`dist-win/environment-workspace-${mode}.png`)});await page.keyboard.press('Escape');
+      console.log(`WORKSPACE_${mode.toUpperCase().replaceAll('-','_')}: PASS (normal persisted preferences; recent ordering; narrow theme/keyboard; no horizontal overflow)`);
+      if(mode==='continuity-restart') {
+        await page.evaluate(()=>{const key='fury.workspace.profiles:local',p=JSON.parse(localStorage.getItem(key));localStorage.setItem(key,JSON.stringify({...p,grouping:{version:99}}))});
+        await reload();await button('保存恢复的分组偏好').waitFor();
+        assert.equal(await button('重置工作台偏好').count(),0,'Group-only damage never offers a whole-workspace reset');
+        await page.screenshot({path:resolve('dist-win/environment-workspace-group-recovery.png')});
+        await button('保存恢复的分组偏好').click();
+        const recovered=await prefs();assert.deepEqual(recovered.favorites,p.favorites);assert.deepEqual(recovered.columns,p.columns);assert.equal(recovered.views[0].name,p.views[0].name);
+        await reload();await page.getByRole('combobox',{name:'保存的视图'}).getByRole('option',{name:p.views[0].name,exact:true}).waitFor({state:'attached'});
+        assert.equal(await button('保存恢复的分组偏好').count(),0);
+        console.log('WORKSPACE_GROUP_RECOVERY_NATIVE: PASS (real persisted group corruption; targeted recovery control; favorites/columns/view preserved across reload)');
+        await page.evaluate(()=>localStorage.setItem('fury.workspace.profiles:local','{unreadable-original'));
+        await reload();await button('重置工作台偏好').waitFor();await page.locator('.sidebar').getByRole('button',{name:/^Continuity workspace/}).click();
+        await row('Continuity Beta').getByRole('button',{name:'打开',exact:true}).click();await row('Continuity Beta').getByRole('button',{name:'关闭',exact:true}).waitFor({timeout:35000});
+        await row('Continuity Beta').getByRole('button',{name:'关闭',exact:true}).click();await row('Continuity Beta').getByRole('button',{name:'打开',exact:true}).waitFor({timeout:20000});
+        assert.equal(await page.evaluate(()=>localStorage.getItem('fury.workspace.profiles:local')),'{unreadable-original','A genuine successful launch never overwrites unreadable original preferences');
+        await button('重置工作台偏好').click();assert.equal((await prefs()).version,1);
+        console.log('WORKSPACE_UNREADABLE_ORIGINAL_NATIVE: PASS (real browser launch with damaged store; original bytes protected until explicit preference reset; browser identity unchanged)');
+      }
+    }
+  } else if(mode==='groups-creation') {
     const invoke=(command,args={})=>page.evaluate(([command,args])=>window.__TAURI_INTERNALS__.invoke(command,args),[command,args]);
     await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
     await page.locator('.sidebar').getByRole('button',{name:/^Creation workspace/}).click();

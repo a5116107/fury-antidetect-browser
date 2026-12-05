@@ -1,18 +1,19 @@
 # Project state
 
 <!-- resume:start -->
-EWauthorized2026-12-04;26=verifiedEW01-04+EW15-17(7)/EW05+EW18partial2/pending17.
-Agent496PASS-2existingignored/Desktop59/Shared146PASS;tsc/Vite/ruffPASS.
-LatestAgent631aa04f8430/Desktop653d8621390e/Servere41a9bc1d4d1nativePASS;
+EWauthorized2026-12-04;26=verifiedEW01-04+EW15-18(8)/EW05partial1/pending17.
+Agentprior496PASS-2existingignored/Desktop61/Sharedprior146PASS;tsc/Vite/ruffPASS.
+LatestAgentba179722ef55/Desktop34f77478d165/Servere41a9bc1d4d1nativePASS;
 EW05ChromiumexactCRUD/HMAC-CAS/CHIPS/compensation/nativePASS;§24.
 Geckoprovenanceopen;extensionnavigationunsupported;readonly;EW05partial.
 EW17verified§28drag/keyboard/CAS/freeze/move-undo/master/default-group;
-Native100groups/10k511ms70DOM+5xvirtualfocus+creation/team/handoffPASS;notinstalled.
+Native100groups/10k934ms70DOM+5xvirtualfocus+creation/team/handoffPASS;notinstalled.
 AG01-17scopeapproved2026-12-05;planPRODUCT_MATURITY§38;0verified.
-EW18partial:MRU/liveoperator-isolation+invalidrefsremain;nextimplement/test;
-Fury/main;plan0639d73;EW16=8fa958c/EW17=thiscommit;origin/custom/main;oneworktree.
+EW18verified§29:MRU/scopedprefs/grouprefs/damaged-original/actualA-B-A-B-A;
+org-keywatermarkfixed;Rust61+native+KeycloakPASS;nextEW19focusthenEW20switch.
+Fury/main;plan0639d73;EW16=8fa958c/EW17=8c8fc2c/EW18=thiscommit;origin/custom/main.
 Noinstall/OSproxychange/userbrowserstart-stop/usermigration.
-Thisround18ownedassets40929035Breclaimed;11unitroots5050240Bhostdelete-rejected;
+Thisround4ownedassets11602662Breclaimed;11unitroots5050240Bhostdelete-rejected;
 notretried;exactIDsDECISIONS;ownerhost/operator.
 Failedscratch%TEMP%/fury-ew-capabilities-pm4_6lci44922829B:hostdenieddelete;
 ownerhost/operatorreleaseoriginalrequest;donotretry. Original14=11verified/3partial;PM03/PM12/PM14externalacceptanceretained.
@@ -20,9 +21,9 @@ ExternalPM03provider/CP4,PM12handset,PM14signer/restore/WSLg+host-rejected
 cleanupremainwithownersbelow;EWdeliverydoesnotclosethem.
 <!-- resume:end -->
 ## Acceptance
-- EW26: verified EW01–04/EW15–17(7); EW05/EW18 partial(2); pending17.
-  EW05 Firefox full-partition CRUD open; EW17 normal creation/drag/move/undo/
-  master sources verified; EW18 MRU/multioperator remain. [EW plan](ENVIRONMENT_WORKSPACE.md)§28.
+- EW26: verified EW01–04/EW15–18(8); EW05 partial(1); pending17.
+  EW05 Firefox full-partition CRUD open; EW17 complete; EW18 personal preferences,
+  actual account/org recovery verified. [EW plan](ENVIRONMENT_WORKSPACE.md)§§28–29.
   AG17 pending implementation; [AliasMode gap plan](PRODUCT_MATURITY.md)§38; not installed.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).

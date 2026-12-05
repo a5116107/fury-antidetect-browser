@@ -1,10 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Profile, ProfileGroupEdit, ProfileGroupSnapshot, Project } from "./api";
-import type { GroupPresentation, ProfileSortKey } from "./profileWorkspace";
+import type { GroupPresentation, GroupViewPresentation, ProfileSortKey, WorkspacePrefs } from "./profileWorkspace";
 import type { SortState } from "./sort";
 
 export type GroupScope = Pick<Project, "origin" | "name"> & {id: string | null};
 export const groupRef = (project: GroupScope, id: string | null) => `${project.origin}:${project.id ?? "~root"}:${id ?? "~ungrouped"}`;
+/** Only call after a successful exact-scope group read. Missing profile rows
+ *  are not deletion evidence, so favorites and activity references stay put. */
+export function reconcileWorkspaceGroups(prefs: WorkspacePrefs, project: GroupScope, data: ProfileGroupSnapshot): WorkspacePrefs {
+  const prefix = `${project.origin}:${project.id ?? "~root"}:`;
+  const valid = new Set([groupRef(project, null), groupRef(project, "~project"), ...data.groups.map(g => groupRef(project, g.id))]);
+  const keep = (ref: string) => !ref.startsWith(prefix) || valid.has(ref);
+  const repair = <T extends GroupViewPresentation>(p: T): T => {
+    const selected = p.selected && !keep(p.selected) ? null : p.selected;
+    const collapsed = p.collapsed.filter(keep), sorts = Object.entries(p.profileSorts).filter(([ref]) => keep(ref));
+    return selected === p.selected && collapsed.length === p.collapsed.length && sorts.length === Object.keys(p.profileSorts).length ? p
+      : {...p, selected, collapsed, profileSorts: Object.fromEntries(sorts)};
+  };
+  const grouping = repair(prefs.grouping);
+  const views = prefs.views.map(v => {
+    if (!v.grouping) return v;
+    const grouping = repair(v.grouping);
+    return grouping === v.grouping ? v : {...v, grouping};
+  });
+  return grouping === prefs.grouping && views.every((v, i) => v === prefs.views[i]) ? prefs : {...prefs, grouping, views};
+}
 export interface ProfileSection {
   id: string | null;
   ref: string;

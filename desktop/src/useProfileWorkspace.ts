@@ -21,23 +21,43 @@ export function useProfileWorkspace(scope: string) {
           return { key, prefs: migrated, error: "" };
         }
       }
-      return { key, prefs, error: groupingRecovered ? "pw.storageInvalid" : "" };
+      return { key, prefs, error: groupingRecovered ? "pw.groupingInvalid" : "" };
     } catch { return { key, prefs: newWorkspacePrefs(), error: "pw.storageInvalid" }; }
   };
-  const [state, setState] = useState(read);
-  const latest = useRef(state); latest.current = state;
-  useEffect(() => { const value = read(); latest.current = value; setState(value); }, [key]);
-  const visible = state.key === key ? state : { key, prefs: newWorkspacePrefs(), error: "" };
-  const save = (prefs: WorkspacePrefs) => {
+  // A new identity even after A -> B -> A: an old launch or confirmation must
+  // not commit into the returned account's new session.
+  const session = useRef({key, live: true});
+  if (session.current.key !== key) session.current = {key, live: true};
+  const owner = session.current;
+  const [state, setState] = useState(() => ({...read(), owner}));
+  const latest = useRef(state);
+  if (latest.current.owner !== owner) latest.current = {...read(), owner};
+  const visible = state.owner === owner ? state : latest.current;
+  const isCurrent = () => owner === session.current && owner.live;
+  useEffect(() => {
+    owner.live = true;
+    setState(latest.current);
+    return () => { owner.live = false; };
+  }, [owner]);
+  const save = (prefs: WorkspacePrefs, explicitRecovery = false) => {
+    if (!isCurrent() || (latest.current.error === "pw.storageInvalid" && !explicitRecovery)) return false;
     let error = "";
-    let clean = prefs;
+    let clean: WorkspacePrefs;
     try {
-      clean = sanitizeWorkspace(prefs, () => { error = "pw.storageInvalid"; });
-      localStorage.setItem(key, JSON.stringify(clean));
+      clean = sanitizeWorkspace(prefs, () => { error = "pw.groupingInvalid"; });
+    } catch {
+      const next = {...latest.current, error: "pw.storageInvalid"}; latest.current = next; setState(next);
+      return false;
     }
+    try { localStorage.setItem(key, JSON.stringify(clean)); }
     catch { error = "pw.storageFailed"; }
-    const next = { key, prefs: clean, error }; latest.current = next; setState(next);
+    const next = { key, prefs: clean, error, owner }; latest.current = next; setState(next);
+    return true;
   };
-  return { ...visible, save, update: (change: (p: WorkspacePrefs) => WorkspacePrefs) => save(change(latest.current.key === key ? latest.current.prefs : visible.prefs)),
-    reset: () => save(newWorkspacePrefs()), retry: () => save(visible.prefs) };
+  return { ...visible, isCurrent, update: (change: (p: WorkspacePrefs) => WorkspacePrefs) => {
+    if (!isCurrent()) return false;
+    const before = latest.current.prefs, after = change(before);
+    return after === before || save(after);
+  }, reset: () => save(latest.current.error === "pw.groupingInvalid" ? latest.current.prefs : newWorkspacePrefs(), true),
+  retry: () => save(latest.current.prefs) };
 }

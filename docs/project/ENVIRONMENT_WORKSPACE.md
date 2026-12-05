@@ -628,4 +628,33 @@ EW16领域服务与完整稳定显示排序链收口；EW17和EW18只完成上�
 
 实测补修还包括默认组引用竞态：前一批保存与分组快照刷新尚未对齐时，原先从可渲染section取默认值会暂时退为未分组；现在从持久的选中组引用和权威组列表直接匹配，不依赖渲染就绪。创建验证器原先用仅在某标签／创建前存在的输入定位整个对话框，切标签或提交后定位器失效；改为稳定标题，未注入DOM状态。`verify-profile-workspace.py --group-creation`用普通控件完成单环境／两环境批量／CSV／本地AdsPower协议夹具导入，独立读回五个环境及不同seed；删除原目标后再次创建仅产生一个已知环境，重试不重复创建、不替换同名新组。实际供应商外网接入没有被该本地协议夹具冒充。团队验证另以真实撤权／重新授权制造归组失败与恢复，独立Owner读回而非mock。
 
-EW17所有就绪源码路径与最终原生证据由STATE收口；EW18的MRU与多操作者／组织偏好验收不以总览源隔离通过代替。EW05及AG原任务不变。上述是源码与隔离验证，不是本机安装；实际身份、最终运行结果和本轮清理量见STATE／DECISIONS。
+EW17所有就绪源码路径与最终原生证据由STATE收口；EW18的MRU与多操作者／组织偏好不以总览源隔离通过代替，后续完整验收见§29。EW05及AG原任务不变。上述是源码与隔离验证，不是本机安装；实际身份、最终运行结果和本轮清理量见STATE／DECISIONS。
+
+## 29. EW18 个人工作台连续性与恢复（2026-12-05，已验证）
+
+本轮保持原WorkspacePrefs外层version1和独立grouping显示结构，不增加环境库存、窗口激活命令或第二套切换器。沿当前启动入口，只在明确启动成功后记录最多50个带origin的环境引用；附加可选使用时间，旧引用缺时间则保持未知，不推测访问网站。现有命令面板优先列出当前可见的最近环境并标识，运行项原停止语义暂保持到EW19／EW20完成，不宣称已支持窗口切换。
+
+保存视图只保存筛选、列、排序与分组显示选择，不保存或恢复使用历史；旧视图中的历史字段读取时剥离。账号／组织／服务器沿原scope隔离，作用域切换即使切回同一账号，也废弃之前尚未完成的偏好回调。重命名视图等异步确认采用最新偏好的函数式修改，不覆盖期间新增的收藏或成功使用记录。
+
+失效分组引用仅根据同来源／项目成功取得的权威快照清理，覆盖当前显示与保存视图，保留未分组／项目折叠引用。连接失败、权限不足、共享端点失败及其他项目的局部列表不成为删收藏或历史的依据；命令面板始终只与当前可见环境求交集。分组结构损坏只恢复分组显示，明确提示且保留收藏、列和视图基础内容；完全不可解析的原偏好仍保留原有显式重置路径。
+
+验收：旧v1／缺时间／旧视图迁移、损坏范围恢复、50条边界、同ID不同来源、失败启动不记使用、保存视图不回滚历史、项目删除组恢复、异步旧回调零写入；真实原生窗口中用普通控件启动／重开读回，并在同一窗口实际退出与登录两个账号／组织验证隔离及原偏好恢复。测试数据、服务和浏览器均为隔离夹具，不改用户安装或真实环境；源码、构建身份、原生旅程与外部验收分别记录。
+
+同窗口A／B／A／B验收实际发现旧Rust密钥防回退记录只按服务器计数：A组织撤成员后世代升高，B组织首次创建看似正常，返回A后再登录B的正常世代1却被拒。这不是代理或密码故障。原位升级同一记录为`[服务器,组织ID]`键；口令与OIDC都先用本次回执Token读取受权`/v1/me`核对组织，再保留会话；运行中的钥匙轮换继续单调推进同一组织记录。新成员加入不再重置原组织基线；仅本机实际创建的新组织建立自己的初始记录，也不降低同ID组织已有基线。
+
+旧标量／裸服务器条目只作保守迁移：旧文件没有充分证据指认原组织，因此保留服务器旧高水位，作为尚无精确组织记录的保护基线；一次登录、更换邮箱或成员加入都不消费、重归属或降低它。只有本机实际创建首个密钥对的新组织可以建立独立初始值；已知同ID组织仍不回退。存在归属不明旧高水位、且既有组织的世代较低时，仍需原记录对应的组织证据／备份核对，不以自动清零换取登录成功。新格式回写仍沿原settings文件；降级旧桌面不认识复合键，不把它视为新版多组织回退保护验收。没有迁移真实用户配置；更新交付需使用匹配版本与原有回滚／备份边界。
+
+另一个测试先失败再修复的恢复缺陷是自动MRU写入覆盖完全不可解析的原偏好：现在在显式重置前拒绝偏好写入，正常启动／停止仍可进行；原字节留存。`WORKSPACE_UNREADABLE_ORIGINAL_NATIVE`用真实损坏localStorage、正常浏览器启动及独立读回证明，只有用户明确点“重置工作台偏好”后才替换；分组局部损坏则走“保存恢复的分组偏好”，保留收藏、列与视图基础内容。
+
+已执行证据：
+- `node tools/verify-profile-workspace.mjs --hooks`：逻辑与真实React／StrictMode／Edge hook测试PASS，覆盖v1、缺时间、旧视图去历史、50条边界、精确项目恢复、A→B→A旧回调、卸载、并发函数更新、配额失败／重试与坏原文保护。
+- `npm --prefix desktop run tauri build -- --debug --no-bundle`：正常正式侧车流程、tsc／Vite和原生桌面构建通过；原bundle警告保留。
+- `cargo test --locked -p fury-desktop --features tauri/custom-protocol`：61通过／0失败，包含跨服务器／跨组织独立单调高水位、旧标量与模糊归属保守保护、本机新组织与同ID不降级。
+- `python tools/verify-profile-workspace.py --agent target/release/fury-agent.exe --desktop target/debug/fury-desktop.exe --core <已安装158内核> --continuity`：实际成功／拒绝启动、记录与时间、旧视图不回滚、分组删除修复、真实重开、明暗／900×560／箭头键、两类损坏恢复全部PASS。各阶段直接核对已加载的当前前端entry，不以编译成功代替加载。
+- 同入口无flags与`--groups`：原工作台、视图／收藏／列、批量冲突／重试／撤销、存储恢复、100组／10k、拖拽／虚拟焦点回归PASS。最终10k读取626ms／18环境DOM，搜索滚动137ms；100组／10k交互934ms／70环境DOM。
+- `python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/release/fury-agent.exe --core <已安装158内核> --desktop target/debug/fury-desktop.exe --cookie-lifecycle --handoff`：实际非超级用户PG、两客户端权限／组／加密Cookie交接、同一个WebView的A→B→A→B→A正常退出／登录与各自收藏／视图／MRU恢复PASS；账号和组织由真实Server解析，不注入伪造scope。
+- `python tools/verify-oidc.py --server target/debug/fury-server.exe --desktop target/debug/fury-desktop.exe --agent target/release/fury-agent.exe --core <已安装158内核>`：真实Keycloak26.8.2 HTTPS、原生配置／SSO／解锁／撤销／成员交接及签名／声明／JWKS轮换／发现源边界PASS。仅进程内TLS信任，未改系统证书。
+
+最终workspace原生产物为Agent ba179722ef55／Desktop34f77478d165／Servere41a9bc1d4d1，前端index-fSjwwweD.js；同一正式release Agent与侧车匹配。账号／OIDC原生证据使用桌面1bd0229b7041，其Rust指纹与最终产物源码完全一致；之后只加坏原文写入保护，由最终hook／原生／完整工作台回归覆盖。identity JSON明确记录该复用边界，不把两个桌面哈希混为一个。
+
+最小证据：dist-win/environment-workspace-continuity-{identity.json,auth-identity.json,build.log,desktop-tests.log,hooks.log,native.log,regression.log,groups.log,team.log,oidc.log}与明暗／账号隔离／分组恢复截图；初始组织世代失败和坏原文覆写失败另保留。4个本轮无引用中间assets实际删除11602662B，当前前端／编译缓存／最小证据／必要回滚包保留；自有workspace／team／OIDC临时根及PG／Keycloak均退出回收，历史拒删对象不重试。EW18源码验收收口，不等于安装新版、EW19／EW20窗口切换、Firefox完整分区CRUD或AG实现完成。
