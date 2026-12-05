@@ -6,13 +6,14 @@ import { useI18n, type Key } from "../i18n";
 import { parseCookieCell } from "../csv";
 import { useProxyDialog } from "../proxyDialog";
 import { useAsk } from "./Ask";
+import { SiteActivity } from "./SiteActivity";
 
 type Editor = { original:CookieRecord|null; cookie:CookieData; expiry:string; partition:string };
 
 export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:()=>void;onStart:()=>Promise<void>}) {
   const { t, say } = useI18n();
   const { ask, dialog } = useAsk();
-  const [tab,setTab] = useState<"manage"|"transfer">("manage");
+  const [tab,setTab] = useState<"manage"|"transfer"|"activity">("manage");
   const [text,setText] = useState("");
   const [site,setSite] = useState("");
   const [busy,setBusy] = useState(false);
@@ -121,20 +122,21 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
   const setDraft=(key:keyof CookieData,value:unknown)=>setEditor(previous=>previous?{...previous,cookie:{...previous.cookie,[key]:value}}:previous);
   return <><div className="scrim" onMouseDown={event=>{if(event.target===event.currentTarget)void close();}}>
     <div ref={root} className="modal cookieWorkspace" role="dialog" aria-modal="true" aria-labelledby="ck-title" aria-busy={busy}>
-      <div className="modalHead"><div><h2 id="ck-title">{t("ck.title",{name:profile.name})}</h2><p className="hint">{t("ck.opens")}</p></div><button disabled={busy} onClick={()=>{void close();}}>{t("ui.close")}</button></div>
+      <div className="modalHead"><div><h2 id="ck-title">{t("activity.title",{name:profile.name})}</h2><p className="hint">{t(tab==="activity"?"activity.readOnly":"ck.opens")}</p></div><button disabled={busy} onClick={()=>{void close();}}>{t("ui.close")}</button></div>
       <div className="tabs" role="tablist" aria-label={t("cm.manage")}>
         <button role="tab" aria-selected={tab==="manage"} onClick={()=>setTab("manage")} disabled={busy||!!editor}>{t("cm.manage")}</button>
         <button role="tab" aria-selected={tab==="transfer"} onClick={()=>setTab("transfer")} disabled={busy||!!editor}>{t("cm.transfer")}</button>
+        <button role="tab" aria-selected={tab==="activity"} onClick={()=>setTab("activity")} disabled={busy||!!editor}>{t("activity.sites")}</button>
       </div>
       <div className="cookieNotices">
-        {needsStart&&<div className="cookieStart"><span>{t("ck.teamStart")}</span><button disabled={busy||!canReadValue} onClick={()=>{void perform(()=>onStart());}}>{t("row.open")}</button></div>}
-        {!canWrite&&<p className="hint">{t("err.denied",{perm:t("perm.manage_site_data")})}</p>}
+        {needsStart&&tab!=="activity"&&<div className="cookieStart"><span>{t("ck.teamStart")}</span><button disabled={busy||!canReadValue} onClick={()=>{void perform(()=>onStart());}}>{t("row.open")}</button></div>}
+        {!canWrite&&tab!=="activity"&&<p className="hint">{t("err.denied",{perm:t("perm.manage_site_data")})}</p>}
         {request&&<div role="status" aria-live="polite">{t((`ck.phase.${progress?.stage??"preparing"}`) as Key)} {progress?.cancel_requested&&t("ck.cancelling")}
           {progress?.can_cancel&&<button disabled={progress.cancel_requested} onClick={async()=>{try{const result=await api.cookieOperation(profile.id,request,true,profile.origin);if(result.operation)setProgress(result.operation);}catch(e){setError(say(e));}}}>{t("ck.cancel")}</button>}
         </div>}
         {error&&<p className="error" role="alert">{error}</p>}{note&&<p role="status">{note}</p>}
       </div>
-      {tab==="manage" ? <>
+      {tab==="activity" ? <SiteActivity profile={profile} onCookies={host=>{setDomain("");setQuery(host);setTab("manage");}}/> : tab==="manage" ? <>
         {editor ? <form className="cookieEditor" onSubmit={event=>{event.preventDefault();void save();}}>
           <div className="cookieEditorTitle"><h3>{t(editor.original?"cm.edit":"cm.add")}</h3><span className="hint">{t("cm.editorHint")}</span></div>
           <div className="cookieFields">

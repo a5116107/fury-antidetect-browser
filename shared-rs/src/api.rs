@@ -297,6 +297,7 @@ pub struct BundlePart {
 #[serde(rename_all = "snake_case")]
 pub enum ProfileDataAction {
     Focus,
+    SiteActivity,
     CookiesExport,
     CookiesImport,
     CookiesMetadata,

@@ -1848,7 +1848,7 @@ export function App() {
                       {t("bar.cloneOne")}
                     </button>
                     <button disabled={busy} onClick={() => setCookiesFor(chosen[0])}>
-                      {t("bar.cookiesOne")}
+                      {t("activity.entry")}
                     </button>
                   </>
                 )}

@@ -4149,6 +4149,17 @@ pub async fn import_cookies(state: State<'_, AppState>, id: String, cookies: ser
     .await?)
 }
 
+/// Read retained history/current tabs without launching or opening a debug port.
+#[tauri::command]
+pub async fn site_activity(state: State<'_, AppState>, id: String, origin: Option<String>, request: serde_json::Value) -> R<serde_json::Value> {
+    let actor = cookie_actor(&state, origin.as_deref())?;
+    let result = crate::agent::call("profile.sites", serde_json::json!({"id":id,"server":actor,"request":request})).await?;
+    if cookie_actor(&state, origin.as_deref())? != actor {
+        return Err(ApiErr::coded("activity.accessChanged", "The selected workspace changed"));
+    }
+    Ok(result)
+}
+
 #[tauri::command]
 pub async fn manage_cookies(state: State<'_, AppState>, id: String, origin: Option<String>, request_id: String, operation: serde_json::Value) -> R<serde_json::Value> {
     let actor = cookie_actor(&state,origin.as_deref())?;

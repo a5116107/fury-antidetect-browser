@@ -1,30 +1,27 @@
 # Project state
 <!-- resume:start -->
-EWauthorized2026-12-04;26=verifiedEW01-04+EW15-20(10)/EW05+21partial2/pending14.
-Agent502PASS-2existingignored/Desktop61/Platform18/Shared150;tsc/Vite/ruffPASS.
-EW21Windowsdualcore/native/team+LinuxX11Chromium/nativePASS;see§31.
-EW05ChromiumexactCRUD/HMAC-CAS/CHIPS/compensation/nativePASS;§24.
-Geckoprovenanceopen;extensionnavigationunsupported;readonly;EW05partial.
-EW17verified§28;100groups/10k934ms70DOM+virtualfocus/creation/teamPASS;notinstalled.
-AG01-17scopeapproved;0verified;AG05fourteen-contract/dependenciesfixed§38.7;nextEW09.
-EW18verified§29:MRU/scopedprefs/refs/recovery/account+KeycloakPASS;EW19/20§30verified.
-Fury/main;EW18=521408e;EW19/20=06678e4;origin/custom/main;EW21§31partial;Firefoxgapretained.
-Noinstall/OSproxychange/userbrowserstart-stop/usermigration.
-EW19Win/LinuxX11dualcorePASS;nativeSwitch/CtrlK/MRU/restart/900px/teamPASS;
-60deadlabelsremoved;newtestscratch0;2oldJS5807430Bhost-rejected;notinstalled.
-Newfailedscratchfury-profile-workspace-s6pxtl9c/browser123048hostrejectedclose/delete;
-donotretry;ownerhost/operatorreleasesoriginalrequest;testsnowexplicitlycloseownedruns.
-Failedscratch%TEMP%/fury-ew-capabilities-pm4_6lci44922829B:hostdenieddelete;
-ownerhost/operatorreleaseoriginalrequest;donotretry. Original14=11verified/3partial;PM03/PM12/PM14externalacceptanceretained.
-ExternalPM03provider/CP4,PM12handset,PM14signer/restore/WSLg+host-rejected
-cleanupremainwithownersbelow;EWdeliverydoesnotclosethem.
+Fury/main;origin/custom/main;EW09/10 verified;EW21=922f322;sidecar=d14ac4a.
+EW26original:12verified(EW01-04,09-10,15-20)/2partial(EW05,21)/12pending.
+Agent510PASS+2existingignored/Desktop61/Server69/Platform18/Shared150;tsc/Vite/ruffPASS.
+EW09 Windows C158+Gecko159 history/tabs+LinuxC158 PASS;100k p95=907ms;§32.
+EW10 actual1280/900/native120s expiry/live/default-no-debug/permissions PASS;§33.
+FinalAgentc79252bc0405/Desktop7d51d2da36a1/Server38265d521b44;entryD3NWRmvk.
+Finalcompact CSS+native/team/handoff/account isolate PASS;newsuccessfulscratch0.
+No install/OSproxy/userbrowserstart-stop/usermigration;all native tests disposable.
+NextEW06 parser/preview thenEW07/08;Gecko provenance/partition CRUD remains open.
+EW21 Chromium exact restore+dualcore clean copy verified;Gecko deterministic gap retained.
+AG17pending;AG05 fourteen-operation contract/dependencies fixed §38.7.
+PM14original:11verified/3partial(PM03/12/14);external observations below.
+OwnobsoleteJSreclaimed32050921B;newhost-rejectedTEMPfury-activity-_8yocz3a34637152B.
+Do not retry host-rejected paths;owner host/operator releases original native request.
+Operator owns provider/CP4,handset,signing,physical restore/RTO,WSLg observations.
 <!-- resume:end -->
 ## Acceptance
-- EW26: verified EW01–04/EW15–20(10); EW05 partial(1); pending15.
+- EW26: verified EW01–04/EW09–10/EW15–20(12); EW05/EW21 partial(2); pending12.
   EW05 Firefox full-partition CRUD open; EW19–20 actual native switch verified;
   EW21 Chromium replacement/restore and dual-core clean copy verified; Firefox
-  deterministic replacement/restore remains open (§31). Next EW09 history/tabs.
-  [EW plan](ENVIRONMENT_WORKSPACE.md)§§30–31.
+  deterministic replacement/restore remains open (§31); EW09 service verified (§32),
+  EW10 native/focus/closing/120s expiry/team verified; next EW06–08 ([EW plan](ENVIRONMENT_WORKSPACE.md)§§30–33).
   AG17 pending; AG05 contract/dependencies fixed, not implemented. [AG plan](PRODUCT_MATURITY.md)§38.7.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
@@ -97,4 +94,7 @@ cleanupremainwithownersbelow;EWdeliverydoesnotclosethem.
   old duplicate deb66235394B and unreferenced frontend assets, including new
   Bv6neEVy.js2757559B;wgto0PXE/BJNRFVEm.js5807430B. Owner host/
   operator releases the original native delete request. Caches, user data and
-  required rollback packages remain protected. New OIDC scratch is0.
+  required rollback packages remain protected; new OIDC scratch is0.
+- New EW09 failed scratch `%TEMP%/fury-activity-_8yocz3a` (34637152B) was
+  host-rejected for native delete; owner host/operator releases original request.
+  No retry via other tools; later successful test roots are0.

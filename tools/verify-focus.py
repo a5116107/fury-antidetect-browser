@@ -637,7 +637,9 @@ def linux(args):
                     assert wm.poll() is None, (root / "wm.log").read_text(
                         errors="replace"
                     )
-                    if args.identity:
+                    if args.activity:
+                        runpy.run_path(str(HERE / "verify-activity.py"))["run"](args)
+                    elif args.identity:
                         runpy.run_path(str(HERE / "verify-identity.py"))["run"](args)
                     else:
                         run(args)
@@ -681,7 +683,9 @@ def linux(args):
             "--session-root",
             str(root),
         ]
-        if args.identity:
+        if args.activity:
+            command.append("--activity")
+        elif args.identity:
             command.append("--identity")
         if args.desktop:
             command.extend(["--desktop", str(args.desktop.resolve())])
@@ -799,7 +803,9 @@ if __name__ == "__main__":
     p.add_argument("--desktop", type=Path)
     p.add_argument("--window-manager", type=Path)
     p.add_argument("--session-root", type=Path)
-    p.add_argument("--identity", action="store_true")
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument("--identity", action="store_true")
+    modes.add_argument("--activity", action="store_true")
     args = p.parse_args()
     if os.name != "nt":
         if not args.window_manager:

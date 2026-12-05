@@ -3112,7 +3112,9 @@ async fn profile_data_access(
     for permission in [Perm::View, Perm::Launch] {
         if !perms.has(permission) { return Err(ApiError::Denied(permission)); }
     }
-    if request.action == ProfileDataAction::CookiesMetadata {
+    if request.action == ProfileDataAction::SiteActivity {
+        if !perms.has(Perm::ReadSiteActivity) { return Err(ApiError::Denied(Perm::ReadSiteActivity)); }
+    } else if request.action == ProfileDataAction::CookiesMetadata {
         if !perms.has(Perm::ReadSiteActivity) && !perms.has(Perm::ExportCookies) {
             return Err(ApiError::Denied(Perm::ReadSiteActivity));
         }

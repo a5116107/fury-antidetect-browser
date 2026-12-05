@@ -415,7 +415,7 @@ def run(args):
     )
 
 
-def native(args, agent, home, profile):
+def native(args, agent, home, profile, verifier="verify-profile-identity.mjs", sizes=None):
     import socket
 
     port = 9331
@@ -453,18 +453,18 @@ def native(args, agent, home, profile):
             resize = runpy.run_path(str(HERE / "verify-proxy-session.py"))[
                 "window_size"
             ]
-            for width, height in [(1280, 800), (900, 560)]:
+            for width, height in sizes or [(1280, 800), (900, 560)]:
                 resize(app.pid, width, height)
                 subprocess.run(
                     [
                         "node",
-                        str(HERE / "verify-profile-identity.mjs"),
+                        str(HERE / verifier),
                         f"http://127.0.0.1:{port}",
                         profile,
                         str(width),
                     ],
                     check=True,
-                    timeout=120,
+                    timeout=180 if verifier=="verify-activity-panel.mjs" else 120,
                 )
         finally:
             if app.poll() is None:

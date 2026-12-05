@@ -816,6 +816,24 @@ export type FocusResult = {
 
 const TOKEN_KEY = "fury.token";
 
+export type ActivityKind = "sites" | "visits" | "tabs";
+export type ActivityRequest =
+  | {action:"read";request_id:string;days?:7|30|90|null}
+  | {action:"page";snapshot:string;kind:ActivityKind;offset?:number;limit?:number;full_url?:boolean;site?:string}
+  | {action:"close";snapshot:string}
+  | {action:"cancel";request_id:string};
+export interface ActivitySite {key:string;registrable_domain:string|null;origins:string[];retained_visits:number|null;last_visit_ms:number|null;current_tabs:number}
+export interface ActivityVisit {id:string;at_ms:number;site_key:string;origin:string;url:string}
+export interface ActivityTab {id:string;site_key:string;origin:string;url:string}
+export interface ActivityPage {
+  snapshot:string;expires_in_seconds:number;engine:"chromium"|"gecko";
+  source:"native_retained_history"|"controlled_browser_tabs";observed_at_ms:number;days:7|30|90|null;
+  history_state:"not_retained"|"retained_snapshot"|"busy";
+  tabs_state:"not_running"|"connection_required"|"observed"|"unavailable";tabs_observed_at_ms:number|null;
+  kind:ActivityKind;offset:number;total:number;items:(ActivitySite|ActivityVisit|ActivityTab)[];
+  next_offset:number|null;retained_visits:number|null;current_tabs:number;
+}
+
 export interface IdentityCopy {name:string;proxy:boolean;locale:boolean;start_urls:boolean;annotations:boolean}
 export interface IdentityReceipt {operation_id:string;profile_id:string;target_id:string;mode:"copy"|"replace";version:string;seed:string;state:"applied"|"restored"}
 export interface IdentityRecord {
@@ -1726,6 +1744,10 @@ export const api = {
   installExtensionFromStore: (profileIds: string[], extId: string): Promise<StoreInstallResult> =>
     cmd("install_extension_from_store", { profileIds, extId }),
 
+  siteActivity: async <T=ActivityPage>(id:string,origin:Origin,request:ActivityRequest):Promise<T> => {
+    if(!isDesktop) throw new ApiError(0,"Website activity uses the desktop-managed browser data service.",null,"activity.desktopOnly");
+    return cmd("site_activity",{id,origin,request});
+  },
   identityStatus: (id:string,origin:Origin):Promise<IdentityStatus> => cmd("profile_identity",{id,origin,action:"status",request:null}),
   prepareIdentity: (id:string,origin:Origin,request:{request_id:string;mode:"copy"|"replace";copy:IdentityCopy|null}):Promise<IdentityRecord> => cmd("profile_identity",{id,origin,action:"prepare",request}),
   confirmIdentity: (id:string,origin:Origin,action:"commit"|"restore",request:{operation_id:string;expected_version:string;ack:boolean}):Promise<IdentityReceipt> => cmd("profile_identity",{id,origin,action,request}),

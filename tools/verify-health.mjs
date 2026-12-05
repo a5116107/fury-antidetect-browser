@@ -71,7 +71,7 @@ import { execFileSync } from 'node:child_process';
           await page.getByRole('navigation').waitFor();
           const localRow=page.getByRole('row').filter({hasText:'Local Cookie origin fixture'});
           await localRow.getByRole('checkbox').check();
-          await page.getByRole('button',{name:'Cookie…',exact:true}).click();
+          await page.getByRole('button',{name:'网站与数据',exact:true}).click();
           const manager=page.getByRole('dialog').filter({has:page.locator('#ck-title')});
           await manager.getByText('尚未读取数据',{exact:true}).waitFor();
           const mButton=name=>manager.getByRole('button',{name,exact:true});
@@ -92,7 +92,7 @@ import { execFileSync } from 'node:child_process';
           await mButton('保存').click();
           await manager.getByText('已执行并从内核读回确认。',{exact:true}).waitFor();
           await mButton('关闭').click();
-          await page.getByRole('button',{name:'Cookie…',exact:true}).click();
+          await page.getByRole('button',{name:'网站与数据',exact:true}).click();
           await mButton('刷新').click();
           await manager.getByText('2 条 Cookie',{exact:true}).waitFor();
           await managedRow.getByRole('button',{name:'显示值',exact:true}).click();
@@ -153,6 +153,17 @@ import { execFileSync } from 'node:child_process';
         const foreignHeaders = { Authorization: `Bearer ${foreign}`, 'Content-Type': 'application/json' };
         const lock = await fetch(`${base}/v1/profiles/${profile}/lock`, { method: 'POST', headers: foreignHeaders, body: JSON.stringify({ machine_id: 'foreign-fixture', machine_name: 'Foreign fixture' }) });
         assert.equal(lock.status, 404, 'Foreign organisation never claims the actual owner-launched profile');
+        const siteSnapshot=await invoke('site_activity',{id:profile,origin:'team',request:{action:'read',request_id:crypto.randomUUID(),days:30}});
+        assert.equal(siteSnapshot.engine,'chromium');assert.equal(siteSnapshot.tabs_state,'observed');assert.ok(siteSnapshot.current_tabs>=1);
+        const currentSites=await invoke('site_activity',{id:profile,origin:'team',request:{action:'page',snapshot:siteSnapshot.snapshot,kind:'tabs'}});
+        assert.ok(currentSites.items.some(tab=>tab.origin==='http://check.invalid'));
+        const wrongActivityOrigin=await page.evaluate(async id=>{
+          try{await window.__TAURI_INTERNALS__.invoke('site_activity',{id,origin:'local',request:{action:'read',request_id:crypto.randomUUID(),days:30}});return null;}
+          catch(error){return error.code;}
+        },profile);
+        assert.equal(wrongActivityOrigin,'activity.accessChanged');
+        await invoke('site_activity',{id:profile,origin:'team',request:{action:'close',snapshot:siteSnapshot.snapshot}});
+        console.log('ACTIVITY_NATIVE_TEAM_TRANSPORT: PASS (actual authenticated Tauri/Agent/Server active lease; native history/tabs; explicit local origin cannot borrow team data; snapshot released)');
         await invoke('import_cookies', { id: profile, cookies: [{ name: 'health-team-cookie', value: 'HEALTH_TEAM_COOKIE_SECRET', domain: 'check.invalid', path: '/', expires: Math.floor(Date.now()/1000)+3600 }] });
         await invoke('stop', { profileId: profile, origin: 'team' });
         const response = await fetch(`${base}/v1/profiles/${profile}/bundle`, { headers: { Authorization: `Bearer ${token}` } });

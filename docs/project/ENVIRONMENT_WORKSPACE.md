@@ -712,6 +712,55 @@ SQL提交异常、连接丢失与5xx属于结果未知，Agent返回identity.unc
 - `python tools/verify-identity.py --agent target/debug/fury-agent.exe --core <现有158> --gecko-root <已安装159> --desktop target/debug/fury-desktop.exe`：Windows真实Chromium噪声改变／精确恢复、Cookie／localStorage／设备／语言保留、两核无登录副本及Agent重启回执PASS。普通编辑／预览／独立确认／恢复、提交完成后丢失回复再核对仅创建一个副本、同帧重复提交、明暗／900×560／Tab与Escape全部PASS；读取实际打包entry，不注入成功状态。
 - `python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core <现有158> --desktop target/debug/fury-desktop.exe --identity-only`：真实非超级用户PG／RLS、操作者与组织隔离、窄指纹权限／额外创建权限、撤权、8路同回执、正常取锁竞争、ABA／到期／历史限额、迁移回滚和团队原生预览／副本／替换／恢复／丢回执读回PASS。源加密会话保留，临时PG退出回收。
 - Linux复用原私有X11／WM／DBus／keyring夹具和同一验证器：最终release Chromium实际噪声替换／恢复、无登录副本、GTK／WebKit／AT-SPI正常控件读回PASS；浏览器／桌面／Agent与可写数据均正常退出回收。该日志不冒充最终Linux Gecko完整身份重建验收，Firefox缺口保持原样。
-- 最终Rust回归Agent502通过／2个既有ignored、Desktop61、Platform18、Shared150；`node tools/test-sidecar.mjs`、`node tools/verify-profile-workspace.mjs`、Python Ruff、JS语法、tsc／Vite通过。大bundle警告保留。旧裸reseed实现／适配器／两步控件及112条闲置翻译已删除，旧符号仅留历史说明。
+- 最终Rust回归Agent502通过／2个既有ignored、Desktop61、Platform18、Shared150；`node tools/test-sidecar.mjs`、`node tools/verify-profile-workspace.mjs`、Python Ruff、JS语法、tsc／Vite通过。大bundle警告保留。旧裸reseed实现／适配器／两步控件及90条闲置翻译已删除，旧符号仅留历史说明。
 
 最小证据复用dist-win/environment-identity-{native.log,team.log,team-native.log,linux-native.log,rust-tests.log,frontend.log,sidecar-tests.log}及明暗／最小窗口截图；实际产物摘要与验证边界记录于同目录的artifacts.json。构建修复已独立提交，源码交付不等于安装新版或迁移用户库。EW原26项为10已验证／EW05和EW21部分2／待办14；下一独立就绪项EW09真实历史与当前标签服务，不以Firefox等待冻结历史读取工作。
+
+
+## 32. EW09真实历史与当前标签读取实施合同（2026-12-05）
+
+只增加同一按需只读服务，不建立永久URL档案，不把启动网址当历史。Chromium读Default/History的visits＋urls，Gecko读places.sqlite的moz_historyvisits＋moz_places；SQLite只读连接和单一读事务读取包含WAL的已提交一致版本，不复制活动数据库文件、不忽略WAL、不修改用户表。读取结束关闭源连接；缺失历史、未知schema、锁／损坏分别明确说明，空保留结果不推断从未访问。
+
+快照只在内存保留两分钟，最多四个／每个64MiB投影，最多两个并行读取，达到限额明确要求缩小7／30／90天范围而非截断冒充全部；支持全部保留记录。逐批扫描／聚合与共享环境操作锁结合，取消只释放读取，不关闭用户浏览器；关闭或到期回收内存，退出不留下临时文件。分页固定快照和偏移，按访问原生时间＋不变记录ID稳定排序，跨页不漏不重。当前标签来自受控CDP／BiDi元数据且独立标明观测时间，不导航页面；未运行／无受控连接／协议失败不假装为空。站点以规范化精确主机分组，单列origin／可注册域，IP／localhost／IDN／非网页来源不混算；当前标签计数不增加保留访问次数。
+
+默认返回去凭据、查询及片段的地址；完整查询／片段仅显式请求，凭据与data/javascript/file内容始终不返回；错误／日志不回显数据库路径、SQL、URL或网页标题。读取通过现有IPC／Tauri传输，不开放新公共HTTP scope（EW22单独验收）。本地必须有真实本地环境行；团队必须是本机当前受控运行和有效同操作者租约，每次开始／分页／返回前校验当前View＋ReadSiteActivity，不用ExportCookies替代新权限；团队未运行提示沿正常入口启动，不自动拉包／启动或读取来源不明缓存。
+
+验收保持T03：真实两核导航与正常关闭后的旧历史、超过100条／并列时间／30与90天范围、活动WAL写入和用户清空后重新读取、只读源保留、分页／聚合／脱敏／取消／限额／过期。100k合成保留记录测性能，明确不冒充真实旧记录；团队正常租约和撤权／跨操作者回归。此任务只交付服务，网站产品面板仍为EW10，整体安装与EW24–26不提前关闭。
+
+
+### 32.1 服务验收与活动库锁修正
+
+`cargo test --locked -p fury-agent -p fury-shared -p fury-platform`：Agent510通过／2既有忽略、Shared150、Platform18；`cargo test --locked -p fury-server -p fury-desktop --features tauri/custom-protocol`：Server69、Desktop61通过。新增8个实际SQLite测试覆盖双schema、提交WAL／并列时间／范围／清空、来源只读、当前标签不计访问、精确主机分页、未知schema／损坏／取消、64MiB限额、四快照／操作者／运行作用域／主动到期、独占锁恢复。单独按最终代码重测100k保留记录首批站点三样本898／902／907ms，p95=907ms；合成数据不冒充真实浏览记录。
+
+`python tools/verify-activity.py --agent target/debug/fury-agent.exe --core <现有158> --gecko-root <已安装159>`：Windows双核真实140余次导航、活动标签分离、正常停止后真实保留历史、跨页不重不漏、默认脱敏／显式完整地址、Agent重启后旧历史、45天记录范围和原库清空后重读PASS。没有复制活动数据库、逐出Cookie或访问额外站点。Linux复用原Cargo缓存、已安装1.100.0、同一Python验证器及私有X11／DBus／keyring夹具，最终release Chromium同路径PASS；本节不把Windows Gecko证据说成Linux Gecko验收。
+
+活动Chromium实证使用原生独占历史锁。原先读库忙会使当前页签也丢失；现把history_state明确标为busy，保留访问数为null而非0，访问记录页明确拒绝，现存受控标签可独立读取。正常停止后重读恢复完整保留数据。不为解除锁强行关闭环境或更改journal_mode。可读WAL由真实SQLite双连接提交／一致读覆盖；原生独占锁行为与WAL读取不是同一种能力证明。
+
+`python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core <现有158> --cookie-lifecycle`：真实非超级用户PG／RLS、两Agent与正常运行租约；View＋Launch＋ReadSiteActivity无Cookie导出权可以读当前网页，只有ExportCookies、撤销活动权、错误操作者或租约均拒绝读取／分页。原Cookie管理、组、邻居排序、加密交接与失锁回归通过；新增权限没有扩大旧Token或HTTP范围。
+
+验证器发现Python sqlite3.Connection的with只提交、不关闭，导致夹具本身持有places.sqlite。改为contextlib.closing并在所有退出路径显式关闭连接；完整双核运行重复通过且新临时根为0。首个失败根fury-activity-_8yocz3a虽已无浏览器／Agent／Python消费者，原生递归删除请求被宿主策略拒绝；34637152B／61文件保留原位，不换工具重试，owner宿主／操作者解除原请求。最小证据复用dist-win/environment-activity-{rust-tests.log,adapter-tests.log,performance.log,runtime.log,linux.log,team.log,cleanup-before.log}。
+
+
+## 33. EW10网站与数据原位产品界面实施合同（2026-12-05）
+
+沿现有Cookies.tsx对话框和选中单环境入口原位扩展为“网站与数据”，保留原Cookie管理／交换，新增“访问网站”。在同一来源／账号／环境作用域内呈现站点汇总、访问记录和当前网页三个视图；按用户选择的7／30／90天或全部范围读取，不把当前网页计入历史。点站点后只分页该精确主机，展示实际origin／记录数／最后访问和当前打开数量，能跳到同一Cookie管理器的主机搜索；该搜索不冒充完整站点Cookie集合或清理范围。不增顶层工具页、不呈现尚未实现的清理按钮。
+
+首开按需读取、不自动启动或停止；历史忙时明确保留页签观测且历史数量显示待核对，不显示0或绿色成功。关闭环境可在原列表正常操作后重读；不强迫开启完整CDP。保留来源、观测时间、范围、临时结果到期，前后页只读同一快照；默认脱敏URL，完整地址由显式按钮读取。取消／关闭／切页回收快照并取消未完成读取；旧结果不跨账号或权限变化回显。
+
+复用原主题／表格／模态焦点，紧凑900×560与明暗、键盘／取消／空态／忙／到期／拒权由实际桌面验收。100k数据仍由EW09有界服务分页，界面只渲染当前页，无长期URL缓存。完整Cookie导入／导出EW06–08、精准清理EW11–14与最终交付验收各自保留，不通过新网站面板关掉。
+
+
+### 33.1 产品交互与最终原生收口
+
+原Cookie对话框已原位变为“网站与数据”，没有第二套Cookie清单／执行器或历史影子库；移除15语言共30条旧入口／标题翻译。网站面板保留读取时间、实际范围、精确主机／origin、保留访问与当前网页分列，100条分页、按主机详情、显式完整URL显隐与Cookie主机搜索。未知网页连接状态时汇总和逐站数量同样显示待核对，不以0替代。普通启动默认不开调试端口；此读取功能不偷偷开放CDP或替用户重启，已授权诊断运行才读取其现有受控连接。
+
+实际原生验收检出禁用读取按钮后焦点落在body、Esc失效：读／分页完成后，只在焦点确已丢失时恢复原控件，控件消失或仍禁用时回到同一面板；不抢走用户已移动的焦点。API返回后控件／URL显隐必须等真实读回，初始立即断言误报保留。最后仅将900px表区的最小弹性高度由160改为80，分页恢复可见、只在表内滚动；最终900原生重验使用新Desktop，完整1280／双主题／120秒实际到期／正常重读／普通启停与诊断连接的行为证据按其实际产物复用，不把两个Desktop摘要混称相同。
+
+- `python tools/verify-activity.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --core <现有158> --gecko-root <已安装159>`：实际Tauri普通选择／网站面板／时间范围／100条分页／主机详情／Cookie搜索／默认脱敏与完整地址显隐、独立Agent读回、真实两分钟到期及重读、Esc／Tab焦点、1280／900、明暗和实际重开PASS。普通启动未开调试时如实显示未知；通过真实Tauri授权诊断启动后，页签与独立服务读回一致，正常停止仍保留源历史。双核运行及临时资源回收PASS。
+- 同入口加`--compact-only`：最终仅CSS弹性高度变化后的900×560普通交互／无横向溢出／分页／明暗／键盘、Windows双核运行再次PASS。最终Agent c79252bc040551b1、Desktop 7d51d2da36a1d8da、Server 38265d521b44649e；实际加载index-D3NWRmvk.js及index-BXkrXmC0.css。完整原生行为此前Desktop f112406ca24070ab；语义代码不变，仅CSS最后紧凑修正，由最终compact验收覆盖。详见dist-win/environment-activity-artifacts.json。
+- `python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --core <现有158> --cookie-lifecycle --handoff`：最终真实团队Tauri／Agent／Server活动读取、错误本地origin拒绝、当前租约、两客户端授权／撤权与Cookie加密交接、原分组／排序／创建／移组恢复、同WebView A→B→A→B→A隔离与恢复全部PASS。最初拒权已经正确返回activity.accessChanged，但测试包装器将异常改成AssertionError，导致错误断言；已改为读真实Tauri错误码，旧失败保留，未放宽授权。
+- `node tools/verify-cookie-panel.mjs`：实际React组件的合成传输UI回归，Cookie原管理全路径＋网站授权／撤权／延迟回执不回填／加载／取消／忙时未知计数／异步焦点PASS；只证明UI分支，不冒充上述真实服务。tsc／Vite、JS语法、Python Ruff和新Rust文件格式检查PASS；原大bundle警告保留，未调阈值。
+
+最小证据位于dist-win/environment-activity-{native.log,compact.log,team-native.log,cookie-regression.log,frontend.log,artifacts.json}和明暗／最小窗口截图；异步立即断言、失焦、普通启动未开放调试连接的错误假设及拒权包装器失败另存before日志。Agent／桌面／浏览器／PG／私有Linux会话与新成功夹具均退出回收，未改本机安装、真实用户库或系统代理。7个本轮失去引用的JS实际删除20428763B；加EW21的11622158B，本轮累计释放32050921B。宿主拒删根和历史拒删资产、必要回滚包与复用缓存保留，不重复尝试。
+
+EW09和EW10源码与其服务／产品验收收口：EW原26项为12已验证／EW05和EW21部分2／待办12。旧Firefox分区／确定性身份缺口、EW06–08完整导入导出、EW11–14精准清理、EW22–26接口／最终平台与交付，以及AG17／原PM外部验收均按原定义继续。下一依赖就绪分支为EW06的Chromium格式识别与真实预览／分批导入；不把当前旧文本交换入口视为已完成新导入体验。

@@ -2437,3 +2437,16 @@ node tools/test-sidecar.mjs实际运行原脚本的受控进程／文件系统�
 最终Windows Agent／正式侧车41ddf8ef946641da、Desktop f2780b087f5caebe、Server d8b471ee532eabd1；已加载index-zMYfUDK9.js，三份Agent字节一致。Windows双核实际运行／重启、普通原生面板／明暗／900×560／键盘、提交后丢回执恢复、真实PG/RLS及团队原生通过。Linux最终release Chromium实际噪声／副本与GTK/WebKit/AT-SPI正常交互通过，不把该结果当成最终Linux Gecko重建。Agent502通过＋2既有忽略／Desktop61／Platform18／Shared150；tsc/Vite、工作台逻辑、侧车真实脚本正反例、Python Ruff／JS语法通过；大bundle警告未掩盖。最小日志／截图及产物身份复用dist-win/environment-identity-*。
 
 测试自有浏览器／Agent／桌面／私有X11／WM／DBus／keyring／PG均正常退出回收，未改本机安装、系统代理或用户数据。四个确认归属且无当前entry引用的中间JS（DNFLgGGQ／EZrIYNzo／C8tXLRpA／BtfdGOXq）按原生Remove-Item实际删除11622158B；当前前端、必要回滚包、复用缓存、最小失败证据与历史宿主拒删对象保留。源码按既有授权提交／同步用户Fork，不发布PR或发行。
+
+
+## 2026-12-05 — EW09／EW10真实网站记录、活动库锁与产品焦点收口
+
+同一Agent活动读取服务以只读SQLite事务读取Chromium History／Gecko places.sqlite原生保留访问；可读WAL包含已提交记录，不复制活动文件、不建立长期URL档案。短期四快照／每份64MiB／两扫描／120秒主动到期，按操作者／来源／环境／运行绑定，取消不关闭用户浏览器。当前页签只读现有受控CDP／BiDi，团队用同一profile_data_authority（原cookie_authority原位改名）复核View＋Launch＋ReadSiteActivity和实际租约；ExportCookies单独不授予访问历史。HTTP旧Token范围不扩张。
+
+实证活动Chromium可独占历史库：库忙与没有历史不同，记录数返回null／界面待核对，当前网页仍单独观测；原生普通启动默认不开CDP，接口不会偷偷开启端口，页签数量为未知而非0。明确的现有诊断运行才读该连接。Windows双核140余真实导航／分页／旧库重读／范围／清空、Linux最终Chromium、100k保留记录首批p95=907ms、真实PG/RLS与团队原生／两客户端交接／账号隔离通过。Agent510通过＋2既有忽略／Shared150／Platform18／Desktop61／Server69，tsc/Vite、Ruff、新文件格式／JS、Cookie组件回归通过。EW26原总量：12已验／EW05与EW21部分2／待办12；AG17和原PM14外部观察不变，不代表安装版已更新。
+
+界面复用原Cookies.tsx为“网站与数据”，30条旧入口／标题翻译删除，站点、保留访问与当前页签分开展示，URL查询／片段默认遮罩、凭据／本地和内联文档始终隐藏。原生发现读取按钮被禁用后焦点丢到body，Esc失效；现在读取／分页结束只对真正丢失的焦点恢复原控件或面板，不夺取其他焦点。实际120秒到期／重读、明暗／1280／900／键盘／独立读回通过。最后仅CSS表区弹性高度修正以保持900分页可见；最终compact普通控件重验通过，原完整行为摘要与最终产物区别记录，不混称同一包。
+
+最终Agent c79252bc040551b1（debug／release／正式侧车字节一致）、Desktop7d51d2da36a1d8da、Server38265d521b44649e，entry index-D3NWRmvk.js。完整原生行为此前Desktop f112406ca24070ab，最终只改紧凑表高由compact证据覆盖；最小源／产物／命令指纹见dist-win/environment-activity-artifacts.json，所有失败与修正边界留在同一证据根。普通启动诊断口关闭的假设、真实拒权被测试包装器误转AssertionError均由新证据纠正，不改生产授权换绿灯。
+
+Python sqlite3.Connection的with只提交而不关闭，最初夹具自持places.sqlite；已加contextlib.closing并重跑双核与原生，新成功夹具均回收。该次旧根%TEMP%/fury-activity-_8yocz3a已无消费者，34637152B／61文件的原生Remove-Item递归请求仍被宿主策略拦下，保留原位不换工具重试；owner宿主／操作者解除原请求。7个本轮无引用中间JS实际删除20428763B，连同EW21的11622158B共32050921B；当前产物、最小证据、复用缓存和必要回滚包保留。前条EW21闲置翻译数量112为计数错误，按git show 922f322精确key重算为90；原计划已更正，此处追加修正，验收总数不变。

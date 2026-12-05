@@ -110,7 +110,7 @@ impl Agent {
     }
 }
 
-fn actor_key(actor: Option<&crate::sync::Server>) -> [u8; 32] {
+pub(super) fn actor_key(actor: Option<&crate::sync::Server>) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
     hash.update(b"fury-cookie-request-v1\0");
@@ -224,7 +224,7 @@ impl Agent {
         Ok(json!({"active":true,"operation":progress}))
     }
 
-    async fn cookie_authority(
+    pub(super) async fn profile_data_authority(
         &self,
         id: &str,
         action: fury_shared::api::ProfileDataAction,
@@ -328,7 +328,7 @@ impl Agent {
             };
             operation.cookie_cancelled()?;
             operation.cookie_stage("authorizing",true);
-            self.cookie_authority(&id, action, actor.as_ref()).await?;
+            self.profile_data_authority(&id, action, actor.as_ref()).await?;
             // Once a protocol write is dispatched it is not a reversible
             // cancellation point. Report its actual result, then close normally.
             operation.begin_cookie_exchange()?;
@@ -340,7 +340,7 @@ impl Agent {
                         "scope":if crate::bidi::is_endpoint(&ws){"default_partition"}else{"profile"},
                         "complete":!crate::bidi::is_endpoint(&ws)})),
                     Exchange::Manage(request) => crate::cookies::manage::run(&ws,&id,self.store.vault(),request,
-                        ||self.cookie_authority(&id,action,actor.as_ref())).await,
+                        ||self.profile_data_authority(&id,action,actor.as_ref())).await,
                 }
             };
             let result = tokio::time::timeout(Duration::from_secs(30), exchange).await
@@ -349,7 +349,7 @@ impl Agent {
             // Import may have applied: the coded error tells the operator to
             // inspect current state rather than repeating the write blindly.
             operation.cookie_stage("confirming",false);
-            self.cookie_authority(&id, action, actor.as_ref()).await?;
+            self.profile_data_authority(&id, action, actor.as_ref()).await?;
             Ok(result)
         }.await;
         operation.cookie_stage("finishing", false);

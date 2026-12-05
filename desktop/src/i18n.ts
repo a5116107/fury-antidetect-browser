@@ -656,7 +656,6 @@ const en = {
   "bar.moveMixed": "Profiles from this machine and from the server are selected together. Move them separately.",
   "bar.shareWhy": "Give these profiles to one person by email address, in this team or not. For the whole team to see a profile, move it into a team project instead.",
   "bar.cloneOne": "Duplicate…",
-  "bar.cookiesOne": "Cookies…",
   "up.moveConfirm": "Move {n} profile(s) into the team project \"{project}\"? They go to the server, and everyone the project is open to will see them. Their proxies go too and join the team's list. The copies on this machine go to the trash, where they can be restored.",
   "up.moveGo": "Move to the team",
   "up.moved": "Moved into \"{project}\": {n}. The copies from this machine are in the trash.",
@@ -1344,7 +1343,6 @@ const en = {
 
   // Cookies.
   "ck.cookies": "Cookies",
-  "ck.title": "Cookies — {name}",
   "ck.opens": "A running profile is reused and stays open. A closed profile is temporarily opened through its normal connection, then closed after the exchange.",
   "profile.operationBusy": "This environment is finishing another data or lifecycle operation. Wait for its result, then retry.",
   "ck.debugRequired": "This environment has no available data-management endpoint. Close it normally, then retry the Cookie operation.",
@@ -2148,7 +2146,6 @@ const ru: Record<Key, string> = {
   "bar.moveMixed": "Выделены профили и с этой машины, и с сервера. Переместите их по отдельности.",
   "bar.shareWhy": "Отдать эти профили одному человеку по почте, из команды или нет. Чтобы профиль видела вся команда, переместите его в проект команды.",
   "bar.cloneOne": "Дублировать…",
-  "bar.cookiesOne": "Куки…",
   "up.moveConfirm": "Перенести профилей: {n} в проект команды «{project}»? Они уйдут на сервер, и их увидят все, кому открыт этот проект. Прокси уедут вместе с ними и станут общими для команды. Копии на этой машине уйдут в корзину, оттуда их можно восстановить.",
   "up.moveGo": "Перенести в команду",
   "up.moved": "Перенесено в «{project}»: {n}. Копии с этой машины в корзине.",
@@ -2884,7 +2881,6 @@ const ru: Record<Key, string> = {
   "bp.needProxy": "Выберите прокси. У командного профиля он обязателен — через него идёт всё, что делает браузер, и сервер не создаст профиль, который не сможет запуститься.",
 
   "ck.cookies": "Куки",
-  "ck.title": "Куки — {name}",
   "ck.opens": "Открытый профиль используется без закрытия. Закрытый профиль временно запускается обычным способом и закрывается после обмена Cookie.",
   "profile.operationBusy": "Среда завершает другую операцию с данными или запуском. Дождитесь результата и повторите действие.",
   "ck.debugRequired": "У среды нет доступного канала управления данными. Закройте её обычным способом и повторите операцию Cookie.",
@@ -3660,7 +3656,6 @@ const zh: Record<Key, string> = {
   "bar.moveMixed": "同时选中了本机和服务器上的环境。请分别移动。",
   "bar.shareWhy": "按邮箱地址将这些环境共享给某个人，无论其是否在本团队中。若要让整个团队看到某个环境，请将其移入团队项目。",
   "bar.cloneOne": "复制…",
-  "bar.cookiesOne": "Cookie…",
   "up.moveConfirm": "将 {n} 个环境移入团队项目“{project}”？它们会上传到服务器，所有有权访问该项目的人都能看到。其代理也会一并上传并加入团队列表。本机上的副本会移入回收站，可以恢复。",
   "up.moveGo": "移至团队",
   "up.moved": "已移入“{project}”：{n} 个。本机上的副本已移入回收站。",
@@ -4351,7 +4346,6 @@ const zh: Record<Key, string> = {
   "bp.needProject": "请先在侧边栏选择一个项目。在团队服务器上，环境必须属于某个项目，因为访问权限由项目承载。",
   "bp.needProxy": "请选择代理。团队环境必须设置代理——浏览器的所有流量都经由它，服务器会拒绝无法打开的环境。",
   "ck.cookies": "Cookie",
-  "ck.title": "Cookie — {name}",
   "ck.opens": "正在运行的环境会直接复用并保持打开。已关闭的环境会按原连接临时启动，交换结束后正常关闭。",
   "profile.operationBusy": "该环境正在完成另一项数据或启停操作。请等待结果后再试。",
   "ck.debugRequired": "该环境尚无可用的数据管理通道。请先正常关闭环境，再重试 Cookie 操作。",

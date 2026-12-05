@@ -29,6 +29,7 @@ mod tasks;
 mod workflows;
 mod backup;
 mod cookies;
+mod activity;
 
 use crate::launcher;
 use crate::paths;
@@ -289,6 +290,7 @@ pub struct Agent {
     /// One lifecycle/data operation per profile, including launch and the full
     /// close/push phase after removal from `running`. See [`ProfileOperation`].
     profile_operations: Arc<std::sync::Mutex<HashMap<String, Arc<ProfileControl>>>>,
+    activity: crate::activity::Hub,
     /// Deliberately NOT a field holding the path. See [`Self::core`].
     /// Progress of a core download, if one was asked for. Shared rather than
     /// owned because the download outlives the IPC call that started it: 134 MB
@@ -326,6 +328,7 @@ struct ProfileOperation {
 
 #[derive(Default)]
 struct ProfileControl {
+    activity: std::sync::Mutex<Option<(String,[u8;32])>>,
     cookie: std::sync::Mutex<Option<cookies::Progress>>,
     cancel: std::sync::atomic::AtomicBool,
 }
@@ -516,6 +519,7 @@ impl Agent {
             backup_lock: Default::default(),
             running: Mutex::new(HashMap::new()),
             profile_operations: Default::default(),
+            activity: Default::default(),
             core_download: Default::default(),
             mirror: crate::mirror::Hub::new(),
             mirror_start:Default::default(),
@@ -3174,6 +3178,7 @@ impl Agent {
                     .map(|value|serde_json::from_value::<crate::sync::Server>(value.clone())).transpose()?;
                 self.cookie_progress(&id, &request, actor.as_ref(), method.ends_with("cancel"))
             }
+            "profile.sites" => self.site_activity(params).await,
             "profile.cookies.export" | "profile.cookies.import" | "profile.cookies.manage" => {
                 let id = str_param(&params, "id")?;
                 let incoming = if method.ends_with("manage") {

@@ -493,3 +493,39 @@ double-clicking does not apply a second change. If the connection is lost, use
 **Check operation result** before preparing another change. Team operations
 require current View and Edit fingerprint permissions; a copy also requires
 Create profile. These permissions do not grant Cookie export or debugger access.
+
+
+## Websites and retained activity
+
+Select one environment, open **Websites & data → Visited websites**, choose
+7/30/90 days or all retained records, and click **Read website records**.
+Reading does not start/stop browsers, navigate sites or change their data.
+
+**Visited websites**, **Retained visits** and **Currently open** are different
+views of the same two-minute snapshot. Website totals count native retained
+visits, not startup URLs or currently open tabs. Select an exact host for its
+record pages, or search that host in the existing Cookie manager. Cookie search
+is not a precise deletion/cleanup scope. The previous Cookie manager and
+import/export actions remain in this same dialog.
+
+Addresses hide query strings, fragments and embedded credentials by default.
+**Show full addresses** explicitly reveals query/fragment contents for the
+current view; embedded credentials and local/inline document contents remain
+hidden. A history record is evidence of navigation, not successful loading or
+login. Cleared, unrecorded and private browsing activity can be absent.
+
+The reader observes committed native History/places.sqlite records, including
+readable WAL data. A running browser may hold an exclusive history lock: its
+history count is then **Not confirmed**, not zero. Current tabs are observed
+separately when an existing managed connection is available. Stop the browser
+normally in the environment list and read again for retained history; this
+panel does not force-close it or open a debugger port.
+
+Results are projected into bounded memory for two minutes (four views maximum,
+64 MiB per projection, two concurrent scans); they do not create a permanent
+history archive or database copy. Close the view to release it. Larger histories
+need a shorter range rather than silent truncation. Team environments must be
+running under the current local lease and require View, Launch and Read site
+activity. Cookie export permission alone does not grant history access.
+Public HTTP activity APIs remain outside this desktop delivery until their
+explicit token scopes and EW22 contract are implemented.

@@ -286,6 +286,7 @@ fn main() {
             commands::export_cookies,
             commands::cookie_operation,
             commands::manage_cookies,
+            commands::site_activity,
             commands::extensions,
             commands::install_extension,
             commands::remove_extension,

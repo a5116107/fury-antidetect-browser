@@ -44,7 +44,16 @@ try{
  api.importCookies=async()=>{active=true;stage="exchanging";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
  api.cookieOperation=async(_id,_request,cancel)=>{if(cancel&&stage==="starting"){requested=true;setTimeout(()=>{active=false;reject?.({code:"ck.cancelled"})},120)}return {active,operation:{stage,can_cancel:stage==="starting",cancel_requested:requested}}};
  (window as any).fixtureFinish=()=>{active=false;complete?.({imported:1,skipped:0,session_only:0,complete:false,scope:"default_partition",cookies:[{name:"fixture",value:"fixture-text",domain:"example.test"}]})};
- function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};
+ let activityDone:any=null,activityReject:any=null;
+ const activityResult={snapshot:"activity-fixture",expires_in_seconds:120,engine:"chromium",source:"native_retained_history",observed_at_ms:Date.now(),days:30,history_state:"retained_snapshot",tabs_state:"not_running",tabs_observed_at_ms:null,kind:"sites",offset:0,total:1,items:[{key:"activity.example.test",registrable_domain:"example.test",origins:["https://activity.example.test"],retained_visits:2,last_visit_ms:Date.now(),current_tabs:0}],next_offset:null,retained_visits:2,current_tabs:0};
+ (window as any).activityReleased=0;
+ api.siteActivity=(async(_id,_origin,op:any)=>{
+  if(op.action==="close"){(window as any).activityReleased++;return {closed:true};}
+  if(op.action==="cancel"){activityReject?.({code:"activity.cancelled"});return {active:true,cancel_requested:true};}
+  return new Promise((res,rej)=>{activityDone=res;activityReject=rej;});
+ }) as any;
+ (window as any).activityFinish=(busy=false)=>activityDone?.({...activityResult,...busy?{history_state:"busy",retained_visits:null,items:activityResult.items.map(row=>({...row,retained_visits:null}))}:{}});
+ function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);(window as any).activityGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","read_site_activity"]:["view","launch"]}));return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};
  createRoot(document.getElementById("root")!).render(<App/>);
  `;
  server=await createServer({root,server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error',plugins:[{
@@ -153,6 +162,24 @@ try{
  await page.locator('#ck-text').fill('[{"name":"fixture","value":"x","domain":"example.test"}]');
  assert.equal(await button('从环境读取').isDisabled(),true);
  assert.equal(await button('写入环境').isDisabled(),true);
+ await dialog.getByRole('tab',{name:'访问网站',exact:true}).click();
+ assert.equal(await button('读取网站记录').isDisabled(),true,'Cookie export does not silently grant activity');
+ await page.evaluate(()=>window.activityGrant(true));await button('读取网站记录').click();
+ await dialog.getByText('正在读取浏览器实际保留的记录…',{exact:true}).waitFor();
+ await page.evaluate(()=>window.activityFinish());await dialog.getByText('activity.example.test',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>!!document.activeElement.closest('[role=dialog]')),true,'Async read restores focus after its initiating button was disabled');
+ await page.evaluate(()=>window.activityGrant(false));await page.waitForTimeout(30);
+ assert.equal(await dialog.getByText('activity.example.test',{exact:true}).count(),0,'Known revoked rights immediately hide retained projection');
+ await page.evaluate(()=>window.activityGrant(true));await button('读取网站记录').click();
+ await page.evaluate(()=>{window.activityGrant(false);window.activityFinish();});await page.waitForTimeout(40);
+ assert.equal(await dialog.getByText('activity.example.test',{exact:true}).count(),0,'Late result after revoke stays hidden');
+ await page.evaluate(()=>window.activityGrant(true));await button('读取网站记录').click();await button('取消').click();
+ await dialog.getByText('已停止读取，浏览器和原数据保持不变。',{exact:true}).waitFor();
+ await button('读取网站记录').click();await page.evaluate(()=>window.activityFinish(true));
+ await dialog.getByText('浏览器正在占用历史库。当前网页仍单独展示；正常停止环境后可重新读取保留的历史。',{exact:true}).waitFor();
+ assert.ok((await dialog.locator('.siteActivitySummary').innerText()).includes('待核对'));
+ assert.equal(await dialog.getByRole('group',{name:'网站记录视图'}).getByRole('button',{name:'保留访问记录',exact:true}).isDisabled(),true);
+ console.log('ACTIVITY_UI_FAILURES: PASS (real components with synthetic transport; explicit permission grant/revoke and late-result isolation; loading/cancel; native-history busy uses unknown rather than zero; retained snapshots released)');
  assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);
  console.log('EW05_COOKIE_UI: PASS (real component; metadata masking; on-demand reveal; create/edit/reopen/conflict/delete; peer preservation; search; phases/cancel; draft guard; revoked rights; 2 themes/2 sizes; keyboard; console/page/network errors=0)');
 }catch(error){

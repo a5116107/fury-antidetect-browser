@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Actual packaged Tauri/Agent UI. No transport replacement or injected rows.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {homedir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
+const [endpoint,id,width]=process.argv.slice(2),browser=await chromium.connectOverCDP(endpoint),page=browser.contexts()[0].pages()[0];
+const errors=[],failed=[];
+page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});page.on('requestfailed',r=>failed.push(r.failure()?.errorText));
+const invoke=(command,args={})=>page.evaluate(([c,a])=>window.__TAURI_INTERNALS__.invoke(c,a),[command,args]);
+const button=name=>page.getByRole('button',{name,exact:true});
+try{
+ await page.waitForLoadState('domcontentloaded');
+ const entry=readFileSync(new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"]+\.js)"/)[1];
+ assert.ok((await page.locator('script[type=module]').getAttribute('src')).endsWith('/assets/'+entry));
+ await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
+ await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
+ const profile=(await invoke('profiles')).find(p=>p.id===id);assert.ok(profile);
+ await page.locator('#profile-search').fill(profile.name);
+ const row=page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:profile.name,exact:true})});
+ if(!(await row.getByRole('checkbox').isChecked()))await row.getByRole('checkbox').check();
+ await button('网站与数据').click();
+ const modal=page.getByRole('dialog').filter({has:page.locator('#ck-title')}),mButton=name=>modal.getByRole('button',{name,exact:true});
+ await modal.getByRole('tab',{name:'访问网站',exact:true}).click();
+ await modal.getByText('尚未读取网站记录',{exact:true}).waitFor();
+ await mButton('读取网站记录').click();await mButton('重新读取').waitFor();
+ const independent=await invoke('site_activity',{id,origin:'local',request:{action:'read',request_id:crypto.randomUUID(),days:30}});
+ assert.ok(independent.retained_visits>=140);assert.equal(independent.current_tabs,0);
+ await invoke('site_activity',{id,origin:'local',request:{action:'close',snapshot:independent.snapshot}});
+ assert.equal(await modal.getByText('check.invalid',{exact:true}).count(),1);
+ await modal.getByRole('group',{name:'网站记录视图'}).getByRole('button',{name:'保留访问记录',exact:true}).click();
+ await modal.locator('tbody tr').first().waitFor();assert.equal(await modal.locator('tbody tr').count(),100);
+ assert.ok(!(await modal.innerText()).includes('PRIVATE'),'Default URL projection redacts query/fragment');
+ await mButton('显示完整地址').click();await modal.locator('code').filter({hasText:'PRIVATE'}).first().waitFor();
+ await mButton('隐藏完整地址').click();await mButton('显示完整地址').waitFor();assert.ok(!(await modal.locator('.siteActivityTable').innerText()).includes('PRIVATE'));
+ await mButton('下一页').click();await modal.getByText(/第 101–/).waitFor();assert.ok(await modal.locator('tbody tr').count()<100);
+ await mButton('上一页').click();await modal.getByText(/第 1–100/).waitFor();
+ await modal.getByRole('group',{name:'网站记录视图'}).getByRole('button',{name:'访问网站',exact:true}).click();
+ await mButton('check.invalid').click();await modal.locator('.siteActivityContext').getByText('check.invalid',{exact:true}).waitFor();
+ assert.ok((await modal.locator('tbody').innerText()).includes('check.invalid'));
+ await mButton('在 Cookie 中搜索此主机').click();await modal.getByRole('tab',{name:'Cookie 管理',exact:true}).waitFor();assert.equal(await modal.getByRole('textbox',{name:'搜索名称或域名'}).inputValue(),'check.invalid');
+ await modal.getByRole('tab',{name:'访问网站',exact:true}).click();await mButton('读取网站记录').click();await mButton('重新读取').waitFor();
+ await modal.getByRole('group',{name:'网站记录视图'}).getByRole('button',{name:'当前网页',exact:true}).click();
+ await modal.getByText('未观测到匹配的当前网页',{exact:true}).waitFor();
+ if(width==='900'){
+   assert.equal(await page.evaluate(()=>innerWidth),900);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await mButton('重新读取').focus();await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>!!document.activeElement.closest('[role=dialog]')),true);
+   await page.screenshot({path:resolve('dist-win/environment-activity-minimum.png')});
+ }else{
+   await page.screenshot({path:resolve('dist-win/environment-activity-dark.png')});
+ }
+ if(width!=='900'){
+   await modal.getByText('临时结果已到期，或来源／运行环境已变化，请重新读取。',{exact:true}).waitFor({timeout:130000});
+   assert.equal(await modal.getByRole('group',{name:'网站记录视图'}).getByRole('button',{name:'访问网站',exact:true}).isDisabled(),true);
+   await mButton('重新读取').click();await modal.getByRole('button',{name:'check.invalid',exact:true}).waitFor();
+   console.log('ACTIVITY_NATIVE_EXPIRY: PASS (actual two-minute UI/backend snapshot expiry; normal explicit reread recovers)');
+ }
+ await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});
+ if(width!=='900'){
+   await row.getByRole('button',{name:'启动并切换',exact:true}).click();await row.getByRole('button',{name:'停止',exact:true}).waitFor();
+   await button('网站与数据').click();await modal.getByRole('tab',{name:'访问网站',exact:true}).click();await mButton('读取网站记录').click();await mButton('重新读取').waitFor();
+   await modal.getByText('当前网页需要已运行的浏览器和既有受控连接；此面板不会自行开放调试端口。',{exact:true}).waitFor();
+   assert.ok((await modal.locator('.siteActivitySummary').innerText()).includes('待核对'));
+   await mButton('关闭').click();await row.getByRole('button',{name:'停止',exact:true}).click();await row.getByRole('button',{name:'启动并切换',exact:true}).waitFor();
+   // Exercise the separately authorized diagnostic launch through real Tauri,
+   // not by opening a port in the read-only activity feature itself.
+   await invoke('launch',{profileId:id,origin:'local',force:false,diagnostics:true});await row.getByRole('button',{name:'停止',exact:true}).waitFor();
+   await button('网站与数据').click();await modal.getByRole('tab',{name:'访问网站',exact:true}).click();await mButton('读取网站记录').click();await mButton('重新读取').waitFor();
+   const live=await invoke('site_activity',{id,origin:'local',request:{action:'read',request_id:crypto.randomUUID(),days:30}});
+   assert.equal(live.tabs_state,'observed');assert.ok(live.current_tabs>=1);
+   await invoke('site_activity',{id,origin:'local',request:{action:'close',snapshot:live.snapshot}});
+   if(live.history_state==='busy'){
+     await modal.getByText('浏览器正在占用历史库。当前网页仍单独展示；正常停止环境后可重新读取保留的历史。',{exact:true}).waitFor();
+     assert.equal(live.retained_visits,null);
+   }
+   await modal.getByRole('group',{name:'网站记录视图'}).getByRole('button',{name:'当前网页',exact:true}).click();await modal.locator('tbody tr').first().waitFor();
+   await mButton('关闭').click();await row.getByRole('button',{name:'停止',exact:true}).click();await row.getByRole('button',{name:'启动并切换',exact:true}).waitFor();
+   console.log('ACTIVITY_NATIVE_LIVE: PASS (normal start keeps diagnostic port closed and truthfully shows unknown tabs; actual separately authorized Tauri diagnostic launch shows real tabs; history lock state agrees with independent service; normal stop)');
+ }
+
+ await button('设置').click();await button('浅色').click();await button('完成').click();
+ await button('网站与数据').click();await modal.getByRole('tab',{name:'访问网站',exact:true}).click();await mButton('读取网站记录').click();await mButton('重新读取').waitFor();
+ await page.screenshot({path:resolve('dist-win/environment-activity-light.png')});await mButton('关闭').click();
+ assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
+ console.log(`ACTIVITY_NATIVE_${width}: PASS (current packaged entry; ordinary controls; independent Agent readback; true site/history/tab views; 100-row pagination; explicit URL reveal/hide; precise host and Cookie link; normal close/reopen; themes/keyboard/no overflow)`);
+}catch(error){await page.screenshot({path:resolve('dist-win/environment-activity-native-failed.png')});throw error}finally{await browser.close()}

@@ -169,9 +169,12 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
     payload['lock_token']=held['lock_token']
     permissions(['view','launch','read_site_activity'])
     assert api('POST',access,member['token'],{**payload,'action':'cookies_metadata'})['action']=='cookies_metadata'
+    assert api('POST',access,member['token'],{**payload,'action':'site_activity'})['action']=='site_activity'
     api('POST',access,member['token'],payload,403)
     permissions(base_rights)
     assert api('POST',access,member['token'],payload)==dict(profile_id=profile,action='cookies_export')
+    api('POST',access,member['token'],{**payload,'action':'site_activity'},403) # Cookie export does not grant activity
+    api('POST',access,token,{**payload,'action':'site_activity'},409)
     api('POST',access,member['token'],{**payload,'action':'cookies_import'},403)
     api('POST',access,token,payload,409) # a different actor cannot borrow the lease
     api('POST',access,member['token'],{**payload,'lock_token':'wrong-lease'},409)
@@ -227,6 +230,17 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                 return member_agent.call('profile.cookies.manage',dict(id=profile,request_id=str(uuid.uuid4()),operation=operation,
                     server=dict(url=base,token=member['token'])),error=error,code=code)
             permissions(['view','launch','read_site_activity'])
+            def activity(request,actor=member['token'],error=False,code=None):
+                return member_agent.call('profile.sites',dict(id=profile,server=dict(url=base,token=actor),request=request),error=error,code=code)
+            snapshot=activity(dict(action='read',request_id=str(uuid.uuid4()),days=None))
+            assert snapshot['current_tabs']>=1 and snapshot['tabs_state']=='observed'
+            activity(dict(action='page',snapshot=snapshot['snapshot'],kind='tabs'),actor=token,error=True,code='ck.accessChanged')
+            permissions(base_rights) # ExportCookies alone must not disclose history
+            activity(dict(action='page',snapshot=snapshot['snapshot'],kind='tabs'),error=True,code='ck.accessChanged')
+            permissions(['view','launch','read_site_activity'])
+            assert activity(dict(action='page',snapshot=snapshot['snapshot'],kind='tabs'))['total']>=1
+            activity(dict(action='close',snapshot=snapshot['snapshot']))
+            print('ACTIVITY_TEAM_MANAGED: PASS (actual narrow read right without Cookie export; live tabs; wrong actor and revoked activity right reject retained snapshot; current lease rechecked)',flush=True)
             metadata=manage(dict(action='list'))
             assert metadata['records'] and all('value' not in row['cookie'] for row in metadata['records'])
             observed=next(row for row in metadata['records'] if row['cookie']['name']=='ew_team')
