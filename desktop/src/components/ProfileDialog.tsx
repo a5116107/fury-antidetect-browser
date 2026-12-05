@@ -16,6 +16,7 @@ import { countryPrefix } from "../flag";
 import { ProfileExtensions } from "./ProfileExtensions";
 import { Select } from "./Select";
 import { SuggestInput } from "./SuggestInput";
+import { useCreatedProfileGroup, type CreationGroupContext } from "./CreatedProfileGroup";
 import {useAsk} from "./Ask";
 import {engineName,isGeckoVersion} from "../browserEngine";
 
@@ -165,8 +166,9 @@ export function ProfileDialog({
   origin,
   canChoose,
   initialTab,
-  onClose,
+  onClose: closeDialog,
   onSaved,
+  creationGrouping,
 }: {
   frontProxyEnabled?: boolean;
   /** Null when Profiles is unfiltered: a new local profile then belongs to
@@ -190,6 +192,7 @@ export function ProfileDialog({
   initialTab?: Tab;
   onClose: () => void;
   onSaved: () => Promise<void>;
+  creationGrouping?: CreationGroupContext | null;
 }) {
   const { t, say, resolved } = useI18n();
   // The interface language, for naming languages in it.
@@ -209,6 +212,8 @@ export function ProfileDialog({
   );
   const needsProject = !editing && target === "team" && !projectId;
   const fileIn = editing ? editing.project_id : (projectId ?? (needsProject ? pickedProject || null : null));
+  const grouping = useCreatedProfileGroup(editing ? null : creationGrouping, fileIn, target);
+  const onClose = () => {if (!busy) void grouping.close(closeDialog);};
   const [personas, setPersonas] = useState<Persona[]>([]);
   // The picked machine is chosen at random from twenty-six, so it is usually
   // NOT the one on screen. Selecting a card nobody can see reads as selecting
@@ -424,6 +429,7 @@ export function ProfileDialog({
   const problems = preview?.problems ?? [];
 
   const save = async () => {
+    if (grouping.consumed && !editing) return;
     setBusy(true);
     setError(null);
     try {
@@ -446,7 +452,7 @@ export function ProfileDialog({
         useProxyId = saved.id;
       }
 
-      await api.saveProfile({
+      const saved = await api.saveProfile({
         id: editing?.id ?? "",
         // An existing profile keeps where it is filed; only a new one takes
         // the project currently being viewed. Editing a profile from the flat
@@ -483,7 +489,7 @@ export function ProfileDialog({
       // with both worlds in one list, the shell's mode no longer says which.
       // A new one goes where the dialog says, never to the shell's default.
       editing?.origin ?? where);
-      await onSaved();
+      if (editing || await grouping.finish([saved])) await onSaved();
     } catch (e) {
       setError(say(e));
     } finally {
@@ -552,8 +558,9 @@ export function ProfileDialog({
         <div className="modalHead">
           <h2>{editing ? t("pd.edit") : t("pd.new")}</h2>
         </div>
+        {grouping.control(onSaved, busy)}
 
-        <div className="tabs" role="tablist" inert={coreChanging}>
+        <div className="tabs" role="tablist" inert={coreChanging || (!editing && grouping.consumed)}>
           {TABS.map((tb) => (
             <button
               key={tb}
@@ -567,7 +574,7 @@ export function ProfileDialog({
           ))}
         </div>
 
-        <div className="modalBody" inert={coreChanging}>
+        <div className="modalBody" inert={coreChanging || (!editing && grouping.consumed)}>
           <div className={tab === "Device" ? "form fill" : "form"}>
             {tab === "General" && (
               <>
@@ -1500,11 +1507,11 @@ export function ProfileDialog({
           {!error && needsProject && !pickedProject && <span className="hint">{t("pd.needProject")}</span>}
           <div className="spacer" />
           <button className="ghost" disabled={coreChanging} onClick={onClose}>
-            {t("ui.cancel")}
+            {t(!editing && grouping.consumed ? "ui.close" : "ui.cancel")}
           </button>
           <button
             className="primary"
-            disabled={busy || coreChanging || coreDirty || (target === "team" && isGecko) || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
+            disabled={grouping.pending || grouping.busy || busy || coreChanging || coreDirty || (target === "team" && isGecko) || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
             onClick={save}
           >
             {busy ? t("ui.saving") : editing ? t("ui.save") : t("ui.create")}

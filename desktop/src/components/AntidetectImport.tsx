@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { api, type LocalProxy, type Persona, type Vendor, type VendorProfile } from "../api";
 import { useI18n } from "../i18n";
 import { Select } from "./Select";
+import { useCreatedProfileGroup, type CreationGroupContext } from "./CreatedProfileGroup";
 
 /** Profiles and their cookies out of another anti-detect browser, through
  *  its own API (agent/src/import_antidetect/ says what is read and why).
@@ -44,11 +45,13 @@ const VENDORS: { id: Vendor; name: string; token: "required" | "optional" | "non
 export function AntidetectImport({
   projectId,
   onDone,
-  onClose,
+  onClose: closeDialog,
+  creationGrouping,
 }: {
   projectId: string | null;
   onDone: (created: number) => void;
   onClose: () => void;
+  creationGrouping?: CreationGroupContext | null;
 }) {
   const { t, say } = useI18n();
   const [vendor, setVendor] = useState<Vendor>("gologin");
@@ -60,6 +63,8 @@ export function AntidetectImport({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
+  const grouping = useCreatedProfileGroup(creationGrouping, projectId, "local");
+  const onClose = () => {if (!busy) void grouping.close(closeDialog);};
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -111,6 +116,7 @@ export function AntidetectImport({
 
       const out: Row[] = [];
       let created = 0;
+      const createdIds: string[] = [];
       setProgress({ done: 0, total: todo.length });
       for (let i = 0; i < todo.length; i++) {
         const g = todo[i];
@@ -162,6 +168,7 @@ export function AntidetectImport({
             blocklists: [],
           }, "local");
           created++;
+          createdIds.push(saved.id);
           row.ok = true;
 
           if (d.cookie_note) row.notes.push(d.cookie_note);
@@ -182,7 +189,7 @@ export function AntidetectImport({
         setRows([...out]);
         setProgress({ done: i + 1, total: todo.length });
       }
-      onDone(created);
+      await grouping.finish(createdIds); onDone(created);
     } catch (e) {
       setError(say(e));
     } finally {
@@ -205,6 +212,7 @@ export function AntidetectImport({
         <div className="modalHead">
           <h2>{t("gl.title", { vendor: spec.name })}</h2>
         </div>
+        {grouping.control(() => onDone(rows?.filter(row => row.ok).length ?? 0), busy)}
         <div className="form" style={{ paddingTop: "var(--s-5)", overflowY: "auto" }}>
           <p className="hint">{t("gl.why")}</p>
           <p className="hint">{t("gl.notCarried")}</p>

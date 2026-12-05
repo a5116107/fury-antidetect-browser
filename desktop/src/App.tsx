@@ -3,8 +3,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n, type Key } from "./i18n";
-import { useProfileGroups } from "./useProfileGroups";
-import { adjacentMove, completeGroupScope, profileSections } from "./profileGroups";
+import { useProfileGroups, useProfileGroupOverview } from "./useProfileGroups";
+import { reorderChange, completeGroupScope, profileSections, overviewSections, groupRef, type GroupScope, type GroupOrderIntent } from "./profileGroups";
 import { ProfileGroupNavigation, ProfileGroupToolbar } from "./components/ProfileGroups";
 import { api, ApiError, type LocalProxy, type Me, type MirrorStatus, type Profile, type Project, type ProxyPool, type Shell, type UpdateProgress, type Farm } from "./api";
 import { Login } from "./components/Login";
@@ -189,6 +189,7 @@ export function App() {
   const profiles = loadedProfileScope === expectedProfileScope ? profileList : [];
   const groupDraftDirty = useRef(false);
   const navigationPending = useRef(false);
+  const [groupOrderPending, setGroupOrderPending] = useState<{scope: string; intent: GroupOrderIntent; name: string} | null>(null);
   const favorites = new Set(workspace.prefs.favorites);
   /** `undefined` closed, `null` making new ones, a profile means copying it. */
   const [bulk, setBulk] = useState<Profile | null | undefined>(undefined);
@@ -369,6 +370,9 @@ export function App() {
   const ready = shell !== null && (local || shell.signed_in);
   const groupProject = active ? projects.find(p => p.origin === active.origin && p.id === active.id) ?? active : null;
   const groupWorkspace = useProfileGroups(workspaceScope, groupProject, ready && view === "profiles");
+  const overviewScopes: GroupScope[] = projects.filter(project => profiles.some(p => p.origin === project.origin && p.project_id === project.id));
+  if (profiles.some(p => p.origin === "local" && p.project_id === null)) overviewScopes.push({origin: "local", id: null, name: t("pg.noProject")});
+  const groupOverview = useProfileGroupOverview(workspaceScope, overviewScopes, ready && view === "profiles" && !active);
   useEffect(() => {
     if (!active || !groupWorkspace.data || groupWorkspace.error) return;
     const ref = workspace.prefs.grouping.selected;
@@ -649,15 +653,18 @@ export function App() {
   const matches = matchingProfiles(profiles, workspaceFilters, favorites);
   const groupData = active ? groupWorkspace.data : null;
   const groupsComplete = !!active && !!groupData && completeGroupScope(active, groupData, profiles);
-  const sections = active && groupData && groupsComplete ? profileSections(active, groupData, matches, workspace.prefs.grouping)
+  const sections = !active ? overviewSections(groupOverview, profiles, matches, workspace.prefs.grouping) : groupData && groupsComplete ? profileSections(active, groupData, matches, workspace.prefs.grouping)
     .filter(section => !workspace.prefs.grouping.selected || !workspace.prefs.grouping.selected.startsWith(`${active.origin}:${active.id}:`) || section.ref === workspace.prefs.grouping.selected) : undefined;
-  const shown = sections ? sections.flatMap(section => section.collapsed ? [] : section.profiles) : matches;
-  const groupRanks = active && groupData ? new Map(groupData.members.map(m => [`${active.origin}:${m.profile_id}`, m.rank])) : undefined;
+  const shown = sections ? sections.flatMap(section => section.collapsed || section.projectHeader ? [] : section.profiles) : matches;
+  const groupRanks = active && groupData ? new Map(groupData.members.map(m => [`${active.origin}:${m.profile_id}`, m.rank]))
+    : new Map(groupOverview.flatMap(scope => scope.data && !scope.error ? scope.data.members.map(m => [`${scope.project.origin}:${m.profile_id}`, m.rank] as const) : []));
   const canManageGroups = !!groupProject && (groupProject.origin === "local" || !!groupProject.permissions?.includes("manage_groups"));
   const unfiltered = !query.trim() && !tag && !stage && !openOnly && !favoritesOnly;
   const canReorder = canManageGroups && groupsComplete && unfiltered && !groupWorkspace.saving && !groupWorkspace.error;
   const selectedSection = sections?.find(section => section.ref === workspace.prefs.grouping.selected);
   const currentGroupSort = selectedSection?.sort ?? workspace.prefs.sort;
+  const creationGrouping = groupProject && groupData && canManageGroups ? {project: groupProject, data: groupData,
+    initial: groupData.groups.find(g => groupRef(groupProject, g.id) === workspace.prefs.grouping.selected)?.id ?? null} : null;
   const setGroupSort = (key: import("./profileWorkspace").ProfileSortKey | null) => workspace.update(p => {
     const ref = selectedSection?.ref;
     if (!ref) return {...p, sort: {key, dir: key === "lastOpened" ? "desc" : "asc"}};
@@ -665,19 +672,23 @@ export function App() {
     if (key === null) delete profileSorts[ref]; else profileSorts[ref] = {key, dir: key === "lastOpened" ? "desc" : "asc"};
     return {...p, grouping: {...p.grouping, profileSorts}};
   });
-  const reorderGroup = async (id: string, direction: -1 | 1) => {
-    if (!canReorder || !groupData || workspace.prefs.grouping.sort.key !== "manual" || sections?.length !== groupData.groups.length + 1) return;
-    const ids = [...groupData.groups].sort((a,b) => a.rank - b.rank || a.id.localeCompare(b.id)).map(g => g.id);
-    const neighbours = adjacentMove(ids, id, direction);
-    if (neighbours) await groupWorkspace.apply({action: "reorder_group", id, ...neighbours});
-  };
-  const reorderProfile = async (profile: Profile, direction: -1 | 1) => {
-    if (!canReorder || !groupData) return;
-    const member = groupData.members.find(m => m.profile_id === profile.id);
-    if (!member) return;
-    const ids = groupData.members.filter(m => m.group_id === member.group_id).sort((a,b) => a.rank - b.rank || a.profile_id.localeCompare(b.profile_id)).map(m => m.profile_id);
-    const neighbours = adjacentMove(ids, profile.id, direction);
-    if (neighbours) await groupWorkspace.apply({action: "reorder_profiles", profile_ids: [profile.id], group_id: member.group_id, ...neighbours});
+  const orderPending = groupOrderPending?.scope === groupWorkspace.key ? groupOrderPending : null;
+  const reorder = async (intent: GroupOrderIntent, expectedRevision = groupData?.revision): Promise<"saved" | "noop" | "failed"> => {
+    if (!canReorder || !groupData || expectedRevision === undefined) return "failed";
+    if (intent.kind === "group") {
+      if (workspace.prefs.grouping.sort.key !== "manual" || workspace.prefs.grouping.sort.dir !== "asc" || sections?.length !== groupData.groups.length + 1) return "failed";
+    } else {
+      const section = sections?.find(s => s.id === intent.group_id), order = section?.sort ?? workspace.prefs.sort;
+      if (!section || section.collapsed || order.key !== "manual" || order.dir !== "asc") return "failed";
+    }
+    const name = intent.kind === "group" ? groupData.groups.find(g => g.id === intent.id)?.name ?? "" : profiles.find(p => p.id === intent.id)?.name ?? "";
+    setGroupOrderPending({scope: groupWorkspace.key, intent, name});
+    try {
+      const change = reorderChange(groupData, intent);
+      if (!change) {setGroupOrderPending(null); return "noop";}
+      if (await groupWorkspace.apply(change, expectedRevision)) {setGroupOrderPending(null); return "saved";}
+    } catch { setError(t("groups.changed")); }
+    return "failed";
   };
 
   // Exit sharing over EVERY profile, not the filtered view: the question is
@@ -1920,18 +1931,23 @@ export function App() {
 
         {view === "profiles" && (
           <div className="tableWrap">
-            {active && groupData && <ProfileGroupToolbar project={active} data={groupData} selected={chosen} sorting={selectedSection?.sort?.key ?? (selectedSection ? null : workspace.prefs.sort.key)}
+            {active && groupData && <ProfileGroupToolbar key={groupWorkspace.key} project={active} data={groupData} selected={chosen} currentProfiles={profiles} sorting={selectedSection?.sort?.key ?? (selectedSection ? null : workspace.prefs.sort.key)}
               canManage={canManageGroups} disabled={busy || groupWorkspace.saving || !!groupWorkspace.error} complete={groupsComplete}
-              onSort={setGroupSort} onMove={async (ids, groupId) => {if (await groupWorkspace.apply({action: "assign", profile_ids: ids, group_id: groupId})) setSelected(new Set());}}
-              onRefresh={async () => {await refreshProfiles(); await groupWorkspace.refresh();}} />}
+              refreshDisabled={busy || groupWorkspace.saving || groupWorkspace.loading}
+              onSort={setGroupSort} onApply={groupWorkspace.apply} onChanged={() => setSelected(new Set())}
+              onRefresh={async () => {await refreshProfiles(); return await groupWorkspace.refresh();}} />}
             {active && groupData && <p className="hint small profileGroupHint">{t("pg.sharedOrder")}</p>}
+            {orderPending && <div className="profileGroupOrderFeedback" role="status"><span>{t("pg.orderPending", {name: orderPending.name})}</span>
+              <button disabled={!canReorder || groupWorkspace.loading} onClick={() => void reorder(orderPending.intent)}>{t("pg.retryOrder")}</button>
+              <button className="ghost" disabled={groupWorkspace.saving} onClick={() => setGroupOrderPending(null)}>{t("ui.cancel")}</button></div>}
             <p className="profileListCount" role="status">{loadedProfileScope === expectedProfileScope ? t("pw.count", { shown: shown.length, total: profiles.length, selected: chosen.length }) : t("pg.loadingProfiles")}</p>
-            {loadedProfileScope !== expectedProfileScope ? <p className="empty pad">{t("pg.loadingProfiles")}</p> : !sections && shown.length === 0 && profiles.length > 0 ? <p className="empty pad">{t("pw.empty")}</p> : <ProfileTable
+            {loadedProfileScope !== expectedProfileScope ? <p className="empty pad">{t("pg.loadingProfiles")}</p> : matches.length === 0 && profiles.length > 0 ? <p className="empty pad">{t("pw.empty")}</p> : <ProfileTable
               profiles={shown}
               sections={sections} manualRanks={groupRanks}
               onCollapseSection={ref => {setSelected(new Set()); workspace.update(p => ({...p, grouping: {...p.grouping, collapsed: p.grouping.collapsed.includes(ref) ? p.grouping.collapsed.filter(key => key !== ref) : [...p.grouping.collapsed, ref]}}));}}
-              onMoveGroup={(id, direction) => void reorderGroup(id, direction)} onMoveProfile={(p,direction) => void reorderProfile(p,direction)}
-              canReorderGroups={canReorder && workspace.prefs.grouping.sort.key === "manual" && sections?.length === (groupData?.groups.length ?? 0) + 1}
+              onReorder={reorder} orderRevision={groupData?.revision}
+              interactionKey={JSON.stringify([expectedProfileScope,workspaceFilters,workspace.prefs.grouping.selected,workspace.prefs.grouping.collapsed,workspace.prefs.grouping.sort,workspace.prefs.grouping.profileSorts,!active ? groupOverview.map(scope => [groupRef(scope.project,null),!!scope.data,!scope.error]) : null])}
+              canReorderGroups={canReorder && workspace.prefs.grouping.sort.key === "manual" && workspace.prefs.grouping.sort.dir === "asc" && sections?.length === (groupData?.groups.length ?? 0) + 1}
               canReorderProfiles={canReorder}
               columns={workspace.prefs.columns} favorites={favorites}
               onFavorite={p => workspace.update(w => ({ ...w, favorites: w.favorites.includes(profileKey(p)) ? w.favorites.filter(k => k !== profileKey(p)) : [...w.favorites, profileKey(p)] }))}
@@ -2038,6 +2054,7 @@ export function App() {
 
         {editing !== undefined && (
           <ProfileDialog
+            creationGrouping={creationGrouping}
             frontProxyEnabled={shell.front_proxy_enabled}
             projectId={active?.id ?? null}
             teamProjects={projects.filter((p) => p.origin === "team")}
@@ -2045,10 +2062,11 @@ export function App() {
             origin={newOrigin}
             canChoose={canChooseOrigin}
             initialTab={editTab}
-            onClose={() => { setEditing(undefined); setEditTab(undefined); }}
+            onClose={() => { setEditing(undefined); setEditTab(undefined); void refreshProfiles(); void groupWorkspace.refresh(); }}
             onSaved={async () => {
               await load();
               await refreshProfiles();
+              await groupWorkspace.refresh();
               setEditing(undefined);
               setEditTab(undefined);
             }}
@@ -2057,30 +2075,29 @@ export function App() {
 
         {bulk !== undefined && (
           <BulkProfiles
+            creationGrouping={creationGrouping}
             cloneOf={bulk}
             projectId={active?.id ?? null}
             origin={newOrigin}
             canChoose={canChooseOrigin}
-            onClose={() => setBulk(undefined)}
-            onDone={async () => {
-              setSelected(new Set());
-              await load();
-              await refreshProfiles();
-            }}
+            onClose={() => {setBulk(undefined); void refreshProfiles(); void groupWorkspace.refresh();}}
+            onDone={() => setSelected(new Set())}
           />
         )}
         {csv && (
           <CsvImport
+            creationGrouping={creationGrouping}
             projectId={active?.origin === "local" ? active.id : null}
-            onDone={() => void refreshProfiles()}
+            onDone={async () => {await refreshProfiles(); await groupWorkspace.refresh();}}
             onClose={() => setCsv(false)}
           />
         )}
 
         {gologin && (
           <AntidetectImport
+            creationGrouping={creationGrouping}
             projectId={active?.origin === "local" ? active.id : null}
-            onDone={() => void refreshProfiles()}
+            onDone={async () => {await refreshProfiles(); await groupWorkspace.refresh();}}
             onClose={() => setGologin(false)}
           />
         )}

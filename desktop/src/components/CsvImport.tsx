@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { api, type LocalProxy } from "../api";
 import { useI18n } from "../i18n";
 import { hostOs } from "./ProfileDialog";
+import { useCreatedProfileGroup, type CreationGroupContext } from "./CreatedProfileGroup";
 import {
   ACCOUNT_FIELDS,
   ACCOUNT_LINE,
@@ -48,15 +49,19 @@ const ALL_FIELDS: Field[] = [
 export function CsvImport({
   projectId,
   onDone,
-  onClose,
+  onClose: closeDialog,
+  creationGrouping,
 }: {
   projectId: string | null;
   onDone: (created: number) => void;
   onClose: () => void;
+  creationGrouping?: CreationGroupContext | null;
 }) {
   const { t, say } = useI18n();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const grouping = useCreatedProfileGroup(creationGrouping, projectId, "local");
+  const onClose = () => {if (!busy) void grouping.close(closeDialog);};
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<{ created: number; failed: { row: number; error: string }[] } | null>(null);
   const [overrides, setOverrides] = useState<Record<number, Field | null>>({});
@@ -218,6 +223,7 @@ export function CsvImport({
       };
 
       let created = 0;
+      const createdIds: string[] = [];
       const failed: { row: number; error: string }[] = [];
       setProgress({ done: 0, total: parsed.data.length });
       for (let i = 0; i < parsed.data.length; i++) {
@@ -247,6 +253,7 @@ export function CsvImport({
             blocklists: [],
           }, "local");
           created++;
+          createdIds.push(saved.id);
           if (accounts) {
             for (const warning of await saveAccount(row, saved.id, px.id)) failed.push({ row: rowNo, error: warning });
           }
@@ -256,6 +263,7 @@ export function CsvImport({
         setProgress({ done: i + 1, total: parsed.data.length });
       }
       setResult({ created, failed });
+      await grouping.finish(createdIds);
       onDone(created);
     } catch (e) {
       setError(say(e));
@@ -272,6 +280,7 @@ export function CsvImport({
         <div className="modalHead">
           <h2>{t("csv.title")}</h2>
         </div>
+        {grouping.control(() => onDone(result?.created ?? 0), busy)}
         <div className="form" style={{ paddingTop: "var(--s-5)", overflowY: "auto" }}>
           <p className="hint">{t("csv.why")}</p>
           <p className="hint mono small" style={{ whiteSpace: "pre-wrap" }}>{t("csv.columns")}</p>

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Profile, ProfileGroupSnapshot, Project } from "./api";
+import type { Profile, ProfileGroupEdit, ProfileGroupSnapshot, Project } from "./api";
 import type { GroupPresentation, ProfileSortKey } from "./profileWorkspace";
 import type { SortState } from "./sort";
 
-export const groupRef = (project: Project, id: string | null) => `${project.origin}:${project.id}:${id ?? "~ungrouped"}`;
+export type GroupScope = Pick<Project, "origin" | "name"> & {id: string | null};
+export const groupRef = (project: GroupScope, id: string | null) => `${project.origin}:${project.id ?? "~root"}:${id ?? "~ungrouped"}`;
 export interface ProfileSection {
   id: string | null;
   ref: string;
@@ -12,11 +13,14 @@ export interface ProfileSection {
   profiles: Profile[];
   collapsed: boolean;
   sort?: SortState<ProfileSortKey>;
+  projectHeader?: boolean;
+  origin?: Project["origin"];
+  unavailable?: boolean;
 }
 
 /** A response is tied to a specific project/source. A partial or raced list
  *  never supplies safe neighbours for a shared reorder operation. */
-export function completeGroupScope(project: Project, data: ProfileGroupSnapshot, rows: readonly Profile[]): boolean {
+export function completeGroupScope(project: GroupScope, data: ProfileGroupSnapshot, rows: readonly Profile[]): boolean {
   const actual = new Set(rows.filter(p => p.origin === project.origin && p.project_id === project.id).map(p => p.id));
   const members = new Set(data.members.map(m => m.profile_id));
   const groups = new Set(data.groups.map(g => g.id));
@@ -25,7 +29,7 @@ export function completeGroupScope(project: Project, data: ProfileGroupSnapshot,
     && data.members.every(m => actual.has(m.profile_id) && (m.group_id === null || groups.has(m.group_id)));
 }
 
-export function profileSections(project: Project, data: ProfileGroupSnapshot, rows: readonly Profile[], prefs: GroupPresentation): ProfileSection[] {
+export function profileSections(project: GroupScope, data: ProfileGroupSnapshot, rows: readonly Profile[], prefs: GroupPresentation): ProfileSection[] {
   const groups = [...data.groups];
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   groups.sort((a, b) => {
@@ -55,10 +59,50 @@ export function profileSections(project: Project, data: ProfileGroupSnapshot, ro
   return sections;
 }
 
-/** Return neighbours in the full manual sequence, not the filtered DOM. */
-export function adjacentMove(ids: readonly string[], id: string, direction: -1 | 1): { previous_id: string | null; next_id: string | null } | null {
-  const at = ids.indexOf(id), next = at + direction;
-  if (at < 0 || next < 0 || next >= ids.length) return null;
-  const rest = ids.filter(key => key !== id);
-  return { previous_id: rest[next - 1] ?? null, next_id: rest[next] ?? null };
+/** A master view is partitioned by source/project, not a second inventory.
+ *  Missing metadata never relabels an unknown member as "ungrouped". */
+export function overviewSections(scopes: {project: GroupScope; data: ProfileGroupSnapshot | null; error?: unknown}[], allRows: readonly Profile[], matches: readonly Profile[], prefs: GroupPresentation): ProfileSection[] {
+  const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: "base"});
+  return [...scopes].sort((a, b) => (a.project.origin === b.project.origin ? 0 : a.project.origin === "team" ? -1 : 1)
+    || (a.project.id === null ? 1 : b.project.id === null ? -1 : collator.compare(a.project.name, b.project.name))
+    || (a.project.id ?? "").localeCompare(b.project.id ?? "")).flatMap(({project, data, error}) => {
+    const rows = allRows.filter(p => p.origin === project.origin && p.project_id === project.id);
+    if (!rows.length) return [];
+    const filtered = matches.filter(p => p.origin === project.origin && p.project_id === project.id);
+    const ref = groupRef(project, "~project"), collapsed = prefs.collapsed.includes(ref);
+    const header: ProfileSection = {id: null, ref, name: project.name, total: rows.length, profiles: filtered, collapsed, projectHeader: true, origin: project.origin};
+    if (collapsed) return [header];
+    const children = data && !error && completeGroupScope(project, data, rows) ? profileSections(project, data, filtered, prefs)
+      : [{id: null, ref: groupRef(project, "~unknown"), name: "", total: rows.length, profiles: filtered, collapsed: false, unavailable: true}];
+    // Project headings count matches but do not duplicate the environment rows.
+    return [header, ...children];
+  });
+}
+
+export type ReorderPosition = "up" | "down" | "top" | "bottom" | { id: string; edge: "before" | "after" };
+export type GroupOrderIntent = { kind: "group"; id: string; position: ReorderPosition }
+  | { kind: "profile"; id: string; group_id: string | null; position: ReorderPosition };
+
+/** Mouse, keyboard, menus and reviewed retry all name a gap in the complete
+ *  persistent sequence. No filtered DOM index or client-assigned rank. */
+export function reorderChange(data: ProfileGroupSnapshot, intent: GroupOrderIntent): ProfileGroupEdit["change"] | null {
+  const items = intent.kind === "group" ? data.groups.map(g => ({id: g.id, rank: g.rank}))
+    : data.members.filter(m => m.group_id === intent.group_id).map(m => ({id: m.profile_id, rank: m.rank}));
+  const ids = items.sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(item => item.id);
+  const at = ids.indexOf(intent.id);
+  if (at < 0) throw new Error("groups.changed");
+  const rest = ids.filter(id => id !== intent.id), position = intent.position;
+  let to: number;
+  if (typeof position === "string") {
+    to = position === "top" ? 0 : position === "bottom" ? rest.length : at + (position === "up" ? -1 : 1);
+    to = Math.max(0, Math.min(rest.length, to));
+  } else {
+    const target = rest.indexOf(position.id);
+    if (target < 0) throw new Error("groups.changed");
+    to = target + (position.edge === "after" ? 1 : 0);
+  }
+  if (to === at) return null;
+  const gap = {previous_id: rest[to - 1] ?? null, next_id: rest[to] ?? null};
+  return intent.kind === "group" ? {action: "reorder_group", id: intent.id, ...gap}
+    : {action: "reorder_profiles", profile_ids: [intent.id], group_id: intent.group_id, ...gap};
 }

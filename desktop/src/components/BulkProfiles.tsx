@@ -8,10 +8,10 @@ import { countryPrefix } from "../flag";
 import { SUGGESTED } from "../status";
 import { Select } from "./Select";
 import { SuggestInput } from "./SuggestInput";
+import { useCreatedProfileGroup, type CreationGroupContext } from "./CreatedProfileGroup";
 
-// `created` is only ever counted. Locally the agent returns ids; on a team
-// server each entry is whatever the create endpoint answered, and pinning that
-// shape here would make this file break whenever the server's does.
+// The transport's string/object ID forms are normalized by the shared
+// post-creation grouping step, without repeating a successful creation.
 type Made = { created: unknown[]; failed?: { n: number; error: string }[] };
 
 /** Making many profiles at once, and copying one.
@@ -31,8 +31,9 @@ export function BulkProfiles({
   projectId,
   origin,
   canChoose,
-  onClose,
+  onClose: closeDialog,
   onDone,
+  creationGrouping,
 }: {
   /** Present when copying an existing profile rather than making new ones. */
   cloneOf: Profile | null;
@@ -46,6 +47,7 @@ export function BulkProfiles({
   canChoose: boolean;
   onClose: () => void;
   onDone: () => void;
+  creationGrouping?: CreationGroupContext | null;
 }) {
   const { t, say } = useI18n();
   const cloning = cloneOf !== null;
@@ -78,6 +80,8 @@ export function BulkProfiles({
   const [proxies, setProxies] = useState<LocalProxy[]>([]);
   const [proxyPools, setProxyPools] = useState<ProxyPool[]>([]);
   const [where, setWhere] = useState<"local" | "team">(origin);
+  const grouping = useCreatedProfileGroup(creationGrouping, cloneOf?.project_id ?? projectId, cloneOf?.origin ?? where);
+  const onClose = () => {if (!busy) void grouping.close(closeDialog);};
   useEffect(() => {
     if (cloning) return;
     void api.templates().then(setTemplates).catch(() => setTemplates([]));
@@ -141,6 +145,7 @@ export function BulkProfiles({
         <div className="modalHead">
           <h2>{cloning ? t("bp.cloneTitle", { name: cloneOf.name }) : t("bp.title")}</h2>
         </div>
+        {grouping.control(onDone, busy)}
 
         <div className="form" style={{ paddingTop: "var(--s-5)", overflowY: "auto" }}>
           {/* "Why are there two different windows for a profile?" (a user,
@@ -410,6 +415,7 @@ export function BulkProfiles({
           {made ? (
             <button
               className="primary"
+              disabled={grouping.busy}
               onClick={() => {
                 onDone();
                 onClose();
@@ -427,11 +433,11 @@ export function BulkProfiles({
                   setBusy(true);
                   setError(null);
                   try {
+                    let result: Made;
                     if (cloning) {
-                      setMade(await api.cloneProfile(cloneOf.id, n, pattern, cloneOf.origin));
+                      result = await api.cloneProfile(cloneOf.id, n, pattern, cloneOf.origin);
                     } else {
-                      setMade(
-                        await api.createProfiles(n, pattern, {
+                      result = await api.createProfiles(n, pattern, {
                           id: "",
                           project_id: projectId,
                           name: "",
@@ -455,9 +461,10 @@ export function BulkProfiles({
                           languages: split(languages).length > 0 ? split(languages) : null,
                           start_urls: split(startUrls),
                           last_opened_at: null,
-                        }, where),
-                      );
+                        }, where);
                     }
+                    setMade(result);
+                    await grouping.finish(result.created);
                   } catch (e) {
                     setError(say(e));
                   } finally {

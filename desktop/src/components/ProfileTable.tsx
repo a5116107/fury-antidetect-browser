@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { flag } from "../flag";
 import { useI18n } from "../i18n";
 import { Icon, IconButton } from "./Icon";
@@ -14,9 +14,12 @@ import { profileKey, type ProfileColumn, type ProfileSortKey } from "../profileW
 import { useWhenStyle, when } from "../when";
 import { SortTh } from "./SortTh";
 import { proxyActionKey, proxyExit, type ProxyAction } from "../proxyAction";
-import type { ProfileSection } from "../profileGroups";
+import type { GroupOrderIntent, ProfileSection, ReorderPosition } from "../profileGroups";
+import { ProfileOrderControl } from "./ProfileOrderControl";
 
 type SortKey = ProfileSortKey;
+type Item = {kind: "profile"; profile: Profile; section?: ProfileSection} | {kind: "group"; section: ProfileSection};
+const itemKey = (item: Item) => item.kind === "group" ? `group:${item.section.ref}` : profileKey(item.profile);
 
 /** Every row's controls follow the permissions the SERVER resolved. Hiding a
  *  button is presentation, not protection — the server refuses regardless — but
@@ -87,7 +90,7 @@ export function ProfileTable({
   onToggle,
   onToggleAll,
   showProject, columns: columnPreference, favorites, onFavorite, sorting, manualRanks,
-  sections, onCollapseSection, onMoveGroup, onMoveProfile, canReorderGroups, canReorderProfiles,
+  sections, onCollapseSection, onReorder, orderRevision, interactionKey = "", canReorderGroups, canReorderProfiles,
 }: {
   profiles: Profile[];
   me: Me | null;
@@ -140,8 +143,9 @@ export function ProfileTable({
   manualRanks?: ReadonlyMap<string, number>;
   sections?: ProfileSection[];
   onCollapseSection?: (ref: string) => void;
-  onMoveGroup?: (id: string, direction: -1 | 1) => void;
-  onMoveProfile?: (profile: Profile, direction: -1 | 1) => void;
+  onReorder?: (intent: GroupOrderIntent, expectedRevision: number) => Promise<"saved" | "noop" | "failed">;
+  orderRevision?: number;
+  interactionKey?: string;
   canReorderGroups?: boolean;
   canReorderProfiles?: boolean;
 }) {
@@ -190,11 +194,23 @@ export function ProfileTable({
     }
   }, p => [p.origin, p.project_id, manualRanks?.get(profileKey(p)), profileKey(p)]);
 
-  type Item = {kind: "profile"; profile: Profile; section?: ProfileSection} | {kind: "group"; section: ProfileSection};
-  const items: Item[] = sections ? sections.flatMap(section => [
+  const latestItems: Item[] = sections ? sections.flatMap(section => [
     {kind: "group", section} as Item,
-    ...(section.collapsed ? [] : ordered(section.profiles, section.sort ? {...sort, ...section.sort} : sort).map(profile => ({kind: "profile", profile, section} as Item))),
+    ...(section.collapsed || section.projectHeader ? [] : ordered(section.profiles, section.sort ? {...sort, ...section.sort} : sort).map(profile => ({kind: "profile", profile, section} as Item))),
   ]) : ordered(given).map(profile => ({kind: "profile", profile}));
+  // Do not freeze a profile beneath its former group when another client
+  // moves it. Only business-order changes within the same identities/scope
+  // wait for focus release; structural/permission changes apply immediately.
+  const structureKey = latestItems.map(item => `${itemKey(item)}:${item.kind === "profile" ? item.section?.ref ?? "" : "header"}`).sort().join("|");
+  const holdKey = `${interactionKey}:${sort.key}:${sort.dir}:${structureKey}`;
+  const [held, setHeld] = useState<{scope: string; keys: string[]} | null>(null);
+  const [drag, setDrag] = useState<{scope: string; item: Item; revision: number} | null>(null);
+  const [drop, setDrop] = useState<{key: string; edge: "before" | "after"} | null>(null);
+  const liveByKey = new Map(latestItems.map(item => [itemKey(item), item]));
+  const heldKeys = held?.scope === holdKey ? held.keys : null;
+  const items = heldKeys ? heldKeys.flatMap(key => liveByKey.has(key) ? [liveByKey.get(key)!] : []) : latestItems;
+  const updatesWaiting = !!heldKeys && heldKeys.join("|") !== latestItems.map(itemKey).join("|");
+  const holdOrder = () => {if (!heldKeys) setHeld({scope: holdKey, keys: latestItems.map(itemKey)});};
   const profiles = items.flatMap(item => item.kind === "profile" ? [item.profile] : []);
   const positions = new Map<string, {index: number; count: number}>();
   const sectionKeys = new Map<string, string[]>();
@@ -217,12 +233,22 @@ export function ProfileTable({
   const [rowHeight, setRowHeight] = useState(58);
   const [range, setRange] = useState({ start: 0, end: WINDOW_FROM });
   const windowed = items.length > WINDOW_FROM;
-  const rowIdentity = items.map(item => item.kind === "profile" ? profileKey(item.profile) : `group:${item.section.ref}`).join("|");
+  const rowIdentity = items.map(itemKey).join("|");
+  const focusOrder = useRef<string | null>(null);
+  const [focusGeneration, setFocusGeneration] = useState(0);
   useLayoutEffect(() => {
     const scroller = tableRef.current?.parentElement;
-    if (scroller) scroller.scrollTop = 0;
-    setRange({ start: 0, end: WINDOW_FROM });
-  }, [rowIdentity, sort.key, sort.dir]);
+    const focusIndex = focusOrder.current ? items.findIndex(item => itemKey(item) === focusOrder.current) : -1;
+    const start = windowed && focusIndex >= 0 ? Math.max(0, focusIndex - BUFFER) : 0;
+    if (scroller) scroller.scrollTop = focusIndex >= 0 && windowed ? start * rowHeight : 0;
+    setRange({ start, end: Math.min(items.length, start + WINDOW_FROM) });
+  }, [rowIdentity, sort.key, sort.dir, focusGeneration]);
+  useLayoutEffect(() => {
+    if (!focusOrder.current) return;
+    const row = [...(tableRef.current?.querySelectorAll<HTMLElement>("[data-order-key]") ?? [])].find(row => row.dataset.orderKey === focusOrder.current);
+    const handle = row?.querySelector<HTMLElement>("[data-order-handle]");
+    if (handle) {handle.focus({preventScroll: true}); handle.scrollIntoView({block: "nearest"}); focusOrder.current = null;}
+  }, [rowIdentity, range.start, range.end, focusGeneration]);
   useEffect(() => {
     if (!windowed) return;
     const scroller = tableRef.current?.parentElement;
@@ -254,6 +280,47 @@ export function ProfileTable({
     if (avg > 20 && Math.abs(avg - rowHeight) > 2) setRowHeight(avg);
   });
 
+  const enabled = (item: Item) => item.kind === "group" ? !!canReorderGroups && item.section.id !== null && !item.section.projectHeader
+    : !!canReorderProfiles && !!item.section && !item.section.unavailable && !item.section.collapsed && (item.section.sort ?? sort).key === "manual" && (item.section.sort ?? sort).dir === "asc";
+  const intentFor = (item: Item, position: ReorderPosition): GroupOrderIntent | null => item.kind === "group"
+    ? item.section.id ? {kind: "group", id: item.section.id, position} : null
+    : item.section ? {kind: "profile", id: item.profile.id, group_id: item.section.id, position} : null;
+  const move = async (item: Item, position: ReorderPosition, revision = orderRevision) => {
+    const intent = intentFor(item, position);
+    if (!enabled(item) || !intent || !onReorder || revision === undefined) return;
+    setHeld(null); setDrag(null); setDrop(null);
+    // Only restore focus after the successful write. A virtual-range update
+    // during the request must not consume this target from the old ordering.
+    if (await onReorder(intent, revision) === "saved") {
+      setHeld(null); focusOrder.current = itemKey(item); setFocusGeneration(value => value + 1);
+    }
+  };
+  const startDrag = (item: Item, event: DragEvent<HTMLElement>) => {
+    if (!enabled(item) || orderRevision === undefined) {event.preventDefault(); return;}
+    holdOrder(); setDrag({scope: holdKey, item, revision: orderRevision});
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", "fury-environment-order");
+  };
+  const endDrag = () => {setDrag(null); setDrop(null); setHeld(null);};
+  const compatibleDrop = (item: Item) => !!drag && drag.scope === holdKey && enabled(drag.item) && enabled(item) && drag.item.kind === item.kind
+    && itemKey(drag.item) !== itemKey(item) && (item.kind === "group" || (drag.item.kind === "profile" && item.section?.ref === drag.item.section?.ref));
+  const rowDrag = (item: Item) => ({
+    onDragOver: (event: DragEvent<HTMLTableRowElement>) => {
+      if (!compatibleDrop(item)) return;
+      event.preventDefault(); event.dataTransfer.dropEffect = "move";
+      const bounds = event.currentTarget.getBoundingClientRect(), edge = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+      setDrop(previous => previous?.key === itemKey(item) && previous.edge === edge ? previous : {key: itemKey(item), edge});
+      const scroller = tableRef.current?.parentElement;
+      if (scroller) {const box = scroller.getBoundingClientRect(); if (event.clientY < box.top + 48) scroller.scrollTop -= 24; else if (event.clientY > box.bottom - 48) scroller.scrollTop += 24;}
+    },
+    onDrop: (event: DragEvent<HTMLTableRowElement>) => {
+      if (!compatibleDrop(item) || !drag || !drop || drop.key !== itemKey(item)) {endDrag(); return;}
+      event.preventDefault(); event.stopPropagation();
+      const targetId = item.kind === "group" ? item.section.id! : item.profile.id;
+      void move(drag.item, {id: targetId, edge: drop.edge}, drag.revision);
+    },
+  });
+
   if (items.length === 0) {
     return <p className="empty pad">{t("row.emptyProject")}</p>;
   }
@@ -262,8 +329,11 @@ export function ProfileTable({
   const columns = 3 + Number(projectShown) + Number(show("proxy")) + Number(show("status")) + Number(show("lastOpened")) + Number(show("notes"));
   const selectedVisible = profiles.filter(p => selected.has(profileKey(p))).length;
 
-  return (
-    <table className="grid" ref={tableRef}>
+  return (<>
+    {updatesWaiting && <p className="hint small profileGroupHint" role="status">{t("pg.orderUpdates")}</p>}
+    <table className="grid" ref={tableRef} onFocusCapture={holdOrder} onBlurCapture={event => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null) && !drag) setHeld(null);
+    }} onKeyDown={event => {if (event.key === "Escape" && drag) {event.preventDefault(); endDrag();}}}>
       <thead>
         <tr>
           <th className="checkCol">
@@ -298,12 +368,14 @@ export function ProfileTable({
         )}
         {visible.map((item) => {
           if (item.kind === "group") {
-            const section = item.section, name = section.id ? section.name : t("pg.ungrouped");
+            const section = item.section, name = section.projectHeader ? section.name : section.unavailable ? t("pg.groupUnknown") : section.id ? section.name : t("pg.ungrouped");
             const groupIndex = sections!.filter(s => s.id !== null).findIndex(s => s.id === section.id);
-            return <tr key={`group:${section.ref}`} data-group={section.ref} className="profileGroupHeader" style={{height: rowHeight}}><td colSpan={columns}>
-              <div className="profileGroupHeading"><button className="ghost small" aria-expanded={!section.collapsed} aria-label={t(section.collapsed ? "pg.expand" : "pg.collapse", {name})} onClick={() => onCollapseSection?.(section.ref)}>{section.collapsed ? "+" : "−"}</button>
+            return <tr key={`group:${section.ref}`} data-group={section.projectHeader ? undefined : section.ref} data-project-section={section.projectHeader ? section.ref : undefined} data-order-key={itemKey(item)} data-drop={drag?.scope === holdKey && drop?.key === itemKey(item) ? drop.edge : undefined} {...rowDrag(item)} className={section.projectHeader ? "profileProjectHeader" : "profileGroupHeader"} style={{height: rowHeight}}><td colSpan={columns}>
+              <div className="profileGroupHeading">{!section.unavailable && <button className="ghost small" aria-expanded={!section.collapsed} aria-label={t(section.collapsed ? "pg.expand" : "pg.collapse", {name})} onClick={() => onCollapseSection?.(section.ref)}>{section.collapsed ? "+" : "−"}</button>}
                 <strong>{name}</strong><span className="muted small">{t("pg.count", {shown: section.profiles.length, total: section.total})}</span><div className="spacer" />
-                {section.id && onMoveGroup && <><button className="ghost small" disabled={!canReorderGroups || groupIndex === 0} aria-label={t("pg.moveUp", {name})} onClick={() => onMoveGroup(section.id!, -1)}>↑</button><button className="ghost small" disabled={!canReorderGroups || groupIndex === sections!.filter(s => s.id !== null).length - 1} aria-label={t("pg.moveDown", {name})} onClick={() => onMoveGroup(section.id!, 1)}>↓</button></>}
+                {section.projectHeader && <span className="muted small">{t(section.origin === "team" ? "pg.teamSource" : "pg.localSource")}</span>}
+                {section.id && !showProject && onReorder && <ProfileOrderControl name={name} enabled={enabled(item)} first={groupIndex === 0} last={groupIndex === sections!.filter(s => s.id !== null).length - 1}
+                  onMove={position => void move(item, position)} onDragStart={event => startDrag(item, event)} onDragEnd={endDrag} />}
               </div>
             </td></tr>;
           }
@@ -343,7 +415,7 @@ export function ProfileTable({
           const verdictText = verdict.notes.map((n) => t(n.key, n.vars)).join(" · ");
 
           return (
-            <tr key={profileKey(p)} data-row data-profile-key={profileKey(p)} className={selected.has(profileKey(p)) ? "picked" : undefined}>
+            <tr key={profileKey(p)} data-row data-profile-key={profileKey(p)} data-order-key={itemKey(item)} data-drop={drag?.scope === holdKey && drop?.key === itemKey(item) ? drop.edge : undefined} {...rowDrag(item)} className={selected.has(profileKey(p)) ? "picked" : undefined}>
               <td className="checkCol">
                 <input
                   type="checkbox"
@@ -546,10 +618,8 @@ export function ProfileTable({
               {show("notes") && <td className="profileNotes" title={p.notes}>{p.notes || "—"}</td>}
               <td className="actions">
                 <div className="rowActions">
-                {item.section && onMoveProfile && <>
-                  <button className="ghost small" disabled={!canReorderProfiles || (item.section.sort?.key ?? sort.key) !== "manual" || positions.get(profileKey(p))?.index === 0} aria-label={t("pg.moveUp", {name: p.name})} onClick={() => onMoveProfile(p, -1)}>↑</button>
-                  <button className="ghost small" disabled={!canReorderProfiles || (item.section.sort?.key ?? sort.key) !== "manual" || positions.get(profileKey(p))?.index === (positions.get(profileKey(p))?.count ?? 0) - 1} aria-label={t("pg.moveDown", {name: p.name})} onClick={() => onMoveProfile(p, 1)}>↓</button>
-                </>}
+                {item.section && !showProject && onReorder && <ProfileOrderControl name={p.name} enabled={enabled(item)} first={positions.get(profileKey(p))?.index === 0} last={positions.get(profileKey(p))?.index === (positions.get(profileKey(p))?.count ?? 0) - 1}
+                  onMove={position => void move(item, position)} onDragStart={event => startDrag(item, event)} onDragEnd={endDrag} />}
                 {!open && !locked && canLaunch && (
                   <button
                     disabled={busy || starting || verdict.level === "block"}
@@ -619,7 +689,7 @@ export function ProfileTable({
           </tr>
         )}
       </tbody>
-    </table>
+    </table></>
   );
 }
 

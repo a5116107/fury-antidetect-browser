@@ -3,6 +3,8 @@
 """Actual packaged profile workspace in disposable native/SQLite data."""
 import argparse
 import contextlib
+import http.server
+import json
 from pathlib import Path
 import runpy
 import shutil
@@ -11,6 +13,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import threading
 import urllib.request
 import uuid
 
@@ -94,6 +97,27 @@ def run(args):
                 print('PROJECT_RESTORE_NATIVE: PASS (real masked export/import prompts, wrong-password retry, native IPC, independent proxy-ID remap/browser data/seed/notes, encrypted secrets and restart; not a portable-cookie/full-machine backup claim)')
                 return
             ids=[]
+            if args.group_creation:
+                project=agent.call('projects.create',dict(name='Creation workspace',notes=''))['id']
+                class Vendor(http.server.BaseHTTPRequestHandler):
+                    calls=[]
+                    def log_message(self,*args):pass
+                    def do_POST(self):
+                        self.rfile.read(int(self.headers.get('Content-Length','0')));Vendor.calls.append(self.path)
+                        self.reply(dict(list=[dict(profile_id='fixture-import',name='Imported vendor fixture',user_proxy_config=dict(proxy_type='no_proxy'))],total_pages=1))
+                    def do_GET(self):Vendor.calls.append(self.path.split('?')[0]);self.reply(dict(cookies=[]))
+                    def reply(self,data):
+                        raw=json.dumps(dict(code=0,msg='Success',data=data)).encode();self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
+                vendor=http.server.ThreadingHTTPServer(('127.0.0.1',0),Vendor);thread=threading.Thread(target=vendor.serve_forever,daemon=True);thread.start()
+                try:
+                    start();ui('groups-creation',f'http://127.0.0.1:{vendor.server_address[1]}')
+                    rows=agent.call('profiles.list');snapshot=agent.call('profileGroups.list',dict(project_id=project))
+                    assert len(rows)==5 and len({p['fp_seed'] for p in rows})==5
+                    assert all(m['group_id']==snapshot['groups'][0]['id'] for m in snapshot['members'])
+                    assert Vendor.calls==['/api/v2/browser-profile/list','/api/v2/browser-profile/cookies'],Vendor.calls
+                    print('GROUP_CREATION_RUNTIME: PASS (normal single/batch/CSV/vendor creation and automatic grouping; deleted target recovery does not repeat creation; five independent seeds; only explicit local supplier calls)',flush=True)
+                finally:vendor.shutdown();vendor.server_close();thread.join(timeout=3)
+                return
             if args.groups:
                 project=agent.call('projects.create',dict(name='Group workspace',notes=''))['id']
                 for index,name in enumerate(['Account 10','Account 2','Same name','Same name']):
@@ -104,8 +128,12 @@ def run(args):
                     snapshot=agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=dict(action='create',name=name))))
                 target=snapshot['groups'][0]['id']
                 snapshot=agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=dict(action='assign',profile_ids=list(reversed(ids)),group_id=target))))
+                other=agent.call('projects.create',dict(name='Other workspace',notes=''))['id']
+                for index,(scope,name) in enumerate([(other,'Overview peer'),(None,'No project peer')]):
+                    agent.call('profiles.upsert',dict(id='',project_id=scope,name=name,notes='Original note',tags=['original'],status='new',persona_id=persona,fp_seed=90+index,
+                        proxy=None,proxy_id=None,timezone='Etc/UTC',languages=['en'],start_urls=[],overrides={},allow_no_proxy=False,last_opened_at=None))
                 original={p['id']:(p['status'],p['tags'],p['notes'],p['fp_seed'],p['persona_id']) for p in agent.call('profiles.list')}
-                start();ui('groups');resize(app.pid,900,560);ui('groups-minimum');close()
+                start();ui('groups');ui('groups-overview');resize(app.pid,900,560);ui('groups-minimum');close()
                 agent.start();start();ui('groups-restart')
                 assert original=={p['id']:(p['status'],p['tags'],p['notes'],p['fp_seed'],p['persona_id']) for p in agent.call('profiles.list')},'Grouping never changes browser identity or annotations'
                 seed_scale(home,10000,ids[0])
@@ -142,4 +170,4 @@ def run(args):
             if app:helper['wait_windows_webview_exit'](home/'webview',app.pid)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');p.add_argument('--groups',action='store_true');run(p.parse_args())
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');p.add_argument('--groups',action='store_true');p.add_argument('--group-creation',action='store_true');run(p.parse_args())
