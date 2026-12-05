@@ -111,11 +111,12 @@ export function App() {
   const [sharing, setSharing] = useState<Profile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Profiles whose launch is in flight. Per profile, not the global `busy`:
+  // Profiles whose start/switch is in flight. Per scope/profile, not global:
   // a team launch can take minutes (it pulls the profile from the server
   // first), and holding every button in the list for that long read as the
   // application having frozen -- "the Open button does not press", 27.09.2026.
-  const [launching, setLaunching] = useState<Set<string>>(new Set());
+  const [switching, setSwitching] = useState<Set<string>>(new Set());
+  const switchFlights = useRef(new Set<string>());
   // The release feed's answer, and the version the operator said "later" to.
   const [update, setUpdate] = useState<Awaited<ReturnType<typeof api.checkUpdate>> | null>(null);
   const [dismissedUpdate, setDismissedUpdate] = useState<string | null>(() => {
@@ -622,14 +623,16 @@ export function App() {
     setShell(await api.shell());
   };
 
-  const onLaunch = async (profile: Profile, force = false) => {
-    if (launching.has(profile.id)) return;
-    setLaunching((prev) => new Set(prev).add(profile.id));
+  const onSwitch = async (profile: Profile, force = false) => {
+    const key = JSON.stringify([workspaceScope, profileKey(profile)]);
+    if (switchFlights.current.has(key) || !workspace.isCurrent()) return;
+    switchFlights.current.add(key);
+    setSwitching((prev) => new Set(prev).add(key));
     setError(null);
     setNoProxyFor(null);
     try {
-      const res = await api.launch(profile.id, force, profile.origin);
-      workspace.update(p => recordProfileUse(p, profile, Date.now()));
+      const res = await api.switchProfile(profile.id, force, profile.origin);
+      if (res.state === "activated") workspace.update(p => recordProfileUse(p, profile, Date.now()));
       if (!workspace.isCurrent()) return;
       // Restrictions are the technical half of "an operator cannot take the
       // data home", and they are applied silently. Saying which ones landed is
@@ -645,20 +648,17 @@ export function App() {
         .filter(([, on]) => on)
         .map(([k]) => t(restrictionKey(k)))
         .filter(Boolean);
-      if (applied.length > 0) {
-        setNotice({
-          text: t("app.launchRestricted", { list: applied.join("; ") }),
-          forProfile: profile.id,
-        });
-      }
+      setNotice({text: [t(`focus.${res.state}`, {name: profile.name}), applied.length ? t("app.launchRestricted", {list: applied.join("; ")}) : ""].filter(Boolean).join(" "), forProfile: profile.id});
       await refreshProfiles();
     } catch (e) {
+      if (!workspace.isCurrent()) return;
       reportError(e);
       if (e instanceof ApiError && e.code === "err.noProxy") setNoProxyFor(profile);
     } finally {
-      setLaunching((prev) => {
+      switchFlights.current.delete(key);
+      setSwitching((prev) => {
         const next = new Set(prev);
-        next.delete(profile.id);
+        next.delete(key);
         return next;
       });
     }
@@ -671,6 +671,7 @@ export function App() {
   const stages = Array.from(new Set(profiles.map((p) => (p.status ?? "").trim().toLowerCase()).filter(Boolean))).sort();
 
   const matches = matchingProfiles(profiles, workspaceFilters, favorites);
+  const switchingProfiles = new Set([...profiles, ...shared].filter(p => switching.has(JSON.stringify([workspaceScope, profileKey(p)]))).map(profileKey));
   const groupData = active ? groupWorkspace.data : null;
   const groupsComplete = !!active && !!groupData && completeGroupScope(active, groupData, profiles);
   const sections = !active ? overviewSections(groupOverview, profiles, matches, workspace.prefs.grouping) : groupData && groupsComplete ? profileSections(active, groupData, matches, workspace.prefs.grouping)
@@ -880,11 +881,16 @@ export function App() {
     { id: "act:trash", label: t("cmd.trash"), run: () => void navigateWorkspace("trash") },
   ];
   const recentRanks = new Map(workspace.prefs.grouping.recentProfiles.map((key, index) => [key, index]));
-  const profileCommands: Command[] = paletteOpen ? [...profiles]
+  const commandGroups = new Map<string, string>();
+  if (paletteOpen) for (const section of sections ?? []) if (!section.projectHeader && section.name) {
+    for (const profile of section.profiles) commandGroups.set(profileKey(profile), section.name);
+  }
+  const profileCommands: Command[] = paletteOpen ? profiles.filter(p => p.permissions.includes("launch"))
     .sort((a, b) => (recentRanks.get(profileKey(a)) ?? Infinity) - (recentRanks.get(profileKey(b)) ?? Infinity))
-    .map(p => ({id: `run:${profileKey(p)}`, label: `${p.running ? t("cmd.closeProfile") : t("cmd.openProfile")} ${p.name}`,
-      hint: p.proxy?.display, recentAt: recentRanks.has(profileKey(p)) ? workspace.prefs.grouping.recentUsedAt[profileKey(p)] ?? null : undefined,
-      run: () => void (p.running ? onStop(p) : onLaunch(p))})) : [];
+    .map(p => ({id: `run:${profileKey(p)}`, label: `${isOpenHere(p, {local, userId: me?.user_id, machine: shell.machine_name}) ? t("focus.switch") : t("focus.startSwitch")} ${p.name}`,
+      hint: [p.project_name, commandGroups.get(profileKey(p)), p.proxy?.country, p.proxy?.display].filter(Boolean).join(" · "),
+      favorite: favorites.has(profileKey(p)), recentAt: recentRanks.has(profileKey(p)) ? workspace.prefs.grouping.recentUsedAt[profileKey(p)] ?? null : undefined,
+      run: () => void onSwitch(p)})) : [];
 
 
   // Lives here rather than in Settings because it needs the active project, the
@@ -1948,8 +1954,9 @@ export function App() {
                 thisMachine={shell.machine_name}
                 local={false}
                 busy={busy}
-                launching={launching}
-                onLaunch={onLaunch}
+                native={shell.native}
+                switching={switchingProfiles}
+                onSwitch={onSwitch}
                 onStop={onStop}
                 onHealth={setHealthFor}
               />
@@ -1989,8 +1996,9 @@ export function App() {
               thisMachine={shell.machine_name}
               local={local}
               busy={busy}
-              launching={launching}
-              onLaunch={onLaunch}
+              native={shell.native}
+              switching={switchingProfiles}
+              onSwitch={onSwitch}
               onStop={onStop}
               onEdit={(p) => { setEditTab(undefined); setEditing(p); }}
               onEditProxy={(p) => { setEditTab("Proxy"); setEditing(p); }}

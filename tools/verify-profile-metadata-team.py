@@ -44,6 +44,7 @@ def native_client(args, home, front, helpers, extra_env=None):
             'WEBVIEW2_USER_DATA_FOLDER':str(home/'webview'),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':f'--remote-debugging-port={port}'}
         log=(home/'desktop.log').open('wb')
         app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+        agent.desktop_pid=app.pid
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}));end=time.monotonic()+25
         while True:
             assert app.poll() is None,'Native team desktop remains running'
@@ -95,7 +96,7 @@ def native_health(args, root, base):
                 extra=[member];clients.append(member_agent)
             mode='--team-handoff' if args.handoff else '--team-tasks' if args.tasks else '--team'
             command=['node',str(Path(__file__).with_name('verify-proxy-team.mjs')),owner,base,*extra] if args.proxy_source else ['node',str(Path(__file__).with_name('verify-health.mjs')),owner,mode,base,*extra]
-            subprocess.run(command,check=True,timeout=300 if args.handoff else 130)
+            subprocess.run(command,check=True,timeout=300 if args.handoff else 130,env={**os.environ,'FURY_NATIVE_OWNER_PID':str(agent.desktop_pid)})
             assert supplier.calls==(['text','text','text'] if args.proxy_source else ['text']),'Only explicitly requested extractions'
             assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'} | ({'check.invalid:80'} if args.handoff else set())
             assert 'check.invalid:80' in exit.targets,'Browser health uses the same pinned exit'
@@ -180,6 +181,9 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
     assert api('POST',access,member['token'],{**payload,'action':'cookies_import'})['profile_id']==profile
     permissions(['view','launch'])
     api('POST',access,member['token'],payload,403)
+    assert api('POST',access,member['token'],{**payload,'action':'focus'})['action']=='focus'
+    permissions(['view'])
+    api('POST',access,member['token'],{**payload,'action':'focus'},403)
     permissions(full_rights)
     replacement=lock(token,True)
     api('POST',access,member['token'],payload,409)
@@ -240,6 +244,13 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             assert any(c['name']=='ew_team' and c['value']=='fixture-team-value' for c in rows)
             permissions(['view','launch'])
             member_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=member['token'])),error=True,code='ck.accessChanged')
+            focus_args=dict(id=profile,server=dict(url=base,token=member['token']))
+            assert member_agent.call('profile.focus',focus_args)['state']=='headless','Focus needs Launch, not Cookie export or full CDP'
+            member_agent.call('profile.focus',dict(id=profile),error=True,code='focus.denied')
+            member_agent.call('profile.focus',{**focus_args,'server':dict(url=base,token=token)},error=True,code='focus.denied')
+            permissions(['view'])
+            member_agent.call('profile.focus',focus_args,error=True,code='focus.denied')
+            permissions(['view','launch'])
             assert profile in member_agent.call('status')['running'],'Revocation stops the data action, not the user browser'
             permissions(full_rights)
             member_agent.call('profile.stop',dict(id=profile));active.clear()
@@ -249,6 +260,7 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             owner_agent.call('profile.stop',dict(id=profile));active.clear()
             launch(member_agent,member['token'])
             replacement=lock(token,True)
+            member_agent.call('profile.focus',dict(id=profile,server=dict(url=base,token=member['token'])),error=True,code='focus.denied')
             member_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=member['token'])),error=True,code='ck.accessChanged')
             # Old lock cannot upload, but normal close still retains local data.
             member_agent.call('profile.stop',dict(id=profile),error=True)

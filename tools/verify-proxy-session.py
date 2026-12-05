@@ -6,7 +6,6 @@ import contextlib
 import ctypes
 from ctypes import wintypes
 import json
-import os
 from pathlib import Path
 import runpy
 import shutil
@@ -96,18 +95,62 @@ def window_size(pid, width, height):
         user32.SetThreadDpiAwarenessContext(previous)
 
 
-def resize_window(user32, pid, width, height):
+def native_window(user32, pid):
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
     handles = []
     callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def found(hwnd, _):
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(hwnd): handles.append(hwnd)
+        if owner.value == pid and user32.IsWindowVisible(hwnd):
+            rect = wintypes.RECT()
+            user32.GetWindowRect(hwnd, ctypes.byref(rect))
+            handles.append(((rect.right-rect.left)*(rect.bottom-rect.top), hwnd))
         return True
     callback = callback_type(found)
     user32.EnumWindows(callback, 0)
     assert handles, 'The fixture app has a visible native window'
-    hwnd = handles[0]
+    return max(handles)[1]
+
+
+def native_click(pid, x, y, width, height):
+    """Verification input, restricted to the supplied task-owned manager PID."""
+    assert width > 0 and height > 0 and 0 <= x < width and 0 <= y < height
+    user = ctypes.WinDLL('user32', use_last_error=True)
+    user.SetThreadDpiAwarenessContext.argtypes = [wintypes.HANDLE]
+    user.SetThreadDpiAwarenessContext.restype = wintypes.HANDLE
+    user.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    previous = user.SetThreadDpiAwarenessContext(wintypes.HANDLE(-4))
+    try:
+        hwnd = native_window(user, pid)
+        user.ShowWindow(hwnd, 9)
+        assert user.SetWindowPos(hwnd, None, 30, 30, 0, 0, 0x11)
+        outer = wintypes.RECT()
+        user.GetWindowRect(hwnd, ctypes.byref(outer))
+        user.SetCursorPos(outer.left+80, outer.top+15)
+        user.mouse_event(2, 0, 0, 0, 0)
+        user.mouse_event(4, 0, 0, 0, 0)
+        time.sleep(.1)
+        origin, rect = wintypes.POINT(), wintypes.RECT()
+        assert user.ClientToScreen(hwnd, ctypes.byref(origin))
+        assert user.GetClientRect(hwnd, ctypes.byref(rect))
+        px, py = origin.x+round(x*rect.right/width), origin.y+round(y*rect.bottom/height)
+        user.SetCursorPos(px, py)
+        user.mouse_event(2, 0, 0, 0, 0)
+        user.mouse_event(4, 0, 0, 0, 0)
+        return dict(pixel=[px, py], client=[rect.right, rect.bottom], css=[x, y, width, height], dpi=user.GetDpiForWindow(hwnd))
+    finally:
+        user.SetThreadDpiAwarenessContext(previous)
+
+
+def resize_window(user32, pid, width, height):
+    hwnd = native_window(user32, pid)
     client, outer = wintypes.RECT(), wintypes.RECT()
     user32.GetClientRect(hwnd, ctypes.byref(client)); user32.GetWindowRect(hwnd, ctypes.byref(outer))
     scale = user32.GetDpiForWindow(hwnd) / 96

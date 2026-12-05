@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
 const [endpoint,mode,archive]=process.argv.slice(2);const browser=await chromium.connectOverCDP(endpoint);const page=browser.contexts()[0].pages()[0];
 const errors=[],failed=[],reloadAborts=[];let reloading=false;
@@ -22,7 +23,61 @@ try {
   const loadedEntry=await page.locator('script[type=module][src]').getAttribute('src');
   assert.ok(loadedEntry.endsWith(`/assets/${expectedEntry}`),'The actual native window loaded the current built entry');
   console.log(`WORKSPACE_LOADED_ENTRY: PASS (${expectedEntry})`);
-  if(mode.startsWith('continuity')) {
+  if(mode.startsWith('switching')) {
+    const invoke=(command,args={})=>page.evaluate(([command,args])=>window.__TAURI_INTERNALS__.invoke(command,args),[command,args]);
+    const prefs=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('fury.workspace.profiles:local')));
+    await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
+    await page.locator('.sidebar').getByRole('button',{name:/^Continuity workspace/}).click();await row('Continuity Alpha').waitFor();
+    if(mode==='switching-minimum') {
+      assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight]),[900,560]);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Minimum supported native viewport has no page overflow');
+      await page.keyboard.press('Control+k');await page.locator('.paletteInput').fill('Continuity');
+      assert.equal(await page.locator('.paletteList').getByRole('button',{name:/^启动并切换 Continuity/}).count(),3);
+      await page.screenshot({path:resolve('dist-win/environment-switch-minimum.png')});await page.keyboard.press('Escape');
+      console.log('PROFILE_SWITCH_MINIMUM: PASS (900x560 normal command palette, keyboard focus, exact controls, no page overflow)');
+    } else if(mode==='switching-restart') {
+      const p=await prefs();assert.equal(p.grouping.recentProfiles.length,2);assert.equal(p.grouping.recentProfiles[0],`local:${(await invoke('profiles')).find(p=>p.name==='Continuity Beta').id}`);
+      console.log('PROFILE_SWITCH_RESTART: PASS (actual native restart preserves successful switch history; all browsers explicitly stopped)');
+    } else {
+      const profiles=await invoke('profiles'),alpha=profiles.find(p=>p.name==='Continuity Alpha'),beta=profiles.find(p=>p.name==='Continuity Beta');
+      const foreground=async id=>{
+        const actual=await (await fetch(archive+'/foreground')).json();
+        const text=execFileSync('powershell',['-NoProfile','-Command',`Get-CimInstance Win32_Process | Where-Object {$_.ProcessId -eq ${actual.pid}} | Select-Object -ExpandProperty CommandLine`],{encoding:'utf8',windowsHide:true});
+        assert.ok(text.includes(id),'Independent OS foreground belongs to the selected profile directory');
+      };
+      const manager=async()=>{await fetch(archive+'/manager');await page.waitForTimeout(120)};
+      const nativeClick=async (control,repeat=false)=>{
+        await control.scrollIntoViewIfNeeded();
+        await control.evaluate((el,repeat)=>{window.__nativeClick=null;el.addEventListener('click',event=>{window.__nativeClick={trusted:event.isTrusted,label:el.textContent};if(repeat)el.click()},{once:true})},repeat);
+        const b=await control.boundingBox();assert.ok(b);
+        const viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
+        const response=await (await fetch(`${archive}/click?x=${b.x+b.width/2}&y=${b.y+b.height/2}&width=${viewport.width}&height=${viewport.height}`)).json();
+        await wait(async()=>await page.evaluate(()=>window.__nativeClick?.trusted),`Actual native input reaches the selected management control: ${JSON.stringify(response)}`);
+      };
+      await manager();await nativeClick(row(alpha.name).getByRole('button',{name:'启动并切换',exact:true}),true);
+      await row(alpha.name).getByRole('button',{name:'切换',exact:true}).waitFor({timeout:30000});await foreground(alpha.id);
+      assert.equal((await invoke('profiles')).filter(p=>p.running).length,1,'Repeated same-frame controls open exactly one run');
+      const runA=await invoke('focus_profile',{profileId:alpha.id,origin:'local',expectedRunId:null});
+      await manager();await nativeClick(row(beta.name).getByRole('button',{name:'启动并切换',exact:true}));
+      await row(beta.name).getByRole('button',{name:'切换',exact:true}).waitFor({timeout:30000});await foreground(beta.id);
+      const runB=await invoke('focus_profile',{profileId:beta.id,origin:'local',expectedRunId:null});
+      await manager();await nativeClick(row(alpha.name).getByRole('button',{name:'切换',exact:true}));
+      await wait(async()=> (await prefs()).grouping.recentProfiles[0]===`local:${alpha.id}`,'Actual native running switch completes without a second run');await foreground(alpha.id);
+      assert.equal((await invoke('focus_profile',{profileId:alpha.id,origin:'local',expectedRunId:runA.run_id})).run_id,runA.run_id);
+      assert.equal((await invoke('profiles')).filter(p=>p.running).length,2,'Switching retains both live environments');
+      await manager();await row('Continuity refused').getByRole('button',{name:'启动并切换',exact:true}).click();
+      await wait(async()=>await row('Continuity refused').getByRole('button',{name:'启动并切换',exact:true}).isEnabled(),'Failed target returns without closing either existing environment');
+      assert.equal((await invoke('profiles')).filter(p=>p.running).length,2);assert.equal((await prefs()).grouping.recentProfiles.length,2);
+      await manager();await page.keyboard.press('Control+k');await page.locator('.paletteInput').fill('Continuity Beta');await fetch(archive+'/enter');
+      await wait(async()=> (await prefs()).grouping.recentProfiles[0]===`local:${beta.id}`,'Palette activation updates personal recent order');await foreground(beta.id);
+      assert.equal((await invoke('focus_profile',{profileId:beta.id,origin:'local',expectedRunId:runB.run_id})).run_id,runB.run_id);
+      await manager();await row(alpha.name).getByRole('button',{name:'停止',exact:true}).click();await row(alpha.name).getByRole('button',{name:'启动并切换',exact:true}).waitFor();
+      assert.equal((await invoke('profiles')).filter(p=>p.running).length,1,'Explicit Stop closes only the selected profile');
+      await row(beta.name).getByRole('button',{name:'停止',exact:true}).click();await row(beta.name).getByRole('button',{name:'启动并切换',exact:true}).waitFor();
+      for(const theme of ['浅色','深色']){await settings(theme);await page.keyboard.press('Control+k');await page.screenshot({path:resolve(`dist-win/environment-switch-${theme==='浅色'?'light':'dark'}.png`)});await page.keyboard.press('Escape')}
+      console.log('PROFILE_SWITCH_NATIVE: PASS (normal start/switch/explicit stop; actual foreground process; two run identities stable; double-click fence; failed target retains original runs; Ctrl+K activates without stop; recent history; themes)');
+    }
+  } else if(mode.startsWith('continuity')) {
     const invoke=(command,args={})=>page.evaluate(([command,args])=>window.__TAURI_INTERNALS__.invoke(command,args),[command,args]);
     const prefs=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('fury.workspace.profiles:local')));
     if(mode==='continuity') {
@@ -38,14 +93,14 @@ try {
       await button('保存视图').click();await page.locator('.askScrim input').fill('Continuity layout view');await page.locator('#ask-confirm').click();
       await nav.getByRole('button',{name:/^全部分组/}).click();
       // A no-proxy refusal exercises the genuine API result, not a mocked invoke.
-      await row('Continuity refused').getByRole('button',{name:'打开',exact:true}).click();
-      await wait(async()=>await row('Continuity refused').getByRole('button',{name:'打开',exact:true}).isEnabled(),'Actual refused launch returns');
+      await row('Continuity refused').getByRole('button',{name:'启动并切换',exact:true}).click();
+      await wait(async()=>await row('Continuity refused').getByRole('button',{name:'启动并切换',exact:true}).isEnabled(),'Actual refused launch returns');
       assert.equal((await prefs()).grouping.recentProfiles.length,0,'Refused launch never records activity');
       const start=async name=>{
-        await row(name).getByRole('button',{name:'打开',exact:true}).click();
-        await row(name).getByRole('button',{name:'关闭',exact:true}).waitFor({timeout:35000});
-        await row(name).getByRole('button',{name:'关闭',exact:true}).click();
-        await row(name).getByRole('button',{name:'打开',exact:true}).waitFor({timeout:20000});
+        await row(name).getByRole('button',{name:'启动并切换',exact:true}).click();
+        await row(name).getByRole('button',{name:'停止',exact:true}).waitFor({timeout:35000});
+        await row(name).getByRole('button',{name:'停止',exact:true}).click();
+        await row(name).getByRole('button',{name:'启动并切换',exact:true}).waitFor({timeout:20000});
       };
       // Unfold the group if the stored display was collapsed.
       if(!await row('Continuity Alpha').count())await section.getByRole('button',{name:'展开Continuity layout',exact:true}).click();
@@ -85,8 +140,8 @@ try {
         console.log('WORKSPACE_GROUP_RECOVERY_NATIVE: PASS (real persisted group corruption; targeted recovery control; favorites/columns/view preserved across reload)');
         await page.evaluate(()=>localStorage.setItem('fury.workspace.profiles:local','{unreadable-original'));
         await reload();await button('重置工作台偏好').waitFor();await page.locator('.sidebar').getByRole('button',{name:/^Continuity workspace/}).click();
-        await row('Continuity Beta').getByRole('button',{name:'打开',exact:true}).click();await row('Continuity Beta').getByRole('button',{name:'关闭',exact:true}).waitFor({timeout:35000});
-        await row('Continuity Beta').getByRole('button',{name:'关闭',exact:true}).click();await row('Continuity Beta').getByRole('button',{name:'打开',exact:true}).waitFor({timeout:20000});
+        await row('Continuity Beta').getByRole('button',{name:'启动并切换',exact:true}).click();await row('Continuity Beta').getByRole('button',{name:'停止',exact:true}).waitFor({timeout:35000});
+        await row('Continuity Beta').getByRole('button',{name:'停止',exact:true}).click();await row('Continuity Beta').getByRole('button',{name:'启动并切换',exact:true}).waitFor({timeout:20000});
         assert.equal(await page.evaluate(()=>localStorage.getItem('fury.workspace.profiles:local')),'{unreadable-original','A genuine successful launch never overwrites unreadable original preferences');
         await button('重置工作台偏好').click();assert.equal((await prefs()).version,1);
         console.log('WORKSPACE_UNREADABLE_ORIGINAL_NATIVE: PASS (real browser launch with damaged store; original bytes protected until explicit preference reset; browser identity unchanged)');

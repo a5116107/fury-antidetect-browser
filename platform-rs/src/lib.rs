@@ -46,6 +46,7 @@ pub mod ipc;
 pub mod perms;
 pub mod process;
 pub mod tree;
+pub mod window;
 #[cfg(windows)]
 pub mod system_proxy;
 #[cfg(windows)]

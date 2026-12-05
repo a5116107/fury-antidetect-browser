@@ -62,6 +62,7 @@ pub struct AppState {
     pub sso: Mutex<Option<crate::oidc::Pending>>,
     /// Serializes a source transfer/save/ack; ordinary reads stay independent.
     pub proxy_source_import: tokio::sync::Mutex<()>,
+    pub switching: std::sync::Arc<Mutex<std::collections::HashSet<String>>>,
 }
 
 pub struct Recovering {
@@ -1948,7 +1949,7 @@ pub async fn launch(
     if local_for(&state, origin.as_deref()) {
         let out: serde_json::Value =
             crate::agent::call("profile.launch", serde_json::json!({ "id": profile_id, "cdp":diagnostics.unwrap_or(false) })).await?;
-        return Ok(serde_json::json!({ "launched": true, "pid": out.get("pid") }));
+        return Ok(serde_json::json!({ "launched": true, "pid": out.get("pid"), "run_id":out.get("run_id") }));
     }
 
     let (grant, out) = take_and_launch(&state, &profile_id, force, diagnostics.unwrap_or(false), None).await?;
@@ -1956,6 +1957,7 @@ pub async fn launch(
     Ok(serde_json::json!({
         "launched": true,
         "pid": out.get("pid"),
+        "run_id": out.get("run_id"),
         "expires_at": grant.expires_at,
         "restrictions": grant.restrictions,
     }))
@@ -2205,6 +2207,68 @@ pub async fn stop(
         .await?;
     state.locks.lock().unwrap().remove(&profile_id);
     Ok(serde_json::json!({ "stopped": true }))
+}
+
+/// Activate only a process-owned window. No CDP port or arbitrary HWND/PID is
+/// accepted from the webview; the agent owns profile -> run -> OS identities.
+#[tauri::command]
+pub async fn focus_profile(app: tauri::AppHandle, state: State<'_, AppState>, profile_id: String, origin: Option<String>, expected_run_id: Option<String>) -> R<serde_json::Value> {
+    let actor = cookie_actor(&state, origin.as_deref())?;
+    let mut result: serde_json::Value = crate::agent::call("profile.focus", serde_json::json!({"id":profile_id,"expected_run_id":expected_run_id,"server":actor,"native":true})).await?;
+    if cookie_actor(&state, origin.as_deref())? != actor {return Err(ApiErr::coded("focus.changed", "The selected workspace changed"));}
+    let target = result.as_object_mut().and_then(|out| out.remove("native_target")).filter(|v| !v.is_null());
+    if let Some(target) = target {
+        let target = fury_platform::window::NativeTarget {window:target["window"].as_u64().ok_or_else(|| ApiErr::coded("focus.changed", "Window identity changed"))?,
+            pid:target["pid"].as_u64().and_then(|v|u32::try_from(v).ok()).ok_or_else(||ApiErr::coded("focus.changed", "Window identity changed"))?,
+            created:target["created"].as_u64().ok_or_else(||ApiErr::coded("focus.changed", "Window identity changed"))?};
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let current_app = app.clone();
+        app.run_on_main_thread(move || {
+            use tauri::Manager;
+            let current = current_app.state::<AppState>();
+            let out = if cookie_actor(&current, origin.as_deref()).ok() == Some(actor) {Some(fury_platform::window::activate_target(target))} else {None};
+            let _ = tx.send(out);
+        })
+            .map_err(|_| ApiErr::coded("focus.unavailable", "The native window is closing"))?;
+        use fury_platform::window::Activation;
+        let state = match rx.await.map_err(|_| ApiErr::coded("focus.unavailable", "The native window is closing"))?.ok_or_else(||ApiErr::coded("focus.changed", "The selected workspace changed"))? {
+            Activation::Activated=>"activated", Activation::AwaitingActivation=>"awaiting_activation",Activation::NoWindow=>"no_window",Activation::Unsupported=>"unsupported",
+        };
+        result["state"] = serde_json::json!(state);
+    }
+    Ok(result)
+}
+
+/// One primary action; existing launch/lease logic remains authoritative.
+#[tauri::command]
+pub async fn switch_profile(app: tauri::AppHandle, state: State<'_, AppState>, profile_id: String, origin: Option<String>, force: bool) -> R<serde_json::Value> {
+    let actor = cookie_actor(&state, origin.as_deref())?;
+    let key = serde_json::to_string(&(actor.as_ref().and_then(|a| a["url"].as_str()), &profile_id)).unwrap();
+    if !state.switching.lock().unwrap().insert(key.clone()) { return Err(ApiErr::coded("focus.inProgress", "An environment switch is already in progress")); }
+    struct Flight(std::sync::Arc<Mutex<std::collections::HashSet<String>>>, String);
+    impl Drop for Flight { fn drop(&mut self) { self.0.lock().unwrap().remove(&self.1); } }
+    let _flight = Flight(state.switching.clone(), key);
+    match focus_profile(app.clone(), state.clone(), profile_id.clone(), origin.clone(), None).await {
+        Ok(mut out) => {out["launched"] = serde_json::json!(false); return Ok(out);}
+        Err(error) if error.code.as_deref() == Some("focus.notRunning") => {}
+        Err(error) => return Err(error),
+    }
+    if cookie_actor(&state, origin.as_deref())? != actor { return Err(ApiErr::coded("focus.changed", "The selected workspace changed")); }
+    let launched = launch(state.clone(), profile_id.clone(), force, origin.clone(), Some(false)).await?;
+    if cookie_actor(&state, origin.as_deref())? != actor { return Err(ApiErr::coded("focus.changed", "The selected workspace changed")); }
+    let run_id = Some(launched["run_id"].as_str().ok_or_else(|| ApiErr::coded("focus.changed", "The agent did not confirm a run identity"))?.to_owned());
+    let mut result = focus_profile(app.clone(), state.clone(), profile_id.clone(), origin.clone(), run_id.clone()).await?;
+    // No-debug-port launch returns before its first OS window is ready. Wait
+    // only for this exact run; never replay launch or steal a newer run.
+    for _ in 0..30 {
+        if result["state"] != "no_window" { break; }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        if cookie_actor(&state, origin.as_deref())? != actor { return Err(ApiErr::coded("focus.changed", "The selected workspace changed")); }
+        result = focus_profile(app.clone(), state.clone(), profile_id.clone(), origin.clone(), run_id.clone()).await?;
+    }
+    result["launched"] = serde_json::json!(true);
+    result["restrictions"] = launched["restrictions"].clone();
+    Ok(result)
 }
 
 // ---------------------------------------------------------------------------

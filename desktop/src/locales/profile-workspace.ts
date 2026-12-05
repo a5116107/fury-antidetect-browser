@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const profileWorkspaceEnglish = {
+  "focus.switch": "Switch", "focus.startSwitch": "Start and switch", "focus.stop": "Stop", "focus.working": "Switching…",
+  "focus.activated": "Switched to {name}.", "focus.awaiting_activation": "{name} is running. The desktop kept focus on the current window; select its taskbar window to continue.",
+  "focus.no_window": "{name} is running, but no visible browser window is ready. Retry Switch after its window opens.",
+  "focus.headless": "{name} is running without a visible window. Stop it explicitly before reopening in graphical mode.",
+  "focus.unsupported": "{name} is running. This desktop session does not expose native activation; select its window manually.",
+  "focus.notRunning": "This environment is no longer running on this machine. Refresh and start it again.", "focus.changed": "The environment run or workspace changed. Refresh before switching again.",
+  "focus.denied": "Your current workspace, launch permission or environment lease no longer permits this switch. The browser was kept running.",
+  "focus.unavailable": "Current launch permission was not confirmed. Check the team connection and retry; the browser was kept running.",
+  "focus.inProgress": "This environment is already starting or switching. Wait for the current result.", "focus.lease_acquired": "The environment is reserved for this session. Use the desktop manager to open its browser window.",
   "pw.undoFailed": "Undo failed", "pw.undoChanged": "This profile was edited after the batch. The later values were kept; review and edit it separately.",
   "pw.workspace": "Profile workspace", "pw.favorites": "Favorites", "pw.favorite": "Favorite: {name}", "pw.unfavorite": "Remove favorite: {name}",
   "pw.recent": "Recently used", "pw.viewChanged": "This saved view changed. Select it again before renaming.",
@@ -20,6 +29,15 @@ export const profileWorkspaceEnglish = {
   "pw.undoHint": "Undo applies only to this batch's successful items and checks for later edits. Conflicts are kept for review; no blind overwrite.", "pw.refreshError": "Latest profiles were not loaded. Retry refresh before editing again.",
 } as const;
 export const profileWorkspaceChinese: Record<keyof typeof profileWorkspaceEnglish, string> = {
+  "focus.switch": "切换", "focus.startSwitch": "启动并切换", "focus.stop": "停止", "focus.working": "正在切换…",
+  "focus.activated": "已切换到{name}。", "focus.awaiting_activation": "{name}已运行，桌面仍保留当前窗口焦点；请从任务栏选择该环境窗口。",
+  "focus.no_window": "{name}已运行，浏览器窗口尚未就绪；窗口出现后可再次点击“切换”。",
+  "focus.headless": "{name}正在无界面模式运行；需要窗口时，请明确停止后再以图形模式打开。",
+  "focus.unsupported": "{name}已运行，当前桌面会话未开放原生窗口激活；请手动选择该环境窗口。",
+  "focus.notRunning": "该环境已不在本机运行，请刷新后重新启动。", "focus.changed": "环境运行或工作台已变化，请刷新后再切换。",
+  "focus.denied": "当前工作台、启动权限或环境租约已变化，本次切换未执行，浏览器继续运行。",
+  "focus.unavailable": "本次启动权限核对未完成，请检查团队连接后重试，浏览器继续运行。",
+  "focus.inProgress": "该环境正在启动或切换，请等待当前操作结果。", "focus.lease_acquired": "已为当前会话预留该环境，请使用桌面管理器打开浏览器窗口。",
   "pw.undoFailed": "撤销失败", "pw.undoChanged": "此环境在批量修改后有新的编辑，已保留后续值；请单独核对后编辑。",
   "pw.workspace": "环境工作台", "pw.favorites": "仅收藏", "pw.favorite": "收藏：{name}", "pw.unfavorite": "取消收藏：{name}",
   "pw.recent": "最近使用", "pw.viewChanged": "保存的视图已发生变化，请重新选择后再命名。",

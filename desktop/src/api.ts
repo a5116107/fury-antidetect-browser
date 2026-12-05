@@ -808,6 +808,11 @@ export interface LaunchResult {
   restrictions?: Record<string, boolean>;
   renewed?: boolean;
 }
+export type FocusResult = {
+  running: true; run_id: string;
+  state: "activated" | "awaiting_activation" | "no_window" | "headless" | "unsupported";
+  launched: boolean; restrictions?: Record<string, boolean>;
+} | {running: false; state: "lease_acquired"; launched: false; restrictions?: Record<string, boolean>};
 
 const TOKEN_KEY = "fury.token";
 
@@ -1404,6 +1409,10 @@ export const api = {
             force,
           }),
         }).then((r) => ({ ...r, launched: false })),
+
+  switchProfile: (profileId: string, force = false, origin?: Origin): Promise<FocusResult> =>
+    isDesktop ? cmd<FocusResult>("switch_profile", {profileId, force, origin: origin ?? null})
+      : api.launch(profileId, force, origin).then(result=>({running:false, state:"lease_acquired", launched:false, restrictions:result.restrictions})),
 
   stop: (profileId: string, origin?: Origin): Promise<unknown> =>
     isDesktop

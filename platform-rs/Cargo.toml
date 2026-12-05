@@ -25,6 +25,11 @@ sha2 = { workspace = true }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already locked by the desktop. Dynamic libX11 load, no new display server or
+# global window manager; a missing X11 display is a truthful pending result.
+x11-dl = "2.21.0"
+
 [target.'cfg(windows)'.dependencies]
 # Every feature this crate needs is named here even when tokio happens to
 # enable the same one. Cargo unions features across the graph, so relying on a

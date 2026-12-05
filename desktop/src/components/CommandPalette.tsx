@@ -9,6 +9,7 @@ export interface Command {
   label: string;
   hint?: string;
   recentAt?: number | null;
+  favorite?: boolean;
   run: () => void;
 }
 
@@ -111,7 +112,7 @@ export function CommandPalette({
                 onClose();
               }}
             >
-              <span className="ellipsis">{c.label}</span>
+              <span className="ellipsis">{c.favorite ? "♥ " : ""}{c.label}</span>
               {c.recentAt !== undefined && <span className="badge" title={c.recentAt ? new Date(c.recentAt).toLocaleString() : undefined}>{t("pw.recent")}</span>}
               {c.hint && <span className="muted small ellipsis">{c.hint}</span>}
             </button>

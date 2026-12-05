@@ -141,6 +141,7 @@ fn main() {
                 recovery: Default::default(),
                 sso: Default::default(),
                 proxy_source_import: Default::default(),
+                switching: Default::default(),
             });
             Ok(())
         })
@@ -236,6 +237,8 @@ fn main() {
             commands::remove_member,
             commands::launch,
             commands::stop,
+            commands::focus_profile,
+            commands::switch_profile,
             commands::personas,
             commands::preview,
             commands::proxies,

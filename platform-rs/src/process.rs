@@ -65,7 +65,7 @@ pub fn ask_to_close(child: &std::process::Child) -> bool {
 }
 
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     // windows-sys 0.61 dropped the BOOL/TRUE aliases; the callback signature
     // is now plainly i32. Named here rather than discovered on a rented
     // machine.
@@ -110,82 +110,77 @@ mod win {
         search.posted
     }
 
-    /// Firefox's waiting launcher owns no window. Only its direct child with
-    /// the same executable identity and a newer creation time may receive the
-    /// request; an arbitrary same-name process is never part of this close.
-    pub fn post_close_launcher_child(child: &std::process::Child) -> bool {
+    /// Held OS process identities shared by graceful close and activation.
+    pub(crate) struct BrowserProcess {
+        pub pid: u32,
+        handle: windows_sys::Win32::Foundation::HANDLE,
+    }
+    impl BrowserProcess {
+        pub fn created(&self) -> Option<u64> { created(self.handle) }
+        pub fn alive(&self) -> bool {
+            unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(self.handle, 0) == 258 }
+        }
+    }
+    pub(crate) fn created(handle: windows_sys::Win32::Foundation::HANDLE) -> Option<u64> {
+        let mut started: windows_sys::Win32::Foundation::FILETIME = unsafe {std::mem::zeroed()};
+        let mut exited=started;let mut kernel=started;let mut user=started;
+        if unsafe {windows_sys::Win32::System::Threading::GetProcessTimes(handle,&mut started,&mut exited,&mut kernel,&mut user)} == 0 {return None;}
+        Some(((started.dwHighDateTime as u64)<<32)|started.dwLowDateTime as u64)
+    }
+    impl Drop for BrowserProcess {
+        fn drop(&mut self) { unsafe { windows_sys::Win32::Foundation::CloseHandle(self.handle); } }
+    }
+
+    /// Firefox's waiting launcher owns no window. Accept only a live direct
+    /// child with the same executable and a newer creation time. Holding the
+    /// handles while windows are inspected prevents identity being recycled.
+    pub(crate) fn browser_processes(child: &std::process::Child) -> Vec<BrowserProcess> {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::{
-            Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE},
+            Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
             System::{
-                Diagnostics::ToolHelp::{
-                    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-                    TH32CS_SNAPPROCESS,
-                },
-                Threading::{
-                    GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
-                    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-                },
+                Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS},
+                Threading::{OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE},
             },
         };
         fn identity(handle: windows_sys::Win32::Foundation::HANDLE) -> Option<(Vec<u16>, u64)> {
-            let mut path = vec![0u16; 32768];
-            let mut size = path.len() as u32;
-            let mut created: FILETIME = unsafe { std::mem::zeroed() };
-            let mut exited = created;
-            let mut kernel = created;
-            let mut user = created;
-            if unsafe { QueryFullProcessImageNameW(handle, 0, path.as_mut_ptr(), &mut size) } == 0
-                || unsafe {
-                    GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user)
-                } == 0
-            {
-                return None;
-            }
+            let mut path = vec![0u16; 32768]; let mut size = path.len() as u32;
+            if unsafe { QueryFullProcessImageNameW(handle, 0, path.as_mut_ptr(), &mut size) } == 0 { return None; }
             path.truncate(size as usize);
-            Some((
-                path,
-                ((created.dwHighDateTime as u64) << 32) | created.dwLowDateTime as u64,
-            ))
+            Some((path, created(handle)?))
         }
         let parent = child.as_raw_handle().cast();
-        if unsafe { WaitForSingleObject(parent, 0) } != 258 {
-            return false;
-        }
-        let Some((path, started)) = identity(parent) else {
-            return false;
+        if unsafe { WaitForSingleObject(parent, 0) } != 258 { return Vec::new(); }
+        let Some((path, started)) = identity(parent) else { return Vec::new(); };
+        let mut out = Vec::new();
+        let mut add = |pid, direct: bool| {
+            let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, pid) };
+            if handle.is_null() { return; }
+            let process = BrowserProcess { pid, handle };
+            if process.alive() && identity(handle).is_some_and(|(exe, time)| exe == path && if direct { time >= started } else { time == started }) { out.push(process); }
         };
+        add(child.id(), false);
         let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-        if snapshot == INVALID_HANDLE_VALUE {
-            return false;
-        }
+        if snapshot == INVALID_HANDLE_VALUE { return out; }
         let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
         entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
         let mut more = unsafe { Process32FirstW(snapshot, &mut entry) } != 0;
-        let mut posted = false;
         while more {
-            if entry.th32ParentProcessID == child.id() {
-                let handle = unsafe {
-                    OpenProcess(
-                        PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-                        0,
-                        entry.th32ProcessID,
-                    )
-                };
-                if !handle.is_null() {
-                    if identity(handle).is_some_and(|(exe, time)| exe == path && time >= started)
-                        && unsafe { WaitForSingleObject(handle, 0) } == 258
-                    {
-                        posted = post_close(entry.th32ProcessID) || posted;
-                    }
-                    unsafe { CloseHandle(handle) };
-                }
-            }
+            if entry.th32ParentProcessID == child.id() { add(entry.th32ProcessID, true); }
             more = unsafe { Process32NextW(snapshot, &mut entry) } != 0;
         }
-        unsafe { CloseHandle(snapshot) };
+        unsafe { CloseHandle(snapshot); }
+        out
+    }
+
+    pub fn post_close_launcher_child(child: &std::process::Child) -> bool {
+        let mut posted = false;
+        for process in browser_processes(child).iter().filter(|p| p.pid != child.id()) {
+            if process.alive() { posted = post_close(process.pid) || posted; }
+        }
         posted
     }
+
 }
 
 /// The executable of every process this user can see, or None when the list

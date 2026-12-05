@@ -3114,7 +3114,7 @@ async fn profile_data_access(
         if !perms.has(Perm::ReadSiteActivity) && !perms.has(Perm::ExportCookies) {
             return Err(ApiError::Denied(Perm::ReadSiteActivity));
         }
-    } else if !perms.has(Perm::ExportCookies) { return Err(ApiError::Denied(Perm::ExportCookies)); }
+    } else if request.action != ProfileDataAction::Focus && !perms.has(Perm::ExportCookies) { return Err(ApiError::Denied(Perm::ExportCookies)); }
     if request.action == ProfileDataAction::CookiesImport && !perms.has(Perm::ManageSiteData) {
         return Err(ApiError::Denied(Perm::ManageSiteData));
     }

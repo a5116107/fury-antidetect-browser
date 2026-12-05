@@ -157,6 +157,8 @@ fn refusal(id: &str, e: &anyhow::Error) -> serde_json::Value {
 
 /// A profile that is open right now.
 struct Running {
+    run_id: String,
+    headless: bool,
     /// Shared OS lease prevents replacing this version while a browser uses it.
     _core_lease: Option<std::fs::File>,
     child: std::process::Child,
@@ -3413,6 +3415,7 @@ impl Agent {
                 Ok(result)
             }
             "profile.stop" => self.stop(&str_param(&params, "id")?).await,
+            "profile.focus" => self.focus(params).await,
 
             // The page of an open profile, for an assistant over MCP. See
             // browse.rs. Only a profile this agent opened with the debugging
@@ -3601,6 +3604,46 @@ impl Agent {
             timezone: exit.timezone,
             location: exit.location,
         })
+    }
+
+    async fn focus(&self, params: serde_json::Value) -> anyhow::Result<serde_json::Value> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request { id: String, expected_run_id: Option<String>, server: Option<crate::sync::Server>, #[serde(default)] native: bool }
+        let request: Request = serde_json::from_value(params)?;
+        let _operation = self.profile_operation(&request.id).await?;
+        let (run_id, server, token) = {
+            let mut running = self.running.lock().await;
+            let entry = running.get_mut(&request.id).ok_or_else(|| Coded {code: "focus.notRunning", message: "The environment is not running on this machine".into()})?;
+            anyhow::ensure!(entry.child.try_wait()?.is_none(), Coded {code: "focus.notRunning", message: "The browser has closed".into()});
+            anyhow::ensure!(request.expected_run_id.as_ref().is_none_or(|id| id == &entry.run_id), Coded {code: "focus.changed", message: "This environment run has changed".into()});
+            let server = match (&request.server, &entry.server) {
+                (None, None) => None,
+                (Some(actor), Some((held, _))) if actor.url == held.url => Some(actor.clone()),
+                _ => return Err(Coded {code: "focus.denied", message: "The selected workspace does not own this environment".into()}.into()),
+            };
+            (entry.run_id.clone(), server, entry.lock_token.clone())
+        };
+        if let Some(server) = server {
+            server.require_data_access(&request.id, token.as_deref().unwrap_or(""), fury_shared::api::ProfileDataAction::Focus).await
+                .map_err(|error| Coded {code: if matches!(error, crate::sync::DataAccessError::Changed) {"focus.denied"} else {"focus.unavailable"}, message: "Current environment launch authority was not confirmed".into()})?;
+        }
+        let mut running = self.running.lock().await;
+        let entry = running.get_mut(&request.id).filter(|entry| entry.run_id == run_id).ok_or_else(|| Coded {code: "focus.changed", message: "This environment run has changed".into()})?;
+        anyhow::ensure!(entry.child.try_wait()?.is_none(), Coded {code: "focus.notRunning", message: "The browser has closed".into()});
+        if request.native && cfg!(windows) && !entry.headless {
+            let target = fury_platform::window::native_target(&entry.child);
+            return Ok(serde_json::json!({"run_id":run_id,"state":if target.is_some() {"awaiting_activation"} else {"no_window"},"running":true,
+                "native_target":target.map(|target| serde_json::json!({"window":target.window,"pid":target.pid,"created":target.created}))}));
+        }
+        let state = if entry.headless { "headless" } else {
+            use fury_platform::window::Activation;
+            match fury_platform::window::activate(&entry.child) {
+                Activation::Activated => "activated", Activation::AwaitingActivation => "awaiting_activation",
+                Activation::NoWindow => "no_window", Activation::Unsupported => "unsupported",
+            }
+        };
+        Ok(serde_json::json!({"run_id":run_id,"state":state,"running":true}))
     }
 
     async fn launch(
@@ -4282,9 +4325,11 @@ impl Agent {
             &crate::geoip::checker(proxy.and_then(|p| p.checker_url.as_deref())).endpoint, &health_config,
         ).ok();
 
+        let run_id = uuid::Uuid::now_v7().to_string();
         self.running.lock().await.insert(
             profile.id.clone(),
             Running {
+                run_id: run_id.clone(), headless,
                 child,
                 _core_lease: Some(selection.lease),
                 proxy_lease_id: proxy_lease_id.clone(),
@@ -4325,7 +4370,7 @@ impl Agent {
         // running entry, so "what does a site see in this profile" can be
         // opened later without a second launch. See docs/16, 5.16.
         let _=std::fs::write(dir.join(".fury-engine"),if is_gecko{"gecko"}else{"chromium"});
-        let mut out = serde_json::json!({ "pid": pid, "relay_port": relay_port, "probe_url": probe_url,
+        let mut out = serde_json::json!({ "pid": pid, "run_id": run_id, "relay_port": relay_port, "probe_url": probe_url,
             "engine":if is_gecko{"gecko"}else{"chromium"},"automation_protocol":if is_gecko{"webdriver-bidi"}else{"cdp"} });
         if let Some((port, ws)) = cdp_endpoint {
             out["debug_port"] = serde_json::json!(port);
@@ -4907,6 +4952,7 @@ mod tests {
         let mut child = command.spawn().unwrap();
         child.wait().unwrap();
         agent.running.lock().await.insert(profile_id.into(), super::Running {
+            run_id: "test-run".into(), headless: false,
             child, proxy_lease_id: Some(lease.id.clone()), server: None, profile_key: None,
             key_generation: None, lock_token: None, heartbeat: None, relay_port: 0,
             _core_lease: None, ws_endpoint: None, health: None, task_run: None, background: false, relay: tokio::spawn(async {}),
@@ -5168,6 +5214,7 @@ mod exit_check_tests {
         agent.running.lock().await.insert(
             "p1".into(),
             super::Running {
+                run_id: "test-run".into(), headless: false,
                 child,
                 _core_lease: None,
                 proxy_lease_id: None,

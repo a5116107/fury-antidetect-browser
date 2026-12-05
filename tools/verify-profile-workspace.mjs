@@ -3,8 +3,32 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 const require=createRequire(new URL('../desktop/package.json',import.meta.url));
 const ts=require('typescript');
+{
+ const source=readFileSync(new URL('../desktop/src/api.ts',import.meta.url),'utf8');
+ const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+ for(const native of [false,true]){
+  const calls=[],storage=new Map([['fury.token','fixture-session']]),module={};
+  let allowed=true;
+  runInNewContext(code,{exports:module,window:native?{__TAURI_INTERNALS__:{}}:{},navigator:{platform:'Fixture'},crypto:{randomUUID:()=> 'fixture-machine'},
+   localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
+   require:()=>({invoke:async(command,args)=>{calls.push({command,args});return {running:true,run_id:'fixture-run',state:'activated',launched:false}}}),
+   fetch:async(path,args)=>{calls.push({path,args});return {ok:allowed,status:allowed?200:403,json:async()=>allowed?{restrictions:{deny_cdp:true}}:{error:'denied',missing_permission:'launch'}}},
+  });
+  const result=await module.api.switchProfile('fixture-profile',false,'team');
+  assert.equal(result.state,native?'activated':'lease_acquired');assert.equal(result.running,native);
+  assert.equal(calls.length,1,'Switch uses exactly one authoritative adapter');
+  if(native){assert.equal(calls[0].command,'switch_profile');assert.equal(calls[0].args.profileId,'fixture-profile')}
+  else{
+   assert.equal(calls[0].path,'/v1/profiles/fixture-profile/lock');assert.equal(calls[0].args.headers.Authorization,'Bearer fixture-session');
+   assert.equal(JSON.parse(calls[0].args.body).force,false);assert.equal(result.restrictions.deny_cdp,true);
+   allowed=false;await assert.rejects(module.api.switchProfile('fixture-profile'),error=>error.status===403);
+  }
+ }
+ console.log('PROFILE_SWITCH_TRANSPORTS: PASS (native controlled switch; development browser retains authenticated lease-only semantics and real denial; no false OS activation)');
+}
 const sortSource=readFileSync(new URL('../desktop/src/sort.ts',import.meta.url),'utf8');
 const sortJs=ts.transpileModule(sortSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText
   .replace('from "react"',`from ${JSON.stringify(pathToFileURL(require.resolve('react')).href)}`);

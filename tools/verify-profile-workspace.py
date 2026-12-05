@@ -3,6 +3,7 @@
 """Actual packaged profile workspace in disposable native/SQLite data."""
 import argparse
 import contextlib
+import ctypes
 import http.server
 import json
 from pathlib import Path
@@ -15,6 +16,7 @@ import sys
 import time
 import threading
 import urllib.request
+import urllib.parse
 import uuid
 
 sys.stdout.reconfigure(encoding='utf-8',errors='replace')
@@ -34,6 +36,7 @@ def seed_scale(home, count, template_id):
         db.executemany(sql,rows);db.commit()
 
 def run(args):
+    if args.core:assert args.core.is_file(),f'Actual browser executable required: {args.core}'
     helper=runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
     resize=runpy.run_path(str(Path(__file__).with_name('verify-proxy-session.py')))['window_size']
     with helper['fixture_home']('fury-profile-workspace-') as temp:
@@ -54,6 +57,12 @@ def run(args):
             resize(app.pid,1280,800)
         def close():
             nonlocal app,log
+            # A failed UI assertion can leave its own browser open. Closing
+            # the shell first requests an idle exit, not browser shutdown.
+            if agent.process and agent.process.poll() is None:
+                with contextlib.suppress(Exception):
+                    for profile in agent.call('status')['running']:
+                        agent.call('profile.stop',dict(id=profile))
             if app and app.poll() is None:
                 subprocess.run([shutil.which('pwsh') or 'powershell','-NoProfile','-Command',f'(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=5)
                 try:app.wait(timeout=10)
@@ -65,7 +74,7 @@ def run(args):
             assert result.returncode==0,f'Native workspace {mode} acceptance'
         try:
             agent.start();persona=next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
-            if args.continuity:
+            if args.continuity or args.switching:
                 project=agent.call('projects.create',dict(name='Continuity workspace',notes=''))['id']
                 for index,name in enumerate(['Continuity Alpha','Continuity Beta','Continuity refused']):
                     agent.call('profiles.upsert',dict(id='',project_id=project,name=name,notes='Retained continuity note',tags=['continuity'],status='new',persona_id=persona,fp_seed=71+index,
@@ -77,14 +86,68 @@ def run(args):
                 original={p['id']:(p['notes'],p['fp_seed'],p['persona_id']) for p in agent.call('profiles.list')}
                 class Check(http.server.BaseHTTPRequestHandler):
                     def do_GET(self):
-                        body=json.dumps(dict(ip='203.0.113.10',country='US',timezone='America/New_York',city='Fixture')).encode()
+                        if self.path=='/foreground':
+                            user=ctypes.WinDLL('user32',use_last_error=True);user.GetForegroundWindow.restype=ctypes.c_void_p
+                            user.GetWindowThreadProcessId.argtypes=[ctypes.c_void_p,ctypes.POINTER(ctypes.c_ulong)]
+                            window=user.GetForegroundWindow();pid=ctypes.c_ulong();user.GetWindowThreadProcessId(window,ctypes.byref(pid))
+                            body=json.dumps(dict(pid=pid.value,window=window)).encode()
+                        elif self.path.startswith('/click?') or self.path=='/enter':
+                            user=ctypes.WinDLL('user32',use_last_error=True)
+                            if self.path=='/enter':user.keybd_event(13,0,0,0);user.keybd_event(13,0,2,0)
+                            else:
+                                point=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                                click=runpy.run_path(str(Path(__file__).with_name('verify-proxy-session.py')))['native_click']
+                                body=json.dumps(click(app.pid,*(float(point[key][0]) for key in ['x','y','width','height']))).encode()
+                            if self.path=='/enter':body=b'{}'
+                        elif self.path=='/manager':
+                            user=ctypes.WinDLL('user32',use_last_error=True)
+                            # Only the task-owned native manager title/toolbar.
+                            # Verification input is distinct from production activation.
+                            class Rect(ctypes.Structure):_fields_=[('left',ctypes.c_long),('top',ctypes.c_long),('right',ctypes.c_long),('bottom',ctypes.c_long)]
+                            handles=[];callback=ctypes.WINFUNCTYPE(ctypes.c_int,ctypes.c_void_p,ctypes.c_ssize_t)
+                            user.GetWindowThreadProcessId.argtypes=[ctypes.c_void_p,ctypes.POINTER(ctypes.c_ulong)]
+                            user.GetWindowRect.argtypes=[ctypes.c_void_p,ctypes.POINTER(Rect)];user.IsWindowVisible.argtypes=[ctypes.c_void_p]
+                            user.SetThreadDpiAwarenessContext.argtypes=[ctypes.c_void_p];user.SetThreadDpiAwarenessContext.restype=ctypes.c_void_p
+                            user.GetForegroundWindow.restype=ctypes.c_void_p
+                            user.SetWindowPos.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_uint]
+                            user.SetForegroundWindow.argtypes=[ctypes.c_void_p];user.ShowWindow.argtypes=[ctypes.c_void_p,ctypes.c_int]
+                            def visit(hwnd,_):
+                                pid=ctypes.c_ulong();user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+                                rect=Rect();user.GetWindowRect(hwnd,ctypes.byref(rect))
+                                if app and pid.value==app.pid and user.IsWindowVisible(hwnd) and rect.right-rect.left>200 and rect.bottom-rect.top>150:handles.append(hwnd)
+                                return 1
+                            user.EnumWindows(callback(visit),0)
+                            assert handles,'Task-owned management window exists'
+                            prior=user.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+                            try:
+                                user.ShowWindow(handles[0],9)
+                                # Place only this fixture's manager in the
+                                # exposed screen corner before actual input.
+                                user.SetWindowPos(handles[0],None,30,30,0,0,0x11)
+                                rect=Rect();user.GetWindowRect(handles[0],ctypes.byref(rect))
+                                positioned=user.SetCursorPos(rect.left+80,rect.top+80);user.mouse_event(2,0,0,0,0);user.mouse_event(4,0,0,0,0)
+                                user.SetForegroundWindow(handles[0])
+                                time.sleep(.1);pid=ctypes.c_ulong();user.GetWindowThreadProcessId(user.GetForegroundWindow(),ctypes.byref(pid))
+                                if pid.value!=app.pid:
+                                    text=subprocess.check_output(['powershell','-NoProfile','-Command','Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress'],text=True,creationflags=subprocess.CREATE_NO_WINDOW)
+                                    processes={p['ProcessId']:p for p in json.loads(text)};current=pid.value;seen=set()
+                                    while current in processes and current not in seen and current!=app.pid:
+                                        seen.add(current);current=processes[current]['ParentProcessId']
+                                    assert current==app.pid,dict(reason='Actual manager click',actual=pid.value,metadata=processes.get(pid.value),expected=app.pid,positioned=positioned,rect=[rect.left,rect.top,rect.right,rect.bottom])
+                                    print('NATIVE_MANAGER_WEBVIEW_INPUT: PASS (foreground belongs to this manager process tree)',flush=True)
+                                body=json.dumps(dict(pid=pid.value)).encode()
+                            finally:user.SetThreadDpiAwarenessContext(prior)
+                        else:body=json.dumps(dict(ip='203.0.113.10',country='US',timezone='America/New_York',city='Fixture')).encode()
                         self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(body)
                     def log_message(self,*args):pass
                 checker=http.server.ThreadingHTTPServer(('127.0.0.1',0),Check);thread=threading.Thread(target=checker.serve_forever,daemon=True);thread.start()
                 try:
                     agent.stop();agent.env['FURY_IP_CHECK']=f'http://127.0.0.1:{checker.server_address[1]}/json';agent.start()
-                    start();ui('continuity');resize(app.pid,900,560);ui('continuity-minimum');close()
-                    agent.start();start();ui('continuity-restart')
+                    start()
+                    if args.switching:
+                        ui('switching',f'http://127.0.0.1:{checker.server_address[1]}');resize(app.pid,900,560);ui('switching-minimum')
+                    else:ui('continuity');resize(app.pid,900,560);ui('continuity-minimum')
+                    close();agent.start();start();ui('switching-restart' if args.switching else 'continuity-restart')
                     assert original=={p['id']:(p['notes'],p['fp_seed'],p['persona_id']) for p in agent.call('profiles.list')}
                     assert all(not p['running'] for p in agent.call('profiles.list'))
                     print('WORKSPACE_CONTINUITY_RUNTIME: PASS (actual local browser success/refusal; recent references/layout/restart; exact group recovery; original identities retained)',flush=True)
@@ -193,8 +256,11 @@ def run(args):
         finally:
             close()
             if app:helper['wait_windows_webview_exit'](home/'webview',app.pid)
+            if args.switching:
+                for name in ['desktop.log','runtime.log']:
+                    if (home/name).exists():Path('dist-win',f'environment-switch-{name}').write_bytes((home/name).read_bytes())
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');p.add_argument('--groups',action='store_true');p.add_argument('--group-creation',action='store_true');p.add_argument('--continuity',action='store_true');args=p.parse_args()
-    if args.continuity and not args.core:p.error('--continuity requires --core for actual launch acceptance')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');p.add_argument('--groups',action='store_true');p.add_argument('--group-creation',action='store_true');p.add_argument('--continuity',action='store_true');p.add_argument('--switching',action='store_true');args=p.parse_args()
+    if (args.continuity or args.switching) and not args.core:p.error('--continuity/--switching requires --core for actual launch acceptance')
     run(args)

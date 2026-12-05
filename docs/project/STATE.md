@@ -1,29 +1,29 @@
 # Project state
 
 <!-- resume:start -->
-EWauthorized2026-12-04;26=verifiedEW01-04+EW15-18(8)/EW05partial1/pending17.
-Agentprior496PASS-2existingignored/Desktop61/Sharedprior146PASS;tsc/Vite/ruffPASS.
-LatestAgentba179722ef55/Desktop34f77478d165/Servere41a9bc1d4d1nativePASS;
+EWauthorized2026-12-04;26=verifiedEW01-04+EW15-20(10)/EW05partial1/pending15.
+Agent498PASS-2existingignored/Desktop61/Platform18/Shared148;tsc/Vite/ruffPASS.
+LatestAgent85895267fb02/Desktop244c64dd1f5a/Server7a18f51d537anativePASS;
 EW05ChromiumexactCRUD/HMAC-CAS/CHIPS/compensation/nativePASS;§24.
 Geckoprovenanceopen;extensionnavigationunsupported;readonly;EW05partial.
-EW17verified§28drag/keyboard/CAS/freeze/move-undo/master/default-group;
-Native100groups/10k934ms70DOM+5xvirtualfocus+creation/team/handoffPASS;notinstalled.
+EW17verified§28;100groups/10k934ms70DOM+virtualfocus/creation/teamPASS;notinstalled.
 AG01-17scopeapproved2026-12-05;planPRODUCT_MATURITY§38;0verified.
-EW18verified§29:MRU/scopedprefs/grouprefs/damaged-original/actualA-B-A-B-A;
-org-keywatermarkfixed;Rust61+native+KeycloakPASS;nextEW19focusthenEW20switch.
-Fury/main;plan0639d73;EW16=8fa958c/EW17=8c8fc2c/EW18=thiscommit;origin/custom/main.
+EW18verified§29:MRU/scopedprefs/refs/recovery/account+KeycloakPASS;EW19/20§30verified.
+Fury/main;EW18=521408e;EW19/20=thiscommit;origin/custom/main;nextEW21.
 Noinstall/OSproxychange/userbrowserstart-stop/usermigration.
-Thisround4ownedassets11602662Breclaimed;11unitroots5050240Bhostdelete-rejected;
-notretried;exactIDsDECISIONS;ownerhost/operator.
+EW19Win/LinuxX11dualcorePASS;nativeSwitch/CtrlK/MRU/restart/900px/teamPASS;
+60deadlabelsremoved;newtestscratch0;2oldJS5807430Bhost-rejected;notinstalled.
+Newfailedscratchfury-profile-workspace-s6pxtl9c/browser123048hostrejectedclose/delete;
+donotretry;ownerhost/operatorreleasesoriginalrequest;testsnowexplicitlycloseownedruns.
 Failedscratch%TEMP%/fury-ew-capabilities-pm4_6lci44922829B:hostdenieddelete;
 ownerhost/operatorreleaseoriginalrequest;donotretry. Original14=11verified/3partial;PM03/PM12/PM14externalacceptanceretained.
 ExternalPM03provider/CP4,PM12handset,PM14signer/restore/WSLg+host-rejected
 cleanupremainwithownersbelow;EWdeliverydoesnotclosethem.
 <!-- resume:end -->
 ## Acceptance
-- EW26: verified EW01–04/EW15–18(8); EW05 partial(1); pending17.
-  EW05 Firefox full-partition CRUD open; EW17 complete; EW18 personal preferences,
-  actual account/org recovery verified. [EW plan](ENVIRONMENT_WORKSPACE.md)§§28–29.
+- EW26: verified EW01–04/EW15–20(10); EW05 partial(1); pending15.
+  EW05 Firefox full-partition CRUD open; EW19–20 actual native switch verified;
+  next EW21 identity-preview/copy/recovery/CAS. [EW plan](ENVIRONMENT_WORKSPACE.md)§30.
   AG17 pending implementation; [AliasMode gap plan](PRODUCT_MATURITY.md)§38; not installed.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
@@ -95,6 +95,6 @@ cleanupremainwithownersbelow;EWdeliverydoesnotclosethem.
   [DECISIONS.md](DECISIONS.md), including23 transfer roots/3887860B, workflow
   root/11316901B, p2ptude5/8013883B,11 unit roots/1712128B, transfer155648B,
   old duplicate deb66235394B and unreferenced frontend assets, including new
-  Bv6neEVy.js2757559B. Owner host/
+  Bv6neEVy.js2757559B;wgto0PXE/BJNRFVEm.js5807430B. Owner host/
   operator releases the original native delete request. Caches, user data and
   required rollback packages remain protected. New OIDC scratch is0.

@@ -658,3 +658,25 @@ EW17所有就绪源码路径与最终原生证据由STATE收口；EW18的MRU与�
 最终workspace原生产物为Agent ba179722ef55／Desktop34f77478d165／Servere41a9bc1d4d1，前端index-fSjwwweD.js；同一正式release Agent与侧车匹配。账号／OIDC原生证据使用桌面1bd0229b7041，其Rust指纹与最终产物源码完全一致；之后只加坏原文写入保护，由最终hook／原生／完整工作台回归覆盖。identity JSON明确记录该复用边界，不把两个桌面哈希混为一个。
 
 最小证据：dist-win/environment-workspace-continuity-{identity.json,auth-identity.json,build.log,desktop-tests.log,hooks.log,native.log,regression.log,groups.log,team.log,oidc.log}与明暗／账号隔离／分组恢复截图；初始组织世代失败和坏原文覆写失败另保留。4个本轮无引用中间assets实际删除11602662B，当前前端／编译缓存／最小证据／必要回滚包保留；自有workspace／team／OIDC临时根及PG／Keycloak均退出回收，历史拒删对象不重试。EW18源码验收收口，不等于安装新版、EW19／EW20窗口切换、Firefox完整分区CRUD或AG实现完成。
+
+## 30. EW19／EW20真实窗口激活与快速切换（2026-12-05，已验证）
+
+实现沿Agent现有Running／生命周期锁、原platform-rs和Tauri命令，不增浏览器库存、不开放CDP来换取focus。每次启动生成独立run_id；focus可带expected_run_id，过期请求不激活重启后的运行。只有受控本地或当前团队同服务器／会话与租约的运行项能激活，团队实时复核View＋Launch，不要求Cookie导出或完整CDP。
+
+Windows用持有的Child进程身份和同exe／创建时间校验的直接launcher子进程定位可见顶层窗口，按实际Z序选择最近窗口，关闭后自然选另一个现存窗口；原停止路径复用同一进程识别。初方案将前台资格转交Agent，在管理器实测中重复请求仍被Windows拒绝，主线程转交也未消除该失败，因此该路径已替换。最终由同一focus领域校验取得仅Rust适配层可见的PID／创建时间／窗口身份，Tauri原生主线程用同一platform激活实现直接请求，并读回实际前台HWND；内部ticket在返回WebView前剥离，WebView从不接受或指定任意PID／HWND。纯IPC沿同一平台实现由Agent直接请求，失焦如实回执。不附加输入线程、不模拟按键、不篡改系统前台超时。Linux X11按运行PID、同exe子进程和_NET_CLIENT_LIST_STACKING映射，发标准_NET_ACTIVE_WINDOW请求，再核对WM活动窗口。Wayland未提供通用跨客户端激活Token时明确返回未支持，不把XWayland页签或进程成功当作桌面激活成功。
+
+focus结果区分activated／awaiting_activation／no_window／headless／unsupported，未运行与run变化是明确错误；不改变网页、Cookie、seed、内核pin、代理、租约或团队锁。EW20复用正常launch作未运行目标启动，然后同一focus命令；已运行不再申请新租约。正常按钮与Ctrl／⌘K同义，停止独立保留；即时ref防同一点击帧重复请求，实际激活后才记成功使用，待激活提示保留运行状态。失败不关原环境、不自动接管同事锁。
+
+验收使用自有双核Windows与Linux真实窗口、最小化／多窗口／关闭窗口／过期run／headless／无显示／Wayland回执、正常原生控件和键盘、团队授权撤销与跨账号／跨组织拒绝；独立读取OS前台窗口并核对身份／页面／Cookie／代理不变。来源依据为Microsoft SetForegroundWindow／AllowSetForegroundWindow限制与freedesktop EWMH1.5§3.8，不引入不相关项目或新窗口管理框架。
+
+实证与交付边界：
+
+- Windows最终Agent `85895267fb02f00c`／Desktop `244c64dd1f5a0d6d`／Server `7a18f51d537aacde`；实际WebView核对`index-C4vhCigk.js`。`python tools/verify-focus.py --agent target/debug/fury-agent.exe --core <现有158> --gecko-root <已安装Camoufox159>`双核PASS：真实前台窗口、独立同伴保留、最小化恢复、多窗口关闭后回选、run过期拒绝、源／Cookie／seed不变、headless与重启。
+- `python tools/verify-profile-workspace.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --core <现有158> --switching`原生控件／真实输入PASS：同帧重复点击只产生一个run，启动／切换／独立停止、Ctrl+K、原环境保留、失败恢复、明暗、900×560无页面横向溢出、真实退出重开MRU保留。原点击夹具按系统DPI猜坐标的路径已删除，按实际client rect／WebView viewport映射；新增是否命中目标可信事件的断言，避免空点击伪装成业务失败。
+- Linux复用既有`fury-cargo-target`与已安装1.100.0工具链构建最终release，未升级系统Rust。最终Chromium／GTK-WebKit／AT-SPI／独立X11前台核对、正常启动／切换／停止PASS；此前同一X11激活实现的双核RPC实证保留在`environment-focus-linux-native.log`，不重称该旧Gecko实证来自本轮最终二进制。私有X11／WM／DBus／keyring／浏览器与临时数据均退出回收；Wayland无token／无显示诚实回执的已通过单测保留。
+- `python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core <现有158> --desktop target/debug/fury-desktop.exe --cookie-lifecycle --handoff`最终PASS：真实非超级用户PG、两Agent／两原生客户端、View＋Launch独立于Cookie导出、撤权／错操作者／失锁拒绝、加密往返交接、原生实际切换才记MRU、同WebView A→B→A→B→A账号／组织隔离。验证码异步加载先于内容就绪的夹具竞态改为等待真实值，不放宽验收。
+- Rust回归Agent498通过／2个既有忽略、Desktop61、Platform18、Shared148；`tsc --noEmit`／Vite、JS语法、真实API适配逻辑PASS。开发浏览器仍走原鉴权lock接口，明确返回lease_acquired而非伪造本机激活；拒绝路径单测保留。新Python窗口验证器完整Ruff通过，既有紧凑脚本按F规则通过；默认样式检查的E701／E702失败保留，不冒充全仓格式零问题。
+- 删除旧打开／停止主动作相关60条闲置翻译、废弃前台转交留下的agent_pid字段；停止与激活共用持有句柄的进程身份／创建时间实现，两个UI调用点共用当前切换集合，两个原生验收入口共用坐标映射。旧onLaunch／cmd.openProfile／cmd.closeProfile／row.opening／row.close活调用归零；Cookie专用显式启动与正常Stop保留。未新增平行执行器或兼容shim。
+- 最小证据位于`dist-win/environment-switch-{identity.json,native.log,team-native.log,rust-tests.log,workspace-tests.log,build.log,frontend.log,linux-final-build.log,linux-final-native.log}`及明暗／最小窗口截图，双核窗口细节另见`environment-focus-windows.log`。旧失败和新的可信输入／异步等待修复证据如实保留。新验证scratch／PG容器已回收；历史宿主拒删对象不重试。2个本任务过时JS（index-wgto0PXE.js与index-BJNRFVEm.js，共5807430B）的原生删除请求也被宿主策略拒绝，实际释放0B；保留原位，owner为宿主／操作者解除原请求限制。
+
+EW19／EW20源码验收收口，EW26原总量为10已验证／EW05部分1／待办15；原PM14项与AG17项定义不变。未覆盖本机安装版、未改系统代理、未关闭用户环境或迁移用户数据。下一依赖就绪项EW21仍须独立的变化预览／新身份副本／配置恢复点／版本化提交与权限验证；其旧两步seed按钮不算新体验已完成。Cookie、站点、缓存和AG独立任务继续保留原验收。

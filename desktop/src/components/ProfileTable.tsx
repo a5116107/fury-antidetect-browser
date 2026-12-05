@@ -69,9 +69,10 @@ export function ProfileTable({
   thisMachine,
   frontProxyEnabled,
   local,
+  native,
   busy,
-  launching,
-  onLaunch,
+  switching,
+  onSwitch,
   onStop,
   onEdit,
   onEditProxy,
@@ -97,10 +98,11 @@ export function ProfileTable({
   thisMachine: string;
   frontProxyEnabled?: boolean;
   local: boolean;
+  native: boolean;
   busy: boolean;
-  /** Profiles whose launch is in flight: only their own buttons wait. */
-  launching?: Set<string>;
-  onLaunch: (p: Profile, force?: boolean) => void;
+  /** Profiles whose start/switch is in flight: only their own buttons wait. */
+  switching?: Set<string>;
+  onSwitch: (p: Profile, force?: boolean) => void;
   onStop: (p: Profile) => void;
   /** Local mode only: with a server, editing belongs where the permissions
    *  live, and that screen does not exist yet. */
@@ -406,7 +408,7 @@ export function ProfileTable({
           const exit = proxyExit(proxyAction, { country: p.proxy?.country, ip: p.proxy?.last_ip });
           const locked = p.lock !== null;
           const open = isOpenHere(p, { local, userId: me?.user_id, machine: thisMachine });
-          const starting = launching?.has(p.id) ?? false;
+          const starting = switching?.has(profileKey(p)) ?? false;
           // What the row says about itself (docs/12 B). A red verdict disables
           // Open with the reason: the contradiction is the ban, not the
           // fingerprint, and a warning that scrolls past is not a guard.
@@ -624,18 +626,17 @@ export function ProfileTable({
                   <button
                     disabled={busy || starting || verdict.level === "block"}
                     title={verdict.level === "block" ? `${t("row.fixFirst")}: ${verdictText}` : undefined}
-                    onClick={() => onLaunch(p)}
+                    onClick={() => onSwitch(p)}
                   >
-                    {starting ? t("row.opening") : t("row.open")}
+                    {starting ? t("focus.working") : t(native ? "focus.startSwitch" : "row.open")}
                   </button>
                 )}
-                {open && (
-                  <button className="ghost" disabled={busy} onClick={() => onStop(p)}>
-                    {t("row.close")}
-                  </button>
-                )}
+                {open && <>
+                  {native && canLaunch && <button disabled={busy || starting} onClick={() => onSwitch(p)}>{t(starting ? "focus.working" : "focus.switch")}</button>}
+                  <button className="ghost" disabled={busy || starting} onClick={() => onStop(p)}>{t("focus.stop")}</button>
+                </>}
                 {!open && locked && canForce && (
-                  <button className="danger" disabled={busy || starting} onClick={() => onLaunch(p, true)}>
+                  <button className="danger" disabled={busy || starting} onClick={() => onSwitch(p, true)}>
                     {t("row.takeOver")}
                   </button>
                 )}

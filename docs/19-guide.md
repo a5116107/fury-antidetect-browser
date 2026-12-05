@@ -428,3 +428,32 @@ with a Microsoft certificate. **More info → Run anyway**.
 [issue on GitHub](https://github.com/furyteamtop/fury-antidetect-browser/issues/new):
 one problem per issue, with a screenshot and the Fury version
 (**Settings → About**).
+
+## Switching between environments
+
+In the native manager, **Start and switch** opens an environment using its
+existing proxy, core version and team permissions. For an environment already
+running here, **Switch** brings its existing browser window forward; it does
+not stop the previous environment, open another copy, change its fingerprint,
+or replace its cookies and pages. Use the separate **Stop** button to close
+only the selected environment normally.
+
+Press **Ctrl+K** (or **Cmd+K** on macOS) to search the command palette. Profile
+results use the same start/switch action and show favorites, recent use and
+available project/group/proxy context. Recent use is recorded after confirmed
+window activation, not after a failed launch or an unconfirmed focus request.
+Workspace preferences remain separate for each server, organization and user.
+
+The manager checks the operating system's actual active window. If Windows
+keeps focus on another application, the environment remains running and the
+message asks you to select its taskbar window. Linux activation is verified
+under X11; a Wayland session without a supported activation token reports that
+manual window selection is needed. Headless runs remain headless. A workspace
+change, expired team lease or revoked launch permission rejects the switch
+without closing another environment. Native activation never opens a CDP
+port or grants cookie-export permission.
+
+The browser-only development interface still obtains a server lease rather
+than opening a local browser. Its message states that distinction. Generating
+a new fingerprint remains a separate, explicitly confirmed advanced operation;
+it is not an environment-switch action.

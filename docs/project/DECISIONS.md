@@ -2404,3 +2404,15 @@ PRODUCT_MATURITY§38已独立落盘并以0639d73推用户Fork：新增AG01–17�
 真实非超级用户PG、双客户端授权撤权／分组／加密Cookie交接、同一原生窗口A→B→A→B→A正常退出登录及偏好恢复通过；Keycloak26.8.2真实HTTPS／原生SSO／解锁／撤销／成员交接／声明与JWKS边界通过。该账号／OIDC证据桌面1bd0229b7041的Rust指纹与最终源码完全匹配；最后仅加前端坏原文保护，用最终hook／原生及完整工作台回归验证，identity记录复用边界，没有重称所有证据来自同一桌面二进制。
 
 本轮实际删除4个本轮自有无引用中间JS共11602662B，当前entry、CSS、复用编译缓存、最小失败证据和必要回滚包保留。workspace／team／OIDC临时根分别0，PG／Keycloak自有容器退出回收，无持久测试卷；历史宿主拒删目录保持原样、不重试。Cargo工具仅归一化的两处锁文件空行已还原，不引入依赖漂移。EW18完成后原26项为8已验证／EW05部分1／待办17；原PM14项11已验／3部分和AG17项待实现不变。下一依赖就绪工作仍为EW19真实OS窗口focus与EW20快捷切换，EW05资格及其他独立EW／AG按原验收推进；源码交付不替代安装、外部供应商或实体设备验收。
+
+## 2026-12-05 — EW19／EW20真实窗口切换、原生证据与清理边界
+
+Windows实测否定“管理器向Agent转交前台资格即可稳定激活”的初假设，包括主线程转交。最终沿同一Agent领域命令校验run／来源／当前View＋Launch／租约，返回只供Rust适配层的窗口／PID／创建时间ticket；Tauri主线程直接调用统一平台激活并核对真实前台，出WebView前剥除ticket。不接受网页传来的任意HWND／PID，不借CDP、不模拟输入、不改系统前台策略；纯IPC仍由Agent按OS限制请求。失焦／无窗／headless／无显示／Wayland无token均不假称激活成功。Windows关闭与focus共享持有句柄的launcher子进程身份规则，删除重复创建时间读取。开发网页保留原鉴权租约能力，返回lease_acquired而非丢失原入口或虚称本机窗口已打开。
+
+验证夹具曾按GetDpiForWindow推算CSS坐标，真实原生点击未落到按钮；现在按client rect／WebView viewport做映射并核对目标可信click。工作台和团队验收共用原verify-proxy-session窗口工具；输入模拟仅在隔离验收，不进入生产激活路径。双核实际前台、最小化、多窗关闭回选、独立同伴、run与权限否定、原Cookie／seed／代理保留通过。正常按钮、同帧重复事件、Ctrl+K、失败不关原环境、明暗／900×560、MRU重启恢复通过。团队A→B→A→B→A改用真实原生启动，先前合成click未获OS焦点时不应记录MRU；验收保持此断言，未改为无条件记成功。允许加入弹窗的异步验证码读取由立即isVisible改为waitFor真实值，未放宽码一致性。
+
+最终WindowsAgent85895267fb02f00c／Desktop244c64dd1f5a0d6d／Server7a18f51d537aacde，实际加载index-C4vhCigk.js。Agent498通过＋2既有忽略／Desktop61／Platform18／Shared148；tsc／Vite／真实API适配与工作台逻辑、JS语法通过。新窗口Python验证器完整Ruff通过；既有压缩脚本F规则通过，默认格式检查的E701／E702不称通过。Linux默认stable仍1.92；复用已安装1.100.0及原cargo-target完成release，不升级系统工具链。最终Chromium与GTK／WebKit／AT-SPI／X11实际切换通过，先前同一Linux实现的Gecko实证单独保留来源边界。临时keyring／X11／WM／DBus／浏览器与PG均正常退出回收，不改用户安装／代理／真实数据库。
+
+清理原位完成60条闲置文案、废弃agent_pid、重复进程创建时间读取与重复UI切换集合。旧onLaunch／cmd.openProfile／cmd.closeProfile／row.opening／row.close活调用归零，正常Stop与Cookie专用启动仍有真实调用并保留。2个本任务无引用中间产物desktop/dist/assets/index-wgto0PXE.js(2903682B)、index-BJNRFVEm.js(2903748B)，总5807430B，已确认不在当前entry或其依赖引用；原生Remove-Item请求在进程启动前被宿主策略拒绝，删除0B。未换工具、未移动、未重试；owner宿主／操作者解除原请求限制。旧host拒删对象、当前产物、缓存和必要回滚包继续保护。
+
+EW19／EW20完成后原EW26项为10已验证／EW05部分1／待办15；原PM14项11已验／3部分与AG17项待实现不变。下一就绪工作EW21依原合同独立完成预览、副本、恢复点、CAS与权限；不把旧本地两步seed按钮算作新体验。源码提交到当前main并同步用户origin/custom/main，不发布PR／发行或覆盖本机安装。
