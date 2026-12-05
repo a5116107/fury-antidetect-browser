@@ -94,7 +94,7 @@ def native_health(args, root, base):
             if args.handoff or args.proxy_source:
                 member,member_agent=stack.enter_context(native_client(args,root/'member',front,helpers))
                 extra=[member];clients.append(member_agent)
-            mode='--team-handoff' if args.handoff else '--team-tasks' if args.tasks else '--team'
+            mode='--team-identity' if args.identity_only else '--team-handoff' if args.handoff else '--team-tasks' if args.tasks else '--team'
             command=['node',str(Path(__file__).with_name('verify-proxy-team.mjs')),owner,base,*extra] if args.proxy_source else ['node',str(Path(__file__).with_name('verify-health.mjs')),owner,mode,base,*extra]
             subprocess.run(command,check=True,timeout=300 if args.handoff else 130,env={**os.environ,'FURY_NATIVE_OWNER_PID':str(agent.desktop_pid)})
             assert supplier.calls==(['text','text','text'] if args.proxy_source else ['text']),'Only explicitly requested extractions'
@@ -422,6 +422,10 @@ def run(args):
                 # Built-ins are the shared catalogue, not the org-capture API.
                 persona='win11-rtx4060-1920x1080'
                 profile=api('POST',f'/v1/projects/{project}/profiles',token,dict(name='Fixture profile',persona_id=persona,fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy))['id']
+                if args.identity_only:
+                    runpy.run_path(str(Path(__file__).with_name('verify-identity-team.py')))['verify'](api,owner,member,stranger,proxy,lambda sql:cmd('docker','exec',cid,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','fury_fixture','-c',sql))
+                    if args.desktop:native_health(args,home,base)
+                    return
                 # Preserve the old team verifier's stranger/owner controls in
                 # this disposable, credential-redacted server fixture.
                 outsider=stranger['token']
@@ -504,6 +508,7 @@ def run(args):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--server',type=Path,required=True)
+    p.add_argument('--identity-only',action='store_true')
     p.add_argument('--cookie-lifecycle',action='store_true')
     p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path)
     modes=p.add_mutually_exclusive_group();modes.add_argument('--tasks',action='store_true');modes.add_argument('--handoff',action='store_true');modes.add_argument('--proxy-source',action='store_true')

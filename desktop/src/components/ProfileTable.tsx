@@ -663,8 +663,8 @@ export function ProfileTable({
                 {onExtensions && canEdit && (
                   <IconButton icon="puzzle" label={t("ext.extensions")} disabled={busy} onClick={() => onExtensions(p)} />
                 )}
-                {onEdit && canEdit && (
-                  <IconButton icon="pencil" label={t("row.edit")} disabled={busy} onClick={() => onEdit(p)} />
+                {onEdit && (canEdit || p.permissions.includes("edit_fingerprint")) && (
+                  <IconButton icon="pencil" label={t(canEdit ? "row.edit" : "identity.title")} disabled={busy} onClick={() => onEdit(p)} />
                 )}
                 {onClone && canEdit && (
                   <IconButton icon="copy" label={t("bp.clone")} disabled={busy} onClick={() => onClone(p)} />

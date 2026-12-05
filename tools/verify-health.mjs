@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
   const browser = await chromium.connectOverCDP(process.argv[2]);
   const page = browser.contexts()[0].pages()[0];
   const readOnly = process.argv[3] === '--read-only';
-  const team = ['--team','--team-tasks','--team-handoff'].includes(process.argv[3]);
+  const team = ['--team','--team-tasks','--team-handoff','--team-identity'].includes(process.argv[3]);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -164,6 +164,11 @@ import { execFileSync } from 'node:child_process';
         assert.equal(denied.status, 404, 'Foreign organisation never reads a bundle proven to exist for its owner');
         assert.equal((await action('status')).running, false);
         console.log('HEALTH_NATIVE_TEAM: PASS (real Tauri signup/keys, sealed source import, team profile launch, live browser health/history and encrypted cookie bundle upload; no mocked invoke or DOM state)');
+        if(process.argv[3]==='--team-identity') {
+          await page.reload();await page.getByRole('navigation').waitFor();
+          execFileSync('node',[resolve('tools/verify-profile-identity.mjs'),process.argv[2],profile,'1280','team'],{stdio:'inherit',timeout:130000,windowsHide:true});
+          console.log('IDENTITY_TEAM_NATIVE: PASS (actual authenticated Tauri server transport; normal preview/copy/replacement/recovery and receipt recovery controls; original encrypted session retained)');
+        }
         if (process.argv[3] === '--team-handoff') {
           const memberBrowser = await chromium.connectOverCDP(process.argv[5]);
           const memberPage = memberBrowser.contexts()[0].pages()[0];

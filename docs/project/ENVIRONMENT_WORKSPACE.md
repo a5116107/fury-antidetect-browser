@@ -680,3 +680,38 @@ focus结果区分activated／awaiting_activation／no_window／headless／unsupp
 - 最小证据位于`dist-win/environment-switch-{identity.json,native.log,team-native.log,rust-tests.log,workspace-tests.log,build.log,frontend.log,linux-final-build.log,linux-final-native.log}`及明暗／最小窗口截图，双核窗口细节另见`environment-focus-windows.log`。旧失败和新的可信输入／异步等待修复证据如实保留。新验证scratch／PG容器已回收；历史宿主拒删对象不重试。2个本任务过时JS（index-wgto0PXE.js与index-BJNRFVEm.js，共5807430B）的原生删除请求也被宿主策略拒绝，实际释放0B；保留原位，owner为宿主／操作者解除原请求限制。
 
 EW19／EW20源码验收收口，EW26原总量为10已验证／EW05部分1／待办15；原PM14项与AG17项定义不变。未覆盖本机安装版、未改系统代理、未关闭用户环境或迁移用户数据。下一依赖就绪项EW21仍须独立的变化预览／新身份副本／配置恢复点／版本化提交与权限验证；其旧两步seed按钮不算新体验已完成。Cookie、站点、缓存和AG独立任务继续保留原验收。
+
+## 31. EW21 指纹身份重建实施合同（2026-12-05，执行中）
+
+沿原profiles.reseed替换为同一领域prepare／commit／status／restore；旧裸重掷实现删除，不另保留无版本写入口。共享DTO／画像派生复用现有Persona、MachineOverrides与seed十六进制序列化。预览基于已保存配置，独立operation UUID、expected_version及拟用seed在SQLite／PG事务内保存；确认只提交operation＋版本＋明确ack，不接受网页指定seed或恢复点内容。原子提交同时保存可核对的前后配置恢复点／结果，重复确认返回同一回执；断连先查询status，不盲目重生成。新恢复点保留最近20个已提交操作，预览30分钟到期；当前配置变化后旧恢复点不得覆盖，正常启动／停止不冒充配置编辑。
+
+配置revision由本地／团队数据库触发器推进，辅以完整非秘密配置摘要，防止旧客户端改写与ABA；不重写用户原行，新增字段／表／触发器采用可回滚加法迁移。Agent复用profile_operation和运行保护；PG身份变更与正常取锁共用按profile事务锁，消除校验“未运行”后其他客户端抢启动的窗口。每次团队预览／提交／查询／恢复重算View＋EditFingerprint；创建副本另验CreateProfile，不扩大ExportCookies／ManageSiteData／CDP，不接管现存运行锁。未授权／跨操作者／来源／项目、过期、并发变更、失败事务均保留原身份。
+
+首选“创建新身份副本”：同画像／同内核pin，独立seed，不复制任何Cookie、站点数据、凭据文件、历史或活跃池租约；归原项目未分组。普通用户可选保留代理绑定、地区语言、启动网址与备注标签；未选代理则默认需重新配置，不隐式直连。替换模式只改seed，保留代理／项目／分组／设备画像／内核／Cookie／存储；再次明确确认关联风险。恢复只恢复本次seed且要求应用后版本完全吻合，不称撤销站点端观察，不执行清数据。
+
+原环境详情Machine里的两步裸seed区删除，Advanced原位放独立身份面板：选择方式→预览变化／稳定字段→明确确认→结果／查询／恢复。运行时只提示正常停止，不自动强杀；计划错误保留用户选项，结果不明提供“核对操作结果”，不重放写入。中英完整文案，其余语言沿现有英文fallback；复用主题、表格、字段与焦点规则。AIGC Radar · aigcnews.cn检索并读取Base UI close-confirmation原始MIT模板；其黑白Tailwind／Base UI依赖与现有批准设计不匹配，只参考独立确认交互，不引入新库或复制其视觉实现。项目检索无可复用的本项目恢复合同，不换内核或采纳其他管理器。
+
+验收：共享／SQLite回归覆盖预览无写／失败不改／10路并发回执／版本冲突／ABA／恢复冲突／最近20份／过期／配置选项；真实PG＋受限成员验证授权撤销、actor与tenant隔离、取锁竞争及迁移回退；Windows／Linux双核启动后实际噪声与保留Cookie／存储／代理、无登录副本、恢复后实际同一身份；原生正常控件／明暗／900×560／键盘／重开。源码、产物身份、加载和用户流单独记录；未完成观察保留EW21在途，不用单测替代。
+
+### 31.1 实证修正与已确认交付范围
+
+实际双核实验：Chromium替换后Canvas摘要变化，恢复同一配置后实际摘要回到原值；Camoufox159虽然恢复seed，Canvas摘要仍与原值不同，源Cookie／localStorage／设备／语言均保留。核对其properties.json，canvas:seed、fonts:spacing_seed在156代已移除；当前原生隐私随机化不接受Fury seed作为可恢复输入。用户2026-12-05已确认先交付真实可用范围：Firefox无登录新身份副本；原环境确定性替换／恢复保留缺口，服务端与Agent拒绝并解释，不把界面禁用算作完整EW21关单。原EW总量不变，EW21保持部分验收。
+
+另确认验证产物链问题：Tauri标准build会把externalBin侧车复制到target/debug/fury-agent.exe，直接混合cargo build会覆盖刚生成的Agent槽。旧槽因此曾返回unknown profiles.identity，未计通过。现在沿原desktop/scripts/sidecar.mjs构建并暂存本次源码Agent，再构建桌面；验证记录侧车／release Agent／实际进程路径与哈希，不增第二套构建脚本或使用旧包作新功能证明。
+
+### 31.2 事务、回执和构建链收尾
+
+恢复点／预览的排序采用事务内单调operation_order，而非秒级时间加随机UUID：实证同秒多次请求会让UUID排序误删最近恢复点，因此按同一profile／操作者串行分配序号，完成时推进。保留最近20条已完成回执与20条未过期预览；TTL仍按plan.expires_at判断，不拿排序值当时间。当前活动运行中的完成回执仍可只读重取，不因重试改变seed或关闭浏览器。
+
+SQL提交异常、连接丢失与5xx属于结果未知，Agent返回identity.unconfirmed；界面保留按账号／来源／profile隔离的请求指针（仅ID／动作，不存秘密），先读真实回执。普通4xx或明确领域拒绝保留原配置；原生验收向实际提交之后注入一次回复丢失，核对读回只创建一个副本。指针损坏／回执已不在保留范围时允许在成功读回当前配置后明确返回新预览，不自动重放旧写入。
+
+现有侧车脚本原位改为消费Cargo的compiler-artifact executable，复制后核对SHA-256，不按固定profile路径猜产物，也不在未报告新产物时打包旧侧车。Windows／Linux复用原编译缓存与已安装工具链；未新增平行构建入口。环境编辑器复用原modal焦点／Tab／Escape机制，身份操作忙时保留窗口；新面板输入控件限制为自然宽度，避免继承通用输入的满宽导致单选文字挤到右侧。
+
+### 31.3 最终原生与回归证据
+
+- `python tools/verify-identity.py --agent target/debug/fury-agent.exe --core <现有158> --gecko-root <已安装159> --desktop target/debug/fury-desktop.exe`：Windows真实Chromium噪声改变／精确恢复、Cookie／localStorage／设备／语言保留、两核无登录副本及Agent重启回执PASS。普通编辑／预览／独立确认／恢复、提交完成后丢失回复再核对仅创建一个副本、同帧重复提交、明暗／900×560／Tab与Escape全部PASS；读取实际打包entry，不注入成功状态。
+- `python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core <现有158> --desktop target/debug/fury-desktop.exe --identity-only`：真实非超级用户PG／RLS、操作者与组织隔离、窄指纹权限／额外创建权限、撤权、8路同回执、正常取锁竞争、ABA／到期／历史限额、迁移回滚和团队原生预览／副本／替换／恢复／丢回执读回PASS。源加密会话保留，临时PG退出回收。
+- Linux复用原私有X11／WM／DBus／keyring夹具和同一验证器：最终release Chromium实际噪声替换／恢复、无登录副本、GTK／WebKit／AT-SPI正常控件读回PASS；浏览器／桌面／Agent与可写数据均正常退出回收。该日志不冒充最终Linux Gecko完整身份重建验收，Firefox缺口保持原样。
+- 最终Rust回归Agent502通过／2个既有ignored、Desktop61、Platform18、Shared150；`node tools/test-sidecar.mjs`、`node tools/verify-profile-workspace.mjs`、Python Ruff、JS语法、tsc／Vite通过。大bundle警告保留。旧裸reseed实现／适配器／两步控件及112条闲置翻译已删除，旧符号仅留历史说明。
+
+最小证据复用dist-win/environment-identity-{native.log,team.log,team-native.log,linux-native.log,rust-tests.log,frontend.log,sidecar-tests.log}及明暗／最小窗口截图；实际产物摘要与验证边界记录于同目录的artifacts.json。构建修复已独立提交，源码交付不等于安装新版或迁移用户库。EW原26项为10已验证／EW05和EW21部分2／待办14；下一独立就绪项EW09真实历史与当前标签服务，不以Firefox等待冻结历史读取工作。

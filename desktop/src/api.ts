@@ -816,6 +816,15 @@ export type FocusResult = {
 
 const TOKEN_KEY = "fury.token";
 
+export interface IdentityCopy {name:string;proxy:boolean;locale:boolean;start_urls:boolean;annotations:boolean}
+export interface IdentityReceipt {operation_id:string;profile_id:string;target_id:string;mode:"copy"|"replace";version:string;seed:string;state:"applied"|"restored"}
+export interface IdentityRecord {
+  plan:{operation_id:string;profile_id:string;expected_version:string;mode:"copy"|"replace";copy:IdentityCopy|null;created_at:number;expires_at:number;
+    before:{seed:string;revision:number};next_seed:string;fields:{key:string;before:unknown;after:unknown;changed:boolean}[]};
+  result:IdentityReceipt|null;after:{seed:string;revision:number}|null;restored:boolean;
+}
+export interface IdentityStatus {version:string;seed:string;records:IdentityRecord[]}
+
 // A build that once ran in the browser leaves a token behind in the webview's
 // data store, where it survives every later launch of the packaged app. The
 // server would happily keep renewing it — sessions slide forward on each
@@ -1427,7 +1436,7 @@ export const api = {
   personas: (): Promise<Persona[]> => cmd<Persona[]>("personas"),
   preview: (spec: {
     persona_id: string;
-    fp_seed: number;
+    fp_seed: number | string;
     /** Null follows the exit; the caller passes what it knows of it so the
      *  panel shows what the launch will claim, not what the field contains. */
     timezone: string | null;
@@ -1717,11 +1726,9 @@ export const api = {
   installExtensionFromStore: (profileIds: string[], extId: string): Promise<StoreInstallResult> =>
     cmd("install_extension_from_store", { profileIds, extId }),
 
-  /** A fresh fingerprint seed. Refused while the profile is open. Everything a
-   *  site tied to the old fingerprint stops matching — which is the point, and
-   *  the reason the interface confirms first. */
-  reseedProfile: (id: string, origin?: Origin): Promise<{ id: string; fp_seed: number }> =>
-    cmd("reseed_profile", { id, origin: origin ?? null }),
+  identityStatus: (id:string,origin:Origin):Promise<IdentityStatus> => cmd("profile_identity",{id,origin,action:"status",request:null}),
+  prepareIdentity: (id:string,origin:Origin,request:{request_id:string;mode:"copy"|"replace";copy:IdentityCopy|null}):Promise<IdentityRecord> => cmd("profile_identity",{id,origin,action:"prepare",request}),
+  confirmIdentity: (id:string,origin:Origin,action:"commit"|"restore",request:{operation_id:string;expected_version:string;ack:boolean}):Promise<IdentityReceipt> => cmd("profile_identity",{id,origin,action,request}),
 
   /** How big a profile is on disk and how much of it is cache. */
   profileUsage: (id: string): Promise<Usage> => cmd<Usage>("profile_usage", { id }),

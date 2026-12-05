@@ -210,10 +210,12 @@ def run(args):
                     lambda: owner(peer["pid"]), engine + " independent peer window", 20
                 )
                 time.sleep(0.5)
+
                 def focus(expected=opened["run_id"]):
                     return agent.call(
                         "profile.focus", {"id": profile, "expected_run_id": expected}
                     )
+
                 grant(agent.process.pid)
                 out = focus()
                 assert out == dict(
@@ -389,7 +391,7 @@ def run(args):
         assert helpers["desktop_config_digest"]() == before
 
 
-def native_linux_switch(args, agent, home, stack):
+def native_linux_client(args, agent, home, stack):
     import gi
 
     gi.require_version("Atspi", "2.0")
@@ -476,6 +478,11 @@ def native_linux_switch(args, agent, home, stack):
         return wait(locate, "Linux normal control " + label, 30)
 
     button("New profile")
+    return nodes, button, desktop
+
+
+def native_linux_switch(args, agent, home, stack):
+    _, button, _ = native_linux_client(args, agent, home, stack)
     owner, active, _, _ = stack.enter_context(x11())
     profiles = []
     for i in range(2):
@@ -630,7 +637,10 @@ def linux(args):
                     assert wm.poll() is None, (root / "wm.log").read_text(
                         errors="replace"
                     )
-                    run(args)
+                    if args.identity:
+                        runpy.run_path(str(HERE / "verify-identity.py"))["run"](args)
+                    else:
+                        run(args)
         finally:
             for p in reversed(processes):
                 if p.poll() is None:
@@ -671,6 +681,8 @@ def linux(args):
             "--session-root",
             str(root),
         ]
+        if args.identity:
+            command.append("--identity")
         if args.desktop:
             command.extend(["--desktop", str(args.desktop.resolve())])
         if args.gecko_root:
@@ -787,6 +799,7 @@ if __name__ == "__main__":
     p.add_argument("--desktop", type=Path)
     p.add_argument("--window-manager", type=Path)
     p.add_argument("--session-root", type=Path)
+    p.add_argument("--identity", action="store_true")
     args = p.parse_args()
     if os.name != "nt":
         if not args.window_manager:

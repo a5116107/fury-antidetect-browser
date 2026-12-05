@@ -34,10 +34,12 @@ use crate::rbac_guard;
 use crate::AppState;
 
 mod profile_groups;
+mod profile_identity;
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .merge(profile_groups::routes())
+        .merge(profile_identity::routes())
         .merge(crate::oidc::routes())
         .route("/v1/auth/login", post(login))
         .route("/v1/auth/logout", post(logout))
@@ -4311,11 +4313,18 @@ async fn acquire_lock(
         return Err(ApiError::Denied(Perm::ManageAccess));
     }
 
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT profile_identity_lock($1)").bind(profile_id).execute(&mut *tx).await?;
+    // Recheck after waiting for an in-flight identity operation.
+    let perms = rbac_guard::permissions_for_profile(&mut tx, caller.user_id, profile_id).await?;
+    if !perms.has(Perm::Launch) { return Err(ApiError::Denied(Perm::Launch)); }
+    if req.force && !perms.has(Perm::ManageAccess) { return Err(ApiError::Denied(Perm::ManageAccess)); }
+
     // Assembled before the lock is taken. A lock held on a profile that turns
     // out to be unlaunchable is a profile nobody else can open for the next
     // ninety seconds, over a failure that was knowable up front.
-    let mut spec = launch_spec(db.as_mut(), profile_id).await?;
-    spec.domain_lists = domain_lists_for(db.as_mut(), caller.user_id, profile_id).await?;
+    let mut spec = launch_spec(&mut *tx, profile_id).await?;
+    spec.domain_lists = domain_lists_for(&mut *tx, caller.user_id, profile_id).await?;
 
     let (raw, digest) = auth::new_token();
 
@@ -4351,7 +4360,7 @@ async fn acquire_lock(
     .bind(&req.machine_name)
     .bind(req.force)
     .bind(&req.machine_id)
-    .fetch_optional(db.as_mut())
+    .fetch_optional(&mut *tx)
     .await?;
 
     if inserted.is_none() {
@@ -4363,7 +4372,7 @@ async fn acquire_lock(
              JOIN users u ON u.id = l.user_id WHERE l.profile_id = $1",
         )
         .bind(profile_id)
-        .fetch_optional(db.as_mut())
+        .fetch_optional(&mut *tx)
         .await?;
         let (email, machine) = holder.unwrap_or_default();
         return Err(ApiError::Locked(
@@ -4372,9 +4381,9 @@ async fn acquire_lock(
     }
 
     if req.force {
-        audit(db.as_mut(), &caller, "lock.force", Some(profile_id), json!({})).await?;
+        audit(&mut *tx, &caller, "lock.force", Some(profile_id), json!({})).await?;
     }
-    audit(db.as_mut(), &caller, "profile.launch", Some(profile_id),
+    audit(&mut *tx, &caller, "profile.launch", Some(profile_id),
           json!({ "machine": req.machine_name })).await?;
 
     // The launching agent is told exactly how to harden the browser. Computed
@@ -4388,10 +4397,11 @@ async fn acquire_lock(
         rfc3339("expires_at")
     )))
     .bind(profile_id)
-    .fetch_one(db.as_mut())
+    .fetch_one(&mut *tx)
     .await?;
     let expires_at = expires_at.0;
 
+    tx.commit().await?;
     Ok(Json(AcquireLockResponse {
         lock_token: raw,
         expires_at: expires_at.to_string(),

@@ -1,3 +1,4 @@
+import { identityEnglish, identityChinese } from "./profile-identity";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { proxySessionEnglish, proxySessionChinese } from "./proxy-session";
 import { profileWorkspaceEnglish, profileWorkspaceChinese } from "./profile-workspace";
@@ -5,6 +6,7 @@ import { proxySourceEnglish, proxySourceChinese } from "./proxy-source";
 export const proxyImportEnglish = {
   ...proxySessionEnglish,
   ...profileWorkspaceEnglish,
+  ...identityEnglish,
   ...proxySourceEnglish,
   "pv.workspace": "Proxy workspace",
   "pv.title": "Proxies",
@@ -205,6 +207,7 @@ export const proxyImportEnglish = {
 export const proxyImportChinese: Record<keyof typeof proxyImportEnglish, string> = {
   ...proxySessionChinese,
   ...profileWorkspaceChinese,
+  ...identityChinese,
   ...proxySourceChinese,
   "pv.workspace": "代理工作台",
   "pv.title": "代理管理",

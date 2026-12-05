@@ -11,6 +11,7 @@ import { validProxyEndpoint, groupProxiesByExit, proxyExitCountry, proxyChoiceId
 import { WireGuardConf } from "./WireGuardConf";
 import { SUGGESTED } from "../status";
 import { api, type CoreInventory, type DomainList, type LocalProxy, type ProxyCheckResult, type MachineOverrides, type Persona, type Preview, type Profile, type Project, type ProxyPool } from "../api";
+import { ProfileIdentity } from "./ProfileIdentity";
 import { Logins } from "./Logins";
 import { countryPrefix } from "../flag";
 import { ProfileExtensions } from "./ProfileExtensions";
@@ -18,6 +19,7 @@ import { Select } from "./Select";
 import { SuggestInput } from "./SuggestInput";
 import { useCreatedProfileGroup, type CreationGroupContext } from "./CreatedProfileGroup";
 import {useAsk} from "./Ask";
+import {useProxyDialog} from "../proxyDialog";
 import {engineName,isGeckoVersion} from "../browserEngine";
 
 // "Logins" only exists for a profile that has been saved: a login belongs to a
@@ -169,6 +171,7 @@ export function ProfileDialog({
   onClose: closeDialog,
   onSaved,
   creationGrouping,
+  identityScope,
 }: {
   frontProxyEnabled?: boolean;
   /** Null when Profiles is unfiltered: a new local profile then belongs to
@@ -193,11 +196,13 @@ export function ProfileDialog({
   onClose: () => void;
   onSaved: () => Promise<void>;
   creationGrouping?: CreationGroupContext | null;
+  identityScope: string;
 }) {
   const { t, say, resolved } = useI18n();
   // The interface language, for naming languages in it.
   const lang = document.documentElement.lang || "en";
-  const [tab, setTab] = useState<Tab>(initialTab ?? "General");
+  const identityOnly=editing?.origin==="team"&&!editing.permissions.includes("edit_profile")&&editing.permissions.includes("edit_fingerprint");
+  const [tab, setTab] = useState<Tab>(identityOnly ? "Advanced" : initialTab ?? "General");
   const [where, setWhere] = useState<"local" | "team">(origin);
   // The world this profile lives in, or will: an existing one keeps its own.
   const target = editing ? editing.origin : where;
@@ -230,10 +235,7 @@ export function ProfileDialog({
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Two clicks, not one: the first shows what a new seed costs, the second
-  // does it. A confirmation dialog on top of a dialog reads as an error.
-  const [reseedArmed, setReseedArmed] = useState(false);
-  const [reseeded, setReseeded] = useState<number | null>(null);
+  const [identitySeed, setIdentitySeed] = useState<string | null>(null);
   // "configure" edits the fields below and saves a proxy with the profile;
   // "saved" picks one that already exists. AdsPower's split, and it is the
   // right one: the first proxy anyone adds is added while making a profile, and
@@ -298,6 +300,7 @@ export function ProfileDialog({
   const [coreBaseline,setCoreBaseline]=useState(editing?.overrides?.core_version??"");
   const [coreRecovery,setCoreRecovery]=useState<Awaited<ReturnType<typeof api.profileCoreStatus>>>(null);
   const [coreChanging,setCoreChanging]=useState(false);
+  const dialogRoot=useProxyDialog(()=>{if(!coreChanging&&!busy)onClose();});
   const coreLock=useRef(false);
   const coreDirty=!!editing&&(overrides.core_version??"")!==coreBaseline;
   const isGecko=isGeckoVersion(overrides.core_version);
@@ -403,7 +406,7 @@ export function ProfileDialog({
     void api
       .preview({
         persona_id: personaId,
-        fp_seed: editing?.fp_seed ?? 0,
+        fp_seed: identitySeed ?? editing?.fp_seed ?? 0,
         is_new: !editing,
         // An empty field follows the exit, and the preview has to say what the
         // launch will claim rather than what the field contains. When the proxy
@@ -417,7 +420,7 @@ export function ProfileDialog({
     return () => {
       cancelled = true;
     };
-  }, [personaId, timezone, languages, overrides, pxCheck?.timezone, editing?.fp_seed]);
+  }, [personaId, timezone, languages, overrides, pxCheck?.timezone, editing?.fp_seed, identitySeed]);
 
   useEffect(() => {
     // `nearest` rather than `center`: it scrolls the list only when the card is
@@ -554,7 +557,7 @@ export function ProfileDialog({
 
   return (
     <>{coreDialog}<div className="scrim" onMouseDown={(e) => !coreChanging&&e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" onKeyDownCapture={e=>{if(coreChanging&&e.key==="Escape"){e.preventDefault();e.stopPropagation();}}}>
+      <div ref={dialogRoot} className="modal" role="dialog" aria-modal="true">
         <div className="modalHead">
           <h2>{editing ? t("pd.edit") : t("pd.new")}</h2>
         </div>
@@ -567,6 +570,7 @@ export function ProfileDialog({
               className="tab"
               role="tab"
               aria-selected={tb === tab}
+              disabled={identityOnly && tb!=="Advanced"}
               onClick={() => setTab(tb)}
             >
               {t(TAB_KEYS[tb])}
@@ -1050,47 +1054,7 @@ export function ProfileDialog({
                     </p>
                   </div>
                 </div>
-                {editing && editing.origin !== "team" && (
-                  <div className="field" style={{ marginTop: "var(--s-4)" }}>
-                    <label>{t("pd.seed")}</label>
-                    <div>
-                      <p className="hint">{t("pd.seedHint")}</p>
-                      {!reseedArmed ? (
-                        <button className="ghost" disabled={busy || editing.running} title={editing.running ? t("row.closeFirst") : undefined}
-                          onClick={() => setReseedArmed(true)}>
-                          {t("pd.reseed")}
-                        </button>
-                      ) : (
-                        <div className="verdict bad">
-                          <div>{t("pd.reseedWarn")}</div>
-                          <div className="row" style={{ marginTop: "var(--s-2)" }}>
-                            <button className="danger" disabled={busy}
-                              onClick={async () => {
-                                setBusy(true);
-                                setError(null);
-                                try {
-                                  const r = await api.reseedProfile(editing.id, editing.origin);
-                                  setReseeded(r.fp_seed);
-                                  setReseedArmed(false);
-                                  // The preview reads the seed from `editing`; a
-                                  // re-roll is a new noise stream, so re-fetch.
-                                  editing.fp_seed = r.fp_seed;
-                                } catch (e) {
-                                  setError(say(e));
-                                } finally {
-                                  setBusy(false);
-                                }
-                              }}>
-                              {t("pd.reseedConfirm")}
-                            </button>
-                            <button className="ghost" onClick={() => setReseedArmed(false)}>{t("ui.cancel")}</button>
-                          </div>
-                        </div>
-                      )}
-                      {reseeded !== null && <p className="hint">{t("pd.reseeded")}</p>}
-                    </div>
-                  </div>
-                )}
+
               </>
             )}
 
@@ -1269,6 +1233,7 @@ export function ProfileDialog({
 
             {tab === "Advanced" && (
               <>
+                {editing && <ProfileIdentity key={`${identityScope}:${editing.origin}:${editing.id}`} profile={editing} scope={identityScope} onBusy={setBusy} onSeed={setIdentitySeed} />}
                 <div className="field">
                   <label htmlFor="pd-net-type">{t("pd.netType")}</label>
                   <div>
@@ -1511,7 +1476,7 @@ export function ProfileDialog({
           </button>
           <button
             className="primary"
-            disabled={grouping.pending || grouping.busy || busy || coreChanging || coreDirty || (target === "team" && isGecko) || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
+            disabled={identityOnly || grouping.pending || grouping.busy || busy || coreChanging || coreDirty || (target === "team" && isGecko) || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
             onClick={save}
           >
             {busy ? t("ui.saving") : editing ? t("ui.save") : t("ui.create")}

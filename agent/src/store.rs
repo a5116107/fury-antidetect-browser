@@ -26,6 +26,9 @@ mod devices;
 #[path = "profile_groups/store.rs"]
 mod profile_groups;
 
+#[path = "profile_identity.rs"]
+mod profile_identity;
+
 const VAULT_COLUMNS: &[(&str, &str, &[&str])] = &[
     ("proxies", "id", &["password", "rotate_url"]),
     ("credentials", "id", &["password", "totp"]),
@@ -603,6 +606,7 @@ impl Store {
         self.allow_profiles_without_a_project().await?;
         self.migrate_device_leases().await?;
         self.migrate_profile_groups().await?;
+        self.migrate_profile_identity().await?;
         Ok(())
     }
 
@@ -2276,25 +2280,6 @@ impl Store {
         }
         tx.commit().await?;
         Ok(project_id)
-    }
-
-    /// A new fingerprint seed for an existing profile. Separate from `upsert`
-    /// on purpose: upsert never touches the seed, because an editor that could
-    /// change it in passing would give a warmed account a different fingerprint
-    /// without anyone meaning to. This is the meant version — asked for by
-    /// name, confirmed in the interface, refused while the browser is open.
-    pub async fn reseed_profile(&self, id: &str) -> anyhow::Result<i64> {
-        let seed = random_seed();
-        let n = sqlx::query("UPDATE profiles SET fp_seed = ? WHERE id = ? AND deleted_at IS NULL")
-            .bind(seed)
-            .bind(id)
-            .execute(&self.pool)
-            .await?
-            .rows_affected();
-        if n == 0 {
-            anyhow::bail!("no such profile");
-        }
-        Ok(seed)
     }
 
     pub async fn delete_profile(&self, id: &str) -> anyhow::Result<()> {

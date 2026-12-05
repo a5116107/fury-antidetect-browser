@@ -457,3 +457,39 @@ The browser-only development interface still obtains a server lease rather
 than opening a local browser. Its message states that distinction. Generating
 a new fingerprint remains a separate, explicitly confirmed advanced operation;
 it is not an environment-switch action.
+
+## Regenerating an identity
+
+Open an existing environment's **Edit → Advanced → Regenerate fingerprint**.
+The operation uses its **saved** configuration; save other editor changes first.
+Choose **Create a new identity copy** to keep the original environment intact.
+The copy retains the device model and core version, starts in the original
+project's Ungrouped section, and has no cookies, website storage, browsing
+history, saved login credentials or active proxy lease. Choose explicitly
+whether to retain its proxy/pool binding, timezone/languages, startup URLs and
+notes/tags. A copied pool binding obtains its own lease when launched.
+
+For Chromium, **Replace this environment's fingerprint** previews the changed
+noise streams separately from unchanged settings. It keeps the proxy, project,
+group, cookies and website storage. Confirm the association warning before
+applying: a new fingerprint is not a guarantee that a website will treat the
+account as unrelated. Running environments must be stopped normally first;
+the operation never closes them automatically or takes another user's lease.
+
+Completed replacements have a configuration recovery point. The latest twenty
+completed operations are retained. Open **Configuration recovery points** to
+restore a replacement while its saved configuration still matches. Later edits
+block restoration rather than being overwritten. Restoration does not undo a
+website's observations or changes to cookies and website data.
+
+**Firefox/Camoufox 159:** clean identity copies are supported. This core uses
+native randomization rather than Fury's deterministic canvas/audio seeds;
+restoring an old seed does not restore the original observed canvas. Replacement
+and restoration of that original identity are therefore unavailable, with an
+explanation in the panel. This remains a tracked engine capability gap.
+
+Previews expire after thirty minutes. Each confirmation has one saved receipt;
+double-clicking does not apply a second change. If the connection is lost, use
+**Check operation result** before preparing another change. Team operations
+require current View and Edit fingerprint permissions; a copy also requires
+Create profile. These permissions do not grant Cookie export or debugger access.

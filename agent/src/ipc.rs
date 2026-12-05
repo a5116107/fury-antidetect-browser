@@ -2809,14 +2809,33 @@ impl Agent {
                 Ok(serde_json::to_value(captured)?)
             }
 
-            "profiles.reseed" => {
+            "profiles.identity" => {
                 let id = str_param(&params, "id")?;
-                let _operation = self.profile_operation(&id).await?;
-                if self.running.lock().await.contains_key(&id) {
-                    anyhow::bail!("close the profile first — a fingerprint must not change mid-session");
+                // Read a coherent committed receipt while another operation is
+                // in flight; status never launches, modifies or takes a lease.
+                let _operation = if params.get("action").and_then(|v|v.as_str())==Some("status") {None} else {Some(self.profile_operation(&id).await?)};
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Identity { id: String, action: String, request: Option<serde_json::Value> }
+                let request:Identity=serde_json::from_value(params)?;
+                let _route=self.route_lock.try_read().map_err(|_| profile_busy())?;
+                let running=self.running.lock().await.contains_key(&request.id);
+                if request.action=="prepare" && running {
+                    return Err(Coded{code:"identity.running",message:"Stop this environment normally before changing its fingerprint".into()}.into());
                 }
-                let seed = self.store.reseed_profile(&id).await?;
-                Ok(json!({ "id": id, "fp_seed": seed }))
+                let out: anyhow::Result<serde_json::Value> = async {
+                    let body=request.request.unwrap_or(serde_json::Value::Null);
+                    match request.action.as_str() {
+                        "status"=>self.store.identity_status(&id).await,
+                        "prepare"=>Ok(serde_json::to_value(self.store.prepare_identity(&id,serde_json::from_value(body)?).await?)?),
+                        "commit"|"restore"=>Ok(serde_json::to_value(self.store.change_identity(&id,serde_json::from_value(body)?,request.action=="restore",running).await?)?),
+                        _=>anyhow::bail!("identity.invalid"),
+                    }
+                }.await;
+                out.map_err(|error| {
+                    let code=match error.to_string().as_str(){"identity.engineUnsupported"=>"identity.engineUnsupported","identity.running"=>"identity.running","identity.changed"=>"identity.changed","identity.expired"=>"identity.expired","identity.missing"=>"identity.missing","identity.confirmRequired"=>"identity.confirmRequired","identity.personaMissing"=>"identity.personaMissing",_ if error.is::<serde_json::Error>()=>"identity.invalid",_=>"identity.unconfirmed"};
+                    Coded{code,message:if code=="identity.unconfirmed" {"The operation result is unconfirmed. Read the saved receipt before sending another change."} else {"The fingerprint operation was not applied. Review the saved configuration and retry."}.into()}.into()
+                })
             }
 
             "profiles.clone" => {
@@ -2929,7 +2948,7 @@ impl Agent {
                     Ok(p) => (p, Vec::new()),
                     Err(errs) => (base.clone(), errs),
                 };
-                let seed = params.get("fp_seed").and_then(|v| v.as_i64()).unwrap_or(1);
+                let seed = params.get("fp_seed").and_then(|v|v.as_str().and_then(fury_shared::persona::seed::from_hex).or_else(||v.as_i64().map(|n|n as u64))).unwrap_or(1);
                 let languages: Vec<String> = params
                     .get("languages")
                     .and_then(|v| v.as_array())
@@ -2970,7 +2989,7 @@ impl Agent {
                     .unwrap_or_default();
                 problems.extend(override_problems);
 
-                let mut cfg = persona.derive_core_config(seed.max(1) as u64, &ctx);
+                let mut cfg = persona.derive_core_config(seed.max(1), &ctx);
                 overrides.apply_config(&mut cfg);
                 if crate::gecko::is_pin(overrides.core_version.as_deref()){
                     match crate::gecko::expected(&cfg){Ok(value)=>cfg=value,Err(_)=>problems.push("Choose a desktop persona for this Firefox engine".into())}
@@ -5447,7 +5466,7 @@ mod double_launch_tests {
             .expect("the second launch must answer at once, not wait on the proxy too");
         let error = second.expect_err("a second launch of a profile being opened");
         assert_eq!(error.downcast_ref::<super::Coded>().unwrap().code, "profile.operationBusy");
-        for method in ["profile.stop", "profiles.reseed", "profiles.trim", "profile.pack", "profile.cookies.export", "agent.shutdown"] {
+        for method in ["profile.stop", "profiles.identity", "profiles.trim", "profile.pack", "profile.cookies.export", "agent.shutdown"] {
             let error = agent.dispatch(method, serde_json::json!({"id":"p-double"})).await.unwrap_err();
             assert_eq!(error.downcast_ref::<super::Coded>().unwrap().code, "profile.operationBusy", "Concurrent {method}");
         }

@@ -1,15 +1,14 @@
 # Project state
-
 <!-- resume:start -->
-EWauthorized2026-12-04;26=verifiedEW01-04+EW15-20(10)/EW05partial1/pending15.
-Agent498PASS-2existingignored/Desktop61/Platform18/Shared148;tsc/Vite/ruffPASS.
-LatestAgent85895267fb02/Desktop244c64dd1f5a/Server7a18f51d537anativePASS;
+EWauthorized2026-12-04;26=verifiedEW01-04+EW15-20(10)/EW05+21partial2/pending14.
+Agent502PASS-2existingignored/Desktop61/Platform18/Shared150;tsc/Vite/ruffPASS.
+EW21Windowsdualcore/native/team+LinuxX11Chromium/nativePASS;see§31.
 EW05ChromiumexactCRUD/HMAC-CAS/CHIPS/compensation/nativePASS;§24.
 Geckoprovenanceopen;extensionnavigationunsupported;readonly;EW05partial.
 EW17verified§28;100groups/10k934ms70DOM+virtualfocus/creation/teamPASS;notinstalled.
-AG01-17scopeapproved;0verified;AG05fourteen-contract/dependenciesfixed§38.7;nextEW21.
+AG01-17scopeapproved;0verified;AG05fourteen-contract/dependenciesfixed§38.7;nextEW09.
 EW18verified§29:MRU/scopedprefs/refs/recovery/account+KeycloakPASS;EW19/20§30verified.
-Fury/main;EW18=521408e;EW19/20=06678e4;origin/custom/main;nextEW21.
+Fury/main;EW18=521408e;EW19/20=06678e4;origin/custom/main;EW21§31partial;Firefoxgapretained.
 Noinstall/OSproxychange/userbrowserstart-stop/usermigration.
 EW19Win/LinuxX11dualcorePASS;nativeSwitch/CtrlK/MRU/restart/900px/teamPASS;
 60deadlabelsremoved;newtestscratch0;2oldJS5807430Bhost-rejected;notinstalled.
@@ -23,7 +22,9 @@ cleanupremainwithownersbelow;EWdeliverydoesnotclosethem.
 ## Acceptance
 - EW26: verified EW01–04/EW15–20(10); EW05 partial(1); pending15.
   EW05 Firefox full-partition CRUD open; EW19–20 actual native switch verified;
-  next EW21 identity-preview/copy/recovery/CAS. [EW plan](ENVIRONMENT_WORKSPACE.md)§30.
+  EW21 Chromium replacement/restore and dual-core clean copy verified; Firefox
+  deterministic replacement/restore remains open (§31). Next EW09 history/tabs.
+  [EW plan](ENVIRONMENT_WORKSPACE.md)§§30–31.
   AG17 pending; AG05 contract/dependencies fixed, not implemented. [AG plan](PRODUCT_MATURITY.md)§38.7.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
@@ -71,7 +72,6 @@ cleanupremainwithownersbelow;EWdeliverydoesnotclosethem.
   RSA/curve/GTK warnings retained.
   WSLg input, signed feed/cert, physical-machine/OS-bound fields and RTO open.
   User chose manual backups only; no automatic schedule.
-
 ## External observations and release conditions
 - PM03 real supplier allowlist/quota/actual response/final two-hop egress:
   owner operator; manually extract/check using installed UI and provide the

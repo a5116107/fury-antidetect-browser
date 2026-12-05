@@ -2086,6 +2086,7 @@ export function App() {
 
         {editing !== undefined && (
           <ProfileDialog
+            identityScope={workspaceScope}
             creationGrouping={creationGrouping}
             frontProxyEnabled={shell.front_proxy_enabled}
             projectId={active?.id ?? null}

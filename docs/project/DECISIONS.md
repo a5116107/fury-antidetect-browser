@@ -2426,3 +2426,14 @@ EW19／20完成后继续核对AG05，固定AliasMode003f367的公开OpenAPI实�
 事实：Cargo构建本次Agent后，紧接Tauri build会按externalBin复制旧侧车到target/debug/fury-agent.exe，导致运行仍答unknown profiles.identity；源码检查与编译通过不能证明新逻辑已加载。沿既有desktop/scripts/sidecar.mjs原位修复：消费cargo build --message-format=json的compiler-artifact executable，不按固定target/profile路径猜测；复制后源／侧车SHA-256必须相同。缺少或错误产物、构建失败、损坏复制均拒绝，不回退旧包。编译失败只打印真实rendered诊断，不输出整份产物清单。未新增构建器／profile目录／第二套侧车实现；Tauri标准beforeBuildCommand继续先构建Agent再构建桌面。
 
 node tools/test-sidecar.mjs实际运行原脚本的受控进程／文件系统夹具：Windows/Linux命名、不同缓存路径、SHA一致、缺失／错误／坏JSON、构建失败保留旧侧车与诊断、复制不一致拒绝全部PASS。实际Windows release和Linux1.100.0 release复用现有缓存构建并输出源／侧车匹配SHA；全局EW验收数量不因此增加。该构建阻塞修复完整交付，EW21本身继续按原合同与用户确认的Firefox缺口记录，不标全量完成。
+
+
+## 2026-12-05 — EW21身份重建真实交付边界与回执恢复
+
+用户确认先交付可用范围、保留Firefox缺口：Chromium真实Canvas替换后变化，恢复后精确回到原摘要；Camoufox159恢复旧seed仍得到不同Canvas。当前上游properties已经移除canvas:seed／fonts:spacing_seed，不虚称可恢复原身份。两核可创建不携带Cookie／站点存储／历史／凭据的新身份副本；Firefox原环境替换／恢复在共享领域、Agent与Server直接拒绝，不能仅靠隐藏按钮。EW21继续部分完成，EW26原26项为10已验／2部分／14待办；下一独立就绪验收EW09真实历史与当前标签读取。
+
+原位删除裸profiles.reseed、reseed_profile、reseedProfile及两步控件和112条闲置翻译，使用同一prepare／commit／status／restore领域合同。SQLite／PG预览、配置修订与摘要、原子恢复点、正常取锁竞争、当前权限／操作者／组织隔离与一次确认一次回执已验。同秒请求让UUID时间排序误删新记录，改为事务内单调operation_order并在完成时推进；20个已完成操作与20个未过期预览有界，TTL独立。SQL错误或丢失响应不推断未执行；指针只保存账号／来源／环境隔离的操作ID与动作，必须核对真实回执，不存秘密或自动重放。
+
+最终Windows Agent／正式侧车41ddf8ef946641da、Desktop f2780b087f5caebe、Server d8b471ee532eabd1；已加载index-zMYfUDK9.js，三份Agent字节一致。Windows双核实际运行／重启、普通原生面板／明暗／900×560／键盘、提交后丢回执恢复、真实PG/RLS及团队原生通过。Linux最终release Chromium实际噪声／副本与GTK/WebKit/AT-SPI正常交互通过，不把该结果当成最终Linux Gecko重建。Agent502通过＋2既有忽略／Desktop61／Platform18／Shared150；tsc/Vite、工作台逻辑、侧车真实脚本正反例、Python Ruff／JS语法通过；大bundle警告未掩盖。最小日志／截图及产物身份复用dist-win/environment-identity-*。
+
+测试自有浏览器／Agent／桌面／私有X11／WM／DBus／keyring／PG均正常退出回收，未改本机安装、系统代理或用户数据。四个确认归属且无当前entry引用的中间JS（DNFLgGGQ／EZrIYNzo／C8tXLRpA／BtfdGOXq）按原生Remove-Item实际删除11622158B；当前前端、必要回滚包、复用缓存、最小失败证据与历史宿主拒删对象保留。源码按既有授权提交／同步用户Fork，不发布PR或发行。

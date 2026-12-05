@@ -298,7 +298,7 @@ fn main() {
             commands::all_extensions_with,
             commands::profile_usage,
             commands::trim_profile,
-            commands::reseed_profile,
+            commands::profile_identity,
             commands::capture_persona,
             commands::mirror_start,
             commands::mirror_stop,

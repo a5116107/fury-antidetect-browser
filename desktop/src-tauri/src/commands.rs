@@ -4442,18 +4442,23 @@ pub async fn delete_blocklist(name: String) -> R<serde_json::Value> {
     Ok(crate::agent::call("blocklists.delete", serde_json::json!({ "name": name })).await?)
 }
 
-/// A new fingerprint seed. Local profiles only: a team profile's seed lives on
-/// the server, which never exposes it, and changing it there is its own
-/// decision with its own audit line — not built yet.
+/// Configuration-only identity operations use the same Agent/server contract.
 #[tauri::command]
-pub async fn reseed_profile(state: State<'_, AppState>, id: String, origin: Option<String>) -> R<serde_json::Value> {
-    if origin.as_deref() == Some("team") || (origin.is_none() && mode_of(&state) != "local") {
-        return Err(ApiErr::coded(
-            "err.reseedTeam",
-            "A team profile's fingerprint is kept on the server and cannot be changed from here yet.",
-        ));
-    }
-    Ok(crate::agent::call("profiles.reseed", serde_json::json!({ "id": id })).await?)
+pub async fn profile_identity(state: State<'_, AppState>, id: String, origin: Option<String>, action: String, request: Option<serde_json::Value>) -> R<serde_json::Value> {
+    let id=uuid::Uuid::parse_str(&id).map_err(|_|ApiErr::coded("identity.invalid", "Invalid environment identity"))?.to_string();
+    if !matches!(action.as_str(), "status"|"prepare"|"commit"|"restore") { return Err(ApiErr::coded("identity.invalid", "Unknown identity operation")); }
+    let actor = cookie_actor(&state, origin.as_deref())?;
+    let out = if local_for(&state, origin.as_deref()) {
+        crate::agent::call("profiles.identity", serde_json::json!({"id":id,"action":action,"request":request})).await?
+    } else {
+        state.call(if action=="status" {reqwest::Method::GET} else {reqwest::Method::POST}, &format!("/v1/profiles/{id}/identity"),
+            if action=="status" {Body::None} else {Body::Json(serde_json::json!({"action":action,"request":request}))}, true).await.map_err(|mut error| {
+                if let Some(code)=error.body.get("message").and_then(|v|v.as_str()).filter(|code|code.starts_with("identity.")) {error.code=Some(code.to_owned());}
+                error
+            })?
+    };
+    if cookie_actor(&state, origin.as_deref())? != actor { return Err(ApiErr::coded("identity.changed", "The selected workspace changed")); }
+    Ok(out)
 }
 
 // ---- capturing this machine as a persona ----------------------------------
