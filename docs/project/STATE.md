@@ -2,7 +2,6 @@
 
 <!-- resume:start -->
 EWauthorized2026-12-04;26=verifiedEW01-04+EW15(5)/EW05+EW16partial2/pending19.
-EW15CRUD/member/scopes/CAS/nativepermissions+syncPASS;§25.
 PG0025direct-profileEditProfileRLSfix/rollback/legacy/server69PASS;
 Agent496PASS-2existingignored/Desktop59/Shared146PASS;tsc/Vite/ruffPASS.
 LatestAgent631aa04f8430/Desktop310f15518b31/Servere41a9bc1d4d1nativePASS;
@@ -10,6 +9,7 @@ usecanonicalreleaseAgent:Tauricopiedoldsidecaroverdebugslot;notauthbug.
 EW05ChromiumexactCRUD/HMAC-CAS/CHIPS/compensation/nativePASS;§24.
 Geckoprovenanceopen;extensionnavigationunsupported;readonly;EW05partial.
 EW16rankservice/RLS/CAS/nativePASS;frontendchainopen;fixture9PASS/repeat0newroots.
+AG17newtasksapproved2026-12-05;planPRODUCT_MATURITY§38;0verified.
 Next=EW16stablefrontendtie-chain,thenEW17-18productgroups/preferences;
 Fury/main;EW05commit0161fe9;ownedorigin/custom/main;oneworktree;PiBrowseuntouched.
 Noinstall/OSproxychange/userbrowserstart-stop/usermigration.
