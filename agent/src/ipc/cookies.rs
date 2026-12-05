@@ -2,6 +2,7 @@
 //! Cookie exchange through the ordinary lifecycle, with one operation owner.
 use super::{Agent, Coded};
 use serde_json::{json, Value};
+use sha2::Digest;
 use std::{sync::Arc, time::Duration};
 
 /// Ephemeral phases live in the existing profile lease, not another scheduler.
@@ -12,6 +13,8 @@ pub(super) struct Progress {
     stage: String,
     cancel_requested: bool,
     can_cancel: bool,
+    #[serde(skip)]
+    batched: bool,
     #[serde(skip)]
     actor: [u8; 32],
 }
@@ -35,6 +38,7 @@ impl Exchange {
         use fury_shared::api::ProfileDataAction::*;
         match self {Self::Export=>CookiesExport,Self::Import(_)=>CookiesImport,Self::Manage(request)=>request.authority()}
     }
+    fn batched(&self)->bool{matches!(self,Self::Manage(request) if request.batched())}
     fn receipt(&self) -> bool { !matches!(self,Self::Manage(request) if request.read_only()) }
 }
 
@@ -135,7 +139,7 @@ impl super::ProfileOperation {
         self.cookie_cancelled()?;
         if let Some(progress) = slot.as_mut() {
             progress.stage = "exchanging".into();
-            progress.can_cancel = false;
+            progress.can_cancel = progress.batched;
         }
         Ok(())
     }
@@ -287,6 +291,7 @@ impl Agent {
     ) -> anyhow::Result<Value> {
         let operation = self.profile_operation(&id).await?;
         let receipt = incoming.receipt();
+        let batched=incoming.batched();
         if receipt { self.reserve_cookie_request(&id,&request,actor.as_ref()).await?; }
         *operation
             .control
@@ -298,6 +303,7 @@ impl Agent {
             cancel_requested: false,
             can_cancel: true,
             actor: actor_key(actor.as_ref()),
+            batched,
         });
         let action = incoming.authority();
         let mut opened_here = false;
@@ -326,12 +332,17 @@ impl Agent {
                         .to_owned()
                 }
             };
+            let import_scope={
+                let running=self.running.lock().await;let entry=running.get(&id).ok_or_else(||Coded{code:"ck.changed",message:"ck.changed".into()})?;
+                let capability=entry.health.as_ref().map(|health|json!({"engine":health.expected["engine"],"major":health.expected["engine_major"],"clientHints":health.expected["clientHints"]})).unwrap_or(Value::Null);
+                format!("{}:{:x}:{:x}",id,sha2::Sha256::digest(serde_json::to_vec(&capability)?),sha2::Sha256::digest(actor_key(actor.as_ref())))
+            };
             operation.cookie_cancelled()?;
             operation.cookie_stage("authorizing",true);
             self.profile_data_authority(&id, action, actor.as_ref()).await?;
             // Once a protocol write is dispatched it is not a reversible
             // cancellation point. Report its actual result, then close normally.
-            operation.begin_cookie_exchange()?;
+            if !batched {operation.begin_cookie_exchange()?;}
             let exchange = async {
                 match incoming {
                     Exchange::Import(cookies) => crate::cookies::import(&ws, &cookies).await.map(|r|
@@ -339,17 +350,25 @@ impl Agent {
                     Exchange::Export => crate::cookies::export(&ws).await.map(|rows| json!({"cookies":rows,
                         "scope":if crate::bidi::is_endpoint(&ws){"default_partition"}else{"profile"},
                         "complete":!crate::bidi::is_endpoint(&ws)})),
-                    Exchange::Manage(request) => crate::cookies::manage::run(&ws,&id,self.store.vault(),request,
-                        ||self.profile_data_authority(&id,action,actor.as_ref())).await,
+                    Exchange::Manage(request) if batched => {
+                        crate::cookies::manage::run(&ws,&import_scope,self.store.vault(),request,|dispatch| {let operation=&operation;let actor=&actor;let id=&id;let agent=self.as_ref();async move {
+                            agent.profile_data_authority(&id,action,actor.as_ref()).await?;
+                            if dispatch {operation.begin_cookie_exchange()?;}else{operation.cookie_stage("exchanging",true);operation.cookie_cancelled()?;}
+                            Ok(())
+                        }}).await
+                    },
+                    Exchange::Manage(request) => crate::cookies::manage::run(&ws,
+                        &if matches!(request,crate::cookies::manage::Request::ImportPreview{..}) {import_scope.clone()}else{id.clone()},self.store.vault(),request,
+                        |_|self.profile_data_authority(&id,action,actor.as_ref())).await,
                 }
             };
-            let result = tokio::time::timeout(Duration::from_secs(30), exchange).await
+            let result = tokio::time::timeout(Duration::from_secs(if batched{300}else{30}), exchange).await
                 .map_err(|_| Coded { code: "ck.outcomeUnknown", message: "ck.outcomeUnknown".into() })??;
             // Do not return exported secrets after an in-flight revocation.
             // Import may have applied: the coded error tells the operator to
             // inspect current state rather than repeating the write blindly.
             operation.cookie_stage("confirming",false);
-            self.profile_data_authority(&id, action, actor.as_ref()).await?;
+            if !batched {self.profile_data_authority(&id, action, actor.as_ref()).await?;}
             Ok(result)
         }.await;
         operation.cookie_stage("finishing", false);
@@ -409,6 +428,7 @@ mod tests {
             let registry = Default::default();
             let operation = ProfileOperation::require(&registry, "p1").unwrap();
             *operation.control.cookie.lock().unwrap() = Some(Progress {
+                batched:false,
                 request_id: "fixture".into(),
                 stage: "authorizing".into(),
                 can_cancel: true,
@@ -473,6 +493,7 @@ mod tests {
             token: "fixture-session".into(),
         };
         *operation.control.cookie.lock().unwrap() = Some(Progress {
+            batched:false,
             request_id: "fixture-request".into(),
             stage: "starting".into(),
             cancel_requested: false,
@@ -645,4 +666,13 @@ mod tests {
         result.await.unwrap();
         assert!(ProfileOperation::require(&registry, "p1").is_ok());
     }
+    #[test]
+    fn batched_cancel_acknowledges_inflight_batch_without_dispatching_another(){
+        let registry=Default::default();let operation=ProfileOperation::require(&registry,"batch").unwrap();
+        *operation.control.cookie.lock().unwrap()=Some(Progress{request_id:"id".into(),stage:"preparing".into(),cancel_requested:false,can_cancel:true,batched:true,actor:[0;32]});
+        operation.begin_cookie_exchange().unwrap();assert!(operation.control.cookie.lock().unwrap().as_ref().unwrap().can_cancel);
+        operation.control.cancel.store(true,std::sync::atomic::Ordering::SeqCst);
+        assert!(operation.begin_cookie_exchange().is_err(),"The next write is fenced; current readback is not cancelled");
+    }
+
 }

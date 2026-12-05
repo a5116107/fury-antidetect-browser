@@ -3462,3 +3462,25 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 .siteActivityTable code { white-space: normal; overflow-wrap: anywhere; }
 .siteActivityContext { justify-content: space-between; }
 .siteActivityPrivacy > p { flex: 1; min-width: 200px; margin: 0; }
+
+/* Cookie import is a staged task within the existing data workspace. */
+.cookieImport { display: grid; gap: var(--s-3); }
+.cookieImportHeader { display:flex; align-items:center; justify-content:space-between; gap:var(--s-3); flex-wrap:wrap; }
+.cookieImportHeader h3 { margin:0; font-size:15px; }
+.cookieImportHeader > div { display:flex; gap:var(--s-2); }
+.cookieImportInput > summary { cursor:pointer; margin-bottom:var(--s-3); color:var(--text-dim); font-size:13px; }
+.cookieImportInput[open] { padding-bottom:var(--s-3); border-bottom:1px solid var(--line); }
+.cookieImportInput > label { display: grid; gap: var(--s-1); margin-block:var(--s-2); font-size: 13px; }
+.cookieImportInput textarea { width: 100%; font-family: var(--mono); resize: vertical; min-height: 90px; }
+.cookieImportSummary, .cookieImportSelection { display:flex; flex-wrap:wrap; gap:var(--s-3); align-items:center; }
+.cookieImportSummary { padding:var(--s-3); background:var(--raised); border:1px solid var(--line); border-radius:var(--r); }
+.cookieImportTable { overflow:auto; max-height:280px; min-height:80px; border:1px solid var(--line); border-radius:var(--r-sm); }
+.cookieImportTable table { width:100%; }
+.cookieImportTable td { max-width:260px; overflow-wrap:anywhere; vertical-align:top; }
+.cookieImport .cookiePagination { padding:0; }
+.cookieImport > .verdict { overflow-wrap:anywhere; }
+.cookieImport > .verdict details { max-height:220px; overflow:auto; }
+.cookieExport { margin-top:var(--s-5); padding-top:var(--s-4); border-top:1px solid var(--line); }
+.cookieExport textarea { width:100%; display:block; margin-top:var(--s-3); font-family:var(--mono); }
+
+.cookieImportInput > button, .cookieImport > button { justify-self:start; width:auto; }

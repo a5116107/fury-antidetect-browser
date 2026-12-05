@@ -41,6 +41,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .merge(profile_groups::routes())
         .merge(profile_identity::routes())
         .merge(crate::oidc::routes())
+        .route("/v1/cookies/parse",post(parse_cookie_input).layer(axum::extract::DefaultBodyLimit::max(64*1024*1024)))
         .route("/v1/auth/login", post(login))
         .route("/v1/auth/logout", post(logout))
         .route("/v1/auth/login/totp", post(crate::security::login_totp))
@@ -3096,6 +3097,13 @@ async fn profile_health_access(
     if perms == PermSet::NONE { return Err(ApiError::NotFound); }
     if !perms.has(Perm::View) { return Err(ApiError::Denied(Perm::View)); }
     Ok(Json(json!({"view":true,"diagnose":perms.has(Perm::Launch)&&perms.has(Perm::ExportCookies)})))
+}
+
+/// Parse caller-supplied text only; never reads a browser or stores input.
+async fn parse_cookie_input(_caller:Caller,Json(input):Json<fury_shared::cookie_input::Input>)->ApiResult<Json<serde_json::Value>>{
+    let cookies=tokio::task::spawn_blocking(move||fury_shared::cookie_input::complete(&input))
+        .await.map_err(|_|ApiError::BadRequest("ci.invalid".into()))?.map_err(|code|ApiError::BadRequest(code.into()))?;
+    Ok(Json(json!({"cookies":cookies})))
 }
 
 /// Revalidate current rights and the exact active launch lease, rather than

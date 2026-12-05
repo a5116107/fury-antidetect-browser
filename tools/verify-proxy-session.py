@@ -126,6 +126,12 @@ def native_click(pid, x, y, width, height):
     user.SetThreadDpiAwarenessContext.restype = wintypes.HANDLE
     user.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
     user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user.GetForegroundWindow.restype = wintypes.HWND
+    user.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user.WindowFromPoint.argtypes = [wintypes.POINT]
+    user.WindowFromPoint.restype = wintypes.HWND
+    user.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    user.GetAncestor.restype = wintypes.HWND
     previous = user.SetThreadDpiAwarenessContext(wintypes.HANDLE(-4))
     try:
         hwnd = native_window(user, pid)
@@ -133,15 +139,22 @@ def native_click(pid, x, y, width, height):
         assert user.SetWindowPos(hwnd, None, 30, 30, 0, 0, 0x11)
         outer = wintypes.RECT()
         user.GetWindowRect(hwnd, ctypes.byref(outer))
-        user.SetCursorPos(outer.left+80, outer.top+15)
+        assert user.SetCursorPos(outer.left+80, outer.top+15), f'Native title pointer denied: {ctypes.get_last_error()}'
         user.mouse_event(2, 0, 0, 0, 0)
         user.mouse_event(4, 0, 0, 0, 0)
         time.sleep(.1)
+        if user.GetForegroundWindow() != hwnd:
+            user.SetForegroundWindow(hwnd)
+        assert user.GetForegroundWindow() == hwnd, 'The supplied fixture window must own foreground input before clicking'
         origin, rect = wintypes.POINT(), wintypes.RECT()
         assert user.ClientToScreen(hwnd, ctypes.byref(origin))
         assert user.GetClientRect(hwnd, ctypes.byref(rect))
         px, py = origin.x+round(x*rect.right/width), origin.y+round(y*rect.bottom/height)
-        user.SetCursorPos(px, py)
+        assert user.SetCursorPos(px, py), f'Native action pointer denied: {ctypes.get_last_error()}'
+        pointer = wintypes.POINT()
+        assert user.GetCursorPos(ctypes.byref(pointer))
+        assert (pointer.x, pointer.y) == (px, py), 'The OS pointer must reach the intended control'
+        assert user.GetAncestor(user.WindowFromPoint(pointer), 2) == hwnd, 'Another OS window covers the intended fixture control'
         user.mouse_event(2, 0, 0, 0, 0)
         user.mouse_event(4, 0, 0, 0, 0)
         return dict(pixel=[px, py], client=[rect.right, rect.bottom], css=[x, y, width, height], dpi=user.GetDpiForWindow(hwnd))

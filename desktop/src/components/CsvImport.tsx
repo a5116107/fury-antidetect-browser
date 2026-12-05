@@ -14,7 +14,6 @@ import {
   isBarSeparated,
   looksLikeHeader,
   mapHeader,
-  parseCookieCell,
   parseCsv,
   SECRET_FIELDS,
   splitMulti,
@@ -102,7 +101,7 @@ export function CsvImport({
 
     const cookies = get(row, "cookies");
     if (cookies) {
-      const list = parseCookieCell(cookies, site, Math.floor(Date.now() / 1000));
+      const list = await api.parseCookieInput({text:cookies,target:site}).then(result=>result.cookies).catch(()=>null);
       if (!list) {
         notes.push(`Cookies: ${cookies}`);
         warnings.push(t("csv.cookiesUnread"));

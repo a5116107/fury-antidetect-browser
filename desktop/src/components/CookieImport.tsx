@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import {useEffect,useRef,useState} from "react";
+import {api,type CookieImportPreview,type CookieImportResult,type CookieInput,type Profile} from "../api";
+import {useI18n,type Key} from "../i18n";
+
+export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,input,onInput}:{
+  profile:Profile;busy:boolean;canWrite:boolean;
+  perform:<T>(action:(id:string)=>Promise<T>)=>Promise<T|undefined>;
+  onDirty:(dirty:boolean)=>void;onReview:()=>void;input:CookieInput;onInput:(input:CookieInput)=>void;
+}) {
+  const {t,say}=useI18n();
+  const [preview,setPreview]=useState<CookieImportPreview|null>(null);
+  const [selected,setSelected]=useState<Set<number>>(new Set());
+  const [editingInput,setEditingInput]=useState(false);
+  const [resultOffset,setResultOffset]=useState(0);
+  const [ack,setAck]=useState(false),[result,setResult]=useState<CookieImportResult|null>(null);
+  const [localError,setLocalError]=useState<string|null>(null),[unknown,setUnknown]=useState(false),[expired,setExpired]=useState(false);
+  const alive=useRef(true),file=useRef<HTMLInputElement>(null),generation=useRef(0),flight=useRef(false),permitted=useRef(canWrite);
+  const panel=useRef<HTMLElement>(null),focusBack=useRef<HTMLElement|null>(null);
+  useEffect(()=>{if(!busy&&focusBack.current){if(document.activeElement===document.body)(focusBack.current.isConnected&&!focusBack.current.matches(":disabled")?focusBack.current:panel.current)?.focus();focusBack.current=null;}},[busy]);
+  permitted.current=canWrite;
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;onDirty(false);};},[onDirty]);
+  useEffect(()=>{onDirty(!!input.text.trim()&&!result);},[input.text,result,onDirty]);
+  useEffect(()=>{if(!canWrite){generation.current++;setPreview(null);setSelected(new Set());onInput({text:"",target:""});}},[canWrite]);
+  useEffect(()=>{if(!preview)return;setExpired(false);const timer=setTimeout(()=>setExpired(true),Math.max(0,preview.token.expires_at*1000-Date.now()));return()=>clearTimeout(timer);},[preview]);
+  const edit=(next:CookieInput)=>{generation.current++;onInput(next);setPreview(null);setSelected(new Set());setResult(null);setAck(false);setUnknown(false);setLocalError(null);};
+  const prepare=async(offset=0,rebuild=false)=>{
+    if(flight.current||!canWrite)return;focusBack.current=document.activeElement instanceof HTMLElement?document.activeElement:null;flight.current=true;const epoch=++generation.current;
+    const read=await perform(id=>api.previewCookieImport(profile.id,profile.origin,id,input,rebuild?undefined:preview?.token,offset));
+    flight.current=false;
+    if(read&&alive.current&&permitted.current&&epoch===generation.current){setPreview(read);setEditingInput(!!read.counts.needs_target);if(!preview||rebuild){setSelected(new Set(read.ready));setResult(null);setUnknown(false);}setAck(false);}
+  };
+  const apply=async()=>{
+    if(flight.current||!preview||!ack||!selected.size||expired||unknown)return;
+    focusBack.current=document.activeElement instanceof HTMLElement?document.activeElement:null;flight.current=true;const epoch=++generation.current;setAck(false);
+    let uncertain=true;
+    const response=await perform(id=>api.applyCookieImport(profile.id,profile.origin,id,input,preview.token,[...selected].sort((a,b)=>a-b)).catch(error=>{
+      const code=(error as {code?:string}).code;
+      if(code?.startsWith("ci.")||["ck.partitionUnknown","ck.accessChanged","ck.alreadyHandled"].includes(code??""))uncertain=false;
+      throw error;
+    }));
+    flight.current=false;
+    if(!alive.current||!permitted.current||epoch!==generation.current)return;
+    if(response){setResultOffset(0);setResult(response);setPreview(null);if(response.state==="applied")onInput({text:"",target:input.target});}else{setUnknown(uncertain);}
+  };
+  return <section ref={panel} tabIndex={-1} className="cookieImport" aria-label={t("ci.title")}>
+    <div className="cookieImportHeader"><h3>{t("ci.title")}</h3><div><button disabled={busy||!canWrite} onClick={()=>file.current?.click()}>{t("ci.file")}</button><button className="primary" disabled={busy||!canWrite||!input.text.trim()} onClick={()=>{void prepare(0,true);}}>{t(preview?"ci.repreview":"ci.preview")}</button></div></div>
+    <details className="cookieImportInput" open={!preview||editingInput} onToggle={e=>setEditingInput(e.currentTarget.open)}><summary>{t("ci.editInput")}</summary>
+      <p className="hint">{t("ci.supported")}</p>
+      <input ref={file} type="file" accept=".json,.txt,.cookies,text/plain,application/json" hidden onChange={async e=>{
+        const chosen=e.target.files?.[0];e.target.value="";if(!chosen)return;
+        if(chosen.size>10*1024*1024){setLocalError(t("ci.tooLarge"));return;}
+        const epoch=generation.current;try{const text=await chosen.text();if(alive.current&&epoch===generation.current)edit({...input,text});}catch{setLocalError(t("ci.fileFailed"));}
+      }}/>
+      <label htmlFor="cookie-import-input">{t("ci.input")}</label>
+      <textarea id="cookie-import-input" rows={5} spellCheck={false} value={input.text} disabled={busy||!canWrite} onChange={e=>edit({...input,text:e.target.value})}/>
+      <label htmlFor="cookie-import-target">{t("ci.target")}<input id="cookie-import-target" placeholder="https://example.test" value={input.target} disabled={busy||!canWrite} onChange={e=>edit({...input,target:e.target.value})}/></label>
+      <p className="hint">{t("ci.targetHint")}</p>
+      {localError&&<p className="error" role="alert">{localError}</p>}
+    </details>
+    {preview&&<>
+      <div className="cookieImportSummary" role="status"><strong>{t("ci.total",{n:preview.total})}</strong>
+        {(["ready","needs_target","unsupported","duplicate","invalid"] as const).map(state=><span key={state}>{t(`ci.state.${state}`)} {preview.counts[state]??0}</span>)}
+      </div>
+      <p className="hint">{t("ci.masked")}</p>
+      {!preview.capacity_ok&&<p className="warn">{t("ci.capacity")}</p>}
+      {expired&&<p className="warn" role="status">{t("ci.expired")}</p>}
+      <div className="cookieImportSelection"><button disabled={busy||!preview.ready.length} onClick={()=>{setSelected(new Set(preview.ready));setAck(false);}}>{t("ci.selectReady")}</button><button disabled={busy||!selected.size} onClick={()=>{setSelected(new Set());setAck(false);}}>{t("ci.clearSelection")}</button><span>{t("ci.chosen",{n:selected.size})}</span></div>
+      <div className="cookieImportTable" tabIndex={0}><table className="grid"><thead><tr><th>{t("cm.select")}</th><th>{t("ci.source")}</th><th>{t("cm.domain")}</th><th>{t("col.name")}</th><th>{t("ci.disposition")}</th></tr></thead><tbody>
+        {preview.rows.map(row=><tr key={row.index}><td><input type="checkbox" aria-label={t("ci.selectRow",{n:row.index})} disabled={busy||row.state!=="ready"} checked={selected.has(row.index)} onChange={e=>{setSelected(previous=>{const next=new Set(previous);if(e.target.checked)next.add(row.index);else next.delete(row.index);return next;});setAck(false);}}/></td><td>{row.index} · {row.format}<div className="hint">{t("ci.line",{n:row.line})}</div></td><td>{row.cookie.domain??"—"}<div className="hint">{row.cookie.path??"/"}{row.cookie.partitionKey?" · "+t("cm.partition"):""}</div></td><td>{row.cookie.name??"—"}<div className="hint">{row.cookie.expires?new Date(row.cookie.expires*1000).toLocaleString():t("cm.session")}</div></td><td>{t(`ci.state.${row.state}`)}{row.state==="ready"&&<div className="hint">{t(row.effect==="add"?"ci.add":"ci.update")}</div>}{row.superseded_by&&<div className="hint">{t("ci.superseded",{n:row.superseded_by})}</div>}{row.code&&<div className="hint">{say({code:row.code})}</div>}</td></tr>)}
+      </tbody></table></div>
+      <div className="cookiePagination"><button disabled={busy||preview.offset===0} onClick={()=>{void prepare(Math.max(0,preview.offset-100));}}>{t("activity.previous")}</button><button disabled={busy||preview.next_offset===null} onClick={()=>{void prepare(preview.next_offset!);}}>{t("cm.nextPage")}</button></div>
+      <label className="check"><input type="checkbox" checked={ack} disabled={busy||!selected.size||unknown||expired} onChange={e=>setAck(e.target.checked)}/>{t("ci.confirm",{n:selected.size})}</label>
+      <p className="hint">{t("ci.cancelMeaning")}</p>
+      <button className="primary" disabled={busy||!canWrite||!ack||!selected.size||unknown||expired} onClick={()=>{void apply();}}>{t("ci.apply",{n:selected.size})}</button>
+    </>}
+    {unknown&&<div className="verdict bad" role="status"><strong>{t("ci.unknown")}</strong><button disabled={busy} onClick={onReview}>{t("ci.inspect")}</button></div>}
+    {result&&<div className={result.state==="applied"?"verdict good":"verdict bad"} role="status"><strong>{t(result.state==="applied"?"ci.complete":"ci.partial")}</strong><p>{t("ci.results",{applied:result.applied,failed:result.failed,notRun:result.not_run})}</p>{result.reason&&<p>{t((`ci.reason.${result.reason}`) as Key)}</p>}<button disabled={busy} onClick={onReview}>{t("ci.inspect")}</button><details><summary>{t("ci.rowResults")}</summary>{result.results.slice(resultOffset,resultOffset+100).map(row=><p key={row.index}>{row.index} · {t((`ci.result.${row.state}`) as Key)}</p>)}{result.results.length>100&&<div className="cookiePagination"><button disabled={resultOffset===0} onClick={()=>setResultOffset(n=>Math.max(0,n-100))}>{t("activity.previous")}</button><span>{resultOffset+1}–{Math.min(resultOffset+100,result.results.length)} / {result.results.length}</span><button disabled={resultOffset+100>=result.results.length} onClick={()=>setResultOffset(n=>n+100)}>{t("cm.nextPage")}</button></div>}</details></div>}
+  </section>;
+}

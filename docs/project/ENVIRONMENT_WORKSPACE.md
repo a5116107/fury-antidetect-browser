@@ -764,3 +764,34 @@ SQL提交异常、连接丢失与5xx属于结果未知，Agent返回identity.unc
 最小证据位于dist-win/environment-activity-{native.log,compact.log,team-native.log,cookie-regression.log,frontend.log,artifacts.json}和明暗／最小窗口截图；异步立即断言、失焦、普通启动未开放调试连接的错误假设及拒权包装器失败另存before日志。Agent／桌面／浏览器／PG／私有Linux会话与新成功夹具均退出回收，未改本机安装、真实用户库或系统代理。7个本轮失去引用的JS实际删除20428763B；加EW21的11622158B，本轮累计释放32050921B。宿主拒删根和历史拒删资产、必要回滚包与复用缓存保留，不重复尝试。
 
 EW09和EW10源码与其服务／产品验收收口：EW原26项为12已验证／EW05和EW21部分2／待办12。旧Firefox分区／确定性身份缺口、EW06–08完整导入导出、EW11–14精准清理、EW22–26接口／最终平台与交付，以及AG17／原PM外部验收均按原定义继续。下一依赖就绪分支为EW06的Chromium格式识别与真实预览／分批导入；不把当前旧文本交换入口视为已完成新导入体验。
+
+
+## 34. EW06自动识别与可核对导入实施合同（2026-12-06）
+
+沿cookies.rs／cookies::manage与既有profile.cookies.manage领域实现，shared-rs增加唯一文本结构解析器：CDP/Puppeteer数组、cookies数组包裹、单对象／多段JSON、Cookie-Editor别名、Netscape（#HttpOnly_）、Cookie请求头／键值串。现有CsvImport同样调用此解析器，删除csv.ts中第二套Cookie解析／一年有效期与站点特判；缺失目标／无效字段／过期／无法保真能力逐条说明，不打印输入或秘密。请求头目标为用户明确填写的精确主机，不猜父域、HttpOnly或长期有效期；默认会话语义，网页／内核后续持久性单独验。
+
+导入预览只返回元数据、来源行／格式、可导入／缺信息／不兼容／被后项替代／无效、已有键更新与数量。输入10MiB／10k条有界，CPU工作离开UI线程；表格一次100行。值留在用户当前输入内，不新增数据库草稿或永久URL/Cookie清单。预览HMAC绑定环境／输入／初始Cookie集合修订／新增更新索引／内核能力与10分钟过期，翻页保持同一已签名预览，提交才再次核对实际集合；输入变化／当前记录变化必须重新预览，网页不能绕过预览更换Cookie。重复精确键只最后有效项被选，分区／hostOnly不降级。新Firefox完整分区CRUD仍缺，完整EW06验收继续保留该分支，不把“不支持”算两核导入已完成。
+
+提交默认全选有效行，可明确取消选择；整批本地校验先于第一条写入，每批25条，批前复核权限／取消／当前版本。每批写入后读真实浏览器，逐条已应用／未应用／需核对／未执行；检测同域容量约束与既有未选记录逐出，不伪装全部成功。已派发批次等待读回再受理取消，后续不继续；源数据不自动清空、无假撤销、不自动重放结果未知请求。沿原profile_operation／临时启动／正常关闭／团队租约／回执，无另一套调度器。旧内部数组调用继续经同一规范化与预检；公共HTTP scope仍EW22，不借本次变更扩大。
+
+界面原位替换旧“粘贴后直接写入”，输入／选择文件→核对预览→确认数量→真实结果，保留原导出入口至EW07完善；无值回显、加载／取消／部分成功／过期／权限变化／草稿离开确认、明暗／900×560／焦点复验。AIGC Radar · aigcnews.cn检索并读取Ruixen MIT AddTaskSheet原始源码；其Motion／Tailwind／音效及白黑视觉不适合既有批准设计，仅核对输入／确认分区思路，不引入依赖或复制模板视觉。验收使用真实Chromium与团队RLS／原生普通控件，10k预览性能和失败路径明确；原Cookie管理／身份／工作台回归保留。
+
+### 34.1 Chromium 导入验收、验证器修复与交付边界
+
+已完成 Chromium 的共享解析、只读预览、勾选确认、分批写入／真实读回、取消和原生导入旅程。删除 csv.ts 的第二套解析器55行及15语言的90条闲置旧导入文案；CSV 失败仍按原合同保留在加密登录备注，但15语言的提示不再错误地声称仅支持请求头或JSON。添加CSV共享入口回归：混合Netscape／请求头沿同一解析器，缺目标和部分坏行整体拒绝，不静默丢行。
+
+- `cargo test --locked -p fury-agent cookies -- --nocapture` 最终36通过，包含签名快照分页／提交时重新核对、逐出后最终回执、取消与容量边界；该集包含原生命周期与双核适配测试。此前全套Agent518＋2既有忽略、Desktop61、Server69、Shared152通过保留为对应基线证据，不冒称完整全套在每次末尾重跑。新增CSV入口后 `cargo test --locked -p fury-shared cookie_input -- --nocapture` 为3通过／150过滤。
+- `python tools/verify-cookie-import.py --agent target/debug/fury-agent.exe --core <现有158>` 的真实服务验证覆盖混合格式、hostOnly／会话／有效期、值不投影、重复取最后有效、输入与Cookie集合CAS、回执重放拒绝、10k／容量、并行取消和其他Cookie保留。最终分页实现已由最终Agent原生流程读回；单独Windows服务样本312ms，Linux最终同脚本10k为177ms，取消50条已读回／950条未派发。
+- `python tools/verify-cookie-import.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --core <现有158> --native-only` 最终两尺寸PASS。真实Tauri普通控件完成文件内容识别、缺目标补全、重复／坏行、勾选与确认、独立浏览器读回、翻页保留选择、关闭／切页取消与真正丢弃、重开无秘密草稿；最终10k为1280窗口1180ms、900×560窗口1254ms，各100行DOM。每种尺寸显式设置并核验真实深／浅主题，不把上次遗留主题当覆盖。键盘焦点、无横向溢出、console／page／network错误0。
+- `python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --core <现有158> --cookie-lifecycle` 最终PASS：真实PG／RLS、两Agent、当前租约、输入解析鉴权、窄权限／撤权拒绝、新会话Cookie读回、Tauri团队导入、原Cookie／组／顺序／两跳体检与加密包保留。没有操作外部团队库。
+- `node tools/verify-cookie-panel.mjs` 最终PASS：真实React组件、合成传输，管理／导入／网站既有回归与撤权／迟回执隔离；新增切页草稿用例先失败后通过。原代码只切换tab，确认“丢弃”后输入仍保留；现在原位清空输入与目标，取消则保持。此组件证据不代替上述真实服务。
+
+两个验证问题已定位而非掩盖：预览翻页原先重新比较正在临时启动环境的Cookie集合，使合法旧预览分页失败；现翻页读取同一已签名观察，提交才重新核对，回归先红后绿。Linux大请求超时则为验证器FileIO.write允许短写，旧脚本只写一次就等响应；共享write_all写完帧或明确报关闭，>1MiB碎片写入／零写入回归及真实Linux同10k数据通过。
+
+扩展 `--handoff` 回归的团队导入与双向交接通过，但本次宿主原生“启动并切换”未通过。保留最初超时、先恢复窗口再量坐标仍未收到可信click、以及最终Win32前台归属断言失败的证据；当前不是Cookie服务失败。验证器原位增加坐标／前台／落点检查和有界可信事件等待，避免静默等待35秒后误判。没有用DOM click替代OS激活，也没有将这次整套handoff计为PASS；owner宿主交互会话／操作者，释放条件为指定隔离窗口可获得前台后重验此子步骤。既有EW19–20的历史证据保留，本次观察单独开放。
+
+最终Windows Agent／正式侧车670f457d4729a4e1、Desktop86c47a01da1be1f5、Serverd9b01c449648b7cf；原生实际加载index-CCVGJ7Kj.js与index-vxLOaSyT.css，三份Agent字节一致。`npm --prefix desktop run build`、custom-protocol桌面构建、Rust新文件格式、Python Ruff／语法、JS语法与diff检查通过；既有大bundle警告保留。最小证据／截图／产物及源码身份在dist-win/cookie-import-*。
+
+新成功和失败夹具均退出并回收自有浏览器／Agent／WebView／PG／私有Linux会话，新Cookie与团队临时根为0。按当前entry、文件归属和链接检查后，9个本轮无引用中间JS／CSS已用原生Remove-Item实际删除20728196B；当前JS／CSS／字体、复用缓存和回滚包保留。历史宿主拒删对象没有重试。未安装新版、变更系统代理、启动／停止真实用户环境或迁移用户库。
+
+EW原26项仍为12已验证／3部分／11待办：EW06的Chromium完整导入链路已验，Firefox全分区来源仍依赖EW05，不以“不支持”冲销验收；EW21确定性Firefox恢复缺口也保留。下一就绪任务是EW07范围／格式无损检查与系统文件保存，继而EW08整合完整管理旅程；EW11–14、EW22–26及AG17和原PM外部验收不被本次导入关闭。

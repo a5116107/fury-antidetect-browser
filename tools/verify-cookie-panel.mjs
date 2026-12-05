@@ -42,6 +42,12 @@ try{
  };
  api.exportCookies=async()=>{active=true;stage="starting";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
  api.importCookies=async()=>{active=true;stage="exchanging";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
+ api.previewCookieImport=async(_id,_origin,_request,input)=>({token:{expires_at:Math.floor(Date.now()/1000)+600,signature:"fixture"},total:3,counts:{ready:1,duplicate:1,invalid:1},rows:[
+  {index:1,line:1,format:"json",state:"ready",code:null,superseded_by:null,cookie:{name:"import-fixture",domain:"example.test",path:"/"},effect:"add"},
+  {index:2,line:2,format:"json",state:"duplicate",code:null,superseded_by:1,cookie:{name:"duplicate",domain:"example.test",path:"/"},effect:"update"},
+  {index:3,line:3,format:"json",state:"invalid",code:"ci.invalid",superseded_by:null,cookie:{},effect:"add"}],ready:[1],capacity_ok:true,engine:"chromium",offset:0,next_offset:null});
+ api.applyCookieImport=async()=>{active=true;stage="exchanging";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
+ (window as any).importFinish=()=>{active=false;complete?.({state:"applied",reason:null,applied:1,failed:0,not_run:0,results:[{index:1,state:"applied"}]})};
  api.cookieOperation=async(_id,_request,cancel)=>{if(cancel&&stage==="starting"){requested=true;setTimeout(()=>{active=false;reject?.({code:"ck.cancelled"})},120)}return {active,operation:{stage,can_cancel:stage==="starting",cancel_requested:requested}}};
  (window as any).fixtureFinish=()=>{active=false;complete?.({imported:1,skipped:0,session_only:0,complete:false,scope:"default_partition",cookies:[{name:"fixture",value:"fixture-text",domain:"example.test"}]})};
  let activityDone:any=null,activityReject:any=null;
@@ -142,26 +148,33 @@ try{
   }
  }
  await dialog.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
- await button('从环境读取').click();await button('取消操作').waitFor();
- await button('取消操作').click();
+ await page.locator('#cookie-import-input').fill('Cookie: discarded=DISCARDED_SECRET');
+ await dialog.getByRole('tab').first().click();
+ await page.getByRole('dialog').filter({hasText:'放弃未保存的 Cookie 修改？'}).getByRole('button',{name:'取消',exact:true}).click();
+ assert.equal(await page.locator('#cookie-import-input').inputValue(),'Cookie: discarded=DISCARDED_SECRET','Cancel tab change keeps the draft');
+ await dialog.getByRole('tab').first().click();
+ await page.getByRole('dialog').filter({hasText:'放弃未保存的 Cookie 修改？'}).getByRole('button',{name:'丢弃草稿',exact:true}).click();
+ await dialog.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
+ assert.equal(await page.locator('#cookie-import-input').inputValue(),'','Confirmed discard removes the input rather than keeping a hidden secret draft');
+ await page.locator('#cookie-import-input').fill('[{"name":"fixture","value":"SECRET_RAW_INPUT","domain":"example.test"}]');
+ await button('预览导入').click();await dialog.getByText('共识别 3 条记录',{exact:true}).waitFor();
+ assert.equal(await button('导入 1 条').isDisabled(),true);
+ assert.ok(!(await dialog.locator('.cookieImportTable').innerText()).includes('SECRET_RAW_INPUT'));
+ await dialog.getByRole('checkbox',{name:'确认导入所选 1 条，并更新其中匹配的已有记录。',exact:true}).check();
+ await button('导入 1 条').click();await dialog.getByText('正在交换 Cookie，等待确定结果…',{exact:true}).waitFor();
+ await page.evaluate(()=>window.importFinish());await dialog.getByText('导入已核对',{exact:true}).waitFor();
+ await dialog.locator('summary').filter({hasText:'从环境读取'}).click();
+ await button('读取导出 JSON').click();await button('取消操作').waitFor();await button('取消操作').click();
  await dialog.getByText('已在 Cookie 交换前取消，现有数据未改动。',{exact:true}).waitFor();
- await page.locator('#ck-text').fill('[{"name":"fixture","value":"x","domain":"example.test"}]');
- await button('写入环境').click();await dialog.getByText('正在交换 Cookie，等待确定结果…',{exact:true}).waitFor();
- assert.equal(await button('取消操作').count(),0);
- await page.evaluate(()=>window.fixtureFinish());
- await dialog.getByText(/已写入/).waitFor();
- await button('从环境读取').click();await button('取消操作').waitFor();
- await page.evaluate(()=>window.fixtureFinish());
+ await button('读取导出 JSON').click();await page.evaluate(()=>window.fixtureFinish());
  await dialog.getByText(/本次只读取默认用户上下文，非完整环境导出/).waitFor();
+ assert.ok((await page.locator('#ck-text').inputValue()).includes('fixture-text'));
  await button('关闭').click();
  const discard=page.getByRole('dialog').filter({hasText:'放弃未保存的 Cookie 修改？'});
  await discard.getByRole('button',{name:'丢弃草稿',exact:true}).click();
- await page.getByRole('button',{name:'撤销测试读取权限',exact:true}).click();
- await page.getByRole('button',{name:'重新打开面板',exact:true}).click();
+ await page.getByRole('button',{name:'撤销测试读取权限',exact:true}).click();await page.getByRole('button',{name:'重新打开面板',exact:true}).click();
  await dialog.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
- await page.locator('#ck-text').fill('[{"name":"fixture","value":"x","domain":"example.test"}]');
- assert.equal(await button('从环境读取').isDisabled(),true);
- assert.equal(await button('写入环境').isDisabled(),true);
+ assert.equal(await page.locator('#cookie-import-input').isDisabled(),true);
  await dialog.getByRole('tab',{name:'访问网站',exact:true}).click();
  assert.equal(await button('读取网站记录').isDisabled(),true,'Cookie export does not silently grant activity');
  await page.evaluate(()=>window.activityGrant(true));await button('读取网站记录').click();

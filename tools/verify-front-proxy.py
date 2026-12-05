@@ -147,6 +147,16 @@ def proxy(user, password, routes, hide_unauthenticated=False):
     return server
 
 
+def write_all(stream, data):
+    """File/socket writes may be short; never wait for a reply to half a frame."""
+    remaining = memoryview(data)
+    while remaining:
+        count = stream.write(remaining)
+        if count is None or count <= 0:
+            raise OSError("IPC stream closed during request write")
+        remaining = remaining[count:]
+
+
 class Agent:
     def __init__(self, executable, core, home, native_endpoint=False):
         self.env = os.environ.copy()
@@ -221,7 +231,7 @@ class Agent:
 
     def call(self, method, params=None, error=False, code=None):
         with self.connect() as stream:
-            stream.write((json.dumps({"id": 1, "method": method, "params": params or {}}) + "\n").encode())
+            write_all(stream, (json.dumps({"id": 1, "method": method, "params": params or {}}) + "\n").encode())
             raw = bytearray()
             while not raw.endswith(b"\n"):
                 part = stream.read(1)

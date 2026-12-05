@@ -4161,6 +4161,13 @@ pub async fn site_activity(state: State<'_, AppState>, id: String, origin: Optio
 }
 
 #[tauri::command]
+pub async fn parse_cookie_input(input:fury_shared::cookie_input::Input)->R<serde_json::Value>{
+    tokio::task::spawn_blocking(move || fury_shared::cookie_input::complete(&input)
+        .map(|cookies|serde_json::json!({"cookies":cookies})).map_err(|code|ApiErr::coded(code,code)))
+        .await.map_err(|_|ApiErr::coded("ci.invalid","ci.invalid"))?
+}
+
+#[tauri::command]
 pub async fn manage_cookies(state: State<'_, AppState>, id: String, origin: Option<String>, request_id: String, operation: serde_json::Value) -> R<serde_json::Value> {
     let actor = cookie_actor(&state,origin.as_deref())?;
     Ok(crate::agent::call("profile.cookies.manage",serde_json::json!({"id":id,"server":actor,"request_id":request_id,"operation":operation})).await?)

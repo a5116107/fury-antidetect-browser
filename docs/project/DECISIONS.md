@@ -2450,3 +2450,14 @@ node tools/test-sidecar.mjs实际运行原脚本的受控进程／文件系统�
 最终Agent c79252bc040551b1（debug／release／正式侧车字节一致）、Desktop7d51d2da36a1d8da、Server38265d521b44649e，entry index-D3NWRmvk.js。完整原生行为此前Desktop f112406ca24070ab，最终只改紧凑表高由compact证据覆盖；最小源／产物／命令指纹见dist-win/environment-activity-artifacts.json，所有失败与修正边界留在同一证据根。普通启动诊断口关闭的假设、真实拒权被测试包装器误转AssertionError均由新证据纠正，不改生产授权换绿灯。
 
 Python sqlite3.Connection的with只提交而不关闭，最初夹具自持places.sqlite；已加contextlib.closing并重跑双核与原生，新成功夹具均回收。该次旧根%TEMP%/fury-activity-_8yocz3a已无消费者，34637152B／61文件的原生Remove-Item递归请求仍被宿主策略拦下，保留原位不换工具重试；owner宿主／操作者解除原请求。7个本轮无引用中间JS实际删除20428763B，连同EW21的11622158B共32050921B；当前产物、最小证据、复用缓存和必要回滚包保留。前条EW21闲置翻译数量112为计数错误，按git show 922f322精确key重算为90；原计划已更正，此处追加修正，验收总数不变。
+
+
+## 2026-12-06 — EW06 Chromium导入与真实验证边界
+
+导入文本只保留一套Rust解析器，CSV复用同一入口，删除第二套解析／站点特判／一年有效期和90条旧文案；不改加密登录备注的既有失败保留合同。签名预览的分页读取初始同一观察，提交重新比较实际Cookie集合；新回归先失败后通过，不能为分页方便取消提交时CAS。
+
+Linux十万字节级以上请求的超时确认为验证器FileIO短写后等待响应。共享write_all循环完整写帧，零进展明确失败；>1MiB碎片测试和最终Linux真实10k预览177ms／取消50+950通过。切页确认丢弃原先只隐藏输入，现清空输入／目标，取消保留；React和最终Tauri普通控件均验证。最终原生1280／900的10k为1180／1254ms，100DOM，主题每尺寸显式设置核验。
+
+Agent670f457d4729a4e1／Desktop86c47a01da1be1f5／Serverd9b01c449648b7cf；当前标准原生团队导入、当前权限／租约、真实读回、原包／两跳体检PASS。扩展handoff的Cookie与交接通过，但宿主OS前台归属明确拒绝原生点击，保留失败而不冒充全套通过；验证器增加前台／指针／遮挡检查。该观察由宿主交互会话释放后单独重验，不改变EW05完整Firefox分区及EW21确定性恢复缺口，也不替代EW07–08导出管理旅程。
+
+9个本轮、已核对归属且当前entry无引用的JS／CSS实际删除20728196B；当前产物／证据／缓存／回滚包保留，历史拒删对象不重试。所有新成功／失败夹具退出回收，Cookie／团队临时根0；没有安装新版、触碰真实用户浏览器／系统代理／用户库。当前任务证据与后续验收见ENVIRONMENT_WORKSPACE.md§34.1。

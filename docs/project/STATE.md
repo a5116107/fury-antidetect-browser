@@ -1,27 +1,26 @@
 # Project state
 <!-- resume:start -->
-Fury/main;origin/custom/main;EW09/10 verified;EW21=922f322;sidecar=d14ac4a.
-EW26original:12verified(EW01-04,09-10,15-20)/2partial(EW05,21)/12pending.
-Agent510PASS+2existingignored/Desktop61/Server69/Platform18/Shared150;tsc/Vite/ruffPASS.
-EW09 Windows C158+Gecko159 history/tabs+LinuxC158 PASS;100k p95=907ms;§32.
-EW10 actual1280/900/native120s expiry/live/default-no-debug/permissions PASS;§33.
-FinalAgentc79252bc0405/Desktop7d51d2da36a1/Server38265d521b44;entryD3NWRmvk.
-Finalcompact CSS+native/team/handoff/account isolate PASS;newsuccessfulscratch0.
-No install/OSproxy/userbrowserstart-stop/usermigration;all native tests disposable.
-NextEW06 parser/preview thenEW07/08;Gecko provenance/partition CRUD remains open.
-EW21 Chromium exact restore+dualcore clean copy verified;Gecko deterministic gap retained.
-AG17pending;AG05 fourteen-operation contract/dependencies fixed §38.7.
-PM14original:11verified/3partial(PM03/12/14);external observations below.
-OwnobsoleteJSreclaimed32050921B;newhost-rejectedTEMPfury-activity-_8yocz3a34637152B.
-Do not retry host-rejected paths;owner host/operator releases original native request.
-Operator owns provider/CP4,handset,signing,physical restore/RTO,WSLg observations.
+Fury/main;origin/custom/main;base8615b09;EW06 Chromium source/runtime/native verified;§34.1.
+EW26=12verified/3partial(EW05,06,21)/11pending;PM14=11verified/3partial;AG17pending.
+One Rust parser;55line CSV duplicate+90 stale translations removed;15 CSV warnings corrected.
+FinalAgent670f457d4729/Desktop86c47a01da1b/Serverd9b01c449648;sidecar SHA match.
+Native final1280/900 10k1180/1254ms,100DOM;explicitdark/light;draft discard regression PASS.
+Full baselineAgent518+2ignored/Desktop61/Server69/Shared152;finalCookies36/parser3/UI PASS.
+Linux finalreal10k177ms;cancel50applied950notSent;IPC short-write regression PASS.
+Finalnative team cookie-lifecycle PASS;extendedhandoff cookie+handoff PASS but OSfocus rejected.
+Host foreground wait scoped to extended native switch;no fake click/no whole-suitePASS.
+9 unreferenced owned JS/CSS deleted20728196B;new Cookie/team scratch0;old denied retained.
+NextEW07 scoped lossless export+system save,thenEW08;Gecko full partition+deterministic restore open.
+No install/OSproxy/userbrowserstart-stop/usermigration;all verification disposable.
+Externalprovider/CP4,handset,signing,physical restore/RTO,WSLg owned by operator.
 <!-- resume:end -->
 ## Acceptance
-- EW26: verified EW01–04/EW09–10/EW15–20(12); EW05/EW21 partial(2); pending12.
+- EW26: verified EW01–04/EW09–10/EW15–20(12); EW05/EW06/EW21 partial(3); pending11.
   EW05 Firefox full-partition CRUD open; EW19–20 actual native switch verified;
   EW21 Chromium replacement/restore and dual-core clean copy verified; Firefox
   deterministic replacement/restore remains open (§31); EW09 service verified (§32),
-  EW10 native/focus/closing/120s expiry/team verified; next EW06–08 ([EW plan](ENVIRONMENT_WORKSPACE.md)§§30–33).
+  EW10 native/focus/closing/expiry/team verified; EW06 Chromium verified, Gecko open;
+  next EW07–08 ([EW plan](ENVIRONMENT_WORKSPACE.md)§34.1).
   AG17 pending; AG05 contract/dependencies fixed, not implemented. [AG plan](PRODUCT_MATURITY.md)§38.7.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
@@ -87,14 +86,13 @@ Operator owns provider/CP4,handset,signing,physical restore/RTO,WSLg observation
   attempts failed, private X11 passes but does not replace this observation.
 - External team service migration/deployment is separate from local delivery:
   existing password/key data retained; migration0023 tested only disposablePG.
-- Historical host-rejected TEMP/fixtures and assets stay retained, not retried
-  via another tool or moved. Exact inventories/reasons are in existing
-  [DECISIONS.md](DECISIONS.md), including23 transfer roots/3887860B, workflow
-  root/11316901B, p2ptude5/8013883B,11 unit roots/1712128B, transfer155648B,
-  old duplicate deb66235394B and unreferenced frontend assets, including new
-  Bv6neEVy.js2757559B;wgto0PXE/BJNRFVEm.js5807430B. Owner host/
-  operator releases the original native delete request. Caches, user data and
-  required rollback packages remain protected; new OIDC scratch is0.
+- Historical host-rejected TEMP/fixtures/assets remain retained, not retried or
+  moved. [DECISIONS.md](DECISIONS.md) preserves exact inventories/reasons.
+  Owner host/operator releases original native delete requests; active data,
+  reusable caches and rollback packages stay protected. New Cookie/team scratch0.
 - New EW09 failed scratch `%TEMP%/fury-activity-_8yocz3a` (34637152B) was
   host-rejected for native delete; owner host/operator releases original request.
   No retry via other tools; later successful test roots are0.
+- Extended native handoff switch: host/operator must allow the owned fixture
+  window foreground input, then rerun that OS-activation substep. Cookie import
+  and final standard native team flow PASS; full handoff run remains failed.

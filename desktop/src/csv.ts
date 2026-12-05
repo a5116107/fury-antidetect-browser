@@ -112,61 +112,6 @@ export function splitMulti(s: string): string[] {
   return s.split(/[;|\n]|,\s*/).map((x) => x.trim()).filter(Boolean);
 }
 
-/** Cookies a page can read in a real session on the sites these lines are sold
- *  for; the rest are HttpOnly there, and a page can tell the difference. */
-const READABLE_COOKIES = new Set(["c_user", "presence", "wd", "dpr", "locale", "m_pixel_ratio"]);
-
-/** `https://www.facebook.com` as `.facebook.com`; null for what is no address. */
-export function cookieDomain(site: string): string | null {
-  try {
-    const host = new URL(/^[a-z]+:\/\//i.test(site.trim()) ? site.trim() : `https://${site.trim()}`).hostname;
-    return host ? `.${host.replace(/^www\./, "")}` : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A cookies cell in either shape it is sold in: `a=1;b=2`, as a browser sends
- *  it, or a JSON array. Null for anything else.
- *
- *  The string form says nothing but names and values. A year's expiry goes on
- *  because import closes the browser, and a cookie without one is a session
- *  cookie that would be gone by the time anybody opened the profile. */
-export function parseCookieCell(cell: string, site: string, nowSeconds: number): unknown[] | null {
-  const text = cell.trim();
-  if (!text) return null;
-  if (text.startsWith("[") || text.startsWith("{")) {
-    try {
-      const value = JSON.parse(text);
-      if (Array.isArray(value)) return value;
-      const inner = (value as { cookies?: unknown }).cookies;
-      return Array.isArray(inner) ? inner : null;
-    } catch {
-      return null;
-    }
-  }
-  const domain = cookieDomain(site);
-  if (!domain) return null;
-  const pairs = text
-    .split(";")
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map((p) => {
-      const at = p.indexOf("=");
-      return at > 0 ? [p.slice(0, at).trim(), p.slice(at + 1).trim()] : null;
-    });
-  if (pairs.length === 0 || pairs.some((p) => p === null)) return null;
-  return (pairs as string[][]).map(([name, value]) => ({
-    name,
-    value,
-    domain,
-    path: "/",
-    secure: true,
-    httpOnly: !READABLE_COOKIES.has(name),
-    expires: nowSeconds + 365 * 24 * 3600,
-  }));
-}
-
 /** The address a login at this mail domain belongs to, for the logins list. */
 export function emailSite(email: string): string {
   const at = email.lastIndexOf("@");

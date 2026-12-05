@@ -1066,7 +1066,14 @@ export interface CookieData {
   partition?: unknown; priority?: string; sourceScheme?: string; sourcePort?: number; sameParty?: boolean;
 }
 export interface CookieRecord { id: string; revision: string; cookie: CookieData; editable: boolean; session: boolean }
+export interface CookieInput {text:string;target:string}
+export interface CookieImportToken {expires_at:number;signature:string;jar_version:string;chromium:boolean;updates:number[];capacity_ok:boolean}
+export interface CookieImportRow {index:number;line:number;format:string;state:"ready"|"needs_target"|"unsupported"|"duplicate"|"invalid";code:string|null;superseded_by:number|null;cookie:Partial<CookieData>;effect:"add"|"update"}
+export interface CookieImportPreview {token:CookieImportToken;total:number;counts:Record<string,number>;rows:CookieImportRow[];ready:number[];capacity_ok:boolean;engine:string;offset:number;next_offset:number|null}
+export interface CookieImportResult {state:string;reason:string|null;applied:number;failed:number;not_run:number;results:{index:number;state:string}[]}
 export type CookieOperation =
+  | {action:"import_preview";input:CookieInput;token?:CookieImportToken;offset?:number;limit?:number}
+  | {action:"import_apply";input:CookieInput;token:CookieImportToken;selected:number[]}
   | {action:"list"; query?:string; domain?:string|null; session?:boolean|null; cursor?:string|null; limit?:number; reveal?:boolean}
   | {action:"get"; id:string; revision:string; reveal?:boolean}
   | {action:"create"; cookie:CookieData; reveal?:boolean}
@@ -1626,6 +1633,9 @@ export const api = {
     checkerUrl: options?.checkerUrl || null,
   }),
 
+  parseCookieInput: async (input:CookieInput):Promise<{cookies:unknown[]}> => isDesktop ? cmd("parse_cookie_input",{input}) : http("/v1/cookies/parse",{method:"POST",body:JSON.stringify(input)}),
+  previewCookieImport: (id:string,origin:Origin,requestId:string,input:CookieInput,token?:CookieImportToken,offset=0):Promise<CookieImportPreview> => cmd("manage_cookies",{id,origin,requestId,operation:{action:"import_preview",input,token,offset,limit:100}}),
+  applyCookieImport: (id:string,origin:Origin,requestId:string,input:CookieInput,token:CookieImportToken,selected:number[]):Promise<CookieImportResult> => cmd("manage_cookies",{id,origin,requestId,operation:{action:"import_apply",input,token,selected}}),
   manageCookies: (id: string, origin: Origin, requestId: string, operation: CookieOperation): Promise<CookieResult> =>
     cmd("manage_cookies", { id, origin, requestId, operation }),
   exportCookies: (id: string, origin: Origin, requestId?: string): Promise<{ cookies: unknown[]; scope?: string; complete?: boolean }> =>

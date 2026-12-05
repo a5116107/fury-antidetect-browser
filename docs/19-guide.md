@@ -529,3 +529,46 @@ running under the current local lease and require View, Launch and Read site
 activity. Cookie export permission alone does not grant history access.
 Public HTTP activity APIs remain outside this desktop delivery until their
 explicit token scopes and EW22 contract are implemented.
+
+
+## Previewing and importing cookies
+
+Select one environment and open **Websites & data → Import / export**.
+Paste the input or choose a UTF-8 JSON/text file. The file extension does not
+choose the parser. CDP/Puppeteer arrays, Cookie-Editor objects, a `cookies`
+wrapper, Netscape cookies.txt (including `#HttpOnly_`) and Cookie headers are
+recognized by one shared parser; CSV account imports use that same parser.
+
+Click **Preview import**. Header pairs require an explicit HTTP(S) target.
+They become session cookies for that exact host and `/` path. Fury does not
+invent a one-year expiry, parent domain, HttpOnly flag or successful login.
+Missing targets stay expanded so they can be completed. Valid input collapses
+into a compact review; expand **Input and target website** to edit it.
+
+The review shows ready, missing-target, incompatible, superseded and invalid
+records, their source positions and whether a matching key will be updated.
+Cookie values are not displayed in review rows. For repeated exact keys, only
+the last valid record is selected; different paths and partitions stay distinct.
+Input is bounded to 10 MiB / 10,000 records and review pages contain 100 rows.
+Explicit exclusions persist when paging. A signed preview lasts ten minutes;
+paging keeps its original observation while confirmation rechecks actual data.
+
+Review the selection and tick its explicit confirmation, then click
+**Import N records**. Writes use batches of 25 and read actual browser data
+back after each batch and at completion. Cancel stops later batches, not writes
+already sent. Results distinguish verified, not applied, unconfirmed and not
+sent records, and offer **Check current cookies**. A changed input/browser jar,
+permission or engine requires a new preview; uncertain outcomes are not
+silently retried. Existing unrelated cookies are never cleared to make room.
+The conservative safety limits are 150 records per registrable domain and
+3,000 total; select a smaller subset when the preview warns about capacity.
+
+The existing advanced JSON export remains separately expandable. It contains
+login data and is not an encrypted backup. Full file/range export is still the
+EW07 follow-up; the import preview does not represent it as delivered.
+
+**Current engine boundary:** verified import previews/commits apply to Chromium.
+Camoufox 159's full-partition provenance remains unverified: this new import
+review labels those records incompatible and does not flatten them into an
+unknown partition. Existing narrowly scoped Gecko import/export behavior is
+preserved separately; it is not claimed as full-partition management.

@@ -241,6 +241,22 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             assert activity(dict(action='page',snapshot=snapshot['snapshot'],kind='tabs'))['total']>=1
             activity(dict(action='close',snapshot=snapshot['snapshot']))
             print('ACTIVITY_TEAM_MANAGED: PASS (actual narrow read right without Cookie export; live tabs; wrong actor and revoked activity right reject retained snapshot; current lease rechecked)',flush=True)
+            import_input=dict(text='Cookie: imported_team=TEAM_IMPORT_SECRET',target='http://check.invalid/')
+            import_plan=dict(action='import_preview',input=import_input)
+            manage(import_plan,error=True,code='ck.accessChanged')
+            permissions(full_rights)
+            prepared=manage(import_plan)
+            assert prepared['ready']==[1] and 'TEAM_IMPORT_SECRET' not in json.dumps(prepared)
+            parsed=api('POST','/v1/cookies/parse',token,dict(text='Cookie: parser_a=PARSE_SECRET',target='http://check.invalid/'))
+            assert parsed['cookies'][0]['session'] is True and 'expires' not in parsed['cookies'][0]
+            api('POST','/v1/cookies/parse',None,dict(text='x=y',target='http://check.invalid/'),401)
+            permissions(['view','launch','export_cookies'])
+            manage(dict(action='import_apply',input=import_input,token=prepared['token'],selected=[1]),error=True,code='ck.accessChanged')
+            permissions(full_rights)
+            imported=manage(dict(action='import_apply',input=import_input,token=prepared['token'],selected=[1]))
+            assert imported['applied']==1
+            permissions(['view','launch','read_site_activity'])
+            print('COOKIE_IMPORT_TEAM: PASS (actual parser auth; current narrow rights deny import preview/apply; explicit import rights read back one session Cookie; no value in preview)',flush=True)
             metadata=manage(dict(action='list'))
             assert metadata['records'] and all('value' not in row['cookie'] for row in metadata['records'])
             observed=next(row for row in metadata['records'] if row['cookie']['name']=='ew_team')

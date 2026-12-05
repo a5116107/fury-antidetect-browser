@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 import { useEffect, useRef, useState } from "react";
-import { api, type CookieData, type CookieRecord, type CookieResult, type Profile } from "../api";
+import { api, type CookieData, type CookieRecord, type CookieResult, type CookieInput, type Profile } from "../api";
 import { useI18n, type Key } from "../i18n";
-import { parseCookieCell } from "../csv";
+import { CookieImport } from "./CookieImport";
 import { useProxyDialog } from "../proxyDialog";
 import { useAsk } from "./Ask";
 import { SiteActivity } from "./SiteActivity";
@@ -15,7 +15,8 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
   const { ask, dialog } = useAsk();
   const [tab,setTab] = useState<"manage"|"transfer"|"activity">("manage");
   const [text,setText] = useState("");
-  const [site,setSite] = useState("");
+  const [importDirty,setImportDirty]=useState(false);
+  const [importInput,setImportInput]=useState<CookieInput>({text:"",target:""});
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState<string|null>(null);
   const [note,setNote] = useState<string|null>(null);
@@ -39,13 +40,21 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
   const writable = canWrite && data?.can_modify===true;
   const close = async () => {
     if (working.current) return;
-    if ((editor || text.trim()) && await ask({title:t("cm.unsaved"),confirmLabel:t("ux.draftDiscard"),danger:true})===null) return;
+    if ((editor || text.trim() || importInput.text.trim()) && await ask({title:t("cm.unsaved"),confirmLabel:t("ux.draftDiscard"),danger:true})===null) return;
     onClose();
+  };
+  const changeTab=async(next:typeof tab)=>{
+    if(next===tab)return;
+    if(importDirty){
+      if(await ask({title:t("cm.unsaved"),confirmLabel:t("ux.draftDiscard"),danger:true})===null)return;
+      setImportInput({text:"",target:""});setImportDirty(false);
+    }
+    setTab(next);
   };
   const root = useProxyDialog(()=>{void close();});
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;};},[]);
   useEffect(()=>{
-    setValues({}); setSelected(new Set()); setEditor(null); setText("");
+    setValues({}); setSelected(new Set()); setEditor(null); setText("");if(!canWrite)setImportInput({text:"",target:""});
     if(!canRead)setData(null);
   },[canReadValue,canWrite,canRead]);
   useEffect(()=>{
@@ -117,16 +126,14 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
     const result=await perform(id=>api.manageCookies(profile.id,profile.origin,id,{action:"get",id:row.id,revision:row.revision,reveal:true}));
     if(result?.record)setValues(previous=>({...previous,[row.id]:typeof result.record!.cookie.value==="string"?result.record!.cookie.value:JSON.stringify(result.record!.cookie.value)}));
   };
-  const parsed = ()=>parseCookieCell(text,site,Math.floor(Date.now()/1000));
-  const valid = text.trim()!=="" && parsed()!==null;
   const setDraft=(key:keyof CookieData,value:unknown)=>setEditor(previous=>previous?{...previous,cookie:{...previous.cookie,[key]:value}}:previous);
   return <><div className="scrim" onMouseDown={event=>{if(event.target===event.currentTarget)void close();}}>
     <div ref={root} className="modal cookieWorkspace" role="dialog" aria-modal="true" aria-labelledby="ck-title" aria-busy={busy}>
       <div className="modalHead"><div><h2 id="ck-title">{t("activity.title",{name:profile.name})}</h2><p className="hint">{t(tab==="activity"?"activity.readOnly":"ck.opens")}</p></div><button disabled={busy} onClick={()=>{void close();}}>{t("ui.close")}</button></div>
       <div className="tabs" role="tablist" aria-label={t("cm.manage")}>
-        <button role="tab" aria-selected={tab==="manage"} onClick={()=>setTab("manage")} disabled={busy||!!editor}>{t("cm.manage")}</button>
-        <button role="tab" aria-selected={tab==="transfer"} onClick={()=>setTab("transfer")} disabled={busy||!!editor}>{t("cm.transfer")}</button>
-        <button role="tab" aria-selected={tab==="activity"} onClick={()=>setTab("activity")} disabled={busy||!!editor}>{t("activity.sites")}</button>
+        <button role="tab" aria-selected={tab==="manage"} onClick={()=>{void changeTab("manage");}} disabled={busy||!!editor}>{t("cm.manage")}</button>
+        <button role="tab" aria-selected={tab==="transfer"} onClick={()=>{void changeTab("transfer");}} disabled={busy||!!editor}>{t("cm.transfer")}</button>
+        <button role="tab" aria-selected={tab==="activity"} onClick={()=>{void changeTab("activity");}} disabled={busy||!!editor}>{t("activity.sites")}</button>
       </div>
       <div className="cookieNotices">
         {needsStart&&tab!=="activity"&&<div className="cookieStart"><span>{t("ck.teamStart")}</span><button disabled={busy||!canReadValue} onClick={()=>{void perform(()=>onStart());}}>{t("row.open")}</button></div>}
@@ -170,11 +177,10 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
           </div><div className="cookiePagination"><button disabled={busy||!canRead||needsStart} onClick={()=>{void load();}}>{t("cm.firstPage")}</button><button disabled={busy||!data?.next_cursor} onClick={()=>{void load(data?.next_cursor);}}>{t("cm.nextPage")}</button></div>
         </>}
       </> : <div className="cookieTransfer">
-        <label htmlFor="ck-text">{t("ck.json")}</label><textarea id="ck-text" value={text} spellCheck={false} rows={10} onChange={e=>{setText(e.target.value);setNote(null);}}/>
-        {text.trim()!==""&&!/^[[{]/.test(text.trim())&&<input aria-label={t("csv.site")} value={site} placeholder="https://example.com" onChange={e=>setSite(e.target.value)}/>}
-        <p className="hint">{t("ck.formats")}</p>{text.trim()!==""&&!valid&&<p className="error">{t("ck.notJson")}</p>}
-        <div className="cookieEditorActions"><button disabled={busy||needsStart||!canReadValue} onClick={async()=>{const result=await perform(id=>api.exportCookies(profile.id,profile.origin,id));if(result){setText(JSON.stringify(result.cookies,null,2));setNote([t("ck.exported",{n:result.cookies.length}),result.complete===false?t("ck.defaultScope"):""].filter(Boolean).join(" "));}}}>{t("ck.export")}</button>
-          <button className="primary" disabled={busy||needsStart||!valid||!canWrite} onClick={async()=>{const result=await perform(id=>api.importCookies(profile.id,parsed()??[],profile.origin,id));if(result)setNote([t("ck.imported",{n:result.imported}),result.session_only?t("ck.sessionOnly",{n:result.session_only}):"",result.skipped?t("ck.skipped",{n:result.skipped}):""].filter(Boolean).join(" "));}}>{t("ck.import")}</button></div>
+        <CookieImport input={importInput} onInput={setImportInput} profile={profile} busy={busy} canWrite={canWrite&&!needsStart} perform={perform} onDirty={setImportDirty} onReview={()=>setTab("manage")}/>
+        <details className="cookieExport"><summary>{t("ck.export")}</summary><p className="hint">{t("ci.exportHint")}</p>
+        <button disabled={busy||needsStart||!canReadValue} onClick={async()=>{const result=await perform(id=>api.exportCookies(profile.id,profile.origin,id));if(result){setText(JSON.stringify(result.cookies,null,2));setNote([t("ck.exported",{n:result.cookies.length}),result.complete===false?t("ck.defaultScope"):""].filter(Boolean).join(" "));}}}>{t("ci.readExport")}</button>
+        <textarea id="ck-text" aria-label={t("ck.json")} value={text} readOnly spellCheck={false} rows={6}/></details>
       </div>}
     </div></div>{dialog}</>;
 }

@@ -38,6 +38,14 @@ def verify_management(agent, profile, engine):
         assert all(not row["editable"] for row in metadata["records"])
         manage(dict(action="delete", targets=[dict(id=row["id"],revision=row["revision"])]), error=True, code="ck.partitionUnknown")
         assert agent.call("profile.cookies.export", dict(id=profile))["cookies"]
+        input=dict(text=json.dumps([dict(name="new_gecko",value="GECKO_IMPORT_SECRET",domain="check.invalid",path="/")]),target="")
+        before=agent.call("profile.cookies.export",dict(id=profile))["cookies"]
+        preview=manage(dict(action="import_preview",input=input))
+        assert preview["engine"]=="gecko" and preview["counts"]["unsupported"]==1 and not preview["ready"]
+        assert "GECKO_IMPORT_SECRET" not in json.dumps(preview)
+        manage(dict(action="import_apply",input=input,token=preview["token"],selected=[1]),error=True,code="ck.partitionUnknown")
+        assert agent.call("profile.cookies.export",dict(id=profile))["cookies"]==before
+        print("COOKIE_IMPORT_GECKO_BOUNDARY: PASS (real 159 preview preserves unsupported provenance; no false ready rows or writes; original cookies retained)",flush=True)
         print("EW05_REAL_GECKO_MANAGER: PASS (real metadata masking/on-demand value; unknown partition readonly; delete refused without data loss)", flush=True)
         return
 

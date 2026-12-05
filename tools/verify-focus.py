@@ -637,7 +637,11 @@ def linux(args):
                     assert wm.poll() is None, (root / "wm.log").read_text(
                         errors="replace"
                     )
-                    if args.activity:
+                    if args.cookie_import:
+                        runpy.run_path(str(HERE / "verify-cookie-import.py"))["run"](
+                            args
+                        )
+                    elif args.activity:
                         runpy.run_path(str(HERE / "verify-activity.py"))["run"](args)
                     elif args.identity:
                         runpy.run_path(str(HERE / "verify-identity.py"))["run"](args)
@@ -683,7 +687,9 @@ def linux(args):
             "--session-root",
             str(root),
         ]
-        if args.activity:
+        if args.cookie_import:
+            command.append("--cookie-import")
+        elif args.activity:
             command.append("--activity")
         elif args.identity:
             command.append("--identity")
@@ -803,9 +809,11 @@ if __name__ == "__main__":
     p.add_argument("--desktop", type=Path)
     p.add_argument("--window-manager", type=Path)
     p.add_argument("--session-root", type=Path)
-    modes=p.add_mutually_exclusive_group()
+    modes = p.add_mutually_exclusive_group()
     modes.add_argument("--identity", action="store_true")
     modes.add_argument("--activity", action="store_true")
+    modes.add_argument("--cookie-import", action="store_true")
+    p.add_argument("--native-only", action="store_true")
     args = p.parse_args()
     if os.name != "nt":
         if not args.window_manager:

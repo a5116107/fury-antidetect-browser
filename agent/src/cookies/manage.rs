@@ -8,10 +8,22 @@ use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::future::Future;
+mod importing;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    ImportPreview {
+        input: fury_shared::cookie_input::Input,
+        #[serde(default)] token: Option<importing::Token>,
+        #[serde(default)] offset: usize,
+        #[serde(default = "page_size")] limit: usize,
+    },
+    ImportApply {
+        input: fury_shared::cookie_input::Input,
+        token: importing::Token,
+        selected: Vec<usize>,
+    },
     List {
         #[serde(default)]
         query: String,
@@ -61,8 +73,9 @@ impl Request {
         }
     }
     pub fn read_only(&self) -> bool {
-        matches!(self, Self::List { .. } | Self::Get { .. })
+        matches!(self, Self::List { .. } | Self::Get { .. } | Self::ImportPreview { .. })
     }
+    pub fn batched(&self) -> bool { matches!(self,Self::ImportApply{..}) }
 }
 
 #[derive(Clone, Deserialize)]
@@ -419,10 +432,13 @@ fn record(row: &Observed, reveal: bool) -> Value {
     json!({"id":row.id,"revision":row.revision,"cookie":cookie,"editable":row.key.is_some(),"session":session(&row.raw)})
 }
 
-trait Jar {
+trait Jar: Send {
     fn chromium(&self) -> bool;
     fn read(&mut self) -> BoxFuture<'_, Result<Vec<Value>>>;
     fn write<'a>(&'a mut self, cookie: &'a Value) -> BoxFuture<'a, Result<()>>;
+    fn write_batch<'a>(&'a mut self,cookies:&'a [Value])->BoxFuture<'a,Result<()>> {
+        Box::pin(async move {for cookie in cookies {self.write(cookie).await?;}Ok(())})
+    }
 }
 struct ChromiumJar(Cdp);
 impl Jar for ChromiumJar {
@@ -444,6 +460,9 @@ impl Jar for ChromiumJar {
                 .await
                 .map(|_| ())
         })
+    }
+    fn write_batch<'a>(&'a mut self,cookies:&'a [Value])->BoxFuture<'a,Result<()>> {
+        Box::pin(async move {self.0.call("Storage.setCookies",json!({"cookies":cookies})).await.map(|_|())})
     }
 }
 struct GeckoJar<'a>(&'a str);
@@ -630,6 +649,7 @@ where
     F: Future<Output = Result<()>> + Send,
 {
     match request {
+        other @ (Request::ImportPreview{..}|Request::ImportApply{..}) => importing::run(jar,tags,other,move |_|authorize()).await,
         Request::List {
             query,
             domain,
@@ -786,28 +806,18 @@ where
     Ok(json!({"state":"applied","record":record(saved,reveal)}))
 }
 
-pub async fn run<A, F>(
-    ws: &str,
-    profile: &str,
-    vault: &crate::vault::Vault,
-    request: Request,
-    authorize: A,
-) -> Result<Value>
-where
-    A: FnMut() -> F,
-    F: Future<Output = Result<()>> + Send,
-{
-    let tags = Tags { vault, profile };
+pub async fn run<A,F>(ws:&str,profile:&str,vault:&crate::vault::Vault,request:Request,mut checkpoint:A)->Result<Value>
+where A:FnMut(bool)->F,F:Future<Output=Result<()>>+Send {
+    let tags=Tags{vault,profile};
+    let batched=matches!(request,Request::ImportPreview{..}|Request::ImportApply{..});
     if crate::bidi::is_endpoint(ws) {
-        execute(&mut GeckoJar(ws), &tags, request, authorize).await
-    } else {
-        execute(
-            &mut ChromiumJar(Cdp::connect(ws).await?),
-            &tags,
-            request,
-            authorize,
-        )
-        .await
+        let mut jar=GeckoJar(ws);
+        if batched {importing::run(&mut jar,&tags,request,checkpoint).await}
+        else {execute(&mut jar,&tags,request,move ||checkpoint(true)).await}
+    }else{
+        let mut jar=ChromiumJar(Cdp::connect(ws).await?);
+        if batched {importing::run(&mut jar,&tags,request,checkpoint).await}
+        else {execute(&mut jar,&tags,request,move ||checkpoint(true)).await}
     }
 }
 
@@ -1199,4 +1209,94 @@ mod tests {
         );
         assert_eq!(jar.writes, before);
     }
+    #[tokio::test]
+    async fn import_preview_is_masked_deduplicates_only_valid_exact_keys_and_stays_read_only(){
+        let vault=crate::vault::Vault::for_tests([7;32]);let tags=Tags{vault:&vault,profile:"actor:a"};
+        let mut jar=MemoryJar{rows:vec![cookie("same","host.test","/","old")],..Default::default()};
+        let input=json!({"text":serde_json::to_string(&json!([
+            cookie("same","host.test","/","SECRET_FIRST"),cookie("same","host.test","/","SECRET_LAST"),
+            {"name":"broken","value":"SECRET_BAD","domain":".com"},
+            {"name":"editor","value":"SECRET_EDITOR","domain":".example.test","hostOnly":false,"storeId":"0"},
+            {"name":"context","value":"SECRET_CONTAINER","domain":"example.test","storeId":"firefox-container-2"}
+        ])).unwrap(),"target":""});
+        let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
+        assert_eq!(jar.writes,0);assert_eq!(p["counts"]["duplicate"],1);assert_eq!(p["counts"]["ready"],2);assert_eq!(p["counts"]["unsupported"],1);assert_eq!(p["counts"]["invalid"],1);
+        assert!(!p.to_string().contains("SECRET"));assert_eq!(p["rows"][0]["superseded_by"],2);assert_eq!(p["rows"][1]["effect"],"update");
+        let applied=importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":[2,4]})),|_|async{Ok(())}).await.unwrap();
+        assert_eq!(applied["applied"],2);assert_eq!(applied["state"],"applied");assert_eq!(jar.rows.iter().find(|r|r["name"]=="same").unwrap()["value"],"SECRET_LAST");
+    }
+    #[tokio::test]
+    async fn import_preview_fences_input_actor_jar_version_and_whole_selection_before_writes(){
+        let vault=crate::vault::Vault::for_tests([9;32]);let tags=Tags{vault:&vault,profile:"actor:a"};let mut jar=MemoryJar::default();
+        let input=json!({"text":"Cookie: sid=SECRET; another=value","target":"https://www.example.test/"});
+        let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
+        let commit=json!({"action":"import_apply","input":input,"token":p["token"],"selected":[1,2]});
+        let other=Tags{vault:&vault,profile:"actor:b"};assert!(importing::run(&mut jar,&other,request(commit.clone()),|_|async{Ok(())}).await.is_err());
+        let mut modified=commit.clone();modified["input"]["text"]=json!("sid=changed");assert!(importing::run(&mut jar,&tags,request(modified),|_|async{Ok(())}).await.is_err());
+        let mut wrong=commit.clone();wrong["selected"]=json!([1,999]);assert!(importing::run(&mut jar,&tags,request(wrong),|_|async{Ok(())}).await.is_err());assert_eq!(jar.writes,0);
+        jar.rows.push(cookie("peer","peer.test","/","peer-secret"));assert!(importing::run(&mut jar,&tags,request(commit),|_|async{Ok(())}).await.is_err());assert_eq!(jar.writes,0);
+    }
+    #[tokio::test]
+    async fn import_batches_report_applied_and_unstarted_on_cancel_and_capacity_is_not_silent_eviction(){
+        let vault=crate::vault::Vault::for_tests([3;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
+        let rows=(0..70).map(|i|cookie(&format!("i{i}"),"example.test","/","SECRET")).collect::<Vec<_>>();let input=json!({"text":serde_json::to_string(&rows).unwrap(),"target":""});
+        let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
+        let mut batches=0;let result=importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":p["ready"]})),|dispatch|{if dispatch{batches+=1;}let stop=!dispatch&&batches>=1;async move{if stop{Err(coded("ck.cancelled"))}else{Ok(())}}}).await.unwrap();
+        assert_eq!(result["applied"],25);assert_eq!(result["not_run"],45);assert_eq!(result["reason"],"cancelled");assert_eq!(jar.writes,25);
+        let input=json!({"text":serde_json::to_string(&(0..170).map(|i|cookie(&format!("q{i}"),"example.test","/","SECRET")).collect::<Vec<_>>()).unwrap(),"target":""});
+        let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();assert_eq!(p["capacity_ok"],false);
+        assert!(importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":p["ready"]})),|_|async{Ok(())}).await.is_err());assert_eq!(jar.writes,25);
+    }
+    #[tokio::test]
+    async fn import_detects_partial_protocol_failure_and_preserves_unattempted_rows(){
+        let vault=crate::vault::Vault::for_tests([2;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar{fail_at:vec![3],..Default::default()};
+        let input=json!({"text":serde_json::to_string(&(0..40).map(|i|cookie(&format!("i{i}"),"example.test","/","SECRET")).collect::<Vec<_>>()).unwrap(),"target":""});
+        let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
+        let result=importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":p["ready"]})),|_|async{Ok(())}).await.unwrap();
+        assert_eq!(result["applied"],2);assert_eq!(result["failed"],23);assert_eq!(result["not_run"],15);assert!(!result.to_string().contains("SECRET"));
+    }
+    #[tokio::test]
+    async fn import_ten_thousand_preview_has_bounded_pages_and_no_secret_projection(){
+        let vault=crate::vault::Vault::for_tests([4;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
+        let input=json!({"text":serde_json::to_string(&(0..10000).map(|i|cookie(&format!("i{i}"),&format!("host{i}.test"),"/","SECRET")).collect::<Vec<_>>()).unwrap(),"target":""});
+        let now=std::time::Instant::now();let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
+        println!("COOKIE_IMPORT_10K_PREVIEW_MS={}",now.elapsed().as_millis());assert_eq!(p["total"],10000);assert_eq!(p["rows"].as_array().unwrap().len(),100);assert_eq!(p["ready"].as_array().unwrap().len(),10000);assert!(!p.to_string().contains("SECRET"));assert_eq!(jar.writes,0);
+    }
+
+    #[tokio::test]
+    async fn import_expired_preview_and_revoked_authority_send_no_writes(){
+        let vault=crate::vault::Vault::for_tests([11;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
+        let input=json!({"text":serde_json::to_string(&json!([{ "name":"plain_domain","value":"SECRET","domain":"example.test","hostOnly":false}])).unwrap(),"target":""});
+        let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
+        assert_eq!(p["rows"][0]["cookie"]["domain"],".example.test");
+        let mut token=p["token"].clone();token["expires_at"]=json!(0);
+        assert!(importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":token,"selected":[1]})),|_|async{Ok(())}).await.is_err());
+        let r=importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":[1]})),|_|async{Err(coded("ck.accessChanged"))}).await.unwrap();
+        assert_eq!(r["reason"],"access_changed");assert_eq!(r["not_run"],1);assert_eq!(jar.writes,0);
+        let bad=json!({"text":serde_json::to_string(&json!([{ "name":"bad","value":"SECRET","domain":"example.test","expires":{"value":"NESTED_SECRET"}}])).unwrap(),"target":""});
+        let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":bad})),||async{Ok(())}).await.unwrap();assert!(!p.to_string().contains("SECRET"));assert_eq!(p["rows"][0]["cookie"],json!({}));
+    }
+
+    #[tokio::test]
+    async fn import_pages_keep_signed_preview_snapshot_but_commit_rechecks_actual_jar(){
+        let vault=crate::vault::Vault::for_tests([5;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
+        let input=json!({"text":serde_json::to_string(&(0..120).map(|i|cookie(&format!("i{i}"),"example.test","/","SECRET")).collect::<Vec<_>>()).unwrap(),"target":""});
+        let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
+        jar.rows.push(cookie("i110","example.test","/","PEER_CHANGE"));
+        let next=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input,"token":p["token"],"offset":100})),||async{Ok(())}).await.unwrap();
+        assert_eq!(next["token"],p["token"]);assert_eq!(next["rows"][10]["effect"],"add","Pagination shows the original preview, not a new observation");
+        assert!(importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":[1]})),|_|async{Ok(())}).await.is_err());assert_eq!(jar.writes,0);
+    }
+
+    #[tokio::test]
+    async fn import_final_receipt_does_not_count_an_earlier_verified_row_after_eviction(){
+        let vault=crate::vault::Vault::for_tests([6;32]);let tags=Tags{vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();
+        let rows=(0..30).map(|i|cookie(&format!("i{i}"),"example.test","/","SECRET")).collect::<Vec<_>>();
+        jar.changes.push((26,Key::from(&rows[0],true).unwrap(),"CHANGED_AFTER_BATCH".into()));
+        let input=json!({"text":serde_json::to_string(&rows).unwrap(),"target":""});
+        let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
+        let result=importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":p["ready"]})),|_|async{Ok(())}).await.unwrap();
+        assert_eq!(result["reason"],"peers_changed");assert_eq!(result["applied"],29);assert_eq!(result["failed"],1);assert_eq!(result["results"][0]["state"],"needs_review");
+    }
+
 }
