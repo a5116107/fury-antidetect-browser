@@ -7,9 +7,9 @@ LatestAgent85895267fb02/Desktop244c64dd1f5a/Server7a18f51d537anativePASS;
 EW05ChromiumexactCRUD/HMAC-CAS/CHIPS/compensation/nativePASS;§24.
 Geckoprovenanceopen;extensionnavigationunsupported;readonly;EW05partial.
 EW17verified§28;100groups/10k934ms70DOM+virtualfocus/creation/teamPASS;notinstalled.
-AG01-17scopeapproved2026-12-05;planPRODUCT_MATURITY§38;0verified.
+AG01-17scopeapproved;0verified;AG05fourteen-contract/dependenciesfixed§38.7;nextEW21.
 EW18verified§29:MRU/scopedprefs/refs/recovery/account+KeycloakPASS;EW19/20§30verified.
-Fury/main;EW18=521408e;EW19/20=thiscommit;origin/custom/main;nextEW21.
+Fury/main;EW18=521408e;EW19/20=06678e4;origin/custom/main;nextEW21.
 Noinstall/OSproxychange/userbrowserstart-stop/usermigration.
 EW19Win/LinuxX11dualcorePASS;nativeSwitch/CtrlK/MRU/restart/900px/teamPASS;
 60deadlabelsremoved;newtestscratch0;2oldJS5807430Bhost-rejected;notinstalled.
@@ -24,7 +24,7 @@ cleanupremainwithownersbelow;EWdeliverydoesnotclosethem.
 - EW26: verified EW01–04/EW15–20(10); EW05 partial(1); pending15.
   EW05 Firefox full-partition CRUD open; EW19–20 actual native switch verified;
   next EW21 identity-preview/copy/recovery/CAS. [EW plan](ENVIRONMENT_WORKSPACE.md)§30.
-  AG17 pending implementation; [AliasMode gap plan](PRODUCT_MATURITY.md)§38; not installed.
+  AG17 pending; AG05 contract/dependencies fixed, not implemented. [AG plan](PRODUCT_MATURITY.md)§38.7.
 - PV6 verified/installed: grouped saved-proxy country selector, search and
   binding preservation; owned Fork delivery. [Proxy contract](PROXY_EXPERIENCE.md).
 - PV5 verified/installed and delivered to the owned Fork: responsive import,

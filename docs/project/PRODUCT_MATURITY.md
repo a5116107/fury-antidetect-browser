@@ -2381,7 +2381,7 @@ installed-before／installed-identity.json与恢复截图。运行故障RED保�
 | AG02 | P0 Firefox团队加密交接与权限，复用sync／锁 | AG01 | 两真实客户端往返登录数据、撤权／失锁／取消／正常关闭；敏感限制无退化 |
 | AG03 | P1 Firefox扩展管理，复用原扩展库与界面 | AG01 | 已签XPI／商店来源、哈希、环境隔离、安装卸载重开／失败回滚 |
 | AG04 | P1 Firefox Playwright接入，沿原automation服务 | AG01、AG02 | 真实连接／断开不关别人环境；标签／表单／上传／截图、凭据保护 |
-| AG05 | P1 AdsPower兼容适配与连接页 | PM06 | 列明14操作完整合同、旧客户端Key接入、无权／并发／双核能力差异与文档 |
+| AG05 | P1 AdsPower兼容适配与连接页 | PM06；Cookie分支EW05／EW07，缓存分支EW11–13，重建分支EW21；基础路由可先独立验证 | §38.7列明14操作完整合同、旧客户端Key接入、无权／并发／双核能力差异与文档；不以旧trim／reseed代替未验领域服务 |
 | AG06 | P1 JS／Python脚本模型与可信运行服务 | PM07、PM08 | 实际两语言／两平台运行、版本／秘密／超时／取消／崩溃恢复和资源回收 |
 | AG07 | P1 脚本编辑器／本地库／运行结果产品化 | AG06 | 文件导入导出、来源信任、草稿恢复、选环境运行、真实任务中心读回 |
 | AG08 | P1 脚本定时与环境打开触发，扩原scheduler | AG06、AG07 | once／daily／interval／on_open防重入，重启不重放已执行项，撤权停止后项 |
@@ -2402,3 +2402,30 @@ installed-before／installed-identity.json与恢复截图。运行故障RED保�
 粗粒度实施成本：原EW剩余沿原§16估算；AG新增为多周量级，按首个完整原生验收后再校准，不承诺一轮完成全产品。Firefox底层权限／分区、脚本执行隔离与远程OAuth是高不确定项，资格结果决定实现路线，不把unsupported提示当关单。AG17须回查本节全部差距及原始需求；不得以工具数、页面数、源码存在或构建成功替代产品闭环。
 
 本节设计审视反例：旧Token获得新scope→显式授权；组移动改变访问权→项目权限不变；AI日志夹带密码→已有secret通道／脱敏／不发送；脚本更新后沿用信任→信任绑定digest；Firefox裸Playwright绕过锁→原生命周期唯一owner；AI断连重复执行→receipt核对；导入的旧组字段覆盖新rank→独立元数据CAS。上述是设计约束，不冒充运行通过。现有分组原型作为视觉基线；AIGC Radar UI检索本轮网络失败，不引入未经验证的外部UI依赖，沿已有组件实现。
+
+### 38.7 AG05十四操作合同核对与真实依赖（2026-12-05）
+
+本节是已批准兼容任务的合同细化，不是已实现接口清单。核对固定来源AliasMode `003f367` 的 `docs/public/local-api.openapi.json`，实际为14个path／method：13个`/api/...`加独立`GET /status`，不是14种独立领域能力。AIGC Radar · aigcnews.cn本轮检索无相关候选，GitHub fallback EOF；未引入其返回的无关模型／代理仓库，沿既定Fury领域服务实现，未采用AliasMode Cloud或复制其执行器。
+
+| # | 兼容方法／路径 | Fury唯一落点与必须保持的边界 | 关单依赖 |
+| --- | --- | --- | --- |
+| 1 | GET /status | 现有Agent状态；鉴权、Host／Origin、限流，不因健康探针变成匿名入口 | PM06 |
+| 2 | GET /api/v1/status | 同一状态服务的兼容envelope，不造第二套状态计数 | PM06 |
+| 3 | GET /api/v1/browser/start | 同一profile.launch及运行所有者；GET仍按变更动作鉴权／防重入；重复启动返回同一run或明确冲突，不申请第二份池租约 | PM06／EW04 |
+| 4 | GET /api/v1/browser/stop | 同一正常Stop／签回／释放链路；GET不是只读豁免，不强杀其他owner | PM06／EW04 |
+| 5 | GET /api/v1/browser/active | 同一实际运行库存；核验profile来源／run，不以有CDP页签当环境运行 | PM06／EW04 |
+| 6 | POST /api/v2/browser-profile/delete-cache | 显式profile集合／缓存类别的清理计划与回执；未知类别拒绝，不能忽略type后扩大到全部站点数据或Cookie | EW11–13；UI范围另由EW14负责 |
+| 7 | POST /api/v2/browser-profile/new-identity | EW21同一预览／版本化变更、恢复点、运行保护及幂等；不调用旧裸seed重掷绕过保护 | EW21 |
+| 8 | GET /api/v1/browser/cookies | 同一受权Cookie读取和urls过滤／字段保真；读取值需新增显式scope，profiles:read不因此获得Cookie值；不把默认urls变成额外网页访问 | EW05／EW07 |
+| 9 | GET /api/v1/group/list | EW15／16同一项目内业务组和稳定顺序；业务组不是项目ACL，不创建第二套group库存 | EW15／16 |
+| 10 | POST /api/v1/group/create | 同一业务组创建约束／CAS／授权；新scope显式授予，旧Token不扩权 | EW15／16 |
+| 11 | GET /api/v1/user/list | 同一环境分页服务；group_id、page／page_size、user_sort按合同归一化；0／空为未分组，不跨来源猜同名组 | PM06／EW15／16 |
+| 12 | POST /api/v1/user/create | 同一环境创建／画像约束／代理引用；凭据通过vault原写入路径，敏感字段另需显式scope；事务失败不留半个环境／代理／凭据 | PM06／既有创建服务 |
+| 13 | POST /api/v1/user/delete | 同一删除／Trash及运行保护；精确user_ids，未知／无权／被锁逐项实报，不硬删环境目录 | PM06／EW04 |
+| 14 | POST /api/v1/user/update | 同一局部配置／凭据／代理服务、当前版本校验；不靠兼容层直接写数据库，不把重命名权当换代理／凭据读取权 | PM06／既有编辑服务 |
+
+响应需明确code／msg／data与原生HTTP状态／request_id／冲突／幂等的对应；API Key由现有作用域Token配置，查询字符串不放秘密。新增Cookie／业务组／身份／清理权限不得并入LEGACY_API_SCOPES或让旧通配Token自动获得。现有`/v1`全部保留，兼容入口默认关闭、显式启用并显示实际监听／端口冲突／最近使用／撤销；兼容开关不静默更改系统代理或开放远端监听。旧客户端必须按文档配置Key与写操作幂等头；差异真实列出，不以“完全兼容”掩盖安全合同。
+
+已核对的参考差异：其OpenAPI全局security为空；delete-cache明确接受但忽略type；new-identity只给profile_id；start允许额外launch_args；Firefox返回Playwright URL。Fury不复制这些隐含授权／范围扩大／任意启动参数行为。额外启动参数须既有受控白名单并保留代理／内核／远程调试边界；Firefox在AG04真实验证前不伪造ws.playwright或把BiDi地址填入CDP／Playwright字段。该Firefox连接能力作为AG04的观察，不借兼容适配将其标成已实现。
+
+原AG05只列PM06为完整依赖，漏了Cookie、缓存与身份领域服务，现原位修正。基础状态／列表／正常启动停止可先实现与验证，但14操作完整关单必须等待对应领域验收。该缺口是内部实施依赖，owner为开发者，不是需要用户补凭据的外部阻塞。下一就绪核心项仍为EW21；本节不增加已完成数量、不称AG05已交付。验收继续包含正常Key接入、旧客户端失败说明、权限撤销、并发／重复／回执恢复及双平台原生连接界面。

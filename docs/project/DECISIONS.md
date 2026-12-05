@@ -2416,3 +2416,7 @@ Windows实测否定“管理器向Agent转交前台资格即可稳定激活”�
 清理原位完成60条闲置文案、废弃agent_pid、重复进程创建时间读取与重复UI切换集合。旧onLaunch／cmd.openProfile／cmd.closeProfile／row.opening／row.close活调用归零，正常Stop与Cookie专用启动仍有真实调用并保留。2个本任务无引用中间产物desktop/dist/assets/index-wgto0PXE.js(2903682B)、index-BJNRFVEm.js(2903748B)，总5807430B，已确认不在当前entry或其依赖引用；原生Remove-Item请求在进程启动前被宿主策略拒绝，删除0B。未换工具、未移动、未重试；owner宿主／操作者解除原请求限制。旧host拒删对象、当前产物、缓存和必要回滚包继续保护。
 
 EW19／EW20完成后原EW26项为10已验证／EW05部分1／待办15；原PM14项11已验／3部分与AG17项待实现不变。下一就绪工作EW21依原合同独立完成预览、副本、恢复点、CAS与权限；不把旧本地两步seed按钮算作新体验。源码提交到当前main并同步用户origin/custom/main，不发布PR／发行或覆盖本机安装。
+
+## 2026-12-05 — AG05兼容合同依赖纠正，不把旧危险路径当新能力
+
+EW19／20完成后继续核对AG05，固定AliasMode003f367的公开OpenAPI实证14个操作包含GET /status和GET /api/v1/status两个状态外形；并包含delete-cache、new-identity和cookies，原计划只列PM06不是完整依赖。原位细化PRODUCT_MATURITY§38.7全部14路由的唯一领域服务、权限和原生能力差异，修正AG05对应分支依赖EW05／07、EW11–13、EW21，基础操作仍可独立推进。源码证据同时显示参考未声明安全方案、忽略cache type、允许launch_args、Firefox返回Playwright；这些不复制为Fury的隐式授权／清理范围扩张／任意启动参数或伪造协议。原生API旧scope冻结，新增Cookie／组／身份／清理能力须明确Token授权。AG05仍待实现，不增加完成数；EW21仍是下一就绪核心项。AIGC Radar检索无适配候选且GitHub fallback EOF，未采用其无关项目；使用固定官方源码核对，不另clone／不引入平行执行器。
