@@ -35,7 +35,8 @@
 // running `tauri build` in the first place. One script, three platforms.
 
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, copyFileSync } from 'node:fs'
+import { mkdirSync, copyFileSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -63,16 +64,39 @@ if (!triple) {
 const exe = triple.includes('windows') ? '.exe' : ''
 
 console.log('==> cargo build --locked --release -p fury-agent')
-run('cargo', ['build', '--locked', '--release', '-p', 'fury-agent'], { stdio: 'inherit' })
-const targetDirectory = JSON.parse(run('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1'])).target_directory
+let build
+try {
+  build = run('cargo', ['build', '--locked', '--release', '-p', 'fury-agent', '--message-format=json'], {
+    stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 32 * 1024 * 1024,
+  })
+} catch (error) {
+  // Cargo's JSON stream carries compiler diagnostics too. Render the actual
+  // error without dumping the full artifact inventory from execFileSync.
+  for (const line of String(error.stdout ?? '').split(/\r?\n/)) {
+    try {
+      const item = JSON.parse(line)
+      if (item.reason === 'compiler-message' && item.message?.rendered) console.error(item.message.rendered)
+    } catch { /* A non-JSON line is not a compiler diagnostic. */ }
+  }
+  console.error('!! sidecar build failed; the existing sidecar was not replaced.')
+  process.exit(error.status || 1)
+}
+const artifact = build.trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line))
+  .findLast(item => item.reason === 'compiler-artifact' && item.target?.name === 'fury-agent'
+    && item.target.kind.includes('bin') && item.executable)
+if (!artifact) throw new Error('Cargo did not report a built fury-agent executable; no old sidecar was copied.')
 
 const binaries = join(repo, 'desktop', 'src-tauri', 'binaries')
 mkdirSync(binaries, { recursive: true })
 copyFileSync(
-  join(targetDirectory, 'release', `fury-agent${exe}`),
+  artifact.executable,
   join(binaries, `fury-agent-${triple}${exe}`),
 )
 console.log(`==> sidecar: fury-agent-${triple}${exe}`)
+const digest = path => createHash('sha256').update(readFileSync(path)).digest('hex')
+const staged = join(binaries, `fury-agent-${triple}${exe}`)
+if (digest(artifact.executable) !== digest(staged)) throw new Error('Staged sidecar does not match the Cargo artifact.')
+console.log(`==> sidecar SHA-256: ${digest(staged)}`)
 
 // Sign the sidecar HERE, before `tauri build` runs, and not afterwards.
 //

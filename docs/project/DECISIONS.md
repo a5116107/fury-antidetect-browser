@@ -2420,3 +2420,9 @@ EW19／EW20完成后原EW26项为10已验证／EW05部分1／待办15；原PM14�
 ## 2026-12-05 — AG05兼容合同依赖纠正，不把旧危险路径当新能力
 
 EW19／20完成后继续核对AG05，固定AliasMode003f367的公开OpenAPI实证14个操作包含GET /status和GET /api/v1/status两个状态外形；并包含delete-cache、new-identity和cookies，原计划只列PM06不是完整依赖。原位细化PRODUCT_MATURITY§38.7全部14路由的唯一领域服务、权限和原生能力差异，修正AG05对应分支依赖EW05／07、EW11–13、EW21，基础操作仍可独立推进。源码证据同时显示参考未声明安全方案、忽略cache type、允许launch_args、Firefox返回Playwright；这些不复制为Fury的隐式授权／清理范围扩张／任意启动参数或伪造协议。原生API旧scope冻结，新增Cookie／组／身份／清理能力须明确Token授权。AG05仍待实现，不增加完成数；EW21仍是下一就绪核心项。AIGC Radar检索无适配候选且GitHub fallback EOF，未采用其无关项目；使用固定官方源码核对，不另clone／不引入平行执行器。
+
+## 2026-12-05 — 修复侧车产物身份链（EW21验证发现）
+
+事实：Cargo构建本次Agent后，紧接Tauri build会按externalBin复制旧侧车到target/debug/fury-agent.exe，导致运行仍答unknown profiles.identity；源码检查与编译通过不能证明新逻辑已加载。沿既有desktop/scripts/sidecar.mjs原位修复：消费cargo build --message-format=json的compiler-artifact executable，不按固定target/profile路径猜测；复制后源／侧车SHA-256必须相同。缺少或错误产物、构建失败、损坏复制均拒绝，不回退旧包。编译失败只打印真实rendered诊断，不输出整份产物清单。未新增构建器／profile目录／第二套侧车实现；Tauri标准beforeBuildCommand继续先构建Agent再构建桌面。
+
+node tools/test-sidecar.mjs实际运行原脚本的受控进程／文件系统夹具：Windows/Linux命名、不同缓存路径、SHA一致、缺失／错误／坏JSON、构建失败保留旧侧车与诊断、复制不一致拒绝全部PASS。实际Windows release和Linux1.100.0 release复用现有缓存构建并输出源／侧车匹配SHA；全局EW验收数量不因此增加。该构建阻塞修复完整交付，EW21本身继续按原合同与用户确认的Firefox缺口记录，不标全量完成。
