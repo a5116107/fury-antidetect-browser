@@ -96,6 +96,7 @@ try {
   const clipboard = execFileSync('pwsh', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'], { encoding: 'utf8', windowsHide: true }).trim();
   assert.ok(clipboard === token, 'Actual Windows clipboard contains the one-time token');
   await button('隐藏令牌').click();
+  assert.match(await page.locator('.localApiTokenRow').innerText(),/暂无使用记录/,'Fresh token has no invented use');
   if (compatibilityPort) {
     const compatField=page.getByRole('spinbutton',{name:'兼容接口端口',exact:true});
     await compatField.fill(port);
@@ -123,6 +124,7 @@ try {
     const response=await fetch(`http://127.0.0.1:${compatibilityPort}/api/v1/group/list`,{headers:{Authorization:`Bearer ${token}`}});
     assert.equal(response.status,200);assert.equal((await response.json()).code,0);
     await tab('常规').click();await tab('本地 API').click();
+    await until(async()=>/最近使用：/.test(await page.locator('.localApiTokenRow').innerText()),'Actual admitted HTTP requests persist last use on reopening');
     assert.equal(await compatField.inputValue(),compatibilityPort,'Compatibility settings persist across actual controls reopening');
     assert.equal(await page.getByRole('checkbox',{name:'启用 AdsPower 兼容接口',exact:true}).isChecked(),true);
     await page.getByRole('heading',{name:'连接检测',exact:true}).scrollIntoViewIfNeeded();

@@ -1183,6 +1183,7 @@ async fn handle_for_listener(mut stream: TcpStream, agent: Arc<crate::ipc::Agent
         sha256_hex(&serde_json::to_vec(&payload)?)
     } else { String::new() };
 
+    agent.record_api_token_use(&token_hash).await;
     if let Some(key) = idempotency_key {
         let claim = match agent.claim_api_idempotency(&token_hash, key, &payload_hash).await {
             Ok(claim) => claim,
@@ -1919,53 +1920,120 @@ mod tests {
         let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
         let _home = TestHome::new("http-api-scoped-token");
         let agent = crate::ipc::Agent::new().await.unwrap();
-        let created = agent
-            .dispatch_public(
-                "localApi.tokens.create",
-                serde_json::json!({
-                    "name": "status only", "scopes": ["status:read"],
-                    "expires_in_days": 90
-                }),
+        use futures_util::FutureExt;
+        let result = std::panic::AssertUnwindSafe(async {
+            let created = agent
+                .dispatch_public(
+                    "localApi.tokens.create",
+                    serde_json::json!({
+                        "name": "status only", "scopes": ["status:read"],
+                        "expires_in_days": 90
+                    }),
+                )
+                .await
+                .unwrap();
+            let secret = created["token"].as_str().unwrap().to_owned();
+            let id = created["id"].as_str().unwrap().to_owned();
+            assert_eq!(created["scopes"][0], "status:read");
+            assert!(
+                created.get("last_used_at").is_some(),
+                "Token metadata needs explicit unknown usage, not an invented timestamp"
+            );
+
+            let listed = agent
+                .dispatch_public("localApi.tokens.list", serde_json::json!({}))
+                .await
+                .unwrap();
+            assert!(!listed.to_string().contains(&secret));
+            assert_eq!(listed[0]["last_used_at"], serde_json::Value::Null);
+            assert!(get(agent.clone(), "/v1/profiles", &secret)
+                .await
+                .starts_with("HTTP/1.1 403"));
+            assert!(get(agent.clone(), "/not-a-route", &secret)
+                .await
+                .starts_with("HTTP/1.1 404"));
+            assert!(get(agent.clone(), "/v1/status?unknown=1", &secret)
+                .await
+                .starts_with("HTTP/1.1 400"));
+            assert!(request(
+                agent.clone(),
+                "GET",
+                "/v1/status",
+                &secret,
+                None,
+                &[("Origin", "https://fixture.invalid")]
             )
             .await
-            .unwrap();
-        let secret = created["token"].as_str().unwrap().to_owned();
-        let id = created["id"].as_str().unwrap().to_owned();
-        assert_eq!(created["scopes"][0], "status:read");
+            .starts_with("HTTP/1.1 403"));
+            assert_eq!(
+                agent
+                    .dispatch_public("localApi.tokens.list", serde_json::json!({}))
+                    .await
+                    .unwrap()[0]["last_used_at"],
+                serde_json::Value::Null
+            );
+            assert!(get(std::sync::Arc::clone(&agent), "/v1/status", &secret)
+                .await
+                .starts_with("HTTP/1.1 200 OK"));
+            let used = agent
+                .dispatch_public("localApi.tokens.list", serde_json::json!({}))
+                .await
+                .unwrap()[0]["last_used_at"]
+                .as_i64()
+                .unwrap();
+            assert!(used >= created["created_at"].as_i64().unwrap());
+            assert_eq!(
+                response_body(&get(agent.clone(), "/status", &secret).await)["code"],
+                0
+            );
+            let denied = get(std::sync::Arc::clone(&agent), "/v1/profiles", &secret).await;
+            assert!(denied.starts_with("HTTP/1.1 403 Forbidden"));
+            assert!(denied.contains("insufficient_scope"));
 
-        let listed = agent
-            .dispatch_public("localApi.tokens.list", serde_json::json!({}))
-            .await
-            .unwrap();
-        assert!(!listed.to_string().contains(&secret));
-        assert!(get(std::sync::Arc::clone(&agent), "/v1/status", &secret)
-            .await
-            .starts_with("HTTP/1.1 200 OK"));
-        let denied = get(std::sync::Arc::clone(&agent), "/v1/profiles", &secret).await;
-        assert!(denied.starts_with("HTTP/1.1 403 Forbidden"));
-        assert!(denied.contains("insufficient_scope"));
+            let origin_denied = request(
+                std::sync::Arc::clone(&agent),
+                "GET",
+                "/v1/status",
+                &secret,
+                None,
+                &[("Origin", "https://example.test")],
+            )
+            .await;
+            assert!(origin_denied.starts_with("HTTP/1.1 403 Forbidden"));
+            assert_eq!(response_body(&origin_denied)["code"], "origin_present");
+            let rebound_host_denied = request(
+                std::sync::Arc::clone(&agent),
+                "GET",
+                "/v1/status",
+                &secret,
+                None,
+                &[("Host", "api.attacker.example")],
+            )
+            .await;
+            assert!(rebound_host_denied.starts_with("HTTP/1.1 403 Forbidden"));
+            assert_eq!(response_body(&rebound_host_denied)["code"], "bad_host");
 
-        let origin_denied = request(
-            std::sync::Arc::clone(&agent), "GET", "/v1/status", &secret, None,
-            &[("Origin", "https://example.test")],
-        ).await;
-        assert!(origin_denied.starts_with("HTTP/1.1 403 Forbidden"));
-        assert_eq!(response_body(&origin_denied)["code"], "origin_present");
-        let rebound_host_denied = request(
-            std::sync::Arc::clone(&agent), "GET", "/v1/status", &secret, None,
-            &[("Host", "api.attacker.example")],
-        ).await;
-        assert!(rebound_host_denied.starts_with("HTTP/1.1 403 Forbidden"));
-        assert_eq!(response_body(&rebound_host_denied)["code"], "bad_host");
-
-        agent
-            .dispatch_public("localApi.tokens.revoke", serde_json::json!({ "id": id }))
-            .await
-            .unwrap();
-        assert!(get(agent.clone(), "/v1/status", &secret)
-            .await
-            .starts_with("HTTP/1.1 401 Unauthorized"));
+            agent
+                .dispatch_public("localApi.tokens.revoke", serde_json::json!({ "id": id }))
+                .await
+                .unwrap();
+            assert!(get(agent.clone(), "/v1/status", &secret)
+                .await
+                .starts_with("HTTP/1.1 401 Unauthorized"));
+            assert_eq!(
+                agent
+                    .dispatch_public("localApi.tokens.list", serde_json::json!({}))
+                    .await
+                    .unwrap()[0]["last_used_at"],
+                used
+            );
+        })
+        .catch_unwind()
+        .await;
         agent.close_for_tests().await;
+        if let Err(error) = result {
+            std::panic::resume_unwind(error)
+        }
     }
 
     #[tokio::test]

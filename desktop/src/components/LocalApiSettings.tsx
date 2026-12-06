@@ -285,6 +285,7 @@ export function LocalApiSettings({ onBusy, onDirty }: {
     <section className="settingsGroup localApiGroup" aria-labelledby="local-api-token-title">
       <h2 id="local-api-token-title">{t("api.tokens.title")}</h2>
       <p>{t("api.tokens.description")}</p>
+      <p>{t("api.token.usageHint")}</p>
       <div className="localApiTokenForm">
         <label className="localApiName"><span>{t("api.token.name")}</span>
           <input aria-label={t("api.token.name")} value={name} maxLength={80} disabled={busy} placeholder={t("api.token.namePlaceholder")}
@@ -322,6 +323,8 @@ export function LocalApiSettings({ onBusy, onDirty }: {
               <small>{token.scopes.map(scope => t((scopes.find(item => item.key === scope)?.label ?? "api.scope.status") as never)).join(" · ")}</small>
               <small>{t("api.token.created", { date: dateLabel(token.created_at) })} · {token.expires_at === null
                 ? t("api.token.neverExpires") : t("api.token.expires", { date: dateLabel(token.expires_at) })}</small>
+              <small>{token.last_used_at == null ? t("api.token.unused")
+                : t("api.token.lastUsed", { date: new Date(token.last_used_at * 1000).toLocaleString() })}</small>
             </div>
             <button className="ghost" disabled={busy || tokenState === "revoked"} onClick={() => void revokeToken(token)}>{t("api.token.revoke")}</button>
           </div>;

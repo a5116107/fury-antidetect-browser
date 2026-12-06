@@ -722,6 +722,17 @@ impl Agent {
         Ok(())
     }
 
+    pub(crate) async fn record_api_token_use(&self, hash: &str) {
+        if self
+            .store
+            .record_api_token_use(hash, time::OffsetDateTime::now_utc().unix_timestamp())
+            .await
+            .is_err()
+        {
+            tracing::warn!("local API usage metadata could not be recorded; the authorized request is unchanged");
+        }
+    }
+
     pub async fn claim_api_idempotency(
         &self,
         token_hash: &str,

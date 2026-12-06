@@ -305,6 +305,7 @@ pub struct ApiTokenSummary {
     pub created_at: i64,
     pub expires_at: Option<i64>,
     pub revoked_at: Option<i64>,
+    pub last_used_at: Option<i64>,
 }
 
 pub enum ApiIdempotencyClaim {
@@ -429,7 +430,8 @@ impl Store {
                 scopes      TEXT NOT NULL,
                 created_at  INTEGER NOT NULL,
                 expires_at  INTEGER,
-                revoked_at  INTEGER
+                revoked_at  INTEGER,
+                last_used_at INTEGER
             );
             CREATE INDEX IF NOT EXISTS api_tokens_active
                 ON api_tokens(expires_at, revoked_at);
@@ -572,7 +574,7 @@ impl Store {
 
             -- Added after the first release of the schema. SQLite has no
             -- IF NOT EXISTS for columns, so these run through a separate path
-            -- below; see add_column().
+            -- below in the additive-column migrations.
             "#,
         )
         .execute(&self.pool)
@@ -611,6 +613,16 @@ impl Store {
         ] {
             let _ = sqlx::query(stmt).execute(&self.pool).await;
         }
+
+        // This new observation must either migrate atomically or report the
+        // actual failure; silently skipping it would break the token list later.
+        let mut usage_schema=self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let usage_column: i64=sqlx::query_scalar("SELECT count(*) FROM pragma_table_info('api_tokens') WHERE name='last_used_at'")
+            .fetch_one(&mut *usage_schema).await?;
+        if usage_column==0 {
+            sqlx::query("ALTER TABLE api_tokens ADD COLUMN last_used_at INTEGER").execute(&mut *usage_schema).await?;
+        }
+        usage_schema.commit().await?;
 
         self.allow_profiles_without_a_project().await?;
         self.migrate_device_leases().await?;
@@ -1511,18 +1523,19 @@ impl Store {
             created_at,
             expires_at,
             revoked_at: None,
+            last_used_at: None,
         })
     }
 
     pub async fn api_tokens(&self) -> anyhow::Result<Vec<ApiTokenSummary>> {
-        let rows: Vec<(String, String, String, i64, Option<i64>, Option<i64>)> = sqlx::query_as(
-            "SELECT id,name,scopes,created_at,expires_at,revoked_at \
+        let rows: Vec<(String, String, String, i64, Option<i64>, Option<i64>, Option<i64>)> = sqlx::query_as(
+            "SELECT id,name,scopes,created_at,expires_at,revoked_at,last_used_at \
              FROM api_tokens ORDER BY created_at DESC,id DESC",
         )
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
-            .map(|(id, name, scopes, created_at, expires_at, revoked_at)| {
+            .map(|(id, name, scopes, created_at, expires_at, revoked_at, last_used_at)| {
                 Ok(ApiTokenSummary {
                     id,
                     name,
@@ -1530,6 +1543,7 @@ impl Store {
                     created_at,
                     expires_at,
                     revoked_at,
+                    last_used_at,
                 })
             })
             .collect()
@@ -1550,6 +1564,23 @@ impl Store {
         .await?;
         scopes.map(|value| serde_json::from_str(&value).map_err(Into::into))
             .transpose()
+    }
+
+    /// Observational metadata only: admission is not a successful business action.
+    /// Read first so frequent polling does not take SQLite's write lock each time.
+    pub async fn record_api_token_use(&self, token_hash: &str, now: i64) -> anyhow::Result<bool> {
+        let hash = token_hash.to_ascii_lowercase();
+        let recent: Option<(Option<i64>,)> = sqlx::query_as(
+            "SELECT last_used_at FROM api_tokens WHERE token_hash=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)",
+        ).bind(&hash).bind(now).fetch_optional(&self.pool).await?;
+        match recent {
+            None => return Ok(false),
+            Some((Some(last),)) if now.saturating_sub(last) < 60 => return Ok(false),
+            _ => {}
+        }
+        let updated=sqlx::query("UPDATE api_tokens SET last_used_at=? WHERE token_hash=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?) AND (last_used_at IS NULL OR last_used_at<=?)")
+            .bind(now).bind(&hash).bind(now).bind(now.saturating_sub(60)).execute(&self.pool).await?;
+        Ok(updated.rows_affected() == 1)
     }
 
     pub async fn revoke_api_token(&self, id: &str) -> anyhow::Result<bool> {
@@ -2747,6 +2778,104 @@ mod tests {
         store.save_local_api_settings(&settings).await.unwrap();
         assert_eq!(store.local_api_settings().await.unwrap(), Some(settings));
         store.close().await;
+    }
+
+    #[tokio::test]
+    async fn api_last_use_is_throttled_monotonic_private_and_active_only() {
+        let store = store().await;
+        let hash = "ab".repeat(32);
+        let scopes = vec!["status:read".into()];
+        let token = store
+            .create_api_token("usage", &hash, &scopes, Some(20_000_000_000))
+            .await
+            .unwrap();
+        assert_eq!(token.last_used_at, None);
+        assert!(!store
+            .record_api_token_use(&"cd".repeat(32), 10_000)
+            .await
+            .unwrap());
+        let (a, b, c) = tokio::join!(
+            store.record_api_token_use(&hash, 10_000),
+            store.record_api_token_use(&hash, 10_000),
+            store.record_api_token_use(&hash, 10_000)
+        );
+        assert_eq!(
+            [a.unwrap(), b.unwrap(), c.unwrap()]
+                .into_iter()
+                .filter(|wrote| *wrote)
+                .count(),
+            1,
+            "Concurrent admissions coalesce one observation"
+        );
+        assert!(!store.record_api_token_use(&hash, 10_059).await.unwrap());
+        assert!(!store.record_api_token_use(&hash, 9_000).await.unwrap());
+        assert!(store.record_api_token_use(&hash, 10_060).await.unwrap());
+        let rows = store.api_tokens().await.unwrap();
+        assert_eq!(rows[0].last_used_at, Some(10_060));
+        assert!(!serde_json::to_string(&rows).unwrap().contains(&hash));
+        assert!(!store
+            .record_api_token_use(&hash, 20_000_000_000)
+            .await
+            .unwrap());
+        assert!(store.revoke_api_token(&token.id).await.unwrap());
+        assert!(!store.record_api_token_use(&hash, 20_000).await.unwrap());
+        assert_eq!(
+            store.api_tokens().await.unwrap()[0].last_used_at,
+            Some(10_060)
+        );
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn api_last_use_migration_preserves_old_tokens_and_is_repeatable() {
+        let dir = crate::tmp::TempDir::new("api-last-use-migration");
+        let path = dir.join("old.db");
+        let store = Store::open_for_tests(&path).await.unwrap();
+        let token = store
+            .create_api_token("original", &"ab".repeat(32), &["status:read".into()], None)
+            .await
+            .unwrap();
+        sqlx::query("ALTER TABLE api_tokens DROP COLUMN last_used_at")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        store.close_for_tests().await;
+        let read_only = Store {
+            pool: SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(SqliteConnectOptions::new().filename(&path).read_only(true))
+                .await
+                .unwrap(),
+            vault: std::sync::Arc::new(crate::vault::Vault::for_tests([42u8; 32])),
+        };
+        assert!(
+            read_only.migrate().await.is_err(),
+            "A failed migration must not be silently accepted"
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, String>("SELECT token_hash FROM api_tokens WHERE id=?")
+                .bind(&token.id)
+                .fetch_one(&read_only.pool)
+                .await
+                .unwrap(),
+            "ab".repeat(32)
+        );
+        read_only.close_for_tests().await;
+        for _ in 0..2 {
+            let store = Store::open_for_tests(&path).await.unwrap();
+            assert_eq!(store.api_tokens().await.unwrap(), vec![token.clone()]);
+            assert_eq!(
+                store
+                    .api_token_scopes(&"ab".repeat(32), token.created_at)
+                    .await
+                    .unwrap(),
+                Some(token.scopes.clone())
+            );
+            store.close_for_tests().await;
+        }
+        let root = dir.to_path_buf();
+        dir.close().await;
+        assert!(!root.exists());
     }
 
     #[tokio::test]

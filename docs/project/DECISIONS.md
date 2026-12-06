@@ -2560,3 +2560,11 @@ EW22的已支持领域API产品子任务完成，EW22整体保留部分：完整
 最终双平台双核HTTP和真实协议、Windows完整原生控件通过；Linux选择器按AT-SPI真实role/Text/名称带值和组合框键盘提交修正，失败记录保留。连接检测只请求固定已保存loopback/status，no_proxy/禁重定向/限时限体积；输入Token仅内存且请求后清空，无效Token报错不绿。完整回归838通过/2既有忽略；最后HTTP29通过，原bundle警告不隐藏。
 
 废弃Running.relay_port成员移除而不删除实际relay功能；新测试失败也先关闭原SQLite再传播panic。一个首次失败根212992B和一个自有过时JS2962018B的原生删除遭宿主拒绝，保留而不换工具重试，解除owner宿主/操作者；其余当前runtime scratch正常回收、原历史资源/可复用缓存/回滚保护不变。AG05完整验收仍缺原6路由，原EW/PM外部验收与其总量不变；提交同步自有origin/custom/main，不安装/迁移真实库/改系统代理/发PR或发行。
+
+## 2026-12-06 — AG05最近使用只观测受权请求，不伪造从未使用
+
+按PRODUCT_MATURITY§38.8.2补齐原连接管理的最近使用时间：原api_tokens增加nullable last_used_at，admitted-only并发CAS/60秒节流/时钟回退不覆盖，无路由/正文/浏览URL/Token明文日志，不创建请求追踪表。失败观测不改变受权请求结果；暂无记录包含旧版未知，界面不误称从未使用。迁移检查和新增列在原SQLite事务中，失败上报，不吞掉为成功；旧表/重复启动/只读失败保持原Token散列/权限，回退旧应用保留新列无需删库。
+
+红测原metadata缺字段失败；旧HTTP scoped-token测试在panic遗留3文件523056B，现同一测试在catch_unwind后关闭SQLx再传播原错误。原生删除该首次根fury-http-api-scoped-token-01a24b7c-1576-7a12-a432-d7d3aa75edfa被宿主拒绝，保留原位不换工具重试，owner宿主/操作者解除原请求。此前被拒的212992B根/BVkj资产和随后被替换的Bol资产同样保持明确待清理，兼容缓存/回滚保护；后续实时fixture消费者及根均正常回收。
+
+最终源码全套840通过（Agent538/Desktop62/Platform18/Server69/Shared153，2既有忽略）；两平台Chromium158/Camoufox159真实HTTP/协议/重开记录、最终Windows WebView/GTK普通控件刷新重开last-use、无效Token错误/秘密清空/明暗两尺寸通过。产物WinAgent5b4d45b5e966/LinuxAgentde522ebedb68、WinDesktop6f2098923309/LinuxDesktopefb9e8aea498，frontendDqegpJoc/CI6oyveR；最小证据及源码摘要在dist-win/compatibility-api-last-use-artifacts.json。原AG05六路由、EW26/PM14和实体/供应商/签名等外部验收继续保持；源码提交同步用户Fork，不更新真实安装、用户库/系统代理，不发PR/发行。

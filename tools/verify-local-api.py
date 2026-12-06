@@ -105,6 +105,7 @@ def compatibility_backend(agent, port, args):
     scopes=['status:read','profiles:read','profiles:start','profiles:stop','profiles:automation','profile-groups:read','profile-groups:write']
     credential=agent.call('localApi.tokens.create',dict(name='Compatibility verifier',scopes=scopes))
     token=credential['token']
+    assert credential['last_used_at'] is None,'New token has no invented HTTP use'
     call=lambda method,path,body=None,**headers:api(port,token,method,path,body,**headers)
     for path in ['/status','/api/v1/status']:
         assert call('GET',path)[2]['code']==0
@@ -205,6 +206,7 @@ def compatibility_backend(agent, port, args):
         assert time.monotonic()<deadline,'Compatibility settings persist after actual Agent restart'
         time.sleep(.05)
     assert agent.call('localApi.connection.test',dict(token=token,compatibility=True))['connected'] is True
+    assert next(row for row in agent.call('localApi.tokens.list') if row['id']==credential['id'])['last_used_at']>=credential['created_at'],'Actual last use survives Agent restart'
     agent.call('localApi.tokens.revoke',dict(id=credential['id']))
     assert call('GET','/status')[0]==401
     assert agent.call('localApi.connection.test',dict(token=token,compatibility=True))['status']==401
@@ -291,6 +293,7 @@ def native_linux_api(args,agent,home,stack,port):
     assert agent.call('localApi.connection.test',dict(token=token,compatibility=True))['connected']
     runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))['capture_window'](desktop.pid,1280,800,Path(__file__).resolve().parent.parent/'dist-win/compatibility-api-linux-connection.png')
     action('Refresh status',Atspi.Role.PUSH_BUTTON)
+    text('Last used:')
     action('Done',Atspi.Role.PUSH_BUTTON)
     action('Settings',Atspi.Role.PUSH_BUTTON)
     action('Local API',Atspi.Role.PAGE_TAB)

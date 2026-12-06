@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export const localApiEnglish = {
+  "api.token.usageHint": "Last use records admitted requests, not whether an action succeeded. Recorded at most once per minute; older versions did not collect this information.",
+  "api.token.unused": "No recorded use",
+  "api.token.lastUsed": "Last used: {date}",
+
   "api.scope.profilesAutomation": "Connect browser automation (full browser control)",
   "api.starting": "Settings saved. The listener is still starting; refresh its status.",
   "api.compatibility.enabled": "Enable AdsPower compatibility API",
@@ -111,6 +115,10 @@ export const localApiEnglish = {
 } as const;
 
 export const localApiChinese = {
+  "api.token.usageHint": "最近使用仅表示受权请求已到达，不代表操作成功；每分钟最多记录一次。旧版本未记录此信息。",
+  "api.token.unused": "暂无使用记录",
+  "api.token.lastUsed": "最近使用：{date}",
+
   "api.scope.profilesAutomation": "连接浏览器自动化（完整浏览器控制）",
   "api.starting": "设置已保存，监听仍在启动中，请刷新状态。",
   "api.compatibility.enabled": "启用 AdsPower 兼容接口",

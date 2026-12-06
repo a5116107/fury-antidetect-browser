@@ -2455,3 +2455,16 @@ EW22 已实现领域的原生本地 HTTP 合同与证据见[环境工作台 §39
 清理原位删除从未读取且压制dead_code告警的Running.relay_port字段及两处测试初始化；运行relay本身、启动回执和实际端口功能保留。新测试用catch_unwind在失败也先关闭原SQLite再传播panic，修复首次失败留下句柄的问题；后续同测和真实运行根按finally回收。首次失败根`%TEMP%/fury-http-compat-groups-01a24b0c-fd5a-72b0-956f-64c2dea913b0`（1文件212992B）与本轮过时`desktop/dist/assets/index-BVkj6rlW.js`（2962018B）原生删除分别遭宿主策略拒绝，保留原位且未换工具重试；owner宿主/操作者解除原删除请求。兼容缓存、旧版本回滚与原历史拒删资源不动。
 
 本节完成的是“基础兼容接入与连接检测”子任务，AG05原14方法/路径保留6项：user create/update/delete、cookies、delete-cache、new-identity。Cookie/Firefox、严格网络缓存、确定性身份及最终全部发行验收仍按原依赖推进；未把“暂未支持”当关单、未提高AG完整完成数。原EW26和PM14总量保持，实时状态仍只在STATE。当前只交付源码/验证构建到自有Fork，不覆盖已安装Fury、不关闭用户环境、不改真实库/系统代理或外部服务。
+
+### 38.8.2 AG05连接管理的最近使用记录合同
+
+补齐§38.3/38.7既定最近使用信息：只在HTTP请求通过Origin/Host/认证/路径/权限/输入/写前置检查、进入领域执行或幂等回执阶段时记Token的last_used_at（Unix秒）。拒绝/失效Token、查错路由和单纯IPC权限复核不算使用。时间只说明受权请求已到达，不等于业务成功；原生和兼容共用，同Token每60秒最多一次持久更新，系统时钟回退不降低已有记录。观测记录失败不阻断原受权请求，暂无记录不证明未使用。只保留时间，不存请求正文/路由/访问URL/客户端地址/Token明文；旧通配文件令牌保持原权限且不另建追踪库存。
+
+SQLite仅新增nullable字段，旧表升级和重复启动保持Token散列/权限/撤销不变；回退旧版本时保留额外字段，旧显式SELECT/INSERT不受影响，无需破坏性降级。新令牌和旧无观测记录均显示“暂无使用记录”，说明旧版本未记录不代表从未使用；时间按本机地区格式。设置页刷新/重开能读回，已撤销记录保留供识别旧脚本，不给Token读取/管理权的新接口。验收包括旧表/重开/失败迁移的原数据保留、节流/并发/回退时钟、拒绝请求不记、原生/兼容真HTTP、两平台最终原生页面及隐私/清理；不增加AG完整完成数、不改真实安装/数据库。
+
+
+该最近使用子任务的实现和验证沿原8路由交付继续：原api_tokens增加nullable last_used_at，不建请求历史表/后台追踪器；每次读取当前有效Token后，仅当已有时间距今至少60秒才执行带同样有效性/版本条件的UPDATE，并发仅一个写入，倒退时钟不覆盖。通过授权/路径/输入/幂等前置检查后才观测；元数据失败只记录静态警告，不改变原请求结果。新增列在BEGIN IMMEDIATE内检查/提交，失败不吞掉为已升级，旧明文Token仍从未进库。新令牌返回显式null，桌面区分暂无记录/真实本机时间，说明受权不等于成功与旧版未知。
+
+实证：原HTTP测试先因缺少last_used_at失败；修复后旧403/404/错误参数/Origin请求不记录、原生与兼容200记录、撤销不更新时间通过。SQLite旧表去掉该新列后重开两次保持原Token id/散列/scopes，read-only迁移失败仍可读原散列；一分钟内/回退时钟/过期/撤销/三个并发只写一次通过。完整默认并发Rust840通过（Agent538、Desktop62、Platform18、Server69、Shared153；2项原忽略保留）。最终Linux原生Agent双核HTTP/实际协议/重启last_use读回以及GTK真实键盘连接、刷新显示Last used、错误/清空、两主题两尺寸全部通过；Windows最终双核HTTP亦通过，原生设置重开last_use由同一验证器观察。证据在dist-win/compatibility-api-last-use-{regression.log,linux-final.log,windows-final.log,native-final.log,artifacts.json}。
+
+此次红测最初暴露旧scoped-token测试在panic时未关闭SQLx，遗留`%TEMP%/fury-http-api-scoped-token-01a24b7c-1576-7a12-a432-d7d3aa75edfa`（3文件523056B）；已把该测试改为catch_unwind后先关闭同一Store再抛回原失败，最后完整套与运行夹具均正常回收。该首次根的原生删除也遭宿主策略拒绝，保留原位不换工具重试；与§38.8.1旧拒删对象同由宿主/操作者解除原请求。运行中新资产/可复用编译缓存和最小证据保留；原实现/旧数据不复制。该项同样只改变AG05子能力，不关闭原六兼容适配/Firefox/缓存/身份以及最终发行验收。

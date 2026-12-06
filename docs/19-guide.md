@@ -743,3 +743,19 @@ cache deletion and identity rebuilding remain outside this supported set.
 Use the already verified native workspace APIs for their available capabilities;
 Firefox provenance, deterministic identity restoration and exact network-cache
 isolation keep their original acceptance requirements.
+
+Named Tokens also show **Last used** in Settings → Local API. The timestamp
+records an admitted request on either listener, not whether the requested
+action succeeded. It is written at most once per minute per Token. **No
+recorded use** includes older versions that collected no observation and
+metadata writes that failed; it is not proof that the Token was never used.
+Refresh status or reopen settings to read the saved observation. Revoking a
+Token does not erase its previous timestamp. No request body, browsing URL,
+client address or plaintext Token is stored with this metadata.
+
+For existing workspaces the usage field is an additive nullable SQLite column.
+A failed upgrade reports the database error without replacing existing Token
+records. Rolling back to the previous application leaves the extra column in
+place: its explicit Token queries continue to work. No destructive schema
+rollback or Token regeneration is required. Keep the existing workspace and
+backup boundaries; do not replace the database to resolve a migration error.
