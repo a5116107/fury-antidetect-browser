@@ -301,6 +301,7 @@ pub enum ProfileDataAction {
     CookiesExport,
     CookiesImport,
     CookiesMetadata,
+    SiteData,
 }
 
 #[derive(Serialize, Deserialize)]

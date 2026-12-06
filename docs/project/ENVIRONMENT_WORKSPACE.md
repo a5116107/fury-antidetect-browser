@@ -836,3 +836,37 @@ EW原26项仍为12已验证／3部分／11待办：EW06的Chromium完整导入�
 清理以当前entry和明确归属为准：本节4个中间JS／CSS已实际删除8915419B，连同§34的9个共13文件／29643615B。本轮新Cookie／团队／私有文件／Linux会话根均0，自有Agent／桌面／浏览器／PG／对话框均退出；真实用户环境与运行中的已安装Fury保持原样。当前产物／最小成功与失败证据／复用缓存／必要回滚包保留；历史宿主拒删对象没有再试。
 
 EW原26项仍为12已验证／EW05、EW06、EW07、EW21部分4／待办10。EW06、EW07的Chromium产品链路已验证；Firefox完整分区来源和确定性恢复不冲销。就绪执行顺序为EW08管理旅程的已支持分支、EW11精确站点清理计划／执行器，再推进EW12／EW13各核HTTP缓存隔离资格验证与EW14清理反馈；EW22–26的整体接口、完整回归／平台／清理／安装交付保留原前置条件。原PM03／PM12／PM14外部验收与AG17保持不变，公开HTTP权限没有因桌面导出而扩大。
+
+## 36. EW11／EW14 精确站点数据清理实施合同（2026-12-06）
+
+沿现有网站与数据对话框、同一环境操作租约／取消／加密回执和当前团队权限实施，不新增调度器。先资格验证Chromium的完整Cookie键及明确first-party storage key下LocalStorage／IndexedDB／CacheStorage。每个类型独立读取、预览、执行与读回；HTTP网络缓存、Service Worker、历史、Firefox未证实的类型保留未完成，不将协议成功回执或“不支持”提示冒称完成。
+
+目标必须是明确HTTP(S) origin，包含协议与端口；不接受路径、凭据、查询、片段、公共后缀或模糊字符串。Cookie默认仅目标主机未分区记录；共享父域与本schemeful site的第三方分区须分别显式选择并显示范围，不丢完整分区身份。Cookie按精确键清理，网页存储按所确认的first-party storage key处理，不调用全环境缓存清理。其他来源、不同端口和第三方partition的存储必须通过真实A／B／C夹具证明保留。
+
+只读计划以HMAC绑定环境／操作者／内核／目标／类型／选项／观测修订和10分钟期限，只返回计数及能力，不返回值或站点数据正文。确认在所有本地校验与当前权限核对后执行，逐类型及Cookie批次之间可取消；已派发步骤等真实读回，剩余步骤不继续。重复请求不重放删除，结果未知必须重读，不提供假撤销或虚构字节数。活跃目标页面默认保留，显示可能重建数据；本轮不隐式关闭任何目标或其他页面。
+
+界面通过网站origin入口或同面板明确输入目标，选择类型→生成计划→准确范围风险确认→真实分类回执→重新检测。无权限、环境需正常诊断启动、不兼容、空、加载、取消、部分完成、过期和权限变化都有本地化原因；使用现有视觉变量、焦点和原生900×560／明暗／键盘验证。真实删除只对任务自有夹具执行，当前用户环境／系统代理／现有网页不变。
+
+### 36.1 已验收的 Cookie／LocalStorage 清理闭环与剩余类型
+
+现有`profile.cookies.manage`／`manage_cookies`增加site_plan／site_apply，复用同一环境操作锁、当前租约、取消与加密请求回执。Server的SiteData操作只要求View＋Launch＋ManageSiteData，不以ExportCookies冒充清理权；内部核对完整Cookie键与LocalStorage值只参与集合修订，不向预览／日志返回正文。HMAC绑定操作者、环境、内核、原始输入、完整观察修订与10分钟期限；改目标／类型／选项、过期、撤权、页面或数据变化均需重新预览。重复请求不重放删除。
+
+本节实际完成的类型严格为Chromium158的Cookie与第一方LocalStorage。Cookie默认精确主机未分区键；共享父域和本schemeful site所属第三方CHIPS分开勾选。LocalStorage由默认浏览器上下文中目标origin的真实顶层页面取得storage key，必须与预期第一方键一致；`DOMStorage.clear`仅处理该键，不调用全局清理，也不打开／跳转／关闭用户网页。缺少目标页时整份选中计划不可执行，用户可明确取消LocalStorage只清Cookie。Cookie逐记录、存储写入前重新核对权限与修订，取消保留已确认结果；失败／新数据／其他Cookie变化均停止后续步骤并报告真实剩余／未派发数，不提供假撤销。
+
+原网站与数据面板增加同一清理旅程，网站列表中的每个明确origin可直接带入目标。先预览计数、确认不可撤销风险，再提交；结果按类型列出清理前与读回剩余。重检只读取，不自动再次删除；失联／未知结果不能显示全绿。当前界面明确说明HTTP缓存、IndexedDB、CacheStorage、Service Worker和历史尚不包含在本次清理内，没有用“不支持”关闭这些原任务。
+
+证据分层：
+
+- `python tools/verify-site-data.py --agent target/debug/fury-agent.exe --core <现有158> --desktop target/debug/fury-desktop.exe`退出0。实际A／B／C、同主机另一端口、实际OOPIF第三方存储分区均参与断言；默认精确Cookie、显式共享父域／CHIPS、修改后零写入、重复请求拒绝和所有原页面保留PASS。独立页面读取目标为空、其他来源及第三方partition保留原值；不是只验证浏览器仍存活。原生1280×800／900×560的预览、确认、修改拦截、清理、重检、重开清目标、明暗／键盘／无横向溢出PASS。
+- `python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --core <现有158> --cookie-lifecycle`退出0。实际PG／RLS／当前租约、仅导出权拒绝、仅管理权可预览与清理但不可读取Cookie正文、撤权后旧计划拒绝、独立浏览器读回PASS；真实Tauri团队传输、原加密会话、组／顺序／体检与原Cookie导入导出回归保留。
+- Linux使用原`verify-focus.py`的私有X11／WM／DBus／keyring，新增`--site-data`直接调用同一验证器，不复制运行环境。实际Linux158的上述隔离矩阵、GTK／WebKit常规控件、原生键盘填写目标、未确认禁用、修改拦截、确认清理、独立Cookie／LocalStorage读回、其他站点与原页保留和只读重检PASS。截图site-data-linux-preview／result已目检，显示真实1→0分类结果。它不关闭原PM14的WSLg人工输入观察。
+- `node tools/verify-cookie-panel.mjs`退出0：真实React组件＋合成传输覆盖管理权／导出权分离、缺页面恢复、不可撤销确认、取消的部分结果、重检只读、撤权和迟回执隔离；原CRUD／导入／导出／网站／草稿／主题／键盘回归保留。合成传输与前述真实浏览器／原生证据分别记载。
+- `cargo test --locked -p fury-agent -p fury-platform -p fury-shared -p fury-server -p fury-desktop --features tauri/custom-protocol -- --nocapture`最终默认并发退出0：Agent524／Desktop62／Platform18／Server69／Shared153，共826通过，2项既有忽略。首次全量的路径断言失败保留在site-data-regression.log；三个读取进程环境变量的路径测试原未持有既有`crate::ENV`锁，撞上其他测试切换FURY_HOME。现补齐同一锁，原同根断言与默认并发均保留，不以串行或忽略测试掩盖。新模块rustfmt、Python F／E9、JS语法、diff检查及已匹配前端TypeScript／Vite构建通过；原大bundle提示保留。
+
+验证器修正与产品行为分开：Windows修改拦截后按钮按产品合同变为“重新检测当前数据”，旧定位器仍查“预览”导致超时，现识别实际两种状态。Linux HTML输入没有GTK EditableText接口，改复用现有原生X11键盘与实际文本读回；GTK的动态status分组未向AT-SPI暴露独立计数节点，原失败截图却显示正确1条预览。最终通过真实确认／结果控件、截图目检和独立浏览器读回核对，不伪造DOM或放弃隔离断言。相关原始失败日志／截图保留。
+
+Windows Agent／release／侧车均ab751856d26c0150，Desktop e585ef6e9d3e1825，Server a5c6197bd708646d；前端index-ZaxVFJ-D.js／index-OfN13rql.css。Linux Agent／侧车均33d2ffc7e0a334bd，Desktop68aad313c6393eb1；复用已安装Rust1.100.0与原构建缓存，最初误用默认1.92的拒绝记录保留，未修改系统默认工具链。产品运行构建完成后的新增paths.rs改动仅在`cfg(test)`内，不改变上述运行行为。完整摘要与当前源码摘要见dist-win/site-data-artifacts.json，实际日志沿同目录site-data-*。
+
+已删除测试中未使用的网络失败收集、请求列表和前台／生命周期调试调用；没有保留第二套清理器。当前entry无引用且确属本任务前序构建的旧JS／CSS两文件已原生删除3046666B，当前entry与资源仍存在。新测试Agent／桌面／浏览器／PG／对话框／Linux会话及临时根均退出回收；历史宿主拒删对象、复用缓存、原数据和必要回滚包不动。未安装到真实用户目录、未改变系统代理／真实环境或公开HTTP权限。
+
+原26项现为12已验／7部分／7待办：EW08、EW11、EW14记录本节已支持分支，完整Firefox分区、IndexedDB／CacheStorage集成、两核HTTP缓存和整体平台／安装验收不冲销。后续可执行前沿是EW11的IndexedDB／CacheStorage稳定内容修订与精确键集成，再资格验证EW12／EW13的单站点HTTP缓存；EW22–26沿原依赖完成。同一源码片按既有main→origin/custom/main交付，不以片段同步关闭EW26整体安装。

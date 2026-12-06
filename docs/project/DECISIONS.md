@@ -2474,3 +2474,17 @@ Windows1280和900实际系统对话框取消／保存、真实文件与浏览器
 原生矩阵Agentd529c22c30015043／Desktop146d21fa37266df0；最终仅共享函数归位／负向错误文案，WindowsAgentdd17ade58456fde7／Desktop975099099422841a／Serverd9b01c449648b7cf，LinuxAgent8ba37f30456332ce／Desktop71f1bbbf243da9b0。旧矩阵和最终API／Linux证据分开记录在cookie-export-artifacts.json及现有日志。完整handoff末尾OS前台仍拒绝，对自有窗口AttachThreadInput的新实验同样失败，已删除实验代码并保留原严格输入检查；owner宿主／操作者释放真实前台后重验，不伪称解除。
 
 新成功／失败夹具均退出回收。EW07四个中间JS／CSS实际删除8915419B，加EW06九个，本轮共13文件29643615B；当前产物、最小失败与成功证据、缓存、回滚包和历史拒删对象保留。无新安装／用户库迁移／系统代理变更／真实环境关闭。全26项为12已验／4部分／10待办；完整Firefox分区、Firefox确定性恢复及原PM外部验收不冲销，继续EW08已支持旅程和EW11站点精确清理，后续HTTP缓存隔离按双核实证验收。
+
+## 2026-12-06 — EW11／EW14 exact-site Cookie and LocalStorage slice
+
+同一受控Cookie管理领域增加签名site_plan／site_apply，按精确origin与完整Cookie键清理，不新增调度器或全环境回退。Server的SiteData使用当前View＋Launch＋ManageSiteData而非ExportCookies；仅管理权可看脱敏计数和清理，不能借此读取Cookie正文。计划签名绑定环境、操作者、内核、选择、完整观察修订和期限；本地校验及当前权限先于写入，分步取消和真实读回保留未知／部分结果。
+
+真实Chromium158的A／B／C、同主机不同端口及实际OOPIF第三方存储分区，默认与显式共享／CHIPS、修改和重复请求栅栏、所有原网页保留均通过。Windows1280／900原生、两主题／键盘及真实PG／团队租约／撤权／Tauri通过；Linux同一真实浏览器矩阵及GTK原生输入／确认／清理／读回通过。Windows测试按钮在修改拒绝后真实变为重检，定位器现匹配真实状态。Linux WebKit输入无EditableText接口，沿现有私有X11原生键盘；status分组不暴露独立AT-SPI文本，原失败截图显示正确预览。最终核对实际可访问确认／结果控件、截图和独立浏览器原值，不改产品配合测试，也不跳过隔离断言。
+
+首次默认并发全量出现paths::tests::an_installed_core_is_under_the_same_root断言失败。该测试及另外两个跨调用读取FURY_HOME的路径测试未持有项目已有crate::ENV锁，其他测试恰在切换进程变量。修复仅让这三个读取者参与原锁，不改产品路径算法／同根断言、不串行或忽略测试。相同默认并发全量最终Agent524／Desktop62／Platform18／Server69／Shared153，共826通过，2项既有忽略；原始失败保留，不将此特定原因扩展到无证据的其他失败。
+
+Windows Agent／侧车ab751856d26c0150、Desktop e585ef6e9d3e1825、Server a5c6197bd708646d；Linux Agent／侧车33d2ffc7e0a334bd、Desktop68aad313c6393eb1；当前前端ZaxVFJ-D／OfN13rql。构建后的paths.rs变更仅在cfg(test)中。完整摘要与独立证据在dist-win/site-data-artifacts.json及site-data-*。Linux复用已有Rust1.100.0和缓存，不改变默认工具链；私有X11不冒充PM14的WSLg观察。
+
+去掉验证器未使用的失败收集／请求列表／前台调试调用。确认当前entry无引用且属前序本任务产物的D-Oz63k1.js和CLPOF8h2.css实际原生删除3046666B；当前产物、复用缓存、必要回滚、最小成功／失败证据与历史宿主拒删对象保留。新测试进程与临时根已退出回收，未改已安装Fury、真实数据或系统代理。
+
+本节关闭受支持Cookie／LocalStorage子任务，不关闭完整EW11／EW14。EW原26为12已验／7部分／7待办；EW08补记已支持管理旅程，Firefox完整分区／确定性重建、IndexedDB／CacheStorage生产集成、两核HTTP缓存、公共HTTP适配及整体交付仍沿原任务。PM原14仍11已验／3部分，AG原17仍17待办。源码按既有授权同步用户Fork，未发布PR／发行或执行真实安装。

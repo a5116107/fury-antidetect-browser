@@ -51,6 +51,11 @@ try{
  api.applyCookieImport=async()=>{active=true;stage="exchanging";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
  (window as any).importFinish=()=>{active=false;complete?.({state:"applied",reason:null,applied:1,failed:0,not_run:0,results:[{index:1,state:"applied"}]})};
  api.cookieOperation=async(_id,_request,cancel)=>{if(cancel&&stage==="starting"){requested=true;setTimeout(()=>{active=false;reject?.({code:"ck.cancelled"})},120)}return {active,operation:{stage,can_cancel:stage==="starting",cancel_requested:requested}}};
+ let siteDone:any=null,siteInput:any=null;(window as any).siteWrites=0;
+ api.planSiteCleanup=async(_id,_origin,_request,input)=>{siteInput=input;active=true;stage="authorizing";return new Promise(res=>{siteDone=res}) as any};
+ api.applySiteCleanup=async()=>{(window as any).siteWrites++;active=true;stage="exchanging";return new Promise(res=>{siteDone=res}) as any};
+ (window as any).sitePlanFinish=(available=true)=>{active=false;siteDone?.({token:{expires_at:Math.floor(Date.now()/1000)+600,version:"fixture",signature:"fixture"},origin:siteInput.origin,cookies:2,shared:0,partitioned:0,local_storage:available?2:null,open_tabs:available?1:null,local_code:available?null:"sc.pageRequired",can_apply:available})};
+ (window as any).siteApplyFinish=()=>{active=false;siteDone?.({state:"needs_review",reason:"cancelled",results:[{kind:"cookies",state:"partial",before:2,remaining:1,cleared:1,not_run:1},{kind:"local_storage",state:"not_run",before:2,remaining:null}]})};
  (window as any).fixtureFinish=()=>{active=false;complete?.({count:1,text:'[{"name":"fixture","value":"fixture-text","domain":"example.test"}]'})};
  (window as any).exportCancel=()=>{active=false;complete?.({cancelled:true})};
  let activityDone:any=null,activityReject:any=null;
@@ -62,7 +67,7 @@ try{
   return new Promise((res,rej)=>{activityDone=res;activityReject=rej;});
  }) as any;
  (window as any).activityFinish=(busy=false)=>activityDone?.({...activityResult,...busy?{history_state:"busy",retained_visits:null,items:activityResult.items.map(row=>({...row,retained_visits:null}))}:{}});
- function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);(window as any).activityGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","read_site_activity"]:["view","launch"]}));(window as any).exportGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","export_cookies","manage_site_data"]:["view","launch"]}));return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};
+ function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);(window as any).cleanupGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","manage_site_data"]:["view","launch","export_cookies"]}));(window as any).activityGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","read_site_activity"]:["view","launch"]}));(window as any).exportGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","export_cookies","manage_site_data"]:["view","launch"]}));return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};
  createRoot(document.getElementById("root")!).render(<App/>);
  `;
  server=await createServer({root,server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error',plugins:[{
@@ -206,6 +211,16 @@ try{
  await dialog.getByText('浏览器正在占用历史库。当前网页仍单独展示；正常停止环境后可重新读取保留的历史。',{exact:true}).waitFor();
  assert.ok((await dialog.locator('.siteActivitySummary').innerText()).includes('待核对'));
  assert.equal(await dialog.getByRole('group',{name:'网站记录视图'}).getByRole('button',{name:'保留访问记录',exact:true}).isDisabled(),true);
+ await dialog.getByRole('tab',{name:'清理站点数据',exact:true}).click();
+ assert.equal(await dialog.getByLabel('站点源地址',{exact:true}).isDisabled(),true,'Export rights alone never authorize site cleanup');
+ await page.evaluate(()=>window.cleanupGrant(true));await dialog.getByLabel('站点源地址',{exact:true}).fill('https://shop.example.test/');
+ await button('预览清理范围').click();assert.equal(await button('关闭').isDisabled(),true);
+ await page.evaluate(()=>window.sitePlanFinish(false));await dialog.getByText(/LocalStorage 需此来源/).waitFor();assert.equal(await button('清理已确认的数据').isDisabled(),true);
+ await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText('Cookie 2 条',{exact:true}).waitFor();assert.equal(await button('清理已确认的数据').isDisabled(),true);
+ await dialog.getByRole('checkbox',{name:'确认此范围与不可撤销的删除，并保留所有已打开网页。',exact:true}).check();await button('清理已确认的数据').click();await page.evaluate(()=>window.siteApplyFinish());
+ await dialog.getByText('清理已停止／结果需核对',{exact:true}).waitFor();await dialog.getByText('未派发 1 条',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.siteWrites),1);
+ await button('重新检测当前数据').click();await page.evaluate(()=>{window.cleanupGrant(false);window.sitePlanFinish();});await page.waitForTimeout(60);assert.equal(await dialog.getByText('Cookie 2 条',{exact:true}).count(),0,'Late plan and old results are hidden after current rights revoke');assert.equal(await page.evaluate(()=>window.siteWrites),1,'Rechecking data never repeats cleanup');
+ console.log('SITE_CLEANUP_UI: PASS (real components with synthetic transport; manage without export; export-only denial; missing-page recovery; explicit irreversible consent; real partial counts; recheck is read-only; current-right and late-result isolation)');
  console.log('ACTIVITY_UI_FAILURES: PASS (real components with synthetic transport; explicit permission grant/revoke and late-result isolation; loading/cancel; native-history busy uses unknown rather than zero; retained snapshots released)');
  assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);
  console.log('EW05_COOKIE_UI: PASS (real component; metadata masking; on-demand reveal; create/edit/reopen/conflict/delete; peer preservation; search; phases/cancel; draft guard; revoked rights; 2 themes/2 sizes; keyboard; console/page/network errors=0)');

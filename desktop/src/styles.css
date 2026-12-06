@@ -3465,6 +3465,14 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 
 /* Cookie import is a staged task within the existing data workspace. */
 .cookieImport { display: grid; gap: var(--s-3); }
+.siteCleanup > label { display:grid; gap:var(--s-2); font-size:13px; }
+.siteCleanupChoices { display:grid; gap:var(--s-3); border:1px solid var(--line); border-radius:var(--r); padding:var(--s-3); min-width:0; }
+.siteCleanupChoices legend { font-size:13px; padding-inline:var(--s-2); }
+.siteCleanupChoices .check { display:flex; align-items:flex-start; gap:var(--s-2); font-size:13px; }
+.siteCleanupChoices .check input { width:auto; flex:0 0 auto; margin-block-start:3px; }
+.siteCleanupChoices small { display:block; font-size:12px; color:var(--text-dim); line-height:1.5; margin-top:var(--s-1); }
+.siteCleanupChoices details > label { margin-top:var(--s-2); }
+.siteCleanup .cookieImportSummary { overflow-wrap:anywhere; }
 .cookieImport > .check { display:flex; align-items:flex-start; gap:var(--s-2); font-size:13px; }
 .cookieImport > .check input { width:auto; flex:0 0 auto; margin-block-start:3px; }
 .cookieImportHeader { display:flex; align-items:center; justify-content:space-between; gap:var(--s-3); flex-wrap:wrap; }

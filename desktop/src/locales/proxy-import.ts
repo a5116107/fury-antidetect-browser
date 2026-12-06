@@ -1,5 +1,6 @@
 import {cookieImportEnglish,cookieImportChinese} from "./cookie-import";
 import {cookieExportEnglish,cookieExportChinese} from "./cookie-export";
+import {siteCleanupEnglish,siteCleanupChinese} from "./site-cleanup";
 import { identityEnglish, identityChinese } from "./profile-identity";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { proxySessionEnglish, proxySessionChinese } from "./proxy-session";
@@ -11,6 +12,7 @@ export const proxyImportEnglish = {
   ...identityEnglish,
   ...cookieImportEnglish,
   ...cookieExportEnglish,
+  ...siteCleanupEnglish,
   ...proxySourceEnglish,
   "pv.workspace": "Proxy workspace",
   "pv.title": "Proxies",
@@ -214,6 +216,7 @@ export const proxyImportChinese: Record<keyof typeof proxyImportEnglish, string>
   ...identityChinese,
   ...cookieImportChinese,
   ...cookieExportChinese,
+  ...siteCleanupChinese,
   ...proxySourceChinese,
   "pv.workspace": "代理工作台",
   "pv.title": "代理管理",

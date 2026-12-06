@@ -205,6 +205,7 @@ mod tests {
 
     #[test]
     fn the_core_is_out_of_spotlight_so_search_shows_one_fury() {
+        let _env = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
         // The whole reason for the extension. Losing it silently would put a
         // second "Fury" in everybody's Spotlight and nobody would connect the
         // two.
@@ -219,6 +220,7 @@ mod tests {
 
     #[test]
     fn an_installed_core_is_under_the_same_root() {
+        let _env = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
         // "Wipe Fury" has to remove the browser as well, or 134 MB survives an
         // uninstall in a directory nobody would think to look in.
         assert!(core_dir().starts_with(data_dir()));
@@ -226,6 +228,7 @@ mod tests {
 
     #[test]
     fn the_data_a_backup_needs_lives_under_one_root() {
+        let _env = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
         let root = data_dir();
         assert!(db_path().starts_with(&root));
         assert!(profile_dir("abc").starts_with(&root));

@@ -637,7 +637,11 @@ def linux(args):
                     assert wm.poll() is None, (root / "wm.log").read_text(
                         errors="replace"
                     )
-                    if args.cookie_import:
+                    if args.site_data:
+                        args.qualify_only = False
+                        args.compact_only = False
+                        runpy.run_path(str(HERE / "verify-site-data.py"))["run"](args)
+                    elif args.cookie_import:
                         runpy.run_path(str(HERE / "verify-cookie-import.py"))["run"](
                             args
                         )
@@ -687,7 +691,9 @@ def linux(args):
             "--session-root",
             str(root),
         ]
-        if args.cookie_import:
+        if args.site_data:
+            command.append("--site-data")
+        elif args.cookie_import:
             command.append("--cookie-import")
         elif args.activity:
             command.append("--activity")
@@ -813,6 +819,7 @@ if __name__ == "__main__":
     modes.add_argument("--identity", action="store_true")
     modes.add_argument("--activity", action="store_true")
     modes.add_argument("--cookie-import", action="store_true")
+    modes.add_argument("--site-data", action="store_true")
     p.add_argument("--native-only", action="store_true")
     args = p.parse_args()
     if os.name != "nt":

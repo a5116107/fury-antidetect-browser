@@ -8,13 +8,15 @@ import { CookieExport } from "./CookieExport";
 import { useProxyDialog } from "../proxyDialog";
 import { useAsk } from "./Ask";
 import { SiteActivity } from "./SiteActivity";
+import { SiteCleanup } from "./SiteCleanup";
 
 type Editor = { original:CookieRecord|null; cookie:CookieData; expiry:string; partition:string };
 
 export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:()=>void;onStart:()=>Promise<void>}) {
   const { t, say } = useI18n();
   const { ask, dialog } = useAsk();
-  const [tab,setTab] = useState<"manage"|"transfer"|"activity">("manage");
+  const [tab,setTab] = useState<"manage"|"transfer"|"activity"|"cleanup">("manage");
+  const [cleanupOrigin,setCleanupOrigin]=useState("");
   const [transferMode,setTransferMode]=useState<"import"|"export">("import");
   const [importDirty,setImportDirty]=useState(false);
   const [importInput,setImportInput]=useState<CookieInput>({text:"",target:""});
@@ -136,16 +138,17 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
         <button role="tab" aria-selected={tab==="manage"} onClick={()=>{void changeTab("manage");}} disabled={busy||!!editor}>{t("cm.manage")}</button>
         <button role="tab" aria-selected={tab==="transfer"} onClick={()=>{void changeTab("transfer");}} disabled={busy||!!editor}>{t("cm.transfer")}</button>
         <button role="tab" aria-selected={tab==="activity"} onClick={()=>{void changeTab("activity");}} disabled={busy||!!editor}>{t("activity.sites")}</button>
+        <button role="tab" aria-selected={tab==="cleanup"} onClick={()=>{void changeTab("cleanup");}} disabled={busy||!!editor}>{t("sc.title")}</button>
       </div>
       <div className="cookieNotices">
-        {needsStart&&tab!=="activity"&&<div className="cookieStart"><span>{t("ck.teamStart")}</span><button disabled={busy||!canReadValue} onClick={()=>{void perform(()=>onStart());}}>{t("row.open")}</button></div>}
+        {needsStart&&tab!=="activity"&&<div className="cookieStart"><span>{t("ck.teamStart")}</span><button disabled={busy||(!canReadValue&&!(tab==="cleanup"&&profile.permissions.includes("launch")&&profile.permissions.includes("manage_site_data")))} onClick={()=>{void perform(()=>onStart());}}>{t("row.open")}</button></div>}
         {!canWrite&&(tab==="manage"||(tab==="transfer"&&transferMode==="import"))&&<p className="hint">{t("err.denied",{perm:t("perm.manage_site_data")})}</p>}
-        {request&&<div role="status" aria-live="polite">{t((`ck.phase.${progress?.stage??"preparing"}`) as Key)} {progress?.cancel_requested&&t("ck.cancelling")}
+        {request&&<div role="status" aria-live="polite">{t((`${tab==="cleanup"?"sc":"ck"}.phase.${progress?.stage??"preparing"}`) as Key)} {progress?.cancel_requested&&t("ck.cancelling")}
           {progress?.can_cancel&&<button disabled={progress.cancel_requested} onClick={async()=>{try{const result=await api.cookieOperation(profile.id,request,true,profile.origin);if(result.operation)setProgress(result.operation);}catch(e){setError(say(e));}}}>{t("ck.cancel")}</button>}
         </div>}
         {error&&<p className="error" role="alert">{error}</p>}{note&&<p role="status">{note}</p>}
       </div>
-      {tab==="activity" ? <SiteActivity profile={profile} onCookies={host=>{setDomain("");setQuery(host);setTab("manage");}}/> : tab==="manage" ? <>
+      {tab==="cleanup"?<div className="cookieTransfer"><SiteCleanup profile={profile} origin={cleanupOrigin} busy={busy} perform={perform}/></div>:tab==="activity" ? <SiteActivity profile={profile} onCookies={host=>{setDomain("");setQuery(host);setTab("manage");}} onClean={origin=>{setCleanupOrigin(origin);setTab("cleanup");}}/> : tab==="manage" ? <>
         {editor ? <form className="cookieEditor" onSubmit={event=>{event.preventDefault();void save();}}>
           <div className="cookieEditorTitle"><h3>{t(editor.original?"cm.edit":"cm.add")}</h3><span className="hint">{t("cm.editorHint")}</span></div>
           <div className="cookieFields">

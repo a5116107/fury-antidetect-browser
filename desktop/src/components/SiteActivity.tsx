@@ -3,7 +3,7 @@ import {useEffect, useRef, useState} from "react";
 import {api, type ActivityKind, type ActivityPage, type ActivitySite, type ActivityTab, type ActivityVisit, type Profile} from "../api";
 import {useI18n} from "../i18n";
 
-export function SiteActivity({profile, onCookies}: {profile: Profile; onCookies: (host: string) => void}) {
+export function SiteActivity({profile, onCookies,onClean}: {profile: Profile; onCookies: (host: string) => void;onClean?:(origin:string)=>void}) {
   const {t, say} = useI18n();
   const [days, setDays] = useState<7 | 30 | 90 | null>(30);
   const [data, setData] = useState<ActivityPage | null>(null);
@@ -110,7 +110,7 @@ export function SiteActivity({profile, onCookies}: {profile: Profile; onCookies:
       {kind !== "sites" && <div className="siteActivityPrivacy"><p className="hint">{t(full ? "activity.fullWarning" : "activity.redacted")}</p><button disabled={disabled} onClick={() => {void page(kind, data.offset, site, !full);}}>{t(full ? "activity.hideFull" : "activity.showFull")}</button></div>}
       <div className="cookieTableWrap" tabIndex={0} aria-label={t(`activity.${kind}`)}>
         {kind === "sites" ? <table className="grid siteActivityTable"><thead><tr><th>{t("activity.host")}</th><th>{t("activity.visits")}</th><th>{t("activity.lastVisit")}</th><th>{t("activity.tabs")}</th><th>{t("cm.actions")}</th></tr></thead><tbody>
-          {(data.items as ActivitySite[]).map(row => <tr key={row.key}><td><button className="link" disabled={disabled || historyBusy} onClick={() => {void page("visits", 0, row.key, false);}}>{row.key}</button><div className="hint">{row.origins.join(" · ")}</div></td><td>{count(row.retained_visits)}</td><td>{date(row.last_visit_ms)}</td><td>{tabsCount(row.current_tabs)}</td><td><button disabled={disabled} onClick={() => {void page("tabs", 0, row.key, false);}}>{t("activity.current")}</button></td></tr>)}
+          {(data.items as ActivitySite[]).map(row => <tr key={row.key}><td><button className="link" disabled={disabled || historyBusy} onClick={() => {void page("visits", 0, row.key, false);}}>{row.key}</button><div className="hint">{row.origins.join(" · ")}</div></td><td>{count(row.retained_visits)}</td><td>{date(row.last_visit_ms)}</td><td>{tabsCount(row.current_tabs)}</td><td><button disabled={disabled} onClick={() => {void page("tabs", 0, row.key, false);}}>{t("activity.current")}</button>{onClean&&(local||profile.permissions.includes("manage_site_data"))&&row.origins.map(origin=><button key={origin} className="link" disabled={disabled} onClick={()=>onClean(origin)}>{t("sc.cleanOrigin",{origin})}</button>)}</td></tr>)}
         </tbody></table> : <table className="grid siteActivityTable"><thead><tr>{kind === "visits" && <th>{t("activity.visitedAt")}</th>}<th>{t("activity.address")}</th><th>{t("activity.host")}</th></tr></thead><tbody>
           {(data.items as (ActivityVisit | ActivityTab)[]).map(row => <tr key={row.id}>{"at_ms" in row && <td>{date(row.at_ms)}</td>}<td><code>{row.url}</code></td><td>{row.site_key}</td></tr>)}
         </tbody></table>}

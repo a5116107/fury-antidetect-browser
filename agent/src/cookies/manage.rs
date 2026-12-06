@@ -10,10 +10,13 @@ use serde_json::{json, Value};
 use std::future::Future;
 mod importing;
 mod exporting;
+mod cleaning;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    SitePlan {input:cleaning::Input},
+    SiteApply {input:cleaning::Input,token:cleaning::Token,ack:bool},
     ExportPreview {scope:exporting::Scope,format:exporting::Format},
     ExportRead {scope:exporting::Scope,format:exporting::Format,token:exporting::Token,ack:bool},
     ImportPreview {
@@ -70,15 +73,16 @@ impl Request {
     pub fn authority(&self) -> fury_shared::api::ProfileDataAction {
         use fury_shared::api::ProfileDataAction::*;
         match self {
+            Self::SitePlan{..}|Self::SiteApply{..} => SiteData,
             Self::List { reveal: false, .. } | Self::Get { reveal: false, .. } => CookiesMetadata,
             Self::List { .. } | Self::Get { .. } | Self::ExportPreview {..} | Self::ExportRead {..} => CookiesExport,
             _ => CookiesImport,
         }
     }
     pub fn read_only(&self) -> bool {
-        matches!(self, Self::List { .. } | Self::Get { .. } | Self::ImportPreview { .. } | Self::ExportPreview {..} | Self::ExportRead {..})
+        matches!(self, Self::List { .. } | Self::Get { .. } | Self::ImportPreview { .. } | Self::ExportPreview {..} | Self::ExportRead {..} | Self::SitePlan{..})
     }
-    pub fn batched(&self) -> bool { matches!(self,Self::ImportApply{..}) }
+    pub fn batched(&self) -> bool { matches!(self,Self::ImportApply{..}|Self::SiteApply{..}) }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -457,6 +461,8 @@ trait Jar: Send {
     fn write_batch<'a>(&'a mut self,cookies:&'a [Value])->BoxFuture<'a,Result<()>> {
         Box::pin(async move {for cookie in cookies {self.write(cookie).await?;}Ok(())})
     }
+    fn local<'a>(&'a mut self,_origin:&'a str)->BoxFuture<'a,Result<cleaning::Local>> {Box::pin(async{Err(coded("sc.pageRequired"))})}
+    fn clear_local<'a>(&'a mut self,_origin:&'a str)->BoxFuture<'a,Result<()>> {Box::pin(async{Err(coded("sc.unsupported"))})}
 }
 struct ChromiumJar(Cdp);
 impl Jar for ChromiumJar {
@@ -482,6 +488,8 @@ impl Jar for ChromiumJar {
     fn write_batch<'a>(&'a mut self,cookies:&'a [Value])->BoxFuture<'a,Result<()>> {
         Box::pin(async move {self.0.call("Storage.setCookies",json!({"cookies":cookies})).await.map(|_|())})
     }
+    fn local<'a>(&'a mut self,origin:&'a str)->BoxFuture<'a,Result<cleaning::Local>> {Box::pin(self.inspect_local(origin,false))}
+    fn clear_local<'a>(&'a mut self,origin:&'a str)->BoxFuture<'a,Result<()>> {Box::pin(async move{self.inspect_local(origin,true).await.map(|_|())})}
 }
 struct GeckoJar<'a>(&'a str);
 impl Jar for GeckoJar<'_> {
@@ -667,6 +675,7 @@ where
     F: Future<Output = Result<()>> + Send,
 {
     match request {
+        other @ (Request::SitePlan{..}|Request::SiteApply{..}) => cleaning::run(jar,tags,other,move |_|authorize()).await,
         other @ (Request::ExportPreview{..}|Request::ExportRead{..}) => exporting::run(jar,tags,other,authorize).await,
         other @ (Request::ImportPreview{..}|Request::ImportApply{..}) => importing::run(jar,tags,other,move |_|authorize()).await,
         Request::List {
@@ -829,13 +838,16 @@ pub async fn run<A,F>(ws:&str,profile:&str,context:&str,vault:&crate::vault::Vau
 where A:FnMut(bool)->F,F:Future<Output=Result<()>>+Send {
     let batched=matches!(request,Request::ImportPreview{..}|Request::ImportApply{..});
     let tags=Tags{vault,profile:if batched{context}else{profile},context};
+    let cleaning=matches!(request,Request::SitePlan{..}|Request::SiteApply{..});
     if crate::bidi::is_endpoint(ws) {
         let mut jar=GeckoJar(ws);
-        if batched {importing::run(&mut jar,&tags,request,checkpoint).await}
+        if cleaning {cleaning::run(&mut jar,&tags,request,checkpoint).await}
+        else if batched {importing::run(&mut jar,&tags,request,checkpoint).await}
         else {execute(&mut jar,&tags,request,move ||checkpoint(true)).await}
     }else{
         let mut jar=ChromiumJar(Cdp::connect(ws).await?);
-        if batched {importing::run(&mut jar,&tags,request,checkpoint).await}
+        if cleaning {cleaning::run(&mut jar,&tags,request,checkpoint).await}
+        else if batched {importing::run(&mut jar,&tags,request,checkpoint).await}
         else {execute(&mut jar,&tags,request,move ||checkpoint(true)).await}
     }
 }
@@ -852,8 +864,13 @@ mod tests {
         changes: Vec<(usize, Key, String)>,
         reads: usize,
         fail_read: Option<usize>,
+        local:Option<cleaning::Local>,
+        local_writes:usize,
+        recreate_local:bool,
     }
     impl Jar for MemoryJar {
+        fn local<'a>(&'a mut self,_origin:&'a str)->BoxFuture<'a,Result<cleaning::Local>>{Box::pin(async move{self.local.clone().ok_or_else(||coded("sc.pageRequired"))})}
+        fn clear_local<'a>(&'a mut self,_origin:&'a str)->BoxFuture<'a,Result<()>>{Box::pin(async move{self.local_writes+=1;let local=self.local.as_mut().ok_or_else(||coded("sc.pageRequired"))?;local.items=if self.recreate_local{vec![json!(["new-key","SECRET_RECREATED"])]}else{vec![]};Ok(())})}
         fn chromium(&self) -> bool {
             true
         }
@@ -1352,6 +1369,50 @@ mod tests {
         let scope=json!({"kind":"site","url":"http://example.test/"});let header=execute(&mut jar,&tags,request(json!({"action":"export_preview","scope":scope,"format":"header"})),||async{Ok(())}).await.unwrap();assert_eq!(header["formats"]["header"]["allowed"],true);
         let output=execute(&mut jar,&tags,request(json!({"action":"export_read","scope":scope,"format":"header","token":header["token"],"ack":true})),||async{Ok(())}).await.unwrap();assert_eq!(output["text"],"Cookie: plain=VALUE\n");
         jar.rows[0]["sameSite"]=json!("Lax");let guarded=execute(&mut jar,&tags,request(json!({"action":"export_preview","scope":scope,"format":"netscape"})),||async{Ok(())}).await.unwrap();assert_eq!(guarded["formats"]["json"]["allowed"],true);assert_eq!(guarded["formats"]["netscape"]["allowed"],false);assert_eq!(jar.writes,0);
+    }
+
+    #[tokio::test]
+    async fn site_cleanup_exact_cookie_scope_and_stale_plan_before_any_write(){
+        let vault=crate::vault::Vault::for_tests([31;32]);let tags=Tags{vault:&vault,profile:"site-cleanup",context:"actor-a"};
+        let mut partition=cookie("chip","third.test","/","PARTITION_SECRET");partition["partitionKey"]=json!({"topLevelSite":"https://example.test","hasCrossSiteAncestor":true});
+        let mut jar=MemoryJar{rows:vec![cookie("target","shop.example.test","/","TARGET_SECRET"),cookie("shared",".example.test","/","SHARED_SECRET"),cookie("peer","other.test","/","PEER_SECRET"),partition],..Default::default()};
+        let input=json!({"origin":"https://shop.example.test/","cookies":true,"local_storage":false,"shared_cookies":false,"partitioned_cookies":false});
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        assert_eq!(plan["cookies"],1);assert!(!plan.to_string().contains("SECRET"));assert_eq!(jar.writes,0);
+        let command=json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true});
+        jar.rows.push(cookie("concurrent","other.test","/","NEW_SECRET"));assert!(execute(&mut jar,&tags,request(command),||async{Ok(())}).await.is_err());assert_eq!(jar.writes,0);
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        let result=execute(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),||async{Ok(())}).await.unwrap();
+        assert_eq!(result["results"][0]["state"],"cleared");assert!(!jar.rows.iter().any(|r|r["name"]=="target"));assert_eq!(jar.rows.len(),4);
+    }
+
+    #[tokio::test]
+    async fn site_cleanup_shared_partition_and_local_storage_guards_and_readback(){
+        let vault=crate::vault::Vault::for_tests([32;32]);let tags=Tags{vault:&vault,profile:"site-cleanup",context:"actor-a"};
+        let mut partition=cookie("chip","third.test","/","PARTITION_SECRET");partition["partitionKey"]=json!({"topLevelSite":"https://example.test","hasCrossSiteAncestor":true});
+        let mut peer=partition.clone();peer["partitionKey"]["topLevelSite"]=json!("https://other.test");
+        let mut jar=MemoryJar{rows:vec![cookie("shared",".example.test","/","SHARED_SECRET"),partition,peer],local:Some(cleaning::Local{key:"https://shop.example.test/".into(),items:vec![json!(["key","VALUE_SECRET"])],tabs:vec!["tab-id".into()]}),..Default::default()};
+        let input=json!({"origin":"https://shop.example.test","cookies":true,"local_storage":true,"shared_cookies":true,"partitioned_cookies":true});
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        assert_eq!(plan["cookies"],2);assert_eq!(plan["shared"],1);assert_eq!(plan["partitioned"],1);assert_eq!(plan["local_storage"],1);assert!(!plan.to_string().contains("SECRET"));
+        let command=json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true});
+        let foreign=Tags{vault:&vault,profile:tags.profile,context:"actor-b"};assert!(execute(&mut jar,&foreign,request(command.clone()),||async{Ok(())}).await.is_err());
+        let mut expired=command.clone();expired["token"]["expires_at"]=json!(0);assert!(execute(&mut jar,&tags,request(expired),||async{Ok(())}).await.is_err());
+        assert!(execute(&mut jar,&tags,request(command.clone()),||async{Err(coded("ck.accessChanged"))}).await.is_err());assert_eq!(jar.writes,0);assert_eq!(jar.local_writes,0);
+        jar.local.as_mut().unwrap().items[0][1]=json!("CONCURRENT_SECRET");assert!(execute(&mut jar,&tags,request(command),||async{Ok(())}).await.is_err());assert_eq!(jar.writes,0);
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        let result=execute(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),||async{Ok(())}).await.unwrap();
+        assert_eq!(result["state"],"applied");assert_eq!(result["results"][1]["remaining"],0);assert_eq!(jar.rows.len(),1);assert_eq!(jar.rows[0]["partitionKey"]["topLevelSite"],"https://other.test");
+        jar.recreate_local=true;let input=json!({"origin":"https://shop.example.test/","cookies":false,"local_storage":true});let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();let result=execute(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),||async{Ok(())}).await.unwrap();assert_eq!(result["reason"],"recreated");assert_eq!(result["results"][0]["remaining"],1);
+    }
+    #[tokio::test]
+    async fn site_cleanup_cancel_has_true_not_run_counts_and_missing_page_blocks_all_writes(){
+        let vault=crate::vault::Vault::for_tests([33;32]);let tags=Tags{vault:&vault,profile:"site-cleanup",context:"actor-a"};
+        let mut jar=MemoryJar{rows:(0..5).map(|i|cookie(&format!("key{i}"),"shop.example.test","/","SECRET")).collect(),..Default::default()};
+        let input=json!({"origin":"https://shop.example.test/","cookies":true,"local_storage":true});let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();assert_eq!(plan["can_apply"],false);assert_eq!(plan["local_code"],"sc.pageRequired");assert!(execute(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),||async{Ok(())}).await.is_err());assert_eq!(jar.writes,0);
+        let input=json!({"origin":"https://shop.example.test/","cookies":true,"local_storage":false});let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        let mut dispatched=0;let result=cleaning::run(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),|dispatch|{if dispatch{dispatched+=1;}let cancel=!dispatch&&dispatched==1;async move{if cancel{Err(coded("ck.cancelled"))}else{Ok(())}}}).await.unwrap();assert_eq!(result["reason"],"cancelled");assert_eq!(result["results"][0]["cleared"],1);assert_eq!(result["results"][0]["not_run"],4);assert_eq!(jar.rows.len(),4);
+        for origin in ["https://com/","https://example.test/path","https://user:secret@example.test/","https://example.test/?token=secret","file:///tmp/test"]{let input=json!({"origin":origin,"cookies":true,"local_storage":false});assert!(execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.is_err());}
     }
 
 }

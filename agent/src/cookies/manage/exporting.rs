@@ -25,7 +25,7 @@ pub struct Token {
     signature: String,
 }
 
-fn site(value: &str) -> Result<(String, String)> {
+pub(super) fn site(value: &str) -> Result<(String, String)> {
     check(value.len() <= 2048, "ce.invalidSite")?;
     let url = reqwest::Url::parse(value).map_err(|_| coded("ce.invalidSite"))?;
     check(
