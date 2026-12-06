@@ -5,7 +5,7 @@ import {useI18n,type Key} from "../i18n";
 
 export function SiteCleanup({profile,origin,busy,perform}:{profile:Profile;origin:string;busy:boolean;perform:<T>(action:(request:string)=>Promise<T>)=>Promise<T|undefined>}){
   const {t,say}=useI18n();
-  const [input,setInput]=useState<SiteCleanupInput>({origin,cookies:true,local_storage:true,shared_cookies:false,partitioned_cookies:false});
+  const [input,setInput]=useState<SiteCleanupInput>({origin,cookies:true,local_storage:true,indexed_db:false,cache_storage:false,shared_cookies:false,partitioned_cookies:false});
   const [plan,setPlan]=useState<SiteCleanupPlan|null>(null),[result,setResult]=useState<SiteCleanupResult|null>(null),[ack,setAck]=useState(false),[expired,setExpired]=useState(false),[uncertain,setUncertain]=useState(false);
   const alive=useRef(true),flight=useRef(false),generation=useRef(0),panel=useRef<HTMLElement>(null),focusBack=useRef<HTMLElement|null>(null);
   const canManage=profile.origin==="local"||["view","launch","manage_site_data"].every(p=>profile.permissions.includes(p as "view"|"launch"|"manage_site_data"));
@@ -31,19 +31,23 @@ export function SiteCleanup({profile,origin,busy,perform}:{profile:Profile;origi
     }finally{flight.current=false;}
   };
   return <section ref={panel} tabIndex={-1} className="cookieImport siteCleanup" aria-label={t("sc.title")}>
-    <div className="cookieImportHeader"><h3>{t("sc.title")}</h3><button disabled={busy||!canManage||!input.origin.trim()||(!input.cookies&&!input.local_storage)} onClick={()=>{void work();}}>{t(result||uncertain?"sc.recheck":"sc.preview")}</button></div>
+    <div className="cookieImportHeader"><h3>{t("sc.title")}</h3><button disabled={busy||!canManage||!input.origin.trim()||(!input.cookies&&!input.local_storage&&!input.indexed_db&&!input.cache_storage)} onClick={()=>{void work();}}>{t(result||uncertain?"sc.recheck":"sc.preview")}</button></div>
     <p className="hint">{t("sc.boundary")}</p>
     {!canManage&&<p className="warn" role="status">{t("sc.denied")}</p>}
     <label>{t("sc.origin")}<input aria-label={t("sc.origin")} value={input.origin} placeholder="https://shop.example.test" spellCheck={false} disabled={busy||!canManage} onChange={e=>edit({...input,origin:e.target.value})}/></label>
     <fieldset className="siteCleanupChoices" disabled={busy||!canManage}><legend>{t("sc.types")}</legend>
       <label className="check"><input type="checkbox" checked={input.cookies} onChange={e=>edit({...input,cookies:e.target.checked,...(!e.target.checked?{shared_cookies:false,partitioned_cookies:false}:{})})}/><span><strong>{t("sc.cookies")}</strong><small>{t("sc.cookieHint")}</small></span></label>
       <label className="check"><input type="checkbox" checked={input.local_storage} onChange={e=>edit({...input,local_storage:e.target.checked})}/><span><strong>{t("sc.local_storage")}</strong><small>{t("sc.localHint")}</small></span></label>
+      <label className="check"><input type="checkbox" checked={input.indexed_db} onChange={e=>edit({...input,indexed_db:e.target.checked})}/><span><strong>{t("sc.indexed_db")}</strong><small>{t("sc.indexed_dbHint")}</small></span></label>
+      <label className="check"><input type="checkbox" checked={input.cache_storage} onChange={e=>edit({...input,cache_storage:e.target.checked})}/><span><strong>{t("sc.cache_storage")}</strong><small>{t("sc.cache_storageHint")}</small></span></label>
       <details><summary>{t("sc.extended")}</summary><label className="check"><input type="checkbox" disabled={!input.cookies} checked={input.shared_cookies} onChange={e=>edit({...input,shared_cookies:e.target.checked})}/>{t("sc.includeShared")}</label><label className="check"><input type="checkbox" disabled={!input.cookies} checked={input.partitioned_cookies} onChange={e=>edit({...input,partitioned_cookies:e.target.checked})}/>{t("sc.includePartitioned")}</label></details>
     </fieldset>
     {plan&&<>
-      <div className="cookieImportSummary" role="status"><strong>{plan.origin}</strong><span>{t("sc.cookieCount",{n:plan.cookies})}</span><span>{t("sc.localCount",{n:plan.local_storage??t("sc.unknown")})}</span></div>
+      <div className="cookieImportSummary" role="status"><strong>{plan.origin}</strong><span>{t("sc.cookieCount",{n:plan.cookies})}</span>{input.local_storage&&<span>{t("sc.localCount",{n:plan.local_storage??t("sc.unknown")})}</span>}{input.indexed_db&&<span>{t("sc.indexed_dbCount",{n:plan.indexed_db??t("sc.unknown")})}</span>}{input.cache_storage&&<span>{t("sc.cache_storageCount",{n:plan.cache_storage??t("sc.unknown")})}</span>}</div>
       <p className="hint">{t("sc.sharedCount",{n:plan.shared})} · {t("sc.partitionCount",{n:plan.partitioned})}</p>
       {plan.local_code&&<p className="warn" role="status">{say({code:plan.local_code})}</p>}
+      {plan.indexed_db_code&&<p className="warn" role="status">{t("sc.indexed_db")}: {say({code:plan.indexed_db_code})}</p>}
+      {plan.cache_storage_code&&<p className="warn" role="status">{t("sc.cache_storage")}: {say({code:plan.cache_storage_code})}</p>}
       {expired&&<p className="warn" role="status">{t("sc.expired")}</p>}
       <p className="warn">{t("sc.risk")}</p>
       <label className="check"><input type="checkbox" checked={ack} disabled={busy||!canManage||expired||!plan.can_apply} onChange={e=>setAck(e.target.checked)}/>{t("sc.confirm")}</label>

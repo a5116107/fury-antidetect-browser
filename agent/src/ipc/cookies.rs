@@ -368,7 +368,7 @@ impl Agent {
             // Import may have applied: the coded error tells the operator to
             // inspect current state rather than repeating the write blindly.
             operation.cookie_stage("confirming",false);
-            if !batched {self.profile_data_authority(&id, action, actor.as_ref()).await?;}
+            if !batched || !receipt {self.profile_data_authority(&id, action, actor.as_ref()).await?;}
             Ok(result)
         }.await;
         operation.cookie_stage("finishing", false);

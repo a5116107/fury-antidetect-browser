@@ -870,3 +870,31 @@ Windows Agent／release／侧车均ab751856d26c0150，Desktop e585ef6e9d3e1825�
 已删除测试中未使用的网络失败收集、请求列表和前台／生命周期调试调用；没有保留第二套清理器。当前entry无引用且确属本任务前序构建的旧JS／CSS两文件已原生删除3046666B，当前entry与资源仍存在。新测试Agent／桌面／浏览器／PG／对话框／Linux会话及临时根均退出回收；历史宿主拒删对象、复用缓存、原数据和必要回滚包不动。未安装到真实用户目录、未改变系统代理／真实环境或公开HTTP权限。
 
 原26项现为12已验／7部分／7待办：EW08、EW11、EW14记录本节已支持分支，完整Firefox分区、IndexedDB／CacheStorage集成、两核HTTP缓存和整体平台／安装验收不冲销。后续可执行前沿是EW11的IndexedDB／CacheStorage稳定内容修订与精确键集成，再资格验证EW12／EW13的单站点HTTP缓存；EW22–26沿原依赖完成。同一源码片按既有main→origin/custom/main交付，不以片段同步关闭EW26整体安装。
+
+### 36.2 IndexedDB／CacheStorage 扩展实施合同
+
+原位扩展同一清理执行器和面板。两项默认不勾选，IndexedDB以数据库、CacheStorage以缓存组计数，明确后者不是HTTP网络缓存。独立类型使用同一第一方storage key／原页面校验／操作者签名／当前权限与取消栅栏；缺页、读取忙、过大或存在未证实的数据类型时不生成可执行的完整计划，不截断或忽略后标为已清空。
+
+修订不能只依赖条数或占用量：IndexedDB须含schema／记录键值的稳定内容摘要，CacheStorage须含请求／响应元数据和正文摘要。读取不得调用页面覆盖的函数；隔离世界内只读事务，新增／升级数据库的竞态必须中止，预览不得留下新库。协议对象／事务／数据库连接／附着会话须在成功、失败、超限、超时后释放；只返回计数，不返回键名、请求地址、值或正文。清理前重读并比对，逐类型清理后真实读回；页面重建数据、阻塞或读回失败显示实际状态，不提供自动重试。
+
+验收沿现有真实Windows／Linux158及原生团队旅程：A／B／C、同主机不同端口和实际OOPIF第三方分区都预置数据库与离线缓存，清A后其他来源／分区原值和网页保留；同条数同长度的值或正文变更使旧计划零写入失效；schema变化、取消／撤权／重放与缺页／超限／忙态有明确结果；只清一种类型不改另外几种。HTTP缓存、Firefox完整能力及整体安装仍沿原任务保留。
+
+### 36.3 IndexedDB／CacheStorage 已验收分支与证据
+
+同一`site_plan`／`site_apply`原位扩展独立存储类型，删除原Local专用接口与重复执行分支，以Storage＋Kind承接LocalStorage／IndexedDB／CacheStorage。三者各自读取／复核／派发／读回，Cookie原精确键逻辑不变；存储类型未选中时不读取该类型，纯存储操作不额外读取Cookie集合。后续类型受当前权限、取消和已完成结果保护；协议写入报错即使读回为空也仍需核对，不误报全绿。新增可取消的只读计划在每类型之前和全部读取之后重核当前权限，IPC返回前也重核只读权，避免长读取期间撤权仍返回计划。
+
+IndexedDB在准确顶层页的隔离世界运行编译进Agent的唯一脚本，只读事务覆盖schema／键／结构化值，按稳定类型编码区分循环、二进制、Blob、Map／Set、Date、BigInt等；未知类型／过深／过大拒绝，不调用页面覆盖的方法。额外获取真实条数／key generator，捕获删除后重开及并发结构变化；open遇upgradeneeded立即abort，预览不建立新库。脚本5秒期限，finally中止事务／关闭连接，迟到的open也关闭；协议读取8秒期限后仍走detach。上限64库、每库256store、总10000记录／10MiB，超限不截断冒充全部。
+
+CacheStorage直接用目标storage key的协议，100条分页读取缓存请求／响应元数据及正文摘要，总10000响应／10MiB。摘要含缓存名和完整条目，缓存组计数不冒称响应条数或字节数。清理前两次复核签名观察，`Storage.clearDataForStorageKey`仅传本次选择的一个类型，所有原页面保留；HTTP网络缓存未被当作CacheStorage开放。界面复用原选择／预览／分类结果，新增类型默认不选，按“数据库／缓存组”准确标单位，忙／超限／不完整类型说明不会标绿。
+
+验收：
+
+- `python tools/verify-site-data.py --agent target/release/fury-agent.exe --core <既有Windows158> --desktop target/debug/fury-desktop.exe`最终退出0，site-storage-native-fixed.log。真实Windows A／B／C、另一端口和OOPIF均种入复杂数据库／离线响应，旧计划被同条数同长度的数据库值／缓存正文变化拦截；清A后其他来源与分区原值保留，单清数据库保留离线缓存、单清缓存保留其他类型。页面覆盖indexedDB不能篡改隔离读取；空计划零新建、11MiB库／缓存拒绝、升级等待显示忙、取消长预览确认后不返回计划、等待释放后无残留句柄、106响应分页清理均PASS。
+- 同命令1280／900真实WebView控件选择四类型、预览、变化拦截、不可撤销确认、独立浏览器逐类型0结果、其他站点全部既有数据库保留、重检只读、明暗／键盘／无横向溢出PASS。之前测试把其他站点数据库数硬写成1，实际保留了上一步真实夹具的另一库；改为读取该站点清理前基线再做完整比较，不删该库或放宽“保持不变”断言。结果截图site-storage-native-result-1280／900已目检。
+- Linux同一`verify-focus.py --site-data`、最终Agent和原私有X11环境退出0，site-storage-linux-native-scroll.log；相同真实浏览器隔离／内容变化／超限／取消矩阵PASS，实际GTK输入／复合标签勾选、滚动到确认和重检、四类型清理与独立读回PASS。原精确名称只匹配不到包含说明的复合checkbox，原只找SHOWING的按钮在滚动后看不见；验证器现按实际标签前缀识别，再原生滚动，不修改DOM或产品。Linux截图目检显示实际逐类型1→0，未替代PM14的WSLg观察。
+- `python tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/release/fury-agent.exe --desktop target/debug/fury-desktop.exe --core <既有158> --cookie-lifecycle`最终退出0。真实PG／租约下仅管理权预览复杂数据库／缓存，撤权旧计划零写入，恢复权限后真实清理与浏览器读回；原Cookie／组／顺序／加密交接与Tauri回归全部PASS。初始深层测试目录的IndexedDB Blob写入UnknownError保留；只缩短任务自有ca/m／ca/o目录后相同复杂内容和原断言通过。该证据针对测试路径，不更改真实用户数据路径，不宣称修复所有Windows长路径问题；一次性调试日志收集已删除。
+- 五包默认并发回归先完整通过828项；最终仅Agent增加返回前权限核验与对应测试后，重跑整个Agent527通过／2既有忽略。其他包源码和输入未变，复用Desktop62／Platform18／Server69／Shared153，最终组合829通过。`node tools/verify-cookie-panel.mjs`真实React＋合成传输的新增类型选择／计数、权限、取消部分结果、重检及迟回执隔离PASS，不替代前述真实证据；TypeScript／Vite、rustfmt、Python F／E9、JS语法及diff检查通过，大bundle提示保留。
+
+最终测试Windows Agent／侧车6613a9cc5c5bd048、Desktop fdb8f456400a6f7a、Server a5c6197bd708646d；Linux Agent／侧车310dc3f565c7edeb、Desktop5bbb366f4985141e。前端index-DjaofxbA.js／index-OfN13rql.css；源码及产物完整摘要在dist-win/site-storage-artifacts.json。当前源码只保留一份存储领域／协议实现和内置IDB读取脚本，旧Local专用符号无活跃引用。中间MBthbXdj与上轮ZaxVFJ-D两个JS实际删除5900472B，当前资源、缓存和回滚／最小证据保留，新测试临时根和进程已退出回收；无用户目录安装、系统代理或真实数据修改。
+
+本节关闭IndexedDB／CacheStorage的Chromium158 Windows／Linux产品子任务。原26总数仍12已验／7部分／7待办，EW11／EW14仍等待Firefox和HTTP缓存分支，原统计不因增加类型而改成整体已完成。接续前沿为EW12单站点HTTP缓存资格验证与内置助手集成，再推进EW13和统一API等原任务。

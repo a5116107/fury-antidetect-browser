@@ -54,7 +54,7 @@ try{
  let siteDone:any=null,siteInput:any=null;(window as any).siteWrites=0;
  api.planSiteCleanup=async(_id,_origin,_request,input)=>{siteInput=input;active=true;stage="authorizing";return new Promise(res=>{siteDone=res}) as any};
  api.applySiteCleanup=async()=>{(window as any).siteWrites++;active=true;stage="exchanging";return new Promise(res=>{siteDone=res}) as any};
- (window as any).sitePlanFinish=(available=true)=>{active=false;siteDone?.({token:{expires_at:Math.floor(Date.now()/1000)+600,version:"fixture",signature:"fixture"},origin:siteInput.origin,cookies:2,shared:0,partitioned:0,local_storage:available?2:null,open_tabs:available?1:null,local_code:available?null:"sc.pageRequired",can_apply:available})};
+ (window as any).sitePlanFinish=(available=true)=>{active=false;siteDone?.({token:{expires_at:Math.floor(Date.now()/1000)+600,version:"fixture",signature:"fixture"},origin:siteInput.origin,cookies:2,shared:0,partitioned:0,local_storage:available?2:null,indexed_db:siteInput.indexed_db?1:null,cache_storage:siteInput.cache_storage?1:null,indexed_db_code:null,cache_storage_code:null,open_tabs:available?1:null,local_code:available?null:"sc.pageRequired",can_apply:available})};
  (window as any).siteApplyFinish=()=>{active=false;siteDone?.({state:"needs_review",reason:"cancelled",results:[{kind:"cookies",state:"partial",before:2,remaining:1,cleared:1,not_run:1},{kind:"local_storage",state:"not_run",before:2,remaining:null}]})};
  (window as any).fixtureFinish=()=>{active=false;complete?.({count:1,text:'[{"name":"fixture","value":"fixture-text","domain":"example.test"}]'})};
  (window as any).exportCancel=()=>{active=false;complete?.({cancelled:true})};
@@ -215,8 +215,8 @@ try{
  assert.equal(await dialog.getByLabel('站点源地址',{exact:true}).isDisabled(),true,'Export rights alone never authorize site cleanup');
  await page.evaluate(()=>window.cleanupGrant(true));await dialog.getByLabel('站点源地址',{exact:true}).fill('https://shop.example.test/');
  await button('预览清理范围').click();assert.equal(await button('关闭').isDisabled(),true);
- await page.evaluate(()=>window.sitePlanFinish(false));await dialog.getByText(/LocalStorage 需此来源/).waitFor();assert.equal(await button('清理已确认的数据').isDisabled(),true);
- await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText('Cookie 2 条',{exact:true}).waitFor();assert.equal(await button('清理已确认的数据').isDisabled(),true);
+ await page.evaluate(()=>window.sitePlanFinish(false));await dialog.getByText(/站点存储需此来源/).waitFor();assert.equal(await button('清理已确认的数据').isDisabled(),true);
+ await dialog.getByRole('checkbox',{name:/^IndexedDB 数据库/}).check();await dialog.getByRole('checkbox',{name:/^离线缓存（CacheStorage）/}).check();await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText('IndexedDB 1 个数据库',{exact:true}).waitFor();await dialog.getByText('离线缓存 1 组',{exact:true}).waitFor();await dialog.getByText('Cookie 2 条',{exact:true}).waitFor();assert.equal(await button('清理已确认的数据').isDisabled(),true);
  await dialog.getByRole('checkbox',{name:'确认此范围与不可撤销的删除，并保留所有已打开网页。',exact:true}).check();await button('清理已确认的数据').click();await page.evaluate(()=>window.siteApplyFinish());
  await dialog.getByText('清理已停止／结果需核对',{exact:true}).waitFor();await dialog.getByText('未派发 1 条',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.siteWrites),1);
  await button('重新检测当前数据').click();await page.evaluate(()=>{window.cleanupGrant(false);window.sitePlanFinish();});await page.waitForTimeout(60);assert.equal(await dialog.getByText('Cookie 2 条',{exact:true}).count(),0,'Late plan and old results are hidden after current rights revoke');assert.equal(await page.evaluate(()=>window.siteWrites),1,'Rechecking data never repeats cleanup');

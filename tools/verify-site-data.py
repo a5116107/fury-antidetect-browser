@@ -3,6 +3,7 @@
 """Precise managed site data, only disposable browser origins and profiles."""
 import argparse
 import contextlib
+import concurrent.futures
 import http.server
 import json
 import os
@@ -51,6 +52,27 @@ def evaluate(client,session,expression):
     assert not value.get('exceptionDetails'), 'Fixture script failed'
     return value['result'].get('value')
 
+
+SEED_OFFLINE="""async(value)=>{
+ const db=await new Promise((ok,no)=>{const r=indexedDB.open('offline_fixture',1);r.onupgradeneeded=()=>{const s=r.result.createObjectStore('items');s.createIndex('by_value','label')};r.onerror=()=>no(r.error);r.onsuccess=()=>ok(r.result)});
+ try{await new Promise((ok,no)=>{const t=db.transaction('items','readwrite');const complex={label:value,binary:new Uint8Array([1,2,3]),blob:new Blob([value]),map:new Map([['secret',value]]),set:new Set([value]),date:new Date(12345),large:12345678901234567890n};complex.self=complex;t.objectStore('items').put(complex,'entry');t.oncomplete=ok;t.onerror=no})}finally{db.close()}
+ await (await caches.open('offline_fixture')).put('/offline',new Response(value,{headers:{'X-Fixture':'fixed'}}));return true;
+}"""
+READ_OFFLINE="""async()=>{
+ const names=await indexedDB.databases();let value=null;
+ if(names.some(d=>d.name==='offline_fixture')){const db=await new Promise((ok,no)=>{const r=indexedDB.open('offline_fixture');r.onupgradeneeded=()=>{r.transaction.abort();no('missing')};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});try{value=await new Promise((ok,no)=>{const r=db.transaction('items').objectStore('items').get('entry');r.onsuccess=()=>ok(r.result?.label??null);r.onerror=()=>no(r.error)})}finally{db.close()}}
+ const response=await caches.match('/offline',{cacheName:'offline_fixture'});return {db:value,cache:response?await response.text():null};
+}"""
+
+
+def seed_offline(client,session,value):
+    seeded=evaluate(client,session,f"(async()=>{{try{{await ({SEED_OFFLINE})({json.dumps(value)});return {{ok:true}}}}catch(e){{return {{ok:false,error:e.name,secure:isSecureContext,cache:typeof caches,database:typeof indexedDB}}}}}})()")
+    assert seeded==dict(ok=True),f'Offline fixture capabilities: {seeded}'
+
+
+def read_offline(client,session):
+    return evaluate(client,session,f'({READ_OFFLINE})()')
+
 def qualify(opened,port):
     with contextlib.closing(WS(opened['ws_endpoint'])) as client:
         url=f'http://a.localhost:{port}/'
@@ -62,6 +84,7 @@ def qualify(opened,port):
           await (await caches.open('site_data_fixture')).put('/cached',new Response('CACHE_FIXTURE'));
           return {secure:isSecureContext};})()""")
         assert value['secure'] is True
+        seed_offline(client,session,'QUALIFICATION_SECRET')
         frame=client.call('Page.getFrameTree',{},session)['frameTree']['frame']['id']
         key=client.call('Storage.getStorageKeyForFrame',dict(frameId=frame),session)['storageKey']
         methods=[('DOMStorage.getDOMStorageItems',dict(storageId=dict(storageKey=key,isLocalStorage=True))),('IndexedDB.requestDatabaseNames',dict(storageKey=key)),('CacheStorage.requestCacheNames',dict(storageKey=key))]
@@ -70,6 +93,24 @@ def qualify(opened,port):
                 try:result=client.call(method,params,connection);print('SITE_PROTOCOL',method,label,'OK',list(result),flush=True)
                 except RuntimeError:print('SITE_PROTOCOL',method,label,'UNSUPPORTED',flush=True)
         print('SITE_KEY',key==url,flush=True)
+        world=client.call('Page.createIsolatedWorld',dict(frameId=frame,worldName='fury-site-data',grantUniveralAccess=False),session)['executionContextId']
+        script=(HERE.parent/'agent/src/cookies/manage/indexed-db.js').read_text(encoding='utf-8')
+        first=client.call('Runtime.evaluate',dict(expression=f'({script})()',contextId=world,returnByValue=True,awaitPromise=True),session)['result']['value']
+        assert first.get('ok'),first.get('code')
+        second=client.call('Runtime.evaluate',dict(expression=f'({script})()',contextId=world,returnByValue=True,awaitPromise=True),session)['result']['value']
+        assert first==second,'Actual IndexedDB content serializer is deterministic'
+        race="""(()=>{const real=indexedDB.databases.bind(indexedDB);let first=true;indexedDB.databases=async()=>{const rows=await real();if(first){first=false;await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('offline_fixture');r.onsuccess=ok;r.onerror=no})}return rows};return true})()"""
+        client.call('Runtime.evaluate',dict(expression=race,contextId=world,returnByValue=True),session)
+        missing=client.call('Runtime.evaluate',dict(expression=f'({script})()',contextId=world,returnByValue=True,awaitPromise=True),session)['result']['value']
+        assert missing==dict(ok=False,code='sc.changed'),'Delete-between-list-and-open is rejected, never recreated'
+        assert evaluate(client,session,"(async()=>!(await indexedDB.databases()).some(d=>d.name==='offline_fixture'))()")
+        print('SITE_INDEXEDDB_QUALIFICATION: PASS (actual isolated readonly transaction; schema, cycles, binary, blob, map, set, date, bigint and stable content)',flush=True)
+        for cache in client.call('CacheStorage.requestCacheNames',dict(storageKey=key),session)['caches']:
+            data=client.call('CacheStorage.requestEntries',dict(cacheId=cache['cacheId'],skipCount=0,pageSize=100),session)
+            print('SITE_CACHE_SHAPE',sorted(cache),sorted(data),sorted(data['cacheDataEntries'][0]),flush=True)
+            entry=data['cacheDataEntries'][0]
+            body=client.call('CacheStorage.requestCachedResponse',dict(cacheId=cache['cacheId'],requestURL=entry['requestURL'],requestHeaders=entry['requestHeaders']),session)
+            print('SITE_CACHE_BODY',sorted(body['response']),flush=True)
         inspector=client.call('Target.createTarget',dict(url='about:blank'))['targetId']
         inspection=client.call('Target.attachToTarget',dict(targetId=inspector,flatten=True))['sessionId']
         for method,params in methods:
@@ -107,6 +148,8 @@ def managed(agent,profile,opened,port,other_port):
         iframe_session=client.call('Target.attachToTarget',dict(targetId=iframe,flatten=True))['sessionId']
         client.call('Runtime.runIfWaitingForDebugger',{},iframe_session)
         assert evaluate(client,iframe_session,"localStorage.setItem('partitioned','PARTITION_LOCAL_SECRET');localStorage.getItem('partitioned')")=='PARTITION_LOCAL_SECRET','Actual third-party context storage read/write'
+        for n,(_,s) in enumerate(pages):seed_offline(client,s,f'FIRST_PARTY_SECRET_{n}')
+        seed_offline(client,iframe_session,'THIRD_PARTY_SECRET')
         tree=client.call('Page.getFrameTree',{},iframe_session)['frameTree']['frame']
         key=client.call('Storage.getStorageKeyForFrame',dict(frameId=tree['id']),iframe_session)['storageKey']
         assert key!=urls[0],'Actual third-party storage key remains partitioned'
@@ -137,6 +180,64 @@ def managed(agent,profile,opened,port,other_port):
         actual=agent.call('profile.cookies.export',dict(id=profile))['cookies']
         assert not any(c['value'] in ['SHARED_SECRET','SITE_CHIP_SECRET'] for c in actual)
         assert any(c['value']=='OTHER_CHIP_SECRET' for c in actual) and any(c['value']=='PEER_SECRET' for c in actual)
+        offline=dict(origin=urls[0],cookies=False,local_storage=False,indexed_db=True,cache_storage=True)
+        assert evaluate(client,pages[0][1],"window.fixtureOriginalIDB=Object.getOwnPropertyDescriptor(window,'indexedDB');Object.defineProperty(window,'indexedDB',{configurable:true,value:{databases:async()=>[],open(){throw new Error('page override')}}});true")
+        preview=plan(offline)
+        assert evaluate(client,pages[0][1],"Object.defineProperty(window,'indexedDB',window.fixtureOriginalIDB);delete window.fixtureOriginalIDB;true")
+        assert preview['can_apply'] and preview['indexed_db']==1 and preview['cache_storage']==1,preview
+        assert 'SECRET' not in json.dumps(preview)
+        seed_offline(client,pages[0][1],'FIRST_PARTY_SECRET_X')
+        apply(offline,preview,error=True,code='sc.changed')
+        assert read_offline(client,pages[0][1])==dict(db='FIRST_PARTY_SECRET_X',cache='FIRST_PARTY_SECRET_X')
+        # Cache-only same-size body mutation also invalidates a fresh combined plan.
+        preview=plan(offline)
+        assert evaluate(client,pages[0][1],"(async()=>{await (await caches.open('offline_fixture')).put('/offline',new Response('FIRST_PARTY_SECRET_Y',{headers:{'X-Fixture':'fixed'}}));return true})()")
+        apply(offline,preview,error=True,code='sc.changed')
+        preview=plan(offline);result=apply(offline,preview)
+        assert result['state']=='applied' and {r['kind'] for r in result['results']}=={'indexed_db','cache_storage'},result
+        assert read_offline(client,pages[0][1])==dict(db=None,cache=None)
+        for n in [1,2,3]:assert read_offline(client,pages[n][1])==dict(db=f'FIRST_PARTY_SECRET_{n}',cache=f'FIRST_PARTY_SECRET_{n}')
+        assert read_offline(client,iframe_session)==dict(db='THIRD_PARTY_SECRET',cache='THIRD_PARTY_SECRET')
+        # Selecting just one type never clears another type, local data or cookies.
+        seed_offline(client,pages[0][1],'TYPE_SELECTION_SECRET')
+        offline['cache_storage']=False;preview=plan(offline);assert apply(offline,preview)['state']=='applied'
+        assert read_offline(client,pages[0][1])==dict(db=None,cache='TYPE_SELECTION_SECRET')
+        offline.update(indexed_db=False,cache_storage=True);preview=plan(offline);assert apply(offline,preview)['state']=='applied'
+        assert read_offline(client,pages[0][1])==dict(db=None,cache=None)
+        assert evaluate(client,pages[1][1],"localStorage.getItem('retained')")=='LOCAL_SECRET_1'
+        offline.update(indexed_db=True,cache_storage=True)
+        empty=plan(offline);assert empty['indexed_db']==0 and empty['cache_storage']==0 and empty['can_apply']
+        assert evaluate(client,pages[0][1],"(async()=>({databases:(await indexedDB.databases()).length,caches:(await caches.keys()).length}))()") ==dict(databases=0,caches=0),'Empty preview creates no database or cache'
+        seed_offline(client,pages[0][1],'BOUNDED_FIXTURE')
+        assert evaluate(client,pages[0][1],"""(async()=>{const r=indexedDB.open('offline_fixture');const db=await new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=no});try{await new Promise((ok,no)=>{const t=db.transaction('items','readwrite');t.objectStore('items').put(new Uint8Array(11*1024*1024),'too-large');t.oncomplete=ok;t.onerror=no})}finally{db.close()}return true})()""")
+        large=plan(offline);assert not large['can_apply'] and large['indexed_db_code']=='ck.tooLarge',large
+        assert read_offline(client,pages[0][1])==dict(db='BOUNDED_FIXTURE',cache='BOUNDED_FIXTURE')
+        assert evaluate(client,pages[0][1],"(async()=>{await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('offline_fixture');r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('read handle leaked')});return true})()")
+        # An upgrade waiting on a deliberately open page connection stays a busy read.
+        assert evaluate(client,pages[0][1],"""(async()=>{window.fixtureBusyDB=await new Promise((ok,no)=>{const r=indexedDB.open('busy_fixture',1);r.onsuccess=()=>ok(r.result);r.onerror=no});window.fixtureUpgrade=indexedDB.open('busy_fixture',2);window.fixtureUpgrade.onsuccess=()=>window.fixtureUpgrade.result.close();return true})()""")
+        busy_input=dict(origin=urls[0],cookies=False,local_storage=False,indexed_db=True,cache_storage=False)
+        busy=plan(busy_input);assert not busy['can_apply'] and busy['indexed_db_code']=='sc.busy',busy
+        request=str(uuid.uuid4())
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            pending=pool.submit(operation,dict(action='site_plan',input=busy_input),error=True,code='ck.cancelled',request=request)
+            end=time.monotonic()+3;cancelled=False
+            while time.monotonic()<end and not pending.done():
+                progress=agent.call('profile.cookies.status',dict(id=profile,request_id=request))
+                if progress.get('operation',{}).get('stage')=='exchanging' and progress['operation']['can_cancel']:
+                    cancelled=agent.call('profile.cookies.cancel',dict(id=profile,request_id=request))['operation']['cancel_requested'];break
+                time.sleep(.02)
+            assert cancelled,'Long storage preview acknowledges cancellation through existing operation controls'
+            pending.result(timeout=15)
+        assert evaluate(client,pages[0][1],"window.fixtureBusyDB.close();delete window.fixtureBusyDB;true")
+        assert evaluate(client,pages[0][1],"(async()=>{await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('busy_fixture');r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('blocked preview leaked a handle')});return true})()")
+        # Exercise cache pagination; all records are in one visible cache group.
+        assert evaluate(client,pages[0][1],"(async()=>{const c=await caches.open('offline_fixture');for(let i=0;i<105;i++)await c.put('/paged-'+i,new Response('PAGED_SECRET_'+i));return true})()")
+        offline.update(indexed_db=False,cache_storage=True);preview=plan(offline);assert preview['cache_storage']==1 and preview['can_apply'];assert apply(offline,preview)['state']=='applied'
+        assert evaluate(client,pages[0][1],"(async()=>{await (await caches.open('too_large_fixture')).put('/big',new Response(new Uint8Array(11*1024*1024)));return true})()")
+        large=plan(offline);assert not large['can_apply'] and large['cache_storage_code']=='ck.tooLarge',large
+        assert evaluate(client,pages[0][1],"caches.delete('too_large_fixture')")
+        print('SITE_OFFLINE_STORAGE_RUNTIME: PASS (real content revisions, complex structured data, same-count/same-size mutations, exact first-party IndexedDB and CacheStorage deletion, independent readback; B/C/other-port/OOPIF original content retained; per-type isolation)',flush=True)
+        print('SITE_STORAGE_GUARDS: PASS (page override ignored; empty preview creates nothing; oversized database/cache blocks all writes; busy upgrade rejected; active preview cancellation acknowledged and no plan returned; original connection retained then closed; no leaked preview handle; paginated 106-response cache cleared)',flush=True)
         current={p['targetId'] for p in client.call('Target.getTargets',{})['targetInfos']}
         assert all(target in current for target,_ in pages),'All existing pages stay open'
         missing=dict(origin=f'http://missing.localhost:{port}/',cookies=True,local_storage=True)
@@ -153,7 +254,7 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
     def control(label,role=None):
         def locate():
             assert desktop.poll() is None,'Actual Linux site manager remains open'
-            try:return next((n for n in nodes() if n.get_name()==label and (role is None or n.get_role()==role)),None)
+            try:return next((n for n in nodes() if (n.get_name()==label or (role==Atspi.Role.CHECK_BOX and (n.get_name() or '').startswith(label))) and (role is None or n.get_role()==role)),None)
             except GLib.GError as error:
                 if error.domain!='atspi_error':raise
                 return None
@@ -162,6 +263,10 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
         node=control(label,role)
         if not node.get_state_set().contains(Atspi.StateType.SHOWING):node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
         assert node.get_action_iface().do_action(0)
+    def site_button(label):
+        node=control(label,Atspi.Role.PUSH_BUTTON)
+        if not node.get_state_set().contains(Atspi.StateType.SHOWING):node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+        return node
     def text(label):
         observed=set()
         def found():
@@ -184,6 +289,7 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
     other=client.call('Target.attachToTarget',dict(targetId=peer,flatten=True))['sessionId']
     assert evaluate(client,session,"localStorage.setItem('native-cleanup','NATIVE_SECRET');true")
     assert evaluate(client,other,"localStorage.setItem('native-keep','PEER_SECRET');true")
+    seed_offline(client,session,'NATIVE_OFFLINE_SECRET');seed_offline(client,other,'PEER_OFFLINE_SECRET')
     origin=os.environ['FURY_SITE_DATA_ORIGIN']
     agent.call('profile.cookies.import',dict(id=profile,cookies=[dict(name='native_clear',value='NATIVE_COOKIE_SECRET',domain=urlsplit(origin).hostname,path='/')]))
     source=agent.call('profiles.get',dict(id=profile))
@@ -193,34 +299,38 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
     entry=control('Website origin',Atspi.Role.ENTRY)
     runpy.run_path(str(HERE/'verify-linux.py'))['type_input'](desktop.pid,entry,origin)
     text(origin)
-    IDENTITY['WAIT'](lambda:button('Preview cleanup').get_state_set().contains(Atspi.StateType.SENSITIVE),'Native preview is enabled',10)
-    assert button('Preview cleanup').get_action_iface().do_action(0)
+    action('IndexedDB databases',Atspi.Role.CHECK_BOX)
+    action('Offline caches (CacheStorage)',Atspi.Role.CHECK_BOX)
+    IDENTITY['WAIT'](lambda:site_button('Preview cleanup').get_state_set().contains(Atspi.StateType.SENSITIVE),'Native preview is enabled',10)
+    assert site_button('Preview cleanup').get_action_iface().do_action(0)
     consent='I confirm this scope and irreversible deletion, keeping all pages open.'
     control(consent,Atspi.Role.CHECK_BOX)
-    assert not button('Clear confirmed data').get_state_set().contains(Atspi.StateType.SENSITIVE)
+    assert not site_button('Clear confirmed data').get_state_set().contains(Atspi.StateType.SENSITIVE)
     capture=runpy.run_path(str(HERE/'verify-linux.py'))['capture_window']
     capture(desktop.pid,1280,800,HERE.parent/'dist-win/site-data-linux-preview.png')
     assert evaluate(client,session,"localStorage.setItem('native-cleanup','CHANGED_SECRET');true")
     action(consent,Atspi.Role.CHECK_BOX)
-    button('Clear confirmed data').get_action_iface().do_action(0)
+    site_button('Clear confirmed data').get_action_iface().do_action(0)
     text('The actor, environment, pages or site data changed. Review a fresh plan before clearing.')
     assert evaluate(client,session,"localStorage.getItem('native-cleanup')")=='CHANGED_SECRET'
-    button('Check current data').get_action_iface().do_action(0)
+    site_button('Check current data').get_action_iface().do_action(0)
     control(consent,Atspi.Role.CHECK_BOX)
     action(consent,Atspi.Role.CHECK_BOX)
-    button('Clear confirmed data').get_action_iface().do_action(0)
-    button('Check current data')
+    site_button('Clear confirmed data').get_action_iface().do_action(0)
+    site_button('Check current data')
     assert evaluate(client,session,'localStorage.length')==0
+    assert read_offline(client,session)==dict(db=None,cache=None)
+    assert read_offline(client,other)==dict(db='PEER_OFFLINE_SECRET',cache='PEER_OFFLINE_SECRET')
     assert evaluate(client,other,"localStorage.getItem('native-keep')")=='PEER_SECRET'
     assert not any(c['name']=='native_clear' for c in agent.call('profile.cookies.export',dict(id=profile))['cookies'])
     targets={t['targetId'] for t in client.call('Target.getTargets',{})['targetInfos']}
     assert target in targets and peer in targets
     capture(desktop.pid,1280,800,HERE.parent/'dist-win/site-data-linux-result.png')
-    button('Check current data').get_action_iface().do_action(0)
+    site_button('Check current data').get_action_iface().do_action(0)
     control(consent,Atspi.Role.CHECK_BOX)
-    assert not button('Clear confirmed data').get_state_set().contains(Atspi.StateType.SENSITIVE)
+    assert not site_button('Clear confirmed data').get_state_set().contains(Atspi.StateType.SENSITIVE)
     assert evaluate(client,session,'localStorage.length')==0
-    print('SITE_CLEANUP_LINUX_NATIVE: PASS (actual GTK/WebKit controls; explicit origin and irreversible confirmation; changed-plan rejection before writes; Cookie/LocalStorage independent browser readback; peer storage and both original pages retained; recheck is read-only)',flush=True)
+    print('SITE_CLEANUP_LINUX_NATIVE: PASS (actual GTK/WebKit controls; explicit origin and irreversible confirmation; changed-plan rejection before writes; Cookie/LocalStorage/IndexedDB/CacheStorage independent browser readback; peer storage and both original pages retained; recheck is read-only)',flush=True)
 
 
 def run(args):

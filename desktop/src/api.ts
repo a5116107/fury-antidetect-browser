@@ -1067,9 +1067,9 @@ export interface CookieData {
 }
 export interface CookieRecord { id: string; revision: string; cookie: CookieData; editable: boolean; session: boolean }
 export interface CookieInput {text:string;target:string}
-export interface SiteCleanupInput {origin:string;cookies:boolean;local_storage:boolean;shared_cookies:boolean;partitioned_cookies:boolean}
-export interface SiteCleanupPlan {token:{expires_at:number;version:string;signature:string};origin:string;cookies:number;shared:number;partitioned:number;local_storage:number|null;open_tabs:number|null;local_code:string|null;can_apply:boolean}
-export interface SiteCleanupResult {state:"applied"|"needs_review";reason:string|null;results:{kind:"cookies"|"local_storage";state:"cleared"|"partial"|"recreated"|"needs_review"|"not_run";before:number;remaining:number|null;cleared?:number;not_run?:number;unconfirmed?:number}[]}
+export interface SiteCleanupInput {origin:string;cookies:boolean;local_storage:boolean;indexed_db:boolean;cache_storage:boolean;shared_cookies:boolean;partitioned_cookies:boolean}
+export interface SiteCleanupPlan {token:{expires_at:number;version:string;signature:string};origin:string;cookies:number;shared:number;partitioned:number;local_storage:number|null;indexed_db:number|null;cache_storage:number|null;local_code:string|null;indexed_db_code:string|null;cache_storage_code:string|null;open_tabs:number|null;can_apply:boolean}
+export interface SiteCleanupResult {state:"applied"|"needs_review";reason:string|null;results:{kind:"cookies"|"local_storage"|"indexed_db"|"cache_storage";state:"cleared"|"partial"|"recreated"|"needs_review"|"not_run";before:number;remaining:number|null;cleared?:number;not_run?:number;unconfirmed?:number}[]}
 export type CookieExportFormat="json"|"netscape"|"header";
 export type CookieExportScope={kind:"all"}|{kind:"site";url:string}|{kind:"selected";targets:{id:string;revision:string}[]};
 export interface CookieExportPreview {token:{expires_at:number;version:string;signature:string};count:number;complete:boolean;shared:number;third_party:number;domains:{domain:string;count:number}[];formats:Record<CookieExportFormat,{allowed:boolean;reason:string|null}>}

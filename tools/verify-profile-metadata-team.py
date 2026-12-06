@@ -194,7 +194,8 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
     print('COOKIE_TEAM_ACCESS: PASS (real owner/member/foreign/no-grant; fresh import right; revoke; actor/token/force-lock fence; strict DTO)',flush=True)
     if not args.cookie_lifecycle:
         return
-    realm=home/'cookie-agents';realm.mkdir()
+    # Keep Blob backing-store paths below Windows' legacy component limits.
+    realm=home/'ca';realm.mkdir()
     active=[];agents=[]
     with contextlib.ExitStack() as stack:
         origin=stack.enter_context(helper['serve'](helper['origin']('203.0.113.42')))
@@ -204,7 +205,7 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
         api('PATCH',f'/v1/proxies/{proxy}',token,dict(name='Cookie proxy metadata',kind='http',host='127.0.0.1',port=exit_proxy.server_address[1]))
         try:
             for name in ['member','owner']:
-                local=realm/name;local.mkdir()
+                local=realm/name[0];local.mkdir()
                 agent=helper['Agent'](args.agent.resolve(),args.core.resolve(),local)
                 agents.append(agent);agent.start()
                 agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],
@@ -217,10 +218,11 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                 timezone='Etc/UTC',languages=['en'],overrides={},start_urls=[],allow_no_proxy=False,last_opened_at=None)
             def launch(agent,actor):
                 held=lock(actor)
-                agent.call('profile.launch',dict(id=profile,profile=inline,server=dict(url=base,token=actor),
+                opened=agent.call('profile.launch',dict(id=profile,profile=inline,server=dict(url=base,token=actor),
                     lock_token=held['lock_token'],profile_key='01'*32,key_generation=held['spec'].get('key_generation'),cdp=True,headless=True))
                 active.append((agent,actor,held['lock_token']))
-            launch(member_agent,member['token'])
+                return opened
+            member_opened=launch(member_agent,member['token'])
             cookie=dict(name='ew_team',value='fixture-team-value',domain='check.invalid',path='/',
                 expires=int(time.time())+3600,httpOnly=True,secure=False,sameSite='Lax')
             member_agent.call('profile.cookies.export',dict(id=profile),error=True,code='ck.accessChanged')
@@ -271,6 +273,23 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             manage(site_apply,error=True,code='ck.accessChanged')
             permissions(['view','launch','manage_site_data'])
             cleared=manage(site_apply);assert cleared['state']=='applied' and cleared['results'][0]['remaining']==0
+            offline=runpy.run_path(str(Path(__file__).with_name('verify-site-data.py')))
+            import http.server
+            site_server=stack.enter_context(helper['serve'](http.server.ThreadingHTTPServer(('127.0.0.1',0),offline['Origin'])))
+            with contextlib.closing(offline['WS'](member_opened['ws_endpoint'])) as client:
+                url=f"http://a.site.localhost:{site_server.server_address[1]}/"
+                target,session=offline['page'](client,url)
+                offline['seed_offline'](client,session,'TEAM_OFFLINE_SECRET')
+                data_input=dict(origin=url,cookies=False,local_storage=False,indexed_db=True,cache_storage=True)
+                data_plan=manage(dict(action='site_plan',input=data_input));assert data_plan['indexed_db']==1 and data_plan['cache_storage']==1 and 'SECRET' not in json.dumps(data_plan)
+                command=dict(action='site_apply',input=data_input,token=data_plan['token'],ack=True)
+                permissions(['view','launch','export_cookies']);manage(command,error=True,code='ck.accessChanged')
+                assert offline['read_offline'](client,session)==dict(db='TEAM_OFFLINE_SECRET',cache='TEAM_OFFLINE_SECRET')
+                permissions(['view','launch','manage_site_data']);assert manage(command)['state']=='applied'
+                assert offline['read_offline'](client,session)==dict(db=None,cache=None)
+                assert target in {t['targetId'] for t in client.call('Target.getTargets',{})['targetInfos']}
+                client.call('Target.closeTarget',dict(targetId=target))
+            print('SITE_OFFLINE_STORAGE_TEAM: PASS (real PG/current lease; manage-only signed content preview; revoked plan performs no writes; restored permission clears real IndexedDB/CacheStorage; independent readback and original page retained)',flush=True)
             manage(dict(action='get',id='unknown',revision='unknown',reveal=True),error=True,code='ck.accessChanged')
             permissions(full_rights)
             assert not any(c['name']=='cleanup_only' for c in member_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=member['token'])))['cookies'])

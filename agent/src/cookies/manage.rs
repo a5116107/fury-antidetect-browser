@@ -82,7 +82,7 @@ impl Request {
     pub fn read_only(&self) -> bool {
         matches!(self, Self::List { .. } | Self::Get { .. } | Self::ImportPreview { .. } | Self::ExportPreview {..} | Self::ExportRead {..} | Self::SitePlan{..})
     }
-    pub fn batched(&self) -> bool { matches!(self,Self::ImportApply{..}|Self::SiteApply{..}) }
+    pub fn batched(&self) -> bool { matches!(self,Self::ImportApply{..}|Self::SitePlan{..}|Self::SiteApply{..}) }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -461,8 +461,8 @@ trait Jar: Send {
     fn write_batch<'a>(&'a mut self,cookies:&'a [Value])->BoxFuture<'a,Result<()>> {
         Box::pin(async move {for cookie in cookies {self.write(cookie).await?;}Ok(())})
     }
-    fn local<'a>(&'a mut self,_origin:&'a str)->BoxFuture<'a,Result<cleaning::Local>> {Box::pin(async{Err(coded("sc.pageRequired"))})}
-    fn clear_local<'a>(&'a mut self,_origin:&'a str)->BoxFuture<'a,Result<()>> {Box::pin(async{Err(coded("sc.unsupported"))})}
+    fn storage<'a>(&'a mut self,_origin:&'a str,_kind:cleaning::Kind)->BoxFuture<'a,Result<cleaning::Storage>> {Box::pin(async{Err(coded("sc.pageRequired"))})}
+    fn clear_storage<'a>(&'a mut self,_origin:&'a str,_kind:cleaning::Kind,_expected:&'a cleaning::Storage)->BoxFuture<'a,Result<()>> {Box::pin(async{Err(coded("sc.unsupported"))})}
 }
 struct ChromiumJar(Cdp);
 impl Jar for ChromiumJar {
@@ -488,8 +488,8 @@ impl Jar for ChromiumJar {
     fn write_batch<'a>(&'a mut self,cookies:&'a [Value])->BoxFuture<'a,Result<()>> {
         Box::pin(async move {self.0.call("Storage.setCookies",json!({"cookies":cookies})).await.map(|_|())})
     }
-    fn local<'a>(&'a mut self,origin:&'a str)->BoxFuture<'a,Result<cleaning::Local>> {Box::pin(self.inspect_local(origin,false))}
-    fn clear_local<'a>(&'a mut self,origin:&'a str)->BoxFuture<'a,Result<()>> {Box::pin(async move{self.inspect_local(origin,true).await.map(|_|())})}
+    fn storage<'a>(&'a mut self,origin:&'a str,kind:cleaning::Kind)->BoxFuture<'a,Result<cleaning::Storage>> {Box::pin(self.inspect_storage(origin,kind,None))}
+    fn clear_storage<'a>(&'a mut self,origin:&'a str,kind:cleaning::Kind,expected:&'a cleaning::Storage)->BoxFuture<'a,Result<()>> {Box::pin(async move{self.inspect_storage(origin,kind,Some(expected)).await.map(|_|())})}
 }
 struct GeckoJar<'a>(&'a str);
 impl Jar for GeckoJar<'_> {
@@ -864,13 +864,23 @@ mod tests {
         changes: Vec<(usize, Key, String)>,
         reads: usize,
         fail_read: Option<usize>,
-        local:Option<cleaning::Local>,
-        local_writes:usize,
+        local:Option<cleaning::Storage>,
+        storage_writes:usize,
         recreate_local:bool,
+        other_storage:Vec<(cleaning::Kind,cleaning::Storage)>,
+        fail_clear_storage:bool,
     }
     impl Jar for MemoryJar {
-        fn local<'a>(&'a mut self,_origin:&'a str)->BoxFuture<'a,Result<cleaning::Local>>{Box::pin(async move{self.local.clone().ok_or_else(||coded("sc.pageRequired"))})}
-        fn clear_local<'a>(&'a mut self,_origin:&'a str)->BoxFuture<'a,Result<()>>{Box::pin(async move{self.local_writes+=1;let local=self.local.as_mut().ok_or_else(||coded("sc.pageRequired"))?;local.items=if self.recreate_local{vec![json!(["new-key","SECRET_RECREATED"])]}else{vec![]};Ok(())})}
+        fn storage<'a>(&'a mut self,_origin:&'a str,kind:cleaning::Kind)->BoxFuture<'a,Result<cleaning::Storage>>{Box::pin(async move{
+            let observed=if kind==cleaning::Kind::LocalStorage {self.local.as_ref()}else{self.other_storage.iter().find(|(k,_)|*k==kind).map(|(_,v)|v)};
+            observed.cloned().ok_or_else(||coded("sc.pageRequired"))
+        })}
+        fn clear_storage<'a>(&'a mut self,_origin:&'a str,kind:cleaning::Kind,expected:&'a cleaning::Storage)->BoxFuture<'a,Result<()>>{Box::pin(async move{
+            let observed=if kind==cleaning::Kind::LocalStorage {self.local.as_mut()}else{self.other_storage.iter_mut().find(|(k,_)|*k==kind).map(|(_,v)|v)}.ok_or_else(||coded("sc.pageRequired"))?;
+            check(observed==expected,"sc.changed")?;self.storage_writes+=1;
+            observed.items=if self.recreate_local{vec![json!(["new-key","SECRET_RECREATED"])]}else{vec![]};
+            if self.fail_clear_storage {return Err(coded("sc.needsReview"));}Ok(())
+        })}
         fn chromium(&self) -> bool {
             true
         }
@@ -1372,6 +1382,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn site_cleanup_offline_types_have_independent_missing_page_guards(){
+        let vault=crate::vault::Vault::for_tests([34;32]);let tags=Tags{vault:&vault,profile:"site-cleanup",context:"actor-a"};
+        let mut jar=MemoryJar::default();
+        let input=json!({"origin":"https://shop.example.test/","cookies":false,"local_storage":false,"indexed_db":true,"cache_storage":true});
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        assert_eq!(plan["can_apply"],false);assert!(plan["indexed_db"].is_null());assert!(plan["cache_storage"].is_null());
+        assert_eq!(plan["indexed_db_code"],"sc.pageRequired");assert_eq!(plan["cache_storage_code"],"sc.pageRequired");
+        assert!(execute(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),||async{Ok(())}).await.is_err());
+        assert_eq!(jar.writes,0);assert_eq!(jar.storage_writes,0);
+    }
+
+    #[tokio::test]
+    async fn site_cleanup_offline_revisions_selection_cancel_and_uncertain_write(){
+        use cleaning::{Kind,Storage};
+        let vault=crate::vault::Vault::for_tests([35;32]);let tags=Tags{vault:&vault,profile:"offline-cleanup",context:"actor-a"};
+        let observed=||Storage{key:"https://shop.example.test/".into(),tabs:vec!["target".into()],items:vec![json!({"name":"SECRET","value":"AAAA"})]};
+        let mut jar=MemoryJar{rows:vec![cookie("keep","shop.example.test","/","COOKIE_SECRET")],local:Some(observed()),other_storage:vec![(Kind::IndexedDb,observed()),(Kind::CacheStorage,observed())],..Default::default()};
+        let input=json!({"origin":"https://shop.example.test/","cookies":false,"local_storage":false,"indexed_db":true,"cache_storage":true});
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        assert_eq!(plan["indexed_db"],1);assert_eq!(plan["cache_storage"],1);assert_eq!(plan["can_apply"],true);assert!(!plan.to_string().contains("SECRET"));assert_eq!(jar.reads,0);
+        jar.other_storage[0].1.items[0]["value"]=json!("BBBB");
+        assert!(execute(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),||async{Ok(())}).await.is_err());assert_eq!(jar.storage_writes,0);
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        let mut dispatched=0;
+        let result=cleaning::run(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),|dispatch|{if dispatch{dispatched+=1;}let cancel=!dispatch&&dispatched==1;async move{if cancel{Err(coded("ck.cancelled"))}else{Ok(())}}}).await.unwrap();
+        assert_eq!(result["reason"],"cancelled");assert_eq!(result["results"][0]["kind"],"indexed_db");assert_eq!(result["results"][0]["remaining"],0);assert_eq!(result["results"][1]["state"],"not_run");assert_eq!(jar.storage_writes,1);assert_eq!(jar.other_storage[1].1.items.len(),1);assert_eq!(jar.local.as_ref().unwrap().items.len(),1);assert_eq!(jar.rows.len(),1);
+        jar.fail_clear_storage=true;let input=json!({"origin":"https://shop.example.test/","cookies":false,"local_storage":false,"cache_storage":true});
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        let result=execute(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),||async{Ok(())}).await.unwrap();
+        assert_eq!(result["state"],"needs_review");assert_eq!(result["results"][0]["state"],"needs_review");assert_eq!(result["results"][0]["remaining"],0,"Even an empty readback does not hide a write error");assert_eq!(jar.reads,0);assert_eq!(jar.writes,0);
+    }
+
+    #[tokio::test]
+    async fn site_cleanup_preview_rechecks_access_after_the_last_read(){
+        let vault=crate::vault::Vault::for_tests([36;32]);let tags=Tags{vault:&vault,profile:"offline-read",context:"actor-a"};
+        let mut jar=MemoryJar{local:Some(cleaning::Storage{key:"https://shop.example.test/".into(),tabs:vec!["tab".into()],items:vec![json!(["name","SECRET"])]}),..Default::default()};
+        let command=json!({"action":"site_plan","input":{"origin":"https://shop.example.test/","cookies":false,"local_storage":true}});
+        assert!(request(command.clone()).batched());assert!(request(command.clone()).read_only());
+        let mut checks=0;
+        let result=execute(&mut jar,&tags,request(command),||{checks+=1;let denied=checks==2;async move{if denied{Err(coded("ck.accessChanged"))}else{Ok(())}}}).await;
+        assert!(result.is_err());assert_eq!(checks,2);assert_eq!(jar.storage_writes,0);
+    }
+
+    #[tokio::test]
     async fn site_cleanup_exact_cookie_scope_and_stale_plan_before_any_write(){
         let vault=crate::vault::Vault::for_tests([31;32]);let tags=Tags{vault:&vault,profile:"site-cleanup",context:"actor-a"};
         let mut partition=cookie("chip","third.test","/","PARTITION_SECRET");partition["partitionKey"]=json!({"topLevelSite":"https://example.test","hasCrossSiteAncestor":true});
@@ -1391,14 +1445,14 @@ mod tests {
         let vault=crate::vault::Vault::for_tests([32;32]);let tags=Tags{vault:&vault,profile:"site-cleanup",context:"actor-a"};
         let mut partition=cookie("chip","third.test","/","PARTITION_SECRET");partition["partitionKey"]=json!({"topLevelSite":"https://example.test","hasCrossSiteAncestor":true});
         let mut peer=partition.clone();peer["partitionKey"]["topLevelSite"]=json!("https://other.test");
-        let mut jar=MemoryJar{rows:vec![cookie("shared",".example.test","/","SHARED_SECRET"),partition,peer],local:Some(cleaning::Local{key:"https://shop.example.test/".into(),items:vec![json!(["key","VALUE_SECRET"])],tabs:vec!["tab-id".into()]}),..Default::default()};
+        let mut jar=MemoryJar{rows:vec![cookie("shared",".example.test","/","SHARED_SECRET"),partition,peer],local:Some(cleaning::Storage{key:"https://shop.example.test/".into(),items:vec![json!(["key","VALUE_SECRET"])],tabs:vec!["tab-id".into()]}),..Default::default()};
         let input=json!({"origin":"https://shop.example.test","cookies":true,"local_storage":true,"shared_cookies":true,"partitioned_cookies":true});
         let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
         assert_eq!(plan["cookies"],2);assert_eq!(plan["shared"],1);assert_eq!(plan["partitioned"],1);assert_eq!(plan["local_storage"],1);assert!(!plan.to_string().contains("SECRET"));
         let command=json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true});
         let foreign=Tags{vault:&vault,profile:tags.profile,context:"actor-b"};assert!(execute(&mut jar,&foreign,request(command.clone()),||async{Ok(())}).await.is_err());
         let mut expired=command.clone();expired["token"]["expires_at"]=json!(0);assert!(execute(&mut jar,&tags,request(expired),||async{Ok(())}).await.is_err());
-        assert!(execute(&mut jar,&tags,request(command.clone()),||async{Err(coded("ck.accessChanged"))}).await.is_err());assert_eq!(jar.writes,0);assert_eq!(jar.local_writes,0);
+        assert!(execute(&mut jar,&tags,request(command.clone()),||async{Err(coded("ck.accessChanged"))}).await.is_err());assert_eq!(jar.writes,0);assert_eq!(jar.storage_writes,0);
         jar.local.as_mut().unwrap().items[0][1]=json!("CONCURRENT_SECRET");assert!(execute(&mut jar,&tags,request(command),||async{Ok(())}).await.is_err());assert_eq!(jar.writes,0);
         let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
         let result=execute(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),||async{Ok(())}).await.unwrap();

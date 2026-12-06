@@ -9,6 +9,10 @@ pub struct Input {
     cookies: bool,
     local_storage: bool,
     #[serde(default)]
+    indexed_db: bool,
+    #[serde(default)]
+    cache_storage: bool,
+    #[serde(default)]
     shared_cookies: bool,
     #[serde(default)]
     partitioned_cookies: bool,
@@ -20,19 +24,55 @@ pub struct Token {
     version: String,
     signature: String,
 }
-#[derive(Clone, Default, Serialize)]
-pub(super) struct Local {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Kind {
+    LocalStorage,
+    IndexedDb,
+    CacheStorage,
+}
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::LocalStorage => "local_storage",
+            Self::IndexedDb => "indexed_db",
+            Self::CacheStorage => "cache_storage",
+        }
+    }
+    fn protocol(self) -> &'static str {
+        match self {
+            Self::IndexedDb => "indexeddb",
+            _ => self.name(),
+        }
+    }
+}
+impl Input {
+    fn kinds(&self) -> impl Iterator<Item = Kind> {
+        [
+            (self.local_storage, Kind::LocalStorage),
+            (self.indexed_db, Kind::IndexedDb),
+            (self.cache_storage, Kind::CacheStorage),
+        ]
+        .into_iter()
+        .filter_map(|(enabled, kind)| enabled.then_some(kind))
+    }
+}
+#[derive(Clone, Default, PartialEq, Serialize)]
+pub(super) struct Storage {
     pub(super) key: String,
     pub(super) items: Vec<Value>,
     pub(super) tabs: Vec<String>,
 }
-impl Local {
+impl Storage {
     fn revision(&self, tags: &Tags<'_>) -> Result<String> {
-        tags.tag("local-storage", &serde_json::to_value(self)?)
+        tags.tag("site-storage", &serde_json::to_value(self)?)
     }
 }
 fn origin(input: &Input) -> Result<(String, String, String)> {
-    check(input.cookies || input.local_storage, "sc.chooseType")?;
+    check(
+        input.cookies || input.kinds().next().is_some(),
+        "sc.chooseType",
+    )?;
     check(
         input.cookies || (!input.shared_cookies && !input.partitioned_cookies),
         "sc.invalid",
@@ -81,7 +121,7 @@ fn sign(tags: &Tags<'_>, input: &Input, token: &Token) -> Result<String> {
 fn revision(
     tags: &Tags<'_>,
     jar: &Snapshot,
-    local: &Option<Local>,
+    storage: &[(Kind, Result<Storage>)],
     input: &Input,
 ) -> Result<String> {
     tags.tag(
@@ -91,9 +131,27 @@ fn revision(
                 .cookies
                 .then(|| snapshot_version(jar, tags))
                 .transpose()?,
-            local.as_ref().map(|l| l.revision(tags)).transpose()?
+            storage
+                .iter()
+                .map(|(kind, result)| Ok(json!([
+                    kind,
+                    result.as_ref().ok().map(|s| s.revision(tags)).transpose()?,
+                    result.as_ref().err().map(storage_code)
+                ])))
+                .collect::<Result<Vec<_>>>()?
         ]),
     )
+}
+fn storage_code(error: &anyhow::Error) -> &'static str {
+    match error.downcast_ref::<crate::ipc::Coded>().map(|e| e.code) {
+        Some("ck.tooLarge") => "ck.tooLarge",
+        Some("sc.unsupported") => "sc.unsupported",
+        Some("sc.unreadable") => "sc.unreadable",
+        Some("sc.busy") => "sc.busy",
+        Some("sc.changed") => "sc.changed",
+        Some("sc.needsReview") => "sc.needsReview",
+        _ => "sc.pageRequired",
+    }
 }
 fn stopped(error: &anyhow::Error) -> &'static str {
     if error
@@ -123,39 +181,46 @@ where
     };
     let (origin, host, site) = origin(&input)?;
     check(jar.chromium(), "sc.unsupported")?;
-    let snapshot = read(jar, tags).await?;
+    let snapshot = if input.cookies {
+        read(jar, tags).await?
+    } else {
+        Snapshot::new(vec![], true, tags)?
+    };
     check(
         !input.cookies || snapshot.rows.iter().all(|r| r.key.is_some()),
         "ck.partitionUnknown",
     )?;
-    let local_result = if input.local_storage {
-        Some(jar.local(&origin).await)
-    } else {
-        None
-    };
-    let local_code = local_result
-        .as_ref()
-        .and_then(|r| r.as_ref().err())
-        .map(
-            |error| match error.downcast_ref::<crate::ipc::Coded>().map(|e| e.code) {
-                Some("ck.tooLarge") => "ck.tooLarge",
-                Some("sc.unsupported") => "sc.unsupported",
-                _ => "sc.pageRequired",
-            },
-        );
-    let local = local_result.and_then(Result::ok);
+    let mut storage = Vec::new();
+    for kind in input.kinds() {
+        checkpoint(false).await?;
+        storage.push((kind, jar.storage(&origin, kind).await));
+    }
     let rows = selected(&snapshot, &input, &host, &site);
-    let version = revision(tags, &snapshot, &local, &input)?;
+    let version = revision(tags, &snapshot, &storage, &input)?;
     let Some(token) = token else {
+        checkpoint(false).await?;
         let mut token = Token {
             expires_at: now() as i64 + 600,
             version,
             signature: String::new(),
         };
         token.signature = sign(tags, &input, &token)?;
-        return Ok(
-            json!({"token":token,"origin":origin,"cookies":rows.len(),"shared":rows.iter().filter(|r|r.key.as_ref().unwrap().domain.starts_with('.')).count(),"partitioned":rows.iter().filter(|r|r.key.as_ref().unwrap().partition.is_some()).count(),"local_storage":local.as_ref().map(|l|l.items.len()),"open_tabs":local.as_ref().map(|l|l.tabs.len()),"local_code":local_code,"can_apply":local_code.is_none(),"expires_in_seconds":600}),
-        );
+        let mut preview = json!({"token":token,"origin":origin,"cookies":rows.len(),"shared":rows.iter().filter(|r|r.key.as_ref().unwrap().domain.starts_with('.')).count(),"partitioned":rows.iter().filter(|r|r.key.as_ref().unwrap().partition.is_some()).count(),"can_apply":storage.iter().all(|(_,r)|r.is_ok()),"expires_in_seconds":600});
+        for kind in [Kind::LocalStorage, Kind::IndexedDb, Kind::CacheStorage] {
+            let value = storage.iter().find(|(k, _)| *k == kind).map(|(_, r)| r);
+            preview[kind.name()] =
+                json!(value.and_then(|r| r.as_ref().ok()).map(|s| s.items.len()));
+            preview[if kind == Kind::LocalStorage {
+                "local_code".into()
+            } else {
+                format!("{}_code", kind.name())
+            }] = json!(value.and_then(|r| r.as_ref().err()).map(storage_code));
+        }
+        preview["open_tabs"] = json!(storage
+            .iter()
+            .find_map(|(_, r)| r.as_ref().ok())
+            .map(|s| s.tabs.len()));
+        return Ok(preview);
     };
     check(ack, "sc.confirmRequired")?;
     check(
@@ -166,7 +231,11 @@ where
         matching_tag(&sign(tags, &input, &token)?, &token.signature) && token.version == version,
         "sc.changed",
     )?;
-    check(local_code.is_none(), "sc.pageRequired")?;
+    for (_, result) in &storage {
+        if let Err(error) = result {
+            return Err(coded(storage_code(error)));
+        }
+    }
     checkpoint(false).await?;
     let targets = rows
         .iter()
@@ -226,8 +295,8 @@ where
         };
         results.push(json!({"kind":"cookies","state":state,"before":targets.len(),"cleared":deleted,"remaining":after.as_ref().ok().map(|s|selected(s,&input,&host,&site).len()),"not_run":targets.len()-attempted,"unconfirmed":attempted-deleted}));
     }
-    if input.local_storage {
-        let before = local.as_ref().unwrap();
+    for (kind, observed) in &storage {
+        let before = observed.as_ref().unwrap();
         let mut state = "not_run";
         let mut remaining = None;
         if reason.is_none() {
@@ -236,7 +305,7 @@ where
             }
         }
         if reason.is_none() {
-            match jar.local(&origin).await {
+            match jar.storage(&origin, *kind).await {
                 Ok(current) if current.revision(tags)? == before.revision(tags)? => {}
                 _ => reason = Some("changed"),
             }
@@ -247,11 +316,11 @@ where
             }
         }
         if reason.is_none() {
-            let write = jar.clear_local(&origin).await;
-            match jar.local(&origin).await {
+            let write = jar.clear_storage(&origin, *kind, before).await;
+            match jar.storage(&origin, *kind).await {
                 Ok(current) => {
                     remaining = Some(current.items.len());
-                    if current.items.is_empty() {
+                    if current.items.is_empty() && write.is_ok() {
                         state = "cleared";
                     } else {
                         state = if write.is_ok() {
@@ -268,7 +337,9 @@ where
                 }
             }
         }
-        results.push(json!({"kind":"local_storage","state":state,"before":before.items.len(),"remaining":remaining}));
+        results.push(
+            json!({"kind":kind,"state":state,"before":before.items.len(),"remaining":remaining}),
+        );
     }
     Ok(
         json!({"state":if reason.is_none(){"applied"}else{"needs_review"},"reason":reason,"results":results}),
@@ -276,7 +347,161 @@ where
 }
 
 impl ChromiumJar {
-    pub(super) async fn inspect_local(&mut self, origin: &str, clear: bool) -> Result<Local> {
+    async fn storage_items(
+        &mut self,
+        session: &str,
+        frame: &Value,
+        key: &str,
+        kind: Kind,
+    ) -> Result<Vec<Value>> {
+        const LIMIT: usize = 10 * 1024 * 1024;
+        let mut items = match kind {
+            Kind::LocalStorage => {
+                let result = self
+                    .0
+                    .call_in(
+                        Some(session),
+                        "DOMStorage.getDOMStorageItems",
+                        json!({"storageId":{"storageKey":key,"isLocalStorage":true}}),
+                    )
+                    .await?;
+                let mut items = result["entries"]
+                    .as_array()
+                    .cloned()
+                    .ok_or_else(|| coded("sc.unreadable"))?;
+                check(
+                    items.iter().all(|r| {
+                        r.as_array()
+                            .is_some_and(|r| r.len() == 2 && r.iter().all(Value::is_string))
+                    }),
+                    "sc.unreadable",
+                )?;
+                items.sort_by(|a, b| a[0].as_str().cmp(&b[0].as_str()));
+                items
+            }
+            Kind::IndexedDb => {
+                let world=self.0.call_in(Some(session),"Page.createIsolatedWorld",json!({"frameId":frame,"worldName":"fury-site-data","grantUniveralAccess":false})).await?;
+                let context = world["executionContextId"]
+                    .as_u64()
+                    .ok_or_else(|| coded("sc.unreadable"))?;
+                let reply=self.0.call_in(Some(session),"Runtime.evaluate",json!({"expression":format!("({})()",include_str!("indexed-db.js")),"contextId":context,"returnByValue":true,"awaitPromise":true,"silent":true,"timeout":6000})).await?;
+                check(reply.get("exceptionDetails").is_none(), "sc.unreadable")?;
+                let value = &reply["result"]["value"];
+                if value["ok"] != true {
+                    return Err(coded(match value["code"].as_str() {
+                        Some("sc.busy") => "sc.busy",
+                        Some("sc.changed") => "sc.changed",
+                        Some("ck.tooLarge") => "ck.tooLarge",
+                        _ => "sc.unreadable",
+                    }));
+                }
+                let mut items = value["items"]
+                    .as_array()
+                    .cloned()
+                    .ok_or_else(|| coded("sc.unreadable"))?;
+                for db in &mut items {
+                    let name = db["name"]
+                        .as_str()
+                        .ok_or_else(|| coded("sc.unreadable"))?
+                        .to_owned();
+                    for store in db["stores"]
+                        .as_array_mut()
+                        .ok_or_else(|| coded("sc.unreadable"))?
+                    {
+                        let metadata=self.0.call_in(Some(session),"IndexedDB.getMetadata",json!({"storageKey":key,"databaseName":name,"objectStoreName":store["name"]})).await?;
+                        check(
+                            metadata["entriesCount"].as_u64()
+                                == store["rows"].as_array().map(|r| r.len() as u64),
+                            "sc.changed",
+                        )?;
+                        store["metadata"] = metadata;
+                    }
+                }
+                items
+            }
+            Kind::CacheStorage => {
+                use sha2::{Digest, Sha256};
+                let names = self
+                    .0
+                    .call_in(
+                        Some(session),
+                        "CacheStorage.requestCacheNames",
+                        json!({"storageKey":key}),
+                    )
+                    .await?;
+                let caches = names["caches"]
+                    .as_array()
+                    .ok_or_else(|| coded("sc.unreadable"))?;
+                check(caches.len() <= 256, "ck.tooLarge")?;
+                let (mut items, mut bytes, mut count) = (Vec::new(), 0usize, 0usize);
+                for cache in caches {
+                    check(cache["storageKey"] == key, "sc.unsupported")?;
+                    let id = cache["cacheId"]
+                        .as_str()
+                        .ok_or_else(|| coded("sc.unreadable"))?;
+                    let mut entries = Vec::new();
+                    let mut total = None;
+                    loop {
+                        let data = self
+                            .0
+                            .call_in(
+                                Some(session),
+                                "CacheStorage.requestEntries",
+                                json!({"cacheId":id,"skipCount":entries.len(),"pageSize":100}),
+                            )
+                            .await?;
+                        let size = data["returnCount"]
+                            .as_u64()
+                            .ok_or_else(|| coded("sc.unreadable"))?
+                            as usize;
+                        check(size <= 10000, "ck.tooLarge")?;
+                        check(total.is_none_or(|old| old == size), "sc.changed")?;
+                        total = Some(size);
+                        let page = data["cacheDataEntries"]
+                            .as_array()
+                            .ok_or_else(|| coded("sc.unreadable"))?;
+                        check(!page.is_empty() || entries.len() == size, "sc.changed")?;
+                        for entry in page {
+                            count += 1;
+                            check(count <= 10000, "ck.tooLarge")?;
+                            let response=self.0.call_in(Some(session),"CacheStorage.requestCachedResponse",json!({"cacheId":id,"requestURL":entry["requestURL"],"requestHeaders":entry["requestHeaders"]})).await?;
+                            let body = response["response"]["body"]
+                                .as_str()
+                                .ok_or_else(|| coded("sc.unreadable"))?;
+                            bytes = bytes
+                                .saturating_add(body.len())
+                                .saturating_add(serde_json::to_vec(entry)?.len());
+                            check(bytes <= LIMIT, "ck.tooLarge")?;
+                            entries.push(json!({"metadata":entry,"body_hash":format!("{:x}",Sha256::digest(body.as_bytes()))}));
+                        }
+                        check(entries.len() <= size, "sc.changed")?;
+                        if entries.len() == size {
+                            break;
+                        }
+                    }
+                    entries.sort_by_cached_key(Value::to_string);
+                    items.push(json!({"name":cache["cacheName"],"entries":entries}));
+                }
+                items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+                items
+            }
+        };
+        check(
+            items.len() <= 10000 && serde_json::to_vec(&items)?.len() <= LIMIT,
+            "ck.tooLarge",
+        )?;
+        // Canonical order is part of the signed snapshot, not the engine's listing order.
+        if kind == Kind::IndexedDb {
+            items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        }
+        Ok(items)
+    }
+    pub(super) async fn inspect_storage(
+        &mut self,
+        origin: &str,
+        kind: Kind,
+        expected: Option<&Storage>,
+    ) -> Result<Storage> {
         let contexts = self.0.call("Target.getBrowserContexts", json!({})).await?;
         let contexts = contexts["browserContextIds"]
             .as_array()
@@ -334,41 +559,35 @@ impl ChromiumJar {
                 .ok_or_else(|| coded("sc.pageRequired"))?
                 .to_string();
             check(key == format!("{origin}/"), "sc.unsupported")?;
-            let storage = json!({"storageKey":key,"isLocalStorage":true});
-            if clear {
+            let items = tokio::time::timeout(
+                std::time::Duration::from_secs(8),
+                self.storage_items(session, &frame["id"], &key, kind),
+            )
+            .await
+            .map_err(|_| coded("sc.busy"))?
+            .map_err(|error| {
+                if error.downcast_ref::<crate::ipc::Coded>().is_some() {
+                    error
+                } else {
+                    coded("sc.unreadable")
+                }
+            })?;
+            let current = Storage {
+                key: key.clone(),
+                items,
+                tabs,
+            };
+            if let Some(expected) = expected {
+                check(&current == expected, "sc.changed")?;
                 self.0
                     .call_in(
                         Some(session),
-                        "DOMStorage.clear",
-                        json!({"storageId":storage}),
+                        "Storage.clearDataForStorageKey",
+                        json!({"storageKey":key,"storageTypes":kind.protocol()}),
                     )
                     .await?;
             }
-            let result = self
-                .0
-                .call_in(
-                    Some(session),
-                    "DOMStorage.getDOMStorageItems",
-                    json!({"storageId":storage}),
-                )
-                .await?;
-            let mut items = result["entries"]
-                .as_array()
-                .cloned()
-                .ok_or_else(|| coded("sc.pageRequired"))?;
-            check(
-                items.len() <= 10000 && serde_json::to_vec(&items)?.len() <= 10 * 1024 * 1024,
-                "ck.tooLarge",
-            )?;
-            check(
-                items.iter().all(|r| {
-                    r.as_array()
-                        .is_some_and(|r| r.len() == 2 && r.iter().all(Value::is_string))
-                }),
-                "sc.invalid",
-            )?;
-            items.sort_by(|a, b| a[0].as_str().cmp(&b[0].as_str()));
-            Ok(Local { key, items, tabs })
+            Ok(current)
         }
         .await;
         let detached = self

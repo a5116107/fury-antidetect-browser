@@ -2488,3 +2488,17 @@ Windows Agent／侧车ab751856d26c0150、Desktop e585ef6e9d3e1825、Server a5c61
 去掉验证器未使用的失败收集／请求列表／前台调试调用。确认当前entry无引用且属前序本任务产物的D-Oz63k1.js和CLPOF8h2.css实际原生删除3046666B；当前产物、复用缓存、必要回滚、最小成功／失败证据与历史宿主拒删对象保留。新测试进程与临时根已退出回收，未改已安装Fury、真实数据或系统代理。
 
 本节关闭受支持Cookie／LocalStorage子任务，不关闭完整EW11／EW14。EW原26为12已验／7部分／7待办；EW08补记已支持管理旅程，Firefox完整分区／确定性重建、IndexedDB／CacheStorage生产集成、两核HTTP缓存、公共HTTP适配及整体交付仍沿原任务。PM原14仍11已验／3部分，AG原17仍17待办。源码按既有授权同步用户Fork，未发布PR／发行或执行真实安装。
+
+## 2026-12-06 — EW11／14 IndexedDB and CacheStorage verified slice
+
+Local专用storage接口与重复清理分支已原位替换为三种Storage／Kind，共用签名范围／当前权限／取消／读回。IndexedDB在真实第一方frame的隔离世界运行唯一内置只读脚本，稳定类型编码覆盖schema、键值、循环／二进制／Blob／Map／Set／Date／BigInt，未知／超限／忙不忽略；只读open碰到升级立即中止，超时／失败finally释放事务和数据库。CacheStorage协议分页含响应正文摘要，只清已确认的一个storage key和类型，明确不是HTTP网络缓存。产品新增两项默认未选，准确数据库／缓存组计数；失败写入即使读回为空仍待核对，非全绿。
+
+只读计划改为分类型可取消后，复核发现读取后权限必须重新检查；已在领域末尾和IPC只读返回前补齐，增加最后读期间撤权测试。最终Agent527通过／2既有忽略；相同未变源码的Desktop62／Platform18／Server69／Shared153复用，总829通过，五包原始完整回归与最终Agent证据分别保留。
+
+真实Windows和Linux158的A／B／C、同主机另一端口和实际OOPIF第三方分区已预置复杂数据库与离线响应。相同条数／长度的数据或正文变更拒绝旧计划；只清一种类型保留另一类型；清A后所有其他来源／分区原值保留。页面覆盖IDB不污染隔离读取、空预览零新建、删除和open竞态不建库、11MiB超限／升级阻塞／106响应分页／长预览取消与句柄释放均真实通过。Windows1280／900两主题／键盘、LinuxGTK原生输入／勾选／滚动／读回、真实PG团队管理权／撤权零写入／恢复权清理及Tauri回归通过。验证器初次误把peer既有第二个库当错误，现以真实清理前基线比较；GTK复合标签／滚动状态按实际控件修正，不改产品或跳过隔离。
+
+团队初次深层自有测试目录中Blob写入UnknownError；改为较短ca/m和ca/o后同一复杂值、相同权限及原断言通过。只证明该夹具路径差异，不声称所有Windows长路径产品问题均修复；一次性后端诊断代码已删除。真实用户数据路径／系统设置未改。
+
+最终Windows Agent／侧车6613a9cc5c5bd048、Desktopfdb8f456400a6f7a、Servera5c6197bd708646d；Linux Agent／侧车310dc3f565c7edeb、Desktop5bbb366f4985141e；前端DjaofxbA／OfN13rql。完整摘要与日志在dist-win/site-storage-artifacts.json及site-storage-*。旧Local专用符号归零，MBthbXdj与ZaxVFJ-D两JS原生删除5900472B；当前资源、复用缓存、必要回滚和失败证据保留。新测试根／进程已回收，历史宿主拒删对象不重试。
+
+本节关闭Chromium双平台IndexedDB／CacheStorage产品子任务，不关闭Firefox、HTTP缓存或整体安装。EW原26仍12已验／7部分／7待办，PM原14仍11已验／3部分，AG原17仍17待办。源码沿main同步用户Fork custom/main，不发布PR／发行或更新真实安装。接续EW12精确HTTP缓存资格与集成。
