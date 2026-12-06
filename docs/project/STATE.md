@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
-Fury/main -> origin/custom/main; EW11/14 IndexedDB+CacheStorage Chromium product slice verified;§36.3.
-EW26=12verified/7partial(EW05,06,07,08,11,14,21)/7pending; PM14=11verified/3partial; AG17pending.
+Fury/main -> origin/custom/main; EW11/14 offline storage delivered49cbb3e; EW12 strict HTTP qualification partial;§37.1.
+EW26=12verified/8partial(EW05,06,07,08,11,12,14,21)/6pending; PM14=11verified/3partial; AG17pending.
 Four site types use one exact-key executor; signed schema/values/response content; no global fallback.
 Real Windows+Linux A/B/C/other-port/OOPIF content retained; same-size mutations block old plans.
 Complex values; empty read creates0; limits/busy/cancel; current rights after read PASS.
@@ -10,7 +10,9 @@ Final Windows Agent/sidecar6613a9cc5c5b;Desktopfdb8f456400a;Servera5c6197bd708.
 LinuxAgent/sidecar310dc3f565c7;Desktop5bbb366f4985;frontendDjaofxbA/OfN13rql.
 FinalAgent527pass/2existingignored + unchanged Desktop62/Platform18/Server69/Shared153 =829pass.
 Old Local-only methods removed;2 owned stale JS deleted5900472B;new scratch0.
-Next EW12 HTTP-cache exact-origin qualification/helper integration;then EW13 and EW22–26.
+EW12 Win+Linux exact origins pass,but real third-party cache also evicted(A delta2,expected1).
+Official158 URL-only filter confirmed;strict failing qualifier retained,not shipped.
+Next user scope choice:strict current-kernel partition filter vs explicit all-partition opt-in;EW13 independent.
 Full Firefox partition provenance+EW21 deterministic restore remain open;totals never waived.
 No user install/OSproxy/userdata changes;local source slice delivered under standing Fork sync.
 <!-- resume:end -->
@@ -18,8 +20,8 @@ No user install/OSproxy/userdata changes;local source slice delivered under stan
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
   with actual user-flow evidence, cleanup and owned-Fork sync; no weakened totals.
 - Original EW total26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/
-  EW11/EW14/EW21 (7); pending EW12/EW13/EW22–26 (7).
-  Contract: [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md), latest evidence §36.3.
+  EW11/EW12/EW14/EW21 (8); pending EW13/EW22–26 (6).
+  Contract: [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md), latest evidence §§36.3/37.1.
 - EW05/06/07: Chromium CRUD/import/export native Windows/Linux verified; full
   Firefox partition provenance/CRUD/import/export remain open. EW08: supported
   Chromium management/transfer/activity/cleanup journey verified, Gecko incomplete.
@@ -31,7 +33,11 @@ No user install/OSproxy/userdata changes;local source slice delivered under stan
   Chromium types, native Windows/Linux and team; HTTP cache stays unavailable pending EW12/13; no false all-data success.
 - EW21: Chromium replacement/restore and clean dual-core new copy verified (§31).
   Firefox deterministic replacement/restore remains open as explicitly accepted.
-- EW12/13: Chromium/Camoufox single-origin HTTP-cache isolation still pending.
+- EW12 partial: real Windows/Linux158 origin-filtered cache removal preserves
+  B/C/sibling/other-port, but deletes third-party partition too (actual delta2 vs
+  required1). No helper shipped; user scope choice requested, original isolation
+  retained meanwhile. Strict kernel filter/integration owned by maintainers.
+  EW13 Camoufox single-origin HTTP-cache qualification/implementation pending.
   EW22: public HTTP/domain adapters and scope contracts pending; EW23/24: complete
   two-core regression and native platform matrix pending; EW25/26: full final
   cleanup/help/installation/rollback pending. Slice commits do not close parents.

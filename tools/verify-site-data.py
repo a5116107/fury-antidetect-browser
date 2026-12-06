@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Precise managed site data, only disposable browser origins and profiles."""
 import argparse
+import base64
 import contextlib
 import concurrent.futures
 import http.server
@@ -22,6 +23,12 @@ WS=IDENTITY['WS']
 class Origin(http.server.BaseHTTPRequestHandler):
     embedded=''
     def do_GET(self):
+        if self.path=='/http-cache-fixture':
+            name=self.headers.get('Host','')
+            self.server.http_hits[name]=self.server.http_hits.get(name,0)+1
+            body=b'HTTP_CACHE_FIXTURE'
+            self.send_response(200);self.send_header('Content-Type','text/plain');self.send_header('Cache-Control','public, max-age=3600');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+            return
         self.send_response(200)
         self.send_header('Content-Type','text/html')
         self.end_headers()
@@ -72,6 +79,60 @@ def seed_offline(client,session,value):
 
 def read_offline(client,session):
     return evaluate(client,session,f'({READ_OFFLINE})()')
+
+
+def cache_extension(agent,profile):
+    files={'manifest.json':json.dumps(dict(manifest_version=3,name='Fury exact cache qualification',version='1.0',permissions=['browsingData'],background=dict(service_worker='worker.js'))),
+           'worker.js':"globalThis.fixtureClearCache=async(origin)=>{try{await chrome.browsingData.removeCache({origins:[origin]});return {ok:true}}catch(e){return {ok:false,error:String(e.message)}}};"}
+    return agent.call('extensions.install',dict(profile_id=profile,files=[dict(path=name,b64=base64.b64encode(value.encode()).decode()) for name,value in files.items()]))
+
+
+def qualify_http_cache(opened,port,server,other,extension):
+    with contextlib.closing(WS(opened['ws_endpoint'])) as client:
+        urls=[f'http://{host}:{port}/' for host in ['a.site.localhost','b.other.localhost','c.peer.localhost','sibling.site.localhost']]+[f'http://a.site.localhost:{other.server_address[1]}/']
+        Origin.embedded=urls[0]+'partition'
+        pages=[page(client,url+('embed' if n==1 else '')) for n,url in enumerate(urls)]
+        def partition(prior=None):
+            end=time.monotonic()+10
+            while True:
+                targets=client.call('Target.getTargets',{})['targetInfos']
+                found=next((t['targetId'] for t in targets if t['type']=='iframe' and t['url']==Origin.embedded and t['targetId']!=prior),None)
+                if found:break
+                assert time.monotonic()<end,'Real partitioned cache frame exists';time.sleep(.05)
+            session=client.call('Target.attachToTarget',dict(targetId=found,flatten=True))['sessionId']
+            tree=client.call('Page.getFrameTree',{},session)['frameTree']['frame']
+            key=client.call('Storage.getStorageKeyForFrame',dict(frameId=tree['id']),session)['storageKey']
+            assert key!=urls[0],'Cache probe is actually in a third-party partition'
+            client.call('Network.enable',{},session);client.call('Network.setCacheDisabled',dict(cacheDisabled=False),session)
+            return found,session
+        third,third_session=partition()
+        for _,session in pages:client.call('Network.setCacheDisabled',dict(cacheDisabled=False),session)
+        fetch="fetch('/http-cache-fixture').then(r=>r.text())"
+        for _,session in pages:assert evaluate(client,session,fetch)=='HTTP_CACHE_FIXTURE'
+        assert evaluate(client,third_session,fetch)=='HTTP_CACHE_FIXTURE'
+        before={**server.http_hits,**other.http_hits}
+        for _,session in pages:assert evaluate(client,session,fetch)=='HTTP_CACHE_FIXTURE'
+        assert evaluate(client,third_session,fetch)=='HTTP_CACHE_FIXTURE'
+        assert {**server.http_hits,**other.http_hits}==before,'Control second request hits actual HTTP cache on all origins'
+        targets=client.call('Target.getTargets',{})['targetInfos']
+        worker=next((t['targetId'] for t in targets if t['type']=='service_worker' and t['url']==f"chrome-extension://{extension['id']}/worker.js"),None)
+        assert worker,'Actual loaded cache qualification extension worker'
+        session=client.call('Target.attachToTarget',dict(targetId=worker,flatten=True))['sessionId']
+        result=evaluate(client,session,f'fixtureClearCache({json.dumps(urls[0])})')
+        assert result==dict(ok=True),f'Origin-filtered removeCache capability: {result}'
+        # Fresh tabs avoid mistaking a live renderer response cache for disk-cache isolation.
+        fresh=[page(client,url+('embed' if n==1 else '')) for n,url in enumerate(urls)]
+        for _,session in fresh:client.call('Network.setCacheDisabled',dict(cacheDisabled=False),session)
+        for _,session in fresh:assert evaluate(client,session,fetch)=='HTTP_CACHE_FIXTURE'
+        _,fresh_third=partition(third)
+        assert evaluate(client,fresh_third,fetch)=='HTTP_CACHE_FIXTURE'
+        after={**server.http_hits,**other.http_hits}
+        counts={key:after.get(key,0)-value for key,value in before.items()}
+        print('SITE_HTTP_CACHE_REAL_DELTAS',counts,flush=True)
+        assert counts=={urlsplit(url).netloc:(1 if n==0 else 0) for n,url in enumerate(urls)},f'Actual origin-cache eviction request deltas (target must refetch once; third-party partition must keep hitting): {counts}'
+        alive={t['targetId'] for t in client.call('Target.getTargets',{})['targetInfos']}
+        assert all(target in alive for target,_ in pages)
+        print('SITE_HTTP_CACHE_QUALIFICATION: PASS (actual ID-bound MV3 extension; exact-origin removeCache; fresh renderers; A refetched, B/C/sibling/other-port retain HTTP cache hits; all original pages retained; no public message entry)',flush=True)
 
 def qualify(opened,port):
     with contextlib.closing(WS(opened['ws_endpoint'])) as client:
@@ -338,7 +399,9 @@ def run(args):
     with HELPERS['fixture_home']('fury-site-data-') as directory, contextlib.ExitStack() as stack:
         home=Path(directory)
         server=stack.enter_context(HELPERS['serve'](http.server.ThreadingHTTPServer(('127.0.0.1',0),Origin)))
+        server.http_hits={}
         other=stack.enter_context(HELPERS['serve'](http.server.ThreadingHTTPServer(('127.0.0.1',0),Origin)))
+        other.http_hits={}
         port=server.server_address[1]
         front=stack.enter_context(HELPERS['serve'](HELPERS['proxy']('fixture','fixture-secret',{})))
         agent=HELPERS['Agent'](args.agent.resolve(),args.core.resolve(),home)
@@ -347,8 +410,10 @@ def run(args):
             agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='fixture',password='fixture-secret'))
             persona=next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
             profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='Site data fixture',notes='',tags=[],status='',persona_id=persona,fp_seed=7654321,proxy_id=None,allow_no_proxy=True,timezone='Etc/UTC',languages=['en-US','en'],start_urls=[],overrides={},last_opened_at=None))['id']
+            extension=cache_extension(agent,profile) if getattr(args,'http_cache_qualify',False) else None
             opened=agent.call('profile.launch',dict(id=profile,cdp=True,headless=True))
-            if args.qualify_only:qualify(opened,port)
+            if getattr(args,'http_cache_qualify',False):qualify_http_cache(opened,port,server,other,extension)
+            elif args.qualify_only:qualify(opened,port)
             else:managed(agent,profile,opened,port,other.server_address[1])
             if args.desktop:
                 with contextlib.closing(WS(opened['ws_endpoint'])) as client:
@@ -375,5 +440,5 @@ def run(args):
     print('SITE_DATA_CLEANUP: PASS (owned browsers/Agent/origins/profile scratch reclaimed; user data/settings retained)',flush=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--qualify-only',action='store_true');p.add_argument('--desktop',type=Path);p.add_argument('--compact-only',action='store_true')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--qualify-only',action='store_true');p.add_argument('--http-cache-qualify',action='store_true');p.add_argument('--desktop',type=Path);p.add_argument('--compact-only',action='store_true')
     run(p.parse_args())

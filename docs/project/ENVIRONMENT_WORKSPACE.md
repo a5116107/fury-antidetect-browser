@@ -898,3 +898,23 @@ CacheStorage直接用目标storage key的协议，100条分页读取缓存请求
 最终测试Windows Agent／侧车6613a9cc5c5bd048、Desktop fdb8f456400a6f7a、Server a5c6197bd708646d；Linux Agent／侧车310dc3f565c7edeb、Desktop5bbb366f4985141e。前端index-DjaofxbA.js／index-OfN13rql.css；源码及产物完整摘要在dist-win/site-storage-artifacts.json。当前源码只保留一份存储领域／协议实现和内置IDB读取脚本，旧Local专用符号无活跃引用。中间MBthbXdj与上轮ZaxVFJ-D两个JS实际删除5900472B，当前资源、缓存和回滚／最小证据保留，新测试临时根和进程已退出回收；无用户目录安装、系统代理或真实数据修改。
 
 本节关闭IndexedDB／CacheStorage的Chromium158 Windows／Linux产品子任务。原26总数仍12已验／7部分／7待办，EW11／EW14仍等待Firefox和HTTP缓存分支，原统计不因增加类型而改成整体已完成。接续前沿为EW12单站点HTTP缓存资格验证与内置助手集成，再推进EW13和统一API等原任务。
+
+## 37. EW12 HTTP 网络缓存实施合同
+
+真实Chromium158已通过MV3 browsingData.removeCache({origins:[精确origin]})最小探针，A重新请求而B／C／同可注册域其他主机／同主机另一端口保持命中；新renderer复测，原网页保留。该结果不替代第三方网络缓存分区、双平台、权限与内置助手生产集成。公开项目搜索未返回可直接覆盖本合同的实现，沿已批准最小内置助手路线，不引入外部服务或依赖。
+
+助手只含browsingData权限、无content script／host permissions／web-accessible资源／网页消息入口；源码编译入Agent，固定公钥身份，内容寻址存放于本地支持缓存，运行前核对准确文件内容，禁止以用户安装的同名扩展替代。Gecko不加载助手。由现有环境锁、当前ManageSiteData权限和签名计划控制；原Cookie删除不走browsingData，不开放浏览器完整调试权。
+
+网络缓存缺少非侵入式逐站点枚举接口，预览及结果不伪造条数／字节数／“已读回清空”；只显示范围与清理请求完成状态，实际隔离能力由测试站点请求计数验证。用户正常加载站点的结果不被后台主动导航／fetch代替。未安装助手的已运行环境明确提示正常重开，不自动关闭；超时或回执不完整为需核对，不重复请求、不全环境回退。仍须保留同主机另一端口、其他主机和实际第三方partition的命中观察；若上游接口比合同更宽，保留缺口而非静默扩大范围。
+
+### 37.1 实际第三方分区反例：候选扩展尚未满足完整隔离
+
+在同一验证器新增`--http-cache-qualify`，使用已有extensions.install／真实管理启动器装入仅任务夹具的MV3 worker，并按实际安装ID精确连接，不装到真实环境。测试HTTP响应明确可缓存，服务端逐来源计数；先验证重复请求保持命中，再清A并用新renderer复测。初始A／B／C以及扩展的同可注册域兄弟主机、同主机另一端口均通过：A增1，其他增0，所有原页保留。Windows／Linux158均实测，不把文档宣称当行为证明。
+
+补入A嵌在B中的真实OOPIF，以实际storage key确认第三方上下文并单独暖缓存后，完整合同失败：Windows和Linux的A资源请求增量都是2，B／C／兄弟主机／另一端口仍0。预期1代表只清A第一方；实际2说明同一资源在另一顶层站点的缓存也被删除。原生缓存回执成功不证明“第三方分区保留”。严格命令保留失败，未把断言改成2、未移除OOPIF，初始不完整PASS与加强后的FAIL分别保存在site-http-cache-qualification／extended／linux与site-http-cache-partition／linux-partition日志。
+
+对应官方158.0.8127.89源码：`services/network/public/mojom/network_context.mojom:1190`的ClearHttpCache仅时间和ClearDataFilter；`services/network/http_cache_data_remover.cc:43`用origins／domains构建URL matcher。已读取原始版本源码的相关片段保存在site-http-cache-source.log；后续补充请求遇RemoteDisconnected，未以无限重试或未读到的源码断言补齐证据。现有官方接口与实测均不证明有第一方分区过滤，CDP的全局clearBrowserCache也不是精确替代。
+
+该结果不进入产品默认清理，也不将HTTP缓存作为已完成选项。EW12由未开始改记资格验证部分完成，仍缺第三方分区隔离及可信助手生产集成；EW原26现在12已验／8部分／6待办，其他任务定义和总数不变。已向用户提出明确取舍：保留原严格分区隔离并补当前内核接口，或允许用户单独明确选择“同一来源的全部缓存分区”；未答前保留原合同，不扩大删除范围。对应维护者负责后续内核过滤／精确消息和包身份实现，用户只需决定是否修订这条范围。
+
+本阶段仅新增可重复资格验证、私有X11入口和上述证据，无新产品API、自动扩展或用户安装改动。所有失败／成功测试均走原finally回收，Windows／Linux新临时根为0，历史拒删数据和复用236GB内核构建镜像保留；未挂载或复制新源码／构建环境。

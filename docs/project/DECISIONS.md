@@ -2502,3 +2502,13 @@ Local专用storage接口与重复清理分支已原位替换为三种Storage／K
 最终Windows Agent／侧车6613a9cc5c5bd048、Desktopfdb8f456400a6f7a、Servera5c6197bd708646d；Linux Agent／侧车310dc3f565c7edeb、Desktop5bbb366f4985141e；前端DjaofxbA／OfN13rql。完整摘要与日志在dist-win/site-storage-artifacts.json及site-storage-*。旧Local专用符号归零，MBthbXdj与ZaxVFJ-D两JS原生删除5900472B；当前资源、复用缓存、必要回滚和失败证据保留。新测试根／进程已回收，历史宿主拒删对象不重试。
 
 本节关闭Chromium双平台IndexedDB／CacheStorage产品子任务，不关闭Firefox、HTTP缓存或整体安装。EW原26仍12已验／7部分／7待办，PM原14仍11已验／3部分，AG原17仍17待办。源码沿main同步用户Fork custom/main，不发布PR／发行或更新真实安装。接续EW12精确HTTP缓存资格与集成。
+
+## 2026-12-06 — EW12 HTTP-cache qualification exposes partition widening
+
+沿原验证器新增--http-cache-qualify和私有X11同入口，只在自有夹具通过现有扩展安装／启动器加载MV3 worker，按实际ID连接，无网页消息入口。初始真实Windows／Linux158的A／B／C、兄弟子域、同主机不同端口测试通过，新renderer确认A增1、其他增0，不拿memory cache冒称磁盘命中。
+
+加入实际OOPIF第三方上下文并确认非第一方storage key后，两平台都出现A增2而非合同要求增1，其他来源仍0。说明removeCache({origins:[A]})对URL精确，不对顶层站点分区精确；同一来源嵌在其他站点的缓存也被删。严格断言保留失败，未改预期成2、不删分区步骤，也未将候选扩展接入产品。先前较小矩阵PASS仅证明来源范围，不撤销加强后的隔离FAIL。
+
+官方准确版本源码network_context.mojom:1190的ClearHttpCache仅时间＋ClearDataFilter，http_cache_data_remover.cc:43以origins／domains构建URL matcher，片段保存在site-http-cache-source.log；后续补充读取遇RemoteDisconnected即保留缺失，不声称完整源码均已读。真实浏览器证据及部分静态来源一致表明当前标准入口不满足原分区合同。
+
+EW12改为资格部分完成，原EW26仍保留总数，现12已验／8部分／6待办；四类已交付站点存储能力不回退。用户待选保持严格隔离补现有内核接口，或显式选择同来源全部缓存分区；未答前原合同保留，维护者负责内核过滤／助手可信身份／真实回归。没有静默扩大删除、全环境回退、自动安装或假计数。验证器默认四类存储回归再跑通过，Ruff／语法／diff检查通过；失败资格也走原finally，双平台新根0，未复制或挂载236GB复用内核镜像。
