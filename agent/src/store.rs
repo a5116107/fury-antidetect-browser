@@ -283,11 +283,17 @@ pub struct ProxyLease {
 pub struct LocalApiSettings {
     pub enabled: bool,
     pub port: u16,
+    #[serde(default)]
+    pub compatibility_enabled: bool,
+    #[serde(default = "compatibility_port")]
+    pub compatibility_port: u16,
 }
+
+fn compatibility_port() -> u16 { 50325 }
 
 impl Default for LocalApiSettings {
     fn default() -> Self {
-        Self { enabled: false, port: 35000 }
+        Self { enabled: false, port: 35000, compatibility_enabled: false, compatibility_port: compatibility_port() }
     }
 }
 
@@ -321,6 +327,8 @@ pub struct ApiPageSpec {
     pub kind: Option<String>,
     pub country: Option<String>,
     pub cursor: Option<(String, String)>,
+    pub group: Option<Option<String>>,
+    pub offset: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -339,6 +347,7 @@ pub struct ApiProxyRow {
 
 #[derive(Debug, Clone)]
 pub struct ApiProfileRow {
+    pub created_at: String,
     pub profile: Profile,
     pub proxy_has_credentials: bool,
     pub proxy_has_rotation: bool,
@@ -878,12 +887,14 @@ impl Store {
             "id" => "f.id",
             "name" => "f.name",
             "status" => "f.status",
+            "created_time" => "f.created_at",
+            "last_open_time" => "COALESCE(f.last_opened_at,'')",
             _ => anyhow::bail!("api.queryInvalid"),
         };
         let direction = if spec.descending { "DESC" } else { "ASC" };
         let comparison = if spec.descending { "<" } else { ">" };
         let mut query = sqlx::QueryBuilder::new(
-            r#"SELECT f.id, f.project_id, f.name, f.notes, f.tags, f.blocklists, f.status, f.persona_id, f.fp_seed,
+            r#"SELECT f.created_at, f.id, f.project_id, f.name, f.notes, f.tags, f.blocklists, f.status, f.persona_id, f.fp_seed,
                     f.timezone, f.languages, f.overrides, f.start_urls, f.allow_no_proxy, f.last_opened_at,
                     pp.pool_id AS proxy_pool_id, pool.name AS proxy_pool_name, p.name AS project_name,
                     x.id AS px_id, x.name AS px_name, x.kind AS px_kind, x.host AS px_host,
@@ -900,6 +911,12 @@ impl Store {
         );
         if let Some(project_id) = spec.project_id.as_deref() {
             query.push(" AND f.project_id=").push_bind(project_id);
+        }
+        if let Some(group) = &spec.group {
+            match group {
+                Some(id) => { query.push(" AND EXISTS(SELECT 1 FROM profile_group_members gm WHERE gm.profile_id=f.id AND gm.group_id=").push_bind(id).push(")"); }
+                None => { query.push(" AND NOT EXISTS(SELECT 1 FROM profile_group_members gm WHERE gm.profile_id=f.id AND gm.group_id IS NOT NULL)"); }
+            }
         }
         if let Some(status) = spec.status.as_deref() {
             query.push(" AND lower(f.status)=lower(").push_bind(status).push(")");
@@ -942,6 +959,10 @@ impl Store {
             .push(direction)
             .push(" LIMIT ")
             .push_bind((spec.limit + 1) as i64);
+        if let Some(offset) = spec.offset {
+            anyhow::ensure!(offset <= 100_000, "api.queryInvalid");
+            query.push(" OFFSET ").push_bind(offset as i64);
+        }
         let rows = query.build().fetch_all(&self.pool).await?;
         let mut rows: Vec<ApiProfileRow> = rows
             .into_iter()
@@ -949,6 +970,7 @@ impl Store {
                 let proxy_has_credentials = row.get("px_has_credentials");
                 let proxy_has_rotation = row.get("px_has_rotation");
                 ApiProfileRow {
+                    created_at: row.get("created_at"),
                     profile: row_to_profile(row),
                     proxy_has_credentials,
                     proxy_has_rotation,
@@ -2721,7 +2743,7 @@ mod tests {
         assert!(!store.revoke_api_token(&token.id).await.unwrap());
         assert_eq!(store.api_token_scopes(hash, now).await.unwrap(), None);
         assert!(store.local_api_settings().await.unwrap().is_none());
-        let settings = LocalApiSettings { enabled: true, port: 35000 };
+        let settings = LocalApiSettings { enabled: true, port: 35000, ..Default::default() };
         store.save_local_api_settings(&settings).await.unwrap();
         assert_eq!(store.local_api_settings().await.unwrap(), Some(settings));
         store.close().await;

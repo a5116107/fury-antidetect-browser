@@ -1375,6 +1375,7 @@ input::placeholder {
 .localApiHeading p, .localApiGroup > p { margin: 0 0 var(--s-3); color: var(--text-dim); font-size: 12px; }
 .localApiGroup { max-width: none; border-top: 1px solid var(--line); padding-top: var(--s-4); }
 .localApiListener { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(120px, 180px); align-items: end; gap: var(--s-3); }
+.localApiCompatibility { margin-top: var(--s-4); border-top: 1px solid var(--line); padding-top: var(--s-3); }
 .localApiListener .row { margin: 0; }
 .localApiSettings input[type="checkbox"] { width: 15px; height: 15px; flex: none; accent-color: var(--accent); }
 .localApiPort { display: grid; gap: var(--s-1); color: var(--text-dim); font-size: 12px; }

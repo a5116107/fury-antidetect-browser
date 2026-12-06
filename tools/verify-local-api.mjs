@@ -2,6 +2,7 @@
 // Actual packaged Tauri controls + loopback API, in the Python-owned fixture.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 
 const { chromium } = await import(pathToFileURL(process.env.FURY_PLAYWRIGHT ||
   join(homedir(), 'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
-const [endpoint, port] = process.argv.slice(2);
+const [endpoint, port, compatibilityPort] = process.argv.slice(2);
 const browser = await chromium.connectOverCDP(endpoint);
 const page = browser.contexts()[0].pages()[0];
 const currentEntry=readFileSync(resolve('desktop/dist/index.html'),'utf8').match(/src="\/assets\/([^"]+)"/)[1];
@@ -32,7 +33,7 @@ const openApi = async () => {
   await button('设置').click();
   await page.getByRole('combobox', { name: /^(语言|Language)$/ }).selectOption('zh');
   await tab('本地 API').click();
-  await page.locator('.localApiSettings input[type=number]').waitFor();
+  await page.getByRole('spinbutton', { name: '端口', exact: true }).waitFor();
 };
 let token;
 try {
@@ -78,6 +79,7 @@ try {
   await page.getByRole('checkbox', { name: '读取本机环境体检结论', exact: true }).check();
   assert.equal(await page.getByRole('checkbox', { name: '取消本机任务', exact: true }).isChecked(), false,
     'Mobile write access is opt-in');
+  assert.equal(await page.getByRole('checkbox',{name:'连接浏览器自动化（完整浏览器控制）',exact:true}).isChecked(),false);
   await page.getByRole('textbox', { name: '令牌名称', exact: true }).fill('Native local API verifier');
   await button('创建令牌').click();
   await page.locator('.localApiSecret code').waitFor();
@@ -94,6 +96,39 @@ try {
   const clipboard = execFileSync('pwsh', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'], { encoding: 'utf8', windowsHide: true }).trim();
   assert.ok(clipboard === token, 'Actual Windows clipboard contains the one-time token');
   await button('隐藏令牌').click();
+  if (compatibilityPort) {
+    const compatField=page.getByRole('spinbutton',{name:'兼容接口端口',exact:true});
+    await compatField.fill(port);
+    await page.getByRole('checkbox',{name:'启用 AdsPower 兼容接口',exact:true}).check();
+    assert.equal(await button('保存设置').isEnabled(),false,'Two enabled listeners reject the same port');
+    const blocker=createServer();
+    await new Promise(resolve=>blocker.listen(0,'127.0.0.1',resolve));
+    try {
+      await compatField.fill(String(blocker.address().port));
+      await button('保存设置').click();
+      await until(async()=>await page.getByRole('alert').filter({hasText:'监听未能启动'}).count()>0,'An actually occupied port shows a useful listener error');
+    } finally { await new Promise(resolve=>blocker.close(resolve)); }
+    await compatField.fill(compatibilityPort);
+    await button('保存设置').click();
+    await until(async()=>await button('保存设置').isEnabled(),'Compatibility settings saved');
+    await page.getByRole('combobox',{name:'检测接口',exact:true}).selectOption('compatibility');
+    const testToken=page.getByLabel('本次检测令牌',{exact:true});
+    await testToken.fill(token);
+    await button('检测连接').focus();await page.keyboard.press('Enter');
+    await until(async()=>/连接正常/.test(await page.locator('.localApiSettings').innerText()),'Actual Agent loopback test succeeds');
+    assert.equal(await testToken.inputValue(),'','Test token is cleared after use');
+    await testToken.fill('0'.repeat(64));await button('检测连接').click();
+    await until(async()=>await page.getByRole('alert').filter({hasText:'令牌错误'}).count()===1,'Bad token receives a visible error rather than a green success');
+    assert.equal(await testToken.inputValue(),'');
+    const response=await fetch(`http://127.0.0.1:${compatibilityPort}/api/v1/group/list`,{headers:{Authorization:`Bearer ${token}`}});
+    assert.equal(response.status,200);assert.equal((await response.json()).code,0);
+    await tab('常规').click();await tab('本地 API').click();
+    assert.equal(await compatField.inputValue(),compatibilityPort,'Compatibility settings persist across actual controls reopening');
+    assert.equal(await page.getByRole('checkbox',{name:'启用 AdsPower 兼容接口',exact:true}).isChecked(),true);
+    await page.getByRole('heading',{name:'连接检测',exact:true}).scrollIntoViewIfNeeded();
+    await page.screenshot({path:resolve('dist-win/compatibility-api-native-connection.png')});
+    console.log('COMPATIBILITY_API_NATIVE: PASS (actual final packaged UI; independent listener; same-port guard; save/reopen; keyboard connection test; token clearing; auth failure; actual group HTTP read)');
+  }
   await portField.fill(String(Number(port) + 1));
   await button('刷新状态').click();
   await until(async () => await button('刷新状态').isEnabled(), 'Refresh finishes without resetting the draft');
@@ -141,6 +176,7 @@ try {
   assert.equal(await portField.inputValue(), String(Number(port) + 1), 'Revoking a token preserves the listener draft');
   await portField.fill(port);
   await page.getByRole('checkbox', { name: '启用本地 API', exact: true }).uncheck();
+  if (compatibilityPort) await page.getByRole('checkbox',{name:'启用 AdsPower 兼容接口',exact:true}).uncheck();
   await button('保存设置').click();
   await until(async () => /已关闭/.test(await page.locator('.localApiHeading').innerText()), 'Listener disabled');
   await assert.rejects(get('/status'));
@@ -150,7 +186,7 @@ try {
     await button('设置').click();
     await button(theme).click();
     await tab('本地 API').click();
-    await page.locator('.localApiSettings input[type=number]').waitFor();
+    await page.getByRole('spinbutton', { name: '端口', exact: true }).waitFor();
     for (const size of [{ width: 1280, height: 800 }, { width: 900, height: 560 }]) {
       const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
       const session = await browser.contexts()[0].newCDPSession(page);
@@ -169,7 +205,7 @@ try {
       const permissions=page.getByRole('group',{name:'网站与登录数据',exact:true});
       await permissions.scrollIntoViewIfNeeded();
       assert.equal(await permissions.getByRole('checkbox').count(),5);
-      assert.equal(await page.getByRole('group',{name:'环境与分组',exact:true}).getByRole('checkbox').count(),9);
+      assert.equal(await page.getByRole('group',{name:'环境与分组',exact:true}).getByRole('checkbox').count(),10);
       await page.getByRole('checkbox',{name:'读取 Cookie 信息（不含内容）',exact:true}).focus();
       await page.keyboard.press('Space');
       assert.equal(await page.getByRole('checkbox',{name:'读取 Cookie 信息（不含内容）',exact:true}).isChecked(),true);

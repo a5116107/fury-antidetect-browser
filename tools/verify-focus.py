@@ -434,7 +434,7 @@ def native_linux_client(args, agent, home, stack):
                 desktop.wait(timeout=4)
         log.flush()
         (
-            HERE.parent / "dist-win/environment-switch-linux-native-desktop.log"
+            HERE.parent / ("dist-win/"+getattr(args,"native_log_name","environment-switch-linux-native-desktop.log"))
         ).write_bytes((home / "desktop.log").read_bytes())
 
     stack.callback(close)
@@ -647,7 +647,10 @@ def linux(args):
                     assert wm.poll() is None, (root / "wm.log").read_text(
                         errors="replace"
                     )
-                    if args.site_data or args.http_cache_qualify:
+                    if getattr(args,"compatibility_api",False):
+                        api_test=runpy.run_path(str(HERE / "verify-local-api.py"))
+                        api_test["backend_only"](args)
+                    elif args.site_data or args.http_cache_qualify:
                         args.qualify_only = False
                         args.compact_only = False
                         runpy.run_path(str(HERE / "verify-site-data.py"))["run"](args)
@@ -701,6 +704,9 @@ def linux(args):
             "--session-root",
             str(root),
         ]
+        if getattr(args,"compatibility_api",False):
+            command.append("--compatibility-api")
+            if args.native_only:command.append("--native-only")
         if args.http_cache_qualify:
             command.append("--http-cache-qualify")
         elif args.site_data:
@@ -830,6 +836,7 @@ if __name__ == "__main__":
     p.add_argument("--window-manager", type=Path)
     p.add_argument("--session-root", type=Path)
     modes = p.add_mutually_exclusive_group()
+    modes.add_argument("--compatibility-api", action="store_true")
     modes.add_argument("--identity", action="store_true")
     modes.add_argument("--activity", action="store_true")
     modes.add_argument("--cookie-import", action="store_true")

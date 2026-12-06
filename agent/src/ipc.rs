@@ -160,6 +160,7 @@ fn refusal(id: &str, e: &anyhow::Error) -> serde_json::Value {
 struct Running {
     run_id: String,
     headless: bool,
+    gecko: bool,
     /// Shared OS lease prevents replacing this version while a browser uses it.
     _core_lease: Option<std::fs::File>,
     child: std::process::Child,
@@ -185,8 +186,6 @@ struct Running {
     /// Renews the lock while the browser runs. Aborted on stop — a lock kept
     /// alive after the browser closed is a profile nobody else can open.
     heartbeat: Option<tokio::task::JoinHandle<()>>,
-    #[allow(dead_code)] // reported by `status`; kept for the automation API
-    relay_port: u16,
     /// Present when this launch was allowed CDP. Kept so a cookie read on an
     /// already-open profile reuses the browser that is there rather than
     /// starting a second one on the same directory — two Chromiums on one
@@ -316,6 +315,7 @@ pub struct Agent {
     exit_when_idle: std::sync::atomic::AtomicBool,
     api_settings: tokio::sync::watch::Sender<crate::store::LocalApiSettings>,
     api_status: tokio::sync::watch::Sender<crate::http::ApiListenerStatus>,
+    compatibility_status: std::sync::Mutex<crate::http::ApiListenerStatus>,
 }
 
 /// An operation's exclusive profile lease, released on every return/drop.
@@ -466,6 +466,10 @@ impl Agent {
             api_settings.enabled = false;
             api_settings.port = 35000;
         }
+        if api_settings.compatibility_port < 1024 || api_settings.enabled && api_settings.port==api_settings.compatibility_port {
+            api_settings.compatibility_enabled=false;
+            api_settings.compatibility_port=50325;
+        }
         if persisted_api_settings.is_none() && api_settings.enabled {
             crate::http::token()?;
         }
@@ -531,6 +535,7 @@ impl Agent {
             exit_when_idle: std::sync::atomic::AtomicBool::new(false),
             api_settings,
             api_status,
+            compatibility_status: std::sync::Mutex::new(Default::default()),
             me: std::sync::OnceLock::new(),
         });
         let _ = agent.me.set(Arc::downgrade(&agent));
@@ -619,6 +624,69 @@ impl Agent {
 
     pub(crate) fn set_local_api_status(&self, status: crate::http::ApiListenerStatus) {
         self.api_status.send_replace(status);
+    }
+
+    pub fn compatibility_api_status(&self) -> crate::http::ApiListenerStatus {
+        self.compatibility_status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+    pub(crate) fn set_compatibility_api_status(&self, status: crate::http::ApiListenerStatus) {
+        *self
+            .compatibility_status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = status;
+    }
+    pub(crate) async fn api_compatibility_lifecycle(
+        &self,
+        id: &str,
+        start: Option<bool>,
+    ) -> anyhow::Result<serde_json::Value> {
+        let operation = self.profile_operation(id).await?;
+        self.api_require_local_profile(id).await?;
+        if let Some(cdp) = start {
+            if self.api_running_profile(id).await?.is_none() {
+                self.launch_with_operation(
+                    id, None, None, None, None, cdp, false, false, &operation,
+                )
+                .await?;
+            }
+            self.api_running_profile(id)
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("api.profileNotRunning"))
+        } else {
+            self.stop_with_operation(id, &operation).await
+        }
+    }
+
+    pub(crate) async fn api_running_profile(
+        &self,
+        id: &str,
+    ) -> anyhow::Result<Option<serde_json::Value>> {
+        self.api_require_local_profile(id).await?;
+        let mut running = self.running.lock().await;
+        let Some(entry) = running.get_mut(id) else {
+            return Ok(None);
+        };
+        if entry.child.try_wait()?.is_some() {
+            return Ok(None);
+        }
+        let mut data = serde_json::json!({"status":"Active","lifecycle":"running","running":true,
+            "pid":entry.child.id(),"run_id":entry.run_id,"engine":if entry.gecko{"firefox"}else{"chromium"},
+            "automation_protocol":if entry.gecko{"webdriver-bidi"}else{"cdp"},"ws":{},"webdriver":""});
+        if let Some(ws) = &entry.ws_endpoint {
+            if entry.gecko {
+                data["bidi_endpoint"] = serde_json::json!(ws)
+            } else {
+                data["ws"] = serde_json::json!({"puppeteer":ws,"selenium":""});
+            }
+            if let Ok(url) = reqwest::Url::parse(ws) {
+                data["debug_port"] =
+                    serde_json::json!(url.port().map(|p| p.to_string()).unwrap_or_default());
+            }
+        }
+        Ok(Some(data))
     }
 
     pub async fn authenticate_api_token(
@@ -1115,6 +1183,7 @@ impl Agent {
                 let profile = row.profile;
                 let mut value = serde_json::to_value(&profile).unwrap_or_default();
                 value["running"] = serde_json::json!(running.contains(&profile.id));
+                value["created_at"] = serde_json::json!(row.created_at);
                 if profile.proxy.is_some() {
                     value["proxy"]["has_rotation"] = serde_json::json!(row.proxy_has_rotation);
                     value["proxy"]["has_credentials"] = serde_json::json!(row.proxy_has_credentials);
@@ -1288,15 +1357,28 @@ impl Agent {
             "localApi.settings.get" => {
                 let mut result = serde_json::to_value(self.local_api_settings())?;
                 result["listener"] = serde_json::to_value(self.local_api_status())?;
+                result["compatibility_listener"] = serde_json::to_value(self.compatibility_api_status())?;
                 result["legacy_token_active"] = json!(crate::http::legacy_token()?.is_some());
                 Ok(result)
             }
             "localApi.settings.save" => {
-                let settings: crate::store::LocalApiSettings = serde_json::from_value(params)?;
-                anyhow::ensure!((1024..=u16::MAX).contains(&settings.port), "api.portInvalid");
+                let mut fields = serde_json::to_value(self.local_api_settings())?;
+                let patch=params.as_object().ok_or_else(||anyhow::anyhow!("api.objectBodyRequired"))?;
+                anyhow::ensure!(patch.keys().all(|key|["enabled","port","compatibility_enabled","compatibility_port"].contains(&key.as_str())),"api.queryInvalid");
+                for (key,value) in patch { fields[key]=value.clone(); }
+                let settings: crate::store::LocalApiSettings = serde_json::from_value(fields)?;
+                anyhow::ensure!((1024..=u16::MAX).contains(&settings.port) && (1024..=u16::MAX).contains(&settings.compatibility_port), "api.portInvalid");
+                anyhow::ensure!(!settings.enabled || !settings.compatibility_enabled || settings.port!=settings.compatibility_port,"api.portsMustDiffer");
                 self.store.save_local_api_settings(&settings).await?;
                 self.api_settings.send_replace(settings.clone());
                 Ok(serde_json::to_value(settings)?)
+            }
+            "localApi.connection.test" => {
+                #[derive(serde::Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Input { token: String, compatibility: bool }
+                let input:Input=serde_json::from_value(params)?;
+                crate::http::test_connection(self,&input.token,input.compatibility).await
             }
             "localApi.tokens.list" => Ok(serde_json::to_value(self.store.api_tokens().await?)?),
             "localApi.tokens.create" => {
@@ -4369,11 +4451,10 @@ impl Agent {
         self.running.lock().await.insert(
             profile.id.clone(),
             Running {
-                run_id: run_id.clone(), headless,
+                run_id: run_id.clone(), headless, gecko: is_gecko,
                 child,
                 _core_lease: Some(selection.lease),
                 proxy_lease_id: proxy_lease_id.clone(),
-                relay_port,
                 ws_endpoint: cdp_endpoint.as_ref().map(|(_, ws)| ws.clone()),
                 health,
                 task_run: None,
@@ -5000,9 +5081,9 @@ mod tests {
         let mut child = command.spawn().unwrap();
         child.wait().unwrap();
         agent.running.lock().await.insert(profile_id.into(), super::Running {
-            run_id: "test-run".into(), headless: false,
+            run_id: "test-run".into(), headless: false, gecko: false,
             child, proxy_lease_id: Some(lease.id.clone()), server: None, profile_key: None,
-            key_generation: None, lock_token: None, heartbeat: None, relay_port: 0,
+            key_generation: None, lock_token: None, heartbeat: None,
             _core_lease: None, ws_endpoint: None, health: None, task_run: None, background: false, relay: tokio::spawn(async {}),
         });
         let stopped = agent.stop(profile_id).await.unwrap();
@@ -5276,7 +5357,7 @@ mod exit_check_tests {
         agent.running.lock().await.insert(
             "p1".into(),
             super::Running {
-                run_id: "test-run".into(), headless: false,
+                run_id: "test-run".into(), headless: false, gecko: false,
                 child,
                 _core_lease: None,
                 proxy_lease_id: None,
@@ -5285,7 +5366,6 @@ mod exit_check_tests {
                 key_generation: None,
                 lock_token: None,
                 heartbeat: None,
-                relay_port: 0,
                 ws_endpoint: None,
                 health: None,
                 task_run: None,

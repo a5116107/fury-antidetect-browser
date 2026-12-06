@@ -3250,12 +3250,21 @@ pub async fn local_api_settings() -> R<serde_json::Value> {
 }
 
 #[tauri::command]
-pub async fn save_local_api_settings(enabled: bool, port: u16) -> R<serde_json::Value> {
+pub async fn save_local_api_settings(enabled: bool, port: u16, compatibility_enabled: Option<bool>, compatibility_port: Option<u16>) -> R<serde_json::Value> {
     crate::agent::ensure_running().await?;
+    let mut settings=serde_json::json!({"enabled":enabled,"port":port});
+    if let Some(value)=compatibility_enabled { settings["compatibility_enabled"]=serde_json::json!(value); }
+    if let Some(value)=compatibility_port { settings["compatibility_port"]=serde_json::json!(value); }
     Ok(crate::agent::call(
         "localApi.settings.save",
-        serde_json::json!({ "enabled": enabled, "port": port }),
+        settings,
     ).await?)
+}
+
+#[tauri::command]
+pub async fn test_local_api_connection(token: String, compatibility: bool) -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("localApi.connection.test",serde_json::json!({"token":token,"compatibility":compatibility})).await?)
 }
 
 #[tauri::command]

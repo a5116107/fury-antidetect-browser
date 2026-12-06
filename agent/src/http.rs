@@ -41,6 +41,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 mod workspace;
+mod compatibility;
 pub(crate) use workspace::ApiAccess;
 
 const MAX_API_CONNECTIONS: usize = 32;
@@ -63,7 +64,7 @@ pub fn settings_from_environment() -> crate::store::LocalApiSettings {
         .ok()
         .and_then(|value| value.trim().parse::<u16>().ok())
         .filter(|port| *port > 0)
-        .map(|port| crate::store::LocalApiSettings { enabled: true, port })
+        .map(|port| crate::store::LocalApiSettings { enabled: true, port, ..Default::default() })
         .unwrap_or_default()
 }
 
@@ -78,10 +79,10 @@ const LEGACY_API_SCOPES: &[&str] = &[
 const DEVICE_API_SCOPES: &[&str] = &["devices:read", "devices:start", "devices:stop"];
 
 pub fn validate_api_scopes(scopes: &[String]) -> anyhow::Result<()> {
-    anyhow::ensure!(!scopes.is_empty() && scopes.len() <= LEGACY_API_SCOPES.len() + DEVICE_API_SCOPES.len() + workspace::SCOPES.len(), "api.scopesInvalid");
+    anyhow::ensure!(!scopes.is_empty() && scopes.len() <= LEGACY_API_SCOPES.len() + DEVICE_API_SCOPES.len() + workspace::SCOPES.len() + compatibility::SCOPES.len(), "api.scopesInvalid");
     let mut seen = std::collections::HashSet::new();
     for scope in scopes {
-        anyhow::ensure!((LEGACY_API_SCOPES.contains(&scope.as_str()) || DEVICE_API_SCOPES.contains(&scope.as_str()) || workspace::SCOPES.contains(&scope.as_str()))
+        anyhow::ensure!((LEGACY_API_SCOPES.contains(&scope.as_str()) || DEVICE_API_SCOPES.contains(&scope.as_str()) || workspace::SCOPES.contains(&scope.as_str()) || compatibility::SCOPES.contains(&scope.as_str()))
             && seen.insert(scope), "api.scopeInvalid");
     }
     Ok(())
@@ -186,38 +187,61 @@ pub fn token() -> anyhow::Result<String> {
 
 pub async fn serve(
     agent: Arc<crate::ipc::Agent>,
-    mut settings: tokio::sync::watch::Receiver<crate::store::LocalApiSettings>,
+    settings: tokio::sync::watch::Receiver<crate::store::LocalApiSettings>,
 ) -> anyhow::Result<()> {
     let connections = Arc::new(Semaphore::new(MAX_API_CONNECTIONS));
+    tokio::try_join!(serve_listener(agent.clone(),settings.clone(),connections.clone(),false),serve_listener(agent,settings,connections,true))?;
+    Ok(())
+}
+
+async fn serve_listener(
+    agent: Arc<crate::ipc::Agent>,
+    mut settings: tokio::sync::watch::Receiver<crate::store::LocalApiSettings>,
+    connections: Arc<Semaphore>,
+    compatibility: bool,
+) -> anyhow::Result<()> {
     loop {
         let config = settings.borrow().clone();
-        if !config.enabled {
-            agent.set_local_api_status(ApiListenerStatus::default());
+        let (enabled, port) = if compatibility {
+            (config.compatibility_enabled, config.compatibility_port)
+        } else {
+            (config.enabled, config.port)
+        };
+        if !enabled {
+            set_listener_status(&agent, compatibility, ApiListenerStatus::default());
             if settings.changed().await.is_err() {
                 return Ok(());
             }
             continue;
         }
 
-        let listener = match TcpListener::bind(("127.0.0.1", config.port)).await {
+        let listener = match TcpListener::bind(("127.0.0.1", port)).await {
             Ok(listener) => listener,
             Err(error) => {
-                tracing::warn!(port = config.port, error = %error, "local API could not bind its loopback port");
-                agent.set_local_api_status(ApiListenerStatus {
-                    state: "error".into(),
-                    error: Some("bind_failed".into()),
-                });
+                tracing::warn!(port, compatibility, error = %error, "local API could not bind its loopback port");
+                set_listener_status(
+                    &agent,
+                    compatibility,
+                    ApiListenerStatus {
+                        state: "error".into(),
+                        error: Some("bind_failed".into()),
+                    },
+                );
                 if settings.changed().await.is_err() {
                     return Ok(());
                 }
                 continue;
             }
         };
-        tracing::info!(port = config.port, "local automation API listening");
-        agent.set_local_api_status(ApiListenerStatus {
-            state: "listening".into(),
-            error: None,
-        });
+        tracing::info!(port, compatibility, "local automation API listening");
+        set_listener_status(
+            &agent,
+            compatibility,
+            ApiListenerStatus {
+                state: "listening".into(),
+                error: None,
+            },
+        );
 
         loop {
             tokio::select! {
@@ -232,7 +256,7 @@ pub async fn serve(
                         Ok(accepted) => accepted,
                         Err(error) => {
                             tracing::warn!(error = %error, "local API accept failed");
-                            agent.set_local_api_status(ApiListenerStatus {
+                            set_listener_status(&agent,compatibility,ApiListenerStatus {
                                 state: "error".into(),
                                 error: Some("listener_failed".into()),
                             });
@@ -245,7 +269,7 @@ pub async fn serve(
                     let agent = Arc::clone(&agent);
                     tokio::spawn(async move {
                         let _permit = permit;
-                        if let Err(error) = handle(stream, agent).await {
+                        if let Err(error) = handle_for_listener(stream, agent, compatibility).await {
                             tracing::debug!(error = %error, "api connection ended");
                         }
                     });
@@ -255,6 +279,64 @@ pub async fn serve(
     }
 }
 
+fn set_listener_status(agent: &crate::ipc::Agent, compatibility: bool, status: ApiListenerStatus) {
+    if compatibility {
+        agent.set_compatibility_api_status(status)
+    } else {
+        agent.set_local_api_status(status)
+    }
+}
+
+pub async fn test_connection(
+    agent: &crate::ipc::Agent,
+    token: &str,
+    compatibility: bool,
+) -> anyhow::Result<serde_json::Value> {
+    anyhow::ensure!(
+        token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()),
+        "api.tokenInvalid"
+    );
+    let settings = agent.local_api_settings();
+    let (enabled, port, status, path) = if compatibility {
+        (
+            settings.compatibility_enabled,
+            settings.compatibility_port,
+            agent.compatibility_api_status(),
+            "/status",
+        )
+    } else {
+        (
+            settings.enabled,
+            settings.port,
+            agent.local_api_status(),
+            "/v1/status",
+        )
+    };
+    anyhow::ensure!(
+        enabled && status.state == "listening",
+        "api.listenerNotReady"
+    );
+    let start = std::time::Instant::now();
+    let response = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(3))
+        .build()?
+        .get(format!("http://127.0.0.1:{port}{path}"))
+        .bearer_auth(token)
+        .send()
+        .await?;
+    let http_status = response.status().as_u16();
+    anyhow::ensure!(
+        response.content_length().is_some_and(|n| n <= 65536),
+        "api.connectionInvalid"
+    );
+    let data: serde_json::Value = response.json().await?;
+    Ok(
+        serde_json::json!({"connected":http_status==200 && if compatibility {data["code"]==0}else{data["ok"]==true},
+        "status":http_status,"elapsed_ms":start.elapsed().as_millis()}),
+    )
+}
 async fn acquire_connection(
     stream: &mut TcpStream,
     connections: &Arc<Semaphore>,
@@ -285,6 +367,7 @@ struct Request {
 #[derive(Debug, Clone)]
 enum ApiAction {
     Workspace(workspace::Resource),
+    Compatibility(compatibility::Resource),
     Identity,
     DevicesList,
     DeviceStart(String),
@@ -572,6 +655,7 @@ fn store_page_spec(query: &ApiListQuery, collection: &str) -> crate::store::ApiP
         kind: if collection == "proxies" { query.filters.get("kind").cloned() } else { None },
         country: if collection == "proxies" { query.filters.get("country").cloned() } else { None },
         cursor: query.cursor.as_ref().map(|cursor| (cursor.value.clone(), cursor.id.clone())),
+        group: None, offset: None,
     }
 }
 
@@ -676,7 +760,7 @@ async fn execute_endpoint(
     if_match: Option<&str>,
 ) -> anyhow::Result<ApiResult> {
     match action {
-        ApiAction::Workspace(_) => anyhow::bail!("api.workspaceActionInvalid"),
+        ApiAction::Workspace(_) | ApiAction::Compatibility(_) => anyhow::bail!("api.workspaceActionInvalid"),
         ApiAction::Identity => Ok(api_success(agent.api_identity().await?)),
         ApiAction::DevicesList => {
             let query = list_query.as_ref().ok_or_else(|| anyhow::anyhow!("api.queryInvalid"))?;
@@ -886,14 +970,14 @@ fn status_for_code(code: &str) -> u16 {
         | "ce.changed" | "ce.expired" | "ci.changed" | "ci.expired" | "ck.cancelled" | "activity.cancelled" => 409,
         "focus.unavailable" => 503,
         "core.protocolUnsupported" | "core.teamUnsupported" | "sc.unsupported" | "sc.geckoCookies" | "sc.geckoCache" => 422,
-        "api.workspaceInputInvalid" | "api.workspaceActionInvalid" | "api.cookieRevealSeparate" | "api.requestIdInvalid" => 400,
+        "api.compatibilityInvalid" | "api.portsMustDiffer" | "api.tokenInvalid" | "api.listenerNotReady" | "api.workspaceInputInvalid" | "api.workspaceActionInvalid" | "api.cookieRevealSeparate" | "api.requestIdInvalid" => 400,
         "api.resourceNotFound" => 404,
         "ck.accessChanged" => 403,
         "ck.accessUnavailable" => 503,
         "ck.cleanupFailed" | "ck.outcomeUnknown" | "ck.alreadyHandled" => 409,
         "api.preconditionFailed" => 412,
         "api.deviceBusy" | "api.deviceRecoveryRequired" | "device.busy" | "device.changed" | "device.recoveryRequired" | "device.notRunning" => 409,
-        "api.versionConflict" | "ux.deleteProtected" | "ux.closeProfileBeforeBinding" | "ps.changed" | "profile.operationBusy" | "backup.alreadyRunning" | "ex.closeFirst" => 409,
+        "api.runChanged" | "api.profileNotRunning" | "api.versionConflict" | "ux.deleteProtected" | "ux.closeProfileBeforeBinding" | "ps.changed" | "profile.operationBusy" | "backup.alreadyRunning" | "ex.closeFirst" => 409,
         "api.preconditionRequired" => 428,
         "api.contentTypeInvalid" => 415,
         "api.queryInvalid" | "api.cursorInvalid" | "api.jsonInvalid" | "api.objectBodyRequired"
@@ -973,7 +1057,12 @@ fn scope_allowed(scopes: &[String], required_scope: &str) -> bool {
         .any(|scope| scope == required_scope || scope == "*" && LEGACY_API_SCOPES.contains(&required_scope))
 }
 
-async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow::Result<()> {
+#[cfg(test)]
+async fn handle(stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow::Result<()> {
+    handle_for_listener(stream,agent,false).await
+}
+
+async fn handle_for_listener(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>, compatibility:bool) -> anyhow::Result<()> {
     let request_id = uuid::Uuid::now_v7().to_string();
     let request = tokio::time::timeout(API_REQUEST_READ_TIMEOUT, read_request(&mut stream)).await;
     let request = match request {
@@ -1004,7 +1093,8 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
         Err(_) => return respond_problem(&mut stream, 500, "internal_error", &request_id, &request.path).await,
     };
 
-    let Some(endpoint) = resolve_endpoint(&request.method, &request.path) else {
+    let resolved=if compatibility {compatibility::resolve(&request.method,&request.path)}else{resolve_endpoint(&request.method,&request.path)};
+    let Some(endpoint) = resolved else {
         return respond_problem(&mut stream, 404, "not_found", &request_id, &request.path).await;
     };
     if !matches!(endpoint.action,ApiAction::Workspace(_)) && !scope_allowed(&scopes, endpoint.scope) {
@@ -1043,13 +1133,18 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
             }
         }
     } else {
-        if !request.query.is_empty() && !matches!(endpoint.action,ApiAction::Workspace(_)) {
+        if !request.query.is_empty() && !matches!(endpoint.action,ApiAction::Workspace(_) | ApiAction::Compatibility(_)) {
             return respond_problem(&mut stream, 400, "api.queryNotSupported", &request_id, &request.path).await;
         }
         None
     };
 
     let token_hash = api_token_hash(presented);
+    let compatibility_command=if let ApiAction::Compatibility(resource)=&endpoint.action {
+        match compatibility::Command::parse(resource,body.clone(),&request.query) {
+            Ok(command)=>Some(command),Err(error)=>{let(status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
+        }
+    }else{None};
     let workspace = if let ApiAction::Workspace(resource) = &endpoint.action {
         let command=match workspace::Command::parse(resource,body.clone(),&request.query) {
             Ok(command)=>command,Err(error)=>{let (status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
@@ -1065,7 +1160,14 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
         }
         Some((command,ApiAccess::new(&token_hash,required)))
     } else {None};
-    let idempotency_key=if let Some((command,_))=&workspace {
+    if compatibility_command.as_ref().is_some_and(compatibility::Command::automation) && !scope_allowed(&scopes,"profiles:automation") {
+        return respond_problem(&mut stream,403,"insufficient_scope",&request_id,&request.path).await;
+    }
+    let idempotency_key=if let Some(command)=&compatibility_command {
+        match request_idempotency(&request,command.mutates()) {
+            Ok(key)=>key,Err(error)=>{let(status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
+        }
+    }else if let Some((command,_))=&workspace {
         match request_idempotency(&request,command.mutates()) {
             Ok(key)=>key,Err(error)=>{let (status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
         }
@@ -1088,7 +1190,14 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
         };
         match claim {
             crate::store::ApiIdempotencyClaim::New => {}
-            crate::store::ApiIdempotencyClaim::Replay { status, body } => {
+            crate::store::ApiIdempotencyClaim::Replay { status, mut body } => {
+                if let Some(command)=&compatibility_command {
+                    let receipt=serde_json::from_str(&body)?;
+                    match command.replay(&agent,receipt,scope_allowed(&scopes,"profiles:automation")).await {
+                        Ok(value)=>body=serde_json::to_string(&value)?,
+                        Err(error)=>{let(status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
+                    }
+                }
                 return respond_raw(&mut stream, status, "application/json", body.as_bytes(), None).await;
             }
             crate::store::ApiIdempotencyClaim::Conflict => {
@@ -1100,18 +1209,32 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
         }
     }
 
-    let result = if let Some((command,access))=workspace {Box::pin(command.execute(&agent,access)).await}
+    let result = if let Some(command)=compatibility_command {Box::pin(command.execute(&agent,&token_hash,scope_allowed(&scopes,"profiles:automation"))).await}
+        else if let Some((command,access))=workspace {Box::pin(command.execute(&agent,access)).await}
         else {execute_endpoint(&agent, &endpoint.action, body, list_query, request.if_match.as_deref()).await};
+    let result=if compatibility {
+        match agent.authenticate_api_token(presented).await? {
+            Some(current) if scope_allowed(&current,endpoint.scope)=>result,
+            Some(_)=>Err(anyhow::anyhow!("api.insufficientScope")),
+            None=>Err(anyhow::anyhow!("api.unauthenticated")),
+        }
+    }else{result};
     match result {
         Ok(mut result) => {
             if matches!(endpoint.action, ApiAction::Identity) {
                 // Self introspection, not token management or scope escalation.
                 result.body["data"]["scopes"] = serde_json::json!(scopes);
             }
+            if compatibility { result.body=serde_json::json!({"code":0,"msg":"success","data":result.body["data"],"request_id":request_id}); }
             redact_api_secrets(&mut result.body);
             let serialized = serde_json::to_string(&result.body)?;
             if let Some(key) = idempotency_key {
-                if !matches!(agent.finish_api_idempotency(&token_hash, key, result.status, &serialized).await, Ok(true)) {
+                let receipt=if matches!(endpoint.action,ApiAction::Compatibility(compatibility::Resource::Start)) {
+                    let mut body=result.body.clone();
+                    if let Some(data)=body["data"].as_object_mut() {data.remove("ws");data.remove("bidi_endpoint");}
+                    serde_json::to_string(&body)?
+                }else{serialized.clone()};
+                if !matches!(agent.finish_api_idempotency(&token_hash, key, result.status, &receipt).await, Ok(true)) {
                     return respond_problem(&mut stream, 500, "idempotency_receipt_failed", &request_id, &request.path).await;
                 }
             }
@@ -1119,7 +1242,7 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
         }
         Err(error) => {
             let (status, code) = operation_problem(&error);
-            let body = problem_body(status, &code, &request_id, &request.path);
+            let body = response_problem(status, &code, &request_id, &request.path);
             let serialized = serde_json::to_string(&body)?;
             if let Some(key) = idempotency_key {
                 if !matches!(agent.finish_api_idempotency(&token_hash, key, status, &serialized).await, Ok(true)) {
@@ -1204,6 +1327,12 @@ async fn read_request(stream: &mut TcpStream) -> anyhow::Result<Option<Request>>
     }))
 }
 
+fn response_problem(status:u16,code:&str,request_id:&str,instance:&str)->serde_json::Value {
+    if instance=="/status" || instance.starts_with("/api/") {
+        serde_json::json!({"code":-1,"msg":code,"data":{},"error_code":code,"status":status,"request_id":request_id})
+    }else{problem_body(status,code,request_id,instance)}
+}
+
 async fn respond_problem(
     stream: &mut TcpStream,
     status: u16,
@@ -1211,7 +1340,7 @@ async fn respond_problem(
     request_id: &str,
     instance: &str,
 ) -> anyhow::Result<()> {
-    let body = serde_json::to_vec(&problem_body(status, code, request_id, instance))?;
+    let body = serde_json::to_vec(&response_problem(status, code, request_id, instance))?;
     respond_raw(stream, status, "application/problem+json", &body, None).await
 }
 
@@ -1271,6 +1400,192 @@ mod tests {
     use super::*;
     use std::ffi::OsString;
     use tokio::io::AsyncReadExt;
+
+    #[test]
+    fn compatibility_routes_are_finite_and_automation_is_a_new_grant() {
+        for (method, path, scope) in [
+            ("GET", "/status", "status:read"),
+            ("GET", "/api/v1/status", "status:read"),
+            ("GET", "/api/v1/browser/start", "profiles:start"),
+            ("GET", "/api/v1/browser/stop", "profiles:stop"),
+            ("GET", "/api/v1/browser/active", "profiles:read"),
+            ("GET", "/api/v1/user/list", "profiles:read"),
+            ("GET", "/api/v1/group/list", "profile-groups:read"),
+            ("POST", "/api/v1/group/create", "profile-groups:write"),
+        ] {
+            assert_eq!(compatibility::resolve(method, path).unwrap().scope, scope);
+            assert!(resolve_endpoint(method, path).is_none());
+        }
+        assert!(compatibility::resolve("POST", "/api/v2/browser-profile/delete-cache").is_none());
+        assert!(compatibility::resolve("GET", "/v1/status").is_none());
+        assert!(!scope_allowed(&["*".into()], "profiles:automation"));
+        validate_api_scopes(&["profiles:automation".into()]).unwrap();
+        for raw in [
+            "page=0",
+            "page_size=201",
+            "page=2&page=3",
+            "group_id=%2Fbad",
+            "user_sort=broken",
+            "launch_args=[]",
+        ] {
+            assert!(
+                compatibility::Command::parse(
+                    &compatibility::Resource::Profiles,
+                    serde_json::json!({}),
+                    raw
+                )
+                .is_err(),
+                "{raw}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn compatibility_groups_pages_and_writes_share_native_services() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-compat-groups");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        use futures_util::FutureExt;
+        let result=std::panic::AssertUnwindSafe(async {
+        let created=agent.dispatch_public("localApi.tokens.create",serde_json::json!({"name":"compat","scopes":["status:read","profiles:read","profile-groups:read","profile-groups:write"]})).await.unwrap();
+        let token=created["token"].as_str().unwrap();
+        let legacy=rotate_legacy_token().unwrap();
+        assert!(get(agent.clone(),"/api/v1/group/list",&legacy).await.starts_with("HTTP/1.1 403"));
+        let before=response_body(&get(agent.clone(),"/api/v1/group/list",token).await);
+        let body=serde_json::json!({"group_name":"Research","expected_revision":before["data"]["revision"]});
+        assert!(request(agent.clone(),"POST","/api/v1/group/create",token,Some(body.clone()),&[]).await.starts_with("HTTP/1.1 400"));
+        let headers=[("Idempotency-Key","compat-group")];
+        let reply=request(agent.clone(),"POST","/api/v1/group/create",token,Some(body.clone()),&headers).await;
+        assert!(reply.starts_with("HTTP/1.1 200"),"{reply}");
+        let group=response_body(&reply);
+        assert_eq!(group["code"],0);
+        assert_eq!(response_body(&request(agent.clone(),"POST","/api/v1/group/create",token,Some(body.clone()),&headers).await),group);
+        assert!(request(agent.clone(),"POST","/api/v1/group/create",token,Some(serde_json::json!({"group_name":"Other","expected_revision":0})),&headers).await.starts_with("HTTP/1.1 409"));
+        let native=agent.dispatch_public("profileGroups.list",serde_json::json!({})).await.unwrap();
+        assert_eq!(native["groups"][0]["id"],group["data"]["group_id"]);
+        let persona=agent.dispatch_public("personas.list",serde_json::json!({})).await.unwrap()[0]["id"].as_str().unwrap().to_owned();
+        let mut ids=Vec::new();
+        for name in ["Charlie","Bravo","Alpha"] {ids.push(agent.dispatch_public("profiles.upsert",profile_input(name,&persona,None)).await.unwrap()["id"].as_str().unwrap().to_owned());}
+        agent.dispatch_public("profileGroups.edit",serde_json::json!({"edit":{"expected_revision":agent.dispatch_public("profileGroups.list",serde_json::json!({})).await.unwrap()["revision"],"change":{"action":"assign","profile_ids":[ids[0]],"group_id":group["data"]["group_id"]}}})).await.unwrap();
+        let url=format!("/api/v1/user/list?group_id={}&page_size=1",group["data"]["group_id"].as_str().unwrap());
+        let rows=response_body(&get(agent.clone(),&url,token).await);
+        assert_eq!(rows["data"]["list"][0]["user_id"],ids[0]);
+        for group_id in ["0",""] {let rows=response_body(&get(agent.clone(),&format!("/api/v1/user/list?group_id={group_id}&page_size=2"),token).await);assert_eq!(rows["data"]["list"].as_array().unwrap().len(),2);assert!(rows["data"]["list"].as_array().unwrap().iter().all(|row|row["user_id"]!=ids[0]));}
+        let a=response_body(&get(agent.clone(),"/api/v1/user/list?page_size=1",token).await);
+        let b=response_body(&get(agent.clone(),"/api/v1/user/list?page_size=1&page=2",token).await);
+        assert_ne!(a["data"]["list"][0]["user_id"],b["data"]["list"][0]["user_id"]);
+        assert!(a["data"]["list"][0]["created_time"].as_i64().unwrap()>0);
+        assert_eq!(response_body(&get(agent.clone(),"/api/v1/status",token).await)["code"],0);
+        assert!(request(agent.clone(),"GET","/status",token,None,&[("Origin","https://fixture.invalid")]).await.starts_with("HTTP/1.1 403"));
+        assert!(request(agent.clone(),"GET","/status",token,None,&[("Host","fixture.invalid")]).await.starts_with("HTTP/1.1 403"));
+        agent.dispatch_public("localApi.tokens.revoke",serde_json::json!({"id":created["id"]})).await.unwrap();
+        assert!(get(agent.clone(),"/status",token).await.starts_with("HTTP/1.1 401"));
+        }).catch_unwind().await;
+        agent.close_for_tests().await;
+        if let Err(error) = result {
+            std::panic::resume_unwind(error)
+        }
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn compatibility_get_mutations_and_automation_never_inherit_read_authority() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-compat-lifecycle");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        use futures_util::FutureExt;
+        let result = std::panic::AssertUnwindSafe(async {
+            let make = |scope: &str| serde_json::json!({"name":scope,"scopes":[scope]});
+            let reader = agent
+                .dispatch_public("localApi.tokens.create", make("profiles:read"))
+                .await
+                .unwrap()["token"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let starter = agent
+                .dispatch_public("localApi.tokens.create", make("profiles:start"))
+                .await
+                .unwrap()["token"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let stopper = agent
+                .dispatch_public("localApi.tokens.create", make("profiles:stop"))
+                .await
+                .unwrap()["token"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let persona = agent
+                .dispatch_public("personas.list", serde_json::json!({}))
+                .await
+                .unwrap()[0]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let id = agent
+                .dispatch_public("profiles.upsert", profile_input("Fixture", &persona, None))
+                .await
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let start = format!("/api/v1/browser/start?user_id={id}");
+            let stop = format!("/api/v1/browser/stop?user_id={id}");
+            assert!(get(agent.clone(), &start, &reader)
+                .await
+                .starts_with("HTTP/1.1 403"));
+            assert!(get(agent.clone(), &start, &starter)
+                .await
+                .starts_with("HTTP/1.1 403"));
+            assert!(get(agent.clone(), &format!("{start}&cdp=0"), &starter)
+                .await
+                .starts_with("HTTP/1.1 400"));
+            assert!(get(agent.clone(), &stop, &stopper)
+                .await
+                .starts_with("HTTP/1.1 400"));
+            let headers = [("Idempotency-Key", "compat-stop")];
+            let stopped = request(agent.clone(), "GET", &stop, &stopper, None, &headers).await;
+            assert_eq!(response_body(&stopped)["data"]["stopped"], false);
+            assert_eq!(
+                response_body(
+                    &request(agent.clone(), "GET", &stop, &stopper, None, &headers).await
+                ),
+                response_body(&stopped)
+            );
+            let active = response_body(
+                &get(
+                    agent.clone(),
+                    &format!("/api/v1/browser/active?user_id={id}"),
+                    &reader,
+                )
+                .await,
+            );
+            assert_eq!(active["data"]["status"], "Inactive");
+            assert!(
+                get(agent.clone(), &format!("{start}&launch_args=[]"), &starter)
+                    .await
+                    .starts_with("HTTP/1.1 400")
+            );
+        })
+        .catch_unwind()
+        .await;
+        agent.close_for_tests().await;
+        if let Err(error) = result {
+            std::panic::resume_unwind(error)
+        }
+    }
+
+    #[test]
+    fn compatibility_settings_are_opt_in_for_existing_installations() {
+        let old: crate::store::LocalApiSettings =
+            serde_json::from_value(serde_json::json!({"enabled":true,"port":35000})).unwrap();
+        let value = serde_json::to_value(old).unwrap();
+        assert_eq!(value["compatibility_enabled"], false);
+        assert_eq!(value["compatibility_port"], 50325);
+    }
 
     struct TestHome {
         _directory: crate::tmp::TempDir,
@@ -1340,7 +1655,8 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let client = TcpStream::connect(address).await.unwrap();
         let (server, _) = listener.accept().await.unwrap();
-        let task = tokio::spawn(handle(server, agent));
+        let compatibility=path=="/status" || path.starts_with("/api/");
+        let task = tokio::spawn(handle_for_listener(server, agent, compatibility));
         let mut client = client;
         let body = body.map(|body| serde_json::to_string(&body).unwrap()).unwrap_or_default();
         let host = headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("host"))
@@ -2305,6 +2621,29 @@ mod tests {
             )
             .await
             .unwrap();
+        let blocker=TcpListener::bind(("127.0.0.1",0)).await.unwrap();
+        let compatibility_port=blocker.local_addr().unwrap().port();
+        agent.dispatch_public("localApi.settings.save",serde_json::json!({"compatibility_enabled":true,"compatibility_port":compatibility_port})).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2),async {
+            while agent.compatibility_api_status().state!="error" {tokio::time::sleep(Duration::from_millis(10)).await;}
+        }).await.unwrap();
+        assert_eq!(agent.compatibility_api_status().error.as_deref(),Some("bind_failed"));
+        assert!(agent.dispatch_public("localApi.settings.save",serde_json::json!({"enabled":true,"port":compatibility_port})).await.is_err());
+        assert!(!agent.local_api_settings().enabled);
+        drop(blocker);
+        agent.dispatch_public("localApi.settings.save",serde_json::json!({"enabled":false,"port":port})).await.unwrap();
+        assert!(agent.local_api_settings().compatibility_enabled,"Old settings clients preserve the new switch");
+        tokio::time::timeout(Duration::from_secs(2),async {
+            while agent.compatibility_api_status().state!="listening" {tokio::time::sleep(Duration::from_millis(10)).await;}
+        }).await.unwrap();
+        assert_eq!(response_body(&get_listener(compatibility_port,"/status",&token).await)["code"],0);
+        assert!(get_listener(compatibility_port,"/v1/status",&token).await.starts_with("HTTP/1.1 404"));
+        assert_eq!(test_connection(&agent,&token,true).await.unwrap()["connected"],true);
+        agent.dispatch_public("localApi.settings.save",serde_json::json!({"compatibility_enabled":false})).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2),async {
+            while agent.compatibility_api_status().state!="disabled" {tokio::time::sleep(Duration::from_millis(10)).await;}
+        }).await.unwrap();
+        assert!(TcpStream::connect(("127.0.0.1",compatibility_port)).await.is_err());
         service.abort();
         let _ = service.await;
         agent.close_for_tests().await;

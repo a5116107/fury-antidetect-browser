@@ -5,6 +5,8 @@ info:
   description: >-
     Opt-in loopback API for scripts. The listener binds only to 127.0.0.1,
     rejects requests carrying Origin, and requires a scoped Bearer token.
+    The separate opt-in AdsPower-shaped listener is documented in ../19-guide.md#local-api-adspower-shaped-compatibility;
+    it does not expose these /v1 routes.
 servers:
   - url: http://127.0.0.1:{port}/v1
     variables:

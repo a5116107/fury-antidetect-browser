@@ -681,3 +681,65 @@ The existing HTTP request limit is 1 MiB, smaller than the desktop file-import
 limit. An unconfirmed/partial result calls for inspection, not an automatic
 repeat. These endpoints do not include the AdsPower compatibility surface or
 Firefox capabilities still under development.
+
+## Local API: AdsPower-shaped compatibility
+
+In **Settings → Local API**, enable the separate **AdsPower compatibility API**
+(default `http://127.0.0.1:50325`, no `/v1` suffix). Both listeners start off;
+changing one never enables the other or changes the system proxy. Set different
+ports when both are enabled. A port already in use shows a listener error.
+Create a named scoped Token, then use **Test a connection** to check either saved
+listener. The test Token is cleared immediately afterward, never retained in
+settings or sent off this computer. It needs `status:read`. Reopening settings
+reads back the saved ports, switches and actual listener state.
+
+All requests require `Authorization: Bearer TOKEN`. Keep Tokens out of query
+strings. The same expiry/revocation controls apply on both listeners. Responses
+use `{"code":0,"msg":"success","data":...,"request_id":"..."}`. Errors keep
+meaningful HTTP status (400/401/403/404/409) and return `code:-1`, a stable `msg`
+and `error_code`; they are not success-shaped HTTP 200 errors.
+
+| Method and path | Required grant / input |
+| --- | --- |
+| `GET /status`, `GET /api/v1/status` | `status:read` |
+| `GET /api/v1/user/list` | `profiles:read`; `page`, `page_size`, optional `project_id`, `group_id`, `user_sort` |
+| `GET /api/v1/group/list` | Explicit `profile-groups:read`; `page`, `page_size`, optional `project_id` |
+| `POST /api/v1/group/create` | Explicit `profile-groups:write`, `Idempotency-Key`; JSON `group_name`, `expected_revision`, optional `project_id` |
+| `GET /api/v1/browser/start?user_id=PROFILE_ID` | `profiles:start` plus explicit `profiles:automation`, `Idempotency-Key` |
+| `GET /api/v1/browser/start?user_id=PROFILE_ID&cdp=0` | `profiles:start`, `Idempotency-Key`; opens without an automation connection |
+| `GET /api/v1/browser/stop?user_id=PROFILE_ID` | `profiles:stop`, `Idempotency-Key`; normal owned close/flush/lease release |
+| `GET /api/v1/browser/active?user_id=PROFILE_ID` | `profiles:read`; control endpoints only with explicit `profiles:automation` |
+
+Automation grants full control of that browser, so it starts unchecked and is
+not part of any legacy wildcard grant. Chromium returns its actual CDP address
+in `data.ws.puppeteer` and a string `debug_port`. Firefox reports `engine:firefox`,
+`automation_protocol:webdriver-bidi` and `bidi_endpoint`; it does **not** claim
+Playwright/CDP support. An already running environment is reused, not restarted
+or upgraded to remote debugging silently. A start made without debugging may
+therefore have no endpoint; close it normally before a new explicitly authorized
+start. The compatibility listener never serves native `/v1` routes.
+
+Start/stop GET requests are writes: use a unique `Idempotency-Key` per intended
+operation. Retrying the same start key returns only the same still-running run.
+After it closes, that old key returns 409 rather than launching a new browser.
+A repeated stop receipt never stops a later new run. Browser-control URLs are
+not persisted in the HTTP replay database. Conflicting payloads/queries under
+one key return 409. Query parameter order is part of that request identity.
+
+Group IDs are Fury's stable IDs, **not group names**. Omitted `group_id` selects
+all profiles; `group_id=0` or an empty string explicitly selects ungrouped ones.
+`project_id` restricts the local project, never a team session. Group creation
+uses `data.revision` from the group list; a changed revision requires a fresh
+read/review. `page` starts at 1; `page_size` is 1–200, offset at most 100,000.
+`user_sort` is URL-encoded JSON with one key (`created_time` or `last_open_time`)
+and `asc`/`desc`. Malformed/duplicate/unknown parameters are errors, not silently
+ignored. The stable profile ID is also the `serial_number` field; Fury has no
+separate AdsPower numeric serial inventory. No unsupported fingerprint verdict
+is invented.
+
+This delivery covers **8 method/path pairs of the planned 14**, not full
+AdsPower compatibility. Compatibility user create/update/delete, Cookie reads,
+cache deletion and identity rebuilding remain outside this supported set.
+Use the already verified native workspace APIs for their available capabilities;
+Firefox provenance, deterministic identity restoration and exact network-cache
+isolation keep their original acceptance requirements.

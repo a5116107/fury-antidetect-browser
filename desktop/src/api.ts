@@ -1032,7 +1032,7 @@ export interface FrontProxyUpdate {
 
 export type LocalApiScope =
   | "status:read" | "personas:read" | "profiles:read" | "profiles:write"
-  | "profiles:start" | "profiles:stop" | "proxies:read" | "proxies:write"
+  | "profiles:automation" | "profiles:start" | "profiles:stop" | "proxies:read" | "proxies:write"
   | "proxies:import" | "proxies:check" | "proxies:rotate" | "proxies:credentials:read"
   | "tasks:read" | "tasks:cancel" | "health:read" | "devices:read" | "devices:start" | "devices:stop"
   | "cookies:read" | "cookies:export" | "cookies:write" | "sites:read" | "sites:clear"
@@ -1052,6 +1052,9 @@ export interface LocalApiSettings {
   port: number;
   listener: { state: "disabled" | "listening" | "error"; error: string | null };
   legacy_token_active: boolean;
+  compatibility_enabled: boolean;
+  compatibility_port: number;
+  compatibility_listener: { state: "disabled" | "listening" | "error"; error: string | null };
 }
 
 export interface SystemFrontProxy {
@@ -1111,8 +1114,10 @@ export const api = {
   clearProxyDraft: (scope: string): Promise<unknown> => cmd("proxy_draft", { action: "clear", scope, draft: null }),
   frontProxy: (): Promise<FrontProxySettings> => cmd("front_proxy_settings"),
   localApiSettings: (): Promise<LocalApiSettings> => cmd("local_api_settings"),
-  saveLocalApiSettings: (enabled: boolean, port: number): Promise<{ enabled: boolean; port: number }> =>
-    cmd("save_local_api_settings", { enabled, port }),
+  saveLocalApiSettings: (enabled: boolean, port: number, compatibilityEnabled?: boolean, compatibilityPort?: number): Promise<{ enabled: boolean; port: number }> =>
+    cmd("save_local_api_settings", { enabled, port, compatibilityEnabled, compatibilityPort }),
+  testLocalApiConnection: (token: string, compatibility: boolean): Promise<{ connected: boolean; status: number; elapsed_ms: number }> =>
+    cmd("test_local_api_connection", { token, compatibility }),
   localApiTokens: (): Promise<LocalApiToken[]> => cmd("local_api_tokens"),
   createLocalApiToken: (
     name: string, scopes: LocalApiScope[], expiresInDays: number | null,

@@ -1,32 +1,30 @@
 # Project state
 <!-- resume:start -->
-Fury/main -> origin/custom/main; EW22 local ready-domain API slice verified;contract§39.1.
-EW26=12verified/10partial(EW05,06,07,08,11,12,13,14,21,22)/4pending;PM14=11verified/3partial;AG17pending.
-9 HTTP method/routes reuse native groups/focus/Cookie/activity/cleanup;no new executor or DB writes.
-8 explicit scopes;legacy wildcard unchanged;Token-hash owner never accepted from JSON/IPC.
-Win two-core HTTP site/cookie/activity/clear PASS;Gecko unknown provenance export/import stays guarded.
-Linux Chromium groups/full HTTP PASS;Linux Gecko HTTP+GTK PASS;Win/Linux two-core OS focus PASS.
-In-flight revoke/expiry,owner-only cancel,desktop/cross-Token plans,busy,temporary read/start scopes PASS.
-Actual SQLite replay contains no Cookie/import text/full URL;read-only body never persisted.
-Win final-entry Token controls/group API/replay/conflict/revoke/2themes/2sizes/keyboard PASS.
-FinalAgent532pass/2existingignored+Desktop62/Platform18/Server69/Shared153=834pass.
-FinalAgentWin9d8d2e24081a/Linuxa0d14c6f0388;WinDesktopd0f72eee8412/Linuxfeaa4347f351.
-FrontendfVGvnX04/RE1YEHZr;full two-client team handoff/foreground now PASS;old host wait resolved.
-Grouped permission UI+accessible Token input:final Windows and Linux GTK create/readback PASS.
-Cursor cross-actor failed before fix;filter binds tags.context;unit+4 native HTTP matrices PASS.
-4 owned obsolete assets deleted8973963B;new owned roots/processes0;caches/rollback protected.
-Next AG05 ready base compatibility methods and EW13 cache/partition qualification;
-full Cookie/core dependencies remain tracked,not waived by this supported API slice.
+Fury/main -> origin/custom/main; AG05 base compatibility8/14 verified;original6routes still open.
+EW26=12verified/10partial/4pending;PM14=11verified/3partial;AGtotal17=0verified/1partial(AG05)/16pending.
+Separate opt-in50325 loopback listener shares auth/parser/concurrency/idempotency/domain services.
+New profiles:automation explicit;legacy wildcard unchanged;metadata/cdp=0/replay hide control endpoints.
+8 routes:status aliases/start/stop/active/profile list/group list/create;strict query/revision/write keys.
+Win final two-core HTTP+actual CDP/BiDi/replay/parallel/stale-run/revoke/SQLite PASS.
+Win final packaged settings save/readback/keyboard connection/auth error/2themes/2sizes PASS.
+Full regression536Agent+62Desktop+18Platform+69Server+153Shared=838pass,2existingignored.
+FinalAgentWin8e1c1988b282/Linux225c1a698e2c;WinDesktop59e2248c6383;frontendBolE7D0r/CI6oyveR.
+Linux two-core8-route/CDP/BiDi/replay/revoke/SQLite and GTK input/save/reopen PASS.
+No new executor/DB mutation implementation;unused Running.relay_port removed;no new debt markers.
+Current owned failed test root %TEMP%/fury-http-compat-groups-01a24b0c-fd5a-72b0-956f-64c2dea913b0
+retained212992B;native deletion host-rejected;no alternate retry.Producer now closes on panic.
+Next AG05 remaining native adapters+EW13 strict cache/provenance qualification;no install/userdata/OSproxy changes.
+AG05 six remaining routes and original Firefox/cache/core dependencies not waived.
 EW12 HTTP-cache partition isolation still fails(delta2vs1);EW13 CacheStorage read/IDB generators open.
 Firefox full Cookie provenance/team capabilities and EW21 deterministic restore remain open.
-No install/data/OSproxy/external changes;preserve historical protected roots.
+Historical rejected resources protected;new runtime fixture consumers clean after exit.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
   with actual user-flow evidence, cleanup and owned-Fork sync; no weakened totals.
 - Original EW total26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/
   EW11/EW12/EW13/EW14/EW21/EW22 (10); pending EW23–26 (4).
-  Contract: [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md), latest evidence §§38.1/39.1.
+  Contract: [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md), latest evidence §§38.1/39.1; AG05 contract PRODUCT_MATURITY §38.8.
 - EW05/06/07: Chromium CRUD/import/export native Windows/Linux verified; full
   Firefox partition provenance/CRUD/import/export remain open. EW08: supported
   Chromium management/transfer/activity/cleanup journey verified, Gecko incomplete.
@@ -53,8 +51,8 @@ No install/data/OSproxy/external changes;preserve historical protected roots.
   Full Firefox domain/HTTP-cache dependencies remain open. EW23/24: complete
   two-core regression and native platform matrix pending; EW25/26: full final
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
-- AG original17: pending17. [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
-  AG01–17; AG05 fourteen-operation contract/dependencies fixed, not implemented.
+- AG original17: partial AG05 (1), pending AG01–04/AG06–17 (16). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
+  AG01–17; AG05 base8/14 and connection controls implemented; base8-route native evidence PRODUCT_MATURITY §38.8.1; six adapters remain.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).
@@ -85,6 +83,10 @@ No install/data/OSproxy/external changes;preserve historical protected roots.
 - Historical host-rejected resources remain in place: inventories/owners/release in
   [DECISIONS.md](DECISIONS.md), including `%TEMP%/fury-activity-_8yocz3a`34637152B.
   Host/operator releases original native deletes; no alternate-tool retries.
+  New owned compatibility-test root in resume is also host-rejected:1file/212992B;
+  failed-test producer now closes SQLite before propagating panic; later roots clean.
+  Owned obsolete desktop/dist/assets/index-BVkj6rlW.js2962018B also host-rejected;
+  retain without alternate retry; operator releases original delete request.
   New failed Gecko root `%TEMP%/fury-site-data-pnwaxd9a`:76files/7829643B,
   maxpath261;original native delete host-rejected,retain without alternate retry.
   Producer now uses short fury-prefix;later isolated roots reclaim normally.

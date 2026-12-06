@@ -2552,3 +2552,11 @@ EW22的已支持领域API产品子任务完成，EW22整体保留部分：完整
 源码37a3a90已同步后，依据本轮两个内核／平台真实OS focus及常规团队原生正向证据，再执行一次原完整`verify-profile-metadata-team.py --cookie-lifecycle --desktop <最终Desktop> --handoff`。该次实际退出0，workspace-api-team-handoff.log含TEAM_NATIVE_HANDOFF、WORKSPACE_ACCOUNT_ORG_NATIVE及HEALTH_TEAM_TRANSPORT最终PASS。两原生客户端双向Cookie、独占锁、权限／会话撤销、密钥轮换后恢复、真实组权限控件及创建／移组／重排失败恢复、同WebView账号／组织A/B/A/B/A作用域隔离与恢复均通过。原前台／指针／DPI几何及实际点击检查保留，没有修改源码／验证器、跳过步骤或放松断言来制造通过，也未恢复旧AttachThreadInput实验。
 
 旧原生前台子观察从等待改为该源／产物／宿主会话已验证；这不等于修补Windows全局前台策略，也不推断过去宿主失败的唯一原因。本轮只更新既有状态和验收记录，不重新构建相同源码，原历史失败保留。任务自有PG、进程和可写数据已退出回收，用户设置摘要不变。原EW26／PM14／AG17统计不因关闭此子观察再增加已完成数量；精确网络缓存、Firefox完整来源与身份恢复及实体／签名验收仍保持原条件。
+
+## 2026-12-06 — AG05基础兼容接入复用领域，自动化权单独授予
+
+沿PRODUCT_MATURITY§38.7/38.8实现基础8/14路由及原位连接体验，不复制执行器/组库存/凭据/缓存服务。兼容监听默认关闭且独立端口，共用原认证、请求限制、并发槽与持久幂等；旧字段保存保留新开关，双开启同端口明确报错。GET生命周期仍是写权限和显式key，原生/v1不从兼容监听开放。常规新自动化连接需profiles:automation，旧通配冻结；cdp=0不意味着可读取已有CDP/BiDi地址。真实验证先复现该地址泄露，再对正常响应/重放/active统一按权限剥离。start回执只绑定原run，不在已停止后重开；持久回执不存浏览器控制URL，Firefox不借兼容入口宣称Playwright。
+
+最终双平台双核HTTP和真实协议、Windows完整原生控件通过；Linux选择器按AT-SPI真实role/Text/名称带值和组合框键盘提交修正，失败记录保留。连接检测只请求固定已保存loopback/status，no_proxy/禁重定向/限时限体积；输入Token仅内存且请求后清空，无效Token报错不绿。完整回归838通过/2既有忽略；最后HTTP29通过，原bundle警告不隐藏。
+
+废弃Running.relay_port成员移除而不删除实际relay功能；新测试失败也先关闭原SQLite再传播panic。一个首次失败根212992B和一个自有过时JS2962018B的原生删除遭宿主拒绝，保留而不换工具重试，解除owner宿主/操作者；其余当前runtime scratch正常回收、原历史资源/可复用缓存/回滚保护不变。AG05完整验收仍缺原6路由，原EW/PM外部验收与其总量不变；提交同步自有origin/custom/main，不安装/迁移真实库/改系统代理/发PR或发行。

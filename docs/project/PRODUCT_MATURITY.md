@@ -2405,7 +2405,7 @@ installed-before／installed-identity.json与恢复截图。运行故障RED保�
 
 ### 38.7 AG05十四操作合同核对与真实依赖（2026-12-05）
 
-本节是已批准兼容任务的合同细化，不是已实现接口清单。核对固定来源AliasMode `003f367` 的 `docs/public/local-api.openapi.json`，实际为14个path／method：13个`/api/...`加独立`GET /status`，不是14种独立领域能力。AIGC Radar · aigcnews.cn本轮检索无相关候选，GitHub fallback EOF；未引入其返回的无关模型／代理仓库，沿既定Fury领域服务实现，未采用AliasMode Cloud或复制其执行器。
+本节是2026-12-05的兼容合同与完整关单依赖；2026-12-06基础8路由的实际交付证据见§38.8.1，不把原14操作表全部视为已实现。核对固定来源AliasMode `003f367` 的 `docs/public/local-api.openapi.json`，实际为14个path／method：13个`/api/...`加独立`GET /status`，不是14种独立领域能力。AIGC Radar · aigcnews.cn本轮检索无相关候选，GitHub fallback EOF；未引入其返回的无关模型／代理仓库，沿既定Fury领域服务实现，未采用AliasMode Cloud或复制其执行器。
 
 | # | 兼容方法／路径 | Fury唯一落点与必须保持的边界 | 关单依赖 |
 | --- | --- | --- | --- |
@@ -2431,3 +2431,27 @@ installed-before／installed-identity.json与恢复截图。运行故障RED保�
 原AG05只列PM06为完整依赖，漏了Cookie、缓存与身份领域服务，现原位修正。基础状态／列表／正常启动停止可先实现与验证，但14操作完整关单必须等待对应领域验收。该缺口是内部实施依赖，owner为开发者，不是需要用户补凭据的外部阻塞。当前执行顺序以[STATE](STATE.md)为准；本节不增加已完成数量、不称AG05已交付。验收继续包含正常Key接入、旧客户端失败说明、权限撤销、并发／重复／回执恢复及双平台原生连接界面。
 
 EW22 已实现领域的原生本地 HTTP 合同与证据见[环境工作台 §39](ENVIRONMENT_WORKSPACE.md#39-ew22-同领域本地-http-适配实施合同)：复用分组、Cookie、活动、精确清理及focus服务，旧Token不扩权。原生 /v1 这9个method／path不是本表的AdsPower兼容入口，不关闭AG05或未满足的Firefox／HTTP缓存／身份重建依赖。
+
+### 38.8 AG05 基础兼容接入实施边界（2026-12-06）
+
+先完成§38.7的1–5、9–11共8个method/path的可用闭环：独立默认关闭的loopback监听（默认50325），复用现有认证、并发上限、请求解析、幂等回执和领域服务；不转发任意IPC/启动参数，不开放原生/v1到兼容端口。分组限定本机项目，组列表返回revision；创建要求expected_revision和Idempotency-Key。环境分页使用既有列表/分组服务，显式group_id=0或空选择未分组，省略表示全部；按明确排序与id打破并列。GET启动/停止仍是写动作，要求各自scope和幂等头；Firefox不伪造Playwright/CDP地址。运行状态须来自当前进程而非持久标记。
+
+连接界面原位扩展现有本地API设置，独立显示两监听状态、端口冲突、未保存草稿与连接测试；测试Token仅内存使用，实际由Agent请求固定loopback/status，不由WebView绕开Origin限制。旧设置缺兼容字段默认关闭，旧客户端保存不重置新字段；两端口相同且同时启用明确拒绝。令牌沿同一权限/撤销/到期管理，组权限不并入旧通配授权。状态与只读请求不保存正文；幂等写回执不含Token/代理秘密。
+
+验收为真实Windows/Linux最终Agent的8路由、默认关闭/持久重开/端口冲突/停用、鉴权/Origin/Host/窄权限/旧通配组拒绝、分页/组范围/重试/并发/撤销，以及最终原生桌面控件的保存/测试/错误/键盘/两主题两尺寸；验证根及进程退出回收。该完整基础子任务不关闭AG05原14路由：user create/update/delete、cookies、delete-cache、new-identity六项仍按原依赖保留，AG05整体最多变为部分完成。
+
+### 38.8.1 AG05 基础接入闭环的实测与原范围保留
+
+在原main上原位扩展http.rs的唯一监听/请求执行器，增加薄compatibility适配，不另建调度器或直写业务库。独立兼容端口只开放本节8路由，原生/v1端口和原合同保留。环境列表沿既有SQL分页服务补时间排序/稳定id并列/项目与组过滤，不先载入全部环境再分页。业务组仍经原revision/CAS领域服务。start/stop仍拿同一环境操作租约并走原正常启停；同时请求不生成第二个浏览器或资源池租约。
+
+真实验收发现`cdp=0`复用已运行浏览器时可能把已有控制地址回传。已原位修正正常/重放/active三个出口：新增显式`profiles:automation`权限，不加入旧通配；只有该权限才返回连接地址。相同启动回执只回同一个仍运行的run，旧run结束后409，不用老key启动新浏览器；停止回执也不重派到后续run。持久回执剥离CDP/BiDi地址，实际SQLite读回验证不含Bearer或浏览器控制URL。Firefox诚实返回BiDi而非伪造Playwright；实际协议连接分别执行Browser.getVersion和BiDi session/tree，并不是只断言字段外形。
+
+- Windows最终Agent实际Chromium158/Camoufox159：8路由、真运行库存、启停/关闭、同key重放/异负载冲突/并行启动、普通读权与cdp=0零控制地址、旧run保护、实际协议连接、重开设置持久化/旧客户端字段保留、撤销/401/Origin/Host和SQLite回执检查通过。证据`dist-win/compatibility-api-windows-runtime-final.log`。
+- Linux最终Agent同双核HTTP/协议/重放/撤销/回执矩阵通过。首次Linux候选没有以Linux命名的persona，验证器改用原生验证惯例的Windows画像；后续错用归档路径曾等待180秒，现增加文件存在与真实failed/error终态断言，不再把失败状态当运行中。保留原失败，成功矩阵在`compatibility-api-linux-runtime-archive-fixed.log`，其尾部旧GTK选择器失败与已通过HTTP分开记。
+- Windows最终原生桌面实际加载`index-BolE7D0r.js`/`index-CI6oyveR.css`：独立开关/真实被占用端口错误/同端口阻止保存/保存与重开、普通键盘连接检测/密码即时清空、无效Token明确错误而非绿色成功、组HTTP实读、旧Token UI回归、两主题900×560与1280×800及控制台0错误通过，`compatibility-api-native-ui-final.log`。
+- Linux最终GTK/WebKit原生控件完成相同基础保存/重开/停用与真实键盘Token连接；AT-SPI的输入名称会带值、正文可能在Text接口、select的选中还需实际键盘提交，验证器依据实测修正，不以DOM赋值或mock替代。最终主题与错误观测沿同一私有X11/DBus/keyring运行，日志/截图在`compatibility-api-linux-native-*`。
+- 全工作区默认并发Rust回归：Agent536通过/2项既有忽略、Desktop62、Platform18、Server69、Shared153，共838通过；最后同源码HTTP聚焦29通过。TypeScript/Vite、Ruff F/E9、JS/Python语法、新模块rustfmt和diff检查通过。原大bundle警告保留，没有调高阈值隐藏。产物身份与源码摘要保存在既有dist-win/compatibility-api-artifacts.json。
+
+清理原位删除从未读取且压制dead_code告警的Running.relay_port字段及两处测试初始化；运行relay本身、启动回执和实际端口功能保留。新测试用catch_unwind在失败也先关闭原SQLite再传播panic，修复首次失败留下句柄的问题；后续同测和真实运行根按finally回收。首次失败根`%TEMP%/fury-http-compat-groups-01a24b0c-fd5a-72b0-956f-64c2dea913b0`（1文件212992B）与本轮过时`desktop/dist/assets/index-BVkj6rlW.js`（2962018B）原生删除分别遭宿主策略拒绝，保留原位且未换工具重试；owner宿主/操作者解除原删除请求。兼容缓存、旧版本回滚与原历史拒删资源不动。
+
+本节完成的是“基础兼容接入与连接检测”子任务，AG05原14方法/路径保留6项：user create/update/delete、cookies、delete-cache、new-identity。Cookie/Firefox、严格网络缓存、确定性身份及最终全部发行验收仍按原依赖推进；未把“暂未支持”当关单、未提高AG完整完成数。原EW26和PM14总量保持，实时状态仍只在STATE。当前只交付源码/验证构建到自有Fork，不覆盖已安装Fury、不关闭用户环境、不改真实库/系统代理或外部服务。

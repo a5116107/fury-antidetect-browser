@@ -41,7 +41,7 @@ async fn a_full_snapshot_preserves_ids_wal_data_and_independently_rewraps_secret
     let (root, store, profile, proxy, device_id) = fixture().await;
     let directory = root.join("backups");
     let material = KeyMaterial::derive("a real recovery passphrase").unwrap();
-    store.save_local_api_settings(&crate::store::LocalApiSettings { enabled:true, port:35000 }).await.unwrap();
+    store.save_local_api_settings(&crate::store::LocalApiSettings { enabled:true, port:35000, ..Default::default() }).await.unwrap();
     store.create_api_token("Retained original token", &"ab".repeat(32), &["status:read".into()], None).await.unwrap();
     store.save_local_value("backup_history", Some(&serde_json::json!([{"path":"DO_NOT_DELETE_SOURCE_BACKUPS"}]))).await.unwrap();
     let summary = create(&store, &root, &directory, &material,

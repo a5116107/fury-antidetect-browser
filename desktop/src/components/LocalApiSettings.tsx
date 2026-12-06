@@ -32,6 +32,7 @@ const scopes: { key: LocalApiScope; label: string }[] = [
   { key: "personas:read", label: "api.scope.personas" },
   { key: "profiles:read", label: "api.scope.profilesRead" },
   { key: "profiles:write", label: "api.scope.profilesWrite" },
+  { key: "profiles:automation", label: "api.scope.profilesAutomation" },
   { key: "profiles:start", label: "api.scope.profilesStart" },
   { key: "profiles:stop", label: "api.scope.profilesStop" },
   { key: "proxies:read", label: "api.scope.proxiesRead" },
@@ -53,6 +54,11 @@ export function LocalApiSettings({ onBusy, onDirty }: {
   const [tokens, setTokens] = useState<LocalApiToken[]>([]);
   const [enabled, setEnabled] = useState(false);
   const [port, setPort] = useState(35000);
+  const [compatibilityEnabled, setCompatibilityEnabled] = useState(false);
+  const [compatibilityPort, setCompatibilityPort] = useState(50325);
+  const [connectionToken, setConnectionToken] = useState("");
+  const [connectionKind, setConnectionKind] = useState("native");
+  const [connectionResult, setConnectionResult] = useState<{ message: string; ok: boolean } | null>(null);
   const [name, setName] = useState("");
   const [selectedScopes, setSelectedScopes] = useState<LocalApiScope[]>(defaultScopes);
   const [expiry, setExpiry] = useState("90");
@@ -69,7 +75,7 @@ export function LocalApiSettings({ onBusy, onDirty }: {
     return () => onBusy(false);
   }, [loading, busy, onBusy]);
 
-  const dirty = !!settings && (enabled !== settings.enabled || port !== settings.port)
+  const dirty = !!settings && (enabled !== settings.enabled || port !== settings.port || compatibilityEnabled !== settings.compatibility_enabled || compatibilityPort !== settings.compatibility_port)
     || !!name.trim() || (!!secret && !copied);
   useLayoutEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   useEffect(() => { if (secret) secretPanel.current?.focus(); }, [secret]);
@@ -85,6 +91,8 @@ export function LocalApiSettings({ onBusy, onDirty }: {
       if (initial || replaceDraft) {
         setEnabled(nextSettings.enabled);
         setPort(nextSettings.port);
+        setCompatibilityEnabled(nextSettings.compatibility_enabled);
+        setCompatibilityPort(nextSettings.compatibility_port);
       }
       setTokens(nextTokens);
       return nextSettings;
@@ -109,15 +117,28 @@ export function LocalApiSettings({ onBusy, onDirty }: {
   };
 
   const saveSettings = () => run(async () => {
-    await api.saveLocalApiSettings(enabled, port);
+    await api.saveLocalApiSettings(enabled, port, compatibilityEnabled, compatibilityPort);
+    setConnectionResult(null);
     const expected = enabled ? "listening" : "disabled";
     let current: Settings | null = null;
     for (let attempt = 0; attempt < 10; attempt++) {
       await new Promise(resolve => setTimeout(resolve, 100));
       current = await reload(false, true);
-      if (current?.listener.state === expected || current?.listener.state === "error") break;
+      if (current && [expected, "error"].includes(current.listener.state)
+        && [compatibilityEnabled ? "listening" : "disabled", "error"].includes(current.compatibility_listener.state)) break;
     }
-    setNotice(t("api.saved"));
+    if (current?.listener.state === "error" || current?.compatibility_listener.state === "error") setError(t("api.listener.error"));
+    else if (current?.listener.state === expected && current.compatibility_listener.state === (compatibilityEnabled ? "listening" : "disabled")) setNotice(t("api.saved"));
+    else setNotice(t("api.starting"));
+  });
+
+  const testConnection = () => run(async () => {
+    setConnectionResult(null);
+    try {
+      const result = await api.testLocalApiConnection(connectionToken.trim(), connectionKind === "compatibility");
+      setConnectionResult({ ok: result.connected, message: result.connected ? t("api.connection.ok", { ms: result.elapsed_ms })
+        : t(result.status === 401 ? "api.connection.auth" : result.status === 403 ? "api.connection.scope" : "api.connection.failed") });
+    } finally { setConnectionToken(""); }
   });
 
   const createToken = () => run(async () => {
@@ -181,6 +202,9 @@ export function LocalApiSettings({ onBusy, onDirty }: {
   </div>;
 
   const portValid = Number.isInteger(port) && port >= 1024 && port <= 65535;
+  const compatibilityPortValid = Number.isInteger(compatibilityPort) && compatibilityPort >= 1024 && compatibilityPort <= 65535;
+  const portsConflict = enabled && compatibilityEnabled && port === compatibilityPort;
+  const listenerDirty = enabled !== settings.enabled || port !== settings.port || compatibilityEnabled !== settings.compatibility_enabled || compatibilityPort !== settings.compatibility_port;
   const now = Math.floor(Date.now() / 1000);
   const statusLabel = settings.listener.state === "listening"
     ? t("api.listener.listening", { port: settings.port })
@@ -216,11 +240,46 @@ export function LocalApiSettings({ onBusy, onDirty }: {
         </label>
         <p className="localApiBase">{t("api.baseUrl", { port })}</p>
       </div>
+      <div className="localApiListener localApiCompatibility">
+        <label className="row"><input type="checkbox" checked={compatibilityEnabled} disabled={busy}
+          onChange={event => setCompatibilityEnabled(event.target.checked)} /><span>{t("api.compatibility.enabled")}</span></label>
+        <label className="localApiPort"><span>{t("api.compatibility.port")}</span>
+          <input type="number" min={1024} max={65535} step={1} value={compatibilityPort} aria-label={t("api.compatibility.port")} disabled={busy}
+            onChange={event => setCompatibilityPort(Number(event.target.value))} />
+        </label>
+        <p className="localApiBase">{t("api.compatibility.baseUrl", { port: compatibilityPort })}</p>
+        <p className="localApiBase" role="status">{t(settings.compatibility_listener.state === "listening" ? "api.listener.listening" : settings.compatibility_listener.state === "error" ? "api.listener.error" : "api.listener.disabled", { port: settings.compatibility_port })}</p>
+      </div>
+      <p>{t("api.compatibility.description")}</p>
+      {portsConflict && <p className="error" role="alert">{t("api.compatibility.conflict")}</p>}
       {settings.listener.state === "error" && <p className="error" role="alert">{t("api.listener.error")}</p>}
       <div className="localApiActions">
-        <button className="primary" disabled={busy || !portValid} onClick={() => void saveSettings()}>{t("api.saveSettings")}</button>
+        <button className="primary" disabled={busy || !portValid || !compatibilityPortValid || portsConflict} onClick={() => void saveSettings()}>{t("api.saveSettings")}</button>
         <button className="ghost" disabled={busy} onClick={() => void reload()}>{t("api.refresh")}</button>
       </div>
+    </section>
+
+    <section className="settingsGroup localApiGroup" aria-labelledby="local-api-connection-title">
+      <h2 id="local-api-connection-title">{t("api.connection.title")}</h2>
+      <p>{t("api.connection.description")}</p>
+      <div className="localApiTokenForm">
+        <label className="localApiName"><span>{t("api.connection.token")}</span>
+          <input type="password" aria-label={t("api.connection.token")} autoComplete="off" maxLength={256} value={connectionToken} disabled={busy}
+            onChange={event => { setConnectionToken(event.target.value); setConnectionResult(null); }} />
+        </label>
+        <label className="localApiExpiry"><span>{t("api.connection.kind")}</span>
+          <select value={connectionKind} aria-label={t("api.connection.kind")} disabled={busy} onChange={event => { setConnectionKind(event.target.value); setConnectionResult(null); }}>
+            <option value="native">{t("api.connection.native")}</option>
+            <option value="compatibility">{t("api.connection.compatibility")}</option>
+          </select>
+        </label>
+      </div>
+      {listenerDirty && <p className="hint">{t("api.connection.saveFirst")}</p>}
+      <button className="ghost" disabled={busy || listenerDirty || !connectionToken.trim()
+        || (connectionKind === "compatibility" ? settings.compatibility_listener.state : settings.listener.state) !== "listening"}
+        onClick={() => void testConnection()}>{t("api.connection.test")}</button>
+      {connectionResult && <p className={connectionResult.ok ? "localApiNotice" : "error"}
+        role={connectionResult.ok ? "status" : "alert"}>{connectionResult.message}</p>}
     </section>
 
     <section className="settingsGroup localApiGroup" aria-labelledby="local-api-token-title">

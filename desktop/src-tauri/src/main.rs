@@ -260,6 +260,7 @@ fn main() {
             commands::test_front_proxy,
             commands::local_api_settings,
             commands::save_local_api_settings,
+            commands::test_local_api_connection,
             commands::local_api_tokens,
             commands::create_local_api_token,
             commands::revoke_local_api_token,
