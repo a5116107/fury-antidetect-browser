@@ -2512,3 +2512,19 @@ Local专用storage接口与重复清理分支已原位替换为三种Storage／K
 官方准确版本源码network_context.mojom:1190的ClearHttpCache仅时间＋ClearDataFilter，http_cache_data_remover.cc:43以origins／domains构建URL matcher，片段保存在site-http-cache-source.log；后续补充读取遇RemoteDisconnected即保留缺失，不声称完整源码均已读。真实浏览器证据及部分静态来源一致表明当前标准入口不满足原分区合同。
 
 EW12改为资格部分完成，原EW26仍保留总数，现12已验／8部分／6待办；四类已交付站点存储能力不回退。用户待选保持严格隔离补现有内核接口，或显式选择同来源全部缓存分区；未答前原合同保留，维护者负责内核过滤／助手可信身份／真实回归。没有静默扩大删除、全环境回退、自动安装或假计数。验证器默认四类存储回归再跑通过，Ruff／语法／diff检查通过；失败资格也走原finally，双平台新根0，未复制或挂载236GB复用内核镜像。
+
+## 2026-12-06 — EW13 first-party storage and graceful shutdown persistence
+
+Firefox159的本地LocalStorage／IndexedDB已沿原签名清理领域实现，不扩大Cookie分区、团队或HTTP缓存能力。仅真实default userContext顶层页面，以origin＋页面代际＋完整内容核对，跨BiDi连接重新识别context；其他容器／第三方frame不参与删除。Windows／Linux真实A／B／C、不同端口、同源另一容器及第三方分区保留原值，清理、导航／内容变化拒绝、普通重开均通过。Windows1280／900明暗／键盘及LinuxGTK原生操作／独立读回通过。
+
+同一IndexedDB脚本复用两核；原生结构化复制／类型标签／Map与Set原生遍历／字节数组原生Base64适配Firefox沙箱包装。实际File回归先以sc.unreadable失败，修复Blob／File类型分支后通过，DataView／File同长度变化均拒绝旧计划。自增对象仓库缺少完整key-generator信息时不清理；CacheStorage.open有创建竞态，尚未开放。空读零新建、11MiB拒绝、升级阻塞、预览取消、旧连接／句柄释放均有实测，不把资格脚本的直接缓存删除当成产品支持。
+
+Linux正常重开出现清理后旧值恢复，原失败site-gecko-storage-linux-native-reopen.log保留。共享停止循环即使协议browser.close成功也立刻发送SIGHUP；Firefox被打断落盘，Windows未出现同一反例。只在协议关闭失败时保留原OS重试后，相同Linux闭环、实际GTK及Chromium双平台／Windows双核Cookie生命周期通过。没有增加固定延迟或直改浏览器文件；原10秒等待及终止告警保留。此原因以本次匹配内核／退出路径为边界，不把所有持久化问题归于信号。
+
+最终真实PG／RLS／当前租约／权限撤销／Tauri及Chromium加密交接回归通过。候选Gecko团队用例真实得到core.teamUnsupported，移除不可达的成功分支，改为验证已安装真实内核仍在创建环境数据／浏览器前被限制；该观察不关闭AG01／AG02。Firefox完整Cookie分区、HTTP缓存和确定性身份恢复继续开放。
+
+Windows Agent／侧车8bfd87de5452b6dc、Desktop a44e6b794a16edd7；Linux Agent／侧车8d41837ab60ab2df、Desktop4bf3f7c26dbe534b，前端DbNb6g9W／OfN13rql。完整source／artifact SHA和原始证据在dist-win/site-gecko-storage-artifacts.json。构建后仅IPC的cfg(test)资源收尾有变化，生产停止／存储源码不变，复用相符的实际用户流证据，不重建第二套环境。
+
+本任务实际测试残留定位到5处固定PID目录、未等待SQLx关闭、忽略remove_dir_all错误的旧夹具。现复用既有TempDir、先关闭池、恢复FURY_HOME、异步清理且断言消失；IPC11项连续两次通过、最终Agent528通过／2项既有忽略，未变的另四包复用原完整回归，共830通过。核对退出PID118884／261892／85404后，15个仅含测试SQLite的旧根及无引用旧JS DjaofxbA已原生实际删除8530071字节；新5类根无残余。历史宿主拒删根、未知资源、复用缓存、当前产物和必要回滚保留，没有替代工具重试拒删对象。
+
+EW13从待办转为部分，EW原26为12已验／9部分／5待办；PM原14为11已验／3部分，AG原17仍17待办。关掉的是本地第一方存储闭环、此次退出落盘缺陷及5处测试残留，不是所有Firefox／全局任务。当前安装、真实用户数据、系统代理和外部服务未改；按原授权提交并同步a5116107的custom/main，不创建PR或发行。

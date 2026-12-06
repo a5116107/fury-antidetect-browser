@@ -918,3 +918,29 @@ CacheStorage直接用目标storage key的协议，100条分页读取缓存请求
 该结果不进入产品默认清理，也不将HTTP缓存作为已完成选项。EW12由未开始改记资格验证部分完成，仍缺第三方分区隔离及可信助手生产集成；EW原26现在12已验／8部分／6待办，其他任务定义和总数不变。已向用户提出明确取舍：保留原严格分区隔离并补当前内核接口，或允许用户单独明确选择“同一来源的全部缓存分区”；未答前保留原合同，不扩大删除范围。对应维护者负责后续内核过滤／精确消息和包身份实现，用户只需决定是否修订这条范围。
 
 本阶段仅新增可重复资格验证、私有X11入口和上述证据，无新产品API、自动扩展或用户安装改动。所有失败／成功测试均走原finally回收，Windows／Linux新临时根为0，历史拒删数据和复用236GB内核构建镜像保留；未挂载或复制新源码／构建环境。
+
+## 38. Firefox 第一方存储独立适配合同
+
+沿同一清理领域推进Camoufox159的LocalStorage／IndexedDB／CacheStorage，不借此放开来源不完整的Cookie删除／HTTP网络缓存。仅准确origin、default userContext中的真实顶层页面；其他容器、子frame和嵌入第三方分区排除且实测保留。每次开始／结束核对页面origin、context和当前权限；页面导航／重建使旧计划失效，不由URL字符串选择错误容器。
+
+复用既有BiDi Client、独立sandbox、HMAC计划／环境锁／取消／加密回执与现有IDB稳定编码；不另建服务或扩展。预览完整读取与内容修订，清理前重读比较，写入只使用沙箱内所选来源的原生存储接口，单类型完成后读回。IndexedDB活动连接阻塞时停止并给出需核对／未完成，不关闭用户页面；超时和清理失败不自动重试、无全环境回退。脚本不调用网页覆盖的函数，句柄／事务／协议会话在正常、异常、取消和超限后释放。
+
+先以真实Windows／Linux159验证协议和隔离能力，再集成产品。测试含A／B／C、另一端口、同来源另一容器、真实嵌入第三方、同条数内容变化、超限／阻塞／取消／撤权／重复请求、原页保留和正常重开读回。界面明确尚未开放Cookie和HTTP缓存，只允许已验证存储；默认不将未知项作为通过，现有Chromium行为和原所有任务总数保持。
+
+### 38.1 第一方存储闭环、退出持久化修复与已验证边界
+
+LocalStorage／IndexedDB已经接入原清理计划／执行／读回服务，不另留一套执行器。每次BiDi会话重新读取default userContext的真实顶层页面，并绑定来源、页面代际和稳定内容；旧会话context ID不跨连接复用。其他容器、端口及第三方frame排除，导航、内容变化和浏览器重开均使旧计划失效。
+
+共享IndexedDB读取脚本原位修正跨内核对象识别和二进制编码：Firefox沙箱的跨域包装会让`instanceof`及直接字节数组读取失真；使用原生结构化复制、真实类型标签、Map／Set原生遍历和字节数组原生Base64。新增File及DataView回归，修复File标签被误归为未知对象的问题；相同长度的文件元数据或DataView内容变化都会拒绝旧计划。没有引入第二份Gecko专用IndexedDB编码。
+
+Linux重开测试最初确实失败：当场读回为零，正常停止／重启后`fixture`旧值恢复。定位到共享停止循环在`browser.close`已成功后，仍于第一次等待轮次发送SIGHUP；该信号对Chromium是正常退出，对Firefox会打断存储落盘。现仅在协议关闭失败时走原OS重试，保留原10秒有界等待和未落盘终止告警；没有增加睡眠、直接改数据库或降低持久化断言。相同真实Linux159用例修复后通过，Windows双核及团队加密关闭回归通过。
+
+实际验证（源摘要／产物身份见`dist-win/site-gecko-storage-artifacts.json`，日志同前缀）：
+- `python tools/verify-site-data.py --agent target/release/fury-agent.exe --core <既有Windows158> --gecko-root <已验证159> --desktop target/debug/fury-desktop.exe`：真实A／B／C、不同端口、同来源另一容器、第三方分区原值保留；签名计划／同长度变更拒绝、导航拒绝、11MiB限制、空读零新建、升级阻塞、预览取消与句柄释放、正常重开后目标仍为空全部通过。真实1280／900、明暗、键盘、原页保留和独立浏览器读回通过。
+- 同一验证器在Linux原生Agent／159／GTK中通过上述矩阵和正常重开；沿已有`verify-focus.py --site-data --gecko-archive <已缓存Linux159> --window-manager <已有私有WM>`入口，独立X11／DBus／keyring退出回收。最终LinuxDesktop构建先于该次原生界面启动完成，不用WSLg观察替代原PM14手工输入验收。
+- 不带Gecko参数的Windows／Linux158原生清理回归通过，包含真实复杂数据库、离线响应、106条响应分页、页面覆盖隔离、不同来源／第三方分区保留。`verify-cookie-lifecycle.py`在Windows双核通过临时启动／已有环境复用、普通与headless关闭重开Cookie保留、取消、失败、池内独占和精确管理边界。
+- `verify-profile-metadata-team.py --cookie-lifecycle --gecko-root <159> --desktop <最终WindowsDesktop>`通过真实PG／RLS／当前租约、仅管理权／撤权、站点清理和Cookie导入导出、Tauri／加密交接回归。Firefox团队环境仍在创建浏览器与用户数据前返回`core.teamUnsupported`；该限制也已真实验证，不能写成Firefox团队清理已支持。
+
+明确保留的缺口：Firefox的CacheStorage缺少已验证、不会在竞态中创建缺失缓存的读取接口；自增IndexedDB对象仓库缺少完整key-generator状态；遇到这些情况不派发删除，分别显示受限／待核对。Firefox Cookie完整分区来源、HTTP网络缓存和团队安全能力仍未放开。EW13由待办转为部分完成；EW原26项为12已验／9部分／5待办，EW11／EW14的整体两核验收不冲销；PM原14仍11已验／3部分，AG原17仍17待办。
+
+5处旧IPC测试的临时数据库生命周期同时原位修复：改用既有TempDir、等待SQLx关闭、恢复原FURY_HOME、异步回收后断言目录不存在，不再用PID固定目录和忽略删除错误。IPC聚焦11项连续两次通过，最终Agent528通过／2项既有忽略；未变的Desktop62／Platform18／Server69／Shared153复用原完整回归证据，合计830通过。5类新目录均无残留；确认退出且仅含测试SQLite的15个旧根及无引用旧入口DjaofxbA原生实际删除8530071字节。测试专用收尾不改变上述生产构建；前端当前入口为DbNb6g9W／OfN13rql，原失败证据、兼容缓存和必要回滚保留。没有更新已安装Fury、关闭真实用户环境、迁移真实库或修改系统代理。后续仍沿EW12／EW13的精确缓存资格、EW05–08的完整Firefox分区、EW21确定性恢复与EW22同领域HTTP适配推进，不以本子任务通过关闭整体。

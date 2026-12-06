@@ -11,6 +11,7 @@ import os
 import re
 from pathlib import Path
 import runpy
+import subprocess
 import time
 import uuid
 from urllib.parse import urlsplit
@@ -62,7 +63,7 @@ def evaluate(client,session,expression):
 
 SEED_OFFLINE="""async(value)=>{
  const db=await new Promise((ok,no)=>{const r=indexedDB.open('offline_fixture',1);r.onupgradeneeded=()=>{const s=r.result.createObjectStore('items');s.createIndex('by_value','label')};r.onerror=()=>no(r.error);r.onsuccess=()=>ok(r.result)});
- try{await new Promise((ok,no)=>{const t=db.transaction('items','readwrite');const complex={label:value,binary:new Uint8Array([1,2,3]),blob:new Blob([value]),map:new Map([['secret',value]]),set:new Set([value]),date:new Date(12345),large:12345678901234567890n};complex.self=complex;t.objectStore('items').put(complex,'entry');t.oncomplete=ok;t.onerror=no})}finally{db.close()}
+ try{await new Promise((ok,no)=>{const t=db.transaction('items','readwrite');const complex={label:value,binary:new Uint8Array([1,2,3]),blob:new Blob([value]),file:new File([value],'fixture.bin',{type:'application/octet-stream',lastModified:12345}),view:new DataView(new Uint8Array([7,8,9]).buffer),map:new Map([['secret',value]]),set:new Set([value]),date:new Date(12345),large:12345678901234567890n};complex.self=complex;t.objectStore('items').put(complex,'entry');t.oncomplete=ok;t.onerror=no})}finally{db.close()}
  await (await caches.open('offline_fixture')).put('/offline',new Response(value,{headers:{'X-Fixture':'fixed'}}));return true;
 }"""
 READ_OFFLINE="""async()=>{
@@ -79,6 +80,145 @@ def seed_offline(client,session,value):
 
 def read_offline(client,session):
     return evaluate(client,session,f'({READ_OFFLINE})()')
+
+
+class Gecko:
+    def __init__(self,endpoint):self.wire=WS(endpoint);self.wire.call('session.new',dict(capabilities={}))
+    def call(self,method,params=None):
+        return self.wire.call(method,params or {})
+    def close(self):
+        try:self.wire.call('session.end',{})
+        finally:self.wire.close()
+    def evaluate(self,context,expression,isolated=False):
+        target=dict(context=context)
+        if isolated:target['sandbox']='fury-site-data'
+        result=self.call('script.evaluate',dict(expression=f'(async()=>JSON.stringify(await ({expression})))()',target=target,awaitPromise=True,resultOwnership='none'))
+        assert result['type']=='success','Actual Gecko fixture script'
+        return json.loads(result['result']['value'])
+    def page(self,url,user='default'):
+        context=self.call('browsingContext.create',dict(type='tab',userContext=user))['context']
+        self.call('browsingContext.navigate',dict(context=context,url=url,wait='complete'))
+        return context
+
+
+def qualify_gecko(opened,port):
+    with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:qualify_gecko_context(client,port)
+
+
+def qualify_gecko_context(client,port):
+    url=f'http://a.site.localhost:{port}/'
+    context=client.page(url)
+    assert client.evaluate(context,f'({SEED_OFFLINE})("GECKO_FIXTURE_SECRET")')
+    script=(HERE.parent/'agent/src/cookies/manage/indexed-db.js').read_text(encoding='utf-8')
+    first=client.evaluate(context,f'({script})()',True)
+    assert first.get('ok'),first.get('code')
+    assert first==client.evaluate(context,f'({script})()',True),'Gecko isolated structured content is stable'
+    assert client.evaluate(context,"({origin:location.origin,user:typeof indexedDB.databases,cache:typeof caches,top:self===top})",True)==dict(origin=url.rstrip('/'),user='function',cache='object',top=True)
+    tree=client.call('browsingContext.getTree',dict(root=context))['contexts'][0]
+    print('GECKO_STORAGE_TREE',sorted(tree),'user',tree.get('userContext'),flush=True)
+    assert client.evaluate(context,"(async()=>{localStorage.setItem('gecko','VALUE');return localStorage.length})()",True)==1
+    cleared=client.evaluate(context,"(async()=>{localStorage.clear();for(const d of await indexedDB.databases())await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase(d.name);r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('blocked')});for(const n of await caches.keys())await caches.delete(n);return {local:localStorage.length,db:(await indexedDB.databases()).length,cache:(await caches.keys()).length}})()",True)
+    assert cleared==dict(local=0,db=0,cache=0)
+    assert client.evaluate(context,f'({READ_OFFLINE})()')==dict(db=None,cache=None)
+    print('GECKO_STORAGE_QUALIFICATION: PASS (actual159 sandbox first-party LocalStorage/IndexedDB/CacheStorage, stable complex content, exact deletion and independent page readback)',flush=True)
+
+
+def gecko_evaluate(opened,url,expression,child=False):
+    with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:
+        tree=client.call('browsingContext.getTree',{})['contexts']
+        if child:tree=[c for root in tree for c in root.get('children',[])]
+        context=next(c['context'] for c in tree if c['url']==url and c['userContext']=='default')
+        return client.evaluate(context,expression)
+
+
+def managed_gecko(agent,profile,opened,port,other_port):
+    urls=[f'http://a.site.localhost:{port}/',f'http://b.other.localhost:{port}/embed',f'http://c.peer.localhost:{port}/',f'http://a.site.localhost:{other_port}/']
+    def read(url,expression,child=False):return gecko_evaluate(opened,url,expression,child)
+    def seed(url,value,child=False):
+        assert read(url,f'({SEED_OFFLINE})({json.dumps(value)})',child)
+        assert read(url,f'localStorage.setItem("fixture",{json.dumps(value)}),true',child)
+    def manage(body,request=None,**flags):return agent.call('profile.cookies.manage',dict(id=profile,request_id=request or str(uuid.uuid4()),operation=body),**flags)
+    def plan(input):return manage(dict(action='site_plan',input=input))
+    def apply(input,preview,**flags):return manage(dict(action='site_apply',input=input,token=preview['token'],ack=True),**flags)
+    def context_ids():
+        with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:
+            return {client.evaluate(c['context'],'JSON.stringify([location.href,performance.timeOrigin])') for c in client.call('browsingContext.getTree',{})['contexts'] if c['userContext']=='default'}
+    for n,url in enumerate(urls):seed(url,f'GECKO_SECRET_{n}')
+    partition=urls[0]+'partition';seed(partition,'GECKO_PARTITION_SECRET',True)
+    with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:
+        user=client.call('browser.createUserContext',{})['userContext']
+        context=client.page(urls[0],user)
+        assert client.evaluate(context,f'({SEED_OFFLINE})("GECKO_CONTAINER_SECRET")')
+        assert client.evaluate(context,'localStorage.setItem("fixture","GECKO_CONTAINER_SECRET"),true')
+    input=dict(origin=urls[0],cookies=False,local_storage=True,indexed_db=True,cache_storage=False)
+    original_pages=context_ids()
+    preview=plan(input);assert preview['can_apply'] and preview['local_storage']==1 and preview['indexed_db']==1,preview
+    assert 'SECRET' not in json.dumps(preview)
+    for mutation in ["v.file=new File([v.label],'changed.bin',{type:v.file.type,lastModified:v.file.lastModified})",'v.view.setUint8(0,6)']:
+        preview=plan(input)
+        assert read(urls[0],"(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('offline_fixture');r.onsuccess=()=>ok(r.result);r.onerror=no});try{await new Promise((ok,no)=>{const tx=db.transaction('items','readwrite'),s=tx.objectStore('items'),r=s.get('entry');r.onsuccess=()=>{const v=r.result;"+mutation+";s.put(v,'entry')};tx.oncomplete=ok;tx.onerror=no})}finally{db.close()}return true})()")
+        apply(input,preview,error=True,code='sc.changed')
+        assert read(urls[0],'localStorage.getItem("fixture")')=='GECKO_SECRET_0'
+    preview=plan(input)
+    seed(urls[0],'GECKO_SECRET_X')
+    apply(input,preview,error=True,code='sc.changed')
+    assert read(urls[0],f'({READ_OFFLINE})()')==dict(db='GECKO_SECRET_X',cache='GECKO_SECRET_X')
+    preview=plan(input);result=apply(input,preview);assert result['state']=='applied',result
+    assert read(urls[0],'localStorage.length')==0
+    assert read(urls[0],f'({READ_OFFLINE})()')==dict(db=None,cache='GECKO_SECRET_X')
+    for n,url in enumerate(urls[1:],1):
+        assert read(url,'localStorage.getItem("fixture")')==f'GECKO_SECRET_{n}'
+        assert read(url,f'({READ_OFFLINE})()')==dict(db=f'GECKO_SECRET_{n}',cache=f'GECKO_SECRET_{n}')
+    assert read(partition,'localStorage.getItem("fixture")',True)=='GECKO_PARTITION_SECRET'
+    assert read(partition,f'({READ_OFFLINE})()',True)==dict(db='GECKO_PARTITION_SECRET',cache='GECKO_PARTITION_SECRET')
+    with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:
+        context=client.page(urls[0],user)
+        assert client.evaluate(context,'localStorage.getItem("fixture")')=='GECKO_CONTAINER_SECRET'
+        assert client.evaluate(context,f'({READ_OFFLINE})()')==dict(db='GECKO_CONTAINER_SECRET',cache='GECKO_CONTAINER_SECRET')
+        client.call('browser.removeUserContext',dict(userContext=user))
+    unsupported={**input,'local_storage':False,'indexed_db':False,'cache_storage':True}
+    blocked=plan(unsupported);assert not blocked['can_apply'] and blocked['cache_storage_code']=='sc.geckoCache'
+    manage(dict(action='site_plan',input={**input,'cookies':True}),error=True,code='sc.geckoCookies')
+    assert original_pages==context_ids() and len(context_ids())>=len(urls),'All original default pages remain; only the fixture container was explicitly removed'
+    seed(urls[0],'GECKO_NAVIGATION_SECRET')
+    preview=plan(input)
+    with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:
+        context=next(c['context'] for c in client.call('browsingContext.getTree',{})['contexts'] if c['url']==urls[0] and c['userContext']=='default')
+        client.call('browsingContext.navigate',dict(context=context,url=urls[0]+'changed',wait='complete'))
+    apply(input,preview,error=True,code='sc.changed')
+    assert read(urls[0]+'changed','localStorage.getItem("fixture")')=='GECKO_NAVIGATION_SECRET'
+    # Re-identify the changed page in the current session, never replay its old id.
+    with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:
+        context=next(c['context'] for c in client.call('browsingContext.getTree',{})['contexts'] if c['url']==urls[0]+'changed')
+        client.call('browsingContext.navigate',dict(context=context,url=urls[0],wait='complete'))
+    assert read(urls[0],"(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('auto_fixture',1);r.onupgradeneeded=()=>r.result.createObjectStore('items',{autoIncrement:true});r.onsuccess=()=>ok(r.result);r.onerror=no});db.close();return true})()")
+    incomplete=plan(input);assert not incomplete['can_apply'] and incomplete['indexed_db_code']=='sc.unreadable'
+    assert read(urls[0],"(async()=>{await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('auto_fixture');r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('leaked auto read')});return true})()")
+    assert read(urls[0],"(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('offline_fixture');r.onsuccess=()=>ok(r.result);r.onerror=no});try{await new Promise((ok,no)=>{const t=db.transaction('items','readwrite');t.objectStore('items').put(new Uint8Array(11*1024*1024),'oversized');t.oncomplete=ok;t.onerror=no})}finally{db.close()}return true})()")
+    large=plan(input);assert not large['can_apply'] and large['indexed_db_code']=='ck.tooLarge',large
+    assert read(urls[0],"(async()=>{await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('offline_fixture');r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('leaked large read')});return true})()")
+    empty=plan(input);assert empty['can_apply'] and empty['indexed_db']==0
+    assert read(urls[0],'indexedDB.databases().then(d=>d.length)')==0,'Read-only empty preview creates no database'
+    assert read(urls[0],"(async()=>{window.fixtureBusyDB=await new Promise((ok,no)=>{const r=indexedDB.open('busy_fixture',1);r.onsuccess=()=>ok(r.result);r.onerror=no});window.fixtureUpgrade=indexedDB.open('busy_fixture',2);window.fixtureUpgrade.onsuccess=()=>window.fixtureUpgrade.result.close();return true})()")
+    busy_input={**input,'local_storage':False}
+    busy=plan(busy_input);assert not busy['can_apply'] and busy['indexed_db_code']=='sc.busy',busy
+    request=str(uuid.uuid4())
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        pending=pool.submit(manage,dict(action='site_plan',input=busy_input),request=request,error=True,code='ck.cancelled')
+        end=time.monotonic()+3;cancelled=False
+        while time.monotonic()<end and not pending.done():
+            progress=agent.call('profile.cookies.status',dict(id=profile,request_id=request))
+            if progress.get('operation',{}).get('stage')=='exchanging' and progress['operation']['can_cancel']:
+                cancelled=agent.call('profile.cookies.cancel',dict(id=profile,request_id=request))['operation']['cancel_requested'];break
+            time.sleep(.02)
+        assert cancelled,'Long Gecko preview cancellation is acknowledged'
+        pending.result(timeout=15)
+    assert read(urls[0],'(window.fixtureBusyDB.close(),delete window.fixtureBusyDB,true)')
+    assert read(urls[0],"(async()=>{await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('busy_fixture');r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('leaked busy read')});return true})()")
+    final=plan(input);assert apply(input,final)['state']=='applied'
+    print('GECKO_STORAGE_RUNTIME: PASS (actual159 signed content plan/apply; same-size mutation rejection; exact LocalStorage/IndexedDB readback; B/C/other-port/third-party partition/other user container retained; original pages untouched; unsupported cache and Cookie paths zero writes)',flush=True)
+    print('GECKO_STORAGE_GUARDS: PASS (same-size File metadata and DataView mutations invalidate old plans; navigation invalidates signed plan; missing key-generator metadata blocks auto-increment stores; large structured data refused without writes; empty reads create nothing; busy upgrade/cancellation handled; all preview database handles released)',flush=True)
+    return input,plan(input)
 
 
 def cache_extension(agent,profile):
@@ -346,11 +486,16 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
             alerts=[Atspi.Text.get_text(n.get_text_iface(),0,-1) if n.get_text_iface() else n.get_name() for n in nodes() if n.get_role()==Atspi.Role.ALERT]
             runpy.run_path(str(HERE/'verify-linux.py'))['capture_window'](desktop.pid,1280,800,HERE.parent/'dist-win/site-data-linux-native-failed.png')
             raise AssertionError(f'{label}; observed LocalStorage text: {sorted(observed)}; alerts: {alerts}') from error
-    session=client.call('Target.attachToTarget',dict(targetId=target,flatten=True))['sessionId']
-    other=client.call('Target.attachToTarget',dict(targetId=peer,flatten=True))['sessionId']
-    assert evaluate(client,session,"localStorage.setItem('native-cleanup','NATIVE_SECRET');true")
-    assert evaluate(client,other,"localStorage.setItem('native-keep','PEER_SECRET');true")
-    seed_offline(client,session,'NATIVE_OFFLINE_SECRET');seed_offline(client,other,'PEER_OFFLINE_SECRET')
+    gecko=os.environ.get('FURY_SITE_DATA_ENGINE')=='gecko'
+    session=target if gecko else client.call('Target.attachToTarget',dict(targetId=target,flatten=True))['sessionId']
+    other=peer if gecko else client.call('Target.attachToTarget',dict(targetId=peer,flatten=True))['sessionId']
+    def inspect(session,expression):
+        return gecko_evaluate({'ws_endpoint':os.environ['FURY_SITE_DATA_WS']},session,expression) if gecko else evaluate(client,session,expression)
+    def offline(session):return inspect(session,f'({READ_OFFLINE})()')
+    assert inspect(session,"localStorage.setItem('native-cleanup','NATIVE_SECRET'),true")
+    assert inspect(other,"localStorage.setItem('native-keep','PEER_SECRET'),true")
+    assert inspect(session,f'({SEED_OFFLINE})("NATIVE_OFFLINE_SECRET")')
+    assert inspect(other,f'({SEED_OFFLINE})("PEER_OFFLINE_SECRET")')
     origin=os.environ['FURY_SITE_DATA_ORIGIN']
     agent.call('profile.cookies.import',dict(id=profile,cookies=[dict(name='native_clear',value='NATIVE_COOKIE_SECRET',domain=urlsplit(origin).hostname,path='/')]))
     source=agent.call('profiles.get',dict(id=profile))
@@ -361,7 +506,10 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
     runpy.run_path(str(HERE/'verify-linux.py'))['type_input'](desktop.pid,entry,origin)
     text(origin)
     action('IndexedDB databases',Atspi.Role.CHECK_BOX)
-    action('Offline caches (CacheStorage)',Atspi.Role.CHECK_BOX)
+    if not gecko:action('Offline caches (CacheStorage)',Atspi.Role.CHECK_BOX)
+    else:
+        assert not control('Cookies',Atspi.Role.CHECK_BOX).get_state_set().contains(Atspi.StateType.SENSITIVE)
+        assert not control('Offline caches (CacheStorage)',Atspi.Role.CHECK_BOX).get_state_set().contains(Atspi.StateType.SENSITIVE)
     IDENTITY['WAIT'](lambda:site_button('Preview cleanup').get_state_set().contains(Atspi.StateType.SENSITIVE),'Native preview is enabled',10)
     assert site_button('Preview cleanup').get_action_iface().do_action(0)
     consent='I confirm this scope and irreversible deletion, keeping all pages open.'
@@ -369,34 +517,40 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
     assert not site_button('Clear confirmed data').get_state_set().contains(Atspi.StateType.SENSITIVE)
     capture=runpy.run_path(str(HERE/'verify-linux.py'))['capture_window']
     capture(desktop.pid,1280,800,HERE.parent/'dist-win/site-data-linux-preview.png')
-    assert evaluate(client,session,"localStorage.setItem('native-cleanup','CHANGED_SECRET');true")
+    assert inspect(session,"localStorage.setItem('native-cleanup','CHANGED_SECRET'),true")
     action(consent,Atspi.Role.CHECK_BOX)
     site_button('Clear confirmed data').get_action_iface().do_action(0)
     text('The actor, environment, pages or site data changed. Review a fresh plan before clearing.')
-    assert evaluate(client,session,"localStorage.getItem('native-cleanup')")=='CHANGED_SECRET'
+    assert inspect(session,"localStorage.getItem('native-cleanup')")=='CHANGED_SECRET'
     site_button('Check current data').get_action_iface().do_action(0)
     control(consent,Atspi.Role.CHECK_BOX)
     action(consent,Atspi.Role.CHECK_BOX)
     site_button('Clear confirmed data').get_action_iface().do_action(0)
     site_button('Check current data')
-    assert evaluate(client,session,'localStorage.length')==0
-    assert read_offline(client,session)==dict(db=None,cache=None)
-    assert read_offline(client,other)==dict(db='PEER_OFFLINE_SECRET',cache='PEER_OFFLINE_SECRET')
-    assert evaluate(client,other,"localStorage.getItem('native-keep')")=='PEER_SECRET'
-    assert not any(c['name']=='native_clear' for c in agent.call('profile.cookies.export',dict(id=profile))['cookies'])
-    targets={t['targetId'] for t in client.call('Target.getTargets',{})['targetInfos']}
-    assert target in targets and peer in targets
+    assert inspect(session,'localStorage.length')==0
+    assert offline(session)==dict(db=None,cache='NATIVE_OFFLINE_SECRET' if gecko else None)
+    assert offline(other)==dict(db='PEER_OFFLINE_SECRET',cache='PEER_OFFLINE_SECRET')
+    assert inspect(other,"localStorage.getItem('native-keep')")=='PEER_SECRET'
+    assert gecko==any(c['name']=='native_clear' for c in agent.call('profile.cookies.export',dict(id=profile))['cookies'])
+    if gecko:
+        assert inspect(session,'location.href')==target and inspect(other,'location.href')==peer
+    else:
+        targets={t['targetId'] for t in client.call('Target.getTargets',{})['targetInfos']}
+        assert target in targets and peer in targets
     capture(desktop.pid,1280,800,HERE.parent/'dist-win/site-data-linux-result.png')
     site_button('Check current data').get_action_iface().do_action(0)
     control(consent,Atspi.Role.CHECK_BOX)
     assert not site_button('Clear confirmed data').get_state_set().contains(Atspi.StateType.SENSITIVE)
-    assert evaluate(client,session,'localStorage.length')==0
-    print('SITE_CLEANUP_LINUX_NATIVE: PASS (actual GTK/WebKit controls; explicit origin and irreversible confirmation; changed-plan rejection before writes; Cookie/LocalStorage/IndexedDB/CacheStorage independent browser readback; peer storage and both original pages retained; recheck is read-only)',flush=True)
+    assert inspect(session,'localStorage.length')==0
+    print('SITE_CLEANUP_LINUX_NATIVE: PASS (actual GTK/WebKit controls; explicit origin and irreversible confirmation; changed-plan rejection before writes; '+('LocalStorage/IndexedDB clear; Cookie/CacheStorage controls disabled and data retained' if gecko else 'Cookie/LocalStorage/IndexedDB/CacheStorage clear')+'; independent browser readback; peer storage and both original pages retained; recheck is read-only)',flush=True)
 
 
 def run(args):
     before=HELPERS['desktop_config_digest']() if os.name=='nt' else None
-    with HELPERS['fixture_home']('fury-site-data-') as directory, contextlib.ExitStack() as stack:
+    gecko=bool(getattr(args,'gecko_root',None) or getattr(args,'gecko_archive',None))
+    # Gecko encodes partition keys into disk paths; keep this fixture prefix
+    # short so Windows legacy path limits do not turn teardown into a failure.
+    with HELPERS['fixture_home']('fury-') as directory, contextlib.ExitStack() as stack:
         home=Path(directory)
         server=stack.enter_context(HELPERS['serve'](http.server.ThreadingHTTPServer(('127.0.0.1',0),Origin)))
         server.http_hits={}
@@ -405,40 +559,84 @@ def run(args):
         port=server.server_address[1]
         front=stack.enter_context(HELPERS['serve'](HELPERS['proxy']('fixture','fixture-secret',{})))
         agent=HELPERS['Agent'](args.agent.resolve(),args.core.resolve(),home)
+        link=None
         try:
             agent.start()
             agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='fixture',password='fixture-secret'))
             persona=next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
-            profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='Site data fixture',notes='',tags=[],status='',persona_id=persona,fp_seed=7654321,proxy_id=None,allow_no_proxy=True,timezone='Etc/UTC',languages=['en-US','en'],start_urls=[],overrides={},last_opened_at=None))['id']
+            overrides={}
+            if getattr(args,'gecko_root',None):
+                root=args.gecko_root.resolve();manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
+                assert manifest['version']=='camoufox-159.0-beta.43'
+                binary=(root/manifest['executable']).resolve();assert binary.is_relative_to(root)
+                assert IDENTITY['hashlib'].sha256(binary.read_bytes()).hexdigest()==manifest['executable_sha256']
+                link=home/'core-versions'/manifest['version'];link.parent.mkdir()
+                if os.name=='nt':subprocess.run(['cmd','/d','/c','mklink','/J',str(link),str(root)],check=True,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
+                else:link.symlink_to(root,target_is_directory=True)
+                overrides={'core_version':manifest['version']}
+            elif getattr(args,'gecko_archive',None):
+                agent.call('core.installVersion',dict(version='camoufox-159.0-beta.43',path=str(args.gecko_archive.resolve())))
+                def installed():
+                    state=agent.call('core.downloadStatus');assert state['stage']!='error',state.get('error')
+                    return state['stage']=='complete'
+                IDENTITY['WAIT'](installed,'Reuse verified local Gecko archive in isolated home',180)
+                overrides={'core_version':'camoufox-159.0-beta.43'}
+            starts=[]
+            if gecko and not args.qualify_only:
+                starts=[f'http://a.site.localhost:{port}/',f'http://b.other.localhost:{port}/embed',f'http://c.peer.localhost:{port}/',f'http://a.site.localhost:{other.server_address[1]}/'];Origin.embedded=starts[0]+'partition'
+            profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='Site data fixture',notes='',tags=[],status='',persona_id=persona,fp_seed=7654321,proxy_id=None,allow_no_proxy=True,timezone='Etc/UTC',languages=['en-US','en'],start_urls=starts,overrides=overrides,last_opened_at=None))['id']
             extension=cache_extension(agent,profile) if getattr(args,'http_cache_qualify',False) else None
             opened=agent.call('profile.launch',dict(id=profile,cdp=True,headless=True))
-            if getattr(args,'http_cache_qualify',False):qualify_http_cache(opened,port,server,other,extension)
+            if gecko:
+                if args.qualify_only:qualify_gecko(opened,port)
+                else:
+                    data_input,preview=managed_gecko(agent,profile,opened,port,other.server_address[1])
+                    agent.call('profile.stop',dict(id=profile))
+                    opened=agent.call('profile.launch',dict(id=profile,cdp=True,headless=True))
+                    agent.call('profile.cookies.manage',dict(id=profile,request_id=str(uuid.uuid4()),operation=dict(action='site_apply',input=data_input,token=preview['token'],ack=True)),error=True,code='sc.changed')
+                    reopened=gecko_evaluate(opened,starts[0],'({keys:Object.keys(localStorage),oldFixture:localStorage.getItem("fixture")==="GECKO_NAVIGATION_SECRET",partitioned:localStorage.getItem("partitioned")!==null})')
+                    assert reopened['keys']==[],f'LocalStorage stays cleared after restart: {reopened}'
+                    assert gecko_evaluate(opened,starts[0],f'({READ_OFFLINE})()')==dict(db=None,cache='GECKO_NAVIGATION_SECRET')
+                    for n,url in enumerate(starts[1:],1):
+                        assert gecko_evaluate(opened,url,'localStorage.getItem("fixture")')==f'GECKO_SECRET_{n}'
+                        assert gecko_evaluate(opened,url,f'({READ_OFFLINE})()')==dict(db=f'GECKO_SECRET_{n}',cache=f'GECKO_SECRET_{n}')
+                    assert gecko_evaluate(opened,starts[0]+'partition',f'({READ_OFFLINE})()',True)==dict(db='GECKO_PARTITION_SECRET',cache='GECKO_PARTITION_SECRET')
+                    print('GECKO_STORAGE_REOPEN: PASS (normal managed stop/relaunch; old signed plan rejected; target deletion persists; B/C/other-port and third-party database/cache values retained across browser restart)',flush=True)
+            elif getattr(args,'http_cache_qualify',False):qualify_http_cache(opened,port,server,other,extension)
             elif args.qualify_only:qualify(opened,port)
             else:managed(agent,profile,opened,port,other.server_address[1])
             if args.desktop:
-                with contextlib.closing(WS(opened['ws_endpoint'])) as client:
-                    target,_=page(client,f'http://a.site.localhost:{port}/');peer,_=page(client,f'http://b.other.localhost:{port}/')
-                    previous={k:os.environ.get(k) for k in ['FURY_SITE_DATA_WS','FURY_SITE_DATA_ORIGIN','FURY_SITE_DATA_PEER']}
-                    os.environ.update(FURY_SITE_DATA_WS=opened['ws_endpoint'],FURY_SITE_DATA_ORIGIN=f'http://a.site.localhost:{port}',FURY_SITE_DATA_PEER=f'http://b.other.localhost:{port}')
+                with contextlib.ExitStack() as native_stack:
+                    client=None
+                    if gecko:target=f'http://a.site.localhost:{port}/';peer=f'http://b.other.localhost:{port}/embed'
+                    else:
+                        client=native_stack.enter_context(contextlib.closing(WS(opened['ws_endpoint'])))
+                        target,_=page(client,f'http://a.site.localhost:{port}/');peer,_=page(client,f'http://b.other.localhost:{port}/')
+                    previous={k:os.environ.get(k) for k in ['FURY_SITE_DATA_WS','FURY_SITE_DATA_ORIGIN','FURY_SITE_DATA_PEER','FURY_SITE_DATA_ENGINE']}
+                    os.environ.update(FURY_SITE_DATA_WS=opened['ws_endpoint'],FURY_SITE_DATA_ORIGIN=f'http://a.site.localhost:{port}',FURY_SITE_DATA_PEER=f'http://b.other.localhost:{port}',FURY_SITE_DATA_ENGINE='gecko' if gecko else 'chromium')
                     try:
                         if os.name=='nt':IDENTITY['native'](args,agent,home,profile,'verify-site-data-panel.mjs',[(900,560)] if args.compact_only else None)
                         else:
-                            with contextlib.ExitStack() as native_stack:native_linux(args,agent,home,profile,client,target,peer,native_stack)
+                            native_linux(args,agent,home,profile,client,target,peer,native_stack)
                     finally:
                         for k,value in previous.items():
                             if value is None:os.environ.pop(k,None)
                             else:os.environ[k]=value
-                        client.call('Target.closeTarget',dict(targetId=target));client.call('Target.closeTarget',dict(targetId=peer))
+                        if client:client.call('Target.closeTarget',dict(targetId=target));client.call('Target.closeTarget',dict(targetId=peer))
             agent.call('profile.stop',dict(id=profile))
         finally:
             if agent.process and agent.process.poll() is None:
                 with contextlib.suppress(Exception):
                     for id in agent.call('status')['running']:agent.call('profile.stop',dict(id=id))
             agent.stop()
+            if link is not None:
+                assert link.resolve()==args.gecko_root.resolve()
+                if os.name=='nt':os.rmdir(link)
+                else:link.unlink()
             if (home/'runtime.log').exists():(HERE.parent/'dist-win/site-data-agent.log').write_bytes((home/'runtime.log').read_bytes())
     if before is not None:assert HELPERS['desktop_config_digest']()==before
     print('SITE_DATA_CLEANUP: PASS (owned browsers/Agent/origins/profile scratch reclaimed; user data/settings retained)',flush=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--qualify-only',action='store_true');p.add_argument('--http-cache-qualify',action='store_true');p.add_argument('--desktop',type=Path);p.add_argument('--compact-only',action='store_true')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--gecko-root',type=Path);p.add_argument('--gecko-archive',type=Path);p.add_argument('--qualify-only',action='store_true');p.add_argument('--http-cache-qualify',action='store_true');p.add_argument('--desktop',type=Path);p.add_argument('--compact-only',action='store_true')
     run(p.parse_args())

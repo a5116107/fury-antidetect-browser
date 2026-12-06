@@ -4475,9 +4475,10 @@ impl Agent {
                     // A non-debug launch returns before its browser window
                     // exists. Gecko can first expose a startup dialog which
                     // accepts WM_CLOSE, then replaces it with the real window.
-                    // Delivery is not exit: retry once per second inside this
-                    // same bound, including after that early dialog accepted it.
-                    if attempt % 5 == 0 {
+                    // Retry OS delivery only when protocol shutdown failed.
+                    // SIGHUP is graceful for Chromium, but terminates Gecko
+                    // before its accepted browser.close can flush storage.
+                    if !protocol_closed && attempt % 5 == 0 {
                         asked = fury_platform::ask_to_close(&entry.child) || asked;
                     }
                 }
@@ -4878,9 +4879,9 @@ mod tests {
     #[allow(clippy::await_holding_lock)]
     async fn proxy_pool_ipc_round_trips_assignments_and_requires_recovery_confirmation() {
         let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let home = std::env::temp_dir().join(format!("fury-proxy-pool-ipc-{}", std::process::id()));
-        std::fs::remove_dir_all(&home).ok();
-        unsafe { std::env::set_var("FURY_HOME", &home) };
+        let home = crate::tmp::TempDir::new("proxy-pool-ipc");
+        let old_home = std::env::var_os("FURY_HOME");
+        unsafe { std::env::set_var("FURY_HOME", &*home) };
         let agent = super::Agent::new().await.expect("an agent in a scratch home");
         let proxy_id = agent.store.upsert_proxy(&crate::store::Proxy {
             id: String::new(), name: "sample endpoint".into(), kind: "http".into(),
@@ -4929,17 +4930,24 @@ mod tests {
         let recovered = agent.dispatch("proxyPools.recoverLease", serde_json::json!({ "id": lease.id, "confirm_closed": true })).await.unwrap();
         assert_eq!(recovered["released"], true);
 
+        agent.store.close_for_tests().await;
         drop(agent);
-        std::fs::remove_dir_all(&home).ok();
+        match old_home {
+            Some(value) => std::env::set_var("FURY_HOME", value),
+            None => std::env::remove_var("FURY_HOME"),
+        }
+        let path = home.to_owned();
+        home.close().await;
+        assert!(!path.exists(), "Pool IPC scratch is reclaimed after closing SQLite");
     }
 
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn stopping_a_closed_local_profile_releases_its_pool_endpoint() {
         let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let home = std::env::temp_dir().join(format!("fury-proxy-pool-stop-{}", std::process::id()));
-        std::fs::remove_dir_all(&home).ok();
-        unsafe { std::env::set_var("FURY_HOME", &home) };
+        let home = crate::tmp::TempDir::new("proxy-pool-stop");
+        let old_home = std::env::var_os("FURY_HOME");
+        unsafe { std::env::set_var("FURY_HOME", &*home) };
         let agent = super::Agent::new().await.expect("an agent in a scratch home");
         let proxy_id = agent.store.upsert_proxy(&crate::store::Proxy {
             id: String::new(), name: "stop endpoint".into(), kind: "http".into(),
@@ -4984,8 +4992,15 @@ mod tests {
         let stopped = agent.stop(profile_id).await.unwrap();
         assert_eq!(stopped["stopped"], true);
         assert!(agent.store.lease_proxy_for_profile(&pool_id, profile_id).await.unwrap().is_some());
+        agent.store.close_for_tests().await;
         drop(agent);
-        std::fs::remove_dir_all(&home).ok();
+        match old_home {
+            Some(value) => std::env::set_var("FURY_HOME", value),
+            None => std::env::remove_var("FURY_HOME"),
+        }
+        let path = home.to_owned();
+        home.close().await;
+        assert!(!path.exists(), "Stopped-profile scratch is reclaimed after closing SQLite");
     }
 
 
@@ -4993,9 +5008,9 @@ mod tests {
     #[allow(clippy::await_holding_lock)]
     async fn a_failed_pool_profile_start_releases_its_reservation_before_returning() {
         let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let home = std::env::temp_dir().join(format!("fury-proxy-pool-failed-start-{}", std::process::id()));
-        std::fs::remove_dir_all(&home).ok();
-        unsafe { std::env::set_var("FURY_HOME", &home) };
+        let home = crate::tmp::TempDir::new("proxy-pool-failed-start");
+        let old_home = std::env::var_os("FURY_HOME");
+        unsafe { std::env::set_var("FURY_HOME", &*home) };
         let previous_core = std::env::var_os("FURY_CORE");
         unsafe { std::env::set_var("FURY_CORE", home.join("missing-core.exe")) };
         let agent = super::Agent::new().await.expect("an agent in a scratch home");
@@ -5022,14 +5037,21 @@ mod tests {
         assert!(start.is_err(), "a missing browser core must stop this test launch");
         let lease = agent.store.lease_proxy_for_profile(&pool_id, &profile_id).await.unwrap();
         assert!(lease.is_some(), "the failed launch returned before freeing its reservation");
+        agent.store.close_for_tests().await;
         drop(agent);
         unsafe {
+            match old_home {
+                Some(value) => std::env::set_var("FURY_HOME", value),
+                None => std::env::remove_var("FURY_HOME"),
+            }
             match previous_core {
                 Some(value) => std::env::set_var("FURY_CORE", value),
                 None => std::env::remove_var("FURY_CORE"),
             }
         }
-        std::fs::remove_dir_all(&home).ok();
+        let path = home.to_owned();
+        home.close().await;
+        assert!(!path.exists(), "Failed-launch scratch is reclaimed after closing SQLite");
     }
 
     #[test]
@@ -5216,10 +5238,10 @@ mod exit_check_tests {
     #[allow(clippy::await_holding_lock)]
     async fn quitting_the_shell_waits_for_open_profiles() {
         let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let home = std::env::temp_dir().join(format!("fury-quit-test-{}", std::process::id()));
-        std::fs::remove_dir_all(&home).ok();
+        let home = crate::tmp::TempDir::new("quit-test");
+        let old_home = std::env::var_os("FURY_HOME");
         // SAFETY: the mutex above is what makes this single-threaded.
-        unsafe { std::env::set_var("FURY_HOME", &home) };
+        unsafe { std::env::set_var("FURY_HOME", &*home) };
         let agent = super::Agent::new().await.expect("an agent in a scratch home");
         let mut sleeper = if cfg!(windows) {
             let mut cmd = std::process::Command::new("ping.exe");
@@ -5269,7 +5291,15 @@ mod exit_check_tests {
         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
         assert!(flag());
         assert!(agent.idle().await, "the browser is gone; the reaper may let the agent go");
-        std::fs::remove_dir_all(&home).ok();
+        agent.store.close_for_tests().await;
+        drop(agent);
+        match old_home {
+            Some(value) => std::env::set_var("FURY_HOME", value),
+            None => std::env::remove_var("FURY_HOME"),
+        }
+        let path = home.to_owned();
+        home.close().await;
+        assert!(!path.exists(), "Shell-quit scratch is reclaimed after closing SQLite");
     }
 
     #[tokio::test]
@@ -5298,10 +5328,10 @@ mod exit_check_tests {
     #[allow(clippy::await_holding_lock)]
     async fn only_a_new_windows_profile_starts_on_8_gb() {
         let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let home = std::env::temp_dir().join(format!("fury-memory-test-{}", std::process::id()));
-        std::fs::remove_dir_all(&home).ok();
+        let home = crate::tmp::TempDir::new("memory-test");
+        let old_home = std::env::var_os("FURY_HOME");
         // SAFETY: the mutex above is what makes this single-threaded.
-        unsafe { std::env::set_var("FURY_HOME", &home) };
+        unsafe { std::env::set_var("FURY_HOME", &*home) };
         let agent = super::Agent::new().await.expect("an agent in a scratch home");
         let of = |os: &str| -> &'static str {
             let found = crate::personas::all().into_iter().find(|p| p.os.name == os && p.memory_gb == 16);
@@ -5374,7 +5404,15 @@ mod exit_check_tests {
         };
         assert_eq!(preview(true).await, Some(8), "the dialog says what saving will store");
         assert_eq!(preview(false).await, Some(16));
-        std::fs::remove_dir_all(&home).ok();
+        agent.store.close_for_tests().await;
+        drop(agent);
+        match old_home {
+            Some(value) => std::env::set_var("FURY_HOME", value),
+            None => std::env::remove_var("FURY_HOME"),
+        }
+        let path = home.to_owned();
+        home.close().await;
+        assert!(!path.exists(), "Memory-policy scratch is reclaimed after closing SQLite");
     }
 
     #[tokio::test]

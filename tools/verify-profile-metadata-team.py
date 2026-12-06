@@ -339,6 +339,25 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             active.clear();unlock(token,replacement['lock_token'])
             assert all(not agent.call('profiles.list') for agent in agents),'Team records never enter local inventory'
             print('COOKIE_TEAM_MANAGED: PASS (two actual Agents; fresh rights gate real writes/reads; revoke; normal encrypted handoff; force-lock loss; no local inventory)',flush=True)
+            if getattr(args,'gecko_root',None):
+                root=args.gecko_root.resolve();manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
+                profile=api('POST',f'/v1/projects/{project}/profiles',token,dict(name='Gecko storage team',persona_id=inline['persona_id'],fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy,overrides=dict(core_version=manifest['version'])))['id']
+                inline={**inline,'id':profile,'name':'Gecko storage team','overrides':dict(core_version=manifest['version'])}
+                permissions(full_rights);held=lock(member['token'])
+                link=member_agent.home/'core-versions'/manifest['version'];link.parent.mkdir(exist_ok=True)
+                if os.name=='nt':subprocess.run(['cmd','/d','/c','mklink','/J',str(link),str(root)],capture_output=True,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
+                else:link.symlink_to(root,target_is_directory=True)
+                try:
+                    member_agent.call('profile.launch',dict(id=profile,profile=inline,server=dict(url=base,token=member['token']),lock_token=held['lock_token'],profile_key='01'*32,key_generation=held['spec'].get('key_generation'),cdp=True,headless=True),error=True,code='core.teamUnsupported')
+                    assert profile not in member_agent.call('status')['running']
+                    assert not (member_agent.home/'profiles'/profile).exists()
+                    assert all(not agent.call('profiles.list') for agent in agents)
+                finally:
+                    unlock(member['token'],held['lock_token'])
+                    assert link.resolve()==root
+                    if os.name=='nt':os.rmdir(link)
+                    else:link.unlink()
+                print('GECKO_TEAM_BOUNDARY: PASS (actual PG/current lease; Firefox team launch explicitly gated before browser/data creation; no local inventory; full Gecko team storage acceptance remains open under AG01/AG02)',flush=True)
         except BaseException:
             for agent in agents:
                 if agent.log:agent.log.flush()
@@ -582,7 +601,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--server',type=Path,required=True)
     p.add_argument('--identity-only',action='store_true')
     p.add_argument('--cookie-lifecycle',action='store_true')
-    p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path)
+    p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path);p.add_argument('--gecko-root',type=Path)
     modes=p.add_mutually_exclusive_group();modes.add_argument('--tasks',action='store_true');modes.add_argument('--handoff',action='store_true');modes.add_argument('--proxy-source',action='store_true')
     args=p.parse_args()
     if args.cookie_lifecycle and not (args.agent and args.core):p.error('--cookie-lifecycle requires --agent and --core')

@@ -493,6 +493,8 @@ impl Jar for ChromiumJar {
 }
 struct GeckoJar<'a>(&'a str);
 impl Jar for GeckoJar<'_> {
+    fn storage<'a>(&'a mut self,origin:&'a str,kind:cleaning::Kind)->BoxFuture<'a,Result<cleaning::Storage>> {Box::pin(self.inspect_storage(origin,kind,None))}
+    fn clear_storage<'a>(&'a mut self,origin:&'a str,kind:cleaning::Kind,expected:&'a cleaning::Storage)->BoxFuture<'a,Result<()>> {Box::pin(async move{self.inspect_storage(origin,kind,Some(expected)).await.map(|_|())})}
     fn chromium(&self) -> bool {
         false
     }
@@ -869,6 +871,7 @@ mod tests {
         recreate_local:bool,
         other_storage:Vec<(cleaning::Kind,cleaning::Storage)>,
         fail_clear_storage:bool,
+        gecko:bool,
     }
     impl Jar for MemoryJar {
         fn storage<'a>(&'a mut self,_origin:&'a str,kind:cleaning::Kind)->BoxFuture<'a,Result<cleaning::Storage>>{Box::pin(async move{
@@ -882,7 +885,7 @@ mod tests {
             if self.fail_clear_storage {return Err(coded("sc.needsReview"));}Ok(())
         })}
         fn chromium(&self) -> bool {
-            true
+            !self.gecko
         }
         fn read(&mut self) -> BoxFuture<'_, Result<Vec<Value>>> {
             Box::pin(async move {
@@ -1423,6 +1426,21 @@ mod tests {
         let mut checks=0;
         let result=execute(&mut jar,&tags,request(command),||{checks+=1;let denied=checks==2;async move{if denied{Err(coded("ck.accessChanged"))}else{Ok(())}}}).await;
         assert!(result.is_err());assert_eq!(checks,2);assert_eq!(jar.storage_writes,0);
+    }
+
+    #[tokio::test]
+    async fn site_cleanup_gecko_storage_never_reads_or_mutates_unknown_cookie_partitions(){
+        let vault=crate::vault::Vault::for_tests([37;32]);let tags=Tags{vault:&vault,profile:"gecko-storage",context:"actor"};
+        let observed=cleaning::Storage{key:"gecko:default:https://shop.example.test".into(),tabs:vec!["document-generation".into()],items:vec![json!(["fixture","PRIVATE"])]};
+        let mut jar=MemoryJar{gecko:true,local:Some(observed.clone()),other_storage:vec![(cleaning::Kind::IndexedDb,observed)],rows:vec![cookie("keep","shop.example.test","/","COOKIE_SECRET")],..Default::default()};
+        let input=json!({"origin":"https://shop.example.test/","cookies":false,"local_storage":true,"indexed_db":true});
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        assert_eq!(plan["can_apply"],true);assert!(!plan.to_string().contains("PRIVATE"));assert_eq!(jar.reads,0);
+        let result=execute(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),||async{Ok(())}).await.unwrap();
+        assert_eq!(result["state"],"applied");assert_eq!(jar.storage_writes,2);assert_eq!(jar.writes,0);assert_eq!(jar.reads,0);assert_eq!(jar.rows[0]["value"],"COOKIE_SECRET");
+        let mut invalid=input.clone();invalid["cookies"]=json!(true);
+        let error=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":invalid})),||async{Ok(())}).await.unwrap_err();
+        assert_eq!(error.downcast_ref::<crate::ipc::Coded>().unwrap().code,"sc.geckoCookies");assert_eq!(jar.reads,0);assert_eq!(jar.writes,0);
     }
 
     #[tokio::test]

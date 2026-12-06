@@ -150,7 +150,17 @@ fn storage_code(error: &anyhow::Error) -> &'static str {
         Some("sc.busy") => "sc.busy",
         Some("sc.changed") => "sc.changed",
         Some("sc.needsReview") => "sc.needsReview",
+        Some("sc.geckoCache") => "sc.geckoCache",
         _ => "sc.pageRequired",
+    }
+}
+fn script_code(value: &Value) -> &'static str {
+    match value.as_str() {
+        Some("sc.busy") => "sc.busy",
+        Some("sc.changed") => "sc.changed",
+        Some("ck.tooLarge") => "ck.tooLarge",
+        Some("sc.unsupported") => "sc.unsupported",
+        _ => "sc.unreadable",
     }
 }
 fn stopped(error: &anyhow::Error) -> &'static str {
@@ -180,7 +190,7 @@ where
         _ => return Err(coded("sc.invalid")),
     };
     let (origin, host, site) = origin(&input)?;
-    check(jar.chromium(), "sc.unsupported")?;
+    check(jar.chromium() || !input.cookies, "sc.geckoCookies")?;
     let snapshot = if input.cookies {
         read(jar, tags).await?
     } else {
@@ -388,12 +398,7 @@ impl ChromiumJar {
                 check(reply.get("exceptionDetails").is_none(), "sc.unreadable")?;
                 let value = &reply["result"]["value"];
                 if value["ok"] != true {
-                    return Err(coded(match value["code"].as_str() {
-                        Some("sc.busy") => "sc.busy",
-                        Some("sc.changed") => "sc.changed",
-                        Some("ck.tooLarge") => "ck.tooLarge",
-                        _ => "sc.unreadable",
-                    }));
+                    return Err(coded(script_code(&value["code"])));
                 }
                 let mut items = value["items"]
                     .as_array()
@@ -600,4 +605,111 @@ impl ChromiumJar {
             (Ok(_), Err(_)) => Err(coded("sc.needsReview")),
         }
     }
+}
+
+impl GeckoJar<'_> {
+    pub(super) async fn inspect_storage(
+        &mut self,
+        origin: &str,
+        kind: Kind,
+        expected: Option<&Storage>,
+    ) -> Result<Storage> {
+        // CacheStorage.open creates absent caches; BiDi159 has no read-only
+        // enumeration by native cache identity. Do not introduce a preview race.
+        check(kind != Kind::CacheStorage, "sc.geckoCache")?;
+        let mut client = crate::bidi::Client::connect(self.0).await?;
+        let result = async {
+            let pages = gecko_pages(&mut client, origin).await?;
+            let (page, context) = pages.first().ok_or_else(|| coded("sc.pageRequired"))?;
+            let tabs = pages
+                .iter()
+                .map(|(page, _)| page.clone())
+                .collect::<Vec<_>>();
+            let key = format!("gecko:default:{origin}");
+            if let Some(before) = expected {
+                check(before.key == key && before.tabs == tabs, "sc.changed")?;
+            }
+            let expression = format!(
+                "(async()=>JSON.stringify(await ({})({}, {}, {}, {}, {})))()",
+                include_str!("gecko-storage.js"),
+                include_str!("indexed-db.js"),
+                serde_json::to_string(kind.name())?,
+                serde_json::to_string(origin)?,
+                serde_json::to_string(page)?,
+                serde_json::to_string(&expected.map(|s| &s.items))?
+            );
+            let response = client.evaluate(context, &expression, true).await?;
+            let value: Value =
+                serde_json::from_str(response.as_str().ok_or_else(|| coded("sc.unreadable"))?)?;
+            if value["ok"] != true {
+                return Err(coded(script_code(&value["code"])));
+            }
+            check(value["page"] == page.as_str(), "sc.changed")?;
+            let items = value["items"]
+                .as_array()
+                .cloned()
+                .ok_or_else(|| coded("sc.unreadable"))?;
+            check(
+                items.len() <= 10000 && serde_json::to_vec(&items)?.len() <= 10 * 1024 * 1024,
+                "ck.tooLarge",
+            )?;
+            let after = gecko_pages(&mut client, origin).await?;
+            check(after.iter().map(|(p, _)| p).eq(tabs.iter()), "sc.changed")?;
+            Ok(Storage { key, items, tabs })
+        }
+        .await;
+        client.detach().await;
+        result.map_err(|error: anyhow::Error| {
+            if error.downcast_ref::<crate::ipc::Coded>().is_some() {
+                error
+            } else {
+                coded("sc.unreadable")
+            }
+        })
+    }
+}
+
+async fn gecko_pages(
+    client: &mut crate::bidi::Client,
+    origin: &str,
+) -> Result<Vec<(String, String)>> {
+    let tree = client
+        .call("browsingContext.getTree", json!({"maxDepth":0}))
+        .await?;
+    let mut pages = Vec::new();
+    for context in tree["contexts"]
+        .as_array()
+        .ok_or_else(|| coded("sc.unreadable"))?
+    {
+        if context["userContext"] != "default" || context["parent"].as_str().is_some() {
+            continue;
+        }
+        if !context["url"]
+            .as_str()
+            .and_then(|s| reqwest::Url::parse(s).ok())
+            .is_some_and(|url| url.origin().ascii_serialization() == origin)
+        {
+            continue;
+        }
+        let id = context["context"]
+            .as_str()
+            .ok_or_else(|| coded("sc.unreadable"))?;
+        let marker=client.evaluate(id,"JSON.stringify({origin:location.origin,top:self===top,page:JSON.stringify([location.href,performance.timeOrigin])})",true).await?;
+        let marker: Value =
+            serde_json::from_str(marker.as_str().ok_or_else(|| coded("sc.unreadable"))?)?;
+        check(
+            marker["origin"] == origin && marker["top"] == true,
+            "sc.changed",
+        )?;
+        pages.push((
+            marker["page"]
+                .as_str()
+                .ok_or_else(|| coded("sc.unreadable"))?
+                .to_owned(),
+            id.to_owned(),
+        ));
+    }
+    pages.sort();
+    check(pages.len() <= 256, "ck.tooLarge")?;
+    Ok(pages)
 }

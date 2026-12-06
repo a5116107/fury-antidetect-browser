@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Runs only in the verified first-party frame's isolated world. No page globals.
-(async function () {
+(async function (nativeMetadata = true) {
   const limit = 10 * 1024 * 1024, deadline = Date.now() + 5000;
   const databases = new Set(), transactions = new Set();
   let bytes = 0, records = 0, ended = false;
@@ -15,11 +15,12 @@
     if (v === null || typeof v !== 'object') { bytes += 16; return; }
     if (seen.has(v)) return;
     seen.add(v); bytes += 16;
-    if (v instanceof Blob) { bytes += v.size; return; }
-    if (v instanceof ArrayBuffer) { bytes += v.byteLength; return; }
-    if (ArrayBuffer.isView(v)) { measure(v.buffer, seen, depth + 1); return; }
-    if (v instanceof Map) { for (const [k, x] of v) { measure(k, seen, depth + 1); measure(x, seen, depth + 1); } return; }
-    if (v instanceof Set) { for (const x of v) measure(x, seen, depth + 1); return; }
+    const tag = Object.prototype.toString.call(v);
+    if (tag === '[object Blob]' || tag === '[object File]') { bytes += v.size; return; }
+    if (tag === '[object ArrayBuffer]') { bytes += v.byteLength; return; }
+    if (view(v)) { measure(v.buffer, seen, depth + 1); return; }
+    if (tag === '[object Map]') { Map.prototype.forEach.call(v, (x, k) => { measure(k, seen, depth + 1); measure(x, seen, depth + 1); }); return; }
+    if (tag === '[object Set]') { Set.prototype.forEach.call(v, x => measure(x, seen, depth + 1)); return; }
     for (const name of Object.getOwnPropertyNames(v)) {
       measure(name, seen, depth + 1);
       const d = Object.getOwnPropertyDescriptor(v, name);
@@ -27,12 +28,10 @@
       measure(d.value, seen, depth + 1);
     }
   }
-  function binary(buffer) {
-    const data = new Uint8Array(buffer);
-    let text = '';
-    for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192));
-    return btoa(text);
+  function view(v) {
+    return ArrayBuffer.isView(v) || /^\[object (?:Uint|Int|Float|BigInt|BigUint)\d+(?:Clamped)?Array\]$/.test(Object.prototype.toString.call(v)) || Object.prototype.toString.call(v) === '[object DataView]';
   }
+  function binary(buffer) { return new Uint8Array(buffer).toBase64(); }
   async function encode(v, seen = new Map(), depth = 0) {
     guard();
     if (depth > 100) throw 'sc.unreadable';
@@ -44,23 +43,25 @@
     if (type !== 'object') throw 'sc.unreadable';
     if (seen.has(v)) return ['ref', seen.get(v)];
     seen.set(v, seen.size);
-    if (v instanceof Date) return ['date', String(v.getTime())];
-    if (v instanceof RegExp) return ['regexp', v.source, v.flags];
-    if (v instanceof ArrayBuffer) return ['buffer', binary(v)];
-    if (ArrayBuffer.isView(v)) return ['view', Object.prototype.toString.call(v), v.byteOffset, v.byteLength, await encode(v.buffer, seen, depth + 1)];
-    if (v instanceof Blob) return [v instanceof File ? 'file' : 'blob', v.type, v instanceof File ? [v.name, v.lastModified] : null, binary(await v.arrayBuffer())];
-    if (v instanceof Map) {
+    const tag = Object.prototype.toString.call(v);
+    if (tag === '[object Date]') return ['date', String(v.getTime())];
+    if (tag === '[object RegExp]') return ['regexp', v.source, v.flags];
+    if (tag === '[object ArrayBuffer]') return ['buffer', binary(v)];
+    if (view(v)) return ['view', tag, v.byteOffset, v.byteLength, await encode(v.buffer, seen, depth + 1)];
+    if (tag === '[object Blob]' || tag === '[object File]') return [tag === '[object File]' ? 'file' : 'blob', v.type, tag === '[object File]' ? [v.name, v.lastModified] : null, binary(await v.arrayBuffer())];
+    if (tag === '[object Map]') {
       const out = [];
-      for (const [k, x] of v) out.push([await encode(k, seen, depth + 1), await encode(x, seen, depth + 1)]);
+      const entries = []; Map.prototype.forEach.call(v, (x, k) => entries.push([k, x]));
+      for (const [k, x] of entries) out.push([await encode(k, seen, depth + 1), await encode(x, seen, depth + 1)]);
       return ['map', out];
     }
-    if (v instanceof Set) {
+    if (tag === '[object Set]') {
       const out = [];
-      for (const x of v) out.push(await encode(x, seen, depth + 1));
+      const entries = []; Set.prototype.forEach.call(v, x => entries.push(x));
+      for (const x of entries) out.push(await encode(x, seen, depth + 1));
       return ['set', out];
     }
-    if (v instanceof Error || v instanceof DOMException) return ['error', v.name, v.message, v.stack ?? null, await encode(v.cause, seen, depth + 1)];
-    const tag = Object.prototype.toString.call(v);
+    if (tag === '[object Error]' || tag === '[object DOMException]') return ['error', v.name, v.message, v.stack ?? null, await encode(v.cause, seen, depth + 1)];
     if (['[object String]', '[object Number]', '[object Boolean]', '[object BigInt]'].includes(tag)) return ['boxed', await encode(v.valueOf(), seen, depth + 1)];
     if (tag !== '[object Object]' && tag !== '[object Array]') throw 'sc.unreadable';
     const out = [];
@@ -105,6 +106,7 @@
           tx.onabort = tx.onerror = () => { transactions.delete(tx); reject('sc.busy'); };
           for (const name of names) {
             const store = tx.objectStore(name), rows = [];
+            if (store.autoIncrement && !nativeMetadata) { tx.abort(); reject('sc.unreadable'); return; }
             const indexes = Array.from(store.indexNames).sort().map(n => { const i = store.index(n); return [n, i.keyPath, i.multiEntry, i.unique]; });
             stores.push({name, key_path: store.keyPath, auto_increment: store.autoIncrement, indexes, rows});
             const cursor = store.openCursor();
@@ -112,7 +114,7 @@
             cursor.onsuccess = () => {
               try {
                 guard(); const c = cursor.result;
-                if (c) { records++; measure([c.key, c.value]); guard(); rows.push([c.key, c.value]); c.continue(); }
+                if (c) { records++; const row = structuredClone([c.key, c.value]); measure(row); guard(); rows.push(row); c.continue(); }
               } catch (e) { tx.abort(); reject(e); }
             };
           }
