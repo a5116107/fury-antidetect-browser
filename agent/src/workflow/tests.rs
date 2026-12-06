@@ -2,7 +2,7 @@
 use super::*;
 fn step(action:Action)->Step { Step{id:uuid::Uuid::now_v7().to_string(),label:"Step".into(),action} }
 fn input(name:&str,kind:Type)->Input { Input{name:name.into(),label:name.into(),kind,required:true,default:None} }
-fn graph()->Graph { Graph{inputs:vec![input("url",Type::Text)],outputs:vec![],steps:vec![step(Action::Navigate{url:"{{url}}".into()})]} }
+fn graph()->Graph { Graph{inputs:vec![input("url",Type::Text)],outputs:vec![],steps:vec![step(Action::Navigate{url:"{{url}}".into()})],..Default::default()} }
 fn invocation(id:&str,version:u32)->Invocation { Invocation{id:id.into(),version,bindings:BTreeMap::from([("url".into(),json!("https://example.invalid/"))]),..Default::default()} }
 fn code(result:anyhow::Result<impl Sized>)->String { result.err().unwrap().downcast_ref::<crate::ipc::Coded>().unwrap().code.into() }
 
@@ -117,4 +117,70 @@ async fn library_and_secret_roundtrip_use_real_encrypted_sqlite_and_cleanup_is_s
     assert!(store.local_value("other_value").await.unwrap().is_some());
     store.close_for_tests().await;drop(store);
     assert!(!std::fs::read(&db).unwrap().windows(b"PRIVATE_FIXTURE_SECRET".len()).any(|v|v==b"PRIVATE_FIXTURE_SECRET"));
+}
+
+#[test]
+fn script_definitions_use_the_existing_graph_and_keep_old_digests() {
+    assert_eq!(serde_json::to_string(&Graph::default()).unwrap(),r#"{"inputs":[],"outputs":[],"steps":[]}"#);
+    for language in ["javascript","python"] {
+        let g:Graph=serde_json::from_value(json!({"inputs":[],"outputs":["result"],"steps":[],
+            "script":{"language":language,"source":"main", "entrypoint":"main", "timeout_ms":1000,"use_credentials":false}})).unwrap();
+        g.check().unwrap();
+        let mut mixed=g.clone();mixed.steps.push(step(Action::Screenshot));
+        assert_eq!(code(mixed.check()),"script.shape");
+        let mut secret=g.clone();secret.inputs.push(input("password",Type::Secret));
+        assert_eq!(code(secret.check()),"script.credentials");
+    }
+}
+
+#[test]
+fn script_trust_binds_graph_runtime_and_revision_and_is_not_client_supplied() {
+    let mut library=Library::default();
+    let g:Graph=serde_json::from_value(json!({"outputs":["result"],"script":{"language":"javascript","source":"async function main(c){return {result:1}}","entrypoint":"main","timeout_ms":1000}})).unwrap();
+    let runtime=script::Runtime{language:script::Language::Javascript,path:"/fixture/node".into(),sha256:"a".repeat(64),version:"v24.0.0".into()};
+    let id=library.save_draft("",0,"Script","",g.clone()).unwrap();library.publish(&id,1).unwrap();
+    let request=Invocation{id:id.clone(),version:1,..Default::default()};
+    assert_eq!(code(library.pin(request.clone())),"script.untrusted");
+    assert_eq!(code(library.trust_script(&id,2,1,&"b".repeat(64),runtime.clone())),"script.untrusted");
+    library.trust_script(&id,2,1,&graph_digest(&g).unwrap(),runtime.clone()).unwrap();
+    let pin=library.pin(request.clone()).unwrap();library.authorize_script(&pin).unwrap();
+    library.save_draft(&id,3,"Rename only","Metadata",g.clone()).unwrap();library.authorize_script(&pin).unwrap();
+    let mut changed=g.clone();changed.script.as_mut().unwrap().timeout_ms=2000;
+    library.save_draft(&id,4,"Changed capability","",changed).unwrap();
+    assert_eq!(code(library.authorize_script(&pin)),"script.untrusted");
+    library.trust_script(&id,5,1,&graph_digest(&g).unwrap(),runtime).unwrap();
+    assert_eq!(code(library.authorize_script(&pin)),"script.untrusted","Explicit re-trust never revives an old scheduled claim");
+    let pin=library.pin(request).unwrap();library.revoke_script(&id,6).unwrap();
+    assert_eq!(code(library.authorize_script(&pin)),"script.untrusted");
+}
+#[tokio::test]
+async fn script_wire_has_bounded_frames_and_rejects_partial_records() {
+    use tokio::io::BufReader;
+    for data in [b"12345\n".as_slice(),b"partial".as_slice()] {
+        assert!(script::worker::Reader::new(BufReader::new(data),5).packet().await.is_err());
+    }
+    assert_eq!(script::worker::Reader::new(BufReader::new(b"{}\n".as_slice()),5).packet().await.unwrap().unwrap(),b"{}\n");
+    let temp=crate::tmp::TempDir::new("script-runtime");let path=temp.join("node");std::fs::write(&path,b"fixture interpreter").unwrap();
+    let runtime=script::Runtime{language:script::Language::Javascript,path:path.canonicalize().unwrap().to_string_lossy().into(),sha256:"a".repeat(64),version:"v24.0.0".into()};
+    assert_eq!(code(runtime.verify().await),"script.runtimeChanged");
+}
+
+#[tokio::test]
+async fn script_frames_survive_select_cancellation_between_chunks() {
+    use tokio::io::{AsyncWriteExt,BufReader};
+    let (mut write,read)=tokio::io::duplex(32);
+    let producer=tokio::spawn(async move {
+        write.write_all(b"first ").await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        write.write_all(b"second\n").await.unwrap();
+    });
+    let mut reader=script::worker::Reader::new(BufReader::new(read),64);
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(10),reader.packet()).await.is_err());
+    assert_eq!(reader.packet().await.unwrap().unwrap(),b"first second\n");producer.await.unwrap();
+}
+
+#[tokio::test(start_paused=true)]
+async fn script_pipe_writes_are_bounded_even_when_the_receiver_never_reads() {
+    let (mut writer,_reader)=tokio::io::duplex(1);
+    assert_eq!(code(script::worker::send(&mut writer,&json!({"reply":"x".repeat(4096)})).await),"wf.timeout");
 }

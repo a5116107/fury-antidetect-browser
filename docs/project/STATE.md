@@ -1,18 +1,19 @@
 # Project state
 <!-- resume:start -->
-Fury/main -> origin/custom/main;base9e3b651;AG05create/update complete,contract PM38.8.4.
-EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=0verified/1partial/16pending.
-AG05ready11/14;three original adapters(cookie/cache/identity)remain with EW original dependencies.
-Shared native profile/proxy validation+one relation transaction;no SQL in compatibility adapter.
-credentials:write defaultoff/legacydenied;vault-keyed request digest;IfMatch+durable receipts.
-865Rustpass/2existingignored(548/62/14/18/69/154);real failure rollback/wrong-key/race/replay PASS.
-Actual Win/Linux Chromium158/Camoufox159 creation+twohop proxy/edit/rebind/relaunch/direct PASS.
-Final embedded Win/GTK opt-in Token+native account edit/API update/readback/focus/Escape PASS.
-Automatic desktop picker no longer falls back to Android;manual mobile unchanged,OSwarning retained.
-Artifact and proof identity:dist-win/compatibility-write-artifacts.json;frontendBE8NJzEP/CI6oyveR.
-Next AG06 existing workflow script model/trust/execution;AG05three and EWFirefox/cache remain open.
-No real install/userprofile/OSproxy/external changes;shared caches/rollback preserved.
-Owned obsolete CMNzkKsv.js2966444B native delete host-rejected;historical retained,no retries.
+Fury/main -> origin/custom/main;base38b829a;AG06 verified,contract PM38.9/38.9.1.
+EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=1verified/1partial/15pending.
+AG05ready11/14;cookie/cache/identity remain with original EW dependencies.
+AG06 original Graph/versions/encrypted snapshots/farm/trace;no second scheduler.
+JS/Python local Chromium explicit digest/runtime trust;secret-enabled logs/results hidden.
+JobObject/Linux subreaper reclaim interpreter+detached descendants;no secret argv/env/files.
+871Rustpass/2oldignored(554/62/14/18/69/154);workflow15 each platform/frontend5 PASS.
+Real Win/Linux browser/version/trust/secret/timeout/cancel/crash/no-replay/backpressure PASS.
+Final Win/GTK native editor/trust/publish/trial/result/reopen/keyboards/darklight900/1280 PASS.
+RPA real browser/batch/debug/cancel/recovery/backup preserved;test roots/consumers reclaimed.
+Agent release/sidecar/desktop-adjacent verified;frontendj17ccbQh/Cr-RGQbE final native.
+Artifact evidence dist-win/script-artifacts.json;no real install/data/OSproxy/external change.
+Next AG07 file interchange/import preview/draft recovery per PM38.10;then AG08 triggers.
+Owned obsolete assets+bytecode host-retained;no alternate/retry;operator releases original delete.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
@@ -46,9 +47,9 @@ Owned obsolete CMNzkKsv.js2966444B native delete host-rejected;historical retain
   Full Firefox domain/HTTP-cache dependencies remain open. EW23/24: complete
   two-core regression and native platform matrix pending; EW25/26: full final
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
-- AG original17: partial AG05 (1), pending AG01–04/AG06–17 (16). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
+- AG original17: verified AG06 (1), partial AG05 (1), pending AG01–04/AG07–17 (15). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01–17; AG05 ready11/14+connection/last-use/delete/create/update verified; §38.8;
-  cookies/cache/identity remain with original EW dependencies. No partial slice closes the original fourteen-operation goal.
+  cookies/cache/identity remain with original EW dependencies. AG06 two-language/two-platform runtime/trust/tree and native journey verified (§38.9.1); AG07/08 remain open.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).
@@ -92,4 +93,5 @@ Owned obsolete CMNzkKsv.js2966444B native delete host-rejected;historical retain
   AG05 obsolete ukRQM9ae/CeiV13Pv JS5927648B native delete host-rejected;
   retained, no alternate/repeat attempts. New CMNzkKsv.js2966444B likewise
   host-rejected; owner host/operator releases original native deletion.
+  AG06 obsolete5assets12020228B and2bytecode60522B also host-rejected;no retry.
   Active data/caches/rollback preserved.

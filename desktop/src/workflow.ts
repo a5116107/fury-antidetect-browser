@@ -13,15 +13,19 @@ export type WorkflowAction=
   |{kind:"assert";variable:string;equals:unknown}
   |{kind:"screenshot"};
 export type WorkflowStep={id:string;label:string}&WorkflowAction;
-export interface WorkflowGraph {inputs:WorkflowInput[];outputs:string[];steps:WorkflowStep[]}
+export interface WorkflowScript {language:"javascript"|"python";source:string;entrypoint:"main";timeout_ms:number;use_credentials:boolean}
+export interface ScriptRuntime {language:WorkflowScript["language"];path:string;sha256:string;version:string}
+export interface ScriptTrust {revision:number;digest:string;source_digest:string;runtime:ScriptRuntime;created_ms:number}
+export interface WorkflowGraph {script?:WorkflowScript;inputs:WorkflowInput[];outputs:string[];steps:WorkflowStep[]}
 export interface WorkflowVersion {number:number;created_ms:number;digest:string;graph:WorkflowGraph}
-export interface WorkflowDocument {id:string;name:string;notes:string;revision:number;draft:WorkflowGraph;versions:WorkflowVersion[];next_version:number}
+export interface WorkflowDocument {id:string;name:string;notes:string;revision:number;draft:WorkflowGraph;versions:WorkflowVersion[];next_version:number;trust_revision?:number;script_trust?:ScriptTrust}
 export interface WorkflowInvocation {id:string;version:number;bindings:Record<string,unknown>;debug:boolean;draft_revision?:number|null;digest?:string;definition?:WorkflowGraph}
 export interface WorkflowSecret {id:string;name:string}
 export interface WorkflowIssue {node:string|null;code:string}
-export interface WorkflowStepResult {sequence:number;node:string;label:string;kind:WorkflowAction["kind"];path:string;state:string;started_ms:number;finished_ms:number|null;code:string|null;detail:string|null;image:boolean}
+export interface WorkflowStepResult {sequence:number;node:string;label:string;kind:WorkflowAction["kind"]|"script";path:string;state:string;started_ms:number;finished_ms:number|null;code:string|null;detail:string|null;image:boolean}
 export interface WorkflowVariable {sensitive:boolean;value?:unknown}
-export interface WorkflowTrace {task_id:string;run_id:string;workflow_id:string;version:number;digest:string;debug:boolean;state:string;started_ms:number;finished_ms:number|null;code:string|null;current:string|null;steps:WorkflowStepResult[];variables:Record<string,WorkflowVariable>;outputs:Record<string,WorkflowVariable>}
+export interface ScriptResult {language:WorkflowScript["language"];source_digest:string;runtime_version:string;runtime_sha256:string;trust_revision:number;logs:string;hidden:boolean}
+export interface WorkflowTrace {script?:ScriptResult;task_id:string;run_id:string;workflow_id:string;version:number;digest:string;debug:boolean;state:string;started_ms:number;finished_ms:number|null;code:string|null;current:string|null;steps:WorkflowStepResult[];variables:Record<string,WorkflowVariable>;outputs:Record<string,WorkflowVariable>}
 export interface WorkflowRunView {trace:WorkflowTrace|null;definition:WorkflowGraph;debug:boolean;state:string}
 export interface WorkflowChoice {id:string;version:number;debug:boolean;revision:number;name:string;graph:WorkflowGraph}
 export const workflowKinds:WorkflowAction["kind"][]=["navigate","click","type","wait","read","branch","repeat","for_each","assert","screenshot"];
@@ -128,4 +132,19 @@ export function workflowTemplate(template:"visit"|"form"|"loop",label:(key:strin
     const click=workflowStep("click",label("wf.kind.click"));if(click.kind==="click")click.selector="button[type=submit]";graph.steps.push(fill,click);
   }
   const read=workflowStep("read",label("wf.kind.read"));if(read.kind==="read"){read.selector="h1";read.variable="title";}graph.steps.push(read);graph.outputs=["title"];return graph;
+}
+
+export function scriptWorkflow(language:WorkflowScript["language"]):WorkflowGraph {
+ return {inputs:[{name:"url",label:"URL",kind:"text",required:true,default:null}],outputs:["result"],steps:[],script:{language,entrypoint:"main",timeout_ms:60000,use_credentials:false,
+ source:language==="javascript"?`async function main(context) {
+  await context.browser.navigate({url: context.inputs.url});
+  const title = await context.browser.read({selector: "h1"});
+  console.log("Completed");
+  return {result: title};
+}`:`def main(context):
+    context["browser"].navigate({"url": context["inputs"]["url"]})
+    title = context["browser"].read({"selector": "h1"})
+    print("Completed")
+    return {"result": title}
+`}};
 }

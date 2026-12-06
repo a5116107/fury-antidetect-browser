@@ -2753,6 +2753,13 @@ impl Agent {
                         spec.workflow=Some(pinned);
                     }
                 }
+                if let Some(invocation)=&spec.workflow {
+                    let snapshot=invocation.resolve(&self.store).await?;
+                    if snapshot.definition.script.is_some() {
+                        if params["targets"].as_array().is_none_or(|ts|ts.iter().any(|t|t["origin"]!="local")) {return Err(crate::workflow::error("script.localOnly"));}
+                        crate::workflow::Library::load(&self.store).await?.authorize_script(&snapshot)?.runtime.verify().await?;
+                    }
+                }
                 let mut targets: Vec<crate::farm::Target> =
                     serde_json::from_value(params.get("targets").cloned().unwrap_or_default())
                         .map_err(|e| anyhow::anyhow!("profiles: {e}"))?;
@@ -2765,6 +2772,7 @@ impl Agent {
                         let d=self.store.device(&t.id).await?.ok_or_else(||Coded{code:"task.deviceMissing",message:"task.deviceMissing".into()})?;
                         t.name=d.name;t.timezone=None;
                     }else if let Some(p) = local.iter().find(|p| p.id == t.id) {
+                        if spec.workflow.as_ref().is_some_and(|w|w.script_trust.is_some()) && crate::gecko::is_pin(p.overrides.core_version.as_deref()) {return Err(crate::workflow::error("script.chromiumOnly"));}
                         t.name = p.name.clone();
                         let exit = p.proxy.as_ref().and_then(|x| proxies.iter().find(|q| q.id == x.id)).and_then(|q| q.last_timezone.clone());
                         t.timezone = p.timezone.clone().or(exit).or(t.timezone.take());

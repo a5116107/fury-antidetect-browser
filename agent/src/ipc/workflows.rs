@@ -46,6 +46,24 @@ impl Agent {
         let _guard=self.workflow_lock.lock().await;
         let mut library=Library::load(&self.store).await?;
         let result=match method {
+            "script.inspect"|"script.trust"=> {
+                let id=string(&params,"id")?;
+                let revision=params["revision"].as_u64().ok_or_else(||error("wf.request"))?;
+                let version=params["version"].as_u64().and_then(|n|u32::try_from(n).ok()).unwrap_or(0);
+                let graph=library.script_graph(id,revision,version)?;
+                let script=graph.script.as_ref().unwrap();
+                let digest=crate::workflow::graph_digest(graph)?;
+                let source_digest=script.source_digest();
+                let runtime=crate::workflow::script::discover(script.language).await?;
+                if method=="script.inspect" {return Ok(json!({"digest":digest,"source_digest":source_digest,"runtime":runtime}));}
+                if params["confirmed"]!=true || params["digest"]!=digest || params["runtime"]!=json!(runtime) {return Err(error("script.untrusted"));}
+                library.trust_script(id,revision,version,&digest,runtime)?;
+                json!({"trusted":true})
+            },
+            "script.revoke"=> {
+                library.revoke_script(string(&params,"id")?,params["revision"].as_u64().ok_or_else(||error("wf.request"))?)?;
+                json!({"revoked":true})
+            },
             "list"=>return Ok(json!({"items":library.flows})),
             "save"=> {
                 let graph:Graph=serde_json::from_value(params["graph"].clone()).map_err(|_|error("wf.request"))?;

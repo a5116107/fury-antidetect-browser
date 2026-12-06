@@ -2592,3 +2592,36 @@ Windows/Linux真实Chromium158和Camoufox159的409/200/404逐项结果、运行r
 实际保存登录卸载焦点控件后body成为activeElement导致Escape失败；红测证实后原Logins返回原编辑/添加按钮，保存及取消后普通键盘Escape均可关闭，最终两平台无测试搬焦点掩盖。视觉发现无host目录时自动抽Android；普通桌面新建已排手机，catalogue::pick_weighted_on原位排手机作为缺host回落，手动目录和pick_weighted不改、跨OS警告仍在；先红/后绿权重/稳定性/采样回归，Linux原生画像缺口未虚报完成。
 
 全workspace865PASS/2既有ignored（548/62/14/18/69/154），前端/语法/Ruff/sidecar/format/diffPASS。最终Agent/侧车同哈希，内嵌桌面BE8NJzEP/CI6oyveR真实加载，证明与所有失败保存在compatibility-write-artifacts.json和四qualified日志。私有scratch/进程退出回收，新增CMNzkKsv.js2966444B原生删除在执行前被宿主拒绝；原位保留不换工具/移动/重试。owner宿主/操作者解除原请求；真实数据/已安装/系统代理/回滚/共享缓存保护。AG05原14现11就绪，另3接口仍待原领域，原PM/EW/AG计数不变；提交同步自有origin/custom/main，无PR/发行/外部部署。
+
+
+## 2026-12-07 AG06 可信脚本与运行所有权
+
+沿PRODUCT_MATURITY§38.9，将JS／Python作为原Graph可选script，不复制库／版本／
+任务／取消／记录。代码按当前用户权限执行，非OS沙箱；本地Chromium先交付，
+团队和Firefox资格未扩大。信任绑定完整Graph、source、真实解释器path／SHA／
+version和递增revision，修改能力失效、旧claim不因重新信任复活。凭据显式输入
+并整体隐藏该次日志／结果，原vault／任务密钥不注入；脚本自建HTTP客户端与
+环境浏览器代理的区别已明确。Runtime不自动下载安装依赖。
+
+真实QA修正：原Tauri sidecar覆盖新Agent导致身份漂移，验收先同步字节再构建
+并核验三方；Node exit前显式flush，Python -I用-X utf8；连接Reader跨select取消
+保留半帧；管道背压3秒上限和原时限／撤销轮询，worker先清树再给终态；浏览器
+RPC输入断开后排空固定错误，不把EPIPE覆盖worker真实诊断。Win/Linux各100个
+未读12KiB回复＋CPU循环取消／超时、detached树、真实Agent崩溃／重启无重放
+通过。Undo最后一项使焦点丢到body已修正；900窗信任栏紧凑并保留实际代码。
+
+871workspace测试／2既有ignore、两平台15workflow和真实RPA／native旅程证据
+见dist-win/script-artifacts.json。原PM14/EW26计数保留；AG06单项完成不关闭
+AG07文件交换／恢复、AG08完整触发和独立Firefox／外部验收。仅源码＋隔离验证，
+无真实安装／用户库／系统代理或外部部署。
+
+清理：私有测试根／进程生产者finally回收；背压红样本残留的3个已消失私有
+namespace进程经TMPDIR／可执行路径／UID／starttick／cmdline摘要匹配后回收，
+后续finally补齐同样的精确reap。兼容缓存／用户进程／回滚保护。原生删除被
+宿主拒绝的新scratch为desktop/dist/assets下BFh_OBTA／zZiuyV7B／DsAkuZXX
+共3文件6066427B；该已拒绝assets根不再重复请求，后续BngUXn5D／BlIYqjvB
+共5953801B亦保留；tools/__pycache__/verify-scripts.cpython-311.pyc56233B和
+agent/src/workflow/script/__pycache__/python.cpython-311.pyc4289B原生删除同样
+被拒绝。无替代工具／搬移重试。拥有者宿主／操作员释放原请求；Git干净不代表
+这些忽略产物已删除。中间uZbQGlRl.js2977297B与B5EaktWF.css113465B仍在
+相同拒绝根，沿同一等待保留。

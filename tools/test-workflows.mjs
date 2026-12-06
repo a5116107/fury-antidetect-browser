@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 import test from 'node:test';
 const ts=(await import(pathToFileURL(resolve('desktop/node_modules/typescript/lib/typescript.js')))).default;
 const code=ts.transpileModule(readFileSync('desktop/src/workflow.ts','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
-const {workflowStep,workflowVariables,workflowNodes,editWorkflowSteps,moveWorkflowStep,reorderWorkflowStep,renameWorkflowReferences,workflowTemplate,workflowBindings,workflowBindingsValid}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {workflowStep,workflowVariables,workflowNodes,editWorkflowSteps,moveWorkflowStep,reorderWorkflowStep,renameWorkflowReferences,workflowTemplate,workflowBindings,workflowBindingsValid,scriptWorkflow}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const label=k=>k;
 test('moving a nested node preserves branch ownership and current node identities',()=>{
  const first=workflowStep('wait','First'),second=workflowStep('wait','Second'),other=workflowStep('navigate','Other');
@@ -49,4 +49,14 @@ test('renaming a variable updates exact references and outputs without changing 
  const nested={...workflowStep('for_each','List'),variable:'urls',item:'title',steps:[{...workflowStep('navigate','Open'),url:'{{title}}'}]};
  const scoped=renameWorkflowReferences({...graph,steps:[nested]},'title','pageTitle');
  assert.equal(scoped.steps[0].steps[0].url,'{{title}}','Another loop item shadows this variable');
+});
+
+test('script templates use the original graph, an explicit input and no built-in destination',()=>{
+ for(const language of ['javascript','python']){
+  const graph=scriptWorkflow(language);assert.deepEqual(graph.steps,[]);assert.equal(graph.script.language,language);
+  assert.equal(graph.script.entrypoint,'main');assert.equal(graph.script.use_credentials,false);
+  assert.equal(graph.script.source.includes('https://'),false);assert.deepEqual(graph.outputs,['result']);
+  assert.equal(workflowBindingsValid(graph,workflowBindings(graph)),false);
+  assert.equal(workflowBindingsValid(graph,{url:'http://fixture.invalid/'}),true);
+ }
 });

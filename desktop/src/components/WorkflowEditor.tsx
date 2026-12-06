@@ -3,7 +3,7 @@ import {useRef,useState} from "react";
 import {api} from "../api";
 import {useI18n,type Key} from "../i18n";
 import {useProxyDialog} from "../proxyDialog";
-import {editWorkflowSteps,moveWorkflowStep,reorderWorkflowStep,renameWorkflowReferences,workflowNodes,workflowStep,type WorkflowAction,type WorkflowChoice,type WorkflowDocument,type WorkflowGraph,type WorkflowIssue} from "../workflow";
+import {editWorkflowSteps,moveWorkflowStep,reorderWorkflowStep,renameWorkflowReferences,workflowNodes,workflowStep,type WorkflowAction,type WorkflowChoice,type WorkflowDocument,type WorkflowGraph,type WorkflowIssue,type ScriptRuntime} from "../workflow";
 import {WorkflowIO} from "./WorkflowFields";
 import {WorkflowAddStep,WorkflowStepInspector,WorkflowStepList} from "./WorkflowSteps";
 import {useAsk} from "./Ask";
@@ -14,8 +14,8 @@ export function WorkflowEditor({initial,onClose,onSaved,onTrial}:{initial:Workfl
  const [document,setDocument]=useState(initial),[history,setHistory]=useState<{past:Draft[];present:Draft;future:Draft[]}>({past:[],present:{name:initial.name,notes:initial.notes,graph:structuredClone(initial.draft)},future:[]});
  const [saved,setSaved]=useState(JSON.stringify(history.present)),[selected,setSelected]=useState<string|null>(null),[tab,setTab]=useState<"step"|"io">("io");
  const [issues,setIssues]=useState<WorkflowIssue[]>([]),[busy,setBusy]=useState(false),[leaving,setLeaving]=useState(false),[problem,setProblem]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null);
- const lock=useRef(false),leaveFocus=useRef<HTMLElement|null>(null);const draft=history.present,graph=draft.graph,nodes=workflowNodes(graph.steps),current=nodes.find(n=>n.id===selected);
- const dirty=document.id?JSON.stringify(draft)!==saved:!!(draft.name||draft.notes||nodes.length||graph.inputs.length||graph.outputs.length);
+ const lock=useRef(false),leaveFocus=useRef<HTMLElement|null>(null);const draft=history.present,graph=draft.graph,script=graph.script,hasContent=!!script?.source.trim()||graph.steps.length>0,nodes=workflowNodes(graph.steps),current=nodes.find(n=>n.id===selected);
+ const dirty=document.id?JSON.stringify(draft)!==saved:!!(draft.name||draft.notes||nodes.length||graph.inputs.length||graph.outputs.length||!!script);
  const change=(next:Draft)=>{setHistory(old=>({past:[...old.past,old.present].slice(-50),present:next,future:[]}));setIssues([]);setNotice(null);};
  const changeGraph=(value:WorkflowGraph)=>change({...draft,graph:value});
  const keepEditing=()=>{setLeaving(false);requestAnimationFrame(()=>{if(leaveFocus.current?.isConnected)leaveFocus.current.focus();else modal.current?.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)')?.focus();});};
@@ -38,6 +38,13 @@ export function WorkflowEditor({initial,onClose,onSaved,onTrial}:{initial:Workfl
   if(!result.valid){const issue=result.issues[0];setProblem(t((issue?.code??"wf.request") as Key));if(issue?.node)select(issue.node);else setTab("io");return false;}
   setNotice(t("wf.valid"));return true;
  };
+ const trust=()=>perform(async()=>{
+  if(!await validate())return;const doc=await saveDraft();
+  const inspected=await api.workflows<{digest:string;source_digest:string;runtime:ScriptRuntime}>("script.inspect",{id:doc.id,revision:doc.revision,version:0});
+  if(await ask({title:t("script.trust"),detail:t("script.trustHint")+"\n\n"+inspected.runtime.version+"\n"+inspected.runtime.path+"\nSHA256: "+inspected.runtime.sha256+"\n"+t("script.sourceDigest")+": "+inspected.source_digest,confirmLabel:t("script.confirmTrust"),danger:true})===null)return;
+  const result=await api.workflows<{items:WorkflowDocument[]}>("script.trust",{id:doc.id,revision:doc.revision,version:0,...inspected,confirmed:true});
+  setDocument(result.items.find(f=>f.id===doc.id)!);onSaved(result.items);setNotice(t("script.trusted"));
+ });
  const publish=()=>perform(async()=>{
   if(!await validate())return;const doc=await saveDraft();
   const result=await api.workflows<{version:number;items:WorkflowDocument[]}>("publish",{id:doc.id,revision:doc.revision});
@@ -56,19 +63,23 @@ export function WorkflowEditor({initial,onClose,onSaved,onTrial}:{initial:Workfl
   changeGraph({...graph,steps:editWorkflowSteps(graph.steps,id,()=>null)});if(id===selected){setSelected(null);setTab("io");}
  };
  const move=(id:string,delta:number)=>{changeGraph({...graph,steps:moveWorkflowStep(graph.steps,id,delta)});requestAnimationFrame(()=>modal.current?.querySelector<HTMLElement>(`[data-step-id="${CSS.escape(id)}"] .wfStepSelect`)?.focus());};
- const undo=()=>setHistory(old=>!old.past.length?old:{past:old.past.slice(0,-1),present:old.past.at(-1)!,future:[old.present,...old.future].slice(0,50)});
- const redo=()=>setHistory(old=>!old.future.length?old:{past:[...old.past,old.present].slice(-50),present:old.future[0],future:old.future.slice(1)});
- return <>{dialog}<div className="scrim" onMouseDown={e=>{if(e.target===e.currentTarget)close();}}><section className="modal wfEditor" ref={modal} role="dialog" aria-modal="true" aria-labelledby="wf-editor-title" onKeyDown={e=>{
+ const restoreHistoryFocus=()=>requestAnimationFrame(()=>{
+  if(!modal.current?.contains(window.document.activeElement))modal.current?.querySelector<HTMLElement>(script?".wfScriptSource":".wfHistoryButtons button:not(:disabled),input:not(:disabled)")?.focus();
+ });
+ const undo=()=>{setHistory(old=>!old.past.length?old:{past:old.past.slice(0,-1),present:old.past.at(-1)!,future:[old.present,...old.future].slice(0,50)});restoreHistoryFocus();};
+ const redo=()=>{setHistory(old=>!old.future.length?old:{past:[...old.past,old.present].slice(-50),present:old.future[0],future:old.future.slice(1)});restoreHistoryFocus();};
+ return <>{dialog}<div className="scrim" onMouseDown={e=>{if(e.target===e.currentTarget)close();}}><section className={`modal wfEditor${script?" wfScriptEditor":""}`} ref={modal} role="dialog" aria-modal="true" aria-labelledby="wf-editor-title" onKeyDown={e=>{
   const target=e.target as HTMLElement;if(!(target instanceof HTMLInputElement)&&!(target instanceof HTMLTextAreaElement)&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();if(!busy)e.shiftKey?redo():undo();}
  }}>
   <header className="modalHead wfEditorHead"><div><h2 id="wf-editor-title">{t("wf.edit")}</h2><p className="taskHint" role="status">{t(dirty?"wf.unsaved":"wf.saved")} · {document.versions.length?t("wf.versionLabel",{n:document.versions.at(-1)!.number}):t("wf.noVersion")}</p></div><div className="wfHistoryButtons"><button disabled={busy||!history.past.length} onClick={undo}>{t("wf.undo")}</button><button disabled={busy||!history.future.length} onClick={redo}>{t("wf.redo")}</button></div></header>
   <div className="wfEditorMeta"><label>{t("wf.name")}<input value={draft.name} maxLength={120} disabled={busy} onChange={e=>change({...draft,name:e.target.value})}/></label><label>{t("wf.notes")}<input value={draft.notes} maxLength={2000} disabled={busy} onChange={e=>change({...draft,notes:e.target.value})}/></label></div>
-  <div className="wfEditorColumns"><section className="wfCanvas" aria-label={t("wf.steps")}><div className="wfSectionHead"><h3>{t("wf.steps")}</h3><span>{t("wf.nodeCount",{n:nodes.length})}</span></div><p className="taskHint">{t("wf.orderHint")}</p>
+  {script&&<div className="wfScriptTrust"><div><strong>{t(!dirty&&document.script_trust?"script.trusted":"script.untrusted")}</strong><p className="taskHint">{t("script.localNotice")}</p></div><div className="wfRowActions"><button disabled={busy} onClick={()=>void trust()}>{t("script.trust")}</button>{document.script_trust&&<button disabled={busy||dirty} onClick={()=>void perform(async()=>{const result=await api.workflows<{items:WorkflowDocument[]}>("script.revoke",{id:document.id,revision:document.revision});setDocument(result.items.find(f=>f.id===document.id)!);onSaved(result.items);})}>{t("script.revoke")}</button>}</div></div>}
+  <div className="wfEditorColumns"><section className="wfCanvas" aria-label={t(script?"script.source":"wf.steps")}>{script?<div className="wfScriptFields"><label>{t("script.language")}<select disabled={busy} value={script.language} onChange={e=>changeGraph({...graph,script:{...script,language:e.target.value as typeof script.language}})}><option value="javascript">JavaScript · Node.js</option><option value="python">Python 3</option></select></label><label>{t("script.source")}<textarea className="wfScriptSource" disabled={busy} value={script.source} maxLength={49152} rows={18} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={e=>changeGraph({...graph,script:{...script,source:e.target.value}})}/></label><p className="taskHint">{t("script.entryHint")}</p><label>{t("script.timeout")}<input type="number" min={1} max={1800} value={script.timeout_ms/1000} disabled={busy} onChange={e=>changeGraph({...graph,script:{...script,timeout_ms:Number(e.target.value)*1000}})}/></label><label className="taskConsent"><input type="checkbox" disabled={busy} checked={script.use_credentials} onChange={e=>changeGraph({...graph,script:{...script,use_credentials:e.target.checked}})}/><span>{t("script.useCredentials")}</span></label></div>:<><div className="wfSectionHead"><h3>{t("wf.steps")}</h3><span>{t("wf.nodeCount",{n:nodes.length})}</span></div><p className="taskHint">{t("wf.orderHint")}</p>
    {!nodes.length&&<div className="wfEmptySteps"><h4>{t("wf.noSteps")}</h4><p>{t("wf.noStepsHint")}</p></div>}
    <WorkflowStepList steps={graph.steps} selected={selected} issues={issues} disabled={busy} canAdd={nodes.length<100} onSelect={select} onMove={move} onDrop={(source,target)=>changeGraph({...graph,steps:reorderWorkflowStep(graph.steps,source,target)})} onRemove={id=>void remove(id)} onAdd={add}/>
-   <WorkflowAddStep disabled={busy||nodes.length>=100} onAdd={kind=>add(kind)}/>
-  </section><aside className="wfInspector"><div className="wfInspectorTabs" role="tablist" aria-label={t("wf.nodeSettings")}><button role="tab" aria-selected={tab==="io"} onClick={()=>setTab("io")}>{t("wf.io")}</button><button role="tab" aria-selected={tab==="step"} disabled={!current} onClick={()=>setTab("step")}>{t("wf.nodeSettings")}</button></div>
-   {tab==="io"?<WorkflowIO graph={graph} onChange={changeGraph} disabled={busy}/>:current?<WorkflowStepInspector step={current} graph={graph} disabled={busy} onChange={step=>{
+   <WorkflowAddStep disabled={busy||nodes.length>=100} onAdd={kind=>add(kind)}/></>}
+  </section><aside className="wfInspector">{script?<div className="wfSectionHead"><h3>{t("wf.io")}</h3></div>:<div className="wfInspectorTabs" role="tablist" aria-label={t("wf.nodeSettings")}><button role="tab" aria-selected={tab==="io"} onClick={()=>setTab("io")}>{t("wf.io")}</button><button role="tab" aria-selected={tab==="step"} disabled={!current} onClick={()=>setTab("step")}>{t("wf.nodeSettings")}</button></div>}
+   {script||tab==="io"?<WorkflowIO graph={graph} onChange={changeGraph} disabled={busy}/>:current?<WorkflowStepInspector step={current} graph={graph} disabled={busy} onChange={step=>{
     let next={...graph,steps:editWorkflowSteps(graph.steps,step.id,()=>step)};
     if(current.kind==="read"&&step.kind==="read")next=renameWorkflowReferences(next,current.variable,step.variable);
     if(current.kind==="for_each"&&step.kind==="for_each"&&current.item!==step.item){const renamed=renameWorkflowReferences({...graph,steps:step.steps,outputs:[]},current.item,step.item);next={...next,steps:editWorkflowSteps(next.steps,step.id,n=>n.kind==="for_each"?{...n,steps:renamed.steps}:n)};}
@@ -81,8 +92,8 @@ export function WorkflowEditor({initial,onClose,onSaved,onTrial}:{initial:Workfl
   })}>{t("wf.removeVersion")}</button></li>)}</ul></details>}
   {(problem||notice)&&<div className={`wfEditorFeedback ${problem?"warning":""}`} role={problem?"alert":"status"}>{problem||notice}{problem&&<button disabled={busy} onClick={()=>setProblem(null)}>{t("ui.close")}</button>}</div>}
   {leaving&&<div className="wfLeaveNotice" role="alert"><strong>{t("wf.leave")}</strong><div><button disabled={busy} onClick={()=>void perform(async()=>{await saveDraft();onClose();})}>{t("wf.saveClose")}</button><button className="danger" disabled={busy} onClick={onClose}>{t("wf.discard")}</button><button autoFocus onClick={keepEditing}>{t("wf.keepEditing")}</button></div></div>}
-  <footer className="modalFoot wfEditorFoot"><button disabled={busy} onClick={close}>{t("ui.close")}</button><button disabled={busy||!nodes.length} onClick={()=>void perform(validate)}>{t("wf.validate")}</button><div className="spacer"/><button disabled={busy||!nodes.length||!draft.name.trim()} onClick={()=>void perform(async()=>{
+  <footer className="modalFoot wfEditorFoot"><button disabled={busy} onClick={close}>{t("ui.close")}</button><button disabled={busy||!hasContent} onClick={()=>void perform(validate)}>{t("wf.validate")}</button><div className="spacer"/><button disabled={busy||!hasContent||!draft.name.trim()||!!script&&(dirty||!document.script_trust)} onClick={()=>void perform(async()=>{
    if(!await validate())return;const doc=await saveDraft();onTrial({id:doc.id,version:0,debug:true,revision:doc.revision,name:doc.name,graph:doc.draft});
-  })}>{t("wf.debug")}</button><button disabled={busy||!draft.name.trim()||!!document.id&&!dirty} onClick={()=>void perform(saveDraft)}>{t("wf.save")}</button><button className="primary" disabled={busy||!draft.name.trim()||!nodes.length} onClick={()=>void publish()}>{t("wf.publish")}</button></footer>
+  })}>{t("wf.debug")}</button><button disabled={busy||!draft.name.trim()||!!document.id&&!dirty} onClick={()=>void perform(saveDraft)}>{t("wf.save")}</button><button className="primary" disabled={busy||!draft.name.trim()||!hasContent} onClick={()=>void publish()}>{t("wf.publish")}</button></footer>
  </section></div></>;
 }

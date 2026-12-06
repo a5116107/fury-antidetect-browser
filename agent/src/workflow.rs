@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Versioned local workflows; execution uses the existing farm claim and CDP.
 mod runner;
+pub mod script;
 #[cfg(test)]
 mod tests;
 pub use runner::Hub;
@@ -79,6 +80,7 @@ pub struct Graph {
     #[serde(default)] pub inputs: Vec<Input>,
     #[serde(default)] pub outputs: Vec<String>,
     #[serde(default)] pub steps: Vec<Step>,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub script: Option<script::Script>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Version { pub number: u32, pub created_ms: u64, pub digest: String, pub graph: Graph }
@@ -87,6 +89,8 @@ pub struct Document {
     pub id: String, pub name: String, pub notes: String, pub revision: u64,
     pub draft: Graph, pub versions: Vec<Version>,
     pub next_version: u32,
+    #[serde(default)] pub trust_revision: u64,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub script_trust: Option<script::Trust>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Invocation {
@@ -97,6 +101,7 @@ pub struct Invocation {
     #[serde(default)] pub draft_revision: Option<u64>,
     #[serde(default)] pub digest: String,
     #[serde(default)] pub definition: Graph,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub script_trust: Option<script::Trust>,
     #[serde(default,skip_serializing_if="Option::is_none")] pub snapshot_id: Option<String>,
 }
 #[derive(Clone)]
@@ -162,17 +167,27 @@ impl Graph {
             }
             Ok(())
         }
+        if let Some(script)=&self.script {
+            if !self.steps.is_empty() { return Err(error("script.shape")); }
+            script.shape()?;
+        }
         visit(&self.steps, 1, &mut HashSet::new())
     }
     pub fn check(&self) -> anyhow::Result<()> {
         self.shape()?;
-        if self.steps.is_empty() { return Err(error("wf.empty")); }
+        if self.steps.is_empty() && self.script.is_none() { return Err(error("wf.empty")); }
         let mut vars = BTreeMap::new();
         for input in &self.inputs {
             if !name(&input.name) || input.label.len() > 120 || vars.insert(input.name.clone(), input.kind).is_some()
                 || input.default.as_ref().is_some_and(|v| input.kind == Type::Secret || !fits(input.kind, v)) {
                 return Err(error("wf.input"));
             }
+        }
+        if let Some(script)=&self.script {
+            if !script.use_credentials && self.inputs.iter().any(|i|i.kind==Type::Secret) { return Err(error("script.credentials")); }
+            let mut seen=HashSet::new();
+            if self.outputs.iter().any(|key| !name(key) || !seen.insert(key)) { return Err(error("wf.output")); }
+            return Ok(());
         }
         fn template(text: &str, vars: &BTreeMap<String, Type>, allow_secret: bool) -> anyhow::Result<()> {
             if text.len() > 16_384 { return Err(error("wf.valueLimit")); }
@@ -255,19 +270,24 @@ impl Invocation {
         if let Some(snapshot)=&self.snapshot_id {
             if uuid::Uuid::parse_str(snapshot).is_err() || uuid::Uuid::parse_str(&self.id).is_err() || self.version==0 && !self.debug
                 || self.digest.len()!=64 || !self.digest.bytes().all(|b|b.is_ascii_hexdigit()) || !self.bindings.is_empty()
-                || !self.definition.steps.is_empty() || !self.definition.inputs.is_empty() || !self.definition.outputs.is_empty() {
+                || self.definition.script.is_some() || self.script_trust.is_some() || !self.definition.steps.is_empty() || !self.definition.inputs.is_empty() || !self.definition.outputs.is_empty() {
                 return Err(error("wf.version"));
             }
             return Ok(());
         }
         if uuid::Uuid::parse_str(&self.id).is_err() || self.version==0 && !self.debug || self.digest!=graph_digest(&self.definition)? { return Err(error("wf.version")); }
-        self.definition.check()?; self.definition.bindings(&self.bindings)?; Ok(())
+        self.definition.check()?; self.definition.bindings(&self.bindings)?;
+        if let Some(script)=&self.definition.script {
+            let trust=self.script_trust.as_ref().ok_or_else(||error("script.untrusted"))?;
+            if trust.digest!=self.digest || trust.source_digest!=script.source_digest() || trust.runtime.language!=script.language { return Err(error("script.untrusted")); }
+        } else if self.script_trust.is_some() { return Err(error("script.shape")); }
+        Ok(())
     }
     pub async fn persist(mut self,store:&Store,snapshot_id:String) -> anyhow::Result<Self> {
         self.snapshot_id=None;self.check()?;
         uuid::Uuid::parse_str(&snapshot_id).map_err(|_|error("wf.request"))?;
         store.save_local_value(&format!("workflow_snapshot:{snapshot_id}"),Some(&serde_json::to_value(&self)?)).await?;
-        self.snapshot_id=Some(snapshot_id);self.bindings.clear();self.definition=Graph::default();Ok(self)
+        self.snapshot_id=Some(snapshot_id);self.bindings.clear();self.definition=Graph::default();self.script_trust=None;Ok(self)
     }
     pub async fn resolve(&self,store:&Store) -> anyhow::Result<Self> {
         self.check()?;
@@ -305,9 +325,13 @@ impl Library {
         if id.is_empty() {
             if revision!=0 || self.flows.len()>=100 { return Err(error("wf.limit")); }
             let id=uuid::Uuid::now_v7().to_string();
-            self.flows.push(Document{id:id.clone(),name:label.trim().into(),notes:notes.into(),revision:1,draft:graph,versions:Vec::new(),next_version:1});Ok(id)
+            self.flows.push(Document{id:id.clone(),name:label.trim().into(),notes:notes.into(),revision:1,draft:graph,versions:Vec::new(),next_version:1,trust_revision:0,script_trust:None});Ok(id)
         } else {
-            let doc=self.document_mut(id,revision)?;doc.name=label.trim().into();doc.notes=notes.into();doc.draft=graph;doc.revision+=1;Ok(id.into())
+            let doc=self.document_mut(id,revision)?;
+            if graph_digest(&doc.draft)?!=graph_digest(&graph)? {
+                doc.script_trust=None;doc.trust_revision=doc.trust_revision.checked_add(1).ok_or_else(||error("wf.limit"))?;
+            }
+            doc.name=label.trim().into();doc.notes=notes.into();doc.draft=graph;doc.revision+=1;Ok(id.into())
         }
     }
     fn document_mut(&mut self,id:&str,revision:u64) -> anyhow::Result<&mut Document> {
@@ -337,6 +361,9 @@ impl Library {
                 (doc.draft.clone(),graph_digest(&doc.draft)?)
             }
             else { let v=doc.versions.iter().find(|v|v.number==request.version).ok_or_else(||error("wf.version"))?; (v.graph.clone(),v.digest.clone()) };
+        request.script_trust=if graph.script.is_some() {
+            Some(doc.script_trust.clone().filter(|t|t.digest==digest).ok_or_else(||error("script.untrusted"))?)
+        }else{None};
         request.bindings=graph.bindings(&request.bindings)?;request.definition=graph;request.digest=digest;request.check()?;
         self.variables(&request)?; Ok(request)
     }

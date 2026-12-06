@@ -12,7 +12,44 @@ const until=async(check,label,timeout=60_000)=>{const end=Date.now()+timeout;whi
 const overflow=async()=>{const bad=await page.evaluate(()=>[...document.querySelectorAll('.wfEditor,.wfCanvas,.wfInspector,.wfRun,.wfStudio')].filter(e=>e.getClientRects().length&&e.scrollWidth>e.clientWidth+2).map(e=>e.className));assert.deepEqual(bad,[],'No horizontal scrolling inside workflow surfaces');};
 try{
  await page.waitForFunction(()=>!!window.__TAURI_INTERNALS__,undefined,{timeout:30_000});await page.waitForLoadState('domcontentloaded');assert.ok(await page.evaluate(()=>!!window.__TAURI_INTERNALS__));
- if(mode==='flow'){
+ if(mode==='script'){
+  await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('深色').click();await button('完成').click();
+  await page.getByRole('navigation').getByRole('button',{name:'任务中心',exact:true}).click();await button('流程').click();
+  for(const language of ['JavaScript','Python']){
+   await page.locator('.wfTemplates button').filter({hasText:language+' 脚本'}).click();await editor().waitFor();
+   await editor().getByRole('textbox',{name:'流程名称',exact:true}).fill('原生'+language+'脚本');
+   await editor().getByRole('button',{name:'在单个环境中试跑',exact:true}).isDisabled().then(v=>assert.equal(v,true));
+   const code=editor().getByRole('textbox',{name:'脚本代码',exact:true});await code.fill(language==='JavaScript'?"async function main(c){await c.browser.navigate({url:c.inputs.url});console.log('Native script completed');return {result:await c.browser.read({selector:'h1'})};}":"def main(c):\n    c['browser'].navigate({'url':c['inputs']['url']})\n    print('Native script completed')\n    return {'result':c['browser'].read({'selector':'h1'})}\n");
+   await editor().getByRole('button',{name:'检查并信任',exact:true}).click();
+   const consent=page.getByRole('dialog',{name:'检查并信任',exact:true});await consent.waitFor();assert.ok((await consent.innerText()).includes('不是系统沙箱'));
+   await consent.getByRole('button',{name:'取消',exact:true}).click();await until(()=>editor().getByRole('button',{name:'检查并信任',exact:true}).isEnabled(),'Cancelled trust returns to editor');
+   assert.equal(await editor().getByRole('button',{name:'在单个环境中试跑',exact:true}).isDisabled(),true);
+   await editor().getByRole('button',{name:'检查并信任',exact:true}).click();await consent.waitFor();await consent.getByRole('button',{name:'信任此代码及解释器',exact:true}).click();
+   await editor().getByRole('button',{name:'撤销信任',exact:true}).waitFor();await editor().getByRole('button',{name:'发布版本',exact:true}).click();await editor().getByText('已发布第 1 版',{exact:true}).waitFor();
+   await editor().getByRole('button',{name:'在单个环境中试跑',exact:true}).click();
+   const task=page.getByRole('dialog',{name:'新建任务',exact:true});await task.waitFor();await task.getByRole('textbox',{name:'URL',exact:true}).fill(url+'/native-script');
+   assert.equal(await task.getByRole('combobox',{name:'环境来源',exact:true}).locator('option[value=team]').evaluate(e=>e.disabled),true);
+   await task.getByRole('checkbox',{name:'Script environment',exact:true}).check();await task.getByRole('checkbox',{name:/允许此任务启动所选环境/}).check();await task.getByRole('button',{name:'保存任务',exact:true}).click();
+   const run=page.getByRole('dialog',{name:'流程执行详情',exact:true});await run.waitFor();await run.getByText('已暂停在下一步之前',{exact:true}).waitFor({timeout:30_000});
+   assert.equal(await run.getByRole('button',{name:'执行一步',exact:true}).count(),0);await run.getByRole('button',{name:'继续运行',exact:true}).click();
+   await until(async()=>await run.locator('.wfRunHead>.taskBadge').innerText()==='已完成','Native '+language+' actually completes');
+   await run.getByText('Ready',{exact:true}).waitFor();await run.getByText('Native script completed',{exact:false}).waitFor();
+   await run.getByRole('button',{name:'关闭',exact:true}).click();await button('流程').click();await button('原生'+language+'脚本').click();
+   const saved=await code.inputValue();await code.fill(saved+'\n');assert.equal(await editor().getByRole('button',{name:'在单个环境中试跑',exact:true}).isDisabled(),true);
+   await editor().getByRole('button',{name:'撤销',exact:true}).click();await until(()=>code.evaluate(e=>e===document.activeElement),'Undo retains a usable keyboard focus after its button disables');
+   await page.keyboard.press('Escape');await editor().waitFor({state:'detached'});
+   await button('原生'+language+'脚本').click();assert.equal(await code.inputValue(),saved);await page.keyboard.press('Escape');await editor().waitFor({state:'detached'});
+  }
+  console.log('SCRIPT_NATIVE_FLOW: PASS actual Tauri JS/Python edit, trust cancel/confirm, publish/trial, same task center, real browser outputs/logs, source change disables trust, reopen readback');
+ }else if(mode.startsWith('script-')){
+  await button('设置').click();await button(mode.includes('light')?'浅色':'深色').click();await button('完成').click();await button('流程').click();await button('原生Python脚本').click();await editor().waitFor();await overflow();
+  const code=editor().getByRole('textbox',{name:'脚本代码',exact:true});
+  const visible=await code.evaluate(e=>{const r=e.getBoundingClientRect(),clip=e.closest('.wfEditorColumns').getBoundingClientRect();return Math.max(0,Math.min(r.bottom,clip.bottom)-Math.max(r.top,clip.top));});assert.ok(visible>=80,'Minimum window shows editable code, not only metadata: '+visible);
+  assert.equal(await editor().getByRole('tab',{name:'步骤设置',exact:true}).count(),0);
+  await page.screenshot({path:resolve('dist-win/scripts-'+mode+'.png')});
+  await code.focus();await page.keyboard.press('Tab');assert.equal(await editor().getByRole('spinbutton',{name:'执行时限（秒）',exact:true}).evaluate(e=>e===document.activeElement),true);await page.keyboard.press('Escape');await editor().waitFor({state:'detached'});assert.equal(await button('原生Python脚本').evaluate(e=>e===document.activeElement),true);
+  console.log('SCRIPT_NATIVE_VISUAL: PASS '+mode+' dark/light 900/1280; ordinary keyboard order/Escape/focus; no horizontal overflow');
+ }else if(mode==='flow'){
   await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('深色').click();await button('完成').click();
   await page.getByRole('navigation').getByRole('button',{name:'任务中心',exact:true}).click();await button('流程').click();
   await page.getByRole('heading',{name:'流程库',exact:true}).waitFor();

@@ -2515,3 +2515,103 @@ Windows与Linux实际Chromium158/Camoufox159均完成HTTP create→分组/账户
 最终全workspace865通过/2既有忽略（Agent548、Desktop62、Detect14、Platform18、Server69、Shared154）；原五包851，Detect14为原有包，不是新增测试。TypeScript/Vite、Ruff F/E9、Python/Node语法、原sidecar入口、rustfmt、diff与帮助链接检查通过，原bundle体积警告保留。最终两个平台Agent/侧车SHA完全一致，桌面用custom-protocol内嵌当前BE8NJzEP/CI6oyveR，不借开发URL或mock证明用户流程。
 
 本轮共享缓存、真实环境/代理数据、已装程序及回滚不改；私有Agent/浏览器/WebView/GTK/X11/DBus和可写根按finally清理。此次过时自有`desktop/dist/assets/index-CMNzkKsv.js`2966444B原生删除遭宿主blocked by policy，保留原位、不换工具或移动重试；由宿主/操作者释放原删除请求，旧拒删对象继续保留。本节完成使AG05就绪11/14，Cookie/精准缓存/身份重建三接口与原领域验收仍开放，AG05整体仍部分；原PM14、EW26、AG17总量及完成数保持。只提交同步用户Fork，不安装/改真实库/系统代理/外部服务/PR/发行。
+
+
+### 38.9 AG06 可信脚本运行实施合同
+
+沿§38.3–38.5原验收实施，不另建脚本库存／调度器。原Graph增加可选script
+（javascript／python、source、固定main入口、1秒–30分钟超时、use_credentials），
+与可视化steps互斥；旧Graph序列化／摘要不变。原Document／Version／Invocation／
+加密snapshot固定代码，source_digest从实际源码计算；保留现有保存并发版本。
+
+信任由本机普通界面显式确认，绑定完整Graph摘要、代码摘要、语言、解释器真实
+路径／SHA256／版本及递增trust_revision；首次默认未信任。代码／输入／能力
+改变、撤销、删除或解释器字节改变使新运行失败，排队任务启动前重查。选择已
+装且受校验的Node18+／Python3.10+；不自动下载、安装包、venv、clone或调用shell。
+运行代码拥有当前用户的文件／网络权限，不称为OS沙箱；本轮只允许本地环境。
+团队代码执行要等原团队权限资格闭环，拒绝入口先于启动，不把它算通过。
+
+代码入口main(context)，inputs使用原输入／凭据引用，profile仅含id。browser
+通过私有管道调用原CDP页面驱动（导航、点击、填入、读文本），不提供Agent
+Token／vault钥匙／自动注入账户密码。显式use_credentials才准传secret输入；
+含凭据运行的stdout／stderr及返回值整体隐藏，状态／固定错误码保留，不靠
+跨chunk字符串替换保证秘密。普通运行的管道帧、日志／结果和调用数量有限额，
+运行记录沿现有加密trace和history清理策略；不把任意脚本输出写入Agent日志。
+
+独立同Agent worker监督已校验解释器；源码／输入只经stdin，不落盘、argv或
+env。Windows JobObject在发送源码前接管进程；Linux独立进程组和subreaper
+回收普通及脱离进程组的后代。Agent断连／取消／超时／异常退出均终止本次
+解释器树，等待退出后才结束任务，保留原浏览器owner／close_after约束。
+可信代码主动攻击宿主／逃逸不是隔离承诺。worker无第二任务队列或重启重放。
+
+AG06验收使用真实Windows／Linux的两语言、同一任务中心、源版本固定、信任
+失效／撤销、凭据无明文记录、解释器更换、超时／取消／崩溃后不重放、后代
+回收和正常可视化RPA回归。前端复用原编辑器／凭据／任务／结果组件，明暗、
+900／1280、键盘、保存重开实测；文件导入导出／完整草稿恢复属AG07，interval／
+on_open属AG08，不用本轮局部实现关闭这些父项。源码与隔离产物验证，不覆盖
+真实安装、用户库、系统代理或外部服务。
+
+
+### 38.9.1 AG06 实现与本地验收证据
+
+- 原Graph的可选script保留旧序列化摘要；Document／Version／Invocation及加密
+  snapshot共用原工作流库，farm文件只存引用。完整Graph／source／解释器真实
+  path／SHA256／version／trust_revision绑定信任；修改源码／输入／时限／凭据
+  能力立即失效，元信息改名不失效。旧排队claim不因重新信任而复活；创建、
+  启动前和执行中复核。入口明确拒绝团队与Firefox，原生选择同步说明理由。
+- main(context)的导航／点击／输入／读取复用同一个页面驱动；删除原四类
+  页面动作的重复实现，不新建执行队列。浏览器能力走环境链路，但脚本自建
+  网络客户端不是自动环境代理，帮助中明确区分。凭据仅原secret_id引用且
+  显式use_credentials；所有此类stdout／stderr／结果整体隐藏，不靠字符串
+  匹配承诺保密；Agent日志／farm／trace无测试明文。
+- 原生库提供两种脚本模板；编辑器沿原保存／版本／undo、输入输出和TaskEditor。
+  先核对源码、解释器版本／真实路径／散列再显式信任，可取消／撤销；原任务
+  结果读回实际输出和有界日志。任意源码只提供首次继续／运行时取消，不伪造
+  行级Step／Pause。Undo按钮失效时焦点返回代码区，Escape正常关闭；脚本编辑
+  去掉无意义的步骤设置，信任栏压缩到同行操作，900窗保留实际可编辑代码。
+- 解释器代码／输入只走管道，无源码临时文件、秘密argv／env或每次venv。
+  Windows JobObject、Linux独立进程组＋subreaper在源码下发前接管；结束、
+  失败、取消、超时和Agent崩溃／EOF清理解释器及detached后代后结束任务。
+  两平台都实际杀过私有Agent并重开，原任务interrupted、暂停、无重放。
+- 已复现并修正：Python分段print误插换行；Node process.exit丢未刷完大管道；
+  select取消局部读取丢半帧（由连接Reader持有未完帧）；Python -I忽略env编码
+  （明确-X utf8）；大量未读取RPC回复导致阻塞写掩盖取消／时限（3秒写界限、
+  继续权限轮询和排空worker诊断）。均保留红证据并加相同断言；两平台实际
+  100个未读12KiB回复＋CPU死循环的timeout／cancel及后代回收通过。
+- Tauri在普通desktop构建时把stale sidecar覆盖到相邻Agent，曾导致测试加载旧
+  代码；现在验收先同步release→sidecar再build desktop，三方SHA一致；测试
+  运行前后检验实际Agent文件，防止编译成功冒充运行身份。最终回执记录代码、
+  产物、前端入口与测试身份；无覆盖真实安装／用户库／OS代理／外部服务。
+
+原验收：Windows／Linux实际Node／Python浏览器操作、固定版本、摘要信任／撤销、
+秘密、正常返回／异常、超时／取消、Agent崩溃不重放与detached后代回收；大帧
+上限、18KiB Unicode完整日志和背压；原生编辑→信任取消／确认→发布／试跑→
+任务结果→重开代码读回；明暗900／1280、键盘／焦点；原可视化RPA的实际
+输入／凭据／分支／循环／截图、双浏览器批次、Step／Continue、取消／恢复／
+备份回归。最小证据在dist-win/script-{windows,linux}-qualified.log、
+script-{windows,linux}-rpa-regression.log及最终native.log；最终源／产物绑定见
+script-artifacts.json。AG07文件交换／自动草稿恢复和AG08完整触发不因本条完成。
+### 38.10 AG07 接续合同与有限任务集
+
+AG06完成后继续原脚本工作台任务；本节不是第二份状态表，不改变17项总数。
+
+1. **AG07.1 文件交换**：沿原原生文件选择／原子保存服务，支持UTF-8的.js／.py
+   与有版本号的Fury工作流JSON。JSON只交换name／notes／Graph；不携带文档ID、
+   任务、凭据值／绑定、信任或解释器路径。服务端校验大小／格式，损坏或取消
+   不创建记录；正常文件独立导入为新草稿，不覆盖已有库。导出不启动环境。
+2. **AG07.2 来源与导入预览**：在现有库工具条／行操作提供导入、导出，沿当前
+   编辑器展示语言、代码、输入／输出、来源文件名与差异；不把文件名视为
+   可信发布者。确认后才保存；导入的任何脚本均为未信任，不沿用文件中的
+   信任字段／凭据能力。选择环境运行仍走AG06和原任务中心。
+3. **AG07.3 草稿／恢复闭环**：复用加密Library的草稿与发布版本；保存、重开
+   与“使用旧版本作为草稿”保留原版本和已接受快照，改变代码重新信任。
+   未保存更改的保留／放弃／取消及故障重试不丢输入；不另存一份明文
+   localStorage脚本库、不把简单保存说成已经支持崩溃前未保存内容的自动恢复。
+4. **AG07.4 真实验收与清理**：两语言／两平台原生文件选择、预览取消、导入
+   发布／运行、导出→独立重新导入→代码／输入输出读回、旧版本恢复、
+   无凭据／信任搬运、损坏／过大／重名／保存失败／权限失败路径、明暗
+   900／1280及键盘。以真实文件和任务结果验收，不以导出按钮或下载通知关单。
+
+AG07原目标中的编辑、来源信任、选环境和任务结果已有AG06基础；文件交换
+和上述恢复／失败闭环仍须实现并验证，未因基础编辑器存在而标为完成。AG08
+仍单独补interval／on_open及完整触发防重入，不复制调度器或提前关闭定时验收。

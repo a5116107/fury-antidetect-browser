@@ -3498,3 +3498,16 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 .cookieImport > .verdict details { max-height:220px; overflow:auto; }
 
 .cookieImportInput > button, .cookieImport > button { justify-self:start; width:auto; }
+
+/* Trusted scripts share the existing workflow editor and task result surfaces. */
+.askDetail { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wfScriptFields { display: grid; gap: var(--s-3); min-width: 0; }
+.wfScriptSource { width: 100%; min-height: 260px; resize: vertical; font-family: ui-monospace, Consolas, monospace; line-height: 1.6; tab-size: 2; }
+.wfScriptLog { min-width: 0; }
+.wfScriptLog pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; }
+
+.wfScriptEditor .wfEditorMeta { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+.wfScriptTrust { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line-strong); flex-shrink: 0; font-size: 12px; }
+.wfScriptTrust > div:first-child { flex: 1 1 300px; min-width: 0; }
+.wfScriptTrust .taskHint { margin: var(--s-1) 0 0; }
+.wfScriptTrust .wfRowActions { min-width: 0; flex: 0 0 auto; }

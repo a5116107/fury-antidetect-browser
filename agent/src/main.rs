@@ -75,6 +75,16 @@ use relay::{Relay, Upstream};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|s|s=="script-worker") {
+        let result=workflow::script::worker::run().await;
+        if let Err(problem)=&result {
+            let code=problem.downcast_ref::<ipc::Coded>().map(|e|e.code).unwrap_or("script.failed");
+            let _=workflow::script::worker::send(&mut tokio::io::stdout(),&serde_json::json!({"type":"worker_exit","code":-1,"error":code,"clean":true})).await;
+        }
+        // Tokio's stdin uses a blocking reader; do not wait for another input
+        // after cleanup and the terminal frame have already completed.
+        std::process::exit(if result.is_ok(){0}else{1});
+    }
     #[cfg(target_os="linux")]
     if args.first().is_some_and(|s|s=="android-worker") {
         return devices::worker::run().await;

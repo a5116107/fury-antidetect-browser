@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Actual JS/Python interpreter, browser, farm, trust and descendant acceptance."""
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import runpy
+import subprocess
+import sys
+import time
+import uuid
+import urllib.request
+
+HERE=Path(__file__).resolve().parent
+wf=runpy.run_path(str(HERE/'verify-workflows.py'))
+helpers=wf['helpers'];wait=wf['wait'];linux=wf['linux']
+
+def alive(pid):
+    if os.name!='nt':
+        try:return Path(f'/proc/{pid}/stat').read_text().rsplit(') ',1)[1].split()[0]!='Z'
+        except FileNotFoundError:return False
+    import ctypes
+    kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+    kernel.OpenProcess.restype=ctypes.c_void_p
+    kernel.GetExitCodeProcess.argtypes=[ctypes.c_void_p,ctypes.POINTER(ctypes.c_ulong)]
+    kernel.CloseHandle.argtypes=[ctypes.c_void_p]
+    handle=kernel.OpenProcess(0x1000,False,pid)
+    if not handle:return False
+    try:
+        code=ctypes.c_ulong()
+        assert kernel.GetExitCodeProcess(handle,ctypes.byref(code))
+        return code.value==259
+    finally:kernel.CloseHandle(handle)
+
+def tree_source(language):
+    if language=='javascript':
+        return '''async function main(context) {
+ const child=require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});child.unref();
+ console.log('TREE '+process.pid+' '+child.pid);
+ await new Promise(resolve=>setTimeout(resolve,60000));return {result:'late'};
+}'''
+    return '''def main(context):
+    import subprocess,sys,time,os
+    child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'],start_new_session=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    print('TREE',os.getpid(),child.pid)
+    time.sleep(60)
+    return {'result':'late'}
+'''
+
+def reap_fixture_interpreters(args,runtime_paths):
+    if os.name=='nt' or not args.session_root:return
+    namespace=Path(args.session_root).resolve();tmp=Path(os.environ.get('TMPDIR','')).resolve()
+    assert namespace.name.startswith('fury-scr-session-') and tmp==namespace/'tmp'
+    allowed={str(path.resolve()) for path in runtime_paths}
+    def identity(pid):
+        if pid==os.getpid():return None
+        try:
+            path=Path('/proc')/str(pid)
+            if path.stat().st_uid!=os.getuid():return None
+            fields=(path/'stat').read_text().rsplit(') ',1)[1].split()
+            if fields[0]=='Z':return None
+            values=dict(item.split(b'=',1) for item in (path/'environ').read_bytes().split(b'\0') if b'=' in item)
+            if values.get(b'TMPDIR')!=os.fsencode(tmp):return None
+            executable=os.readlink(path/'exe').removesuffix(' (deleted)')
+            if executable not in allowed:return None
+            return fields[19],hashlib.sha256((path/'cmdline').read_bytes()).hexdigest()
+        except (OSError,ValueError,IndexError):return None
+    owned={int(p.name):value for p in Path('/proc').iterdir() if p.name.isdigit() and (value:=identity(int(p.name))) is not None}
+    for action in (signal.SIGTERM,signal.SIGKILL):
+        for pid,value in owned.items():
+            if identity(pid)==value:
+                with contextlib.suppress(ProcessLookupError):os.kill(pid,action)
+        end=time.monotonic()+2
+        while time.monotonic()<end and any(identity(pid)==value for pid,value in owned.items()):time.sleep(.05)
+    assert not [pid for pid,value in owned.items() if identity(pid)==value],'Private interpreter cleanup'
+    if owned:print('SCRIPT_FAILED_FIXTURE_REAP: PASS',len(owned),'exact owned generations reclaimed',flush=True)
+
+def run(args):
+ with helpers['fixture_home']('fury-scr-') as name,wf['fixture_origin']() as (url,visits):
+    identity=hashlib.sha256(args.agent.read_bytes()).hexdigest()
+    print('SCRIPT_AGENT_SHA256',identity,flush=True)
+    home=Path(name);agent=helpers['Agent'](args.agent.resolve(),args.core.resolve(),home)
+    agent.env['FURY_SECRET_PROBE']='FIXTURE_ENV_MUST_NOT_INHERIT'
+    profiles=[];trees=[];orphan_ws=None;runtime_paths={args.agent.resolve()}
+    def call(action,params=None,**kw):return agent.call('workflows.'+action,params or {},**kw)
+    def doc(id):return next(d for d in call('list')['items'] if d['id']==id)
+    def task(id):return next(t for t in agent.call('farm.list')['farms'] if t['id']==id)
+    def record(id):return task(id)['history'][-1] if task(id)['history'] else None
+    def trace(id):
+        row=record(id)
+        return call('trace',dict(task_id=id,run_id=row['id']))['trace'] if row else None
+    def complete(id,timeout=60):
+        row=wait(lambda:(v if v and v['state']!='running' else None) if (v:=record(id)) else None,'Script terminal farm record',timeout)
+        return row,trace(id)
+    def create(id,bindings=None,at=None,error=False,code=None,origin='local'):
+        assert hashlib.sha256(args.agent.read_bytes()).hexdigest()==identity,'Agent executable changed during acceptance; synchronize the sidecar before building the desktop'
+        version=doc(id)['versions'][-1]['number']
+        spec=dict(request_id=str(uuid.uuid4()),action='workflow',workflow=dict(id=id,version=version,bindings=bindings or {},debug=False),once_at_ms=at or int(time.time()*1000),
+            close_after=True,name='Script acceptance',urls=[],days=1,sites_per_day=[1,1],hours=[0,24],dwell_seconds=[1,1],follow_link=False,at_once=1,set_stage=False)
+        result=agent.call('farm.create',dict(spec=spec,targets=[dict(id=profiles[0],name='Script environment',origin=origin,timezone='Etc/UTC')]),error=error,code=code)
+        return result if error else result['id']
+    def trust(id):
+        d=doc(id);params=dict(id=id,revision=d['revision'],version=0)
+        inspected=call('script.inspect',params)
+        runtime_paths.add(Path(inspected['runtime']['path']))
+        bad={**inspected,'runtime':{**inspected['runtime'],'sha256':'0'*64}}
+        call('script.trust',{**params,**bad,'confirmed':True},error=True,code='script.untrusted')
+        call('script.trust',{**params,**inspected,'confirmed':True})
+        return inspected
+    def save(language,source,inputs=None,secret=False,timeout=60000):
+        graph=dict(inputs=inputs or [],outputs=['result'],steps=[],script=dict(language=language,source=source,entrypoint='main',timeout_ms=timeout,use_credentials=secret))
+        id=call('save',dict(id='',revision=0,name=language+' acceptance',notes='',graph=graph))['id']
+        call('publish',dict(id=id,revision=1));create(id,error=True,code='script.untrusted');trust(id)
+        return id
+    def verify_backpressure():
+        body=tree_source('javascript')
+        before=" await new Promise(resolve=>setTimeout(resolve,60000));return {result:'late'};"
+        after=" await new Promise(resolve=>setTimeout(resolve,500)); await context.browser.navigate({url:"+json.dumps(url+'/backpressure')+"}); await context.browser.type({selector:'#name',text:'x'.repeat(12000)}); await context.browser.click({selector:'button'}); for(let i=0;i<100;i++)context.browser.read({selector:'h1'}); while(true){}"
+        assert before in body
+        for ending in ['timeout','cancel']:
+            tid=create(save('javascript',body.replace(before,after),timeout=5000 if ending=='timeout' else 60000))
+            pids=wait(lambda:tree_pids(tid),'Backpressured interpreter identities',45);trees.extend(pids)
+            if ending=='cancel':time.sleep(2);agent.call('farm.cancel',dict(id=tid))
+            row,result=complete(tid,timeout=18)
+            assert row['state']==('failed' if ending=='timeout' else 'cancelled'),row
+            if ending=='timeout':assert row['code']=='wf.timeout',row
+            wait(lambda:all(not alive(pid) for pid in pids),'Backpressured interpreter and detached child reclaimed',12)
+            print('SCRIPT_BACKPRESSURE: PASS',ending,'100 unread 12 KiB browser replies plus CPU loop; interpreter and detached child reclaimed',flush=True)
+    def verify_limits():
+        flood="async function main(){console.log('x'.repeat(70000));return {result:1}}"
+        tid=create(save('javascript',flood));row,result=complete(tid)
+        assert row['state']=='failed' and row['code']=='script.outputLimit',row
+        assert len(json.dumps(result))<70000
+        for language in ['javascript','python']:
+            source="async function main(){console.log('界'.repeat(6000));return {result:1}}" if language=='javascript' else "def main(c):\n    print('界'*6000)\n    return {'result':1}\n"
+            tid=create(save(language,source));row,result=complete(tid)
+            assert row['state']=='done' and result['script']['logs']=='界'*6000+'\n',(language,row,result)
+        print('SCRIPT_LIMITS: PASS oversized output gets outputLimit; actual 18 KiB Unicode JS/Python logs fully flushed and framed; bounded encrypted record',flush=True)
+    def tree_pids(id):
+        value=trace(id)
+        row=record(id)
+        match=re.search(r'TREE (\d+) (\d+)',value['script']['logs']) if value and value.get('script') else None
+        if not match and row and row['state'] not in ('running','done'):
+            raise AssertionError(('tree terminated before observed identities',row,value))
+        return [int(v) for v in match.groups()] if match else None
+    try:
+        agent.start()
+        persona=next(p for p in agent.call('personas.list') if p['os'].startswith('Windows '))
+        profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='Script environment',notes='',tags=[],status='',persona_id=persona['id'],fp_seed=75,
+            proxy_id=None,timezone='Etc/UTC',languages=['en'],overrides={},start_urls=[],allow_no_proxy=True,last_opened_at=None))['id'];profiles.append(profile)
+        if args.backpressure_only:
+            verify_backpressure()
+            return
+        if args.limits_only:
+            verify_limits()
+            return
+        if args.native_only:
+            assert args.desktop
+            native(args,agent,home,url)
+            return
+        for language in ['javascript','python']:
+            source='''async function main(context) {
+ if(process.env.FURY_SECRET_PROBE)throw new Error('Inherited Agent environment');
+ await context.browser.navigate({url:context.inputs.url});
+ await context.browser.type({selector:'#name',text:'script-js'});await context.browser.click({selector:'button'});
+ const result=await context.browser.read({selector:'h1'});console.log('Browser complete');
+ return {result,env:process.env.FURY_SECRET_PROBE||null};
+}''' if language=='javascript' else '''def main(context):
+    import os
+    assert 'FURY_SECRET_PROBE' not in os.environ
+    b=context['browser']
+    b.navigate({'url':context['inputs']['url']})
+    b.type({'selector':'#name','text':'script-py'})
+    b.click({'selector':'button'})
+    print('Browser complete')
+    return {'result':b.read({'selector':'h1'})}
+'''
+            id=save(language,source,[wf['input_']('url','text')]);create(id,dict(url=url),error=True,code='script.localOnly',origin='team')
+            tid=create(id,dict(url=url+'/'+language),at=int(time.time()*1000)+2500)
+            d=doc(id);call('save',dict(id=id,revision=d['revision'],name='Metadata rename',notes='Pinned source remains identical',graph=d['draft']))
+            row,result=complete(tid);assert row['state']=='done',(row,result)
+            assert result['outputs']['result']['value']=='Saved script-'+('js' if language=='javascript' else 'py'),result
+            assert result['script']['source_digest']==doc(id)['script_trust']['source_digest'] and result['version']==1
+            assert 'Browser complete' in result['script']['logs'] and not agent.call('status')['running']
+            print('SCRIPT_BROWSER: PASS',language,'actual navigation/type/click/read, trusted runtime, pinned version, original farm close/readback',flush=True)
+
+            # A changed draft invalidates a previously accepted, queued claim.
+            tid=create(id,dict(url=url),at=int(time.time()*1000)+1800);d=doc(id);g=d['draft'];g['script']['source']+='\n# changed' if language=='python' else '\n// changed'
+            call('save',dict(id=id,revision=d['revision'],name=d['name'],notes='',graph=g));row,result=complete(tid)
+            assert row['state']=='failed' and row['code']=='script.untrusted' and not agent.call('status')['running'],row
+
+            for ending in ['cancel','timeout','revoke','failure','return']:
+                body=tree_source(language)
+                if ending=='failure':body=body.replace("return {result:'late'};","throw new Error('Fixture failure');").replace("60000","1") if language=='javascript' else body.replace('time.sleep(60)','time.sleep(0.01)').replace("return {'result':'late'}","raise ValueError('Fixture failure')")
+                if ending=='return':body=body.replace('60000','1') if language=='javascript' else body.replace('time.sleep(60)','time.sleep(0.01)')
+                id=save(language,body,timeout=5000 if ending=='timeout' else 60000)
+                tid=create(id);pids=wait(lambda:tree_pids(tid),language+' '+ending+' owned tree identities',45);trees.extend(pids)
+                if ending=='cancel':agent.call('farm.cancel',dict(id=tid))
+                if ending=='revoke':d=doc(id);call('script.revoke',dict(id=id,revision=d['revision']))
+                row,result=complete(tid);expected={'cancel':'cancelled','timeout':'failed','revoke':'failed','failure':'failed','return':'done'}[ending]
+                assert row['state']==expected,(ending,row,result)
+                if ending=='timeout':assert row['code']=='wf.timeout',row
+                if ending=='revoke':assert row['code']=='script.untrusted',row
+                wait(lambda:all(not alive(pid) for pid in pids),'Interpreter and detached descendant reclaimed',12)
+                assert not agent.call('status')['running']
+                print('SCRIPT_TREE: PASS',language,ending,'interpreter and detached child exited before terminal task',flush=True)
+
+            secret='FIXTURE_SCRIPT_PRIVATE_7319'
+            sid=call('secrets.save',dict(id='',name='Script credential',value=secret))['id']
+            source="async function main(c){for(const ch of c.inputs.password)console.log(ch);process.stderr.write(c.inputs.password);return {result:c.inputs.password};}" if language=='javascript' else "def main(c):\n    import sys\n    for ch in c['inputs']['password']: print(ch)\n    sys.stderr.write(c['inputs']['password'])\n    return {'result':c['inputs']['password']}\n"
+            id=save(language,source,[wf['input_']('password','secret')],secret=True);tid=create(id,dict(password=dict(secret_id=sid)));row,result=complete(tid)
+            assert row['state']=='done' and result['script']['hidden'] and result['script']['logs']=='' and result['outputs']==dict(result=dict(sensitive=True)),result
+            assert secret not in json.dumps(result) and secret not in json.dumps(task(tid)) and secret.encode() not in (home/'runtime.log').read_bytes()
+            print('SCRIPT_SECRETS: PASS',language,'explicit reference; split stdout/stderr/result entirely hidden; no scheduler or Agent log plaintext',flush=True)
+
+        # Worker shutdown when its owning Agent dies, followed by durable recovery.
+        for language in ['javascript','python']:
+            id=save(language,tree_source(language));tid=create(id);pids=wait(lambda:tree_pids(tid),'Crash fixture tree',45);trees.extend(pids)
+            port,path=(home/'profiles'/profile/'DevToolsActivePort').read_text().splitlines()[:2];orphan_ws=f'ws://127.0.0.1:{port}{path}'
+            agent.process.kill();agent.process.wait(timeout=5);agent.log.close();agent.log=None
+            wait(lambda:all(not alive(pid) for pid in pids),'Agent EOF reclaims interpreter tree',12)
+            wf['health']['close_browser'](orphan_ws);orphan_ws=None
+            agent.start();row=record(tid);assert row['state']=='interrupted' and task(tid)['paused'],row
+            assert trace(tid)['state']=='interrupted';time.sleep(1.2);assert len(task(tid)['history'])==1 and not agent.call('status')['running']
+            print('SCRIPT_CRASH_RECOVERY: PASS',language,'actual Agent kill, EOF cleanup, interrupted claim and no replay after restart',flush=True)
+        verify_backpressure()
+        verify_limits()
+        if args.desktop:native(args,agent,home,url)
+    finally:
+        if orphan_ws:
+            with contextlib.suppress(Exception):wf['health']['close_browser'](orphan_ws)
+        for profile in profiles:
+            with contextlib.suppress(Exception):agent.call('profile.stop',dict(id=profile))
+        with contextlib.suppress(Exception):
+            for item in call('list')['items']:
+                if item.get('script_trust'):runtime_paths.add(Path(item['script_trust']['runtime']['path']))
+        agent.stop()
+        reap_fixture_interpreters(args,runtime_paths)
+        assert hashlib.sha256(args.agent.read_bytes()).hexdigest()==identity,'Agent executable was overwritten during acceptance'
+        assert all(not alive(pid) for pid in trees),'No task-owned interpreter descendants left'
+ print('SCRIPT_FIXTURE_CLEANUP: PASS owned home/processes removed; installed user data untouched',flush=True)
+
+def native(args,agent,home,url):
+    if os.name!='nt':return native_linux(args,agent,home,url)
+    app=None
+    with (home/'native-script.log').open('wb') as log:
+      try:
+        env={**agent.env,'FURY_AGENT':str(args.agent.resolve()),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':'--remote-debugging-port=9336','WEBVIEW2_USER_DATA_FOLDER':str(home/'webview')}
+        app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+        def ready():
+            assert app.poll() is None,'Native script desktop remains open'
+            try:
+                with urllib.request.urlopen('http://127.0.0.1:9336/json/version',timeout=1):return True
+            except OSError:return False
+        wait(ready,'Actual script WebView',30)
+        resize=runpy.run_path(str(HERE/'verify-proxy-session.py'))['window_size']
+        for mode,width,height in [('script',1280,800),('script-minimum-dark',900,560),('script-wide-dark',1280,800),('script-minimum-light',900,560),('script-wide-light',1280,800)]:
+            resize(app.pid,width,height)
+            subprocess.run(['node',str(HERE/'verify-workflows.mjs'),'http://127.0.0.1:9336',mode,url],check=True,timeout=200)
+        for language in ['JavaScript','Python']:
+            d=next(d for d in agent.call('workflows.list')['items'] if d['name']=='原生'+language+'脚本')
+            assert d['versions'][0]['graph']['script']['entrypoint']=='main' and d['script_trust']
+            task=next(t for t in agent.call('farm.list')['farms'] if t['spec']['name']=='试跑 · 原生'+language+'脚本')
+            assert task['history'][-1]['state']=='done'
+        print('SCRIPT_NATIVE_READBACK: PASS independent IPC reads source/version/trust and actual completed native tasks',flush=True)
+      finally:
+        if app and app.poll() is None:
+            subprocess.run(['pwsh','-NoProfile','-Command',f'(Get-Process -Id {app.pid} -ErrorAction SilentlyContinue).CloseMainWindow() | Out-Null'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=8)
+            try:app.wait(timeout=12)
+            except subprocess.TimeoutExpired:app.terminate();app.wait(timeout=8)
+        if app:helpers['wait_windows_webview_exit'](home/'webview',app.pid)
+
+def native_linux(args,agent,home,url):
+    import gi
+    gi.require_version('Atspi','2.0')
+    from gi.repository import Atspi,GLib
+    Atspi.init();Atspi.set_timeout(1500,1500)
+    app=None
+    with (home/'native-script.log').open('wb') as log:
+      try:
+        env={**agent.env,'FURY_AGENT':str(args.agent.resolve()),'GDK_BACKEND':'x11','GTK_IM_MODULE':'gtk-im-context-simple','XMODIFIERS':'@im=none','WEBKIT_DISABLE_DMABUF_RENDERER':'1'}
+        env.pop('WAYLAND_DISPLAY',None)
+        app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log)
+        def nodes():
+            root=Atspi.get_desktop(0)
+            def walk(queue):
+                result=[]
+                while queue and len(result)<2500:
+                    node=queue.pop(0)
+                    if node is None:continue
+                    result.append(node)
+                    queue.extend(node.get_child_at_index(i) for i in range(min(node.get_child_count(),2500-len(result))))
+                return result
+            apps=[]
+            for index in range(root.get_child_count()):
+                child=root.get_child_at_index(index)
+                if child is not None and child.get_process_id()==app.pid:apps.append(child)
+            result=walk(apps)
+            dialogs=[n for n in result if n.get_role()==Atspi.Role.DIALOG and n.get_state_set().contains(Atspi.StateType.SHOWING)]
+            active=[node for node in dialogs if node.get_name()=='Review and trust'] or dialogs
+            return walk([active[-1]]) if active else result
+        def find(name,roles=None,contains=False):
+            observed=[]
+            def locate():
+                nonlocal observed
+                assert app.poll() is None,'Actual Linux script desktop stays open'
+                try:
+                    observed=[]
+                    for node in nodes():
+                        title=node.get_name();role=node.get_role();states=node.get_state_set()
+                        if not title and (text:=node.get_text_iface()):title=Atspi.Text.get_text(text,0,-1)
+                        if title:observed.append((title,node.get_role_name()))
+                        if (title==name or title.startswith(name+' ') or contains and name in title) and (not roles or role in roles):
+                            if roles and not states.contains(Atspi.StateType.ENABLED):continue
+                            if not states.contains(Atspi.StateType.SHOWING):node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+                            if node.get_state_set().contains(Atspi.StateType.SHOWING):return node
+                except GLib.GError as error:
+                    if error.domain!='atspi_error':raise
+            try:return wait(locate,'Native script control '+name,25)
+            except AssertionError:
+                print('SCRIPT_LINUX_CONTROLS',observed[-55:],flush=True);raise
+        def click(name,roles=(Atspi.Role.PUSH_BUTTON,Atspi.Role.TOGGLE_BUTTON),contains=False):assert find(name,roles,contains).get_action_iface().do_action(0)
+        def fill(name,value):linux['type_input'](app.pid,find(name,(Atspi.Role.ENTRY,Atspi.Role.TEXT)),value)
+        def trace(name):
+            tasks=[t for t in agent.call('farm.list')['farms'] if t['spec']['name']=='Trial · '+name]
+            if not tasks or not tasks[-1]['history']:return None
+            task=tasks[-1];return agent.call('workflows.trace',dict(task_id=task['id'],run_id=task['history'][-1]['id']))['trace']
+        click('Tasks');click('Workflows')
+        for language in ['JavaScript','Python']:
+            title='Native '+language+' script'
+            click(language+' script',contains=True);fill('Workflow name',title)
+            source="async function main(c){await c.browser.navigate({url:c.inputs.url});console.log('Native script completed');return {result:await c.browser.read({selector:'h1'})};}" if language=='JavaScript' else "def main(c):\n    c['browser'].navigate({'url':c['inputs']['url']})\n    print('Native script completed')\n    return {'result':c['browser'].read({'selector':'h1'})}\n"
+            fill('Script source',source);click('Review and trust');find('Trust this code and interpreter');click('Cancel')
+            click('Review and trust');click('Trust this code and interpreter');find('Revoke trust')
+            click('Publish version');find('Version 1 published');click('Try in one environment')
+            fill('URL',url+'/native-linux-script');click('Script environment',(Atspi.Role.CHECK_BOX,));click('Allow this task to launch',contains=True,roles=(Atspi.Role.CHECK_BOX,));click('Save task')
+            wait(lambda:(v if v and v['state']=='paused' else None) if (v:=trace(title)) else None,'Native script paused before source',45)
+            click('Continue');wait(lambda:(v if v and v['state']=='complete' else None) if (v:=trace(title)) else None,'Actual native '+language+' task',45)
+            find('Ready');find('Native script completed',contains=True);click('Close');click('Workflows');click(title)
+            field=find('Script source',(Atspi.Role.ENTRY,Atspi.Role.TEXT));assert Atspi.Text.get_text(field.get_text_iface(),0,-1)==source
+            linux['owned_window'](app.pid,key=0xff1b);find(title,(Atspi.Role.PUSH_BUTTON,))
+        samples={}
+        for theme,label in [('dark','Dark'),('light','Light')]:
+            click('Settings');click(label);click('Done');click('Workflows');click('Native Python script')
+            for width,height in [(900,560),(1280,800)]:
+                picture=linux['capture_window'](app.pid,width,height,HERE.parent/f'dist-win/scripts-linux-{theme}-{width}.png');samples[theme]=tuple(picture.get_pixels()[:3])
+            linux['owned_window'](app.pid,key=0xff1b)
+        assert samples['dark']!=samples['light']
+        print('SCRIPT_LINUX_NATIVE: PASS actual GTK/WebKit JS/Python edit/trust cancel-confirm/publish/trial; same task center and actual browser result/log; saved source readback; dark/light 900/1280; Escape/focus',flush=True)
+      except BaseException:
+        if app and app.poll() is None:
+            with contextlib.suppress(Exception):linux['capture_window'](app.pid,1280,800,HERE.parent/'dist-win/scripts-linux-failure.png')
+        raise
+      finally:
+        if app and app.poll() is None:
+            with contextlib.suppress(Exception):linux['owned_window'](app.pid,close=True)
+            try:app.wait(timeout=12)
+            except subprocess.TimeoutExpired:app.terminate();app.wait(timeout=8)
+
+if __name__=='__main__':
+    sys.stdout.reconfigure(encoding='utf-8',errors='replace')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--agent',type=Path,required=True);parser.add_argument('--core',type=Path,required=True)
+    parser.add_argument('--session-root',type=Path);parser.add_argument('--desktop',type=Path);parser.add_argument('--native-only',action='store_true');parser.add_argument('--limits-only',action='store_true');parser.add_argument('--backpressure-only',action='store_true');args=parser.parse_args()
+    if linux and not args.session_root:
+      with linux['native_display'](True),helpers['fixture_home']('fury-scr-session-') as name:
+        root=Path(name);env=dict(os.environ)
+        for key in ('DBUS_SESSION_BUS_ADDRESS','FURY_HOME','FURY_SOCKET','GNOME_KEYRING_CONTROL','SSH_AUTH_SOCK'):env.pop(key,None)
+        for key,folder in dict(HOME='user',XDG_DATA_HOME='data',XDG_CONFIG_HOME='config',XDG_CACHE_HOME='cache',XDG_RUNTIME_DIR='runtime',TMPDIR='tmp').items():
+            path=root/folder;path.mkdir(mode=0o700);env[key]=str(path)
+        command=['dbus-run-session','--',sys.executable,str(Path(__file__).resolve()),'--agent',str(args.agent.resolve()),'--core',str(args.core.resolve()),'--session-root',str(root)]
+        if args.desktop:command.extend(['--desktop',str(args.desktop.resolve())])
+        if args.native_only:command.append('--native-only')
+        if args.limits_only:command.append('--limits-only')
+        if args.backpressure_only:command.append('--backpressure-only')
+        process=subprocess.Popen(command,env=env,start_new_session=True)
+        try:assert process.wait(timeout=480)==0,'Isolated Linux script acceptance'
+        finally:
+            if process.poll() is None:
+                import signal
+                os.killpg(process.pid,signal.SIGTERM);process.wait(timeout=8)
+            linux['stop_fixture_processes'](root)
+    elif linux:
+      with runpy.run_path(str(HERE/'verify-backup.py'))['secret_service'](args.session_root):run(args)
+    else:run(args)

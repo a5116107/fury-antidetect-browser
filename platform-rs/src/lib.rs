@@ -45,6 +45,7 @@ pub mod fdlimit;
 pub mod ipc;
 pub mod perms;
 pub mod process;
+pub mod process_tree;
 pub mod tree;
 pub mod window;
 #[cfg(windows)]

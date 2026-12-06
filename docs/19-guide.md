@@ -135,6 +135,59 @@ manual backups include the workflow library, credentials and task definitions;
 restored tasks start paused. Screenshots and detailed records can be cleared
 without removing the task summary.
 
+#### Trusted JavaScript and Python scripts
+
+The **Workflows** page also has **JavaScript script** and **Python script**
+starters. Edit the code, input definitions and returned field names in the same
+editor, then choose **Review and trust**. Read the entire source and confirm the
+interpreter identity before publishing or trying it. Cancelling this confirmation
+leaves the script untrusted. **Revoke trust** stops active script work at the next
+permission check and prevents later claims from starting. Changing code, input
+contracts, credential capability or execution limits invalidates trust; metadata
+renames do not. Re-trusting does not silently revive previously accepted claims.
+
+Scripts execute with the current OS user's file and network permissions: this is
+**not an OS sandbox**. Only `context.browser` page actions use the selected
+environment's browser proxy chain; a script's own Node/Python HTTP clients use the
+host network and are not automatically routed through that environment. Only
+local Chromium environments are selectable. Firefox
+and team code execution remain separate, unfinished protocol/permission work.
+A supported installed Node.js 18+ or Python 3.10+ interpreter is discovered and
+verified by real path, version and SHA256; no packages, environments or models
+are automatically installed. Python runs in isolated standard-library mode;
+JavaScript supports Node built-ins. There is no per-run clone or virtualenv.
+
+JavaScript defines `async function main(context)`, Python defines
+`def main(context)` (an async main is also supported). Inputs are in
+`context.inputs` / `context["inputs"]`. The profile object contains only the
+selected environment ID. `browser.navigate({url})`, `browser.click({selector})`,
+`browser.type({selector, text, clear, submit})`, and `browser.read({selector})`
+use the original browser driver through a private pipe, not an Agent token.
+Python uses `context["browser"].navigate({"url": ...})` and the same method names.
+Return an object/dict containing the declared output names. Use `console.log`
+or `print` for task logs. Do not write protocol frames to raw stdout.
+
+Credential inputs use the existing **Local credentials** selector. A script must
+explicitly enable credential use first; no account passwords or Cookies are
+injected automatically. For every credential-enabled run, all log text and
+returned values are hidden, including fragmented stdout/stderr. Status and fixed
+error codes remain visible. Credentials are not placed in argv, environment or
+script files. Ordinary logs are limited to 64 KiB, pipe frames to 64 KiB and total
+wire output to 256 KiB; browser calls are limited to 1,000. The execution time
+limit is 1–1,800 seconds and includes interpreter startup. A local pipe that
+stays blocked for three seconds is treated as a timeout, not left running.
+
+Try/published runs use the same task center, fixed encrypted snapshot and
+history as visual workflows. Script trials pause once before running the whole
+source; visual single-step debugging is not offered for arbitrary source lines.
+Cancellation, timeout, revoked trust and interpreter failure reclaim the owned
+interpreter and its descendants before the run finishes. Agent crashes close the
+worker's ownership pipe; restart marks the run interrupted and never replays it
+automatically. A script can deliberately act on local files or remote services,
+so review those side effects before retrying. Existing manual encrypted backups
+include the shared library/trust metadata; interpreter changes require trust again.
+
+
 ## 3. Proxies
 
 **Proxies → Bulk import and check proxies** accepts a mixed list or TXT/CSV

@@ -111,7 +111,13 @@ impl Agent {
             let prepared=async {
                 invocation.check()?;
                 let _guard=self.workflow_lock.lock().await;
-                crate::workflow::Library::load(&self.store).await?.variables(invocation)
+                let library=crate::workflow::Library::load(&self.store).await?;
+                if invocation.definition.script.is_some() {
+                    if !self.farms.lock().await.list.iter().find(|f|f.id==id).is_some_and(|f|f.targets.iter().any(|t|t.id==pid&&t.is_local())) {return Err(crate::workflow::error("script.localOnly"));}
+                    if self.store.profile(pid).await?.is_some_and(|p|crate::gecko::is_pin(p.overrides.core_version.as_deref())) {return Err(crate::workflow::error("script.chromiumOnly"));}
+                    library.authorize_script(invocation)?.runtime.verify().await?;
+                }
+                library.variables(invocation)
             }.await;
             match prepared {
                 Ok(vars)=>Some(vars),
