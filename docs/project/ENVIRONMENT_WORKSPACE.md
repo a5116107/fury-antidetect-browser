@@ -978,3 +978,9 @@ OpenAPI现为28个path，新增8个显式scope；全部本地ref、operationId�
 本节关闭已支持领域的本地API管理产品子任务；EW22整体仍部分，因原完整两核Cookie／缓存依赖未满足。EW原26项为12已验／10部分／4待办；PM原14为11已验／3部分，AG原17仍17待办。所有构建／验证保留源、产物、加载及真实用户流的证据层级，不更新真实用户安装、数据、系统代理或外部服务。
 
 最终证据与资源收尾：五包完整回归532／62／18／69／153通过，共834，2项既有忽略；cursor修正后Agent532再通过，未改的其他Rust包复用相同源码回归。Windows最终Agent／侧车9d8d2e24081aabe4、Desktop d0f72eee84127794；Linux Agent／侧车a0d14c6f0388b3c6、Desktop feaa4347f35188dc；前端fVGvnX04／RE1YEHZr。`workspace-api-artifacts.json`绑定完整SHA、原失败、最终四个HTTP矩阵／原生Token／团队／实际OS focus证据。Linux最终GTK通过正常字段输入、8项默认未选与可选择、原生创建令牌、独立SQLx／vault权限读回；Windows验证器新增实际加载入口核对，保证不是旧打包页面。已确认归属且无当前引用的DbNb6g9W／Dr_iaqJg／I54cWKlm与旧OfN13rql四资源实际原生删除8973963字节；全部新根／进程退出回收，历史拒删对象、未知资源、兼容缓存、必要回滚和最小证据保留。
+
+### 39.2 原团队原生交接前台观察已解除
+
+在源码`37a3a90`、同一最终Agent／Desktop上执行原`verify-profile-metadata-team.py --cookie-lifecycle --desktop <最终Desktop> --handoff`，退出0；`workspace-api-team-handoff.log`保留完整输出。没有更改验证器／断言／前台授权规则，没有恢复先前已删除的AttachThreadInput实验，也不把单机focus证明当成双客户端验收。
+
+实际两原生客户端完成owner→member、member→owner Cookie交接与读回、互斥锁、权限／会话撤销、密钥轮换后数据恢复；真实成员权限控件、分组创建失败后只重试归组且不重复创建、移组／撤权／撤销、正常共享排序读回、同一WebView A/B/A/B/A账号与组织切换、收藏／视图／MRU／历史／列隔离与恢复均通过。原生点击几何／DPI及实际前台检查本次满足原合同，旧宿主等待项据此解除，不声称更改了Windows的全局前台策略。临时PG／客户端／Agent／可写数据均退出回收，用户原设置不变；原EW／PM／AG总数不变，仅关闭该真实观察缺口。

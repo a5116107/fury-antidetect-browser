@@ -11,7 +11,7 @@ Actual SQLite replay contains no Cookie/import text/full URL;read-only body neve
 Win final-entry Token controls/group API/replay/conflict/revoke/2themes/2sizes/keyboard PASS.
 FinalAgent532pass/2existingignored+Desktop62/Platform18/Server69/Shared153=834pass.
 FinalAgentWin9d8d2e24081a/Linuxa0d14c6f0388;WinDesktopd0f72eee8412/Linuxfeaa4347f351.
-FrontendfVGvnX04/RE1YEHZr;final real team PG/Tauri PASS;no team capability enlargement.
+FrontendfVGvnX04/RE1YEHZr;full two-client team handoff/foreground now PASS;old host wait resolved.
 Grouped permission UI+accessible Token input:final Windows and Linux GTK create/readback PASS.
 Cursor cross-actor failed before fix;filter binds tags.context;unit+4 native HTTP matrices PASS.
 4 owned obsolete assets deleted8973963B;new owned roots/processes0;caches/rollback protected.
@@ -67,6 +67,9 @@ No install/data/OSproxy/external changes;preserve historical protected roots.
   PM14 manual backups, independent key recovery, SQLite/SQLx upgrade, startup
   contention, custom channel and Agent recovery locally verified/installed.
   User chose manual backups only; no automatic schedule.
+- Original extended native team handoff/foreground observation resolved on source
+  37a3a90: strict --handoff actual two-client bidirectional data/locks/rotation and
+  same-WebView A/B/A/B/A account/org recovery PASS; no relaxed/removed assertions.
 ## External observations and release conditions
 - PM03 real providers: operator supplies actual allowlist/quota/response and final
   two-hop egress through manual UI extraction/check; endpoint templates are not proof.
@@ -78,9 +81,6 @@ No install/data/OSproxy/external changes;preserve historical protected roots.
   target-platform update. Physical restore/RTO requires a second actual machine,
   OS-bound data and accepted dataset/window. WSLg actual keyboard/passphrase input
   still needs operator observation; private X11 is distinct, not a replacement.
-- Extended native team handoff foreground: host/operator grants actual foreground
-  to the owned fixture window before the remaining OS-activation substep. Original
-  strict checks retained; failed AttachThreadInput experiment removed (§35.2).
 - External team-service migration/deployment separate; migration0023 only disposablePG.
 - Historical host-rejected resources remain in place: inventories/owners/release in
   [DECISIONS.md](DECISIONS.md), including `%TEMP%/fury-activity-_8yocz3a`34637152B.

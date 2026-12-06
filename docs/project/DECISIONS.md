@@ -2546,3 +2546,9 @@ Windows／Linux双核实际HTTP矩阵、两平台双核OS前台归属及最小�
 Windows Agent／侧车9d8d2e24081aabe4、Desktop d0f72eee84127794，Linux Agent／侧车a0d14c6f0388b3c6、Desktop feaa4347f35188dc；前端fVGvnX04／RE1YEHZr。dist-win/workspace-api-artifacts.json保存完整源／产物SHA、实际加载／用户流与必要失败证据。已确认当前无引用、归属本轮或上一交付片的4个JS／CSS实际原生删除8973963字节；新临时根／进程0。兼容缓存、必要回滚、当前产物及历史宿主拒删对象不动，没有通过另一工具重试拒删。
 
 EW22的已支持领域API产品子任务完成，EW22整体保留部分：完整Firefox Cookie、精准网络缓存等原依赖仍开放；EW原26现12已验／10部分／4待办，PM原14仍11已验／3部分，AG原17仍17待办。原生9路由不冒称AdsPower14兼容入口，AG05的就绪基础适配与未满足领域依赖继续按原定义推进。没有更新实际用户安装、迁移真实数据库、改变系统代理、关闭用户浏览器或外部部署；源码依既有授权提交同步用户Fork，不创建PR或发行。
+
+## 2026-12-06 — Original full native team handoff observation released
+
+源码37a3a90已同步后，依据本轮两个内核／平台真实OS focus及常规团队原生正向证据，再执行一次原完整`verify-profile-metadata-team.py --cookie-lifecycle --desktop <最终Desktop> --handoff`。该次实际退出0，workspace-api-team-handoff.log含TEAM_NATIVE_HANDOFF、WORKSPACE_ACCOUNT_ORG_NATIVE及HEALTH_TEAM_TRANSPORT最终PASS。两原生客户端双向Cookie、独占锁、权限／会话撤销、密钥轮换后恢复、真实组权限控件及创建／移组／重排失败恢复、同WebView账号／组织A/B/A/B/A作用域隔离与恢复均通过。原前台／指针／DPI几何及实际点击检查保留，没有修改源码／验证器、跳过步骤或放松断言来制造通过，也未恢复旧AttachThreadInput实验。
+
+旧原生前台子观察从等待改为该源／产物／宿主会话已验证；这不等于修补Windows全局前台策略，也不推断过去宿主失败的唯一原因。本轮只更新既有状态和验收记录，不重新构建相同源码，原历史失败保留。任务自有PG、进程和可写数据已退出回收，用户设置摘要不变。原EW26／PM14／AG17统计不因关闭此子观察再增加已完成数量；精确网络缓存、Firefox完整来源与身份恢复及实体／签名验收仍保持原条件。
