@@ -2468,3 +2468,22 @@ SQLite仅新增nullable字段，旧表升级和重复启动保持Token散列/权
 实证：原HTTP测试先因缺少last_used_at失败；修复后旧403/404/错误参数/Origin请求不记录、原生与兼容200记录、撤销不更新时间通过。SQLite旧表去掉该新列后重开两次保持原Token id/散列/scopes，read-only迁移失败仍可读原散列；一分钟内/回退时钟/过期/撤销/三个并发只写一次通过。完整默认并发Rust840通过（Agent538、Desktop62、Platform18、Server69、Shared153；2项原忽略保留）。最终Linux原生Agent双核HTTP/实际协议/重启last_use读回以及GTK真实键盘连接、刷新显示Last used、错误/清空、两主题两尺寸全部通过；Windows最终双核HTTP亦通过，原生设置重开last_use由同一验证器观察。证据在dist-win/compatibility-api-last-use-{regression.log,linux-final.log,windows-final.log,native-final.log,artifacts.json}。
 
 此次红测最初暴露旧scoped-token测试在panic时未关闭SQLx，遗留`%TEMP%/fury-http-api-scoped-token-01a24b7c-1576-7a12-a432-d7d3aa75edfa`（3文件523056B）；已把该测试改为catch_unwind后先关闭同一Store再抛回原失败，最后完整套与运行夹具均正常回收。该首次根的原生删除也遭宿主策略拒绝，保留原位不换工具重试；与§38.8.1旧拒删对象同由宿主/操作者解除原请求。运行中新资产/可复用编译缓存和最小证据保留；原实现/旧数据不复制。该项同样只改变AG05子能力，不关闭原六兼容适配/Firefox/缓存/身份以及最终发行验收。
+
+### 38.8.3 AG05兼容批量删除的实施合同（2026-12-06）
+
+按§38.7第13项先完成POST /api/v1/user/delete：JSON只接收user_ids的1–100个唯一有效本地ID，空/类型错误/重复/未知字段整请求400且零变更；顶层JSON重复字段（含转义同名）也拒绝，防止先看见的目标被后一个字段替换；需profiles:write和Idempotency-Key。适配层复用原ProfileDelete/资源版本与profiles.delete领域服务，不直接写库/目录，不强停运行环境，不调用purge。每项先核对本地归属/当前版本，再进入原环境操作锁、数据占用/回收站保护；批量逐项给出deleted/locked/failed及稳定code/status，部分结果明确state=partial，code=0只表示已处理回执，不宣称全项成功。未知ID也列明，不静默略过。原envelope及请求防护不改。
+
+同key同负载回放原回执；即使环境后来恢复，同旧key也不再次删除，需明确新key。与原/v1一样的旧通配profiles:write权限保留，不扩展组/Cookie/自动化权限；复用受权上下文在每项提交前重检撤销/过期，旧文件令牌轮换同样生效。对无关项目/团队来源、运行中/占用/版本变化逐项实报，原Cookie/历史/代理/环境目录保留。验收覆盖严格入参/鉴权/并发/重放/撤销/错误注入，Windows/Linux真实双核运行保护、独立SQLite/文件/回收站读回与恢复、最终原生回收站呈现/恢复，以及原API回归。原恢复入口失败时保持条目可见、说明仍在回收站，并恢复按钮以便重试；失败不能留下全表永久禁用或未处理Promise。计为第9个就绪接口，不关闭原14操作或Firefox/缓存/身份依赖；创建/编辑等另五项仍待原验收。
+
+
+该批量删除子任务已完成：适配层只有强类型输入、来源/当前版本/权限复核、逐项调用原ProfileDelete及结果整理，不另建删除执行器；原生API与普通回收站继续使用同一环境操作锁和软删除。原`require_workspace_api`改为通用的`require_api_access`供既有工作台和此批处理共用，旧符号无活调用；旧通配权限仍冻结，未新增永久密钥或管理接口。
+
+实测先红后绿：原缺路由测试失败；新增4项批处理回归和1项重复字段回归通过。真实SQLite触发器注入一个软删除失败，逐项404/500与其它项成功并存，响应不泄SQL错误；同key并发只执行一次，恢复后旧回执不再删除，撤销/过期与旧文件令牌轮换检查保留。公共JSON解析器先解码字段名后比重，拒绝普通和转义同名顶层字段；实际HTTP覆盖，不仅调用解析函数。
+
+双平台真实Chromium158/Camoufox159均已通过：运行项原进程/run不变，批次结果409/200/404，独立SQLite软删除标记、浏览器数据文件保留、原回收站/恢复、旧key回放/异负载冲突、实际协议连接；HTTP批处理完成第一项后立即撤销令牌，后续项保持原记录。证据`compatibility-delete-windows-fixed-runtime.log`和`compatibility-delete-linux-recovery-runtime.log`。全工作区`cargo test --locked --workspace`为859通过/2既有忽略：Agent543、Desktop62、Detect14、Platform18、Server69、Shared153；原五业务包合计845，Detect14为本次完整workspace纳入的现有包，不把它说成14个新测试。TypeScript/Vite、Ruff F/E9、Python/Node语法、sidecar入口回归、模块rustfmt和diff检查通过，原bundle体积告警保留。
+
+实际原生回收站恢复失败回归暴露旧onClick未捕获异常、busy永不释放。原位改为try/catch/finally，失败保留条目、重新启用按钮，使用15语言产品提示/可执行恢复办法，不把数据库原始诊断当正常文案；已知受限权限的翻译仍可附加。Windows最终内嵌WebView与Linux最终GTK都使用真实SQLite触发器拒绝第一次恢复，普通键盘重试在解除触发器后恢复完整原环境，旧HTTP回执不再删；未用mock恢复。最终产品文案/无原始SQL、明暗两主题/900和1280两尺寸/键盘和当前入口身份通过：`compatibility-delete-native-product-final.log`、`compatibility-delete-linux-product-runtime.log`；错误截图在同目录。GTK验证器沿实际Atspi.Table按行/单元格定位，不再假设WebKit有TABLE_ROW祖先。
+
+构建验证中保留过的失败有明确原因：首次参数指向未封装Camoufox目录；首次直接Cargo桌面覆盖原Agent暂存副本；Windows不带custom-protocol构建打开开发URL。均按原docs/15-install的既有侧车→内嵌桌面流程修复，不改内核/真实安装或绕过测试断言；最终Agent和侧车逐字节相同。源码/各最终SHA/失败及成功证据绑定在`dist-win/compatibility-delete-artifacts.json`。旧的失败记录不用于证明当前通过。
+
+当前真实验证的私有HOME/数据库/浏览器/桌面/X11/DBus均按finally退出回收，没有新测试根遗留。此次两个已过时自有资源`desktop/dist/assets/index-ukRQM9ae.js`2963006B和`index-CeiV13Pv.js`2964642B，合计5927648B的原生删除在执行前遭宿主策略拒绝，原位保留，不用另一个工具或移动重试；由宿主/操作者释放原删除请求。既有历史拒删对象、兼容缓存、真实数据和回滚不动。该完成只使原兼容接口就绪9/14；user/create、user/update、cookies、delete-cache、new-identity五项及原Firefox/精确缓存/身份/最终发行依赖仍未关单，原EW/PM/AG总量不变。

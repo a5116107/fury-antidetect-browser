@@ -1095,6 +1095,7 @@ export const ar: Record<Key, string> = {
   "trash.title": "سلة المهملات",
   "trash.empty": "لا شيء محذوف.",
   "trash.restore": "استعادة",
+  "trash.restoreFailed": "فشلت الاستعادة. تم الاحتفاظ ببيانات المتصفح. أعد محاولة الاستعادة أو افتح سلة المهملات مجددًا للتحقق من الحالة.",
   "trash.purge": "حذف نهائي",
   "trash.deletedAt": "تاريخ الحذف",
   "trash.confirmPurge": "حذف \"{name}\" نهائيًا؟ تُحذف بيانات المتصفح أيضًا، ولا يعود أي منهما.",

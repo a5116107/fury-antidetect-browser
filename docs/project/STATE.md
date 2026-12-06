@@ -1,22 +1,19 @@
 # Project state
 <!-- resume:start -->
-Fury/main -> origin/custom/main; base8/14+last-use verified;delivery origin/custom/main;contract38.8.1/2.
-EW26=12verified/10partial/4pending;PM14=11verified/3partial;AGtotal17=0verified/1partial/16pending.
-Independent opt-in50325;native services/scopes/idempotency reused;profiles:automation explicit.
-8methods/status/start/stop/active/profile list/group list/create;6original adapters remain open.
-Base Windows/Linux actual two-core HTTP+CDP/BiDi+native controls+2themes/2sizes PASS.
-Last-use nullable migration,old-table/reopen/read-only failure,monotonic60s/coalescing unit PASS.
-Full new regression538Agent+62Desktop+18Platform+69Server+153Shared=840pass/2existingignored.
-Last-use only admitted HTTP;no URL/body/token cleartext;unknown not never-used;old-file token unchanged.
-FinalAgentWin5b4d45b5e966/Linuxde522ebedb68;WinDesktop6f2098923309;frontendDqegpJoc/CI6oyveR.
-2b5ab0a base artifact identities retained in dist-win/compatibility-api-artifacts.json.
-Last-use red root fury-http-api-scoped-token-01a24b7c-1576-7a12-a432-d7d3aa75edfa523056B
-native-delete host-rejected;no alternate retry;affected test now closes SQLite on panic.
-Original rejected212992B root+2962018B obsoleteBVkj asset protected;runtime roots clean.
-Win/Linux final dual-core+native last-use/restart/2themes/2sizes PASS;fixture cleanup PASS.
-Next AG05sixadapters/EW13 strict cache+partition qualification;all original totals unchanged.
-EW12partition delta2vs1/EW13CacheStorage read+IDB generators/FirefoxCookie provenance+EW21restore open.
-No actual install/user profile/OSproxy/external service changes;preserve old caches/rollback/resources.
+Fury/main -> origin/custom/main;base aa1a153;AG05 batch-delete source+two-core HTTP verified.
+EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=0verified/1partial/16pending.
+POST/api/v1/user/delete:1..100uniqueIDs/nativeTrash/per-itemresults;no force-stop/purge.
+Reuses native versions/locks;auth revocation/expiry/legacy rotation rechecked between items.
+Duplicate/escaped top-level JSON fields rejected;old-key replay never deletes restored IDs.
+Rust859pass/2existingignored(Agent543/Desktop62/Detect14/Platform18/Server69/Shared153).
+Final Win/Linux Chromium158+Camoufox159 HTTP/protocol/running/restore/revoke PASS.
+Trash restore failure reproduced: uncaught rejection left busy forever;fixed in-place catch/finally.
+15-language product error no raw SQL;final embedded Win/GTK failure/retry/restore PASS.
+WinAgent b5cce21c4ab0;Linux fef6235f762e;matched staged copies;frontend CtHkgb1k/CI6oyveR.
+Next AG05create/update atomic-domain contract+implementation;five original adapters remain.
+AG05ready9/14;five original adapters(create/update/cookies/cache/identity)remain,not waived.
+No install/userprofile/OSproxy/external changes;compatible caches/rollback protected.
+Two owned obsolete JS5927648B native delete host-rejected;retained,no alternate retries.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
@@ -51,8 +48,8 @@ No actual install/user profile/OSproxy/external service changes;preserve old cac
   two-core regression and native platform matrix pending; EW25/26: full final
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
 - AG original17: partial AG05 (1), pending AG01–04/AG06–17 (16). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
-  AG01–17; AG05 base8/14+connection/last-use verified; PRODUCT_MATURITY §38.8.1/2;
-  six adapters remain. No partial slice closes the original fourteen-operation goal.
+  AG01–17; AG05 ready9/14+connection/last-use/delete verified; PRODUCT_MATURITY §38.8;
+  five adapters remain. No partial slice closes the original fourteen-operation goal.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).
@@ -93,4 +90,5 @@ No actual install/user profile/OSproxy/external service changes;preserve old cac
   New failed Gecko root `%TEMP%/fury-site-data-pnwaxd9a`:76files/7829643B,
   maxpath261;original native delete host-rejected,retain without alternate retry.
   Producer now uses short fury-prefix;later isolated roots reclaim normally.
-  Active data, compatible caches, rollback packages and minimal evidence preserved.
+  AG05 obsolete ukRQM9ae/CeiV13Pv JS5927648B native delete host-rejected;
+  retained, no alternate/repeat attempts. Active data/caches/rollback preserved.

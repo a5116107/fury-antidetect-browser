@@ -1095,6 +1095,7 @@ export const tr: Record<Key, string> = {
   "trash.title": "Çöp kutusu",
   "trash.empty": "Silinen bir şey yok.",
   "trash.restore": "Geri yükle",
+  "trash.restoreFailed": "Geri yükleme başarısız. Tarayıcı verileri korundu. Yeniden deneyin veya durumu kontrol etmek için çöp kutusunu yeniden açın.",
   "trash.purge": "Kalıcı olarak sil",
   "trash.deletedAt": "Silindi",
   "trash.confirmPurge": "\"{name}\" kalıcı olarak silinsin mi? Tarayıcı verileri de gider ve hiçbiri geri gelmez.",

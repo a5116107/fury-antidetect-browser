@@ -1095,6 +1095,7 @@ export const ja: Record<Key, string> = {
   "trash.title": "ゴミ箱",
   "trash.empty": "削除されたものはありません。",
   "trash.restore": "復元",
+  "trash.restoreFailed": "復元に失敗しました。ブラウザーデータは保持されています。再試行するか、ごみ箱を開き直して状態を確認してください。",
   "trash.purge": "完全に削除",
   "trash.deletedAt": "削除日時",
   "trash.confirmPurge": "「{name}」を完全に削除しますか？ ブラウザのデータも削除され、どちらも元に戻りません。",

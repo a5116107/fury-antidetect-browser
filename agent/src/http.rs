@@ -1035,8 +1035,30 @@ fn parse_body(request: &Request) -> anyhow::Result<serde_json::Value> {
         .is_none_or(|value| !value.trim().eq_ignore_ascii_case("application/json")) {
         anyhow::bail!("api.contentTypeInvalid");
     }
-    let value: serde_json::Value = serde_json::from_str(&request.body).map_err(|_| anyhow::anyhow!("api.jsonInvalid"))?;
-    anyhow::ensure!(value.is_object(), "api.objectBodyRequired");
+    if !request.body.trim_start().starts_with('{') {
+        serde_json::from_str::<serde_json::Value>(&request.body).map_err(|_|anyhow::anyhow!("api.jsonInvalid"))?;
+        anyhow::bail!("api.objectBodyRequired");
+    }
+    struct ObjectBody;
+    impl<'de> serde::de::Visitor<'de> for ObjectBody {
+        type Value=serde_json::Value;
+        fn expecting(&self,formatter:&mut std::fmt::Formatter<'_>)->std::fmt::Result {
+            formatter.write_str("one JSON object with unique top-level fields")
+        }
+        fn visit_map<A:serde::de::MapAccess<'de>>(self,mut map:A)->Result<Self::Value,A::Error> {
+            let mut fields=serde_json::Map::new();
+            while let Some(key)=map.next_key::<String>()? {
+                // Decode the name before comparing: escaped aliases must not
+                // silently replace a caller's first set of deletion targets.
+                if fields.contains_key(&key) {return Err(serde::de::Error::custom("duplicate JSON object field"))}
+                fields.insert(key,map.next_value::<serde_json::Value>()?);
+            }
+            Ok(serde_json::Value::Object(fields))
+        }
+    }
+    let mut deserializer=serde_json::Deserializer::from_str(&request.body);
+    let value=serde::Deserializer::deserialize_map(&mut deserializer,ObjectBody).map_err(|_|anyhow::anyhow!("api.jsonInvalid"))?;
+    deserializer.end().map_err(|_|anyhow::anyhow!("api.jsonInvalid"))?;
     Ok(value)
 }
 
@@ -1051,7 +1073,7 @@ fn request_idempotency(request: &Request, required: bool) -> anyhow::Result<Opti
     Ok(Some(key))
 }
 
-fn scope_allowed(scopes: &[String], required_scope: &str) -> bool {
+pub(crate) fn scope_allowed(scopes: &[String], required_scope: &str) -> bool {
     scopes
         .iter()
         .any(|scope| scope == required_scope || scope == "*" && LEGACY_API_SCOPES.contains(&required_scope))
@@ -1403,6 +1425,243 @@ mod tests {
     use tokio::io::AsyncReadExt;
 
     #[test]
+    fn compatibility_delete_route_requires_profile_write_and_explicit_input() {
+        let route = compatibility::resolve("POST", "/api/v1/user/delete")
+            .expect("The planned batch delete adapter exists");
+        assert_eq!(route.scope, "profiles:write");
+        assert!(route.requires_idempotency);
+        assert!(compatibility::resolve("GET", "/api/v1/user/delete").is_none());
+    }
+
+    #[test]
+    fn json_object_body_rejects_duplicate_and_escaped_duplicate_fields() {
+        for body in [r#"{"user_ids":["first"],"user_ids":["second"]}"#,r#"{"user_ids":["first"],"user_\u0069ds":["second"]}"#] {
+            let request=Request{method:"POST".into(),path:"/api/v1/user/delete".into(),query:String::new(),body:body.into(),
+                content_type:Some("application/json".into()),origin:None,host:None,auth:None,if_match:None,idempotency_key:None};
+            assert!(parse_body(&request).is_err(),"Duplicate field spelling must not silently choose a different deletion target");
+        }
+    }
+
+    #[test]
+    fn compatibility_delete_rejects_ambiguous_batches_before_any_execution() {
+        use compatibility::{Command, Resource};
+        for input in [
+            serde_json::json!({}),
+            serde_json::json!({"user_ids":null}),
+            serde_json::json!({"user_ids":"all"}),
+            serde_json::json!({"user_ids":[]}),
+            serde_json::json!({"user_ids":["a","a"]}),
+            serde_json::json!({"user_ids":[1]}),
+            serde_json::json!({"user_ids":[""]}),
+            serde_json::json!({"user_ids":["bad/id"]}),
+            serde_json::json!({"user_ids":["a"],"force":true}),
+            serde_json::json!({"user_ids":["a"],"server":{"url":"remote"}}),
+            serde_json::json!({"user_ids":vec!["a";101]}),
+        ] {
+            assert!(Command::parse(&Resource::Delete, input, "").is_err());
+        }
+        assert!(Command::parse(
+            &Resource::Delete,
+            serde_json::json!({"user_ids":["a"]}),
+            "force=1"
+        )
+        .is_err());
+        let command = Command::parse(
+            &Resource::Delete,
+            serde_json::json!({"user_ids":["a","b"]}),
+            "",
+        )
+        .unwrap();
+        assert!(command.mutates());
+        assert!(!command.automation());
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn compatibility_delete_uses_native_trash_precise_results_and_restore_safe_replay() {
+        let _env = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-compat-delete");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        let db = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new().filename(crate::paths::db_path()),
+        )
+        .await
+        .unwrap();
+        use futures_util::FutureExt;
+        let result=std::panic::AssertUnwindSafe(async {
+            let reader=create_token(&agent,"reader",&["profiles:read"]).await;
+            let writer=create_token(&agent,"writer",&["profiles:write"]).await;
+            let persona=agent.dispatch_public("personas.list",serde_json::json!({})).await.unwrap()[0]["id"].as_str().unwrap().to_owned();
+            let mut ids=Vec::new();
+            for name in ["Native trash target","Keep sibling","Injected failure"] {
+                ids.push(agent.dispatch_public("profiles.upsert",profile_input(name,&persona,None)).await.unwrap()["id"].as_str().unwrap().to_owned());
+            }
+            let original=agent.dispatch_public("profiles.get",serde_json::json!({"id":ids[0]})).await.unwrap();
+            let dir=crate::paths::profile_dir(&ids[0]);std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("retained.txt"),b"RETAINED_BROWSER_DATA").unwrap();
+            let input=serde_json::json!({"user_ids":[ids[0],"missing-local-id",ids[2]]});
+            let headers=[("Idempotency-Key","delete-once")];
+            assert!(request(agent.clone(),"POST","/api/v1/user/delete",&reader,Some(input.clone()),&headers).await.starts_with("HTTP/1.1 403"));
+            assert!(request(agent.clone(),"POST","/api/v1/user/delete",&writer,Some(input.clone()),&[]).await.starts_with("HTTP/1.1 400"));
+            // Fail one real SQLite soft-delete; the adapter must not leak the
+            // database message, silently skip it or destroy the sibling record.
+            sqlx::query("CREATE TRIGGER fixture_delete_failure BEFORE UPDATE OF deleted_at ON profiles WHEN OLD.name='Injected failure' BEGIN SELECT RAISE(ABORT,'PRIVATE_DELETE_FAILURE'); END").execute(&db).await.unwrap();
+            let first=request(agent.clone(),"POST","/api/v1/user/delete",&writer,Some(input.clone()),&headers).await;
+            assert!(first.starts_with("HTTP/1.1 200"));
+            let receipt=response_body(&first);
+            assert_eq!(receipt["data"]["state"],"partial");assert_eq!(receipt["data"]["deleted"],1);
+            assert_eq!(receipt["data"]["results"][0]["state"],"deleted");
+            assert_eq!(receipt["data"]["results"][1]["status"],404);
+            assert_eq!(receipt["data"]["results"][2]["status"],500);
+            assert_eq!(receipt["data"]["results"][2]["code"],"internal_error");
+            assert!(!first.contains("PRIVATE_DELETE_FAILURE"));
+            assert_eq!(std::fs::read(dir.join("retained.txt")).unwrap(),b"RETAINED_BROWSER_DATA");
+            assert!(agent.dispatch_public("profiles.get",serde_json::json!({"id":ids[0]})).await.unwrap().is_null());
+            let trash=agent.dispatch_public("profiles.trash",serde_json::json!({})).await.unwrap();
+            assert_eq!(trash.as_array().unwrap().len(),1);assert_eq!(trash[0]["id"],ids[0]);
+            assert!(!agent.dispatch_public("profiles.get",serde_json::json!({"id":ids[1]})).await.unwrap().is_null());
+            assert!(!agent.dispatch_public("profiles.get",serde_json::json!({"id":ids[2]})).await.unwrap().is_null());
+            assert_eq!(response_body(&request(agent.clone(),"POST","/api/v1/user/delete",&writer,Some(input.clone()),&headers).await),receipt);
+            sqlx::query("DROP TRIGGER fixture_delete_failure").execute(&db).await.unwrap();
+            agent.dispatch_public("profiles.restore",serde_json::json!({"id":ids[0]})).await.unwrap();
+            assert_eq!(agent.dispatch_public("profiles.get",serde_json::json!({"id":ids[0]})).await.unwrap(),original);
+            assert_eq!(response_body(&request(agent.clone(),"POST","/api/v1/user/delete",&writer,Some(input.clone()),&headers).await),receipt,"An old receipt never deletes a restored environment again");
+            assert!(!agent.dispatch_public("profiles.get",serde_json::json!({"id":ids[0]})).await.unwrap().is_null());
+            assert!(request(agent.clone(),"POST","/api/v1/user/delete",&writer,Some(serde_json::json!({"user_ids":[ids[1]]})),&headers).await.starts_with("HTTP/1.1 409"));
+            let legacy=rotate_legacy_token().unwrap();
+            let access=ApiAccess::new(&api_token_hash(&legacy),vec!["profiles:write"]);access.check(&agent).await.unwrap();
+            assert_eq!(ApiAccess::new(&api_token_hash(&legacy),vec!["cookies:write"]).check(&agent).await.unwrap_err().downcast_ref::<crate::ipc::Coded>().unwrap().code,"api.insufficientScope");
+            let fresh=[("Idempotency-Key","legacy-delete")];
+            let data=response_body(&request(agent.clone(),"POST","/api/v1/user/delete",&legacy,Some(serde_json::json!({"user_ids":[ids[1]]})),&fresh).await);
+            assert_eq!(data["data"]["state"],"applied");
+            rotate_legacy_token().unwrap();
+            assert_eq!(access.check(&agent).await.unwrap_err().downcast_ref::<crate::ipc::Coded>().unwrap().code,"api.unauthenticated");
+        }).catch_unwind().await;
+        db.close().await;
+        agent.close_for_tests().await;
+        if let Err(error) = result {
+            std::panic::resume_unwind(error)
+        }
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn compatibility_delete_rechecks_authority_and_coalesces_simultaneous_receipts() {
+        let _env = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-compat-delete-auth");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        use futures_util::FutureExt;
+        let result = std::panic::AssertUnwindSafe(async {
+            let token = agent
+                .dispatch_public(
+                    "localApi.tokens.create",
+                    serde_json::json!({"name":"writer","scopes":["profiles:write"]}),
+                )
+                .await
+                .unwrap();
+            let secret = token["token"].as_str().unwrap();
+            let persona = agent
+                .dispatch_public("personas.list", serde_json::json!({}))
+                .await
+                .unwrap()[0]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let id = agent
+                .dispatch_public(
+                    "profiles.upsert",
+                    profile_input("Parallel trash", &persona, None),
+                )
+                .await
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let input = serde_json::json!({"user_ids":[id]});
+            let headers = [("Idempotency-Key", "parallel-delete")];
+            let (a, b) = tokio::join!(
+                request(
+                    agent.clone(),
+                    "POST",
+                    "/api/v1/user/delete",
+                    secret,
+                    Some(input.clone()),
+                    &headers
+                ),
+                request(
+                    agent.clone(),
+                    "POST",
+                    "/api/v1/user/delete",
+                    secret,
+                    Some(input.clone()),
+                    &headers
+                )
+            );
+            assert!([&a, &b]
+                .iter()
+                .all(|r| r.starts_with("HTTP/1.1 200") || r.starts_with("HTTP/1.1 409")));
+            let receipt = response_body(
+                &request(
+                    agent.clone(),
+                    "POST",
+                    "/api/v1/user/delete",
+                    secret,
+                    Some(input.clone()),
+                    &headers,
+                )
+                .await,
+            );
+            assert_eq!(receipt["data"]["deleted"], 1);
+            agent
+                .dispatch_public("profiles.restore", serde_json::json!({"id":id}))
+                .await
+                .unwrap();
+            agent
+                .dispatch_public(
+                    "localApi.tokens.revoke",
+                    serde_json::json!({"id":token["id"]}),
+                )
+                .await
+                .unwrap();
+            let command =
+                compatibility::Command::parse(&compatibility::Resource::Delete, input.clone(), "")
+                    .unwrap();
+            assert_eq!(
+                command
+                    .execute(&agent, &api_token_hash(secret), false)
+                    .await
+                    .err()
+                    .unwrap()
+                    .downcast_ref::<crate::ipc::Coded>()
+                    .unwrap()
+                    .code,
+                "api.unauthenticated"
+            );
+            assert!(request(
+                agent.clone(),
+                "POST",
+                "/api/v1/user/delete",
+                secret,
+                Some(input),
+                &headers
+            )
+            .await
+            .starts_with("HTTP/1.1 401"));
+            assert!(!agent
+                .dispatch_public("profiles.get", serde_json::json!({"id":id}))
+                .await
+                .unwrap()
+                .is_null());
+        })
+        .catch_unwind()
+        .await;
+        agent.close_for_tests().await;
+        if let Err(error) = result {
+            std::panic::resume_unwind(error)
+        }
+    }
+
+    #[test]
     fn compatibility_routes_are_finite_and_automation_is_a_new_grant() {
         for (method, path, scope) in [
             ("GET", "/status", "status:read"),
@@ -1413,6 +1672,7 @@ mod tests {
             ("GET", "/api/v1/user/list", "profiles:read"),
             ("GET", "/api/v1/group/list", "profile-groups:read"),
             ("POST", "/api/v1/group/create", "profile-groups:write"),
+            ("POST", "/api/v1/user/delete", "profiles:write"),
         ] {
             assert_eq!(compatibility::resolve(method, path).unwrap().scope, scope);
             assert!(resolve_endpoint(method, path).is_none());

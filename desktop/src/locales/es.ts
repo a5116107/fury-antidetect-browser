@@ -1095,6 +1095,7 @@ export const es: Record<Key, string> = {
   "trash.title": "Papelera",
   "trash.empty": "No hay nada eliminado.",
   "trash.restore": "Restaurar",
+  "trash.restoreFailed": "No se pudo restaurar. Los datos del navegador se conservan. Reintenta la restauración o vuelve a abrir la papelera para comprobar el estado.",
   "trash.purge": "Eliminar definitivamente",
   "trash.deletedAt": "Eliminado",
   "trash.confirmPurge": "¿Eliminar \"{name}\" definitivamente? Los datos del navegador también se van, y ninguno de los dos vuelve.",

@@ -1095,6 +1095,7 @@ export const fr: Record<Key, string> = {
   "trash.title": "Corbeille",
   "trash.empty": "Rien n'a été supprimé.",
   "trash.restore": "Restaurer",
+  "trash.restoreFailed": "La restauration a échoué. Les données du navigateur sont conservées. Réessayez ou rouvrez la corbeille pour vérifier l’état.",
   "trash.purge": "Supprimer définitivement",
   "trash.deletedAt": "Supprimé",
   "trash.confirmPurge": "Supprimer « {name} » définitivement ? Les données du navigateur partent aussi, et rien ne revient.",

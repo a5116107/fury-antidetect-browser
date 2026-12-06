@@ -33,7 +33,7 @@ impl ApiAccess {
     }
     pub(crate) async fn check(&self, agent: &Agent) -> Result<()> {
         agent
-            .require_workspace_api(&self.token_hash, &self.required)
+            .require_api_access(&self.token_hash, &self.required)
             .await
     }
     pub(crate) fn owner(&self) -> [u8; 32] {

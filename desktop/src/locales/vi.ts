@@ -1095,6 +1095,7 @@ export const vi: Record<Key, string> = {
   "trash.title": "Thùng rác",
   "trash.empty": "Chưa xóa gì.",
   "trash.restore": "Khôi phục",
+  "trash.restoreFailed": "Khôi phục thất bại. Dữ liệu trình duyệt được giữ nguyên. Thử khôi phục lại hoặc mở lại thùng rác để kiểm tra trạng thái.",
   "trash.purge": "Xóa vĩnh viễn",
   "trash.deletedAt": "Đã xóa",
   "trash.confirmPurge": "Xóa vĩnh viễn \"{name}\"? Dữ liệu trình duyệt cũng mất theo, và cả hai không thể lấy lại.",

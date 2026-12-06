@@ -2568,3 +2568,16 @@ EW22的已支持领域API产品子任务完成，EW22整体保留部分：完整
 红测原metadata缺字段失败；旧HTTP scoped-token测试在panic遗留3文件523056B，现同一测试在catch_unwind后关闭SQLx再传播原错误。原生删除该首次根fury-http-api-scoped-token-01a24b7c-1576-7a12-a432-d7d3aa75edfa被宿主拒绝，保留原位不换工具重试，owner宿主/操作者解除原请求。此前被拒的212992B根/BVkj资产和随后被替换的Bol资产同样保持明确待清理，兼容缓存/回滚保护；后续实时fixture消费者及根均正常回收。
 
 最终源码全套840通过（Agent538/Desktop62/Platform18/Server69/Shared153，2既有忽略）；两平台Chromium158/Camoufox159真实HTTP/协议/重开记录、最终Windows WebView/GTK普通控件刷新重开last-use、无效Token错误/秘密清空/明暗两尺寸通过。产物WinAgent5b4d45b5e966/LinuxAgentde522ebedb68、WinDesktop6f2098923309/LinuxDesktopefb9e8aea498，frontendDqegpJoc/CI6oyveR；最小证据及源码摘要在dist-win/compatibility-api-last-use-artifacts.json。原AG05六路由、EW26/PM14和实体/供应商/签名等外部验收继续保持；源码提交同步用户Fork，不更新真实安装、用户库/系统代理，不发PR/发行。
+
+
+## 2026-12-06 — AG05 native batch Trash and restore-error recovery
+
+POST /api/v1/user/delete继续原14操作合同：1–100唯一有效本地ID、profiles:write/幂等头、未知字段/查询/普通或转义重复JSON字段整请求拒绝；适配器复用当前ETag与原ProfileDelete，不直写库/目录、强停或purge。逐项deleted/locked/failed/results/state如实返回，code0不是全项成功。每项提交间共享ApiAccess重检撤销/过期/文件Token轮换；旧通配沿冻结白名单，不新增Cookie/组/自动化权限。旧工作台专用检查名原位替换为require_api_access，无平行权限实现。重放保持原回执，恢复环境不被旧key再次删除。
+
+实际恢复失败发现原Trash按钮异常后busy未释放；改原组件try/catch/finally，15语言显示数据保留/重试/重开核对，不暴露意外SQL诊断，已知权限翻译保留。真SQLite触发器先红后绿；Windows实际WebView和Linux实际GTK键盘失败/再试/恢复读回与旧HTTP回放均PASS。GTK按真实Atspi.Table cell定位，不依赖不存在的TABLE_ROW祖先；普通按钮/原数据/权限断言未放宽。
+
+Windows/Linux真实Chromium158和Camoufox159的409/200/404逐项结果、运行run/进程保留、独立数据库/文件/Trash恢复、撤销后剩余项保留、并发/重放/协议/秘密不入回执通过。完整workspace859PASS/2既有ignored，其中Agent543/Desktop62/Detect14/Platform18/Server69/Shared153；原五包845，现有Detect14不算新增测试。前端/语法/Ruff/sidecar/format/diffPASS。最终证明分层绑定compatibility-delete-artifacts.json与Windows/Linux runtime/native-product日志，不把编译或HTTP200单独当业务完成。
+
+验证恢复了原构建合同而非增加实现：Linux默认stable1.92不满足锁定Rust1.94，改用已有1.100；桌面build会用暂存sidecar覆盖相邻Agent，必须先已有sidecar脚本并核对SHA；直接debug不带tauri/custom-protocol会开devURL。错误尝试保留，最终使用嵌入资产CtHkgb1k/CI6oyveR且Agent/侧车一致。
+
+私有运行根/进程成功及失败均回收，源码无新TODO或遗弃实现。2新自有过时JS ukRQM9ae2963006B/CeiV13Pv2964642B总5927648B的原生Remove-Item在执行前被宿主blocked by policy；原位保留，不换工具/移动/重复删除。owner宿主/操作者解除原请求；历史拒删/真实用户/缓存/回滚保持。AG05原14接口已支持9，原5接口和其它父验收继续；PM14=11已验/3部分，EW26=12已验/10部分/4待办，AG17=0已验/1部分/16待办。只交源码/验证产物并同步自有Fork，不更新真实安装、不迁移真实库/改系统代理/外部部署/创建PR或发行。

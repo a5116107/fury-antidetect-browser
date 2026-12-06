@@ -1095,6 +1095,7 @@ export const hi: Record<Key, string> = {
   "trash.title": "ट्रैश",
   "trash.empty": "कुछ भी हटाया नहीं गया।",
   "trash.restore": "बहाल करें",
+  "trash.restoreFailed": "बहाल नहीं हो सका। ब्राउज़र डेटा सुरक्षित है। फिर से बहाल करें या स्थिति जाँचने के लिए ट्रैश दोबारा खोलें।",
   "trash.purge": "हमेशा के लिए हटाएँ",
   "trash.deletedAt": "हटाया गया",
   "trash.confirmPurge": "\"{name}\" को हमेशा के लिए हटाएँ? ब्राउज़र डेटा भी जाता है, और दोनों वापस नहीं आते।",

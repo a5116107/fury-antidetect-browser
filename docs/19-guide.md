@@ -703,6 +703,7 @@ and `error_code`; they are not success-shaped HTTP 200 errors.
 | --- | --- |
 | `GET /status`, `GET /api/v1/status` | `status:read` |
 | `GET /api/v1/user/list` | `profiles:read`; `page`, `page_size`, optional `project_id`, `group_id`, `user_sort` |
+| `POST /api/v1/user/delete` | `profiles:write`, `Idempotency-Key`; JSON `user_ids` with 1–100 unique local IDs |
 | `GET /api/v1/group/list` | Explicit `profile-groups:read`; `page`, `page_size`, optional `project_id` |
 | `POST /api/v1/group/create` | Explicit `profile-groups:write`, `Idempotency-Key`; JSON `group_name`, `expected_revision`, optional `project_id` |
 | `GET /api/v1/browser/start?user_id=PROFILE_ID` | `profiles:start` plus explicit `profiles:automation`, `Idempotency-Key` |
@@ -737,12 +738,46 @@ ignored. The stable profile ID is also the `serial_number` field; Fury has no
 separate AdsPower numeric serial inventory. No unsupported fingerprint verdict
 is invented.
 
-This delivery covers **8 method/path pairs of the planned 14**, not full
-AdsPower compatibility. Compatibility user create/update/delete, Cookie reads,
+This delivery covers **9 method/path pairs of the planned 14**, not full
+AdsPower compatibility. Compatibility user create/update, Cookie reads,
 cache deletion and identity rebuilding remain outside this supported set.
 Use the already verified native workspace APIs for their available capabilities;
 Firefox provenance, deterministic identity restoration and exact network-cache
 isolation keep their original acceptance requirements.
+
+**Batch deletion moves environments to Trash; it does not destroy browser data.**
+Send `{"user_ids":["PROFILE_ID"]}` to `/api/v1/user/delete`. Empty, repeated,
+malformed IDs, non-array values, duplicate top-level JSON fields (including
+escaped spellings) and unknown body/query fields are rejected
+before any environment changes. There is no `force`, `stop`, `purge` or
+team-server parameter. Running or busy environments stay exactly as they are;
+stop them separately only when that is your intended action. The native
+profile-operation lock, current resource version and data-occupancy checks
+remain the final write boundary.
+
+The response retains AdsPower's `deleted` count and `locked` ID list, and adds
+`failed`, `results` and `state` (`applied`, `partial`, `failed`). Each requested
+ID has a result with `id`, `state`, `status` and stable `code`; unknown IDs are
+reported with 404, not silently ignored. `code:0`/HTTP 200 means the batch has a
+known processing receipt, **not** that every item was deleted. Check `state`
+and the individual results. A protected run reports 409 and remains running.
+Internal errors never echo a database message or profile secrets.
+
+Use the ordinary **Trash → Restore** action to recover a deleted environment.
+If restoration fails, its row remains available, the error explains how to
+recover, and the controls become usable again. Retry Restore or reopen Trash
+to check the current state; browser data is not purged. Unexpected database
+diagnostics are not shown as user-facing error text.
+Retrying the same HTTP key returns the original receipt, including after a
+restore: it never deletes the restored environment a second time. To retry
+failed/protected items after resolving their cause, review them and submit only
+those intended IDs with a new key. A different payload under an existing key
+conflicts. Token expiry, revocation and legacy-token replacement are checked
+again between item submissions; submitted work may already be applied, while
+remaining work stops. Inspect current state after a lost/revoked response
+rather than blindly issuing another batch. Old wildcard Tokens retain only
+their original `profiles:write` authority and gain no Cookie/group/automation
+grants.
 
 Named Tokens also show **Last used** in Settings → Local API. The timestamp
 records an admitted request on either listener, not whether the requested

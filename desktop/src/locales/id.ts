@@ -1095,6 +1095,7 @@ export const id: Record<Key, string> = {
   "trash.title": "Sampah",
   "trash.empty": "Tidak ada yang dihapus.",
   "trash.restore": "Pulihkan",
+  "trash.restoreFailed": "Pemulihan gagal. Data browser tetap disimpan. Coba pulihkan lagi atau buka ulang sampah untuk memeriksa status.",
   "trash.purge": "Hapus permanen",
   "trash.deletedAt": "Dihapus",
   "trash.confirmPurge": "Hapus \"{name}\" secara permanen? Data browser ikut terhapus, dan keduanya tidak kembali.",

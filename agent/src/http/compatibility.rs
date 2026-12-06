@@ -18,6 +18,7 @@ pub(super) enum Resource {
     Groups,
     GroupCreate,
     Profiles,
+    Delete,
 }
 pub(super) fn resolve(method: &str, path: &str) -> Option<ApiEndpoint> {
     let (resource, scope) = match (method, path) {
@@ -28,6 +29,7 @@ pub(super) fn resolve(method: &str, path: &str) -> Option<ApiEndpoint> {
         ("GET", "/api/v1/group/list") => (Resource::Groups, "profile-groups:read"),
         ("POST", "/api/v1/group/create") => (Resource::GroupCreate, "profile-groups:write"),
         ("GET", "/api/v1/user/list") => (Resource::Profiles, "profiles:read"),
+        ("POST", "/api/v1/user/delete") => (Resource::Delete, "profiles:write"),
         _ => return None,
     };
     Some(endpoint(ApiAction::Compatibility(resource), scope, method))
@@ -94,6 +96,7 @@ fn browser_data(mut data: Value, automation: bool) -> Value {
 
 pub(super) enum Command {
     Status,
+    Delete(Vec<String>),
     Start {
         id: String,
         cdp: bool,
@@ -124,6 +127,29 @@ pub(super) enum Command {
 impl Command {
     pub(super) fn parse(resource: &Resource, body: Value, raw: &str) -> Result<Self> {
         match resource {
+            Resource::Delete => {
+                ensure!(raw.is_empty(), "api.queryNotSupported");
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Input {
+                    user_ids: Vec<String>,
+                }
+                let input: Input = serde_json::from_value(body)
+                    .map_err(|_| anyhow::anyhow!("api.compatibilityInvalid"))?;
+                ensure!(
+                    (1..=100).contains(&input.user_ids.len()),
+                    "api.compatibilityInvalid"
+                );
+                let mut unique = std::collections::HashSet::new();
+                ensure!(
+                    input
+                        .user_ids
+                        .iter()
+                        .all(|id| valid_path_id(id) && unique.insert(id)),
+                    "api.compatibilityInvalid"
+                );
+                Ok(Self::Delete(input.user_ids))
+            }
             Resource::Status => {
                 ensure!(raw.is_empty(), "api.queryNotSupported");
                 Ok(Self::Status)
@@ -234,7 +260,7 @@ impl Command {
     pub(super) fn mutates(&self) -> bool {
         matches!(
             self,
-            Self::Start { .. } | Self::Stop(_) | Self::GroupCreate { .. }
+            Self::Start { .. } | Self::Stop(_) | Self::GroupCreate { .. } | Self::Delete(_)
         )
     }
     pub(super) async fn replay(
@@ -265,6 +291,62 @@ impl Command {
         automation: bool,
     ) -> Result<ApiResult> {
         match self {
+            Self::Delete(ids) => {
+                let access = workspace::ApiAccess::new(token_hash, vec!["profiles:write"]);
+                let mut results = Vec::with_capacity(ids.len());
+                let mut locked = Vec::new();
+                let mut failed = Vec::new();
+                let mut deleted = 0;
+                for id in ids {
+                    // A batch must not continue using authority captured before
+                    // a revocation/expiry/legacy rotation between its writes.
+                    access.check(agent).await?;
+                    let outcome = async {
+                        agent.api_require_local_profile(&id).await?;
+                        let current = super::get_resource(agent, "profiles.get", &id).await?;
+                        let etag = super::resource_etag(&current);
+                        access.check(agent).await?;
+                        super::execute_endpoint(
+                            agent,
+                            &ApiAction::ProfileDelete(id.clone()),
+                            json!({}),
+                            None,
+                            Some(&etag),
+                        )
+                        .await
+                    }
+                    .await;
+                    match outcome {
+                        Ok(_) => {
+                            deleted += 1;
+                            results.push(
+                                json!({"id":id,"state":"deleted","status":200,"code":"deleted"}),
+                            );
+                        }
+                        Err(error) => {
+                            let (status, code) = super::operation_problem(&error);
+                            let protected = status == 409;
+                            if protected {
+                                locked.push(id.clone())
+                            } else {
+                                failed.push(id.clone())
+                            }
+                            results.push(json!({"id":id,"state":if protected{"protected"}else{"failed"},"status":status,"code":code}));
+                        }
+                    }
+                }
+                access.check(agent).await?;
+                let state = if deleted == results.len() {
+                    "applied"
+                } else if deleted == 0 {
+                    "failed"
+                } else {
+                    "partial"
+                };
+                Ok(api_success(
+                    json!({"deleted":deleted,"locked":locked,"failed":failed,"results":results,"state":state}),
+                ))
+            }
             Self::Status => {
                 let data = agent.dispatch_public("status", json!({})).await?;
                 Ok(api_success(

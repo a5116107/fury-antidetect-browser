@@ -150,10 +150,18 @@ export function Trash({ onChanged }: { onChanged: () => void }) {
                       disabled={busy}
                       onClick={async () => {
                         setBusy(true);
-                        await api.restoreProfile(p.id, p.origin);
-                        await load();
-                        onChanged();
-                        setBusy(false);
+                        setNotice(null);
+                        try {
+                          await api.restoreProfile(p.id, p.origin);
+                          await load();
+                          onChanged();
+                        } catch (e) {
+                          const translated = say(e);
+                          const fallback = (e as Error)?.message ?? String(e);
+                          setNotice(t("trash.restoreFailed") + (translated !== fallback ? ` ${translated}` : ""));
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
                     >
                       {t("trash.restore")}

@@ -18,6 +18,7 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import sys
 import time
 import urllib.request
 
@@ -33,7 +34,7 @@ def free_port():
 def api(port, token, method, path, body=None, **headers):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
     try:
-        payload = None if body is None else json.dumps(body)
+        payload = None if body is None else body if isinstance(body,bytes) else json.dumps(body)
         connection.request(method, path if path.startswith("/api/") or path == "/status" else "/v1" + path, body=payload, headers={
             "Authorization": "Bearer " + token, "Content-Type": "application/json", **headers,
         })
@@ -102,7 +103,7 @@ def compatibility_backend(agent, port, args):
     while agent.call('localApi.settings.get')['compatibility_listener']['state']!='listening':
         assert time.monotonic()<deadline,'Actual compatibility listener readiness'
         time.sleep(.05)
-    scopes=['status:read','profiles:read','profiles:start','profiles:stop','profiles:automation','profile-groups:read','profile-groups:write']
+    scopes=['status:read','profiles:read','profiles:write','profiles:start','profiles:stop','profiles:automation','profile-groups:read','profile-groups:write']
     credential=agent.call('localApi.tokens.create',dict(name='Compatibility verifier',scopes=scopes))
     token=credential['token']
     assert credential['last_used_at'] is None,'New token has no invented HTTP use'
@@ -151,7 +152,14 @@ def compatibility_backend(agent, port, args):
             agent.call('profileGroups.edit',dict(edit=dict(expected_revision=snapshot['revision'],change=dict(action='assign',profile_ids=[id],group_id=group))))
             rows=call('GET',f'/api/v1/user/list?group_id={group}&page_size=1')[2]['data']
             assert rows['list'][0]['group_id']==group and rows['list'][0]['created_time']>0
-            assert call('GET','/api/v1/user/list?group_id=0')[2]['data']['list']==[]
+            assert not any(row['user_id']==id for row in call('GET','/api/v1/user/list?group_id=0')[2]['data']['list'])
+            for invalid in [dict(user_ids=[]),dict(user_ids=[id,id]),dict(user_ids=[id],force=True),dict(user_ids=[id],server={'url':'ignored.invalid'})]:
+                assert call('POST','/api/v1/user/delete',invalid,**{'Idempotency-Key':'invalid-'+engine})[0]==400
+                assert agent.call('profiles.get',dict(id=id)) is not None
+            duplicate=b'{"user_ids":["'+id.encode()+b'"],"user_\\u0069ds":["'+id.encode()+b'"]}'
+            duplicate_status=call('POST','/api/v1/user/delete',duplicate,**{'Idempotency-Key':'duplicate-json-'+engine})[0]
+            assert duplicate_status==400,f'Escaped duplicate JSON keys must not silently choose the last target list (HTTP {duplicate_status})'
+            assert agent.call('profiles.get',dict(id=id)) is not None
             active=f'/api/v1/browser/active?user_id={id}'
             start=f'/api/v1/browser/start?user_id={id}'
             stop=f'/api/v1/browser/stop?user_id={id}'
@@ -179,6 +187,31 @@ def compatibility_backend(agent, port, args):
                     wire.call('session.new',dict(capabilities={}))
                     assert wire.call('browsingContext.getTree',{})['contexts']
             finally:wire.close()
+            peer=agent.call('profiles.upsert',{**spec,'id':'','name':'Trash peer '+engine,'fp_seed':3242})['id']
+            peer_saved=agent.call('profiles.get',dict(id=peer))
+            peer_dir=agent.home/'profiles'/peer
+            peer_dir.mkdir(parents=True,exist_ok=True)
+            marker=peer_dir/'retained-fixture.txt';marker.write_text('BROWSER_DATA_RETAINED',encoding='utf-8')
+            delete_input=dict(user_ids=[id,peer,'missing-'+engine])
+            delete_headers={'Idempotency-Key':'mixed-delete-'+engine}
+            assert api(port,reader,'POST','/api/v1/user/delete',delete_input,**delete_headers)[0]==403,'Read-only token has no deletion authority'
+            mixed=call('POST','/api/v1/user/delete',delete_input,**delete_headers)
+            assert mixed[0]==200 and mixed[2]['data']['state']=='partial'
+            data=mixed[2]['data']
+            assert data['deleted']==1 and data['locked']==[id] and data['failed']==['missing-'+engine]
+            assert [r['status'] for r in data['results']]==[409,200,404]
+            assert call('GET',active)[2]['data']['run_id']==running['run_id'],'Running browser kept on its exact original run'
+            assert marker.read_text(encoding='utf-8')=='BROWSER_DATA_RETAINED'
+            with contextlib.closing(sqlite3.connect(agent.home/'fury.db')) as db:
+                assert db.execute('SELECT deleted_at FROM profiles WHERE id=?',(peer,)).fetchone()[0] is not None
+                assert db.execute('SELECT deleted_at FROM profiles WHERE id=?',(id,)).fetchone()[0] is None
+            assert any(row['id']==peer for row in agent.call('profiles.trash'))
+            agent.call('profiles.restore',dict(id=peer))
+            assert agent.call('profiles.get',dict(id=peer))==peer_saved
+            assert call('POST','/api/v1/user/delete',delete_input,**delete_headers)[2]==mixed[2]
+            assert agent.call('profiles.get',dict(id=peer))==peer_saved,'Old receipt never deletes the restored peer'
+            assert call('POST','/api/v1/user/delete',dict(user_ids=[id]),**delete_headers)[0]==409,'Changed deletion payload cannot reuse its old key'
+            print('COMPATIBILITY_DELETE_'+engine+': PASS (actual running process retained; mixed 409/200/404; independent committed SQLite; original browser-data file retained; native Trash/restore; restored-profile replay protection)',flush=True)
             # A distinct key may read an already-running browser but never creates another process.
             with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
                 results=list(pool.map(lambda n:call('GET',start,**{'Idempotency-Key':f'parallel-{engine}-{n}'}),range(3)))
@@ -194,6 +227,7 @@ def compatibility_backend(agent, port, args):
         if link:
             if os.name=='nt':subprocess.run(['cmd','/c','rmdir',str(link)],check=True,capture_output=True)
             else:link.unlink()
+    compatibility_delete_authority(agent,port,spec)
     # Old clients saving only their original fields preserve compatibility settings.
     agent.call('localApi.settings.save',dict(enabled=False,port=free_port()))
     assert agent.call('localApi.settings.get')['compatibility_enabled'] is True
@@ -214,7 +248,30 @@ def compatibility_backend(agent, port, args):
         receipts=''.join(str(row) for row in database.execute('SELECT response_body FROM api_idempotency'))
         assert token not in receipts and '/devtools/browser/' not in receipts and 'ws://127.0.0.1:' not in receipts,'Receipts never persist bearer tokens or browser control endpoints'
     agent.call('localApi.settings.save',dict(compatibility_enabled=False))
-    print('COMPATIBILITY_BACKEND: PASS (8 routes, real groups/pagination, Host/Origin/auth, durable replay, restart/preserved settings, connect/revoke, secret-free SQLite)',flush=True)
+    print('COMPATIBILITY_BACKEND: PASS (9 routes, real groups/pagination, Host/Origin/auth, durable replay, restart/preserved settings, connect/revoke, secret-free SQLite)',flush=True)
+
+
+def compatibility_delete_authority(agent,port,spec):
+    # Enough independent rows to revoke after a committed first item, not a
+    # timing-only mock. No consumer touches the real operator workspace.
+    ids=[agent.call('profiles.upsert',{**spec,'id':'','name':f'Revocation fixture {n}','fp_seed':0})['id'] for n in range(60)]
+    credential=agent.call('localApi.tokens.create',dict(name='Revocable batch writer',scopes=['profiles:write']))
+    token=credential['token']
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        pending=pool.submit(api,port,token,'POST','/api/v1/user/delete',dict(user_ids=ids),**{'Idempotency-Key':'revocable-delete'})
+        deadline=time.monotonic()+10
+        while agent.call('profiles.get',dict(id=ids[0])) is not None:
+            assert not pending.done(),'Batch must still own its work when first commit is observed'
+            assert time.monotonic()<deadline,'Observe the actual first deletion'
+            time.sleep(.002)
+        agent.call('localApi.tokens.revoke',dict(id=credential['id']))
+        assert pending.result(timeout=30)[0]==401,'Revocation stops the remaining batch, not just its response'
+    remaining=[id for id in ids if agent.call('profiles.get',dict(id=id)) is not None]
+    assert 0<len(remaining)<len(ids),'Some admitted work committed; unsubmitted items retained'
+    assert ids[-1] in remaining
+    for input in [dict(user_ids=[]),dict(user_ids=[remaining[0],remaining[0]]),dict(user_ids=[remaining[0]],force=True)]:
+        assert api(port,token,'POST','/api/v1/user/delete',input,**{'Idempotency-Key':'invalid-after-revoke'})[0]==401
+    print('COMPATIBILITY_DELETE_REVOKE: PASS (actual first soft-delete commit observed; revoke during real HTTP batch; subsequent IDs kept; no blind retry)',flush=True)
 
 
 def native_linux_api(args,agent,home,stack,port):
@@ -294,7 +351,63 @@ def native_linux_api(args,agent,home,stack,port):
     runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))['capture_window'](desktop.pid,1280,800,Path(__file__).resolve().parent.parent/'dist-win/compatibility-api-linux-connection.png')
     action('Refresh status',Atspi.Role.PUSH_BUTTON)
     text('Last used:')
+    persona=agent.call('personas.list')[0]['id']
+    profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='Compatibility trash GTK',notes='Keep original GTK metadata',tags=[],status='',persona_id=persona,fp_seed=4113,timezone=None,languages=None,blocklists=[],start_urls=[],last_opened_at=None,overrides={},allow_no_proxy=True))['id']
+    original=agent.call('profiles.get',dict(id=profile))
+    writer=agent.call('localApi.tokens.create',dict(name='GTK Trash client',scopes=['profiles:write']))['token']
+    receipt=api(port,writer,'POST','/api/v1/user/delete',dict(user_ids=[profile]),**{'Idempotency-Key':'native-gtk-delete'})
+    assert receipt[0]==200 and receipt[2]['data']['deleted']==1
     action('Done',Atspi.Role.PUSH_BUTTON)
+    action('Trash',Atspi.Role.PUSH_BUTTON)
+    text('Compatibility trash GTK')
+    def restore_button():
+        # WebKit exposes table cells through Atspi.Table without TABLE_ROW
+        # ancestors. Match the actual named row, never another batch's button.
+        for node in nodes():
+            if node.get_role()!=Atspi.Role.TABLE:continue
+            table=node.get_table_iface()
+            if not table:continue
+            for row in range(table.get_n_rows()):
+                children=[table.get_accessible_at(row,col) for col in range(table.get_n_columns())]
+                names=[];buttons=[]
+                while children:
+                    item=children.pop()
+                    if not item:continue
+                    names.append(item.get_name())
+                    value=item.get_text_iface()
+                    if value:names.append(Atspi.Text.get_text(value,0,-1))
+                    if item.get_role()==Atspi.Role.PUSH_BUTTON and item.get_name()=='Restore':buttons.append(item)
+                    children.extend(item.get_child_at_index(i) for i in range(item.get_child_count()))
+                if 'Compatibility trash GTK' in names and len(buttons)==1:return buttons[0]
+        return None
+    try:
+        restore=wait(restore_button,'Actual GTK Trash row Restore action',10)
+    except AssertionError:
+        print('GTK_TRASH_ACCESSIBILITY',[(n.get_role_name(),n.get_name()) for n in nodes()
+              if n.get_role() in [Atspi.Role.TABLE,Atspi.Role.TABLE_ROW,Atspi.Role.TABLE_CELL,Atspi.Role.PUSH_BUTTON]][-40:],flush=True)
+        raise
+    native_input['capture_window'](desktop.pid,1280,800,Path(__file__).resolve().parent.parent/'dist-win/compatibility-delete-linux-trash.png')
+    with contextlib.closing(sqlite3.connect(home/'fury.db')) as db:
+        db.execute("CREATE TRIGGER fixture_restore_failure BEFORE UPDATE OF deleted_at ON profiles WHEN OLD.deleted_at IS NOT NULL AND NEW.deleted_at IS NULL BEGIN SELECT RAISE(ABORT,'RESTORE_FIXTURE_FAILURE'); END")
+        db.commit()
+    assert restore.get_component_iface().grab_focus()
+    native_input['owned_window'](desktop.pid,key=0xff0d)
+    text('Restore failed.')
+    assert not any('RESTORE_FIXTURE_FAILURE' in (n.get_name() or '') or
+                   (n.get_text_iface() and 'RESTORE_FIXTURE_FAILURE' in Atspi.Text.get_text(n.get_text_iface(),0,-1)) for n in nodes()),'Native recovery notice never displays database internals'
+    restore=wait(lambda:(node:=restore_button()) and node.get_state_set().contains(Atspi.StateType.SENSITIVE) and node,'GTK failed Restore re-enables the original row',10)
+    assert agent.call('profiles.get',dict(id=profile)) is None,'Failed native Restore retains the original trashed record'
+    native_input['capture_window'](desktop.pid,1280,800,Path(__file__).resolve().parent.parent/'dist-win/compatibility-delete-linux-restore-error.png')
+    with contextlib.closing(sqlite3.connect(home/'fury.db')) as db:
+        db.execute('DROP TRIGGER fixture_restore_failure');db.commit()
+    assert restore.get_component_iface().grab_focus()
+    native_input['owned_window'](desktop.pid,key=0xff0d)
+    wait(lambda:agent.call('profiles.get',dict(id=profile)) is not None,'Actual GTK Restore commits original profile',10)
+    assert agent.call('profiles.get',dict(id=profile))==original
+    assert api(port,writer,'POST','/api/v1/user/delete',dict(user_ids=[profile]),**{'Idempotency-Key':'native-gtk-delete'})[2]==receipt[2]
+    assert agent.call('profiles.get',dict(id=profile))==original
+    print('COMPATIBILITY_DELETE_LINUX_NATIVE: PASS (actual HTTP soft-delete; native GTK Trash row; actual SQLite restore failure retains row and re-enables controls; keyboard retry; independent original profile readback; old receipt does not re-delete)',flush=True)
+
     action('Settings',Atspi.Role.PUSH_BUTTON)
     action('Local API',Atspi.Role.PAGE_TAB)
     assert control('Enable AdsPower compatibility API',Atspi.Role.CHECK_BOX).get_state_set().contains(Atspi.StateType.CHECKED)
@@ -362,6 +475,12 @@ def run(args):
                 agent.call("proxies.upsert", {"id": "", "name": f"Fixture {index}", "kind": "http",
                     "host": "fixture.example", "port": 8000 + index, "username": "fixture-user",
                     "password": "fixture-password"})
+            persona=agent.call('personas.list')[0]['id']
+            delete_profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='Compatibility trash UI',notes='Keep UI data',tags=[],status='',persona_id=persona,fp_seed=1133,timezone=None,languages=None,blocklists=[],start_urls=[],last_opened_at=None,overrides={},allow_no_proxy=True))['id']
+            delete_original=agent.call('profiles.get',dict(id=delete_profile))
+            with contextlib.closing(sqlite3.connect(home/'fury.db')) as db:
+                db.execute("CREATE TRIGGER fixture_restore_failure BEFORE UPDATE OF deleted_at ON profiles WHEN OLD.deleted_at IS NOT NULL AND NEW.deleted_at IS NULL BEGIN SELECT RAISE(ABORT,'RESTORE_FIXTURE_FAILURE'); END")
+                db.commit()
             debug_port, api_port, compatibility_port = free_port(), free_port(), free_port()
             env = {**agent.env, "FURY_AGENT": str(args.agent.resolve()),
                    "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={debug_port}",
@@ -380,9 +499,11 @@ def run(args):
                     assert time.monotonic() < deadline, "Native WebView readiness"
                     time.sleep(.2)
             subprocess.run(["node", str(Path(__file__).with_suffix(".mjs")),
-                            f"http://127.0.0.1:{debug_port}", str(api_port), str(compatibility_port)], check=True, timeout=150)
+                            f"http://127.0.0.1:{debug_port}", str(api_port), str(compatibility_port), delete_profile,
+                            str(home/'fury.db'),sys.executable], check=True, timeout=210)
             # Native exit requests the idle Agent to stop. Exercise the API
             # while its owning desktop is still open, before that shutdown.
+            assert agent.call('profiles.get',dict(id=delete_profile))==delete_original,'Actual packaged Trash restore retains the complete original profile'
             backend(agent, api_port)
             subprocess.run([shutil.which("pwsh") or "powershell", "-NoProfile", "-Command",
                             f"(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null"],

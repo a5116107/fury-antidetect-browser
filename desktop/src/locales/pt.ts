@@ -1095,6 +1095,7 @@ export const pt: Record<Key, string> = {
   "trash.title": "Lixeira",
   "trash.empty": "Nada excluído.",
   "trash.restore": "Restaurar",
+  "trash.restoreFailed": "Falha ao restaurar. Os dados do navegador foram preservados. Tente restaurar novamente ou reabra a lixeira para verificar o estado.",
   "trash.purge": "Excluir de vez",
   "trash.deletedAt": "Excluído",
   "trash.confirmPurge": "Excluir \"{name}\" de vez? Os dados do navegador também serão excluídos, e não há como recuperá-los.",

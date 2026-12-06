@@ -1095,6 +1095,7 @@ export const de: Record<Key, string> = {
   "trash.title": "Papierkorb",
   "trash.empty": "Nichts gelöscht.",
   "trash.restore": "Wiederherstellen",
+  "trash.restoreFailed": "Wiederherstellen fehlgeschlagen. Die Browserdaten bleiben erhalten. Versuchen Sie es erneut oder öffnen Sie den Papierkorb zur Statusprüfung neu.",
   "trash.purge": "Endgültig löschen",
   "trash.deletedAt": "Gelöscht",
   "trash.confirmPurge": "„{name}“ endgültig löschen? Die Browserdaten gehen ebenfalls verloren, und nichts davon kommt zurück.",

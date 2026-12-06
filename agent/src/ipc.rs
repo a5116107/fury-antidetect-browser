@@ -706,11 +706,42 @@ impl Agent {
             .await
     }
 
-    pub(crate) async fn require_workspace_api(&self, token_hash: &str, required: &[String]) -> anyhow::Result<()> {
-        let scopes=self.store.api_token_scopes(token_hash,time::OffsetDateTime::now_utc().unix_timestamp()).await?
-            .ok_or_else(||Coded{code:"api.unauthenticated",message:"api.unauthenticated".into()})?;
-        if !required.iter().all(|required|scopes.contains(required)) {
-            return Err(Coded{code:"api.insufficientScope",message:"api.insufficientScope".into()}.into());
+    pub(crate) async fn require_api_access(
+        &self,
+        token_hash: &str,
+        required: &[String],
+    ) -> anyhow::Result<()> {
+        let stored = self
+            .store
+            .api_token_scopes(token_hash, time::OffsetDateTime::now_utc().unix_timestamp())
+            .await?;
+        let scopes = if let Some(scopes) = stored {
+            scopes
+        } else {
+            let matches = crate::http::legacy_token()?.is_some_and(|token| {
+                crate::http::constant_time_eq(
+                    crate::http::api_token_hash(&token).as_bytes(),
+                    token_hash.as_bytes(),
+                )
+            });
+            if !matches {
+                return Err(Coded {
+                    code: "api.unauthenticated",
+                    message: "api.unauthenticated".into(),
+                }
+                .into());
+            }
+            vec!["*".into()]
+        };
+        if !required
+            .iter()
+            .all(|scope| crate::http::scope_allowed(&scopes, scope))
+        {
+            return Err(Coded {
+                code: "api.insufficientScope",
+                message: "api.insufficientScope".into(),
+            }
+            .into());
         }
         Ok(())
     }

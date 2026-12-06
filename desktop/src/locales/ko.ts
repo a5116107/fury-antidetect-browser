@@ -1095,6 +1095,7 @@ export const ko: Record<Key, string> = {
   "trash.title": "휴지통",
   "trash.empty": "삭제된 항목이 없습니다.",
   "trash.restore": "복원",
+  "trash.restoreFailed": "복원에 실패했습니다. 브라우저 데이터는 보존됩니다. 다시 복원하거나 휴지통을 다시 열어 상태를 확인하세요.",
   "trash.purge": "완전히 삭제",
   "trash.deletedAt": "삭제 시각",
   "trash.confirmPurge": "\"{name}\"을(를) 완전히 삭제하시겠습니까? 브라우저 데이터도 함께 삭제되며 둘 다 복구할 수 없습니다.",

@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 
 const { chromium } = await import(pathToFileURL(process.env.FURY_PLAYWRIGHT ||
   join(homedir(), 'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
-const [endpoint, port, compatibilityPort] = process.argv.slice(2);
+const [endpoint, port, compatibilityPort, deleteProfile, deleteDatabase, verifierPython] = process.argv.slice(2);
 const browser = await chromium.connectOverCDP(endpoint);
 const page = browser.contexts()[0].pages()[0];
 const currentEntry=readFileSync(resolve('desktop/dist/index.html'),'utf8').match(/src="\/assets\/([^"]+)"/)[1];
@@ -177,6 +177,41 @@ try {
   assert.equal((await get('/status')).status, 401);
   assert.equal(await portField.inputValue(), String(Number(port) + 1), 'Revoking a token preserves the listener draft');
   await portField.fill(port);
+  if (compatibilityPort && deleteProfile) {
+    assert.equal(await page.getByRole('checkbox',{name:'创建、编辑与删除环境',exact:true}).isChecked(),false);
+    await page.getByRole('checkbox',{name:'创建、编辑与删除环境',exact:true}).check();
+    await page.getByRole('textbox',{name:'令牌名称',exact:true}).fill('Trash client');
+    await button('创建令牌').click();
+    await page.locator('.localApiSecret code').waitFor();
+    let writer=await page.locator('.localApiSecret code').innerText();
+    await button('隐藏令牌').click();await page.locator('.askScrim #ask-confirm').click();
+    const remove=()=>fetch(`http://127.0.0.1:${compatibilityPort}/api/v1/user/delete`,{method:'POST',headers:{Authorization:`Bearer ${writer}`,'Content-Type':'application/json','Idempotency-Key':'native-delete-once'},body:JSON.stringify({user_ids:[deleteProfile]})});
+    const reply=await remove();assert.equal(reply.status,200);const receipt=await reply.json();
+    assert.equal(receipt.data.state,'applied');assert.equal(receipt.data.deleted,1);
+    await button('完成').click();
+    await page.locator('.sidebar').getByRole('button',{name:'回收站',exact:true}).click();
+    const trashRow=page.getByRole('row').filter({hasText:'Compatibility trash UI'});
+    await trashRow.getByRole('button',{name:'恢复',exact:true}).waitFor();
+    await page.screenshot({path:resolve('dist-win/compatibility-delete-native-trash.png')});
+    await trashRow.getByRole('button',{name:'恢复',exact:true}).focus();await page.keyboard.press('Enter');
+    await until(async()=>await trashRow.getByRole('button',{name:'恢复',exact:true}).isEnabled() && await page.getByRole('status').filter({hasText:'恢复失败'}).count()===1,
+      'Failed native Restore keeps the original row, explains the error and re-enables retry');
+    assert.equal(await trashRow.count(),1,'A failed restore never hides the retained row');
+    assert.doesNotMatch(await page.getByRole('status').filter({hasText:'恢复失败'}).innerText(),/RESTORE_FIXTURE_FAILURE|error returned from database/i,
+      'Unexpected database details are not product-facing error copy');
+    await page.screenshot({path:resolve('dist-win/compatibility-delete-native-restore-error.png')});
+    execFileSync(verifierPython,['-c','import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DROP TRIGGER fixture_restore_failure"); c.commit(); c.close()',deleteDatabase],{windowsHide:true});
+    await trashRow.getByRole('button',{name:'恢复',exact:true}).focus();await page.keyboard.press('Enter');
+    await until(async()=>await trashRow.count()===0,'Actual native Trash restoration removes the trashed row');
+    assert.equal(await page.getByRole('status').filter({hasText:'恢复失败'}).count(),0,'Retry clears the stale error');
+    await page.locator('.sidebar').getByRole('button',{name:'环境',exact:true}).click();
+    await page.getByRole('checkbox',{name:'Compatibility trash UI',exact:true}).waitFor();
+    const replay=await remove();assert.equal(replay.status,200);assert.deepEqual(await replay.json(),receipt);
+    assert.equal((await(await fetch(`http://127.0.0.1:${port}/v1/profiles/${deleteProfile}`,{headers:{Authorization:`Bearer ${writer}`}})).json()).data.id,deleteProfile,'Old deletion receipt does not hide restored data');
+    writer=undefined;
+    console.log('COMPATIBILITY_DELETE_NATIVE: PASS (actual UI grants write token; real compatibility deletion; native Trash row; actual SQLite restore failure retains row and re-enables controls; keyboard retry; original profile returns; old receipt never deletes again)');
+    await openApi();
+  }
   await page.getByRole('checkbox', { name: '启用本地 API', exact: true }).uncheck();
   if (compatibilityPort) await page.getByRole('checkbox',{name:'启用 AdsPower 兼容接口',exact:true}).uncheck();
   await button('保存设置').click();
