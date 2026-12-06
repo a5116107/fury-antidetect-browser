@@ -1032,7 +1032,7 @@ export interface FrontProxyUpdate {
 
 export type LocalApiScope =
   | "status:read" | "personas:read" | "profiles:read" | "profiles:write"
-  | "profiles:automation" | "profiles:start" | "profiles:stop" | "proxies:read" | "proxies:write"
+  | "profiles:automation" | "profiles:start" | "profiles:stop" | "credentials:write" | "proxies:read" | "proxies:write"
   | "proxies:import" | "proxies:check" | "proxies:rotate" | "proxies:credentials:read"
   | "tasks:read" | "tasks:cancel" | "health:read" | "devices:read" | "devices:start" | "devices:stop"
   | "cookies:read" | "cookies:export" | "cookies:write" | "sites:read" | "sites:clear"

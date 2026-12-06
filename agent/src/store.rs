@@ -29,6 +29,10 @@ mod profile_groups;
 #[path = "profile_identity.rs"]
 mod profile_identity;
 
+#[path = "profile_write/store.rs"]
+mod profile_write;
+pub(crate) use profile_write::{CredentialPatch, ProfileRelations};
+
 const VAULT_COLUMNS: &[(&str, &str, &[&str])] = &[
     ("proxies", "id", &["password", "rotate_url"]),
     ("credentials", "id", &["password", "totp"]),
@@ -1182,6 +1186,11 @@ impl Store {
     }
 
     pub async fn upsert_credential(&self, c: &Credential) -> anyhow::Result<String> {
+        let mut connection = self.pool.acquire().await?;
+        self.upsert_credential_in(c, &mut connection).await
+    }
+
+    async fn upsert_credential_in(&self, c: &Credential, connection: &mut sqlx::SqliteConnection) -> anyhow::Result<String> {
         let id = if c.id.is_empty() { new_id() } else { c.id.clone() };
 
         // Normalised on the way in, not on the way out. A seed pasted as a bare
@@ -1217,7 +1226,7 @@ impl Store {
         .bind(&c.notes)
         .bind(now())
         .bind(now())
-        .execute(&self.pool)
+        .execute(connection)
         .await?;
         Ok(id)
     }
@@ -2221,10 +2230,7 @@ impl Store {
     }
 
     pub async fn upsert_profile(&self, p: &Profile) -> anyhow::Result<String> {
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let id = self.upsert_profile_in(p, &mut tx).await?;
-        tx.commit().await?;
-        Ok(id)
+        self.save_profile_with_relations(p, &ProfileRelations::default()).await
     }
 
     async fn upsert_profile_in(&self, p: &Profile, connection: &mut sqlx::SqliteConnection) -> anyhow::Result<String> {
@@ -2281,7 +2287,7 @@ impl Store {
         )
         .bind(&id)
         .bind(&p.project_id)
-        .bind(&p.name)
+        .bind(if p.id.is_empty() && p.name.trim().is_empty() { &id } else { &p.name })
         .bind(&p.notes)
         .bind(to_json_array(&p.tags))
         .bind(to_json_array(&p.blocklists))

@@ -73,6 +73,7 @@ try {
     assert.equal(await page.getByRole('checkbox',{name,exact:true}).isChecked(),false,'Device permissions are opt-in');
   }
   const workspaceScopes=['读取 Cookie 信息（不含内容）','读取与导出 Cookie 内容','导入、编辑与删除 Cookie','读取访问网站与标签页','清理明确确认的站点数据','读取环境分组与顺序','管理环境分组与顺序','切换到已运行的环境'];
+  assert.equal(await page.getByRole('checkbox',{name:'写入环境登录信息（含密码及验证码密钥）',exact:true}).isChecked(),false,'Login write authority is independently opt-in');
   for(const name of workspaceScopes){const control=page.getByRole('checkbox',{name,exact:true});assert.equal(await control.isChecked(),false,'New workspace authority is opt-in');await control.check();}
   await page.getByRole('checkbox',{name:'读取本机 Android 设备状态',exact:true}).check();
   await page.getByRole('checkbox', { name: '读取本机任务摘要', exact: true }).check();
@@ -180,6 +181,9 @@ try {
   if (compatibilityPort && deleteProfile) {
     assert.equal(await page.getByRole('checkbox',{name:'创建、编辑与删除环境',exact:true}).isChecked(),false);
     await page.getByRole('checkbox',{name:'创建、编辑与删除环境',exact:true}).check();
+    const credentialGrant=page.getByRole('checkbox',{name:'写入环境登录信息（含密码及验证码密钥）',exact:true});
+    assert.equal(await credentialGrant.isChecked(),false);await credentialGrant.focus();await page.keyboard.press('Space');
+    assert.equal(await credentialGrant.isChecked(),true,'Ordinary keyboard grants only the explicitly selected credential write permission');
     await page.getByRole('textbox',{name:'令牌名称',exact:true}).fill('Trash client');
     await button('创建令牌').click();
     await page.locator('.localApiSecret code').waitFor();
@@ -208,8 +212,44 @@ try {
     await page.getByRole('checkbox',{name:'Compatibility trash UI',exact:true}).waitFor();
     const replay=await remove();assert.equal(replay.status,200);assert.deepEqual(await replay.json(),receipt);
     assert.equal((await(await fetch(`http://127.0.0.1:${port}/v1/profiles/${deleteProfile}`,{headers:{Authorization:`Bearer ${writer}`}})).json()).data.id,deleteProfile,'Old deletion receipt does not hide restored data');
-    writer=undefined;
     console.log('COMPATIBILITY_DELETE_NATIVE: PASS (actual UI grants write token; real compatibility deletion; native Trash row; actual SQLite restore failure retains row and re-enables controls; keyboard retry; original profile returns; old receipt never deletes again)');
+    const profileInput={name:'Native compatibility account',username:'Native account user',password:'NATIVE_ACCOUNT_SECRET_FIXTURE',email:'native@example.invalid',email_password:'NATIVE_MAIL_SECRET_FIXTURE'};
+    const created=await fetch(`http://127.0.0.1:${compatibilityPort}/api/v1/user/create`,{method:'POST',headers:{Authorization:`Bearer ${writer}`,'Content-Type':'application/json','Idempotency-Key':'native-private-create'},body:JSON.stringify(profileInput)});
+    assert.equal(created.status,200);const saved=await created.json();const profileId=saved.data.id;
+    assert.ok(profileId);assert.doesNotMatch(JSON.stringify(saved),/NATIVE_ACCOUNT_SECRET_FIXTURE|NATIVE_MAIL_SECRET_FIXTURE/);
+    await button('刷新').click();
+    const accountRow=page.getByRole('row').filter({hasText:'Native compatibility account'});
+    await accountRow.getByRole('button',{name:'编辑',exact:true}).click();await tab('账号').click();
+    const logins=page.locator('.logins');await logins.locator('.loginRow').filter({hasText:'Native account user'}).waitFor();
+    assert.equal(await logins.locator('.loginRow').count(),2,'Ordinary account/email rows, not a separate compatibility credential inventory');
+    await logins.locator('.loginRow').filter({hasText:'Native account user'}).getByRole('button',{name:'编辑',exact:true}).click();
+    const loginForm=page.locator('.loginForm');
+    assert.equal(await loginForm.getByLabel('密码',{exact:true}).inputValue(),'NATIVE_ACCOUNT_SECRET_FIXTURE');
+    await loginForm.getByLabel('名称',{exact:true}).fill('Primary native login');
+    await loginForm.getByLabel('用户名',{exact:true}).fill('Native saved user');
+    await loginForm.getByLabel('网站',{exact:true}).fill('native.example');
+    await loginForm.getByRole('button',{name:'保存',exact:true}).focus();await page.keyboard.press('Enter');
+    await until(async()=>await loginForm.count()===0,'Native credential save finishes');
+    assert.equal(await page.evaluate(()=>!!document.activeElement?.closest('[role="dialog"]')),true,
+      'Saving a login returns keyboard focus to the environment dialog, not the background page');
+    await page.keyboard.press('Escape');
+    await until(async()=>await page.getByRole('dialog').count()===0,'Native keyboard Escape closes after login save without a focus workaround');
+    const fresh=await fetch(`http://127.0.0.1:${port}/v1/profiles/${profileId}`,{headers:{Authorization:`Bearer ${writer}`}});
+    const replaced=await fetch(`http://127.0.0.1:${compatibilityPort}/api/v1/user/update`,{method:'POST',headers:{Authorization:`Bearer ${writer}`,'Content-Type':'application/json','Idempotency-Key':'native-private-update','If-Match':fresh.headers.get('etag')},body:JSON.stringify({user_id:profileId,password:'HTTP_REPLACED_SECRET_FIXTURE'})});
+    assert.equal(replaced.status,200);assert.doesNotMatch(await replaced.text(),/NATIVE_ACCOUNT_SECRET_FIXTURE|HTTP_REPLACED_SECRET_FIXTURE/);
+    await accountRow.getByRole('button',{name:'编辑',exact:true}).click();await tab('账号').click();
+    const primary=page.locator('.loginRow').filter({hasText:'Primary native login'});await primary.waitFor();
+    assert.match(await primary.innerText(),/Native saved user/);assert.doesNotMatch(await primary.innerText(),/HTTP_REPLACED_SECRET_FIXTURE/);
+    await primary.getByRole('button',{name:'编辑',exact:true}).click();
+    assert.equal(await loginForm.getByLabel('密码',{exact:true}).inputValue(),'HTTP_REPLACED_SECRET_FIXTURE');
+    assert.equal(await loginForm.getByLabel('用户名',{exact:true}).inputValue(),'Native saved user');
+    assert.equal(await loginForm.getByLabel('网站',{exact:true}).inputValue(),'native.example');
+    await loginForm.getByRole('button',{name:'取消',exact:true}).click();
+    assert.equal(await primary.getByRole('button',{name:'编辑',exact:true}).evaluate(el=>el===document.activeElement),true,'Cancel returns focus to the original login row');
+    await page.screenshot({path:resolve('dist-win/compatibility-write-native-logins.png')});
+    await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+    console.log('COMPATIBILITY_WRITE_NATIVE: PASS (new grant default off and keyboard selection; UI-created token performs actual create/update; native account/email display; native label/site/user edit; HTTP password-only update; reopen keeps native fields and reads replaced secret; values masked by default and absent from API receipts)');
+    writer=undefined;
     await openApi();
   }
   await page.getByRole('checkbox', { name: '启用本地 API', exact: true }).uncheck();
@@ -241,7 +281,7 @@ try {
       await page.screenshot({ path: resolve(`dist-win/pm06-local-api/${theme === '深色' ? 'dark' : 'light'}-${size.width}.png`) });
       const permissions=page.getByRole('group',{name:'网站与登录数据',exact:true});
       await permissions.scrollIntoViewIfNeeded();
-      assert.equal(await permissions.getByRole('checkbox').count(),5);
+      assert.equal(await permissions.getByRole('checkbox').count(),6);
       assert.equal(await page.getByRole('group',{name:'环境与分组',exact:true}).getByRole('checkbox').count(),10);
       await page.getByRole('checkbox',{name:'读取 Cookie 信息（不含内容）',exact:true}).focus();
       await page.keyboard.press('Space');

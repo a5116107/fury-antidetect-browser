@@ -12,6 +12,7 @@ import http.client
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import shutil
@@ -97,17 +98,25 @@ def backend(agent, port):
     print("LOCAL_API_BACKEND: PASS (CRUD, redaction, 428/409, credential-only conflicts, restart epoch, durable replay, delete)")
 
 
-def compatibility_backend(agent, port, args):
+def compatibility_backend(agent, port, args, exit_config):
     agent.call('localApi.settings.save',dict(compatibility_enabled=True,compatibility_port=port))
     deadline=time.monotonic()+8
     while agent.call('localApi.settings.get')['compatibility_listener']['state']!='listening':
         assert time.monotonic()<deadline,'Actual compatibility listener readiness'
         time.sleep(.05)
-    scopes=['status:read','profiles:read','profiles:write','profiles:start','profiles:stop','profiles:automation','profile-groups:read','profile-groups:write']
+    scopes=['status:read','profiles:read','profiles:write','credentials:write','proxies:write','profiles:start','profiles:stop','profiles:automation','profile-groups:read','profile-groups:write']
     credential=agent.call('localApi.tokens.create',dict(name='Compatibility verifier',scopes=scopes))
     token=credential['token']
     assert credential['last_used_at'] is None,'New token has no invented HTTP use'
     call=lambda method,path,body=None,**headers:api(port,token,method,path,body,**headers)
+    native_port=free_port()
+    agent.call('localApi.settings.save',dict(enabled=True,port=native_port))
+    deadline=time.monotonic()+8
+    while agent.call('localApi.settings.get')['listener']['state']!='listening':
+        assert time.monotonic()<deadline,'Native version endpoint readiness'
+        time.sleep(.05)
+    version=lambda id:api(native_port,token,'GET','/profiles/'+id)[1]['etag']
+    created_requests=[]
     for path in ['/status','/api/v1/status']:
         assert call('GET',path)[2]['code']==0
     assert call('GET','/identity')[0]==404,'Native routes are not exposed on the compatibility port'
@@ -122,7 +131,6 @@ def compatibility_backend(agent, port, args):
     assert call('POST','/api/v1/group/create',payload,**{'Idempotency-Key':'compat-create'})[2]==created[2]
     assert call('POST','/api/v1/group/create',{**payload,'group_name':'conflict'},**{'Idempotency-Key':'compat-create'})[0]==409
     assert agent.call('profileGroups.list')['groups'][0]['id']==group,'Actual group domain readback'
-    persona=next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
     engines=[('CHROMIUM',{})]
     link=None
     if args.gecko_root:
@@ -145,11 +153,23 @@ def compatibility_backend(agent, port, args):
         engines.append(('FIREFOX',dict(core_version='camoufox-159.0-beta.43')))
     try:
         for engine,overrides in engines:
-            spec=dict(id='',project_id=None,name='Compatibility '+engine,notes='',tags=[],status='new',persona_id=persona,
-                      fp_seed=3241,timezone='Etc/UTC',languages=['en-US','en'],blocklists=[],proxy_id=None,last_opened_at=None,overrides=overrides,start_urls=['about:blank'],allow_no_proxy=True)
-            id=agent.call('profiles.upsert',spec)['id']
-            snapshot=agent.call('profileGroups.list')
-            agent.call('profileGroups.edit',dict(edit=dict(expected_revision=snapshot['revision'],change=dict(action='assign',profile_ids=[id],group_id=group))))
+            create_input=dict(name='Compatibility '+engine,engine=engine.lower(),group_id=group,domain_name='account.example',
+                username='ACCOUNT_USER_FIXTURE',password='ACCOUNT_SECRET_FIXTURE',email='mail@example.invalid',
+                email_password='EMAIL_SECRET_FIXTURE',fakey='JBSWY3DPEHPK3PXP',user_proxy_config=exit_config)
+            create_key={'Idempotency-Key':'real-create-'+engine}
+            first_create=call('POST','/api/v1/user/create',create_input,**create_key)
+            assert first_create[0]==200,'Real compatibility creation must publish the native profile and account bundle'
+            id=first_create[2]['data']['id']
+            created_requests.append((create_input,create_key,first_create[2]))
+            spec=agent.call('profiles.get',dict(id=id))
+            assert spec['fp_seed']!=0 and not spec['allow_no_proxy'] and spec['proxy']['host']=='exit.invalid'
+            assert not spec['persona_id'].startswith('android-'),'Automatic desktop creation never silently selects a mobile persona'
+            assert spec['overrides'].get('core_version')==overrides.get('core_version')
+            assert call('POST','/api/v1/user/create',create_input,**create_key)[2]==first_create[2]
+            accounts=agent.call('credentials.list',dict(profile_id=id))
+            assert len(accounts)==2 and any(c['label']=='Account' and c['password']=='ACCOUNT_SECRET_FIXTURE' for c in accounts)
+            with contextlib.closing(sqlite3.connect(agent.home/'fury.db')) as db:
+                assert all(v.startswith('fury:v1:') for row in db.execute('SELECT password,totp FROM credentials WHERE profile_id=?',(id,)) for v in row if v)
             rows=call('GET',f'/api/v1/user/list?group_id={group}&page_size=1')[2]['data']
             assert rows['list'][0]['group_id']==group and rows['list'][0]['created_time']>0
             assert not any(row['user_id']==id for row in call('GET','/api/v1/user/list?group_id=0')[2]['data']['list'])
@@ -170,6 +190,31 @@ def compatibility_backend(agent, port, args):
             first=call('GET',start,**{'Idempotency-Key':'start-'+engine})
             assert first[0]==200 and first[2]['code']==0,'Actual compatibility browser launch'
             running=first[2]['data']
+            before_edit=agent.call('profiles.get',dict(id=id))
+            edit_input=dict(user_id=id,name='Edited compatibility '+engine,username='Changed account user')
+            edit_headers={'Idempotency-Key':'actual-update-'+engine,'If-Match':version(id)}
+            assert call('POST','/api/v1/user/update',edit_input,**{'Idempotency-Key':'missing-version-'+engine})[0]==428
+            edited=call('POST','/api/v1/user/update',edit_input,**edit_headers)
+            assert edited[0]==200 and edited[2]['code']==0
+            after_edit=agent.call('profiles.get',dict(id=id))
+            assert after_edit['name']==edit_input['name'] and after_edit['fp_seed']==before_edit['fp_seed']
+            assert after_edit['overrides']==before_edit['overrides'] and after_edit['persona_id']==before_edit['persona_id']
+            assert call('GET',active)[2]['data']['run_id']==running['run_id']
+            accounts=agent.call('credentials.list',dict(profile_id=id))
+            assert any(c['username']=='Changed account user' and c['password']=='ACCOUNT_SECRET_FIXTURE' and c['totp'].startswith('otpauth://') for c in accounts)
+            assert call('POST','/api/v1/user/update',dict(user_id=id,name='Stale rename'),**{'Idempotency-Key':'stale-update-'+engine,'If-Match':edit_headers['If-Match']})[0]==409
+            blocked_proxy=dict(user_id=id,name='Must not be saved',password='MUST_NOT_COMMIT',user_proxy_config=dict(proxy_host='not-contacted.example',proxy_port=8888))
+            with contextlib.closing(sqlite3.connect(agent.home/'fury.db')) as db:
+                proxy_count=db.execute('SELECT count(*) FROM proxies').fetchone()[0]
+            assert call('POST','/api/v1/user/update',blocked_proxy,**{'Idempotency-Key':'running-proxy-'+engine,'If-Match':version(id)})[0]==409
+            assert agent.call('profiles.get',dict(id=id))==after_edit
+            with contextlib.closing(sqlite3.connect(agent.home/'fury.db')) as db:
+                assert db.execute('SELECT count(*) FROM proxies').fetchone()[0]==proxy_count
+            later={**after_edit,'name':'Later native edit '+engine}
+            agent.call('profiles.upsert',later)
+            assert call('POST','/api/v1/user/update',edit_input,**edit_headers)[2]==edited[2]
+            assert agent.call('profiles.get',dict(id=id))['name']==later['name'],'Old update receipt never overwrites a later native edit'
+            print('COMPATIBILITY_WRITE_'+engine+': PASS (actual HTTP creation and authenticated inline proxy through existing front hop; native account/email and encrypted columns; original core/fingerprint; real running rename; omitted secrets retained; 428/stale version; proxy change refused without orphan; old receipt preserves later native edit)',flush=True)
             assert call('GET',start,**{'Idempotency-Key':'start-'+engine})[2]==first[2],'Same request replays the same running browser'
             assert call('GET',start,**{'Idempotency-Key':'second-start-'+engine})[2]['data']['run_id']==running['run_id']
             assert call('GET',active)[2]['data']['pid']==running['pid']
@@ -220,6 +265,24 @@ def compatibility_backend(agent, port, args):
             assert call('GET',stop,**{'Idempotency-Key':'stop-'+engine})[0]==200
             assert call('GET',active)[2]['data']['status']=='Inactive'
             assert call('GET',start,**{'Idempotency-Key':'start-'+engine})[0]==409,'Old successful start receipt never launches a fresh run'
+            before_proxy=agent.call('profiles.get',dict(id=id))
+            replace_headers={'Idempotency-Key':'stopped-proxy-edit-'+engine,'If-Match':version(id)}
+            replaced=call('POST','/api/v1/user/update',dict(user_id=id,user_proxy_config=exit_config,emailPassword='UPDATED_EMAIL_SECRET_FIXTURE'),**replace_headers)
+            assert replaced[0]==200
+            after_proxy=agent.call('profiles.get',dict(id=id))
+            assert after_proxy['proxy']['id']!=before_proxy['proxy']['id'] and after_proxy['proxy']['host']=='exit.invalid'
+            assert after_proxy['fp_seed']==before_proxy['fp_seed'] and after_proxy['overrides']==before_proxy['overrides'] and after_proxy['name']==before_proxy['name']
+            assert agent.call('proxies.get',dict(id=before_proxy['proxy']['id'])) is not None,'Replacing this binding does not delete a saved proxy owned by other callers'
+            assert any(c['label']=='Email' and c['password']=='UPDATED_EMAIL_SECRET_FIXTURE' and c['username']=='mail@example.invalid' for c in agent.call('credentials.list',dict(profile_id=id)))
+            launched=call('GET',start+'&cdp=0',**{'Idempotency-Key':'new-proxy-start-'+engine})
+            assert launched[0]==200 and call('GET',active)[2]['data']['status']=='Active','The actual browser can launch through its newly saved proxy binding'
+            assert call('GET',stop,**{'Idempotency-Key':'new-proxy-stop-'+engine})[0]==200
+            direct=call('POST','/api/v1/user/update',dict(user_id=id,user_proxy_config=dict(proxy_soft='no_proxy')),**{'Idempotency-Key':'explicit-direct-'+engine,'If-Match':version(id)})
+            assert direct[0]==200
+            direct_profile=agent.call('profiles.get',dict(id=id))
+            assert direct_profile['proxy'] is None and direct_profile.get('proxy_pool_id') is None and direct_profile['allow_no_proxy']
+            assert direct_profile['fp_seed']==before_proxy['fp_seed']
+            print('COMPATIBILITY_PROXY_EDIT_'+engine+': PASS (stopped native binding replacement; old saved proxy retained; omitted fingerprint/name/email preserved; actual launch through new proxy and front hop; explicit no_proxy clears binding without reseeding)',flush=True)
             print('COMPATIBILITY_'+engine+': PASS (actual HTTP start/active/stop, native process owner, same-run replay, parallel starts, separate automation authority, protocol truth, stale-start guard)',flush=True)
     finally:
         for id in agent.call('status')['running']:
@@ -240,6 +303,8 @@ def compatibility_backend(agent, port, args):
         assert time.monotonic()<deadline,'Compatibility settings persist after actual Agent restart'
         time.sleep(.05)
     assert agent.call('localApi.connection.test',dict(token=token,compatibility=True))['connected'] is True
+    for payload,key,receipt in created_requests:
+        assert call('POST','/api/v1/user/create',payload,**key)[2]==receipt,'Vault-keyed private create receipt survives a real Agent restart'
     assert next(row for row in agent.call('localApi.tokens.list') if row['id']==credential['id'])['last_used_at']>=credential['created_at'],'Actual last use survives Agent restart'
     agent.call('localApi.tokens.revoke',dict(id=credential['id']))
     assert call('GET','/status')[0]==401
@@ -248,7 +313,7 @@ def compatibility_backend(agent, port, args):
         receipts=''.join(str(row) for row in database.execute('SELECT response_body FROM api_idempotency'))
         assert token not in receipts and '/devtools/browser/' not in receipts and 'ws://127.0.0.1:' not in receipts,'Receipts never persist bearer tokens or browser control endpoints'
     agent.call('localApi.settings.save',dict(compatibility_enabled=False))
-    print('COMPATIBILITY_BACKEND: PASS (9 routes, real groups/pagination, Host/Origin/auth, durable replay, restart/preserved settings, connect/revoke, secret-free SQLite)',flush=True)
+    print('COMPATIBILITY_BACKEND: PASS (11 routes, real atomic create/update and groups/pagination, Host/Origin/auth, private durable replay/restart, preserved settings, connect/revoke, secret-free SQLite)',flush=True)
 
 
 def compatibility_delete_authority(agent,port,spec):
@@ -351,6 +416,32 @@ def native_linux_api(args,agent,home,stack,port):
     runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))['capture_window'](desktop.pid,1280,800,Path(__file__).resolve().parent.parent/'dist-win/compatibility-api-linux-connection.png')
     action('Refresh status',Atspi.Role.PUSH_BUTTON)
     text('Last used:')
+    credential_grant=control('Write environment logins (including passwords and authenticator secrets)',Atspi.Role.CHECK_BOX)
+    assert not credential_grant.get_state_set().contains(Atspi.StateType.CHECKED),'GTK login write grant starts off'
+    for grant in [credential_grant,control('Create, edit and delete profiles',Atspi.Role.CHECK_BOX)]:
+        grant.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+        assert grant.get_component_iface().grab_focus()
+        native_input['owned_window'](desktop.pid,key=0x20)
+        wait(lambda:grant.get_state_set().contains(Atspi.StateType.CHECKED),'Actual GTK keyboard opt-in grant',5)
+    name=control('Token name',Atspi.Role.ENTRY)
+    name.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+    type_input(desktop.pid,name,'Native login writer')
+    action('Create token',Atspi.Role.PUSH_BUTTON)
+    def once_secret():
+        values=set()
+        for node in nodes():
+            value=node.get_text_iface()
+            for text_value in [node.get_name() or '',Atspi.Text.get_text(value,0,-1) if value else '']:
+                if re.fullmatch('[0-9a-f]{64}',text_value.strip()):values.add(text_value.strip())
+        return next(iter(values)) if len(values)==1 else None
+    write_token=wait(once_secret,'Actual one-time GTK-created token',10)
+    action('Copy token',Atspi.Role.PUSH_BUTTON)
+    text('Copied')
+    action('Hide token',Atspi.Role.PUSH_BUTTON)
+    payload=dict(name='GTK compatibility account',username='Native GTK user',password='GTK_ACCOUNT_SECRET_FIXTURE')
+    created=api(port,write_token,'POST','/api/v1/user/create',payload,**{'Idempotency-Key':'gtk-private-create'})
+    assert created[0]==200 and 'GTK_ACCOUNT_SECRET_FIXTURE' not in json.dumps(created[2])
+    account_id=created[2]['data']['id']
     persona=agent.call('personas.list')[0]['id']
     profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='Compatibility trash GTK',notes='Keep original GTK metadata',tags=[],status='',persona_id=persona,fp_seed=4113,timezone=None,languages=None,blocklists=[],start_urls=[],last_opened_at=None,overrides={},allow_no_proxy=True))['id']
     original=agent.call('profiles.get',dict(id=profile))
@@ -360,7 +451,7 @@ def native_linux_api(args,agent,home,stack,port):
     action('Done',Atspi.Role.PUSH_BUTTON)
     action('Trash',Atspi.Role.PUSH_BUTTON)
     text('Compatibility trash GTK')
-    def restore_button():
+    def table_button(profile_name,action_name):
         # WebKit exposes table cells through Atspi.Table without TABLE_ROW
         # ancestors. Match the actual named row, never another batch's button.
         for node in nodes():
@@ -376,10 +467,11 @@ def native_linux_api(args,agent,home,stack,port):
                     names.append(item.get_name())
                     value=item.get_text_iface()
                     if value:names.append(Atspi.Text.get_text(value,0,-1))
-                    if item.get_role()==Atspi.Role.PUSH_BUTTON and item.get_name()=='Restore':buttons.append(item)
+                    if item.get_role()==Atspi.Role.PUSH_BUTTON and item.get_name()==action_name:buttons.append(item)
                     children.extend(item.get_child_at_index(i) for i in range(item.get_child_count()))
-                if 'Compatibility trash GTK' in names and len(buttons)==1:return buttons[0]
+                if profile_name in names and len(buttons)==1:return buttons[0]
         return None
+    restore_button=lambda:table_button('Compatibility trash GTK','Restore')
     try:
         restore=wait(restore_button,'Actual GTK Trash row Restore action',10)
     except AssertionError:
@@ -407,6 +499,59 @@ def native_linux_api(args,agent,home,stack,port):
     assert api(port,writer,'POST','/api/v1/user/delete',dict(user_ids=[profile]),**{'Idempotency-Key':'native-gtk-delete'})[2]==receipt[2]
     assert agent.call('profiles.get',dict(id=profile))==original
     print('COMPATIBILITY_DELETE_LINUX_NATIVE: PASS (actual HTTP soft-delete; native GTK Trash row; actual SQLite restore failure retains row and re-enables controls; keyboard retry; independent original profile readback; old receipt does not re-delete)',flush=True)
+
+    action('Profiles',Atspi.Role.PUSH_BUTTON)
+    action('Refresh',Atspi.Role.PUSH_BUTTON)
+    def open_login():
+        edit=wait(lambda:table_button('GTK compatibility account','Edit'),'Native table entry for HTTP-created profile',10)
+        edit.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+        assert edit.get_component_iface().grab_focus()
+        native_input['owned_window'](desktop.pid,key=0xff0d)
+        action('Logins',Atspi.Role.PAGE_TAB)
+        text('Account')
+    def dialog_control(label,role):
+        def find():
+            for node in nodes():
+                if node.get_role()!=role or not (node.get_name()==label or role==Atspi.Role.ENTRY and (node.get_name() or '').startswith(label+' ')):continue
+                ancestor=node
+                while ancestor and ancestor.get_role()!=Atspi.Role.DIALOG:ancestor=ancestor.get_parent()
+                if ancestor:return node
+            return None
+        return wait(find,'Native profile dialog control '+label,10)
+    def close_profile():
+        # Saving/cancelling a credential must restore focus itself; do not move
+        # it here or Escape could appear to work with a broken user path.
+        native_input['owned_window'](desktop.pid,key=0xff1b)
+        wait(lambda:not any(n.get_role()==Atspi.Role.DIALOG for n in nodes()),'Actual GTK profile dialog closes before reopen',10)
+    open_login()
+    action_edit=dialog_control('Edit',Atspi.Role.PUSH_BUTTON)
+    assert action_edit.get_action_iface().do_action(0)
+    username=dialog_control('Username',Atspi.Role.ENTRY)
+    type_input(desktop.pid,username,'Native GTK saved user')
+    native_input['owned_window'](desktop.pid,key=0xff0d)
+    wait(lambda:any(c['username']=='Native GTK saved user' for c in agent.call('credentials.list',dict(profile_id=account_id))),'Native GTK credential form really commits',10)
+    text('Native GTK saved user')
+    close_profile()
+    edited=api(port,write_token,'POST','/api/v1/user/update',dict(user_id=account_id,password='GTK_HTTP_SECRET_FIXTURE'),**{'Idempotency-Key':'gtk-private-update','If-Match':created[2]['data']['etag']})
+    assert edited[0]==200 and 'GTK_HTTP_SECRET_FIXTURE' not in json.dumps(edited[2])
+    open_login()
+    native_input['capture_window'](desktop.pid,1280,800,Path(__file__).resolve().parent.parent/'dist-win/compatibility-write-linux-logins.png')
+    assert dialog_control('Edit',Atspi.Role.PUSH_BUTTON).get_action_iface().do_action(0)
+    password=dialog_control('Password',Atspi.Role.ENTRY)
+    try:
+        wait(lambda:Atspi.Text.get_text(password.get_text_iface(),0,-1)=='GTK_HTTP_SECRET_FIXTURE','Native GTK form reads the actual HTTP-updated encrypted record',8)
+    except AssertionError:
+        value=Atspi.Text.get_text(password.get_text_iface(),0,-1)
+        stored=agent.call('credentials.list',dict(profile_id=account_id))
+        print('GTK_PRIVATE_FIELD_DIAGNOSTIC',dict(role=password.get_role_name(),length=len(value),
+            shows_old_fixture=value=='GTK_ACCOUNT_SECRET_FIXTURE',contains_expected='GTK_HTTP_SECRET_FIXTURE' in value,
+            actual_store_matches=any(c['password']=='GTK_HTTP_SECRET_FIXTURE' for c in stored),
+            username_retained=any(c['username']=='Native GTK saved user' for c in stored)),flush=True)
+        raise
+    accounts=agent.call('credentials.list',dict(profile_id=account_id))
+    assert len(accounts)==1 and accounts[0]['username']=='Native GTK saved user' and accounts[0]['password']=='GTK_HTTP_SECRET_FIXTURE'
+    close_profile()
+    print('COMPATIBILITY_WRITE_LINUX_NATIVE: PASS (grant default off and keyboard opt-in; actual UI-created token; HTTP create; ordinary native Logins read/edit; HTTP blind password update; native reopen shows the same persisted record; API response contains no secrets)',flush=True)
 
     action('Settings',Atspi.Role.PUSH_BUTTON)
     action('Local API',Atspi.Role.PAGE_TAB)
@@ -439,14 +584,16 @@ def backend_only(args):
         agent=helpers['Agent'](args.agent.resolve(),args.core.resolve() if args.core else home/'missing-core',home)
         origin=stack.enter_context(helpers['serve'](helpers['origin']('203.0.113.42')))
         agent.env['FURY_IP_CHECK']='http://check.invalid/json'
-        front=stack.enter_context(helpers['serve'](helpers['proxy']('fixture-user','fixture-secret',{'check.invalid:80':origin.server_address})))
+        exit_proxy=stack.enter_context(helpers['serve'](helpers['proxy']('exit-user','exit-secret',{'check.invalid:80':origin.server_address})))
+        exit_port=exit_proxy.server_address[1]
+        front=stack.enter_context(helpers['serve'](helpers['proxy']('fixture-user','fixture-secret',{'check.invalid:80':origin.server_address,f'exit.invalid:{exit_port}':exit_proxy.server_address})))
         # Child browsers use only local fixture pages; no global proxy/settings change.
         try:
             agent.start()
             if not getattr(args,'native_only',False):
                 backend(agent,free_port())
                 agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='fixture-user',password='fixture-secret'))
-                compatibility_backend(agent,free_port(),args)
+                compatibility_backend(agent,free_port(),args,dict(proxy_type='http',proxy_host='exit.invalid',proxy_port=exit_port,proxy_user='exit-user',proxy_password='exit-secret'))
             if args.desktop and os.name!='nt':
                 with contextlib.ExitStack() as native_stack:
                     native_linux_api(args,agent,home,native_stack,free_port())

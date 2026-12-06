@@ -6,8 +6,10 @@ use anyhow::{ensure, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Arc};
+#[path = "compatibility_write.rs"]
+mod write;
 
-pub(super) const SCOPES: &[&str] = &["profiles:automation"];
+pub(super) const SCOPES: &[&str] = &["profiles:automation", "credentials:write"];
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Resource {
@@ -19,6 +21,8 @@ pub(super) enum Resource {
     GroupCreate,
     Profiles,
     Delete,
+    Create,
+    Update,
 }
 pub(super) fn resolve(method: &str, path: &str) -> Option<ApiEndpoint> {
     let (resource, scope) = match (method, path) {
@@ -30,6 +34,8 @@ pub(super) fn resolve(method: &str, path: &str) -> Option<ApiEndpoint> {
         ("POST", "/api/v1/group/create") => (Resource::GroupCreate, "profile-groups:write"),
         ("GET", "/api/v1/user/list") => (Resource::Profiles, "profiles:read"),
         ("POST", "/api/v1/user/delete") => (Resource::Delete, "profiles:write"),
+        ("POST", "/api/v1/user/create") => (Resource::Create, "profiles:write"),
+        ("POST", "/api/v1/user/update") => (Resource::Update, "profiles:write"),
         _ => return None,
     };
     Some(endpoint(ApiAction::Compatibility(resource), scope, method))
@@ -97,6 +103,8 @@ fn browser_data(mut data: Value, automation: bool) -> Value {
 pub(super) enum Command {
     Status,
     Delete(Vec<String>),
+    Create(write::Input),
+    Update(write::Input),
     Start {
         id: String,
         cdp: bool,
@@ -127,6 +135,15 @@ pub(super) enum Command {
 impl Command {
     pub(super) fn parse(resource: &Resource, body: Value, raw: &str) -> Result<Self> {
         match resource {
+            Resource::Create | Resource::Update => {
+                ensure!(raw.is_empty(), "api.queryNotSupported");
+                let input = write::Input::parse(body, matches!(resource, Resource::Create))?;
+                Ok(if matches!(resource, Resource::Create) {
+                    Self::Create(input)
+                } else {
+                    Self::Update(input)
+                })
+            }
             Resource::Delete => {
                 ensure!(raw.is_empty(), "api.queryNotSupported");
                 #[derive(Deserialize)]
@@ -260,7 +277,12 @@ impl Command {
     pub(super) fn mutates(&self) -> bool {
         matches!(
             self,
-            Self::Start { .. } | Self::Stop(_) | Self::GroupCreate { .. } | Self::Delete(_)
+            Self::Start { .. }
+                | Self::Stop(_)
+                | Self::GroupCreate { .. }
+                | Self::Delete(_)
+                | Self::Create(_)
+                | Self::Update(_)
         )
     }
     pub(super) async fn replay(
@@ -284,13 +306,59 @@ impl Command {
     pub(super) fn automation(&self) -> bool {
         matches!(self, Self::Start { cdp: true, .. })
     }
+    pub(super) fn required_scopes(&self) -> Vec<&'static str> {
+        let mut required = match self {
+            Self::Create(input) | Self::Update(input) => input.scopes(),
+            _ => Vec::new(),
+        };
+        if self.automation() {
+            required.push("profiles:automation");
+        }
+        required
+    }
+    pub(super) fn private_digest(&self) -> bool {
+        matches!(self, Self::Create(input) | Self::Update(input) if input.private_digest())
+    }
     pub(super) async fn execute(
         self,
         agent: &Arc<Agent>,
         token_hash: &str,
         automation: bool,
+        if_match: Option<&str>,
     ) -> Result<ApiResult> {
         match self {
+            Self::Create(input) | Self::Update(input) => {
+                let create = input.user_id.is_none();
+                let access = workspace::ApiAccess::new(token_hash, input.scopes());
+                access.check(agent).await?;
+                let mut profile = if let Some(id) = &input.user_id {
+                    agent.api_require_local_profile(id).await?;
+                    let mut current = super::get_resource(agent, "profiles.get", id).await?;
+                    let version =
+                        if_match.ok_or_else(|| anyhow::anyhow!("api.preconditionRequired"))?;
+                    ensure!(
+                        super::resource_etag(&current) == version,
+                        "api.versionConflict"
+                    );
+                    current["_api_if_match"] = json!(version);
+                    current
+                } else {
+                    input.profile()?
+                };
+                input.patch_profile(&mut profile);
+                let id = agent
+                    .save_local_profile(profile, input.relations()?, Some(&access))
+                    .await?;
+                let saved = super::get_resource(agent, "profiles.get", &id).await?;
+                let etag = super::resource_etag(&saved);
+                let mut result = api_success(if create {
+                    json!({"id":id,"etag":etag})
+                } else {
+                    json!({})
+                });
+                result.etag = Some(etag);
+                Ok(result)
+            }
             Self::Delete(ids) => {
                 let access = workspace::ApiAccess::new(token_hash, vec!["profiles:write"]);
                 let mut results = Vec::with_capacity(ids.len());

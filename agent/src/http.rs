@@ -409,7 +409,7 @@ fn endpoint(action: ApiAction, scope: &'static str, method: &str) -> ApiEndpoint
     let requires_if_match = matches!(
         &action,
         ApiAction::DeviceStart(_) | ApiAction::DeviceStop(_) | ApiAction::ProfilePatch(_) | ApiAction::ProfileDelete(_)
-            | ApiAction::ProxyPatch(_) | ApiAction::ProxyDelete(_)
+            | ApiAction::ProxyPatch(_) | ApiAction::ProxyDelete(_) | ApiAction::Compatibility(compatibility::Resource::Update)
     );
     let requires_idempotency = method == "POST" && !matches!(&action, ApiAction::ProxyImportPreview);
     ApiEndpoint {
@@ -972,6 +972,8 @@ fn status_for_code(code: &str) -> u16 {
         "core.protocolUnsupported" | "core.teamUnsupported" | "sc.unsupported" | "sc.geckoCookies" | "sc.geckoCache" => 422,
         "api.compatibilityInvalid" | "api.portsMustDiffer" | "api.tokenInvalid" | "api.listenerNotReady" | "api.workspaceInputInvalid" | "api.workspaceActionInvalid" | "api.cookieRevealSeparate" | "api.requestIdInvalid" => 400,
         "api.resourceNotFound" => 404,
+        "api.credentialConflict" => 409,
+        "ck.vaultRequired" => 503,
         "ck.accessChanged" => 403,
         "ck.accessUnavailable" => 503,
         "ck.cleanupFailed" | "ck.outcomeUnknown" | "ck.alreadyHandled" => 409,
@@ -1182,7 +1184,7 @@ async fn handle_for_listener(mut stream: TcpStream, agent: Arc<crate::ipc::Agent
         }
         Some((command,ApiAccess::new(&token_hash,required)))
     } else {None};
-    if compatibility_command.as_ref().is_some_and(compatibility::Command::automation) && !scope_allowed(&scopes,"profiles:automation") {
+    if compatibility_command.as_ref().is_some_and(|command| command.required_scopes().iter().any(|required| !scope_allowed(&scopes,required))) {
         return respond_problem(&mut stream,403,"insufficient_scope",&request_id,&request.path).await;
     }
     let idempotency_key=if let Some(command)=&compatibility_command {
@@ -1202,7 +1204,13 @@ async fn handle_for_listener(mut stream: TcpStream, agent: Arc<crate::ipc::Agent
             "body": body,
         });
         if endpoint.requires_if_match { payload["if_match"] = serde_json::json!(request.if_match); }
-        sha256_hex(&serde_json::to_vec(&payload)?)
+        let bytes = serde_json::to_vec(&payload)?;
+        if compatibility_command.as_ref().is_some_and(compatibility::Command::private_digest) {
+            match agent.api_write_digest(&bytes) {
+                Ok(digest) => digest,
+                Err(error) => { let (status, code) = operation_problem(&error); return respond_problem(&mut stream,status,&code,&request_id,&request.path).await; }
+            }
+        } else { sha256_hex(&bytes) }
     } else { String::new() };
 
     agent.record_api_token_use(&token_hash).await;
@@ -1232,7 +1240,7 @@ async fn handle_for_listener(mut stream: TcpStream, agent: Arc<crate::ipc::Agent
         }
     }
 
-    let result = if let Some(command)=compatibility_command {Box::pin(command.execute(&agent,&token_hash,scope_allowed(&scopes,"profiles:automation"))).await}
+    let result = if let Some(command)=compatibility_command {Box::pin(command.execute(&agent,&token_hash,scope_allowed(&scopes,"profiles:automation"),request.if_match.as_deref())).await}
         else if let Some((command,access))=workspace {Box::pin(command.execute(&agent,access)).await}
         else {execute_endpoint(&agent, &endpoint.action, body, list_query, request.if_match.as_deref()).await};
     let result=if compatibility {
@@ -1423,6 +1431,23 @@ mod tests {
     use super::*;
     use std::ffi::OsString;
     use tokio::io::AsyncReadExt;
+
+    mod compatibility_writes {
+        include!("http/compatibility_write_tests.rs");
+    }
+
+    #[test]
+    fn compatibility_create_update_require_profile_write_version_and_new_credential_grant() {
+        for path in ["/api/v1/user/create", "/api/v1/user/update"] {
+            let route = compatibility::resolve("POST", path).expect("Planned atomic profile adapter exists");
+            assert_eq!(route.scope, "profiles:write");
+            assert!(route.requires_idempotency);
+            assert_eq!(route.requires_if_match, path.ends_with("/update"));
+            assert!(compatibility::resolve("GET", path).is_none());
+        }
+        validate_api_scopes(&["credentials:write".into()]).unwrap();
+        assert!(!scope_allowed(&["*".into()], "credentials:write"));
+    }
 
     #[test]
     fn compatibility_delete_route_requires_profile_write_and_explicit_input() {
@@ -1628,7 +1653,7 @@ mod tests {
                     .unwrap();
             assert_eq!(
                 command
-                    .execute(&agent, &api_token_hash(secret), false)
+                    .execute(&agent, &api_token_hash(secret), false, None)
                     .await
                     .err()
                     .unwrap()

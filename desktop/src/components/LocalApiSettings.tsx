@@ -9,7 +9,7 @@ import { useAsk } from "./Ask";
 const defaultScopes: LocalApiScope[] = ["status:read", "profiles:read", "proxies:read"];
 const permissionGroups = [
   { key: "environment", label: "api.scopeGroup.environment", prefixes: ["status:", "personas:", "profiles:", "profile-groups:"] },
-  { key: "sites", label: "api.scopeGroup.sites", prefixes: ["cookies:", "sites:"] },
+  { key: "sites", label: "api.scopeGroup.sites", prefixes: ["cookies:", "sites:", "credentials:"] },
   { key: "proxies", label: "api.scopeGroup.proxies", prefixes: ["proxies:"] },
   { key: "operations", label: "api.scopeGroup.operations", prefixes: ["devices:", "tasks:", "health:"] },
 ];
@@ -32,6 +32,7 @@ const scopes: { key: LocalApiScope; label: string }[] = [
   { key: "personas:read", label: "api.scope.personas" },
   { key: "profiles:read", label: "api.scope.profilesRead" },
   { key: "profiles:write", label: "api.scope.profilesWrite" },
+  { key: "credentials:write", label: "api.scope.credentialsWrite" },
   { key: "profiles:automation", label: "api.scope.profilesAutomation" },
   { key: "profiles:start", label: "api.scope.profilesStart" },
   { key: "profiles:stop", label: "api.scope.profilesStop" },

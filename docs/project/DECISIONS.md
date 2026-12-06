@@ -2581,3 +2581,14 @@ Windows/Linux真实Chromium158和Camoufox159的409/200/404逐项结果、运行r
 验证恢复了原构建合同而非增加实现：Linux默认stable1.92不满足锁定Rust1.94，改用已有1.100；桌面build会用暂存sidecar覆盖相邻Agent，必须先已有sidecar脚本并核对SHA；直接debug不带tauri/custom-protocol会开devURL。错误尝试保留，最终使用嵌入资产CtHkgb1k/CI6oyveR且Agent/侧车一致。
 
 私有运行根/进程成功及失败均回收，源码无新TODO或遗弃实现。2新自有过时JS ukRQM9ae2963006B/CeiV13Pv2964642B总5927648B的原生Remove-Item在执行前被宿主blocked by policy；原位保留，不换工具/移动/重复删除。owner宿主/操作者解除原请求；历史拒删/真实用户/缓存/回滚保持。AG05原14接口已支持9，原5接口和其它父验收继续；PM14=11已验/3部分，EW26=12已验/10部分/4待办，AG17=0已验/1部分/16待办。只交源码/验证产物并同步自有Fork，不更新真实安装、不迁移真实库/改系统代理/外部部署/创建PR或发行。
+
+
+## 2026-12-07 — AG05 atomic create/update and native account keyboard recovery
+
+兼容POST user/create和user/update沿原14操作合同，profiles:write/幂等，update当前If-Match；credentials:write新授权默认关/旧通配拒绝，代理/归组各需原独立权限。普通与兼容保存原位共用Agent校验/锁及Store一事务helpers，无HTTP SQL或第二份凭据库存；用户名/邮箱写普通Account/Email行，原手工额外记录/未填字段保留，秘密vault封装，TOTP原归一化。私有请求摘要用同vault域分离HMAC，不存原正文/秘密/普通密码散列，重启回放不复活/重写。raw_sql用于反复DDL故障注入避免缓存CREATE/DROP触发器的陈旧执行，真实schema读回确认清除，不换成mock。
+
+先红后绿实际SQLite代理/环境/邮箱故障、非法TOTP/组、回滚、无钥/错钥密文保留、严格body/别名/权限、并发同key、原API和分组/备份/团队回归。Win/Linux实际158/159HTTP创建/分组/登录/认证代理前置链、运行期改代理拒绝、停机换代理重新实际启动、明确直连、原指纹/旧代理保留、重启私有回执均PASS。最终原生设置普通键盘授权/创建Token，原账号页read/edit，接口密码-only写后重开读回同一记录，默认遮罩/回复无秘密。
+
+实际保存登录卸载焦点控件后body成为activeElement导致Escape失败；红测证实后原Logins返回原编辑/添加按钮，保存及取消后普通键盘Escape均可关闭，最终两平台无测试搬焦点掩盖。视觉发现无host目录时自动抽Android；普通桌面新建已排手机，catalogue::pick_weighted_on原位排手机作为缺host回落，手动目录和pick_weighted不改、跨OS警告仍在；先红/后绿权重/稳定性/采样回归，Linux原生画像缺口未虚报完成。
+
+全workspace865PASS/2既有ignored（548/62/14/18/69/154），前端/语法/Ruff/sidecar/format/diffPASS。最终Agent/侧车同哈希，内嵌桌面BE8NJzEP/CI6oyveR真实加载，证明与所有失败保存在compatibility-write-artifacts.json和四qualified日志。私有scratch/进程退出回收，新增CMNzkKsv.js2966444B原生删除在执行前被宿主拒绝；原位保留不换工具/移动/重试。owner宿主/操作者解除原请求；真实数据/已安装/系统代理/回滚/共享缓存保护。AG05原14现11就绪，另3接口仍待原领域，原PM/EW/AG计数不变；提交同步自有origin/custom/main，无PR/发行/外部部署。

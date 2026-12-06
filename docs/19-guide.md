@@ -703,6 +703,8 @@ and `error_code`; they are not success-shaped HTTP 200 errors.
 | --- | --- |
 | `GET /status`, `GET /api/v1/status` | `status:read` |
 | `GET /api/v1/user/list` | `profiles:read`; `page`, `page_size`, optional `project_id`, `group_id`, `user_sort` |
+| `POST /api/v1/user/create` | `profiles:write`, `Idempotency-Key`; optional ordinary profile/account/proxy fields below |
+| `POST /api/v1/user/update` | `profiles:write`, `Idempotency-Key`, current `If-Match`; JSON `user_id` plus the fields to change |
 | `POST /api/v1/user/delete` | `profiles:write`, `Idempotency-Key`; JSON `user_ids` with 1–100 unique local IDs |
 | `GET /api/v1/group/list` | Explicit `profile-groups:read`; `page`, `page_size`, optional `project_id` |
 | `POST /api/v1/group/create` | Explicit `profile-groups:write`, `Idempotency-Key`; JSON `group_name`, `expected_revision`, optional `project_id` |
@@ -738,12 +740,66 @@ ignored. The stable profile ID is also the `serial_number` field; Fury has no
 separate AdsPower numeric serial inventory. No unsupported fingerprint verdict
 is invented.
 
-This delivery covers **9 method/path pairs of the planned 14**, not full
-AdsPower compatibility. Compatibility user create/update, Cookie reads,
+This delivery covers **11 method/path pairs of the planned 14**, not full
+AdsPower compatibility. Compatibility Cookie reads,
 cache deletion and identity rebuilding remain outside this supported set.
 Use the already verified native workspace APIs for their available capabilities;
 Firefox provenance, deterministic identity restoration and exact network-cache
 isolation keep their original acceptance requirements.
+
+**Create and edit an ordinary environment, not a second account inventory.**
+Create accepts `name`, `project_id`, `group_id`, `engine` (`chromium` by default
+or `firefox` for the supported Camoufox pin), and optional
+`fingerprint_config: {"screen_resolution":"1920_1080"}`. An omitted resolution
+uses the existing measured-persona defaults; each new environment has its own
+random seed. A blank name becomes the generated environment ID. Firefox is not
+downloaded automatically. Unknown host-platform catalogues fall back to measured
+desktop personas, never silently to an Android handset; the existing platform
+mismatch warning stays visible rather than claiming a native Linux persona.
+`chromium_runtime`, when supplied, must be `fury`;
+other products' binaries and arbitrary fingerprint/launch fields are rejected.
+
+Account fields are `domain_name`, `username`, `password`, `fakey` (TOTP),
+`email` and `email_password`. `twofa` and `emailPassword` are accepted aliases;
+providing an alias and its canonical spelling together is an error. Every login
+write needs the new explicit **Write environment logins** grant
+(`credentials:write`), in addition to `profiles:write`. It is off by default and
+does not grant reading existing passwords. Legacy wildcard tokens do not receive
+it. Account and email rows appear in the environment's ordinary **Logins** tab;
+other manually saved logins and edited labels, sites and notes are preserved.
+Passwords and normalized authenticator secrets are sealed with the existing
+local vault. A locked/unavailable vault or an unreadable preserved secret stops
+the complete save rather than clearing it or saving plaintext.
+
+`user_proxy_config` accepts `proxy_type` (`http`, `https`, `socks5`),
+`proxy_host`, `proxy_port` (number or string), `proxy_user` and `proxy_password`.
+It needs `proxies:write`; a password requires a non-empty proxy username.
+Use only `{"proxy_soft":"no_proxy"}` to explicitly remove proxy/pool binding
+and allow that environment to open directly. Omitting a proxy at creation does
+**not** silently allow direct access. Proxy changes on a running environment
+return 409, without creating an orphan proxy or changing any login/name field.
+A replacement creates an ordinary saved proxy; it never edits a different
+environment's shared proxy or deletes the previous saved proxy. Saving does not
+perform external proxy detection or extraction. Creating into a nonzero stable
+`group_id` additionally needs `profile-groups:write`; group IDs are never guessed
+from names. Project, group and fingerprint changes are not update fields.
+
+An update requires `user_id` and at least one supported name/account/proxy field.
+Omitted fields keep their current values. An empty account string explicitly
+clears that field; null, unknown fields and an empty update are errors. Read
+`GET /v1/profiles/PROFILE_ID` on the separately enabled native API to obtain the
+current `ETag`, then send it as `If-Match`. Creation also returns `data.etag`.
+Missing/stale versions return 428/409; refresh/review after an Agent restart.
+Renaming and changing logins preserve the environment's fingerprint, proxy and
+running instance. Related profile, inline proxy, login and group writes commit
+as one transaction: a failure publishes none of them.
+
+Retry a save with its original key and payload after a lost response; the
+original receipt is returned without overwriting later native edits or
+resurrecting a subsequently deleted environment. A changed payload under the old
+key conflicts. Private payload fingerprints are vault-keyed, survive restarts,
+and do not store request bodies, plaintext secrets or an unkeyed password-guessing
+hash. API replies and persisted receipts never include login/proxy secrets.
 
 **Batch deletion moves environments to Trash; it does not destroy browser data.**
 Send `{"user_ids":["PROFILE_ID"]}` to `/api/v1/user/delete`. Empty, repeated,

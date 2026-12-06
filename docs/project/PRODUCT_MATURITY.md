@@ -2487,3 +2487,31 @@ SQLite仅新增nullable字段，旧表升级和重复启动保持Token散列/权
 构建验证中保留过的失败有明确原因：首次参数指向未封装Camoufox目录；首次直接Cargo桌面覆盖原Agent暂存副本；Windows不带custom-protocol构建打开开发URL。均按原docs/15-install的既有侧车→内嵌桌面流程修复，不改内核/真实安装或绕过测试断言；最终Agent和侧车逐字节相同。源码/各最终SHA/失败及成功证据绑定在`dist-win/compatibility-delete-artifacts.json`。旧的失败记录不用于证明当前通过。
 
 当前真实验证的私有HOME/数据库/浏览器/桌面/X11/DBus均按finally退出回收，没有新测试根遗留。此次两个已过时自有资源`desktop/dist/assets/index-ukRQM9ae.js`2963006B和`index-CeiV13Pv.js`2964642B，合计5927648B的原生删除在执行前遭宿主策略拒绝，原位保留，不用另一个工具或移动重试；由宿主/操作者释放原删除请求。既有历史拒删对象、兼容缓存、真实数据和回滚不动。该完成只使原兼容接口就绪9/14；user/create、user/update、cookies、delete-cache、new-identity五项及原Firefox/精确缓存/身份/最终发行依赖仍未关单，原EW/PM/AG总量不变。
+
+
+### 38.8.4 AG05创建/编辑原子保存合同（2026-12-06）
+
+本节继续§38.7第12/14项，不改变原14操作及父任务总数。POST /api/v1/user/create、/update需要profiles:write和Idempotency-Key；update还需当前If-Match（从原生GET /v1/profiles/{id}取得，create响应附加etag）。更新只修改明确给出的字段：省略保留，空字符串明确清除对应登录字段，null、未知字段、同义别名同时出现及无变更输入拒绝；不默许任意IPC/核心/启动参数。create空名称使用生成ID，采用原测量画像/新随机种子，原原子写入/约束/版本和操作锁；默认无代理也不静默允许直连。无本机目录时按普通桌面新建页回落到桌面画像而非意外Android，原跨系统警告保留；手动手机画像不改。
+
+支持name、domain_name、username/password、email/email_password（emailPassword别名）、fakey（twofa别名）、user_proxy_config；create另支持group_id、project_id、fingerprint_config.screen_resolution及engine。engine只取chromium/firefox，Firefox使用已批准Camoufox pin，不下载/切换既有环境内核；不接入cloakbrowser/aliasmode二进制，不接受虚假runtime替换。screen需合法WIDTH_HEIGHT并走既有画像约束。user_proxy_config仅接受既有http/https/socks5字段与端口整数/字符串；明确no_proxy解除代理及池绑定，省略不改。显式更换代理要proxies:write，仍阻止改运行环境的代理、不改别的环境共享的代理记录、不主动联网检测/提取供应商。新代理以普通保存记录存在；原有代理保留在库中供其它绑定/手工管理，不自动清除用户资源。
+
+登录字段需要新增显式credentials:write；旧通配Token不扩权，该权限只写不读取。账户与邮箱分别保存为原credentials中的普通登录记录（api-account-{profile_id}、api-email-{profile_id}），在既有登录信息界面可见/可编辑，不塞明文备注、不建第二份凭据库存；同名ID归属冲突拒绝，未提供字段及额外手工登录记录保留。账户site/username/password/TOTP和邮箱username/password沿同一TOTP归一化/vault写入，已有秘密打不开或vault不可用时整次保存失败，不能空白覆盖。涉及凭据/代理秘密的请求指纹用原vault域分离HMAC保持重启幂等，库中不存原请求、秘密或可离线猜密码的普通请求散列；响应/回执不含账号值或代理秘密。
+
+一个BEGIN IMMEDIATE事务发布profile、内联新代理、两类登录和新环境归组；使用原upsert_profile_in/upsert_proxy_in/credential及组编辑规则，普通原生保存继续同一验证入口，不添加兼容层直写SQL或补偿删除。真实FK/触发器、非法TOTP、错误/失效组、错误密钥、过期版本、撤权、运行保护及持久回执失败均需明确失败/未知结果而非半成功。归组需profile-groups:write，group_id使用已返回ID，0/空为未分组，不以名称猜组；仅新建环境归组，更新不偷偷改组/项目/指纹。
+
+完整子任务验收：先红后绿严格输入/新增scope/旧Token/密文和回滚；新建与局部更新/省略保留/显式清除/原指纹不变/额外登录不变；同key并发与重启重放/恢复后不重写；真实Windows/Linux Agent与两核启动/运行期改代理拒绝；最终原生UI显式授权、普通环境和登录信息读回/编辑重开、明暗/键盘、秘密不入回执和私有根回收。原生CRUD/备份/团队/分组回归保留。通过后仅就绪11/14，Cookie、精准缓存、身份重建三项仍沿原领域依赖开放，未支持提示不关单。
+
+
+该创建/编辑完整子任务已按本合同实现。普通profiles.upsert与兼容创建/编辑共用原位迁出的save_local_profile校验/当前版本/操作锁，普通proxies.upsert与内联代理共用validate_local_proxy；原ipc.rs对应两段校验删除，不保留旧实现。Store原upsert_profile继续唯一事务，抽取原credential/group SQL为可传同事务连接的helper，普通入口与原生分组亦改同一helper。关联保存通过既有vault/TOTP规则与原分组CAS一起提交，无HTTP适配器SQL、额外凭据表或迁移。严格类型/省略保留/空串清除、别名冲突、旧通配无credentials:write、未知内核不静默替代均回归。
+
+关键实证先红后绿：原缺路由红测，真实代理/环境/邮箱三阶段SQLite触发器注入与非法TOTP/不存在组均整批回滚；更新时邮箱失败也回滚名称/新代理/账户密码。真实并发同key只创建一组记录、旧create不复活删除环境、旧update不覆盖后来原生编辑，实际SQLite密文字段/秘密零回执/私有HMAC与非普通散列检查通过。另以无密钥及错误密钥Store验证旧密文和原环境名称不变，空白清除不制造占位账号。测试生产者catch_unwind后先关闭实际Store/SQLite再传播失败；首失败与所有后续运行均无本轮根残留。
+
+Windows与Linux实际Chromium158/Camoufox159均完成HTTP create→分组/账户/邮箱/内联认证代理→原前置链启动→运行rename/login局部更新→运行proxy拒绝零孤儿→正常停止→代理替换→经新代理再次启动→正常停机→明确no_proxy解除；原seed/persona/overrides/进程run、未填邮箱用户名及旧保存代理保留。真实Agent重启后私有create回执读回，Host/Origin/原路由/撤销/双核协议/删除恢复回归亦通过。证据沿`dist-win/compatibility-write-{windows-qualified-runtime.log,linux-qualified-runtime-native.log}`，最终产物/源码摘要绑定`compatibility-write-artifacts.json`。
+
+实际Win WebView/GTK设置页新增登录写入权限默认关闭，用普通键盘勾选/创建令牌后HTTP真实创建，在原账号页读取/编辑用户名/site/label，然后HTTP仅换密码，重新打开原表单读取同一密文对应值；未填项/额外登录保留、列表默认遮罩、回执无值。验收最初发现保存卸载表单后焦点退到body，Escape失效；原Logins组件保存/取消返回原编辑/添加按钮，红测复现后最终两平台不搬焦点直接Escape关弹窗通过。两主题/900×560与1280×800、键盘/无页面错误和原回收站恢复异常重试回归通过。
+
+视觉核验进一步发现Linux自动默认值会抽到Android，而普通桌面新建页已排除手机。按同一桌面默认语义原位修正catalogue::pick_weighted_on缺本机目录的回落池，自动兼容/批量新建只取桌面画像；显式手机选择与pick_weighted全目录仍保留，跨系统警告仍显示，不伪造Linux原生画像。先红测试证明原错误，最终跨未知/Windows/macOS500采样边界与现有权重/稳定性测试通过；原Linux欠缺本机测量目录不因此算完成。
+
+最终全workspace865通过/2既有忽略（Agent548、Desktop62、Detect14、Platform18、Server69、Shared154）；原五包851，Detect14为原有包，不是新增测试。TypeScript/Vite、Ruff F/E9、Python/Node语法、原sidecar入口、rustfmt、diff与帮助链接检查通过，原bundle体积警告保留。最终两个平台Agent/侧车SHA完全一致，桌面用custom-protocol内嵌当前BE8NJzEP/CI6oyveR，不借开发URL或mock证明用户流程。
+
+本轮共享缓存、真实环境/代理数据、已装程序及回滚不改；私有Agent/浏览器/WebView/GTK/X11/DBus和可写根按finally清理。此次过时自有`desktop/dist/assets/index-CMNzkKsv.js`2966444B原生删除遭宿主blocked by policy，保留原位、不换工具或移动重试；由宿主/操作者释放原删除请求，旧拒删对象继续保留。本节完成使AG05就绪11/14，Cookie/精准缓存/身份重建三接口与原领域验收仍开放，AG05整体仍部分；原PM14、EW26、AG17总量及完成数保持。只提交同步用户Fork，不安装/改真实库/系统代理/外部服务/PR/发行。

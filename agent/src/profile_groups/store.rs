@@ -19,7 +19,7 @@ fn db_error(error: sqlx::Error) -> anyhow::Error {
     }
 }
 
-async fn snapshot(conn: &mut SqliteConnection, scope: &str) -> anyhow::Result<Snapshot> {
+pub(super) async fn snapshot(conn: &mut SqliteConnection, scope: &str) -> anyhow::Result<Snapshot> {
     let revision: Option<i64> =
         sqlx::query_scalar("SELECT revision FROM profile_group_scopes WHERE scope_key=?")
             .bind(scope)
@@ -55,9 +55,20 @@ impl Store {
         project: Option<&str>,
         edit: &Edit,
     ) -> anyhow::Result<Snapshot> {
+        let mut tx = self.pool.begin().await?;
+        let result = self.edit_profile_groups_in(project, edit, &mut tx).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub(super) async fn edit_profile_groups_in(
+        &self,
+        project: Option<&str>,
+        edit: &Edit,
+        connection: &mut SqliteConnection,
+    ) -> anyhow::Result<Snapshot> {
         edit.validate().map_err(anyhow::Error::msg)?;
         let scope = scope(project);
-        let mut tx = self.pool.begin().await?;
         // Take SQLite's write reservation before observing any group/member.
         // A second client compares against the committed revision, not a stale
         // read transaction which fails later with SQLITE_BUSY_SNAPSHOT.
@@ -66,7 +77,7 @@ impl Store {
         )
         .bind(&scope)
         .bind(edit.expected_revision)
-        .execute(&mut *tx)
+        .execute(&mut *connection)
         .await?
         .rows_affected();
         anyhow::ensure!(matched == 1, "groups.changed");
@@ -77,25 +88,25 @@ impl Store {
                     "SELECT count(*),COALESCE(max(rank),0) FROM profile_groups WHERE scope_key=?",
                 )
                 .bind(&scope)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut *connection)
                 .await?;
                 anyhow::ensure!(count < groups::MAX_GROUPS, "groups.limit");
                 let rank = groups::next_rank(max).map_err(anyhow::Error::msg)?;
                 sqlx::query("INSERT INTO profile_groups(id,scope_key,name,name_key,rank,created_at) VALUES (?,?,?,?,?,?)")
                     .bind(uuid::Uuid::now_v7().to_string()).bind(&scope).bind(name).bind(key).bind(rank)
-                    .bind(super::now()).execute(&mut *tx).await.map_err(db_error)?;
+                    .bind(super::now()).execute(&mut *connection).await.map_err(db_error)?;
             }
             Change::Rename { id, name } => {
                 let (name, key) = groups::name(name).map_err(anyhow::Error::msg)?;
                 let changed = sqlx::query("UPDATE profile_groups SET name=?,name_key=?,revision=revision+1 WHERE id=? AND scope_key=?")
-                    .bind(name).bind(key).bind(id).bind(&scope).execute(&mut *tx).await.map_err(db_error)?.rows_affected();
+                    .bind(name).bind(key).bind(id).bind(&scope).execute(&mut *connection).await.map_err(db_error)?.rows_affected();
                 anyhow::ensure!(changed == 1, "groups.missing");
             }
             Change::Delete { id } => {
                 let changed = sqlx::query("DELETE FROM profile_groups WHERE id=? AND scope_key=?")
                     .bind(id)
                     .bind(&scope)
-                    .execute(&mut *tx)
+                    .execute(&mut *connection)
                     .await?
                     .rows_affected();
                 anyhow::ensure!(changed == 1, "groups.missing");
@@ -110,14 +121,14 @@ impl Store {
                     )
                     .bind(id)
                     .bind(&scope)
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut *connection)
                     .await?;
                     anyhow::ensure!(exists, "groups.scopeMismatch");
                 }
                 let mut current = Vec::with_capacity(profile_ids.len());
                 for id in profile_ids {
                     let row: Option<(Option<String>,)> = sqlx::query_as("SELECT m.group_id FROM profile_group_members m JOIN profiles p ON p.id=m.profile_id WHERE m.profile_id=? AND m.scope_key=? AND p.deleted_at IS NULL")
-                        .bind(id).bind(&scope).fetch_optional(&mut *tx).await?;
+                        .bind(id).bind(&scope).fetch_optional(&mut *connection).await?;
                     current.push((
                         id,
                         row.ok_or_else(|| anyhow::anyhow!("groups.scopeMismatch"))?
@@ -125,14 +136,14 @@ impl Store {
                     ));
                 }
                 let mut rank: i64 = sqlx::query_scalar("SELECT COALESCE(max(rank),0) FROM profile_group_members WHERE scope_key=? AND group_id IS ?")
-                    .bind(&scope).bind(group_id).fetch_one(&mut *tx).await?;
+                    .bind(&scope).bind(group_id).fetch_one(&mut *connection).await?;
                 for (id, old) in current {
                     if old == *group_id {
                         continue;
                     }
                     rank = groups::next_rank(rank).map_err(anyhow::Error::msg)?;
                     sqlx::query("UPDATE profile_group_members SET group_id=?,rank=? WHERE profile_id=? AND scope_key=?")
-                        .bind(group_id).bind(rank).bind(id).bind(&scope).execute(&mut *tx).await?;
+                        .bind(group_id).bind(rank).bind(id).bind(&scope).execute(&mut *connection).await?;
                 }
             }
             Change::ReorderGroup {
@@ -140,7 +151,7 @@ impl Store {
                 previous_id,
                 next_id,
             } => {
-                let current = snapshot(&mut tx, &scope).await?;
+                let current = snapshot(connection, &scope).await?;
                 let items = current
                     .groups
                     .into_iter()
@@ -158,7 +169,7 @@ impl Store {
                 .map_err(anyhow::Error::msg)?;
                 for row in plan {
                     anyhow::ensure!(sqlx::query("UPDATE profile_groups SET rank=?,revision=revision+1 WHERE id=? AND scope_key=?")
-                        .bind(row.rank).bind(row.id).bind(&scope).execute(&mut *tx).await?.rows_affected()==1,"groups.changed");
+                        .bind(row.rank).bind(row.id).bind(&scope).execute(&mut *connection).await?.rows_affected()==1,"groups.changed");
                 }
             }
             Change::ReorderProfiles {
@@ -167,7 +178,7 @@ impl Store {
                 previous_id,
                 next_id,
             } => {
-                let current = snapshot(&mut tx, &scope).await?;
+                let current = snapshot(connection, &scope).await?;
                 let items = current
                     .members
                     .into_iter()
@@ -186,12 +197,11 @@ impl Store {
                 .map_err(anyhow::Error::msg)?;
                 for row in plan {
                     anyhow::ensure!(sqlx::query("UPDATE profile_group_members SET rank=? WHERE profile_id=? AND scope_key=? AND group_id IS ?")
-                        .bind(row.rank).bind(row.id).bind(&scope).bind(group_id).execute(&mut *tx).await?.rows_affected()==1,"groups.changed");
+                        .bind(row.rank).bind(row.id).bind(&scope).bind(group_id).execute(&mut *connection).await?.rows_affected()==1,"groups.changed");
                 }
             }
         }
-        let result = snapshot(&mut tx, &scope).await?;
-        tx.commit().await?;
+        let result = snapshot(connection, &scope).await?;
         Ok(result)
     }
 

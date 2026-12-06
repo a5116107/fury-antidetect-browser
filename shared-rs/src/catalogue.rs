@@ -495,9 +495,10 @@ pub fn host_os() -> Option<&'static str> {
 /// The catalogue is 20 Windows machines to 8 Macs, so drawing from all of it
 /// gave a profile made on a Mac a Windows machine about 85% of the time.
 ///
-/// With no OS, or none of its machines in the catalogue, the whole catalogue.
+/// With no measured host OS (currently Linux), choose from desktop machines.
+/// Handsets remain explicit selections, never an accidental desktop fallback.
 pub fn pick_weighted_on(roll: u64, os: Option<&str>) -> Persona {
-    let all = all();
+    let all: Vec<Persona> = all().into_iter().filter(|p| !p.is_android()).collect();
     let Some(os) = os else {
         return pick_weighted_from(all, roll);
     };
@@ -808,6 +809,16 @@ mod tests {
     }
 
     #[test]
+    fn automatic_desktop_defaults_never_choose_a_handset_without_host_catalogue() {
+        for os in [None, Some("Linux"), Some("Windows"), Some("macOS")] {
+            for i in 0..500u64 {
+                let persona=pick_weighted_on(i.wrapping_mul(0x9e37_79b9_7f4a_7c15),os);
+                assert!(!persona.is_android(), "A desktop default is not an implicit mobile profile");
+            }
+        }
+    }
+
+    #[test]
     fn a_profile_made_here_gets_a_machine_of_this_os() {
         for os in ["macOS", "Windows"] {
             let mut seen = std::collections::HashSet::new();
@@ -821,9 +832,8 @@ mod tests {
             let of_os = all().iter().filter(|p| p.os.name == os).count();
             assert_eq!(seen.len(), of_os, "{os}: {seen:?}");
         }
-        // No OS to match, or one with no machines: the whole catalogue.
-        assert_eq!(pick_weighted_on(42, None).id, pick_weighted(42).id);
-        assert_eq!(pick_weighted_on(42, Some("Linux")).id, pick_weighted(42).id);
+        // Unknown host OS keeps the same deterministic desktop fallback.
+        assert_eq!(pick_weighted_on(42, None).id, pick_weighted_on(42, Some("Linux")).id);
     }
 
     #[test]
