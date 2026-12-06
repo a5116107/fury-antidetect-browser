@@ -2528,3 +2528,21 @@ Windows Agent／侧车8bfd87de5452b6dc、Desktop a44e6b794a16edd7；Linux Agent�
 本任务实际测试残留定位到5处固定PID目录、未等待SQLx关闭、忽略remove_dir_all错误的旧夹具。现复用既有TempDir、先关闭池、恢复FURY_HOME、异步清理且断言消失；IPC11项连续两次通过、最终Agent528通过／2项既有忽略，未变的另四包复用原完整回归，共830通过。核对退出PID118884／261892／85404后，15个仅含测试SQLite的旧根及无引用旧JS DjaofxbA已原生实际删除8530071字节；新5类根无残余。历史宿主拒删根、未知资源、复用缓存、当前产物和必要回滚保留，没有替代工具重试拒删对象。
 
 EW13从待办转为部分，EW原26为12已验／9部分／5待办；PM原14为11已验／3部分，AG原17仍17待办。关掉的是本地第一方存储闭环、此次退出落盘缺陷及5处测试残留，不是所有Firefox／全局任务。当前安装、真实用户数据、系统代理和外部服务未改；按原授权提交并同步a5116107的custom/main，不创建PR或发行。
+
+## 2026-12-06 — EW22 local workspace API with explicit Token ownership
+
+复用原HTTP监听／Host与Origin防护／幂等／原生领域服务，接入分组、已运行focus、Cookie、活动与精确清理6类资源的9个method／path。Cookie／活动核心读取各仍1份，适配模块无SQL写入或独立浏览器执行器。原Tauri／IPC权限与团队租约不变；HTTP只作用于可核对的本地环境，不接收server参数或任意方法。8项显式scope不并入旧通配集合，默认3项只读不变；成员移动额外profiles:write，显式临时启动额外profiles:start。GET从不启动关闭环境，POST默认也不启动，临时操作只正常关闭自己创建的浏览器。
+
+内部ApiAccess以Token摘要作为不同于桌面／团队的actor，不从JSON反序列化；原签名导入／导出／清理、活动快照与取消归属沿同一执行器绑定该actor。前置、写入边界、分步、读取返回重验Token到期／撤销／scope。正文与元数据分权，写操作不回正文；分组写入只返回请求影响的组／成员，不以仅写权泄漏其他组。实际忙读中撤销返回401，其他Token与桌面取消同UUID均无效；Token所有者取消成功，原数据库句柄可释放。
+
+最终复核证实原Cookie列表游标没有actor绑定：相同环境不同context的聚焦测试失败，Linux HTTP复现跨Token200。原位将tags.context加入既有filter摘要后相同测试及Windows／Linux双核HTTP拒绝跨Token、原Token正常连续翻页通过。没有改Cookie身份键或复制读取路径。首次跨Token导出测试实际正确拒绝ce.changed，但HTTP仍映为422，已补409冲突映射；Firefox本Token完整导出原ce.lossy限制保持，测试按原来源合同证明拒绝，不删防护或冒称完整默认分区导出。
+
+只读导出／活动／预览即使带Idempotency-Key也不写持久回执；不可逆命令／分组／focus沿既有Token＋key＋payload散列／进行中／冲突／回读。退出后直接检查真实api_idempotency表，Cookie值、导入源、完整URL及只读请求键均未落入响应存储；原加密写回执保留。真实API同源与不同站点存储／Cookie、精确读回、其他分区保留和普通关闭重开不因适配退化。
+
+设置页原位按环境、网站／登录数据、代理、设备／任务分组，已选数量、各项默认关闭、正文／破坏写权明确。旧“完全权限”文案在中英文改为原API权限；Linux原生Token名称输入未被按名称找到，补显式无障碍名称后GTK真实输入／创建／独立SQLite和vault读回通过，未加测试专用输入。Windows1280／900双主题、Space键、创建／复制／隐藏／撤销、实际Token调用分组创建／重放／冲突／删除均通过，最终验证器核对已加载fVGvnX04而非只读源码。
+
+Windows／Linux双核实际HTTP矩阵、两平台双核OS前台归属及最小化／重复切换、真实PG／当前租约／撤权／Tauri／加密交接回归通过。原Firefox团队启动仍提前core.teamUnsupported，未变成新API的后门能力。完整五包834通过／2既有忽略（Agent532／Desktop62／Platform18／Server69／Shared153），最终cursor修正后Agent532再通过；Ruff F、语法、Rustfmt、OpenAPI28path／204本地ref／10正反请求契约、文档链接／状态预算通过。
+
+Windows Agent／侧车9d8d2e24081aabe4、Desktop d0f72eee84127794，Linux Agent／侧车a0d14c6f0388b3c6、Desktop feaa4347f35188dc；前端fVGvnX04／RE1YEHZr。dist-win/workspace-api-artifacts.json保存完整源／产物SHA、实际加载／用户流与必要失败证据。已确认当前无引用、归属本轮或上一交付片的4个JS／CSS实际原生删除8973963字节；新临时根／进程0。兼容缓存、必要回滚、当前产物及历史宿主拒删对象不动，没有通过另一工具重试拒删。
+
+EW22的已支持领域API产品子任务完成，EW22整体保留部分：完整Firefox Cookie、精准网络缓存等原依赖仍开放；EW原26现12已验／10部分／4待办，PM原14仍11已验／3部分，AG原17仍17待办。原生9路由不冒称AdsPower14兼容入口，AG05的就绪基础适配与未满足领域依赖继续按原定义推进。没有更新实际用户安装、迁移真实数据库、改变系统代理、关闭用户浏览器或外部部署；源码依既有授权提交同步用户Fork，不创建PR或发行。

@@ -944,3 +944,37 @@ Linux重开测试最初确实失败：当场读回为零，正常停止／重启
 明确保留的缺口：Firefox的CacheStorage缺少已验证、不会在竞态中创建缺失缓存的读取接口；自增IndexedDB对象仓库缺少完整key-generator状态；遇到这些情况不派发删除，分别显示受限／待核对。Firefox Cookie完整分区来源、HTTP网络缓存和团队安全能力仍未放开。EW13由待办转为部分完成；EW原26项为12已验／9部分／5待办，EW11／EW14的整体两核验收不冲销；PM原14仍11已验／3部分，AG原17仍17待办。
 
 5处旧IPC测试的临时数据库生命周期同时原位修复：改用既有TempDir、等待SQLx关闭、恢复原FURY_HOME、异步回收后断言目录不存在，不再用PID固定目录和忽略删除错误。IPC聚焦11项连续两次通过，最终Agent528通过／2项既有忽略；未变的Desktop62／Platform18／Server69／Shared153复用原完整回归证据，合计830通过。5类新目录均无残留；确认退出且仅含测试SQLite的15个旧根及无引用旧入口DjaofxbA原生实际删除8530071字节。测试专用收尾不改变上述生产构建；前端当前入口为DbNb6g9W／OfN13rql，原失败证据、兼容缓存和必要回滚保留。没有更新已安装Fury、关闭真实用户环境、迁移真实库或修改系统代理。后续仍沿EW12／EW13的精确缓存资格、EW05–08的完整Firefox分区、EW21确定性恢复与EW22同领域HTTP适配推进，不以本子任务通过关闭整体。
+
+## 39. EW22 同领域本地 HTTP 适配实施合同
+
+复用现有loopback监听、Host／Origin、Token、限流、持久化幂等、错误封装及桌面领域服务，不新增执行器或远程身份入口。HTTP仅本地环境；团队仍走带当前Server权限／运行租约的既有Tauri／IPC边界。现有GET／POST／PATCH路由和旧Token权限不变。
+
+接入`/v1/profile-groups`（GET快照／POST版本化变更）、`/v1/profiles/{id}/focus`（POST，仅切换已运行环境）、`/cookies`（GET脱敏列表／POST现有强类型管理命令）、`/cookies/operation`（GET进度／POST取消）、`/sites`（POST现有快照读取／分页／释放／取消）、`/site-cleanups`（POST现有签名预览／执行）。命令保留领域原action和字段，不接受任意IPC方法、服务器凭据、文件路径、启动参数或网页脚本。未知字段／不匹配动作／查询参数提前拒绝。
+
+新增显式`cookies:read`／`cookies:export`／`cookies:write`、`sites:read`／`sites:clear`、`profile-groups:read`／`profile-groups:write`、`profiles:focus`，均不加入LEGACY_API_SCOPES；默认勾选仍为原只读集合。Cookie元数据、正文／导出、写入分别授权；写入响应不含正文，正文读取单独调用。分组成员变更额外要求`profiles:write`。进度／取消仅可操作同一Token创建的请求，任意Cookie／清理权限均不赋予其他Token的操作控制权。
+
+通过非序列化的内部授权上下文将Token摘要带入原领域：清理计划、Cookie游标／导入导出凭据、活动快照和取消归属绑定此Token，与本地桌面操作者和团队会话分离；读取结束、实际写入前及分步操作重新核验当前Token有效期／撤销／scope。默认不启动关闭环境，GET始终不启动；仅显式POST的`start_if_closed:true`可沿原正常启动／代理／租约／正常关闭链路临时读写，不停止预先运行的环境。HTTP不借此开放Firefox未验证Cookie分区／CacheStorage／HTTP缓存能力。
+
+不可逆命令、分组变更和focus要求Idempotency-Key；同键异负载冲突、处理中不重派、已完成回读原回执。只读预览／正文／活动读取不进入持久幂等响应表，避免把Cookie值、导入原文和完整访问URL写成明文回执。Cookie、清理沿原request_id／加密结果栅栏，结果不明不盲目重复。分组原expected_revision、Cookie原revision及清理原签名令牌仍作为写入前置条件，不用HTTP层直接改库。
+
+验收：先失败测试固定新路由／scope及旧通配Token拒绝，继而真实loopback＋Windows／Linux原生Agent＋双核本地站点验证Cookie读取／修改／导入导出、站点活动、精确清理、分组全动作和已运行focus；核对独立浏览器／SQLite读回、跨Token和原桌面凭据拒绝、撤销／过期／并发／重放／取消、进度与临时启动归属、无秘密回执／错误／日志。设置中可正常创建对应最小权限Token，原生双主题／窄窗口／键盘回归；API文档与实际路由／错误／限制一致。尚未支持的内核能力与原全局任务数保持，不用适配完成冲销其依赖缺口。
+
+### 39.1 本地管理 API 已实现分支及修正
+
+六个资源族的9个method／path已接到同一领域，旧IPC／Tauri调用继续使用原服务，不把HTTP请求转为任意dispatch。Cookie与活动读取分别仍只有一个`exchange_cookies`和`Snapshot::read`实现，HTTP适配内没有SQL／浏览器脚本执行器；操作者上下文为内部Rust类型，不从请求JSON、服务器参数或Token摘要字段反序列化。
+
+8项新权限默认关闭，旧通配Token全部拒绝新入口；成员移动还需profiles:write，临时启动还需profiles:start。原生设置将权限按“环境与分组／网站与登录数据／代理资源／设备与任务”组织，显示已选数量，把Cookie元数据、正文与破坏性写入分开；旧版令牌原“完全权限”文案改为如实说明只保留原API权限。Windows真实普通控件完成选权／创建／复制／隐藏／撤销、实际Token调用分组创建／重放／版本冲突／删除、拒绝无额外环境权的移组，1280／900双主题、Space键操作与无横向溢出通过。Linux令牌名称输入的无障碍识别缺口由原输入补明确名称解决，不增加第二个输入或隐藏测试入口。
+
+最终复核发现原Cookie列表的游标只绑定环境／筛选／内容，尚未绑定操作者。新增同环境不同actor测试先失败，实际Linux HTTP跨Token翻页也复现旧200；现原位将既有filter摘要加入tags.context，保留Cookie身份／revision兼容和独立读写Token的权限模型，只拒绝跨操作者游标。原失败`workspace-api-cursor-before.log`、修复后同测试及双核实际HTTP复验分别保留。导出／导入／清理凭据与访问快照也有跨Token拒绝实测，桌面生成清理计划不被HTTP借用。
+
+实证沿同一`verify-site-data.py --workspace-api`及已有`verify-focus.py`私有X11／DBus／keyring入口，不创建额外工作区或依赖环境：
+- Windows／Linux真实158完成HTTP Cookie脱敏读取／单独正文、CRUD、原格式导入／范围导出、签名站点清理、访问快照／完整URL显式读取、分组CRUD／移组／稳定邻居排序／同键回执、关闭环境GET零启动／显式临时读取只关闭自有浏览器。独立浏览器／SQLite／IPC读回核对真实内容，不用健康响应替代。
+- 本地159沿同一HTTP合同验证已支持元数据／单独值读取和LocalStorage／IndexedDB清理；完整导出／导入因分区来源不完整而如实拒绝，未改成默认分区“完整成功”。其他站点／端口／容器／第三方分区与原页保留。CacheStorage／HTTP缓存及团队能力不因适配而开放。
+- 实际升级阻塞中的清理预览经HTTP报告进度，其他Token及桌面取消同request_id均无效，原Token取消后无计划返回；读取进行中撤销、过期Token、scope不足均拒绝，预览数据库连接可正常释放。每次正常退出后检查真实api_idempotency表，不含Cookie值／导入原文／完整访问URL，也没有只读导出／活动请求键；没有把秘密转移到明文HTTP回执。
+- `verify-focus.py --workspace-api`在Windows及Linux两核验证HTTP激活后的实际OS前台归属、独立环境保留、最小化恢复、run冲突、重复切换不改seed／Cookie、headless与正常重开；不是仅断言activated字符串。原团队PG／RLS／当前租约／撤权／Tauri／加密交接也沿原矩阵回归。
+
+OpenAPI现为28个path，新增8个显式scope；全部本地ref、operationId、正反请求样例与实际字段限制核对。用户帮助已替换原“HTTP活动未实现”说明，列出端点／授权／确认／临时启动／取消与不明结果核对方式。没有实现或宣称AdsPower兼容14入口，也没有借此关闭Firefox完整领域、精准HTTP缓存及EW21确定性恢复。
+
+本节关闭已支持领域的本地API管理产品子任务；EW22整体仍部分，因原完整两核Cookie／缓存依赖未满足。EW原26项为12已验／10部分／4待办；PM原14为11已验／3部分，AG原17仍17待办。所有构建／验证保留源、产物、加载及真实用户流的证据层级，不更新真实用户安装、数据、系统代理或外部服务。
+
+最终证据与资源收尾：五包完整回归532／62／18／69／153通过，共834，2项既有忽略；cursor修正后Agent532再通过，未改的其他Rust包复用相同源码回归。Windows最终Agent／侧车9d8d2e24081aabe4、Desktop d0f72eee84127794；Linux Agent／侧车a0d14c6f0388b3c6、Desktop feaa4347f35188dc；前端fVGvnX04／RE1YEHZr。`workspace-api-artifacts.json`绑定完整SHA、原失败、最终四个HTTP矩阵／原生Token／团队／实际OS focus证据。Linux最终GTK通过正常字段输入、8项默认未选与可选择、原生创建令牌、独立SQLx／vault权限读回；Windows验证器新增实际加载入口核对，保证不是旧打包页面。已确认归属且无当前引用的DbNb6g9W／Dr_iaqJg／I54cWKlm与旧OfN13rql四资源实际原生删除8973963字节；全部新根／进程退出回收，历史拒删对象、未知资源、兼容缓存、必要回滚和最小证据保留。

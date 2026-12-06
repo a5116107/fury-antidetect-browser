@@ -1385,6 +1385,11 @@ input::placeholder {
 .localApiName, .localApiExpiry { display: grid; gap: var(--s-1); color: var(--text-dim); font-size: 12px; }
 .localApiName input, .localApiExpiry select { width: 100%; }
 .localApiScopes { border: 0; margin: 0 0 var(--s-3); padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-4); }
+.localApiPermissionGroups { border: 0; margin: 0 0 var(--s-3); padding: 0; min-width: 0; }
+.localApiPermissionGroups > legend { color: var(--text); font-weight: 600; }
+.localApiPermissionGroups > .hint { margin: var(--s-2) 0 var(--s-3); }
+.localApiPermissionGroups .localApiScopes { border-top: 1px solid var(--line); padding-top: var(--s-2); margin-top: var(--s-3); }
+.localApiPermissionGroups .localApiScopes legend { color: var(--text); padding-right: var(--s-2); }
 .localApiScopes legend { margin-bottom: var(--s-2); color: var(--text-dim); font-size: 12px; }
 .localApiScopes .row { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .localApiEmpty { margin-top: var(--s-4) !important; }

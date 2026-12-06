@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Fury local automation API
-  version: 1.0.0
+  version: 1.1.0
   description: >-
     Opt-in loopback API for scripts. The listener binds only to 127.0.0.1,
     rejects requests carrying Origin, and requires a scoped Bearer token.
@@ -250,6 +250,142 @@ paths:
       x-required-scope: proxies:rotate
       parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       responses: {"200": {$ref: '#/components/responses/Success'}, "502": {$ref: '#/components/responses/Problem'}}
+  /profile-groups:
+    get:
+      operationId: getEnvironmentGroupSnapshot
+      x-required-scope: profile-groups:read
+      description: Local business-group snapshot, stable ranks and membership. Not a project permission boundary. Old wildcard tokens gain no access.
+      parameters: [{name: project_id, in: query, schema: {type: string, minLength: 1, maxLength: 128}}]
+      responses: {"200": {$ref: '#/components/responses/Success'}, "403": {$ref: '#/components/responses/Problem'}, "404": {$ref: '#/components/responses/Problem'}}
+    post:
+      operationId: editEnvironmentGroups
+      x-required-scope: profile-groups:write
+      description: >-
+        Native create, rename, delete, assign and neighbor-based reorder.
+        expected_revision comes from the selected project's snapshot, not an
+        arbitrary rank. Assign and reorder_profiles additionally require
+        profiles:write. Returns the new revision and only the requested
+        groups/members, never unrelated membership for a write-only token.
+        Deleting a group keeps its environments and browser data.
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/GroupEdit'}}}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "400": {$ref: '#/components/responses/Problem'}, "403": {$ref: '#/components/responses/Problem'}, "409": {$ref: '#/components/responses/Problem'}}
+  /profiles/{id}/focus:
+    post:
+      operationId: focusRunningEnvironment
+      x-required-scope: profiles:focus
+      description: >-
+        Activates only an already running local environment. Never starts or
+        stops another browser. expected_run_id fences restarts. Results name
+        the actual OS verdict: activated, awaiting_activation, no_window,
+        headless or unsupported. No native window handles or debug endpoints.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, properties: {expected_run_id: {type: [string, 'null']}}}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "403": {$ref: '#/components/responses/Problem'}, "404": {$ref: '#/components/responses/Problem'}, "409": {$ref: '#/components/responses/Problem'}}
+  /profiles/{id}/cookies:
+    get:
+      operationId: listEnvironmentCookies
+      x-required-scope: cookies:read
+      description: >-
+        Metadata only by default. reveal=true instead requires cookies:export.
+        The environment must already be running with its existing managed
+        connection: GET never starts it. Native limit/cursor/query rules and
+        actual browser partition capabilities apply. No permanent cookie copy.
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: query, in: query, schema: {type: string, maxLength: 200}}
+        - {name: domain, in: query, schema: {type: string}}
+        - {name: session, in: query, schema: {type: boolean}}
+        - {name: reveal, in: query, schema: {type: boolean, default: false}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
+        - {name: cursor, in: query, schema: {type: string}, description: Opaque native cursor; bound to the Token and current browser data.}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "400": {$ref: '#/components/responses/Problem'}, "403": {$ref: '#/components/responses/Problem'}, "404": {$ref: '#/components/responses/Problem'}, "409": {$ref: '#/components/responses/Problem'}}
+    post:
+      operationId: manageEnvironmentCookies
+      x-required-scopes-by-action:
+        list: cookies:read (cookies:export when reveal=true)
+        get: cookies:read (cookies:export when reveal=true)
+        create: cookies:write
+        update: cookies:write
+        delete: cookies:write
+        import_preview: cookies:write
+        import_apply: cookies:write
+        export_preview: cookies:export
+        export_read: cookies:export
+      description: >-
+        Uses the exact same typed commands as the desktop. create/update/delete
+        and import_apply require Idempotency-Key. Read-only commands do not
+        store replay responses, even if that header is supplied: cookie values
+        and pasted source must not become plaintext receipts. Mutation responses
+        never reveal values; use a separate authorized get or export_read.
+        request_id is an optional client-generated UUID for progress/cancel.
+        Default start_if_closed=false; explicit true additionally requires
+        profiles:start, uses the normal proxy/launch path and closes only its
+        own temporary browser normally. It never closes a pre-existing run.
+        All request bodies retain the existing HTTP 1 MiB limit.
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: Idempotency-Key, in: header, schema: {type: string, minLength: 1, maxLength: 128}, description: Required only for irreversible commands; same key with changed payload conflicts.}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/CookieCommand'}}}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "400": {$ref: '#/components/responses/Problem'}, "401": {$ref: '#/components/responses/Problem'}, "403": {$ref: '#/components/responses/Problem'}, "404": {$ref: '#/components/responses/Problem'}, "409": {$ref: '#/components/responses/Problem'}, "422": {$ref: '#/components/responses/Problem'}}
+  /profiles/{id}/cookies/operation:
+    get:
+      operationId: readCookieOperationProgress
+      x-required-one-of-scopes: [cookies:read, cookies:export, cookies:write, sites:clear]
+      description: Only this Token's exact request_id; another Token or a desktop request returns active=false. Does not launch or reveal cookie contents.
+      parameters: [{$ref: '#/components/parameters/Id'}, {name: request_id, in: query, required: true, schema: {type: string, format: uuid}}]
+      responses: {"200": {$ref: '#/components/responses/Success'}, "403": {$ref: '#/components/responses/Problem'}}
+    post:
+      operationId: cancelCookieOperation
+      x-required-one-of-scopes: [cookies:read, cookies:export, cookies:write, sites:clear]
+      description: Owner-only cooperative cancellation. Acknowledgement cancels only work not dispatched yet. No blind rollback or automatic retry; inspect actual results.
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [request_id], additionalProperties: false, properties: {request_id: {type: string, format: uuid}}}}}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "403": {$ref: '#/components/responses/Problem'}}
+  /profiles/{id}/sites:
+    post:
+      operationId: readEnvironmentSiteActivity
+      x-required-scope: sites:read
+      description: >-
+        Native retained-history/current-tab snapshots, pages, cancellation and
+        release. Does not start an environment. URLs omit queries/fragments
+        unless full_url=true is explicitly requested. Snapshots expire after
+        two minutes and belong to this Token and browser run. Results are never
+        persisted in HTTP idempotency storage. Team environments are excluded.
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/SiteActivityCommand'}}}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "400": {$ref: '#/components/responses/Problem'}, "401": {$ref: '#/components/responses/Problem'}, "403": {$ref: '#/components/responses/Problem'}, "404": {$ref: '#/components/responses/Problem'}, "409": {$ref: '#/components/responses/Problem'}}
+  /profiles/{id}/site-cleanups:
+    post:
+      operationId: clearConfirmedSiteData
+      x-required-scope: sites:clear
+      description: >-
+        The same signed site_plan/site_apply and per-type readback as the desktop.
+        A plan is read-only. site_apply requires Idempotency-Key, its unchanged
+        Token-bound input/token and ack=true. Neither another API Token nor a
+        desktop plan can be borrowed. Missing/unsupported data never becomes
+        success, no global fallback. Chromium supports scoped Cookie,
+        LocalStorage, IndexedDB and CacheStorage; local Firefox supports verified
+        LocalStorage/IndexedDB only, with auto-increment stores guarded. HTTP
+        network cache and unverified Firefox cookie/cache partitions stay closed.
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: Idempotency-Key, in: header, schema: {type: string, minLength: 1, maxLength: 128}, description: Required for site_apply, not site_plan.}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/SiteCleanupCommand'}}}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "400": {$ref: '#/components/responses/Problem'}, "401": {$ref: '#/components/responses/Problem'}, "403": {$ref: '#/components/responses/Problem'}, "404": {$ref: '#/components/responses/Problem'}, "409": {$ref: '#/components/responses/Problem'}, "422": {$ref: '#/components/responses/Problem'}}
 components:
   securitySchemes:
     bearerAuth:
@@ -299,6 +435,88 @@ components:
       description: RFC 9457 Problem Details; detail never contains credentials or upstream bodies.
       content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
   schemas:
+    GroupEdit:
+      type: object
+      required: [edit]
+      additionalProperties: false
+      properties:
+        project_id: {type: [string, 'null'], description: Omit for the local unassigned-project scope; never an ACL bypass.}
+        edit:
+          type: object
+          required: [expected_revision, change]
+          additionalProperties: false
+          properties:
+            expected_revision: {type: integer, minimum: 0}
+            change:
+              oneOf:
+                - {type: object, required: [action, name], additionalProperties: false, properties: {action: {const: create}, name: {type: string, maxLength: 80}}}
+                - {type: object, required: [action, id, name], additionalProperties: false, properties: {action: {const: rename}, id: {type: string}, name: {type: string, maxLength: 80}}}
+                - {type: object, required: [action, id], additionalProperties: false, properties: {action: {const: delete}, id: {type: string}}}
+                - {type: object, required: [action, profile_ids, group_id], additionalProperties: false, properties: {action: {const: assign}, profile_ids: {type: array, items: {type: string}}, group_id: {type: [string, 'null']}}}
+                - {type: object, required: [action, id, previous_id, next_id], additionalProperties: false, properties: {action: {const: reorder_group}, id: {type: string}, previous_id: {type: [string, 'null']}, next_id: {type: [string, 'null']}}}
+                - {type: object, required: [action, profile_ids, group_id, previous_id, next_id], additionalProperties: false, properties: {action: {const: reorder_profiles}, profile_ids: {type: array, items: {type: string}}, group_id: {type: [string, 'null']}, previous_id: {type: [string, 'null']}, next_id: {type: [string, 'null']}}}
+    CookieCommand:
+      type: object
+      required: [operation]
+      additionalProperties: false
+      properties:
+        request_id: {type: [string, 'null'], format: uuid}
+        start_if_closed: {type: boolean, default: false, description: POST only; requires explicit profiles:start in addition to the command's own grant.}
+        operation:
+          oneOf:
+            - {type: object, required: [action], additionalProperties: false, properties: {action: {const: list}, query: {type: string, maxLength: 200}, domain: {type: [string, 'null']}, session: {type: [boolean, 'null']}, cursor: {type: [string, 'null']}, limit: {type: integer, minimum: 1, maximum: 200, default: 100}, reveal: {type: boolean, default: false}}}
+            - {type: object, required: [action, id, revision], additionalProperties: false, properties: {action: {const: get}, id: {type: string}, revision: {type: string}, reveal: {type: boolean, default: false}}}
+            - {type: object, required: [action, cookie], additionalProperties: false, properties: {action: {const: create}, cookie: {type: object}, reveal: {const: false}}}
+            - {type: object, required: [action, id, revision, cookie], additionalProperties: false, properties: {action: {const: update}, id: {type: string}, revision: {type: string}, cookie: {type: object}, reveal: {const: false}}}
+            - {type: object, required: [action, targets], additionalProperties: false, properties: {action: {const: delete}, targets: {type: array, items: {$ref: '#/components/schemas/CookieTarget'}}}}
+            - {type: object, required: [action, input], additionalProperties: false, properties: {action: {const: import_preview}, input: {$ref: '#/components/schemas/CookieInput'}, token: {type: [object, 'null']}, offset: {type: integer, minimum: 0, default: 0}, limit: {type: integer, minimum: 1, maximum: 100, default: 100}}}
+            - {type: object, required: [action, input, token, selected], additionalProperties: false, properties: {action: {const: import_apply}, input: {$ref: '#/components/schemas/CookieInput'}, token: {type: object, description: Unchanged opaque import_preview token.}, selected: {type: array, items: {type: integer, minimum: 1}}}}
+            - {type: object, required: [action, scope, format], additionalProperties: false, properties: {action: {const: export_preview}, scope: {$ref: '#/components/schemas/CookieExportScope'}, format: {enum: [json, netscape, header]}}}
+            - {type: object, required: [action, scope, format, token, ack], additionalProperties: false, properties: {action: {const: export_read}, scope: {$ref: '#/components/schemas/CookieExportScope'}, format: {enum: [json, netscape, header]}, token: {type: object, description: Unchanged opaque export_preview token.}, ack: {const: true}}}
+    CookieTarget:
+      type: object
+      required: [id, revision]
+      additionalProperties: false
+      properties: {id: {type: string}, revision: {type: string}}
+    CookieInput:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties: {text: {type: string, description: JSON, Netscape or Cookie header input; complete HTTP body is limited to 1 MiB.}, target: {type: string, default: ''}}
+    CookieExportScope:
+      oneOf:
+        - {type: object, required: [kind], additionalProperties: false, properties: {kind: {const: all}}}
+        - {type: object, required: [kind, targets], additionalProperties: false, properties: {kind: {const: selected}, targets: {type: array, items: {$ref: '#/components/schemas/CookieTarget'}}}}
+        - {type: object, required: [kind, url], additionalProperties: false, properties: {kind: {const: site}, url: {type: string, format: uri}}}
+    SiteActivityCommand:
+      oneOf:
+        - {type: object, required: [action, request_id], additionalProperties: false, properties: {action: {const: read}, request_id: {type: string, format: uuid}, days: {type: [integer, 'null'], enum: [7, 30, 90, null], default: 30}}}
+        - {type: object, required: [action, snapshot, kind], additionalProperties: false, properties: {action: {const: page}, snapshot: {type: string}, kind: {enum: [sites, visits, tabs]}, offset: {type: integer, minimum: 0, default: 0}, limit: {type: integer, minimum: 1, maximum: 500, default: 100}, full_url: {type: boolean, default: false}, site: {type: [string, 'null']}}}
+        - {type: object, required: [action, snapshot], additionalProperties: false, properties: {action: {const: close}, snapshot: {type: string}}}
+        - {type: object, required: [action, request_id], additionalProperties: false, properties: {action: {const: cancel}, request_id: {type: string, format: uuid}}}
+    SiteCleanupCommand:
+      type: object
+      required: [operation]
+      additionalProperties: false
+      properties:
+        request_id: {type: [string, 'null'], format: uuid}
+        start_if_closed: {type: boolean, default: false, description: Requires profiles:start; native ownership and normal-close rules apply.}
+        operation:
+          oneOf:
+            - {type: object, required: [action, input], additionalProperties: false, properties: {action: {const: site_plan}, input: {$ref: '#/components/schemas/SiteCleanupInput'}}}
+            - {type: object, required: [action, input, token, ack], additionalProperties: false, properties: {action: {const: site_apply}, input: {$ref: '#/components/schemas/SiteCleanupInput'}, token: {type: object, description: Unchanged Token-bound site_plan token.}, ack: {const: true}}}
+    SiteCleanupInput:
+      type: object
+      required: [origin, cookies, local_storage]
+      additionalProperties: false
+      properties:
+        origin: {type: string, format: uri, description: Exact HTTP(S) origin, no credentials, query or fragment.}
+        cookies: {type: boolean}
+        local_storage: {type: boolean}
+        indexed_db: {type: boolean, default: false}
+        cache_storage: {type: boolean, default: false, description: Offline responses, not HTTP network cache.}
+        shared_cookies: {type: boolean, default: false}
+        partitioned_cookies: {type: boolean, default: false}
     DeviceSummary:
       type: object
       additionalProperties: false

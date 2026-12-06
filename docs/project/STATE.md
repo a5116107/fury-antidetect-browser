@@ -1,32 +1,32 @@
 # Project state
 <!-- resume:start -->
-Fury/main -> origin/custom/main; EW13 first-party storage slice verified; contract§38.1.
-EW26=12verified/9partial(EW05,06,07,08,11,12,13,14,21)/5pending;PM14=11verified/3partial;AG17pending.
-Actual159 Windows+Linux signed LocalStorage/IndexedDB clear; exact origin/default container.
-B/C/other-port/other-container/third-party values and original pages retained; reopen PASS.
-File/DataView/native binary stable reader shared with Chromium; same-size changes invalidate plan.
-Empty/busy/large/cancel/navigation guards;Windows1280/900 themes/keyboard+GTK native PASS.
-Fixed actual Linux lost deletion: accepted browser.close must not be followed by SIGHUP.
-Final WinAgent/sidecar8bfd87de5452;Desktopa44e6b794a16;Servera5c6197bd708.
-LinuxAgent/sidecar8d41837ab60a;Desktop4bf3f7c26dbe;frontendDbNb6g9W/OfN13rql.
-FinalAgent528pass/2existingignored;unchanged Desktop62/Platform18/Server69/Shared153=830pass.
-Final two-core Win lifecycle;Win/Linux Chromium native;real team PG/Tauri PASS.
-Gecko team gate verified before data/browser creation;AG01/02 not enabled or completed.
-5 old IPC fixtures now close SQLx/use existing TempDir/restore env/assert actual reclamation.
-Focused IPC11pass twice+final Agent full;15 owned old roots+1 stale JS deleted8530071B.
-Current scratch0;protected historical roots/caches/rollback retained;only cfg(test) changed after builds.
-Firefox CacheStorage non-creating read and auto-increment metadata remain guarded.
-EW12 strict cache still fails third-party isolation(delta2 vs1);original scope retained.
-Next EW13 cache/partition qualification and EW22 ready domain/API adapters;full Firefox Cookie
-provenance and EW21 deterministic restore remain open;totals never waived.
-No user install/OSproxy/userdata changes;verified source follows standing owned-Fork sync.
+Fury/main -> origin/custom/main; EW22 local ready-domain API slice verified;contract§39.1.
+EW26=12verified/10partial(EW05,06,07,08,11,12,13,14,21,22)/4pending;PM14=11verified/3partial;AG17pending.
+9 HTTP method/routes reuse native groups/focus/Cookie/activity/cleanup;no new executor or DB writes.
+8 explicit scopes;legacy wildcard unchanged;Token-hash owner never accepted from JSON/IPC.
+Win two-core HTTP site/cookie/activity/clear PASS;Gecko unknown provenance export/import stays guarded.
+Linux Chromium groups/full HTTP PASS;Linux Gecko HTTP+GTK PASS;Win/Linux two-core OS focus PASS.
+In-flight revoke/expiry,owner-only cancel,desktop/cross-Token plans,busy,temporary read/start scopes PASS.
+Actual SQLite replay contains no Cookie/import text/full URL;read-only body never persisted.
+Win final-entry Token controls/group API/replay/conflict/revoke/2themes/2sizes/keyboard PASS.
+FinalAgent532pass/2existingignored+Desktop62/Platform18/Server69/Shared153=834pass.
+FinalAgentWin9d8d2e24081a/Linuxa0d14c6f0388;WinDesktopd0f72eee8412/Linuxfeaa4347f351.
+FrontendfVGvnX04/RE1YEHZr;final real team PG/Tauri PASS;no team capability enlargement.
+Grouped permission UI+accessible Token input:final Windows and Linux GTK create/readback PASS.
+Cursor cross-actor failed before fix;filter binds tags.context;unit+4 native HTTP matrices PASS.
+4 owned obsolete assets deleted8973963B;new owned roots/processes0;caches/rollback protected.
+Next AG05 ready base compatibility methods and EW13 cache/partition qualification;
+full Cookie/core dependencies remain tracked,not waived by this supported API slice.
+EW12 HTTP-cache partition isolation still fails(delta2vs1);EW13 CacheStorage read/IDB generators open.
+Firefox full Cookie provenance/team capabilities and EW21 deterministic restore remain open.
+No install/data/OSproxy/external changes;preserve historical protected roots.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
   with actual user-flow evidence, cleanup and owned-Fork sync; no weakened totals.
 - Original EW total26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/
-  EW11/EW12/EW13/EW14/EW21 (9); pending EW22–26 (5).
-  Contract: [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md), latest evidence §§37.1/38.1.
+  EW11/EW12/EW13/EW14/EW21/EW22 (10); pending EW23–26 (4).
+  Contract: [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md), latest evidence §§38.1/39.1.
 - EW05/06/07: Chromium CRUD/import/export native Windows/Linux verified; full
   Firefox partition provenance/CRUD/import/export remain open. EW08: supported
   Chromium management/transfer/activity/cleanup journey verified, Gecko incomplete.
@@ -48,7 +48,9 @@ No user install/OSproxy/userdata changes;verified source follows standing owned-
   required1). No helper shipped; user scope choice requested, original isolation
   retained meanwhile. Strict kernel filter/integration owned by maintainers.
   EW13 Camoufox single-origin HTTP-cache qualification/implementation still pending.
-  EW22: public HTTP/domain adapters and scope contracts pending; EW23/24: complete
+  EW22 partial: local ready-domain HTTP groups/focus/Cookie/activity/cleanup,
+  Token-owner/current-scope/secret-free replay and grouped Windows/Linux UI verified.
+  Full Firefox domain/HTTP-cache dependencies remain open. EW23/24: complete
   two-core regression and native platform matrix pending; EW25/26: full final
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
 - AG original17: pending17. [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
@@ -85,5 +87,5 @@ No user install/OSproxy/userdata changes;verified source follows standing owned-
   Host/operator releases original native deletes; no alternate-tool retries.
   New failed Gecko root `%TEMP%/fury-site-data-pnwaxd9a`:76files/7829643B,
   maxpath261;original native delete host-rejected,retain without alternate retry.
-  Producer now uses short fsd-prefix;later isolated roots reclaim normally.
+  Producer now uses short fury-prefix;later isolated roots reclaim normally.
   Active data, compatible caches, rollback packages and minimal evidence preserved.

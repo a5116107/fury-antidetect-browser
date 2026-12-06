@@ -174,6 +174,12 @@ def run(args):
             owner, active, grant, minimize = stack.enter_context(
                 windows() if os.name == "nt" else x11()
             )
+            if getattr(args,'workspace_api',False):
+                transport=runpy.run_path(str(HERE/'verify-local-api.py'))
+                api_port=transport['free_port']()
+                agent.call('localApi.settings.save',dict(enabled=True,port=api_port))
+                api_token=agent.call('localApi.tokens.create',dict(name='OS focus verifier',scopes=['profiles:focus']))['token']
+                wait(lambda:agent.call('localApi.settings.get')['listener']['state']=='listening','Actual focus API listener',8)
             for engine, overrides in engines:
                 spec = dict(
                     id="",
@@ -212,6 +218,10 @@ def run(args):
                 time.sleep(0.5)
 
                 def focus(expected=opened["run_id"]):
+                    if getattr(args,'workspace_api',False):
+                        code,_,result=transport['api'](api_port,api_token,'POST',f'/profiles/{profile}/focus',dict(expected_run_id=expected),**{'Idempotency-Key':'focus-'+str(time.monotonic_ns())})
+                        assert code==200,'HTTP focus uses the actual running owner'
+                        return result['data']
                     return agent.call(
                         "profile.focus", {"id": profile, "expected_run_id": expected}
                     )
@@ -703,6 +713,8 @@ def linux(args):
             command.append("--identity")
         if args.desktop:
             command.extend(["--desktop", str(args.desktop.resolve())])
+        if args.workspace_api:
+            command.append("--workspace-api")
         if args.gecko_root:
             command.extend(["--gecko-root", str(args.gecko_root.resolve())])
         if args.gecko_archive:
@@ -824,6 +836,7 @@ if __name__ == "__main__":
     modes.add_argument("--site-data", action="store_true")
     modes.add_argument("--http-cache-qualify", action="store_true")
     p.add_argument("--native-only", action="store_true")
+    p.add_argument("--workspace-api", action="store_true")
     args = p.parse_args()
     if os.name != "nt":
         if not args.window_manager:

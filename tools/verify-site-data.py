@@ -11,6 +11,7 @@ import os
 import re
 from pathlib import Path
 import runpy
+import sqlite3
 import subprocess
 import time
 import uuid
@@ -446,6 +447,192 @@ def managed(agent,profile,opened,port,other_port):
         for target,_ in pages:client.call('Target.closeTarget',dict(targetId=target))
         print('SITE_DATA_RUNTIME: PASS (real A/B/C and same-host different-port storage; third-party storage partition retained; default and explicitly shared/CHIPS cookie scopes; actual first-party readback; changed-plan/replay fences; all pages retained; masked counts)',flush=True)
 
+def managed_api(agent,home,profile,opened,port,gecko):
+    """The real HTTP surface against the same owned browser and domain state."""
+    transport=runpy.run_path(str(HERE/'verify-local-api.py'))
+    api_port=transport['free_port']()
+    scopes=['cookies:read','cookies:export','cookies:write','sites:read','sites:clear','profile-groups:read','profile-groups:write','profiles:focus','profiles:write','profiles:start']
+    def issue(name,rights):return agent.call('localApi.tokens.create',dict(name=name,scopes=rights))
+    a,b=issue('Workspace A',scopes),issue('Workspace B',scopes)
+    metadata,writer=issue('Metadata only',['cookies:read']),issue('Write only',['cookies:write'])
+    legacy=agent.call('localApi.legacyToken.rotate')['token']
+    def call(actor,method,path,body=None,status=200,key=None):
+        headers={'Idempotency-Key':key} if key else {}
+        code,_,result=transport['api'](api_port,actor['token'] if isinstance(actor,dict) else actor,method,path,body,**headers)
+        assert code==status,f'{method} {path.split("?")[0]} expected {status}, got {code}: {result.get("code","operation response")}'
+        return result.get('data',result)
+    base=f'/profiles/{profile}'
+    source=f'http://api-a.site.localhost:{port}'
+    urls=[source+'/?workspace_private=HTTP_API_PRIVATE_URL',f'http://api-b.other.localhost:{port}/']
+    client=None;targets=[]
+    agent.call('localApi.settings.save',dict(enabled=True,port=api_port))
+    try:
+        IDENTITY['WAIT'](lambda:agent.call('localApi.settings.get')['listener']['state']=='listening','Actual workspace loopback listener',8)
+        if gecko:
+            with contextlib.closing(Gecko(opened['ws_endpoint'])) as wire:
+                targets=[wire.page(url) for url in urls]
+            def inspect(n,expression):return gecko_evaluate(opened,urls[n],expression)
+        else:
+            client=WS(opened['ws_endpoint']);pages=[page(client,url) for url in urls];targets=[p[0] for p in pages]
+            def inspect(n,expression):return evaluate(client,pages[n][1],expression)
+        for n in range(2):
+            assert inspect(n,f'({SEED_OFFLINE})("HTTP_API_STORAGE_{n}")')
+            assert inspect(n,f'localStorage.setItem("http-api","HTTP_API_STORAGE_{n}"),true')
+        for path in [base+'/cookies', '/profile-groups']:
+            call(legacy,'GET',path,status=403)
+        current_profile=agent.call('profiles.get',dict(id=profile));project=current_profile.get('project_id')
+        group_path='/profile-groups'+('?project_id='+project if project else '')
+        def group(change,key,status=200):
+            revision=call(a,'GET',group_path)['revision']
+            body=dict(project_id=project,edit=dict(expected_revision=revision,change=change))
+            result=call(a,'POST','/profile-groups',body,status=status,key=key)
+            if status==200:assert call(a,'POST','/profile-groups',body,key=key)==result
+            return result
+        first=group(dict(action='create',name='API runtime A'),'group-a')['groups'][0]['id']
+        second=group(dict(action='create',name='API runtime B'),'group-b')['groups'][0]['id']
+        group(dict(action='assign',profile_ids=[profile],group_id=first),'group-assign')
+        group(dict(action='rename',id=first,name='API runtime renamed'),'group-rename')
+        group(dict(action='reorder_profiles',profile_ids=[profile],group_id=first,previous_id=None,next_id=None),'group-reorder-profiles')
+        group(dict(action='reorder_group',id=second,previous_id=None,next_id=first),'group-reorder')
+        assert [g['id'] for g in call(a,'GET',group_path)['groups']]==[second,first]
+        assert agent.call('profileGroups.list',dict(project_id=project))==call(a,'GET',group_path),'HTTP and native IPC share one actual group inventory'
+        group(dict(action='delete',id=first),'group-delete-a');group(dict(action='delete',id=second),'group-delete-b')
+        assert agent.call('profiles.get',dict(id=profile))['fp_seed']==current_profile['fp_seed']
+        print('WORKSPACE_API_GROUPS: PASS (actual loopback/native SQLite same inventory; create/rename/assign/delete; stable neighbor reorders; exact replay; original environment identity/data retained)',flush=True)
+        call(metadata,'POST',base+'/cookies',dict(operation=dict(action='delete',targets=[])),status=403,key='metadata-must-not-write')
+        call(a,'POST',base+'/cookies',dict(operation=dict(action='list'),server=dict(token='not-a-server-session')),status=400)
+        cookie=dict(name='http_api_cookie',value='HTTP_API_COOKIE_SECRET',domain=urlsplit(source).hostname,path='/',httpOnly=True,secure=False,sameSite='Lax')
+        if gecko:
+            agent.call('profile.cookies.import',dict(id=profile,cookies=[cookie]))
+            call(writer,'POST',base+'/cookies',dict(operation=dict(action='create',cookie=cookie)),status=409,key='gecko-unknown-partition')
+        else:
+            body=dict(operation=dict(action='create',cookie=cookie))
+            created=call(writer,'POST',base+'/cookies',body,key='cookie-create')
+            assert created['state']=='applied' and 'HTTP_API_COOKIE_SECRET' not in json.dumps(created)
+            assert call(writer,'POST',base+'/cookies',body,key='cookie-create')==created
+            call(writer,'POST',base+'/cookies',dict(operation=dict(action='create',cookie={**cookie,'value':'changed'})),status=409,key='cookie-create')
+            call(writer,'GET',base+'/cookies',status=403)
+        listing=call(metadata,'GET',base+'/cookies?query=http_api_cookie')
+        assert listing['records'] and 'HTTP_API_COOKIE_SECRET' not in json.dumps(listing)
+        row=listing['records'][0]
+        call(metadata,'GET',base+'/cookies?reveal=true',status=403)
+        actual=call(a,'POST',base+'/cookies',dict(operation=dict(action='get',id=row['id'],revision=row['revision'],reveal=True)))['record']['cookie']
+        assert actual['value']=='HTTP_API_COOKIE_SECRET'
+        agent.call('profile.cookies.import',dict(id=profile,cookies=[{**cookie,'name':'http_api_peer_cookie','domain':urlsplit(urls[1]).hostname}]))
+        first_page=call(a,'GET',base+'/cookies?limit=1');assert first_page['next_cursor']
+        call(b,'GET',base+'/cookies?limit=1&cursor='+first_page['next_cursor'],status=409)
+        following=call(a,'GET',base+'/cookies?limit=1&cursor='+first_page['next_cursor'])
+        assert following['records'][0]['id']!=first_page['records'][0]['id']
+        preview=call(a,'POST',base+'/cookies',dict(operation=dict(action='export_preview',scope=dict(kind='all'),format='json')))
+        assert 'HTTP_API_COOKIE_SECRET' not in json.dumps(preview)
+        export=dict(operation=dict(action='export_read',scope=dict(kind='all'),format='json',token=preview['token'],ack=True))
+        call(b,'POST',base+'/cookies',export,status=409)
+        if gecko:
+            assert not preview['formats']['json']['allowed'] and preview['formats']['json']['reason']=='ck.partitionUnknown'
+            call(a,'POST',base+'/cookies',export,status=422,key='read-only-export-no-durable-body')
+        else:
+            result=call(a,'POST',base+'/cookies',export,key='read-only-export-no-durable-body')
+            assert any(c['name']==cookie['name'] and c['value']==cookie['value'] for c in json.loads(result['text']))
+            assert result['complete']
+        draft=dict(text=json.dumps([{**cookie,'name':'http_api_imported','value':'HTTP_API_IMPORT_SECRET'}]),target='')
+        preview=call(a,'POST',base+'/cookies',dict(operation=dict(action='import_preview',input=draft)))
+        assert 'HTTP_API_IMPORT_SECRET' not in json.dumps(preview)
+        if not gecko:
+            imported=dict(operation=dict(action='import_apply',input=draft,token=preview['token'],selected=[1]))
+            call(b,'POST',base+'/cookies',imported,status=409,key='wrong-import-owner')
+            assert call(a,'POST',base+'/cookies',imported,key='import-once')['state']=='applied'
+            rows=call(a,'GET',base+'/cookies?query=http_api_imported&reveal=true')['records'];assert rows[0]['cookie']['value']=='HTTP_API_IMPORT_SECRET'
+            current=call(a,'GET',base+'/cookies?query=http_api_cookie')['records'][0]
+            edited={**actual,'value':'HTTP_API_EDIT_SECRET'}
+            changed=call(writer,'POST',base+'/cookies',dict(operation=dict(action='update',id=current['id'],revision=current['revision'],cookie=edited)),key='edit-cookie')
+            assert changed['state']=='applied' and 'HTTP_API_EDIT_SECRET' not in json.dumps(changed)
+            assert call(a,'GET',base+'/cookies?query=http_api_cookie&reveal=true')['records'][0]['cookie']['value']=='HTTP_API_EDIT_SECRET'
+            current=call(a,'GET',base+'/cookies?query=http_api_imported')['records'][0]
+            assert call(writer,'POST',base+'/cookies',dict(operation=dict(action='delete',targets=[dict(id=current['id'],revision=current['revision'])])),key='delete-cookie')['state']=='applied'
+            assert not call(metadata,'GET',base+'/cookies?query=http_api_imported')['records']
+        else:
+            assert not preview['ready'],'Unknown Gecko import provenance must remain explicitly guarded'
+        request=str(uuid.uuid4())
+        summary=call(a,'POST',base+'/sites',dict(action='read',request_id=request))
+        snap=summary['snapshot']
+        call(b,'POST',base+'/sites',dict(action='page',snapshot=snap,kind='tabs'),status=409)
+        tabs=call(a,'POST',base+'/sites',dict(action='page',snapshot=snap,kind='tabs'))
+        assert 'HTTP_API_PRIVATE_URL' not in json.dumps(tabs)
+        tabs=call(a,'POST',base+'/sites',dict(action='page',snapshot=snap,kind='tabs',full_url=True),key='read-only-sites-no-durable-body')
+        assert 'HTTP_API_PRIVATE_URL' in json.dumps(tabs)
+        call(a,'POST',base+'/sites',dict(action='close',snapshot=snap))
+        call(a,'POST',base+'/sites',dict(action='page',snapshot=snap,kind='tabs'),status=409)
+        clear=dict(origin=source,cookies=not gecko,local_storage=True,indexed_db=True,cache_storage=not gecko)
+        plan=call(a,'POST',base+'/site-cleanups',dict(operation=dict(action='site_plan',input=clear)))
+        assert plan['can_apply'] and 'HTTP_API_STORAGE' not in json.dumps(plan)
+        apply=dict(operation=dict(action='site_apply',input=clear,token=plan['token'],ack=True))
+        call(b,'POST',base+'/site-cleanups',apply,status=409,key='other-owner-must-not-clear')
+        native=agent.call('profile.cookies.manage',dict(id=profile,request_id=str(uuid.uuid4()),operation=dict(action='site_plan',input=clear)))
+        call(a,'POST',base+'/site-cleanups',dict(operation=dict(action='site_apply',input=clear,token=native['token'],ack=True)),status=409,key='desktop-plan-must-not-transfer')
+        assert inspect(0,'localStorage.getItem("http-api")')=='HTTP_API_STORAGE_0'
+        result=call(a,'POST',base+'/site-cleanups',apply,key='clear-once')
+        assert result['state']=='applied' and call(a,'POST',base+'/site-cleanups',apply,key='clear-once')==result
+        assert inspect(0,'localStorage.length')==0
+        assert inspect(0,f'({READ_OFFLINE})()')==dict(db=None,cache='HTTP_API_STORAGE_0' if gecko else None)
+        assert inspect(1,'localStorage.getItem("http-api")')=='HTTP_API_STORAGE_1'
+        assert inspect(1,f'({READ_OFFLINE})()')==dict(db='HTTP_API_STORAGE_1',cache='HTTP_API_STORAGE_1')
+        for actor in [a,b]:
+            assert not call(actor,'GET',base+'/cookies/operation?request_id='+str(uuid.uuid4()))['active']
+        busy_script="(async()=>{window.fixtureBusyDB=await new Promise((ok,no)=>{const r=indexedDB.open('http_api_busy',1);r.onsuccess=()=>ok(r.result);r.onerror=no});window.fixtureUpgrade=indexedDB.open('http_api_busy',2);window.fixtureUpgrade.onsuccess=()=>window.fixtureUpgrade.result.close();return true})()"
+        assert inspect(0,busy_script)
+        busy_input={**clear,'cookies':False,'local_storage':False,'cache_storage':False}
+        request=str(uuid.uuid4())
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(call,a,'POST',base+'/site-cleanups',dict(operation=dict(action='site_plan',input=busy_input),request_id=request),409)
+            def ready():
+                progress=call(a,'GET',base+'/cookies/operation?request_id='+request)
+                return progress.get('operation',{}).get('stage')=='exchanging' and progress['operation']['can_cancel']
+            IDENTITY['WAIT'](ready,'Actual HTTP cleanup preview can be cancelled',3)
+            assert not call(b,'POST',base+'/cookies/operation',dict(request_id=request))['active']
+            assert not agent.call('profile.cookies.cancel',dict(id=profile,request_id=request))['active']
+            assert call(a,'POST',base+'/cookies/operation',dict(request_id=request))['operation']['cancel_requested']
+            future.result(timeout=12)
+        revoked=issue('In-flight revoke',['sites:clear']);request=str(uuid.uuid4())
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future=pool.submit(call,revoked,'POST',base+'/site-cleanups',dict(operation=dict(action='site_plan',input=busy_input),request_id=request),401)
+            IDENTITY['WAIT'](lambda:call(revoked,'GET',base+'/cookies/operation?request_id='+request).get('operation',{}).get('stage')=='exchanging','Actual read reaches the revocation checkpoint',3)
+            agent.call('localApi.tokens.revoke',dict(id=revoked['id']))
+            future.result(timeout=12)
+        assert inspect(0,'(window.fixtureBusyDB.close(),delete window.fixtureBusyDB,true)')
+        assert inspect(0,"(async()=>{await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('http_api_busy');r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('preview handle leaked')});return true})()")
+        focus=call(a,'POST',base+'/focus',{},key='focus-current')
+        assert focus['state']=='headless' and focus['running'] and not {'native_target','ws_endpoint','debug_port'}&focus.keys()
+        call(a,'POST',base+'/focus',dict(expected_run_id='wrong-run'),status=409,key='stale-focus')
+        assert profile in agent.call('status')['running']
+        closed=agent.call('profiles.get',dict(id=profile));closed.update(id='',name='Closed API fixture',start_urls=[],last_opened_at=None)
+        closed_id=agent.call('profiles.upsert',closed)['id'];closed_base=f'/profiles/{closed_id}'
+        call(metadata,'GET',closed_base+'/cookies',status=409)
+        assert not (home/'profiles'/closed_id).exists(),'GET must not start a closed environment or create browser data'
+        temporary=dict(operation=dict(action='list'),start_if_closed=True)
+        call(metadata,'POST',closed_base+'/cookies',temporary,status=403)
+        assert closed_id not in agent.call('status')['running']
+        assert call(a,'POST',closed_base+'/cookies',temporary)['records']==[]
+        assert closed_id not in agent.call('status')['running'] and profile in agent.call('status')['running'],'Explicit temporary read closes only its owned browser'
+        call(a,'GET',closed_base+'/cookies',status=409)
+        expired=issue('Expired fixture',['cookies:read'])
+        with contextlib.closing(sqlite3.connect(home/'fury.db')) as database:
+            database.execute('UPDATE api_tokens SET expires_at=1 WHERE id=?',(expired['id'],));database.commit()
+        call(expired,'GET',base+'/cookies',status=401)
+        print('WORKSPACE_API_RUNTIME: PASS (real '+('Gecko159' if gecko else 'Chromium158')+' HTTP Cookie metadata/value/export/import capability boundaries; token and desktop plan isolation; signed exact site clear; independent browser peer readback; activity snapshots/full URL consent; focus run fence; no extra browser or raw endpoint)',flush=True)
+        print('WORKSPACE_API_AUTHORITY: PASS (legacy no new scopes; narrow metadata/write/export controls; normal HTTP idempotency; real busy preview owner-only progress/cancel; in-flight revocation and expiry deny; GET never starts closed profiles; explicit temporary read requires start authority and closes only its own browser; preview handles released)',flush=True)
+    finally:
+        if client:
+            for target in targets:
+                with contextlib.suppress(Exception):client.call('Target.closeTarget',dict(targetId=target))
+            client.close()
+        elif targets:
+            with contextlib.closing(Gecko(opened['ws_endpoint'])) as wire:
+                current=wire.call('browsingContext.getTree',{})['contexts']
+                for context in current:
+                    if context['url'] in urls and context['userContext']=='default':wire.call('browsingContext.close',dict(context=context['context']))
+        agent.call('localApi.settings.save',dict(enabled=False,port=api_port))
+
+
 def native_linux(args,agent,home,profile,client,target,peer,stack):
     import gi
     gi.require_version('Atspi','2.0')
@@ -543,6 +730,22 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
     assert not site_button('Clear confirmed data').get_state_set().contains(Atspi.StateType.SENSITIVE)
     assert inspect(session,'localStorage.length')==0
     print('SITE_CLEANUP_LINUX_NATIVE: PASS (actual GTK/WebKit controls; explicit origin and irreversible confirmation; changed-plan rejection before writes; '+('LocalStorage/IndexedDB clear; Cookie/CacheStorage controls disabled and data retained' if gecko else 'Cookie/LocalStorage/IndexedDB/CacheStorage clear')+'; independent browser readback; peer storage and both original pages retained; recheck is read-only)',flush=True)
+    if getattr(args,'workspace_api',False):
+        site_button('Close').get_action_iface().do_action(0)
+        button('Settings').get_action_iface().do_action(0)
+        action('Local API',Atspi.Role.PAGE_TAB)
+        labels=['Read cookie metadata (no values)','Read and export cookie values','Import, edit and delete cookies','Read visited sites and tabs','Clear explicitly confirmed site data','Read environment groups and order','Manage environment groups and order','Switch to running environments']
+        for label in labels:
+            state=control(label,Atspi.Role.CHECK_BOX).get_state_set()
+            assert state.contains(Atspi.StateType.SENSITIVE) and not state.contains(Atspi.StateType.CHECKED),'New Linux API grants start off and remain selectable'
+        action(labels[0],Atspi.Role.CHECK_BOX)
+        runpy.run_path(str(HERE/'verify-linux.py'))['type_input'](desktop.pid,control('Token name',Atspi.Role.ENTRY),'Linux native workspace token')
+        capture(desktop.pid,900,560,HERE.parent/'dist-win/workspace-api-linux-permissions.png')
+        action('Create token',Atspi.Role.PUSH_BUTTON)
+        def persisted():return next((token for token in agent.call('localApi.tokens.list') if token['name']=='Linux native workspace token'),None)
+        token=IDENTITY['WAIT'](persisted,'Native Linux selected API grants persist in the actual vault',10)
+        assert set(token['scopes'])=={'status:read','profiles:read','proxies:read','cookies:read'}
+        print('WORKSPACE_API_LINUX_NATIVE: PASS (actual GTK/WebKit grouped permissions; eight new grants default off/selectable; normal field input and Token creation; independent actual SQLite/vault scope readback; no secret printed)',flush=True)
 
 
 def run(args):
@@ -605,6 +808,7 @@ def run(args):
             elif getattr(args,'http_cache_qualify',False):qualify_http_cache(opened,port,server,other,extension)
             elif args.qualify_only:qualify(opened,port)
             else:managed(agent,profile,opened,port,other.server_address[1])
+            if getattr(args,'workspace_api',False):managed_api(agent,home,profile,opened,port,gecko)
             if args.desktop:
                 with contextlib.ExitStack() as native_stack:
                     client=None
@@ -629,6 +833,13 @@ def run(args):
                 with contextlib.suppress(Exception):
                     for id in agent.call('status')['running']:agent.call('profile.stop',dict(id=id))
             agent.stop()
+            if getattr(args,'workspace_api',False) and (home/'fury.db').exists():
+                with contextlib.closing(sqlite3.connect(home/'fury.db')) as database:
+                    rows=database.execute('SELECT request_key,response_body FROM api_idempotency').fetchall()
+                    persisted=json.dumps(rows)
+                    assert not any(secret in persisted for secret in ['HTTP_API_COOKIE_SECRET','HTTP_API_IMPORT_SECRET','HTTP_API_EDIT_SECRET','HTTP_API_PRIVATE_URL','read-only-export-no-durable-body','read-only-sites-no-durable-body'])
+                    assert database.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+                print('WORKSPACE_API_PRIVACY: PASS (actual persisted replay table excludes Cookie values, import source and full browsing URLs; read-only results were never saved; SQLite integrity ok)',flush=True)
             if link is not None:
                 assert link.resolve()==args.gecko_root.resolve()
                 if os.name=='nt':os.rmdir(link)
@@ -638,5 +849,5 @@ def run(args):
     print('SITE_DATA_CLEANUP: PASS (owned browsers/Agent/origins/profile scratch reclaimed; user data/settings retained)',flush=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--gecko-root',type=Path);p.add_argument('--gecko-archive',type=Path);p.add_argument('--qualify-only',action='store_true');p.add_argument('--http-cache-qualify',action='store_true');p.add_argument('--desktop',type=Path);p.add_argument('--compact-only',action='store_true')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--gecko-root',type=Path);p.add_argument('--gecko-archive',type=Path);p.add_argument('--qualify-only',action='store_true');p.add_argument('--http-cache-qualify',action='store_true');p.add_argument('--workspace-api',action='store_true');p.add_argument('--desktop',type=Path);p.add_argument('--compact-only',action='store_true')
     run(p.parse_args())

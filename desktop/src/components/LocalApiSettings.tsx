@@ -7,7 +7,21 @@ import { useI18n } from "../i18n";
 import { useAsk } from "./Ask";
 
 const defaultScopes: LocalApiScope[] = ["status:read", "profiles:read", "proxies:read"];
+const permissionGroups = [
+  { key: "environment", label: "api.scopeGroup.environment", prefixes: ["status:", "personas:", "profiles:", "profile-groups:"] },
+  { key: "sites", label: "api.scopeGroup.sites", prefixes: ["cookies:", "sites:"] },
+  { key: "proxies", label: "api.scopeGroup.proxies", prefixes: ["proxies:"] },
+  { key: "operations", label: "api.scopeGroup.operations", prefixes: ["devices:", "tasks:", "health:"] },
+];
 const scopes: { key: LocalApiScope; label: string }[] = [
+  { key: "cookies:read", label: "api.scope.cookiesRead" },
+  { key: "cookies:export", label: "api.scope.cookiesExport" },
+  { key: "cookies:write", label: "api.scope.cookiesWrite" },
+  { key: "sites:read", label: "api.scope.sitesRead" },
+  { key: "sites:clear", label: "api.scope.sitesClear" },
+  { key: "profile-groups:read", label: "api.scope.groupsRead" },
+  { key: "profile-groups:write", label: "api.scope.groupsWrite" },
+  { key: "profiles:focus", label: "api.scope.profilesFocus" },
   { key: "devices:read", label: "api.scope.devicesRead" },
   { key: "devices:start", label: "api.scope.devicesStart" },
   { key: "devices:stop", label: "api.scope.devicesStop" },
@@ -214,7 +228,7 @@ export function LocalApiSettings({ onBusy, onDirty }: {
       <p>{t("api.tokens.description")}</p>
       <div className="localApiTokenForm">
         <label className="localApiName"><span>{t("api.token.name")}</span>
-          <input value={name} maxLength={80} disabled={busy} placeholder={t("api.token.namePlaceholder")}
+          <input aria-label={t("api.token.name")} value={name} maxLength={80} disabled={busy} placeholder={t("api.token.namePlaceholder")}
             onChange={event => setName(event.target.value)} />
         </label>
         <label className="localApiExpiry"><span>{t("api.token.expiry")}</span>
@@ -224,14 +238,18 @@ export function LocalApiSettings({ onBusy, onDirty }: {
           </select>
         </label>
       </div>
-      <fieldset className="localApiScopes" disabled={busy}>
+      <fieldset className="localApiPermissionGroups" disabled={busy}>
         <legend>{t("api.tokens.permissions")}</legend>
-        {scopes.map(({ key, label }) => <label key={key} className="row">
-          <input type="checkbox" checked={selectedScopes.includes(key)} aria-label={t(label as never)}
-            onChange={event => setSelectedScopes(current => event.target.checked
-              ? [...current, key] : current.filter(scope => scope !== key))} />
-          <span>{t(label as never)}</span>
-        </label>)}
+        <p className="hint">{t("api.scopes.selected", { n: selectedScopes.length })}</p>
+        {permissionGroups.map(group => <fieldset key={group.key} className="localApiScopes">
+          <legend>{t(group.label as never)}</legend>
+          {scopes.filter(scope => group.prefixes.some(prefix => scope.key.startsWith(prefix))).map(({ key, label }) => <label key={key} className="row">
+            <input type="checkbox" checked={selectedScopes.includes(key)} aria-label={t(label as never)}
+              onChange={event => setSelectedScopes(current => event.target.checked
+                ? [...current, key] : current.filter(scope => scope !== key))} />
+            <span>{t(label as never)}</span>
+          </label>)}
+        </fieldset>)}
       </fieldset>
       <button className="primary" disabled={busy || !!secret || !name.trim() || !selectedScopes.length} onClick={() => void createToken()}>{t("api.token.create")}</button>
       {tokens.length === 0 ? <p className="localApiEmpty">{t("api.tokens.empty")}</p> : <div className="localApiTokenList">

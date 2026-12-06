@@ -40,6 +40,8 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
+mod workspace;
+pub(crate) use workspace::ApiAccess;
 
 const MAX_API_CONNECTIONS: usize = 32;
 const API_REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(3);
@@ -76,10 +78,10 @@ const LEGACY_API_SCOPES: &[&str] = &[
 const DEVICE_API_SCOPES: &[&str] = &["devices:read", "devices:start", "devices:stop"];
 
 pub fn validate_api_scopes(scopes: &[String]) -> anyhow::Result<()> {
-    anyhow::ensure!(!scopes.is_empty() && scopes.len() <= LEGACY_API_SCOPES.len() + DEVICE_API_SCOPES.len(), "api.scopesInvalid");
+    anyhow::ensure!(!scopes.is_empty() && scopes.len() <= LEGACY_API_SCOPES.len() + DEVICE_API_SCOPES.len() + workspace::SCOPES.len(), "api.scopesInvalid");
     let mut seen = std::collections::HashSet::new();
     for scope in scopes {
-        anyhow::ensure!((LEGACY_API_SCOPES.contains(&scope.as_str()) || DEVICE_API_SCOPES.contains(&scope.as_str()))
+        anyhow::ensure!((LEGACY_API_SCOPES.contains(&scope.as_str()) || DEVICE_API_SCOPES.contains(&scope.as_str()) || workspace::SCOPES.contains(&scope.as_str()))
             && seen.insert(scope), "api.scopeInvalid");
     }
     Ok(())
@@ -282,6 +284,7 @@ struct Request {
 
 #[derive(Debug, Clone)]
 enum ApiAction {
+    Workspace(workspace::Resource),
     Identity,
     DevicesList,
     DeviceStart(String),
@@ -343,6 +346,9 @@ fn valid_path_id(id: &str) -> bool {
 }
 
 fn resolve_endpoint(method: &str, path: &str) -> Option<ApiEndpoint> {
+    if let Some(resource) = workspace::resolve(method,path) {
+        return Some(endpoint(ApiAction::Workspace(resource), "workspace", method));
+    }
     let exact = match (method, path) {
         ("GET", "/v1/identity") => Some(endpoint(ApiAction::Identity, "status:read", method)),
         ("GET", "/v1/devices") => Some(endpoint(ApiAction::DevicesList, "devices:read", method)),
@@ -670,6 +676,7 @@ async fn execute_endpoint(
     if_match: Option<&str>,
 ) -> anyhow::Result<ApiResult> {
     match action {
+        ApiAction::Workspace(_) => anyhow::bail!("api.workspaceActionInvalid"),
         ApiAction::Identity => Ok(api_success(agent.api_identity().await?)),
         ApiAction::DevicesList => {
             let query = list_query.as_ref().ok_or_else(|| anyhow::anyhow!("api.queryInvalid"))?;
@@ -870,10 +877,19 @@ fn problem_body(status: u16, code: &str, request_id: &str, instance: &str) -> se
 
 fn status_for_code(code: &str) -> u16 {
     match code {
+        "api.unauthenticated" => 401,
+        "api.insufficientScope" | "activity.accessChanged" | "focus.denied" => 403,
+        "activity.missing" | "groups.missing" => 404,
+        "activity.startTeam" | "api.startRequired" | "activity.snapshotExpired" | "activity.snapshotLimit" | "activity.historyBusy"
+        | "focus.notRunning" | "focus.changed" | "groups.changed" | "groups.scopeMismatch" | "groups.duplicateName"
+        | "sc.changed" | "sc.expired" | "sc.needsReview" | "sc.pageRequired" | "sc.busy" | "ck.changed" | "ck.partitionUnknown"
+        | "ce.changed" | "ce.expired" | "ci.changed" | "ci.expired" | "ck.cancelled" | "activity.cancelled" => 409,
+        "focus.unavailable" => 503,
+        "core.protocolUnsupported" | "core.teamUnsupported" | "sc.unsupported" | "sc.geckoCookies" | "sc.geckoCache" => 422,
+        "api.workspaceInputInvalid" | "api.workspaceActionInvalid" | "api.cookieRevealSeparate" | "api.requestIdInvalid" => 400,
         "api.resourceNotFound" => 404,
         "ck.accessChanged" => 403,
         "ck.accessUnavailable" => 503,
-        "ck.changed" | "ck.partitionUnknown" => 409,
         "ck.cleanupFailed" | "ck.outcomeUnknown" | "ck.alreadyHandled" => 409,
         "api.preconditionFailed" => 412,
         "api.deviceBusy" | "api.deviceRecoveryRequired" | "device.busy" | "device.changed" | "device.recoveryRequired" | "device.notRunning" => 409,
@@ -944,6 +960,13 @@ fn valid_idempotency_key(value: &str) -> bool {
     !value.is_empty() && value.len() <= 128 && value.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
 }
 
+fn request_idempotency(request: &Request, required: bool) -> anyhow::Result<Option<&str>> {
+    if !required { return Ok(None); }
+    let key = request.idempotency_key.as_deref().ok_or_else(||anyhow::anyhow!("api.idempotencyKeyRequired"))?;
+    anyhow::ensure!(valid_idempotency_key(key), "api.idempotencyKeyInvalid");
+    Ok(Some(key))
+}
+
 fn scope_allowed(scopes: &[String], required_scope: &str) -> bool {
     scopes
         .iter()
@@ -984,19 +1007,15 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
     let Some(endpoint) = resolve_endpoint(&request.method, &request.path) else {
         return respond_problem(&mut stream, 404, "not_found", &request_id, &request.path).await;
     };
-    if !scope_allowed(&scopes, endpoint.scope) {
+    if !matches!(endpoint.action,ApiAction::Workspace(_)) && !scope_allowed(&scopes, endpoint.scope) {
         return respond_problem(&mut stream, 403, "insufficient_scope", &request_id, &request.path).await;
     }
     if endpoint.requires_if_match && request.if_match.as_deref().is_none_or(str::is_empty) {
         return respond_problem(&mut stream, 428, "precondition_required", &request_id, &request.path).await;
     }
-    let idempotency_key = if endpoint.requires_idempotency {
-        match request.idempotency_key.as_deref() {
-            None => return respond_problem(&mut stream, 400, "api.idempotencyKeyRequired", &request_id, &request.path).await,
-            Some(key) if !valid_idempotency_key(key) => return respond_problem(&mut stream, 400, "api.idempotencyKeyInvalid", &request_id, &request.path).await,
-            Some(key) => Some(key),
-        }
-    } else { None };
+    let idempotency_key = match request_idempotency(&request,endpoint.requires_idempotency && !matches!(endpoint.action,ApiAction::Workspace(_))) {
+        Ok(key)=>key,Err(error)=>{let (status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
+    };
 
     if request.method == "GET" && !request.body.is_empty() {
         return respond_problem(&mut stream, 400, "api.getBodyNotSupported", &request_id, &request.path).await;
@@ -1024,13 +1043,33 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
             }
         }
     } else {
-        if !request.query.is_empty() {
+        if !request.query.is_empty() && !matches!(endpoint.action,ApiAction::Workspace(_)) {
             return respond_problem(&mut stream, 400, "api.queryNotSupported", &request_id, &request.path).await;
         }
         None
     };
 
     let token_hash = api_token_hash(presented);
+    let workspace = if let ApiAction::Workspace(resource) = &endpoint.action {
+        let command=match workspace::Command::parse(resource,body.clone(),&request.query) {
+            Ok(command)=>command,Err(error)=>{let (status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
+        };
+        let options=command.scope_options();
+        let Some(scope)=options.into_iter().find(|required|scope_allowed(&scopes,required)) else {
+            return respond_problem(&mut stream,403,"insufficient_scope",&request_id,&request.path).await;
+        };
+        let mut required=vec![scope];
+        if let Some(extra)=command.extra_scope() {
+            if !scope_allowed(&scopes,extra) {return respond_problem(&mut stream,403,"insufficient_scope",&request_id,&request.path).await;}
+            required.push(extra);
+        }
+        Some((command,ApiAccess::new(&token_hash,required)))
+    } else {None};
+    let idempotency_key=if let Some((command,_))=&workspace {
+        match request_idempotency(&request,command.mutates()) {
+            Ok(key)=>key,Err(error)=>{let (status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
+        }
+    }else{idempotency_key};
     let payload_hash = if idempotency_key.is_some() {
         let mut payload = serde_json::json!({
             "method": request.method,
@@ -1061,7 +1100,8 @@ async fn handle(mut stream: TcpStream, agent: Arc<crate::ipc::Agent>) -> anyhow:
         }
     }
 
-    let result = execute_endpoint(&agent, &endpoint.action, body, list_query, request.if_match.as_deref()).await;
+    let result = if let Some((command,access))=workspace {Box::pin(command.execute(&agent,access)).await}
+        else {execute_endpoint(&agent, &endpoint.action, body, list_query, request.if_match.as_deref()).await};
     match result {
         Ok(mut result) => {
             if matches!(endpoint.action, ApiAction::Identity) {
@@ -1883,6 +1923,106 @@ mod tests {
         for scope in ["profiles:read", "profiles:start", "proxies:credentials:read", "tasks:read", "health:read"] {
             assert!(scope_allowed(&["*".into()], scope), "Preserve old authority {scope}");
         }
+    }
+
+    #[test]
+    fn workspace_routes_and_explicit_scopes_are_registered_without_legacy_expansion() {
+        for (method, path) in [
+            ("GET", "/v1/profile-groups"), ("POST", "/v1/profile-groups"),
+            ("GET", "/v1/profiles/p1/cookies"), ("POST", "/v1/profiles/p1/cookies"),
+            ("GET", "/v1/profiles/p1/cookies/operation"), ("POST", "/v1/profiles/p1/cookies/operation"),
+            ("POST", "/v1/profiles/p1/sites"), ("POST", "/v1/profiles/p1/site-cleanups"),
+            ("POST", "/v1/profiles/p1/focus"),
+        ] { assert!(resolve_endpoint(method,path).is_some(), "Missing domain API {method} {path}"); }
+        for scope in ["cookies:read","cookies:export","cookies:write","sites:read","sites:clear","profile-groups:read","profile-groups:write","profiles:focus"] {
+            assert!(validate_api_scopes(&[scope.into()]).is_ok(), "Scope not registered: {scope}");
+            assert!(!scope_allowed(&["*".into()],scope), "Old wildcard expanded: {scope}");
+        }
+    }
+
+    #[test]
+    fn workspace_commands_reject_untrusted_context_and_never_persist_secret_reads() {
+        use workspace::{Command,Resource};
+        for body in [
+            serde_json::json!({"operation":{"action":"list"},"server":{"token":"PRIVATE"}}),
+            serde_json::json!({"operation":{"action":"create","cookie":{},"reveal":true}}),
+            serde_json::json!({"operation":{"action":"site_plan","input":{"origin":"https://a.test/","cookies":true,"local_storage":false}}}),
+        ] {assert!(Command::parse(&Resource::Cookies{id:"p1".into(),list:false},body,"").is_err());}
+        assert!(Command::parse(&Resource::Focus("p1".into()),serde_json::json!({"native":true}),"").is_err());
+        assert!(Command::parse(&Resource::Cookies{id:"p1".into(),list:true},serde_json::json!({}),"limit=1&limit=2").is_err());
+        assert!(Command::parse(&Resource::Cookies{id:"p1".into(),list:true},serde_json::json!({}),"reveal=1").is_err());
+        let read=Command::parse(&Resource::Cookies{id:"p1".into(),list:false},serde_json::json!({"operation":{"action":"export_read","scope":{"kind":"all"},"format":"json","token":{"expires_at":1,"version":"v","signature":"s"},"ack":true}}),"").unwrap();
+        assert!(!read.mutates(),"Exported plaintext must never enter durable HTTP replay storage");
+        assert_eq!(read.scope_options(),["cookies:export"]);
+        let sites=Command::parse(&Resource::Sites("p1".into()),serde_json::json!({"action":"page","snapshot":"s","kind":"visits","full_url":true}),"").unwrap();
+        assert!(!sites.mutates(),"Full browsing addresses are not durable HTTP receipts");
+        let write=Command::parse(&Resource::Cookies{id:"p1".into(),list:false},serde_json::json!({"operation":{"action":"delete","targets":[]}}),"").unwrap();
+        assert!(write.mutates()); assert_eq!(write.scope_options(),["cookies:write"]);
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn workspace_api_groups_use_the_native_revision_and_preserve_narrow_authority() {
+        let _env=crate::ENV.lock().unwrap_or_else(|e|e.into_inner());
+        let _home=TestHome::new("workspace-api-groups"); let agent=crate::ipc::Agent::new().await.unwrap();
+        let read=agent.dispatch_public("localApi.tokens.create",serde_json::json!({"name":"Group reader","scopes":["profile-groups:read"]})).await.unwrap()["token"].as_str().unwrap().to_owned();
+        let write=agent.dispatch_public("localApi.tokens.create",serde_json::json!({"name":"Group writer","scopes":["profile-groups:write","profiles:write"]})).await.unwrap()["token"].as_str().unwrap().to_owned();
+        let old=token().unwrap();
+        assert!(get(agent.clone(),"/v1/profile-groups",&old).await.starts_with("HTTP/1.1 403"));
+        assert!(get(agent.clone(),"/v1/profile-groups",&write).await.starts_with("HTTP/1.1 403"));
+        let mut snap=response_body(&get(agent.clone(),"/v1/profile-groups",&read).await)["data"].clone();
+        async fn edit(agent:Arc<crate::ipc::Agent>,token:&str,rev:i64,key:&str,change:serde_json::Value)->String {
+            request(agent,"POST","/v1/profile-groups",token,Some(serde_json::json!({"edit":{"expected_revision":rev,"change":change}})),&[("Idempotency-Key",key)]).await
+        }
+        let change=serde_json::json!({"action":"create","name":"API Group A"});
+        let first=edit(agent.clone(),&write,snap["revision"].as_i64().unwrap(),"group-create",change.clone()).await;
+        assert!(first.starts_with("HTTP/1.1 200"));let created=response_body(&first)["data"].clone();
+        assert_eq!(created["groups"].as_array().unwrap().len(),1);assert_eq!(created["members"],serde_json::json!([]));
+        let replay=edit(agent.clone(),&write,snap["revision"].as_i64().unwrap(),"group-create",change).await;
+        assert_eq!(response_body(&first),response_body(&replay));
+        assert!(edit(agent.clone(),&write,snap["revision"].as_i64().unwrap(),"group-create",serde_json::json!({"action":"create","name":"different"})).await.starts_with("HTTP/1.1 409"));
+        assert!(edit(agent.clone(),&write,snap["revision"].as_i64().unwrap(),"stale",serde_json::json!({"action":"create","name":"Stale"})).await.starts_with("HTTP/1.1 409"));
+        let id=created["groups"][0]["id"].as_str().unwrap().to_owned();
+        snap=response_body(&get(agent.clone(),"/v1/profile-groups",&read).await)["data"].clone();
+        let second=edit(agent.clone(),&write,snap["revision"].as_i64().unwrap(),"group-second",serde_json::json!({"action":"create","name":"API Group B"})).await;
+        assert!(second.starts_with("HTTP/1.1 200"));let second=response_body(&second)["data"].clone();
+        assert_eq!(second["groups"].as_array().unwrap().len(),1,"A write-only token never receives the other group's metadata");
+        let id2=second["groups"][0]["id"].as_str().unwrap().to_owned();
+        let persona=agent.dispatch_public("personas.list",serde_json::json!({})).await.unwrap()[0]["id"].as_str().unwrap().to_owned();
+        let profile=agent.dispatch_public("profiles.upsert",profile_input("Grouped via API",&persona,None)).await.unwrap()["id"].as_str().unwrap().to_owned();
+        for (key,change) in [
+            ("rename",serde_json::json!({"action":"rename","id":id,"name":"Renamed"})),
+            ("assign",serde_json::json!({"action":"assign","profile_ids":[profile],"group_id":id})),
+            ("reorder-profiles",serde_json::json!({"action":"reorder_profiles","profile_ids":[profile],"group_id":id,"previous_id":null,"next_id":null})),
+            ("reorder-group",serde_json::json!({"action":"reorder_group","id":id2,"previous_id":null,"next_id":id})),
+            ("delete",serde_json::json!({"action":"delete","id":id})),
+        ] {
+            snap=response_body(&get(agent.clone(),"/v1/profile-groups",&read).await)["data"].clone();
+            assert!(edit(agent.clone(),&write,snap["revision"].as_i64().unwrap(),key,change).await.starts_with("HTTP/1.1 200"),"Native group action {key}");
+        }
+        let native=agent.dispatch_public("profileGroups.list",serde_json::json!({})).await.unwrap();
+        assert_eq!(native["groups"].as_array().unwrap().len(),1);
+        assert!(native["members"].as_array().unwrap().iter().any(|m|m["profile_id"]==profile && m["group_id"].is_null()));
+        assert_eq!(agent.dispatch_public("profiles.get",serde_json::json!({"id":profile})).await.unwrap()["name"],"Grouped via API");
+        agent.close_for_tests().await;
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn workspace_token_context_is_opaque_owner_bound_and_rechecks_revocation() {
+        let _env=crate::ENV.lock().unwrap_or_else(|e|e.into_inner());let _home=TestHome::new("workspace-api-access");
+        let agent=crate::ipc::Agent::new().await.unwrap();
+        let a=agent.dispatch_public("localApi.tokens.create",serde_json::json!({"name":"A","scopes":["cookies:read","cookies:write"]})).await.unwrap();
+        let b=agent.dispatch_public("localApi.tokens.create",serde_json::json!({"name":"B","scopes":["cookies:read"]})).await.unwrap();
+        let access=ApiAccess::new(&api_token_hash(a["token"].as_str().unwrap()),vec!["cookies:read"]);
+        let writer=ApiAccess::new(&api_token_hash(a["token"].as_str().unwrap()),vec!["cookies:write"]);
+        let other=ApiAccess::new(&api_token_hash(b["token"].as_str().unwrap()),vec!["cookies:read"]);
+        assert_eq!(access.owner(),writer.owner());assert_ne!(access.owner(),other.owner());access.check(&agent).await.unwrap();
+        let forbidden=ApiAccess::new(&api_token_hash(b["token"].as_str().unwrap()),vec!["cookies:write"]);
+        assert_eq!(forbidden.check(&agent).await.unwrap_err().downcast_ref::<crate::ipc::Coded>().unwrap().code,"api.insufficientScope");
+        agent.dispatch_public("localApi.tokens.revoke",serde_json::json!({"id":a["id"]})).await.unwrap();
+        assert_eq!(access.check(&agent).await.unwrap_err().downcast_ref::<crate::ipc::Coded>().unwrap().code,"api.unauthenticated");
+        assert!(other.check(&agent).await.is_ok());agent.close_for_tests().await;
     }
 
     #[test]

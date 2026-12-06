@@ -571,7 +571,7 @@ fn list(
         "ck.invalid",
     )?;
     let query = query.trim().to_lowercase();
-    let filter = tags.tag("filter", &json!([query, domain, only_session]))?;
+    let filter = tags.tag("filter", &json!([tags.context, query, domain, only_session]))?;
     let mut rows: Vec<_> = snapshot
         .rows
         .iter()
@@ -1037,6 +1037,10 @@ mod tests {
         .await;
         assert_ne!(first["records"][0]["id"], other["records"][0]["id"]);
         let cursor = first["next_cursor"].clone();
+        let other_actor=Tags{context:"another-local-token",vault:&vault,profile:"a"};
+        let wrong_actor=execute(&mut jar,&other_actor,request(json!({"action":"list","cursor":cursor})),||async{Ok(())}).await;
+        assert!(wrong_actor.is_err(),"A cursor must not cross actor/Token boundaries even within the same profile");
+        assert_eq!(wrong_actor.unwrap_err().downcast_ref::<crate::ipc::Coded>().unwrap().code,"ck.changed");
         let next = execute(
             &mut jar,
             &tags,

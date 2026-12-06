@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Actual packaged Tauri controls + loopback API, in the Python-owned fixture.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,6 +12,9 @@ const { chromium } = await import(pathToFileURL(process.env.FURY_PLAYWRIGHT ||
 const [endpoint, port] = process.argv.slice(2);
 const browser = await chromium.connectOverCDP(endpoint);
 const page = browser.contexts()[0].pages()[0];
+const currentEntry=readFileSync(resolve('desktop/dist/index.html'),'utf8').match(/src="\/assets\/([^"]+)"/)[1];
+await page.waitForLoadState('domcontentloaded');
+assert.ok((await page.locator('script[type=module]').getAttribute('src')).endsWith('/assets/'+currentEntry),'Native local API verification must load the current built frontend');
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -67,6 +71,8 @@ try {
   for (const name of ['读取本机 Android 设备状态','启动本机 Android 设备','停止本机 Android 设备']) {
     assert.equal(await page.getByRole('checkbox',{name,exact:true}).isChecked(),false,'Device permissions are opt-in');
   }
+  const workspaceScopes=['读取 Cookie 信息（不含内容）','读取与导出 Cookie 内容','导入、编辑与删除 Cookie','读取访问网站与标签页','清理明确确认的站点数据','读取环境分组与顺序','管理环境分组与顺序','切换到已运行的环境'];
+  for(const name of workspaceScopes){const control=page.getByRole('checkbox',{name,exact:true});assert.equal(await control.isChecked(),false,'New workspace authority is opt-in');await control.check();}
   await page.getByRole('checkbox',{name:'读取本机 Android 设备状态',exact:true}).check();
   await page.getByRole('checkbox', { name: '读取本机任务摘要', exact: true }).check();
   await page.getByRole('checkbox', { name: '读取本机环境体检结论', exact: true }).check();
@@ -102,6 +108,17 @@ try {
   const identity = await (await get('/identity')).json();
   assert.equal(identity.data.scope, 'local');
   assert.ok(identity.data.scopes.includes('tasks:read') && identity.data.scopes.includes('health:read'));
+  for(const scope of ['cookies:read','cookies:export','cookies:write','sites:read','sites:clear','profile-groups:read','profile-groups:write','profiles:focus'])assert.ok(identity.data.scopes.includes(scope),'Native selected workspace scope persists');
+  const editGroup=async(change,revision,key)=>fetch(`http://127.0.0.1:${port}/v1/profile-groups`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({edit:{expected_revision:revision,change}})});
+  const initialGroups=(await(await get('/profile-groups')).json()).data;
+  const groupCreate={action:'create',name:'Native API group'};
+  let groupReply=await editGroup(groupCreate,initialGroups.revision,'native-group-create');assert.equal(groupReply.status,200);const group=(await groupReply.json()).data;
+  groupReply=await editGroup(groupCreate,initialGroups.revision,'native-group-create');assert.equal(groupReply.status,200);assert.deepEqual((await groupReply.json()).data,group);
+  assert.equal((await editGroup({action:'create',name:'Stale group'},initialGroups.revision,'native-stale-group')).status,409);
+  assert.equal((await editGroup({action:'assign',profile_ids:['not-local'],group_id:group.groups[0].id},group.revision,'native-group-no-profile-authority')).status,403,'Group authority alone does not grant membership edits');
+  groupReply=await editGroup({action:'delete',id:group.groups[0].id},group.revision,'native-group-delete');assert.equal(groupReply.status,200);
+  assert.deepEqual((await(await get('/profile-groups')).json()).data.groups,initialGroups.groups);
+  console.log('WORKSPACE_API_NATIVE: PASS (actual packaged Token controls; all 8 new grants default off; explicit selection persists; UI-created token performs real group create/replay/conflict/delete; membership requires separate profile write authority)');
   assert.equal((await get('/tasks')).status, 200);
   const proxies = await (await get('/proxies?limit=1&sort=name')).json();
   assert.equal(proxies.data.length, 1);
@@ -149,6 +166,17 @@ try {
       await button('保存设置').focus();
       assert.equal(await button('保存设置').evaluate(el => el === document.activeElement), true);
       await page.screenshot({ path: resolve(`dist-win/pm06-local-api/${theme === '深色' ? 'dark' : 'light'}-${size.width}.png`) });
+      const permissions=page.getByRole('group',{name:'网站与登录数据',exact:true});
+      await permissions.scrollIntoViewIfNeeded();
+      assert.equal(await permissions.getByRole('checkbox').count(),5);
+      assert.equal(await page.getByRole('group',{name:'环境与分组',exact:true}).getByRole('checkbox').count(),9);
+      await page.getByRole('checkbox',{name:'读取 Cookie 信息（不含内容）',exact:true}).focus();
+      await page.keyboard.press('Space');
+      assert.equal(await page.getByRole('checkbox',{name:'读取 Cookie 信息（不含内容）',exact:true}).isChecked(),true);
+      await page.keyboard.press('Space');
+      assert.equal(await page.getByRole('checkbox',{name:'读取 Cookie 信息（不含内容）',exact:true}).isChecked(),false);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      await page.screenshot({path:resolve(`dist-win/pm06-local-api/permissions-${theme === '深色' ? 'dark' : 'light'}-${size.width}.png`)});
     }
     await button('完成').click();
   }

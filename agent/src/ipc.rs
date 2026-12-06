@@ -638,6 +638,22 @@ impl Agent {
             .await
     }
 
+    pub(crate) async fn require_workspace_api(&self, token_hash: &str, required: &[String]) -> anyhow::Result<()> {
+        let scopes=self.store.api_token_scopes(token_hash,time::OffsetDateTime::now_utc().unix_timestamp()).await?
+            .ok_or_else(||Coded{code:"api.unauthenticated",message:"api.unauthenticated".into()})?;
+        if !required.iter().all(|required|scopes.contains(required)) {
+            return Err(Coded{code:"api.insufficientScope",message:"api.insufficientScope".into()}.into());
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn api_require_local_profile(&self, id: &str) -> anyhow::Result<()> {
+        if self.store.profile(id).await?.is_none() || self.running.lock().await.get(id).is_some_and(|entry|entry.server.is_some()) {
+            anyhow::bail!("api.resourceNotFound");
+        }
+        Ok(())
+    }
+
     pub async fn claim_api_idempotency(
         &self,
         token_hash: &str,
@@ -3197,7 +3213,7 @@ impl Agent {
                     .ok_or_else(|| anyhow::anyhow!("profile.operationUnavailable"))?;
                 // The worker owns launch -> exchange -> normal close. A vanished
                 // client drops only this waiter, never the mandatory cleanup.
-                tokio::spawn(agent.exchange_cookies(id, incoming, actor, request)).await
+                tokio::spawn(agent.exchange_cookies(id, incoming, actor, request, None, true)).await
                     .map_err(|_| Coded { code: "ck.outcomeUnknown", message: "ck.outcomeUnknown".into() })?
             }
 

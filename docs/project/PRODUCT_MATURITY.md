@@ -2428,4 +2428,6 @@ installed-before／installed-identity.json与恢复截图。运行故障RED保�
 
 已核对的参考差异：其OpenAPI全局security为空；delete-cache明确接受但忽略type；new-identity只给profile_id；start允许额外launch_args；Firefox返回Playwright URL。Fury不复制这些隐含授权／范围扩大／任意启动参数行为。额外启动参数须既有受控白名单并保留代理／内核／远程调试边界；Firefox在AG04真实验证前不伪造ws.playwright或把BiDi地址填入CDP／Playwright字段。该Firefox连接能力作为AG04的观察，不借兼容适配将其标成已实现。
 
-原AG05只列PM06为完整依赖，漏了Cookie、缓存与身份领域服务，现原位修正。基础状态／列表／正常启动停止可先实现与验证，但14操作完整关单必须等待对应领域验收。该缺口是内部实施依赖，owner为开发者，不是需要用户补凭据的外部阻塞。下一就绪核心项仍为EW21；本节不增加已完成数量、不称AG05已交付。验收继续包含正常Key接入、旧客户端失败说明、权限撤销、并发／重复／回执恢复及双平台原生连接界面。
+原AG05只列PM06为完整依赖，漏了Cookie、缓存与身份领域服务，现原位修正。基础状态／列表／正常启动停止可先实现与验证，但14操作完整关单必须等待对应领域验收。该缺口是内部实施依赖，owner为开发者，不是需要用户补凭据的外部阻塞。当前执行顺序以[STATE](STATE.md)为准；本节不增加已完成数量、不称AG05已交付。验收继续包含正常Key接入、旧客户端失败说明、权限撤销、并发／重复／回执恢复及双平台原生连接界面。
+
+EW22 已实现领域的原生本地 HTTP 合同与证据见[环境工作台 §39](ENVIRONMENT_WORKSPACE.md#39-ew22-同领域本地-http-适配实施合同)：复用分组、Cookie、活动、精确清理及focus服务，旧Token不扩权。原生 /v1 这9个method／path不是本表的AdsPower兼容入口，不关闭AG05或未满足的Firefox／HTTP缓存／身份重建依赖。

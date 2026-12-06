@@ -1034,7 +1034,9 @@ export type LocalApiScope =
   | "status:read" | "personas:read" | "profiles:read" | "profiles:write"
   | "profiles:start" | "profiles:stop" | "proxies:read" | "proxies:write"
   | "proxies:import" | "proxies:check" | "proxies:rotate" | "proxies:credentials:read"
-  | "tasks:read" | "tasks:cancel" | "health:read" | "devices:read" | "devices:start" | "devices:stop";
+  | "tasks:read" | "tasks:cancel" | "health:read" | "devices:read" | "devices:start" | "devices:stop"
+  | "cookies:read" | "cookies:export" | "cookies:write" | "sites:read" | "sites:clear"
+  | "profile-groups:read" | "profile-groups:write" | "profiles:focus";
 
 export interface LocalApiToken {
   id: string;

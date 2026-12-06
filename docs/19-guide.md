@@ -527,8 +527,10 @@ history archive or database copy. Close the view to release it. Larger histories
 need a shorter range rather than silent truncation. Team environments must be
 running under the current local lease and require View, Launch and Read site
 activity. Cookie export permission alone does not grant history access.
-Public HTTP activity APIs remain outside this desktop delivery until their
-explicit token scopes and EW22 contract are implemented.
+The opt-in local HTTP API also exposes the same activity snapshots with an
+explicit `sites:read` grant. Its snapshots belong to that Token and browser
+run, not to another Token or the desktop session. Team activity remains on
+the existing authenticated desktop transport.
 
 
 ## Previewing and importing cookies
@@ -612,3 +614,70 @@ incomplete default-context observation is never labelled an entire-environment
 file. Windows and Linux native validation and any outstanding observations are
 recorded in the [environment workspace plan](project/ENVIRONMENT_WORKSPACE.md),
 §35; no new installer is implied.
+
+## Local API: groups, cookies, visited sites and cleanup
+
+Open **Settings → Local API**, enable the loopback listener, and create a
+named Token with only the grants your script needs. The eight new workspace
+grants start unchecked. Existing Tokens, including old wildcard Tokens, do
+not gain them automatically. The complete request schemas and errors are in
+[OpenAPI](api/openapi-v1.yaml); the service listens only on this computer,
+rejects browser `Origin` headers and does not accept team-session credentials.
+
+| What the script does | Grant | Endpoint under `/v1` |
+| --- | --- | --- |
+| Read business groups and stable order | `profile-groups:read` | `GET /profile-groups` |
+| Create, rename, delete or reorder groups | `profile-groups:write` | `POST /profile-groups` |
+| Move/reorder environments within groups | Above plus `profiles:write` | Same versioned group command |
+| Switch to an already running environment | `profiles:focus` | `POST /profiles/{id}/focus` |
+| Read Cookie names, flags and revision, not values | `cookies:read` | `GET /profiles/{id}/cookies` |
+| Explicitly reveal values or preview/read an export | `cookies:export` | Cookie endpoint with `reveal=true` or typed POST command |
+| Preview imports, import/edit/delete Cookies | `cookies:write` | `POST /profiles/{id}/cookies` |
+| Read retained visited sites and current tabs | `sites:read` | `POST /profiles/{id}/sites` |
+| Preview/confirm exact site-data removal | `sites:clear` | `POST /profiles/{id}/site-cleanups` |
+
+Cookie POST bodies use `{"operation": {...}}`; optional `request_id` is a
+client-generated UUID for progress/cancellation. Group changes use
+`{"edit":{"expected_revision":REVISION,"change":{...}}}`. Keep the revision,
+Cookie target/revision and preview Token exactly as received. A changed
+snapshot means read a fresh preview, not retry with an invented version.
+
+**Read without opening another browser.** GET never starts a closed environment.
+Cookie POST also defaults to `start_if_closed:false`. Explicitly setting it to
+true additionally requires `profiles:start`; normal proxy checks and launch
+ownership apply, and the operation closes only the temporary browser it
+actually opened. An existing browser stays open. Site history reads do not
+start environments; current tabs require an already running managed connection.
+
+**Preview, then confirm.** Send `site_plan` with the exact HTTP(S) origin and
+selected data types. Review the counts and any unavailable type. Submit
+`site_apply` with unchanged input, the returned Token and `ack:true`. Chromium
+supports its verified scoped Cookie/LocalStorage/IndexedDB/CacheStorage types;
+Firefox supports verified first-party LocalStorage/IndexedDB only. Offline
+CacheStorage is not HTTP network cache. Unknown Firefox partitions and
+auto-increment stores stay guarded rather than displaying a false success.
+No command falls back to clearing the entire environment.
+
+**Handle repeats and cancellation explicitly.** Group changes, focus and
+irreversible Cookie/cleanup commands require `Idempotency-Key`. The same key
+and payload read the known response; a different payload conflicts, and work
+already in progress is not dispatched twice. The original native `request_id`
+receipt also prevents a disconnected write from being blindly replayed.
+`GET /profiles/{id}/cookies/operation?request_id=UUID` reports this Token's
+progress; POST to that path with `{"request_id":"UUID"}` requests cancellation
+only of work not yet dispatched. Other Tokens and desktop requests are not
+controllable with the same UUID.
+
+**Keep sensitive reads out of receipts.** Exported Cookie contents and activity
+results are not written to durable HTTP replay storage, even when an
+Idempotency-Key is supplied. Activity URLs remain query/fragment-masked unless
+the page command explicitly uses `full_url:true`. Native Token permissions and
+expiry/revocation are rechecked during work and before releasing sensitive
+results. Cookie writes never return values; request a separate authorized read.
+Revocation during a write stops unsubmitted steps; a write already dispatched
+may remain applied even when its response is withheld. Inspect current state
+before issuing a different request key.
+The existing HTTP request limit is 1 MiB, smaller than the desktop file-import
+limit. An unconfirmed/partial result calls for inspection, not an automatic
+repeat. These endpoints do not include the AdsPower compatibility surface or
+Firefox capabilities still under development.

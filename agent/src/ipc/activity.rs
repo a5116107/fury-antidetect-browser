@@ -4,18 +4,64 @@ use super::{cookies::actor_key, Agent, Coded};
 use crate::activity::{Kind, Request, Snapshot};
 use serde_json::{json, Value};
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+    id: String,
+    server: Option<crate::sync::Server>,
+    request: Request,
+}
+
 impl Agent {
     pub(super) async fn site_activity(&self, params: Value) -> anyhow::Result<Value> {
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Input {
-            id: String,
-            server: Option<crate::sync::Server>,
-            request: Request,
-        }
         let input: Input = serde_json::from_value(params).map_err(|_| error("activity.invalid"))?;
+        self.site_activity_as(input, None).await
+    }
+    pub(crate) async fn api_site_activity(
+        &self,
+        id: String,
+        request: Request,
+        access: crate::http::ApiAccess,
+    ) -> anyhow::Result<Value> {
+        access.check(self).await?;
+        self.api_require_local_profile(&id).await?;
+        self.site_activity_as(
+            Input {
+                id,
+                request,
+                server: None,
+            },
+            Some(access),
+        )
+        .await
+    }
+    async fn activity_authority(
+        &self,
+        id: &str,
+        server: Option<&crate::sync::Server>,
+        api: Option<&crate::http::ApiAccess>,
+    ) -> anyhow::Result<()> {
+        if let Some(access) = api {
+            access.check(self).await?;
+            self.api_require_local_profile(id).await?;
+        }
+        self.profile_data_authority(
+            id,
+            fury_shared::api::ProfileDataAction::SiteActivity,
+            server,
+        )
+        .await
+    }
+    async fn site_activity_as(
+        &self,
+        input: Input,
+        api: Option<crate::http::ApiAccess>,
+    ) -> anyhow::Result<Value> {
         uuid::Uuid::parse_str(&input.id).map_err(|_| error("activity.invalid"))?;
-        let actor = actor_key(input.server.as_ref());
+        let actor = api.as_ref().map_or_else(
+            || actor_key(input.server.as_ref()),
+            crate::http::ApiAccess::owner,
+        );
         if let Request::Cancel { request_id } = &input.request {
             let registry = self
                 .profile_operations
@@ -81,12 +127,8 @@ impl Agent {
                 _ => return Err(error("activity.historyUnavailable")),
             }
         };
-        self.profile_data_authority(
-            &input.id,
-            fury_shared::api::ProfileDataAction::SiteActivity,
-            input.server.as_ref(),
-        )
-        .await?;
+        self.activity_authority(&input.id, input.server.as_ref(), api.as_ref())
+            .await?;
         let result = match input.request {
             Request::Read { request_id, days } => {
                 uuid::Uuid::parse_str(&request_id).map_err(|_| error("activity.invalid"))?;
@@ -112,12 +154,8 @@ impl Agent {
                     .await
                     .map_err(|_| error("activity.historyBusy"))?
                     .map_err(map_error)?;
-                self.profile_data_authority(
-                    &input.id,
-                    fury_shared::api::ProfileDataAction::SiteActivity,
-                    input.server.as_ref(),
-                )
-                .await?;
+                self.activity_authority(&input.id, input.server.as_ref(), api.as_ref())
+                    .await?;
                 let id = self
                     .activity
                     .insert(&input.id, actor, run.clone(), snapshot)
@@ -163,12 +201,8 @@ impl Agent {
         }
         .map_err(map_error)?;
         // Revoke/sign-out/lease loss during a read never releases old data.
-        self.profile_data_authority(
-            &input.id,
-            fury_shared::api::ProfileDataAction::SiteActivity,
-            input.server.as_ref(),
-        )
-        .await?;
+        self.activity_authority(&input.id, input.server.as_ref(), api.as_ref())
+            .await?;
         crate::activity::cancelled(&operation.control.cancel).map_err(map_error)?;
         Ok(result)
     }

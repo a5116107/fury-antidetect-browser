@@ -47,7 +47,7 @@ impl Agent {
         &self,
         id: &str,
         request: &str,
-        actor: Option<&crate::sync::Server>,
+        actor: [u8;32],
     ) -> anyhow::Result<()> {
         let key = format!("cookie_operation:{id}");
         let mut history: Vec<Receipt> = self
@@ -77,7 +77,7 @@ impl Agent {
             0,
             Receipt {
                 request_id: request.into(),
-                actor: actor_key(actor),
+                actor,
                 state: "running".into(),
             },
         );
@@ -203,6 +203,10 @@ impl Agent {
         actor: Option<&crate::sync::Server>,
         cancel: bool,
     ) -> anyhow::Result<Value> {
+        self.cookie_progress_as(id,request,actor_key(actor),cancel)
+    }
+
+    fn cookie_progress_as(&self,id:&str,request:&str,actor:[u8;32],cancel:bool)->anyhow::Result<Value> {
         let control = self
             .profile_operations
             .lock()
@@ -215,7 +219,7 @@ impl Agent {
         let mut slot = control.cookie.lock().unwrap_or_else(|e| e.into_inner());
         let Some(progress) = slot
             .as_mut()
-            .filter(|p| p.request_id == request && p.actor == actor_key(actor))
+            .filter(|p| p.request_id == request && p.actor == actor)
         else {
             return Ok(json!({"active":false}));
         };
@@ -288,11 +292,14 @@ impl Agent {
         incoming: Exchange,
         actor: Option<crate::sync::Server>,
         request: String,
+        api: Option<crate::http::ApiAccess>,
+        start_if_closed: bool,
     ) -> anyhow::Result<Value> {
         let operation = self.profile_operation(&id).await?;
         let receipt = incoming.receipt();
         let batched=incoming.batched();
-        if receipt { self.reserve_cookie_request(&id,&request,actor.as_ref()).await?; }
+        let owner=api.as_ref().map_or_else(||actor_key(actor.as_ref()),crate::http::ApiAccess::owner);
+        if receipt { self.reserve_cookie_request(&id,&request,owner).await?; }
         *operation
             .control
             .cookie
@@ -302,12 +309,13 @@ impl Agent {
             stage: "preparing".into(),
             cancel_requested: false,
             can_cancel: true,
-            actor: actor_key(actor.as_ref()),
+            actor: owner,
             batched,
         });
         let action = incoming.authority();
         let mut opened_here = false;
         let result = async {
+            if api.is_some() {self.cookie_authority(&id,action,actor.as_ref(),api.as_ref()).await?;}
             operation.cookie_cancelled()?;
             let open = {
                 let running = self.running.lock().await;
@@ -321,6 +329,7 @@ impl Agent {
             let ws = match open {
                 Some(ws) => ws,
                 None => {
+                    if !start_if_closed {return Err(Coded{code:"api.startRequired",message:"api.startRequired".into()}.into());}
                     if actor.is_some() { return Err(Coded { code: "ck.debugRequired", message: "ck.debugRequired".into() }.into()); }
                     operation.cookie_stage("starting",true);
                     let launched = self.launch_with_operation(&id, None, None, None, None, true, false, false, &operation).await?;
@@ -335,11 +344,11 @@ impl Agent {
             let snapshot_scope={
                 let running=self.running.lock().await;let entry=running.get(&id).ok_or_else(||Coded{code:"ck.changed",message:"ck.changed".into()})?;
                 let capability=entry.health.as_ref().map(|health|json!({"engine":health.expected["engine"],"major":health.expected["engine_major"],"clientHints":health.expected["clientHints"]})).unwrap_or(Value::Null);
-                format!("{}:{:x}:{:x}",id,sha2::Sha256::digest(serde_json::to_vec(&capability)?),sha2::Sha256::digest(actor_key(actor.as_ref())))
+                format!("{}:{:x}:{:x}",id,sha2::Sha256::digest(serde_json::to_vec(&capability)?),sha2::Sha256::digest(owner))
             };
             operation.cookie_cancelled()?;
             operation.cookie_stage("authorizing",true);
-            self.profile_data_authority(&id, action, actor.as_ref()).await?;
+            self.cookie_authority(&id, action, actor.as_ref(),api.as_ref()).await?;
             // Once a protocol write is dispatched it is not a reversible
             // cancellation point. Report its actual result, then close normally.
             if !batched {operation.begin_cookie_exchange()?;}
@@ -351,15 +360,15 @@ impl Agent {
                         "scope":if crate::bidi::is_endpoint(&ws){"default_partition"}else{"profile"},
                         "complete":!crate::bidi::is_endpoint(&ws)})),
                     Exchange::Manage(request) if batched => {
-                        crate::cookies::manage::run(&ws,&id,&snapshot_scope,self.store.vault(),request,|dispatch| {let operation=&operation;let actor=&actor;let id=&id;let agent=self.as_ref();async move {
-                            agent.profile_data_authority(&id,action,actor.as_ref()).await?;
+                        crate::cookies::manage::run(&ws,&id,&snapshot_scope,self.store.vault(),request,|dispatch| {let operation=&operation;let actor=&actor;let api=&api;let id=&id;let agent=self.as_ref();async move {
+                            agent.cookie_authority(&id,action,actor.as_ref(),api.as_ref()).await?;
                             if dispatch {operation.begin_cookie_exchange()?;}else{operation.cookie_stage("exchanging",true);operation.cookie_cancelled()?;}
                             Ok(())
                         }}).await
                     },
                     Exchange::Manage(request) => crate::cookies::manage::run(&ws,
                         &id,&snapshot_scope,self.store.vault(),request,
-                        |_|self.profile_data_authority(&id,action,actor.as_ref())).await,
+                        |_|self.cookie_authority(&id,action,actor.as_ref(),api.as_ref())).await,
                 }
             };
             let result = tokio::time::timeout(Duration::from_secs(if batched{300}else{30}), exchange).await
@@ -368,7 +377,7 @@ impl Agent {
             // Import may have applied: the coded error tells the operator to
             // inspect current state rather than repeating the write blindly.
             operation.cookie_stage("confirming",false);
-            if !batched || !receipt {self.profile_data_authority(&id, action, actor.as_ref()).await?;}
+            if !batched || !receipt {self.cookie_authority(&id, action, actor.as_ref(),api.as_ref()).await?;}
             Ok(result)
         }.await;
         operation.cookie_stage("finishing", false);
@@ -390,6 +399,24 @@ impl Agent {
                 message: "ck.outcomeUnknown".into(),
             })?; }
         result.map_err(super::core_error)
+    }
+
+    async fn cookie_authority(&self,id:&str,action:fury_shared::api::ProfileDataAction,actor:Option<&crate::sync::Server>,api:Option<&crate::http::ApiAccess>)->anyhow::Result<()> {
+        if let Some(access)=api {access.check(self).await?;self.api_require_local_profile(id).await?;}
+        self.profile_data_authority(id,action,actor).await
+    }
+
+    pub(crate) async fn api_cookie_command(self:&Arc<Self>,id:String,request:crate::cookies::manage::Request,request_id:String,start:bool,access:crate::http::ApiAccess)->anyhow::Result<Value> {
+        access.check(self).await?;
+        self.api_require_local_profile(&id).await?;
+        tokio::spawn(Arc::clone(self).exchange_cookies(id,Exchange::Manage(request),None,request_id,Some(access),start)).await
+            .map_err(|_|Coded{code:"ck.outcomeUnknown",message:"ck.outcomeUnknown".into()})?
+    }
+
+    pub(crate) async fn api_cookie_progress(&self,id:&str,request:&str,cancel:bool,access:&crate::http::ApiAccess)->anyhow::Result<Value> {
+        access.check(self).await?;
+        self.api_require_local_profile(id).await?;
+        self.cookie_progress_as(id,request,access.owner(),cancel)
     }
 }
 
@@ -546,12 +573,12 @@ mod tests {
         );
         assert!(agent.profile_operation("p1").await.is_ok());
         agent
-            .reserve_cookie_request("p1", "completed-request", Some(&actor))
+            .reserve_cookie_request("p1", "completed-request", actor_key(Some(&actor)))
             .await
             .unwrap();
         assert_eq!(
             agent
-                .reserve_cookie_request("p1", "completed-request", Some(&actor))
+                .reserve_cookie_request("p1", "completed-request", actor_key(Some(&actor)))
                 .await
                 .unwrap_err()
                 .downcast_ref::<Coded>()
@@ -565,7 +592,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             agent
-                .reserve_cookie_request("p1", "completed-request", Some(&actor))
+                .reserve_cookie_request("p1", "completed-request", actor_key(Some(&actor)))
                 .await
                 .unwrap_err()
                 .downcast_ref::<Coded>()
@@ -574,14 +601,14 @@ mod tests {
             "ck.alreadyHandled"
         );
         agent
-            .reserve_cookie_request("p1", "restart-request", Some(&actor))
+            .reserve_cookie_request("p1", "restart-request", actor_key(Some(&actor)))
             .await
             .unwrap();
         agent.store.close_for_tests().await;
         let reopened = Agent::new().await.unwrap();
         assert_eq!(
             reopened
-                .reserve_cookie_request("p1", "restart-request", Some(&actor))
+                .reserve_cookie_request("p1", "restart-request", actor_key(Some(&actor)))
                 .await
                 .unwrap_err()
                 .downcast_ref::<Coded>()
