@@ -184,3 +184,38 @@ async fn script_pipe_writes_are_bounded_even_when_the_receiver_never_reads() {
     let (mut writer,_reader)=tokio::io::duplex(1);
     assert_eq!(code(script::worker::send(&mut writer,&json!({"reply":"x".repeat(4096)})).await),"wf.timeout");
 }
+
+#[test]
+fn script_files_import_as_new_untrusted_drafts_and_export_only_portable_content() {
+    for (file,language) in [("Example.js",script::Language::Javascript),("Example.py",script::Language::Python)] {
+        let imported=exchange::import(file,"main source".as_bytes()).unwrap();
+        assert_eq!(imported.graph.script.as_ref().unwrap().language,language);
+        assert_eq!(imported.graph.script.as_ref().unwrap().source,"main source");
+        assert!(!imported.graph.script.as_ref().unwrap().use_credentials);
+        assert!(exchange::import("outside.exe",b"data").is_err());
+    }
+    let mut library=Library::default();let id=library.save_draft("",0,"Portable","Notes",graph()).unwrap();
+    let exported=exchange::export(&library.flows[0],"json").unwrap();
+    let value:Value=serde_json::from_str(&exported).unwrap();
+    for key in ["id","versions","script_trust","bindings","trust_revision"] {assert!(value.get(key).is_none());}
+    let imported=exchange::import("flow.json",exported.as_bytes()).unwrap();assert_eq!(imported.name,"Portable");
+    assert_eq!(graph_digest(&imported.graph).unwrap(),graph_digest(&library.flows[0].draft).unwrap());
+    let mut forged=value.clone();forged["script_trust"]=json!({"runtime":{"path":"PRIVATE_MACHINE_PATH"}});
+    assert!(exchange::import("flow.json",serde_json::to_string(&forged).unwrap().as_bytes()).is_err());
+    assert_eq!(code(library.pin(invocation(&id,9))),"wf.version");
+}
+
+#[test]
+fn portable_files_reject_bad_encodings_limits_paths_and_embedded_local_authority() {
+    for (name,bytes) in [("x.js",vec![0xff]),("x.py",Vec::new()),("../x.py",b"main".to_vec()),("x.js",vec![b'x';96*1024+1])] {
+        assert!(exchange::import(name,&bytes).is_err());
+    }
+    let g:Graph=serde_json::from_value(json!({"script":{"language":"python","source":"main","entrypoint":"main","timeout_ms":1000,"use_credentials":true}})).unwrap();
+    let portable=exchange::Portable{format:"fury.workflow".into(),version:1,name:"Portable".into(),notes:String::new(),graph:g};
+    let bytes=serde_json::to_vec(&portable).unwrap();
+    assert!(!exchange::import("copy.json",&bytes).unwrap().graph.script.unwrap().use_credentials);
+    let mut value=serde_json::to_value(portable).unwrap();value["version"]=json!(2);
+    assert_eq!(code(exchange::import("copy.json",&serde_json::to_vec(&value).unwrap())),"wf.fileVersion");
+    value["version"]=json!(1);value["graph"]["bindings"]=json!({"password":"PRIVATE_BINDING"});
+    assert_eq!(code(exchange::import("copy.json",&serde_json::to_vec(&value).unwrap())),"wf.fileInvalid");
+}

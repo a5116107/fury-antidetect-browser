@@ -315,6 +315,7 @@ fn main() {
             commands::bookmarks_delete,
             commands::farm_list,
             commands::workflows,
+            commands::workflow_file,
             commands::workflow_runtime,
             commands::farm_reload,
             commands::farm_create,

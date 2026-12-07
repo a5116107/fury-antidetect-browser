@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
 import {homedir} from 'node:os';
+import {readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
@@ -12,7 +14,43 @@ const until=async(check,label,timeout=60_000)=>{const end=Date.now()+timeout;whi
 const overflow=async()=>{const bad=await page.evaluate(()=>[...document.querySelectorAll('.wfEditor,.wfCanvas,.wfInspector,.wfRun,.wfStudio')].filter(e=>e.getClientRects().length&&e.scrollWidth>e.clientWidth+2).map(e=>e.className));assert.deepEqual(bad,[],'No horizontal scrolling inside workflow surfaces');};
 try{
  await page.waitForFunction(()=>!!window.__TAURI_INTERNALS__,undefined,{timeout:30_000});await page.waitForLoadState('domcontentloaded');assert.ok(await page.evaluate(()=>!!window.__TAURI_INTERNALS__));
- if(mode==='script'){
+ if(mode==='files'){
+  const home=process.env.FURY_SCRIPT_FILES_HOME;assert.ok(home);
+  const picker=(title,path,cancel=false)=>console.log(execFileSync('powershell',['-NoProfile','-NonInteractive','-Command',readFileSync(resolve('tools/verify-cookie-export-dialog.ps1'),'utf8')],{env:{...process.env,FURY_NATIVE_DIALOG_TITLE:title,FURY_NATIVE_FILE_HOME:home,FURY_NATIVE_SAVE_PATH:path,FURY_NATIVE_SAVE_CANCEL:cancel?'1':'0'},windowsHide:true,timeout:25000,encoding:'utf8'}).trim());
+  await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('深色').click();await button('完成').click();await page.getByRole('navigation').getByRole('button',{name:'任务中心',exact:true}).click();await button('流程').click();
+  const preview=()=>page.getByRole('dialog',{name:'检查导入的流程',exact:true});
+  const file=join(home,'导入样本.js'),source=`async function main(c){await c.browser.navigate({url:${JSON.stringify(url+'/files')}});return {result:await c.browser.read({selector:'h1'})};}`;
+  writeFileSync(file,source,'utf8');
+  await button('导入文件').click();picker('Import workflow or script',file,true);assert.equal(await preview().count(),0);
+  await button('导入文件').click();picker('Import workflow or script',file);await preview().waitFor();assert.equal(await preview().getByRole('textbox',{name:'脚本代码',exact:true}).inputValue(),source);
+  assert.equal(await preview().getByRole('button',{name:'检查并信任',exact:true}).isDisabled(),true);
+  await page.keyboard.press('Escape');await preview().getByRole('button',{name:'放弃更改',exact:true}).click();assert.equal(await button('导入样本').count(),0,'Preview cancellation creates no library record');
+  for(const [name,text] of [['broken.json','{'],['large.json','x'.repeat(98_305)],['forged.json',JSON.stringify({format:'fury.workflow',version:1,name:'Forged',notes:'',graph:{inputs:[],outputs:[],steps:[]},script_trust:{runtime:{path:'PRIVATE_LOCAL_RUNTIME'}}})]]){
+   const path=join(home,name);writeFileSync(path,text);await button('导入文件').click();picker('Import workflow or script',path);await page.getByRole('alert').waitFor();assert.equal(await preview().count(),0);
+  }
+  for(const language of ['JavaScript','Python']){
+   const ext=language==='JavaScript'?'js':'py',path=join(home,'原生'+language+'脚本.'+ext);
+   const source=language==='JavaScript'?`async function main(c){await c.browser.navigate({url:${JSON.stringify(url+'/file-js')}});return {result:await c.browser.read({selector:'h1'})};}`:`def main(c):\n    c['browser'].navigate({'url':${JSON.stringify(url+'/file-py')}})\n    return {'result':c['browser'].read({'selector':'h1'})}\n`;
+   writeFileSync(path,source,'utf8');await button('导入文件').click();picker('Import workflow or script',path);await preview().waitFor();
+   await preview().getByRole('textbox',{name:'返回字段名称',exact:true}).fill('result');await preview().getByRole('button',{name:'导入为新草稿',exact:true}).click();await editor().waitFor();
+   assert.equal(await editor().getByRole('textbox',{name:'脚本代码',exact:true}).inputValue(),source);await editor().getByRole('button',{name:'检查并信任',exact:true}).click();
+   await page.getByRole('dialog',{name:'检查并信任',exact:true}).getByRole('button',{name:'信任此代码及解释器',exact:true}).click();await editor().getByRole('button',{name:'撤销信任',exact:true}).waitFor();
+   await editor().getByRole('button',{name:'发布版本',exact:true}).click();await editor().getByText('已发布第 1 版',{exact:true}).waitFor();await editor().getByRole('button',{name:'在单个环境中试跑',exact:true}).click();
+   const task=page.getByRole('dialog',{name:'新建任务',exact:true});await task.getByRole('checkbox',{name:'Script environment',exact:true}).check();await task.getByRole('checkbox',{name:/允许此任务启动所选环境/}).check();await task.getByRole('button',{name:'保存任务',exact:true}).click();
+   const run=page.getByRole('dialog',{name:'流程执行详情',exact:true});await run.getByText('已暂停在下一步之前',{exact:true}).waitFor({timeout:30_000});await run.getByRole('button',{name:'继续运行',exact:true}).click();await until(async()=>await run.locator('.wfRunHead>.taskBadge').innerText()==='已完成','Imported actual script returns');await run.getByText('Ready',{exact:true}).waitFor();await run.getByRole('button',{name:'关闭',exact:true}).click();await button('流程').click();
+   const row=page.getByRole('row').filter({has:button('原生'+language+'脚本')});await row.getByRole('button',{name:'导出文件',exact:true}).click();
+   const exp=page.getByRole('dialog',{name:'导出文件',exact:true});await exp.waitFor();await exp.getByRole('button',{name:'选择保存位置',exact:true}).click();picker('Export workflow or script',join(home,'cancelled.json'),true);assert.equal(existsSync(join(home,'cancelled.json')),false);await exp.getByRole('button',{name:'取消',exact:true}).click();
+   await row.getByRole('button',{name:'导出文件',exact:true}).click();
+   const current=(await page.evaluate(()=>window.__TAURI_INTERNALS__.invoke('workflows',{action:'list',params:{}}))).items.find(d=>d.name==='原生'+language+'脚本');
+   await page.evaluate(d=>window.__TAURI_INTERNALS__.invoke('workflows',{action:'save',params:{id:d.id,revision:d.revision,name:d.name,notes:'Independent concurrent metadata update',graph:d.draft}}),current);
+   const stale=join(home,'stale-'+ext+'.json');await exp.getByRole('button',{name:'选择保存位置',exact:true}).click();picker('Export workflow or script',stale);await exp.getByRole('alert').waitFor();assert.equal(existsSync(stale),false,'Concurrent edit does not export a stale snapshot');await exp.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('alert').getByRole('button',{name:'重试',exact:true}).click();await until(async()=>await row.count()===1,'Library reload after a revision conflict');
+   const exported=join(home,'export-'+ext+'.json');await row.getByRole('button',{name:'导出文件',exact:true}).click();await exp.getByRole('button',{name:'选择保存位置',exact:true}).click();picker('Export workflow or script',exported);await exp.waitFor({state:'detached'});
+   const json=JSON.parse(readFileSync(exported,'utf8'));assert.equal(json.format,'fury.workflow');assert.equal(json.graph.script.source,source);assert.deepEqual(json.graph.outputs,['result']);for(const key of ['id','script_trust','source','versions','bindings','trust_revision'])assert.equal(Object.hasOwn(json,key),false);
+   await row.getByRole('button',{name:'导出文件',exact:true}).click();await exp.getByRole('combobox',{name:'文件格式',exact:true}).selectOption(language==='JavaScript'?'javascript':'python');const codeFile=join(home,'export-source.'+ext);await exp.getByRole('button',{name:'选择保存位置',exact:true}).click();picker('Export workflow or script',codeFile);await exp.waitFor({state:'detached'});assert.equal(readFileSync(codeFile,'utf8'),source);
+   await button('导入文件').click();picker('Import workflow or script',exported);await preview().waitFor();await preview().getByRole('textbox',{name:'流程名称',exact:true}).fill('独立重导入'+language);assert.equal(await preview().getByRole('textbox',{name:'脚本代码',exact:true}).inputValue(),source);await preview().getByRole('button',{name:'导入为新草稿',exact:true}).click();await editor().waitFor();assert.equal(await editor().getByRole('button',{name:'撤销信任',exact:true}).count(),0);assert.equal(await editor().getByRole('button',{name:'在单个环境中试跑',exact:true}).isDisabled(),true);await page.keyboard.press('Escape');await editor().waitFor({state:'detached'});
+  }
+  console.log('WORKFLOW_FILES_NATIVE: PASS actual OS import/save/cancel, UTF8 JS/Python preview/cancel/import/trust/browser execution; JSON and source export/readback; independent untrusted reimport; malformed/oversize/forged trust rejected; no credentials or local identity transfer');
+ }else if(mode==='script'){
   await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('深色').click();await button('完成').click();
   await page.getByRole('navigation').getByRole('button',{name:'任务中心',exact:true}).click();await button('流程').click();
   for(const language of ['JavaScript','Python']){

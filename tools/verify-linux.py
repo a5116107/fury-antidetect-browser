@@ -101,7 +101,7 @@ def stop_fixture_processes(home):
     return len(seen)
 
 
-def owned_window(pid, close=False, key=None, modifiers=()):
+def owned_window(pid, close=False, key=None, modifiers=(),title=None):
     """Find the owned X11 window; optionally send normal WM_DELETE_WINDOW."""
     x = ctypes.CDLL('libX11.so.6')
     pointer = ctypes.c_void_p
@@ -117,6 +117,10 @@ def owned_window(pid, close=False, key=None, modifiers=()):
         ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint)]
     x.XSendEvent.argtypes = [pointer, ulong, ctypes.c_int, ctypes.c_long, pointer]
     x.XFlush.argtypes = [pointer]
+    x.XFetchName.argtypes=[pointer,ulong,ctypes.POINTER(pointer)]
+    class Attributes(ctypes.Structure):
+        _fields_=[('x',ctypes.c_int),('y',ctypes.c_int),('width',ctypes.c_int),('height',ctypes.c_int),('border',ctypes.c_int),('depth',ctypes.c_int),('visual',pointer),('root',ulong),('klass',ctypes.c_int),('bit_gravity',ctypes.c_int),('win_gravity',ctypes.c_int),('backing_store',ctypes.c_int),('backing_planes',ulong),('backing_pixel',ulong),('save_under',ctypes.c_int),('colormap',ulong),('map_installed',ctypes.c_int),('map_state',ctypes.c_int),('all_events',ctypes.c_long),('your_events',ctypes.c_long),('no_events',ctypes.c_long),('override',ctypes.c_int),('screen',pointer)]
+    x.XGetWindowAttributes.argtypes=[pointer,ulong,ctypes.POINTER(Attributes)]
     class Data(ctypes.Union):
         _fields_ = [('longs', ctypes.c_long * 5), ('bytes', ctypes.c_char * 20)]
     class Client(ctypes.Structure):
@@ -150,6 +154,14 @@ def owned_window(pid, close=False, key=None, modifiers=()):
             finally:
                 if value: x.XFree(value)
             if owned:
+                attributes=Attributes()
+                if not x.XGetWindowAttributes(display,window,ctypes.byref(attributes)) or attributes.map_state!=2:continue
+                if title is not None:
+                    name=pointer()
+                    try:
+                        if not x.XFetchName(display,window,ctypes.byref(name)) or not name or ctypes.string_at(name).decode('utf-8',errors='replace')!=title:continue
+                    finally:
+                        if name:x.XFree(name)
                 rx = ctypes.c_int(); ry = ctypes.c_int(); width = ctypes.c_uint(); height = ctypes.c_uint()
                 border = ctypes.c_uint(); depth = ctypes.c_uint(); drawable_root = ulong()
                 if not x.XGetGeometry(display, window, ctypes.byref(drawable_root), ctypes.byref(rx), ctypes.byref(ry),
@@ -206,7 +218,7 @@ def click_pointer(pid,x_position,y_position):
     finally:x.XCloseDisplay(display)
 
 
-def type_input(pid, control, value):
+def type_input(pid, control, value,window_title=None):
     """Use native X11 keys/paste; never set a DOM/input value."""
     from gi.repository import Atspi
     text=str(value)
@@ -242,7 +254,7 @@ def type_input(pid, control, value):
             owner.stdin.write(text.encode('utf-8'));owner.stdin.close()
             import select
             assert select.select([owner.stdout],[],[],5)[0] and owner.stdout.readline()==b'CLIPBOARD_READY\n','Private native clipboard owner is ready'
-        x.XSetInputFocus(display,owned_window(pid),1,0);x.XSync(display,False)
+        x.XSetInputFocus(display,owned_window(pid,title=window_title),1,0);x.XSync(display,False)
         assert control.get_component_iface().grab_focus()
         deadline=time.monotonic()+3
         while not control.get_state_set().contains(Atspi.StateType.FOCUSED):

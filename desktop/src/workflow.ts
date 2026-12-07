@@ -18,7 +18,9 @@ export interface ScriptRuntime {language:WorkflowScript["language"];path:string;
 export interface ScriptTrust {revision:number;digest:string;source_digest:string;runtime:ScriptRuntime;created_ms:number}
 export interface WorkflowGraph {script?:WorkflowScript;inputs:WorkflowInput[];outputs:string[];steps:WorkflowStep[]}
 export interface WorkflowVersion {number:number;created_ms:number;digest:string;graph:WorkflowGraph}
-export interface WorkflowDocument {id:string;name:string;notes:string;revision:number;draft:WorkflowGraph;versions:WorkflowVersion[];next_version:number;trust_revision?:number;script_trust?:ScriptTrust}
+export interface WorkflowFileSource {name:string;sha256:string}
+export interface WorkflowImportPreview {name:string;notes:string;graph:WorkflowGraph;source:WorkflowFileSource}
+export interface WorkflowDocument {source?:WorkflowFileSource;id:string;name:string;notes:string;revision:number;draft:WorkflowGraph;versions:WorkflowVersion[];next_version:number;trust_revision?:number;script_trust?:ScriptTrust}
 export interface WorkflowInvocation {id:string;version:number;bindings:Record<string,unknown>;debug:boolean;draft_revision?:number|null;digest?:string;definition?:WorkflowGraph}
 export interface WorkflowSecret {id:string;name:string}
 export interface WorkflowIssue {node:string|null;code:string}

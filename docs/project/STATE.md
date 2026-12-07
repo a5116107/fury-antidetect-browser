@@ -1,19 +1,20 @@
 # Project state
 <!-- resume:start -->
-Fury/main -> origin/custom/main;base38b829a;AG06 verified,contract PM38.9/38.9.1.
-EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=1verified/1partial/15pending.
+Fury/main->origin/custom/main;8c85766 AG06 synced;AG07.1/2 verified PM38.10.1.
+EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=1verified/2partial/14pending.
 AG05ready11/14;cookie/cache/identity remain with original EW dependencies.
-AG06 original Graph/versions/encrypted snapshots/farm/trace;no second scheduler.
-JS/Python local Chromium explicit digest/runtime trust;secret-enabled logs/results hidden.
-JobObject/Linux subreaper reclaim interpreter+detached descendants;no secret argv/env/files.
-871Rustpass/2oldignored(554/62/14/18/69/154);workflow15 each platform/frontend5 PASS.
-Real Win/Linux browser/version/trust/secret/timeout/cancel/crash/no-replay/backpressure PASS.
-Final Win/GTK native editor/trust/publish/trial/result/reopen/keyboards/darklight900/1280 PASS.
-RPA real browser/batch/debug/cancel/recovery/backup preserved;test roots/consumers reclaimed.
-Agent release/sidecar/desktop-adjacent verified;frontendj17ccbQh/Cr-RGQbE final native.
-Artifact evidence dist-win/script-artifacts.json;no real install/data/OSproxy/external change.
-Next AG07 file interchange/import preview/draft recovery per PM38.10;then AG08 triggers.
-Owned obsolete assets+bytecode host-retained;no alternate/retry;operator releases original delete.
+AG06 JS/Python local Chromium:trust/runtime/secret/tree/crash/backpressure/native PASS.
+AG07 file import JS/PY/JSON preview,new untrusted draft;JSON/source export and reimport PASS.
+No IDs/bindings/trust/runtime transfer;source filename/SHA encrypted in originalDocument.
+873Rustpass/2oldignored(556/62/14/18/69/154);workflow17 each platform/frontend5/TS/build.
+Win/Linux native file cancel/import/trust/browser/export/reimport;themes900/1280 PASS.
+Invalid/oversize/forged trust/stale-revision refusal and no-write/cancel verified.
+Cookie native save/cancel/control-readback regression PASS;readonly writer pass Win/Linux.
+Fixed save-disabled focus/output label;GTK chooser only current mapped PID/title window.
+Agent release/sidecar identity;frontendBlHBJ5lI/B0t10Ako;dist-win/workflow-files-artifacts.json.
+AG07.3 unsaved/oldversion recovery + AG07.4 full parent acceptance stay open;then AG08.
+No real installation/userdata/OSproxy/external change;test roots/consumers reclaimed.
+Owned obsolete assets+bytecode host-retained;no alternate/retry;operator releases delete.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
@@ -47,9 +48,9 @@ Owned obsolete assets+bytecode host-retained;no alternate/retry;operator release
   Full Firefox domain/HTTP-cache dependencies remain open. EW23/24: complete
   two-core regression and native platform matrix pending; EW25/26: full final
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
-- AG original17: verified AG06 (1), partial AG05 (1), pending AG01–04/AG07–17 (15). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
+- AG original17: verified AG06 (1), partial AG05/AG07 (2), pending AG01–04/AG08–17 (14). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01–17; AG05 ready11/14+connection/last-use/delete/create/update verified; §38.8;
-  cookies/cache/identity remain with original EW dependencies. AG06 two-language/two-platform runtime/trust/tree and native journey verified (§38.9.1); AG07/08 remain open.
+  cookies/cache/identity remain with original EW dependencies. AG06 verified (§38.9.1); AG07.1/2 file exchange verified (§38.10.1), recovery/AG08 remain open.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).

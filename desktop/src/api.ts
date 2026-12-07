@@ -1701,6 +1701,7 @@ export const api = {
   // ---- farming: warm-ups on a schedule -----------------------------------
 
   farmList: (): Promise<FarmList> => cmd("farm_list"),
+  workflowFile:<T>(action:"import"|"export",params:Record<string,unknown>={}):Promise<T>=>cmd("workflow_file",{action,params}),
   workflows:<T>(action:"list"|"save"|"publish"|"delete"|"version.delete"|"validate"|"secrets.list"|"secrets.save"|"secrets.delete"|"script.inspect"|"script.trust"|"script.revoke",params:Record<string,unknown>={}):Promise<T>=>cmd("workflows",{action,params}),
   workflowRuntime:<T>(action:"trace"|"image"|"control"|"clear",taskId:string,runId:string,value:Record<string,unknown>={}):Promise<T>=>cmd("workflow_runtime",{action,taskId,runId,value}),
   farmReload: (): Promise<unknown> => cmd("farm_reload"),

@@ -2625,3 +2625,38 @@ agent/src/workflow/script/__pycache__/python.cpython-311.pyc4289B原生删除同
 被拒绝。无替代工具／搬移重试。拥有者宿主／操作员释放原请求；Git干净不代表
 这些忽略产物已删除。中间uZbQGlRl.js2977297B与B5EaktWF.css113465B仍在
 相同拒绝根，沿同一等待保留。
+
+
+## 2026-12-07 AG07 文件交换不迁移本机信任
+
+按PRODUCT_MATURITY§38.10原合同推进AG07.1／2。原Graph／加密Document新增
+source文件名和SHA元信息，交换JSON严格只含便携内容；导入永远新草稿、
+未信任且关闭凭据能力，不迁移ID／任务／凭据绑定／信任／解释器路径。
+导出使用原OS chooser和private_file，选择路径后复核保存版本；并发更新不
+写出过时定义，失败提示留在当前对话框，允许正常重试。源码导出明确不含
+输入输出合同；无代码执行或环境启动副作用。AG07.3恢复仍是独立未完验收。
+
+新真实文件流程发现：导入保存按钮失效导致焦点移至body，已将原Undo焦点
+恢复复用于所有原编辑器命令；输出字段small帮助文字污染可访问名称，已
+明确输入aria-label。Windows OpenFileDialog的filename是Edit1148，与旧
+Cookie Save不同，且该控件不支持ValuePattern；测试用同一父进程／窗口
+控件WM_SETTEXT＋独立WM_GETTEXT核验真实OS路径；Cookie同用该实际
+控件路径读回。旧物理SendInput受宿主前台限制的失败保留，不将控制消息
+核验描述为物理键盘证据；应用内编辑／Tab／Escape键盘另有实测。删除
+失去调用的焦点／键盘注入helper，不留并行两套路径。
+GTK chooser是独立同PID窗口，键盘helper新增可选title精确定位，原调用
+默认不变；原生Gtk.Entry报告text角色而非WebKit entry。验收不是以
+修改DOM代替真实文件选择、读取或写入。
+
+
+AG07生成的6个过渡assets（CUNPBftK／s1xNbb9Z／BiXVrAX5／jBpOergx／
+BWD9Wibd JS及CybPdUBw CSS）合计15026116B位于此前宿主已拒绝删除的同一
+assets根，未重复请求或改工具搬移；源码不跟踪这些文件，当前入口不引用。
+最终BlHBJ5lI／B0t10Ako为交付／验证产物，不把其删除。
+
+
+Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Cookie数据／范围／
+脱敏／无改动断言。删除helper无调用的物理SendInput部分后，同一辅助脚本
+从79行缩至65行；所验证的是系统控件输入而非物理键击。GTK窗口选择补充
+实际IsViewable过滤，关闭后的同PID大chooser也不应接收键盘，不能只靠
+几何尺寸排除unmapped leader；原窗口PID／title／进程所有权检查保留。

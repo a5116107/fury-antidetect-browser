@@ -2615,3 +2615,45 @@ AG06完成后继续原脚本工作台任务；本节不是第二份状态表，�
 AG07原目标中的编辑、来源信任、选环境和任务结果已有AG06基础；文件交换
 和上述恢复／失败闭环仍须实现并验证，未因基础编辑器存在而标为完成。AG08
 仍单独补interval／on_open及完整触发防重入，不复制调度器或提前关闭定时验收。
+
+
+### 38.10.1 AG07.1／AG07.2 文件交换实现与验收边界
+
+原流程库新增导入文件和逐行导出，不另建脚本清单／运行器。原native chooser
+支持.js／.py／Fury JSON，读取上限96KiB、UTF-8校验；Agent单一exchange模块
+归一化代码和有版本号的JSON，原编辑器先预览再明确导入为新草稿。取消／
+损坏／过大／未知版本／带本机信任字段的文件不创建记录，重名不覆盖旧记录。
+导入来源filename／原文件SHA记入原加密Document，文件名不充当可信发布者；
+导入总是未信任并关闭use_credentials。源码默认不推断输入／结果字段，
+编辑器显式配置后走原信任、发布和TaskEditor执行。
+
+导出对话框明确“已保存草稿”和内容范围，JSON只携带format／version／name／
+notes／Graph；无本机ID、版本库存、来源机器、凭据值／绑定、任务历史和信任。
+.js／.py只保存原始代码；代码本身及普通默认值可能含用户自行填写的信息，
+分享前明确提醒。原private_file原子写入；文件选择后再次用文档revision核对，
+并发编辑、取消或写入失败不覆盖已有文件。错误保留在当前对话框可重试，
+成功有明确保存状态。
+
+验收包含原生文件选择／取消、预览取消、两语言真实导入→信任→发布→浏览器
+任务、JSON／源码实际文件读取、独立重新导入且信任不继承；损坏／超限／伪造
+信任、保存期间并发编辑和空结果回执保护；明暗900／1280与键盘。新代码
+field输出标签去掉辅助说明对可访问名称的污染，导入按钮保存后失效时将焦点
+交还代码区，Escape不再失效。扩充旧原生文件验证helper的title／路径根选择，
+保留Cookie默认分支；GTK验证按同PID＋title定位chooser窗口，区分原生text
+角色，避免把键发给后面的主窗口。
+
+这些只收口AG07.1／2及AG07.4对应文件流程。AG07.3完整草稿／版本恢复、
+崩溃前未保存内容的自动恢复和其失败／并发验收仍开放；AG07父项保持partial，
+不把保存草稿或本条的文件闭环当作自动恢复已完成。
+
+
+AG07.1／2最终证据：`cargo test --locked --workspace`873 passed／0 failed／
+2原忽略；Win／Linux各17项workflow回归，TS／unused和Vite通过。两平台
+实际文件与两语言浏览器结果、取消、JSON／源码文件读回和独立未信任导入，
+见dist-win/workflow-files-{windows,linux}-native.log；Cookie导出原生回归
+workflow-files-cookie-picker-regression.log通过。private_file扩只读目标保留
+旧文件断言，双平台focused通过。代码／产物／最终前端身份在
+workflow-files-artifacts.json；Windows／GTK明暗900／1280截图已核对。
+原生窗口键盘定位缺陷导致过红，最终同PID＋title＋IsViewable过滤后保持
+原Escape退出断言通过，不以点击关闭代替键盘验收。源码和隔离产物交付，
+原始AG07父项的恢复验收保持未完，不改变原PM／EW总数。

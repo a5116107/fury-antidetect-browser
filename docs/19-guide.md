@@ -135,6 +135,27 @@ manual backups include the workflow library, credentials and task definitions;
 restored tasks start paused. Screenshots and detailed records can be cleared
 without removing the task summary.
 
+#### Importing and exporting workflow files
+
+In **Workflows**, **Import file** opens the OS file chooser for UTF-8 `.js`,
+`.py` or Fury workflow `.json` files (up to 96 KiB, source up to 48 KiB).
+Review the language, source, inputs, outputs and source filename/SHA256 before
+**Import as new draft**. Closing/discarding that preview does not create a record.
+Imports always create a new draft, even when a name already exists. File source
+names are descriptions, not a publisher identity or proof of trust. Imported
+scripts start untrusted and credential use is reset to off. Re-enable it explicitly
+and review trust after import when it is genuinely needed.
+
+Each saved row has **Export file**. Choose **Fury JSON** to retain code, input
+contracts and output names, or **JavaScript/Python** to save only the source.
+The export is the saved draft, not unpublished editor changes or run history.
+Local document IDs, credentials/bindings, versions, source-machine paths and trust
+are excluded. Code and ordinary defaults may contain information you wrote
+yourself: review those before sharing. The OS save dialog asks before replacing a
+file. Cancel, stale revision or failed writes preserve the previous good file.
+Importing the exported JSON on this or another machine creates an independent,
+untrusted draft; no script executes merely because a file was selected.
+
 #### Trusted JavaScript and Python scripts
 
 The **Workflows** page also has **JavaScript script** and **Python script**

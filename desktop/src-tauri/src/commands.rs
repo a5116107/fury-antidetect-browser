@@ -4715,6 +4715,35 @@ pub async fn bookmarks_delete(id: String) -> R<serde_json::Value> {
     Ok(crate::agent::call("bookmarks.delete", serde_json::json!({ "id": id })).await?)
 }
 
+/// Ordinary native file exchange; no renderer-controlled arbitrary read/write path.
+#[tauri::command]
+pub async fn workflow_file(app:tauri::AppHandle,action:String,params:serde_json::Value)->R<serde_json::Value> {
+    use crate::file_picker::Kind;
+    if action=="import" {
+        let Some(path)=crate::file_picker::choose(app,Kind::WorkflowImport,None).await? else{return Ok(serde_json::json!({"cancelled":true}));};
+        let (name,text)=tokio::task::spawn_blocking(move||->std::io::Result<(String,String)>{
+            use std::io::Read;
+            let path=std::path::Path::new(&path);let mut file=std::fs::File::open(path)?;
+            if !file.metadata()?.is_file(){return Err(std::io::Error::other("not a file"));}
+            let mut bytes=Vec::new();file.by_ref().take(96*1024+1).read_to_end(&mut bytes)?;
+            if bytes.len()>96*1024{return Err(std::io::Error::other("file limit"));}
+            let text=String::from_utf8(bytes).map_err(|_|std::io::Error::other("UTF-8"))?;
+            Ok((path.file_name().ok_or_else(||std::io::Error::other("filename"))?.to_string_lossy().into(),text))
+        }).await.map_err(|_|ApiErr::coded("wf.fileRead","wf.fileRead"))?.map_err(|_|ApiErr::coded("wf.fileRead","wf.fileRead"))?;
+        return Ok(crate::agent::call("workflows.import.preview",serde_json::json!({"name":name,"text":text})).await?);
+    }
+    if action!="export"{return Err(ApiErr::coded("wf.request","wf.request"));}
+    if params["confirmed"]!=true{return Err(ApiErr::coded("wf.fileConsent","wf.fileConsent"));}
+    let kind=match params["format"].as_str(){Some("json")=>Kind::WorkflowJson,Some("javascript")=>Kind::WorkflowJavascript,Some("python")=>Kind::WorkflowPython,_=>return Err(ApiErr::coded("wf.fileInvalid","wf.fileInvalid"))};
+    let Some(path)=crate::file_picker::choose(app,kind,None).await? else{return Ok(serde_json::json!({"cancelled":true}));};
+    let extension=match params["format"].as_str(){Some("javascript")=>"js",Some("python")=>"py",_=>"json"};
+    if !std::path::Path::new(&path).extension().and_then(|e|e.to_str()).is_some_and(|e|e.eq_ignore_ascii_case(extension)){return Err(ApiErr::coded("wf.fileInvalid","wf.fileInvalid"));}
+    let result:serde_json::Value=crate::agent::call("workflows.export",params).await?;
+    let text=result["text"].as_str().ok_or_else(||ApiErr::coded("wf.storage","wf.storage"))?.as_bytes().to_vec();
+    tokio::task::spawn_blocking(move||crate::private_file::write(std::path::Path::new(&path),&text)).await.map_err(|_|ApiErr::coded("wf.fileWrite","wf.fileWrite"))?.map_err(|_|ApiErr::coded("wf.fileWrite","wf.fileWrite"))?;
+    Ok(serde_json::json!({"saved":true}))
+}
+
 // ---- farming: warm-ups on a schedule (agent/src/farm.rs) ----------------------
 
 #[tauri::command]

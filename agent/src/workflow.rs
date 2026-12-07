@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Versioned local workflows; execution uses the existing farm claim and CDP.
 mod runner;
+pub mod exchange;
 pub mod script;
 #[cfg(test)]
 mod tests;
@@ -89,6 +90,7 @@ pub struct Document {
     pub id: String, pub name: String, pub notes: String, pub revision: u64,
     pub draft: Graph, pub versions: Vec<Version>,
     pub next_version: u32,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub source: Option<exchange::Source>,
     #[serde(default)] pub trust_revision: u64,
     #[serde(default,skip_serializing_if="Option::is_none")] pub script_trust: Option<script::Trust>,
 }
@@ -325,7 +327,7 @@ impl Library {
         if id.is_empty() {
             if revision!=0 || self.flows.len()>=100 { return Err(error("wf.limit")); }
             let id=uuid::Uuid::now_v7().to_string();
-            self.flows.push(Document{id:id.clone(),name:label.trim().into(),notes:notes.into(),revision:1,draft:graph,versions:Vec::new(),next_version:1,trust_revision:0,script_trust:None});Ok(id)
+            self.flows.push(Document{id:id.clone(),name:label.trim().into(),notes:notes.into(),revision:1,draft:graph,versions:Vec::new(),next_version:1,source:None,trust_revision:0,script_trust:None});Ok(id)
         } else {
             let doc=self.document_mut(id,revision)?;
             if graph_digest(&doc.draft)?!=graph_digest(&graph)? {

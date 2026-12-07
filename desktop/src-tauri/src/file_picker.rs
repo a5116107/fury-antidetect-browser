@@ -6,24 +6,31 @@ static CLOSING: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy)]
-pub enum Kind { CoreArchive, BackupArchive, AndroidApk, Directory, CookieJson, CookieText }
+pub enum Kind { CoreArchive, BackupArchive, AndroidApk, Directory, CookieJson, CookieText, WorkflowImport, WorkflowJson, WorkflowJavascript, WorkflowPython }
 
 impl Kind {
+    fn save_name(self)->Option<&'static str> {match self {
+        Self::CookieJson=>Some("fury-cookies.json"),Self::CookieText=>Some("fury-cookies.txt"),
+        Self::WorkflowJson=>Some("fury-workflow.json"),Self::WorkflowJavascript=>Some("fury-script.js"),Self::WorkflowPython=>Some("fury-script.py"),_=>None,
+    }}
     #[cfg(target_os = "linux")]
     fn title(self) -> &'static str { match self {
         Self::CoreArchive => "Choose a browser archive", Self::BackupArchive => "Choose a Fury backup", Self::Directory => "Choose a folder",
         Self::AndroidApk => "Choose an Android APK",
         Self::CookieJson|Self::CookieText => "Save cookies",
+        Self::WorkflowImport=>"Import workflow or script",Self::WorkflowJson|Self::WorkflowJavascript|Self::WorkflowPython=>"Export workflow or script",
     } }
     #[cfg(any(windows, target_os = "linux"))]
     fn patterns(self) -> &'static [&'static str] { match self {
         Self::CoreArchive => &["*.tar.xz", "*.zip"], Self::BackupArchive => &["*.furybackup"], Self::Directory => &[],
         Self::AndroidApk => &["*.apk"],
-        Self::CookieJson=> &["*.json"],Self::CookieText=> &["*.txt"],
+        Self::CookieJson|Self::WorkflowJson=> &["*.json"],Self::CookieText=> &["*.txt"],
+        Self::WorkflowImport=> &["*.json","*.js","*.py"],Self::WorkflowJavascript=> &["*.js"],Self::WorkflowPython=> &["*.py"],
     } }
     fn failed(self) -> ApiErr { let code = match self {
         Self::CoreArchive=>"core.pickerFailed",Self::AndroidApk=>"device.pickerFailed",Self::BackupArchive|Self::Directory=>"backup.pickerFailed",
         Self::CookieJson|Self::CookieText=>"ce.pickerFailed",
+        Self::WorkflowImport|Self::WorkflowJson|Self::WorkflowJavascript|Self::WorkflowPython=>"wf.filePicker",
     }; ApiErr::coded(code, code) }
 }
 
@@ -72,12 +79,12 @@ pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>)
             use tauri::Manager;
             let _active = active;
             let parent = _app.get_webview_window("main").and_then(|w| w.gtk_window().ok());
-            let saving=matches!(kind,Kind::CookieJson|Kind::CookieText);
+            let saving=kind.save_name().is_some();
             let action = if saving{gtk::FileChooserAction::Save}else if matches!(kind, Kind::Directory) { gtk::FileChooserAction::SelectFolder } else { gtk::FileChooserAction::Open };
             let dialog = gtk::FileChooserDialog::with_buttons(Some(kind.title()), parent.as_ref(), action,
                 &[("_Cancel", gtk::ResponseType::Cancel), (if saving{"_Save"}else{"_Open"}, gtk::ResponseType::Accept)]);
             dialog.set_modal(true);
-            if saving{dialog.set_do_overwrite_confirmation(true);dialog.set_current_name(if matches!(kind,Kind::CookieJson){"fury-cookies.json"}else{"fury-cookies.txt"});}
+            if saving{dialog.set_do_overwrite_confirmation(true);dialog.set_current_name(kind.save_name().unwrap());}
             if let Some(initial) = initial { dialog.set_current_folder(initial); }
             if !matches!(kind, Kind::Directory) {
                 let filter = gtk::FileFilter::new(); filter.set_name(Some(kind.title()));
@@ -109,6 +116,11 @@ pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>)
                 Kind::AndroidApk => "$d=[Windows.Forms.OpenFileDialog]::new();$d.Filter='Android APK (*.apk)|*.apk';$d.CheckFileExists=$true;".into(),
                 Kind::CookieJson=>"$d=[Windows.Forms.SaveFileDialog]::new();$d.Title='Save cookies';$d.Filter='JSON (*.json)|*.json';$d.FileName='fury-cookies.json';$d.DefaultExt='json';$d.AddExtension=$true;$d.OverwritePrompt=$true;".into(),
                 Kind::CookieText=>"$d=[Windows.Forms.SaveFileDialog]::new();$d.Title='Save cookies';$d.Filter='Text (*.txt)|*.txt';$d.FileName='fury-cookies.txt';$d.DefaultExt='txt';$d.AddExtension=$true;$d.OverwritePrompt=$true;".into(),
+                Kind::WorkflowImport=>"$d=[Windows.Forms.OpenFileDialog]::new();$d.Title='Import workflow or script';$d.Filter='Fury workflows and scripts (*.json;*.js;*.py)|*.json;*.js;*.py';$d.CheckFileExists=$true;".into(),
+                Kind::WorkflowJson|Kind::WorkflowJavascript|Kind::WorkflowPython=>{
+                    let extension=match kind{Kind::WorkflowJavascript=>"js",Kind::WorkflowPython=>"py",_=>"json"};
+                    let name=kind.save_name().unwrap();format!("$d=[Windows.Forms.SaveFileDialog]::new();$d.Title='Export workflow or script';$d.Filter='Workflow (*.{extension})|*.{extension}';$d.FileName='{name}';$d.DefaultExt='{extension}';$d.AddExtension=$true;$d.OverwritePrompt=$true;")
+                },
                 Kind::Directory => "$d=[Windows.Forms.FolderBrowserDialog]::new();$d.Description='Choose a Fury backup or recovery folder';$d.ShowNewFolderButton=$true;if($env:FURY_PICKER_INITIAL){$d.SelectedPath=$env:FURY_PICKER_INITIAL;}".into(),
             };
             let selected = if matches!(kind, Kind::Directory) { "$d.SelectedPath" } else { "$d.FileName" };
@@ -118,11 +130,10 @@ pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>)
         };
         #[cfg(target_os = "macos")]
         let mut command = {
-            let script = if matches!(kind,Kind::CookieJson){"try\nPOSIX path of (choose file name default name \"fury-cookies.json\")\non error number -128\nreturn \"\"\nend try"}
-                else if matches!(kind,Kind::CookieText){"try\nPOSIX path of (choose file name default name \"fury-cookies.txt\")\non error number -128\nreturn \"\"\nend try"}
-                else if matches!(kind, Kind::Directory) { "try\nPOSIX path of (choose folder)\non error number -128\nreturn \"\"\nend try" }
-                else { "try\nPOSIX path of (choose file)\non error number -128\nreturn \"\"\nend try" };
-            let mut command = std::process::Command::new("/usr/bin/osascript"); command.args(["-e", script]); command
+            let script = if let Some(name)=kind.save_name(){format!("try\nPOSIX path of (choose file name default name \"{name}\")\non error number -128\nreturn \"\"\nend try")}
+                else if matches!(kind,Kind::Directory){"try\nPOSIX path of (choose folder)\non error number -128\nreturn \"\"\nend try".into()}
+                else{"try\nPOSIX path of (choose file)\non error number -128\nreturn \"\"\nend try".into()};
+            let mut command = std::process::Command::new("/usr/bin/osascript"); command.args(["-e", &script]); command
         };
         if let Some(initial) = initial { command.env("FURY_PICKER_INITIAL", initial); }
         command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
@@ -138,6 +149,9 @@ mod archive_tests {
         assert_eq!(Kind::CoreArchive.patterns(), &["*.tar.xz", "*.zip"]);
         assert_eq!(Kind::BackupArchive.patterns(), &["*.furybackup"]);
         assert!(Kind::Directory.patterns().is_empty());
+        assert_eq!(Kind::WorkflowImport.patterns(),&["*.json","*.js","*.py"]);
+        assert!(Kind::WorkflowImport.save_name().is_none());
+        assert_eq!(Kind::WorkflowPython.save_name(),Some("fury-script.py"));
     }
 }
 

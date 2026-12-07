@@ -8,6 +8,9 @@ fn string<'a>(value:&'a Value,key:&str) -> anyhow::Result<&'a str> {
 }
 impl Agent {
     pub(super) async fn workflow_dispatch(&self,method:&str,params:Value) -> anyhow::Result<Value> {
+        if method=="import.preview" {
+            return Ok(serde_json::to_value(crate::workflow::exchange::import(string(&params,"name")?,string(&params,"text")?.as_bytes())?)?);
+        }
         if method=="validate" {
             let graph:Graph=serde_json::from_value(params["graph"].clone()).map_err(|_|error("wf.request"))?;
             return match graph.check() {
@@ -65,10 +68,19 @@ impl Agent {
                 json!({"revoked":true})
             },
             "list"=>return Ok(json!({"items":library.flows})),
+            "export"=>{
+                let doc=library.flows.iter().find(|d|Some(d.id.as_str())==params["id"].as_str()).ok_or_else(||error("wf.missing"))?;
+                if params["revision"].as_u64()!=Some(doc.revision){return Err(error("wf.changed"));}
+                return Ok(json!({"text":crate::workflow::exchange::export(doc,string(&params,"format")?)?}));
+            },
             "save"=> {
                 let graph:Graph=serde_json::from_value(params["graph"].clone()).map_err(|_|error("wf.request"))?;
+                let source=if params["id"].as_str().unwrap_or("").is_empty()&&!params["source"].is_null(){
+                    let source:crate::workflow::exchange::Source=serde_json::from_value(params["source"].clone()).map_err(|_|error("wf.fileInvalid"))?;source.check()?;Some(source)
+                }else{None};
                 let id=library.save_draft(params["id"].as_str().unwrap_or(""),params["revision"].as_u64().unwrap_or(0),
                     string(&params,"name")?,params["notes"].as_str().unwrap_or(""),graph)?;
+                if let Some(source)=source{library.flows.iter_mut().find(|d|d.id==id).unwrap().source=Some(source);}
                 json!({"id":id})
             },
             "publish"=>json!({"version":library.publish(string(&params,"id")?,params["revision"].as_u64().ok_or_else(||error("wf.request"))?)?}),

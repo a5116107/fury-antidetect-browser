@@ -159,6 +159,10 @@ def run(args):
         if args.limits_only:
             verify_limits()
             return
+        if args.files_only:
+            assert args.desktop
+            native(args,agent,home,url)
+            return
         if args.native_only:
             assert args.desktop
             native(args,agent,home,url)
@@ -259,10 +263,14 @@ def native(args,agent,home,url):
             except OSError:return False
         wait(ready,'Actual script WebView',30)
         resize=runpy.run_path(str(HERE/'verify-proxy-session.py'))['window_size']
-        for mode,width,height in [('script',1280,800),('script-minimum-dark',900,560),('script-wide-dark',1280,800),('script-minimum-light',900,560),('script-wide-light',1280,800)]:
+        modes=[('files',1280,800),('script-minimum-dark',900,560),('script-wide-dark',1280,800),('script-minimum-light',900,560),('script-wide-light',1280,800)] if args.files_only else [('script',1280,800),('script-minimum-dark',900,560),('script-wide-dark',1280,800),('script-minimum-light',900,560),('script-wide-light',1280,800)]
+        for mode,width,height in modes:
             resize(app.pid,width,height)
-            subprocess.run(['node',str(HERE/'verify-workflows.mjs'),'http://127.0.0.1:9336',mode,url],check=True,timeout=200)
+            subprocess.run(['node',str(HERE/'verify-workflows.mjs'),'http://127.0.0.1:9336',mode,url],env={**os.environ,'FURY_SCRIPT_FILES_HOME':str(home),'FURY_NATIVE_OWNER_PID':str(app.pid)},check=True,timeout=240)
         for language in ['JavaScript','Python']:
+            if args.files_only:
+                copy=next(d for d in agent.call('workflows.list')['items'] if d['name']=='独立重导入'+language)
+                assert not copy.get('script_trust') and copy['source']['name']=='export-'+('js' if language=='JavaScript' else 'py')+'.json'
             d=next(d for d in agent.call('workflows.list')['items'] if d['name']=='原生'+language+'脚本')
             assert d['versions'][0]['graph']['script']['entrypoint']=='main' and d['script_trust']
             task=next(t for t in agent.call('farm.list')['farms'] if t['spec']['name']=='试跑 · 原生'+language+'脚本')
@@ -301,8 +309,8 @@ def native_linux(args,agent,home,url):
                 child=root.get_child_at_index(index)
                 if child is not None and child.get_process_id()==app.pid:apps.append(child)
             result=walk(apps)
-            dialogs=[n for n in result if n.get_role()==Atspi.Role.DIALOG and n.get_state_set().contains(Atspi.StateType.SHOWING)]
-            active=[node for node in dialogs if node.get_name()=='Review and trust'] or dialogs
+            dialogs=[n for n in result if n.get_role() in (Atspi.Role.DIALOG,Atspi.Role.FILE_CHOOSER) and n.get_state_set().contains(Atspi.StateType.SHOWING)]
+            active=[node for node in dialogs if node.get_name() in ('Review and trust','Import workflow or script','Export workflow or script')] or dialogs
             return walk([active[-1]]) if active else result
         def find(name,roles=None,contains=False):
             observed=[]
@@ -331,6 +339,53 @@ def native_linux(args,agent,home,url):
             if not tasks or not tasks[-1]['history']:return None
             task=tasks[-1];return agent.call('workflows.trace',dict(task_id=task['id'],run_id=task['history'][-1]['id']))['trace']
         click('Tasks');click('Workflows')
+        if args.files_only:
+            def choose(path,cancel=False,save=False):
+                title='Export workflow or script' if save else 'Import workflow or script'
+                find(title)
+                if cancel:click('Cancel');return
+                linux['owned_window'](app.pid,key=ord('l'),modifiers=(0xffe3,),title=title)
+                def location():
+                    return next((n for n in nodes() if n.get_role() in (Atspi.Role.ENTRY,Atspi.Role.TEXT) and n.get_state_set().contains(Atspi.StateType.FOCUSED)),None)
+                try:entry=wait(location,'Native GTK location entry',10)
+                except AssertionError:
+                    print('GTK_CHOOSER_CONTROLS',[(n.get_name(),n.get_role_name(),n.get_state_set().contains(Atspi.StateType.FOCUSED)) for n in nodes()],flush=True);raise
+                linux['type_input'](app.pid,entry,str(path),window_title=title);click('Save' if save else 'Open')
+                time.sleep(.3)
+            for language in ['JavaScript','Python']:
+                ext='js' if language=='JavaScript' else 'py';title='Native '+language+' script'
+                source="async function main(c){await c.browser.navigate({url:"+json.dumps(url+'/file-js')+"});return {result:await c.browser.read({selector:'h1'})};}" if language=='JavaScript' else "def main(c):\n    c['browser'].navigate({'url':"+json.dumps(url+'/file-py')+"})\n    return {'result':c['browser'].read({'selector':'h1'})}\n"
+                path=home/(title+'.'+ext);path.write_text(source,encoding='utf-8')
+                click('Import file');choose(path,cancel=True)
+                click('Import file');choose(path);find('Review imported workflow');fill('Returned field names','result');click('Import as new draft');find('Edit workflow')
+                click('Review and trust');click('Trust this code and interpreter');find('Revoke trust');click('Publish version');find('Version 1 published');click('Try in one environment')
+                click('Script environment',(Atspi.Role.CHECK_BOX,));click('Allow this task to launch',roles=(Atspi.Role.CHECK_BOX,),contains=True);click('Save task')
+                wait(lambda:(v if v and v['state']=='paused' else None) if (v:=trace(title)) else None,'Imported script initial checkpoint',45)
+                click('Continue');wait(lambda:(v if v and v['state']=='complete' else None) if (v:=trace(title)) else None,'Imported native '+language+' real browser',45)
+                find('Ready');click('Close');click('Workflows');click(title)
+                assert Atspi.Text.get_text(find('Script source',(Atspi.Role.ENTRY,Atspi.Role.TEXT)).get_text_iface(),0,-1)==source
+                linux['owned_window'](app.pid,key=0xff1b)
+                # Narrow the original library so every action belongs to this one row.
+                fill('Search workflows',title);click('Export file');find('File format')
+                click('Choose where to save');choose(home/('cancelled-'+ext+'.json'),cancel=True,save=True);assert not (home/('cancelled-'+ext+'.json')).exists();click('Cancel')
+                exported=home/('export-'+ext+'.json');click('Export file');click('Choose where to save');choose(exported,save=True)
+                wait(exported.exists,'Actual GTK JSON saved file',15);data=json.loads(exported.read_text(encoding='utf-8'))
+                assert data['graph']['script']['source']==source and data['graph']['outputs']==['result']
+                assert not set(data)&{'id','source','script_trust','versions','bindings','trust_revision'}
+                click('Export file');combo=find('File format',(Atspi.Role.COMBO_BOX,));assert combo.get_component_iface().grab_focus()
+                linux['owned_window'](app.pid,key=0xff54);linux['owned_window'](app.pid,key=0xff0d)
+                code_file=home/('code-'+ext+'.'+ext);click('Choose where to save');choose(code_file,save=True)
+                wait(code_file.exists,'Actual native source export',15);assert code_file.read_text(encoding='utf-8')==source
+                click('Import file');choose(exported);find('Review imported workflow');fill('Workflow name','Independent '+language+' copy');click('Import as new draft');find('Edit workflow')
+                copy=next(d for d in agent.call('workflows.list')['items'] if d['name']=='Independent '+language+' copy');assert not copy.get('script_trust') and copy['draft']['script']['source']==source
+                find('Draft saved')
+                linux['owned_window'](app.pid,key=0xff1b);fill('Search workflows','')
+            for theme,label in [('dark','Dark'),('light','Light')]:
+                click('Settings');click(label);click('Done');click('Workflows');click('Native Python script')
+                for width,height in [(900,560),(1280,800)]:linux['capture_window'](app.pid,width,height,HERE.parent/f'dist-win/workflow-files-linux-{theme}-{width}.png')
+                linux['owned_window'](app.pid,key=0xff1b)
+            print('WORKFLOW_FILES_LINUX_NATIVE: PASS actual GTK import/cancel, JS/Python preview/new untrusted draft/trust/browser execution, native save cancellation/JSON file readback and independent untrusted reimport',flush=True)
+            return
         for language in ['JavaScript','Python']:
             title='Native '+language+' script'
             click(language+' script',contains=True);fill('Workflow name',title)
@@ -365,7 +420,7 @@ def native_linux(args,agent,home,url):
 if __name__=='__main__':
     sys.stdout.reconfigure(encoding='utf-8',errors='replace')
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--agent',type=Path,required=True);parser.add_argument('--core',type=Path,required=True)
-    parser.add_argument('--session-root',type=Path);parser.add_argument('--desktop',type=Path);parser.add_argument('--native-only',action='store_true');parser.add_argument('--limits-only',action='store_true');parser.add_argument('--backpressure-only',action='store_true');args=parser.parse_args()
+    parser.add_argument('--session-root',type=Path);parser.add_argument('--desktop',type=Path);parser.add_argument('--native-only',action='store_true');parser.add_argument('--limits-only',action='store_true');parser.add_argument('--backpressure-only',action='store_true');parser.add_argument('--files-only',action='store_true');args=parser.parse_args()
     if linux and not args.session_root:
       with linux['native_display'](True),helpers['fixture_home']('fury-scr-session-') as name:
         root=Path(name);env=dict(os.environ)
@@ -377,6 +432,7 @@ if __name__=='__main__':
         if args.native_only:command.append('--native-only')
         if args.limits_only:command.append('--limits-only')
         if args.backpressure_only:command.append('--backpressure-only')
+        if args.files_only:command.append('--files-only')
         process=subprocess.Popen(command,env=env,start_new_session=True)
         try:assert process.wait(timeout=480)==0,'Isolated Linux script acceptance'
         finally:

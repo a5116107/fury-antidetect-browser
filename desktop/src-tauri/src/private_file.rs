@@ -64,6 +64,12 @@ mod tests {
                     0o600
                 );
             }
+            let permissions=fs::metadata(&path).unwrap().permissions();
+            let mut readonly=permissions.clone();readonly.set_readonly(true);fs::set_permissions(&path,readonly).unwrap();
+            let denied=write(&path,b"DENIED_REPLACEMENT");
+            fs::set_permissions(&path,permissions).unwrap();
+            assert_eq!(denied.unwrap_err().kind(),io::ErrorKind::PermissionDenied);
+            assert_eq!(fs::read(&path).unwrap(),b"RECOVERY_FIXTURE");
             let directory = root.join("not-file");
             fs::create_dir(&directory).unwrap();
             assert!(write(&directory, b"REJECTED").is_err());
