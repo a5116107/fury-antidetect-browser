@@ -1,6 +1,6 @@
 # Project state
 <!-- resume:start -->
-Fury/main->origin/custom/main;AG08 c24c002 synced;AG09 local slice verified §38.12.1;refs in Git.
+Fury/main->origin/custom/main;AG09 4d69b54 synced via official Git API/exact SHA;§38.12.1.
 EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=3verified/2partial/12pending.
 AG05ready11/14;AG06/07/08 verified;AG09 §38.12 partial;original Firefox/EW retained.
 AG09 original19 actual stdio/IPC/Chromium PASS bothOS;password/OTP and badargs fixed.

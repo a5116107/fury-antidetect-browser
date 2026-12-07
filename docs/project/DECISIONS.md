@@ -2718,3 +2718,14 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   (8,100 bytes). Both stay in place under host/operator ownership of release;
   no alternate tool, move or repeated deletion is attempted. Security red-case
   evidence, actual build/runtime evidence and shared caches remain protected.
+- Delivery incident: the existing fixed 127.0.0.1:10808 proxy timed out and
+  command-only direct Git HTTPS failed on github.com:443. Direct api.github.com
+  remained available; the cached account had push access to the confirmed
+  official Fork. The task-owned hanging transport was stopped after exact
+  PID/creation-time/command checks; no system proxy or v2ray setting changed.
+  Official Git data API creation produced the exact local tree
+  `6c88478689b8429eb9b5184788b152edfc1dc60f` and implementation commit
+  `4d69b54e240ae51c8d383d642ae1e245cfae1fc5`; only then was custom/main advanced
+  with force=false and independently read back. Existing tracking metadata was
+  updated after that real observation. This is a source-sync transport recovery,
+  not permission for browser routes to fall back to direct access.
