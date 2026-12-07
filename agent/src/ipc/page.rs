@@ -7,6 +7,15 @@ use serde_json::{json, Value};
 
 pub(super) fn error(error: anyhow::Error) -> anyhow::Error {
     let (code, message) = match error.to_string().as_str() {
+        "page.inputNotFocused" => ("page.inputNotFocused", "The exact editable field did not receive focus or changed during the click. No text was sent; read the current page and choose the intended field again."),
+        "page.uploadArguments" => ("page.uploadArguments", "Use the exact environment, run, tab and documented file authorization arguments; an assistant supplies a grant identifier, never a file path."),
+        "page.uploadConsent" => ("page.uploadConsent", "Confirm the exact website field and choose one file in Fury. Each run retains up to 20 authorization receipts; restart it explicitly after reaching that limit."),
+        "page.uploadFile" => ("page.uploadFile", "Choose one readable regular file, up to 20 MiB. No file path or content was sent to the assistant."),
+        "page.uploadTarget" => ("page.uploadTarget", "The authorized website file field changed or disappeared. Read the page and create a new explicit authorization; no replacement field was selected."),
+        "page.uploadMissing" => ("page.uploadMissing", "That file authorization does not belong to this exact tab and environment run."),
+        "page.uploadSpent" => ("page.uploadSpent", "This authorization has expired, was revoked or was already consumed. After an uncertain result, preserve the original request identifier to read its receipt without selecting a file again."),
+        "page.uploadChanged" => ("page.uploadChanged", "The selected local file changed after authorization. Choose it again and review the current version before granting access."),
+        "page.uploadConflict" => ("page.uploadConflict", "This request identifier already belongs to a different file authorization. No file was selected for this request."),
         "page.formArguments" => ("page.formArguments", "Use one documented field action with the exact run, tab and latest page snapshot identifiers."),
         "page.formStale" => ("page.formStale", "This page or its interactive fields changed. Read the exact tab again before setting a field; no field was changed by this request."),
         "page.formSensitive" => ("page.formSensitive", "Complete passwords, verification codes and payment fields in the browser's normal sign-in or payment flow."),
@@ -86,7 +95,7 @@ impl Agent {
                 ensure!(entry.server.is_none(), "page.localOnly");
                 request.validate(&entry.run_id)?;
             }
-            if method == "page.form" {
+            if matches!(method, "page.form" | "page.upload") {
                 ensure!(entry.server.is_none(), "page.localOnly");
             }
             ensure!(
@@ -126,7 +135,7 @@ impl Agent {
                 crate::browse::dispatch(method, &ws, &params, background, &mut selection).await;
             if let Ok(value) = &result {
                 if let Some(tab) = value["tab_id"].as_str() {
-                    if selection.selected.is_none() {
+                    if selection.selected.is_none() && method != "page.upload" {
                         selection.selected = Some(tab.into());
                     }
                 }

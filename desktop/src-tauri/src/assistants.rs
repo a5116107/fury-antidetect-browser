@@ -307,6 +307,37 @@ pub async fn assistants_test() -> Result<ConnectionTest, ApiErr> {
     test_agent(&path).await
 }
 
+/// Native-only file selection. The webview never supplies a filesystem path;
+/// the MCP server has no route to this chooser or grant-creation action.
+#[tauri::command]
+pub async fn assistants_upload(app:tauri::AppHandle, mut request:Value)->Result<Value,ApiErr> {
+    let fail=||ApiErr::coded("page.uploadArguments","page.uploadArguments");
+    let action=request.get("action").and_then(Value::as_str).ok_or_else(fail)?.to_owned();
+    let object=request.as_object_mut().ok_or_else(fail)?;
+    if object.keys().any(|k|!matches!(k.as_str(),"action"|"id"|"tab_id"|"expected_run_id"|"snapshot_id"|"element"|"grant_id"|"confirmed")){return Err(fail());}
+    if action=="profiles" {
+        let profiles:Vec<Value>=crate::agent::call("profiles.list",json!({})).await?;
+        return Ok(json!({"profiles":profiles.into_iter().filter(|p|p["running"]==true).map(|p|json!({"id":p["id"],"name":p["name"]})).collect::<Vec<_>>()}));
+    }
+    let method=match action.as_str() {
+        "tabs" => {object.remove("action");object.insert("command".into(),json!({"action":"list"}));"page.tabs"},
+        "fields" => {object.remove("action");"page.read"},
+        "grant" => {
+            if object.get("confirmed")!=Some(&json!(true)){return Err(ApiErr::coded("page.uploadConsent","page.uploadConsent"));}
+            let Some(path)=crate::file_picker::choose(app,crate::file_picker::Kind::WebsiteUpload,None).await? else{return Ok(json!({"cancelled":true}));};
+            object.insert("path".into(),json!(path));"page.upload"
+        },
+        "list"|"revoke"=>"page.upload",
+        _=>return Err(fail()),
+    };
+    let mut value:Value=crate::agent::call(method,request).await?;
+    if action=="fields" {
+        let fields=value["elements"].as_array().ok_or_else(fail)?.iter().filter(|e|e["tag"]=="input" && e["type"]=="file" && e["disabled"]!=true).map(|e|json!({"element":e["n"],"label":e["label"]})).collect::<Vec<_>>();
+        value=json!({"tab_id":value["tab_id"],"run_id":value["run_id"],"snapshot_id":value["snapshot_id"],"fields":fields});
+    }
+    Ok(value)
+}
+
 #[tauri::command]
 pub async fn assistants_connect(client: String) -> Result<State, ApiErr> {
     let (agent, problem) = agent();

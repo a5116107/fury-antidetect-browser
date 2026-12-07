@@ -1382,6 +1382,12 @@ input::placeholder {
 .localApiCompatibility { margin-top: var(--s-4); border-top: 1px solid var(--line); padding-top: var(--s-3); }
 .localApiListener .row { margin: 0; }
 .localApiSettings input[type="checkbox"] { width: 15px; height: 15px; flex: none; accent-color: var(--accent); }
+.assistantUploads .uploadSelect { min-width: 0; }
+.assistantUploads select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.assistantUploads .uploadConsent { display: flex; align-items: flex-start; gap: var(--s-2); margin: var(--s-3) 0; line-height: 1.5; }
+.assistantUploads .uploadConsent input { width: 16px; height: 16px; flex: none; margin: 3px 0 0; accent-color: var(--accent); }
+.assistantUploads .uploadReceipt { border: 1px solid var(--line); border-radius: var(--r); padding: var(--s-3); margin-top: var(--s-2); overflow-wrap: anywhere; background: var(--surface); }
+.assistantUploads .uploadReceipt p { margin: var(--s-2) 0; }
 .localApiPort { display: grid; gap: var(--s-1); color: var(--text-dim); font-size: 12px; }
 .localApiPort input { width: 100%; }
 .localApiBase { grid-column: 1 / -1; margin: 0; color: var(--text-dim); font: 12px var(--mono); overflow-wrap: anywhere; }

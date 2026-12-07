@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use crate::cookies::Cdp;
 pub(crate) mod form;
 pub(crate) mod tabs;
+pub(crate) mod upload;
 
 /// How much page text one read returns unless asked for more. A long article
 /// is hundreds of kilobytes, and the model on the other end pays for each one.
@@ -60,6 +61,11 @@ pub async fn dispatch(
     background: bool,
     state: &mut tabs::State,
 ) -> anyhow::Result<Value> {
+    if method == "page.upload" {
+        if let Some(value) = state.uploads.metadata(params)? {
+            return Ok(value);
+        }
+    }
     let form_request = (method == "page.form")
         .then(|| form::Request::parse(params))
         .transpose()?;
@@ -120,6 +126,7 @@ pub async fn dispatch(
         }
         "page.screenshot" => page.screenshot().await,
         "page.form" => form::apply(&mut page, form_request.as_ref().unwrap()).await,
+        "page.upload" => state.uploads.dispatch(&mut page, params).await,
         other => anyhow::bail!("no page method {other:?}"),
     };
     let target = page.target.clone();
@@ -259,22 +266,7 @@ impl Page {
         if let Transport::Bidi { client } = &mut self.transport {
             return client.eval(&self.target, expression).await;
         }
-        let tree = self.call("Page.getFrameTree", json!({})).await?;
-        let frame = tree
-            .pointer("/frameTree/frame/id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| anyhow::anyhow!("the tab has no main frame"))?
-            .to_string();
-        let world = self
-            .call(
-                "Page.createIsolatedWorld",
-                json!({ "frameId": frame, "worldName": "fury", "grantUniveralAccess": false }),
-            )
-            .await?;
-        let context = world
-            .get("executionContextId")
-            .and_then(Value::as_i64)
-            .ok_or_else(|| anyhow::anyhow!("the page refused a script context"))?;
+        let context = self.isolated_context().await?;
         let r = self
             .call(
                 "Runtime.evaluate",
@@ -295,6 +287,25 @@ impl Page {
             anyhow::bail!("{text}");
         }
         Ok(r.pointer("/result/value").cloned().unwrap_or(Value::Null))
+    }
+
+    pub(super) async fn isolated_context(&mut self) -> anyhow::Result<i64> {
+        let tree = self.call("Page.getFrameTree", json!({})).await?;
+        let frame = tree
+            .pointer("/frameTree/frame/id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow::anyhow!("the tab has no main frame"))?
+            .to_string();
+        let world = self
+            .call(
+                "Page.createIsolatedWorld",
+                json!({ "frameId": frame, "worldName": "fury", "grantUniveralAccess": false }),
+            )
+            .await?;
+        world
+            .get("executionContextId")
+            .and_then(Value::as_i64)
+            .ok_or_else(|| anyhow::anyhow!("the page refused a script context"))
     }
 
     async fn where_am_i(&mut self) -> Value {
@@ -397,8 +408,23 @@ impl Page {
         submit: bool,
     ) -> anyhow::Result<Value> {
         if let Some(n) = target {
+            // A native pointer acknowledgement is not proof that focus moved
+            // (notably in background/virtual-screen windows). Bind the node
+            // before the click; never type into a previous or replacement field.
+            let token = json!(uuid::Uuid::now_v7().to_string());
+            let capture = format!(
+                r#"(() => {{const node={ELEMENTS}[{n}];if(!node)return false;globalThis.__furyTypingTarget={{token:{token},node,document}};return true;}})()"#
+            );
+            anyhow::ensure!(self.eval(&capture).await? == true, "page.inputNotFocused");
             let (x, y) = self.locate(n).await?;
             self.click_at(x, y).await?;
+            let focus = format!(
+                r#"(() => {{const saved=globalThis.__furyTypingTarget;delete globalThis.__furyTypingTarget;
+              if(!saved || saved.token!=={token} || saved.document!==document || saved.node!=={ELEMENTS}[{n}] || !saved.node.isConnected)return false;
+              const e=saved.node;if(e.matches(':disabled') || e.readOnly || e.closest('[inert]') || !(e.tagName==='INPUT' && e.type!=='file' || e.tagName==='TEXTAREA' || e.isContentEditable))return false;
+              e.focus({{preventScroll:true}});return document.activeElement===e;}})()"#
+            );
+            anyhow::ensure!(self.eval(&focus).await? == true, "page.inputNotFocused");
         }
         if let Transport::Bidi { client } = &mut self.transport {
             let mut keys = Vec::new();

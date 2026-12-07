@@ -6,7 +6,7 @@ static CLOSING: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy)]
-pub enum Kind { CoreArchive, BackupArchive, AndroidApk, Directory, CookieJson, CookieText, WorkflowImport, WorkflowJson, WorkflowJavascript, WorkflowPython }
+pub enum Kind { CoreArchive, BackupArchive, AndroidApk, Directory, CookieJson, CookieText, WorkflowImport, WorkflowJson, WorkflowJavascript, WorkflowPython, WebsiteUpload }
 
 impl Kind {
     fn save_name(self)->Option<&'static str> {match self {
@@ -17,6 +17,7 @@ impl Kind {
     fn title(self) -> &'static str { match self {
         Self::CoreArchive => "Choose a browser archive", Self::BackupArchive => "Choose a Fury backup", Self::Directory => "Choose a folder",
         Self::AndroidApk => "Choose an Android APK",
+        Self::WebsiteUpload => "Authorize a website upload",
         Self::CookieJson|Self::CookieText => "Save cookies",
         Self::WorkflowImport=>"Import workflow or script",Self::WorkflowJson|Self::WorkflowJavascript|Self::WorkflowPython=>"Export workflow or script",
     } }
@@ -24,6 +25,7 @@ impl Kind {
     fn patterns(self) -> &'static [&'static str] { match self {
         Self::CoreArchive => &["*.tar.xz", "*.zip"], Self::BackupArchive => &["*.furybackup"], Self::Directory => &[],
         Self::AndroidApk => &["*.apk"],
+        Self::WebsiteUpload => &["*"],
         Self::CookieJson|Self::WorkflowJson=> &["*.json"],Self::CookieText=> &["*.txt"],
         Self::WorkflowImport=> &["*.json","*.js","*.py"],Self::WorkflowJavascript=> &["*.js"],Self::WorkflowPython=> &["*.py"],
     } }
@@ -31,6 +33,7 @@ impl Kind {
         Self::CoreArchive=>"core.pickerFailed",Self::AndroidApk=>"device.pickerFailed",Self::BackupArchive|Self::Directory=>"backup.pickerFailed",
         Self::CookieJson|Self::CookieText=>"ce.pickerFailed",
         Self::WorkflowImport|Self::WorkflowJson|Self::WorkflowJavascript|Self::WorkflowPython=>"wf.filePicker",
+        Self::WebsiteUpload=>"page.uploadFile",
     }; ApiErr::coded(code, code) }
 }
 
@@ -117,6 +120,7 @@ pub async fn choose(_app: tauri::AppHandle, kind: Kind, initial: Option<String>)
                 Kind::CookieJson=>"$d=[Windows.Forms.SaveFileDialog]::new();$d.Title='Save cookies';$d.Filter='JSON (*.json)|*.json';$d.FileName='fury-cookies.json';$d.DefaultExt='json';$d.AddExtension=$true;$d.OverwritePrompt=$true;".into(),
                 Kind::CookieText=>"$d=[Windows.Forms.SaveFileDialog]::new();$d.Title='Save cookies';$d.Filter='Text (*.txt)|*.txt';$d.FileName='fury-cookies.txt';$d.DefaultExt='txt';$d.AddExtension=$true;$d.OverwritePrompt=$true;".into(),
                 Kind::WorkflowImport=>"$d=[Windows.Forms.OpenFileDialog]::new();$d.Title='Import workflow or script';$d.Filter='Fury workflows and scripts (*.json;*.js;*.py)|*.json;*.js;*.py';$d.CheckFileExists=$true;".into(),
+                Kind::WebsiteUpload=>"$d=[Windows.Forms.OpenFileDialog]::new();$d.Title='Authorize a website upload';$d.Filter='One website upload file (*.*)|*.*';$d.CheckFileExists=$true;$d.Multiselect=$false;".into(),
                 Kind::WorkflowJson|Kind::WorkflowJavascript|Kind::WorkflowPython=>{
                     let extension=match kind{Kind::WorkflowJavascript=>"js",Kind::WorkflowPython=>"py",_=>"json"};
                     let name=kind.save_name().unwrap();format!("$d=[Windows.Forms.SaveFileDialog]::new();$d.Title='Export workflow or script';$d.Filter='Workflow (*.{extension})|*.{extension}';$d.FileName='{name}';$d.DefaultExt='{extension}';$d.AddExtension=$true;$d.OverwritePrompt=$true;")

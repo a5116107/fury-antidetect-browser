@@ -29,7 +29,8 @@ LEGACY_TOOLS = {
 WORKFLOW_TOOLS = {'fury_list_workflows', 'fury_schedule_workflow', 'fury_task_status', 'fury_task_control'}
 TAB_TOOLS = {'fury_list_tabs', 'fury_open_tab', 'fury_select_tab', 'fury_close_tab'}
 FORM_TOOLS = {'fury_set_form_field'}
-TOOL_COUNT = len(LEGACY_TOOLS | WORKFLOW_TOOLS | TAB_TOOLS | FORM_TOOLS)
+UPLOAD_TOOLS = {'fury_use_upload_grant'}
+TOOL_COUNT = len(LEGACY_TOOLS | WORKFLOW_TOOLS | TAB_TOOLS | FORM_TOOLS | UPLOAD_TOOLS)
 VISITED = set()
 FORM_EVENTS = []
 UPLOADS = []
@@ -59,6 +60,7 @@ def origin():
 <input id="locked" value="locked" readonly aria-label="Read only">
 <input id="disabled" value="disabled" disabled aria-label="Disabled">
 <input id="upload" type="file" aria-label="Upload">
+<input id="unlabelled-upload" type="file">
 <input id="payment" autocomplete="cc-number" aria-label="Payment">
 <input id="rewritten" aria-label="Rewritten" oninput="this.value='site changed it'">
 <input id="handler-replaced" aria-label="Handler replaced" oninput="this.replaceWith(this.cloneNode(true))">
@@ -69,9 +71,10 @@ def origin():
 <button onclick="document.querySelector('#notes').replaceWith(document.querySelector('#notes').cloneNode(true))">Replace notes node</button>
 <button onclick="document.querySelector('#fixture-form').prepend(document.createElement('input'))">Insert field</button>
 <button onclick="document.querySelector('#notes').setAttribute('autocomplete','one-time-code')">Change notes type</button>
+<button onclick="document.querySelector('#upload').replaceWith(document.querySelector('#upload').cloneNode(true))">Replace upload node</button>
 <script>
 document.addEventListener('input',report);document.addEventListener('change',report);
-document.querySelector('#upload').addEventListener('change',e=>{if(e.target.files[0])fetch('/upload-state',{method:'POST',body:e.target.files[0]});});
+document.querySelectorAll('input[type=file]').forEach(input=>input.addEventListener('change',e=>{if(e.target.files[0])fetch('/upload-state',{method:'POST',body:e.target.files[0]});}));
 function report(e){fetch('/form-state',{method:'POST',body:JSON.stringify({path:location.pathname,event:e.type,target:e.target.id,
 message:document.querySelector('#message').value,notes:document.querySelector('#notes').value,
 editor:document.querySelector('#editor').textContent,country:document.querySelector('#country').value,
@@ -165,6 +168,115 @@ class Mcp:
         self.reader.join(timeout=3)
         self.process.stdout.close()
         self.log.close()
+
+
+def uploads(mcp,agent,url,engine,overrides,proxy_id,cli_args):
+    import concurrent.futures
+    UPLOADS.clear()
+    source=agent.home/'approved-upload.txt';payload=b'One-use approved file\x00\xff\r\n'+bytes(range(256));source.write_bytes(payload)
+    persona=agent.call('personas.list')[0]['id']
+    profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='One-use upload '+engine,notes='',tags=[],status='ready',persona_id=persona,fp_seed=7195,
+        proxy_id=proxy_id,proxy=None,timezone='Etc/UTC',languages=['en'],overrides=overrides,start_urls=[url+'/upload-product'],allow_no_proxy=False,last_opened_at=None))['id']
+    mcp.call('fury_start_profile',dict(profile=profile,background=True))
+    def ready_tab():
+        listing=mcp.call('fury_list_tabs',dict(profile=profile))
+        target=next((t for t in listing['tabs'] if t['url']==url+'/upload-product'),None)
+        return (listing,target) if target else None
+    initial,target=wait(ready_tab,'Exact requested upload website reached its current native tab',20)
+    mcp.call('fury_select_tab',dict(profile=profile,tab_id=target['id'],expected_run_id=initial['run_id']))
+    read=lambda:mcp.call('fury_read_page',dict(profile=profile))
+    snapshot=wait(lambda:(p if any(e.get('type')=='file' for e in p['elements']) else None) if (p:=read()) else None,'Actual upload form loaded')
+    context=dict(id=profile,tab_id=snapshot['tab_id'],expected_run_id=snapshot['run_id'])
+    file_element=next(e['n'] for e in snapshot['elements'] if e.get('type')=='file')
+    def grant():
+        page=read()
+        return agent.call('page.upload',dict(**context,action='grant',snapshot_id=page['snapshot_id'],element=file_element,path=str(source),confirmed=True))
+    def use(g,request_id=None):
+        return dict(profile=profile,tab_id=context['tab_id'],expected_run_id=context['expected_run_id'],grant_id=g['grant_id'],request_id=request_id or str(uuid.uuid4()),confirmed=True)
+    g=grant();assert g['state']=='pending' and not UPLOADS
+    args=use(g)
+    for extra in [dict(path=str(source)),dict(confirmed=False),dict(request_id='invalid')]:
+        result=mcp.call('fury_use_upload_grant',{**args,**extra},error=True)
+        assert str(source) not in json.dumps(result)
+    read()  # A normal newer page read never destroys the separate file-node grant.
+    with Mcp(agent) as other,concurrent.futures.ThreadPoolExecutor(2) as pool:
+        results=list(pool.map(lambda client:client.request('tools/call',dict(name='fury_use_upload_grant',arguments=args))['result'],[mcp,other]))
+    assert any(not r['isError'] for r in results)
+    receipt=mcp.call('fury_use_upload_grant',args)
+    assert receipt['status']=='selected',receipt
+    assert set(receipt)<= {'grant_id','status','tab_id','run_id','engine'}
+    assert str(source) not in json.dumps(receipt)
+    wait(lambda:bool(UPLOADS),'Approved native file bytes reached the independent server',12)
+    assert UPLOADS==[payload]
+    time.sleep(.2);assert mcp.call('fury_use_upload_grant',args)==receipt
+    mcp.call('fury_use_upload_grant',use(g),error=True)
+    assert UPLOADS==[payload], 'Receipt replays and conflicts never dispatch a second file selection'
+    next_tab=mcp.call('fury_open_tab',dict(profile=profile,expected_run_id=context['expected_run_id'],url=url+'/upload-other-tab',request_id=str(uuid.uuid4())))
+    mcp.call('fury_close_tab',dict(profile=profile,expected_run_id=context['expected_run_id'],tab_id=context['tab_id'],confirmed=True))
+    assert mcp.call('fury_use_upload_grant',args)==receipt, 'A consumed receipt remains readable after its old tab closed; no retarget or second upload'
+    context['tab_id']=next_tab['opened']
+    next_grant=grant()
+    mcp.call('fury_use_upload_grant',{**use(next_grant),'request_id':args['request_id']},error=True)
+    agent.call('page.upload',dict(**context,action='revoke',grant_id=next_grant['grant_id']))
+    g=grant();agent.call('page.upload',dict(**context,action='revoke',grant_id=g['grant_id']))
+    mcp.call('fury_use_upload_grant',use(g),error=True)
+    g=grant();source.write_bytes(b'Changed original content')
+    mcp.call('fury_use_upload_grant',use(g),error=True)
+    source.write_bytes(payload)
+    agent.call('page.upload',dict(**context,action='revoke',grant_id=g['grant_id']))
+    page=read();unlabelled=next(e['n'] for e in page['elements'] if e.get('type')=='file' and not e['label'])
+    unnamed=agent.call('page.upload',dict(**context,action='grant',snapshot_id=page['snapshot_id'],element=unlabelled,path=str(source),confirmed=True))
+    mcp.call('fury_use_upload_grant',use(unnamed))
+    page=read();assert next(e for e in page['elements'] if e['n']==unlabelled)['label']=='', 'The fallback label never exports a native file input fakepath or filename'
+    assert str(source) not in json.dumps(page)
+    g=grant();page=read()
+    replacement=next(e['n'] for e in page['elements'] if e['label']=='Replace upload node')
+    mcp.call('fury_click',dict(profile=profile,element=replacement))
+    mcp.call('fury_use_upload_grant',use(g),error=True)
+    agent.call('page.upload',dict(**context,action='revoke',grant_id=g['grant_id']))
+    g=grant()
+    mcp.call('fury_open_url',dict(profile=profile,url=url+'/upload-next-document'))
+    mcp.call('fury_use_upload_grant',use(g),error=True)
+    agent.call('page.upload',dict(**context,action='revoke',grant_id=g['grant_id']))
+    # A grant to a normal text input and an oversized source both fail before selection.
+    page=read()
+    for element,path in [(next(e['n'] for e in page['elements'] if e.get('type')=='text'),source),
+                         (file_element,agent.home)]:
+        agent.call('page.upload',dict(**context,action='grant',snapshot_id=page['snapshot_id'],element=element,path=str(path),confirmed=True),error=True)
+    oversized=agent.home/'oversized-upload.bin'
+    with oversized.open('wb') as file:file.truncate(20*1024*1024+1)
+    agent.call('page.upload',dict(**context,action='grant',snapshot_id=page['snapshot_id'],element=file_element,path=str(oversized),confirmed=True),error=True)
+    g=grant();previous=use(g)
+    mcp.call('fury_stop_profile',dict(profile=profile));mcp.call('fury_start_profile',dict(profile=profile,background=True))
+    mcp.call('fury_use_upload_grant',previous,error=True)
+    if cli_args.desktop:
+        native(cli_args,agent,agent.home,dict(profile=profile,source=source,mcp=mcp))
+    if not cli_args.upload_expiry:
+        context['expected_run_id']=mcp.call('fury_list_tabs',dict(profile=profile))['run_id']
+        context['tab_id']=read()['tab_id']
+        stored=agent.call('page.upload',dict(**context,action='list'))['grants']
+        for _ in range(20-len(stored)):grant()
+        page=read()
+        agent.call('page.upload',dict(**context,action='grant',snapshot_id=page['snapshot_id'],element=file_element,path=str(source),confirmed=True),error=True)
+        assert len(agent.call('page.upload',dict(**context,action='list'))['grants'])==20
+    if cli_args.upload_expiry:
+        import tempfile
+        temp=Path(tempfile.gettempdir());baseline=set(temp.glob('fury-upload-*'))
+        context['expected_run_id']=mcp.call('fury_list_tabs',dict(profile=profile))['run_id']
+        current=read();context['tab_id']=current['tab_id']
+        g=grant();roots=set(temp.glob('fury-upload-*'))-baseline
+        assert len(roots)==1 and next(iter(roots)).is_dir(),'One grant owns exactly one private snapshot directory'
+        print('UPLOAD_EXPIRY: waiting for the actual five-minute independent timer; no metadata polling or shortened product TTL',flush=True)
+        time.sleep(302)
+        assert not any(p.exists() for p in roots),'Unused expiry releases actual bytes without a follow-up request'
+        state=agent.call('page.upload',dict(**context,action='list'))
+        assert next(v for v in state['grants'] if v['grant_id']==g['grant_id'])['state']=='expired'
+        mcp.call('fury_use_upload_grant',use(g),error=True)
+        print('UPLOAD_EXPIRY: PASS actual 300-second TTL; snapshot bytes reclaimed without another request; later status expired and MCP use rejected',flush=True)
+    # SQLite is not the authorization store; no local filepath is persisted.
+    for db in set(agent.home.glob('*.sqlite*')) | set(agent.home.glob('*.db*')):
+        assert str(source).encode() not in db.read_bytes()
+    print('MCP_UPLOAD_'+engine.upper()+': PASS explicit grant -> native selection -> independent exact file bytes; no path authority; UUID replay/two-client race; newer read retained; revoke/file-change/document/run/size/type guards; source and environment retained',flush=True)
 
 
 def qualify_upload(mcp,agent,url,engine,overrides,proxy_id):
@@ -337,6 +449,15 @@ def tabs(mcp, agent, url, engine, overrides):
     field = next(item['n'] for item in page['elements'] if item.get('tag')=='input')
     button = next(item['n'] for item in page['elements'] if item.get('tag')=='button')
     mcp.call('fury_type', dict(profile=profile, text='SECOND TAB UPDATED', element=field))
+    if engine=='chromium':
+        folder=agent.home/'profiles'/profile
+        port,path=(folder/'DevToolsActivePort').read_text().splitlines()[:2]
+        WS=runpy.run_path(str(HERE.parent/'core/verify/cdp.py'))['WS']
+        with contextlib.closing(WS(f'ws://127.0.0.1:{port}{path}')) as observer:
+            session=observer.call('Target.attachToTarget',dict(targetId=target,flatten=True))['sessionId']
+            state=observer.call('Runtime.evaluate',dict(expression="({value:document.querySelector('#message').value,active:document.activeElement.id,focused:document.hasFocus(),rect:document.querySelector('#message').getBoundingClientRect().toJSON()})",returnByValue=True),session=session)['result']['value']
+            observer.call('Target.detachFromTarget',dict(sessionId=session))
+        assert state['value']=='SECOND TAB UPDATED', ('Native typed field/focus observer',state)
     mcp.call('fury_click', dict(profile=profile, element=button))
     after=read()
     assert 'SECOND TAB UPDATED' in after['text'], ('Exact tab form readback',engine,after)
@@ -430,9 +551,9 @@ def run_fixture(args):
         agent.start()
         try:
             print('MCP_AGENT_SHA256', hashlib.sha256(args.agent.read_bytes()).hexdigest(), flush=True)
-            if args.tabs_only or args.forms_only or args.upload_qualify:
+            if args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only:
                 form_proxy = None
-                if args.forms_only or args.upload_qualify:
+                if args.forms_only or args.upload_qualify or args.uploads_only:
                     # A normal non-loopback site through an owned fixture proxy.
                     # Keep the real relay's ban on page fetches into localhost.
                     proxy=resources.enter_context(helpers['serve'](helpers['proxy']('forms-user','forms-secret',
@@ -447,17 +568,21 @@ def run_fixture(args):
                     wait(installed,'Reuse verified local Gecko archive',180)
                     engines.append(('firefox',dict(core_version='camoufox-159.0-beta.43')))
                 for engine,overrides in engines:
+                    if args.upload_expiry and engine!='chromium':continue
                     with Mcp(agent) as mcp:
                         catalog = {tool['name'] for tool in mcp.request('tools/list')['result']['tools']}
                         assert TAB_TOOLS <= catalog
-                        if args.upload_qualify:
+                        if args.uploads_only:
+                            assert UPLOAD_TOOLS <= catalog
+                            uploads(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy,args)
+                        elif args.upload_qualify:
                             qualify_upload(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
                         elif args.forms_only:
                             assert FORM_TOOLS <= catalog, 'AG09 form-field tool is absent from the real catalog'
                             forms(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
                         else:
                             tabs(mcp,agent,url,engine,overrides)
-                    rows=agent.call('profiles.list');assert len([p for p in rows if p['running']])==(1 if args.upload_qualify else 2),'Disconnecting stdio preserves all borrowed browsers'
+                    rows=agent.call('profiles.list');assert len([p for p in rows if p['running']])==(1 if args.upload_qualify or args.uploads_only else 2),'Disconnecting stdio preserves all borrowed browsers'
                     for profile in rows:
                         if profile['running']:agent.call('profile.stop',dict(id=profile['id']))
                 return home
@@ -554,9 +679,9 @@ def run_fixture(args):
                 if args.desktop:
                     native(args, agent, home)
         except BaseException:
-            if args.tabs_only or args.forms_only or args.upload_qualify:
+            if args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only:
                 source=home/'runtime.log'
-                if source.exists():(HERE.parent/'dist-win'/('mcp-'+('forms' if args.forms_only else 'tabs')+'-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
+                if source.exists():(HERE.parent/'dist-win'/('mcp-'+('upload' if args.uploads_only else 'forms' if args.forms_only else 'tabs')+'-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
             raise
         finally:
             try:
@@ -590,7 +715,11 @@ def schedules(mcp, agent, profile, url):
     def completed(id, count=1, timeout=55):
         def terminal():
             value = task(id)
-            assert not any(run['state'] not in ('running', 'done') for run in value['runs']), 'Actual MCP workflow must not hide a failed run'
+            if any(run['state'] not in ('running','done') for run in value['runs']):
+                for run in value['runs']:
+                    trace=agent.call('workflows.trace',dict(task_id=id,run_id=run['id']))
+                    print('MCP_WORKFLOW_FAILURE_DIAGNOSTIC',json.dumps(trace,ensure_ascii=True)[-5000:],flush=True)
+                raise AssertionError('Actual MCP workflow must not hide a failed run')
             return value if len(value['runs']) == count and all(run['state'] == 'done' for run in value['runs']) else None
         return wait(terminal, 'Actual MCP scheduled browser result', timeout)
 
@@ -723,9 +852,152 @@ def schedules(mcp, agent, profile, url):
     print('MCP_WORKFLOW_CANCEL: PASS actual running trusted script stopped through MCP; original task state terminal; borrowed user browser retained; secret-input and credential-using versions excluded even when trusted', flush=True)
 
 
-def native(args, agent, home):
+def native_upload_windows(agent,app,endpoint,home,upload):
+    """Actual WebView controls plus the original owner-bound OS chooser helper."""
+    profile,source,mcp=upload['profile'],upload['source'],upload['mcp']
+    resize=runpy.run_path(str(HERE/'verify-proxy-session.py'))['window_size'];resize(app.pid,900,560)
+    tabs=mcp.call('fury_list_tabs',dict(profile=profile));context=dict(profile=profile,expected_run_id=tabs['run_id'],tab_id=tabs['tabs'][0]['id'])
+    def picker():
+        try:
+            for cancel in [True,False,False]:
+                env={**agent.env,'FURY_NATIVE_OWNER_PID':str(app.pid),'FURY_NATIVE_DIALOG_TITLE':'Authorize a website upload',
+                    'FURY_NATIVE_SAVE_CANCEL':'1' if cancel else '0','FURY_NATIVE_SAVE_PATH':str(source),'FURY_NATIVE_FILE_HOME':str(home)}
+                result=subprocess.run(['powershell','-NoProfile','-File',str(HERE/'verify-cookie-export-dialog.ps1')],env=env,capture_output=True,timeout=25,creationflags=subprocess.CREATE_NO_WINDOW)
+                assert result.returncode==0,'Owned native upload chooser failed: '+result.stderr.decode(errors='replace')[-500:]
+                print('UPLOAD_NATIVE_CHOOSER: PASS '+('cancel' if cancel else 'file choice'),flush=True)
+                time.sleep(.6)
+        except BaseException as error:picker_errors.append(error)
+    picker_errors=[];worker=threading.Thread(target=picker,daemon=True)
+    code=r'''
+import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {homedir} from 'node:os';import {join} from 'node:path';import {pathToFileURL} from 'node:url';
+const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
+const [endpoint,profile,tab,source,home]=process.argv.slice(2),browser=await chromium.connectOverCDP(endpoint),page=browser.contexts()[0].pages()[0],errors=[];
+page.on('pageerror',e=>errors.push(e.message));let clipboard=null;
+try{
+ const entry=readFileSync('desktop/dist/index.html','utf8').match(/src="\/assets\/([^"/]+\.js)"/)[1];assert.ok((await page.locator('script[type=module][src]').getAttribute('src')).endsWith('/assets/'+entry));console.log('UPLOAD_NATIVE_LOADED_ENTRY: PASS '+entry);
+ await browser.contexts()[0].grantPermissions(['clipboard-read','clipboard-write']);
+ const button=name=>page.getByRole('button',{name,exact:true});
+ await button('Settings').or(button('设置')).click();await page.getByRole('combobox',{name:/^(Language|语言)$/}).selectOption('en');await button('Done').click();await button('AI assistants').click();
+ const panel=page.getByRole('region',{name:'One-time website file access',exact:true}),choose=panel.getByRole('button',{name:'Choose file and authorize once',exact:true});
+ await panel.getByRole('combobox',{name:'Running environment',exact:true}).selectOption(profile);
+ await panel.getByRole('combobox',{name:'Website tab',exact:true}).selectOption(tab);
+ await panel.getByRole('combobox',{name:'Website file field',exact:true}).selectOption({index:1});
+ assert.equal(await choose.isDisabled(),true);
+ const consent=panel.getByRole('checkbox',{name:'I authorize this website field to receive the file I choose.',exact:true});
+ await consent.check();console.log('UPLOAD_PICKER_READY');await choose.click();console.log('UPLOAD_NATIVE_STEP: first chooser clicked');await page.waitForFunction(()=>!document.querySelector('section[aria-label="One-time website file access"] input[type=checkbox]').checked,{},{timeout:25000});
+ assert.equal(await panel.locator('code').count(),0,'Cancelling the native chooser creates no authorization');
+ await consent.check();await choose.click();console.log('UPLOAD_NATIVE_STEP: confirmed chooser clicked');
+ const copy=panel.getByRole('button',{name:'Copy authorization code',exact:true});
+ await Promise.race([copy.waitFor({timeout:25000}),panel.getByRole('alert').waitFor().then(async()=>{throw Error('Native authorization error: '+await panel.getByRole('alert').innerText())})]);
+ const row=copy.locator('..').locator('..'),grant=await row.locator('code').innerText();assert.match(grant,/^[0-9a-f-]{36}$/i);
+ try{clipboard=await Promise.race([page.evaluate(()=>navigator.clipboard.readText()),new Promise((_,reject)=>setTimeout(()=>reject(Error('fixture clipboard read timeout')),1500))])}catch{}
+ console.log('UPLOAD_NATIVE_STEP: authorization visible');
+ await copy.click();await panel.getByRole('status').waitFor();console.log('UPLOAD_NATIVE_STEP: copy completed');
+ assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),grant,'Actual clipboard contains only the authorization code');
+ console.log('UPLOAD_GRANT:'+grant);
+ for(let i=0;i<30;i++){await panel.getByRole('button',{name:'Refresh status',exact:true}).last().click();if(await panel.getByText('File selected · website upload still needs checking',{exact:true}).count())break;await page.waitForTimeout(200);}
+ await panel.getByText('File selected · website upload still needs checking',{exact:true}).waitFor();
+ await consent.check();await choose.click();await panel.getByRole('button',{name:'Revoke authorization',exact:true}).waitFor({timeout:25000});
+ await panel.getByRole('button',{name:'Revoke authorization',exact:true}).click();await panel.getByText('Revoked · no future use',{exact:true}).waitFor();
+ assert.equal((await panel.innerText()).includes(source),false,'The private original path never appears in webview data');
+ for(const width of [900,1280]){
+  if(width===1280){console.log('UPLOAD_RESIZE:1280');await page.waitForFunction(()=>innerWidth>=1200);}
+  for(const theme of ['Dark','Light']){
+   await button('Settings').click();await button(theme).click();await button('Done').click();await button('AI assistants').click();
+   await panel.scrollIntoViewIfNeeded();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await page.screenshot({path:join(home,'upload-'+theme+'-'+width+'.png')});
+  }
+ }
+ assert.deepEqual(errors,[]);console.log('UPLOAD_WINDOWS_NATIVE: PASS real profile/tab/field selection; disabled-before-consent; native chooser cancel/choose; clipboard code; native MCP consume and status refresh; revoke; two themes and no horizontal overflow');
+}finally{if(clipboard!==null)await page.evaluate(v=>navigator.clipboard.writeText(v),clipboard).catch(()=>{});await browser.contexts()[0].clearPermissions().catch(()=>{});await browser.close()}
+'''
+    with (home/'upload-native-error.log').open('wb',buffering=0) as log:
+        process=subprocess.Popen(['node','--input-type=module','-',endpoint,profile,context['tab_id'],str(source),str(home)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True,encoding='utf-8')
+        process.stdin.write(code);process.stdin.close()
+        messages=queue.Queue()
+        def reader():
+            for line in process.stdout:messages.put(line.strip())
+            messages.put(None)
+        thread=threading.Thread(target=reader,daemon=True);thread.start();deadline=time.monotonic()+150
+        try:
+            while time.monotonic()<deadline:
+                if picker_errors:raise picker_errors[0]
+                try:line=messages.get(timeout=2)
+                except queue.Empty:continue
+                if line is None:break
+                if line=='UPLOAD_PICKER_READY':
+                    worker.start()
+                elif line.startswith('UPLOAD_RESIZE:'):
+                    resize(app.pid,1280,800)
+                elif line.startswith('UPLOAD_GRANT:'):
+                    before=len(UPLOADS);grant=line.split(':',1)[1]
+                    result=mcp.call('fury_use_upload_grant',dict(**context,grant_id=grant,request_id=str(uuid.uuid4()),confirmed=True));assert result['status']=='selected'
+                    wait(lambda:len(UPLOADS)==before+1,'Native desktop authorization caused exactly one actual server upload',12)
+                    assert UPLOADS[-1]==source.read_bytes()
+                else:print(line,flush=True)
+            assert process.wait(timeout=5)==0,(home/'upload-native-error.log').read_text(errors='replace')[-1200:]
+            if worker.ident is not None:worker.join(timeout=30)
+            assert not worker.is_alive() and not picker_errors
+            for theme in ['Dark','Light']:
+                for width in [900,1280]:(HERE.parent/'dist-win'/f'mcp-upload-windows-{theme.lower()}-{width}.png').write_bytes((home/f'upload-{theme}-{width}.png').read_bytes())
+        finally:
+            if process.poll() is None:process.terminate();process.wait(timeout=8)
+            thread.join(timeout=3);process.stdout.close()
+            if worker.ident is not None:worker.join(timeout=30)
+            failure=home/'upload-native-error.log'
+            if failure.exists() and failure.stat().st_size:
+                log.flush()
+                (HERE.parent/'dist-win/mcp-upload-windows-native-error.log').write_bytes(failure.read_bytes())
+
+
+def native_upload_linux(agent,app,home,upload,find,click):
+    from gi.repository import Atspi
+    profile,source,mcp=upload['profile'],upload['source'],upload['mcp']
+    click('AI assistants')
+    def combo(name):
+        node=find(name,(Atspi.Role.COMBO_BOX,));assert node.get_component_iface().grab_focus()
+        for key in [0xff50,0xff54,0xff0d]:linux['owned_window'](app.pid,key=key)
+    combo('Running environment');combo('Website tab');combo('Website file field')
+    consent='I authorize this website field to receive the file I choose.'
+    def checkbox():assert find(consent,(Atspi.Role.CHECK_BOX,)).get_action_iface().do_action(0)
+    def choose(cancel=False):
+        title='Authorize a website upload';find(title)
+        if cancel:click('Cancel');return
+        linux['owned_window'](app.pid,key=ord('l'),modifiers=(0xffe3,),title=title)
+        root=Atspi.get_desktop(0)
+        def location():
+            pending=[root.get_child_at_index(i) for i in range(root.get_child_count())];seen=0
+            while pending and seen<3000:
+                node=pending.pop(0);seen+=1
+                if not node:continue
+                if node.get_process_id()==app.pid and node.get_role() in (Atspi.Role.ENTRY,Atspi.Role.TEXT) and node.get_state_set().contains(Atspi.StateType.FOCUSED):return node
+                pending.extend(node.get_child_at_index(i) for i in range(min(node.get_child_count(),3000-seen)))
+        entry=wait(location,'Owned GTK chooser location',10)
+        linux['type_input'](app.pid,entry,str(source),window_title=title);click('Open')
+    checkbox();click('Choose file and authorize once');choose(cancel=True)
+    tabs=mcp.call('fury_list_tabs',dict(profile=profile));context=dict(id=profile,tab_id=tabs['tabs'][0]['id'],expected_run_id=tabs['run_id'])
+    assert not agent.call('page.upload',dict(**context,action='list'))['grants']
+    checkbox();click('Choose file and authorize once');choose()
+    def pending():
+        try:return next((g for g in agent.call('page.upload',dict(**context,action='list'))['grants'] if g['state']=='pending'),None)
+        except AssertionError as error:
+            if str(error)=='profile.operationBusy':return None
+            raise
+    grant=wait(pending,'Native GTK file authorization saved',15);click('Copy authorization code');find('Authorization code copied.',contains=True)
+    before=len(UPLOADS)
+    result=mcp.call('fury_use_upload_grant',dict(profile=profile,tab_id=context['tab_id'],expected_run_id=context['expected_run_id'],grant_id=grant['grant_id'],request_id=str(uuid.uuid4()),confirmed=True));assert result['status']=='selected'
+    wait(lambda:len(UPLOADS)==before+1,'GTK-authorized actual server bytes',12);assert UPLOADS[-1]==source.read_bytes()
+    click('Read website again');find('File selected · website upload still needs checking');combo('Website file field')
+    checkbox();click('Choose file and authorize once');choose();wait(pending,'Second GTK authorization',15);click('Revoke authorization');find('Revoked · no future use')
+    for theme,label in [('dark','Dark'),('light','Light')]:
+        click('Settings');click(label);click('Done');click('AI assistants')
+        find('One-time website file access').get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+        for width,height in [(900,560),(1280,800)]:linux['capture_window'](app.pid,width,height,HERE.parent/f'dist-win/mcp-upload-linux-{theme}-{width}.png')
+    print('UPLOAD_LINUX_NATIVE: PASS actual GTK profile/tab/field controls; native chooser cancel/choose; code copy; actual MCP/native server bytes; refresh/revoke; dark/light 900/1280',flush=True)
+
+
+def native(args, agent, home, upload=None):
     if os.name != 'nt':
-        return native_linux(args, agent, home)
+        return native_linux(args, agent, home, upload)
     app = None
     endpoint = 'http://127.0.0.1:9336'
     with (home / 'native.log').open('wb') as log:
@@ -745,6 +1017,8 @@ def native(args, agent, home):
                     return False
 
             wait(ready, 'MCP native WebView', 30)
+            if upload:
+                return native_upload_windows(agent,app,endpoint,home,upload)
             script = r'''
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -786,7 +1060,7 @@ try{
                 helpers['wait_windows_webview_exit'](home / 'webview', app.pid)
 
 
-def native_linux(args, agent, home):
+def native_linux(args, agent, home, upload=None):
     import gi
     gi.require_version('Atspi', '2.0')
     from gi.repository import Atspi, GLib
@@ -841,6 +1115,9 @@ def native_linux(args, agent, home):
             def click(name):
                 assert find(name, (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)).get_action_iface().do_action(0)
 
+            if upload:
+                return native_upload_linux(agent,app,home,upload,find,click)
+
             for theme, label in [('dark', 'Dark'), ('light', 'Light')]:
                 click('Settings')
                 click(label)
@@ -885,6 +1162,8 @@ if __name__ == '__main__':
     parser.add_argument('--tabs-only', action='store_true')
     parser.add_argument('--forms-only', action='store_true')
     parser.add_argument('--upload-qualify', action='store_true')
+    parser.add_argument('--uploads-only', action='store_true')
+    parser.add_argument('--upload-expiry', action='store_true')
     parser.add_argument('--gecko-root', type=Path)
     parser.add_argument('--gecko-archive', type=Path)
     args = parser.parse_args()
@@ -907,6 +1186,8 @@ if __name__ == '__main__':
             if args.tabs_only:command.append('--tabs-only')
             if args.forms_only:command.append('--forms-only')
             if args.upload_qualify:command.append('--upload-qualify')
+            if args.uploads_only:command.append('--uploads-only')
+            if args.upload_expiry:command.append('--upload-expiry')
             if args.gecko_root:command.extend(['--gecko-root',str(args.gecko_root.resolve())])
             if args.gecko_archive:command.extend(['--gecko-archive',str(args.gecko_archive.resolve())])
             process = subprocess.Popen(command, env=env, start_new_session=True)

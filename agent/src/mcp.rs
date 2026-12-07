@@ -183,6 +183,7 @@ fn page_method(name: &str) -> Option<&'static str> {
         "fury_click" => Some("page.click"), "fury_type" => Some("page.type"),
         "fury_screenshot" => Some("page.screenshot"),
         "fury_set_form_field" => Some("page.form"),
+        "fury_use_upload_grant" => Some("page.upload"),
         _ => None,
     }
 }
@@ -199,6 +200,9 @@ fn tab_schema(action: &str) -> Value {
 }
 
 const TOOLS: &[Tool] = &[
+    Tool {name:"fury_use_upload_grant",description:"Consume one short-lived file authorization explicitly created in Fury's desktop. Never accepts a local path or creates a grant. The person must confirm the exact website/run/tab and may expose file contents to the website immediately on selection. Supply confirmed=true, its grant_id, exact tab_id/expected_run_id and a fresh UUID request_id. Preserve all arguments and that request id after an uncertain reply; the original receipt is replayed, never another selection. selected confirms native file selection only, not server upload success; unverified/result_unknown require checking the actual website, not a fresh retry. No directory, multiple files or team authority.",schema:||json!({"type":"object","properties":{
+        "profile":profile_arg(),"grant_id":{"type":"string","format":"uuid"},"request_id":{"type":"string"},"confirmed":{"type":"boolean","enum":[true]}
+    },"required":["profile","expected_run_id","tab_id","grant_id","request_id","confirmed"]})},
     Tool {name:"fury_set_form_field",description:"Set one ordinary field in the exact local run/tab and latest snapshot_id from fury_read_page. Actions: fill replaces ordinary text (empty text clears); select sets enabled native option values; check sets a checkbox/radio state (radio only true). Pass only the matching text/values/checked argument. No submit, files, passwords, payment/OTP fields, frames or custom widgets. applied/unchanged have immediate DOM readback; unverified means a site handler changed or replaced the field: read the exact tab, never blindly repeat. Repeating a matching state dispatches no events; DOM changes reject before writing. Standard DOM input/change events are not human-trusted events.",schema:||json!({"type":"object","properties":{
         "profile":profile_arg(),"snapshot_id":{"type":"string"},"element":{"type":"integer"},
         "action":{"type":"string","enum":["fill","select","check"]},"text":{"type":"string"},
@@ -653,6 +657,7 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             let (id, _) = resolve(backend,args).await?;
             let mut params=args.clone();
             params.as_object_mut().unwrap().remove("profile");params["id"]=json!(id);
+            if name=="fury_use_upload_grant" {params["action"]=json!("use");}
             let mut value=backend(page_method(name).unwrap(),params).await?;
             if name!="fury_screenshot" {return Ok(text(&value));}
             let image=value.as_object_mut().and_then(|v|v.remove("image")).unwrap_or(Value::Null);
@@ -1112,6 +1117,25 @@ mod tests {
             .input_schema();
         validate_arguments(&good, &schema, "args").unwrap();
         assert_eq!(schema["properties"]["snapshot_id"]["format"], "uuid");
+    }
+
+    #[tokio::test]
+    async fn upload_tool_never_accepts_a_path_or_creates_a_grant() {
+        let denied: Box<Backend> =
+            Box::new(|_, _| Box::pin(async { panic!("Invalid upload arguments reached IPC") }));
+        let good = json!({"profile":"p1","tab_id":"tab1","expected_run_id":uuid::Uuid::now_v7().to_string(),"grant_id":uuid::Uuid::now_v7().to_string(),"request_id":uuid::Uuid::now_v7().to_string(),"confirmed":true});
+        for (key, value) in [
+            ("path", json!("PRIVATE_PATH")),
+            ("action", json!("grant")),
+            ("confirmed", json!(false)),
+            ("grant_id", json!("invalid")),
+        ] {
+            let mut args = good.clone();
+            args[key] = value;
+            let result = call(&*denied, "fury_use_upload_grant", args).await;
+            assert_eq!(result["isError"], true);
+            assert!(!result.to_string().contains("PRIVATE_PATH"));
+        }
     }
 
     #[test]

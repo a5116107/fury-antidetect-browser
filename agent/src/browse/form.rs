@@ -71,7 +71,7 @@ impl Request {
 
 // Both protocols use the same isolated world. References never enter the page
 // world or the protocol response; a matching label is not a matching DOM node.
-const COMMON: &str = r#"
+pub(super) const COMMON: &str = r#"
   const secret = e => e.type === 'password' || /(?:^|\s)(?:current-password|new-password|one-time-code|cc-[^\s]+)(?:\s|$)/i.test(e.getAttribute('autocomplete') || e.autocomplete || '');
   const blocked = e => e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true' || !!e.closest('[inert]');
   const readonly = e => !!e.readOnly || e.getAttribute('aria-readonly') === 'true';
@@ -114,7 +114,7 @@ pub(super) async fn read(page: &mut Page, max_chars: usize) -> Result<Value> {
   const els = all.slice(0,{MAX_ELEMENTS});
   {COMMON}
   globalThis.__furyFormSnapshot = {{id:{snapshot}, document, els, total:all.length, descriptors:els.map(descriptor)}};
-  const label = e => (e.getAttribute('aria-label') || (e.labels && Array.from(e.labels,l=>{{const c=l.cloneNode(true);c.querySelectorAll('input,textarea,select,button,[contenteditable]').forEach(n=>n.remove());return c.textContent;}}).join(' ')) || e.innerText || (!secret(e) ? e.value : '') || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '').replace(/\s+/g,' ').trim().slice(0,100);
+  const label = e => (e.getAttribute('aria-label') || (e.labels && Array.from(e.labels,l=>{{const c=l.cloneNode(true);c.querySelectorAll('input,textarea,select,button,[contenteditable]').forEach(n=>n.remove());return c.textContent;}}).join(' ')) || e.innerText || (!secret(e) && e.type !== 'file' ? e.value : '') || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '').replace(/\s+/g,' ').trim().slice(0,100);
   const text = (document.body ? document.body.innerText : '').replace(/\n{{3,}}/g,'\n\n');
   return {{url:location.href,title:document.title,text:text.slice(0,{max_chars}),text_truncated:text.length > {max_chars},snapshot_id:{snapshot},
     elements:els.map((e,n)=>{{

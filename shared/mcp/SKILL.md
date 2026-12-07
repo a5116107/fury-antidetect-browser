@@ -78,6 +78,32 @@ file inputs, custom widgets, frames and shadow-tree controls are outside this
 tool. Do not use the old typing/click tools to work around those boundaries.
 Perform any consequential submit only after separate confirmation.
 
+## One-time website file authorization
+
+For a website upload, the person first opens **AI assistants → One-time website
+file access** in Fury. They select the exact running local environment, website
+tab and file field, confirm the immediate website-access risk, and choose one
+regular file in the native chooser (up to 20 MiB). Cancellation creates no grant.
+Only the copied authorization code goes to an assistant, never a local path.
+
+Use `fury_use_upload_grant` with that `grant_id`, exact `tab_id` and current
+`expected_run_id`, `confirmed: true` and a fresh UUID `request_id`. It cannot
+create grants, list files or accept filesystem paths. The grant expires after
+five minutes or on revocation, changed field/document/run. Normal newer page
+reads do not discard this independent file authorization. File changes require
+choosing and confirming its current version in Fury. Each browser run retains
+at most 20 authorization receipts without silent eviction.
+
+Preserve the original request id and all arguments after an uncertain reply.
+Its receipt is replayed without selecting the file again. `selected` means the
+native file field received the file, not that the website saved an upload.
+`unverified` and `result_unknown` require checking the actual website before
+further action; never create a fresh request to repeat that selection. The site
+may upload immediately on file selection, before a Submit button. Revocation
+stops unused authorizations, not content already received by a website. Private
+file snapshots are released on unused expiry/revoke or at browser-run end after
+consumption. Never work around a missing grant using paths in another tool.
+
 ## Creating and changing profiles
 
 `fury_create_profiles` makes one profile or a batch ("Shop {n}", up to 50). Each gets its own fingerprint seed and, unless the person names a persona, its own machine picked by how common it is; pass `os` to keep them on the person's OS. `fury_list_personas` shows the machines. Give every account its own proxy: save proxies with `fury_add_proxies` (any common format, one per line) or pass `proxy_line`, then `fury_update_profile` to assign them. Profiles sharing one exit are linked by it, so say so if the person asks for a batch on one proxy.

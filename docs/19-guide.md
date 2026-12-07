@@ -573,6 +573,29 @@ OTP or payment fields. Disabled/read-only fields, custom widgets, frames and
 shadow-tree controls have no new authority. Complete sign-in and payment in the
 browser; a consequential submit still requires your separate confirmation.
 
+### Authorize one file for a website
+
+Open **AI assistants → One-time website file access**. Choose the running local
+environment, its exact website tab and file field. Review the immediate upload
+warning, tick the confirmation and choose one file in the operating system's
+file chooser (up to 20 MiB). Cancelling creates no authorization. Copy only the
+authorization code to your assistant; do not send it a local filesystem path.
+
+The authorization lasts five minutes. The assistant consumes it once using
+`fury_use_upload_grant` for that exact tab/run and keeps the same UUID request
+identifier for any uncertain retry. A replay reads the original receipt without
+selecting the file again. **File selected** is not proof that the website saved
+it; check the actual website result. The website may read or upload the file as
+soon as it is selected, before you press Submit.
+
+**Revoke authorization** stops unused access. It does not retrieve content the
+website already received. File changes, navigation, replaced fields and browser
+restarts require a new explicit authorization. Each environment run retains up
+to 20 receipts. An unused private file snapshot is removed on expiry or revoke;
+a consumed snapshot remains until that environment run ends so a website can
+finish reading the selected file. Original files remain unchanged. Closing Fury's
+management window while browsers continue running does not end their lifecycle.
+
 ### Run an existing workflow from an MCP client
 
 1. Publish a workflow in **Tasks → Workflows**. Review and trust script source and

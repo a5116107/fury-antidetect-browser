@@ -73,6 +73,7 @@ pub(crate) fn validate_id(id: &str) -> Result<()> {
 #[derive(Clone, Default)]
 pub(crate) struct State {
     pub selected: Option<String>,
+    pub(super) uploads: super::upload::Grants,
     bidi: Option<crate::bidi::Client>,
     receipts: BTreeMap<String, (String, Value)>,
 }

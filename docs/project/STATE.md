@@ -1,21 +1,21 @@
 # Project state
 <!-- resume:start -->
-Fury/main->origin/custom/main;AG09tabs a2e5232 synced;forms §38.12.3 closing.
+Fury/main->origin/custom/main;forms bb6513a synced;oneuseupload §38.12.4 closing.
 EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=4verified/2partial/11pending.
-OriginalAG09 ordinaryforms1+tabs4+legacy19+workflow4=28;fullparent remains partial.
-Actual Win/Linux Chromium158+Camoufox159 formfields matrixPASS;§38.12.3.
-Exact run/tab/snapshot/DOMrefs;fill/select/check/readback;secret+readonly guard;no submit.
-Form repeat unchanged=no events;stale/crossclient/node/navigation/run reject;no blind retry.
-HTTP relay extraCRLF body truncation fixed;real JSON/binary/chunks byteexact38testsPASS.
-909RustPASS/0failed/2oldignored;TS/Vite/ruff/rustfmtPASS;11compatibility dualcorePASS.
-Finalagents Win60636cc8/Linux2d5a491f;sidecarsmatch;frontend88QERer3/D5augzgU.
-Win/Linux legacy19+4+native28/catalog/themes900/1280PASS;updated help checked.
-Evidence dist-win/mcp-forms-*;approved oneuse desktop upload §38.12.4,implementation open.
-Next commit/push verifiedfields;then implement oneuseupload+observability/connector;AG04 open.
+OriginalAG09 uploads1+ordinaryforms1+tabs4+legacy19+workflow4=29;fullparent partial.
+Win/Linux Chromium158+Camoufox159 desktop grant/native selection/server exactbytes PASS.
+20MiB/300s/20receipts;native cancel/copy/revoke;crossrun/tab/node/change guards;no path tool.
+Actual five-minute expiry removes snapshot without requests, bothOS PASS;used bytes runowned.
+UUID race/replay/conflict/closedtab;shared unknown receipt survives cancelled stateclone.
+Legacy type focus red actual valueempty/activebody;bound node+focus before input green.
+914RustPASS/0failed/2oldignored;TS/Vite/ruff/rustfmtPASS;11compatibility dualcorePASS.
+Finalagents Wincce2e676/Linuxb427d18c;sidecarsmatch;frontendCJXo8hjS/COL6YlfR.
+Win/Linux nativechooser/themes900/1280 PASS;29catalog;form+original19/4+tabs retained.
+Next final delivery commit/push upload;thenAG09 network/console/trace/connector;AG04 open.
 One original checkout;source+isolated only;no install/userdata/teamservice/OSproxy edits.
-Host-held probe fury-tab-bidi-k_2es_b2 95files43939864B+7processes;original cleanup rejected.
+Host-held probe fury-tab-bidi-k_2es_b2 95files43964261B+7processes;original cleanup rejected.
 Operator releases originalPowerShell;no split/alternate/retry;formaltest roots reclaimed.
-Historical host-rejected assets retained;BRZFQY1A.js3014339B superseded;current88QERer3 retained.
+Historical host-rejected assets retained;old88QERer3/HdLL1aZi/CIe_Fc9v;currentCJXo8hjS.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
@@ -51,7 +51,7 @@ Historical host-rejected assets retained;BRZFQY1A.js3014339B superseded;current8
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
 - AG original17: verified AG06/AG07/AG08/AG16 (4), partial AG05/AG09 (2), pending AG01–04/AG10–15/AG17 (11). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01–17; AG05 ready11/14+connection/last-use/delete/create/update verified; §38.8;
-  cookies/cache/identity remain with original EW dependencies. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4 local+tabs+ordinaryfields verified; FirefoxPlaywright/upload/observability/connector gaps retained.
+  cookies/cache/identity remain with original EW dependencies. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4 local+tabs+ordinaryfields+oneuseupload verified; FirefoxPlaywright/observability/connector gaps retained.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).
@@ -85,5 +85,5 @@ Historical host-rejected assets retained;BRZFQY1A.js3014339B superseded;current8
   This includes activity/Gecko/failed-fixture roots, earlier frontend assets and
   AG09 diagnostics (mcp-legacy-windows-red.log703B + mcp-typescript.log8100B).
   AG16 superseded B0f9lKDw/C32FVN35/CNUlz_KQ assets6142241B are in the same
-  protected root and retained; current BZj6rwzZ/D5augzgU are verification outputs.
+  protected root and retained; current CJXo8hjS/COL6YlfR are verification outputs.
   Active data, compatible caches and rollback artifacts remain protected.

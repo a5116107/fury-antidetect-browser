@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, type Assistants, type McpConnectionTest } from "../api";
 import { useI18n } from "../i18n";
+import { AssistantsUploads } from "./AssistantsUploads";
 
 /** AI assistants: Fury as an MCP server, connected with one button.
  *
@@ -137,6 +138,8 @@ export function AssistantsView() {
               </div>
             ))}
           </div>
+
+          <AssistantsUploads />
 
           {st.codex && (
             <section className="settingsGroup" aria-label="Codex">
