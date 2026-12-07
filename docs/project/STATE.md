@@ -1,19 +1,19 @@
 # Project state
 <!-- resume:start -->
-Fury/main->origin/custom/main;AG16 verified §38.13.1;local commit/push closing.
+Fury/main->origin/custom/main;AG16 implb50b354 verified+synced §38.13.1;deliverydocs follow.
 EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=4verified/2partial/11pending.
 AG16 same-project/max5/subtree move/delete promotes;noACL/profiledatachanges.
 SQLite11incl flat upgradePASS;PG0028 rollback/FK/cycle/depth/RLS69PASS;teamAPI PASS.
 Actual Win/GTK five-level create/move/order/delete/error/stale/reopen/themes PASS.
 Full encryptedbackup independentrestore exact parents/ranks/revisions/membersPASS.
 Layout red416px fixed bounded grid;GTK named error alert verified;oldflatpaths removed.
-Final frontendBZj6rwzZ/D5augzgU;actual entry Win loaded;GTK final error/control flowsPASS.
+Final frontendBZj6rwzZ/D5augzgU;AgentWin76e321af/Linuxb1aba35c;sidecarsmatch;nativePASS.
 Rustworkspace898PASS/0failed/2existingignored;TS/Vite/model/ruff/rustfmtPASS.
 Actual100groups/10k workspace regressionPASS;Win/LinuxMCP19+4 and compatibility11routesPASS.
 Evidence group-tree-artifacts.json + group-tree-{windows-native,linux-runtime,...}.log.
-Next AG09 local tabs/forms/upload/network/console/trace+connector authority;FirefoxAG04 remains.
+Next AG09 original local tabs/forms/upload/network/console/trace+connector authority;AG04 open.
 No real install/userdata/teamservice/schema/OSproxy changes;source+isolated artifacts only.
-Task fixtures/processes0 both platforms;oldassets6142241B protected host-rejected root.
+Task fixtures/processes0 both platforms;source+Fork tipsmatch;oldassets6142241B protected.
 Historical rejects:operator releases original native deletes;no alternate/retry.
 <!-- resume:end -->
 ## Goal and acceptance

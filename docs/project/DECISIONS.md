@@ -2741,3 +2741,4 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - 原分组回归新增显式“读取最新分组并复核”步骤，保留原草稿／并发失败断言；单纯刷新不再暗中承认过时树目标。100组／10k环境、虚拟焦点、拖动／键盘／撤销／重启通过。MCP原19＋4与11兼容路由实际回归，未扩大Cookie、团队、Firefox或上传权限。
 - AG16完整原父项关闭，AG17原总数变为4 verified／2 partial／11 pending；EW26和PM14计数不变。最终前端BZj6rwzZ／D5augzgU；898 Rust通过、0失败、2原ignored。最小证据与摘要沿PRODUCT_MATURITY §38.13.1，安装与真实用户数据未改。
 - 两平台新测试根／Agent／WebView／GTK／私有X11进程在成功和失败后均回收。过渡assets index-B0f9lKDw.js3013859B、index-C32FVN35.css114792B、index-CNUlz_KQ.js3013590B，共6142241B处于历史宿主拒删的同一desktop/dist/assets根，原位保留、不重复请求或换工具。当前入口、最小错误证据、缓存和原回滚保持。
+- AG16源码提交 `b50b354198566a33d0ab67374712b066086eb0a1` 已推送用户官方Fork的 `custom/main`，独立 `git ls-remote` 精确一致；Fork Actions明确为false，官方upstream push仍禁用。本次最终Agent／sidecar Win `76e321af…`、Linux `b1aba35c…` 一致，新产物再次通过原生树／恢复和MCP原19＋4。原生／MCP私有根独立盘点两平台0；交付文档单独收口，不发行、安装或迁移真实服务。
