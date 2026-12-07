@@ -1,5 +1,88 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
+
+fn edit_content(graph:Graph)->recovery::Content {
+    recovery::Content{name:"Recovered".into(),notes:String::new(),graph,reset_trust:false}
+}
+#[test]
+fn recovery_is_not_a_document_and_cas_consumption_prevents_late_resurrection() {
+    let mut library=Library::default();
+    let item=library.open_recovery("",0,None,edit_content(Graph::default())).unwrap();
+    assert!(library.flows.is_empty());
+    let item=library.update_recovery(&item.id,item.revision,edit_content(graph())).unwrap();
+    assert_eq!(code(library.update_recovery(&item.id,1,edit_content(graph()))),"wf.recoveryChanged");
+    assert_eq!(code(library.commit_recovery(&item.id,1,false)),"wf.recoveryChanged");
+    let id=library.commit_recovery(&item.id,item.revision,false).unwrap();
+    assert_eq!(library.flows[0].id,id);assert!(library.recoveries.is_empty());
+    assert_eq!(code(library.update_recovery(&item.id,item.revision,edit_content(graph()))),"wf.recoveryMissing");
+    assert_eq!(code(library.commit_recovery(&item.id,item.revision,false)),"wf.recoveryMissing");
+}
+#[test]
+fn recovery_preserves_conflicts_deleted_documents_and_failed_saves_as_independent_copies() {
+    let mut library=Library::default();let id=library.save_draft("",0,"Original","",graph()).unwrap();
+    let mut content=edit_content(Graph::default());content.name=String::new();
+    let item=library.open_recovery(&id,1,None,content).unwrap();
+    assert_eq!(code(library.commit_recovery(&item.id,1,false)),"wf.nameInvalid");
+    assert_eq!(library.recoveries.len(),1);
+    let item=library.update_recovery(&item.id,1,edit_content(graph())).unwrap();
+    library.save_draft(&id,1,"Other window","",graph()).unwrap();
+    assert_eq!(code(library.commit_recovery(&item.id,item.revision,false)),"wf.changed");
+    assert_eq!(library.recoveries.len(),1);assert_eq!(library.flows[0].name,"Other window");
+    library.delete(&id,2).unwrap();
+    assert_eq!(code(library.commit_recovery(&item.id,item.revision,false)),"wf.missing");
+    let copy=library.commit_recovery(&item.id,item.revision,true).unwrap();assert_ne!(copy,id);
+    assert_eq!(library.flows.len(),1);assert!(library.flows[0].versions.is_empty());
+}
+#[test]
+fn recovery_accepts_incomplete_code_but_is_bounded_and_discard_does_not_touch_saved_data() {
+    let mut library=Library::default();
+    let g:Graph=serde_json::from_value(json!({"script":{"language":"python","source":"","entrypoint":"main","timeout_ms":0,"use_credentials":false}})).unwrap();
+    assert!(g.shape().is_err());
+    let item=library.open_recovery("",0,None,edit_content(g)).unwrap();
+    assert_eq!(code(library.commit_recovery(&item.id,1,false)),"script.shape");
+    assert_eq!(code(library.discard_recovery(&item.id,2)),"wf.recoveryChanged");
+    library.discard_recovery(&item.id,1).unwrap();
+    assert_eq!(code(library.update_recovery(&item.id,1,edit_content(graph()))),"wf.recoveryMissing");
+    let mut large=edit_content(Graph::default());large.notes="x".repeat(9000);
+    assert_eq!(code(library.open_recovery("",0,None,large)),"wf.recoveryLimit");
+    for _ in 0..20 {library.open_recovery("",0,None,edit_content(graph())).unwrap();}
+    assert_eq!(code(library.open_recovery("",0,None,edit_content(graph()))),"wf.recoveryLimit");
+    assert!(library.flows.is_empty());
+}
+#[test]
+fn restored_script_and_old_version_require_trust_without_changing_versions_or_accepted_snapshot() {
+    let mut library=Library::default();
+    let old:Graph=serde_json::from_value(json!({"script":{"language":"javascript","source":"async function main(){}","entrypoint":"main","timeout_ms":1000}})).unwrap();
+    let id=library.save_draft("",0,"Script","",old.clone()).unwrap();library.publish(&id,1).unwrap();
+    let runtime=script::Runtime{language:script::Language::Javascript,path:"/fixture/node".into(),sha256:"a".repeat(64),version:"v24.0.0".into()};
+    library.trust_script(&id,2,1,&graph_digest(&old).unwrap(),runtime.clone()).unwrap();
+    let accepted=library.pin(Invocation{id:id.clone(),version:1,..Default::default()}).unwrap();let snapshot=serde_json::to_string(&accepted).unwrap();
+    let mut same=edit_content(old.clone());same.reset_trust=true;
+    let item=library.open_recovery(&id,3,None,same).unwrap();library.commit_recovery(&item.id,1,false).unwrap();
+    assert!(library.flows[0].script_trust.is_none(),"Even restoring identical code never inherits the old trust");
+    let mut changed=old.clone();changed.script.as_mut().unwrap().source.push_str("\n// second version");
+    library.save_draft(&id,4,"Changed","",changed).unwrap();library.publish(&id,5).unwrap();
+    let versions=serde_json::to_string(&library.flows[0].versions).unwrap();
+    let mut content=edit_content(old);content.reset_trust=true;
+    let item=library.open_recovery(&id,6,None,content).unwrap();library.commit_recovery(&item.id,1,false).unwrap();
+    assert_eq!(serde_json::to_string(&library.flows[0].versions).unwrap(),versions);
+    assert_eq!(serde_json::to_string(&accepted).unwrap(),snapshot);accepted.check().unwrap();
+    assert_eq!(code(library.authorize_script(&accepted)),"script.untrusted","Snapshots stay intact but retain the original revocation rules");
+    library.trust_script(&id,7,0,&graph_digest(&library.flows[0].draft).unwrap(),runtime).unwrap();
+    assert_eq!(library.publish(&id,8).unwrap(),3);assert_eq!(library.flows[0].versions.len(),3);
+}
+#[tokio::test]
+async fn recovery_uses_original_encrypted_library_and_legacy_documents_need_no_migration() {
+    let temp=crate::tmp::TempDir::new("workflow-recovery");let db=temp.join("fury.db");
+    let store=Store::open_for_tests(&db).await.unwrap();
+    let mut library:Library=serde_json::from_value(json!({"flows":[],"secrets":[]})).unwrap();
+    let mut content=edit_content(Graph::default());content.notes="PRIVATE_RECOVERY_CONTENT_NEVER_PLAINTEXT".into();
+    let item=library.open_recovery("",0,None,content).unwrap();library.save(&store).await.unwrap();
+    let loaded=Library::load(&store).await.unwrap();assert!(loaded.flows.is_empty());assert_eq!(loaded.recoveries[0].id,item.id);
+    assert_eq!(loaded.recoveries[0].content.notes,"PRIVATE_RECOVERY_CONTENT_NEVER_PLAINTEXT");
+    store.close_for_tests().await;drop(store);
+    assert!(!std::fs::read(&db).unwrap().windows(16).any(|v|v==b"PRIVATE_RECOVERY_"));
+}
 fn step(action:Action)->Step { Step{id:uuid::Uuid::now_v7().to_string(),label:"Step".into(),action} }
 fn input(name:&str,kind:Type)->Input { Input{name:name.into(),label:name.into(),kind,required:true,default:None} }
 fn graph()->Graph { Graph{inputs:vec![input("url",Type::Text)],outputs:vec![],steps:vec![step(Action::Navigate{url:"{{url}}".into()})],..Default::default()} }

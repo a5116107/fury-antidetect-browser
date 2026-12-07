@@ -4748,7 +4748,7 @@ pub async fn workflow_file(app:tauri::AppHandle,action:String,params:serde_json:
 
 #[tauri::command]
 pub async fn workflows(action:String,params:serde_json::Value)->R<serde_json::Value>{
-    if !matches!(action.as_str(),"list"|"save"|"publish"|"delete"|"version.delete"|"validate"|"secrets.list"|"secrets.save"|"secrets.delete"|"script.inspect"|"script.trust"|"script.revoke") {
+    if !matches!(action.as_str(),"list"|"save"|"publish"|"delete"|"version.delete"|"validate"|"secrets.list"|"secrets.save"|"secrets.delete"|"script.inspect"|"script.trust"|"script.revoke"|"recovery.open"|"recovery.save"|"recovery.read"|"recovery.discard") {
         return Err(ApiErr::coded("wf.request","wf.request"));
     }
     crate::agent::ensure_running().await?;

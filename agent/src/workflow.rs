@@ -2,6 +2,7 @@
 //! Versioned local workflows; execution uses the existing farm claim and CDP.
 mod runner;
 pub mod exchange;
+pub mod recovery;
 pub mod script;
 #[cfg(test)]
 mod tests;
@@ -115,6 +116,7 @@ struct Secret { id: String, name: String, value: String }
 pub struct Library {
     #[serde(default)] pub flows: Vec<Document>,
     #[serde(default)] secrets: Vec<Secret>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub recoveries: Vec<recovery::Recovery>,
 }
 
 pub fn references(text: &str) -> anyhow::Result<Vec<&str>> {

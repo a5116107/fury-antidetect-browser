@@ -67,13 +67,31 @@ impl Agent {
                 library.revoke_script(string(&params,"id")?,params["revision"].as_u64().ok_or_else(||error("wf.request"))?)?;
                 json!({"revoked":true})
             },
-            "list"=>return Ok(json!({"items":library.flows})),
+            "list"=>return Ok(json!({"recoveries":library.recovery_summaries(),"items":library.flows})),
+            "recovery.read"=>return Ok(json!({"recovery":library.recovery(string(&params,"id")?,params["revision"].as_u64().ok_or_else(||error("wf.request"))?)?})),
+            "recovery.open"|"recovery.save"=> {
+                let content=serde_json::from_value(params["content"].clone()).map_err(|_|error("wf.request"))?;
+                let item=if method=="recovery.open" {
+                    let source=if params["source"].is_null(){None}else{Some(serde_json::from_value(params["source"].clone()).map_err(|_|error("wf.fileInvalid"))?)};
+                    library.open_recovery(string(&params,"document_id")?,params["base_revision"].as_u64().ok_or_else(||error("wf.request"))?,source,content)?
+                }else{library.update_recovery(string(&params,"id")?,params["revision"].as_u64().ok_or_else(||error("wf.request"))?,content)?};
+                json!({"recovery":item})
+            },
+            "recovery.discard"=> {
+                library.discard_recovery(string(&params,"id")?,params["revision"].as_u64().ok_or_else(||error("wf.request"))?)?;
+                json!({"discarded":true})
+            },
             "export"=>{
                 let doc=library.flows.iter().find(|d|Some(d.id.as_str())==params["id"].as_str()).ok_or_else(||error("wf.missing"))?;
                 if params["revision"].as_u64()!=Some(doc.revision){return Err(error("wf.changed"));}
                 return Ok(json!({"text":crate::workflow::exchange::export(doc,string(&params,"format")?)?}));
             },
             "save"=> {
+                if let Some(recovery_id)=params["recovery_id"].as_str() {
+                    let id=library.commit_recovery(recovery_id,params["recovery_revision"].as_u64().ok_or_else(||error("wf.request"))?,params["as_copy"]==true)?;
+                    library.save(&self.store).await?;
+                    return Ok(json!({"id":id,"recoveries":library.recovery_summaries(),"items":library.flows}));
+                }
                 let graph:Graph=serde_json::from_value(params["graph"].clone()).map_err(|_|error("wf.request"))?;
                 let source=if params["id"].as_str().unwrap_or("").is_empty()&&!params["source"].is_null(){
                     let source:crate::workflow::exchange::Source=serde_json::from_value(params["source"].clone()).map_err(|_|error("wf.fileInvalid"))?;source.check()?;Some(source)
@@ -106,7 +124,9 @@ impl Agent {
             _=>return Err(error("wf.request")),
         };
         library.save(&self.store).await?;
+        if matches!(method,"recovery.open"|"recovery.save") {return Ok(result);}
         let mut result=result;
+        result["recoveries"]=json!(library.recovery_summaries());
         result["items"]=json!(library.flows);
         Ok(result)
     }

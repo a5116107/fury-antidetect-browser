@@ -21,6 +21,10 @@ export interface WorkflowVersion {number:number;created_ms:number;digest:string;
 export interface WorkflowFileSource {name:string;sha256:string}
 export interface WorkflowImportPreview {name:string;notes:string;graph:WorkflowGraph;source:WorkflowFileSource}
 export interface WorkflowDocument {source?:WorkflowFileSource;id:string;name:string;notes:string;revision:number;draft:WorkflowGraph;versions:WorkflowVersion[];next_version:number;trust_revision?:number;script_trust?:ScriptTrust}
+export interface WorkflowEdit {name:string;notes:string;graph:WorkflowGraph;reset_trust:boolean}
+export interface WorkflowRecovery {id:string;document_id:string;base_revision:number;revision:number;updated_ms:number;source?:WorkflowFileSource;content:WorkflowEdit}
+export interface WorkflowRecoverySummary {id:string;revision:number;name:string;updated_ms:number;state:"new"|"available"|"changed"|"deleted"}
+export interface WorkflowLibrary {items:WorkflowDocument[];recoveries:WorkflowRecoverySummary[]}
 export interface WorkflowInvocation {id:string;version:number;bindings:Record<string,unknown>;debug:boolean;draft_revision?:number|null;digest?:string;definition?:WorkflowGraph}
 export interface WorkflowSecret {id:string;name:string}
 export interface WorkflowIssue {node:string|null;code:string}

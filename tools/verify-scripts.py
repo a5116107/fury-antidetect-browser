@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import sqlite3
 import runpy
 import subprocess
 import sys
@@ -117,6 +118,25 @@ def run(args):
         id=call('save',dict(id='',revision=0,name=language+' acceptance',notes='',graph=graph))['id']
         call('publish',dict(id=id,revision=1));create(id,error=True,code='script.untrusted');trust(id)
         return id
+    def verify_recovery_storage():
+        assert home.name.startswith('fury-scr-') and (home/'fury.db').is_file()
+        graph=dict(inputs=[],outputs=[],steps=[])
+        content=dict(name='Recovery write failure',notes='PRIVATE_RECOVERY_DATABASE_FIXTURE',graph=graph,reset_trust=False)
+        opened=call('recovery.open',dict(document_id='',base_revision=0,content=content));assert set(opened)=={'recovery'},'Autosave never transfers the full flow/version library'
+        updated=call('recovery.save',dict(id=opened['recovery']['id'],revision=opened['recovery']['revision'],content=content));assert set(updated)=={'recovery'};recovery=updated['recovery']
+        with contextlib.closing(sqlite3.connect(home/'fury.db',timeout=5)) as db:
+            before=db.execute("SELECT value FROM agent_settings WHERE key='workflow_library'").fetchone()[0]
+            assert content['notes'] not in before
+            db.executescript("CREATE TRIGGER recovery_fixture_insert BEFORE INSERT ON agent_settings WHEN NEW.key='workflow_library' BEGIN SELECT RAISE(ABORT,'FIXTURE_WRITE_FAILURE'); END; CREATE TRIGGER recovery_fixture_update BEFORE UPDATE ON agent_settings WHEN NEW.key='workflow_library' BEGIN SELECT RAISE(ABORT,'FIXTURE_WRITE_FAILURE'); END;")
+            try:
+                call('save',dict(recovery_id=recovery['id'],recovery_revision=recovery['revision']),error=True)
+                assert db.execute("SELECT value FROM agent_settings WHERE key='workflow_library'").fetchone()[0]==before,'Failed commit preserves original ciphertext and unsaved buffer'
+                assert not call('list')['items'] and call('recovery.read',dict(id=recovery['id'],revision=recovery['revision']))['recovery']['content']==content
+            finally:db.executescript('DROP TRIGGER recovery_fixture_insert; DROP TRIGGER recovery_fixture_update;')
+        result=call('save',dict(recovery_id=recovery['id'],recovery_revision=recovery['revision']))
+        assert result['items'][0]['notes']==content['notes'] and not result['recoveries']
+        call('delete',dict(id=result['id'],revision=1))
+        print('WORKFLOW_RECOVERY_DATABASE_FAILURE: PASS actual SQLite aborted write preserves ciphertext/buffer/no formal record; same revision retries and consumes atomically; fixture only',flush=True)
     def verify_backpressure():
         body=tree_source('javascript')
         before=" await new Promise(resolve=>setTimeout(resolve,60000));return {result:'late'};"
@@ -153,13 +173,15 @@ def run(args):
         persona=next(p for p in agent.call('personas.list') if p['os'].startswith('Windows '))
         profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='Script environment',notes='',tags=[],status='',persona_id=persona['id'],fp_seed=75,
             proxy_id=None,timezone='Etc/UTC',languages=['en'],overrides={},start_urls=[],allow_no_proxy=True,last_opened_at=None))['id'];profiles.append(profile)
+        if args.recovery_storage_only:
+            verify_recovery_storage();return
         if args.backpressure_only:
             verify_backpressure()
             return
         if args.limits_only:
             verify_limits()
             return
-        if args.files_only:
+        if args.files_only or args.recovery_only:
             assert args.desktop
             native(args,agent,home,url)
             return
@@ -255,7 +277,8 @@ def native(args,agent,home,url):
     with (home/'native-script.log').open('wb') as log:
       try:
         env={**agent.env,'FURY_AGENT':str(args.agent.resolve()),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':'--remote-debugging-port=9336','WEBVIEW2_USER_DATA_FOLDER':str(home/'webview')}
-        app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+        def launch():return subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+        app=launch()
         def ready():
             assert app.poll() is None,'Native script desktop remains open'
             try:
@@ -264,6 +287,34 @@ def native(args,agent,home,url):
         wait(ready,'Actual script WebView',30)
         resize=runpy.run_path(str(HERE/'verify-proxy-session.py'))['window_size']
         modes=[('files',1280,800),('script-minimum-dark',900,560),('script-wide-dark',1280,800),('script-minimum-light',900,560),('script-wide-light',1280,800)] if args.files_only else [('script',1280,800),('script-minimum-dark',900,560),('script-wide-dark',1280,800),('script-minimum-light',900,560),('script-wide-light',1280,800)]
+        if args.recovery_only:
+            def verify(mode,width=1280,height=800):
+                resize(app.pid,width,height)
+                subprocess.run(['node',str(HERE/'verify-workflows.mjs'),'http://127.0.0.1:9336',mode,url],check=True,timeout=180)
+            snapshots=[]
+            for language in ['js','py']:
+                for stage in ['new','existing']:
+                    verify('recovery-prepare-'+stage+'-'+language)
+                    app.kill();app.wait(timeout=8);helpers['wait_windows_webview_exit'](home/'webview',app.pid)
+                    agent.process.kill();agent.process.wait(timeout=8);agent.log.close();agent.log=None;agent.start()
+                    app=launch();wait(ready,'Restarted native recovery WebView',30)
+                    verify('recovery-resume-'+stage+'-'+language)
+                    for task in agent.call('farm.list')['farms']:
+                        if task['history']:
+                            def terminal():
+                                current=next(t for t in agent.call('farm.list')['farms'] if t['id']==task['id'])['history'][-1]
+                                return current if current['state']!='running' else None
+                            run=wait(terminal,'Actual farm terminal state after trace publication',15)
+                            view=agent.call('workflows.trace',dict(task_id=task['id'],run_id=run['id']))
+                            assert run['state']=='done',run
+                            snapshots.append((task['id'],run['id'],view['definition']))
+            verify('recovery-conflicts')
+            for mode,width,height in [('recovery-visual-dark',900,560),('recovery-visual-dark',1280,800),('recovery-visual-light',900,560),('recovery-visual-light',1280,800)]:verify(mode+'-'+str(width),width,height)
+            for task_id,run_id,definition in snapshots:
+                assert agent.call('workflows.trace',dict(task_id=task_id,run_id=run_id))['definition']==definition,'Accepted task snapshots never change after recovery'
+            assert not agent.call('workflows.list')['recoveries']
+            print('WORKFLOW_RECOVERY_WINDOWS_NATIVE: PASS four manager+Agent crashes; new/existing JS/Python recovered and actually executed; version/history/accepted snapshots; quota/retry/conflicts/copy/focus/themes',flush=True)
+            return
         for mode,width,height in modes:
             resize(app.pid,width,height)
             subprocess.run(['node',str(HERE/'verify-workflows.mjs'),'http://127.0.0.1:9336',mode,url],env={**os.environ,'FURY_SCRIPT_FILES_HOME':str(home),'FURY_NATIVE_OWNER_PID':str(app.pid)},check=True,timeout=240)
@@ -339,6 +390,71 @@ def native_linux(args,agent,home,url):
             if not tasks or not tasks[-1]['history']:return None
             task=tasks[-1];return agent.call('workflows.trace',dict(task_id=task['id'],run_id=task['history'][-1]['id']))['trace']
         click('Tasks');click('Workflows')
+        if args.recovery_only:
+            def call(action,**params):return agent.call('workflows.'+action,params)
+            def saved(title):return next(d for d in call('list')['items'] if d['name']==title)
+            def text(name):return Atspi.Text.get_text(find(name,(Atspi.Role.ENTRY,Atspi.Role.TEXT)).get_text_iface(),0,-1)
+            def retained():find('Recovery point kept at',contains=True)
+            def close_editor():
+                assert find('Close',(Atspi.Role.PUSH_BUTTON,)).get_component_iface().grab_focus()
+                linux['owned_window'](app.pid,key=0xff1b);find('Search workflows',(Atspi.Role.ENTRY,Atspi.Role.TEXT))
+            def run_script(title):
+                click('Review and trust');click('Trust this code and interpreter');find('Revoke trust');click('Publish version');find('published',contains=True);click('Try in one environment')
+                fill('URL',url+'/recovery-native');click('Script environment',(Atspi.Role.CHECK_BOX,));click('Allow this task to launch',roles=(Atspi.Role.CHECK_BOX,),contains=True);click('Save task')
+                wait(lambda:(v if v and v['state']=='paused' else None) if (v:=trace(title)) else None,'Recovered Linux script paused',45)
+                click('Continue');wait(lambda:(v if v and v['state']=='complete' else None) if (v:=trace(title)) else None,'Recovered Linux script actual browser result',45)
+                find('Ready');click('Close');click('Workflows')
+            for language in ['JavaScript','Python']:
+                for stage in ['new','existing']:
+                    title='Recovery '+language+' '+stage
+                    if stage=='new':click(language+' script',contains=True)
+                    else:click('Recovery '+language+' new')
+                    source="async function main(c){await c.browser.navigate({url:c.inputs.url});console.log('Recovery "+stage+"');return {result:await c.browser.read({selector:'h1'})};}" if language=='JavaScript' else "def main(c):\n    c['browser'].navigate({'url':c['inputs']['url']})\n    print('Recovery "+stage+"')\n    return {'result':c['browser'].read({'selector':'h1'})}\n"
+                    fill('Workflow name',title);fill('Script source',source);retained()
+                    summaries=call('list')['recoveries'];assert len(summaries)==1 and summaries[0]['name']==title
+                    assert not any(d['name']==title for d in call('list')['items'])
+                    app.kill();app.wait(timeout=8);agent.process.kill();agent.process.wait(timeout=8);agent.log.close();agent.log=None;agent.start()
+                    app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log)
+                    click('Tasks');click('Workflows');find('Unsaved edits to recover',contains=True);click('Review and recover')
+                    assert text('Script source')==source
+                    before=saved('Recovery '+language+' new') if stage=='existing' else None
+                    history=json.dumps(before['versions']) if before else '[]'
+                    click('Save draft');find('Draft saved');d=saved(title);assert d['draft']['script']['source']==source and not d.get('script_trust');assert json.dumps(d['versions'])==history;assert not call('list')['recoveries']
+                    run_script(title)
+                    if stage=='existing':
+                        task=next(t for t in agent.call('farm.list')['farms'] if t['spec']['name']=='Trial · '+title)
+                        run_id=task['history'][-1]['id'];view=call('trace',task_id=task['id'],run_id=run_id)['definition']
+                        click(title);assert find('Published versions').get_component_iface().grab_focus();linux['owned_window'](app.pid,key=0xff0d);before=saved(title);old=before['versions'][0]['graph']['script']['source'];versions=json.dumps(before['versions'])
+                        def oldest():
+                            matches=[n for n in nodes() if n.get_name()=='Use as draft' and n.get_role()==Atspi.Role.PUSH_BUTTON]
+                            assert matches;assert matches[-1].get_action_iface().do_action(0)
+                        oldest();click('Cancel');assert text('Script source')==source
+                        oldest();click('Use as draft');assert text('Script source')==old
+                        click('Undo');assert text('Script source')==source;click('Redo');assert text('Script source')==old
+                        click('Save draft');find('Draft saved');d=saved(title);assert json.dumps(d['versions'])==versions and not d.get('script_trust')
+                        assert call('trace',task_id=task['id'],run_id=run_id)['definition']==view
+                        run_script(title)
+                    print('WORKFLOW_RECOVERY_LINUX_CRASH: PASS',language,stage,'actual manager+Agent kill/restart/recover/save/retrust/browser; version history and accepted snapshots preserved',flush=True)
+            title='Recovery Python existing';original=saved(title);click(title);fill('Description','Unsaved Linux conflict');retained()
+            call('save',id=original['id'],revision=original['revision'],name=title,notes='Other window',graph=original['draft'])
+            click('Save draft');find('This workflow changed in another window',contains=True);assert text('Description')=='Unsaved Linux conflict'
+            click('Save as new workflow');click('Save as new workflow');find('Draft saved');assert saved(title)['id']==original['id']
+            copies=[d for d in call('list')['items'] if d['id']!=original['id'] and d['notes']=='Unsaved Linux conflict'];assert len(copies)==1 and not copies[0].get('script_trust')
+            close_editor()
+            for i in range(20):call('recovery.open',document_id='',base_revision=0,content=dict(name='Quota '+str(i),notes='',graph=dict(inputs=[],outputs=[],steps=[])))
+            click('Python script',contains=True);fill('Workflow name','Linux recovery quota retry');find('Recovery storage is full',contains=True);click('Manage recovery points')
+            click('Discard recovery');click('Discard recovery');find('19 / 20 recovery points retained');click('Done');retained()
+            click('Save draft');find('Draft saved');assert saved('Linux recovery quota retry')['draft']['script']['language']=='python'
+            close_editor()
+            for item in call('list')['recoveries']:call('recovery.discard',id=item['id'],revision=item['revision'])
+            for theme,label in [('dark','Dark'),('light','Light')]:
+                click('Settings');click(label);click('Done');click('Workflows');click('Recovery JavaScript existing');fill('Description','Visual recovery');retained()
+                for width,height in [(900,560),(1280,800)]:linux['capture_window'](app.pid,width,height,HERE.parent/f'dist-win/workflows-recovery-linux-{theme}-{width}.png')
+                linux['owned_window'](app.pid,key=0xff1b);click('Keep editing');assert text('Description')=='Visual recovery'
+                linux['owned_window'](app.pid,key=0xff1b);click('Discard changes');find('Search workflows')
+                assert not call('list')['recoveries']
+            print('WORKFLOW_RECOVERY_LINUX_NATIVE: PASS four real crashes/new and existing/two languages/browser; old versions cancel-confirm-undo-redo; stale save/independent copy; themes 900/1280; keyboard/keep/discard',flush=True)
+            return
         if args.files_only:
             def choose(path,cancel=False,save=False):
                 title='Export workflow or script' if save else 'Import workflow or script'
@@ -420,7 +536,7 @@ def native_linux(args,agent,home,url):
 if __name__=='__main__':
     sys.stdout.reconfigure(encoding='utf-8',errors='replace')
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--agent',type=Path,required=True);parser.add_argument('--core',type=Path,required=True)
-    parser.add_argument('--session-root',type=Path);parser.add_argument('--desktop',type=Path);parser.add_argument('--native-only',action='store_true');parser.add_argument('--limits-only',action='store_true');parser.add_argument('--backpressure-only',action='store_true');parser.add_argument('--files-only',action='store_true');args=parser.parse_args()
+    parser.add_argument('--session-root',type=Path);parser.add_argument('--desktop',type=Path);parser.add_argument('--native-only',action='store_true');parser.add_argument('--limits-only',action='store_true');parser.add_argument('--backpressure-only',action='store_true');parser.add_argument('--files-only',action='store_true');parser.add_argument('--recovery-only',action='store_true');parser.add_argument('--recovery-storage-only',action='store_true');args=parser.parse_args()
     if linux and not args.session_root:
       with linux['native_display'](True),helpers['fixture_home']('fury-scr-session-') as name:
         root=Path(name);env=dict(os.environ)
@@ -433,6 +549,8 @@ if __name__=='__main__':
         if args.limits_only:command.append('--limits-only')
         if args.backpressure_only:command.append('--backpressure-only')
         if args.files_only:command.append('--files-only')
+        if args.recovery_only:command.append('--recovery-only')
+        if args.recovery_storage_only:command.append('--recovery-storage-only')
         process=subprocess.Popen(command,env=env,start_new_session=True)
         try:assert process.wait(timeout=480)==0,'Isolated Linux script acceptance'
         finally:

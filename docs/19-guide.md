@@ -135,12 +135,43 @@ manual backups include the workflow library, credentials and task definitions;
 restored tasks start paused. Screenshots and detailed records can be cleared
 without removing the task summary.
 
+#### Recovering unsaved edits and older versions
+
+The editor keeps unsaved changes in encrypted local **recovery points**, separate
+from **Save draft** and published versions. Look for **Recovery point kept at…**:
+that timestamp identifies the latest persisted content. A pause in typing saves
+after about 600 ms, or about every two seconds during continuous editing. Edits
+not yet written at an abrupt exit are not included in that recovery point.
+
+After reopening **Tasks → Workflows**, use **Review and recover** in the unsaved
+edits list. Review the recovered content and save explicitly; recovery never runs
+code or overwrites a workflow automatically. If the original workflow changed in
+another window or was deleted, saving creates a separate, untrusted copy. During
+a concurrent-save conflict, your input remains in the editor; **Save as new
+workflow** preserves it independently without replacing the other window's work.
+
+Up to 20 recovery points are retained, with 64 KiB per graph and the existing
+8 MiB total library limit. They are not silently deleted by age. **Save draft**
+consumes its recovery point; **Discard changes** discards that editor's recovery
+point, not saved versions. If storage is full, open **Manage recovery points**
+from the editor's error message, discard only unwanted entries, and choose
+**Done**. Your current editor stays open and its own recovery point is protected;
+keeping the current input is retried when this panel closes.
+
+In **Published versions**, **Use as draft** asks before replacing editor content.
+You can undo the replacement. Saving a recovered script requires a new trust
+review, including when its code matches an older trusted version. Published
+history and accepted task snapshots are preserved; the original trust-revocation
+rules still apply to those tasks. A recovered point is not an automatic approval
+to run a previously accepted script again.
+
 #### Importing and exporting workflow files
 
 In **Workflows**, **Import file** opens the OS file chooser for UTF-8 `.js`,
 `.py` or Fury workflow `.json` files (up to 96 KiB, source up to 48 KiB).
 Review the language, source, inputs, outputs and source filename/SHA256 before
-**Import as new draft**. Closing/discarding that preview does not create a record.
+**Import as new draft**. Discarding that preview creates no formal library record
+and removes its unsaved recovery point.
 Imports always create a new draft, even when a name already exists. File source
 names are descriptions, not a publisher identity or proof of trust. Imported
 scripts start untrusted and credential use is reset to off. Re-enable it explicitly

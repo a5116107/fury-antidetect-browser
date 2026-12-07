@@ -14,7 +14,67 @@ const until=async(check,label,timeout=60_000)=>{const end=Date.now()+timeout;whi
 const overflow=async()=>{const bad=await page.evaluate(()=>[...document.querySelectorAll('.wfEditor,.wfCanvas,.wfInspector,.wfRun,.wfStudio')].filter(e=>e.getClientRects().length&&e.scrollWidth>e.clientWidth+2).map(e=>e.className));assert.deepEqual(bad,[],'No horizontal scrolling inside workflow surfaces');};
 try{
  await page.waitForFunction(()=>!!window.__TAURI_INTERNALS__,undefined,{timeout:30_000});await page.waitForLoadState('domcontentloaded');assert.ok(await page.evaluate(()=>!!window.__TAURI_INTERNALS__));
- if(mode==='files'){
+ if(mode.startsWith('recovery-')){
+  const call=(action,params={})=>page.evaluate(({action,params})=>window.__TAURI_INTERNALS__.invoke('workflows',{action,params}),{action,params});
+  const list=()=>call('list');
+  await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button(mode.includes('-light')?'浅色':'深色').click();await button('完成').click();
+  await page.getByRole('navigation').getByRole('button',{name:'任务中心',exact:true}).click();await button('流程').click();
+  if(mode.startsWith('recovery-prepare-')||mode.startsWith('recovery-resume-')){
+   const [,action,stage,lang]=mode.split('-'),language=lang==='js'?'JavaScript':'Python',title='恢复'+language+'-'+stage;
+   const source=language==='JavaScript'?`async function main(c){await c.browser.navigate({url:c.inputs.url});console.log('Recovery ${stage}');return {result:await c.browser.read({selector:'h1'})};}`:`def main(c):\n    c['browser'].navigate({'url':c['inputs']['url']})\n    print('Recovery ${stage}')\n    return {'result':c['browser'].read({'selector':'h1'})}\n`;
+   if(action==='prepare'){
+    if(stage==='new')await page.locator('.wfTemplates button').filter({hasText:language+' 脚本'}).click();else await button('恢复'+language+'-new').click();
+    await editor().getByRole('textbox',{name:'流程名称',exact:true}).fill(title);await editor().getByRole('textbox',{name:'脚本代码',exact:true}).fill(source);
+    await until(async()=>{const rows=(await list()).recoveries;return rows.length===1&&rows[0].name===title;},'Encrypted unsaved recovery is written');
+    await editor().getByText(/恢复点已保留于/).waitFor();assert.equal((await list()).items.some(d=>d.name===title),false,'Autosave never creates a formal workflow');
+    console.log('WORKFLOW_RECOVERY_PREPARE: PASS '+language+' '+stage+' encrypted checkpoint persisted; ready for real manager/Agent kill');
+   }else{
+    const recovery=(await list()).recoveries.find(r=>r.name===title);assert.ok(recovery);
+    assert.equal(recovery.state,stage==='new'?'new':'available');
+    const previous=stage==='existing'?(await list()).items.find(d=>d.name==='恢复'+language+'-new'):null;
+    const versions=JSON.stringify(previous?.versions??[]);
+    const row=page.getByRole('listitem').filter({has:page.getByText(title,{exact:true})});await row.getByRole('button',{name:'查看并恢复',exact:true}).click();
+    assert.equal(await editor().getByRole('textbox',{name:'脚本代码',exact:true}).inputValue(),source);
+    assert.equal(await editor().getByRole('button',{name:'在单个环境中试跑',exact:true}).isDisabled(),true,'Recovered edits never inherit runtime trust');
+    await editor().getByRole('button',{name:'保存草稿',exact:true}).click();await editor().getByText('草稿已保存',{exact:true}).waitFor();
+    let saved=(await list()).items.find(d=>d.name===title);assert.equal(saved.draft.script.source,source);assert.ok(!saved.script_trust);assert.equal(JSON.stringify(saved.versions),versions);assert.equal((await list()).recoveries.length,0);
+    const run=async()=>{
+     await editor().getByRole('button',{name:'检查并信任',exact:true}).click();await page.getByRole('dialog',{name:'检查并信任',exact:true}).getByRole('button',{name:'信任此代码及解释器',exact:true}).click();
+     await editor().getByRole('button',{name:'撤销信任',exact:true}).waitFor();await editor().getByRole('button',{name:'发布版本',exact:true}).click();await editor().getByText(/已发布第/).waitFor();await editor().getByRole('button',{name:'在单个环境中试跑',exact:true}).click();
+     const task=page.getByRole('dialog',{name:'新建任务',exact:true});await task.getByRole('textbox',{name:'URL',exact:true}).fill(url+'/recovery-'+stage);await task.getByRole('checkbox',{name:'Script environment',exact:true}).check();await task.getByRole('checkbox',{name:/允许此任务启动所选环境/}).check();await task.getByRole('button',{name:'保存任务',exact:true}).click();
+     const result=page.getByRole('dialog',{name:'流程执行详情',exact:true});await result.getByText('已暂停在下一步之前',{exact:true}).waitFor({timeout:35_000});await result.getByRole('button',{name:'继续运行',exact:true}).click();await until(async()=>await result.locator('.wfRunHead>.taskBadge').innerText()==='已完成','Recovered script actual browser result');await result.getByText('Ready',{exact:true}).waitFor();await result.getByRole('button',{name:'关闭',exact:true}).click();await button('流程').click();
+    };
+    await run();
+    if(stage==='existing'){
+     await button(title).click();await editor().getByText('发布记录',{exact:true}).click();
+     const before=(await list()).items.find(d=>d.id===saved.id),history=JSON.stringify(before.versions),old=before.versions[0].graph.script.source;
+     const oldest=editor().locator('.wfVersionHistory li').last();await oldest.getByRole('button',{name:'用作草稿',exact:true}).click();await page.getByRole('dialog',{name:'用作草稿',exact:true}).getByRole('button',{name:'取消',exact:true}).click();assert.equal(await editor().getByRole('textbox',{name:'脚本代码',exact:true}).inputValue(),source);
+     await oldest.getByRole('button',{name:'用作草稿',exact:true}).click();await page.getByRole('dialog',{name:'用作草稿',exact:true}).getByRole('button',{name:'用作草稿',exact:true}).click();assert.equal(await editor().getByRole('textbox',{name:'脚本代码',exact:true}).inputValue(),old);
+     await editor().getByRole('button',{name:'撤销',exact:true}).click();assert.equal(await editor().getByRole('textbox',{name:'脚本代码',exact:true}).inputValue(),source);await editor().getByRole('button',{name:'重做',exact:true}).click();
+     await editor().getByRole('button',{name:'保存草稿',exact:true}).click();await editor().getByText('草稿已保存',{exact:true}).waitFor();saved=(await list()).items.find(d=>d.id===saved.id);assert.ok(!saved.script_trust);assert.equal(JSON.stringify(saved.versions),history);await run();
+    }
+    console.log('WORKFLOW_RECOVERY_RESUME: PASS '+language+' '+stage+' after actual manager+Agent crash; explicit restore/save/retrust/publish/browser result;'+(stage==='existing'?' version cancel/confirm/undo/redo/history preserved':''));
+   }
+  }else if(mode==='recovery-conflicts'){
+   const original=(await list()).items.find(d=>d.name==='恢复JavaScript-existing');await button(original.name).click();const notes=editor().getByRole('textbox',{name:'用途说明',exact:true});await notes.fill('Unsaved conflict input');await editor().getByText(/恢复点已保留于/).waitFor();
+   await call('save',{id:original.id,revision:original.revision,name:original.name,notes:'Other window',graph:original.draft});await editor().getByRole('button',{name:'保存草稿',exact:true}).click();await editor().getByRole('alert').filter({hasText:'其他窗口已更改'}).waitFor();assert.equal(await notes.inputValue(),'Unsaved conflict input');
+   await editor().getByRole('button',{name:'另存为新流程',exact:true}).click();await page.getByRole('dialog',{name:'另存为新流程',exact:true}).getByRole('button',{name:'另存为新流程',exact:true}).click();await editor().getByText('草稿已保存',{exact:true}).waitFor();let rows=(await list()).items;assert.equal(rows.find(d=>d.id===original.id).notes,'Other window');assert.ok(rows.find(d=>d.id!==original.id&&d.notes==='Unsaved conflict input'));await page.keyboard.press('Escape');await editor().waitFor({state:'detached'});
+   // Fill the actual encrypted recovery quota to exercise failed autosave and a real retry.
+   for(const d of (await list()).recoveries)await call('recovery.discard',{id:d.id,revision:d.revision});
+   for(let i=0;i<20;i++)await call('recovery.open',{document_id:'',base_revision:0,content:{name:'Quota '+i,notes:'',graph:{inputs:[],outputs:[],steps:[]}}});
+   await page.locator('.wfTemplates button').filter({hasText:'Python 脚本'}).click();await editor().getByRole('textbox',{name:'流程名称',exact:true}).fill('Recovery quota retry');await editor().getByRole('textbox',{name:'脚本代码',exact:true}).fill('def main(c):\n    return {"result": 7}\n');await editor().getByRole('alert').filter({hasText:'恢复空间已满'}).waitFor();
+   await editor().getByRole('button',{name:'管理恢复点',exact:true}).click();const manager=page.getByRole('dialog',{name:'管理恢复点',exact:true});await manager.getByRole('button',{name:'丢弃恢复点',exact:true}).first().click();await page.getByRole('dialog',{name:'丢弃恢复点',exact:true}).getByRole('button',{name:'丢弃恢复点',exact:true}).click();await manager.getByText('已保留 19 / 20 份恢复点',{exact:true}).waitFor();await manager.getByRole('button',{name:'完成',exact:true}).click();await editor().getByText(/恢复点已保留于/).waitFor();
+   await editor().getByRole('button',{name:'保存草稿',exact:true}).click();await editor().getByText('草稿已保存',{exact:true}).waitFor();await page.keyboard.press('Escape');await editor().waitFor({state:'detached'});
+   for(const item of (await list()).recoveries)await call('recovery.discard',{id:item.id,revision:item.revision});
+   // A deleted original recovers only as a new, untrusted document.
+   const target=(await list()).items.find(d=>d.name==='Recovery quota retry');await button(target.name).click();await editor().getByRole('textbox',{name:'用途说明',exact:true}).fill('Deleted original input');await editor().getByText(/恢复点已保留于/).waitFor();await call('delete',{id:target.id,revision:target.revision});await page.reload();await page.getByRole('navigation').getByRole('button',{name:'任务中心',exact:true}).click();await button('流程').click();await page.getByText('原流程已删除，恢复时另存独立副本',{exact:true}).waitFor();await button('查看并恢复').click();await editor().getByRole('button',{name:'保存草稿',exact:true}).click();await editor().getByText('草稿已保存',{exact:true}).waitFor();const copy=(await list()).items.find(d=>d.name===target.name);assert.notEqual(copy.id,target.id);assert.equal(copy.notes,'Deleted original input');assert.ok(!copy.script_trust);
+   // A copied recovery returns to ordinary same-document editing after the first save.
+   await editor().getByRole('textbox',{name:'用途说明',exact:true}).fill('Copy second edit');await editor().getByRole('button',{name:'保存草稿',exact:true}).click();await editor().getByText('草稿已保存',{exact:true}).waitFor();assert.equal((await list()).items.filter(d=>d.name===target.name).length,1);await page.keyboard.press('Escape');await editor().waitFor({state:'detached'});
+   console.log('WORKFLOW_RECOVERY_CONFLICTS: PASS actual concurrent revision failure preserves input; explicit independent copy; actual quota autosave failure/retry; deleted original isolated copy; second save updates same copy');
+  }else if(mode.startsWith('recovery-visual-')){
+   await button('恢复Python-existing').click();const notes=editor().getByRole('textbox',{name:'用途说明',exact:true});await notes.fill('Visual unsaved recovery');await editor().getByText(/恢复点已保留于/).waitFor();await overflow();await page.screenshot({path:resolve('dist-win/workflows-'+mode+'.png')});await page.keyboard.press('Escape');await editor().getByRole('button',{name:'继续编辑',exact:true}).click();await until(()=>notes.evaluate(e=>e===document.activeElement),'Recovery keeps keyboard focus');await page.keyboard.press('Escape');await editor().getByRole('button',{name:'放弃更改',exact:true}).click();await editor().waitFor({state:'detached'});assert.equal((await list()).recoveries.length,0);console.log('WORKFLOW_RECOVERY_VISUAL: PASS '+mode+' current controls/theme/focus/discard/overflow');
+  }
+ }else if(mode==='files'){
   const home=process.env.FURY_SCRIPT_FILES_HOME;assert.ok(home);
   const picker=(title,path,cancel=false)=>console.log(execFileSync('powershell',['-NoProfile','-NonInteractive','-Command',readFileSync(resolve('tools/verify-cookie-export-dialog.ps1'),'utf8')],{env:{...process.env,FURY_NATIVE_DIALOG_TITLE:title,FURY_NATIVE_FILE_HOME:home,FURY_NATIVE_SAVE_PATH:path,FURY_NATIVE_SAVE_CANCEL:cancel?'1':'0'},windowsHide:true,timeout:25000,encoding:'utf8'}).trim());
   await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('深色').click();await button('完成').click();await page.getByRole('navigation').getByRole('button',{name:'任务中心',exact:true}).click();await button('流程').click();
