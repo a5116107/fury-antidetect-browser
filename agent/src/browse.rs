@@ -327,7 +327,10 @@ impl Page {
         let script = format!(
             r#"(() => {{
   const els = {ELEMENTS};
-  const label = e => (e.getAttribute('aria-label') || e.innerText || e.value || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  const label = e => {{
+    const secret = e.type === 'password' || /(?:^|\s)(?:current-password|new-password|one-time-code)(?:\s|$)/i.test(e.autocomplete || '');
+    return (e.getAttribute('aria-label') || e.innerText || (!secret ? e.value : '') || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  }};
   const text = (document.body ? document.body.innerText : '').replace(/\n{{3,}}/g, '\n\n');
   return {{
     url: location.href,

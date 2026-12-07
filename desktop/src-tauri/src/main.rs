@@ -222,6 +222,7 @@ fn main() {
             update::install_update,
             update::update_progress,
             assistants::assistants_state,
+            assistants::assistants_test,
             assistants::assistants_connect,
             assistants::assistants_disconnect,
             assistants::assistants_install_skill,

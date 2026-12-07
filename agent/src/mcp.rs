@@ -33,6 +33,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+mod tasks;
 
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -61,6 +62,99 @@ struct Tool {
     name: &'static str,
     description: &'static str,
     schema: fn() -> Value,
+}
+
+impl Tool {
+    fn input_schema(&self) -> Value {
+        let mut schema = (self.schema)();
+        schema["additionalProperties"] = json!(false);
+        for (name, field) in schema["properties"].as_object_mut().unwrap() {
+            match field["type"].as_str() {
+                Some("string") => {
+                    if matches!(name.as_str(), "profile" | "workflow" | "task_id" | "request_id" | "name") {
+                        field["minLength"] = json!(1);
+                    }
+                    field["maxLength"] = json!(match name.as_str() {
+                        "lines" => 2 * 1024 * 1024,
+                        "text" => 100_000,
+                        "inputs_json" => 16_384,
+                        "url" | "proxy_line" => 8192,
+                        _ => 256,
+                    });
+                }
+                Some("array") => {
+                    field["maxItems"] = json!(100);
+                    field["items"]["maxLength"] = json!(8192);
+                    if name == "profiles" {
+                        field["minItems"] = json!(1);
+                    }
+                }
+                Some("integer") => {
+                    let (min, max) = match name.as_str() {
+                        "count" => (1u64, 50u64),
+                        "version" => (1, u32::MAX as u64),
+                        "revision" => (0, u64::MAX),
+                        "start_at_ms" => (1, 32_503_680_000_000),
+                        "every_minutes" => (1, 1440),
+                        "runs" => (1, 100),
+                        "days" => (1, 90),
+                        "sites_min" | "sites_max" => (1, 100),
+                        "hour_from" => (0, 23),
+                        "hour_to" => (1, 24),
+                        "max_chars" => (0, 100_000),
+                        "element" => (0, 199),
+                        _ => unreachable!("integer bound missing for MCP field {name}"),
+                    };
+                    field["minimum"] = json!(min);
+                    field["maximum"] = json!(max);
+                }
+                _ => {}
+            }
+        }
+        schema
+    }
+}
+
+/// Validate the subset used by this fixed tool catalog. Do not coerce a wrong
+/// type into a default: that could turn a malformed request into a real write.
+fn validate_arguments(value: &Value, schema: &Value, field: &str) -> anyhow::Result<()> {
+    use anyhow::ensure;
+    if let Some(allowed) = schema["enum"].as_array() {
+        ensure!(allowed.contains(value), "{field} must be one of its listed choices");
+    }
+    match schema["type"].as_str() {
+        Some("object") => {
+            let object = value.as_object().ok_or_else(|| anyhow::anyhow!("{field} must be an object"))?;
+            if let Some(required) = schema["required"].as_array() {
+                for key in required.iter().filter_map(Value::as_str) {
+                    ensure!(object.contains_key(key), "{key} is required");
+                }
+            }
+            for (key, value) in object {
+                let property = schema["properties"].get(key).ok_or_else(|| anyhow::anyhow!("unsupported tool argument"))?;
+                validate_arguments(value, property, key)?;
+            }
+        }
+        Some("string") => {
+            let text = value.as_str().ok_or_else(|| anyhow::anyhow!("{field} must be a string"))?;
+            ensure!(schema["minLength"].as_u64().unwrap_or(0) == 0 || !text.trim().is_empty(), "{field} must not be blank");
+            ensure!(text.chars().count() <= schema["maxLength"].as_u64().unwrap_or(u64::MAX) as usize, "{field} exceeds its length limit");
+        }
+        Some("integer") => {
+            let number = value.as_u64().ok_or_else(|| anyhow::anyhow!("{field} must be a non-negative integer"))?;
+            ensure!(number >= schema["minimum"].as_u64().unwrap_or(0) && number <= schema["maximum"].as_u64().unwrap_or(u64::MAX), "{field} is outside its supported range");
+        }
+        Some("boolean") => ensure!(value.is_boolean(), "{field} must be a boolean"),
+        Some("array") => {
+            let items = value.as_array().ok_or_else(|| anyhow::anyhow!("{field} must be an array"))?;
+            ensure!(items.len() as u64 >= schema["minItems"].as_u64().unwrap_or(0) && items.len() as u64 <= schema["maxItems"].as_u64().unwrap_or(u64::MAX), "{field} has an unsupported item count");
+            for item in items {
+                validate_arguments(item, &schema["items"], field)?;
+            }
+        }
+        _ => anyhow::bail!("unsupported MCP argument schema"),
+    }
+    Ok(())
 }
 
 fn profile_arg() -> Value {
@@ -239,6 +333,37 @@ const TOOLS: &[Tool] = &[
                       and the last error.",
         schema: || json!({ "type": "object", "properties": {} }),
     },
+    Tool {
+        name: "fury_list_workflows",
+        description: "Published local workflows: ids, version/digest, non-secret input names and whether they are eligible for MCP scheduling. No source code, notes, input defaults or credentials are returned. Trust scripts in the Fury window first.",
+        schema: || json!({"type":"object","properties":{}}),
+    },
+    Tool {
+        name: "fury_schedule_workflow",
+        description: "Schedule an existing published local workflow using the original task center. Ask the user to confirm the exact code version, environments and schedule before passing confirmed=true. Never grants code trust. Only non-secret inputs; credential-using scripts stay in the Fury window. once/interval require an explicit UTC start_at_ms; daily follows each profile's timezone; on_open borrows only a new user-opened local Chromium window. Reuse request_id and identical arguments after an uncertain response; do not create a new request id to retry a write.",
+        schema: || json!({"type":"object","properties":{
+            "workflow":{"type":"string"},"version":{"type":"integer"},
+            "profiles":{"type":"array","items":{"type":"string"}},
+            "name":{"type":"string"},"request_id":{"type":"string","description":"A fresh UUID for this operation; preserve it for an identical retry"},
+            "schedule":{"type":"string","enum":["once","daily","interval","on_open"]},
+            "start_at_ms":{"type":"integer"},"every_minutes":{"type":"integer"},"runs":{"type":"integer"},
+            "days":{"type":"integer"},"hour_from":{"type":"integer"},"hour_to":{"type":"integer"},
+            "inputs_json":{"type":"string","description":"A JSON object of ordinary input values. No secret references or credentials; default {}"},
+            "confirmed":{"type":"boolean","enum":[true]},
+        },"required":["workflow","version","profiles","name","request_id","schedule","confirmed"]}),
+    },
+    Tool {
+        name: "fury_task_status",
+        description: "Local workflow tasks with actual state, revision, request id and bounded run statuses. Filters by task_id or request_id. No source code, input values, logs, outputs, credentials or remote task data are returned.",
+        schema: || json!({"type":"object","properties":{"task_id":{"type":"string"},"request_id":{"type":"string"}}}),
+    },
+    Tool {
+        name: "fury_task_control",
+        description: "Pause, resume or cancel a local workflow task after the user's explicit confirmation. Pass its latest revision from fury_task_status. A stale revision changes nothing; read status again. Pause affects future slots; cancellation requests the original executor to stop. This tool never deletes a task or browser data.",
+        schema: || json!({"type":"object","properties":{
+            "task_id":{"type":"string"},"revision":{"type":"integer"},"action":{"type":"string","enum":["pause","resume","cancel"]},"confirmed":{"type":"boolean","enum":[true]}
+        },"required":["task_id","revision","action","confirmed"]}),
+    },
 ];
 
 pub async fn serve() -> anyhow::Result<()> {
@@ -288,7 +413,7 @@ pub async fn handle(backend: &Backend, msg: Value) -> Option<Value> {
         }
         "ping" => ok(json!({})),
         "tools/list" => ok(json!({ "tools": TOOLS.iter().map(|t| json!({
-            "name": t.name, "description": t.description, "inputSchema": (t.schema)(),
+            "name": t.name, "description": t.description, "inputSchema": t.input_schema(),
         })).collect::<Vec<_>>() })),
         // Asked for by some clients whatever the capabilities say; an empty
         // answer is better than an error in their log.
@@ -296,13 +421,17 @@ pub async fn handle(backend: &Backend, msg: Value) -> Option<Value> {
         "prompts/list" => ok(json!({ "prompts": [] })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
-            if !TOOLS.iter().any(|t| t.name == name) {
+            let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
                 return err(-32602, format!("no tool {name:?}"));
-            }
+            };
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             // A failure is the tool's answer, not a protocol error: the model
             // reads it and can do something about it.
-            match call_tool(backend, name, &args).await {
+            let result = match validate_arguments(&args, &tool.input_schema(), "arguments") {
+                Ok(()) => call_tool(backend, name, &args).await,
+                Err(error) => Err(error),
+            };
+            match result {
                 Ok(content) => ok(json!({ "content": content, "isError": false })),
                 Err(e) => ok(json!({ "content": [{ "type": "text", "text": format!("{e:#}") }], "isError": true })),
             }
@@ -359,11 +488,6 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
         }
         "fury_create_profiles" => {
             let count = args.get("count").and_then(Value::as_u64).unwrap_or(1);
-            // Fifty, not the five hundred the window allows: a model that
-            // misread "5" as "500" should not get to fill the list.
-            if !(1..=50).contains(&count) {
-                anyhow::bail!("count must be 1-50 here; for more, create them in the Fury window");
-            }
             let name = s(args, "name").ok_or_else(|| anyhow::anyhow!("name is required"))?;
             let proxy_id: Option<String> = match (s(args, "proxy"), s(args, "proxy_line")) {
                 (Some(p), _) => Some(proxy_ref(backend, p).await?),
@@ -569,6 +693,9 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             Ok(text(&backend("farm.create", json!({ "spec": spec, "targets": targets })).await?))
         }
         "fury_farm_status" => Ok(text(&farm_summary(&backend("farm.list", json!({})).await?))),
+        "fury_list_workflows" | "fury_schedule_workflow" | "fury_task_status" | "fury_task_control" => {
+            tasks::call(backend, name, args).await.map(|result| text(&result))
+        }
         other => anyhow::bail!("no tool {other:?}"),
     }
 }
@@ -579,6 +706,7 @@ fn farm_summary(list: &Value) -> Value {
     let farms = list.get("farms").and_then(Value::as_array).cloned().unwrap_or_default();
     let out: Vec<Value> = farms
         .iter()
+        .filter(|farm| farm["spec"]["action"].is_null() || farm["spec"]["action"] == "warm")
         .map(|f| {
             let days = f.pointer("/spec/days").cloned().unwrap_or(Value::Null);
             let profiles: Vec<Value> = f
@@ -866,6 +994,40 @@ mod tests {
         let tools = r["result"]["tools"].as_array().unwrap();
         assert_eq!(tools.len(), TOOLS.len());
         assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
+    }
+
+    #[tokio::test]
+    async fn malformed_arguments_never_reach_the_agent() {
+        let b: Box<Backend> = Box::new(|_, _| Box::pin(async { panic!("invalid MCP arguments reached the agent") }));
+        for (tool, args) in [
+            ("fury_create_profiles", json!({"name":"Invalid","count":-1})),
+            ("fury_create_profiles", json!({"name":"Invalid","count":"2"})),
+            ("fury_create_profiles", json!({"name":"Invalid","tags":[1]})),
+            ("fury_type", json!({"profile":"p1","text":12})),
+            ("fury_click", json!({"profile":"p1","element":-1})),
+            ("fury_read_page", json!({"profile":"p1","max_chars":100_001})),
+            ("fury_warm_up", json!({"profiles":[]})),
+            ("fury_farm_plan", json!({"profiles":["p1"],"days":0})),
+            ("fury_update_profile", json!({"profile":"p1","fp_seed":123})),
+            ("fury_status", json!([1,2])),
+            ("fury_schedule_workflow", json!({"workflow":"x","version":1,"profiles":["p1"],"name":"No consent","request_id":"x","schedule":"once","confirmed":false})),
+            ("fury_task_control", json!({"task_id":"x","revision":0,"action":"erase","confirmed":true})),
+            ("fury_task_control", json!({"task_id":" ","revision":0,"action":"cancel","confirmed":true})),
+        ] {
+            let result = call(&*b, tool, args).await;
+            assert_eq!(result["isError"], true, "{tool}: {result}");
+        }
+    }
+
+    #[test]
+    fn the_legacy_warming_status_does_not_mislabel_workflow_tasks_as_farming() {
+        let value=farm_summary(&json!({"farms":[
+            {"id":"warm","spec":{"action":"warm"}},
+            {"id":"flow","spec":{"action":"workflow","workflow":{"bindings":{"secret":"MCP_INPUT_SECRET"}}}},
+        ]}));
+        assert_eq!(value["plans"].as_array().unwrap().len(),1);
+        assert_eq!(value["plans"][0]["id"],"warm");
+        assert!(!value.to_string().contains("MCP_INPUT_SECRET"));
     }
 
     #[tokio::test]

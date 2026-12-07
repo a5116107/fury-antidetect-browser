@@ -862,10 +862,13 @@ export type Assistants = {
   agent_problem: "missing" | "not_installed" | null;
   clients: { id: "claude_desktop" | "cursor"; installed: boolean; connected: boolean; stale: boolean; config: string }[];
   claude_code: string | null;
+  codex: string | null;
   snippet: string | null;
   skill_installed: boolean;
   skill_path: string;
 };
+
+export type McpConnectionTest = { protocol_version: string; version: string; tools: number };
 
 export type Refusal = { id: string; reason: string; code?: string | null };
 
@@ -1416,6 +1419,7 @@ export const api = {
   /** AI assistants over MCP: which are connected, and connecting them. See
    *  src-tauri/assistants.rs. */
   assistants: (): Promise<Assistants> => cmd("assistants_state"),
+  assistantsTest: (): Promise<McpConnectionTest> => cmd("assistants_test"),
   assistantsConnect: (client: string): Promise<Assistants> => cmd("assistants_connect", { client }),
   assistantsDisconnect: (client: string): Promise<Assistants> => cmd("assistants_disconnect", { client }),
   assistantsInstallSkill: (): Promise<Assistants> => cmd("assistants_install_skill"),

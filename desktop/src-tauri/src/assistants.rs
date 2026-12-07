@@ -48,6 +48,7 @@ pub struct State {
     agent_problem: Option<&'static str>,
     clients: Vec<Client>,
     claude_code: Option<String>,
+    codex: Option<String>,
     snippet: Option<String>,
     skill_installed: bool,
     skill_path: String,
@@ -118,7 +119,7 @@ fn entry(agent: &Path) -> Value {
 }
 
 fn read(path: &Path) -> Result<Value, ApiErr> {
-    match std::fs::read_to_string(path) {
+    let config = match std::fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => Ok(json!({})),
         Ok(text) => serde_json::from_str(&text).map_err(|e| {
             ApiErr::local(format!(
@@ -128,7 +129,11 @@ fn read(path: &Path) -> Result<Value, ApiErr> {
         }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
         Err(e) => Err(ApiErr::local(format!("could not read {}: {e}", path.display()))),
+    }?;
+    if !config.is_object() || config.get("mcpServers").is_some_and(|s| !s.is_object()) {
+        return Err(ApiErr::local(format!("{} has an invalid MCP configuration structure; the file was left unchanged.", path.display())));
     }
+    Ok(config)
 }
 
 fn write(path: &Path, value: &Value) -> Result<(), ApiErr> {
@@ -151,17 +156,12 @@ fn write(path: &Path, value: &Value) -> Result<(), ApiErr> {
 
 /// Add or replace our entry, keeping everything else in the file.
 fn with_entry(mut config: Value, agent: &Path) -> Value {
-    if !config.is_object() {
-        config = json!({});
-    }
+    // read() has already validated the shape, without dropping user settings.
     let servers = config
         .as_object_mut()
         .unwrap()
         .entry("mcpServers")
         .or_insert_with(|| json!({}));
-    if !servers.is_object() {
-        *servers = json!({});
-    }
     servers.as_object_mut().unwrap().insert(ENTRY.into(), entry(agent));
     config
 }
@@ -207,6 +207,14 @@ fn claude_code_command(agent: &Path) -> String {
     format!("claude mcp add --scope user fury -- \"{p}\" mcp")
 }
 
+fn codex_command(agent: &Path) -> String {
+    let path = agent.to_string_lossy().replace('\'', "''");
+    // Both PowerShell and POSIX shells accept a literal single-quoted path;
+    // apostrophes in a POSIX path need the shell's close/escape/reopen form.
+    let path = if cfg!(windows) { path } else { agent.to_string_lossy().replace('\'', "'\"'\"'") };
+    format!("codex mcp add fury -- '{path}' mcp")
+}
+
 fn state() -> State {
     let (agent, agent_problem) = agent();
     let usable = agent.as_deref().filter(|_| agent_problem.is_none());
@@ -215,6 +223,7 @@ fn state() -> State {
         agent_problem,
         clients: vec![client("claude_desktop", usable), client("cursor", usable)],
         claude_code: usable.map(claude_code_command),
+        codex: usable.map(codex_command),
         snippet: usable.map(|a| {
             serde_json::to_string_pretty(&json!({ "mcpServers": { ENTRY: entry(a) } })).unwrap_or_default()
         }),
@@ -226,6 +235,76 @@ fn state() -> State {
 #[tauri::command]
 pub async fn assistants_state() -> Result<State, ApiErr> {
     Ok(state())
+}
+
+#[derive(Serialize)]
+pub struct ConnectionTest {
+    protocol_version: String,
+    version: String,
+    tools: usize,
+}
+
+async fn test_agent(path: &Path) -> Result<ConnectionTest, ApiErr> {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    let fail = || ApiErr::coded("err.aiConnection", "The local MCP check did not finish. Check the Fury installation and try again.");
+    let mut command = tokio::process::Command::new(path);
+    command.arg("mcp").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    let mut child = command.spawn().map_err(|_| fail())?;
+    let result = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        let mut input = child.stdin.take().ok_or_else(fail)?;
+        for message in [
+            json!({"id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fury-desktop-check","version":env!("CARGO_PKG_VERSION")}}}),
+            json!({"method":"notifications/initialized"}),
+            json!({"id":2,"method":"tools/list"}),
+            json!({"id":3,"method":"ping"}),
+            json!({"id":4,"method":"tools/call","params":{"name":"fury_status","arguments":{}}}),
+        ] {
+            let mut message = message;
+            message["jsonrpc"] = json!("2.0");
+            let mut bytes = serde_json::to_vec(&message).map_err(|_| fail())?;
+            bytes.push(b'\n');
+            input.write_all(&bytes).await.map_err(|_| fail())?;
+        }
+        drop(input);
+        let mut output = BufReader::new(child.stdout.take().ok_or_else(fail)?);
+        let mut replies = Vec::new();
+        for id in 1..=4 {
+            let mut bytes = Vec::new();
+            (&mut output).take(1024 * 1024 + 1).read_until(b'\n', &mut bytes).await.map_err(|_| fail())?;
+            if bytes.len() > 1024 * 1024 || !bytes.ends_with(b"\n") { return Err(fail()); }
+            let reply: Value = serde_json::from_slice(&bytes).map_err(|_| fail())?;
+            if reply["jsonrpc"] != "2.0" || reply["id"] != id || !reply["result"].is_object() || reply.get("error").is_some() { return Err(fail()); }
+            replies.push(reply["result"].clone());
+        }
+        if replies[0]["protocolVersion"] != "2025-06-18" || replies[0]["serverInfo"]["name"] != "fury" { return Err(fail()); }
+        let version = replies[0]["serverInfo"]["version"].as_str().filter(|s| !s.is_empty() && s.len() <= 64).ok_or_else(fail)?;
+        let tools = replies[1]["tools"].as_array().filter(|v| !v.is_empty() && v.len() <= 200).ok_or_else(fail)?;
+        let mut names = std::collections::HashSet::new();
+        for tool in tools {
+            let name = tool["name"].as_str().filter(|s| s.starts_with("fury_")).ok_or_else(fail)?;
+            if !names.insert(name) || tool["inputSchema"]["type"] != "object" { return Err(fail()); }
+        }
+        if !names.contains("fury_status") || !names.contains("fury_read_page") || replies[2] != json!({}) || replies[3]["isError"] != false { return Err(fail()); }
+        let status: Value = serde_json::from_str(replies[3]["content"][0]["text"].as_str().ok_or_else(fail)?).map_err(|_| fail())?;
+        if status["version"] != version || !status["browser_installed"].is_boolean() { return Err(fail()); }
+        let checked = ConnectionTest { protocol_version: "2025-06-18".into(), version: version.into(), tools: tools.len() };
+        if !child.wait().await.map_err(|_| fail())?.success() { return Err(fail()); }
+        Ok(checked)
+    }).await.map_err(|_| fail()).and_then(|v| v);
+    if child.try_wait().ok().flatten().is_none() {
+        let _ = child.kill().await;
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn assistants_test() -> Result<ConnectionTest, ApiErr> {
+    let (agent, problem) = agent();
+    let path = agent.filter(|_| problem.is_none()).ok_or_else(|| ApiErr::coded("err.aiConnection", "Install Fury before checking its local MCP connection."))?;
+    test_agent(&path).await
 }
 
 #[tauri::command]
@@ -318,6 +397,46 @@ mod tests {
         assert!(dir.join("c.json.before-fury").exists(), "the original is kept");
         assert_eq!(read(&f).unwrap()["a"], 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_valid_json_value_with_a_broken_config_shape_is_preserved() {
+        let dir = std::env::temp_dir().join(format!("fury-assist-shape-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("client.json");
+        for text in ["[]", "null", "{\"mcpServers\":\"CLIENT_SECRET_FIXTURE\"}"] {
+            std::fs::write(&path, text).unwrap();
+            assert!(read(&path).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+            assert!(!path.with_extension("json.before-fury").exists());
+        }
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
+    fn codex_connection_command_quotes_the_executable_as_one_argument() {
+        let path = Path::new("/fixture/Fury's copy/fury-agent");
+        let command = codex_command(path);
+        assert!(command.starts_with("codex mcp add fury -- '"));
+        assert!(command.ends_with("' mcp"));
+        assert!(command.contains(if cfg!(windows) { "Fury''s" } else { "Fury'\"'\"'s" }));
+    }
+
+    #[tokio::test]
+    async fn connection_test_failure_has_no_backend_or_config_secrets() {
+        let error = test_agent(Path::new("/MCP_PRIVATE_FIXTURE/missing-agent")).await.err().unwrap();
+        let response = serde_json::to_string(&error).unwrap();
+        assert!(response.contains("err.aiConnection"));
+        assert!(!response.contains("MCP_PRIVATE_FIXTURE"));
+    }
+
+    #[tokio::test]
+    async fn a_non_protocol_process_is_not_reported_as_connected() {
+        // This test executable treats `mcp` as an unmatched test filter and
+        // exits with ordinary text, not JSON-RPC. No agent or browser starts.
+        let error = test_agent(&std::env::current_exe().unwrap()).await.err().unwrap();
+        assert!(serde_json::to_string(&error).unwrap().contains("err.aiConnection"));
     }
 
     #[test]

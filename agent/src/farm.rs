@@ -590,6 +590,15 @@ impl Farms {
         self.save()?;
         Ok(before != self.list.len())
     }
+    pub fn expect_revision(&self, id: &str, revision: Option<u64>) -> anyhow::Result<()> {
+        if let Some(expected) = revision {
+            if !self.list.iter().any(|task| task.id == id && task.revision == expected) {
+                return Err(err("task.changed"));
+            }
+        }
+        Ok(())
+    }
+
     pub fn pause(&mut self, id: &str, paused: bool) -> anyhow::Result<bool> {
         let f = self
             .list

@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export const localApiEnglish = {
+  "ai.localConnection": "Local MCP connection",
+  "ai.testHint": "Check the local server, tool catalog and agent connection. No environment opens, client settings change or model request is sent.",
+  "ai.test": "Test local connection",
+  "ai.testing": "Testing connection…",
+  "ai.testPassed": "Connection verified · Fury {version} · {tools} tools",
+  "ai.codexHint": "Copy and run this command once in your terminal, then reopen Codex. It adds Fury to Codex's MCP settings; existing servers stay in place.",
+  "ai.copyCommand": "Copy {app} command",
+  "err.aiConnection": "The local MCP connection check did not finish. Check the Fury installation and try again. No browser environment or client setting was changed.",
   "api.token.usageHint": "Last use records admitted requests, not whether an action succeeded. Recorded at most once per minute; older versions did not collect this information.",
   "api.token.unused": "No recorded use",
   "api.token.lastUsed": "Last used: {date}",
@@ -116,6 +124,14 @@ export const localApiEnglish = {
 } as const;
 
 export const localApiChinese = {
+  "ai.localConnection": "本地 MCP 连接",
+  "ai.testHint": "检测本地服务、工具目录和后台连接；不打开环境，不修改客户端设置，也不向模型发送请求。",
+  "ai.test": "检测本地连接",
+  "ai.testing": "正在检测连接…",
+  "ai.testPassed": "连接已验证 · Fury {version} · {tools} 个工具",
+  "ai.codexHint": "复制此命令，在终端运行一次后重新打开 Codex。命令将 Fury 加入 Codex 的 MCP 设置，保留已有服务。",
+  "ai.copyCommand": "复制 {app} 命令",
+  "err.aiConnection": "本地 MCP 连接检测未完成。请检查 Fury 安装后重试；浏览器环境和客户端设置保持原样。",
   "api.token.usageHint": "最近使用仅表示受权请求已到达，不代表操作成功；每分钟最多记录一次。旧版本未记录此信息。",
   "api.token.unused": "暂无使用记录",
   "api.token.lastUsed": "最近使用：{date}",

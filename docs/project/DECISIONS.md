@@ -2687,3 +2687,34 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - GTK视觉验收在窗口改尺寸后发Escape曾留在combo弹层，后按同一Opening events输入定位焦点再发键；没有取消确认就不算退出。截图在resize后重新焦点与Tab使视口完成滚动，再覆盖同一路径，不积累重复图片。
 - AG08原父项完整验收通过，见PRODUCT_MATURITY §38.11.4。AG17计数由2／1／14变为3／1／13；PM／EW原总数不变。source／实际产物身份／真实用户旅程分别取证，不把unit或health成功当运行完成。
 - AG08过渡assets BfjpFP6v／M9bTbk_4／Cq6nde-P共9009907B，处于历史宿主拒删assets根；原位保留，不换工具／搬移／重试。最终D90FcKky／eI34lSx7为当前验证入口；缓存与原回滚保留。Windows私有测试根／WebView和Linux namespace进程实际均为0。
+## 2026-12-07 — Local MCP regression, diagnostics and workflow scheduling
+
+- Continue AG09 in the original stdio server and desktop AI assistants page;
+  retain the 19 existing names and add four narrow workflow adapters. No new
+  listener, cloud dependency, model account or second task runner is introduced.
+- A tool's advertised argument bounds are its runtime bounds. Wrong types,
+  negative/out-of-range values, unknown fields and blank task identifiers fail
+  before dispatch; they are not coerced into a different real operation.
+- Password/current-password/new-password/one-time-code input values are excluded
+  from page labels. This is not a claim that arbitrary visible site text or
+  user-requested screenshots contain no sensitive content.
+- The MCP catalog never uploads/publishes source or grants script trust. Workflow
+  scheduling accepts published versions and explicit consent, omits secret-input
+  and credential-using scripts, and reuses original pinned Invocation/request-id
+  acceptance. Task status returns bounded metadata, not source/input/log/output.
+- Task-control optimistic revision checks execute under the original farm mutex;
+  old callers without an expected revision retain their existing contract.
+- The desktop connection check uses actual stdio initialize/catalog/ping/status,
+  a bounded process lifetime and secret-free failure copy. It does not launch a
+  browser, call a model or edit client configurations. Codex registration is a
+  copyable native CLI command; verification uses an isolated CODEX_HOME.
+- Invalid JSON MCP configuration structures stay untouched, including valid JSON
+  arrays or malformed mcpServers values; the old silent replacement is removed.
+  Removing a configuration entry is not live-process permission revocation.
+- Full AG09 remains partial until its original Firefox, tabs/forms/upload,
+  network/console/trace and per-connector authority criteria are observed.
+- The host rejected the original native deletion of this task's superseded
+  `dist-win/mcp-legacy-windows-red.log` (703 bytes) and `mcp-typescript.log`
+  (8,100 bytes). Both stay in place under host/operator ownership of release;
+  no alternate tool, move or repeated deletion is attempted. Security red-case
+  evidence, actual build/runtime evidence and shared caches remain protected.

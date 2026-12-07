@@ -2851,3 +2851,64 @@ linux-focused.log、legacy-tasks.log与rpa-backup.log；script-triggers-artifact
 AG原17项现为3 verified（AG06／07／08）、1 partial（AG05）、13 pending；
 原PM14=11／3、EW26=12／10／4不变。AG09的Firefox自动化依赖仍保持原AG04，
 本地Chromium的原19工具回归与新增领域工具可独立推进，不把缺口隐成已完成。
+
+### 38.12 AG09 本地 MCP 基础回归、连接诊断与脚本日程
+
+本阶段沿原 `agent/src/mcp.rs`、`browse.rs` 与桌面 AI assistants 入口修改，
+不增加另一个服务、开放端口、模型账号或新环境库。原 19 个工具逐项通过实际
+stdio → 本机 IPC → Chromium 验证；资料更新保留已有身份、备注与未提交字段，
+代理／备注秘密不出列表；密码和自动填充密码／验证码输入的值不出页面元素标签。
+错误类型、负数、越界、未知参数必须在调用 Agent 前拒绝，公开 schema 与运行
+校验共用一处定义，不把无效数量悄悄变成一次真实创建。
+
+连接页增加真实的握手、目录、ping 与只读状态检测，展示版本和工具数量，
+失败保留重试且不回显客户端配置／后台原文；检测不打开环境、不联网、不调用
+模型。提供 Codex 的已校验 CLI 接入命令，原 Claude／Cursor 接入保留；测试
+只操作独立客户端配置，不修改操作者的真实配置。明暗、900／1280、键盘与
+原生 Windows／GTK 操作均由本机执行，保存与独立读回分开验收。
+
+脚本日程沿原 workflow／farm 增加四个固定 MCP 工具：发布版本元数据目录、
+明确确认的日程创建、真实状态读取、带确认和版本检查的暂停／恢复／取消。
+只允许本机环境，不给上传代码／发布／授信工具；秘密输入和需要凭据的脚本
+留在桌面。once／daily／interval／on_open复用原固定Invocation／request_id，
+超时后相同请求回到同一任务，不把accepted当done；状态投影不返回代码、
+输入值、默认值、日志、输出和后台原始错误。原warm状态只投影warm任务，
+不将脚本任务伪装为养号。期望revision在原farm锁内核对，不靠前端先查后写。
+
+AG09 原父项继续保留 Firefox AG04 依赖，以及标签管理、完整表单／明确文件上传
+授权、网络／控制台／追踪和逐连接授权／撤销的原始验收。本节是其中可独立
+完成的范围，不把全部工具或整项 AG09 提前记为完成。
+
+#### 38.12.1 完整本地范围验收
+
+Windows 与 Linux 的实际 stdio 子进程、原 IPC 和 Chromium 均通过原 19 工具，
+包括资料保留／新 seed、代理导入、打开／读／输入／点击／图片／停止、预热、
+持久每日任务与回收站；秘密字段与错参的原失败已复现并修复。新增四工具实际
+通过两语言已发布脚本、未信任／未确认拒绝、同 UUID 重试不重复／异参拒绝，
+一次执行结果由原 trace 独立读回；日程暂停／恢复／取消与原锁内过时版本拒绝，
+1 分钟间隔两轮、两次明确打开事件、撤销信任与运行中取消均通过。用户浏览器
+保留；已信任但需要凭据的桌面任务也经 MCP 恢复入口拒绝，未扩大执行权限。
+
+原生 WebView2／GTK 实际按钮与键盘检测返回 Fury 0.7.3、23 工具；明暗两主题、
+900×560／1280×800、长路径折行、焦点与无横溢出通过，截图已查看。Windows
+原生无控制台／网络失败；Linux 使用独立认证 X11／DBus，不替代 WSLg 输入验收。
+实际 Windows Codex CLI 在独立 CODEX_HOME 添加／JSON 读回／移除，其他配置保留；
+不含模型调用或真实操作者配置修改，不把 CLI 配置证明冒充模型端执行授权。
+
+最终命令：`cargo test --workspace --locked` 为 895 passed／0 failed／2 原 ignored；
+MCP 12／farm 37／桌面连接 8 项在对应平台通过；TS noUnused／Vite 通过。
+`python tools/verify-mcp.py --agent … --core … --desktop …` 两平台 exit 0；Windows
+另传现有 `--codex`。最终发布 Agent Win SHA256 `562f4c48…`、Linux `5d0f93a9…`，
+实际 sidecar 一致；前端 `BE25IfJK`／`eI34lSx7`。指纹完整映射保存在
+`dist-win/mcp-artifacts.json`，最小实机证据 `mcp-{windows,linux}-final-runtime.log`，
+`mcp-workspace-tests.log`、对应 build 日志与 `mcp-{windows,linux}-*.png`。
+
+最后一个原生客户端退出会正常结束空闲 Agent；验证器只接受已确认 exit 0 的
+该路径，不重连已退出 socket、不掩盖崩溃。成功／早期错参／失败／重复运行的
+私有测试根和浏览器／MCP／X11 进程已回收，两平台剩余测试根均 0；兼容缓存、
+实际安装及用户环境未动。两份本轮过时诊断共 8,803 字节的原生删除被宿主拒绝，
+原位保留，不改工具或重试；它们和历史保护项的释放者仍是 host/operator。
+
+本节本地交付完成；AG09 仍 partial。AG 总计仍 17：3 verified／2 partial／12 pending，
+EW 26 的 12／10／4 与 PM 14 的 11／3 保持原口径；Firefox、剩余工具授权与最终
+安装／签名／物理设备等观察不因本节成功而提前关闭。

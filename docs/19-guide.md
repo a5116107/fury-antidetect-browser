@@ -496,6 +496,51 @@ with your profiles, for example "open every profile tagged warm and check the
 login held". **Connect** adds Fury to the assistant's settings. The assistant
 and its account are yours; Fury sends nothing anywhere.
 
+Use **AI assistants → Local MCP connection → Test local connection** before
+connecting a client. The check starts the local stdio MCP process and verifies
+its handshake, protocol, tool catalog, ping and read-only Agent status. A passing
+result displays Fury's version and the actual tool count. It opens no browser,
+changes no assistant settings and sends no model request. A failed check leaves
+the current workspace intact; fix the installation and retry.
+
+For **Codex**, copy the command shown in the same screen and run it once in
+PowerShell on Windows or a terminal on Linux, then reopen Codex. The command uses
+`codex mcp add fury -- '<agent path>' mcp`; other configured servers are preserved.
+Claude Desktop and Cursor retain their existing Connect / Disconnect buttons.
+Removing a client configuration takes effect after restarting that client; it
+is not an immediate permission revocation for a process already connected.
+
+The local catalog keeps its 19 existing tools and adds four workflow tools:
+`fury_list_workflows`, `fury_schedule_workflow`, `fury_task_status` and
+`fury_task_control`. Existing clients keep the same tool names. Parameters are checked against
+the advertised schema before an action: negative counts, wrong types, out-of-range
+indices and unlisted fields produce a tool error, not an implicit default write.
+Page element labels omit password, password-autofill and one-time-code values.
+Visible page text and screenshots still contain what is on the website; review
+the model client's data handling before using it on sensitive pages. No arbitrary
+IPC, shell, saved-password or Cookie-export tool is exposed by this catalog.
+
+### Run an existing workflow from an MCP client
+
+1. Publish a workflow in **Tasks → Workflows**. Review and trust script source and
+   its interpreter there; MCP never grants trust or uploads code.
+2. List its published version with `fury_list_workflows`. Source, notes, input
+   defaults and stored credentials are not returned. Secret-input workflows and
+   credential-using scripts stay in the desktop editor.
+3. Confirm the exact version, environments and schedule. Pass a fresh UUID
+   `request_id`, `confirmed: true`, and ordinary input values as an `inputs_json`
+   JSON object to `fury_schedule_workflow`. Once and interval schedules need an
+   explicit UTC `start_at_ms`; daily schedules follow the profile's timezone;
+   on-open schedules wait for a new explicit local Chromium launch and preserve
+   that user's browser. Busy environments are never taken over.
+4. Read actual results with `fury_task_status`; acceptance alone is not completion.
+   After an uncertain response, query the same request id or repeat the identical
+   request. Changed arguments under that id are rejected instead of duplicated.
+5. Pause, resume or cancel through `fury_task_control`, with confirmation and the
+   latest displayed revision. A stale revision changes nothing. Cancellation is
+   a request; read back the terminal run state. The same tasks appear in the
+   desktop task center. Code trust is checked again by the original executor.
+
 ## 7. Common questions
 
 ### Back up or restore this workspace

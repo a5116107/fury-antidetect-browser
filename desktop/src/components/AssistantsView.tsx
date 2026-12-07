@@ -2,7 +2,7 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useEffect, useState } from "react";
-import { api, type Assistants } from "../api";
+import { api, type Assistants, type McpConnectionTest } from "../api";
 import { useI18n } from "../i18n";
 
 /** AI assistants: Fury as an MCP server, connected with one button.
@@ -21,6 +21,8 @@ export function AssistantsView() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState<McpConnectionTest | null>(null);
 
   useEffect(() => {
     api.assistants().then(setSt, (e) => setError(say(e)));
@@ -49,6 +51,22 @@ export function AssistantsView() {
     }
   };
 
+  const check = async () => {
+    setBusy(true);
+    setChecking(true);
+    setChecked(null);
+    setError(null);
+    setNote(null);
+    try {
+      setChecked(await api.assistantsTest());
+    } catch (e) {
+      setError(say(e));
+    } finally {
+      setChecking(false);
+      setBusy(false);
+    }
+  };
+
   const name = (id: string) => (id === "claude_desktop" ? "Claude Desktop" : "Cursor");
 
   return (
@@ -71,6 +89,14 @@ export function AssistantsView() {
 
       {st && (
         <>
+          <section className="settingsGroup" aria-label={t("ai.localConnection")}>
+            <h2>{t("ai.localConnection")}</h2>
+            <p className="hint">{t("ai.testHint")}</p>
+            <button className="ghost" disabled={busy || st.agent_problem !== null} onClick={() => void check()}>
+              {checking ? t("ai.testing") : t("ai.test")}
+            </button>
+            {checked && <p className="notice" role="status">{t("ai.testPassed", { version: checked.version, tools: checked.tools })}</p>}
+          </section>
           <div className="settingsGroup">
             <h2>{t("ai.connect")}</h2>
             <p>{t("ai.connectHint")}</p>
@@ -112,13 +138,24 @@ export function AssistantsView() {
             ))}
           </div>
 
+          {st.codex && (
+            <section className="settingsGroup" aria-label="Codex">
+              <h2>Codex</h2>
+              <p>{t("ai.codexHint")}</p>
+              <div className="row" style={{ alignItems: "center", marginBottom: "var(--s-2)" }}>
+                <code className="mono" style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{st.codex}</code>
+                <button className="ghost" aria-label={t("ai.copyCommand", { app: "Codex" })} onClick={() => void copy(st.codex!)}>{t("ai.copy")}</button>
+              </div>
+            </section>
+          )}
+
           {st.claude_code && (
             <div className="settingsGroup">
               <h2>Claude Code</h2>
               <p>{t("ai.claudeCodeHint")}</p>
               <div className="row" style={{ alignItems: "center", marginBottom: "var(--s-2)" }}>
                 <code className="mono" style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{st.claude_code}</code>
-                <button className="ghost" onClick={() => void copy(st.claude_code!)}>{t("ai.copy")}</button>
+                <button className="ghost" aria-label={t("ai.copyCommand", { app: "Claude Code" })} onClick={() => void copy(st.claude_code!)}>{t("ai.copy")}</button>
               </div>
               <div className="row" style={{ alignItems: "center" }}>
                 <span className="muted small" style={{ flex: 1 }}>

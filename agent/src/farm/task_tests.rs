@@ -42,6 +42,20 @@ fn step(f: &mut Farms) -> Vec<Start> {
 }
 
 #[test]
+fn task_mutations_reject_a_stale_revision_without_changing_saved_state() {
+    let dir=crate::tmp::TempDir::new("task-revision");let path=dir.join("farms.json");
+    let mut farms=Farms::load(path.clone());let id=farms.create(once(),vec![target("a","local")],0).unwrap();
+    let revision=farms.list[0].revision;
+    farms.expect_revision(&id,Some(revision)).unwrap();farms.pause(&id,true).unwrap();
+    let saved=std::fs::read(&path).unwrap();
+    assert!(farms.expect_revision(&id,Some(revision)).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(),saved);
+    farms.expect_revision(&id,Some(farms.list[0].revision)).unwrap();farms.cancel(&id).unwrap();
+    assert!(farms.list[0].cancelled);
+    farms.expect_revision(&id,None).unwrap();
+}
+
+#[test]
 fn device_tasks_use_typed_local_targets_and_the_existing_claim_fence() {
     let dir=crate::tmp::TempDir::new("device-task-schedule");
     let mut f=Farms::load(dir.join("farms.json"));

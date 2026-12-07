@@ -2797,7 +2797,9 @@ impl Agent {
             "farm.pause" => {
                 let id = str_param(&params, "id")?;
                 let paused = params.get("paused").and_then(|v| v.as_bool()).unwrap_or(true);
-                Ok(json!({ "found": self.farms.lock().await.pause(&id, paused)? }))
+                let mut farms = self.farms.lock().await;
+                farms.expect_revision(&id, params["expected_revision"].as_u64())?;
+                Ok(json!({ "found": farms.pause(&id, paused)? }))
             }
             "farm.due" => {
                 let open = self.open_ids().await;
@@ -2825,7 +2827,9 @@ impl Agent {
             }
             "farm.cancel" => {
                 let id=str_param(&params,"id")?;
-                let runs=self.farms.lock().await.cancel(&id)?;
+                let runs={let mut farms=self.farms.lock().await;
+                    farms.expect_revision(&id,params["expected_revision"].as_u64())?;
+                    farms.cancel(&id)?};
                 for (pid,run) in runs {self.warmer.stop_run(&pid,&run).await;}
                 Ok(json!({"cancelled":true}))
             }
