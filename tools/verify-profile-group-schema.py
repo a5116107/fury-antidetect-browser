@@ -200,6 +200,38 @@ def run(server_tests=False):
             results = list(pool.map(lambda _: sql(query, UA), range(2)))
         assert sum(bool(value) for value in results) == 1
         print("EW03_PG_CAS: PASS (two actual independent sessions; one revision winner, stale write changes nothing)", flush=True)
+        tree_migration=(ROOT/'server/migrations/0028_profile_group_tree.sql').read_text(encoding='utf-8')
+        old_rows=sql("SELECT id::text||':'||rank FROM profile_groups ORDER BY id;",UA)
+        sql("BEGIN;\n"+tree_migration+"\nROLLBACK;",atomic=False)
+        assert sql("SELECT count(*) FROM information_schema.columns WHERE table_name='profile_groups' AND column_name='parent_id';")=="0"
+        sql(tree_migration)
+        assert sql("SELECT id::text||':'||rank FROM profile_groups ORDER BY id;",UA)==old_rows
+        ids=[f'cccccccc-1111-0000-0000-{i:012}' for i in range(1,7)]
+        for index,id in enumerate(ids[:5]):
+            parent="NULL" if index==0 else "'"+ids[index-1]+"'"
+            sql(f"INSERT INTO profile_groups(id,project_id,org_id,name,name_key,rank,parent_id) VALUES ('{id}','{PA}','{A}','Tree {index}','tree {index}',{1024*(index+1)},{parent});",UA)
+        def rejected(statement,message):
+            sql("DO $$ BEGIN BEGIN "+statement+"; RAISE EXCEPTION 'unexpected acceptance'; EXCEPTION WHEN check_violation THEN IF SQLERRM <> '"+message+"' THEN RAISE; END IF; END; END $$;",UA)
+        rejected(f"UPDATE profile_groups SET parent_id='{ids[4]}' WHERE id='{ids[0]}'","groups.cycle")
+        rejected(f"UPDATE profile_groups SET parent_id='{GB}' WHERE id='{ids[0]}'","groups.scopeMismatch")
+        rejected(f"INSERT INTO profile_groups(id,project_id,org_id,name,name_key,rank,parent_id) VALUES ('{ids[5]}','{PA}','{A}','Too deep','too deep',8192,'{ids[4]}')","groups.depth")
+        sql(f"UPDATE profile_group_members SET group_id='{ids[4]}' WHERE profile_id='{FA}';",UA)
+        sql(f"UPDATE profiles SET notes='Legacy tree metadata' WHERE id='{FA}'; UPDATE profile_groups SET name='Legacy tree rename' WHERE id='{ids[4]}';",UA)
+        assert sql(f"SELECT parent_id FROM profile_groups WHERE id='{ids[4]}';",UA)==ids[3]
+        sql(f"DELETE FROM profile_groups WHERE id='{ids[3]}';",UA)
+        assert sql(f"SELECT parent_id IS NULL FROM profile_groups WHERE id='{ids[4]}';",UA)=="t"
+        assert sql(f"SELECT group_id FROM profile_group_members WHERE profile_id='{FA}';",UA)==ids[4]
+        assert sql("SELECT bool_and(relrowsecurity AND relforcerowsecurity) FROM pg_class WHERE relname IN ('profile_groups','profiles','profile_group_scopes','profile_group_members');")=="t"
+        # Rollback flattening is explicit and never discards a non-root edge.
+        rollback="""DO $$ BEGIN IF EXISTS(SELECT 1 FROM profile_groups WHERE parent_id IS NOT NULL) THEN RAISE EXCEPTION 'groups.depth' USING ERRCODE='23514'; END IF; END $$;
+        DROP TRIGGER profile_groups_validate_parent ON profile_groups;
+        DROP FUNCTION profile_groups_validate_parent(); DROP INDEX profile_groups_parent_order;
+        ALTER TABLE profile_groups DROP CONSTRAINT profile_groups_parent_fk, DROP CONSTRAINT profile_groups_parent_scope;
+        ALTER TABLE profile_groups DROP COLUMN parent_id;"""
+        rejected("DO $guard$ BEGIN IF EXISTS(SELECT 1 FROM profile_groups WHERE parent_id IS NOT NULL) THEN RAISE EXCEPTION 'groups.depth' USING ERRCODE='23514'; END IF; END $guard$",'groups.depth')
+        sql('BEGIN; UPDATE profile_groups SET parent_id=NULL; '+rollback+' ROLLBACK;',UA,atomic=False)
+        assert sql(f"SELECT parent_id FROM profile_groups WHERE id='{ids[2]}';",UA)==ids[1]
+        print('AG16_PG_TREE: PASS transactional upgrade rollback; original ranks preserved; same-project FK/cycle/depth; old-client edits; parent delete promotes child and retains members; FORCE RLS unchanged',flush=True)
         if server_tests:
             port = cmd("docker", "port", cid, "5432/tcp").rsplit(":", 1)[1]
             env = {**os.environ, "DATABASE_URL": f"postgres://fury_ew@127.0.0.1:{port}/fury_fixture"}

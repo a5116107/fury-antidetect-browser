@@ -23,7 +23,55 @@ try {
   const loadedEntry=await page.locator('script[type=module][src]').getAttribute('src');
   assert.ok(loadedEntry.endsWith(`/assets/${expectedEntry}`),'The actual native window loaded the current built entry');
   console.log(`WORKSPACE_LOADED_ENTRY: PASS (${expectedEntry})`);
-  if(mode.startsWith('switching')) {
+  if(mode.startsWith('tree-')) {
+    await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button(mode.includes('light')?'浅色':'深色').click();await button('完成').click();
+    await page.locator('.sidebar').getByRole('button',{name:/^Tree workspace/}).click();
+    const nav=page.getByRole('region',{name:'业务分组'}),draft=()=>nav.getByRole('form');
+    const invoke=(command,args={})=>page.evaluate(([command,args])=>window.__TAURI_INTERNALS__.invoke(command,args),[command,args]);
+    const project=(await invoke('projects')).find(p=>p.name==='Tree workspace');
+    const snapshot=()=>invoke('profile_groups',{origin:'local',projectId:project.id,edit:null});
+    const group=name=>nav.getByRole('button',{name:new RegExp('^'+name+'(?:\\s+\\d+)?$')});
+    const actions=async name=>nav.getByRole('button',{name:name+'的分组操作',exact:true}).click();
+    const create=async(name,parent)=>{if(parent){await actions(parent);await nav.getByRole('button',{name:'新建子组',exact:true}).click()}else await nav.getByRole('button',{name:'新建分组',exact:true}).click();await draft().getByRole('textbox',{name:'分组名称'}).fill(name);await draft().getByRole('button',{name:'保存',exact:true}).click();await draft().waitFor({state:'detached'});await group(name).waitFor()};
+    if(mode==='tree-reopen'){
+      const data=await snapshot(),branch=data.groups.find(g=>g.name==='Retained branch');assert.ok(branch);
+      assert.equal((await nav.getByRole('button',{name:'展开 Retained branch 的子组',exact:true}).getAttribute('aria-expanded')),'false');
+      assert.equal(await group('Branch level 2').count(),0);await nav.getByRole('button',{name:'展开 Retained branch 的子组',exact:true}).click();
+      const leaf=data.groups.find(g=>g.name.startsWith('Long group'));
+      await group(leaf.name).waitFor();assert.equal(data.groups.filter(g=>g.parent_id===branch.id).length,1);
+      const siblings=data.groups.filter(g=>g.parent_id===null).sort((a,b)=>a.rank-b.rank).map(g=>g.name);
+      assert.ok(siblings.indexOf('Europe sites')<siblings.indexOf('US sites'));
+      console.log('GROUP_TREE_WINDOWS_REOPEN: PASS actual desktop exit/new process; exact five-level tree, shared sibling ranks and independent branch preference read back');
+    }else if(mode==='tree-main'){
+      await create('Operations');await create('US sites','Operations');await create('Pending','US sites');await create('Europe sites','Operations');
+      let data=await snapshot();const names=Object.fromEntries(data.groups.map(g=>[g.name,g.id]));assert.equal(data.groups.find(g=>g.name==='Pending').parent_id,names['US sites']);
+      await row('Tree environment').getByRole('checkbox').check();await page.getByRole('combobox',{name:'移动所选到分组…',exact:true}).selectOption(names.Pending);
+      const move=page.getByRole('dialog',{name:'移动所选到分组…',exact:true});await move.getByRole('button',{name:'确认移组',exact:true}).click();await move.getByText(/移组已保存并读回/).waitFor();await move.getByRole('button',{name:'关闭',exact:true}).click();await page.locator('.askScrim #ask-confirm').click();
+      await group('Operations').click();assert.equal(await page.locator('tr[data-row]').count(),1,'Parent selection includes subtree without duplicate environments');
+      await actions('Pending');await nav.getByRole('button',{name:'移动业务分组',exact:true}).click();await draft().getByRole('combobox',{name:'上级分组'}).selectOption('');await draft().getByRole('button',{name:'预览移动',exact:true}).click();await page.locator('.askScrim').getByRole('button',{name:'取消',exact:true}).click();assert.equal((await snapshot()).groups.find(g=>g.id===names.Pending).parent_id,names['US sites']);
+      await draft().getByRole('button',{name:'预览移动',exact:true}).click();await page.locator('.askScrim #ask-confirm').click();await draft().waitFor({state:'detached'});assert.equal((await snapshot()).groups.find(g=>g.id===names.Pending).parent_id,null);
+      await nav.getByRole('button',{name:/^全部分组/}).click();await nav.getByRole('combobox',{name:'分组排序'}).selectOption('manual:asc');
+      const handle=page.getByRole('button',{name:'调整Europe sites顺序',exact:true});await handle.focus();await page.keyboard.press('Home');await wait(async()=>{const groups=(await snapshot()).groups.filter(g=>g.parent_id===names.Operations).sort((a,b)=>a.rank-b.rank);return groups[0].id===names['Europe sites']},'Sibling-only native keyboard ordering');
+      await nav.getByRole('button',{name:'收起 Operations 的子组',exact:true}).click();assert.equal(await group('Europe sites').count(),0);
+      const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('fury.workspace.profiles:local')));assert.equal(saved.grouping.treeCollapsed.length,1);
+      await reload();await page.locator('.sidebar').getByRole('button',{name:/^Tree workspace/}).click();assert.equal(await group('Europe sites').count(),0);await nav.getByRole('button',{name:'展开 Operations 的子组',exact:true}).click();
+      await actions('Operations');await nav.getByRole('button',{name:'重命名分组',exact:true}).click();await draft().getByRole('textbox',{name:'分组名称'}).fill('Reviewed rename');
+      data=await snapshot();await invoke('profile_groups',{origin:'local',projectId:project.id,edit:{expected_revision:data.revision,change:{action:'rename',id:names.Pending,name:'Pending changed elsewhere'}}});await button('刷新分组').click();await wait(()=>draft().getByRole('button',{name:'保存',exact:true}).isDisabled(),'A refreshed conflicting revision blocks the retained draft');await draft().getByRole('button',{name:'读取最新分组并复核'}).click();await draft().getByRole('button',{name:'保存',exact:true}).click();await draft().waitFor({state:'detached'});
+      await actions('Reviewed rename');await nav.getByRole('button',{name:'删除分组',exact:true}).click();await page.getByText(/直接子组升为顶级/).waitFor();await page.locator('.askScrim #ask-confirm').click();await wait(async()=>!(await snapshot()).groups.some(g=>g.id===names.Operations),'Delete only the parent');
+      data=await snapshot();assert.equal(data.groups.find(g=>g.id===names['US sites']).parent_id,null);assert.equal(data.members[0].group_id,names.Pending);
+      await create('Retained branch');await create('Branch level 2','Retained branch');await create('Branch level 3','Branch level 2');await create('Branch level 4','Branch level 3');
+      const longName='Long group name for the fifth level with a complete path';await create(longName,'Branch level 4');
+      await actions(longName);assert.equal(await nav.getByRole('button',{name:'新建子组',exact:true}).isDisabled(),true);
+      await nav.getByRole('button',{name:'移动业务分组',exact:true}).click();assert.equal(await draft().getByRole('combobox',{name:'上级分组'}).getByRole('option',{name:new RegExp(longName)}).count(),0);await draft().getByRole('button',{name:'取消',exact:true}).click();
+      await nav.getByRole('button',{name:'新建分组',exact:true}).click();await draft().getByRole('textbox',{name:'分组名称'}).fill('US sites');await draft().getByRole('button',{name:'保存',exact:true}).click();await nav.getByRole('alert').waitFor();assert.equal(await draft().getByRole('textbox').inputValue(),'US sites');await draft().getByRole('button',{name:'取消',exact:true}).click();await nav.getByRole('button',{name:'刷新后核对',exact:true}).click();await nav.getByRole('alert').waitFor({state:'detached'});
+      console.log('GROUP_TREE_WINDOWS_NATIVE: PASS actual create/subgroup/path assignment; parent selection; move confirm/cancel; sibling keyboard order; branch persistence/reload; stale draft review; parent delete preserves child/member');
+    }else{
+      await group('Retained branch').click();await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+      assert.deepEqual(await page.evaluate(()=>({windowTop:scrollY,mainTop:document.querySelector('.main').getBoundingClientRect().top,sidebarBottom:Math.round(document.querySelector('.sidebar').getBoundingClientRect().bottom)-innerHeight})),{windowTop:0,mainTop:0,sidebarBottom:0},'Nested navigation scrolls independently; the window header and main pane stay in the viewport');
+      await page.screenshot({path:resolve('dist-win/group-tree-windows-'+mode.slice(5)+'.png')});console.log('GROUP_TREE_WINDOWS_VISUAL: PASS '+mode+' current nested controls/theme/keyboard/no overflow');
+      if(mode==='tree-light-1280')await nav.getByRole('button',{name:'收起 Retained branch 的子组',exact:true}).click();
+    }
+  } else if(mode.startsWith('switching')) {
     const invoke=(command,args={})=>page.evaluate(([command,args])=>window.__TAURI_INTERNALS__.invoke(command,args),[command,args]);
     const prefs=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('fury.workspace.profiles:local')));
     await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
@@ -217,6 +265,7 @@ try {
       await page.waitForTimeout(5600);
       assert.equal(await page.locator('.profileGroupDraft').getByRole('button',{name:'保存',exact:true}).isDisabled(),true,'Background polling must not silently acknowledge a conflict');
       await nav.getByRole('button',{name:'刷新后核对',exact:true}).click();
+      await page.locator('.profileGroupDraft').getByRole('button',{name:'读取最新分组并复核',exact:true}).click();
       await wait(async()=>await page.locator('.profileGroupDraft').getByRole('button',{name:'保存',exact:true}).isEnabled(),'Fresh group revision permits reviewed retry');await saveDraft();
       await nav.getByRole('button',{name:'Daily work的分组操作',exact:true}).waitFor();
       await page.getByRole('combobox',{name:'分组排序',exact:true}).selectOption('manual:desc');

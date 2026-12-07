@@ -330,9 +330,9 @@ impl Command {
                         .into_iter()
                         .flatten()
                         .filter(|g| match &edit.change {
-                            Change::Create { name } => fury_shared::profile_groups::name(name)
+                            Change::Create { name, .. } => fury_shared::profile_groups::name(name)
                                 .is_ok_and(|(name, _)| g["name"] == name),
-                            Change::Rename { id, .. } | Change::ReorderGroup { id, .. } => {
+                            Change::Rename { id, .. } | Change::ReorderGroup { id, .. } | Change::MoveGroup { id, .. } => {
                                 g["id"] == *id
                             }
                             _ => false,

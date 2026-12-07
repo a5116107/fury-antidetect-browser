@@ -1,20 +1,20 @@
 # Project state
 <!-- resume:start -->
-Fury/main->origin/custom/main;AG09 4d69b54 synced via official Git API/exact SHA;§38.12.1.
-EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=3verified/2partial/12pending.
-AG05ready11/14;AG06/07/08 verified;AG09 §38.12 partial;original Firefox/EW retained.
-AG09 original19 actual stdio/IPC/Chromium PASS bothOS;password/OTP and badargs fixed.
-Win/GTK connection/version/23tools and Codex command native PASS.
-Windows real Codex isolated add/get/remove PASS;no real client configuration changes.
-Added4 workflow adapters over original farm;no code upload/trust/credential grants.
-Confirmed pinned versions,stable request UUID;atomic task expected_revision check.
-Final23tools JS/Python/once/daily/2interval/2open/cancel/revoke PASS bothOS;secret-task resume denied.
-AG08 evidence remains script-triggers-artifacts.json;reuse.
-895Rust/0fail/2oldignored;MCP12/farm37/desktop8;TS/Vite/native900/1280 PASS.
-Win562f4c48/Linux5d0f93a9;frontendBE25IfJK/eI34lSx7;mcp-artifacts.json.
-Source+isolated deliverables only;no real installation/userdata/OSproxy/external changes.
-Next:AG09 tabs/forms/upload/network/console/trace and per-connector authority;AG04 forFirefox.
-Host-rejected assets/bytecode retained;operator releases native deletes;no retry.
+Fury/main->origin/custom/main;AG16 verified §38.13.1;local commit/push closing.
+EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=4verified/2partial/11pending.
+AG16 same-project/max5/subtree move/delete promotes;noACL/profiledatachanges.
+SQLite11incl flat upgradePASS;PG0028 rollback/FK/cycle/depth/RLS69PASS;teamAPI PASS.
+Actual Win/GTK five-level create/move/order/delete/error/stale/reopen/themes PASS.
+Full encryptedbackup independentrestore exact parents/ranks/revisions/membersPASS.
+Layout red416px fixed bounded grid;GTK named error alert verified;oldflatpaths removed.
+Final frontendBZj6rwzZ/D5augzgU;actual entry Win loaded;GTK final error/control flowsPASS.
+Rustworkspace898PASS/0failed/2existingignored;TS/Vite/model/ruff/rustfmtPASS.
+Actual100groups/10k workspace regressionPASS;Win/LinuxMCP19+4 and compatibility11routesPASS.
+Evidence group-tree-artifacts.json + group-tree-{windows-native,linux-runtime,...}.log.
+Next AG09 local tabs/forms/upload/network/console/trace+connector authority;FirefoxAG04 remains.
+No real install/userdata/teamservice/schema/OSproxy changes;source+isolated artifacts only.
+Task fixtures/processes0 both platforms;oldassets6142241B protected host-rejected root.
+Historical rejects:operator releases original native deletes;no alternate/retry.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
@@ -48,9 +48,9 @@ Host-rejected assets/bytecode retained;operator releases native deletes;no retry
   Full Firefox domain/HTTP-cache dependencies remain open. EW23/24: complete
   two-core regression and native platform matrix pending; EW25/26: full final
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
-- AG original17: verified AG06/AG07/AG08 (3), partial AG05/AG09 (2), pending AG01–04/AG10–17 (12). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
+- AG original17: verified AG06/AG07/AG08/AG16 (4), partial AG05/AG09 (2), pending AG01–04/AG10–15/AG17 (11). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01–17; AG05 ready11/14+connection/last-use/delete/create/update verified; §38.8;
-  cookies/cache/identity remain with original EW dependencies. AG06/07/08 verified (§§38.9.1/38.10.3/38.11.4); AG09 §38.12.1 local slice verified; Firefox/tools/connector gaps retained.
+  cookies/cache/identity remain with original EW dependencies. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §38.12.1 local slice verified; Firefox/tools/connector gaps retained.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).
@@ -77,24 +77,12 @@ Host-rejected assets/bytecode retained;operator releases native deletes;no retry
   target-platform update. Physical restore/RTO requires a second actual machine,
   OS-bound data and accepted dataset/window. WSLg actual keyboard/passphrase input
   still needs operator observation; private X11 is distinct, not a replacement.
-- External team-service migration/deployment separate; migration0023 only disposablePG.
-- Historical host-rejected resources remain in place: inventories/owners/release in
-  [DECISIONS.md](DECISIONS.md), including `%TEMP%/fury-activity-_8yocz3a`34637152B.
-  Host/operator releases original native deletes; no alternate-tool retries.
-  New owned compatibility-test root in resume is also host-rejected:1file/212992B;
-  failed-test producer now closes SQLite before propagating panic; later roots clean.
-  Last-use red root523056B in resume also host-rejected; native delete only; no retry.
-  Owned obsolete desktop/dist/assets/index-BVkj6rlW.js2962018B also host-rejected;
-  retain without alternate retry; operator releases original delete request.
-  Superseded owned BolE7D0r.js2962196B retained under the same pending host release;
-  no repeat equivalent native-delete attempts after the established policy rejection.
-  New failed Gecko root `%TEMP%/fury-site-data-pnwaxd9a`:76files/7829643B,
-  maxpath261;original native delete host-rejected,retain without alternate retry.
-  Producer now uses short fury-prefix;later isolated roots reclaim normally.
-  AG05 obsolete ukRQM9ae/CeiV13Pv JS5927648B native delete host-rejected;
-  retained, no alternate/repeat attempts. New CMNzkKsv.js2966444B likewise
-  host-rejected; owner host/operator releases original native deletion.
-  AG06 obsolete5assets12020228B and2bytecode60522B also host-rejected;no retry.
-  AG09 superseded diagnostics dist-win/mcp-legacy-windows-red.log703B and
-  mcp-typescript.log8100B: native delete host-rejected; host/operator release; no retry.
-  Active data/caches/rollback preserved.
+- External team-service migration/deployment separate; 0023–0028 verified only in disposablePG.
+- Historical host-rejected scratch/assets/bytecode remain in place; exact paths,
+  byte counts, ownership and release are retained in [DECISIONS.md](DECISIONS.md).
+  Host/operator releases the original native deletes; no alternate-tool retries.
+  This includes activity/Gecko/failed-fixture roots, earlier frontend assets and
+  AG09 diagnostics (mcp-legacy-windows-red.log703B + mcp-typescript.log8100B).
+  AG16 superseded B0f9lKDw/C32FVN35/CNUlz_KQ assets6142241B are in the same
+  protected root and retained; current BZj6rwzZ/D5augzgU are verification outputs.
+  Active data, compatible caches and rollback artifacts remain protected.

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const MAX_GROUPS: i64 = 200;
+pub const MAX_DEPTH: usize = 5;
 const MAX_RANK: i64 = 9_007_199_254_740_991;
 
 pub fn error_code(message: &str) -> Option<&'static str> {
@@ -14,6 +15,8 @@ pub fn error_code(message: &str) -> Option<&'static str> {
         "groups.invalid" => Some("groups.invalid"),
         "groups.duplicateName" => Some("groups.duplicateName"),
         "groups.limit" => Some("groups.limit"),
+        "groups.cycle" => Some("groups.cycle"),
+        "groups.depth" => Some("groups.depth"),
         _ => None,
     }
 }
@@ -21,6 +24,8 @@ pub fn error_code(message: &str) -> Option<&'static str> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Group {
     pub id: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
     pub name: String,
     pub rank: i64,
     pub revision: i64,
@@ -54,6 +59,8 @@ pub struct Edit {
 pub enum Change {
     Create {
         name: String,
+        #[serde(default)]
+        parent_id: Option<String>,
     },
     Rename {
         id: String,
@@ -61,6 +68,10 @@ pub enum Change {
     },
     Delete {
         id: String,
+    },
+    MoveGroup {
+        id: String,
+        parent_id: Option<String>,
     },
     Assign {
         profile_ids: Vec<String>,
@@ -108,8 +119,14 @@ impl Edit {
             return Err("groups.changed");
         }
         match &self.change {
-            Change::Create { name: value } => {
+            Change::Create {
+                name: value,
+                parent_id,
+            } => {
                 name(value)?;
+                if parent_id.as_deref().is_some_and(|key| !id(key)) {
+                    return Err("groups.invalid");
+                }
             }
             Change::Rename {
                 id: key,
@@ -121,6 +138,11 @@ impl Edit {
                 name(value)?;
             }
             Change::Delete { id: key } if !id(key) => return Err("groups.invalid"),
+            Change::MoveGroup { id: key, parent_id } => {
+                if !id(key) || parent_id.as_deref().is_some_and(|key| !id(key)) {
+                    return Err("groups.invalid");
+                }
+            }
             Change::Assign {
                 profile_ids,
                 group_id,
@@ -162,6 +184,41 @@ impl Edit {
         }
         Ok(())
     }
+}
+
+/// A proposed edge is checked against the complete locked scope, including the
+/// moved subtree's height. Names, memberships and permissions are not inputs.
+pub fn validate_parent(
+    groups: &[Group],
+    moving: Option<&str>,
+    parent: Option<&str>,
+) -> Result<(), &'static str> {
+    let mut parents: std::collections::HashMap<&str, Option<&str>> = groups
+        .iter()
+        .map(|group| (group.id.as_str(), group.parent_id.as_deref()))
+        .collect();
+    if parents.len() != groups.len() || moving.is_some_and(|id| !parents.contains_key(id)) {
+        return Err("groups.missing");
+    }
+    if parent.is_some_and(|id| !parents.contains_key(id)) {
+        return Err("groups.scopeMismatch");
+    }
+    let new_id = moving.unwrap_or("~new-group");
+    parents.insert(new_id, parent);
+    for id in parents.keys() {
+        let mut seen = std::collections::HashSet::new();
+        let mut current = Some(*id);
+        while let Some(key) = current {
+            if !seen.insert(key) {
+                return Err("groups.cycle");
+            }
+            if seen.len() > MAX_DEPTH {
+                return Err("groups.depth");
+            }
+            current = *parents.get(key).ok_or("groups.scopeMismatch")?;
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,6 +312,66 @@ pub fn rank_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tree_edges_check_the_whole_subtree_and_legacy_payloads_stay_top_level() {
+        let mut groups = Vec::new();
+        for i in 0..5 {
+            let parent = if i == 0 {
+                None
+            } else {
+                Some((i - 1).to_string())
+            };
+            validate_parent(&groups, None, parent.as_deref()).unwrap();
+            groups.push(Group {
+                id: i.to_string(),
+                parent_id: parent,
+                name: i.to_string(),
+                rank: 1024,
+                revision: 0,
+                created_at: String::new(),
+                profile_count: 0,
+            });
+        }
+        assert_eq!(
+            validate_parent(&groups, None, Some("4")),
+            Err("groups.depth")
+        );
+        assert_eq!(
+            validate_parent(&groups, Some("0"), Some("4")),
+            Err("groups.cycle")
+        );
+        assert_eq!(
+            validate_parent(&groups, Some("0"), Some("foreign")),
+            Err("groups.scopeMismatch")
+        );
+        groups.push(Group {
+            id: "sibling".into(),
+            parent_id: None,
+            name: "S".into(),
+            rank: 2048,
+            revision: 0,
+            created_at: String::new(),
+            profile_count: 0,
+        });
+        assert_eq!(
+            validate_parent(&groups, Some("0"), Some("sibling")),
+            Err("groups.depth"),
+            "A shallow moved root can have a deep subtree"
+        );
+        validate_parent(&groups, Some("3"), Some("sibling")).unwrap();
+        let old: Edit = serde_json::from_value(
+            serde_json::json!({"expected_revision":0,"change":{"action":"create","name":"Legacy"}}),
+        )
+        .unwrap();
+        assert!(matches!(
+            old.change,
+            Change::Create {
+                parent_id: None,
+                ..
+            }
+        ));
+        old.validate().unwrap();
+    }
     #[test]
     fn names_ids_and_limits_have_one_transport_independent_contract() {
         assert_eq!(

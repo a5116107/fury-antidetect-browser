@@ -26,9 +26,9 @@ pub(super) async fn snapshot(conn: &mut SqliteConnection, scope: &str) -> anyhow
             .fetch_optional(&mut *conn)
             .await?;
     let revision = revision.ok_or_else(|| anyhow::anyhow!("groups.missing"))?;
-    let groups = sqlx::query("SELECT g.id,g.name,g.rank,g.revision,g.created_at,(SELECT count(*) FROM profile_group_members m JOIN profiles p ON p.id=m.profile_id WHERE m.group_id=g.id AND p.deleted_at IS NULL) AS profile_count FROM profile_groups g WHERE g.scope_key=? ORDER BY g.rank,g.id")
+    let groups = sqlx::query("SELECT g.id,g.parent_id,g.name,g.rank,g.revision,g.created_at,(SELECT count(*) FROM profile_group_members m JOIN profiles p ON p.id=m.profile_id WHERE m.group_id=g.id AND p.deleted_at IS NULL) AS profile_count FROM profile_groups g WHERE g.scope_key=? ORDER BY g.rank,g.id")
         .bind(scope).fetch_all(&mut *conn).await?.iter().map(|row| Ok(Group {
-            id: row.try_get("id")?, name: row.try_get("name")?, rank: row.try_get("rank")?,
+            id: row.try_get("id")?, parent_id: row.try_get("parent_id")?, name: row.try_get("name")?, rank: row.try_get("rank")?,
             revision: row.try_get("revision")?, created_at: row.try_get("created_at")?, profile_count: row.try_get("profile_count")?,
         })).collect::<Result<Vec<_>,sqlx::Error>>()?;
     let members = sqlx::query("SELECT m.profile_id,m.group_id,m.rank FROM profile_group_members m JOIN profiles p ON p.id=m.profile_id WHERE m.scope_key=? AND p.deleted_at IS NULL ORDER BY m.rank,m.profile_id")
@@ -82,7 +82,13 @@ impl Store {
         .rows_affected();
         anyhow::ensure!(matched == 1, "groups.changed");
         match &edit.change {
-            Change::Create { name } => {
+            Change::Create { name, parent_id } => {
+                groups::validate_parent(
+                    &snapshot(connection, &scope).await?.groups,
+                    None,
+                    parent_id.as_deref(),
+                )
+                .map_err(anyhow::Error::msg)?;
                 let (name, key) = groups::name(name).map_err(anyhow::Error::msg)?;
                 let (count, max): (i64, i64) = sqlx::query_as(
                     "SELECT count(*),COALESCE(max(rank),0) FROM profile_groups WHERE scope_key=?",
@@ -92,15 +98,36 @@ impl Store {
                 .await?;
                 anyhow::ensure!(count < groups::MAX_GROUPS, "groups.limit");
                 let rank = groups::next_rank(max).map_err(anyhow::Error::msg)?;
-                sqlx::query("INSERT INTO profile_groups(id,scope_key,name,name_key,rank,created_at) VALUES (?,?,?,?,?,?)")
+                sqlx::query("INSERT INTO profile_groups(id,scope_key,name,name_key,rank,created_at,parent_id) VALUES (?,?,?,?,?,?,?)")
                     .bind(uuid::Uuid::now_v7().to_string()).bind(&scope).bind(name).bind(key).bind(rank)
-                    .bind(super::now()).execute(&mut *connection).await.map_err(db_error)?;
+                    .bind(super::now()).bind(parent_id).execute(&mut *connection).await.map_err(db_error)?;
             }
             Change::Rename { id, name } => {
                 let (name, key) = groups::name(name).map_err(anyhow::Error::msg)?;
                 let changed = sqlx::query("UPDATE profile_groups SET name=?,name_key=?,revision=revision+1 WHERE id=? AND scope_key=?")
                     .bind(name).bind(key).bind(id).bind(&scope).execute(&mut *connection).await.map_err(db_error)?.rows_affected();
                 anyhow::ensure!(changed == 1, "groups.missing");
+            }
+            Change::MoveGroup { id, parent_id } => {
+                let current = snapshot(connection, &scope).await?;
+                groups::validate_parent(&current.groups, Some(id), parent_id.as_deref())
+                    .map_err(anyhow::Error::msg)?;
+                if current
+                    .groups
+                    .iter()
+                    .any(|group| group.id == *id && group.parent_id != *parent_id)
+                {
+                    let max = current
+                        .groups
+                        .iter()
+                        .filter(|group| group.parent_id == *parent_id)
+                        .map(|group| group.rank)
+                        .max()
+                        .unwrap_or(0);
+                    let rank = groups::next_rank(max).map_err(anyhow::Error::msg)?;
+                    anyhow::ensure!(sqlx::query("UPDATE profile_groups SET parent_id=?,rank=?,revision=revision+1 WHERE id=? AND scope_key=?")
+                        .bind(parent_id).bind(rank).bind(id).bind(&scope).execute(&mut *connection).await?.rows_affected()==1,"groups.changed");
+                }
             }
             Change::Delete { id } => {
                 let changed = sqlx::query("DELETE FROM profile_groups WHERE id=? AND scope_key=?")
@@ -152,9 +179,17 @@ impl Store {
                 next_id,
             } => {
                 let current = snapshot(connection, &scope).await?;
+                let parent = current
+                    .groups
+                    .iter()
+                    .find(|group| group.id == *id)
+                    .ok_or_else(|| anyhow::anyhow!("groups.missing"))?
+                    .parent_id
+                    .clone();
                 let items = current
                     .groups
                     .into_iter()
+                    .filter(|group| group.parent_id == parent)
                     .map(|g| groups::Ranked {
                         id: g.id,
                         rank: g.rank,
@@ -212,6 +247,17 @@ impl Store {
         sqlx::raw_sql(include_str!("schema.sql"))
             .execute(&mut *tx)
             .await?;
+        let has_parent: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pragma_table_info('profile_groups') WHERE name='parent_id'",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if has_parent == 0 {
+            sqlx::query("ALTER TABLE profile_groups ADD COLUMN parent_id TEXT REFERENCES profile_groups(id) ON DELETE SET NULL").execute(&mut *tx).await?;
+        }
+        sqlx::raw_sql(include_str!("tree.sql"))
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -221,6 +267,242 @@ impl Store {
 mod tests {
     use super::*;
     use sqlx::Row;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn flat_database_upgrade_preserves_scope_ranks_revisions_and_members() {
+        let (dir, store) = fixture().await;
+        let project = store
+            .create_project("Existing flat project", "Kept")
+            .await
+            .unwrap();
+        add_profile(&store, "legacy-profile", Some(&project), "Legacy profile").await;
+        add_group(&store, "legacy-group", &project).await;
+        let before = store.profile_groups(Some(&project)).await.unwrap();
+        let before = store
+            .edit_profile_groups(
+                Some(&project),
+                &Edit {
+                    expected_revision: before.revision,
+                    change: Change::Assign {
+                        profile_ids: vec!["legacy-profile".into()],
+                        group_id: Some("legacy-group".into()),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+        // Recreate only the previous flat schema in this disposable database.
+        // Real installations never run a downgrade while opening the store.
+        sqlx::raw_sql("DROP TRIGGER profile_group_parent_insert; DROP TRIGGER profile_group_parent_update; DROP INDEX profile_groups_parent_order; ALTER TABLE profile_groups DROP COLUMN parent_id;")
+            .execute(&store.pool).await.unwrap();
+        store.migrate_profile_groups().await.unwrap();
+        assert_eq!(
+            store.profile_groups(Some(&project)).await.unwrap(),
+            before,
+            "An additive upgrade must not rewrite existing rows, ranks or revisions"
+        );
+        let after = store
+            .edit_profile_groups(
+                Some(&project),
+                &Edit {
+                    expected_revision: before.revision,
+                    change: Change::Create {
+                        name: "New child".into(),
+                        parent_id: Some("legacy-group".into()),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+        let child = after
+            .groups
+            .iter()
+            .find(|group| group.name == "New child")
+            .unwrap();
+        sqlx::query("UPDATE profile_groups SET name='Old client rename' WHERE id=?")
+            .bind(&child.id)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let parent: Option<String> =
+            sqlx::query_scalar("SELECT parent_id FROM profile_groups WHERE id=?")
+                .bind(&child.id)
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(parent.as_deref(), Some("legacy-group"));
+        let flat: Vec<(String, String, i64)> =
+            sqlx::query_as("SELECT id,name,rank FROM profile_groups ORDER BY rank,id")
+                .fetch_all(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            flat.len(),
+            2,
+            "Old field-only reads remain valid without flattening writes"
+        );
+        finish_fixture(dir, vec![store]).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn nested_groups_guard_scope_cycle_depth_and_keep_legacy_rows_and_members() {
+        let (dir, store) = fixture().await;
+        let project = store.create_project("Tree", "").await.unwrap();
+        let foreign = store.create_project("Other", "").await.unwrap();
+        add_profile(&store, "tree-profile", Some(&project), "Kept").await;
+        add_group(&store, "foreign", &foreign).await;
+        let mut snapshot = store.profile_groups(Some(&project)).await.unwrap();
+        let mut path = Vec::new();
+        for level in 0..5 {
+            let before: std::collections::HashSet<_> =
+                snapshot.groups.iter().map(|g| g.id.clone()).collect();
+            snapshot = store
+                .edit_profile_groups(
+                    Some(&project),
+                    &Edit {
+                        expected_revision: snapshot.revision,
+                        change: Change::Create {
+                            name: format!("Level {level}"),
+                            parent_id: path.last().cloned(),
+                        },
+                    },
+                )
+                .await
+                .unwrap();
+            path.push(
+                snapshot
+                    .groups
+                    .iter()
+                    .find(|g| !before.contains(&g.id))
+                    .unwrap()
+                    .id
+                    .clone(),
+            );
+        }
+        let original: (String, i64) =
+            sqlx::query_as("SELECT name,fp_seed FROM profiles WHERE id='tree-profile'")
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        snapshot = store
+            .edit_profile_groups(
+                Some(&project),
+                &Edit {
+                    expected_revision: snapshot.revision,
+                    change: Change::Assign {
+                        profile_ids: vec!["tree-profile".into()],
+                        group_id: Some(path[4].clone()),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+        for (id, parent, code) in [
+            (&path[0], Some(path[4].clone()), "groups.cycle"),
+            (&path[0], Some("foreign".into()), "groups.scopeMismatch"),
+        ] {
+            let problem = store
+                .edit_profile_groups(
+                    Some(&project),
+                    &Edit {
+                        expected_revision: snapshot.revision,
+                        change: Change::MoveGroup {
+                            id: id.clone(),
+                            parent_id: parent,
+                        },
+                    },
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(problem.to_string(), code);
+            assert_eq!(
+                store.profile_groups(Some(&project)).await.unwrap(),
+                snapshot
+            );
+        }
+        assert!(store
+            .edit_profile_groups(
+                Some(&project),
+                &Edit {
+                    expected_revision: snapshot.revision,
+                    change: Change::Create {
+                        name: "Too deep".into(),
+                        parent_id: Some(path[4].clone())
+                    }
+                }
+            )
+            .await
+            .is_err());
+        assert!(
+            sqlx::query("UPDATE profile_groups SET parent_id=? WHERE id=?")
+                .bind(&path[4])
+                .bind(&path[0])
+                .execute(&store.pool)
+                .await
+                .is_err()
+        );
+        assert!(
+            sqlx::query("UPDATE profile_groups SET parent_id='foreign' WHERE id=?")
+                .bind(&path[0])
+                .execute(&store.pool)
+                .await
+                .is_err()
+        );
+        let old=serde_json::from_value::<Edit>(serde_json::json!({"expected_revision":snapshot.revision,"change":{"action":"rename","id":path[4],"name":"Legacy rename"}})).unwrap();
+        snapshot = store
+            .edit_profile_groups(Some(&project), &old)
+            .await
+            .unwrap();
+        assert_eq!(
+            snapshot
+                .groups
+                .iter()
+                .find(|g| g.id == path[4])
+                .unwrap()
+                .parent_id
+                .as_ref(),
+            Some(&path[3])
+        );
+        store.migrate_profile_groups().await.unwrap();
+        assert_eq!(
+            store.profile_groups(Some(&project)).await.unwrap(),
+            snapshot,
+            "Reopening does not rewrite edges or ranks"
+        );
+        snapshot = store
+            .edit_profile_groups(
+                Some(&project),
+                &Edit {
+                    expected_revision: snapshot.revision,
+                    change: Change::Delete {
+                        id: path[3].clone(),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            snapshot
+                .groups
+                .iter()
+                .find(|g| g.id == path[4])
+                .unwrap()
+                .parent_id,
+            None,
+            "Child promoted, never cascaded"
+        );
+        assert_eq!(snapshot.members[0].group_id.as_ref(), Some(&path[4]));
+        assert_eq!(
+            sqlx::query_as::<_, (String, i64)>(
+                "SELECT name,fp_seed FROM profiles WHERE id='tree-profile'"
+            )
+            .fetch_one(&store.pool)
+            .await
+            .unwrap(),
+            original
+        );
+        finish_fixture(dir, vec![store]).await;
+    }
 
     struct Fixture {
         dir: Option<crate::tmp::TempDir>,
@@ -315,6 +597,7 @@ mod tests {
                 &Edit {
                     expected_revision: initial.revision,
                     change: Change::Create {
+                        parent_id: None,
                         name: "  US   运营 ".into(),
                     },
                 },
@@ -329,6 +612,7 @@ mod tests {
                 &Edit {
                     expected_revision: created.revision,
                     change: Change::Create {
+                        parent_id: None,
                         name: "us 运营".into(),
                     },
                 },
@@ -437,7 +721,10 @@ mod tests {
         let start = store.profile_groups(None).await.unwrap();
         let edit = Edit {
             expected_revision: start.revision,
-            change: Change::Create { name: "one".into() },
+            change: Change::Create {
+                name: "one".into(),
+                parent_id: None,
+            },
         };
         let second = Store::open_for_tests(&dir.join("store.db")).await.unwrap();
         let (a, b) = tokio::join!(
@@ -554,7 +841,10 @@ mod tests {
                 None,
                 &Edit {
                     expected_revision: start.revision,
-                    change: Change::Create { name: "one".into() },
+                    change: Change::Create {
+                        name: "one".into(),
+                        parent_id: None,
+                    },
                 },
             )
             .await

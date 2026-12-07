@@ -1,53 +1,93 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Profile, ProfileGroupEdit, ProfileGroupSnapshot, Project } from "../api";
-import { profileSections } from "../profileGroups";
+import { groupRef, orderedGroupNodes, type GroupNode } from "../profileGroups";
 import type { GroupPresentation, ProfileSortKey } from "../profileWorkspace";
 import { useI18n, type Key } from "../i18n";
 import { useAsk } from "./Ask";
 import { useProxyDialog } from "../proxyDialog";
 
 export function ProfileGroupNavigation({ project, data, error, loading, saving, prefs, canManage, onChange, onSelect, onApply, onRefresh, onDraftChange }: {
-  project: Project; data: import("../api").ProfileGroupSnapshot | null; error: unknown; loading: boolean; saving: boolean;
+  project: Project; data: ProfileGroupSnapshot | null; error: unknown; loading: boolean; saving: boolean;
   prefs: GroupPresentation; canManage: boolean; onChange: (value: GroupPresentation) => void;
   onSelect: (ref: string | null) => void; onApply: (change: ProfileGroupEdit["change"], expectedRevision?: number) => Promise<ProfileGroupSnapshot | null>; onRefresh: () => Promise<unknown>;
   onDraftChange: (dirty: boolean) => void;
 }) {
   const { t, say } = useI18n(); const { ask, dialog } = useAsk();
-  const [draft, setDraft] = useState<{ id: string | null; name: string } | null>(null);
+  type Draft = {kind: "create" | "rename" | "move"; id: string | null; name: string; parent_id: string | null; revision: number};
+  const [draft, setDraft] = useState<Draft | null>(null), [menu, setMenu] = useState<string | null>(null);
   useEffect(() => {onDraftChange(draft !== null); return () => onDraftChange(false);}, [draft]);
-  const [menu, setMenu] = useState<string | null>(null);
-  const sections = data ? profileSections(project, data, [], prefs) : [];
-  const rawCode = (error as {code?: string; body?: {detail?: string; message?: string}} | null);
+  const nodes = data ? orderedGroupNodes(data, prefs) : [];
+  const rawCode = error as {code?: string; body?: {detail?: string; message?: string}} | null;
   const code = rawCode?.code ?? rawCode?.body?.detail ?? rawCode?.body?.message;
   const message = typeof code === "string" && code.startsWith("groups.") ? t(code as Key) : error ? say(error) : "";
+  const stale = !!draft && data?.revision !== draft.revision;
+  const openDraft = (kind: Draft["kind"], node?: GroupNode) => {
+    if (!data) return;
+    setMenu(null);
+    setDraft({kind, id: kind === "create" ? null : node?.id ?? null, name: kind === "create" ? "" : node?.name ?? "",
+      parent_id: kind === "create" ? node?.id ?? null : node?.parent_id ?? null, revision: data.revision});
+  };
+  const targets = nodes.filter(node => {
+    if (!draft || draft.kind === "rename") return true;
+    if (node.id === draft.id || draft.id && node.ancestors.includes(draft.id)) return false;
+    const origin = nodes.find(n => n.id === draft.id);
+    const height = origin ? Math.max(origin.depth, ...nodes.filter(n => n.ancestors.includes(origin.id)).map(n => n.depth)) - origin.depth : 0;
+    return node.depth + 1 + height < 5;
+  });
+  const children = (parent: string | null) => nodes.filter(node => (node.parent_id ?? null) === parent);
+  const tree = (parent: string | null): ReactNode => <ul className="profileGroupTree">
+    {children(parent).map(node => {
+      const ref = groupRef(project, node.id), descendants = nodes.filter(n => n.ancestors.includes(node.id)), hasChildren = descendants.length > 0;
+      const expanded = !(prefs.treeCollapsed ?? []).includes(ref);
+      const total = node.profile_count + descendants.reduce((sum, n) => sum + n.profile_count, 0);
+      const active = prefs.selected === ref;
+      return <li key={node.id}>
+        <div className="profileGroupNavRow">
+          {hasChildren ? <button className="ghost small profileGroupBranch" aria-expanded={expanded} aria-label={t(expanded ? "pg.collapseTree" : "pg.expandTree", {name: node.name})} onClick={() => onChange({...prefs, treeCollapsed: expanded ? [...(prefs.treeCollapsed ?? []), ref] : (prefs.treeCollapsed ?? []).filter(key => key !== ref)})}>{expanded ? "−" : "+"}</button> : <span className="profileGroupBranch" aria-hidden="true" />}
+          <button className={`nav profileGroupLink${active ? " active" : ""}`} aria-current={active ? "page" : undefined} title={node.path} onClick={() => onSelect(ref)}>
+            <span className="ellipsis">{node.name}</span><span className="count" title={t("pg.subtreeCount", {n: total})}>{total}</span>
+          </button>
+          {canManage && <button className="ghost small" aria-label={t("pg.actions", {name: node.name})} aria-expanded={menu === node.id} onClick={() => setMenu(menu === node.id ? null : node.id)}>···</button>}
+        </div>
+        {menu === node.id && canManage && <div className="profileGroupMenu">
+          <button className="ghost small" disabled={saving || loading || !!draft || !!error || node.depth >= 4} onClick={() => openDraft("create", node)}>{t("pg.createChild")}</button>
+          <button className="ghost small" disabled={saving || loading || !!draft || !!error} onClick={() => openDraft("rename", node)}>{t("pg.rename")}</button>
+          <button className="ghost small" disabled={saving || loading || !!draft || !!error} onClick={() => openDraft("move", node)}>{t("pg.moveGroup")}</button>
+          <button className="ghost small danger" disabled={saving || loading || !!draft || !!error} onClick={async () => {
+            if (await ask({title: t("pg.delete"), detail: t("pg.deleteTreeDetail", {name: node.path, n: node.profile_count, children: children(node.id).length}), confirmLabel: t("ui.delete"), danger: true}) === null) return;
+            if (await onApply({action: "delete", id: node.id}, data!.revision)) {setMenu(null); if (active) onSelect(null);}
+          }}>{t("pg.delete")}</button>
+        </div>}
+        {hasChildren && expanded && tree(node.id)}
+      </li>;
+    })}
+  </ul>;
   return <section className="profileGroupNav" aria-label={t("pg.title")} aria-busy={loading || saving}>
     {dialog}
     <div className="profileGroupNavTitle"><span>{t("pg.title")}</span>
-      {canManage && <button className="ghost small" disabled={saving || loading || !!draft || !data || !!error} aria-label={t("pg.create")} onClick={() => setDraft({id: null, name: ""})}>+</button>}
+      {canManage && <button className="ghost small" disabled={saving || loading || !!draft || !data || !!error} aria-label={t("pg.create")} onClick={() => openDraft("create")}>+</button>}
     </div>
-    {draft && <form className="profileGroupDraft" onSubmit={async e => {
-      e.preventDefault(); if (!canManage || !draft.name.trim()) return;
-      if (await onApply(draft.id ? {action: "rename", id: draft.id, name: draft.name} : {action: "create", name: draft.name})) setDraft(null);
+    {draft && <form className="profileGroupDraft" aria-label={t(draft.kind === "move" ? "pg.moveGroup" : draft.kind === "rename" ? "pg.rename" : "pg.create")} onSubmit={async e => {
+      e.preventDefault(); if (!canManage || !draft.name.trim() || stale) return;
+      if (draft.kind === "move" && await ask({title: t("pg.moveGroup"), detail: t("pg.moveGroupDetail", {name: nodes.find(n => n.id === draft.id)?.path ?? draft.name, parent: nodes.find(n => n.id === draft.parent_id)?.path ?? t("pg.topLevel")}), confirmLabel: t("pg.confirmGroupMove")}) === null) return;
+      const change: ProfileGroupEdit["change"] = draft.kind === "rename" ? {action: "rename", id: draft.id!, name: draft.name} : draft.kind === "move" ? {action: "move_group", id: draft.id!, parent_id: draft.parent_id} : {action: "create", name: draft.name, parent_id: draft.parent_id};
+      const saved = await onApply(change, draft.revision);
+      if (saved) {if (draft.parent_id) onChange({...prefs, treeCollapsed: (prefs.treeCollapsed ?? []).filter(key => key !== groupRef(project, draft.parent_id))}); setDraft(null);}
     }}>
-      <label className="small">{t(draft.id ? "pg.rename" : "pg.create")}<input autoFocus aria-label={t("pg.name")} value={draft.name} disabled={saving || !canManage} onChange={e => setDraft({...draft, name: e.target.value})} /></label>
-      <div className="row"><button className="primary small" disabled={!canManage || saving || loading || !draft.name.trim() || !!error}>{t("ui.save")}</button><button type="button" className="ghost small" disabled={saving} onClick={() => setDraft(null)}>{t("ui.cancel")}</button></div>
+      <label className="small">{t("pg.name")}<input autoFocus aria-label={t("pg.name")} value={draft.name} readOnly={draft.kind === "move"} disabled={saving || !canManage} onChange={e => setDraft({...draft, name: e.target.value})} /></label>
+      {draft.kind !== "rename" && <label className="small">{t("pg.parentGroup")}<select aria-label={t("pg.parentGroup")} value={draft.parent_id ?? ""} disabled={saving || !canManage} onChange={e => setDraft({...draft, parent_id: e.target.value || null})}>
+        <option value="">{t("pg.topLevel")}</option>{targets.map(node => <option key={node.id} value={node.id}>{node.path}</option>)}
+      </select></label>}
+      <p className="hint small">{t("pg.treeHint")}</p>
+      {stale && <div className="profileGroupError" role="alert" aria-label={t("groups.changed")}><span>{t("groups.changed")}</span><button type="button" className="ghost small" disabled={saving || loading} onClick={async () => {const fresh = await onRefresh() as ProfileGroupSnapshot | null; if (fresh && draft) setDraft({...draft, revision: fresh.revision});}}>{t("pg.reviewTree")}</button></div>}
+      <div className="row"><button className="primary small" disabled={!canManage || saving || loading || !draft.name.trim() || !!error || stale}>{t(draft.kind === "move" ? "pg.reviewGroupMove" : "ui.save")}</button><button type="button" className="ghost small" disabled={saving} onClick={() => setDraft(null)}>{t("ui.cancel")}</button></div>
     </form>}
-    {message && <div className="profileGroupError" role="alert"><span>{message}</span><button className="ghost small" disabled={saving || loading} onClick={() => void onRefresh()}>{t("pg.retry")}</button></div>}
+    {message && <div className="profileGroupError" role="alert" aria-label={message}><span>{message}</span><button className="ghost small" disabled={saving || loading} onClick={() => void onRefresh()}>{t("pg.retry")}</button></div>}
     {!data ? <p className="muted small">{t(loading ? "pg.loading" : "pg.noData")}</p> : <>
       <button className={`nav profileGroupLink${prefs.selected === null ? " active" : ""}`} onClick={() => onSelect(null)}><span>{t("pg.all")}</span><span className="count">{data.members.length}</span></button>
-      {sections.map(section => <div key={section.ref}>
-        <div className="profileGroupNavRow"><button className={`nav profileGroupLink${prefs.selected === section.ref ? " active" : ""}`} onClick={() => onSelect(section.ref)}>
-          <span className="ellipsis">{section.id ? section.name : t("pg.ungrouped")}</span><span className="count">{section.total}</span>
-        </button>{canManage && section.id && <button className="ghost small" aria-label={t("pg.actions", {name: section.name})} aria-expanded={menu === section.id} onClick={() => setMenu(menu === section.id ? null : section.id)}>···</button>}</div>
-        {menu === section.id && section.id && <div className="profileGroupMenu">
-          <button className="ghost small" disabled={saving || loading || !!draft || !!error} onClick={() => {setDraft({id: section.id, name: section.name}); setMenu(null);}}>{t("pg.rename")}</button>
-          <button className="ghost small danger" disabled={saving || loading || !!draft || !!error} onClick={async () => {
-            if (await ask({title: t("pg.delete"), detail: t("pg.deleteDetail", {name: section.name, n: section.total}), confirmLabel: t("ui.delete"), danger: true}) === null) return;
-            if (await onApply({action: "delete", id: section.id!})) {setMenu(null); if (prefs.selected === section.ref) onSelect(null);}
-          }}>{t("pg.delete")}</button>
-        </div>}
-      </div>)}
+      {tree(null)}
+      <button className={`nav profileGroupLink${prefs.selected === groupRef(project, null) ? " active" : ""}`} onClick={() => onSelect(groupRef(project, null))}><span>{t("pg.ungrouped")}</span><span className="count">{data.members.filter(member => member.group_id === null).length}</span></button>
       <label className="profileGroupSort small">{t("pg.groupSort")}<select aria-label={t("pg.groupSort")} value={`${prefs.sort.key}:${prefs.sort.dir}`} onChange={e => {
         const [key, dir] = e.target.value.split(":"); onChange({...prefs, sort: {key: key as GroupPresentation["sort"]["key"], dir: dir as "asc" | "desc"}});
       }}>
@@ -76,7 +116,7 @@ export function ProfileGroupToolbar({ project, data, selected, currentProfiles, 
     {canManage && <select aria-label={t("pg.moveSelected")} value="" disabled={disabled || !complete || !selected.length || selected.length > 1000} onChange={e => {
       const id = e.target.value; if (!id) return;
       setMove({profiles: [...selected], target: id === "~ungrouped" ? null : id});
-    }}><option value="">{t("pg.moveSelected")}</option><option value="~ungrouped">{t("pg.ungrouped")}</option>{data.groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}</select>}
+    }}><option value="">{t("pg.moveSelected")}</option><option value="~ungrouped">{t("pg.ungrouped")}</option>{orderedGroupNodes(data).map(g => <option key={g.id} value={g.id}>{g.path}</option>)}</select>}
     {!complete && <span className="hint small">{t("pg.stale")}</span>}
     <button className="ghost small" disabled={refreshDisabled} onClick={() => void onRefresh()}>{t("pg.refresh")}</button>
   </div>;
@@ -100,7 +140,7 @@ function ProfileGroupMove({project, data, profiles, currentProfiles, target, can
     return !canManage || !now || now.origin !== project.origin || now.project_id !== project.id || !members.has(p.id) || (now.origin !== "local" && !now.permissions.includes("edit_profile"));
   });
   const changed = profiles.filter(p => members.get(p.id)?.group_id !== target);
-  const groupName = (id: string | null) => id === null ? t("pg.ungrouped") : data.groups.find(g => g.id === id)?.name ?? t("groups.missing");
+  const groupName = (id: string | null) => id === null ? t("pg.ungrouped") : orderedGroupNodes(data).find(g => g.id === id)?.path ?? t("groups.missing");
   const stale = !!receipt && changed.some(p => !receipt.restored.includes(p.id)) && data.revision !== receipt.revision;
   const close = async () => {
     if (busy) return;

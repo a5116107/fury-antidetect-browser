@@ -458,6 +458,44 @@ def verify_groups(api,owner,stranger,member):
     print('GROUPS_TEAM_SERVICE: PASS (real PG/API; scoped CRUD; exact counts; two-client CAS; project/direct edit rights; atomic denied batches; revoke; move/trash; profiles retained)',flush=True)
     print('GROUP_ORDER_TEAM: PASS (actual non-superuser RLS/API; group and profile neighbour ordering; rank-only right never changes membership/identity; current revision on conflict; independent readback)',flush=True)
 
+    grant(['view','manage_groups'])
+    ids=[]
+    for index in range(5):
+        created=change(dict(action='create',name='Tree '+str(index),parent_id=ids[-1] if ids else None),actor)
+        ids.append(next(g['id'] for g in created['groups'] if g['name']=='Tree '+str(index)))
+    assert api('GET',path,actor)==created
+    before_profiles=api('GET',f'/v1/projects/{project}/profiles',token)
+    before=api('GET',path,token)
+    change(dict(action='move_group',id=ids[0],parent_id=ids[4]),actor,400)
+    change(dict(action='create',name='Too deep',parent_id=ids[4]),actor,400)
+    outside=api('POST',f'/v1/projects/{other}/groups',token,dict(expected_revision=api('GET',f'/v1/projects/{other}/groups',token)['revision'],change=dict(action='create',name='Other parent')))
+    foreign_group=outside['groups'][0]['id']
+    change(dict(action='move_group',id=ids[1],parent_id=foreign_group),actor,400)
+    assert api('GET',path,token)==before
+    child_sibling=change(dict(action='create',name='Tree sibling',parent_id=ids[0]),actor)
+    sibling=next(g['id'] for g in child_sibling['groups'] if g['name']=='Tree sibling')
+    change(dict(action='reorder_group',id=sibling,previous_id=None,next_id=ids[1]),actor)
+    change(dict(action='reorder_group',id=sibling,previous_id=None,next_id=ids[0]),actor,409)
+    moved=change(dict(action='move_group',id=ids[3],parent_id=None),actor)
+    assert next(g for g in moved['groups'] if g['id']==ids[3])['parent_id'] is None
+    assert next(g for g in moved['groups'] if g['id']==ids[4])['parent_id']==ids[3]
+    legacy=change(dict(action='rename',id=ids[4],name='Old-client rename'),actor)
+    assert next(g for g in legacy['groups'] if g['id']==ids[4])['parent_id']==ids[3]
+    stale=legacy['revision']
+    change(dict(action='rename',id=ids[0],name='Changed by other client'))
+    change(dict(action='move_group',id=ids[3],parent_id=ids[0]),actor,409,stale)
+    grant(['view'])
+    locked=api('GET',path,token)
+    change(dict(action='move_group',id=ids[3],parent_id=ids[0]),actor,403)
+    change(dict(action='move_group',id=ids[3],parent_id=ids[0]),stranger['token'],404)
+    assert api('GET',path,token)==locked
+    grant(['view','manage_groups'])
+    promoted=change(dict(action='delete',id=ids[3]),actor)
+    assert next(g for g in promoted['groups'] if g['id']==ids[4])['parent_id'] is None
+    assert api('GET',f'/v1/projects/{project}/profiles',token)==before_profiles,'Tree changes never write profile identity/data/rights'
+    print('GROUP_TREE_TEAM: PASS actual PostgreSQL and owner/member clients; five-level hierarchy; cross-project/cycle/depth rejected atomically; same-level order; old-client rename; stale edit and revoked access; parent deletion promotes intact subtree; profile data unchanged',flush=True)
+
+
 
 def run(args):
     helper=runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))

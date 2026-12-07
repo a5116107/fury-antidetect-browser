@@ -13,9 +13,9 @@ export function reconcileWorkspaceGroups(prefs: WorkspacePrefs, project: GroupSc
   const keep = (ref: string) => !ref.startsWith(prefix) || valid.has(ref);
   const repair = <T extends GroupViewPresentation>(p: T): T => {
     const selected = p.selected && !keep(p.selected) ? null : p.selected;
-    const collapsed = p.collapsed.filter(keep), sorts = Object.entries(p.profileSorts).filter(([ref]) => keep(ref));
-    return selected === p.selected && collapsed.length === p.collapsed.length && sorts.length === Object.keys(p.profileSorts).length ? p
-      : {...p, selected, collapsed, profileSorts: Object.fromEntries(sorts)};
+    const collapsed = p.collapsed.filter(keep), treeCollapsed = p.treeCollapsed?.filter(keep), sorts = Object.entries(p.profileSorts).filter(([ref]) => keep(ref));
+    return selected === p.selected && collapsed.length === p.collapsed.length && treeCollapsed?.length === p.treeCollapsed?.length && sorts.length === Object.keys(p.profileSorts).length ? p
+      : {...p, selected, collapsed, treeCollapsed, profileSorts: Object.fromEntries(sorts)};
   };
   const grouping = repair(prefs.grouping);
   const views = prefs.views.map(v => {
@@ -36,6 +36,9 @@ export interface ProfileSection {
   projectHeader?: boolean;
   origin?: Project["origin"];
   unavailable?: boolean;
+  parentId?: string | null;
+  path?: string;
+  ancestors?: string[];
 }
 
 /** A response is tied to a specific project/source. A partial or raced list
@@ -46,26 +49,50 @@ export function completeGroupScope(project: GroupScope, data: ProfileGroupSnapsh
   const groups = new Set(data.groups.map(g => g.id));
   return actual.size === rows.length && actual.size === data.members.length
     && members.size === data.members.length && groups.size === data.groups.length
-    && data.members.every(m => actual.has(m.profile_id) && (m.group_id === null || groups.has(m.group_id)));
+    && data.members.every(m => actual.has(m.profile_id) && (m.group_id === null || groups.has(m.group_id)))
+    && orderedGroupNodes(data).length === data.groups.length;
 }
 
-export function profileSections(project: GroupScope, data: ProfileGroupSnapshot, rows: readonly Profile[], prefs: GroupPresentation): ProfileSection[] {
+export type GroupNode = ProfileGroupSnapshot["groups"][number] & {depth: number; path: string; ancestors: string[]};
+/** One sibling sort and one depth-first projection for navigation, selectors,
+ *  table sections and ordering. A malformed tree is not guessed as flat. */
+export function orderedGroupNodes(data: ProfileGroupSnapshot, prefs?: Pick<GroupPresentation, "sort">): GroupNode[] {
   const groups = [...data.groups];
+  const order = prefs?.sort ?? {key: "manual", dir: "asc"};
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   groups.sort((a, b) => {
     let compared = 0;
-    if (prefs.sort.key === "name") compared = collator.compare(a.name, b.name);
-    if (prefs.sort.key === "created") {
+    if (order.key === "name") compared = collator.compare(a.name, b.name);
+    if (order.key === "created") {
       const x = Date.parse(a.created_at), y = Date.parse(b.created_at);
       if (!Number.isFinite(x) && Number.isFinite(y)) return 1;
       if (Number.isFinite(x) && !Number.isFinite(y)) return -1;
       if (Number.isFinite(x) && Number.isFinite(y)) compared = x - y;
     }
-    if (prefs.sort.key === "manual") compared = a.rank - b.rank;
-    return compared * (prefs.sort.dir === "asc" ? 1 : -1) || a.rank - b.rank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    if (order.key === "manual") compared = a.rank - b.rank;
+    return compared * (order.dir === "asc" ? 1 : -1) || a.rank - b.rank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
+  const children = new Map<string | null, typeof groups>();
+  for (const group of groups) {const parent = group.parent_id ?? null; children.set(parent, [...(children.get(parent) ?? []), group]);}
+  const nodes: GroupNode[] = [], seen = new Set<string>();
+  const visit = (parent: string | null, ancestors: string[], names: string[]) => {
+    if (ancestors.length >= 5) return;
+    for (const group of children.get(parent) ?? []) {
+      if (seen.has(group.id)) return;
+      seen.add(group.id);const path = [...names, group.name];
+      nodes.push({...group, depth: ancestors.length, ancestors, path: path.join(" / ")});
+      visit(group.id, [...ancestors, group.id], path);
+    }
+  };
+  visit(null, [], []);
+  return nodes.length === groups.length ? nodes : [];
+}
+
+export function profileSections(project: GroupScope, data: ProfileGroupSnapshot, rows: readonly Profile[], prefs: GroupPresentation): ProfileSection[] {
+  const groups = orderedGroupNodes(data, prefs);
   const sections: ProfileSection[] = [...groups.map(g => ({
     id: g.id, ref: groupRef(project, g.id), name: g.name, total: g.profile_count,
+    parentId: g.parent_id ?? null, path: g.path, ancestors: g.ancestors,
     profiles: [] as Profile[], collapsed: prefs.collapsed.includes(groupRef(project, g.id)), sort: prefs.profileSorts[groupRef(project, g.id)],
   })), { id: null, ref: groupRef(project, null), name: "", total: data.members.filter(m => m.group_id === null).length,
     profiles: [], collapsed: prefs.collapsed.includes(groupRef(project, null)), sort: prefs.profileSorts[groupRef(project, null)] }];
@@ -106,7 +133,8 @@ export type GroupOrderIntent = { kind: "group"; id: string; position: ReorderPos
 /** Mouse, keyboard, menus and reviewed retry all name a gap in the complete
  *  persistent sequence. No filtered DOM index or client-assigned rank. */
 export function reorderChange(data: ProfileGroupSnapshot, intent: GroupOrderIntent): ProfileGroupEdit["change"] | null {
-  const items = intent.kind === "group" ? data.groups.map(g => ({id: g.id, rank: g.rank}))
+  const parent = intent.kind === "group" ? data.groups.find(group => group.id === intent.id)?.parent_id ?? null : null;
+  const items = intent.kind === "group" ? data.groups.filter(group => (group.parent_id ?? null) === parent).map(g => ({id: g.id, rank: g.rank}))
     : data.members.filter(m => m.group_id === intent.group_id).map(m => ({id: m.profile_id, rank: m.rank}));
   const ids = items.sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(item => item.id);
   const at = ids.indexOf(intent.id);

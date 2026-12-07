@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { api, type ProfileGroupSnapshot, type Project } from "../api";
 import { useI18n } from "../i18n";
+import { orderedGroupNodes } from "../profileGroups";
 import { useAsk } from "./Ask";
 
 export interface CreationGroupContext { project: Project; data: ProfileGroupSnapshot; initial: string | null }
@@ -57,7 +58,7 @@ export function useCreatedProfileGroup(context: CreationGroupContext | null | un
   };
   const control = (done: () => void | Promise<void>, disabled: boolean) => <>{dialog}{(available || message) && <div className="createdProfileGroup">
     {available && <label>{t("pg.creationGroup")}<select aria-label={t("pg.creationGroup")} value={target ?? "~ungrouped"} disabled={disabled || busy || !!pending || consumed.current} onChange={e => {setTarget(e.target.value === "~ungrouped" ? null : e.target.value); setTargetName(available.data.groups.find(g => g.id === e.target.value)?.name ?? "");}}>
-      <option value="~ungrouped">{t("pg.ungrouped")}</option>{available.data.groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+      <option value="~ungrouped">{t("pg.ungrouped")}</option>{orderedGroupNodes(available.data).map(g => <option key={g.id} value={g.id}>{g.path}</option>)}
       {target && !available.data.groups.some(g => g.id === target) && <option value={target}>{targetName} · {t("groups.missing")}</option>}
     </select></label>}
     {message && <p role="status" className={pending ? "warn" : "hint"}>{message}</p>}

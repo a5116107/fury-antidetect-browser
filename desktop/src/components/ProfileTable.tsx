@@ -305,7 +305,7 @@ export function ProfileTable({
   };
   const endDrag = () => {setDrag(null); setDrop(null); setHeld(null);};
   const compatibleDrop = (item: Item) => !!drag && drag.scope === holdKey && enabled(drag.item) && enabled(item) && drag.item.kind === item.kind
-    && itemKey(drag.item) !== itemKey(item) && (item.kind === "group" || (drag.item.kind === "profile" && item.section?.ref === drag.item.section?.ref));
+    && itemKey(drag.item) !== itemKey(item) && (item.kind === "group" && drag.item.kind === "group" && (item.section.parentId ?? null) === (drag.item.section.parentId ?? null) || (drag.item.kind === "profile" && item.kind === "profile" && item.section?.ref === drag.item.section?.ref));
   const rowDrag = (item: Item) => ({
     onDragOver: (event: DragEvent<HTMLTableRowElement>) => {
       if (!compatibleDrop(item)) return;
@@ -371,12 +371,13 @@ export function ProfileTable({
         {visible.map((item) => {
           if (item.kind === "group") {
             const section = item.section, name = section.projectHeader ? section.name : section.unavailable ? t("pg.groupUnknown") : section.id ? section.name : t("pg.ungrouped");
-            const groupIndex = sections!.filter(s => s.id !== null).findIndex(s => s.id === section.id);
+            const siblings = sections!.filter(s => s.id !== null && (s.parentId ?? null) === (section.parentId ?? null));
+            const groupIndex = siblings.findIndex(s => s.id === section.id);
             return <tr key={`group:${section.ref}`} data-group={section.projectHeader ? undefined : section.ref} data-project-section={section.projectHeader ? section.ref : undefined} data-order-key={itemKey(item)} data-drop={drag?.scope === holdKey && drop?.key === itemKey(item) ? drop.edge : undefined} {...rowDrag(item)} className={section.projectHeader ? "profileProjectHeader" : "profileGroupHeader"} style={{height: rowHeight}}><td colSpan={columns}>
               <div className="profileGroupHeading">{!section.unavailable && <button className="ghost small" aria-expanded={!section.collapsed} aria-label={t(section.collapsed ? "pg.expand" : "pg.collapse", {name})} onClick={() => onCollapseSection?.(section.ref)}>{section.collapsed ? "+" : "−"}</button>}
-                <strong>{name}</strong><span className="muted small">{t("pg.count", {shown: section.profiles.length, total: section.total})}</span><div className="spacer" />
+                <strong title={section.path}>{section.path || name}</strong><span className="muted small">{t("pg.count", {shown: section.profiles.length, total: section.total})}</span><div className="spacer" />
                 {section.projectHeader && <span className="muted small">{t(section.origin === "team" ? "pg.teamSource" : "pg.localSource")}</span>}
-                {section.id && !showProject && onReorder && <ProfileOrderControl name={name} enabled={enabled(item)} first={groupIndex === 0} last={groupIndex === sections!.filter(s => s.id !== null).length - 1}
+                {section.id && !showProject && onReorder && <ProfileOrderControl name={name} enabled={enabled(item)} first={groupIndex === 0} last={groupIndex === siblings.length - 1}
                   onMove={position => void move(item, position)} onDragStart={event => startDrag(item, event)} onDragEnd={endDrag} />}
               </div>
             </td></tr>;

@@ -11,7 +11,7 @@ export const EMPTY_PROFILE_FILTERS: ProfileFilters = { query: "", tag: "", stage
 /** IDs and display choices only; shared groups and ranks remain in the store. */
 export interface GroupPresentation {
   version: 1; sort: { key: "name" | "created" | "manual"; dir: "asc" | "desc" };
-  selected: string | null; collapsed: string[];
+  selected: string | null; collapsed: string[]; treeCollapsed?: string[];
   profileSorts: Record<string, SortState<ProfileSortKey>>;
   recentProfiles: string[];
   recentUsedAt: Record<string, number>;
@@ -21,6 +21,7 @@ export type GroupViewPresentation = Omit<GroupPresentation, "recentProfiles" | "
 /** A saved layout is not a snapshot of personal activity. */
 export const groupViewPreferences = (p: GroupViewPresentation): GroupViewPresentation => ({
   version: p.version, sort: {...p.sort}, selected: p.selected, collapsed: [...p.collapsed],
+  treeCollapsed: [...(p.treeCollapsed ?? [])],
   profileSorts: Object.fromEntries(Object.entries(p.profileSorts).map(([key, value]) => [key, {...value}])),
 });
 export interface ProfileView extends ProfileFilters {
@@ -67,6 +68,7 @@ export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void)
       const groupKey = (key: unknown): key is string => bounded(key, 300) && /^(local|team):[^\u0000-\u001f\u007f]+$/.test(key);
       if (v.version !== 1 || !v.sort || !["name", "created", "manual"].includes(v.sort.key) || !["asc", "desc"].includes(v.sort.dir)
         || (v.selected !== null && !groupKey(v.selected)) || !Array.isArray(v.collapsed) || v.collapsed.length > 1000 || v.collapsed.some(k => !groupKey(k))
+        || (v.treeCollapsed !== undefined && (!Array.isArray(v.treeCollapsed) || v.treeCollapsed.length > 1000 || v.treeCollapsed.some(k => !groupKey(k))))
         || !v.profileSorts || typeof v.profileSorts !== "object" || Array.isArray(v.profileSorts)
         || Object.getPrototypeOf(v.profileSorts) !== Object.prototype
         || Object.keys(v.profileSorts).length > 1000 || Object.keys(v.profileSorts).some(k => !groupKey(k))) throw new Error();
@@ -76,6 +78,7 @@ export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void)
         || !times || typeof times !== "object" || Array.isArray(times) || Object.getPrototypeOf(times) !== Object.prototype
         || Object.keys(times).length > 50 || Object.entries(times).some(([key, time]) => !recentProfiles.includes(key) || !Number.isSafeInteger(time) || time <= 0)) throw new Error();
       return { version: 1, sort: { key: v.sort.key, dir: v.sort.dir }, selected: v.selected, collapsed: [...new Set(v.collapsed)],
+        treeCollapsed: [...new Set(v.treeCollapsed ?? [])],
         profileSorts: Object.fromEntries(Object.entries(v.profileSorts).map(([k, value]) => [k, sort(value)])), recentProfiles: [...new Set(recentProfiles)], recentUsedAt: {...times} };
     } catch {
       onGroupingRecovery?.();

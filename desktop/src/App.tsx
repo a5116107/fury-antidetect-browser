@@ -675,7 +675,7 @@ export function App() {
   const groupData = active ? groupWorkspace.data : null;
   const groupsComplete = !!active && !!groupData && completeGroupScope(active, groupData, profiles);
   const sections = !active ? overviewSections(groupOverview, profiles, matches, workspace.prefs.grouping) : groupData && groupsComplete ? profileSections(active, groupData, matches, workspace.prefs.grouping)
-    .filter(section => !workspace.prefs.grouping.selected || !workspace.prefs.grouping.selected.startsWith(`${active.origin}:${active.id}:`) || section.ref === workspace.prefs.grouping.selected) : undefined;
+    .filter(section => !workspace.prefs.grouping.selected || !workspace.prefs.grouping.selected.startsWith(`${active.origin}:${active.id}:`) || (section.ref === workspace.prefs.grouping.selected || section.ancestors?.some(id => groupRef(active, id) === workspace.prefs.grouping.selected))) : undefined;
   const shown = sections ? sections.flatMap(section => section.collapsed || section.projectHeader ? [] : section.profiles) : matches;
   const groupRanks = active && groupData ? new Map(groupData.members.map(m => [`${active.origin}:${m.profile_id}`, m.rank]))
     : new Map(groupOverview.flatMap(scope => scope.data && !scope.error ? scope.data.members.map(m => [`${scope.project.origin}:${m.profile_id}`, m.rank] as const) : []));

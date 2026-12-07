@@ -146,12 +146,15 @@ textarea {
 .app {
   display: grid;
   grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100vh;
 }
 
 .sidebar {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  min-width: 0;
   gap: var(--s-2);
   background: var(--surface);
   border-right: 1px solid var(--line);
@@ -232,6 +235,7 @@ textarea {
 .main {
   display: flex;
   flex-direction: column;
+  min-height: 0;
   min-width: 0;
   overflow: hidden;
   padding: var(--s-5) var(--s-5) var(--s-5);
@@ -3394,7 +3398,13 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 .profileGroupNavRow .profileGroupLink { flex: 1; min-width: 0; }
 .profileGroupLink { font-size: 12px; gap: var(--s-2); }
 .profileGroupDraft { display: grid; gap: var(--s-2); margin: var(--s-2) 0; }
-.profileGroupDraft input, .profileGroupSort select { width: 100%; min-width: 0; margin-top: var(--s-1); }
+.profileGroupDraft input, .profileGroupDraft select, .profileGroupSort select { width: 100%; min-width: 0; margin-top: var(--s-1); }
+.profileGroupTree { display: flex; flex-direction: column; gap: var(--s-1); list-style: none; margin: var(--s-1) 0; padding: 0; min-width: 0; }
+.profileGroupTree .profileGroupTree { margin-left: var(--s-1); padding-left: var(--s-1); border-left: 1px solid var(--line); }
+.profileGroupTree > li { min-width: 0; }
+.profileGroupBranch { flex: 0 0 16px; width: 16px; padding: 0; }
+.profileGroupTree .profileGroupNavRow { gap: var(--s-1); }
+.profileGroupTree .profileGroupLink { padding-inline: var(--s-1); }
 .profileGroupDraft .row { flex-wrap: wrap; }
 .profileGroupSort { display: block; margin-top: var(--s-3); color: var(--text-dim); }
 .profileGroupMenu { display: flex; flex-wrap: wrap; padding: var(--s-1) 0 var(--s-2) var(--s-2); }

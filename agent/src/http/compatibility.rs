@@ -472,7 +472,7 @@ impl Command {
                     project,
                     edit: Some(Edit {
                         expected_revision: revision,
-                        change: Change::Create { name },
+                        change: Change::Create { name, parent_id: None },
                     }),
                 }
                 .execute(

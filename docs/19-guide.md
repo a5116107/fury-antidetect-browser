@@ -613,6 +613,38 @@ with a Microsoft certificate. **More info → Run anyway**.
 one problem per issue, with a screenshot and the Fury version
 (**Settings → About**).
 
+## Organizing environments in nested business groups
+
+Open a project and use **Business groups → +** to create a top-level group.
+A group's **··· → New subgroup** adds a child; the hierarchy can have up to five
+levels. Group names remain unique within the project. New-environment and
+**Move selected to group…** selectors show the full path, so identically named
+projects or a truncated sidebar label do not select a different destination.
+
+Selecting a parent shows its own environments and those in its subgroups,
+without duplicates. The sidebar count includes that subtree; each table section
+shows only its direct environments. Branch expand/collapse and saved views are
+personal; they do not change anyone else's group order or access rights.
+
+**··· → Move business group** chooses a new parent or **Top level**. Review the
+destination and confirm; cancel leaves the hierarchy unchanged. Subgroups move
+with their parent. Moving into a descendant or beyond five levels is rejected.
+Groups stay within their project; moving one never changes project permissions,
+environment fingerprints, proxy assignments or browser data.
+
+Choose ascending **Manual order** to reorder siblings using the table handles,
+arrow buttons or ↑ / ↓ / Home / End. The saved order is shared. Cross-level
+dragging is not a way to change a parent; use the reviewed move action instead.
+If another editor changes the groups, your draft stays open. Read the latest
+groups, review the destination and save again rather than overwriting their work.
+
+Deleting a group deletes only that group: its direct environments become
+ungrouped, and its direct subgroups become top-level groups with their own
+descendants and environments intact. The confirmation explains this before
+deletion. Full encrypted local backup and restore retain the hierarchy, member
+assignments and order. A team service needs migration **0028** before using
+nested groups; deploying that migration is separate from updating this source.
+
 ## Switching between environments
 
 In the native manager, **Start and switch** opens an environment using its

@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const groupsEnglish = {
+  "pg.createChild": "New subgroup", "pg.parentGroup": "Parent group", "pg.topLevel": "Top level",
+  "pg.moveGroup": "Move business group", "pg.reviewGroupMove": "Review move", "pg.confirmGroupMove": "Confirm group move",
+  "pg.moveGroupDetail": 'Move “{name}” under “{parent}”? Its subgroups move with it. Environment assignments, browser data and project permissions stay unchanged.',
+  "pg.deleteTreeDetail": 'Delete only “{name}”? Its {n} direct environments become ungrouped. Its {children} direct subgroups become top-level groups, keeping their own subgroups and environments. Browser data and project permissions are kept.',
+  "pg.treeHint": "Up to 5 levels in this project. Selecting a parent includes its subgroups. Sorting applies within each level.",
+  "pg.subtreeCount": "{n} environments including subgroups", "pg.expandTree": "Show subgroups of {name}", "pg.collapseTree": "Hide subgroups of {name}",
+  "pg.reviewTree": "Read latest groups and review",
+  "groups.cycle": "A group cannot be its own parent or move under one of its subgroups.",
+  "groups.depth": "Keep the whole group tree within 5 levels. Choose a higher parent group.",
   "pg.title": "Business groups", "pg.all": "All groups", "pg.ungrouped": "Ungrouped",
   "pg.create": "New group", "pg.name": "Group name", "pg.rename": "Rename group", "pg.delete": "Delete group",
-  "pg.deleteDetail": 'Delete “{name}”? Its {n} environments will stay in this project and become ungrouped. Browser data is kept.',
   "pg.actions": "Actions for {name}", "pg.groupSort": "Group order", "pg.nameAsc": "Name A–Z", "pg.nameDesc": "Name Z–A",
   "pg.createdAsc": "Oldest first", "pg.createdDesc": "Newest first", "pg.manual": "Manual order", "pg.profileSort": "Environment order",
   "pg.inherit": "Current view", "pg.moveSelected": "Move selected to group…", "pg.currentScope": "Current group scope",
@@ -44,9 +52,17 @@ export const groupsEnglish = {
 };
 
 export const groupsChinese: Record<keyof typeof groupsEnglish, string> = {
+  "pg.createChild": "新建子组", "pg.parentGroup": "上级分组", "pg.topLevel": "顶级分组",
+  "pg.moveGroup": "移动业务分组", "pg.reviewGroupMove": "预览移动", "pg.confirmGroupMove": "确认移动分组",
+  "pg.moveGroupDetail": '将“{name}”移到“{parent}”下？其子组会一起移动。环境归属、浏览器数据和项目权限保持原样。',
+  "pg.deleteTreeDetail": '只删除“{name}”？本组直接关联的 {n} 个环境将变为未分组；{children} 个直接子组升为顶级分组，各自的子组和环境仍保留。浏览器数据和项目权限保持原样。',
+  "pg.treeHint": "同项目最多 5 层。选择上级组包含其子组，排序仅在同一级内生效。",
+  "pg.subtreeCount": "含子组共 {n} 个环境", "pg.expandTree": "展开 {name} 的子组", "pg.collapseTree": "收起 {name} 的子组",
+  "pg.reviewTree": "读取最新分组并复核",
+  "groups.cycle": "分组的上级不能是自身或自己的子组。",
+  "groups.depth": "整棵分组树最多 5 层，请选择更高一级的上级分组。",
   "pg.title": "业务分组", "pg.all": "全部分组", "pg.ungrouped": "未分组",
   "pg.create": "新建分组", "pg.name": "分组名称", "pg.rename": "重命名分组", "pg.delete": "删除分组",
-  "pg.deleteDetail": "删除“{name}”？组内 {n} 个环境将保留在当前项目并归入未分组，浏览器数据保持不变。",
   "pg.actions": "{name}的分组操作", "pg.groupSort": "分组排序", "pg.nameAsc": "名称 A–Z", "pg.nameDesc": "名称 Z–A",
   "pg.createdAsc": "创建时间从早到晚", "pg.createdDesc": "创建时间从晚到早", "pg.manual": "手动顺序", "pg.profileSort": "环境排序",
   "pg.inherit": "沿用当前视图", "pg.moveSelected": "移动所选到分组…", "pg.currentScope": "当前分组范围",

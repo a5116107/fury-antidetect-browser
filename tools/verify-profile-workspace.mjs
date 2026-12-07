@@ -45,7 +45,7 @@ assert.deepEqual(sortRows([{id:'A',name:'same'},{id:'a',name:'same'}],{key:'name
 console.log('PASS persistent-rank tie chain independent of direction/input order; natural names; exact identities; missing/invalid values last');
 const groupsSource=readFileSync(new URL('../desktop/src/profileGroups.ts',import.meta.url),'utf8');
 const groupJs=ts.transpileModule(groupsSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
-const {profileSections,overviewSections,completeGroupScope,reorderChange,groupRef,reconcileWorkspaceGroups}=await import(`data:text/javascript;base64,${Buffer.from(groupJs).toString('base64')}`);
+const {profileSections,overviewSections,completeGroupScope,reorderChange,groupRef,reconcileWorkspaceGroups,orderedGroupNodes}=await import(`data:text/javascript;base64,${Buffer.from(groupJs).toString('base64')}`);
 const source=readFileSync(new URL('../desktop/src/profileWorkspace.ts',import.meta.url),'utf8');
 const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
 const {newWorkspacePrefs,sanitizeWorkspace,profileKey,profileListScope,matchingProfiles,metadataOf,applyMetadata,metadataValid,sameMetadata,viewNameValid,recordProfileUse,groupViewPreferences}=await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
@@ -235,3 +235,24 @@ if(process.argv.includes('--hooks')) {
   assert.deepEqual(errors,[]);console.log(`WORKSPACE_SCOPE_HOOKS: PASS (${outcome})`);
  } finally {await browser.close()}
 }
+
+const treeData={...groupData,groups:[
+ {...groupData.groups[0],id:'root',name:'Root',rank:1024,parent_id:null},
+ {...groupData.groups[0],id:'child',name:'Child',rank:2048,parent_id:'root'},
+ {...groupData.groups[0],id:'leaf',name:'Leaf',rank:1024,parent_id:'child'},
+ {...groupData.groups[0],id:'second',name:'Second',rank:1024,parent_id:'root'},
+ {...groupData.groups[0],id:'other',name:'Other',rank:2048,parent_id:null},
+]};
+const nodePrefs={...newWorkspacePrefs().grouping,sort:{key:'manual',dir:'asc'}};
+assert.deepEqual(orderedGroupNodes(treeData,nodePrefs).map(n=>[n.id,n.depth,n.path]),[
+ ['root',0,'Root'],['second',1,'Root / Second'],['child',1,'Root / Child'],['leaf',2,'Root / Child / Leaf'],['other',0,'Other']]);
+assert.deepEqual(reorderChange(treeData,{kind:'group',id:'child',position:'top'}),{action:'reorder_group',id:'child',previous_id:null,next_id:'second'});
+assert.throws(()=>reorderChange(treeData,{kind:'group',id:'child',position:{id:'other',edge:'after'}}),/groups.changed/);
+assert.equal(orderedGroupNodes({...treeData,groups:treeData.groups.map(g=>g.id==='root'?{...g,parent_id:'leaf'}:g)}).length,0);
+const treePrefs={...newWorkspacePrefs(),grouping:{...newWorkspacePrefs().grouping,treeCollapsed:[groupRef(project,'root')]}};
+assert.deepEqual(sanitizeWorkspace(treePrefs).grouping.treeCollapsed,treePrefs.grouping.treeCollapsed);
+assert.deepEqual(groupViewPreferences(treePrefs.grouping).treeCollapsed,treePrefs.grouping.treeCollapsed);
+assert.deepEqual(sanitizeWorkspace({...treePrefs,grouping:{...treePrefs.grouping,treeCollapsed:['bad']}}).grouping.treeCollapsed??[],[]);
+const treeRepaired=reconcileWorkspaceGroups({...treePrefs,grouping:{...treePrefs.grouping,treeCollapsed:[deletedRef,validRef]}},project,groupData);
+assert.deepEqual(treeRepaired.grouping.treeCollapsed,[validRef]);
+console.log('GROUP_TREE_LOGIC: PASS depth-first sibling sorts/path selectors; cross-parent reorder rejected; cyclic tree not flattened; independent branch collapse survives preferences/views and exact-scope repair');

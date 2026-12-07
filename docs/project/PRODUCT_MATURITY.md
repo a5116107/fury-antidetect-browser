@@ -2912,3 +2912,88 @@ MCP 12／farm 37／桌面连接 8 项在对应平台通过；TS noUnused／Vite 
 本节本地交付完成；AG09 仍 partial。AG 总计仍 17：3 verified／2 partial／12 pending，
 EW 26 的 12／10／4 与 PM 14 的 11／3 保持原口径；Firefox、剩余工具授权与最终
 安装／签名／物理设备等观察不因本节成功而提前关闭。
+
+### 38.13 AG16 项目内嵌套业务组实施与验收合同
+
+复用已完成 EW15–18 的业务组／成员／共享 rank／个人视图和权限，不因 AG09
+Firefox 依赖冻结此独立任务。仅修改同一 Fury 工作树，源码和隔离验收先交付；
+不安装、不改真实库、不迁移外部团队服务。原项目、组名唯一规则和环境单组归属
+保留；新 `parent_id` 可空、最多 5 层（顶层为第 1 层），父子须同项目／组织，
+拒绝自身、后代、越界、过时版本、外项目父节点及移动后超过深度的整棵子树。
+
+1. 后端：共享树校验供 SQLite／PostgreSQL 适配器使用；数据库也保护同域 FK、
+   循环和深度，原作用域锁／CAS 串行化结构编辑。创建可选父组；独立 move_group
+   只改父组和同级位置；旧 rename／Profile 写入不触及 parent。手动排序仅同级，
+   不接受跨层的邻居。旧客户端缺少 parent 字段创建顶层组，不清空已有层次。
+2. 删除：确认只删除该组，直接成员回未分组；子组升为顶层且其子树／成员保留。
+   不级联删除环境或子组，不改项目 ACL、登录数据、代理、指纹、个人收藏。
+3. 界面：原分组导航改为可折叠嵌套列表，子组创建／父组选择／移动前明确确认，
+   长路径使用面包屑与截断提示。选择父组可查看该子树的独立组段，不重复环境；
+   数量显示子树总数，组段仍显示本组直接数量。排序逐层稳定；折叠导航只改个人
+   `treeCollapsed` 偏好，不改共享顺序、列表组段折叠或权限。创建／批量移组选择器
+   显示完整组路径。跨项目组移动保留禁用，不混同已有环境跨项目移动。
+4. 迁移／验证：SQLite 原位添加 nullable parent，旧平面库原记录／rank／版本保持；
+   PostgreSQL 新增 0028，事务回滚和原 FORCE RLS／非管理员权限测试，外部服务
+   不部署。实际两客户端编辑／旧字段写入／结构冲突／直接 SQL 边界；完整加密
+   备份恢复保留树。回滚代码可平面读取新库而不擦除 parent；回滚 DDL 先要求全部
+   组为顶层，避免静默丢失层次。回滚只在可丢弃数据库试验。
+5. 原生 Windows／Linux 创建、嵌套选择、移动确认／取消、同级排序、删除保留、
+   重开读回和明暗 900×560／1280×800、键盘、长名／空／错误／过时草稿验收。
+   原 19＋4 MCP、兼容组 API、业务组／环境移动及备份契约回归；只有真实观察
+   全部满足才将原 AG16 由 pending 改 verified，总数始终 17。
+
+视觉参考使用 AIGC Radar · aigcnews.cn 的 shadcn sidebar-07 原版嵌套导航结构
+（MIT，revision 3ba91b1cc83e1bbe4ab35a422ff2a694849c5048）。保持 Fury 已有
+色彩、按钮和字体，不引入 Radix／Tailwind／图标依赖或第二套侧栏实现。
+
+#### 38.13.1 AG16 完整验收与交付范围（2026-12-07）
+
+AG16 原验收已全部满足，状态由 pending 改 verified，不新增或拆分父项。
+SQLite 11 项通过，新增实际移除 parent 的旧平面库再升级，逐字段比对旧组、
+成员、rank、revision；旧字段重命名后 parent 保留。PostgreSQL 0028 在可丢弃
+tmpfs 容器中完成事务回滚、同项目 FK／循环／深度、旧客户端、删父保子与
+FORCE RLS；真实非超级用户服务 69 项通过。实际两个用户客户端完成五层、
+跨项目／深度／循环原子拒绝、同级顺序、过时版本／撤权和删父提升；环境
+身份、项目权限和原数据均未被树操作重写。证据沿 `group-tree-{store-tests,
+postgres-tests,team-runtime}.log`；日志不代替外部服务迁移。
+
+Windows WebView2 与 Linux GTK 使用实际控件完成五层／长名／路径、子组创建、
+父组选择、移动确认／取消、同级排序、分支折叠、重复名称错误恢复、过时草稿
+明确复核、删除只提升直接子组。原生退出后新进程独立读回树、顺序和个人
+折叠偏好；原环境的备注／指纹／代理数据保持一致。Windows 还观察父组选择
+包含子树且环境不重复。两平台完整加密备份在独立恢复根启动另一个 Agent，
+parents／ranks／revisions／members 与原快照精确一致，未启动浏览器。
+
+实际红案：嵌套导航撑高 Grid 隐式行，聚焦时 window.scrollY=416、main.top=-416。
+原位限定 `minmax(0,1fr)` 行和子项最小高度后，侧栏独立滚动，标题／主面板
+留在视口。Windows 明暗 900×560／1280×800 的原生断言全部通过，未删除红案。
+GTK 截图实际显示重复名称错误，但 AT-SPI 未暴露其无名 alert 文本；增加明确
+可访问名称后，同一错误文本断言通过，不以 API 拒绝替代用户可读反馈。
+Linux 构建使用已安装 1.100.0 工具链和嵌入式前端配置；旧默认 1.92.0／devUrl
+不满足当前项目要求的失败已纠正，未安装另一套工具链或另建源码树。
+
+最终前端入口 `BZj6rwzZ`／`D5augzgU`，原生明暗截图已查看。最终 Agent／sidecar
+Windows SHA256 `76e321af…`、Linux `b1aba35c…` 完全一致；实际新产物重验
+原生树／独立恢复与两平台 MCP。最终命令：
+`python -B tools/verify-group-tree.py --agent … --core … --desktop … --native-only`
+两平台 exit 0；域 IPC／并发／备份证据另沿 `group-tree-windows-runtime.log`。
+`cargo test --locked --workspace`：898 passed／0 failed／2 原有 ignored；
+TypeScript noUnused／Vite、模型排序／偏好、Ruff F、模块 rustfmt／语法检查通过。
+原分组工作台实际 100 组／10k 环境、拖动／键盘／撤销／重启通过；更新后同一
+100 组验收记录 refresh/search/end 442ms、13 条环境 DOM 行，不作为通用性能承诺。
+兼容 API 11 路由、两平台 MCP 原 19＋4 的真实 Chromium 流程通过，原秘密／
+信任／日程／借用浏览器边界未放宽。证据 `group-tree-{windows-native,linux-runtime,
+workspace-native-regression,mcp-windows-regression,mcp-linux-regression,api-regression,
+workspace-tests}.log`；源码／产物／证据摘要 `dist-win/group-tree-artifacts.json`。
+
+本轮仅源码和隔离产物交付；未覆盖真实安装、未迁移真实用户库或外部团队库，
+未发布安装包。新测试在成功／失败／重跑后清理私有根及进程，两平台均 0。
+已删除旧平面选择／全局跨层排序路径和无调用的 section.depth；仅一处树投影
+被导航、表格和路径选择器复用。历史宿主拒删 assets 根中的本项过渡
+`B0f9lKDw`／`C32FVN35`／`CNUlz_KQ` 共 6,142,241 字节原位保留，不换工具
+或重试；当前入口／最小证据、兼容缓存与回滚均保留。
+
+AG 原总计 17：4 verified（06／07／08／16）、2 partial（05／09）、11 pending；
+EW26=12 verified／10 partial／4 pending，PM14=11 verified／3 partial 均不变。
+Firefox AG01–04、剩余 MCP 授权工具与安装／签名／物理设备等原缺口不因本项
+通过而记 done；其下一条源码任务沿 §38.12 的本地标签／表单／观测授权推进。

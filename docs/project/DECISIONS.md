@@ -2729,3 +2729,15 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   with force=false and independently read back. Existing tracking metadata was
   updated after that real observation. This is a source-sync transport recovery,
   not permission for browser routes to fall back to direct access.
+
+## 2026-12-07 AG16 嵌套业务组与原生布局边界
+
+- 项目仍是权限域；组树最多五层，parent 必须同项目／组织，整棵子树参与循环和深度校验。移动仅改变父组和同级顺序；旧客户端重命名不携带 parent，更不清空它。删除只解除直接成员，直接子组升顶级，子树与数据保留。沿原 SQLite／PG 适配器和 CAS，不新增组 ACL 或第二组库。
+- PostgreSQL 0028 保持 FORCE RLS，原位新增同域 FK／深度保护；DDL 回滚先要求所有 parent 为空。事务回滚、旧字段读写和 SQLite 真实旧平面库升级均通过。外部团队库迁移仍是独立交付，没有对真实库执行 DDL。
+- 新树复用单一 depth-first 投影，导航／表格／路径选择器共用同级排序，已移除原跨层全局排序与旧平面选项，并删除无调用 section.depth。个人 treeCollapsed 与表格分段折叠、共享 rank 分开，移动不改变权限或环境身份。
+- 原生截图揭示 Grid 默认自动最小行导致窗口被树撑高：Windows 实际 scrollY416／mainTop-416。新增不放宽的布局断言先红；原位限制 grid 行及 sidebar/main min-height 后，900／1280 明暗和键盘全部通过，标题主面板不再随侧栏滚出视口。
+- GTK 重复名称拒绝已实际发生，截图可读但 AT-SPI 原无名 alert 丢失文本。增加明确 aria-label 后，同一文本断言通过；未跳过错误或用 API 成功代替。控件输入／原生键盘、错误恢复、关闭重开、同级排序和加密独立恢复最终均通过。
+- Linux 调用首次使用默认 rustc1.92.0，低于项目1.94；沿现有已安装1.100.0修正。另一轮直接 Cargo build 误带 devUrl，窗口实报 localhost refused；使用嵌入前端配置重建后真实 GTK 主流程通过。未创建额外源码树、工具链或新服务。
+- 原分组回归新增显式“读取最新分组并复核”步骤，保留原草稿／并发失败断言；单纯刷新不再暗中承认过时树目标。100组／10k环境、虚拟焦点、拖动／键盘／撤销／重启通过。MCP原19＋4与11兼容路由实际回归，未扩大Cookie、团队、Firefox或上传权限。
+- AG16完整原父项关闭，AG17原总数变为4 verified／2 partial／11 pending；EW26和PM14计数不变。最终前端BZj6rwzZ／D5augzgU；898 Rust通过、0失败、2原ignored。最小证据与摘要沿PRODUCT_MATURITY §38.13.1，安装与真实用户数据未改。
+- 两平台新测试根／Agent／WebView／GTK／私有X11进程在成功和失败后均回收。过渡assets index-B0f9lKDw.js3013859B、index-C32FVN35.css114792B、index-CNUlz_KQ.js3013590B，共6142241B处于历史宿主拒删的同一desktop/dist/assets根，原位保留、不重复请求或换工具。当前入口、最小错误证据、缓存和原回滚保持。

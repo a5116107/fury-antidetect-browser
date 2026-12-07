@@ -37,6 +37,12 @@ fn db_error(error: sqlx::Error) -> ApiError {
     }) {
         return ApiError::Conflict("groups.changed".into());
     }
+    if let Some(code) = error
+        .as_database_error()
+        .and_then(|e| groups::error_code(e.message()))
+    {
+        return input(code);
+    }
     if error
         .as_database_error()
         .is_some_and(|e| e.is_unique_violation())
@@ -53,7 +59,7 @@ async fn snapshot(conn: &mut sqlx::PgConnection, project: Uuid) -> ApiResult<Sna
     let row: Option<(i64, SqlJson<Vec<Group>>, SqlJson<Vec<Membership>>)> = sqlx::query_as(
         r#"
         SELECT s.revision,
-          COALESCE((SELECT jsonb_agg(jsonb_build_object('id',g.id,'name',g.name,'rank',g.rank,
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('id',g.id,'parent_id',g.parent_id,'name',g.name,'rank',g.rank,
             'revision',g.revision,'created_at',g.created_at::text,'profile_count',
             (SELECT count(*) FROM profile_group_members m JOIN profiles p ON p.id=m.profile_id
              WHERE m.group_id=g.id AND p.deleted_at IS NULL)) ORDER BY g.rank,g.id)
@@ -105,7 +111,18 @@ async fn edit(
         });
     }
     let action = match &edit.change {
-        Change::Create { name } => {
+        Change::Create { name, parent_id } => {
+            groups::validate_parent(
+                &snapshot(&mut tx, project).await?.groups,
+                None,
+                parent_id.as_deref(),
+            )
+            .map_err(input)?;
+            let parent = parent_id
+                .as_deref()
+                .map(Uuid::parse_str)
+                .transpose()
+                .map_err(|_| input("groups.invalid"))?;
             let (name, key) = groups::name(name).map_err(input)?;
             let (count, max): (i64, i64) = sqlx::query_as(
                 "SELECT count(*),COALESCE(max(rank),0) FROM profile_groups WHERE project_id=$1",
@@ -117,8 +134,8 @@ async fn edit(
                 return Err(input("groups.limit"));
             }
             let rank = groups::next_rank(max).map_err(input)?;
-            sqlx::query("INSERT INTO profile_groups(id,project_id,org_id,name,name_key,rank) VALUES ($1,$2,$3,$4,$5,$6)")
-                .bind(Uuid::now_v7()).bind(project).bind(org).bind(name).bind(key).bind(rank)
+            sqlx::query("INSERT INTO profile_groups(id,project_id,org_id,name,name_key,rank,parent_id) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+                .bind(Uuid::now_v7()).bind(project).bind(org).bind(name).bind(key).bind(rank).bind(parent)
                 .execute(&mut *tx).await.map_err(db_error)?;
             "groups.create"
         }
@@ -130,6 +147,36 @@ async fn edit(
                 return Err(ApiError::NotFound);
             }
             "groups.rename"
+        }
+        Change::MoveGroup { id, parent_id } => {
+            let current = snapshot(&mut tx, project).await?;
+            groups::validate_parent(&current.groups, Some(id), parent_id.as_deref())
+                .map_err(input)?;
+            if current
+                .groups
+                .iter()
+                .any(|group| group.id == *id && group.parent_id != *parent_id)
+            {
+                let max = current
+                    .groups
+                    .iter()
+                    .filter(|group| group.parent_id == *parent_id)
+                    .map(|group| group.rank)
+                    .max()
+                    .unwrap_or(0);
+                let rank = groups::next_rank(max).map_err(input)?;
+                let id = Uuid::parse_str(id).map_err(|_| input("groups.invalid"))?;
+                let parent = parent_id
+                    .as_deref()
+                    .map(Uuid::parse_str)
+                    .transpose()
+                    .map_err(|_| input("groups.invalid"))?;
+                if sqlx::query("UPDATE profile_groups SET parent_id=$1,rank=$2,revision=revision+1 WHERE id=$3 AND project_id=$4")
+                    .bind(parent).bind(rank).bind(id).bind(project).execute(&mut *tx).await.map_err(db_error)?.rows_affected()!=1 {
+                    return Err(ApiError::Conflict("groups.changed".into()));
+                }
+            }
+            "groups.move"
         }
         Change::Delete { id } => {
             let id = Uuid::parse_str(id).map_err(|_| ApiError::NotFound)?;
@@ -199,9 +246,17 @@ async fn edit(
             next_id,
         } => {
             let current = snapshot(&mut tx, project).await?;
+            let parent = current
+                .groups
+                .iter()
+                .find(|group| group.id == *id)
+                .ok_or(ApiError::NotFound)?
+                .parent_id
+                .clone();
             let items = current
                 .groups
                 .into_iter()
+                .filter(|group| group.parent_id == parent)
                 .map(|g| groups::Ranked {
                     id: g.id,
                     rank: g.rank,
