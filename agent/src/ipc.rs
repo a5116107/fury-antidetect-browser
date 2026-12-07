@@ -3530,7 +3530,7 @@ impl Agent {
                     }
                 }
             }
-            "page.navigate" | "page.read" | "page.click" | "page.type" | "page.screenshot" | "page.tabs" => self.page_request(method, params).await.map_err(page::error),
+            "page.navigate" | "page.read" | "page.click" | "page.type" | "page.screenshot" | "page.tabs" | "page.form" => self.page_request(method, params).await.map_err(page::error),
 
             "credentials.list" => {
                 let profile_id = str_param(&params, "profile_id")?;

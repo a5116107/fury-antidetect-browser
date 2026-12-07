@@ -1557,6 +1557,11 @@ fn header_host(head: &str) -> Option<String> {
 fn strip_proxy_headers(head: &str) -> String {
     let mut out = String::with_capacity(head.len());
     for (i, line) in head.lines().enumerate() {
+        // The parser already consumed CRLFCRLF. Emit exactly one header
+        // terminator below, never an extra CRLF ahead of the unchanged body.
+        if line.is_empty() {
+            break;
+        }
         if i == 0 {
             let mut parts = line.split_whitespace();
             let (m, t, v) = (
@@ -1682,6 +1687,65 @@ v.textContent=problems.length?problems.join(" · "):"Consistent — the platform
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rewritten_http_headers_leave_the_body_byte_exact() {
+        let input="POST http://fixture.invalid/form HTTP/1.1\r\nHost: fixture.invalid\r\nProxy-Authorization: Basic SECRET\r\nProxy-Connection: keep-alive\r\nContent-Length: 7\r\n\r\n";
+        let cleaned = strip_proxy_headers(input);
+        assert_eq!(
+            cleaned,
+            "POST /form HTTP/1.1\r\nHost: fixture.invalid\r\nContent-Length: 7\r\n\r\n"
+        );
+        for body in [
+            b"{\"x\":1}".as_slice(),
+            b"\0\xff\r\nEND".as_slice(),
+            b"3\r\nabc\r\n0\r\n\r\n".as_slice(),
+        ] {
+            let mut forwarded = cleaned.as_bytes().to_vec();
+            forwarded.extend_from_slice(body);
+            let offset = find_headers_end(&forwarded).unwrap();
+            assert_eq!(
+                &forwarded[offset..],
+                body,
+                "The header rewrite must not insert bytes ahead of JSON, binary or chunked bodies"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn actual_http_relay_preserves_json_binary_and_chunk_framing() {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                for (headers, body) in [
+                    ("Content-Length: 7\r\n", b"{\"x\":1}".as_slice()),
+                    ("Content-Length: 7\r\n", b"\0\xff\r\nEND".as_slice()),
+                    ("Transfer-Encoding: chunked\r\n", b"3\r\nabc\r\n0\r\n\r\n".as_slice()),
+                ] {
+                    let origin=tokio::net::TcpListener::bind(("127.0.0.1",0)).await.unwrap();
+                    let address=origin.local_addr().unwrap();
+                    let expected=body.to_vec();
+                    let observer=tokio::spawn(async move {
+                        let (mut socket,_)=origin.accept().await.unwrap();
+                        let (head,mut received)=read_request_head(&mut socket).await.unwrap();
+                        assert!(head.starts_with("POST /form HTTP/1.1\r\n"));
+                        assert!(!head.to_lowercase().contains("proxy-authorization"));
+                        if received.len()<expected.len() {
+                            let mut remaining=vec![0;expected.len()-received.len()];
+                            socket.read_exact(&mut remaining).await.unwrap();received.extend(remaining);
+                        }
+                        assert_eq!(received,expected);
+                        socket.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+                    });
+                    let (port, relay)=Relay::new(Upstream::Direct).reaching_local().serve(0).await.unwrap();
+                    let mut client=tokio::net::TcpStream::connect(("127.0.0.1",port)).await.unwrap();
+                    let request=format!("POST http://{address}/form HTTP/1.1\r\nHost: {address}\r\nProxy-Authorization: Basic SECRET\r\n{headers}\r\n");
+                    client.write_all(request.as_bytes()).await.unwrap();
+                    client.write_all(body).await.unwrap();client.shutdown().await.unwrap();
+                    let mut response=Vec::new();client.read_to_end(&mut response).await.unwrap();
+                    observer.await.unwrap();relay.abort();
+                    assert!(response.starts_with(b"HTTP/1.1 204"));
+                }
+            }).await.expect("Actual relay body checks are bounded");
+    }
+
     use super::*;
 
     /// A port that answers whichever of the two greetings it is told to and

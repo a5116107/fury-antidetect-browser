@@ -11,7 +11,7 @@ Fury keeps browser profiles. Each profile is a separate browser with its own fin
 
 1. **Find the profile first.** Call `fury_list_profiles`; filter with `tag`, `project` or `query` when the person names a group ("the warm ones", "the DE profiles"). Refer to profiles by the `name` the person sees; pass the `id` or the exact name to other tools.
 2. **Open it.** `fury_start_profile` opens a real browser window on the person's screen, through the profile's proxy. A window opened without the automation port is not available to page tools. Leave an existing user window running; obtain explicit permission before stopping and reopening it. Pass `background: true` when the person does not need to watch: the window then opens behind their other windows without taking focus, and the page tools work the same. It is still a real window, not headless, and they can switch to it at any time; if they ask to see it, tell them it is in the taskbar.
-3. **Choose the page, then look before you act.** `fury_list_tabs` returns website tabs, the selected tab and the environment's `run_id`. Select the intended page with `fury_select_tab` using its exact `tab_id` and `expected_run_id`. `fury_read_page` returns text and numbered links, buttons and fields for that selection. Use those numbers with `fury_click` and `fury_type`. After a click or submit, read again before using old numbers. Use `fury_screenshot` when layout matters. The five page tools also accept an explicit `tab_id` paired with `expected_run_id`.
+3. **Choose the page, then look before you act.** `fury_list_tabs` returns website tabs, the selected tab and the environment's `run_id`. Select the intended page with `fury_select_tab` using its exact `tab_id` and `expected_run_id`. `fury_read_page` returns text, a `snapshot_id` and numbered links, buttons and fields for that selection. Use `fury_set_form_field` for exact ordinary field states; `fury_type` keeps its existing append/keyboard behavior. After a click or submit, read again before using old numbers. Use `fury_screenshot` when layout matters. Page tools accept an explicit `tab_id` paired with `expected_run_id`.
 4. **Close what you opened** with `fury_stop_profile` when the task is done, unless the person wants to keep working in it. The profile keeps its cookies.
 
 For several profiles, work through them one at a time: open, do the task, close, next. Opening many at once makes the machine slow.
@@ -48,6 +48,35 @@ explicitly select the intended remaining tab. After the environment restarts,
 old run identifiers are rejected. Disconnecting MCP never closes its browsers.
 Firefox uses its native BiDi protocol; this is not a Playwright endpoint and
 does not change team, Cookie or file-upload permissions.
+
+## Setting ordinary form fields
+
+Read the intended tab immediately before setting a field. Pass its `tab_id`,
+`run_id` as `expected_run_id`, `snapshot_id` and the element's `n` as `element`
+to `fury_set_form_field`. Use only an action in that element's `form.actions`:
+
+- `action: "fill"` with `text` replaces ordinary text, textarea or editable
+  content. Empty text clears it; this is not the older typing tool's append.
+- `action: "select"` with `values` selects exact, enabled values from the
+  current native dropdown's `form.options`. A single-choice field needs one
+  value; an empty array clears a multiple-choice field.
+- `action: "check"` with `checked` sets a checkbox state, never toggles it.
+  Choose a radio button with `checked: true` rather than clearing its group.
+
+Pass only `text`, `values` or `checked` for the matching action. A matching
+state returns `unchanged` without additional input/change events; `applied`
+has immediate same-node DOM readback. A site's handler may rewrite or replace
+the field: `unverified` or a result-unknown error is not success or rollback.
+Read the exact tab and inspect the current state rather than blindly retrying.
+An older read (including another client's newer read), document change or
+replaced/reordered field rejects before writing. These are ordinary DOM
+input/change events, not events claimed to be human-trusted.
+
+One request sets one ordinary top-level field and never submits. Disabled,
+readonly and inert fields, passwords, one-time codes, payment/autofill secrets,
+file inputs, custom widgets, frames and shadow-tree controls are outside this
+tool. Do not use the old typing/click tools to work around those boundaries.
+Perform any consequential submit only after separate confirmation.
 
 ## Creating and changing profiles
 

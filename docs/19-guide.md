@@ -550,6 +550,29 @@ tabs only; they do not add team, file-upload, browser-settings or Cookie access.
 Firefox uses native BiDi here, not a Playwright endpoint. Tab-list URLs omit
 userinfo, query strings and fragments; website titles and content remain visible.
 
+### Fill an ordinary form accurately
+
+Ask the assistant to read the intended tab, then use `fury_set_form_field` with
+that read's exact tab, run, `snapshot_id` and element number. Each field lists
+its supported `form.actions`: replace ordinary text (`fill`, empty text clears),
+choose native dropdown values (`select`) or set a checkbox/radio state (`check`).
+Multiple-choice dropdowns accept several enabled values or an empty array;
+radio buttons are selected with `checked: true`. A repeated matching state is
+`unchanged`, not another toggle or input event.
+
+`applied` confirms immediate DOM readback, not that a form was submitted or a
+server saved it. Site handlers that rewrite or replace the field report
+`unverified`; inspect the current page before any further action. A changed
+document, field structure or newer page read invalidates old snapshots instead
+of applying a stale element number. Standard DOM input/change events are used,
+not events claimed to be human-trusted. `fury_type` retains its existing append
+and keyboard behavior for older integrations.
+
+This tool never submits, reads back entered values or accesses files, password,
+OTP or payment fields. Disabled/read-only fields, custom widgets, frames and
+shadow-tree controls have no new authority. Complete sign-in and payment in the
+browser; a consequential submit still requires your separate confirmation.
+
 ### Run an existing workflow from an MCP client
 
 1. Publish a workflow in **Tasks → Workflows**. Review and trust script source and

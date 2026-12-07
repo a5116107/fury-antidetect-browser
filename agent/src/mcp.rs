@@ -86,7 +86,7 @@ impl Tool {
                         "url" | "proxy_line" => 8192,
                         _ => 256,
                     });
-                    if matches!(name.as_str(), "request_id" | "expected_run_id") { field["format"] = json!("uuid"); }
+                    if matches!(name.as_str(), "request_id" | "expected_run_id" | "snapshot_id") { field["format"] = json!("uuid"); }
                 }
                 Some("array") => {
                     field["maxItems"] = json!(100);
@@ -181,7 +181,9 @@ fn page_method(name: &str) -> Option<&'static str> {
     match name {
         "fury_open_url" => Some("page.navigate"), "fury_read_page" => Some("page.read"),
         "fury_click" => Some("page.click"), "fury_type" => Some("page.type"),
-        "fury_screenshot" => Some("page.screenshot"), _ => None,
+        "fury_screenshot" => Some("page.screenshot"),
+        "fury_set_form_field" => Some("page.form"),
+        _ => None,
     }
 }
 
@@ -197,6 +199,11 @@ fn tab_schema(action: &str) -> Value {
 }
 
 const TOOLS: &[Tool] = &[
+    Tool {name:"fury_set_form_field",description:"Set one ordinary field in the exact local run/tab and latest snapshot_id from fury_read_page. Actions: fill replaces ordinary text (empty text clears); select sets enabled native option values; check sets a checkbox/radio state (radio only true). Pass only the matching text/values/checked argument. No submit, files, passwords, payment/OTP fields, frames or custom widgets. applied/unchanged have immediate DOM readback; unverified means a site handler changed or replaced the field: read the exact tab, never blindly repeat. Repeating a matching state dispatches no events; DOM changes reject before writing. Standard DOM input/change events are not human-trusted events.",schema:||json!({"type":"object","properties":{
+        "profile":profile_arg(),"snapshot_id":{"type":"string"},"element":{"type":"integer"},
+        "action":{"type":"string","enum":["fill","select","check"]},"text":{"type":"string"},
+        "values":{"type":"array","items":{"type":"string"}},"checked":{"type":"boolean"}
+    },"required":["profile","expected_run_id","tab_id","snapshot_id","element","action"]})},
     Tool {name:"fury_list_tabs",description:"List this local running environment's top-level website tabs, selected tab and run_id. Addresses omit credentials, query and fragment. Requires an existing automation-enabled browser; never launches another browser.",schema:||tab_schema("list")},
     Tool {name:"fury_open_tab",description:"Open and select a website tab in the exact run returned by fury_list_tabs. Use a fresh UUID request_id and preserve that id and identical arguments for uncertain retries. Results distinguish ready from load_failed/not_ready; retrying never creates another tab. Up to 200 creation receipts per run.",schema:||tab_schema("open")},
     Tool {name:"fury_select_tab",description:"Select an exact tab from fury_list_tabs in the same environment run. Subsequent page tools use that selection; an externally closed tab reports missing rather than switching to another page.",schema:||tab_schema("select")},
@@ -488,6 +495,12 @@ fn s<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Result<Vec<Value>> {
+    if name == "fury_set_form_field" {
+        let mut params = args.clone();
+        params.as_object_mut().unwrap().remove("profile");
+        params["id"] = json!("mcp-validation");
+        crate::browse::form::Request::parse(&params)?;
+    }
     match name {
         "fury_status" => {
             let st = backend("status", json!({})).await?;
@@ -1058,6 +1071,47 @@ mod tests {
             let result = call(&*b, tool, args).await;
             assert_eq!(result["isError"], true, "{tool}: {result}");
         }
+    }
+
+    #[tokio::test]
+    async fn form_contract_requires_exact_context_and_one_matching_action() {
+        let denied: Box<Backend> =
+            Box::new(|_, _| Box::pin(async { panic!("An invalid form request reached IPC") }));
+        let good = json!({"profile":"p1","tab_id":"tab1","expected_run_id":uuid::Uuid::now_v7().to_string(),"snapshot_id":uuid::Uuid::now_v7().to_string(),"element":0,"action":"fill","text":"FORM_SECRET"});
+        for key in [
+            "tab_id",
+            "expected_run_id",
+            "snapshot_id",
+            "element",
+            "action",
+            "text",
+        ] {
+            let mut args = good.clone();
+            args.as_object_mut().unwrap().remove(key);
+            let result = call(&*denied, "fury_set_form_field", args).await;
+            assert_eq!(result["isError"], true);
+            assert!(!result.to_string().contains("FORM_SECRET"));
+        }
+        for (key, value) in [
+            ("checked", json!(true)),
+            ("element", json!(200)),
+            ("action", json!("submit")),
+            ("snapshot_id", json!("old")),
+        ] {
+            let mut args = good.clone();
+            args[key] = value;
+            assert_eq!(
+                call(&*denied, "fury_set_form_field", args).await["isError"],
+                true
+            );
+        }
+        let schema = TOOLS
+            .iter()
+            .find(|t| t.name == "fury_set_form_field")
+            .unwrap()
+            .input_schema();
+        validate_arguments(&good, &schema, "args").unwrap();
+        assert_eq!(schema["properties"]["snapshot_id"]["format"], "uuid");
     }
 
     #[test]

@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::cookies::Cdp;
+pub(crate) mod form;
 pub(crate) mod tabs;
 
 /// How much page text one read returns unless asked for more. A long article
@@ -59,6 +60,9 @@ pub async fn dispatch(
     background: bool,
     state: &mut tabs::State,
 ) -> anyhow::Result<Value> {
+    let form_request = (method == "page.form")
+        .then(|| form::Request::parse(params))
+        .transpose()?;
     let mut page = state
         .page(
             ws,
@@ -115,6 +119,7 @@ pub async fn dispatch(
             page.type_text(target, text, submit).await
         }
         "page.screenshot" => page.screenshot().await,
+        "page.form" => form::apply(&mut page, form_request.as_ref().unwrap()).await,
         other => anyhow::bail!("no page method {other:?}"),
     };
     let target = page.target.clone();
@@ -331,32 +336,7 @@ impl Page {
     }
 
     async fn read(&mut self, max_chars: usize) -> anyhow::Result<Value> {
-        let script = format!(
-            r#"(() => {{
-  const els = {ELEMENTS};
-  const label = e => {{
-    const secret = e.type === 'password' || /(?:^|\s)(?:current-password|new-password|one-time-code)(?:\s|$)/i.test(e.autocomplete || '');
-    return (e.getAttribute('aria-label') || e.innerText || (!secret ? e.value : '') || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '').replace(/\s+/g, ' ').trim().slice(0, 100);
-  }};
-  const text = (document.body ? document.body.innerText : '').replace(/\n{{3,}}/g, '\n\n');
-  return {{
-    url: location.href,
-    title: document.title,
-    text: text.slice(0, {max_chars}),
-    text_truncated: text.length > {max_chars},
-    elements: els.slice(0, {MAX_ELEMENTS}).map((e, i) => {{
-      const o = {{ n: i, tag: e.tagName.toLowerCase(), label: label(e) }};
-      if (e.type && e.tagName !== 'BUTTON') o.type = e.type;
-      if (e.getAttribute('role')) o.role = e.getAttribute('role');
-      if (e.href) o.href = e.href;
-      if (e.disabled) o.disabled = true;
-      return o;
-    }}),
-    elements_total: els.length,
-  }};
-}})()"#
-        );
-        self.eval(&script).await
+        form::read(self, max_chars).await
     }
 
     /// Where element N is, after bringing it into view.

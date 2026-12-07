@@ -7,6 +7,14 @@ use serde_json::{json, Value};
 
 pub(super) fn error(error: anyhow::Error) -> anyhow::Error {
     let (code, message) = match error.to_string().as_str() {
+        "page.formArguments" => ("page.formArguments", "Use one documented field action with the exact run, tab and latest page snapshot identifiers."),
+        "page.formStale" => ("page.formStale", "This page or its interactive fields changed. Read the exact tab again before setting a field; no field was changed by this request."),
+        "page.formSensitive" => ("page.formSensitive", "Complete passwords, verification codes and payment fields in the browser's normal sign-in or payment flow."),
+        "page.formUnavailable" => ("page.formUnavailable", "This field is disabled, read-only or inert. Keep its current state and resolve that in the page first."),
+        "page.formUnsupported" => ("page.formUnsupported", "Use an action listed for this ordinary top-level field. Files, custom widgets and frame contents have separate permission and capability requirements."),
+        "page.formOptions" => ("page.formOptions", "Select unique, enabled option values from the current page read; a single-choice field needs exactly one value."),
+        "page.formRadio" => ("page.formRadio", "Choose the required radio button with checked=true instead of clearing a radio group."),
+        "page.formResultUnknown" => ("page.formResultUnknown", "The browser did not confirm the field result. Read the exact tab and inspect the current state before any further action; do not blindly repeat this write."),
         "page.invalidRequest" => ("page.invalidRequest", "Use the documented tab arguments and a UUID request identifier."),
         "page.invalidTarget" => ("page.invalidTarget", "Use the exact top-level tab identifier returned by the current tab list."),
         "page.runChanged" => ("page.runChanged", "This environment run changed. Read its tabs again before retrying; this request made no tab change."),
@@ -34,6 +42,9 @@ pub(super) fn error(error: anyhow::Error) -> anyhow::Error {
 impl Agent {
     pub(super) async fn page_request(&self, method: &str, mut params: Value) -> Result<Value> {
         let id = str_param(&params, "id")?;
+        if method == "page.form" {
+            crate::browse::form::Request::parse(&params)?;
+        }
         let tab_request = if method == "page.tabs" {
             Some(
                 serde_json::from_value::<tabs::Request>(params.clone())
@@ -74,6 +85,9 @@ impl Agent {
             if let Some(request) = &tab_request {
                 ensure!(entry.server.is_none(), "page.localOnly");
                 request.validate(&entry.run_id)?;
+            }
+            if method == "page.form" {
+                ensure!(entry.server.is_none(), "page.localOnly");
             }
             ensure!(
                 params["expected_run_id"]
