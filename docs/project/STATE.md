@@ -1,6 +1,6 @@
 # Project state
 <!-- resume:start -->
-Fury/main->origin/custom/main;forms bb6513a synced;oneuseupload §38.12.4 closing.
+Fury/main->origin/custom/main;upload cb277a7 synced;forms bb6513a;§38.12.3–4 verified.
 EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=4verified/2partial/11pending.
 OriginalAG09 uploads1+ordinaryforms1+tabs4+legacy19+workflow4=29;fullparent partial.
 Win/Linux Chromium158+Camoufox159 desktop grant/native selection/server exactbytes PASS.
@@ -11,7 +11,7 @@ Legacy type focus red actual valueempty/activebody;bound node+focus before input
 914RustPASS/0failed/2oldignored;TS/Vite/ruff/rustfmtPASS;11compatibility dualcorePASS.
 Finalagents Wincce2e676/Linuxb427d18c;sidecarsmatch;frontendCJXo8hjS/COL6YlfR.
 Win/Linux nativechooser/themes900/1280 PASS;29catalog;form+original19/4+tabs retained.
-Next final delivery commit/push upload;thenAG09 network/console/trace/connector;AG04 open.
+Next AG09 per-run network/console/trace metadata+explicit grants;connector/AG04 remain open.
 One original checkout;source+isolated only;no install/userdata/teamservice/OSproxy edits.
 Host-held probe fury-tab-bidi-k_2es_b2 95files43964261B+7processes;original cleanup rejected.
 Operator releases originalPowerShell;no split/alternate/retry;formaltest roots reclaimed.
