@@ -11,10 +11,35 @@ page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()
 const button=name=>page.getByRole('button',{name,exact:true});
 const editor=()=>page.getByRole('dialog',{name:'编辑流程',exact:true});
 const until=async(check,label,timeout=60_000)=>{const end=Date.now()+timeout;while(Date.now()<end){if(await check())return;await page.waitForTimeout(100);}assert.fail(label);};
-const overflow=async()=>{const bad=await page.evaluate(()=>[...document.querySelectorAll('.wfEditor,.wfCanvas,.wfInspector,.wfRun,.wfStudio')].filter(e=>e.getClientRects().length&&e.scrollWidth>e.clientWidth+2).map(e=>e.className));assert.deepEqual(bad,[],'No horizontal scrolling inside workflow surfaces');};
+const overflow=async()=>{const bad=await page.evaluate(()=>[...document.querySelectorAll('.wfEditor,.wfCanvas,.wfInspector,.wfRun,.wfStudio,.taskEditor,.taskEditorBody,.taskWorkspace')].filter(e=>e.getClientRects().length&&e.scrollWidth>e.clientWidth+2).map(e=>e.className));assert.deepEqual(bad,[],'No horizontal scrolling inside workflow surfaces');};
 try{
  await page.waitForFunction(()=>!!window.__TAURI_INTERNALS__,undefined,{timeout:30_000});await page.waitForLoadState('domcontentloaded');assert.ok(await page.evaluate(()=>!!window.__TAURI_INTERNALS__));
- if(mode.startsWith('recovery-')){
+ if(mode.startsWith('triggers')){
+  const expected=readFileSync(resolve('desktop/dist/index.html'),'utf8').match(/src="([^"]+\.js)"/)[1];assert.equal(new URL(await page.locator('script[type=module]').getAttribute('src'),page.url()).pathname,expected,'Native WebView loads the final frontend entry');
+  const farms=()=>page.evaluate(()=>window.__TAURI_INTERNALS__.invoke('farm_list'));
+  const task=async title=>(await farms()).farms.find(t=>t.spec.name===title);
+  await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button(mode.includes('light')?'浅色':'深色').click();await button('完成').click();await page.getByRole('navigation').getByRole('button',{name:'任务中心',exact:true}).click();await button('任务').click();
+  const create=async(title,kind)=>{
+   await button('新建任务').first().click();const form=page.getByRole('dialog',{name:'新建任务',exact:true});await form.getByRole('textbox',{name:'任务名称',exact:true}).fill(title);await form.getByRole('combobox',{name:'执行内容',exact:true}).selectOption('workflow');
+   const flow=await page.evaluate(kind=>window.__TAURI_INTERNALS__.invoke('workflows',{action:'list',params:{}}).then(r=>r.items.find(d=>d.name==='Native trigger '+(kind==='interval'?'JavaScript':'Python'))),kind);
+   await form.getByRole('combobox',{name:'选择流程',exact:true}).selectOption(flow.id);await form.getByRole('checkbox',{name:'Script environment',exact:true}).check();await form.getByRole('combobox',{name:'运行安排',exact:true}).selectOption(kind);
+   if(kind==='interval'){await form.getByRole('spinbutton',{name:'间隔（分钟）',exact:true}).fill('1');await form.getByRole('spinbutton',{name:'每个环境的计划次数',exact:true}).fill('2');await form.getByRole('spinbutton',{name:'间隔（分钟）',exact:true}).fill('0');assert.equal(await form.getByRole('button',{name:'保存任务',exact:true}).isDisabled(),true);await form.getByRole('spinbutton',{name:'间隔（分钟）',exact:true}).fill('1');}
+   else{await form.getByRole('spinbutton',{name:'每个环境的打开触发上限',exact:true}).fill('2');assert.equal(await form.getByRole('checkbox',{name:'列表完成后关闭环境',exact:true}).count(),0);}
+   await form.getByRole('checkbox',{name:/允许此任务/}).check();await form.getByRole('button',{name:'保存任务',exact:true}).click();await form.waitFor({state:'detached'});return task(title);
+  };
+  if(mode==='triggers'){
+   let d=await create('原生间隔任务','interval');assert.equal(d.spec.trigger.every_minutes,1);assert.equal(d.spec.trigger.runs,2);
+   await until(async()=>{const row=await task('原生间隔任务');return row.history.length===2&&row.history.every(r=>r.state==='done');},'Native interval two actual browser runs',100000);
+   await button('原生间隔任务').click();await page.getByText('每 1 分钟 · 计划 2 次',{exact:true}).first().waitFor();
+   d=await create('原生打开触发任务','on_open');assert.equal(d.spec.close_after,false);assert.equal(d.history.length,0);
+   await page.getByRole('navigation').getByRole('button',{name:'环境',exact:true}).click();const row=page.getByRole('row').filter({hasText:'Script environment'});await row.getByRole('button',{name:'启动并切换',exact:true}).click();
+   await until(async()=>{const row=await task('原生打开触发任务');return row.history.length===1&&row.history[0].state==='done';},'Native on-open actual browser result');
+   await page.getByRole('navigation').getByRole('button',{name:'任务中心',exact:true}).click();await button('任务').click();await button('原生打开触发任务').click();await button('暂停派发').click();await until(async()=>(await task('原生打开触发任务')).paused,'Native pause readback');await button('恢复派发').click();await button('取消任务').click();await page.locator('.askScrim #ask-confirm').click();await until(async()=>(await task('原生打开触发任务')).cancelled,'Native cancel readback');
+   console.log('SCRIPT_TRIGGERS_WINDOWS_FLOW: PASS actual task controls create interval/open, invalid interval blocked, 2 actual browser slots, on-open result and pause/resume/cancel readback');
+  }else{
+   await button('新建任务').first().click();const form=page.getByRole('dialog',{name:'新建任务',exact:true});await form.getByRole('combobox',{name:'执行内容',exact:true}).selectOption('workflow');await form.getByRole('combobox',{name:'选择流程',exact:true}).waitFor();await form.getByRole('combobox',{name:'运行安排',exact:true}).selectOption('on_open');await form.getByRole('spinbutton',{name:'每个环境的打开触发上限',exact:true}).scrollIntoViewIfNeeded();await overflow();await page.screenshot({path:resolve('dist-win/script-'+mode+'.png')});await form.getByRole('spinbutton',{name:'每个环境的打开触发上限',exact:true}).focus();await page.keyboard.press('Escape');await page.locator('.askScrim #ask-confirm').click();await form.waitFor({state:'detached'});console.log('SCRIPT_TRIGGERS_VISUAL: PASS '+mode+' visible rules, keyboard, cancel and no horizontal overflow');
+  }
+ }else if(mode.startsWith('recovery-')){
   const call=(action,params={})=>page.evaluate(({action,params})=>window.__TAURI_INTERNALS__.invoke('workflows',{action,params}),{action,params});
   const list=()=>call('list');
   await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button(mode.includes('-light')?'浅色':'深色').click();await button('完成').click();

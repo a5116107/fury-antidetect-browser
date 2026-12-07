@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
 use rand::SeedableRng;
-fn once() -> Spec {
+pub(super) fn once() -> Spec {
     Spec {
         request_id: None,
         action: Action::Warm,
         workflow: None,
         once_at_ms: Some(1),
+        trigger: None,
         close_after: true,
         name: "Task".into(),
         urls: vec!["https://fixture.invalid/".into()],

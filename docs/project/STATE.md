@@ -1,18 +1,18 @@
 # Project state
 <!-- resume:start -->
-Fury/main->origin/custom/main;d521543 AG07 verified §38.10.3 and Fork-synced.
-EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=2verified/1partial/14pending.
-AG05ready11/14;cookie/cache/identity keep original EW dependencies.
-AG06/07 verified;20 encrypted unsaved buffers,CAS/consume/discard/copy;no auto run/trust.
-Win/Linux4 actual manager+Agent crashes each:new/existingJS/PY recover/save/retrust/browser.
-Oldversion cancel/confirm/undo/redo;history and accepted snapshots preserved;copy/conflicts PASS.
-Actual quota-manager retains current input;SQLite abort preserves ciphertext/buffer,retry PASS.
-878Rustpass/2oldignored;workflow22 eachOS;queue10;TS/unused/Vite;files/RPA/backup PASS.
-Final frontend DexICPGQ/eI34lSx7;dist-win/workflow-recovery-artifacts.json binds evidence.
-Win Agent957a7513;Linuxae9ab955;release/sidecar actual identity checked.
-Test roots/processes reclaimed;source+isolated delivery only,no real install/userdata/OSproxy.
-Next:AG08.1 interval original scheduler implementation;§38.11/38.11.1 contracts ready.
-AG08 on_open must fix borrowed-browser ownership/cancel-stop;interval independent,no closure.
+Fury/main->origin/custom/main;HEAD3e2abbe;AG08 verified §38.11.4;commit/push pending.
+EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=3verified/1partial/13pending.
+AG05ready11/14;AG06/07/08 verified;original EW/Firefox dependencies retained.
+AG08 interval1-1440min/1-100fixedslots;on_open1-100events;original Sessions/claim/executor.
+Only explicit localChromium opening triggers;borrowed random generation,no PID reuse/no CDP leak.
+Win/Linux JS/Python2slots/open/cancel/timeout/actual crash/generation/revoke PASS.
+Native Win/GTK create/results/pause/resume/cancel/readback;dark/light900/1280/keyboard PASS.
+Actual full backup restores interval/on_open fixed invocations/sessions,all paused PASS bothOS.
+886Rustpass/2oldignored;farm36 eachOS/trigger8;state14/workflow10/TS/noUnused/Vite PASS.
+Legacy tasks/two-hop/no-takeover/recovery/RPA/debug/backup PASS;test roots/processes reclaimed.
+Final AgentWin eaa100c0/Linuxe61ee180;frontendD90FcKky/eI34lSx7;script-triggers-artifacts.json.
+Source+isolated deliverables only;no real installation/userdata/OSproxy/external changes.
+Next:owned Fork sync;AG09 original19 MCP regression/local tools;Firefox branch keeps AG04.
 Historical host-rejected assets/bytecode remain;no alternate/retry;operator releases deletes.
 <!-- resume:end -->
 ## Goal and acceptance
@@ -47,9 +47,9 @@ Historical host-rejected assets/bytecode remain;no alternate/retry;operator rele
   Full Firefox domain/HTTP-cache dependencies remain open. EW23/24: complete
   two-core regression and native platform matrix pending; EW25/26: full final
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
-- AG original17: verified AG06/AG07 (2), partial AG05 (1), pending AG01–04/AG08–17 (14). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
+- AG original17: verified AG06/AG07/AG08 (3), partial AG05 (1), pending AG01–04/AG09–17 (13). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01–17; AG05 ready11/14+connection/last-use/delete/create/update verified; §38.8;
-  cookies/cache/identity remain with original EW dependencies. AG06/07 verified (§§38.9.1/38.10.3); encrypted draft/version recovery complete; AG08 triggers open.
+  cookies/cache/identity remain with original EW dependencies. AG06/07/08 verified (§§38.9.1/38.10.3/38.11.4); recovery and recurring/open triggers complete; AG09 open.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).

@@ -41,7 +41,7 @@ impl Agent {
         let id = work.plan.farm_id.clone().unwrap_or_default();
         let run = work.plan.run_id.clone().unwrap_or_default();
         if !self.farms.lock().await.active(&id, &work.profile_id, &run) {
-            let owns = work.resource == crate::farm::Resource::Profile && self
+            let owns = work.borrowed_generation.is_none() && work.resource == crate::farm::Resource::Profile && self
                 .running
                 .lock()
                 .await
@@ -127,57 +127,36 @@ impl Agent {
                 }
             }
         }else{None};
-        let already_open = self.running.lock().await.contains_key(pid);
-        if already_open {
-            if self
-                .running
-                .lock()
-                .await
-                .get(pid)
-                .and_then(|r| r.task_run.as_deref())
-                != Some(run)
-            {
-                let _ = self.farms.lock().await.fail(id, pid, run, "task.occupied");
-                return;
-            }
-        } else {
-            match self.launch(pid, None, None, None, None, true, false, false).await {
-                Ok(result) => {
-                    if let Some(r) = self
-                        .running
-                        .lock()
-                        .await
-                        .get_mut(pid)
-                        .filter(|r| result["pid"].as_u64() == Some(r.child.id() as u64))
-                    {
-                        r.task_run = Some(run.into());
-                    }
-                }
-                Err(_) => {
-                    let _ = self.farms.lock().await.fail(id, pid, run, "task.launch");
-                    return;
+        let borrowed=work.borrowed_generation.as_deref();
+        if let Some(generation)=borrowed {
+            let mut running=self.running.lock().await;
+            let Some(entry)=running.get_mut(pid).filter(|r|r.run_id==generation&&r.task_run.is_none()&&r.ws_endpoint.is_some()) else {
+                drop(running);let _=self.farms.lock().await.fail(id,pid,run,"task.triggerGeneration");return;
+            };
+            entry.task_run=Some(run.into());
+        }else{
+            let already_open = self.running.lock().await.contains_key(pid);
+            if already_open {
+                if self.running.lock().await.get(pid).and_then(|r|r.task_run.as_deref())!=Some(run){let _=self.farms.lock().await.fail(id,pid,run,"task.occupied");return;}
+            }else{
+                match self.launch(pid,None,None,None,None,true,false,false).await {
+                    Ok(result)=>{if let Some(r)=self.running.lock().await.get_mut(pid).filter(|r|result["pid"].as_u64()==Some(r.child.id() as u64)){r.task_run=Some(run.into());}},
+                    Err(_)=>{let _=self.farms.lock().await.fail(id,pid,run,"task.launch");return;}
                 }
             }
         }
-        if !self.farms.lock().await.active(id, pid, run) {
-            let cleanup = self.stop(pid).await.is_ok();
-            let out = if cleanup {
-                Outcome::Cancelled
-            } else {
-                Outcome::Failed {
-                    error: "task.cleanup".into(),
-                }
-            };
-            let _ = self.farms.lock().await.finish(id, pid, run, out, now());
-            return;
+        if !self.farms.lock().await.active(id,pid,run) {
+            let cleanup=self.release_task_browser(pid,run,borrowed,true).await;
+            let out=if cleanup{Outcome::Cancelled}else{Outcome::Failed{error:"task.cleanup".into()}};
+            let _=self.farms.lock().await.finish(id,pid,run,out,now());return;
         }
         let running = self.running.lock().await;
-        let entry = running.get(pid);
+        let entry = running.get(pid).filter(|r|borrowed.is_none_or(|generation|r.run_id==generation&&r.task_run.as_deref()==Some(run)));
         let ws = entry.and_then(|r| r.ws_endpoint.clone());
         let snapshot = entry.and_then(|r| r.health.clone());
         drop(running);
         if self.farms.lock().await.phase(id, run, "execute").is_err() {
-            let _ = self.stop(pid).await;
+            let _ = self.release_task_browser(pid,run,borrowed,true).await;
             return;
         }
         if work.action == Action::Warm {
@@ -259,23 +238,27 @@ impl Agent {
             }
         };
         let _ = self.farms.lock().await.phase(id, run, "close");
-        let outcome = if work.plan.close_after
-            || matches!(outcome, Outcome::Cancelled | Outcome::Failed { .. })
-        {
-            if self.stop(pid).await.is_ok() {
+        let close=work.plan.close_after||matches!(outcome,Outcome::Cancelled|Outcome::Failed{..});
+        let outcome = {
+            if self.release_task_browser(pid,run,borrowed,close).await {
                 outcome
             } else {
                 Outcome::Failed {
                     error: "task.cleanup".into(),
                 }
             }
-        } else {
-            outcome
         };
         let _ = self.farms.lock().await.finish(id, pid, run, outcome, now());
         if self.cleanup_workflow_records().await.is_err() {
             tracing::warn!("Workflow record reclamation did not complete");
         }
+    }
+
+    async fn release_task_browser(&self,pid:&str,run:&str,borrowed:Option<&str>,close:bool)->bool {
+        if let Some(generation)=borrowed {
+            if let Some(entry)=self.running.lock().await.get_mut(pid).filter(|r|r.run_id==generation&&r.task_run.as_deref()==Some(run)){entry.task_run=None;}
+            true
+        }else if close{self.stop(pid).await.is_ok()}else{true}
     }
 
     async fn execute_device_task(&self, work: Start) {

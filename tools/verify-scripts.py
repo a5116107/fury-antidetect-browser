@@ -118,6 +118,94 @@ def run(args):
         id=call('save',dict(id='',revision=0,name=language+' acceptance',notes='',graph=graph))['id']
         call('publish',dict(id=id,revision=1));create(id,error=True,code='script.untrusted');trust(id)
         return id
+    def verify_triggers():
+        nonlocal orphan_ws
+        profile=dict(id='',project_id=None,name='Trigger second environment',notes='',tags=[],status='',persona_id=persona['id'],fp_seed=76,proxy_id=None,timezone='Etc/UTC',languages=['en'],overrides={},start_urls=[],allow_no_proxy=True,last_opened_at=None)
+        profiles.append(agent.call('profiles.upsert',profile)['id'])
+        def create_trigger(id,pid,trigger):
+            d=doc(id);spec=dict(request_id=str(uuid.uuid4()),action='workflow',workflow=dict(id=id,version=d['versions'][-1]['number'],bindings={},debug=False),once_at_ms=None,trigger=trigger,
+                close_after=trigger['kind']!='on_open',name='Trigger '+d['name'],urls=[],days=1,sites_per_day=[1,1],hours=[0,24],dwell_seconds=[1,1],follow_link=False,at_once=1,set_stage=False)
+            return agent.call('farm.create',dict(spec=spec,targets=[dict(id=pid,name='Trigger environment',origin='local',timezone='Etc/UTC')]))['id']
+        docs=[];tasks=[];start=int(time.time()*1000)+2000
+        for index,language in enumerate(['javascript','python']):
+            source="async function main(c){await c.browser.navigate({url:"+json.dumps(url+'/trigger-'+language)+"});return {result:await c.browser.read({selector:'h1'})};}" if language=='javascript' else "def main(c):\n    c['browser'].navigate({'url':"+json.dumps(url+'/trigger-'+language)+"})\n    return {'result':c['browser'].read({'selector':'h1'})}\n"
+            id=save(language,source);d=doc(id);title='Trigger '+('JavaScript' if index==0 else 'Python');call('save',dict(id=id,revision=d['revision'],name=title,notes='',graph=d['draft']));docs.append(id)
+            tasks.append(create_trigger(id,profiles[index],dict(kind='interval',every_minutes=1,runs=2,start_at_ms=start)))
+        for tid in tasks:
+            def both_done():
+                rows=task(tid)['history']
+                if any(r['state'] not in ('running','done') for r in rows):
+                    print('SCRIPT_TRIGGER_SLOT_DIAGNOSTIC',[(r['state'],r['code'],r['phase'],r['planned_ms'],r['started_ms']) for r in rows],flush=True)
+                    raise AssertionError('An actual trigger slot did not complete')
+                return len(rows)==2 and all(r['state']=='done' for r in rows)
+            try:wait(both_done,'Actual two interval browser runs',100)
+            except BaseException:
+                print('SCRIPT_TRIGGER_TASK_DIAGNOSTIC',[(r['state'],r['code'],r['phase'],r['planned_ms'],r['started_ms']) for r in task(tid)['history']],flush=True);raise
+        for tid in tasks:
+            t=task(tid);assert len(t['history'])==2 and t['history'][1]['planned_ms']-t['history'][0]['planned_ms']==60000
+            for row in t['history']:assert call('trace',dict(task_id=tid,run_id=row['id']))['trace']['outputs']['result']['value']=='Ready'
+        assert not agent.call('status')['running']
+        print('SCRIPT_TRIGGER_INTERVAL: PASS actual JS/Python two fixed 1-minute slots each; immutable snapshots; real browser outputs; no overlap; browsers reclaimed',flush=True)
+        for id in docs:
+            tid=create_trigger(id,profiles[0],dict(kind='on_open',runs=2))
+            first=agent.call('profile.launch',dict(id=profiles[0],cdp=False,background=True))
+            assert not set(first)&{'debug_port','ws','ws_endpoint','bidi_endpoint'},'Internal open-trigger connection never leaks in an unrequested response'
+            row,result=complete(tid);assert row['state']=='done' and result['outputs']['result']['value']=='Ready'
+            assert task(tid)['tracks'][profiles[0]]['sessions'][0]['opened_generation']==first['run_id'] and alive(first['pid'])
+            agent.call('profile.launch',dict(id=profiles[0],cdp=False),error=True);assert len(task(tid)['history'])==1
+            agent.call('farm.pause',dict(id=tid,paused=True));agent.call('profile.stop',dict(id=profiles[0]));paused=agent.call('profile.launch',dict(id=profiles[0],cdp=False,background=True));time.sleep(1.2);assert len(task(tid)['history'])==1 and alive(paused['pid'])
+            agent.call('profile.stop',dict(id=profiles[0]));agent.call('farm.pause',dict(id=tid,paused=False));second=agent.call('profile.launch',dict(id=profiles[0],cdp=False,background=True));row,result=complete(tid)
+            assert row['state']=='done' and len(task(tid)['history'])==2 and alive(second['pid']);agent.call('profile.stop',dict(id=profiles[0]))
+            print('SCRIPT_TRIGGER_OPEN: PASS',doc(id)['draft']['script']['language'],'same launch generation/PID, no endpoint disclosure, repeated launch rejected, pause/no replay, completion keeps user browser open',flush=True)
+        watcher=create_trigger(docs[0],profiles[0],dict(kind='on_open',runs=1));row,_=complete(create(docs[0]));assert row['state']=='done' and not task(watcher)['history'];agent.call('farm.cancel',dict(id=watcher))
+        print('SCRIPT_TRIGGER_SELF_START: PASS existing task internal launch does not emit an open event',flush=True)
+        for language in ['javascript','python']:
+            source="async function main(){console.log('Started');await new Promise(r=>setTimeout(r,20000));return {result:1}}" if language=='javascript' else "def main(c):\n    import time\n    print('Started')\n    time.sleep(20)\n    return {'result':1}\n"
+            for ending in ['cancel','timeout']:
+                id=save(language,source,timeout=1000 if ending=='timeout' else 60000);tid=create_trigger(id,profiles[0],dict(kind='on_open',runs=1));opened=agent.call('profile.launch',dict(id=profiles[0],cdp=False,background=True))
+                wait(lambda:(v:=trace(tid)) and v.get('script') and 'Started' in v['script']['logs'],'Borrowed browser script started',30)
+                if ending=='cancel':agent.call('farm.cancel',dict(id=tid))
+                row,result=complete(tid);assert row['state']==('cancelled' if ending=='cancel' else 'failed'),row
+                if ending=='timeout':assert row['code']=='wf.timeout'
+                assert alive(opened['pid']) and profiles[0] in agent.call('status')['running'];agent.call('profile.stop',dict(id=profiles[0]))
+                print('SCRIPT_TRIGGER_BORROWED_END: PASS',language,ending,'leaves same user browser alive',flush=True)
+        # Finishing a task from an old opening must not close its replacement browser.
+        id=save('javascript',"async function main(c){console.log('Generation started');await new Promise(r=>setTimeout(r,1500));await c.browser.navigate({url:"+json.dumps(url+'/old-generation')+"});return {result:1}}")
+        tid=create_trigger(id,profiles[0],dict(kind='on_open',runs=1));old=agent.call('profile.launch',dict(id=profiles[0],cdp=False,background=True))
+        wait(lambda:(v:=trace(tid)) and v.get('script') and 'Generation started' in v['script']['logs'],'Original generation starts',30)
+        agent.call('profile.stop',dict(id=profiles[0]));replacement=agent.call('profile.launch',dict(id=profiles[0],cdp=False,background=True));row,_=complete(tid)
+        assert old['run_id']!=replacement['run_id'] and alive(replacement['pid']) and row['state']=='failed';agent.call('profile.stop',dict(id=profiles[0]))
+        print('SCRIPT_TRIGGER_GENERATION: PASS user close/reopen during execution; old connection fails without attaching or closing replacement generation',flush=True)
+        id=save('javascript',"async function main(){console.log('Open crash started');await new Promise(r=>setTimeout(r,60000));return {result:1}}")
+        tid=create_trigger(id,profiles[0],dict(kind='on_open',runs=2));opened=agent.call('profile.launch',dict(id=profiles[0],cdp=True,background=True));orphan_ws=opened['ws_endpoint']
+        wait(lambda:(v:=trace(tid)) and v.get('script') and 'Open crash started' in v['script']['logs'],'Actual borrowed script before Agent crash',30)
+        agent.process.kill();agent.process.wait(timeout=8);agent.log.close();agent.log=None;wf['health']['close_browser'](orphan_ws);orphan_ws=None;agent.start()
+        t=task(tid);assert t['paused'] and t['review_required'] and t['history'][-1]['state']=='interrupted';time.sleep(1.2);assert len(task(tid)['history'])==1 and not agent.call('status')['running']
+        agent.call('farm.acknowledge',dict(id=tid));agent.call('farm.pause',dict(id=tid,paused=False));time.sleep(1.2);assert len(task(tid)['history'])==1
+        new=agent.call('profile.launch',dict(id=profiles[0],cdp=False,background=True));assert new['run_id']!=opened['run_id'];wait(lambda:len(task(tid)['history'])==2,'New opening only after crash review',20);agent.call('farm.cancel',dict(id=tid));complete(tid);assert alive(new['pid']);agent.call('profile.stop',dict(id=profiles[0]))
+        print('SCRIPT_TRIGGER_CRASH: PASS actual Agent kill marks borrowed run interrupted; no replay/reopen after restart or resume; only a new random browser generation dispatches and cancel retains it',flush=True)
+        # The next planned interval checks the original trust, not a freshly trusted graph.
+        id=docs[0];tid=create_trigger(id,profiles[0],dict(kind='interval',every_minutes=1,runs=3,start_at_ms=int(time.time()*1000)+2000));d=doc(id);call('script.revoke',dict(id=id,revision=d['revision']));row,_=complete(tid);assert row['state']=='failed' and row['code']=='script.untrusted';assert task(tid)['paused'] and task(tid)['review_required'];assert not agent.call('status')['running']
+        print('SCRIPT_TRIGGER_REVOKE: PASS next slot checks original trust, stops future dispatch and requests review',flush=True)
+        if args.desktop:native(args,agent,home,url)
+    def verify_trigger_backup():
+        id=save('javascript','async function main(){return {result:1}}')
+        created=[]
+        for trigger in [dict(kind='interval',every_minutes=5,runs=3,start_at_ms=int(time.time()*1000)+300000),dict(kind='on_open',runs=3)]:
+            spec=dict(request_id=str(uuid.uuid4()),action='workflow',workflow=dict(id=id,version=1,bindings={},debug=False),once_at_ms=None,trigger=trigger,close_after=trigger['kind']!='on_open',name='Trigger backup '+trigger['kind'],urls=[],days=1,sites_per_day=[1,1],hours=[0,24],dwell_seconds=[1,1],follow_link=False,at_once=1,set_stage=False)
+            created.append(agent.call('farm.create',dict(spec=spec,targets=[dict(id=profiles[0],name='Script environment',origin='local',timezone='Etc/UTC')]))['id'])
+        before={tid:task(tid) for tid in created};backup=runpy.run_path(str(HERE/'verify-backup.py'))['job']
+        snapshot=backup(agent,dict(operation='create',directory=str(home/'backups')));assert snapshot['state']=='complete',snapshot
+        with helpers['fixture_home']('fury-trigger-restore-') as restoration:
+            restored=Path(restoration)/'copy';result=backup(agent,dict(operation='restore',path=snapshot['result']['path'],target=str(restored)));assert result['state']=='complete',result
+            copy=helpers['Agent'](args.agent.resolve(),args.core.resolve(),restored)
+            try:
+                copy.start();rows=copy.call('farm.list')['farms'];assert len(rows)==2
+                for d in rows:
+                    assert d['paused'] and not d['history'];assert d['spec']==before[d['id']]['spec'];assert d['tracks']==before[d['id']]['tracks']
+                assert not copy.call('status')['running']
+                print('SCRIPT_TRIGGER_BACKUP: PASS actual encrypted full backup restores both trigger kinds, exact fixed invocation/sessions and paused schedules; no dispatch',flush=True)
+            finally:copy.stop()
     def verify_recovery_storage():
         assert home.name.startswith('fury-scr-') and (home/'fury.db').is_file()
         graph=dict(inputs=[],outputs=[],steps=[])
@@ -173,6 +261,12 @@ def run(args):
         persona=next(p for p in agent.call('personas.list') if p['os'].startswith('Windows '))
         profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='Script environment',notes='',tags=[],status='',persona_id=persona['id'],fp_seed=75,
             proxy_id=None,timezone='Etc/UTC',languages=['en'],overrides={},start_urls=[],allow_no_proxy=True,last_opened_at=None))['id'];profiles.append(profile)
+        if args.triggers_backup_only:
+            verify_trigger_backup();return
+        if args.triggers_only:
+            verify_triggers();return
+        if args.triggers_native_only:
+            native(args,agent,home,url);return
         if args.recovery_storage_only:
             verify_recovery_storage();return
         if args.backpressure_only:
@@ -272,6 +366,13 @@ def run(args):
  print('SCRIPT_FIXTURE_CLEANUP: PASS owned home/processes removed; installed user data untouched',flush=True)
 
 def native(args,agent,home,url):
+    if args.triggers_only or args.triggers_native_only:
+        for language in ['javascript','python']:
+            title='Native trigger '+('JavaScript' if language=='javascript' else 'Python')
+            source="async function main(c){await c.browser.navigate({url:"+json.dumps(url+'/native-trigger')+"});return {result:await c.browser.read({selector:'h1'})};}" if language=='javascript' else "def main(c):\n    c['browser'].navigate({'url':"+json.dumps(url+'/native-trigger')+"})\n    return {'result':c['browser'].read({'selector':'h1'})}\n"
+            graph=dict(inputs=[],outputs=['result'],steps=[],script=dict(language=language,source=source,entrypoint='main',timeout_ms=60000,use_credentials=False))
+            id=agent.call('workflows.save',dict(id='',revision=0,name=title,notes='',graph=graph))['id'];params=dict(id=id,revision=1,version=0)
+            inspected=agent.call('workflows.script.inspect',params);agent.call('workflows.script.trust',{**params,**inspected,'confirmed':True});agent.call('workflows.publish',dict(id=id,revision=2))
     if os.name!='nt':return native_linux(args,agent,home,url)
     app=None
     with (home/'native-script.log').open('wb') as log:
@@ -287,6 +388,12 @@ def native(args,agent,home,url):
         wait(ready,'Actual script WebView',30)
         resize=runpy.run_path(str(HERE/'verify-proxy-session.py'))['window_size']
         modes=[('files',1280,800),('script-minimum-dark',900,560),('script-wide-dark',1280,800),('script-minimum-light',900,560),('script-wide-light',1280,800)] if args.files_only else [('script',1280,800),('script-minimum-dark',900,560),('script-wide-dark',1280,800),('script-minimum-light',900,560),('script-wide-light',1280,800)]
+        if args.triggers_only or args.triggers_native_only:
+            for mode,width,height in [('triggers',1280,800),('triggers-visual-dark-900',900,560),('triggers-visual-dark-1280',1280,800),('triggers-visual-light-900',900,560),('triggers-visual-light-1280',1280,800)]:
+                resize(app.pid,width,height)
+                subprocess.run(['node',str(HERE/'verify-workflows.mjs'),'http://127.0.0.1:9336',mode,url],check=True,timeout=160)
+            print('SCRIPT_TRIGGERS_WINDOWS_NATIVE: PASS actual interval and open-trigger task creation, readback/browser results, pause/resume/cancel; themes and keyboard',flush=True)
+            return
         if args.recovery_only:
             def verify(mode,width=1280,height=800):
                 resize(app.pid,width,height)
@@ -390,6 +497,43 @@ def native_linux(args,agent,home,url):
             if not tasks or not tasks[-1]['history']:return None
             task=tasks[-1];return agent.call('workflows.trace',dict(task_id=task['id'],run_id=task['history'][-1]['id']))['trace']
         click('Tasks');click('Workflows')
+        if args.triggers_only or args.triggers_native_only:
+            def tasks_tab():
+                matches=[n for n in nodes() if n.get_name()=='Tasks' and n.get_role()==Atspi.Role.PUSH_BUTTON]
+                assert len(matches)>=2;assert matches[-1].get_action_iface().do_action(0)
+            def task(title):return next(t for t in agent.call('farm.list')['farms'] if t['spec']['name']==title)
+            def combo(name,index):
+                node=find(name,(Atspi.Role.COMBO_BOX,));assert node.get_component_iface().grab_focus()
+                linux['owned_window'](app.pid,key=0xff50)
+                for _ in range(index):linux['owned_window'](app.pid,key=0xff54)
+                linux['owned_window'](app.pid,key=0xff0d)
+            def create_ui(title,kind):
+                click('New task');fill('Task name',title);combo('Action',2);find('Workflow',(Atspi.Role.COMBO_BOX,));combo('Workflow',1+next(i for i,d in enumerate([d for d in agent.call('workflows.list')['items'] if d['versions']]) if d['name']=='Native trigger '+('JavaScript' if kind=='interval' else 'Python')))
+                click('Script environment',(Atspi.Role.CHECK_BOX,));combo('Schedule',2 if kind=='interval' else 3)
+                find('Local Chromium environments only. Uses the selected',contains=True)
+                fill('Interval (minutes)' if kind=='interval' else 'Opening events per environment','1' if kind=='interval' else '2')
+                if kind=='interval':fill('Planned slots per environment','2')
+                click('Allow this task',roles=(Atspi.Role.CHECK_BOX,),contains=True);click('Save task');find(title,(Atspi.Role.PUSH_BUTTON,Atspi.Role.TOGGLE_BUTTON))
+            tasks_tab();create_ui('Native interval task','interval')
+            wait(lambda:len(task('Native interval task')['history'])==2 and all(r['state']=='done' for r in task('Native interval task')['history']),'Actual GTK two interval browser runs',100)
+            assert task('Native interval task')['spec']['trigger']['every_minutes']==1
+            create_ui('Native open task','on_open');d=task('Native open task');assert not d['history'] and not d['spec']['close_after']
+            pid=d['targets'][0]['id'];opened=agent.call('profile.launch',dict(id=pid,cdp=False,background=True));wait(lambda:task('Native open task')['history'] and task('Native open task')['history'][-1]['state']=='done','GTK-created open task actual browser',40)
+            assert alive(opened['pid']) and not set(opened)&{'debug_port','ws_endpoint'};agent.call('profile.stop',dict(id=pid))
+            click('Native open task');click('Pause dispatch');wait(lambda:task('Native open task')['paused'],'Native pause persisted',10);click('Resume dispatch');click('Cancel task');click('Cancel task');wait(lambda:task('Native open task')['cancelled'],'Native cancellation persisted',10)
+            print('SCRIPT_TRIGGERS_LINUX_FLOW: PASS actual GTK interval/open create, two browser slots, same borrowed browser and persisted pause/resume/cancel',flush=True)
+            for theme,label in [('dark','Dark'),('light','Light')]:
+                click('Settings');click(label);click('Done');click('Tasks');tasks_tab();click('New task');combo('Action',2);find('Workflow',(Atspi.Role.COMBO_BOX,));combo('Schedule',3);find('Runs trusted code',contains=True)
+                for width,height in [(900,560),(1280,800)]:
+                    path=HERE.parent/f'dist-win/script-triggers-linux-{theme}-{width}.png'
+                    linux['capture_window'](app.pid,width,height,path)
+                    assert find('Opening events per environment',(Atspi.Role.ENTRY,Atspi.Role.TEXT)).get_component_iface().grab_focus()
+                    linux['owned_window'](app.pid,key=0xff09)
+                    linux['capture_window'](app.pid,width,height,path)
+                assert find('Opening events per environment',(Atspi.Role.ENTRY,Atspi.Role.TEXT)).get_component_iface().grab_focus()
+                linux['owned_window'](app.pid,key=0xff1b);click('Discard draft')
+            print('SCRIPT_TRIGGERS_LINUX_NATIVE: PASS actual GTK interval/open create, two browser intervals and borrowed-browser result; persisted pause/resume/cancel; themes 900/1280 and keyboard',flush=True)
+            return
         if args.recovery_only:
             def call(action,**params):return agent.call('workflows.'+action,params)
             def saved(title):return next(d for d in call('list')['items'] if d['name']==title)
@@ -536,7 +680,7 @@ def native_linux(args,agent,home,url):
 if __name__=='__main__':
     sys.stdout.reconfigure(encoding='utf-8',errors='replace')
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--agent',type=Path,required=True);parser.add_argument('--core',type=Path,required=True)
-    parser.add_argument('--session-root',type=Path);parser.add_argument('--desktop',type=Path);parser.add_argument('--native-only',action='store_true');parser.add_argument('--limits-only',action='store_true');parser.add_argument('--backpressure-only',action='store_true');parser.add_argument('--files-only',action='store_true');parser.add_argument('--recovery-only',action='store_true');parser.add_argument('--recovery-storage-only',action='store_true');args=parser.parse_args()
+    parser.add_argument('--session-root',type=Path);parser.add_argument('--desktop',type=Path);parser.add_argument('--native-only',action='store_true');parser.add_argument('--limits-only',action='store_true');parser.add_argument('--backpressure-only',action='store_true');parser.add_argument('--files-only',action='store_true');parser.add_argument('--recovery-only',action='store_true');parser.add_argument('--recovery-storage-only',action='store_true');parser.add_argument('--triggers-only',action='store_true');parser.add_argument('--triggers-native-only',action='store_true');parser.add_argument('--triggers-backup-only',action='store_true');args=parser.parse_args()
     if linux and not args.session_root:
       with linux['native_display'](True),helpers['fixture_home']('fury-scr-session-') as name:
         root=Path(name);env=dict(os.environ)
@@ -551,6 +695,9 @@ if __name__=='__main__':
         if args.files_only:command.append('--files-only')
         if args.recovery_only:command.append('--recovery-only')
         if args.recovery_storage_only:command.append('--recovery-storage-only')
+        if args.triggers_only:command.append('--triggers-only')
+        if args.triggers_native_only:command.append('--triggers-native-only')
+        if args.triggers_backup_only:command.append('--triggers-backup-only')
         process=subprocess.Popen(command,env=env,start_new_session=True)
         try:assert process.wait(timeout=480)==0,'Isolated Linux script acceptance'
         finally:

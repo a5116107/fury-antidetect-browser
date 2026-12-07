@@ -264,6 +264,7 @@ export interface FarmSpec {
   action?: "warm" | "health" | "workflow" | "device_start" | "device_stop";
   workflow?: import("./workflow").WorkflowInvocation|null;
   once_at_ms?: number | null;
+  trigger?: {kind:"interval";every_minutes:number;runs:number;start_at_ms:number}|{kind:"on_open";runs:number}|null;
   close_after?: boolean;
   name: string;
   urls: string[];

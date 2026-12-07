@@ -2772,7 +2772,7 @@ impl Agent {
                         let d=self.store.device(&t.id).await?.ok_or_else(||Coded{code:"task.deviceMissing",message:"task.deviceMissing".into()})?;
                         t.name=d.name;t.timezone=None;
                     }else if let Some(p) = local.iter().find(|p| p.id == t.id) {
-                        if spec.workflow.as_ref().is_some_and(|w|w.script_trust.is_some()) && crate::gecko::is_pin(p.overrides.core_version.as_deref()) {return Err(crate::workflow::error("script.chromiumOnly"));}
+                        if (spec.trigger.is_some()||spec.workflow.as_ref().is_some_and(|w|w.script_trust.is_some())) && crate::gecko::is_pin(p.overrides.core_version.as_deref()) {return Err(crate::workflow::error("script.chromiumOnly"));}
                         t.name = p.name.clone();
                         let exit = p.proxy.as_ref().and_then(|x| proxies.iter().find(|q| q.id == x.id)).and_then(|q| q.last_timezone.clone());
                         t.timezone = p.timezone.clone().or(exit).or(t.timezone.take());
@@ -3478,7 +3478,15 @@ impl Agent {
                     let fid=params["task_id"].as_str().unwrap_or("");
                     if !self.farms.lock().await.active(fid,&id,run){return Err(Coded{code:"task.changed",message:"task.changed".into()}.into());}
                 }
-                let result=self.launch(&id,server,lock_token,inline,team,cdp,background,headless).await?;
+                let watch=task.is_none()&&inline.is_none()&&self.farms.lock().await.watches_open(&id)
+                    &&self.store.profile(&id).await?.is_some_and(|p|!crate::gecko::is_pin(p.overrides.core_version.as_deref()));
+                let mut result=self.launch(&id,server,lock_token,inline,team,cdp||watch,background,headless).await?;
+                if watch {
+                    let generation=result["run_id"].as_str().unwrap_or("");
+                    let starts=self.farms.lock().await.opened(&id,generation,chrono::Utc::now().timestamp_millis().max(0) as u64);
+                    match starts {Ok(starts)=>{for work in starts{let _=self.begin_task(work).await;}},Err(_)=>{tracing::warn!("Open-trigger claim persistence failed; browser kept open without dispatch");}}
+                    if !cdp {if let Some(object)=result.as_object_mut(){for key in ["debug_port","ws","ws_endpoint","bidi_endpoint"]{object.remove(key);}}}
+                }
                 if let Some(run)=task {
                     if let Some(r)=self.running.lock().await.get_mut(&id).filter(|r|result["pid"].as_u64()==Some(r.child.id() as u64)){r.task_run=Some(run.into());}
                 }

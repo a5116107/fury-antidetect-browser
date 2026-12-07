@@ -13,6 +13,8 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::warm;
+mod trigger;
+pub use trigger::Trigger;
 
 /// More than this is a different product.
 pub const MAX_DAYS: u32 = 90;
@@ -78,6 +80,8 @@ pub struct Spec {
     /// None keeps the existing profile-timezone daily schedule.
     #[serde(default)]
     pub once_at_ms: Option<u64>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub trigger: Option<Trigger>,
     #[serde(default = "yes")]
     pub close_after: bool,
 
@@ -142,6 +146,7 @@ fn default_at_once() -> u32 {
 
 impl Spec {
     pub fn check(&self) -> anyhow::Result<()> {
+        self.check_trigger()?;
         if self.action.is_device() && (!self.urls.is_empty() || self.workflow.is_some() || self.close_after || self.follow_link || self.set_stage) {
             return Err(err("task.deviceParameters"));
         }
@@ -226,6 +231,8 @@ pub enum Outcome {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub opened_generation: Option<String>,
     #[serde(default = "run_id")]
     pub run_id: String,
 
@@ -321,6 +328,8 @@ pub struct Run {
 /// A local session the agent is to start now.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Start {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub borrowed_generation: Option<String>,
     #[serde(default)]
     pub resource: Resource,
     pub action: Action,
@@ -408,6 +417,7 @@ impl Farms {
                     tasks.len() <= 100
                         && tasks.iter().all(|f| {
                             f.spec.check().is_ok()
+                                && f.valid_trigger_tracks()
                                 && !f.targets.is_empty()
                                 && f.targets.len() <= 100
                                 && f.history.len() <= 100
@@ -438,6 +448,7 @@ impl Farms {
             return me;
         }
         for farm in &mut me.list {
+            farm.skip_trigger_slots(ms(Utc::now()),"task.triggerMissed",false);
             let mut interrupted = false;
             for (pid, track) in &mut farm.tracks {
                 for s in track.sessions.iter_mut().filter(|s| s.in_flight()) {
@@ -553,13 +564,14 @@ impl Farms {
                 .collect(),
             ..spec
         };
+        let tracks=spec.trigger_tracks(&targets,now_ms)?;
         // Different tasks may queue for a profile; the single dispatcher owns its exclusion.
         self.list.push(Farm {
             id: id.clone(),
             created_ms: now_ms,
             spec,
             targets,
-            tracks: BTreeMap::new(),
+            tracks,
             paused: false,
             cancelled: false,
             review_required: false,
@@ -588,6 +600,7 @@ impl Farms {
             return Err(err("task.review"));
         }
         f.paused = paused;
+        if !paused {f.skip_trigger_slots(ms(Utc::now()),"task.triggerMissed",false);}
         f.revision += 1;
         self.save()?;
         Ok(true)
@@ -695,6 +708,10 @@ impl Farms {
             tr.last_error = r.code.clone();
         }
         s.ended = Some(outcome);
+        if f.spec.trigger.is_some() {
+            tr.days_done=tr.sessions.iter().filter(|s|s.ended.is_some()).count() as u32;
+            if tr.last_error.as_deref().is_some_and(trigger::authority_error) {f.paused=true;f.review_required=true;}
+        }
         f.revision += 1;
         self.save()?;
         Ok(true)
@@ -710,6 +727,7 @@ impl Farms {
             .find(|s| s.run_id == run)
             .unwrap();
         Ok(Start {
+            borrowed_generation:s.opened_generation.clone(),
             resource: f.targets.iter().find(|t|t.id==pid).unwrap().resource,
             action: f.spec.action,
             workflow: f.spec.workflow.clone(),
@@ -818,6 +836,7 @@ impl Farms {
         if f.in_flight() > 0 {
             return Err(err("task.running"));
         }
+        if matches!(f.spec.trigger,Some(Trigger::OnOpen{..})){return Err(err("task.triggerRetry"));}
         let mut profiles = HashSet::new();
         for rid in runs {
             let run = f
@@ -851,7 +870,7 @@ impl Farms {
                     s.at_ms = now;
                 }
             }
-            tr.days_done = tr.days_done.min(f.spec.days - 1);
+            tr.days_done = tr.days_done.min(f.spec.occurrences() - 1);
             tr.window_end_ms = now + 24 * 60 * 60 * 1000;
         }
         f.cancelled = false;
@@ -922,6 +941,7 @@ impl Farms {
         let tr = f.tracks.get_mut(pid).unwrap();
         let s = tr.sessions.iter_mut().find(|s| s.waiting()).unwrap();
         s.started_ms = Some(now);
+        let borrowed_generation=s.opened_generation.clone();
         let plan = session_plan(&f.spec, &f.id, &s.run_id, &s.urls);
         f.history.push(Run {
             id: s.run_id.clone(),
@@ -939,15 +959,10 @@ impl Farms {
             },
             code: None,
         });
-        while f.history.len() > 100 {
-            if let Some(old) = f.history.iter().position(|r| r.state != "running") {
-                f.history.remove(old);
-            } else {
-                break;
-            }
-        }
+        f.trim_history();
         f.revision += 1;
         Start {
+            borrowed_generation,
             resource: f.targets.iter().find(|t|t.id==pid).unwrap().resource,
             action: f.spec.action,
             workflow: f.spec.workflow.clone(),
@@ -998,6 +1013,7 @@ impl Farms {
         {
             let mut room = (f.spec.at_once as usize).saturating_sub(f.in_flight());
             let mut ready = Vec::new();
+            if f.spec.trigger.is_some(){continue;}
             for t in &f.targets {
                 let tr = f.tracks.entry(t.id.clone()).or_default();
                 if tr.days_done >= f.spec.days {
@@ -1022,6 +1038,7 @@ impl Farms {
                         tr.day = Some("once".into());
                         tr.window_end_ms = u64::MAX;
                         tr.sessions.push(Session {
+                            opened_generation:None,
                             run_id: run_id(),
                             at_ms: f.spec.once_at_ms.unwrap(),
                             urls: f.spec.urls.clone(),
@@ -1090,6 +1107,7 @@ impl Farms {
                 }
             }
         }
+        starts.extend(self.step_triggers(now_ms,open,&mut occupied,&mut capacity));
         if self.save().is_err() {
             return Vec::new();
         }
@@ -1102,7 +1120,7 @@ impl Farm {
             || self.targets.iter().all(|t| {
                 self.tracks
                     .get(&t.id)
-                    .is_some_and(|tr| tr.days_done >= self.spec.days)
+                    .is_some_and(|tr| tr.days_done >= self.spec.occurrences())
             })
     }
 }
@@ -1215,6 +1233,7 @@ pub fn plan_day(
         // still ends before the next one is due.
         let at = ms(begin) + slot * i as u64 + rng.gen_range(0..=slot * 6 / 10);
         sessions.push(Session {
+            opened_generation:None,
             run_id: run_id(),
             at_ms: at,
             urls: mine.to_vec(),
@@ -1234,3 +1253,5 @@ mod tests;
 
 #[cfg(test)]
 mod task_tests;
+#[cfg(test)]
+mod trigger_tests;

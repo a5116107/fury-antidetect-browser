@@ -165,6 +165,40 @@ history and accepted task snapshots are preserved; the original trust-revocation
 rules still apply to those tasks. A recovered point is not an automatic approval
 to run a previously accepted script again.
 
+#### Repeating workflows and running when an environment opens
+
+Create a task from a **published workflow** and select local Chromium environments.
+Under **Schedule**, choose **At regular intervals** (every 1–1,440 minutes, with
+1–100 planned slots per environment) or **When an environment opens** (up to
+1–100 new opening events per environment). Review the frequency, start time,
+targets and event limit before consenting and saving. Code and selected inputs
+stay pinned to the task's accepted version; later library edits do not replace it.
+
+Interval tasks keep a fixed schedule. If a time passes while the Agent is offline
+or the task is paused, that slot is skipped rather than replayed. A browser already
+open or occupied by another task is left alone and its slot is recorded as skipped.
+The task table counts **processed slots**, not successful runs; details show the
+actual success, failure or skip reason. Global concurrency remains six.
+
+An open-trigger task runs inside the **same browser you explicitly open**. It does
+not apply to an environment already open when the task was saved, nor to browsers
+started internally by other tasks. Success, timeout and cancellation leave your
+browser open. Paused and busy opening events are not queued for later. Only new
+local Chromium openings are supported; team and Firefox access is not granted.
+Internal automation access is enabled only for a matching task; an ordinary launch
+response does not acquire debugger URLs it did not request.
+
+**Pause dispatch** lets current work finish and stops future dispatch. **Cancel
+task** also stops active task actions; it closes only browsers the task itself
+started, not browsers borrowed by an open trigger. An Agent crash marks an active
+run interrupted and pauses it for review. Open-trigger tasks do not replay an old
+opening: review and resume, then explicitly open the environment again.
+
+A trust, interpreter or credential-reference change stops subsequent recurring
+runs for review. Re-trusting code does not revive an old task's accepted trust
+snapshot. Create a new task from the reviewed version when that authorization
+has changed. Schedules restored from a full backup start paused.
+
 #### Importing and exporting workflow files
 
 In **Workflows**, **Import file** opens the OS file chooser for UTF-8 `.js`,

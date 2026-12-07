@@ -8,6 +8,7 @@ fn spec() -> Spec {
         action: Action::Warm,
         workflow: None,
         once_at_ms: None,
+        trigger: None,
         close_after: true,
         name: "t".into(),
         urls: (0..20).map(|i| format!("https://s{i}.example/")).collect(),

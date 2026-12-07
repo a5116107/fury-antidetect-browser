@@ -24,7 +24,12 @@ if(process.argv[2]==='--model'){
   const mixed=row('device_start','skipped','task.deviceAlready');
   mixed.targets.push({id:'b'});mixed.tracks.b={sessions:[{ended:{kind:'failed'}}]};mixed.history.push({profile_id:'b',state:'failed',code:'pool.exhausted'});
   assert.equal(taskState(mixed),'partial','A confirmed no-op plus one failed device is a partial batch, not all failed');
-  console.log('TASK_STATE_MODEL: PASS (10 actual function assertions: device no-op/cancel/effect/error/interruption and old browser compatibility)');
+  const interval=row('workflow','done');interval.spec.trigger={kind:'interval',runs:3,every_minutes:1,start_at_ms:1};interval.spec.once_at_ms=null;
+  interval.tracks.a={days_done:1,sessions:[{ended:{kind:'done'}},{ended:null},{ended:null}]};assert.equal(taskState(interval),'queued');
+  interval.tracks.a={days_done:3,sessions:[{ended:{kind:'done'}},{ended:{kind:'skipped'}},{ended:{kind:'done'}}]};assert.equal(taskState(interval),'partial','A skipped earlier slot is not hidden by the final success');
+  interval.tracks.a.sessions=interval.tracks.a.sessions.map(()=>({ended:{kind:'skipped'}}));assert.equal(taskState(interval),'skipped');
+  interval.tracks.a.sessions=interval.tracks.a.sessions.map(()=>({ended:{kind:'done'}}));assert.equal(taskState(interval),'done');
+  console.log('TASK_STATE_MODEL: PASS (14 actual function assertions: recurring progress/skips and device no-op/cancel/effect/error/interruption and old browser compatibility)');
   process.exit(0);
 }
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));

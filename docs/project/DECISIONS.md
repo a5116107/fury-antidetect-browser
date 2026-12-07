@@ -2674,3 +2674,16 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - AG07.3三个过渡JS assets C-hU9hwh／BByYdKIg／Bcdv4HAT共8983321B，原已拒删bytecode verify-scripts.cpython-311.pyc现87721B；同一已拒删根原位保留、不换工具／搬移／重试。最终DexICPGQ／eI34lSx7为当前验证产物，缓存和回滚保留。
 - 源码提交d521543已推送用户官方Fork的custom/main；GitHub git/ref查询遇unexpected EOF，改用git ls-remote独立读回远端d521543d81039b67d10ef55f78e7616d62dd73d2，与本地一致。官方upstream push禁用、Fork Actions仍disabled；未发行或覆盖安装。
 - 新AG07私有Windows测试根／WebView与Linux测试根／环境namespace进程实际均为0；保留最终证据、兼容缓存和已有回滚。最终运行产物及前端hash已绑定dist-win/workflow-recovery-artifacts.json。
+
+## 2026-12-07 AG08 原调度器与浏览器借用
+
+- interval在原Spec／Sessions预排1–100个固定时刻，复用原claim／history／executor；错过／忙碌记为跳过，恢复只保留未来，不堆积补跑。未新增依赖、脚本库存或第二调度器。
+- on_open只在明确profile.launch成功后发事件，内部任务launch抑制；原Running.run_id随机代际绑定借用。结束路径统一release_task_browser，借用只释放同一代task_run，不stop用户浏览器；未请求CDP的原启动响应不返回内部连接字段。失效信任暂停后项，旧发布／任务快照不被替换。
+- 新红测试5项证实原Spec会忽略未知trigger而退回daily，固定时刻／防重入／离线规则原先未实现；原位实现后模型通过。已存trigger的数量／local targets／generation形态另行验证，损坏文件保留原字节且不派发。历史裁剪统一到Farm::trim_history，移除重复循环。
+- Windows两语言间隔两轮与打开触发、取消／超时保留原浏览器已通过实际运行；Linux首次间隔等待超时没有充分根因证据，增加状态／错误码最小诊断后原断言通过，不将这次未知异常归因为产品已修复。最终产物将继续完成同一实际矩阵。
+- Linux原生验收器先误点同名侧栏Tasks而未切工作区标签，再把任务行aria-pressed的toggle当普通button；分别按同一实际控件的末个Tasks和toggle角色定位。未放宽两轮浏览器结果／状态落库断言；不将控件定位失败说成产品执行故障。
+- 最终运行矩阵增加实际用户关闭／重新打开：旧任务在旧连接失败，替代浏览器PID／代际仍存活，未接管新代；两平台Agent实际kill后标中断并暂停，恢复本身不重放，只新打开才产生后续事件。
+- 完整备份的新增验证最初把restore目标放在活跃源home内，原保护返回backup.directoryInvalid；改为独立的task-owned恢复根，保留原目录保护。最终两平台加密备份／恢复两类trigger、固定Invocation／Sessions完全一致且全部暂停，测试根退出清理。
+- GTK视觉验收在窗口改尺寸后发Escape曾留在combo弹层，后按同一Opening events输入定位焦点再发键；没有取消确认就不算退出。截图在resize后重新焦点与Tab使视口完成滚动，再覆盖同一路径，不积累重复图片。
+- AG08原父项完整验收通过，见PRODUCT_MATURITY §38.11.4。AG17计数由2／1／14变为3／1／13；PM／EW原总数不变。source／实际产物身份／真实用户旅程分别取证，不把unit或health成功当运行完成。
+- AG08过渡assets BfjpFP6v／M9bTbk_4／Cq6nde-P共9009907B，处于历史宿主拒删assets根；原位保留，不换工具／搬移／重试。最终D90FcKky／eI34lSx7为当前验证入口；缓存与原回滚保留。Windows私有测试根／WebView和Linux namespace进程实际均为0。
