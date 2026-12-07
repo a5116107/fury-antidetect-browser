@@ -2672,3 +2672,5 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - Linux恢复流程已实测四次强制退出及旧版本闭环；边界验收器还修正了实际英文错误文本匹配，并在另存成功后等待Close可用且定位焦点再按Escape，避免在保存锁仍生效或焦点尚在已退出确认框时发键。保留真正退出、输入和原流程不变的断言。
 - AG07原父项完整恢复验收通过（PRODUCT_MATURITY §38.10.3）；计数从AG17=1／2／14变为2／1／14。原PM14=11／3、EW26=12／10／4保持不变。实际SQLite失败测试在私有库建触发器并finally删除，不触碰真实数据。
 - AG07.3三个过渡JS assets C-hU9hwh／BByYdKIg／Bcdv4HAT共8983321B，原已拒删bytecode verify-scripts.cpython-311.pyc现87721B；同一已拒删根原位保留、不换工具／搬移／重试。最终DexICPGQ／eI34lSx7为当前验证产物，缓存和回滚保留。
+- 源码提交d521543已推送用户官方Fork的custom/main；GitHub git/ref查询遇unexpected EOF，改用git ls-remote独立读回远端d521543d81039b67d10ef55f78e7616d62dd73d2，与本地一致。官方upstream push禁用、Fork Actions仍disabled；未发行或覆盖安装。
+- 新AG07私有Windows测试根／WebView与Linux测试根／环境namespace进程实际均为0；保留最终证据、兼容缓存和已有回滚。最终运行产物及前端hash已绑定dist-win/workflow-recovery-artifacts.json。

@@ -2748,3 +2748,21 @@ claim、原farm分发和Workflow Hub，以及现有TaskEditor。当前只有once
    自启动抑制、on_open不关原浏览器、任务与结果重开读回、明暗／键盘；失败
    保留原已接受快照与执行状态。沿原dist-win证据与私有测试根清理，不建第二
    调度库。模型测试、实际加载和用户旅程三层证据分别记录。
+
+### 38.11.1 AG08 已确认的执行边界
+
+接续AG07时已定位原位修改点，不重新建调度服务：farm.rs的Spec::check、
+Farms::load／step／due／take／claim／finish与Farm::finished；tasks.rs的原
+信任校验、launch和结束路径；TaskEditor和原任务状态投影。原once／daily的
+默认序列化与还原必须保持，interval先独立通过原claim与状态落库验收。
+
+当前on_open的真实阻碍不是缺一个下拉框：ipc/tasks.rs原执行入口会拒绝
+已打开但task_run不等于当前claim的环境（task.occupied），而取消／失败路径
+会调用stop，包含启动后撤销和执行收尾两处。因此直接把打开事件塞进原
+Start会误用所有权，可能关闭用户打开的环境。必须在原Start及running锁上
+区分任务拥有的启动和只借用当前启动代际，并逐条验证取消／失败不关闭原
+浏览器；重启不能凭PID复用借用权。该源码结论不是on_open已通过资格。
+
+AG08.1 interval仍无上述外部依赖，按§38.11的原任务继续实现；on_open生命周期
+资格是另一条独立验收，不能因它待验证而冻结interval，也不能将其伪装成启动
+后再额外打开一个环境。此前脚本Chromium本地权限边界和版本快照必须保留。

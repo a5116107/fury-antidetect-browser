@@ -1,6 +1,6 @@
 # Project state
 <!-- resume:start -->
-Fury/main->origin/custom/main;AG07 recovery verified §38.10.3;commit/push pending.
+Fury/main->origin/custom/main;d521543 AG07 verified §38.10.3 and Fork-synced.
 EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=2verified/1partial/14pending.
 AG05ready11/14;cookie/cache/identity keep original EW dependencies.
 AG06/07 verified;20 encrypted unsaved buffers,CAS/consume/discard/copy;no auto run/trust.
@@ -11,8 +11,8 @@ Actual quota-manager retains current input;SQLite abort preserves ciphertext/buf
 Final frontend DexICPGQ/eI34lSx7;dist-win/workflow-recovery-artifacts.json binds evidence.
 Win Agent957a7513;Linuxae9ab955;release/sidecar actual identity checked.
 Test roots/processes reclaimed;source+isolated delivery only,no real install/userdata/OSproxy.
-Next:finish owned Fork sync;AG08 §38.11 interval/on_open original scheduler ready.
-AG08 model/tasks/ownership acceptance retained;no second scheduler or premature closure.
+Next:AG08.1 interval original scheduler implementation;§38.11/38.11.1 contracts ready.
+AG08 on_open must fix borrowed-browser ownership/cancel-stop;interval independent,no closure.
 Historical host-rejected assets/bytecode remain;no alternate/retry;operator releases deletes.
 <!-- resume:end -->
 ## Goal and acceptance
