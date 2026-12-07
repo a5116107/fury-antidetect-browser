@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Page commands share the original per-profile lifecycle lease.
+use super::{core_error, str_param, Agent, Coded};
+use crate::browse::tabs;
+use anyhow::{ensure, Result};
+use serde_json::{json, Value};
+
+pub(super) fn error(error: anyhow::Error) -> anyhow::Error {
+    let (code, message) = match error.to_string().as_str() {
+        "page.invalidRequest" => ("page.invalidRequest", "Use the documented tab arguments and a UUID request identifier."),
+        "page.invalidTarget" => ("page.invalidTarget", "Use the exact top-level tab identifier returned by the current tab list."),
+        "page.runChanged" => ("page.runChanged", "This environment run changed. Read its tabs again before retrying; this request made no tab change."),
+        "page.runRequired" => ("page.runRequired", "Read the tab list and include its run_id as expected_run_id."),
+        "page.tabMissing" => ("page.tabMissing", "That tab is no longer available in this environment. Read the list and explicitly select a current tab."),
+        "page.confirmClose" => ("page.confirmClose", "Confirm the exact tab with the person before submitting confirmed=true."),
+        "page.keepLastTab" => ("page.keepLastTab", "Keep the last website tab open. Use the separate environment stop action to close the browser."),
+        "page.receiptLimit" => ("page.receiptLimit", "This run has reached its 200 tab-creation receipts. Existing tabs remain usable; no new tab was created."),
+        "page.requestConflict" => ("page.requestConflict", "This request identifier already belongs to different tab-creation arguments. No new tab was created."),
+        "page.tabLimit" => ("page.tabLimit", "This browser exceeds the 200-tab management limit. Close excess tabs in its own window before retrying."),
+        "page.siteAddressRequired" => ("page.siteAddressRequired", "Open an http(s) website or about:blank, rather than browser settings, local files or executable addresses."),
+        "page.addressCredentials" => ("page.addressCredentials", "Use a website address without embedded credentials. Keep authentication in the normal browser sign-in flow."),
+        "page.invalidAddress" => ("page.invalidAddress", "Enter a complete website address with a valid host."),
+        "page.localOnly" => ("page.localOnly", "Tab management currently applies to environments stored on this computer."),
+        "page.noTabs" => ("page.noTabs", "There is no available website tab. Open a website tab in this environment first."),
+        _ => return error,
+    };
+    Coded {
+        code,
+        message: message.into(),
+    }
+    .into()
+}
+
+impl Agent {
+    pub(super) async fn page_request(&self, method: &str, mut params: Value) -> Result<Value> {
+        let id = str_param(&params, "id")?;
+        let tab_request = if method == "page.tabs" {
+            Some(
+                serde_json::from_value::<tabs::Request>(params.clone())
+                    .map_err(|_| anyhow::anyhow!("page.invalidRequest"))?,
+            )
+        } else {
+            None
+        };
+        if let Some(tab) = params.get("tab_id") {
+            let tab = tab
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("page.invalidTarget"))?;
+            tabs::validate_id(tab)?;
+            ensure!(
+                params["expected_run_id"].as_str().is_some(),
+                "page.runRequired"
+            );
+        }
+        if let Some(run) = params.get("expected_run_id").filter(|run| !run.is_null()) {
+            ensure!(
+                run.as_str().is_some_and(|s| !s.trim().is_empty()),
+                "page.runRequired"
+            );
+        }
+        let _operation = self.profile_operation(&id).await?;
+        let (run, ws, background, gecko, mut selection) = {
+            let mut running = self.running.lock().await;
+            let alive = running
+                .get_mut(&id)
+                .is_some_and(|entry| matches!(entry.child.try_wait(), Ok(None)));
+            let entry = running
+                .get_mut(&id)
+                .filter(|_| alive)
+                .ok_or_else(|| Coded {
+                    code: "err.pageNotOpen",
+                    message: "Start this environment explicitly before using its page tools".into(),
+                })?;
+            if let Some(request) = &tab_request {
+                ensure!(entry.server.is_none(), "page.localOnly");
+                request.validate(&entry.run_id)?;
+            }
+            ensure!(
+                params["expected_run_id"]
+                    .as_str()
+                    .is_none_or(|run| run == entry.run_id),
+                "page.runChanged"
+            );
+            let ws = entry.ws_endpoint.clone().ok_or_else(||Coded {code:"err.pageNoCdp",message:"This environment has no automation port; retain it and explicitly reopen in automation mode before page control".into()})?;
+            (
+                entry.run_id.clone(),
+                ws,
+                entry.background,
+                entry.gecko,
+                entry.tabs.clone(),
+            )
+        };
+        let out = if let Some(request) = tab_request {
+            let result = selection.execute(&ws, &request.command).await;
+            if let Some(entry) = self
+                .running
+                .lock()
+                .await
+                .get_mut(&id)
+                .filter(|entry| entry.run_id == run)
+            {
+                entry.tabs = selection;
+            }
+            result
+        } else {
+            if params.get("tab_id").is_none() {
+                if let Some(tab) = &selection.selected {
+                    params["tab_id"] = json!(tab);
+                }
+            }
+            let result =
+                crate::browse::dispatch(method, &ws, &params, background, &mut selection).await;
+            if let Ok(value) = &result {
+                if let Some(tab) = value["tab_id"].as_str() {
+                    if selection.selected.is_none() {
+                        selection.selected = Some(tab.into());
+                    }
+                }
+            }
+            if let Some(entry) = self
+                .running
+                .lock()
+                .await
+                .get_mut(&id)
+                .filter(|entry| entry.run_id == run)
+            {
+                entry.tabs = selection;
+            }
+            result
+        };
+        let mut out = out.map_err(core_error)?;
+        if let Some(object) = out.as_object_mut() {
+            object.insert("run_id".into(), json!(run));
+            object.insert(
+                "engine".into(),
+                json!(if gecko { "firefox" } else { "chromium" }),
+            );
+        }
+        Ok(out)
+    }
+}

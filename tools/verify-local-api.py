@@ -132,13 +132,10 @@ def compatibility_backend(agent, port, args, exit_config):
     assert call('POST','/api/v1/group/create',{**payload,'group_name':'conflict'},**{'Idempotency-Key':'compat-create'})[0]==409
     assert agent.call('profileGroups.list')['groups'][0]['id']==group,'Actual group domain readback'
     engines=[('CHROMIUM',{})]
-    link=None
+    binding=None
     if args.gecko_root:
-        root=args.gecko_root.resolve()
-        manifest=json.loads((root/'manifest.json').read_text(encoding="utf-8"))
-        link=agent.home/'core-versions'/manifest['version'];link.parent.mkdir(exist_ok=True)
-        if os.name=='nt':subprocess.run(['cmd','/c','mklink','/J',str(link),str(root)],capture_output=True,check=True)
-        else:link.symlink_to(root,target_is_directory=True)
+        binding=helpers['fixture_core'](agent.home,args.gecko_root)
+        manifest=binding.__enter__()
         engines.append(('FIREFOX',dict(core_version=manifest['version'])))
     if getattr(args,'gecko_archive',None):
         assert args.gecko_archive.is_file(),'Provide the existing verified Gecko archive'
@@ -287,9 +284,7 @@ def compatibility_backend(agent, port, args, exit_config):
     finally:
         for id in agent.call('status')['running']:
             agent.call('profile.stop',dict(id=id))
-        if link:
-            if os.name=='nt':subprocess.run(['cmd','/c','rmdir',str(link)],check=True,capture_output=True)
-            else:link.unlink()
+        if binding:binding.__exit__(None,None,None)
     compatibility_delete_authority(agent,port,spec)
     # Old clients saving only their original fields preserve compatibility settings.
     agent.call('localApi.settings.save',dict(enabled=False,port=free_port()))

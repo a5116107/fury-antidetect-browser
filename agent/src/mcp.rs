@@ -67,11 +67,16 @@ struct Tool {
 impl Tool {
     fn input_schema(&self) -> Value {
         let mut schema = (self.schema)();
+        if page_method(self.name).is_some() {
+            schema["properties"]["tab_id"] = json!({"type":"string","description":"An exact top-level id from fury_list_tabs; pair with expected_run_id"});
+            schema["properties"]["expected_run_id"] = json!({"type":"string","description":"The run_id from fury_list_tabs; old runs are rejected"});
+            schema["dependentRequired"] = json!({"tab_id":["expected_run_id"]});
+        }
         schema["additionalProperties"] = json!(false);
         for (name, field) in schema["properties"].as_object_mut().unwrap() {
             match field["type"].as_str() {
                 Some("string") => {
-                    if matches!(name.as_str(), "profile" | "workflow" | "task_id" | "request_id" | "name") {
+                    if matches!(name.as_str(), "profile" | "workflow" | "task_id" | "request_id" | "name" | "tab_id" | "expected_run_id") {
                         field["minLength"] = json!(1);
                     }
                     field["maxLength"] = json!(match name.as_str() {
@@ -81,6 +86,7 @@ impl Tool {
                         "url" | "proxy_line" => 8192,
                         _ => 256,
                     });
+                    if matches!(name.as_str(), "request_id" | "expected_run_id") { field["format"] = json!("uuid"); }
                 }
                 Some("array") => {
                     field["maxItems"] = json!(100);
@@ -130,6 +136,15 @@ fn validate_arguments(value: &Value, schema: &Value, field: &str) -> anyhow::Res
                     ensure!(object.contains_key(key), "{key} is required");
                 }
             }
+            if let Some(dependencies) = schema["dependentRequired"].as_object() {
+                for (key, required) in dependencies {
+                    if object.contains_key(key) {
+                        for field in required.as_array().into_iter().flatten().filter_map(Value::as_str) {
+                            ensure!(object.contains_key(field), "{field} is required with {key}");
+                        }
+                    }
+                }
+            }
             for (key, value) in object {
                 let property = schema["properties"].get(key).ok_or_else(|| anyhow::anyhow!("unsupported tool argument"))?;
                 validate_arguments(value, property, key)?;
@@ -139,6 +154,7 @@ fn validate_arguments(value: &Value, schema: &Value, field: &str) -> anyhow::Res
             let text = value.as_str().ok_or_else(|| anyhow::anyhow!("{field} must be a string"))?;
             ensure!(schema["minLength"].as_u64().unwrap_or(0) == 0 || !text.trim().is_empty(), "{field} must not be blank");
             ensure!(text.chars().count() <= schema["maxLength"].as_u64().unwrap_or(u64::MAX) as usize, "{field} exceeds its length limit");
+            if schema["format"] == "uuid" { ensure!(uuid::Uuid::parse_str(text).is_ok(), "{field} must be a UUID"); }
         }
         Some("integer") => {
             let number = value.as_u64().ok_or_else(|| anyhow::anyhow!("{field} must be a non-negative integer"))?;
@@ -161,7 +177,30 @@ fn profile_arg() -> Value {
     json!({ "type": "string", "description": "Profile id, or its exact name as shown in Fury" })
 }
 
+fn page_method(name: &str) -> Option<&'static str> {
+    match name {
+        "fury_open_url" => Some("page.navigate"), "fury_read_page" => Some("page.read"),
+        "fury_click" => Some("page.click"), "fury_type" => Some("page.type"),
+        "fury_screenshot" => Some("page.screenshot"), _ => None,
+    }
+}
+
+fn tab_schema(action: &str) -> Value {
+    let mut schema=json!({"type":"object","properties":{"profile":profile_arg()},"required":["profile"]});
+    let mut fields=vec![];
+    if action!="list" { fields.push("expected_run_id"); }
+    if action=="open" { fields.extend(["url","request_id"]); }
+    if action=="select" || action=="close" { fields.push("tab_id"); }
+    for field in fields {schema["properties"][field]=json!({"type":"string"});schema["required"].as_array_mut().unwrap().push(json!(field));}
+    if action=="close" {schema["properties"]["confirmed"]=json!({"type":"boolean","enum":[true]});schema["required"].as_array_mut().unwrap().push(json!("confirmed"));}
+    schema
+}
+
 const TOOLS: &[Tool] = &[
+    Tool {name:"fury_list_tabs",description:"List this local running environment's top-level website tabs, selected tab and run_id. Addresses omit credentials, query and fragment. Requires an existing automation-enabled browser; never launches another browser.",schema:||tab_schema("list")},
+    Tool {name:"fury_open_tab",description:"Open and select a website tab in the exact run returned by fury_list_tabs. Use a fresh UUID request_id and preserve that id and identical arguments for uncertain retries. Results distinguish ready from load_failed/not_ready; retrying never creates another tab. Up to 200 creation receipts per run.",schema:||tab_schema("open")},
+    Tool {name:"fury_select_tab",description:"Select an exact tab from fury_list_tabs in the same environment run. Subsequent page tools use that selection; an externally closed tab reports missing rather than switching to another page.",schema:||tab_schema("select")},
+    Tool {name:"fury_close_tab",description:"Close only the named top-level tab in the exact environment run after the person confirms it. Requires confirmed=true. Keeps the last website tab and leaves other environments running; closing the environment uses fury_stop_profile separately.",schema:||tab_schema("close")},
     Tool {
         name: "fury_status",
         description: "Fury's version, whether the browser is installed, and which profiles are open.",
@@ -581,51 +620,31 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
                 return Ok(text(&json!({ "opened": name, "id": id, "page_tools": false,
                     "note": "the window is open, but this profile does not allow automation" })));
             }
-            Ok(text(&json!({ "opened": name, "id": id, "page_tools": true, "background": background })))
+            Ok(text(&json!({ "opened": name, "id": id, "page_tools": true, "background": background, "run_id":r.get("run_id"), "engine":r.get("engine") })))
         }
         "fury_stop_profile" => {
             let (id, name) = resolve(backend, args).await?;
             backend("profile.stop", json!({ "id": id })).await?;
             Ok(text(&json!({ "closed": name, "id": id })))
         }
-        "fury_open_url" => {
-            let (id, _) = resolve(backend, args).await?;
-            let url = s(args, "url").ok_or_else(|| anyhow::anyhow!("url is required"))?;
-            Ok(text(&backend("page.navigate", json!({ "id": id, "url": url })).await?))
+        "fury_list_tabs" | "fury_open_tab" | "fury_select_tab" | "fury_close_tab" => {
+            let (id, _) = resolve(backend,args).await?;
+            let action=match name {"fury_list_tabs"=>"list","fury_open_tab"=>"open","fury_select_tab"=>"select",_=>"close"};
+            let mut command=args.clone();
+            command.as_object_mut().unwrap().remove("profile");
+            command.as_object_mut().unwrap().remove("expected_run_id");
+            command["action"]=json!(action);
+            Ok(text(&backend("page.tabs",json!({"id":id,"expected_run_id":args.get("expected_run_id"),"command":command})).await?))
         }
-        "fury_read_page" => {
-            let (id, _) = resolve(backend, args).await?;
-            let mut p = json!({ "id": id });
-            if let Some(n) = args.get("max_chars").and_then(Value::as_u64) {
-                p["max_chars"] = json!(n);
-            }
-            Ok(text(&backend("page.read", p).await?))
-        }
-        "fury_click" => {
-            let (id, _) = resolve(backend, args).await?;
-            let n = args.get("element").and_then(Value::as_u64).ok_or_else(|| anyhow::anyhow!("element is required"))?;
-            Ok(text(&backend("page.click", json!({ "id": id, "element": n })).await?))
-        }
-        "fury_type" => {
-            let (id, _) = resolve(backend, args).await?;
-            let mut p = json!({
-                "id": id,
-                "text": args.get("text").and_then(Value::as_str).unwrap_or_default(),
-                "submit": args.get("submit").and_then(Value::as_bool).unwrap_or(false),
-            });
-            if let Some(n) = args.get("element").and_then(Value::as_u64) {
-                p["element"] = json!(n);
-            }
-            Ok(text(&backend("page.type", p).await?))
-        }
-        "fury_screenshot" => {
-            let (id, _) = resolve(backend, args).await?;
-            let mut r = backend("page.screenshot", json!({ "id": id })).await?;
-            let image = r.as_object_mut().and_then(|o| o.remove("image")).unwrap_or(Value::Null);
-            let mut content = text(&r);
-            if let (Some(data), Some(mime)) = (image.get("data"), image.get("mime")) {
-                content.push(json!({ "type": "image", "data": data, "mimeType": mime }));
-            }
+        name if page_method(name).is_some() => {
+            let (id, _) = resolve(backend,args).await?;
+            let mut params=args.clone();
+            params.as_object_mut().unwrap().remove("profile");params["id"]=json!(id);
+            let mut value=backend(page_method(name).unwrap(),params).await?;
+            if name!="fury_screenshot" {return Ok(text(&value));}
+            let image=value.as_object_mut().and_then(|v|v.remove("image")).unwrap_or(Value::Null);
+            let mut content=text(&value);
+            if let (Some(data),Some(mime))=(image.get("data"),image.get("mime")) {content.push(json!({"type":"image","data":data,"mimeType":mime}));}
             Ok(content)
         }
         "fury_warm_up" => {
@@ -994,6 +1013,28 @@ mod tests {
         let tools = r["result"]["tools"].as_array().unwrap();
         assert_eq!(tools.len(), TOOLS.len());
         assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
+    }
+
+    #[tokio::test]
+    async fn tabs_catalog_requires_generation_and_explicit_close_consent() {
+        let b = fake();
+        let r = handle(&*b, json!({"id":1,"method":"tools/list"})).await.unwrap();
+        for name in ["fury_list_tabs", "fury_open_tab", "fury_select_tab", "fury_close_tab"] {
+            let tool = r["result"]["tools"].as_array().unwrap().iter().find(|tool| tool["name"] == name)
+                .unwrap_or_else(|| panic!("Missing original AG09 tab tool: {name}"));
+            if name != "fury_list_tabs" {
+                assert!(tool["inputSchema"]["required"].as_array().unwrap().contains(&json!("expected_run_id")));
+            }
+        }
+        let denied: Box<Backend> = Box::new(|_, _| Box::pin(async {panic!("An invalid tab request reached IPC")}));
+        for (name,args) in [
+            ("fury_open_tab",json!({"profile":"p1","url":"https://example.com","request_id":"x"})),
+            ("fury_select_tab",json!({"profile":"p1","tab_id":" ","expected_run_id":"r"})),
+            ("fury_close_tab",json!({"profile":"p1","tab_id":"t","expected_run_id":"r","confirmed":false})),
+            ("fury_read_page",json!({"profile":"p1","tab_id":"t"})),
+        ] {
+            assert_eq!(call(&*denied,name,args).await["isError"],true);
+        }
     }
 
     #[tokio::test]

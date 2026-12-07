@@ -30,6 +30,7 @@ mod workflows;
 mod backup;
 mod cookies;
 mod activity;
+mod page;
 #[path = "profile_write/agent.rs"]
 mod profile_write;
 
@@ -195,6 +196,7 @@ struct Running {
     ws_endpoint: Option<String>,
     health: Option<crate::health::Snapshot>,
     task_run: Option<String>,
+    tabs: crate::browse::tabs::State,
     /// Started in the background (MCP's `background: true`). The page tools
     /// then tell the page it has focus while they act on it; see browse.rs.
     background: bool,
@@ -3528,39 +3530,7 @@ impl Agent {
                     }
                 }
             }
-            "page.navigate" | "page.read" | "page.click" | "page.type" | "page.screenshot" => {
-                let id = str_param(&params, "id")?;
-                let ws = {
-                    let mut running = self.running.lock().await;
-                    // A browser that has gone is not open, and its entry stays
-                    // for the reaper to tear down (see profiles.list).
-                    let alive = running
-                        .get_mut(&id)
-                        .is_some_and(|entry| matches!(entry.child.try_wait(), Ok(None)));
-                    match running.get(&id).filter(|_| alive) {
-                        None => {
-                            return Err(Coded {
-                                code: "err.pageNotOpen",
-                                message: "this profile is not open. Start it with fury_start_profile first".into(),
-                            }
-                            .into())
-                        }
-                        Some(r) => (r.ws_endpoint.clone(), r.background),
-                    }
-                };
-                let (ws, background) = ws;
-                let Some(ws) = ws else {
-                    return Err(Coded {
-                        code: "err.pageNoCdp",
-                        message: "this profile was opened without the automation port (from the Fury window, \
-                                  for instance), so its page cannot be driven. Close it with fury_stop_profile \
-                                  and start it again with fury_start_profile"
-                            .into(),
-                    }
-                    .into());
-                };
-                crate::browse::dispatch(method, &ws, &params, background).await.map_err(core_error)
-            }
+            "page.navigate" | "page.read" | "page.click" | "page.type" | "page.screenshot" | "page.tabs" => self.page_request(method, params).await.map_err(page::error),
 
             "credentials.list" => {
                 let profile_id = str_param(&params, "profile_id")?;
@@ -4418,6 +4388,7 @@ impl Agent {
                 ws_endpoint: cdp_endpoint.as_ref().map(|(_, ws)| ws.clone()),
                 health,
                 task_run: None,
+                tabs: Default::default(),
                 background,
                 relay: relay_guard.0.take().unwrap(),
                 server: server.map(|s| (s, pulled_version)),
@@ -5044,7 +5015,7 @@ mod tests {
             run_id: "test-run".into(), headless: false, gecko: false,
             child, proxy_lease_id: Some(lease.id.clone()), server: None, profile_key: None,
             key_generation: None, lock_token: None, heartbeat: None,
-            _core_lease: None, ws_endpoint: None, health: None, task_run: None, background: false, relay: tokio::spawn(async {}),
+            _core_lease: None, ws_endpoint: None, health: None, task_run: None, tabs: Default::default(), background: false, relay: tokio::spawn(async {}),
         });
         let stopped = agent.stop(profile_id).await.unwrap();
         assert_eq!(stopped["stopped"], true);
@@ -5329,6 +5300,7 @@ mod exit_check_tests {
                 ws_endpoint: None,
                 health: None,
                 task_run: None,
+                tabs: Default::default(),
                 background: false,
                 relay: tokio::spawn(async {}),
             },

@@ -186,6 +186,8 @@ export function AssistantsView() {
           <div className="settingsGroup">
             <h2>{t("ai.can")}</h2>
             <p>{t("ai.canList")}</p>
+            <h3>{t("ai.tabs")}</h3>
+            <p>{t("ai.tabsHint")}</p>
             <p className="hint">{t("ai.cannot")}</p>
           </div>
         </>

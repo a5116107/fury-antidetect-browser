@@ -2913,6 +2913,80 @@ MCP 12／farm 37／桌面连接 8 项在对应平台通过；TS noUnused／Vite 
 EW 26 的 12／10／4 与 PM 14 的 11／3 保持原口径；Firefox、剩余工具授权与最终
 安装／签名／物理设备等观察不因本节成功而提前关闭。
 
+#### 38.12.2 AG09 多标签管理的执行合同（2026-12-07）
+
+沿原 MCP／page IPC／browse／CDP 与 BiDi 实现列出、新建、选择、关闭顶级标签，
+不新增监听服务或浏览器实例，不把 Firefox BiDi 声称为 Playwright。只操作已明确
+以自动化模式启动的本机环境；团队、受限内核和无自动化端口仍受原启动边界约束。
+该分支属于 AG09 原“标签管理”验收，不增加父项或提前关闭 AG09。
+
+- 列表返回本次 run_id、稳定 tab_id 和所选标签；后续页面读取／输入／截图使用
+  同一选择，不依赖目标数组顺序。选择随本次运行结束失效，不写入环境数据。
+  显式 tab_id 必须属于同一运行的顶级页面，iframe／Worker／浏览器设置页不接受；
+  标签被外部关闭后报告失效，不悄悄换另一页。
+- 新建／选择／关闭要求列表读到的 expected_run_id；明确关闭确认且保留最后一个
+  标签，关闭整个环境仍走原生命周期。借用浏览器不因断开 MCP 或结束 BiDi 会话
+  而被关闭。页面操作使用原逐环境操作保护，与停止／重启互斥。
+- 新建使用调用者 UUID 幂等标识，运行内相同请求回同一结果，异参冲突不另建。
+  回执只留运行内、有界且不通过淘汰旧回执静默重复创建；容量满明确拒绝新建。
+  列表地址隐去 userinfo／query／fragment，不输出调试端点或协议原始错误。
+- 原单页工具继续可用，可显式指定 tab_id＋expected_run_id；严格参数与公开 schema
+  一致，空白／未知字段／跨环境／旧运行／错参在副作用前拒绝。
+- Windows／Linux 真实 Chromium／Camoufox 分别验证两标签选择读写、原标签和另一
+  环境保留、关闭确认／最后标签保护、重复请求／异参／并发、外部关页、停止重开
+  旧请求失效、MCP 断开后浏览器保留，以及原 19＋4 回归和连接页实际工具数。
+  源码／产物／真实结果独立取证，新增测试成功与失败均回收私有资源。
+
+Firefox Playwright、完整表单／明确文件上传、网络／控制台／追踪及逐连接授权
+仍是 AG09 原剩余验收；本分支不赋予新文件读取、Cookie、扩展或团队权限。
+
+##### 38.12.2.1 多标签分支的真实闭环（2026-12-07）
+
+AG09 原“标签管理”分支已实现并在 Windows／Linux 的 Chromium158 与
+Camoufox159 四组合实际验证；AG09 父项仍 partial，原17／26／14总数不变。
+新增 fury_list_tabs／fury_open_tab／fury_select_tab／fury_close_tab，原19＋4
+保持，连接页实际检测27工具。原页面五工具合并同一参数转发／截图转换路径，
+由40行降为11行，未保留第二实现；原“第一个context”无调用方法已删除。
+所有新增动作沿原逐环境操作保护，原代理、身份、数据库、团队权限不变。
+
+已观察：两标签精确选择／显式读取／输入点击／截图，指定读取不暗改选择；
+未确认关闭、跨环境target、旧run、无自动化端口、浏览器设置／磁盘／带凭据URL
+均拒绝。并发双stdio客户端同UUID仅一真实新页，相同回执读回／异参拒绝，
+关页后重放旧创建也不复建；最后网站标签保留。Chromium独立协议关页及Firefox
+网页自身window.close后，旧选择报missing而不转第一页；原页面和另一个环境
+保留。关闭／重新启动后旧run拒绝，断开stdio后两浏览器仍运行。加载失败以
+已创建回执报告，失败导航重试不生成新target；协议丢失创建确认另有实际本地
+WebSocket红案／回执测试，不把超时重新创建。正式验收器的成功／失败／重跑
+均先正常stop环境，再释放原生连接、借用内核link与私有根。
+
+Firefox资格额外证实两个独立问题：context UUID属于session而非浏览器run；
+且单个Camoufox只接受一个活跃BiDi session。沿原Client改为endpoint弱引用
+注册、锁内顺序调用；Running保留页面租约，Cookie／健康等仍借用同一个Client，
+最后消费者才session.end。真实标签操作后原Cookie导出继续成功；单元精确观察
+两个消费者仅一次session.new、前者退出不结束后者，最后一次退出才session.end。
+该修正不把BiDi地址称作Playwright，也不放宽Cookie的原分区／权限限制。
+
+构建与验证：`cargo test --locked --workspace` 904 passed／0 failed／2原ignored；
+browse6／BiDi5／MCP13焦点用例通过；TS noUnused／Vite、Ruff F、模块rustfmt、
+Python语法与diff检查通过。原19＋4两语言／间隔／打开事件／取消／撤信任实际
+回归在两平台exit0；11条兼容路由真实双核回归通过。Windows与GTK连接页的
+按钮、键盘、27工具结果、多标签提示、明暗900×560／1280×800均通过，截图
+已查看；Windows原生确认加载当前入口BRZFQY1A，CSS D5augzgU。
+实际Agent／sidecar Win564a2d30…、Linux84dc0b93…精确一致；对应源码／产物／
+证据指纹见 `dist-win/mcp-tabs-artifacts.json`。主证据：
+`mcp-tabs-{windows,linux}-runtime.log`、`mcp-tabs-{windows,linux}-regression.log`、
+`mcp-tabs-workspace-tests.log`、`mcp-tabs-compatibility-regression.log`；失败证据
+保留 `mcp-tabs-red.log` 与 `mcp-tabs-bidi-context-red.log`，不以新通过覆盖红案。
+
+源码与隔离产物交付；未安装／发布、未动真实环境或系统代理。正式MCP私有根
+及浏览器／WebView／X11生命周期回收；另一个即席BiDi红案探针仍有宿主清理
+例外：fury-tab-bidi-k_2es_b2，95文件／43,939,864字节，最终盘点7个进程。
+原完整原生清理请求被宿主拒绝，释放者host/operator；不拆分、换工具或重试。
+因此“全机本任务资源全部回收”仍等待该释放，不以Git干净冒充磁盘／进程清理。
+前端原BZj6rwzZ.js3,013,624B处于已拒删assets根，保留原入口回滚／证据，不再
+重复删除。原Firefox Playwright、完整表单／文件授权上传、网络／控制台／追踪、
+逐连接授权与撤销继续沿AG09原验收推进；本分支完成不替它们关单。
+
 ### 38.13 AG16 项目内嵌套业务组实施与验收合同
 
 复用已完成 EW15–18 的业务组／成员／共享 rank／个人视图和权限，不因 AG09

@@ -2742,3 +2742,13 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - AG16完整原父项关闭，AG17原总数变为4 verified／2 partial／11 pending；EW26和PM14计数不变。最终前端BZj6rwzZ／D5augzgU；898 Rust通过、0失败、2原ignored。最小证据与摘要沿PRODUCT_MATURITY §38.13.1，安装与真实用户数据未改。
 - 两平台新测试根／Agent／WebView／GTK／私有X11进程在成功和失败后均回收。过渡assets index-B0f9lKDw.js3013859B、index-C32FVN35.css114792B、index-CNUlz_KQ.js3013590B，共6142241B处于历史宿主拒删的同一desktop/dist/assets根，原位保留、不重复请求或换工具。当前入口、最小错误证据、缓存和原回滚保持。
 - AG16源码提交 `b50b354198566a33d0ab67374712b066086eb0a1` 已推送用户官方Fork的 `custom/main`，独立 `git ls-remote` 精确一致；Fork Actions明确为false，官方upstream push仍禁用。本次最终Agent／sidecar Win `76e321af…`、Linux `b1aba35c…` 一致，新产物再次通过原生树／恢复和MCP原19＋4。原生／MCP私有根独立盘点两平台0；交付文档单独收口，不发行、安装或迁移真实服务。
+
+## 2026-12-07 AG09 多标签的原生协议边界
+
+- 原生 Camoufox159 同一 run／同一 about:blank 连续两次独立 BiDi session.new 实测返回不同 context UUID；`mcp-tabs-bidi-context-red.log` 保留证据。MCP选中标签必须沿本次 Running 持有的同一原生会话，旧“每次连接取第一个context”路径删除；Cookie／其他独立消费者仍使用独立Client并结束自己会话，不扩大团队或Cookie权限。
+- 同一红案的即席探针只执行了Agent.stop，没有正常停止已打开的Firefox，遗留 `%TEMP%/fury-tab-bidi-k_2es_b2` 及8个严格路径匹配进程。已盘点95files／43939864B；本次原生PowerShell“逐PID创建时间／命令复核后关闭并删除精确临时根”的请求被宿主策略拒绝，整个请求未执行。原位保留，不以另一工具、拆分或重试绕过；释放者为host/operator，条件是放行原始清理请求。后续正式验收器已先逐环境正常stop，再回收link／私有根，失败亦保留最小日志。
+
+- 进一步真实运行证实Camoufox159在已有活跃BiDi会话时对第二个session.new返回session not created。原Client已原位改为每endpoint弱引用注册的共享连接，Running持有页上下文租约；Cookie／health等通过同一Client借用，最后消费者才session.end，不建立第二套协议或丢弃原导入导出逻辑。实际Windows标签后Cookie服务读回通过；网页自己的关闭按钮用于独立关闭观察，不绕过单会话限制。
+
+- 最终四组合真实标签验收通过，包括加载失败的创建回执重试。关闭确认与真实target消失分开等待，避免CDP已接受关闭但目标尚未销毁时下一次列表误判；显式读/截图不暗改已选标签。原HTTP11路由双核、MCP原19＋4、原生27工具提示及904 Rust回归通过。原始scope不增加“全功能MCP完成”计数，AG09仍partial。
+- 最终正式MCP私有根Windows0；Linux的原生/stdio/私有X11由真实验收器回收。早期宿主保留探针最终只读盘点为95文件43939864B及7进程（其中1先前进程自然退出），原拒绝未被绕过。前端过渡BZj6rwzZ.js3013624B仍处于已拒删assets根；当前BRZFQY1A/D5augzgU及最小红案/最终证据保留。用户环境、系统代理、真实安装和外部服务无变化。

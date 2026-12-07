@@ -1,20 +1,21 @@
 # Project state
 <!-- resume:start -->
-Fury/main->origin/custom/main;AG16 implb50b354 verified+synced §38.13.1;deliverydocs follow.
+Fury/main->origin/custom/main;HEAD06bffe0 synced;AG09 tabs closing §38.12.2.1.
 EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=4verified/2partial/11pending.
-AG16 same-project/max5/subtree move/delete promotes;noACL/profiledatachanges.
-SQLite11incl flat upgradePASS;PG0028 rollback/FK/cycle/depth/RLS69PASS;teamAPI PASS.
-Actual Win/GTK five-level create/move/order/delete/error/stale/reopen/themes PASS.
-Full encryptedbackup independentrestore exact parents/ranks/revisions/membersPASS.
-Layout red416px fixed bounded grid;GTK named error alert verified;oldflatpaths removed.
-Final frontendBZj6rwzZ/D5augzgU;AgentWin76e321af/Linuxb1aba35c;sidecarsmatch;nativePASS.
-Rustworkspace898PASS/0failed/2existingignored;TS/Vite/model/ruff/rustfmtPASS.
-Actual100groups/10k workspace regressionPASS;Win/LinuxMCP19+4 and compatibility11routesPASS.
-Evidence group-tree-artifacts.json + group-tree-{windows-native,linux-runtime,...}.log.
-Next AG09 original local tabs/forms/upload/network/console/trace+connector authority;AG04 open.
-No real install/userdata/teamservice/schema/OSproxy changes;source+isolated artifacts only.
-Task fixtures/processes0 both platforms;source+Fork tipsmatch;oldassets6142241B protected.
-Historical rejects:operator releases original native deletes;no alternate/retry.
+OriginalAG09 tabs branch:4 tools+legacy19+workflow4=27;fullparent remains partial.
+Actual Win/Linux Chromium158+Camoufox159 tabs/failureload matrixPASS;AG09 tabs verified.
+Exact selected/explicittab;close consent/lasttab;runfence;UUID replay/conflict/race;no retarget.
+BiDi contextUUID session-scoped+one active session proved;originalClient shared/finalleaseend.
+OriginalCookie coexist/stdio disconnect preserve browsers verified;no new authority.
+904RustPASS/0failed/2oldignored;TS/Vite/ruff/rustfmtPASS;11compatibility dualcorePASS.
+Finalagents Win564a2d30/Linux84dc0b93;sidecarsmatch;frontendBRZFQY1A/D5augzgU.
+Win/Linux legacy19+4+native27/catalog/themes900/1280PASS;new help screenshots inspected.
+Evidence mcp-tabs-{windows,linux}-{runtime,regression}.log;mcp-tabs-artifacts.json bindings.
+Next commit/push;thenAG09 forms/upload/network/console/trace/connector authority;AG04 open.
+One original checkout;source+isolated only;no install/userdata/teamservice/OSproxy edits.
+Host-held probe fury-tab-bidi-k_2es_b2 95files43939864B+7processes;original cleanup rejected.
+Operator releases originalPowerShell;no split/alternate/retry;formaltest roots reclaimed.
+Historical host-rejected assets retained;BZj6rwzZ.js3013624B superseded;currentBRZFQY1A retained.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
@@ -50,7 +51,7 @@ Historical rejects:operator releases original native deletes;no alternate/retry.
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
 - AG original17: verified AG06/AG07/AG08/AG16 (4), partial AG05/AG09 (2), pending AG01–04/AG10–15/AG17 (11). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01–17; AG05 ready11/14+connection/last-use/delete/create/update verified; §38.8;
-  cookies/cache/identity remain with original EW dependencies. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §38.12.1 local slice verified; Firefox/tools/connector gaps retained.
+  cookies/cache/identity remain with original EW dependencies. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1/38.12.2.1 local+tabs verified; Firefox/forms/upload/observability/connector gaps retained.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).

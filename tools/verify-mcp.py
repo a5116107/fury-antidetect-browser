@@ -27,19 +27,24 @@ LEGACY_TOOLS = {
     'fury_warm_status', 'fury_farm_plan', 'fury_farm_status',
 }
 WORKFLOW_TOOLS = {'fury_list_workflows', 'fury_schedule_workflow', 'fury_task_status', 'fury_task_control'}
+TAB_TOOLS = {'fury_list_tabs', 'fury_open_tab', 'fury_select_tab', 'fury_close_tab'}
+TOOL_COUNT = len(LEGACY_TOOLS | WORKFLOW_TOOLS | TAB_TOOLS)
+VISITED = set()
 
 
 @contextlib.contextmanager
 def origin():
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            VISITED.add(self.path.split('?')[0])
             body = b'''<!doctype html><meta charset="utf-8"><title>MCP fixture</title>
 <h1>MCP browser verified</h1><label>Message <input id="message"></label>
 <label>Password <input type="password" value="MCP_FORM_SECRET"></label>
 <input autocomplete="current-password" value="MCP_CURRENT_SECRET">
 <input autocomplete="new-password" value="MCP_NEW_SECRET">
 <input autocomplete="one-time-code" value="MCP_OTP_SECRET">
-<button onclick="document.querySelector('h1').textContent=document.querySelector('input').value">Apply</button>'''
+<button onclick="document.querySelector('h1').textContent=document.querySelector('input').value">Apply</button>
+<button onclick="window.close()">Close this page</button>'''
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
@@ -118,18 +123,147 @@ class Mcp:
         self.log.close()
 
 
-def run(args):
+def tabs(mcp, agent, url, engine, overrides):
+    import concurrent.futures
+    persona = agent.call('personas.list')[0]['id']
+    def create(name, path):
+        return agent.call('profiles.upsert', dict(id='', project_id=None, name=name, notes='TAB_NOTE_SECRET', tags=[], status='ready', persona_id=persona, fp_seed=7195,
+            proxy_id=None, proxy=None, timezone='Etc/UTC', languages=['en'], overrides=overrides, start_urls=[url + path], allow_no_proxy=True, last_opened_at=None))['id']
+    profile, peer = create('Tabs '+engine, '/original'), create('Peer '+engine, '/peer')
+    mcp.call('fury_list_tabs', dict(profile=profile), error=True)
+    VISITED.discard('/original')
+    agent.call('profile.launch', dict(id=profile, cdp=False))
+    wait(lambda:'/original' in VISITED,'The normal no-debugger browser reached its own fixture page')
+    mcp.call('fury_list_tabs', dict(profile=profile), error=True)
+    agent.call('profile.stop', dict(id=profile))
+    for id in [profile, peer]:mcp.call('fury_start_profile', dict(profile=id, background=True))
+    listing = lambda id=profile:mcp.call('fury_list_tabs', dict(profile=id))
+    initial = listing(); run = initial['run_id']; original = next(tab['id'] for tab in initial['tabs'] if tab['url'].endswith('/original'))
+    wait(lambda:'MCP browser verified' in mcp.call('fury_read_page',dict(profile=peer))['text'],'The peer browser finished its original page load')
+    peer_before = listing(peer); before = agent.call('profiles.get', dict(id=profile))
+    mutate = lambda name, **kw:mcp.call(name, dict(profile=profile, expected_run_id=run, **kw))
+    new_args = dict(profile=profile, expected_run_id=run, url=url+'/second?token=TAB_QUERY_SECRET#TAB_FRAGMENT_SECRET', request_id=str(uuid.uuid4()))
+    created = mcp.call('fury_open_tab', new_args); target = created['opened']; assert created['load_state']=='ready', created
+    assert mcp.call('fury_open_tab', new_args)==created
+    mcp.call('fury_open_tab', {**new_args, 'url':url+'/different'}, error=True)
+    snapshot = listing(); assert len(snapshot['tabs'])==len(initial['tabs'])+1
+    assert all(secret not in json.dumps(snapshot) for secret in ['TAB_QUERY_SECRET','TAB_FRAGMENT_SECRET','TAB_NOTE_SECRET','ws://'])
+    read = lambda **kw:mcp.call('fury_read_page', dict(profile=profile, **kw))
+    page = read(); assert page['tab_id']==target and '/second' in page['url']
+    field = next(item['n'] for item in page['elements'] if item.get('tag')=='input')
+    button = next(item['n'] for item in page['elements'] if item.get('tag')=='button')
+    mcp.call('fury_type', dict(profile=profile, text='SECOND TAB UPDATED', element=field))
+    mcp.call('fury_click', dict(profile=profile, element=button)); assert 'SECOND TAB UPDATED' in read()['text']
+    mutate('fury_select_tab', tab_id=original); assert 'SECOND TAB UPDATED' not in read()['text']
+    explicit = read(tab_id=target, expected_run_id=run); assert 'SECOND TAB UPDATED' in explicit['text']
+    assert read()['tab_id']==original, 'An explicitly targeted read does not silently change the selected tab'
+    shot = mcp.call('fury_screenshot', dict(profile=profile, tab_id=target, expected_run_id=run)); assert shot[1]['type']=='image'
+    mutate('fury_select_tab', tab_id=original)
+    mcp.call('fury_close_tab', dict(profile=profile, expected_run_id=run, tab_id=target, confirmed=False), error=True)
+    mcp.call('fury_close_tab', dict(profile=peer, expected_run_id=peer_before['run_id'], tab_id=target, confirmed=True), error=True)
+    assert listing(peer)==peer_before, (peer_before, listing(peer))
+    mutate('fury_close_tab', tab_id=target, confirmed=True); assert read()['tab_id']==original
+    mcp.call('fury_read_page', dict(profile=profile, tab_id=target, expected_run_id=run), error=True)
+    # A closed creation receipt remains its original receipt, not a new tab.
+    assert mcp.call('fury_open_tab', new_args)==created
+    assert len(listing()['tabs'])==len(initial['tabs'])
+    invalid = dict(profile=profile, expected_run_id=run, request_id=str(uuid.uuid4()))
+    for address in ['about:config','file:///PRIVATE_FIXTURE','javascript:alert(1)','http://u:URL_SECRET@127.0.0.1/']:
+        result=mcp.call('fury_open_tab', {**invalid,'url':address}, error=True)
+        assert 'URL_SECRET' not in json.dumps(result)
+    assert len(listing()['tabs'])==len(initial['tabs'])
+    # Independent stdio clients race the same real IPC operation and UUID.
+    concurrent_args = {**new_args,'url':url+'/concurrent','request_id':str(uuid.uuid4())}
+    with Mcp(agent) as other, concurrent.futures.ThreadPoolExecutor(2) as pool:
+        def attempt(client):return client.request('tools/call',dict(name='fury_open_tab',arguments=concurrent_args))['result']
+        outcomes=list(pool.map(attempt,[mcp,other]))
+    assert any(not result['isError'] for result in outcomes)
+    winner=mcp.call('fury_open_tab', concurrent_args)
+    assert len(listing()['tabs'])==len(initial['tabs'])+1
+    mutate('fury_select_tab',tab_id=winner['opened'])
+    # Close from an independent native protocol session, not Fury's selection.
+    folder=agent.home/'profiles'/profile
+    if engine=='firefox':
+        info=json.loads((folder/'WebDriverBiDiServer.json').read_text());endpoint=f"ws://127.0.0.1:{info['ws_port']}/session"
+    else:
+        port,path=(folder/'DevToolsActivePort').read_text().splitlines()[:2];endpoint=f'ws://127.0.0.1:{port}{path}'
+    package=Path(os.environ.get('FURY_PLAYWRIGHT',str(Path.home()/'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')))
+    if os.name!='nt' and not package.exists():package=Path('/mnt/c/Users/Administrator/AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')
+    code=r'''
+const {createRequire}=require('node:module'),assert=require('node:assert/strict');
+const [bundle,endpoint,engine,tab]=process.argv.slice(1),WebSocket=require(bundle).ws,socket=new WebSocket(endpoint),pending=new Map();let next=0;
+socket.on('message',raw=>{let value=JSON.parse(raw);if(pending.has(value.id)){let [resolve,reject]=pending.get(value.id);pending.delete(value.id);if(value.error||value.type==='error')reject(Error('Native protocol operation failed: '+(value.error?.message||value.error||'error')));else resolve(value.result)}});
+const call=(method,params)=>new Promise((resolve,reject)=>{let id=++next;pending.set(id,[resolve,reject]);socket.send(JSON.stringify({id,method,params}))});
+(async()=>{await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject)});if(engine==='firefox'){await call('session.new',{capabilities:{}});const tree=await call('browsingContext.getTree',{maxDepth:0}),native=tree.contexts.find(c=>c.url.endsWith('/concurrent'));assert.ok(native);await call('browsingContext.close',{context:native.context});await call('session.end',{});}else assert.equal((await call('Target.closeTarget',{targetId:tab})).success,true);socket.close();console.log('NATIVE_EXTERNAL_CLOSE: PASS')})().catch(error=>{socket.close();console.error("NATIVE_CLOSE_FAILURE",String(error.message));process.exitCode=1});
+'''
+    if engine=='firefox':
+        page=read();close=next(item['n'] for item in page['elements'] if item.get('tag')=='button' and 'Close this page' in item['label'])
+        mcp.call('fury_click',dict(profile=profile,element=close))
+        print('GECKO_PAGE_OWN_CLOSE: actual page click/window.close, not the tab manager close command',flush=True)
+    else:
+        closed=subprocess.run(['node','-e',code,str(package.parent/'lib/utilsBundle.js'),endpoint,engine,winner['opened']],capture_output=True,timeout=35)
+        assert closed.returncode==0, closed.stderr.decode(errors='replace')[-1200:]
+    wait(lambda:listing()['selection_missing'],'Externally closed selected tab is reported missing')
+    mcp.call('fury_read_page',dict(profile=profile),error=True)
+    assert len(listing()['tabs'])==len(initial['tabs'])
+    mutate('fury_select_tab',tab_id=original)
+    for tab in listing()['tabs']:
+        if tab['id']!=original:mutate('fury_close_tab',tab_id=tab['id'],confirmed=True)
+    mcp.call('fury_close_tab',dict(profile=profile,expected_run_id=run,tab_id=original,confirmed=True),error=True)
+    assert len(listing()['tabs'])==1 and read()['tab_id']==original
+    assert listing(peer)==peer_before
+    mcp.call('fury_stop_profile',dict(profile=profile));mcp.call('fury_start_profile',dict(profile=profile,background=True))
+    new_run=listing();assert new_run['run_id']!=run
+    mcp.call('fury_open_tab',new_args,error=True)
+    mcp.call('fury_close_tab',dict(profile=profile,expected_run_id=run,tab_id=original,confirmed=True),error=True)
+    assert listing()==new_run
+    failure_args=dict(profile=profile,expected_run_id=new_run['run_id'],url='http://127.0.0.1:1/fixture-unavailable',request_id=str(uuid.uuid4()))
+    failure=mcp.call('fury_open_tab',failure_args)
+    assert failure['load_state'] in ('load_failed','not_ready') and failure['opened'], 'A failed load reports its already-created tab, not ready or a retryable fresh creation'
+    failed_snapshot=listing();assert mcp.call('fury_open_tab',failure_args)==failure
+    assert {tab['id'] for tab in listing()['tabs']}=={tab['id'] for tab in failed_snapshot['tabs']},'Retrying failed navigation creates no extra target; page title may finish loading independently'
+    after=agent.call('profiles.get',dict(id=profile))
+    assert all(after[k]==before[k] for k in ['name','notes','fp_seed','overrides','proxy_id'])
+    if engine=='firefox':
+        mcp.call('fury_read_page',dict(profile=profile))
+        agent.call('profile.cookies.export',dict(id=profile))
+        assert listing()['run_id']==new_run['run_id'],'Original cookie service coexists with the retained native page session'
+    assert TAB_TOOLS <= mcp.used
+    print('MCP_TABS_'+engine.upper()+': PASS actual list/open/select/close; exact default/explicit tab form+image; cross-profile and privileged-page refusal; consent/last-tab guards; UUID replay/conflict/two-client race; external close never retargets; old-run reject; identities/peer retained',flush=True)
+
+
+def run_fixture(args):
     assert args.agent.is_file() and args.core.is_file(), 'Reuse the actual agent and browser executable, not their parent directory'
-    with helpers['fixture_home']('fury-mcp-') as name, origin() as url:
+    with helpers['fixture_home']('fury-mcp-') as name, origin() as url, contextlib.ExitStack() as resources:
         home = Path(name)
+        engines=[('chromium',{})]
+        if args.gecko_root:
+            manifest=resources.enter_context(helpers['fixture_core'](home,args.gecko_root))
+            engines.append(('firefox',dict(core_version=manifest['version'])))
         agent = helpers['Agent'](args.agent.resolve(), args.core.resolve(), home)
         agent.start()
         try:
             print('MCP_AGENT_SHA256', hashlib.sha256(args.agent.read_bytes()).hexdigest(), flush=True)
+            if args.tabs_only:
+                if args.gecko_archive:
+                    agent.call('core.installVersion',dict(version='camoufox-159.0-beta.43',path=str(args.gecko_archive.resolve())))
+                    def installed():
+                        state=agent.call('core.downloadStatus');assert state['stage']!='error',state
+                        return state['stage']=='complete'
+                    wait(installed,'Reuse verified local Gecko archive',180)
+                    engines.append(('firefox',dict(core_version='camoufox-159.0-beta.43')))
+                for engine,overrides in engines:
+                    with Mcp(agent) as mcp:
+                        assert TAB_TOOLS <= {tool['name'] for tool in mcp.request('tools/list')['result']['tools']}
+                        tabs(mcp,agent,url,engine,overrides)
+                    rows=agent.call('profiles.list');assert len([p for p in rows if p['running']])==2,'Disconnecting stdio never closes the two borrowed browsers'
+                    for profile in rows:
+                        if profile['running']:agent.call('profile.stop',dict(id=profile['id']))
+                return home
             if args.native_only:
                 assert args.desktop, 'Native-only acceptance requires the actual desktop executable'
                 native(args, agent, home)
-                return
+                return home
             with Mcp(agent) as mcp:
                 init = mcp.request('initialize', dict(protocolVersion='2025-03-26', capabilities={}, clientInfo=dict(name='fury-acceptance', version='1')))
                 assert init['result']['protocolVersion'] == '2025-03-26'
@@ -137,6 +271,7 @@ def run(args):
                 mcp.send(dict(jsonrpc='2.0', method='notifications/initialized'))
                 assert mcp.request('ping')['result'] == {}, 'Notification produces no extra response'
                 tools = mcp.request('tools/list')['result']['tools']
+                assert len(tools)==TOOL_COUNT
                 assert LEGACY_TOOLS <= {t['name'] for t in tools}
                 assert mcp.request('resources/list')['result']['resources'] == []
                 assert mcp.request('tools/call', dict(name='profiles.purge'))['error']['code'] == -32602
@@ -217,6 +352,11 @@ def run(args):
                     print('MCP_CODEX_CONFIG: PASS installed CLI add/get/remove with isolated CODEX_HOME; existing server retained; no model call or user configuration change', flush=True)
                 if args.desktop:
                     native(args, agent, home)
+        except BaseException:
+            if args.tabs_only:
+                source=home/'runtime.log'
+                if source.exists():(HERE.parent/'dist-win'/('mcp-tabs-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
+            raise
         finally:
             try:
                 profiles = []
@@ -233,6 +373,11 @@ def run(args):
                             agent.call('profile.stop', dict(id=profile['id']))
             finally:
                 agent.stop()
+    return home
+
+
+def run(args):
+    home=run_fixture(args)
     assert not home.exists(), 'Owned MCP fixture reclaimed after all consumers exit'
     print('MCP_CLEANUP: PASS owned stdio process, browser, agent and scratch reclaimed', flush=True)
 
@@ -401,21 +546,25 @@ def native(args, agent, home):
             wait(ready, 'MCP native WebView', 30)
             script = r'''
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {homedir} from 'node:os';import {join} from 'node:path';import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
 const [endpoint,theme,picture]=process.argv.slice(2),browser=await chromium.connectOverCDP(endpoint),page=browser.contexts()[0].pages()[0],errors=[],failed=[];
 page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});page.on('requestfailed',r=>failed.push(r.failure()?.errorText));
 const button=name=>page.getByRole('button',{name,exact:true});
 try{
+ const entry=readFileSync('desktop/dist/index.html','utf8').match(/src="\/assets\/([^"/]+\.js)"/)[1];assert.ok((await page.locator('script[type=module][src]').getAttribute('src')).endsWith('/assets/'+entry),'Native window loaded the current frontend');console.log('MCP_NATIVE_LOADED_ENTRY: PASS '+entry);
  await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button(theme==='light'?'浅色':'深色').click();await button('完成').click();
- await button('AI 助手').click();const test=button('检测本地连接');await test.focus();await page.keyboard.press('Enter');await page.getByRole('status').filter({hasText:/连接已验证.*23 个工具/}).waitFor({timeout:25000});
+ await button('AI 助手').click();const test=button('检测本地连接');await test.focus();await page.keyboard.press('Enter');await page.getByRole('status').filter({hasText:/连接已验证.*__TOOL_COUNT__ 个工具/}).waitFor({timeout:25000});
+ await page.getByRole('heading',{name:'多标签协作',exact:true}).waitFor();
  const codex=page.getByRole('region',{name:'Codex',exact:true});await codex.scrollIntoViewIfNeeded();assert.match(await codex.innerText(),/codex mcp add fury --/);
  await codex.getByRole('button',{name:'复制 Codex 命令',exact:true}).focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');assert.equal(await codex.getByRole('button',{name:'复制 Codex 命令',exact:true}).evaluate(e=>e===document.activeElement),true);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'No horizontal document overflow');
- await test.scrollIntoViewIfNeeded();await page.screenshot({path:picture});assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
- console.log('MCP_WINDOWS_NATIVE: PASS actual local handshake/catalog/IPC status; visible version/23 tools; Codex command; '+theme+' keyboard/no overflow/no console or network errors');
+ await test.scrollIntoViewIfNeeded();await page.screenshot({path:picture});if(picture.includes('1280')){await page.getByRole('heading',{name:'多标签协作',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:picture.replace('.png','-tabs.png')});}assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
+ console.log('MCP_WINDOWS_NATIVE: PASS actual local handshake/catalog/IPC status; visible version/__TOOL_COUNT__ tools; Codex command; '+theme+' keyboard/no overflow/no console or network errors');
 }finally{await browser.close()}
 '''
+            script = script.replace('__TOOL_COUNT__', str(TOOL_COUNT))
             resize = runpy.run_path(str(HERE / 'verify-proxy-session.py'))['window_size']
             for theme in ['dark', 'light']:
                 for width, height in [(900, 560), (1280, 800)]:
@@ -500,7 +649,8 @@ def native_linux(args, agent, home):
                     assert control.get_component_iface().grab_focus()
                     linux['owned_window'](app.pid, key=0xff0d)
                     find('Connection verified', contains=True)
-                    find('23 tools', contains=True)
+                    find(str(TOOL_COUNT)+' tools', contains=True)
+                    find('Work with several tabs')
                     find('codex mcp add fury --', contains=True)
                     copy = find('Copy Codex command', (Atspi.Role.PUSH_BUTTON,))
                     assert copy.get_component_iface().grab_focus()
@@ -508,7 +658,7 @@ def native_linux(args, agent, home):
                     find('Test local connection', (Atspi.Role.PUSH_BUTTON,)).get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
                     linux['capture_window'](app.pid, width, height, HERE.parent / f'dist-win/mcp-linux-{theme}-{width}.png')
             assert not agent.call('status')['running']
-            print('MCP_LINUX_NATIVE: PASS actual GTK keyboard test action; local handshake/catalog/IPC result/version/23 tools; Codex command; dark/light 900/1280; no browser started', flush=True)
+            print('MCP_LINUX_NATIVE: PASS actual GTK keyboard test action; local handshake/catalog/IPC result/version/current catalog tools; Codex command; dark/light 900/1280; no browser started', flush=True)
         finally:
             if app and app.poll() is None:
                 with contextlib.suppress(Exception):
@@ -529,6 +679,9 @@ if __name__ == '__main__':
     parser.add_argument('--desktop', type=Path)
     parser.add_argument('--session-root', type=Path)
     parser.add_argument('--native-only', action='store_true')
+    parser.add_argument('--tabs-only', action='store_true')
+    parser.add_argument('--gecko-root', type=Path)
+    parser.add_argument('--gecko-archive', type=Path)
     args = parser.parse_args()
     if linux and not args.session_root:
         with linux['native_display'](True), helpers['fixture_home']('fury-mcp-session-') as name:
@@ -546,6 +699,9 @@ if __name__ == '__main__':
                 command.extend(['--codex', str(args.codex.resolve())])
             if args.native_only:
                 command.append('--native-only')
+            if args.tabs_only:command.append('--tabs-only')
+            if args.gecko_root:command.extend(['--gecko-root',str(args.gecko_root.resolve())])
+            if args.gecko_archive:command.extend(['--gecko-archive',str(args.gecko_archive.resolve())])
             process = subprocess.Popen(command, env=env, start_new_session=True)
             try:
                 assert process.wait(timeout=360) == 0, 'Isolated Linux MCP acceptance'

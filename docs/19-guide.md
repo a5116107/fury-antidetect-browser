@@ -512,13 +512,43 @@ is not an immediate permission revocation for a process already connected.
 
 The local catalog keeps its 19 existing tools and adds four workflow tools:
 `fury_list_workflows`, `fury_schedule_workflow`, `fury_task_status` and
-`fury_task_control`. Existing clients keep the same tool names. Parameters are checked against
+`fury_task_control`, plus four website-tab tools described below. Existing clients
+keep the same tool names. Parameters are checked against
 the advertised schema before an action: negative counts, wrong types, out-of-range
 indices and unlisted fields produce a tool error, not an implicit default write.
 Page element labels omit password, password-autofill and one-time-code values.
 Visible page text and screenshots still contain what is on the website; review
 the model client's data handling before using it on sensitive pages. No arbitrary
 IPC, shell, saved-password or Cookie-export tool is exposed by this catalog.
+
+### Work in several website tabs
+
+Ask the assistant to list this environment's tabs with `fury_list_tabs`. It
+returns stable `tab_id` values for that browser run, its selected tab and a
+`run_id`. `fury_select_tab` selects a page for later read/click/type/screenshot
+actions. Those page tools also accept an explicit `tab_id` with the same
+`expected_run_id`; targeting one read does not change the selected page.
+
+`fury_open_tab` opens a website without replacing an existing page. Include the
+current `expected_run_id` and a fresh UUID `request_id`. An uncertain response
+must be retried with exactly that identifier and arguments. `ready` means its
+page loaded; `load_failed`, `not_ready` or `creation_unconfirmed` require reading
+the current list and inspecting the result, not issuing another creation request.
+The run retains up to 200 creation receipts without silent eviction. A replay
+returns the original receipt, not proof that the tab is still present or selected.
+
+Closing uses `fury_close_tab` with the exact page, current run and explicit
+`confirmed: true` after your confirmation. It keeps the last website tab. To
+stop the whole environment, use the separate stop action. Other environments
+remain open, and disconnecting an assistant never closes its browsers.
+
+If you close the selected tab in the browser, automation reports it missing
+instead of switching to another page. Read the list and select the intended tab.
+Restarting an environment invalidates old run identifiers. These operations
+require an already automation-enabled local browser and manage top-level website
+tabs only; they do not add team, file-upload, browser-settings or Cookie access.
+Firefox uses native BiDi here, not a Playwright endpoint. Tab-list URLs omit
+userinfo, query strings and fragments; website titles and content remain visible.
 
 ### Run an existing workflow from an MCP client
 

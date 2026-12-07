@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::cookies::Cdp;
+pub(crate) mod tabs;
 
 /// How much page text one read returns unless asked for more. A long article
 /// is hundreds of kilobytes, and the model on the other end pays for each one.
@@ -56,8 +57,15 @@ pub async fn dispatch(
     ws: &str,
     params: &Value,
     background: bool,
+    state: &mut tabs::State,
 ) -> anyhow::Result<Value> {
-    let mut page = Page::attach(ws).await?;
+    let mut page = state
+        .page(
+            ws,
+            params.get("tab_id").and_then(Value::as_str),
+            method != "page.navigate" || params.get("tab_id").is_some(),
+        )
+        .await?;
     if background && !crate::bidi::is_endpoint(ws) {
         // Not fatal: without it the action still happens, only from a page
         // that thinks it is unfocused.
@@ -109,8 +117,14 @@ pub async fn dispatch(
         "page.screenshot" => page.screenshot().await,
         other => anyhow::bail!("no page method {other:?}"),
     };
+    let target = page.target.clone();
     page.detach().await;
-    out
+    out.map(|mut value| {
+        if let Some(object) = value.as_object_mut() {
+            object.insert("tab_id".into(), json!(target));
+        }
+        value
+    })
 }
 
 fn element(params: &Value) -> anyhow::Result<usize> {
@@ -149,9 +163,19 @@ pub fn normalise(url: &str) -> anyhow::Result<String> {
         .next()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if !matches!(scheme.as_str(), "http" | "https" | "about") {
-        anyhow::bail!("only http and https addresses can be opened, not {scheme}:");
-    }
+    anyhow::ensure!(
+        matches!(scheme.as_str(), "http" | "https") || full == "about:blank",
+        "page.siteAddressRequired"
+    );
+    let parsed = reqwest::Url::parse(&full).map_err(|_| anyhow::anyhow!("page.invalidAddress"))?;
+    anyhow::ensure!(
+        parsed.username().is_empty() && parsed.password().is_none(),
+        "page.addressCredentials"
+    );
+    anyhow::ensure!(
+        full == "about:blank" || parsed.host_str().is_some(),
+        "page.invalidAddress"
+    );
     Ok(full)
 }
 
@@ -165,54 +189,37 @@ pub(crate) struct Page {
 }
 
 impl Page {
-    /// The tab the person is looking at: the first page target, which is the
-    /// one Chrome lists as most recently active.
+    /// Legacy task/warming callers keep their initial-page entry point. MCP
+    /// supplies its exact run-local selection through attach_to instead.
     pub(crate) async fn attach(ws: &str) -> anyhow::Result<Self> {
-        if crate::bidi::is_endpoint(ws) {
-            let mut client = crate::bidi::Client::connect(ws).await?;
-            let target = client.context().await?;
-            return Ok(Self {
-                transport: Transport::Bidi { client },
-                target,
-            });
+        Self::attach_to(ws, None, false).await
+    }
+
+    async fn attach_to(ws: &str, target: Option<&str>, sites_only: bool) -> anyhow::Result<Self> {
+        tabs::Client::connect(ws)
+            .await?
+            .into_page(target, sites_only)
+            .await
+    }
+
+    async fn activate(&mut self) -> anyhow::Result<()> {
+        match &mut self.transport {
+            Transport::Cdp { client, .. } => {
+                timed(
+                    client,
+                    None,
+                    "Target.activateTarget",
+                    json!({"targetId":self.target}),
+                )
+                .await?;
+            }
+            Transport::Bidi { client } => {
+                client
+                    .call("browsingContext.activate", json!({"context":self.target}))
+                    .await?;
+            }
         }
-        let mut cdp = Cdp::connect(ws).await?;
-        let targets = timed(&mut cdp, None, "Target.getTargets", json!({})).await?;
-        let target = targets
-            .get("targetInfos")
-            .and_then(Value::as_array)
-            .and_then(|a| {
-                a.iter().find(|t| {
-                    t.get("type").and_then(Value::as_str) == Some("page")
-                        && !t
-                            .get("url")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .starts_with("devtools://")
-                })
-            })
-            .and_then(|t| t.get("targetId").and_then(Value::as_str))
-            .ok_or_else(|| anyhow::anyhow!("the browser has no tab open"))?
-            .to_string();
-        let attached = timed(
-            &mut cdp,
-            None,
-            "Target.attachToTarget",
-            json!({ "targetId": target, "flatten": true }),
-        )
-        .await?;
-        let session = attached
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| anyhow::anyhow!("attaching to the tab gave no session"))?
-            .to_string();
-        Ok(Self {
-            transport: Transport::Cdp {
-                client: cdp,
-                session,
-            },
-            target,
-        })
+        Ok(())
     }
 
     pub(crate) async fn detach(self) {
@@ -580,5 +587,20 @@ mod tests {
         assert!(normalise("chrome://settings").is_err());
         assert!(normalise("javascript:alert(1)").is_err());
         assert!(normalise("").is_err());
+    }
+
+    #[test]
+    fn page_addresses_exclude_privileged_about_pages_and_embedded_credentials() {
+        for address in [
+            "about:config",
+            "about:debugging",
+            "about:addons",
+            "http://user:PAGE_SECRET@127.0.0.1/",
+            "https://",
+        ] {
+            let error = normalise(address)
+                .expect_err("Only sites and about:blank belong to page automation");
+            assert!(!error.to_string().contains("PAGE_SECRET"));
+        }
     }
 }

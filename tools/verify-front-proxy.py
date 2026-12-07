@@ -262,6 +262,42 @@ class Agent:
 
 
 @contextlib.contextmanager
+def fixture_core(home, root):
+    """Borrow an already verified Gecko tree; reclaim only its owned link."""
+    home, root = Path(home).resolve(), Path(root).resolve()
+    assert home.is_relative_to(Path(tempfile.gettempdir()).resolve())
+    manifest = json.loads((root / 'manifest.json').read_text(encoding='utf-8'))
+    version = manifest['version']
+    assert version == 'camoufox-159.0-beta.43'
+    binary = (root / manifest['executable']).resolve()
+    assert binary.is_relative_to(root) and binary.is_file()
+    with binary.open('rb') as source:
+        assert hashlib.file_digest(source, 'sha256').hexdigest() == manifest['executable_sha256']
+    parent = home / 'core-versions'
+    parent.mkdir(exist_ok=True)
+    link = parent / version
+    assert not link.exists() and link.parent.resolve() == parent.resolve()
+    if os.name == 'nt':
+        subprocess.run(['cmd', '/d', '/c', 'mklink', '/J', str(link), str(root)],
+                       check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        link.symlink_to(root, target_is_directory=True)
+    try:
+        assert link.resolve() == root
+        yield manifest
+    finally:
+        assert link.parent.resolve().is_relative_to(home) and link.resolve() == root
+        if os.name == 'nt':
+            import stat
+            assert os.lstat(link).st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+            os.rmdir(link)
+        else:
+            assert link.is_symlink()
+            link.unlink()
+        assert binary.is_file() and not link.exists(), 'Reusable core retained; owned link released'
+
+
+@contextlib.contextmanager
 def fixture_home(prefix):
     """Browser descendants may release database handles after their parent exits."""
     temp = tempfile.TemporaryDirectory(prefix=prefix)

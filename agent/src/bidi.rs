@@ -6,16 +6,79 @@ use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::Message;
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// One native session per live endpoint. A run's page lease keeps context ids
+/// stable; Cookie/health consumers borrow the same transport and never end a
+/// session still held by another operation. Dead registry entries hold no socket.
+type Shared = std::sync::Arc<tokio::sync::Mutex<Connection>>;
+static SESSIONS: std::sync::LazyLock<
+    tokio::sync::Mutex<
+        std::collections::HashMap<String, std::sync::Weak<tokio::sync::Mutex<Connection>>>,
+    >,
+> = std::sync::LazyLock::new(|| tokio::sync::Mutex::new(std::collections::HashMap::new()));
+#[derive(Clone)]
+pub struct Client {
+    shared: Shared,
+    pub browser_version: Option<String>,
+}
+impl Client {
+    pub async fn connect(ws: &str) -> Result<Self> {
+        let mut sessions = SESSIONS.lock().await;
+        sessions.retain(|_, session| session.strong_count() > 0);
+        let shared = if let Some(session) = sessions.get(ws).and_then(std::sync::Weak::upgrade) {
+            session
+        } else {
+            let session =
+                std::sync::Arc::new(tokio::sync::Mutex::new(Connection::connect(ws).await?));
+            sessions.insert(ws.into(), std::sync::Arc::downgrade(&session));
+            session
+        };
+        let browser_version = shared.lock().await.browser_version.clone();
+        Ok(Self {
+            shared,
+            browser_version,
+        })
+    }
+    pub async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.shared.lock().await.call(method, params).await
+    }
+    pub async fn eval(&mut self, context: &str, expression: &str) -> Result<Value> {
+        self.shared.lock().await.eval(context, expression).await
+    }
+    pub async fn evaluate(
+        &mut self,
+        context: &str,
+        expression: &str,
+        isolated: bool,
+    ) -> Result<Value> {
+        self.shared
+            .lock()
+            .await
+            .evaluate(context, expression, isolated)
+            .await
+    }
+    pub async fn navigate(&mut self, context: &str, url: &str) -> Result<Value> {
+        self.shared.lock().await.navigate(context, url).await
+    }
+    pub async fn actions(&mut self, context: &str, actions: Value) -> Result<Value> {
+        self.shared.lock().await.actions(context, actions).await
+    }
+    pub async fn detach(self) {
+        if let Ok(connection) = std::sync::Arc::try_unwrap(self.shared) {
+            connection.into_inner().detach().await;
+        }
+    }
+}
 pub fn is_endpoint(ws: &str) -> bool {
     ws.ends_with("/session")
 }
-pub struct Client {
+struct Connection {
     socket: Option<Socket>,
     next: u64,
     owned: bool,
     pub browser_version: Option<String>,
 }
-impl Client {
+impl Connection {
     pub async fn connect(ws: &str) -> Result<Self> {
         let parsed = reqwest::Url::parse(ws)?;
         ensure!(
@@ -78,15 +141,6 @@ impl Client {
             .await
             .context("core.browserTimeout")?
     }
-    pub async fn context(&mut self) -> Result<String> {
-        let tree = self.call("browsingContext.getTree", json!({})).await?;
-        tree["contexts"]
-            .as_array()
-            .and_then(|items| items.first())
-            .and_then(|c| c["context"].as_str())
-            .map(str::to_owned)
-            .context("core.browserClosed")
-    }
     pub async fn eval(&mut self, context: &str, expression: &str) -> Result<Value> {
         self.evaluate(context, expression, true).await
     }
@@ -128,7 +182,7 @@ impl Client {
         }
     }
 }
-impl Drop for Client {
+impl Drop for Connection {
     fn drop(&mut self) {
         if !self.owned {
             return;
@@ -191,20 +245,27 @@ fn decode(value: &Value, depth: usize) -> Result<Value> {
 pub async fn close(ws: &str) -> Result<()> {
     let mut client = Client::connect(ws).await?;
     let result = client.call("browser.close", json!({})).await;
-    client.owned = false;
+    client.shared.lock().await.owned = false;
     result.map(|_| ())
 }
 pub async fn export(ws: &str) -> Result<Vec<Value>> {
     let mut client = Client::connect(ws).await?;
     // Omitted partition aggregates different user contexts on Camoufox159.
     // Restrict the query explicitly; do not relabel aggregated rows as default.
-    let result = client.call("storage.getCookies", json!({"partition":{"type":"storageKey","userContext":"default"}})).await;
+    let result = client
+        .call(
+            "storage.getCookies",
+            json!({"partition":{"type":"storageKey","userContext":"default"}}),
+        )
+        .await;
     client.detach().await;
     let result = result?;
     let partition = result["partitionKey"].as_object().map(|key| {
         let mut descriptor = json!({"type":"storageKey","userContext":"default"});
         for name in ["userContext", "sourceOrigin"] {
-            if let Some(value) = key.get(name) { descriptor[name] = value.clone(); }
+            if let Some(value) = key.get(name) {
+                descriptor[name] = value.clone();
+            }
         }
         descriptor
     });
@@ -264,10 +325,27 @@ pub async fn export(ws: &str) -> Result<Vec<Value>> {
 /// Build every native command before opening the socket: an incompatible tail
 /// must not be discovered after earlier cookies were already written.
 fn cookie_parameters(cookie: &Value) -> Result<Value> {
-    ensure!(["partitionKey", "partitionKeyOpaque", "priority", "sameParty", "sourceScheme", "sourcePort"]
-        .iter().all(|key|cookie.get(key).is_none()), "core.protocolUnsupported");
-    let url = cookie["url"].as_str().map(reqwest::Url::parse).transpose()?;
-    let domain = cookie["domain"].as_str().or_else(||url.as_ref().and_then(|url|url.host_str())).context("wf.input")?;
+    ensure!(
+        [
+            "partitionKey",
+            "partitionKeyOpaque",
+            "priority",
+            "sameParty",
+            "sourceScheme",
+            "sourcePort"
+        ]
+        .iter()
+        .all(|key| cookie.get(key).is_none()),
+        "core.protocolUnsupported"
+    );
+    let url = cookie["url"]
+        .as_str()
+        .map(reqwest::Url::parse)
+        .transpose()?;
+    let domain = cookie["domain"]
+        .as_str()
+        .or_else(|| url.as_ref().and_then(|url| url.host_str()))
+        .context("wf.input")?;
     ensure!(!domain.is_empty(), "wf.input");
     let value = if let Some(value) = cookie["value"].as_str() {
         json!({"type":"string","value":value})
@@ -275,9 +353,10 @@ fn cookie_parameters(cookie: &Value) -> Result<Value> {
         use base64::Engine;
         let value = &cookie["value"];
         let object = value.as_object().context("wf.input")?;
-        ensure!(object.len()==2 && value["type"]=="base64", "wf.input");
-        base64::engine::general_purpose::STANDARD.decode(value["value"].as_str().context("wf.input")?)
-            .map_err(|_|anyhow::anyhow!("wf.input"))?;
+        ensure!(object.len() == 2 && value["type"] == "base64", "wf.input");
+        base64::engine::general_purpose::STANDARD
+            .decode(value["value"].as_str().context("wf.input")?)
+            .map_err(|_| anyhow::anyhow!("wf.input"))?;
         value.clone()
     };
     let mut native = json!({"name":cookie["name"],"value":value,"domain":domain,
@@ -288,22 +367,41 @@ fn cookie_parameters(cookie: &Value) -> Result<Value> {
         // Chromium uses -1 for a session cookie. Other actual expiry times
         // stay unchanged, including past timestamps; no silently extended life.
         if expiry != -1.0 {
-            ensure!(expiry>=0.0 && expiry.fract()==0.0 && expiry<(u64::MAX as f64), "core.protocolUnsupported");
+            ensure!(
+                expiry >= 0.0 && expiry.fract() == 0.0 && expiry < (u64::MAX as f64),
+                "core.protocolUnsupported"
+            );
             native["expiry"] = json!(expiry as u64);
         }
     }
-    if let Some(same) = cookie["sameSite"].as_str() { native["sameSite"] = json!(same.to_ascii_lowercase()); }
+    if let Some(same) = cookie["sameSite"].as_str() {
+        native["sameSite"] = json!(same.to_ascii_lowercase());
+    }
     let mut params = json!({"cookie":native});
     if let Some(partition) = cookie.get("partition") {
         let object = partition.as_object().context("wf.input")?;
-        ensure!(partition["type"]=="storageKey" && object.keys().all(|key|matches!(key.as_str(),"type"|"userContext"|"sourceOrigin")), "core.protocolUnsupported");
+        ensure!(
+            partition["type"] == "storageKey"
+                && object
+                    .keys()
+                    .all(|key| matches!(key.as_str(), "type" | "userContext" | "sourceOrigin")),
+            "core.protocolUnsupported"
+        );
         if let Some(user) = object.get("userContext") {
-            ensure!(user.as_str().is_some_and(|user|!user.is_empty()&&user.len()<=128), "wf.input");
+            ensure!(
+                user.as_str()
+                    .is_some_and(|user| !user.is_empty() && user.len() <= 128),
+                "wf.input"
+            );
         }
         if let Some(origin) = object.get("sourceOrigin") {
             let origin = origin.as_str().context("wf.input")?;
-            let parsed = reqwest::Url::parse(origin).map_err(|_|anyhow::anyhow!("wf.input"))?;
-            ensure!(matches!(parsed.scheme(),"http"|"https") && parsed.origin().ascii_serialization()==origin, "wf.input");
+            let parsed = reqwest::Url::parse(origin).map_err(|_| anyhow::anyhow!("wf.input"))?;
+            ensure!(
+                matches!(parsed.scheme(), "http" | "https")
+                    && parsed.origin().ascii_serialization() == origin,
+                "wf.input"
+            );
         }
         params["partition"] = partition.clone();
     }
@@ -311,32 +409,122 @@ fn cookie_parameters(cookie: &Value) -> Result<Value> {
 }
 
 pub async fn import(ws: &str, cookies: &[Value]) -> Result<crate::cookies::Imported> {
-    ensure!(cookies.iter().all(|cookie| cookie.get("partitionKey").is_none()
-        && cookie.get("partitionKeyOpaque").is_none()), "core.protocolUnsupported");
+    ensure!(
+        cookies
+            .iter()
+            .all(|cookie| cookie.get("partitionKey").is_none()
+                && cookie.get("partitionKeyOpaque").is_none()),
+        "core.protocolUnsupported"
+    );
     let prepared = crate::cookies::prepare(cookies)?;
     ensure!(!prepared.is_empty(), "wf.input");
-    let parameters = prepared.iter().map(cookie_parameters).collect::<Result<Vec<_>>>()?;
+    let parameters = prepared
+        .iter()
+        .map(cookie_parameters)
+        .collect::<Result<Vec<_>>>()?;
     let mut client = Client::connect(ws).await?;
-    let result=async{
-        let requested: std::collections::HashSet<_> = parameters.iter()
-            .filter_map(|params|params["partition"]["userContext"].as_str())
-            .filter(|user|*user!="default").collect();
+    let result = async {
+        let requested: std::collections::HashSet<_> = parameters
+            .iter()
+            .filter_map(|params| params["partition"]["userContext"].as_str())
+            .filter(|user| *user != "default")
+            .collect();
         if !requested.is_empty() {
-            let contexts = client.call("browser.getUserContexts",json!({})).await?;
-            ensure!(requested.iter().all(|user|contexts["userContexts"].as_array()
-                .is_some_and(|items|items.iter().any(|item|item["userContext"].as_str()==Some(user)))), "core.protocolUnsupported");
+            let contexts = client.call("browser.getUserContexts", json!({})).await?;
+            ensure!(
+                requested
+                    .iter()
+                    .all(|user| contexts["userContexts"]
+                        .as_array()
+                        .is_some_and(|items| items
+                            .iter()
+                            .any(|item| item["userContext"].as_str() == Some(user)))),
+                "core.protocolUnsupported"
+            );
         }
         for params in parameters {
-            client.call("storage.setCookie",params).await?;
+            client.call("storage.setCookie", params).await?;
         }
-        Ok(crate::cookies::Imported{accepted:prepared.len(),skipped:cookies.len()-prepared.len(),session_only:prepared.iter().filter(|c|c.get("expires").is_none()).count()})
-    }.await;
+        Ok(crate::cookies::Imported {
+            accepted: prepared.len(),
+            skipped: cookies.len() - prepared.len(),
+            session_only: prepared
+                .iter()
+                .filter(|c| c.get("expires").is_none())
+                .count(),
+        })
+    }
+    .await;
     client.detach().await;
     result
 }
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn two_consumers_share_one_session_and_only_the_final_lease_ends_it() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}/session", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let mut commands = Vec::new();
+            while let Some(Ok(Message::Text(text))) = socket.next().await {
+                let request: Value = serde_json::from_str(&text).unwrap();
+                let method = request["method"].as_str().unwrap();
+                commands.push(method.to_string());
+                let result = match method {
+                    "session.new" => json!({"capabilities":{"browserVersion":"159.0-beta.43"}}),
+                    "browsingContext.getTree" => {
+                        json!({"contexts":[{"context":"stable-context","url":"about:blank"}]})
+                    }
+                    _ => json!({}),
+                };
+                socket
+                    .send(Message::Text(
+                        json!({"type":"success","id":request["id"],"result":result}).to_string(),
+                    ))
+                    .await
+                    .unwrap();
+                if method == "session.end" {
+                    break;
+                }
+            }
+            commands
+        });
+        let mut first = super::Client::connect(&endpoint).await.unwrap();
+        let expected = first
+            .call("browsingContext.getTree", json!({}))
+            .await
+            .unwrap();
+        let mut second = super::Client::connect(&endpoint).await.unwrap();
+        assert_eq!(
+            second
+                .call("browsingContext.getTree", json!({}))
+                .await
+                .unwrap(),
+            expected
+        );
+        second.detach().await;
+        assert_eq!(
+            first
+                .call("browsingContext.getTree", json!({}))
+                .await
+                .unwrap(),
+            expected
+        );
+        first.detach().await;
+        assert_eq!(
+            server.await.unwrap(),
+            [
+                "session.new",
+                "browsingContext.getTree",
+                "browsingContext.getTree",
+                "browsingContext.getTree",
+                "session.end"
+            ]
+        );
+    }
     use super::*;
 
     #[tokio::test]
@@ -346,20 +534,39 @@ mod tests {
             {"name":"second","value":"partitioned","domain":"example.test","path":"/",
              "partitionKey":{"topLevelSite":"https://top.test","hasCrossSiteAncestor":false}}
         ]);
-        let error = import("ws://127.0.0.1:0/session", cookies.as_array().unwrap()).await.err().unwrap();
-        assert_eq!(error.to_string(), "core.protocolUnsupported", "Never flatten CHIPS into Gecko's default jar, or connect before whole-batch preflight");
+        let error = import("ws://127.0.0.1:0/session", cookies.as_array().unwrap())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            "core.protocolUnsupported",
+            "Never flatten CHIPS into Gecko's default jar, or connect before whole-batch preflight"
+        );
         for incompatible in [
-            json!({"priority":"High"}), json!({"sourcePort":443}),
+            json!({"priority":"High"}),
+            json!({"sourcePort":443}),
             json!({"expires":1893456000.25}),
             json!({"partition":{"type":"context","context":"other-browser"}}),
             json!({"partition":{"type":"storageKey","sourceOrigin":"https://user:password@top.test"}}),
             json!({"value":{"type":"base64","value":"not valid base64"}}),
         ] {
-            let mut cookie = json!({"name":"second","value":"keep","domain":"example.test","path":"/"});
-            cookie.as_object_mut().unwrap().extend(incompatible.as_object().unwrap().clone());
+            let mut cookie =
+                json!({"name":"second","value":"keep","domain":"example.test","path":"/"});
+            cookie
+                .as_object_mut()
+                .unwrap()
+                .extend(incompatible.as_object().unwrap().clone());
             let rows = [cookies[0].clone(), cookie];
-            let error = import("ws://127.0.0.1:0/session", &rows).await.err().unwrap().to_string();
-            assert!(matches!(error.as_str(), "core.protocolUnsupported"|"wf.input"));
+            let error = import("ws://127.0.0.1:0/session", &rows)
+                .await
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(matches!(
+                error.as_str(),
+                "core.protocolUnsupported" | "wf.input"
+            ));
             assert!(!error.contains("password") && !error.contains("base64"));
         }
     }
@@ -378,28 +585,53 @@ mod tests {
                     let method = request["method"].as_str().unwrap();
                     let result = match method {
                         "session.new" => json!({"capabilities":{"browserVersion":"159.0-beta.43"}}),
-                        "storage.getCookies" => json!({"cookies":[{"name":"binary","value":if index<2 {json!({"type":"base64","value":"AAEC/w=="})} else {json!({"type":"string","value":"\u{0}\u{1}\u{2}\u{ff}"})},
-                            "domain":"example.test","path":"/","expiry":1893456000,"sameSite":"default"}],"partitionKey":{"userContext":"default","sourceOrigin":"https://top.test"}}),
-                        "storage.setCookie" => { observed.push(request["params"].clone()); json!({}) },
+                        "storage.getCookies" => {
+                            json!({"cookies":[{"name":"binary","value":if index<2 {json!({"type":"base64","value":"AAEC/w=="})} else {json!({"type":"string","value":"\u{0}\u{1}\u{2}\u{ff}"})},
+                            "domain":"example.test","path":"/","expiry":1893456000,"sameSite":"default"}],"partitionKey":{"userContext":"default","sourceOrigin":"https://top.test"}})
+                        }
+                        "storage.setCookie" => {
+                            observed.push(request["params"].clone());
+                            json!({})
+                        }
                         _ => json!({}),
                     };
-                    socket.send(Message::Text(json!({"type":"success","id":request["id"],"result":result}).to_string())).await.unwrap();
-                    if method == "session.end" { break; }
+                    socket
+                        .send(Message::Text(
+                            json!({"type":"success","id":request["id"],"result":result})
+                                .to_string(),
+                        ))
+                        .await
+                        .unwrap();
+                    if method == "session.end" {
+                        break;
+                    }
                 }
             }
             observed
         });
         for _ in 0..2 {
             let rows = export(&endpoint).await.unwrap();
-            assert_eq!(rows[0]["value"], json!({"type":"base64","value":"AAEC/w=="}));
+            assert_eq!(
+                rows[0]["value"],
+                json!({"type":"base64","value":"AAEC/w=="})
+            );
             assert_eq!(rows[0]["expires"], 1893456000);
-            assert_eq!(rows[0]["partition"], json!({"type":"storageKey","userContext":"default","sourceOrigin":"https://top.test"}));
+            assert_eq!(
+                rows[0]["partition"],
+                json!({"type":"storageKey","userContext":"default","sourceOrigin":"https://top.test"})
+            );
             assert_eq!(import(&endpoint, &rows).await.unwrap().accepted, 1);
         }
         for written in server.await.unwrap() {
-            assert_eq!(written["cookie"]["value"], json!({"type":"base64","value":"AAEC/w=="}));
+            assert_eq!(
+                written["cookie"]["value"],
+                json!({"type":"base64","value":"AAEC/w=="})
+            );
             assert_eq!(written["cookie"]["expiry"], 1893456000);
-            assert_eq!(written["partition"], json!({"type":"storageKey","userContext":"default","sourceOrigin":"https://top.test"}));
+            assert_eq!(
+                written["partition"],
+                json!({"type":"storageKey","userContext":"default","sourceOrigin":"https://top.test"})
+            );
         }
     }
 

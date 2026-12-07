@@ -2,6 +2,8 @@
 
 export const localApiEnglish = {
   "ai.localConnection": "Local MCP connection",
+  "ai.tabs": "Work with several tabs",
+  "ai.tabsHint": "Your assistant can list, open and select website tabs in an automation-enabled local environment. Closing a tab needs confirmation; the last website tab stays open. If a tab closes or the environment restarts, read the list and select it again. Other environments stay untouched.",
   "ai.testHint": "Check the local server, tool catalog and agent connection. No environment opens, client settings change or model request is sent.",
   "ai.test": "Test local connection",
   "ai.testing": "Testing connection…",
@@ -124,6 +126,8 @@ export const localApiEnglish = {
 } as const;
 
 export const localApiChinese = {
+  "ai.tabs": "多标签协作",
+  "ai.tabsHint": "助手可在已开启自动化的本地环境中列出、新建和选择网站标签。关闭标签需要明确确认，最后一个网站标签会保留；标签被关闭或环境重启后，需要重新读取并选择，不会悄悄操作其他页面或环境。",
   "ai.localConnection": "本地 MCP 连接",
   "ai.testHint": "检测本地服务、工具目录和后台连接；不打开环境，不修改客户端设置，也不向模型发送请求。",
   "ai.test": "检测本地连接",
