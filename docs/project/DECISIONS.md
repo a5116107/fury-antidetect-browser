@@ -3123,3 +3123,11 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   must distinguish restored-renderer/startup timing rather than unchanged reruns.
 - Deleted the unused network-abort fixture branch after replacing its sole
   traffic source with explicit local TLS failure; no duplicate failure generator.
+- Controlled normal-stop phases now disprove an overly broad hypothesis:
+  blank page, blocked response headers and blocked external script all stop
+  normally with and without CDP (six real Windows cases,0.203–1.281s, no forced
+  result). Gates are released and writable fixture reclaimed. Evidence is
+  mcp-network-controlled-close-phases.log. Pending navigation alone does not
+  explain the earlier compound shutdown failure. No product change follows
+  this negative causal result; capture failing protocol/OS state rather than
+  repeating equivalent runs or increasing the existing10s deadline.

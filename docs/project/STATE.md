@@ -12,7 +12,8 @@ Reaper fixed real0/6 scope + unbound PS args;actual native cleanup PASS;Win13/11
 Original19 MCP+JS/Python schedules/control/triggers/cancel+isolated real Codex config PASS.
 Combined same-Agent page-regression still Chromium ck.cleanupFailed; required normal-close open.
 Native-wire then passive-only close observations PASS/nonhung; cause of prior combined red unknown.
-Next: isolate startup/restored renderer vs close timing without protocol preflight; keep10s/data.
+Six controlled blank/header/script pending closes pass0.2-1.3s with/withoutCDP; navigation alone disproved.
+Next: capture failing compound shutdown protocol+OS state; no unchanged retry or timeout relaxation.
 Protected new temp roots: fury-mcp-mvlka_pt/vjoztzwf/sfew8e42;26files601818B retained.
 Original native deletes were host-rejected; no alternate retries; host/operator releases them.
 Runtime/source binding dist-win/mcp-network-artifacts.json; PRODUCT_MATURITY38.16.1 records reuse/red.
