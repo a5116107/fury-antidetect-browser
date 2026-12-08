@@ -919,6 +919,32 @@ CacheStorage直接用目标storage key的协议，100条分页读取缓存请求
 
 本阶段仅新增可重复资格验证、私有X11入口和上述证据，无新产品API、自动扩展或用户安装改动。所有失败／成功测试均走原finally回收，Windows／Linux新临时根为0，历史拒删数据和复用236GB内核构建镜像保留；未挂载或复制新源码／构建环境。
 
+
+### 37.2 第一方网络缓存内核补丁与编译证据（2026-12-08）
+
+EW12 仍为部分完成，原严格第三方分区保留标准不变。新增现有补丁系列中的
+`core/patches/0201-first-party-http-cache.patch`，只有明确的
+`browsingData.removeCache({origins:[origin], firstPartyOnly:true})` 才走第一方路径。
+参数要求 HTTP(S) origins、仅 cache 和普通网站范围；不改默认 removeCache、
+Cookie、其他站点数据或现有网页。校验缓存键里的顶层与 frame 的 schemeful site
+均与资源所属站点一致；未知格式、共享／未分区／其他网络隔离分区保留。
+第一方请求不清全分区 QUIC 状态和 No-Vary-Search 映射，也不走宽范围逻辑失效。
+
+实际使用既有 ext4 构建镜像，Chromium 158.0.8127.89、源码 HEAD `1de57fa…`，
+未克隆／复制源码。139 个动作编译通过四个生产对象（extension API、conditional
+cache helper、cache remover、network context）；最终 42 个动作重新编译严格键格式
+过滤及实际缓存分区回归测试对象；扩展独立完成回执再经 132 个动作编译通过。日志为 `dist-win/site-http-cache-kernel-build.log` 和
+`site-http-cache-kernel-tests-build.log`、`site-http-cache-extension-build.log`。这是编译证据，不是测试二进制执行或
+新版内核缓存隔离成功的证明。10 个源码文件已精确反向恢复，补丁重新 apply
+检查通过，临时挂载释放，兼容编译缓存保留。
+
+现有 Windows 内核实际拒绝 `firstPartyOnly` 未知参数，未执行删除，反例在
+`site-http-cache-first-party-windows-red.log`；原 delta2 对 delta1 的反例亦保留。
+完整 chrome 预检需要 15,964 个构建动作，不再按小增量估计。仍需维护侧完成
+完整内核构建、Windows/Linux 原分区请求计数验收、可信助手身份／权限／消息／
+打包与产品清理面板集成。当前安装及产品选项没有因此开放 HTTP 网络缓存，
+EW12／EW13／EW14／EW23–26 原验收和总数不变；不向用户索取内核实现方案。
+
 ## 38. Firefox 第一方存储独立适配合同
 
 沿同一清理领域推进Camoufox159的LocalStorage／IndexedDB／CacheStorage，不借此放开来源不完整的Cookie删除／HTTP网络缓存。仅准确origin、default userContext中的真实顶层页面；其他容器、子frame和嵌入第三方分区排除且实测保留。每次开始／结束核对页面origin、context和当前权限；页面导航／重建使旧计划失效，不由URL字符串选择错误容器。

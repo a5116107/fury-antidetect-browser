@@ -7,6 +7,8 @@ Win/Linux actual CLI5 cases each PASS;checker+page same relay;no URL/provider se
 Cargo workspace922 PASS/0failed/2oldignored;build-artifact regression3 included.
 Tauri2.7.4 overwrote standalone Agent with old sidecar;RED retained;build-only copy now disabled.
 Win before/after workspace SHA072090ac equal;Linux desktop SHA0e7c8d7b equal;CLI5each/cleanup PASS.
+EW12 0201:4production objects+test object compile;strict keys/completion guards;10source rollback/reapply PASS.
+Full core15964actions+dual-OS partition runtime+trusted-helper/product integration remain open.
 AG09 original29tools/forms/uploads validated in plan;observability/connector/AG04 remain open.
 One checkout;source+isolated only;no install/userdata/teamservice/OSproxy changes.
 Host-held probe fury-tab-bidi-k_2es_b2 95files43964261B+7processes;original cleanup rejected.
@@ -37,7 +39,8 @@ Host/operator release only;no split/alternate/retry;protected historical assets 
 - EW12 partial: real Windows/Linux158 origin-filtered cache removal preserves
   B/C/sibling/other-port, but deletes third-party partition too (actual delta2 vs
   required1). No helper shipped; user scope choice requested, original isolation
-  retained meanwhile. Strict kernel filter/integration owned by maintainers.
+  retained meanwhile. 0201 strict-filter source compiles; full-core/runtime/helper
+  integration remain with maintainers (ENVIRONMENT_WORKSPACE §37.2).
   EW13 Camoufox single-origin HTTP-cache qualification/implementation still pending.
   EW22 partial: local ready-domain HTTP groups/focus/Cookie/activity/cleanup,
   Token-owner/current-scope/secret-free replay and grouped Windows/Linux UI verified.

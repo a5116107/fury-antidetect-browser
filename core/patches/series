@@ -631,6 +631,11 @@
 # version, which is a separate goal from parity. The same argument applies
 # verbatim to HTTP/2 SETTINGS and header order.
 #
+# First-party HTTP cache deletion is explicitly opt-in. URL origin plus the
+# top-frame and frame schemeful sites must agree; unknown cache keys stay.
+# Default extension, Cookie, QUIC-state and No-Vary-Search cleanup is unchanged.
+0201-first-party-http-cache.patch
+
 # 0200-tls-ja3.patch
 # 0210-http2-settings.patch
 # 0220-header-order.patch

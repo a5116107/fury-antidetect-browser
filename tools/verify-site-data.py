@@ -224,7 +224,7 @@ def managed_gecko(agent,profile,opened,port,other_port):
 
 def cache_extension(agent,profile):
     files={'manifest.json':json.dumps(dict(manifest_version=3,name='Fury exact cache qualification',version='1.0',permissions=['browsingData'],background=dict(service_worker='worker.js'))),
-           'worker.js':"globalThis.fixtureClearCache=async(origin)=>{try{await chrome.browsingData.removeCache({origins:[origin]});return {ok:true}}catch(e){return {ok:false,error:String(e.message)}}};"}
+           'worker.js':"globalThis.fixtureClearCache=async(origin)=>{try{await chrome.browsingData.removeCache({origins:[origin],firstPartyOnly:true});return {ok:true}}catch(e){return {ok:false,error:String(e.message)}}};"}
     return agent.call('extensions.install',dict(profile_id=profile,files=[dict(path=name,b64=base64.b64encode(value.encode()).decode()) for name,value in files.items()]))
 
 
@@ -260,7 +260,7 @@ def qualify_http_cache(opened,port,server,other,extension):
         assert worker,'Actual loaded cache qualification extension worker'
         session=client.call('Target.attachToTarget',dict(targetId=worker,flatten=True))['sessionId']
         result=evaluate(client,session,f'fixtureClearCache({json.dumps(urls[0])})')
-        assert result==dict(ok=True),f'Origin-filtered removeCache capability: {result}'
+        assert result==dict(ok=True),f'First-party-only origin-filtered removeCache capability: {result}'
         # Fresh tabs avoid mistaking a live renderer response cache for disk-cache isolation.
         fresh=[page(client,url+('embed' if n==1 else '')) for n,url in enumerate(urls)]
         for _,session in fresh:client.call('Network.setCacheDisabled',dict(cacheDisabled=False),session)
@@ -273,7 +273,7 @@ def qualify_http_cache(opened,port,server,other,extension):
         assert counts=={urlsplit(url).netloc:(1 if n==0 else 0) for n,url in enumerate(urls)},f'Actual origin-cache eviction request deltas (target must refetch once; third-party partition must keep hitting): {counts}'
         alive={t['targetId'] for t in client.call('Target.getTargets',{})['targetInfos']}
         assert all(target in alive for target,_ in pages)
-        print('SITE_HTTP_CACHE_QUALIFICATION: PASS (actual ID-bound MV3 extension; exact-origin removeCache; fresh renderers; A refetched, B/C/sibling/other-port retain HTTP cache hits; all original pages retained; no public message entry)',flush=True)
+        print('SITE_HTTP_CACHE_QUALIFICATION: PASS (actual ID-bound MV3 extension; first-party-only exact-origin removeCache; fresh renderers; A refetched once, third-party OOPIF/B/C/sibling/other-port retain HTTP cache hits; all original pages retained; no public message entry)',flush=True)
 
 def qualify(opened,port):
     with contextlib.closing(WS(opened['ws_endpoint'])) as client:

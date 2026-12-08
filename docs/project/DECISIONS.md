@@ -2799,3 +2799,27 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   independent-restore waits remain. Source and isolated checks only; no install,
   external service migration, user profile or OS-proxy changes. Historical
   host-rejected probe/assets were neither deleted nor retried.
+
+
+## 2026-12-08 — EW12 first-party cache source qualification
+
+- Reused the original 236 GB ext4 image at Chromium 158.0.8127.89, HEAD1de57fa;
+  no checkout, source clone or duplicated runtime package. Maintained patch0201
+  requires explicit HTTP(S)-origin/cache-only firstPartyOnly and checks the
+  exact known credential/upload-key format plus matching top-frame/frame sites.
+  Unknown keys, third-party, shared/unpartitioned and non-general partitions stay.
+- Default cache deletion and Cookie behavior remain unchanged. The narrow path
+  avoids cross-partition QUIC/No-Vary-Search cleanup and logical invalidation.
+  Its own NetworkContext callback alone completes the extension operation; it
+  does not subscribe to unrelated general-remover completion notifications.
+- Four production objects compiled in the actual cached Chromium build, plus
+  the typed partition-regression object. Final strict-key/unit-object compile
+  completed42 actions; extension completion isolation compiled132 actions.
+  Original139-action compile and final logs remain in dist-win/site-http-cache-*.
+  These are compilation checks, not executed native unit tests or cache-hit proof.
+- Ten source files were precisely reverted and patch reapplication checked;
+  owned mountpoints and edit script reclaimed, shared compatible caches kept.
+  Existing Windows core actually rejects firstPartyOnly without deleting data.
+  Full chrome preview needs15964 actions. Complete Linux/Windows rebuild,
+  original third-party HTTP-hit assertion, trusted helper and product integration
+  remain original EW12 work; no production HTTP cache option was enabled.

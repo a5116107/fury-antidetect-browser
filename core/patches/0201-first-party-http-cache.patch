@@ -1,0 +1,341 @@
+diff --git a/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc b/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
+index 7b304dea45..97d3e6500c 100644
+--- a/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
++++ b/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
+@@ -30,6 +30,9 @@
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/browsing_data_filter_builder.h"
+ #include "content/public/browser/browsing_data_remover.h"
++#include "content/public/browser/storage_partition.h"
++#include "services/network/public/mojom/clear_data_filter.mojom.h"
++#include "services/network/public/mojom/network_context.mojom.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension.h"
+@@ -272,6 +275,10 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
+           : base::Time::FromMillisecondsSinceUnixEpoch(ms_since_epoch);
+ 
+   EXTENSION_FUNCTION_VALIDATE(GetRemovalMask(&removal_mask_));
++  if (const base::Value* option = options.Find("firstPartyOnly")) {
++    EXTENSION_FUNCTION_VALIDATE(option->is_bool());
++    first_party_only_cache_ = option->GetBool();
++  }
+ 
+   if (IsRemovalDeprecated()) {
+     return RespondNow(
+@@ -307,6 +314,22 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
+   mode_ = origins ? content::BrowsingDataFilterBuilder::Mode::kDelete
+                   : content::BrowsingDataFilterBuilder::Mode::kPreserve;
+ 
++  if (first_party_only_cache_ &&
++      (!origins || origins_.empty() || exclude_origins ||
++       removal_mask_ != content::BrowsingDataRemover::DATA_TYPE_CACHE ||
++       origin_type_mask_ !=
++           content::BrowsingDataRemover::ORIGIN_TYPE_UNPROTECTED_WEB)) {
++    return RespondNow(Error(
++        "firstPartyOnly requires origins and unprotected-web cache only"));
++  }
++  if (first_party_only_cache_) {
++    for (const auto& origin : origins_) {
++      if (origin.scheme() != "http" && origin.scheme() != "https") {
++        return RespondNow(Error("firstPartyOnly requires HTTP(S) origins"));
++      }
++    }
++  }
++
+   // Check if a filter is set but non-filterable types are selected.
+   if ((!origins_.empty() && (removal_mask_ & ~kFilterableDataTypes) != 0)) {
+     return RespondNow(
+@@ -344,10 +367,24 @@ void BrowsingDataRemoverFunction::StartRemoving() {
+   // that we're notified after removal) and call remove() with the arguments
+   // we've generated above. We can use a raw pointer here, as the browsing data
+   // remover is responsible for deleting itself once data removal is complete.
+-  observation_.Observe(remover);
++  // First-party cache removal has its own NetworkContext completion. An
++  // unrelated BrowsingDataRemover notification must not finish it early.
++  if (!first_party_only_cache_) {
++    observation_.Observe(remover);
++  }
+ 
+   CHECK_EQ(pending_tasks_, 0, base::NotFatalUntil::M161);
+   pending_tasks_ = 1;
++  if (first_party_only_cache_) {
++    auto filter = network::mojom::ClearDataFilter::New();
++    filter->type = network::mojom::ClearDataFilter::Type::DELETE_MATCHES;
++    filter->origins = origins_;
++    filter->http_cache_first_party_only = true;
++    profile->GetDefaultStoragePartition()->GetNetworkContext()->ClearHttpCache(
++        remove_since_, base::Time::Max(), std::move(filter),
++        base::BindOnce(&BrowsingDataRemoverFunction::OnTaskFinished, this));
++    return;
++  }
+   if (removal_mask_ & content::BrowsingDataRemover::DATA_TYPE_COOKIES &&
+       !origins_.empty()) {
+     pending_tasks_ += 1;
+diff --git a/chrome/browser/extensions/api/browsing_data/browsing_data_api.h b/chrome/browser/extensions/api/browsing_data/browsing_data_api.h
+index 3f169bc4b7..f423de190d 100644
+--- a/chrome/browser/extensions/api/browsing_data/browsing_data_api.h
++++ b/chrome/browser/extensions/api/browsing_data/browsing_data_api.h
+@@ -169,6 +169,7 @@ class BrowsingDataRemoverFunction
+   uint64_t removal_mask_ = 0;
+   uint64_t origin_type_mask_ = 0;
+   std::vector<url::Origin> origins_;
++  bool first_party_only_cache_ = false;
+   content::BrowsingDataFilterBuilder::Mode mode_ =
+       content::BrowsingDataFilterBuilder::Mode::kPreserve;
+   int pending_tasks_ = 0;
+diff --git a/chrome/common/extensions/api/browsing_data.json b/chrome/common/extensions/api/browsing_data.json
+index 0e2a95b096..152623e423 100644
+--- a/chrome/common/extensions/api/browsing_data.json
++++ b/chrome/common/extensions/api/browsing_data.json
+@@ -46,6 +46,11 @@
+             "minItems": 1,
+             "description": "When present, only data for origins in this list is deleted. Only supported for cookies, storage and cache. Cookies are cleared for the whole registrable domain."
+           },
++          "firstPartyOnly": {
++            "type": "boolean",
++            "optional": true,
++            "description": "Restrict origin-filtered HTTP cache removal to first-party network partitions. Requires a cache-only removal with origins."
++          },
+           "excludeOrigins": {
+             "type": "array",
+             "items": {"type": "string"},
+diff --git a/services/network/conditional_cache_deletion_helper.cc b/services/network/conditional_cache_deletion_helper.cc
+index ca6278f99a..3cd19d3a72 100644
+--- a/services/network/conditional_cache_deletion_helper.cc
++++ b/services/network/conditional_cache_deletion_helper.cc
+@@ -4,24 +4,70 @@
+ 
+ #include "services/network/conditional_cache_deletion_helper.h"
+ 
++#include <string>
++#include <string_view>
++
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/task/single_thread_task_runner.h"
++#include "net/base/schemeful_site.h"
+ #include "net/http/http_cache.h"
+ #include "net/http/http_util.h"
++#include "url/origin.h"
+ 
+ namespace {
+ 
++// Only the general, serialized split-cache partition is eligible. Shared,
++// unpartitioned, transient and unknown key layouts are deliberately retained.
++bool IsFirstPartyEntry(const std::string& key, const GURL& resource_url) {
++  if (!resource_url.SchemeIsHTTPOrHTTPS()) {
++    return false;
++  }
++  if (!key.starts_with("0/") && !key.starts_with("1/")) {
++    return false;
++  }
++  size_t pos = key.find('/', 2);
++  if (pos == std::string::npos) {
++    return false;
++  }
++  const std::string_view upload_key = std::string_view(key).substr(2, pos - 2);
++  int64_t upload_identifier;
++  if (!base::StringToInt64(upload_key, &upload_identifier) ||
++      base::NumberToString(upload_identifier) != upload_key) {
++    return false;
++  }
++  std::string_view isolation(key);
++  isolation.remove_prefix(pos + 1);
++  if (!isolation.starts_with("_dk_")) {
++    return false;
++  }
++  isolation.remove_prefix(sizeof("_dk_") - 1);
++  if (isolation.starts_with("s_")) {
++    isolation.remove_prefix(sizeof("s_") - 1);
++  }
++  if (isolation.starts_with("cn_")) {
++    isolation.remove_prefix(sizeof("cn_") - 1);
++  }
++  const std::string site =
++      net::SchemefulSite(url::Origin::Create(resource_url)).Serialize();
++  // Match both the top-frame and frame site, with no extra partition token.
++  return isolation == site + " " + site + " " + resource_url.spec();
++}
++
+ bool EntryPredicateFromURLsAndTime(
+     const base::RepeatingCallback<bool(const GURL&)>& url_matcher,
+     const base::Time& begin_time,
+     const base::Time& end_time,
++    bool first_party_only,
+     const disk_cache::Entry* entry) {
+   std::string entry_key(entry->GetKey());
+   std::string_view url_string(
+       net::HttpCache::GetResourceURLFromHttpCacheKey(entry_key));
+-  return (entry->GetLastUsed() >= begin_time &&
+-          entry->GetLastUsed() < end_time && url_matcher.Run(GURL(url_string)));
++  const GURL resource_url(url_string);
++  return entry->GetLastUsed() >= begin_time &&
++         entry->GetLastUsed() < end_time && url_matcher.Run(resource_url) &&
++         (!first_party_only || IsFirstPartyEntry(entry_key, resource_url));
+ }
+ 
+ }  // namespace
+@@ -35,13 +81,15 @@ ConditionalCacheDeletionHelper::CreateAndStart(
+     const base::RepeatingCallback<bool(const GURL&)>& url_matcher,
+     const base::Time& begin_time,
+     const base::Time& end_time,
+-    base::OnceClosure completion_callback) {
++    base::OnceClosure completion_callback,
++    bool first_party_only) {
+   std::unique_ptr<ConditionalCacheDeletionHelper> deletion_helper(
+       new ConditionalCacheDeletionHelper(
+           base::BindRepeating(
+               &EntryPredicateFromURLsAndTime, url_matcher,
+               begin_time.is_null() ? base::Time() : begin_time,
+-              end_time.is_null() ? base::Time::Max() : end_time),
++              end_time.is_null() ? base::Time::Max() : end_time,
++              first_party_only),
+           std::move(completion_callback), cache->CreateIterator()));
+ 
+   // Any status other than OK (since no entry), IO_PENDING, or FAILED would
+diff --git a/services/network/conditional_cache_deletion_helper.h b/services/network/conditional_cache_deletion_helper.h
+index 6e23125f5c..cc40e65c3a 100644
+--- a/services/network/conditional_cache_deletion_helper.h
++++ b/services/network/conditional_cache_deletion_helper.h
+@@ -34,7 +34,8 @@ class ConditionalCacheDeletionHelper {
+       const base::RepeatingCallback<bool(const GURL&)>& url_matcher,
+       const base::Time& begin_time,
+       const base::Time& end_time,
+-      base::OnceClosure completion_callback);
++      base::OnceClosure completion_callback,
++      bool first_party_only = false);
+ 
+   ConditionalCacheDeletionHelper(const ConditionalCacheDeletionHelper&) =
+       delete;
+diff --git a/services/network/http_cache_data_remover.cc b/services/network/http_cache_data_remover.cc
+index ca1a7e8755..932c4a50cb 100644
+--- a/services/network/http_cache_data_remover.cc
++++ b/services/network/http_cache_data_remover.cc
+@@ -40,6 +40,7 @@ HttpCacheDataRemover::HttpCacheDataRemover(
+     return;
+   }
+ 
++  first_party_only_ = url_filter->http_cache_first_party_only;
+   url_matcher_ = BindDoesUrlMatchFilter(url_filter->type, url_filter->origins,
+                                         url_filter->domains);
+ }
+@@ -89,14 +90,18 @@ std::unique_ptr<HttpCacheDataRemover> HttpCacheDataRemover::CreateAndStart(
+   // Clear QUIC server information from memory and the disk cache.
+   // TODO(crbug.com/41374118): add a browser test to validate the QUIC
+   // information is cleared.
+-  http_cache->GetSession()
+-      ->quic_session_pool()
+-      ->ClearCachedStatesInCryptoConfig(remover->url_matcher_);
++  if (!remover->first_party_only_) {
++    http_cache->GetSession()
++        ->quic_session_pool()
++        ->ClearCachedStatesInCryptoConfig(remover->url_matcher_);
++  }
+ 
+   // Clear the in-memory mapping of URLs using the No-Vary-Search response
+   // header, and its persisted version on disk.
+-  http_cache->ClearNoVarySearchCache(url_filter_type, origins, domains,
++  if (!remover->first_party_only_) {
++    http_cache->ClearNoVarySearchCache(url_filter_type, origins, domains,
+                                      delete_begin, delete_end);
++  }
+ 
+   auto callback = base::BindOnce(&HttpCacheDataRemover::CacheRetrieved,
+                                  remover->weak_factory_.GetWeakPtr());
+@@ -127,7 +132,8 @@ void HttpCacheDataRemover::CacheRetrieved(
+     deletion_helper_ = ConditionalCacheDeletionHelper::CreateAndStart(
+         backend_, url_matcher_, delete_begin_, delete_end_,
+         base::BindOnce(&HttpCacheDataRemover::ClearHttpCacheDone,
+-                       weak_factory_.GetWeakPtr(), net::OK));
++                       weak_factory_.GetWeakPtr(), net::OK),
++        first_party_only_);
+     return;
+   }
+ 
+diff --git a/services/network/http_cache_data_remover.h b/services/network/http_cache_data_remover.h
+index fdafb5bfde..e50158e98b 100644
+--- a/services/network/http_cache_data_remover.h
++++ b/services/network/http_cache_data_remover.h
+@@ -62,6 +62,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) HttpCacheDataRemover {
+   void ClearHttpCacheDone(int rv);
+ 
+   base::RepeatingCallback<bool(const GURL&)> url_matcher_;
++  bool first_party_only_ = false;
+   const base::Time delete_begin_;
+   const base::Time delete_end_;
+ 
+diff --git a/services/network/http_cache_data_remover_unittest.cc b/services/network/http_cache_data_remover_unittest.cc
+index 6ecf56410b..e5606c7c43 100644
+--- a/services/network/http_cache_data_remover_unittest.cc
++++ b/services/network/http_cache_data_remover_unittest.cc
+@@ -210,6 +210,44 @@ class HttpCacheDataRemoverSplitCacheTest : public HttpCacheDataRemoverTest {
+   base::test::ScopedFeatureList feature_list_;
+ };
+ 
++TEST_F(HttpCacheDataRemoverSplitCacheTest, FirstPartyRetainsOtherPartitions) {
++  const std::string resource = "https://target.example/asset";
++  const std::vector<std::string> keys = {
++      "1/0/_dk_https://target.example https://target.example " + resource,
++      "1/0/_dk_https://peer.example https://target.example " + resource,
++      "1/0/_dk_https://target.example https://peer.example " + resource,
++      "1/0/" + resource,
++      "1/0/_dk_https://target.example https://target.example 1 " + resource,
++      "1/0/_dk_unknown_https://target.example https://target.example " + resource,
++      "unknown/0/_dk_https://target.example https://target.example " + resource,
++      "1/invalid/_dk_https://target.example https://target.example " + resource,
++      "1/+0/_dk_https://target.example https://target.example " + resource,
++  };
++  for (const auto& key : keys) {
++    TestEntryResultCompletionCallback callback;
++    auto result = backend_->CreateEntry(key, net::HIGHEST, callback.callback());
++    result = callback.GetResult(std::move(result));
++    ASSERT_EQ(net::OK, result.net_error());
++    result.ReleaseEntry()->Close();
++  }
++  const int before = GetEntryCount();
++  auto filter = mojom::ClearDataFilter::New();
++  filter->type = mojom::ClearDataFilter::Type::DELETE_MATCHES;
++  filter->origins.push_back(url::Origin::Create(GURL(resource)));
++  filter->http_cache_first_party_only = true;
++  RemoveData(std::move(filter), base::Time(), base::Time());
++  EXPECT_EQ(before - 1, GetEntryCount());
++  for (size_t i = 0; i < keys.size(); ++i) {
++    TestEntryResultCompletionCallback callback;
++    auto result = backend_->OpenEntry(keys[i], net::HIGHEST, callback.callback());
++    result = callback.GetResult(std::move(result));
++    EXPECT_EQ(i != 0, result.net_error() == net::OK);
++    if (result.net_error() == net::OK) {
++      result.ReleaseEntry()->Close();
++    }
++  }
++}
++
+ TEST_F(HttpCacheDataRemoverTest, ClearAll) {
+   EXPECT_NE(0, GetEntryCount());
+   RemoveData(/*url_filter=*/nullptr, base::Time(), base::Time());
+diff --git a/services/network/network_context.cc b/services/network/network_context.cc
+index 68d93ae1a6..79d2cd9bcf 100644
+--- a/services/network/network_context.cc
++++ b/services/network/network_context.cc
+@@ -1514,6 +1514,7 @@ void NetworkContext::ClearHttpCacheInternal(base::Time start_time,
+   base::UmaHistogramEnumeration("NetworkService.ClearHttpCacheMode", mode);
+ 
+   if (mode == ClearHttpCacheMode::kLogical &&
++      !(filter && filter->http_cache_first_party_only) &&
+       base::FeatureList::IsEnabled(net::features::kLogicalClearHttpCache)) {
+     net::HttpCache* cache =
+         url_request_context_->http_transaction_factory()->GetCache();
+diff --git a/services/network/public/mojom/clear_data_filter.mojom b/services/network/public/mojom/clear_data_filter.mojom
+index d4680ed5aa..9abffffca5 100644
+--- a/services/network/public/mojom/clear_data_filter.mojom
++++ b/services/network/public/mojom/clear_data_filter.mojom
+@@ -22,4 +22,7 @@ struct ClearDataFilter {
+ 
+   // List of URL origins.
+   array<url.mojom.Origin> origins;
++
++  // HTTP cache only: require a known first-party network isolation key.
++  bool http_cache_first_party_only = false;
+ };
