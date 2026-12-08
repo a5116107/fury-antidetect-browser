@@ -14,19 +14,19 @@ index 7b304dea45..97d3e6500c 100644
  #include "extensions/common/extension.h"
 @@ -272,6 +275,10 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
            : base::Time::FromMillisecondsSinceUnixEpoch(ms_since_epoch);
- 
+
    EXTENSION_FUNCTION_VALIDATE(GetRemovalMask(&removal_mask_));
 +  if (const base::Value* option = options.Find("firstPartyOnly")) {
 +    EXTENSION_FUNCTION_VALIDATE(option->is_bool());
 +    first_party_only_cache_ = option->GetBool();
 +  }
- 
+
    if (IsRemovalDeprecated()) {
      return RespondNow(
 @@ -307,6 +314,22 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
    mode_ = origins ? content::BrowsingDataFilterBuilder::Mode::kDelete
                    : content::BrowsingDataFilterBuilder::Mode::kPreserve;
- 
+
 +  if (first_party_only_cache_ &&
 +      (!origins || origins_.empty() || exclude_origins ||
 +       removal_mask_ != content::BrowsingDataRemover::DATA_TYPE_CACHE ||
@@ -56,7 +56,7 @@ index 7b304dea45..97d3e6500c 100644
 +  if (!first_party_only_cache_) {
 +    observation_.Observe(remover);
 +  }
- 
+
    CHECK_EQ(pending_tasks_, 0, base::NotFatalUntil::M161);
    pending_tasks_ = 1;
 +  if (first_party_only_cache_) {
@@ -105,9 +105,9 @@ index ca6278f99a..3cd19d3a72 100644
 --- a/services/network/conditional_cache_deletion_helper.cc
 +++ b/services/network/conditional_cache_deletion_helper.cc
 @@ -4,24 +4,70 @@
- 
+
  #include "services/network/conditional_cache_deletion_helper.h"
- 
+
 +#include <string>
 +#include <string_view>
 +
@@ -119,9 +119,9 @@ index ca6278f99a..3cd19d3a72 100644
  #include "net/http/http_cache.h"
  #include "net/http/http_util.h"
 +#include "url/origin.h"
- 
+
  namespace {
- 
+
 +// Only the general, serialized split-cache partition is eligible. Shared,
 +// unpartitioned, transient and unknown key layouts are deliberately retained.
 +bool IsFirstPartyEntry(const std::string& key, const GURL& resource_url) {
@@ -175,7 +175,7 @@ index ca6278f99a..3cd19d3a72 100644
 +         entry->GetLastUsed() < end_time && url_matcher.Run(resource_url) &&
 +         (!first_party_only || IsFirstPartyEntry(entry_key, resource_url));
  }
- 
+
  }  // namespace
 @@ -35,13 +81,15 @@ ConditionalCacheDeletionHelper::CreateAndStart(
      const base::RepeatingCallback<bool(const GURL&)>& url_matcher,
@@ -193,7 +193,7 @@ index ca6278f99a..3cd19d3a72 100644
 +              end_time.is_null() ? base::Time::Max() : end_time,
 +              first_party_only),
            std::move(completion_callback), cache->CreateIterator()));
- 
+
    // Any status other than OK (since no entry), IO_PENDING, or FAILED would
 diff --git a/services/network/conditional_cache_deletion_helper.h b/services/network/conditional_cache_deletion_helper.h
 index 6e23125f5c..cc40e65c3a 100644
@@ -206,7 +206,7 @@ index 6e23125f5c..cc40e65c3a 100644
 -      base::OnceClosure completion_callback);
 +      base::OnceClosure completion_callback,
 +      bool first_party_only = false);
- 
+
    ConditionalCacheDeletionHelper(const ConditionalCacheDeletionHelper&) =
        delete;
 diff --git a/services/network/http_cache_data_remover.cc b/services/network/http_cache_data_remover.cc
@@ -216,7 +216,7 @@ index ca1a7e8755..932c4a50cb 100644
 @@ -40,6 +40,7 @@ HttpCacheDataRemover::HttpCacheDataRemover(
      return;
    }
- 
+
 +  first_party_only_ = url_filter->http_cache_first_party_only;
    url_matcher_ = BindDoesUrlMatchFilter(url_filter->type, url_filter->origins,
                                          url_filter->domains);
@@ -233,7 +233,7 @@ index ca1a7e8755..932c4a50cb 100644
 +        ->quic_session_pool()
 +        ->ClearCachedStatesInCryptoConfig(remover->url_matcher_);
 +  }
- 
+
    // Clear the in-memory mapping of URLs using the No-Vary-Search response
    // header, and its persisted version on disk.
 -  http_cache->ClearNoVarySearchCache(url_filter_type, origins, domains,
@@ -241,7 +241,7 @@ index ca1a7e8755..932c4a50cb 100644
 +    http_cache->ClearNoVarySearchCache(url_filter_type, origins, domains,
                                       delete_begin, delete_end);
 +  }
- 
+
    auto callback = base::BindOnce(&HttpCacheDataRemover::CacheRetrieved,
                                   remover->weak_factory_.GetWeakPtr());
 @@ -127,7 +132,8 @@ void HttpCacheDataRemover::CacheRetrieved(
@@ -253,19 +253,19 @@ index ca1a7e8755..932c4a50cb 100644
 +        first_party_only_);
      return;
    }
- 
+
 diff --git a/services/network/http_cache_data_remover.h b/services/network/http_cache_data_remover.h
 index fdafb5bfde..e50158e98b 100644
 --- a/services/network/http_cache_data_remover.h
 +++ b/services/network/http_cache_data_remover.h
 @@ -62,6 +62,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) HttpCacheDataRemover {
    void ClearHttpCacheDone(int rv);
- 
+
    base::RepeatingCallback<bool(const GURL&)> url_matcher_;
 +  bool first_party_only_ = false;
    const base::Time delete_begin_;
    const base::Time delete_end_;
- 
+
 diff --git a/services/network/http_cache_data_remover_unittest.cc b/services/network/http_cache_data_remover_unittest.cc
 index 6ecf56410b..e5606c7c43 100644
 --- a/services/network/http_cache_data_remover_unittest.cc
@@ -273,7 +273,7 @@ index 6ecf56410b..e5606c7c43 100644
 @@ -210,6 +210,44 @@ class HttpCacheDataRemoverSplitCacheTest : public HttpCacheDataRemoverTest {
    base::test::ScopedFeatureList feature_list_;
  };
- 
+
 +TEST_F(HttpCacheDataRemoverSplitCacheTest, FirstPartyRetainsOtherPartitions) {
 +  const std::string resource = "https://target.example/asset";
 +  const std::vector<std::string> keys = {
@@ -321,7 +321,7 @@ index 68d93ae1a6..79d2cd9bcf 100644
 +++ b/services/network/network_context.cc
 @@ -1514,6 +1514,7 @@ void NetworkContext::ClearHttpCacheInternal(base::Time start_time,
    base::UmaHistogramEnumeration("NetworkService.ClearHttpCacheMode", mode);
- 
+
    if (mode == ClearHttpCacheMode::kLogical &&
 +      !(filter && filter->http_cache_first_party_only) &&
        base::FeatureList::IsEnabled(net::features::kLogicalClearHttpCache)) {
@@ -332,7 +332,7 @@ index d4680ed5aa..9abffffca5 100644
 --- a/services/network/public/mojom/clear_data_filter.mojom
 +++ b/services/network/public/mojom/clear_data_filter.mojom
 @@ -22,4 +22,7 @@ struct ClearDataFilter {
- 
+
    // List of URL origins.
    array<url.mojom.Origin> origins;
 +
