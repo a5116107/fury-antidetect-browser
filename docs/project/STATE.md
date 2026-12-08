@@ -1,20 +1,20 @@
 # Project state
 <!-- resume:start -->
-Fury main->origin/custom/main; CSV identity/layout commiteecba1c; shutdown diagnostics verified.
+Fury main->origin/custom/main; implementationeecba1c+3dbf71a synced; one clean worktree.
 PM14=11verified/3partial;EW26=12verified/10partial/4pending;AG17=4verified/3partial/10pending.
 CSV PM03/AG14 exact IDs/duplicates/ambiguity/accessible entry/layout verified;PRODUCT_MATURITY38.17.
 Win793f9019/Linux8330ed77 Agents; actual Win/GTK eight-row import six exact bindings/two refusals PASS.
 Original proxy records/independent seeds/encryption/restart readback/no provider calls qualified.
 Win grouping creation/protocol failures and shared workspace logic PASS; Linux proxy units5PASS.
-Workspace954PASS/0failed/2oldignored; live-after-ack unit Win10.52s/Linux10.26s PASS, still failure.
+Workspace954PASS/0failed/2oldignored; guard Win10.52s/Linux10.26s PASS: ack+live =>ck.cleanupFailed.
 GTK native client reused; host-only/delete paths and label anywhere-wrap removed;191-457px red kept.
 FrontendcZSNHFjj/B7b1N76D; both native platforms/themes900/1280 compact-row guards PASS.
 AG09 prior overlap red: upload-quota page read error, nine normal exits; retained, cause unproved.
-Isolated dual-core uploads and serial same-Agent eight-branch compound PASS;26normal/0forced.
+Isolated dual-core uploads and serial same-Agent eight-branch compound PASS;26normal/0forced,max1539ms.
 Shutdown fixed-category outcome/ms only; protocol5s/normal-exit10s unchanged; no force-as-success.
-Prior network/legacy/Codex evidence dist-win/mcp-network-artifacts.json remains scoped, not discarded.
+Source/build dist-win/csv-proxy-artifacts.json; prior MCP evidence mcp-network-artifacts.json reused.
 Protected prior26files601818B; new DS_Qlr6S/BGChEcQS6082804B host-rejected;0B deleted;no retry.
-Next commit shutdown evidence/source, verify owned-Fork sync; then AG09 console/tracing authorization.
+Next AG09 console/tracing per-connection authority; AG01/EW12 native dependencies remain open.
 AG01/EW12/AG05 and PM external waits retained; no installed/user-data/proxy/team changes.
 <!-- resume:end -->
 ## Goal and acceptance
@@ -53,7 +53,7 @@ AG01/EW12/AG05 and PM external waits retained; no installed/user-data/proxy/team
 - AG original17: verified AG06/AG07/AG08/AG16 (4), partial AG01/AG05/AG09 (3), pending AG02–04/AG10–15/AG17 (10). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01 startup navigation boundary verified (§38.15); Firefox qualification remains. AG05 ready12/14+connection/last-use/delete/create/update/CookieURL verified; §38.8;
   cache/identity reference side effects conflict with Fury rules; user choice asked (§38.7.1).
-  Full Firefox provenance retains EW dependencies; independent AG01/EW13 remain ready. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4/38.16.1 local+tabs+fields+upload+HTTP sample verified; Windows compound26normal qualified; FirefoxPlaywright/console/tracing/connector gaps retained.
+  Full Firefox provenance retains EW dependencies; independent AG01/EW13 remain ready. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4/38.16.1 local+tabs+fields+upload+HTTP sample verified; Windows compound26normal qualified; Linuxcompound/FirefoxPlaywright/console/tracing/connector gaps retained.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).
