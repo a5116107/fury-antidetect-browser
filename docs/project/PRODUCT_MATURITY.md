@@ -2432,6 +2432,30 @@ installed-before／installed-identity.json与恢复截图。运行故障RED保�
 
 EW22 已实现领域的原生本地 HTTP 合同与证据见[环境工作台 §39](ENVIRONMENT_WORKSPACE.md#39-ew22-同领域本地-http-适配实施合同)：复用分组、Cookie、活动、精确清理及focus服务，旧Token不扩权。原生 /v1 这9个method／path不是本表的AdsPower兼容入口，不关闭AG05或未满足的Firefox／HTTP缓存／身份重建依赖。
 
+#### 38.7.1 最后两接口的参考语义复核（2026-12-08）
+
+继续实现前重新读取固定003f367的`docs/public/local-api.openapi.json`，发现原表
+第6／7行是Fury希望保持的领域规则，不是该参考接口实际副作用的等价描述：
+
+- `delete-cache`接受一个或一组profile_id；参考实现接受并忽略type（常见image_file），
+  清理环境磁盘缓存，缺失／畸形body也返回code0。Fury原合同则要求明确类型／范围、
+  签名计划／回执、未知类型拒绝，不把这些副作用映射为静默全局删除或虚假成功。
+- `new-identity`参考语义为整份浏览器目录不可撤销删除，包括Cookie、登录会话、
+  历史、书签、浏览器内密码／站点数据／插件；再换seed、screen、hardware，同OS／
+  engine／runtime，运行环境自动关闭重开，其他设备下次打开也完成删除。Fury已验
+  EW21则是无登录新副本，或明确确认后保留原站点数据的seed替换／恢复；二者不同。
+
+因此没有用旧trim或EW21替换冒充完整兼容，也没有注册返回成功却不处理的空路由。
+已向用户询问：保留已确认的Fury数据保护／类型规则并明确差异，或独立建设“彻底
+重置数据并换身份”的流程。该选择只影响AG05两剩余适配的语义，不回退已交付
+12/14，不销掉原缺口，也不冻结AG01等独立工作。保留原总量、单项验收和预算估算。
+确认后需按选择补同一原生领域服务、独立显式权限／预览／确认／幂等／版本、实际
+两平台数据留存或删除矩阵；新危险语义不得自动授予旧Token。该分歧由产品规则
+选择解除，Windows工具链／Firefox能力与PM03等外部观察保持各自责任人和条件。
+
+原始证据：
+https://github.com/aliasmode/aliasmode/blob/003f367/docs/public/local-api.openapi.json
+
 ### 38.8 AG05 基础兼容接入实施边界（2026-12-06）
 
 先完成§38.7的1–5、9–11共8个method/path的可用闭环：独立默认关闭的loopback监听（默认50325），复用现有认证、并发上限、请求解析、幂等回执和领域服务；不转发任意IPC/启动参数，不开放原生/v1到兼容端口。分组限定本机项目，组列表返回revision；创建要求expected_revision和Idempotency-Key。环境分页使用既有列表/分组服务，显式group_id=0或空选择未分组，省略表示全部；按明确排序与id打破并列。GET启动/停止仍是写动作，要求各自scope和幂等头；Firefox不伪造Playwright/CDP地址。运行状态须来自当前进程而非持久标记。

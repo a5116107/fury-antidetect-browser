@@ -13,7 +13,8 @@ HTTP-cache Linux full+203core builds verified earlier; exact A delta1, peers/thi
 Qualified coreSHA38b2a21e64a23c2f; submitted/null counts only; old cores readonly unsupported.
 HTTP helper package/integrity/idle wake and GTK preview/consent/refetch/recheck PASS;8cf1f6b.
 Cookie bindings dist-win/compatibility-cookies-artifacts.json; delivery uses origin/custom/main.
-Next ready AG05 cache/identity adapters and original Firefox/EW gaps; no approval needed.
+AG05two adapters: reference wipes whole data/ignores types, unlike Fury contract; user choice asked.
+Independent next: AG01 Firefox security qualification and original EW13 provenance/cache gaps.
 Windows native source absent; actual MSVC14.44/SDK26100 present, ATL/SDK28000 absent.
 Reuse original236GBcore cache; qualify Win toolchain+same strict/native matrix before EW12closure.
 Loop-cold version required actual pre-read; no ordinary installed cold-start fix claim.
@@ -55,7 +56,8 @@ Host-held fury-tab-bidi-k_2es_b2+historical protected assets remain; no alternat
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
 - AG original17: verified AG06/AG07/AG08/AG16 (4), partial AG05/AG09 (2), pending AG01–04/AG10–15/AG17 (11). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01–17; AG05 ready12/14+connection/last-use/delete/create/update/CookieURL verified; §38.8;
-  cache/identity adapters and full Firefox provenance retain original EW dependencies. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4 local+tabs+ordinaryfields+oneuseupload verified; FirefoxPlaywright/observability/connector gaps retained.
+  cache/identity reference side effects conflict with Fury rules; user choice asked (§38.7.1).
+  Full Firefox provenance retains EW dependencies; independent AG01/EW13 remain ready. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4 local+tabs+ordinaryfields+oneuseupload verified; FirefoxPlaywright/observability/connector gaps retained.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).

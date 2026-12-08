@@ -2941,3 +2941,11 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   exit/reference checks; protected historical paths/rollback/caches untouched.
   Cargo removed2 redundant empty lines; parsed dependency/checksum data identical.
   Minimal source/runtime bindings saved; no user-directory installation.
+
+- Fixed reference003f367 OpenAPI recheck exposed a material AG05 contract gap:
+  delete-cache ignores types and new-identity deletes the entire browser-data
+  directory then changes seed/screen/hardware and restarts. Existing Fury precise
+  cleanup and seed-only replace/restore are not equivalent. No route stub or
+  silent destructive mapping added; product choice asked for these two routes
+  only. Original12/14 delivery, EW protections and all parent totals stay intact;
+  independent AG01/EW13 work remains executable, not an external global block.
