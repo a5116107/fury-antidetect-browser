@@ -2823,3 +2823,24 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   Full chrome preview needs15964 actions. Complete Linux/Windows rebuild,
   original third-party HTTP-hit assertion, trusted helper and product integration
   remain original EW12 work; no production HTTP cache option was enabled.
+
+
+## 2026-12-08 — One bounded checker reader and secret-free launch failures
+
+- A real TCP test proved launch accepted a valid-IP JSON larger than64KiB.
+  Existing front/import bounded loops did not cover launch/diagnosis. Replaced
+  all four call sites with geoip::read_response, including advertised length,
+  chunked/close-delimited overflow and interrupted-body behavior. Exact64KiB
+  still works; provider extraction retains its distinct512KiB bound.
+- Launch failures project only stable codes, never raw checker URL/provider
+  text/MMDB paths. HTTP send errors strip the URL. Failed lookups never call
+  record_exit: real stopped/restarted environments retain confirmed SG facts
+  even when a later checker claims DE in an oversized reply or has no IP.
+- Actual928 workspace tests pass,0fail/2oldignored. Windows/Linux each6CLI and
+  3managed journeys pass with actual browser and saved-fact readback, normal
+  close/reopen and process/data cleanup. Original Windows front-only/two-hop,
+  remote DNS, protocol/diagnose/rotation, startup and running-proxy safeguards
+  remain green. Original red evidence kept; no live provider or user data used.
+- Duplicate front/import body loops and unreferenced LOCK_HEARTBEAT removed.
+  Full core build is independent and still owned by its live handle; original
+  parent acceptance/totals remain unchanged, no installation was performed.

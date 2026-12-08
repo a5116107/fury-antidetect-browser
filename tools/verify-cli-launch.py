@@ -140,10 +140,85 @@ def run_case(args, name, response, status, flags, expected, position=None):
             if name == 'unavailable':
                 assert 'launching with UTC' in text and 'launching with en-US' in text
                 assert 'launching without geolocation' in text
+            if name == 'oversized':
+                assert 'checker_response_too_large' in text
             if name == 'language':
                 assert 'launching with en-US' not in text
             print(f'CLI_RUNTIME {name}: PASS (actual timezone/languages/UI/position; checker and page use exit; normal stop)', flush=True)
     assert not home.exists(), 'The owned CLI/browser scratch must be reclaimed'
+
+
+def managed_exit_fallback(args):
+    """A bad lookup must keep cached exit facts, not overwrite or leak them."""
+    with HELPERS['fixture_home']('fury-managed-exit-') as directory:
+        home = Path(directory)
+        with contextlib.ExitStack() as stack:
+            checker = stack.enter_context(HELPERS['serve'](HELPERS['origin']('203.0.113.42')))
+            site = stack.enter_context(HELPERS['serve'](HELPERS['origin']('203.0.113.42')))
+            proxy = stack.enter_context(HELPERS['serve'](HELPERS['proxy']('CLI_USER', 'CLI_PASSWORD', {
+                'check.invalid:80': checker.server_address,
+                'browse.invalid:80': site.server_address,
+            })))
+            agent = HELPERS['Agent'](args.agent.resolve(), args.core.resolve(), home)
+            agent.env['FURY_IP_CHECK'] = 'http://check.invalid/json?TOKEN_SECRET'
+            try:
+                agent.start()
+                proxy_id = agent.call('proxies.upsert', dict(
+                    id='', name='Exit lookup fixture', kind='http', host='127.0.0.1',
+                    port=proxy.server_address[1], username='CLI_USER', password='CLI_PASSWORD',
+                    last_country=None, last_ip=None, last_timezone=None, last_location=None,
+                    rotate_url=None, checker_url=None,
+                ))['id']
+                persona = next(row for row in agent.call('personas.list') if row['os'].startswith('Windows '))
+                profile_id = agent.call('profiles.upsert', dict(
+                    id='', project_id=None, name='Managed exit lookup', notes='', tags=[], status='',
+                    persona_id=persona['id'], fp_seed=31, proxy=None, proxy_id=proxy_id,
+                    timezone=None, languages=None, overrides={}, start_urls=['http://browse.invalid/browse'],
+                    allow_no_proxy=False, last_opened_at=None,
+                ))['id']
+                cases = [
+                    ('valid', dict(ip='203.0.113.42', country='SG', timezone='Asia/Singapore', loc='1.3521,103.8198')),
+                    ('oversized', dict(ip='198.51.100.42', country='DE', timezone='Europe/Berlin', padding='x' * 65536)),
+                    ('no-ip', dict(error='PRIVATE_CHECKER_RESPONSE')),
+                ]
+                for name, body in cases:
+                    checker.check_body = json.dumps(body).encode()
+                    opened = agent.call('profile.launch', dict(id=profile_id, cdp=True, background=True))
+                    with contextlib.closing(WS(opened['ws_endpoint'])) as client:
+                        def read():
+                            pages = client.call('Target.getTargets', {})['targetInfos']
+                            target = next((row['targetId'] for row in pages if row['type'] == 'page'
+                                           and row['url'].startswith('http://browse.invalid/')), None)
+                            if not target:
+                                return False
+                            session = client.call('Target.attachToTarget', dict(targetId=target, flatten=True))['sessionId']
+                            try:
+                                reply = client.call('Runtime.evaluate', dict(returnByValue=True,
+                                    expression='({timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,'
+                                               'languages:[...navigator.languages],title:document.title})'), session)
+                                return reply['result'].get('value')
+                            finally:
+                                client.call('Target.detachFromTarget', dict(sessionId=session))
+                        actual = WAIT(lambda: (value if value and value.get('title') == 'Fury two-hop verified' else None)
+                                      if (value := read()) else None, 'Managed exit-proxied page', 15)
+                        assert actual['timezone'] == 'Asia/Singapore', f'{name}: original saved exit timezone retained'
+                        assert actual['languages'] == ['en-GB', 'en-US', 'en']
+                    agent.call('profile.stop', dict(id=profile_id))
+                    saved = next(row for row in agent.call('proxies.list') if row['id'] == proxy_id)
+                    assert (saved['last_ip'], saved['last_country'], saved['last_timezone']) == (
+                        '203.0.113.42', 'SG', 'Asia/Singapore')
+                    print(f'MANAGED_EXIT {name}: PASS (actual page fingerprint; cached facts retained; normal stop)', flush=True)
+            finally:
+                if agent.process and agent.process.poll() is None:
+                    with contextlib.suppress(Exception):
+                        for profile_id in agent.call('status')['running']:
+                            agent.call('profile.stop', dict(id=profile_id))
+                agent.stop()
+            log = (home / 'runtime.log').read_text(encoding='utf-8', errors='replace')
+            assert 'checker_response_too_large' in log and 'checker_no_ip' in log
+            assert not any(secret in log for secret in ('PRIVATE_CHECKER_RESPONSE', 'TOKEN_SECRET', 'CLI_PASSWORD'))
+    assert not home.exists(), 'Managed launch scratch reclaimed'
+    print('MANAGED_EXIT_CLEANUP: PASS (lookup errors sanitized; no saved-fact loss; processes/data reclaimed)', flush=True)
 
 
 def run(args):
@@ -159,9 +234,12 @@ def run(args):
          dict(timezone='Asia/Singapore', languages=['fr-FR', 'fr'], ui='fr'), [1.3521, 103.8198]),
         ('unavailable', dict(error='PRIVATE_CHECKER_RESPONSE'), 429, [],
          dict(timezone='UTC', languages=['en-US', 'en'], ui='en-US'), None),
+        ('oversized', {**full, 'padding': 'x' * 65536}, 200, [],
+         dict(timezone='UTC', languages=['en-US', 'en'], ui='en-US'), None),
     ]
     for case in cases:
         run_case(args, *case)
+    managed_exit_fallback(args)
     print('CLI_RUNTIME_CLEANUP: PASS (all owned browser/CLI processes and scratch reclaimed; no user settings changed)', flush=True)
 
 

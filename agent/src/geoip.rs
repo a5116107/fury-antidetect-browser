@@ -18,6 +18,56 @@
 /// changes, so a path still asks here and not nowhere.
 pub const DEFAULT_ENDPOINT: &str = "https://ipinfo.io/json";
 
+const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+
+/// A checker is a small JSON reply, not an unbounded download. Keep transport
+/// errors and provider-controlled URLs/body text out of this shared boundary.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ResponseError {
+    #[error("The IP checker response exceeds 64 KiB")]
+    TooLarge,
+    #[error("The IP checker response was interrupted")]
+    Interrupted,
+}
+
+pub async fn read_response(mut response: reqwest::Response) -> Result<String, ResponseError> {
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_RESPONSE_BYTES as u64)
+    {
+        return Err(ResponseError::TooLarge);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| ResponseError::Interrupted)?
+    {
+        if chunk.len() > MAX_RESPONSE_BYTES - body.len() {
+            return Err(ResponseError::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(String::from_utf8_lossy(&body).into_owned())
+}
+
+/// Only stable failure classes belong in launch logs. No checker URLs,
+/// customer MMDB paths or quoted provider responses cross this projection.
+pub fn failure_code(error: &anyhow::Error) -> &'static str {
+    match error.downcast_ref::<ResponseError>() {
+        Some(ResponseError::TooLarge) => "checker_response_too_large",
+        Some(ResponseError::Interrupted) => "checker_response_interrupted",
+        None if error.is::<NoIp>() => "checker_no_ip",
+        None if error
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(|error| error.is_timeout()) =>
+        {
+            "checker_timed_out"
+        }
+        None => "exit_lookup_failed",
+    }
+}
+
 /// Split the resolved checker value into the URL to ask and the local file
 /// to resolve geo from, if it is one. Anything without a scheme is a path:
 /// a pasted `ipinfo.io/json` was the 01.10.2026 loop — reqwest fails it at
@@ -287,6 +337,122 @@ pub fn lookup(db: &str, ip: &str) -> anyhow::Result<Geo> {
         }
     }
     anyhow::bail!("{db:?} has no record for {ip}")
+}
+
+#[cfg(test)]
+mod response_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn response(
+        headers: &str,
+        body: Vec<u8>,
+    ) -> (reqwest::Response, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let headers = format!("HTTP/1.1 200 OK\r\n{headers}Connection: close\r\n\r\n");
+        let fixture = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0];
+            while !head.ends_with(b"\r\n\r\n") {
+                if stream.read_exact(&mut byte).await.is_err() {
+                    return;
+                }
+                head.push(byte[0]);
+                assert!(head.len() < 8192);
+            }
+            if stream.write_all(headers.as_bytes()).await.is_ok() {
+                let _ = stream.write_all(&body).await;
+            }
+        });
+        let response = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(2))
+            .build()
+            .unwrap()
+            .get(format!("http://127.0.0.1:{port}/?TOKEN_SECRET"))
+            .send()
+            .await
+            .unwrap();
+        (response, fixture)
+    }
+
+    #[tokio::test]
+    async fn exact_limit_and_unknown_length_replies_remain_usable() {
+        let mut body = br#"{"ip":"203.0.113.42"}"#.to_vec();
+        body.resize(MAX_RESPONSE_BYTES, b' ');
+        for headers in [format!("Content-Length: {}\r\n", body.len()), String::new()] {
+            let (reply, fixture) = response(&headers, body.clone()).await;
+            let text = read_response(reply).await.unwrap();
+            fixture.await.unwrap();
+            assert_eq!(text.len(), MAX_RESPONSE_BYTES);
+            assert_eq!(exit_ip(200, &text).unwrap().1, "203.0.113.42");
+        }
+    }
+
+    #[tokio::test]
+    async fn declared_oversize_rejects_before_waiting_for_the_body() {
+        let (reply, fixture) = response("Content-Length: 65537\r\n", Vec::new()).await;
+        assert_eq!(
+            read_response(reply).await.unwrap_err(),
+            ResponseError::TooLarge
+        );
+        fixture.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn chunked_and_close_delimited_overflow_obey_the_same_limit() {
+        let bytes = vec![b'x'; MAX_RESPONSE_BYTES + 1];
+        let chunked = [
+            format!("{:x}\r\n", bytes.len()).into_bytes(),
+            bytes.clone(),
+            b"\r\n0\r\n\r\n".to_vec(),
+        ]
+        .concat();
+        for (headers, body) in [("Transfer-Encoding: chunked\r\n", chunked), ("", bytes)] {
+            let (reply, fixture) = response(headers, body).await;
+            assert_eq!(
+                read_response(reply).await.unwrap_err(),
+                ResponseError::TooLarge
+            );
+            fixture.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn truncated_and_malformed_bodies_are_not_empty_successes() {
+        for (headers, body) in [
+            ("Content-Length: 80\r\n", b"{\"ip\":".to_vec()),
+            ("Transfer-Encoding: chunked\r\n", b"2\r\nx\r\n".to_vec()),
+        ] {
+            let (reply, fixture) = response(headers, body).await;
+            let error = read_response(reply).await.unwrap_err();
+            fixture.await.unwrap();
+            assert_eq!(error, ResponseError::Interrupted);
+            assert!(!format!("{error:?}: {error}").contains("TOKEN_SECRET"));
+        }
+    }
+
+    #[test]
+    fn launch_log_projection_never_includes_provider_responses_or_urls() {
+        let error = exit_ip(429, r#"{"error":"PRIVATE_CHECKER_RESPONSE"}"#).unwrap_err();
+        assert_eq!(failure_code(&error.into()), "checker_no_ip");
+        assert_eq!(
+            failure_code(&ResponseError::TooLarge.into()),
+            "checker_response_too_large"
+        );
+        assert_eq!(
+            failure_code(&ResponseError::Interrupted.into()),
+            "checker_response_interrupted"
+        );
+        assert_eq!(
+            failure_code(&anyhow::anyhow!("https://TOKEN_SECRET.invalid/")),
+            "exit_lookup_failed"
+        );
+    }
 }
 
 #[cfg(test)]

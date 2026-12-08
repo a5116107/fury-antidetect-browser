@@ -1,17 +1,18 @@
 # Project state
 <!-- resume:start -->
-Fury main->origin/custom/main;CLI217db7a;runtime/build-copy fix verified;source-only delivery.
+Fury main->origin/custom/main;checker-bound+launch-redaction verified928;source sync underway.
 PM14=11verified/3partial;EW26=12verified/10partial/4pending;AG17=4verified/2partial/11pending.
-CLI follows exit timezone/country/position;flags win;unknown UTC/en-US/no-position warned.
-Win/Linux actual CLI5 cases each PASS;checker+page same relay;no URL/provider secrets logged.
-Cargo workspace922 PASS/0failed/2oldignored;build-artifact regression3 included.
-Tauri2.7.4 overwrote standalone Agent with old sidecar;RED retained;build-only copy now disabled.
-Win before/after workspace SHA072090ac equal;Linux desktop SHA0e7c8d7b equal;CLI5each/cleanup PASS.
-EW12 0201:4production objects+test object compile;strict keys/completion guards;10source rollback/reapply PASS.
-Full core15964actions+dual-OS partition runtime+trusted-helper/product integration remain open.
-AG09 original29tools/forms/uploads validated in plan;observability/connector/AG04 remain open.
-One checkout;source+isolated only;no install/userdata/teamservice/OSproxy changes.
-Host-held probe fury-tab-bidi-k_2es_b2 95files43964261B+7processes;original cleanup rejected.
+EW12 full Linux chrome building in original236GB image:/mnt/fury-chromium-rw;session84619.
+Source1de57fa;0201SHA460abd50;timeout10800s ninja-j8-l12;build then strict partition runtime.
+Live handle84619 owns patch rollback/unmount on exit;do not mount/relaunch beside it.
+Evidence dist-win/site-http-cache-full-linux-{build,runtime}.log;original acceptance unchanged.
+Checker response bound:original oversized-valid-JSON RED retained;5reader+6CLI unit GREEN.
+Existing launch/diagnosis unbounded body now shares front/import64KiB reader;no raw launch logs.
+Win/Linux6CLI+3managed real flows PASS;cached facts retained;owned roots reclaimed.
+Workspace928PASS/0fail/2oldignored;original front/two-hop/runtime PASS;all build/query handles ended except84619.
+Tauri build-copy fix remains;source-only,no install/userdata/teamservice/OSproxy changes.
+AG09 original29tools/forms/uploads validated;observability/connector/AG04 remain open.
+Host-held fury-tab-bidi-k_2es_b2 95files43964261B+7processes;original cleanup rejected.
 Host/operator release only;no split/alternate/retry;protected historical assets retained.
 <!-- resume:end -->
 ## Goal and acceptance

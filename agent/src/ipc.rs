@@ -3626,9 +3626,9 @@ impl Agent {
             }
         };
 
-        let res = client.get(&checker.endpoint).send().await?;
+        let res = client.get(&checker.endpoint).send().await.map_err(reqwest::Error::without_url)?;
         let status = res.status().as_u16();
-        let text = res.text().await?;
+        let text = crate::geoip::read_response(res).await?;
         // An answer with no IP is an error here, not empty facts: the caller
         // keeps the exit it remembered rather than recording blanks over it
         // (issue 39).
@@ -3647,8 +3647,8 @@ impl Agent {
         // reports a failing file the operator named, because that is where
         // they are looking at the path.)
         let exit = crate::geoip::overlay(&body, &checker);
-        if let Some(e) = &exit.db_error {
-            tracing::warn!(error = %e, "the GeoIP database was not used for this launch");
+        if exit.db_error.is_some() {
+            tracing::warn!(reason = "geoip_database_unavailable", "the GeoIP database was not used for this launch");
         }
         Ok(ExitFacts {
             ip: exit.ip,
@@ -4027,7 +4027,7 @@ impl Agent {
                     exit_location = facts.location.or(exit_location);
                 }
                 Err(e) => {
-                    tracing::warn!(error = format!("{e:#}"), exit_ms, "could not resolve the proxy exit");
+                    tracing::warn!(reason = crate::geoip::failure_code(&e), exit_ms, "could not resolve the proxy exit");
                 }
             }
         }

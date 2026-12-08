@@ -81,7 +81,7 @@ pub async fn test(config: &Config) -> Result<serde_json::Value> {
     let operation = async {
         let via = crate::relay::via(route, Duration::from_secs(6)).await?;
         let checker = crate::geoip::checker(None);
-        let mut answer = via.client().get(&checker.endpoint).send().await?;
+        let answer = via.client().get(&checker.endpoint).send().await?;
         if let Some(code) = via.observation().code {
             return Ok::<_, anyhow::Error>(json!({ "ok": false, "proxy_ok": false,
                 "error_code": if matches!(code, "socksAuth" | "socksNoLogin") { "authenticationFailed" } else { "connectionFailed" },
@@ -89,19 +89,12 @@ pub async fn test(config: &Config) -> Result<serde_json::Value> {
         }
         let status = answer.status().as_u16();
         if !answer.status().is_success() { return Ok::<_, anyhow::Error>(limited(status, "checkerLimited")); }
-        if answer.content_length().is_some_and(|len| len > 64 * 1024) {
-            return Ok(limited(status, "responseTooLarge"));
-        }
-        let mut body = Vec::new();
-        loop {
-            match answer.chunk().await {
-                Ok(Some(chunk)) if body.len() + chunk.len() <= 64 * 1024 => body.extend_from_slice(&chunk),
-                Ok(Some(_)) => return Ok(limited(status, "responseTooLarge")),
-                Ok(None) => break,
-                Err(_) => return Ok(limited(status, "responseInterrupted")),
-            }
-        }
-        match crate::geoip::exit_ip(status, &String::from_utf8_lossy(&body)) {
+        let body = match crate::geoip::read_response(answer).await {
+            Ok(body) => body,
+            Err(crate::geoip::ResponseError::TooLarge) => return Ok(limited(status, "responseTooLarge")),
+            Err(crate::geoip::ResponseError::Interrupted) => return Ok(limited(status, "responseInterrupted")),
+        };
+        match crate::geoip::exit_ip(status, &body) {
             Ok((data, ip)) => {
                 let country = data.get("country").and_then(|v| v.as_str())
                     .filter(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_alphabetic()));

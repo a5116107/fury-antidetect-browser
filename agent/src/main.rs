@@ -290,11 +290,7 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
             // Checkers may put credentials in their URL or response text.
             // Record the failure class, never the raw request or provider body.
             tracing::warn!(
-                reason = if error.is::<geoip::NoIp>() {
-                    "checker_no_ip"
-                } else {
-                    "exit_lookup_failed"
-                },
+                reason = geoip::failure_code(&error),
                 exit_ms = exit_started.elapsed().as_millis() as u64,
                 "could not resolve the CLI proxy exit"
             );
@@ -644,6 +640,37 @@ mod cli_exit_context_tests {
                 return String::from_utf8_lossy(&bytes).into_owned();
             }
         }
+    }
+
+    #[tokio::test]
+    async fn exit_lookup_rejects_an_oversized_valid_json_reply() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let fixture = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = read_head(&mut stream).await;
+            let body =
+                serde_json::json!({"ip":"203.0.113.42", "padding":"x".repeat(65536)}).to_string();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(head.as_bytes()).await.unwrap();
+            let _ = stream.write_all(body.as_bytes()).await;
+        });
+        let result = ipc::Agent::resolve_exit(
+            None,
+            Some(&format!("http://127.0.0.1:{port}/?TOKEN_SECRET")),
+        )
+        .await;
+        fixture.await.unwrap();
+        assert!(
+            result.is_err(),
+            "A valid IP in an oversized response must not bypass the checker response bound"
+        );
+        assert!(!format!("{:#}", result.unwrap_err()).contains("TOKEN_SECRET"));
     }
 
     #[tokio::test]
@@ -1205,9 +1232,6 @@ pub fn parse_upstream(url: &str) -> anyhow::Result<Upstream> {
         _ => anyhow::bail!("Unsupported proxy protocol"),
     })
 }
-
-#[allow(dead_code)]
-const LOCK_HEARTBEAT: Duration = Duration::from_secs(30);
 
 /// Held by every test in this crate that writes FURY_CORE or FURY_HOME.
 ///

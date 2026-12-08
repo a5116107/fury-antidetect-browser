@@ -293,9 +293,9 @@ async fn fetch_exit(upstream: crate::relay::Upstream, checker_url: Option<&str>)
     // The same upstream, not the URL parsed again: for WireGuard that keeps
     // the step on the tunnel the steps above used (`wg_stack::Shared`).
     let via = crate::relay::via(upstream, Duration::from_secs(15)).await?;
-    let res = via.client().get(&checker.endpoint).send().await?;
+    let res = via.client().get(&checker.endpoint).send().await.map_err(reqwest::Error::without_url)?;
     let status = res.status().as_u16();
-    let text = res.text().await?;
+    let text = crate::geoip::read_response(res).await?;
     // No IP is no exit, however well the proxy carried the request (issue 39).
     let (body, _) = crate::geoip::exit_ip(status, &text)?;
     let s = |k: &str| body.get(k).and_then(|v| v.as_str()).map(str::to_string);

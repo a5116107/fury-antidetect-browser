@@ -3228,3 +3228,34 @@ Cargo 输出一致。Linux 桌面三项测试实际通过，Agent 在构建前�
 这是源码与隔离验收交付，不更新已安装 Fury、不关闭实际用户环境、不改系统
 代理或外部团队服务。AG09 的观测／逐连接授权与 Firefox Playwright、EW12 的
 完整内核缓存验证仍保留原缺口。
+
+
+#### 38.14.1 检测响应上限与启动失败保护（2026-12-08）
+
+原 launch／diagnose 用 `Response.text()` 整包读取，超过64KiB仍含有效IP的
+JSON实际被当作出口事实；同样限制只在front/import两条路径重复存在。已先用
+真实TCP失败测试复现，再原位统一为 `geoip::read_response`。声明长度、无长度、
+chunked共用64KiB上限，超限在继续读取前终止；截断和损坏传输返回独立错误，
+原检测／查询时限不变。原front/import重复循环及无调用的LOCK_HEARTBEAT删除，
+没有新增网络服务、第二套解析器或重新请求供应商。
+
+已保存代理遇异常查询，原record_exit不写入，实际环境仍保留上次确认时区／
+语言；新CLI缺少缓存时明确警示后回退UTC／en-US。不会把失败标为检测通过，
+不会静默直连。桌面／CLI启动日志共用失败类别，移除带秘密参数的checker URL、
+供应商错误原文及本地GeoIP路径；reqwest发送错误先剥离请求URL。
+
+先红后绿：`dist-win/checker-response-bound-red.log`精确记录超大有效JSON越过
+原启动边界；6个CLI上下文测试、5个响应边界测试均通过。实际四条读取调用点
+launch／diagnose／front／import已原位接入，原两跳运行验证仍通过。最终
+`cargo test --locked --workspace`为928通过／0失败／2原ignored。
+`tools/verify-cli-launch.py`沿原脚本增加超限和托管环境分支，Windows/Linux各
+6条CLI＋3条托管真实旅程：实际浏览器语言／时区、正常stop重开、数据库出口
+保留、日志零秘密及临时环境／进程回收均通过。`verify-front-proxy.py`原真实
+startup／数据库、6秒检测、429／403／502、两跳／DNS、协议自动识别、逐步
+诊断／轮换、运行期编辑保护及实际网页均通过，测试只用本地夹具。
+
+最小证据沿 `dist-win/checker-{windows,linux}-runtime.log`、
+`checker-{launch,response}-unit-green.log`、`checker-workspace-tests.log`和
+`checker-front-proxy-regression.log`，真实源／Agent SHA在各运行日志头部；
+不将旧sidecar或未安装本机当作新版本交付。全局PM14／EW26／AG17数不变，
+本分支完整完成不冲销内核缓存、Firefox或外部验收。

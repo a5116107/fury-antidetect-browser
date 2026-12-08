@@ -395,21 +395,15 @@ pub async fn check(
         let via = crate::relay::via(upstream, budget).await?;
         let network_started = Instant::now();
         let response = tokio::time::timeout(budget, async {
-            let mut r = via
+            let r = via
                 .client()
                 .get(&checker.endpoint)
                 .send()
                 .await
                 .map_err(|_| ())?;
             let status = r.status().as_u16();
-            let mut body = Vec::new();
-            while let Some(chunk) = r.chunk().await.map_err(|_| ())? {
-                if body.len() + chunk.len() > 65536 {
-                    return Err(());
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok::<_, ()>((status, String::from_utf8_lossy(&body).into_owned()))
+            let body = crate::geoip::read_response(r).await.map_err(|_| ())?;
+            Ok::<_, ()>((status, body))
         })
         .await;
         let network_ms = network_started.elapsed().as_millis() as u64;
