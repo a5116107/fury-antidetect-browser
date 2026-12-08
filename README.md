@@ -224,8 +224,12 @@ FURY_CORE=/path/to/Chromium cargo run -p fury-agent -- serve
 Launch a persona directly, without any store, to see the spoofing work:
 
 ```bash
-cargo run -p fury-agent -- launch shared/personas/windows-11-rtx4060-1920x1080.json --proxy socks5://user:pass@exit.example:1080 --timezone Europe/Berlin
+cargo run -p fury-agent -- launch shared/personas/windows-11-rtx4060-1920x1080.json --proxy socks5://user:pass@exit.example:1080
 ```
+
+By default, the CLI derives timezone, a country-based language list and coordinates from the
+proxy exit, using the same checker as desktop launches. Pass `--timezone`,
+`--country`, `--lang` or `--geo` to override the corresponding value.
 
 ## Automation
 

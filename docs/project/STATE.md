@@ -11,6 +11,7 @@ Legacy type focus red actual valueempty/activebody;bound node+focus before input
 914RustPASS/0failed/2oldignored;TS/Vite/ruff/rustfmtPASS;11compatibility dualcorePASS.
 Finalagents Wincce2e676/Linuxb427d18c;sidecarsmatch;frontendCJXo8hjS/COL6YlfR.
 Win/Linux nativechooser/themes900/1280 PASS;29catalog;form+original19/4+tabs retained.
+CLI exit: `cargo test -p fury-agent --bin fury-agent cli_exit_context_tests` 5/5 PASS; follows proxy timezone/country/location; explicit flags win; workspace fmt reports existing diffs.
 Next AG09 per-run network/console/trace metadata+explicit grants;connector/AG04 remain open.
 One original checkout;source+isolated only;no install/userdata/teamservice/OSproxy edits.
 Host-held probe fury-tab-bidi-k_2es_b2 95files43964261B+7processes;original cleanup rejected.

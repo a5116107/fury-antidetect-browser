@@ -254,13 +254,15 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
     // Start the exit first. The timezone a profile reports has to match where it
     // actually leaves the network (docs/05), so the proxy has to exist before
     // the config is derived, not after.
+    let mut exit_upstream = None;
     let relay = match opt("--proxy") {
         Some(url) => {
             let upstream = configured_upstream(&url).await?;
             tracing::info!(?upstream, "starting relay");
-            let relay = Relay::new(upstream);
+            let relay = Relay::new(upstream.clone());
             let start_page = relay.start_url();
             let (port, handle) = relay.serve(0).await?;
+            exit_upstream = Some(upstream);
             Some((port, handle, start_page))
         }
         None => None,
@@ -278,39 +280,47 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
         }
     };
 
-    // `--country DE` is the short way to say all of it: the languages a German
-    // Chrome sends and the UI locale it runs as, straight out of the generated
-    // table. `--lang` still overrides, for testing a combination on purpose.
-    let country_locale = opt("--country")
-        .as_deref()
-        .and_then(fury_shared::locale::for_country);
-    let locale = country_locale.unwrap_or(fury_shared::locale::FALLBACK);
-
-    let languages: Vec<String> = match opt("--lang") {
-        Some(l) => l.split(',').map(str::trim).map(str::to_string).collect(),
-        None => locale.languages.iter().map(|s| (*s).to_string()).collect(),
+    // Match the desktop launch path: resolve all exit facts through the same
+    // checker and relay that the browser will use. Explicit CLI values still
+    // take precedence over facts inferred from this proxy.
+    let exit_started = std::time::Instant::now();
+    let exit_facts = match ipc::Agent::resolve_exit(exit_upstream, None).await {
+        Ok(facts) => Some(facts),
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                exit_ms = exit_started.elapsed().as_millis() as u64,
+                "could not resolve the CLI proxy exit"
+            );
+            None
+        }
     };
-    // Follows the languages, whether they came from --country or --lang, so a
-    // hand-run launch cannot end up formatting dates in a language it does not
-    // claim to speak.
-    let ui_locale = match (&country_locale, opt("--lang")) {
-        (Some(l), None) => l.ui.to_string(),
-        _ => fury_shared::locale::ui_locale_for(languages.first().map(|s| s.as_str())),
-    };
-
-    let ctx = fury_shared::persona::ProfileContext {
-        // TODO: resolve from the relay's effective exit IP, per docs/05. Until
-        // that lands the operator has to say, and a mismatch is on them. The
-        // launch path in ipc.rs does resolve it; this is the bare CLI.
-        timezone: opt("--timezone").unwrap_or_else(|| "Europe/Berlin".into()),
-        languages,
-        ui_locale: ui_locale.clone(),
-        // The bare CLI resolves no exit; --geo takes "lat,lng" for testing one
-        // on purpose.
-        geolocation: opt("--geo").as_deref().and_then(ipc::parse_location),
-        chrome_major: CHROME_MAJOR,
-        chrome_full_version: CHROME_FULL_VERSION.to_string(),
-    };
+    if opt("--timezone").is_none()
+        && exit_facts
+            .as_ref()
+            .and_then(|facts| facts.timezone.as_deref())
+            .is_none()
+    {
+        tracing::warn!("launching with UTC: the proxy exit timezone is unknown");
+    }
+    if opt("--country").is_none()
+        && exit_facts
+            .as_ref()
+            .and_then(|facts| facts.country.as_deref())
+            .and_then(fury_shared::locale::for_country)
+            .is_none()
+    {
+        tracing::warn!(
+            "launching with en-US: the proxy exit country is unknown or has no locale row"
+        );
+    }
+    let (ctx, ui_locale) = launch_profile_context(
+        opt("--timezone").as_deref(),
+        opt("--country").as_deref(),
+        opt("--lang").as_deref(),
+        opt("--geo").as_deref(),
+        exit_facts.as_ref(),
+    );
 
     // Fail closed before deriving: a config is a pure function of the persona,
     // so an inconsistent persona is the only way to get an inconsistent profile.
@@ -456,6 +466,235 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
     let status = tokio::task::spawn_blocking(move || child.wait()).await??;
     tracing::info!(?status, "core exited");
     Ok(())
+}
+
+fn launch_profile_context(
+    timezone: Option<&str>,
+    country: Option<&str>,
+    lang: Option<&str>,
+    geo: Option<&str>,
+    exit: Option<&ipc::ExitFacts>,
+) -> (fury_shared::persona::ProfileContext, String) {
+    let country_locale = country
+        .or_else(|| exit.and_then(|facts| facts.country.as_deref()))
+        .and_then(fury_shared::locale::for_country);
+    let locale = country_locale.unwrap_or(fury_shared::locale::FALLBACK);
+    let languages: Vec<String> = match lang {
+        Some(languages) => languages
+            .split(',')
+            .map(str::trim)
+            .map(str::to_string)
+            .collect(),
+        None => locale
+            .languages
+            .iter()
+            .map(|language| (*language).to_string())
+            .collect(),
+    };
+    let ui_locale = match (&country_locale, lang) {
+        (Some(locale), None) => locale.ui.to_string(),
+        _ => fury_shared::locale::ui_locale_for(languages.first().map(String::as_str)),
+    };
+    let timezone = timezone
+        .map(str::to_string)
+        .or_else(|| exit.and_then(|facts| facts.timezone.clone()))
+        .unwrap_or_else(|| "UTC".to_string());
+    let geolocation = match geo {
+        Some(location) => ipc::parse_location(location),
+        None => exit
+            .and_then(|facts| facts.location.as_deref())
+            .and_then(ipc::parse_location),
+    };
+
+    (
+        fury_shared::persona::ProfileContext {
+            timezone,
+            languages,
+            ui_locale: ui_locale.clone(),
+            geolocation,
+            chrome_major: CHROME_MAJOR,
+            chrome_full_version: CHROME_FULL_VERSION.to_string(),
+        },
+        ui_locale,
+    )
+}
+
+#[cfg(test)]
+mod cli_exit_context_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn inferred_exit_facts_set_timezone_locale_and_position() {
+        let facts = ipc::ExitFacts {
+            ip: Some("203.0.113.42".into()),
+            country: Some("SG".into()),
+            timezone: Some("Asia/Singapore".into()),
+            location: Some("1.3521,103.8198".into()),
+        };
+
+        let (context, ui_locale) = launch_profile_context(None, None, None, None, Some(&facts));
+        let locale = fury_shared::locale::for_country("SG").unwrap();
+        assert_eq!(context.timezone, "Asia/Singapore");
+        assert_eq!(context.geolocation, Some((1.3521, 103.8198)));
+        assert_eq!(
+            context.languages,
+            locale
+                .languages
+                .iter()
+                .map(|language| (*language).to_string())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(context.ui_locale, locale.ui);
+        assert_eq!(ui_locale, locale.ui);
+    }
+
+    #[test]
+    fn explicit_cli_values_override_exit_facts() {
+        let facts = ipc::ExitFacts {
+            ip: Some("203.0.113.42".into()),
+            country: Some("SG".into()),
+            timezone: Some("Asia/Singapore".into()),
+            location: Some("1.3521,103.8198".into()),
+        };
+
+        let (context, ui_locale) = launch_profile_context(
+            Some("Europe/Paris"),
+            Some("DE"),
+            None,
+            Some("48.8566,2.3522"),
+            Some(&facts),
+        );
+        assert_eq!(context.timezone, "Europe/Paris");
+        assert_eq!(context.geolocation, Some((48.8566, 2.3522)));
+        let locale = fury_shared::locale::for_country("DE").unwrap();
+        assert_eq!(
+            context.languages,
+            locale
+                .languages
+                .iter()
+                .map(|language| (*language).to_string())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(context.ui_locale, ui_locale);
+        assert_eq!(ui_locale, locale.ui);
+    }
+
+    #[test]
+    fn explicit_language_list_overrides_country_and_exit_defaults() {
+        let facts = ipc::ExitFacts {
+            country: Some("SG".into()),
+            timezone: Some("Asia/Singapore".into()),
+            ..Default::default()
+        };
+        let (context, ui_locale) =
+            launch_profile_context(None, None, Some("fr-FR,fr"), None, Some(&facts));
+        assert_eq!(
+            context.languages,
+            vec!["fr-FR".to_string(), "fr".to_string()]
+        );
+        assert_eq!(ui_locale, fury_shared::locale::ui_locale_for(Some("fr-FR")));
+        assert_eq!(context.timezone, "Asia/Singapore");
+    }
+
+    #[test]
+    fn an_unavailable_exit_uses_the_documented_fallbacks() {
+        let (context, ui_locale) = launch_profile_context(None, None, None, None, None);
+        assert_eq!(context.timezone, "UTC");
+        assert_eq!(
+            context.languages,
+            fury_shared::locale::FALLBACK
+                .languages
+                .iter()
+                .map(|language| (*language).to_string())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(context.geolocation, None);
+        assert_eq!(context.ui_locale, ui_locale);
+    }
+
+    async fn read_head(stream: &mut tokio::net::TcpStream) -> String {
+        let mut bytes = Vec::new();
+        let mut chunk = [0u8; 1024];
+        loop {
+            let count =
+                tokio::time::timeout(std::time::Duration::from_secs(3), stream.read(&mut chunk))
+                    .await
+                    .expect("the local proxy fixture should answer promptly")
+                    .unwrap();
+            assert_ne!(count, 0, "the proxy fixture connection closed early");
+            bytes.extend_from_slice(&chunk[..count]);
+            if bytes.windows(4).any(|window| window == b"\r\n\r\n") {
+                return String::from_utf8_lossy(&bytes).into_owned();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_shared_exit_checker_reads_geo_through_the_cli_proxy() {
+        let _env = crate::ENV.lock().unwrap_or_else(|error| error.into_inner());
+        let home = crate::tmp::TempDir::new("cli-exit-context");
+        let old_home = std::env::var_os("FURY_HOME");
+        unsafe { std::env::set_var("FURY_HOME", &*home) };
+        struct RestoreHome(Option<std::ffi::OsString>);
+        impl Drop for RestoreHome {
+            fn drop(&mut self) {
+                unsafe {
+                    match self.0.take() {
+                        Some(value) => std::env::set_var("FURY_HOME", value),
+                        None => std::env::remove_var("FURY_HOME"),
+                    }
+                }
+            }
+        }
+        let _restore_home = RestoreHome(old_home);
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let fixture = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let connect = read_head(&mut stream).await;
+            assert!(connect.starts_with("CONNECT example.test:80 "), "{connect}");
+            stream
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                .await
+                .unwrap();
+
+            let request = read_head(&mut stream).await;
+            assert!(request.starts_with("GET "), "{request}");
+            assert!(request.contains("/geo"), "{request}");
+            let body = r#"{"ip":"203.0.113.42","country":"SG","timezone":"Asia/Singapore","loc":"1.3521,103.8198"}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let upstream = Upstream::Http {
+            host: "127.0.0.1".into(),
+            port,
+            auth: None,
+            tls: false,
+        };
+        let facts = ipc::Agent::resolve_exit(Some(upstream), Some("http://example.test/geo"))
+            .await
+            .unwrap();
+        fixture.await.unwrap();
+
+        assert_eq!(facts.ip.as_deref(), Some("203.0.113.42"));
+        assert_eq!(facts.country.as_deref(), Some("SG"));
+        assert_eq!(facts.timezone.as_deref(), Some("Asia/Singapore"));
+        assert_eq!(facts.location.as_deref(), Some("1.3521,103.8198"));
+        let (context, _) = launch_profile_context(None, None, None, None, Some(&facts));
+        assert_eq!(context.timezone, "Asia/Singapore");
+        assert_eq!(context.geolocation, Some((1.3521, 103.8198)));
+
+        drop(_restore_home);
+        home.close().await;
+    }
 }
 
 /// Where the core binary is, if it can be found.

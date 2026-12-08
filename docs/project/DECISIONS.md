@@ -1,5 +1,15 @@
 # Decisions
 
+## 2026-12-08 — Standalone CLI follows its proxy exit
+
+The standalone launch uses the existing IPC exit checker and the same configured
+upstream as its browser relay. Timezone, country-derived language and coordinates
+follow that exit when available; `--timezone`, `--country`, `--lang` and `--geo`
+remain explicit overrides. A failed or incomplete lookup keeps launch usable;
+missing timezone/country use warned UTC/en-US fallbacks, and missing coordinates
+remain unset. A local HTTP proxy fixture verifies the request path without an
+outside service.
+
 ## 2026-11-27 — Explicit front proxy
 
 The user selected option 3: implement a global front proxy inside Fury. First
