@@ -2517,6 +2517,43 @@ Windows与Linux实际Chromium158/Camoufox159均完成HTTP create→分组/账户
 本轮共享缓存、真实环境/代理数据、已装程序及回滚不改；私有Agent/浏览器/WebView/GTK/X11/DBus和可写根按finally清理。此次过时自有`desktop/dist/assets/index-CMNzkKsv.js`2966444B原生删除遭宿主blocked by policy，保留原位、不换工具或移动重试；由宿主/操作者释放原删除请求，旧拒删对象继续保留。本节完成使AG05就绪11/14，Cookie/精准缓存/身份重建三接口与原领域验收仍开放，AG05整体仍部分；原PM14、EW26、AG17总量及完成数保持。只提交同步用户Fork，不安装/改真实库/系统代理/外部服务/PR/发行。
 
 
+### 38.8.5 AG05已运行环境的Cookie兼容读取合同（2026-12-08）
+
+依据原§38.7第8操作与固定AliasMode003f367 OpenAPI，原兼容监听器增加
+`GET /api/v1/browser/cookies`，请求为user_id及可选逗号分隔urls；保持参考的
+x.com／twitter.com默认来源，不把省略参数扩大到全Cookie库存。不访问或打开
+这些网址，只按实际Cookie的域、路径段边界及Secure条件筛选；保留原始分区、
+有效期及其他字段，不平铺CHIPS。路径条件不同于站点导出的整个同站点范围，
+所以作为现有manage::Request的只读ReadUrls动作，由原Jar／Snapshot／领域权限／
+操作锁／运行所有者处理，而不是HTTP直接连协议或另建Cookie服务。
+
+沿现有明确cookies:export授权；profiles:read、cookies:read与旧通配Token均不增权。
+只读请求不自动打开关闭环境，响应不进入持久化回执；返回前重核当前Token。
+URL在读浏览器前完成1–50条、单条2048B、无凭据／控制符、HTTP(S)校验；重复参数、
+未知参数、GET正文、畸形列表拒绝。Firefox来源不完整仍按ck.partitionUnknown明确
+失败，不以空成功／元数据遮罩代替。无新增依赖、schema、后台服务或用户安装改动。
+
+验收：先红路由／授权及领域选择断言，再Windows与Linux实际Chromium158的默认
+范围、精确host／domain／path／Secure、CHIPS字段、重复URL去重、源Cookie改变后
+同请求头新读回、关闭不启动／原run保持、撤销与无敏感回执；真实159确认分区
+不明拒绝且原环境保持。沿原本地API实际create／update／代理链／双核启动停止／
+Trash／Agent重启矩阵回归，保留原鉴权／Host／Origin／current-scope边界。
+实际最终Windows／Linux158按原断言全部通过，159分区不明拒绝亦通过；原生
+WebView／GTK加载最终BbpOkTat页面，新的两语种能力说明、普通Token授权／检测／
+撤销、创建编辑／Trash恢复、1280／900明暗及键盘矩阵通过。Agent全量619通过／
+0失败／2既有忽略，未改的其他325项复用上次942全仓证据；Linux聚焦2项通过。
+TypeScript／Vite、Ruff F/E9、JS语法、相关新Rust文件格式、diff与帮助链接通过；
+原bundle体积警告保留。最终两平台Agent／sidecar字节一致，Windows6df64cfc16084108、
+Linux6b6333c8b2034d5d；源码／产物／原失败／最终运行绑定见
+`dist-win/compatibility-cookies-artifacts.json`。首次native负测确实拒绝了旧入口，按
+既有tauri/custom-protocol及sidecar规则重建后原断言通过；没有放宽加载校验。
+
+清理实际删除已退出旧DFQXFg5v前端3030179B，当前入口和CSS保留；Cargo自动清理
+两处冗余空行，依赖和校验和完全相同。全部新fixture／协议会话／原生进程／私有
+X11可写根退出回收；历史宿主保护对象和必要回滚不动。就绪范围由11/14变12/14，
+缓存删除／身份重建接口及完整Firefox原领域验收仍开放；AG05与原PM／EW／AG父项
+不因一个读取子任务全部通过扩张为全量完成。本轮仅源码与隔离产物，不安装。
+
 ### 38.9 AG06 可信脚本运行实施合同
 
 沿§38.3–38.5原验收实施，不另建脚本库存／调度器。原Graph增加可选script

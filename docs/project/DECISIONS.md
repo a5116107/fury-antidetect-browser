@@ -2914,3 +2914,30 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - Final native owner exited0; minimal bindings now saved. GitHub direct EOF was
   resolved using the existing credential-free fixed system proxy in task child
   environments only; Fork parent/admin verified, no OS proxy change.
+
+## 2026-12-08 — Scope-preserving compatibility Cookie reads
+
+- AG05 reference003f367 requires resource-URL filtering, unlike the broader
+  site/partition file-export scope. Extend the existing managed Request/Jar
+  reader; no protocol access in the HTTP adapter and no second Cookie inventory.
+- Explicit cookies:export, running local profiles only, current Token recheck,
+  no navigation/fetch, no durable plaintext replay. Preserve CHIPS native fields;
+  unknown Firefox provenance stays409, not success or an empty flattened jar.
+- First tests exposed the missing route; actual Windows Chromium flow passed.
+  The first Firefox fixture had kept its own BiDi session open after transport
+  close. End that owned session before the real Agent reader attaches; do not
+  close the browser or change the product's shared-session lifecycle.
+- Windows-core follow-up corrected an environment query: vswhere without
+  -products '*' omits Build Tools. Actual MSVC14.44 and SDK26100 exist; current
+  Chromium158 cache requests SDK28000, ATL and cross-toolchain inputs are absent.
+  Original source/cache remains single and protected; readonly inspection mounts
+  exited. Native empty core/src is not proof of a missing compiler installation.
+- Final Windows/Linux actual158 resource reads,159 explicit provenance guard,
+  native WebView/GTK current asset/description/Token/two-theme/two-size controls
+  all pass. Agent619 pass/0fail/2oldignored; unchanged325 reuse prior evidence.
+  A stale native artifact was correctly rejected, then the established
+  tauri/custom-protocol plus matching-sidecar build passed unchanged assertions.
+- Exact old DFQXFg5v output3030179B deleted by the original native command after
+  exit/reference checks; protected historical paths/rollback/caches untouched.
+  Cargo removed2 redundant empty lines; parsed dependency/checksum data identical.
+  Minimal source/runtime bindings saved; no user-directory installation.

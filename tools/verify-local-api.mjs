@@ -99,6 +99,7 @@ try {
   await button('隐藏令牌').click();
   assert.match(await page.locator('.localApiTokenRow').innerText(),/暂无使用记录/,'Fresh token has no invented use');
   if (compatibilityPort) {
+    assert.equal(await page.getByText(/Cookie 读取需单独授予内容读取权限/).count(),1,'Actual UI describes the granted running-only Cookie capability and Firefox limit');
     const compatField=page.getByRole('spinbutton',{name:'兼容接口端口',exact:true});
     await compatField.fill(port);
     await page.getByRole('checkbox',{name:'启用 AdsPower 兼容接口',exact:true}).check();

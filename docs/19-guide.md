@@ -1020,6 +1020,7 @@ and `error_code`; they are not success-shaped HTTP 200 errors.
 | `GET /api/v1/browser/start?user_id=PROFILE_ID&cdp=0` | `profiles:start`, `Idempotency-Key`; opens without an automation connection |
 | `GET /api/v1/browser/stop?user_id=PROFILE_ID` | `profiles:stop`, `Idempotency-Key`; normal owned close/flush/lease release |
 | `GET /api/v1/browser/active?user_id=PROFILE_ID` | `profiles:read`; control endpoints only with explicit `profiles:automation` |
+| `GET /api/v1/browser/cookies?user_id=PROFILE_ID` | Explicit `cookies:export`; optional comma-separated `urls`; running local environment only |
 
 Automation grants full control of that browser, so it starts unchecked and is
 not part of any legacy wildcard grant. Chromium returns its actual CDP address
@@ -1048,12 +1049,33 @@ ignored. The stable profile ID is also the `serial_number` field; Fury has no
 separate AdsPower numeric serial inventory. No unsupported fingerprint verdict
 is invented.
 
-This delivery covers **11 method/path pairs of the planned 14**, not full
-AdsPower compatibility. Compatibility Cookie reads,
-cache deletion and identity rebuilding remain outside this supported set.
-Use the already verified native workspace APIs for their available capabilities;
-Firefox provenance, deterministic identity restoration and exact network-cache
-isolation keep their original acceptance requirements.
+This delivery exposes **12 method/path pairs of the planned 14**, not full
+AdsPower compatibility. Cache deletion and identity rebuilding are not part of
+this supported compatibility set. Cookie reads return exact native Chromium
+records; Firefox remains guarded while its per-cookie partition provenance is
+incomplete. Use the native workspace APIs for their other available capabilities;
+original two-core acceptance requirements remain open.
+
+**Read cookies without visiting a website.** The optional `urls` query is a
+comma-separated list of 1–50 absolute HTTP(S) resource URLs (2,048 bytes per
+URL, 12 KiB for the decoded list). Encode the query
+with your HTTP client; omitted `urls` keeps the reference defaults
+`https://x.com,https://twitter.com`, not the whole jar. Selection follows the
+cookie domain, path-segment and Secure rules; it does not navigate or fetch any
+URL. Repeated URLs do not duplicate records. The response is
+`data.cookies`, preserving HttpOnly, expiry, SameSite and native partition
+metadata. This lists matching stored cookies, not a guarantee that a browser
+would send every record in one top-level context.
+
+An explicit `cookies:export` Token is required: `profiles:read`, Cookie metadata
+rights and legacy wildcard Tokens do not expose cookie values. No automation
+grant is needed. The local environment must already be running; closed ones
+return 409 without opening, restarting or reseeding. Cookie GET responses do
+not enter the persistent replay database, even with an `Idempotency-Key` header.
+Another GET reads current data, and expired/revoked grants fail. Malformed,
+credential-bearing, empty, duplicate-parameter or non-HTTP(S) URL input is a 400
+error; unknown Firefox partitions return `ck.partitionUnknown` (409), not a
+successful empty list. Keep returned cookie values out of logs and shared files.
 
 **Create and edit an ordinary environment, not a second account inventory.**
 Create accepts `name`, `project_id`, `group_id`, `engine` (`chromium` by default

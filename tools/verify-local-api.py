@@ -180,6 +180,15 @@ def compatibility_backend(agent, port, args, exit_config):
             active=f'/api/v1/browser/active?user_id={id}'
             start=f'/api/v1/browser/start?user_id={id}'
             stop=f'/api/v1/browser/stop?user_id={id}'
+            cookie_path=f'/api/v1/browser/cookies?user_id={id}'
+            export_grant=agent.call('localApi.tokens.create',dict(name='Exact Cookie read '+engine,scopes=['cookies:export']))
+            export_token=export_grant['token']
+            cookie_read=lambda suffix='':api(port,export_token,'GET',cookie_path+suffix,**{'Idempotency-Key':'read-is-not-a-durable-cookie-receipt-'+engine})
+            assert cookie_read()[0]==409,'Cookie read never starts a closed environment'
+            assert id not in agent.call('status')['running']
+            assert call('GET',cookie_path)[0]==403,'Profile/API authority is not Cookie export authority'
+            for invalid in ['&urls=', '&urls=file%3A%2F%2F%2Ftmp%2Fcookie', '&urls=https%3A%2F%2Fuser%3Asecret%40example.test', '&start_if_closed=true', '&urls=https%3A%2F%2Fexample.test%0A']:
+                assert cookie_read(invalid)[0]==400,'Malformed URL input fails before browser access'
             assert call('GET',active)[2]['data']['status']=='Inactive'
             assert call('GET',start)[0]==400,'GET start requires an explicit idempotency key'
             assert call('GET',start+'&launch_args=[]',**{'Idempotency-Key':'bad-args-'+engine})[0]==400
@@ -228,7 +237,41 @@ def compatibility_backend(agent, port, args, exit_config):
                 else:
                     wire.call('session.new',dict(capabilities={}))
                     assert wire.call('browsingContext.getTree',{})['contexts']
-            finally:wire.close()
+            finally:
+                try:
+                    if engine=='FIREFOX':wire.call('session.end',{})
+                finally:wire.close()
+            def fixture_cookie(name,domain,path='/',secure=True):return dict(name='compat_url_'+name,value='COMPAT_COOKIE_BODY_SECRET_'+name,domain=domain,path=path,httpOnly=True,secure=secure,sameSite='Lax')
+            fixture_cookies=[fixture_cookie('default_x','.x.com'),fixture_cookie('default_twitter','twitter.com'),fixture_cookie('root','.example.test',secure=False),fixture_cookie('host','shop.example.test','/cart',False),fixture_cookie('secure','shop.example.test','/cart'),fixture_cookie('path_peer','shop.example.test','/cartoon'),fixture_cookie('host_peer','peer.example.test')]
+            if engine=='CHROMIUM':fixture_cookies.append({**fixture_cookie('partition','shop.example.test','/cart'),'partitionKey':dict(topLevelSite='https://other.test',hasCrossSiteAncestor=True)})
+            imported=agent.call('profile.cookies.import',dict(id=id,cookies=fixture_cookies))
+            assert imported['imported']==len(fixture_cookies),imported
+            metadata_token=agent.call('localApi.tokens.create',dict(name='Metadata not values '+engine,scopes=['cookies:read']))['token']
+            assert api(port,metadata_token,'GET',cookie_path)[0]==403
+            before_cookie_profile=agent.call('profiles.get',dict(id=id))
+            default=cookie_read()
+            if engine=='CHROMIUM':
+                assert default[0]==200 and {c['name'] for c in default[2]['data']['cookies']}=={'compat_url_default_x','compat_url_default_twitter'},'Default URL scope does not export the whole jar'
+                selected=cookie_read('&'+urllib.parse.urlencode(dict(urls='https://shop.example.test/cart/item,https://shop.example.test/cart/item')))
+                assert selected[0]==200 and {c['name'] for c in selected[2]['data']['cookies']}=={'compat_url_root','compat_url_host','compat_url_secure','compat_url_partition'},'Host/path/secure scope; duplicate URL inputs do not duplicate rows'
+                assert next(c for c in selected[2]['data']['cookies'] if c['name']=='compat_url_partition')['partitionKey']==dict(topLevelSite='https://other.test',hasCrossSiteAncestor=True),'CHIPS provenance is preserved, not flattened'
+                insecure=cookie_read('&'+urllib.parse.urlencode(dict(urls='http://shop.example.test/cart')))
+                assert {c['name'] for c in insecure[2]['data']['cookies']}=={'compat_url_root','compat_url_host'}
+                long_url=cookie_read('&'+urllib.parse.urlencode(dict(urls='https://shop.example.test/'+('a'*1700))))
+                assert long_url[0]==200 and {c['name'] for c in long_url[2]['data']['cookies']}=={'compat_url_root'},'The documented per-URL limit works through the actual HTTP parser'
+                prefix=cookie_read('&'+urllib.parse.urlencode(dict(urls='https://shop.example.test/cartoonish')))
+                assert {c['name'] for c in prefix[2]['data']['cookies']}=={'compat_url_root'},'Cookie paths use a segment boundary, not a raw string prefix'
+                changed={**fixture_cookies[0],'value':'COMPAT_COOKIE_BODY_SECRET_CHANGED'}
+                agent.call('profile.cookies.import',dict(id=id,cookies=[changed]))
+                assert next(c for c in cookie_read()[2]['data']['cookies'] if c['name']==changed['name'])['value']==changed['value'],'A GET with the same idempotency header reads current browser data, never persisted secrets'
+            else:
+                assert default[0]==409 and default[2]['error_code']=='ck.partitionUnknown','Incomplete Firefox provenance is explicit, not successful empty or flattened cookies'
+            assert agent.call('profiles.get',dict(id=id))==before_cookie_profile
+            assert call('GET',active)[2]['data']['run_id']==running['run_id'],'Read leaves the original browser running'
+            agent.call('localApi.tokens.revoke',dict(id=export_grant['id']))
+            assert cookie_read()[0]==401,'Cookie export grant revocation is enforced'
+            print('COMPATIBILITY_COOKIES_'+engine+': PASS (actual scoped HTTP; running-only lifecycle; exact URL selection and preserved partition metadata on Chromium; explicit unknown Firefox provenance; no profile changes or durable plaintext replay; revoked grant rejected)',flush=True)
+
             peer=agent.call('profiles.upsert',{**spec,'id':'','name':'Trash peer '+engine,'fp_seed':3242})['id']
             peer_saved=agent.call('profiles.get',dict(id=peer))
             peer_dir=agent.home/'profiles'/peer
@@ -306,9 +349,9 @@ def compatibility_backend(agent, port, args, exit_config):
     assert agent.call('localApi.connection.test',dict(token=token,compatibility=True))['status']==401
     with contextlib.closing(sqlite3.connect(agent.home/'fury.db')) as database:
         receipts=''.join(str(row) for row in database.execute('SELECT response_body FROM api_idempotency'))
-        assert token not in receipts and '/devtools/browser/' not in receipts and 'ws://127.0.0.1:' not in receipts,'Receipts never persist bearer tokens or browser control endpoints'
+        assert 'COMPAT_COOKIE_BODY_SECRET' not in receipts and token not in receipts and '/devtools/browser/' not in receipts and 'ws://127.0.0.1:' not in receipts,'Receipts never persist bearer tokens or browser control endpoints'
     agent.call('localApi.settings.save',dict(compatibility_enabled=False))
-    print('COMPATIBILITY_BACKEND: PASS (11 routes, real atomic create/update and groups/pagination, Host/Origin/auth, private durable replay/restart, preserved settings, connect/revoke, secret-free SQLite)',flush=True)
+    print('COMPATIBILITY_BACKEND: PASS (12 routes, scoped Cookie read, real atomic create/update and groups/pagination, Host/Origin/auth, private durable replay/restart, preserved settings, connect/revoke, secret-free SQLite)',flush=True)
 
 
 def compatibility_delete_authority(agent,port,spec):
@@ -368,6 +411,7 @@ def native_linux_api(args,agent,home,stack,port):
     type_input=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))['type_input']
     action('Settings',Atspi.Role.PUSH_BUTTON)
     action('Local API',Atspi.Role.PAGE_TAB)
+    text('Cookie reads need a separate cookies:export grant')
     checkbox=control('Enable AdsPower compatibility API',Atspi.Role.CHECK_BOX)
     assert not checkbox.get_state_set().contains(Atspi.StateType.CHECKED)
     # Keyboard input travels through the private X11 display, not DOM evaluation.

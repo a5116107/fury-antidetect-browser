@@ -1687,6 +1687,28 @@ mod tests {
     }
 
     #[test]
+    fn compatibility_cookie_reads_need_export_grant_and_never_mutate() {
+        let route = compatibility::resolve("GET", "/api/v1/browser/cookies").expect("Cookie compatibility route");
+        assert_eq!(route.scope, "cookies:export");
+        assert!(!scope_allowed(&["*".into()], route.scope));
+        assert!(!scope_allowed(&["profiles:read".into(), "cookies:read".into()], route.scope));
+        for raw in ["user_id=fixture", "user_id=fixture&urls=https%3A%2F%2Fshop.example.test%2Fcart%2F"] {
+            let command = compatibility::Command::parse(&compatibility::Resource::Cookies, serde_json::json!({}), raw).unwrap();
+            assert!(!command.mutates(), "Plaintext cookies must never enter durable replay storage");
+            assert!(!command.automation());
+        }
+        for raw in ["", "user_id=fixture&urls=", "user_id=fixture&urls=https%3A%2F%2Fuser%3Asecret%40example.test", "user_id=fixture&urls=file%3A%2F%2F%2Ftmp%2Fcookie", "user_id=fixture&urls=https%3A%2F%2Fexample.test%2F%0A", "user_id=fixture&urls=https%3A%2F%2Fexample.test,,https%3A%2F%2Fpeer.test", "user_id=fixture&urls=https%3A%2F%2Fexample.test&urls=https%3A%2F%2Fpeer.test", "user_id=fixture&start_if_closed=true", "user_id=fixture&token=secret"] {
+            assert!(compatibility::Command::parse(&compatibility::Resource::Cookies, serde_json::json!({}), raw).is_err());
+        }
+        let long = "https://shop.example.test/".to_owned() + &"a".repeat(1700);
+        let raw = form_urlencoded::Serializer::new(String::new()).append_pair("user_id", "fixture").append_pair("urls", &long).finish();
+        assert!(compatibility::Command::parse(&compatibility::Resource::Cookies, serde_json::json!({}), &raw).is_ok(), "A valid URL is not silently restricted to the old generic 1KiB query-value limit");
+        let raw = form_urlencoded::Serializer::new(String::new()).append_pair("user_id", "fixture").append_pair("urls", &vec![long;8].join(",")).finish();
+        assert!(compatibility::Command::parse(&compatibility::Resource::Cookies, serde_json::json!({}), &raw).is_err(), "The total URL query remains bounded below the HTTP head limit");
+        assert!(compatibility::resolve("POST", "/api/v1/browser/cookies").is_none());
+    }
+
+    #[test]
     fn compatibility_routes_are_finite_and_automation_is_a_new_grant() {
         for (method, path, scope) in [
             ("GET", "/status", "status:read"),

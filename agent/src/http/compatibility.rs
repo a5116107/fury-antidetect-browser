@@ -17,6 +17,7 @@ pub(super) enum Resource {
     Start,
     Stop,
     Active,
+    Cookies,
     Groups,
     GroupCreate,
     Profiles,
@@ -30,6 +31,7 @@ pub(super) fn resolve(method: &str, path: &str) -> Option<ApiEndpoint> {
         ("GET", "/api/v1/browser/start") => (Resource::Start, "profiles:start"),
         ("GET", "/api/v1/browser/stop") => (Resource::Stop, "profiles:stop"),
         ("GET", "/api/v1/browser/active") => (Resource::Active, "profiles:read"),
+        ("GET", "/api/v1/browser/cookies") => (Resource::Cookies, "cookies:export"),
         ("GET", "/api/v1/group/list") => (Resource::Groups, "profile-groups:read"),
         ("POST", "/api/v1/group/create") => (Resource::GroupCreate, "profile-groups:write"),
         ("GET", "/api/v1/user/list") => (Resource::Profiles, "profiles:read"),
@@ -46,7 +48,7 @@ fn query(raw: &str, allowed: &[&str]) -> Result<BTreeMap<String, String>> {
     for (key, value) in form_urlencoded::parse(raw.as_bytes()) {
         ensure!(
             allowed.contains(&key.as_ref())
-                && value.len() <= 1024
+                && value.len() <= if key == "urls" { 12 * 1024 } else { 1024 }
                 && fields
                     .insert(key.into_owned(), value.into_owned())
                     .is_none(),
@@ -102,6 +104,10 @@ fn browser_data(mut data: Value, automation: bool) -> Value {
 
 pub(super) enum Command {
     Status,
+    Cookies {
+        id: String,
+        urls: Vec<String>,
+    },
     Delete(Vec<String>),
     Create(write::Input),
     Update(write::Input),
@@ -135,6 +141,28 @@ pub(super) enum Command {
 impl Command {
     pub(super) fn parse(resource: &Resource, body: Value, raw: &str) -> Result<Self> {
         match resource {
+            Resource::Cookies => {
+                ensure!(
+                    body.as_object().is_some_and(|o| o.is_empty()),
+                    "api.getBodyNotSupported"
+                );
+                let fields = query(raw, &["user_id", "urls"])?;
+                let id = fields
+                    .get("user_id")
+                    .filter(|id| valid_path_id(id))
+                    .ok_or_else(|| anyhow::anyhow!("api.queryInvalid"))?
+                    .clone();
+                let urls = fields
+                    .get("urls")
+                    .map(String::as_str)
+                    .unwrap_or("https://x.com,https://twitter.com")
+                    .split(',')
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                crate::cookies::manage::cookie_urls(&urls)
+                    .map_err(|_| anyhow::anyhow!("api.queryInvalid"))?;
+                Ok(Self::Cookies { id, urls })
+            }
             Resource::Create | Resource::Update => {
                 ensure!(raw.is_empty(), "api.queryNotSupported");
                 let input = write::Input::parse(body, matches!(resource, Resource::Create))?;
@@ -327,6 +355,20 @@ impl Command {
         if_match: Option<&str>,
     ) -> Result<ApiResult> {
         match self {
+            Self::Cookies { id, urls } => {
+                let access = workspace::ApiAccess::new(token_hash, vec!["cookies:export"]);
+                let value = agent
+                    .api_cookie_command(
+                        id,
+                        crate::cookies::manage::Request::ReadUrls { urls },
+                        uuid::Uuid::now_v7().to_string(),
+                        false,
+                        access.clone(),
+                    )
+                    .await?;
+                access.check(agent).await?;
+                Ok(api_success(value))
+            }
             Self::Create(input) | Self::Update(input) => {
                 let create = input.user_id.is_none();
                 let access = workspace::ApiAccess::new(token_hash, input.scopes());
@@ -472,7 +514,10 @@ impl Command {
                     project,
                     edit: Some(Edit {
                         expected_revision: revision,
-                        change: Change::Create { name, parent_id: None },
+                        change: Change::Create {
+                            name,
+                            parent_id: None,
+                        },
                     }),
                 }
                 .execute(

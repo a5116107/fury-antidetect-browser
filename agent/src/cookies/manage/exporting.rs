@@ -91,6 +91,48 @@ fn chosen<'a>(snapshot: &'a Snapshot, scope: &Scope) -> Result<Vec<&'a Observed>
         }
     }
 }
+/// AdsPower-compatible resource selection. Keep every native field, including
+/// partition provenance, and reject unknown scope rather than flattening it.
+pub(super) async fn read_urls(
+    jar: &mut impl Jar,
+    tags: &Tags<'_>,
+    input: &[String],
+) -> Result<Value> {
+    let urls = cookie_urls(input)?;
+    let snapshot = read(jar, tags).await?;
+    check(snapshot.complete, "ck.partitionUnknown")?;
+    let rows = snapshot
+        .rows
+        .iter()
+        .filter(|row| {
+            urls.iter().any(|url| {
+                let host = url.host_str().unwrap();
+                let domain = row.raw["domain"].as_str().unwrap();
+                let bare = domain.strip_prefix('.').unwrap_or(domain);
+                let domain_matches = host.eq_ignore_ascii_case(bare)
+                    || (domain.starts_with('.')
+                        && host
+                            .to_ascii_lowercase()
+                            .ends_with(&format!(".{}", bare.to_ascii_lowercase())));
+                let path = row.raw["path"].as_str().unwrap();
+                let request_path = url.path();
+                let path_matches = request_path == path
+                    || (request_path.starts_with(path)
+                        && (path.ends_with('/')
+                            || request_path.as_bytes().get(path.len()) == Some(&b'/')));
+                domain_matches
+                    && path_matches
+                    && (row.raw["secure"] != true || url.scheme() == "https")
+            })
+        })
+        .collect::<Vec<_>>();
+    check(
+        rows.iter().all(|row| row.key.is_some()),
+        "ck.partitionUnknown",
+    )?;
+    Ok(json!({"cookies":rows.iter().map(|row|&row.raw).collect::<Vec<_>>()}))
+}
+
 fn clean(value: &str) -> bool {
     !value
         .chars()

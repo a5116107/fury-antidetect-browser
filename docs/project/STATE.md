@@ -1,21 +1,24 @@
 # Project state
 <!-- resume:start -->
-Fury main->origin/custom/main; EW12Linux exact HTTP-cache product branch verified; source-only owned-Fork delivery.
+Fury main->origin/custom/main;8cf1f6b synced; EW12Linux+AG05CookieURL branches verified.
 PM14=11verified/3partial;EW26=12verified/10partial/4pending;AG17=4verified/2partial/11pending.
-Full Linux158 chrome +203incremental build PASS in original236GBimage; no extra core/source tree.
-CoreSHA38b2a21e64a23c2f;0201readonly flag SHA65038ec0ca3d; source restored; all mounts released.
-Actual Agent+GTK signed preview/consent/clear: A delta1, B/C/sibling/otherport/thirdparty delta0.
-Source-owned helperID/digest/byte+file integrity/browsingData only; real MV3 idle eviction+scope wake PASS.
-Network result submitted/null counts, no false readback; read-only recheck+no replay; old cores zero deletion.
-Win1280/900 native old-core unsupported+other types still usable; oldLinux+Gecko+realPG/team regression PASS.
-Workspace942PASS/0fail/2oldignored; Linux4package+3domain PASS; final test-only ID protection focused19828.
-Final visual/runtime exit0; source/artifact bindings saved; default sync stays ownedFork.
-Cold loop-mounted484MB version probe prewarmed with real --version; no ordinary cold-start fix claim.
-Next developer acceptance: Windows patched-core build+same partition/native matrix; then original EW23-26.
-EW12parent remains partial; FirefoxHTTP/partition/identity and AG gaps unchanged; no new user approval needed.
-No install/userdata/teamservice/OSproxy changes; source-only isolated artifact delivery.
-Host-held fury-tab-bidi-k_2es_b2 95files43964261B+7processes and historical assets retained.
-Only host/operator releases rejected original cleanup; no split/alternate/retry.
+AG05 ready12/14: exact URL Cookie API uses existing Request/Jar/lifecycle; no second reader.
+Win/Linux158 default+host/path/Secure+CHIPS+longURL+revoke/no replay PASS;159 unknown scope409.
+Current Agent619PASS/0fail/2oldignored; unchanged325 reuse prior942 workspace evidence.
+Linux2focused PASS; Win WebView+GTK actual final assets/Token/scopes/2themes/2sizes PASS.
+Both actual API full regressions/current run/SQLite PASS; prior team handoff retained.
+Owned fixture/X11 cleanup PASS.
+Win Agent+sidecar6df64cfc16084108;Linux6b6333c8b2034d5d;frontendBbpOkTat/COL6YlfR.
+HTTP-cache Linux full+203core builds verified earlier; exact A delta1, peers/thirdparty delta0.
+Qualified coreSHA38b2a21e64a23c2f; submitted/null counts only; old cores readonly unsupported.
+HTTP helper package/integrity/idle wake and GTK preview/consent/refetch/recheck PASS;8cf1f6b.
+Cookie bindings dist-win/compatibility-cookies-artifacts.json; delivery uses origin/custom/main.
+Next ready AG05 cache/identity adapters and original Firefox/EW gaps; no approval needed.
+Windows native source absent; actual MSVC14.44/SDK26100 present, ATL/SDK28000 absent.
+Reuse original236GBcore cache; qualify Win toolchain+same strict/native matrix before EW12closure.
+Loop-cold version required actual pre-read; no ordinary installed cold-start fix claim.
+No user install/data/teamservice/OSproxy changes; owned stale asset3030179B removed.
+Host-held fury-tab-bidi-k_2es_b2+historical protected assets remain; no alternate/retry.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
@@ -51,8 +54,8 @@ Only host/operator releases rejected original cleanup; no split/alternate/retry.
   two-core regression and native platform matrix pending; EW25/26: full final
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
 - AG original17: verified AG06/AG07/AG08/AG16 (4), partial AG05/AG09 (2), pending AG01–04/AG10–15/AG17 (11). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
-  AG01–17; AG05 ready11/14+connection/last-use/delete/create/update verified; §38.8;
-  cookies/cache/identity remain with original EW dependencies. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4 local+tabs+ordinaryfields+oneuseupload verified; FirefoxPlaywright/observability/connector gaps retained.
+  AG01–17; AG05 ready12/14+connection/last-use/delete/create/update/CookieURL verified; §38.8;
+  cache/identity adapters and full Firefox provenance retain original EW dependencies. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4 local+tabs+ordinaryfields+oneuseupload verified; FirefoxPlaywright/observability/connector gaps retained.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).
@@ -86,5 +89,5 @@ Only host/operator releases rejected original cleanup; no split/alternate/retry.
   This includes activity/Gecko/failed-fixture roots, earlier frontend assets and
   AG09 diagnostics (mcp-legacy-windows-red.log703B + mcp-typescript.log8100B).
   AG16 superseded B0f9lKDw/C32FVN35/CNUlz_KQ assets6142241B are in the same
-  protected root and retained; current CJXo8hjS/COL6YlfR are verification outputs.
+  protected root and retained; CJXo8hjS retained; current BbpOkTat/COL6YlfR are verification outputs.
   Active data, compatible caches and rollback artifacts remain protected.

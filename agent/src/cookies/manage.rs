@@ -15,6 +15,7 @@ mod cleaning;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    ReadUrls { urls: Vec<String> },
     SiteCapabilities {},
     SitePlan {input:cleaning::Input},
     SiteApply {input:cleaning::Input,token:cleaning::Token,ack:bool},
@@ -76,12 +77,12 @@ impl Request {
         match self {
             Self::SiteCapabilities{}|Self::SitePlan{..}|Self::SiteApply{..} => SiteData,
             Self::List { reveal: false, .. } | Self::Get { reveal: false, .. } => CookiesMetadata,
-            Self::List { .. } | Self::Get { .. } | Self::ExportPreview {..} | Self::ExportRead {..} => CookiesExport,
+            Self::ReadUrls { .. } | Self::List { .. } | Self::Get { .. } | Self::ExportPreview {..} | Self::ExportRead {..} => CookiesExport,
             _ => CookiesImport,
         }
     }
     pub fn read_only(&self) -> bool {
-        matches!(self, Self::List { .. } | Self::Get { .. } | Self::ImportPreview { .. } | Self::ExportPreview {..} | Self::ExportRead {..} | Self::SiteCapabilities{} | Self::SitePlan{..})
+        matches!(self, Self::ReadUrls { .. } | Self::List { .. } | Self::Get { .. } | Self::ImportPreview { .. } | Self::ExportPreview {..} | Self::ExportRead {..} | Self::SiteCapabilities{} | Self::SitePlan{..})
     }
     pub fn batched(&self) -> bool { matches!(self,Self::ImportApply{..}|Self::SiteCapabilities{}|Self::SitePlan{..}|Self::SiteApply{..}) }
 }
@@ -138,6 +139,17 @@ fn check(ok: bool, code: &'static str) -> Result<()> {
     } else {
         Err(coded(code))
     }
+}
+/// Resource URL selection is not the broader site/partition scope used by
+/// file exports. Parse once before any browser access; never fetch these URLs.
+pub(crate) fn cookie_urls(input: &[String]) -> Result<Vec<reqwest::Url>> {
+    check(!input.is_empty() && input.len() <= 50, "ce.invalidSite")?;
+    input.iter().map(|value| {
+        check(value.len() <= 2048 && value.trim() == value && !value.chars().any(|c| c.is_control() || c == '\\'), "ce.invalidSite")?;
+        let url = reqwest::Url::parse(value).map_err(|_| coded("ce.invalidSite"))?;
+        check(matches!(url.scheme(), "http" | "https") && url.host_str().is_some() && url.username().is_empty() && url.password().is_none(), "ce.invalidSite")?;
+        Ok(url)
+    }).collect()
 }
 fn valid_origin(value: &str) -> bool {
     reqwest::Url::parse(value).is_ok_and(|url| {
@@ -682,6 +694,7 @@ where
     F: Future<Output = Result<()>> + Send,
 {
     match request {
+        Request::ReadUrls { urls } => exporting::read_urls(jar, tags, &urls).await,
         other @ (Request::SiteCapabilities{}|Request::SitePlan{..}|Request::SiteApply{..}) => cleaning::run(jar,tags,other,move |_|authorize()).await,
         other @ (Request::ExportPreview{..}|Request::ExportRead{..}) => exporting::run(jar,tags,other,authorize).await,
         other @ (Request::ImportPreview{..}|Request::ImportApply{..}) => importing::run(jar,tags,other,move |_|authorize()).await,
@@ -930,6 +943,31 @@ mod tests {
                 Ok(())
             })
         }
+    }
+
+    #[tokio::test]
+    async fn compatibility_cookie_url_reads_preserve_fields_and_exact_resource_scope() {
+        let vault=crate::vault::Vault::for_tests([59;32]);let tags=Tags{vault:&vault,profile:"url-reader",context:"api-token"};
+        let mut partitioned=cookie("partitioned","shop.example.test","/cart","COOKIE_URL_SECRET");
+        partitioned["secure"]=json!(true);partitioned["partitionKey"]=json!({"topLevelSite":"https://other.test","hasCrossSiteAncestor":true});
+        let mut jar=MemoryJar{rows:vec![cookie("root",".example.test","/","COOKIE_URL_SECRET"),cookie("host","shop.example.test","/cart","COOKIE_URL_SECRET"),cookie("path-prefix","shop.example.test","/cartoon","COOKIE_URL_SECRET"),cookie("peer","peer.example.test","/","COOKIE_URL_PEER_SECRET"),partitioned.clone()],..Default::default()};
+        let command=request(json!({"action":"read_urls","urls":["https://shop.example.test/cart/item?no_network=1","https://shop.example.test/cart/item"]}));
+        assert!(command.read_only());assert!(matches!(command.authority(),fury_shared::api::ProfileDataAction::CookiesExport));
+        let result=execute(&mut jar,&tags,command,||async{Ok(())}).await.unwrap();
+        assert_eq!(result["cookies"].as_array().unwrap().len(),3);
+        assert!(result["cookies"].as_array().unwrap().contains(&partitioned));
+        assert!(!serde_json::to_string(&result).unwrap().contains("COOKIE_URL_PEER_SECRET"));
+        let insecure=execute(&mut jar,&tags,request(json!({"action":"read_urls","urls":["http://shop.example.test/cart"]})),||async{Ok(())}).await.unwrap();
+        assert_eq!(insecure["cookies"].as_array().unwrap().len(),2,"Secure cookies are excluded from HTTP");
+        assert_eq!(jar.writes,0);
+        jar.gecko=true;
+        let error=execute(&mut jar,&tags,request(json!({"action":"read_urls","urls":["https://shop.example.test/"]})),||async{Ok(())}).await.unwrap_err();
+        assert_eq!(error.downcast_ref::<crate::ipc::Coded>().unwrap().code,"ck.partitionUnknown");
+        jar.gecko=false;let reads=jar.reads;
+        for urls in [json!([]),json!(["https://user:password@example.test"]),json!(["https://example.test/\n"]),json!(["file:///tmp/cookies"]),json!(vec!["https://example.test";51])] {
+            assert!(execute(&mut jar,&tags,request(json!({"action":"read_urls","urls":urls})),||async{Ok(())}).await.is_err());
+        }
+        assert_eq!(jar.reads,reads,"All URL validation precedes browser reads");
     }
 
     #[tokio::test]
