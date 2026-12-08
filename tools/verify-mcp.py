@@ -856,6 +856,20 @@ def run_fixture(args):
                             agent.call('profile.stop', dict(id=profile['id']))
             finally:
                 agent.stop()
+                if args.page_regression:
+                    # Preserve fixed-category shutdown evidence, never the full
+                    # page/proxy log. A successful protocol reply is distinct
+                    # from the following process-exit observation.
+                    import re
+                    lines=(home/'runtime.log').read_text(encoding='utf-8',errors='replace').splitlines()
+                    summaries=[]
+                    for line in lines:
+                        clean=re.sub(r'\x1b\[[0-9;]*m','',line)
+                        if 'protocol_close=' not in clean:continue
+                        fields={key:json.loads(re.search(r'\b'+key+r'=([^ ]+)',clean).group(1)) for key in ('protocol_close','protocol_close_ms','close_ms','asked')}
+                        fields['exit']='normal' if 'browser closed' in clean else 'forced' if 'was terminated' in clean else 'unknown'
+                        summaries.append(fields)
+                    (HERE.parent/'dist-win'/('close-lifecycle-compound-'+os.name+'.json')).write_text(json.dumps(summaries,indent=2)+'\n',encoding='utf-8')
     return home
 
 

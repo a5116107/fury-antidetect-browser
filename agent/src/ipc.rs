@@ -4506,15 +4506,27 @@ impl Agent {
         // Headless Chromium has no visible Windows window for WM_CLOSE.
         // Ask the engine itself to flush/exit before the OS fallback; merely
         // killing it after a wait loses newly imported, not-yet-committed data.
-        let protocol_closed = if let Some(ws) = entry.ws_endpoint.as_deref() {
-            tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                if crate::bidi::is_endpoint(ws) { crate::bidi::close(ws).await }
-                else {
-                    let mut cdp = crate::cookies::Cdp::connect(ws).await?;
-                    cdp.call("Browser.close", serde_json::json!({})).await.map(|_| ())
+        let protocol_started = std::time::Instant::now();
+        let protocol_close = if let Some(ws) = entry.ws_endpoint.as_deref() {
+            match tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                if crate::bidi::is_endpoint(ws) {
+                    crate::bidi::close(ws).await.map(|_| "acknowledged").unwrap_or("request_failed")
+                } else {
+                    match crate::cookies::Cdp::connect(ws).await {
+                        Ok(mut cdp) => cdp.call("Browser.close", serde_json::json!({})).await
+                            .map(|_| "acknowledged").unwrap_or("request_failed"),
+                        Err(_) => "connect_failed",
+                    }
                 }
-            }).await.is_ok_and(|result|result.is_ok())
-        } else { false };
+            }).await {
+                Ok(state) => state,
+                Err(_) => "request_timed_out",
+            }
+        } else { "not_available" };
+        // Fixed categories only: protocol errors can contain page addresses or
+        // secrets. An accepted close is not yet evidence that the process left.
+        let protocol_close_ms = protocol_started.elapsed().as_millis() as u64;
+        let protocol_closed = protocol_close == "acknowledged";
         let mut asked = protocol_closed || fury_platform::ask_to_close(&entry.child);
         let close_started = std::time::Instant::now();
         // Bounded: a browser that will not close must not hold the UI.
@@ -4550,12 +4562,12 @@ impl Agent {
         let confirmed_closed = exited || killed_and_waited;
         if confirmed_closed {
             if exited {
-                tracing::info!(profile = %profile_id, asked, close_ms, "browser closed");
+                tracing::info!(profile = %profile_id, asked, close_ms, protocol_close, protocol_close_ms, "browser closed");
             } else {
-                tracing::warn!(profile = %profile_id, asked, close_ms, "the browser did not close when asked and was terminated; unsaved browser writes may be lost");
+                tracing::warn!(profile = %profile_id, asked, close_ms, protocol_close, protocol_close_ms, "the browser did not close when asked and was terminated; unsaved browser writes may be lost");
             }
         } else {
-            tracing::error!(profile = %profile_id, pid, asked, close_ms, probe_error = ?close_probe_error, "browser exit could not be confirmed; proxy lease remains reserved");
+            tracing::error!(profile = %profile_id, pid, asked, close_ms, protocol_close, protocol_close_ms, probe_error = ?close_probe_error, "browser exit could not be confirmed; proxy lease remains reserved");
         }
 
         // Its copy of the core goes too, so Finder's Open With does not list a
@@ -4903,6 +4915,57 @@ fn str_param(params: &serde_json::Value, name: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn acknowledged_close_with_a_live_process_still_reports_unflushed_failure() {
+        use futures_util::{SinkExt,StreamExt};
+        use serde_json::{json,Value};
+        use tokio_tungstenite::tungstenite::Message;
+        let _guard=crate::ENV.lock().unwrap_or_else(|e|e.into_inner());
+        let home=crate::tmp::TempDir::new("acknowledged-close-pending");
+        let old_home=std::env::var_os("FURY_HOME");
+        std::env::set_var("FURY_HOME",&*home);
+        let agent=Agent::new().await.unwrap();
+        let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint=format!("ws://{}/devtools/browser/fixture",listener.local_addr().unwrap());
+        let answer=tokio::spawn(async move {
+            let (stream,_)=listener.accept().await.unwrap();
+            let mut socket=tokio_tungstenite::accept_async(stream).await.unwrap();
+            let Some(Ok(Message::Text(text)))=socket.next().await else {panic!("Missing browser-close command")};
+            let request:Value=serde_json::from_str(&text).unwrap();
+            assert_eq!(request["method"],"Browser.close");
+            socket.send(Message::Text(json!({"id":request["id"],"result":{}}).to_string())).await.unwrap();
+        });
+        #[cfg(windows)]
+        let child={
+            use std::os::windows::process::CommandExt;
+            std::process::Command::new("ping.exe").args(["-n","300","127.0.0.1"])
+                .creation_flags(0x08000000).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap()
+        };
+        #[cfg(unix)]
+        let child=std::process::Command::new("sh").args(["-c","trap '' HUP; exec sleep 300"])
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let profile="close-pending-fixture";
+        std::fs::write(home.join("retained-data"),b"UNCHANGED").unwrap();
+        agent.running.lock().await.insert(profile.into(),Running {
+            run_id:uuid::Uuid::now_v7().to_string(),headless:false,gecko:false,child,
+            _core_lease:None,proxy_lease_id:None,server:None,profile_key:None,key_generation:None,
+            lock_token:None,heartbeat:None,ws_endpoint:Some(endpoint),health:None,task_run:None,
+            tabs:Default::default(),background:false,relay:tokio::spawn(async {}),
+        });
+        let start=std::time::Instant::now();
+        let result=agent.stop(profile).await;
+        answer.await.unwrap();
+        assert_eq!(result.unwrap_err().downcast_ref::<Coded>().map(|error|error.code),Some("ck.cleanupFailed"));
+        assert!(start.elapsed()>=std::time::Duration::from_secs(10));
+        assert!(start.elapsed()<std::time::Duration::from_secs(15));
+        assert!(!agent.running.lock().await.contains_key(profile),"Only confirmed process exit leaves supervision");
+        assert_eq!(std::fs::read(home.join("retained-data")).unwrap(),b"UNCHANGED");
+        agent.store.close_for_tests().await;drop(agent);
+        match old_home {Some(value)=>std::env::set_var("FURY_HOME",value),None=>std::env::remove_var("FURY_HOME")};
+        let path=home.to_owned();home.close().await;assert!(!path.exists());
+    }
 
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]

@@ -1,21 +1,20 @@
 # Project state
 <!-- resume:start -->
-Fury main->origin/custom/main; CSV identity/layout verified; local commit/Fork sync in progress.
+Fury main->origin/custom/main; CSV identity/layout commiteecba1c; shutdown diagnostics verified.
 PM14=11verified/3partial;EW26=12verified/10partial/4pending;AG17=4verified/3partial/10pending.
-CSV PM03/AG14: exact protocol/credentials IDs, duplicate remap and same-name rejection implemented.
+CSV PM03/AG14 exact IDs/duplicates/ambiguity/accessible entry/layout verified;PRODUCT_MATURITY38.17.
 Win793f9019/Linux8330ed77 Agents; actual Win/GTK eight-row import six exact bindings/two refusals PASS.
 Original proxy records/independent seeds/encryption/restart readback/no provider calls qualified.
 Win grouping creation/protocol failures and shared workspace logic PASS; Linux proxy units5PASS.
-Workspace954PASS/0failed/2oldignored; forced-close-is-not-success Win unit PASS10.52s.
-GTK empty AddMany accessible name fixed; reuse native client instead of duplicate walker/lifecycle.
-GTK900 layout red: rows191-457px; original proxyLabel anywhere-wrap removed in place.
+Workspace954PASS/0failed/2oldignored; live-after-ack unit Win10.52s/Linux10.26s PASS, still failure.
+GTK native client reused; host-only/delete paths and label anywhere-wrap removed;191-457px red kept.
 FrontendcZSNHFjj/B7b1N76D; both native platforms/themes900/1280 compact-row guards PASS.
 AG09 prior overlap red: upload-quota page read error, nine normal exits; retained, cause unproved.
 Isolated dual-core uploads and serial same-Agent eight-branch compound PASS;26normal/0forced.
 Shutdown fixed-category outcome/ms only; protocol5s/normal-exit10s unchanged; no force-as-success.
 Prior network/legacy/Codex evidence dist-win/mcp-network-artifacts.json remains scoped, not discarded.
 Protected prior26files601818B; new DS_Qlr6S/BGChEcQS6082804B host-rejected;0B deleted;no retry.
-Next commit CSV, finish shutdown diagnostic evidence/docs, commit/sync both to owned Fork.
+Next commit shutdown evidence/source, verify owned-Fork sync; then AG09 console/tracing authorization.
 AG01/EW12/AG05 and PM external waits retained; no installed/user-data/proxy/team changes.
 <!-- resume:end -->
 ## Goal and acceptance

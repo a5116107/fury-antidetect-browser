@@ -3158,3 +3158,21 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   0B reclaimed,6082804B retained at their original paths. Do not retry via a
   different tool or move. Host/operator owns releasing the original deletion.
   Current cZSNHFjj/B7b1N76D and historical protected assets remain unchanged.
+
+### 2026-12-09 — Shutdown acknowledgement is not process-exit evidence
+
+- Add only fixed protocol outcome/timing fields to existing stop logs; preserve
+  the5s request and10s normal-exit bounds. A real local WebSocket acknowledging
+  Browser.close while its supervised child remains alive still yields
+  ck.cleanupFailed, not success; confirmed child cleanup/data retention passed
+  on Windows10.52s and Linux10.26s.
+- Final793f9019 Agent serial compound network/forms/uploads/tabs passed both
+  actual Windows engines:26normal exits,0forced,max1539ms. The previous compound
+  shutdown red remains evidence, not a proven cause. Another concurrent-run
+  upload-read error retained nine normal exits; isolated dual-core uploads and
+  the serial compound passed. Concurrency/load is not established as its cause.
+- The compound receipt excludes IDs/addresses/raw errors, strips ANSI before
+  matching fixed fields and uses JSON strings/numbers/booleans. A parser case
+  validated that output-only adjustment; existing26 observations were normalized
+  without another browser replay. Full Linux compound and original AG09 gaps
+  remain separate from this completed Windows observation.
