@@ -2871,3 +2871,14 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   and actual file hash/read passed. Original image/cache reused with j3/l4 and a
   bounded wrapper owning runtime qualification, patch reversal and unmount.
   Kernel acceptance/totals stay open; no real user installation/data was changed.
+
+- Final extension-package edge check reproduced an exact duplicate being silently
+  collapsed by zip9.5.0's name map. The existing parser now calls that library's
+  header-consistency validator before writes, preserving the declared duplicate
+  and local/central-header contract. Original red retained; no second ZIP parser.
+  Actual bad-package matrix expands16->20 per platform; final Agent611 pass and
+  unchanged other325 retain936 total, plus Linux26 extension/4 scratch tests.
+- A native verification raced the product's intentional idle-Agent exit after
+  desktop quit. The fixture now deliberately restarts its same isolated Agent
+  after manager exit, then reads actual extension version/storage from Chromium.
+  This verifies persisted state without weakening normal product shutdown.

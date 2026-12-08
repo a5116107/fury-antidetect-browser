@@ -986,6 +986,16 @@ SHA08d25102…；不因该暂态读错重建镜像或重拉源码。现复用同
 最终精确反向补丁／卸载。原失败日志site-http-cache-full-linux-io-red.log保留；
 当前活动所有者和执行句柄由STATE记录，不以活动进度冒充运行通过。
 
+最终同范围补证：zip9.5.0的按名称索引会折叠完全同名的中央目录条目，因此仅循环
+`archive.len()`还不足以兑现“重复路径拒绝”。新增原断言先真实失败，再调用同一库
+`validate_header_consistency`，在任何文件写入之前核对中央目录／本地头、重名和
+范围一致；不恢复手写解析。原CRC测试同时覆盖完全同名条目及本地／中央头名称不符。
+最终Agent611通过／2既有忽略，复用未变的其余325项得到936通过；Linux扩展26项和
+TempDir4项通过。两平台真实坏包矩阵各扩为20次，均保留旧扩展与存储；原生流程增加
+正常退出管理器后显式重开同一隔离Agent，再由真实浏览器核对扩展版本及存储持久化。
+正常壳退出允许空闲Agent随之退出，验证器不再与其末环境关闭通知竞速，不改产品退出逻辑。
+源码／产物与证据摘要沿既有dist-win/extension-update-artifacts.json更新，父任务和总数不变。
+
 ## 38. Firefox 第一方存储独立适配合同
 
 沿同一清理领域推进Camoufox159的LocalStorage／IndexedDB／CacheStorage，不借此放开来源不完整的Cookie删除／HTTP网络缓存。仅准确origin、default userContext中的真实顶层页面；其他容器、子frame和嵌入第三方分区排除且实测保留。每次开始／结束核对页面origin、context和当前权限；页面导航／重建使旧计划失效，不由URL字符串选择错误容器。

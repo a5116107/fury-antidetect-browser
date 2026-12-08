@@ -1,16 +1,16 @@
 # Project state
 <!-- resume:start -->
-Fury main->origin/custom/main; extension package/update+live-modal fix verified; source sync in progress.
+Fury main->origin/custom/main; extension update+live-modal+ZIP-header guard verified; owned-Fork custom/main delivery.
 PM14=11verified/3partial;EW26=12verified/10partial/4pending;AG17=4verified/2partial/11pending.
 EW12 full Linux chrome build live session29863/ninjaPID418 at /mnt/fury-chromium-rw.
 Original236GB image;source1de57fa;0201SHA460abd50;timeout7200s ninja-j3-l4.
 Owner wrapper auto-runs strict partition runtime then reverses patch and unmounts; no second mount.
 Prior6job build failed1385/3137 on generated-header I/O; fsck-fn exit0; header read/hash recovered.
 Failure/probe evidence in dist-win/site-http-cache-*; same image/cache reused, no acceptance change.
-Extension regressions18->26; actual workspace936PASS/0fail/2oldignored.
-Win/Linux real ZIP/CRX/directory upgrades+16 bad packages each PASS; ID/storage retained; roots reclaimed.
-Win+Linux native1280/900 PASS; external-start stale modal RED fixed by live profile; original red retained.
-Extension branch complete; finish bindings/commit+owned-Fork push; full-core runtime/helper remain with maintainer.
+Extension regressions18->26; workspace936PASS/0fail/2oldignored; Linux26ext+4scratch PASS.
+Win/Linux real ZIP/CRX/directory upgrades+20bad packages each PASS; actual ID/storage and Agent restart retained.
+Win+Linux native1280/900 PASS; live modal follows external start/stop; normal manager/Agent reopen PASS.
+Extension branch done; core full build then original strict partition qualification/helper are the ready frontier.
 Hand ZIP parser+13manual test deletes gone; intermediateJS3026422B+bytecode21190B removed; no new deps.
 Source-only,no install/userdata/teamservice/OSproxy changes; real provider/phone/signing/second-machine waits remain.
 AG09 original29tools/forms/uploads verified; observability/connector/AG04 remain open.

@@ -202,10 +202,18 @@ def run(args):
             offsets[end + 16:end + 20] = b'\xff' * 4
             checksum = bytearray(good)
             checksum[30 + len('manifest.json')] ^= 1
+            repeated = bytearray(good[:end] + good[int.from_bytes(good[end + 16:end + 20], 'little'):end] + good[end:])
+            repeated_end = len(repeated) - 22
+            central = int.from_bytes(good[end + 16:end + 20], 'little')
+            count = int.from_bytes(good[end + 10:end + 12], 'little') * 2
+            repeated[repeated_end + 8:repeated_end + 12] = count.to_bytes(2, 'little') * 2
+            repeated[repeated_end + 12:repeated_end + 16] = ((end - central) * 2).to_bytes(4, 'little')
+            mismatched = bytearray(good)
+            mismatched[30] = ord('M')
             invalid = [bytes(offsets), bytes(checksum), good[:18], archive({'manifest.json': b'[]'}),
                        archive({'manifest.json': b'not json'}), archive({'worker.js': b'// missing manifest'}),
                        archive({'../escape': b'out', **package('2', key)}),
-                       archive({'manifest.json': b'{}', 'MANIFEST.JSON': b'{}'})]
+                       archive({'manifest.json': b'{}', 'MANIFEST.JSON': b'{}'}), bytes(repeated), bytes(mismatched)]
             for index, payload in enumerate(invalid):
                 install(payload, error=True)
                 install(crx(payload, key), error=True)
@@ -218,7 +226,7 @@ def run(args):
             opened = agent.call('profile.launch', dict(id=profile, cdp=True, headless=True))
             installed_page(opened, extension, '1')
             agent.call('profile.stop', dict(id=profile))
-            print('EXTENSION_REJECTED_PACKAGES: PASS (16 real ZIP/CRX failures; same Agent alive; original version/files/storage retained; no candidate residue)', flush=True)
+            print(f'EXTENSION_REJECTED_PACKAGES: PASS ({len(invalid) * 2} real ZIP/CRX failures; same Agent alive; original version/files/storage retained; no candidate residue)', flush=True)
 
             updated = install(crx(archive(package('2', key)), key))
             assert updated['id'] == extension and updated['version'] == '2' and not (installed / 'version-1.txt').exists()
@@ -241,9 +249,15 @@ def run(args):
                     IDENTITY['native'](args, agent, home, profile, 'verify-extensions-panel.mjs')
                 else:
                     native_linux(args, agent, home, profile)
+                # Normal desktop quit is allowed to stop its idle Agent. Start
+                # the same isolated data owner deliberately, not by racing the
+                # shell's pending last-profile shutdown notification.
+                agent.stop()
+                agent.start()
                 opened = agent.call('profile.launch', dict(id=profile, cdp=True, headless=True))
                 installed_page(opened, extension, '4' if os.name == 'nt' else '3')
                 agent.call('profile.stop', dict(id=profile))
+                print('EXTENSION_NATIVE_PERSISTENCE: PASS (normal manager exit; same isolated data reopened by a new Agent; actual extension version/storage retained)', flush=True)
             agent.call('extensions.remove', dict(profile_id=profile, id=extension))
             assert agent.call('extensions.list', dict(profile_id=profile)) == []
         except Exception:

@@ -614,6 +614,7 @@ fn unzip(bytes: &[u8], dir: &Path) -> Result<()> {
     ensure!(bytes.len() <= MAX_PACKAGE_BYTES, "extension package exceeds 128 MiB");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).context("not a valid ZIP archive")?;
     ensure!(archive.len() <= MAX_FILES, "extension package exceeds 10000 files");
+    archive.validate_header_consistency().context("extension ZIP headers are inconsistent or repeat a path")?;
     let mut total = 0u64;
     let mut names = std::collections::HashSet::new();
     let mut entries = Vec::with_capacity(archive.len());
@@ -1040,6 +1041,23 @@ mod tests {
         let mut package = stored_zip("manifest.json", b"{}");
         package[30 + "manifest.json".len()] ^= 1;
         assert!(unzip(&package, &root).is_err(), "Corrupt ZIP contents must not install");
+        let clean = stored_zip("manifest.json", b"{}");
+        let end = clean.len() - 22;
+        let central = u32::from_le_bytes(clean[end + 16..end + 20].try_into().unwrap()) as usize;
+        let mut repeated = clean[..end].to_vec();
+        repeated.extend_from_slice(&clean[central..end]);
+        repeated.extend_from_slice(&clean[end..]);
+        let new_end = repeated.len() - 22;
+        repeated[new_end + 8..new_end + 12].copy_from_slice(&[2, 0, 2, 0]);
+        repeated[new_end + 12..new_end + 16].copy_from_slice(&((end - central) as u32 * 2).to_le_bytes());
+        let repeated_root = root.join("duplicate");
+        assert!(unzip(&repeated, &repeated_root).is_err(), "Repeated exact paths must not be silently collapsed by the ZIP name map");
+        assert!(!repeated_root.exists(), "Metadata rejection occurs before writing any files");
+        let mut mismatched = clean;
+        mismatched[30] = b'M';
+        let mismatched_root = root.join("mismatched");
+        assert!(unzip(&mismatched, &mismatched_root).is_err(), "Local and central names must match");
+        assert!(!mismatched_root.exists());
     }
 
     #[test]
