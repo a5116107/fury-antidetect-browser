@@ -113,9 +113,6 @@ planA:document.querySelector('#plan-a').checked,planB:document.querySelector('#p
                 import urllib.parse
                 NETWORK_READY.add((self.headers.get('Host','').split(':',1)[0].casefold(),
                     urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('source',[''])[0]))
-            if path == '/network-abort':
-                self.close_connection = True
-                return
             if path == '/network-wait':
                 time.sleep(2.5)
             if path in ('/network-product', '/network-peer', '/network-quiet', '/network-close'):

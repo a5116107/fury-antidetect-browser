@@ -3110,3 +3110,16 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   after documentation/state/source review; no user install or data/proxy change.
 - Final process inspection: no task Agent/native browser/private X11 left. The
   installed Dec3 Agent remains untouched; PiBrowse tracked workspace is unchanged.
+- Owned Fork custom/main confirmed exact61425fa2 after both implementation
+  commits; no upstream push or installed update. A later combined-close diagnosis
+  with native protocol SystemInfo preflight passed network/forms/uploads and
+  ordinary closes. Because that preflight changes timing, it is diagnostic only.
+- A second causal check used only an independent OS window monitor (no protocol
+  preflight/read or added sleep before product stop). Exact task-owned windows
+  remained nonhung and ordinary post-MCP close passed. Logs: mcp-network-combined-
+  stop-diagnosis.log and mcp-network-close-passive-diagnosis.log. Both owned roots
+  and watchers reclaimed. These successes do not explain the earlier combined
+  failure or establish a product fix; keep that acceptance open. Further work
+  must distinguish restored-renderer/startup timing rather than unchanged reruns.
+- Deleted the unused network-abort fixture branch after replacing its sole
+  traffic source with explicit local TLS failure; no duplicate failure generator.

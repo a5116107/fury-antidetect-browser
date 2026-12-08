@@ -2,7 +2,7 @@
 <!-- resume:start -->
 Fury main->origin/custom/main; AG09 short HTTP metadata + shared verifier cleanup qualified.
 PM14=11verified/3partial;EW26=12verified/10partial/4pending;AG17=4verified/3partial/10pending.
-Helper committed cd7a29b; network verified; delivery uses the ownedFork, never upstream.
+OwnedFork synced61425fa2; helpercd7a29b + network61425fa; source/remote exact; one worktree.
 Final WinAgent/sidecar9182e2d7;Linux8bf7362a;frontendBDvV3eiA/COL6YlfR;both native30tools PASS.
 Actual Win/Linux158+159 sample/status/error/pending/empty/tab-run/isolation/data retention PASS.
 After CDP-only old response-limit restoration, affected158+native rechecked; unchanged159 reused.
@@ -11,7 +11,8 @@ Workspace951PASS/2oldignored;final Agent626PASS;other326 unchanged reused;Linux2
 Reaper fixed real0/6 scope + unbound PS args;actual native cleanup PASS;Win13/11skip,Linux20/4skip.
 Original19 MCP+JS/Python schedules/control/triggers/cancel+isolated real Codex config PASS.
 Combined same-Agent page-regression still Chromium ck.cleanupFailed; required normal-close open.
-Next: reproduce post-MCP close with native window/process evidence; preserve10s limit/data.
+Native-wire then passive-only close observations PASS/nonhung; cause of prior combined red unknown.
+Next: isolate startup/restored renderer vs close timing without protocol preflight; keep10s/data.
 Protected new temp roots: fury-mcp-mvlka_pt/vjoztzwf/sfew8e42;26files601818B retained.
 Original native deletes were host-rejected; no alternate retries; host/operator releases them.
 Runtime/source binding dist-win/mcp-network-artifacts.json; PRODUCT_MATURITY38.16.1 records reuse/red.
