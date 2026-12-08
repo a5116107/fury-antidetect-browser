@@ -326,13 +326,23 @@ def wait_windows_webview_exit(profile, owner_pid):
     temp_root=Path(tempfile.gettempdir()).resolve()
     assert profile.name=="webview" and profile.is_relative_to(temp_root)
     assert profile.relative_to(temp_root).parts[0].startswith('fury-'), 'Only task-owned Fury fixture profiles may be reclaimed'
+    assert isinstance(owner_pid,int) and owner_pid>0, 'An exact native fixture owner is required'
     script=r'''
-param([string]$Profile,[uint32]$Owner)
 $ErrorActionPreference='Stop'
-$needle='--user-data-dir="'+$Profile+'"'
+$Profile=[IO.Path]::GetFullPath($env:FURY_FIXTURE_WEBVIEW_PROFILE).TrimEnd('\')
+$Owner=[uint32]::Parse($env:FURY_FIXTURE_WEBVIEW_OWNER)
+$directories=@($Profile,(Join-Path $Profile 'EBWebView'))
+function OwnsDirectory([string]$CommandLine) {
+    if (!$CommandLine) { return $false }
+    $match=[regex]::Match($CommandLine,'(?i)(?:^|\s)--user-data-dir=(?:"([^\"]+)"|([^\s"]+))(?=\s|$)')
+    if (!$match.Success) { return $false }
+    $value=if($match.Groups[1].Success){$match.Groups[1].Value}else{$match.Groups[2].Value}
+    try { $value=[IO.Path]::GetFullPath($value).TrimEnd('\') } catch { return $false }
+    return $directories -icontains $value
+}
 function Owned {
     @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
-        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($needle) })
+        Where-Object { OwnsDirectory $_.CommandLine })
 }
 $deadline=[DateTime]::UtcNow.AddSeconds(25)
 do {
@@ -353,7 +363,10 @@ $deadline=[DateTime]::UtcNow.AddSeconds(8)
 while ((Owned).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
 if ((Owned).Count) { throw 'Task-owned WebView did not release its profile' }
 '''
-    subprocess.run(["pwsh","-NoProfile","-Command",script,"-Profile",str(profile),"-Owner",str(owner_pid)],
+    # -Command's trailing words are script text, not param-block bindings.
+    # Pass only these two non-secret fixture identities in the child environment.
+    subprocess.run(["pwsh","-NoProfile","-Command",script],
+        env={**os.environ,'FURY_FIXTURE_WEBVIEW_PROFILE':str(profile),'FURY_FIXTURE_WEBVIEW_OWNER':str(owner_pid)},
         check=True,timeout=45,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
 
 

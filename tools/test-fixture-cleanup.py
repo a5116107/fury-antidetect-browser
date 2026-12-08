@@ -161,16 +161,62 @@ class FixtureCleanupTests(unittest.TestCase):
             with patch.object(subprocess,"run") as run:
                 wait_exit(root/"webview",12345)
                 command=run.call_args.args[0]
-                self.assertEqual(command[-4:],["-Profile",str(root/"webview"),"-Owner","12345"])
+                self.assertEqual(len(command),4,"No unbound trailing PowerShell arguments")
+                self.assertEqual(run.call_args.kwargs['env']['FURY_FIXTURE_WEBVIEW_PROFILE'],str(root/'webview'))
+                self.assertEqual(run.call_args.kwargs['env']['FURY_FIXTURE_WEBVIEW_OWNER'],'12345')
                 self.assertIn("$live.CreationDate -eq $candidate.CreationDate",command[3])
                 self.assertIn("$_.ParentProcessId -eq $Owner",command[3])
                 wait_exit(root/"member"/"webview",12345)
-                self.assertEqual(run.call_args.args[0][-4:],["-Profile",str(root/"member"/"webview"),"-Owner","12345"])
+                self.assertEqual(run.call_args.kwargs['env']['FURY_FIXTURE_WEBVIEW_PROFILE'],str(root/'member'/'webview'))
                 with self.assertRaises(AssertionError):wait_exit(root/"other-profile",12345)
                 with self.assertRaises(AssertionError):wait_exit(root.parent/"unowned"/"webview",12345)
                 with self.assertRaises(AssertionError):wait_exit(root.parent.parent/"fury-outside"/"webview",12345)
+                with self.assertRaises(AssertionError):wait_exit(root/'webview',0)
                 self.assertEqual(run.call_count,2,"Invalid scope starts no process cleanup")
         self.assertFalse(root.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows WebView command parsing")
+    def test_webview_data_directory_matches_exact_root_and_native_child(self):
+        with fixture_home("fury-webview-match-") as name:
+            profile=Path(name)/'member space'/'webview'
+            with patch.object(subprocess,"run") as called:
+                helpers['wait_windows_webview_exit'](profile,12345)
+                script=called.call_args.args[0][3].split('$deadline=')[0]
+            commands=[
+                f'webview.exe --user-data-dir="{profile}" --flag',
+                f'webview.exe --user-data-dir="{profile / "EBWebView"}" --flag',
+                f'webview.exe --user-data-dir="{str(profile / "EBWebView").upper()}"',
+                f'webview.exe --user-data-dir="{profile}-other" --flag',
+                f'webview.exe --user-data-dir="{profile / "other"}" --flag',
+                f'webview.exe --url=https://example.invalid/--user-data-dir={profile}',
+                f'webview.exe --user-data-dir="{profile.parent / "unrelated"}"',
+                'webview.exe --user-data-dir="bad\x00path"',
+            ]
+            rows=[dict(ProcessId=index+1,CommandLine=command) for index,command in enumerate(commands)]
+            probe='& {\n'+script+'''
+function Get-CimInstance { param([string]$ClassName,[string]$Filter) ConvertFrom-Json $env:FURY_FIXTURE_PROCESSES }
+ConvertTo-Json -Compress -InputObject @((Owned) | ForEach-Object { $_.ProcessId })
+} -Profile $env:FURY_FIXTURE_WEBVIEW_PROFILE -Owner $env:FURY_FIXTURE_WEBVIEW_OWNER
+'''
+            result=subprocess.run(['pwsh','-NoProfile','-Command',probe],
+                env={**os.environ,'FURY_FIXTURE_PROCESSES':json.dumps(rows),'FURY_FIXTURE_WEBVIEW_PROFILE':str(profile),'FURY_FIXTURE_WEBVIEW_OWNER':'12345'},capture_output=True,text=True,
+                creationflags=subprocess.CREATE_NO_WINDOW,timeout=10)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(json.loads(result.stdout),[1,2,3],"Native EBWebView suffix is included; sibling, deeper and URL lookalikes stay out")
+
+            # Native paths without spaces also arrive without quotes.
+            plain=Path(name)/'webview'
+            rows=[dict(ProcessId=index+1,CommandLine=command) for index,command in enumerate([
+                f'webview.exe --user-data-dir={plain} --flag',
+                f'webview.exe --user-data-dir={plain / "EBWebView"} --flag',
+                f'webview.exe --user-data-dir={plain}-other --flag',
+            ])]
+            result=subprocess.run(['pwsh','-NoProfile','-Command',probe],
+                env={**os.environ,'FURY_FIXTURE_PROCESSES':json.dumps(rows),'FURY_FIXTURE_WEBVIEW_PROFILE':str(plain),'FURY_FIXTURE_WEBVIEW_OWNER':'12345'},capture_output=True,text=True,
+                creationflags=subprocess.CREATE_NO_WINDOW,timeout=10)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(json.loads(result.stdout),[1,2])
+        self.assertFalse(Path(name).exists())
 
     def test_delayed_release_repetition_and_failed_body(self):
         original = tempfile.TemporaryDirectory.cleanup
