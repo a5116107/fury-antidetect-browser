@@ -23,7 +23,40 @@ try {
   const loadedEntry=await page.locator('script[type=module][src]').getAttribute('src');
   assert.ok(loadedEntry.endsWith(`/assets/${expectedEntry}`),'The actual native window loaded the current built entry');
   console.log(`WORKSPACE_LOADED_ENTRY: PASS (${expectedEntry})`);
-  if(mode.startsWith('tree-')) {
+  if(mode==='csv-proxies') {
+    await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
+    await page.getByRole('combobox').filter({hasText:'批量添加…'}).click();await page.getByRole('option',{name:'导入 CSV…',exact:true}).click();
+    const csv=page.getByRole('dialog').filter({has:page.locator('#csv-text')});
+    await csv.locator('#csv-text').fill([
+      'name,proxy',
+      'CSV Existing,http://ACCOUNT-session-A:CSV_PROXY_SECRET@GATEWAY.INVALID:1080',
+      'CSV Session B,http://ACCOUNT-session-B:CSV_PROXY_SECRET@gateway.invalid:1080',
+      'CSV B repeat,http://ACCOUNT-session-%42:CSV_PROXY_SECRET@gateway.invalid:1080',
+      'CSV Password,http://ACCOUNT-session-A:CSV_CHANGED_SECRET@gateway.invalid:1080',
+      'CSV Protocol,socks5://ACCOUNT-session-A:CSV_PROXY_SECRET@gateway.invalid:1080',
+      'CSV Named,Saved A',
+      'CSV Ambiguous,Repeated label',
+      'CSV Invalid,http://CSV_PRIVATE_INPUT_SECRET@bad host:99999',
+    ].join('\n'));
+    await csv.getByRole('button',{name:'创建 8 个',exact:true}).click();
+    await csv.locator('.notice').filter({hasText:/^已创建 6 个环境。/}).waitFor({timeout:20000});
+    await csv.getByText(/多个已保存代理使用相同名称/).waitFor();
+    assert.equal((await csv.locator('.notice').last().innerText()).includes('CSV_PRIVATE_INPUT_SECRET'),false,'Rejected input is not echoed in the result');
+    assert.equal(await csv.getByRole('button',{name:'关闭',exact:true}).isEnabled(),true);
+    await csv.getByRole('button',{name:'关闭',exact:true}).focus();await page.keyboard.press('Enter');await csv.waitFor({state:'hidden'});
+    console.log('CSV_PROXY_UI: PASS ordinary paste/column preview/import/result/row recovery and keyboard close; exact native backend readback follows');
+  } else if(mode==='csv-proxies-layout') {
+    await settings(archive==='light'?'浅色':'深色');
+    const rows=page.locator('.tableWrap tr[data-row]');assert.equal(await rows.count(),6);
+    const heights=await rows.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height));
+    assert.ok(heights.every(height=>height<=100),`Proxy rows stay compact: ${heights}`);
+    const labels=await page.locator('.proxyLabel').evaluateAll(nodes=>nodes.map(node=>({width:node.getBoundingClientRect().width,minimum:Math.min(node.scrollWidth,90)})));
+    assert.ok(labels.length===6&&labels.every(label=>label.width>0&&label.width+1>=label.minimum),`Proxy labels fit short names and retain usable long-name width: ${JSON.stringify(labels)}`);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'Only the table scrolls horizontally');
+    const width=await page.evaluate(()=>innerWidth);
+    await page.screenshot({path:resolve(`dist-win/csv-proxy-windows-${archive}-${width}.png`)});
+    console.log(`CSV_PROXY_LAYOUT: PASS ${archive}/${width}px compact rows, readable proxy labels and table-only overflow`);
+  } else if(mode.startsWith('tree-')) {
     await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button(mode.includes('light')?'浅色':'深色').click();await button('完成').click();
     await page.locator('.sidebar').getByRole('button',{name:/^Tree workspace/}).click();
     const nav=page.getByRole('region',{name:'业务分组'}),draft=()=>nav.getByRole('form');

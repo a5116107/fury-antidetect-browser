@@ -22,6 +22,107 @@ import uuid
 sys.stdout.reconfigure(encoding='utf-8',errors='replace')
 sys.stderr.reconfigure(encoding='utf-8',errors='replace')
 
+def csv_proxy_fixture(agent):
+    original={}
+    for name,host,user in [('Saved A','gateway.invalid','ACCOUNT-session-A'),('Repeated label','other-a.invalid','other-a'),('Repeated label','other-b.invalid','other-b')]:
+        id=agent.call('proxies.upsert',dict(id='',name=name,kind='http',host=host,port=1080,username=user,password='CSV_PROXY_SECRET',rotate_url=None,checker_url=None))['id']
+        original[id]=agent.call('proxies.get',dict(id=id))
+    return original
+
+
+def csv_proxy_readback(agent,original):
+    rows=agent.call('profiles.list');assert len(rows)==6, 'Only six unambiguous rows create environments'
+    assert len({p['fp_seed'] for p in rows})==6, 'CSV keeps independent environment fingerprints'
+    assert not agent.call('status')['running'], 'Proxy assignment never starts a browser or probes a provider'
+    profiles={p['name']:p for p in rows};proxies={p['id']:p for p in agent.call('proxies.list')}
+    existing=next(id for id,p in original.items() if p['name']=='Saved A')
+    assert profiles['CSV Existing']['proxy_id']==profiles['CSV Named']['proxy_id']==existing
+    assert profiles['CSV Session B']['proxy_id']==profiles['CSV B repeat']['proxy_id']!=existing
+    expected={'CSV Session B':('http','ACCOUNT-session-B','CSV_PROXY_SECRET'),
+        'CSV Password':('http','ACCOUNT-session-A','CSV_CHANGED_SECRET'),
+        'CSV Protocol':('socks5','ACCOUNT-session-A','CSV_PROXY_SECRET')}
+    for name,identity in expected.items():
+        p=proxies[profiles[name]['proxy_id']]
+        assert (p['kind'],p['username'],p['password'])==identity, 'Exact protocol and session credentials remain attached to their row'
+    assert len({profiles[name]['proxy_id'] for name in ['CSV Existing',*expected]})==4
+    assert len(proxies)==len(original)+3, 'No duplicate record, deleted original or host-only merging'
+    for id,before in original.items():
+        after=agent.call('proxies.get',dict(id=id))
+        assert all(after[key]==before[key] for key in ['id','name','kind','host','port','username','password','rotate_url','checker_url']), 'Original proxy configuration is unchanged'
+    return {p['name']:p['proxy_id'] for p in rows}
+
+
+def run_csv_linux(args):
+    import gi
+    gi.require_version('Atspi','2.0')
+    from gi.repository import Atspi,GLib
+    helper=runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
+    linux=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))
+    focus=runpy.run_path(str(Path(__file__).with_name('verify-focus.py')))
+    wait=runpy.run_path(str(Path(__file__).with_name('verify-backup.py')))['wait']
+    with helper['fixture_home']('fury-csv-native-') as name:
+        home=Path(name);agent=helper['Agent'](args.agent.resolve(),args.core.resolve(),home)
+        try:
+            agent.start();original=csv_proxy_fixture(agent)
+            with contextlib.ExitStack() as native:
+                args.native_log_name='csv-proxy-linux-desktop-native.log'
+                nodes,_,app=focus['native_linux_client'](args,agent,home,native)
+                def find(name,roles=None,contains=False):
+                    controls=[]
+                    def locate():
+                        assert app.poll() is None,'Actual GTK desktop stays open'
+                        try:
+                            controls.clear()
+                            for node in nodes():
+                                title=node.get_name().strip();role=node.get_role();states=node.get_state_set()
+                                if role in (Atspi.Role.PUSH_BUTTON,Atspi.Role.TOGGLE_BUTTON,Atspi.Role.COMBO_BOX,Atspi.Role.LIST_ITEM):
+                                    controls.append((role.value_nick,title))
+                                if not title and (text:=node.get_text_iface()):title=Atspi.Text.get_text(text,0,-1)
+                                if (title==name or contains and name in title) and (not roles or role in roles):
+                                    if not states.contains(Atspi.StateType.SHOWING):node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+                                    if node.get_state_set().contains(Atspi.StateType.SHOWING):return node
+                        except GLib.GError as error:
+                            if error.domain!='atspi_error':raise
+                    try:return wait(locate,'Native CSV control '+name,25)
+                    except AssertionError:
+                        print('CSV_GTK_CONTROL_DIAGNOSTICS',controls[:50],flush=True)
+                        raise
+                def click(name,roles=(Atspi.Role.PUSH_BUTTON,Atspi.Role.TOGGLE_BUTTON)):
+                    assert find(name,roles).get_action_iface().do_action(0)
+                assert find('Add many…',(Atspi.Role.COMBO_BOX,)).get_component_iface().grab_focus()
+                linux['owned_window'](app.pid,key=0xff0d)
+                click('Import CSV…',(Atspi.Role.LIST_ITEM,Atspi.Role.MENU_ITEM))
+                text='\n'.join(['name,proxy',
+                    'CSV Existing,http://ACCOUNT-session-A:CSV_PROXY_SECRET@GATEWAY.INVALID:1080',
+                    'CSV Session B,http://ACCOUNT-session-B:CSV_PROXY_SECRET@gateway.invalid:1080',
+                    'CSV B repeat,http://ACCOUNT-session-%42:CSV_PROXY_SECRET@gateway.invalid:1080',
+                    'CSV Password,http://ACCOUNT-session-A:CSV_CHANGED_SECRET@gateway.invalid:1080',
+                    'CSV Protocol,socks5://ACCOUNT-session-A:CSV_PROXY_SECRET@gateway.invalid:1080',
+                    'CSV Named,Saved A','CSV Ambiguous,Repeated label',
+                    'CSV Invalid,http://CSV_PRIVATE_INPUT_SECRET@bad host:99999'])
+                linux['type_input'](app.pid,find('CSV',(Atspi.Role.ENTRY,Atspi.Role.TEXT)),text)
+                click('Create 8');find('6 profiles created.',contains=True);find('Several saved proxies share this name.',contains=True)
+                control=find('Close',(Atspi.Role.PUSH_BUTTON,));assert control.get_component_iface().grab_focus()
+                linux['owned_window'](app.pid,key=0xff0d)
+                bindings=csv_proxy_readback(agent,original)
+                for theme,label in [('dark','Dark'),('light','Light')]:
+                    click('Settings');click(label);click('Done')
+                    for width,height in [(900,560),(1280,800)]:
+                        linux['capture_window'](app.pid,width,height,Path('dist-win')/f'csv-proxy-linux-{theme}-{width}.png')
+                        heights=[node.get_component_iface().get_extents(Atspi.CoordType.SCREEN).height
+                            for node in nodes() if node.get_role()==Atspi.Role.TABLE_ROW]
+                        assert heights and max(heights)<=100, f'Compact proxy rows at {width}px: {heights}'
+                linux['owned_window'](app.pid,close=True);app.wait(timeout=12)
+                agent.stop();agent.start()
+                assert {p['name']:p['proxy_id'] for p in agent.call('profiles.list')}==bindings
+                with contextlib.closing(sqlite3.connect(home/'fury.db')) as db:
+                    assert all(value.startswith('fury:v1:') and 'CSV_' not in value for (value,) in db.execute('SELECT password FROM proxies'))
+                print('CSV_PROXY_LINUX_NATIVE: PASS actual GTK paste/preview/create/errors/keyboard close; six exact bindings/two failures; credentials encrypted; no provider browser; restart readback; dark/light900/1280',flush=True)
+        finally:agent.stop()
+    assert not home.exists()
+    print('CSV_PROXY_LINUX_CLEANUP: PASS owned native/Agent and writable data reclaimed',flush=True)
+
+
 def seed_scale(home, count, template_id):
     with contextlib.closing(sqlite3.connect(home/'fury.db')) as db:
         columns=[r[1] for r in db.execute('PRAGMA table_info(profiles)')]
@@ -74,6 +175,19 @@ def run(args):
             assert result.returncode==0,f'Native workspace {mode} acceptance'
         try:
             agent.start();persona=next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
+            if args.csv_proxies:
+                original=csv_proxy_fixture(agent)
+                start();ui('csv-proxies')
+                bindings=csv_proxy_readback(agent,original)
+                for width,height in [(900,560),(1280,800)]:
+                    resize(app.pid,width,height)
+                    for theme in ['dark','light']:ui('csv-proxies-layout',theme)
+                close();agent.start()
+                assert {p['name']:p['proxy_id'] for p in agent.call('profiles.list')}==bindings
+                with contextlib.closing(sqlite3.connect(home/'fury.db')) as db:
+                    assert all(value.startswith('fury:v1:') and 'CSV_' not in value for (value,) in db.execute('SELECT password FROM proxies'))
+                print('CSV_PROXY_IDENTITY_NATIVE: PASS six ordinary CSV creations; same gateway/different account/password/protocol isolated; exact duplicates and named proxy reuse; ambiguous name and invalid row fail without creation; originals retained/encrypted; restart readback; no provider traffic',flush=True)
+                return
             if args.continuity or args.switching:
                 project=agent.call('projects.create',dict(name='Continuity workspace',notes=''))['id']
                 for index,name in enumerate(['Continuity Alpha','Continuity Beta','Continuity refused']):
@@ -261,6 +375,6 @@ def run(args):
                     if (home/name).exists():Path('dist-win',f'environment-switch-{name}').write_bytes((home/name).read_bytes())
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');p.add_argument('--groups',action='store_true');p.add_argument('--group-creation',action='store_true');p.add_argument('--continuity',action='store_true');p.add_argument('--switching',action='store_true');args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');p.add_argument('--groups',action='store_true');p.add_argument('--group-creation',action='store_true');p.add_argument('--csv-proxies',action='store_true');p.add_argument('--continuity',action='store_true');p.add_argument('--switching',action='store_true');args=p.parse_args()
     if (args.continuity or args.switching) and not args.core:p.error('--continuity/--switching requires --core for actual launch acceptance')
     run(args)

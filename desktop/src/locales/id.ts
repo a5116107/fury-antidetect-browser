@@ -865,6 +865,7 @@ export const id: Record<Key, string> = {
   "csv.seeds": "Setiap profil mendapat seed fingerprint sendiri dan, kecuali baris menyebutkan satu, perangkat yang diundi dari katalog menurut seberapa umum perangkat itu.",
   "csv.go": "Buat {n}",
   "csv.proxyPrefix": "CSV",
+  "csv.ambiguousProxy": "Beberapa proxy tersimpan memiliki nama ini. Ubah namanya atau tempel baris proxy lengkap; lingkungan untuk baris ini tidak dibuat.",
   "csv.badProxy": "kolom proxy bukan nama proxy yang dikenal maupun baris proxy",
   "csv.unnamed": "Baris {n}",
   "csv.f.login": "Login",

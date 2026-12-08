@@ -865,6 +865,7 @@ export const vi: Record<Key, string> = {
   "csv.seeds": "Mỗi hồ sơ có seed fingerprint riêng và, trừ khi dòng đó chỉ định, một thiết bị được chọn từ danh mục theo mức độ phổ biến.",
   "csv.go": "Tạo {n}",
   "csv.proxyPrefix": "CSV",
+  "csv.ambiguousProxy": "Nhiều proxy đã lưu có cùng tên này. Hãy đổi tên hoặc dán đầy đủ dòng proxy; môi trường cho dòng này chưa được tạo.",
   "csv.badProxy": "cột proxy không phải tên một proxy đã biết, cũng không phải một dòng proxy",
   "csv.unnamed": "Dòng {n}",
   "csv.f.login": "Tên đăng nhập",

@@ -3131,3 +3131,30 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   explain the earlier compound shutdown failure. No product change follows
   this negative causal result; capture failing protocol/OS state rather than
   repeating equivalent runs or increasing the existing10s deadline.
+
+### 2026-12-09 — CSV proxy identity and native import recovery
+
+- Actual native CSV import disproved host:port reuse: a shared gateway with
+  different credentials or protocol was silently rebound and its newly saved
+  proxy deleted; canonical duplicates lacked a row-to-ID result. The shared
+  proxy parser remains authoritative. importMany now returns the existing ID
+  for exact duplicates; CsvImport binds saved/duplicate IDs without deleting
+  proxies. Multiple saved proxies with the same name reject that row instead
+  of selecting an arbitrary one. No existing environment is rewritten.
+- The same eight-row fixture passed real Windows/GTK creation, six exact
+  bindings/two rejected rows, unchanged originals, independent seeds, encrypted
+  passwords and restart readback. No provider traffic or browser launch occurred.
+- GTK exposed the unlabeled batch combo and 900px proxy rows of191–457px.
+  An explicit accessible name and bounded single-line proxy labels fixed the
+  observed paths. Both platforms/themes at900/1280px now pass compact-row checks;
+  the shared native client replaces the additional GTK lifecycle/tree walker.
+  This does not establish accessibility for unrelated unlabeled controls.
+- Full workspace output sums to954 passed/0failed/2existing ignored. Focused
+  native/protocol/grouping results and red/green evidence live in dist-win;
+  source delivery retains AG14 XLSX/pending-Cookie and original parent criteria.
+- Cleanup preview verified desktop/dist/assets/index-DS_Qlr6S.js3041407B and
+  index-BGChEcQS.js3041397B as this task's unused intermediate entries. The
+  native Remove-Item request was rejected by host policy before execution:
+  0B reclaimed,6082804B retained at their original paths. Do not retry via a
+  different tool or move. Host/operator owns releasing the original deletion.
+  Current cZSNHFjj/B7b1N76D and historical protected assets remain unchanged.

@@ -1523,6 +1523,7 @@ export function App() {
                 never showed it, even inside a local project (reported
                 10.10.2026: "where is the import"). */}
             <Select
+              aria-label={t("bar.addMany")}
               style={{ width: "auto" }}
               value=""
               onChange={(e) => {

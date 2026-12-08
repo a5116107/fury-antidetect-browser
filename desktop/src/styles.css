@@ -346,7 +346,8 @@ textarea {
 }
 
 .proxyCell {
-  min-width: 0;
+  min-width: 12rem;
+  max-width: 24rem;
 }
 
 .proxyLabelRow {
@@ -357,7 +358,9 @@ textarea {
 
 .proxyLabel {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Editing a proxy assignment is occasional. Keep the label easy to scan, but

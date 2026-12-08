@@ -2,7 +2,7 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useMemo, useRef, useState } from "react";
-import { api, type LocalProxy } from "../api";
+import { api } from "../api";
 import { useI18n } from "../i18n";
 import { hostOs } from "./ProfileDialog";
 import { useCreatedProfileGroup, type CreationGroupContext } from "./CreatedProfileGroup";
@@ -165,10 +165,13 @@ export function CsvImport({
     setResult(null);
     try {
       const [proxies, personas] = await Promise.all([api.proxies(), api.personas()]);
-      const byName = new Map<string, LocalProxy>(proxies.map((p) => [p.name.trim().toLowerCase(), p]));
-      const byAddr = new Map<string, LocalProxy>(proxies.map((p) => [`${p.host}:${p.port}`, p]));
+      const byName = new Map<string, string | null>();
+      for (const proxy of proxies) {
+        const key = proxy.name.trim().toLowerCase();
+        byName.set(key, byName.has(key) ? null : proxy.id);
+      }
 
-      // Proxy lines that are neither a known name nor a known address are
+      // Proxy lines that are not an explicit saved name are
       // created first, once each, through the same parser the paste dialog
       // uses. The result maps line number back to the id.
       // One proxy per account, in order. Never handed round: two accounts behind
@@ -183,18 +186,20 @@ export function CsvImport({
         const imported = await api.importProxies(unknown.join("\n"), t("csv.proxyPrefix"), "local");
         for (const s of imported.saved) {
           const line = unknown[s.line - 1];
-          // The same address under a different spelling is the proxy already
-          // here: use it, and drop the copy the import just made.
-          const existing = byAddr.get(`${s.host}:${s.port}`);
-          if (existing) await api.deleteProxy(s.id, "local").catch(() => {});
-          lineToId.set(line, existing?.id ?? s.id);
+          lineToId.set(line, s.id);
+        }
+        // The backend's complete identity owns canonical duplicate handling.
+        // A gateway shared by different accounts or sessions is not a match.
+        for (const s of imported.skipped) {
+          if (s.code === "duplicate" && s.id) lineToId.set(unknown[s.line - 1], s.id);
         }
         for (const r of imported.rejected) lineError.set(unknown[r.line - 1], r.error);
       }
       const proxyIdFor = (cell: string): { id: string | null; error?: string } => {
         if (!cell) return { id: null };
         const named = byName.get(cell.toLowerCase());
-        if (named) return { id: named.id };
+        if (named) return { id: named };
+        if (named === null) return { id: null, error: t("csv.ambiguousProxy") };
         if (lineToId.has(cell)) return { id: lineToId.get(cell)! };
         return { id: null, error: lineError.get(cell) ?? t("csv.badProxy") };
       };

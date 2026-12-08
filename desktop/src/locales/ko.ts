@@ -865,6 +865,7 @@ export const ko: Record<Key, string> = {
   "csv.seeds": "각 프로필은 고유한 fingerprint 시드를 받으며, 행에 기기가 지정되어 있지 않으면 카탈로그에서 보급률에 따라 기기가 무작위로 선택됩니다.",
   "csv.go": "{n}개 만들기",
   "csv.proxyPrefix": "CSV",
+  "csv.ambiguousProxy": "같은 이름으로 저장된 프록시가 여러 개 있습니다. 이름을 바꾸거나 전체 프록시 줄을 붙여 넣으세요. 이 행의 환경은 생성되지 않았습니다.",
   "csv.badProxy": "프록시 열이 알려진 프록시 이름도 프록시 줄도 아닙니다",
   "csv.unnamed": "{n}행",
   "csv.f.login": "로그인",

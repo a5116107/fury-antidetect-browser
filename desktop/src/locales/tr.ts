@@ -865,6 +865,7 @@ export const tr: Record<Key, string> = {
   "csv.seeds": "Her profil kendi fingerprint tohumunu alır ve bir satır belirtmedikçe, ne kadar yaygın olduğuna göre katalogdan çekilen bir cihaz alır.",
   "csv.go": "{n} oluştur",
   "csv.proxyPrefix": "CSV",
+  "csv.ambiguousProxy": "Birden fazla kayıtlı proxy bu adı kullanıyor. Adlarını değiştirin veya tam proxy satırını yapıştırın; bu satır için ortam oluşturulmadı.",
   "csv.badProxy": "proxy sütunu ne bilinen bir proxy'nin adı ne de bir proxy satırı",
   "csv.unnamed": "Satır {n}",
   "csv.f.login": "Kullanıcı adı",

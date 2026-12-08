@@ -621,7 +621,7 @@ export interface ProxyImportRow {
 export interface ProxyImportResult {
   saved: { id: string; line: number; host: string; port: number; kind: string; shape: string }[];
   rejected: { line: number; error: string; code?: string }[];
-  skipped: { line: number; code: string }[];
+  skipped: { line: number; code: string; id?: string }[];
 }
 export interface ProxyCheckResult {
     checked_at?: number;

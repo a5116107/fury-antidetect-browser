@@ -149,10 +149,10 @@ pub async fn save(store: &Store, text: &str, options: Options) -> Result<Value> 
     let front = store.front_proxy().await?.upstream()?;
     // Never overwrite an existing entry just because a paste repeats it.
     // Credentials/session usernames are part of identity, not just host:port.
-    let mut existing = HashSet::new();
+    let mut existing = HashMap::new();
     for p in store.proxies().await? {
-        if let Ok(p) = proxy_list::parse_line(&p.url()) {
-            existing.insert(p.identity());
+        if let Ok(parsed) = proxy_list::parse_line(&p.url()) {
+            existing.entry(parsed.identity()).or_insert(p.id);
         }
     }
     let mut saved = Vec::new();
@@ -209,8 +209,9 @@ pub async fn save(store: &Store, text: &str, options: Options) -> Result<Value> 
                 continue;
             }
         }
-        if !existing.insert(p.identity()) {
-            skipped.push(json!({"line":line,"code":"duplicate"}));
+        let identity = p.identity();
+        if let Some(id) = existing.get(&identity) {
+            skipped.push(json!({"line":line,"code":"duplicate","id":id}));
             continue;
         }
         let proxy = Proxy {
@@ -244,8 +245,11 @@ pub async fn save(store: &Store, text: &str, options: Options) -> Result<Value> 
             "Unlock the local vault before importing secrets"
         );
         match store.upsert_proxy(&proxy).await {
-            Ok(id)=>saved.push(json!({"id":id,"line":line,"host":p.host,"port":p.port,"kind":p.scheme,"shape":format!("{:?}",p.shape)})),
-            Err(_)=>{existing.remove(&p.identity());rejected.push(json!({"line":line,"code":"saveFailed","error":"Saving this proxy failed; existing entries were preserved"}));}
+            Ok(id)=>{
+                existing.insert(identity,id.clone());
+                saved.push(json!({"id":id,"line":line,"host":p.host,"port":p.port,"kind":p.scheme,"shape":format!("{:?}",p.shape)}));
+            }
+            Err(_)=>rejected.push(json!({"line":line,"code":"saveFailed","error":"Saving this proxy failed; existing entries were preserved"})),
         }
     }
     Ok(json!({"saved":saved,"rejected":rejected,"skipped":skipped}))
@@ -513,6 +517,32 @@ pub async fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn saved_and_batch_duplicates_return_exact_ids_without_merging_gateway_credentials() {
+        let directory=crate::tmp::TempDir::new("csv-proxy-identity");
+        let store=Store::open_for_tests(&directory.join("fixture.db")).await.unwrap();
+        let options=||Options::read(&json!({"protocol":"auto","name_prefix":"fixture"})).unwrap();
+        let first=save(&store,"http://ACCOUNT-session-A:CSV_PROXY_SECRET@gateway.invalid:1080",options()).await.unwrap();
+        let original=first["saved"][0]["id"].as_str().unwrap().to_owned();
+        let text="http://ACCOUNT-session-A:CSV_PROXY_SECRET@GATEWAY.INVALID:1080\nhttp://ACCOUNT-session-B:CSV_PROXY_SECRET@gateway.invalid:1080\nhttp://ACCOUNT-session-%42:CSV_PROXY_SECRET@gateway.invalid:1080\nhttp://ACCOUNT-session-A:CSV_CHANGED_SECRET@gateway.invalid:1080\nsocks5://ACCOUNT-session-A:CSV_PROXY_SECRET@gateway.invalid:1080\nhttp://CSV_PRIVATE_INPUT_SECRET@bad host:99999";
+        let imported=save(&store,text,options()).await.unwrap();
+        assert_eq!(imported["saved"].as_array().unwrap().len(),3);
+        assert_eq!(imported["skipped"],json!([
+            {"line":1,"code":"duplicate","id":original},
+            {"line":3,"code":"duplicate","id":imported["saved"][0]["id"]}
+        ]));
+        assert_eq!(imported["rejected"].as_array().unwrap().len(),1);
+        assert!(!imported.to_string().contains("CSV_") && !imported.to_string().contains("ACCOUNT-"));
+        let rows=store.proxies().await.unwrap();assert_eq!(rows.len(),4);
+        assert_eq!(rows.iter().find(|p|p.id==original).unwrap().password.as_deref(),Some("CSV_PROXY_SECRET"));
+        let repeated=save(&store,text,options()).await.unwrap();
+        assert!(repeated["saved"].as_array().unwrap().is_empty());
+        assert_eq!(repeated["skipped"].as_array().unwrap().len(),5);
+        assert_eq!(store.proxies().await.unwrap().len(),4);
+        store.close_for_tests().await;
+        let path=directory.to_owned();directory.close().await;
+        assert!(!path.exists());
+    }
     #[test]
     fn draft_scope_validation_and_observations_do_not_leak_secrets() {
         let mut draft=json!({"text":"incomplete SECRET:bad","prefix":"batch","protocol":"auto","checker":"quick","custom":"","selected":[1]});

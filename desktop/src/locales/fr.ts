@@ -865,6 +865,7 @@ export const fr: Record<Key, string> = {
   "csv.seeds": "Chaque profil reçoit sa propre graine d'empreinte et, sauf si une ligne en désigne un, un appareil tiré du catalogue selon sa fréquence.",
   "csv.go": "Créer {n}",
   "csv.proxyPrefix": "CSV",
+  "csv.ambiguousProxy": "Plusieurs proxys enregistrés portent ce nom. Renommez-les ou collez la ligne complète du proxy ; cette ligne n’a pas été créée.",
   "csv.badProxy": "la colonne proxy n'est ni le nom d'un proxy connu ni une ligne de proxy",
   "csv.unnamed": "Ligne {n}",
   "csv.f.login": "Identifiant",

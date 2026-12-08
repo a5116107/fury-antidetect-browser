@@ -865,6 +865,7 @@ export const de: Record<Key, string> = {
   "csv.seeds": "Jedes Profil erhält einen eigenen Fingerprint-Seed und, sofern eine Zeile keines nennt, ein aus dem Katalog nach Häufigkeit gezogenes Gerät.",
   "csv.go": "{n} anlegen",
   "csv.proxyPrefix": "CSV",
+  "csv.ambiguousProxy": "Mehrere gespeicherte Proxys haben diesen Namen. Benennen Sie sie um oder fügen Sie die vollständige Proxyzeile ein; diese Zeile wurde nicht erstellt.",
   "csv.badProxy": "die Proxy-Spalte ist weder der Name eines bekannten Proxys noch eine Proxy-Zeile",
   "csv.unnamed": "Zeile {n}",
   "csv.f.login": "Benutzername",
