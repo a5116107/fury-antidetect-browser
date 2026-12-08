@@ -597,6 +597,8 @@ export const tr: Record<Key, string> = {
   "pd.tagsHint": "Virgülle ayırın.",
   "pd.startUrls": "Başlangıçta aç",
   "pd.startUrlsHint": "Her satıra bir tane.",
+  "pd.startUrlsInvalid": "Başlangıç adresi bir tarayıcı seçeneği veya kontrol karakteri içeriyor. Adresi düzeltip yeniden deneyin; kayıtlı profil değişmedi.",
+  "pd.startUrlsInvalidLine": "{n}. adres bir başlatma seçeneği veya kontrol karakteri içeriyor. Web adresi girin.",
   "pd.notes": "Notlar",
   "pd.status": "Aşama",
   "pd.statusPlaceholder": "ısınıyor, hazır, banlı veya kendi sözcüğünüz",

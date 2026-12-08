@@ -178,6 +178,26 @@ def compatibility_backend(agent, port, args, exit_config):
             assert duplicate_status==400,f'Escaped duplicate JSON keys must not silently choose the last target list (HTTP {duplicate_status})'
             assert agent.call('profiles.get',dict(id=id)) is not None
             active=f'/api/v1/browser/active?user_id={id}'
+            security_original=agent.call('profiles.get',dict(id=id))
+            security_dir=agent.home/'profiles'/id
+            unsafe_startups=['--remote-debugging-port=9222','-profile','/prefetch:1','\\\\fixture\\share','http://check.invalid/\n--no-proxy-server']
+            for invalid_start in unsafe_startups:
+                invalid_profile={**security_original,'start_urls':['http://check.invalid/keep',invalid_start]}
+                agent.call('profiles.upsert',invalid_profile,error=True,code='pd.startUrlsInvalid')
+                agent.call('profiles.createMany',dict(template={**invalid_profile,'id':''},count=2),error=True,code='pd.startUrlsInvalid')
+                rejected=api(native_port,token,'PATCH','/profiles/'+id,dict(start_urls=[invalid_start]),**{'If-Match':version(id),'Idempotency-Key':'unsafe-startup-'+engine+str(unsafe_startups.index(invalid_start))})
+                assert rejected[0]==400 and rejected[2]['code']=='pd.startUrlsInvalid', 'HTTP save uses the same explicit startup boundary'
+                assert agent.call('profiles.get',dict(id=id))==security_original,'Failed saves preserve every original field'
+            with contextlib.closing(sqlite3.connect(agent.home/'fury.db')) as security_db:
+                security_db.execute('UPDATE profiles SET start_urls=? WHERE id=?',(json.dumps(['--remote-debugging-port=9222']),id));security_db.commit()
+            try:
+                agent.call('profile.launch',dict(id=id,cdp=False,headless=True),error=True,code='pd.startUrlsInvalid')
+                agent.call('profiles.clone',dict(id=id,count=2),error=True,code='pd.startUrlsInvalid')
+                assert id not in agent.call('status')['running'] and not security_dir.exists(),'Legacy/imported invalid URLs fail before any browser data directory or process'
+            finally:
+                with contextlib.closing(sqlite3.connect(agent.home/'fury.db')) as security_db:
+                    security_db.execute('UPDATE profiles SET start_urls=? WHERE id=?',(json.dumps(security_original['start_urls']),id));security_db.commit()
+            print('STARTUP_BOUNDARY_'+engine+': PASS (ordinary and HTTP saves reject browser options/control characters without changing data; legacy SQLite launch rejects before browser creation; normal launch remains in original matrix)',flush=True)
             start=f'/api/v1/browser/start?user_id={id}'
             stop=f'/api/v1/browser/stop?user_id={id}'
             cookie_path=f'/api/v1/browser/cookies?user_id={id}'
@@ -541,11 +561,32 @@ def native_linux_api(args,agent,home,stack,port):
 
     action('Profiles',Atspi.Role.PUSH_BUTTON)
     action('Refresh',Atspi.Role.PUSH_BUTTON)
+    startup_checked=False
     def open_login():
+        nonlocal startup_checked
         edit=wait(lambda:table_button('GTK compatibility account','Edit'),'Native table entry for HTTP-created profile',10)
         edit.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
         assert edit.get_component_iface().grab_focus()
         native_input['owned_window'](desktop.pid,key=0xff0d)
+        if not startup_checked:
+            original=agent.call('profiles.get',dict(id=account_id))
+            startup=control('Open on start',Atspi.Role.ENTRY)
+            type_input(desktop.pid,startup,'--remote-debugging-port=9222')
+            text('Address 1 contains a browser option')
+            action('Save',Atspi.Role.PUSH_BUTTON)
+            assert agent.call('profiles.get',dict(id=account_id))==original,'Invalid actual GTK form save does not change the stored profile'
+            assert Atspi.Text.get_text(startup.get_text_iface(),0,-1)=='--remote-debugging-port=9222','Invalid GTK save retains the draft'
+            type_input(desktop.pid,startup,'http://check.invalid/?literal=--remote-debugging-port')
+            text('One address per line')
+            startup_checked=True
+            action('Cancel',Atspi.Role.PUSH_BUTTON)
+            wait(lambda:not any(n.get_role()==Atspi.Role.DIALOG for n in nodes()),'Discarded security-test draft closes normally',10)
+            edit=wait(lambda:table_button('GTK compatibility account','Edit'),'Reopen original native profile',10)
+            edit.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+            assert edit.get_component_iface().grab_focus()
+            native_input['owned_window'](desktop.pid,key=0xff0d)
+            assert agent.call('profiles.get',dict(id=account_id))==original
+            print('STARTUP_LINUX_NATIVE_FORM: PASS (actual GTK inputs; invalid-item feedback; save rejected without database change; draft retained and corrected; normal cancel/reopen keeps original)',flush=True)
         action('Logins',Atspi.Role.PAGE_TAB)
         text('Account')
     def dialog_control(label,role):

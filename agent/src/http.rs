@@ -982,7 +982,7 @@ fn status_for_code(code: &str) -> u16 {
         "api.runChanged" | "api.profileNotRunning" | "api.versionConflict" | "ux.deleteProtected" | "ux.closeProfileBeforeBinding" | "ps.changed" | "profile.operationBusy" | "backup.alreadyRunning" | "ex.closeFirst" => 409,
         "api.preconditionRequired" => 428,
         "api.contentTypeInvalid" => 415,
-        "api.queryInvalid" | "api.cursorInvalid" | "api.jsonInvalid" | "api.objectBodyRequired"
+        "pd.startUrlsInvalid" | "api.queryInvalid" | "api.cursorInvalid" | "api.jsonInvalid" | "api.objectBodyRequired"
         | "api.createIdNotAllowed" | "api.profileIdRequired" | "api.idempotencyKeyInvalid"
         | "api.idempotencyKeyRequired" | "api.getBodyNotSupported" | "api.queryNotSupported" => 400,
         "api.invalidListResponse" | "api.invalidWriteResponse" => 500,

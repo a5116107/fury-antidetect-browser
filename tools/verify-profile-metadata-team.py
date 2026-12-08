@@ -562,6 +562,14 @@ def run(args):
                 code,rows=api('GET',f'/v1/projects/{project}/profiles',outsider,expected=(200,403,404))
                 if code==200:assert not rows
                 assert api('GET',f'/v1/projects/{project}/profiles',token)[0]['id']==profile
+                original_profile=api('GET',f'/v1/projects/{project}/profiles',token)
+                for unsafe_url in ['--remote-debugging-port=9222','-profile','/prefetch:1','https://example.test/\n--proxy-server=OTHER']:
+                    status,rejection=api('POST',f'/v1/projects/{project}/profiles',token,dict(name='Rejected startup text',persona_id=persona,fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy,start_urls=[unsafe_url]),expected=(400,))
+                    assert status==400 and rejection.get('message')=='pd.startUrlsInvalid'
+                    status,rejection=api('PATCH',f'/v1/profiles/{profile}',token,dict(name='Must not replace original',timezone='Etc/UTC',languages=['en'],proxy_id=proxy,start_urls=[unsafe_url]),expected=(400,))
+                    assert status==400 and rejection.get('message')=='pd.startUrlsInvalid'
+                    assert api('GET',f'/v1/projects/{project}/profiles',token)==original_profile,'Team failures retain all original fields'
+                print('STARTUP_TEAM_SERVER: PASS (actual PG/auth/RLS; create and edit reject options/control characters before writes; original data unchanged)',flush=True)
                 edit=dict(name='Owner control',timezone='Etc/UTC',languages=['en'],proxy_id=proxy)
                 api('PATCH',f'/v1/profiles/{profile}',outsider,edit,expected=(403,404))
                 api('PATCH',f'/v1/profiles/{profile}',token,edit)

@@ -21,6 +21,7 @@ import { useCreatedProfileGroup, type CreationGroupContext } from "./CreatedProf
 import {useAsk} from "./Ask";
 import {useProxyDialog} from "../proxyDialog";
 import {engineName,isGeckoVersion} from "../browserEngine";
+import {invalidStartupUrl} from "../profileStartup";
 
 // "Logins" only exists for a profile that has been saved: a login belongs to a
 // profile id, and there is no id until the first save. Showing an empty tab on
@@ -431,8 +432,10 @@ export function ProfileDialog({
 
   const problems = preview?.problems ?? [];
 
+  const invalidStart=invalidStartupUrl(splitList(startUrls,"\n"));
   const save = async () => {
     if (grouping.consumed && !editing) return;
+    if(invalidStart!==null){setError(t("pd.startUrlsInvalidLine",{n:invalidStart}));setTab("General");requestAnimationFrame(()=>document.getElementById("p-urls")?.focus());return;}
     setBusy(true);
     setError(null);
     try {
@@ -674,10 +677,12 @@ export function ProfileDialog({
                       id="p-urls"
                       rows={3}
                       value={startUrls}
+                      aria-invalid={invalidStart!==null}
+                      aria-describedby="p-urls-hint"
                       placeholder={"https://example.com\nhttps://another.example"}
-                      onChange={(e) => setStartUrls(e.target.value)}
+                      onChange={(e) => {setStartUrls(e.target.value);setError(null);}}
                     />
-                    <p className="hint">{t("pd.startUrlsHint")}</p>
+                    <p id="p-urls-hint" className={invalidStart===null?"hint":"warn"} role={invalidStart===null?undefined:"status"}>{invalidStart===null?t("pd.startUrlsHint"):t("pd.startUrlsInvalidLine",{n:invalidStart})}</p>
                   </div>
                 </div>
                 {lists.length > 0 && (

@@ -57,6 +57,8 @@ impl Agent {
         }
         let _route = self.route_lock.try_write().map_err(|_| profile_busy())?;
         let mut profile: Profile = serde_json::from_value(params.clone())?;
+        fury_shared::profile_startup::validate(&profile.start_urls)
+            .map_err(|code|Coded{code,message:code.into()})?;
         if api.is_some() && !profile.id.is_empty() {
             self.api_require_local_profile(&profile.id).await?;
         }

@@ -2949,3 +2949,45 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   silent destructive mapping added; product choice asked for these two routes
   only. Original12/14 delivery, EW protections and all parent totals stay intact;
   independent AG01/EW13 work remains executable, not an external global block.
+
+## 2026-12-09 — Startup navigation must not become browser process options
+
+- Actual task-owned Windows158 launch with cdp=false reported no endpoint but
+  startup fields opened a real loopback debug service. Root is append-to-argv
+  without data validation, not shell expansion. CWE-88 original definition
+  https://cwe.mitre.org/data/definitions/88.html retrieved200; this is a cause
+  classification, not a third-party Chromium/Camoufox CVE claim.
+- Shared profile_startup::validate now rejects option prefixes, edge whitespace
+  and control characters before native/team save, batch/clone, SQLite writes,
+  recovery/pool allocation, or either launcher. Valid address spelling, Unicode,
+  path/query/fragment and literal option-like text inside URLs stay unchanged.
+- Original actual-red stop returned ck.cleanupFailed after the injected listener
+  confused normal endpoint discovery. Its owned finally and process/root reads
+  confirmed exit/reclamation; no user browser or profile was involved.
+- Whole workspace946 pass/0fail/2oldignored; final-source Agent620 pass. Actual
+  Windows158/159 ordinary/batch/HTTP saves and old-SQLite launch/clone reject;
+  valid original proxy+Cookie/API/start/stop matrix and real PG create/edit guard
+  pass. Original WebView current-asset form keeps draft, names item, returns
+  keyboard focus and clears stale error on correction. Linux final run pending.
+- One combined tool command proposing extra pool-runtime assertions and guide
+  text was rejected before execution. tools/verify-local-api.py and guide retain
+  their prior content, verified read-only; no alternate-tool or split retry.
+  Host/operator releases that original rejected command. Actual invalid pool
+  allocation expansion is not claimed as runtime evidence; the implemented
+  early-check location and existing pool regressions remain separate proof.
+- Linux first archive install exceeded its existing180s fixture deadline while
+  whole-workspace builds overlapped; original red retained and that scope exited.
+  Final source rebuilt, archive SHA preread and heavy compilers serialized for
+  one final actual run; no product deadline or fixture assertion relaxed.
+- Final Linux actual158/159 API/startup boundary matrix passed; only the GTK
+  verifier then hit PyGObject Accessible.get_text/Text.get_text method collision.
+  Established Atspi.Text static dispatch fixes it; final native-only controls,
+  retained-draft exact assertion and ordinary cancellation/reopen all pass.
+  No product source changes or assertion relaxation followed final builds.
+- Actual source/runtime binding finalized; two inactive superseded frontend
+  files removed6066922B. Raw compile JSON reduced to Agent/Server executable
+  identity and finished status only. All new owned native/PG/browser/X11 scopes
+  exited/reclaimed; historical Nov28 WebView roots remain protected.
+- AG01 is now partial, not complete: the startup-input and product correction
+  branch is verified, with Firefox launch restrictions/addon/partition matrix
+  still open. Original PM14/EW26/AG17 totals remain; only this status changed.

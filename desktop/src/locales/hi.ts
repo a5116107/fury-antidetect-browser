@@ -597,6 +597,8 @@ export const hi: Record<Key, string> = {
   "pd.tagsHint": "कॉमा से अलग करें।",
   "pd.startUrls": "शुरू होने पर खोलें",
   "pd.startUrlsHint": "हर पंक्ति में एक।",
+  "pd.startUrlsInvalid": "शुरुआती पते में ब्राउज़र विकल्प या नियंत्रण वर्ण है। पता सुधारकर फिर कोशिश करें; सहेजा गया प्रोफ़ाइल नहीं बदला है।",
+  "pd.startUrlsInvalidLine": "पते {n} में लॉन्च विकल्प या नियंत्रण वर्ण है। वेबसाइट का पता दर्ज करें।",
   "pd.notes": "नोट",
   "pd.status": "चरण",
   "pd.statusPlaceholder": "warming, ready, banned या अपना शब्द",

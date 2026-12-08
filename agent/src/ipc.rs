@@ -2567,6 +2567,9 @@ impl Agent {
                 )
                 .map_err(|e| anyhow::anyhow!("template is not a profile: {e}"))?;
 
+                fury_shared::profile_startup::validate(&template.start_urls)
+                    .map_err(|code|Coded{code,message:code.into()})?;
+
                 // "Shop {n}" numbers from 1. Without a placeholder the names are
                 // suffixed, because two hundred profiles called the same thing
                 // is a list nobody can work in.
@@ -2913,6 +2916,9 @@ impl Agent {
                     .profile(&id)
                     .await?
                     .ok_or_else(|| anyhow::anyhow!("no such profile"))?;
+
+                fury_shared::profile_startup::validate(&source.start_urls)
+                    .map_err(|code|Coded{code,message:code.into()})?;
 
                 let count = params.get("count").and_then(|v| v.as_u64()).unwrap_or(1);
                 if !(1..=500).contains(&count) {
@@ -3807,6 +3813,8 @@ impl Agent {
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("no such profile"))?,
         };
+        fury_shared::profile_startup::validate(&profile.start_urls)
+            .map_err(|code|Coded{code,message:code.into()})?;
         if !from_server && uuid::Uuid::parse_str(profile_id).is_ok() {
             crate::cores::profile::recover_interrupted(&self.store,profile_id).await.map_err(core_error)?;
             profile=self.store.profile(profile_id).await?.ok_or_else(||anyhow::anyhow!("no such profile"))?;

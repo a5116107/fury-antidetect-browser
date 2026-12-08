@@ -3409,6 +3409,8 @@ pub async fn save_profile(
             .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
             .unwrap_or_default()
     };
+    fury_shared::profile_startup::validate(&list("start_urls"))
+        .map_err(|code|ApiErr::coded(code,code))?;
     // `proxy_id` first, `proxy.id` second. The dialog has sent the id alone
     // since 02.08.2026 -- the agent's upsert refused `{proxy: {id}}` with
     // `missing field name` -- and this branch kept reading the nested shape

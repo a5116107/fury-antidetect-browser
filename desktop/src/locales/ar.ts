@@ -597,6 +597,8 @@ export const ar: Record<Key, string> = {
   "pd.tagsHint": "مفصولة بفواصل.",
   "pd.startUrls": "فتح عند البدء",
   "pd.startUrlsHint": "واحد في كل سطر.",
+  "pd.startUrlsInvalid": "يحتوي عنوان البدء على خيار متصفح أو محرف تحكم. عدّل العنوان وحاول مجدداً؛ لم يتغير الملف المحفوظ.",
+  "pd.startUrlsInvalidLine": "العنوان {n} يحتوي على خيار تشغيل أو محرف تحكم. أدخل عنوان موقع.",
   "pd.notes": "ملاحظات",
   "pd.status": "المرحلة",
   "pd.statusPlaceholder": "قيد التسخين، جاهز، محظور، أو كلمتك الخاصة",

@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, type LocalProxy, type Profile, type ProfileTemplate, type ProxyPool } from "../api";
 import { useI18n } from "../i18n";
+import {invalidStartupUrl} from "../profileStartup";
 import { countryPrefix } from "../flag";
 import { SUGGESTED } from "../status";
 import { Select } from "./Select";
@@ -133,7 +134,8 @@ export function BulkProfiles({
       : !proxyId
         ? t("bp.needProxy")
         : null;
-  const valid = inRange && missing === null;
+  const invalidStart=cloning?null:invalidStartupUrl(split(startUrls));
+  const valid = inRange && missing === null && invalidStart===null;
   // {n} is substituted by the agent, so the preview has to do the same
   // substitution or it would promise a name nobody gets.
   const preview = (i: number) =>
@@ -316,7 +318,8 @@ export function BulkProfiles({
                       <div className="field">
                         <label htmlFor="bp-urls">{t("bp.startUrls")}</label>
                         <div>
-                          <textarea id="bp-urls" rows={2} value={startUrls} spellCheck={false} placeholder={"https://www.facebook.com/"} onChange={(e) => setStartUrls(e.target.value)} />
+                          <textarea id="bp-urls" rows={2} value={startUrls} spellCheck={false} aria-invalid={invalidStart!==null} aria-describedby="bp-urls-hint" placeholder={"https://www.facebook.com/"} onChange={(e) => setStartUrls(e.target.value)} />
+                          <p id="bp-urls-hint" className={invalidStart===null?"hint":"warn"} role={invalidStart===null?undefined:"status"}>{invalidStart===null?t("pd.startUrlsHint"):t("pd.startUrlsInvalidLine",{n:invalidStart})}</p>
                         </div>
                       </div>
                       <div className="field">

@@ -597,6 +597,8 @@ export const ja: Record<Key, string> = {
   "pd.tagsHint": "カンマ区切りで入力します。",
   "pd.startUrls": "起動時に開くページ",
   "pd.startUrlsHint": "1行に1つ入力します。",
+  "pd.startUrlsInvalid": "起動時のアドレスにブラウザーのオプションまたは制御文字が含まれています。修正して再試行してください。保存済みの環境は変更されていません。",
+  "pd.startUrlsInvalidLine": "{n} 番目のアドレスに起動オプションまたは制御文字が含まれています。Web アドレスを入力してください。",
   "pd.notes": "メモ",
   "pd.status": "ステージ",
   "pd.statusPlaceholder": "warming、ready、banned など。独自の言葉でも可",

@@ -597,6 +597,8 @@ export const ko: Record<Key, string> = {
   "pd.tagsHint": "쉼표로 구분합니다.",
   "pd.startUrls": "시작 시 열 페이지",
   "pd.startUrlsHint": "한 줄에 하나씩 입력합니다.",
+  "pd.startUrlsInvalid": "시작 주소에 브라우저 옵션이나 제어 문자가 포함되어 있습니다. 주소를 수정한 후 다시 시도하세요. 저장된 환경은 변경되지 않았습니다.",
+  "pd.startUrlsInvalidLine": "{n}번째 주소에 실행 옵션이나 제어 문자가 포함되어 있습니다. 웹 주소를 입력하세요.",
   "pd.notes": "메모",
   "pd.status": "단계",
   "pd.statusPlaceholder": "워밍업, 준비됨, 차단됨 등 또는 원하는 단어",

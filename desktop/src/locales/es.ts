@@ -597,6 +597,8 @@ export const es: Record<Key, string> = {
   "pd.tagsHint": "Separadas por comas.",
   "pd.startUrls": "Abrir al iniciar",
   "pd.startUrlsHint": "Una por línea.",
+  "pd.startUrlsInvalid": "Una dirección de inicio contiene una opción del navegador o un carácter de control. Corríjala y vuelva a intentarlo; el perfil guardado no ha cambiado.",
+  "pd.startUrlsInvalidLine": "La dirección {n} contiene una opción de inicio o un carácter de control. Introduzca una dirección web.",
   "pd.notes": "Notas",
   "pd.status": "Fase",
   "pd.statusPlaceholder": "calentando, listo, bloqueado, o tu propia palabra",

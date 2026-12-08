@@ -597,6 +597,8 @@ export const de: Record<Key, string> = {
   "pd.tagsHint": "Durch Komma getrennt.",
   "pd.startUrls": "Beim Start öffnen",
   "pd.startUrlsHint": "Eine pro Zeile.",
+  "pd.startUrlsInvalid": "Eine Startadresse enthält einen Browserparameter oder ein Steuerzeichen. Korrigieren Sie die Adresse und versuchen Sie es erneut; das gespeicherte Profil bleibt unverändert.",
+  "pd.startUrlsInvalidLine": "Adresse {n} enthält einen Browserparameter oder ein Steuerzeichen. Geben Sie eine Webadresse ein.",
   "pd.notes": "Notizen",
   "pd.status": "Phase",
   "pd.statusPlaceholder": "Aufwärmen, bereit, gesperrt oder ein eigenes Wort",

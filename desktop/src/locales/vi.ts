@@ -597,6 +597,8 @@ export const vi: Record<Key, string> = {
   "pd.tagsHint": "Cách nhau bằng dấu phẩy.",
   "pd.startUrls": "Mở khi khởi động",
   "pd.startUrlsHint": "Mỗi dòng một địa chỉ.",
+  "pd.startUrlsInvalid": "Địa chỉ khởi động chứa tùy chọn trình duyệt hoặc ký tự điều khiển. Hãy sửa địa chỉ rồi thử lại; hồ sơ đã lưu không thay đổi.",
+  "pd.startUrlsInvalidLine": "Địa chỉ {n} chứa tùy chọn khởi chạy hoặc ký tự điều khiển. Hãy nhập địa chỉ web.",
   "pd.notes": "Ghi chú",
   "pd.status": "Giai đoạn",
   "pd.statusPlaceholder": "đang làm nóng, sẵn sàng, bị khóa — hoặc từ của bạn",

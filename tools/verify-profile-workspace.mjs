@@ -7,6 +7,16 @@ import { runInNewContext } from 'node:vm';
 const require=createRequire(new URL('../desktop/package.json',import.meta.url));
 const ts=require('typescript');
 {
+ const source=readFileSync(new URL('../desktop/src/profileStartup.ts',import.meta.url),'utf8');
+ const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+ const result={};runInNewContext(code,{exports:result});
+ assert.equal(result.invalidStartupUrl([]),null);
+ for(const value of ['https://example.test/path?q=--remote-debugging-port#literal','http://localhost:8080','about:blank','example.test','https://bücher.test','https://example.test/a b'])assert.equal(result.invalidStartupUrl([value]),null);
+ for(const value of ['--remote-debugging-port=9222','-profile','/prefetch:1','\\\\fixture/share','https://example.test/\n--no-proxy-server','https://example.test/\t',' https://example.test'])assert.equal(result.invalidStartupUrl(['https://keep.test',value]),2);
+ console.log('STARTUP_INPUT_FEEDBACK: PASS (normal navigation retained; options/controls identify the exact item; shared backend remains authoritative)');
+}
+
+{
  const source=readFileSync(new URL('../desktop/src/api.ts',import.meta.url),'utf8');
  const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
  for(const native of [false,true]){

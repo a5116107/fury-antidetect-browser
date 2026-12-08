@@ -2512,6 +2512,8 @@ async fn create_profile(
     if req.name.trim().is_empty() {
         return Err(ApiError::BadRequest("a profile needs a name".into()));
     }
+    fury_shared::profile_startup::validate(&req.start_urls)
+        .map_err(|code|ApiError::BadRequest(code.into()))?;
     let seed = fury_shared::persona::seed::from_hex(&req.fp_seed).ok_or_else(|| {
         ApiError::BadRequest("fp_seed must be sixteen hex characters".into())
     })?;
@@ -2703,6 +2705,8 @@ async fn clone_profile(
     // Creating, not editing: the permission that matters is the one for adding
     // a profile to the project the copies land in.
     rbac_guard::require(db.as_mut(), caller.user_id, source.project_id, Perm::CreateProfile).await?;
+    fury_shared::profile_startup::validate(&source.start_urls)
+        .map_err(|code|ApiError::BadRequest(code.into()))?;
 
     let pattern = match req.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         Some(n) if n.contains("{n}") => n.to_string(),
@@ -3010,6 +3014,8 @@ async fn edit_profile(
     if req.name.trim().is_empty() {
         return Err(ApiError::BadRequest("a profile needs a name".into()));
     }
+    fury_shared::profile_startup::validate(&req.start_urls)
+        .map_err(|code|ApiError::BadRequest(code.into()))?;
     // Empty means "follow the exit" here too — clearing the field is how an
     // operator hands the decision back to the proxy. See create_profile.
 

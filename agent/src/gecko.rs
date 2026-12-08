@@ -235,6 +235,7 @@ fn env_json(cmd: &mut Command, prefix: &str, value: &Value) -> Result<()> {
     Ok(())
 }
 pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
+    fury_shared::profile_startup::validate(spec.start_urls).map_err(anyhow::Error::msg)?;
     ensure!(
         !spec.restrictions.lock_devtools
             && !spec.restrictions.lock_data_export

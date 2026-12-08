@@ -597,6 +597,8 @@ export const pt: Record<Key, string> = {
   "pd.tagsHint": "Separadas por vírgula.",
   "pd.startUrls": "Abrir ao iniciar",
   "pd.startUrlsHint": "Uma por linha.",
+  "pd.startUrlsInvalid": "Um endereço inicial contém uma opção do navegador ou caractere de controle. Corrija o endereço e tente novamente; o perfil salvo não foi alterado.",
+  "pd.startUrlsInvalidLine": "O endereço {n} contém uma opção de inicialização ou caractere de controle. Digite um endereço web.",
   "pd.notes": "Notas",
   "pd.status": "Estágio",
   "pd.statusPlaceholder": "aquecendo, pronto, banido, ou uma palavra sua",

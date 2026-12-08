@@ -597,6 +597,8 @@ export const id: Record<Key, string> = {
   "pd.tagsHint": "Pisahkan dengan koma.",
   "pd.startUrls": "Buka saat mulai",
   "pd.startUrlsHint": "Satu per baris.",
+  "pd.startUrlsInvalid": "Alamat awal berisi opsi browser atau karakter kontrol. Perbaiki alamat lalu coba lagi; profil tersimpan tidak berubah.",
+  "pd.startUrlsInvalidLine": "Alamat {n} berisi opsi peluncuran atau karakter kontrol. Masukkan alamat situs.",
   "pd.notes": "Catatan",
   "pd.status": "Tahap",
   "pd.statusPlaceholder": "warming, ready, banned — atau kata Anda sendiri",

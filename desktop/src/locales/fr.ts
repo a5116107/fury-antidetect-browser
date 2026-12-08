@@ -597,6 +597,8 @@ export const fr: Record<Key, string> = {
   "pd.tagsHint": "Séparées par des virgules.",
   "pd.startUrls": "Ouvrir au démarrage",
   "pd.startUrlsHint": "Une par ligne.",
+  "pd.startUrlsInvalid": "Une adresse de démarrage contient une option du navigateur ou un caractère de contrôle. Corrigez-la et réessayez ; le profil enregistré reste inchangé.",
+  "pd.startUrlsInvalidLine": "L’adresse {n} contient une option de lancement ou un caractère de contrôle. Saisissez une adresse web.",
   "pd.notes": "Notes",
   "pd.status": "Étape",
   "pd.statusPlaceholder": "préchauffage, prêt, banni, ou votre propre mot",

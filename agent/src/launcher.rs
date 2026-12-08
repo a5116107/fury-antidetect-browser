@@ -374,6 +374,8 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
 /// — a valid persona cannot produce a contradictory config — so what is checked
 /// here is the other failure: a config the core will not understand.
 pub fn spawn(spec: &LaunchSpec) -> Result<std::process::Child, LaunchError> {
+    fury_shared::profile_startup::validate(spec.start_urls)
+        .map_err(|code|LaunchError::Inconsistent(code.into()))?;
     if crate::gecko::is_binary(spec.core_binary){
         return crate::gecko::spawn(spec).map_err(|e|LaunchError::Inconsistent(e.to_string()));
     }
@@ -556,6 +558,22 @@ mod tests {
             headless: false,
             os_crypt_key: None,
             ui_locale: "de",
+        }
+    }
+
+    #[test]
+    fn startup_urls_are_navigation_not_process_options_at_both_launchers() {
+        let cfg=sample_config();
+        let home=crate::tmp::TempDir::new("startup-argv");
+        for core in [Path::new("/nonexistent/Fury"),Path::new("/nonexistent/camoufox")] {
+            for input in ["--remote-debugging-port=9222","-profile","/prefetch:1",r"\\server\share","https://example.test/\n--no-proxy-server"] {
+                let urls=vec!["https://example.test/keep?q=--literal".into(),input.into()];
+                let mut spec=spec_for(LaunchRestrictions::for_perms(PermSet::full_profile_work()),&cfg);
+                spec.core_binary=core;spec.user_data_dir=&home;spec.start_urls=&urls;spec.debug_port=None;
+                let failure=spawn(&spec).expect_err("Startup text must fail before inspecting or spawning either engine");
+                assert!(failure.to_string().contains("pd.startUrlsInvalid"),"Wrong boundary: {failure}");
+                assert_eq!(std::fs::read_dir(&*home).unwrap().count(),0);
+            }
         }
     }
 
