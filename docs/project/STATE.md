@@ -1,23 +1,22 @@
 # Project state
 <!-- resume:start -->
-Fury main->origin/custom/main; AG01 startup navigation-vs-options fix verified; delivery uses ownedFork.
+Fury main->origin/custom/main; AG09 short HTTP metadata + shared verifier cleanup qualified.
 PM14=11verified/3partial;EW26=12verified/10partial/4pending;AG17=4verified/3partial/10pending.
-Original Win158 red: cdp=false but start_urls opened actual debug port; fixed save+early launch.
-Shared rule reused by store/batch/clone/team/native+two launchers; no deps/schema or old path.
-Win/Linux158+159 actual save/batch/HTTP/legacy launch+clone rejection, original data retained PASS.
-Win WebView+GTK actual invalid-item/draft/focus/correct/cancel/reopen and normal UI PASS.
-Actual PG/auth/RLS create/edit reject before write; original groups/permissions/API regressions PASS.
-Workspace946PASS/0fail/2oldignored; final-source Agent620PASS; Linux launcher1+shared1 PASS.
-WinAgent+sidecar8814d116a28996cf;Linux9d0c89515b2f5da7;frontendD8aY267h/COL6YlfR.
-Native/runtime/source bindings dist-win/launch-security-artifacts.json; no installed update.
-Linux first archive180s contention red kept; serial rebuild/SHA preread same matrix PASS.
-GTK verifier Text method clash fixed with existing static dispatch; unchanged draft assertion PASS.
-6066922B owned stale assets deleted; all new fixture/browser/PG/privateX11 exited/reclaimed.
-AG01partial: Firefox actual lock/export/autofill/extension/partition qualification remains ready.
-AG05 ready12/14;two destructive reference semantics still user choice; no silent whole-data reset.
-Rejected combined pool-negative+guide command retained/no retry; host/operator release needed.
-HTTP Linux core38b2a21e qualified; Windows toolchain+same native matrix still open;no old-core clear.
-No user install/data/teamservice/OSproxy changes. Historical protected assets/roots remain.
+Helper committed cd7a29b; network verified; delivery uses the ownedFork, never upstream.
+Final WinAgent/sidecar9182e2d7;Linux8bf7362a;frontendBDvV3eiA/COL6YlfR;both native30tools PASS.
+Actual Win/Linux158+159 sample/status/error/pending/empty/tab-run/isolation/data retention PASS.
+After CDP-only old response-limit restoration, affected158+native rechecked; unchanged159 reused.
+Workspace951PASS/2oldignored;final Agent626PASS;other326 unchanged reused;Linux21PASS.
+17MiB fragmented response red/green retained; no new command response limit or Runtime enable.
+Reaper fixed real0/6 scope + unbound PS args;actual native cleanup PASS;Win13/11skip,Linux20/4skip.
+Original19 MCP+JS/Python schedules/control/triggers/cancel+isolated real Codex config PASS.
+Combined same-Agent page-regression still Chromium ck.cleanupFailed; required normal-close open.
+Next: reproduce post-MCP close with native window/process evidence; preserve10s limit/data.
+Protected new temp roots: fury-mcp-mvlka_pt/vjoztzwf/sfew8e42;26files601818B retained.
+Original native deletes were host-rejected; no alternate retries; host/operator releases them.
+Runtime/source binding dist-win/mcp-network-artifacts.json; PRODUCT_MATURITY38.16.1 records reuse/red.
+AG01 Firefox locks/extensions/partition; EW12 Win patched core; AG05 semantics + PM external waits stay.
+No installed update/user-data/teamservice/OSproxy changes; historical protected objects retained.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
@@ -55,7 +54,7 @@ No user install/data/teamservice/OSproxy changes. Historical protected assets/ro
 - AG original17: verified AG06/AG07/AG08/AG16 (4), partial AG01/AG05/AG09 (3), pending AG02–04/AG10–15/AG17 (10). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01 startup navigation boundary verified (§38.15); Firefox qualification remains. AG05 ready12/14+connection/last-use/delete/create/update/CookieURL verified; §38.8;
   cache/identity reference side effects conflict with Fury rules; user choice asked (§38.7.1).
-  Full Firefox provenance retains EW dependencies; independent AG01/EW13 remain ready. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4 local+tabs+ordinaryfields+oneuseupload verified; FirefoxPlaywright/observability/connector gaps retained.
+  Full Firefox provenance retains EW dependencies; independent AG01/EW13 remain ready. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4/38.16.1 local+tabs+fields+upload+HTTP sample verified; compound normal-close, FirefoxPlaywright/console/tracing/connector gaps retained.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).
@@ -89,5 +88,5 @@ No user install/data/teamservice/OSproxy changes. Historical protected assets/ro
   This includes activity/Gecko/failed-fixture roots, earlier frontend assets and
   AG09 diagnostics (mcp-legacy-windows-red.log703B + mcp-typescript.log8100B).
   AG16 superseded B0f9lKDw/C32FVN35/CNUlz_KQ assets6142241B are in the same
-  protected root and retained; CJXo8hjS retained; current D8aY267h/COL6YlfR are verification outputs.
+  protected root and retained; CJXo8hjS retained; current BDvV3eiA/COL6YlfR are verification outputs; D8aY267h is prior evidence.
   Active data, compatible caches and rollback artifacts remain protected.

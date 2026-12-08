@@ -63,6 +63,9 @@ impl Client {
     pub async fn actions(&mut self, context: &str, actions: Value) -> Result<Value> {
         self.shared.lock().await.actions(context, actions).await
     }
+    pub(crate) async fn sample_network(&mut self, context: &str, duration: std::time::Duration) -> Result<Value> {
+        self.shared.lock().await.sample_network(context, duration).await
+    }
     pub async fn detach(self) {
         if let Ok(connection) = std::sync::Arc::try_unwrap(self.shared) {
             connection.into_inner().detach().await;
@@ -115,31 +118,77 @@ impl Connection {
     pub async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         let id = self.next;
         self.next += 1;
-        let socket = self.socket.as_mut().context("core.protocolUnsupported")?;
         let action = async {
-            socket
+            self.socket.as_mut().context("core.protocolUnsupported")?
                 .send(Message::Text(
                     json!({"id":id,"method":method,"params":params}).to_string(),
                 ))
                 .await?;
-            while let Some(message) = socket.next().await {
-                if let Message::Text(text) = message? {
-                    ensure!(text.len() <= 16 * 1024 * 1024, "wf.valueLimit");
-                    let value: Value = serde_json::from_str(&text)?;
-                    if value["id"] != id {
-                        continue;
-                    }
-                    // Never echo upstream messages: a failure can contain text
-                    // entered into a password or an authenticated page address.
-                    ensure!(value["type"] == "success", "core.browserOperationFailed");
-                    return Ok(value["result"].clone());
+            loop {
+                let value = self.receive().await?;
+                if value["id"] != id {
+                    continue;
                 }
+                // Never echo upstream messages: a failure can contain text
+                // entered into a password or an authenticated page address.
+                ensure!(value["type"] == "success", "core.browserOperationFailed");
+                return Ok(value["result"].clone());
             }
-            anyhow::bail!("core.browserClosed")
         };
         tokio::time::timeout(std::time::Duration::from_secs(25), action)
             .await
             .context("core.browserTimeout")?
+    }
+    async fn receive(&mut self) -> Result<Value> {
+        let socket = self.socket.as_mut().context("core.protocolUnsupported")?;
+        while let Some(message) = socket.next().await {
+            match message? {
+                Message::Text(text) => {
+                    ensure!(text.len() <= 16 * 1024 * 1024, "wf.valueLimit");
+                    return serde_json::from_str(&text).map_err(|_| anyhow::anyhow!("core.browserOperationFailed"));
+                }
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+        anyhow::bail!("core.browserClosed")
+    }
+    async fn sample_network(&mut self, context: &str, duration: std::time::Duration) -> Result<Value> {
+        use crate::browse::network::{Sample, BIDI_EVENTS};
+        let subscribed = self.call("session.subscribe", json!({"events":BIDI_EVENTS,"contexts":[context]})).await;
+        let subscription = subscribed.as_ref().ok().and_then(|value| value["subscription"].as_str());
+        // A lost subscribe reply has an uncertain side effect. Captures are
+        // serialized per run, so this exact event/context fallback removes
+        // only this operation's network subscription, never unrelated logs.
+        let unsubscribe = match subscription {
+            Some(id) => json!({"subscriptions":[id]}),
+            None => json!({"events":BIDI_EVENTS,"contexts":[context]}),
+        };
+        if subscribed.is_err() || subscription.is_none() {
+            self.call("session.unsubscribe", unsubscribe).await
+                .map_err(|_| anyhow::anyhow!("page.networkCleanupUnknown"))?;
+            anyhow::bail!("page.networkInterrupted");
+        }
+        let start = tokio::time::Instant::now();
+        let deadline = start + duration;
+        let mut sample = Sample::new();
+        let result = async {
+            loop {
+                match tokio::time::timeout_at(deadline, self.receive()).await {
+                    Ok(event) => sample.bidi(&event?, context),
+                    Err(_) => break,
+                }
+                if sample.limited { break; }
+            }
+            Ok::<_, anyhow::Error>(())
+        }.await;
+        let observed = start.elapsed().as_millis() as u64;
+        let cleanup = self.call("session.unsubscribe", unsubscribe).await;
+        cleanup.map_err(|_| anyhow::anyhow!("page.networkCleanupUnknown"))?;
+        result.map_err(|_| anyhow::anyhow!("page.networkInterrupted"))?;
+        let tree = self.call("browsingContext.getTree", json!({"maxDepth":0})).await?;
+        ensure!(tree["contexts"].as_array().is_some_and(|rows| rows.iter().any(|row| row["context"] == context)), "page.tabMissing");
+        Ok(sample.finish(duration.as_millis() as u64, observed))
     }
     pub async fn eval(&mut self, context: &str, expression: &str) -> Result<Value> {
         self.evaluate(context, expression, true).await

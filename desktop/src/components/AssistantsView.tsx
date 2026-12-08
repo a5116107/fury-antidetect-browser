@@ -191,6 +191,8 @@ export function AssistantsView() {
             <p>{t("ai.canList")}</p>
             <h3>{t("ai.tabs")}</h3>
             <p>{t("ai.tabsHint")}</p>
+            <h3>{t("ai.network")}</h3>
+            <p>{t("ai.networkHint")}</p>
             <p className="hint">{t("ai.cannot")}</p>
           </div>
         </>

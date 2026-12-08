@@ -109,6 +109,7 @@ impl Tool {
                         "hour_to" => (1, 24),
                         "max_chars" => (0, 100_000),
                         "element" => (0, 199),
+                        "sample_ms" => (500, 5000),
                         _ => unreachable!("integer bound missing for MCP field {name}"),
                     };
                     field["minimum"] = json!(min);
@@ -184,6 +185,7 @@ fn page_method(name: &str) -> Option<&'static str> {
         "fury_screenshot" => Some("page.screenshot"),
         "fury_set_form_field" => Some("page.form"),
         "fury_use_upload_grant" => Some("page.upload"),
+        "fury_read_network" => Some("page.network"),
         _ => None,
     }
 }
@@ -200,6 +202,9 @@ fn tab_schema(action: &str) -> Value {
 }
 
 const TOOLS: &[Tool] = &[
+    Tool {name:"fury_read_network",description:"Observe network metadata for 500–5000 ms (default 2000) in one exact running local environment/tab from fury_list_tabs. No navigation, browser launch, proxy/cache change, Runtime enable, bodies, cookies, headers, full URLs or raw errors. Only top-level requests started in this window; child frames/workers and earlier requests are excluded. Destination origins identify websites and are shared with the assistant's model. HTTP error responses, transport failures and unfinished requests are different; this is not a proxy-health verdict. no_activity is not proof of healthy connectivity, limited is partial. The existing automation port is required; leave ordinary windows intact. Console and full tracing have separate capability requirements.",schema:||json!({"type":"object","properties":{
+        "profile":profile_arg(),"sample_ms":{"type":"integer"}
+    },"required":["profile","expected_run_id","tab_id"]})},
     Tool {name:"fury_use_upload_grant",description:"Consume one short-lived file authorization explicitly created in Fury's desktop. Never accepts a local path or creates a grant. The person must confirm the exact website/run/tab and may expose file contents to the website immediately on selection. Supply confirmed=true, its grant_id, exact tab_id/expected_run_id and a fresh UUID request_id. Preserve all arguments and that request id after an uncertain reply; the original receipt is replayed, never another selection. selected confirms native file selection only, not server upload success; unverified/result_unknown require checking the actual website, not a fresh retry. No directory, multiple files or team authority.",schema:||json!({"type":"object","properties":{
         "profile":profile_arg(),"grant_id":{"type":"string","format":"uuid"},"request_id":{"type":"string"},"confirmed":{"type":"boolean","enum":[true]}
     },"required":["profile","expected_run_id","tab_id","grant_id","request_id","confirmed"]})},
@@ -499,6 +504,12 @@ fn s<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Result<Vec<Value>> {
+    if name == "fury_read_network" {
+        let mut params = args.clone();
+        params.as_object_mut().unwrap().remove("profile");
+        params["id"] = json!("mcp-validation");
+        crate::browse::network::Request::parse(&params)?;
+    }
     if name == "fury_set_form_field" {
         let mut params = args.clone();
         params.as_object_mut().unwrap().remove("profile");
@@ -1053,6 +1064,27 @@ mod tests {
         ] {
             assert_eq!(call(&*denied,name,args).await["isError"],true);
         }
+    }
+
+    #[tokio::test]
+    async fn network_observation_requires_exact_target_and_bounded_read_only_arguments() {
+        let denied: Box<Backend> = Box::new(|_, _| Box::pin(async {panic!("Invalid network observation reached IPC")}));
+        let valid = json!({"profile":"p1","tab_id":"t","expected_run_id":uuid::Uuid::now_v7().to_string(),"sample_ms":500});
+        for field in ["profile","tab_id","expected_run_id"] {
+            let mut args = valid.clone(); args.as_object_mut().unwrap().remove(field);
+            assert_eq!(call(&*denied,"fury_read_network",args).await["isError"],true);
+        }
+        for (field,value) in [("sample_ms",json!(499)),("sample_ms",json!(5001)),("sample_ms",json!("500")),
+            ("headers",json!({})),("url",json!("https://other.test")),("path",json!("PRIVATE")),("expected_run_id",json!("old"))] {
+            let mut args = valid.clone(); args[field] = value;
+            assert_eq!(call(&*denied,"fury_read_network",args).await["isError"],true);
+        }
+        let out = call(&*fake(),"fury_read_network",valid).await;
+        assert_eq!(out["isError"],false);
+        let result: Value = serde_json::from_str(out["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(result["method"],"page.network");
+        assert_eq!(result["params"]["id"],"p1");
+        assert!(result["params"].get("profile").is_none());
     }
 
     #[tokio::test]

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export const localApiEnglish = {
+  "ai.network": "Short network diagnostics",
+  "ai.networkHint": "Ask your assistant to observe the exact website tab for 0.5–5 seconds. Results separate HTTP error responses, transport failures and requests still waiting. Only destination origins and counts are shared, not URL paths, headers, cookies or bodies. No navigation, proxy change or cache clearing. No activity is not proof of a working connection; this sample alone does not identify a faulty proxy. Console contents and full tracing remain separate capabilities.",
+  "page.networkArguments": "Read the current tab list and use its exact environment, run and tab; choose a 500–5000 ms observation window.",
+  "page.networkInterrupted": "The tab or browser interrupted this observation. Read its current state; no navigation or proxy change was requested.",
+  "page.networkCleanupUnknown": "Diagnostic subscription cleanup was not confirmed. This observation is unverified; check the current environment before another diagnostic.",
   "ai.uploadTitle": "One-time website file access",
   "ai.uploadHint": "Choose an already running local environment, its exact website tab and file field. One file up to 20 MiB; authorization lasts 5 minutes and never gives the assistant a local file path.",
   "ai.uploadProfile": "Running environment", "ai.uploadTab": "Website tab", "ai.uploadField": "Website file field",
@@ -150,6 +155,11 @@ export const localApiEnglish = {
 } as const;
 
 export const localApiChinese = {
+  "ai.network": "短时网络诊断",
+  "ai.networkHint": "可让助手观察指定网站标签 0.5–5 秒，分别查看 HTTP 错误响应、连接失败和仍在等待的请求。仅分享目标网站来源与计数，不分享网址路径、请求头、Cookie 或正文；不跳转网页、不更换代理、不清缓存。没有活动不代表连接正常，仅凭本次观察也不能认定代理故障。控制台内容和完整追踪仍有单独的能力边界。",
+  "page.networkArguments": "请先读取当前标签，使用准确的环境、运行编号和标签，观察时间为 500–5000 毫秒。",
+  "page.networkInterrupted": "标签或浏览器中断了本次观察，请重新查看当前状态；本次没有要求跳转网页或更换代理。",
+  "page.networkCleanupUnknown": "尚未确认诊断订阅已释放，本次结果待核对；请先检查当前环境，再进行其他诊断。",
   "ai.uploadTitle": "一次性网站文件授权",
   "ai.uploadHint": "选择正在运行的本地环境、准确的网站标签和文件字段。每次单文件，上限 20 MiB；授权 5 分钟有效，助手只拿授权码，不接收本机路径。",
   "ai.uploadProfile": "运行中的环境", "ai.uploadTab": "网站标签", "ai.uploadField": "网站文件字段",

@@ -104,6 +104,32 @@ stops unused authorizations, not content already received by a website. Private
 file snapshots are released on unused expiry/revoke or at browser-run end after
 consumption. Never work around a missing grant using paths in another tool.
 
+## Short network observations
+
+For a slow or failing page, use `fury_read_network` after `fury_list_tabs`, with
+the exact `profile`, `tab_id` and `run_id` as `expected_run_id`. The optional
+`sample_ms` is 500–5000 (default 2000). This passively observes new requests in
+that top-level page; it never navigates, starts a browser, enables Runtime,
+changes the proxy or clears caches. Keep a normal window without an automation
+port intact rather than stopping it to perform a diagnostic.
+
+Results group destination **origins**, method/resource categories and HTTP
+status. Origins identify websites and go to the model provider. Paths, query,
+fragments, Cookie/authorization headers, bodies and raw errors are omitted.
+`completed` includes HTTP error responses such as 403/503; `failed` denotes a
+transport failure, and `in_flight` is unfinished at this window's end, not a
+timeout verdict. Chromium separately reports `cancelled`; Firefox's native
+fetch-error events do not distinguish user cancellation from other failures.
+Do not infer a broken proxy or a particular provider cause from this sample.
+
+`no_activity` means no new request was observed, not a healthy connection.
+`limited` means the 1000-request limit interrupted collection: all counts are
+partial. Requests already running before collection, child frames, workers and
+other tabs are outside the sample. If the exact tab closes, read its current
+state; a missing tab never selects another page. Browser/profile data stays in
+place and disconnecting the assistant leaves its original browser open.
+Console contents and full tracing remain separate capabilities.
+
 ## Creating and changing profiles
 
 `fury_create_profiles` makes one profile or a batch ("Shop {n}", up to 50). Each gets its own fingerprint seed and, unless the person names a persona, its own machine picked by how common it is; pass `os` to keep them on the person's OS. `fury_list_personas` shows the machines. Give every account its own proxy: save proxies with `fury_add_proxies` (any common format, one per line) or pass `proxy_line`, then `fury_update_profile` to assign them. Profiles sharing one exit are linked by it, so say so if the person asks for a batch on one proxy.

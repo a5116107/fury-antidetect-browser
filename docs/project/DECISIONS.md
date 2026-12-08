@@ -2991,3 +2991,122 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - AG01 is now partial, not complete: the startup-input and product correction
   branch is verified, with Firefox launch restrictions/addon/partition matrix
   still open. Original PM14/EW26/AG17 totals remain; only this status changed.
+
+## 2026-12-09 — AG09 exact-tab passive network sample
+
+- Keep the existing MCP/page lifecycle owner. One bounded 500–5000ms sample
+  uses its explicit local profile/run/tab, no browser start/restart, navigation,
+  Runtime enable, proxy change or cache/data mutation. Native CDP and BiDi events
+  aggregate only top-level requests started inside the window, capped at1000.
+- Origins identify websites and may be sent to the assistant model; full URL
+  paths/query/fragments, headers, Cookie/auth/body/error text never enter results.
+  HTTP response, native fetch failure, cancellation and unfinished-window states
+  stay distinct; Firefox native errors do not reliably separate cancellation.
+  no_activity and limited are not network/proxy-health passes.
+- Reuse the two existing native socket readers instead of another protocol
+  client. CDP owns its attached page session; BiDi unsubscribes its own returned
+  subscription id without ending another consumer's shared native session.
+- Original actual catalog lacked fury_read_network; red retained. Windows/Linux
+  Chromium158 and Camoufox159 actual initial network matrix passed. Windows
+  native current frontend BDvV3eiA and30-tool local handshake passed. Last small
+  resource-category correction is staged for final-source regression.
+- Early peer equality failed because Chromium's initial title was still empty;
+  native BiDi does not expose that title in getTree. Wait on actual read_page
+  document readiness, then compare the unchanged full tab snapshot. This fixes
+  the verifier, not the product or the isolation assertion.
+- Script-only delayed window.close did not close a Chromium tab reliably. Use
+  an independent native Target.closeTarget while sampling; Firefox keeps the
+  already-proven actual page-click self-close, then exact missing-tab rejection.
+  These are different observations; do not claim simultaneous Firefox close.
+- One fixture iteration left response bodies unconsumed and generated a queue
+  of slow HTTP/1 requests. Consume bodies and bound the outstanding slow request;
+  a local TLS-to-plain-HTTP failure independently exercises native fetch error.
+  Keep all original status/in-flight/isolation assertions and product deadlines.
+- Full legacy stdio regression hit Page.navigate15s timeout while other broad
+  checks/builds were active. Its browser later exceeded normal close and was
+  terminated. runtime.log was still shared during10s fixture cleanup. Cause is
+  not yet established; compiler contention is a hypothesis, not a verified fix.
+- Failed owned temp C:/Users/Administrator/AppData/Local/Temp/fury-mcp-mvlka_pt
+  remains3files/4334B/no reparse points. Read-only OS inspection found no task
+  Agent/browser left; the installed Dec3 Agent and older user Gecko were retained.
+- A combined native cleanup/evidence-copy/serial-legacy-check command was rejected
+  before execution. No copy, delete or rerun from that command happened. Retain
+  the exact failed root and do not use another delete/move tool. Host/operator
+  release of the original native command is required; independent builds and
+  page/native checks continue. This does not close the failed legacy regression.
+- Final Windows resource-category correction built as Agent75f400a38da20696.
+  Native blank and simple real HTML controls with headless/graphical/CDP/no-CDP
+  all read and close normally; a native-wire observer also read the actual
+  network fixture and closed it normally. Do not infer a general engine outage.
+- The early non-debug test previously stopped at first HTTP GET, before actual
+  document load. An explicit page load beacon now proves the ordinary document
+  is ready before checking no-automation refusal and normal close. No product
+  deadline or ordinary-start guard changed. Legacy stdio likewise reads its
+  initial document before navigating again, consistent with the MCP contract.
+- Pending-window fixture was phase-dependent: its sole slow request could start
+  before the sample and correctly be excluded. Periodic bounded-rate slow starts
+  now use another owned origin, without sharing HTTP/1 slots with fast responses.
+  Zero in_flight in that earlier sample was not a product counting defect.
+- Upload quota regression reused a field index and immediate read after browser
+  restart. Wait for the actual current file field and rederive its current index
+  from that snapshot, asserting exact tab/run; no product permission is relaxed.
+  Final Windows isolated Chromium+Firefox uploads and tabs both pass completely.
+- The new combined page-regression also passes network/forms, but later Chromium
+  normal close can exceed the unchanged10s deadline and report ck.cleanupFailed.
+  Keep this red separate from isolated success and from a fixed startup problem;
+  exact cause still requires evidence. It remains AG09/AG17 regression work.
+- Additional failed temp fury-mcp-vjoztzwf retains one runtime.log/2951B. Its
+  evidence-copy/native-delete command was separately rejected before execution;
+  no copy/delete happened and no alternate cleanup route was used. This root and
+  fury-mcp-mvlka_pt remain host/operator release items. Other successful current
+  page/field/upload/tab and native fixtures reclaim their roots and processes.
+- An actual native WebView run exposed a separate shared verification bug: all
+  six owned msedgewebview2 processes use webview/EBWebView, and the old quoted
+  root-only needle matched none. Also, words after pwsh -Command are script
+  text rather than param bindings; the helper's early exit hid its null inputs.
+- The existing reaper now receives exact profile/owner only in its child process
+  environment, parses quoted/unquoted --user-data-dir, canonicalizes it and
+  accepts only the exact root or native EBWebView child (case insensitive).
+  Siblings/deeper lookalikes/URL text and invalid owners are rejected. Original
+  parent-PID, creation-time, command-line recheck and25s/8s bounds are retained.
+  No new reaper or workaround timeout is introduced. All existing callers reuse
+  this one corrected helper. Native Windows dark/light900/1280 now exits and
+  reclaims its complete WebView root through the actual updated helper.
+- Matcher red was actual[1] versus required[1,2,3]; final Windows cleanup suite
+ 24tests:13passed/11platform skips; real4s locked-file release and boundary checks
+  pass. Earlier probe-authoring errors are retained, not counted as defect red.
+- Original failed native root fury-mcp-sfew8e42 retains22files/594533B. Its direct
+  checked native deletion was rejected before execution; no retry or alternative
+  move. Together with the other two protected new roots:26files/601818B retained,
+  host/operator owns release of original deletes. New successful fixtures reclaim.
+- Passive observation never activates a tab. A lazy-restored Firefox tab and
+  background timer throttling can genuinely produce no_activity. The verifier
+  now activates/loads its traffic fixture before observing it, and separately
+  checks an exact inactive quiet tab while another selected tab generates traffic.
+  Pending requests start every fixture tick on a separate owned origin; the
+  earlier3-tick cadence could exceed the1.5s sample in a background tab. All
+  original HTTP/error/pending/isolation assertions are retained. Final Windows
+ 75f400a3 actual158+159 network, isolated upload/tab, and current native UI pass.
+- Linux first final-source peer read raced its initial renderer replacement.
+  Wait on the actual document-load beacon scoped to hostname+path before the
+  first read; an embedded other-origin frame cannot satisfy that prerequisite.
+  No product retries or error suppression were added. Final Linux run follows.
+- Final Linux8bf7362a and Windows9182e2d7 stage matching sidecars. Affected
+  Chromium actual network and both native current frontend/30-tool workflows
+  pass after restoring the old CDP response-size range. BiDi/aggregator source
+  bytes are unchanged from actual159 qualifications; that matching evidence is
+  explicitly reused rather than claiming a new Firefox run on these binaries.
+- Final Windows Agent626pass/0fail/2oldignored; original workspace951pass plus
+  unchanged other326 reused. Linux relevant21pass includes the new17MiB fragmented
+  response regression. Single-frame17MiB first hit the unchanged16MiB frame
+  limit; only the corrected fragmented wf.valueLimit red establishes the added
+  message-limit defect, now removed before delivery.
+- Final old19 stdio tools, JS/Python once/interval/on_open, task pause/resume/cancel,
+  retained borrowed browser and isolated real Codex add/get/remove all pass with
+ 9182e2d7; exact original assertions remain. Current combined page-regression
+  still fails post-MCP ordinary Chromium close with ck.cleanupFailed, and remains
+  required open regression, not a fully closed AG09/AG17 or a green full suite.
+- Helper fix committed locally cd7a29b. Network implementation delivery follows
+  after documentation/state/source review; no user install or data/proxy change.
+- Final process inspection: no task Agent/native browser/private X11 left. The
+  installed Dec3 Agent remains untouched; PiBrowse tracked workspace is unchanged.

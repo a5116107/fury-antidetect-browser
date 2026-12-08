@@ -30,10 +30,12 @@ WORKFLOW_TOOLS = {'fury_list_workflows', 'fury_schedule_workflow', 'fury_task_st
 TAB_TOOLS = {'fury_list_tabs', 'fury_open_tab', 'fury_select_tab', 'fury_close_tab'}
 FORM_TOOLS = {'fury_set_form_field'}
 UPLOAD_TOOLS = {'fury_use_upload_grant'}
-TOOL_COUNT = len(LEGACY_TOOLS | WORKFLOW_TOOLS | TAB_TOOLS | FORM_TOOLS | UPLOAD_TOOLS)
+NETWORK_TOOLS = {'fury_read_network'}
+TOOL_COUNT = len(LEGACY_TOOLS | WORKFLOW_TOOLS | TAB_TOOLS | FORM_TOOLS | UPLOAD_TOOLS | NETWORK_TOOLS)
 VISITED = set()
 FORM_EVENTS = []
 UPLOADS = []
+NETWORK_READY = set()
 
 
 @contextlib.contextmanager
@@ -41,6 +43,8 @@ def origin():
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             VISITED.add(self.path.split('?')[0])
+            if self.path.startswith('/network-'):
+                return self.network()
             body = b'''<!doctype html><meta charset="utf-8"><title>MCP fixture</title>
 <h1>MCP browser verified</h1><label>Message <input id="message"></label>
 <label>Password <input type="password" value="MCP_FORM_SECRET"></label>
@@ -90,6 +94,9 @@ planA:document.querySelector('#plan-a').checked,planB:document.querySelector('#p
                 self.wfile.write(body)
 
         def do_POST(self):
+            if self.path.startswith('/network-'):
+                self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                return self.network()
             if self.path == '/upload-state':
                 UPLOADS.append(self.rfile.read(int(self.headers['Content-Length'])))
                 self.send_response(204)
@@ -99,6 +106,44 @@ planA:document.querySelector('#plan-a').checked,planB:document.querySelector('#p
             FORM_EVENTS.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
             self.send_response(204)
             self.end_headers()
+
+        def network(self):
+            path = self.path.split('?')[0]
+            if path=='/network-ready':
+                import urllib.parse
+                NETWORK_READY.add((self.headers.get('Host','').split(':',1)[0].casefold(),
+                    urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('source',[''])[0]))
+            if path == '/network-abort':
+                self.close_connection = True
+                return
+            if path == '/network-wait':
+                time.sleep(2.5)
+            if path in ('/network-product', '/network-peer', '/network-quiet', '/network-close'):
+                kind = 'text/html'
+                body = b'''<!doctype html><title>Network fixture</title><h1>Original page retained</h1>
+                <button onclick="window.close()">Close this diagnostic tab</button>
+                <script>document.cookie='network_cookie=NETWORK_COOKIE_SECRET; Path=/';
+                window.addEventListener('load',()=>fetch('/network-ready?source='+encodeURIComponent(location.pathname)).then(r=>r.text()));
+                if(location.pathname==='/network-product'){let frame=document.createElement('iframe');frame.src='http://mcp.peer.invalid/network-peer';document.body.append(frame);}
+                if(location.pathname!='/network-quiet')setInterval(()=>{
+                  if(location.pathname==='/network-peer'){fetch('http://mcp.peer.invalid/network-ok').then(r=>r.text()).catch(()=>{});return;}
+                  for(const path of ['ok','error','redirect'])fetch('/network-'+path+'?token=NETWORK_QUERY_SECRET',
+                    {method:'POST',headers:{'Authorization':'Bearer NETWORK_AUTH_SECRET'},body:'NETWORK_BODY_SECRET'}).then(r=>r.text()).catch(()=>{});
+                  fetch('https://mcp.forms.invalid/network-tls?token=NETWORK_QUERY_SECRET').then(r=>r.text()).catch(()=>{});
+                  fetch('http://mcp.wait.invalid/network-wait?token=NETWORK_QUERY_SECRET').then(r=>r.text()).catch(()=>{});
+                },250);</script>'''
+            else:
+                kind, body = 'text/plain', b'NETWORK_RESPONSE_SECRET'
+            self.send_response(503 if path == '/network-error' else 302 if path == '/network-redirect' else 200)
+            if path == '/network-redirect':
+                self.send_header('Location', '/network-ok?token=NETWORK_REDIRECT_SECRET')
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Set-Cookie', 'network_response=NETWORK_HEADER_SECRET; Path=/')
+            self.end_headers()
+            with contextlib.suppress(OSError):
+                self.wfile.write(body)
 
         def log_message(self, *args):
             pass
@@ -189,8 +234,11 @@ def uploads(mcp,agent,url,engine,overrides,proxy_id,cli_args):
     context=dict(id=profile,tab_id=snapshot['tab_id'],expected_run_id=snapshot['run_id'])
     file_element=next(e['n'] for e in snapshot['elements'] if e.get('type')=='file')
     def grant():
-        page=read()
-        return agent.call('page.upload',dict(**context,action='grant',snapshot_id=page['snapshot_id'],element=file_element,path=str(source),confirmed=True))
+        page=wait(lambda:(p if any(e.get('type')=='file' for e in p['elements']) else None) if (p:=read()) else None,
+            'The exact upload document is available before desktop authorization',30)
+        assert page['tab_id']==context['tab_id'] and page['run_id']==context['expected_run_id']
+        current_field=next(e['n'] for e in page['elements'] if e.get('type')=='file')
+        return agent.call('page.upload',dict(**context,action='grant',snapshot_id=page['snapshot_id'],element=current_field,path=str(source),confirmed=True))
     def use(g,request_id=None):
         return dict(profile=profile,tab_id=context['tab_id'],expected_run_id=context['expected_run_id'],grant_id=g['grant_id'],request_id=request_id or str(uuid.uuid4()),confirmed=True)
     g=grant();assert g['state']=='pending' and not UPLOADS
@@ -419,6 +467,109 @@ def forms(mcp, agent, url, engine, overrides, proxy_id):
     print('MCP_FORMS_'+engine.upper()+': PASS real text/clear/multiline/editable/select/multiselect/check/radio; independent HTTP readback; unchanged has no events; stale/DOM-replace/insert/type/document/tab/client/run rejected; disabled/readonly/secrets/files/options guarded; site rewrite unverified; no submit',flush=True)
 
 
+def network(mcp, agent, url, engine, overrides, proxy_id):
+    persona = agent.call('personas.list')[0]['id']
+    def create(name, path):
+        return agent.call('profiles.upsert', dict(id='', project_id=None, name=name, notes='', tags=[], status='ready',
+            persona_id=persona, fp_seed=7195, proxy_id=proxy_id, proxy=None, timezone='Etc/UTC', languages=['en'],
+            overrides=overrides, start_urls=[url+path], allow_no_proxy=False, last_opened_at=None))['id']
+    profile, peer = create('Network '+engine, '/network-product'), create('Network peer '+engine, '/network-peer')
+    raw = dict(id=profile, expected_run_id=str(uuid.uuid4()), tab_id='closed', sample_ms=500)
+    agent.call('page.network', raw, error=True, code='err.pageNotOpen')
+    assert not agent.call('status')['running'], 'Diagnostics never launches a closed browser'
+    VISITED.discard('/network-product')
+    NETWORK_READY.discard(('mcp.forms.invalid','/network-product'))
+    ordinary = agent.call('profile.launch', dict(id=profile, cdp=False))
+    wait(lambda:('mcp.forms.invalid','/network-product') in NETWORK_READY, 'Ordinary non-automation document completed its actual load',30)
+    agent.call('page.network', {**raw, 'expected_run_id':ordinary['run_id']}, error=True, code='err.pageNoCdp')
+    agent.call('profile.stop', dict(id=profile))
+    NETWORK_READY.discard(('mcp.forms.invalid','/network-peer'))
+    for id in (profile, peer):
+        mcp.call('fury_start_profile', dict(profile=id, background=True))
+    wait(lambda:('mcp.forms.invalid','/network-peer') in NETWORK_READY,
+        'The actual peer top-level document completed load, not an early replaced renderer or another-origin frame',30)
+    listing = mcp.call('fury_list_tabs', dict(profile=profile)); run = listing['run_id']
+    target = next(tab['id'] for tab in listing['tabs'] if tab['url'].endswith('/network-product'))
+    def peer_ready():
+        value = mcp.call('fury_read_page', dict(profile=peer))
+        return value['title']=='Network fixture' and 'Original page retained' in value['text']
+    wait(peer_ready, 'The actual peer page has completed its initial document load',30)
+    peer_listing = mcp.call('fury_list_tabs', dict(profile=peer))
+    extra = mcp.call('fury_open_tab', dict(profile=profile, expected_run_id=run, request_id=str(uuid.uuid4()), url=url+'/network-peer'))['opened']
+    args = dict(profile=profile, expected_run_id=run, tab_id=target, sample_ms=1500)
+    mcp.call('fury_select_tab', dict(profile=profile, expected_run_id=run, tab_id=target))
+    wait(lambda:mcp.call('fury_read_page',dict(profile=profile,expected_run_id=run,tab_id=target))['title']=='Network fixture',
+        'The chosen network fixture document is really loaded, not a lazy restored tab',30)
+    stored = agent.call('profiles.get', dict(id=profile))
+    snapshot = mcp.call('fury_list_tabs', dict(profile=profile))
+    for patch in (dict(sample_ms=499), dict(sample_ms=5001), dict(sample_ms='1500'), dict(headers={}), dict(path='PRIVATE_NETWORK_PATH')):
+        response = mcp.call('fury_read_network', {**args, **patch}, error=True)
+        assert 'PRIVATE_NETWORK_PATH' not in json.dumps(response)
+    for patch in (dict(expected_run_id=str(uuid.uuid4())), dict(tab_id=peer_listing['tabs'][0]['id']), dict(tab_id='missing-tab')):
+        mcp.call('fury_read_network', {**args, **patch}, error=True)
+    agent.call('page.network', {**raw, 'expected_run_id':run, 'tab_id':target, 'body':'PRIVATE_NETWORK_BODY'}, error=True, code='page.networkArguments')
+    result = mcp.call('fury_read_network', args)
+    assert result['state']=='observed' and result['run_id']==run and result['tab_id']==target and result['engine']==engine, result
+    assert result['requests']>0 and result['totals']['completed']>0 and result['totals']['failed']>0 and result['totals']['in_flight']>0, result
+    assert {200, 302, 503} <= {group['status'] for group in result['groups']}, result
+    assert {group['origin'] for group in result['groups']}=={url, url.replace('http:','https:'), 'http://mcp.wait.invalid'}, ('Other tabs/environments/third-party frames are outside the sample', result)
+    assert result['observed_ms']>=1450 and result['observed_ms']<4500, result
+    assert sum(result['totals'].values())==result['requests']
+    assert sum(group['requests'] for group in result['groups'])==result['requests']
+    for secret in ('NETWORK_QUERY_SECRET','NETWORK_AUTH_SECRET','NETWORK_BODY_SECRET','NETWORK_RESPONSE_SECRET',
+                   'NETWORK_COOKIE_SECRET','NETWORK_HEADER_SECRET','NETWORK_REDIRECT_SECRET','/network-','ws://'):
+        assert secret not in json.dumps(result), 'Diagnostic output contains forbidden request data'
+    assert mcp.call('fury_list_tabs', dict(profile=profile))==snapshot, 'Explicit diagnostic does not change tab selection or focus'
+    peer_after = mcp.call('fury_list_tabs', dict(profile=peer))
+    assert peer_after==peer_listing, ('Peer state remains intact', peer_listing, peer_after)
+    assert agent.call('profiles.get', dict(id=profile))==stored, 'No profile, proxy or fingerprint rewrite'
+    actual = mcp.call('fury_read_page', dict(profile=profile, expected_run_id=run, tab_id=target))
+    assert 'Original page retained' in actual['text'] and actual['url'].endswith('/network-product')
+    cookies = agent.call('profile.cookies.export', dict(id=profile))['cookies']
+    assert any(c['name']=='network_cookie' and c['value']=='NETWORK_COOKIE_SECRET' for c in cookies), 'Native Cookie value survives observation'
+    mcp.call('fury_open_url', dict(profile=profile, expected_run_id=run, tab_id=target, url=url+'/network-quiet'))
+    mcp.call('fury_select_tab', dict(profile=profile, expected_run_id=run, tab_id=extra))
+    background_snapshot = mcp.call('fury_list_tabs', dict(profile=profile))
+    quiet = mcp.call('fury_read_network', {**args, 'sample_ms':500})
+    assert quiet['state']=='no_activity' and quiet['requests']==0 and quiet['groups']==[], quiet
+    # Repeat is another explicit bounded observation, not a replayed old buffer.
+    repeated = mcp.call('fury_read_network', {**args, 'sample_ms':500})
+    assert repeated['state']=='no_activity' and repeated['requests']==0
+    assert mcp.call('fury_list_tabs', dict(profile=profile))==background_snapshot, 'An explicit background observation never changes selection or includes the selected tab traffic'
+    closing = mcp.call('fury_open_tab', dict(profile=profile, expected_run_id=run, request_id=str(uuid.uuid4()), url=url+'/network-close'))['opened']
+    if engine=='chromium':
+        folder=agent.home/'profiles'/profile
+        port,path=(folder/'DevToolsActivePort').read_text().splitlines()[:2]
+        WS=runpy.run_path(str(HERE.parent/'core/verify/cdp.py'))['WS']
+        with contextlib.closing(WS(f'ws://127.0.0.1:{port}{path}')) as observer:
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                future=pool.submit(mcp.call,'fury_read_network',{**args,'tab_id':closing,'sample_ms':3000},True)
+                time.sleep(.7)
+                assert observer.call('Target.closeTarget',dict(targetId=closing))['success']
+                future.result(timeout=35)
+    else:
+        page = mcp.call('fury_read_page', dict(profile=profile, expected_run_id=run, tab_id=closing))
+        close = next(item['n'] for item in page['elements'] if item.get('tag')=='button' and 'Close this diagnostic tab' in item['label'])
+        mcp.call('fury_click', dict(profile=profile, expected_run_id=run, tab_id=closing, element=close))
+        mcp.call('fury_read_network', {**args, 'tab_id':closing, 'sample_ms':500}, error=True)
+    now = mcp.call('fury_list_tabs', dict(profile=profile))
+    assert target in {tab['id'] for tab in now['tabs']} and closing not in {tab['id'] for tab in now['tabs']}, now
+    assert now['selection_missing'], 'An externally closed diagnostic tab never retargets a surviving page'
+    mcp.call('fury_stop_profile', dict(profile=profile))
+    mcp.call('fury_start_profile', dict(profile=profile, background=True))
+    mcp.call('fury_read_network', args, error=True)
+    latest = mcp.call('fury_list_tabs', dict(profile=profile))
+    assert latest['run_id']!=run
+    selected = next(tab['id'] for tab in latest['tabs'] if tab['url'].endswith('/network-product'))
+    mcp.call('fury_select_tab', dict(profile=profile, expected_run_id=latest['run_id'], tab_id=selected))
+    wait(lambda:mcp.call('fury_read_page',dict(profile=profile,expected_run_id=latest['run_id'],tab_id=selected))['title']=='Network fixture',
+        'Restarted fixture document really loaded',30)
+    restarted = mcp.call('fury_read_network', {**args, 'expected_run_id':latest['run_id'], 'tab_id':selected, 'sample_ms':500})
+    assert restarted['requests']>0 and restarted['run_id']==latest['run_id'], restarted
+    print('MCP_NETWORK_'+engine.upper()+': PASS actual 200/503/redirect/transport-error/in-flight and empty/repeated windows; exact run/tab/peer/child-frame isolation; no URL/header/body/Cookie/raw-error disclosure; original page/data/selection retained; close/restart/strict IPC/MCP guards; no browser takeover', flush=True)
+
+
 def tabs(mcp, agent, url, engine, overrides):
     import concurrent.futures
     persona = agent.call('personas.list')[0]['id']
@@ -551,13 +702,14 @@ def run_fixture(args):
         agent.start()
         try:
             print('MCP_AGENT_SHA256', hashlib.sha256(args.agent.read_bytes()).hexdigest(), flush=True)
-            if args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only:
+            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only:
                 form_proxy = None
-                if args.forms_only or args.upload_qualify or args.uploads_only:
+                if args.page_regression or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only:
                     # A normal non-loopback site through an owned fixture proxy.
                     # Keep the real relay's ban on page fetches into localhost.
                     proxy=resources.enter_context(helpers['serve'](helpers['proxy']('forms-user','forms-secret',
-                        {'mcp.forms.invalid:80':('127.0.0.1',int(url.rsplit(':',1)[1]))})))
+                        {**{host+':80':('127.0.0.1',int(url.rsplit(':',1)[1])) for host in ('mcp.forms.invalid','mcp.peer.invalid','mcp.wait.invalid')},
+                         'mcp.forms.invalid:443':('127.0.0.1',int(url.rsplit(':',1)[1]))})))
                     form_proxy=agent.call('proxies.upsert',dict(id='',name='Owned form fixture route',kind='http',
                         host='127.0.0.1',port=proxy.server_address[1],username='forms-user',password='forms-secret'))['id']
                 if args.gecko_archive:
@@ -569,22 +721,29 @@ def run_fixture(args):
                     engines.append(('firefox',dict(core_version='camoufox-159.0-beta.43')))
                 for engine,overrides in engines:
                     if args.upload_expiry and engine!='chromium':continue
-                    with Mcp(agent) as mcp:
-                        catalog = {tool['name'] for tool in mcp.request('tools/list')['result']['tools']}
-                        assert TAB_TOOLS <= catalog
-                        if args.uploads_only:
-                            assert UPLOAD_TOOLS <= catalog
-                            uploads(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy,args)
-                        elif args.upload_qualify:
-                            qualify_upload(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
-                        elif args.forms_only:
-                            assert FORM_TOOLS <= catalog, 'AG09 form-field tool is absent from the real catalog'
-                            forms(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
-                        else:
-                            tabs(mcp,agent,url,engine,overrides)
-                    rows=agent.call('profiles.list');assert len([p for p in rows if p['running']])==(1 if args.upload_qualify or args.uploads_only else 2),'Disconnecting stdio preserves all borrowed browsers'
-                    for profile in rows:
-                        if profile['running']:agent.call('profile.stop',dict(id=profile['id']))
+                    modes = ('network','forms','uploads','tabs') if args.page_regression else (
+                        'network' if args.network_only else 'uploads' if args.uploads_only else
+                        'qualify' if args.upload_qualify else 'forms' if args.forms_only else 'tabs',)
+                    for mode in modes:
+                        with Mcp(agent) as mcp:
+                            catalog = {tool['name'] for tool in mcp.request('tools/list')['result']['tools']}
+                            assert TAB_TOOLS <= catalog
+                            if mode=='network':
+                                assert NETWORK_TOOLS <= catalog, 'AG09 network diagnostic tool is absent from the real catalog'
+                                network(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
+                            elif mode=='uploads':
+                                assert UPLOAD_TOOLS <= catalog
+                                uploads(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy,args)
+                            elif mode=='qualify':
+                                qualify_upload(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
+                            elif mode=='forms':
+                                assert FORM_TOOLS <= catalog, 'AG09 form-field tool is absent from the real catalog'
+                                forms(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
+                            else:
+                                tabs(mcp,agent,url,engine,overrides)
+                        rows=agent.call('profiles.list');assert len([p for p in rows if p['running']])==(1 if mode in ('qualify','uploads') else 2),'Disconnecting stdio preserves all borrowed browsers'
+                        for profile in rows:
+                            if profile['running']:agent.call('profile.stop',dict(id=profile['id']))
                 return home
             if args.native_only:
                 assert args.desktop, 'Native-only acceptance requires the actual desktop executable'
@@ -630,6 +789,7 @@ def run_fixture(args):
                 started = mcp.call('fury_start_profile', dict(profile='MCP environment', background=True))
                 assert started['page_tools'], 'Actual Chromium launch exposes the page tools without its endpoint'
                 assert 'ws://' not in json.dumps(started)
+                wait(lambda:mcp.call('fury_read_page',dict(profile=ids[0]))['title']=='MCP fixture', 'Initial MCP website document is actually available before another navigation',30)
                 mcp.call('fury_update_profile', dict(profile=ids[0], name='Must not change while open'), error=True)
                 mcp.call('fury_open_url', dict(profile=ids[0], url=url + '/browser'))
                 page = mcp.call('fury_read_page', dict(profile=ids[0]))
@@ -679,9 +839,9 @@ def run_fixture(args):
                 if args.desktop:
                     native(args, agent, home)
         except BaseException:
-            if args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only:
+            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only:
                 source=home/'runtime.log'
-                if source.exists():(HERE.parent/'dist-win'/('mcp-'+('upload' if args.uploads_only else 'forms' if args.forms_only else 'tabs')+'-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
+                if source.exists():(HERE.parent/'dist-win'/('mcp-'+('page-regression' if args.page_regression else 'network' if args.network_only else 'upload' if args.uploads_only else 'forms' if args.forms_only else 'tabs')+'-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
             raise
         finally:
             try:
@@ -1033,6 +1193,8 @@ try{
  await button('AI 助手').click();const test=button('检测本地连接');await test.focus();await page.keyboard.press('Enter');await page.getByRole('status').filter({hasText:/连接已验证.*__TOOL_COUNT__ 个工具/}).waitFor({timeout:25000});
  await page.getByRole('heading',{name:'多标签协作',exact:true}).waitFor();
  await page.getByText(/读取页面后，可设置普通文本、下拉选项和勾选状态/).waitFor();
+ await page.getByRole('heading',{name:'短时网络诊断',exact:true}).waitFor();
+ await page.getByText(/没有活动不代表连接正常/).waitFor();
  const codex=page.getByRole('region',{name:'Codex',exact:true});await codex.scrollIntoViewIfNeeded();assert.match(await codex.innerText(),/codex mcp add fury --/);
  await codex.getByRole('button',{name:'复制 Codex 命令',exact:true}).focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');assert.equal(await codex.getByRole('button',{name:'复制 Codex 命令',exact:true}).evaluate(e=>e===document.activeElement),true);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'No horizontal document overflow');
@@ -1131,6 +1293,8 @@ def native_linux(args, agent, home, upload=None):
                     find(str(TOOL_COUNT)+' tools', contains=True)
                     find('Work with several tabs')
                     find('Ordinary text, dropdowns and checkboxes',contains=True)
+                    find('Short network diagnostics')
+                    find('No activity is not proof of a working connection',contains=True)
                     find('codex mcp add fury --', contains=True)
                     copy = find('Copy Codex command', (Atspi.Role.PUSH_BUTTON,))
                     assert copy.get_component_iface().grab_focus()
@@ -1163,6 +1327,8 @@ if __name__ == '__main__':
     parser.add_argument('--forms-only', action='store_true')
     parser.add_argument('--upload-qualify', action='store_true')
     parser.add_argument('--uploads-only', action='store_true')
+    parser.add_argument('--network-only', action='store_true')
+    parser.add_argument('--page-regression', action='store_true', help='Reuse one Agent and core installation for network, forms, file authorizations and tabs')
     parser.add_argument('--upload-expiry', action='store_true')
     parser.add_argument('--gecko-root', type=Path)
     parser.add_argument('--gecko-archive', type=Path)
@@ -1187,6 +1353,8 @@ if __name__ == '__main__':
             if args.forms_only:command.append('--forms-only')
             if args.upload_qualify:command.append('--upload-qualify')
             if args.uploads_only:command.append('--uploads-only')
+            if args.network_only:command.append('--network-only')
+            if args.page_regression:command.append('--page-regression')
             if args.upload_expiry:command.append('--upload-expiry')
             if args.gecko_root:command.extend(['--gecko-root',str(args.gecko_root.resolve())])
             if args.gecko_archive:command.extend(['--gecko-archive',str(args.gecko_archive.resolve())])

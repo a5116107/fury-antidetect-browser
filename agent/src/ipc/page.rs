@@ -7,6 +7,9 @@ use serde_json::{json, Value};
 
 pub(super) fn error(error: anyhow::Error) -> anyhow::Error {
     let (code, message) = match error.to_string().as_str() {
+        "page.networkArguments" => ("page.networkArguments", "Read the current tab list and supply its exact local profile, run and tab. The observation window is 500–5000 milliseconds; no address, headers, body or filesystem path is accepted."),
+        "page.networkInterrupted" => ("page.networkInterrupted", "The browser or tab interrupted this short observation. Read its current state; no navigation or proxy change was requested."),
+        "page.networkCleanupUnknown" => ("page.networkCleanupUnknown", "The browser did not confirm diagnostic subscription cleanup. This observation is unverified; retain the current page and check the environment before another diagnostic."),
         "page.inputNotFocused" => ("page.inputNotFocused", "The exact editable field did not receive focus or changed during the click. No text was sent; read the current page and choose the intended field again."),
         "page.uploadArguments" => ("page.uploadArguments", "Use the exact environment, run, tab and documented file authorization arguments; an assistant supplies a grant identifier, never a file path."),
         "page.uploadConsent" => ("page.uploadConsent", "Confirm the exact website field and choose one file in Fury. Each run retains up to 20 authorization receipts; restart it explicitly after reaching that limit."),
@@ -54,6 +57,9 @@ impl Agent {
         if method == "page.form" {
             crate::browse::form::Request::parse(&params)?;
         }
+        if method == "page.network" {
+            crate::browse::network::Request::parse(&params)?;
+        }
         let tab_request = if method == "page.tabs" {
             Some(
                 serde_json::from_value::<tabs::Request>(params.clone())
@@ -95,7 +101,7 @@ impl Agent {
                 ensure!(entry.server.is_none(), "page.localOnly");
                 request.validate(&entry.run_id)?;
             }
-            if matches!(method, "page.form" | "page.upload") {
+            if matches!(method, "page.form" | "page.upload" | "page.network") {
                 ensure!(entry.server.is_none(), "page.localOnly");
             }
             ensure!(
@@ -135,7 +141,7 @@ impl Agent {
                 crate::browse::dispatch(method, &ws, &params, background, &mut selection).await;
             if let Ok(value) = &result {
                 if let Some(tab) = value["tab_id"].as_str() {
-                    if selection.selected.is_none() && method != "page.upload" {
+                    if selection.selected.is_none() && !matches!(method, "page.upload" | "page.network") {
                         selection.selected = Some(tab.into());
                     }
                 }

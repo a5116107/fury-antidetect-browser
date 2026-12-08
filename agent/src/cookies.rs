@@ -108,19 +108,7 @@ impl Cdp {
         self.socket.send(Message::Text(request.to_string())).await?;
 
         loop {
-            let Some(frame) = self.socket.next().await else {
-                anyhow::bail!("the browser closed the CDP connection before answering {method}");
-            };
-            let text = match frame? {
-                Message::Text(t) => t,
-                Message::Close(_) => {
-                    anyhow::bail!("the browser closed the CDP connection during {method}")
-                }
-                // Ping/Pong are handled by the library; anything else is not a
-                // CDP message and is not ours to interpret.
-                _ => continue,
-            };
-            let value: serde_json::Value = serde_json::from_str(&text)?;
+            let value = self.receive().await?;
             if value.get("id").and_then(|v| v.as_u64()) != Some(id) {
                 continue;
             }
@@ -135,6 +123,29 @@ impl Cdp {
                 return Err(if context_changed { CdpError::ContextChanged } else { CdpError::Failed }.into());
             }
             return Ok(value.get("result").cloned().unwrap_or(serde_json::Value::Null));
+        }
+    }
+
+    async fn receive(&mut self) -> anyhow::Result<serde_json::Value> {
+        while let Some(frame) = self.socket.next().await {
+            match frame? {
+                Message::Text(text) => {
+                    return serde_json::from_str(&text).map_err(|_| anyhow::anyhow!("core.browserOperationFailed"));
+                }
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+        anyhow::bail!("core.browserClosed")
+    }
+
+    pub(crate) async fn event_until(
+        &mut self,
+        deadline: tokio::time::Instant,
+    ) -> anyhow::Result<Option<serde_json::Value>> {
+        match tokio::time::timeout_at(deadline, self.receive()).await {
+            Ok(result) => result.map(Some),
+            Err(_) => Ok(None),
         }
     }
 }
@@ -386,6 +397,30 @@ mod tests {
         let error = client.call("Storage.setCookies", serde_json::json!({"cookies":[]})).await.unwrap_err();
         assert!(!format!("{error:#}").contains("COOKIE_SECRET"));
         assert_eq!(error.to_string(), "core.browserOperationFailed");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cdp_network_reader_preserves_existing_large_command_responses() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}/devtools/browser/fixture", listener.local_addr().unwrap());
+        let size = 17 * 1024 * 1024;
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let Message::Text(request) = socket.next().await.unwrap().unwrap() else { panic!("expected command") };
+            let request: serde_json::Value = serde_json::from_str(&request).unwrap();
+            let encoded = serde_json::json!({
+                "id":request["id"],"result":{"data":"A".repeat(size)}
+            }).to_string();
+            use tokio_tungstenite::tungstenite::protocol::frame::{Frame, coding::{Data,OpCode}};
+            let middle = encoded.len()/2;
+            socket.send(Message::Frame(Frame::message(encoded.as_bytes()[..middle].to_vec(),OpCode::Data(Data::Text),false))).await.unwrap();
+            socket.send(Message::Frame(Frame::message(encoded.as_bytes()[middle..].to_vec(),OpCode::Data(Data::Continue),true))).await.unwrap();
+        });
+        let mut client = Cdp::connect(&endpoint).await.unwrap();
+        let result = client.call("Page.captureScreenshot",serde_json::json!({})).await.unwrap();
+        assert_eq!(result["data"].as_str().unwrap().len(),size,"Metadata sampling must not shrink unrelated CDP screenshot/Cookie response limits");
         server.await.unwrap();
     }
 

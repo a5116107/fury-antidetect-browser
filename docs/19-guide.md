@@ -512,7 +512,8 @@ is not an immediate permission revocation for a process already connected.
 
 The local catalog keeps its 19 existing tools and adds four workflow tools:
 `fury_list_workflows`, `fury_schedule_workflow`, `fury_task_status` and
-`fury_task_control`, plus four website-tab tools described below. Existing clients
+`fury_task_control`, plus four website-tab tools, ordinary form fields, one-use
+file authorizations and short network observations described below. Existing clients
 keep the same tool names. Parameters are checked against
 the advertised schema before an action: negative counts, wrong types, out-of-range
 indices and unlisted fields produce a tool error, not an implicit default write.
@@ -549,6 +550,39 @@ require an already automation-enabled local browser and manage top-level website
 tabs only; they do not add team, file-upload, browser-settings or Cookie access.
 Firefox uses native BiDi here, not a Playwright endpoint. Tab-list URLs omit
 userinfo, query strings and fragments; website titles and content remain visible.
+
+### Understand a slow or failing website
+
+Ask, for example, “Observe the network in this environment's orders tab for two
+seconds; do not reload it or change the proxy.” The assistant uses
+`fury_read_network` with the exact current environment, run and tab from
+`fury_list_tabs`. It observes for 0.5–5 seconds (default two), without navigation,
+cache clearing, proxy changes or opening another browser. An ordinary browser
+without automation stays open; diagnostics do not silently restart it.
+
+The result groups destination website **origins**, method/resource categories,
+HTTP status and counts. These origins identify websites and are shared with the
+assistant's model provider. URL paths, queries, fragments, request/response
+headers, Cookie values, bodies and raw error messages are not returned.
+
+- **Completed** includes HTTP errors such as 403 or 503: a response arrived,
+  not proof that the page succeeded.
+- **Failed** is the browser's fetch/transport error; it alone does not prove
+  which proxy, provider, DNS, certificate or website caused the failure.
+  Firefox's native errors may also include cancellation; Chromium lists
+  cancellation separately.
+- **In flight** means the request had not finished when observation ended,
+  not that a timeout was diagnosed.
+- **No activity** is no new request in this window, not a connectivity pass.
+- **Limited** means the 1000-request limit stopped collection; counts are partial.
+
+Only requests started during the observation in that top-level page are included.
+Earlier requests, child frames, workers and other tabs/environments are excluded.
+This sample covers HTTP(S) requests, not WebSocket frames, DNS records or a full
+HAR capture.
+Repeat explicitly for another observation, not to replay an old buffer. If the
+tab closes, read the current list; diagnostics never switch to a different page.
+Console contents and full tracing remain separate capabilities.
 
 ### Fill an ordinary form accurately
 

@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 
 use crate::cookies::Cdp;
 pub(crate) mod form;
+pub(crate) mod network;
 pub(crate) mod tabs;
 pub(crate) mod upload;
 
@@ -69,6 +70,9 @@ pub async fn dispatch(
     let form_request = (method == "page.form")
         .then(|| form::Request::parse(params))
         .transpose()?;
+    let network_request = (method == "page.network")
+        .then(|| network::Request::parse(params))
+        .transpose()?;
     let mut page = state
         .page(
             ws,
@@ -76,7 +80,7 @@ pub async fn dispatch(
             method != "page.navigate" || params.get("tab_id").is_some(),
         )
         .await?;
-    if background && !crate::bidi::is_endpoint(ws) {
+    if background && method != "page.network" && !crate::bidi::is_endpoint(ws) {
         // Not fatal: without it the action still happens, only from a page
         // that thinks it is unfocused.
         if let Err(e) = page
@@ -127,6 +131,7 @@ pub async fn dispatch(
         "page.screenshot" => page.screenshot().await,
         "page.form" => form::apply(&mut page, form_request.as_ref().unwrap()).await,
         "page.upload" => state.uploads.dispatch(&mut page, params).await,
+        "page.network" => network::read(&mut page, network_request.as_ref().unwrap()).await,
         other => anyhow::bail!("no page method {other:?}"),
     };
     let target = page.target.clone();
