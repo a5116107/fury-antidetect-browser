@@ -1078,9 +1078,10 @@ export interface CookieData {
 }
 export interface CookieRecord { id: string; revision: string; cookie: CookieData; editable: boolean; session: boolean }
 export interface CookieInput {text:string;target:string}
-export interface SiteCleanupInput {origin:string;cookies:boolean;local_storage:boolean;indexed_db:boolean;cache_storage:boolean;shared_cookies:boolean;partitioned_cookies:boolean}
-export interface SiteCleanupPlan {token:{expires_at:number;version:string;signature:string};origin:string;cookies:number;shared:number;partitioned:number;local_storage:number|null;indexed_db:number|null;cache_storage:number|null;local_code:string|null;indexed_db_code:string|null;cache_storage_code:string|null;open_tabs:number|null;can_apply:boolean}
-export interface SiteCleanupResult {state:"applied"|"needs_review";reason:string|null;results:{kind:"cookies"|"local_storage"|"indexed_db"|"cache_storage";state:"cleared"|"partial"|"recreated"|"needs_review"|"not_run";before:number;remaining:number|null;cleared?:number;not_run?:number;unconfirmed?:number}[]}
+export interface SiteCleanupInput {origin:string;cookies:boolean;local_storage:boolean;indexed_db:boolean;cache_storage:boolean;http_cache?:boolean;shared_cookies:boolean;partitioned_cookies:boolean}
+export interface SiteCleanupPlan {token:{expires_at:number;version:string;signature:string};origin:string;cookies:number;shared:number;partitioned:number;local_storage:number|null;indexed_db:number|null;cache_storage:number|null;local_code:string|null;indexed_db_code:string|null;cache_storage_code:string|null;http_cache?:boolean|null;http_cache_code?:string|null;open_tabs:number|null;can_apply:boolean}
+export interface SiteCleanupCapabilities {http_cache:boolean;http_cache_code:string|null}
+export interface SiteCleanupResult {state:"applied"|"needs_review";reason:string|null;results:{kind:"cookies"|"local_storage"|"indexed_db"|"cache_storage"|"http_cache";state:"cleared"|"submitted"|"partial"|"recreated"|"needs_review"|"not_run";before:number|null;remaining:number|null;cleared?:number;not_run?:number;unconfirmed?:number}[]}
 export type CookieExportFormat="json"|"netscape"|"header";
 export type CookieExportScope={kind:"all"}|{kind:"site";url:string}|{kind:"selected";targets:{id:string;revision:string}[]};
 export interface CookieExportPreview {token:{expires_at:number;version:string;signature:string};count:number;complete:boolean;shared:number;third_party:number;domains:{domain:string;count:number}[];formats:Record<CookieExportFormat,{allowed:boolean;reason:string|null}>}
@@ -1656,6 +1657,7 @@ export const api = {
 
   parseCookieInput: async (input:CookieInput):Promise<{cookies:unknown[]}> => isDesktop ? cmd("parse_cookie_input",{input}) : http("/v1/cookies/parse",{method:"POST",body:JSON.stringify(input)}),
   planSiteCleanup:(id:string,origin:Origin,requestId:string,input:SiteCleanupInput):Promise<SiteCleanupPlan>=>cmd("manage_cookies",{id,origin,requestId,operation:{action:"site_plan",input}}),
+  siteCleanupCapabilities:(id:string,origin:Origin,requestId:string):Promise<SiteCleanupCapabilities>=>cmd("manage_cookies",{id,origin,requestId,operation:{action:"site_capabilities"}}),
   applySiteCleanup:(id:string,origin:Origin,requestId:string,input:SiteCleanupInput,token:SiteCleanupPlan["token"]):Promise<SiteCleanupResult>=>cmd("manage_cookies",{id,origin,requestId,operation:{action:"site_apply",input,token,ack:true}}),
   previewCookieExport:(id:string,origin:Origin,requestId:string,scope:CookieExportScope,format:CookieExportFormat):Promise<CookieExportPreview>=>cmd("manage_cookies",{id,origin,requestId,operation:{action:"export_preview",scope,format}}),
   finishCookieExport:(id:string,origin:Origin,requestId:string,scope:CookieExportScope,format:CookieExportFormat,token:CookieExportPreview["token"],save:boolean):Promise<{saved?:boolean;cancelled?:boolean;count?:number;text?:string}>=>cmd("finish_cookie_export",{id,origin,requestId,operation:{action:"export_read",scope,format,token,ack:true},save}),

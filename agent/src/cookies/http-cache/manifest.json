@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Fury site cache service",
+  "version": "1.0.0",
+  "description": "Built-in exact first-party HTTP cache service. No website messages.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkP+REhbDhvLICFGRV5MV/BQGiYDOMKcVQ2WOwvC7ZkruDPR426zAxlVo/ULsmovXAtdVpzL0ARdlo0pe4QuNShK61umCT4i9NHAGu7mvXBhpQ1rLjYRkcVIWDm4NbPSaD9cuigbsid7SK0/60TpmaPlaUH8Hd95MuPZ6HNa+BnwJRmaVmqC9XvC8y6D5gA/m4uIRwDecEX6S9lbXIQXLA2w9THCSXc2i6vvKxiq7jUj0dbvwmpcC0I6ANlVd+PRd51/dvT+7T220NepH54/uCCxPSGUzCioT0qXIV5YCSpxna7KNWI1SZjL4BECMWEJYm85RQx+C34Nxf7TVvcvxmQIDAQAB",
+  "permissions": [
+    "browsingData"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  }
+}

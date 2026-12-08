@@ -149,6 +149,7 @@ pub fn id_from_key(public_key: &[u8]) -> String {
 /// packages and failed publication leave the working installation intact.
 pub fn install(crx: &[u8], dir: &Path) -> Result<Installed> {
     let parsed = parse(crx)?;
+    crate::cookies::http_cache::check_user_id(&parsed.id)?;
     replace_extension(dir, |candidate| {
         unzip(&crx[parsed.zip_at..], candidate)?;
         let manifest_path = candidate.join("manifest.json");
@@ -315,6 +316,7 @@ pub fn copy_with_state(src_profile: &Path, dst_profile: &Path, ext_id: &str) -> 
 /// it left as it was. For a new persona that should not share the source's
 /// wallet or account, which a copied login would tie the two together by.
 pub fn copy(src_profile: &Path, dst_profile: &Path, ext_id: &str, with_state: bool) -> Result<Installed> {
+    crate::cookies::http_cache::check_user_id(ext_id)?;
     if !fury_shared::extensions::is_id(ext_id) {
         bail!("{ext_id:?} is not an extension id");
     }
@@ -555,6 +557,7 @@ pub fn stage(
 
 /// Copies a staged extension into `dir`, replacing what was there.
 pub fn install_staged(staged: &Staged, dir: &Path) -> Result<Installed> {
+    crate::cookies::http_cache::check_user_id(&staged.id)?;
     replace_extension(dir, |candidate| {
         fury_platform::tree::copy_tree_portable(&staged.root, candidate).context("copying the extension candidate")?;
         let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(candidate.join("manifest.json"))?)?;

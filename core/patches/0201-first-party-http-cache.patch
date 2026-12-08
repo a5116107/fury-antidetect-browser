@@ -1,5 +1,4 @@
 diff --git a/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc b/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
-index 7b304dea45..97d3e6500c 100644
 --- a/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
 +++ b/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
 @@ -30,6 +30,9 @@
@@ -12,7 +11,15 @@ index 7b304dea45..97d3e6500c 100644
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension.h"
-@@ -272,6 +275,10 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
+@@ -201,6 +204,7 @@
+              isDataTypeSelected(BrowsingDataType::PASSWORDS));
+
+   base::DictValue result;
++  result.Set("furyFirstPartyHttpCache", true);
+   result.Set(extension_browsing_data_api_constants::kOptionsKey,
+              std::move(options));
+   result.Set(extension_browsing_data_api_constants::kDataToRemoveKey,
+@@ -272,6 +276,10 @@
            : base::Time::FromMillisecondsSinceUnixEpoch(ms_since_epoch);
 
    EXTENSION_FUNCTION_VALIDATE(GetRemovalMask(&removal_mask_));
@@ -23,7 +30,7 @@ index 7b304dea45..97d3e6500c 100644
 
    if (IsRemovalDeprecated()) {
      return RespondNow(
-@@ -307,6 +314,22 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
+@@ -307,6 +315,22 @@
    mode_ = origins ? content::BrowsingDataFilterBuilder::Mode::kDelete
                    : content::BrowsingDataFilterBuilder::Mode::kPreserve;
 
@@ -46,7 +53,7 @@ index 7b304dea45..97d3e6500c 100644
    // Check if a filter is set but non-filterable types are selected.
    if ((!origins_.empty() && (removal_mask_ & ~kFilterableDataTypes) != 0)) {
      return RespondNow(
-@@ -344,10 +367,24 @@ void BrowsingDataRemoverFunction::StartRemoving() {
+@@ -344,10 +368,24 @@
    // that we're notified after removal) and call remove() with the arguments
    // we've generated above. We can use a raw pointer here, as the browsing data
    // remover is responsible for deleting itself once data removal is complete.
@@ -73,10 +80,9 @@ index 7b304dea45..97d3e6500c 100644
        !origins_.empty()) {
      pending_tasks_ += 1;
 diff --git a/chrome/browser/extensions/api/browsing_data/browsing_data_api.h b/chrome/browser/extensions/api/browsing_data/browsing_data_api.h
-index 3f169bc4b7..f423de190d 100644
 --- a/chrome/browser/extensions/api/browsing_data/browsing_data_api.h
 +++ b/chrome/browser/extensions/api/browsing_data/browsing_data_api.h
-@@ -169,6 +169,7 @@ class BrowsingDataRemoverFunction
+@@ -169,6 +169,7 @@
    uint64_t removal_mask_ = 0;
    uint64_t origin_type_mask_ = 0;
    std::vector<url::Origin> origins_;
@@ -85,7 +91,6 @@ index 3f169bc4b7..f423de190d 100644
        content::BrowsingDataFilterBuilder::Mode::kPreserve;
    int pending_tasks_ = 0;
 diff --git a/chrome/common/extensions/api/browsing_data.json b/chrome/common/extensions/api/browsing_data.json
-index 0e2a95b096..152623e423 100644
 --- a/chrome/common/extensions/api/browsing_data.json
 +++ b/chrome/common/extensions/api/browsing_data.json
 @@ -46,6 +46,11 @@
@@ -100,8 +105,18 @@ index 0e2a95b096..152623e423 100644
            "excludeOrigins": {
              "type": "array",
              "items": {"type": "string"},
+@@ -155,6 +160,10 @@
+               "name": "result",
+               "type": "object",
+               "properties": {
++                "furyFirstPartyHttpCache": {
++                  "type": "boolean",
++                  "description": "This Fury build supports verified first-party-only origin HTTP cache filtering. Read-only capability marker."
++                },
+                 "options": {
+                   "$ref": "RemovalOptions"
+                 },
 diff --git a/services/network/conditional_cache_deletion_helper.cc b/services/network/conditional_cache_deletion_helper.cc
-index ca6278f99a..3cd19d3a72 100644
 --- a/services/network/conditional_cache_deletion_helper.cc
 +++ b/services/network/conditional_cache_deletion_helper.cc
 @@ -4,24 +4,70 @@
@@ -121,7 +136,7 @@ index ca6278f99a..3cd19d3a72 100644
 +#include "url/origin.h"
 
  namespace {
-
++
 +// Only the general, serialized split-cache partition is eligible. Shared,
 +// unpartitioned, transient and unknown key layouts are deliberately retained.
 +bool IsFirstPartyEntry(const std::string& key, const GURL& resource_url) {
@@ -158,7 +173,7 @@ index ca6278f99a..3cd19d3a72 100644
 +  // Match both the top-frame and frame site, with no extra partition token.
 +  return isolation == site + " " + site + " " + resource_url.spec();
 +}
-+
+
  bool EntryPredicateFromURLsAndTime(
      const base::RepeatingCallback<bool(const GURL&)>& url_matcher,
      const base::Time& begin_time,
@@ -177,7 +192,7 @@ index ca6278f99a..3cd19d3a72 100644
  }
 
  }  // namespace
-@@ -35,13 +81,15 @@ ConditionalCacheDeletionHelper::CreateAndStart(
+@@ -35,13 +81,15 @@
      const base::RepeatingCallback<bool(const GURL&)>& url_matcher,
      const base::Time& begin_time,
      const base::Time& end_time,
@@ -196,10 +211,9 @@ index ca6278f99a..3cd19d3a72 100644
 
    // Any status other than OK (since no entry), IO_PENDING, or FAILED would
 diff --git a/services/network/conditional_cache_deletion_helper.h b/services/network/conditional_cache_deletion_helper.h
-index 6e23125f5c..cc40e65c3a 100644
 --- a/services/network/conditional_cache_deletion_helper.h
 +++ b/services/network/conditional_cache_deletion_helper.h
-@@ -34,7 +34,8 @@ class ConditionalCacheDeletionHelper {
+@@ -34,7 +34,8 @@
        const base::RepeatingCallback<bool(const GURL&)>& url_matcher,
        const base::Time& begin_time,
        const base::Time& end_time,
@@ -210,10 +224,9 @@ index 6e23125f5c..cc40e65c3a 100644
    ConditionalCacheDeletionHelper(const ConditionalCacheDeletionHelper&) =
        delete;
 diff --git a/services/network/http_cache_data_remover.cc b/services/network/http_cache_data_remover.cc
-index ca1a7e8755..932c4a50cb 100644
 --- a/services/network/http_cache_data_remover.cc
 +++ b/services/network/http_cache_data_remover.cc
-@@ -40,6 +40,7 @@ HttpCacheDataRemover::HttpCacheDataRemover(
+@@ -40,6 +40,7 @@
      return;
    }
 
@@ -221,7 +234,7 @@ index ca1a7e8755..932c4a50cb 100644
    url_matcher_ = BindDoesUrlMatchFilter(url_filter->type, url_filter->origins,
                                          url_filter->domains);
  }
-@@ -89,14 +90,18 @@ std::unique_ptr<HttpCacheDataRemover> HttpCacheDataRemover::CreateAndStart(
+@@ -89,14 +90,18 @@
    // Clear QUIC server information from memory and the disk cache.
    // TODO(crbug.com/41374118): add a browser test to validate the QUIC
    // information is cleared.
@@ -244,7 +257,7 @@ index ca1a7e8755..932c4a50cb 100644
 
    auto callback = base::BindOnce(&HttpCacheDataRemover::CacheRetrieved,
                                   remover->weak_factory_.GetWeakPtr());
-@@ -127,7 +132,8 @@ void HttpCacheDataRemover::CacheRetrieved(
+@@ -127,7 +132,8 @@
      deletion_helper_ = ConditionalCacheDeletionHelper::CreateAndStart(
          backend_, url_matcher_, delete_begin_, delete_end_,
          base::BindOnce(&HttpCacheDataRemover::ClearHttpCacheDone,
@@ -255,10 +268,9 @@ index ca1a7e8755..932c4a50cb 100644
    }
 
 diff --git a/services/network/http_cache_data_remover.h b/services/network/http_cache_data_remover.h
-index fdafb5bfde..e50158e98b 100644
 --- a/services/network/http_cache_data_remover.h
 +++ b/services/network/http_cache_data_remover.h
-@@ -62,6 +62,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) HttpCacheDataRemover {
+@@ -62,6 +62,7 @@
    void ClearHttpCacheDone(int rv);
 
    base::RepeatingCallback<bool(const GURL&)> url_matcher_;
@@ -267,10 +279,9 @@ index fdafb5bfde..e50158e98b 100644
    const base::Time delete_end_;
 
 diff --git a/services/network/http_cache_data_remover_unittest.cc b/services/network/http_cache_data_remover_unittest.cc
-index 6ecf56410b..e5606c7c43 100644
 --- a/services/network/http_cache_data_remover_unittest.cc
 +++ b/services/network/http_cache_data_remover_unittest.cc
-@@ -210,6 +210,44 @@ class HttpCacheDataRemoverSplitCacheTest : public HttpCacheDataRemoverTest {
+@@ -210,6 +210,44 @@
    base::test::ScopedFeatureList feature_list_;
  };
 
@@ -316,10 +327,9 @@ index 6ecf56410b..e5606c7c43 100644
    EXPECT_NE(0, GetEntryCount());
    RemoveData(/*url_filter=*/nullptr, base::Time(), base::Time());
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index 68d93ae1a6..79d2cd9bcf 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
-@@ -1514,6 +1514,7 @@ void NetworkContext::ClearHttpCacheInternal(base::Time start_time,
+@@ -1514,6 +1514,7 @@
    base::UmaHistogramEnumeration("NetworkService.ClearHttpCacheMode", mode);
 
    if (mode == ClearHttpCacheMode::kLogical &&
@@ -328,10 +338,9 @@ index 68d93ae1a6..79d2cd9bcf 100644
      net::HttpCache* cache =
          url_request_context_->http_transaction_factory()->GetCache();
 diff --git a/services/network/public/mojom/clear_data_filter.mojom b/services/network/public/mojom/clear_data_filter.mojom
-index d4680ed5aa..9abffffca5 100644
 --- a/services/network/public/mojom/clear_data_filter.mojom
 +++ b/services/network/public/mojom/clear_data_filter.mojom
-@@ -22,4 +22,7 @@ struct ClearDataFilter {
+@@ -22,4 +22,7 @@
 
    // List of URL origins.
    array<url.mojom.Origin> origins;

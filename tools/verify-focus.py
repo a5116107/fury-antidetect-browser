@@ -652,7 +652,7 @@ def linux(args):
                         api_test["backend_only"](args)
                     elif getattr(args,"extension_install",False):
                         runpy.run_path(str(HERE / "verify-extension-install.py"))["run"](args)
-                    elif args.site_data or args.http_cache_qualify:
+                    elif args.site_data or args.http_cache_qualify or getattr(args,'http_cache_helper',False):
                         args.qualify_only = False
                         args.compact_only = False
                         runpy.run_path(str(HERE / "verify-site-data.py"))["run"](args)
@@ -711,6 +711,9 @@ def linux(args):
             if args.native_only:command.append("--native-only")
         if getattr(args,"extension_install",False):
             command.append("--extension-install")
+        elif getattr(args,"http_cache_helper",False):
+            command.append("--http-cache-helper")
+            if args.expect_http_cache:command.append("--expect-http-cache")
         elif args.http_cache_qualify:
             command.append("--http-cache-qualify")
         elif args.site_data:
@@ -847,6 +850,8 @@ if __name__ == "__main__":
     modes.add_argument("--site-data", action="store_true")
     modes.add_argument("--http-cache-qualify", action="store_true")
     modes.add_argument("--extension-install", action="store_true")
+    modes.add_argument("--http-cache-helper", action="store_true")
+    p.add_argument("--expect-http-cache", action="store_true")
     p.add_argument("--native-only", action="store_true")
     p.add_argument("--workspace-api", action="store_true")
     args = p.parse_args()

@@ -15,6 +15,7 @@ mod cleaning;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    SiteCapabilities {},
     SitePlan {input:cleaning::Input},
     SiteApply {input:cleaning::Input,token:cleaning::Token,ack:bool},
     ExportPreview {scope:exporting::Scope,format:exporting::Format},
@@ -73,16 +74,16 @@ impl Request {
     pub fn authority(&self) -> fury_shared::api::ProfileDataAction {
         use fury_shared::api::ProfileDataAction::*;
         match self {
-            Self::SitePlan{..}|Self::SiteApply{..} => SiteData,
+            Self::SiteCapabilities{}|Self::SitePlan{..}|Self::SiteApply{..} => SiteData,
             Self::List { reveal: false, .. } | Self::Get { reveal: false, .. } => CookiesMetadata,
             Self::List { .. } | Self::Get { .. } | Self::ExportPreview {..} | Self::ExportRead {..} => CookiesExport,
             _ => CookiesImport,
         }
     }
     pub fn read_only(&self) -> bool {
-        matches!(self, Self::List { .. } | Self::Get { .. } | Self::ImportPreview { .. } | Self::ExportPreview {..} | Self::ExportRead {..} | Self::SitePlan{..})
+        matches!(self, Self::List { .. } | Self::Get { .. } | Self::ImportPreview { .. } | Self::ExportPreview {..} | Self::ExportRead {..} | Self::SiteCapabilities{} | Self::SitePlan{..})
     }
-    pub fn batched(&self) -> bool { matches!(self,Self::ImportApply{..}|Self::SitePlan{..}|Self::SiteApply{..}) }
+    pub fn batched(&self) -> bool { matches!(self,Self::ImportApply{..}|Self::SiteCapabilities{}|Self::SitePlan{..}|Self::SiteApply{..}) }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -463,9 +464,13 @@ trait Jar: Send {
     }
     fn storage<'a>(&'a mut self,_origin:&'a str,_kind:cleaning::Kind)->BoxFuture<'a,Result<cleaning::Storage>> {Box::pin(async{Err(coded("sc.pageRequired"))})}
     fn clear_storage<'a>(&'a mut self,_origin:&'a str,_kind:cleaning::Kind,_expected:&'a cleaning::Storage)->BoxFuture<'a,Result<()>> {Box::pin(async{Err(coded("sc.unsupported"))})}
+    fn http_cache(&mut self)->BoxFuture<'_,Result<super::http_cache::Observation>> {Box::pin(async{Err(coded("sc.httpUnsupported"))})}
+    fn clear_http_cache<'a>(&'a mut self,_origin:&'a str,_expected:&'a super::http_cache::Observation)->BoxFuture<'a,Result<()>> {Box::pin(async{Err(coded("sc.httpUnsupported"))})}
 }
 struct ChromiumJar(Cdp);
 impl Jar for ChromiumJar {
+    fn http_cache(&mut self)->BoxFuture<'_,Result<super::http_cache::Observation>> {Box::pin(super::http_cache::inspect(&mut self.0))}
+    fn clear_http_cache<'a>(&'a mut self,origin:&'a str,expected:&'a super::http_cache::Observation)->BoxFuture<'a,Result<()>> {Box::pin(super::http_cache::clear(&mut self.0,origin,expected))}
     fn chromium(&self) -> bool {
         true
     }
@@ -677,7 +682,7 @@ where
     F: Future<Output = Result<()>> + Send,
 {
     match request {
-        other @ (Request::SitePlan{..}|Request::SiteApply{..}) => cleaning::run(jar,tags,other,move |_|authorize()).await,
+        other @ (Request::SiteCapabilities{}|Request::SitePlan{..}|Request::SiteApply{..}) => cleaning::run(jar,tags,other,move |_|authorize()).await,
         other @ (Request::ExportPreview{..}|Request::ExportRead{..}) => exporting::run(jar,tags,other,authorize).await,
         other @ (Request::ImportPreview{..}|Request::ImportApply{..}) => importing::run(jar,tags,other,move |_|authorize()).await,
         Request::List {
@@ -840,7 +845,7 @@ pub async fn run<A,F>(ws:&str,profile:&str,context:&str,vault:&crate::vault::Vau
 where A:FnMut(bool)->F,F:Future<Output=Result<()>>+Send {
     let batched=matches!(request,Request::ImportPreview{..}|Request::ImportApply{..});
     let tags=Tags{vault,profile:if batched{context}else{profile},context};
-    let cleaning=matches!(request,Request::SitePlan{..}|Request::SiteApply{..});
+    let cleaning=matches!(request,Request::SiteCapabilities{}|Request::SitePlan{..}|Request::SiteApply{..});
     if crate::bidi::is_endpoint(ws) {
         let mut jar=GeckoJar(ws);
         if cleaning {cleaning::run(&mut jar,&tags,request,checkpoint).await}
@@ -872,8 +877,13 @@ mod tests {
         other_storage:Vec<(cleaning::Kind,cleaning::Storage)>,
         fail_clear_storage:bool,
         gecko:bool,
+        http:Option<super::super::http_cache::Observation>,
+        http_writes:usize,
+        http_unknown:bool,
     }
     impl Jar for MemoryJar {
+        fn http_cache(&mut self)->BoxFuture<'_,Result<super::super::http_cache::Observation>> {Box::pin(async move{self.http.clone().ok_or_else(||coded("sc.httpUnsupported"))})}
+        fn clear_http_cache<'a>(&'a mut self,_origin:&'a str,expected:&'a super::super::http_cache::Observation)->BoxFuture<'a,Result<()>> {Box::pin(async move{check(self.http.as_ref()==Some(expected),"sc.changed")?;self.http_writes+=1;if self.http_unknown{Err(coded("sc.needsReview"))}else{Ok(())}})}
         fn storage<'a>(&'a mut self,_origin:&'a str,kind:cleaning::Kind)->BoxFuture<'a,Result<cleaning::Storage>>{Box::pin(async move{
             let observed=if kind==cleaning::Kind::LocalStorage {self.local.as_ref()}else{self.other_storage.iter().find(|(k,_)|*k==kind).map(|(_,v)|v)};
             observed.cloned().ok_or_else(||coded("sc.pageRequired"))
@@ -920,6 +930,54 @@ mod tests {
                 Ok(())
             })
         }
+    }
+
+    #[tokio::test]
+    async fn network_cache_capability_is_read_only_and_unsupported_plans_write_nothing() {
+        let vault=crate::vault::Vault::for_tests([51;32]);let tags=Tags{vault:&vault,profile:"http-cache",context:"operator-a"};
+        let mut jar=MemoryJar::default();let command=request(json!({"action":"site_capabilities"}));
+        assert!(command.read_only()&&command.batched());assert!(matches!(command.authority(),fury_shared::api::ProfileDataAction::SiteData));
+        let observed=execute(&mut jar,&tags,command,||async{Ok(())}).await.unwrap();
+        assert_eq!(observed,json!({"http_cache":false,"http_cache_code":"sc.httpUnsupported"}));
+        let input=json!({"origin":"https://shop.example.test","cookies":false,"local_storage":false,"http_cache":true});
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        assert_eq!(plan["can_apply"],false);assert_eq!(plan["http_cache"],false);
+        assert!(execute(&mut jar,&tags,request(json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true})),||async{Ok(())}).await.is_err());
+        assert_eq!((jar.reads,jar.writes,jar.http_writes),(0,0,0));
+    }
+
+    #[tokio::test]
+    async fn network_cache_plan_binds_run_and_actor_and_never_invents_readback_counts() {
+        let vault=crate::vault::Vault::for_tests([52;32]);let tags=Tags{vault:&vault,profile:"http-cache",context:"operator-a"};
+        let mut jar=MemoryJar{http:Some(super::super::http_cache::Observation::for_tests("browser-a")),..Default::default()};
+        let input=json!({"origin":"https://shop.example.test","cookies":false,"local_storage":false,"http_cache":true});
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        assert_eq!(plan["can_apply"],true);assert_eq!(plan["http_cache"],true);
+        let apply=json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true});
+        jar.http=Some(super::super::http_cache::Observation::for_tests("browser-b"));
+        assert!(execute(&mut jar,&tags,request(apply.clone()),||async{Ok(())}).await.is_err());assert_eq!(jar.http_writes,0);
+        jar.http=Some(super::super::http_cache::Observation::for_tests("browser-a"));
+        let other=Tags{vault:&vault,profile:"http-cache",context:"operator-b"};
+        assert!(execute(&mut jar,&other,request(apply.clone()),||async{Ok(())}).await.is_err());assert_eq!(jar.http_writes,0);
+        let result=execute(&mut jar,&tags,request(apply),||async{Ok(())}).await.unwrap();
+        assert_eq!(result["state"],"applied");assert_eq!(result["results"],json!([{"kind":"http_cache","state":"submitted","before":null,"remaining":null}]));
+        assert_eq!((jar.reads,jar.writes,jar.http_writes),(0,0,1));
+    }
+
+    #[tokio::test]
+    async fn network_cache_needs_explicit_confirmation_and_failed_or_cancelled_dispatch_is_not_green() {
+        let vault=crate::vault::Vault::for_tests([53;32]);let tags=Tags{vault:&vault,profile:"http-cache",context:"operator-a"};
+        let mut jar=MemoryJar{http:Some(super::super::http_cache::Observation::for_tests("browser-a")),..Default::default()};
+        let input=json!({"origin":"https://shop.example.test","cookies":false,"local_storage":false,"http_cache":true});
+        let plan=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":input})),||async{Ok(())}).await.unwrap();
+        let apply=json!({"action":"site_apply","input":input,"token":plan["token"],"ack":false});
+        assert!(execute(&mut jar,&tags,request(apply),||async{Ok(())}).await.is_err());assert_eq!(jar.http_writes,0);
+        let apply=json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true});
+        let mut dispatches=0;
+        let cancelled=cleaning::run(&mut jar,&tags,request(apply.clone()),|write|{if write{dispatches+=1;}async move{if write{Err(coded("ck.cancelled"))}else{Ok(())}}}).await.unwrap();
+        assert_eq!(cancelled["state"],"needs_review");assert_eq!(cancelled["results"][0]["state"],"not_run");assert_eq!((dispatches,jar.http_writes),(1,0));
+        jar.http_unknown=true;
+        let result=execute(&mut jar,&tags,request(apply),||async{Ok(())}).await.unwrap();assert_eq!(result["state"],"needs_review");assert_eq!(result["results"][0]["state"],"needs_review");assert_eq!(jar.http_writes,1);
     }
     fn cookie(name: &str, domain: &str, path: &str, value: &str) -> Value {
         json!({"name":name,"value":value,"domain":domain,"path":path,"secure":false,"httpOnly":true})

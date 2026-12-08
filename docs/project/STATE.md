@@ -1,19 +1,19 @@
 # Project state
 <!-- resume:start -->
-Fury main->origin/custom/main; extension update+live-modal+ZIP-header guard verified; owned-Fork custom/main delivery.
+Fury main->origin/custom/main; EW12Linux exact HTTP-cache product branch verified; source-only owned-Fork delivery.
 PM14=11verified/3partial;EW26=12verified/10partial/4pending;AG17=4verified/2partial/11pending.
-EW12 full Linux chrome build live session29863/ninjaPID418 at /mnt/fury-chromium-rw.
-Original236GB image;source1de57fa;0201SHA460abd50;timeout7200s ninja-j3-l4.
-Owner wrapper auto-runs strict partition runtime then reverses patch and unmounts; no second mount.
-Prior6job build failed1385/3137 on generated-header I/O; fsck-fn exit0; header read/hash recovered.
-Failure/probe evidence in dist-win/site-http-cache-*; same image/cache reused, no acceptance change.
-Extension regressions18->26; workspace936PASS/0fail/2oldignored; Linux26ext+4scratch PASS.
-Win/Linux real ZIP/CRX/directory upgrades+20bad packages each PASS; actual ID/storage and Agent restart retained.
-Win+Linux native1280/900 PASS; live modal follows external start/stop; normal manager/Agent reopen PASS.
-Extension branch done; core full build then original strict partition qualification/helper are the ready frontier.
-Hand ZIP parser+13manual test deletes gone; intermediateJS3026422B+bytecode21190B removed; no new deps.
-Source-only,no install/userdata/teamservice/OSproxy changes; real provider/phone/signing/second-machine waits remain.
-AG09 original29tools/forms/uploads verified; observability/connector/AG04 remain open.
+Full Linux158 chrome +203incremental build PASS in original236GBimage; no extra core/source tree.
+CoreSHA38b2a21e64a23c2f;0201readonly flag SHA65038ec0ca3d; source restored; all mounts released.
+Actual Agent+GTK signed preview/consent/clear: A delta1, B/C/sibling/otherport/thirdparty delta0.
+Source-owned helperID/digest/byte+file integrity/browsingData only; real MV3 idle eviction+scope wake PASS.
+Network result submitted/null counts, no false readback; read-only recheck+no replay; old cores zero deletion.
+Win1280/900 native old-core unsupported+other types still usable; oldLinux+Gecko+realPG/team regression PASS.
+Workspace942PASS/0fail/2oldignored; Linux4package+3domain PASS; final test-only ID protection focused19828.
+Final visual/runtime exit0; source/artifact bindings saved; default sync stays ownedFork.
+Cold loop-mounted484MB version probe prewarmed with real --version; no ordinary cold-start fix claim.
+Next developer acceptance: Windows patched-core build+same partition/native matrix; then original EW23-26.
+EW12parent remains partial; FirefoxHTTP/partition/identity and AG gaps unchanged; no new user approval needed.
+No install/userdata/teamservice/OSproxy changes; source-only isolated artifact delivery.
 Host-held fury-tab-bidi-k_2es_b2 95files43964261B+7processes and historical assets retained.
 Only host/operator releases rejected original cleanup; no split/alternate/retry.
 <!-- resume:end -->
@@ -39,11 +39,11 @@ Only host/operator releases rejected original cleanup; no split/alternate/retry.
   Gecko team launch remains gated under AG01/02; no broader authority granted.
 - EW21: Chromium replacement/restore and clean dual-core new copy verified (§31).
   Firefox deterministic replacement/restore remains open as explicitly accepted.
-- EW12 partial: real Windows/Linux158 origin-filtered cache removal preserves
-  B/C/sibling/other-port, but deletes third-party partition too (actual delta2 vs
-  required1). No helper shipped; original strict isolation retained. 0201
-  production objects compile; full Linux build active with the original image,
-  then strict runtime qualification; helper integration remains (§37.2–37.3).
+- EW12 partial: Linux158 patched core+source-owned helper+actual GTK signed
+  preview/confirm/refetch/recheck verified, A delta1 and thirdparty/B/C/sibling/
+  otherport delta0 (§37.5). Windows/Linux old cores readonly unsupported; original
+  delta2 red retained. Windows new-core build+same strict/native matrix remain;
+  no installed-core replacement. Developer owns remaining build/qualification.
   EW13 Camoufox single-origin HTTP-cache qualification/implementation still pending.
   EW22 partial: local ready-domain HTTP groups/focus/Cookie/activity/cleanup,
   Token-owner/current-scope/secret-free replay and grouped Windows/Linux UI verified.

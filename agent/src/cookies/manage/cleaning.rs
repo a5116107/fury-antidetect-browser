@@ -13,6 +13,8 @@ pub struct Input {
     #[serde(default)]
     cache_storage: bool,
     #[serde(default)]
+    http_cache: bool,
+    #[serde(default)]
     shared_cookies: bool,
     #[serde(default)]
     partitioned_cookies: bool,
@@ -70,7 +72,7 @@ impl Storage {
 }
 fn origin(input: &Input) -> Result<(String, String, String)> {
     check(
-        input.cookies || input.kinds().next().is_some(),
+        input.cookies || input.http_cache || input.kinds().next().is_some(),
         "sc.chooseType",
     )?;
     check(
@@ -123,10 +125,12 @@ fn revision(
     jar: &Snapshot,
     storage: &[(Kind, Result<Storage>)],
     input: &Input,
+    http_cache: Option<&Result<crate::cookies::http_cache::Observation>>,
 ) -> Result<String> {
     tags.tag(
         "site-cleanup-revision",
         &json!([
+            http_cache.map(|r|json!([r.as_ref().ok(),r.as_ref().err().map(storage_code)])),
             input
                 .cookies
                 .then(|| snapshot_version(jar, tags))
@@ -151,6 +155,9 @@ fn storage_code(error: &anyhow::Error) -> &'static str {
         Some("sc.changed") => "sc.changed",
         Some("sc.needsReview") => "sc.needsReview",
         Some("sc.geckoCache") => "sc.geckoCache",
+        Some("sc.httpUnsupported") => "sc.httpUnsupported",
+        Some("sc.helperRestart") => "sc.helperRestart",
+        Some("sc.helperDamaged") => "sc.helperDamaged",
         _ => "sc.pageRequired",
     }
 }
@@ -184,6 +191,12 @@ where
     A: FnMut(bool) -> F,
     F: Future<Output = Result<()>> + Send,
 {
+    if matches!(request, Request::SiteCapabilities{}) {
+        checkpoint(false).await?;
+        let capability = jar.http_cache().await;
+        checkpoint(false).await?;
+        return Ok(json!({"http_cache":capability.is_ok(),"http_cache_code":capability.as_ref().err().map(storage_code)}));
+    }
     let (input, token, ack) = match request {
         Request::SitePlan { input } => (input, None, false),
         Request::SiteApply { input, token, ack } => (input, Some(token), ack),
@@ -205,8 +218,9 @@ where
         checkpoint(false).await?;
         storage.push((kind, jar.storage(&origin, kind).await));
     }
+    let http_cache = if input.http_cache {checkpoint(false).await?;Some(jar.http_cache().await)}else{None};
     let rows = selected(&snapshot, &input, &host, &site);
-    let version = revision(tags, &snapshot, &storage, &input)?;
+    let version = revision(tags, &snapshot, &storage, &input, http_cache.as_ref())?;
     let Some(token) = token else {
         checkpoint(false).await?;
         let mut token = Token {
@@ -216,6 +230,9 @@ where
         };
         token.signature = sign(tags, &input, &token)?;
         let mut preview = json!({"token":token,"origin":origin,"cookies":rows.len(),"shared":rows.iter().filter(|r|r.key.as_ref().unwrap().domain.starts_with('.')).count(),"partitioned":rows.iter().filter(|r|r.key.as_ref().unwrap().partition.is_some()).count(),"can_apply":storage.iter().all(|(_,r)|r.is_ok()),"expires_in_seconds":600});
+        preview["http_cache"] = json!(http_cache.as_ref().map(|r|r.is_ok()));
+        preview["http_cache_code"] = json!(http_cache.as_ref().and_then(|r|r.as_ref().err()).map(storage_code));
+        preview["can_apply"] = json!(storage.iter().all(|(_,r)|r.is_ok()) && http_cache.as_ref().is_none_or(|r|r.is_ok()));
         for kind in [Kind::LocalStorage, Kind::IndexedDb, Kind::CacheStorage] {
             let value = storage.iter().find(|(k, _)| *k == kind).map(|(_, r)| r);
             preview[kind.name()] =
@@ -246,6 +263,7 @@ where
             return Err(coded(storage_code(error)));
         }
     }
+    if let Some(Err(error)) = &http_cache {return Err(coded(storage_code(error)));}
     checkpoint(false).await?;
     let targets = rows
         .iter()
@@ -350,6 +368,16 @@ where
         results.push(
             json!({"kind":kind,"state":state,"before":before.items.len(),"remaining":remaining}),
         );
+    }
+    if let Some(Ok(expected)) = http_cache {
+        let mut state="not_run";
+        if reason.is_none() {if let Err(error)=checkpoint(false).await {reason=Some(stopped(&error));}}
+        if reason.is_none() {match jar.http_cache().await {Ok(current) if current==expected=>{},_=>reason=Some("changed")}}
+        if reason.is_none() {if let Err(error)=checkpoint(true).await {reason=Some(stopped(&error));}}
+        if reason.is_none() {
+            state=match jar.clear_http_cache(&origin,&expected).await {Ok(())=>"submitted",Err(_)=>{reason=Some("needs_review");"needs_review"}};
+        }
+        results.push(json!({"kind":"http_cache","state":state,"before":null,"remaining":null}));
     }
     Ok(
         json!({"state":if reason.is_none(){"applied"}else{"needs_review"},"reason":reason,"results":results}),

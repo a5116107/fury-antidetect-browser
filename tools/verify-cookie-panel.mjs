@@ -20,6 +20,9 @@ try{
  import React,{useState} from "react";import{createRoot}from"react-dom/client";
  import{Cookies}from"./src/components/Cookies";import{api}from"./src/api";import"./src/styles.css";
  localStorage.setItem("fury.language","zh");
+ let httpReady=false;
+ api.siteCleanupCapabilities=async()=>({http_cache:httpReady,http_cache_code:httpReady?null:"sc.httpUnsupported"});
+ (window as any).httpSupport=(ready:boolean)=>{httpReady=ready;};
  let complete:any=null,reject:any=null,active=false,stage="starting",requested=false;
  let counter=0;
  let records=[
@@ -54,7 +57,8 @@ try{
  let siteDone:any=null,siteInput:any=null;(window as any).siteWrites=0;
  api.planSiteCleanup=async(_id,_origin,_request,input)=>{siteInput=input;active=true;stage="authorizing";return new Promise(res=>{siteDone=res}) as any};
  api.applySiteCleanup=async()=>{(window as any).siteWrites++;active=true;stage="exchanging";return new Promise(res=>{siteDone=res}) as any};
- (window as any).sitePlanFinish=(available=true)=>{active=false;siteDone?.({token:{expires_at:Math.floor(Date.now()/1000)+600,version:"fixture",signature:"fixture"},origin:siteInput.origin,cookies:2,shared:0,partitioned:0,local_storage:available?2:null,indexed_db:siteInput.indexed_db?1:null,cache_storage:siteInput.cache_storage?1:null,indexed_db_code:null,cache_storage_code:null,open_tabs:available?1:null,local_code:available?null:"sc.pageRequired",can_apply:available})};
+ (window as any).sitePlanFinish=(available=true)=>{active=false;siteDone?.({token:{expires_at:Math.floor(Date.now()/1000)+600,version:"fixture",signature:"fixture"},origin:siteInput.origin,cookies:2,shared:0,partitioned:0,local_storage:available?2:null,indexed_db:siteInput.indexed_db?1:null,cache_storage:siteInput.cache_storage?1:null,indexed_db_code:null,cache_storage_code:null,http_cache:siteInput.http_cache?httpReady:null,http_cache_code:null,open_tabs:available?1:null,local_code:available?null:"sc.pageRequired",can_apply:available})};
+ (window as any).siteHttpFinish=()=>{active=false;siteDone?.({state:"applied",reason:null,results:[{kind:"http_cache",state:"submitted",before:null,remaining:null}]})};
  (window as any).siteApplyFinish=()=>{active=false;siteDone?.({state:"needs_review",reason:"cancelled",results:[{kind:"cookies",state:"partial",before:2,remaining:1,cleared:1,not_run:1},{kind:"local_storage",state:"not_run",before:2,remaining:null}]})};
  (window as any).fixtureFinish=()=>{active=false;complete?.({count:1,text:'[{"name":"fixture","value":"fixture-text","domain":"example.test"}]'})};
  (window as any).exportCancel=()=>{active=false;complete?.({cancelled:true})};
@@ -214,15 +218,23 @@ try{
  await dialog.getByRole('tab',{name:'清理站点数据',exact:true}).click();
  assert.equal(await dialog.getByLabel('站点源地址',{exact:true}).isDisabled(),true,'Export rights alone never authorize site cleanup');
  await page.evaluate(()=>window.cleanupGrant(true));await dialog.getByLabel('站点源地址',{exact:true}).fill('https://shop.example.test/');
+ assert.equal(await dialog.getByRole('checkbox',{name:/^HTTP 网络缓存/}).isDisabled(),true,'Unknown/old kernels never offer a destructive cache checkbox');
  await button('预览清理范围').click();assert.equal(await button('关闭').isDisabled(),true);
  await page.evaluate(()=>window.sitePlanFinish(false));await dialog.getByText(/站点存储需此来源/).waitFor();assert.equal(await button('清理已确认的数据').isDisabled(),true);
  await dialog.getByRole('checkbox',{name:/^IndexedDB 数据库/}).check();await dialog.getByRole('checkbox',{name:/^离线缓存（CacheStorage）/}).check();await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText('IndexedDB 1 个数据库',{exact:true}).waitFor();await dialog.getByText('离线缓存 1 组',{exact:true}).waitFor();await dialog.getByText('Cookie 2 条',{exact:true}).waitFor();assert.equal(await button('清理已确认的数据').isDisabled(),true);
  await dialog.getByRole('checkbox',{name:'确认此范围与不可撤销的删除，并保留所有已打开网页。',exact:true}).check();await button('清理已确认的数据').click();await page.evaluate(()=>window.siteApplyFinish());
  await dialog.getByText('清理已停止／结果需核对',{exact:true}).waitFor();await dialog.getByText('未派发 1 条',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.siteWrites),1);
  await button('重新检测当前数据').click();await page.evaluate(()=>{window.cleanupGrant(false);window.sitePlanFinish();});await page.waitForTimeout(60);assert.equal(await dialog.getByText('Cookie 2 条',{exact:true}).count(),0,'Late plan and old results are hidden after current rights revoke');assert.equal(await page.evaluate(()=>window.siteWrites),1,'Rechecking data never repeats cleanup');
+ await page.evaluate(()=>{window.cleanupGrant(true);window.httpSupport(true)});await dialog.getByLabel('站点源地址',{exact:true}).fill('https://shop.example.test/');
+ await dialog.getByRole('checkbox',{name:/^HTTP 网络缓存/}).check();assert.equal(await dialog.getByRole('checkbox',{name:/^HTTP 网络缓存/}).isChecked(),true);
+ await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText(/网络缓存没有精确的逐站点数量或读回接口/).waitFor();
+ await dialog.getByRole('checkbox',{name:'确认此范围与不可撤销的删除，并保留所有已打开网页。',exact:true}).check();await button('清理已确认的数据').click();await page.evaluate(()=>window.siteHttpFinish());
+ await dialog.getByText('所选清理请求已完成',{exact:true}).waitFor();await dialog.getByText('清理请求已完成',{exact:true}).waitFor();assert.equal(await dialog.getByText('清理已读回核对完成',{exact:true}).count(),0);
+ const cacheResult=dialog.getByRole('cell',{name:'HTTP 网络缓存',exact:true}).locator('..');assert.deepEqual(await cacheResult.locator('td').allTextContents(),['HTTP 网络缓存','清理请求已完成','—','—']);
+ assert.equal(await page.evaluate(()=>window.siteWrites),2);
  await page.evaluate(()=>{window.cleanupGrant(true);window.cleanupEngine(true)});await dialog.getByLabel('站点源地址',{exact:true}).fill('https://shop.example.test/');
  assert.ok(await dialog.getByRole('checkbox',{name:/^Cookie/}).isDisabled());assert.equal(await dialog.getByRole('checkbox',{name:/^Cookie/}).isChecked(),false);assert.ok(await dialog.getByRole('checkbox',{name:/^离线缓存（CacheStorage）/}).isDisabled());assert.equal(await dialog.getByRole('checkbox',{name:/^离线缓存（CacheStorage）/}).isChecked(),false);
- await dialog.getByRole('checkbox',{name:/^IndexedDB 数据库/}).check();await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText('IndexedDB 1 个数据库',{exact:true}).waitFor();assert.equal(await dialog.getByText('Cookie 2 条',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.siteWrites),1);
+ await dialog.getByRole('checkbox',{name:/^IndexedDB 数据库/}).check();await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText('IndexedDB 1 个数据库',{exact:true}).waitFor();assert.equal(await dialog.getByText('Cookie 2 条',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.siteWrites),2);
  console.log('SITE_CLEANUP_UI: PASS (real components with synthetic transport; manage without export; export-only denial; missing-page recovery; explicit irreversible consent; real partial counts; recheck is read-only; current-right and late-result isolation)');
  console.log('ACTIVITY_UI_FAILURES: PASS (real components with synthetic transport; explicit permission grant/revoke and late-result isolation; loading/cancel; native-history busy uses unknown rather than zero; retained snapshots released)');
  assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);

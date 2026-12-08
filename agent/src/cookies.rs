@@ -41,6 +41,7 @@ use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
 
 pub mod manage;
+pub(crate) mod http_cache;
 
 /// A CDP connection, alive for one exchange.
 ///
@@ -50,6 +51,7 @@ pub mod manage;
 pub struct Cdp {
     socket: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
     next_id: u64,
+    scope: String,
 }
 
 /// Preserve the one retryable read condition without retaining upstream text.
@@ -72,7 +74,7 @@ impl Cdp {
             anyhow::bail!("refusing to open a CDP connection to {ws_endpoint:?}: not loopback");
         }
         let (socket, _) = tokio_tungstenite::connect_async(ws_endpoint).await?;
-        Ok(Self { socket, next_id: 1 })
+        Ok(Self { socket, next_id: 1, scope: format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(ws_endpoint.as_bytes())) })
     }
 
     /// One command, one reply.

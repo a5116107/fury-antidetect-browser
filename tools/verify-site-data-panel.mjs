@@ -41,5 +41,29 @@ try{
  const cookies=(await invoke('export_cookies',{id,origin:'local'})).cookies;assert.equal(cookies.some(c=>c.name==='native_cleanup'),gecko);assert.equal(cookies.find(c=>c.name==='native_peer')?.value,'COOKIE_PEER_SECRET');assert.ok((await target.evaluate(()=>location.href)).startsWith(process.env.FURY_SITE_DATA_ORIGIN+'/'));assert.ok((await peer.evaluate(()=>location.href)).startsWith(process.env.FURY_SITE_DATA_PEER+'/'));
  await mButton('重新检测当前数据').click();await modal.getByText('LocalStorage 0 项',{exact:true}).waitFor();await mButton('预览清理范围').click({trial:true});await mButton('预览清理范围').focus();await page.keyboard.press('Tab');assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[role=dialog]')));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await page.screenshot({path:resolve(`dist-win/site-data-native-dark-${width}.png`)});await mButton('关闭').click();await button('设置').click();await button('浅色').click();await button('完成').click();await button('网站与数据').click();await modal.getByRole('tab',{name:'清理站点数据',exact:true}).click();assert.equal(await modal.getByLabel('站点源地址',{exact:true}).inputValue(),'');await page.screenshot({path:resolve(`dist-win/site-data-native-light-${width}.png`)});await mButton('关闭').click();assert.deepEqual(errors,[]);
+ if(process.env.FURY_SITE_HTTP_FIXTURE==='1'){
+   await button('网站与数据').click();await modal.getByRole('tab',{name:'清理站点数据',exact:true}).click();
+   const option=modal.getByRole('checkbox',{name:/^HTTP 网络缓存/});
+   await modal.getByText('正在核对精准网络缓存能力…',{exact:true}).waitFor({state:'hidden'});
+   const supported=process.env.FURY_SITE_HTTP_EXPECTED==='1';
+   assert.equal(await option.isDisabled(),!supported);assert.equal(await option.isChecked(),false,'Network cache is never selected by default');
+   if(!supported){await modal.getByText(/此内核尚未提供已验证的第一方 HTTP 缓存清理能力/).waitFor();assert.equal(await modal.getByRole('checkbox',{name:/^LocalStorage/}).isEnabled(),true);}
+   else{
+     await modal.getByLabel('站点源地址',{exact:true}).fill(process.env.FURY_SITE_DATA_ORIGIN);
+     for(const name of [/^Cookie/,/^LocalStorage/,/^IndexedDB 数据库/,/^离线缓存（CacheStorage）/])await modal.getByRole('checkbox',{name}).uncheck();
+     await option.check();
+     const stats=async()=>target.evaluate(()=>fetch('/http-cache-status').then(r=>r.json()));
+     const warm=async()=>{await target.evaluate(()=>fetch('/http-cache-fixture').then(r=>r.text()));await peer.evaluate(()=>fetch('/http-cache-fixture').then(r=>r.text()));};
+     await warm();const before=await stats();await warm();assert.deepEqual(await stats(),before,'Native UI fixture is actually cached before cleanup');
+     await mButton('预览清理范围').click();await modal.getByText(/网络缓存没有精确的逐站点数量或读回接口/).waitFor();
+     await modal.getByRole('checkbox',{name:'确认此范围与不可撤销的删除，并保留所有已打开网页。',exact:true}).check();await mButton('清理已确认的数据').click();
+     await modal.getByText('所选清理请求已完成',{exact:true}).waitFor();await modal.getByRole('cell',{name:'清理请求已完成',exact:true}).waitFor();
+     const row=modal.getByRole('cell',{name:'HTTP 网络缓存',exact:true}).locator('..');assert.deepEqual(await row.locator('td').allTextContents(),['HTTP 网络缓存','清理请求已完成','—','—']);
+     await warm();const after=await stats(),host=new URL(process.env.FURY_SITE_DATA_ORIGIN).host;assert.equal(after[host],before[host]+1);for(const key of Object.keys(before).filter(k=>k!==host))assert.equal(after[key],before[key]);
+     await mButton('重新检测当前数据').click();await modal.getByText(/网络缓存没有精确的逐站点数量或读回接口/).waitFor();assert.deepEqual(await stats(),after,'Recheck never repeats cache deletion');
+   }
+   await option.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(`dist-win/site-http-cache-native-${width}.png`)});await mButton('关闭').click();
+   console.log(`SITE_HTTP_CACHE_NATIVE_${width}: PASS (actual native capability state; optional exact network cache; ${supported?'explicit preview/consent; real target-refetch and peer retention; no invented count or readback':'old kernel disabled with explanation; other storage still available'}; current packaged UI)`);
+ }
  console.log(`SITE_CLEANUP_NATIVE_${gecko?'GECKO_':''}${width}: PASS (actual packaged controls; signed changed-plan rejection before writes; explicit irreversible consent; ${gecko?'LocalStorage/IndexedDB clear; Cookie/CacheStorage controls disabled and data retained':'Cookie/LocalStorage/IndexedDB/CacheStorage clear'}; peer data and original pages retained; independent readback; recheck no repeated write; themes/keyboard/compact/no overflow)`);
 }catch(error){console.log('SITE_CLEANUP_NATIVE_ALERTS',await page.getByRole('alert').allTextContents());await page.screenshot({path:resolve('dist-win/site-data-native-failed.png')}).catch(()=>{});throw error}finally{if(core)await core.close();await manager.close()}

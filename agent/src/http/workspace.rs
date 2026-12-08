@@ -198,7 +198,7 @@ impl Command {
                 let input: Input = deserialize(body)?;
                 let cleaning = matches!(
                     input.operation,
-                    CookieRequest::SitePlan { .. } | CookieRequest::SiteApply { .. }
+                    CookieRequest::SiteCapabilities{} | CookieRequest::SitePlan { .. } | CookieRequest::SiteApply { .. }
                 );
                 ensure!(
                     cleaning == matches!(resource, Resource::Cleanup(_)),
@@ -216,11 +216,12 @@ impl Command {
                     .request_id
                     .unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
                 uuid(&request_id)?;
+                let start=input.start_if_closed&&!matches!(&input.operation,CookieRequest::SiteCapabilities{});
                 Ok(Self::Cookies {
                     id: id.clone(),
                     request: input.operation,
                     request_id,
-                    start: input.start_if_closed,
+                    start,
                 })
             }
             Resource::CookieOperation { id, cancel } => {

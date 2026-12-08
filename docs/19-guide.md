@@ -950,6 +950,22 @@ CacheStorage is not HTTP network cache. Unknown Firefox partitions and
 auto-increment stores stay guarded rather than displaying a false success.
 No command falls back to clearing the entire environment.
 
+**HTTP network cache is a separate, optional type.** The cleanup surface accepts
+`{"operation":{"action":"site_capabilities"}}` to check the running environment;
+this read-only request never opens a closed environment, even when
+`start_if_closed:true` is supplied. With `http_cache:true`, the same signed
+`site_plan`/`site_apply` flow uses Fury's built-in, source-verified helper. An
+unqualified core or missing helper keeps this type disabled; other supported
+types remain available. Close normally and reopen only when the service asks
+for it—no page is silently closed, navigated or restarted.
+
+The network-cache result is `submitted`, meaning the exact first-party cleanup
+request completed. Its `before` and `remaining` are `null`: no exact per-site
+count/readback API exists, and a completed request is not a claim of an empty
+cache. Other origins, ports and third-party partitions stay outside this scope.
+The currently qualified Linux build is separate from the installed Windows
+core; an unsupported Windows/Firefox build is not silently treated as qualified.
+
 **Handle repeats and cancellation explicitly.** Group changes, focus and
 irreversible Cookie/cleanup commands require `Idempotency-Key`. The same key
 and payload read the known response; a different payload conflicts, and work

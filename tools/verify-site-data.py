@@ -25,6 +25,8 @@ WS=IDENTITY['WS']
 class Origin(http.server.BaseHTTPRequestHandler):
     embedded=''
     def do_GET(self):
+        if self.path=='/http-cache-status':
+            body=json.dumps(self.server.http_hits).encode();self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return
         if self.path=='/http-cache-fixture':
             name=self.headers.get('Host','')
             self.server.http_hits[name]=self.server.http_hits.get(name,0)+1
@@ -228,7 +230,7 @@ def cache_extension(agent,profile):
     return agent.call('extensions.install',dict(profile_id=profile,files=[dict(path=name,b64=base64.b64encode(value.encode()).decode()) for name,value in files.items()]))
 
 
-def qualify_http_cache(opened,port,server,other,extension):
+def qualify_http_cache(opened,port,server,other,extension,agent=None,profile=None,expected=True,home=None):
     with contextlib.closing(WS(opened['ws_endpoint'])) as client:
         urls=[f'http://{host}:{port}/' for host in ['a.site.localhost','b.other.localhost','c.peer.localhost','sibling.site.localhost']]+[f'http://a.site.localhost:{other.server_address[1]}/']
         Origin.embedded=urls[0]+'partition'
@@ -255,12 +257,47 @@ def qualify_http_cache(opened,port,server,other,extension):
         for _,session in pages:assert evaluate(client,session,fetch)=='HTTP_CACHE_FIXTURE'
         assert evaluate(client,third_session,fetch)=='HTTP_CACHE_FIXTURE'
         assert {**server.http_hits,**other.http_hits}==before,'Control second request hits actual HTTP cache on all origins'
-        targets=client.call('Target.getTargets',{})['targetInfos']
-        worker=next((t['targetId'] for t in targets if t['type']=='service_worker' and t['url']==f"chrome-extension://{extension['id']}/worker.js"),None)
-        assert worker,'Actual loaded cache qualification extension worker'
-        session=client.call('Target.attachToTarget',dict(targetId=worker,flatten=True))['sessionId']
-        result=evaluate(client,session,f'fixtureClearCache({json.dumps(urls[0])})')
-        assert result==dict(ok=True),f'First-party-only origin-filtered removeCache capability: {result}'
+        if agent is None:
+            targets=client.call('Target.getTargets',{})['targetInfos']
+            worker=next((t['targetId'] for t in targets if t['type']=='service_worker' and t['url']==f"chrome-extension://{extension['id']}/worker.js"),None)
+            assert worker,'Actual loaded cache qualification extension worker'
+            session=client.call('Target.attachToTarget',dict(targetId=worker,flatten=True))['sessionId']
+            result=evaluate(client,session,f'fixtureClearCache({json.dumps(urls[0])})')
+            assert result==dict(ok=True),f'First-party-only origin-filtered removeCache capability: {result}'
+        else:
+            def manage(operation,request=None,**kw):return agent.call('profile.cookies.manage',dict(id=profile,request_id=request or str(uuid.uuid4()),operation=operation),**kw)
+            capability=manage(dict(action='site_capabilities'))
+            assert capability==dict(http_cache=expected,http_cache_code=None if expected else 'sc.httpUnsupported'),capability
+            roots=list((home/'support/site-http-cache').glob('*'));assert len(roots)==1
+            helper_root=roots[0];original_worker=(helper_root/'worker.js').read_bytes();manifest=json.loads((helper_root/'manifest.json').read_bytes())
+            public=base64.b64decode(manifest['key']);digest=IDENTITY['hashlib'].sha256(public).hexdigest()[:32]
+            helper_id=''.join(chr(ord('a')+int(n,16)) for n in digest)
+            assert manifest['permissions']==['browsingData'] and not any(k in manifest for k in ['host_permissions','content_scripts','externally_connectable','web_accessible_resources'])
+            for targets in [client.call('Target.getTargets')['targetInfos']]:
+                assert not any(t.get('attached') for t in targets if t['type']=='service_worker' and t['url']==f'chrome-extension://{helper_id}/worker.js'),'Agent helper worker sessions are detached before returning a capability'
+            input=dict(origin=urls[0].rstrip('/'),cookies=False,local_storage=False,indexed_db=False,cache_storage=False,http_cache=True)
+            plan=manage(dict(action='site_plan',input=input));assert plan['http_cache']==expected and plan['can_apply']==expected
+            assert 'http_cache_bytes' not in plan and 'http_cache_count' not in plan
+            if not expected:
+                manage(dict(action='site_apply',input=input,token=plan['token'],ack=True),error=True,code='sc.httpUnsupported')
+            else:
+                manage(dict(action='site_apply',input=input,token=plan['token'],ack=False),error=True,code='sc.confirmRequired')
+                (helper_root/'worker.js').write_bytes(b'UNTRUSTED_HELPER')
+                try:
+                    unknown=manage(dict(action='site_capabilities'));assert unknown==dict(http_cache=False,http_cache_code='sc.helperDamaged')
+                    manage(dict(action='site_apply',input=input,token=plan['token'],ack=True),error=True,code='sc.changed')
+                    assert (helper_root/'worker.js').read_bytes()==b'UNTRUSTED_HELPER','The product never silently repairs tampering'
+                finally:(helper_root/'worker.js').write_bytes(original_worker)
+                apply=dict(action='site_apply',input=input,token=plan['token'],ack=True);request=str(uuid.uuid4())
+                result=manage(apply,request=request)
+                assert result['state']=='applied' and result['results']==[dict(kind='http_cache',state='submitted',before=None,remaining=None)],result
+                manage(apply,request=request,error=True,code='ck.alreadyHandled')
+            # No worker attachment is kept while waiting for actual idle eviction.
+            helper_url=f'chrome-extension://{helper_id}/worker.js';end=time.monotonic()+65
+            while any(t['url']==helper_url for t in client.call('Target.getTargets')['targetInfos']):
+                assert time.monotonic()<end,'Trusted extension worker becomes idle with all Agent sessions detached';time.sleep(.25)
+            assert manage(dict(action='site_capabilities'))==capability,'A genuine sleeping worker is restarted in its exact scope'
+            print('SITE_HTTP_CACHE_TRUSTED_HELPER: PASS (source-owned identity/files/least permission; actual signed plan and irreversible confirmation; '+('verified kernel dispatch returns no invented count' if expected else 'old kernel rejected without any cache deletion')+'; actual idle worker eviction and exact-scope wake; no new tab or business-page navigation)',flush=True)
         # Fresh tabs avoid mistaking a live renderer response cache for disk-cache isolation.
         fresh=[page(client,url+('embed' if n==1 else '')) for n,url in enumerate(urls)]
         for _,session in fresh:client.call('Network.setCacheDisabled',dict(cacheDisabled=False),session)
@@ -270,10 +307,10 @@ def qualify_http_cache(opened,port,server,other,extension):
         after={**server.http_hits,**other.http_hits}
         counts={key:after.get(key,0)-value for key,value in before.items()}
         print('SITE_HTTP_CACHE_REAL_DELTAS',counts,flush=True)
-        assert counts=={urlsplit(url).netloc:(1 if n==0 else 0) for n,url in enumerate(urls)},f'Actual origin-cache eviction request deltas (target must refetch once; third-party partition must keep hitting): {counts}'
+        assert counts=={urlsplit(url).netloc:(1 if n==0 and expected else 0) for n,url in enumerate(urls)},f'Actual origin-cache eviction request deltas (target must refetch once only with verified support; third-party partition must keep hitting): {counts}'
         alive={t['targetId'] for t in client.call('Target.getTargets',{})['targetInfos']}
         assert all(target in alive for target,_ in pages)
-        print('SITE_HTTP_CACHE_QUALIFICATION: PASS (actual ID-bound MV3 extension; first-party-only exact-origin removeCache; fresh renderers; A refetched once, third-party OOPIF/B/C/sibling/other-port retain HTTP cache hits; all original pages retained; no public message entry)',flush=True)
+        print('SITE_HTTP_CACHE_QUALIFICATION: PASS (actual ID-bound MV3 extension; '+('first-party-only exact-origin removeCache; fresh renderers; A refetched once' if expected else 'unsupported core zero cache writes; fresh renderers all retain hits')+', third-party OOPIF/B/C/sibling/other-port retain HTTP cache hits; all original pages retained; no public message entry)',flush=True)
 
 def qualify(opened,port):
     with contextlib.closing(WS(opened['ws_endpoint'])) as client:
@@ -730,6 +767,34 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
     assert not site_button('Clear confirmed data').get_state_set().contains(Atspi.StateType.SENSITIVE)
     assert inspect(session,'localStorage.length')==0
     print('SITE_CLEANUP_LINUX_NATIVE: PASS (actual GTK/WebKit controls; explicit origin and irreversible confirmation; changed-plan rejection before writes; '+('LocalStorage/IndexedDB clear; Cookie/CacheStorage controls disabled and data retained' if gecko else 'Cookie/LocalStorage/IndexedDB/CacheStorage clear')+'; independent browser readback; peer storage and both original pages retained; recheck is read-only)',flush=True)
+    if getattr(args,'http_cache_helper',False):
+        expected=getattr(args,'expect_http_cache',False)
+        option=control('HTTP network cache',Atspi.Role.CHECK_BOX)
+        IDENTITY['WAIT'](lambda:option.get_state_set().contains(Atspi.StateType.SENSITIVE)==expected,'Native HTTP-cache capability checkbox matches actual core',15)
+        assert not option.get_state_set().contains(Atspi.StateType.CHECKED),'Network cache never selected by default'
+        if expected:
+            for attached in (session,other):client.call('Network.setCacheDisabled',dict(cacheDisabled=False),attached)
+            for label in ['Cookies','LocalStorage','IndexedDB databases','Offline caches (CacheStorage)']:
+                if control(label,Atspi.Role.CHECK_BOX).get_state_set().contains(Atspi.StateType.CHECKED):action(label,Atspi.Role.CHECK_BOX)
+            action('HTTP network cache',Atspi.Role.CHECK_BOX)
+            def warm():
+                assert inspect(session,"fetch('/http-cache-fixture').then(r=>r.text())")=='HTTP_CACHE_FIXTURE'
+                assert inspect(other,"fetch('/http-cache-fixture').then(r=>r.text())")=='HTTP_CACHE_FIXTURE'
+            def stats():return inspect(session,"fetch('/http-cache-status').then(r=>r.json())")
+            warm();before=stats();warm();assert stats()==before,'Actual GTK cache controls start with real cache hits'
+            site_button('Preview cleanup').get_action_iface().do_action(0)
+            text('Network cache has no exact per-site count or readback.')
+            action(consent,Atspi.Role.CHECK_BOX);site_button('Clear confirmed data').get_action_iface().do_action(0)
+            text('Selected cleanup requests completed');text('Cleanup request completed')
+            warm();after=stats();host=urlsplit(origin).netloc;assert after[host]==before[host]+1
+            assert all(after[key]==value for key,value in before.items() if key!=host),'Other cached origins retained after actual GTK confirmation'
+            site_button('Check current data').get_action_iface().do_action(0);text('Network cache has no exact per-site count or readback.');assert stats()==after
+        else:text('This browser build has not exposed verified first-party HTTP cache cleanup.')
+        for width,height in [(1280,800),(900,560)]:
+            capture(desktop.pid,width,height,HERE.parent/f'dist-win/site-http-cache-linux-native-{width}.png')
+            control('HTTP network cache',Atspi.Role.CHECK_BOX).get_component_iface().scroll_to(Atspi.ScrollType.TOP_EDGE)
+            capture(desktop.pid,width,height,HERE.parent/f'dist-win/site-http-cache-linux-native-{width}.png')
+        print('SITE_HTTP_CACHE_LINUX_NATIVE: PASS (actual GTK/WebKit exact HTTP option; '+('explicit preview/consent; real target refetch with peers retained; request-only result; no invented counts; recheck read-only' if expected else 'old-core disabled with explanation and other storage usable')+'; original pages retained)',flush=True)
     if getattr(args,'workspace_api',False):
         site_button('Close').get_action_iface().do_action(0)
         button('Settings').get_action_iface().do_action(0)
@@ -789,6 +854,9 @@ def run(args):
                 starts=[f'http://a.site.localhost:{port}/',f'http://b.other.localhost:{port}/embed',f'http://c.peer.localhost:{port}/',f'http://a.site.localhost:{other.server_address[1]}/'];Origin.embedded=starts[0]+'partition'
             profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='Site data fixture',notes='',tags=[],status='',persona_id=persona,fp_seed=7654321,proxy_id=None,allow_no_proxy=True,timezone='Etc/UTC',languages=['en-US','en'],start_urls=starts,overrides=overrides,last_opened_at=None))['id']
             extension=cache_extension(agent,profile) if getattr(args,'http_cache_qualify',False) else None
+            if getattr(args,'http_cache_helper',False):
+                agent.call('profile.cookies.manage',dict(id=profile,request_id=str(uuid.uuid4()),operation=dict(action='site_capabilities')),error=True,code='api.startRequired')
+                assert profile not in agent.call('status')['running'],'Capability discovery must not open a closed environment'
             opened=agent.call('profile.launch',dict(id=profile,cdp=True,headless=True))
             if gecko:
                 if args.qualify_only:qualify_gecko(opened,port)
@@ -806,6 +874,7 @@ def run(args):
                     assert gecko_evaluate(opened,starts[0]+'partition',f'({READ_OFFLINE})()',True)==dict(db='GECKO_PARTITION_SECRET',cache='GECKO_PARTITION_SECRET')
                     print('GECKO_STORAGE_REOPEN: PASS (normal managed stop/relaunch; old signed plan rejected; target deletion persists; B/C/other-port and third-party database/cache values retained across browser restart)',flush=True)
             elif getattr(args,'http_cache_qualify',False):qualify_http_cache(opened,port,server,other,extension)
+            elif getattr(args,'http_cache_helper',False):qualify_http_cache(opened,port,server,other,None,agent,profile,getattr(args,'expect_http_cache',False),home)
             elif args.qualify_only:qualify(opened,port)
             else:managed(agent,profile,opened,port,other.server_address[1])
             if getattr(args,'workspace_api',False):managed_api(agent,home,profile,opened,port,gecko)
@@ -815,9 +884,11 @@ def run(args):
                     if gecko:target=f'http://a.site.localhost:{port}/';peer=f'http://b.other.localhost:{port}/embed'
                     else:
                         client=native_stack.enter_context(contextlib.closing(WS(opened['ws_endpoint'])))
-                        target,_=page(client,f'http://a.site.localhost:{port}/');peer,_=page(client,f'http://b.other.localhost:{port}/')
-                    previous={k:os.environ.get(k) for k in ['FURY_SITE_DATA_WS','FURY_SITE_DATA_ORIGIN','FURY_SITE_DATA_PEER','FURY_SITE_DATA_ENGINE']}
-                    os.environ.update(FURY_SITE_DATA_WS=opened['ws_endpoint'],FURY_SITE_DATA_ORIGIN=f'http://a.site.localhost:{port}',FURY_SITE_DATA_PEER=f'http://b.other.localhost:{port}',FURY_SITE_DATA_ENGINE='gecko' if gecko else 'chromium')
+                        target,original_session=page(client,f'http://a.site.localhost:{port}/');peer,original_peer_session=page(client,f'http://b.other.localhost:{port}/')
+                        if getattr(args,'http_cache_helper',False):
+                            for attached in (original_session,original_peer_session):client.call('Network.setCacheDisabled',dict(cacheDisabled=False),attached)
+                    previous={k:os.environ.get(k) for k in ['FURY_SITE_DATA_WS','FURY_SITE_DATA_ORIGIN','FURY_SITE_DATA_PEER','FURY_SITE_DATA_ENGINE','FURY_SITE_HTTP_EXPECTED','FURY_SITE_HTTP_FIXTURE']}
+                    os.environ.update(FURY_SITE_DATA_WS=opened['ws_endpoint'],FURY_SITE_DATA_ORIGIN=f'http://a.site.localhost:{port}',FURY_SITE_DATA_PEER=f'http://b.other.localhost:{port}',FURY_SITE_DATA_ENGINE='gecko' if gecko else 'chromium',FURY_SITE_HTTP_EXPECTED='1' if getattr(args,'expect_http_cache',False) else '0',FURY_SITE_HTTP_FIXTURE='1' if getattr(args,'http_cache_helper',False) else '0')
                     try:
                         if os.name=='nt':IDENTITY['native'](args,agent,home,profile,'verify-site-data-panel.mjs',[(900,560)] if args.compact_only else None)
                         else:
@@ -849,5 +920,5 @@ def run(args):
     print('SITE_DATA_CLEANUP: PASS (owned browsers/Agent/origins/profile scratch reclaimed; user data/settings retained)',flush=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--gecko-root',type=Path);p.add_argument('--gecko-archive',type=Path);p.add_argument('--qualify-only',action='store_true');p.add_argument('--http-cache-qualify',action='store_true');p.add_argument('--workspace-api',action='store_true');p.add_argument('--desktop',type=Path);p.add_argument('--compact-only',action='store_true')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--gecko-root',type=Path);p.add_argument('--gecko-archive',type=Path);p.add_argument('--qualify-only',action='store_true');p.add_argument('--http-cache-qualify',action='store_true');p.add_argument('--http-cache-helper',action='store_true');p.add_argument('--expect-http-cache',action='store_true');p.add_argument('--workspace-api',action='store_true');p.add_argument('--desktop',type=Path);p.add_argument('--compact-only',action='store_true')
     run(p.parse_args())

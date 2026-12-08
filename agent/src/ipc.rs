@@ -3259,7 +3259,8 @@ impl Agent {
                     .ok_or_else(|| anyhow::anyhow!("profile.operationUnavailable"))?;
                 // The worker owns launch -> exchange -> normal close. A vanished
                 // client drops only this waiter, never the mandatory cleanup.
-                tokio::spawn(agent.exchange_cookies(id, incoming, actor, request, None, true)).await
+                let start = !matches!(&incoming,cookies::Exchange::Manage(crate::cookies::manage::Request::SiteCapabilities{}));
+                tokio::spawn(agent.exchange_cookies(id, incoming, actor, request, None, start)).await
                     .map_err(|_| Coded { code: "ck.outcomeUnknown", message: "ck.outcomeUnknown".into() })?
             }
 
@@ -4292,11 +4293,16 @@ impl Agent {
         // than from the database: the directory is what the browser will
         // actually be handed, and a row saying otherwise after a bundle arrived
         // from a colleague's machine would be a row that is wrong.
-        let extensions: Vec<std::path::PathBuf> =
-            crate::ext::installed(&paths::extensions_dir(&profile.id))
+        let installed = crate::ext::installed(&paths::extensions_dir(&profile.id));
+        if installed.iter().any(|e|e.id==crate::cookies::http_cache::id()) {
+            return Err(Coded{code:"sc.helperConflict",message:"sc.helperConflict".into()}.into());
+        }
+        let mut extensions: Vec<std::path::PathBuf> =
+            installed
                 .into_iter()
                 .map(|e| std::path::PathBuf::from(e.path))
                 .collect();
+        if !is_gecko && wants_cdp {extensions.push(crate::cookies::http_cache::install()?);}
 
         if is_gecko {let _=std::fs::remove_file(dir.join("WebDriverBiDiServer.json"));}
         let mut child = launcher::spawn(&launcher::LaunchSpec {

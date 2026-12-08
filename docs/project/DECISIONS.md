@@ -2882,3 +2882,35 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   desktop quit. The fixture now deliberately restarts its same isolated Agent
   after manager exit, then reads actual extension version/storage from Chromium.
   This verifies persisted state without weakening normal product shutdown.
+
+## 2026-12-08 — Exact first-party HTTP cache reaches a real Linux product flow
+
+- Original full158 core and strict request-count matrix pass. The old widened
+  delta2 counterexample stays retained; patched core produces target delta1 and
+  zero deltas for other origins/ports/sibling and actual OOPIF third-party cache.
+- An explicit read-only settings marker opens only this qualified capability.
+  Source-owned fixed-ID/content-addressed helper has browsingData only; no web
+  message/host/content-script entry. Original lifecycle/permissions/HMAC/receipts
+  execute the optional type, return submitted/null counts, and never global-clear.
+- Actual MV3 idle eviction+scope wake exposed that a worker must be accessed via
+  a current ServiceWorker-capable CDP page session. All attachments are detached.
+  Browser target IDs changed across connections, invalidating signed plans;
+  switched that identity to the managed endpoint digest, stable within one run.
+- Actual GTK preview/consent/delete/refetch/peer-retention/recheck passes. Fixture
+  page() had disabled caching on its original CDP attachment; changing a second
+  attachment alone did not reenable it. Both owned sessions now explicitly enable
+  cache; original hit/refetch assertions retained. No product-side cache overrides.
+- Newly loop-mounted cold484MB core occasionally exceeds the existing2s version
+  probe. Explicit actual --version pre-read qualifies this local verification;
+  no version spoof, product timeout change, or installed-cold-start fix claim.
+- Windows/Linux old cores stay readonly unsupported with zero cache deltas and
+  other data cleanup available; Windows new-core build/qualification still open.
+  Full942 pass/0fail/2oldignored, real team/current-permission/encrypted handoff,
+  Gecko159 original storage and native regressions pass. Team's initial422 was a
+  stale2026-12-06 server artifact; rebuilding current source preserves assertions.
+- Full+203incremental core builds reuse the original image, end with source
+  rollback and unmount; no extra checkout/core tree or user installation. Source,
+  built artifacts and actual runtime results remain separate; parent totals stay.
+- Final native owner exited0; minimal bindings now saved. GitHub direct EOF was
+  resolved using the existing credential-free fixed system proxy in task child
+  environments only; Fork parent/admin verified, no OS proxy change.
