@@ -63,10 +63,13 @@ if (!triple) {
 // reports as missing, in a message that names the triple and not the extension.
 const exe = triple.includes('windows') ? '.exe' : ''
 
-console.log('==> cargo build --locked --release -p fury-agent')
+const debug = process.argv.slice(2).includes('--debug')
+if (process.argv.slice(2).some(arg => arg !== '--debug')) throw new Error('Expected only --debug or no arguments')
+const profileArgs = debug ? [] : ['--release']
+console.log(`==> cargo build --locked ${debug ? '' : '--release '}-p fury-agent`)
 let build
 try {
-  build = run('cargo', ['build', '--locked', '--release', '-p', 'fury-agent', '--message-format=json'], {
+  build = run('cargo', ['build', '--locked', ...profileArgs, '-p', 'fury-agent', '--message-format=json'], {
     stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 32 * 1024 * 1024,
   })
 } catch (error) {

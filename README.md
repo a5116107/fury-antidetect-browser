@@ -221,7 +221,7 @@ Point it at a core binary if it is not beside the agent:
 FURY_CORE=/path/to/Chromium cargo run -p fury-agent -- serve
 ```
 
-Launch a persona directly, without any store, to see the spoofing work:
+Launch a persona directly, without creating a saved environment:
 
 ```bash
 cargo run -p fury-agent -- launch shared/personas/windows-11-rtx4060-1920x1080.json --proxy socks5://user:pass@exit.example:1080
@@ -230,6 +230,9 @@ cargo run -p fury-agent -- launch shared/personas/windows-11-rtx4060-1920x1080.j
 By default, the CLI derives timezone, a country-based language list and coordinates from the
 proxy exit, using the same checker as desktop launches. Pass `--timezone`,
 `--country`, `--lang` or `--geo` to override the corresponding value.
+If the exit lookup has no timezone or country, the CLI logs the missing facts
+and uses UTC and en-US; missing coordinates remain unset. Global front-proxy
+settings still apply to the lookup and to the browser's traffic.
 
 ## Automation
 

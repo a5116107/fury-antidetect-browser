@@ -2775,3 +2775,27 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - 最终旧type回归独立CDP观察到目标框value为空、activeElement无id而document.hasFocus为true：鼠标输入回执并不证明该字段已获焦。旧type原位在点击前保存隔离世界中的真实节点，点击后复核同document／同节点／可编辑并focus，然后再发原native typing；失效则不发文本。保留原失败及相同目标独立值读回断言，不放宽新表单、文件或登录权限。
 - 最终源码工程914 Rust通过、0失败、2原ignored；上传／表单／旧19＋脚本4／标签4的Windows与Linux实际回归、29工具原生检测、11兼容路由保持通过。两平台正式MCP私有根及上传快照目录读盘点均0。历史拒删探针只读复核仍95文件／7进程，因它仍运行，字节增长为43,964,261；未尝试关闭／删除／换工具，释放者仍为host/operator。新过渡前端88QERer3.js3014529B、HdLL1aZi.js3025514B、CIe_Fc9v.js3025610B均留在原宿主保护assets根，当前CJXo8hjS/COL6YlfR正常使用。
 - 普通表单／HTTP请求体修复提交bb6513a1ba1142fb590cc25498c3031ed955ae59；一次性上传／原输入焦点修复cb277a7e3931c53143a795f4a1d3491fbc9d2773均已推送a5116107官方Fork的custom/main，独立ls-remote确认一致。实际GitHub fork.parent=furyteamtop/fury-antidetect-browser、Actions=false、上游push禁用；PiBrowse原目录干净未改。最终Agent/sidecar Win cce2e676…与Linux b427d18c…精确一致，原生最终29工具检测通过。只交付源码与隔离验证产物，不发行／安装／触及真实会话；全局原AG09等未完父项不因这两个分支关单。
+
+
+## 2026-12-08 — CLI runtime evidence and Tauri artifact ownership
+
+- CLI exit follow-up was validated in actual Windows/Linux Chromium: five
+  cases each read timezone, language/UI locale and explicit/inferred coordinates,
+  plus real page traffic through the same local authenticated proxy. Missing
+  facts use warned defaults; checker URLs and provider text stay out of logs.
+- A repeated Windows run reproduced a real artifact regression: Tauri2.7.4
+  replaced target/debug/fury-agent.exe with the old cce2e676 sidecar after the
+  workspace test. The old Berlin result and SHA remain in cli-launch-sidecar-red.log.
+  Rust build now suppresses only its own externalBin copy via process-local
+  config; the packaging config, signed sidecar and installed MCP path remain
+  stable. No snapshot/restore race, duplicate executable name or cache reset.
+  Dev staging builds debug explicitly; release staging stays release.
+- Actual full workspace: 922 passed, 0 failed, 2 old ignored. Win Cargo SHA
+  072090ac and Linux release SHA0e7c8d7b each survive desktop/workspace builds;
+  real CLI journeys pass afterwards. Linux uses installed Rust1.100 per-command
+  instead of default1.92, plus the existing private display/keyring lifecycle;
+  no global toolchain change or new Python environment was required.
+- Original PM14/EW26/AG17 counts and all provider/physical-device/signing/
+  independent-restore waits remain. Source and isolated checks only; no install,
+  external service migration, user profile or OS-proxy changes. Historical
+  host-rejected probe/assets were neither deleted nor retried.

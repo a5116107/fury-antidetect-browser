@@ -31,6 +31,7 @@
 /// mirror deploy/push.sh, which is the script this kit exists to let somebody
 /// run.
 
+#[cfg(not(test))]
 fn pack_server_kit() {
     use std::path::Path;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -57,6 +58,7 @@ fn pack_server_kit() {
     tar.into_inner().expect("finish tar").finish().expect("finish gzip");
 }
 
+#[cfg(not(test))]
 fn append_without_target<W: std::io::Write>(
     tar: &mut tar::Builder<W>,
     dir: &std::path::Path,
@@ -80,7 +82,76 @@ fn append_without_target<W: std::io::Write>(
     }
 }
 
+// The bundler reads tauri.conf.json itself. The Rust build must not copy a
+// sidecar over Cargo's independently built fury-agent executable (including
+// while Cargo is compiling workspace packages in parallel).
+fn build_config_without_sidecar_copy(mut config: serde_json::Value) -> serde_json::Value {
+    let object = config
+        .as_object_mut()
+        .expect("TAURI_CONFIG must be an object");
+    let bundle = object
+        .entry("bundle")
+        .or_insert_with(|| serde_json::json!({}));
+    if !bundle.is_null() {
+        bundle
+            .as_object_mut()
+            .expect("TAURI_CONFIG.bundle must be an object")
+            .insert("externalBin".into(), serde_json::json!([]));
+    }
+    config
+}
+
+#[cfg(not(test))]
 fn main() {
     pack_server_kit();
-    tauri_build::build()
+    let config = std::env::var("TAURI_CONFIG")
+        .map(|value| serde_json::from_str(&value).expect("valid TAURI_CONFIG"))
+        .unwrap_or_else(|_| serde_json::json!({}));
+    // This environment belongs only to this build-script process, not to the
+    // Cargo parent, generated application context or packaging CLI.
+    std::env::set_var(
+        "TAURI_CONFIG",
+        build_config_without_sidecar_copy(config).to_string(),
+    );
+    tauri_build::build();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_config_without_sidecar_copy;
+    use serde_json::json;
+
+    #[test]
+    fn rust_build_does_not_stage_sidecars_over_cargo_outputs() {
+        assert_eq!(
+            build_config_without_sidecar_copy(json!({})),
+            json!({"bundle":{"externalBin":[]}})
+        );
+    }
+
+    #[test]
+    fn packaging_and_other_custom_configuration_stay_unchanged() {
+        let original = json!({"build":{"devUrl":"http://localhost:5273"},
+            "bundle":{"externalBin":["binaries/fury-agent"],"active":true,"windows":{"nsis":{"installMode":"currentUser"}}}});
+        let mut expected = original.clone();
+        expected["bundle"]["externalBin"] = json!([]);
+        assert_eq!(
+            build_config_without_sidecar_copy(original.clone()),
+            expected
+        );
+        assert_eq!(
+            original["bundle"]["externalBin"],
+            json!(["binaries/fury-agent"])
+        );
+        assert_eq!(
+            build_config_without_sidecar_copy(json!({"bundle":null})),
+            json!({"bundle":null})
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "TAURI_CONFIG must be an object")]
+    fn invalid_build_configuration_is_not_silently_discarded() {
+        build_config_without_sidecar_copy(json!([]));
+    }
 }

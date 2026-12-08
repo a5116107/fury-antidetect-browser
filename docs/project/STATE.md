@@ -1,22 +1,16 @@
 # Project state
 <!-- resume:start -->
-Fury/main->origin/custom/main;upload cb277a7 synced;forms bb6513a;§38.12.3–4 verified.
-EW26=12verified/10partial/4pending;PM14=11verified/3partial;AG17=4verified/2partial/11pending.
-OriginalAG09 uploads1+ordinaryforms1+tabs4+legacy19+workflow4=29;fullparent partial.
-Win/Linux Chromium158+Camoufox159 desktop grant/native selection/server exactbytes PASS.
-20MiB/300s/20receipts;native cancel/copy/revoke;crossrun/tab/node/change guards;no path tool.
-Actual five-minute expiry removes snapshot without requests, bothOS PASS;used bytes runowned.
-UUID race/replay/conflict/closedtab;shared unknown receipt survives cancelled stateclone.
-Legacy type focus red actual valueempty/activebody;bound node+focus before input green.
-914RustPASS/0failed/2oldignored;TS/Vite/ruff/rustfmtPASS;11compatibility dualcorePASS.
-Finalagents Wincce2e676/Linuxb427d18c;sidecarsmatch;frontendCJXo8hjS/COL6YlfR.
-Win/Linux nativechooser/themes900/1280 PASS;29catalog;form+original19/4+tabs retained.
-CLI exit: `cargo test -p fury-agent --bin fury-agent cli_exit_context_tests` 5/5 PASS; follows proxy timezone/country/location; explicit flags win; workspace fmt reports existing diffs.
-Next AG09 per-run network/console/trace metadata+explicit grants;connector/AG04 remain open.
-One original checkout;source+isolated only;no install/userdata/teamservice/OSproxy edits.
+Fury main->origin/custom/main;CLI217db7a;runtime/build-copy fix verified;source-only delivery.
+PM14=11verified/3partial;EW26=12verified/10partial/4pending;AG17=4verified/2partial/11pending.
+CLI follows exit timezone/country/position;flags win;unknown UTC/en-US/no-position warned.
+Win/Linux actual CLI5 cases each PASS;checker+page same relay;no URL/provider secrets logged.
+Cargo workspace922 PASS/0failed/2oldignored;build-artifact regression3 included.
+Tauri2.7.4 overwrote standalone Agent with old sidecar;RED retained;build-only copy now disabled.
+Win before/after workspace SHA072090ac equal;Linux desktop SHA0e7c8d7b equal;CLI5each/cleanup PASS.
+AG09 original29tools/forms/uploads validated in plan;observability/connector/AG04 remain open.
+One checkout;source+isolated only;no install/userdata/teamservice/OSproxy changes.
 Host-held probe fury-tab-bidi-k_2es_b2 95files43964261B+7processes;original cleanup rejected.
-Operator releases originalPowerShell;no split/alternate/retry;formaltest roots reclaimed.
-Historical host-rejected assets retained;old88QERer3/HdLL1aZi/CIe_Fc9v;currentCJXo8hjS.
+Host/operator release only;no split/alternate/retry;protected historical assets retained.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,

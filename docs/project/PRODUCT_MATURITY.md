@@ -3192,3 +3192,39 @@ AG 原总计 17：4 verified（06／07／08／16）、2 partial（05／09）、1
 EW26=12 verified／10 partial／4 pending，PM14=11 verified／3 partial 均不变。
 Firefox AG01–04、剩余 MCP 授权工具与安装／签名／物理设备等原缺口不因本项
 通过而记 done；其下一条源码任务沿 §38.12 的本地标签／表单／观测授权推进。
+
+
+### 38.14 独立启动的出口指纹与构建一致性（2026-12-08）
+
+该修复属于已有代理／自动配置及 PM14 交付链路，不新建父项或改变 PM14／
+EW26／AG17 的原验收数。原 `fury-agent launch` 固定报告 Europe/Berlin，
+现在复用桌面 `Agent::resolve_exit` 与已配置前置链路，未指定的时区、国家语言、
+坐标来自一次代理出口查询；`--timezone`／`--country`／`--lang`／`--geo` 明确覆盖。
+缺时区／国家分别警示并用 UTC／en-US；缺坐标保持未设置。显式语言不误报默认
+en-US。日志只写失败类别，不回显带凭据的 checker URL 或供应商正文。
+
+真实 CLI 验证沿 `tools/verify-cli-launch.py`，用本地认证代理和新建环境，独立
+从 Chromium 读取时区／语言／UI locale／有效坐标，随后真实网页经过同一出口。
+覆盖自动识别、各字段覆盖、语言独立覆盖、语言高于国家及 HTTP429 未知回退。
+正常 stop／进程／数据回收独立验证，Windows 与 Linux 每个平台五条实际旅程。
+Linux 复用现有独立 X11／DBus／Secret Service，不调用操作者的密钥环或需订阅服务。
+
+再次真实 Windows 验证暴露 Tauri2.7.4 的 `copy_binaries` 会删除 Cargo 同名 Agent
+后复制旧 sidecar：实际 SHA cce2e676…及网页 Berlin 是原反例，而不是测试不稳定。
+桌面 Rust build 原位只在自身进程内覆写合并配置的 externalBin 为 []，不再复制
+覆盖，避免与 workspace 并行构建竞争；打包 CLI 仍使用原 tauri.conf、原稳定 Agent
+文件名和签名 sidecar。开发入口显式构建 debug Agent，发行入口仍构建 release；
+无新增内核／服务／安装器旁路。原臆测“必须在 Rust 编译时复制 sidecar”的 CI
+注释删除，保留真正的 release staging。
+
+`cargo test --locked --workspace` 实际 922 通过／0失败／2原有忽略，含新增三项
+配置合并／不覆盖／非法配置回归。Windows 同一源码 Agent 在全仓测试前后 SHA
+均为 `072090ac…`，随后五条真实 CLI 再次通过。实际 debug staging 的 SHA 与
+Cargo 输出一致。Linux 桌面三项测试实际通过，Agent 在构建前后 SHA 均为
+`0e7c8d7b…`，随后五条真实 CLI 及独立 X11／DBus／密钥环回收通过。最小证据：`dist-win/cli-launch-{windows,linux}-runtime.log`、
+`cli-launch-{linux-,}artifact-preservation.log`、`cli-launch-workspace-tests.log`、
+`cli-launch-sidecar-stage.log`，原失败 `cli-launch-sidecar-red.log`。
+
+这是源码与隔离验收交付，不更新已安装 Fury、不关闭实际用户环境、不改系统
+代理或外部团队服务。AG09 的观测／逐连接授权与 Firefox Playwright、EW12 的
+完整内核缓存验证仍保留原缺口。

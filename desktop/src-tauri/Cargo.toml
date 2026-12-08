@@ -11,6 +11,7 @@ rust-version.workspace = true
 tar = "0.4"
 flate2 = "1"
 tauri-build = { version = "2", features = [] }
+serde_json.workspace = true
 
 [dependencies]
 tar = "0.4"

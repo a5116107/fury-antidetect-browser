@@ -25,6 +25,10 @@ mod session;
 mod settings;
 mod update;
 
+#[cfg(test)]
+#[path = "../build.rs"]
+mod build_artifact_tests;
+
 use std::sync::Mutex;
 use std::time::Duration;
 

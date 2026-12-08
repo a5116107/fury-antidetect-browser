@@ -287,8 +287,14 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
     let exit_facts = match ipc::Agent::resolve_exit(exit_upstream, None).await {
         Ok(facts) => Some(facts),
         Err(error) => {
+            // Checkers may put credentials in their URL or response text.
+            // Record the failure class, never the raw request or provider body.
             tracing::warn!(
-                error = %error,
+                reason = if error.is::<geoip::NoIp>() {
+                    "checker_no_ip"
+                } else {
+                    "exit_lookup_failed"
+                },
                 exit_ms = exit_started.elapsed().as_millis() as u64,
                 "could not resolve the CLI proxy exit"
             );
@@ -304,6 +310,7 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
         tracing::warn!("launching with UTC: the proxy exit timezone is unknown");
     }
     if opt("--country").is_none()
+        && opt("--lang").is_none()
         && exit_facts
             .as_ref()
             .and_then(|facts| facts.country.as_deref())
@@ -313,6 +320,15 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
         tracing::warn!(
             "launching with en-US: the proxy exit country is unknown or has no locale row"
         );
+    }
+    if opt("--geo").is_none()
+        && exit_facts
+            .as_ref()
+            .and_then(|facts| facts.location.as_deref())
+            .and_then(ipc::parse_location)
+            .is_none()
+    {
+        tracing::warn!("launching without geolocation: the proxy exit position is unknown");
     }
     let (ctx, ui_locale) = launch_profile_context(
         opt("--timezone").as_deref(),
