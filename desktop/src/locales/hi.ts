@@ -1299,7 +1299,7 @@ export const hi: Record<Key, string> = {
   "ext.installedHeading": "एक्सटेंशन",
   "ext.loading": "पढ़ा जा रहा है…",
   "ext.none": "कोई इंस्टॉल नहीं है।",
-  "ext.restartHint": "प्रोफ़ाइल खुला है। यहाँ जो जोड़ा या हटाया जाता है वह अगली बार खुलने पर लागू होता है।",
+  "ext.restartHint": "एक्सटेंशन जोड़ने, अपडेट करने या हटाने से पहले यह परिवेश बंद करें। इसके पृष्ठ अपने-आप बंद नहीं होंगे।",
   "ext.remove": "हटाएँ",
   "ext.installed": "{name} {version} इंस्टॉल हुआ।",
   "ext.diskHeading": "डिस्क पर",

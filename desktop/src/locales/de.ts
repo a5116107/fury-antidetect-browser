@@ -1299,7 +1299,7 @@ export const de: Record<Key, string> = {
   "ext.installedHeading": "Erweiterungen",
   "ext.loading": "Wird gelesen …",
   "ext.none": "Keine installiert.",
-  "ext.restartHint": "Das Profil ist geöffnet. Was hier hinzugefügt oder entfernt wird, wirkt beim nächsten Öffnen.",
+  "ext.restartHint": "Schließe diese Umgebung, bevor du Erweiterungen hinzufügst, aktualisierst oder entfernst. Ihre Seiten werden nicht automatisch geschlossen.",
   "ext.remove": "Entfernen",
   "ext.installed": "{name} {version} installiert.",
   "ext.diskHeading": "Auf dem Datenträger",

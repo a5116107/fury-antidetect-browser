@@ -67,7 +67,6 @@ mod wg_stack;
 mod wg_tunnel;
 mod wireguard;
 
-use std::time::Duration;
 
 use fury_shared::fingerprint::samples;
 use relay::{Relay, Upstream};

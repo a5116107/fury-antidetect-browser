@@ -1299,7 +1299,7 @@ export const tr: Record<Key, string> = {
   "ext.installedHeading": "Uzantılar",
   "ext.loading": "Okunuyor…",
   "ext.none": "Kurulu uzantı yok.",
-  "ext.restartHint": "Profil açık. Burada eklenen ya da kaldırılan şey, bir sonraki açılışta etkili olur.",
+  "ext.restartHint": "Uzantı eklemeden, güncellemeden veya kaldırmadan önce bu ortamı kapatın. Sayfaları otomatik olarak kapatılmaz.",
   "ext.remove": "Kaldır",
   "ext.installed": "{name} {version} kuruldu.",
   "ext.diskHeading": "Diskte",

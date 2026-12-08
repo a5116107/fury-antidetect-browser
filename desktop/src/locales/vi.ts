@@ -1299,7 +1299,7 @@ export const vi: Record<Key, string> = {
   "ext.installedHeading": "Tiện ích mở rộng",
   "ext.loading": "Đang đọc…",
   "ext.none": "Chưa cài tiện ích nào.",
-  "ext.restartHint": "Hồ sơ đang mở. Những gì thêm hoặc gỡ ở đây có hiệu lực vào lần mở tiếp theo.",
+  "ext.restartHint": "Hãy đóng môi trường này trước khi thêm, cập nhật hoặc xóa tiện ích. Các trang sẽ không tự động đóng.",
   "ext.remove": "Gỡ",
   "ext.installed": "Đã cài {name} {version}.",
   "ext.diskHeading": "Trên ổ đĩa",

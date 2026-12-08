@@ -203,6 +203,7 @@ export function App() {
   const [gologin, setGologin] = useState(false);
   const [cookiesFor, setCookiesFor] = useState<Profile | null>(null);
   const [extFor, setExtFor] = useState<Profile | null>(null);
+  const extensionProfile = extFor ? profiles.find(p => profileKey(p) === profileKey(extFor)) ?? extFor : null;
   const [netFor, setNetFor] = useState<Profile | null>(null);
   const [healthFor, setHealthFor] = useState<Profile | null>(null);
   // The synchronised group, polled while it runs so the banner's counter and
@@ -2147,10 +2148,10 @@ export function App() {
         {netFor && netFor.proxy && (
           <NetworkReport proxy={netFor.proxy} onClose={() => setNetFor(null)} />
         )}
-        {extFor && (
+        {extensionProfile && (
           <Extensions
-            profile={extFor}
-            running={isOpenHere(extFor, { local, userId: me?.user_id, machine: shell.machine_name })}
+            profile={extensionProfile}
+            running={isOpenHere(extensionProfile, { local, userId: me?.user_id, machine: shell.machine_name })}
             onClose={() => setExtFor(null)}
           />
         )}

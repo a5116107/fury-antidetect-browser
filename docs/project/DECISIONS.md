@@ -2844,3 +2844,30 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - Duplicate front/import body loops and unreferenced LOCK_HEARTBEAT removed.
   Full core build is independent and still owned by its live handle; original
   parent acceptance/totals remain unchanged, no installation was performed.
+
+## 2026-12-08 — Preserve installed extensions on rejected updates
+
+- Existing CRX/staged installers removed the installed directory before parsing
+  and copying; real failing tests proved invalid JSON overwrote the old manifest
+  and missing staged files erased the original. The hand ZIP parser also panicked
+  on a central-directory offset of 0xffffffff. Original red evidence retained.
+- Replaced the parser in place with the already locked zip9.5.0, bounded/CRC
+  extraction and same-volume validate-then-publish. CRX and directory candidates
+  share publication and restoration; failed restoration retains its original.
+  Owned TempDir now releases failed staging, test roots and publication candidates.
+- Runtime install/remove hold the original running lock and reject open profiles.
+  Real external launch exposed App's stale extFor snapshot: the modal now takes
+  the current profile list, verified without closing/reopening the dialog.
+- Actual workspace936 pass/0 fail/2 old ignored. Actual Windows/Linux158 reject
+  16 bad ZIP/CRX inputs each without Agent loss, preserve installed ID/files and
+  actual extension storage, and complete valid ZIP/CRX/directory replacements.
+  Native WebView/GTK normal and external start/stop, 900/1280 and light/dark pass.
+- Linux verification's first absent endpoint was a fatal Chromium AF_UNIX path
+  overflow in deeply nested task TMPDIR, not an extension-load failure; shortening
+  only the owned fixture prefix fixes the original real endpoint/assertions.
+  GTK pressed theme controls are TOGGLE_BUTTON; accessibility state cache is
+  cleared before refreshed enabled-state reads. No injected UI state or sleeps.
+- Original full-core build hit a generated-header I/O error; read-only fsck exit0
+  and actual file hash/read passed. Original image/cache reused with j3/l4 and a
+  bounded wrapper owning runtime qualification, patch reversal and unmount.
+  Kernel acceptance/totals stay open; no real user installation/data was changed.

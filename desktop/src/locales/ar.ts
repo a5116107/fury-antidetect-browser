@@ -1299,7 +1299,7 @@ export const ar: Record<Key, string> = {
   "ext.installedHeading": "الإضافات",
   "ext.loading": "جارٍ القراءة…",
   "ext.none": "لا توجد إضافات مثبّتة.",
-  "ext.restartHint": "الملف الشخصي مفتوح. ما يُضاف أو يُزال هنا يسري عند فتحه في المرة القادمة.",
+  "ext.restartHint": "أغلق هذه البيئة قبل إضافة الإضافات أو تحديثها أو إزالتها. لن تُغلق صفحاتها تلقائيًا.",
   "ext.remove": "إزالة",
   "ext.installed": "تم تثبيت {name} {version}.",
   "ext.diskHeading": "على القرص",

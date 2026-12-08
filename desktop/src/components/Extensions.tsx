@@ -29,7 +29,7 @@ export function Extensions({
   onClose,
 }: {
   profile: Profile;
-  /** Trimming is refused while the browser holds its caches open; saying so
+  /** Disk mutations are refused while the browser holds its files open; saying so
    *  before the click beats saying so after it. */
   running: boolean;
   onClose: () => void;
@@ -57,6 +57,7 @@ export function Extensions({
   }, [profile.id]);
 
   const install = async (pkg: ExtensionPackage) => {
+    if (running) { setError(t("ext.restartHint")); return; }
     setBusy(true);
     setError(null);
     setNote(null);
@@ -108,7 +109,8 @@ export function Extensions({
                         <td style={{ textAlign: "right" }}>
                           <button
                             className="ghost danger"
-                            disabled={busy}
+                            disabled={busy || running}
+                            title={running ? t("ext.restartHint") : undefined}
                             onClick={async () => {
                               setBusy(true);
                               setError(null);
@@ -134,7 +136,7 @@ export function Extensions({
               {running && <p className="hint">{t("ext.restartHint")}</p>}
               <div className="row">
                 <PackageButtons
-                  disabled={busy}
+                  disabled={busy || running}
                   fileLabel={busy ? t("ck.working") : t("ext.addFile")}
                   folderLabel={t("ext.addFolder")}
                   onPicked={(pkg) => void install(pkg)}

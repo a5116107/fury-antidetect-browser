@@ -945,6 +945,47 @@ cache helper、cache remover、network context）；最终 42 个动作重新编
 打包与产品清理面板集成。当前安装及产品选项没有因此开放 HTTP 网络缓存，
 EW12／EW13／EW14／EW23–26 原验收和总数不变；不向用户索取内核实现方案。
 
+### 37.3 内置助手前置：扩展包损坏与更新失败恢复
+
+受控助手继续沿原扩展安装服务；安装基础必须先消除损坏包导致 Agent 崩溃、
+验证失败先删旧版本两类风险。原位复用已锁定的 ZIP 库替换手写解析，不加依赖；
+统一 CRX／ZIP／目录的解压数量与大小边界，校验 CRC、路径和条目类型。
+CRX 与 staged 发布共用同盘候选目录，候选完整验证后才替换；发布失败恢复旧目录，
+回滚本身失败则保留唯一原件并明确报错，不删除回滚数据。正常／失败／重复安装后
+候选目录退出回收，保留扩展 ID 与原 chrome.storage，不把失败导入当成功。
+验收使用损坏偏移、CRC、缺失／无效 manifest、解压超限、复制／发布失败和成功更新，
+并由隔离真实 Agent／浏览器读回已安装版本与原存储。该基础修复不关闭 EW12 的
+缓存隔离、助手权限／消息／生产集成，也不放开尚未验收的 Firefox 扩展。
+
+本分支已完成：`cargo test --locked --workspace -j1 -- --nocapture`实际936通过、
+0失败、2项既有忽略；原扩展18项增至26项，覆盖损坏偏移不panic、CRC、大小边界、
+manifest错误、复制失败、发布失败回滚、staged身份变化和失败退出回收。原始2项
+更新失败和偏移panic红证据在extension-update-{red,offset-red}.log，未降低断言。
+
+Windows／Linux实际158的`verify-extension-install.py`各验证16次ZIP／CRX拒绝，
+同一Agent存活、原manifest／worker和实际chrome.storage保留；CRX、ZIP、目录正常
+升级保留ID与存储，旧资源删除；运行中安装／移除零写入、批量只更新关闭成员。
+前端入口的同一面板改为禁用运行中的变更，全部15种界面语言同步说明。
+进一步真实复现“打开面板后外部启动”仍可点的旧快照缺陷；App现读取当前环境列表，
+Windows真实WebView与Linux真实GTK在1280／900、明暗主题、普通启动／停止和外部
+启动／停止时，面板不重开也能恢复准确状态。Windows另验键盘文件选择、损坏导入
+后原文件读回、正常导入实际版本4；Linux实际浏览器版本与存储独立读回，截图目检。
+对应日志extension-update-{windows,linux}-{runtime,native}.log；前端入口
+index-BYLYdX5z.js，类型／Vite构建、Python F/E9、JS语法和diff检查通过，原大包提示保留。
+
+原手写ZIP的11处不受界限索引已归零，复用原锁定zip9.5.0，无新依赖；13处手工测试
+根删除与两处重复staging清理改由同一TempDir所有权回收，成功／失败均不遗留新根。
+原unused Duration删除。退出消费者后实际删除本轮过渡JS3026422B及bytecode21190B；
+历史宿主保护对象、可复用缓存、当前产物和回滚数据保留。本分支为源码／隔离产物，
+未安装到用户目录、未改变系统代理或真实环境；父EW12和原总数保持未完成。
+
+完整内核构建的旧6并发在1385/3137因生成头文件Input/output error失败；原wrapper
+已反向恢复补丁并释放挂载。原镜像`e2fsck -fn`退出0，失败头文件重新挂只读后可读，
+SHA08d25102…；不因该暂态读错重建镜像或重拉源码。现复用同一原镜像／缓存，以
+`timeout7200 ninja -j3 -l4 chrome`继续，成功后自动执行原严格第三方partition验收，
+最终精确反向补丁／卸载。原失败日志site-http-cache-full-linux-io-red.log保留；
+当前活动所有者和执行句柄由STATE记录，不以活动进度冒充运行通过。
+
 ## 38. Firefox 第一方存储独立适配合同
 
 沿同一清理领域推进Camoufox159的LocalStorage／IndexedDB／CacheStorage，不借此放开来源不完整的Cookie删除／HTTP网络缓存。仅准确origin、default userContext中的真实顶层页面；其他容器、子frame和嵌入第三方分区排除且实测保留。每次开始／结束核对页面origin、context和当前权限；页面导航／重建使旧计划失效，不由URL字符串选择错误容器。

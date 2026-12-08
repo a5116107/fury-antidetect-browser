@@ -1299,7 +1299,7 @@ export const id: Record<Key, string> = {
   "ext.installedHeading": "Ekstensi",
   "ext.loading": "Membaca…",
   "ext.none": "Tidak ada yang terpasang.",
-  "ext.restartHint": "Profil sedang terbuka. Yang ditambahkan atau dihapus di sini berlaku saat profil dibuka berikutnya.",
+  "ext.restartHint": "Tutup lingkungan ini sebelum menambah, memperbarui, atau menghapus ekstensi. Halamannya tidak akan ditutup otomatis.",
   "ext.remove": "Hapus",
   "ext.installed": "{name} {version} terpasang.",
   "ext.diskHeading": "Di disk",

@@ -650,6 +650,8 @@ def linux(args):
                     if getattr(args,"compatibility_api",False):
                         api_test=runpy.run_path(str(HERE / "verify-local-api.py"))
                         api_test["backend_only"](args)
+                    elif getattr(args,"extension_install",False):
+                        runpy.run_path(str(HERE / "verify-extension-install.py"))["run"](args)
                     elif args.site_data or args.http_cache_qualify:
                         args.qualify_only = False
                         args.compact_only = False
@@ -707,7 +709,9 @@ def linux(args):
         if getattr(args,"compatibility_api",False):
             command.append("--compatibility-api")
             if args.native_only:command.append("--native-only")
-        if args.http_cache_qualify:
+        if getattr(args,"extension_install",False):
+            command.append("--extension-install")
+        elif args.http_cache_qualify:
             command.append("--http-cache-qualify")
         elif args.site_data:
             command.append("--site-data")
@@ -842,6 +846,7 @@ if __name__ == "__main__":
     modes.add_argument("--cookie-import", action="store_true")
     modes.add_argument("--site-data", action="store_true")
     modes.add_argument("--http-cache-qualify", action="store_true")
+    modes.add_argument("--extension-install", action="store_true")
     p.add_argument("--native-only", action="store_true")
     p.add_argument("--workspace-api", action="store_true")
     args = p.parse_args()

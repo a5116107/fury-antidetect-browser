@@ -9,6 +9,7 @@
 //! runs, each holding a file called `Cookies`. Harmless, and unsettling to
 //! find. So every test directory is owned by a value, and the value cleans up.
 
+#[derive(Debug)]
 pub struct TempDir {
     path: std::path::PathBuf,
     keep: bool,

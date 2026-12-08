@@ -1839,6 +1839,11 @@ impl Agent {
 
             "extensions.install" => {
                 let id = str_param(&params, "profile_id")?;
+                anyhow::ensure!(uuid::Uuid::parse_str(&id).is_ok(), "invalid profile id");
+                let running = self.running.lock().await;
+                if running.contains_key(&id) {
+                    return Err(Coded { code: "ext.restartHint", message: "Close this environment before changing extensions.".into() }.into());
+                }
                 let source = extension_source(&params)?;
                 // Named by id, so installing the same extension twice replaces
                 // it instead of accumulating directories that all claim the
@@ -2036,6 +2041,11 @@ impl Agent {
 
             "extensions.remove" => {
                 let profile = str_param(&params, "profile_id")?;
+                anyhow::ensure!(uuid::Uuid::parse_str(&profile).is_ok(), "invalid profile id");
+                let running = self.running.lock().await;
+                if running.contains_key(&profile) {
+                    return Err(Coded { code: "ext.restartHint", message: "Close this environment before changing extensions.".into() }.into());
+                }
                 let ext = str_param(&params, "id")?;
                 // Joined from a component that has to look like an id, so a
                 // caller cannot walk out of the directory with "../".

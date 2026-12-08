@@ -1299,7 +1299,7 @@ export const ja: Record<Key, string> = {
   "ext.installedHeading": "拡張機能",
   "ext.loading": "読み込み中…",
   "ext.none": "インストールされていません。",
-  "ext.restartHint": "プロファイルは開いています。ここで追加または削除した内容は、次に開いたときに反映されます。",
+  "ext.restartHint": "拡張機能の追加・更新・削除の前に、この環境を閉じてください。ページが自動で閉じられることはありません。",
   "ext.remove": "削除",
   "ext.installed": "{name} {version} をインストールしました。",
   "ext.diskHeading": "ディスク使用量",

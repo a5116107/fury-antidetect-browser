@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Actual extension package failure/replacement journeys, disposable data only."""
+import argparse
+import base64
+import contextlib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+IDENTITY = runpy.run_path(str(HERE / 'verify-identity.py'))
+HELPERS, WS, WAIT = (IDENTITY[key] for key in ('HELPERS', 'WS', 'WAIT'))
+
+
+def package(version, key=None):
+    manifest = dict(manifest_version=3, name='Extension update fixture', version=version,
+                    permissions=['storage'], background=dict(service_worker='worker.js'))
+    if key:
+        manifest['key'] = key
+    return {'manifest.json': json.dumps(manifest).encode(), 'page.html': b'<!doctype html><title>Extension fixture</title>',
+            'worker.js': b'chrome.runtime.onInstalled.addListener(() => {});',
+            f'version-{version}.txt': b'FIXTURE_RESOURCE'}
+
+
+def archive(files, compression=zipfile.ZIP_DEFLATED):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', compression=compression) as target:
+        for name, contents in files.items():
+            target.writestr(name, contents)
+    return buffer.getvalue()
+
+
+def crx(payload, key):
+    def varint(value):
+        out = bytearray()
+        while value > 127:
+            out.append((value & 127) | 128)
+            value >>= 7
+        return bytes(out) + bytes([value])
+
+    def field(number, value):
+        return varint(number << 3 | 2) + varint(len(value)) + value
+
+    public = base64.b64decode(key)
+    header = field(2, field(1, public)) + field(10000, field(1, hashlib.sha256(public).digest()[:16]))
+    return b'Cr24' + (3).to_bytes(4, 'little') + len(header).to_bytes(4, 'little') + header + payload
+
+
+def contents(directory):
+    return {str(p.relative_to(directory)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in directory.rglob('*') if p.is_file()}
+
+
+def installed_page(opened, extension, version, seed=False):
+    with contextlib.closing(WS(opened['ws_endpoint'], timeout=15)) as browser:
+        target = browser.call('Target.createTarget', dict(url=f'chrome-extension://{extension}/page.html'))['targetId']
+        session = browser.call('Target.attachToTarget', dict(targetId=target, flatten=True))['sessionId']
+
+        def read(expression):
+            result = browser.call('Runtime.evaluate', dict(expression=expression, awaitPromise=True, returnByValue=True), session)
+            assert 'exceptionDetails' not in result, 'Actual extension evaluation succeeds'
+            return result.get('result', {}).get('value')
+
+        expected = f'chrome-extension://{extension}/page.html'
+        WAIT(lambda: read(f'location.href === {json.dumps(expected)} && document.readyState === "complete" && typeof chrome.runtime === "object"'),
+             'Actual extension page URL/document/API ready, not its initial about:blank document', 15)
+        assert read('chrome.runtime.getManifest().version') == version
+        if seed:
+            assert read("chrome.storage.local.set({preserved:'ORIGINAL_STORAGE'}).then(()=>true)") is True
+        assert read("chrome.storage.local.get('preserved').then(v=>v.preserved)") == 'ORIGINAL_STORAGE'
+        browser.call('Target.closeTarget', dict(targetId=target))
+
+
+def native_linux(args, agent, home, profile):
+    import gi
+    gi.require_version('Atspi', '2.0')
+    from gi.repository import Atspi, GLib
+    linux = runpy.run_path(str(HERE / 'verify-linux.py'))
+    focus = runpy.run_path(str(HERE / 'verify-focus.py'))
+    args.native_log_name = 'extension-update-linux-native-desktop.log'
+    with contextlib.ExitStack() as native:
+        nodes, button, desktop = focus['native_linux_client'](args, agent, home, native)
+
+        def click(label, member=None):
+            if label in ('Light', 'Dark'):
+                control = WAIT(lambda: next((n for n in nodes() if n.get_role() == Atspi.Role.TOGGLE_BUTTON and n.get_name() == label), None),
+                               'Actual GTK pressed-state theme control ' + label, 15)
+            else:
+                control = button(label, member)
+            def ready():
+                control.clear_cache()
+                return control.get_state_set().contains(Atspi.StateType.SENSITIVE)
+            WAIT(ready, f'Enabled actual GTK control {label}', 20)
+            assert control.get_action_iface().do_action(0)
+
+        def enabled(label):
+            control = button(label)
+            control.clear_cache()
+            return control.get_state_set().contains(Atspi.StateType.SENSITIVE)
+
+        for width, height, theme in [(1280, 800, 'Light'), (900, 560, 'Dark')]:
+            click('Settings')
+            click(theme)
+            click('Done')
+            click('Extensions & disk', 'Extension update fixture')
+            WAIT(lambda: enabled('Add a .crx or .zip…'), 'Stopped GTK environment accepts extension updates', 15)
+            assert enabled('Add a folder…') and enabled('Remove')
+            click('Close')
+            click('Start and switch', 'Extension update fixture')
+            WAIT(lambda: profile in agent.call('status')['running'], 'Actual GTK start enters managed running state', 25)
+            click('Extensions & disk', 'Extension update fixture')
+            try:
+                WAIT(lambda: not enabled('Add a .crx or .zip…'), 'Actual GTK running state protects extension files', 15)
+            except AssertionError:
+                linux['capture_window'](desktop.pid, width, height, HERE.parent / 'dist-win/extension-update-linux-native-failed.png')
+                raise
+            assert not enabled('Add a folder…') and not enabled('Remove') and enabled('Close')
+            hint = 'Close this environment before adding, updating, or removing extensions.'
+
+            def explained():
+                try:
+                    for node in nodes():
+                        if hint in (node.get_name() or ''):
+                            return True
+                        text = node.get_text_iface()
+                        if text and hint in Atspi.Text.get_text(text, 0, -1):
+                            return True
+                except GLib.GError as error:
+                    if error.domain != 'atspi_error':
+                        raise
+                return False
+
+            WAIT(explained, 'Actual GTK explanation names normal close, not deferred live mutation', 15)
+            linux['capture_window'](desktop.pid, width, height, HERE.parent / f'dist-win/extension-update-linux-native-{width}.png')
+            click('Close')
+            click('Stop', 'Extension update fixture')
+            WAIT(lambda: profile not in agent.call('status')['running'], 'Actual GTK normal stop', 25)
+            click('Extensions & disk', 'Extension update fixture')
+            WAIT(lambda: enabled('Add a .crx or .zip…'), 'GTK controls recover after normal stop', 15)
+            agent.call('profile.launch', dict(id=profile, cdp=True, headless=True))
+            WAIT(lambda: not enabled('Add a .crx or .zip…'), 'Open GTK modal follows an external launch', 15)
+            agent.call('profile.stop', dict(id=profile))
+            WAIT(lambda: enabled('Add a .crx or .zip…'), 'Open GTK modal follows an external stop', 15)
+            click('Close')
+            print(f'EXTENSION_LINUX_NATIVE_{width}: PASS (actual GTK/WebKit controls; normal and external start/stop update the open modal; running install/remove protection; explanation/usable close/recovery; real light/dark captures)', flush=True)
+
+
+def run(args):
+    label = 'windows' if os.name == 'nt' else 'linux'
+    print('EXTENSION_AGENT_SHA256', IDENTITY['hashlib'].sha256(args.agent.read_bytes()).hexdigest(), flush=True)
+    # The private Linux parent is already a nested session. Keep Chromium's
+    # TMPDIR/SingletonSocket below the OS AF_UNIX path bound.
+    with HELPERS['fixture_home']('fury-e-') as directory, contextlib.ExitStack() as stack:
+        home = Path(directory)
+        scratch = home / 'scratch'
+        scratch.mkdir()
+        origin = stack.enter_context(HELPERS['serve'](HELPERS['origin']('198.18.0.1')))
+        front = stack.enter_context(HELPERS['serve'](HELPERS['proxy']('fixture', 'fixture', {'check.invalid:80': origin.server_address})))
+        agent = HELPERS['Agent'](args.agent.resolve(), args.core.resolve(), home)
+        agent.env.update(TEMP=str(scratch), TMP=str(scratch), TMPDIR=str(scratch))
+        try:
+            agent.start()
+            original_pid = agent.process.pid
+            agent.call('network.front_proxy.set', dict(enabled=True, kind='http', host='127.0.0.1',
+                       port=front.server_address[1], username='fixture', password='fixture'))
+            persona = next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
+            fields = dict(id='', project_id=None, name='Extension update fixture', notes='', tags=[], status='',
+                          persona_id=persona, fp_seed=38133, proxy_id=None, allow_no_proxy=True, timezone='Etc/UTC',
+                          languages=['en-US', 'en'], start_urls=['about:blank'], overrides={}, last_opened_at=None)
+            profile = agent.call('profiles.upsert', fields)['id']
+            peer = agent.call('profiles.upsert', {**fields, 'name': 'Extension batch peer'})['id']
+
+            def install(payload, error=False, code=None):
+                return agent.call('extensions.install', dict(profile_id=profile, package_b64=base64.b64encode(payload).decode()),
+                                  error=error, code=code)
+
+            extension = install(archive(package('1')))['id']
+            root = home / 'profiles' / profile / 'Fury Extensions'
+            installed = root / extension
+            key = json.loads((installed / 'manifest.json').read_bytes())['key']
+            original = contents(installed)
+            opened = agent.call('profile.launch', dict(id=profile, cdp=True, headless=True))
+            installed_page(opened, extension, '1', seed=True)
+            install(archive(package('2', key)), error=True, code='ext.restartHint')
+            agent.call('extensions.remove', dict(profile_id=profile, id=extension), error=True, code='ext.restartHint')
+            assert contents(installed) == original
+            batch = agent.call('extensions.install_many', dict(profile_ids=[profile, peer],
+                               package_b64=base64.b64encode(archive(package('2', key))).decode()))
+            assert batch['installed'] == [peer] and batch['skipped'] == [dict(id=profile, reason='open')]
+            installed_page(opened, extension, '1')
+            agent.call('profile.stop', dict(id=profile))
+            print('EXTENSION_OPEN_AND_BATCH: PASS (running install/remove zero writes; stopped batch member independently updated)', flush=True)
+
+            good = archive(package('2', key), zipfile.ZIP_STORED)
+            offsets = bytearray(good)
+            end = offsets.rindex(b'PK\x05\x06')
+            offsets[end + 16:end + 20] = b'\xff' * 4
+            checksum = bytearray(good)
+            checksum[30 + len('manifest.json')] ^= 1
+            invalid = [bytes(offsets), bytes(checksum), good[:18], archive({'manifest.json': b'[]'}),
+                       archive({'manifest.json': b'not json'}), archive({'worker.js': b'// missing manifest'}),
+                       archive({'../escape': b'out', **package('2', key)}),
+                       archive({'manifest.json': b'{}', 'MANIFEST.JSON': b'{}'})]
+            for index, payload in enumerate(invalid):
+                install(payload, error=True)
+                install(crx(payload, key), error=True)
+                assert agent.process.pid == original_pid and agent.process.poll() is None
+                agent.call('status')
+                assert contents(installed) == original, f'Original extension preserved after invalid package {index}'
+                assert [p.name for p in root.iterdir()] == [extension]
+                assert list(scratch.iterdir()) == [], 'Refused package scratch reclaimed immediately'
+            assert not (home / 'escape').exists()
+            opened = agent.call('profile.launch', dict(id=profile, cdp=True, headless=True))
+            installed_page(opened, extension, '1')
+            agent.call('profile.stop', dict(id=profile))
+            print('EXTENSION_REJECTED_PACKAGES: PASS (16 real ZIP/CRX failures; same Agent alive; original version/files/storage retained; no candidate residue)', flush=True)
+
+            updated = install(crx(archive(package('2', key)), key))
+            assert updated['id'] == extension and updated['version'] == '2' and not (installed / 'version-1.txt').exists()
+            opened = agent.call('profile.launch', dict(id=profile, cdp=True, headless=True))
+            installed_page(opened, extension, '2')
+            agent.call('profile.stop', dict(id=profile))
+            files = [dict(path=name, b64=base64.b64encode(value).decode()) for name, value in package('3', key).items()]
+            updated = agent.call('extensions.install', dict(profile_id=profile, files=files))
+            assert updated['id'] == extension and updated['version'] == '3' and not (installed / 'version-2.txt').exists()
+            opened = agent.call('profile.launch', dict(id=profile, cdp=True, headless=True))
+            installed_page(opened, extension, '3')
+            agent.call('profile.stop', dict(id=profile))
+            assert list(scratch.iterdir()) == [], f'Browser/installer scratch after normal close: {[p.name for p in scratch.iterdir()]}'
+            assert [p.name for p in root.iterdir()] == [extension], f'Extension publication residue: {[p.name for p in root.iterdir()]}'
+            print('EXTENSION_REPLACEMENT: PASS (actual CRX and directory upgrades; identity/storage preserved; obsolete resources removed; normal close/reopen)', flush=True)
+            if args.desktop:
+                (home / 'extension-valid.zip').write_bytes(archive(package('4', key)))
+                (home / 'extension-invalid.zip').write_bytes(bytes(checksum))
+                if os.name == 'nt':
+                    IDENTITY['native'](args, agent, home, profile, 'verify-extensions-panel.mjs')
+                else:
+                    native_linux(args, agent, home, profile)
+                opened = agent.call('profile.launch', dict(id=profile, cdp=True, headless=True))
+                installed_page(opened, extension, '4' if os.name == 'nt' else '3')
+                agent.call('profile.stop', dict(id=profile))
+            agent.call('extensions.remove', dict(profile_id=profile, id=extension))
+            assert agent.call('extensions.list', dict(profile_id=profile)) == []
+        except Exception:
+            evidence = HERE.parent / f'dist-win/extension-update-{label}-agent-failure.log'
+            if (home / 'runtime.log').is_file():
+                evidence.write_bytes((home / 'runtime.log').read_bytes()[-24000:])
+            raise
+        finally:
+            if agent.process and agent.process.poll() is None:
+                with contextlib.suppress(Exception):
+                    for profile in agent.call('status')['running']:
+                        agent.call('profile.stop', dict(id=profile))
+            agent.stop()
+    assert not home.exists(), 'Disposable extension fixture reclaimed'
+    print(f'EXTENSION_{label.upper()}_CLEANUP: PASS (owned Agent/browser exited; staging and fixture root removed)', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--agent', type=Path, required=True)
+    parser.add_argument('--core', type=Path, required=True)
+    parser.add_argument('--desktop', type=Path)
+    run(parser.parse_args())

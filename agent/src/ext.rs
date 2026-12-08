@@ -55,7 +55,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use base64::Engine;
 use sha2::{Digest, Sha256};
 
@@ -80,9 +80,14 @@ pub struct Installed {
 }
 
 const MAGIC: &[u8] = b"Cr24";
+const MAX_PACKAGE_BYTES: usize = 128 * 1024 * 1024;
+const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_UNPACKED_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_FILES: usize = 10_000;
 
 /// Reads the container and works out which key the package belongs to.
 pub fn parse(bytes: &[u8]) -> Result<Crx> {
+    ensure!(bytes.len() <= MAX_PACKAGE_BYTES, "extension package exceeds 128 MiB");
     if bytes.len() < 16 || &bytes[..4] != MAGIC {
         bail!("not a .crx file: it does not start with Cr24");
     }
@@ -140,48 +145,66 @@ pub fn id_from_key(public_key: &[u8]) -> String {
     out
 }
 
-/// Unpacks into `dir` and pins the identity by writing the key into the manifest.
-///
-/// `dir` is where this extension lives for this profile; it is replaced if it
-/// already exists, because installing over a half-unpacked directory is how an
-/// extension ends up with two versions of a file.
+/// Validate beside `dir`, then replace the entire installed extension. Invalid
+/// packages and failed publication leave the working installation intact.
 pub fn install(crx: &[u8], dir: &Path) -> Result<Installed> {
     let parsed = parse(crx)?;
+    replace_extension(dir, |candidate| {
+        unzip(&crx[parsed.zip_at..], candidate)?;
+        let manifest_path = candidate.join("manifest.json");
+        let mut manifest: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(&manifest_path).context("the package has no manifest.json at its top level")?,
+        ).context("reading manifest.json")?;
+        manifest.as_object_mut().context("manifest.json is not an object")?.insert(
+            "key".into(),
+            serde_json::Value::String(base64::engine::general_purpose::STANDARD.encode(&parsed.public_key)),
+        );
+        std::fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest)?)?;
+        Ok(extension_info(candidate, &manifest, parsed.id))
+    })
+}
 
-    if dir.exists() {
-        std::fs::remove_dir_all(dir).with_context(|| format!("clearing {}", dir.display()))?;
+fn extension_info(dir: &Path, manifest: &serde_json::Value, id: String) -> Installed {
+    Installed {
+        id,
+        name: display_name(dir, manifest),
+        version: manifest.get("version").and_then(|v| v.as_str()).unwrap_or("0").to_string(),
+        path: dir.display().to_string(),
     }
-    std::fs::create_dir_all(dir)?;
+}
 
-    unzip(&crx[parsed.zip_at..], dir)?;
-
-    let manifest_path = dir.join("manifest.json");
-    if !manifest_path.is_file() {
-        bail!("the package has no manifest.json at its top level");
+/// The transaction directory is on the destination volume and never has a
+/// top-level manifest, so lists/launches cannot mistake it for an extension.
+fn replace_extension(dir: &Path, prepare: impl FnOnce(&Path) -> Result<Installed>) -> Result<Installed> {
+    let parent = dir.parent().context("extension installation has no parent directory")?;
+    std::fs::create_dir_all(parent)?;
+    let transaction = crate::tmp::TempDir::create(parent.join(format!(".fury-install-{}", uuid::Uuid::now_v7())))?;
+    let candidate = transaction.join("candidate");
+    let previous = transaction.join("previous");
+    std::fs::create_dir(&candidate)?;
+    let mut installed = prepare(&candidate)?;
+    let existing = match std::fs::symlink_metadata(dir) {
+        Ok(metadata) => {
+            ensure!(metadata.is_dir() && !metadata.file_type().is_symlink(), "extension destination is not a regular directory");
+            true
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error).context("checking the installed extension"),
+    };
+    if existing {
+        std::fs::rename(dir, &previous).context("the installed extension is in use; close its environment before updating")?;
     }
-    let mut manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&manifest_path)?).context("reading manifest.json")?;
-
-    // The line this whole module exists for.
-    let obj = manifest
-        .as_object_mut()
-        .context("manifest.json is not an object")?;
-    obj.insert(
-        "key".into(),
-        serde_json::Value::String(
-            base64::engine::general_purpose::STANDARD.encode(&parsed.public_key),
-        ),
-    );
-    std::fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest)?)?;
-
-    let name = display_name(dir, &manifest);
-    let version = manifest
-        .get("version")
-        .and_then(|v| v.as_str())
-        .unwrap_or("0")
-        .to_string();
-
-    Ok(Installed { id: parsed.id, name, version, path: dir.display().to_string() })
+    if let Err(error) = std::fs::rename(&candidate, dir) {
+        if existing {
+            if let Err(restore) = std::fs::rename(&previous, dir) {
+                transaction.keep();
+                bail!("extension publication failed ({error}); restoration failed ({restore}); original retained at {}", previous.display());
+            }
+        }
+        return Err(error).context("extension update was not installed; the previous installation was preserved");
+    }
+    installed.path = dir.display().to_string();
+    Ok(installed)
 }
 
 /// The manifest's `name`, with an `__MSG_key__` placeholder resolved from
@@ -375,13 +398,7 @@ pub struct Staged {
     pub id: String,
     pub key_source: KeySource,
     /// Removed when this is dropped.
-    staging: PathBuf,
-}
-
-impl Drop for Staged {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.staging);
-    }
+    _staging: crate::tmp::TempDir,
 }
 
 /// Anything an operator can add an extension from, ready to go into profiles.
@@ -405,11 +422,6 @@ impl Source {
             (None, Some(files)) => stage(Package::Files(&files), &staging, keys_file, generate_key),
             (None, None) => bail!("nothing to install: no package and no files"),
         };
-        // A refused package never becomes a `Staged`, so its Drop never runs:
-        // whatever was unpacked before the refusal is removed here.
-        if staged.is_err() {
-            let _ = std::fs::remove_dir_all(&staging);
-        }
         Ok(Source::Staged(staged?))
     }
 
@@ -454,7 +466,7 @@ pub fn generate_key() -> Result<Vec<u8>> {
         .to_vec())
 }
 
-/// Unpacks `package` into `staging` (emptied first), finds the extension in
+/// Unpacks `package` into a newly owned `staging`, finds the extension in
 /// it, and pins its id by making sure the manifest has a `key`.
 ///
 /// `keys_file` is the store of generated keys; `generate` makes a new one, and
@@ -466,10 +478,7 @@ pub fn stage(
     keys_file: &Path,
     generate: impl FnOnce() -> Result<Vec<u8>>,
 ) -> Result<Staged> {
-    if staging.exists() {
-        std::fs::remove_dir_all(staging).with_context(|| format!("clearing {}", staging.display()))?;
-    }
-    std::fs::create_dir_all(staging)?;
+    let scratch = crate::tmp::TempDir::create(staging.to_path_buf())?;
 
     match package {
         Package::Archive(bytes) => {
@@ -479,12 +488,19 @@ pub fn stage(
             unzip(bytes, staging)?;
         }
         Package::Files(files) => {
+            ensure!(files.len() <= MAX_FILES, "extension package exceeds 10000 files");
+            let mut total = 0u64;
+            let mut names = std::collections::HashSet::new();
             for (name, bytes) in files {
                 let out = safe_join(staging, name)?;
+                ensure!(names.insert(out.to_string_lossy().to_ascii_lowercase()), "duplicate extension path");
+                total = total.checked_add(bytes.len() as u64).context("extension package is too large")?;
+                ensure!(bytes.len() as u64 <= MAX_FILE_BYTES && total <= MAX_UNPACKED_BYTES, "extension package exceeds its expanded size limit");
                 if let Some(parent) = out.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                std::fs::write(&out, bytes)?;
+                use std::io::Write;
+                std::fs::OpenOptions::new().write(true).create_new(true).open(&out)?.write_all(bytes)?;
             }
         }
     }
@@ -502,6 +518,7 @@ pub fn stage(
     let manifest_path = root.join("manifest.json");
     let mut manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&manifest_path)?).context("reading manifest.json")?;
+    ensure!(manifest.is_object(), "manifest.json is not an object");
     let b64 = base64::engine::general_purpose::STANDARD;
 
     let existing = manifest.get("key").and_then(|v| v.as_str()).map(str::to_string);
@@ -533,22 +550,18 @@ pub fn stage(
         .insert("key".into(), serde_json::Value::String(b64.encode(&key)));
     std::fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest)?)?;
 
-    Ok(Staged { root, id: id_from_key(&key), key_source, staging: staging.to_path_buf() })
+    Ok(Staged { root, id: id_from_key(&key), key_source, _staging: scratch })
 }
 
 /// Copies a staged extension into `dir`, replacing what was there.
 pub fn install_staged(staged: &Staged, dir: &Path) -> Result<Installed> {
-    if dir.exists() {
-        std::fs::remove_dir_all(dir).with_context(|| format!("clearing {}", dir.display()))?;
-    }
-    fury_platform::tree::copy_tree_portable(&staged.root, dir)
-        .with_context(|| format!("copying into {}", dir.display()))?;
-    let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("manifest.json"))?)?;
-    Ok(Installed {
-        id: staged.id.clone(),
-        name: display_name(dir, &manifest),
-        version: manifest.get("version").and_then(|v| v.as_str()).unwrap_or("0").to_string(),
-        path: dir.display().to_string(),
+    replace_extension(dir, |candidate| {
+        fury_platform::tree::copy_tree_portable(&staged.root, candidate).context("copying the extension candidate")?;
+        let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(candidate.join("manifest.json"))?)?;
+        let key = manifest.get("key").and_then(|v| v.as_str()).context("the staged extension lost its identity")?;
+        let key = base64::engine::general_purpose::STANDARD.decode(key)?;
+        ensure!(id_from_key(&key) == staged.id, "the staged extension identity changed");
+        Ok(extension_info(candidate, &manifest, staged.id.clone()))
     })
 }
 
@@ -591,87 +604,42 @@ fn save_keys(path: &Path, keys: &std::collections::BTreeMap<String, String>) -> 
 }
 
 // ---------------------------------------------------------------------------
-// Just enough ZIP
+// Bounded ZIP extraction, shared with the already locked native ZIP dependency.
 // ---------------------------------------------------------------------------
-//
-// The first version shelled out to `tar`, on a measurement that bsdtar reads
-// zip — which is true on macOS and on Windows, and false on Linux, where `tar`
-// is GNU tar and answers "This does not look like a tar archive". Linux is not
-// a shipped platform but CI runs there, so the first CI run after that commit
-// failed on four tests. The measurement was right and the generalisation from
-// "bsdtar" to "tar" was not.
-//
-// Reading it here is better than fixing the fallback, for a reason that has
-// nothing to do with platforms: an external unpacker does not check where the
-// entries land. A .crx is supplied by the operator, and an archive entry named
-// `../../../../etc/cron.d/x` is the oldest trick there is. `safe_join` below is
-// the guard, and it is a test rather than a hope.
-//
-// flate2 is already a dependency of this crate, so this adds nothing.
 
-/// Unpacks a ZIP into `dir`. Stored and deflated entries only, which is what
-/// every real .crx contains.
-fn unzip(zip: &[u8], dir: &Path) -> Result<()> {
-    // The end-of-central-directory record, found by searching backwards for its
-    // signature. It is at the very end unless the archive has a comment, which
-    // is why this is a search rather than a fixed offset.
-    let eocd = (0..zip.len().saturating_sub(21))
-        .rev()
-        .find(|&i| zip[i..].starts_with(&0x0605_4b50u32.to_le_bytes()))
-        .context("not a ZIP archive: no end-of-central-directory record")?;
-
-    let count = u16::from_le_bytes(zip[eocd + 10..eocd + 12].try_into().unwrap()) as usize;
-    let mut at = u32::from_le_bytes(zip[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
-
-    for _ in 0..count {
-        if !zip[at..].starts_with(&0x0201_4b50u32.to_le_bytes()) {
-            bail!("the ZIP central directory is malformed");
-        }
-        let method = u16::from_le_bytes(zip[at + 10..at + 12].try_into().unwrap());
-        let compressed = u32::from_le_bytes(zip[at + 20..at + 24].try_into().unwrap()) as usize;
-        let name_len = u16::from_le_bytes(zip[at + 28..at + 30].try_into().unwrap()) as usize;
-        let extra_len = u16::from_le_bytes(zip[at + 30..at + 32].try_into().unwrap()) as usize;
-        let comment_len = u16::from_le_bytes(zip[at + 32..at + 34].try_into().unwrap()) as usize;
-        let local_at = u32::from_le_bytes(zip[at + 42..at + 46].try_into().unwrap()) as usize;
-        let name = String::from_utf8_lossy(&zip[at + 46..at + 46 + name_len]).to_string();
-        at += 46 + name_len + extra_len + comment_len;
-
-        // The local header repeats the name and extra fields, and its extra
-        // field length may DIFFER from the central one — reading the central
-        // value here is the classic way a zip reader lands mid-file.
-        if !zip[local_at..].starts_with(&0x0403_4b50u32.to_le_bytes()) {
-            bail!("a ZIP entry points at no local header");
-        }
-        let l_name = u16::from_le_bytes(zip[local_at + 26..local_at + 28].try_into().unwrap()) as usize;
-        let l_extra = u16::from_le_bytes(zip[local_at + 28..local_at + 30].try_into().unwrap()) as usize;
-        let data_at = local_at + 30 + l_name + l_extra;
-        let data = zip
-            .get(data_at..data_at + compressed)
-            .context("a ZIP entry runs past the end of the archive")?;
-
-        // Directory entries end in a slash and carry no data.
-        if name.ends_with('/') {
-            std::fs::create_dir_all(safe_join(dir, &name)?)?;
+/// Stored and deflated extension archives only. Preflight all metadata before
+/// writing, then stream each file with CRC validation and an actual byte bound.
+fn unzip(bytes: &[u8], dir: &Path) -> Result<()> {
+    use std::io::{Cursor, Read, Write};
+    ensure!(bytes.len() <= MAX_PACKAGE_BYTES, "extension package exceeds 128 MiB");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).context("not a valid ZIP archive")?;
+    ensure!(archive.len() <= MAX_FILES, "extension package exceeds 10000 files");
+    let mut total = 0u64;
+    let mut names = std::collections::HashSet::new();
+    let mut entries = Vec::with_capacity(archive.len());
+    for index in 0..archive.len() {
+        let entry = archive.by_index(index).context("invalid ZIP entry")?;
+        let name = entry.name()?;
+        let out = safe_join(dir, &name)?;
+        ensure!(!entry.is_symlink() && (entry.is_dir() || entry.is_file()), "extension archives may only contain regular files and directories");
+        ensure!(matches!(entry.compression(), zip::CompressionMethod::Stored | zip::CompressionMethod::Deflated), "unsupported extension compression method");
+        ensure!(!entry.encrypted(), "encrypted extension packages are not supported");
+        ensure!(names.insert(out.to_string_lossy().to_ascii_lowercase()), "duplicate extension path");
+        total = total.checked_add(entry.size()).context("extension package is too large")?;
+        ensure!(entry.size() <= MAX_FILE_BYTES && total <= MAX_UNPACKED_BYTES, "extension package exceeds its expanded size limit");
+        entries.push((out, entry.size(), entry.is_dir()));
+    }
+    for (index, (out, size, directory)) in entries.into_iter().enumerate() {
+        if directory {
+            std::fs::create_dir_all(&out)?;
             continue;
         }
-
-        let out = safe_join(dir, &name)?;
-        if let Some(parent) = out.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        match method {
-            0 => std::fs::write(&out, data)?,
-            8 => {
-                use std::io::Read;
-                let mut decoder = flate2::read::DeflateDecoder::new(data);
-                let mut bytes = Vec::new();
-                decoder
-                    .read_to_end(&mut bytes)
-                    .with_context(|| format!("inflating {name}"))?;
-                std::fs::write(&out, bytes)?;
-            }
-            other => bail!("{name} uses compression method {other}, which this does not read"),
-        }
+        let mut entry = archive.by_index(index)?;
+        std::fs::create_dir_all(out.parent().context("invalid extension path")?)?;
+        let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&out)?;
+        let copied = std::io::copy(&mut (&mut entry).take(size + 1), &mut output).context("extension file is truncated or its checksum is invalid")?;
+        ensure!(copied == size, "extension file length differs from its ZIP metadata");
+        output.flush()?;
     }
     Ok(())
 }
@@ -685,6 +653,7 @@ fn safe_join(dir: &Path, name: &str) -> Result<PathBuf> {
     if name.starts_with('/') || name.starts_with('\\') || name.contains(':') {
         bail!("the archive entry {name:?} is an absolute path");
     }
+    ensure!(!name.chars().any(char::is_control), "the archive entry contains a control character");
     let mut out = dir.to_path_buf();
     for part in name.split(['/', '\\']) {
         match part {
@@ -693,6 +662,7 @@ fn safe_join(dir: &Path, name: &str) -> Result<PathBuf> {
             other => out.push(other),
         }
     }
+    ensure!(out != dir, "the archive entry has no file name");
     Ok(out)
 }
 
@@ -890,11 +860,8 @@ mod tests {
         out
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("fury-ext-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn scratch(name: &str) -> crate::tmp::TempDir {
+        crate::tmp::TempDir::new(&format!("ext-{name}"))
     }
 
     #[test]
@@ -982,7 +949,6 @@ mod tests {
         assert_eq!(written.get("name").unwrap(), "Test");
         assert_eq!(written.get("manifest_version").unwrap(), 3);
 
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -999,7 +965,6 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, id_from_key(&key));
         assert_eq!(found[0].name, "Listed");
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1017,7 +982,128 @@ mod tests {
 
         install(&crx, &dir).unwrap();
         assert!(!dir.join("leftover.js").exists(), "a stale file survived a reinstall");
-        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn failed_package_update_preserves_the_installed_extension() {
+        let root = crate::tmp::TempDir::new("ext-update-preservation");
+        let dir = root.join("extensions/fixture");
+        let package = |body: &[u8]| crx_with(b"update-key", &stored_zip("manifest.json", body), 0);
+        let original = package(br#"{"name":"Working extension","version":"1"}"#);
+        install(&original, &dir).unwrap();
+        std::fs::write(dir.join("worker.js"), b"ORIGINAL_WORKER").unwrap();
+        let before = std::fs::read(dir.join("manifest.json")).unwrap();
+        for invalid in [
+            package(b"not-json"),
+            package(b"[]"),
+            crx_with(b"update-key", &stored_zip("no-manifest", b"payload"), 0),
+            crx_with(b"update-key", b"broken zip", 0),
+        ] {
+            assert!(install(&invalid, &dir).is_err());
+            assert_eq!(std::fs::read(dir.join("manifest.json")).unwrap(), before);
+            assert_eq!(std::fs::read(dir.join("worker.js")).unwrap(), b"ORIGINAL_WORKER");
+            assert_eq!(installed(dir.parent().unwrap()).len(), 1);
+        }
+    }
+
+    #[test]
+    fn failed_staged_copy_preserves_the_installed_extension() {
+        let root = crate::tmp::TempDir::new("ext-staged-preservation");
+        let files = files(&[("manifest.json", br#"{"name":"New","version":"2","key":"a2V5"}"#)]);
+        let staged = stage(Package::Files(&files), &root.join("staging"), &root.join("keys"), || unreachable!()).unwrap();
+        let dir = root.join("extensions/fixture");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("manifest.json"), b"ORIGINAL_MANIFEST").unwrap();
+        std::fs::remove_file(staged.root.join("manifest.json")).unwrap();
+        assert!(install_staged(&staged, &dir).is_err());
+        assert_eq!(std::fs::read(dir.join("manifest.json")).unwrap(), b"ORIGINAL_MANIFEST");
+    }
+
+    #[test]
+    fn malformed_package_offsets_return_errors_without_panicking() {
+        let root = crate::tmp::TempDir::new("ext-malformed-offsets");
+        let original = stored_zip("manifest.json", b"{}");
+        let end = original.len() - 22;
+        let central = u32::from_le_bytes(original[end + 16..end + 20].try_into().unwrap()) as usize;
+        for (start, length) in [(end + 16, 4), (central + 42, 4), (central + 28, 2), (26, 2)] {
+            let mut broken = original.clone();
+            broken[start..start + length].fill(0xff);
+            let result = std::panic::catch_unwind(|| unzip(&broken, &root));
+            assert!(result.is_ok(), "Damaged package offsets must not panic the Agent");
+            assert!(result.unwrap().is_err());
+        }
+    }
+
+    #[test]
+    fn corrupted_package_contents_fail_checksum_validation() {
+        let root = crate::tmp::TempDir::new("ext-corrupt-checksum");
+        let mut package = stored_zip("manifest.json", b"{}");
+        package[30 + "manifest.json".len()] ^= 1;
+        assert!(unzip(&package, &root).is_err(), "Corrupt ZIP contents must not install");
+    }
+
+    #[test]
+    fn publication_failure_restores_the_old_directory_and_reclaims_the_candidate() {
+        let root = scratch("publication-rollback");
+        let dir = root.join("extension");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("manifest.json"), b"ORIGINAL_MANIFEST").unwrap();
+        let error = replace_extension(&dir, |candidate| {
+            let info = extension_info(candidate, &serde_json::json!({"name":"Candidate","version":"2"}), "fixture".into());
+            std::fs::remove_dir_all(candidate)?;
+            Ok(info)
+        }).unwrap_err();
+        assert!(error.to_string().contains("previous installation was preserved"));
+        assert_eq!(std::fs::read(dir.join("manifest.json")).unwrap(), b"ORIGINAL_MANIFEST");
+        assert_eq!(std::fs::read_dir(&*root).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn rejected_staging_reclaims_partial_files_but_never_owns_an_existing_directory() {
+        let root = scratch("staging-lifecycle");
+        let keys = root.join("keys.json");
+        for (name, files) in [
+            ("missing", files(&[("worker.js", b"// no manifest")])),
+            ("invalid", files(&[("manifest.json", b"[]")])),
+            ("duplicate", files(&[("manifest.json", b"{}"), ("MANIFEST.JSON", b"{}")])),
+        ] {
+            let staging = root.join(name);
+            assert!(stage(Package::Files(&files), &staging, &keys, || panic!("rejected packages never generate keys")).is_err());
+            assert!(!staging.exists(), "Rejected staging must be reclaimed");
+            assert!(!keys.exists());
+        }
+        let existing = root.join("existing");
+        std::fs::create_dir(&existing).unwrap();
+        std::fs::write(existing.join("keep"), b"PRESERVED").unwrap();
+        assert!(stage(Package::Files(&[]), &existing, &keys, || unreachable!()).is_err());
+        assert_eq!(std::fs::read(existing.join("keep")).unwrap(), b"PRESERVED");
+    }
+
+    #[test]
+    fn oversized_zip_metadata_is_rejected_before_writing_any_files() {
+        let root = scratch("expanded-size-limit");
+        let mut package = stored_zip("manifest.json", b"{}");
+        let end = package.len() - 22;
+        let central = u32::from_le_bytes(package[end + 16..end + 20].try_into().unwrap()) as usize;
+        let oversized = (MAX_FILE_BYTES as u32 + 1).to_le_bytes();
+        package[22..26].copy_from_slice(&oversized);
+        package[central + 24..central + 28].copy_from_slice(&oversized);
+        assert!(unzip(&package, &root).is_err());
+        assert_eq!(std::fs::read_dir(&*root).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn changed_staging_identity_never_replaces_the_old_installation() {
+        let root = scratch("changed-staging-key");
+        let files = files(&[("manifest.json", br#"{"name":"Fixture","key":"a2V5","version":"1"}"#)]);
+        let staged = stage(Package::Files(&files), &root.join("stage"), &root.join("keys"), || unreachable!()).unwrap();
+        let dir = root.join("extensions/fixture");
+        install_staged(&staged, &dir).unwrap();
+        let original = std::fs::read(dir.join("manifest.json")).unwrap();
+        std::fs::write(staged.root.join("manifest.json"), br#"{"name":"Wrong key","key":"d3Jvbmc=","version":"2"}"#).unwrap();
+        assert!(install_staged(&staged, &dir).is_err());
+        assert_eq!(std::fs::read(dir.join("manifest.json")).unwrap(), original);
+        assert_eq!(std::fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
     }
 
     #[test]
@@ -1052,7 +1138,6 @@ mod tests {
         assert!(!dst.join(&les).join("000009.ldb").exists(), "the two stores were mixed");
         assert!(!dst.join(&idb).exists(), "state the source does not have survived");
         assert!(site.is_dir());
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1070,7 +1155,6 @@ mod tests {
         assert_eq!(x.id, id);
         assert!(Path::new(&x.path).join("manifest.json").is_file());
         assert!(!dst.join("Default/Local Extension Settings").join(&id).exists(), "no login came along");
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1080,7 +1164,6 @@ mod tests {
         let err = copy_with_state(&root.join("a"), &root.join("b"), &id).unwrap_err().to_string();
         assert_eq!(err, "not_installed");
         assert!(!root.join("b").exists(), "nothing is written when there is nothing to copy");
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// The reason the tar shell-out was replaced rather than patched. An
@@ -1104,7 +1187,6 @@ mod tests {
         super::unzip(&stored_zip("sub/dir/file.js", b"ok"), &dir).unwrap();
         assert_eq!(std::fs::read(dir.join("sub/dir/file.js")).unwrap(), b"ok");
 
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1113,7 +1195,6 @@ mod tests {
         let root = scratch("nomanifest");
         let err = install(&crx, &root.join("ext")).unwrap_err().to_string();
         assert!(err.contains("manifest.json"), "{err}");
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     // --- ZIP and folders -----------------------------------------------------
@@ -1150,7 +1231,6 @@ mod tests {
         assert_eq!(second.key_source, KeySource::Saved);
         assert_eq!(second.id, first.id);
 
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1164,7 +1244,6 @@ mod tests {
         assert_eq!(s.key_source, KeySource::Manifest);
         assert_eq!(s.id, id_from_key(b"developer key"));
         assert!(!root.join("keys.json").exists(), "nothing saved for a key we did not make");
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1175,7 +1254,6 @@ mod tests {
         assert!(s.root.ends_with("my-ext"), "{}", s.root.display());
         let x = install_staged(&s, &root.join("p/ext")).unwrap();
         assert_eq!(x.name, "Zipped");
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1188,7 +1266,6 @@ mod tests {
         let s = stage(Package::Files(&pkg), &root.join("s"), &root.join("k.json"), || Ok(b"k".to_vec())).unwrap();
         install_staged(&s, &root.join("p/ext")).unwrap();
         assert!(!root.join("p/ext/__MACOSX").exists());
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1212,7 +1289,6 @@ mod tests {
         let err = stage(Package::Files(&evil), &root.join("d"), &k, gen).unwrap_err().to_string();
         assert!(err.contains("climbs out"), "{err}");
 
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

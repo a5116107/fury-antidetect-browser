@@ -1299,7 +1299,7 @@ export const ko: Record<Key, string> = {
   "ext.installedHeading": "확장 프로그램",
   "ext.loading": "읽는 중…",
   "ext.none": "설치된 항목이 없습니다.",
-  "ext.restartHint": "프로필이 열려 있습니다. 여기서 추가하거나 제거한 내용은 다음에 열 때 적용됩니다.",
+  "ext.restartHint": "확장 프로그램을 추가, 업데이트 또는 삭제하기 전에 이 환경을 닫으세요. 페이지는 자동으로 닫히지 않습니다.",
   "ext.remove": "제거",
   "ext.installed": "{name} {version}을(를) 설치했습니다.",
   "ext.diskHeading": "디스크",

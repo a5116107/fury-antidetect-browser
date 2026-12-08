@@ -1,19 +1,21 @@
 # Project state
 <!-- resume:start -->
-Fury main->origin/custom/main;checker-bound+launch-redaction verified928;source sync underway.
+Fury main->origin/custom/main; extension package/update+live-modal fix verified; source sync in progress.
 PM14=11verified/3partial;EW26=12verified/10partial/4pending;AG17=4verified/2partial/11pending.
-EW12 full Linux chrome building in original236GB image:/mnt/fury-chromium-rw;session84619.
-Source1de57fa;0201SHA460abd50;timeout10800s ninja-j8-l12;build then strict partition runtime.
-Live handle84619 owns patch rollback/unmount on exit;do not mount/relaunch beside it.
-Evidence dist-win/site-http-cache-full-linux-{build,runtime}.log;original acceptance unchanged.
-Checker response bound:original oversized-valid-JSON RED retained;5reader+6CLI unit GREEN.
-Existing launch/diagnosis unbounded body now shares front/import64KiB reader;no raw launch logs.
-Win/Linux6CLI+3managed real flows PASS;cached facts retained;owned roots reclaimed.
-Workspace928PASS/0fail/2oldignored;original front/two-hop/runtime PASS;all build/query handles ended except84619.
-Tauri build-copy fix remains;source-only,no install/userdata/teamservice/OSproxy changes.
-AG09 original29tools/forms/uploads validated;observability/connector/AG04 remain open.
-Host-held fury-tab-bidi-k_2es_b2 95files43964261B+7processes;original cleanup rejected.
-Host/operator release only;no split/alternate/retry;protected historical assets retained.
+EW12 full Linux chrome build live session29863/ninjaPID418 at /mnt/fury-chromium-rw.
+Original236GB image;source1de57fa;0201SHA460abd50;timeout7200s ninja-j3-l4.
+Owner wrapper auto-runs strict partition runtime then reverses patch and unmounts; no second mount.
+Prior6job build failed1385/3137 on generated-header I/O; fsck-fn exit0; header read/hash recovered.
+Failure/probe evidence in dist-win/site-http-cache-*; same image/cache reused, no acceptance change.
+Extension regressions18->26; actual workspace936PASS/0fail/2oldignored.
+Win/Linux real ZIP/CRX/directory upgrades+16 bad packages each PASS; ID/storage retained; roots reclaimed.
+Win+Linux native1280/900 PASS; external-start stale modal RED fixed by live profile; original red retained.
+Extension branch complete; finish bindings/commit+owned-Fork push; full-core runtime/helper remain with maintainer.
+Hand ZIP parser+13manual test deletes gone; intermediateJS3026422B+bytecode21190B removed; no new deps.
+Source-only,no install/userdata/teamservice/OSproxy changes; real provider/phone/signing/second-machine waits remain.
+AG09 original29tools/forms/uploads verified; observability/connector/AG04 remain open.
+Host-held fury-tab-bidi-k_2es_b2 95files43964261B+7processes and historical assets retained.
+Only host/operator releases rejected original cleanup; no split/alternate/retry.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
@@ -39,9 +41,9 @@ Host/operator release only;no split/alternate/retry;protected historical assets 
   Firefox deterministic replacement/restore remains open as explicitly accepted.
 - EW12 partial: real Windows/Linux158 origin-filtered cache removal preserves
   B/C/sibling/other-port, but deletes third-party partition too (actual delta2 vs
-  required1). No helper shipped; user scope choice requested, original isolation
-  retained meanwhile. 0201 strict-filter source compiles; full-core/runtime/helper
-  integration remain with maintainers (ENVIRONMENT_WORKSPACE §37.2).
+  required1). No helper shipped; original strict isolation retained. 0201
+  production objects compile; full Linux build active with the original image,
+  then strict runtime qualification; helper integration remains (§37.2–37.3).
   EW13 Camoufox single-origin HTTP-cache qualification/implementation still pending.
   EW22 partial: local ready-domain HTTP groups/focus/Cookie/activity/cleanup,
   Token-owner/current-scope/secret-free replay and grouped Windows/Linux UI verified.
