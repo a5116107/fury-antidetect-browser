@@ -3162,6 +3162,31 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - This settles the product rule only. Grant creation/expiry/consumption,
   redaction, tests and runtime acceptance remain open under AG09.
 
+### 2026-12-09 — AG09 console grant implementation
+
+- The accepted rule is now implemented in the existing Assistants page, Agent
+  run state and MCP page dispatch. A desktop-only grant is bound to one exact
+  run and top-level tab, expires after five minutes, is consumed once, and is
+  never created or renewed by MCP. The current run keeps at most 20 receipts;
+  expiry/revoke/unknown results cannot silently select another tab.
+- `fury_read_console` accepts only the grant UUID, exact run/tab and a UUID
+  request id. Repeating the same request id replays its receipt; a changed
+  request conflicts. The result is bounded to 200 entries/100,000 characters,
+  strips control characters and redacts common credential assignments and URL
+  query/userinfo before it reaches the assistant. The desktop warns that page
+  output is still sensitive and may go to the model provider.
+- Chromium enables `Runtime` only for the exact attached page session and
+  disables it before detaching. Firefox subscribes only to `log.entryAdded` on
+  the existing shared BiDi session and removes that subscription without
+  ending other consumers. Ordinary page actions still do not enable Runtime.
+- Focused Rust tests cover exact-tab grants, revoke/expiry, malformed/path
+  rejection and redaction. The real local MCP fixture now passes on Windows
+  Chromium 157 and Camoufox 159: no-grant/cross-tab/second-request rejection,
+  one-time replay, console text redaction, unchanged selection and process/
+  scratch cleanup all pass. This verifies the console sub-branch only; full
+  tracing, connector authorization and the remaining AG09 parent gaps stay
+  open.
+
 ### 2026-12-09 — CSV proxy identity and native import recovery
 
 - Actual native CSV import disproved host:port reuse: a shared gateway with

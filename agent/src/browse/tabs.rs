@@ -74,6 +74,7 @@ pub(crate) fn validate_id(id: &str) -> Result<()> {
 pub(crate) struct State {
     pub selected: Option<String>,
     pub(super) uploads: super::upload::Grants,
+    pub(super) console: super::console::Grants,
     bidi: Option<crate::bidi::Client>,
     receipts: BTreeMap<String, (String, Value)>,
 }
@@ -95,6 +96,13 @@ impl State {
         sites_only: bool,
     ) -> Result<Page> {
         self.client(ws).await?.into_page(wanted, sites_only).await
+    }
+
+    pub(crate) async fn console(&mut self, ws: &str, request: &super::console::Request) -> Result<Value> {
+        let mut page = self.page(ws, Some(&request.tab_id), true).await?;
+        let result = self.console.dispatch(&mut page, request).await;
+        page.detach().await;
+        result
     }
 
     fn creation(&self, id: &str, url: &str) -> Result<Option<Value>> {

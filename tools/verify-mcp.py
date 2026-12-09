@@ -31,7 +31,8 @@ TAB_TOOLS = {'fury_list_tabs', 'fury_open_tab', 'fury_select_tab', 'fury_close_t
 FORM_TOOLS = {'fury_set_form_field'}
 UPLOAD_TOOLS = {'fury_use_upload_grant'}
 NETWORK_TOOLS = {'fury_read_network'}
-TOOL_COUNT = len(LEGACY_TOOLS | WORKFLOW_TOOLS | TAB_TOOLS | FORM_TOOLS | UPLOAD_TOOLS | NETWORK_TOOLS)
+CONSOLE_TOOLS = {'fury_read_console'}
+TOOL_COUNT = len(LEGACY_TOOLS | WORKFLOW_TOOLS | TAB_TOOLS | FORM_TOOLS | UPLOAD_TOOLS | NETWORK_TOOLS | CONSOLE_TOOLS)
 VISITED = set()
 FORM_EVENTS = []
 UPLOADS = []
@@ -45,6 +46,15 @@ def origin():
             VISITED.add(self.path.split('?')[0])
             if self.path.startswith('/network-'):
                 return self.network()
+            if self.path == '/console-product':
+                body = b'''<!doctype html><meta charset="utf-8"><title>Console fixture</title><h1>Console fixture loaded</h1>
+<script>setInterval(()=>console.error('password=CONSOLE_PASSWORD_SECRET', 'console-safe-output'),100)</script>'''
+                self.send_response(200)
+                self.send_header('Content-Type','text/html; charset=utf-8')
+                self.send_header('Content-Length',str(len(body)))
+                self.end_headers()
+                with contextlib.suppress(OSError): self.wfile.write(body)
+                return
             body = b'''<!doctype html><meta charset="utf-8"><title>MCP fixture</title>
 <h1>MCP browser verified</h1><label>Message <input id="message"></label>
 <label>Password <input type="password" value="MCP_FORM_SECRET"></label>
@@ -567,6 +577,39 @@ def network(mcp, agent, url, engine, overrides, proxy_id):
     print('MCP_NETWORK_'+engine.upper()+': PASS actual 200/503/redirect/transport-error/in-flight and empty/repeated windows; exact run/tab/peer/child-frame isolation; no URL/header/body/Cookie/raw-error disclosure; original page/data/selection retained; close/restart/strict IPC/MCP guards; no browser takeover', flush=True)
 
 
+def console(mcp, agent, url, engine, overrides, proxy_id):
+    persona = agent.call('personas.list')[0]['id']
+    profile = agent.call('profiles.upsert', dict(id='', project_id=None, name='Console '+engine,
+        notes='CONSOLE_NOTE_SECRET', tags=[], status='ready', persona_id=persona, fp_seed=7196,
+        proxy_id=proxy_id, proxy=None, timezone='Etc/UTC', languages=['en'],
+        overrides=overrides, start_urls=[url+'/console-product'], allow_no_proxy=False, last_opened_at=None))['id']
+    started = mcp.call('fury_start_profile', dict(profile=profile, background=True))
+    listing = mcp.call('fury_list_tabs', dict(profile=profile)); run = listing['run_id']
+    tab = next(row['id'] for row in listing['tabs'] if row['url'].endswith('/console-product'))
+    wait(lambda: mcp.call('fury_read_page',dict(profile=profile,expected_run_id=run,tab_id=tab))['title']=='Console fixture',
+        'The actual console fixture document finished loading',30)
+    assert started['page_tools'] and started['run_id']==run
+    args=dict(profile=profile,expected_run_id=run,tab_id=tab,grant_id=str(uuid.uuid4()),request_id=str(uuid.uuid4()),sample_ms=3000)
+    denied=mcp.call('fury_read_console',args,error=True)
+    assert denied['isError'], denied
+    grant=agent.call('page.console',dict(id=profile,expected_run_id=run,tab_id=tab,action='grant',confirmed=True))
+    args['grant_id']=grant['grant_id']
+    other=mcp.call('fury_open_tab',dict(profile=profile,expected_run_id=run,request_id=str(uuid.uuid4()),url=url+'/console-product'))['opened']
+    selected_before=mcp.call('fury_list_tabs',dict(profile=profile))['selected_tab']
+    mcp.call('fury_read_console',{**args,'tab_id':other,'request_id':str(uuid.uuid4())},error=True)
+    first=mcp.call('fury_read_console',args)
+    assert first['state']=='observed' and first['engine']==engine and first['tab_id']==tab and first['run_id']==run,first
+    serialized=json.dumps(first)
+    assert 'console-safe-output' in serialized and 'password=[redacted]' in serialized, first
+    assert 'CONSOLE_PASSWORD_SECRET' not in serialized and 'CONSOLE_NOTE_SECRET' not in serialized
+    replay=mcp.call('fury_read_console',args)
+    assert replay==first, 'The same grant/request id returns its original read-once receipt'
+    mcp.call('fury_read_console',{**args,'request_id':str(uuid.uuid4())},error=True)
+    assert 'fury_read_console' in mcp.used
+    assert mcp.call('fury_list_tabs',dict(profile=profile))['selected_tab']==selected_before
+    print('MCP_CONSOLE_'+engine.upper()+': PASS exact desktop IPC grant; no-grant/cross-tab/second-request rejection; one-time replay; real page log; sensitive-value redaction; unchanged browser selection',flush=True)
+
+
 def tabs(mcp, agent, url, engine, overrides):
     import concurrent.futures
     persona = agent.call('personas.list')[0]['id']
@@ -699,9 +742,9 @@ def run_fixture(args):
         agent.start()
         try:
             print('MCP_AGENT_SHA256', hashlib.sha256(args.agent.read_bytes()).hexdigest(), flush=True)
-            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only:
+            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only:
                 form_proxy = None
-                if args.page_regression or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only:
+                if args.page_regression or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only:
                     # A normal non-loopback site through an owned fixture proxy.
                     # Keep the real relay's ban on page fetches into localhost.
                     proxy=resources.enter_context(helpers['serve'](helpers['proxy']('forms-user','forms-secret',
@@ -718,8 +761,8 @@ def run_fixture(args):
                     engines.append(('firefox',dict(core_version='camoufox-159.0-beta.43')))
                 for engine,overrides in engines:
                     if args.upload_expiry and engine!='chromium':continue
-                    modes = ('network','forms','uploads','tabs') if args.page_regression else (
-                        'network' if args.network_only else 'uploads' if args.uploads_only else
+                    modes = ('network','forms','uploads','tabs','console') if args.page_regression else (
+                        'console' if args.console_only else 'network' if args.network_only else 'uploads' if args.uploads_only else
                         'qualify' if args.upload_qualify else 'forms' if args.forms_only else 'tabs',)
                     for mode in modes:
                         with Mcp(agent) as mcp:
@@ -728,6 +771,9 @@ def run_fixture(args):
                             if mode=='network':
                                 assert NETWORK_TOOLS <= catalog, 'AG09 network diagnostic tool is absent from the real catalog'
                                 network(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
+                            elif mode=='console':
+                                assert CONSOLE_TOOLS <= catalog, 'AG09 console diagnostic tool is absent from the real catalog'
+                                console(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
                             elif mode=='uploads':
                                 assert UPLOAD_TOOLS <= catalog
                                 uploads(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy,args)
@@ -738,7 +784,7 @@ def run_fixture(args):
                                 forms(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
                             else:
                                 tabs(mcp,agent,url,engine,overrides)
-                        rows=agent.call('profiles.list');assert len([p for p in rows if p['running']])==(1 if mode in ('qualify','uploads') else 2),'Disconnecting stdio preserves all borrowed browsers'
+                        rows=agent.call('profiles.list');assert len([p for p in rows if p['running']])==(1 if mode in ('qualify','uploads','console') else 2),'Disconnecting stdio preserves all borrowed browsers'
                         for profile in rows:
                             if profile['running']:agent.call('profile.stop',dict(id=profile['id']))
                 return home
@@ -836,9 +882,9 @@ def run_fixture(args):
                 if args.desktop:
                     native(args, agent, home)
         except BaseException:
-            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only:
+            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only:
                 source=home/'runtime.log'
-                if source.exists():(HERE.parent/'dist-win'/('mcp-'+('page-regression' if args.page_regression else 'network' if args.network_only else 'upload' if args.uploads_only else 'forms' if args.forms_only else 'tabs')+'-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
+                if source.exists():(HERE.parent/'dist-win'/('mcp-'+('page-regression' if args.page_regression else 'console' if args.console_only else 'network' if args.network_only else 'upload' if args.uploads_only else 'forms' if args.forms_only else 'tabs')+'-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
             raise
         finally:
             try:
@@ -1206,6 +1252,8 @@ try{
  await page.getByText(/读取页面后，可设置普通文本、下拉选项和勾选状态/).waitFor();
  await page.getByRole('heading',{name:'短时网络诊断',exact:true}).waitFor();
  await page.getByText(/没有活动不代表连接正常/).waitFor();
+ await page.getByRole('heading',{name:'短时控制台诊断',exact:true}).waitFor();
+ await page.getByText(/控制台输出可能包含网页文字、账号信息或令牌/).waitFor();
  const codex=page.getByRole('region',{name:'Codex',exact:true});await codex.scrollIntoViewIfNeeded();assert.match(await codex.innerText(),/codex mcp add fury --/);
  await codex.getByRole('button',{name:'复制 Codex 命令',exact:true}).focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');assert.equal(await codex.getByRole('button',{name:'复制 Codex 命令',exact:true}).evaluate(e=>e===document.activeElement),true);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'No horizontal document overflow');
@@ -1306,6 +1354,8 @@ def native_linux(args, agent, home, upload=None):
                     find('Ordinary text, dropdowns and checkboxes',contains=True)
                     find('Short network diagnostics')
                     find('No activity is not proof of a working connection',contains=True)
+                    find('Short console diagnostics')
+                    find('Console output can contain page text, account details or tokens',contains=True)
                     find('codex mcp add fury --', contains=True)
                     copy = find('Copy Codex command', (Atspi.Role.PUSH_BUTTON,))
                     assert copy.get_component_iface().grab_focus()
@@ -1339,6 +1389,7 @@ if __name__ == '__main__':
     parser.add_argument('--upload-qualify', action='store_true')
     parser.add_argument('--uploads-only', action='store_true')
     parser.add_argument('--network-only', action='store_true')
+    parser.add_argument('--console-only', action='store_true', help='Exercise exact desktop console grants and one-time MCP consumption')
     parser.add_argument('--page-regression', action='store_true', help='Reuse one Agent and core installation for network, forms, file authorizations and tabs')
     parser.add_argument('--upload-expiry', action='store_true')
     parser.add_argument('--gecko-root', type=Path)
@@ -1365,6 +1416,7 @@ if __name__ == '__main__':
             if args.upload_qualify:command.append('--upload-qualify')
             if args.uploads_only:command.append('--uploads-only')
             if args.network_only:command.append('--network-only')
+            if args.console_only:command.append('--console-only')
             if args.page_regression:command.append('--page-regression')
             if args.upload_expiry:command.append('--upload-expiry')
             if args.gecko_root:command.extend(['--gecko-root',str(args.gecko_root.resolve())])

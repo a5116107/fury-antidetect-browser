@@ -7,6 +7,7 @@ type Target = { id: string; name: string };
 type Tab = { id: string; title: string; url: string };
 type Fields = { tab_id: string; run_id: string; snapshot_id: string; fields: { element: number; label: string }[] };
 type Grant = { grant_id: string; file_name: string; size: number; expires_at_ms: number; state: string };
+type ConsoleGrant = { grant_id: string; tab_id: string; expires_at_ms: number; state: string };
 
 /** File choice stays in the native command, never a path typed by an assistant. */
 export function AssistantsUploads() {
@@ -18,6 +19,8 @@ export function AssistantsUploads() {
   const [fields, setFields] = useState<Fields | null>(null);
   const [field, setField] = useState("");
   const [grants, setGrants] = useState<Grant[]>([]);
+  const [consoleGrants, setConsoleGrants] = useState<ConsoleGrant[]>([]);
+  const [consoleConfirmed, setConsoleConfirmed] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +43,7 @@ export function AssistantsUploads() {
   }, []);
   const chooseProfile = (id: string) => {
     const current = ++revision.current;
-    setProfile(id); setTabs([]); setTab(""); setFields(null); setGrants([]); setField(""); setConfirmed(false);
+    setProfile(id); setTabs([]); setTab(""); setFields(null); setGrants([]); setConsoleGrants([]); setField(""); setConfirmed(false); setConsoleConfirmed(false);
     if (id) void run(async () => {
       const value = await api.assistantsUpload<{ tabs: Tab[] }>({ action: "tabs", id });
       if (revision.current === current) setTabs(value.tabs);
@@ -48,7 +51,7 @@ export function AssistantsUploads() {
   };
   const chooseTab = (id: string) => {
     const current = ++revision.current;
-    setTab(id); setFields(null); setField(""); setGrants([]); setConfirmed(false);
+    setTab(id); setFields(null); setField(""); setGrants([]); setConsoleGrants([]); setConfirmed(false); setConsoleConfirmed(false);
     if (id) void run(async () => {
       const list = await api.assistantsUpload<{ run_id: string; tabs: Tab[] }>({ action: "tabs", id: profile });
       if (!list.tabs.some(v => v.id === id)) throw new Error(t("ai.uploadChanged"));
@@ -57,6 +60,8 @@ export function AssistantsUploads() {
       setFields(value);
       const state = await api.assistantsUpload<{ grants: Grant[] }>({ action: "list", id: profile, tab_id: id, expected_run_id: value.run_id });
       if (revision.current === current) setGrants(state.grants);
+      const consoleState = await api.assistantsConsole<{ grants: ConsoleGrant[] }>({ action: "list", id: profile, tab_id: id, expected_run_id: value.run_id });
+      if (revision.current === current) setConsoleGrants(consoleState.grants);
     });
   };
   const context = () => ({ id: profile, tab_id: tab, expected_run_id: fields!.run_id });
@@ -70,6 +75,15 @@ export function AssistantsUploads() {
     setConfirmed(false);
   });
   const selected = tabs.find(v => v.id === tab);
+  const refreshConsoleGrants = async () => {
+    const state = await api.assistantsConsole<{ grants: ConsoleGrant[] }>({ action: "list", ...context() });
+    setConsoleGrants(state.grants);
+  };
+  const grantConsole = () => void run(async () => {
+    await api.assistantsConsole({ action: "grant", ...context(), confirmed: true });
+    setConsoleConfirmed(false);
+    await refreshConsoleGrants();
+  });
   return <section className="settingsGroup assistantUploads" aria-label={t("ai.uploadTitle")}>
     <h2>{t("ai.uploadTitle")}</h2>
     <p className="hint">{t("ai.uploadHint")}</p>
@@ -122,5 +136,28 @@ export function AssistantsUploads() {
       })}
       {copied && <p role="status">{t("ai.uploadCopied")}</p>}
     </>}
+      <section className="settingsGroup" aria-label={t("ai.consoleTitle")}>
+        <h3>{t("ai.consoleTitle")}</h3>
+        <p className="hint">{t("ai.consoleHint")}</p>
+        <p className="notice warnBar">{t("ai.consoleWarning")}</p>
+        <label className="uploadConsent"><input type="checkbox" checked={consoleConfirmed} disabled={busy} onChange={e => setConsoleConfirmed(e.target.checked)} /><span>{t("ai.consoleConfirm")}</span></label>
+        <button className="primary" disabled={busy || !consoleConfirmed || !fields || !tab} onClick={grantConsole}>{t("ai.consoleGrant")}</button>
+        <div className="row" style={{ justifyContent: "space-between", marginTop: "var(--s-3)" }}>
+          <strong>{t("ai.consoleGrants")}</strong><button className="ghost" disabled={busy} onClick={() => void run(refreshConsoleGrants)}>{t("ai.uploadRefresh")}</button>
+        </div>
+        {consoleGrants.length === 0 && <p className="hint">{t("ai.consoleEmpty")}</p>}
+        {consoleGrants.map(g => {
+          const expired = g.expires_at_ms <= now || g.state === "expired";
+          const pending = !expired && g.state === "pending";
+          return <div className="uploadReceipt" key={g.grant_id}>
+            <code className="mono">{g.grant_id}</code>
+            <p className="hint">{expired ? t("ai.consoleExpired") : pending ? t("ai.consolePending", { seconds: Math.max(0, Math.ceil((g.expires_at_ms - now) / 1000)) }) : t("ai.consoleSpent")}</p>
+            {pending && <div className="row">
+              <button className="ghost" disabled={busy} onClick={() => void run(async () => { await navigator.clipboard.writeText(g.grant_id); setCopied(true); })}>{t("ai.uploadCopy")}</button>
+              <button className="ghost" disabled={busy} onClick={() => void run(async () => { await api.assistantsConsole({ action: "revoke", ...context(), grant_id: g.grant_id }); await refreshConsoleGrants(); })}>{t("ai.uploadRevoke")}</button>
+            </div>}
+          </div>;
+        })}
+      </section>
   </section>;
 }

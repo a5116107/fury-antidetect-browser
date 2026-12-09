@@ -8,6 +8,14 @@ use serde_json::{json, Value};
 pub(super) fn error(error: anyhow::Error) -> anyhow::Error {
     let (code, message) = match error.to_string().as_str() {
         "page.networkArguments" => ("page.networkArguments", "Read the current tab list and supply its exact local profile, run and tab. The observation window is 500–5000 milliseconds; no address, headers, body or filesystem path is accepted."),
+        "page.consoleArguments" => ("page.consoleArguments", "Use the exact environment, run, tab and UUID grant arguments created in Fury's desktop."),
+        "page.consoleConsent" => ("page.consoleConsent", "Create a console authorization in the Fury desktop first. An MCP request is not consent."),
+        "page.consoleMissing" => ("page.consoleMissing", "That console authorization does not belong to this exact tab and environment run."),
+        "page.consoleExpired" => ("page.consoleExpired", "That console authorization expired. Create a new explicit desktop authorization after reviewing the exact tab."),
+        "page.consoleSpent" => ("page.consoleSpent", "That console authorization was revoked, consumed or already has an uncertain result. Preserve the original request id after an uncertain reply."),
+        "page.consoleReceiptLimit" => ("page.consoleReceiptLimit", "This run has reached its console authorization receipt limit. Existing browser pages remain open; restart the environment to clear run-local authorizations."),
+        "page.consoleCleanupUnknown" => ("page.consoleCleanupUnknown", "The browser did not confirm console listener cleanup. Treat this diagnostic as unverified and inspect the exact tab before another grant."),
+        "page.consoleInterrupted" => ("page.consoleInterrupted", "The browser interrupted this console observation. Read the exact tab before trying again."),
         "page.networkInterrupted" => ("page.networkInterrupted", "The browser or tab interrupted this short observation. Read its current state; no navigation or proxy change was requested."),
         "page.networkCleanupUnknown" => ("page.networkCleanupUnknown", "The browser did not confirm diagnostic subscription cleanup. This observation is unverified; retain the current page and check the environment before another diagnostic."),
         "page.inputNotFocused" => ("page.inputNotFocused", "The exact editable field did not receive focus or changed during the click. No text was sent; read the current page and choose the intended field again."),
@@ -60,6 +68,9 @@ impl Agent {
         if method == "page.network" {
             crate::browse::network::Request::parse(&params)?;
         }
+        let console_request = if method == "page.console" {
+            Some(crate::browse::console::Request::parse(&params)?)
+        } else { None };
         let tab_request = if method == "page.tabs" {
             Some(
                 serde_json::from_value::<tabs::Request>(params.clone())
@@ -101,7 +112,7 @@ impl Agent {
                 ensure!(entry.server.is_none(), "page.localOnly");
                 request.validate(&entry.run_id)?;
             }
-            if matches!(method, "page.form" | "page.upload" | "page.network") {
+            if matches!(method, "page.form" | "page.upload" | "page.network" | "page.console") {
                 ensure!(entry.server.is_none(), "page.localOnly");
             }
             ensure!(
@@ -137,8 +148,11 @@ impl Agent {
                     params["tab_id"] = json!(tab);
                 }
             }
-            let result =
-                crate::browse::dispatch(method, &ws, &params, background, &mut selection).await;
+            let result = if let Some(request) = console_request.as_ref() {
+                selection.console(&ws, request).await
+            } else {
+                crate::browse::dispatch(method, &ws, &params, background, &mut selection).await
+            };
             if let Ok(value) = &result {
                 if let Some(tab) = value["tab_id"].as_str() {
                     if selection.selected.is_none() && !matches!(method, "page.upload" | "page.network") {
@@ -160,6 +174,9 @@ impl Agent {
         let mut out = out.map_err(core_error)?;
         if let Some(object) = out.as_object_mut() {
             object.insert("run_id".into(), json!(run));
+            if console_request.is_some() {
+                object.insert("tab_id".into(), params["tab_id"].clone());
+            }
             object.insert(
                 "engine".into(),
                 json!(if gecko { "firefox" } else { "chromium" }),

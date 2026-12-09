@@ -130,6 +130,24 @@ state; a missing tab never selects another page. Browser/profile data stays in
 place and disconnecting the assistant leaves its original browser open.
 Console contents and full tracing remain separate capabilities.
 
+## One-time console diagnostics
+
+Console output stays off by default. In Fury's **AI assistants** page, first
+select the exact running environment and website tab, acknowledge that page
+output can contain account data, and create a short console authorization.
+Copy only its UUID to the assistant. The MCP call itself is never consent and
+cannot create, list or renew a grant. Use `fury_read_console` with the exact
+`profile`, `expected_run_id`, `tab_id`, `grant_id` and a fresh UUID `request_id`.
+The grant expires after five minutes and is consumed once. Preserve the same
+arguments and request id after an uncertain reply; the original receipt is
+replayed rather than enabling another listener. Output is bounded and
+redacted, but still goes to the model provider, so grant only the intended
+tab. Runtime/log listeners are enabled only during this sample and are
+explicitly disabled before the result is returned. A missing, expired,
+revoked, cross-tab or cross-run grant is rejected. Firefox uses the existing
+BiDi session and removes only this subscription; it does not end the session
+used by other page or Cookie operations.
+
 ## Creating and changing profiles
 
 `fury_create_profiles` makes one profile or a batch ("Shop {n}", up to 50). Each gets its own fingerprint seed and, unless the person names a persona, its own machine picked by how common it is; pass `os` to keep them on the person's OS. `fury_list_personas` shows the machines. Give every account its own proxy: save proxies with `fury_add_proxies` (any common format, one per line) or pass `proxy_line`, then `fury_update_profile` to assign them. Profiles sharing one exit are linked by it, so say so if the person asks for a batch on one proxy.

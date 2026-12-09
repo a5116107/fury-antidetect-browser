@@ -66,6 +66,9 @@ impl Client {
     pub(crate) async fn sample_network(&mut self, context: &str, duration: std::time::Duration) -> Result<Value> {
         self.shared.lock().await.sample_network(context, duration).await
     }
+    pub(crate) async fn sample_console(&mut self, context: &str, duration: std::time::Duration) -> Result<Value> {
+        self.shared.lock().await.sample_console(context, duration).await
+    }
     pub async fn detach(self) {
         if let Ok(connection) = std::sync::Arc::try_unwrap(self.shared) {
             connection.into_inner().detach().await;
@@ -189,6 +192,41 @@ impl Connection {
         let tree = self.call("browsingContext.getTree", json!({"maxDepth":0})).await?;
         ensure!(tree["contexts"].as_array().is_some_and(|rows| rows.iter().any(|row| row["context"] == context)), "page.tabMissing");
         Ok(sample.finish(duration.as_millis() as u64, observed))
+    }
+    async fn sample_console(&mut self, context: &str, duration: std::time::Duration) -> Result<Value> {
+        use crate::browse::console::{finish_sample, new_sample, sample_bidi, BIDI_EVENTS};
+        let subscribed = self.call("session.subscribe", json!({"events":BIDI_EVENTS,"contexts":[context]})).await;
+        let subscription = subscribed.as_ref().ok().and_then(|value| value["subscription"].as_str());
+        let unsubscribe = match subscription {
+            Some(id) => json!({"subscriptions":[id]}),
+            None => json!({"events":BIDI_EVENTS,"contexts":[context]}),
+        };
+        if subscribed.is_err() || subscription.is_none() {
+            self.call("session.unsubscribe", unsubscribe).await
+                .map_err(|_| anyhow::anyhow!("page.consoleCleanupUnknown"))?;
+            anyhow::bail!("page.consoleInterrupted");
+        }
+        let start = tokio::time::Instant::now();
+        let deadline = start + duration;
+        let mut sample = new_sample();
+        let result = async {
+            loop {
+                match tokio::time::timeout_at(deadline, self.receive()).await {
+                    Ok(event) => {
+                        if sample_bidi(&mut sample, &event?, context) { break; }
+                    },
+                    Err(_) => break,
+                }
+            }
+            Ok::<_, anyhow::Error>(())
+        }.await;
+        let observed = start.elapsed().as_millis() as u64;
+        self.call("session.unsubscribe", unsubscribe).await
+            .map_err(|_| anyhow::anyhow!("page.consoleCleanupUnknown"))?;
+        result.map_err(|_| anyhow::anyhow!("page.consoleInterrupted"))?;
+        let tree = self.call("browsingContext.getTree", json!({"maxDepth":0})).await?;
+        ensure!(tree["contexts"].as_array().is_some_and(|rows| rows.iter().any(|row| row["context"] == context)), "page.tabMissing");
+        Ok(finish_sample(sample, duration.as_millis() as u64, observed))
     }
     pub async fn eval(&mut self, context: &str, expression: &str) -> Result<Value> {
         self.evaluate(context, expression, true).await

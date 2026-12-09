@@ -3484,6 +3484,25 @@ close-lifecycle-compound-serial.log与close-lifecycle-compound-nt.json。
 当前Windows复合正常关闭观察已满足；完整Linux复合／FirefoxPlaywright及AG09
 控制台／完整追踪／逐连接授权仍沿原验收，整体AG09不关单，原总数不变。
 
+#### 38.16.3 AG09 一次性控制台诊断授权实现（2026-12-09）
+
+在现有 AI 助手页为精确运行环境／标签显示风险说明并创建5分钟一次性授权；
+MCP 只消费桌面复制的 UUID，不能创建／列出／续期授权。每次运行最多20条，
+到期、撤销、跨标签／旧run拒绝；相同请求UUID重放原回执，异参不会重新读取。
+
+Chromium只在消费授权后为当前精确标签的CDP页session临时开启Runtime，再明确
+关闭；Firefox通过共享BiDi连接按tab订阅`log.entryAdded`，只取消本次订阅，不结束
+同一运行中的其他Cookie／页面消费者。两路均限5秒、200条／100KB文本，并移除
+控制字符、凭据型URL查询和常见password/token/cookie等键值；仍明确警告网页输出
+可能含未识别敏感内容，诊断结果将传给模型提供商。拒绝原始路径／额外参数；
+Runtime与log订阅普通浏览维持关闭。
+
+本地Rust状态／MCP参数／脱敏单测通过；`tools/verify-mcp.py --console-only` 已在
+真实Windows Chromium157与Camoufox159运行，完成无授权／跨标签／一次性消费／重放、
+日志脱敏、选择保持与资源回收。桌面原生AI面板沿实际Tauri命令注册，前端构建及
+双核运行身份均核对；本节只关闭控制台子分支，不关闭AG09父项，完整追踪、连接器
+授权及其他Firefox Playwright缺口保持不变。
+
 ### 38.17 PM03／AG14 CSV代理身份绑定修复合同（2026-12-09）
 
 真实原生CSV导入复现：同网关不同账号／会话／密码／协议的新记录被前端按host:port

@@ -186,6 +186,7 @@ fn page_method(name: &str) -> Option<&'static str> {
         "fury_set_form_field" => Some("page.form"),
         "fury_use_upload_grant" => Some("page.upload"),
         "fury_read_network" => Some("page.network"),
+        "fury_read_console" => Some("page.console"),
         _ => None,
     }
 }
@@ -205,6 +206,9 @@ const TOOLS: &[Tool] = &[
     Tool {name:"fury_read_network",description:"Observe network metadata for 500–5000 ms (default 2000) in one exact running local environment/tab from fury_list_tabs. No navigation, browser launch, proxy/cache change, Runtime enable, bodies, cookies, headers, full URLs or raw errors. Only top-level requests started in this window; child frames/workers and earlier requests are excluded. Destination origins identify websites and are shared with the assistant's model. HTTP error responses, transport failures and unfinished requests are different; this is not a proxy-health verdict. no_activity is not proof of healthy connectivity, limited is partial. The existing automation port is required; leave ordinary windows intact. Console and full tracing have separate capability requirements.",schema:||json!({"type":"object","properties":{
         "profile":profile_arg(),"sample_ms":{"type":"integer"}
     },"required":["profile","expected_run_id","tab_id"]})},
+    Tool {name:"fury_read_console",description:"Read one 500–5000 ms sample (default 2000) of console output from one exact running local environment/tab. Requires the UUID grant explicitly created in Fury's desktop for that exact run and tab; MCP cannot create, list or renew grants. Console text may contain page content or secrets and is redacted, then shared with the assistant's model provider. The grant is consumed once. Preserve the same UUID request_id after an uncertain result; never issue a new read. No ordinary Runtime listener is left enabled, no navigation or browser launch occurs, and no raw protocol errors are returned.",schema:||json!({"type":"object","properties":{
+        "profile":profile_arg(),"grant_id":{"type":"string","format":"uuid"},"request_id":{"type":"string"},"sample_ms":{"type":"integer"}
+    },"required":["profile","expected_run_id","tab_id","grant_id","request_id"]})},
     Tool {name:"fury_use_upload_grant",description:"Consume one short-lived file authorization explicitly created in Fury's desktop. Never accepts a local path or creates a grant. The person must confirm the exact website/run/tab and may expose file contents to the website immediately on selection. Supply confirmed=true, its grant_id, exact tab_id/expected_run_id and a fresh UUID request_id. Preserve all arguments and that request id after an uncertain reply; the original receipt is replayed, never another selection. selected confirms native file selection only, not server upload success; unverified/result_unknown require checking the actual website, not a fresh retry. No directory, multiple files or team authority.",schema:||json!({"type":"object","properties":{
         "profile":profile_arg(),"grant_id":{"type":"string","format":"uuid"},"request_id":{"type":"string"},"confirmed":{"type":"boolean","enum":[true]}
     },"required":["profile","expected_run_id","tab_id","grant_id","request_id","confirmed"]})},
@@ -510,6 +514,13 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
         params["id"] = json!("mcp-validation");
         crate::browse::network::Request::parse(&params)?;
     }
+    if name == "fury_read_console" {
+        let mut params = args.clone();
+        params.as_object_mut().unwrap().remove("profile");
+        params["id"] = json!("mcp-validation");
+        params["action"] = json!("read");
+        crate::browse::console::Request::parse(&params)?;
+    }
     if name == "fury_set_form_field" {
         let mut params = args.clone();
         params.as_object_mut().unwrap().remove("profile");
@@ -669,6 +680,7 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             let mut params=args.clone();
             params.as_object_mut().unwrap().remove("profile");params["id"]=json!(id);
             if name=="fury_use_upload_grant" {params["action"]=json!("use");}
+            if name=="fury_read_console" {params["action"]=json!("read");}
             let mut value=backend(page_method(name).unwrap(),params).await?;
             if name!="fury_screenshot" {return Ok(text(&value));}
             let image=value.as_object_mut().and_then(|v|v.remove("image")).unwrap_or(Value::Null);
@@ -1085,6 +1097,26 @@ mod tests {
         assert_eq!(result["method"],"page.network");
         assert_eq!(result["params"]["id"],"p1");
         assert!(result["params"].get("profile").is_none());
+    }
+
+    #[tokio::test]
+    async fn console_read_requires_a_desktop_created_one_time_exact_tab_grant() {
+        let denied: Box<Backend> = Box::new(|_, _| Box::pin(async {panic!("Invalid console diagnostic reached IPC")}));
+        let valid = json!({"profile":"p1","tab_id":"t","expected_run_id":uuid::Uuid::now_v7().to_string(),
+            "grant_id":uuid::Uuid::now_v7().to_string(),"request_id":uuid::Uuid::now_v7().to_string(),"sample_ms":500});
+        for field in ["profile","tab_id","expected_run_id","grant_id","request_id"] {
+            let mut args=valid.clone();args.as_object_mut().unwrap().remove(field);
+            assert_eq!(call(&*denied,"fury_read_console",args).await["isError"],true);
+        }
+        for (field,value) in [("path",json!("PRIVATE_PATH")),("confirmed",json!(true)),("action",json!("grant")),
+            ("sample_ms",json!(499)),("sample_ms",json!(5001)),("expected_run_id",json!("old"))] {
+            let mut args=valid.clone();args[field]=value;
+            assert_eq!(call(&*denied,"fury_read_console",args).await["isError"],true);
+        }
+        let tools=handle(&*denied,json!({"id":1,"method":"tools/list"})).await.unwrap();
+        let tool=tools["result"]["tools"].as_array().unwrap().iter().find(|item|item["name"]=="fury_read_console").unwrap();
+        assert!(tool["description"].as_str().unwrap().contains("explicitly created in Fury's desktop"));
+        assert!(tool["inputSchema"]["properties"].get("path").is_none());
     }
 
     #[tokio::test]

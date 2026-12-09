@@ -1425,6 +1425,7 @@ export const api = {
   assistants: (): Promise<Assistants> => cmd("assistants_state"),
   assistantsTest: (): Promise<McpConnectionTest> => cmd("assistants_test"),
   assistantsUpload: <T>(request: Record<string, unknown>): Promise<T> => cmd("assistants_upload", { request }),
+  assistantsConsole: <T>(request: Record<string, unknown>): Promise<T> => cmd("assistants_console", { request }),
   assistantsConnect: (client: string): Promise<Assistants> => cmd("assistants_connect", { client }),
   assistantsDisconnect: (client: string): Promise<Assistants> => cmd("assistants_disconnect", { client }),
   assistantsInstallSkill: (): Promise<Assistants> => cmd("assistants_install_skill"),

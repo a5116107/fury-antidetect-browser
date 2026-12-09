@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::cookies::Cdp;
+pub(crate) mod console;
 pub(crate) mod form;
 pub(crate) mod network;
 pub(crate) mod tabs;
@@ -196,13 +197,13 @@ pub fn normalise(url: &str) -> anyhow::Result<String> {
     Ok(full)
 }
 
-enum Transport {
+pub(crate) enum Transport {
     Cdp { client: Cdp, session: String },
     Bidi { client: crate::bidi::Client },
 }
 pub(crate) struct Page {
-    transport: Transport,
-    target: String,
+    pub(crate) transport: Transport,
+    pub(crate) target: String,
 }
 
 impl Page {
