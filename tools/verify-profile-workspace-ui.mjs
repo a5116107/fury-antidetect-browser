@@ -23,10 +23,61 @@ try {
   const loadedEntry=await page.locator('script[type=module][src]').getAttribute('src');
   assert.ok(loadedEntry.endsWith(`/assets/${expectedEntry}`),'The actual native window loaded the current built entry');
   console.log(`WORKSPACE_LOADED_ENTRY: PASS (${expectedEntry})`);
-  if(mode==='csv-proxies') {
+  if(mode==='xlsx') {
+    await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('en');await button('Done').click();
+    const theme=async label=>{await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('button',{name:'Done',exact:true}).click()};
+    const open=async()=>{await page.getByRole('combobox',{name:'Add many…',exact:true}).click();await page.getByRole('option',{name:'Import CSV…',exact:true}).click()};
+    await theme('Dark');
+    await page.locator('.sidebar').getByRole('button',{name:/^XLSX workspace/}).click();await page.getByRole('button',{name:/^XLSX imported\s*0$/}).click();
+    await open();
+    const csv=page.getByRole('dialog').filter({has:page.locator('#csv-text')}),input=csv.locator('input[type=file]');
+    await csv.locator('#csv-text').fill('name,notes\nRetained input,not submitted');
+    for(const [filename,error] of [['damaged.xlsx','This file is not a readable XLSX workbook.'],['large.xlsx','This workbook exceeds the import limits:'],['formula.xlsx','This workbook contains formulas.']]) {
+      await input.setInputFiles(join(archive,filename));await csv.locator('.error').filter({hasText:error}).waitFor();
+      assert.equal(await csv.locator('#csv-text').inputValue(),'name,notes\nRetained input,not submitted','Invalid workbooks preserve the previous input');
+    }
+    const largeText=Buffer.alloc(4*1024*1024+1,0x20);
+    await input.setInputFiles({name:'large.txt',mimeType:'text/plain',buffer:largeText});
+    await page.waitForFunction(()=>document.querySelector('#csv-text')?.value.length===4*1024*1024+1,undefined,{timeout:30000});
+    assert.equal(await csv.locator('.error').count(),0,'The XLSX cap does not reduce existing text import support');
+    await input.setInputFiles(join(archive,'profiles.xlsx'));const sheet=csv.getByRole('combobox',{name:'Worksheet',exact:true});await sheet.waitFor();
+    assert.match(await sheet.innerText(),/Review first/);await csv.getByRole('button',{name:'Create 1',exact:true}).waitFor();
+    const select=async label=>{await sheet.click();await page.getByRole('option',{name:label,exact:true}).click()};
+    await select('Empty · 0');assert.equal(await csv.getByRole('button',{name:'Create 0',exact:true}).isEnabled(),false);
+    await select('Import selected · 3');await csv.getByRole('button',{name:'Create 2',exact:true}).waitFor();
+    assert.equal(await csv.locator('#csv-text').isVisible(),false,'File-derived raw login data stays collapsed until an explicit source edit');
+    assert.equal(await csv.locator('.form').evaluate(el=>el.scrollWidth>el.clientWidth+1),false,'The modal form stays within its width; only the cell table can scroll');
+    assert.equal((await csv.locator('.grid').innerText()).includes('XLSX_PROXY_SECRET'),false,'XLSX proxy credentials are masked in the ordinary preview');
+    const retained=await csv.locator('#csv-text').inputValue();await input.setInputFiles(join(archive,'formula.xlsx'));
+    await csv.locator('.error').filter({hasText:'This workbook contains formulas.'}).waitFor();assert.equal(await csv.locator('#csv-text').inputValue(),retained);
+    await input.setInputFiles(join(archive,'profiles.xlsx'));await select('Import selected · 3');
+    await page.screenshot({path:resolve('dist-win/xlsx-windows-preview-dark.png')});
+    assert.equal(await csv.evaluate(el=>el.getBoundingClientRect().width<=innerWidth),true);
+    await csv.getByRole('button',{name:'Create 2',exact:true}).click();await csv.locator('.notice').filter({hasText:/^2 profiles created\./}).waitFor();
+    assert.equal(await sheet.isEnabled(),false,'A finished import cannot silently reset its receipt and create the selected sheet twice');
+    assert.equal(await csv.locator('.notice li').count(),0);await csv.getByRole('button',{name:'Close',exact:true}).focus();await page.keyboard.press('Enter');await csv.waitFor({state:'hidden'});
+    await theme('Light');await open();await input.setInputFiles(join(archive,'profiles.xlsx'));await select('Import selected · 3');
+    await page.screenshot({path:resolve('dist-win/xlsx-windows-preview-light.png')});await csv.getByRole('button',{name:'Cancel',exact:true}).click();
+    await open();
+    await page.evaluate(()=>{
+      const invoke=window.__TAURI_INTERNALS__.invoke;
+      window.__xlsxOriginalInvoke=invoke;
+      window.__TAURI_INTERNALS__.invoke=async(command,args)=>{const value=await invoke(command,args);if(command==='parse_profile_workbook')await new Promise(resolve=>setTimeout(resolve,1000));return value};
+    });
+    await csv.getByRole('button',{name:'Cancel',exact:true}).click();
+    console.log('XLSX_WINDOWS_UI: PASS real native parser/file input; sheet isolation/empty/error/prior-input recovery/reselection/masked preview/normal creation and keyboard close');
+  } else if(mode==='csv-proxies') {
     await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
     await page.getByRole('combobox').filter({hasText:'批量添加…'}).click();await page.getByRole('option',{name:'导入 CSV…',exact:true}).click();
     const csv=page.getByRole('dialog').filter({has:page.locator('#csv-text')});
+    const privateText='name,proxy,password,2fa,cookies,token,email password,notes\nPrivacy fixture,http://ACCOUNT:CSV_PROXY_SECRET@gateway.invalid:1080,LOGIN_SECRET,TOTP_SECRET,COOKIE_SECRET,TOKEN_SECRET,EMAIL_SECRET,Retained note';
+    await csv.locator('#csv-text').fill(privateText);
+    const privacy=csv.locator('.grid');await privacy.locator('tbody tr').waitFor();
+    const cells=await privacy.locator('tbody td').allTextContents();
+    assert.deepEqual(cells,['Privacy fixture',...Array(6).fill('••••••'),'Retained note']);
+    for(const field of ['proxy','password','2fa','cookies','token','email password'])await privacy.getByRole('combobox',{name:field,exact:true}).selectOption('');
+    assert.deepEqual(await privacy.locator('tbody td').allTextContents(),cells,'Ignoring any recognized sensitive source column keeps its preview masked');
+    assert.equal(await csv.locator('#csv-text').inputValue(),privateText,'Editable source is retained; masking applies only to derived preview cells');
     await csv.locator('#csv-text').fill([
       'name,proxy',
       'CSV Existing,http://ACCOUNT-session-A:CSV_PROXY_SECRET@GATEWAY.INVALID:1080',
@@ -38,6 +89,12 @@ try {
       'CSV Ambiguous,Repeated label',
       'CSV Invalid,http://CSV_PRIVATE_INPUT_SECRET@bad host:99999',
     ].join('\n'));
+    const preview=csv.locator('.grid');
+    assert.equal(await preview.innerText().then(text=>text.includes('CSV_PROXY_SECRET')||text.includes('CSV_CHANGED_SECRET')||text.includes('ACCOUNT-session-')),false,'CSV preview never repeats proxy credentials or session identifiers');
+    assert.equal(await preview.locator('tbody tr').first().locator('td').nth(1).innerText(),'••••••');
+    await preview.getByRole('combobox',{name:'proxy',exact:true}).selectOption('');
+    assert.equal(await preview.locator('tbody tr').first().locator('td').nth(1).innerText(),'••••••','Ignoring a credential column never unmasks its original contents');
+    await preview.getByRole('combobox',{name:'proxy',exact:true}).selectOption('proxy');
     await csv.getByRole('button',{name:'创建 8 个',exact:true}).click();
     await csv.locator('.notice').filter({hasText:/^已创建 6 个环境。/}).waitFor({timeout:20000});
     await csv.getByText(/多个已保存代理使用相同名称/).waitFor();

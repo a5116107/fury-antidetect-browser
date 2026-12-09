@@ -1,3 +1,4 @@
+import {spreadsheetEnglish,spreadsheetChinese} from "./locales/spreadsheet";
 import { groupsEnglish, groupsChinese } from "./locales/groups";
 import {serviceEnglish,serviceChinese,serviceRussian} from "./locales/service";
 import {updatesEnglish,updatesChinese} from "./locales/updates";
@@ -79,6 +80,7 @@ const en = {
   ...ssoEnglish,
   ...devicesEnglish,
   ...backupEnglish,
+  ...spreadsheetEnglish,
   ...localApiEnglish,
   ...healthEnglish,
   ...coresEnglish,
@@ -1555,6 +1557,7 @@ const ru: Record<Key, string> = {
   "pool.deviceRecovery":"Устройство «{device}» было прервано. Восстановите его в разделе Cloud devices перед освобождением прокси.",
   ...devicesEnglish,
   ...backupEnglish,
+  ...spreadsheetEnglish,
   ...localApiEnglish,
   ...healthEnglish,
   ...coresEnglish,
@@ -3082,6 +3085,7 @@ const zh: Record<Key, string> = {
   "pool.deviceRecovery":"设备“{device}”的运行已中断，请到云设备页面恢复设备，再释放代理占用。",
   ...devicesChinese,
   ...backupChinese,
+  ...spreadsheetChinese,
   ...localApiChinese,
   ...ssoChinese,
   ...healthChinese,

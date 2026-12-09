@@ -21,6 +21,8 @@ import { invoke } from "@tauri-apps/api/core";
 export const isDesktop =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+export interface ProfileSheet {name: string; rows: string[][]}
+
 export interface BackupSummary {
   id: string; path: string; created_at: string; app_version: string;
   profiles: number; proxies: number; cookie_profiles: number; files: number;
@@ -1654,6 +1656,8 @@ export const api = {
     selected: options?.selected ?? null, kinds: options?.kinds ?? null,
     checkerUrl: options?.checkerUrl || null,
   }),
+
+  parseProfileWorkbook: (encoded: string): Promise<ProfileSheet[]> => cmd("parse_profile_workbook", {encoded}),
 
   parseCookieInput: async (input:CookieInput):Promise<{cookies:unknown[]}> => isDesktop ? cmd("parse_cookie_input",{input}) : http("/v1/cookies/parse",{method:"POST",body:JSON.stringify(input)}),
   planSiteCleanup:(id:string,origin:Origin,requestId:string,input:SiteCleanupInput):Promise<SiteCleanupPlan>=>cmd("manage_cookies",{id,origin,requestId,operation:{action:"site_plan",input}}),

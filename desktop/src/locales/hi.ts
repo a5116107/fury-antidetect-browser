@@ -1,3 +1,4 @@
+import {spreadsheetEnglish} from "./spreadsheet";
 import { groupsEnglish } from "./groups";
 import {serviceEnglish} from "./service";
 import {updatesEnglish} from "./updates";
@@ -32,6 +33,7 @@ export const hi: Record<Key, string> = {
   ...proxyImportEnglish,
   ...frontProxyEnglish,
   ...proxyPoolsEnglish,
+  ...spreadsheetEnglish,
   ...localApiEnglish,
   ...healthEnglish,
   ...coresEnglish,

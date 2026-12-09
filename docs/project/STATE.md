@@ -1,21 +1,19 @@
 # Project state
 <!-- resume:start -->
-Fury main->origin/custom/main; implementationeecba1c+3dbf71a synced; one clean worktree.
-PM14=11verified/3partial;EW26=12verified/10partial/4pending;AG17=4verified/3partial/10pending.
-CSV PM03/AG14 exact IDs/duplicates/ambiguity/accessible entry/layout verified;PRODUCT_MATURITY38.17.
-Win793f9019/Linux8330ed77 Agents; actual Win/GTK eight-row import six exact bindings/two refusals PASS.
-Original proxy records/independent seeds/encryption/restart readback/no provider calls qualified.
-Win grouping creation/protocol failures and shared workspace logic PASS; Linux proxy units5PASS.
-Workspace954PASS/0failed/2oldignored; guard Win10.52s/Linux10.26s PASS: ack+live =>ck.cleanupFailed.
-GTK native client reused; host-only/delete paths and label anywhere-wrap removed;191-457px red kept.
-FrontendcZSNHFjj/B7b1N76D; both native platforms/themes900/1280 compact-row guards PASS.
-AG09 prior overlap red: upload-quota page read error, nine normal exits; retained, cause unproved.
-Isolated dual-core uploads and serial same-Agent eight-branch compound PASS;26normal/0forced,max1539ms.
-Shutdown fixed-category outcome/ms only; protocol5s/normal-exit10s unchanged; no force-as-success.
-Source/build dist-win/csv-proxy-artifacts.json; prior MCP evidence mcp-network-artifacts.json reused.
-Protected prior26files601818B; new DS_Qlr6S/BGChEcQS6082804B host-rejected;0B deleted;no retry.
-Next AG09 console/tracing per-connection authority; AG01/EW12 native dependencies remain open.
-AG01/EW12/AG05 and PM external waits retained; no installed/user-data/proxy/team changes.
+Fury main->origin/custom/main base0da750b; same checkout; tracked XLSX/privacy/dependency work.
+PM14=11V/3P;EW26=12V/10P/4wait;AG17=4V/4P/9wait.
+AG14 XLSX Win/Linux native chooser/empty/error/reselect/create/group/restart PASS; 4MiB+1 TXT retained; Cookie application open.
+AG09 Linux net/forms/uploads/tabs on158+159 x8 PASS; scratch0. Windows close26 normal/0forced; prior failures retained.
+CSV privacy/import Win+Linux PASS; proxy/login/header previews stay masked.
+XLSX uses local Rust parser/calamine0.40 MIT; bounded ZIP/XML, formula-free, no upload or path grant.
+Limits4MiB/32MiB/256ZIP/20sheets/10krows/64cols/100kcells; strict coordinates/duplicate checks; prior input retained.
+Windows Tauri CLI embeds index-DbLbEESM; Linux Tauri/custom-protocol embeds same entry. GTK chooser/restart scratch0.
+Build script watches TAURI_CONFIG; direct Cargo builds require tauri/custom-protocol, not devUrl.
+Dependency audit5 records: existing curve/rsa;3 serde_json advisories fixed by1.0.157.
+No installed app, user data, proxy or team service changed. Reuse existing Win/WSL caches and159 archives.
+AG09 console rule accepted: default off; one short exact environment/tab desktop grant; MCP request is not consent. Implementation pending.
+Next: review/commit/sync XLSX and consent-boundary evidence; then implement AG09 console grant. External PM/EW/AG waits remain.
+AG01/EW12/AG05 and original PM external waits retained; counts never waived.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
@@ -50,10 +48,10 @@ AG01/EW12/AG05 and PM external waits retained; no installed/user-data/proxy/team
   Full Firefox domain/HTTP-cache dependencies remain open. EW23/24: complete
   two-core regression and native platform matrix pending; EW25/26: full final
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
-- AG original17: verified AG06/AG07/AG08/AG16 (4), partial AG01/AG05/AG09 (3), pending AG02–04/AG10–15/AG17 (10). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
+- AG original17: verified AG06/AG07/AG08/AG16 (4); partial AG01/AG05/AG09/AG14 (4); pending AG02–04/AG10–13/AG15/AG17 (9). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01 startup navigation boundary verified (§38.15); Firefox qualification remains. AG05 ready12/14+connection/last-use/delete/create/update/CookieURL verified; §38.8;
   cache/identity reference side effects conflict with Fury rules; user choice asked (§38.7.1).
-  Full Firefox provenance retains EW dependencies; independent AG01/EW13 remain ready. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4/38.16.1 local+tabs+fields+upload+HTTP sample verified; Windows compound26normal qualified; Linuxcompound/FirefoxPlaywright/console/tracing/connector gaps retained.
+  AG14 XLSX native Win/Linux verified (§38.18.1); waiting-cookie application remains open. Full Firefox provenance retains EW dependencies; independent AG01/EW13 remain ready. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4/38.16.1 local+tabs+fields+upload+HTTP sample verified; Windows compound26normal qualified; Linux compound/FirefoxPlaywright/console/tracing/connector gaps retained.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).

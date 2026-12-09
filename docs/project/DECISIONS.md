@@ -3132,6 +3132,36 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   this negative causal result; capture failing protocol/OS state rather than
   repeating equivalent runs or increasing the existing10s deadline.
 
+### 2026-12-09 — AG14 XLSX native chooser and import evidence
+
+- The Windows native XLSX import was already green. Linux's GTK flow exposed a
+  verifier gap: Enter in the location field did not activate the selected file.
+  The verifier now activates the visible, enabled `Open` control scoped to the
+  chooser PID and waits for the actual dialog to close; stale AT-SPI nodes are
+  skipped only when the toolkit reports `atspi_error` during teardown.
+- Actual Linux GTK/X11 import passed workbook/sheet selection, empty/invalid and
+  over-limit recovery, group selection, two-profile creation, restart readback,
+  exact proxy isolation and cleanup. No provider traffic or installed data was
+  touched. Windows native and Linux native results, Windows76/Linux75 desktop
+  tests, the frontend build and Linux custom-protocol build results are recorded in
+  `dist-win/xlsx-*` and the current project state.
+- The XLSX child acceptance is complete. AG14 remains partial because its
+  pending-Cookie application branch is still unimplemented; parent counts do
+  not change beyond moving AG14 from pending to partial.
+- The final Linux command used the existing Rust1.100.0 toolchain and cache with
+  `--features tauri/custom-protocol`; Windows used the Tauri CLI custom-protocol
+  build and both native windows loaded `index-DbLbEESM.js`. `build.rs` now emits
+  `cargo:rerun-if-env-changed=TAURI_CONFIG`, so changing frontendDist cannot reuse
+  a shell compiled against the dev URL. No new cache or source checkout was made.
+
+### 2026-12-09 — AG09 console diagnostics consent boundary
+
+- User confirmed console logs stay off by default. Reading them requires an
+  explicit short-lived desktop grant scoped to one environment and tab; an MCP
+  invocation is not consent. No Runtime listener is enabled by default.
+- This settles the product rule only. Grant creation/expiry/consumption,
+  redaction, tests and runtime acceptance remain open under AG09.
+
 ### 2026-12-09 — CSV proxy identity and native import recovery
 
 - Actual native CSV import disproved host:port reuse: a shared gateway with

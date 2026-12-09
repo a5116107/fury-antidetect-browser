@@ -1069,6 +1069,9 @@ input::placeholder {
   color: var(--text-dim);
 }
 
+.csvImport .field { grid-template-columns: 116px minmax(0, 1fr); }
+.csvImport .field > div, .csvImport .field > .selectBtn { min-width: 0; }
+
 .hint {
   margin: var(--s-1) 0 0;
   color: var(--text-faint);

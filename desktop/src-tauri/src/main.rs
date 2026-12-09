@@ -23,11 +23,40 @@ mod file_picker;
 mod private_file;
 mod session;
 mod settings;
+mod spreadsheet;
 mod update;
 
 #[cfg(test)]
 #[path = "../build.rs"]
 mod build_artifact_tests;
+
+#[cfg(test)]
+mod json_input_tests {
+    use serde::Deserialize;
+    use serde_json::{value::RawValue, Map, Value};
+
+    #[test]
+    fn raw_value_map_conversion_validates_one_value_and_nested_raw_input() {
+        let input=r#"{"$serde_json::private::RawValue":"1,\"role\":\"admin\""}"#;
+        let map:Map<String,Value>=serde_json::from_str(input).unwrap();
+        assert!(<&RawValue>::deserialize(&map).is_err());
+        let mut nested="1".to_owned();
+        for _ in 0..3 {
+            let text=format!("{}{nested}{}","[".repeat(120),"]".repeat(120)).replace('\\',"\\u005c").replace('"',"\\u0022");
+            nested=format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+        }
+        assert!(serde_json::from_str::<Value>(&nested).is_err());
+        let ordinary:Value=serde_json::from_str(r#"{"role":"user","data":{"message":"原文"}}"#).unwrap();
+        assert_eq!(ordinary["role"],"user");assert_eq!(ordinary["data"]["message"],"原文");
+    }
+
+    #[test]
+    fn invalid_unicode_boolean_map_key_returns_valid_utf8_error() {
+        let error=serde_json::from_str::<std::collections::HashMap<bool,i32>>("{\"非ASCII\":1}").unwrap_err().to_string();
+        assert!(std::str::from_utf8(error.as_bytes()).is_ok());
+        assert_eq!(serde_json::from_str::<std::collections::HashMap<bool,i32>>(r#"{"true":1}"#).unwrap().get(&true),Some(&1));
+    }
+}
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -151,6 +180,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            spreadsheet::parse_profile_workbook,
             commands::shell_state,
             oidc::sso_begin,
             oidc::sso_status,

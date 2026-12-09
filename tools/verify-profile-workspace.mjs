@@ -7,6 +7,19 @@ import { runInNewContext } from 'node:vm';
 const require=createRequire(new URL('../desktop/package.json',import.meta.url));
 const ts=require('typescript');
 {
+ const source=readFileSync(new URL('../desktop/src/csv.ts',import.meta.url),'utf8');
+ const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+ const csv={};runInNewContext(code,{exports:csv});
+ assert.deepEqual(Array.from(csv.SECRET_FIELDS),['proxy','password','totp','cookies','token','email_password']);
+ const text='name,proxy,password\nRetained,http://ACCOUNT-session-A:CSV_PROXY_SECRET@gateway.invalid:1080,LOGIN_SECRET';
+ const rows=csv.parseCsv(text);
+ assert.equal(rows[1][1],'http://ACCOUNT-session-A:CSV_PROXY_SECRET@gateway.invalid:1080');
+ assert.equal(rows[1][2],'LOGIN_SECRET','Preview classification never changes the source data');
+ assert.deepEqual(Array.from(csv.mapHeader(rows[0])),['name','proxy','password']);
+ assert.equal(csv.SECRET_FIELDS.includes('notes'),false);
+ console.log('CSV_PREVIEW_CLASSIFICATION: PASS proxy and login secrets protected; original import cells and non-secret notes unchanged');
+}
+{
  const source=readFileSync(new URL('../desktop/src/profileStartup.ts',import.meta.url),'utf8');
  const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
  const result={};runInNewContext(code,{exports:result});

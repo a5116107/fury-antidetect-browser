@@ -18,9 +18,57 @@ import threading
 import urllib.request
 import urllib.parse
 import uuid
+import zipfile
+from xml.sax.saxutils import escape
 
 sys.stdout.reconfigure(encoding='utf-8',errors='replace')
 sys.stderr.reconfigure(encoding='utf-8',errors='replace')
+
+def workbook_fixture(home):
+    rows=[['name','proxy','notes','tags','start_urls'],
+        ['XLSX Alpha','Saved A','Retained, "quoted"\n第二行','xlsx;alpha','about:blank'],
+        ['XLSX Beta','socks5://WORKBOOK-session-B:XLSX_PROXY_SECRET@gateway.invalid:1080','Exact second note','xlsx','https://example.invalid/start']]
+    sheets=[('Review first',[['name','notes'],['Not imported','Other sheet retained']]),('Import selected',rows),('Empty',[])]
+    content={'[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>',
+        '_rels/.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+        'xl/workbook.xml':'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+''.join(f'<sheet name="{name}" sheetId="{i}" r:id="rId{i}"/>' for i,(name,_) in enumerate(sheets,1))+'</sheets></workbook>',
+        'xl/_rels/workbook.xml.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+''.join(f'<Relationship Id="rId{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{i}.xml"/>' for i in range(1,len(sheets)+1))+'</Relationships>'}
+    for i,(_,data) in enumerate(sheets,1):
+        content[f'xl/worksheets/sheet{i}.xml']='<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'+''.join('<row r="'+str(r)+'">'+''.join(f'<c r="{chr(65+c)}{r}" t="inlineStr"><is><t xml:space="preserve">{escape(value)}</t></is></c>' for c,value in enumerate(row))+'</row>' for r,row in enumerate(data,1))+'</sheetData></worksheet>'
+    for filename,parts in [('profiles.xlsx',content),('formula.xlsx',{**content,'xl/worksheets/sheet1.xml':'<worksheet><sheetData><row><c r="A1"><f>1+1</f><v>2</v></c></row></sheetData></worksheet>'})]:
+        with zipfile.ZipFile(home/filename,'w',zipfile.ZIP_DEFLATED) as archive:
+            for name,body in parts.items():archive.writestr(name,body)
+    (home/'damaged.xlsx').write_bytes(b'PRIVATE_INVALID_FILE_BYTES')
+    with (home/'large.xlsx').open('wb') as file:file.truncate(4*1024*1024+1)
+
+
+def workbook_scope(agent):
+    project=agent.call('projects.create',dict(name='XLSX workspace',notes=''))['id']
+    snapshot=agent.call('profileGroups.list',dict(project_id=project))
+    agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=dict(action='create',name='XLSX imported'))))
+
+
+def workbook_readback(agent,original):
+    rows=agent.call('profiles.list');assert {p['name'] for p in rows}=={'XLSX Alpha','XLSX Beta'}
+    assert len({p['fp_seed'] for p in rows})==2
+    profiles={p['name']:p for p in rows}
+    assert profiles['XLSX Alpha']['notes']=='Retained, "quoted"\n第二行'
+    assert profiles['XLSX Alpha']['tags']==['xlsx','alpha']
+    assert profiles['XLSX Beta']['notes']=='Exact second note'
+    existing=next(id for id,p in original.items() if p['name']=='Saved A')
+    assert profiles['XLSX Alpha']['proxy_id']==existing
+    proxy=agent.call('proxies.get',dict(id=profiles['XLSX Beta']['proxy_id']))
+    assert (proxy['kind'],proxy['username'],proxy['password'])==('socks5','WORKBOOK-session-B','XLSX_PROXY_SECRET')
+    assert len(agent.call('proxies.list'))==len(original)+1
+    for id,before in original.items():
+        after=agent.call('proxies.get',dict(id=id))
+        assert all(after[key]==before[key] for key in ['id','name','kind','host','port','username','password'])
+    assert not agent.call('status')['running']
+    project=next(p['id'] for p in agent.call('projects.list') if p['name']=='XLSX workspace')
+    assert {p['project_id'] for p in rows}=={project}
+    groups=agent.call('profileGroups.list',dict(project_id=project))
+    assert len(groups['members'])==2 and all(m['group_id']==groups['groups'][0]['id'] for m in groups['members']), groups
+    return {p['id']:(p['proxy_id'],p['notes'],p['fp_seed']) for p in rows}
 
 def csv_proxy_fixture(agent):
     original={}
@@ -64,9 +112,27 @@ def run_csv_linux(args):
         home=Path(name);agent=helper['Agent'](args.agent.resolve(),args.core.resolve(),home)
         try:
             agent.start();original=csv_proxy_fixture(agent)
+            if getattr(args,'xlsx',False):workbook_scope(agent)
             with contextlib.ExitStack() as native:
                 args.native_log_name='csv-proxy-linux-desktop-native.log'
                 nodes,_,app=focus['native_linux_client'](args,agent,home,native)
+                def chooser_nodes():
+                    root=Atspi.get_desktop(0);queue=[root.get_child_at_index(i) for i in range(root.get_child_count())];out=[]
+                    while queue and len(out)<3500:
+                        node=queue.pop(0)
+                        if node is None:continue
+                        out.append(node)
+                        try:count=node.get_child_count()
+                        except GLib.GError as error:
+                            if error.domain!='atspi_error':raise
+                            continue
+                        for index in range(min(count,3500-len(out))):
+                            try:child=node.get_child_at_index(index)
+                            except GLib.GError as error:
+                                if error.domain!='atspi_error':raise
+                                continue
+                            if child is not None:queue.append(child)
+                    return out
                 def find(name,roles=None,contains=False):
                     controls=[]
                     def locate():
@@ -89,38 +155,106 @@ def run_csv_linux(args):
                         raise
                 def click(name,roles=(Atspi.Role.PUSH_BUTTON,Atspi.Role.TOGGLE_BUTTON)):
                     assert find(name,roles).get_action_iface().do_action(0)
+                if getattr(args,'xlsx',False):
+                    assert find('XLSX workspace',(Atspi.Role.PUSH_BUTTON,),contains=True).get_action_iface().do_action(0)
+                    assert find('XLSX imported',(Atspi.Role.PUSH_BUTTON,),contains=True).get_action_iface().do_action(0)
                 assert find('Add many…',(Atspi.Role.COMBO_BOX,)).get_component_iface().grab_focus()
                 linux['owned_window'](app.pid,key=0xff0d)
                 click('Import CSV…',(Atspi.Role.LIST_ITEM,Atspi.Role.MENU_ITEM))
-                text='\n'.join(['name,proxy',
-                    'CSV Existing,http://ACCOUNT-session-A:CSV_PROXY_SECRET@GATEWAY.INVALID:1080',
-                    'CSV Session B,http://ACCOUNT-session-B:CSV_PROXY_SECRET@gateway.invalid:1080',
-                    'CSV B repeat,http://ACCOUNT-session-%42:CSV_PROXY_SECRET@gateway.invalid:1080',
-                    'CSV Password,http://ACCOUNT-session-A:CSV_CHANGED_SECRET@gateway.invalid:1080',
-                    'CSV Protocol,socks5://ACCOUNT-session-A:CSV_PROXY_SECRET@gateway.invalid:1080',
-                    'CSV Named,Saved A','CSV Ambiguous,Repeated label',
-                    'CSV Invalid,http://CSV_PRIVATE_INPUT_SECRET@bad host:99999'])
-                linux['type_input'](app.pid,find('CSV',(Atspi.Role.ENTRY,Atspi.Role.TEXT)),text)
-                click('Create 8');find('6 profiles created.',contains=True);find('Several saved proxies share this name.',contains=True)
-                control=find('Close',(Atspi.Role.PUSH_BUTTON,));assert control.get_component_iface().grab_focus()
-                linux['owned_window'](app.pid,key=0xff0d)
-                bindings=csv_proxy_readback(agent,original)
-                for theme,label in [('dark','Dark'),('light','Light')]:
-                    click('Settings');click(label);click('Done')
-                    for width,height in [(900,560),(1280,800)]:
-                        linux['capture_window'](app.pid,width,height,Path('dist-win')/f'csv-proxy-linux-{theme}-{width}.png')
-                        heights=[node.get_component_iface().get_extents(Atspi.CoordType.SCREEN).height
-                            for node in nodes() if node.get_role()==Atspi.Role.TABLE_ROW]
-                        assert heights and max(heights)<=100, f'Compact proxy rows at {width}px: {heights}'
-                linux['owned_window'](app.pid,close=True);app.wait(timeout=12)
-                agent.stop();agent.start()
-                assert {p['name']:p['proxy_id'] for p in agent.call('profiles.list')}==bindings
-                with contextlib.closing(sqlite3.connect(home/'fury.db')) as db:
-                    assert all(value.startswith('fury:v1:') and 'CSV_' not in value for (value,) in db.execute('SELECT password FROM proxies'))
-                print('CSV_PROXY_LINUX_NATIVE: PASS actual GTK paste/preview/create/errors/keyboard close; six exact bindings/two failures; credentials encrypted; no provider browser; restart readback; dark/light900/1280',flush=True)
+                if getattr(args,'xlsx',False):
+                    group=find('Group for new environments',(Atspi.Role.COMBO_BOX,))
+                    assert group.get_component_iface().grab_focus()
+                    linux['owned_window'](app.pid,key=0xff54)
+                    workbook_fixture(home)
+                    def choose(filename):
+                        click('Choose a file…')
+                        dialog=wait(lambda:next((n for n in chooser_nodes() if n.get_role()==Atspi.Role.FILE_CHOOSER),None),'Actual GTK file chooser',15)
+                        title=dialog.get_name()
+                        chooser_pid=dialog.get_process_id()
+                        linux['owned_window'](chooser_pid,key=ord('l'),modifiers=(0xffe3,),title=title)
+                        def location():
+                            return next((n for n in chooser_nodes() if n.get_process_id()==chooser_pid and n.get_editable_text_iface() and n.get_text_iface() and n.get_state_set().contains(Atspi.StateType.EDITABLE) and n.get_state_set().contains(Atspi.StateType.SHOWING)),None)
+                        try:entry=wait(location,'Actual native file location',10)
+                        except AssertionError:
+                            print('GTK_CHOOSER_PIDS',app.pid,chooser_pid,title,flush=True)
+                            print('GTK_CHOOSER_CONTROLS',[(n.get_process_id(),n.get_role_name(),n.get_name(),n.get_state_set().get_states()) for n in chooser_nodes() if n.get_role() in (Atspi.Role.ENTRY,Atspi.Role.TEXT,Atspi.Role.PUSH_BUTTON,Atspi.Role.COMBO_BOX,Atspi.Role.PANEL,Atspi.Role.DIALOG)],flush=True)
+                            linux['capture_window'](chooser_pid,1280,800,Path('dist-win/xlsx-linux-chooser-failed.png'))
+                            raise
+                        linux['type_input'](chooser_pid,entry,str(home/filename),window_title=title)
+                        linux['owned_window'](chooser_pid,key=0xff0d,title=title)
+                        def open_button():
+                            for node in chooser_nodes():
+                                try:
+                                    if (node.get_process_id()==chooser_pid and node.get_role()==Atspi.Role.PUSH_BUTTON
+                                        and node.get_name().strip()=='Open'
+                                        and node.get_state_set().contains(Atspi.StateType.SHOWING)
+                                        and node.get_state_set().contains(Atspi.StateType.SENSITIVE)):return node
+                                except GLib.GError as error:
+                                    if error.domain!='atspi_error':raise
+                        button=wait(open_button,'Selected file in the actual GTK chooser',10)
+                        assert button.get_action_iface().do_action(0),'GTK Open accepts the selected workbook'
+                        def chooser_showing():
+                            for node in chooser_nodes():
+                                try:
+                                    if (node.get_process_id()==chooser_pid and node.get_role()==Atspi.Role.FILE_CHOOSER
+                                        and node.get_state_set().contains(Atspi.StateType.SHOWING)):return True
+                                except GLib.GError as error:
+                                    if error.domain!='atspi_error':raise
+                            return False
+                        wait(lambda:not chooser_showing(),'Actual GTK file chooser closes after Open',10)
+                    choose('profiles.xlsx')
+                    find('Worksheet',(Atspi.Role.COMBO_BOX,))
+                    def select_sheet(label):
+                        control=find('Worksheet',(Atspi.Role.COMBO_BOX,));assert control.get_component_iface().grab_focus()
+                        linux['owned_window'](app.pid,key=0xff0d)
+                        click(label,(Atspi.Role.LIST_ITEM,Atspi.Role.MENU_ITEM))
+                    select_sheet('Empty · 0');assert not find('Create 0').get_state_set().contains(Atspi.StateType.SENSITIVE)
+                    select_sheet('Import selected · 3');find('Create 2')
+                    for filename,error in [('formula.xlsx','This workbook contains formulas.'),('damaged.xlsx','This file is not a readable XLSX workbook.'),('large.xlsx','This workbook exceeds the import limits:')]:
+                        choose(filename);find(error,contains=True);find('Create 2')
+                    choose('profiles.xlsx');select_sheet('Import selected · 3')
+                    click('Create 2');find('2 profiles created.',contains=True);click('Close')
+                    saved=workbook_readback(agent,original)
+                    linux['owned_window'](app.pid,close=True);app.wait(timeout=12)
+                    agent.stop();agent.start();assert workbook_readback(agent,original)==saved
+                    print('XLSX_LINUX_NATIVE: PASS actual GTK file chooser/worksheet/empty/error/reselect/create/close; two exact profiles, proxy isolation, unicode notes and independent seeds survive restart; no provider traffic',flush=True)
+                else:
+                    text='\n'.join(['name,proxy',
+                        'CSV Existing,http://ACCOUNT-session-A:CSV_PROXY_SECRET@GATEWAY.INVALID:1080',
+                        'CSV Session B,http://ACCOUNT-session-B:CSV_PROXY_SECRET@gateway.invalid:1080',
+                        'CSV B repeat,http://ACCOUNT-session-%42:CSV_PROXY_SECRET@gateway.invalid:1080',
+                        'CSV Password,http://ACCOUNT-session-A:CSV_CHANGED_SECRET@gateway.invalid:1080',
+                        'CSV Protocol,socks5://ACCOUNT-session-A:CSV_PROXY_SECRET@gateway.invalid:1080',
+                        'CSV Named,Saved A','CSV Ambiguous,Repeated label',
+                        'CSV Invalid,http://CSV_PRIVATE_INPUT_SECRET@bad host:99999'])
+                    linux['type_input'](app.pid,find('CSV',(Atspi.Role.ENTRY,Atspi.Role.TEXT)),text)
+                    preview=[]
+                    for node in nodes():
+                        if node.get_role()!=Atspi.Role.TABLE_CELL:continue
+                        preview.append(node.get_name())
+                        if value:=node.get_text_iface():preview.append(Atspi.Text.get_text(value,0,-1))
+                    assert sum('••••••' in value for value in preview)>=5,'All five proxy preview cells are masked'
+                    assert all(not any(secret in value for secret in ['CSV_PROXY_SECRET','CSV_CHANGED_SECRET','ACCOUNT-session-']) for value in preview),'Native GTK preview excludes proxy secrets'
+                    click('Create 8');find('6 profiles created.',contains=True);find('Several saved proxies share this name.',contains=True)
+                    control=find('Close',(Atspi.Role.PUSH_BUTTON,));assert control.get_component_iface().grab_focus()
+                    linux['owned_window'](app.pid,key=0xff0d)
+                    bindings=csv_proxy_readback(agent,original)
+                    for theme,label in [('dark','Dark'),('light','Light')]:
+                        click('Settings');click(label);click('Done')
+                        for width,height in [(900,560),(1280,800)]:
+                            linux['capture_window'](app.pid,width,height,Path('dist-win')/f'csv-proxy-linux-{theme}-{width}.png')
+                            heights=[node.get_component_iface().get_extents(Atspi.CoordType.SCREEN).height
+                                for node in nodes() if node.get_role()==Atspi.Role.TABLE_ROW]
+                            assert heights and max(heights)<=100, f'Compact proxy rows at {width}px: {heights}'
+                    linux['owned_window'](app.pid,close=True);app.wait(timeout=12)
+                    agent.stop();agent.start()
+                    assert {p['name']:p['proxy_id'] for p in agent.call('profiles.list')}==bindings
+                    with contextlib.closing(sqlite3.connect(home/'fury.db')) as db:
+                        assert all(value.startswith('fury:v1:') and 'CSV_' not in value for (value,) in db.execute('SELECT password FROM proxies'))
+                    print('CSV_PROXY_LINUX_NATIVE: PASS actual GTK paste/preview/create/errors/keyboard close; six exact bindings/two failures; credentials encrypted; no provider browser; restart readback; dark/light900/1280',flush=True)
         finally:agent.stop()
     assert not home.exists()
-    print('CSV_PROXY_LINUX_CLEANUP: PASS owned native/Agent and writable data reclaimed',flush=True)
+    print(('XLSX' if getattr(args,'xlsx',False) else 'CSV_PROXY')+'_LINUX_CLEANUP: PASS owned native/Agent and writable data reclaimed',flush=True)
 
 
 def seed_scale(home, count, template_id):
@@ -175,6 +309,13 @@ def run(args):
             assert result.returncode==0,f'Native workspace {mode} acceptance'
         try:
             agent.start();persona=next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
+            if getattr(args,'xlsx',False):
+                original=csv_proxy_fixture(agent);workbook_fixture(home);workbook_scope(agent)
+                start();ui('xlsx',str(home))
+                saved=workbook_readback(agent,original)
+                close();agent.start();assert workbook_readback(agent,original)==saved
+                print('XLSX_WINDOWS_NATIVE: PASS actual file input/native parser/worksheet/error/recovery/column preview/create; exact proxy/notes/tags/seed and originals retained, restart readback; no provider traffic',flush=True)
+                return
             if args.csv_proxies:
                 original=csv_proxy_fixture(agent)
                 start();ui('csv-proxies')
@@ -375,6 +516,6 @@ def run(args):
                     if (home/name).exists():Path('dist-win',f'environment-switch-{name}').write_bytes((home/name).read_bytes())
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');p.add_argument('--groups',action='store_true');p.add_argument('--group-creation',action='store_true');p.add_argument('--csv-proxies',action='store_true');p.add_argument('--continuity',action='store_true');p.add_argument('--switching',action='store_true');args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--desktop',type=Path,required=True);p.add_argument('--core',type=Path);p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback');p.add_argument('--groups',action='store_true');p.add_argument('--group-creation',action='store_true');p.add_argument('--csv-proxies',action='store_true');p.add_argument('--xlsx',action='store_true');p.add_argument('--continuity',action='store_true');p.add_argument('--switching',action='store_true');args=p.parse_args()
     if (args.continuity or args.switching) and not args.core:p.error('--continuity/--switching requires --core for actual launch acceptance')
     run(args)

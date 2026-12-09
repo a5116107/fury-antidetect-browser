@@ -17,6 +17,9 @@ serde_json.workspace = true
 tar = "0.4"
 flate2 = "1"
 fury-shared = { path = "../../shared-rs" }
+calamine = { version = "=0.40.0", default-features = false }
+zip = { version = "=9.5.0", default-features = false, features = ["deflate-flate2"] }
+quick-xml = "=0.42.0"
 # The agent address and the transport to it, shared with the agent so the two
 # cannot compute it differently. See platform-rs/src/dirs.rs.
 fury-platform = { path = "../../platform-rs" }

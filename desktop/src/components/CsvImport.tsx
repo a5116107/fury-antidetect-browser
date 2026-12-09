@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useMemo, useRef, useState } from "react";
-import { api } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, isDesktop, type ProfileSheet } from "../api";
 import { useI18n } from "../i18n";
 import { hostOs } from "./ProfileDialog";
 import { useCreatedProfileGroup, type CreationGroupContext } from "./CreatedProfileGroup";
+import { Select } from "./Select";
 import {
   ACCOUNT_FIELDS,
   ACCOUNT_LINE,
@@ -59,8 +60,13 @@ export function CsvImport({
   const { t, say } = useI18n();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [sheets, setSheets] = useState<ProfileSheet[] | null>(null);
+  const [sheetIndex, setSheetIndex] = useState(0);
+  const loadId = useRef(0);
+  useEffect(() => () => {loadId.current++;}, []);
   const grouping = useCreatedProfileGroup(creationGrouping, projectId, "local");
-  const onClose = () => {if (!busy) void grouping.close(closeDialog);};
+  const onClose = () => {if (!busy) {loadId.current++; void grouping.close(closeDialog);}};
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<{ created: number; failed: { row: number; error: string }[] } | null>(null);
   const [overrides, setOverrides] = useState<Record<number, Field | null>>({});
@@ -70,17 +76,53 @@ export function CsvImport({
   const file = useRef<HTMLInputElement>(null);
 
   const parsed = useMemo(() => {
-    const rows = parseCsv(text);
+    const rows = sheets ? sheets[sheetIndex]?.rows ?? [] : parseCsv(text);
     if (rows.length === 0) return null;
     const hasHeader = looksLikeHeader(rows[0]);
-    const bars = !hasHeader && isBarSeparated(text);
+    const bars = !sheets && !hasHeader && isBarSeparated(text);
     const read: (Field | null)[] = hasHeader
       ? mapHeader(rows[0])
       : rows[0].map((_, i) => (bars ? ACCOUNT_LINE[i] ?? null : i === 0 ? "name" : i === 1 ? "proxy" : null));
     const fields = read.map((f, i) => (i in overrides ? overrides[i] : f));
     const data = hasHeader ? rows.slice(1) : rows;
-    return { hasHeader, bars, fields, data, header: hasHeader ? rows[0] : null };
-  }, [text, overrides]);
+    return { hasHeader, bars, fields, sourceFields: read, data, header: hasHeader ? rows[0] : null };
+  }, [text, overrides, sheets, sheetIndex]);
+
+  const sheetText = (sheet: ProfileSheet) => sheet.rows.map(row => row.map(value => `"${value.replace(/"/g, '""')}"`).join(",")).join("\n");
+  const loadFile = async (selected: File) => {
+    if (busy || reading || result) return;
+    const id = ++loadId.current;
+    setReading(true); setError(null);
+    try {
+      let workbook: ProfileSheet[] | null = null;
+      let nextText: string;
+      let index = 0;
+      if (/\.xlsx$/i.test(selected.name)) {
+        if (selected.size > 4 * 1024 * 1024) throw new Error("csv.workbookLimit");
+        if (!isDesktop) throw new Error("csv.xlsxDesktop");
+        const encoded = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",")[1]);
+          reader.onerror = reader.onabort = () => reject(new Error("csv.fileFailed"));
+          reader.readAsDataURL(selected);
+        });
+        workbook = await api.parseProfileWorkbook(encoded);
+        index = Math.max(0, workbook.findIndex(sheet => sheet.rows.length > 0));
+        nextText = workbook[index] ? sheetText(workbook[index]) : "";
+      } else {
+        if (!/\.(csv|tsv|txt)$/i.test(selected.name)) throw new Error("csv.workbookInvalid");
+        nextText = await selected.text();
+        if (nextText.includes("\0")) throw new Error("csv.workbookInvalid");
+      }
+      if (loadId.current !== id) return;
+      setSheets(workbook); setSheetIndex(index); setText(nextText); setOverrides({}); setResult(null); setProgress(null);
+    } catch (error) {
+      if (loadId.current === id) {
+        const key = error instanceof Error ? error.message : String(error);
+        setError(key === "csv.workbookInvalid" || key === "csv.workbookLimit" || key === "csv.workbookFormula" || key === "csv.xlsxDesktop" || key === "csv.workbookBusy" ? t(key) : t("csv.fileFailed"));
+      }
+    } finally {if (loadId.current === id) setReading(false);}
+  };
 
   const accounts = !!parsed && parsed.fields.some((f) => f && ACCOUNT_FIELDS.includes(f));
   const extraProxies = useMemo(() => proxyLines.split(/\r?\n/).map((l) => l.trim()).filter(Boolean), [proxyLines]);
@@ -159,7 +201,7 @@ export function CsvImport({
   };
 
   const run = async () => {
-    if (!parsed) return;
+    if (!parsed || reading) return;
     setBusy(true);
     setError(null);
     setResult(null);
@@ -277,10 +319,16 @@ export function CsvImport({
   };
 
   const recognised = parsed?.fields.filter(Boolean).length ?? 0;
+  const sourceInput = <textarea
+    id="csv-text" rows={8} value={text} disabled={busy || reading || !!result} spellCheck={false}
+    style={{ width: "100%", fontFamily: "var(--mono)", fontSize: 12 }}
+    placeholder={"name,proxy,tags,status\nShop 1,http://user:pass@1.2.3.4:8080,de;shop,warming\nShop 2,Residential DE,de,new"}
+    onChange={(event) => {setText(event.target.value); setSheets(null); setOverrides({});}}
+  />;
 
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="modal" style={{ height: "auto", maxHeight: "90vh", width: 760 }} role="dialog" aria-modal="true">
+      <div className="modal csvImport" style={{ height: "auto", maxHeight: "90vh", width: 760 }} role="dialog" aria-modal="true">
         <div className="modalHead">
           <h2>{t("csv.title")}</h2>
         </div>
@@ -291,36 +339,28 @@ export function CsvImport({
           <div className="field">
             <label htmlFor="csv-text">{t("csv.paste")}</label>
             <div>
-              <textarea
-                id="csv-text"
-                rows={8}
-                value={text}
-                spellCheck={false}
-                style={{ width: "100%", fontFamily: "var(--mono)", fontSize: 12 }}
-                placeholder={"name,proxy,tags,status\nShop 1,http://user:pass@1.2.3.4:8080,de;shop,warming\nShop 2,Residential DE,de,new"}
-                onChange={(e) => {
-                  setText(e.target.value);
-                  setOverrides({});
-                }}
-              />
+              {sheets ? <details><summary>{t("csv.editSource")}</summary>{sourceInput}</details> : sourceInput}
               <div className="row" style={{ marginTop: "var(--s-2)" }}>
                 <input
                   ref={file}
                   type="file"
-                  accept=".csv,.tsv,.txt,text/csv"
+                  accept=".csv,.tsv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   style={{ display: "none" }}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) {
-                      setOverrides({});
-                      void f.text().then(setText);
-                    }
+                    e.target.value = "";
+                    if (f) void loadFile(f);
                   }}
                 />
-                <button className="ghost" disabled={busy} onClick={() => file.current?.click()}>{t("csv.chooseFile")}</button>
+                <button className="ghost" disabled={busy || reading || !!result} onClick={() => file.current?.click()}>{t("csv.chooseFile")}</button>
               </div>
+              <p className="hint">{t("csv.fileFormats")}</p>
+              {reading && <p className="hint" role="status">{t("csv.readingFile")}</p>}
             </div>
           </div>
+          {sheets && <div className="field"><label id="csv-sheet-label">{t("csv.sheet")}</label><Select aria-label={t("csv.sheet")} disabled={busy || reading || !!result} value={String(sheetIndex)} onChange={event => {
+            const index = Number(event.target.value); setSheetIndex(index); setText(sheetText(sheets[index])); setOverrides({}); setResult(null); setProgress(null);
+          }}>{sheets.map((sheet,index) => <option key={index} value={String(index)}>{sheet.name} · {sheet.rows.length}</option>)}</Select></div>}
           {parsed && (
             <div className="field">
               <label>{t("csv.preview")}</label>
@@ -343,6 +383,7 @@ export function CsvImport({
                             <select
                               aria-label={parsed.header?.[i] ?? t("csv.column", { n: i + 1 })}
                               value={f ?? ""}
+                              disabled={busy || reading || !!result}
                               onChange={(e) => setOverrides({ ...overrides, [i]: (e.target.value || null) as Field | null })}
                             >
                               <option value="">{t("csv.ignored")}</option>
@@ -360,7 +401,7 @@ export function CsvImport({
                         <tr key={i}>
                           {parsed.fields.map((f, j) => (
                             <td key={j} className="small" style={{ maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                              {f && SECRET_FIELDS.includes(f) && r[j] ? "••••••" : r[j]}
+                              {r[j] && [f, parsed.sourceFields[j]].some((field) => field && SECRET_FIELDS.includes(field)) ? "••••••" : r[j]}
                             </td>
                           ))}
                         </tr>
@@ -425,7 +466,7 @@ export function CsvImport({
           <div className="spacer" />
           <button className="ghost" disabled={busy} onClick={onClose}>{result ? t("ui.close") : t("ui.cancel")}</button>
           {!result && (
-            <button className="primary" disabled={busy || !parsed || parsed.data.length === 0} onClick={() => void run()}>
+            <button className="primary" disabled={busy || reading || !parsed || parsed.data.length === 0} onClick={() => void run()}>
               {busy ? t("bp.working") : t("csv.go", { n: parsed?.data.length ?? 0 })}
             </button>
           )}

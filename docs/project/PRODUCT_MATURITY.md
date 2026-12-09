@@ -3530,3 +3530,53 @@ Python／Node语法及diff检查通过。Vite原大包体积提示仍保留，�
 两个本轮中间前端包DS_Qlr6S／BGChEcQS共6082804B，已确认不被当前index引用，
 原生Remove-Item在执行前被宿主策略拦截；原位保留、实际回收0B，不换工具或移动
 重试，由宿主／操作者释放原删除。当前前端、兼容缓存、历史证据与回滚不改。
+
+### 38.18 AG14 XLSX导入与敏感预览执行合同（2026-12-09）
+
+沿CsvImport原窗口／列映射／代理绑定／独立指纹／分组创建，不新增导入服务或第二套
+CSV解析。原粘贴与TXT／CSV继续可用；选择.xlsx时只在本机Rust工作线程解析，不上传
+文件，不授予任意文件路径权限。使用MIT的calamine0.40，ZIP／XML复用现有锁定生态。
+Radar检索服务连接失败，已直接核验上游tafia/calamine公开仓库／2486stars／MIT与
+版本0.40要求Rust1.89，符合本项目1.94下限；不改变应用架构、部署与AGPL许可。
+
+工作簿明确选择一个工作表后进入同一预览，不拼接其他表；默认首个非空表。先限制
+压缩文件4MiB、解压总量32MiB、ZIP条目256、表20、单表10000行／64列／100000格，
+总输出文本4MiB。XML在解析单元格范围前验证坐标及声明范围，拒绝DOCTYPE／加密／
+宏／公式／损坏文件与超限；不执行计算、外链或脚本。失败保留此前输入，可重新选
+文件；解析中显示状态并阻止提交旧内容，关闭使迟到结果失效。
+
+代理、密码、2FA、Cookie、Token、邮箱密码的派生预览统一遮罩；初始识别为敏感
+的列即使改为忽略／其他映射仍遮罩，避免把改列当成显示秘密。原文编辑区仍是用户
+主动输入的可编辑原文，不承诺原文区域遮罩。预览不改变保存值或回填任何旧记录。
+
+验收：原生Windows／Linux选择XLSX、切表、预览／改列、错误后恢复、创建／分组／
+重启精确读回；解析结构／体积／空表／稀疏坐标／重复条目／公式与秘密不入错误；
+普通CSV绑定／遮罩回归、类型／静态检查、双平台产物绑定与资源回收。XLSX子项
+验收后才将AG14转部分，关闭环境待应用Cookie仍开放；原父项总量保持。
+
+#### 38.18.1 实际验收结果
+
+Windows Tauri/custom-protocol与Linux GTK原生流程均通过，两个窗口实际加载当前
+`index-DbLbEESM.js`：实际文件选择、指定工作表、空表禁用、
+公式／损坏／超限错误、保留旧输入后重新选择、列预览、创建、分组与重启后的精确
+读回；代理协议／凭据绑定、备注、标签、独立指纹和原代理配置均保持预期，未启动
+浏览器或请求供应商。原CSV/TXT超过4MiB仍保持可读，工作簿4MiB限制不外溢到旧格式。Linux最终命令 `python3 tools/verify-focus.py --agent <existing-linux-agent> --desktop <existing-linux-desktop> --core <existing-158-core> --window-manager <existing-private-openbox> --xlsx` 输出 `XLSX_LINUX_NATIVE: PASS`、`XLSX_LINUX_CLEANUP: PASS`、`LINUX_X11_CLEANUP: PASS`、`FOCUS_LINUX_SCRATCH: PASS`。
+Linux构建使用 `cargo build --locked -p fury-desktop --features tauri/custom-protocol`
+和既有1.100.0／CARGO_TARGET_DIR缓存；Windows使用Tauri CLI的同一嵌入入口。桌面
+单测为Windows76通过／0失败、Linux75通过／0失败；前端TypeScript／Vite、Python／
+Node语法和diff检查通过。项目历史workspace基线954通过／0失败／2原有忽略继续保留，
+不作为本轮全量重跑声明。
+
+Linux验收修正的是测试驱动：GTK位置栏输入路径并按Enter后，还需在同一选择器PID中
+按可见且启用的“Open”，再等待实际选择器关闭。关闭过程中的失效AT-SPI节点按既有
+`atspi_error`语义跳过。产品文件选择器与导入行为未另造实现。Windows实际桌面结果
+见 `dist-win/xlsx-windows-final-regression.log`；Linux结果在 `dist-win/xlsx-linux-final-native.log`
+与本轮终端输出中。依赖审计5条记录中，
+本次新增serde_json的3项公告随1.0.157修复；既有curve/rsa两项记录仍保留。
+
+另修复构建脚本未声明 `TAURI_CONFIG` 依赖的问题：现在环境中的 frontendDist
+变化会触发 build.rs 重跑，避免复用未嵌入前端的空白 devUrl 壳；没有清理或新建
+共享构建缓存。
+
+因此仅AG14的XLSX子项完成，AG14转为partial；待应用Cookie仍未实现，AG14父项与
+原PM14／EW26／AG17其他标准不提前关闭。

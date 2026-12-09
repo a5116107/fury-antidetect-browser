@@ -64,7 +64,7 @@ export type Field =
 export const ACCOUNT_FIELDS: Field[] = ["login", "password", "totp", "cookies", "token", "email", "email_password", "backup_email"];
 
 /** Never drawn in the preview: the dialog may be on a shared screen. */
-export const SECRET_FIELDS: Field[] = ["password", "totp", "cookies", "token", "email_password"];
+export const SECRET_FIELDS: Field[] = ["proxy", "password", "totp", "cookies", "token", "email_password"];
 
 /** What a bar-separated line holds when it has no header, in the order account
  *  sellers use (tester, 04.11.2026). The preview lets a person move a column

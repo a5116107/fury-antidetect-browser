@@ -103,6 +103,9 @@ fn build_config_without_sidecar_copy(mut config: serde_json::Value) -> serde_jso
 
 #[cfg(not(test))]
 fn main() {
+    // The CLI supplies TAURI_CONFIG with the frontendDist that must be embedded.
+    // Cargo otherwise reuses a shell built without a frontend when that value changes.
+    println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
     pack_server_kit();
     let config = std::env::var("TAURI_CONFIG")
         .map(|value| serde_json::from_str(&value).expect("valid TAURI_CONFIG"))
