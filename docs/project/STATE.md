@@ -12,7 +12,7 @@ Build script watches TAURI_CONFIG; direct Cargo builds require tauri/custom-prot
 Dependency audit5 records: existing curve/rsa;3 serde_json advisories fixed by1.0.157.
 No installed app, user data, proxy or team service changed. Reuse existing Win/WSL caches and159 archives.
 AG09 console rule implemented and verified: default off; one short exact environment/tab desktop grant; MCP request is not consent. Source tests and live Chromium157/Camoufox159 console flows PASS; full tracing/connector/other AG09 gaps remain.
-Next: run final frontend/workspace checks, commit/sync AG09 console grant slice. External PM/EW/AG waits remain.
+Next: continue the remaining AG09 parent gaps (full tracing and connector authorization) when their accepted evidence is ready; console grant slice is committed/synced at `10d1250`. External PM/EW/AG waits remain.
 AG01/EW12/AG05 and original PM external waits retained; counts never waived.
 <!-- resume:end -->
 ## Goal and acceptance
