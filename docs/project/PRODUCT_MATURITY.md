@@ -3481,8 +3481,8 @@ close-lifecycle-compound-serial.log与close-lifecycle-compound-nt.json。
 此前ck.cleanupFailed红证据及本轮并行原生验收时出现的上传配额读页错误仍保留；
 本轮双核独立上传通过，串行复合通过，九次失败路径关闭也均正常。并发／负载仅是
 待有证据再区分的假设，不据此宣称找到了旧故障的产品根因，也未吞掉读页错误。
-当前Windows复合正常关闭观察已满足；完整Linux复合／FirefoxPlaywright及AG09
-控制台／完整追踪／逐连接授权仍沿原验收，整体AG09不关单，原总数不变。
+当前Windows复合正常关闭观察已满足；Linux Chromium158五分支复合见§38.16.4。
+FirefoxPlaywright、完整追踪与逐连接授权仍沿原验收，整体AG09不关单，原总数不变。
 
 #### 38.16.3 AG09 一次性控制台诊断授权实现（2026-12-09）
 
@@ -3502,6 +3502,23 @@ Runtime与log订阅普通浏览维持关闭。
 日志脱敏、选择保持与资源回收。桌面原生AI面板沿实际Tauri命令注册，前端构建及
 双核运行身份均核对；本节只关闭控制台子分支，不关闭AG09父项，完整追踪、连接器
 授权及其他Firefox Playwright缺口保持不变。
+
+#### 38.16.4 Linux 当前源码 Chromium 复合回归（2026-12-12）
+
+使用当前 `main` 源码构建隔离 Linux release Agent，命令为
+`cargo +1.100.0 build --locked --release -p fury-agent`，产物 SHA-256
+`bbd7774ba401ff7a5e4330e088e87e06d0c1f41b6c6895cec0c9b969cfa9dacc`；实际内核
+报告 `Fury 158.0.8127.89`。随后执行
+`python3 tools/verify-mcp.py --agent <built-agent> --core <existing-chromium> --page-regression`，
+沿真实 stdio→IPC→浏览器验证网络诊断、普通表单、一次性上传授权、精确标签操作和
+桌面授权的控制台读取。五项均实际通过；上传以独立本地 HTTP 服务核对原二进制，
+拒绝错误授权／跨标签／重放越权；测试不连接模型或真实代理供应商。
+
+关闭记录14次均为正常退出、0次强制退出，最长 `close_ms=201`；另有12次协议关闭
+确认，2次内核未暴露关闭协议。`MCP_CLEANUP: PASS` 与
+`LINUX_X11_CLEANUP: PASS`，私有 Agent、浏览器、X11 及验证临时根均退出／回收。
+本项只验证 Linux Chromium158；不覆盖 Linux Camoufox、Firefox Playwright 或完整追踪，
+也不改变原AG09父项和PM14／EW26／AG17计数。
 
 ### 38.17 PM03／AG14 CSV代理身份绑定修复合同（2026-12-09）
 

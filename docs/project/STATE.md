@@ -3,7 +3,7 @@
 Fury main->origin/custom/main base0da750b; same checkout; tracked XLSX/privacy/dependency work.
 PM14=11V/3P;EW26=12V/10P/4wait;AG17=4V/4P/9wait.
 AG14 XLSX Win/Linux native chooser/empty/error/reselect/create/group/restart PASS; 4MiB+1 TXT retained; Cookie application open.
-AG09 Linux net/forms/uploads/tabs on158+159 x8 PASS; scratch0. Windows close26 normal/0forced; prior failures retained.
+AG09 Linux Chromium158 five branches PASS:14 closes normal/0 forced; Firefox/trace/connector open.
 CSV privacy/import Win+Linux PASS; proxy/login/header previews stay masked.
 XLSX uses local Rust parser/calamine0.40 MIT; bounded ZIP/XML, formula-free, no upload or path grant.
 Limits4MiB/32MiB/256ZIP/20sheets/10krows/64cols/100kcells; strict coordinates/duplicate checks; prior input retained.
@@ -12,7 +12,7 @@ Build script watches TAURI_CONFIG; direct Cargo builds require tauri/custom-prot
 Dependency audit5 records: existing curve/rsa;3 serde_json advisories fixed by1.0.157.
 No installed app, user data, proxy or team service changed. Reuse existing Win/WSL caches and159 archives.
 AG09 console rule implemented and verified: default off; one short exact environment/tab desktop grant; MCP request is not consent. Source tests and live Chromium157/Camoufox159 console flows PASS; full tracing/connector/other AG09 gaps remain.
-Next: continue the remaining AG09 parent gaps (full tracing and connector authorization) when their accepted evidence is ready; console grant slice is committed/synced at `10d1250`. External PM/EW/AG waits remain.
+Next: AG09 Firefox Playwright, full trace and connector scopes remain; console shipped at `10d1250`. External waits remain.
 AG01/EW12/AG05 and original PM external waits retained; counts never waived.
 <!-- resume:end -->
 ## Goal and acceptance
@@ -51,7 +51,7 @@ AG01/EW12/AG05 and original PM external waits retained; counts never waived.
 - AG original17: verified AG06/AG07/AG08/AG16 (4); partial AG01/AG05/AG09/AG14 (4); pending AG02–04/AG10–13/AG15/AG17 (9). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01 startup navigation boundary verified (§38.15); Firefox qualification remains. AG05 ready12/14+connection/last-use/delete/create/update/CookieURL verified; §38.8;
   cache/identity reference side effects conflict with Fury rules; user choice asked (§38.7.1).
-  AG14 XLSX native Win/Linux verified (§38.18.1); waiting-cookie application remains open. Full Firefox provenance retains EW dependencies; independent AG01/EW13 remain ready. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4/38.16.1 local+tabs+fields+upload+HTTP sample verified; Windows compound26normal qualified; Linux compound/FirefoxPlaywright/console/tracing/connector gaps retained.
+  AG14 XLSX native Win/Linux verified (§38.18.1); waiting-cookie application remains open. Full Firefox provenance retains EW dependencies; independent AG01/EW13 remain ready. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4/38.16.1–4 local+tabs+fields+upload+HTTP/console verified; Windows and Linux Chromium158 composites close normally; Firefox Playwright/full tracing/connector scopes remain open.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).
