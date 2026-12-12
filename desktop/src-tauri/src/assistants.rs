@@ -47,8 +47,6 @@ pub struct State {
     /// copy macOS made.
     agent_problem: Option<&'static str>,
     clients: Vec<Client>,
-    claude_code: Option<String>,
-    codex: Option<String>,
     snippet: Option<String>,
     skill_installed: bool,
     skill_path: String,
@@ -92,12 +90,32 @@ fn configs(id: &str) -> Vec<PathBuf> {
             }
         }
         "cursor" => vec![home().join(".cursor").join("mcp.json")],
+        "claude_code" => vec![claude_config_dir().join(".claude.json")],
         _ => Vec::new(),
     }
 }
 
+fn claude_config_dir() -> PathBuf {
+    std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(||home().join(".claude"))
+}
+
+fn codex_config() -> PathBuf {
+    let root=std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(||home().join(".codex"));
+    root.join("config.toml")
+}
+
+fn has_program(name: &str) -> bool {
+    let candidates=std::env::var_os("PATH").map(|path|std::env::split_paths(&path).collect::<Vec<_>>()).unwrap_or_default();
+    for directory in candidates {
+        for suffix in if cfg!(windows) { vec![".exe",".cmd",".bat",""] } else { vec![""] } {
+            if directory.join(format!("{name}{suffix}")).is_file() { return true; }
+        }
+    }
+    false
+}
+
 fn skill_path() -> PathBuf {
-    home().join(".claude").join("skills").join("fury").join("SKILL.md")
+    claude_config_dir().join("skills").join("fury").join("SKILL.md")
 }
 
 fn agent() -> (Option<PathBuf>, Option<&'static str>) {
@@ -178,8 +196,17 @@ fn ours(config: &Value) -> Option<&Value> {
 }
 
 fn client(id: &'static str, agent: Option<&Path>) -> Client {
+    if id == "codex_cli" {
+        let path=codex_config();
+        let installed=has_program("codex");
+        let found=read_codex(&path).ok().and_then(|doc|codex_entry(&doc));
+        let want=agent.map(entry);
+        let connected=found.as_ref().is_some_and(|value|Some(value)==want.as_ref());
+        return Client { id, installed, connected, stale:found.is_some()&&!connected, config:path.display().to_string() };
+    }
     let paths = configs(id);
-    let installed = paths.iter().any(|p| p.parent().is_some_and(Path::exists));
+    let installed = if id == "claude_code" { has_program("claude") }
+        else { paths.iter().any(|p| p.parent().is_some_and(Path::exists)) };
     let found: Vec<Value> = paths
         .iter()
         .filter_map(|p| read(p).ok())
@@ -201,35 +228,59 @@ fn client(id: &'static str, agent: Option<&Path>) -> Client {
     }
 }
 
-/// Quoted for the shell the person will paste it into.
-fn claude_code_command(agent: &Path) -> String {
-    let p = agent.to_string_lossy();
-    format!("claude mcp add --scope user fury -- \"{p}\" mcp")
-}
-
-fn codex_command(agent: &Path) -> String {
-    let path = agent.to_string_lossy().replace('\'', "''");
-    // Both PowerShell and POSIX shells accept a literal single-quoted path;
-    // apostrophes in a POSIX path need the shell's close/escape/reopen form.
-    let path = if cfg!(windows) { path } else { agent.to_string_lossy().replace('\'', "'\"'\"'") };
-    format!("codex mcp add fury -- '{path}' mcp")
-}
-
 fn state() -> State {
     let (agent, agent_problem) = agent();
     let usable = agent.as_deref().filter(|_| agent_problem.is_none());
     State {
         agent: agent.as_ref().map(|p| p.display().to_string()),
         agent_problem,
-        clients: vec![client("claude_desktop", usable), client("cursor", usable)],
-        claude_code: usable.map(claude_code_command),
-        codex: usable.map(codex_command),
+        clients: vec![client("claude_desktop", usable), client("cursor", usable),
+            client("codex_cli", usable), client("claude_code", usable)],
         snippet: usable.map(|a| {
             serde_json::to_string_pretty(&json!({ "mcpServers": { ENTRY: entry(a) } })).unwrap_or_default()
         }),
         skill_installed: std::fs::read_to_string(skill_path()).is_ok_and(|s| s == SKILL),
         skill_path: skill_path().display().to_string(),
     }
+}
+
+fn read_codex(path:&Path)->Result<toml_edit::DocumentMut,ApiErr>{
+    match std::fs::read_to_string(path) {
+        Ok(text)=>text.parse().map_err(|_|ApiErr::local(format!("{} is not valid TOML; the file was left unchanged.",path.display()))),
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(toml_edit::DocumentMut::new()),
+        Err(e)=>Err(ApiErr::local(format!("could not read {}: {e}",path.display()))),
+    }
+}
+
+fn codex_entry(document:&toml_edit::DocumentMut)->Option<Value>{
+    let server=document.get("mcp_servers")?.as_table_like()?.get(ENTRY)?;
+    let command=server.get("command")?.as_str()?;
+    let args=server.get("args")?.as_array()?.iter().map(|item|item.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()?;
+    Some(json!({"command":command,"args":args}))
+}
+
+fn write_codex(path:&Path,agent:Option<&Path>)->Result<(),ApiErr>{
+    let mut document=read_codex(path)?;
+    if document.get("mcp_servers").is_some_and(|item|!item.is_table()) {
+        return Err(ApiErr::local(format!("{} has an invalid mcp_servers table; the file was left unchanged.",path.display())));
+    }
+    if let Some(agent)=agent {
+        if document.get("mcp_servers").is_none(){document["mcp_servers"]=toml_edit::table();}
+        let mut server=toml_edit::Table::new();
+        server["command"]=toml_edit::value(agent.to_string_lossy().to_string());
+        let mut args=toml_edit::Array::new();args.push("mcp");
+        server["args"]=toml_edit::value(args);
+        document["mcp_servers"][ENTRY]=toml_edit::Item::Table(server);
+    } else if let Some(servers)=document.get_mut("mcp_servers").and_then(toml_edit::Item::as_table_like_mut) {
+        servers.remove(ENTRY);
+    }
+    let fail=|e:std::io::Error|ApiErr::local(format!("could not write {}: {e}",path.display()));
+    if let Some(parent)=path.parent(){std::fs::create_dir_all(parent).map_err(fail)?;}
+    let backup=path.with_extension("toml.before-fury");
+    if path.exists()&&!backup.exists(){std::fs::copy(path,&backup).map_err(fail)?;}
+    let tmp=path.with_extension("toml.fury-tmp");
+    std::fs::write(&tmp,document.to_string()).map_err(fail)?;
+    std::fs::rename(&tmp,path).map_err(fail)
 }
 
 #[tauri::command]
@@ -359,6 +410,26 @@ pub async fn assistants_console(mut request:Value)->Result<Value,ApiErr> {
     Ok(crate::agent::call(method,request).await?)
 }
 
+/// HAR fields and scope are fixed by a native, per-capture confirmation.
+#[tauri::command]
+pub async fn assistants_har(mut request:Value)->Result<Value,ApiErr> {
+    let fail=||ApiErr::coded("page.harArguments","page.harArguments");
+    let action=request.get("action").and_then(Value::as_str).ok_or_else(fail)?.to_owned();
+    let object=request.as_object_mut().ok_or_else(fail)?;
+    if object.keys().any(|k|!matches!(k.as_str(),"action"|"id"|"tab_id"|"expected_run_id"|"grant_id"|"confirmed"|"fields"|"sample_ms")){return Err(fail());}
+    if action=="profiles" {
+        let profiles:Vec<Value>=crate::agent::call("profiles.list",json!({})).await?;
+        return Ok(json!({"profiles":profiles.into_iter().filter(|p|p["running"]==true).map(|p|json!({"id":p["id"],"name":p["name"]})).collect::<Vec<_>>() }));
+    }
+    let method=match action.as_str() {
+        "tabs"=>{object.remove("action");object.insert("command".into(),json!({"action":"list"}));"page.tabs"},
+        "grant"=>{if object.get("confirmed")!=Some(&json!(true)){return Err(ApiErr::coded("page.harConsent","page.harConsent"));}"page.har"},
+        "list"|"revoke"=>"page.har",
+        _=>return Err(fail()),
+    };
+    Ok(crate::agent::call(method,request).await?)
+}
+
 #[tauri::command]
 pub async fn assistants_connect(client: String) -> Result<State, ApiErr> {
     let (agent, problem) = agent();
@@ -372,6 +443,16 @@ pub async fn assistants_connect(client: String) -> Result<State, ApiErr> {
         }
         _ => return Err(ApiErr::local("the fury-agent binary was not found beside the application")),
     };
+    if client == "codex_cli" && !has_program("codex") {
+        return Err(ApiErr::local("Codex CLI was not found on PATH."));
+    }
+    if client == "claude_code" && !has_program("claude") {
+        return Err(ApiErr::local("Claude Code was not found on PATH."));
+    }
+    if client == "codex_cli" {
+        write_codex(&codex_config(),Some(&agent))?;
+        return Ok(state());
+    }
     let paths = configs(&client);
     if paths.is_empty() {
         return Err(ApiErr::local(format!("unknown assistant {client:?}")));
@@ -389,7 +470,13 @@ pub async fn assistants_connect(client: String) -> Result<State, ApiErr> {
 
 #[tauri::command]
 pub async fn assistants_disconnect(client: String) -> Result<State, ApiErr> {
-    for path in configs(&client) {
+    if client == "codex_cli" {
+        write_codex(&codex_config(),None)?;
+        return Ok(state());
+    }
+    let paths = configs(&client);
+    if paths.is_empty(){return Err(ApiErr::local(format!("unknown assistant {client:?}")));}
+    for path in paths {
         if !path.exists() {
             continue;
         }
@@ -467,12 +554,33 @@ mod tests {
     }
 
     #[test]
-    fn codex_connection_command_quotes_the_executable_as_one_argument() {
-        let path = Path::new("/fixture/Fury's copy/fury-agent");
-        let command = codex_command(path);
-        assert!(command.starts_with("codex mcp add fury -- '"));
-        assert!(command.ends_with("' mcp"));
-        assert!(command.contains(if cfg!(windows) { "Fury''s" } else { "Fury'\"'\"'s" }));
+    fn codex_connection_changes_only_the_fury_table() {
+        let dir=std::env::temp_dir().join(format!("fury-codex-{}",std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path=dir.join("config.toml");
+        std::fs::write(&path,"# kept comment\nmodel = 'existing'\n\n[mcp_servers.other]\ncommand = 'node'\nargs = ['server.js']\n").unwrap();
+        write_codex(&path,Some(Path::new("C:/Fury Copy/fury-agent.exe"))).unwrap();
+        let mut document=read_codex(&path).unwrap();
+        assert_eq!(codex_entry(&document).unwrap(),json!({"command":"C:/Fury Copy/fury-agent.exe","args":["mcp"]}));
+        assert_eq!(document["model"].as_str(),Some("existing"));
+        assert_eq!(document["mcp_servers"]["other"]["command"].as_str(),Some("node"));
+        write_codex(&path,None).unwrap();
+        document=read_codex(&path).unwrap();
+        assert!(codex_entry(&document).is_none());
+        assert_eq!(document["mcp_servers"]["other"]["args"][0].as_str(),Some("server.js"));
+        assert!(dir.join("config.toml.before-fury").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_codex_toml_is_left_unchanged() {
+        let dir=std::env::temp_dir().join(format!("fury-codex-invalid-{}",std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path=dir.join("config.toml");
+        std::fs::write(&path,"[broken\nsecret = 'keep'").unwrap();
+        assert!(write_codex(&path,Some(Path::new("/fury-agent"))).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(),"[broken\nsecret = 'keep'");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]

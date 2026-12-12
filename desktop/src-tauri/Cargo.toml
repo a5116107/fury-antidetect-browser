@@ -14,6 +14,7 @@ tauri-build = { version = "2", features = [] }
 serde_json.workspace = true
 
 [dependencies]
+toml_edit.workspace = true
 tar = "0.4"
 flate2 = "1"
 fury-shared = { path = "../../shared-rs" }

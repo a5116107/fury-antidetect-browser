@@ -863,9 +863,8 @@ if (isDesktop && typeof localStorage !== "undefined") {
 export type Assistants = {
   agent: string | null;
   agent_problem: "missing" | "not_installed" | null;
-  clients: { id: "claude_desktop" | "cursor"; installed: boolean; connected: boolean; stale: boolean; config: string }[];
-  claude_code: string | null;
-  codex: string | null;
+  /** `connected` reflects Fury's matching per-client config entry, not a live client handshake. */
+  clients: { id: "claude_desktop" | "cursor" | "codex_cli" | "claude_code"; installed: boolean; connected: boolean; stale: boolean; config: string }[];
   snippet: string | null;
   skill_installed: boolean;
   skill_path: string;
@@ -1426,6 +1425,7 @@ export const api = {
   assistantsTest: (): Promise<McpConnectionTest> => cmd("assistants_test"),
   assistantsUpload: <T>(request: Record<string, unknown>): Promise<T> => cmd("assistants_upload", { request }),
   assistantsConsole: <T>(request: Record<string, unknown>): Promise<T> => cmd("assistants_console", { request }),
+  assistantsHar: <T>(request: Record<string, unknown>): Promise<T> => cmd("assistants_har", { request }),
   assistantsConnect: (client: string): Promise<Assistants> => cmd("assistants_connect", { client }),
   assistantsDisconnect: (client: string): Promise<Assistants> => cmd("assistants_disconnect", { client }),
   assistantsInstallSkill: (): Promise<Assistants> => cmd("assistants_install_skill"),

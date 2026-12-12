@@ -32,11 +32,13 @@ FORM_TOOLS = {'fury_set_form_field'}
 UPLOAD_TOOLS = {'fury_use_upload_grant'}
 NETWORK_TOOLS = {'fury_read_network'}
 CONSOLE_TOOLS = {'fury_read_console'}
-TOOL_COUNT = len(LEGACY_TOOLS | WORKFLOW_TOOLS | TAB_TOOLS | FORM_TOOLS | UPLOAD_TOOLS | NETWORK_TOOLS | CONSOLE_TOOLS)
+HAR_TOOLS = {'fury_read_har'}
+TOOL_COUNT = len(LEGACY_TOOLS | WORKFLOW_TOOLS | TAB_TOOLS | FORM_TOOLS | UPLOAD_TOOLS | NETWORK_TOOLS | CONSOLE_TOOLS | HAR_TOOLS)
 VISITED = set()
 FORM_EVENTS = []
 UPLOADS = []
 NETWORK_READY = set()
+HAR_POSTS = []
 
 
 @contextlib.contextmanager
@@ -49,6 +51,15 @@ def origin():
             if self.path == '/console-product':
                 body = b'''<!doctype html><meta charset="utf-8"><title>Console fixture</title><h1>Console fixture loaded</h1>
 <script>setInterval(()=>console.error('password=CONSOLE_PASSWORD_SECRET', 'console-safe-output'),100)</script>'''
+                self.send_response(200)
+                self.send_header('Content-Type','text/html; charset=utf-8')
+                self.send_header('Content-Length',str(len(body)))
+                self.end_headers()
+                with contextlib.suppress(OSError): self.wfile.write(body)
+                return
+            if self.path == '/har-product':
+                body=b'''<!doctype html><meta charset="utf-8"><title>HAR fixture</title><h1>HAR fixture loaded</h1>
+<script>setInterval(()=>fetch('/har-probe?query=HAR_QUERY_SECRET',{method:'POST',headers:{'X-HAR-Request':'HAR_REQUEST_HEADER_SECRET','Content-Type':'text/plain'},body:'HAR_REQUEST_BODY_SECRET'}).then(r=>r.text()).catch(()=>{}),350)</script>'''
                 self.send_response(200)
                 self.send_header('Content-Type','text/html; charset=utf-8')
                 self.send_header('Content-Length',str(len(body)))
@@ -107,6 +118,17 @@ planA:document.querySelector('#plan-a').checked,planB:document.querySelector('#p
             if self.path.startswith('/network-'):
                 self.rfile.read(int(self.headers.get('Content-Length', 0)))
                 return self.network()
+            if self.path.startswith('/har-probe'):
+                HAR_POSTS.append(self.rfile.read(int(self.headers.get('Content-Length',0))))
+                body=b'HAR_RESPONSE_BODY_SECRET'
+                self.send_response(200)
+                self.send_header('Content-Type','text/plain; charset=utf-8')
+                self.send_header('Content-Length',str(len(body)))
+                self.send_header('X-HAR-Response','HAR_RESPONSE_HEADER_SECRET')
+                self.send_header('Set-Cookie','har_secret=HAR_COOKIE_SECRET; Path=/; HttpOnly')
+                self.end_headers()
+                with contextlib.suppress(OSError): self.wfile.write(body)
+                return
             if self.path == '/upload-state':
                 UPLOADS.append(self.rfile.read(int(self.headers['Content-Length'])))
                 self.send_response(204)
@@ -610,6 +632,56 @@ def console(mcp, agent, url, engine, overrides, proxy_id):
     print('MCP_CONSOLE_'+engine.upper()+': PASS exact desktop IPC grant; no-grant/cross-tab/second-request rejection; one-time replay; real page log; sensitive-value redaction; unchanged browser selection',flush=True)
 
 
+def har(mcp, agent, url, engine, overrides, proxy_id):
+    persona=agent.call('personas.list')[0]['id']
+    profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='HAR '+engine,notes='HAR_NOTE_SECRET',tags=[],status='ready',
+        persona_id=persona,fp_seed=7210,proxy_id=proxy_id,proxy=None,timezone='Etc/UTC',languages=['en'],overrides=overrides,
+        start_urls=[url+'/har-product'],allow_no_proxy=False,last_opened_at=None))['id']
+    started=mcp.call('fury_start_profile',dict(profile=profile,background=True))
+    listing=mcp.call('fury_list_tabs',dict(profile=profile));run=listing['run_id']
+    tab=next(row['id'] for row in listing['tabs'] if row['url'].endswith('/har-product'))
+    wait(lambda:mcp.call('fury_read_page',dict(profile=profile,expected_run_id=run,tab_id=tab))['title']=='HAR fixture',
+        'The actual HAR fixture document finished loading',30)
+    assert started['page_tools'] and started['run_id']==run
+    before=len(HAR_POSTS)
+    wait(lambda:len(HAR_POSTS)>before,'The HAR fixture issued its independent POST request')
+    fields=dict(request_headers=True,response_headers=True,request_body=True,response_body=True)
+    grant_args=dict(id=profile,expected_run_id=run,tab_id=tab,action='grant',fields=fields,sample_ms=2000,confirmed=True)
+    agent.call('page.har',{**grant_args,'confirmed':False},error=True,code='page.harConsent')
+    grant=agent.call('page.har',grant_args)
+    args=dict(profile=profile,expected_run_id=run,tab_id=tab,grant_id=grant['grant_id'],request_id=str(uuid.uuid4()))
+    mcp.call('fury_read_har',{**args,'fields':fields},error=True)
+    mcp.call('fury_read_har',{**args,'tab_id':str(uuid.uuid4()),'request_id':str(uuid.uuid4())},error=True)
+    selected_before=mcp.call('fury_list_tabs',dict(profile=profile))['selected_tab']
+    result=mcp.call('fury_read_har',args)
+    assert result['log']['_fury']['state'] in ('complete','partial'),result
+    assert result['grant_id']==grant['grant_id'] and result['engine']==engine and result['tab_id']==tab and result['run_id']==run,result
+    rows=result['log']['entries']
+    matching=[row for row in rows if '/har-probe?' in row['request']['url']]
+    assert matching, result
+    entry=matching[0]
+    assert any(h['name'].lower()=='x-har-request' and h['value']=='HAR_REQUEST_HEADER_SECRET' for h in entry['request']['headers']),entry
+    assert any(h['name'].lower()=='x-har-response' and h['value']=='HAR_RESPONSE_HEADER_SECRET' for h in entry['response']['headers']),entry
+    assert entry['request']['postData']['text']=='HAR_REQUEST_BODY_SECRET',entry
+    assert entry['response']['content']['text']=='HAR_RESPONSE_BODY_SECRET',entry
+    assert 'HAR_QUERY_SECRET' in entry['request']['url']
+    serialized=json.dumps(result)
+    assert 'HAR_NOTE_SECRET' not in serialized
+    assert mcp.call('fury_read_har',args)==result,'The same grant/request id replays the exact in-memory receipt'
+    mcp.call('fury_read_har',{**args,'request_id':str(uuid.uuid4())},error=True)
+    before=len(HAR_POSTS)
+    wait(lambda:len(HAR_POSTS)>before,'A second, separately confirmed HAR sample has fresh requests')
+    selected_fields=dict(request_headers=True,response_headers=False,request_body=False,response_body=False)
+    grant2=agent.call('page.har',{**grant_args,'fields':selected_fields,'sample_ms':1000})
+    partial_fields=mcp.call('fury_read_har',{**args,'grant_id':grant2['grant_id'],'request_id':str(uuid.uuid4())})
+    entry2=next(row for row in partial_fields['log']['entries'] if '/har-probe?' in row['request']['url'])
+    assert any(h['name'].lower()=='x-har-request' and h['value']=='HAR_REQUEST_HEADER_SECRET' for h in entry2['request']['headers'])
+    assert not any(h['name'].lower()=='x-har-response' for h in entry2['response']['headers'])
+    assert 'postData' not in entry2['request'] and 'text' not in entry2['response']['content']
+    assert mcp.call('fury_list_tabs',dict(profile=profile))['selected_tab']==selected_before
+    print('MCP_HAR_'+engine.upper()+': PASS exact run/tab desktop IPC grant; selected URL/headers/bodies; no MCP field expansion; cross-tab/no-grant/second-use rejection; same-request replay; unchanged selection',flush=True)
+
+
 def tabs(mcp, agent, url, engine, overrides):
     import concurrent.futures
     persona = agent.call('personas.list')[0]['id']
@@ -742,9 +814,9 @@ def run_fixture(args):
         agent.start()
         try:
             print('MCP_AGENT_SHA256', hashlib.sha256(args.agent.read_bytes()).hexdigest(), flush=True)
-            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only:
+            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only or args.har_only:
                 form_proxy = None
-                if args.page_regression or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only:
+                if args.page_regression or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only or args.har_only:
                     # A normal non-loopback site through an owned fixture proxy.
                     # Keep the real relay's ban on page fetches into localhost.
                     proxy=resources.enter_context(helpers['serve'](helpers['proxy']('forms-user','forms-secret',
@@ -761,8 +833,8 @@ def run_fixture(args):
                     engines.append(('firefox',dict(core_version='camoufox-159.0-beta.43')))
                 for engine,overrides in engines:
                     if args.upload_expiry and engine!='chromium':continue
-                    modes = ('network','forms','uploads','tabs','console') if args.page_regression else (
-                        'console' if args.console_only else 'network' if args.network_only else 'uploads' if args.uploads_only else
+                    modes = ('network','forms','uploads','tabs','console','har') if args.page_regression else (
+                        'har' if args.har_only else 'console' if args.console_only else 'network' if args.network_only else 'uploads' if args.uploads_only else
                         'qualify' if args.upload_qualify else 'forms' if args.forms_only else 'tabs',)
                     for mode in modes:
                         with Mcp(agent) as mcp:
@@ -774,6 +846,9 @@ def run_fixture(args):
                             elif mode=='console':
                                 assert CONSOLE_TOOLS <= catalog, 'AG09 console diagnostic tool is absent from the real catalog'
                                 console(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
+                            elif mode=='har':
+                                assert HAR_TOOLS <= catalog, 'AG09 HAR capture tool is absent from the real catalog'
+                                har(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
                             elif mode=='uploads':
                                 assert UPLOAD_TOOLS <= catalog
                                 uploads(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy,args)
@@ -784,13 +859,13 @@ def run_fixture(args):
                                 forms(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
                             else:
                                 tabs(mcp,agent,url,engine,overrides)
-                        rows=agent.call('profiles.list');assert len([p for p in rows if p['running']])==(1 if mode in ('qualify','uploads','console') else 2),'Disconnecting stdio preserves all borrowed browsers'
+                        rows=agent.call('profiles.list');assert len([p for p in rows if p['running']])==(1 if mode in ('qualify','uploads','console','har') else 2),'Disconnecting stdio preserves all borrowed browsers'
                         for profile in rows:
                             if profile['running']:agent.call('profile.stop',dict(id=profile['id']))
                 return home
             if args.native_only:
                 assert args.desktop, 'Native-only acceptance requires the actual desktop executable'
-                native(args, agent, home)
+                native(args, agent, home, url=url)
                 return home
             with Mcp(agent) as mcp:
                 init = mcp.request('initialize', dict(protocolVersion='2025-03-26', capabilities={}, clientInfo=dict(name='fury-acceptance', version='1')))
@@ -880,11 +955,14 @@ def run_fixture(args):
                     assert '[mcp_servers.fury]' not in config.read_text(encoding='utf-8')
                     print('MCP_CODEX_CONFIG: PASS installed CLI add/get/remove with isolated CODEX_HOME; existing server retained; no model call or user configuration change', flush=True)
                 if args.desktop:
-                    native(args, agent, home)
+                    native(args, agent, home, url=url)
         except BaseException:
-            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only:
+            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only or args.har_only:
                 source=home/'runtime.log'
-                if source.exists():(HERE.parent/'dist-win'/('mcp-'+('page-regression' if args.page_regression else 'console' if args.console_only else 'network' if args.network_only else 'upload' if args.uploads_only else 'forms' if args.forms_only else 'tabs')+'-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
+                if source.exists():(HERE.parent/'dist-win'/('mcp-'+('page-regression' if args.page_regression else 'har' if args.har_only else 'console' if args.console_only else 'network' if args.network_only else 'upload' if args.uploads_only else 'forms' if args.forms_only else 'tabs')+'-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
+            if args.native_only:
+                sources=[home/name for name in ('native.log','native-processes.log') if (home/name).exists()]
+                if sources:(HERE.parent/'dist-win'/('mcp-native-'+os.name+'-failure-desktop.log')).write_bytes(b'\n'.join(source.read_bytes()[-32768:] for source in sources))
             raise
         finally:
             try:
@@ -1212,28 +1290,139 @@ def native_upload_linux(agent,app,home,upload,find,click):
     print('UPLOAD_LINUX_NATIVE: PASS actual GTK profile/tab/field controls; native chooser cancel/choose; code copy; actual MCP/native server bytes; refresh/revoke; dark/light 900/1280',flush=True)
 
 
-def native(args, agent, home, upload=None):
+def assistant_test_environment(agent, home):
+    root=home/'assistant-clients'
+    user=root/'user'; roaming=root/'roaming'; local=root/'local'; codex=root/'codex'; claude=root/'claude'; bindir=root/'bin'
+    for path in (user,roaming,local,codex,claude,bindir):path.mkdir(parents=True,exist_ok=True)
+    if os.name=='nt':
+        (roaming/'Claude').mkdir(parents=True,exist_ok=True)
+        (user/'.cursor').mkdir(parents=True,exist_ok=True)
+        (bindir/'codex.cmd').write_text('@exit /b 0\n',encoding='utf-8')
+        (bindir/'claude.cmd').write_text('@exit /b 0\n',encoding='utf-8')
+        claude_desktop=roaming/'Claude'/'claude_desktop_config.json'
+    else:
+        (user/'.config'/'Claude').mkdir(parents=True,exist_ok=True)
+        (user/'.cursor').mkdir(parents=True,exist_ok=True)
+        for name in ('codex','claude'):
+            binary=bindir/name;binary.write_text('#!/bin/sh\nexit 0\n',encoding='utf-8');binary.chmod(0o700)
+        claude_desktop=user/'.config'/'Claude'/'claude_desktop_config.json'
+    cursor=user/'.cursor'/'mcp.json'
+    claude_code=claude/'.claude.json'
+    codex_config=codex/'config.toml'
+    claude_desktop.write_text(json.dumps({'preferences':{'keep':True},'mcpServers':{'existing':{'command':'fixture-existing','args':[]}}}),encoding='utf-8')
+    cursor.write_text(json.dumps({'mcpServers':{'existing':{'command':'fixture-existing','args':[]}}}),encoding='utf-8')
+    claude_code.write_text(json.dumps({'mcpServers':{'existing':{'command':'fixture-existing','args':[]}}}),encoding='utf-8')
+    codex_config.write_text('[mcp_servers.existing]\ncommand = "fixture-existing"\nargs = []\n',encoding='utf-8')
+    env={**agent.env,'HOME':str(user),'USERPROFILE':str(user),'APPDATA':str(roaming),'LOCALAPPDATA':str(local),
+         'CODEX_HOME':str(codex),'CLAUDE_CONFIG_DIR':str(claude),'PATH':str(bindir)+os.pathsep+agent.env.get('PATH','')}
+    return env,{'claude_desktop':claude_desktop,'cursor':cursor,'claude_code':claude_code,'codex_cli':codex_config}
+
+
+def assistant_fixture_has_fury(configs,key):
+    if key=='codex_cli':return '[mcp_servers.fury]' in configs[key].read_text(encoding='utf-8')
+    return bool(json.loads(configs[key].read_text(encoding='utf-8')).get('mcpServers',{}).get('fury'))
+
+
+def prepare_native_har_fixture(agent,url):
+    persona=agent.call('personas.list')[0]['id']
+    profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='Native HAR UI acceptance',notes='',tags=[],status='ready',
+        persona_id=persona,fp_seed=7281,proxy_id=None,proxy=None,timezone='Etc/UTC',languages=['en'],overrides={},
+        start_urls=[url+'/har-product'],allow_no_proxy=True,last_opened_at=None))['id']
+    with Mcp(agent) as mcp:
+        init=mcp.request('initialize',dict(protocolVersion='2025-03-26',capabilities={},clientInfo=dict(name='fury-native-har-acceptance',version='1')))
+        assert init['result']['protocolVersion']=='2025-03-26'
+        mcp.send(dict(jsonrpc='2.0',method='notifications/initialized'))
+        started=mcp.call('fury_start_profile',dict(profile=profile,background=True))
+        listing=mcp.call('fury_list_tabs',dict(profile=profile))
+        tab=next(row['id'] for row in listing['tabs'] if row['url'].endswith('/har-product'))
+        wait(lambda:mcp.call('fury_read_page',dict(profile=profile,expected_run_id=listing['run_id'],tab_id=tab))['title']=='HAR fixture','Native HAR UI fixture document',30)
+    assert started['page_tools'] and started['run_id']==listing['run_id']
+    return {'profile':profile,'run_id':listing['run_id'],'tab_id':tab}
+
+
+def verify_native_har_capture(agent,fixture):
+    args={'id':fixture['profile'],'expected_run_id':fixture['run_id'],'tab_id':fixture['tab_id'],'action':'list'}
+    state=agent.call('page.har',args)
+    grants=[g for g in state['grants'] if g['state']=='pending']
+    assert len(grants)==2,grants
+    body_fields={'request_headers':False,'response_headers':False,'request_body':True,'response_body':False}
+    header_fields={'request_headers':True,'response_headers':False,'request_body':False,'response_body':False}
+    body_grant=next((g for g in grants if g['fields']==body_fields),None)
+    header_grant=next((g for g in grants if g['fields']==header_fields),None)
+    assert body_grant and header_grant,grants
+    before=len(HAR_POSTS)
+    wait(lambda:len(HAR_POSTS)>before,'Native HAR fixture requests after desktop authorization')
+    with Mcp(agent) as mcp:
+        init=mcp.request('initialize',dict(protocolVersion='2025-03-26',capabilities={},clientInfo=dict(name='fury-native-har-acceptance',version='1')))
+        assert init['result']['protocolVersion']=='2025-03-26'
+        mcp.send(dict(jsonrpc='2.0',method='notifications/initialized'))
+        catalog={tool['name'] for tool in mcp.request('tools/list')['result']['tools']}
+        assert HAR_TOOLS<=catalog
+        results={}
+        for kind,grant in [('body',body_grant),('headers',header_grant)]:
+            request={'profile':fixture['profile'],'expected_run_id':fixture['run_id'],'tab_id':fixture['tab_id'],
+                'grant_id':grant['grant_id'],'request_id':str(uuid.uuid4())}
+            results[kind]=mcp.call('fury_read_har',request)
+            assert mcp.call('fury_read_har',request)==results[kind]
+            mcp.call('fury_read_har',{**request,'request_id':str(uuid.uuid4())},error=True)
+    entries={kind:[row for row in result['log']['entries'] if '/har-probe?' in row['request']['url']] for kind,result in results.items()}
+    assert all(rows for rows in entries.values()),results
+    body_entry=entries['body'][0]
+    assert body_entry['request']['postData']['text']=='HAR_REQUEST_BODY_SECRET'
+    assert not body_entry['request']['headers'] and not body_entry['response']['headers']
+    assert 'text' not in body_entry['response']['content']
+    header_entry=entries['headers'][0]
+    assert any(h['name'].lower()=='x-har-request' for h in header_entry['request']['headers'])
+    assert not any(h['name'].lower()=='x-har-response' for h in header_entry['response']['headers'])
+    assert 'postData' not in header_entry['request'] and 'text' not in header_entry['response']['content']
+    print('MCP_HAR_NATIVE_UI: PASS exact environment/tab selection; fields and duration require fresh confirmation; two UI-created grants consumed once by the unchanged local MCP catalog; unselected data absent',flush=True)
+
+
+def native(args, agent, home, upload=None, url=None):
+    har_fixture=prepare_native_har_fixture(agent,url) if upload is None and url else None
     if os.name != 'nt':
-        return native_linux(args, agent, home, upload)
+        return native_linux(args, agent, home, upload, har_fixture)
     app = None
     endpoint = 'http://127.0.0.1:9336'
     with (home / 'native.log').open('wb') as log:
         try:
-            env = {**agent.env, 'FURY_AGENT': str(args.agent.resolve()),
-                   'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': '--remote-debugging-port=9336',
-                   'WEBVIEW2_USER_DATA_FOLDER': str(home / 'webview')}
+            env, client_configs = assistant_test_environment(agent,home)
+            env.update({'FURY_AGENT':str(args.agent.resolve()),
+                'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':'--remote-debugging-port=9336',
+                'WEBVIEW2_USER_DATA_FOLDER':str(home/'webview'),
+                'FURY_ASSISTANT_FIXTURES':json.dumps({key:str(path) for key,path in client_configs.items()})})
+            if har_fixture:
+                env.update({'FURY_HAR_PROFILE':har_fixture['profile'],'FURY_HAR_TAB':har_fixture['tab_id']})
             app = subprocess.Popen([str(args.desktop.resolve())], env=env, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
+            cdp_probe_error=[]
+            import urllib.request
+            cdp_probe=urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
             def ready():
-                import urllib.request
                 assert app.poll() is None, 'MCP native desktop stays open'
                 try:
-                    with urllib.request.urlopen(endpoint + '/json/version', timeout=1):
+                    with cdp_probe.open(endpoint + '/json/version', timeout=1):
                         return True
-                except OSError:
+                except OSError as error:
+                    cdp_probe_error[:]=[repr(error)]
                     return False
 
-            wait(ready, 'MCP native WebView', 30)
+            try:
+                wait(ready, 'MCP native WebView', 30)
+            except AssertionError:
+                query=(f'$p=Get-CimInstance Win32_Process; $p | Where-Object {{$_.ProcessId -eq {app.pid} -or $_.ParentProcessId -eq {app.pid}}} '
+                    '| ForEach-Object {$flags=[regex]::Matches($_.CommandLine,"--remote-debugging-port=[^\\s]+|--user-data-dir=[^\\s]+") | ForEach-Object Value; '
+                    '"name=$($_.Name) pid=$($_.ProcessId) parent=$($_.ParentProcessId) flags=$($flags -join \' \')"}')
+                diagnostic=subprocess.run(['powershell','-NoProfile','-Command',
+                    query],
+                    capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=10)
+                listener=subprocess.run(['powershell','-NoProfile','-Command',
+                    'Get-NetTCPConnection -LocalPort 9336 -ErrorAction SilentlyContinue | ForEach-Object { "state=$($_.State) address=$($_.LocalAddress) pid=$($_.OwningProcess)" }'],
+                    capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=10)
+                detail='probe='+str(cdp_probe_error)+'\nprocesses:\n'+(diagnostic.stdout or diagnostic.stderr)+'\nlistener:\n'+(listener.stdout or listener.stderr)
+                (home/'native-processes.log').write_text(detail,encoding='utf-8')
+                print('MCP_NATIVE_START_DIAGNOSTIC:',detail[-3000:],flush=True)
+                raise
             if upload:
                 return native_upload_windows(agent,app,endpoint,home,upload)
             script = r'''
@@ -1241,7 +1430,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {homedir} from 'node:os';import {join} from 'node:path';import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
-const [endpoint,theme,picture]=process.argv.slice(2),browser=await chromium.connectOverCDP(endpoint),page=browser.contexts()[0].pages()[0],errors=[],failed=[];
+const [endpoint,theme,picture]=process.argv.slice(2),browser=await chromium.connectOverCDP(endpoint),page=browser.contexts()[0].pages()[0],errors=[],failed=[],fixtures=JSON.parse(process.env.FURY_ASSISTANT_FIXTURES);
 page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});page.on('requestfailed',r=>failed.push(r.failure()?.errorText));
 const button=name=>page.getByRole('button',{name,exact:true});
 try{
@@ -1254,11 +1443,42 @@ try{
  await page.getByText(/没有活动不代表连接正常/).waitFor();
  await page.getByRole('heading',{name:'短时控制台诊断',exact:true}).waitFor();
  await page.getByText(/控制台输出可能包含网页文字、账号信息或令牌/).waitFor();
- const codex=page.getByRole('region',{name:'Codex',exact:true});await codex.scrollIntoViewIfNeeded();assert.match(await codex.innerText(),/codex mcp add fury --/);
- await codex.getByRole('button',{name:'复制 Codex 命令',exact:true}).focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');assert.equal(await codex.getByRole('button',{name:'复制 Codex 命令',exact:true}).evaluate(e=>e===document.activeElement),true);
+ const har=page.getByRole('region',{name:'一次性 HAR 采集',exact:true});await har.scrollIntoViewIfNeeded();
+ for(const label of ['请求头','响应头','请求正文','响应正文']){const box=har.getByRole('checkbox',{name:label,exact:true});assert.equal(await box.isChecked(),false,label+' defaults off')}
+ await page.getByText(/完整网址（含路径与查询参数）始终会被记录/).waitFor();
+ await page.getByText(/每次采集都要重新确认/).waitFor();
+ const fs=await import('node:fs');
+ const hasFury=key=>key==='codex_cli'?fs.readFileSync(fixtures[key],'utf8').includes('[mcp_servers.fury]'):Boolean(JSON.parse(fs.readFileSync(fixtures[key],'utf8')).mcpServers?.fury);
+ const clients=[['Claude Desktop','claude_desktop'],['Cursor','cursor'],['Codex CLI','codex_cli'],['Claude Code','claude_code']];
+ const connect=async(label)=>{const row=page.locator('.row').filter({has:page.getByText(label,{exact:true})}).first();await row.getByRole('button',{name:'连接',exact:true}).click();await row.getByText('已配置',{exact:true}).waitFor({timeout:10000});};
+ const disconnect=async(label)=>{const row=page.locator('.row').filter({has:page.getByText(label,{exact:true})}).first();await row.getByRole('button',{name:'断开',exact:true}).click();await row.getByText('未配置',{exact:true}).waitFor({timeout:10000});};
+ const active=new Set();
+ for(const [label,key] of clients){await connect(label);active.add(key);for(const [,other] of clients)assert.equal(hasFury(other),active.has(other),'Only '+label+' configuration changes on connect');}
+ await disconnect('Cursor');active.delete('cursor');for(const [,key] of clients)assert.equal(hasFury(key),active.has(key),'Disconnecting Cursor leaves other clients configured');
+ for(const [label,key] of clients.filter(([,key])=>key!=='cursor')){await disconnect(label);active.delete(key);for(const [,other] of clients)assert.equal(hasFury(other),active.has(other),'Only '+label+' configuration changes on disconnect');}
+ for(const key of ['claude_desktop','cursor','claude_code']){const config=JSON.parse(fs.readFileSync(fixtures[key],'utf8'));assert.ok(config.mcpServers.existing);assert.equal(config.mcpServers.fury,undefined);if(key==='claude_desktop')assert.equal(config.preferences.keep,true)}
+ const codexConfig=fs.readFileSync(fixtures.codex_cli,'utf8');assert.match(codexConfig, /\[mcp_servers\.existing\]/);assert.doesNotMatch(codexConfig,/\[mcp_servers\.fury\]/);
+ if(process.env.FURY_HAR_PROFILE && theme==='dark' && picture.endsWith('900.png')){
+   await page.getByRole('combobox',{name:'运行中的环境',exact:true}).selectOption(process.env.FURY_HAR_PROFILE);
+   await page.getByRole('combobox',{name:'网站标签',exact:true}).selectOption(process.env.FURY_HAR_TAB);
+   const confirm=har.getByRole('checkbox',{name:'我已核对本次环境、网站标签、所选字段和数据共享说明。',exact:true});
+   const authorize=har.getByRole('button',{name:'授权一次采集',exact:true});
+   const requestBody=har.getByRole('checkbox',{name:'请求正文',exact:true});
+   assert.equal(await authorize.isDisabled(),true,'No field means no HAR authorization');
+   await requestBody.check();assert.equal(await confirm.isChecked(),false);assert.equal(await authorize.isDisabled(),true,'Selected fields still require confirmation');
+   await confirm.check();assert.equal(await authorize.isDisabled(),false);await authorize.click();
+   await page.waitForFunction(()=>document.querySelectorAll('section[aria-label="一次性 HAR 采集"] .uploadReceipt').length>=1);
+   for(const label of ['请求头','响应头','请求正文','响应正文'])assert.equal(await har.getByRole('checkbox',{name:label,exact:true}).isChecked(),false,'Each new capture starts with no fields selected');
+   assert.equal(await authorize.isDisabled(),true,'A second capture requires fresh field choices');
+   const requestHeaders=har.getByRole('checkbox',{name:'请求头',exact:true});await requestHeaders.check();
+   assert.equal(await confirm.isChecked(),false,'Changing selected fields invalidates prior confirmation');assert.equal(await authorize.isDisabled(),true);
+   await confirm.check();await authorize.click();
+   await page.waitForFunction(()=>document.querySelectorAll('section[aria-label="一次性 HAR 采集"] .uploadReceipt').length>=2);
+   console.log('MCP_HAR_WINDOWS_UI_GRANTS: PASS fresh field selection and confirmation required for each capture');
+ }
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'No horizontal document overflow');
  await test.scrollIntoViewIfNeeded();await page.screenshot({path:picture});if(picture.includes('1280')){await page.getByRole('heading',{name:'多标签协作',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:picture.replace('.png','-tabs.png')});}assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
- console.log('MCP_WINDOWS_NATIVE: PASS actual local handshake/catalog/IPC status; visible version/__TOOL_COUNT__ tools; Codex command; '+theme+' keyboard/no overflow/no console or network errors');
+ console.log('MCP_WINDOWS_NATIVE: PASS actual local handshake/catalog/IPC status; visible version/__TOOL_COUNT__ tools; four independent client connect/disconnect cycles with existing config preserved; HAR one-time fields default off; '+theme+' keyboard/no overflow/no console or network errors');
 }finally{await browser.close()}
 '''
             script = script.replace('__TOOL_COUNT__', str(TOOL_COUNT))
@@ -1267,8 +1487,10 @@ try{
                 for width, height in [(900, 560), (1280, 800)]:
                     resize(app.pid, width, height)
                     picture = HERE.parent / f'dist-win/mcp-windows-{theme}-{width}.png'
-                    subprocess.run(['node', '--input-type=module', '-', endpoint, theme, str(picture)], input=script, text=True, encoding='utf-8', check=True, timeout=65)
-            assert not agent.call('status')['running'], 'Connection test does not launch any browser'
+                    subprocess.run(['node', '--input-type=module', '-', endpoint, theme, str(picture)], input=script, text=True, encoding='utf-8', check=True, timeout=120, env=env)
+            if har_fixture:verify_native_har_capture(agent,har_fixture)
+            running=[profile['id'] for profile in agent.call('profiles.list') if profile['running']]
+            assert running==([har_fixture['profile']] if har_fixture else []),'The native flow owns only its HAR acceptance browser'
         finally:
             if app and app.poll() is None:
                 subprocess.run(['pwsh', '-NoProfile', '-Command', f'(Get-Process -Id {app.pid} -ErrorAction SilentlyContinue).CloseMainWindow() | Out-Null'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, timeout=8)
@@ -1279,9 +1501,11 @@ try{
                     app.wait(timeout=8)
             if app:
                 helpers['wait_windows_webview_exit'](home / 'webview', app.pid)
+            if har_fixture:
+                with contextlib.suppress(Exception):agent.call('profile.stop',dict(id=har_fixture['profile']))
 
 
-def native_linux(args, agent, home, upload=None):
+def native_linux(args, agent, home, upload=None, har_fixture=None):
     import gi
     gi.require_version('Atspi', '2.0')
     from gi.repository import Atspi, GLib
@@ -1290,11 +1514,16 @@ def native_linux(args, agent, home, upload=None):
     app = None
     with (home / 'native.log').open('wb') as log:
         try:
-            env = {**agent.env, 'FURY_AGENT': str(args.agent.resolve()), 'GDK_BACKEND': 'x11', 'GTK_IM_MODULE': 'gtk-im-context-simple', 'XMODIFIERS': '@im=none', 'WEBKIT_DISABLE_DMABUF_RENDERER': '1'}
+            env, client_configs = assistant_test_environment(agent,home)
+            env.update({'FURY_AGENT':str(args.agent.resolve()),'GDK_BACKEND':'x11','GTK_IM_MODULE':'gtk-im-context-simple',
+                'XMODIFIERS':'@im=none','WEBKIT_DISABLE_DMABUF_RENDERER':'1',
+                'FURY_ASSISTANT_FIXTURES':json.dumps({key:str(path) for key,path in client_configs.items()})})
+            if har_fixture:
+                env.update({'FURY_HAR_PROFILE':har_fixture['profile'],'FURY_HAR_TAB':har_fixture['tab_id']})
             env.pop('WAYLAND_DISPLAY', None)
             app = subprocess.Popen([str(args.desktop.resolve())], env=env, stdout=log, stderr=log)
 
-            def find(name, roles=None, contains=False):
+            def find(name, roles=None, contains=False, enabled=True):
                 observed = []
 
                 def locate():
@@ -1316,7 +1545,7 @@ def native_linux(args, agent, home, upload=None):
                             if title:
                                 observed.append((title, node.get_role_name()))
                             if (title == name or contains and name in title) and (not roles or role in roles):
-                                if roles and not states.contains(Atspi.StateType.ENABLED):
+                                if roles and enabled and not states.contains(Atspi.StateType.ENABLED):
                                     continue
                                 if not states.contains(Atspi.StateType.SHOWING):
                                     node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
@@ -1336,6 +1565,31 @@ def native_linux(args, agent, home, upload=None):
             def click(name):
                 assert find(name, (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)).get_action_iface().do_action(0)
 
+            def descendant_button(root,name):
+                pending=[root];seen=0
+                while pending and seen<160:
+                    node=pending.pop(0);seen+=1
+                    if node.get_role() in (Atspi.Role.PUSH_BUTTON,Atspi.Role.TOGGLE_BUTTON) and node.get_name()==name:
+                        return node
+                    pending.extend(node.get_child_at_index(i) for i in range(min(node.get_child_count(),160-seen)))
+                return None
+
+            def client_button(client_name,action):
+                node=find(client_name)
+                for _ in range(8):
+                    button=descendant_button(node,action)
+                    if button:return button
+                    node=node.get_parent()
+                    if node is None:break
+                raise AssertionError(f'No {action} action belongs to {client_name}')
+
+            def select_first_value(name):
+                combo=find(name,(Atspi.Role.COMBO_BOX,))
+                assert combo.get_component_iface().grab_focus()
+                linux['owned_window'](app.pid,key=0xff50)
+                linux['owned_window'](app.pid,key=0xff54)
+                linux['owned_window'](app.pid,key=0xff0d)
+
             if upload:
                 return native_upload_linux(agent,app,home,upload,find,click)
 
@@ -1344,6 +1598,58 @@ def native_linux(args, agent, home, upload=None):
                 click(label)
                 click('Done')
                 click('AI assistants')
+                if theme=='dark':
+                    for field_label in ['Request headers','Response headers','Request body','Response body']:
+                        checkbox=find(field_label,(Atspi.Role.CHECK_BOX,))
+                        assert not checkbox.get_state_set().contains(Atspi.StateType.CHECKED),field_label+' defaults off'
+                    clients=[('Claude Desktop','claude_desktop'),('Cursor','cursor'),('Codex CLI','codex_cli'),('Claude Code','claude_code')]
+                    active=set()
+                    def assert_client_state():
+                        assert {key for _,key in clients if assistant_fixture_has_fury(client_configs,key)}==active,(active,client_configs)
+                    for name,key in clients:
+                        client_button(name,'Connect').get_action_iface().do_action(0)
+                        active.add(key)
+                        wait(lambda:assistant_fixture_has_fury(client_configs,key),'Only '+name+' connects',10)
+                        assert_client_state()
+                    client_button('Cursor','Disconnect').get_action_iface().do_action(0)
+                    active.remove('cursor')
+                    wait(lambda:not assistant_fixture_has_fury(client_configs,'cursor'),'Only Cursor disconnects',10)
+                    assert_client_state()
+                    for name,key in clients:
+                        if key=='cursor':continue
+                        client_button(name,'Disconnect').get_action_iface().do_action(0)
+                        active.remove(key)
+                        wait(lambda:not assistant_fixture_has_fury(client_configs,key),'Only '+name+' disconnects',10)
+                        assert_client_state()
+                    for key in ('claude_desktop','cursor','claude_code'):
+                        config=json.loads(client_configs[key].read_text(encoding='utf-8'))
+                        assert config['mcpServers']['existing']['command']=='fixture-existing' and 'fury' not in config['mcpServers']
+                    codex_text=client_configs['codex_cli'].read_text(encoding='utf-8')
+                    assert '[mcp_servers.existing]' in codex_text and '[mcp_servers.fury]' not in codex_text
+                    if har_fixture:
+                        select_first_value('Running environment')
+                        find('Website tab',(Atspi.Role.COMBO_BOX,))
+                        select_first_value('Website tab')
+                        request_body=find('Request body',(Atspi.Role.CHECK_BOX,))
+                        confirm=find('I reviewed the exact environment and website tab, selected fields and sharing notice for this capture.',(Atspi.Role.CHECK_BOX,))
+                        authorize=find('Authorize one capture',(Atspi.Role.PUSH_BUTTON,),enabled=False)
+                        assert not authorize.get_state_set().contains(Atspi.StateType.ENABLED),'No fields means no HAR authorization'
+                        request_body.get_action_iface().do_action(0)
+                        assert not confirm.get_state_set().contains(Atspi.StateType.CHECKED)
+                        assert not find('Authorize one capture',(Atspi.Role.PUSH_BUTTON,),enabled=False).get_state_set().contains(Atspi.StateType.ENABLED)
+                        confirm.get_action_iface().do_action(0)
+                        click('Authorize one capture')
+                        wait(lambda:len(agent.call('page.har',{'id':har_fixture['profile'],'expected_run_id':har_fixture['run_id'],'tab_id':har_fixture['tab_id'],'action':'list'})['grants'])==1,'First native HAR authorization',15)
+                        request_body=find('Request body',(Atspi.Role.CHECK_BOX,))
+                        assert not request_body.get_state_set().contains(Atspi.StateType.CHECKED),'Each new capture starts with no fields selected'
+                        assert not find('Authorize one capture',(Atspi.Role.PUSH_BUTTON,),enabled=False).get_state_set().contains(Atspi.StateType.ENABLED),'Fresh field choices are required'
+                        request_headers=find('Request headers',(Atspi.Role.CHECK_BOX,));request_headers.get_action_iface().do_action(0)
+                        confirm=find('I reviewed the exact environment and website tab, selected fields and sharing notice for this capture.',(Atspi.Role.CHECK_BOX,))
+                        assert not confirm.get_state_set().contains(Atspi.StateType.CHECKED),'Changing fields clears prior confirmation'
+                        assert not find('Authorize one capture',(Atspi.Role.PUSH_BUTTON,),enabled=False).get_state_set().contains(Atspi.StateType.ENABLED)
+                        confirm.get_action_iface().do_action(0);click('Authorize one capture')
+                        wait(lambda:len(agent.call('page.har',{'id':har_fixture['profile'],'expected_run_id':har_fixture['run_id'],'tab_id':har_fixture['tab_id'],'action':'list'})['grants'])==2,'Second independently confirmed HAR authorization',15)
+                        print('MCP_HAR_LINUX_UI_GRANTS: PASS native environment/tab selection; each field set independently confirmed before authorization',flush=True)
                 for width, height in [(900, 560), (1280, 800)]:
                     control = find('Test local connection', (Atspi.Role.PUSH_BUTTON,))
                     assert control.get_component_iface().grab_focus()
@@ -1356,14 +1662,22 @@ def native_linux(args, agent, home, upload=None):
                     find('No activity is not proof of a working connection',contains=True)
                     find('Short console diagnostics')
                     find('Console output can contain page text, account details or tokens',contains=True)
-                    find('codex mcp add fury --', contains=True)
-                    copy = find('Copy Codex command', (Atspi.Role.PUSH_BUTTON,))
-                    assert copy.get_component_iface().grab_focus()
+                    find('One-time HAR capture')
+                    find('Full URLs, including paths and query values',contains=True)
+                    if theme=='light':
+                        for field_label in ['Request headers','Response headers','Request body','Response body']:
+                            checkbox=find(field_label,(Atspi.Role.CHECK_BOX,))
+                            assert not checkbox.get_state_set().contains(Atspi.StateType.CHECKED),field_label+' defaults off'
+                    for label in ['Claude Desktop','Cursor','Codex CLI','Claude Code']:
+                        find(label)
+                    find('Max',contains=True)
                     linux['owned_window'](app.pid, key=0xff09)
                     find('Test local connection', (Atspi.Role.PUSH_BUTTON,)).get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
                     linux['capture_window'](app.pid, width, height, HERE.parent / f'dist-win/mcp-linux-{theme}-{width}.png')
-            assert not agent.call('status')['running']
-            print('MCP_LINUX_NATIVE: PASS actual GTK keyboard test action; local handshake/catalog/IPC result/version/current catalog tools; Codex command; dark/light 900/1280; no browser started', flush=True)
+            if har_fixture:verify_native_har_capture(agent,har_fixture)
+            running=[profile['id'] for profile in agent.call('profiles.list') if profile['running']]
+            assert running==([har_fixture['profile']] if har_fixture else []),'The native flow owns only its HAR acceptance browser'
+            print('MCP_LINUX_NATIVE: PASS actual GTK keyboard test action; local handshake/catalog/IPC result/version/current catalog tools; four independent client connect/disconnect cycles; HAR selected fields and confirmations; dark/light 900/1280', flush=True)
         finally:
             if app and app.poll() is None:
                 with contextlib.suppress(Exception):
@@ -1373,6 +1687,8 @@ def native_linux(args, agent, home, upload=None):
                 except subprocess.TimeoutExpired:
                     app.terminate()
                     app.wait(timeout=8)
+            if har_fixture:
+                with contextlib.suppress(Exception):agent.call('profile.stop',dict(id=har_fixture['profile']))
 
 
 if __name__ == '__main__':
@@ -1390,6 +1706,7 @@ if __name__ == '__main__':
     parser.add_argument('--uploads-only', action='store_true')
     parser.add_argument('--network-only', action='store_true')
     parser.add_argument('--console-only', action='store_true', help='Exercise exact desktop console grants and one-time MCP consumption')
+    parser.add_argument('--har-only', action='store_true', help='Exercise selected-field bounded HAR capture and one-time desktop grant consumption')
     parser.add_argument('--page-regression', action='store_true', help='Reuse one Agent and core installation for network, forms, file authorizations and tabs')
     parser.add_argument('--upload-expiry', action='store_true')
     parser.add_argument('--gecko-root', type=Path)
@@ -1417,6 +1734,7 @@ if __name__ == '__main__':
             if args.uploads_only:command.append('--uploads-only')
             if args.network_only:command.append('--network-only')
             if args.console_only:command.append('--console-only')
+            if args.har_only:command.append('--har-only')
             if args.page_regression:command.append('--page-regression')
             if args.upload_expiry:command.append('--upload-expiry')
             if args.gecko_root:command.extend(['--gecko-root',str(args.gecko_root.resolve())])

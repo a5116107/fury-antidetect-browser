@@ -9,6 +9,15 @@ pub(super) fn error(error: anyhow::Error) -> anyhow::Error {
     let (code, message) = match error.to_string().as_str() {
         "page.networkArguments" => ("page.networkArguments", "Read the current tab list and supply its exact local profile, run and tab. The observation window is 500–5000 milliseconds; no address, headers, body or filesystem path is accepted."),
         "page.consoleArguments" => ("page.consoleArguments", "Use the exact environment, run, tab and UUID grant arguments created in Fury's desktop."),
+        "page.harArguments" => ("page.harArguments", "Use the exact environment, run, tab and UUID HAR authorization created in Fury's desktop."),
+        "page.harConsent" => ("page.harConsent", "Create and confirm a new HAR authorization in Fury's desktop for every capture."),
+        "page.harFields" => ("page.harFields", "Select at least one request or response header/body field in Fury's desktop."),
+        "page.harMissing" => ("page.harMissing", "That HAR authorization does not belong to this exact environment run and tab."),
+        "page.harSpent" => ("page.harSpent", "That HAR authorization expired, was revoked, was consumed or has an uncertain result. Preserve the original request id after an uncertain reply."),
+        "page.harReceiptLimit" => ("page.harReceiptLimit", "This run has reached its HAR authorization limit. Existing pages remain open; restart the environment to clear run-local authorizations."),
+        "page.harCleanupUnknown" => ("page.harCleanupUnknown", "The browser did not confirm HAR collector cleanup. Treat the result as unknown and inspect the exact tab before another capture."),
+        "page.harInterrupted" => ("page.harInterrupted", "The browser interrupted this HAR capture. Inspect the exact tab before creating another authorization."),
+        "page.harUnsupported" => ("page.harUnsupported", "This browser build does not support the selected HAR capture capability. No alternate capture path was enabled."),
         "page.consoleConsent" => ("page.consoleConsent", "Create a console authorization in the Fury desktop first. An MCP request is not consent."),
         "page.consoleMissing" => ("page.consoleMissing", "That console authorization does not belong to this exact tab and environment run."),
         "page.consoleExpired" => ("page.consoleExpired", "That console authorization expired. Create a new explicit desktop authorization after reviewing the exact tab."),
@@ -68,6 +77,9 @@ impl Agent {
         if method == "page.network" {
             crate::browse::network::Request::parse(&params)?;
         }
+        let har_request = if method == "page.har" {
+            Some(crate::browse::har::Request::parse(&params)?)
+        } else { None };
         let console_request = if method == "page.console" {
             Some(crate::browse::console::Request::parse(&params)?)
         } else { None };
@@ -112,7 +124,7 @@ impl Agent {
                 ensure!(entry.server.is_none(), "page.localOnly");
                 request.validate(&entry.run_id)?;
             }
-            if matches!(method, "page.form" | "page.upload" | "page.network" | "page.console") {
+            if matches!(method, "page.form" | "page.upload" | "page.network" | "page.console" | "page.har") {
                 ensure!(entry.server.is_none(), "page.localOnly");
             }
             ensure!(
@@ -148,7 +160,9 @@ impl Agent {
                     params["tab_id"] = json!(tab);
                 }
             }
-            let result = if let Some(request) = console_request.as_ref() {
+            let result = if let Some(request) = har_request.as_ref() {
+                selection.har(&ws, request).await
+            } else if let Some(request) = console_request.as_ref() {
                 selection.console(&ws, request).await
             } else {
                 crate::browse::dispatch(method, &ws, &params, background, &mut selection).await
@@ -174,7 +188,7 @@ impl Agent {
         let mut out = out.map_err(core_error)?;
         if let Some(object) = out.as_object_mut() {
             object.insert("run_id".into(), json!(run));
-            if console_request.is_some() {
+            if console_request.is_some() || har_request.is_some() {
                 object.insert("tab_id".into(), params["tab_id"].clone());
             }
             object.insert(

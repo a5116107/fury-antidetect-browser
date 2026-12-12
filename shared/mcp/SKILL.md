@@ -128,7 +128,7 @@ partial. Requests already running before collection, child frames, workers and
 other tabs are outside the sample. If the exact tab closes, read its current
 state; a missing tab never selects another page. Browser/profile data stays in
 place and disconnecting the assistant leaves its original browser open.
-Console contents and full tracing remain separate capabilities.
+Console output and HAR capture each need their own separate desktop confirmation.
 
 ## One-time console diagnostics
 
@@ -147,6 +147,32 @@ explicitly disabled before the result is returned. A missing, expired,
 revoked, cross-tab or cross-run grant is rejected. Firefox uses the existing
 BiDi session and removes only this subscription; it does not end the session
 used by other page or Cookie operations.
+
+## One-time HAR capture
+
+HAR is sensitive and off by default. In Fury's **AI assistants** page, select
+the exact running environment and top-level website tab. Choose request
+headers, response headers, request body and/or response body for this capture;
+each field starts unchecked. The complete URL, including its path and query
+parameters, is always part of HAR. Review the warning that selected data is
+sent to the assistant's model provider when read, then confirm and create a
+new one-time authorization for each capture. All fields reset unchecked after
+authorization. Copy only the grant UUID.
+
+Use `fury_read_har` with the exact `profile`, `expected_run_id`, `tab_id`,
+`grant_id` and a fresh UUID `request_id`. MCP cannot create, list or renew
+grants, change selected fields or increase limits. Preserve the same request id
+and arguments after an uncertain result. Captures last 500–5000 ms (default
+2000), include at most 1000 requests, 64 KiB per body, 32 requests with bodies
+and 2 MiB total. Any missing or clipped data is marked partial/omitted; do not
+report a partial archive as complete. Results remain in memory for the run and
+are not saved to disk by Fury. The collector watches only this top-level tab;
+it does not navigate, change proxy/cache state, or close/restart the browser.
+Unsupported body collection is reported as a capability error rather than
+falling back to page scripts or request interception.
+An uncertain collector creation/cleanup result needs inspection; restarting
+the environment releases run-local protocol state if the exact cleanup remains
+unknown.
 
 ## Creating and changing profiles
 

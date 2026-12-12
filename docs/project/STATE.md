@@ -3,7 +3,7 @@
 Fury main->origin/custom/main base0da750b; same checkout; tracked XLSX/privacy/dependency work.
 PM14=11V/3P;EW26=12V/10P/4wait;AG17=4V/4P/9wait.
 AG14 XLSX Win/Linux native chooser/empty/error/reselect/create/group/restart PASS; 4MiB+1 TXT retained; Cookie application open.
-AG09 Linux Chromium158 five branches PASS:14 closes normal/0 forced; Firefox/trace/connector open.
+AG09 Chromium157/Camoufox159 HAR capture PASS; native UI partial (WebView2 9336 arg present, no listener; §38.19.2).
 CSV privacy/import Win+Linux PASS; proxy/login/header previews stay masked.
 XLSX uses local Rust parser/calamine0.40 MIT; bounded ZIP/XML, formula-free, no upload or path grant.
 Limits4MiB/32MiB/256ZIP/20sheets/10krows/64cols/100kcells; strict coordinates/duplicate checks; prior input retained.
@@ -11,8 +11,8 @@ Windows Tauri CLI embeds index-DbLbEESM; Linux Tauri/custom-protocol embeds same
 Build script watches TAURI_CONFIG; direct Cargo builds require tauri/custom-protocol, not devUrl.
 Dependency audit5 records: existing curve/rsa;3 serde_json advisories fixed by1.0.157.
 No installed app, user data, proxy or team service changed. Reuse Win/WSL caches and159 archives; local core.autocrlf=true keeps both Git views clean.
-AG09 console rule implemented and verified: default off; one short exact environment/tab desktop grant; MCP request is not consent. Source tests and live Chromium157/Camoufox159 console flows PASS; full tracing/connector/other AG09 gaps remain.
-Next: AG09 Firefox Playwright, full trace and connector scopes remain; console shipped at `10d1250`. External waits remain.
+AG09 console/HAR grants are default-off, exact-tab/run and one-time; MCP cannot grant or expand. HAR fields/size caps tested; native UI roundtrip pending port fix.
+Next: make WebView2 CDP listener available; finish native HAR/client UI, Firefox Playwright, trace and connectors. Console shipped at `10d1250`; external waits remain.
 AG01/EW12/AG05 and original PM external waits retained; counts never waived.
 <!-- resume:end -->
 ## Goal and acceptance

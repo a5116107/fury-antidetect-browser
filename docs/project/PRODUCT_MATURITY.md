@@ -3616,3 +3616,85 @@ Linux验收修正的是测试驱动：GTK位置栏输入路径并按Enter后，�
 
 因此仅AG14的XLSX子项完成，AG14转为partial；待应用Cookie仍未实现，AG14父项与
 原PM14／EW26／AG17其他标准不提前关闭。
+
+### 38.19 AG09 完整HAR逐次授权与客户端独立连接合同（2026-12-12）
+
+本分支补齐本机MCP的完整HAR诊断与现有AI助手页的逐客户端连接控制；不新增远程
+MCP、登录体系、工具级权限或浏览器抓包进程。保留既有`fury_read_network`元数据
+诊断及当前共享本机工具权限。每个支持客户端只改自己的Fury配置项，不改其他MCP
+服务器；连接配置不代表客户端已重载，客户端可能需要重启／刷新配置。断开不关闭
+浏览器或其他客户端。支持Claude Desktop、Cursor、Codex CLI、Claude Code；其他
+MCP客户端继续使用只含本机stdio命令的通用配置片段。
+
+完整HAR仅作用于用户在桌面明确选择的、当前运行环境中的准确顶层标签和run。默认
+只在新建一次性授权时选取字段，request headers、response headers、request body、
+response body分别勾选且初始均关闭；每次授权后以及切换环境／标签时清空全部字段，
+至少重新选择一类才可创建。HAR必需的完整URL、
+方法、状态与时间信息仍可能含路径及查询参数。授权前逐次显示精确环境／标签、
+时长、勾选字段、大小限制及风险：所选头／正文和完整URL可能包含账号信息或秘密，
+助手读取HAR后会随工具结果发送给对应模型提供方。每一次采集都需要单独桌面确认。
+
+桌面授权只绑定当前run、tab、用户选定字段和固定限制，5分钟过期、单次消费；MCP
+只能提交UUID授权编号和请求编号，不能创建／读取／列举／续期／扩大授权。相同
+请求编号和相同参数只重放同一内存回执；异参冲突。采集窗口沿用500–5000ms（默认
+2000ms），最多1000条请求；每个request／response正文最多64KiB，最多32个请求对
+采集正文，最终HAR JSON最多2MiB。任何条目／正文／总输出超限都明确标记partial、
+omit或truncated，不称为完整无损；未选字段永不进入结果。超过限制后保留可序列化
+局部结果，不能因裁剪移除限制告知。HAR只暂存于run内存回执并随授权过期／run
+退出释放，不写文件、数据库、应用日志或诊断日志。
+
+只订阅当前准确顶层页面，不捕获子frame／worker／其他tab；不导航、不启动／关闭
+浏览器、不清缓存、不更换代理、不改变选中标签。Chromium使用既有CDP页面会话和
+严格Network缓冲上限；Camoufox使用共享BiDi会话、精确context的数据收集器及仅本
+次订阅编号。清理只移除本采集的数据收集器／订阅；未获确认的采集结果显示unknown，
+不静默切到另一标签，也不结束Cookie、页面或控制台消费者持有的会话。内核不支持
+所选正文采集时清晰报能力错误，不启用请求拦截或页面注入作替代。
+
+### 38.19.1 交付顺序与验收
+
+1. 以强类型、拒绝额外字段的IPC／MCP合同实现run／tab／字段绑定、桌面授权创建与
+   撤销、单次消费／重放、TTL和固定大小限制；MCP无创建授权或扩权入口。
+2. 原位扩展CDP与BiDi采集器，验证完整HAR 1.2结构、字段选择、内容编码、上限和
+   partial/truncated标记；失败及取消均确认本次资源已清理，HAR不进入持久化／日志。
+3. 在现有AI助手页新增精确环境／标签选择、四类字段选择、逐次风险确认、授权回执、
+   复制、撤销和错误／超限状态；保留原网络／控制台／上传流程。
+4. 将Claude Desktop、Cursor、Codex CLI、Claude Code都改为独立配置状态及独立连接／
+   断开操作。修改仅限各自用户级配置内的`fury`项，其他配置保持；四者继续启动同一
+   `fury-agent mcp`且得到相同工具集与本机统一权限。
+5. 单测覆盖未知／越权字段、跨run／tab、撤销／过期／重放、敏感值不落日志、请求和
+   正文／HAR字节边界、客户端配置并存及非Fury服务器保留。真实Windows／Linux与
+   Chromium158／Camoufox159验证成功、部分／空／失败、正文／头选择、资料不持久化、
+   原有页面／Cookie／代理不变、四个连接器独立开关及清理。确认能力不足的分支保留
+   为明确pending，不用模拟实现冒充目标内核实测。
+
+### 38.19.2 当前实现与验证状态（2026-12-13）
+
+HAR采集保留明确字段选择：四类请求／响应头及正文默认均关闭；每次授权后字段
+清空，切换环境、标签、字段或时长会清除确认。结果保留HAR 1.2结构，完整URL仍
+可能含查询秘密；单次授权固定绑定准确run／tab、字段与时长，限1000请求、每段正文
+64 KiB、最多32组请求正文、总量2 MiB，超限标记partial／truncated或omit，数据只
+在内存暂存。助手只能消费本机现有工具权限下的一次性授权，不能创建授权或扩大字段。
+
+四个MCP客户端使用相互独立的配置连接／断开动作，并共用同一`fury-agent mcp`工具
+清单和本机权限。页面“已配置”表示Fury配置存在且匹配，不宣称第三方客户端当前
+在线或已经重载；设置后按客户端提示重启／刷新。
+
+证据：`cargo test --locked -p fury-agent browse::har::tests` 5项通过；
+`cargo test --locked -p fury-agent mcp::tests` 16项通过；
+`cargo test --locked -p fury-desktop assistants::tests` 9项通过；
+`npm run build`通过（保留原3,058.55 kB大包警告）；`python -m py_compile
+tools/verify-mcp.py`通过。先前已在真实Chromium157与Camoufox159上完成MCP→Agent→
+页面HAR采集、所选头／正文、未选字段隔离、跨标签拒绝、授权一次消费／同请求重放与
+资源释放验收；此证据不包含桌面授权UI往返。
+
+桌面原生UI双向验收仍partial：正式Tauri debug构建完成，尝试从当前Windows桌面逐
+客户端连接／断开及UI创建HAR授权后交给MCP消费时，WebView2子进程接收了
+`--remote-debugging-port=9336`，但端口无监听；直连探测最终`TimeoutError('timed out')`，
+其余进程／Agent仍运行。最小诊断保留于`dist-win/mcp-native-nt-failure-desktop.log`。
+下次可执行条件：本机WebView2调试端口实际监听，再执行：
+
+```powershell
+python tools/verify-mcp.py --agent target/release/fury-agent.exe --core dist-win/cores/157.0.8103.39/Fury/chrome.exe --desktop target/debug/fury-desktop.exe --native-only
+```
+
+完成原生UI连接隔离及授权往返；不得将旧截图或MCP直连授权冒充该证据。

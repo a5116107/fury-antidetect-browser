@@ -69,6 +69,9 @@ impl Client {
     pub(crate) async fn sample_console(&mut self, context: &str, duration: std::time::Duration) -> Result<Value> {
         self.shared.lock().await.sample_console(context, duration).await
     }
+    pub(crate) async fn sample_har(&mut self, context: &str, duration: std::time::Duration, fields: crate::browse::har::Fields) -> Result<Value> {
+        self.shared.lock().await.sample_har(context, duration, fields).await
+    }
     pub async fn detach(self) {
         if let Ok(connection) = std::sync::Arc::try_unwrap(self.shared) {
             connection.into_inner().detach().await;
@@ -228,6 +231,86 @@ impl Connection {
         ensure!(tree["contexts"].as_array().is_some_and(|rows| rows.iter().any(|row| row["context"] == context)), "page.tabMissing");
         Ok(finish_sample(sample, duration.as_millis() as u64, observed))
     }
+    async fn sample_har(&mut self, context: &str, duration: std::time::Duration, fields: crate::browse::har::Fields) -> Result<Value> {
+        use crate::browse::har::{Sample, BIDI_EVENTS};
+        let subscribed = self.call("session.subscribe", json!({"events":BIDI_EVENTS,"contexts":[context]})).await;
+        let subscription = subscribed.as_ref().ok().and_then(|value|value["subscription"].as_str());
+        let Some(subscription)=subscription else {
+            let error=subscribed.err();
+            if error.as_ref().is_some_and(|error|error.to_string()=="core.browserOperationFailed") {
+                anyhow::bail!("page.harUnsupported");
+            }
+            anyhow::bail!("page.harCleanupUnknown");
+        };
+        let unsubscribe=json!({"subscriptions":[subscription]});
+        let needs_bodies = fields.request_body || fields.response_body;
+        let (collector, collector_error) = if needs_bodies {
+            let mut data_types=Vec::new();
+            if fields.request_body { data_types.push("request"); }
+            if fields.response_body { data_types.push("response"); }
+            match self.call("network.addDataCollector", json!({"contexts":[context],"dataTypes":data_types,
+                "maxEncodedDataSize":2 * 1024 * 1024})).await {
+                Ok(value) => (value["collector"].as_str().map(str::to_owned),None),
+                Err(error) => (None,Some(error)),
+            }
+        } else { (None,None) };
+        if needs_bodies && collector.is_none() {
+            self.call("session.unsubscribe", unsubscribe).await
+                .map_err(|_|anyhow::anyhow!("page.harCleanupUnknown"))?;
+            if collector_error.as_ref().is_some_and(|error|error.to_string()=="core.browserOperationFailed") {
+                anyhow::bail!("page.harUnsupported");
+            }
+            anyhow::bail!("page.harCleanupUnknown");
+        }
+        let start=tokio::time::Instant::now();
+        let deadline=start+duration;
+        let mut sample=Sample::new(fields);
+        let result=async {
+            loop {
+                match tokio::time::timeout_at(deadline,self.receive()).await {
+                    Ok(event)=>sample.bidi(&event?,context),
+                    Err(_)=>break,
+                }
+                if sample.is_limited() { break; }
+            }
+            Ok::<(),anyhow::Error>(())
+        }.await;
+        let observed=start.elapsed().as_millis() as u64;
+        if let Some(collector)=collector.as_deref() {
+            let body_deadline=tokio::time::Instant::now()+std::time::Duration::from_secs(5);
+            let mut ids=sample.pending_request_bodies();
+            if ids.len()>32 { sample.mark_limited(); ids.truncate(32); }
+            for id in ids {
+                match tokio::time::timeout_at(body_deadline,self.call("network.getData",json!({"request":id,"dataType":"request","collector":collector}))).await
+                    .map_err(|_|anyhow::anyhow!("page.harBodyTimeout"))
+                    .and_then(|result|result).and_then(|value|decode_har_bytes(&value["bytes"])) {
+                    Ok(bytes)=>sample.attach_request_body(&id,&bytes),
+                    Err(_)=>sample.mark_body_missing(&id,"request"),
+                }
+            }
+            let mut ids=sample.pending_response_bodies();
+            if ids.len()>32 { sample.mark_limited(); ids.truncate(32); }
+            for id in ids {
+                let headers=sample.response_headers(&id);
+                match tokio::time::timeout_at(body_deadline,self.call("network.getData",json!({"request":id,"dataType":"response","collector":collector}))).await
+                    .map_err(|_|anyhow::anyhow!("page.harBodyTimeout"))
+                    .and_then(|result|result).and_then(|value|decode_har_bytes(&value["bytes"])) {
+                    Ok(bytes)=>sample.attach_response_body(&id,&bytes,headers),
+                    Err(_)=>sample.mark_body_missing(&id,"response"),
+                }
+            }
+        }
+        let mut cleanup_ok=true;
+        if let Some(collector)=collector.as_deref() {
+            cleanup_ok &= self.call("network.removeDataCollector",json!({"collector":collector})).await.is_ok();
+        }
+        cleanup_ok &= self.call("session.unsubscribe",unsubscribe).await.is_ok();
+        if !cleanup_ok { anyhow::bail!("page.harCleanupUnknown"); }
+        result.map_err(|_|anyhow::anyhow!("page.harInterrupted"))?;
+        let tree=self.call("browsingContext.getTree",json!({"maxDepth":0})).await?;
+        ensure!(tree["contexts"].as_array().is_some_and(|rows|rows.iter().any(|row|row["context"]==context)),"page.tabMissing");
+        Ok(sample.finish(duration.as_millis() as u64,observed))
+    }
     pub async fn eval(&mut self, context: &str, expression: &str) -> Result<Value> {
         self.evaluate(context, expression, true).await
     }
@@ -302,6 +385,23 @@ impl Drop for Connection {
         }
     }
 }
+fn decode_har_bytes(value: &Value) -> Result<Vec<u8>> {
+    use anyhow::Context;
+    let limit=crate::browse::har::MAX_BODY_BYTES;
+    let kind=value["type"].as_str().unwrap_or("string");
+    let data=value["value"].as_str().context("page.harBodyMissing")?;
+    if kind=="base64" {
+        use base64::Engine;
+        let encoded_limit=((limit+1+2)/3)*4;
+        let take=data.len().min(encoded_limit);
+        let aligned=take-(take%4);
+        let decoded=base64::engine::general_purpose::STANDARD.decode(&data.as_bytes()[..aligned])?;
+        Ok(decoded.into_iter().take(limit+1).collect())
+    } else {
+        Ok(data.as_bytes().iter().copied().take(limit+1).collect())
+    }
+}
+
 fn decode(value: &Value, depth: usize) -> Result<Value> {
     ensure!(depth <= 16, "wf.valueLimit");
     Ok(match value["type"].as_str().unwrap_or("") {

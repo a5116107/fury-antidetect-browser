@@ -6,7 +6,7 @@ import { api, type Assistants, type McpConnectionTest } from "../api";
 import { useI18n } from "../i18n";
 import { AssistantsUploads } from "./AssistantsUploads";
 
-/** AI assistants: Fury as an MCP server, connected with one button.
+/** AI assistants: configure Fury as a local MCP server for each client.
  *
  *  In the sidebar rather than inside Settings, because the person who wants it
  *  is looking for it by name. MCP existed for weeks as a README paragraph and
@@ -68,7 +68,10 @@ export function AssistantsView() {
     }
   };
 
-  const name = (id: string) => (id === "claude_desktop" ? "Claude Desktop" : "Cursor");
+  const name = (id: string) => ({
+    claude_desktop: t("ai.clientClaudeDesktop"), cursor: t("ai.clientCursor"),
+    codex_cli: t("ai.clientCodex"), claude_code: t("ai.clientClaudeCode"),
+  }[id as "claude_desktop" | "cursor" | "codex_cli" | "claude_code"]);
 
   return (
     <div className="settings" style={{ overflowY: "auto", paddingBottom: "var(--s-6)" }}>
@@ -129,7 +132,7 @@ export function AssistantsView() {
                 ) : (
                   <button
                     className="primary"
-                    disabled={busy || st.agent_problem !== null}
+                    disabled={busy || st.agent_problem !== null || !c.installed}
                     onClick={() => run(() => api.assistantsConnect(c.id), t("ai.connectedNote", { app: name(c.id) }))}
                   >
                     {c.stale ? t("ai.reconnect") : t("ai.connectButton")}
@@ -141,25 +144,10 @@ export function AssistantsView() {
 
           <AssistantsUploads />
 
-          {st.codex && (
-            <section className="settingsGroup" aria-label="Codex">
-              <h2>Codex</h2>
-              <p>{t("ai.codexHint")}</p>
-              <div className="row" style={{ alignItems: "center", marginBottom: "var(--s-2)" }}>
-                <code className="mono" style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{st.codex}</code>
-                <button className="ghost" aria-label={t("ai.copyCommand", { app: "Codex" })} onClick={() => void copy(st.codex!)}>{t("ai.copy")}</button>
-              </div>
-            </section>
-          )}
-
-          {st.claude_code && (
+          {st.clients.find(c => c.id === "claude_code")?.installed && (
             <div className="settingsGroup">
-              <h2>Claude Code</h2>
+              <h2>{t("ai.claudeCodeSkill")}</h2>
               <p>{t("ai.claudeCodeHint")}</p>
-              <div className="row" style={{ alignItems: "center", marginBottom: "var(--s-2)" }}>
-                <code className="mono" style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{st.claude_code}</code>
-                <button className="ghost" aria-label={t("ai.copyCommand", { app: "Claude Code" })} onClick={() => void copy(st.claude_code!)}>{t("ai.copy")}</button>
-              </div>
               <div className="row" style={{ alignItems: "center" }}>
                 <span className="muted small" style={{ flex: 1 }}>
                   {st.skill_installed ? t("ai.skillInstalled", { path: st.skill_path }) : t("ai.skillHint")}

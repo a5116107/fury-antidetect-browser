@@ -75,6 +75,7 @@ pub(crate) struct State {
     pub selected: Option<String>,
     pub(super) uploads: super::upload::Grants,
     pub(super) console: super::console::Grants,
+    pub(super) har: super::har::Grants,
     bidi: Option<crate::bidi::Client>,
     receipts: BTreeMap<String, (String, Value)>,
 }
@@ -101,6 +102,13 @@ impl State {
     pub(crate) async fn console(&mut self, ws: &str, request: &super::console::Request) -> Result<Value> {
         let mut page = self.page(ws, Some(&request.tab_id), true).await?;
         let result = self.console.dispatch(&mut page, request).await;
+        page.detach().await;
+        result
+    }
+
+    pub(crate) async fn har(&mut self, ws: &str, request: &super::har::Request) -> Result<Value> {
+        let mut page = self.page(ws, Some(&request.tab_id), true).await?;
+        let result = self.har.dispatch(&mut page, request).await;
         page.detach().await;
         result
     }

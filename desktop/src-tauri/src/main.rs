@@ -259,6 +259,7 @@ fn main() {
             assistants::assistants_test,
             assistants::assistants_upload,
             assistants::assistants_console,
+            assistants::assistants_har,
             assistants::assistants_connect,
             assistants::assistants_disconnect,
             assistants::assistants_install_skill,
