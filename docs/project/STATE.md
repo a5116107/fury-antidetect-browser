@@ -10,7 +10,7 @@ Limits4MiB/32MiB/256ZIP/20sheets/10krows/64cols/100kcells; strict coordinates/du
 Windows Tauri CLI embeds index-DbLbEESM; Linux Tauri/custom-protocol embeds same entry. GTK chooser/restart scratch0.
 Build script watches TAURI_CONFIG; direct Cargo builds require tauri/custom-protocol, not devUrl.
 Dependency audit5 records: existing curve/rsa;3 serde_json advisories fixed by1.0.157.
-No installed app, user data, proxy or team service changed. Reuse existing Win/WSL caches and159 archives.
+No installed app, user data, proxy or team service changed. Reuse Win/WSL caches and159 archives; local core.autocrlf=true keeps both Git views clean.
 AG09 console rule implemented and verified: default off; one short exact environment/tab desktop grant; MCP request is not consent. Source tests and live Chromium157/Camoufox159 console flows PASS; full tracing/connector/other AG09 gaps remain.
 Next: AG09 Firefox Playwright, full trace and connector scopes remain; console shipped at `10d1250`. External waits remain.
 AG01/EW12/AG05 and original PM external waits retained; counts never waived.
