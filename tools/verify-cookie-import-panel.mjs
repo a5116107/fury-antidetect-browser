@@ -104,6 +104,26 @@ try{
  await mButton('导入 1 条').click();await modal.getByText('导入已核对',{exact:true}).waitFor();
  const second=await invoke('export_cookies',{id,origin});assert.equal(second.cookies.find(c=>c.name==='native_file')?.value,'FILE_SECRET_LAST');
  assert.equal(second.cookies.find(c=>c.name==='native_import_a')?.value,'NATIVE_SECRET','Unrelated keys retained');
+ if(profile.overrides?.core_version?.startsWith('camoufox-')){
+  await modal.getByRole('tab').first().click();await mButton('刷新').click();
+  let managed=modal.locator('tr[data-cookie-id]').filter({hasText:'native_file'});
+  await managed.getByRole('button',{name:'编辑',exact:true}).click();
+  await modal.getByLabel('值',{exact:true}).fill('NATIVE_GECKO_EDIT');await mButton('保存').click();
+  await modal.getByText('已执行并从内核读回确认。',{exact:true}).waitFor();
+  assert.ok(!(await modal.innerText()).includes('NATIVE_GECKO_EDIT'));
+  const read=async()=>await invoke('manage_cookies',{id,origin,requestId:randomUUID(),operation:{action:'list',reveal:true}});
+  let actual=await read();assert.equal(actual.records.find(row=>row.cookie.name==='native_file')?.cookie.value,'NATIVE_GECKO_EDIT');
+  assert.equal(actual.records.find(row=>row.cookie.name==='native_file')?.cookie.partition.type,'gecko');
+  managed=modal.locator('tr[data-cookie-id]').filter({hasText:'native_file'});
+  await managed.getByRole('button',{name:'删除',exact:true}).click();
+  const confirm=page.getByRole('dialog').filter({hasText:'native_file · check.invalid'}).last();
+  await confirm.getByRole('button',{name:'删除',exact:true}).click();
+  await modal.getByText('已执行并从内核读回确认。',{exact:true}).waitFor();actual=await read();
+  assert.ok(!actual.records.some(row=>row.cookie.name==='native_file'));
+  assert.equal(actual.records.find(row=>row.cookie.name==='native_import_a')?.cookie.value,'NATIVE_SECRET');
+  console.log(`GECKO_COOKIE_CRUD_NATIVE_${width}: PASS (actual edit/delete controls; masked result; native provenance and untouched peer independently read back)`);
+  await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
+ }
  // 10k input stays off the React parsing path and renders a single 100-row page.
  const large=JSON.stringify(Array.from({length:10000},(_,i)=>({name:'native_bulk_'+i,value:'BULK_SECRET',domain:'host'+i+'.invalid',path:'/'})));
  await input.fill(large);const start=Date.now();await mButton('预览导入').click();await modal.getByText('共识别 10000 条记录',{exact:true}).waitFor();

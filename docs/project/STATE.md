@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury main; transport6191030 synced to owned origin/custom/main; current native-Cookie manager delivery follows. One worktree; upstream push disabled; Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No real install/profile/proxy/team service changed.
+Fury main53e4b53 synced to owned origin/custom/main; native user-flow evidence delivery follows (§40.5). One worktree; upstream push disabled; Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No real install/profile/proxy/team service changed.
 AG14 encrypted team queue and normal-start flow implemented; disposable PG only. Final Windows authority+two-Agent Chromium PASS, including grant expiry after lock wait, lease replacement and revoke-after-write partial results. Native Windows 1280/900 both themes, keyboard and ORK rotation PASS; broad driver foreground assertion retained, not a full pass. Linux local API+GTK regression PASS. Workspace985pass/2existing ignored predates final server hardening; actual PG checks cover it.
-EW05–08 managed Gecko full-key CRUD/import/JSON export PASS Win/Linux (§40.4); six identities, FPI/ancestor peers, stale/replay/unknown protection; no parallel writer. Agent654pass/2existing ignored;31 focused Linux pass; full dual-core lifecycle PASS. Native Windows import 1280/900 both themes/keyboard/10k2392/1918ms PASS; component native-provenance edit PASS. Next same native CRUD+file export on both OS, Gecko team/pending and exact site cleanup. FPI+CHIPS writes guarded; legacy raw BiDi stays explicit incomplete. Plain internal-host CONNECT observed, no capability/body; preserve diagnostics, no blanket routing change. Native EW12 Win sources absent; no second tree. No live handles. Protected scratch awaits host/operator (§DECISIONS).
+EW05–08 full-key Gecko CRUD/import/JSON export PASS Win/Linux (§40.4), Agent654pass/2ignored and31 focused Linux pass; dual-core lifecycle pass. Native both OS edit/delete/readback,2 sizes/themes and actual save/cancel/file readback PASS (§40.5). Win native import10k1137/1498ms; Linux native import journey still open. Next Gecko team/pending, exact site cleanup, Linux import controls and startup-timeout diagnosis; don't close parents. FPI+CHIPS guarded; raw BiDi incomplete. Plain internal-host CONNECT has no capability/body; diagnostics retained, no blanket routing change. EW12 Win sources absent; no second tree. No live handles. Protected scratch host/operator (§DECISIONS).
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -27,8 +27,8 @@ EW05–08 managed Gecko full-key CRUD/import/JSON export PASS Win/Linux (§40.4)
   verified on final Win/Linux service+Agent (§38.20.3), Windows native team UI pass;
   Linux team GTK not inferred. Source synced0f5f9b4; Firefox partition remains.
 - EW05–08 Chromium flows verified; managed Firefox exact-key CRUD/import/JSON
-  export pass both OS (§40.4); native Win import 1280/900 and React edit pass.
-  Native dual-platform CRUD/file export, team/pending and FPI+CHIPS remain;
+  export pass both OS (§40.4); native both OS edit/delete/file save pass (§40.5).
+  Linux native import journey, team/pending, startup timeout and FPI+CHIPS remain;
   private-mode/unknown provenance stays read-only, no implicit store mapping.
 - EW11/14 actual Chromium four types and Firefox two local types signed preview/
   apply/recheck/stale/partial/permission flows pass. Complete missing dual-core

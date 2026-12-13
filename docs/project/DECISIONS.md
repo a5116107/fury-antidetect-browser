@@ -3550,3 +3550,31 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   not this run's leftover. Source/build/isolated native use are not installation.
   Parent EW05–08/AG14 totals retained; native full CRUD/file-save on both OS,
   team/pending, combination writes and site-cleanup integration remain open.
+
+## 2026-12-13 — Native Gecko edit/delete and file-save observations closed
+
+- Existing native import/export verifiers now cover real Gecko paths without
+  adding UI or a second parser. Actual Windows900/1280 edit/delete with masked
+  results and independent native identity/peer readback pass; full header/file
+  import, confirmation/draft and10k1137/1498ms preview pass. Native OS save/
+  cancel/filename/file readback and selected/site/shared/third-party scope pass
+  both widths/themes. Linux GTK actual edit/delete plus native X11 keyboard,
+  two themes/widths and independent readback, followed by real GTK save/cancel/
+  filename/file and unchanged native jar pass. Final owners reclaim resources.
+- Verifier false starts were loading-disabled controls, readback during the
+  actual write lease, a misplaced helper definition and an offscreen compact
+  file-save control. Corrected current enabled/sensitive lookup, bounded busy-
+  only readback and the established wide file-dialog geometry. No write replay,
+  production permission change, DOM value injection or acceptance waiver.
+- One subsequent Windows initial preview hit a real5s WebSocket connection
+  timeout, retained in native-startup-red evidence; same source later passes.
+  Startup-ready/short-session reliability remains developer-owned investigation,
+  not solved by repeated success or blanket increased timeout. Native outcomes
+  above are observed; no full stability or installed-product claim.
+- EW05/07 native local sub-observations close; original EW/AG totals remain.
+  Team/pending, Linux native import, FPI+CHIPS, site cleanup and integrated
+  delivery stay open. Source sync follows the existing owned Fork policy.
+
+- Final verifier also reran actual original Chromium900 native import: PASS,
+  10k1274ms and normal cleanup. Static Python F/E9, JS syntax and diff pass;
+  unchanged Rust implementation reuses its matching654-test receipt.

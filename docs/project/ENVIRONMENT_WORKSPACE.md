@@ -1351,3 +1351,54 @@ diff检查通过。证据复用`dist-win/gecko-cookie-management-*`；原生验�
 core junction／回收入口，没有新装真实客户端或修改用户环境。EW05–08原任务保持
 partial：仍缺两平台原生CRUD／真实文件保存、Firefox团队交接／权限、待应用、
 组合来源可写及完整集成验收；这不是整个FirefoxCookie管理或全局done。
+
+### 40.5 原生控件、双平台编辑删除与实际文件保存（2026-12-13）
+
+继续原验证器，不新增管理器或并行脚本。Windows `verify-cookie-import-panel.mjs`
+在真实Tauri／Camoufox中操作原编辑、保存、删除及确认控件，结果遮罩，并由独立
+manage读取确认值／store来源及其他Cookie未改。1280／900、深浅主题、键盘、原
+Header／文件导入全旅程均通过，本次10k1137ms／1498ms；100行分页和草稿保护不变。
+`verify-cookie-export-panel.mjs`现按真实环境内核选择既有规范化导入服务作夹具，
+选中／站点／父域／第三方范围、取消系统保存不写文件、OS文件名输入及实际保存、
+文件独立读回、导出无修改、日常不把明文交WebView、显式显示／退出清除均通过。
+Windows文件保存两宽度／两主题通过，原先Chromium路径保留，非改小断言强行兼容。
+
+Linux沿verify-focus私有X11／DBus／Secret Service启动同一GTK客户端与固定159，
+通过真实AT-SPI控件＋X11键盘完成两宽度／两主题编辑，精确删除后内核独立读回；
+随后还原夹具Cookie，实际GTK保存对话框取消／输入文件名／保存、文件与原生jar
+完全一致且导出后未改。原失败分别为加载中点击disabled、写未完成并发读遭busy、
+一个验证器函数落错作用域、900窗口文件保存控件未进入可见范围，均原位修正。
+最终等待当前控件enabled／sensitive，读回仅对真实operationBusy有界等待、不重放
+写，保存旅程回到原1280宽度。修正不是放宽产品权限或用API替代UI写动作。
+
+```text
+python -X utf8 -B tools/verify-cookie-import.py --agent <当前Agent> --core <现有158> --desktop <custom-protocol产物> --gecko-root <现有159> --native-only
+GECKO_COOKIE_CRUD_NATIVE_1280: PASS
+COOKIE_IMPORT_NATIVE_1280: PASS
+GECKO_COOKIE_CRUD_NATIVE_900: PASS
+COOKIE_IMPORT_NATIVE_900: PASS
+COOKIE_IMPORT_CLEANUP: PASS
+# 同命令加 --export-panel
+COOKIE_EXPORT_NATIVE_1280: PASS
+COOKIE_EXPORT_NATIVE_900: PASS
+# Linux原verify-focus加 --cookie-import --native-only --desktop <GTK产物>
+GECKO_COOKIE_CRUD_LINUX_NATIVE: PASS
+COOKIE_EXPORT_LINUX_NATIVE: PASS
+COOKIE_IMPORT_CLEANUP: PASS
+LINUX_X11_CLEANUP: PASS
+FOCUS_LINUX_SCRATCH: PASS
+```
+
+一次后续Windows原生整轮在首个预览遇`deadline has elapsed`（WebSocket连接5秒），
+原失败保留，随后同现有产物通过。未因重跑绿掩盖该观察或盲目增加全局超时；
+启动ready／短连接偶发超时仍待开发者定位，不使已通过原生流程自动失效，也不称
+稳定性完全解决。证据复用`dist-win/gecko-cookie-management-{native,native-export,
+linux-native-export}.log`与既有截图目录；最终自有进程／目录／扩展／文件回收。
+
+本节关闭EW05／EW07的本机双平台原生编辑／删除及文件保存子观察，不关闭原父任务。
+Firefox团队、离线待应用、Linux完整原生导入、FPI＋CHIPS组合可写、按站清理与
+全套集成仍沿STATE；未替换正式安装、未操作用户Cookie或外部团队库。
+
+同一最终验证器重跑原Chromium900原生导入入口退出0，10k1274ms，确认新增Gecko
+分支未损坏原Header／文件／分页／确认和草稿流程。Python F/E9及两个JS语法／diff
+检查通过；未为本段纯验证器变化重跑无变化的654项Rust套件，沿§40.4既有证据。
