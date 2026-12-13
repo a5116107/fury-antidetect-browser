@@ -3691,9 +3691,12 @@ tools/verify-mcp.py`通过。先前已在真实Chromium157与Camoufox159上完�
 运行且其数据／配置未改。隔离`target/debug`程序的WebView2子进程接收了
 `--remote-debugging-port=9336`，随机loopback端口和`--remote-debugging-port=0`亦被传入；
 三种探测均无监听，自动端口模式的隔离WebView目录没有生成`DevToolsActivePort`。
-这表明仅调整端口分配不解除阻塞；当前证据还未定位到WebView2自身、宿主环境或启动路径
-中的具体原因，故不将之前的假设写成根因。最终诊断保留于
-`dist-win/mcp-native-nt-failure-desktop.log`，进程日志显示端口参数已抵达子进程。
+同一用户会话另以独立临时用户数据直接运行Edge（150.0.4078.99）并采用`--remote-debugging-port=0`，
+收到`/json/version`实际回包后按进程命令行归属完整清理；这证明浏览器/CDP独立路径可用，
+但不等于WebView2嵌入路径可用。已安装WebView2版本为150.0.4078.99，与Edge相同；Tauri
+隔离应用子进程同版本参数仍没有listener，故现在阻塞集中在嵌入式WebView2启动／运行环境，
+具体HResult尚未知。最终诊断保留于`dist-win/mcp-native-nt-failure-desktop.log`，其中原生
+应用空日志被明确标为0字节，没有把空日志当作通过或引入未经验证的异常。
 未完成桌面连接器／HAR原生回环。下次仅在隔离WebView实际监听后继续：
 
 ```powershell

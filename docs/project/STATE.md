@@ -1,9 +1,9 @@
 # Project state
 <!-- resume:start -->
-Fury repo=`fury-antidetect-browser`; main HEAD `df9acb5` matches origin/custom/main; selected checkout; no edits before current status update.
+Fury repo=`fury-antidetect-browser`; main HEAD `9f4a7fe` matches origin/custom/main; selected checkout. Rust workspace 973 tests pass/2 existing ignored; frontend production build PASS; see §38.19.2.
 PM14=11V/3P;EW26=12V/10P/4wait;AG17=4V/4P/9wait.
 AG14 XLSX Win/Linux native chooser/empty/error/reselect/create/group/restart PASS; 4MiB+1 TXT retained; Cookie application open.
-AG09 Chromium157/Camoufox159 HAR capture PASS; native UI partial. WebView2 child gets port 9336, but no listener; random port and port 0 probes also failed (no DevToolsActivePort); §38.19.2.
+AG09 Chromium157/Camoufox159 HAR capture PASS; native UI partial. Same-host isolated Edge CDP passes; native WebView2 child gets port arg but no listener in fixed/random/zero modes; §38.19.2.
 CSV privacy/import Win+Linux PASS; proxy/login/header previews stay masked.
 XLSX uses local Rust parser/calamine0.40 MIT; bounded ZIP/XML, formula-free, no upload or path grant.
 Limits4MiB/32MiB/256ZIP/20sheets/10krows/64cols/100kcells; strict coordinates/duplicate checks; prior input retained.
@@ -11,8 +11,8 @@ Windows Tauri CLI embeds index-DbLbEESM; Linux Tauri/custom-protocol embeds same
 Build script watches TAURI_CONFIG; direct Cargo builds require tauri/custom-protocol, not devUrl.
 Dependency audit5 records: existing curve/rsa;3 serde_json advisories fixed by1.0.157.
 No installed app, user data, proxy or team service changed. Reuse Win/WSL caches and159 archives; local core.autocrlf=true keeps both Git views clean.
-AG09 console/HAR grants are default-off, exact-tab/run and one-time; MCP cannot grant or expand. HAR fields/size caps tested; native Windows roundtrip remains unverified after two port modes.
-Next: continue independent ready tasks; keep native HAR/client UI partial until an isolated Windows WebView2 listener and UI roundtrip are observed. Console shipped at `10d1250`; external waits remain.
+AG09 console/HAR grants are default-off, exact-tab/run and one-time; MCP cannot grant or expand. HAR fields/size caps tested; native Windows UI roundtrip remains unverified. Diagnostics are sanitized and regression tested.
+Next: continue independent ready tasks; investigate Wry/WebView2 launch configuration; keep native HAR/client UI partial until isolated listener and UI roundtrip are observed. Console shipped at `10d1250`; external waits remain.
 AG01/EW12/AG05 and original PM external waits retained; counts never waived.
 <!-- resume:end -->
 ## Goal and acceptance
@@ -20,7 +20,7 @@ AG01/EW12/AG05 and original PM external waits retained; counts never waived.
   with actual user-flow evidence, cleanup and owned-Fork sync; no weakened totals.
 - Original EW total26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/
   EW11/EW12/EW13/EW14/EW21/EW22 (10); pending EW23–26 (4).
-  Contract: [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md), latest evidence §§38.1/39.1; AG05 contract PRODUCT_MATURITY §38.8.
+  Contract/evidence: [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md) §§38.1/39.1; AG05 [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md) §38.8.
 - EW05/06/07: Chromium CRUD/import/export native Windows/Linux verified; full
   Firefox partition provenance/CRUD/import/export remain open. EW08: supported
   Chromium management/transfer/activity/cleanup journey verified, Gecko incomplete.
@@ -49,20 +49,14 @@ AG01/EW12/AG05 and original PM external waits retained; counts never waived.
   two-core regression and native platform matrix pending; EW25/26: full final
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
 - AG original17: verified AG06/AG07/AG08/AG16 (4); partial AG01/AG05/AG09/AG14 (4); pending AG02–04/AG10–13/AG15/AG17 (9). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
-  AG01 startup navigation boundary verified (§38.15); Firefox qualification remains. AG05 ready12/14+connection/last-use/delete/create/update/CookieURL verified; §38.8;
-  cache/identity reference side effects conflict with Fury rules; user choice asked (§38.7.1).
-  AG14 XLSX native Win/Linux verified (§38.18.1); waiting-cookie application remains open. Full Firefox provenance retains EW dependencies; independent AG01/EW13 remain ready. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 §§38.12.1–4/38.16.1–4 local+tabs+fields+upload+HTTP/console verified; Windows and Linux Chromium158 composites close normally; Firefox Playwright/full tracing/connector scopes remain open.
+  AG01 startup boundary verified (§38.15), Firefox qualification open. AG05 ready12/14 plus connection, usage, delete/create/update and CookieURL verified; cache/identity references await approved behavior (§38.7.1).
+  AG14 XLSX Win/Linux verified (§38.18.1), Cookie application open. Firefox provenance depends on EW/AG01. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 local tabs/fields/upload/HTTP/console verified (§§38.12/38.16), native UI and Firefox Playwright/tracing/connectors open.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).
   [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md) retains original acceptance/evidence.
-  PM01 is design/prototype, not future business code; PM02 network/settings,
-  PM04 health, PM05 workspace, PM06 API, PM07 scheduler, PM08 workflows,
-  PM09 real two-core sync, PM10 core pin/recovery, PM11 Linux and PM13 team/OIDC
-  verified/installed. PM03 gateway/API/pool/fixed-system-follow locally verified;
-  PM12 Camoufox159 and AOSP/KVM/phone-manager emulator flows verified/installed.
-  PM14 manual backups, independent key recovery, SQLite/SQLx upgrade, startup
-  contention, custom channel and Agent recovery locally verified/installed.
+  PM01 is design/prototype, not future business code. PM02/04–11/13 locally verified/installed; PM03 gateway/API/pool/system-follow locally verified; PM12 Camoufox159 and AOSP/KVM/device-manager emulator flows verified/installed.
+  PM14 manual backup/key recovery, SQLite/SQLx upgrade, startup contention, custom channel and Agent recovery locally verified/installed.
   User chose manual backups only; no automatic schedule.
 - Original extended native team handoff/foreground observation resolved on source
   37a3a90: strict --handoff actual two-client bidirectional data/locks/rotation and
