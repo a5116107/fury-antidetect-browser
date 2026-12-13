@@ -201,6 +201,7 @@ impl Observation {
 }
 
 pub struct Relay {
+    cookie_bridge: Option<Arc<crate::cookies::gecko_bridge::Bridge>>,
     upstream: Upstream,
     front: Option<Upstream>,
     /// Hosts this profile refuses to talk to. Empty for most profiles, and
@@ -227,7 +228,7 @@ impl Relay {
         let token: String = (0..16)
             .map(|_| format!("{:02x}", rand::random::<u8>()))
             .collect();
-        Self { upstream, front, blocked: Default::default(), token, port: Default::default(), allow_local: false, observation: Default::default() }
+        Self { cookie_bridge: None, upstream, front, blocked: Default::default(), token, port: Default::default(), allow_local: false, observation: Default::default() }
     }
 
     /// For a check, not a profile: an IP checker the operator runs on their
@@ -244,6 +245,11 @@ impl Relay {
     /// does not resolve fails through any proxy.
     pub fn start_url(&self) -> String {
         format!("http://{START_HOST}/{}/", self.token)
+    }
+
+    pub(crate) fn cookie_bridge(mut self, bridge: Option<Arc<crate::cookies::gecko_bridge::Bridge>>) -> Self {
+        self.cookie_bridge = bridge;
+        self
     }
 
 
@@ -328,6 +334,11 @@ impl Relay {
     async fn handle_client(&self, mut client: TcpStream) -> Result<(), RelayError> {
         let (head, leftover) = read_request_head(&mut client).await?;
         let (method, target) = parse_request_line(&head).ok_or(RelayError::BadRequest)?;
+        if let Some(bridge) = self.cookie_bridge.as_ref().filter(|bridge|
+            bridge.matches(&target, &head) || crate::cookies::gecko_bridge::Bridge::carries_capability(&head)) {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(8), bridge.handle(&mut client, &method, &target, &head, leftover)).await;
+            return Ok(());
+        }
 
         // The start page is answered here rather than fetched from anywhere.
         //

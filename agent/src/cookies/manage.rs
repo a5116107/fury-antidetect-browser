@@ -517,7 +517,11 @@ impl Jar for GeckoJar<'_> {
         false
     }
     fn read(&mut self) -> BoxFuture<'_, Result<Vec<Value>>> {
-        Box::pin(super::super::bidi::export(self.0))
+        if super::gecko_bridge::available(self.0) {
+            Box::pin(super::gecko_bridge::export(self.0))
+        } else {
+            Box::pin(super::super::bidi::export(self.0))
+        }
     }
     fn write<'a>(&'a mut self, _cookie: &'a Value) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Err(coded("ck.partitionUnknown")) })

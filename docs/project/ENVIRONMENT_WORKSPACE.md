@@ -1216,3 +1216,80 @@ AG14。产品接入仍缺：选定维护路线、代理链中私有通道、句�
 失效重连、当前团队授权、原管理CRUD与导入导出／待应用、原生UI和回归。已向用户
 询问“沿用Camoufox＋最小权限内置Cookie助手”或“自行维护内核补丁”，未将候选
 接入为生产依赖；用户决定后沿原领域原位实现，不保留并行Cookie写入器。
+
+### 40.2 已选最小权限助手：受管通道与接入合同
+
+用户已明确选择沿用Camoufox＋内置最小权限Cookie助手，不自行维护Firefox补丁。
+复用已批准内核，不引入订阅、外部Cookie服务或第二管理界面。实施顺序为：
+
+1. 在现有每环境relay上增加独立随机能力的私有助手通道，不放宽localhost代理规则，
+   不复用网页可见启动页token，不经前置／出口代理发送能力或Cookie。仅助手准确
+   path、方法、来源与严格有界HTTP framing有效；秘密不进入响应错误／日志。
+2. 同一操作只派发一个有界请求，领取一次，回执关联当前操作；超时／断连结果不明
+   不重放写入。通道随环境生命周期退出。首先验证真实Camoufox经原两跳代理取回
+   自己环境的请求／回执，跨环境／错能力／重放／超限／取消／浏览器退出不借权。
+3. 助手源码编译入Agent，原子生成／核对准确文件，不信任用户安装的同名扩展。
+   仅Cookie及所需host访问，无content script、网页消息、browsingData／代理设置
+   权限。临时安装／卸载与可写来源均有明确owner和finally回收，不保留secret源码。
+4. 传输资格后扩展原Cookie Jar／完整身份Key、解析映射与读回，逐批沿当前权限及
+   签名计划；包括default／其他容器、祖先位／FPI，未知来源不降级。导入、导出、
+   站点删除、待应用仍沿现有服务，不新增平行写入器。原生UI／双平台／团队回归
+   通过后再声明EW05–08完整；HTTP/MCP权限不因此扩大。
+
+第1–2项私有通道与真实两跳实证已见§40.3，第3项助手源码／临时包的读取路径亦已验证，
+第4项完整写入和产品旅程仍待实施。公开项目
+检索来自AIGC Radar · aigcnews.cn；mozilla/multi-account-containers不采用，因为
+它管理容器的完整产品并不替代现有受管Cookie最小通道。沿用户维护决策记录declined，
+不集成其依赖或代码。
+
+### 40.3 受管私有读取通道双平台验收（2026-12-13）
+
+沿§40.2用户选择实现：每次运行独立256位能力，绑定原环境relay与实际BiDi端点；
+不复用启动页能力、不新建本机监听器。仅准确目标／Host／方法／头有效；携带内部
+能力头的错目标或跨运行请求在本机终止，不把能力或Cookie转交前置／出口代理。
+单个操作领取一次、回执准确关联；错误ID／重放／重复头／混合framing／非法来源／
+16MiB以上正文被阻止，取消及运行注册释放清除原slot，旧注册不移除新运行。
+
+助手源码编译入Agent，按操作创建仅Cookie＋host访问的自有后台扩展；无网页消息、
+content script、eval、代理设置或browsingData权限。配置只在自有临时包，落盘读回
+核对原字节；正常及失败均清理。读取覆盖无现有标签的容器，用自有后台空页发现，
+随后准确关闭，保留原网页。fetch显式credentials:omit与redirect:error，UTF-8
+字节级限制；传输错误不记录能力、地址或正文。
+
+实际Windows及Linux现有固定159均通过：默认／闲置容器各三个身份，共六项，顶层
+站点、storeId和FPI字段不降级；列表不含值，显式查看才返回值。代理池中原两跳及
+租约保持到Stop；内部读取没有增加任一代理目标请求。另一环境读不到这些Cookie。
+101个额外容器触发预检失败时，调用方浏览器／租约仍保留、secret包已回收；移除
+测试容器后同一运行恢复读取。启动阶段取消释放自有浏览器／租约；关闭环境再次
+读取走原启动／正常关闭路径，持久Cookie保留。所有本轮夹具及Linux私有X11／WM／
+DBus／keyring退出，正式配置与内核未改。
+
+验证器发现session.end会改变该内核下一次会话的context／clientWindow编号，而非
+导航页面；初始严格编号比较失败保留。持有外部会话又会与Agent自己的session.new
+冲突，原失败亦保留。最终以原网页随机JS标记、URL、容器及frame树逐项严格比对，
+不重开原页、不删失败断言逃避页面保护；代理链也改为实际绑定出口池，非只设置池。
+
+```text
+cargo test --locked -p fury-agent
+test result: ok. 652 passed; 0 failed; 2 ignored
+cargo test --locked -p fury-agent gecko_bridge
+test result: ok. 4 passed; 0 failed                 # Windows/Linux
+python -X utf8 -B tools/verify-cookie-lifecycle.py --agent <Cargo实际产物> --core <现有158> --gecko-root <现有159> --gecko-bridge
+GECKO_COOKIE_BRIDGE_MANAGED: PASS
+GECKO_COOKIE_BRIDGE_RECOVERY: PASS
+GECKO_COOKIE_BRIDGE_LIFECYCLE: PASS
+EW04_REAL_CLEANUP: PASS
+python3 -B tools/verify-focus.py --agent <Linux实际产物> --core <现有Linux158> --gecko-root <既有159缓存> --window-manager <既有openbox> --gecko-bridge
+# 同上四项＋LINUX_X11_CLEANUP／FOCUS_LINUX_SCRATCH: PASS
+```
+
+原`verify-cookie-lifecycle.py`无新增mode的完整Windows双核入口亦退出0，包含原CRUD、
+字段／未知来源导入保护、取消、重开与池租约；四项资格验证器测试、Python F/E9、
+助手JS语法及diff检查通过。证据复用`dist-win/gecko-cookie-bridge-*`，不含Cookie
+正文或能力值。Linux既有官方包／已核对SHA的解包缓存加同一catalogue manifest，
+未重复下载或建立内核树。
+
+本节仅闭合原§40.2私有传输、受管只读来源与其生命周期子观察。管理器仍报告
+complete:false／can_modify:false，原BiDi导出／写入规则保留；精确Key／归一化、
+CRUD读回、范围导出、导入／待应用、团队权限及原生UI尚属EW05–08／AG14原验收。
+禁止把读取通道或652测试当作Firefox完整Cookie功能、正式安装或全局完成。

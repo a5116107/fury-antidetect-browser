@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury main0f5f9b4 synced to owned origin/custom/main; independent ls-remote exact match. One worktree; upstream push disabled; Fork Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged.
+Fury main; owned origin/custom/main at79473a9 before current managed-Cookie transport delivery. One worktree; upstream push disabled; Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No real install/profile/proxy/team service changed.
 AG14 encrypted team queue and normal-start flow implemented; disposable PG only. Final Windows authority+two-Agent Chromium PASS, including grant expiry after lock wait, lease replacement and revoke-after-write partial results. Native Windows 1280/900 both themes, keyboard and ORK rotation PASS; broad driver foreground assertion retained, not a full pass. Linux local API+GTK regression PASS. Workspace985pass/2existing ignored predates final server hardening; actual PG checks cover it.
-EW05–08 fixed159 native extension identity candidate PASS Win/Linux (§40.1):6 inactive-container rows, ancestor/FPI exact delete, fields, peer retention and native HTTP/SQLite value replay. Four-byte-loss inference retracted: engine normalizes before observation. SQLite owner close fixed; final success/failure cleanup PASS;4 focused tests/Ruff/JS/CLI pass. No live handles. Next sync qualification, await user helper-vs-core route choice, then original managed adapter/proxy/auth/UI. Failed ns83_i0o88files/42083616B and five JS15350988B await host/operator native-delete release; no alternate retry. No real install/profile/proxy/team service changed.
+EW05–08 selected Camoufox+minimal helper: managed read/relay transport PASS both OS (§40.3), six identities/two-hop pool/masking/reveal/isolation/setup-failure recovery/cancel/cleanup. Agent652pass/2existing ignored;4 transport tests both OS; full original dual-core lifecycle PASS. Writes/export/import remain fenced. Next integrate complete Gecko keys/normalization/CRUD into existing Jar, then imports/team/UI. Native Windows EW12 .gn/toolchain sources absent; no second tree. No live handles. Protected ns83_i0o88files/42083616B and five JS15350988B await host/operator; no alternate delete retry.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -28,7 +28,8 @@ EW05–08 fixed159 native extension identity candidate PASS Win/Linux (§40.1):6
   Linux team GTK not inferred. Source synced0f5f9b4; Firefox partition remains.
 - EW05–08 Chromium CRUD/import/export/UI verified; full Firefox Cookie partition
   native candidate verified Win/Linux (§40.1); managed provenance/CRUD/import/export
-  and UI remain. Helper-vs-core maintenance choice asked; no adoption yet.
+  and UI remain. Minimal helper read/relay/lifecycle verified (§40.3); implement
+  full identity/normalizer/write/readback in existing Jar before enabling writes.
 - EW11/14 actual Chromium four types and Firefox two local types signed preview/
   apply/recheck/stale/partial/permission flows pass. Complete missing dual-core
   support. Optional history/SW absent; never use whole-environment fallback or

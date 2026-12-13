@@ -41,6 +41,7 @@ use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
 
 pub mod manage;
+pub(crate) mod gecko_bridge;
 pub(crate) mod http_cache;
 
 /// A CDP connection, alive for one exchange.

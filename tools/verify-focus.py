@@ -667,6 +667,8 @@ def linux(args):
                         args.cookie_lifecycle=True
                         args.identity_only=args.pending_only=args.handoff=args.tasks=args.proxy_source=False
                         runpy.run_path(str(HERE / "verify-profile-metadata-team.py"))["run"](args)
+                    elif args.gecko_bridge:
+                        runpy.run_path(str(HERE / "verify-cookie-lifecycle.py"))["run"](args)
                     elif args.activity:
                         runpy.run_path(str(HERE / "verify-activity.py"))["run"](args)
                     elif args.identity:
@@ -736,6 +738,8 @@ def linux(args):
             command.append("--cookie-pending")
         elif args.team_cookies:
             command.extend(["--team-cookies","--server",str(args.server.resolve())])
+        elif args.gecko_bridge:
+            command.append("--gecko-bridge")
         elif args.activity:
             command.append("--activity")
         elif args.identity:
@@ -868,6 +872,7 @@ if __name__ == "__main__":
     modes.add_argument("--cookie-import", action="store_true")
     modes.add_argument("--cookie-pending", action="store_true")
     modes.add_argument("--team-cookies", action="store_true")
+    modes.add_argument("--gecko-bridge", action="store_true")
     modes.add_argument("--site-data", action="store_true")
     modes.add_argument("--http-cache-qualify", action="store_true")
     modes.add_argument("--extension-install", action="store_true")
@@ -885,5 +890,7 @@ if __name__ == "__main__":
         if not args.window_manager:
             p.error("--window-manager must name a verified fixture EWMH manager")
         linux(args)
+    elif args.gecko_bridge:
+        runpy.run_path(str(HERE / "verify-cookie-lifecycle.py"))["run"](args)
     else:
         run(args)

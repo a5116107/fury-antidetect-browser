@@ -162,6 +162,7 @@ fn refusal(id: &str, e: &anyhow::Error) -> serde_json::Value {
 
 /// A profile that is open right now.
 struct Running {
+    _cookie_bridge: Option<crate::cookies::gecko_bridge::Registration>,
     run_id: String,
     headless: bool,
     gecko: bool,
@@ -3957,7 +3958,8 @@ impl Agent {
         // Kept for the exit lookup below, which has to leave the same way —
         // through WireGuard, the very same tunnel (`wg_stack::Shared`).
         let exit_upstream = (proxy.is_some() || front_config.enabled).then(|| upstream.clone());
-        let relay = crate::relay::Relay::new(upstream).blocking(blocked);
+        let cookie_bridge = is_gecko.then(crate::cookies::gecko_bridge::Bridge::new);
+        let relay = crate::relay::Relay::new(upstream).blocking(blocked).cookie_bridge(cookie_bridge.clone());
         let start_page = relay.start_url();
         let (relay_port, relay_task) = relay.serve(0).await?;
         let mut relay_guard=AbortOnDrop(Some(relay_task));
@@ -4412,6 +4414,7 @@ impl Agent {
         self.running.lock().await.insert(
             profile.id.clone(),
             Running {
+                _cookie_bridge: cdp_endpoint.as_ref().and_then(|(_,ws)| cookie_bridge.map(|bridge| crate::cookies::gecko_bridge::register(ws,bridge))),
                 run_id: run_id.clone(), headless, gecko: is_gecko,
                 child,
                 _core_lease: Some(selection.lease),
@@ -4967,6 +4970,7 @@ mod tests {
         let profile="close-pending-fixture";
         std::fs::write(home.join("retained-data"),b"UNCHANGED").unwrap();
         agent.running.lock().await.insert(profile.into(),Running {
+            _cookie_bridge: None,
             run_id:uuid::Uuid::now_v7().to_string(),headless:false,gecko:false,child,
             _core_lease:None,proxy_lease_id:None,server:None,profile_key:None,key_generation:None,
             lock_token:None,heartbeat:None,ws_endpoint:Some(endpoint),health:None,task_run:None,
@@ -5120,7 +5124,7 @@ mod tests {
             run_id: "test-run".into(), headless: false, gecko: false,
             child, proxy_lease_id: Some(lease.id.clone()), server: None, profile_key: None,
             key_generation: None, lock_token: None, heartbeat: None,
-            _core_lease: None, ws_endpoint: None, health: None, task_run: None, tabs: Default::default(), background: false, relay: tokio::spawn(async {}),
+            _cookie_bridge: None, _core_lease: None, ws_endpoint: None, health: None, task_run: None, tabs: Default::default(), background: false, relay: tokio::spawn(async {}),
         });
         let stopped = agent.stop(profile_id).await.unwrap();
         assert_eq!(stopped["stopped"], true);
@@ -5407,7 +5411,7 @@ mod exit_check_tests {
                 task_run: None,
                 tabs: Default::default(),
                 background: false,
-                relay: tokio::spawn(async {}),
+                _cookie_bridge: None, relay: tokio::spawn(async {}),
             },
         );
         let flag = || agent.exit_when_idle.load(std::sync::atomic::Ordering::SeqCst);

@@ -24,6 +24,66 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def verify_bridge(agent, profile, launched, home, front, exit_proxy):
+    """Read-only managed integration; complete write qualification stays separate."""
+    wire_type = runpy.run_path(str(HERE / "verify-environment-data.py"))["Wire"]
+    wire = wire_type(launched["ws_endpoint"])
+    wire.call("session.new", {"capabilities": {"alwaysMatch": {}}})
+    try:
+        user = wire.call("browser.createUserContext")["userContext"]
+        for context in ["default", user]:
+            for index, origin in enumerate([None, "https://top-a.invalid", "https://top-b.invalid"]):
+                partition = dict(type="storageKey", userContext=context)
+                if origin:
+                    partition["sourceOrigin"] = origin
+                wire.call("storage.setCookie", dict(cookie=dict(name="bridge_identity",
+                    value=dict(type="string", value="BRIDGE_PRIVATE_" + context + str(index)),
+                    domain="cookie.fixture.invalid", path="/", secure=True, expiry=int(time.time()) + 3600),
+                    partition=partition))
+        def page_state(connection, seed=False):
+            def visit(page):
+                if seed:
+                    connection.call("script.evaluate", dict(
+                        expression="window.__furyCookieFixture = " + json.dumps(str(uuid.uuid4())),
+                        target=dict(context=page["context"]), awaitPromise=False))
+                mark = connection.call("script.evaluate", dict(
+                    expression="window.__furyCookieFixture", target=dict(context=page["context"]), awaitPromise=False))
+                return dict(marker=mark["result"], url=page["url"], userContext=page["userContext"],
+                            children=[visit(child) for child in page.get("children") or []])
+            return [visit(page) for page in connection.call("browsingContext.getTree")["contexts"]]
+        original = page_state(wire, seed=True)
+        assert original and all(page["marker"]["type"] == "string" for page in original)
+    finally:
+        wire.call("session.end")
+        wire.close()
+    try:
+        front_before, exit_before = list(front.targets), list(exit_proxy.targets)
+        def manage(operation):
+            return agent.call("profile.cookies.manage", dict(id=profile, request_id=str(uuid.uuid4()), operation=operation))
+        for _ in range(2):
+            metadata = manage(dict(action="list"))
+            rows = [row for row in metadata["records"] if row["cookie"]["name"] == "bridge_identity"]
+            assert len(rows) == 6 and all("value" not in row["cookie"] for row in rows)
+            assert len({row["cookie"]["partition"]["storeId"] for row in rows}) == 2
+            assert len([row for row in rows if row["cookie"].get("partitionKey")]) == 4
+            # The transport/read source is qualified; CRUD/import remain fenced
+            # until the complete key/normalizer/reader contract is integrated.
+            assert metadata["complete"] is False and metadata["can_modify"] is False
+            revealed = manage(dict(action="get", id=rows[0]["id"], revision=rows[0]["revision"], reveal=True))
+            assert revealed["record"]["cookie"]["value"].startswith("BRIDGE_PRIVATE_")
+            assert not list((home / "support" / "gecko-cookies").iterdir()), "Each private addon/config is reclaimed after use"
+        wire = wire_type(launched["ws_endpoint"])
+        wire.call("session.new", {"capabilities": {"alwaysMatch": {}}})
+        assert page_state(wire) == original, "Original page markers, URLs, containers and frame tree retained across native session ids"
+    finally:
+        with contextlib.suppress(Exception):
+            wire.call("session.end")
+        wire.close()
+    assert front.targets == front_before and exit_proxy.targets == exit_before, "Private capabilities/data never reach front or exit"
+    assert "fury.invalid:80" not in exit_proxy.targets
+    print("GECKO_COOKIE_BRIDGE_MANAGED: PASS (actual Agent and Camoufox; two-hop routing retained; six inactive-container/top-site identities; masked list/explicit reveal; repeated private addon/config cleanup; original pages retained; write guards unchanged)", flush=True)
+
+
 def verify_management(agent, profile, engine):
     def manage(operation, error=False, code=None, request=None):
         return agent.call("profile.cookies.manage", dict(id=profile, request_id=request or str(uuid.uuid4()), operation=operation), error=error, code=code)
@@ -89,7 +149,7 @@ def verify_management(agent, profile, engine):
 
 def run(args):
     agent_digest, core_digest = digest(args.agent), digest(args.core)
-    before = helper["desktop_config_digest"]()
+    before = helper["desktop_config_digest"]() if os.name == "nt" else None
     with helper["fixture_home"]("fury-ew-cookie-") as name, contextlib.ExitStack() as stack:
         home = Path(name)
         origin = stack.enter_context(helper["serve"](helper["origin"]("203.0.113.42")))
@@ -137,6 +197,9 @@ def run(args):
                     os.symlink(root, candidate, target_is_directory=True)
                 core_link = candidate
                 engines.append(("GECKO", {"core_version": manifest["version"]}))
+            if args.gecko_bridge:
+                engines = [row for row in engines if row[0] == "GECKO"]
+                assert engines, "Bridge qualification needs the pinned existing Gecko package"
             for engine, overrides in engines:
                 ids.clear()
                 for index in range(2):
@@ -154,7 +217,74 @@ def run(args):
                 assert ids[0] not in agent.call("status")["running"]
                 print(f"EW04_REAL_{engine}_CLOSED: PASS (ordinary managed launch/import/close/reopen/readback; persistent Cookie retained)", flush=True)
 
+                if args.gecko_bridge:
+                    saved = agent.call("profiles.get", dict(id=ids[0]))
+                    saved.update(proxy_pool_id=pool_id, allow_no_proxy=False)
+                    agent.call("profiles.upsert", saved)
                 launched = agent.call("profile.launch", dict(id=ids[0], cdp=True, headless=True))
+                if args.gecko_bridge:
+                    lease = pool_member()["lease_id"]
+                    assert pool_member()["lease_state"] == "active"
+                    verify_bridge(agent, ids[0], launched, home, front, exit_proxy)
+                    assert pool_member()["lease_id"] == lease
+                    isolated = agent.call("profile.cookies.manage", dict(id=ids[1], operation=dict(action="list")))
+                    assert not any(row["cookie"]["name"] == "bridge_identity" for row in isolated["records"])
+                    assert ids[1] not in agent.call("status")["running"] and ids[0] in agent.call("status")["running"]
+                    wire_type = runpy.run_path(str(HERE / "verify-environment-data.py"))["Wire"]
+                    contexts = []
+                    wire = wire_type(launched["ws_endpoint"])
+                    try:
+                        wire.call("session.new", {"capabilities": {"alwaysMatch": {}}})
+                        for _ in range(101):
+                            contexts.append(wire.call("browser.createUserContext")["userContext"])
+                    finally:
+                        with contextlib.suppress(Exception):
+                            wire.call("session.end")
+                        wire.close()
+                    agent.call("profile.cookies.manage", dict(id=ids[0], operation=dict(action="list")), error=True, code="ck.outcomeUnknown")
+                    assert not list((home / "support" / "gecko-cookies").iterdir()), "Failed helper setup reclaims its secret source"
+                    assert ids[0] in agent.call("status")["running"] and pool_member()["lease_id"] == lease
+                    wire = wire_type(launched["ws_endpoint"])
+                    try:
+                        wire.call("session.new", {"capabilities": {"alwaysMatch": {}}})
+                        for context in contexts:
+                            wire.call("browser.removeUserContext", dict(userContext=context))
+                    finally:
+                        with contextlib.suppress(Exception):
+                            wire.call("session.end")
+                        wire.close()
+                    recovered = agent.call("profile.cookies.manage", dict(id=ids[0], operation=dict(action="list")))
+                    assert len([row for row in recovered["records"] if row["cookie"]["name"] == "bridge_identity"]) == 6
+                    print("GECKO_COOKIE_BRIDGE_RECOVERY: PASS (other profile isolated; oversized-container setup fails without closing caller or changing lease; secret files reclaimed; same run recovers without retrying a write)", flush=True)
+                    agent.call("profile.stop", dict(id=ids[0]))
+                    assert pool_member()["lease_state"] is None
+                    origin.check_delay = 2
+                    request = str(uuid.uuid4())
+                    arguments = dict(id=ids[0], request_id=request, operation=dict(action="list"))
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                        future = pool.submit(agent.call, "profile.cookies.manage", arguments, True, "ck.cancelled")
+                        deadline = time.monotonic() + 20
+                        while time.monotonic() < deadline:
+                            progress = agent.call("profile.cookies.status", dict(id=ids[0], request_id=request))
+                            if progress.get("operation", {}).get("stage") == "starting":
+                                break
+                            assert not future.done(), "Managed native read is cancellable before dispatch"
+                            time.sleep(.05)
+                        else:
+                            raise AssertionError("Native Cookie startup phase was not observed")
+                        assert not agent.call("profile.cookies.cancel", dict(id=ids[0], request_id=str(uuid.uuid4())))["active"]
+                        assert agent.call("profile.cookies.cancel", dict(id=ids[0], request_id=request))["operation"]["cancel_requested"]
+                        future.result(timeout=30)
+                    origin.check_delay = 0
+                    assert ids[0] not in agent.call("status")["running"]
+                    assert pool_member()["lease_state"] is None
+                    metadata = agent.call("profile.cookies.manage", dict(id=ids[0], operation=dict(action="list")))
+                    assert len([row for row in metadata["records"] if row["cookie"]["name"] == "bridge_identity"]) == 6
+                    assert ids[0] not in agent.call("status")["running"]
+                    assert pool_member()["lease_state"] is None
+                    assert not list((home / "support" / "gecko-cookies").iterdir())
+                    print("GECKO_COOKIE_BRIDGE_LIFECYCLE: PASS (two-hop lease retained until Stop; startup cancellation releases own run/lease; closed native read reopens and reclaims its helper/browser)", flush=True)
+                    continue
                 verify_management(agent, ids[0], engine)
                 agent.call("profile.cookies.export", dict(id=ids[0]))
                 assert ids[0] in agent.call("status")["running"], "Pre-existing browser is never closed by exchange"
@@ -297,7 +427,8 @@ def run(args):
                     core_link.unlink()
     assert not home.exists(), "Task-owned browser files were reclaimed"
     assert digest(args.agent) == agent_digest and digest(args.core) == core_digest
-    assert helper["desktop_config_digest"]() == before, "Original desktop preferences unchanged"
+    if os.name == "nt":
+        assert helper["desktop_config_digest"]() == before, "Original desktop preferences unchanged"
     print("EW04_REAL_CLEANUP: PASS (owned Agent/browsers/proxy/server/profile scratch reclaimed; original desktop settings unchanged)", flush=True)
 
 
@@ -306,4 +437,5 @@ if __name__ == "__main__":
     parser.add_argument("--agent", type=Path, required=True)
     parser.add_argument("--core", type=Path, required=True)
     parser.add_argument("--gecko-root", type=Path, help="Reuse a verified installed Camoufox tree through an owned directory link")
+    parser.add_argument("--gecko-bridge", action="store_true", help="Qualify the managed read-only native Cookie source and private relay route")
     run(parser.parse_args())

@@ -3487,3 +3487,31 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   remain independent original acceptance. A concise route choice was requested:
   existing Camoufox plus a minimal privileged helper, or maintained Gecko patch.
   No architecture-changing adoption occurs before that choice.
+
+## 2026-12-13 — Camoufox managed Cookie transport selected and qualified
+
+- User selected the existing Camoufox plus a minimal built-in Cookie helper,
+  rather than maintaining a second Firefox patch line. Implemented the original
+  ENVIRONMENT_WORKSPACE §40.2 transport/read-source slice in the existing relay
+  and Jar; complete keys/CRUD/import/export/team/native UI remain open.
+- Windows/Linux actual managed159, authenticated two-hop pool, six inactive-
+  container/top-site identities, masked list and explicit reveal pass. Separate
+  profile isolation, >100-container setup failure/cleanup/same-run recovery,
+  cancellation before dispatch, stop/reopen and exact pool lease retention pass.
+  Wrong internal target/capability is consumed locally, never forwarded. Four
+  transport tests cover single claim, exact receipt, replay, framing/size/origin,
+  cancelled registration and old/new registration ownership on both OS.
+- Disproved fixture assumption: native context/clientWindow IDs can change after
+  session.end, without page navigation. Holding the external session instead
+  prevents the Agent establishing its own session. Preserve initial failures;
+  verify original page JS marker, URL, container and frame tree across sessions.
+  The initial mode also configured but did not assign the exit pool; the final
+  mode actually assigns it and asserts its active lease through read and Stop.
+- Full original Windows lifecycle (both real engines) passes unchanged; Agent
+  652 pass/2 existing ignored. No real user data, installation, proxy settings,
+  team-service migration or external provider was touched. Test-owned profiles,
+  addon/config secrets, junctions, sockets and Linux session resources reclaimed;
+  old protected scratch retains its original host/operator release condition.
+- Linux159 reuses the single already verified archive/extracted cache; added
+  only the existing catalogue-format manifest with the verified archive and
+  executable SHA. No second browser tree/dependency environment was created.
