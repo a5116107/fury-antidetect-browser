@@ -78,6 +78,27 @@ class BrowserCloseTests(unittest.TestCase):
 
 
 class FixtureCleanupTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Native Windows verifier diagnostics")
+    def test_native_failure_evidence_redacts_credentials_and_fixture_paths(self):
+        verifier=runpy.run_path(str(Path(__file__).with_name("verify-mcp.py")))
+        with fixture_home("fury-native-diagnostics-") as name:
+            root=Path(name)
+            home=root/"owned"
+            home.mkdir()
+            (home/"native.log").write_text(
+                "[ERROR] WebView2 failed password=diagnostic-secret --profile="+str(root)+"\n",
+                encoding="utf-8")
+            (home/"native-processes.log").write_text(
+                "remote-debug command --user-data-dir=\""+str(root)+"\\webview\"\n",
+                encoding="utf-8")
+            evidence=verifier["native_failure_evidence"](home)
+            self.assertIn("WebView2 failed",evidence)
+            self.assertIn("remote-debug",evidence)
+            self.assertIn("[redacted]",evidence)
+            self.assertNotIn("diagnostic-secret",evidence)
+            self.assertNotIn(str(root),evidence)
+        self.assertFalse(root.exists())
+
     @unittest.skipUnless(os.name != 'nt', 'Native desktop Unix socket semantics')
     def test_native_copy_uses_its_production_socket_without_inherited_override(self):
         with fixture_home('fury-native-ipc-') as name:

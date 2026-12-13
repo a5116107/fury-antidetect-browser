@@ -962,7 +962,9 @@ def run_fixture(args):
                 if source.exists():(HERE.parent/'dist-win'/('mcp-'+('page-regression' if args.page_regression else 'har' if args.har_only else 'console' if args.console_only else 'network' if args.network_only else 'upload' if args.uploads_only else 'forms' if args.forms_only else 'tabs')+'-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
             if args.native_only:
                 sources=[home/name for name in ('native.log','native-processes.log') if (home/name).exists()]
-                if sources:(HERE.parent/'dist-win'/('mcp-native-'+os.name+'-failure-desktop.log')).write_bytes(b'\n'.join(source.read_bytes()[-32768:] for source in sources))
+                if sources:
+                    evidence=native_failure_evidence(home)
+                    (HERE.parent/'dist-win'/('mcp-native-'+os.name+'-failure-desktop.log')).write_text(evidence,encoding='utf-8')
             raise
         finally:
             try:
@@ -1321,6 +1323,31 @@ def assistant_test_environment(agent, home):
 def assistant_fixture_has_fury(configs,key):
     if key=='codex_cli':return '[mcp_servers.fury]' in configs[key].read_text(encoding='utf-8')
     return bool(json.loads(configs[key].read_text(encoding='utf-8')).get('mcpServers',{}).get('fury'))
+
+
+def native_failure_evidence(home):
+    import re
+
+    def clean(line):
+        line=line.replace(str(home),'[fixture-root]').replace(str(Path.home()),'[user-home]')
+        line=re.sub(r'(?i)(password|token|secret|authorization|cookie|credential)(\s*[:=]\s*)("[^"]*"|\'[^\']*\'|[^\s,;]+)',r'\1\2[redacted]',line)
+        return line[:1000]
+
+    detail=[]
+    native_log=home/'native.log'
+    if native_log.exists():
+        lines=native_log.read_text(encoding='utf-8',errors='replace').splitlines()
+        relevant=[line for line in lines[-400:] if any(word in line.lower() for word in
+            ('error','failed','exception','hresult','webview','remote-debug','cdp','listener'))]
+        if relevant:
+            detail.append('--- filtered native.log ---\n'+'\n'.join(clean(line) for line in relevant[-60:]))
+        else:
+            detail.append(f'native.log: {native_log.stat().st_size} bytes; no filtered failure lines')
+    process_log=home/'native-processes.log'
+    if process_log.exists():
+        detail.append('--- filtered native-processes.log ---\n'+'\n'.join(clean(line) for line in
+            process_log.read_text(encoding='utf-8',errors='replace')[-12000:].splitlines()))
+    return '\n'.join(detail)
 
 
 def prepare_native_har_fixture(agent,url):
