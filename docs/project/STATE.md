@@ -1,15 +1,14 @@
 # Project state
 <!-- resume:start -->
-Fury selected checkout on main; origin=owned Fork custom/main; upstream push disabled. Source baseline9330a6d; current AG09 evidence in PRODUCT_MATURITY.md §38.19.2.
-PM14=11V/3P;EW26=12V/10P/4wait;AG17=4V/4P/9wait. Parent totals/acceptance unchanged.
-AG09 native clients PASS Windows/Linux: four named groups, own Fury entry only, existing MCP servers retained. Same local32-tool permission set.
-HAR native UI PASS Win Chromium158/Camoufox159 + Linux Chromium158: exact run/tab; fresh fields/consent each time; two grants consumed once/replayed by real MCP; unselected fields absent. Linux159 native UI still open.
-Fixed missing-context HAR grant/console-HAR refresh guards; Node initial/stale/valid-context regressions PASS. Frontend177 modules PASS, entry index-CqgYpdr3; Win/Linux debug custom-protocol builds PASS.
-Windows WebView fixture repaired with coherent isolated profile folders + HOMEDRIVE/HOMEPATH; real USERPROFILE/client configs never restored. Old no-listener observation resolved, not a product-wide WebView defect.
-Native HAR fixture POST502 was existing loopback protection; reuse owned website/proxy route, no relay relaxation. Linux verifier waits for UI idle before independent IPC readback; no busy retries.
-Win26 fixture tests PASS/11 platform skips; Linux26 PASS/6 platform skips. Native cleanup/X11 PASS. Previous Rust973 passed/2 existing ignored reused; no Rust production change.
-AG14 XLSX Win/Linux verified; pending-Cookie application open. CSV privacy/identity Win/Linux verified. Next: migration import proxy identity; Linux159 native HAR; AG14 pending Cookies and other original ready gaps.
-No installed app/user browser data/system proxy/team service changed. Reuse Win/WSL caches; no second worktree. Historical protected scratch remains per DECISIONS; no alternate deletion attempts.
+Fury selected checkout main; base1e70a22 synced to owned origin/custom/main; upstream push disabled. Evidence PRODUCT_MATURITY §§38.17.2/38.19.2.
+PM14=11V/3P;EW26=12V/10P/4wait;AG17=4V/4P/9wait. Original parent acceptance unchanged.
+Migration proxy identity Win/Linux native PASS: six rows/four exact identities/three new proxies, originals/encryption/independent seeds/restart retained; no browser/provider traffic. Removed host:port merge/delete and extra full proxy fetch. CSV/XLSX both platforms + Windows group-creation regression PASS; entry index-DK_8j1z7.
+MCP four named client actions Windows/Linux PASS, only own Fury entry changes; same local32 tools. HAR UI→actual MCP PASS Win158/159 + Linux158; Linux159 current matrix still pending.
+MCP retry regression RED confirmed stale consent after API error; local fix/component copy/revoke/expired/initial/stale/busy/duration/success/failure checks PASS. Retry fix is pending final native qualification; no real clipboard use.
+Latest frontend177 modules PASS entry index-Dm0bOkwn; Win/Linux debug custom-protocol builds PASS, final native matrix running. Reuse Rust973 passed/2 ignored; no Rust production change.
+Linux159 pinned archive ready: dist-win/cores/camoufox-159.0-beta.43-lin.x86_64.zip,1313063487B,SHA9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2. Reusable cache; install only in fixture.
+Next: final native HAR Windows/Linux both cores on latest build, then source/owned-Fork sync. AG14 pending Cookies and original EW/AG gaps remain open, not blocked by this slice.
+No installed app/user browser data/system proxy/team service changed. One worktree, shared Win/WSL caches retained; owned fixtures/X11 reclaimed. Protected historical scratch remains per DECISIONS; no alternate deletes.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,

@@ -3567,6 +3567,43 @@ Python／Node语法及diff检查通过。Vite原大包体积提示仍保留，�
 原生Remove-Item在执行前被宿主策略拦截；原位保留、实际回收0B，不换工具或移动
 重试，由宿主／操作者释放原删除。当前前端、兼容缓存、历史证据与回滚不改。
 
+#### 38.17.2 迁移导入的完整代理身份（2026-12-13）
+
+接续全局清理时发现`AntidetectImport`仍保留旧host:port映射和自动删除新代理的路径，
+与已修CSV入口不同；它会把同网关的不同会话／密码／协议绑到旧出口，准确重复也会
+因只读取saved而丢失绑定。仅修这个既有迁移入口：沿原importMany按当前输入行返回
+的新建／准确重复ID绑定，不重新解析凭据、不获取全库秘密、不修改或删除任何旧代理。
+不回填用户已保存环境、不新增供应商或迁移协议，原Cookie处理与分组规则保持。
+
+验收用自有本地供应商API，六条迁移分别覆盖已有A、会话B、B重复、密码改变、协议
+改变及供应商已保存A。Windows／Linux普通选择来源、填写API、预览、迁移和结果后，
+独立Agent／SQLite核对六个独立环境、四种准确代理身份、只新增三个代理、原代理与
+密文保留、重启绑定不变；过程不启动浏览器或访问真实供应商。先保留旧实现红证据，
+再运行同一严格验证、现有CSV／XLSX及分组相关回归；完成前不改变PM／EW／AG父项。
+
+实际交付：旧`index-CqgYpdr3`原生红证据`vendor-proxy-native-red.log`记录两个已有
+重复项proxy_id为空，其他四条都错绑到已有A，代理总数仍为3（新身份被删）。修复后
+`index-DK_8j1z7`在Windows和Linux普通原生操作均完成六条迁移，独立读回为四种准确
+身份、只新增三条；已有重复和同批重复复用同一ID，协议／会话／密码保持区分。
+六个独立指纹、原代理全部字段、数据库密码密文、正常重启后的绑定均通过；只请求
+本地夹具API的1次列表、6次Cookie读取和1次供应商已存代理读取，不启动任何浏览器。
+供应商“没有Cookie”的原提示保留，不把它当成代理迁移失败，也不虚报带入Cookie。
+
+删除前端host:port映射、自动deleteProxy和不再使用的LocalProxy／全库代理读取。
+代理解析、完整身份去重、凭据加密仍只有既有importMany一条路径，按当前输入行
+saved／duplicate回执ID绑定。来源与API输入补有名称的可访问标签；GTK实际键盘输入
+后读回原值，不注入DOM或新增夹具入口。明暗900／1280、无凭据预览、结果、键盘关闭、
+重启与回收通过。验证器原位复用CSV身份夹具／读回和私有X11／WM／DBus／keyring，
+旧run_csv_linux等窄命名已替换，重复的密码密文检查合入同一读回函数。
+
+`verify-profile-workspace.py --vendor-proxies`与Linux的`verify-focus.py --vendor-proxies`
+通过；Windows CSV／XLSX／group-creation及Linux CSV／XLSX原生回归全部通过。
+`node tools/verify-profile-workspace.mjs`、Ruff F／E9、Python／Node语法、TypeScript／Vite
+177 modules及Windows／Linux原生构建通过；大包警告未隐藏。证据沿`vendor-proxy-*`
+及`profile-import-regression-*`，所有可写夹具与进程已回收；压缩包／兼容缓存／回滚与
+既有受保护路径不删。仅闭合本迁移错绑子项，不回填旧用户记录，不关闭AG14待应用
+Cookie或原PM／EW／AG父项；不替换真实安装、代理或团队数据。
+
 ### 38.18 AG14 XLSX导入与敏感预览执行合同（2026-12-09）
 
 沿CsvImport原窗口／列映射／代理绑定／独立指纹／分组创建，不新增导入服务或第二套

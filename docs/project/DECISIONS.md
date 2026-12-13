@@ -3257,3 +3257,32 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   index-CqgYpdr3; unchanged Rust production baseline is reused, not rerun.
 - No app install, user session, system proxy, live client configuration or remote
   team service was changed. Evidence and commands are in PRODUCT_MATURITY §38.19.2.
+
+### 2026-12-13 — migration import preserves full proxy identities
+
+- Native old-build reproduction showed six incorrect bindings: existing/named A
+  duplicates became null; four new-session/password/protocol rows bound to old A
+  while the newly saved proxies were deleted. Two actual proxy-not-carried
+  notices and independent binding/count diagnostics are retained in
+  dist-win/vendor-proxy-native-red.log. Earlier selector failures were verifier
+  setup errors, not product evidence.
+- AntidetectImport now uses only the same input line's saved or exact-duplicate
+  receipt ID from importMany. Deleted byAddr, automatic deleteProxy, LocalProxy
+  and unnecessary full proxy-list reads. Shared parser/identity/encryption stay
+  authoritative; existing environments are not silently repaired.
+- Windows and Linux real native flows (DK_8j1z7) imported six profiles with four
+  exact identities and three new proxies. Originals, encrypted credentials,
+  independent seeds and restart readback passed; no browser launch or provider
+  traffic. The only eight HTTP calls went to the owned local migration fixture.
+- Existing empty-Cookie notes are legitimate and retained. The UI assertion
+  targets proxy failure, not every muted informational note. The source chooser
+  vanishes after loading; locate the stable dialog heading instead. This GTK
+  input exposes no EditableText interface; use the existing private-X11 keyboard
+  helper on its named ENTRY and verify its text, not a static same-name label.
+- Reused one proxy identity fixture/readback for CSV and migration, removed
+  duplicated ciphertext checks, and renamed the shared Linux import entrypoint
+  in place with all callers updated. Both-platform CSV/XLSX and Windows automatic
+  group-creation regressions passed; source/model/Ruff/build checks passed.
+- Details and limits remain in PRODUCT_MATURITY §38.17.2. Original parent totals,
+  manual-backup preference, no-install boundary and protected historical paths
+  remain unchanged.

@@ -652,8 +652,8 @@ def linux(args):
                         api_test["backend_only"](args)
                     elif getattr(args,"extension_install",False):
                         runpy.run_path(str(HERE / "verify-extension-install.py"))["run"](args)
-                    elif getattr(args,"csv_proxies",False) or getattr(args,"xlsx",False):
-                        runpy.run_path(str(HERE / "verify-profile-workspace.py"))["run_csv_linux"](args)
+                    elif getattr(args,"csv_proxies",False) or getattr(args,"xlsx",False) or getattr(args,"vendor_proxies",False):
+                        runpy.run_path(str(HERE / "verify-profile-workspace.py"))["run_import_linux"](args)
                     elif args.site_data or args.http_cache_qualify or getattr(args,'http_cache_helper',False):
                         args.qualify_only = False
                         args.compact_only = False
@@ -717,6 +717,8 @@ def linux(args):
             command.append("--csv-proxies")
         elif getattr(args,"xlsx",False):
             command.append("--xlsx")
+        elif getattr(args,"vendor_proxies",False):
+            command.append("--vendor-proxies")
         elif getattr(args,"http_cache_helper",False):
             command.append("--http-cache-helper")
             if args.expect_http_cache:command.append("--expect-http-cache")
@@ -858,6 +860,7 @@ if __name__ == "__main__":
     modes.add_argument("--extension-install", action="store_true")
     modes.add_argument("--csv-proxies", action="store_true")
     modes.add_argument("--xlsx", action="store_true")
+    modes.add_argument("--vendor-proxies", action="store_true")
     modes.add_argument("--http-cache-helper", action="store_true")
     p.add_argument("--expect-http-cache", action="store_true")
     p.add_argument("--native-only", action="store_true")

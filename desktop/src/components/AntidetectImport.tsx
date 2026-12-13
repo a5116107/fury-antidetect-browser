@@ -2,7 +2,7 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useMemo, useState } from "react";
-import { api, type LocalProxy, type Persona, type Vendor, type VendorProfile } from "../api";
+import { api, type Persona, type Vendor, type VendorProfile } from "../api";
 import { useI18n } from "../i18n";
 import { Select } from "./Select";
 import { useCreatedProfileGroup, type CreationGroupContext } from "./CreatedProfileGroup";
@@ -11,8 +11,8 @@ import { useCreatedProfileGroup, type CreationGroupContext } from "./CreatedProf
  *  its own API (agent/src/import_antidetect/ says what is read and why).
  *
  *  Each profile is made the way CsvImport makes one: its proxy through the
- *  paste parser, deduplicated by address, then `saveProfile`, then the cookies
- *  through the ordinary import, which opens the profile and closes it again.
+ *  paste parser's exact saved/duplicate identity receipt, then `saveProfile`.
+ *  Cookies use the ordinary import, which opens the profile and closes it again.
  *  The fingerprint does not travel: the new profile gets a machine of the
  *  same OS from the catalogue, and the dialog says so before anything runs.
  *
@@ -97,11 +97,10 @@ export function AntidetectImport({
     setError(null);
     setRows(null);
     try {
-      const [proxies, personas] = await Promise.all([api.proxies(), api.personas()]);
-      const byAddr = new Map<string, string>(proxies.map((p: LocalProxy) => [`${p.host}:${p.port}`, p.id]));
+      const personas = await api.personas();
 
       // The same weighted spread as the batch dialog, narrowed to the OS the
-      // GoLogin profile claimed: that is the part an account remembers.
+      // source profile declared: that is the part an account remembers.
       const pick = (os: string): string => {
         const prefix = OS_PREFIX[os];
         const pool: Persona[] = (prefix && personas.filter((p) => p.os.startsWith(prefix))) || [];
@@ -127,18 +126,10 @@ export function AntidetectImport({
           let proxy_id: string | null = null;
           if (d.proxy_line) {
             const imported = await api.importProxies(d.proxy_line, spec.name, "local");
-            const s = imported.saved[0];
-            if (s) {
-              const key = `${s.host}:${s.port}`;
-              const existing = byAddr.get(key);
-              if (existing && existing !== s.id) {
-                await api.deleteProxy(s.id, "local").catch(() => {});
-                proxy_id = existing;
-              } else {
-                byAddr.set(key, s.id);
-                proxy_id = s.id;
-              }
-            } else {
+            proxy_id = imported.saved.find(s => s.line === 1)?.id
+              ?? imported.skipped.find(s => s.line === 1 && s.code === "duplicate")?.id
+              ?? null;
+            if (!proxy_id) {
               row.notes.push(t("gl.proxyRefused", { error: imported.rejected[0]?.error ?? "" }));
             }
           } else if (d.proxy_note) {
@@ -224,6 +215,7 @@ export function AntidetectImport({
                 <div>
                   <Select
                     id="gl-vendor"
+                    aria-label={t("gl.source")}
                     value={vendor}
                     onChange={(e) => {
                       setVendor(e.target.value as Vendor);
@@ -262,6 +254,7 @@ export function AntidetectImport({
                   <div>
                     <input
                       id="gl-base"
+                      aria-label={t("gl.base")}
                       spellCheck={false}
                       placeholder={spec.local}
                       value={base}

@@ -23,7 +23,25 @@ try {
   const loadedEntry=await page.locator('script[type=module][src]').getAttribute('src');
   assert.ok(loadedEntry.endsWith(`/assets/${expectedEntry}`),'The actual native window loaded the current built entry');
   console.log(`WORKSPACE_LOADED_ENTRY: PASS (${expectedEntry})`);
-  if(mode==='xlsx') {
+  if(mode==='vendor-proxies') {
+    await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
+    await page.getByRole('combobox').filter({hasText:'批量添加…'}).click();await page.getByRole('option',{name:'从其他指纹浏览器导入…',exact:true}).click();
+    const vendor=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:/^从 .* 导入/})});
+    await vendor.locator('#gl-vendor').click();await page.getByRole('option',{name:'AdsPower',exact:true}).click();await vendor.locator('#gl-base').fill(archive);
+    await vendor.getByRole('button',{name:'显示环境',exact:true}).click();await vendor.getByRole('button',{name:'迁移 6 个',exact:true}).waitFor();
+    assert.equal(await vendor.locator('tbody tr').count(),6);
+    for(const secret of ['ACCOUNT-session-','CSV_PROXY_SECRET','CSV_CHANGED_SECRET'])assert.equal((await vendor.innerText()).includes(secret),false,'Migration preview contains no proxy credentials');
+    await vendor.getByRole('button',{name:'迁移 6 个',exact:true}).click();await vendor.locator('.notice').filter({hasText:/^已迁移 6 个环境中的 6 个。/}).waitFor({timeout:30000});
+    assert.equal(await vendor.locator('.notice li').count(),6);assert.equal(await vendor.locator('.notice li').filter({hasText:'代理未迁移：'}).count(),0,'No proxy was silently dropped or replaced; existing empty-Cookie notices remain valid');
+    await vendor.getByRole('button',{name:'关闭',exact:true}).focus();await page.keyboard.press('Enter');await vendor.waitFor({state:'hidden'});
+    console.log('VENDOR_PROXY_UI: PASS ordinary source/API selection, masked preview, six migrations, clean receipts and keyboard close; independent exact-identity readback follows');
+  } else if(mode==='vendor-proxies-layout') {
+    await settings(archive==='light'?'浅色':'深色');
+    assert.equal(await page.locator('.tableWrap tr[data-row]').count(),6);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'Migration results never overflow the document');
+    const width=await page.evaluate(()=>innerWidth);await page.screenshot({path:resolve(`dist-win/vendor-proxy-windows-${archive}-${width}.png`)});
+    console.log(`VENDOR_PROXY_LAYOUT: PASS ${archive}/${width}px`);
+  } else if(mode==='xlsx') {
     await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('en');await button('Done').click();
     const theme=async label=>{await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('button',{name:'Done',exact:true}).click()};
     const open=async()=>{await page.getByRole('combobox',{name:'Add many…',exact:true}).click();await page.getByRole('option',{name:'Import CSV…',exact:true}).click()};
