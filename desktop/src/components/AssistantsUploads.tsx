@@ -78,9 +78,9 @@ export function AssistantsUploads() {
     setGrants(state.grants);
   };
   const grant = () => void run(async () => {
+    setConfirmed(false);
     const result = await api.assistantsUpload<Grant & { cancelled?: boolean }>({ action: "grant", ...context(), snapshot_id: fields!.snapshot_id, element: Number(field), confirmed: true });
     if (!result.cancelled) await refreshGrants();
-    setConfirmed(false);
   });
   const selected = tabs.find(v => v.id === tab);
   const refreshConsoleGrants = async () => {
@@ -88,8 +88,8 @@ export function AssistantsUploads() {
     setConsoleGrants(state.grants);
   };
   const grantConsole = () => void run(async () => {
-    await api.assistantsConsole({ action: "grant", ...context(), confirmed: true });
     setConsoleConfirmed(false);
+    await api.assistantsConsole({ action: "grant", ...context(), confirmed: true });
     await refreshConsoleGrants();
   });
   const refreshHarGrants = async () => {
@@ -97,9 +97,9 @@ export function AssistantsUploads() {
     setHarGrants(state.grants);
   };
   const grantHar = () => void run(async () => {
+    setHarConfirmed(false);
     await api.assistantsHar({ action:"grant", ...context(), fields:harFields, sample_ms:harDuration, confirmed:true });
     setHarFields({ request_headers:false, response_headers:false, request_body:false, response_body:false });
-    setHarConfirmed(false);
     await refreshHarGrants();
   });
   return <section className="settingsGroup assistantUploads" aria-label={t("ai.uploadTitle")}>

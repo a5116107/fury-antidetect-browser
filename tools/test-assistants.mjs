@@ -77,22 +77,39 @@ console.log('ASSISTANTS_CLIENT_ACCESSIBILITY: PASS four named groups; English/Ch
 async function verifyCaptureContext() {
   let hook = 0, fieldsAvailable = false;
   let completeGrant;
+  let receiptState = null;
+  const rejectedGrants = new Set();
   const values = [], calls = [];
   const tabs = { run_id: 'fixture-run', tabs: [{ id: 'fixture-tab', title: 'Fixture', url: 'http://fixture.invalid/' }] };
   const api = {
     assistantsUpload: async request => {
       calls.push(['upload', request]);
+      if (request.action === 'grant' && rejectedGrants.has('upload')) throw new Error('Fixture upload request failed');
       if (request.action === 'tabs') return tabs;
       if (request.action === 'fields') {
         if (!fieldsAvailable) throw new Error('The selected tab changed');
-        return { tab_id: 'fixture-tab', run_id: 'fixture-run', snapshot_id: 'fixture-snapshot', fields: [] };
+        return { tab_id: 'fixture-tab', run_id: 'fixture-run', snapshot_id: 'fixture-snapshot', fields: [{ element: 7, label: 'Fixture upload' }] };
       }
       return { grants: [] };
     },
-    assistantsConsole: async request => { calls.push(['console', request]); return { grants: [] }; },
+    assistantsConsole: async request => {
+      calls.push(['console', request]);
+      if (request.action === 'grant' && rejectedGrants.has('console')) throw new Error('Fixture console request failed');
+      return { grants: [] };
+    },
     assistantsHar: async request => {
       calls.push(['har', request]);
-      return request.action === 'grant' ? new Promise(resolve => { completeGrant = resolve; }) : { grants: [] };
+      if (request.action === 'grant') {
+        if (rejectedGrants.has('har')) throw new Error('Fixture HAR request failed');
+        await new Promise(resolve => { completeGrant = resolve; });
+        receiptState = 'pending';
+      }
+      if (request.action === 'revoke') receiptState = 'revoked';
+      return { grants: receiptState ? [{
+        grant_id: 'fixture-grant', tab_id: 'fixture-tab', state: receiptState,
+        expires_at_ms: receiptState === 'expired' ? 0 : Date.now() + 300000,
+        fields: { request_headers: false, response_headers: false, request_body: true, response_body: false }, sample_ms: 1000,
+      }] : [] };
     },
   };
   const imports = name => name === 'react' ? { ...React,
@@ -167,6 +184,51 @@ async function verifyCaptureContext() {
   });
   assert.ok(checkboxes(har).every(box => !box.props.checked), 'A completed grant resets every field and confirmation');
   assert.equal(button(har, 'ai.harGrant').props.disabled, true, 'A second grant requires a new explicit selection');
+
+  const copied = [], navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async text => { copied.push(text); } } }, configurable: true });
+  try {
+    button(har, 'ai.harCopy').props.onClick(); await settle();
+    assert.deepEqual(copied, ['fixture-grant'], 'The copy action carries only the selected authorization ID');
+  } finally {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor); else delete globalThis.navigator;
+  }
+  tree = render(); har = section(tree, 'ai.harTitle');
+  button(har, 'ai.uploadRevoke').props.onClick(); await settle();
+  tree = render(); har = section(tree, 'ai.harTitle');
+  assert.deepEqual(calls.find(([kind, request]) => kind === 'har' && request.action === 'revoke')[1], {
+    action: 'revoke', id: 'fixture-profile', tab_id: 'fixture-tab', expected_run_id: 'fixture-run', grant_id: 'fixture-grant',
+  });
+  assert.equal(button(har, 'ai.harCopy'), undefined, 'Revoked receipts offer no copy or reuse action');
+  assert.equal(button(har, 'ai.uploadRevoke'), undefined);
+  receiptState = 'expired';
+  button(har, 'ai.uploadRefresh').props.onClick(); await settle();
+  tree = render(); har = section(tree, 'ai.harTitle');
+  assert.equal(button(har, 'ai.harCopy'), undefined, 'Expired receipts offer no copy or reuse action');
+
+  rejectedGrants.add('har');
+  checkboxes(har)[2].props.onChange({ target: { checked: true } });
+  tree = render(); har = section(tree, 'ai.harTitle');
+  checkboxes(har)[4].props.onChange({ target: { checked: true } });
+  tree = render(); button(section(tree, 'ai.harTitle'), 'ai.harGrant').props.onClick(); await settle();
+  tree = render(); har = section(tree, 'ai.harTitle');
+  assert.equal(checkboxes(har)[4].props.checked, false, 'A failed or unknown grant never reuses the preceding confirmation');
+  assert.equal(checkboxes(har)[2].props.checked, true, 'A failed request retains the chosen fields for explicit recovery');
+  assert.equal(button(har, 'ai.harGrant').props.disabled, true);
+
+  rejectedGrants.add('console');
+  checkboxes(section(tree, 'ai.consoleTitle'))[0].props.onChange({ target: { checked: true } });
+  tree = render(); button(section(tree, 'ai.consoleTitle'), 'ai.consoleGrant').props.onClick(); await settle();
+  tree = render();
+  assert.equal(checkboxes(section(tree, 'ai.consoleTitle'))[0].props.checked, false, 'A failed console grant also needs fresh confirmation');
+
+  rejectedGrants.add('upload');
+  select(tree, 'ai.uploadField').props.onChange({ target: { value: '7' } }); tree = render();
+  const uploadConsent = () => checkboxes(elements(tree, e => e.type === 'label'
+    && elements(e, child => child.type === 'span' && child.props.children === 'ai.uploadConfirm').length > 0)[0])[0];
+  uploadConsent().props.onChange({ target: { checked: true } }); tree = render();
+  button(tree, 'ai.uploadGrant').props.onClick(); await settle(); tree = render();
+  assert.equal(uploadConsent().props.checked, false, 'A failed upload grant also needs fresh confirmation');
 }
 await verifyCaptureContext();
-console.log('ASSISTANTS_CAPTURE_CONTEXT: PASS initial/stale targets disabled; valid target and fresh per-capture consent required; exact run/tab/fields submitted');
+console.log('ASSISTANTS_CAPTURE_CONTEXT: PASS initial/stale targets disabled; exact run/tab/fields; fresh consent after success/failure; copy/revoke/expired receipt actions');

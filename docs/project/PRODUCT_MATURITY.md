@@ -3532,7 +3532,7 @@ Runtime与log订阅普通浏览维持关闭。
 新建／准确重复ID，删除host:port合并和自动删除代理的逻辑。同名歧义明确逐行失败，
 用户改名或提供完整代理行后再提交；失败不创建该行环境、不改任何旧代理。既有
 名称绑定保持，缺省代理与独立指纹规则不变。不增加第二套URL解析器、协议探测、
-接口权限或数据库迁移；不回填已受旧错误影响的环境。其他导入入口语义不扩张。
+接口权限或数据库迁移；不回填已受旧错误影响的环境。本CSV修复未扩展其他入口，后续迁移入口单列§38.17.2。
 
 验收：后端持久化完整重复／同批重复ID、密文和错误脱敏；真实Windows与Linux
 普通CSV粘贴／预览／创建／逐行错误／键盘关闭，六行准确绑定、两行拒绝、重启
@@ -3585,7 +3585,7 @@ Python／Node语法及diff检查通过。Vite原大包体积提示仍保留，�
 重复项proxy_id为空，其他四条都错绑到已有A，代理总数仍为3（新身份被删）。修复后
 `index-DK_8j1z7`在Windows和Linux普通原生操作均完成六条迁移，独立读回为四种准确
 身份、只新增三条；已有重复和同批重复复用同一ID，协议／会话／密码保持区分。
-六个独立指纹、原代理全部字段、数据库密码密文、正常重启后的绑定均通过；只请求
+六个不同的指纹种子、原代理全部字段、数据库密码密文、正常重启后的绑定均通过；只请求
 本地夹具API的1次列表、6次Cookie读取和1次供应商已存代理读取，不启动任何浏览器。
 供应商“没有Cookie”的原提示保留，不把它当成代理迁移失败，也不虚报带入Cookie。
 
@@ -3744,23 +3744,41 @@ profile.operationBusy失败保留；验证器改为先等原生控件恢复可�
 代理路由，保持产品回环保护原样，先验证真实POST再开始UI授权。
 
 真实验证（未安装更新）：
-- Windows Chromium158.0.8127.89及Camoufox159.0-beta.43，Linux Chromium158：
+- Windows／Linux均为Chromium158.0.8127.89及Camoufox159.0-beta.43，四组合：
   `verify-mcp.py --native-only`全部成功；Windows另有157对照通过。Windows加载的
-  当前entry为`index-CqgYpdr3.js`，Linux使用同一前端的custom-protocol debug构建。
+  最终entry为`index-Dm0bOkwn.js`，Linux使用同一前端的custom-protocol debug构建。
   四客户端逐个连接／断开、单独断开Cursor而其余保留、原有非Fury服务器保留；实际
   本机握手／32工具，明暗900×560／1280×800、键盘与Windows无横向溢出通过。
 - 每个目标内核由普通环境／标签选择创建两份独立确认的授权：只选请求正文及只选
   请求头，之后由真实stdio MCP消费；一次性／同请求重放和另请求拒绝、所选正文／头
   真实存在、未选字段不存在。结果核对实际engine；现有浏览器仅测试拥有者退出时关闭。
 - `node tools/test-assistants.mjs`两个合同回归通过；`npm --prefix desktop run build`
-  177 modules通过，保留3,058.96 kB主包警告。Windows／Linux debug原生构建通过。
+  177 modules通过，保留3,058.91 kB主包警告。Windows／Linux debug原生构建通过。
   `python -B tools/test-fixture-cleanup.py`26项结果OK（15通过、11项平台跳过）；Linux
   同26项结果OK（20通过、6项平台跳过）。原验证器Python／Node语法和`git diff --check`通过。
 - 保留`dist-win/mcp-native-windows-final.log`、`mcp-native-linux-final.log`、
   `mcp-native-nt-environment.log`及对应原生截图作为最小证据；stdio、浏览器、Agent、
   WebView、私有X11及可写夹具退出回收，真实配置／数据／代理未动。
 
-本节客户端独立连接子项已验收；HAR的Windows双核及Linux Chromium原生往返已验收，
-Linux159原生往返仍是开发方待完成的明确矩阵，不借Windows或旧直连证据替它关单。
-AG09父项仍partial：原Firefox Playwright／完整追踪等依赖保留，远程连接器属于原AG10。
-原PM14／EW26／AG17总数及状态不变；先前Rust973项基线复用，不宣称本轮重新运行全套。
+最终补齐失败恢复边界：组件回归先复现HAR请求错误后确认勾选仍为true，错误／未知
+回执会沿用旧确认。原位将上传、控制台、HAR的确认消耗移动到请求之前；成功后仍
+清空HAR字段，失败保留字段草稿但重试必须重新确认，不自动重发。测试同时验证每次
+时长改变清确认、busy锁定、精确run／tab／字段提交，以及复制仅含授权ID、撤销／过期
+不再显示可消费动作。复制使用Node进程内剪贴板替身并恢复全局对象，不读取或覆盖
+真实系统剪贴板；这些是组件合同证据，不称为原生剪贴板验收。Node有／无navigator
+两种环境均通过，避免让测试依赖较新Node的全局浏览器对象。
+
+Linux159沿已批准的内核复用路线取得官方v159.0-beta.43压缩包，GitHub资产摘要、
+源码固定的SHA256及实际文件校验一致；缓存为`dist-win/cores/camoufox-159.0-beta.43-lin.x86_64.zip`，
+1,313,063,487 bytes，SHA256
+`9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2`。
+缓存作为可复用内核输入保留；只在本次隔离夹具安装、运行和回收展开目录，不更新
+真实应用或用户内核。新压缩包的位置明确留存，后续相同输入直接校验复用。
+
+本节客户端独立连接和所选字段一次性HAR的原验收矩阵现均完成：Windows／Linux、
+Chromium158／Camoufox159四组合实际UI授权→MCP消费全部通过，且最终新构建加载、
+精确字段、单次消费／重放、客户端配置隔离和回收均有实际证据。AG09父项仍partial：
+原Firefox Playwright／完整追踪等依赖保留；远程连接器属于原AG10，不借本机配置
+开关替它关单。原PM14／EW26／AG17总数及状态不变；Rust973项旧基线复用，本轮无
+Rust生产代码修改，不宣称重新运行全套。下一原就绪项沿STATE的AG14待应用Cookie，
+不因本节完成而改名、缩范围或注销任何未完父项。

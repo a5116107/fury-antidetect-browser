@@ -3286,3 +3286,31 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - Details and limits remain in PRODUCT_MATURITY §38.17.2. Original parent totals,
   manual-backup preference, no-install boundary and protected historical paths
   remain unchanged.
+
+### 2026-12-13 — final HAR matrix and consume consent on request
+
+- Linux159 native acceptance is now resolved, superseding the earlier same-day
+  pending observation. Both Windows and Linux, Chromium158 and Camoufox159,
+  passed actual UI-created selected-field grants consumed once/replayed by real
+  MCP. The final frontend is Dm0bOkwn; both native debug builds completed before
+  this four-combination run. All fixture/browser/Agent/X11 data was reclaimed.
+- A focused component regression reproduced confirmation remaining true after a
+  failed HAR request. Upload, console and HAR now consume their confirmation
+  before the request, not only after success. A failed draft is retained, but a
+  new attempt requires fresh consent; the browser/tool permission model is intact.
+- Component contracts cover duration/target invalidation, busy guards, error and
+  success, exact run/tab/fields, grant-ID-only copy, revoke and expired receipts.
+  Clipboard is a Node-process fake and its globals are restored; no actual user
+  clipboard observation or write is claimed. The same tests pass with navigator
+  present and absent.
+- Existing Linux159 cache location was not recoverable from bounded known roots.
+  Retained exactly one now-located pinned official archive for repeatable reuse:
+  dist-win/cores/camoufox-159.0-beta.43-lin.x86_64.zip,1313063487B,
+  SHA2569315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2.
+  The official asset digest matches the source catalogue and actual file. Only
+  fixture extraction was installed and reclaimed; this ZIP is reusable cache,
+  not scratch or a user installation. Never redownload that unchanged input.
+- This closes the local HAR/client contract, not AG09's Firefox Playwright/full
+  tracing or AG10 remote MCP. Original PM14/EW26/AG17 totals are retained. STATE
+  explicitly separates remaining developer implementation from real external
+  observations and records the next original ready AG14 Cookie task.
