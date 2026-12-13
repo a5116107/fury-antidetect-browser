@@ -14,7 +14,7 @@ use std::{
 const GRANT_TTL: Duration = Duration::from_secs(5 * 60);
 const MAX_GRANTS: usize = 20;
 const MAX_REQUESTS: usize = 1000;
-pub(crate) const MAX_BODY_BYTES: usize = 64 * 1024;
+const MAX_BODY_BYTES: usize = 64 * 1024;
 const MAX_BODY_PAIRS: usize = 32;
 const MAX_HAR_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ENTRY_BYTES: usize = 128 * 1024;
@@ -264,9 +264,14 @@ pub(crate) struct Sample {
 
 fn bounded_cdp_body(value: &Value) -> Result<Vec<u8>> {
     let text = value["body"].as_str().unwrap_or_default();
-    if value["base64Encoded"] == true {
+    bounded_body(text, value["base64Encoded"] == true)
+}
+
+// Keep one extra byte so both transports can detect truncation at the same limit.
+pub(crate) fn bounded_body(text: &str, encoded: bool) -> Result<Vec<u8>> {
+    if encoded {
         use base64::Engine;
-        let encoded_limit = ((MAX_BODY_BYTES + 1 + 2) / 3) * 4;
+        let encoded_limit = (MAX_BODY_BYTES + 1).div_ceil(3) * 4;
         let take = text.len().min(encoded_limit);
         let aligned = take - (take % 4);
         let decoded =
@@ -833,44 +838,41 @@ pub(super) async fn read(page: &mut Page, fields: Fields, duration: Duration) ->
                 Ok::<u64, anyhow::Error>(start.elapsed().as_millis() as u64)
             }
             .await;
-            if let Ok(_) = observed {
-                if fields.response_body {
-                    let pending = sample
-                        .entries
-                        .iter()
-                        .filter(|e| e.complete && e.response_body_pending)
-                        .map(|e| e.request_id.clone())
-                        .take(MAX_BODY_PAIRS)
-                        .collect::<Vec<_>>();
-                    let body_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-                    for id in pending {
-                        match tokio::time::timeout_at(
-                            body_deadline,
-                            super::timed(
-                                client,
-                                Some(session),
-                                "Network.getResponseBody",
-                                json!({"requestId":id}),
-                            ),
-                        )
-                        .await
-                        {
-                            Ok(Ok(result)) => match bounded_cdp_body(&result) {
-                                Ok(body) => {
-                                    let headers = sample
-                                        .by_id
-                                        .get(&id)
-                                        .map(|index| {
-                                            sample.entries[*index].value["response"]["headers"]
-                                                .clone()
-                                        })
-                                        .unwrap_or(json!([]));
-                                    sample.attach_response_body(&id, &body, headers);
-                                }
-                                Err(_) => sample.mark_body_missing(&id, "response"),
-                            },
-                            _ => sample.mark_body_missing(&id, "response"),
-                        }
+            if observed.is_ok() && fields.response_body {
+                let pending = sample
+                    .entries
+                    .iter()
+                    .filter(|e| e.complete && e.response_body_pending)
+                    .map(|e| e.request_id.clone())
+                    .take(MAX_BODY_PAIRS)
+                    .collect::<Vec<_>>();
+                let body_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+                for id in pending {
+                    match tokio::time::timeout_at(
+                        body_deadline,
+                        super::timed(
+                            client,
+                            Some(session),
+                            "Network.getResponseBody",
+                            json!({"requestId":id}),
+                        ),
+                    )
+                    .await
+                    {
+                        Ok(Ok(result)) => match bounded_cdp_body(&result) {
+                            Ok(body) => {
+                                let headers = sample
+                                    .by_id
+                                    .get(&id)
+                                    .map(|index| {
+                                        sample.entries[*index].value["response"]["headers"].clone()
+                                    })
+                                    .unwrap_or(json!([]));
+                                sample.attach_response_body(&id, &body, headers);
+                            }
+                            Err(_) => sample.mark_body_missing(&id, "response"),
+                        },
+                        _ => sample.mark_body_missing(&id, "response"),
                     }
                 }
             }
@@ -931,8 +933,21 @@ mod tests {
         assert!(text.contains("HEADER_PRIVATE"));
         assert!(text.contains("BODY_PRIVATE"));
         assert!(!text.contains("COOKIE_PRIVATE"));
-        assert!(text.contains("partial") == false);
+        assert!(!text.contains("partial"));
     }
+    #[test]
+    fn raw_and_encoded_bodies_preserve_the_same_overflow_byte() {
+        use base64::Engine;
+        for length in [0, MAX_BODY_BYTES, MAX_BODY_BYTES + 1, MAX_BODY_BYTES * 2] {
+            let text = "a".repeat(length);
+            let encoded = base64::engine::general_purpose::STANDARD.encode(&text);
+            let expected = &text.as_bytes()[..length.min(MAX_BODY_BYTES + 1)];
+            assert_eq!(bounded_body(&text, false).unwrap(), expected);
+            assert_eq!(bounded_body(&encoded, true).unwrap(), expected);
+        }
+        assert!(bounded_body("!!!!", true).is_err());
+    }
+
     #[test]
     fn body_and_archive_sizes_are_capped_without_invalid_json() {
         let mut sample = Sample::new(Fields {

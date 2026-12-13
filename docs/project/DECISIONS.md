@@ -3608,3 +3608,14 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - The regression failed before the fix and passed on Windows and Linux after it.
   See ENVIRONMENT_WORKSPACE §40.7. The original single-preview timeout remains
   a separate observation. No global timeout increase or write retry was added.
+
+## 2026-12-14 — BiDi diagnostics and log retention
+
+- A thread lacking a subscriber could register the shared debug callsite first.
+  Reproduced in isolation by making that ordering explicit. Keep both dispatchers
+  alive in the test. Production logging still uses the configured subscriber.
+  Record cancellation on drop so an outer deadline leaves a distinct outcome.
+- Replace the previous oversized log by rename without unlinking it first. The
+  Windows sharing test verifies preservation during contention and replacement
+  after release. Use owned test directories without changing process-wide paths.
+- See ENVIRONMENT_WORKSPACE §40.8 for results and unresolved observations.

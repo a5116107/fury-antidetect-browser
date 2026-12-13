@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury main tracks owned origin/custom/main. Site cleanup 321b142 synced. BiDi isolation §40.7. One worktree; upstream push disabled; Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No real install/profile/proxy/team service changed.
+Fury main tracks owned origin/custom/main. BiDi timing §40.8 verified Win/Linux. One worktree; upstream push disabled; Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No live install or service changes.
 AG14 encrypted team queue and normal-start flow implemented; disposable PG only. Final Windows authority+two-Agent Chromium PASS, including grant expiry after lock wait, lease replacement and revoke-after-write partial results. Native Windows 1280/900 both themes, keyboard and ORK rotation PASS; broad driver foreground assertion retained, not a full pass. Linux local API+GTK regression PASS. Workspace985pass/2existing ignored predates final server hardening; actual PG checks cover it.
-EW05–08 full-key Gecko CRUD/import/JSON export PASS Win/Linux (§40.4), Agent656pass/2ignored and Linux32 management+6 BiDi pass; dual-core lifecycle pass. Native both OS edit/delete/readback,2 sizes/themes and actual save/cancel/file readback PASS (§40.5). Win native import10k1298/1447ms; Linux native JSON immediate import PASS; wider file/Header/10k controls open. EW11/13/14/22 Gecko default-container site Cookie cleanup, Win/Linux native and API pass. Cross-endpoint blocking fixed. Single-browser startup timeout cause and cache isolation open; don't close parents. FPI+CHIPS guarded; raw BiDi incomplete. Plain internal-host CONNECT has no capability/body; diagnostics retained, no blanket routing change. EW12 Win sources absent; no second tree. No live handles. Protected scratch host/operator (§DECISIONS).
+EW05–08 Gecko CRUD/JSON PASS (§40.4). Win Agent659pass/2ignored, Linux18 focused pass, dual-core lifecycle pass. Native both OS edit/delete/readback,2 sizes/themes and actual save/cancel/file readback PASS (§40.5). Win native import10k1298/1447ms; Linux native JSON immediate import PASS; wider file/Header/10k controls open. EW11/13/14/22 Gecko default-container site Cookie cleanup, Win/Linux native and API pass. 6/6 blank starts PASS. Next capture a failing first preview with stage and close outcome. Prior unavailable + cleanupFailed unresolved. Cache isolation open, don't close parents. FPI+CHIPS guarded; raw BiDi incomplete. Plain internal-host CONNECT has no capability/body; diagnostics retained, no blanket routing change. EW12 Win sources absent; no second tree. Protected scratch host/operator (§DECISIONS).
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -28,7 +28,7 @@ EW05–08 full-key Gecko CRUD/import/JSON export PASS Win/Linux (§40.4), Agent6
   Linux team GTK not inferred. Source synced0f5f9b4; Firefox partition remains.
 - EW05–08 Chromium flows verified; managed Firefox exact-key CRUD/import/JSON
   export pass both OS (§40.4); native both OS edit/delete/file save pass (§40.5).
-  Linux wider import matrix, team/pending, startup timeout and FPI+CHIPS remain;
+  Timing verified (§40.8). Linux imports, team, timeout cause and FPI+CHIPS remain;
   private-mode/unknown provenance stays read-only, no implicit store mapping.
 - EW11/14 Chromium four types and Firefox three local types (§40.6) signed preview/
   apply/recheck/stale/partial/permission flows pass. Complete missing dual-core
@@ -36,8 +36,8 @@ EW05–08 full-key Gecko CRUD/import/JSON export PASS Win/Linux (§40.4), Agent6
   green unsupported types. Actual Chromium team typed flows already pass.
 - EW12 Linux158 patched core+owned helper+GTK strict matrix pass: A delta1 and
   third-party/B/C/sibling/other-port delta0 (§37.5); original delta2 red retained.
-  Windows new-core build and same strict/native matrix remain; old Windows/Linux
-  cores stay read-only unsupported. No installed-core replacement authorized here.
+  Windows core/src lacks BUILD.gn and chrome/VERSION. Build and rerun strict/native
+  checks when sources return. Old cores stay read-only unsupported. No installed-core replacement authorized here.
 - EW13 actual159 site Cookies, LocalStorage/IndexedDB clear and partition/container
   retention pass. CacheStorage read-only identity, IDB key-generator metadata,
   FPI+CHIPS write qualification and single-origin HTTP-cache implementation open.
@@ -67,7 +67,7 @@ EW05–08 full-key Gecko CRUD/import/JSON export PASS Win/Linux (§40.4), Agent6
   and final two-hop egress. CP1–3 pass; CP4 real10-row timing needs operator repaste.
   Checker429 vs alternate200 is lookup-limit, not general proxy failure. Never
   silently change a running environment's exit; URL templates are not live proof.
-- PM12 device holder supplies physical handset and exercises installed APK TLS/
+- PM12 no Android/ADB interface found. Device holder supplies phone for APK TLS/
   pair/revoke/offline/start/stop/tasks; emulator proof is distinct.
 - PM14 operator supplies owned feed/certificate and actual signed target update;
   second physical machine/OS-bound data/agreed dataset/window for restore/RTO.

@@ -16,10 +16,10 @@
 //! something anyone who can read the log could read instead, and more of it.
 //!
 //! WHAT IT COSTS, and it is a real cost for this product: a persistent record
-//! of when this machine ran profiles. It is capped and it is coarse — `info`,
+//! of when this machine ran profiles. It rotates on startup and defaults to `info`,
 //! which is "downloading the core", "the profile closed", not a trace of
 //! browsing — and it can be deleted at any time; the agent makes a new one and
-//! carries on. FURY_LOG=off turns it off entirely.
+//! carries on. FURY_LOG=off disables the file. Stderr stays available.
 
 use std::path::PathBuf;
 
@@ -37,10 +37,8 @@ const MAX_BYTES: u64 = 4 * 1024 * 1024;
 ///
 /// Returns the file it will write to, so the caller can say where it is.
 pub fn start() -> Option<PathBuf> {
-    let filter = || {
-        tracing_subscriber::EnvFilter::try_from_default_env()
-            .unwrap_or_else(|_| "fury_agent=info".into())
-    };
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| "fury_agent=info".into());
 
     // A terminal still gets what it always got. The CLI is used by people who
     // are watching it run, and a command whose output moved into a file it does
@@ -49,53 +47,32 @@ pub fn start() -> Option<PathBuf> {
 
     let path = match std::env::var("FURY_LOG").as_deref() {
         Ok("off") => None,
-        _ => open().ok(),
+        _ => prepare_log(crate::paths::log_file()).ok(),
     };
 
-    match path {
-        Some(path) => {
-            let for_writer = path.clone();
-            tracing_subscriber::registry()
-                .with(filter())
-                .with(to_stderr)
-                .with(
-                    tracing_subscriber::fmt::layer()
-                        // Colour codes in a file are noise in every reader that
-                        // is not a terminal, and this file is read in Notepad.
-                        .with_ansi(false)
-                        // Opened per line rather than held: the agent logs a
-                        // handful of lines a minute at this level, and a handle
-                        // held for the life of the process is a file nobody can
-                        // delete on Windows -- including the person clearing
-                        // space, and including the rotation below.
-                        .with_writer(move || {
-                            std::fs::OpenOptions::new()
-                                .create(true)
-                                .append(true)
-                                .open(&for_writer)
-                                // A log that cannot be written must not stop the
-                                // agent: a read-only disk is a bad day, not a
-                                // reason to refuse to hold profiles.
-                                .map(BoxedWrite::File)
-                                .unwrap_or(BoxedWrite::Sink)
-                        }),
-                )
-                .init();
-            Some(path)
-        }
-        None => {
-            tracing_subscriber::registry()
-                .with(filter())
-                .with(to_stderr)
-                .init();
-            None
-        }
-    }
+    let file = path.clone().map(|path| {
+        // Opening per line lets Windows users move or clear an active log.
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(move || {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&path)
+                    .map(BoxedWrite::File)
+                    .unwrap_or(BoxedWrite::Sink)
+            })
+    });
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(to_stderr)
+        .with(file)
+        .init();
+    path
 }
 
-/// Makes the directory, rotates what is there, and hands back the path.
-fn open() -> std::io::Result<PathBuf> {
-    let path = crate::paths::log_file();
+/// Prepare the log at startup, retaining the last oversized file.
+fn prepare_log(path: PathBuf) -> std::io::Result<PathBuf> {
     let dir = path.parent().expect("log_file always has a parent");
     std::fs::create_dir_all(dir)?;
     // The data directory is owner-only and this is inside it; said again here
@@ -108,7 +85,7 @@ fn open() -> std::io::Result<PathBuf> {
     // line is being written is a race for no benefit.
     if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_BYTES {
         let previous = path.with_extension("log.1");
-        let _ = std::fs::remove_file(&previous);
+        // Replace in one rename. If the active file is busy, keep both files.
         let _ = std::fs::rename(&path, &previous);
     }
     Ok(path)
@@ -140,33 +117,58 @@ impl std::io::Write for BoxedWrite {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn a_busy_active_log_preserves_the_previous_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let home = crate::tmp::TempDir::new("log-busy");
+        let path = prepare_log(home.join("logs/agent.log")).unwrap();
+        let previous = path.with_extension("log.1");
+        std::fs::write(&previous, b"keep").unwrap();
+        let busy = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .share_mode(1 | 2) // Allow reads and writes, but keep Windows from renaming.
+            .open(&path)
+            .unwrap();
+        busy.set_len(MAX_BYTES + 1).unwrap();
+        prepare_log(path.clone()).unwrap();
+        assert_eq!(std::fs::read(&previous).unwrap(), b"keep");
+        assert_eq!(path.metadata().unwrap().len(), MAX_BYTES + 1);
+        drop(busy);
+        prepare_log(path).unwrap();
+        assert_eq!(previous.metadata().unwrap().len(), MAX_BYTES + 1);
+    }
+
     #[test]
     fn a_log_that_has_grown_past_the_cap_is_kept_as_the_previous_one() {
-        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let home = std::env::temp_dir().join("fury-log-rotate-test");
-        std::fs::remove_dir_all(&home).ok();
-        // SAFETY: the mutex above is what makes this single-threaded.
-        unsafe { std::env::set_var("FURY_HOME", &home) };
+        let home = crate::tmp::TempDir::new("log-rotate");
+        let log = home.join("logs/agent.log");
+        let previous = log.with_extension("log.1");
+        let path = prepare_log(log.clone()).unwrap();
+        assert_eq!(path, log);
+        assert!(path.parent().unwrap().is_dir());
 
-        // First run: the directory does not exist yet, which is the ordinary
-        // case on a machine that has just installed the application.
-        let path = open().expect("a log in a fresh data directory");
-        assert_eq!(path, crate::paths::log_file());
-        std::fs::write(&path, vec![b'x'; (MAX_BYTES + 1) as usize]).unwrap();
+        // At the threshold both the active file and its predecessor survive.
+        std::fs::write(&previous, b"older").unwrap();
+        let current = std::fs::File::create(&path).unwrap();
+        current.set_len(MAX_BYTES).unwrap();
+        prepare_log(log.clone()).unwrap();
+        assert_eq!(std::fs::read(&previous).unwrap(), b"older");
+        assert_eq!(path.metadata().unwrap().len(), MAX_BYTES);
+        current.set_len(MAX_BYTES + 1).unwrap();
+        drop(current);
+        prepare_log(log.clone()).unwrap();
+        assert_eq!(previous.metadata().unwrap().len(), MAX_BYTES + 1);
+        assert!(!path.exists());
 
-        let again = open().expect("a log beside a full one");
-        let previous = path.with_extension("log.1");
-        assert!(previous.exists(), "the full one is kept as .1");
-        assert!(!again.exists() || again.metadata().unwrap().len() == 0,
-                "and the next line starts a new file");
-
-        // A third run must not lose the rotated copy to a second rotation of an
-        // empty file, and must not stack .1.1 files either.
-        let _ = open().expect("a third run");
-        assert!(previous.exists());
-        assert!(!previous.with_extension("log.1").exists());
-
-        unsafe { std::env::remove_var("FURY_HOME") };
-        std::fs::remove_dir_all(&home).ok();
+        // Opening again without an active log must preserve the rotated copy.
+        prepare_log(log).unwrap();
+        assert_eq!(previous.metadata().unwrap().len(), MAX_BYTES + 1);
+        assert_eq!(
+            std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+            1
+        );
     }
 }

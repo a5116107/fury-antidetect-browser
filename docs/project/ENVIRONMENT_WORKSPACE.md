@@ -1451,5 +1451,28 @@ Windows Agent 全量 656 通过、2 既有忽略，Linux BiDi 6 通过。最终�
 Windows 和 Linux 重验真实 Camoufox 清理、存储、重开、API 权限及原生界面。
 Windows 原首次预览入口两宽度通过，10k 为 1298／1447ms。证据为
 `dist-win/site-bidi-{agent,windows,linux,first-preview}.log`。§40.5 单次预览
-超时原日志仍保留，跨环境阻塞与该次故障的因果关系尚未证实。后续需按握手、
-会话创建和实际命令分段记录无敏感数据的耗时，依据再次出现的故障定位。
+超时原日志仍保留，跨环境阻塞与该次故障的因果关系尚未证实。分段诊断见 §40.8。
+
+### 40.8 Firefox 分阶段耗时与日志回归（2026-12-14）
+
+已完成握手、会话创建、命令和会话结束的分段诊断。每次只记录固定阶段、毫秒数和结果。
+不记录地址、方法、参数、返回内容或上游错误。原握手 5 秒、命令 25 秒的上限及错误码保留。
+超时或耗时至少 1 秒记为警告，其余为调试级。外层取消单独记为 `cancelled`，没有增加重试。
+
+- `dist-win/site-bidi-timed.log` 保留原 656 通过、1 失败、2 忽略。单跑通过、8 线程失败。
+  让无订阅器线程首先触发同一日志点可单独复现 `missing diagnostic field command`。
+  现在测试同时保留静默和记录两个分发器，使用暂停时钟验证五种事件和敏感信息排除。
+  新增外层取消检查在修复前报 `missing Firefox timing event`，修复后通过。
+- Windows `cargo test --locked -p fury-agent` 659 通过、0 失败、2 既有忽略。
+  Ubuntu `cargo +1.100.0 test --offline --locked -p fury-agent --bin fury-agent -- bidi::tests logging::tests browse::har::tests browse::console::tests --test-threads=8`
+  18 通过。Clippy 检查三个改动文件无告警，其他文件仍有告警。
+- Windows 中间构建连续启动时第二个空白环境首次读取返回 `unavailable`，停止报
+  `ck.cleanupFailed`。当次未保留阶段数据，单独启动 4 次均成功。增加取消记录后的最终
+  `cargo build --locked -p fury-agent --bin fury-agent` 产物 SHA256 前缀 `dfdf739218009d2f`。
+  使用 `tools/verify-front-proxy.py` 的临时目录、已校验内核及 Agent 助手，在一个隔离 Agent
+  中用 Camoufox 159 依次启动六个新空白环境，立即读取站点概览并关闭。首次读取 6/6 为
+  `observed`，关闭 6/6 为 `acknowledged`。四阶段最大耗时分别为 215、1152、655、11 ms。
+  检查了诊断字段和临时目录回收。未重现的原生首次预览超时和上述关闭失败仍待定位。
+- 日志轮转测试改用独立目录。文件占用时保留前一份日志，释放后再轮转。实际进程验证
+  `FURY_LOG=off` 保留原文件、启用后轮转并正常追加。合并两处重复的有界解码，保留溢出
+  标识字节和各自的输入检查。原父任务总数和状态不变。

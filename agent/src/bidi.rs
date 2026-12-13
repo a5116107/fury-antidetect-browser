@@ -90,6 +90,47 @@ struct Connection {
     owned: bool,
     pub browser_version: Option<String>,
 }
+
+// Never include endpoint, method, arguments, return values or upstream errors.
+struct OperationTiming {
+    stage: &'static str,
+    started: tokio::time::Instant,
+    result: &'static str,
+}
+
+impl Drop for OperationTiming {
+    fn drop(&mut self) {
+        // The caller can cancel a pending operation before its own timer fires.
+        let elapsed_ms = self.started.elapsed().as_millis() as u64;
+        let stage = self.stage;
+        let result = self.result;
+        if result == "timeout" || elapsed_ms >= 1000 {
+            tracing::warn!(stage, elapsed_ms, result, "Slow Firefox operation");
+        } else {
+            tracing::debug!(stage, elapsed_ms, result, "Firefox operation");
+        }
+    }
+}
+
+async fn timed<T, E: Into<anyhow::Error>>(
+    stage: &'static str,
+    limit: std::time::Duration,
+    work: impl std::future::Future<Output = std::result::Result<T, E>>,
+) -> Result<T> {
+    let mut timing = OperationTiming {
+        stage,
+        started: tokio::time::Instant::now(),
+        result: "cancelled",
+    };
+    let outcome = tokio::time::timeout(limit, work).await;
+    timing.result = match &outcome {
+        Err(_) => "timeout",
+        Ok(Err(_)) => "failed",
+        Ok(Ok(_)) => "ok",
+    };
+    outcome.context("core.browserTimeout")?.map_err(Into::into)
+}
+
 impl Connection {
     pub async fn connect(ws: &str) -> Result<Self> {
         let parsed = reqwest::Url::parse(ws)?;
@@ -101,11 +142,12 @@ impl Connection {
                 && parsed.query().is_none(),
             "core.protocolUnsupported"
         );
-        let (socket, _) = tokio::time::timeout(
+        let (socket, _) = timed(
+            "handshake",
             std::time::Duration::from_secs(5),
             tokio_tungstenite::connect_async(ws),
         )
-        .await.context("core.browserTimeout")??;
+        .await?;
         let mut client = Self {
             socket: Some(socket),
             next: 1,
@@ -141,12 +183,15 @@ impl Connection {
                 // Never echo upstream messages: a failure can contain text
                 // entered into a password or an authenticated page address.
                 ensure!(value["type"] == "success", "core.browserOperationFailed");
-                return Ok(value["result"].clone());
+                return Ok::<_, anyhow::Error>(value["result"].clone());
             }
         };
-        tokio::time::timeout(std::time::Duration::from_secs(25), action)
-            .await
-            .context("core.browserTimeout")?
+        let stage = match method {
+            "session.new" => "session_start",
+            "session.end" => "session_end",
+            _ => "command",
+        };
+        timed(stage, std::time::Duration::from_secs(25), action).await
     }
     async fn receive(&mut self) -> Result<Value> {
         let socket = self.socket.as_mut().context("core.protocolUnsupported")?;
@@ -216,12 +261,9 @@ impl Connection {
         let deadline = start + duration;
         let mut sample = new_sample();
         let result = async {
-            loop {
-                match tokio::time::timeout_at(deadline, self.receive()).await {
-                    Ok(event) => {
-                        if sample_bidi(&mut sample, &event?, context) { break; }
-                    },
-                    Err(_) => break,
+            while let Ok(event) = tokio::time::timeout_at(deadline, self.receive()).await {
+                if sample_bidi(&mut sample, &event?, context) {
+                    break;
                 }
             }
             Ok::<_, anyhow::Error>(())
@@ -388,21 +430,10 @@ impl Drop for Connection {
         }
     }
 }
+
 fn decode_har_bytes(value: &Value) -> Result<Vec<u8>> {
-    use anyhow::Context;
-    let limit=crate::browse::har::MAX_BODY_BYTES;
-    let kind=value["type"].as_str().unwrap_or("string");
-    let data=value["value"].as_str().context("page.harBodyMissing")?;
-    if kind=="base64" {
-        use base64::Engine;
-        let encoded_limit=((limit+1+2)/3)*4;
-        let take=data.len().min(encoded_limit);
-        let aligned=take-(take%4);
-        let decoded=base64::engine::general_purpose::STANDARD.decode(&data.as_bytes()[..aligned])?;
-        Ok(decoded.into_iter().take(limit+1).collect())
-    } else {
-        Ok(data.as_bytes().iter().copied().take(limit+1).collect())
-    }
+    let text = value["value"].as_str().context("page.harBodyMissing")?;
+    crate::browse::har::bounded_body(text, value["type"] == "base64")
 }
 
 fn decode(value: &Value, depth: usize) -> Result<Value> {
@@ -651,6 +682,76 @@ pub async fn import(ws: &str, cookies: &[Value]) -> Result<crate::cookies::Impor
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn diagnostic_stages_exclude_browser_content_and_preserve_timeout_code() {
+        let home = crate::tmp::TempDir::new("bidi-log");
+        let path = home.join("diagnostics.log");
+        // Keep both dispatchers registered so a callsite first reached on an
+        // unsubscribed thread cannot cache Interest::never for every thread.
+        let _silent = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::new());
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .without_time()
+            .with_writer(std::fs::File::create(&path).unwrap())
+            .finish();
+        let guard = tracing::subscriber::set_default(subscriber);
+        // A parallel test with no subscriber may hit the debug callsite first.
+        tokio::task::spawn_blocking(|| {
+            tokio::runtime::Handle::current().block_on(timed(
+                "command",
+                std::time::Duration::from_secs(1),
+                std::future::ready(Ok::<_, anyhow::Error>(())),
+            ))
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        let limit = std::time::Duration::from_secs(5);
+        let pending = std::future::pending::<Result<()>>();
+        let timeout = timed("handshake", limit, pending).await.unwrap_err();
+        assert_eq!(timeout.to_string(), "core.browserTimeout");
+        let failure = timed("command", limit, async {
+            Err::<(), _>(anyhow::anyhow!("PRIVATE_FAILURE"))
+        })
+        .await;
+        assert_eq!(failure.unwrap_err().to_string(), "PRIVATE_FAILURE");
+        let response = timed("session_start", limit, async {
+            Ok::<_, anyhow::Error>("PRIVATE_RESULT")
+        })
+        .await;
+        assert_eq!(response.unwrap(), "PRIVATE_RESULT");
+        timed("session_end", limit, async {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            Ok::<_, anyhow::Error>(())
+        })
+        .await
+        .unwrap();
+
+        let cancelled = timed("command", limit, std::future::pending::<Result<()>>());
+        let outer = tokio::time::timeout(std::time::Duration::from_secs(2), cancelled);
+        assert!(outer.await.is_err());
+        drop(guard);
+        let log = std::fs::read_to_string(path).unwrap();
+        assert!(!log.contains("PRIVATE"));
+        let mut events = log.lines().filter(|line| line.contains("Firefox operation"));
+        for (level, stage, elapsed, result) in [
+            ("WARN", "handshake", 5000, "timeout"),
+            ("DEBUG", "command", 0, "failed"),
+            ("DEBUG", "session_start", 0, "ok"),
+            ("WARN", "session_end", 1000, "ok"),
+            ("WARN", "command", 2000, "cancelled"),
+        ] {
+            let line = events.next().expect("missing Firefox timing event");
+            assert!(line.contains(level), "wrong level for {stage}");
+            let fields = format!(r#"stage="{stage}" elapsed_ms={elapsed} result="{result}""#);
+            assert!(line.ends_with(&fields), "incorrect timing fields for {stage}");
+        }
+        assert!(events.next().is_none());
+    }
+
     #[tokio::test]
     async fn stalled_handshake_does_not_block_another_browser() {
         use tokio::{net::TcpListener, time::{timeout, Duration}};
@@ -746,7 +847,6 @@ mod tests {
             ]
         );
     }
-    use super::*;
 
     #[tokio::test]
     async fn incompatible_partitions_fail_preflight_before_a_valid_earlier_cookie_is_written() {
