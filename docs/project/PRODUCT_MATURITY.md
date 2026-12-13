@@ -3687,14 +3687,19 @@ tools/verify-mcp.py`通过。先前已在真实Chromium157与Camoufox159上完�
 页面HAR采集、所选头／正文、未选字段隔离、跨标签拒绝、授权一次消费／同请求重放与
 资源释放验收；此证据不包含桌面授权UI往返。
 
-桌面原生UI双向验收仍partial：正式Tauri debug构建完成，尝试从当前Windows桌面逐
-客户端连接／断开及UI创建HAR授权后交给MCP消费时，WebView2子进程接收了
-`--remote-debugging-port=9336`，但端口无监听；直连探测最终`TimeoutError('timed out')`，
-其余进程／Agent仍运行。最小诊断保留于`dist-win/mcp-native-nt-failure-desktop.log`。
-下次可执行条件：本机WebView2调试端口实际监听，再执行：
+桌面原生UI双向验收仍partial：正式Tauri debug构建完成。当前Windows已安装Fury保持
+运行且其数据／配置未改。隔离`target/debug`程序的WebView2子进程接收了
+`--remote-debugging-port=9336`，随机loopback端口和`--remote-debugging-port=0`亦被传入；
+三种探测均无监听，自动端口模式的隔离WebView目录没有生成`DevToolsActivePort`。
+这表明仅调整端口分配不解除阻塞；当前证据还未定位到WebView2自身、宿主环境或启动路径
+中的具体原因，故不将之前的假设写成根因。最终诊断保留于
+`dist-win/mcp-native-nt-failure-desktop.log`，进程日志显示端口参数已抵达子进程。
+未完成桌面连接器／HAR原生回环。下次仅在隔离WebView实际监听后继续：
 
 ```powershell
 python tools/verify-mcp.py --agent target/release/fury-agent.exe --core dist-win/cores/157.0.8103.39/Fury/chrome.exe --desktop target/debug/fury-desktop.exe --native-only
 ```
 
-完成原生UI连接隔离及授权往返；不得将旧截图或MCP直连授权冒充该证据。
+完成原生UI连接隔离及授权往返；不得将旧截图或MCP直连授权冒充该证据。Windows原生UI
+诊断不能代表Linux结果；Linux完整矩阵仍按原状态单独待验。此次未安装更新、未关闭已
+运行的桌面应用、未操作真实浏览器／代理／数据。
