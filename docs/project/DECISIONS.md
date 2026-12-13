@@ -3578,3 +3578,11 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - Final verifier also reran actual original Chromium900 native import: PASS,
   10k1274ms and normal cleanup. Static Python F/E9, JS syntax and diff pass;
   unchanged Rust implementation reuses its matching654-test receipt.
+
+## 2026-12-13 — Linux native immediate JSON import verified
+
+- Existing GTK/X11 journey now types actual JSON, previews duplicate/invalid rows,
+  explicitly confirms the selected valid record, and independently reads its
+  native session/provenance back. Same run completes real file export and cleanup.
+- Closes the Linux immediate JSON sub-observation, not file/Header/10k matrix,
+  team/offline pending, FPI+CHIPS, site cleanup or the original parent acceptance.

@@ -590,6 +590,19 @@ def native_linux_transfer(args,agent,home,profile,stack):
         # Offscreen accessibility entries are not clickable GTK controls.
         linux["capture_window"](desktop.pid,1280,800,HERE.parent/"dist-win"/"gecko-cookie-linux-before-export.png")
     action("Import / export",Atspi.Role.PAGE_TAB)
+    if gecko:
+        action("Import cookies")
+        value=json.dumps([dict(name="linux_native_import",value="LINUX_EARLIER",domain="check.invalid",path="/"),
+            dict(name="linux_native_import",value="LINUX_SELECTED",domain="check.invalid",path="/"),
+            dict(name="invalid_tail",value="LINUX_INVALID",domain=".com",path="/")])
+        fill("Paste Cookie data",value);action("Preview import")
+        action("Confirm importing 1 selected records and updating matching existing keys.",Atspi.Role.CHECK_BOX)
+        action("Import 1 records")
+        readback(lambda rows:any(row["name"]=="linux_native_import" and row["value"]=="LINUX_SELECTED"
+            and row["partition"]["type"]=="gecko" and row["session"] is True for row in rows))
+        original=actual()
+        assert len(original)==2 and not any(row["name"]=="invalid_tail" for row in original)
+        print("GECKO_COOKIE_IMPORT_LINUX_NATIVE: PASS (actual X11 typed JSON, duplicate/invalid preview, explicit confirmation, selected write and independent native session/provenance readback)",flush=True)
     action("Export cookies")
     button("Review export").get_action_iface().do_action(0)
     consent=f"I confirm exporting these {len(original)} records containing login data."

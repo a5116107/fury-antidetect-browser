@@ -1383,6 +1383,7 @@ COOKIE_EXPORT_NATIVE_1280: PASS
 COOKIE_EXPORT_NATIVE_900: PASS
 # Linux原verify-focus加 --cookie-import --native-only --desktop <GTK产物>
 GECKO_COOKIE_CRUD_LINUX_NATIVE: PASS
+GECKO_COOKIE_IMPORT_LINUX_NATIVE: PASS
 COOKIE_EXPORT_LINUX_NATIVE: PASS
 COOKIE_IMPORT_CLEANUP: PASS
 LINUX_X11_CLEANUP: PASS
@@ -1402,3 +1403,8 @@ Firefox团队、离线待应用、Linux完整原生导入、FPI＋CHIPS组合可
 同一最终验证器重跑原Chromium900原生导入入口退出0，10k1274ms，确认新增Gecko
 分支未损坏原Header／文件／分页／确认和草稿流程。Python F/E9及两个JS语法／diff
 检查通过；未为本段纯验证器变化重跑无变化的654项Rust套件，沿§40.4既有证据。
+
+Linux 同一最终原生旅程现补齐即时 JSON 导入：真实 X11 键盘输入、重复项保留后项、
+无效公共后缀行不写、显式选中确认、真实导入后由原生 jar 独立读回 session 和
+Gecko 来源。随后原 GTK 文件导出及全套回收仍通过；该子观察不外推为 Linux
+Header／文件／10k 完整导入矩阵已验。父任务总量与未完成项不变。
