@@ -52,6 +52,13 @@ try{
   {index:2,line:2,format:"json",state:"duplicate",code:null,superseded_by:1,cookie:{name:"duplicate",domain:"example.test",path:"/"},effect:"update"},
   {index:3,line:3,format:"json",state:"invalid",code:"ci.invalid",superseded_by:null,cookie:{},effect:"add"}],ready:[1],capacity_ok:true,engine:"chromium",offset:0,next_offset:null});
  api.applyCookieImport=async()=>{active=true;stage="exchanging";requested=false;return new Promise((res,rej)=>{complete=res;reject=rej}) as any};
+ let pending:any=null,pendingWrites=0,pendingFailure=false,pendingHold=false,pendingRead:any=null;
+ api.pendingCookies=async()=>pendingHold?new Promise(res=>{pendingRead=res}) as any:{pending:structuredClone(pending)};
+ api.previewPendingCookies=async(...args:any[])=>{const plan=await (api.previewCookieImport as any)(...args);return {...plan,rows:plan.rows.map((row:any)=>({...row,effect:"upsert"}))}};
+ api.stagePendingCookies=async()=>{pendingWrites++;pending={version:"version-"+pendingWrites,created_at:1700000000,state:"queued",valid:true,total:1,rows:[{index:1,line:1,format:"json",cookie:{name:"pending-fixture",domain:"example.test",path:"/"}}],outcome:null,offset:0,next_offset:null};if(pendingFailure){pendingFailure=false;throw {code:"ck.outcomeUnknown"}}return {pending:structuredClone(pending)}};
+ api.cancelPendingCookies=async(_id,_origin,_request,version)=>{if(version!==pending?.version)throw {code:"cp.changed"};pending.state="cancelled";return {pending:structuredClone(pending)}};
+ (window as any).pendingWrites=()=>pendingWrites;(window as any).pendingFail=()=>{pendingFailure=true};
+ (window as any).pendingHold=()=>{pendingHold=true};(window as any).pendingReadWaiting=()=>!!pendingRead;(window as any).pendingRelease=()=>{pendingHold=false;pendingRead?.({pending:{...pending,rows:[{index:1,cookie:{name:"late-other-workspace",domain:"private.invalid"}}]}})};
  (window as any).importFinish=()=>{active=false;complete?.({state:"applied",reason:null,applied:1,failed:0,not_run:0,results:[{index:1,state:"applied"}]})};
  api.cookieOperation=async(_id,_request,cancel)=>{if(cancel&&stage==="starting"){requested=true;setTimeout(()=>{active=false;reject?.({code:"ck.cancelled"})},120)}return {active,operation:{stage,can_cancel:stage==="starting",cancel_requested:requested}}};
  let siteDone:any=null,siteInput:any=null;(window as any).siteWrites=0;
@@ -71,7 +78,7 @@ try{
   return new Promise((res,rej)=>{activityDone=res;activityReject=rej;});
  }) as any;
  (window as any).activityFinish=(busy=false)=>activityDone?.({...activityResult,...busy?{history_state:"busy",retained_visits:null,items:activityResult.items.map(row=>({...row,retained_visits:null}))}:{}});
- function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);(window as any).cleanupEngine=(gecko:boolean)=>setProfile((p:any)=>({...p,overrides:gecko?{core_version:"camoufox-159.0-beta.43"}:{}}));(window as any).cleanupGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","manage_site_data"]:["view","launch","export_cookies"]}));(window as any).activityGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","read_site_activity"]:["view","launch"]}));(window as any).exportGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","export_cookies","manage_site_data"]:["view","launch"]}));return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};
+ function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);(window as any).pendingProfile=(local:boolean,running=false)=>setProfile((p:any)=>({...p,origin:local?"local":"team",running,overrides:{},permissions:local?[]:["view","launch"]}));(window as any).cleanupEngine=(gecko:boolean)=>setProfile((p:any)=>({...p,overrides:gecko?{core_version:"camoufox-159.0-beta.43"}:{}}));(window as any).cleanupGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","manage_site_data"]:["view","launch","export_cookies"]}));(window as any).activityGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","read_site_activity"]:["view","launch"]}));(window as any).exportGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","export_cookies","manage_site_data"]:["view","launch"]}));return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};
  createRoot(document.getElementById("root")!).render(<App/>);
  `;
  server=await createServer({root,server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error',plugins:[{
@@ -237,6 +244,34 @@ try{
  await dialog.getByRole('checkbox',{name:/^IndexedDB 数据库/}).check();await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText('IndexedDB 1 个数据库',{exact:true}).waitFor();assert.equal(await dialog.getByText('Cookie 2 条',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.siteWrites),2);
  console.log('SITE_CLEANUP_UI: PASS (real components with synthetic transport; manage without export; export-only denial; missing-page recovery; explicit irreversible consent; real partial counts; recheck is read-only; current-right and late-result isolation)');
  console.log('ACTIVITY_UI_FAILURES: PASS (real components with synthetic transport; explicit permission grant/revoke and late-result isolation; loading/cancel; native-history busy uses unknown rather than zero; retained snapshots released)');
+ await page.evaluate(()=>window.pendingProfile(true));
+ await dialog.getByRole('tab',{name:'导入 / 导出',exact:true}).click();await button('导入 Cookie').click();
+ await button('下次启动时应用').click();
+ await page.locator('#cookie-import-input').fill('Cookie: pending-fixture=PRIVATE_PENDING_DRAFT');
+ await button('预览导入').click();await dialog.getByText('共识别 3 条记录',{exact:true}).waitFor();
+ assert.equal(await button('保存 1 条，待下次启动').isDisabled(),true);
+ await dialog.getByRole('checkbox',{name:'确认将所选 1 条保存到下次正常启动时导入，并在当时更新匹配的已有键。',exact:true}).check();
+ await button('保存 1 条，待下次启动').click();await dialog.getByText('等待正常启动',{exact:true}).waitFor();
+ assert.equal(await page.locator('#cookie-import-input').inputValue(),'');assert.equal(await page.evaluate(()=>window.pendingWrites()),1);
+ assert.ok(!(await dialog.innerText()).includes('PRIVATE_PENDING_DRAFT'));
+ await button('清除待应用记录').click();
+ await page.getByRole('dialog').filter({hasText:'清除此版本的 Cookie 待应用记录？'}).last().getByRole('button',{name:'取消',exact:true}).click();
+ await dialog.getByText('等待正常启动',{exact:true}).waitFor();
+ await button('清除待应用记录').click();
+ await page.getByRole('dialog').filter({hasText:'清除此版本的 Cookie 待应用记录？'}).last().getByRole('button',{name:'清除待应用记录',exact:true}).click();
+ await dialog.getByText('已清除待应用记录，不再执行',{exact:true}).waitFor();
+ await page.locator('#cookie-import-input').fill('Cookie: pending-fixture=PRIVATE_FAILED_DRAFT');await button('预览导入').click();
+ await dialog.getByRole('checkbox',{name:'确认将所选 1 条保存到下次正常启动时导入，并在当时更新匹配的已有键。',exact:true}).check();
+ await page.evaluate(()=>window.pendingFail());await button('保存 1 条，待下次启动').click();
+ await dialog.getByText('请先刷新核对已保存版本，再决定是否重新提交。本次保存结果尚未确认。',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>window.pendingWrites()),2);assert.equal(await button('保存 1 条，待下次启动').isDisabled(),true);
+ await page.evaluate(()=>{window.pendingHold();window.pendingProfile(true,true)});
+ await page.waitForFunction(()=>window.pendingReadWaiting());
+ await page.evaluate(()=>window.pendingProfile(false));await page.evaluate(()=>window.pendingRelease());
+ assert.equal(await page.locator('#cookie-import-input').inputValue(),'');
+ assert.equal(await dialog.getByText('late-other-workspace',{exact:false}).count(),0);
+ assert.equal(await dialog.getByRole('group',{name:'导入时机'}).count(),0);
+ console.log('COOKIE_PENDING_UI: PASS (actual component; explicit next-start consent; secret release; cancel and confirm; uncertain save reconciles metadata without replay; revoked workspace/late-read isolation)');
  assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);
  console.log('EW05_COOKIE_UI: PASS (real component; metadata masking; on-demand reveal; create/edit/reopen/conflict/delete; peer preservation; search; phases/cancel; draft guard; revoked rights; 2 themes/2 sizes; keyboard; console/page/network errors=0)');
 }catch(error){

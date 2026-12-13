@@ -11,6 +11,7 @@ use std::future::Future;
 mod importing;
 mod exporting;
 mod cleaning;
+pub(crate) use importing::{deferred_prepare, deferred_preview, Token as ImportToken};
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]

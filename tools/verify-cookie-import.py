@@ -10,12 +10,165 @@ import json
 import os
 from pathlib import Path
 import runpy
+import sqlite3
 import time
 import uuid
 
 HERE = Path(__file__).resolve().parent
 IDENTITY = runpy.run_path(str(HERE / "verify-identity.py"))
 HELPERS = IDENTITY["HELPERS"]
+
+
+class PendingOrigin(IDENTITY["Origin"]):
+    """A fixture page can mutate its own peer Cookie during a managed batch."""
+    def do_GET(self):
+        if self.path != "/pending-mutation":
+            return super().do_GET()
+        body = b'''<!doctype html><title>Pending Cookie fixture</title><script>
+        const check=setInterval(()=>{if(document.cookie.includes('pending_bulk_0=')){
+          document.cookie='retained_peer=PAGE_CHANGED; Path=/; SameSite=Lax';clearInterval(check);
+        }},1);</script>'''
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def verify_pending(agent, profile, home):
+    def command(operation, request=None, code=None):
+        return agent.call("profile.cookies.pending", dict(id=profile,
+            request_id=request or str(uuid.uuid4()), operation=operation), error=code is not None, code=code)
+
+    def inspect():
+        return command(dict(action="inspect"))["pending"]
+
+    def prepare(rows):
+        input = dict(text=json.dumps(rows),target="")
+        plan = command(dict(action="preview",input=input))
+        assert "PENDING_SECRET" not in json.dumps(plan)
+        return input, plan
+
+    def stage(rows):
+        input, plan = prepare(rows)
+        request = str(uuid.uuid4())
+        op = dict(action="stage",input=input,token=plan["token"],selected=plan["ready"],ack=True)
+        pending = command(op,request)["pending"]
+        command(op,request,code="ck.alreadyHandled")
+        assert "PENDING_SECRET" not in json.dumps(pending)
+        assert not agent.call("status")["running"],"Staging must not open a browser"
+        return pending
+
+    def cancel(pending, code=None):
+        return command(dict(action="cancel",version=pending["version"]),code=code)
+
+    def actual():
+        return agent.call("profile.cookies.export",dict(id=profile))["cookies"]
+
+    def cookie(name,value,domain="check.invalid",expires=None):
+        return dict(name=name,value=value,domain=domain,path="/",expires=expires or int(time.time())+3600)
+
+    assert inspect() is None
+    peer = cookie("retained_peer","PENDING_SECRET_PEER")
+    agent.call("profile.cookies.import",dict(id=profile,cookies=[peer]))
+    rows = [cookie("queued","PENDING_SECRET_OLD"),cookie("queued","PENDING_SECRET_NEW"),
+            cookie("queued_other","PENDING_SECRET_OTHER","other.invalid")]
+    input, plan = prepare(rows)
+    assert plan["ready"] == [2,3] and plan["capacity_checked"] is False
+    command(dict(action="stage",input=input,token=plan["token"],selected=[2,3],ack=False),code="cp.confirmRequired")
+    changed = dict(input,text=input["text"].replace("PENDING_SECRET_NEW","PENDING_SECRET_TAMPERED"))
+    command(dict(action="stage",input=changed,token=plan["token"],selected=[2,3],ack=True),code="ci.changed")
+    saved = stage(rows)
+    assert saved["state"] == "queued" and saved["total"] == 2
+    assert [row["index"] for row in saved["rows"]] == [2,3]
+    with contextlib.closing(sqlite3.connect(home/"fury.db")) as db:
+        sealed = db.execute("SELECT value FROM agent_settings WHERE key=?",("cookie_pending:"+profile,)).fetchone()[0]
+    assert sealed.startswith("fury:v1:") and "PENDING_SECRET" not in sealed
+    assert not any(c["name"] == "queued" for c in actual())
+    assert inspect()["version"] == saved["version"] and inspect()["state"] == "queued"
+    assert not agent.call("status")["running"],"Temporary export closes normally and never consumes pending work"
+    agent.stop();agent.start()
+    assert inspect()["version"] == saved["version"]
+    opened = agent.call("profile.launch",dict(id=profile,headless=True))
+    assert "ws_endpoint" not in opened and "debug_port" not in opened,"Internal import does not expose a caller-unrequested endpoint"
+    result = inspect()
+    assert result["state"] == "applied" and result["outcome"]["applied"] == 2,result
+    assert [row["index"] for row in result["outcome"]["results"]] == [2,3]
+    cookies = {c["name"]:c["value"] for c in actual()}
+    assert cookies["queued"] == "PENDING_SECRET_NEW" and cookies["retained_peer"] == "PENDING_SECRET_PEER"
+    agent.call("profile.cookies.import",dict(id=profile,cookies=[cookie("queued","PENDING_SECRET_AFTER")]))
+    agent.call("profile.stop",dict(id=profile))
+    agent.call("profile.launch",dict(id=profile,headless=True,cdp=True))
+    assert next(c["value"] for c in actual() if c["name"]=="queued") == "PENDING_SECRET_AFTER","Normal relaunch must not replay the completed version"
+    agent.call("profile.stop",dict(id=profile))
+    marker=home/"profiles"/profile/"pending-owned-marker"
+    marker.write_text("OWNED_PROFILE_DATA",encoding="utf-8")
+    agent.call("profiles.purge",dict(id=profile),error=True)
+    assert marker.read_text(encoding="utf-8")=="OWNED_PROFILE_DATA"
+    assert agent.call("profiles.get",dict(id=profile))["id"]==profile
+    print("COOKIE_PENDING_PURGE_GUARD: PASS (actual IPC refuses live-profile purge; original directory marker and profile record retained)",flush=True)
+    print("COOKIE_PENDING_START: PASS (encrypted selected rows; no staging launch; temporary export preserves queue; Agent restart; normal start applies once; source indices and original peer retained; internal endpoint not returned)",flush=True)
+
+    saved = stage([cookie("cancelled","PENDING_SECRET_CANCEL")])
+    cancel(dict(version=str(uuid.uuid4())),code="cp.changed")
+    assert inspect()["state"] == "queued"
+    cancel(saved);assert inspect()["state"] == "cancelled"
+    fresh = stage([cookie("fresh","PENDING_SECRET_FRESH")])
+    cancel(saved,code="cp.changed")
+    assert inspect()["version"] == fresh["version"]
+    spec = agent.call("profiles.get",dict(id=profile))
+    spec["name"] = "Renamed pending fixture"
+    agent.call("profiles.upsert",spec)
+    assert inspect()["valid"] is True
+    # Ordinary profile edits deliberately preserve fp_seed. Change an allowed
+    # fingerprint field instead of claiming this legacy write reseeded it.
+    seed=spec["fp_seed"];spec["fp_seed"]+=1
+    agent.call("profiles.upsert",spec)
+    spec=agent.call("profiles.get",dict(id=profile))
+    assert spec["fp_seed"]==seed and inspect()["valid"] is True
+    spec["languages"]=["fr-FR","fr"]
+    agent.call("profiles.upsert",spec)
+    assert inspect()["valid"] is False
+    agent.call("profile.launch",dict(id=profile,headless=True),error=True,code="cp.invalidated")
+    assert not agent.call("status")["running"]
+    cancel(fresh)
+    agent.call("profile.cookies.pending",dict(id=profile,server=dict(url="https://fixture.invalid",token="fixture"),
+        operation=dict(action="inspect")),error=True,code="cp.localOnly")
+    print("COOKIE_PENDING_VERSION: PASS (stale cancel denied; new version retained; rename preserved; changed fingerprint blocks normal launch; team actor never falls back to local)",flush=True)
+
+    expires = int(time.time())+3
+    saved = stage([cookie("expired_before_start","PENDING_SECRET_EXPIRED",expires=expires)])
+    time.sleep(max(0,expires-time.time()+0.1))
+    agent.call("profile.launch",dict(id=profile,headless=True),error=True,code="cp.needsReview")
+    result=inspect()
+    assert result["state"] == "needs_review" and result["outcome"]["not_run"] == 1,result
+    assert result["outcome"]["failed"] == 0
+    assert not agent.call("status")["running"]
+    agent.stop();agent.start()
+    agent.call("profile.launch",dict(id=profile,headless=True),error=True,code="cp.needsReview")
+    assert not any(c["name"]=="expired_before_start" for c in actual())
+    cancel(saved)
+    print("COOKIE_PENDING_RECOVERY: PASS (startup revalidates expiry; truthful unsent result; normal cleanup; restart never blindly repeats; temporary inspection remains usable)",flush=True)
+
+    spec=agent.call("profiles.get",dict(id=profile));spec["start_urls"]=["http://check.invalid/pending-mutation"]
+    agent.call("profiles.upsert",spec)
+    bulk=[cookie("pending_bulk_"+str(i),"PENDING_SECRET_BULK",
+        "check.invalid" if i<100 else "pending-"+str(i)+".invalid") for i in range(500)]
+    saved=stage(bulk)
+    agent.call("profile.launch",dict(id=profile,headless=True),error=True,code="cp.needsReview")
+    result=inspect();outcome=result["outcome"]
+    assert 0<outcome["applied"]<500 and outcome["not_run"]>0,result
+    assert outcome["reason"] in ("changed","peers_changed"),result
+    page=command(dict(action="inspect",offset=100))["pending"]
+    assert len(page["rows"])==100 and page["rows"][0]["index"]==101 and page["total"]==500
+    assert page["outcome"]["applied"]==outcome["applied"] and page["outcome"]["results"][0]["index"]==101
+    current={c["name"]:c["value"] for c in actual()}
+    assert current["retained_peer"]=="PAGE_CHANGED"
+    assert current["queued"]=="PENDING_SECRET_AFTER"
+    assert not agent.call("status")["running"]
+    assert "PENDING_SECRET" not in json.dumps(result)
+    cancel(saved)
+    spec["start_urls"]=["http://check.invalid/"];agent.call("profiles.upsert",spec)
+    print("COOKIE_PENDING_PARTIAL: PASS (actual page mutates peer during startup; verified and unsent counts retained; normal close; no peer clearing or automatic replay)",flush=True)
 
 
 def verify(agent, profile):
@@ -308,28 +461,84 @@ def verify_short_writes():
     )
 
 
-def native_linux_export(args,agent,home,profile,stack):
+def native_linux_transfer(args,agent,home,profile,stack):
     import gi
     gi.require_version("Atspi","2.0")
     from gi.repository import Atspi,GLib
     helpers=runpy.run_path(str(HERE/"verify-focus.py"))
-    fixture=[dict(name="linux_export",value="LINUX_EXPORT_SECRET",domain="check.invalid",path="/",expires=int(time.time())+3600)]
-    agent.call("profile.cookies.import",dict(id=profile,cookies=fixture))
-    original=agent.call("profile.cookies.export",dict(id=profile))["cookies"]
+    original=[]
+    if not args.pending:
+        fixture=[dict(name="linux_export",value="LINUX_EXPORT_SECRET",domain="check.invalid",path="/",expires=int(time.time())+3600)]
+        agent.call("profile.cookies.import",dict(id=profile,cookies=fixture))
+        original=agent.call("profile.cookies.export",dict(id=profile))["cookies"]
     nodes,button,desktop=helpers["native_linux_client"](args,agent,home,stack)
     def action(label,role=None):
         def locate():
-            assert desktop.poll() is None,"Linux export desktop remains open"
-            try:return next((node for node in nodes() if node.get_name()==label and (role is None or node.get_role()==role)),None)
+            assert desktop.poll() is None,"Linux Cookie desktop remains open"
+            try:
+                matches=[node for node in nodes() if node.get_name()==label and (role is None or node.get_role()==role)]
+                return matches[-1] if matches else None
             except GLib.GError as error:
                 if error.domain!="atspi_error":raise
                 return None
-        node=IDENTITY["WAIT"](locate,"Linux export control "+label,20)
+        node=IDENTITY["WAIT"](locate,"Linux Cookie control "+label,20)
         if not node.get_state_set().contains(Atspi.StateType.SHOWING):node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
         assert node.get_action_iface().do_action(0)
         return node
     source=agent.call("profiles.get",dict(id=profile))
     action(source["name"],Atspi.Role.CHECK_BOX)
+    if args.pending:
+        linux=runpy.run_path(str(HERE/"verify-linux.py"))
+        def visible(text):
+            try:
+                current=nodes()
+            except GLib.GError as error:
+                if error.domain!="atspi_error":raise
+                assert desktop.poll() is None,"Actual native Cookie desktop remains open"
+                return False
+            for node in current:
+                if not node.get_state_set().contains(Atspi.StateType.SHOWING):continue
+                if node.get_name()==text:return True
+                try:
+                    content=node.get_text_iface()
+                    if content and text in Atspi.Text.get_text(content,0,-1):return True
+                except GLib.GError as error:
+                    if error.domain!="atspi_error":raise
+            return False
+        def fill(label,value):
+            control=IDENTITY["WAIT"](lambda:next((node for node in nodes() if node.get_name()==label and node.get_role() in (Atspi.Role.ENTRY,Atspi.Role.TEXT)),None),"Native Cookie input "+label,15)
+            linux["type_input"](desktop.pid,control,value)
+            IDENTITY["WAIT"](lambda:Atspi.Text.get_text(control,0,-1)==value,"Cookie input readback",5)
+        for width,height,theme in [(1280,800,"Dark"),(900,560,"Light")]:
+            action("Settings");action(theme);action("Done")
+            linux["capture_window"](desktop.pid,width,height,HERE.parent/"dist-win"/f"cookie-pending-linux-{width}-{theme.lower()}.png")
+            action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
+            action("Apply on next start")
+            value=json.dumps([dict(name="linux_pending_"+str(width),value="LINUX_PENDING_SECRET",domain="check.invalid",path="/",expires=int(time.time())+3600)])
+            fill("Paste Cookie data",value);action("Preview import")
+            action("Save 1 selected records for the next normal start, updating matching keys then.",Atspi.Role.CHECK_BOX)
+            action("Save 1 for next start")
+            IDENTITY["WAIT"](lambda:visible("Waiting for normal start"),"Visible saved pending state",15)
+            saved=agent.call("profile.cookies.pending",dict(id=profile,operation=dict(action="inspect")))["pending"]
+            assert saved["state"]=="queued" and saved["total"]==1 and "LINUX_PENDING_SECRET" not in json.dumps(saved)
+            assert not agent.call("status")["running"]
+            action("Review selected scope and row results (1)")
+            action("Clear saved import");action("Cancel")
+            IDENTITY["WAIT"](lambda:not visible("Clear this saved Cookie import?"),"Native clear dialog actually closed",10)
+            assert agent.call("profile.cookies.pending",dict(id=profile,operation=dict(action="inspect")))["pending"]["version"]==saved["version"]
+            linux["capture_window"](desktop.pid,width,height,HERE.parent/"dist-win"/f"cookie-pending-linux-{width}-{theme.lower()}.png")
+            action("Close");button("Start and switch",source["name"]).get_action_iface().do_action(0)
+            button("Switch",source["name"])
+            result=agent.call("profile.cookies.pending",dict(id=profile,operation=dict(action="inspect")))["pending"]
+            assert result["version"]==saved["version"] and result["state"]=="applied",result
+            cookies=agent.call("profile.cookies.export",dict(id=profile))["cookies"]
+            assert any(c["name"]=="linux_pending_"+str(width) and c["value"]=="LINUX_PENDING_SECRET" for c in cookies)
+            action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
+            IDENTITY["WAIT"](lambda:visible("Applied and verified — will not repeat"),"Visible applied pending state",15)
+            action("Close");agent.call("profile.stop",dict(id=profile))
+            button("Start and switch",source["name"])
+        print("COOKIE_PENDING_LINUX_NATIVE: PASS (actual GTK/WebKit; X11 keyboard input/readback; offline saved version/scope; cancel keeps selection; ordinary start applies; independent engine readback; two themes/1280 and 900; actual UI final status)",flush=True)
+        return
     button("Websites & data").get_action_iface().do_action(0)
     action("Import / export",Atspi.Role.PAGE_TAB)
     action("Export cookies")
@@ -381,7 +590,7 @@ def run(args):
         home = Path(directory)
         origin = stack.enter_context(
             HELPERS["serve"](
-                http.server.ThreadingHTTPServer(("127.0.0.1", 0), IDENTITY["Origin"])
+                http.server.ThreadingHTTPServer(("127.0.0.1", 0), PendingOrigin if args.pending else IDENTITY["Origin"])
             )
         )
         front = stack.enter_context(
@@ -433,17 +642,26 @@ def run(args):
                 ),
             )["id"]
             if not args.native_only:
-                agent.call("profile.launch", dict(id=profile, cdp=True, headless=True))
-                verify(agent, profile)
-                verify_export(agent, profile)
-                agent.call("profile.stop", dict(id=profile))
-            if args.desktop:
-                if os.name!="nt":native_linux_export(args,agent,home,profile,stack)
+                if args.pending:
+                    verify_pending(agent,profile,home)
                 else:
-                    IDENTITY["native"](
-                        args, agent, home, profile, "verify-cookie-export-panel.mjs" if getattr(args,"export_panel",False) else "verify-cookie-import-panel.mjs",
-                        [(900,560)] if getattr(args,"compact_only",False) else None
-                    )
+                    agent.call("profile.launch", dict(id=profile, cdp=True, headless=True))
+                    verify(agent, profile)
+                    verify_export(agent, profile)
+                    agent.call("profile.stop", dict(id=profile))
+            if args.desktop:
+                if os.name!="nt":native_linux_transfer(args,agent,home,profile,stack)
+                else:
+                    previous=os.environ.get("FURY_VERIFY_COOKIE_PENDING")
+                    try:
+                        if args.pending:os.environ["FURY_VERIFY_COOKIE_PENDING"]="1"
+                        IDENTITY["native"](
+                            args, agent, home, profile, "verify-cookie-export-panel.mjs" if getattr(args,"export_panel",False) else "verify-cookie-import-panel.mjs",
+                            [(900,560)] if getattr(args,"compact_only",False) else None
+                        )
+                    finally:
+                        if previous is None:os.environ.pop("FURY_VERIFY_COOKIE_PENDING",None)
+                        else:os.environ["FURY_VERIFY_COOKIE_PENDING"]=previous
         finally:
             if agent.process and agent.process.poll() is None:
                 with contextlib.suppress(Exception):
@@ -451,7 +669,7 @@ def run(args):
                         agent.call("profile.stop", dict(id=id))
             agent.stop()
             if (home / "runtime.log").exists():
-                evidence=f"cookie-{'export' if getattr(args,'export_panel',False) or (os.name!='nt' and args.desktop) else 'import'}-{os.name}-agent.log"
+                evidence=f"cookie-{'pending' if args.pending else 'export' if getattr(args,'export_panel',False) or (os.name!='nt' and args.desktop) else 'import'}-{os.name}-agent.log"
                 (HERE.parent / "dist-win" / evidence).write_bytes(
                     (home / "runtime.log").read_bytes()
                 )
@@ -471,4 +689,5 @@ if __name__ == "__main__":
     p.add_argument("--native-only", action="store_true")
     p.add_argument("--export-panel", action="store_true")
     p.add_argument("--compact-only", action="store_true")
+    p.add_argument("--pending", action="store_true")
     run(p.parse_args())

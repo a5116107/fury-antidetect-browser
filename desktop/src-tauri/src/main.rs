@@ -326,6 +326,7 @@ fn main() {
             commands::export_cookies,
             commands::cookie_operation,
             commands::manage_cookies,
+            commands::pending_cookies,
             commands::parse_cookie_input,
             commands::finish_cookie_export,
             commands::site_activity,

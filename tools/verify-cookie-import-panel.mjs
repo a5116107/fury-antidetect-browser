@@ -2,7 +2,7 @@
 // Actual packaged Cookie import controls and independent browser readback.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -26,6 +26,42 @@ try{
  const modal=page.getByRole('dialog').filter({has:page.locator('#ck-title')}),mButton=name=>modal.getByRole('button',{name,exact:true});
  await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
  const input=page.locator('#cookie-import-input');
+ if(process.env.FURY_VERIFY_COOKIE_PENDING==='1'){
+  await mButton('下次启动时应用').click();
+  await input.fill('Cookie: native_pending_a=NATIVE_PENDING_SECRET; native_pending_b=SECOND_PENDING_SECRET');
+  await page.locator('#cookie-import-target').fill('https://check.invalid/');
+  await mButton('预览导入').click();await modal.getByText('共识别 2 条记录',{exact:true}).waitFor();
+  assert.equal(await mButton('保存 2 条，待下次启动').isDisabled(),true);
+  assert.ok(!(await modal.locator('.cookieImportTable').innerText()).includes('PENDING_SECRET'));
+  const consent=modal.getByRole('checkbox',{name:'确认将所选 2 条保存到下次正常启动时导入，并在当时更新匹配的已有键。',exact:true});
+  await consent.focus();await page.keyboard.press('Space');assert.equal(await consent.isChecked(),true);
+  await mButton('保存 2 条，待下次启动').click();await modal.getByText('等待正常启动',{exact:true}).waitFor();
+  assert.equal(await input.inputValue(),'','Saved secret input is released');
+  const saved=(await invoke('pending_cookies',{id,origin:'local',requestId:randomUUID(),operation:{action:'inspect'}})).pending;
+  assert.equal(saved.state,'queued');assert.equal(saved.total,2);assert.ok(!JSON.stringify(saved).includes('PENDING_SECRET'));
+  assert.equal((await invoke('profiles')).find(p=>p.id===id).running,false,'Save never starts a browser');
+  await modal.getByText('查看所选范围与逐条结果（2）',{exact:true}).click();
+  assert.ok((await modal.innerText()).includes('native_pending_a'));assert.ok(!(await modal.innerText()).includes('NATIVE_PENDING_SECRET'));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.screenshot({path:resolve(`dist-win/cookie-pending-native-dark-${width}.png`)});
+  await mButton('清除待应用记录').click();
+  await page.getByRole('dialog').filter({hasText:'清除此版本的 Cookie 待应用记录？'}).last().getByRole('button',{name:'取消',exact:true}).click();
+  assert.equal((await invoke('pending_cookies',{id,origin:'local',requestId:randomUUID(),operation:{action:'inspect'}})).pending.version,saved.version);
+  await mButton('关闭').click();await row.getByRole('button',{name:'启动并切换',exact:true}).click();
+  await row.getByRole('button',{name:'切换',exact:true}).waitFor({timeout:25000});
+  const current=(await invoke('pending_cookies',{id,origin:'local',requestId:randomUUID(),operation:{action:'inspect'}})).pending;
+  assert.equal(current?.state,'applied');assert.equal(current.version,saved.version);
+  const cookies=await invoke('export_cookies',{id,origin:'local'});assert.equal(cookies.cookies.find(c=>c.name==='native_pending_a')?.value,'NATIVE_PENDING_SECRET');
+  await button('设置').click();await button('浅色').click();await button('完成').click();
+  await button('网站与数据').click();await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
+  await modal.getByText('已应用并核对，不会重复执行',{exact:true}).waitFor();
+  assert.equal(await mButton('下次启动时应用').isDisabled(),true,'Running profiles keep next-start mode unavailable');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.screenshot({path:resolve(`dist-win/cookie-pending-native-light-${width}.png`)});
+  await mButton('关闭').click();
+  await invoke('stop',{profileId:id,origin:'local'});
+  console.log(`COOKIE_PENDING_NATIVE_${width}: PASS (actual saved version/scope; no pre-start launch; keyboard confirmation; cancelled clear preserves version; ordinary Start and switch applies; independent browser readback; 2 themes; no overflow)`);
+ }else{
  await input.fill('Cookie: discarded=NATIVE_DISCARDED_SECRET');
  await modal.getByRole('tab').first().click();
  await page.getByRole('dialog').filter({hasText:'放弃未保存的 Cookie 修改？'}).getByRole('button',{name:'取消',exact:true}).click();
@@ -80,4 +116,6 @@ try{
  await page.screenshot({path:resolve(`dist-win/cookie-import-native-light-${width}.png`)});await mButton('关闭').click();
  assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
  console.log(`COOKIE_IMPORT_NATIVE_${width}: PASS (current packaged entry; actual header/file recognition; missing target; duplicate/invalid states; explicit selection/confirmation; independent browser readback; no expiry invention; draft cancel/discard; 10k ${elapsed}ms with 100 rows and retained pagination selection; theme/keyboard/no overflow)`);
+ }
+ assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
 }catch(error){console.log('COOKIE_IMPORT_PREVIEW_REQUEST_IDENTITIES',JSON.stringify(previewRequests));await page.screenshot({path:resolve('dist-win/cookie-import-native-failed.png')});throw error}finally{await browser.close()}

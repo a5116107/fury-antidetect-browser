@@ -652,7 +652,7 @@ impl Agent {
         if let Some(cdp) = start {
             if self.api_running_profile(id).await?.is_none() {
                 self.launch_with_operation(
-                    id, None, None, None, None, cdp, false, false, &operation,
+                    id, None, None, None, None, cdp, false, false, true, &operation,
                 )
                 .await?;
             }
@@ -3247,6 +3247,7 @@ impl Agent {
                 self.cookie_progress(&id, &request, actor.as_ref(), method.ends_with("cancel"))
             }
             "profile.sites" => self.site_activity(params).await,
+            "profile.cookies.pending" => self.pending_cookie_command(params).await,
             "profile.cookies.export" | "profile.cookies.import" | "profile.cookies.manage" => {
                 let id = str_param(&params, "id")?;
                 let incoming = if method.ends_with("manage") {
@@ -3727,7 +3728,7 @@ impl Agent {
         headless: bool,
     ) -> anyhow::Result<serde_json::Value> {
         let operation = self.profile_operation(profile_id).await?;
-        self.launch_with_operation(profile_id, server, lock_token, inline, team, cdp, background, headless, &operation).await
+        self.launch_with_operation(profile_id, server, lock_token, inline, team, cdp, background, headless, true, &operation).await
     }
 
     async fn launch_with_operation(
@@ -3740,6 +3741,7 @@ impl Agent {
         cdp: bool,
         background: bool,
         headless: bool,
+        apply_pending: bool,
         operation: &ProfileOperation,
     ) -> anyhow::Result<serde_json::Value> {
         anyhow::ensure!(operation.id == profile_id, "profile.operationMismatch");
@@ -3819,6 +3821,9 @@ impl Agent {
             crate::cores::profile::recover_interrupted(&self.store,profile_id).await.map_err(core_error)?;
             profile=self.store.profile(profile_id).await?.ok_or_else(||anyhow::anyhow!("no such profile"))?;
         }
+        let pending_cookie = if apply_pending && !from_server {
+            self.pending_cookie_for_launch(&profile).await?
+        } else { None };
         let pool_lease = if from_server {
             None
         } else if let Some(pool_id) = profile.proxy_pool_id.as_deref() {
@@ -4129,7 +4134,7 @@ impl Agent {
         // Asked for, and allowed. A profile whose restrictions deny CDP passes
         // no flag, so waiting for a file the browser will never write would
         // stall every such launch for the length of the timeout.
-        let wants_cdp = cdp && !restrictions.deny_cdp;
+        let wants_cdp = (cdp || pending_cookie.is_some()) && !restrictions.deny_cdp;
 
         let dir = paths::profile_dir(&profile.id);
         std::fs::create_dir_all(&dir)?;
@@ -4426,6 +4431,17 @@ impl Agent {
             guard.transfer_to_running();
         }
 
+        if let Some(pending) = pending_cookie {
+            if let Err(error) = self.apply_pending_cookie(&profile.id, pending, operation).await {
+                let closed = self.stop_with_operation(&profile.id, operation).await
+                    .map_err(|_|Coded{code:"ck.cleanupFailed",message:"ck.cleanupFailed".into()})?;
+                if closed["forced"] == true {
+                    return Err(Coded{code:"ck.cleanupFailed",message:"ck.cleanupFailed".into()}.into());
+                }
+                return Err(error);
+            }
+        }
+
         // Written only once the browser is actually up: a marker recorded for a
         // launch that failed would refuse the next, correct one.
         //
@@ -4448,7 +4464,7 @@ impl Agent {
         let _=std::fs::write(dir.join(".fury-engine"),if is_gecko{"gecko"}else{"chromium"});
         let mut out = serde_json::json!({ "pid": pid, "run_id": run_id, "relay_port": relay_port, "probe_url": probe_url,
             "engine":if is_gecko{"gecko"}else{"chromium"},"automation_protocol":if is_gecko{"webdriver-bidi"}else{"cdp"} });
-        if let Some((port, ws)) = cdp_endpoint {
+        if let Some((port, ws)) = cdp_endpoint.filter(|_|cdp) {
             out["debug_port"] = serde_json::json!(port);
             out["ws_endpoint"] = serde_json::json!(ws);
             if is_gecko {out["bidi_endpoint"]=serde_json::json!(ws.clone());}

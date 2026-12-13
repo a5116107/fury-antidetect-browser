@@ -271,6 +271,51 @@ fn preview(
     )
 }
 
+fn choose<'a>(all: &'a [Item], selected: &[usize]) -> Result<Vec<&'a Item>> {
+    check(!selected.is_empty() && selected.len() <= fury_shared::cookie_input::MAX_ROWS, "ci.invalid")?;
+    let mut seen = HashSet::new();
+    selected.iter().map(|index| {
+        check(seen.insert(*index), "ci.invalid")?;
+        let item = all.get(index.checked_sub(1).ok_or_else(|| coded("ci.invalid"))?)
+            .ok_or_else(|| coded("ci.invalid"))?;
+        check(item.code.is_none() && item.duplicate.is_none(), "ci.changed")?;
+        Ok(item)
+    }).collect()
+}
+
+/// Offline planning uses the same parser, validation and signed preview. The
+/// empty snapshot is explicitly NOT an observation of the profile's Cookie jar.
+pub(crate) fn deferred_preview(input: &Input, scope: &str, vault: &crate::vault::Vault,
+    chromium: bool, token: Option<Token>, offset: usize, limit: usize) -> Result<Value> {
+    let tags = Tags { vault, profile: scope, context: scope };
+    let all = items(input)?;
+    let mut result = preview(input, &all, &Snapshot { rows: vec![], complete: chromium }, &tags, token, offset, limit)?;
+    result["delivery"] = json!("next_start");
+    result["capacity_checked"] = json!(false);
+    for row in result["rows"].as_array_mut().unwrap() { row["effect"] = json!("upsert"); }
+    Ok(result)
+}
+
+/// Retain only the confirmed, normalized selection, never the original pasted
+/// input or invalid fields. Metadata is projected by the existing redactor.
+pub(crate) fn deferred_prepare(input: &Input, token: &Token, selected: &[usize],
+    scope: &str, vault: &crate::vault::Vault) -> Result<(Vec<Value>, Vec<Value>)> {
+    let tags = Tags { vault, profile: scope, context: scope };
+    verify(token, input, &tags)?;
+    check(token.chromium, "ck.partitionUnknown")?;
+    let empty = Snapshot { rows: vec![], complete: true };
+    check(token.jar_version == snapshot_version(&empty, &tags)?, "ci.changed")?;
+    let all = items(input)?;
+    let chosen = choose(&all, selected)?;
+    check(capacity(&empty, &chosen), "ci.capacity")?;
+    let rows = chosen.iter().zip(selected).map(|(item, index)| json!({
+        "index":index,"line":item.row.line,"format":item.row.format,"cookie":safe_metadata(item)
+    })).collect();
+    let cookies: Vec<_> = chosen.iter().map(|item| item.cookie.as_ref().unwrap().clone()).collect();
+    check(serde_json::to_vec(&cookies)?.len() <= fury_shared::cookie_input::MAX_BYTES, "ci.tooLarge")?;
+    Ok((cookies, rows))
+}
+
 pub(super) async fn run<J, A, F>(
     jar: &mut J,
     tags: &Tags<'_>,
@@ -311,23 +356,7 @@ where
         "ci.changed",
     )?;
     check(jar.chromium(), "ck.partitionUnknown")?;
-    check(
-        !selected.is_empty() && selected.len() <= 10000,
-        "ci.invalid",
-    )?;
-    let mut seen = HashSet::new();
-    let mut chosen = Vec::new();
-    for index in &selected {
-        check(seen.insert(*index), "ci.invalid")?;
-        let item = all
-            .get(index.checked_sub(1).ok_or_else(|| coded("ci.invalid"))?)
-            .ok_or_else(|| coded("ci.invalid"))?;
-        check(
-            item.code.is_none() && item.duplicate.is_none(),
-            "ci.changed",
-        )?;
-        chosen.push(item);
-    }
+    let chosen = choose(&all, &selected)?;
     check(capacity(&snapshot, &chosen), "ci.capacity")?;
     let mut expected = snapshot_version(&snapshot, tags)?;
     let mut results = Vec::<Value>::new();

@@ -1,13 +1,13 @@
 # Project state
 <!-- resume:start -->
-Fury main; verified implementation af4bd86 committed/synced to owned origin/custom/main; official upstream push disabled. Evidence PRODUCT_MATURITY §§38.17.2/38.19.2. Current metadata tip is read from Git.
+Fury main; AG14 local next-start Cookie complete/verified, awaiting source commit+owned origin/custom/main sync; one worktree, official upstream push disabled. Contract/evidence PRODUCT_MATURITY §§38.20/38.20.1. Previous delivery §§38.17.2/38.19.2 remains valid.
 PM14=11V/3P;EW26=12V/10P/4wait;AG17=4V/4P/9wait. Original acceptance/totals unchanged; local slices do not close AG09/AG14 parents.
-Final native HAR UI→actual MCP PASS Win/Linux × Chromium158/Camoufox159: two UI grants each, exact run/tab/fields, one-time consumption/replay, unselected fields absent; same local32 tools. Four-client config isolation PASS on both OS.
-Consent API-error RED→GREEN: upload/console/HAR consume confirmation before request; retain failed draft, require fresh retry consent. Component target/busy/duration/copy/revoke/expired/success/failure PASS; no real clipboard used.
-Migration Win/Linux native PASS: six rows/four identities/three new proxies, duplicates reused; originals/ciphertext/seeds/restart retained. Removed host:port merge/delete/full proxy fetch. CSV/XLSX both OS + Win group-creation PASS; import entry DK_8j1z7.
-Frontend177 modules PASS Dm0bOkwn; Win/Linux custom-protocol debug builds and final native HAR PASS. Rust973 passed/2 ignored baseline reused; no Rust production change.
-Reusable Linux159 ZIP: dist-win/cores/camoufox-159.0-beta.43-lin.x86_64.zip,1313063487B,SHA9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2. Reuse unchanged; extract only in fixture.
-Next original ready item AG14 pending-Cookie inspect/cancel/once-only normal-start apply. Source delivery is verified; other developer gaps/external conditions below remain, not all done.
+Prior HAR four OS/core combinations, four-client config and CSV/XLSX identity migration delivered; receipts remain in the linked plan. No need to rerun unrelated source-identical checks.
+AG14 edits reuse parser/managed import/vault/profile_operation. Closed local save, masked revision/scope/cancel, normal-start durable claim and truthful terminal result; temporary exchange skips consumption. Team/Firefox qualification remains open. No raw input persisted or new dependencies.
+Workspace978 passed/2 ignored; six pending tests and updated3 desktop deadlines PASS. Purge live-directory RED→GREEN; actual IPC marker retained. Frontend177 Dj1fn-da PASS (bundle warning); Win/Linux final native flows PASS. Team/Firefox remain open.
+Immediate-import preview reset regression fixed; original native1280/900 pagination PASS1762/1636ms. Linux final exact1280x800/900x560 capture and actual native flow PASS; runtime/lifecycle PASS. Help/review complete; next source commit/sync, then AG14 team closed-state authorization/data flow and EW Firefox qualification.
+Linux159 pinned ZIP remains reusable per §38.19.2; no download/extraction needed for this Chromium-only slice.
+Two failed scratch roots (560136B+5561743B) retained after host denied original native deletes; exact paths/owner/release DECISIONS2026-12-13. No alternate delete/move. Final success fixtures/X11 reclaimed.
 No real install/session/proxy/client config/team service changed. Owned fixtures/X11 reclaimed; caches/evidence retained; protected old scratch stays per DECISIONS. One worktree.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -28,8 +28,9 @@ No real install/session/proxy/client config/team service changed. Owned fixtures
   locks/revocation/rotation and same-WebView A/B/A/B/A account/org isolation passed
   at37a3a90; do not reopen those met observations as generic manual sign-off.
 ## Developer-owned remaining work and closing conditions
-- AG14 XLSX Win/Linux verified (§38.18.1); implement pending Cookie data/version/
-  scope inspection/cancel and normal-start once-only apply/partial results.
+- AG14 XLSX and local Chromium pending/version/scope/cancel/once-start/partial
+  Win/Linux verified (§38.20.1). Complete team closed-state authority/encrypted
+  handoff/revocation and Firefox partition qualification; no new parent counts.
 - EW05–08 Chromium CRUD/import/export/UI verified; full Firefox Cookie partition
   provenance, CRUD/import/export and corresponding UI still required.
 - EW11/14 actual Chromium four types and Firefox two local types signed preview/

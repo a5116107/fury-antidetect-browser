@@ -133,7 +133,7 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
   const setDraft=(key:keyof CookieData,value:unknown)=>setEditor(previous=>previous?{...previous,cookie:{...previous.cookie,[key]:value}}:previous);
   return <><div className="scrim" onMouseDown={event=>{if(event.target===event.currentTarget)void close();}}>
     <div ref={root} className="modal cookieWorkspace" role="dialog" aria-modal="true" aria-labelledby="ck-title" aria-busy={busy}>
-      <div className="modalHead"><div><h2 id="ck-title">{t("activity.title",{name:profile.name})}</h2><p className="hint">{t(tab==="activity"?"activity.readOnly":"ck.opens")}</p></div><button disabled={busy} onClick={()=>{void close();}}>{t("ui.close")}</button></div>
+      <div className="modalHead"><div><h2 id="ck-title">{t("activity.title",{name:profile.name})}</h2><p className="hint">{t(tab==="activity"?"activity.readOnly":local&&tab==="transfer"&&transferMode==="import"?"cp.workspaceHint":"ck.opens")}</p></div><button disabled={busy} onClick={()=>{void close();}}>{t("ui.close")}</button></div>
       <div className="tabs" role="tablist" aria-label={t("cm.manage")}>
         <button role="tab" aria-selected={tab==="manage"} onClick={()=>{void changeTab("manage");}} disabled={busy||!!editor}>{t("cm.manage")}</button>
         <button role="tab" aria-selected={tab==="transfer"} onClick={()=>{void changeTab("transfer");}} disabled={busy||!!editor}>{t("cm.transfer")}</button>

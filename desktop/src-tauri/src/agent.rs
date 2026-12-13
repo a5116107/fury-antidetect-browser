@@ -152,12 +152,16 @@ use fury_platform::dirs::{data_dir, short_tag};
 /// "in use here" with no browser. A tester's colleague met exactly that on his
 /// first team launch, 27.09.2026. The wait now outlasts the agent's own bounds,
 /// so an answer, or the agent's own error, always arrives.
+const BROWSER_START_BUDGET: Duration = Duration::from_secs(360);
 fn answer_within(method: &str) -> Duration {
     match method {
         "deviceHost.check" | "deviceHost.save" => Duration::from_secs(100),
         "devices.create" | "devices.start" | "devices.recover" | "devices.delete" | "devices.call" => Duration::from_secs(110),
-        "profile.launch" => Duration::from_secs(360),
-        // Exchange may include the ordinary bounded launch and team close/push.
+        // A normal launch may consume one 300s saved Cookie selection and
+        // perform bounded close on failure, in addition to the browser start.
+        "profile.launch" => BROWSER_START_BUDGET + Duration::from_secs(360),
+        // Temporary exchange deliberately skips saved selections. Its launch
+        // retains the original bound, plus ordinary team close/push.
         "profile.cookies.import" | "profile.cookies.export" | "profile.cookies.manage" => Duration::from_secs(780),
         "core.switchProfile" | "core.restoreProfile" | "core.keepProfile" => Duration::from_secs(900),
         "proxies.checkImport" => Duration::from_secs(120),
@@ -191,9 +195,15 @@ mod synchronizer_deadline_tests {
     #[test]
     fn cookie_deadline_covers_both_lifecycle_bounds_without_widening_status() {
         for method in ["profile.cookies.import", "profile.cookies.export"] {
-            assert!(answer_within(method) > answer_within("profile.launch") + answer_within("profile.stop") + Duration::from_secs(30));
+            assert!(answer_within(method) > BROWSER_START_BUDGET + answer_within("profile.stop") + Duration::from_secs(30));
         }
         assert_eq!(answer_within("status"), Duration::from_secs(30));
+    }
+    #[test]
+    fn normal_start_covers_saved_cookie_apply_without_extending_offline_reads() {
+        assert!(answer_within("profile.launch") > BROWSER_START_BUDGET + Duration::from_secs(300));
+        assert_eq!(answer_within("profile.cookies.pending"),Duration::from_secs(30));
+        assert_eq!(answer_within("profile.cookies.status"),Duration::from_secs(30));
     }
 }
 

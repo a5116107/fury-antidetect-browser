@@ -3782,3 +3782,118 @@ Chromium158／Camoufox159四组合实际UI授权→MCP消费全部通过，且�
 开关替它关单。原PM14／EW26／AG17总数及状态不变；Rust973项旧基线复用，本轮无
 Rust生产代码修改，不宣称重新运行全套。下一原就绪项沿STATE的AG14待应用Cookie，
 不因本节完成而改名、缩范围或注销任何未完父项。
+
+### 38.20 AG14 关闭环境的 Cookie 待应用合同（2026-12-13）
+
+原位扩展现有 Cookie 导入面板与唯一导入服务，不另建解析器、后台调度器或直接写浏览器
+SQLite。XLSX既有验收复用。本次先完成本机所有者环境的完整闭环；团队关闭环境没有
+脱离启动租约的写入授权，继续保留先正常启动再导入的流程，不用界面权限替代服务端
+授权；Firefox未资格验证的分区导入继续阻断。上述覆盖差异保持在AG14／EW原父项，
+不以本机子项替代完整双核／团队验收。
+
+- 导入仍提供原“立即导入”，增加“下次正常启动时应用”；后者在环境关闭时可预览、
+  保存，不启动浏览器、不探测代理。复用既有10 MiB／10,000条解析、归一化、重复键
+  处理及掩码预览；离线只说明按键新增或更新，实际容量和已有数据在启动时重新核对。
+- 每环境仅一份待应用版本，绑定环境ID与指纹配置摘要；名称、分组和备注变化不使其
+  失效，指纹种子／画像／内核／时区／语言／机器覆盖变更要求取消后重新预览保存。
+  保存确认绑定输入、所选原行号、有效期、环境与配置；已有待处理记录不静默覆盖。
+- 复用vault加密的agent_settings；只持久化所选归一化Cookie及必要掩码元数据，不保存
+  原粘贴内容，不返回Cookie值，不进日志或Git。版本、保存时间、所选范围、状态和
+  逐条结果可重开检查；取消须提交当前版本，旧窗口不取消后来的版本。取消不回滚
+  已写入的Cookie。永久删除环境时同事务清除所属待应用记录。
+- 复用profile_operation独占锁。正常启动取得协议连接后、返回启动结果前，先持久化
+  applying再调用原分批导入／读回服务；临时Cookie读写、预览、导出不消费待应用。
+  启动失败且尚未claim保留queued；配置失效不执行。启动页面与会话恢复沿原行为，
+  不承诺首个网络请求已带新Cookie，也不擅自刷新或提交页面；面板明确提示此时序。
+- 成功清除所存Cookie值，只留一次结果；部分失败、超时、崩溃或最终回执存储失败
+  不自动重放，转为待核对，逐条区分已核对／未确认／未发送。部分失败走正常关闭，
+  避免把未完成导入的环境报为启动成功。用户可用原Cookie管理检查实际数据，再清除
+  该待处理记录；新提交仍需全新预览及确认，启动重试不重复写入。
+- 验证：解析／签名／版本失效／独占／重复请求／加密／取消CAS／中断不重放单测；
+  实际Windows与Linux Agent正常启动一次应用、临时操作不消费、重启与结果保存、
+  失败和取消／原Cookie保留；原生导入面板明暗、900／1280、键盘和掩码检查；原立即
+  导入、导出、生命周期回归、相关type/build与资源回收。源码／产物／用户流分层记录。
+
+复用检索：AIGC Radar · aigcnews.cn 项目检索OAuth transport失败；UI检索打开的
+Intent UI Preview是悬浮预览，依赖另一套组件／主题，与本次现有面板状态扩展不匹配。
+不复制其代码、不新增依赖，沿已批准的Cookie面板、主题token与原生details／table。
+
+#### 38.20.1 本机 Chromium 已验证交付与剩余范围
+
+实现沿 `ipc/cookies/pending.rs`（现有Cookie生命周期子模块）、vault的
+`agent_settings` 和 `cookies/manage/importing.rs`；没有新增数据库／依赖、并行解析器、
+Cookie执行器或定时任务。每环境一份加密选择，掩码元数据与逐条结果最多100条分页，
+取消比较当前版本；完成／取消／需核对后去除所存Cookie值。正常启动在现有操作锁内
+持久化claim，再经原25条分批写入和浏览器读回；临时交换跳过消费。启动前指纹配置
+改动阻断；未知／中断不重放，需核对时可走原临时检查并清除后再启动。默认启动未
+请求的内部协议端口不放进启动响应，原HTTP／兼容scope未扩展，团队actor不降级到
+同ID本机记录。这里只声称绑定指纹配置及core pin，不声称跨版本内核指纹基线已完成。
+
+发现并修复两处真实回归／缺陷：
+
+- 永久删除原先先删目录、SQL仅删回收站行，直接调用活环境时会留下记录却丢目录。
+  红测 `permanent_profile_removal_clears_owned_pending_cookies_only` 复现后，先核对已
+  入回收站再动目录，删除所属待应用和操作回执与删除记录同事务。原代理租约阻断、
+  软删除恢复及其他环境数据保留；真实IPC活环境marker验证通过。
+- 新增的运行状态变化重置曾清除“立即导入”预览：原生1万条分页发送后行消失。限制
+  为待应用模式才清理失效预览，原生两尺寸分页、所选排除和确认再次通过；不把它
+  解释成后端解析失败或增加重试。正常启动新增的300秒导入预算同步纳入桌面等待；
+  临时交换仍用原启动预算，离线读取／状态仍30秒，3项deadline测试通过。
+
+实际命令与结果（2026-12-13，当前源码＋隔离数据，未更新真实安装）：
+
+```text
+npm --prefix desktop run build
+✓ 177 modules transformed.  index-Dj1fn-da.js / index-DPUFqT5y.css
+cargo build --locked -p fury-agent
+cargo build --locked -p fury-desktop --features tauri/custom-protocol
+Windows dev builds: PASS
+CARGO_TARGET_DIR=/home/dministrator/.cache/fury-cargo-target cargo +1.100.0 build --locked -p fury-agent -p fury-desktop --features tauri/custom-protocol
+Linux dev builds: PASS (desktop rebuilt for final Dj1fn-da)
+cargo test --locked --workspace
+978 passed / 0 failed / 2 existing ignored (dist-win/ag14-workspace-tests.log)
+cargo test --locked -p fury-agent ipc::cookies::pending::tests -- --nocapture
+6 passed / 0 failed (includes later size and durable-restart tests)
+cargo test --locked -p fury-desktop synchronizer_deadline_tests -- --nocapture
+3 passed / 0 failed (final normal-start bound included)
+node tools/verify-cookie-panel.mjs
+COOKIE_PENDING_UI / COOKIE_EXPORT_UI / SITE_CLEANUP_UI / ACTIVITY_UI_FAILURES / EW05_COOKIE_UI: PASS
+python tools/verify-cookie-import.py --agent target/debug/fury-agent.exe --core <existing Chromium158> --pending
+COOKIE_PENDING_PURGE_GUARD / START / VERSION / RECOVERY / PARTIAL: PASS
+python tools/verify-cookie-import.py --agent target/debug/fury-agent.exe --core <existing Chromium158> --desktop target/debug/fury-desktop.exe --pending --native-only
+COOKIE_PENDING_NATIVE_1280 / COOKIE_PENDING_NATIVE_900 / COOKIE_IMPORT_CLEANUP: PASS
+python3 tools/verify-focus.py --agent <existing Linux debug Agent> --core <existing Linux Chromium158> --desktop <existing Linux debug Desktop> --window-manager <existing owned Openbox> --cookie-pending
+Linux pending START / VERSION / RECOVERY / PARTIAL: PASS; native final checked separately below
+python3 tools/verify-focus.py ... --cookie-pending --native-only
+COOKIE_PENDING_LINUX_NATIVE / COOKIE_IMPORT_CLEANUP / LINUX_X11_CLEANUP / FOCUS_LINUX_SCRATCH: PASS
+python tools/verify-cookie-import.py --agent target/debug/fury-agent.exe --core <existing Chromium158> --desktop target/debug/fury-desktop.exe
+COOKIE_IMPORT_RUNTIME / COOKIE_EXPORT_RUNTIME / COOKIE_IMPORT_NATIVE_1280 / COOKIE_IMPORT_NATIVE_900: PASS
+python3 tools/verify-focus.py --agent <existing Linux debug Agent> --core <existing Linux Chromium158> --window-manager <existing owned Openbox> --cookie-import
+COOKIE_IMPORT_RUNTIME / COOKIE_EXPORT_RUNTIME / cleanup: PASS
+python tools/verify-cookie-lifecycle.py --agent target/debug/fury-agent.exe --core <existing Chromium158>
+EW04_REAL_CHROMIUM_CLOSED / RUNNING / FAILURE / CANCEL / POOL / CLEANUP; EW05_MANAGER / FIELDS: PASS
+```
+
+978是该次全套实跑总数，之后补的大小／持久化恢复和deadline证据单独列出，不声称
+又跑了最终全套。前端约3.07MB包体警告保留，未调阈值。真实待应用验证包含密文SQL
+读回、Agent重启、重复request、旧版本取消、新版本保留、名称变更保留、语言配置
+失效、过期未执行和500条执行中网页改peer导致部分成功／后项未发送，100条结果
+分页总数不漂移。内核真正读回成功后修改同键，再次正常启动不覆盖该新值。
+中断applying恢复的源码＋真实SQLite重开测试验证去除payload／需核对／不重放；
+不把它说成所有OS进程崩溃注入或恰好一次的分布式保证。
+
+Windows原生1280／900明暗、键盘勾选、取消确认、启动并切换、独立Cookie读回和
+未请求端口隐藏均通过；Linux用GTK／WebKit可访问树＋原生X11输入和读回，最终
+截图由既有 `capture_window` 真正调整并核对1280×800／900×560后生成，不以
+AT-SPI set_size返回值或全屏截图冒充尺寸。临时AT-SPI失效只重取树，最终必须看到
+真实等待／已应用文字；取消对话框消失后才截图。早先错误的尺寸截图已原位覆盖。
+
+本轮最终成功夹具及私有X11进程和可写资料已回收。两个失败夹具的原生删除被宿主
+策略拒绝，精确路径／体积留在DECISIONS，保护不换工具重删。六份命名截图、必要
+日志是证据，已有build/core缓存复用。没有改真实Cookie、供应商请求、当前安装或
+当前浏览器会话；用户Fork继续作为唯一源码同步目标。
+
+AG14仍partial：本机Chromium待应用子流程完成，XLSX旧验收有效；团队关闭态版本
+授权／加密交接／撤权及Firefox完整Cookie分区依赖仍需实现并验证。AG14闭合条件
+仍是原完整合同，不改任务总数。下一开发动作先补团队关闭态保存所需的权限合同，
+沿现有server profile-data授权和实际两客户端往返；Firefox资格分支继续沿EW05–08。

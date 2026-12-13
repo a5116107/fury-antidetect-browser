@@ -43,10 +43,8 @@ const VAULT_COLUMNS: &[(&str, &str, &[&str])] = &[
 #[derive(Clone)]
 pub struct Store {
     pool: SqlitePool,
-    /// Seals the two columns that are secrets: a proxy password, and a rotation
-    /// link that usually embeds an API key. Shared rather than owned, because
-    /// the key is per machine and a second one would seal values the first
-    /// could not open.
+    /// Seals local secrets and encrypted feature records. Shared rather than
+    /// owned: the key is per machine, not per profile or operation.
     vault: std::sync::Arc<crate::vault::Vault>,
 }
 
@@ -1422,8 +1420,8 @@ impl Store {
         let value: Option<String> = sqlx::query_scalar("SELECT value FROM agent_settings WHERE key = ?")
             .bind(key).fetch_optional(&self.pool).await?;
         value.map(|sealed| {
-            anyhow::ensure!(self.vault.opens(&sealed), "Unlock the local vault to restore saved proxy work");
-            serde_json::from_str(&self.vault.open_value(&sealed)).map_err(|_|anyhow::anyhow!("Saved proxy work is unreadable; it has not been overwritten"))
+            anyhow::ensure!(self.vault.opens(&sealed), "Unlock the local vault to restore saved local work");
+            serde_json::from_str(&self.vault.open_value(&sealed)).map_err(|_|anyhow::anyhow!("Saved local work is unreadable; it has not been overwritten"))
         }).transpose()
     }
 
@@ -2419,6 +2417,9 @@ impl Store {
     /// a row pointing at nothing, but an orphaned directory with no row is
     /// worse still.
     pub async fn purge_profile(&self, id: &str, dir: &Path) -> anyhow::Result<()> {
+        let trashed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM profiles WHERE id=? AND deleted_at IS NOT NULL)")
+            .bind(id).fetch_one(&self.pool).await?;
+        anyhow::ensure!(trashed, "Only a trashed environment can be permanently removed");
         let active_leases: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM proxy_leases WHERE profile_id=?
              AND state IN ('reserved','active','recovery_required')",
@@ -2430,10 +2431,17 @@ impl Store {
         if dir.exists() {
             std::fs::remove_dir_all(dir)?;
         }
-        sqlx::query("DELETE FROM profiles WHERE id = ? AND deleted_at IS NOT NULL")
+        let mut tx = self.pool.begin().await?;
+        let deleted = sqlx::query("DELETE FROM profiles WHERE id = ? AND deleted_at IS NOT NULL")
             .bind(id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+        if deleted.rows_affected() > 0 {
+            sqlx::query("DELETE FROM agent_settings WHERE key IN (?,?)")
+                .bind(format!("cookie_pending:{id}")).bind(format!("cookie_operation:{id}"))
+                .execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -3295,6 +3303,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn permanent_profile_removal_clears_owned_pending_cookies_only() {
+        let s = store().await;
+        let project = s.default_project().await.unwrap();
+        let id = s.upsert_profile(&blank(&project, "pending-owner")).await.unwrap();
+        let pending = format!("cookie_pending:{id}");
+        let receipt = format!("cookie_operation:{id}");
+        for key in [&*pending,&*receipt,"cookie_pending:other"] {
+            s.save_local_value(key,Some(&serde_json::json!({"test":"PRIVATE"}))).await.unwrap();
+        }
+        let missing_dir = s._dir.join("profile-directory");
+        std::fs::create_dir(&missing_dir).unwrap();
+        std::fs::write(missing_dir.join("retained"),"original-profile-data").unwrap();
+        assert!(s.purge_profile(&id,&missing_dir).await.is_err(),"Live profiles must not lose their directory");
+        assert!(missing_dir.join("retained").exists());
+        assert!(s.local_value(&pending).await.unwrap().is_some());
+        s.delete_profile(&id).await.unwrap();
+        assert!(s.local_value(&pending).await.unwrap().is_some(),"Soft delete retains recovery data");
+        s.purge_profile(&id,&missing_dir).await.unwrap();
+        assert!(s.local_value(&pending).await.unwrap().is_none());
+        assert!(s.local_value(&receipt).await.unwrap().is_none());
+        assert!(s.local_value("cookie_pending:other").await.unwrap().is_some());
+        s.close().await;
+    }
+
+    #[tokio::test]
     async fn the_trash_gives_a_profile_back_intact() {
         let s = store().await;
         let project = s.default_project().await.unwrap();
@@ -3341,12 +3374,15 @@ mod tests {
         let s = store().await;
         let project = s.default_project().await.unwrap();
         let id = s.upsert_profile(&blank(&project, "live")).await.unwrap();
-        let dir = std::env::temp_dir().join(format!("fury-nopurge-{id}"));
+        let dir = s._dir.join("live-profile");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("retained"),"original-profile-data").unwrap();
 
-        s.purge_profile(&id, &dir).await.unwrap();
+        assert!(s.purge_profile(&id, &dir).await.is_err());
         // Still there: purge only ever touches rows a delete already hid, so a
         // stray call cannot destroy something in use.
         assert!(s.profile(&id).await.unwrap().is_some());
+        assert!(dir.join("retained").exists());
         s.close().await;
     }
 

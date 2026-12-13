@@ -107,6 +107,22 @@ this computer open or with none. Import first, then give profiles to the team.
   Interrupted work pauses for review instead of replaying automatically.
 - Search matches name, tag and proxy; tag and stage filters sit beside it.
 - A profile's **cookies** can be exported and imported as JSON.
+  In **Websites & data → Import / export**, a closed local Chromium profile also
+  offers **Apply on next start**. Preview the file or pasted Cookie data, choose
+  records and confirm **Save for next start**. Saving keeps the selected values
+  encrypted on this machine and does not open a browser or test its proxy.
+  The saved version, time, exact names/domains/paths and results remain available
+  in that panel; **Clear saved import** cancels unsent work without undoing any
+  Cookie already written. Existing pending versions are never silently replaced.
+  A normal start applies the selection once after its browser connection is ready.
+  Restored tabs and startup pages may already be loading; Fury does not refresh
+  them automatically. Temporary Cookie inspection and immediate imports do not
+  consume a saved next-start import. A change to fingerprint settings invalidates
+  it. Interrupted or partial imports stop automatic retries: inspect the per-row
+  result and current browser cookies, then clear the saved version before preparing
+  another. For team profiles, start normally and use the existing permission-checked
+  import. Firefox next-start import remains unavailable while lossless Cookie
+  partition management is unqualified.
 
 ### Reusable browser workflows
 

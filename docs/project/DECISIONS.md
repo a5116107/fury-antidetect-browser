@@ -3314,3 +3314,42 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   tracing or AG10 remote MCP. Original PM14/EW26/AG17 totals are retained. STATE
   explicitly separates remaining developer implementation from real external
   observations and records the next original ready AG14 Cookie task.
+
+### 2026-12-13 — AG14 local pending Cookie delivery and purge preservation
+
+- Closed local Chromium profiles now use the existing Cookie parser/normalized
+  selection, encrypted agent_settings, profile_operation and managed batch writer
+  for a revisioned next-start import. No parallel queue scheduler/parser/writer or
+  dependency was adopted. A durable applying claim precedes writes. Interrupted,
+  partial and unknown results stop replay; final receipts and cancellation remove
+  selected values, retain masked scope/results, and use version comparisons.
+- Normal startup consumes once before returning its result, after the protocol
+  connection becomes available. Session restore/startup navigation remains the
+  original behavior; first navigation is not promised imported credentials, and
+  pages are not refreshed. This timing is explicit in the UI and guide.
+- Team closed-state permissions require actual server authority without a launch
+  lease; local IPC rejects a team actor instead of trusting frontend permission
+  flags. Firefox lossless partition import is still unqualified. AG14 remains
+  partial with those exact gaps and original totals intact.
+- RED test reproduced an old purge bug: a non-trashed profile's directory was
+  removed before a DELETE that affected no row. Purge now verifies trash first;
+  owned Cookie pending/operation records and profile row delete transactionally.
+  Actual IPC confirms a live marker/row survives. Soft delete retains recovery.
+- Native 10k immediate import pagination caught a new UI race: its own temporary
+  browser start changed profile.running and cleared the preview. Limit reset to
+  next-start mode; final Windows1280/900 pagination/selection and browser readback
+  PASS. Linux native sizing now uses exact-geometry X11 capture, not AT-SPI's
+  unverified set_size result; transient accessibility nodes are re-resolved and
+  final visible state is still required. Full evidence in PM §38.20.1.
+- Two failed-fixture paths remain protected after host policy rejected the exact
+  native deletes (no alternate tool, WSL, rename or move retry):
+  `C:\Users\Administrator\AppData\Local\Temp\fury-test-01a26ecc-1315-7183-a5c5-8ed88d5ba280`
+  (3 files/560136 bytes; original RED Rust test unwind hit OS32, process exited);
+  `C:\Users\Administrator\AppData\Local\Temp\fury-cookie-import-ah3g6s92`
+  (213 files/5561743 bytes; verifier sqlite connection previously stayed open,
+  now closed explicitly; original process exited). Owner: host/operator; release:
+  allow the original native deletion. New success/failure runs use existing
+  finally teardown; final successful fixtures and private X11 were reclaimed.
+- Verified source/build/user flows are separate from the installed product.
+  This source delivery does not update the real installation or modify actual
+  credentials, browser data, upstream repository or external team service.

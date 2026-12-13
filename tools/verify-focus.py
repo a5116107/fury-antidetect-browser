@@ -658,7 +658,8 @@ def linux(args):
                         args.qualify_only = False
                         args.compact_only = False
                         runpy.run_path(str(HERE / "verify-site-data.py"))["run"](args)
-                    elif args.cookie_import:
+                    elif args.cookie_import or args.cookie_pending:
+                        args.pending=args.cookie_pending
                         runpy.run_path(str(HERE / "verify-cookie-import.py"))["run"](
                             args
                         )
@@ -710,7 +711,6 @@ def linux(args):
         ]
         if getattr(args,"compatibility_api",False):
             command.append("--compatibility-api")
-            if args.native_only:command.append("--native-only")
         if getattr(args,"extension_install",False):
             command.append("--extension-install")
         elif getattr(args,"csv_proxies",False):
@@ -728,12 +728,16 @@ def linux(args):
             command.append("--site-data")
         elif args.cookie_import:
             command.append("--cookie-import")
+        elif args.cookie_pending:
+            command.append("--cookie-pending")
         elif args.activity:
             command.append("--activity")
         elif args.identity:
             command.append("--identity")
         if args.desktop:
             command.extend(["--desktop", str(args.desktop.resolve())])
+        if args.native_only:
+            command.append("--native-only")
         if args.workspace_api:
             command.append("--workspace-api")
         if args.gecko_root:
@@ -855,6 +859,7 @@ if __name__ == "__main__":
     modes.add_argument("--identity", action="store_true")
     modes.add_argument("--activity", action="store_true")
     modes.add_argument("--cookie-import", action="store_true")
+    modes.add_argument("--cookie-pending", action="store_true")
     modes.add_argument("--site-data", action="store_true")
     modes.add_argument("--http-cache-qualify", action="store_true")
     modes.add_argument("--extension-install", action="store_true")

@@ -1087,9 +1087,14 @@ export type CookieExportFormat="json"|"netscape"|"header";
 export type CookieExportScope={kind:"all"}|{kind:"site";url:string}|{kind:"selected";targets:{id:string;revision:string}[]};
 export interface CookieExportPreview {token:{expires_at:number;version:string;signature:string};count:number;complete:boolean;shared:number;third_party:number;domains:{domain:string;count:number}[];formats:Record<CookieExportFormat,{allowed:boolean;reason:string|null}>}
 export interface CookieImportToken {expires_at:number;signature:string;jar_version:string;chromium:boolean;updates:number[];capacity_ok:boolean}
-export interface CookieImportRow {index:number;line:number;format:string;state:"ready"|"needs_target"|"unsupported"|"duplicate"|"invalid";code:string|null;superseded_by:number|null;cookie:Partial<CookieData>;effect:"add"|"update"}
+export interface CookieImportRow {index:number;line:number;format:string;state:"ready"|"needs_target"|"unsupported"|"duplicate"|"invalid";code:string|null;superseded_by:number|null;cookie:Partial<CookieData>;effect:"add"|"update"|"upsert"}
 export interface CookieImportPreview {token:CookieImportToken;total:number;counts:Record<string,number>;rows:CookieImportRow[];ready:number[];capacity_ok:boolean;engine:string;offset:number;next_offset:number|null}
 export interface CookieImportResult {state:string;reason:string|null;applied:number;failed:number;not_run:number;results:{index:number;state:string}[]}
+export interface PendingCookies {
+  version:string;created_at:number;state:"queued"|"applying"|"applied"|"needs_review"|"cancelled";valid:boolean;
+  total:number;rows:Pick<CookieImportRow,"index"|"line"|"format"|"cookie">[];outcome:CookieImportResult|null;
+  offset:number;next_offset:number|null;
+}
 export type CookieOperation =
   | {action:"import_preview";input:CookieInput;token?:CookieImportToken;offset?:number;limit?:number}
   | {action:"import_apply";input:CookieInput;token:CookieImportToken;selected:number[]}
@@ -1668,6 +1673,10 @@ export const api = {
   finishCookieExport:(id:string,origin:Origin,requestId:string,scope:CookieExportScope,format:CookieExportFormat,token:CookieExportPreview["token"],save:boolean):Promise<{saved?:boolean;cancelled?:boolean;count?:number;text?:string}>=>cmd("finish_cookie_export",{id,origin,requestId,operation:{action:"export_read",scope,format,token,ack:true},save}),
   previewCookieImport: (id:string,origin:Origin,requestId:string,input:CookieInput,token?:CookieImportToken,offset=0):Promise<CookieImportPreview> => cmd("manage_cookies",{id,origin,requestId,operation:{action:"import_preview",input,token,offset,limit:100}}),
   applyCookieImport: (id:string,origin:Origin,requestId:string,input:CookieInput,token:CookieImportToken,selected:number[]):Promise<CookieImportResult> => cmd("manage_cookies",{id,origin,requestId,operation:{action:"import_apply",input,token,selected}}),
+  pendingCookies:(id:string,origin:Origin,requestId:string,offset=0):Promise<{pending:PendingCookies|null}>=>cmd("pending_cookies",{id,origin,requestId,operation:{action:"inspect",offset}}),
+  previewPendingCookies:(id:string,origin:Origin,requestId:string,input:CookieInput,token?:CookieImportToken,offset=0):Promise<CookieImportPreview>=>cmd("pending_cookies",{id,origin,requestId,operation:{action:"preview",input,token,offset}}),
+  stagePendingCookies:(id:string,origin:Origin,requestId:string,input:CookieInput,token:CookieImportToken,selected:number[]):Promise<{pending:PendingCookies}>=>cmd("pending_cookies",{id,origin,requestId,operation:{action:"stage",input,token,selected,ack:true}}),
+  cancelPendingCookies:(id:string,origin:Origin,requestId:string,version:string):Promise<{pending:PendingCookies}>=>cmd("pending_cookies",{id,origin,requestId,operation:{action:"cancel",version}}),
   manageCookies: (id: string, origin: Origin, requestId: string, operation: CookieOperation): Promise<CookieResult> =>
     cmd("manage_cookies", { id, origin, requestId, operation }),
   exportCookies: (id: string, origin: Origin, requestId?: string): Promise<{ cookies: unknown[]; scope?: string; complete?: boolean }> =>

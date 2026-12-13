@@ -4,6 +4,7 @@ use super::{Agent, Coded};
 use serde_json::{json, Value};
 use sha2::Digest;
 use std::{sync::Arc, time::Duration};
+pub(super) mod pending;
 
 /// Ephemeral phases live in the existing profile lease, not another scheduler.
 /// No Cookie values or retained results are recorded here.
@@ -332,7 +333,7 @@ impl Agent {
                     if !start_if_closed {return Err(Coded{code:"api.startRequired",message:"api.startRequired".into()}.into());}
                     if actor.is_some() { return Err(Coded { code: "ck.debugRequired", message: "ck.debugRequired".into() }.into()); }
                     operation.cookie_stage("starting",true);
-                    let launched = self.launch_with_operation(&id, None, None, None, None, true, false, false, &operation).await?;
+                    let launched = self.launch_with_operation(&id, None, None, None, None, true, false, false, false, &operation).await?;
                     // Set ownership before parsing the endpoint: even a missing
                     // endpoint must take the ordinary close/push path.
                     opened_here = true;

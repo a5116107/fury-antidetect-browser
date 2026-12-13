@@ -4204,6 +4204,14 @@ pub async fn manage_cookies(state: State<'_, AppState>, id: String, origin: Opti
 }
 
 #[tauri::command]
+pub async fn pending_cookies(state: State<'_, AppState>, id: String, origin: Option<String>, request_id: String, operation: serde_json::Value) -> R<serde_json::Value> {
+    let actor = cookie_actor(&state, origin.as_deref())?;
+    let result = crate::agent::call("profile.cookies.pending",serde_json::json!({"id":id,"server":actor,"request_id":request_id,"operation":operation})).await?;
+    if cookie_actor(&state,origin.as_deref())? != actor { return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged")); }
+    Ok(result)
+}
+
+#[tauri::command]
 pub async fn cookie_operation(state: State<'_, AppState>, id: String, origin: Option<String>, request_id: String, cancel: bool) -> R<serde_json::Value> {
     let actor = cookie_actor(&state, origin.as_deref())?;
     let method = if cancel { "profile.cookies.cancel" } else { "profile.cookies.status" };
