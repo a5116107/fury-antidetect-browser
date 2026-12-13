@@ -1,19 +1,15 @@
 # Project state
 <!-- resume:start -->
-Fury repo=`fury-antidetect-browser`; main HEAD `9f4a7fe` matches origin/custom/main; selected checkout. Rust workspace 973 tests pass/2 existing ignored; frontend production build PASS; see §38.19.2.
-PM14=11V/3P;EW26=12V/10P/4wait;AG17=4V/4P/9wait.
-AG14 XLSX Win/Linux native chooser/empty/error/reselect/create/group/restart PASS; 4MiB+1 TXT retained; Cookie application open.
-AG09 Chromium157/Camoufox159 HAR capture PASS; native UI partial. Same-host isolated Edge CDP passes; native WebView2 child gets port arg but no listener in fixed/random/zero modes; §38.19.2.
-CSV privacy/import Win+Linux PASS; proxy/login/header previews stay masked.
-XLSX uses local Rust parser/calamine0.40 MIT; bounded ZIP/XML, formula-free, no upload or path grant.
-Limits4MiB/32MiB/256ZIP/20sheets/10krows/64cols/100kcells; strict coordinates/duplicate checks; prior input retained.
-Windows Tauri CLI embeds index-DbLbEESM; Linux Tauri/custom-protocol embeds same entry. GTK chooser/restart scratch0.
-Build script watches TAURI_CONFIG; direct Cargo builds require tauri/custom-protocol, not devUrl.
-Dependency audit5 records: existing curve/rsa;3 serde_json advisories fixed by1.0.157.
-No installed app, user data, proxy or team service changed. Reuse Win/WSL caches and159 archives; local core.autocrlf=true keeps both Git views clean.
-AG09 console/HAR grants are default-off, exact-tab/run and one-time; MCP cannot grant or expand. HAR fields/size caps tested; native Windows UI roundtrip remains unverified. Diagnostics are sanitized and regression tested.
-Next: continue independent ready tasks; investigate Wry/WebView2 launch configuration; keep native HAR/client UI partial until isolated listener and UI roundtrip are observed. Console shipped at `10d1250`; external waits remain.
-AG01/EW12/AG05 and original PM external waits retained; counts never waived.
+Fury selected checkout on main; origin=owned Fork custom/main; upstream push disabled. Source baseline9330a6d; current AG09 evidence in PRODUCT_MATURITY.md §38.19.2.
+PM14=11V/3P;EW26=12V/10P/4wait;AG17=4V/4P/9wait. Parent totals/acceptance unchanged.
+AG09 native clients PASS Windows/Linux: four named groups, own Fury entry only, existing MCP servers retained. Same local32-tool permission set.
+HAR native UI PASS Win Chromium158/Camoufox159 + Linux Chromium158: exact run/tab; fresh fields/consent each time; two grants consumed once/replayed by real MCP; unselected fields absent. Linux159 native UI still open.
+Fixed missing-context HAR grant/console-HAR refresh guards; Node initial/stale/valid-context regressions PASS. Frontend177 modules PASS, entry index-CqgYpdr3; Win/Linux debug custom-protocol builds PASS.
+Windows WebView fixture repaired with coherent isolated profile folders + HOMEDRIVE/HOMEPATH; real USERPROFILE/client configs never restored. Old no-listener observation resolved, not a product-wide WebView defect.
+Native HAR fixture POST502 was existing loopback protection; reuse owned website/proxy route, no relay relaxation. Linux verifier waits for UI idle before independent IPC readback; no busy retries.
+Win26 fixture tests PASS/11 platform skips; Linux26 PASS/6 platform skips. Native cleanup/X11 PASS. Previous Rust973 passed/2 existing ignored reused; no Rust production change.
+AG14 XLSX Win/Linux verified; pending-Cookie application open. CSV privacy/identity Win/Linux verified. Next: migration import proxy identity; Linux159 native HAR; AG14 pending Cookies and other original ready gaps.
+No installed app/user browser data/system proxy/team service changed. Reuse Win/WSL caches; no second worktree. Historical protected scratch remains per DECISIONS; no alternate deletion attempts.
 <!-- resume:end -->
 ## Goal and acceptance
 - Continue the accepted product-maturity, environment-workspace and AliasMode gaps,
@@ -50,7 +46,7 @@ AG01/EW12/AG05 and original PM external waits retained; counts never waived.
   cleanup/help/installation/rollback pending. Slice commits do not close parents.
 - AG original17: verified AG06/AG07/AG08/AG16 (4); partial AG01/AG05/AG09/AG14 (4); pending AG02–04/AG10–13/AG15/AG17 (9). [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md)§38 defines
   AG01 startup boundary verified (§38.15), Firefox qualification open. AG05 ready12/14 plus connection, usage, delete/create/update and CookieURL verified; cache/identity references await approved behavior (§38.7.1).
-  AG14 XLSX Win/Linux verified (§38.18.1), Cookie application open. Firefox provenance depends on EW/AG01. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 local tabs/fields/upload/HTTP/console verified (§§38.12/38.16), native UI and Firefox Playwright/tracing/connectors open.
+  AG14 XLSX Win/Linux verified (§38.18.1), Cookie application open. Firefox provenance depends on EW/AG01. AG06/07/08/16 verified (§§38.9.1/38.10.3/38.11.4/38.13.1); AG09 local tabs/fields/upload/HTTP/console verified (§§38.12/38.16), native Chromium/Windows Gecko HAR and local clients verified; Linux Gecko UI, Firefox Playwright/tracing and remote connectors open.
 - PV5/PV6 verified, installed and owned-Fork delivered: automatic proxy protocols,
   responsive import and measured-exit country grouping/selection. [Proxy contract](PROXY_EXPERIENCE.md).
 - PM original14: verified PM01/02/04–11/13 (11); PM03/12/14 partial (3).

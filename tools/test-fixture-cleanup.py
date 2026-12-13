@@ -78,6 +78,25 @@ class BrowserCloseTests(unittest.TestCase):
 
 
 class FixtureCleanupTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Native Windows assistant profile")
+    def test_assistant_profile_is_coherent_and_all_client_configs_stay_isolated(self):
+        verifier=runpy.run_path(str(Path(__file__).with_name("verify-mcp.py")))
+        with fixture_home("fury-assistant-profile-") as name:
+            root=Path(name)
+            agent=Mock(env=os.environ.copy())
+            env,configs=verifier['assistant_test_environment'](agent,root)
+            user=Path(env['USERPROFILE'])
+            self.assertTrue(user.is_relative_to(root))
+            self.assertEqual(env['HOMEDRIVE']+env['HOMEPATH'],str(user))
+            for folder in ('AppData/Local','AppData/LocalLow','AppData/Roaming','Desktop','Documents','Downloads'):
+                self.assertTrue((user/folder).is_dir())
+            self.assertTrue(Path(env['FURY_PLAYWRIGHT']).is_absolute())
+            for key,path in configs.items():
+                self.assertTrue(path.is_relative_to(root),key)
+                self.assertTrue(path.is_file(),key)
+                self.assertFalse(verifier['assistant_fixture_has_fury'](configs,key),key)
+        self.assertFalse(root.exists())
+
     @unittest.skipUnless(os.name == "nt", "Native Windows verifier diagnostics")
     def test_native_failure_evidence_redacts_credentials_and_fixture_paths(self):
         verifier=runpy.run_path(str(Path(__file__).with_name("verify-mcp.py")))

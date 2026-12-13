@@ -105,7 +105,7 @@ export function AssistantsView() {
             <h2>{t("ai.connect")}</h2>
             <p>{t("ai.connectHint")}</p>
             {st.clients.map((c) => (
-              <div key={c.id} className="row" style={{ alignItems: "center", marginBottom: "var(--s-2)" }}>
+              <div key={c.id} className="row" role="group" aria-label={name(c.id)} style={{ alignItems: "center", marginBottom: "var(--s-2)" }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div>
                     <strong>{name(c.id)}</strong>{" "}

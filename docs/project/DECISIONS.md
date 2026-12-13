@@ -3231,3 +3231,29 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   validated that output-only adjustment; existing26 observations were normalized
   without another browser replay. Full Linux compound and original AG09 gaps
   remain separate from this completed Windows observation.
+
+### 2026-12-13 — AG09 native client and HAR roundtrip recovery
+
+- Four client actions now have named accessible groups. Windows WebView and Linux
+  AT-SPI independently connected/disconnected only each selected Fury entry;
+  unrelated MCP servers survived. No client permission model changed.
+- Keep Windows fixture USERPROFILE private. Matching HOMEDRIVE/HOMEPATH plus
+  standard profile folders made embedded WebView2 listen. Restoring the real
+  USERPROFILE was diagnostic only, never used for client writes. The exact
+  per-folder necessity is not claimed; the validated coherent fixture is reused.
+- Linux UI and independent IPC had contended for profile_operation. Wait for UI
+  reset/idle before readback, not busy swallowing or a retried authorization.
+- Actual CDP showed HAR fixture fetch HTTP502, not a timer stall: existing relay
+  permits loopback navigation but blocks page loopback POSTs. Reused the existing
+  authenticated owned-domain route; reverted the unproven timer change and kept
+  production network restrictions intact.
+- Native UI-created grants were consumed once/replayed by actual MCP on Windows
+  Chromium158/Camoufox159 and Linux Chromium158. Unselected fields absent; four
+  client switches, dark/light, 900/1280 and owned cleanup passed. Linux159 native
+  HAR remains open; older direct capture is not substituted for that observation.
+- Missing run context now disables HAR grant and console/HAR list refresh. The
+  component contract reproduced the previous enabled-state failure first, then
+  passed initial/stale/valid target and fresh-consent cases. Build entry
+  index-CqgYpdr3; unchanged Rust production baseline is reused, not rerun.
+- No app install, user session, system proxy, live client configuration or remote
+  team service was changed. Evidence and commands are in PRODUCT_MATURITY §38.19.2.

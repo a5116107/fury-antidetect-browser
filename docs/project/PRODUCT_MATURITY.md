@@ -3687,22 +3687,43 @@ tools/verify-mcp.py`通过。先前已在真实Chromium157与Camoufox159上完�
 页面HAR采集、所选头／正文、未选字段隔离、跨标签拒绝、授权一次消费／同请求重放与
 资源释放验收；此证据不包含桌面授权UI往返。
 
-桌面原生UI双向验收仍partial：正式Tauri debug构建完成。当前Windows已安装Fury保持
-运行且其数据／配置未改。隔离`target/debug`程序的WebView2子进程接收了
-`--remote-debugging-port=9336`，随机loopback端口和`--remote-debugging-port=0`亦被传入；
-三种探测均无监听，自动端口模式的隔离WebView目录没有生成`DevToolsActivePort`。
-同一用户会话另以独立临时用户数据直接运行Edge（150.0.4078.99）并采用`--remote-debugging-port=0`，
-收到`/json/version`实际回包后按进程命令行归属完整清理；这证明浏览器/CDP独立路径可用，
-但不等于WebView2嵌入路径可用。已安装WebView2版本为150.0.4078.99，与Edge相同；Tauri
-隔离应用子进程同版本参数仍没有listener，故现在阻塞集中在嵌入式WebView2启动／运行环境，
-具体HResult尚未知。最终诊断保留于`dist-win/mcp-native-nt-failure-desktop.log`，其中原生
-应用空日志被明确标为0字节，没有把空日志当作通过或引入未经验证的异常。
-未完成桌面连接器／HAR原生回环。下次仅在隔离WebView实际监听后继续：
+本轮补齐原生双向证据，并修复两处实际产品边界：四客户端各自使用有名称的可访问
+分组，读屏／键盘和自动化按准确客户端定位，删除向祖先搜任意同名按钮的旧验证路径；
+未取得当前标签run上下文时，HAR授权及HAR／控制台授权列表刷新保持禁用，标签扫描
+失败后即使重新勾字段和确认，也不会触发空上下文提交。组件回归先观察到原刷新按钮
+错误启用，修复后覆盖初始、失败标签、有效目标、精确提交与每次重置。无新增视觉实现。
 
-```powershell
-python tools/verify-mcp.py --agent target/release/fury-agent.exe --core dist-win/cores/157.0.8103.39/Fury/chrome.exe --desktop target/debug/fury-desktop.exe --native-only
-```
+Windows旧无listener观察已解除，不再归因为整机WebView2失效。隔离对照发现恢复真实
+USERPROFILE可启动，但会使Cursor配置指向真实目录，因此没有采用该办法操作客户端。
+最终保留假USERPROFILE／HOME／APPDATA／LOCALAPPDATA，补齐标准Windows用户目录并
+同步HOMEDRIVE／HOMEPATH后成功监听；Playwright模块路径在隔离前解析，四客户端
+配置始终在夹具内。没有写WebView注册表策略或改用户真实客户端配置。
 
-完成原生UI连接隔离及授权往返；不得将旧截图或MCP直连授权冒充该证据。Windows原生UI
-诊断不能代表Linux结果；Linux完整矩阵仍按原状态单独待验。此次未安装更新、未关闭已
-运行的桌面应用、未操作真实浏览器／代理／数据。
+Linux第一次授权后的独立IPC轮询与UI授权／刷新争用同一profile operation锁，原
+profile.operationBusy失败保留；验证器改为先等原生控件恢复可用和字段清空，再严格
+读回授权数量，没有吞busy、延时重试写入或降低断言。随后UI授权成功而POST计数为0，
+独立CDP观察确认网页fetch返回502，既有relay只允许回环导航、不允许网页回环POST。
+早先“后台计时器”假设被否证并撤回相应改动；原位复用既有测试域名及带认证的自有
+代理路由，保持产品回环保护原样，先验证真实POST再开始UI授权。
+
+真实验证（未安装更新）：
+- Windows Chromium158.0.8127.89及Camoufox159.0-beta.43，Linux Chromium158：
+  `verify-mcp.py --native-only`全部成功；Windows另有157对照通过。Windows加载的
+  当前entry为`index-CqgYpdr3.js`，Linux使用同一前端的custom-protocol debug构建。
+  四客户端逐个连接／断开、单独断开Cursor而其余保留、原有非Fury服务器保留；实际
+  本机握手／32工具，明暗900×560／1280×800、键盘与Windows无横向溢出通过。
+- 每个目标内核由普通环境／标签选择创建两份独立确认的授权：只选请求正文及只选
+  请求头，之后由真实stdio MCP消费；一次性／同请求重放和另请求拒绝、所选正文／头
+  真实存在、未选字段不存在。结果核对实际engine；现有浏览器仅测试拥有者退出时关闭。
+- `node tools/test-assistants.mjs`两个合同回归通过；`npm --prefix desktop run build`
+  177 modules通过，保留3,058.96 kB主包警告。Windows／Linux debug原生构建通过。
+  `python -B tools/test-fixture-cleanup.py`26项结果OK（15通过、11项平台跳过）；Linux
+  同26项结果OK（20通过、6项平台跳过）。原验证器Python／Node语法和`git diff --check`通过。
+- 保留`dist-win/mcp-native-windows-final.log`、`mcp-native-linux-final.log`、
+  `mcp-native-nt-environment.log`及对应原生截图作为最小证据；stdio、浏览器、Agent、
+  WebView、私有X11及可写夹具退出回收，真实配置／数据／代理未动。
+
+本节客户端独立连接子项已验收；HAR的Windows双核及Linux Chromium原生往返已验收，
+Linux159原生往返仍是开发方待完成的明确矩阵，不借Windows或旧直连证据替它关单。
+AG09父项仍partial：原Firefox Playwright／完整追踪等依赖保留，远程连接器属于原AG10。
+原PM14／EW26／AG17总数及状态不变；先前Rust973项基线复用，不宣称本轮重新运行全套。

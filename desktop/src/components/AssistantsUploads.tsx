@@ -161,7 +161,7 @@ export function AssistantsUploads() {
         <label className="uploadConsent"><input type="checkbox" checked={consoleConfirmed} disabled={busy} onChange={e => setConsoleConfirmed(e.target.checked)} /><span>{t("ai.consoleConfirm")}</span></label>
         <button className="primary" disabled={busy || !consoleConfirmed || !fields || !tab} onClick={grantConsole}>{t("ai.consoleGrant")}</button>
         <div className="row" style={{ justifyContent: "space-between", marginTop: "var(--s-3)" }}>
-          <strong>{t("ai.consoleGrants")}</strong><button className="ghost" disabled={busy} onClick={() => void run(refreshConsoleGrants)}>{t("ai.uploadRefresh")}</button>
+          <strong>{t("ai.consoleGrants")}</strong><button className="ghost" disabled={busy || !fields || !tab} onClick={() => void run(refreshConsoleGrants)}>{t("ai.uploadRefresh")}</button>
         </div>
         {consoleGrants.length === 0 && <p className="hint">{t("ai.consoleEmpty")}</p>}
         {consoleGrants.map(g => {
@@ -193,8 +193,8 @@ export function AssistantsUploads() {
           </select>
         </label>
         <label className="uploadConsent"><input type="checkbox" checked={harConfirmed} disabled={busy} onChange={e => setHarConfirmed(e.target.checked)} /><span>{t("ai.harConfirm")}</span></label>
-        <button className="primary" disabled={busy || !harConfirmed || !tab || !Object.values(harFields).some(Boolean)} onClick={grantHar}>{busy ? t("ai.harWorking") : t("ai.harGrant")}</button>
-        <div className="row" style={{ justifyContent:"space-between", marginTop:"var(--s-3)" }}><strong>{t("ai.harGrants")}</strong><button className="ghost" disabled={busy} onClick={() => void run(refreshHarGrants)}>{t("ai.uploadRefresh")}</button></div>
+        <button className="primary" disabled={busy || !harConfirmed || !fields || !tab || !Object.values(harFields).some(Boolean)} onClick={grantHar}>{busy ? t("ai.harWorking") : t("ai.harGrant")}</button>
+        <div className="row" style={{ justifyContent:"space-between", marginTop:"var(--s-3)" }}><strong>{t("ai.harGrants")}</strong><button className="ghost" disabled={busy || !fields || !tab} onClick={() => void run(refreshHarGrants)}>{t("ai.uploadRefresh")}</button></div>
         {harGrants.length === 0 && <p className="hint">{t("ai.harEmpty")}</p>}
         {harGrants.map(g => { const expired=g.expires_at_ms<=now || g.state==="expired"; const pending=!expired && g.state==="pending"; return <div className="uploadReceipt" key={g.grant_id}>
           <code className="mono">{g.grant_id}</code><p className="hint">{expired?t("ai.harExpired"):pending?t("ai.harPending"):g.state==="revoked"?t("ai.harRevoked"):t("ai.harSpent")}</p>
