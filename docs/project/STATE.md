@@ -1,13 +1,13 @@
 # Project state
 <!-- resume:start -->
-Fury main; source base4753166 plus final MCP consent fix; owned origin/custom/main, official upstream push disabled. Evidence PRODUCT_MATURITY §§38.17.2/38.19.2.
+Fury main; verified implementation af4bd86 committed/synced to owned origin/custom/main; official upstream push disabled. Evidence PRODUCT_MATURITY §§38.17.2/38.19.2. Current metadata tip is read from Git.
 PM14=11V/3P;EW26=12V/10P/4wait;AG17=4V/4P/9wait. Original acceptance/totals unchanged; local slices do not close AG09/AG14 parents.
 Final native HAR UI→actual MCP PASS Win/Linux × Chromium158/Camoufox159: two UI grants each, exact run/tab/fields, one-time consumption/replay, unselected fields absent; same local32 tools. Four-client config isolation PASS on both OS.
 Consent API-error RED→GREEN: upload/console/HAR consume confirmation before request; retain failed draft, require fresh retry consent. Component target/busy/duration/copy/revoke/expired/success/failure PASS; no real clipboard used.
 Migration Win/Linux native PASS: six rows/four identities/three new proxies, duplicates reused; originals/ciphertext/seeds/restart retained. Removed host:port merge/delete/full proxy fetch. CSV/XLSX both OS + Win group-creation PASS; import entry DK_8j1z7.
 Frontend177 modules PASS Dm0bOkwn; Win/Linux custom-protocol debug builds and final native HAR PASS. Rust973 passed/2 ignored baseline reused; no Rust production change.
 Reusable Linux159 ZIP: dist-win/cores/camoufox-159.0-beta.43-lin.x86_64.zip,1313063487B,SHA9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2. Reuse unchanged; extract only in fixture.
-Next original ready item AG14 pending-Cookie inspect/cancel/once-only normal-start apply. Complete source/Fork sync using Git. Other developer gaps/external conditions below remain, not all done.
+Next original ready item AG14 pending-Cookie inspect/cancel/once-only normal-start apply. Source delivery is verified; other developer gaps/external conditions below remain, not all done.
 No real install/session/proxy/client config/team service changed. Owned fixtures/X11 reclaimed; caches/evidence retained; protected old scratch stays per DECISIONS. One worktree.
 <!-- resume:end -->
 ## Goal and original accepted totals
