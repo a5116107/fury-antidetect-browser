@@ -10,40 +10,43 @@ type Socket =
 /// One native session per live endpoint. A run's page lease keeps context ids
 /// stable; Cookie/health consumers borrow the same transport and never end a
 /// session still held by another operation. Dead registry entries hold no socket.
-type Shared = std::sync::Arc<tokio::sync::Mutex<Connection>>;
+type Session = tokio::sync::OnceCell<tokio::sync::Mutex<Connection>>;
 static SESSIONS: std::sync::LazyLock<
-    tokio::sync::Mutex<
-        std::collections::HashMap<String, std::sync::Weak<tokio::sync::Mutex<Connection>>>,
-    >,
+    tokio::sync::Mutex<std::collections::HashMap<String, std::sync::Weak<Session>>>,
 > = std::sync::LazyLock::new(|| tokio::sync::Mutex::new(std::collections::HashMap::new()));
 #[derive(Clone)]
 pub struct Client {
-    shared: Shared,
+    shared: std::sync::Arc<Session>,
     pub browser_version: Option<String>,
 }
 impl Client {
     pub async fn connect(ws: &str) -> Result<Self> {
-        let mut sessions = SESSIONS.lock().await;
-        sessions.retain(|_, session| session.strong_count() > 0);
-        let shared = if let Some(session) = sessions.get(ws).and_then(std::sync::Weak::upgrade) {
-            session
-        } else {
-            let session =
-                std::sync::Arc::new(tokio::sync::Mutex::new(Connection::connect(ws).await?));
-            sessions.insert(ws.into(), std::sync::Arc::downgrade(&session));
-            session
+        // Only the registry lookup is global. A slow browser must not hold up
+        // unrelated endpoints during the handshake or while a command runs.
+        let shared = {
+            let mut sessions = SESSIONS.lock().await;
+            sessions.retain(|_, session| session.strong_count() > 0);
+            let slot = sessions.entry(ws.into()).or_default();
+            slot.upgrade().unwrap_or_else(|| {
+                let session = std::sync::Arc::new(Session::new());
+                *slot = std::sync::Arc::downgrade(&session);
+                session
+            })
         };
-        let browser_version = shared.lock().await.browser_version.clone();
-        Ok(Self {
-            shared,
-            browser_version,
-        })
+        let connection = shared.get_or_try_init(|| async {
+            Connection::connect(ws).await.map(tokio::sync::Mutex::new)
+        }).await?;
+        let browser_version = connection.lock().await.browser_version.clone();
+        Ok(Self { shared, browser_version })
+    }
+    fn connection(&self) -> &tokio::sync::Mutex<Connection> {
+        self.shared.get().expect("Client is only constructed after initialization")
     }
     pub async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
-        self.shared.lock().await.call(method, params).await
+        self.connection().lock().await.call(method, params).await
     }
     pub async fn eval(&mut self, context: &str, expression: &str) -> Result<Value> {
-        self.shared.lock().await.eval(context, expression).await
+        self.connection().lock().await.eval(context, expression).await
     }
     pub async fn evaluate(
         &mut self,
@@ -51,29 +54,29 @@ impl Client {
         expression: &str,
         isolated: bool,
     ) -> Result<Value> {
-        self.shared
+        self.connection()
             .lock()
             .await
             .evaluate(context, expression, isolated)
             .await
     }
     pub async fn navigate(&mut self, context: &str, url: &str) -> Result<Value> {
-        self.shared.lock().await.navigate(context, url).await
+        self.connection().lock().await.navigate(context, url).await
     }
     pub async fn actions(&mut self, context: &str, actions: Value) -> Result<Value> {
-        self.shared.lock().await.actions(context, actions).await
+        self.connection().lock().await.actions(context, actions).await
     }
     pub(crate) async fn sample_network(&mut self, context: &str, duration: std::time::Duration) -> Result<Value> {
-        self.shared.lock().await.sample_network(context, duration).await
+        self.connection().lock().await.sample_network(context, duration).await
     }
     pub(crate) async fn sample_console(&mut self, context: &str, duration: std::time::Duration) -> Result<Value> {
-        self.shared.lock().await.sample_console(context, duration).await
+        self.connection().lock().await.sample_console(context, duration).await
     }
     pub(crate) async fn sample_har(&mut self, context: &str, duration: std::time::Duration, fields: crate::browse::har::Fields) -> Result<Value> {
-        self.shared.lock().await.sample_har(context, duration, fields).await
+        self.connection().lock().await.sample_har(context, duration, fields).await
     }
     pub async fn detach(self) {
-        if let Ok(connection) = std::sync::Arc::try_unwrap(self.shared) {
+        if let Some(connection) = std::sync::Arc::into_inner(self.shared).and_then(Session::into_inner) {
             connection.into_inner().detach().await;
         }
     }
@@ -102,7 +105,7 @@ impl Connection {
             std::time::Duration::from_secs(5),
             tokio_tungstenite::connect_async(ws),
         )
-        .await??;
+        .await.context("core.browserTimeout")??;
         let mut client = Self {
             socket: Some(socket),
             next: 1,
@@ -432,7 +435,7 @@ fn decode(value: &Value, depth: usize) -> Result<Value> {
 pub async fn close(ws: &str) -> Result<()> {
     let mut client = Client::connect(ws).await?;
     let result = client.call("browser.close", json!({})).await;
-    client.shared.lock().await.owned = false;
+    client.connection().lock().await.owned = false;
     result.map(|_| ())
 }
 pub async fn export(ws: &str) -> Result<Vec<Value>> {
@@ -648,6 +651,37 @@ pub async fn import(ws: &str, cookies: &[Value]) -> Result<crate::cookies::Impor
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn stalled_handshake_does_not_block_another_browser() {
+        use tokio::{net::TcpListener, time::{timeout, Duration}};
+        let slow = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let fast = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let slow_url = format!("ws://{}/session", slow.local_addr().unwrap());
+        let fast_url = format!("ws://{}/session", fast.local_addr().unwrap());
+        let blocked = tokio::spawn(async move { Client::connect(&slow_url).await });
+        let (_held, _) = timeout(Duration::from_secs(2), slow.accept()).await.unwrap().unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = fast.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            for expected in ["session.new", "session.end"] {
+                let message = socket.next().await.unwrap().unwrap();
+                let command: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+                assert_eq!(command["method"], expected);
+                let answer = json!({"type":"success", "id":command["id"], "result":{}});
+                socket.send(Message::Text(answer.to_string())).await.unwrap();
+            }
+        });
+        let independent = timeout(Duration::from_secs(2), async {
+            let (first, second) = tokio::join!(Client::connect(&fast_url), Client::connect(&fast_url));
+            first.unwrap().detach().await;
+            second.unwrap().detach().await;
+            server.await.unwrap();
+        }).await;
+        blocked.abort();
+        let _ = blocked.await;
+        independent.expect("a different browser must connect before the stalled handshake times out");
+    }
+
     #[tokio::test]
     async fn two_consumers_share_one_session_and_only_the_final_lease_ends_it() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -1438,3 +1438,18 @@ EW11／13／14／22 复用现有清理流程。在“网站与数据 → 清理�
   及 site-chromium-linux-final.log。Linux 一次命令路径展开丢失导致测试进程未启动，
   已确认夹具根目录回收并用实际二进制路径通过。原 EW 总量不变。Firefox CacheStorage、
   HTTP 缓存、团队、完整集成和安装验证仍待完成。未操作真实环境或替换安装。
+
+### 40.7 Firefox 跨环境连接阻塞（2026-12-14）
+
+BiDi 建立连接及等待命令期间曾持有全局注册表锁。当 A 环境一直未完成握手，
+B 环境也会排队。新增真实本地 WebSocket 回归，旧实现中 B 等待 2 秒后报
+`Elapsed(())`。现只在注册表中查找或创建端点对应的初始化单元，释放锁后再
+连接。两名调用者同时连接 B 共用一次 session.new，最后一个调用者负责结束。
+A 的握手仍然受原 5 秒上限约束，超时进入 `core.browserTimeout`。不重放写操作。
+
+Windows Agent 全量 656 通过、2 既有忽略，Linux BiDi 6 通过。最终二进制在
+Windows 和 Linux 重验真实 Camoufox 清理、存储、重开、API 权限及原生界面。
+Windows 原首次预览入口两宽度通过，10k 为 1298／1447ms。证据为
+`dist-win/site-bidi-{agent,windows,linux,first-preview}.log`。§40.5 单次预览
+超时原日志仍保留，跨环境阻塞与该次故障的因果关系尚未证实。后续需按握手、
+会话创建和实际命令分段记录无敏感数据的耗时，依据再次出现的故障定位。

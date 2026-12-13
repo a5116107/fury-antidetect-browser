@@ -3598,3 +3598,13 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   validated explicit combined cleanup. Both OS verified other containers,
   separate shared and partition consent, peer retention and HTTP authority.
 - See ENVIRONMENT_WORKSPACE §40.6. Existing parent counts and external waits stand.
+
+## 2026-12-14 — Keep BiDi connection waits local to one browser
+
+- A stalled local handshake previously prevented a second endpoint from
+  connecting within two seconds. The registry now holds weak per-endpoint
+  initialization cells. Network and command waits occur outside its lock.
+  Two concurrent consumers of one endpoint still share one session.
+- The regression failed before the fix and passed on Windows and Linux after it.
+  See ENVIRONMENT_WORKSPACE §40.7. The original single-preview timeout remains
+  a separate observation. No global timeout increase or write retry was added.
