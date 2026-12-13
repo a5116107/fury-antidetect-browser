@@ -1289,7 +1289,65 @@ python3 -B tools/verify-focus.py --agent <Linux实际产物> --core <现有Linux
 正文或能力值。Linux既有官方包／已核对SHA的解包缓存加同一catalogue manifest，
 未重复下载或建立内核树。
 
-本节仅闭合原§40.2私有传输、受管只读来源与其生命周期子观察。管理器仍报告
+本节在6191030仅闭合原§40.2私有传输、受管只读来源与其生命周期子观察，当时报告
 complete:false／can_modify:false，原BiDi导出／写入规则保留；精确Key／归一化、
 CRUD读回、范围导出、导入／待应用、团队权限及原生UI尚属EW05–08／AG14原验收。
 禁止把读取通道或652测试当作Firefox完整Cookie功能、正式安装或全局完成。
+
+### 40.4 同一领域服务接通Firefox精确管理与导入导出（2026-12-13）
+
+在原Key／Snapshot／Jar／导入预览／导出服务原位接入，而非新增Cookie数据库、
+写入服务或UI。Key现保留name／domain／path、hostOnly、storeId、firstPartyDomain、
+topLevelSite及hasCrossSiteAncestor；内核类型与complete能力不再混为一项。未知／
+重复身份关闭整份快照写能力，跨核／私密store／不完整ancestor及非法FPI明确阻止。
+合法便携新输入映射default store，带原生来源的输入保留来源，失效容器由助手整批
+预检，绝不降级为default。助手每批≤100项，现有导入每批25项；写后沿原快照核对
+目标和未触及peer，部分结果沿原needs_review，不自动重放或伪造原子回滚。
+
+真实Win/Linux159经同一两跳池通过：六个跨容器／顶层站点同名身份的精确编辑、
+删除及重建；stale更新与同request重放被阻止；两组FPI／ancestor同名peer精确删除
+只影响选择项。签名导入预览不含正文，所选JSON实际写入并读回；完整JSON导出保留
+原生身份，有损Netscape／Header继续阻止，未知BiDi来源导入零写入。旧raw BiDi
+导出仍显式default_partition／complete:false，不把它误称全环境导出。单站清理、
+待下次启动与团队Firefox仍是独立原验收，不因已接入本机Jar自动放开。
+
+FPI与CHIPS组合首个实际create未得到原请求身份，保留失败，不把“API接受”当成功；
+分别两组原生实验通过后，组合写入现预检ck.partitionUnknown，该类已有行可读／
+JSON保留身份但editable:false。全新模拟测试覆未知／重复身份零写、默认来源及
+store／FPI／ancestor／hostOnly／path精确键；原Chromium签名内容保留兼容，仅新
+native_gecko:true能力额外入签名，不使既有下次启动待应用记录失效。
+
+```text
+cargo test --locked -p fury-agent
+test result: ok. 654 passed; 0 failed; 2 ignored
+cargo +1.100.0 test --locked -p fury-agent cookies::manage   # Linux
+test result: ok. 31 passed; 0 failed
+python -X utf8 -B tools/verify-focus.py --agent <Cargo实际产物> --core <现有158> --gecko-root <现有159> --gecko-bridge
+GECKO_COOKIE_MANAGER: PASS
+GECKO_COOKIE_BRIDGE_MANAGED: PASS
+GECKO_COOKIE_BRIDGE_RECOVERY: PASS
+GECKO_COOKIE_BRIDGE_LIFECYCLE: PASS
+EW04_REAL_CLEANUP: PASS
+```
+
+Linux同一verify-focus私有X11／DBus／keyring模式以上全部退出0并回收。Windows原
+双核lifecycle入口也退出0。React既有面板验证新增原生来源编辑保存／遮罩／重开，
+所有原权限／取消／草稿／晚到结果隔离仍通过。实际Windows Tauri custom-protocol
+产物运行Camoufox，普通控件完成Header／文件自动识别、缺目标、重复／无效行、
+逐条选择与确认、真实导入读回、草稿取消／丢弃；两主题／1280及900／键盘通过。
+10k预览实际2392ms／1918ms，保持100行分页和取消选择；无横向溢出。第一轮错误
+把session Cookie的重启存活当承诺，故缺值；第二轮持有运行后原raw BiDi无session
+布尔字段，改按真实无expires判断。未通过编造期限让测试变绿。
+
+Linux长矩阵发现不带能力／路径／Cookie的`CONNECT fury.invalid:80`，最初“任一
+代理请求数变化即泄漏”断言失败保留。限制CONNECT实验没有消除此现象且会改变
+原未知路径行为，未保留该改动，现不声称已解决普通内部主机请求。监测原位加强为
+直接检查前置／出口全部头及转发片段的助手能力头、准确助手路径与独立Cookie标记，
+仅保留布尔证据，最终Win/Linux均无敏感内容。普通内部主机请求成因仍待另行定位，
+不得把它当私有数据外发，也不扩大本轮通过范围为“所有内部流量零请求”。
+
+TypeScript／Vite build通过，既有3MB大bundle警告保留；Python F/E9、JS语法、
+diff检查通过。证据复用`dist-win/gecko-cookie-management-*`；原生验证器复用既有
+core junction／回收入口，没有新装真实客户端或修改用户环境。EW05–08原任务保持
+partial：仍缺两平台原生CRUD／真实文件保存、Firefox团队交接／权限、待应用、
+组合来源可写及完整集成验收；这不是整个FirefoxCookie管理或全局done。

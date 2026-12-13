@@ -25,6 +25,8 @@ try{
  (window as any).httpSupport=(ready:boolean)=>{httpReady=ready;};
  let complete:any=null,reject:any=null,active=false,stage="starting",requested=false;
  let counter=0;
+ let cookieEngine="chromium";
+ (window as any).nativeCookieEngine=()=>{cookieEngine="gecko";for(const row of records){row.cookie={...row.cookie,hostOnly:!row.cookie.domain.startsWith('.'),partition:{type:"gecko",storeId:"firefox-container-7",firstPartyDomain:""}} as any;}};
  let records=[
   {id:"root",revision:"r1",editable:true,session:true,cookie:{name:"same-name",domain:"example.test",path:"/",value:"SECRET_ROOT",httpOnly:true}},
   {id:"nested",revision:"r2",editable:true,session:false,cookie:{name:"same-name",domain:"example.test",path:"/scope",value:"SECRET_NESTED",expires:2000000000,secure:true}},
@@ -34,7 +36,7 @@ try{
  api.manageCookies=async(_id,_origin,_request,op:any)=>{
   if(op.action==="list"){
    const items=records.filter(row=>(!op.query||row.cookie.name.includes(op.query)||row.cookie.domain.includes(op.query))&&(!op.domain||row.cookie.domain===op.domain)&&(op.session==null||row.session===op.session));
-   return {records:items.map(row=>copy(row,op.reveal)),total:items.length,environment_total:records.length,next_cursor:null,complete:true,engine:"chromium",can_modify:true,domains:{"example.test":2,"other.test":1}};
+   return {records:items.map(row=>copy(row,op.reveal)),total:items.length,environment_total:records.length,next_cursor:null,complete:true,engine:cookieEngine,can_modify:true,domains:{"example.test":2,"other.test":1}};
   }
   if(op.action==="get"){const row=records.find(row=>row.id===op.id&&row.revision===op.revision);if(!row)throw {code:"ck.changed"};return {record:copy(row,op.reveal)};}
   if(op.action==="delete"){records=records.filter(row=>!op.targets.some((target:any)=>target.id===row.id));return {state:"applied"};}
@@ -290,6 +292,18 @@ try{
  await page.evaluate(()=>window.pendingProfile(false,false,false));
  assert.equal(await dialog.getByRole('group',{name:'导入时机'}).count(),0,'Revoked team import rights hide all mutation controls and saved scope');
  console.log('COOKIE_PENDING_UI: PASS (actual component; explicit next-start consent; secret release; cancel and confirm; uncertain save reconciles metadata without replay; authorized closed team uses the same selection/confirm flow; revoked workspace/late-read isolation)');
+ await page.evaluate(()=>{window.pendingProfile(true,true,true);window.nativeCookieEngine()});
+ await dialog.getByRole('tab').first().click();
+ await button('刷新').click();
+ const nativeRow=dialog.locator('tr[data-cookie-id]').filter({hasText:'other-site'});
+ await nativeRow.getByRole('button',{name:'编辑',exact:true}).click();
+ await dialog.getByLabel('值',{exact:true}).fill('NATIVE_GECKO_EDIT_SECRET');
+ await button('保存').click();await dialog.getByText('已执行并从内核读回确认。',{exact:true}).waitFor();
+ assert.ok(!(await dialog.innerText()).includes('NATIVE_GECKO_EDIT_SECRET'));
+ await dialog.locator('tr[data-cookie-id]').filter({hasText:'other-site'}).getByRole('button',{name:'编辑',exact:true}).click();
+ assert.equal(await dialog.getByLabel('值',{exact:true}).inputValue(),'NATIVE_GECKO_EDIT_SECRET');
+ await button('取消').click();
+ console.log('GECKO_COOKIE_COMPONENT: PASS (existing editor preserves native container provenance through masked save and explicit reopen)');
  assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);
  console.log('EW05_COOKIE_UI: PASS (real component; metadata masking; on-demand reveal; create/edit/reopen/conflict/delete; peer preservation; search; phases/cancel; draft guard; revoked rights; 2 themes/2 sizes; keyboard; console/page/network errors=0)');
 }catch(error){

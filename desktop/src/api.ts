@@ -1073,7 +1073,7 @@ export interface SystemFrontProxy {
 
 export interface CookieData {
   name: string; domain: string; path: string; value?: string | {type: string; value: string};
-  expires?: number; session?: boolean; secure?: boolean; httpOnly?: boolean; sameSite?: string;
+  expires?: number; session?: boolean; secure?: boolean; httpOnly?: boolean; sameSite?: string; hostOnly?: boolean;
   partitionKey?: { topLevelSite: string; hasCrossSiteAncestor: boolean }; partitionKeyOpaque?: boolean;
   partition?: unknown; priority?: string; sourceScheme?: string; sourcePort?: number; sameParty?: boolean;
 }
@@ -1086,7 +1086,7 @@ export interface SiteCleanupResult {state:"applied"|"needs_review";reason:string
 export type CookieExportFormat="json"|"netscape"|"header";
 export type CookieExportScope={kind:"all"}|{kind:"site";url:string}|{kind:"selected";targets:{id:string;revision:string}[]};
 export interface CookieExportPreview {token:{expires_at:number;version:string;signature:string};count:number;complete:boolean;shared:number;third_party:number;domains:{domain:string;count:number}[];formats:Record<CookieExportFormat,{allowed:boolean;reason:string|null}>}
-export interface CookieImportToken {expires_at:number;signature:string;jar_version:string;chromium:boolean;updates:number[];capacity_ok:boolean}
+export interface CookieImportToken {expires_at:number;signature:string;jar_version:string;chromium:boolean;updates:number[];capacity_ok:boolean;native_gecko?:boolean}
 export interface CookieImportRow {index:number;line:number;format:string;state:"ready"|"needs_target"|"unsupported"|"duplicate"|"invalid";code:string|null;superseded_by:number|null;cookie:Partial<CookieData>;effect:"add"|"update"|"upsert"}
 export interface CookieImportPreview {token:CookieImportToken;total:number;counts:Record<string,number>;rows:CookieImportRow[];ready:number[];capacity_ok:boolean;engine:string;offset:number;next_offset:number|null}
 export interface CookieImportResult {state:string;reason:string|null;applied:number;failed:number;not_run:number;results:{index:number;state:string}[]}

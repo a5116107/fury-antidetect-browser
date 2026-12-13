@@ -3515,3 +3515,38 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - Linux159 reuses the single already verified archive/extracted cache; added
   only the existing catalogue-format manifest with the verified archive and
   executable SHA. No second browser tree/dependency environment was created.
+
+## 2026-12-13 — Native Gecko exact Cookie operations in the existing Jar
+
+- Extended the existing identity/normalizer/Snapshot/Jar and import/export
+  services, not a parallel writer. Native keys preserve store/FPI/top-site/
+  ancestor and host-only/path. Actual Win/Linux159 six-peer CRUD, stale/replay,
+  FPI/ancestor exact delete, masked signed import, complete JSON export and
+  lossy/unknown-provenance denial pass; failed/duplicate identities disable
+  mutation. Existing Chromium preview signatures stay byte-compatible; only
+  the new native capability adds a signed field. Raw BiDi remains explicitly
+  incomplete; offline pending and team Gecko are not implicitly enabled.
+- The pinned engine accepted an FPI+CHIPS set but did not retain the requested
+  identity on readback. Preserve failure; prohibit combined writes beforehand,
+  expose observed combined rows read-only, and keep this original gap open.
+- Final Agent654 pass/2 existing ignored;31 focused Linux tests; actual Windows
+  both-core lifecycle pass. React existing editor native-provenance save/reopen
+  passes. Actual custom-protocol Windows900/1280 import controls, both themes,
+  keyboard/file/header/selection/confirmation/draft and independent readback
+  pass; 10k preview2392/1918ms,100 rendered rows. Initial session-cookie restart
+  assumption was false: final UI checks retain the same owned run; raw BiDi's
+  absence of expiry expresses session scope, without invented expiry/boolean.
+- Long Linux matrix observed plain CONNECT fury.invalid:80 without capability,
+  helper path or Cookie marker. A blanket reserved-host routing experiment did
+  not eliminate the observation and was removed; it is not a solved cause.
+  Final proxy monitor scans headers and forwarded fragments for actual private
+  markers, stores no payload, and passes both OS. A deliberately fragmented
+  synthetic bridge header through an actual CONNECT is detected by the same
+  monitor. Ordinary internal-host request remains distinct from private data
+  transport; no assertion of zero internal-host requests is made.
+- Both native failures and success use the original finally owners; new run
+  profiles, addon secrets, sockets/threads and private Linux sessions reclaimed.
+  Existing protected ah3g6s92 scratch remains its original host/operator wait,
+  not this run's leftover. Source/build/isolated native use are not installation.
+  Parent EW05–08/AG14 totals retained; native full CRUD/file-save on both OS,
+  team/pending, combination writes and site-cleanup integration remain open.

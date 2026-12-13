@@ -117,6 +117,10 @@ def proxy(user, password, routes, hide_unauthenticated=False):
                     client.sendall(b"HTTP/1.1 407 Authentication Required\r\n\r\n")
                     return
                 method, target, _ = text.splitlines()[0].split()
+                if getattr(self.server, "watch_cookie_bridge", False):
+                    # Evidence is boolean only: never retain capability values,
+                    # random routes or Cookie bodies, even on a regression.
+                    self.server.cookie_bridge_seen |= "x-fury-cookie-bridge" in headers or "gecko-cookies" in target
                 if method != "CONNECT" or target not in routes:
                     client.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
                     return
@@ -132,6 +136,11 @@ def proxy(user, password, routes, hide_unauthenticated=False):
                             return
                         for source in readable:
                             data = source.recv(65536)
+                            if getattr(self.server,"watch_cookie_bridge",False):
+                                watch = (getattr(self.server,"cookie_bridge_tail",b"")+data).lower()
+                                self.server.cookie_bridge_seen |= any(marker in watch for marker in (
+                                    b"x-fury-cookie-bridge", b"gecko-cookies", b"bridge_private_", b"bridge_import_private"))
+                                self.server.cookie_bridge_tail = watch[-64:]
                             other = remote if source is client else client
                             if not data:
                                 with contextlib.suppress(OSError):

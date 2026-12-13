@@ -604,6 +604,8 @@ def run(args):
         )
         agent = HELPERS["Agent"](args.agent.resolve(), args.core.resolve(), home)
         try:
+            if getattr(args,"gecko_root",None):
+                stack.enter_context(HELPERS["fixture_core"](home,args.gecko_root))
             agent.start()
             agent.call(
                 "network.front_proxy.set",
@@ -637,7 +639,7 @@ def run(args):
                     timezone="Etc/UTC",
                     languages=["en-US", "en"],
                     start_urls=["http://check.invalid/"],
-                    overrides={},
+                    overrides={"core_version":"camoufox-159.0-beta.43"} if getattr(args,"gecko_root",None) else {},
                     last_opened_at=None,
                 ),
             )["id"]
@@ -650,6 +652,10 @@ def run(args):
                     verify_export(agent, profile)
                     agent.call("profile.stop", dict(id=profile))
             if args.desktop:
+                if getattr(args,"gecko_root",None):
+                    # Native session Cookies have no promised restart lifetime.
+                    # Keep this owned run alive while verifying UI readback.
+                    agent.call("profile.launch",dict(id=profile,cdp=True,headless=True))
                 if os.name!="nt":native_linux_transfer(args,agent,home,profile,stack)
                 else:
                     previous=os.environ.get("FURY_VERIFY_COOKIE_PENDING")
@@ -686,8 +692,12 @@ if __name__ == "__main__":
     p.add_argument("--agent", type=Path, required=True)
     p.add_argument("--core", type=Path, required=True)
     p.add_argument("--desktop", type=Path)
+    p.add_argument("--gecko-root", type=Path, help="Reuse the verified existing Camoufox tree in native transfer qualification")
     p.add_argument("--native-only", action="store_true")
     p.add_argument("--export-panel", action="store_true")
     p.add_argument("--compact-only", action="store_true")
     p.add_argument("--pending", action="store_true")
-    run(p.parse_args())
+    args=p.parse_args()
+    if args.gecko_root and (not args.native_only or args.pending):
+        p.error("--gecko-root requires --native-only; native next-start qualification remains separate")
+    run(args)

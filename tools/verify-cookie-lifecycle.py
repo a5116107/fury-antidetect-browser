@@ -25,7 +25,7 @@ def digest(path):
 
 
 def verify_bridge(agent, profile, launched, home, front, exit_proxy):
-    """Read-only managed integration; complete write qualification stays separate."""
+    """Managed native identities, writes/readback and private relay integration."""
     wire_type = runpy.run_path(str(HERE / "verify-environment-data.py"))["Wire"]
     wire = wire_type(launched["ws_endpoint"])
     wire.call("session.new", {"capabilities": {"alwaysMatch": {}}})
@@ -58,20 +58,75 @@ def verify_bridge(agent, profile, launched, home, front, exit_proxy):
         wire.close()
     try:
         front_before, exit_before = list(front.targets), list(exit_proxy.targets)
-        def manage(operation):
-            return agent.call("profile.cookies.manage", dict(id=profile, request_id=str(uuid.uuid4()), operation=operation))
+        def manage(operation, error=False, code=None, request=None):
+            return agent.call("profile.cookies.manage", dict(id=profile, request_id=request or str(uuid.uuid4()), operation=operation), error=error, code=code)
         for _ in range(2):
             metadata = manage(dict(action="list"))
             rows = [row for row in metadata["records"] if row["cookie"]["name"] == "bridge_identity"]
             assert len(rows) == 6 and all("value" not in row["cookie"] for row in rows)
             assert len({row["cookie"]["partition"]["storeId"] for row in rows}) == 2
             assert len([row for row in rows if row["cookie"].get("partitionKey")]) == 4
-            # The transport/read source is qualified; CRUD/import remain fenced
-            # until the complete key/normalizer/reader contract is integrated.
-            assert metadata["complete"] is False and metadata["can_modify"] is False
+            assert metadata["complete"] is True and metadata["can_modify"] is True and metadata["engine"] == "gecko"
+            assert all(row["editable"] for row in rows)
             revealed = manage(dict(action="get", id=rows[0]["id"], revision=rows[0]["revision"], reveal=True))
             assert revealed["record"]["cookie"]["value"].startswith("BRIDGE_PRIVATE_")
             assert not list((home / "support" / "gecko-cookies").iterdir()), "Each private addon/config is reclaimed after use"
+        chosen = rows[0]
+        original_cookie = revealed["record"]["cookie"]
+        target = dict(id=chosen["id"], revision=chosen["revision"])
+        edited = manage(dict(action="update", **target, cookie={**original_cookie, "value":"BRIDGE_PRIVATE_EDIT"}, reveal=True))
+        assert edited["state"] == "applied" and edited["record"]["cookie"]["value"] == "BRIDGE_PRIVATE_EDIT"
+        manage(dict(action="update", **target, cookie={**original_cookie, "value":"must-not-replay"}), error=True, code="ck.changed")
+        current = {key: edited["record"][key] for key in ("id", "revision")}
+        assert manage(dict(action="delete", targets=[current]))["state"] == "applied"
+        peers = manage(dict(action="list"))["records"]
+        assert len([row for row in peers if row["cookie"]["name"] == "bridge_identity"]) == 5
+        receipt = str(uuid.uuid4())
+        assert manage(dict(action="create", cookie=original_cookie), request=receipt)["state"] == "applied"
+        manage(dict(action="create", cookie=original_cookie), request=receipt, error=True, code="ck.alreadyHandled")
+        for row in rows:
+            current = next(item for item in manage(dict(action="list"))["records"] if item["id"] == row["id"])
+            actual = manage(dict(action="get", id=current["id"], revision=current["revision"], reveal=True))["record"]["cookie"]
+            assert actual["partition"] == row["cookie"]["partition"] and actual.get("partitionKey") == row["cookie"].get("partitionKey")
+            assert actual["value"].startswith("BRIDGE_PRIVATE_")
+        for first_party in ["first-a.invalid", "first-b.invalid"]:
+            cookie = {**original_cookie, "name":"bridge_fpi", "value":first_party,
+                      "partition":{**original_cookie["partition"], "firstPartyDomain":first_party}}
+            cookie.pop("partitionKey", None)
+            assert manage(dict(action="create", cookie=cookie))["state"] == "applied"
+        fpi = [row for row in manage(dict(action="list"))["records"] if row["cookie"]["name"] == "bridge_fpi"]
+        assert len(fpi) == 2
+        assert manage(dict(action="delete", targets=[{key:fpi[0][key] for key in ("id","revision")}]))["state"] == "applied"
+        assert len([row for row in manage(dict(action="list"))["records"] if row["cookie"]["name"] == "bridge_fpi"]) == 1
+        input = dict(text=json.dumps([{**original_cookie,"name":"bridge_import","value":"BRIDGE_IMPORT_PRIVATE"}]),target="")
+        preview = manage(dict(action="import_preview",input=input))
+        assert preview["ready"] == [1] and preview["engine"] == "gecko" and "BRIDGE_IMPORT_PRIVATE" not in json.dumps(preview)
+        assert manage(dict(action="import_apply",input=input,token=preview["token"],selected=[1]))["state"] == "applied"
+        exported = manage(dict(action="export_preview",scope=dict(kind="all"),format="json"))
+        assert exported["complete"] and exported["formats"]["json"]["allowed"] and not exported["formats"]["netscape"]["allowed"]
+        body = manage(dict(action="export_read",scope=dict(kind="all"),format="json",token=exported["token"],ack=True))
+        native = json.loads(body["text"])
+        assert any(row["name"]=="bridge_import" and row["value"]=="BRIDGE_IMPORT_PRIVATE" for row in native)
+        assert len([row for row in native if row["name"]=="bridge_identity"]) == 6
+        assert all(row["partition"]["type"] == "gecko" for row in native)
+        for bit in [False, True]:
+            cookie = {**original_cookie,"name":"bridge_ancestor","value":f"ancestor-{bit}",
+                      "partitionKey":dict(topLevelSite="https://fixture.invalid",hasCrossSiteAncestor=bit)}
+            assert manage(dict(action="create",cookie=cookie))["state"] == "applied"
+        ancestors = [row for row in manage(dict(action="list"))["records"] if row["cookie"]["name"]=="bridge_ancestor"]
+        assert len(ancestors)==2
+        chosen = next(row for row in ancestors if row["cookie"]["partitionKey"]["hasCrossSiteAncestor"] is False)
+        assert manage(dict(action="delete",targets=[{key:chosen[key] for key in ("id","revision")}]))["state"] == "applied"
+        remaining = [row for row in manage(dict(action="list"))["records"] if row["cookie"]["name"]=="bridge_ancestor"]
+        assert len(remaining)==1 and remaining[0]["cookie"]["partitionKey"]["hasCrossSiteAncestor"] is True
+        unknown = {**original_cookie,"name":"must-not-flatten","partition":dict(type="storageKey",userContext="default")}
+        before = manage(dict(action="list"))["snapshot_revision"]
+        manage(dict(action="create",cookie=unknown),error=True,code="ck.partitionUnknown")
+        invalid = dict(text=json.dumps([unknown]),target="")
+        rejected = manage(dict(action="import_preview",input=invalid))
+        assert rejected["counts"]["unsupported"]==1 and not rejected["ready"]
+        assert manage(dict(action="list"))["snapshot_revision"] == before
+        print("GECKO_COOKIE_MANAGER: PASS (exact six-peer edit/delete/recreate; stale/replay blocked; FPI and ancestor peers retained; signed import and full JSON export; lossy/unknown provenance blocked)", flush=True)
         wire = wire_type(launched["ws_endpoint"])
         wire.call("session.new", {"capabilities": {"alwaysMatch": {}}})
         assert page_state(wire) == original, "Original page markers, URLs, containers and frame tree retained across native session ids"
@@ -79,9 +134,13 @@ def verify_bridge(agent, profile, launched, home, front, exit_proxy):
         with contextlib.suppress(Exception):
             wire.call("session.end")
         wire.close()
-    assert front.targets == front_before and exit_proxy.targets == exit_before, "Private capabilities/data never reach front or exit"
-    assert "fury.invalid:80" not in exit_proxy.targets
-    print("GECKO_COOKIE_BRIDGE_MANAGED: PASS (actual Agent and Camoufox; two-hop routing retained; six inactive-container/top-site identities; masked list/explicit reveal; repeated private addon/config cleanup; original pages retained; write guards unchanged)", flush=True)
+    # A long native matrix may overlap the existing asynchronous egress check.
+    # Permit only that fixture target; inspect every CONNECT for internal data
+    # independently instead of confusing a routine checker with a secret leak.
+    assert all(target == "check.invalid:80" for target in exit_proxy.targets[len(exit_before):])
+    assert all(target.startswith("exit.invalid:") for target in front.targets[len(front_before):])
+    assert not front.cookie_bridge_seen and not exit_proxy.cookie_bridge_seen
+    print("GECKO_COOKIE_BRIDGE_MANAGED: PASS (actual Agent and Camoufox; two-hop routing retained; six inactive-container/top-site identities; masked list/explicit reveal; repeated private addon/config cleanup; original pages retained)", flush=True)
 
 
 def verify_management(agent, profile, engine):
@@ -94,19 +153,18 @@ def verify_management(agent, profile, engine):
     revealed = manage(dict(action="get", id=row["id"], revision=row["revision"], reveal=True))
     assert revealed["record"]["cookie"]["value"] == "fixture-not-a-login"
     if engine == "GECKO":
-        assert metadata["can_modify"] is False and metadata["complete"] is False
-        assert all(not row["editable"] for row in metadata["records"])
-        manage(dict(action="delete", targets=[dict(id=row["id"],revision=row["revision"])]), error=True, code="ck.partitionUnknown")
-        assert agent.call("profile.cookies.export", dict(id=profile))["cookies"]
+        assert metadata["can_modify"] is True and metadata["complete"] is True and metadata["engine"] == "gecko"
+        assert all(row["editable"] for row in metadata["records"])
+        updated = manage(dict(action="update", id=row["id"],revision=row["revision"],cookie={**revealed["record"]["cookie"],"value":"fixture-edited-gecko"}))
+        assert updated["state"] == "applied"
         input=dict(text=json.dumps([dict(name="new_gecko",value="GECKO_IMPORT_SECRET",domain="check.invalid",path="/")]),target="")
-        before=agent.call("profile.cookies.export",dict(id=profile))["cookies"]
         preview=manage(dict(action="import_preview",input=input))
-        assert preview["engine"]=="gecko" and preview["counts"]["unsupported"]==1 and not preview["ready"]
+        assert preview["engine"]=="gecko" and preview["ready"] == [1]
         assert "GECKO_IMPORT_SECRET" not in json.dumps(preview)
-        manage(dict(action="import_apply",input=input,token=preview["token"],selected=[1]),error=True,code="ck.partitionUnknown")
-        assert agent.call("profile.cookies.export",dict(id=profile))["cookies"]==before
-        print("COOKIE_IMPORT_GECKO_BOUNDARY: PASS (real 159 preview preserves unsupported provenance; no false ready rows or writes; original cookies retained)",flush=True)
-        print("EW05_REAL_GECKO_MANAGER: PASS (real metadata masking/on-demand value; unknown partition readonly; delete refused without data loss)", flush=True)
+        assert manage(dict(action="import_apply",input=input,token=preview["token"],selected=[1]))["state"] == "applied"
+        imported = next(row for row in manage(dict(action="list"))["records"] if row["cookie"]["name"] == "new_gecko")
+        assert manage(dict(action="delete",targets=[{key:imported[key] for key in ("id","revision")}]))["state"] == "applied"
+        print("EW05_REAL_GECKO_MANAGER: PASS (native masked list, exact edit/import/delete; default provenance explicit; legacy raw BiDi import guards retained)", flush=True)
         return
 
     cookie = dict(name="ew_manage",domain="check.invalid",path="/",value="fixture-root",secure=False,httpOnly=True,
@@ -160,6 +218,9 @@ def run(args):
                                                                   {"check.invalid:80": origin.server_address,
                                                                    exit_name: exit_proxy.server_address})))
         agent = helper["Agent"](args.agent.resolve(), args.core.resolve(), home)
+        for proxy in (front, exit_proxy):
+            proxy.watch_cookie_bridge = True
+            proxy.cookie_bridge_seen = False
         ids = []
         core_link = None
         try:
@@ -437,5 +498,5 @@ if __name__ == "__main__":
     parser.add_argument("--agent", type=Path, required=True)
     parser.add_argument("--core", type=Path, required=True)
     parser.add_argument("--gecko-root", type=Path, help="Reuse a verified installed Camoufox tree through an owned directory link")
-    parser.add_argument("--gecko-bridge", action="store_true", help="Qualify the managed read-only native Cookie source and private relay route")
+    parser.add_argument("--gecko-bridge", action="store_true", help="Verify managed native Cookie CRUD/import/export and private relay lifecycle")
     run(parser.parse_args())

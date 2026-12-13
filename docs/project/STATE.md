@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury main; owned origin/custom/main at79473a9 before current managed-Cookie transport delivery. One worktree; upstream push disabled; Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No real install/profile/proxy/team service changed.
+Fury main; transport6191030 synced to owned origin/custom/main; current native-Cookie manager delivery follows. One worktree; upstream push disabled; Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No real install/profile/proxy/team service changed.
 AG14 encrypted team queue and normal-start flow implemented; disposable PG only. Final Windows authority+two-Agent Chromium PASS, including grant expiry after lock wait, lease replacement and revoke-after-write partial results. Native Windows 1280/900 both themes, keyboard and ORK rotation PASS; broad driver foreground assertion retained, not a full pass. Linux local API+GTK regression PASS. Workspace985pass/2existing ignored predates final server hardening; actual PG checks cover it.
-EW05–08 selected Camoufox+minimal helper: managed read/relay transport PASS both OS (§40.3), six identities/two-hop pool/masking/reveal/isolation/setup-failure recovery/cancel/cleanup. Agent652pass/2existing ignored;4 transport tests both OS; full original dual-core lifecycle PASS. Writes/export/import remain fenced. Next integrate complete Gecko keys/normalization/CRUD into existing Jar, then imports/team/UI. Native Windows EW12 .gn/toolchain sources absent; no second tree. No live handles. Protected ns83_i0o88files/42083616B and five JS15350988B await host/operator; no alternate delete retry.
+EW05–08 managed Gecko full-key CRUD/import/JSON export PASS Win/Linux (§40.4); six identities, FPI/ancestor peers, stale/replay/unknown protection; no parallel writer. Agent654pass/2existing ignored;31 focused Linux pass; full dual-core lifecycle PASS. Native Windows import 1280/900 both themes/keyboard/10k2392/1918ms PASS; component native-provenance edit PASS. Next same native CRUD+file export on both OS, Gecko team/pending and exact site cleanup. FPI+CHIPS writes guarded; legacy raw BiDi stays explicit incomplete. Plain internal-host CONNECT observed, no capability/body; preserve diagnostics, no blanket routing change. Native EW12 Win sources absent; no second tree. No live handles. Protected scratch awaits host/operator (§DECISIONS).
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -26,10 +26,10 @@ EW05–08 selected Camoufox+minimal helper: managed read/relay transport PASS bo
   Win/Linux verified (§38.20.1). Team Chromium authority/encrypted handoff/revocation
   verified on final Win/Linux service+Agent (§38.20.3), Windows native team UI pass;
   Linux team GTK not inferred. Source synced0f5f9b4; Firefox partition remains.
-- EW05–08 Chromium CRUD/import/export/UI verified; full Firefox Cookie partition
-  native candidate verified Win/Linux (§40.1); managed provenance/CRUD/import/export
-  and UI remain. Minimal helper read/relay/lifecycle verified (§40.3); implement
-  full identity/normalizer/write/readback in existing Jar before enabling writes.
+- EW05–08 Chromium flows verified; managed Firefox exact-key CRUD/import/JSON
+  export pass both OS (§40.4); native Win import 1280/900 and React edit pass.
+  Native dual-platform CRUD/file export, team/pending and FPI+CHIPS remain;
+  private-mode/unknown provenance stays read-only, no implicit store mapping.
 - EW11/14 actual Chromium four types and Firefox two local types signed preview/
   apply/recheck/stale/partial/permission flows pass. Complete missing dual-core
   support. Optional history/SW absent; never use whole-environment fallback or
@@ -40,7 +40,7 @@ EW05–08 selected Camoufox+minimal helper: managed read/relay transport PASS bo
   cores stay read-only unsupported. No installed-core replacement authorized here.
 - EW13 actual159 LocalStorage/IndexedDB clear/reopen and partition/container
   retention pass. CacheStorage read-only identity, IDB key-generator metadata,
-  Cookie provenance and single-origin HTTP-cache qualification/implementation open.
+  FPI+CHIPS write qualification and single-origin HTTP-cache implementation open.
 - EW21 Chromium replace/restore and clean dual-core copy pass; Firefox deterministic
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   full Firefox/cache dependencies remain.

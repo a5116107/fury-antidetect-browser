@@ -104,7 +104,7 @@ struct Key {
 }
 impl Key {
     fn from(cookie: &Value, chromium: bool) -> Option<Self> {
-        if !chromium || cookie["partitionKeyOpaque"] == true {
+        if cookie["partitionKeyOpaque"] == true {
             return None;
         }
         let partition = match cookie.get("partitionKey") {
@@ -117,6 +117,20 @@ impl Key {
                 }
                 Some(json!({"topLevelSite":top,"hasCrossSiteAncestor":ancestor}))
             }
+        };
+        let partition = if chromium {
+            if cookie.get("partition").is_some() { return None; }
+            partition
+        } else {
+            let native = cookie.get("partition")?;
+            let store = native["storeId"].as_str()?;
+            let first_party = native["firstPartyDomain"].as_str()?;
+            if native.as_object()?.len() != 3 || native["type"] != "gecko"
+                || !gecko_store(store) || !first_party_domain(first_party)
+                || cookie["hostOnly"].as_bool()? != !cookie["domain"].as_str()?.starts_with('.') {
+                return None;
+            }
+            Some(json!({"type":"gecko","storeId":store,"firstPartyDomain":first_party,"partitionKey":partition}))
         };
         Some(Self {
             name: cookie["name"].as_str()?.into(),
@@ -164,6 +178,38 @@ fn session(cookie: &Value) -> bool {
     cookie["session"]
         .as_bool()
         .unwrap_or_else(|| cookie["expires"].as_f64().is_none_or(|v| v <= 0.0))
+}
+
+fn gecko_store(value: &str) -> bool {
+    value == "firefox-default" || value.strip_prefix("firefox-container-").is_some_and(|id|
+        !id.is_empty() && id.len() <= 10 && !id.starts_with('0') && id.bytes().all(|b| b.is_ascii_digit()))
+}
+fn first_party_domain(value: &str) -> bool {
+    value.is_empty() || (value.len() <= 253 && !value.chars().any(|c| c.is_whitespace() || c.is_control())
+        && reqwest::Url::parse(&format!("https://{value}/")).is_ok_and(|url|
+            url.host_str() == Some(value) && url.username().is_empty() && url.password().is_none()
+                && url.port().is_none() && url.path() == "/" && url.query().is_none() && url.fragment().is_none()))
+}
+/// Preserve native provenance; portable new input deliberately targets the
+/// default store, while unknown/foreign native metadata is never flattened.
+fn gecko_draft(raw: &Value) -> Result<Value> {
+    check(raw["partitionKeyOpaque"] != true, "ck.partitionUnknown")?;
+    let mut portable = raw.clone();
+    let object = portable.as_object_mut().ok_or_else(|| coded("ck.invalid"))?;
+    let partition = object.remove("partition").unwrap_or_else(||
+        json!({"type":"gecko","storeId":"firefox-default","firstPartyDomain":""}));
+    check(partition.as_object().is_some_and(|p|p.len()==3) && partition["type"]=="gecko"
+        && partition["storeId"].as_str().is_some_and(gecko_store)
+        && partition["firstPartyDomain"].as_str().is_some_and(first_party_domain), "ck.partitionUnknown")?;
+    // The pinned engine's FPI and CHIPS setters are separately qualified;
+    // combining them did not retain the requested identity on native readback.
+    check(partition["firstPartyDomain"] == "" || object.get("partitionKey").is_none(), "ck.partitionUnknown")?;
+    check(!["priority","sameParty","sourceScheme","sourcePort","partitionKeyOpaque"].iter().any(|name|object.contains_key(*name)), "ck.partitionUnknown")?;
+    let mut out = draft(&portable)?;
+    out["hostOnly"] = json!(!out["domain"].as_str().unwrap().starts_with('.'));
+    out["partition"] = partition;
+    check(Key::from(&out, false).is_some(), "ck.partitionUnknown")?;
+    Ok(out)
 }
 
 /// Management is stricter than batch normalization: field loss and browser
@@ -350,9 +396,16 @@ struct Observed {
     id: String,
     revision: String,
 }
+impl Observed {
+    fn editable(&self) -> bool {
+        self.key.is_some() && !(self.raw["partition"]["type"] == "gecko"
+            && self.raw["partition"]["firstPartyDomain"] != "" && self.raw.get("partitionKey").is_some())
+    }
+}
 struct Snapshot {
     rows: Vec<Observed>,
     complete: bool,
+    chromium: bool,
 }
 struct Tags<'a> {
     vault: &'a crate::vault::Vault,
@@ -419,6 +472,7 @@ impl Snapshot {
         Ok(Self {
             rows,
             complete: chromium,
+            chromium,
         })
     }
     fn find(&self, key: &Key) -> Option<&Observed> {
@@ -431,7 +485,7 @@ impl Snapshot {
             .find(|row| row.id == target.id)
             .ok_or_else(|| coded("ck.changed"))?;
         check(row.revision == target.revision, "ck.changed")?;
-        check(row.key.is_some(), "ck.partitionUnknown")?;
+        check(row.editable(), "ck.partitionUnknown")?;
         Ok(row)
     }
 }
@@ -465,11 +519,13 @@ fn record(row: &Observed, reveal: bool) -> Value {
             cookie.insert("value".into(), value.clone());
         }
     }
-    json!({"id":row.id,"revision":row.revision,"cookie":cookie,"editable":row.key.is_some(),"session":session(&row.raw)})
+    json!({"id":row.id,"revision":row.revision,"cookie":cookie,"editable":row.editable(),"session":session(&row.raw)})
 }
 
 trait Jar: Send {
     fn chromium(&self) -> bool;
+    fn complete(&self) -> bool { self.chromium() }
+    fn normalize(&self, cookie: &Value) -> Result<Value> { draft(cookie) }
     fn read(&mut self) -> BoxFuture<'_, Result<Vec<Value>>>;
     fn write<'a>(&'a mut self, cookie: &'a Value) -> BoxFuture<'a, Result<()>>;
     fn write_batch<'a>(&'a mut self,cookies:&'a [Value])->BoxFuture<'a,Result<()>> {
@@ -511,6 +567,8 @@ impl Jar for ChromiumJar {
 }
 struct GeckoJar<'a>(&'a str);
 impl Jar for GeckoJar<'_> {
+    fn complete(&self) -> bool { super::gecko_bridge::available(self.0) }
+    fn normalize(&self, cookie: &Value) -> Result<Value> { gecko_draft(cookie) }
     fn storage<'a>(&'a mut self,origin:&'a str,kind:cleaning::Kind)->BoxFuture<'a,Result<cleaning::Storage>> {Box::pin(self.inspect_storage(origin,kind,None))}
     fn clear_storage<'a>(&'a mut self,origin:&'a str,kind:cleaning::Kind,expected:&'a cleaning::Storage)->BoxFuture<'a,Result<()>> {Box::pin(async move{self.inspect_storage(origin,kind,Some(expected)).await.map(|_|())})}
     fn chromium(&self) -> bool {
@@ -523,16 +581,29 @@ impl Jar for GeckoJar<'_> {
             Box::pin(super::super::bidi::export(self.0))
         }
     }
-    fn write<'a>(&'a mut self, _cookie: &'a Value) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async { Err(coded("ck.partitionUnknown")) })
+    fn write<'a>(&'a mut self, cookie: &'a Value) -> BoxFuture<'a, Result<()>> {
+        Box::pin(super::gecko_bridge::write(self.0, std::slice::from_ref(cookie)))
+    }
+    fn write_batch<'a>(&'a mut self, cookies: &'a [Value]) -> BoxFuture<'a, Result<()>> {
+        Box::pin(super::gecko_bridge::write(self.0, cookies))
     }
 }
 
 async fn read(jar: &mut impl Jar, tags: &Tags<'_>) -> Result<Snapshot> {
     let chromium = jar.chromium();
-    Snapshot::new(jar.read().await?, chromium, tags)
+    let mut snapshot = Snapshot::new(jar.read().await?, chromium, tags)?;
+    snapshot.complete = jar.complete() && (chromium || (snapshot.rows.iter().all(|row|row.key.is_some())
+        && snapshot.rows.iter().map(|row|row.id.as_str()).collect::<std::collections::HashSet<_>>().len() == snapshot.rows.len()));
+    Ok(snapshot)
 }
 fn tombstone(cookie: &Value) -> Result<Value> {
+    if cookie["partition"]["type"] == "gecko" {
+        let mut out = cookie.clone();
+        out["value"] = json!("");
+        out["expires"] = json!(1);
+        out.as_object_mut().unwrap().remove("session");
+        return Ok(out);
+    }
     let mut rows = super::prepare_chromium(std::slice::from_ref(cookie))?;
     let mut out = rows.remove(0);
     out["value"] = json!("");
@@ -669,7 +740,7 @@ fn list(
     Ok(
         json!({"records":rows[offset..end].iter().map(|row|record(row,reveal)).collect::<Vec<_>>(),"total":rows.len(),
         "environment_total":snapshot.rows.len(),"next_cursor":next,"snapshot_revision":revision,"complete":snapshot.complete,
-        "engine":if snapshot.complete{"chromium"}else{"gecko"},"can_modify":snapshot.complete,"domains":domains}),
+        "engine":if snapshot.chromium{"chromium"}else{"gecko"},"can_modify":snapshot.complete,"domains":domains}),
     )
 }
 
@@ -681,6 +752,7 @@ async fn remove(jar: &mut impl Jar, tags: &Tags<'_>, key: &Key, expected: &str) 
     if row.revision != expected {
         return Ok(false);
     }
+    check(row.editable(), "ck.partitionUnknown")?;
     let marker = tombstone(&row.raw)?;
     let _write = jar.write(&marker).await;
     let after = read(jar, tags).await?;
@@ -734,9 +806,10 @@ where
             Ok(json!({"record":record(row,reveal)}))
         }
         Request::Delete { targets } => {
-            check(jar.chromium(), "ck.partitionUnknown")?;
+            check(jar.complete(), "ck.partitionUnknown")?;
             check(!targets.is_empty() && targets.len() <= 100, "ck.invalid")?;
             let snapshot = read(jar, tags).await?;
+            check(snapshot.complete, "ck.partitionUnknown")?;
             let mut seen = std::collections::HashSet::new();
             for target in &targets {
                 check(seen.insert(&target.id), "ck.invalid")?;
@@ -791,10 +864,11 @@ where
         } => (Some(Target { id, revision }), cookie, reveal),
         _ => return Err(coded("ck.invalid")),
     };
-    check(jar.chromium(), "ck.partitionUnknown")?;
-    let wanted = draft(&cookie)?;
-    let key = Key::from(&wanted, true).ok_or_else(|| coded("ck.partitionUnknown"))?;
+    check(jar.complete(), "ck.partitionUnknown")?;
+    let wanted = jar.normalize(&cookie)?;
+    let key = Key::from(&wanted, jar.chromium()).ok_or_else(|| coded("ck.partitionUnknown"))?;
     let snapshot = read(jar, tags).await?;
+    check(snapshot.complete, "ck.partitionUnknown")?;
     let original = old
         .as_ref()
         .map(|target| snapshot.target(target))
@@ -895,6 +969,7 @@ mod tests {
         other_storage:Vec<(cleaning::Kind,cleaning::Storage)>,
         fail_clear_storage:bool,
         gecko:bool,
+        native_gecko:bool,
         http:Option<super::super::http_cache::Observation>,
         http_writes:usize,
         http_unknown:bool,
@@ -915,6 +990,10 @@ mod tests {
         fn chromium(&self) -> bool {
             !self.gecko
         }
+        fn complete(&self) -> bool { !self.gecko || self.native_gecko }
+        fn normalize(&self, cookie:&Value)->Result<Value> {
+            if self.gecko { gecko_draft(cookie) } else { draft(cookie) }
+        }
         fn read(&mut self) -> BoxFuture<'_, Result<Vec<Value>>> {
             Box::pin(async move {
                 self.reads += 1;
@@ -931,7 +1010,7 @@ mod tests {
                     if let Some(row) = self
                         .rows
                         .iter_mut()
-                        .find(|row| Key::from(row, true).as_ref() == Some(key))
+                        .find(|row| Key::from(row, !self.gecko).as_ref() == Some(key))
                     {
                         row["value"] = json!(value);
                     }
@@ -939,9 +1018,9 @@ mod tests {
                 if self.fail_at.contains(&self.writes) {
                     anyhow::bail!("COOKIE_SECRET");
                 }
-                let key = Key::from(cookie, true).unwrap();
+                let key = Key::from(cookie, !self.gecko).unwrap();
                 self.rows
-                    .retain(|row| Key::from(row, true).as_ref() != Some(&key));
+                    .retain(|row| Key::from(row, !self.gecko).as_ref() != Some(&key));
                 if cookie["expires"].as_f64() != Some(1.0) {
                     self.rows.push(cookie.clone());
                 }
@@ -1068,6 +1147,61 @@ mod tests {
         assert!(Key::from(&a, false).is_none());
         a["partitionKeyOpaque"] = json!(true);
         assert!(Key::from(&a, true).is_none());
+    }
+
+    #[test]
+    fn native_gecko_keys_preserve_store_fpi_ancestor_and_reject_foreign_provenance() {
+        let mut input = cookie("identity", "example.test", "/", "PRIVATE_FIXTURE");
+        input["secure"] = json!(true);
+        let base = gecko_draft(&input).unwrap();
+        let key = Key::from(&base, false).unwrap();
+        assert!(Key::from(&base, true).is_none());
+        for change in [
+            json!({"partition":{"type":"gecko","storeId":"firefox-container-7","firstPartyDomain":""}}),
+            json!({"partition":{"type":"gecko","storeId":"firefox-default","firstPartyDomain":"first.test"}}),
+            json!({"partitionKey":{"topLevelSite":"https://top.test","hasCrossSiteAncestor":false}}),
+            json!({"partitionKey":{"topLevelSite":"https://top.test","hasCrossSiteAncestor":true}}),
+            json!({"domain":".example.test","hostOnly":false}),
+            json!({"path":"/other"}),
+        ] {
+            let mut row = base.clone();
+            row.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+            assert!(Key::from(&row, false).is_some_and(|other|other!=key));
+            assert!(gecko_draft(&row).is_ok());
+        }
+        for change in [
+            json!({"partition":{"type":"storageKey","userContext":"default"}}),
+            json!({"partition":{"type":"gecko","storeId":"firefox-private","firstPartyDomain":""}}),
+            json!({"partition":{"type":"gecko","storeId":"firefox-container-0","firstPartyDomain":""}}),
+            json!({"partition":{"type":"gecko","storeId":"firefox-default","firstPartyDomain":"bad.test/path"}}),
+            json!({"partitionKey":{"topLevelSite":"https://top.test"}}),
+            json!({"partition":{"type":"gecko","storeId":"firefox-default","firstPartyDomain":"first.test"},"partitionKey":{"topLevelSite":"https://top.test","hasCrossSiteAncestor":false}}),
+            json!({"partitionKeyOpaque":true}),
+            json!({"priority":"High"}),
+        ] {
+            let mut row = base.clone();
+            row.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+            let error = gecko_draft(&row).unwrap_err();
+            assert!(!error.to_string().contains("PRIVATE_FIXTURE"));
+        }
+        assert_eq!(tombstone(&base).unwrap()["partition"], base["partition"]);
+    }
+
+    #[tokio::test]
+    async fn native_gecko_unknown_or_duplicate_identity_never_enables_writes() {
+        let vault=crate::vault::Vault::for_tests([61;32]);
+        let tags=Tags{vault:&vault,profile:"native-gecko",context:"owner"};
+        let cookie=gecko_draft(&cookie("identity","example.test","/","PRIVATE_FIXTURE")).unwrap();
+        let mut jar=MemoryJar{gecko:true,native_gecko:true,rows:vec![cookie.clone()],..Default::default()};
+        let metadata=page(&mut jar,&tags,false).await;
+        assert_eq!(metadata["engine"],"gecko");assert_eq!(metadata["complete"],true);
+        assert_eq!(metadata["can_modify"],true);assert!(metadata["records"][0]["cookie"].get("value").is_none());
+        jar.rows.push(cookie.clone());
+        assert_eq!(page(&mut jar,&tags,false).await["complete"],false);
+        assert!(execute(&mut jar,&tags,request(json!({"action":"create","cookie":cookie})),||async{Ok(())}).await.is_err());
+        jar.rows.pop();jar.rows[0].as_object_mut().unwrap().remove("partition");
+        assert_eq!(page(&mut jar,&tags,false).await["can_modify"],false);
+        assert_eq!(jar.writes,0);
     }
 
     #[test]

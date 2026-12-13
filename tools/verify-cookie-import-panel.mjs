@@ -85,7 +85,8 @@ try{
  await modal.getByText('导入已核对',{exact:true}).waitFor();
  const exported=await invoke('export_cookies',{id,origin});
  assert.equal(exported.cookies.find(c=>c.name==='native_import_a')?.value,'NATIVE_SECRET');
- assert.equal(exported.cookies.find(c=>c.name==='native_import_a')?.domain,'www.check.invalid');assert.equal(exported.cookies.find(c=>c.name==='native_import_a')?.session,true);
+ const nativeRecord=exported.cookies.find(c=>c.name==='native_import_a');assert.equal(nativeRecord?.domain,'www.check.invalid');
+ assert.equal(nativeRecord?.session??(nativeRecord?.expires===undefined),true);
  assert.equal(await input.inputValue(),'','Successful input secrets are released from the editor');assert.equal(await page.evaluate(()=>!!document.activeElement.closest('[role=dialog]')),true,'Async import keeps keyboard focus in the panel');
  // Content detection wins over extension. Upload a fixture through the actual
  // browser file input, not an invented file read API or a DOM data mutation.

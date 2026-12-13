@@ -13,6 +13,8 @@ pub struct Token {
     chromium: bool,
     updates: Vec<usize>,
     capacity_ok: bool,
+    #[serde(default)]
+    native_gecko: bool,
 }
 struct Item {
     row: Row,
@@ -22,7 +24,7 @@ struct Item {
     duplicate: Option<usize>,
 }
 
-fn input_draft(raw: &Value) -> Result<Value> {
+fn input_draft(raw: &Value, chromium: bool) -> Result<Value> {
     let mut raw = raw.clone();
     let object = raw.as_object_mut().ok_or_else(|| coded("ck.invalid"))?;
     // Cookie-Editor metadata is not a container mapping. Never flatten a
@@ -63,9 +65,9 @@ fn input_draft(raw: &Value) -> Result<Value> {
             }
         }
     }
-    draft(&raw)
+    if chromium { draft(&raw) } else { gecko_draft(&raw) }
 }
-fn items(input: &Input) -> Result<Vec<Item>> {
+fn items(input: &Input, chromium: bool) -> Result<Vec<Item>> {
     let parsed = fury_shared::cookie_input::parse(input).map_err(coded)?;
     let mut out = Vec::<Item>::with_capacity(parsed.len());
     let mut last = HashMap::<String, usize>::new();
@@ -78,10 +80,10 @@ fn items(input: &Input) -> Result<Vec<Item>> {
             duplicate: None,
         };
         if item.code.is_none() {
-            match input_draft(item.row.cookie.as_ref().unwrap()) {
+            match input_draft(item.row.cookie.as_ref().unwrap(), chromium) {
                 Ok(cookie) => {
                     let key =
-                        Key::from(&cookie, true).ok_or_else(|| coded("ck.partitionUnknown"))?;
+                        Key::from(&cookie, chromium).ok_or_else(|| coded("ck.partitionUnknown"))?;
                     let identity = serde_json::to_string(&key)?;
                     if let Some(earlier) = last.insert(identity, out.len()) {
                         out[earlier].duplicate = Some(out.len() + 1);
@@ -106,9 +108,7 @@ fn items(input: &Input) -> Result<Vec<Item>> {
     Ok(out)
 }
 fn signature(input: &Input, tags: &Tags<'_>, token: &Token) -> Result<String> {
-    tags.tag(
-        "import-preview",
-        &json!([
+    let mut binding = json!([
             2,
             token.expires_at,
             token.jar_version,
@@ -116,8 +116,11 @@ fn signature(input: &Input, tags: &Tags<'_>, token: &Token) -> Result<String> {
             token.updates,
             token.capacity_ok,
             input
-        ]),
-    )
+        ]);
+    // Existing Chromium previews retain their signed contract. Native Gecko
+    // explicitly binds the new provenance-aware capability.
+    if token.native_gecko { binding.as_array_mut().unwrap().push(json!(true)); }
+    tags.tag("import-preview", &binding)
 }
 fn verify(token: &Token, input: &Input, tags: &Tags<'_>) -> Result<()> {
     check(
@@ -151,6 +154,8 @@ fn safe_metadata(item: &Item) -> Value {
         "expires",
         "session",
         "partitionKey",
+        "partition",
+        "hostOnly",
     ] {
         if let Some(value) = raw.get(field) {
             meta[field] = value.clone();
@@ -231,14 +236,16 @@ fn preview(
             expires_at: now() as i64 + 600,
             signature: String::new(),
             jar_version: snapshot_version(snapshot, tags)?,
-            chromium: snapshot.complete,
+            chromium: snapshot.chromium,
             updates,
             capacity_ok: capacity(snapshot, &chosen),
+            native_gecko: !snapshot.chromium && snapshot.complete,
         };
         token.signature = signature(input, tags, &token)?;
         token
     };
     let chromium = token.chromium;
+    let complete = chromium || token.native_gecko;
     let capacity_ok = token.capacity_ok;
     let updates: HashSet<_> = token.updates.iter().copied().collect();
     let mut counts = BTreeMap::<&str, usize>::new();
@@ -247,7 +254,7 @@ fn preview(
     for (i, item) in all.iter().enumerate() {
         let state = if item.code == Some("ci.targetRequired") {
             "needs_target"
-        } else if item.code == Some("ck.partitionUnknown") || (!chromium && item.code.is_none()) {
+        } else if item.code == Some("ck.partitionUnknown") || (!complete && item.code.is_none()) {
             "unsupported"
         } else if item.code.is_some() {
             "invalid"
@@ -288,8 +295,8 @@ fn choose<'a>(all: &'a [Item], selected: &[usize]) -> Result<Vec<&'a Item>> {
 pub(crate) fn deferred_preview(input: &Input, scope: &str, vault: &crate::vault::Vault,
     chromium: bool, token: Option<Token>, offset: usize, limit: usize) -> Result<Value> {
     let tags = Tags { vault, profile: scope, context: scope };
-    let all = items(input)?;
-    let mut result = preview(input, &all, &Snapshot { rows: vec![], complete: chromium }, &tags, token, offset, limit)?;
+    let all = items(input, chromium)?;
+    let mut result = preview(input, &all, &Snapshot { rows: vec![], complete: chromium, chromium }, &tags, token, offset, limit)?;
     result["delivery"] = json!("next_start");
     result["capacity_checked"] = json!(false);
     for row in result["rows"].as_array_mut().unwrap() { row["effect"] = json!("upsert"); }
@@ -303,9 +310,9 @@ pub(crate) fn deferred_prepare(input: &Input, token: &Token, selected: &[usize],
     let tags = Tags { vault, profile: scope, context: scope };
     verify(token, input, &tags)?;
     check(token.chromium, "ck.partitionUnknown")?;
-    let empty = Snapshot { rows: vec![], complete: true };
+    let empty = Snapshot { rows: vec![], complete: true, chromium: true };
     check(token.jar_version == snapshot_version(&empty, &tags)?, "ci.changed")?;
-    let all = items(input)?;
+    let all = items(input, true)?;
     let chosen = choose(&all, selected)?;
     check(capacity(&empty, &chosen), "ci.capacity")?;
     let rows = chosen.iter().zip(selected).map(|(item, index)| json!({
@@ -342,7 +349,8 @@ where
         _ => return Err(coded("ci.invalid")),
     };
     let parse = input.clone();
-    let all = tokio::task::spawn_blocking(move || items(&parse))
+    let chromium = jar.chromium();
+    let all = tokio::task::spawn_blocking(move || items(&parse, chromium))
         .await
         .map_err(|_| coded("ci.invalid"))??;
     let snapshot = read(jar, tags).await?;
@@ -351,11 +359,12 @@ where
     };
     verify(token.as_ref().unwrap(), &input, tags)?;
     check(
-        token.as_ref().unwrap().chromium == snapshot.complete
+        token.as_ref().unwrap().chromium == snapshot.chromium
+            && token.as_ref().unwrap().native_gecko == (!snapshot.chromium && snapshot.complete)
             && token.as_ref().unwrap().jar_version == snapshot_version(&snapshot, tags)?,
         "ci.changed",
     )?;
-    check(jar.chromium(), "ck.partitionUnknown")?;
+    check(jar.complete() && snapshot.complete, "ck.partitionUnknown")?;
     let chosen = choose(&all, &selected)?;
     check(capacity(&snapshot, &chosen), "ci.capacity")?;
     let mut expected = snapshot_version(&snapshot, tags)?;

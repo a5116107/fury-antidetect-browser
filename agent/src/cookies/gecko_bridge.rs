@@ -258,16 +258,28 @@ fn get(ws: &str) -> Option<Arc<Bridge>> {
 /// Only current managed runs reach the full native source. Original raw BiDi
 /// consumers keep their explicit incomplete scope instead of inventing one.
 pub(crate) async fn export(ws: &str) -> Result<Vec<Value>> {
+    let answer = exchange(ws, json!({"action":"list"})).await?;
+    let cookies = answer["cookies"].as_array().ok_or_else(error)?.clone();
+    ensure!(cookies.len() <= 25000, error());
+    Ok(cookies)
+}
+pub(crate) async fn write(ws: &str, cookies: &[Value]) -> Result<()> {
+    ensure!(!cookies.is_empty() && cookies.len() <= 100, error());
+    let request = json!({"action":"write","cookies":cookies});
+    ensure!(serde_json::to_vec(&request)?.len() <= MAX_BYTES, error());
+    exchange(ws, request).await.map(|_| ())
+}
+async fn exchange(ws: &str, request: Value) -> Result<Value> {
     let bridge = get(ws).ok_or_else(error)?;
     // Outer Cookie cancellation may stop awaiting, but it must not abandon an
     // installed privileged extension. This bounded owner completes cleanup.
     let ws = ws.to_owned();
-    tokio::spawn(async move { export_owned(&ws, bridge).await })
+    tokio::spawn(async move { exchange_owned(&ws, bridge, request).await })
         .await
         .map_err(|_| error())?
 }
-async fn export_owned(ws: &str, bridge: Arc<Bridge>) -> Result<Vec<Value>> {
-    let (_claim, response) = bridge.begin(json!({"action":"list"}))?;
+async fn exchange_owned(ws: &str, bridge: Arc<Bridge>, request: Value) -> Result<Value> {
+    let (_claim, response) = bridge.begin(request)?;
     let mut client = crate::bidi::Client::connect(ws).await?;
     let result = async {
         let parent = crate::paths::data_dir()
@@ -312,9 +324,7 @@ async fn export_owned(ws: &str, bridge: Arc<Bridge>) -> Result<Vec<Value>> {
             ensure!(installed_id["extension"] == id, error());
             let answer = tokio::time::timeout(std::time::Duration::from_secs(15), response).await.map_err(|_|error())?.map_err(|_|error())?;
             ensure!(answer["ok"] == true, error());
-            let cookies = answer["cookies"].as_array().ok_or_else(error)?.clone();
-            ensure!(cookies.len() <= 25000, error());
-            Ok::<_, anyhow::Error>(cookies)
+            Ok::<_, anyhow::Error>(answer)
         }.await;
         let mut clean = true;
         if installed {
