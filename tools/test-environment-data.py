@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 import sqlite3
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 scope = runpy.run_path(str(Path(__file__).with_name("verify-environment-data.py")))
@@ -73,6 +74,36 @@ class ProtocolTests(unittest.TestCase):
                 wire, _ = self.make_wire([error])
                 with self.assertRaises(scope["ProtocolError"]):
                     wire.call("unknown.fixture")
+
+
+class CookieQualificationLifecycleTests(unittest.TestCase):
+    def test_failed_setup_releases_owned_profile_server_and_thread(self):
+        # Run the actual qualifier owner boundary. No browser is started, but
+        # socket/thread creation and finally cleanup are real, not mocks.
+        namespace = scope["qualify_cookie_extension"].__globals__
+        real_fixture = namespace["helpers"]["fixture_home"]
+        roots = []
+
+        @contextlib.contextmanager
+        def capture(prefix):
+            with real_fixture(prefix) as name:
+                roots.append(Path(name))
+                yield name
+
+        with real_fixture("fury-cookie-qualification-unit-") as directory:
+            base = Path(directory)
+            output = base / "evidence.json"
+            args = SimpleNamespace(gecko=base / "missing-core", output=output)
+            with patch.dict(namespace["helpers"], fixture_home=capture):
+                with self.assertRaises(FileNotFoundError):
+                    scope["qualify_cookie_extension"](args)
+            report = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(report["status"], "not_qualified")
+            self.assertTrue(report["scratch_reclaimed"])
+            self.assertEqual(report["failure"]["type"], "FileNotFoundError")
+            self.assertTrue(roots)
+            self.assertTrue(all(not root.exists() for root in roots))
+            self.assertNotIn("token_urlsafe", output.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

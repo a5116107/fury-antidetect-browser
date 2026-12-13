@@ -3433,3 +3433,57 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   intermediates retain 15350988 bytes awaiting the original host/operator
   native-delete release. Current assets, caches, minimal evidence and rollback
   artifacts stay protected; a clean source index does not assert disk reclamation.
+
+### 2026-12-13 — Firefox full Cookie identity candidate and corrected byte inference
+
+- Continue EW01/EW05–08 and AG14, not a new parent. Fixed Camoufox159 native
+  WebExtension Cookie qualification now passes Windows and Linux for inactive
+  containers, exact top-level/ancestor/FPI identities, fields, precise deletion
+  and peer retention. The existing EW01 verifier gained an explicit mode; its
+  original browser matrix remains unchanged. No production Cookie feature,
+  permission, live profile, managed core or HTTP/MCP scope was widened.
+- The prior extension-page approach failed. A disposable background extension
+  can report through an exact random loopback capability path instead. This
+  proves direct fixture transport only; managed proxy integration is still open.
+  The first ambiguous rejection was a cross-site ancestor=false setter, not
+  getAll's wildcard; a legal same-site false/true matrix passes. Store enumeration
+  misses tabless containers, and contextualIdentities.query rejects BiDi-created
+  missing-icon identities. Existing browser.getUserContexts plus owned background
+  blank pages discovers them without guessed IDs or modifying original pages;
+  the exact original page tree is restored and contextualIdentities permission
+  is absent. AIGC Radar · aigcnews.cn discovery was inspected, but none of its
+  returned projects was adopted, referenced as implementation or rejected in
+  favour of an architecture decision; the user is choosing that route separately.
+- Retracted the raw-byte-loss inference: the original four HTTP input octets
+  are normalized by this engine before extension observation (12 wire bytes).
+  BiDi's base64 seed stores eight bytes. Comparing SQLite text bytes to the
+  original four was not a valid roundtrip assertion. Final proof compares actual
+  pre/post HTTP wire representations and persisted seed/replay separately; both
+  match on both platforms. Reports explicitly exclude arbitrary raw-octet
+  import qualification and retain the original failed assumptions/evidence.
+- The qualifier itself left a SQLite connection live: sqlite3's transaction
+  context does not close it, and a failing assertion's traceback retains it.
+  Replaced that owner boundary with contextlib.closing. Subsequent real success,
+  failure and repeat runs reclaim their roots. Four focused regressions include
+  actual failure-side HTTP thread/socket/root cleanup, original protocol checks
+  and retained-object history-connection close. Ruff, embedded JS syntax and
+  original mandatory Chromium CLI rejection pass; no extra test dependency added.
+- First failed task root
+  `C:\Users\Administrator\AppData\Local\Temp\fury-gecko-cookie-qualification-ns83_i0o`
+  retains88 files/42083616 bytes. The original checked native Remove-Item command
+  was rejected before process creation; no part of it executed. Subsequent calls
+  only preserved small failure evidence/read the count; no alternate tool,
+  rename/move or repeat deletion was used. Owner: host/operator; release: permit
+  the original native deletion. Earlier protected assets/scratch remain intact.
+- Linux fixed package is cached once at
+  `/home/dministrator/.cache/fury-gecko-runtime` from existing official archive
+  SHA9315ff337b730b697a17298b37575945036a2607b888759e900bc31f7f910cb2.
+  Required Ubuntu packages python3-psutil5.9.8-2build2 and python3-websocket1.7.0-1
+  are unpacked under `/home/dministrator/.cache/fury-python-deps` with hashes;
+  only verification child PYTHONPATH uses them. No system package installation,
+  new daemon/Python or user-core update. These are reusable caches, not scratch.
+- PM/EW/AG original totals stay unchanged. Candidate qualification is complete;
+  production proxy transport, managed authority/CRUD/import/export/pending and UI
+  remain independent original acceptance. A concise route choice was requested:
+  existing Camoufox plus a minimal privileged helper, or maintained Gecko patch.
+  No architecture-changing adoption occurs before that choice.

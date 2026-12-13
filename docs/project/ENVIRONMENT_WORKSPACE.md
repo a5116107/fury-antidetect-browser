@@ -1136,3 +1136,83 @@ OpenAPI现为28个path，新增8个显式scope；全部本地ref、operationId�
 在源码`37a3a90`、同一最终Agent／Desktop上执行原`verify-profile-metadata-team.py --cookie-lifecycle --desktop <最终Desktop> --handoff`，退出0；`workspace-api-team-handoff.log`保留完整输出。没有更改验证器／断言／前台授权规则，没有恢复先前已删除的AttachThreadInput实验，也不把单机focus证明当成双客户端验收。
 
 实际两原生客户端完成owner→member、member→owner Cookie交接与读回、互斥锁、权限／会话撤销、密钥轮换后数据恢复；真实成员权限控件、分组创建失败后只重试归组且不重复创建、移组／撤权／撤销、正常共享排序读回、同一WebView A/B/A/B/A账号与组织切换、收藏／视图／MRU／历史／列隔离与恢复均通过。原生点击几何／DPI及实际前台检查本次满足原合同，旧宿主等待项据此解除，不声称更改了Windows的全局前台策略。临时PG／客户端／Agent／可写数据均退出回收，用户原设置不变；原EW／PM／AG总数不变，仅关闭该真实观察缺口。
+
+## 40. EW01／EW05–08 Firefox Cookie 完整分区补充资格
+
+继续原父项，不把浏览器接口研究冒充产品接入。现有BiDi聚合返回缺少逐Cookie来源，
+原写入／完整导出保护保持。只在新建可丢弃profile中验证固定159的原生WebExtension
+Cookie接口：同键在默认／未打开标签的容器、不同top-level site、同站点祖先位和
+firstPartyDomain中的区别；hostOnly／domain／路径／期限／SameSite／HttpOnly字段；
+精确删除后的peer保留；8位Cookie字节经正常退出后由SQLite独立读回。
+
+复用原`verify-environment-data.py`的Browser、受限loopback服务及fixture_home生命周期，
+添加显式资格模式，不替换原EW01矩阵或另建产品执行器／依赖环境。扩展仅允许合成
+fixture域及带随机能力地址的回调，无网页content script；安装和移除只作用于该
+profile。回调和临时扩展源码不进入交付物，日志／JSON不存Cookie值、原输入或能力
+地址。成功／失败均先关闭浏览器／socket／HTTP线程再回收自有目录。
+
+前两次诊断已证明后台私有回调可用，而旧扩展页面导航路径不成立。第一次报错实际
+在“跨站topLevelSite＋hasCrossSiteAncestor=false”的setter，非getAll通配读取；
+第二次已区分两者。固定159实际setter要求该false值用于same-site Cookie，后续
+必须用合法同站点false／true矩阵，不将无效夹具误报为接口缺失。容器枚举也不能仅
+用getAllCookieStores：它只列有标签的容器。固定159的contextualIdentities.query
+遇BiDi创建的缺icon容器会报错，原失败保留；改由真实browser.getUserContexts
+逐个创建自有后台about:blank，使所有现有容器可查，结束只关闭这些自有标签并核对
+原页树不变，不猜容器ID、不漏掉未开标签的容器，也不请求contextualIdentities权限。
+本资格仍不证明当前代理链中的回调、私密窗口权限、团队授权或原生产品旅程；生产
+助手／额外通道或内核补丁的维护路线需在实际资格证据后另行确定，未接入前不放开。
+
+### 40.1 双平台原生分区候选已验证，产品适配保持独立
+
+2026-12-13固定`159.0-beta.43`的Windows及Linux资格模式均退出0：
+
+```text
+python -X utf8 -B tools/verify-environment-data.py --gecko <已安装Windows159>/camoufox.exe --cookie-extension
+env PYTHONPATH=<既有专用Python包缓存> python3 -B tools/verify-environment-data.py --gecko <固定Linux159缓存>/camoufox-bin --cookie-extension
+GECKO_COOKIE_EXTENSION_IDENTITY: PASS
+GECKO_COOKIE_EXTENSION_VALUE_ROUNDTRIP: PASS
+GECKO_COOKIE_EXTENSION_CLEANUP: PASS
+python -X utf8 -B tools/test-environment-data.py
+Ran 4 tests ... OK
+python -X utf8 -B -m ruff check --select F,E9 tools/verify-environment-data.py tools/test-environment-data.py
+All checks passed!
+```
+
+实测默认／无页容器各3个同键身份共6项，两个top-level site、同站点祖先false／true、
+firstPartyDomain、hostOnly与共享域、路径／期限／Secure／HttpOnly／SameSite均能
+区分。精确删除后其他祖先／FPI与全部原同键peer保留；临时发现页结束后原page树
+严格相等，不重开或导航原页。证据`dist-win/gecko-cookie-extension-{windows,linux}.log`
+及`gecko-cookie-extension-{nt,posix}.json`只含字段结论、字节长度／摘要和核验范围，
+不保留Cookie正文或随机回调能力地址。Windows内核SHA `47527daa…`，Linux
+`3ab58d63…`；源码／完整摘要绑定`gecko-cookie-extension-artifacts.json`。
+
+早先“字节不保真”判断已由独立实验推翻：四个HTTP输入高字节经该内核处理后，
+原网络值本身已规范化为12字节；BiDi base64种子落库为8字节。SQLite文本bytes
+不等于原输入四字节，不可据此宣称扩展回放损坏。最终先记录真实HTTP基线，再对
+扩展导入后的HTTP值与正常退出SQLite各自比较，二者与原native观测均精确一致。
+因此只证明已观测native表示的回放，不声称任意原始四字节或所有边界字符已保真。
+原错误假设及失败证据保留，不将新比较冒充原断言通过，也未放开生产导入保护。
+
+新验证器曾使用SQLite事务上下文而未关闭连接；失败时连接被traceback保留，导致
+自身临时库句柄未释放。原位改为`contextlib.closing`，后续Windows成功／失败、
+重复及Linux成功均回收；4项聚焦测试含真实HTTP线程／socket／目录在缺内核失败后
+的回收，旧EW01必需参数及原Protocol／History测试保留。首个失败根原生删除遭宿主
+拒绝，原位88文件／42083616字节待host/operator释放，精确路径沿DECISIONS，未换
+工具或移动重删。其余当前夹具／扩展／进程和socket实际回收。
+
+同一最终验证器再执行原EW01完整入口，Windows实际Chromium158与Camoufox159的
+Cookie／存储／历史旧矩阵均PASS，原限制照实保留，`EW01_CLEANUP: PASS`；证据
+`gecko-cookie-extension-ew01-regression.log`。Linux四项聚焦测试亦全部通过，见
+`gecko-cookie-extension-linux-tests.log`。未因候选通过修改原BiDi聚合结果的限制。
+
+Linux复用已下载、SHA `9315ff33…`匹配的官方包，在
+`/home/dministrator/.cache/fury-gecko-runtime`仅解包一次作可复用缓存；未改正式
+安装。缺失的psutil／websocket从Ubuntu既有源按固定版本下载解包到
+`/home/dministrator/.cache/fury-python-deps`，子进程PYTHONPATH消费；未安装系统包、
+未建第二依赖环境或改系统Python。缓存保留来源／SHA，不当作应删临时资料。
+
+本节关闭EW01／EW05–08的“双平台完整原生分区候选资格”子观察，不关闭原EW05–08、
+AG14。产品接入仍缺：选定维护路线、代理链中私有通道、句柄所有权／取消／超限／
+失效重连、当前团队授权、原管理CRUD与导入导出／待应用、原生UI和回归。已向用户
+询问“沿用Camoufox＋最小权限内置Cookie助手”或“自行维护内核补丁”，未将候选
+接入为生产依赖；用户决定后沿原领域原位实现，不保留并行Cookie写入器。

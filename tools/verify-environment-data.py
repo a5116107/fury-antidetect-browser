@@ -3,7 +3,8 @@
 """EW01: qualify installed engines against disposable, loopback-only site data.
 
 No Fury Agent, personal profile, OS proxy, download or provider is involved.
-Run with --chromium PATH --gecko PATH. Evidence defaults to dist-win.
+Run with --chromium PATH --gecko PATH, or --gecko PATH --cookie-extension.
+Evidence defaults to dist-win; qualification never enables production features.
 """
 import argparse
 import contextlib
@@ -12,7 +13,9 @@ import http.server
 import json
 import os
 from pathlib import Path
+import queue
 import runpy
+import secrets
 import socket
 import sqlite3
 import subprocess
@@ -252,6 +255,221 @@ def cookie_probe(browser):
     return result
 
 
+def qualify_cookie_extension(args):
+    """Independent native API evidence; not a production helper or UI proof."""
+    report = {"task": "EW01/EW05-08", "status": "running", "limits": [
+        "Disposable headless profile only; not the production Agent adapter.",
+        "Direct loopback callback; the managed proxy route is not qualified.",
+        "Private-window grants, team authority and native UI are not qualified.",
+    ]}
+    nonce = secrets.token_urlsafe(32)
+    replies = queue.Queue(maxsize=1)
+    wire_cookies = queue.Queue(maxsize=1)
+
+    class Callback(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            reading = self.path == "/" + nonce + "/read"
+            if self.path != "/" + nonce and not reading:
+                self.send_error(404)
+                return
+            if reading:
+                pairs = {}
+                for item in self.headers.get("Cookie", "").split(";"):
+                    name, separator, value = item.strip().partition("=")
+                    if separator and name in ("raw_octets", "roundtrip_octets"):
+                        pairs[name] = value.encode("latin-1")
+                wire_cookies.put_nowait(pairs)
+            body = b"<!doctype html><title>Owned Cookie byte fixture</title>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            if not reading:
+                self.send_header("Set-Cookie", "raw_octets=" + bytes([128, 129, 254, 255]).decode("latin-1") + "; Max-Age=3600; Path=/; HttpOnly")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            self.connection.settimeout(3)
+            if self.path != "/" + nonce:
+                self.send_error(404)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 2 * 1024 * 1024:
+                    self.send_error(413)
+                    return
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    self.send_error(400)
+                    return
+                replies.put_nowait(payload)
+            except (ValueError, queue.Full):
+                self.send_error(400)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Callback)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    root = None
+    try:
+        with helpers["fixture_home"]("fury-gecko-cookie-qualification-") as directory:
+            root = Path(directory)
+            extension = root / "extension"
+            extension.mkdir()
+            manifest = {"manifest_version": 2, "name": "Fury Cookie API qualification", "version": "1.0",
+                        "browser_specific_settings": {"gecko": {"id": "fury-cookie-qualification@local.invalid"}},
+                        "permissions": ["cookies", "*://*.fixture.invalid/*", "http://127.0.0.1/*"],
+                        "background": {"scripts": ["background.js"], "persistent": True}}
+            (extension / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            script = r"""(async()=>{
+              const out={};let phase='enumerate stores';
+              try {
+                const stores=new Set([
+                  'firefox-default',
+                  ...(await browser.cookies.getAllCookieStores()).map(s=>s.id)
+                ]);
+                const all=async()=>(await Promise.all([...stores].map(storeId=>
+                  browser.cookies.getAll({storeId,firstPartyDomain:null,partitionKey:{}})))).flat();
+                phase='read inactive containers';out.before=await all();
+                const base={url:'https://cookie.fixture.invalid/',path:'/',secure:true,
+                  sameSite:'no_restriction',expirationDate:Math.floor(Date.now()/1000)+3600};
+                const partition=bit=>({topLevelSite:'https://fixture.invalid',hasCrossSiteAncestor:bit});
+                phase='same-site ancestor set';
+                for(const bit of [false,true])await browser.cookies.set({...base,name:'ancestor',
+                  value:bit?'ancestor-true':'ancestor-false',partitionKey:partition(bit)});
+                out.ancestors=(await all()).filter(c=>c.name==='ancestor');
+                phase='same-site ancestor delete';
+                await browser.cookies.remove({url:base.url,name:'ancestor',partitionKey:partition(false)});
+                out.ancestorRemaining=(await all()).filter(c=>c.name==='ancestor');
+                phase='first-party domain set';
+                for(const firstPartyDomain of ['first-a.invalid','first-b.invalid'])
+                  await browser.cookies.set({...base,name:'fpi',value:firstPartyDomain,firstPartyDomain});
+                out.fpi=(await all()).filter(c=>c.name==='fpi');
+                phase='first-party domain delete';
+                await browser.cookies.remove({url:base.url,name:'fpi',firstPartyDomain:'first-a.invalid'});
+                out.fpiRemaining=(await all()).filter(c=>c.name==='fpi');
+                phase='field fidelity';
+                await browser.cookies.set({...base,name:'fields',value:'field-value',path:'/scope',
+                  httpOnly:true,sameSite:'lax'});
+                await browser.cookies.set({...base,name:'domain',value:'domain-value',domain:'.fixture.invalid'});
+                out.fields=(await all()).filter(c=>c.name==='fields'||c.name==='domain');
+                phase='opaque byte write';
+                const opaque=out.before.find(c=>c.name==='raw_octets');
+                if(!opaque)throw Error('Independent HTTP byte seed missing');
+                await browser.cookies.set({url:CALLBACK,name:'roundtrip_octets',value:opaque.value,
+                  path:'/',httpOnly:true,expirationDate:Math.floor(Date.now()/1000)+3600});
+                out.after=await all();
+              } catch(error) { out.error={phase,name:error.name,message:String(error.message).slice(0,200)}; }
+              await fetch(CALLBACK,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(out)});
+            })();"""
+            address = f"http://127.0.0.1:{server.server_address[1]}/{nonce}"
+            (extension / "background.js").write_text(script.replace("CALLBACK", json.dumps(address)), encoding="utf-8")
+            with args.gecko.open("rb") as binary:
+                report["executable_sha256"] = hashlib.file_digest(binary, "sha256").hexdigest()
+            with Browser("gecko", args.gecko.resolve(), root) as browser:
+                report["version"] = browser.version
+                browser.page(address)
+                browser.page(address + "/read")
+                baseline_wire = wire_cookies.get(timeout=5)
+                assert baseline_wire.get("raw_octets"), "Independent HTTP seed is absent on the baseline wire"
+                report["seed_wire"] = {"bytes": len(baseline_wire["raw_octets"]), "sha256": hashlib.sha256(baseline_wire["raw_octets"]).hexdigest()}
+                report["seed_normalized_by_engine"] = baseline_wire["raw_octets"] != bytes([128, 129, 254, 255])
+                if report["seed_normalized_by_engine"]:
+                    report["limits"].append("Engine normalizes the four HTTP input octets before observation; replay proves the observed native representation, not arbitrary raw-octet import.")
+                user = browser.wire.call("browser.createUserContext")["userContext"]
+                for context in ["default", user]:
+                    for index, origin in enumerate([None, "https://top-a.invalid", "https://top-b.invalid"]):
+                        partition = {"type": "storageKey", "userContext": context}
+                        if origin:
+                            partition["sourceOrigin"] = origin
+                        browser.wire.call("storage.setCookie", {"cookie": {
+                            "name": "identity", "value": {"type": "string", "value": context + str(index)},
+                            "domain": "cookie.fixture.invalid", "path": "/", "secure": True,
+                            "sameSite": "none", "expiry": int(time.time()) + 3600}, "partition": partition})
+                browser.wire.call("storage.setCookie", {"cookie": {
+                    "name": "seed_bytes", "value": {"type": "base64", "value": "gIH+/w=="},
+                    "domain": "cookie.fixture.invalid", "path": "/", "secure": True,
+                    "sameSite": "none", "expiry": int(time.time()) + 3600}})
+                original_tree = browser.wire.call("browsingContext.getTree")
+                # getAllCookieStores enumerates only containers with tabs.
+                # The pinned native contextualIdentities.query also rejects
+                # BiDi-created identities with missing icon metadata. Cover
+                # every actual user context using owned background blanks;
+                # neither guessing store IDs nor dropping inactive contexts.
+                contexts = browser.wire.call("browser.getUserContexts")["userContexts"]
+                owned_tabs = [browser.wire.call("browsingContext.create", {
+                    "type": "tab", "background": True, "userContext": item["userContext"]})["context"] for item in contexts]
+                addon = browser.wire.call("webExtension.install", {
+                    "extensionData": {"type": "path", "path": str(extension)}})["extension"]
+                try:
+                    result = replies.get(timeout=25)
+                    if result.get("error"):
+                        report["native_rejection"] = result["error"]
+                    assert not result.get("error"), "Native Cookie API rejected the legal qualification matrix"
+                finally:
+                    with contextlib.suppress(Exception):
+                        browser.wire.call("webExtension.uninstall", {"extension": addon})
+                    for tab in owned_tabs:
+                        browser.wire.call("browsingContext.close", {"context": tab})
+                assert browser.wire.call("browsingContext.getTree") == original_tree, "Owned container discovery changed an existing page"
+                identities = [c for c in result["before"] if c["name"] == "identity"]
+                report["inactive_container_rows"] = len(identities)
+                assert len(identities) == 6, "Inactive-container provenance is incomplete"
+                assert len({c["storeId"] for c in identities}) == 2, "Distinct containers were flattened"
+                assert len(result["ancestors"]) == 2, "Same-site ancestor identities were flattened"
+                remaining = result["ancestorRemaining"]
+                assert len(remaining) == 1 and remaining[0]["partitionKey"]["hasCrossSiteAncestor"] is True, "Exact ancestor deletion changed its peer"
+                assert len(result["fpi"]) == 2 and len(result["fpiRemaining"]) == 1, "First-party-domain identities were flattened"
+                assert result["fpiRemaining"][0]["firstPartyDomain"] == "first-b.invalid", "First-party-domain peer was changed"
+                fields = {c["name"]: c for c in result["fields"]}
+                assert fields["fields"]["hostOnly"] and fields["fields"]["httpOnly"] and fields["fields"]["secure"], "Native flags were lost"
+                assert fields["fields"]["path"] == "/scope" and fields["fields"]["sameSite"] == "lax", "Native path/SameSite were lost"
+                assert not fields["domain"]["hostOnly"] and fields["domain"]["domain"] == ".fixture.invalid", "Shared-domain identity was lost"
+                current = [c for c in result["after"] if c["name"] == "identity"]
+                assert current == identities, "An unrelated Cookie peer changed"
+                browser.page(address + "/read")
+                actual_wire = wire_cookies.get(timeout=5)
+                report["value_wire"] = {name: {"bytes": len(value), "sha256": hashlib.sha256(value).hexdigest()} for name, value in actual_wire.items()}
+                assert actual_wire.get("raw_octets") == baseline_wire["raw_octets"], "The unrelated HTTP Cookie seed changed during replay"
+                lossless = actual_wire.get("roundtrip_octets") == actual_wire["raw_octets"]
+                profile = browser.profile
+            with contextlib.closing(sqlite3.connect(f"file:{(profile / 'cookies.sqlite').as_posix()}?mode=ro", uri=True)) as db:
+                db.text_factory = bytes
+                persisted = db.execute("SELECT name,value,originAttributes FROM moz_cookies WHERE name IN ('seed_bytes','raw_octets','roundtrip_octets','ancestor','identity','fpi')").fetchall()
+            values = {name: value for name, value, _ in persisted if name in (b"seed_bytes", b"raw_octets", b"roundtrip_octets")}
+            report["persisted_values"] = {name.decode("ascii"): {"bytes": len(value), "sha256": hashlib.sha256(value).hexdigest()} for name, value in values.items()}
+            assert values.get(b"roundtrip_octets") == values.get(b"raw_octets"), "Native roundtrip differs from the independent seed's persisted representation"
+            report["persisted_values"]["native_roundtrip_matches"] = lossless
+            assert len([row for row in persisted if row[0] == b"identity"]) == 6, "Container/partition persistence differs"
+            report["checks"] = ["inactive containers", "top-level sites", "same-site ancestor bits", "first-party domains",
+                                "precise deletion and peer retention", "field fidelity", "independent HTTP byte seed and normal-close SQLite readback"]
+            report["status"] = "qualified_candidate_only" if lossless else "identity_qualified_bytes_not_lossless"
+            if not lossless:
+                report["limits"].append("Native string Cookie API changes opaque high bytes on replay; full lossless import/export remains blocked.")
+            print("GECKO_COOKIE_EXTENSION_IDENTITY: PASS (inactive containers, native partition/ancestor/FPI identities, exact deletes, fields, peers retained)", flush=True)
+            print("GECKO_COOKIE_EXTENSION_VALUE_ROUNDTRIP: " + ("PASS (observed native representation; independent HTTP/SQLite baseline retained)" if lossless else "NOT_LOSSLESS (native replay differs; production guard retained)"), flush=True)
+    except BaseException as error:
+        report["status"] = "not_qualified"
+        report["failure"] = {"type": type(error).__name__, "assertion": str(error)[:200]}
+        raise
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+        report["scratch_reclaimed"] = root is not None and not root.exists() and not thread.is_alive()
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        assert report["scratch_reclaimed"], "Qualification-owned browser/profile/socket/thread remained"
+        print("GECKO_COOKIE_EXTENSION_CLEANUP: PASS (temporary extension/browser/socket/profile reclaimed)", flush=True)
+
+
 SEED = """(async()=>{
  localStorage.setItem('ew','keep'); document.cookie='from_page=keep; Max-Age=3600; Path=/';
  const c=await caches.open('ew'); await c.put('/cached',new Response('keep'));
@@ -365,7 +583,12 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--chromium", type=Path, required=True)
+    parser.add_argument("--chromium", type=Path)
     parser.add_argument("--gecko", type=Path, required=True)
-    parser.add_argument("--output", type=Path, default=HERE.parent / "dist-win/environment-capabilities.json")
-    run(parser.parse_args())
+    parser.add_argument("--cookie-extension", action="store_true", help="Qualify full native Cookie identity in a disposable profile; no production feature is enabled")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if not args.cookie_extension and args.chromium is None:
+        parser.error("--chromium is required for the original full EW01 matrix")
+    args.output = args.output or HERE.parent / (f"dist-win/gecko-cookie-extension-{os.name}.json" if args.cookie_extension else "dist-win/environment-capabilities.json")
+    (qualify_cookie_extension if args.cookie_extension else run)(args)

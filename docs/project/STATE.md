@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury main baseline d32764d synced to owned origin/custom/main; AG14 team edits uncommitted. One worktree; upstream push disabled. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged.
+Fury main0f5f9b4 synced to owned origin/custom/main; independent ls-remote exact match. One worktree; upstream push disabled; Fork Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged.
 AG14 encrypted team queue and normal-start flow implemented; disposable PG only. Final Windows authority+two-Agent Chromium PASS, including grant expiry after lock wait, lease replacement and revoke-after-write partial results. Native Windows 1280/900 both themes, keyboard and ORK rotation PASS; broad driver foreground assertion retained, not a full pass. Linux local API+GTK regression PASS. Workspace985pass/2existing ignored predates final server hardening; actual PG checks cover it.
-Final hardened Linux verify-focus --team-cookies --server exited0: AUTHORITY/RUNTIME and PG/X11/scratch cleanup PASS (dist-win/ag14-team-linux-qualified.log). Final static checks PASS; artifact manifest binds23 source files/final Win/Linux binaries. No live handles. Next commit/sync this verified change, then EW05–08 Firefox partition frontier. PM §38.20.3 records coverage/limits. Frontend BkjLvcn1/DPUFqT5y,177modules; warning retained. Five old JS in host-protected root15350988B await host/operator; no retry. No real install/profile/proxy/team service changed.
+EW05–08 fixed159 native extension identity candidate PASS Win/Linux (§40.1):6 inactive-container rows, ancestor/FPI exact delete, fields, peer retention and native HTTP/SQLite value replay. Four-byte-loss inference retracted: engine normalizes before observation. SQLite owner close fixed; final success/failure cleanup PASS;4 focused tests/Ruff/JS/CLI pass. No live handles. Next sync qualification, await user helper-vs-core route choice, then original managed adapter/proxy/auth/UI. Failed ns83_i0o88files/42083616B and five JS15350988B await host/operator native-delete release; no alternate retry. No real install/profile/proxy/team service changed.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -25,9 +25,10 @@ Final hardened Linux verify-focus --team-cookies --server exited0: AUTHORITY/RUN
 - AG14 XLSX and local Chromium pending/version/scope/cancel/once-start/partial
   Win/Linux verified (§38.20.1). Team Chromium authority/encrypted handoff/revocation
   verified on final Win/Linux service+Agent (§38.20.3), Windows native team UI pass;
-  Linux team GTK not inferred. Source sync and Firefox partition remain.
+  Linux team GTK not inferred. Source synced0f5f9b4; Firefox partition remains.
 - EW05–08 Chromium CRUD/import/export/UI verified; full Firefox Cookie partition
-  provenance, CRUD/import/export and corresponding UI still required.
+  native candidate verified Win/Linux (§40.1); managed provenance/CRUD/import/export
+  and UI remain. Helper-vs-core maintenance choice asked; no adoption yet.
 - EW11/14 actual Chromium four types and Firefox two local types signed preview/
   apply/recheck/stale/partial/permission flows pass. Complete missing dual-core
   support. Optional history/SW absent; never use whole-environment fallback or
