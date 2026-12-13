@@ -228,6 +228,7 @@ try{
  assert.equal(await dialog.getByLabel('站点源地址',{exact:true}).isDisabled(),true,'Export rights alone never authorize site cleanup');
  await page.evaluate(()=>window.cleanupGrant(true));await dialog.getByLabel('站点源地址',{exact:true}).fill('https://shop.example.test/');
  assert.equal(await dialog.getByRole('checkbox',{name:/^HTTP 网络缓存/}).isDisabled(),true,'Unknown/old kernels never offer a destructive cache checkbox');
+ const localStorageOption=dialog.getByRole('checkbox',{name:/^LocalStorage/});assert.ok(!(await localStorageOption.isChecked()));await localStorageOption.check();
  await button('预览清理范围').click();assert.equal(await button('关闭').isDisabled(),true);
  await page.evaluate(()=>window.sitePlanFinish(false));await dialog.getByText(/站点存储需此来源/).waitFor();assert.equal(await button('清理已确认的数据').isDisabled(),true);
  await dialog.getByRole('checkbox',{name:/^IndexedDB 数据库/}).check();await dialog.getByRole('checkbox',{name:/^离线缓存（CacheStorage）/}).check();await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText('IndexedDB 1 个数据库',{exact:true}).waitFor();await dialog.getByText('离线缓存 1 组',{exact:true}).waitFor();await dialog.getByText('Cookie 2 条',{exact:true}).waitFor();assert.equal(await button('清理已确认的数据').isDisabled(),true);
@@ -242,8 +243,12 @@ try{
  const cacheResult=dialog.getByRole('cell',{name:'HTTP 网络缓存',exact:true}).locator('..');assert.deepEqual(await cacheResult.locator('td').allTextContents(),['HTTP 网络缓存','清理请求已完成','—','—']);
  assert.equal(await page.evaluate(()=>window.siteWrites),2);
  await page.evaluate(()=>{window.cleanupGrant(true);window.cleanupEngine(true)});await dialog.getByLabel('站点源地址',{exact:true}).fill('https://shop.example.test/');
- assert.ok(await dialog.getByRole('checkbox',{name:/^Cookie/}).isDisabled());assert.equal(await dialog.getByRole('checkbox',{name:/^Cookie/}).isChecked(),false);assert.ok(await dialog.getByRole('checkbox',{name:/^离线缓存（CacheStorage）/}).isDisabled());assert.equal(await dialog.getByRole('checkbox',{name:/^离线缓存（CacheStorage）/}).isChecked(),false);
+ const geckoCookies=dialog.getByRole('checkbox',{name:/^Cookie.*默认容器/});assert.ok(await geckoCookies.isEnabled());assert.equal(await geckoCookies.isChecked(),false);assert.ok(await dialog.getByRole('checkbox',{name:/^离线缓存（CacheStorage）/}).isDisabled());assert.equal(await dialog.getByRole('checkbox',{name:/^离线缓存（CacheStorage）/}).isChecked(),false);
  await dialog.getByRole('checkbox',{name:/^IndexedDB 数据库/}).check();await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText('IndexedDB 1 个数据库',{exact:true}).waitFor();assert.equal(await dialog.getByText('Cookie 2 条',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.siteWrites),2);
+ await geckoCookies.focus();await page.keyboard.press('Space');assert.ok(await geckoCookies.isChecked());
+ assert.equal(await button('清理已确认的数据').count(),0,'Changing the cookie scope invalidates the previous plan');
+ await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText('Cookie 2 条',{exact:true}).waitFor();
+ assert.ok(await button('清理已确认的数据').isDisabled());assert.equal(await page.evaluate(()=>window.siteWrites),2);
  console.log('SITE_CLEANUP_UI: PASS (real components with synthetic transport; manage without export; export-only denial; missing-page recovery; explicit irreversible consent; real partial counts; recheck is read-only; current-right and late-result isolation)');
  console.log('ACTIVITY_UI_FAILURES: PASS (real components with synthetic transport; explicit permission grant/revoke and late-result isolation; loading/cancel; native-history busy uses unknown rather than zero; retained snapshots released)');
  await page.evaluate(()=>window.pendingProfile(true));

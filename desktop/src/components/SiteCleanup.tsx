@@ -6,7 +6,7 @@ import {useI18n,type Key} from "../i18n";
 export function SiteCleanup({profile,origin,busy,perform}:{profile:Profile;origin:string;busy:boolean;perform:<T>(action:(request:string)=>Promise<T>)=>Promise<T|undefined>}){
   const {t,say}=useI18n();
   const gecko=profile.overrides?.core_version?.startsWith("camoufox-")===true;
-  const [input,setInput]=useState<SiteCleanupInput>({origin,cookies:!gecko,local_storage:true,indexed_db:false,cache_storage:false,shared_cookies:false,partitioned_cookies:false});
+  const [input,setInput]=useState<SiteCleanupInput>({origin,cookies:!gecko,local_storage:false,indexed_db:false,cache_storage:false,shared_cookies:false,partitioned_cookies:false});
   const [plan,setPlan]=useState<SiteCleanupPlan|null>(null),[result,setResult]=useState<SiteCleanupResult|null>(null),[ack,setAck]=useState(false),[expired,setExpired]=useState(false),[uncertain,setUncertain]=useState(false);
   const [capability,setCapability]=useState<SiteCleanupCapabilities|null>(null),[checking,setChecking]=useState(false),[capabilityRefresh,setCapabilityRefresh]=useState(0),[capabilityError,setCapabilityError]=useState<string|null>(null);
   const alive=useRef(true),flight=useRef(false),generation=useRef(0),panel=useRef<HTMLElement>(null),focusBack=useRef<HTMLElement|null>(null);
@@ -48,7 +48,7 @@ export function SiteCleanup({profile,origin,busy,perform}:{profile:Profile;origi
     {!canManage&&<p className="warn" role="status">{t("sc.denied")}</p>}
     <label>{t("sc.origin")}<input aria-label={t("sc.origin")} value={input.origin} placeholder="https://shop.example.test" spellCheck={false} disabled={busy||!canManage} onChange={e=>edit({...input,origin:e.target.value})}/></label>
     <fieldset className="siteCleanupChoices" disabled={busy||!canManage}><legend>{t("sc.types")}</legend>
-      <label className="check"><input type="checkbox" disabled={gecko} checked={input.cookies} onChange={e=>edit({...input,cookies:e.target.checked,...(!e.target.checked?{shared_cookies:false,partitioned_cookies:false}:{})})}/><span><strong>{t("sc.cookies")}</strong><small>{t(gecko?"sc.geckoCookies":"sc.cookieHint")}</small></span></label>
+      <label className="check"><input type="checkbox" checked={input.cookies} onChange={e=>edit({...input,cookies:e.target.checked,...(!e.target.checked?{shared_cookies:false,partitioned_cookies:false}:{})})}/><span><strong>{t("sc.cookies")}</strong><small>{t(gecko?"sc.geckoCookieHint":"sc.cookieHint")}</small></span></label>
       <label className="check"><input type="checkbox" checked={input.local_storage} onChange={e=>edit({...input,local_storage:e.target.checked})}/><span><strong>{t("sc.local_storage")}</strong><small>{t("sc.localHint")}</small></span></label>
       <label className="check"><input type="checkbox" checked={input.indexed_db} onChange={e=>edit({...input,indexed_db:e.target.checked})}/><span><strong>{t("sc.indexed_db")}</strong><small>{t("sc.indexed_dbHint")}</small></span></label>
       <label className="check"><input type="checkbox" disabled={gecko} checked={input.cache_storage} onChange={e=>edit({...input,cache_storage:e.target.checked})}/><span><strong>{t("sc.cache_storage")}</strong><small>{t(gecko?"sc.geckoCache":"sc.cache_storageHint")}</small></span></label>

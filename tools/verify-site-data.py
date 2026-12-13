@@ -178,10 +178,56 @@ def managed_gecko(agent,profile,opened,port,other_port):
         context=client.page(urls[0],user)
         assert client.evaluate(context,'localStorage.getItem("fixture")')=='GECKO_CONTAINER_SECRET'
         assert client.evaluate(context,f'({READ_OFFLINE})()')==dict(db='GECKO_CONTAINER_SECRET',cache='GECKO_CONTAINER_SECRET')
+        assert client.evaluate(context,"document.cookie='scope=container; Path=/',document.cookie.includes('scope=container')")
+    assert read(urls[0],"document.cookie='scope=default; Path=/',document.cookie.includes('scope=default')")
+    assert read(urls[1],"document.cookie='scope=peer; Path=/',document.cookie.includes('scope=peer')")
+    cookie_input=dict(origin=urls[0],cookies=True,local_storage=False)
+    old=plan(cookie_input)
+    assert old['cookies']==1 and old['partitioned']==old['shared']==0 and old['can_apply']
+    assert read(urls[0],"document.cookie='scope=changed; Path=/',true")
+    apply(cookie_input,old,error=True,code='sc.changed')
+    assert read(urls[0],"document.cookie.includes('scope=changed')")
+    reviewed=plan(cookie_input)
+    apply({**cookie_input,'shared_cookies':True},reviewed,error=True,code='sc.changed')
+    manage(dict(action='site_apply',input=cookie_input,token=reviewed['token'],ack=False),error=True,code='sc.confirmRequired')
+    assert read(urls[0],"document.cookie.includes('scope=changed')")
+    result=apply(cookie_input,reviewed)
+    assert result['state']=='applied' and result['results'][0]['cleared']==1 and result['results'][0]['remaining']==0
+    assert not read(urls[0],"document.cookie.includes('scope=')")
+    assert read(urls[1],"document.cookie.includes('scope=peer')")
+    with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:
+        context=client.page(urls[0],user)
+        assert client.evaluate(context,"document.cookie.includes('scope=container')")
         client.call('browser.removeUserContext',dict(userContext=user))
+    print('GECKO_SITE_COOKIE_SCOPE: PASS (default host clear, changed data/scope and missing consent rejected, same-host container and peer retained)',flush=True)
+    # Test broader consent separately from exact-host cleanup. Use only dummy
+    # markers and independently compare metadata for the untouched partition.
+    with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:
+        for site in ['https://site.invalid','https://other.invalid']:
+            client.call('storage.setCookie',dict(cookie=dict(name='site_chip',value=dict(type='string',value='fixture'),domain='third.invalid',path='/',secure=True),partition=dict(type='storageKey',userContext='default',sourceOrigin=site)))
+        client.call('storage.setCookie',dict(cookie=dict(name='site_shared',value=dict(type='string',value='fixture'),domain='.site.invalid',path='/'),partition=dict(type='storageKey',userContext='default')))
+    def markers():
+        return {row['id']:row for row in manage(dict(action='list',query='site_'))['records'] if row['cookie']['name'] in ('site_shared','site_chip')}
+    before=markers()
+    assert len(before)==3 and all('value' not in row['cookie'] for row in before.values())
+    keep={key:row for key,row in before.items() if row['cookie'].get('partitionKey',{}).get('topLevelSite')=='https://other.invalid'}
+    assert len(keep)==1
+    exact=dict(origin='https://shop.site.invalid',cookies=True,local_storage=False)
+    assert plan(exact)['cookies']==0
+    shared={**exact,'shared_cookies':True}
+    preview=plan(shared)
+    assert (preview['cookies'],preview['shared'],preview['partitioned'])==(1,1,0)
+    assert apply(shared,preview)['state']=='applied'
+    assert markers()=={k:r for k,r in before.items() if r['cookie']['name']=='site_chip'}
+    partitioned={**exact,'partitioned_cookies':True}
+    preview=plan(partitioned)
+    assert (preview['cookies'],preview['shared'],preview['partitioned'])==(1,0,1)
+    assert apply(partitioned,preview)['state']=='applied'
+    assert markers()==keep
+    print('GECKO_SITE_COOKIE_EXTENDED: PASS (separate parent-domain and partition consent, other top-level site retained)',flush=True)
     unsupported={**input,'local_storage':False,'indexed_db':False,'cache_storage':True}
     blocked=plan(unsupported);assert not blocked['can_apply'] and blocked['cache_storage_code']=='sc.geckoCache'
-    manage(dict(action='site_plan',input={**input,'cookies':True}),error=True,code='sc.geckoCookies')
+    assert plan({**input,'cookies':True})['cookies']==0
     assert original_pages==context_ids() and len(context_ids())>=len(urls),'All original default pages remain; only the fixture container was explicitly removed'
     seed(urls[0],'GECKO_NAVIGATION_SECRET')
     preview=plan(input)
@@ -219,7 +265,7 @@ def managed_gecko(agent,profile,opened,port,other_port):
     assert read(urls[0],'(window.fixtureBusyDB.close(),delete window.fixtureBusyDB,true)')
     assert read(urls[0],"(async()=>{await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('busy_fixture');r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('leaked busy read')});return true})()")
     final=plan(input);assert apply(input,final)['state']=='applied'
-    print('GECKO_STORAGE_RUNTIME: PASS (actual159 signed content plan/apply; same-size mutation rejection; exact LocalStorage/IndexedDB readback; B/C/other-port/third-party partition/other user container retained; original pages untouched; unsupported cache and Cookie paths zero writes)',flush=True)
+    print('GECKO_STORAGE_RUNTIME: PASS (actual159 signed content plan/apply; same-size mutation rejection; exact LocalStorage/IndexedDB readback; B/C/other-port/third-party partition/other user container retained; original pages untouched; unsupported cache remains untouched)',flush=True)
     print('GECKO_STORAGE_GUARDS: PASS (same-size File metadata and DataView mutations invalidate old plans; navigation invalidates signed plan; missing key-generator metadata blocks auto-increment stores; large structured data refused without writes; empty reads create nothing; busy upgrade/cancellation handled; all preview database handles released)',flush=True)
     return input,plan(input)
 
@@ -539,16 +585,12 @@ def managed_api(agent,home,profile,opened,port,gecko):
         call(metadata,'POST',base+'/cookies',dict(operation=dict(action='delete',targets=[])),status=403,key='metadata-must-not-write')
         call(a,'POST',base+'/cookies',dict(operation=dict(action='list'),server=dict(token='not-a-server-session')),status=400)
         cookie=dict(name='http_api_cookie',value='HTTP_API_COOKIE_SECRET',domain=urlsplit(source).hostname,path='/',httpOnly=True,secure=False,sameSite='Lax')
-        if gecko:
-            agent.call('profile.cookies.import',dict(id=profile,cookies=[cookie]))
-            call(writer,'POST',base+'/cookies',dict(operation=dict(action='create',cookie=cookie)),status=409,key='gecko-unknown-partition')
-        else:
-            body=dict(operation=dict(action='create',cookie=cookie))
-            created=call(writer,'POST',base+'/cookies',body,key='cookie-create')
-            assert created['state']=='applied' and 'HTTP_API_COOKIE_SECRET' not in json.dumps(created)
-            assert call(writer,'POST',base+'/cookies',body,key='cookie-create')==created
-            call(writer,'POST',base+'/cookies',dict(operation=dict(action='create',cookie={**cookie,'value':'changed'})),status=409,key='cookie-create')
-            call(writer,'GET',base+'/cookies',status=403)
+        body=dict(operation=dict(action='create',cookie=cookie))
+        created=call(writer,'POST',base+'/cookies',body,key='cookie-create')
+        assert created['state']=='applied' and 'HTTP_API_COOKIE_SECRET' not in json.dumps(created)
+        assert call(writer,'POST',base+'/cookies',body,key='cookie-create')==created
+        call(writer,'POST',base+'/cookies',dict(operation=dict(action='create',cookie={**cookie,'value':'changed'})),status=409,key='cookie-create')
+        call(writer,'GET',base+'/cookies',status=403)
         listing=call(metadata,'GET',base+'/cookies?query=http_api_cookie')
         assert listing['records'] and 'HTTP_API_COOKIE_SECRET' not in json.dumps(listing)
         row=listing['records'][0]
@@ -564,31 +606,26 @@ def managed_api(agent,home,profile,opened,port,gecko):
         assert 'HTTP_API_COOKIE_SECRET' not in json.dumps(preview)
         export=dict(operation=dict(action='export_read',scope=dict(kind='all'),format='json',token=preview['token'],ack=True))
         call(b,'POST',base+'/cookies',export,status=409)
-        if gecko:
-            assert not preview['formats']['json']['allowed'] and preview['formats']['json']['reason']=='ck.partitionUnknown'
-            call(a,'POST',base+'/cookies',export,status=422,key='read-only-export-no-durable-body')
-        else:
-            result=call(a,'POST',base+'/cookies',export,key='read-only-export-no-durable-body')
-            assert any(c['name']==cookie['name'] and c['value']==cookie['value'] for c in json.loads(result['text']))
-            assert result['complete']
+        assert preview['formats']['json']['allowed']
+        result=call(a,'POST',base+'/cookies',export,key='read-only-export-no-durable-body')
+        assert any(c['name']==cookie['name'] and c['value']==cookie['value'] for c in json.loads(result['text']))
+        assert result['complete']
         draft=dict(text=json.dumps([{**cookie,'name':'http_api_imported','value':'HTTP_API_IMPORT_SECRET'}]),target='')
         preview=call(a,'POST',base+'/cookies',dict(operation=dict(action='import_preview',input=draft)))
         assert 'HTTP_API_IMPORT_SECRET' not in json.dumps(preview)
-        if not gecko:
-            imported=dict(operation=dict(action='import_apply',input=draft,token=preview['token'],selected=[1]))
-            call(b,'POST',base+'/cookies',imported,status=409,key='wrong-import-owner')
-            assert call(a,'POST',base+'/cookies',imported,key='import-once')['state']=='applied'
-            rows=call(a,'GET',base+'/cookies?query=http_api_imported&reveal=true')['records'];assert rows[0]['cookie']['value']=='HTTP_API_IMPORT_SECRET'
-            current=call(a,'GET',base+'/cookies?query=http_api_cookie')['records'][0]
-            edited={**actual,'value':'HTTP_API_EDIT_SECRET'}
-            changed=call(writer,'POST',base+'/cookies',dict(operation=dict(action='update',id=current['id'],revision=current['revision'],cookie=edited)),key='edit-cookie')
-            assert changed['state']=='applied' and 'HTTP_API_EDIT_SECRET' not in json.dumps(changed)
-            assert call(a,'GET',base+'/cookies?query=http_api_cookie&reveal=true')['records'][0]['cookie']['value']=='HTTP_API_EDIT_SECRET'
-            current=call(a,'GET',base+'/cookies?query=http_api_imported')['records'][0]
-            assert call(writer,'POST',base+'/cookies',dict(operation=dict(action='delete',targets=[dict(id=current['id'],revision=current['revision'])])),key='delete-cookie')['state']=='applied'
-            assert not call(metadata,'GET',base+'/cookies?query=http_api_imported')['records']
-        else:
-            assert not preview['ready'],'Unknown Gecko import provenance must remain explicitly guarded'
+        assert preview['ready']==[1]
+        imported=dict(operation=dict(action='import_apply',input=draft,token=preview['token'],selected=[1]))
+        call(b,'POST',base+'/cookies',imported,status=409,key='wrong-import-owner')
+        assert call(a,'POST',base+'/cookies',imported,key='import-once')['state']=='applied'
+        rows=call(a,'GET',base+'/cookies?query=http_api_imported&reveal=true')['records'];assert rows[0]['cookie']['value']=='HTTP_API_IMPORT_SECRET'
+        current=call(a,'GET',base+'/cookies?query=http_api_cookie')['records'][0]
+        edited={**actual,'value':'HTTP_API_EDIT_SECRET'}
+        changed=call(writer,'POST',base+'/cookies',dict(operation=dict(action='update',id=current['id'],revision=current['revision'],cookie=edited)),key='edit-cookie')
+        assert changed['state']=='applied' and 'HTTP_API_EDIT_SECRET' not in json.dumps(changed)
+        assert call(a,'GET',base+'/cookies?query=http_api_cookie&reveal=true')['records'][0]['cookie']['value']=='HTTP_API_EDIT_SECRET'
+        current=call(a,'GET',base+'/cookies?query=http_api_imported')['records'][0]
+        assert call(writer,'POST',base+'/cookies',dict(operation=dict(action='delete',targets=[dict(id=current['id'],revision=current['revision'])])),key='delete-cookie')['state']=='applied'
+        assert not call(metadata,'GET',base+'/cookies?query=http_api_imported')['records']
         request=str(uuid.uuid4())
         summary=call(a,'POST',base+'/sites',dict(action='read',request_id=request))
         snap=summary['snapshot']
@@ -599,8 +636,12 @@ def managed_api(agent,home,profile,opened,port,gecko):
         assert 'HTTP_API_PRIVATE_URL' in json.dumps(tabs)
         call(a,'POST',base+'/sites',dict(action='close',snapshot=snap))
         call(a,'POST',base+'/sites',dict(action='page',snapshot=snap,kind='tabs'),status=409)
-        clear=dict(origin=source,cookies=not gecko,local_storage=True,indexed_db=True,cache_storage=not gecko)
-        plan=call(a,'POST',base+'/site-cleanups',dict(operation=dict(action='site_plan',input=clear)))
+        clear=dict(origin=source,cookies=True,local_storage=True,indexed_db=True,cache_storage=not gecko)
+        planning=dict(operation=dict(action='site_plan',input=clear))
+        for limited in (metadata,writer):
+            call(limited,'POST',base+'/site-cleanups',planning,status=403)
+        plan=call(a,'POST',base+'/site-cleanups',planning)
+        assert plan['cookies']==1 and 'HTTP_API_COOKIE_SECRET' not in json.dumps(plan)
         assert plan['can_apply'] and 'HTTP_API_STORAGE' not in json.dumps(plan)
         apply=dict(operation=dict(action='site_apply',input=clear,token=plan['token'],ack=True))
         call(b,'POST',base+'/site-cleanups',apply,status=409,key='other-owner-must-not-clear')
@@ -609,6 +650,8 @@ def managed_api(agent,home,profile,opened,port,gecko):
         assert inspect(0,'localStorage.getItem("http-api")')=='HTTP_API_STORAGE_0'
         result=call(a,'POST',base+'/site-cleanups',apply,key='clear-once')
         assert result['state']=='applied' and call(a,'POST',base+'/site-cleanups',apply,key='clear-once')==result
+        assert not call(metadata,'GET',base+'/cookies?query=http_api_cookie')['records']
+        assert len(call(metadata,'GET',base+'/cookies?query=http_api_peer_cookie')['records'])==1
         assert inspect(0,'localStorage.length')==0
         assert inspect(0,f'({READ_OFFLINE})()')==dict(db=None,cache='HTTP_API_STORAGE_0' if gecko else None)
         assert inspect(1,'localStorage.getItem("http-api")')=='HTTP_API_STORAGE_1'
@@ -729,10 +772,14 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
     entry=control('Website origin',Atspi.Role.ENTRY)
     runpy.run_path(str(HERE/'verify-linux.py'))['type_input'](desktop.pid,entry,origin)
     text(origin)
+    assert not control('LocalStorage',Atspi.Role.CHECK_BOX).get_state_set().contains(Atspi.StateType.CHECKED)
+    action('LocalStorage',Atspi.Role.CHECK_BOX)
     action('IndexedDB databases',Atspi.Role.CHECK_BOX)
     if not gecko:action('Offline caches (CacheStorage)',Atspi.Role.CHECK_BOX)
     else:
-        assert not control('Cookies',Atspi.Role.CHECK_BOX).get_state_set().contains(Atspi.StateType.SENSITIVE)
+        state=control('Cookies',Atspi.Role.CHECK_BOX).get_state_set()
+        assert state.contains(Atspi.StateType.SENSITIVE) and not state.contains(Atspi.StateType.CHECKED)
+        action('Cookies',Atspi.Role.CHECK_BOX)
         assert not control('Offline caches (CacheStorage)',Atspi.Role.CHECK_BOX).get_state_set().contains(Atspi.StateType.SENSITIVE)
     IDENTITY['WAIT'](lambda:site_button('Preview cleanup').get_state_set().contains(Atspi.StateType.SENSITIVE),'Native preview is enabled',10)
     assert site_button('Preview cleanup').get_action_iface().do_action(0)
@@ -755,7 +802,7 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
     assert offline(session)==dict(db=None,cache='NATIVE_OFFLINE_SECRET' if gecko else None)
     assert offline(other)==dict(db='PEER_OFFLINE_SECRET',cache='PEER_OFFLINE_SECRET')
     assert inspect(other,"localStorage.getItem('native-keep')")=='PEER_SECRET'
-    assert gecko==any(c['name']=='native_clear' for c in agent.call('profile.cookies.export',dict(id=profile))['cookies'])
+    assert not any(c['name']=='native_clear' for c in agent.call('profile.cookies.export',dict(id=profile))['cookies'])
     if gecko:
         assert inspect(session,'location.href')==target and inspect(other,'location.href')==peer
     else:
@@ -766,7 +813,7 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
     control(consent,Atspi.Role.CHECK_BOX)
     assert not site_button('Clear confirmed data').get_state_set().contains(Atspi.StateType.SENSITIVE)
     assert inspect(session,'localStorage.length')==0
-    print('SITE_CLEANUP_LINUX_NATIVE: PASS (actual GTK/WebKit controls; explicit origin and irreversible confirmation; changed-plan rejection before writes; '+('LocalStorage/IndexedDB clear; Cookie/CacheStorage controls disabled and data retained' if gecko else 'Cookie/LocalStorage/IndexedDB/CacheStorage clear')+'; independent browser readback; peer storage and both original pages retained; recheck is read-only)',flush=True)
+    print('SITE_CLEANUP_LINUX_NATIVE: PASS (actual GTK/WebKit controls; explicit origin and irreversible confirmation; changed-plan rejection before writes; '+('Cookie/LocalStorage/IndexedDB clear; CacheStorage disabled and retained' if gecko else 'Cookie/LocalStorage/IndexedDB/CacheStorage clear')+'; independent browser readback; peer storage and both original pages retained; recheck is read-only)',flush=True)
     if getattr(args,'http_cache_helper',False):
         expected=getattr(args,'expect_http_cache',False)
         option=control('HTTP network cache',Atspi.Role.CHECK_BOX)

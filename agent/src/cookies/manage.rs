@@ -746,6 +746,7 @@ fn list(
 
 async fn remove(jar: &mut impl Jar, tags: &Tags<'_>, key: &Key, expected: &str) -> Result<bool> {
     let current = read(jar, tags).await?;
+    check(current.complete, "ck.partitionUnknown")?;
     let Some(row) = current.find(key) else {
         return Ok(true);
     };
@@ -756,7 +757,7 @@ async fn remove(jar: &mut impl Jar, tags: &Tags<'_>, key: &Key, expected: &str) 
     let marker = tombstone(&row.raw)?;
     let _write = jar.write(&marker).await;
     let after = read(jar, tags).await?;
-    Ok(after.find(key).is_none() && peers_unchanged(&current, &after, &[key]))
+    Ok(after.complete && after.find(key).is_none() && peers_unchanged(&current, &after, &[key]))
 }
 
 async fn execute<J, A, F>(
@@ -1680,6 +1681,53 @@ mod tests {
         let mut invalid=input.clone();invalid["cookies"]=json!(true);
         let error=execute(&mut jar,&tags,request(json!({"action":"site_plan","input":invalid})),||async{Ok(())}).await.unwrap_err();
         assert_eq!(error.downcast_ref::<crate::ipc::Coded>().unwrap().code,"sc.geckoCookies");assert_eq!(jar.reads,0);assert_eq!(jar.writes,0);
+    }
+
+    #[tokio::test]
+    async fn site_cleanup_gecko_limits_scope_to_default_store_and_explicit_partitions() {
+        let vault = crate::vault::Vault::for_tests([38; 32]);
+        let tags = Tags { vault: &vault, profile: "gecko-site", context: "owner" };
+        let host = gecko_draft(&cookie("same", "shop.example.test", "/", "PRIVATE")).unwrap();
+        let mut container = host.clone();
+        container["partition"]["storeId"] = json!("firefox-container-2");
+        let mut isolated = host.clone();
+        isolated["partition"]["firstPartyDomain"] = json!("example.test");
+        let shared = gecko_draft(&cookie("same", ".example.test", "/", "PRIVATE")).unwrap();
+        let mut chip = gecko_draft(&cookie("same", "third.test", "/", "PRIVATE")).unwrap();
+        chip["secure"] = json!(true);
+        chip["partitionKey"] = json!({"topLevelSite":"https://example.test","hasCrossSiteAncestor":true});
+        let mut other = chip.clone();
+        other["partitionKey"]["topLevelSite"] = json!("http://example.test");
+        let mut combined = chip.clone();
+        combined["partition"] = isolated["partition"].clone();
+        let mut container_chip = chip.clone();
+        container_chip["partition"] = container["partition"].clone();
+        let retained = vec![container, isolated, other, combined, container_chip];
+        let mut jar = MemoryJar { gecko: true, native_gecko: true, rows: retained.clone(), ..Default::default() };
+        jar.rows.extend([host.clone(), shared, chip]);
+        let mut input = json!({"origin":"https://shop.example.test:8443","cookies":true,"local_storage":false});
+        for (shared, partitioned, count) in [(false,false,1),(true,false,2),(false,true,2),(true,true,3)] {
+            input["shared_cookies"] = json!(shared);
+            input["partitioned_cookies"] = json!(partitioned);
+            let plan = execute(&mut jar, &tags, request(json!({"action":"site_plan","input":input})), || async { Ok(()) }).await.unwrap();
+            assert_eq!(plan["cookies"], count);
+            assert_eq!(plan["shared"], usize::from(shared));
+            assert_eq!(plan["partitioned"], usize::from(partitioned));
+            assert!(!plan.to_string().contains("PRIVATE"));
+        }
+        let plan = execute(&mut jar, &tags, request(json!({"action":"site_plan","input":input})), || async { Ok(()) }).await.unwrap();
+        let command = json!({"action":"site_apply","input":input,"token":plan["token"],"ack":true});
+        for extra in [host, cookie("unknown", "other.test", "/", "PRIVATE")] {
+            jar.rows.push(extra);
+            let error = execute(&mut jar, &tags, request(command.clone()), || async { Ok(()) }).await.unwrap_err();
+            assert_eq!(error.downcast_ref::<crate::ipc::Coded>().unwrap().code, "ck.partitionUnknown");
+            assert_eq!(jar.writes, 0);
+            jar.rows.pop();
+        }
+        let result = execute(&mut jar, &tags, request(command), || async { Ok(()) }).await.unwrap();
+        assert_eq!(result["state"], "applied");
+        assert_eq!(result["results"][0]["cleared"], 3);
+        assert_eq!(jar.rows, retained);
     }
 
     #[tokio::test]

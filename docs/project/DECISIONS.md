@@ -3586,3 +3586,15 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   native session/provenance back. Same run completes real file export and cleanup.
 - Closes the Linux immediate JSON sub-observation, not file/Header/10k matrix,
   team/offline pending, FPI+CHIPS, site cleanup or the original parent acceptance.
+
+## 2026-12-14 — Site cleanup uses default Gecko storage and explicit scope
+
+- Native Gecko keys always carry a store. Counting the entire identity as a site
+  partition would misclassify ordinary host cookies. Filter default store and
+  empty firstPartyDomain first, then apply the exact host, shared domain and
+  schemeful partition selections. Recheck completeness and bind plan to engine.
+- LocalStorage is opt-in to protect drafts. Windows native Cookie-only tests
+  read back retained drafts on both cores at two widths. Linux GTK and Windows
+  validated explicit combined cleanup. Both OS verified other containers,
+  separate shared and partition consent, peer retention and HTTP authority.
+- See ENVIRONMENT_WORKSPACE §40.6. Existing parent counts and external waits stand.

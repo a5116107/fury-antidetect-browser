@@ -102,7 +102,15 @@ fn selected<'a>(
             let Some(key) = &row.key else {
                 return false;
             };
-            if let Some(partition) = &key.partition {
+            // A Gecko store is part of the identity even without a site partition.
+            // Origin-only cleanup has no consent to affect other containers or FPI.
+            if !snapshot.chromium {
+                let native = &row.raw["partition"];
+                if native["storeId"] != "firefox-default" || native["firstPartyDomain"] != "" {
+                    return false;
+                }
+            }
+            if let Some(partition) = row.raw.get("partitionKey").filter(|v| !v.is_null()) {
                 return input.partitioned_cookies && partition["topLevelSite"] == site;
             }
             if key.domain.starts_with('.') {
@@ -133,7 +141,7 @@ fn revision(
             http_cache.map(|r|json!([r.as_ref().ok(),r.as_ref().err().map(storage_code)])),
             input
                 .cookies
-                .then(|| snapshot_version(jar, tags))
+                .then(|| snapshot_version(jar, tags).map(|version| (jar.chromium, version)))
                 .transpose()?,
             storage
                 .iter()
@@ -203,14 +211,14 @@ where
         _ => return Err(coded("sc.invalid")),
     };
     let (origin, host, site) = origin(&input)?;
-    check(jar.chromium() || !input.cookies, "sc.geckoCookies")?;
+    check(!input.cookies || jar.complete(), "sc.geckoCookies")?;
     let snapshot = if input.cookies {
         read(jar, tags).await?
     } else {
         Snapshot::new(vec![], true, tags)?
     };
     check(
-        !input.cookies || snapshot.rows.iter().all(|r| r.key.is_some()),
+        !input.cookies || (snapshot.complete && snapshot.rows.iter().all(|r| r.key.is_some())),
         "ck.partitionUnknown",
     )?;
     let mut storage = Vec::new();
@@ -220,6 +228,7 @@ where
     }
     let http_cache = if input.http_cache {checkpoint(false).await?;Some(jar.http_cache().await)}else{None};
     let rows = selected(&snapshot, &input, &host, &site);
+    check(rows.iter().all(|row| row.editable()), "ck.partitionUnknown")?;
     let version = revision(tags, &snapshot, &storage, &input, http_cache.as_ref())?;
     let Some(token) = token else {
         checkpoint(false).await?;
@@ -229,7 +238,11 @@ where
             signature: String::new(),
         };
         token.signature = sign(tags, &input, &token)?;
-        let mut preview = json!({"token":token,"origin":origin,"cookies":rows.len(),"shared":rows.iter().filter(|r|r.key.as_ref().unwrap().domain.starts_with('.')).count(),"partitioned":rows.iter().filter(|r|r.key.as_ref().unwrap().partition.is_some()).count(),"can_apply":storage.iter().all(|(_,r)|r.is_ok()),"expires_in_seconds":600});
+        let mut preview = json!({
+            "token":token, "origin":origin, "cookies":rows.len(), "expires_in_seconds":600,
+            "shared":rows.iter().filter(|r|r.key.as_ref().unwrap().domain.starts_with('.')).count(),
+            "partitioned":rows.iter().filter(|r|!r.raw["partitionKey"].is_null()).count(),
+        });
         preview["http_cache"] = json!(http_cache.as_ref().map(|r|r.is_ok()));
         preview["http_cache_code"] = json!(http_cache.as_ref().and_then(|r|r.as_ref().err()).map(storage_code));
         preview["can_apply"] = json!(storage.iter().all(|(_,r)|r.is_ok()) && http_cache.as_ref().is_none_or(|r|r.is_ok()));
@@ -296,7 +309,10 @@ where
                 _ => reason = Some("needs_review"),
             }
         }
-        let after = read(jar, tags).await;
+        let after = read(jar, tags).await.and_then(|current| {
+            check(current.complete && current.rows.iter().all(|r| r.key.is_some()), "ck.partitionUnknown")?;
+            Ok(current)
+        });
         let state = match after {
             Ok(ref after) => {
                 let touched = rows

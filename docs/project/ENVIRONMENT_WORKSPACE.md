@@ -1237,7 +1237,7 @@ AG14。产品接入仍缺：选定维护路线、代理链中私有通道、句�
    通过后再声明EW05–08完整；HTTP/MCP权限不因此扩大。
 
 第1–2项私有通道与真实两跳实证已见§40.3，第3项助手源码／临时包的读取路径亦已验证，
-第4项完整写入和产品旅程仍待实施。公开项目
+第4项本机管理、原生控件与站点清理见§40.4–40.6，团队和待应用仍待验收。公开项目
 检索来自AIGC Radar · aigcnews.cn；mozilla/multi-account-containers不采用，因为
 它管理容器的完整产品并不替代现有受管Cookie最小通道。沿用户维护决策记录declined，
 不集成其依赖或代码。
@@ -1408,3 +1408,33 @@ Linux 同一最终原生旅程现补齐即时 JSON 导入：真实 X11 键盘输
 无效公共后缀行不写、显式选中确认、真实导入后由原生 jar 独立读回 session 和
 Gecko 来源。随后原 GTK 文件导出及全套回收仍通过；该子观察不外推为 Linux
 Header／文件／10k 完整导入矩阵已验。父任务总量与未完成项不变。
+
+### 40.6 Firefox 精确站点 Cookie 清理与草稿保护（2026-12-14）
+
+EW11／13／14／22 复用现有清理流程。在“网站与数据 → 清理站点数据”中，Firefox
+需勾选 Cookie。默认只选默认容器的目标主机未分区记录，所有端口共用 Cookie。
+共享父域和按协议区分的本站分区需分别选择。其他容器和 firstPartyDomain 隔离
+记录始终保留。两内核的 LocalStorage 和 IndexedDB 均由用户主动勾选，避免误删草稿。
+
+计划绑定内核和集合修订，过期的旧 Cookie 计划须重新预览。容器标识和站点分区
+分别处理，只有实际 partitionKey 进入分区数。助手缺失、原生身份未知或重复时
+阻止写入。删除前重新读取，读回缺失完整身份时提示核对。清理复用原权限和确认，
+不添加扩展权限。删除预览中重复的 can_apply 赋值，移除已失效的原生禁用断言和
+本地 API 对受管 Firefox 的旧分支，保留无助手和未知来源保护。
+
+- Windows `cargo test --locked -p fury-agent` 655 通过、2 既有忽略，Linux
+  `cargo +1.100.0 test --locked -p fury-agent cookies::manage` 32 通过。初始新增
+  范围用例在旧实现报 sc.geckoCookies，修复后覆盖四种选择和不完整身份零写入。
+- `npm --prefix desktop run build`、`node tools/verify-cookie-panel.mjs`、Python F/E9
+  和 JS 语法通过。保留 3071.12 kB 产物的 Vite 体积警告。
+- Windows `tools/verify-site-data.py`、Linux `tools/verify-focus.py --site-data`
+  运行 Chromium158 和 Camoufox159。实际 GTK 和 Windows 客户端通过预览、过期数据
+  拦截、确认、删除与重检，保留其他页面。Windows 两核在 1280／900 另实测只清
+  Cookie，独立读取草稿原值。Linux 验证默认勾选状态及显式多类型清理。
+- 双平台 Firefox 实测同主机另一容器、同名另一顶层站点保留，单独确认共享域及
+  分区范围。双平台两内核 `--workspace-api` 验证通过，Cookie 只读或单独写权限
+  均不授予站点清理，跨令牌与桌面计划隔离，撤权、取消及持久化隐私检查通过。
+- 最终证据在 dist-win/site-{gecko,chromium}-{draft,api}.log、site-gecko-linux-{final,api}.log
+  及 site-chromium-linux-final.log。Linux 一次命令路径展开丢失导致测试进程未启动，
+  已确认夹具根目录回收并用实际二进制路径通过。原 EW 总量不变。Firefox CacheStorage、
+  HTTP 缓存、团队、完整集成和安装验证仍待完成。未操作真实环境或替换安装。

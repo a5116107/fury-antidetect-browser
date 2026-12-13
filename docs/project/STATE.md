@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury mainc6e2723 synced to owned origin/custom/main; Linux native import evidence delivery follows (§40.5). One worktree; upstream push disabled; Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No real install/profile/proxy/team service changed.
+Fury main tracks owned origin/custom/main. Linux import e98bb06 synced. See §40.6 for site cleanup. One worktree; upstream push disabled; Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No real install/profile/proxy/team service changed.
 AG14 encrypted team queue and normal-start flow implemented; disposable PG only. Final Windows authority+two-Agent Chromium PASS, including grant expiry after lock wait, lease replacement and revoke-after-write partial results. Native Windows 1280/900 both themes, keyboard and ORK rotation PASS; broad driver foreground assertion retained, not a full pass. Linux local API+GTK regression PASS. Workspace985pass/2existing ignored predates final server hardening; actual PG checks cover it.
-EW05–08 full-key Gecko CRUD/import/JSON export PASS Win/Linux (§40.4), Agent654pass/2ignored and31 focused Linux pass; dual-core lifecycle pass. Native both OS edit/delete/readback,2 sizes/themes and actual save/cancel/file readback PASS (§40.5). Win native import10k1137/1498ms; Linux native JSON immediate import PASS; wider file/Header/10k controls open. Next Gecko team/pending, exact site cleanup and startup-timeout diagnosis; don't close parents. FPI+CHIPS guarded; raw BiDi incomplete. Plain internal-host CONNECT has no capability/body; diagnostics retained, no blanket routing change. EW12 Win sources absent; no second tree. No live handles. Protected scratch host/operator (§DECISIONS).
+EW05–08 full-key Gecko CRUD/import/JSON export PASS Win/Linux (§40.4), Agent654pass/2ignored and31 focused Linux pass; dual-core lifecycle pass. Native both OS edit/delete/readback,2 sizes/themes and actual save/cancel/file readback PASS (§40.5). Win native import10k1137/1498ms; Linux native JSON immediate import PASS; wider file/Header/10k controls open. EW11/13/14/22 Gecko default-container site Cookie cleanup, Win/Linux native and API pass. Next startup-timeout diagnosis and cache isolation; don't close parents. FPI+CHIPS guarded; raw BiDi incomplete. Plain internal-host CONNECT has no capability/body; diagnostics retained, no blanket routing change. EW12 Win sources absent; no second tree. No live handles. Protected scratch host/operator (§DECISIONS).
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -30,7 +30,7 @@ EW05–08 full-key Gecko CRUD/import/JSON export PASS Win/Linux (§40.4), Agent6
   export pass both OS (§40.4); native both OS edit/delete/file save pass (§40.5).
   Linux wider import matrix, team/pending, startup timeout and FPI+CHIPS remain;
   private-mode/unknown provenance stays read-only, no implicit store mapping.
-- EW11/14 actual Chromium four types and Firefox two local types signed preview/
+- EW11/14 Chromium four types and Firefox three local types (§40.6) signed preview/
   apply/recheck/stale/partial/permission flows pass. Complete missing dual-core
   support. Optional history/SW absent; never use whole-environment fallback or
   green unsupported types. Actual Chromium team typed flows already pass.
@@ -38,12 +38,12 @@ EW05–08 full-key Gecko CRUD/import/JSON export PASS Win/Linux (§40.4), Agent6
   third-party/B/C/sibling/other-port delta0 (§37.5); original delta2 red retained.
   Windows new-core build and same strict/native matrix remain; old Windows/Linux
   cores stay read-only unsupported. No installed-core replacement authorized here.
-- EW13 actual159 LocalStorage/IndexedDB clear/reopen and partition/container
+- EW13 actual159 site Cookies, LocalStorage/IndexedDB clear and partition/container
   retention pass. CacheStorage read-only identity, IDB key-generator metadata,
   FPI+CHIPS write qualification and single-origin HTTP-cache implementation open.
 - EW21 Chromium replace/restore and clean dual-core copy pass; Firefox deterministic
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
-  full Firefox/cache dependencies remain.
+  dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
 - AG01–04 startup restriction boundary passes (§38.15), not full Firefox capability
   qualification. Complete respective native matrices, encrypted team handoff/
   permissions, extensions, Playwright connection and actual page/user flows.
