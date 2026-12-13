@@ -1466,6 +1466,8 @@ Windows 原首次预览入口两宽度通过，10k 为 1298／1447ms。证据为
 - Windows `cargo test --locked -p fury-agent` 659 通过、0 失败、2 既有忽略。
   Ubuntu `cargo +1.100.0 test --offline --locked -p fury-agent --bin fury-agent -- bidi::tests logging::tests browse::har::tests browse::console::tests --test-threads=8`
   18 通过。Clippy 检查三个改动文件无告警，其他文件仍有告警。
+- `5550619` Windows `cargo test --locked --offline --workspace` 实测 Agent 659、Desktop 78、
+  Detect 14、Platform 18、Server 69、Shared 158，共 996 通过、0 失败、2 既有忽略。
 - Windows 中间构建连续启动时第二个空白环境首次读取返回 `unavailable`，停止报
   `ck.cleanupFailed`。当次未保留阶段数据，单独启动 4 次均成功。增加取消记录后的最终
   `cargo build --locked -p fury-agent --bin fury-agent` 产物 SHA256 前缀 `dfdf739218009d2f`。
