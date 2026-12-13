@@ -3,21 +3,27 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
-const [endpoint,id,width]=process.argv.slice(2),browser=await chromium.connectOverCDP(endpoint),page=browser.contexts()[0].pages()[0];
+const [endpoint,id,width,origin="local"]=process.argv.slice(2),browser=await chromium.connectOverCDP(endpoint),page=browser.contexts()[0].pages()[0];
 const previewRequests=[];page.on('request',r=>{if(r.url().endsWith('/manage_cookies')){try{const b=JSON.parse(r.postData()||'{}'),op=b.operation;if(op?.action==='import_preview')previewRequests.push({offset:op.offset??0,hasToken:!!op.token,expires:op.token?.expires_at,hash:createHash('sha256').update(JSON.stringify(op.input)).digest('hex')});}catch{}}});
 const errors=[],failed=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});page.on('requestfailed',r=>failed.push(r.failure()?.errorText));
 const invoke=(command,args={})=>page.evaluate(([c,a])=>window.__TAURI_INTERNALS__.invoke(c,a),[command,args]);
 const button=name=>page.getByRole('button',{name,exact:true});
 try{
+ if(process.env.FURY_NATIVE_OWNER_PID){
+  execFileSync('python',['-c',"import runpy,sys;runpy.run_path('tools/verify-proxy-session.py')['window_size'](int(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]))",process.env.FURY_NATIVE_OWNER_PID,width,width==='900'?'560':'800'],{stdio:'inherit',windowsHide:true,timeout:20000});
+ }
+ if(origin==='team')await page.reload();
  await page.waitForLoadState('domcontentloaded');
  const entry=readFileSync(new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"]+)"/)[1];
  assert.ok((await page.locator('script[type=module]').getAttribute('src')).endsWith('/assets/'+entry));
  await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('深色').click();await button('完成').click();
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');
+ await page.getByRole('navigation').getByRole('button',{name:'环境',exact:true}).click();
  const profile=(await invoke('profiles')).find(p=>p.id===id);assert.ok(profile);
  await page.locator('#profile-search').fill(profile.name);
  const row=page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:profile.name,exact:true})});
@@ -37,30 +43,30 @@ try{
   await consent.focus();await page.keyboard.press('Space');assert.equal(await consent.isChecked(),true);
   await mButton('保存 2 条，待下次启动').click();await modal.getByText('等待正常启动',{exact:true}).waitFor();
   assert.equal(await input.inputValue(),'','Saved secret input is released');
-  const saved=(await invoke('pending_cookies',{id,origin:'local',requestId:randomUUID(),operation:{action:'inspect'}})).pending;
+  const saved=(await invoke('pending_cookies',{id,origin,requestId:randomUUID(),operation:{action:'inspect'}})).pending;
   assert.equal(saved.state,'queued');assert.equal(saved.total,2);assert.ok(!JSON.stringify(saved).includes('PENDING_SECRET'));
   assert.equal((await invoke('profiles')).find(p=>p.id===id).running,false,'Save never starts a browser');
   await modal.getByText('查看所选范围与逐条结果（2）',{exact:true}).click();
   assert.ok((await modal.innerText()).includes('native_pending_a'));assert.ok(!(await modal.innerText()).includes('NATIVE_PENDING_SECRET'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await page.screenshot({path:resolve(`dist-win/cookie-pending-native-dark-${width}.png`)});
+  await page.screenshot({path:resolve(`dist-win/cookie-pending-native-${origin}-dark-${width}.png`)});
   await mButton('清除待应用记录').click();
   await page.getByRole('dialog').filter({hasText:'清除此版本的 Cookie 待应用记录？'}).last().getByRole('button',{name:'取消',exact:true}).click();
-  assert.equal((await invoke('pending_cookies',{id,origin:'local',requestId:randomUUID(),operation:{action:'inspect'}})).pending.version,saved.version);
+  assert.equal((await invoke('pending_cookies',{id,origin,requestId:randomUUID(),operation:{action:'inspect'}})).pending.version,saved.version);
   await mButton('关闭').click();await row.getByRole('button',{name:'启动并切换',exact:true}).click();
   await row.getByRole('button',{name:'切换',exact:true}).waitFor({timeout:25000});
-  const current=(await invoke('pending_cookies',{id,origin:'local',requestId:randomUUID(),operation:{action:'inspect'}})).pending;
+  const current=(await invoke('pending_cookies',{id,origin,requestId:randomUUID(),operation:{action:'inspect'}})).pending;
   assert.equal(current?.state,'applied');assert.equal(current.version,saved.version);
-  const cookies=await invoke('export_cookies',{id,origin:'local'});assert.equal(cookies.cookies.find(c=>c.name==='native_pending_a')?.value,'NATIVE_PENDING_SECRET');
+  const cookies=await invoke('export_cookies',{id,origin});assert.equal(cookies.cookies.find(c=>c.name==='native_pending_a')?.value,'NATIVE_PENDING_SECRET');
   await button('设置').click();await button('浅色').click();await button('完成').click();
   await button('网站与数据').click();await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
   await modal.getByText('已应用并核对，不会重复执行',{exact:true}).waitFor();
   assert.equal(await mButton('下次启动时应用').isDisabled(),true,'Running profiles keep next-start mode unavailable');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await page.screenshot({path:resolve(`dist-win/cookie-pending-native-light-${width}.png`)});
+  await page.screenshot({path:resolve(`dist-win/cookie-pending-native-${origin}-light-${width}.png`)});
   await mButton('关闭').click();
-  await invoke('stop',{profileId:id,origin:'local'});
-  console.log(`COOKIE_PENDING_NATIVE_${width}: PASS (actual saved version/scope; no pre-start launch; keyboard confirmation; cancelled clear preserves version; ordinary Start and switch applies; independent browser readback; 2 themes; no overflow)`);
+  await invoke('stop',{profileId:id,origin});
+  console.log(`COOKIE_PENDING_NATIVE_${origin}_${width}: PASS (actual saved version/scope; no pre-start launch; keyboard confirmation; cancelled clear preserves version; ordinary Start and switch applies; independent browser readback; 2 themes; no overflow)`);
  }else{
  await input.fill('Cookie: discarded=NATIVE_DISCARDED_SECRET');
  await modal.getByRole('tab').first().click();
@@ -77,7 +83,7 @@ try{
  assert.equal(await mButton('导入 2 条').isDisabled(),true);assert.ok(!(await modal.locator('.cookieImportTable').innerText()).includes('NATIVE_SECRET'));
  await modal.getByRole('checkbox',{name:'确认导入所选 2 条，并更新其中匹配的已有记录。',exact:true}).check();await mButton('导入 2 条').click();
  await modal.getByText('导入已核对',{exact:true}).waitFor();
- const exported=await invoke('export_cookies',{id,origin:'local'});
+ const exported=await invoke('export_cookies',{id,origin});
  assert.equal(exported.cookies.find(c=>c.name==='native_import_a')?.value,'NATIVE_SECRET');
  assert.equal(exported.cookies.find(c=>c.name==='native_import_a')?.domain,'www.check.invalid');assert.equal(exported.cookies.find(c=>c.name==='native_import_a')?.session,true);
  assert.equal(await input.inputValue(),'','Successful input secrets are released from the editor');assert.equal(await page.evaluate(()=>!!document.activeElement.closest('[role=dialog]')),true,'Async import keeps keyboard focus in the panel');
@@ -95,7 +101,7 @@ try{
  await page.screenshot({path:resolve(`dist-win/cookie-import-native-preview-${width}.png`)});
  await modal.getByRole('checkbox',{name:'确认导入所选 1 条，并更新其中匹配的已有记录。',exact:true}).check();
  await mButton('导入 1 条').click();await modal.getByText('导入已核对',{exact:true}).waitFor();
- const second=await invoke('export_cookies',{id,origin:'local'});assert.equal(second.cookies.find(c=>c.name==='native_file')?.value,'FILE_SECRET_LAST');
+ const second=await invoke('export_cookies',{id,origin});assert.equal(second.cookies.find(c=>c.name==='native_file')?.value,'FILE_SECRET_LAST');
  assert.equal(second.cookies.find(c=>c.name==='native_import_a')?.value,'NATIVE_SECRET','Unrelated keys retained');
  // 10k input stays off the React parsing path and renders a single 100-row page.
  const large=JSON.stringify(Array.from({length:10000},(_,i)=>({name:'native_bulk_'+i,value:'BULK_SECRET',domain:'host'+i+'.invalid',path:'/'})));

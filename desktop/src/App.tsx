@@ -202,6 +202,7 @@ export function App() {
   const [csv, setCsv] = useState(false);
   const [gologin, setGologin] = useState(false);
   const [cookiesFor, setCookiesFor] = useState<Profile | null>(null);
+  const cookieProfile = cookiesFor ? profiles.find(p => profileKey(p) === profileKey(cookiesFor)) ?? cookiesFor : null;
   const [extFor, setExtFor] = useState<Profile | null>(null);
   const extensionProfile = extFor ? profiles.find(p => profileKey(p) === profileKey(extFor)) ?? extFor : null;
   const [netFor, setNetFor] = useState<Profile | null>(null);
@@ -2137,9 +2138,9 @@ export function App() {
           />
         )}
 
-        {cookiesFor && (
+        {cookiesFor && cookieProfile && (
           <Cookies key={`${workspaceScope}:${cookiesFor.origin}:${cookiesFor.id}`}
-            profile={profiles.find(p => p.id === cookiesFor.id && p.origin === cookiesFor.origin) ?? cookiesFor}
+            profile={{...cookieProfile,running:isOpenHere(cookieProfile,{local,userId:me?.user_id,machine:shell.machine_name})}}
             onClose={() => setCookiesFor(null)}
             onStart={async () => { await api.launch(cookiesFor.id, false, cookiesFor.origin, true); workspace.update(p => recordProfileUse(p, cookiesFor, Date.now())); await refreshProfiles(); }} />
         )}

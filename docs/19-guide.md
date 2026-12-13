@@ -107,10 +107,14 @@ this computer open or with none. Import first, then give profiles to the team.
   Interrupted work pauses for review instead of replaying automatically.
 - Search matches name, tag and proxy; tag and stage filters sit beside it.
 - A profile's **cookies** can be exported and imported as JSON.
-  In **Websites & data → Import / export**, a closed local Chromium profile also
+  In **Websites & data → Import / export**, a closed Chromium profile also
   offers **Apply on next start**. Preview the file or pasted Cookie data, choose
   records and confirm **Save for next start**. Saving keeps the selected values
-  encrypted on this machine and does not open a browser or test its proxy.
+  encrypted on this machine for local profiles. For team profiles, the selected
+  values and masked scope are separately encrypted and saved on the team server,
+  so another authorized client can review, clear or apply the current version.
+  Team preparation needs a reachable updated server and the unlocked team key;
+  neither mode opens a browser or tests its proxy.
   The saved version, time, exact names/domains/paths and results remain available
   in that panel; **Clear saved import** cancels unsent work without undoing any
   Cookie already written. Existing pending versions are never silently replaced.
@@ -119,9 +123,15 @@ this computer open or with none. Import first, then give profiles to the team.
   them automatically. Temporary Cookie inspection and immediate imports do not
   consume a saved next-start import. A change to fingerprint settings invalidates
   it. Interrupted or partial imports stop automatic retries: inspect the per-row
-  result and current browser cookies, then clear the saved version before preparing
-  another. For team profiles, start normally and use the existing permission-checked
-  import. Firefox next-start import remains unavailable while lossless Cookie
+  result and clear the saved version to release normal startup. Clearing retains
+  that result and never rolls back browser writes. Start normally to check the
+  actual Cookies before preparing another import. Team preparation and startup recheck the current view, launch, Cookie
+  export and site-data-management rights of the caller and submitter. Revocation,
+  an expired/replaced launch lease or an interrupted claim stops further writes;
+  ordinary organisation-key rotation carries the saved selection forward. A
+  queued selection is not a browser backup, and clearing it does not undo written
+  Cookies. Cross-organisation shared profiles do not offer this team queue.
+  Firefox next-start import remains unavailable while lossless Cookie
   partition management is unqualified.
 
 ### Reusable browser workflows

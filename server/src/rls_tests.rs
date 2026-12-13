@@ -139,14 +139,14 @@ db_test!(policies_are_forced_not_merely_enabled, c, {
          WHERE n.nspname = 'public' AND c.relkind = 'r'
            AND c.relname IN ('projects','profiles','proxies','bundles','credentials',
                              'audit_events','project_grants','profile_grants',
-                             'profile_locks','autofill_tokens')
+                             'profile_locks','autofill_tokens','profile_cookie_pending')
          ORDER BY c.relname",
     )
     .fetch_all(&mut c)
     .await
     .expect("read pg_class");
 
-    assert_eq!(rows.len(), 10, "a table lost its policy: {rows:?}");
+    assert_eq!(rows.len(), 11, "a table lost its policy: {rows:?}");
     for (name, enabled, forced) in rows {
         assert!(enabled, "{name} has row security disabled");
         assert!(forced, "{name} is ENABLE without FORCE — the owner is exempt, so it protects nobody");

@@ -307,17 +307,18 @@ sudo apt install ./dist/linux/fury-0.7.3-linux-x64.deb
 /usr/lib/fury/fury-desktop
 ```
 
-Run the sidecar step with native Linux Node/Cargo before building the desktop.
-It is required even when an adjacent `release/fury-agent` already exists:
-Tauri copies its configured sidecar back into the release directory. Skipping
-this step can silently replace a freshly built Agent with an old cached one
-while both still report the same app version. Compare the built, configured
-sidecar and installed Agent hashes after a security rebuild; a desktop version
-or successful package install alone does not establish the loaded engine.
-It builds the Agent and refreshes Tauri's staged copy. A direct desktop Cargo
-build can copy an older staged Agent over the adjacent binary, even when the
-Agent was built separately; a successful desktop build alone does not verify
-that the package contains the current Agent.
+Run the sidecar step with native Linux Node/Cargo before **packaging** the
+desktop. It builds the Agent and refreshes Tauri's staged copy, even when an
+adjacent `release/fury-agent` already exists. The packaging CLI still consumes
+that configured sidecar, so a stale staged copy can package an old Agent while
+both binaries report the same app version.
+
+A direct desktop Cargo build no longer stages a sidecar over Cargo's independently
+built Agent: `build.rs` removes `externalBin` only in its build-script configuration.
+That protects isolated debug/workspace builds; it does not refresh the packaging
+CLI's staged Agent. Compare the built, configured sidecar and installed Agent
+hashes after a security rebuild. A desktop version or successful package install
+alone does not establish which Agent the running product loaded.
 
 The desktop appears in the application launcher. It starts its adjacent agent
 without `FURY_AGENT`, a development web server or a browser-path override. The

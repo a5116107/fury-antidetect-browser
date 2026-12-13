@@ -371,6 +371,13 @@ import { execFileSync } from 'node:child_process';
             const returned = await invoke('export_cookies',{id:profile});
             assert.equal(returned.cookies.find(c=>c.name==='handoff-return-cookie')?.value,'MEMBER_RETURN_COOKIE_SECRET','The owner restores the member browser changes, not just an uploaded archive');
             await invoke('stop',{profileId:profile,origin:'team'});
+            for(const width of ['1280','900']){
+              execFileSync('node',[resolve('tools/verify-cookie-import-panel.mjs'),process.argv[2],profile,width,'team'],
+                {stdio:'inherit',timeout:100000,windowsHide:true,env:{...process.env,FURY_VERIFY_COOKIE_PENDING:'1'}});
+            }
+            const sharedPending=(await memberInvoke('pending_cookies',{id:profile,origin:'team',requestId:crypto.randomUUID(),operation:{action:'inspect'}})).pending;
+            assert.equal(sharedPending.state,'applied');assert.equal(sharedPending.total,2);
+            assert.ok(!JSON.stringify(sharedPending).includes('PENDING_SECRET'),'Independent native team client receives only the encrypted scope projection');
             await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:['view'],expires_at:null});
             await rejected(memberPage,'launch',launch,403);
             await invoke('revoke_member_sessions',{userId:member.user_id});
@@ -378,13 +385,20 @@ import { execFileSync } from 'node:child_process';
             await memberInvoke('logout');
             await memberPage.reload();
             await memberPage.getByRole('button',{name:'登录',exact:true}).waitFor();
+            const rotationInput={text:'Cookie: rotation_pending=ROTATION_PENDING_COOKIE_SECRET',target:'http://check.invalid/'};
+            const rotationPlan=await invoke('pending_cookies',{id:profile,origin:'team',requestId:crypto.randomUUID(),operation:{action:'preview',input:rotationInput}});
+            const rotationQueued=(await invoke('pending_cookies',{id:profile,origin:'team',requestId:crypto.randomUUID(),operation:{action:'stage',input:rotationInput,token:rotationPlan.token,selected:[1],ack:true}})).pending;
             await invoke('remove_member',{userId:member.user_id});
+            const rotationPreserved=(await invoke('pending_cookies',{id:profile,origin:'team',requestId:crypto.randomUUID(),operation:{action:'inspect'}})).pending;
+            assert.equal(rotationPreserved.version,rotationQueued.version);assert.equal(rotationPreserved.state,'queued');
             await invoke('launch',{...launch,diagnostics:true});
             const rotated = await invoke('export_cookies',{id:profile});
             assert.equal(rotated.cookies.find(c=>c.name==='handoff-return-cookie')?.value,'MEMBER_RETURN_COOKIE_SECRET','Actual membership removal/key rotation preserves authorised browser data');
+            assert.equal(rotated.cookies.find(c=>c.name==='rotation_pending')?.value,'ROTATION_PENDING_COOKIE_SECRET','Actual rotation rewraps the queued selection before the ordinary startup applies it');
             await invoke('stop',{profileId:profile,origin:'team'});
             assert.equal((await invoke('org_members')).members.some(m=>m.user_id===member.user_id),false);
             console.log('TEAM_NATIVE_HANDOFF: PASS (two isolated native clients; normal verification/grant/unlock controls; real owner-to-member and member-to-owner cookies; exclusive lock; permission/session revocation; key rotation with restored data)');
+            console.log('COOKIE_PENDING_NATIVE_TEAM: PASS (current embedded UI; real Windows 1280/900 and two themes; keyboard confirm/cancel; normal Start and switch; second native-client masked scope; actual org-key rotation preserves and applies queued data; prior Cookie data retained)');
           } finally {
             await memberInvoke('stop',{profileId:profile,origin:'team'}).catch(()=>{});
             await memberInvoke('logout').catch(()=>{});
@@ -420,7 +434,7 @@ import { execFileSync } from 'node:child_process';
           assert.equal((await invoke('farm_list')).farms.some(f=>f.id===task),false,'Revocation hides task history immediately');
           console.log('TASK_NATIVE_TEAM: PASS (pinned server; persisted claim; original lock/permission/keys; scheduled browser health and bundle save; view-only/no-grant/revoked task boundaries)');
         }
-        if(process.argv[3]==='--team-handoff') {
+        if(process.argv[3]==='--team-handoff' && !process.argv.includes('--cookie-pending-only')) {
           // Same native window, actual sign-out/login and distinct org keys;
           // no fabricated localStorage scope or mocked transport.
           await page.reload();await page.getByRole('navigation').waitFor();

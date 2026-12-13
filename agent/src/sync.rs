@@ -86,6 +86,62 @@ pub enum DataAccessError {
 }
 
 impl Server {
+    /// Closed-state queue authority is not a substitute for a launch lease.
+    /// Contents are opaque to the server; only one successful claim carries
+    /// the separately encrypted Cookie payload.
+    pub async fn pending_cookies(
+        &self, profile_id: &str, request: Option<&fury_shared::cookie_pending::Request>,
+    ) -> Result<fury_shared::cookie_pending::Context, &'static str> {
+        let id=uuid::Uuid::parse_str(profile_id).map_err(|_|"ck.accessChanged")?;
+        let client=reqwest::Client::builder().connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none())
+            .build().map_err(|_|"ck.accessUnavailable")?;
+        let url=format!("{}/v1/profiles/{id}/pending-cookies",self.url.trim_end_matches('/'));
+        let req=if let Some(request)=request {client.post(&url).json(request)}else{client.get(&url)};
+        let mut response=req.bearer_auth(&self.token).send().await.map_err(|_|"ck.accessUnavailable")?;
+        let status=response.status();
+        if status.as_u16()==404 {
+            // An old server and a revoked/missing profile are both 404 here.
+            // Discover only authenticated capability metadata, never infer a
+            // grant or expose server features to anonymous callers.
+            let capability=async {
+                let mut reply=client.get(format!("{}/v1/me",self.url.trim_end_matches('/'))).bearer_auth(&self.token)
+                    .send().await.map_err(|_|"ck.accessUnavailable")?;
+                if reply.status().as_u16()==401 {return Err("ck.accessChanged");}
+                if !reply.status().is_success(){return Err("ck.accessUnavailable");}
+                let mut bytes=Vec::new();
+                while let Some(chunk)=reply.chunk().await.map_err(|_|"ck.accessUnavailable")? {
+                    if bytes.len()+chunk.len()>8192{return Err("ck.accessUnavailable");}
+                    bytes.extend_from_slice(&chunk);
+                }
+                let me:serde_json::Value=serde_json::from_slice(&bytes).map_err(|_|"ck.accessUnavailable")?;
+                Ok(me.get("cookie_pending").and_then(|v|v.as_u64())==Some(1))
+            };
+            return Err(match tokio::time::timeout(Duration::from_secs(5),capability).await {
+                Ok(Ok(true))=>"ck.accessChanged",Ok(Ok(false))=>"cp.serverUpgrade",Ok(Err(code))=>code,Err(_)=>"ck.accessUnavailable",
+            });
+        }
+        if matches!(status.as_u16(),401|403) {return Err("ck.accessChanged");}
+        let limit=if status.is_success(){46*1024*1024}else{8192};
+        let mut body=Vec::new();
+        while let Some(chunk)=response.chunk().await.map_err(|_|"ck.accessUnavailable")? {
+            if body.len()+chunk.len()>limit {return Err("ck.accessUnavailable");}
+            body.extend_from_slice(&chunk);
+        }
+        if !status.is_success() {
+            let value:serde_json::Value=serde_json::from_slice(&body).unwrap_or_default();
+            return Err(match value["message"].as_str().unwrap_or("") {
+                "cp.exists"=>"cp.exists","cp.changed"=>"cp.changed","cp.invalidated"=>"cp.invalidated",
+                "cp.needsReview"=>"cp.needsReview","cp.closeFirst"=>"cp.closeFirst",
+                "ck.partitionUnknown"=>"ck.partitionUnknown","ck.accessChanged"=>"ck.accessChanged",
+                _=>"ck.accessUnavailable",
+            });
+        }
+        let ctx:fury_shared::cookie_pending::Context=serde_json::from_slice(&body).map_err(|_|"ck.accessUnavailable")?;
+        if ctx.profile_id!=id || ctx.binding.len()!=64 || ctx.key_generation<0 {return Err("ck.accessUnavailable");}
+        Ok(ctx)
+    }
+
     /// Bounded and non-redirecting: an old/unavailable server grants nothing,
     /// and credentials never follow a redirected authority check.
     pub async fn require_data_access(
@@ -326,6 +382,38 @@ fn header(res: &reqwest::Response, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn pending_404_checks_authenticated_capability_without_redirect_or_local_fallback() {
+        use tokio::io::{AsyncReadExt,AsyncWriteExt};
+        for (status,body,expected) in [
+            (200,r#"{"cookie_pending":1}"#,"ck.accessChanged"),
+            (200,r#"{"server_version":"older"}"#,"cp.serverUpgrade"),
+            (401,"{}","ck.accessChanged"),(302,"{}","ck.accessUnavailable"),
+        ] {
+            let id=uuid::Uuid::now_v7();
+            let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address=listener.local_addr().unwrap();
+            let task=tokio::spawn(async move{
+                for (path,code,text) in [(format!("/v1/profiles/{id}/pending-cookies"),404,"{}"),("/v1/me".into(),status,body)] {
+                    let (mut stream,_)=listener.accept().await.unwrap();
+                    let mut bytes=Vec::new();let mut buffer=[0;1024];
+                    while !bytes.windows(4).any(|v|v==b"\r\n\r\n") {
+                        let n=stream.read(&mut buffer).await.unwrap();assert!(n>0);bytes.extend_from_slice(&buffer[..n]);
+                    }
+                    let request=String::from_utf8(bytes).unwrap();
+                    assert!(request.starts_with(&format!("GET {path} HTTP/1.1\r\n")));
+                    assert!(request.to_ascii_lowercase().contains("authorization: bearer fixture-session"));
+                    let response=format!("HTTP/1.1 {code} Fixture\r\nContent-Length: {}\r\nConnection: close\r\nLocation: http://{address}/redirect\r\n\r\n{text}",text.len());
+                    stream.write_all(response.as_bytes()).await.unwrap();
+                }
+                if status==302 {assert!(tokio::time::timeout(Duration::from_millis(200),listener.accept()).await.is_err());}
+            });
+            let server=Server{url:format!("http://{address}"),token:"fixture-session".into()};
+            assert_eq!(server.pending_cookies(&id.to_string(),None).await.err(),Some(expected));
+            task.await.unwrap();
+        }
+    }
 
     #[tokio::test]
     async fn data_authority_correlates_identity_and_never_follows_redirects() {

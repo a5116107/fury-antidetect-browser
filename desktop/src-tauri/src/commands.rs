@@ -1913,13 +1913,7 @@ fn perm_name(p: &fury_shared::rbac::Perm) -> String {
 }
 
 /// What the server grants, in full. Only part of it crosses to the webview.
-#[derive(Deserialize)]
-struct LockGrant {
-    lock_token: String,
-    expires_at: String,
-    restrictions: serde_json::Value,
-    spec: fury_shared::api::LaunchSpec,
-}
+type LockGrant = fury_shared::api::AcquireLockResponse;
 
 /// Open a profile.
 ///
@@ -2005,7 +1999,7 @@ async fn take_and_launch(
     // The agent is handed none of the team's restrictions, so a profile the
     // team closed to automation is refused here, before a browser starts that
     // warming could not drive.
-    let denied = cdp && grant.restrictions.get("deny_cdp").and_then(|v| v.as_bool()) == Some(true);
+    let denied = cdp && grant.restrictions.deny_cdp;
     let launched = if denied {
         Err(ApiErr::coded(
             "err.cdpDenied",
@@ -2144,6 +2138,7 @@ async fn launch_from_spec(state: &AppState, grant: &LockGrant, cdp: bool, task: 
             "profile_key": hex(&profile_key),
             "cookie_key": hex(&cookie_key),
             "key_generation": spec.key_generation,
+            "has_pending_cookies": grant.has_pending_cookies,
             "cdp": cdp,
         }),
     )
@@ -2504,6 +2499,15 @@ pub async fn remove_member(
     }
 
     let mut credentials = Vec::new();
+    let mut pending_cookies = Vec::new();
+    for p in list("pending_cookies") {
+        let (id, profile_id) = (text(&p, "id"), text(&p, "profile_id"));
+        let stored = format!("{}{}", fury_shared::keys::SHARED_BUNDLE_PREFIX, text(&p,"wrapped_dek"));
+        match crypto::rewrap_bundle_key(&crypto::profile_key(&old,&profile_id), &crypto::profile_key(&new_key,&profile_id), &stored) {
+            Ok(w) => pending_cookies.push(serde_json::json!({"id":id,"wrapped_dek":w.strip_prefix(fury_shared::keys::SHARED_BUNDLE_PREFIX).unwrap_or_default()})),
+            Err(_) => unreadable.push(id),
+        }
+    }
     for c in list("credentials") {
         let id = text(&c, "id");
         match crypto::rewrap_data_key(&old, &new_key, &text(&c, "wrapped_dek")) {
@@ -2538,6 +2542,7 @@ pub async fn remove_member(
                 "generation": generation,
                 "cookie_keys": cookie_keys,
                 "bundles": bundles,
+                "pending_cookies": pending_cookies,
                 "credentials": credentials,
                 "shares": shares,
                 "unreadable": unreadable,
@@ -4206,7 +4211,10 @@ pub async fn manage_cookies(state: State<'_, AppState>, id: String, origin: Opti
 #[tauri::command]
 pub async fn pending_cookies(state: State<'_, AppState>, id: String, origin: Option<String>, request_id: String, operation: serde_json::Value) -> R<serde_json::Value> {
     let actor = cookie_actor(&state, origin.as_deref())?;
-    let result = crate::agent::call("profile.cookies.pending",serde_json::json!({"id":id,"server":actor,"request_id":request_id,"operation":operation})).await?;
+    let key=if actor.is_some(){Some(state.org_key().ok_or_else(||ApiErr::coded("err.noOrgKeySeal","Unlock the team key before preparing a Cookie import"))?)}else{None};
+    let profile_key=key.map(|key|crypto::profile_key(&key,&id).iter().map(|b|format!("{b:02x}")).collect::<String>());
+    let generation=state.settings.lock().unwrap().seen_generation();
+    let result = crate::agent::call("profile.cookies.pending",serde_json::json!({"id":id,"server":actor,"request_id":request_id,"operation":operation,"profile_key":profile_key,"key_generation":generation})).await?;
     if cookie_actor(&state,origin.as_deref())? != actor { return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged")); }
     Ok(result)
 }

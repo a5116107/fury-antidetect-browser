@@ -35,11 +35,13 @@ use crate::AppState;
 
 mod profile_groups;
 mod profile_identity;
+mod pending_cookies;
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .merge(profile_groups::routes())
         .merge(profile_identity::routes())
+        .merge(pending_cookies::routes())
         .merge(crate::oidc::routes())
         .route("/v1/cookies/parse",post(parse_cookie_input).layer(axum::extract::DefaultBodyLimit::max(64*1024*1024)))
         .route("/v1/auth/login", post(login))
@@ -989,6 +991,7 @@ async fn whoami(
         "role": caller.role,
         "has_org_key": has_org_key,
         "proxy_import_receipts": 1,
+        "cookie_pending": 1,
         // So the application can tell a self-hosting owner their server is
         // behind the latest release; the tester who runs his own learned of
         // server updates only when told (14.10.2026). Here and not in
@@ -3782,6 +3785,7 @@ async fn rotation_material(
     // the moment somebody was removed (migration 0020 says how that was met).
     let profiles = rotation_profiles(db.as_mut(), caller.org_id).await?;
     let bundles = rotation_bundles(db.as_mut(), caller.org_id).await?;
+    let pending_cookies = rotation_pending_cookies(db.as_mut(), caller.org_id).await?;
     let credentials = rotation_credentials(db.as_mut(), caller.org_id).await?;
     let shares = rotation_shares(db.as_mut(), caller.org_id).await?;
 
@@ -3798,6 +3802,9 @@ async fn rotation_material(
         // that text and comes back as it.
         "bundles": bundles.iter().map(|(id, profile_id, w)| json!({
             "id": id, "profile_id": profile_id, "wrapped_dek": String::from_utf8_lossy(w),
+        })).collect::<Vec<_>>(),
+        "pending_cookies": pending_cookies.iter().map(|(version, profile_id, w)| json!({
+            "id": version, "profile_id": profile_id, "wrapped_dek": b64(w),
         })).collect::<Vec<_>>(),
         // Saved logins: a data key under the organisation key, stored as hex
         // text -- the same shape the credential endpoints read and write.
@@ -3865,6 +3872,14 @@ pub(crate) async fn rotation_credentials(
     .await
 }
 
+pub(crate) async fn rotation_pending_cookies(
+    db: &mut sqlx::PgConnection,
+    org_id: Uuid,
+) -> Result<Vec<(Uuid, Uuid, Vec<u8>)>, sqlx::Error> {
+    sqlx::query_as("SELECT version,profile_id,wrapped_dek FROM profile_cookie_pending WHERE org_id=$1")
+        .bind(org_id).fetch_all(db).await
+}
+
 /// Profiles given to a person with the key sealed to them, and that person's
 /// public key. The person may be in another organisation; `users` is not
 /// behind a policy, and the grant is.
@@ -3902,6 +3917,8 @@ pub struct RotateRequest {
     /// Each bundle's data key, wrapped under its new profile key.
     #[serde(default)]
     bundles: Vec<RotatedBundle>,
+    #[serde(default)]
+    pending_cookies: Vec<RotatedBundle>,
     /// Each saved login's data key, under the new organisation key.
     #[serde(default)]
     credentials: Vec<RotatedCredential>,
@@ -4207,6 +4224,28 @@ async fn rotate_org_key(
         .await?;
     }
 
+    let pending_cookies = rotation_pending_cookies(&mut tx, caller.org_id).await?;
+    let supplied: std::collections::HashSet<Uuid> = req.pending_cookies.iter().map(|b| b.id).collect();
+    if let Some((id, _, _)) = pending_cookies.iter().find(|(id, _, _)| !supplied.contains(id) && !unreadable.contains(id)) {
+        return Err(missing("pending Cookie selection", *id));
+    }
+    for p in &req.pending_cookies {
+        use base64::Engine;
+        let wrapped = base64::engine::general_purpose::STANDARD.decode(&p.wrapped_dek)
+            .map_err(|_|ApiError::BadRequest("that is not a wrapped Cookie selection key".into()))?;
+        if wrapped.len()!=72 { return Err(ApiError::BadRequest("that is not a wrapped Cookie selection key".into())); }
+        sqlx::query("UPDATE profile_cookie_pending SET wrapped_dek=$1,key_generation=$2 WHERE version=$3 AND org_id=$4")
+            .bind(wrapped).bind(next).bind(p.id).bind(caller.org_id).execute(&mut *tx).await?;
+    }
+    // Explicitly unreadable selections keep an observable masked recovery
+    // record, but never retain an executable payload under a retired key.
+    for (id, _, _) in &pending_cookies {
+        if unreadable.contains(id) && !supplied.contains(id) {
+            sqlx::query("UPDATE profile_cookie_pending SET state='needs_review',payload=NULL,reason='cp.unreadable' WHERE version=$1 AND org_id=$2")
+                .bind(id).bind(caller.org_id).execute(&mut *tx).await?;
+        }
+    }
+
     let credentials = rotation_credentials(&mut tx, caller.org_id).await?;
     let supplied: std::collections::HashSet<Uuid> = req.credentials.iter().map(|c| c.id).collect();
     if let Some((id, _)) = credentials
@@ -4274,6 +4313,7 @@ async fn rotate_org_key(
               "removed": req.remove_user_id,
               "generation": next,
               "bundles": req.bundles.len(),
+              "pending_cookies": req.pending_cookies.len(),
               "credentials": req.credentials.len(),
               "shares": req.shares.len(),
               "unreadable": req.unreadable.len(),
@@ -4419,8 +4459,11 @@ async fn acquire_lock(
     .await?;
     let expires_at = expires_at.0;
 
+    let has_pending_cookies:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM profile_cookie_pending WHERE profile_id=$1 AND state IN ('queued','applying','needs_review'))")
+        .bind(profile_id).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(AcquireLockResponse {
+        has_pending_cookies,
         lock_token: raw,
         expires_at: expires_at.to_string(),
         restrictions,
@@ -5285,7 +5328,8 @@ async fn heartbeat(
     // force-released must not be able to extend it back into existence.
     let updated = sqlx::query(
         "UPDATE profile_locks SET expires_at = now() + interval '90 seconds' \
-         WHERE profile_id = $1 AND user_id = $2 AND token_hash = $3",
+         WHERE profile_id = $1 AND user_id = $2 AND token_hash = $3 \
+           AND expires_at > clock_timestamp()",
     )
     .bind(profile_id)
     .bind(caller.user_id)

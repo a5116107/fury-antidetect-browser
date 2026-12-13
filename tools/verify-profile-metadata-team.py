@@ -5,12 +5,15 @@ import argparse
 import base64
 import concurrent.futures
 import contextlib
+import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
 import runpy
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
@@ -23,6 +26,10 @@ sys.stderr.reconfigure(encoding='utf-8',errors='replace')
 NAME='fury-profile-workspace-test-db'
 
 def cmd(*args):
+    # Reuse this host's Docker Desktop from WSL; do not install a second daemon
+    # or silently use a remote context. The local endpoint is verified in run.
+    if args[0]=='docker' and os.name!='nt' and os.environ.get('WSL_DISTRO_NAME') and shutil.which('docker.exe'):
+        args=('docker.exe',*args[1:])
     result=subprocess.run(args,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=60)
     assert result.returncode==0, f'Fixture dependency command failed: {args[0]}'
     return result.stdout.strip()
@@ -96,7 +103,8 @@ def native_health(args, root, base):
                 extra=[member];clients.append(member_agent)
             mode='--team-identity' if args.identity_only else '--team-handoff' if args.handoff else '--team-tasks' if args.tasks else '--team'
             command=['node',str(Path(__file__).with_name('verify-proxy-team.mjs')),owner,base,*extra] if args.proxy_source else ['node',str(Path(__file__).with_name('verify-health.mjs')),owner,mode,base,*extra]
-            subprocess.run(command,check=True,timeout=300 if args.handoff else 130,env={**os.environ,'FURY_NATIVE_OWNER_PID':str(agent.desktop_pid)})
+            if args.cookie_pending_native:command.append('--cookie-pending-only')
+            subprocess.run(command,check=True,timeout=480 if args.handoff else 130,env={**os.environ,'FURY_NATIVE_OWNER_PID':str(agent.desktop_pid)})
             assert supplier.calls==(['text','text','text'] if args.proxy_source else ['text']),'Only explicitly requested extractions'
             assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'} | ({'check.invalid:80'} if args.handoff else set())
             assert 'check.invalid:80' in exit.targets,'Browser health uses the same pinned exit'
@@ -111,6 +119,7 @@ def native_health(args, root, base):
 
 def verify_proxy_receipts(api, owner, stranger, member, project):
     token=owner['token']
+    assert api('GET','/v1/me',token)['cookie_pending']==1
     body=dict(name='Receipt proxy',kind='http',host='HOST',port=8080,
         credentials_enc='01'*60,wrapped_dek='02'*60,import_request_id=str(uuid.uuid4()))
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
@@ -139,6 +148,191 @@ def verify_proxy_receipts(api, owner, stranger, member, project):
     assert api('POST','/v1/proxies',token,legacy)['id']!=api('POST','/v1/proxies',token,legacy)['id']
     print('PROXY_TEAM_RECEIPTS: PASS (8-way one-winner/replay, original ciphertext retained, payload conflict, malformed ID, tenant/member isolation, revoked rights, deleted guard and ordinary creates)')
 
+
+
+def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql):
+    """Opaque Cookie selection: current grants, CAS, claim fencing and recovery."""
+    token=owner['token']
+    project=api('POST','/v1/projects',token,dict(name='Pending Cookie authority'))['id']
+    identity=dict(name='Pending Cookie environment',persona_id='win11-rtx4060-1920x1080',
+        fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy)
+    profile=api('POST',f'/v1/projects/{project}/profiles',token,identity)['id']
+    path=f'/v1/profiles/{profile}/pending-cookies'
+    rights=['view','launch','export_cookies','manage_site_data']
+    def permissions(names):
+        api('POST',f'/v1/projects/{project}/grants',token,dict(user_id=member['user_id'],permissions=names,expires_at=None))
+    def get(actor=token):return api('GET',path,actor)
+    def stage(ctx,**changes):
+        return dict(action='stage',previous_version=(ctx['pending'] or {}).get('version'),expected_revision=ctx['identity_revision'],
+            binding=ctx['binding'],key_generation=ctx['key_generation'],version=str(uuid.uuid4()),count=2,
+            wrapped_dek=base64.b64encode(b'k'*72).decode(),summary=base64.b64encode(b'm'*128).decode(),
+            payload=base64.b64encode(b'p'*128).decode(),**changes)
+    def lock(actor=token,force=False):
+        return api('POST',f'/v1/profiles/{profile}/lock',actor,dict(machine_id=str(uuid.uuid4()),machine_name='Pending Cookie fixture',force=force))['lock_token']
+    def unlock(lease,actor=token):api('POST',f'/v1/profiles/{profile}/unlock',actor,dict(lock_token=lease))
+    def claim(ctx,lease):
+        return dict(action='claim',version=ctx['pending']['version'],lock_token=lease,binding=ctx['binding'],key_generation=ctx['key_generation'])
+    def cancel(ctx):
+        before=get()['pending']
+        assert before['version']==ctx['pending']['version']
+        result=api('POST',path,token,dict(action='cancel',version=ctx['pending']['version']))
+        assert result['pending']['reason']==before['reason'],'Clearing retains the latest recovery cause, including a claimant receipt newer than this window'
+        return result
+
+    api('GET',path,expected=401)
+    api('GET',path,stranger['token'],expected=404)
+    api('GET',path,member['token'],expected=404)
+    for subset in (['view','launch','export_cookies'],['view','launch','manage_site_data'],['view','export_cookies','manage_site_data']):
+        permissions(subset);api('GET',path,member['token'],expected=403)
+    permissions(rights)
+    ctx=get(member['token'])
+    assert ctx['profile_id']==profile and ctx['open'] is False and ctx['pending'] is None and ctx['chromium']
+    submission=stage(ctx)
+    api('POST',path,member['token'],{**submission,'cookies':['must-never-reach-server']},422)
+    api('POST',path,member['token'],{**submission,'count':10001},400)
+    api('POST',path,member['token'],{**submission,'wrapped_dek':'malformed'},400)
+    api('POST',path,member['token'],{**submission,'expected_revision':ctx['identity_revision']+1},409)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        saved=list(pool.map(lambda _:api('POST',path,member['token'],submission),range(8)))
+    assert {row['pending']['version'] for row in saved}=={submission['version']}
+    assert all('payload' not in row['pending'] for row in saved)
+    assert saved[0]['pending']['state']=='queued'
+    peer=api('POST',f'/v1/projects/{project}/profiles',token,{**identity,'name':'Version collision peer'})['id']
+    peer_path=f'/v1/profiles/{peer}/pending-cookies'
+    peer_ctx=api('GET',peer_path,token)
+    api('POST',peer_path,token,{**stage(peer_ctx),'version':submission['version']},409)
+    assert api('GET',peer_path,token)['pending'] is None,'Cross-profile version reuse never corrupts key-rotation addressing'
+    assert sql(f"SELECT count(*) FROM profile_locks WHERE profile_id='{profile}';")=='0','Offline save never creates a launch lease'
+    api('POST',path,stranger['token'],submission,404)
+    api('POST',path,member['token'],{**submission,'count':1},409)
+    api('POST',path,token,dict(action='cancel',version=str(uuid.uuid4())),409)
+    api('POST',path,token,stage(get()),409)
+    held=lock(member['token'])
+    active=get()
+    api('POST',path,token,claim(active,held),409)
+    api('POST',path,member['token'],{**claim(active,held),'lock_token':'different-lease'},409)
+    api('POST',path,member['token'],{**claim(active,held),'binding':'0'*64},409)
+    taken=api('POST',path,member['token'],claim(active,held))
+    assert taken['pending']['state']=='applying' and taken['pending']['payload']==submission['payload']
+    assert 'payload' not in get()['pending']
+    api('POST',path,member['token'],claim(active,held),409)
+    check=dict(action='check',version=submission['version'],lock_token=held)
+    checked=api('POST',path,member['token'],check)
+    assert checked['pending']['state']=='applying'
+    assert not checked['pending']['summary'] and not checked['pending']['wrapped_dek'],'Per-batch authority never retransfers the encrypted selection'
+    api('POST',path,token,dict(action='cancel',version=submission['version']),409)
+    replacement=lock(token,True)
+    recovered=api('POST',path,member['token'],check)
+    assert recovered['pending']['state']=='needs_review' and recovered['pending']['reason']=='ck.outcomeUnknown'
+    assert sql(f"SELECT payload IS NULL FROM profile_cookie_pending WHERE profile_id='{profile}';")=='t'
+    api('POST',path,member['token'],dict(action='finish',version=submission['version'],lock_token=held,state='applied',summary=submission['summary']),409)
+    unlock(replacement)
+    cancel(get())
+
+    # Annotation changes after saving retain the queue. Actual fingerprint
+    # changes invalidate it, even when a stale client still holds its preview.
+    initial=get();submission=stage(initial);api('POST',path,member['token'],submission)
+    api('PATCH',f'/v1/profiles/{profile}',token,{**identity,'name':'Renamed only'})
+    assert get()['pending']['state']=='queued'
+    api('PATCH',f'/v1/profiles/{profile}',token,{**identity,'name':'Renamed only','timezone':'Europe/Berlin'})
+    invalid=get();assert invalid['pending']['state']=='needs_review' and invalid['pending']['reason']=='cp.invalidated'
+    cancel(invalid)
+    api('POST',path,member['token'],stage(initial),409)
+    ctx=get();submission=stage(ctx);api('POST',path,member['token'],submission)
+    permissions(['view','launch','export_cookies'])
+    api('GET',path,member['token'],expected=403)
+    denied=get();assert denied['pending']['state']=='needs_review' and denied['pending']['reason']=='ck.accessChanged'
+    permissions(rights);cancel(denied)
+
+    # A launcher may not continue a selection whose submitter lost rights.
+    submission=stage(get());api('POST',path,member['token'],submission)
+    held=lock();api('POST',path,token,claim(get(),held))
+    permissions(['view','launch'])
+    denied=api('POST',path,token,dict(action='check',version=submission['version'],lock_token=held))
+    assert denied['pending']['state']=='needs_review' and denied['pending']['reason']=='ck.accessChanged'
+    api('POST',path,token,dict(action='finish',version=submission['version'],lock_token=held,state='applied',summary=submission['summary']),409)
+    recorded=api('POST',path,token,dict(action='finish',version=submission['version'],lock_token=held,state='needs_review',summary=submission['summary']))
+    assert recorded['pending']['state']=='needs_review' and recorded['pending']['reason'] is None,'The same live claimant can retain a masked partial receipt without restoring write authority'
+    unlock(held);permissions(rights);cancel(denied)
+
+    submission=stage(get());api('POST',path,token,submission)
+    held=lock();api('POST',path,token,claim(get(),held))
+    sql(f"UPDATE profile_locks SET expires_at=clock_timestamp()-interval '1 second' WHERE profile_id='{profile}';")
+    expired=get();assert expired['pending']['state']=='needs_review'
+    api('POST',f'/v1/profiles/{profile}/lock/heartbeat',token,dict(lock_token=held),409)
+    cancel(expired)
+
+    # Successful finish erases the payload, persists only encrypted scope and
+    # does not turn a replayed original stage into a new import.
+    submission=stage(get());api('POST',path,token,submission)
+    held=lock();api('POST',path,token,claim(get(),held))
+    done=api('POST',path,token,dict(action='finish',version=submission['version'],lock_token=held,state='applied',summary=submission['summary']))
+    assert done['pending']['state']=='applied' and 'payload' not in done['pending']
+    unlock(held)
+    assert api('POST',path,token,submission)['pending']['state']=='applied'
+    assert sql(f"SELECT payload IS NULL FROM profile_cookie_pending WHERE profile_id='{profile}';")=='t'
+    assert sql("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE relname='profile_cookie_pending';")=='t'
+    assert sql("BEGIN; DROP TABLE profile_cookie_pending; ROLLBACK; SELECT count(*) FROM profile_cookie_pending;")=='1'
+
+    # Rotation must enumerate/re-wrap queued selections and encrypted receipts;
+    # an old administrator client must not silently retire their wrapping key.
+    submission=stage(get());api('POST',path,token,submission)
+    material=api('GET','/v1/org/rotation',token)
+    rotation=dict(generation=material['generation'],members=[dict(user_id=m['user_id'],wrapped_ork=base64.b64encode(b'n'*104).decode()) for m in material['members']],
+        proxies=[dict(id=p['id'],wrapped_dek='03'*72) for p in material['proxies'] if p.get('wrapped_dek')],
+        cookie_keys=[dict(profile_id=p['id'],wrapped_cookie_key='04'*72) for p in material['profiles']],bundles=[],credentials=[],shares=[],pending_cookies=[])
+    api('POST','/v1/org/rotation',token,rotation,400)
+    assert get()['key_generation']==material['generation'],'Missing queue key rolls the whole rotation back'
+    rotation['pending_cookies']=[dict(id=p['id'],wrapped_dek=base64.b64encode(b'q'*72).decode()) for p in material['pending_cookies']]
+    api('POST','/v1/org/rotation',token,rotation)
+    rotated=get();assert rotated['pending']['state']=='queued' and rotated['pending']['key_generation']==rotated['key_generation']==material['generation']+1
+    cancel(rotated)
+
+    # Revoke a separately authenticated request while it is actually waiting
+    # on the identity lock, not merely before its HTTP authentication runs.
+    extra=api('POST','/v1/auth/login',body=dict(email='member@example.test',password='fixture-password-strong-enough'))['token']
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        barrier=pool.submit(sql,f"BEGIN; SELECT profile_identity_lock('{profile}'); SELECT pg_sleep(2) /* fury_cookie_pending_barrier */; COMMIT;")
+        deadline=time.monotonic()+3
+        while sql("SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE l.locktype='advisory' AND l.granted AND a.query LIKE '%fury_cookie_pending_barrier%');")!='t':
+            assert time.monotonic()<deadline,'Identity-lock barrier readiness';time.sleep(.05)
+        waiting=pool.submit(lambda:api('GET',path,extra,expected=401))
+        while sql("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted);")!='t':
+            assert time.monotonic()<deadline,'Request must actually wait on the shared identity lock';time.sleep(.05)
+        digest=hashlib.sha256(extra.encode()).hexdigest()
+        sql(f"DELETE FROM sessions WHERE token_hash=decode('{digest}','hex');")
+        waiting.result(timeout=5);barrier.result(timeout=5)
+    assert sql(f"SET ROLE fury_fixture; SELECT set_config('app.user_id','{stranger['user_id']}',false); SELECT count(*) FROM profile_cookie_pending;").splitlines()[-1]=='0','Foreign DB identity sees no opaque record either'
+    # Grant expiry must use wall time after a real lock wait, not the timestamp
+    # at which this transaction began. Cover both sources of effective rights.
+    for source in ['project','direct']:
+        permissions(rights if source=='project' else [])
+        if source=='direct':
+            api('POST',f'/v1/profiles/{profile}/shares',token,dict(user_id=member['user_id'],permissions=rights,
+                wrapped_key=base64.b64encode(bytes(range(32))).decode(),wrapped_proxy_key=None,expires_at=None))
+        marker='fury_pending_expiring_'+source
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            barrier=pool.submit(sql,f"BEGIN; SELECT profile_identity_lock('{profile}'); SELECT pg_sleep(2) /* {marker} */; COMMIT;")
+            deadline=time.monotonic()+3
+            while sql(f"SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE l.locktype='advisory' AND l.granted AND a.query LIKE '%{marker}%');")!='t':
+                assert time.monotonic()<deadline;time.sleep(.03)
+            waiting=pool.submit(lambda:api('GET',path,member['token'],expected=(200,404)))
+            while sql("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted);")!='t':
+                assert time.monotonic()<deadline;time.sleep(.03)
+            if source=='project':
+                sql(f"UPDATE project_grants SET expires_at=clock_timestamp()+interval '200 milliseconds' WHERE project_id='{project}' AND user_id='{member['user_id']}';")
+            else:
+                sql(f"UPDATE profile_grants SET expires_at=clock_timestamp()+interval '200 milliseconds' WHERE profile_id='{profile}' AND user_id='{member['user_id']}';")
+            status,_=waiting.result(timeout=5);barrier.result(timeout=5)
+            assert status==404,f'Expired {source} grant after lock wait expected 404, received {status}'
+        if source=='direct':api('DELETE',f'/v1/profiles/{profile}/shares/{member["user_id"]}',token)
+    permissions(rights)
+    api('DELETE',f'/v1/profiles/{profile}',token)
+    api('GET',path,token,expected=404)
+    api('DELETE',f'/v1/profiles/{profile}/purge',token)
+    assert sql(f"SELECT count(*) FROM profile_cookie_pending WHERE profile_id='{profile}';")=='0','Permanent purge cascades only its own encrypted scope/receipt'
+    assert any(row['id']==peer for row in api('GET',f'/v1/projects/{project}/profiles',token)),'The other environment survives queue purge'
+    print('COOKIE_PENDING_TEAM_AUTHORITY: PASS (real PG/RLS; current 4-right/tenant guards; 8-way stage CAS; zero offline launch lease; actor/exact-token/expired/replaced fences; bounded batch checks; submitter/session revoke and project/direct grant expiry after real lock waits; identity invalidation; interrupted no-replay; retained cancel receipt; atomic key rotation; purge and rollback)',flush=True)
 
 
 def verify_cookie_access(api, owner, stranger, member, home, base, args):
@@ -216,10 +410,14 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                 proxy_id=proxy,proxy=dict(id=proxy,name='Cookie fixture exit',kind='http',host='127.0.0.1',port=exit_proxy.server_address[1],
                     username='exit-user',password='exit-secret',last_country=None,last_ip=None,last_timezone=None,last_location=None,rotate_url=None,checker_url=None),
                 timezone='Etc/UTC',languages=['en'],overrides={},start_urls=[],allow_no_proxy=False,last_opened_at=None)
-            def launch(agent,actor):
+            def launch(agent,actor,cdp=True):
                 held=lock(actor)
-                opened=agent.call('profile.launch',dict(id=profile,profile=inline,server=dict(url=base,token=actor),
-                    lock_token=held['lock_token'],profile_key='01'*32,key_generation=held['spec'].get('key_generation'),cdp=True,headless=True))
+                try:
+                    opened=agent.call('profile.launch',dict(id=profile,profile=inline,server=dict(url=base,token=actor),
+                        lock_token=held['lock_token'],profile_key='01'*32,key_generation=held['spec'].get('key_generation'),
+                        has_pending_cookies=held.get('has_pending_cookies',False),cdp=cdp,headless=True))
+                except BaseException:
+                    unlock(actor,held['lock_token']);raise
                 active.append((agent,actor,held['lock_token']))
                 return opened
             member_opened=launch(member_agent,member['token'])
@@ -339,6 +537,113 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             active.clear();unlock(token,replacement['lock_token'])
             assert all(not agent.call('profiles.list') for agent in agents),'Team records never enter local inventory'
             print('COOKIE_TEAM_MANAGED: PASS (two actual Agents; fresh rights gate real writes/reads; revoke; normal encrypted handoff; force-lock loss; no local inventory)',flush=True)
+            def pending(agent,actor,operation,key='01'*32,code=None,request=None):
+                generation=api('GET',f'/v1/profiles/{profile}/pending-cookies',token)['key_generation']
+                return agent.call('profile.cookies.pending',dict(id=profile,server=dict(url=base,token=actor),profile_key=key,
+                    key_generation=generation,request_id=request or str(uuid.uuid4()),operation=operation),error=code is not None,code=code)
+            def inspect(agent=owner_agent,actor=token,key='01'*32):
+                return pending(agent,actor,dict(action='inspect'),key=key)['pending']
+            def prepare():
+                input=dict(text=json.dumps([dict(name='next_team',value='TEAM_PENDING_SECRET_OLD',domain='check.invalid',path='/',expires=int(time.time())+3600),
+                    dict(name='next_team',value='TEAM_PENDING_SECRET_SELECTED',domain='check.invalid',path='/',expires=int(time.time())+3600),
+                    dict(name='not_selected',value='TEAM_PENDING_SECRET_UNSELECTED',domain='other.invalid',path='/',expires=int(time.time())+3600)]),target='')
+                preview=pending(member_agent,member['token'],dict(action='preview',input=input))
+                assert preview['ready']==[2,3] and 'TEAM_PENDING_SECRET' not in json.dumps(preview)
+                return dict(action='stage',input=input,token=preview['token'],selected=[2],ack=True)
+            def clear(record=None):
+                record=record or inspect()
+                return pending(owner_agent,token,dict(action='cancel',version=record['version']))['pending']
+            permissions(full_rights)
+            assert inspect() is None
+            before_targets=list(front.targets)
+            command=prepare();request=str(uuid.uuid4())
+            queued=pending(member_agent,member['token'],command,request=request)['pending']
+            pending(member_agent,member['token'],command,request=request,code='ck.alreadyHandled')
+            assert queued['total']==1 and queued['rows'][0]['index']==2
+            assert list(front.targets)==before_targets and not any(agent.call('status')['running'] for agent in agents),'Offline stage does not probe a proxy or start a browser'
+            assert inspect()['version']==queued['version'] and inspect()['rows'][0]['cookie']['name']=='next_team','Second client decrypts the masked scope'
+            unreadable=inspect(key='02'*32)
+            assert unreadable['outcome']['reason']=='cp.unreadable' and not unreadable['rows']
+            assert all('TEAM_PENDING_SECRET' not in json.dumps(row) for row in (queued,inspect(),unreadable))
+            for agent in agents:
+                with contextlib.closing(sqlite3.connect(agent.home/'fury.db')) as db:
+                    assert db.execute("SELECT count(*) FROM agent_settings WHERE key LIKE 'cookie_pending:%'").fetchone()[0]==0,'Team queue is not a same-ID local vault record'
+            clear(queued)
+            command=prepare();queued=pending(member_agent,member['token'],command)['pending']
+            pending(owner_agent,token,dict(action='cancel',version=unreadable['version']),code='cp.changed')
+            member_agent.stop();member_agent.start()
+            assert inspect(member_agent,member['token'])['version']==queued['version'],'Server queue survives submitting Agent restart'
+            opened=launch(owner_agent,token,cdp=False)
+            assert 'ws_endpoint' not in opened and 'debug_port' not in opened,'Internal pending channel stays private'
+            completed=inspect()
+            assert completed['state']=='applied' and completed['outcome']['applied']==1
+            assert completed['outcome']['results']==[dict(index=2,state='applied')]
+            rows=owner_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=token)))['cookies']
+            assert next(c['value'] for c in rows if c['name']=='next_team')=='TEAM_PENDING_SECRET_SELECTED'
+            assert not any(c['name']=='not_selected' for c in rows)
+            assert next(c['value'] for c in rows if c['name']=='ew_team')=='fixture-team-value','Unrelated existing Cookie survives'
+            changed=dict(name='next_team',value='TEAM_PENDING_SECRET_LATER_EDIT',domain='check.invalid',path='/',expires=int(time.time())+3600)
+            owner_agent.call('profile.cookies.import',dict(id=profile,server=dict(url=base,token=token),cookies=[changed]))
+            owner_agent.call('profile.stop',dict(id=profile));active.clear()
+            launch(member_agent,member['token'])
+            rows=member_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=member['token'])))['cookies']
+            assert next(c['value'] for c in rows if c['name']=='next_team')=='TEAM_PENDING_SECRET_LATER_EDIT','Applied queue never replays over later work; encrypted bundle reaches independent client'
+            member_agent.call('profile.stop',dict(id=profile));active.clear()
+            command=prepare();permissions(base_rights)
+            pending(member_agent,member['token'],command,code='ck.accessChanged')
+            permissions(full_rights)
+            queued=pending(member_agent,member['token'],command)['pending']
+            permissions(base_rights)
+            held=lock(token)
+            owner_agent.call('profile.launch',dict(id=profile,profile=inline,server=dict(url=base,token=token),lock_token=held['lock_token'],
+                profile_key='01'*32,key_generation=held['spec']['key_generation'],has_pending_cookies=held['has_pending_cookies'],headless=True),error=True,code='cp.needsReview')
+            unlock(token,held['lock_token'])
+            assert not owner_agent.call('status')['running'] and inspect()['state']=='needs_review'
+            permissions(full_rights);clear()
+            # A claimed payload with no confirmed writer is not an instruction
+            # to import it again after a later launch lease takes over.
+            command=prepare();queued=pending(member_agent,member['token'],command)['pending']
+            held=lock(token);ctx=api('GET',f'/v1/profiles/{profile}/pending-cookies',token)
+            claimed=api('POST',f'/v1/profiles/{profile}/pending-cookies',token,dict(action='claim',version=queued['version'],
+                lock_token=held['lock_token'],binding=ctx['binding'],key_generation=ctx['key_generation']))
+            assert 'payload' in claimed['pending'];unlock(token,held['lock_token'])
+            assert inspect()['state']=='needs_review'
+            clear()
+            launch(owner_agent,token)
+            rows=owner_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=token)))['cookies']
+            assert next(c['value'] for c in rows if c['name']=='next_team')=='TEAM_PENDING_SECRET_LATER_EDIT'
+            owner_agent.call('profile.stop',dict(id=profile));active.clear()
+            bulk=dict(text=json.dumps([dict(name='pending_partial_'+str(n),value='TEAM_PENDING_PARTIAL_SECRET',domain=f'b{n}.invalid',path='/',expires=int(time.time())+3600) for n in range(500)]),target='')
+            plan=pending(member_agent,member['token'],dict(action='preview',input=bulk))
+            partial=pending(member_agent,member['token'],dict(action='stage',input=bulk,token=plan['token'],selected=plan['ready'],ack=True))['pending']
+            held=lock(token)
+            def partial_start():
+                try:
+                    owner_agent.call('profile.launch',dict(id=profile,profile=inline,server=dict(url=base,token=token),lock_token=held['lock_token'],
+                        profile_key='01'*32,key_generation=held['spec']['key_generation'],has_pending_cookies=True,headless=True),error=True,code='cp.needsReview')
+                finally:unlock(token,held['lock_token'])
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                applying=pool.submit(partial_start)
+                deadline=time.monotonic()+30
+                while profile not in owner_agent.call('status')['running']:
+                    assert not applying.done(),'Bulk startup must reach its actual browser';assert time.monotonic()<deadline;time.sleep(.05)
+                endpoint=(owner_agent.home/'profiles'/profile/'DevToolsActivePort').read_text().splitlines()
+                ws_type=runpy.run_path(str(Path(__file__).resolve().parents[1]/'core/verify/cdp.py'))['WS']
+                with contextlib.closing(ws_type(f'ws://127.0.0.1:{endpoint[0]}{endpoint[1]}')) as browser:
+                    while not any(c['name'].startswith('pending_partial_') for c in browser.call('Storage.getCookies',{})['cookies']):
+                        assert not applying.done(),'Observe a real first batch before revocation';assert time.monotonic()<deadline;time.sleep(.01)
+                    permissions(base_rights)
+                applying.result(timeout=30)
+            result=inspect();outcome=result['outcome']
+            assert result['version']==partial['version'] and result['state']=='needs_review'
+            assert 0<outcome['applied']<500 and outcome['not_run']>0 and outcome['applied']+outcome['failed']+outcome['not_run']==500
+            assert 'TEAM_PENDING_PARTIAL_SECRET' not in json.dumps(result)
+            permissions(full_rights);clear();launch(owner_agent,token)
+            rows=owner_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=token)))['cookies']
+            assert sum(c['name'].startswith('pending_partial_') for c in rows)==outcome['applied'],'Persisted partial counts match independent browser data after normal encrypted handoff'
+            owner_agent.call('profile.stop',dict(id=profile));active.clear()
+            assert all(not agent.call('profiles.list') for agent in agents)
+            print('COOKIE_PENDING_TEAM_RUNTIME: PASS (two real Agents/Chromium; zero offline proxy/browser calls; current rights; selected-row encryption; wrong key masking; shared version/cancel; submitting Agent restart; normal-start claim/write/readback; private protocol; no repeat; actual encrypted bundle handoff; peer preservation; revoke during actual batches with retained matching partial counts; interrupted no-replay)',flush=True)
             if getattr(args,'gecko_root',None):
                 root=args.gecko_root.resolve();manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
                 profile=api('POST',f'/v1/projects/{project}/profiles',token,dict(name='Gecko storage team',persona_id=inline['persona_id'],fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy,overrides=dict(core_version=manifest['version'])))['id']
@@ -500,7 +805,16 @@ def verify_groups(api,owner,stranger,member):
 def run(args):
     helper=runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
     cid=None;server=None
-    assert cmd('docker','context','inspect','--format','{{.Endpoints.docker.Host}}').startswith('npipe:'),'Use only the local Docker Desktop daemon'
+    daemon=cmd('docker','context','inspect','--format','{{.Endpoints.docker.Host}}')
+    windows_daemon=daemon.startswith('npipe:')
+    assert windows_daemon or (os.name!='nt' and daemon=='unix:///var/run/docker.sock'),'Use only the existing local Docker daemon'
+    db_host='127.0.0.1'
+    if os.name!='nt' and windows_daemon:
+        assert os.environ.get('WSL_DISTRO_NAME'),'Windows daemon belongs to this WSL host'
+        route=cmd('ip','route','show','default').split()
+        assert len(route)>=3 and route[0:2]==['default','via'],'Known WSL host route'
+        db_host=route[2]
+        assert ipaddress.ip_address(db_host).is_private,'Bind fixture PostgreSQL only on the host/WSL private interface'
     assert not cmd('docker','ps','-aq','--filter',f'name=^/{NAME}$'),'An existing fixture is preserved for ownership review'
     with helper['fixture_home']('fury-profile-team-') as temp:
         home=Path(temp);db_port=free_port();http_port=free_port();base=f'http://127.0.0.1:{http_port}'
@@ -518,23 +832,28 @@ def run(args):
             return (status,value) if isinstance(expected,tuple) else value
         try:
             cid=cmd('docker','run','--rm','-d','--name',NAME,'--label','fury.task=profile-workspace','--tmpfs','/var/lib/postgresql/data:rw,size=256m',
-                '-p',f'127.0.0.1:{db_port}:5432','-e','POSTGRES_HOST_AUTH_METHOD=trust','-e','POSTGRES_DB=fury_fixture','postgres:16-alpine')
+                '-p',f'{db_host}:{db_port if db_host=="127.0.0.1" else ""}:5432','-e','POSTGRES_HOST_AUTH_METHOD=trust','-e','POSTGRES_DB=fury_fixture','postgres:16-alpine')
+            if db_host!='127.0.0.1':
+                ports=json.loads(cmd('docker','inspect','--format','{{json .NetworkSettings.Ports}}',cid))['5432/tcp']
+                assert len(ports)==1 and ports[0]['HostIp']==db_host,'No wildcard/public port binding'
+                db_port=int(ports[0]['HostPort'])
             metadata=json.loads(cmd('docker','inspect','--format','{{json .Mounts}}',cid))
             assert not any(m['Type']=='volume' for m in metadata),'No persistent volume may be allocated'
             end=time.monotonic()+25
             while time.monotonic()<end:
-                result=subprocess.run(['docker','exec',cid,'pg_isready','-h','127.0.0.1','-U','postgres'],capture_output=True)
-                if result.returncode==0:break
-                time.sleep(.3)
+                try:
+                    cmd('docker','exec',cid,'pg_isready','-h','127.0.0.1','-U','postgres')
+                    break
+                except AssertionError:time.sleep(.3)
             else:raise AssertionError('Fixture PostgreSQL readiness')
             cmd('docker','exec',cid,'psql','-X','-q','-v','ON_ERROR_STOP=1','-U','postgres','-c',
                 'CREATE ROLE fury_fixture LOGIN NOSUPERUSER NOBYPASSRLS; ALTER DATABASE fury_fixture OWNER TO fury_fixture;')
             assert cmd('docker','exec',cid,'psql','-X','-qAt','-U','postgres','-c',
                        "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname='fury_fixture';")=='f','Actual service owner never bypasses RLS'
-            env={**os.environ,'DATABASE_URL':f'postgres://fury_fixture@127.0.0.1:{db_port}/fury_fixture','BIND':f'127.0.0.1:{http_port}',
+            env={**os.environ,'DATABASE_URL':f'postgres://fury_fixture@{db_host}:{db_port}/fury_fixture','BIND':f'127.0.0.1:{http_port}',
                 'FURY_OPEN_SIGNUP':'1','FURY_BUNDLE_DIR':str(home/'bundles')}
             with (home/'server.log').open('wb') as log:
-                server=subprocess.Popen([str(args.server.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+                server=subprocess.Popen([str(args.server.resolve())],env=env,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                 end=time.monotonic()+30
                 while time.monotonic()<end:
                     assert server.poll() is None,'Fixture server startup'
@@ -555,6 +874,8 @@ def run(args):
                     runpy.run_path(str(Path(__file__).with_name('verify-identity-team.py')))['verify'](api,owner,member,stranger,proxy,lambda sql:cmd('docker','exec',cid,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','fury_fixture','-c',sql))
                     if args.desktop:native_health(args,home,base)
                     return
+                verify_pending_cookie_access(api,owner,stranger,member,proxy,lambda sql:cmd('docker','exec',cid,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','fury_fixture','-c',sql))
+                if args.pending_only:return
                 # Preserve the old team verifier's stranger/owner controls in
                 # this disposable, credential-redacted server fixture.
                 outsider=stranger['token']
@@ -646,11 +967,14 @@ def run(args):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--server',type=Path,required=True)
     p.add_argument('--identity-only',action='store_true')
+    p.add_argument('--pending-only',action='store_true')
     p.add_argument('--cookie-lifecycle',action='store_true')
+    p.add_argument('--cookie-pending-native',action='store_true')
     p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path);p.add_argument('--gecko-root',type=Path)
     modes=p.add_mutually_exclusive_group();modes.add_argument('--tasks',action='store_true');modes.add_argument('--handoff',action='store_true');modes.add_argument('--proxy-source',action='store_true')
     args=p.parse_args()
     if args.cookie_lifecycle and not (args.agent and args.core):p.error('--cookie-lifecycle requires --agent and --core')
     if args.desktop and not (args.agent and args.core):p.error('--desktop requires --agent and --core')
     if (args.tasks or args.handoff or args.proxy_source) and not args.desktop:p.error('Native modes require --desktop')
+    if args.cookie_pending_native and not args.handoff:p.error('--cookie-pending-native requires --handoff and its two actual clients')
     run(args)

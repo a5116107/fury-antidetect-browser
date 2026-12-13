@@ -129,6 +129,10 @@ pub struct AcquireLockRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AcquireLockResponse {
+    /// New servers fence an existing queue under the same identity lock as
+    /// this grant. Older servers and ordinary operator launches have none.
+    #[serde(default)]
+    pub has_pending_cookies: bool,
     /// Opaque token. Required to upload a bundle, which is what prevents a
     /// force-unlocked holder from overwriting newer state.
     pub lock_token: String,

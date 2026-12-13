@@ -13,6 +13,7 @@ pub mod domains;
 pub mod extensions;
 pub mod catalogue;
 pub mod cookie_input;
+pub mod cookie_pending;
 pub mod fingerprint;
 pub mod fonts;
 pub mod keys;

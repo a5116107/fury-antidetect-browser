@@ -68,6 +68,7 @@ struct Response {
 
 /// What a team launch is handed in place of this machine's vault.
 struct TeamKeys {
+    has_pending_cookies: bool,
     /// Wraps the bundle's data key. Derived by the shell from the organisation
     /// key; never the organisation key itself.
     profile_key: [u8; 32],
@@ -3475,6 +3476,7 @@ impl Agent {
                 let team = key_param(&params, "profile_key")?
                     .map(|profile_key| -> anyhow::Result<TeamKeys> {
                         Ok(TeamKeys {
+                            has_pending_cookies: params.get("has_pending_cookies").and_then(|v|v.as_bool()).unwrap_or(false),
                             profile_key,
                             // From a shell older than carried cookie keys: the
                             // derivation it would have made, which is right until
@@ -3821,8 +3823,8 @@ impl Agent {
             crate::cores::profile::recover_interrupted(&self.store,profile_id).await.map_err(core_error)?;
             profile=self.store.profile(profile_id).await?.ok_or_else(||anyhow::anyhow!("no such profile"))?;
         }
-        let pending_cookie = if apply_pending && !from_server {
-            self.pending_cookie_for_launch(&profile).await?
+        let pending_cookie = if apply_pending && (!from_server || team.as_ref().is_some_and(|t|t.has_pending_cookies)) {
+            self.pending_cookie_for_launch(&profile,server.as_ref(),team.as_ref(),lock_token.as_deref()).await?
         } else { None };
         let pool_lease = if from_server {
             None

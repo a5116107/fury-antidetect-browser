@@ -36,6 +36,8 @@ pub async fn permissions_for(
     user_id: Uuid,
     project_id: Uuid,
 ) -> Result<PermSet, GuardError> {
+    // Callers may already have waited on a profile/identity lock in this
+    // transaction. Grant expiry is wall time, not the transaction's now().
     let row: Option<(String, Option<i64>)> = sqlx::query_as(
         r#"
         SELECT m.role::text, g.permissions
@@ -45,7 +47,7 @@ pub async fn permissions_for(
         LEFT JOIN project_grants g
           ON g.project_id = p.id
          AND g.user_id = $1
-         AND (g.expires_at IS NULL OR g.expires_at > now())
+         AND (g.expires_at IS NULL OR g.expires_at > clock_timestamp())
         WHERE p.id = $2 AND p.deleted_at IS NULL
         "#,
     )
@@ -88,7 +90,7 @@ pub async fn permissions_for_profile(
         r#"
         SELECT permissions FROM profile_grants
         WHERE profile_id = $1 AND user_id = $2
-          AND (expires_at IS NULL OR expires_at > now())
+          AND (expires_at IS NULL OR expires_at > clock_timestamp())
         "#,
     )
     .bind(profile_id)

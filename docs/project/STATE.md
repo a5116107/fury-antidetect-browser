@@ -1,14 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury main; AG14 local next-start Cookie complete/verified, awaiting source commit+owned origin/custom/main sync; one worktree, official upstream push disabled. Contract/evidence PRODUCT_MATURITY §§38.20/38.20.1. Previous delivery §§38.17.2/38.19.2 remains valid.
-PM14=11V/3P;EW26=12V/10P/4wait;AG17=4V/4P/9wait. Original acceptance/totals unchanged; local slices do not close AG09/AG14 parents.
-Prior HAR four OS/core combinations, four-client config and CSV/XLSX identity migration delivered; receipts remain in the linked plan. No need to rerun unrelated source-identical checks.
-AG14 edits reuse parser/managed import/vault/profile_operation. Closed local save, masked revision/scope/cancel, normal-start durable claim and truthful terminal result; temporary exchange skips consumption. Team/Firefox qualification remains open. No raw input persisted or new dependencies.
-Workspace978 passed/2 ignored; six pending tests and updated3 desktop deadlines PASS. Purge live-directory RED→GREEN; actual IPC marker retained. Frontend177 Dj1fn-da PASS (bundle warning); Win/Linux final native flows PASS. Team/Firefox remain open.
-Immediate-import preview reset regression fixed; original native1280/900 pagination PASS1762/1636ms. Linux final exact1280x800/900x560 capture and actual native flow PASS; runtime/lifecycle PASS. Help/review complete; next source commit/sync, then AG14 team closed-state authorization/data flow and EW Firefox qualification.
-Linux159 pinned ZIP remains reusable per §38.19.2; no download/extraction needed for this Chromium-only slice.
-Two failed scratch roots (560136B+5561743B) retained after host denied original native deletes; exact paths/owner/release DECISIONS2026-12-13. No alternate delete/move. Final success fixtures/X11 reclaimed.
-No real install/session/proxy/client config/team service changed. Owned fixtures/X11 reclaimed; caches/evidence retained; protected old scratch stays per DECISIONS. One worktree.
+Fury main baseline d32764d synced to owned origin/custom/main; AG14 team edits uncommitted. One worktree; upstream push disabled. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged.
+AG14 encrypted team queue and normal-start flow implemented; disposable PG only. Final Windows authority+two-Agent Chromium PASS, including grant expiry after lock wait, lease replacement and revoke-after-write partial results. Native Windows 1280/900 both themes, keyboard and ORK rotation PASS; broad driver foreground assertion retained, not a full pass. Linux local API+GTK regression PASS. Workspace985pass/2existing ignored predates final server hardening; actual PG checks cover it.
+Final hardened Linux verify-focus --team-cookies --server exited0: AUTHORITY/RUNTIME and PG/X11/scratch cleanup PASS (dist-win/ag14-team-linux-qualified.log). Final static checks PASS; artifact manifest binds23 source files/final Win/Linux binaries. No live handles. Next commit/sync this verified change, then EW05–08 Firefox partition frontier. PM §38.20.3 records coverage/limits. Frontend BkjLvcn1/DPUFqT5y,177modules; warning retained. Five old JS in host-protected root15350988B await host/operator; no retry. No real install/profile/proxy/team service changed.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -29,8 +23,9 @@ No real install/session/proxy/client config/team service changed. Owned fixtures
   at37a3a90; do not reopen those met observations as generic manual sign-off.
 ## Developer-owned remaining work and closing conditions
 - AG14 XLSX and local Chromium pending/version/scope/cancel/once-start/partial
-  Win/Linux verified (§38.20.1). Complete team closed-state authority/encrypted
-  handoff/revocation and Firefox partition qualification; no new parent counts.
+  Win/Linux verified (§38.20.1). Team Chromium authority/encrypted handoff/revocation
+  verified on final Win/Linux service+Agent (§38.20.3), Windows native team UI pass;
+  Linux team GTK not inferred. Source sync and Firefox partition remain.
 - EW05–08 Chromium CRUD/import/export/UI verified; full Firefox Cookie partition
   provenance, CRUD/import/export and corresponding UI still required.
 - EW11/14 actual Chromium four types and Firefox two local types signed preview/
@@ -75,7 +70,7 @@ No real install/session/proxy/client config/team service changed. Owned fixtures
 - PM14 operator supplies owned feed/certificate and actual signed target update;
   second physical machine/OS-bound data/agreed dataset/window for restore/RTO.
   WSLg actual keyboard/passphrase observation stays operator-owned, not private X11.
-- Live team-service migration/deployment needs separate authorization;0023–28 were
+- Live team-service migration/deployment needs separate authorization;0023–29 were
   verified only in disposable PG, not silently applied to an external service.
 - Protected historical scratch/assets/bytecode: exact paths/bytes/owners are in
   [DECISIONS.md](DECISIONS.md). Host/operator releases original native deletes;

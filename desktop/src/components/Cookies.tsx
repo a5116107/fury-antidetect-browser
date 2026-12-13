@@ -133,7 +133,7 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
   const setDraft=(key:keyof CookieData,value:unknown)=>setEditor(previous=>previous?{...previous,cookie:{...previous.cookie,[key]:value}}:previous);
   return <><div className="scrim" onMouseDown={event=>{if(event.target===event.currentTarget)void close();}}>
     <div ref={root} className="modal cookieWorkspace" role="dialog" aria-modal="true" aria-labelledby="ck-title" aria-busy={busy}>
-      <div className="modalHead"><div><h2 id="ck-title">{t("activity.title",{name:profile.name})}</h2><p className="hint">{t(tab==="activity"?"activity.readOnly":local&&tab==="transfer"&&transferMode==="import"?"cp.workspaceHint":"ck.opens")}</p></div><button disabled={busy} onClick={()=>{void close();}}>{t("ui.close")}</button></div>
+      <div className="modalHead"><div><h2 id="ck-title">{t("activity.title",{name:profile.name})}</h2><p className="hint">{t(tab==="activity"?"activity.readOnly":tab==="transfer"&&transferMode==="import"?"cp.workspaceHint":"ck.opens")}</p></div><button disabled={busy} onClick={()=>{void close();}}>{t("ui.close")}</button></div>
       <div className="tabs" role="tablist" aria-label={t("cm.manage")}>
         <button role="tab" aria-selected={tab==="manage"} onClick={()=>{void changeTab("manage");}} disabled={busy||!!editor}>{t("cm.manage")}</button>
         <button role="tab" aria-selected={tab==="transfer"} onClick={()=>{void changeTab("transfer");}} disabled={busy||!!editor}>{t("cm.transfer")}</button>
@@ -141,7 +141,7 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
         <button role="tab" aria-selected={tab==="cleanup"} onClick={()=>{void changeTab("cleanup");}} disabled={busy||!!editor}>{t("sc.title")}</button>
       </div>
       <div className="cookieNotices">
-        {needsStart&&tab!=="activity"&&<div className="cookieStart"><span>{t("ck.teamStart")}</span><button disabled={busy||(!canReadValue&&!(tab==="cleanup"&&profile.permissions.includes("launch")&&profile.permissions.includes("manage_site_data")))} onClick={()=>{void perform(()=>onStart());}}>{t("row.open")}</button></div>}
+        {needsStart&&tab!=="activity"&&!(tab==="transfer"&&transferMode==="import")&&<div className="cookieStart"><span>{t("ck.teamStart")}</span><button disabled={busy||(!canReadValue&&!(tab==="cleanup"&&profile.permissions.includes("launch")&&profile.permissions.includes("manage_site_data")))} onClick={()=>{void perform(()=>onStart());}}>{t("row.open")}</button></div>}
         {!canWrite&&(tab==="manage"||(tab==="transfer"&&transferMode==="import"))&&<p className="hint">{t("err.denied",{perm:t("perm.manage_site_data")})}</p>}
         {request&&<div role="status" aria-live="polite">{t((`${tab==="cleanup"?"sc":"ck"}.phase.${progress?.stage??"preparing"}`) as Key)} {progress?.cancel_requested&&t("ck.cancelling")}
           {progress?.can_cancel&&<button disabled={progress.cancel_requested} onClick={async()=>{try{const result=await api.cookieOperation(profile.id,request,true,profile.origin);if(result.operation)setProgress(result.operation);}catch(e){setError(say(e));}}}>{t("ck.cancel")}</button>}
@@ -183,7 +183,7 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
         </>}
       </> : <div className="cookieTransfer">
         <div className="chips" role="group" aria-label={t("cm.transfer")}><button aria-pressed={transferMode==="import"} disabled={busy} onClick={()=>{void changeTransfer("import");}}>{t("ci.title")}</button><button aria-pressed={transferMode==="export"} disabled={busy} onClick={()=>{void changeTransfer("export");}}>{t("ce.title")}</button></div>
-        {transferMode==="import"?<CookieImport input={importInput} onInput={setImportInput} profile={profile} busy={busy} canWrite={canWrite&&!needsStart} perform={perform} onDirty={setImportDirty} onReview={()=>setTab("manage")}/>:<CookieExport profile={profile} busy={busy} canRead={canReadValue&&!needsStart} selected={chosen} perform={perform}/>}
+        {transferMode==="import"?<CookieImport input={importInput} onInput={setImportInput} profile={profile} busy={busy} canWrite={canWrite} perform={perform} onDirty={setImportDirty} onReview={()=>setTab("manage")}/>:<CookieExport profile={profile} busy={busy} canRead={canReadValue&&!needsStart} selected={chosen} perform={perform}/>}
       </div>}
     </div></div>{dialog}</>;
 }

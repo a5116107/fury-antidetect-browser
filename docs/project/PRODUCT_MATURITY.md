@@ -3894,6 +3894,91 @@ AT-SPI set_size返回值或全屏截图冒充尺寸。临时AT-SPI失效只重�
 当前浏览器会话；用户Fork继续作为唯一源码同步目标。
 
 AG14仍partial：本机Chromium待应用子流程完成，XLSX旧验收有效；团队关闭态版本
-授权／加密交接／撤权及Firefox完整Cookie分区依赖仍需实现并验证。AG14闭合条件
-仍是原完整合同，不改任务总数。下一开发动作先补团队关闭态保存所需的权限合同，
-沿现有server profile-data授权和实际两客户端往返；Firefox资格分支继续沿EW05–08。
+授权／加密交接／撤权已沿下列§38.20.2合同实现并按§38.20.3验证。Firefox完整
+Cookie分区依赖继续沿EW05–08，未用Chromium结果代替；AG14仍按原完整合同闭合，
+不改任务总数。
+
+#### 38.20.2 团队待应用 Cookie 执行合同
+
+继续原AG14，不将本机队列冒充团队共享。团队关闭态预览、保存、查询、取消须由
+服务端按当前组织／环境／成员重新授权，沿用View、Launch、ExportCookies及
+ManageSiteData；不创建启动租约、不启动内核、不读取已有Cookie。新协议与原
+`data-access`分开，后者继续要求准确的活动启动租约，不把离线授权当活动会话授权。
+
+- 每环境服务端仅一份当前版本；Cookie选择与掩码范围分别由客户端随机数据密钥
+  加密，密钥再用已有每环境团队子密钥封装。服务端仅见版本、数量、提交人、状态和
+  指纹配置摘要，不收明文Cookie或原粘贴文本。完成／取消／中断核对移除Cookie
+  密文，掩码范围和结果仍可查。沿现有组织密钥轮换重封装，不保留另一份长期密钥。
+- 保存比较预览时identity_revision、指纹摘要和密钥代际，并与正常启动共用
+  profile_identity_lock；活动租约下拒绝保存。排队后仅名称／备注／分组改变不
+  失效；实际指纹配置改变、提交者撤权或密钥不匹配均不执行。
+- 正常启动在独占锁内，以准确的成员／启动租约／版本领取并持久化applying后，
+  才经原分批写入和读回服务执行。临时Cookie交换不领取；每批重新检查当前权限、
+  提交者权限和准确租约。其他客户端取得后来租约、旧取消窗口、过期租约均不借用
+  前一份授权。中断领取不自动重放；未知、部分失败或结果回写失败保留待核对边界。
+- 同一团队的另一客户端能查看、取消当前版本，并于正常启动应用；应用后的正常
+  停止仍走原加密bundle推送／拉取，保留无关Cookie、网页、登录和真实数据。
+- 可丢弃PostgreSQL覆盖真实迁移／RLS／撤权／并发／租约替换／密钥轮换；隔离
+  Agent和原生面板覆盖跨客户端保存→启动一次→停止→另一客户端读回，以及原本机
+  Cookie队列回归。Firefox未资格分区继续明确受限，不外推Chromium证据。仅本地
+  服务验证，不迁移或部署真实团队服务。0029回滚仅在新队列为空且停止新客户端后
+  于隔离库演练，删除新表及该迁移记录；有排队数据时先处理或明确取消，不删除数据。
+
+#### 38.20.3 团队 Chromium 待应用子流程已验证交付
+
+实现位于既有Cookie生命周期、团队同步、正常启动和组织密钥轮换路径，未增加第二
+个Cookie解析器／写入器、后台调度器或本机HTTP／MCP权限。服务端新增
+`/v1/profiles/{profile_id}/pending-cookies`和`0029_pending_cookies.sql`；每环境
+仅保留当前版本，所选内容与掩码范围分别加密。普通查询不返回Cookie载荷，逐批
+授权检查也不重复读取或传送大段密文；只有首次成功claim取得所选载荷。正常启动
+前的准备不创建启动租约，不启动浏览器或检查代理。旧服务端通过已认证`/v1/me`
+能力字段识别，面板提示沿既有流程升级；无待应用队列的普通旧服启动不受影响。
+
+真实验证覆盖当前组织／成员和四权限、提交者撤权、会话撤销、8路同版本CAS、跨
+环境版本冲突、旧取消窗口、过期／替换租约、实际指纹改动失效、名称改动保留、
+单次应用、Agent重启、已领取中断不重放、不可读密钥掩码、组织密钥轮换原子性、
+永久删除级联和隔离库回滚。真实浏览器首批写入后撤权时，保留实际成功／未发送
+数量；停止、另一客户端解密恢复并读回的Cookie与该部分结果一致，不假报全失败
+或自动重放。清除待处理记录保留结果和恢复原因，不回滚已写入Cookie；恢复文案
+按“核对结果→清除待处理记录→正常启动检查实际Cookie”，避免关闭态团队环境的
+恢复死结。缺失轮换项整批拒绝，版本UUID跨环境唯一，避免重封装错配。
+
+本子流程实跑同时定位并原位修复三处缺陷：
+
+- 已过期租约可被心跳续活：原实际断言`expected 409, received 200`；心跳现在
+  比较真实时钟且不续活过期记录，过期和租约替换控制通过。
+- 锁等待后仍按事务开始时间授权：实际项目授权红测
+  `Expired project grant after lock wait expected 404, received 200`。
+  项目与直接环境授权的到期比较均改用`clock_timestamp()`；最终Windows和Linux
+  真实PG在实际锁等待后分别验证两类到期授权均被拒绝。
+- Cookie面板误用团队`UiProfile.running=false`判定关闭态：现与环境行共用
+  `isOpenHere`；其他成员持有活动租约时也禁用离线准备。共享`AcquireLockResponse`
+  替换重复`LockGrant`结构，安装说明同步原`build.rs`的sidecar构建边界。
+
+实际命令／结果与最小证据（2026-12-13，隔离数据）：
+
+| 检查 | 实际结果与证据 |
+| --- | --- |
+| `cargo test --locked --workspace` | 985 passed／0 failed／2 existing ignored；`dist-win/ag14-team-workspace-final.log`。该全套早于最后服务端取消原因保留及授权时钟加严，后续改动由下列真实PG专项覆盖，不称最终全套再次运行。 |
+| `npm --prefix desktop run build` | TypeScript与Vite通过，177 modules；最终`index-BkjLvcn1.js`／`index-DPUFqT5y.css`；原约3.07MB包体警告保留，未调阈值。 |
+| Windows `verify-profile-metadata-team.py --cookie-lifecycle` | 最终Server＋双Agent＋真实Chromium：`COOKIE_PENDING_TEAM_AUTHORITY`及`COOKIE_PENDING_TEAM_RUNTIME` PASS；`dist-win/ag14-team-windows-authority-runtime-final.log`。 |
+| Linux `verify-focus.py --team-cookies --server … --window-manager …` | 最终权限时钟源码重新构建后同样两项PASS；`dist-win/ag14-team-linux-qualified.log`；私有X11／DBus／keyring／浏览器资料清理PASS。 |
+| Windows `verify-profile-metadata-team.py --handoff --cookie-pending-native` | 实际Tauri、第二原生客户端、1280／900明暗、键盘确认／取消、普通启动并切换、掩码范围、真实移除成员／ORK轮换后继续应用均PASS；`dist-win/ag14-team-native-qualified.log`。 |
+| 原本机队列回归 | Windows本机API、Linux本机API及GTK原生面板PASS，分别见`ag14-team-windows-local-regression.log`、`ag14-team-linux-local-regression.log`、`ag14-team-linux-native-final.log`。 |
+| React原面板 | `COOKIE_PENDING_UI`等通过，含团队关闭态、他人租约、撤权与晚到响应隔离；`dist-win/ag14-team-cookie-panel.log`。这是合成传输组件证据，与上列原生实证分开。 |
+
+原全量`--handoff`驱动在本子流程目标验证之后，旧A/B/A/B/A物理点击阶段触发宿主
+foreground断言，保留`dist-win/ag14-team-native-final.log`，不报告该全驱动通过，
+也不放松断言。显式`--cookie-pending-native`仅选择本子任务的原生范围，不是遇错
+跳过；原37a3a90已验账户隔离不因此改成笼统人工等待。Linux团队GTK面板本轮未验，
+不以Linux本机GTK或Windows团队UI结果外推。最终源码／产物绑定沿既有
+`dist-win/ag14-team-artifacts.json`，原生Windows阶段与后续Server权限加严分开。
+
+夹具的进程、可写数据及PostgreSQL容器实际退出回收；最小证据与兼容构建缓存保留。
+新旧过时JS在既有宿主拒删目录原位保留，精确路径／字节／释放者沿DECISIONS，
+不换工具、移动或重复删除。源码同步仅面向用户Fork；未更新当前安装、真实环境
+资料／代理或现有团队服务，迁移仅在可丢弃库演练，未发布或部署。
+
+本节闭合AG14团队Chromium子流程，AG14整体仍partial；剩余完整Firefox分区
+Cookie来源、CRUD／导入导出和待应用资格沿EW05–08继续。原PM14、EW26、AG17总量
+及外部观察条件不变，不因子流程提交增加父项完成数。

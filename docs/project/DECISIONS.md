@@ -3353,3 +3353,83 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - Verified source/build/user flows are separate from the installed product.
   This source delivery does not update the real installation or modify actual
   credentials, browser data, upstream repository or external team service.
+
+### 2026-12-13 — AG14 team queue authority, UI state and cleanup boundary
+
+- Continue the same AG14/EW parents. Team closed-state preparation uses a new
+  current-authority endpoint, never a fabricated launch lease or a same-ID local
+  vault record. The server retains one version, separately encrypted selection
+  and masked scope, and a profile-key-wrapped random data key. Fingerprint
+  binding excludes annotations; preview CAS includes the actual identity
+  revision and key generation. The existing organisation rotation carries the
+  wrapped selection key, including terminal scope receipts; omitted entries
+  reject the entire rotation. Normal startup alone claims, then reuses the
+  existing managed parser/batch writer/readback. No scheduler or second writer.
+- A real expired-lease regression returned `expected 409, received 200` for
+  heartbeat after expiry. The original heartbeat now requires an unexpired
+  lease. Actual PG tests cover expiry, replacement, actor/token identity,
+  submitter revocation, session revocation while waiting on the identity lock,
+  single-winner/replay, payload erasure and migration rollback. Version IDs are
+  unique across profiles so rotation never addresses two profile keys as one.
+- Actual Windows two-Agent Chromium flow covers masked cross-client scope,
+  wrong-key handling, Agent restart, normal-start once, retained peer Cookies,
+  encrypted bundle handoff, interrupted no-replay, and revocation after a real
+  first batch. The same live claimant may record only a needs-review receipt
+  after submitter revocation; this never restores execution authority. Counts
+  were compared with independent browser data after normal stop/reopen.
+- Native testing caught a real UI integration error: team UiProfile.running is
+  deliberately false and its lease is separate. The Cookie modal now reuses
+  isOpenHere like the environment row, rather than treating that wire field as
+  a closed browser. Any active lease disables next-start preparation. Actual
+  Windows 1280/900, both themes, keyboard confirmation/cancel, normal startup,
+  second-client scope and real organisation-key rotation pass. The broader
+  legacy A/B/A/B/A native-click stage subsequently failed its existing OS
+  foreground assertion; that driver is not reported as a full pass. Its original
+  regression assertion remains unchanged. The explicit cookie-pending-native
+  selector limits a new run to this child's required native observations, not
+  an on-error skip, and does not reopen the source-identical 37a3a90 baseline.
+- New intermediate JS native deletion was rejected before process creation.
+  Nothing in that request was removed. Original exact paths/bytes:
+  `H:\Root\jiaoben\03_浏览器与网络\浏览器与自动化\fury-antidetect-browser\desktop\dist\assets\index-8aMmoSV4.js` — 3070129;
+  `H:\Root\jiaoben\03_浏览器与网络\浏览器与自动化\fury-antidetect-browser\desktop\dist\assets\index-BGUU4K3U.js` — 3070252;
+  `H:\Root\jiaoben\03_浏览器与网络\浏览器与自动化\fury-antidetect-browser\desktop\dist\assets\index-BHLOooz0.js` — 3070294;
+  `H:\Root\jiaoben\03_浏览器与网络\浏览器与自动化\fury-antidetect-browser\desktop\dist\assets\index-Dj1fn-da.js` — 3069658.
+  Total 12280333 bytes. These were verified unreferenced by the current index;
+  current entry, cache and rollback packages were excluded. Owner: host/operator;
+  release: allow the original native deletion. No alternative tool, WSL, move,
+  rename or repeated delete was used. Previously protected scratch stays intact.
+- AG14 stays partial for full Firefox Cookie partition/import qualification.
+  Source delivery and isolated verification are not a real-install update or
+  deployment/migration of any existing team service. The previous manual-only
+  backup decision and all original PM/EW/AG totals remain unchanged.
+
+### 2026-12-13 — Final team Cookie expiry, recovery and platform evidence
+
+- A real PostgreSQL lock-wait regression returned `Expired project grant after
+  lock wait expected 404, received 200`. Transaction `now()` was older than the
+  grant expiry after the wait. The original project and direct-profile grant
+  queries now use `clock_timestamp()`. Final Windows and Linux Server/both-Agent
+  runs exercise real waits for each grant family and reject the expired access;
+  session revocation while waiting, ordinary granted controls and existing
+  team workflows remain covered. This is a current-authority fix, not a new
+  cached grant, retry or alternate permission implementation.
+- Clearing a queue preserves its latest result/recovery cause, including a
+  claimant result newer than the cancel window. Recovery text first directs
+  review/clear, then normal startup to inspect actual Cookies. It never asks a
+  stopped team environment to inspect a jar before releasing the startup fence,
+  never rolls back browser writes and never automatically replays a claim.
+- Final hardened Linux `verify-focus --team-cookies --server` exited0 with
+  COOKIE_PENDING_TEAM_AUTHORITY/RUNTIME, private X11 and scratch cleanup PASS in
+  `dist-win/ag14-team-linux-qualified.log`. Windows final authority/runtime and
+  targeted native results remain separately bound in the existing manifest.
+  The 985-pass workspace suite predates final server-only cancellation/expiry
+  hardening; those deltas have actual PG evidence, not a claimed second full
+  suite. Windows native team UI passed; Linux local GTK passed; Linux team GTK
+  is not implied. The broad driver's foreground failure stays retained.
+- An additional superseded build file in the same protected assets root is
+  `H:\Root\jiaoben\03_浏览器与网络\浏览器与自动化\fury-antidetect-browser\desktop\dist\assets\index-BkYSGWV9.js`
+  (3070655 bytes). It is not referenced by the current index and no new deletion
+  attempt was made. Together with the four paths above, these five AG14 team
+  intermediates retain 15350988 bytes awaiting the original host/operator
+  native-delete release. Current assets, caches, minimal evidence and rollback
+  artifacts stay protected; a clean source index does not assert disk reclamation.

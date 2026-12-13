@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! One encrypted, revisioned selection per local profile. No scheduler and no
+//! One encrypted, revisioned selection per profile. No scheduler and no
 //! second Cookie writer: normal launch consumes it through managed import.
 use super::{actor_key, Agent, Coded, Progress};
 use crate::{cookies::manage, store::Profile};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use fury_shared::cookie_pending as team;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -56,7 +58,7 @@ enum Request {
     },
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::ipc) struct Pending {
     schema: u8,
@@ -67,6 +69,137 @@ pub(in crate::ipc) struct Pending {
     rows: Vec<Value>,
     cookies: Vec<Value>,
     outcome: Option<Value>,
+}
+
+pub(in crate::ipc) enum LaunchPending {
+    Local(Pending),
+    Team {
+        server: crate::sync::Server,
+        context: team::Context,
+        profile_key: [u8; 32],
+        lock_token: String,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope {
+    profile_id: uuid::Uuid,
+    org_id: uuid::Uuid,
+    pending: Pending,
+}
+
+fn data_key(record: &team::Record, profile_key: &[u8; 32]) -> anyhow::Result<[u8; 32]> {
+    if record.wrapped_dek.len() != 96 {
+        return Err(error("cp.unreadable"));
+    }
+    let wrapped = STANDARD
+        .decode(&record.wrapped_dek)
+        .map_err(|_| error("cp.unreadable"))?;
+    fury_shared::keys::unwrap(profile_key, &wrapped)
+        .map_err(|_| error("cp.unreadable"))?
+        .try_into()
+        .map_err(|_| error("cp.unreadable"))
+}
+fn seal(
+    pending: &Pending,
+    ctx: &team::Context,
+    dek: &[u8; 32],
+    selection: bool,
+) -> anyhow::Result<String> {
+    let mut pending = pending.clone();
+    if selection {
+        // Do not duplicate up to 10 MiB of masked scope in the Cookie payload.
+        pending.rows.clear();
+        pending.outcome = None;
+        pending.state = "queued".into();
+    } else {
+        pending.cookies.clear();
+        pending.state = "cancelled".into();
+    }
+    let bytes = serde_json::to_vec(&Envelope {
+        profile_id: ctx.profile_id,
+        org_id: ctx.org_id,
+        pending,
+    })?;
+    anyhow::ensure!(bytes.len() + 40 <= team::MAX_CIPHER_BYTES, "ci.tooLarge");
+    Ok(STANDARD.encode(fury_shared::keys::wrap(dek, &bytes)))
+}
+fn open(
+    record: &team::Record,
+    ctx: &team::Context,
+    dek: &[u8; 32],
+    payload: bool,
+) -> anyhow::Result<Pending> {
+    let text = if payload {
+        record
+            .payload
+            .as_deref()
+            .ok_or_else(|| error("cp.needsReview"))?
+    } else {
+        &record.summary
+    };
+    let bytes = STANDARD.decode(text).map_err(|_| error("cp.unreadable"))?;
+    anyhow::ensure!(bytes.len() <= team::MAX_CIPHER_BYTES, "cp.unreadable");
+    let plain = fury_shared::keys::unwrap(dek, &bytes).map_err(|_| error("cp.unreadable"))?;
+    let envelope: Envelope = serde_json::from_slice(&plain).map_err(|_| error("cp.unreadable"))?;
+    let mut pending = envelope.pending;
+    if envelope.profile_id != ctx.profile_id
+        || envelope.org_id != ctx.org_id
+        || pending.version != record.version.to_string()
+        || pending.binding != record.binding
+        || pending.schema != 1
+    {
+        return Err(error("cp.unreadable"));
+    }
+    if payload {
+        if !pending.rows.is_empty()
+            || pending.outcome.is_some()
+            || pending.cookies.len() != record.count
+        {
+            return Err(error("cp.unreadable"));
+        }
+        let mut meta = open(record, ctx, dek, false)?;
+        meta.cookies = pending.cookies;
+        meta.validate().map_err(|_| error("cp.unreadable"))?;
+        return Ok(meta);
+    }
+    pending.validate().map_err(|_| error("cp.unreadable"))?;
+    if pending.rows.len() != record.count || !pending.cookies.is_empty() {
+        return Err(error("cp.unreadable"));
+    }
+    pending.state = record.state.clone();
+    pending.created_at = record.created_at;
+    if let Some(reason) = &record.reason {
+        let unsent = !record.claimed;
+        pending.outcome = Some(
+            json!({"state":"needs_review","reason":reason,"applied":0,"failed":if unsent{0}else{pending.rows.len()},"not_run":if unsent{pending.rows.len()}else{0},
+            "results":pending.rows.iter().map(|row|json!({"index":row["index"],"state":if unsent{"not_run"}else{"needs_review"}})).collect::<Vec<_>>()}),
+        );
+    }
+    Ok(pending)
+}
+fn remote_public(
+    ctx: &team::Context,
+    profile_key: &[u8; 32],
+    offset: usize,
+) -> anyhow::Result<Value> {
+    let Some(record) = &ctx.pending else {
+        return Ok(json!({"pending":null}));
+    };
+    let public = match data_key(record, profile_key).and_then(|dek| open(record, ctx, &dek, false))
+    {
+        Ok(pending) => pending.public(record.binding == ctx.binding, offset)?,
+        Err(_) => {
+            if offset != 0 {
+                return Err(error("cp.unreadable"));
+            }
+            json!({"version":record.version,"created_at":record.created_at,"state":record.state,"valid":false,
+                "total":record.count,"rows":[],"offset":0,"next_offset":null,
+                "outcome":{"state":"needs_review","reason":"cp.unreadable","applied":0,"failed":if record.claimed{record.count}else{0},"not_run":if record.claimed{0}else{record.count},"results":[]}})
+        }
+    };
+    Ok(json!({"pending":public}))
 }
 impl Pending {
     fn validate(&self) -> anyhow::Result<()> {
@@ -87,6 +220,73 @@ impl Pending {
                 },
             "cp.unreadable"
         );
+        // Team envelopes are input from another client, not trusted local
+        // projections. Reject hidden value fields and nested raw input before
+        // any metadata can be returned to a WebView.
+        for row in &self.rows {
+            let fields = row.as_object().ok_or_else(|| error("cp.unreadable"))?;
+            anyhow::ensure!(
+                fields
+                    .keys()
+                    .all(|key| matches!(key.as_str(), "index" | "line" | "format" | "cookie"))
+                    && row["index"]
+                        .as_u64()
+                        .is_some_and(|v| v > 0 && v <= fury_shared::cookie_input::MAX_ROWS as u64),
+                "cp.unreadable"
+            );
+            for key in ["line", "format"] {
+                anyhow::ensure!(
+                    row.get(key).is_none_or(|v| if key == "line" {
+                        v.is_u64()
+                    } else {
+                        v.is_string()
+                    }),
+                    "cp.unreadable"
+                );
+            }
+            let cookie = row["cookie"]
+                .as_object()
+                .ok_or_else(|| error("cp.unreadable"))?;
+            for (field, value) in cookie {
+                let valid = match field.as_str() {
+                    "name" | "domain" | "path" | "sameSite" => value.is_string(),
+                    "secure" | "httpOnly" | "session" => value.is_boolean(),
+                    "expires" => value.is_number(),
+                    "partitionKey" => {
+                        value.is_null()
+                            || value.as_object().is_some_and(|v| {
+                                v.keys().all(|k| {
+                                    matches!(k.as_str(), "topLevelSite" | "hasCrossSiteAncestor")
+                                }) && value["topLevelSite"].is_string()
+                                    && value["hasCrossSiteAncestor"].is_boolean()
+                            })
+                    }
+                    _ => false,
+                };
+                anyhow::ensure!(valid, "cp.unreadable");
+            }
+        }
+        if let Some(value) = self.outcome.as_ref() {
+            let object = value.as_object().ok_or_else(|| error("cp.unreadable"))?;
+            anyhow::ensure!(
+                object.keys().all(|key| matches!(
+                    key.as_str(),
+                    "state" | "reason" | "applied" | "failed" | "not_run" | "results"
+                )) && value["state"].is_string()
+                    && (value["reason"].is_null() || value["reason"].is_string())
+                    && ["applied", "failed", "not_run"]
+                        .iter()
+                        .all(|key| value[key].is_u64())
+                    && value["results"].as_array().is_some_and(|rows| rows.len()
+                        <= self.rows.len()
+                        && rows.iter().all(|r| r.as_object().is_some_and(|o| o
+                            .keys()
+                            .all(|key| matches!(key.as_str(), "index" | "state"))
+                            && r["index"].is_u64()
+                            && r["state"].is_string()))),
+                "cp.unreadable"
+            );
+        }
         Ok(())
     }
     fn interrupted(&mut self) -> bool {
@@ -171,27 +371,81 @@ impl Agent {
         &self,
         params: Value,
     ) -> anyhow::Result<Value> {
-        // This command is only on the OS-protected desktop IPC. A team actor
-        // never falls back to a same-ID local record, and no HTTP scope widens.
-        if params.get("server").is_some_and(|server| !server.is_null()) {
-            return Err(error("cp.localOnly"));
-        }
         let id = super::super::str_param(&params, "id")?;
         uuid::Uuid::parse_str(&id).map_err(|_| error("ck.invalid"))?;
         let command: Request =
             serde_json::from_value(params["operation"].clone()).map_err(|_| error("ck.invalid"))?;
+        let server = params
+            .get("server")
+            .filter(|v| !v.is_null())
+            .map(|v| serde_json::from_value::<crate::sync::Server>(v.clone()))
+            .transpose()
+            .map_err(|_| error("ck.accessChanged"))?;
         let _operation = self.profile_operation(&id).await?;
-        let profile = self
-            .store
-            .profile(&id)
-            .await?
-            .ok_or_else(|| error("ck.changed"))?;
-        let current = binding(&profile, self.store.vault())?;
-        let mut previous = self.load_pending_cookie(&id).await?;
+        // A team actor always resolves the server record. A same-ID local
+        // profile, cached permission set or unavailable server grants nothing.
+        let context = if let Some(server) = server.as_ref() {
+            Some(server.pending_cookies(&id, None).await.map_err(error)?)
+        } else {
+            None
+        };
+        let profile_key = if let Some(ctx) = context.as_ref() {
+            let key = super::super::key_param(&params, "profile_key")?
+                .ok_or_else(|| error("cp.unreadable"))?;
+            if params.get("key_generation").and_then(Value::as_i64)
+                != Some(i64::from(ctx.key_generation))
+            {
+                return Err(error("err.orgKeyReplaced"));
+            }
+            Some(key)
+        } else {
+            None
+        };
+        let profile = if context.is_none() {
+            Some(
+                self.store
+                    .profile(&id)
+                    .await?
+                    .ok_or_else(|| error("ck.changed"))?,
+            )
+        } else {
+            None
+        };
+        let current = if let Some(ctx) = context.as_ref() {
+            ctx.binding.clone()
+        } else {
+            binding(profile.as_ref().unwrap(), self.store.vault())?
+        };
+        let chromium = if let Some(ctx) = context.as_ref() {
+            ctx.chromium
+        } else {
+            !crate::gecko::is_pin(profile.as_ref().unwrap().overrides.core_version.as_deref())
+        };
+        let mut previous = if context.is_none() {
+            self.load_pending_cookie(&id).await?
+        } else {
+            None
+        };
+        let preview_context = if let Some(ctx) = context.as_ref() {
+            format!(
+                "pending-team:{}:{}:{}:{}:{:?}",
+                ctx.org_id,
+                scope(&id, &current),
+                ctx.identity_revision,
+                ctx.key_generation,
+                actor_key(server.as_ref())
+            )
+        } else {
+            scope(&id, &current)
+        };
         match command {
             Request::Inspect { offset } => {
-                return Ok(json!({"pending":previous.as_ref()
-                .map(|pending|pending.public(pending.binding == current, offset)).transpose()?}))
+                return if let Some(ctx) = context.as_ref() {
+                    remote_public(ctx, profile_key.as_ref().unwrap(), offset)
+                } else {
+                    Ok(json!({"pending":previous.as_ref()
+                    .map(|pending|pending.public(pending.binding==current,offset)).transpose()?}))
+                };
             }
             Request::Preview {
                 input,
@@ -199,21 +453,29 @@ impl Agent {
                 offset,
             } => {
                 self.require_data_closed(&id).await?;
+                if context.as_ref().is_some_and(|v| v.open) {
+                    return Err(error("cp.closeFirst"));
+                }
                 let vault = self.store.vault_handle().clone();
-                let context = scope(&id, &current);
-                let chromium = !crate::gecko::is_pin(profile.overrides.core_version.as_deref());
                 return tokio::task::spawn_blocking(move || {
-                    manage::deferred_preview(&input, &context, &vault, chromium, token, offset, 100)
+                    manage::deferred_preview(
+                        &input,
+                        &preview_context,
+                        &vault,
+                        chromium,
+                        token,
+                        offset,
+                        100,
+                    )
                 })
                 .await?;
             }
             _ => {}
         }
-        let request = super::super::str_param(&params, "request_id")?;
-        let request = uuid::Uuid::parse_str(&request)
+        let request = uuid::Uuid::parse_str(&super::super::str_param(&params, "request_id")?)
             .map_err(|_| error("ck.invalid"))?
             .to_string();
-        self.reserve_cookie_request(&id, &request, actor_key(None))
+        self.reserve_cookie_request(&id, &request, actor_key(server.as_ref()))
             .await?;
         let result = async {
             match command {
@@ -224,27 +486,36 @@ impl Agent {
                     ack,
                 } => {
                     self.require_data_closed(&id).await?;
+                    if context.as_ref().is_some_and(|v| v.open) {
+                        return Err(error("cp.closeFirst"));
+                    }
                     if !ack {
                         return Err(error("cp.confirmRequired"));
                     }
-                    if previous
+                    let state = context
                         .as_ref()
-                        .is_some_and(|p| !matches!(p.state.as_str(), "applied" | "cancelled"))
-                    {
+                        .and_then(|ctx| ctx.pending.as_ref().map(|p| p.state.as_str()))
+                        .or_else(|| previous.as_ref().map(|p| p.state.as_str()));
+                    if state.is_some_and(|state| !matches!(state, "applied" | "cancelled")) {
                         return Err(error("cp.exists"));
                     }
-                    if crate::gecko::is_pin(profile.overrides.core_version.as_deref()) {
+                    if !chromium {
                         return Err(error("ck.partitionUnknown"));
                     }
                     let vault = self.store.vault_handle().clone();
-                    let context = scope(&id, &current);
                     let (cookies, rows) = tokio::task::spawn_blocking(move || {
-                        manage::deferred_prepare(&input, &token, &selected, &context, &vault)
+                        manage::deferred_prepare(
+                            &input,
+                            &token,
+                            &selected,
+                            &preview_context,
+                            &vault,
+                        )
                     })
                     .await??;
                     let pending = Pending {
                         schema: 1,
-                        version: uuid::Uuid::now_v7().to_string(),
+                        version: request.clone(),
                         created_at: time::OffsetDateTime::now_utc().unix_timestamp(),
                         binding: current,
                         state: "queued".into(),
@@ -252,18 +523,58 @@ impl Agent {
                         cookies,
                         outcome: None,
                     };
-                    self.save_pending_cookie(&id, &pending).await?;
-                    Ok(json!({"pending":pending.public(true, 0)?}))
+                    if let Some(ctx) = context.as_ref() {
+                        let dek = fury_shared::keys::new_org_key();
+                        let stage = team::Request::Stage {
+                            previous_version: ctx.pending.as_ref().map(|r| r.version),
+                            expected_revision: ctx.identity_revision,
+                            binding: ctx.binding.clone(),
+                            key_generation: ctx.key_generation,
+                            version: uuid::Uuid::parse_str(&pending.version)?,
+                            count: pending.rows.len(),
+                            wrapped_dek: STANDARD.encode(fury_shared::keys::wrap(
+                                profile_key.as_ref().unwrap(),
+                                &dek,
+                            )),
+                            summary: seal(&pending, ctx, &dek, false)?,
+                            payload: seal(&pending, ctx, &dek, true)?,
+                        };
+                        let response = server
+                            .as_ref()
+                            .unwrap()
+                            .pending_cookies(&id, Some(&stage))
+                            .await
+                            .map_err(error)?;
+                        remote_public(&response, profile_key.as_ref().unwrap(), 0)
+                    } else {
+                        self.save_pending_cookie(&id, &pending).await?;
+                        Ok(json!({"pending":pending.public(true,0)?}))
+                    }
                 }
                 Request::Cancel { version } => {
-                    let pending = previous.as_mut().ok_or_else(|| error("cp.changed"))?;
-                    if pending.version != version {
-                        return Err(error("cp.changed"));
+                    if let Some(ctx) = context.as_ref() {
+                        let version =
+                            uuid::Uuid::parse_str(&version).map_err(|_| error("cp.changed"))?;
+                        if ctx.pending.as_ref().map(|r| r.version) != Some(version) {
+                            return Err(error("cp.changed"));
+                        }
+                        let response = server
+                            .as_ref()
+                            .unwrap()
+                            .pending_cookies(&id, Some(&team::Request::Cancel { version }))
+                            .await
+                            .map_err(error)?;
+                        remote_public(&response, profile_key.as_ref().unwrap(), 0)
+                    } else {
+                        let pending = previous.as_mut().ok_or_else(|| error("cp.changed"))?;
+                        if pending.version != version {
+                            return Err(error("cp.changed"));
+                        }
+                        pending.state = "cancelled".into();
+                        pending.cookies.clear();
+                        self.save_pending_cookie(&id, pending).await?;
+                        Ok(json!({"pending":pending.public(pending.binding==current,0)?}))
                     }
-                    pending.state = "cancelled".into();
-                    pending.cookies.clear();
-                    self.save_pending_cookie(&id, pending).await?;
-                    Ok(json!({"pending":pending.public(pending.binding == current, 0)?}))
                 }
                 _ => unreachable!(),
             }
@@ -286,7 +597,50 @@ impl Agent {
     pub(in crate::ipc) async fn pending_cookie_for_launch(
         &self,
         profile: &Profile,
-    ) -> anyhow::Result<Option<Pending>> {
+        server: Option<&crate::sync::Server>,
+        keys: Option<&super::super::TeamKeys>,
+        lock_token: Option<&str>,
+    ) -> anyhow::Result<Option<LaunchPending>> {
+        if let Some(server) = server {
+            let keys = keys.ok_or_else(|| error("ck.accessChanged"))?;
+            let context = server
+                .pending_cookies(&profile.id, None)
+                .await
+                .map_err(error)?;
+            let Some(record) = context.pending.as_ref() else {
+                return Ok(None);
+            };
+            if matches!(record.state.as_str(), "applied" | "cancelled") {
+                return Ok(None);
+            }
+            if record.state != "queued" {
+                return Err(error("cp.needsReview"));
+            }
+            let current = team::binding(
+                profile.fp_seed as u64,
+                &profile.persona_id,
+                &profile.overrides,
+                profile.timezone.as_deref(),
+                profile.languages.as_deref(),
+            );
+            if current != context.binding || record.binding != current {
+                return Err(error("cp.invalidated"));
+            }
+            if keys.key_generation != Some(context.key_generation) {
+                return Err(error("err.orgKeyReplaced"));
+            }
+            if !context.chromium {
+                return Err(error("ck.partitionUnknown"));
+            }
+            let dek = data_key(record, &keys.profile_key)?;
+            open(record, &context, &dek, false)?;
+            return Ok(Some(LaunchPending::Team {
+                server: server.clone(),
+                context,
+                profile_key: keys.profile_key,
+                lock_token: lock_token.ok_or_else(|| error("ck.accessChanged"))?.into(),
+            }));
+        }
         let pending = self.load_pending_cookie(&profile.id).await?;
         match pending {
             Some(pending) if pending.state == "queued" => {
@@ -296,7 +650,7 @@ impl Agent {
                 if crate::gecko::is_pin(profile.overrides.core_version.as_deref()) {
                     return Err(error("ck.partitionUnknown"));
                 }
-                Ok(Some(pending))
+                Ok(Some(LaunchPending::Local(pending)))
             }
             Some(pending) if pending.state == "needs_review" => Err(error("cp.needsReview")),
             _ => Ok(None),
@@ -306,7 +660,7 @@ impl Agent {
     pub(in crate::ipc) async fn apply_pending_cookie(
         &self,
         id: &str,
-        mut pending: Pending,
+        launch: LaunchPending,
         operation: &super::super::ProfileOperation,
     ) -> anyhow::Result<()> {
         let ws = self
@@ -316,10 +670,45 @@ impl Agent {
             .get(id)
             .and_then(|entry| entry.ws_endpoint.clone())
             .ok_or_else(|| error("ck.debugRequired"))?;
-        // Durable claim precedes the first protocol write. The payload is never
-        // automatically resubmitted after this point, including a process crash.
-        pending.state = "applying".into();
-        self.save_pending_cookie(id, &pending).await?;
+        // Both storage authorities durably claim before the first protocol
+        // write. An ambiguous/lost reply is a recovery, never an auto retry.
+        let (mut pending, remote) = match launch {
+            LaunchPending::Local(mut pending) => {
+                pending.state = "applying".into();
+                self.save_pending_cookie(id, &pending).await?;
+                (pending, None)
+            }
+            LaunchPending::Team {
+                server,
+                context,
+                profile_key,
+                lock_token,
+            } => {
+                let record = context
+                    .pending
+                    .as_ref()
+                    .ok_or_else(|| error("cp.changed"))?;
+                let request = team::Request::Claim {
+                    version: record.version,
+                    lock_token: lock_token.clone(),
+                    binding: context.binding.clone(),
+                    key_generation: context.key_generation,
+                };
+                let claimed = server
+                    .pending_cookies(id, Some(&request))
+                    .await
+                    .map_err(error)?;
+                let record = claimed
+                    .pending
+                    .as_ref()
+                    .filter(|r| r.version == record.version && r.state == "applying")
+                    .ok_or_else(|| error("cp.needsReview"))?;
+                let dek = data_key(record, &profile_key)?;
+                let pending = open(record, &claimed, &dek, true)?;
+                (pending, Some((server, claimed, dek, lock_token)))
+            }
+        };
+        let version = uuid::Uuid::parse_str(&pending.version)?;
         *operation
             .control
             .cookie
@@ -330,7 +719,7 @@ impl Agent {
             cancel_requested: false,
             can_cancel: true,
             batched: true,
-            actor: actor_key(None),
+            actor: actor_key(remote.as_ref().map(|r| &r.0)),
         });
         let input = fury_shared::cookie_input::Input {
             text: serde_json::to_string(&pending.cookies)?,
@@ -357,6 +746,7 @@ impl Agent {
                 return Err(error("ci.changed"));
             }
             let token = serde_json::from_value(preview["token"].clone())?;
+            let remote = remote.as_ref();
             manage::run(
                 &ws,
                 id,
@@ -368,13 +758,33 @@ impl Agent {
                     selected: ready,
                 },
                 |dispatch| async move {
-                    self.cookie_authority(
-                        id,
-                        fury_shared::api::ProfileDataAction::CookiesImport,
-                        None,
-                        None,
-                    )
-                    .await?;
+                    if let Some((server, _, _, lease)) = remote {
+                        let ctx = server
+                            .pending_cookies(
+                                id,
+                                Some(&team::Request::Check {
+                                    version,
+                                    lock_token: lease.clone(),
+                                }),
+                            )
+                            .await
+                            .map_err(error)?;
+                        if !ctx
+                            .pending
+                            .as_ref()
+                            .is_some_and(|r| r.version == version && r.state == "applying")
+                        {
+                            return Err(error("ck.accessChanged"));
+                        }
+                    } else {
+                        self.cookie_authority(
+                            id,
+                            fury_shared::api::ProfileDataAction::CookiesImport,
+                            None,
+                            None,
+                        )
+                        .await?;
+                    }
                     if dispatch {
                         operation.begin_cookie_exchange()?;
                     } else {
@@ -391,9 +801,29 @@ impl Agent {
             .unwrap_or_else(|_| Err(error("ck.outcomeUnknown")));
         pending.complete(result);
         let success = pending.state == "applied";
-        self.save_pending_cookie(id, &pending)
-            .await
-            .map_err(|_| error("ck.outcomeUnknown"))?;
+        if let Some((server, ctx, dek, lease)) = remote {
+            let request = team::Request::Finish {
+                version,
+                lock_token: lease,
+                state: pending.state.clone(),
+                summary: seal(&pending, &ctx, &dek, false)?,
+            };
+            let finished = server
+                .pending_cookies(id, Some(&request))
+                .await
+                .map_err(|_| error("ck.outcomeUnknown"))?;
+            if !finished
+                .pending
+                .as_ref()
+                .is_some_and(|r| r.version == version && r.state == pending.state)
+            {
+                return Err(error("ck.outcomeUnknown"));
+            }
+        } else {
+            self.save_pending_cookie(id, &pending)
+                .await
+                .map_err(|_| error("ck.outcomeUnknown"))?;
+        }
         if success {
             Ok(())
         } else {
@@ -423,6 +853,76 @@ mod tests {
             ],
             outcome: None,
         }
+    }
+
+    #[test]
+    fn team_envelopes_bind_profile_org_version_and_rewrap_without_exposing_values() {
+        let pending = fixture();
+        let mut ctx = team::Context {
+            profile_id: uuid::Uuid::now_v7(),
+            org_id: uuid::Uuid::now_v7(),
+            identity_revision: 1,
+            binding: pending.binding.clone(),
+            key_generation: 1,
+            chromium: true,
+            open: false,
+            pending: None,
+        };
+        let dek = fury_shared::keys::new_org_key();
+        let old = [1; 32];
+        let new = [2; 32];
+        let mut record = team::Record {
+            version: uuid::Uuid::parse_str(&pending.version).unwrap(),
+            created_at: 1,
+            binding: pending.binding.clone(),
+            key_generation: 1,
+            state: "queued".into(),
+            claimed: false,
+            count: pending.rows.len(),
+            wrapped_dek: STANDARD.encode(fury_shared::keys::wrap(&old, &dek)),
+            summary: seal(&pending, &ctx, &dek, false).unwrap(),
+            payload: Some(seal(&pending, &ctx, &dek, true).unwrap()),
+            reason: None,
+        };
+        assert_eq!(data_key(&record, &old).unwrap(), dek);
+        assert!(data_key(&record, &new).is_err());
+        assert_eq!(
+            open(&record, &ctx, &dek, true).unwrap().cookies[0]["value"],
+            "PRIVATE_FIRST"
+        );
+        assert!(open(&record, &ctx, &dek, false).unwrap().cookies.is_empty());
+        ctx.pending = Some(record.clone());
+        assert!(!remote_public(&ctx, &old, 0)
+            .unwrap()
+            .to_string()
+            .contains("PRIVATE"));
+        let original = ctx.profile_id;
+        ctx.profile_id = uuid::Uuid::now_v7();
+        assert!(open(&record, &ctx, &dek, true).is_err());
+        ctx.profile_id = original;
+        let org = ctx.org_id;
+        ctx.org_id = uuid::Uuid::now_v7();
+        assert!(open(&record, &ctx, &dek, true).is_err());
+        ctx.org_id = org;
+        record.wrapped_dek = STANDARD.encode(fury_shared::keys::wrap(
+            &new,
+            &data_key(&record, &old).unwrap(),
+        ));
+        assert!(data_key(&record, &old).is_err());
+        assert_eq!(
+            open(&record, &ctx, &data_key(&record, &new).unwrap(), true)
+                .unwrap()
+                .cookies
+                .len(),
+            2
+        );
+        let mut malicious = pending.clone();
+        malicious.rows[0]["cookie"]["value"] = json!("PRIVATE_IN_SUMMARY");
+        record.summary = seal(&malicious, &ctx, &dek, false).unwrap();
+        ctx.pending = Some(record);
+        let public = remote_public(&ctx, &new, 0).unwrap();
+        assert_eq!(public["pending"]["outcome"]["reason"], "cp.unreadable");
+        assert!(!public.to_string().contains("PRIVATE"));
     }
 
     #[test]
@@ -618,7 +1118,7 @@ mod tests {
         drop(agent);
         let reopened = Agent::new().await.unwrap();
         let rejected = reopened
-            .pending_cookie_for_launch(&profile)
+            .pending_cookie_for_launch(&profile, None, None, None)
             .await
             .err()
             .unwrap();
@@ -649,7 +1149,7 @@ mod tests {
             .await
             .unwrap();
         assert!(reopened
-            .pending_cookie_for_launch(&profile)
+            .pending_cookie_for_launch(&profile, None, None, None)
             .await
             .unwrap()
             .is_none());

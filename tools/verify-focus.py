@@ -663,6 +663,10 @@ def linux(args):
                         runpy.run_path(str(HERE / "verify-cookie-import.py"))["run"](
                             args
                         )
+                    elif args.team_cookies:
+                        args.cookie_lifecycle=True
+                        args.identity_only=args.pending_only=args.handoff=args.tasks=args.proxy_source=False
+                        runpy.run_path(str(HERE / "verify-profile-metadata-team.py"))["run"](args)
                     elif args.activity:
                         runpy.run_path(str(HERE / "verify-activity.py"))["run"](args)
                     elif args.identity:
@@ -730,6 +734,8 @@ def linux(args):
             command.append("--cookie-import")
         elif args.cookie_pending:
             command.append("--cookie-pending")
+        elif args.team_cookies:
+            command.extend(["--team-cookies","--server",str(args.server.resolve())])
         elif args.activity:
             command.append("--activity")
         elif args.identity:
@@ -852,6 +858,7 @@ if __name__ == "__main__":
     p.add_argument("--gecko-root", type=Path)
     p.add_argument("--gecko-archive", type=Path)
     p.add_argument("--desktop", type=Path)
+    p.add_argument("--server", type=Path)
     p.add_argument("--window-manager", type=Path)
     p.add_argument("--session-root", type=Path)
     modes = p.add_mutually_exclusive_group()
@@ -860,6 +867,7 @@ if __name__ == "__main__":
     modes.add_argument("--activity", action="store_true")
     modes.add_argument("--cookie-import", action="store_true")
     modes.add_argument("--cookie-pending", action="store_true")
+    modes.add_argument("--team-cookies", action="store_true")
     modes.add_argument("--site-data", action="store_true")
     modes.add_argument("--http-cache-qualify", action="store_true")
     modes.add_argument("--extension-install", action="store_true")
@@ -871,6 +879,8 @@ if __name__ == "__main__":
     p.add_argument("--native-only", action="store_true")
     p.add_argument("--workspace-api", action="store_true")
     args = p.parse_args()
+    if args.team_cookies and (not args.server or args.desktop):
+        p.error("--team-cookies requires the actual server binary and no desktop; GTK UI uses its separate native workflow")
     if os.name != "nt":
         if not args.window_manager:
             p.error("--window-manager must name a verified fixture EWMH manager")

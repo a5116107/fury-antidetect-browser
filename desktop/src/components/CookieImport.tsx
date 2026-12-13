@@ -11,11 +11,12 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
 }) {
   const {t,say}=useI18n();
   const {ask,dialog}=useAsk();
-  const [delivery,setDelivery]=useState<"now"|"next_start">("now");
+  const [delivery,setDelivery]=useState<"now"|"next_start">(()=>profile.origin==="team"&&!profile.running?"next_start":"now");
   const [pending,setPending]=useState<PendingCookies|null>(null),[pendingLoading,setPendingLoading]=useState(false),[pendingError,setPendingError]=useState<string|null>(null);
   const pendingEpoch=useRef(0);
-  const local=profile.origin==="local",deferred=delivery==="next_start";
-  const allowed=canWrite&&(!deferred||(local&&!profile.running));
+  const local=profile.origin==="local",sharedQueue=local||profile.origin==="team",deferred=delivery==="next_start";
+  const closed=!profile.running&&!profile.lock;
+  const allowed=canWrite&&(deferred?(sharedQueue&&closed):(local||profile.running));
   const pendingBlocks=deferred&&!!pending&&!["applied","cancelled"].includes(pending.state);
   const canPrepare=allowed&&!pendingBlocks;
   const [preview,setPreview]=useState<CookieImportPreview|null>(null);
@@ -25,9 +26,11 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
   const [ack,setAck]=useState(false),[result,setResult]=useState<CookieImportResult|null>(null);
   const [localError,setLocalError]=useState<string|null>(null),[unknown,setUnknown]=useState(false),[expired,setExpired]=useState(false);
   const alive=useRef(true),file=useRef<HTMLInputElement>(null),generation=useRef(0),flight=useRef(false),permitted=useRef(canWrite);
+  const workspace=useRef(`${profile.origin}:${profile.id}`);
   const panel=useRef<HTMLElement>(null),focusBack=useRef<HTMLElement|null>(null);
   useEffect(()=>{if(!busy&&focusBack.current){if(document.activeElement===document.body)(focusBack.current.isConnected&&!focusBack.current.matches(":disabled")?focusBack.current:panel.current)?.focus();focusBack.current=null;}},[busy]);
   permitted.current=allowed;
+  useEffect(()=>{const key=`${profile.origin}:${profile.id}`;if(workspace.current===key)return;workspace.current=key;generation.current++;pendingEpoch.current++;setPending(null);setPreview(null);setSelected(new Set());setAck(false);setUnknown(false);setResult(null);onInput({text:"",target:""});},[profile.id,profile.origin,onInput]);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;onDirty(false);};},[onDirty]);
   useEffect(()=>{onDirty(!!input.text.trim()&&!result);},[input.text,result,onDirty]);
   useEffect(()=>{if(!canWrite){generation.current++;setPreview(null);setSelected(new Set());onInput({text:"",target:""});}},[canWrite]);
@@ -37,8 +40,8 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
     catch(error){if(alive.current&&epoch===pendingEpoch.current)setPendingError(say(error));}
     finally{if(alive.current&&epoch===pendingEpoch.current)setPendingLoading(false);}
   };
-  useEffect(()=>{if(local&&canWrite)void readPending();else{pendingEpoch.current++;setPending(null);setPendingError(null);setPendingLoading(false);}return()=>{pendingEpoch.current++;};},[profile.id,profile.origin,profile.running,canWrite]);
-  useEffect(()=>{if(!deferred)return;generation.current++;setPreview(null);setSelected(new Set());setAck(false);setUnknown(false);},[profile.running]);
+  useEffect(()=>{if(sharedQueue&&canWrite)void readPending();else{pendingEpoch.current++;setPending(null);setPendingError(null);setPendingLoading(false);}return()=>{pendingEpoch.current++;};},[profile.id,profile.origin,profile.running,canWrite]);
+  useEffect(()=>{if(!deferred)return;generation.current++;setPreview(null);setSelected(new Set());setAck(false);setUnknown(false);},[closed]);
   useEffect(()=>{if(!preview)return;setExpired(false);const timer=setTimeout(()=>setExpired(true),Math.max(0,preview.token.expires_at*1000-Date.now()));return()=>clearTimeout(timer);},[preview]);
   const edit=(next:CookieInput)=>{generation.current++;onInput(next);setPreview(null);setSelected(new Set());setResult(null);setAck(false);setUnknown(false);setLocalError(null);};
   const prepare=async(offset=0,rebuild=false)=>{
@@ -79,15 +82,16 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
     if(response&&alive.current&&permitted.current){setPending(response.pending);setPendingLoading(false);setPendingError(null);}
   };
   return <section ref={panel} tabIndex={-1} className="cookieImport" aria-label={t("ci.title")}>
-    {local&&canWrite&&<div className="cookieScope" aria-label={t("cp.title")}>
+    {sharedQueue&&canWrite&&<div className="cookieScope" aria-label={t("cp.title")}>
       <div className="cookieImportHeader"><h3>{t("cp.title")}</h3><button disabled={busy||pendingLoading} onClick={()=>{void readPending(pending?.offset??0);}}>{t("bar.refresh")}</button></div>
+      {!local&&<p className="hint">{t("cp.team")}</p>}
       {pendingLoading&&<p className="hint" role="status">{t("cp.loading")}</p>}
       {pendingError&&<p className="error" role="alert">{pendingError}</p>}
       {!pending&&!pendingLoading&&!pendingError&&<p className="hint">{t("cp.empty")}</p>}
       {pending&&<>
         <p role="status"><strong>{t((`cp.state.${pending.state}`) as Key)}</strong> · {t("cp.saved",{n:pending.total,date:new Date(pending.created_at*1000).toLocaleString()})}</p>
         <p className="hint">{t("cp.version")} <code>{pending.version}</code></p>
-        {!pending.valid&&pending.state==="queued"&&<p className="warn" role="status">{t("cp.invalidated")}</p>}
+        {!pending.valid&&pending.state==="queued"&&pending.outcome?.reason!=="cp.unreadable"&&<p className="warn" role="status">{t("cp.invalidated")}</p>}
         {pending.state==="queued"&&<p className="hint">{t("cp.timing")}</p>}
         {pending.outcome&&<p>{t("ci.results",{applied:pending.outcome.applied,failed:pending.outcome.failed,notRun:pending.outcome.not_run})}{pending.outcome.reason&&<> · {pending.outcome.reason.includes(".")?say({code:pending.outcome.reason}):t((`ci.reason.${pending.outcome.reason}`) as Key)}</>}</p>}
         <details><summary>{t("cp.scope",{n:pending.total})}</summary>
@@ -97,11 +101,11 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
         {(pending.state==="queued"||pending.state==="needs_review")&&<button disabled={busy||pendingLoading} onClick={()=>{void cancelPending();}}>{t("cp.cancel")}</button>}
       </>}
     </div>}
-    {local&&<div className="chips" role="group" aria-label={t("cp.delivery")}>
-      <button aria-pressed={!deferred} disabled={busy} onClick={()=>{setDelivery("now");setPreview(null);setAck(false);setUnknown(false);}}>{t("cp.now")}</button>
-      <button aria-pressed={deferred} disabled={busy||profile.running} onClick={()=>{setDelivery("next_start");setPreview(null);setAck(false);setUnknown(false);}}>{t("cp.later")}</button>
+    {sharedQueue&&canWrite&&<div className="chips" role="group" aria-label={t("cp.delivery")}>
+      <button aria-pressed={!deferred} disabled={busy||(!local&&!profile.running)} onClick={()=>{setDelivery("now");setPreview(null);setAck(false);setUnknown(false);}}>{t("cp.now")}</button>
+      <button aria-pressed={deferred} disabled={busy||!closed} onClick={()=>{setDelivery("next_start");setPreview(null);setAck(false);setUnknown(false);}}>{t("cp.later")}</button>
     </div>}
-    {deferred&&<p className="hint">{t(profile.running?"cp.closeFirst":"cp.offline")}</p>}
+    {deferred&&<p className="hint">{t(!closed?"cp.closeFirst":"cp.offline")}</p>}
     {pendingBlocks&&<p className="hint" role="status">{t("cp.exists")}</p>}
     {!deferred&&pending?.state==="queued"&&<p className="warn" role="status">{t("cp.queueRetained")}</p>}
     <div className="cookieImportHeader"><h3>{t("ci.title")}</h3><div><button disabled={busy||!canPrepare} onClick={()=>file.current?.click()}>{t("ci.file")}</button><button className="primary" disabled={busy||!canPrepare||!input.text.trim()} onClick={()=>{void prepare(0,true);}}>{t(preview?"ci.repreview":"ci.preview")}</button></div></div>

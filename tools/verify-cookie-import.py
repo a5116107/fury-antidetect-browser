@@ -131,8 +131,8 @@ def verify_pending(agent, profile, home):
     agent.call("profile.launch",dict(id=profile,headless=True),error=True,code="cp.invalidated")
     assert not agent.call("status")["running"]
     cancel(fresh)
-    agent.call("profile.cookies.pending",dict(id=profile,server=dict(url="https://fixture.invalid",token="fixture"),
-        operation=dict(action="inspect")),error=True,code="cp.localOnly")
+    agent.call("profile.cookies.pending",dict(id=profile,server=dict(url="http://127.0.0.1:1",token="fixture"),
+        operation=dict(action="inspect")),error=True,code="ck.accessUnavailable")
     print("COOKIE_PENDING_VERSION: PASS (stale cancel denied; new version retained; rename preserved; changed fingerprint blocks normal launch; team actor never falls back to local)",flush=True)
 
     expires = int(time.time())+3
