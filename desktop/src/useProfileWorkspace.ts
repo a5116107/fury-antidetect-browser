@@ -13,13 +13,13 @@ export function useProfileWorkspace(scope: string) {
       if (raw === null) {
         const prefs = newWorkspacePrefs();
         const legacy = scope === "local" ? localStorage.getItem(legacySortKey) : null;
-        if (legacy === null) return { key, prefs, error: "", migrate: false };
-        return { key, prefs: sanitizeWorkspace({ ...prefs, sort: JSON.parse(legacy) }), error: "", migrate: true };
+        if (legacy === null) return { prefs, error: "", migrate: false };
+        return { prefs: sanitizeWorkspace({ ...prefs, sort: JSON.parse(legacy) }), error: "", migrate: true };
       }
       let error = "";
       const prefs = sanitizeWorkspace(JSON.parse(raw), () => { error = "pw.groupingInvalid"; });
-      return { key, prefs, error, migrate: false };
-    } catch { return { key, prefs: newWorkspacePrefs(), error: "pw.storageInvalid", migrate: false }; }
+      return { prefs, error, migrate: false };
+    } catch { return { prefs: newWorkspacePrefs(), error: "pw.storageInvalid", migrate: false }; }
   };
   // A new identity even after A -> B -> A: an old launch or confirmation must
   // not commit into the returned account's new session.
@@ -33,21 +33,25 @@ export function useProfileWorkspace(scope: string) {
   const isCurrent = () => owner === session.current && owner.live;
   const save = (prefs: WorkspacePrefs, explicitRecovery = false) => {
     if (!isCurrent() || (latest.current.error === "pw.storageInvalid" && !explicitRecovery)) return false;
-    let error = "";
     let clean: WorkspacePrefs;
     try {
-      clean = sanitizeWorkspace(prefs, () => { error = "pw.groupingInvalid"; });
+      clean = sanitizeWorkspace(prefs, () => { throw new Error("pw.editRejected"); });
     } catch {
-      const next = {...latest.current, error: "pw.storageInvalid"}; latest.current = next; setState(next);
+      // Reject the proposed change without replacing a pending retry or offering a reset.
+      if (!latest.current.error) {
+        latest.current = {...latest.current, error: "pw.editRejected"};
+        setState(latest.current);
+      }
       return false;
     }
+    let error = "";
     try { localStorage.setItem(key, JSON.stringify(clean)); }
     catch { error = "pw.storageFailed"; }
     if (scope === "local" && error !== "pw.storageFailed") {
       // Only retire the old sort after a durable write. A later save can retry cleanup.
       try { localStorage.removeItem(legacySortKey); } catch { /* The workspace already takes precedence. */ }
     }
-    const next = { key, prefs: clean, error, owner, migrate: false }; latest.current = next; setState(next);
+    const next = { prefs: clean, error, owner, migrate: false }; latest.current = next; setState(next);
     return true;
   };
   useEffect(() => {
@@ -60,10 +64,14 @@ export function useProfileWorkspace(scope: string) {
     setState(latest.current);
     return () => { owner.live = false; };
   }, [owner]);
-  return { key, prefs: visible.prefs, error: visible.error, isCurrent, update: (change: (p: WorkspacePrefs) => WorkspacePrefs) => {
+  return { prefs: visible.prefs, error: visible.error, isCurrent, update: (change: (p: WorkspacePrefs) => WorkspacePrefs) => {
     if (!isCurrent()) return false;
     const before = latest.current.prefs, after = change(before);
     return after === before || save(after);
-  }, reset: () => save(latest.current.error === "pw.groupingInvalid" ? latest.current.prefs : newWorkspacePrefs(), true),
+  }, reset: () => {
+    const {error, prefs} = latest.current;
+    if (error === "pw.groupingInvalid") return save(prefs);
+    return error === "pw.storageInvalid" && save(newWorkspacePrefs(), true);
+  },
   retry: () => save(latest.current.prefs) };
 }

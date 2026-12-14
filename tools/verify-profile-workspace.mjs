@@ -205,21 +205,21 @@ if(process.argv.includes('--hooks')) {
   window.applyBackupPreferences=applyBackupPreferences;
   import {ProfileViews} from './src/components/ProfileViews';
   import {EMPTY_PROFILE_FILTERS} from './src/profileWorkspace';
-  function Probe({scope}) {
+  function Probe({scope,filters}) {
     const store=useProfileWorkspace(scope);
     useLayoutEffect(()=>{window.activeWorkspace=store});
-    return <ProfileViews key={scope} prefs={store.prefs} filters={EMPTY_PROFILE_FILTERS} projects={[]} active={null} disabled={false}
+    return <ProfileViews key={scope} prefs={store.prefs} filters={filters} projects={[]} active={null} disabled={false}
       onApply={()=>false} onChange={store.update} error={store.error} onReset={store.reset} onRetry={store.retry}/>;
   }
   const root=createRoot(document.getElementById('root'));
-  window.renderWorkspace=scope=>flushSync(()=>root.render(<StrictMode><Probe scope={scope}/></StrictMode>));
+  window.renderWorkspace=(scope,filters={})=>flushSync(()=>root.render(<StrictMode><Probe scope={scope} filters={{...EMPTY_PROFILE_FILTERS,...filters}}/></StrictMode>));
   window.unmountWorkspace=()=>flushSync(()=>root.unmount());
  `,resolveDir:fileURLToPath(new URL('../desktop/',import.meta.url)),loader:'tsx'},jsx:'automatic',bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"development"'}});
  const browser=await chromium.launch({channel:'msedge',headless:true});
  try {
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.route('http://workspace.fixture/**',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
-  await page.goto('http://workspace.fixture/');await page.addScriptTag({content:bundle.outputFiles[0].text});
+  await page.route('https://workspace.fixture/**',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
+  await page.goto('https://workspace.fixture/');await page.addScriptTag({content:bundle.outputFiles[0].text});
   const outcome=await page.evaluate(async base=>{
    const key=scope=>`fury.workspace.profiles:${scope}`,read=scope=>JSON.parse(localStorage.getItem(key(scope)));
    localStorage.setItem(key('A'),JSON.stringify(base));
@@ -246,6 +246,9 @@ if(process.argv.includes('--hooks')) {
    Storage.prototype.setItem=function(k,v){if(k===key('A'))throw new DOMException('Fixture quota','QuotaExceededError');return actualSet.call(this,k,v)};
    window.activeWorkspace.update(p=>({...p,favorites:[...p.favorites,'local:window-only']}));await flush();
    if(window.activeWorkspace.error!=='pw.storageFailed'||read('A').favorites.length!==2)throw Error('Failed write lost its window-only state');
+   if(window.activeWorkspace.update(p=>({...p,columns:['unknown']})))throw Error('Invalid change was accepted');
+   await flush();
+   if(window.activeWorkspace.error!=='pw.storageFailed')throw Error('Invalid change hid a pending retry');
    Storage.prototype.setItem=actualSet;window.activeWorkspace.retry();await flush();
    if(read('A').favorites.length!==3||window.activeWorkspace.error)throw Error('Retry did not save latest state');
    const corrupt={...base,favorites:['local:preserved'],columns:['notes'],grouping:{version:99}};
@@ -313,6 +316,12 @@ if(process.argv.includes('--hooks')) {
   await page.getByText('显示列',{exact:true}).click();
   const notes=page.getByRole('checkbox',{name:'备注'});
   await notes.check();
+  await page.evaluate(()=>window.renderWorkspace('local',{query:'界'.repeat(167)}));
+  await page.getByRole('button',{name:'保存视图',exact:true}).click();
+  await alert.filter({hasText:'500'}).waitFor();
+  assert.equal(await page.getByRole('dialog').count(),0);
+  await page.evaluate(()=>window.renderWorkspace('local'));
+  await alert.filter({hasText:'500'}).waitFor({state:'detached'});
   await page.evaluate(()=>window.releaseQuota());
   await alert.getByRole('button',{name:'重试保存偏好'}).click();
   await alert.waitFor({state:'detached'});
@@ -326,6 +335,52 @@ if(process.argv.includes('--hooks')) {
   await alert.waitFor({state:'detached'});
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fury.workspace.profiles:damaged')).version),1);
   assert.deepEqual(errors,[]);console.log('WORKSPACE_RECOVERY_CONTROLS: PASS (Chinese retry, notes and sort after reload, explicit reset)');
+  const setFilters=filters=>page.evaluate(value=>window.renderWorkspace('local',value),filters);
+  const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('fury.workspace.profiles:local')));
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const submitName=async name=>{
+   await page.getByPlaceholder('视图名称').fill(name);
+   await page.locator('#ask-confirm').click();
+  };
+  const limit='界'.repeat(166)+'ab';
+  await setFilters({query:limit});
+  await page.evaluate(()=>window.activeWorkspace.update(p=>({...p,favorites:['local:keep']})));
+  await button('保存视图').click();await submitName('保留的视图');
+  const original=await stored();
+  assert.equal(original.views[0].query,limit);
+  for(const filters of [{query:limit+'c'},{tag:'x'.repeat(161)},{stage:'界'.repeat(54)}]){
+   await setFilters(filters);
+   await button('更新视图').click();
+   assert.equal(await button('重置工作台偏好').count(),0,'A rejected edit must not offer to erase saved data');
+   await alert.filter({hasText:'500'}).waitFor();
+   assert.deepEqual(await stored(),original);
+   await button('保存视图').click();
+   assert.equal(await page.getByRole('dialog').count(),0);
+   assert.deepEqual(await stored(),original);
+  }
+  await button('重命名视图').click();await submitName('已重命名');
+  assert.equal((await stored()).views[0].query,limit);
+  assert.equal((await stored()).views[0].name,'已重命名');
+  await setFilters({query:'更正',tag:'x'.repeat(160),stage:'y'.repeat(160)});
+  await button('更新视图').click();await alert.waitFor({state:'detached'});
+  const corrected=await stored();
+  assert.equal(corrected.views[0].query,'更正');assert.equal(corrected.views[0].id,original.views[0].id);
+  assert.deepEqual(corrected.favorites,['local:keep']);assert.deepEqual(corrected.columns,original.columns);
+  await page.reload();await page.addScriptTag({content:bundle.outputFiles[0].text});await setFilters({});
+  assert.deepEqual(await page.evaluate(()=>window.activeWorkspace.prefs),corrected);
+  console.log('WORKSPACE_VIEW_EDIT: PASS (UTF-8 limits, create/update/rename, retained favorites and reload)');
+  const rejected=await page.evaluate(()=>window.activeWorkspace.update(p=>({...p,columns:['unknown']})));
+  assert.equal(rejected,false);
+  assert.equal(await page.evaluate(()=>window.activeWorkspace.reset()),false);
+  assert.equal(await page.evaluate(()=>window.activeWorkspace.update(p=>({...p,grouping:{version:99}}))),false);
+  assert.deepEqual(await stored(),corrected);
+  assert.equal(await button('重置工作台偏好').count(),0);
+  await alert.filter({hasText:'已保留之前的偏好'}).waitFor();
+  await page.getByText('显示列',{exact:true}).click();await notes.uncheck();
+  await alert.waitFor({state:'detached'});
+  assert.equal((await stored()).columns.includes('notes'),false);
+  assert.deepEqual((await stored()).views,corrected.views);
+  assert.deepEqual(errors,[]);console.log('WORKSPACE_INVALID_EDIT: PASS (old preferences unchanged, subsequent write accepted)');
  } finally {await browser.close()}
 }
 

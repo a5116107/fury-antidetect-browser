@@ -3657,3 +3657,15 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
 - HTML maxlength counts UTF-16 units and can truncate a paste. Match the Agent's
   4096 UTF-8 byte limit in the form and report oversize input without truncation.
   See PRODUCT_MATURITY §28 for the regression and isolated native checks.
+
+## 2026-12-15 — Saved view edits and recovery actions
+
+A rejected draft used to mark the stored workspace unreadable. Keep validation
+errors separate from read failures. Preserve pending writes across rejected edits.
+Only a failed read offers reset. The WebView2 regression is in ENVIRONMENT_WORKSPACE §41.
+
+The isolated window exited with code 0. Two processes were still counted during
+teardown. The subsequent path check found zero matching processes. Automatic
+approval rejected the original Remove-Item request before execution (blocked by policy).
+The host operator owns release of that cleanup for `%TEMP%\fury-view-edit-7x4eVa`
+(533 files, 42,125,203 bytes). Preserve this directory until the host permits removal.

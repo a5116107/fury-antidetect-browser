@@ -47,6 +47,8 @@ export function recordProfileUse(prefs: WorkspacePrefs, profile: Pick<Profile, "
     recentUsedAt: Object.fromEntries(recentProfiles.filter(ref => times[ref] !== undefined).map(ref => [ref, times[ref]]))}};
 }
 export const viewNameValid = (name: string) => typeof name === "string" && !!name.trim() && bounded(name.trim(), 80) && !/[\u0000-\u001f\u007f]/.test(name);
+export const viewFiltersFit = (filters: ProfileFilters) =>
+  bounded(filters.query, 500) && bounded(filters.tag, 160) && bounded(filters.stage, 160);
 export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void): WorkspacePrefs {
   const base = newWorkspacePrefs();
   if (!raw || typeof raw !== "object" || (raw as WorkspacePrefs).version !== 1) throw new Error("pw.storageInvalid");
@@ -89,7 +91,7 @@ export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void)
   const ids = new Set<string>(), names = new Set<string>();
   const views = x.views.map(v => {
     if (!v || !bounded(v.id, 80) || !v.id || ids.has(v.id) || !viewNameValid(v.name) || names.has(v.name.trim().toLowerCase())
-      || !bounded(v.query, 500) || !bounded(v.tag, 160) || !bounded(v.stage, 160) || typeof v.openOnly !== "boolean" || typeof v.favoritesOnly !== "boolean"
+      || !viewFiltersFit(v) || typeof v.openOnly !== "boolean" || typeof v.favoritesOnly !== "boolean"
       || (v.project !== null && (!v.project || !bounded(v.project.id, 128) || !["local", "team"].includes(v.project.origin)))) throw new Error("pw.storageInvalid");
     ids.add(v.id); names.add(v.name.trim().toLowerCase());
     return { id: v.id, name: v.name.trim(), query: v.query, tag: v.tag, stage: v.stage, openOnly: v.openOnly, favoritesOnly: v.favoritesOnly,

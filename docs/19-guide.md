@@ -43,6 +43,19 @@ screen, with the same buttons and **Work without an account**.
 
 ## 2. Profiles
 
+### Saving a filtered view
+
+Choose **Save view** to keep the current filters, project, columns and sorting.
+Select a saved view and choose **Update view** to replace its settings.
+**Rename view** changes just the name. You can keep up to 30 views, each
+with a unique name of up to 80 UTF-8 bytes.
+
+Saved searches allow 500 UTF-8 bytes. The tag and stage each allow 160.
+Some characters take several bytes. If a filter is too long, shorten it
+and save again. Your existing view and favorites stay in place. If a previous
+change is still waiting to be saved, use **Retry saving preferences** before
+closing the window.
+
 ### One profile
 
 **New profile** on the left. Its tabs:
