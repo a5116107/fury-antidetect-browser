@@ -4552,8 +4552,10 @@ function resolve(choice: Language): Resolved {
 }
 
 export function storedLanguage(): Language {
-  const stored = localStorage.getItem(KEY) as Language | null;
-  return stored && (languages as readonly string[]).includes(stored) ? stored : "system";
+  try {
+    const stored = localStorage.getItem(KEY) as Language | null;
+    return stored && (languages as readonly string[]).includes(stored) ? stored : "system";
+  } catch { return "system"; }
 }
 
 /** Interpolates {name} placeholders. Deliberately minimal: no plural rules,

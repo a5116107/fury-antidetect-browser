@@ -72,7 +72,8 @@ function coreWhat(need: string): Key {
   return CORE_WHAT[need] ?? "app.coreWhatOther";
 }
 
-export function App() {
+export function App({ restorePending = false }: { restorePending?: boolean }) {
+  const [showRestoreWarning, setShowRestoreWarning] = useState(restorePending);
   // The shell answers what the interface cannot know on its own: whether this
   // installation works alone or against a server, what this machine is called,
   // and whether there is a live session. In local mode there is no session and
@@ -1176,6 +1177,10 @@ export function App() {
           )}
         </header>
 
+        {showRestoreWarning && <div className="notice warnBar" role="alert">
+          <span>{t("backup.restorePending")}</span>
+          <button className="ghost" onClick={() => setShowRestoreWarning(false)}>{t("app.dismiss")}</button>
+        </div>}
         {!shell.agent_ready && (
           <div className="notice" role="status" aria-live="polite" data-service-recovery>
             {t("app.serviceRecovering")}

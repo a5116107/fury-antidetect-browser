@@ -719,6 +719,10 @@ In local mode, open **Settings → Data → Local backup & recovery**.
    copy name. An existing destination is preserved. When recovery finishes,
    **Open independent copy** opens a separate Fury window for that workspace.
 
+If the new copy reports that preference recovery is pending, check free space
+and local storage permissions. Reopen the copy before changing settings. Closing
+the warning leaves the retry pending, and a retry can replace later edits.
+
 If Fury reports that it could not read local preferences, the backup has not
 started. Once local storage is available again, select **Start backup** to retry.
 

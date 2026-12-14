@@ -10,8 +10,26 @@ export function backupPreferences(storage: Storage = localStorage): Record<strin
   return result;
 }
 export function applyBackupPreferences(values: Record<string, string>, storage: Storage = localStorage) {
-  for (const [key, value] of Object.entries(values)) {
-    if (preferenceKeys.includes(key) && typeof value === "string") storage.setItem(key, value);
+  // Read every affected key before the first write. A blocked read must leave the copy intact.
+  const changes = Object.entries(values)
+    .filter(([key, value]) => preferenceKeys.includes(key) && typeof value === "string")
+    .map(([key, value]) => ({ key, value, previous: storage.getItem(key) }))
+    .filter(({ value, previous }) => value !== previous);
+  let written = 0;
+  try {
+    for (const { key, value } of changes) {
+      storage.setItem(key, value);
+      written++;
+    }
+  } catch (error) {
+    while (written > 0) {
+      const { key, previous } = changes[--written];
+      try {
+        if (previous === null) storage.removeItem(key);
+        else storage.setItem(key, previous);
+      } catch { /* Keep undoing other keys. The pending restore is retried on launch. */ }
+    }
+    throw error;
   }
 }
 

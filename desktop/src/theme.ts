@@ -22,9 +22,12 @@ export function useTheme(): [Theme, (t: Theme) => void] {
   // every machine (the window was pinned dark, see below). Defaulting to
   // "system" turned a light Windows desktop's app white on the next update, and
   // a tester read it as the update losing his theme (20.10.2026).
-  const [theme, setStored] = useState<Theme>(
-    () => (localStorage.getItem(KEY) as Theme) || "dark",
-  );
+  const [theme, setStored] = useState<Theme>(() => {
+    try {
+      const stored = localStorage.getItem(KEY) as Theme | null;
+      return stored && themes.includes(stored) ? stored : "dark";
+    } catch { return "dark"; }
+  });
 
   useEffect(() => {
     const root = document.documentElement;

@@ -9,17 +9,18 @@ import { applyBackupPreferences } from "./backup";
 import "./styles.css";
 
 async function start() {
+  let restorePending = false;
   if (isDesktop) {
     try {
       const preferences = await api.backupPreferences();
       applyBackupPreferences(preferences);
       await api.backupPreferences(true);
-    } catch { console.warn("Restored local preferences need review; the workspace data was not changed."); }
+    } catch { restorePending = true; }
   }
   createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+    <StrictMode>
+      <App restorePending={restorePending} />
+    </StrictMode>,
+  );
 }
 void start();

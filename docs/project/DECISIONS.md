@@ -3676,3 +3676,10 @@ This clarifies the reset rule above. Reading a workspace key or legacy sort can
 fail before any content is available. In that case block writes and retry the
 read in the same workspace. Offer reset only after retrieving invalid content.
 Keep the separate group recovery and pending write retry. See ENVIRONMENT_WORKSPACE §41.
+
+## 2026-12-15 — Applying preferences in a restored copy
+
+A late quota error left earlier settings changed. Read affected values before
+writing, undo completed writes in reverse order on error and acknowledge the
+pending file only after success. A blocked rollback can leave changes behind.
+Keep the retry visible to the operator. See PRODUCT_MATURITY §28.

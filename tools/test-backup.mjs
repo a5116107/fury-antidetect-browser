@@ -10,7 +10,7 @@ const {outputFiles}=await build({entryPoints:[fileURLToPath(new URL('../desktop/
 const {backupPreferences,applyBackupPreferences,backupDirectory,backupTarget,backupRunning}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const storage=entries=>{
   const values=new Map(entries);
-  return {get length(){return values.size},getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),values};
+  return {get length(){return values.size},getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key),values};
 };
 test('collection and restore share one non-account preference whitelist',()=>{
   const input=storage([['fury.theme','light'],['fury.language','zh'],['fury.workspace.profiles:local','{}'],['fury.token','SECRET'],['fury.org_key','PRIVATE'],['fury.proxy.password','PRIVATE']]);
@@ -29,6 +29,38 @@ test('collection and restore require exact local preference names',()=>{
   assert.equal(restored.getItem('fury.sort.retired'),'keep');
   assert.equal(restored.length,allowed.length+1);
   for(const k of allowed) assert.equal(restored.getItem(k),'fixture');
+});
+test('restore undoes changed and newly added preferences after a late write failure',()=>{
+  const original=[['fury.theme','dark'],['fury.language','en'],['unrelated','keep']];
+  const target=storage(original), values={'fury.theme':'light','fury.language':'en','fury.when':'relative','fury.update.auto':'false'};
+  const write=target.setItem,changed=[];
+  target.setItem=(key,value)=>{
+    changed.push(key);
+    if(key==='fury.update.auto')throw new DOMException('Fixture quota','QuotaExceededError');
+    write(key,value);
+  };
+  assert.throws(()=>applyBackupPreferences(values,target),{name:'QuotaExceededError'});
+  assert.deepEqual([...target.values],original);
+  assert.ok(!changed.includes('fury.language'),'Unchanged values need no write');
+  target.setItem=write;applyBackupPreferences(values,target);
+  assert.deepEqual(backupPreferences(target),values);
+});
+test('one failed rollback does not prevent restoring other keys or mask the original error',()=>{
+  const target=storage([['fury.theme','dark']]),write=target.setItem;
+  const quota=new DOMException('Fixture quota','QuotaExceededError');
+  target.setItem=(key,value)=>{if(key==='fury.when')throw quota;write(key,value)};
+  target.removeItem=()=>{throw new DOMException('Fixture busy','SecurityError')};
+  assert.throws(()=>applyBackupPreferences({'fury.theme':'light','fury.language':'zh','fury.when':'date'},target),e=>e===quota);
+  assert.equal(target.getItem('fury.theme'),'dark');
+});
+test('restore reads only allowed keys and finishes reading before any write',()=>{
+  const target=storage([]),read=target.getItem;
+  target.getItem=key=>{
+    if(key==='fury.language')throw new DOMException('Fixture busy','SecurityError');
+    assert.equal(key,'fury.theme');return read(key);
+  };
+  assert.throws(()=>applyBackupPreferences({'other':'skip','fury.theme':'dark','fury.language':'en'},target),{name:'SecurityError'});
+  assert.equal(target.length,0);
 });
 test('copy names stay one ordinary component on Windows and Linux',()=>{
   for(const name of ['..','../out','a/b','a\\b','a:stream','NUL','COM1.txt','name.',' name','name ','','x'.repeat(101)])assert.equal(backupTarget('/backups',name).target,null,name);
@@ -62,6 +94,13 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
     import {createRoot} from 'react-dom/client';
     import {api} from './src/api';
     import {BackupSettings} from './src/components/BackupSettings';
+    import {useTheme} from './src/theme';
+    import {useI18n} from './src/i18n';
+    function StartupPreferences(){
+      const [theme]=useTheme(),{language}=useI18n();
+      return <output>{theme+':'+language}</output>;
+    }
+    window.checkStartup=()=>createRoot(document.getElementById('root')).render(<StartupPreferences/>);
     localStorage.setItem('fury.language','zh');
     window.mount=({state='idle',historyFailure,path,delay,selection})=>{
       const status={id:'fixture',operation:'create',state,stage:state==='running'?'creating':'cancelling'};
@@ -103,15 +142,33 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
   `,resolveDir:fileURLToPath(new URL('../desktop/',import.meta.url)),loader:'tsx'},jsx:'automatic',bundle:true,write:false,format:'iife'});
   const browser=await chromium.launch({channel:'msedge',headless:true});
   t.after(()=>browser.close());
-  const open=async options=>{
+  const open=async (options,mount=true)=>{
     const page=await browser.newPage();
     page.setDefaultTimeout(3000);
     await page.route('https://backup.fixture/**',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
     await page.goto('https://backup.fixture/');
     await page.addScriptTag({content:bundle.outputFiles[0].text});
-    await page.evaluate(value=>window.mount(value),options);
+    if(mount)await page.evaluate(value=>window.mount(value),options);
     return page;
   };
+  await t.test('startup survives unreadable theme and language without rewriting either',async()=>{
+    const page=await open({},false),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.evaluate(()=>{
+      localStorage.setItem('fury.theme','light');
+      const get=Storage.prototype.getItem;
+      Storage.prototype.getItem=function(key){
+        if(['fury.theme','fury.language'].includes(key))throw new DOMException('Fixture busy','SecurityError');
+        return get.call(this,key);
+      };
+      window.restoreReads=()=>{Storage.prototype.getItem=get};
+      window.checkStartup();
+    });
+    await page.waitForFunction(()=>document.querySelector('output')?.textContent==='dark:system');
+    await page.evaluate(()=>window.restoreReads());
+    assert.deepEqual(await page.evaluate(()=>[localStorage.getItem('fury.theme'),localStorage.getItem('fury.language')]),['light','zh']);
+    assert.deepEqual(errors,[]);await page.close();
+  });
   await t.test('root folder survives picker cancellation, create and restore preview',async()=>{
     const page=await open({path:'C:\\file.furybackup'});
     const directory=page.locator('#backup-directory');
