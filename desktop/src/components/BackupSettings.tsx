@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type BackupOperation, type BackupStatus, type BackupSummary } from "../api";
-import { backupPreferences, backupRunning, backupTarget } from "../backup";
+import { backupDirectory, backupPreferences, backupRunning, backupTarget } from "../backup";
 import { useI18n } from "../i18n";
 import { useAsk } from "./Ask";
+
+const passphraseEncoder = new TextEncoder();
+const maxPassphraseBytes = 4096;
 
 export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => void; onDirty: (value: boolean) => void}) {
   const {t, say, resolved} = useI18n();
@@ -26,11 +29,12 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
   const historyRequest = useRef(0);
   const statusRequest = useRef(0);
   const active = backupRunning(status);
-  const target = backupTarget(directory, copyName);
+  const { target, invalidName } = backupTarget(directory, copyName);
+  const tooLong = password.length > maxPassphraseBytes || passphraseEncoder.encode(password).length > maxPassphraseBytes;
   const mismatch = operation === "create" && !!confirmation && confirmation !== password;
-  const short = operation === "create" && Array.from(password).length < 8;
+  const short = operation === "create" && !tooLong && Array.from(password).length < 8;
   const disabled = loading || busy || active;
-  const invalid = !password || (operation === "create" ? !directory || short || password !== confirmation : !archive || operation === "restore" && !target);
+  const invalid = !password || tooLong || (operation === "create" ? !directory || short || password !== confirmation : !archive || operation === "restore" && !target);
   const message = (problem: unknown) => {
     const code = (problem as {code?:string;message?:string})?.code || (problem as Error)?.message;
     return code?.startsWith("backup.") ? t(code as never) : say(problem);
@@ -46,7 +50,7 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
     });
     if (!value || request !== historyRequest.current) return;
     setHistoryError(null); setHistory(value.items); setRestored(value.restored);
-    if (value.items.length) setDirectory(previous => previous || value.items[0].path.replace(/[/\\\\][^/\\\\]+$/, ""));
+    if (value.items.length) setDirectory(previous => previous || backupDirectory(value.items[0].path));
   };
   const showStatus = (value: BackupStatus) => {
     setStatus(value);
@@ -139,13 +143,14 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
       <fieldset disabled={disabled}>
         {operation !== "create" && <label htmlFor="backup-archive">{t("backup.archive")}<div className="backupLocation"><input id="backup-archive" value={archive} readOnly placeholder={t("backup.notSelected")} title={archive}/><button type="button" onClick={() => void choose("archive")}>{t("backup.chooseArchive")}</button></div></label>}
         {operation !== "verify" && <label htmlFor="backup-directory">{t(operation === "restore" ? "backup.parent" : "backup.directory")}<div className="backupLocation"><input id="backup-directory" value={directory} readOnly placeholder={t("backup.notSelected")} title={directory}/><button type="button" onClick={() => void choose("directory")}>{t("backup.chooseFolder")}</button></div></label>}
-        {operation === "restore" && <label htmlFor="backup-copy-name">{t("backup.copyName")}<input id="backup-copy-name" value={copyName} onChange={e => setCopyName(e.target.value)} aria-invalid={!backupTarget("/parent",copyName)} aria-describedby="backup-name-hint"/>
-          {!backupTarget("/parent",copyName) ? <span className="error" id="backup-name-hint">{t("backup.invalidName")}</span> : <span className="hint backupPath" id="backup-name-hint">{target}</span>}</label>}
+        {operation === "restore" && <label htmlFor="backup-copy-name">{t("backup.copyName")}<input id="backup-copy-name" value={copyName} onChange={e => setCopyName(e.target.value)} aria-invalid={invalidName} aria-describedby="backup-name-hint"/>
+          {invalidName ? <span className="error" id="backup-name-hint">{t("backup.invalidName")}</span> : <span className="hint backupPath" id="backup-name-hint">{target}</span>}</label>}
         <div className="backupPasswords">
-          <label htmlFor="backup-password">{t("backup.password")}<input id="backup-password" type="password" value={password} autoComplete="new-password" maxLength={4096} onChange={e => setPassword(e.target.value)} aria-describedby={operation === "create" ? "backup-passphrase-hint" : undefined}/></label>
-          {operation === "create" && <label htmlFor="backup-confirm">{t("backup.confirmPassword")}<input id="backup-confirm" type="password" autoComplete="new-password" maxLength={4096} value={confirmation} onChange={e => setConfirmation(e.target.value)} aria-invalid={mismatch} aria-describedby={mismatch ? "backup-mismatch" : undefined}/></label>}
+          <label htmlFor="backup-password">{t("backup.password")}<input id="backup-password" type="password" value={password} autoComplete="new-password" onChange={e => setPassword(e.target.value)} aria-invalid={tooLong} aria-describedby={tooLong ? "backup-passphrase-limit" : operation === "create" ? "backup-passphrase-hint" : undefined}/></label>
+          {operation === "create" && <label htmlFor="backup-confirm">{t("backup.confirmPassword")}<input id="backup-confirm" type="password" autoComplete="new-password" value={confirmation} onChange={e => setConfirmation(e.target.value)} aria-invalid={mismatch} aria-describedby={mismatch ? "backup-mismatch" : undefined}/></label>}
         </div>
         {operation === "create" && <p className="hint" id="backup-passphrase-hint">{t("backup.passwordHint")}</p>}
+        {tooLong && <p className="error" id="backup-passphrase-limit" role="alert">{t("backup.passphraseLong")}</p>}
         {mismatch && <p className="error" id="backup-mismatch" role="alert">{t("backup.mismatch")}</p>}
       </fieldset>
       <div className="backupActions"><p className="hint">{t("backup.autoOff")}</p><button type="submit" className="primary" disabled={disabled || invalid}>{t(busy ? "backup.starting" : operation === "create" ? "backup.startCreate" : operation === "verify" ? "backup.startVerify" : "backup.startRestore")}</button></div>

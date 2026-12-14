@@ -691,7 +691,10 @@ management window while browsers continue running does not end their lifecycle.
 In local mode, open **Settings → Data → Local backup & recovery**.
 
 1. Close running environments, choose **Create backup** and a backup folder,
-   then enter and confirm a recovery passphrase with at least 8 characters.
+   then enter and confirm a recovery passphrase of at least 8 characters and
+   at most 4096 UTF-8 bytes. Some characters use several bytes. Review the
+   folder before starting. Fury fills it from the most recent backup when
+   available and keeps your selection if you cancel the folder picker.
    **Start backup** creates and verifies one encrypted `.furybackup` file.
 2. Keep the passphrase separately. **Verify backup** reads the whole file and
    checks its authentication and file inventory without changing workspace data.

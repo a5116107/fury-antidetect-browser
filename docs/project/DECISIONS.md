@@ -3648,3 +3648,12 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   The host rejects concurrent commands even after WebView reload. Keep the
   Agent restart guard limited to shutdown through restart so checking and
   verification still have access to the running Agent. See PRODUCT_MATURITY §36.2.
+
+## 2026-12-14 — Backup destination and passphrase boundaries
+
+- Removing a filename and its separator changed a drive root into a drive-relative
+  path. Preserve the root and require absolute write destinations at job admission
+  before creating any files. Keep an explicit folder selection across late reads.
+- HTML maxlength counts UTF-16 units and can truncate a paste. Match the Agent's
+  4096 UTF-8 byte limit in the form and report oversize input without truncation.
+  See PRODUCT_MATURITY §28 for the regression and isolated native checks.

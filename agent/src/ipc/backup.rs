@@ -25,10 +25,6 @@ impl Agent {
         // must not overtake the previous worker's final SQLite write.
         let _gate = self.backup_lock.lock().await;
         self.recover_backup().await?;
-        let password = match &request.operation {
-            Operation::Create { password, .. } | Operation::Verify { password, .. } | Operation::Restore { password, .. } => password,
-        };
-        anyhow::ensure!(password.len() <= 4096, "backup.requestInvalid");
         let agent = self.me.get().and_then(|weak| weak.upgrade()).ok_or_else(|| anyhow::anyhow!("backup.failed"))?;
         let Some(cancel) = self.backup_jobs.begin(&request)? else {
             return Ok(serde_json::to_value(self.backup_jobs.status())?);

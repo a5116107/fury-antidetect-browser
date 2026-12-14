@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 const {build}=createRequire(new URL('../desktop/package.json',import.meta.url))('esbuild');
 const {outputFiles}=await build({entryPoints:[fileURLToPath(new URL('../desktop/src/backup.ts',import.meta.url))],bundle:true,write:false,format:'esm'});
-const {backupPreferences,applyBackupPreferences,backupTarget,backupRunning}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {backupPreferences,applyBackupPreferences,backupDirectory,backupTarget,backupRunning}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const storage=entries=>{
   const values=new Map(entries);
   return {get length(){return values.size},getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),values};
@@ -31,11 +31,23 @@ test('collection and restore require exact local preference names',()=>{
   for(const k of allowed) assert.equal(restored.getItem(k),'fixture');
 });
 test('copy names stay one ordinary component on Windows and Linux',()=>{
-  for(const name of ['..','../out','a/b','a\\b','a:stream','NUL','COM1.txt','name.',' name','name ','','x'.repeat(101)])assert.equal(backupTarget('/backups',name),null,name);
-  assert.equal(backupTarget('/backups/','独立副本'),'/backups/独立副本');
-  assert.equal(backupTarget('/','Copy'),'/Copy');
-  assert.equal(backupTarget('C:\\Backups\\','Copy'),'C:\\Backups\\Copy');
-  assert.equal(backupTarget('\\\\HOST\\Backups','Copy'),'\\\\HOST\\Backups\\Copy');
+  for(const name of ['..','../out','a/b','a\\b','a:stream','NUL','COM1.txt','name.',' name','name ','','x'.repeat(101)])assert.equal(backupTarget('/backups',name).target,null,name);
+  assert.equal(backupTarget('/backups/','独立副本').target,'/backups/独立副本');
+  assert.equal(backupTarget('/','Copy').target,'/Copy');
+  assert.equal(backupTarget('C:\\Backups\\','Copy').target,'C:\\Backups\\Copy');
+  assert.equal(backupTarget('\\\\HOST\\Backups','Copy').target,'\\\\HOST\\Backups\\Copy');
+});
+test('history only reuses complete archive paths and preserves roots',()=>{
+  for(const [path,parent] of [
+    ['C:\\file.furybackup','C:\\'],['C:/file.furybackup','C:/'],['/file.furybackup','/'],
+    ['C:\\Backups\\file.furybackup','C:\\Backups'],['\\\\HOST\\share\\file.furybackup','\\\\HOST\\share'],
+    ['/data/a\\b/file.furybackup','/data/a\\b'],['/data/a\\b.furybackup','/data'],
+  ])assert.equal(backupDirectory(path),parent,path);
+  for(const path of ['','file.furybackup','C:file.furybackup','backups/file.furybackup','/tmp/','C:\\','\\\\HOST\\share','/tmp/..'])
+    assert.equal(backupDirectory(path),'',path);
+  assert.equal(backupTarget('/data/a\\b','Copy').target,'/data/a\\b/Copy');
+  assert.deepEqual(backupTarget('C:','Copy'),{target:null,invalidName:false});
+  assert.deepEqual(backupTarget('','CON'),{target:null,invalidName:true});
 });
 test('only running and cancelling operations disable new work',()=>{
   for(const state of ['idle','complete','failed','cancelled','interrupted'])assert.equal(backupRunning({state}),false);
@@ -43,7 +55,7 @@ test('only running and cancelling operations disable new work',()=>{
   assert.equal(backupRunning(null),false);
 });
 
-if(process.argv.includes('--hooks')) test('refresh resumes progress for the same running or cancelling job',async t=>{
+if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
   const playwright=process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs');
   const {chromium}=await import(pathToFileURL(playwright));
   const bundle=await build({stdin:{contents:`
@@ -51,11 +63,21 @@ if(process.argv.includes('--hooks')) test('refresh resumes progress for the same
     import {api} from './src/api';
     import {BackupSettings} from './src/components/BackupSettings';
     localStorage.setItem('fury.language','zh');
-    window.mount=({state,historyFailure})=>{
+    window.mount=({state='idle',historyFailure,path,delay,selection})=>{
       const status={id:'fixture',operation:'create',state,stage:state==='running'?'creating':'cancelling'};
       const result={path:'fixture.furybackup',profiles:0,proxies:0,cookie_profiles:0,files:1,bytes:50};
       window.reads=0;window.historyReads=0;
+      window.choices=[];window.starts=[];
+      api.backupChoose=async(kind,initial)=>{window.choices.push({kind,initial});return selection??null};
+      api.backupStart=async({operation,directory,target})=>{
+        window.starts.push({operation,directory,target});
+        return {...status,state:'cancelled',stage:'cancelled'};
+      };
       api.backupHistory=async()=>{
+        if(path){
+          if(delay)await new Promise(resolve=>{window.releaseHistory=resolve});
+          return {items:[{...result,path,id:'recent',created_at:'2026-12-14T00:00:00Z'}],restored:false};
+        }
         const count=++window.historyReads;
         if(historyFailure&&count===1){
           if(historyFailure==='delayed')await new Promise(resolve=>{window.failHistory=resolve});
@@ -69,6 +91,7 @@ if(process.argv.includes('--hooks')) test('refresh resumes progress for the same
         return {items,restored:false};
       };
       api.backupStatus=async()=>{
+        if(state==='idle')return {state:'idle',stage:'idle',id:null};
         const n=++window.reads;
         if(historyFailure)return n===1?{...status}:{...status,state:'cancelled',stage:'cancelled'};
         if(n===2||n===4)throw Error('backup.failed');
@@ -80,36 +103,102 @@ if(process.argv.includes('--hooks')) test('refresh resumes progress for the same
   `,resolveDir:fileURLToPath(new URL('../desktop/',import.meta.url)),loader:'tsx'},jsx:'automatic',bundle:true,write:false,format:'iife'});
   const browser=await chromium.launch({channel:'msedge',headless:true});
   t.after(()=>browser.close());
-  for(const [state,historyFailure] of [['running',false],['cancelling',false],['cancelling','error'],['cancelling','delayed']]){
-    const title=state==='running'?'备份已创建并完成校验':'已取消，现有数据未改动';
+  const open=async options=>{
     const page=await browser.newPage();
     page.setDefaultTimeout(3000);
-    await page.route('http://backup.fixture/**',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
-    await page.goto('http://backup.fixture/');
+    await page.route('https://backup.fixture/**',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
+    await page.goto('https://backup.fixture/');
     await page.addScriptTag({content:bundle.outputFiles[0].text});
-    await page.evaluate(value=>window.mount(value),{state,historyFailure});
-    const refresh=page.getByRole('button',{name:'刷新状态'});
-    for(const n of historyFailure?[]:[2,4]){
-      await refresh.waitFor().catch(async()=>assert.fail(`${state} expected error at read ${n}, actual reads ${await page.evaluate(()=>window.reads)}`));
-      assert.equal(await page.evaluate(()=>window.reads),n);
-      await refresh.click();
-      await refresh.waitFor({state:'detached'});
-    }
-    await page.getByRole('heading',{name:title}).waitFor();
-    assert.equal(await page.getByRole('progressbar').count(),0);
-    assert.equal(await page.evaluate(()=>window.reads),historyFailure?2:6);
-    if(historyFailure==='delayed'){
-      await page.evaluate(()=>window.failHistory());
-      await refresh.waitFor();
-    }
-    if(state==='running'){
-      await page.evaluate(()=>window.failHistory());
-      await refresh.click();
-      await page.locator('.backupHistory summary').click();
-      await page.locator('.backupHistory strong',{hasText:'fixture.furybackup'}).waitFor();
-      assert.equal(await page.evaluate(()=>window.historyReads),5);
-      await page.getByRole('heading',{name:title}).waitFor();
-    } else assert.equal(await page.evaluate(()=>window.historyReads),historyFailure?1:3);
+    await page.evaluate(value=>window.mount(value),options);
+    return page;
+  };
+  await t.test('root folder survives picker cancellation, create and restore preview',async()=>{
+    const page=await open({path:'C:\\file.furybackup'});
+    const directory=page.locator('#backup-directory');
+    await directory.waitFor();
+    assert.equal(await directory.inputValue(),'C:\\');
+    await page.locator('.backupLocation button').click();
+    assert.deepEqual(await page.evaluate(()=>window.choices),[{kind:'directory',initial:'C:\\'}]);
+    assert.equal(await directory.inputValue(),'C:\\');
+    await page.locator('#backup-password').fill('fixture pass');
+    await page.locator('#backup-confirm').fill('fixture pass');
+    await page.locator('.backupActions button').click();
+    await page.waitForFunction(()=>window.starts.length===1);
+    assert.equal(await page.evaluate(()=>window.starts[0].directory),'C:\\');
+    await page.locator('.backupHistory summary').click();
+    await page.locator('.backupHistory button').click();
+    await page.getByRole('button',{name:'恢复独立副本',exact:true}).click();
+    await page.locator('#backup-copy-name').fill('CON');
+    assert.equal(await page.locator('#backup-copy-name').getAttribute('aria-invalid'),'true');
+    await page.locator('#backup-copy-name').fill('Copy');
+    assert.equal(await page.locator('#backup-name-hint').textContent(),'C:\\Copy');
+    await page.locator('#backup-password').fill('fixture pass');
+    await page.locator('.backupActions button').click();
+    await page.locator('#ask-confirm').click();
+    await page.waitForFunction(()=>window.starts.length===2);
+    assert.equal(await page.evaluate(()=>window.starts[1].target),'C:\\Copy');
     await page.close();
-  }
+  });
+  await t.test('late history keeps the manually selected directory',async()=>{
+    const page=await open({path:'/file.furybackup',delay:true,selection:'/selected'});
+    await page.locator('.backupLocation button').click();
+    await page.evaluate(()=>window.releaseHistory());
+    await page.locator('.backupHistory strong').waitFor({state:'attached'});
+    assert.equal(await page.locator('#backup-directory').inputValue(),'/selected');
+    await page.close();
+  });
+  await t.test('passphrase byte limit applies to create, verify and restore without truncation',async()=>{
+    const page=await open({path:'/data/file.furybackup'});
+    const submit=page.locator('.backupActions button'),password=page.locator('#backup-password');
+    const limit='界'.repeat(1365)+'a';
+    for(const operation of ['create','verify','restore']){
+      if(operation==='verify'){
+        await page.locator('.backupHistory summary').click();
+        await page.locator('.backupHistory button').click();
+      }
+      if(operation==='restore')await page.getByRole('button',{name:'恢复独立副本',exact:true}).click();
+      await password.fill(limit+'b');
+      if(operation==='create')await page.locator('#backup-confirm').fill(limit+'b');
+      assert.equal(await submit.isEnabled(),false,operation);
+      await page.getByRole('alert').filter({hasText:'4096'}).waitFor();
+      assert.equal(await password.getAttribute('aria-invalid'),'true');
+      await password.fill(limit);
+      if(operation==='create')await page.locator('#backup-confirm').fill(limit);
+      assert.equal(await submit.isEnabled(),true,operation);
+      await password.fill('x'.repeat(4097));
+      assert.equal(await password.evaluate(el=>el.value.length),4097);
+      assert.equal(await submit.isEnabled(),false);
+    }
+    assert.equal(await page.evaluate(()=>window.starts.length),0);
+    await page.close();
+  });
+  await t.test('refresh resumes progress for the same running or cancelling job',async()=>{
+    for(const [state,historyFailure] of [['running',false],['cancelling',false],['cancelling','error'],['cancelling','delayed']]){
+      const title=state==='running'?'备份已创建并完成校验':'已取消，现有数据未改动';
+      const page=await open({state,historyFailure});
+      const refresh=page.getByRole('button',{name:'刷新状态'});
+      for(const n of historyFailure?[]:[2,4]){
+        await refresh.waitFor().catch(async()=>assert.fail(`${state} expected error at read ${n}, actual reads ${await page.evaluate(()=>window.reads)}`));
+        assert.equal(await page.evaluate(()=>window.reads),n);
+        await refresh.click();
+        await refresh.waitFor({state:'detached'});
+      }
+      await page.getByRole('heading',{name:title}).waitFor();
+      assert.equal(await page.getByRole('progressbar').count(),0);
+      assert.equal(await page.evaluate(()=>window.reads),historyFailure?2:6);
+      if(historyFailure==='delayed'){
+        await page.evaluate(()=>window.failHistory());
+        await refresh.waitFor();
+      }
+      if(state==='running'){
+        await page.evaluate(()=>window.failHistory());
+        await refresh.click();
+        await page.locator('.backupHistory summary').click();
+        await page.locator('.backupHistory strong',{hasText:'fixture.furybackup'}).waitFor();
+        assert.equal(await page.evaluate(()=>window.historyReads),5);
+        await page.getByRole('heading',{name:title}).waitFor();
+      } else assert.equal(await page.evaluate(()=>window.historyReads),historyFailure?1:3);
+      await page.close();
+    }
+  });
 });

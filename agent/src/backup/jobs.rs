@@ -71,6 +71,15 @@ impl Jobs {
     /// fingerprints stay in memory only and are never serialized as status.
     pub fn begin(&self, request: &Request) -> Result<Option<Arc<AtomicBool>>> {
         ensure!(uuid::Uuid::parse_str(&request.request_id).is_ok(), "backup.requestInvalid");
+        let (password, destination) = match &request.operation {
+            Operation::Create { directory, password, .. } => (password, Some(directory)),
+            Operation::Restore { target, password, .. } => (password, Some(target)),
+            Operation::Verify { password, .. } => (password, None),
+        };
+        ensure!(password.len() <= 4096, "backup.passphraseLong");
+        if let Some(path) = destination {
+            ensure!(Path::new(path).is_absolute(), "backup.directoryInvalid");
+        }
         let fingerprint: [u8; 32] = Sha256::digest(serde_json::to_vec(request)?).into();
         let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if slot.status.id.as_deref() == Some(&request.request_id) {
@@ -119,6 +128,39 @@ impl Jobs {
 mod tests {
     use super::*;
     fn new_request() -> Request { Request { request_id: uuid::Uuid::now_v7().to_string(), operation: Operation::Verify { path: "fixture.furybackup".into(), password: "SECRET_PASSWORD".into() } } }
+    #[test]
+    fn relative_destinations_never_start_a_job() {
+        let hub = Jobs::default();
+        let mut request = new_request();
+        for dest in ["", "copy", "../copy", "C:", r"C:copy"] {
+            for operation in [
+                Operation::Create { directory: dest.into(), password: "fixture pass".into(), ui: Default::default() },
+                Operation::Restore { path: "fixture.furybackup".into(), password: "fixture pass".into(), target: dest.into() },
+            ] {
+                request.operation = operation;
+                assert_eq!(hub.begin(&request).unwrap_err().to_string(), "backup.directoryInvalid");
+                assert_eq!(hub.status().state, "idle");
+            }
+        }
+        let destination = std::env::temp_dir().join("copy").display().to_string();
+        request.operation = Operation::Create { directory: destination.clone(), password: "fixture pass".into(), ui: Default::default() };
+        assert!(hub.begin(&request).unwrap().is_some());
+        request.operation = Operation::Restore { path: "fixture.furybackup".into(), password: "fixture pass".into(), target: destination };
+        assert!(Jobs::default().begin(&request).unwrap().is_some());
+    }
+
+    #[test]
+    fn passphrase_limit_counts_utf8_bytes_before_accepting_jobs() {
+        let hub = Jobs::default();
+        let mut request = new_request();
+        let limit = "界".repeat(1365) + "a";
+        request.operation = Operation::Verify { path: "fixture.furybackup".into(), password: format!("{limit}b") };
+        assert_eq!(hub.begin(&request).unwrap_err().to_string(), "backup.passphraseLong");
+        assert_eq!(hub.status().state, "idle");
+        request.operation = Operation::Verify { path: "fixture.furybackup".into(), password: limit };
+        assert!(hub.begin(&request).unwrap().is_some());
+    }
+
     #[test]
     fn repeated_requests_are_idempotent_and_competing_operations_are_rejected() {
         let hub = Jobs::default(); let mut request = new_request();

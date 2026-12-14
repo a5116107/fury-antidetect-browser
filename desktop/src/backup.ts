@@ -14,9 +14,33 @@ export function applyBackupPreferences(values: Record<string, string>, storage: 
     if (preferenceKeys.includes(key) && typeof value === "string") storage.setItem(key, value);
   }
 }
-export function backupTarget(parent: string, name: string): string | null {
-  if (!parent || !name.trim() || name !== name.trim() || /[<>:"/\\|?*\x00-\x1f]/.test(name)
-    || /[. ]$/.test(name) || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(name) || name.length > 100) return null;
-  return parent.replace(/[/\\]+$/, "") + (parent.includes("\\") ? "\\" : "/") + name;
+
+// History stores absolute paths. A bare Windows drive is relative to that drive's current directory.
+function pathRoot(path: string): string {
+  return path.match(/^(?:[a-z]:[/\\]|\\\\[^/\\]+[/\\][^/\\]+|\/)/i)?.[0] ?? "";
 }
+
+export function backupDirectory(path: string): string {
+  const root = pathRoot(path);
+  if (!root) return "";
+  const slash = root === "/" ? path.lastIndexOf("/") : Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const file = path.slice(slash + 1);
+  if (slash < root.length - 1 || !file || file === "." || file === "..") return "";
+  return path.slice(0, Math.max(root.length, slash));
+}
+
+function validCopyName(name: string): boolean {
+  return !!name && name === name.trim() && name.length <= 100 && !/[<>:"/\\|?*\x00-\x1f]/.test(name)
+    && !name.endsWith(".") && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(name);
+}
+
+export function backupTarget(parent: string, name: string) {
+  if (!validCopyName(name)) return { invalidName: true, target: null };
+  const root = pathRoot(parent);
+  if (!root) return { invalidName: false, target: null };
+  const separator = root === "/" || !parent.includes("\\") ? "/" : "\\";
+  const directory = parent.replace(root === "/" ? /\/+$/ : /[/\\]+$/, "");
+  return { invalidName: false, target: directory + separator + name };
+}
+
 export const backupRunning = (status: {state: string} | null) => !!status && ["running", "cancelling"].includes(status.state);
