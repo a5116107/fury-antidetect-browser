@@ -425,7 +425,15 @@ if(process.argv.includes('--hooks')) {
   assert.deepEqual(errors,[]);console.log('WORKSPACE_READ_RETRY: PASS (no reset, repeated failure, keyboard retry, views and favorites preserved)');
   const ref={id:'same',origin:'team'},other={id:'same',origin:'local'};
   const view={...corrected.views[0],project:ref};
-  await page.evaluate(v=>window.activeWorkspace.update(p=>({...p,views:[v]})),view);
+  const legacyView={...view,project:{...ref,name:'Old project',profile_count:12,permissions:['obsolete']}};
+  const originalPrefs={...preserved,views:[legacyView]};
+  await page.evaluate(p=>{
+   window.renderWorkspace('away');
+   localStorage.setItem('fury.workspace.profiles:local',JSON.stringify(p));
+   window.renderWorkspace('local');
+  },originalPrefs);
+  assert.deepEqual(await stored(),originalPrefs,'Loading a legacy view must not write to storage');
+  assert.deepEqual(await page.evaluate(()=>window.activeWorkspace.prefs.views[0].project),ref,'Saved views keep only project identity');
   const showProjects=projects=>page.evaluate(({projects,other})=>window.renderWorkspace('local',{query:'different'},projects,other),{projects,other});
   const select=page.getByRole('combobox',{name:'保存的视图'});
   await showProjects([other]);await select.selectOption(view.id);

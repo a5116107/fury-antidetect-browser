@@ -1519,4 +1519,11 @@ Ubuntu WebKitGTK 2.52 在独立 Xvfb 和 D-Bus 中装入 `verify-profile-workspa
 的同 ID 项目未触发应用，恢复访问后重新选择成功。测试目录已回收。此项只覆盖
 Linux 组件，完整 GTK 桌面验收仍按 EW24 执行。
 
+旧视图的项目对象会在重命名时连同旧名称、环境数量和权限字段写回。Edge 先复现
+`Saved views keep only project identity`，随后验证新建和读取共用项目引用转换，
+只保留来源和 ID。加载旧视图时存储原文保持不变，正常保存时清理多余字段。Windows
+调试版 WebView2 在隔离目录重命名后重载，确认项目引用、搜索条件、收藏均保留，
+页面错误为零，窗口正常退出且目录已回收。`node tools/verify-profile-workspace.mjs --hooks`
+和 TypeScript 未使用项检查通过。
+
 本节仅覆盖个人视图，EW23／EW25 仍按 §15 的整体验收条件保留。临时目录情况见 [决策记录](DECISIONS.md)。

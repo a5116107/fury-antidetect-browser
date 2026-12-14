@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Origin, Profile, Project } from "./api";
+import type { Profile, Project } from "./api";
 import type { SortState } from "./sort";
 
 export const PROFILE_COLUMNS = ["project", "proxy", "status", "lastOpened", "notes"] as const;
@@ -25,9 +25,11 @@ export const groupViewPreferences = (p: GroupViewPresentation): GroupViewPresent
   profileSorts: Object.fromEntries(Object.entries(p.profileSorts).map(([key, value]) => [key, {...value}])),
 });
 export interface ProfileView extends ProfileFilters {
-  id: string; name: string; project: { id: string; origin: Origin } | null;
+  id: string; name: string; project: Pick<Project, "id" | "origin"> | null;
   columns: ProfileColumn[]; sort: SortState<ProfileSortKey>; grouping?: GroupViewPresentation;
 }
+export const viewProject = (project: ProfileView["project"]) =>
+  project ? { id: project.id, origin: project.origin } : null;
 export interface WorkspacePrefs {
   version: 1; favorites: string[]; views: ProfileView[]; columns: ProfileColumn[]; sort: SortState<ProfileSortKey>;
   grouping: GroupPresentation;
@@ -96,7 +98,7 @@ export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void)
       || (v.project !== null && (!v.project || !bounded(v.project.id, 128) || !["local", "team"].includes(v.project.origin)))) throw new Error("pw.storageInvalid");
     ids.add(v.id); names.add(v.name.trim().toLowerCase());
     return { id: v.id, name: v.name.trim(), query: v.query, tag: v.tag, stage: v.stage, openOnly: v.openOnly, favoritesOnly: v.favoritesOnly,
-      project: v.project, columns: columns(v.columns), sort: sort(v.sort), ...(v.grouping === undefined ? {} : { grouping: groupViewPreferences(grouping(v.grouping, false)) }) };
+      project: viewProject(v.project), columns: columns(v.columns), sort: sort(v.sort), ...(v.grouping === undefined ? {} : { grouping: groupViewPreferences(grouping(v.grouping, false)) }) };
   });
   return { ...base, favorites: [...new Set(x.favorites)], views, columns: columns(x.columns), sort: sort(x.sort), grouping: grouping(x.grouping) };
 }

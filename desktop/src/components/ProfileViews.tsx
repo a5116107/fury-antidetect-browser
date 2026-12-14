@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { Project } from "../api";
 import { useI18n } from "../i18n";
-import { groupViewPreferences, MAX_SAVED_VIEWS, PROFILE_COLUMNS, viewFiltersFit, viewNameValid, type ProfileFilters, type ProfileView, type WorkspacePrefs } from "../profileWorkspace";
+import { groupViewPreferences, MAX_SAVED_VIEWS, PROFILE_COLUMNS, viewFiltersFit, viewNameValid, viewProject, type ProfileFilters, type ProfileView, type WorkspacePrefs } from "../profileWorkspace";
 import type { WorkspaceError } from "../useProfileWorkspace";
 import { useAsk } from "./Ask";
 
@@ -31,7 +31,7 @@ export function ProfileViews({ prefs, filters, active, projects, onApply, onChan
     }
   }, [chosen, missingProject, unapplied]);
   const snapshot = (p: WorkspacePrefs) => ({
-    ...filters, project: active ? {id: active.id, origin: active.origin} : null,
+    ...filters, project: viewProject(active),
     columns: [...p.columns], sort: {...p.sort}, grouping: groupViewPreferences(p.grouping),
   });
   const checkFilters = () => {
