@@ -59,15 +59,19 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
   };
   const refresh = async () => {
     const request = ++statusRequest.current;
+    historyRequest.current++;
     setLoading(true); setError(null); setHistoryError(null);
-    void readHistory();
     try {
       const value = await api.backupStatus();
       if (request === statusRequest.current) setStatus(value);
     } catch (problem) {
       if (request === statusRequest.current) setError(message(problem));
     } finally {
-      if (request === statusRequest.current) setLoading(false);
+      if (request === statusRequest.current) {
+        setLoading(false);
+        // A create job publishes its history entry before reporting completion.
+        void readHistory();
+      }
     }
   };
   useEffect(() => {

@@ -102,7 +102,7 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
     }
     window.checkStartup=()=>createRoot(document.getElementById('root')).render(<StartupPreferences/>);
     localStorage.setItem('fury.language','zh');
-    window.mount=({state='idle',historyFailure,path,delay,selection})=>{
+    window.mount=({state='idle',historyFailure,path,delay,selection,finishOnRefresh})=>{
       const status={id:'fixture',operation:'create',state,stage:state==='running'?'creating':'cancelling'};
       const result={path:'fixture.furybackup',profiles:0,proxies:0,cookie_profiles:0,files:1,bytes:50};
       window.reads=0;window.historyReads=0;
@@ -118,6 +118,7 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
           return {items:[{...result,path,id:'recent',created_at:'2026-12-14T00:00:00Z'}],restored:false};
         }
         const count=++window.historyReads;
+        if(finishOnRefresh)return {items:window.completed?[{...result,id:'completed',created_at:'2026-12-14T00:00:00Z'}]:[],restored:false};
         if(historyFailure&&count===1){
           if(historyFailure==='delayed')await new Promise(resolve=>{window.failHistory=resolve});
           throw Error('backup.failed');
@@ -132,6 +133,11 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
       api.backupStatus=async()=>{
         if(state==='idle')return {state:'idle',stage:'idle',id:null};
         const n=++window.reads;
+        if(finishOnRefresh&&n===3){
+          await Promise.resolve();
+          window.completed=true;
+          return {...status,state:'complete',stage:'complete',result};
+        }
         if(historyFailure)return n===1?{...status}:{...status,state:'cancelled',stage:'cancelled'};
         if(n===2||n===4)throw Error('backup.failed');
         if(n<6)return {...status};
@@ -254,6 +260,15 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
       assert.equal(await submit.isEnabled(),false);
     }
     assert.equal(await page.evaluate(()=>window.starts.length),0);
+    await page.close();
+  });
+  await t.test('refresh sees a backup published while the status request was in flight',async()=>{
+    const page=await open({state:'running',finishOnRefresh:true});
+    await page.getByRole('button',{name:'刷新状态'}).click();
+    await page.getByRole('heading',{name:'备份已创建并完成校验'}).waitFor();
+    await page.locator('.backupHistory summary').click();
+    assert.deepEqual(await page.locator('.backupHistory strong').allTextContents(),['fixture.furybackup']);
+    assert.deepEqual(await page.evaluate(()=>[window.reads,window.historyReads,window.starts.length]),[3,2,0]);
     await page.close();
   });
   await t.test('refresh resumes progress for the same running or cancelling job',async()=>{
