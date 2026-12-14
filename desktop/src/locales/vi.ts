@@ -449,7 +449,7 @@ export const vi: Record<Key, string> = {
   "about.checkUpdates": "Kiểm tra cập nhật",
   "about.checking": "Đang kiểm tra…",
   "about.upToDate": "Đây là bản phát hành mới nhất.",
-  "about.autoCheck": "Kiểm tra phiên bản mới khi Fury khởi động",
+  "about.autoCheck": "Kiểm tra bản cập nhật khi khởi động Fury và mỗi 6 giờ sau đó",
   "about.available": "Đã có phiên bản {version}.",
   "about.unreachable": "Không kết nối được tới nguồn phát hành.",
   "about.noAutoInstall": "Fury chỉ kiểm tra, không bao giờ tự cài. Thay ứng dụng mà không hỏi chính là quyền mà một trình duyệt anti-detect không nên có đối với các tài khoản nó giữ, nên việc cập nhật luôn là quyết định của bạn.",

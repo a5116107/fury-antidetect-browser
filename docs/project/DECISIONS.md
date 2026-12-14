@@ -3637,3 +3637,14 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   the effect dependencies. Load history independently so a late failure still
   offers refresh and a pending list never holds up progress. Edge regression
   coverage with simulated IPC is in PRODUCT_MATURITY §28.
+
+## 2026-12-14 — Desktop update checks and install progress
+
+- The startup effect kept polling after opt-out. About used an independent
+  preference and manual checks never reached the install bar. One window owns
+  both. An explicit check may resurface a postponed version for this session.
+- Clearing an interval left pending reads free to disable a retry. Accept only
+  the current attempt's reads and let its command decide the terminal state.
+  The host rejects concurrent commands even after WebView reload. Keep the
+  Agent restart guard limited to shutdown through restart so checking and
+  verification still have access to the running Agent. See PRODUCT_MATURITY §36.2.

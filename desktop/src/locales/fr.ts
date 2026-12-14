@@ -449,7 +449,7 @@ export const fr: Record<Key, string> = {
   "about.checkUpdates": "Rechercher des mises à jour",
   "about.checking": "Recherche…",
   "about.upToDate": "Vous avez la dernière version.",
-  "about.autoCheck": "Rechercher une nouvelle version au démarrage de Fury",
+  "about.autoCheck": "Rechercher des mises à jour au démarrage de Fury et toutes les 6 heures",
   "about.available": "La version {version} est disponible.",
   "about.unreachable": "Impossible de joindre le flux des versions.",
   "about.noAutoInstall": "Fury vérifie, et n'installe jamais rien de lui-même. Remplacer l'application sans qu'on le lui demande est exactement le pouvoir qu'un navigateur anti-détection ne doit pas avoir sur les comptes qu'il contient : les mises à jour restent donc une décision que vous prenez.",

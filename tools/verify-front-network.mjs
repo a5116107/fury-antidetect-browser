@@ -219,7 +219,7 @@ try {
     await page.getByRole('tab', { name: '关于', exact: true }).click();
     await page.getByRole('status').filter({ hasText: '当前为本地维护版本' }).waitFor();
     assert.equal(await page.getByRole('button', { name: '检查更新', exact: true }).isDisabled(), true);
-    const automatic = page.getByRole('checkbox', { name: 'Fury 启动时检查新版本', exact: true });
+    const automatic = page.getByRole('checkbox', { name: 'Fury 启动时及之后每 6 小时检查更新', exact: true });
     assert.equal(await automatic.isDisabled(), true);
     assert.equal(await automatic.isChecked(), false);
     assert.equal(await page.getByText('已是最新版本。', { exact: true }).count(), 0, 'No feed evidence is not an up-to-date verdict');

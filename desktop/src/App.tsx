@@ -6,7 +6,7 @@ import { useI18n, type Key } from "./i18n";
 import { useProfileGroups, useProfileGroupOverview } from "./useProfileGroups";
 import { reorderChange, completeGroupScope, profileSections, overviewSections, groupRef, reconcileWorkspaceGroups, type GroupScope, type GroupOrderIntent } from "./profileGroups";
 import { ProfileGroupNavigation, ProfileGroupToolbar } from "./components/ProfileGroups";
-import { api, ApiError, type LocalProxy, type Me, type MirrorStatus, type Profile, type Project, type ProxyPool, type Shell, type UpdateProgress, type Farm } from "./api";
+import { api, ApiError, type LocalProxy, type Me, type MirrorStatus, type Profile, type Project, type ProxyPool, type Shell, type Farm } from "./api";
 import { Login } from "./components/Login";
 import { ProfileDialog } from "./components/ProfileDialog";
 import { BulkProfiles } from "./components/BulkProfiles";
@@ -31,6 +31,7 @@ import { Users } from "./components/Users";
 import { ServerSetup } from "./components/ServerSetup";
 import { Enrol } from "./components/Enrol";
 import { Signup } from "./components/Signup";
+import { useUpdates } from "./useUpdates";
 import { Settings } from "./components/Settings";
 import { Sidebar, type View } from "./components/Sidebar";
 import { ShareDialog } from "./components/ShareDialog";
@@ -117,15 +118,7 @@ export function App() {
   // application having frozen -- "the Open button does not press", 27.09.2026.
   const [switching, setSwitching] = useState<Set<string>>(new Set());
   const switchFlights = useRef(new Set<string>());
-  // The release feed's answer, and the version the operator said "later" to.
-  const [update, setUpdate] = useState<Awaited<ReturnType<typeof api.checkUpdate>> | null>(null);
-  const [dismissedUpdate, setDismissedUpdate] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem("fury.update.dismissed");
-    } catch {
-      return null;
-    }
-  });
+  const { update, dismissed, dismiss, installing, installError, installUpdate, settings: updateSettings } = useUpdates();
   // The team server's version against the newest release, for the people
   // who can update it: owners and admins of a server that is not ours. The
   // tester who runs his own heard of server updates only when told
@@ -137,43 +130,6 @@ export function App() {
       return null;
     }
   });
-  // An in-app install under way (src-tauri/update.rs), and why one stopped.
-  const [installing, setInstalling] = useState<UpdateProgress | null>(null);
-  const [installError, setInstallError] = useState<string | null>(null);
-  const installUpdate = async () => {
-    if (!update) return;
-    setInstallError(null);
-    setInstalling({ stage: "checking", received: 0, total: null, error: null });
-    const poll = setInterval(() => {
-      api.updateProgress().then(setInstalling, () => {});
-    }, 300);
-    try {
-      await api.installUpdate();
-    } catch (e: any) {
-      const code = e instanceof ApiError ? e.code : null;
-      if (code === "profiles_open") {
-        setInstallError(t("app.updateCloseProfiles"));
-      } else {
-        setInstallError(t("app.updateFailed", { message: say(e) }));
-      }
-      setInstalling(null);
-    } finally {
-      clearInterval(poll);
-    }
-  };
-  useEffect(() => {
-    let off = false;
-    try {
-      off = localStorage.getItem("fury.update.auto") === "off";
-    } catch {
-      /* default: on */
-    }
-    if (off) return;
-    const check = () => api.checkUpdate().then(setUpdate, () => {});
-    void check();
-    const every = setInterval(check, 6 * 60 * 60 * 1000);
-    return () => clearInterval(every);
-  }, []);
   const [editing, setEditing] = useState<Profile | null | undefined>(undefined);
   // The tab the profile dialog opens on; set only by the no-proxy refusal.
   const [editTab, setEditTab] = useState<"Proxy" | undefined>(undefined);
@@ -316,6 +272,10 @@ export function App() {
   // the right theme rather than a flash of the wrong one.
   useTheme();
   const { t, say } = useI18n();
+  const updateMessage = !installError ? t("app.updateHow")
+    : installError instanceof ApiError && installError.code === "profiles_open" ? t("app.updateCloseProfiles")
+    : installError instanceof ApiError && installError.code === "update.inProgress" ? say(installError)
+    : t("app.updateFailed", { message: say(installError) });
   const reportError = (failure: unknown) => {
     if (failure instanceof ApiError && failure.code === "err.agentDown") {
       // The service banner owns recovery; do not duplicate it as a business
@@ -1299,14 +1259,8 @@ export function App() {
           </div>
         )}
 
-        {/* A newer Fury. The check used to sit behind a button on the About
-            screen, so nobody saw a release unless they went looking: the
-            owner ran 0.2.10 for a week of releases and asked why the
-            application never said (08.10.2026). Checked at start and every
-            six hours; dismissed per version. From 0.3.0 the button installs a
-            signed build and restarts. Only this build's explicit publisher
-            channel is used; verification failures have no download fallback. */}
-        {update && update.status === "available" && update.latest !== dismissedUpdate && (
+        {/* Checks only announce a release. Installation requires an explicit click. */}
+        {update && update.status === "available" && update.latest !== dismissed && (
           <div className="notice" role="status">
             <div style={{ flex: 1 }}>
               <strong>{t("app.updateAvailable", { version: (update.latest ?? "").replace(/^v/, ""), current: update.current })}</strong>
@@ -1317,7 +1271,7 @@ export function App() {
                         percent: Math.min(100, Math.round((installing.received / installing.total) * 100)),
                       })
                     : t(`app.updateStage.${installing.stage === "downloading" ? "downloadingNoSize" : installing.stage}`)
-                  : installError ?? t("app.updateHow")}
+                  : updateMessage}
               </div>
             </div>
             {update.notes && (
@@ -1326,21 +1280,10 @@ export function App() {
                 <p>{update.notes}</p>
               </details>
             )}
-            <button className="primary" disabled={!!installing} onClick={() => void installUpdate()}>
+            <button className="primary" disabled={!!installing || updateSettings.manualBusy} onClick={() => void installUpdate()}>
               {t("app.updateInstall")}
             </button>
-            <button
-              className="ghost"
-              disabled={!!installing}
-              onClick={() => {
-                try {
-                  localStorage.setItem("fury.update.dismissed", update.latest ?? "");
-                } catch {
-                  /* a private window: dismissed for this session only */
-                }
-                setDismissedUpdate(update.latest);
-              }}
-            >
+            <button className="ghost" disabled={!!installing} onClick={dismiss}>
               {t("app.updateLater")}
             </button>
           </div>
@@ -2069,6 +2012,7 @@ export function App() {
 
         {settingsOpen && (
           <Settings
+            updates={updateSettings}
             shell={shell}
             initialTab={settingsTab}
             hasProject={active !== null}

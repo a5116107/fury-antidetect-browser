@@ -22,7 +22,7 @@ try{
     await page.waitForURL(url=>url.hostname==='tauri.localhost'||url.protocol==='tauri:',{timeout:20000});
     await page.waitForFunction(()=>"__TAURI_INTERNALS__" in window&&document.querySelector('button'));
   }
-  for(const page of [a,b])await page.evaluate(()=>{localStorage.setItem('fury.language','zh');localStorage.setItem('fury.update.auto','false');});
+  for(const page of [a,b])await page.evaluate(()=>{localStorage.setItem('fury.language','zh');localStorage.setItem('fury.update.auto','off');});
   if(serverKit){
     const kit=await invoke(a,'save_server_kit',{dir:serverKit});
     assert.ok(kit.files>20,'The actual embedded self-hosting kit is exported');

@@ -50,8 +50,8 @@ print('PASS native UI save matches independently read agent settings; password s
 if ($LASTEXITCODE -ne 0) { throw 'Independent IPC read failed' }
 
 Invoke-Control '关于' TabItem
-Wait-Ui { $null -ne (Find-Control name 'Fury 启动时检查新版本' CheckBox) } 'update preference'
-$auto = Require-Control name 'Fury 启动时检查新版本' CheckBox
+Wait-Ui { $null -ne (Find-Control name 'Fury 启动时及之后每 6 小时检查更新' CheckBox) } 'update preference'
+$auto = Require-Control name 'Fury 启动时及之后每 6 小时检查更新' CheckBox
 $toggle = [System.Windows.Automation.TogglePattern]$auto.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
 if ($toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) { $toggle.Toggle() }
 Invoke-Control '网络连接' TabItem

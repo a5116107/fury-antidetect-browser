@@ -449,7 +449,7 @@ export const de: Record<Key, string> = {
   "about.checkUpdates": "Nach Updates suchen",
   "about.checking": "Wird geprüft …",
   "about.upToDate": "Das ist die neueste Version.",
-  "about.autoCheck": "Beim Start von Fury nach einer neuen Version suchen",
+  "about.autoCheck": "Beim Start von Fury und alle 6 Stunden nach Updates suchen",
   "about.available": "Version {version} ist erschienen.",
   "about.unreachable": "Der Release-Feed war nicht erreichbar.",
   "about.noAutoInstall": "Fury prüft und installiert nie von selbst. Die Anwendung ungefragt zu ersetzen ist genau die Macht, die ein Anti-Detect-Browser nicht über die Konten haben sollte, die er enthält. Updates bleiben deshalb Ihre Entscheidung.",

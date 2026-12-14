@@ -113,6 +113,31 @@ mod tests {
         assert!(channel_config(None).unwrap().is_none());
     }
 
+    #[tokio::test]
+    async fn duplicate_install_preserves_active_progress_and_failure_allows_retry() {
+        let first = run_install(async {
+            set_stage("downloading");
+            assert!(!installing(), "The Agent must still be available during download");
+            let duplicate = run_install(async {
+                Err(coded("unexpected", "Duplicate operation ran"))
+            }).await.unwrap_err();
+            assert_eq!(duplicate.code.as_deref(), Some("update.inProgress"));
+            let progress = update_progress();
+            assert_eq!(progress.stage, "downloading");
+            assert!(progress.error.is_none());
+            Err(coded("update_failed", "First attempt failed"))
+        }).await.unwrap_err();
+        assert_eq!(first.message, "First attempt failed");
+        assert_eq!(update_progress().stage, "failed");
+        assert_eq!(update_progress().error.as_deref(), Some("First attempt failed"));
+        run_install(async {
+            let retry = update_progress();
+            assert_eq!(retry.stage, "checking");
+            assert!(retry.error.is_none());
+            Ok(())
+        }).await.unwrap();
+    }
+
     #[test]
     fn a_channel_needs_both_an_explicit_endpoint_and_key() {
         for field in ["endpoints","pubkey"] {
@@ -291,7 +316,25 @@ fn coded(code: &str, message: impl Into<String>) -> crate::commands::ApiErr {
 /// the installed application and data intact. There is no download fallback.
 #[tauri::command]
 pub async fn install_update(app: tauri::AppHandle) -> Result<(), crate::commands::ApiErr> {
-    let result = install(&app).await;
+    run_install(install(&app)).await
+}
+
+async fn run_install(
+    operation: impl std::future::Future<Output = Result<(), crate::commands::ApiErr>>,
+) -> Result<(), crate::commands::ApiErr> {
+    // A WebView reload drops its button lock. Never queue a second install or
+    // let its rejection replace the first command's progress. INSTALLING alone
+    // starts too late (after verification) and must stay false during download.
+    static ATTEMPT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let busy = || coded("update.inProgress", "An update is already in progress.");
+    let _attempt = ATTEMPT.try_lock().map_err(|_| busy())?;
+    if installing() {
+        return Err(busy());
+    }
+    if let Ok(mut progress) = PROGRESS.lock() {
+        *progress = InstallProgress { stage: "checking", ..Default::default() };
+    }
+    let result = operation.await;
     if let Err(e) = &result {
         if let Ok(mut p) = PROGRESS.lock() {
             p.stage = "failed";
@@ -303,9 +346,6 @@ pub async fn install_update(app: tauri::AppHandle) -> Result<(), crate::commands
 
 async fn install(app: &tauri::AppHandle) -> Result<(), crate::commands::ApiErr> {
     let updater = updater(app)?.ok_or_else(|| coded("update.channelUnconfigured", "This local build has no signed update channel."))?;
-    if let Ok(mut p) = PROGRESS.lock() {
-        *p = InstallProgress { stage: "checking", ..Default::default() };
-    }
 
     // Open profiles first: stopping the agent under them would drop their
     // locks and relays, and the installer on Windows kills it outright.

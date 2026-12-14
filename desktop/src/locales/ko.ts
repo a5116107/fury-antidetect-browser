@@ -449,7 +449,7 @@ export const ko: Record<Key, string> = {
   "about.checkUpdates": "업데이트 확인",
   "about.checking": "확인 중…",
   "about.upToDate": "최신 릴리스입니다.",
-  "about.autoCheck": "Fury를 시작할 때 새 버전 확인",
+  "about.autoCheck": "Fury 시작 시 및 이후 6시간마다 업데이트 확인",
   "about.available": "버전 {version}이(가) 출시되었습니다.",
   "about.unreachable": "릴리스 피드에 연결할 수 없습니다.",
   "about.noAutoInstall": "Fury는 확인만 하고 스스로 설치하지 않습니다. 요청하지 않은 애플리케이션 교체는 안티디텍트 브라우저가 보관 중인 계정에 대해 가져서는 안 되는 권한이므로, 업데이트는 항상 사용자가 결정합니다.",

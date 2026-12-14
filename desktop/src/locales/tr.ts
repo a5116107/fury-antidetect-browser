@@ -449,7 +449,7 @@ export const tr: Record<Key, string> = {
   "about.checkUpdates": "Güncellemeleri denetle",
   "about.checking": "Denetleniyor…",
   "about.upToDate": "Bu en yeni sürüm.",
-  "about.autoCheck": "Fury başlarken yeni sürümü denetle",
+  "about.autoCheck": "Fury başlatıldığında ve her 6 saatte bir güncellemeleri denetle",
   "about.available": "{version} sürümü yayında.",
   "about.unreachable": "Sürüm akışına ulaşılamadı.",
   "about.noAutoInstall": "Fury denetler ama hiçbir zaman kendiliğinden kurmaz. Uygulamayı sormadan değiştirmek, bir anti-detect tarayıcının sakladığı hesaplar üzerinde sahip olmaması gereken türden bir güçtür; bu yüzden güncellemeler sizin kararınız olarak kalır.",

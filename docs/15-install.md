@@ -52,10 +52,9 @@ application is installed.
 
 Open Fury. It says the browser itself is not installed yet and offers
 **Download the browser** — press it. That fetches the core for this machine
-from the Releases page, about 100 MB, once, and installs it. Nothing runs on a
-timer or at startup: the request is made when you press the button and not
-otherwise, which is the difference between this and the automatic updates the
-project refuses to have (the reasons are at the bottom of this page).
+from the Releases page, about 100 MB, once, and installs it. The core download starts
+only when you press the button. The desktop application's optional
+[update checks](19-guide.md#5-updating) are separate.
 
 Or by hand: download `fury-core-<version>-macos-<arch>.tar.xz` from the same
 page, then in Terminal:

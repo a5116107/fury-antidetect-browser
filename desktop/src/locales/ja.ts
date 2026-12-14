@@ -449,7 +449,7 @@ export const ja: Record<Key, string> = {
   "about.checkUpdates": "更新を確認",
   "about.checking": "確認中…",
   "about.upToDate": "最新のリリースです。",
-  "about.autoCheck": "Fury の起動時に新しいバージョンを確認する",
+  "about.autoCheck": "Fury の起動時とその後 6 時間ごとに更新を確認する",
   "about.available": "バージョン {version} がリリースされました。",
   "about.unreachable": "リリースフィードに接続できませんでした。",
   "about.noAutoInstall": "Fury は確認だけを行い、自動ではインストールしません。頼まれもしないのにアプリケーションを置き換える権限は、アンチディテクトブラウザが、預かっているアカウントに対して持つべきではないものです。そのため、更新はあくまであなたが決めることにしています。",

@@ -449,7 +449,7 @@ export const ar: Record<Key, string> = {
   "about.checkUpdates": "التحقق من التحديثات",
   "about.checking": "جارٍ التحقق…",
   "about.upToDate": "هذا أحدث إصدار.",
-  "about.autoCheck": "التحقق من وجود إصدار جديد عند بدء Fury",
+  "about.autoCheck": "التحقق من وجود تحديثات عند بدء Fury وكل 6 ساعات",
   "about.available": "صدر الإصدار {version}.",
   "about.unreachable": "تعذّر الوصول إلى موجز الإصدارات.",
   "about.noAutoInstall": "يتحقق Fury ولا يثبّت شيئًا بنفسه. استبدال التطبيق دون طلب هو بالضبط السلطة التي لا ينبغي أن تكون لمتصفح مكافحة الكشف على الحسابات التي يحتفظ بها، لذا تبقى التحديثات قرارًا تتخذه أنت.",

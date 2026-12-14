@@ -449,7 +449,7 @@ export const hi: Record<Key, string> = {
   "about.checkUpdates": "अपडेट जाँचें",
   "about.checking": "जाँच हो रही है…",
   "about.upToDate": "यह नवीनतम रिलीज़ है।",
-  "about.autoCheck": "Fury शुरू होने पर नया वर्शन जाँचें",
+  "about.autoCheck": "Fury शुरू होने पर और हर 6 घंटे में अपडेट जाँचें",
   "about.available": "वर्शन {version} आ गया है।",
   "about.unreachable": "रिलीज़ फ़ीड तक नहीं पहुँचा जा सका।",
   "about.noAutoInstall": "Fury जाँचता है, पर कभी खुद इंस्टॉल नहीं करता। बिना पूछे एप्लिकेशन बदल देना ठीक वही ताकत है जो anti-detect ब्राउज़र के पास अपने रखे खातों पर नहीं होनी चाहिए, इसलिए अपडेट आपका अपना फ़ैसला रहता है।",

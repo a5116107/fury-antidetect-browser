@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, type DomainList, type FrontProxySettings as FrontProxyConfig, type FrontProxyUpdate, type ProxyCheckResult, type SystemFrontProxy, type KeptPersona, type Shell } from "../api";
+import type { UpdateSettings } from "../useUpdates";
 import { useAsk } from "./Ask";
 import { RecoveryKey } from "./RecoveryKey";
 import { SecondFactor } from "./SecondFactor";
@@ -211,6 +212,7 @@ function FrontProxySettings({ onSaved, onDirty, onBusy }: {
 }
 
 export function Settings({
+  updates,
   shell,
   hasProject,
   onExport,
@@ -221,6 +223,7 @@ export function Settings({
   onClose,
   initialTab,
 }: {
+  updates: UpdateSettings;
   shell: Shell;
   hasProject: boolean;
   onExport: () => void;
@@ -510,7 +513,7 @@ export function Settings({
             </>
           )}
 
-          {tab === "about" && <About shell={shell} support={initialTab === "about"} />}
+          {tab === "about" && <About updates={updates} shell={shell} support={initialTab === "about"} />}
           {tab === "products" && <Products />}
           {tab === "partners" && (
             <div className="settingsGroup">
@@ -606,8 +609,6 @@ function SelfHosting() {
   );
 }
 
-type Check = Awaited<ReturnType<typeof api.checkUpdate>>;
-
 /** The donation address, with a copy button and the two warnings that keep
  *  money from being lost: the network, and checking the address against the
  *  published one (donate.ts says why). */
@@ -655,23 +656,27 @@ function Support({ focus }: { focus: boolean }) {
   );
 }
 
-function About({ shell, support }: { shell: Shell; support: boolean }) {
+function About({ shell, support, updates }: { shell: Shell; support: boolean; updates: UpdateSettings }) {
   const { t, say } = useI18n();
-  const [check, setCheck] = useState<Check | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [channel, setChannel] = useState<UpdateSettings["update"]>(null);
+  const [channelError, setChannelError] = useState<unknown>(null);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     let live = true;
-    api.checkUpdate(false).then(value => { if (live) setCheck(value); }, e => { if (live) setError(say(e)); });
+    queueMicrotask(async () => {
+      if (!live) return;
+      try {
+        const config = await api.checkUpdate(false);
+        if (live) setChannel(config);
+      } catch (error) {
+        if (live) setChannelError(error);
+      }
+    });
     return () => { live = false; };
-  }, []);
-  const [autoCheck, setAutoCheck] = useState(() => {
-    try {
-      return localStorage.getItem("fury.update.auto") !== "off";
-    } catch {
-      return true;
-    }
-  });
-  const [busy, setBusy] = useState(false);
+  }, [retry]);
+  const check = channel?.status === "unchecked" ? updates.update ?? channel : channel;
+  const ready = !!check && check.status !== "unconfigured";
+  const error = channelError ?? updates.checkError;
 
   return (
     <>
@@ -692,24 +697,19 @@ function About({ shell, support }: { shell: Shell; support: boolean }) {
 
         <div className="row">
           <button
-            disabled={busy || check?.status === "unconfigured"}
-            onClick={async () => {
-              setBusy(true);
-              setError(null);
-              try {
-                setCheck(await api.checkUpdate());
-              } catch (e) {
-                setError(say(e));
-              } finally {
-                setBusy(false);
-              }
+            disabled={updates.manualBusy || updates.installing || (!ready && !channelError)}
+            onClick={() => {
+              if (channelError) {
+                setChannelError(null);
+                setRetry(n => n + 1);
+              } else void updates.checkNow();
             }}
           >
-            {busy ? t("about.checking") : t("about.checkUpdates")}
+            {channelError ? t("app.retry") : updates.manualBusy ? t("about.checking") : t("about.checkUpdates")}
           </button>
         </div>
 
-        {error && <p className="error" role="alert">{error}</p>}
+        {!!error && <p className="error" role="alert">{say(error)}</p>}
         {check && !error && (
           <p className={check.status === "available" ? "" : "hint"} role="status">
             {check.status === "available" && t("about.available", { version: check.latest ?? "" })}
@@ -725,19 +725,15 @@ function About({ shell, support }: { shell: Shell; support: boolean }) {
           <input
             type="checkbox"
             style={{ width: 14, height: 14, accentColor: "var(--accent)" }}
-            checked={check?.status !== "unconfigured" && autoCheck}
-            disabled={!check || check.status === "unconfigured" || !!error}
-            onChange={(e) => {
-              setAutoCheck(e.target.checked);
-              try {
-                localStorage.setItem("fury.update.auto", e.target.checked ? "on" : "off");
-              } catch {
-                /* a private window: the choice lasts this session */
-              }
-            }}
+            checked={ready && updates.autoCheck}
+            disabled={!ready}
+            onChange={e => updates.changeAuto(e.target.checked)}
           />
           {t("about.autoCheck")}
         </label>
+        {updates.saveFailed && <p className="warn" role="alert">
+          {t("pw.storageFailed")} <button onClick={() => updates.changeAuto(updates.autoCheck)}>{t("pw.retryStorage")}</button>
+        </p>}
 
         {/* Said plainly rather than implied by a missing button: an application
             that could silently replace itself is exactly what this one must not

@@ -469,8 +469,15 @@ publisher configures a signed update channel; that state is not a claim of
 being up to date. Use the maintainer's installer for manual updates and retain
 your previous installer and a manual data backup.
 
-When a configured publisher channel has a newer version, a bar offers **Update**:
-Fury downloads it, checks its signature, installs it and restarts. Profiles,
+With a signed channel, **Settings → About** lets you turn automatic checks on
+or off immediately. When enabled, Fury checks at startup, when you switch it
+on, and every six hours while it stays open. If saving fails, the choice lasts
+in this window. Select **Retry saving preferences** before closing Fury.
+
+**Check for updates** works even with automatic checks off. It also brings back
+a release you postponed with **Later**. Close Settings to see the update bar.
+Only **Update** starts installation.
+Fury downloads the release, checks its signature, installs it and restarts. Profiles,
 proxies and settings stay. Close open browser environments and cloud devices
 first. Failed signature or signed-version verification keeps the current
 application; it never opens an unverified installer link. Publisher setup is
@@ -694,7 +701,7 @@ In local mode, open **Settings → Data → Local backup & recovery**.
 
 The backup includes local projects, environments, proxy credentials, account
 storage and portable Cookies. It also saves the theme, language, time display,
-automatic update preference, proxy sort and local workspace views and columns.
+automatic check preference, proxy sort and local workspace views and columns.
 Browser engines, caches and logs are excluded. Install matching engine versions
 in the restored copy.
 Team sign-ins and organisation keys are not transferred. Browser passwords

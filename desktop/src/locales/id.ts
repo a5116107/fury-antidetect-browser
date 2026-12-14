@@ -449,7 +449,7 @@ export const id: Record<Key, string> = {
   "about.checkUpdates": "Periksa pembaruan",
   "about.checking": "Memeriksa…",
   "about.upToDate": "Ini rilis terbaru.",
-  "about.autoCheck": "Periksa versi baru saat Fury dimulai",
+  "about.autoCheck": "Periksa pembaruan saat Fury dimulai dan setiap 6 jam",
   "about.available": "Versi {version} telah dirilis.",
   "about.unreachable": "Tidak dapat menjangkau feed rilis.",
   "about.noAutoInstall": "Fury memeriksa, dan tidak pernah memasang sendiri. Mengganti aplikasi tanpa diminta adalah kekuasaan yang tidak seharusnya dimiliki browser anti-deteksi atas akun-akun yang dipegangnya, jadi pembaruan tetap menjadi keputusan Anda.",

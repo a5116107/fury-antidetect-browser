@@ -446,7 +446,7 @@ def desktop_smoke(desktop, client, home, expected_version=None, update_channel=N
                     assert button(('About', '关于'),(Atspi.Role.PAGE_TAB,)).get_action_iface().do_action(0)
                     button(('Locally maintained build.', 'Локальная сборка.', '当前为本地维护版本'),None,True)
                     assert not button(('Check for updates', '检查更新')).get_state_set().contains(Atspi.StateType.ENABLED)
-                    automatic=button(('Check for a new version when Fury starts', 'Fury 启动时检查新版本'),(Atspi.Role.CHECK_BOX,))
+                    automatic=button(('Check for updates when Fury starts and every 6 hours', 'Fury 启动时及之后每 6 小时检查更新'),(Atspi.Role.CHECK_BOX,))
                     assert not automatic.get_state_set().contains(Atspi.StateType.ENABLED)
                     assert not automatic.get_state_set().contains(Atspi.StateType.CHECKED)
                     for width,height in [(900,560),(1280,800)]:
