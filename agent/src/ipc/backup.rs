@@ -51,12 +51,7 @@ impl Agent {
                         agent.backup_jobs.stage(&id, "creating");
                         let summary = crate::backup::create(&agent.store, &paths::data_dir(), std::path::Path::new(&directory),
                             &material, ui, crate::backup::DEFAULT_LIMIT, cancel).await?;
-                        let mut history: Vec<crate::backup::Summary> = agent.store.local_value("backup_history").await?
-                            .map(serde_json::from_value).transpose()?.unwrap_or_default();
-                        history.insert(0, summary.clone());
-                        history.truncate(1000);
-                        agent.store.save_local_value("backup_history", Some(&serde_json::to_value(history)?)).await?;
-                        Ok(serde_json::to_value(summary)?)
+                        crate::backup::published_result(&agent.store, summary).await
                     }
                     Operation::Verify { path, password } => {
                         agent.backup_jobs.stage(&id, "verifying");

@@ -221,6 +221,28 @@ fn user_paths_remain_usable_by_standard_file_choosers() {
 }
 
 #[tokio::test]
+async fn unreadable_history_preserves_the_published_result_and_original_records() {
+    let root = TempDir::new("backup-history");
+    let store = Store::open_for_tests(&root.join("fury.db")).await.unwrap();
+    let directory = root.join("backups");
+    let original = serde_json::json!([{"unexpected":"retained"}]);
+    store.save_local_value("backup_history", Some(&original)).await.unwrap();
+    let summary = create(&store, &root, &directory, &key(), Default::default(), DEFAULT_LIMIT, cancel()).await.unwrap();
+    assert!(history(&store).await.is_err());
+    let result = published_result(&store, summary.clone()).await.unwrap();
+    assert_eq!(result["history_saved"], false);
+    assert_eq!(result["path"], summary.path);
+    assert_eq!(result["sha256"], file_digest(Path::new(&summary.path)).unwrap());
+    assert_eq!(store.local_value("backup_history").await.unwrap(), Some(original));
+
+    store.save_local_value("backup_history", None).await.unwrap();
+    let saved = published_result(&store, summary.clone()).await.unwrap();
+    assert_eq!(saved, serde_json::to_value(&summary).unwrap());
+    assert_eq!(history(&store).await.unwrap()[0].id, summary.id);
+    store.close_for_tests().await;
+}
+
+#[tokio::test]
 async fn an_unreadable_source_secret_is_rejected_before_publishing_a_backup() {
     let (root, store, _, proxy, _) = fixture().await;
     let mut database = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(root.join("fury.db"))).await.unwrap();

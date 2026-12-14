@@ -3683,3 +3683,10 @@ A late quota error left earlier settings changed. Read affected values before
 writing, undo completed writes in reverse order on error and acknowledge the
 pending file only after success. A blocked rollback can leave changes behind.
 Keep the retry visible to the operator. See PRODUCT_MATURITY §28.
+
+## 2026-12-15 — A published backup and its history
+
+Once a verified archive is published, a failed history update must preserve
+its completed status and usable path. Report that failure separately and leave
+unreadable history untouched. Refresh only rereads the saved list. See
+PRODUCT_MATURITY §28 for isolated SQLite failure, restart and native UI checks.

@@ -49,6 +49,28 @@ pub(crate) struct Summary {
     pub path: String,
 }
 
+pub(crate) async fn history(store: &Store) -> Result<Vec<Summary>> {
+    let saved = store.local_value("backup_history").await?;
+    Ok(saved.map(serde_json::from_value).transpose()?.unwrap_or_default())
+}
+
+async fn record_history(store: &Store, summary: &Summary) -> Result<()> {
+    let mut entries = history(store).await?;
+    entries.insert(0, summary.clone());
+    entries.truncate(1000);
+    store.save_local_value("backup_history", Some(&serde_json::to_value(entries)?)).await
+}
+
+// Publication has already succeeded. A separate history failure must not prompt a second creation.
+pub(crate) async fn published_result(store: &Store, summary: Summary) -> Result<serde_json::Value> {
+    let saved = record_history(store, &summary).await.is_ok();
+    let mut result = serde_json::to_value(summary)?;
+    if !saved {
+        result["history_saved"] = false.into();
+    }
+    Ok(result)
+}
+
 #[derive(Serialize, Deserialize)]
 struct Manifest {
     schema: u32,

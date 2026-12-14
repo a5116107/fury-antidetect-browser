@@ -726,6 +726,11 @@ the warning leaves the retry pending, and a retry can replace later edits.
 If Fury reports that it could not read local preferences, the backup has not
 started. Once local storage is available again, select **Start backup** to retry.
 
+If the file was verified but Fury could not add it to **Recent backups**, keep
+its path. Choose that file directly in **Verify backup** or **Restore a copy**.
+A history refresh reloads the saved list. It does not create another backup or
+add missing entries.
+
 The backup includes local projects, environments, proxy credentials, account
 storage and portable Cookies. It also saves the theme, language, time display,
 automatic check preference, proxy sort and local workspace views and columns.

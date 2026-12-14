@@ -1323,7 +1323,7 @@ impl Agent {
             method if method.starts_with("workflows.") => self.workflow_dispatch(&method[10..],params).await,
             "backup.start" => self.start_backup(serde_json::from_value(params)?).await,
             "backup.status" => self.backup_status().await,
-            "backup.history" => Ok(json!({"items":self.store.local_value("backup_history").await?.unwrap_or(json!([])),
+            "backup.history" => Ok(json!({"items":crate::backup::history(&self.store).await?,
                 "restored":paths::data_dir().join(".restored-workspace.json").is_file()})),
             "backup.cancel" => Ok(json!({"cancelled":self.backup_jobs.cancel(&str_param(&params, "id")?)})),
             "network.front_proxy.get" => Ok(self.store.front_proxy().await?.view()),

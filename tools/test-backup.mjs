@@ -127,10 +127,11 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
           await new Promise(resolve=>{window.failHistory=resolve});
           throw Error('backup.failed');
         }
-        const items=state==='running'&&count>4?[{...result,id:'completed',created_at:'2026-12-14T00:00:00Z'}]:[];
+        const items=state==='running'?[{...result,path:count>4?result.path:'prior.furybackup',id:'recent',created_at:'2026-12-14T00:00:00Z'}]:[];
         return {items,restored:false};
       };
       api.backupStatus=async()=>{
+        if(state==='complete')return {...status,stage:'complete',result:{...result,history_saved:false}};
         if(unknownStatus)return {...status,stage:'futureStage',error:state==='failed'?'backup.futureError':null};
         if(state==='idle')return {state:'idle',stage:'idle',id:null};
         const n=++window.reads;
@@ -277,6 +278,23 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
       await page.close();
     }
   });
+  await t.test('published archives remain visible when history cannot be written or read',async()=>{
+    const page=await open({state:'complete',historyFailure:true});
+    await page.getByRole('heading',{name:'备份已创建并完成校验'}).waitFor();
+    const status=page.locator('.backupStatus');
+    assert.match(await status.innerText(),/未能保存到最近的备份/);
+    assert.equal(await status.locator('.backupPath').innerText(),'fixture.furybackup');
+    await page.locator('.backupHistory summary').click();
+    const alert=page.getByRole('alert');await alert.waitFor();
+    assert.match(await alert.innerText(),/读取最近的备份/);
+    assert.doesNotMatch(await page.locator('.backupHistory').innerText(),/还没有|暂无|0/);
+    await page.getByRole('button',{name:'刷新状态'}).press('Enter');
+    await alert.waitFor({state:'detached'});
+    await page.locator('.backupHistory').getByText('暂无备份记录。').waitFor();
+    assert.match(await status.innerText(),/未能保存到最近的备份/);
+    assert.deepEqual(await page.evaluate(()=>[window.historyReads,window.starts.length]),[2,0]);
+    await page.close();
+  });
   await t.test('refresh sees a backup published while the status request was in flight',async()=>{
     const page=await open({state:'running',finishOnRefresh:true});
     await page.getByRole('button',{name:'刷新状态'}).click();
@@ -306,8 +324,11 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
       }
       if(state==='running'){
         await page.evaluate(()=>window.failHistory());
-        await refresh.click();
+        await refresh.waitFor();
         await page.locator('.backupHistory summary').click();
+        assert.deepEqual(await page.locator('.backupHistory strong').allTextContents(),['prior.furybackup']);
+        assert.equal(await page.locator('.backupHistory summary span').count(),0);
+        await refresh.click();
         await page.locator('.backupHistory strong',{hasText:'fixture.furybackup'}).waitFor();
         assert.equal(await page.evaluate(()=>window.historyReads),5);
         await page.getByRole('heading',{name:title}).waitFor();

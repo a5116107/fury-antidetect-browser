@@ -23,12 +23,13 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [status, setStatus] = useState<BackupStatus|null>(null);
-  const [history, setHistory] = useState<BackupSummary[]>([]);
+  const [history, setHistory] = useState<BackupSummary[] | null>(null);
   const [restored, setRestored] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string|null>(null);
-  const [historyError, setHistoryError] = useState<string|null>(null);
+  const [historyError, setHistoryError] = useState(false);
+  const historyReady = history !== null && !historyError;
   const [notice, setNotice] = useState<string|null>(null);
   const sending = useRef(false);
   const historyRequest = useRef(0);
@@ -49,12 +50,12 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
 
   const readHistory = async () => {
     const request = ++historyRequest.current;
-    const value = await api.backupHistory().catch(problem => {
-      if (request === historyRequest.current) setHistoryError(message(problem));
+    const value = await api.backupHistory().catch(() => {
+      if (request === historyRequest.current) setHistoryError(true);
       return null;
     });
     if (!value || request !== historyRequest.current) return;
-    setHistoryError(null); setHistory(value.items); setRestored(value.restored);
+    setHistoryError(false); setHistory(value.items); setRestored(value.restored);
     if (value.items.length) setDirectory(previous => previous || backupDirectory(value.items[0].path));
   };
   const showStatus = (value: BackupStatus) => {
@@ -65,7 +66,7 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
   const refresh = async () => {
     const request = ++statusRequest.current;
     historyRequest.current++;
-    setLoading(true); setError(null); setHistoryError(null);
+    setLoading(true); setError(null); setHistoryError(false);
     try {
       const value = await api.backupStatus();
       if (request === statusRequest.current) setStatus(value);
@@ -146,10 +147,11 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
       {status.error && <p className={status.state === "failed" ? "error" : "hint"}>{t(backupLabel(status.error, "backup.failed"))}</p>}
       {result && <><p>{t("backup.counts", {profiles:result.profiles,proxies:result.proxies,cookies:result.cookie_profiles,files:result.files})}{"bytes" in result && typeof result.bytes === "number" ? " · " + size(result.bytes) : ""}</p>
         <p className="backupPath" title={result.path}>{result.path}</p>
+        {"history_saved" in result && result.history_saved === false && <p className="hint">{t("backup.historyNotSaved")}</p>}
         {status.operation === "restore" && <><p className="hint">{t("backup.restoreHint")}</p><button className="primary" disabled={busy} onClick={() => void run(async () => {await api.backupOpen();setNotice(t("backup.opened"));})}>{t("backup.openCopy")}</button></>}
       </>}
     </section>}
-    {(error || historyError) && <div className="backupFeedback" role="alert"><p className="error">{error || historyError}</p><button disabled={busy || loading} onClick={() => void refresh()}>{t("backup.refresh")}</button></div>}
+    {(error || historyError) && <div className="backupFeedback" role="alert"><p className="error">{error || t("backup.historyUnavailable")}</p><button disabled={busy || loading} onClick={() => void refresh()}>{t("backup.refresh")}</button></div>}
     {notice && <p className="networkNotice" role="status">{notice}</p>}
     <form className="networkCard backupForm" onSubmit={event => {event.preventDefault(); void start();}}>
       <div className="segmented" role="group" aria-label={t("backup.title")}>{(["create","verify","restore"] as const).map(value =>
@@ -170,8 +172,15 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
       </fieldset>
       <div className="backupActions"><p className="hint">{t("backup.autoOff")}</p><button type="submit" className="primary" disabled={disabled || invalid}>{t(busy ? "backup.starting" : operation === "create" ? "backup.startCreate" : operation === "verify" ? "backup.startVerify" : "backup.startRestore")}</button></div>
     </form>
-    <details className="backupHistory"><summary>{t("backup.historyTitle")} <span>{history.length}</span></summary><p className="hint">{t("backup.historyHint")}</p>
-      {!history.length ? <p>{t("backup.historyEmpty")}</p> : <ul>{history.slice(0,20).map(item => <li key={item.id}><div><strong title={item.path}>{filename(item.path)}</strong><span>{new Date(item.created_at).toLocaleString(resolved)} · {size(item.bytes)}</span></div><button disabled={disabled} onClick={() => {setOperation("verify");setArchive(item.path);setPassword("");setConfirmation("");document.getElementById("backup-password")?.focus();}}>{t("backup.verify")}</button></li>)}</ul>}
+    <details className="backupHistory"><summary>{t("backup.historyTitle")} {historyReady && <span>{history.length}</span>}</summary><p className="hint">{t("backup.historyHint")}</p>
+      {historyReady && history.length === 0 && <p>{t("backup.historyEmpty")}</p>}
+      {!!history?.length && <ul>{history.slice(0,20).map(item => <li key={item.id}>
+        <div><strong title={item.path}>{filename(item.path)}</strong><span>{new Date(item.created_at).toLocaleString(resolved)} · {size(item.bytes)}</span></div>
+        <button disabled={disabled} onClick={() => {
+          setOperation("verify"); setArchive(item.path); setPassword(""); setConfirmation("");
+          document.getElementById("backup-password")?.focus();
+        }}>{t("backup.verify")}</button>
+      </li>)}</ul>}
     </details>
   </section>;
 }
