@@ -4,19 +4,28 @@ import { newWorkspacePrefs, sanitizeWorkspace, type WorkspacePrefs } from "./pro
 
 const legacySortKey = "fury.sort.profiles";
 
+export type WorkspaceError = "" | "pw.readFailed" | "pw.storageInvalid" | "pw.storageFailed"
+  | "pw.groupingInvalid" | "pw.editRejected";
+
 /** Per-operator presentation preferences, never a second profile inventory. */
 export function useProfileWorkspace(scope: string) {
   const key = `fury.workspace.profiles:${scope}`;
-  const read = () => {
+  const read = (): { prefs: WorkspacePrefs; error: WorkspaceError; migrate: boolean } => {
+    let raw: string | null, legacy: string | null;
     try {
-      const raw = localStorage.getItem(key);
+      raw = localStorage.getItem(key);
+      legacy = raw === null && scope === "local" ? localStorage.getItem(legacySortKey) : null;
+    } catch {
+      // A failed read tells us nothing about the saved content. Keep it untouched.
+      return { prefs: newWorkspacePrefs(), error: "pw.readFailed", migrate: false };
+    }
+    try {
       if (raw === null) {
         const prefs = newWorkspacePrefs();
-        const legacy = scope === "local" ? localStorage.getItem(legacySortKey) : null;
         if (legacy === null) return { prefs, error: "", migrate: false };
         return { prefs: sanitizeWorkspace({ ...prefs, sort: JSON.parse(legacy) }), error: "", migrate: true };
       }
-      let error = "";
+      let error: WorkspaceError = "";
       const prefs = sanitizeWorkspace(JSON.parse(raw), () => { error = "pw.groupingInvalid"; });
       return { prefs, error, migrate: false };
     } catch { return { prefs: newWorkspacePrefs(), error: "pw.storageInvalid", migrate: false }; }
@@ -32,7 +41,8 @@ export function useProfileWorkspace(scope: string) {
   const visible = state.owner === owner ? state : latest.current;
   const isCurrent = () => owner === session.current && owner.live;
   const save = (prefs: WorkspacePrefs, explicitRecovery = false) => {
-    if (!isCurrent() || (latest.current.error === "pw.storageInvalid" && !explicitRecovery)) return false;
+    const previousError = latest.current.error;
+    if (!isCurrent() || previousError === "pw.readFailed" || (previousError === "pw.storageInvalid" && !explicitRecovery)) return false;
     let clean: WorkspacePrefs;
     try {
       clean = sanitizeWorkspace(prefs, () => { throw new Error("pw.editRejected"); });
@@ -44,24 +54,28 @@ export function useProfileWorkspace(scope: string) {
       }
       return false;
     }
-    let error = "";
+    let error: WorkspaceError = "";
     try { localStorage.setItem(key, JSON.stringify(clean)); }
     catch { error = "pw.storageFailed"; }
     if (scope === "local" && error !== "pw.storageFailed") {
       // Only retire the old sort after a durable write. A later save can retry cleanup.
       try { localStorage.removeItem(legacySortKey); } catch { /* The workspace already takes precedence. */ }
     }
-    const next = { prefs: clean, error, owner, migrate: false }; latest.current = next; setState(next);
+    latest.current = { prefs: clean, error, owner, migrate: false };
+    setState(latest.current);
     return true;
+  };
+  const reload = () => {
+    latest.current = { ...read(), owner };
+    if (latest.current.migrate) return save(latest.current.prefs);
+    setState(latest.current);
+    return !latest.current.error;
   };
   useEffect(() => {
     owner.live = true;
     // Only a committed session may migrate. Recheck for a newer write before saving.
-    if (latest.current.migrate) {
-      latest.current = { ...read(), owner };
-      if (latest.current.migrate) save(latest.current.prefs);
-    }
-    setState(latest.current);
+    if (latest.current.migrate) reload();
+    else setState(latest.current);
     return () => { owner.live = false; };
   }, [owner]);
   return { prefs: visible.prefs, error: visible.error, isCurrent, update: (change: (p: WorkspacePrefs) => WorkspacePrefs) => {
@@ -73,5 +87,10 @@ export function useProfileWorkspace(scope: string) {
     if (error === "pw.groupingInvalid") return save(prefs);
     return error === "pw.storageInvalid" && save(newWorkspacePrefs(), true);
   },
-  retry: () => save(latest.current.prefs) };
+  retry: () => {
+    if (!isCurrent()) return false;
+    const { error, prefs } = latest.current;
+    if (error === "pw.readFailed") return reload();
+    return error === "pw.storageFailed" && save(prefs);
+  } };
 }

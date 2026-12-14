@@ -3,14 +3,16 @@ import { useEffect, useState } from "react";
 import type { Project } from "../api";
 import { useI18n } from "../i18n";
 import { groupViewPreferences, PROFILE_COLUMNS, viewFiltersFit, viewNameValid, type ProfileFilters, type ProfileView, type WorkspacePrefs } from "../profileWorkspace";
+import type { WorkspaceError } from "../useProfileWorkspace";
 import { useAsk } from "./Ask";
 
-export function ProfileViews({ prefs, filters, active, projects, onApply, onChange, error, onReset, onRetry, disabled }: {
+export function ProfileViews({ prefs, filters, active, projects, onApply, onChange, error, onReset, onRetry, disabled: busy }: {
   prefs: WorkspacePrefs; filters: ProfileFilters; active: Project | null; projects: Project[];
   onApply: (view: ProfileView) => boolean | Promise<boolean>; onChange: (change: (prefs: WorkspacePrefs) => WorkspacePrefs) => boolean;
-  error: string; onReset: () => void; onRetry: () => void; disabled: boolean;
+  error: WorkspaceError; onReset: () => void; onRetry: () => void; disabled: boolean;
 }) {
   const { t } = useI18n(); const { ask, dialog } = useAsk();
+  const disabled = busy || error === "pw.readFailed" || error === "pw.storageInvalid";
   const [chosen, setChosen] = useState(""), [message, setMessage] = useState("");
   const [filterWarning, setFilterWarning] = useState(false);
   useEffect(() => { setFilterWarning(false); }, [filters.query, filters.tag, filters.stage]);
@@ -73,7 +75,8 @@ export function ProfileViews({ prefs, filters, active, projects, onApply, onChan
     <details className="profileColumnMenu"><summary>{t("pw.columns")}</summary><div>{PROFILE_COLUMNS.map(column => <label key={column}><input type="checkbox" disabled={disabled} checked={prefs.columns.includes(column)} onChange={e => {const checked=e.target.checked; onChange(p => ({ ...p, columns: checked ? [...p.columns, column] : p.columns.filter(c => c !== column) }));}} />{t(`pw.column.${column}`)}</label>)}</div></details>
     {missingProject && <p className="warn" role="alert">{t("pw.missingProject")}</p>}
     {(filterWarning || message) && <p className="warn" role="alert">{filterWarning ? t("pw.filtersTooLong") : message}</p>}
-    {error && <p className="warn" role="alert">{t(error as "pw.storageInvalid")}{" "}
+    {error && <p className="warn" role="alert">{t(error)}{" "}
+      {error === "pw.readFailed" && <button onClick={onRetry}>{t("pw.retryRead")}</button>}
       {error === "pw.storageFailed" && <button onClick={onRetry}>{t("pw.retryStorage")}</button>}
       {error === "pw.groupingInvalid" && <button onClick={onReset}>{t("pw.recoverGrouping")}</button>}
       {error === "pw.storageInvalid" && <button onClick={onReset}>{t("pw.resetStorage")}</button>}

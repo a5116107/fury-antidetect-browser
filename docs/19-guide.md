@@ -728,10 +728,15 @@ Team sign-ins and organisation keys are not transferred. Browser passwords
 encrypted by the operating system need separate checking on another machine.
 
 An older profile sort is imported only when local workspace preferences are
-absent. Team views stay separate. If a write fails, keep the window open, free
-local storage and select **Retry saving preferences**. This saves the latest
-changes. **Reset workspace preferences** replaces unreadable preferences for
-the current workspace, including saved views and favorites. Profiles are kept.
+absent. Team views stay separate.
+
+- If local storage is unavailable, select **Retry reading preferences** when
+  access returns. Wait for your settings to load before making changes.
+- If a write fails, keep the window open, free local storage and select
+  **Retry saving preferences** to save your latest changes.
+- If the saved data is invalid, **Reset workspace preferences** clears the
+  current workspace’s saved views, favorites and display settings. Profiles
+  are kept.
 
 Recovery preserves the current workspace. The new copy starts with API access
 disabled, old API tokens revoked and scheduled tasks paused; review its routes,

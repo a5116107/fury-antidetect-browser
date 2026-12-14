@@ -3669,3 +3669,10 @@ teardown. The subsequent path check found zero matching processes. Automatic
 approval rejected the original Remove-Item request before execution (blocked by policy).
 The host operator owns release of that cleanup for `%TEMP%\fury-view-edit-7x4eVa`
 (533 files, 42,125,203 bytes). Preserve this directory until the host permits removal.
+
+## 2026-12-15 — Workspace storage access and validation
+
+This clarifies the reset rule above. Reading a workspace key or legacy sort can
+fail before any content is available. In that case block writes and retry the
+read in the same workspace. Offer reset only after retrieving invalid content.
+Keep the separate group recovery and pending write retry. See ENVIRONMENT_WORKSPACE §41.
