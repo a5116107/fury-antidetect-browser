@@ -48,7 +48,7 @@ import { proxyActionKey, type ProxyAction } from "./proxyAction";
 import { ProfileViews } from "./components/ProfileViews";
 import { ProfileAnnotations } from "./components/ProfileAnnotations";
 import { useProfileWorkspace } from "./useProfileWorkspace";
-import { matchingProfiles, profileKey, profileListScope, recordProfileUse, type ProfileView, type ProfileFilters } from "./profileWorkspace";
+import { EMPTY_PROFILE_FILTERS, matchingProfiles, profileKey, profileListScope, recordProfileUse, type ProfileView, type ProfileFilters } from "./profileWorkspace";
 import { nextSort } from "./sort";
 
 /** What the browser build the agent asks for changes, for the bar that offers
@@ -234,11 +234,15 @@ export function App() {
   useEffect(()=>{if(view!=="devices")setTaskDeviceId(undefined);},[view]);
   const [openOnly, setOpenOnly] = useState(false);
   const workspaceFilters: ProfileFilters = { query, tag, stage, openOnly, favoritesOnly };
+  const setWorkspaceFilters = (filters: ProfileFilters) => {
+    setQuery(filters.query); setTag(filters.tag); setStage(filters.stage);
+    setOpenOnly(filters.openOnly); setFavoritesOnly(filters.favoritesOnly);
+  };
   useEffect(() => {
     setSelected(new Set());
   }, [query, tag, stage, openOnly, favoritesOnly, active?.id, active?.origin, workspaceScope]);
   useEffect(() => {
-    setQuery(""); setTag(""); setStage(""); setOpenOnly(false); setFavoritesOnly(false); setAnnotations(null); setCookiesFor(null);
+    setWorkspaceFilters(EMPTY_PROFILE_FILTERS); setAnnotations(null); setCookiesFor(null);
     setShared([]); setHealthFor(null); setExtFor(null); setNetFor(null); setPaletteOpen(false);
     setEditing(undefined); setBulk(undefined); setCsv(false); setGologin(false);
   }, [workspaceScope]);
@@ -249,7 +253,7 @@ export function App() {
       if (groupDraftDirty.current && await ask({title: t("cm.unsaved"), confirmLabel: t("ux.draftDiscard"), danger: true}) === null) return false;
       if (!workspace.isCurrent()) return false;
       setActive(v.project ? projects.find(p => p.id === v.project!.id && p.origin === v.project!.origin) ?? null : null);
-      setQuery(v.query); setTag(v.tag); setStage(v.stage); setOpenOnly(v.openOnly); setFavoritesOnly(v.favoritesOnly);
+      setWorkspaceFilters(v);
       workspace.update(p => ({ ...p, columns: v.columns, sort: v.sort, grouping: v.grouping ? {...p.grouping, ...structuredClone(v.grouping)} : p.grouping }));
       setSelected(new Set());
       return true;
@@ -1522,7 +1526,7 @@ export function App() {
               </span>
             </label>
             <label className="profileFieldToggle"><input type="checkbox" checked={favoritesOnly} onChange={e => setFavoritesOnly(e.target.checked)} />{t("pw.favorites")}</label>
-            {(query || tag || stage || openOnly || favoritesOnly) && <button className="ghost" onClick={() => { setQuery(""); setTag(""); setStage(""); setOpenOnly(false); setFavoritesOnly(false); }}>{t("pw.reset")}</button>}
+            {(query || tag || stage || openOnly || favoritesOnly) && <button className="ghost" onClick={() => setWorkspaceFilters(EMPTY_PROFILE_FILTERS)}>{t("pw.reset")}</button>}
             <div className="spacer" />
             <IconButton
               icon="refresh"

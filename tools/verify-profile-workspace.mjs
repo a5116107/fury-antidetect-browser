@@ -91,6 +91,10 @@ assert.equal(sanitizeWorkspace(prefs).views[0].sort.dir,'desc');
 for(const raw of [{},null,{...prefs,columns:['secret']},{...prefs,views:[...prefs.views,...prefs.views]},{...prefs,sort:{key:'unknown',dir:'asc'}}])assert.throws(()=>sanitizeWorkspace(raw));
 assert.equal(viewNameValid('界'.repeat(27)),false);
 assert.equal(viewNameValid(' Daily '),true);
+const fullViews=Array.from({length:30},(_,i)=>({...prefs.views[0],id:`v${i}`,name:`View ${i}`}));
+assert.equal(sanitizeWorkspace({...prefs,views:fullViews}).views.length,30);
+assert.throws(()=>sanitizeWorkspace({...prefs,views:[...fullViews,...prefs.views]}));
+assert.throws(()=>sanitizeWorkspace({...prefs,views:[...prefs.views,{...prefs.views[0],id:'other',name:' DAILY '}]}));
 console.log('PASS bounded persisted view/column/sort contract and corrupt/duplicate/UTF-8 recovery');
 const {grouping:ignoredGrouping,...legacy}=prefs;
 const migrated=sanitizeWorkspace(legacy);
@@ -442,6 +446,16 @@ if(process.argv.includes('--hooks')) {
   await button('删除视图').click();await page.locator('#ask-confirm').click();
   assert.deepEqual((await stored()).views,[]);await alert.waitFor({state:'detached'});
   assert.deepEqual(errors,[]);console.log('WORKSPACE_MISSING_PROJECT: PASS (origin + ID, rename, explicit reapply, cancellation, removal and delete)');
+  await page.evaluate(views=>window.activeWorkspace.update(p=>({...p,views})),fullViews.slice(0,29));
+  await button('保存视图').click();await submitName(' Daily ');
+  const full=await stored();assert.equal(full.views.length,30);assert.equal(full.views.at(-1).name,'Daily');
+  await button('保存视图').click();await submitName('Overflow');
+  await alert.filter({hasText:'30'}).waitFor();assert.deepEqual(await stored(),full);
+  await button('重命名视图').click();await submitName(' VIEW 1 ');
+  await alert.filter({hasText:'30'}).waitFor();assert.deepEqual(await stored(),full);
+  await button('重命名视图').click();await submitName(' DAILY ');await alert.waitFor({state:'detached'});
+  full.views.at(-1).name='DAILY';assert.deepEqual(await stored(),full);
+  assert.deepEqual(errors,[]);console.log('WORKSPACE_VIEW_CAP: PASS (30 accepted, 31 rejected, duplicate rejected, case-only rename at capacity)');
  } finally {await browser.close()}
 }
 

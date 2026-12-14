@@ -3,7 +3,7 @@ import type { Origin, Profile, Project } from "./api";
 import type { SortState } from "./sort";
 
 export const PROFILE_COLUMNS = ["project", "proxy", "status", "lastOpened", "notes"] as const;
-export const PROFILE_SORT_KEYS = ["name", "project", "proxy", "status", "lastOpened", "manual"] as const;
+const PROFILE_SORT_KEYS = ["name", "project", "proxy", "status", "lastOpened", "manual"] as const;
 export type ProfileColumn = typeof PROFILE_COLUMNS[number];
 export type ProfileSortKey = typeof PROFILE_SORT_KEYS[number];
 export interface ProfileFilters { query: string; tag: string; stage: string; openOnly: boolean; favoritesOnly: boolean }
@@ -46,6 +46,7 @@ export function recordProfileUse(prefs: WorkspacePrefs, profile: Pick<Profile, "
   return {...prefs, grouping: {...prefs.grouping, recentProfiles,
     recentUsedAt: Object.fromEntries(recentProfiles.filter(ref => times[ref] !== undefined).map(ref => [ref, times[ref]]))}};
 }
+export const MAX_SAVED_VIEWS = 30;
 export const viewNameValid = (name: string) => typeof name === "string" && !!name.trim() && bounded(name.trim(), 80) && !/[\u0000-\u001f\u007f]/.test(name);
 export const viewFiltersFit = (filters: ProfileFilters) =>
   bounded(filters.query, 500) && bounded(filters.tag, 160) && bounded(filters.stage, 160);
@@ -87,7 +88,7 @@ export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void)
       return newGroupPresentation();
     }
   };
-  if (!Array.isArray(x.views) || x.views.length > 30) throw new Error("pw.storageInvalid");
+  if (!Array.isArray(x.views) || x.views.length > MAX_SAVED_VIEWS) throw new Error("pw.storageInvalid");
   const ids = new Set<string>(), names = new Set<string>();
   const views = x.views.map(v => {
     if (!v || !bounded(v.id, 80) || !v.id || ids.has(v.id) || !viewNameValid(v.name) || names.has(v.name.trim().toLowerCase())

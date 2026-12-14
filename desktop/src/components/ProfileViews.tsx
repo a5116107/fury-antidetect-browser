@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { Project } from "../api";
 import { useI18n } from "../i18n";
-import { groupViewPreferences, PROFILE_COLUMNS, viewFiltersFit, viewNameValid, type ProfileFilters, type ProfileView, type WorkspacePrefs } from "../profileWorkspace";
+import { groupViewPreferences, MAX_SAVED_VIEWS, PROFILE_COLUMNS, viewFiltersFit, viewNameValid, type ProfileFilters, type ProfileView, type WorkspacePrefs } from "../profileWorkspace";
 import type { WorkspaceError } from "../useProfileWorkspace";
 import { useAsk } from "./Ask";
 
@@ -46,16 +46,20 @@ export function ProfileViews({ prefs, filters, active, projects, onApply, onChan
   const named = async (rename: boolean) => {
     if (!rename && !checkFilters()) return;
     if (rename) setFilterWarning(false);
-    const name = await ask({ title: t(rename ? "pw.renameView" : "pw.saveView"), placeholder: t("pw.viewName"), initial: rename ? current?.name : "", confirmLabel: t("ui.save") });
-    if (name === null) return;
+    const input = await ask({ title: t(rename ? "pw.renameView" : "pw.saveView"), placeholder: t("pw.viewName"), initial: rename ? current?.name : "", confirmLabel: t("ui.save") });
+    if (input === null) return;
+    const name = input.trim(), normalized = name.toLowerCase();
     const id = rename ? chosen : crypto.randomUUID();
     let changed = false;
     const saved = onChange(p => {
-      if (!viewNameValid(name) || (!rename && p.views.length >= 30) || p.views.some(v => v.id !== (rename ? chosen : "") && v.name.toLowerCase() === name.trim().toLowerCase())) { setMessage(t("pw.nameInvalid")); return p; }
-      const previous = p.views.find(v => v.id === chosen);
+      if (!viewNameValid(input) || (!rename && p.views.length >= MAX_SAVED_VIEWS)
+        || p.views.some(v => v.id !== id && v.name.toLowerCase() === normalized)) {
+        setMessage(t("pw.nameInvalid"));
+        return p;
+      }
+      const previous = rename && p.views.find(v => v.id === id);
       if (rename && !previous) { setMessage(t("pw.viewChanged")); return p; }
-      const view: ProfileView = rename && previous ? {...previous, name: name.trim()}
-        : {...snapshot(p), id, name: name.trim()};
+      const view: ProfileView = previous ? {...previous, name} : {...snapshot(p), id, name};
       changed = true;
       return {...p, views: rename ? p.views.map(v => v.id === id ? view : v) : [...p.views, view]};
     });
