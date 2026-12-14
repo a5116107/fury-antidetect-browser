@@ -1083,6 +1083,21 @@ SendKeys/重复X11输入实现；副本客户端按生产规则计算独立socke
 验证器生命周期/原生socket/空白截图回归：Windows15项（11通过/4平台跳过），
 Linux15项（13通过/2平台跳过），独立显示成功/失败/重复运行均回收且还原环境。
 
+### PM14.2 / PM14.3 本地偏好与 EW18 旧排序迁移（2026-12-14）
+
+- `shared/backup-preferences.json` 统一桌面采集、Agent 校验、宿主读取及前端应用的七个键。
+  新备份仅收录精确匹配项。旧 schema 1 归档先按原规则限制单值 2 MiB、总量 4 MiB，
+  再丢弃旧排序和本地工作台前缀下的过时项。团队键与账号字段仍拒绝。已生成的旧恢复
+  文件在传给 WebView 前再次过滤，成功应用后才清理。
+- 仅本地工作台缺失时迁移旧排序。已有空串或损坏原文留待明确重置。写入失败时保留
+  当前窗口的选择和旧键，重试保存最新状态。持久化完成后清理旧键失败，仍优先读取新偏好。
+- Windows `cargo test --locked --offline --workspace` 共 1000 通过、0 失败、2 原有忽略。
+  Linux Rust 1.100.0 `cargo +1.100.0 test --locked --offline -p fury-agent -p fury-desktop -- backup::`
+  通过 19+1 项，覆盖隔离加密备份、恢复文件读回和宿主确认。`node --test tools/test-backup.mjs`
+  通过 4 项。`node tools/verify-profile-workspace.mjs --hooks` 在 Edge StrictMode 中点击中文
+  重试和重置控件，刷新后读回备注列和降序设置。TypeScript、Vite 内存构建和开发加载通过。
+  本轮覆盖组件和隔离文件流程，正式签名更新、第二台实体机恢复和 RTO 仍待实测。
+
 ## 29. PM14 启动稳定性与安装回归（2026-11-29）
 
 本轮观察到Windows安装版主窗口39372关联1071个Agent。原服务进程1880仍能返回

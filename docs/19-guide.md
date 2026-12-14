@@ -693,10 +693,18 @@ In local mode, open **Settings → Data → Local backup & recovery**.
    **Open independent copy** opens a separate Fury window for that workspace.
 
 The backup includes local projects, environments, proxy credentials, account
-storage, portable Cookies and supported preferences. Browser engines, caches
-and logs are excluded; install matching engine versions in the restored copy.
+storage and portable Cookies. It also saves the theme, language, time display,
+automatic update preference, proxy sort and local workspace views and columns.
+Browser engines, caches and logs are excluded. Install matching engine versions
+in the restored copy.
 Team sign-ins and organisation keys are not transferred. Browser passwords
 encrypted by the operating system need separate checking on another machine.
+
+An older profile sort is imported only when local workspace preferences are
+absent. Team views stay separate. If a write fails, keep the window open, free
+local storage and select **Retry saving preferences**. This saves the latest
+changes. **Reset workspace preferences** replaces unreadable preferences for
+the current workspace, including saved views and favorites. Profiles are kept.
 
 Recovery preserves the current workspace. The new copy starts with API access
 disabled, old API tokens revoked and scheduled tasks paused; review its routes,

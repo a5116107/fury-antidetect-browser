@@ -10,6 +10,7 @@ use std::{collections::{BTreeMap, HashSet}, fs::File, io::{Read, Write}, path::{
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use fury_shared::backup_preference_key;
 use crate::{store::Store, tmp::TempDir, vault::Vault};
 
 const ROOTS: &[&str] = &["profiles", "devices", "personas", "blocklists", "extensions", "templates.json",
@@ -111,11 +112,19 @@ fn allowed_file(path: &Path) -> bool {
     rest.components().next().is_some_and(|part| ROOTS.iter().any(|root| part.as_os_str() == *root))
 }
 
-fn validated_ui(ui: BTreeMap<String, String>) -> Result<BTreeMap<String, String>> {
+enum UiSource { Snapshot, Archive }
+
+fn validated_ui(mut ui: BTreeMap<String, String>, source: UiSource) -> Result<BTreeMap<String, String>> {
+    // Enforce both limits before dropping obsolete entries from schema 1 archives.
     ensure!(serde_json::to_vec(&ui)?.len() as u64 <= MAX_METADATA / 2, "backup.preferencesTooLarge");
-    ensure!(ui.iter().all(|(key, value)| value.len() <= 2 * 1024 * 1024 &&
-        (matches!(key.as_str(), "fury.theme" | "fury.language" | "fury.when" | "fury.update.auto")
-            || key.starts_with("fury.workspace.profiles:local") || key.starts_with("fury.sort."))), "backup.preferencesInvalid");
+    for (key, value) in &ui {
+        ensure!(value.len() <= 2 * 1024 * 1024, "backup.preferencesInvalid");
+        if !backup_preference_key(key) {
+            ensure!(matches!(source, UiSource::Archive) && (key.starts_with("fury.sort.")
+                || key.starts_with("fury.workspace.profiles:local")), "backup.preferencesInvalid");
+        }
+    }
+    if matches!(source, UiSource::Archive) { ui.retain(|key, _| backup_preference_key(key)); }
     Ok(ui)
 }
 
@@ -220,11 +229,11 @@ fn unpack<R: Read>(reader: R, dest: Option<&Path>, cancel: &AtomicBool) -> Resul
             ensure!(safe_relative(&path) && entry.header().entry_type().is_file() && seen.insert(path.clone()), "backup.pathInvalid");
             if path == Path::new("manifest.json") {
                 ensure!(manifest.is_none() && entries.is_empty(), "backup.manifestInvalid");
-                let value: Manifest = serde_json::from_slice(&read_metadata(&mut entry, MAX_METADATA)?)?;
+                let mut value: Manifest = serde_json::from_slice(&read_metadata(&mut entry, MAX_METADATA)?)?;
                 ensure!(value.schema == 1 && uuid::Uuid::parse_str(&value.id).is_ok() && version_supported(&value.app_version), "backup.versionUnsupported");
                 ensure!(crate::bundle::decode_key(&value.vault_key).is_some(), "backup.sourceVaultInvalid");
                 ensure!(value.cookie_keys.iter().all(|(id, key)| uuid::Uuid::parse_str(id).is_ok() && crate::bundle::decode_key(key).is_some()), "backup.cookieKeyInvalid");
-                validated_ui(value.ui.clone())?;
+                value.ui = validated_ui(value.ui, UiSource::Archive)?;
                 manifest = Some(value);
                 continue;
             }
@@ -275,7 +284,7 @@ pub(crate) async fn create(store: &Store, home: &Path, directory: &Path, materia
     ui: BTreeMap<String, String>, limit: u64, cancel: Arc<AtomicBool>) -> Result<Summary> {
     cancelled(&cancel)?;
     ensure!(limit >= 1024 && limit <= MAX_DECODED, "backup.sizeLimit");
-    let ui = validated_ui(ui)?;
+    let ui = validated_ui(ui, UiSource::Snapshot)?;
     let home = home.canonicalize()?;
     std::fs::create_dir_all(directory)?;
     let directory = directory.canonicalize()?;

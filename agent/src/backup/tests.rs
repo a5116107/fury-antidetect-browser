@@ -44,8 +44,9 @@ async fn a_full_snapshot_preserves_ids_wal_data_and_independently_rewraps_secret
     store.save_local_api_settings(&crate::store::LocalApiSettings { enabled:true, port:35000, ..Default::default() }).await.unwrap();
     store.create_api_token("Retained original token", &"ab".repeat(32), &["status:read".into()], None).await.unwrap();
     store.save_local_value("backup_history", Some(&serde_json::json!([{"path":"DO_NOT_DELETE_SOURCE_BACKUPS"}]))).await.unwrap();
-    let summary = create(&store, &root, &directory, &material,
-        BTreeMap::from([("fury.theme".into(), "light".into())]), DEFAULT_LIMIT, cancel()).await.unwrap();
+    let ui = BTreeMap::from([("fury.theme".into(), "light".into()),
+        ("fury.sort.profiles".into(), r#"{"key":"name","dir":"desc"}"#.into())]);
+    let summary = create(&store, &root, &directory, &material, ui.clone(), DEFAULT_LIMIT, cancel()).await.unwrap();
     assert_eq!((summary.profiles, summary.proxies), (1, 1));
     assert_eq!(summary.cookie_profiles, 0);
     let file = Path::new(&summary.path);
@@ -59,6 +60,8 @@ async fn a_full_snapshot_preserves_ids_wal_data_and_independently_rewraps_secret
     let other_vault = Vault::for_tests([9; 32]);
     let result = restore(file, "a real recovery passphrase", &target, &other_vault, &cancel()).await.unwrap();
     assert_eq!(result.profiles, 1);
+    let restored_ui = std::fs::read(target.join(".restore-ui.json")).unwrap();
+    assert_eq!(serde_json::from_slice::<BTreeMap<String, String>>(&restored_ui).unwrap(), ui);
     assert_eq!(std::fs::read(target.join("profiles").join(&profile).join("Default/Local Storage/account.data")).unwrap(), b"PRESERVED_ACCOUNT_STORAGE");
     assert_eq!(std::fs::read(target.join("devices").join(&device_id).join("avds/FuryDevice.avd/userdata-qemu.img")).unwrap(),b"PRESERVED_ANDROID_APP_DATA");
     assert!(!target.join("profiles").join(&profile).join("Default/Cache").exists());
@@ -133,16 +136,61 @@ async fn snapshot_metadata_does_not_follow_later_live_database_edits() {
 }
 
 #[test]
-fn paths_preferences_and_unsupported_versions_are_rejected() {
+fn invalid_paths_versions_and_short_passphrases_are_rejected() {
     for path in ["../outside", "/root/file", "workspace/C:secret", "workspace/a\\..\\secret"] {
         assert!(!safe_relative(Path::new(path)), "{path}");
     }
     assert!(safe_relative(&Path::new("workspace").join("profiles").join("account").join("file")));
-    assert!(validated_ui(BTreeMap::from([("fury.token".into(), "DO_NOT_BACK_UP_LOGIN_TOKEN".into())])).is_err());
-    assert!(validated_ui(BTreeMap::from([("fury.workspace.profiles:local".into(), "{}".into())])).is_ok());
     assert!(!version_supported("999.0.0")); assert!(!version_supported("0.7.99"));
     assert!(version_supported(env!("CARGO_PKG_VERSION")));
     assert!(KeyMaterial::derive("short").is_err());
+}
+
+#[test]
+fn backup_accepts_only_known_local_preferences() {
+    let entry = |key: &str| BTreeMap::from([(key.to_owned(), "fixture".to_owned())]);
+    for key in ["fury.theme", "fury.language", "fury.when", "fury.update.auto",
+        "fury.sort.profiles", "fury.sort.proxies", "fury.workspace.profiles:local"] {
+        assert_eq!(validated_ui(entry(key), UiSource::Snapshot).unwrap(), entry(key));
+        assert_eq!(validated_ui(entry(key), UiSource::Archive).unwrap(), entry(key));
+    }
+    for key in ["fury.sort.", "fury.sort.retired", "fury.workspace.profiles:local-old",
+        "fury.workspace.profiles:local:other"] {
+        assert!(validated_ui(entry(key), UiSource::Snapshot).is_err(), "{key}");
+        assert!(validated_ui(entry(key), UiSource::Archive).unwrap().is_empty(), "{key}");
+    }
+    for key in ["fury.token", "fury.server", "fury.workspace.profiles:team:example"] {
+        assert!(validated_ui(entry(key), UiSource::Snapshot).is_err(), "{key}");
+        assert!(validated_ui(entry(key), UiSource::Archive).is_err(), "{key}");
+    }
+}
+
+#[test]
+fn archive_preferences_keep_original_limits_before_filtering() {
+    let limit = 2 * 1024 * 1024;
+    let mut ui = BTreeMap::from([("fury.sort.retired".into(), "x".repeat(limit + 1))]);
+    assert_eq!(validated_ui(ui.clone(), UiSource::Archive).unwrap_err().to_string(), "backup.preferencesInvalid");
+    ui.insert("fury.sort.retired".into(), "x".repeat(limit));
+    ui.insert("fury.theme".into(), "x".repeat(limit));
+    assert_eq!(validated_ui(ui, UiSource::Archive).unwrap_err().to_string(), "backup.preferencesTooLarge");
+}
+
+#[test]
+fn unpack_filters_legacy_extras_from_the_recovery_manifest() {
+    let manifest = serde_json::json!({
+        "schema": 1, "id": uuid::Uuid::now_v7(), "app_version": "0.7.0", "created_at": "", "platform": "windows",
+        "profiles": 0, "proxies": 0, "vault_key": "01".repeat(32), "cookie_keys": {},
+        "ui": {"fury.theme": "light", "fury.sort.retired": "old", "fury.workspace.profiles:local-old": "old"}
+    });
+    let gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    let mut tar = tar::Builder::new(gzip);
+    append_bytes(&mut tar, "manifest.json", &serde_json::to_vec(&manifest).unwrap()).unwrap();
+    append_bytes(&mut tar, "workspace/fury.db", b"").unwrap();
+    let entry = Entry { path: "workspace/fury.db".into(), bytes: 0, sha256: crate::bundle::hex(&Sha256::digest(b"")) };
+    append_bytes(&mut tar, "inventory.json", &serde_json::to_vec(&[entry]).unwrap()).unwrap();
+    let bytes = tar.into_inner().unwrap().finish().unwrap();
+    let (manifest, _) = unpack(bytes.as_slice(), None, &cancel()).unwrap();
+    assert_eq!(manifest.ui, BTreeMap::from([("fury.theme".into(), "light".into())]));
 }
 
 #[test]
@@ -152,7 +200,6 @@ fn cancelling_during_output_is_bounded_and_does_not_write_more_ciphertext() {
     writer.write_all(b"first").unwrap(); cancellation.store(true, Ordering::Relaxed);
     assert!(writer.write_all(b"never written").is_err());
     assert_eq!(writer.inner, b"first");
-    let _material = key();
 }
 
 #[test]

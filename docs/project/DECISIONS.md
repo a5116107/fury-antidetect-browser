@@ -3619,3 +3619,13 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   Windows sharing test verifies preservation during contention and replacement
   after release. Use owned test directories without changing process-wide paths.
 - See ENVIRONMENT_WORKSPACE §40.8 for results and unresolved observations.
+
+## 2026-12-14 — Local backup preferences and sort recovery
+
+- Rust accepted `fury.sort.` and the WebView collected obsolete keys. Use the
+  same exact names throughout. Keep the former schema 1 prefixes solely to
+  discard obsolete fields after size validation when reading old archives.
+- Edge reproduced an empty workspace value being overwritten during migration.
+  Only a missing key permits import. Persist in the committed local session,
+  retain edits on write failure and retire the old sort after success. Cleanup
+  errors leave the saved workspace authoritative. See PRODUCT_MATURITY §28.

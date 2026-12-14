@@ -33,6 +33,15 @@ pub use fingerprint::FingerprintConfig;
 pub use persona::{Persona, ProfileContext};
 pub use rbac::{effective, LaunchRestrictions, OrgRole, Perm, PermSet};
 
+/// Local display preferences shared by the snapshot writer, recovery and WebView.
+pub fn backup_preference_key(key: &str) -> bool {
+    static KEYS: std::sync::LazyLock<Vec<&str>> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../shared/backup-preferences.json"))
+            .expect("embedded backup preference names")
+    });
+    KEYS.contains(&key)
+}
+
 /// Bumped when the fingerprint config schema changes in a way the core must
 /// know about. The core refuses to start on an unknown version rather than
 /// silently ignoring fields it does not understand.

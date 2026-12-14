@@ -201,11 +201,20 @@ if(process.argv.includes('--hooks')) {
   import {createRoot} from 'react-dom/client';
   import {flushSync} from 'react-dom';
   import {useProfileWorkspace} from './src/useProfileWorkspace';
-  function Probe({scope}) {const store=useProfileWorkspace(scope);useLayoutEffect(()=>{window.activeWorkspace=store});return <p>{scope}</p>}
+  import {applyBackupPreferences} from './src/backup';
+  window.applyBackupPreferences=applyBackupPreferences;
+  import {ProfileViews} from './src/components/ProfileViews';
+  import {EMPTY_PROFILE_FILTERS} from './src/profileWorkspace';
+  function Probe({scope}) {
+    const store=useProfileWorkspace(scope);
+    useLayoutEffect(()=>{window.activeWorkspace=store});
+    return <ProfileViews key={scope} prefs={store.prefs} filters={EMPTY_PROFILE_FILTERS} projects={[]} active={null} disabled={false}
+      onApply={()=>false} onChange={store.update} error={store.error} onReset={store.reset} onRetry={store.retry}/>;
+  }
   const root=createRoot(document.getElementById('root'));
   window.renderWorkspace=scope=>flushSync(()=>root.render(<StrictMode><Probe scope={scope}/></StrictMode>));
   window.unmountWorkspace=()=>flushSync(()=>root.unmount());
- `,resolveDir:fileURLToPath(new URL('../desktop/',import.meta.url)),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"development"'}});
+ `,resolveDir:fileURLToPath(new URL('../desktop/',import.meta.url)),loader:'tsx'},jsx:'automatic',bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"development"'}});
  const browser=await chromium.launch({channel:'msedge',headless:true});
  try {
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -250,12 +259,73 @@ if(process.argv.includes('--hooks')) {
    if(localStorage.getItem(key('damaged'))!=='{unreadable-original')throw Error('Automatic activity overwrote the unreadable original before explicit recovery');
    window.activeWorkspace.reset();await flush();
    if(window.activeWorkspace.error||read('damaged').version!==1)throw Error('Explicit reset did not recover the unreadable store');
+   const legacy='fury.sort.profiles',sort=JSON.stringify({key:'name',dir:'desc'});
+   window.applyBackupPreferences({[legacy]:sort,[key('team:example')]:'unexpected','fury.sort.retired':'obsolete'});
+   if(localStorage.getItem(key('team:example'))!==null||localStorage.getItem('fury.sort.retired')!==null)throw Error('Restore leaked non-local preferences');
+   window.renderWorkspace('team:example');await flush();
+   window.activeWorkspace.update(p=>({...p,columns:['notes']}));await flush();
+   if(window.activeWorkspace.prefs.sort.key!==null||localStorage.getItem(legacy)!==sort)throw Error('Team consumed local sort');
+   localStorage.setItem(key('local'),'');window.renderWorkspace('local');await flush();
+   if(window.activeWorkspace.error!=='pw.storageInvalid'||localStorage.getItem(key('local'))!==''||localStorage.getItem(legacy)!==sort)throw Error('Empty original overwritten by legacy migration');
+   window.renderWorkspace('A');await flush();localStorage.removeItem(key('local'));
+   Storage.prototype.setItem=function(k,v){if(k===key('local'))throw new DOMException('Fixture quota','QuotaExceededError');return actualSet.call(this,k,v)};
+   window.renderWorkspace('local');await flush();
+   if(window.activeWorkspace.error!=='pw.storageFailed'||window.activeWorkspace.prefs.sort.dir!=='desc'||localStorage.getItem(legacy)!==sort)throw Error('Migration write failure discarded valid sort');
+   window.activeWorkspace.update(p=>({...p,columns:['notes']}));await flush();
+   Storage.prototype.setItem=actualSet;window.activeWorkspace.retry();await flush();
+   if(window.activeWorkspace.error||read('local').sort.key!=='name'||read('local').columns.join()!=='notes'||localStorage.getItem(legacy)!==null)throw Error('Retry did not finish migration with latest changes');
+   window.renderWorkspace('A');await flush();localStorage.removeItem(key('local'));localStorage.setItem(legacy,sort);
+   const actualRemove=Storage.prototype.removeItem;
+   Storage.prototype.removeItem=function(k){if(k===legacy)throw new DOMException('Fixture busy','SecurityError');return actualRemove.call(this,k)};
+   window.renderWorkspace('local');await flush();Storage.prototype.removeItem=actualRemove;
+   if(window.activeWorkspace.error||window.activeWorkspace.prefs.sort.key!=='name'||read('local').sort.dir!=='desc')throw Error('Legacy cleanup failure masked a persisted migration');
+   window.renderWorkspace('A');await flush();localStorage.setItem(legacy,'broken');
+   window.renderWorkspace('local');await flush();
+   if(window.activeWorkspace.error||window.activeWorkspace.prefs.sort.dir!=='desc')throw Error('Stale sort overrode a committed workspace');
+   window.activeWorkspace.update(p=>({...p,columns:['notes']}));await flush();
+   if(localStorage.getItem(legacy)!==null||read('local').sort.dir!=='desc')throw Error('Local save failed to retire stale sort');
+   window.renderWorkspace('A');await flush();localStorage.removeItem(key('local'));localStorage.setItem(legacy,'');
+   window.renderWorkspace('local');await flush();
+   if(window.activeWorkspace.error!=='pw.storageInvalid'||window.activeWorkspace.retry()||localStorage.getItem(legacy)!==''||localStorage.getItem(key('local'))!==null)throw Error('Unreadable legacy was silently replaced');
+   window.activeWorkspace.reset();await flush();
+   if(window.activeWorkspace.error||read('local').sort.key!==null||localStorage.getItem(legacy)!==null)throw Error('Explicit reset did not recover invalid legacy sort');
    const closed=window.activeWorkspace;window.unmountWorkspace();
    if(closed.update(p=>({...p,favorites:[]}))||closed.retry()||closed.reset())throw Error('Unmounted callbacks still write');
    if(read('B').favorites.join()!=='team:second')throw Error('Another operator preference was modified');
-   return 'A/B/A and unmount fence; latest functional writes; quota retry; group-only recovery; unreadable-original protection; StrictMode';
+   return 'A/B/A and unmount fence; latest functional writes; quota retry; group-only recovery; unreadable-original protection; local-only backup migration and cleanup; StrictMode';
   },newWorkspacePrefs());
   assert.deepEqual(errors,[]);console.log(`WORKSPACE_SCOPE_HOOKS: PASS (${outcome})`);
+  await page.reload();await page.addScriptTag({content:bundle.outputFiles[0].text});
+  await page.evaluate(()=>{
+   localStorage.setItem('fury.language','zh');
+   localStorage.removeItem('fury.workspace.profiles:local');
+   window.applyBackupPreferences({'fury.sort.profiles':JSON.stringify({key:'name',dir:'desc'})});
+   const original=Storage.prototype.setItem;
+   Storage.prototype.setItem=function(k,v){
+    if(k==='fury.workspace.profiles:local')throw new DOMException('Fixture quota','QuotaExceededError');
+    return original.call(this,k,v);
+   };
+   window.releaseQuota=()=>{Storage.prototype.setItem=original};
+   window.renderWorkspace('local');
+  });
+  page.setDefaultTimeout(5000);
+  const alert=page.getByRole('alert');
+  await page.getByText('显示列',{exact:true}).click();
+  const notes=page.getByRole('checkbox',{name:'备注'});
+  await notes.check();
+  await page.evaluate(()=>window.releaseQuota());
+  await alert.getByRole('button',{name:'重试保存偏好'}).click();
+  await alert.waitFor({state:'detached'});
+  await page.reload();await page.addScriptTag({content:bundle.outputFiles[0].text});
+  await page.evaluate(()=>window.renderWorkspace('local'));
+  await page.getByText('显示列',{exact:true}).click();
+  assert.equal(await notes.isChecked(),true);
+  assert.deepEqual(await page.evaluate(()=>window.activeWorkspace.prefs.sort),{key:'name',dir:'desc'});
+  await page.evaluate(()=>{localStorage.setItem('fury.workspace.profiles:damaged','');window.renderWorkspace('damaged')});
+  await alert.getByRole('button',{name:'重置工作台偏好'}).click();
+  await alert.waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fury.workspace.profiles:damaged')).version),1);
+  assert.deepEqual(errors,[]);console.log('WORKSPACE_RECOVERY_CONTROLS: PASS (Chinese retry, notes and sort after reload, explicit reset)');
  } finally {await browser.close()}
 }
 

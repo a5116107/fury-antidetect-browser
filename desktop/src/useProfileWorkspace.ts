@@ -2,27 +2,24 @@
 import { useEffect, useRef, useState } from "react";
 import { newWorkspacePrefs, sanitizeWorkspace, type WorkspacePrefs } from "./profileWorkspace";
 
+const legacySortKey = "fury.sort.profiles";
+
 /** Per-operator presentation preferences, never a second profile inventory. */
 export function useProfileWorkspace(scope: string) {
   const key = `fury.workspace.profiles:${scope}`;
   const read = () => {
     try {
       const raw = localStorage.getItem(key);
-      let groupingRecovered = false;
-      const prefs = raw ? sanitizeWorkspace(JSON.parse(raw), () => { groupingRecovered = true; }) : newWorkspacePrefs();
-      // Migrate the old global profile sort once, into this machine's local
-      // presentation scope; never reuse it for another operator's account.
-      if (!raw && scope === "local") {
-        const legacy = localStorage.getItem("fury.sort.profiles");
-        if (legacy) {
-          const migrated = sanitizeWorkspace({ ...prefs, sort: JSON.parse(legacy) });
-          localStorage.setItem(key, JSON.stringify(migrated));
-          localStorage.removeItem("fury.sort.profiles");
-          return { key, prefs: migrated, error: "" };
-        }
+      if (raw === null) {
+        const prefs = newWorkspacePrefs();
+        const legacy = scope === "local" ? localStorage.getItem(legacySortKey) : null;
+        if (legacy === null) return { key, prefs, error: "", migrate: false };
+        return { key, prefs: sanitizeWorkspace({ ...prefs, sort: JSON.parse(legacy) }), error: "", migrate: true };
       }
-      return { key, prefs, error: groupingRecovered ? "pw.groupingInvalid" : "" };
-    } catch { return { key, prefs: newWorkspacePrefs(), error: "pw.storageInvalid" }; }
+      let error = "";
+      const prefs = sanitizeWorkspace(JSON.parse(raw), () => { error = "pw.groupingInvalid"; });
+      return { key, prefs, error, migrate: false };
+    } catch { return { key, prefs: newWorkspacePrefs(), error: "pw.storageInvalid", migrate: false }; }
   };
   // A new identity even after A -> B -> A: an old launch or confirmation must
   // not commit into the returned account's new session.
@@ -34,11 +31,6 @@ export function useProfileWorkspace(scope: string) {
   if (latest.current.owner !== owner) latest.current = {...read(), owner};
   const visible = state.owner === owner ? state : latest.current;
   const isCurrent = () => owner === session.current && owner.live;
-  useEffect(() => {
-    owner.live = true;
-    setState(latest.current);
-    return () => { owner.live = false; };
-  }, [owner]);
   const save = (prefs: WorkspacePrefs, explicitRecovery = false) => {
     if (!isCurrent() || (latest.current.error === "pw.storageInvalid" && !explicitRecovery)) return false;
     let error = "";
@@ -51,10 +43,24 @@ export function useProfileWorkspace(scope: string) {
     }
     try { localStorage.setItem(key, JSON.stringify(clean)); }
     catch { error = "pw.storageFailed"; }
-    const next = { key, prefs: clean, error, owner }; latest.current = next; setState(next);
+    if (scope === "local" && error !== "pw.storageFailed") {
+      // Only retire the old sort after a durable write. A later save can retry cleanup.
+      try { localStorage.removeItem(legacySortKey); } catch { /* The workspace already takes precedence. */ }
+    }
+    const next = { key, prefs: clean, error, owner, migrate: false }; latest.current = next; setState(next);
     return true;
   };
-  return { ...visible, isCurrent, update: (change: (p: WorkspacePrefs) => WorkspacePrefs) => {
+  useEffect(() => {
+    owner.live = true;
+    // Only a committed session may migrate. Recheck for a newer write before saving.
+    if (latest.current.migrate) {
+      latest.current = { ...read(), owner };
+      if (latest.current.migrate) save(latest.current.prefs);
+    }
+    setState(latest.current);
+    return () => { owner.live = false; };
+  }, [owner]);
+  return { key, prefs: visible.prefs, error: visible.error, isCurrent, update: (change: (p: WorkspacePrefs) => WorkspacePrefs) => {
     if (!isCurrent()) return false;
     const before = latest.current.prefs, after = change(before);
     return after === before || save(after);
