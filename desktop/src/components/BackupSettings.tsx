@@ -36,8 +36,8 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
   const disabled = loading || busy || active;
   const invalid = !password || tooLong || (operation === "create" ? !directory || short || password !== confirmation : !archive || operation === "restore" && !target);
   const message = (problem: unknown) => {
-    const code = (problem as {code?:string;message?:string})?.code || (problem as Error)?.message;
-    return code?.startsWith("backup.") ? t(code as never) : say(problem);
+    const code = (problem as {code?: unknown})?.code || (problem as Error)?.message;
+    return typeof code === "string" && code.startsWith("backup.") ? t(code as never) : say(problem);
   };
   useLayoutEffect(() => {onBusy(busy); return () => onBusy(false);}, [busy,onBusy]);
   useLayoutEffect(() => {onDirty(!!password || !!confirmation); return () => onDirty(false);}, [password,confirmation,onDirty]);
@@ -106,9 +106,13 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
   const start = () => run(async () => {
     if (invalid || active) return;
     if (operation === "restore" && await ask({title:t("backup.restoreConfirm"),confirmLabel:t("backup.startRestore")}) !== "") return;
-    const request: BackupOperation = operation === "create"
-      ? {operation, directory, password, ui:backupPreferences()}
-      : operation === "verify" ? {operation,path:archive,password} : {operation,path:archive,password,target:target!};
+    let request: BackupOperation;
+    if (operation === "create") {
+      try { request = {operation, directory, password, ui:backupPreferences()}; }
+      catch { setError(t("backup.preferencesReadFailed")); return; }
+    } else {
+      request = operation === "verify" ? {operation,path:archive,password} : {operation,path:archive,password,target:target!};
+    }
     const value = await api.backupStart(request,crypto.randomUUID());
     setPassword(""); setConfirmation(""); showStatus(value);
   });

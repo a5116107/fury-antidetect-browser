@@ -719,6 +719,9 @@ In local mode, open **Settings → Data → Local backup & recovery**.
    copy name. An existing destination is preserved. When recovery finishes,
    **Open independent copy** opens a separate Fury window for that workspace.
 
+If Fury reports that it could not read local preferences, the backup has not
+started. Once local storage is available again, select **Start backup** to retry.
+
 The backup includes local projects, environments, proxy credentials, account
 storage and portable Cookies. It also saves the theme, language, time display,
 automatic check preference, proxy sort and local workspace views and columns.

@@ -139,6 +139,33 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
     assert.equal(await page.evaluate(()=>window.starts[1].target),'C:\\Copy');
     await page.close();
   });
+  await t.test('unavailable workspace preferences prevent a partial backup and allow explicit retry',async()=>{
+    const page=await open({path:'/data/file.furybackup'});
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.evaluate(()=>{
+      const get=Storage.prototype.getItem;
+      Storage.prototype.getItem=function(key){
+        if(key==='fury.workspace.profiles:local')throw new DOMException('Fixture private detail','SecurityError');
+        return get.call(this,key);
+      };
+      window.restoreReads=()=>{Storage.prototype.getItem=get};
+    });
+    const submit=page.locator('.backupActions button');
+    await page.locator('#backup-password').fill('fixture pass');
+    await page.locator('#backup-confirm').fill('fixture pass');
+    await submit.click();
+    const alert=page.getByRole('alert');await alert.waitFor();
+    assert.deepEqual(errors,[]);
+    assert.equal(await page.evaluate(()=>window.starts.length),0);
+    assert.match(await alert.innerText(),/未开始备份/);
+    assert.doesNotMatch(await alert.innerText(),/Fixture private detail/);
+    await page.evaluate(()=>window.restoreReads());
+    await submit.focus();await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>window.starts.length===1);
+    await alert.waitFor({state:'detached'});
+    assert.equal(await page.locator('#backup-password').inputValue(),'');
+    assert.deepEqual(errors,[]);await page.close();
+  });
   await t.test('late history keeps the manually selected directory',async()=>{
     const page=await open({path:'/file.furybackup',delay:true,selection:'/selected'});
     await page.locator('.backupLocation button').click();
