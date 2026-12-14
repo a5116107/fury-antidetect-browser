@@ -327,9 +327,19 @@ def native_linux(args, root):
             print('LINUX_BACKUP_CONTROLS',observed[-45:],flush=True);raise
     def click(name,roles=(Atspi.Role.PUSH_BUTTON,Atspi.Role.TOGGLE_BUTTON)):
         node=find(name,roles,True);assert node.get_action_iface().do_action(0)
+    def accept_chooser():
+        click('Open')
+        # Only count native top-level dialogs. Settings itself remains open inside WebKit.
+        def closed():
+            return not any(n.get_role() in (Atspi.Role.FILE_CHOOSER,Atspi.Role.DIALOG)
+                           and n.get_parent().get_role()==Atspi.Role.APPLICATION
+                           and n.get_state_set().contains(Atspi.StateType.SHOWING) for n in nodes())
+        wait(closed,'The native chooser closes before keyboard input',5)
     def fill(name,value):
         node=find(name,(Atspi.Role.ENTRY,Atspi.Role.PASSWORD_TEXT),True)
-        linux['type_input'](app.pid,node,value)
+        linux['type_input'](app.pid,node,value,window_title='Fury')
+        if node.get_role()==Atspi.Role.PASSWORD_TEXT:
+            wait(lambda:Atspi.Text.get_character_count(node)==len(value),name+' receives the full input',3)
     def completed(name):
         find(name)
         wait(lambda:agent.call('backup.status')['state']=='complete','Native completion is durable')
@@ -342,7 +352,7 @@ def native_linux(args, root):
         app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log)
         click('Settings');click('Data',(Atspi.Role.PAGE_TAB,))
         find('Local backup & recovery')
-        click('Choose folder…');click('Open')
+        click('Choose folder…');accept_chooser()
         fill('Recovery passphrase',PASSWORD);fill('Confirm passphrase',PASSWORD)
         click('Start backup');completed('Backup created and verified')
         click('Verify backup');click('Choose backup…')
@@ -352,7 +362,7 @@ def native_linux(args, root):
             assert action.do_action(0)
         else:
             assert entry.get_component_iface().grab_focus()
-        click('Open')
+        accept_chooser()
         fill('Recovery passphrase','incorrect fixture password');click('Start verification')
         find('Operation did not complete')
         fill('Recovery passphrase',PASSWORD);click('Start verification');completed('Backup integrity verified')

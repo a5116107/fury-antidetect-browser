@@ -74,7 +74,7 @@ EW23/25 view edits/limits, filter reset, project refs, missing projects and pref
   pair/revoke/offline/start/stop/tasks; emulator proof is distinct.
 - PM14 operator supplies owned feed/certificate and actual signed target update;
   second physical machine/OS-bound data/agreed dataset/window for restore/RTO.
-  WSLg actual keyboard/passphrase observation stays operator-owned, not private X11.
+  WSLg input passed once, then lost focus. Host restores X0 for rerun (PM §28).
 - Live team-service migration/deployment needs separate authorization;0023–29 were
   verified only in disposable PG, not silently applied to an external service.
 - Protected historical scratch/assets/bytecode: exact paths/bytes/owners are in

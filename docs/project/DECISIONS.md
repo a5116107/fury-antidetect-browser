@@ -3690,3 +3690,11 @@ Once a verified archive is published, a failed history update must preserve
 its completed status and usable path. Report that failure separately and leave
 unreadable history untouched. Refresh only rereads the saved list. See
 PRODUCT_MATURITY §28 for isolated SQLite failure, restart and native UI checks.
+
+## 2026-12-15 — Linux backup input focus
+
+A focused AT-SPI entry coexisted with X11 keyboard focus 0 after the native
+chooser closed. Require both before typing and check again for each character
+on shared displays. Keep the WSLg stability observation open after a diagnostic
+pass and a repeated focus failure. The final private X11 check passed. See
+PRODUCT_MATURITY §28 for scope and the missing display socket.

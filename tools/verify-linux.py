@@ -235,10 +235,15 @@ def type_input(pid, control, value,window_title=None):
     pointer=ctypes.c_void_p;ulong=ctypes.c_ulong
     x.XOpenDisplay.argtypes=[ctypes.c_char_p];x.XOpenDisplay.restype=pointer
     x.XSetInputFocus.argtypes=[pointer,ulong,ctypes.c_int,ulong]
+    x.XGetInputFocus.argtypes=[pointer,ctypes.POINTER(ulong),ctypes.POINTER(ctypes.c_int)]
     x.XKeysymToKeycode.argtypes=[pointer,ulong];x.XKeysymToKeycode.restype=ctypes.c_uint
     x.XSync.argtypes=[pointer,ctypes.c_int];x.XCloseDisplay.argtypes=[pointer]
     xtest.XTestFakeKeyEvent.argtypes=[pointer,ctypes.c_uint,ctypes.c_int,ulong]
     display=x.XOpenDisplay(None);assert display
+    def window_focused():
+        current=ulong();revert=ctypes.c_int()
+        x.XGetInputFocus(display,ctypes.byref(current),ctypes.byref(revert))
+        return current.value==window and control.get_state_set().contains(Atspi.StateType.FOCUSED)
     def key(symbol,pressed):
         code=x.XKeysymToKeycode(display,symbol);assert code
         assert xtest.XTestFakeKeyEvent(display,code,pressed,0)
@@ -254,23 +259,30 @@ def type_input(pid, control, value,window_title=None):
             owner.stdin.write(text.encode('utf-8'));owner.stdin.close()
             import select
             assert select.select([owner.stdout],[],[],5)[0] and owner.stdout.readline()==b'CLIPBOARD_READY\n','Private native clipboard owner is ready'
-        x.XSetInputFocus(display,owned_window(pid,title=window_title),1,0);x.XSync(display,False)
+        window=owned_window(pid,title=window_title)
+        shared=not os.environ.get('DISPLAY','').startswith('127.0.0.1:')
+        x.XSetInputFocus(display,window,1,0);x.XSync(display,False)
         assert control.get_component_iface().grab_focus()
         deadline=time.monotonic()+3
         while not control.get_state_set().contains(Atspi.StateType.FOCUSED):
             assert time.monotonic()<deadline,'The actual native input receives focus'
             time.sleep(.02)
-        time.sleep(.08)
+        # WSLg can focus the accessible control before activating the X11 window.
+        if shared:
+            x.XSetInputFocus(display,window,1,0);x.XSync(display,False)
+        time.sleep(.25 if shared else .08)
+        assert window_focused(), 'The owned window and input must both have keyboard focus'
         key(0xffe3,1);key(ord('a'),1);key(ord('a'),0);key(0xffe3,0)
         x.XSync(display,False);time.sleep(.05)
         shifted_keys=dict(zip('~!@#$%^&*()_+{}|:"<>?', '`1234567890-=[]\\;\',./'))
         for character in text if not paste else '':
+            if shared:assert window_focused(), 'Keyboard focus left the owned input'
             shifted=character.isupper() or character in shifted_keys
             symbol=ord(shifted_keys.get(character,character.lower()))
             if shifted:key(0xffe1,1)
             key(symbol,1);key(symbol,0)
             if shifted:key(0xffe1,0)
-            x.XSync(display,False);time.sleep(.012)
+            x.XSync(display,False);time.sleep(.06 if shared else .012)
         if paste:
             key(0xffe3,1);key(ord('v'),1);key(ord('v'),0);key(0xffe3,0);x.XSync(display,False)
             deadline=time.monotonic()+4
@@ -386,7 +398,7 @@ def desktop_smoke(desktop, client, home, expected_version=None, update_channel=N
                 assert (Path('/proc') / str(agent_pid) / 'exe').resolve(strict=True) == client.executable.resolve(), 'The installed desktop auto-starts its adjacent native agent without a path override'
             assert settings.get_component_iface().grab_focus()
             assert settings.get_action_iface().do_action(0)
-            done = button(('Done', 'Готово', '完成'))
+            button(('Done', 'Готово', '完成'))
             Gdk.init([])
             samples = {}
             for theme, names in [('dark', ('Dark', 'Тёмная', '深色')), ('light', ('Light', 'Светлая', '浅色'))]:
