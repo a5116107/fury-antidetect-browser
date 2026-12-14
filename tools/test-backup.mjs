@@ -102,7 +102,7 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
     }
     window.checkStartup=()=>createRoot(document.getElementById('root')).render(<StartupPreferences/>);
     localStorage.setItem('fury.language','zh');
-    window.mount=({state='idle',historyFailure,path,delay,selection,finishOnRefresh})=>{
+    window.mount=({state='idle',historyFailure,path,delay,selection,finishOnRefresh,unknownStatus})=>{
       const status={id:'fixture',operation:'create',state,stage:state==='running'?'creating':'cancelling'};
       const result={path:'fixture.furybackup',profiles:0,proxies:0,cookie_profiles:0,files:1,bytes:50};
       window.reads=0;window.historyReads=0;
@@ -131,6 +131,7 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
         return {items,restored:false};
       };
       api.backupStatus=async()=>{
+        if(unknownStatus)return {...status,stage:'futureStage',error:state==='failed'?'backup.futureError':null};
         if(state==='idle')return {state:'idle',stage:'idle',id:null};
         const n=++window.reads;
         if(finishOnRefresh&&n===3){
@@ -261,6 +262,20 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
     }
     assert.equal(await page.evaluate(()=>window.starts.length),0);
     await page.close();
+  });
+  await t.test('unknown backup stages and errors have readable labels',async()=>{
+    for(const state of ['running','failed']){
+      const page=await open({state,unknownStatus:true});
+      const heading=page.locator('#backup-stage');await heading.waitFor();
+      if(state==='running'){
+        assert.equal(await heading.innerText(),'正在处理备份任务…');
+        assert.equal(await page.getByRole('progressbar').getAttribute('aria-label'),await heading.innerText());
+      }else{
+        assert.equal(await heading.innerText(),'操作未完成');
+        assert.match(await page.locator('.backupStatus .error').innerText(),/磁盘空间/);
+      }
+      await page.close();
+    }
   });
   await t.test('refresh sees a backup published while the status request was in flight',async()=>{
     const page=await open({state:'running',finishOnRefresh:true});
