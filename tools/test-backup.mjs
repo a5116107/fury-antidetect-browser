@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {homedir} from 'node:os';
+import {join} from 'node:path';
 import test from 'node:test';
 const {build}=createRequire(new URL('../desktop/package.json',import.meta.url))('esbuild');
 const {outputFiles}=await build({entryPoints:[fileURLToPath(new URL('../desktop/src/backup.ts',import.meta.url))],bundle:true,write:false,format:'esm'});
@@ -39,4 +41,75 @@ test('only running and cancelling operations disable new work',()=>{
   for(const state of ['idle','complete','failed','cancelled','interrupted'])assert.equal(backupRunning({state}),false);
   for(const state of ['running','cancelling'])assert.equal(backupRunning({state}),true);
   assert.equal(backupRunning(null),false);
+});
+
+if(process.argv.includes('--hooks')) test('refresh resumes progress for the same running or cancelling job',async t=>{
+  const playwright=process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs');
+  const {chromium}=await import(pathToFileURL(playwright));
+  const bundle=await build({stdin:{contents:`
+    import {createRoot} from 'react-dom/client';
+    import {api} from './src/api';
+    import {BackupSettings} from './src/components/BackupSettings';
+    localStorage.setItem('fury.language','zh');
+    window.mount=({state,historyFailure})=>{
+      const status={id:'fixture',operation:'create',state,stage:state==='running'?'creating':'cancelling'};
+      const result={path:'fixture.furybackup',profiles:0,proxies:0,cookie_profiles:0,files:1,bytes:50};
+      window.reads=0;window.historyReads=0;
+      api.backupHistory=async()=>{
+        const count=++window.historyReads;
+        if(historyFailure&&count===1){
+          if(historyFailure==='delayed')await new Promise(resolve=>{window.failHistory=resolve});
+          throw Error('backup.failed');
+        }
+        if(state==='running'&&count===4){
+          await new Promise(resolve=>{window.failHistory=resolve});
+          throw Error('backup.failed');
+        }
+        const items=state==='running'&&count>4?[{...result,id:'completed',created_at:'2026-12-14T00:00:00Z'}]:[];
+        return {items,restored:false};
+      };
+      api.backupStatus=async()=>{
+        const n=++window.reads;
+        if(historyFailure)return n===1?{...status}:{...status,state:'cancelled',stage:'cancelled'};
+        if(n===2||n===4)throw Error('backup.failed');
+        if(n<6)return {...status};
+        return state==='running'?{...status,state:'complete',stage:'complete',result}:{...status,state:'cancelled',stage:'cancelled'};
+      };
+      createRoot(document.getElementById('root')).render(<BackupSettings onBusy={()=>{}} onDirty={()=>{}}/>);
+    };
+  `,resolveDir:fileURLToPath(new URL('../desktop/',import.meta.url)),loader:'tsx'},jsx:'automatic',bundle:true,write:false,format:'iife'});
+  const browser=await chromium.launch({channel:'msedge',headless:true});
+  t.after(()=>browser.close());
+  for(const [state,historyFailure] of [['running',false],['cancelling',false],['cancelling','error'],['cancelling','delayed']]){
+    const title=state==='running'?'备份已创建并完成校验':'已取消，现有数据未改动';
+    const page=await browser.newPage();
+    page.setDefaultTimeout(3000);
+    await page.route('http://backup.fixture/**',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
+    await page.goto('http://backup.fixture/');
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    await page.evaluate(value=>window.mount(value),{state,historyFailure});
+    const refresh=page.getByRole('button',{name:'刷新状态'});
+    for(const n of historyFailure?[]:[2,4]){
+      await refresh.waitFor().catch(async()=>assert.fail(`${state} expected error at read ${n}, actual reads ${await page.evaluate(()=>window.reads)}`));
+      assert.equal(await page.evaluate(()=>window.reads),n);
+      await refresh.click();
+      await refresh.waitFor({state:'detached'});
+    }
+    await page.getByRole('heading',{name:title}).waitFor();
+    assert.equal(await page.getByRole('progressbar').count(),0);
+    assert.equal(await page.evaluate(()=>window.reads),historyFailure?2:6);
+    if(historyFailure==='delayed'){
+      await page.evaluate(()=>window.failHistory());
+      await refresh.waitFor();
+    }
+    if(state==='running'){
+      await page.evaluate(()=>window.failHistory());
+      await refresh.click();
+      await page.locator('.backupHistory summary').click();
+      await page.locator('.backupHistory strong',{hasText:'fixture.furybackup'}).waitFor();
+      assert.equal(await page.evaluate(()=>window.historyReads),5);
+      await page.getByRole('heading',{name:title}).waitFor();
+    } else assert.equal(await page.evaluate(()=>window.historyReads),historyFailure?1:3);
+    await page.close();
+  }
 });

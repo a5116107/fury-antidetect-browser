@@ -711,7 +711,10 @@ disabled, old API tokens revoked and scheduled tasks paused; review its routes,
 engines and accounts before enabling them. A wrong passphrase or damaged file
 leaves the source and existing destination unchanged.
 
-The operation can continue after leaving Settings. **Cancel operation** stops
+The operation can continue after leaving Settings. If progress stops updating
+and an error appears, select **Refresh status**. Fury checks the current job
+and resumes progress updates without starting a second operation. The job can
+finish even while the recent backup list is unavailable. **Cancel operation** stops
 unfinished work and cleans up its staging files. Restart-interrupted work is
 reported and never replayed automatically. Backups are manual; no schedule or
 automatic file deletion is enabled.

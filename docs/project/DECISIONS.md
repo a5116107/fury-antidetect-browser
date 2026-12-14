@@ -3629,3 +3629,11 @@ Cookie扩展回归已用同一原生控件文件读回通过；没有放宽原Co
   Only a missing key permits import. Persist in the committed local session,
   retain edits on write failure and retire the old sort after success. Cleanup
   errors leave the saved workspace authoritative. See PRODUCT_MATURITY §28.
+
+## 2026-12-14 — Refreshing backup progress
+
+- A failed poll left no timer. A successful refresh returned the same ID and
+  state, so the effect stayed idle after read 3. Include readiness to poll in
+  the effect dependencies. Load history independently so a late failure still
+  offers refresh and a pending list never holds up progress. Edge regression
+  coverage with simulated IPC is in PRODUCT_MATURITY §28.
