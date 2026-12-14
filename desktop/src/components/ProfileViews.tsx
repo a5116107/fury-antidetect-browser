@@ -15,6 +15,19 @@ export function ProfileViews({ prefs, filters, active, projects, onApply, onChan
   const [filterWarning, setFilterWarning] = useState(false);
   useEffect(() => { setFilterWarning(false); }, [filters.query, filters.tag, filters.stage]);
   const current = prefs.views.find(v => v.id === chosen);
+  const unavailable = (project: ProfileView["project"]) => !!project &&
+    !projects.some(p => p.id === project.id && p.origin === project.origin);
+  const missingProject = !!current && unavailable(current.project);
+  const [unapplied, setUnapplied] = useState("");
+  const canUpdate = !!current && !disabled && !missingProject && unapplied !== chosen;
+  // A project returning to the list does not apply its filters.
+  useEffect(() => {
+    if (missingProject) setUnapplied(chosen);
+    else if (unapplied) {
+      if (chosen === unapplied) setChosen("");
+      setUnapplied("");
+    }
+  }, [chosen, missingProject, unapplied]);
   const snapshot = (p: WorkspacePrefs) => ({
     ...filters, project: active ? {id: active.id, origin: active.origin} : null,
     columns: [...p.columns], sort: {...p.sort}, grouping: groupViewPreferences(p.grouping),
@@ -25,7 +38,7 @@ export function ProfileViews({ prefs, filters, active, projects, onApply, onChan
     return valid;
   };
   const updateView = () => {
-    if (!checkFilters()) return;
+    if (!canUpdate || !checkFilters()) return;
     onChange(p => ({...p, views: p.views.map(v => v.id === chosen ? {...v, ...snapshot(p)} : v)}));
   };
   const named = async (rename: boolean) => {
@@ -50,14 +63,15 @@ export function ProfileViews({ prefs, filters, active, projects, onApply, onChan
     <select aria-label={t("pw.views")} disabled={disabled} value={current ? chosen : ""} onChange={async e => {
       const id = e.target.value, v = prefs.views.find(v => v.id === id); setMessage(""); setFilterWarning(false);
       if (!v) {setChosen(""); return;}
-      if (v.project && !projects.some(p => p.id === v.project!.id && p.origin === v.project!.origin)) { setChosen(id); setMessage(t("pw.missingProject")); return; }
+      if (unavailable(v.project)) { setChosen(id); return; }
       if (await onApply(v)) setChosen(id);
     }}><option value="">{t("pw.unsavedView")}</option>{prefs.views.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
     <button disabled={disabled} onClick={() => void named(false)}>{t("pw.saveView")}</button>
-    {current && <><button disabled={disabled} onClick={updateView}>{t("pw.updateView")}</button>
+    {current && <><button disabled={!canUpdate} onClick={updateView}>{t("pw.updateView")}</button>
       <button className="ghost" disabled={disabled} onClick={() => void named(true)}>{t("pw.renameView")}</button>
       <button className="ghost" disabled={disabled} onClick={async () => { if (await ask({ title: t("pw.deleteView"), detail: t("pw.viewDeleted"), confirmLabel: t("ui.delete"), danger: true }) !== null) { onChange(p => ({ ...p, views: p.views.filter(v => v.id !== chosen) })); setChosen(""); } }}>{t("pw.deleteView")}</button></>}
     <details className="profileColumnMenu"><summary>{t("pw.columns")}</summary><div>{PROFILE_COLUMNS.map(column => <label key={column}><input type="checkbox" disabled={disabled} checked={prefs.columns.includes(column)} onChange={e => {const checked=e.target.checked; onChange(p => ({ ...p, columns: checked ? [...p.columns, column] : p.columns.filter(c => c !== column) }));}} />{t(`pw.column.${column}`)}</label>)}</div></details>
+    {missingProject && <p className="warn" role="alert">{t("pw.missingProject")}</p>}
     {(filterWarning || message) && <p className="warn" role="alert">{filterWarning ? t("pw.filtersTooLong") : message}</p>}
     {error && <p className="warn" role="alert">{t(error as "pw.storageInvalid")}{" "}
       {error === "pw.storageFailed" && <button onClick={onRetry}>{t("pw.retryStorage")}</button>}

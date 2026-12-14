@@ -667,7 +667,10 @@ try {
     await reload();await button('重置工作台偏好').waitFor();await button('重置工作台偏好').click();await wait(async()=>await button('重置工作台偏好').count()===0,'Corrupt preference recovery affects presentation only');
     await page.evaluate(()=>{const key='fury.workspace.profiles:local';const prefs=JSON.parse(localStorage.getItem(key));prefs.views=[{id:'MISSING',name:'Deleted project',project:{id:'missing-project',origin:'local'},columns:prefs.columns,sort:prefs.sort,query:'',tag:'',stage:'',openOnly:false,favoritesOnly:false}];localStorage.setItem(key,JSON.stringify(prefs));});
     await reload();await wait(async()=>await page.locator('.profileListCount').innerText().then(text=>text.includes('10003')),'Actual rows loaded after reload',45000);await page.getByRole('combobox',{name:'保存的视图'}).selectOption('MISSING');await page.getByText('此视图关联的项目已删除或失去访问权限，未切换项目。',{exact:true}).waitFor();assert.match(await page.locator('.profileListCount').innerText(),/10003/);
+    assert.ok(await button('更新视图').isDisabled(),'Missing projects cannot be overwritten by the current filters');
+    assert.ok(await button('重命名视图').isEnabled());
     await button('删除视图').click();await page.locator('#ask-confirm').click();assert.equal(await page.getByRole('combobox',{name:'保存的视图'}).getByRole('option',{name:'Deleted project'}).count(),0);
+    assert.equal(await page.getByText('此视图关联的项目已删除或失去访问权限，未切换项目。',{exact:true}).count(),0);
     await page.evaluate(()=>{window.__workspaceSet=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.startsWith('fury.workspace.profiles:local'))throw new DOMException('Fixture quota','QuotaExceededError');return window.__workspaceSet.call(this,k,v)}});
     const trigger=page.locator('.profileFavorite').first();await trigger.click();await button('重试保存偏好').waitFor();assert.equal(await trigger.getAttribute('aria-pressed'),'true');
     await page.evaluate(()=>{Storage.prototype.setItem=window.__workspaceSet});await button('重试保存偏好').click();await wait(async()=>await button('重试保存偏好').count()===0,'Failed storage write recovers explicitly');

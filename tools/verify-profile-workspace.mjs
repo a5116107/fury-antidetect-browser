@@ -205,14 +205,15 @@ if(process.argv.includes('--hooks')) {
   window.applyBackupPreferences=applyBackupPreferences;
   import {ProfileViews} from './src/components/ProfileViews';
   import {EMPTY_PROFILE_FILTERS} from './src/profileWorkspace';
-  function Probe({scope,filters}) {
+  function Probe({scope,filters,projects,active}) {
     const store=useProfileWorkspace(scope);
     useLayoutEffect(()=>{window.activeWorkspace=store});
-    return <ProfileViews key={scope} prefs={store.prefs} filters={filters} projects={[]} active={null} disabled={false}
-      onApply={()=>false} onChange={store.update} error={store.error} onReset={store.reset} onRetry={store.retry}/>;
+    return <ProfileViews key={scope} prefs={store.prefs} filters={filters} projects={projects} active={active} disabled={false}
+      onApply={v=>{window.applied.push(v.id);return window.acceptView}} onChange={store.update} error={store.error} onReset={store.reset} onRetry={store.retry}/>;
   }
   const root=createRoot(document.getElementById('root'));
-  window.renderWorkspace=(scope,filters={})=>flushSync(()=>root.render(<StrictMode><Probe scope={scope} filters={{...EMPTY_PROFILE_FILTERS,...filters}}/></StrictMode>));
+  window.applied=[];window.acceptView=true;
+  window.renderWorkspace=(scope,filters={},projects=[],active=null)=>flushSync(()=>root.render(<StrictMode><Probe scope={scope} projects={projects} active={active} filters={{...EMPTY_PROFILE_FILTERS,...filters}}/></StrictMode>));
   window.unmountWorkspace=()=>flushSync(()=>root.unmount());
  `,resolveDir:fileURLToPath(new URL('../desktop/',import.meta.url)),loader:'tsx'},jsx:'automatic',bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"development"'}});
  const browser=await chromium.launch({channel:'msedge',headless:true});
@@ -381,6 +382,29 @@ if(process.argv.includes('--hooks')) {
   assert.equal((await stored()).columns.includes('notes'),false);
   assert.deepEqual((await stored()).views,corrected.views);
   assert.deepEqual(errors,[]);console.log('WORKSPACE_INVALID_EDIT: PASS (old preferences unchanged, subsequent write accepted)');
+  const ref={id:'same',origin:'team'},other={id:'same',origin:'local'};
+  const view={...corrected.views[0],project:ref};
+  await page.evaluate(v=>window.activeWorkspace.update(p=>({...p,views:[v]})),view);
+  const showProjects=projects=>page.evaluate(({projects,other})=>window.renderWorkspace('local',{query:'different'},projects,other),{projects,other});
+  const select=page.getByRole('combobox',{name:'保存的视图'});
+  await showProjects([other]);await select.selectOption(view.id);
+  await alert.filter({hasText:'未切换项目'}).waitFor();
+  assert.equal(await button('更新视图').isDisabled(),true,'Unavailable view must not be rebound to the active project');
+  assert.deepEqual(await page.evaluate(()=>window.applied),[]);
+  await button('重命名视图').click();await submitName('原项目');
+  assert.deepEqual((await stored()).views,[{...view,name:'原项目'}]);
+  assert.ok(await button('更新视图').isDisabled());
+  await showProjects([other,ref]);
+  assert.equal(await select.inputValue(),'','Restored project needs an explicit selection');
+  await page.evaluate(()=>{window.acceptView=false});await select.selectOption(view.id);
+  assert.equal(await select.inputValue(),'');
+  await page.evaluate(()=>{window.acceptView=true});await select.selectOption(view.id);
+  assert.equal(await select.inputValue(),view.id);assert.ok(await button('更新视图').isEnabled());
+  await showProjects([other]);await alert.filter({hasText:'未切换项目'}).waitFor();
+  assert.ok(await button('更新视图').isDisabled());
+  await button('删除视图').click();await page.locator('#ask-confirm').click();
+  assert.deepEqual((await stored()).views,[]);await alert.waitFor({state:'detached'});
+  assert.deepEqual(errors,[]);console.log('WORKSPACE_MISSING_PROJECT: PASS (origin + ID, rename, explicit reapply, cancellation, removal and delete)');
  } finally {await browser.close()}
 }
 

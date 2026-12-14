@@ -50,6 +50,10 @@ Select a saved view and choose **Update view** to replace its settings.
 **Rename view** changes just the name. You can keep up to 30 views, each
 with a unique name of up to 80 UTF-8 bytes.
 
+If a view’s project is unavailable, Fury keeps your current project and filters.
+You can still rename or delete the view. To update it after access returns,
+select it again first.
+
 Saved searches allow 500 UTF-8 bytes. The tag and stage each allow 160.
 Some characters take several bytes. If a filter is too long, shorten it
 and save again. Your existing view and favorites stay in place. If a previous
