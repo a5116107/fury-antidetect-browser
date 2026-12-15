@@ -1580,3 +1580,26 @@ python -B tools/verify-group-tree.py --agent target/debug/fury-agent.exe --deskt
 原子组移到顶层，所以深度边界用例另建子组。两层子树可选三级父组，四级父组和自身
 分支均被排除。双主题、900×560 与 1280×800、重开和两次独立备份恢复通过。测试未启动
 浏览器内核。Linux 同规模性能及其余 §13–15 验收继续保留。
+
+### 42.1. EW24 Linux 树形分组焦点和恢复（2026-12-15）
+
+Ubuntu 私有 Xvfb、D-Bus 和 WebKitGTK 2.52.6。使用 Rust 1.100.0 离线构建调试版
+桌面，将同一生产入口 `index-C6ew04S9.js` 嵌入，核对构建依赖清单。运行已有
+`verify-group-tree.py`，新增 `--isolated` 让 GTK 截图和失败日志随本轮目录回收，
+原有 `dist-win` 证据保留。使用本地调试构建的复测方式如下。
+
+```sh
+t="$HOME/.cache/fury-cargo-target/debug"
+python3 -B tools/verify-group-tree.py --agent "$t/fury-agent" --desktop "$t/fury-desktop" --core /tmp/missing-core --isolated
+```
+
+原测试在调整窗口大小之前按 Tab，只核对截图非空。补上实际焦点断言后第一次失败，
+原来的部分名称匹配也命中同名操作按钮。现在先调窗口，按组名前缀找到第五层按钮，
+按 Tab 后核对对应操作按钮，再聚焦刷新控件。三处均用 AT-SPI 核对焦点和控件完整
+位于网页可视范围。900×560 和 1280×800 的明暗四种组合全部通过。五层创建、重复名
+恢复、移动取消与确认、同级排序、冲突复核、删除后子组保留和桌面重开均通过。
+操作前后各一次加密备份独立还原，分别核对父组、顺序、修订和成员。私有显示和临时
+目录已回收。共享 WSLg 的 X0 仍缺失。
+
+独立 WebKitGTK 探针返回的 `PerformanceObserver.supportedEntryTypes` 缺少 `longtask`。
+Linux 万行交互仍需实测，并取得主线程任务时长证据。长任务缺少计时数据时保持待验。

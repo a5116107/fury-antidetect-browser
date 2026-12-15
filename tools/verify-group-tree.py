@@ -20,7 +20,8 @@ linux = runpy.run_path(str(HERE / "verify-linux.py")) if os.name != "nt" else No
 
 
 def domain(agent, project, profile):
-    current = lambda: agent.call("profileGroups.list", dict(project_id=project))
+    def current():
+        return agent.call("profileGroups.list", dict(project_id=project))
 
     def edit(change, revision=None, error=False):
         return agent.call(
@@ -175,7 +176,11 @@ def native_windows(args, agent, home):
                             str(HERE / "verify-profile-workspace-ui.mjs"),
                             endpoint,
                             mode,
-                            *([str(home / "build/index.html")] if args.build_groups else []),
+                            *(
+                                [str(home / "build/index.html")]
+                                if args.build_groups
+                                else []
+                            ),
                         ],
                         cwd=home if args.build_groups else None,
                         check=True,
@@ -230,6 +235,7 @@ def native_linux(args, agent, home):
     gi.require_version("Atspi", "2.0")
     from gi.repository import Atspi, GLib
 
+    evidence = home if args.isolated else HERE.parent / "dist-win"
     Atspi.init()
     Atspi.set_timeout(1500, 1500)
     app = None
@@ -248,7 +254,7 @@ def native_linux(args, agent, home):
                 [str(args.desktop.resolve())], env=env, stdout=log, stderr=log
             )
 
-            def find(name, roles=None, contains=False):
+            def find(name, roles=None, contains=False, prefix=False):
                 observed = []
 
                 def locate():
@@ -276,9 +282,12 @@ def native_linux(args, agent, home):
                                 title = Atspi.Text.get_text(text, 0, -1)
                             if title:
                                 observed.append((title, node.get_role_name()))
-                            if (title == name or contains and name in title) and (
-                                not roles or role in roles
-                            ):
+                            matches = (
+                                title == name
+                                or (contains and name in title)
+                                or (prefix and title.startswith(name))
+                            )
+                            if matches and (not roles or role in roles):
                                 if roles and not states.contains(
                                     Atspi.StateType.ENABLED
                                 ):
@@ -356,9 +365,9 @@ def native_linux(args, agent, home):
             project = next(
                 p for p in agent.call("projects.list") if p["name"] == "Tree workspace"
             )["id"]
-            snapshot = lambda: agent.call(
-                "profileGroups.list", dict(project_id=project)
-            )
+
+            def snapshot():
+                return agent.call("profileGroups.list", dict(project_id=project))
 
             def saved(name):
                 return next(
@@ -458,22 +467,55 @@ def native_linux(args, agent, home):
             assert snapshot() == duplicate_before
             click("Cancel")
             click("Refresh and review")
+
+            def check_focus(control, label, *, tab=False):
+                if not tab:
+                    assert control.get_component_iface().grab_focus(), label
+                doc = control
+                while doc and doc.get_role() != Atspi.Role.DOCUMENT_WEB:
+                    doc = doc.get_parent()
+                assert doc, label
+
+                def visible():
+                    bounds = doc.get_component_iface().get_extents(
+                        Atspi.CoordType.SCREEN
+                    )
+                    rect = control.get_component_iface().get_extents(
+                        Atspi.CoordType.SCREEN
+                    )
+                    return (
+                        control.get_state_set().contains(Atspi.StateType.FOCUSED)
+                        and rect.width > 0
+                        and rect.height > 0
+                        and bounds.x <= rect.x
+                        and bounds.y <= rect.y
+                        and rect.x + rect.width <= bounds.x + bounds.width
+                        and rect.y + rect.height <= bounds.y + bounds.height
+                    )
+
+                wait(visible, "Focused control inside GTK viewport: " + label, 5)
+
             for theme, label in [("dark", "Dark"), ("light", "Light")]:
                 click("Settings")
                 click(label)
                 click("Done")
                 for width, height in [(900, 560), (1280, 800)]:
-                    node = find(long_name, contains=True)
-                    node.get_component_iface().grab_focus()
-                    linux["owned_window"](app.pid, key=0xFF09)
-                    path = (
-                        HERE.parent / f"dist-win/group-tree-linux-{theme}-{width}.png"
+                    path = evidence / f"group-tree-linux-{theme}-{width}.png"
+                    linux["capture_window"](
+                        app.pid, width, height, home / "resized.png"
                     )
+                    node = find(long_name, (Atspi.Role.PUSH_BUTTON,), prefix=True)
+                    check_focus(node, long_name)
+                    linux["owned_window"](app.pid, key=0xFF09)
+                    actions = find(
+                        "Actions for " + long_name, (Atspi.Role.PUSH_BUTTON,)
+                    )
+                    check_focus(actions, "Tab to fifth-level actions", tab=True)
+                    check_focus(find("Refresh groups"), "Refresh groups")
                     linux["capture_window"](app.pid, width, height, path)
-                    # Focusing a deep branch must scroll only navigation, not
-                    # remove the main toolbar from the real native viewport.
-                    find("Refresh groups").get_component_iface().grab_focus()
-                    linux["capture_window"](app.pid, width, height, path)
+                    print(
+                        "GROUP_TREE_GTK_FOCUS: PASS", theme, width, height, flush=True
+                    )
             click("Hide subgroups of Linux retained branch")
             before = snapshot()
             linux["owned_window"](app.pid, close=True)
@@ -494,7 +536,7 @@ def native_linux(args, agent, home):
             )
         except BaseException:
             log.flush()
-            (HERE.parent / "dist-win/group-tree-linux-failure-desktop.log").write_bytes(
+            (evidence / "group-tree-linux-failure-desktop.log").write_bytes(
                 (home / "desktop.log").read_bytes()[-32768:]
             )
             with contextlib.suppress(Exception):
@@ -502,7 +544,7 @@ def native_linux(args, agent, home):
                     app.pid,
                     1280,
                     800,
-                    HERE.parent / "dist-win/group-tree-linux-failure.png",
+                    evidence / "group-tree-linux-failure.png",
                 )
             raise
         finally:
@@ -520,7 +562,9 @@ def run(args):
     with helpers["fixture_home"]("fury-tree-") as name, contextlib.ExitStack() as stack:
         home = Path(name)
         if args.build_groups:
-            build = runpy.run_path(str(HERE / "verify-profile-workspace.py"))["group_build"]
+            build = runpy.run_path(str(HERE / "verify-profile-workspace.py"))[
+                "group_build"
+            ]
             stack.enter_context(build(home / "build", helpers["serve"]))
         source = home / "source"
         source.mkdir()
@@ -595,8 +639,19 @@ if __name__ == "__main__":
     parser.add_argument("--desktop", type=Path)
     parser.add_argument("--session-root", type=Path)
     parser.add_argument("--native-only", action="store_true")
-    parser.add_argument("--build-groups", action="store_true", help="Serve an isolated production build for the Windows debug desktop")
+    parser.add_argument(
+        "--build-groups",
+        action="store_true",
+        help="Serve an isolated production build for the Windows debug desktop",
+    )
+    parser.add_argument(
+        "--isolated",
+        action="store_true",
+        help="Keep GTK captures in the disposable fixture instead of dist-win",
+    )
     args = parser.parse_args()
+    if args.isolated and (not linux or not args.desktop):
+        parser.error("--isolated requires a Linux desktop")
     if args.build_groups and (linux or not args.desktop):
         parser.error("--build-groups requires a Windows debug desktop")
     if not linux:
@@ -643,6 +698,8 @@ if __name__ == "__main__":
                 command.extend(["--desktop", str(args.desktop.resolve())])
             if args.native_only:
                 command.append("--native-only")
+            if args.isolated:
+                command.append("--isolated")
             process = subprocess.Popen(command, env=env, start_new_session=True)
             try:
                 assert process.wait(timeout=360) == 0, (
