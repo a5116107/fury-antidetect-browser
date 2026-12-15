@@ -3826,3 +3826,16 @@ Tie pending reads, writes and review to the current visit. Previously a failed
 edit in A could block a fresh load of A if B had not finished loading. During
 the same visit, a failed manual review still keeps polling paused. EW §42.9
 records the delayed-response tests and the two native keyboard checks.
+
+## 2026-12-16 — Page-scoped website addresses
+
+Hiding full addresses used to request another page. A stalled request left the
+query and fragment visible. Keep the original masked page and discard the
+revealed rows locally on hide, navigation, failure or expiry. An explicit reveal
+can shorten the local deadline. A response with no whole seconds left stays
+masked. A cancelled or superseded read only releases its returned snapshot.
+
+Team permissions can fail through the Agent's shared data checks as well as the
+activity service. Clear the projection for either path. A disabled button may
+still own focus until the next paint. Return its focus to Read again on expiry,
+leaving any other focused control alone. See [EW §43](ENVIRONMENT_WORKSPACE.md).

@@ -147,7 +147,7 @@ def assert_vendor_proxy_calls(calls):
         ('POST','/api/v2/proxy-list/list'),('GET','/api/v2/browser-profile/cookies')], 'Only the explicitly selected local migration API was used'
 
 
-def run_import_linux(args):
+def run_workspace_linux(args):
     import gi
     gi.require_version('Atspi','2.0')
     from gi.repository import Atspi,GLib
@@ -155,13 +155,19 @@ def run_import_linux(args):
     linux=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))
     focus=runpy.run_path(str(Path(__file__).with_name('verify-focus.py')))
     wait=runpy.run_path(str(Path(__file__).with_name('verify-backup.py')))['wait']
-    with helper['fixture_home']('fury-profile-import-native-') as name:
+    with helper['fixture_home']('fury-profile-workspace-native-') as name:
         home=Path(name);agent=helper['Agent'](args.agent.resolve(),args.core.resolve(),home)
         try:
-            agent.start();original=proxy_identity_fixture(agent)
-            if getattr(args,'xlsx',False):workbook_scope(agent)
+            agent.start()
+            if args.activity:
+                persona=next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
+                _,history=retained_history(home,agent,persona)
+                original=history.read_bytes()
+            else:
+                original=proxy_identity_fixture(agent)
+                if args.xlsx:workbook_scope(agent)
             with contextlib.ExitStack() as native:
-                args.native_log_name='vendor-proxy-linux-desktop-native.log' if getattr(args,'vendor_proxies',False) else 'csv-proxy-linux-desktop-native.log'
+                args.native_log_name=None if args.activity else ('vendor-proxy-linux-desktop-native.log' if args.vendor_proxies else 'csv-proxy-linux-desktop-native.log')
                 nodes,_,app=focus['native_linux_client'](args,agent,home,native)
                 def chooser_nodes():
                     root=Atspi.get_desktop(0);queue=[root.get_child_at_index(i) for i in range(root.get_child_count())];out=[]
@@ -180,7 +186,7 @@ def run_import_linux(args):
                                 continue
                             if child is not None:queue.append(child)
                     return out
-                def find(name,roles=None,contains=False):
+                def find(name,roles=None,contains=False,timeout=25):
                     controls=[]
                     def locate():
                         assert app.poll() is None,'Actual GTK desktop stays open'
@@ -196,13 +202,60 @@ def run_import_linux(args):
                                     if node.get_state_set().contains(Atspi.StateType.SHOWING):return node
                         except GLib.GError as error:
                             if error.domain!='atspi_error':raise
-                    try:return wait(locate,'Native import control '+name,25)
+                    try:return wait(locate,'Native workspace control '+name,timeout)
                     except AssertionError:
-                        print('IMPORT_GTK_CONTROL_DIAGNOSTICS',controls[:50],flush=True)
+                        print('WORKSPACE_GTK_CONTROL_DIAGNOSTICS',controls[:50],flush=True)
                         raise
                 def click(name,roles=(Atspi.Role.PUSH_BUTTON,Atspi.Role.TOGGLE_BUTTON)):
                     assert find(name,roles).get_action_iface().do_action(0)
-                if getattr(args,'vendor_proxies',False):
+                if args.activity:
+                    def addresses(first,count,revealed=False):
+                        suffix='?q=PRIVATE#SECRET' if revealed else ''
+                        expected={f'https://check.invalid/native-{i}{suffix}' for i in range(first,first+count)}
+                        def read():
+                            urls=set()
+                            try:
+                                for node in nodes():
+                                    if text:=node.get_text_iface():
+                                        value=Atspi.Text.get_text(text,0,-1)
+                                        if value.startswith('https://check.invalid/native-'):urls.add(value)
+                            except GLib.GError as error:
+                                if error.domain!='atspi_error':raise
+                                return False
+                            return urls==expected
+                        wait(read,f'GTK activity page first={first}, count={count}, revealed={revealed}',12)
+                    click('Settings');click('Dark');click('Done')
+                    click('History fixture',(Atspi.Role.CHECK_BOX,))
+                    click('Websites & data');click('Visited websites',(Atspi.Role.PAGE_TAB,))
+                    click('Read website records');find('check.invalid',(Atspi.Role.PUSH_BUTTON,))
+                    click('Retained visits');addresses(0,100)
+                    linux['capture_window'](app.pid,900,560,home/'compact.png')
+                    click('Show full addresses');addresses(0,100,True)
+                    assert find('Hide full addresses').get_component_iface().grab_focus()
+                    linux['owned_window'](app.pid,key=0xff0d);addresses(0,100)
+                    click('Show full addresses');addresses(0,100,True)
+                    click('Next page');addresses(100,40)
+                    click('Show full addresses');addresses(100,40,True)
+                    click('Previous page');addresses(0,100)
+                    click('Show full addresses');addresses(0,100,True)
+                    click('Currently open');find('No matching current tabs were observed')
+                    click('Retained visits');addresses(0,100)
+                    click('Close');click('Settings');click('Light');click('Done')
+                    click('Websites & data');click('Visited websites',(Atspi.Role.PAGE_TAB,))
+                    click('Read website records');click('Retained visits');addresses(0,100)
+                    linux['capture_window'](app.pid,1280,800,home/'normal.png')
+                    click('Show full addresses');addresses(0,100,True)
+                    assert find('Hide full addresses').get_component_iface().grab_focus()
+                    print('ACTIVITY_GTK_PAGING: PASS dark900/light1280, waiting for snapshot expiry',flush=True)
+                    find('This temporary view expired',contains=True,timeout=130)
+                    addresses(0,100)
+                    assert find('Read again').get_state_set().contains(Atspi.StateType.FOCUSED),'Expiry returns focus to reread'
+                    linux['owned_window'](app.pid,key=0xff0d)
+                    find('check.invalid',(Atspi.Role.PUSH_BUTTON,));click('Retained visits');addresses(0,100)
+                    click('Close');linux['owned_window'](app.pid,close=True);app.wait(timeout=12)
+                    assert not agent.call('status')['running'] and history.read_bytes()==original
+                    print('ACTIVITY_GTK: PASS synthetic SQLite 140 unchanged, 100/40 exact addresses, keyboard hide, pages, views, close/reopen, expiration, focused Enter reread',flush=True)
+                elif args.vendor_proxies:
                     with vendor_proxy_origin() as (base,calls):
                         click('Settings');click('Dark');click('Done')
                         assert find('Add many…',(Atspi.Role.COMBO_BOX,)).get_component_iface().grab_focus()
@@ -328,7 +381,25 @@ def run_import_linux(args):
                         print('CSV_PROXY_LINUX_NATIVE: PASS actual GTK paste/preview/create/errors/keyboard close; six exact bindings/two failures; credentials encrypted; no provider browser; restart readback; dark/light900/1280',flush=True)
         finally:agent.stop()
     assert not home.exists()
-    print(('VENDOR_PROXY' if getattr(args,'vendor_proxies',False) else 'XLSX' if getattr(args,'xlsx',False) else 'CSV_PROXY')+'_LINUX_CLEANUP: PASS owned native/Agent and writable data reclaimed',flush=True)
+    scenario='ACTIVITY' if args.activity else 'VENDOR_PROXY' if args.vendor_proxies else 'XLSX' if args.xlsx else 'CSV_PROXY'
+    print(scenario+'_LINUX_CLEANUP: PASS owned native/Agent and writable data reclaimed',flush=True)
+
+
+def retained_history(home,agent,persona):
+    """Seed only this new profile's history. No running browser or real URLs."""
+    profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='History fixture',notes='',tags=[],status='new',
+        persona_id=persona,fp_seed=19,proxy_id=None,timezone='Etc/UTC',languages=['en'],start_urls=[],overrides={},
+        allow_no_proxy=False,last_opened_at=None))['id']
+    history=home/'profiles'/profile/'Default'/'History'
+    history.parent.mkdir(parents=True,exist_ok=True)
+    assert not history.exists()
+    now=time.time_ns()//1000+11_644_473_600_000_000
+    with contextlib.closing(sqlite3.connect(history)) as db,db:
+        db.execute('CREATE TABLE urls(id INTEGER PRIMARY KEY,url TEXT)')
+        db.execute('CREATE TABLE visits(id INTEGER PRIMARY KEY,url INTEGER,visit_time INTEGER)')
+        db.executemany('INSERT INTO urls VALUES (?,?)',((i,f'https://check.invalid/native-{i}?q=PRIVATE#SECRET') for i in range(140)))
+        db.execute('INSERT INTO visits SELECT id,id,?-id*1000000 FROM urls',(now,))
+    return profile,history
 
 
 def seed_scale(home, count, template_id):
@@ -429,14 +500,27 @@ def run(args):
                     with contextlib.suppress(Exception):
                         for profile in agent.call('status')['running']:
                             agent.call('profile.stop',dict(id=profile))
-        def ui(mode, *options):
+        def ui(mode, *options, verifier='verify-profile-workspace-ui.mjs', timeout=150):
             env=None
             if args.build_ui:env={**agent.env,'FURY_WORKSPACE_INDEX':str(home/'build/index.html')}
-            result=subprocess.run(['node',str(Path(__file__).resolve().with_name('verify-profile-workspace-ui.mjs')),'http://127.0.0.1:9331',mode,*options],
-                                  timeout=150,cwd=home if args.build_ui else None,env=env)
+            result=subprocess.run(['node',str(Path(__file__).resolve().with_name(verifier)),'http://127.0.0.1:9331',mode,*options],
+                                  timeout=timeout,cwd=home if args.build_ui else None,env=env)
             assert result.returncode==0,f'Native workspace {mode} acceptance'
         try:
             agent.start();persona=next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
+            if getattr(args,'activity',False):
+                profile,history=retained_history(home,agent,persona)
+                original=history.read_bytes()
+                (home/'dist-win').mkdir()
+                start()
+                for width,height in [(900,560),(1280,800)]:
+                    resize(app.pid,width,height)
+                    ui(profile,str(width),'--retained-only',verifier='verify-activity-panel.mjs',timeout=210)
+                    assert not agent.call('status')['running']
+                close()
+                assert history.read_bytes()==original
+                print('ACTIVITY_SQLITE: PASS 140 synthetic visits, source bytes unchanged, no running profile',flush=True)
+                return
             if getattr(args,'vendor_proxies',False):
                 original=proxy_identity_fixture(agent)
                 with vendor_proxy_origin() as (base,calls):
@@ -682,14 +766,18 @@ if __name__=='__main__':
     p.add_argument('--core',type=Path)
     p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback')
     p.add_argument('--groups',action='store_true')
+    p.add_argument('--activity',action='store_true',help='Use --build-ui to verify retained URL privacy with a disposable history and no browser core')
     p.add_argument('--preview-zoom',action='store_true',help='Run the thousand-row preview keyboard matrix without the timing suite')
     p.add_argument('--group-performance',action='store_true',help='Measure grouped list interactions in a fresh 100-group, 10k-row project')
     p.add_argument('--build-ui',action='store_true',help='Build and serve an isolated production UI for debug Tauri workspace tests')
     for flag in ('group-creation','csv-proxies','vendor-proxies','xlsx','continuity','switching'):
         p.add_argument('--'+flag,action='store_true')
     args=p.parse_args()
+    other_modes=any((args.groups,args.group_creation,args.xlsx,args.csv_proxies,args.vendor_proxies,args.switching,args.continuity,args.transfer))
+    if args.activity and (not args.build_ui or args.core or other_modes or args.group_performance or args.preview_zoom):
+        p.error('Run --activity with --build-ui and without a core or other scenarios')
     if args.group_performance or args.preview_zoom:
-        if any((args.groups,args.group_creation,args.xlsx,args.csv_proxies,args.vendor_proxies,args.switching,args.continuity,args.transfer)):
+        if other_modes:
             p.error('Run the group scale fixture separately from other scenarios')
     if (args.continuity or args.switching) and not args.core:p.error('--continuity/--switching requires --core for actual launch acceptance')
     run(args)

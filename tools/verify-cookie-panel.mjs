@@ -5,8 +5,8 @@ import {createRequire} from 'node:module';
 import {existsSync,readdirSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
-const root=resolve('desktop'),virtual=join(root,'__cookie_panel_fixture.tsx').replaceAll('\\','/');
+import {fileURLToPath,pathToFileURL} from 'node:url';
+const root=fileURLToPath(new URL('../desktop/',import.meta.url)),virtual=join(root,'__cookie_panel_fixture.tsx').replaceAll('\\','/');
 const require=createRequire(join(root,'package.json'));
 const {createServer}=await import(pathToFileURL(require.resolve('vite')));
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
@@ -71,15 +71,35 @@ try{
  (window as any).siteApplyFinish=()=>{active=false;siteDone?.({state:"needs_review",reason:"cancelled",results:[{kind:"cookies",state:"partial",before:2,remaining:1,cleared:1,not_run:1},{kind:"local_storage",state:"not_run",before:2,remaining:null}]})};
  (window as any).fixtureFinish=()=>{active=false;complete?.({count:1,text:'[{"name":"fixture","value":"fixture-text","domain":"example.test"}]'})};
  (window as any).exportCancel=()=>{active=false;complete?.({cancelled:true})};
- let activityDone:any=null,activityReject:any=null;
- const activityResult={snapshot:"activity-fixture",expires_in_seconds:120,engine:"chromium",source:"native_retained_history",observed_at_ms:Date.now(),days:30,history_state:"retained_snapshot",tabs_state:"not_running",tabs_observed_at_ms:null,kind:"sites",offset:0,total:1,items:[{key:"activity.example.test",registrable_domain:"example.test",origins:["https://activity.example.test"],retained_visits:2,last_visit_ms:Date.now(),current_tabs:0}],next_offset:null,retained_visits:2,current_tabs:0};
- (window as any).activityReleased=0;
+ const activityResult={expires_in_seconds:120,engine:"chromium",source:"native_retained_history",observed_at_ms:Date.now(),days:30,history_state:"retained_snapshot",tabs_state:"observed",tabs_observed_at_ms:Date.now(),kind:"sites",offset:0,total:1,items:[{key:"activity.example.test",registrable_domain:"example.test",origins:["https://activity.example.test"],retained_visits:101,last_visit_ms:Date.now(),current_tabs:1}],next_offset:null,retained_visits:101,current_tabs:1};
+ const activity=window as any;
+ activity.activityReleased=[];activity.activityPages=[];activity.activityCancelled=[];
  api.siteActivity=(async(_id,_origin,op:any)=>{
-  if(op.action==="close"){(window as any).activityReleased++;return {closed:true};}
-  if(op.action==="cancel"){activityReject?.({code:"activity.cancelled"});return {active:true,cancel_requested:true};}
-  return new Promise((res,rej)=>{activityDone=res;activityReject=rej;});
+  if(op.action==="close"){activity.activityReleased.push(op.snapshot);return {closed:true};}
+  if(op.action==="cancel"){
+   activity.activityCancelled.push(op.request_id);
+   if(!activity.ignoreCancel)activity.activityError("activity.cancelled");
+   return {active:true,cancel_requested:true};
+  }
+  return new Promise((resolve,reject)=>{
+   activity.activityError=(code:string)=>reject({code});
+   if(op.action==="read"){
+    activity.activityFinish=(busy=false,snapshot="first")=>resolve({...activityResult,snapshot,...busy?{history_state:"busy",retained_visits:null,items:activityResult.items.map(row=>({...row,retained_visits:null}))}:{}});
+    return;
+   }
+   activity.activityPages.push(op);
+   activity.activityPage=(seconds=120)=>{
+    const {kind,full_url,offset,snapshot,limit}=op,host=activityResult.items[0].key;
+    const total=kind==="visits"?activityResult.retained_visits:activityResult.current_tabs;
+    const items=Array.from({length:Math.min(limit,total-offset)},(_,i)=>({
+     id:String(offset+i),site_key:host,origin:'https://'+host,
+     url:'https://'+host+'/path%3F'+(offset+i)+(full_url?'?fixture=visible#fragment':''),
+     ...(kind==="visits"?{at_ms:Date.now()-i}:{})
+    }));
+    resolve({...activityResult,snapshot,kind,offset,expires_in_seconds:seconds,total,items,next_offset:offset+limit<total?offset+limit:null});
+   };
+  });
  }) as any;
- (window as any).activityFinish=(busy=false)=>activityDone?.({...activityResult,...busy?{history_state:"busy",retained_visits:null,items:activityResult.items.map(row=>({...row,retained_visits:null}))}:{}});
  function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);(window as any).pendingProfile=(local:boolean,running=false,authorized=false)=>setProfile((p:any)=>({...p,origin:local?"local":"team",running,overrides:{},permissions:local?[]:authorized?["view","launch","export_cookies","manage_site_data"]:["view","launch"]}));(window as any).pendingLock=(active:boolean)=>setProfile((p:any)=>({...p,lock:active?{user_id:"other-member"}:null}));(window as any).cleanupEngine=(gecko:boolean)=>setProfile((p:any)=>({...p,overrides:gecko?{core_version:"camoufox-159.0-beta.43"}:{}}));(window as any).cleanupGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","manage_site_data"]:["view","launch","export_cookies"]}));(window as any).activityGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","read_site_activity"]:["view","launch"]}));(window as any).exportGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","export_cookies","manage_site_data"]:["view","launch"]}));return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};
  createRoot(document.getElementById("root")!).render(<App/>);
  `;
@@ -213,18 +233,85 @@ try{
  await dialog.getByText('正在读取浏览器实际保留的记录…',{exact:true}).waitFor();
  await page.evaluate(()=>window.activityFinish());await dialog.getByText('activity.example.test',{exact:true}).waitFor();
  assert.equal(await page.evaluate(()=>!!document.activeElement.closest('[role=dialog]')),true,'Async read restores focus after its initiating button was disabled');
- await page.evaluate(()=>window.activityGrant(false));await page.waitForTimeout(30);
- assert.equal(await dialog.getByText('activity.example.test',{exact:true}).count(),0,'Known revoked rights immediately hide retained projection');
+ const activity=dialog.locator('.siteActivity'),addressCell=activity.locator('code').first();
+ const visits=activity.getByRole('group',{name:'网站记录视图'}).getByRole('button',{name:'保留访问记录',exact:true});
+ const shown='https://activity.example.test/path%3F0?fixture=visible#fragment';
+ const masked='https://activity.example.test/path%3F0';
+ const finishPage=async(seconds=120)=>{
+  await page.evaluate(ttl=>window.activityPage(ttl),seconds);
+  await dialog.locator('.siteActivity[aria-busy=false]').waitFor();
+ };
+ const reveal=async()=>{await button('显示完整地址').click();await finishPage();assert.equal(await addressCell.textContent(),shown)};
+ await visits.click();await finishPage();assert.equal(await addressCell.textContent(),masked);
+ await reveal();
+ const beforeHide=await page.evaluate(()=>window.activityPages.length);
+ await button('隐藏完整地址').press('Enter');
+ assert.equal(await addressCell.textContent(),masked,'Hide must immediately restore the masked address while the service is unavailable');
+ assert.equal(await page.evaluate(()=>window.activityPages.length),beforeHide,'No request is needed to hide addresses');
+ assert.ok(await button('显示完整地址').evaluate(el=>el===document.activeElement));
+ await reveal();await button('下一页').click();
+ assert.equal(await addressCell.textContent(),masked,'Pending navigation clears the revealed address');
+ assert.equal(await page.evaluate(()=>window.activityPages.at(-1).full_url),false);
+ await page.evaluate(()=>window.activityError('activity.historyUnavailable'));
+ await activity.getByRole('alert').waitFor();assert.equal(await addressCell.textContent(),masked);
+ await reveal();
+ await activity.getByRole('group').getByRole('button',{name:'当前网页',exact:true}).click();
+ await finishPage();assert.equal(await addressCell.textContent(),masked,'Switching views requires a fresh reveal');
+ const reread=async snapshot=>{
+  await activity.getByRole('button',{name:/^(重新读取|读取网站记录)$/}).click();
+  await page.evaluate(id=>window.activityFinish(false,id),snapshot);
+  await activity.getByText('activity.example.test',{exact:true}).waitFor();
+ };
+ const released=async snapshot=>assert.equal(await page.evaluate(id=>window.activityReleased.filter(value=>value===id).length,snapshot),1,`Release ${snapshot} exactly once`);
+ const expired=activity.getByText('临时结果已到期，或来源／运行环境已变化，请重新读取。',{exact:true});
+ await visits.click();await finishPage(1);await reveal();await button('隐藏完整地址').focus();
+ await expired.waitFor();
+ assert.equal(await addressCell.textContent(),masked,'Expiry masks every address, even after a reveal with a longer TTL');
+ assert.ok(await button('显示完整地址').isDisabled());await released('first');
+ assert.ok(await button('重新读取').evaluate(el=>el===document.activeElement),'Expiry returns keyboard focus to reread');
+ await reread('pending');await visits.click();await finishPage(1);
+ await button('显示完整地址').click();await button('关闭').focus();await expired.waitFor();await finishPage();
+ assert.ok(await button('关闭').evaluate(el=>el===document.activeElement),'Expiry respects the focus the user moved elsewhere');
+ assert.equal(await addressCell.textContent(),masked,'A delayed reveal cannot repopulate expired data');
+ await released('pending');
+ await reread('last-second');await visits.click();await finishPage();
+ await button('显示完整地址').click();await finishPage(0);
+ assert.equal(await addressCell.textContent(),masked,'A reveal with no remaining lifetime must stay masked');
+ await expired.waitFor();await released('last-second');
+ const invalidated=['activity.accessChanged','activity.snapshotExpired','activity.missing','activity.startTeam','ck.accessChanged','ck.accessUnavailable'];
+ for(const code of invalidated){
+  await reread(code);await visits.click();await finishPage();await reveal();
+  await button('下一页').click();await page.evaluate(message=>window.activityError(message),code);
+  await activity.getByRole('alert').waitFor();
+  assert.equal(await activity.locator('table').count(),0,`Clear the old page on ${code}`);await released(code);
+ }
+ await reread('revoked');await visits.click();await finishPage();await reveal();
+ await page.evaluate(()=>window.activityGrant(false));await button('读取网站记录').waitFor();
+ assert.ok(!(await activity.innerText()).includes('activity.example.test'),'Revocation clears the entire projection');
+ await released('revoked');
  await page.evaluate(()=>window.activityGrant(true));await button('读取网站记录').click();
- await page.evaluate(()=>{window.activityGrant(false);window.activityFinish();});await page.waitForTimeout(40);
- assert.equal(await dialog.getByText('activity.example.test',{exact:true}).count(),0,'Late result after revoke stays hidden');
- await page.evaluate(()=>window.activityGrant(true));await button('读取网站记录').click();await button('取消').click();
+ await page.evaluate(()=>{window.ignoreCancel=true;window.lateRead=window.activityFinish;window.activityGrant(false)});
+ await page.waitForFunction(()=>window.activityCancelled.length===1);
+ await page.evaluate(()=>{window.ignoreCancel=false;window.activityGrant(true)});
+ await reread('current');await visits.click();await finishPage();
+ await page.evaluate(()=>window.lateRead(true,'abandoned'));await released('abandoned');
+ assert.equal(await addressCell.textContent(),masked,'A stale read after regrant cannot replace the new page');
+ assert.ok(!(await page.evaluate(()=>window.activityReleased.includes('current'))));
+ await button('重新读取').click();await released('current');await button('取消').click();
  await dialog.getByText('已停止读取，浏览器和原数据保持不变。',{exact:true}).waitFor();
- await button('读取网站记录').click();await page.evaluate(()=>window.activityFinish(true));
+ await page.evaluate(()=>{window.ignoreCancel=true});
+ await button('读取网站记录').click();await button('取消').press('Enter');
+ await page.evaluate(()=>window.activityFinish(false,'cancelled'));await released('cancelled');
+ assert.equal(await activity.locator('table').count(),0,'A cancelled read never fills the table, including when the service finishes late');
+ assert.equal(await page.evaluate(()=>window.activityCancelled.length),3);
+ await button('读取网站记录').click();await page.evaluate(()=>window.activityFinish(true,'busy'));
  await dialog.getByText('浏览器正在占用历史库。当前网页仍单独展示；正常停止环境后可重新读取保留的历史。',{exact:true}).waitFor();
  assert.ok((await dialog.locator('.siteActivitySummary').innerText()).includes('待核对'));
  assert.equal(await dialog.getByRole('group',{name:'网站记录视图'}).getByRole('button',{name:'保留访问记录',exact:true}).isDisabled(),true);
  await dialog.getByRole('tab',{name:'清理站点数据',exact:true}).click();
+ await released('busy');
+ assert.equal(await page.evaluate(()=>window.activityReleased.length),8+invalidated.length);
+ console.log('ACTIVITY_PRIVACY_UI: PASS (synthetic transport; keyboard hide offline, failed paging, view change, active and pending expiry, access loss, stale read after regrant, cancel race, one release per snapshot)');
  assert.equal(await dialog.getByLabel('站点源地址',{exact:true}).isDisabled(),true,'Export rights alone never authorize site cleanup');
  await page.evaluate(()=>window.cleanupGrant(true));await dialog.getByLabel('站点源地址',{exact:true}).fill('https://shop.example.test/');
  assert.equal(await dialog.getByRole('checkbox',{name:/^HTTP 网络缓存/}).isDisabled(),true,'Unknown/old kernels never offer a destructive cache checkbox');

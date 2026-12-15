@@ -957,10 +957,16 @@ is not a precise deletion/cleanup scope. The previous Cookie manager and
 import/export actions remain in this same dialog.
 
 Addresses hide query strings, fragments and embedded credentials by default.
-**Show full addresses** explicitly reveals query/fragment contents for the
-current view; embedded credentials and local/inline document contents remain
-hidden. A history record is evidence of navigation, not successful loading or
-login. Cleared, unrecorded and private browsing activity can be absent.
+**Show full addresses** reveals query strings and fragments on the current
+page only. **Hide full addresses** restores the masked page immediately, even
+when the service is offline. Moving to another page or view hides the details
+as soon as you start the action. They stay hidden if the request fails.
+When the snapshot expires, the addresses are masked again. Select **Read again**
+to refresh the records. Embedded credentials and local or inline document
+contents stay hidden throughout.
+
+A history record shows that a navigation occurred. It does not prove a successful
+load or login. Cleared, unrecorded and private browsing activity can be absent.
 
 The reader observes committed native History/places.sqlite records, including
 readable WAL data. A running browser may hold an exclusive history lock: its

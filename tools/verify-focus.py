@@ -433,9 +433,9 @@ def native_linux_client(args, agent, home, stack):
                 desktop.kill()
                 desktop.wait(timeout=4)
         log.flush()
-        (
-            HERE.parent / ("dist-win/"+getattr(args,"native_log_name","environment-switch-linux-native-desktop.log"))
-        ).write_bytes((home / "desktop.log").read_bytes())
+        evidence = getattr(args, "native_log_name", "environment-switch-linux-native-desktop.log")
+        if evidence:
+            (HERE.parent / "dist-win" / evidence).write_bytes((home / "desktop.log").read_bytes())
 
     stack.callback(close)
 
@@ -649,8 +649,8 @@ def linux(args):
                         api_test["backend_only"](args)
                     elif getattr(args,"extension_install",False):
                         runpy.run_path(str(HERE / "verify-extension-install.py"))["run"](args)
-                    elif getattr(args,"csv_proxies",False) or getattr(args,"xlsx",False) or getattr(args,"vendor_proxies",False):
-                        runpy.run_path(str(HERE / "verify-profile-workspace.py"))["run_import_linux"](args)
+                    elif args.csv_proxies or args.xlsx or args.vendor_proxies or (args.activity and args.native_only):
+                        runpy.run_path(str(HERE / "verify-profile-workspace.py"))["run_workspace_linux"](args)
                     elif args.site_data or args.http_cache_qualify or getattr(args,'http_cache_helper',False):
                         args.qualify_only = False
                         args.compact_only = False
@@ -892,6 +892,8 @@ if __name__ == "__main__":
     p.add_argument("--native-only", action="store_true")
     p.add_argument("--workspace-api", action="store_true")
     args = p.parse_args()
+    if args.activity and args.native_only and not args.desktop:
+        p.error("--activity --native-only requires --desktop for the isolated retained history test")
     if args.team_cookies and (not args.server or args.desktop):
         p.error("--team-cookies requires the actual server binary and no desktop; GTK UI uses its separate native workflow")
     if os.name != "nt":
