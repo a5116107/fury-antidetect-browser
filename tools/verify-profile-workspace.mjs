@@ -112,6 +112,14 @@ for(const bad of [null,{version:9},{...migrated.grouping,collapsed:['shared:othe
  let recovered=false;const restored=sanitizeWorkspace({...migrated,grouping:bad},()=>{recovered=true;});
  assert.equal(recovered,true);assert.deepEqual(restored.favorites,migrated.favorites);assert.deepEqual(restored.columns,migrated.columns);assert.equal(restored.grouping.selected,null);
 }
+let viewRecovery=0;
+const damagedView={...roundtrip.views[0],grouping:{version:99}};
+const recoveredView=sanitizeWorkspace({...roundtrip,views:[damagedView]},()=>viewRecovery++);
+assert.equal(viewRecovery,1);
+assert.equal('grouping' in recoveredView.views[0],false,'A damaged view must not reset the active group layout');
+assert.deepEqual(recoveredView.views[0],prefs.views[0]);
+assert.deepEqual(recoveredView.grouping,roundtrip.grouping);
+assert.deepEqual(sanitizeWorkspace(recoveredView,()=>assert.fail('Recovered view needs no second repair')),recoveredView);
 console.log('PASS additive versioned group preferences, old-format compatibility, saved-view roundtrip and group-only corruption recovery');
 let recent=recordProfileUse(newWorkspacePrefs(),profile('same'),100);
 recent=recordProfileUse(recent,profile('same','team'),200);
@@ -261,6 +269,13 @@ if(process.argv.includes('--hooks')) {
    if(window.activeWorkspace.error!=='pw.groupingInvalid')throw Error('Grouping damage was misclassified');
    window.activeWorkspace.reset();await flush();
    if(read('C').favorites.join()!=='local:preserved'||read('C').columns.join()!=='notes')throw Error('Group recovery erased independent preferences');
+   const view={id:'broken',name:'Daily',query:'keep',tag:'',stage:'',openOnly:false,favoritesOnly:false,project:null,columns:base.columns,sort:base.sort,grouping:{version:99}};
+   const grouped={...base,grouping:{...base.grouping,sort:{key:'manual',dir:'desc'},collapsed:['local:p:g']},views:[view]};
+   const raw=JSON.stringify(grouped);localStorage.setItem(key('view'),raw);window.renderWorkspace('view');await flush();
+   if(window.activeWorkspace.error!=='pw.groupingInvalid'||localStorage.getItem(key('view'))!==raw)throw Error('Damaged view changed storage on read');
+   window.activeWorkspace.reset();await flush();
+   const repaired=read('view');
+   if('grouping' in repaired.views[0]||repaired.views[0].query!=='keep'||repaired.grouping.sort.key!=='manual'||repaired.grouping.collapsed[0]!=='local:p:g')throw Error('Damaged view replaced valid workspace groups');
    localStorage.setItem(key('damaged'),'{unreadable-original');window.renderWorkspace('damaged');await flush();
    if(window.activeWorkspace.error!=='pw.storageInvalid')throw Error('Unreadable original is not flagged');
    window.activeWorkspace.update(p=>({...p,grouping:{...p.grouping,recentProfiles:['local:successful-use']}}));await flush();

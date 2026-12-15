@@ -53,7 +53,6 @@ export const viewNameValid = (name: string) => typeof name === "string" && !!nam
 export const viewFiltersFit = (filters: ProfileFilters) =>
   bounded(filters.query, 500) && bounded(filters.tag, 160) && bounded(filters.stage, 160);
 export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void): WorkspacePrefs {
-  const base = newWorkspacePrefs();
   if (!raw || typeof raw !== "object" || (raw as WorkspacePrefs).version !== 1) throw new Error("pw.storageInvalid");
   const x = raw as WorkspacePrefs;
   if (!Array.isArray(x.favorites) || x.favorites.length > 10000 || x.favorites.some(k => !profileReferenceValid(k))) throw new Error("pw.storageInvalid");
@@ -65,8 +64,8 @@ export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void)
     if (!v || (v.key !== null && !PROFILE_SORT_KEYS.includes(v.key)) || !["asc", "desc"].includes(v.dir)) throw new Error("pw.storageInvalid");
     return { key: v.key, dir: v.dir };
   };
-  const grouping = (value: unknown, history = true): GroupPresentation => {
-    if (value === undefined) return newGroupPresentation();
+  const grouping = (value: unknown, history = true): GroupPresentation | undefined => {
+    if (value === undefined) return;
     try {
       if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
       const v = value as GroupPresentation;
@@ -87,7 +86,7 @@ export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void)
         profileSorts: Object.fromEntries(Object.entries(v.profileSorts).map(([k, value]) => [k, sort(value)])), recentProfiles: [...new Set(recentProfiles)], recentUsedAt: {...times} };
     } catch {
       onGroupingRecovery?.();
-      return newGroupPresentation();
+      return;
     }
   };
   if (!Array.isArray(x.views) || x.views.length > MAX_SAVED_VIEWS) throw new Error("pw.storageInvalid");
@@ -97,10 +96,12 @@ export function sanitizeWorkspace(raw: unknown, onGroupingRecovery?: () => void)
       || !viewFiltersFit(v) || typeof v.openOnly !== "boolean" || typeof v.favoritesOnly !== "boolean"
       || (v.project !== null && (!v.project || !bounded(v.project.id, 128) || !["local", "team"].includes(v.project.origin)))) throw new Error("pw.storageInvalid");
     ids.add(v.id); names.add(v.name.trim().toLowerCase());
+    // A damaged layout, like a legacy view, leaves the current groups alone.
+    const layout = grouping(v.grouping, false);
     return { id: v.id, name: v.name.trim(), query: v.query, tag: v.tag, stage: v.stage, openOnly: v.openOnly, favoritesOnly: v.favoritesOnly,
-      project: viewProject(v.project), columns: columns(v.columns), sort: sort(v.sort), ...(v.grouping === undefined ? {} : { grouping: groupViewPreferences(grouping(v.grouping, false)) }) };
+      project: viewProject(v.project), columns: columns(v.columns), sort: sort(v.sort), ...(layout && { grouping: groupViewPreferences(layout) }) };
   });
-  return { ...base, favorites: [...new Set(x.favorites)], views, columns: columns(x.columns), sort: sort(x.sort), grouping: grouping(x.grouping) };
+  return { version: 1, favorites: [...new Set(x.favorites)], views, columns: columns(x.columns), sort: sort(x.sort), grouping: grouping(x.grouping) ?? newGroupPresentation() };
 }
 export function matchingProfiles(profiles: readonly Profile[], filters: ProfileFilters, favorites: ReadonlySet<string>): Profile[] {
   const q = filters.query.trim().toLocaleLowerCase();
