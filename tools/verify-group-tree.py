@@ -18,6 +18,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 helpers = runpy.run_path(str(HERE / "verify-front-proxy.py"))
 backup = runpy.run_path(str(HERE / "verify-backup.py"))
+workspace = runpy.run_path(str(HERE / "verify-profile-workspace.py"))
 wait = backup["wait"]
 linux = runpy.run_path(str(HERE / "verify-linux.py")) if os.name != "nt" else None
 
@@ -213,6 +214,63 @@ def ensure_agent(agent):
         assert agent.process.wait(timeout=8) == 0
         agent.stop()
         agent.start()
+
+
+def build_gtk(desktop, instrument):
+    """Embed the isolated UI before starting the private GTK session."""
+    target = Path(
+        os.environ.get("CARGO_TARGET_DIR", Path.home() / ".cache/fury-cargo-target")
+    ).resolve()
+    if desktop.resolve() != target / "debug/fury-desktop":
+        raise ValueError("Set --desktop to $CARGO_TARGET_DIR/debug/fury-desktop")
+    with helpers["fixture_home"]("fury-tree-build-") as name:
+        output = Path(name) / "build"
+        node = os.environ.get("FURY_UI_NODE", "node")
+        # WSL can use the checkout's Windows Vite dependencies. Cargo and the
+        # optional timing modules always use the native Linux path.
+        destination = output
+        if Path(node).name.lower() == "node.exe":
+            output.mkdir()
+            destination = subprocess.check_output(
+                ["wslpath", "-w", str(output)], text=True
+            ).strip()
+            if not destination:
+                raise ValueError("Missing WSL build directory")
+        workspace["build_workspace_ui"](destination, node)
+        if instrument:
+            subprocess.run(
+                [
+                    "node",
+                    HERE / "group-interaction-timing.mjs",
+                    "--instrument-build",
+                    output,
+                ],
+                check=True,
+            )
+        config = json.dumps({"build": {"frontendDist": str(output)}})
+        subprocess.run(
+            [
+                "cargo",
+                "build",
+                "--locked",
+                "--offline",
+                "-p",
+                "fury-desktop",
+                "--features",
+                "tauri/custom-protocol",
+                "--bin",
+                "fury-desktop",
+            ],
+            cwd=HERE.parent,
+            env={**os.environ, "CARGO_TARGET_DIR": str(target), "TAURI_CONFIG": config},
+            check=True,
+        )
+        if not desktop.is_file():
+            raise FileNotFoundError(desktop)
+    print(
+        "GROUP_TREE_GTK_BUILD: PASS embedded UI and released build directory",
+        flush=True,
+    )
 
 
 def native_linux(args, agent, home):
@@ -983,10 +1041,9 @@ def run(args):
     with helpers["fixture_home"]("fury-tree-") as name, contextlib.ExitStack() as stack:
         home = Path(name)
         if args.build_ui:
-            build = runpy.run_path(str(HERE / "verify-profile-workspace.py"))[
-                "workspace_build"
-            ]
-            stack.enter_context(build(home / "build", helpers["serve"]))
+            stack.enter_context(
+                workspace["serve_workspace_ui"](home / "build", helpers["serve"])
+            )
         source = home / "source"
         source.mkdir()
         agent = helpers["Agent"](args.agent.resolve(), args.core.resolve(), source)
@@ -1020,10 +1077,7 @@ def run(args):
                 ),
             )["id"]
             if scaled:
-                scale = runpy.run_path(str(HERE / "verify-profile-workspace.py"))[
-                    "group_scale"
-                ]
-                with scale(agent, source, project, profile):
+                with workspace["group_scale"](agent, source, project, profile):
                     timings = native_linux(args, agent, home)
                 print("GTK_SQLITE PASS 10000 original memberships retained", flush=True)
             else:
@@ -1087,7 +1141,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--build-ui",
         action="store_true",
-        help="Serve an isolated production build for the Windows debug desktop",
+        help="Serve an isolated UI on Windows or embed it in the GTK Cargo debug desktop",
     )
     parser.add_argument(
         "--isolated",
@@ -1129,11 +1183,16 @@ if __name__ == "__main__":
         args.isolated = True
     if args.isolated and (not linux or not args.desktop):
         parser.error("--isolated requires a Linux desktop")
-    if args.build_ui and (linux or not args.desktop):
-        parser.error("--build-ui requires a Windows debug desktop")
+    if args.build_ui and (not args.desktop or args.session_root):
+        parser.error("--build-ui requires --desktop outside the private session")
     if not linux:
         os.environ.pop("FURY_SOCKET", None)
     if linux and not args.session_root:
+        if args.build_ui:
+            build_gtk(
+                args.desktop, args.group_zoom or args.group_scale or args.preview_zoom
+            )
+            args.isolated = True
         with (
             linux["native_display"](True),
             helpers["fixture_home"]("fury-tree-session-") as name,

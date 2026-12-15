@@ -187,6 +187,90 @@ class DesktopLifecycleTests(unittest.TestCase):
         self.release.assert_called_once_with(self.profile, self.app.pid)
 
 
+class GroupBuildTests(unittest.TestCase):
+    def setUp(self):
+        tree = runpy.run_path(str(Path(__file__).with_name('verify-group-tree.py')))
+        self.build = tree['build_gtk']
+        self.status = self.enterContext(patch('builtins.print'))
+        self.target = Path(self.enterContext(fixture_home('fury-build-target-')))
+        self.desktop = self.target / 'debug' / 'fury-desktop'
+        self.enterContext(patch.dict(os.environ, {
+            'CARGO_TARGET_DIR': str(self.target), 'FURY_UI_NODE': 'node', 'TAURI_CONFIG': 'outer',
+        }))
+        self.commands = []
+        self.output = None
+        self.failure_step = None
+        self.enterContext(patch.object(subprocess, 'run', side_effect=self.run_step))
+
+    def run_step(self, command, **kwargs):
+        self.assertTrue(kwargs['check'])
+        step = 'cargo' if command[0] == 'cargo' else 'instrument' if '--instrument-build' in command else 'vite'
+        self.commands.append(step)
+        if step == 'vite':
+            self.output = Path(command[command.index('--outDir') + 1])
+            self.assertTrue(self.output.parent.name.startswith('fury-tree-build-'))
+            self.output.mkdir(exist_ok=True)
+            (self.output / 'index.html').write_text('<head></head>', encoding='utf-8')
+        elif step == 'instrument':
+            self.assertEqual(Path(command[-1]), self.output)
+        else:
+            self.assertIn('--locked', command)
+            self.assertIn('--offline', command)
+            self.assertEqual(Path(kwargs['env']['CARGO_TARGET_DIR']), self.target.resolve())
+            config = json.loads(kwargs['env']['TAURI_CONFIG'])
+            self.assertEqual(Path(config['build']['frontendDist']), self.output)
+            self.assertTrue((self.output / 'index.html').is_file())
+            self.desktop.parent.mkdir(exist_ok=True)
+            self.desktop.touch()
+        if step == self.failure_step:
+            raise subprocess.CalledProcessError(1, command)
+
+    def test_gtk_build_releases_only_frontend_after_embedding(self):
+        for instrument in (False, True):
+            with self.subTest(instrument=instrument):
+                self.commands.clear()
+                self.status.reset_mock()
+                self.build(self.desktop, instrument)
+                self.status.assert_called_once()
+                self.assertEqual(self.commands, ['vite', 'instrument', 'cargo'] if instrument else ['vite', 'cargo'])
+                self.assertFalse(self.output.parent.exists())
+                self.assertTrue(self.desktop.is_file())
+                self.assertEqual(os.environ['TAURI_CONFIG'], 'outer')
+
+    def test_gtk_build_failure_propagates_and_reclaims_each_stage(self):
+        for self.failure_step in ('vite', 'instrument', 'cargo'):
+            with self.subTest(step=self.failure_step):
+                self.commands.clear()
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.build(self.desktop, True)
+                self.status.assert_not_called()
+                self.assertEqual(self.commands[-1], self.failure_step)
+                self.assertFalse(self.output.parent.exists())
+                self.assertEqual(os.environ['TAURI_CONFIG'], 'outer')
+
+    def test_gtk_build_requires_the_requested_desktop_after_cargo(self):
+        with patch.object(Path, 'touch'):
+            with self.assertRaises(FileNotFoundError):
+                self.build(self.desktop, False)
+        self.status.assert_not_called()
+        self.assertEqual(self.commands, ['vite', 'cargo'])
+        self.assertFalse(self.output.parent.exists())
+
+    def test_missing_wsl_destination_never_falls_back_to_the_checkout(self):
+        with patch.dict(os.environ, {'FURY_UI_NODE': 'node.exe'}), \
+                patch.object(subprocess, 'check_output', return_value='') as convert:
+            with self.assertRaisesRegex(ValueError, 'Missing WSL'):
+                self.build(self.desktop, True)
+        output = Path(convert.call_args.args[0][-1])
+        self.assertFalse(output.parent.exists())
+        self.assertEqual(self.commands, [])
+
+    def test_gtk_build_rejects_a_different_desktop_before_building(self):
+        with self.assertRaises(ValueError):
+            self.build(self.target / 'other' / 'fury-desktop', True)
+        self.assertEqual(self.commands, [])
+
+
 class FixtureCleanupTests(unittest.TestCase):
     def test_unreaped_agent_closes_its_log_and_reports_the_timeout(self):
         with fixture_home('fury-agent-regression-') as name:

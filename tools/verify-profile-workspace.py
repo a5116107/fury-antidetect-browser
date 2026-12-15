@@ -368,11 +368,17 @@ def group_scale(agent,home,project,template_id):
         assert db.execute('SELECT * FROM profiles ORDER BY id').fetchall()==original_profiles,'Profile identity and annotations stay unchanged'
 
 
-def workspace_build(output,serve):
+DESKTOP = Path(__file__).resolve().parents[1] / 'desktop'
+
+
+def build_workspace_ui(output, node='node'):
+    subprocess.run([node,'node_modules/vite/bin/vite.js','build','--outDir',str(output),'--logLevel','error'],cwd=DESKTOP,check=True)
+
+
+def serve_workspace_ui(output,serve):
     """Serve only the isolated production build to the debug Tauri window."""
-    desktop=Path(__file__).resolve().parents[1]/'desktop'
-    subprocess.run(['node','node_modules/vite/bin/vite.js','build','--outDir',str(output),'--logLevel','error'],cwd=desktop,check=True)
-    shutil.copyfile(desktop/'src-tauri/icons/icon.ico',output/'favicon.ico')
+    build_workspace_ui(output)
+    shutil.copyfile(DESKTOP/'src-tauri/icons/icon.ico',output/'favicon.ico')
     class Static(http.server.SimpleHTTPRequestHandler):
         def __init__(self,*args,**kwargs):
             super().__init__(*args,directory=str(output),**kwargs)
@@ -392,7 +398,7 @@ def run(args):
         home=Path(temp);agent=helper['Agent'](args.agent.resolve(),args.core.resolve() if args.core else home/'missing-core.exe',home);app=None;log=None
         agent.env.pop('FURY_SOCKET',None)
         if args.build_ui:
-            stack.enter_context(workspace_build(home/'build',helper['serve']))
+            stack.enter_context(serve_workspace_ui(home/'build',helper['serve']))
         def start():
             nonlocal app,log
             env={**agent.env,'FURY_AGENT':str(args.agent.resolve()),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':'--remote-debugging-port=9331','WEBVIEW2_USER_DATA_FOLDER':str(home/'webview')}

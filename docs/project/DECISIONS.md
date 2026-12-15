@@ -3804,3 +3804,12 @@ Automatic approval rejected both recursive and file-specific PowerShell
 before execution (blocked by policy). Six isolated GTK build files remain,
 3,293,584 bytes. The host operator owns release of that cleanup. All test
 processes have exited. The pre-existing protected directories remain untouched.
+
+## 2026-12-16 — Own the GTK frontend build
+
+Keep the Vite output inside the group verifier's own fixture. Cargo embeds
+it before the private desktop starts. This lets the fixture release the files
+on success and on build errors. Pass the Windows path to Vite only when WSL
+uses Windows Node. Cargo and the test modules use Linux paths. EW §42.8 covers
+real build failures and both native runs. The previously blocked manual output
+remains under its original host cleanup condition.

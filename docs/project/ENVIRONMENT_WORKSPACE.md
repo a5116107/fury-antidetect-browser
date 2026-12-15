@@ -1688,16 +1688,19 @@ Linux 使用同一前端，私有 Xvfb、WebKitGTK 2.52.6、软件渲染、1280�
 重启测试改为等待真实作用域读取；启动桥用 Playwright 原生等待以应对首次导航。
 计时器回归覆盖无事件、延迟 DOM 与缺结果超时；构建注入验证拒绝重复注入和缺少 head。
 类型／未使用项、工作台逻辑与 Hook 检查、Python 检查通过。环境构建目录和本轮原生
-数据目录回收，历史证据保留。Linux 复测需先将计时模块加入独立生产构建再嵌入桌面：
+数据目录回收，历史证据保留。Linux 的 `--build-ui` 在隔离目录完成编译，
+按测试模式加入计时与缩放检查。复测使用本机已有的工具链、依赖和测试 Agent。
+在 WSL 中复用 Windows 安装的 `desktop/node_modules` 时先运行 `export FURY_UI_NODE=node.exe`。
+原生 Linux 依赖使用默认的 `node`。
 
 ```sh
-export FRONTEND_DIST="/absolute/path/to/isolated/production-build"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/fury-cargo-target}"
-node tools/group-interaction-timing.mjs --instrument-build "$FRONTEND_DIST"
-export TAURI_CONFIG="$(python3 -c 'import json, os; print(json.dumps({"build": {"frontendDist": os.environ["FRONTEND_DIST"]}}))')"
-cargo +1.100.0 build --locked --offline -p fury-desktop --features tauri/custom-protocol --bin fury-desktop
-python3 -B tools/verify-group-tree.py --agent "$CARGO_TARGET_DIR/debug/fury-agent" --desktop "$CARGO_TARGET_DIR/debug/fury-desktop" --core /tmp/missing-core --group-scale
+export RUSTUP_TOOLCHAIN=1.100.0
+python3 -B tools/verify-group-tree.py --agent "$CARGO_TARGET_DIR/debug/fury-agent" --desktop "$CARGO_TARGET_DIR/debug/fury-desktop" --core /tmp/missing-core --build-ui --group-scale
 ```
+
+`--build-ui` 只在构建子进程里设置 `TAURI_CONFIG`。复用上次带计时模块的桌面时，
+省去 `--build-ui`。前端源码变化后重新构建。构建和清理验证见 §42.8。
 
 ### 42.3. EW23／EW25 折叠性能闭环与原生主线程记录（2026-12-15）
 
@@ -1766,12 +1769,12 @@ WebKitGTK 2.52.6、1280×800、软件渲染。一次完整 `--group-scale --grou
 普通构建在成员键缓存修复前最大 151／165 ms。未放宽 150 ms 阈值，也未删除慢样本。
 这些记录用于定位开销，最终表格对应新增修复后的完整运行，不混合挑选各阶段最快值。
 
-Windows 复测命令沿 §42，`--build-ui` 生成当前隔离入口。Linux 沿 §42.2 的隔离构建，
-最后执行下面的命令；Linux Node 18 使用现有 undici，较新 Node 使用内置 WebSocket。
+Windows 复测命令沿 §42，`--build-ui` 生成当前隔离入口。Linux 沿 §42.2 的环境设置，
+执行下面的命令。Linux Node 18 使用现有 undici，较新 Node 使用内置 WebSocket。
 调试端口只绑定隔离进程的随机回环端口，记录进程和连接在成功／失败后均退出。
 
 ```sh
-python3 -B tools/verify-group-tree.py --agent "$CARGO_TARGET_DIR/debug/fury-agent" --desktop "$CARGO_TARGET_DIR/debug/fury-desktop" --core /tmp/missing-core --group-scale --group-trace
+python3 -B tools/verify-group-tree.py --agent "$CARGO_TARGET_DIR/debug/fury-agent" --desktop "$CARGO_TARGET_DIR/debug/fury-desktop" --core /tmp/missing-core --build-ui --group-scale --group-trace
 ```
 
 TypeScript 严格未使用项、工作台逻辑／Hook、时间线正反例、Python lint／format 和
@@ -1860,7 +1863,7 @@ Windows 执行 `tools/verify-group-tree.py --build-ui` 与 `tools/verify-profile
 构建独立前端，测试模块仅嵌入该构建。性能命令沿 §42.3，树形视觉另行执行以下命令。
 
 ```sh
-python3 -B tools/verify-group-tree.py --agent "$CARGO_TARGET_DIR/debug/fury-agent" --desktop "$CARGO_TARGET_DIR/debug/fury-desktop" --core /tmp/missing-core --group-zoom
+python3 -B tools/verify-group-tree.py --agent "$CARGO_TARGET_DIR/debug/fury-agent" --desktop "$CARGO_TARGET_DIR/debug/fury-desktop" --core /tmp/missing-core --build-ui --group-zoom
 ```
 
 本节完成分组布局、键盘、预览和重复性能观测。EW23–26 仍按 §15 原始范围验收。
@@ -1986,3 +1989,29 @@ Windows 隔离构建 `index-Bse02mbD.js` 下，普通工作台、`--groups`、`-
 筛选、排序和折叠各 20 次，移组 3 次。Windows 主表峰值 19 行。GTK 时间线 3,082 条
 记录、9,425 个计时区间，最长 74.965 ms。保留 §42.5 的历史慢样本。独立测试数据和
 进程已回收。GTK 构建目录的宿主清理等待见 DECISIONS。EW23–26 按 §15 保留原验收条件。
+
+### 42.8. EW23–25 GTK 隔离构建与回收（2026-12-16）
+
+此前 Linux 的 `--build-ui` 以退出码 2 拒绝运行，手工构建目录需要单独清理。现在
+Windows 预览服务和 Linux 桌面共用 Vite 构建命令。Linux 在临时目录构建前端并按需
+加入测试模块。Cargo 离线编译 `$CARGO_TARGET_DIR/debug/fury-desktop`，退出后回收前端
+目录，再创建私有图形会话。保留 Cargo 缓存和独立 Agent。桌面路径不符或 WSL 路径
+转换结果为空时，在调用 Vite 前报错。§42.7 的旧目录仍由宿主处理。
+
+`tools/test-fixture-cleanup.py` 新增 5 项，共 42 项。Windows 通过 29 项、跳过 13 项，
+Ubuntu 通过 28 项、跳过 14 项。覆盖有无计时模块、Vite 失败、插入测试模块失败、
+Cargo 失败、缺少编译产物、目标不符和空路径。另用 `/usr/bin/false` 模拟前端命令失败，并用隔离普通
+文件占用 Cargo 构建目录路径。两个实际命令均退出 1，均未启动桌面，新增构建目录为零。
+
+Windows 普通工作台 `--build-ui` 与分组树 `--build-ui --native-only` 通过。Ubuntu 通过
+`--build-ui --group-zoom` 和 `--build-ui --preview-zoom`，各 12 组。前者验证键盘焦点、
+五层树、备份恢复和重启，后者确认预览关闭后 10,000 条原始归属一致。
+
+同一 GTK 插桩构建运行 `--group-scale --group-trace`。原生入口 `index-DdczO0X2.js`，
+桌面 SHA-256 `43eef237d202ffa057b0561cde5da4ab9162ac2fb0615a931e6fa151bcfd9987`，
+Agent SHA-256 `a3a1e47810996ae9f446f3860a5aa95aea56c651a71391614000280118f093bd`。
+各操作按首次／p50／p95／最大记录，单位 ms。20 次筛选 50／123／160／189，
+20 次折叠 76／74／99／100，20 次排序 90／96／139／213。3 次千行移组预览
+71／44／71／71，确认反馈 20／19／20／20。原生时间线 2,978 条记录、9,212 个计时区间，
+最长 111.547 ms，无超过 200 ms 的区间。三轮恢复后 10,000 条归属与原值一致。
+测试数据目录、进程和私有 X11 会话回收通过。§13 与 §15 的其余验收条件保留。
