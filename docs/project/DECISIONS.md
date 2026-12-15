@@ -3727,3 +3727,21 @@ Automatic approval rejected Remove-Item for the task-created empty directory
 `C:\Users\Administrator\AppData\Local\Temp\fury-webkit-trace-check-TUFmIp`
 before execution (blocked by policy). It contains 0 files and 0 payload bytes;
 the host/operator owns release of this cleanup. No alternate deletion attempt.
+
+## 2026-12-15 — GTK Cookie import and native session ownership
+
+Start the private X11 display before DBus. Late accessibility activation inherits
+the daemon's environment; starting the display inside its consumer left the
+registry on a missing X0. The real activation/environment/authentication regression
+failed first, then passed. GTK chooser keyboard focus may belong to a child X
+window: verify strict ancestry and accessible focus, rejecting a sibling window.
+Use the actual WebKit input label prefix when it appends a placeholder.
+
+Close the verifier-owned desktop before stopping its Agent; an open client can
+restart service during teardown. Reuse namespace-based process reclamation after
+the session exits, including failure. Keep only one input/control implementation.
+Compare complete Cookie records canonically for file export, since jar ordering
+is not an output contract. ENVIRONMENT_WORKSPACE §40.5 retains real dual-core,
+two-size/theme Header/file/10k/draft/keyboard/export and pending-start evidence.
+AT-SPI elapsed samples include IPC/tree observation; retain samples above2s. A
+current-source Gecko rerun measured2139/2259ms, so §13 timing and p95 stay open.

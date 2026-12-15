@@ -466,6 +466,7 @@ def native_linux_transfer(args,agent,home,profile,stack):
     gi.require_version("Atspi","2.0")
     from gi.repository import Atspi,GLib
     helpers=runpy.run_path(str(HERE/"verify-focus.py"))
+    linux=runpy.run_path(str(HERE/"verify-linux.py"))
     gecko=getattr(args,"gecko_root",None) is not None
     def actual():
         if gecko:
@@ -479,51 +480,63 @@ def native_linux_transfer(args,agent,home,profile,stack):
                 if str(error)!="profile.operationBusy":raise
                 return False
         return IDENTITY["WAIT"](attempt,"Actual native Cookie operation completes before independent readback",25)
-    original=[]
     if not args.pending:
         fixture=[dict(name="linux_export",value="LINUX_EXPORT_SECRET",domain="check.invalid",path="/",expires=int(time.time())+3600)]
         agent.call("profile.cookies.import",dict(id=profile,cookies=fixture))
-        original=actual()
     nodes,button,desktop=helpers["native_linux_client"](args,agent,home,stack)
-    def action(label,role=None):
+    def control(label,role=None,enabled=None):
         def locate():
             assert desktop.poll() is None,"Linux Cookie desktop remains open"
             try:
-                matches=[node for node in nodes() if node.get_name()==label and (role is None or node.get_role()==role)
-                         and node.get_state_set().contains(Atspi.StateType.ENABLED)
-                         and node.get_state_set().contains(Atspi.StateType.SENSITIVE)]
+                matches=[node for node in nodes() if node.get_name()==label and (role is None or node.get_role() in (role if isinstance(role,tuple) else (role,)))
+                         and (enabled is None or (node.get_state_set().contains(Atspi.StateType.ENABLED)
+                         and node.get_state_set().contains(Atspi.StateType.SENSITIVE))==enabled)]
                 return matches[-1] if matches else None
             except GLib.GError as error:
                 if error.domain!="atspi_error":raise
                 return None
-        node=IDENTITY["WAIT"](locate,"Linux Cookie control "+label,20)
+        return IDENTITY["WAIT"](locate,"Linux Cookie control "+label,20)
+    def action(label,role=None):
+        node=control(label,role,True)
         if not node.get_state_set().contains(Atspi.StateType.SHOWING):node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
         assert node.get_action_iface().do_action(0)
         return node
-    source=agent.call("profiles.get",dict(id=profile))
-    action(source["name"],Atspi.Role.CHECK_BOX)
-    if args.pending:
-        linux=runpy.run_path(str(HERE/"verify-linux.py"))
-        def visible(text):
-            try:
-                current=nodes()
-            except GLib.GError as error:
-                if error.domain!="atspi_error":raise
-                assert desktop.poll() is None,"Actual native Cookie desktop remains open"
-                return False
-            for node in current:
-                if not node.get_state_set().contains(Atspi.StateType.SHOWING):continue
+    def present(text):
+        try:
+            for node in nodes():
                 if node.get_name()==text:return True
                 try:
                     content=node.get_text_iface()
                     if content and text in Atspi.Text.get_text(content,0,-1):return True
                 except GLib.GError as error:
                     if error.domain!="atspi_error":raise
-            return False
-        def fill(label,value):
-            control=IDENTITY["WAIT"](lambda:next((node for node in nodes() if node.get_name()==label and node.get_role() in (Atspi.Role.ENTRY,Atspi.Role.TEXT)),None),"Native Cookie input "+label,15)
-            linux["type_input"](desktop.pid,control,value)
-            IDENTITY["WAIT"](lambda:Atspi.Text.get_text(control,0,-1)==value,"Cookie input readback",5)
+        except GLib.GError as error:
+            if error.domain!="atspi_error":raise
+            assert desktop.poll() is None,"Actual native Cookie desktop remains open"
+        return False
+    def field(label):
+        def locate():
+            try:
+                for node in nodes():
+                    if node.get_role() in (Atspi.Role.ENTRY,Atspi.Role.TEXT) and (
+                        node.get_name()==label or node.get_name().startswith(label+" ")):
+                        return node
+            except GLib.GError as error:
+                if error.domain!="atspi_error":raise
+            return None
+        return IDENTITY["WAIT"](locate,"Native Cookie editable field "+label,15)
+    def fill(label,value):
+        node=field(label)
+        linux["type_input"](desktop.pid,node,value)
+        IDENTITY["WAIT"](lambda:Atspi.Text.get_text(node,0,-1)==value,"Native Cookie keyboard readback",5)
+    def capture_failure(error_type,error,traceback):
+        if error_type is not None and desktop.poll() is None:
+            with contextlib.suppress(Exception):
+                linux["capture_window"](desktop.pid,1280,800,HERE.parent/"dist-win"/"cookie-transfer-linux-failed.png")
+    stack.push(capture_failure)
+    source=agent.call("profiles.get",dict(id=profile))
+    action(source["name"],Atspi.Role.CHECK_BOX)
+    if args.pending:
         for width,height,theme in [(1280,800,"Dark"),(900,560,"Light")]:
             action("Settings");action(theme);action("Done")
             linux["capture_window"](desktop.pid,width,height,HERE.parent/"dist-win"/f"cookie-pending-linux-{width}-{theme.lower()}.png")
@@ -533,13 +546,13 @@ def native_linux_transfer(args,agent,home,profile,stack):
             fill("Paste Cookie data",value);action("Preview import")
             action("Save 1 selected records for the next normal start, updating matching keys then.",Atspi.Role.CHECK_BOX)
             action("Save 1 for next start")
-            IDENTITY["WAIT"](lambda:visible("Waiting for normal start"),"Visible saved pending state",15)
+            IDENTITY["WAIT"](lambda:present("Waiting for normal start"),"Rendered saved pending state",15)
             saved=agent.call("profile.cookies.pending",dict(id=profile,operation=dict(action="inspect")))["pending"]
             assert saved["state"]=="queued" and saved["total"]==1 and "LINUX_PENDING_SECRET" not in json.dumps(saved)
             assert not agent.call("status")["running"]
             action("Review selected scope and row results (1)")
             action("Clear saved import");action("Cancel")
-            IDENTITY["WAIT"](lambda:not visible("Clear this saved Cookie import?"),"Native clear dialog actually closed",10)
+            IDENTITY["WAIT"](lambda:not present("Clear this saved Cookie import?"),"Native clear dialog actually closed",10)
             assert agent.call("profile.cookies.pending",dict(id=profile,operation=dict(action="inspect")))["pending"]["version"]==saved["version"]
             linux["capture_window"](desktop.pid,width,height,HERE.parent/"dist-win"/f"cookie-pending-linux-{width}-{theme.lower()}.png")
             action("Close");button("Start and switch",source["name"]).get_action_iface().do_action(0)
@@ -549,20 +562,14 @@ def native_linux_transfer(args,agent,home,profile,stack):
             cookies=agent.call("profile.cookies.export",dict(id=profile))["cookies"]
             assert any(c["name"]=="linux_pending_"+str(width) and c["value"]=="LINUX_PENDING_SECRET" for c in cookies)
             action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
-            IDENTITY["WAIT"](lambda:visible("Applied and verified — will not repeat"),"Visible applied pending state",15)
+            IDENTITY["WAIT"](lambda:present("Applied and verified — will not repeat"),"Rendered applied pending state",15)
             action("Close");agent.call("profile.stop",dict(id=profile))
             button("Start and switch",source["name"])
         print("COOKIE_PENDING_LINUX_NATIVE: PASS (actual GTK/WebKit; X11 keyboard input/readback; offline saved version/scope; cancel keeps selection; ordinary start applies; independent engine readback; two themes/1280 and 900; actual UI final status)",flush=True)
         return
     button("Websites & data").get_action_iface().do_action(0)
     if gecko:
-        linux=runpy.run_path(str(HERE/"verify-linux.py"))
         action("Refresh")
-        def fill(label,value):
-            control=IDENTITY["WAIT"](lambda:next((node for node in nodes()
-                if node.get_name()==label and node.get_role() in (Atspi.Role.ENTRY,Atspi.Role.TEXT)),None),"Native Cookie field "+label,15)
-            linux["type_input"](desktop.pid,control,value)
-            IDENTITY["WAIT"](lambda:Atspi.Text.get_text(control,0,-1)==value,"Native Cookie keyboard readback",5)
         for width,height,theme in [(1280,800,"Dark"),(900,560,"Light")]:
             if width==900:
                 action("Close");action("Settings");action(theme);action("Done")
@@ -578,31 +585,146 @@ def native_linux_transfer(args,agent,home,profile,stack):
             edit=IDENTITY["WAIT"](edit_ready,"Actual native Cookie row finished loading",20)
             assert edit.get_action_iface().do_action(0)
             fill("Value","LINUX_GECKO_EDIT_"+str(width));action("Save")
+            IDENTITY["WAIT"](lambda:present("Applied and verified by reading back.")
+                and not any(node.get_name()=="Save" and node.get_role()==Atspi.Role.PUSH_BUTTON for node in nodes()),
+                "Native Cookie editor finished saving before independent readback",25)
             readback(lambda rows:rows and rows[0]["value"]=="LINUX_GECKO_EDIT_"+str(width))
         action("Delete")
+        IDENTITY["WAIT"](lambda:present("Delete these 1 Cookies?"),"Actual native exact-delete confirmation",10)
         action("Delete")
+        control("Add Cookie",Atspi.Role.PUSH_BUTTON,True)
         readback(lambda rows:not rows)
         cookie={**fixture[0],"value":"LINUX_EXPORT_SECRET"}
         assert agent.call("profile.cookies.manage",dict(id=profile,request_id=str(uuid.uuid4()),operation=dict(action="create",cookie=cookie)))["state"]=="applied"
-        action("Refresh");original=readback(lambda rows:rows or False)
+        action("Refresh");readback(lambda rows:rows or False)
         print("GECKO_COOKIE_CRUD_LINUX_NATIVE: PASS (actual GTK controls, X11 keyboard edit, two sizes/themes and exact delete independently read back)",flush=True)
         # Restore the wide window before the native file-dialog journey.
         # Offscreen accessibility entries are not clickable GTK controls.
         linux["capture_window"](desktop.pid,1280,800,HERE.parent/"dist-win"/"gecko-cookie-linux-before-export.png")
     action("Import / export",Atspi.Role.PAGE_TAB)
-    if gecko:
-        action("Import cookies")
-        value=json.dumps([dict(name="linux_native_import",value="LINUX_EARLIER",domain="check.invalid",path="/"),
-            dict(name="linux_native_import",value="LINUX_SELECTED",domain="check.invalid",path="/"),
-            dict(name="invalid_tail",value="LINUX_INVALID",domain=".com",path="/")])
-        fill("Paste Cookie data",value);action("Preview import")
+    def input_value():
+        return Atspi.Text.get_text(field("Paste Cookie data"),0,-1)
+    def choose_file(path=None):
+        action("Choose file")
+        chooser=control("Open",Atspi.Role.PUSH_BUTTON)
+        while chooser and chooser.get_role() not in (Atspi.Role.FILE_CHOOSER,Atspi.Role.DIALOG):
+            chooser=chooser.get_parent()
+        assert chooser is not None,"The actual GTK file chooser owns its Open control"
+        title=chooser.get_name()
+        if path is None:
+            action("Cancel")
+            return
+        linux["owned_window"](desktop.pid,key=ord("l"),modifiers=(0xffe3,),title=title)
+        def location():
+            for node in nodes():
+                if node.get_role() not in (Atspi.Role.ENTRY,Atspi.Role.TEXT) or not node.get_state_set().contains(Atspi.StateType.FOCUSED):continue
+                parent=node.get_parent()
+                while parent:
+                    if parent.get_role() in (Atspi.Role.FILE_CHOOSER,Atspi.Role.DIALOG) and parent.get_name()==title:return node
+                    parent=parent.get_parent()
+            return None
+        entry=IDENTITY["WAIT"](location,"GTK chooser keyboard location",10)
+        linux["type_input"](desktop.pid,entry,str(path),window_title=title)
+        action("Open")
+        IDENTITY["WAIT"](lambda:input_value()==path.read_text(encoding="utf-8"),"Actual chosen Cookie file readback",15)
+    def preview_rows():
+        return [node for node in nodes() if node.get_role()==Atspi.Role.CHECK_BOX
+            and node.get_name().startswith("Select record ")]
+    def masked_preview(secret):
+        row=preview_rows()[0]
+        while row and row.get_role()!=Atspi.Role.TABLE:row=row.get_parent()
+        assert row is not None,"Actual native Cookie preview table exists"
+        queue=[row]
+        while queue:
+            node=queue.pop()
+            assert secret not in node.get_name(),"Cookie preview keeps values masked"
+            text=node.get_text_iface()
+            if text:assert secret not in Atspi.Text.get_text(text,0,-1),"Cookie preview exposes metadata only"
+            queue.extend(node.get_child_at_index(i) for i in range(node.get_child_count()))
+    def verified():
+        IDENTITY["WAIT"](lambda:present("Import verified"),"Actual native Cookie import result",25)
+        assert input_value()=="","Successful import releases the secret input"
+    def focused_dialog():
+        for node in nodes():
+            if not node.get_state_set().contains(Atspi.StateType.FOCUSED):continue
+            while node:
+                if node.get_role()==Atspi.Role.DIALOG:return True
+                node=node.get_parent()
+        return False
+    suffix="gecko" if gecko else "chromium"
+    file=home/"cookies.txt"
+    file.write_text(json.dumps([dict(name="linux_native_file",value="FILE_EARLIER",domain="check.invalid",path="/"),
+        dict(name="linux_native_file",value="FILE_SELECTED",domain="check.invalid",path="/"),
+        dict(name="invalid_tail",value="FILE_INVALID",domain=".com",path="/")]),encoding="utf-8")
+    large=home/"bulk-cookies.txt"
+    large.write_text(json.dumps([dict(name="linux_bulk_"+str(i),value="BULK_SECRET",domain="host"+str(i)+".invalid",path="/")
+        for i in range(10000)]),encoding="utf-8")
+    for width,height,theme in [(1280,800,"Dark"),(900,560,"Light")]:
+        action("Close");action("Settings");action(theme);action("Done")
+        linux["capture_window"](desktop.pid,width,height,HERE.parent/"dist-win"/f"cookie-import-linux-{suffix}-{width}-shell.png")
+        action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
+        fill("Paste Cookie data","Cookie: discarded=DRAFT_SECRET")
+        action("Cookie manager",Atspi.Role.PAGE_TAB);action("Cancel")
+        assert input_value()=="Cookie: discarded=DRAFT_SECRET","Cancel tab change retains the draft"
+        action("Cookie manager",Atspi.Role.PAGE_TAB);action("Discard draft")
+        action("Import / export",Atspi.Role.PAGE_TAB)
+        assert input_value()=="","Confirmed tab change releases the draft"
+        value=f"Cookie: linux_header_{width}=HEADER_SECRET"
+        fill("Paste Cookie data",value);choose_file()
+        assert input_value()==value,"Cancelling the real file chooser retains input"
+        before=actual()
+        action("Preview import")
+        control("Select record 1",Atspi.Role.CHECK_BOX,False)
+        assert actual()==before,"Missing header target never writes Cookies"
+        fill("Target website (required for request headers)","https://www.check.invalid/")
+        action("Preview import");control("Import 1 records",Atspi.Role.PUSH_BUTTON,False)
+        masked_preview("HEADER_SECRET")
+        consent=control("Confirm importing 1 selected records and updating matching existing keys.",Atspi.Role.CHECK_BOX,True)
+        assert consent.get_component_iface().grab_focus()
+        linux["owned_window"](desktop.pid,key=ord(" "))
+        IDENTITY["WAIT"](lambda:consent.get_state_set().contains(Atspi.StateType.CHECKED),"Native keyboard import consent",5)
+        action("Import 1 records");verified()
+        rows=readback(lambda rows:rows if any(row["name"]==f"linux_header_{width}" for row in rows) else False)
+        header=next(row for row in rows if row["name"]==f"linux_header_{width}")
+        assert header["value"]=="HEADER_SECRET" and header["domain"]=="www.check.invalid"
+        assert header.get("session",header.get("expires") is None) is True
+        if gecko:assert header["partition"]["type"]=="gecko"
+        choose_file(file);action("Preview import")
+        control("Select record 1",Atspi.Role.CHECK_BOX,False)
+        assert control("Select record 2",Atspi.Role.CHECK_BOX,True).get_state_set().contains(Atspi.StateType.CHECKED)
+        control("Select record 3",Atspi.Role.CHECK_BOX,False)
+        masked_preview("FILE_")
+        action("Close");action("Cancel");action("Input and target website")
+        assert input_value()==file.read_text(encoding="utf-8"),"Cancelled close preserves the chosen file draft"
+        action("Input and target website")
         action("Confirm importing 1 selected records and updating matching existing keys.",Atspi.Role.CHECK_BOX)
-        action("Import 1 records")
-        readback(lambda rows:any(row["name"]=="linux_native_import" and row["value"]=="LINUX_SELECTED"
-            and row["partition"]["type"]=="gecko" and row["session"] is True for row in rows))
-        original=actual()
-        assert len(original)==2 and not any(row["name"]=="invalid_tail" for row in original)
-        print("GECKO_COOKIE_IMPORT_LINUX_NATIVE: PASS (actual X11 typed JSON, duplicate/invalid preview, explicit confirmation, selected write and independent native session/provenance readback)",flush=True)
+        action("Import 1 records");verified()
+        rows=readback(lambda rows:rows if any(row["name"]=="linux_native_file" and row["value"]=="FILE_SELECTED" for row in rows) else False)
+        assert not any(row["name"]=="invalid_tail" for row in rows)
+        assert any(row["name"]==f"linux_header_{width}" and row["value"]=="HEADER_SECRET" for row in rows)
+        choose_file(large)
+        started=time.monotonic();action("Preview import")
+        IDENTITY["WAIT"](lambda:present("10000 records recognized"),"Actual native 10k preview",25)
+        elapsed=round((time.monotonic()-started)*1000)
+        assert {node.get_name() for node in preview_rows()}=={"Select record "+str(i) for i in range(1,101)}
+        action("Select record 1",Atspi.Role.CHECK_BOX)
+        action("Next page");control("Select record 101",Atspi.Role.CHECK_BOX,True)
+        action("Previous page");first=control("Select record 1",Atspi.Role.CHECK_BOX,True)
+        assert not first.get_state_set().contains(Atspi.StateType.CHECKED),"Native pagination retains exclusions"
+        control("Import 9999 records",Atspi.Role.PUSH_BUTTON,False)
+        masked_preview("BULK_SECRET")
+        preview=control("Refresh preview",Atspi.Role.PUSH_BUTTON,True)
+        assert preview.get_component_iface().grab_focus()
+        linux["owned_window"](desktop.pid,key=0xff09)
+        IDENTITY["WAIT"](focused_dialog,"Native Tab focus stays in the Cookie dialog",5)
+        linux["capture_window"](desktop.pid,width,height,HERE.parent/"dist-win"/f"cookie-import-linux-{suffix}-{width}-large.png")
+        action("Close");action("Discard draft")
+        assert actual()==rows,"Discarded 10k preview does not write or clear any Cookies"
+        action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
+        assert input_value()=="","Reopened native import keeps no discarded secret draft"
+        print(f"COOKIE_IMPORT_LINUX_NATIVE_{suffix.upper()}_{width}: PASS (actual Header target/session; GTK file and cancel; JSON content over .txt suffix; duplicate/invalid selection; keyboard consent; independent browser readback; draft cancel/discard; 10k {elapsed}ms / 100 rows; retained exclusions; masked values; Tab focus)",flush=True)
+    original=readback(lambda rows:rows or False)
+    linux["capture_window"](desktop.pid,1280,800,HERE.parent/"dist-win"/f"cookie-import-linux-{suffix}-before-export.png")
     action("Export cookies")
     button("Review export").get_action_iface().do_action(0)
     consent=f"I confirm exporting these {len(original)} records containing login data."
@@ -637,8 +759,10 @@ def native_linux_transfer(args,agent,home,profile,stack):
     assert Atspi.EditableText.set_text_contents(edit,str(path))
     button("Save").get_action_iface().do_action(0)
     IDENTITY["WAIT"](path.exists,"Actual GTK export file",20)
-    data=json.loads(path.read_text(encoding="utf-8"));assert data==original
-    assert actual()==original
+    data=json.loads(path.read_text(encoding="utf-8"))
+    canonical=lambda rows:sorted(json.dumps(row,sort_keys=True) for row in rows)
+    assert canonical(data)==canonical(original),"Saved export retains every actual Cookie field and value"
+    assert canonical(actual())==canonical(original),"Export never changes the browser jar"
     print("COOKIE_EXPORT_LINUX_NATIVE: PASS (actual GTK/WebKit controls; explicit range preview and sensitive consent; GTK save dialog cancel and filename/save; actual file and independent browser unchanged readback)",flush=True)
 
 
@@ -714,11 +838,15 @@ def run(args):
                     verify_export(agent, profile)
                     agent.call("profile.stop", dict(id=profile))
             if args.desktop:
-                if getattr(args,"gecko_root",None):
+                if getattr(args,"gecko_root",None) or (os.name!="nt" and not args.pending):
                     # Native session Cookies have no promised restart lifetime.
                     # Keep this owned run alive while verifying UI readback.
                     agent.call("profile.launch",dict(id=profile,cdp=True,headless=True))
-                if os.name!="nt":native_linux_transfer(args,agent,home,profile,stack)
+                if os.name!="nt":
+                    # Close the desktop before stopping its Agent. An open
+                    # client can otherwise recover/relaunch that owned service.
+                    with contextlib.ExitStack() as native_stack:
+                        native_linux_transfer(args,agent,home,profile,native_stack)
                 else:
                     previous=os.environ.get("FURY_VERIFY_COOKIE_PENDING")
                     try:

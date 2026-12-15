@@ -4,8 +4,8 @@ Fury main → owned origin/custom/main. Win/Linux §40.8 PASS. One tree. Upstrea
 AG14 encrypted team queue verified with disposable PG only (§38.20.3). Windows native both themes, keyboard and ORK rotation PASS. Broad driver foreground assertion retained. Linux local API+GTK PASS, team GTK open.
 PM14/EW18 backup §28. Win/Linux 26/25, Edge 19 PASS. Both IPC status retry + restart PASS. Win native create, history/status warnings, refresh, labels, preview, restore, pref rollback PASS. GTK component rollback/retry PASS. Prior Win 1000 pass/2 ignored.
 PM14 update checks, preference retry and install concurrency verified (§36.2). Edge 10 simulated, Win desktop 80, Linux update 11 pass. Win native unconfigured reload PASS. Operator feed/cert, physical recovery/RTO and WSLg open.
-EW05–08 Gecko CRUD/JSON PASS (§40.4). Prior Linux18 focused and dual-core lifecycle pass. Native both OS edit/delete/readback,2 sizes/themes and actual save/cancel/file readback PASS (§40.5). Win import 10k 1298/1447ms; Linux native JSON immediate import PASS; wider file/Header/10k controls open. EW11/13/14/22 Gecko default-container site Cookie cleanup, Win/Linux native and API pass. 6/6 blank starts PASS. Next capture a failing first preview with stage and close outcome. Prior unavailable + cleanupFailed unresolved. Cache isolation open, don't close parents. FPI+CHIPS guarded; raw BiDi incomplete. Plain internal-host CONNECT has no capability/body; diagnostics retained, no blanket routing change. EW12 Win sources absent; no second tree. Protected scratch host/operator (§DECISIONS).
-EW23/25 views/recovery PASS (§41). Win perf PASS (§42.3). GTK10k flows/SQLite/trace PASS; fold112ms PASS then256ms FAIL at CPU100%; max task182ms. Tree/focus/restore both OS PASS. Next EW05–08 Linux import/file controls. Cleanup DECISIONS.
+EW05–08 Gecko CRUD/JSON PASS (§40.4). Native both OS edit/delete/save PASS. Linux dual-core Header/file/10k/drafts/keyboard and pending controls PASS (§40.5). Gecko 10k preview2139/2259ms; p95/2s target open. X11-before-DBus and strict child-window focus fixed; regression Win15/Linux22 pass. EW11/13/14/22 Gecko default-container site Cookie cleanup, Win/Linux native and API pass. 6/6 blank starts PASS. Next capture first-preview failure with stage/close. Prior unavailable + cleanupFailed open. Cache isolation open; FPI+CHIPS guarded; raw BiDi incomplete. Plain internal-host CONNECT has no capability/body; no blanket routing change. EW12 Win sources absent; no second tree. Protected scratch host/operator (§DECISIONS).
+EW23/25 views/recovery PASS (§41). Win perf PASS (§42.3). GTK10k flows/SQLite/trace PASS; fold112ms PASS then256ms FAIL at CPU100%; max task182ms. Tree/focus/restore both OS PASS. Next Gecko team/partition gaps; preview/perf open. Cleanup DECISIONS.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -31,7 +31,8 @@ EW23/25 views/recovery PASS (§41). Win perf PASS (§42.3). GTK10k flows/SQLite/
   Linux team GTK not inferred. Source synced0f5f9b4; Firefox partition remains.
 - EW05–08 Chromium flows verified; managed Firefox exact-key CRUD/import/JSON
   export pass both OS (§40.4); native both OS edit/delete/file save pass (§40.5).
-  Timing verified (§40.8). Linux imports, team, timeout cause and FPI+CHIPS remain;
+  Timing verified (§40.8); Linux dual-core Header/file/10k/drafts/pending pass (§40.5).
+  Team, preview timing/stability and FPI+CHIPS remain;
   private-mode/unknown provenance stays read-only, no implicit store mapping.
 - EW11/14 Chromium four types and Firefox three local types (§40.6) signed preview/
   apply/recheck/stale/partial/permission flows pass. Complete missing dual-core

@@ -236,6 +236,8 @@ def type_input(pid, control, value,window_title=None):
     x.XOpenDisplay.argtypes=[ctypes.c_char_p];x.XOpenDisplay.restype=pointer
     x.XSetInputFocus.argtypes=[pointer,ulong,ctypes.c_int,ulong]
     x.XGetInputFocus.argtypes=[pointer,ctypes.POINTER(ulong),ctypes.POINTER(ctypes.c_int)]
+    x.XQueryTree.argtypes=[pointer,ulong,ctypes.POINTER(ulong),ctypes.POINTER(ulong),ctypes.POINTER(ctypes.POINTER(ulong)),ctypes.POINTER(ctypes.c_uint)]
+    x.XFree.argtypes=[pointer]
     x.XKeysymToKeycode.argtypes=[pointer,ulong];x.XKeysymToKeycode.restype=ctypes.c_uint
     x.XSync.argtypes=[pointer,ctypes.c_int];x.XCloseDisplay.argtypes=[pointer]
     xtest.XTestFakeKeyEvent.argtypes=[pointer,ctypes.c_uint,ctypes.c_int,ulong]
@@ -243,7 +245,19 @@ def type_input(pid, control, value,window_title=None):
     def window_focused():
         current=ulong();revert=ctypes.c_int()
         x.XGetInputFocus(display,ctypes.byref(current),ctypes.byref(revert))
-        return current.value==window and control.get_state_set().contains(Atspi.StateType.FOCUSED)
+        # GTK entries may focus a child X window inside the owned chooser.
+        # Require exact ancestry; another same-process dialog is insufficient.
+        for _ in range(32):
+            if current.value==window:return control.get_state_set().contains(Atspi.StateType.FOCUSED)
+            if current.value<=1:return False
+            root=ulong();parent=ulong();children=ctypes.POINTER(ulong)();count=ctypes.c_uint()
+            try:
+                if not x.XQueryTree(display,current,ctypes.byref(root),ctypes.byref(parent),ctypes.byref(children),ctypes.byref(count)):return False
+                if parent.value==current.value:return False
+                current=parent
+            finally:
+                if children:x.XFree(children)
+        return False
     def key(symbol,pressed):
         code=x.XKeysymToKeycode(display,symbol);assert code
         assert xtest.XTestFakeKeyEvent(display,code,pressed,0)

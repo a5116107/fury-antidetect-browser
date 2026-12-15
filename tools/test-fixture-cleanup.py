@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Regression for the shared native verifier's scratch lifecycle."""
+import argparse
 import ctypes
 import gc
 import hashlib
@@ -392,6 +393,76 @@ class NativeAccessibilityTests(unittest.TestCase):
 
 
 class NativeCaptureTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith('linux'),'Native X11 child focus semantics')
+    def test_keyboard_accepts_owned_child_focus_and_rejects_another_window(self):
+        import gi
+        gi.require_version('Atspi','2.0')
+        native=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))
+        with native['native_display'](True):
+            x=ctypes.CDLL('libX11.so.6');pointer=ctypes.c_void_p;ulong=ctypes.c_ulong
+            x.XOpenDisplay.restype=pointer;x.XDefaultRootWindow.argtypes=[pointer];x.XDefaultRootWindow.restype=ulong
+            x.XCreateSimpleWindow.argtypes=[pointer,ulong,ctypes.c_int,ctypes.c_int,ctypes.c_uint,ctypes.c_uint,ctypes.c_uint,ulong,ulong]
+            x.XCreateSimpleWindow.restype=ulong
+            x.XMapWindow.argtypes=[pointer,ulong];x.XSetInputFocus.argtypes=[pointer,ulong,ctypes.c_int,ulong]
+            x.XSync.argtypes=[pointer,ctypes.c_int];x.XCloseDisplay.argtypes=[pointer]
+            display=x.XOpenDisplay(None)
+            if not display:
+                self.fail("Private X11 display must accept the regression client")
+            try:
+                root=x.XDefaultRootWindow(display)
+                parent=x.XCreateSimpleWindow(display,root,0,0,640,480,0,0,0)
+                child=x.XCreateSimpleWindow(display,parent,10,10,200,40,0,0,0)
+                sibling=x.XCreateSimpleWindow(display,root,650,0,640,480,0,0,0)
+                for window in (parent,child,sibling):x.XMapWindow(display,window)
+                x.XSync(display,False)
+                control=Mock();control.get_state_set().contains.return_value=True
+                def focus(window):
+                    x.XSetInputFocus(display,window,1,0);x.XSync(display,False)
+                    return True
+                with patch.dict(native['type_input'].__globals__,{'owned_window':Mock(return_value=parent)}):
+                    control.get_component_iface().grab_focus.side_effect=lambda:focus(child)
+                    native['type_input'](os.getpid(),control,'child')
+                    control.get_component_iface().grab_focus.side_effect=lambda:focus(sibling)
+                    with self.assertRaisesRegex(AssertionError,'owned window and input'):
+                        native['type_input'](os.getpid(),control,'must not type')
+            finally:x.XCloseDisplay(display)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'),'Native DBus activation environment')
+    def test_focus_session_activates_accessibility_on_its_private_display(self):
+        focus=runpy.run_path(str(Path(__file__).with_name('verify-focus.py')))['linux']
+        args=argparse.Namespace(session_root=None,agent=Path(sys.executable),core=Path(sys.executable),
+            window_manager=Path(sys.executable),desktop=None,native_only=False,workspace_api=False,
+            gecko_root=None,gecko_archive=None,compatibility_api=False,extension_install=False,
+            csv_proxies=False,xlsx=False,vendor_proxies=False,http_cache_helper=False,
+            http_cache_qualify=False,site_data=False,cookie_import=True,cookie_pending=False,
+            team_cookies=False,gecko_bridge=False,activity=False,identity=False)
+        run=subprocess.run
+        probe=r'''import ctypes,os,re,subprocess
+from pathlib import Path
+def call(method,*args):
+    return subprocess.check_output(['gdbus','call','--session','--dest','org.freedesktop.DBus',
+        '--object-path','/org/freedesktop/DBus','--method','org.freedesktop.DBus.'+method,*args],text=True,timeout=5)
+call('StartServiceByName','org.a11y.Bus','0')
+pid=re.search(r'uint32 (\d+)',call('GetConnectionUnixProcessID','org.a11y.Bus'))[1]
+env=dict(item.split(b'=',1) for item in (Path('/proc')/pid/'environ').read_bytes().split(b'\0') if b'=' in item)
+assert env[b'DISPLAY'].startswith(b'127.0.0.1:'),'Activated accessibility must inherit the owned display'
+assert env[b'DISPLAY']==os.fsencode(os.environ['DISPLAY'])
+assert env[b'XAUTHORITY']==os.fsencode(os.environ['XAUTHORITY'])
+assert Path(os.fsdecode(env[b'XAUTHORITY'])).is_file()
+x=ctypes.CDLL('libX11.so.6');x.XOpenDisplay.restype=ctypes.c_void_p;x.XCloseDisplay.argtypes=[ctypes.c_void_p]
+display=x.XOpenDisplay(None);assert display,'Activated accessibility can authenticate to the owned X11 server'
+x.XCloseDisplay(display)
+print('FOCUS_ACCESSIBILITY_DISPLAY: PASS',flush=True)
+'''
+        def check(command,**kwargs):
+            if command[0]=='dbus-run-session':
+                return run(['dbus-run-session','--',sys.executable,'-c',probe],**kwargs)
+            return run(command,**kwargs)
+        with patch.dict(os.environ,{'DISPLAY':':65534','XAUTHORITY':'/missing-focus-display'}),patch.object(subprocess,'run',side_effect=check):
+            focus(args)
+            self.assertEqual(os.environ['DISPLAY'],':65534')
+            self.assertEqual(os.environ['XAUTHORITY'],'/missing-focus-display')
+
     @unittest.skipUnless(sys.platform.startswith('linux'),'Native X11 process lifecycle')
     def test_private_display_releases_server_and_restores_shared_session_on_failure(self):
         display=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))['native_display']

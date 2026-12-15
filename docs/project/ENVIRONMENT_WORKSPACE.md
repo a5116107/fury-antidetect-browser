@@ -1397,17 +1397,52 @@ FOCUS_LINUX_SCRATCH: PASS
 linux-native-export}.log`与既有截图目录；最终自有进程／目录／扩展／文件回收。
 
 本节关闭EW05／EW07的本机双平台原生编辑／删除及文件保存子观察，不关闭原父任务。
-Firefox团队、离线待应用、Linux完整原生导入、FPI＋CHIPS组合可写、按站清理与
-全套集成仍沿STATE；未替换正式安装、未操作用户Cookie或外部团队库。
+Firefox团队、FPI＋CHIPS组合可写与全套集成仍沿STATE；未替换正式安装、未操作
+用户Cookie或外部团队库。离线待应用、按站清理的后续证据分别见§38与§40.6。
 
 同一最终验证器重跑原Chromium900原生导入入口退出0，10k1274ms，确认新增Gecko
 分支未损坏原Header／文件／分页／确认和草稿流程。Python F/E9及两个JS语法／diff
 检查通过；未为本段纯验证器变化重跑无变化的654项Rust套件，沿§40.4既有证据。
 
-Linux 同一最终原生旅程现补齐即时 JSON 导入：真实 X11 键盘输入、重复项保留后项、
-无效公共后缀行不写、显式选中确认、真实导入后由原生 jar 独立读回 session 和
-Gecko 来源。随后原 GTK 文件导出及全套回收仍通过；该子观察不外推为 Linux
-Header／文件／10k 完整导入矩阵已验。父任务总量与未完成项不变。
+2026-12-15，Linux 同一验证器补齐 Chromium158／Camoufox159 的完整原生导入子任务。
+1280×800深色与900×560浅色均验证：切页取消保留草稿／确认丢弃清空；GTK选择文件
+取消保留原输入；Header缺目标不可选且零写入、补精确目标后原生键盘空格确认；
+JSON正文放`.txt`仍按内容识别、重复只选后项、无效公共后缀不可选；导入后独立
+读取真实jar核对值、精确主机、session／Gecko来源和未选记录保留。10k文件从实际
+GTK文件选择进入，恰好100个记录选择框，翻页返回保留排除，未确认9999条不提交，
+值遮罩、Tab留在对话框；丢弃后jar不变，重开正文清空。随后系统保存取消／文件名／
+真实JSON逐字段逐值及jar未改均通过；多条Cookie比较按完整记录排序，原列表顺序
+不属于导出合同，未删任何字段以适配断言。
+
+命令沿`verify-focus.py --cookie-import --native-only --desktop <缓存GTK产物>`；
+Camoufox加`--gecko-root /home/dministrator/.cache/fury-gecko-runtime`，Chromium复用
+`/home/dministrator/.cache/fury-runtime/core.bundle/Fury/chrome`。两条完整命令exit0，
+日志为`dist-win/gecko-cookie-linux-import-verified.log`、
+`dist-win/chromium-cookie-linux-import-final.log`，输出两尺寸`COOKIE_IMPORT_LINUX_NATIVE_*`
+及`COOKIE_EXPORT_LINUX_NATIVE`、`COOKIE_IMPORT_CLEANUP`、`LINUX_X11_CLEANUP`、
+`FOCUS_LINUX_SCRATCH: PASS`。同一辅助代码的`--cookie-pending --native-only`完整
+回归亦exit0，核对离线保存不启动、取消清除保版本、普通启动应用、独立读回及两主题。
+Agent／Desktop SHA256前缀为`a3a1e47810996ae9`／`b3a25bbc972fbf8c`；普通生产前端
+沿§42.3的`index-D59tHjaq.js`，未重建或替换安装版。
+
+保留性能边界：本轮10k从AT-SPI点击调用到读出原生预览的观测，Gecko先2137／1861ms、
+完整成功轮2966／2144ms；后续当前源码复跑2139／2259ms。Chromium先2150／2163ms、完整成功轮1701／1564ms。
+包含跨进程树读取和有界轮询，不是仅UI绘制耗时或p95；§13的2秒目标未放宽，
+性能统计仍开放，不能把上述功能PASS当性能验收通过。
+
+解除的验证阻塞有实际根因和回归：私有X11现先于DBus启动，避免后激活的辅助功能
+服务继承失效X0；真实服务进程环境／X11认证回归先失败后通过。GTK输入焦点可位于
+文件窗口子X窗口，现验证严格父子关系，兄弟窗口仍拒绝，真实X11回归通过；WebKit
+将placeholder附加到输入辅助名称，定位沿实际label前缀；控件恢复先于独立读回，
+只对operationBusy有界等读，不重放写。先关测试桌面再停Agent，父会话最后沿唯一
+namespace回收器检查残留，避免客户端恢复服务。合并两处重复输入辅助代码、去掉
+无效早期快照和一次冗余重开，未新增解析器／产品实现／依赖。
+
+`test-fixture-cleanup.py`最终28用例，Windows15通过／13平台跳过，Linux22通过／6
+平台跳过；Python AST、Ruff E9/F与diff检查通过。失败截图和原始日志保留，最终
+`/tmp/fury-focus-session-*`、`/tmp/fury-x11-*`及带这些namespace的进程均0。
+本子任务完成，EW05–08父项仍部分：团队、完整分区组合和集成条件继续沿STATE，
+原57父项＝27已验收／17部分／13待完成不变。
 
 ### 40.6 Firefox 精确站点 Cookie 清理与草稿保护（2026-12-14）
 

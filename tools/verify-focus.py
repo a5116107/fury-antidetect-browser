@@ -628,10 +628,7 @@ def linux(args):
                     return reply.returncode == 0 and b"true" in reply.stdout
 
                 wait(secret_ready, "Private Secret Service", 12)
-                display = runpy.run_path(str(HERE / "verify-linux.py"))[
-                    "native_display"
-                ]
-                with display(True), (root / "wm.log").open("wb") as wm_log:
+                with (root / "wm.log").open("wb") as wm_log:
                     wm = subprocess.Popen(
                         [str(args.window_manager), "--sm-disable"],
                         env={
@@ -685,9 +682,17 @@ def linux(args):
                         p.kill()
                         p.wait(timeout=3)
         return
-    with helpers["fixture_home"]("fury-focus-session-") as name:
+    # DBus-activated accessibility services inherit the bus daemon's display.
+    # Start X11 before the bus, so late activation never reaches the shared X0.
+    native = runpy.run_path(str(HERE / "verify-linux.py"))
+    with native["native_display"](True), helpers["fixture_home"]("fury-focus-session-") as name:
         root = Path(name)
         env = dict(os.environ)
+        for key in (
+            "DBUS_SESSION_BUS_ADDRESS", "DBUS_STARTER_ADDRESS", "DBUS_STARTER_BUS_TYPE",
+            "AT_SPI_BUS_ADDRESS", "FURY_HOME", "FURY_SOCKET", "GNOME_KEYRING_CONTROL", "SSH_AUTH_SOCK",
+        ):
+            env.pop(key, None)
         for key, part in dict(
             HOME="user",
             XDG_DATA_HOME="data",
@@ -754,7 +759,10 @@ def linux(args):
             command.extend(["--gecko-root", str(args.gecko_root.resolve())])
         if args.gecko_archive:
             command.extend(["--gecko-archive", str(args.gecko_archive.resolve())])
-        subprocess.run(command, env=env, check=True, timeout=260)
+        try:
+            subprocess.run(command, env=env, check=True, timeout=260)
+        finally:
+            native["stop_fixture_processes"](root)
     print(
         "FOCUS_LINUX_SCRATCH: PASS (private X11/WM/DBus/keyring/browser processes and writable data reclaimed)",
         flush=True,
