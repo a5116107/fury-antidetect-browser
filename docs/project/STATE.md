@@ -2,7 +2,7 @@
 <!-- resume:start -->
 Fury main → owned origin/custom/main. One tree. No upstream push, install or deploy. PM14=11V/3P, EW26=12V/10P/4wait, AG17=4V/4P/9wait. Total 57=27V/17P/13wait.
 PM14 shell error + Enter retry fixed. Edge StrictMode simulated shell/update 11 PASS (§37.2). Earlier desktop Win80/Linux11, unconfigured reload PASS (§36.2). Feed/cert, physical restore/RTO and WSLg open.
-EW23–25 §42.7 index-DdczO0X2.js Win/GTK menu + saved view focus, Win filter first render PASS. Tree24 + preview24, 10k move/restore, backup/reopen PASS. Win/GTK fold max20/94ms, no task>200ms. Earlier slow samples §42.5. Win restart/cleanup §42.6 PASS. GTK --build-ui §42.8 cleanup PASS incl. failures. GTK 10k p95 filter/sort 160/139ms, fold max100ms. Host owns old scratch. Next §13 keyboard flows.
+EW23–25 §42.9 index-Dj3bGjpg.js Win/GTK group keyboard, background rename, restart and restore PASS. Hook conflict re-entry fixed. Tree24 + preview24 and 10k memberships PASS. Filter/sort p95 Win36/16 GTK104/114ms. Fold max22/100ms. No task>200ms. Slow samples §42.5. Cleanup §§42.6–8 PASS except old host scratch. Next §13 remaining native flows.
 AG14 encrypted team queue verified with disposable PG (§38.20.3). Windows native both themes and ORK rotation PASS. Driver foreground assertion retained. Linux local GTK PASS, team GTK open.
 PM14/EW18 backup §28 Win/Linux26/25, Edge19 PASS. Both IPC retry + restart PASS. Win native backup/restore/warnings/pref rollback and GTK component rollback/retry PASS. Win1000 pass/2 ignored.
 EW05–08 Gecko CRUD/JSON and native both OS edit/delete/save PASS (§40.4). Linux dual-core import/10k/drafts/keyboard/pending PASS (§40.5). Gecko preview2139/2259ms, p95/2s open. X11 focus fix Win15/Linux22 PASS. EW11/13/14/22 Gecko default-container site cleanup both OS native/API pass. 6/6 blank starts PASS. Prior unavailable + cleanupFailed open. Capture first-preview stage/close. Cache isolation, FPI+CHIPS, raw BiDi, team gaps open. EW12 Win sources absent. No blanket CONNECT change. Cleanup owners in DECISIONS.
@@ -64,7 +64,7 @@ EW05–08 Gecko CRUD/JSON and native both OS edit/delete/save PASS (§40.4). Lin
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
-  Keyboard, zoom, timing and build cleanup in EW §§42.7–8. Existing dependency audit has curve/rsa
+  Group focus, zoom, timing and cleanup in EW §§42.6–9. Dependency audit has curve/rsa
   observations; three serde_json findings were fixed by1.0.157, not a zero-risk claim.
 ## External observations and release conditions
 - PM03 operator completes actual supplier allowlist/quota/response/manual extraction

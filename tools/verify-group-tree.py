@@ -794,13 +794,16 @@ def native_linux(args, agent, home):
                 wait(focused, "Focused control inside GTK viewport: " + label, 5)
                 return doc
 
-            def dismiss_menu(name, item, role):
+            def dismiss_menu(name, item, role, while_focused=None):
                 trigger = find(name)
                 assert trigger.get_component_iface().grab_focus(), name
                 key(Gdk.KEY_Return)
                 key(Gdk.KEY_Tab)
                 option = find(item, (role,))
                 expect_focus(option, item)
+                if while_focused:
+                    while_focused()
+                    expect_focus(option, item + " after background refresh")
                 checked = option.get_state_set().contains(Atspi.StateType.CHECKED)
                 key(Gdk.KEY_Escape)
                 expect_focus(trigger, name)
@@ -850,7 +853,52 @@ def native_linux(args, agent, home):
             create("Linux operations")
             create("Linux child", "Linux operations")
             create("Linux leaf", "Linux child")
-            create("Linux sibling", "Linux operations")
+            create("Before refresh", "Linux operations")
+
+            def rename_sibling():
+                agent.call(
+                    "profileGroups.edit",
+                    dict(
+                        project_id=project,
+                        edit=dict(
+                            expected_revision=snapshot()["revision"],
+                            change=dict(
+                                action="rename",
+                                id=saved("Before refresh")["id"],
+                                name="Linux sibling",
+                            ),
+                        ),
+                    ),
+                )
+                find("Actions for Linux sibling")
+
+            child_actions = "Actions for Linux child"
+            dismiss_menu(
+                child_actions, "New subgroup", Atspi.Role.PUSH_BUTTON, rename_sibling
+            )
+            before = snapshot()
+            key(Gdk.KEY_space)
+            key(Gdk.KEY_Tab)
+            key(Gdk.KEY_Return)
+            expect_focus(
+                find("Group name", (Atspi.Role.ENTRY, Atspi.Role.TEXT)), "Subgroup name"
+            )
+            click("Cancel")
+            expect_focus(find(child_actions), "Subgroup cancelled")
+            key(Gdk.KEY_Return)
+            delete = find("Delete group", (Atspi.Role.PUSH_BUTTON,))
+            assert delete.get_component_iface().grab_focus()
+            key(Gdk.KEY_Return)
+            expect_focus(find("Delete", (Atspi.Role.PUSH_BUTTON,)), "Group deletion")
+            key(Gdk.KEY_Escape)
+            expect_focus(delete, "Deletion cancelled")
+            key(Gdk.KEY_Escape)
+            expect_focus(find(child_actions), "Close nested group actions")
+            assert snapshot() == before
+            print(
+                "GROUP_TREE_GTK_KEYBOARD: PASS external rename during focus, nested Escape, subgroup and delete cancellation, unchanged snapshot",
+                flush=True,
+            )
             choose("Group order", 4)
             before = snapshot()
             dismiss_menu(
@@ -882,6 +930,7 @@ def native_linux(args, agent, home):
                 lambda: saved("Linux leaf")["parent_id"] is None,
                 "Actual native confirmed subtree move",
             )
+            expect_focus(find("Actions for Linux leaf"), "Moved group")
             click("Actions for Linux operations")
             click("Rename group")
             fill("Group name", "Linux revised")
@@ -910,6 +959,7 @@ def native_linux(args, agent, home):
             click("Read latest groups and review")
             click("Save")
             wait(lambda: saved("Linux revised"), "Reviewed native rename saved")
+            expect_focus(find("Actions for Linux revised"), "Renamed group")
             click("Actions for Linux revised")
             click("Delete group")
             find("direct subgroups become top-level", contains=True)
@@ -917,6 +967,10 @@ def native_linux(args, agent, home):
             wait(
                 lambda: saved("Linux revised") is None,
                 "Native parent deletion committed",
+            )
+            expect_focus(
+                find("All groups", (Atspi.Role.PUSH_BUTTON,), prefix=True),
+                "Group deleted",
             )
             assert saved("Linux child")["parent_id"] is None
             create("Linux retained branch")

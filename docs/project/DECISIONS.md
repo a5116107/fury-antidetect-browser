@@ -3813,3 +3813,16 @@ on success and on build errors. Pass the Windows path to Vite only when WSL
 uses Windows Node. Cargo and the test modules use Linux paths. EW §42.8 covers
 real build failures and both native runs. The previously blocked manual output
 remains under its original host cleanup condition.
+
+## 2026-12-16 — Group focus and refresh ownership
+
+Identify the initiating button by group ID so a rename or move can replace the
+DOM node. Restore focus only when it would otherwise fall back to the document.
+A background refresh disabled the focused action on every successful poll.
+Keep existing controls available while reading and retain the revision check
+on writes. An edit supersedes the pending read.
+
+Tie pending reads, writes and review to the current visit. Previously a failed
+edit in A could block a fresh load of A if B had not finished loading. During
+the same visit, a failed manual review still keeps polling paused. EW §42.9
+records the delayed-response tests and the two native keyboard checks.

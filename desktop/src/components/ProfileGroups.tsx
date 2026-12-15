@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Profile, ProfileGroupEdit, ProfileGroupSnapshot, Project } from "../api";
 import { groupRef, orderedGroupNodes, type GroupNode } from "../profileGroups";
 import type { GroupPresentation, ProfileSortKey } from "../profileWorkspace";
@@ -26,8 +26,30 @@ export function ProfileGroupNavigation({ project, data, error, loading, saving, 
   const code = rawCode?.code ?? rawCode?.body?.detail ?? rawCode?.body?.message;
   const message = typeof code === "string" && code.startsWith("groups.") ? t(code as Key) : error ? say(error) : "";
   const stale = !!draft && data?.revision !== draft.revision;
+  const actionsDisabled = saving || loading || !!draft || !!error;
+  const navId = useId();
+  const actionId = (id?: string) => id ? `${navId}-actions-${id}` : `${navId}-new`;
+  const allGroups = useRef<HTMLButtonElement>(null);
+  const draftOpener = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (draft || !draftOpener.current) return;
+    // Moving a group can replace its button or hide it in a collapsed branch.
+    const button = document.getElementById(draftOpener.current);
+    draftOpener.current = null;
+    if (document.activeElement === document.body) {
+      (button?.matches(":enabled") ? button : allGroups.current)?.focus();
+    }
+  }, [draft]);
+  const dismissMenu = (event: KeyboardEvent<HTMLElement>) => {
+    if (!menu || event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    document.getElementById(actionId(menu))?.focus();
+    setMenu(null);
+  };
   const openDraft = (kind: Draft["kind"], node?: GroupNode) => {
     if (!data) return;
+    draftOpener.current = actionId(node?.id);
     setMenu(null);
     setDraft({kind, id: kind === "create" ? null : node?.id ?? null, name: kind === "create" ? "" : node?.name ?? "",
       parent_id: kind === "create" ? node?.id ?? null : node?.parent_id ?? null, revision: data.revision});
@@ -43,21 +65,28 @@ export function ProfileGroupNavigation({ project, data, error, loading, saving, 
       const ref = groupRef(project, node.id), hasChildren = node.children.length > 0;
       const expanded = !(prefs.treeCollapsed ?? []).includes(ref);
       const active = prefs.selected === ref;
+      const open = canManage && menu === node.id;
       return <li key={node.id}>
         <div className="profileGroupNavRow">
           {hasChildren ? <button className="ghost small profileGroupBranch" aria-expanded={expanded} aria-label={t(expanded ? "pg.collapseTree" : "pg.expandTree", {name: node.name})} onClick={() => onChange(current => ({...current, treeCollapsed: expanded ? [...(current.treeCollapsed ?? []), ref] : (current.treeCollapsed ?? []).filter(key => key !== ref)}))}>{expanded ? "−" : "+"}</button> : <span className="profileGroupBranch" aria-hidden="true" />}
           <button className={`nav profileGroupLink${active ? " active" : ""}`} aria-current={active ? "page" : undefined} title={node.path} onClick={() => onSelect(ref)}>
             <span className="ellipsis">{node.name}</span><span className="count" title={t("pg.subtreeCount", {n: node.subtreeCount})}>{node.subtreeCount}</span>
           </button>
-          {canManage && <button className="ghost small" aria-label={t("pg.actions", {name: node.name})} aria-expanded={menu === node.id} onClick={() => setMenu(menu === node.id ? null : node.id)}>···</button>}
+          {canManage && <button id={actionId(node.id)} className="ghost small" aria-label={t("pg.actions", {name: node.name})}
+            aria-expanded={open} aria-controls={open ? navId : undefined} onKeyDown={open ? dismissMenu : undefined}
+            onClick={() => setMenu(open ? null : node.id)}>···</button>}
         </div>
-        {menu === node.id && canManage && <div className="profileGroupMenu">
-          <button className="ghost small" disabled={saving || loading || !!draft || !!error || node.depth >= 4} onClick={() => openDraft("create", node)}>{t("pg.createChild")}</button>
-          <button className="ghost small" disabled={saving || loading || !!draft || !!error} onClick={() => openDraft("rename", node)}>{t("pg.rename")}</button>
-          <button className="ghost small" disabled={saving || loading || !!draft || !!error} onClick={() => openDraft("move", node)}>{t("pg.moveGroup")}</button>
-          <button className="ghost small danger" disabled={saving || loading || !!draft || !!error} onClick={async () => {
+        {open && <div id={navId} className="profileGroupMenu" onKeyDown={dismissMenu}>
+          <button className="ghost small" disabled={actionsDisabled || node.depth >= 4} onClick={() => openDraft("create", node)}>{t("pg.createChild")}</button>
+          <button className="ghost small" disabled={actionsDisabled} onClick={() => openDraft("rename", node)}>{t("pg.rename")}</button>
+          <button className="ghost small" disabled={actionsDisabled} onClick={() => openDraft("move", node)}>{t("pg.moveGroup")}</button>
+          <button className="ghost small danger" disabled={actionsDisabled} onClick={async () => {
             if (await ask({title: t("pg.delete"), detail: t("pg.deleteTreeDetail", {name: node.path, n: node.profile_count, children: node.children.length}), confirmLabel: t("ui.delete"), danger: true}) === null) return;
-            if (await onApply({action: "delete", id: node.id}, data!.revision)) {setMenu(null); if (active) onSelect(null);}
+            if (await onApply({action: "delete", id: node.id}, data!.revision)) {
+              setMenu(null);
+              if (active) onSelect(null);
+              if (document.activeElement === document.body) allGroups.current?.focus();
+            }
           }}>{t("pg.delete")}</button>
         </div>}
         {hasChildren && expanded && tree(node.children)}
@@ -67,7 +96,7 @@ export function ProfileGroupNavigation({ project, data, error, loading, saving, 
   return <section className="profileGroupNav" aria-label={t("pg.title")} aria-busy={loading || saving}>
     {dialog}
     <div className="profileGroupNavTitle"><span>{t("pg.title")}</span>
-      {canManage && <button className="ghost small" disabled={saving || loading || !!draft || !data || !!error} aria-label={t("pg.create")} onClick={() => openDraft("create")}>+</button>}
+      {canManage && <button id={actionId()} className="ghost small" disabled={actionsDisabled || !data} aria-label={t("pg.create")} onClick={() => openDraft("create")}>+</button>}
     </div>
     {draft && <form className="profileGroupDraft" aria-label={t(draft.kind === "move" ? "pg.moveGroup" : draft.kind === "rename" ? "pg.rename" : "pg.create")} onSubmit={async e => {
       e.preventDefault(); if (!canManage || !draft.name.trim() || stale) return;
@@ -86,7 +115,7 @@ export function ProfileGroupNavigation({ project, data, error, loading, saving, 
     </form>}
     {message && <div className="profileGroupError" role="alert" aria-label={message}><span>{message}</span><button className="ghost small" disabled={saving || loading} onClick={() => void onRefresh()}>{t("pg.retry")}</button></div>}
     {!data ? <p className="muted small">{t(loading ? "pg.loading" : "pg.noData")}</p> : <>
-      <button className={`nav profileGroupLink${prefs.selected === null ? " active" : ""}`} onClick={() => onSelect(null)}><span>{t("pg.all")}</span><span className="count">{data.members.length}</span></button>
+      <button ref={allGroups} className={`nav profileGroupLink${prefs.selected === null ? " active" : ""}`} onClick={() => onSelect(null)}><span>{t("pg.all")}</span><span className="count">{data.members.length}</span></button>
       {tree(roots)}
       <button className={`nav profileGroupLink${prefs.selected === groupRef(project, null) ? " active" : ""}`} onClick={() => onSelect(groupRef(project, null))}><span>{t("pg.ungrouped")}</span><span className="count">{ungrouped}</span></button>
       <label className="profileGroupSort small">{t("pg.groupSort")}<select aria-label={t("pg.groupSort")} value={`${prefs.sort.key}:${prefs.sort.dir}`} onChange={e => {

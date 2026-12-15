@@ -828,6 +828,13 @@ levels. Group names remain unique within the project. New-environment and
 **Move selected to group…** selectors show the full path, so identically named
 projects or a truncated sidebar label do not select a different destination.
 
+To use the keyboard, focus the group's **···** button, press Enter, then Tab
+to the action you want. Esc closes the menu and returns focus to **···**. In
+the delete confirmation, Esc cancels deletion. Press Esc again to close the
+menu. After you save or cancel a group edit, focus returns to the button that
+opened the form. If the group was deleted or its branch is hidden, focus moves
+to **All groups**. You can keep using the menu while the list refreshes.
+
 Selecting a parent shows its own environments and those in its subgroups,
 without duplicates. The sidebar count includes that subtree; each table section
 shows only its direct environments. Collapsing a branch hides its subgroups in
