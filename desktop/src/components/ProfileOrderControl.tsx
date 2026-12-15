@@ -2,6 +2,7 @@
 import type { DragEvent } from "react";
 import { useI18n } from "../i18n";
 import type { ReorderPosition } from "../profileGroups";
+import { profileMenuEvents } from "./profileMenu";
 
 /** The same ordinary and keyboard actions for groups and environments. */
 export function ProfileOrderControl({ name, enabled, first, last, onMove, onDragStart, onDragEnd }: {
@@ -11,13 +12,12 @@ export function ProfileOrderControl({ name, enabled, first, last, onMove, onDrag
 }) {
   const {t} = useI18n();
   return <span className="profileOrderControls" title={t(enabled ? "pg.orderHelp" : "pg.orderGuard")}>
-    <details className="profileOrderMenu" onKeyDown={event => {
-      if (event.key === "Escape") {event.currentTarget.open = false; event.stopPropagation(); return;}
-      if (event.target !== event.currentTarget.querySelector("summary")) return;
-      const action = {ArrowUp: "up", ArrowDown: "down", Home: "top", End: "bottom"}[event.key] as ReorderPosition | undefined;
-      if (action) {event.preventDefault(); event.stopPropagation(); if (enabled) onMove(action);}
-    }}>
+    <details className="profileOrderMenu" {...profileMenuEvents}>
       <summary role="button" aria-label={t("pg.order", {name})} aria-disabled={!enabled} data-order-handle
+        onKeyDown={event => {
+          const action = {ArrowUp: "up", ArrowDown: "down", Home: "top", End: "bottom"}[event.key] as ReorderPosition | undefined;
+          if (action) {event.preventDefault(); event.stopPropagation(); if (enabled) onMove(action);}
+        }}
         draggable={enabled} onClick={e => {if (!enabled) e.preventDefault();}}
         onDragStart={onDragStart} onDragEnd={onDragEnd}>⠿</summary>
       <div className="profileOrderOptions">{(["top", "bottom"] as const).map(position => <button key={position}

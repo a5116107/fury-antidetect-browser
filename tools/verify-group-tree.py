@@ -219,7 +219,8 @@ def native_linux(args, agent, home):
     import gi
 
     gi.require_version("Atspi", "2.0")
-    from gi.repository import Atspi, GLib
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Atspi, Gdk, GLib
 
     evidence = home if args.isolated else HERE.parent / "dist-win"
     Atspi.init()
@@ -350,16 +351,19 @@ def native_linux(args, agent, home):
                     "Actual native field value " + name,
                 )
 
+            def key(symbol):
+                linux["owned_window"](app.pid, key=symbol)
+
             def choose(name, index):
                 assert (
                     find(name, (Atspi.Role.COMBO_BOX,))
                     .get_component_iface()
                     .grab_focus()
                 )
-                linux["owned_window"](app.pid, key=0xFF50)
+                key(Gdk.KEY_Home)
                 for _ in range(index):
-                    linux["owned_window"](app.pid, key=0xFF54)
-                linux["owned_window"](app.pid, key=0xFF0D)
+                    key(Gdk.KEY_Down)
+                key(Gdk.KEY_Return)
 
             project = next(
                 p for p in agent.call("projects.list") if p["name"] == "Tree workspace"
@@ -380,7 +384,7 @@ def native_linux(args, agent, home):
                 visual_seq += 1
                 # F8 cycles zoom, F9 inspects the actual focused control. Only
                 # the instrumented build exposes the result through AT-SPI.
-                linux["owned_window"](app.pid, key=0xFFC6 if target else 0xFFC5)
+                key(Gdk.KEY_F9 if target else Gdk.KEY_F8)
 
                 def sample():
                     doc.clear_cache()
@@ -499,9 +503,6 @@ def native_linux(args, agent, home):
                     results[label] = stats
                     print("GTK_GROUP_MS", label, stats, flush=True)
 
-                def key(symbol):
-                    linux["owned_window"](app.pid, key=symbol)
-
                 def filtering(i):
                     def updated():
                         wait(
@@ -511,7 +512,9 @@ def native_linux(args, agent, home):
                         )
                         return True
 
-                    return lambda: key(0xFF08 if i % 2 else ord("9")), updated
+                    return lambda: key(
+                        Gdk.KEY_BackSpace if i % 2 else ord("9")
+                    ), updated
 
                 def folding(i):
                     toggle = find(
@@ -555,7 +558,7 @@ def native_linux(args, agent, home):
                         )
                         return True
 
-                    return lambda: key(0xFF52 if i % 2 else 0xFF54), ordered
+                    return lambda: key(Gdk.KEY_Up if i % 2 else Gdk.KEY_Down), ordered
 
                 if args.group_scale:
                     measure("sort", sorting)
@@ -592,8 +595,8 @@ def native_linux(args, agent, home):
                         5,
                     )
                     for symbol, name, edge in [
-                        (0xFF57, "Scale 00999", "last"),
-                        (0xFF50, "Scale 00000", "first"),
+                        (Gdk.KEY_End, "Scale 00999", "last"),
+                        (Gdk.KEY_Home, "Scale 00000", "first"),
                     ]:
                         key(symbol)
                         if zoom:
@@ -639,7 +642,7 @@ def native_linux(args, agent, home):
                             "Return the moved environments to their original groups.",
                             contains=True,
                         )
-                        key(0xFF0D)
+                        key(Gdk.KEY_Return)
                         find(
                             "The original groups were restored and read back.",
                             contains=True,
@@ -686,7 +689,7 @@ def native_linux(args, agent, home):
                             )
                             for zoom in (1, 1.5, 2):
                                 check_edges(dialog, scroller, zoom)
-                                key(0xFF09)
+                                key(Gdk.KEY_Tab)
                                 close = find(
                                     "Close", (Atspi.Role.PUSH_BUTTON,), root=dialog
                                 )
@@ -707,7 +710,7 @@ def native_linux(args, agent, home):
                                     flush=True,
                                 )
                                 inspect_visual(document, {1: 1.5, 1.5: 2, 2: 1}[zoom])
-                        key(0xFF0D)
+                        key(Gdk.KEY_Return)
                         find("Move selected to group…", (Atspi.Role.COMBO_BOX,))
                         assert snapshot() == before, (
                             "Closing the preview changed group data"
@@ -717,6 +720,63 @@ def native_linux(args, agent, home):
                         flush=True,
                     )
                 return results
+
+            def expect_focus(control, label):
+                doc = control
+                while doc and doc.get_role() != Atspi.Role.DOCUMENT_WEB:
+                    doc = doc.get_parent()
+                assert doc, label
+
+                def focused():
+                    control.clear_cache()
+                    return control.get_state_set().contains(
+                        Atspi.StateType.FOCUSED
+                    ) and fits(control, doc)
+
+                wait(focused, "Focused control inside GTK viewport: " + label, 5)
+                return doc
+
+            def dismiss_menu(name, item, role):
+                trigger = find(name)
+                assert trigger.get_component_iface().grab_focus(), name
+                key(Gdk.KEY_Return)
+                key(Gdk.KEY_Tab)
+                option = find(item, (role,))
+                expect_focus(option, item)
+                checked = option.get_state_set().contains(Atspi.StateType.CHECKED)
+                key(Gdk.KEY_Escape)
+                expect_focus(trigger, name)
+                assert not trigger.get_state_set().contains(Atspi.StateType.EXPANDED)
+                return checked
+
+            before = snapshot()
+            # Reopen to verify dismissal preserved the checked column.
+            for _ in range(2):
+                assert dismiss_menu("Display columns", "Project", Atspi.Role.CHECK_BOX)
+            print(
+                "WORKSPACE_COLUMN_GTK_KEYBOARD: PASS Escape and checked column",
+                flush=True,
+            )
+
+            click("Save view")
+            fill("View name", "Keyboard view")
+            key(Gdk.KEY_Return)
+            remove = find("Delete view", (Atspi.Role.PUSH_BUTTON,))
+            assert remove.get_component_iface().grab_focus()
+            for action in (Gdk.KEY_Escape, Gdk.KEY_Return):
+                key(Gdk.KEY_Return)
+                expect_focus(
+                    find("Delete", (Atspi.Role.PUSH_BUTTON,)), "Confirm deletion"
+                )
+                key(action)
+                if action == Gdk.KEY_Escape:
+                    expect_focus(remove, "Delete view after cancellation")
+            expect_focus(find("Saved views", (Atspi.Role.COMBO_BOX,)), "Saved views")
+            assert snapshot() == before
+            print(
+                "WORKSPACE_VIEW_GTK_KEYBOARD: PASS cancellation and deletion focus",
+                flush=True,
+            )
 
             def create(name, parent=None):
                 if parent:
@@ -734,6 +794,17 @@ def native_linux(args, agent, home):
             create("Linux leaf", "Linux child")
             create("Linux sibling", "Linux operations")
             choose("Group order", 4)
+            before = snapshot()
+            dismiss_menu(
+                "Adjust order of Linux sibling",
+                "Move Linux sibling to top",
+                Atspi.Role.PUSH_BUTTON,
+            )
+            assert snapshot() == before
+            print(
+                "GROUP_ORDER_MENU_GTK_KEYBOARD: PASS Escape and unchanged ranks",
+                flush=True,
+            )
             click("Move Linux sibling up")
             wait(
                 lambda: saved("Linux sibling")["rank"] < saved("Linux child")["rank"],
@@ -804,7 +875,7 @@ def native_linux(args, agent, home):
                 .get_component_iface()
                 .grab_focus()
             )
-            linux["owned_window"](app.pid, key=0xFF0D)
+            key(Gdk.KEY_Return)
             find("already exists", contains=True)
             assert snapshot() == duplicate_before
             click("Cancel")
@@ -813,18 +884,7 @@ def native_linux(args, agent, home):
             def check_focus(control, label, zoom):
                 if label != "actions":
                     assert control.get_component_iface().grab_focus(), label
-                doc = control
-                while doc and doc.get_role() != Atspi.Role.DOCUMENT_WEB:
-                    doc = doc.get_parent()
-                assert doc, label
-
-                wait(
-                    lambda: control.get_state_set().contains(Atspi.StateType.FOCUSED)
-                    and fits(control, doc),
-                    "Focused control inside GTK viewport: " + label,
-                    5,
-                )
-
+                doc = expect_focus(control, label)
                 minimum = inspect_visual(doc, zoom, label) if args.group_zoom else None
                 return doc, minimum
 
@@ -840,7 +900,7 @@ def native_linux(args, agent, home):
                     for zoom in [1, 1.5, 2] if args.group_zoom else [1]:
                         node = find(long_name, (Atspi.Role.PUSH_BUTTON,), prefix=True)
                         check_focus(node, "leaf", zoom)
-                        linux["owned_window"](app.pid, key=0xFF09)
+                        key(Gdk.KEY_Tab)
                         actions = find(
                             "Actions for " + long_name, (Atspi.Role.PUSH_BUTTON,)
                         )

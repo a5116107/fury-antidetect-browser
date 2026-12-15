@@ -3789,3 +3789,18 @@ PID was checked twice. Keep one process reference per launch and drain its log
 and Agent even when a release check fails. A close-command error is diagnostic.
 The bounded process wait and the exact WebView check determine whether reuse
 can proceed. See EW §42.6 for the failing cases and native restart results.
+
+## 2026-12-16 — Workspace selection and keyboard focus
+
+Change the filters and clear selection in the same render. Waiting for an effect
+left a bulk toolbar for the old selection when six rows returned. Observe the
+first restored table, since a later assertion missed the defect intermittently.
+Return focus to the saved view selector when deletion removes the trigger.
+Escape in either menu returns to its own summary. EW §42.7 records both native
+runs, including unchanged order and selection checks.
+
+Automatic approval rejected both recursive and file-specific PowerShell
+`Remove-Item` for `%TEMP%\fury-gtk-dist-6e7df7728b494c11a98a4ef2e36f34d1`
+before execution (blocked by policy). Six isolated GTK build files remain,
+3,293,584 bytes. The host operator owns release of that cleanup. All test
+processes have exited. The pre-existing protected directories remain untouched.

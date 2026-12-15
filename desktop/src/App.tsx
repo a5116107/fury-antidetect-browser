@@ -137,12 +137,9 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
   // A launch refused for having no proxy: the bar then offers the way out
   // instead of describing where it is ("нашёл) неочевидно)))", 17.11.2026).
   const [noProxyFor, setNoProxyFor] = useState<Profile | null>(null);
-  const [query, setQuery] = useState("");
-  const [tag, setTag] = useState("");
-  // The stage filter (5.5): "" is every stage, "\u0000none" is no stage.
-  const [stage, setStage] = useState("");
+  const [workspaceFilters, setFilters] = useState(EMPTY_PROFILE_FILTERS);
+  const { query, tag, stage, openOnly, favoritesOnly } = workspaceFilters;
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [annotations, setAnnotations] = useState<Profile[] | null>(null);
   const workspaceScope = shell?.mode === "local" ? "local" : proxyScope;
   const workspace = useProfileWorkspace(workspaceScope);
@@ -233,15 +230,16 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
   const [view, setView] = useState<View>("profiles");
   const [taskDeviceId,setTaskDeviceId]=useState<string>();
   useEffect(()=>{if(view!=="devices")setTaskDeviceId(undefined);},[view]);
-  const [openOnly, setOpenOnly] = useState(false);
-  const workspaceFilters: ProfileFilters = { query, tag, stage, openOnly, favoritesOnly };
-  const setWorkspaceFilters = (filters: ProfileFilters) => {
-    setQuery(filters.query); setTag(filters.tag); setStage(filters.stage);
-    setOpenOnly(filters.openOnly); setFavoritesOnly(filters.favoritesOnly);
+  // Commit the filter and selection together so the first new result set
+  // never exposes bulk actions for the previous one. Only copy filter fields
+  // when applying a saved view, which also carries its own ID and layout.
+  const setWorkspaceFilters = ({query, tag, stage, openOnly, favoritesOnly}: ProfileFilters) => {
+    setFilters({query, tag, stage, openOnly, favoritesOnly});
+    setSelected(previous => previous.size ? new Set() : previous);
   };
   useEffect(() => {
-    setSelected(new Set());
-  }, [query, tag, stage, openOnly, favoritesOnly, active?.id, active?.origin, workspaceScope]);
+    setSelected(previous => previous.size ? new Set() : previous);
+  }, [expectedProfileScope]);
   useEffect(() => {
     setWorkspaceFilters(EMPTY_PROFILE_FILTERS); setAnnotations(null); setCookiesFor(null);
     setShared([]); setHealthFor(null); setExtFor(null); setNetFor(null); setPaletteOpen(false);
@@ -256,7 +254,6 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
       setActive(v.project ? projects.find(p => p.id === v.project!.id && p.origin === v.project!.origin) ?? null : null);
       setWorkspaceFilters(v);
       workspace.update(p => ({ ...p, columns: v.columns, sort: v.sort, grouping: v.grouping ? {...p.grouping, ...structuredClone(v.grouping)} : p.grouping }));
-      setSelected(new Set());
       return true;
     } finally { navigationPending.current = false; }
   };
@@ -519,7 +516,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
     return new Set([...profiles, ...shared].filter(p => switching.has(JSON.stringify([workspaceScope, profileKey(p)]))).map(profileKey));
   }, [profiles, shared, switching, workspaceScope]);
 
-  const matches = useMemo(() => matchingProfiles(profiles, workspaceFilters, favorites), [profiles, query, tag, stage, openOnly, favoritesOnly, favorites]);
+  const matches = useMemo(() => matchingProfiles(profiles, workspaceFilters, favorites), [profiles, workspaceFilters, favorites]);
   const groupData = active ? groupWorkspace.data : null;
   const canManageGroups = !!groupProject && (groupProject.origin === "local" || !!groupProject.permissions?.includes("manage_groups"));
   // List folds, filters and polling status unrelated to groups leave the tree
@@ -1537,10 +1534,10 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
               className="search" id="profile-search" aria-label={t("bar.search")} maxLength={500}
               placeholder={t("bar.search")}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => setWorkspaceFilters({...workspaceFilters, query: e.target.value})}
             />
             {tags.length > 0 && (
-              <Select aria-label={t("bar.allTags")} style={{ width: "auto" }} value={tag} onChange={(e) => setTag(e.target.value)}>
+              <Select aria-label={t("bar.allTags")} style={{ width: "auto" }} value={tag} onChange={(e) => setWorkspaceFilters({...workspaceFilters, tag: e.target.value})}>
                 <option value="">{t("bar.allTags")}</option>
                 <option value={"\u0000none"}>{t("bar.untagged")}</option>
                 {tags.map((x) => (
@@ -1551,7 +1548,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
               </Select>
             )}
             {stages.length > 0 && (
-              <Select aria-label={t("bar.allStages")} style={{ width: "auto" }} value={stage} onChange={(e) => setStage(e.target.value)}>
+              <Select aria-label={t("bar.allStages")} style={{ width: "auto" }} value={stage} onChange={(e) => setWorkspaceFilters({...workspaceFilters, stage: e.target.value})}>
                 <option value="">{t("bar.allStages")}</option>
                 <option value={"\u0000none"}>{t("bar.noStage")}</option>
                 {stages.map((x) => (
@@ -1566,13 +1563,13 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
                 type="checkbox"
                 style={{ width: 14, height: 14, accentColor: "var(--accent)" }}
                 checked={openOnly}
-                onChange={(e) => setOpenOnly(e.target.checked)}
+                onChange={(e) => setWorkspaceFilters({...workspaceFilters, openOnly: e.target.checked})}
               />
               <span className="muted small">
                 {t("bar.openOnly", { n: runningCount })}
               </span>
             </label>
-            <label className="profileFieldToggle"><input type="checkbox" checked={favoritesOnly} onChange={e => setFavoritesOnly(e.target.checked)} />{t("pw.favorites")}</label>
+            <label className="profileFieldToggle"><input type="checkbox" checked={favoritesOnly} onChange={e => setWorkspaceFilters({...workspaceFilters, favoritesOnly: e.target.checked})} />{t("pw.favorites")}</label>
             {(query || tag || stage || openOnly || favoritesOnly) && <button className="ghost" onClick={() => setWorkspaceFilters(EMPTY_PROFILE_FILTERS)}>{t("pw.reset")}</button>}
             <div className="spacer" />
             <IconButton

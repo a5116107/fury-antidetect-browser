@@ -50,6 +50,13 @@ Select a saved view and choose **Update view** to replace its settings.
 **Rename view** changes just the name. You can keep up to 30 views, each
 with a unique name of up to 80 UTF-8 bytes.
 
+Changing or clearing a filter clears the selected rows. Applying a saved view
+also clears the selection. Select the rows again before a bulk edit.
+
+Press **Esc** in **Display columns** or a row’s order menu to close it and
+return focus to the button that opened it. Canceling a deletion returns focus
+to **Delete view**. After you delete a view, focus moves to **Saved views**.
+
 If a view’s project is unavailable, Fury keeps your current project and filters.
 You can still rename or delete the view. To update it after access returns,
 select it again first.
@@ -122,7 +129,9 @@ this computer open or with none. Import first, then give profiles to the team.
   team profiles run only while the Fury window is open. Review plans in
   **Tasks**, with dispatch pause, cancellation, execution history and retries.
   Interrupted work pauses for review instead of replaying automatically.
-- Search matches name, tag and proxy; tag and stage filters sit beside it.
+- Search matches names, notes, tags, device IDs, proxies and proxy pool names.
+  Combine it with the tag, stage, open and favorites filters. **Clear filters**
+  resets all five without changing your saved views.
 - A profile's **cookies** can be exported and imported as JSON.
   In **Websites & data → Import / export**, a closed Chromium profile also
   offers **Apply on next start**. Preview the file or pasted Cookie data, choose

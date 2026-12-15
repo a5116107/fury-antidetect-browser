@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Project } from "../api";
 import { useI18n } from "../i18n";
 import { groupViewPreferences, MAX_SAVED_VIEWS, PROFILE_COLUMNS, viewFiltersFit, viewNameValid, viewProject, type ProfileFilters, type ProfileView, type WorkspacePrefs } from "../profileWorkspace";
 import type { WorkspaceError } from "../useProfileWorkspace";
 import { useAsk } from "./Ask";
+import { profileMenuEvents } from "./profileMenu";
 
 export function ProfileViews({ prefs, filters, active, projects, onApply, onChange, error, onReset, onRetry, disabled: busy }: {
   prefs: WorkspacePrefs; filters: ProfileFilters; active: Project | null; projects: Project[];
@@ -13,6 +14,7 @@ export function ProfileViews({ prefs, filters, active, projects, onApply, onChan
 }) {
   const { t } = useI18n(); const { ask, dialog } = useAsk();
   const disabled = busy || error === "pw.readFailed" || error === "pw.storageInvalid";
+  const viewSelect = useRef<HTMLSelectElement>(null);
   const [chosen, setChosen] = useState(""), [message, setMessage] = useState("");
   const [filterWarning, setFilterWarning] = useState(false);
   useEffect(() => { setFilterWarning(false); }, [filters.query, filters.tag, filters.stage]);
@@ -65,8 +67,18 @@ export function ProfileViews({ prefs, filters, active, projects, onApply, onChan
     });
     if (saved && changed) { setChosen(id); setMessage(""); }
   };
+  const deleteView = async () => {
+    const confirmed = await ask({ title: t("pw.deleteView"), detail: t("pw.viewDeleted"), confirmLabel: t("ui.delete"), danger: true });
+    if (confirmed === null) return;
+    if (onChange(p => ({ ...p, views: p.views.filter(v => v.id !== chosen) }))) {
+      setChosen("");
+      setMessage("");
+      // The dialog's original trigger disappears with the deleted view.
+      viewSelect.current?.focus();
+    }
+  };
   return <>{dialog}<div className="profileViews" aria-label={t("pw.views")}>
-    <select aria-label={t("pw.views")} disabled={disabled} value={current ? chosen : ""} onChange={async e => {
+    <select ref={viewSelect} aria-label={t("pw.views")} disabled={disabled} value={current ? chosen : ""} onChange={async e => {
       const id = e.target.value, v = prefs.views.find(v => v.id === id); setMessage(""); setFilterWarning(false);
       if (!v) {setChosen(""); return;}
       if (unavailable(v.project)) { setChosen(id); return; }
@@ -75,8 +87,16 @@ export function ProfileViews({ prefs, filters, active, projects, onApply, onChan
     <button disabled={disabled} onClick={() => void named(false)}>{t("pw.saveView")}</button>
     {current && <><button disabled={!canUpdate} onClick={updateView}>{t("pw.updateView")}</button>
       <button className="ghost" disabled={disabled} onClick={() => void named(true)}>{t("pw.renameView")}</button>
-      <button className="ghost" disabled={disabled} onClick={async () => { if (await ask({ title: t("pw.deleteView"), detail: t("pw.viewDeleted"), confirmLabel: t("ui.delete"), danger: true }) !== null) { onChange(p => ({ ...p, views: p.views.filter(v => v.id !== chosen) })); setChosen(""); } }}>{t("pw.deleteView")}</button></>}
-    <details className="profileColumnMenu"><summary>{t("pw.columns")}</summary><div>{PROFILE_COLUMNS.map(column => <label key={column}><input type="checkbox" disabled={disabled} checked={prefs.columns.includes(column)} onChange={e => {const checked=e.target.checked; onChange(p => ({ ...p, columns: checked ? [...p.columns, column] : p.columns.filter(c => c !== column) }));}} />{t(`pw.column.${column}`)}</label>)}</div></details>
+      <button className="ghost" disabled={disabled} onClick={() => void deleteView()}>{t("pw.deleteView")}</button></>}
+    <details className="profileColumnMenu" {...profileMenuEvents}>
+      <summary>{t("pw.columns")}</summary>
+      <div>{PROFILE_COLUMNS.map(column => <label key={column}>
+        <input type="checkbox" disabled={disabled} checked={prefs.columns.includes(column)} onChange={e => {
+          const checked = e.target.checked;
+          onChange(p => ({ ...p, columns: checked ? [...p.columns, column] : p.columns.filter(c => c !== column) }));
+        }} />{t(`pw.column.${column}`)}
+      </label>)}</div>
+    </details>
     {missingProject && <p className="warn" role="alert">{t("pw.missingProject")}</p>}
     {(filterWarning || message) && <p className="warn" role="alert">{filterWarning ? t("pw.filtersTooLong") : message}</p>}
     {error && <p className="warn" role="alert">{t(error)}{" "}

@@ -468,7 +468,15 @@ try {
       await wait(async()=>{members=(await read()).members.filter(m=>m.group_id===group.id).sort((a,b)=>a.rank-b.rank||a.profile_id.localeCompare(b.profile_id));return JSON.stringify(await rowKeys())===JSON.stringify(members.map(m=>'local:'+m.profile_id))},'Neighbour profile order saved and rendered');
       const memberIds=async()=> (await read()).members.filter(m=>m.group_id===group.id).sort((a,b)=>a.rank-b.rank||a.profile_id.localeCompare(b.profile_id)).map(m=>m.profile_id);
       const fixtureProfiles=await invoke('profiles',{projectId:project.id,origin:'local'}),account=fixtureProfiles.find(p=>p.name==='Account 10').id,peer=fixtureProfiles.find(p=>p.name==='Account 2').id;
-      await handle('Account 10').click();await page.getByRole('button',{name:'置底Account 10',exact:true}).click();
+      const beforeMenu=await read();
+      const order=handle('Account 10');
+      await order.focus();await page.keyboard.press('Enter');await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(()=>document.activeElement.closest('.profileOrderOptions')!==null),true);
+      await page.keyboard.press('Escape');
+      assert.ok(await order.evaluate(el=>document.activeElement===el&&!el.closest('details').open),'Escape returns to the row order control');
+      assert.deepEqual(await read(),beforeMenu,'Dismissing the row menu keeps the original ranks and revision');
+      console.log('GROUP_ORDER_MENU_KEYBOARD: PASS Escape returns to the same row without a write');
+      await order.click();await page.getByRole('button',{name:'置底Account 10',exact:true}).click();
       await wait(async()=>(await memberIds()).at(-1)===account,'Ordinary bottom menu persists its gap');
       await handle('Account 10').focus();await page.keyboard.press('Home');
       await wait(async()=>(await memberIds())[0]===account,'Profile Home persists its gap');
@@ -600,7 +608,18 @@ try {
       assert.match(await page.locator('.profileListCount').innerText(),/显示 0 \/ 共 6 个环境 · 已选 0 个/);
       assert.equal(await selectAll.evaluate(el=>el.indeterminate||el.checked),false);
       await page.getByRole('button',{name:'展开Other workspace',exact:true}).click();
-      await selectAll.check();await search().fill('');
+      await selectAll.check();
+      await page.evaluate(()=>{
+        const observer=new MutationObserver(()=>{
+          if(document.querySelectorAll('tr[data-row]').length!==6)return;
+          observer.disconnect();
+          window.selectionOnReset={bulk:!!document.querySelector('.bulk'),picked:document.querySelectorAll('tr[data-row].picked').length};
+        });
+        observer.observe(document.querySelector('.tableWrap tbody'),{childList:true,subtree:true});
+      });
+      await search().fill('');
+      await wait(async()=> (await rowKeys()).length===6,'Clearing the filter restores all six rows');
+      assert.deepEqual(await page.evaluate(()=>window.selectionOnReset),{bulk:false,picked:0},'No stale selection on the first unfiltered render');
       assert.equal(await page.locator('.bulk').count(),0);
       assert.equal(await selectAll.evaluate(el=>el.indeterminate||el.checked),false);
       console.log('GROUP_FILTER_SELECTION: PASS one match, all matches collapsed, clear on filter reset');
@@ -910,7 +929,18 @@ try {
     for(const [name,key] of [['浅色','light'],['深色','dark']]){
       await settings(name);
       const bounds=await page.evaluate(()=>[...document.querySelectorAll('.toolbar input,.toolbar button,.toolbar select,.profileViews summary')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect()).every(r=>r.left>=0&&r.right<=innerWidth+1));assert.equal(bounds,true,'All workspace controls fit minimum window');
+      const columns=page.locator('.profileColumnMenu summary');
+      const snapshot=()=>page.evaluate(()=>localStorage.getItem('fury.workspace.profiles:local'));
+      const before=await snapshot();
+      await columns.focus();await page.keyboard.press('Enter');await page.keyboard.press('Tab');
+      assert.ok(await page.evaluate(()=>document.activeElement.matches('.profileColumnMenu input')));
+      await page.keyboard.press('Escape');
+      assert.ok(await columns.evaluate(el=>document.activeElement===el&&!el.parentElement.open),'Escape returns to Display columns');
+      await page.keyboard.press('Space');await page.keyboard.press('Tab');
       await search().focus();assert.equal(await search().evaluate(e=>document.activeElement===e),true);
+      assert.equal(await columns.evaluate(el=>el.parentElement.open),false,'Leaving the column menu keeps the toolbar clear');
+      assert.equal(await snapshot(),before,'Dismissing the column menu keeps preferences unchanged');
+      console.log(`WORKSPACE_COLUMN_KEYBOARD: PASS ${key} Escape, focus exit and unchanged preferences`);
       await page.screenshot({path:resolve(`dist-win/profile-workspace-minimum-${key}.png`)});
       await page.locator('.tableWrap tr[data-row]').first().getByRole('checkbox').check();await button('批量编辑标记').click();
       await page.getByRole('checkbox',{name:'修改备注'}).check();await page.locator('#annotations-notes').fill('Unsaved fixture');
@@ -944,7 +974,16 @@ try {
     await reload();await wait(async()=>await page.locator('.profileListCount').innerText().then(text=>text.includes('10003')),'Actual rows loaded after reload',45000);await page.getByRole('combobox',{name:'保存的视图'}).selectOption('MISSING');await page.getByText('此视图关联的项目已删除或失去访问权限，未切换项目。',{exact:true}).waitFor();assert.match(await page.locator('.profileListCount').innerText(),/10003/);
     assert.ok(await button('更新视图').isDisabled(),'Missing projects cannot be overwritten by the current filters');
     assert.ok(await button('重命名视图').isEnabled());
-    await button('删除视图').click();await page.locator('#ask-confirm').click();assert.equal(await page.getByRole('combobox',{name:'保存的视图'}).getByRole('option',{name:'Deleted project'}).count(),0);
+    const views=page.getByRole('combobox',{name:'保存的视图'});
+    const remove=button('删除视图');
+    await remove.focus();await page.keyboard.press('Enter');await page.locator('#ask-confirm').press('Escape');
+    await wait(()=>remove.evaluate(el=>document.activeElement===el),'Cancelling returns focus to Delete view');
+    assert.equal(await views.inputValue(),'MISSING');
+    await page.keyboard.press('Enter');await page.locator('#ask-confirm').press('Enter');
+    await remove.waitFor({state:'detached'});
+    assert.equal(await views.getByRole('option',{name:'Deleted project'}).count(),0);
+    assert.ok(await views.evaluate(el=>document.activeElement===el),'Deletion returns focus to Saved views');
+    console.log('WORKSPACE_VIEW_KEYBOARD: PASS cancel retains view and focus, delete returns to selector');
     assert.equal(await page.getByText('此视图关联的项目已删除或失去访问权限，未切换项目。',{exact:true}).count(),0);
     await page.evaluate(()=>{window.__workspaceSet=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.startsWith('fury.workspace.profiles:local'))throw new DOMException('Fixture quota','QuotaExceededError');return window.__workspaceSet.call(this,k,v)}});
     const trigger=page.locator('.profileFavorite').first();await trigger.click();await button('重试保存偏好').waitFor();assert.equal(await trigger.getAttribute('aria-pressed'),'true');
