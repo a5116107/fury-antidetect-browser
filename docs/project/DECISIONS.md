@@ -3766,3 +3766,17 @@ to the latest preferences. On a live sort change, validate held rows against the
 new group headers before freezing the order. The same-size membership regression,
 independent folds across reload, and A/B/A stale callback tests exercise these
 boundaries. Preserve the original timing thresholds and all failed runs in §42.4.
+
+## 2026-12-16 — Group table scroll and fold focus
+
+Use one row window for the main list and move preview. Preserve the bottom across
+row measurements until the user scrolls away or the list changes. At 200% GTK
+zoom the preview once stopped 2,970 layout pixels short. Check the rendered row
+and name hits on two frames before an accessibility lookup can scroll the table.
+
+Keep the folded heading mounted when its key and position survive a fold. Resetting
+to the first slice removed keyboard focus from the second group. The regression
+checks the actual keyboard and pointer target after 1,000 members, with zero new
+observer registrations. EW §42.5 records both platform runs and prior outliers.
+The WSLg display still has no X0 socket and `XOpenDisplay(":0")` failed. PM14
+shared-display acceptance remains open alongside the private X11 results.

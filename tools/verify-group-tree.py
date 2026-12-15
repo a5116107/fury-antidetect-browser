@@ -391,8 +391,45 @@ def native_linux(args, agent, home):
                     (g for g in snapshot()["groups"] if g["name"] == name), None
                 )
 
+            visual_seq = 0
+
+            def inspect_visual(doc, zoom, target=None):
+                nonlocal visual_seq
+                visual_seq += 1
+                # F8 cycles zoom, F9 inspects the actual focused control. Only
+                # the instrumented build exposes the result through AT-SPI.
+                linux["owned_window"](app.pid, key=0xFFC6 if target else 0xFFC5)
+
+                def sample():
+                    doc.clear_cache()
+                    title = doc.get_name()
+                    if title.startswith("Fury visual "):
+                        result = json.loads(title.removeprefix("Fury visual "))
+                        if result["seq"] == visual_seq:
+                            return result
+
+                result = wait(sample, f"GTK visual sample {visual_seq} at {zoom}", 6)
+                assert result.get("zoom") == zoom and result.get("target") == target, (
+                    result
+                )
+                return result.get("minimum")
+
+            def fits(control, container):
+                bounds = container.get_component_iface().get_extents(
+                    Atspi.CoordType.SCREEN
+                )
+                rect = control.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+                return (
+                    rect.width > 0
+                    and rect.height > 0
+                    and bounds.x <= rect.x
+                    and bounds.y <= rect.y
+                    and rect.x + rect.width <= bounds.x + bounds.width
+                    and rect.y + rect.height <= bounds.y + bounds.height
+                )
+
             click("Tree workspace", True)
-            if args.group_scale:
+            if args.group_scale or args.preview_zoom:
                 total = find("Showing 10000 / 10000", contains=True)
                 document = total
                 while document and document.get_role() != Atspi.Role.DOCUMENT_WEB:
@@ -494,8 +531,6 @@ def native_linux(args, agent, home):
 
                     return lambda: key(0xFF08 if i % 2 else ord("9")), updated
 
-                measure("filter", filtering)
-
                 def folding(i):
                     toggle = find(
                         ("Expand" if i % 2 else "Collapse") + " Scale group 000",
@@ -515,7 +550,9 @@ def native_linux(args, agent, home):
 
                     return activate, updated
 
-                measure("collapse", folding)
+                if args.group_scale:
+                    measure("filter", filtering)
+                    measure("collapse", folding)
                 group = find("Scale group 000", (Atspi.Role.PUSH_BUTTON,), prefix=True)
                 assert group.get_action_iface().do_action(0)
                 wait(lambda: shown(1000), "First group only", 10)
@@ -538,11 +575,13 @@ def native_linux(args, agent, home):
 
                     return lambda: key(0xFF52 if i % 2 else 0xFF54), ordered
 
-                measure("sort", sorting)
+                if args.group_scale:
+                    measure("sort", sorting)
 
                 initial = snapshot()
-                origin = saved("Scale group 000")["id"]
-                destination = saved("Scale group 010")["id"]
+                groups = {g["name"]: g["id"] for g in initial["groups"]}
+                origin = groups["Scale group 000"]
+                destination = groups["Scale group 010"]
 
                 def member_ids(data, group):
                     return sorted(
@@ -553,6 +592,35 @@ def native_linux(args, agent, home):
 
                 selected = member_ids(initial, origin)
                 assert len(selected) == 1000
+
+                def preview_controls():
+                    find("Confirm move", (Atspi.Role.PUSH_BUTTON,))
+                    dialog = find("Move selected to group…", (Atspi.Role.DIALOG,))
+                    table = find("", (Atspi.Role.TABLE,), root=dialog)
+                    return dialog, table.get_parent()
+
+                def check_edges(dialog, scroller, zoom=None):
+                    focused = Atspi.StateType.FOCUSED
+                    assert scroller.get_component_iface().grab_focus(), (
+                        "Keyboard scrollable preview"
+                    )
+                    wait(
+                        lambda: scroller.get_state_set().contains(focused),
+                        "Focus move rows",
+                        5,
+                    )
+                    for symbol, name, edge in [
+                        (0xFF57, "Scale 00999", "last"),
+                        (0xFF50, "Scale 00000", "first"),
+                    ]:
+                        key(symbol)
+                        if zoom:
+                            # Inspect the result before any accessibility lookup can scroll it.
+                            inspect_visual(document, zoom, edge)
+                        find(name, contains=True, root=dialog)
+                        assert scroller.get_state_set().contains(focused), (zoom, name)
+                        assert fits(dialog, document), (zoom, "dialog clipped")
+                    return True
 
                 def moving(i):
                     all_rows = find("Select all valid rows", (Atspi.Role.CHECK_BOX,))
@@ -573,21 +641,7 @@ def native_linux(args, agent, home):
                             option.get_interfaces(),
                         )
 
-                    def preview():
-                        find("Confirm move", (Atspi.Role.PUSH_BUTTON,))
-                        dialog = find("Move selected to group…", (Atspi.Role.DIALOG,))
-                        table = find("", (Atspi.Role.TABLE,), root=dialog)
-                        scroller = table.get_parent()
-                        assert scroller.get_component_iface().grab_focus(), (
-                            "Keyboard scrollable preview"
-                        )
-                        key(0xFF57)
-                        find("Scale 00999", contains=True, root=dialog)
-                        key(0xFF50)
-                        find("Scale 00000", contains=True, root=dialog)
-                        return True
-
-                    return activate, preview
+                    return activate, lambda: check_edges(*preview_controls())
 
                 def commit(i):
                     confirm = find("Confirm move", (Atspi.Role.PUSH_BUTTON,))
@@ -614,21 +668,70 @@ def native_linux(args, agent, home):
 
                     return activate, saved_and_restored
 
-                for i in range(3):
-                    measure("movePreview", moving, 1)
-                    measure("moveFeedback", commit, 1)
-                print(
-                    "GTK_GROUP_FUNCTIONAL PASS 100 groups/10k; 20 filters/folds/sorts; 3 actual 1000-row move/restore cycles",
-                    flush=True,
-                )
-                if trace:
-                    output, _ = trace.communicate("stop\n", timeout=15)
-                    assert trace.returncode == 0, "WebKit timeline completed"
-                    results["mainThread"] = json.loads(output)
-                    print("GTK_GROUP_MAIN_THREAD", results["mainThread"], flush=True)
-                else:
+                if args.group_scale:
+                    for i in range(3):
+                        measure("movePreview", moving, 1)
+                        measure("moveFeedback", commit, 1)
                     print(
-                        "GTK_GROUP_LONGTASK unmeasured: run --group-trace for native WebKit timeline",
+                        "GTK_GROUP_FUNCTIONAL PASS 100 groups/10k; 20 filters/folds/sorts; 3 actual 1000-row move/restore cycles",
+                        flush=True,
+                    )
+                    if trace:
+                        output, _ = trace.communicate("stop\n", timeout=15)
+                        assert trace.returncode == 0, "WebKit timeline completed"
+                        results["mainThread"] = json.loads(output)
+                        print(
+                            "GTK_GROUP_MAIN_THREAD", results["mainThread"], flush=True
+                        )
+                    else:
+                        print(
+                            "GTK_GROUP_LONGTASK unmeasured: run --group-trace for native WebKit timeline",
+                            flush=True,
+                        )
+                if args.preview_zoom:
+                    # Keep the extra keyboard checks out of the timing samples.
+                    before = snapshot()
+                    for theme in ("Dark", "Light"):
+                        click("Settings")
+                        click(theme)
+                        click("Done")
+                        activate, _ = moving(0)
+                        activate()
+                        dialog, scroller = preview_controls()
+                        for width, height in [(900, 560), (1280, 800)]:
+                            linux["capture_window"](
+                                app.pid, width, height, home / "resized.png"
+                            )
+                            for zoom in (1, 1.5, 2):
+                                check_edges(dialog, scroller, zoom)
+                                key(0xFF09)
+                                close = find(
+                                    "Close", (Atspi.Role.PUSH_BUTTON,), root=dialog
+                                )
+                                wait(
+                                    lambda: close.get_state_set().contains(
+                                        Atspi.StateType.FOCUSED
+                                    )
+                                    and fits(close, dialog),
+                                    "Tab to Close within preview",
+                                    5,
+                                )
+                                print(
+                                    "GROUP_PREVIEW_GTK_ZOOM: PASS",
+                                    theme,
+                                    width,
+                                    height,
+                                    zoom,
+                                    flush=True,
+                                )
+                                inspect_visual(document, {1: 1.5, 1.5: 2, 2: 1}[zoom])
+                        key(0xFF0D)
+                        find("Move selected to group…", (Atspi.Role.COMBO_BOX,))
+                        assert snapshot() == before, (
+                            "Closing the preview changed group data"
+                        )
+                    print(
+                        "GROUP_PREVIEW_GTK_READBACK: PASS unchanged revision, groups and memberships",
                         flush=True,
                     )
                 return results
@@ -725,29 +828,6 @@ def native_linux(args, agent, home):
             click("Cancel")
             click("Refresh and review")
 
-            visual_seq = 0
-
-            def inspect_visual(doc, zoom, target=None):
-                nonlocal visual_seq
-                visual_seq += 1
-                # F8 cycles zoom, F9 inspects the actual focused control. Only
-                # the instrumented build exposes the result through AT-SPI.
-                linux["owned_window"](app.pid, key=0xFFC6 if target else 0xFFC5)
-
-                def sample():
-                    doc.clear_cache()
-                    title = doc.get_name()
-                    if title.startswith("Fury visual "):
-                        result = json.loads(title.removeprefix("Fury visual "))
-                        if result["seq"] == visual_seq:
-                            return result
-
-                result = wait(sample, f"GTK visual sample {visual_seq} at {zoom}", 6)
-                assert result.get("zoom") == zoom and result.get("target") == target, (
-                    result
-                )
-                return result.get("minimum")
-
             def check_focus(control, label, zoom):
                 if label != "actions":
                     assert control.get_component_iface().grab_focus(), label
@@ -756,24 +836,12 @@ def native_linux(args, agent, home):
                     doc = doc.get_parent()
                 assert doc, label
 
-                def visible():
-                    bounds = doc.get_component_iface().get_extents(
-                        Atspi.CoordType.SCREEN
-                    )
-                    rect = control.get_component_iface().get_extents(
-                        Atspi.CoordType.SCREEN
-                    )
-                    return (
-                        control.get_state_set().contains(Atspi.StateType.FOCUSED)
-                        and rect.width > 0
-                        and rect.height > 0
-                        and bounds.x <= rect.x
-                        and bounds.y <= rect.y
-                        and rect.x + rect.width <= bounds.x + bounds.width
-                        and rect.y + rect.height <= bounds.y + bounds.height
-                    )
-
-                wait(visible, "Focused control inside GTK viewport: " + label, 5)
+                wait(
+                    lambda: control.get_state_set().contains(Atspi.StateType.FOCUSED)
+                    and fits(control, doc),
+                    "Focused control inside GTK viewport: " + label,
+                    5,
+                )
 
                 minimum = inspect_visual(doc, zoom, label) if args.group_zoom else None
                 return doc, minimum
@@ -887,12 +955,13 @@ def run(args):
                 dict(name="Tree workspace", notes="Preserved project"),
             )["id"]
             persona = agent.call("personas.list")[0]["id"]
+            scaled = args.group_scale or args.preview_zoom
             profile = agent.call(
                 "profiles.upsert",
                 dict(
                     id="",
                     project_id=project,
-                    name="Scale 00000" if args.group_scale else "Tree environment",
+                    name="Scale 00000" if scaled else "Tree environment",
                     notes="Keep tree notes",
                     tags=["kept"],
                     status="ready",
@@ -908,7 +977,7 @@ def run(args):
                     last_opened_at=None,
                 ),
             )["id"]
-            if args.group_scale:
+            if scaled:
                 scale = runpy.run_path(str(HERE / "verify-profile-workspace.py"))[
                     "group_scale"
                 ]
@@ -998,18 +1067,23 @@ if __name__ == "__main__":
         action="store_true",
         help="Check zoom, focus and contrast on the instrumented GTK group tree",
     )
+    parser.add_argument(
+        "--preview-zoom",
+        action="store_true",
+        help="Check the GTK thousand-row move preview alone or after --group-scale",
+    )
     args = parser.parse_args()
     if args.group_zoom:
-        if args.group_scale or not linux or not args.desktop:
+        if args.group_scale or args.preview_zoom:
             parser.error(
-                "--group-zoom requires the Linux tree desktop without --group-scale"
+                "--group-zoom uses the tree fixture. Use --preview-zoom for the scale fixture"
             )
         args.isolated = True
     if args.group_trace and not args.group_scale:
         parser.error("--group-trace requires --group-scale")
-    if args.group_scale:
+    if args.group_scale or args.preview_zoom:
         if args.native_only:
-            parser.error("--group-scale runs separately from --native-only")
+            parser.error("The scale fixture runs separately from --native-only")
         args.isolated = True
     if args.isolated and (not linux or not args.desktop):
         parser.error("--isolated requires a Linux desktop")
@@ -1065,6 +1139,8 @@ if __name__ == "__main__":
                 command.append("--group-scale")
             if args.group_zoom:
                 command.append("--group-zoom")
+            if args.preview_zoom:
+                command.append("--preview-zoom")
             if args.group_trace:
                 command.append("--group-trace")
             process = subprocess.Popen(command, env=env, start_new_session=True)

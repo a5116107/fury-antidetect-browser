@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Profile, ProfileGroupEdit, ProfileGroupSnapshot, Project } from "../api";
 import { groupRef, orderedGroupNodes, type GroupNode } from "../profileGroups";
 import type { GroupPresentation, ProfileSortKey } from "../profileWorkspace";
 import { useI18n, type Key } from "../i18n";
 import { useAsk } from "./Ask";
+import { useRowWindow } from "../useRowWindow";
 import { useProxyDialog } from "../proxyDialog";
 
 export function ProfileGroupNavigation({ project, data, error, loading, saving, prefs, canManage, onChange, onSelect, onApply, onRefresh, onDraftChange }: {
@@ -141,41 +142,19 @@ function ProfileGroupMove({project, data, profiles, currentProfiles, target, can
   const [receipt, setReceipt] = useState<{revision: number; restored: Set<string>} | null>(null);
   const members = useMemo(() => new Map(before.members.map(m => [m.profile_id, m])), [before]);
   const currentById = useMemo(() => new Map(currentProfiles.map(p => [p.id, p])), [currentProfiles]);
-  const blocked = new Set(profiles.filter(p => {
+  const blocked = useMemo(() => new Set(profiles.filter(p => {
     const now = currentById.get(p.id);
     return !canManage || !now || now.origin !== project.origin || now.project_id !== project.id || !members.has(p.id) || (now.origin !== "local" && !now.permissions.includes("edit_profile"));
-  }));
-  const changed = profiles.filter(p => members.get(p.id)?.group_id !== target);
+  })), [profiles, currentById, canManage, project.id, members]);
+  const changed = useMemo(() => profiles.filter(p => members.get(p.id)?.group_id !== target), [profiles, members, target]);
   const paths = useMemo(() => new Map(orderedGroupNodes(data).map(g => [g.id, g.path])), [data]);
   const groupName = (id: string | null) => id === null ? t("pg.ungrouped") : paths.get(id) ?? t("groups.missing");
   const destination = groupName(target);
-  const rows = useRef<HTMLDivElement>(null);
-  const [rowHeight, setRowHeight] = useState(74), [range, setRange] = useState({start: 0, end: 24});
-  const windowed = profiles.length > 80;
-  useEffect(() => {
-    const scroller = rows.current;
-    if (!scroller || !windowed) return;
-    const update = () => {
-      const start = Math.max(0, Math.floor(scroller.scrollTop / rowHeight) - 8);
-      const end = Math.min(profiles.length, Math.ceil((scroller.scrollTop + scroller.clientHeight) / rowHeight) + 8);
-      setRange(old => old.start === start && old.end === end ? old : {start, end});
-    };
-    update();
-    const observer = new ResizeObserver(update); observer.observe(scroller);
-    scroller.addEventListener("scroll", update, {passive: true});
-    return () => {observer.disconnect(); scroller.removeEventListener("scroll", update);};
-  }, [windowed, rowHeight, profiles.length]);
-  useLayoutEffect(() => {
-    if (!windowed) return;
-    const visible = rows.current?.querySelectorAll<HTMLTableRowElement>("tr[data-move-row]");
-    if (!visible?.length) return;
-    let sum = 0;
-    visible.forEach(row => {sum += row.offsetHeight;});
-    const average = sum / visible.length;
-    if (average > 20 && Math.abs(average - rowHeight) > 2) setRowHeight(average);
-  }, [windowed, range.start, range.end, rowHeight]);
-  const start = windowed ? Math.min(range.start, profiles.length - 1) : 0;
-  const end = windowed ? Math.min(range.end, profiles.length) : profiles.length;
+  const {tableRef, windowed, range, rowHeight} = useRowWindow(profiles.length, {
+    from: 80, buffer: 8, estimate: 74, selector: "tr[data-move-row]",
+  });
+  const start = windowed ? range.start : 0;
+  const end = windowed ? range.end : profiles.length;
   const pendingUndo = !!receipt && changed.some(p => !receipt.restored.has(p.id));
   const stale = pendingUndo && data.revision !== receipt.revision;
   const close = async () => {
@@ -215,7 +194,7 @@ function ProfileGroupMove({project, data, profiles, currentProfiles, target, can
   return <>{dialog}<div className="scrim" onMouseDown={e => {if (e.target === e.currentTarget) void close();}}><section className="modal profileGroupMove" ref={modal} role="dialog" aria-modal="true" aria-labelledby="group-move-title">
     <header className="modalHead"><h2 id="group-move-title">{t("pg.moveSelected")}</h2><p className="hint">{t("pg.moveDetail", {n: profiles.length, name: destination})}</p></header>
     <div className="profileGroupMoveBody"><p>{t("pg.moveReview", {n: profiles.length, changes: changed.length, blocked: blocked.size})}</p>
-      <div className="profileGroupMoveRows" ref={rows} tabIndex={windowed ? 0 : undefined} role="region" aria-label={t("pg.moveSelected")}><table className="grid" aria-rowcount={profiles.length + 1}><thead><tr><th>{t("col.name")}</th><th>{t("pg.originalGroup")}</th><th>{t("pg.destination")}</th><th>{t("col.status")}</th></tr></thead><tbody>
+      <div className="profileGroupMoveRows" tabIndex={windowed ? 0 : undefined} role="region" aria-label={t("pg.moveSelected")}><table ref={tableRef} className="grid" aria-rowcount={profiles.length + 1}><thead><tr><th>{t("col.name")}</th><th>{t("pg.originalGroup")}</th><th>{t("pg.destination")}</th><th>{t("col.status")}</th></tr></thead><tbody>
         {start > 0 && <tr aria-hidden="true"><td colSpan={4} style={{height: start * rowHeight, padding: 0, border: 0}} /></tr>}
         {profiles.slice(start, end).map((profile, index) => <tr key={profile.id} data-move-row aria-rowindex={start + index + 2}>
         <td><strong>{profile.name}</strong><div className="muted small" title={`${profile.origin}:${profile.id}`} aria-label={t("pg.environmentId", {id: `${profile.origin}:${profile.id}`})}>{t("pg.environmentId", {id: profile.id.slice(-8)})}</div></td><td>{members.has(profile.id) ? groupName(members.get(profile.id)!.group_id) : t("pg.groupUnknown")}</td><td>{destination}</td>

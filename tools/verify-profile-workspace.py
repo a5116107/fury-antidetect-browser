@@ -600,15 +600,21 @@ def run(args):
                     print('GROUP_CREATION_RUNTIME: PASS (normal single/batch/CSV/vendor creation and automatic grouping; deleted target recovery does not repeat creation; five independent seeds; only explicit local supplier calls)',flush=True)
                 finally:vendor.shutdown();vendor.server_close();thread.join(timeout=3)
                 return
-            if args.groups or args.group_performance:
+            scaled=args.group_performance or args.preview_zoom
+            if args.groups or scaled:
                 project=agent.call('projects.create',dict(name='Group workspace',notes=''))['id']
-                names=['Scale 00000'] if args.group_performance else ['Account 10','Account 2','Same name','Same name']
+                names=['Scale 00000'] if scaled else ['Account 10','Account 2','Same name','Same name']
                 for index,name in enumerate(names):
                     ids.append(agent.call('profiles.upsert',dict(id='',project_id=project,name=name,notes='Original note',tags=['original'],status='new',persona_id=persona,fp_seed=index+19,
                         proxy=None,proxy_id=None,timezone='Etc/UTC',languages=['en'],start_urls=[],overrides={},allow_no_proxy=False,last_opened_at=None))['id'])
-                if args.group_performance:
+                if scaled:
                     with group_scale(agent,home,project,ids[0]):
-                        start();ui('groups-performance');close()
+                        start()
+                        if args.group_performance:ui('groups-performance')
+                        for width,height in [(1280,800),(900,560)]:
+                            resize(app.pid,width,height)
+                            ui('groups-preview',str(width))
+                        close()
                     print('GROUP_PERFORMANCE_SQLITE PASS 10000 original memberships retained',flush=True)
                     return
                 snapshot=agent.call('profileGroups.list',dict(project_id=project))
@@ -667,13 +673,14 @@ if __name__=='__main__':
     p.add_argument('--core',type=Path)
     p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback')
     p.add_argument('--groups',action='store_true')
+    p.add_argument('--preview-zoom',action='store_true',help='Run the thousand-row preview keyboard matrix without the timing suite')
     p.add_argument('--group-performance',action='store_true',help='Measure grouped list interactions in a fresh 100-group, 10k-row project')
     p.add_argument('--build-ui',action='store_true',help='Build and serve an isolated production UI for debug Tauri workspace tests')
     for flag in ('group-creation','csv-proxies','vendor-proxies','xlsx','continuity','switching'):
         p.add_argument('--'+flag,action='store_true')
     args=p.parse_args()
-    if args.group_performance:
-        if args.groups and args.group_performance or any((args.group_creation,args.xlsx,args.csv_proxies,args.vendor_proxies,args.switching,args.continuity,args.transfer)):
-            p.error('Run --groups or --group-performance separately from other scenarios')
+    if args.group_performance or args.preview_zoom:
+        if any((args.groups,args.group_creation,args.xlsx,args.csv_proxies,args.vendor_proxies,args.switching,args.continuity,args.transfer)):
+            p.error('Run the group scale fixture separately from other scenarios')
     if (args.continuity or args.switching) and not args.core:p.error('--continuity/--switching requires --core for actual launch acceptance')
     run(args)

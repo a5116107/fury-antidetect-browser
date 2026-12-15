@@ -543,16 +543,19 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
     return collapsed || sort ? {...section, collapsed, sort} : section;
   }).filter(section => !workspace.prefs.grouping.selected || !workspace.prefs.grouping.selected.startsWith(`${active.origin}:${active.id}:`) || (section.ref === workspace.prefs.grouping.selected || section.ancestors?.some(id => groupRef(active, id) === workspace.prefs.grouping.selected))),
     [active, overview, groupedSections, profiles, matches, workspace.prefs.grouping]);
-  const shown = useMemo(() => {
-    if (!sections) return matches;
-    const rows: Profile[] = [];
-    for (const section of sections) {
-      if (section.collapsed || section.projectHeader) continue;
-      for (const profile of section.profiles) rows.push(profile);
+  // Reuse each partition. A fold only needs the group lengths until the
+  // operator selects rows. Overview headers include their children in counts.
+  const shown = useMemo(() => sections
+    ? sections.filter(section => !section.collapsed && !section.projectHeader).map(section => section.profiles)
+    : [matches], [sections, matches]);
+  const shownCount = shown.reduce((total, rows) => total + rows.length, 0);
+  const chosen = useMemo(() => {
+    const picked: Profile[] = [];
+    if (selected.size) for (const rows of shown) for (const profile of rows) {
+      if (selected.has(profileKey(profile))) picked.push(profile);
     }
-    return rows;
-  }, [sections, matches]);
-  const chosen = useMemo(() => selected.size ? shown.filter(p => selected.has(profileKey(p))) : [], [shown, selected]);
+    return picked;
+  }, [shown, selected]);
   const openable = useMemo(() => chosen.filter(p => !p.running), [chosen]);
   const closable = useMemo(() => chosen.filter(p => p.running), [chosen]);
   const groupRanks = useMemo(() => active && groupData ? new Map(groupData.members.map(m => [`${active.origin}:${m.profile_id}`, m.rank]))
@@ -840,13 +843,14 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
       return next;
     });
 
-  const toggleAll = () =>
-    setSelected((prev) =>
-      // Everything visible, not everything that exists: a search is narrowing
-      // on purpose, and selecting rows nobody can see is how bulk deletes go
-      // wrong.
-      shown.length > 0 && shown.every(p => prev.has(profileKey(p))) ? new Set() : new Set(shown.map(profileKey)),
-    );
+  const toggleAll = () => {
+    // Select exactly the filtered, expanded rows, including those off screen.
+    const next = new Set<string>();
+    if (chosen.length !== shownCount) {
+      for (const rows of shown) for (const profile of rows) next.add(profileKey(profile));
+    }
+    setSelected(next);
+  };
 
   /** One at a time, deliberately.
    *
@@ -1969,9 +1973,9 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
             {orderPending && <div className="profileGroupOrderFeedback" role="status"><span>{t("pg.orderPending", {name: orderPending.name})}</span>
               <button disabled={!canReorder || groupWorkspace.loading} onClick={() => void reorder(orderPending.intent)}>{t("pg.retryOrder")}</button>
               <button className="ghost" disabled={groupWorkspace.saving} onClick={() => setGroupOrderPending(null)}>{t("ui.cancel")}</button></div>}
-            <p className="profileListCount" role="status">{loadedProfileScope === expectedProfileScope ? t("pw.count", { shown: shown.length, total: profiles.length, selected: chosen.length }) : t("pg.loadingProfiles")}</p>
+            <p className="profileListCount" role="status">{loadedProfileScope === expectedProfileScope ? t("pw.count", { shown: shownCount, total: profiles.length, selected: chosen.length }) : t("pg.loadingProfiles")}</p>
             {loadedProfileScope !== expectedProfileScope ? <p className="empty pad">{t("pg.loadingProfiles")}</p> : matches.length === 0 && profiles.length > 0 ? <p className="empty pad">{t("pw.empty")}</p> : <ProfileTable
-              profiles={shown}
+              profiles={matches}
               sections={sections} manualRanks={groupRanks}
               onCollapseSection={ref => {setSelected(new Set()); workspace.update(p => ({...p, grouping: {...p.grouping, collapsed: p.grouping.collapsed.includes(ref) ? p.grouping.collapsed.filter(key => key !== ref) : [...p.grouping.collapsed, ref]}}));}}
               onReorder={reorder} orderRevision={groupData?.revision}

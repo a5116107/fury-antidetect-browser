@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { flag } from "../flag";
 import { useI18n } from "../i18n";
 import { Icon, IconButton } from "./Icon";
@@ -11,6 +11,7 @@ import { assess } from "../consistency";
 import { isSuggested, statusHue } from "../status";
 import { sortRows, nextSort, type Dir, type SortState } from "../sort";
 import { profileKey, sameKeys, type ProfileColumn, type ProfileSortKey } from "../profileWorkspace";
+import { useRowWindow } from "../useRowWindow";
 import { useWhenStyle, when } from "../when";
 import { SortTh } from "./SortTh";
 import { proxyActionKey, proxyExit, type ProxyAction } from "../proxyAction";
@@ -201,10 +202,15 @@ export function ProfileTable({
   const ungrouped = sections ? null : given;
   // Unchanged group projections retain their sorted rows across other folds.
   const sectionItems = useMemo(() => new WeakMap<ProfileSection, Item[]>(), [sort.key, sort.dir, manualRanks, proxyActions, local, me?.user_id, thisMachine]);
-  const latestItems = useMemo(() => {
-    if (!sections) return ordered(given).map(profile => profileItem(profile));
-    const rows: Item[] = [];
-    for (const section of sections) {
+  const {rows: latestItems, keys} = useMemo(() => {
+    const rows: Item[] = [], keys: string[] = [];
+    if (!sections) {
+      for (const profile of ordered(given)) {
+        const item = profileItem(profile);
+        rows.push(item);
+        keys.push(item.key);
+      }
+    } else for (const section of sections) {
       let items = sectionItems.get(section);
       if (!items) {
         items = [{kind: "group", key: `group:${section.ref}`, section}];
@@ -214,14 +220,16 @@ export function ProfileTable({
         }
         sectionItems.set(section, items);
       }
-      for (const item of items) rows.push(item);
+      for (const item of items) {
+        rows.push(item);
+        keys.push(item.key);
+      }
     }
-    return rows;
+    return {rows, keys};
   }, [sections, ungrouped, sectionItems]);
   const latestOrder = useMemo(() => ({
-    scope: JSON.stringify([interactionKey, sort.key, sort.dir]),
-    keys: latestItems.map(item => item.key),
-  }), [interactionKey, sort.key, sort.dir, latestItems]);
+    scope: JSON.stringify([interactionKey, sort.key, sort.dir]), keys,
+  }), [interactionKey, sort.key, sort.dir, keys]);
   const [held, setHeld] = useState<typeof latestOrder | null>(null);
   const [drag, setDrag] = useState<{order: typeof latestOrder; item: Item; revision: number} | null>(null);
   const [drop, setDrop] = useState<{key: string; edge: "before" | "after"} | null>(null);
@@ -262,31 +270,30 @@ export function ProfileTable({
 
   // Windowing (docs/16 5.8). Measured before it was written: a full render
   // of 2 000 rows cost ~120 ms and 4 MB of DOM, and the list re-renders on
-  // every 5-second poll. Below WINDOW_FROM rows nothing changes — a short
+  // every 5-second poll. Up to 150 rows nothing changes — a short
   // list is rendered whole, so it cannot jitter. Above it, only the rows in
   // view plus a buffer are rendered, with two spacer rows holding the scroll
   // height. Row height is an estimate corrected from what is on screen;
   // rows differ by a tags line or a stage pill, so the estimate is an
   // average, and the buffer absorbs the difference.
-  const tableRef = useRef<HTMLTableElement>(null);
-  const [rowHeight, setRowHeight] = useState(58);
-  const [range, setRange] = useState({ start: 0, end: BUFFER + 12 });
-  const windowed = items.length > WINDOW_FROM;
+  const {tableRef, windowed, range, rowHeight, reveal} = useRowWindow(items.length, {
+    from: 150, buffer: 12, estimate: 58, selector: "tbody tr[data-row]",
+  });
   const lastLayout = useRef<{keys: string[]; sortKey: SortKey | null; dir: Dir; generation: number} | null>(null);
+  const folded = useRef<{key: string; index: number} | null>(null);
   const focusOrder = useRef<string | null>(null);
   const [focusGeneration, setFocusGeneration] = useState(0);
   useLayoutEffect(() => {
     // Polls replace the row objects. Keep the scroll position when their
     // order is identical without serializing the entire list on every fold.
-    const last = lastLayout.current;
+    const last = lastLayout.current, anchor = folded.current;
+    folded.current = null;
     if (last && last.sortKey === sort.key && last.dir === sort.dir && last.generation === focusGeneration && sameKeys(last.keys, order.keys)) return;
     lastLayout.current = {keys: order.keys, sortKey: sort.key, dir: sort.dir, generation: focusGeneration};
-    const scroller = tableRef.current?.parentElement;
-    const focusIndex = focusOrder.current ? order.keys.indexOf(focusOrder.current) : -1;
-    const top = windowed && focusIndex >= 0 ? Math.max(0, focusIndex - BUFFER) * rowHeight : 0;
-    if (scroller) scroller.scrollTop = top;
-    const next = windowRange(items.length, scroller?.scrollTop ?? top, scroller?.clientHeight || 600, rowHeight);
-    setRange(old => old.start === next.start && old.end === next.end ? old : next);
+    // Folding changes only the rows below the button. Resetting to the top
+    // here would unmount a focused heading outside the first virtual slice.
+    if (anchor && order.keys[anchor.index] === anchor.key && !focusOrder.current) return;
+    reveal(focusOrder.current ? order.keys.indexOf(focusOrder.current) : 0);
   }, [order.keys, sort.key, sort.dir, focusGeneration]);
   useLayoutEffect(() => {
     if (!focusOrder.current) return;
@@ -294,35 +301,6 @@ export function ProfileTable({
     const handle = row?.querySelector<HTMLElement>("[data-order-handle]");
     if (handle) {handle.focus({preventScroll: true}); handle.scrollIntoView({block: "nearest"}); focusOrder.current = null;}
   }, [order.keys, range.start, range.end, focusGeneration]);
-  useEffect(() => {
-    if (!windowed) return;
-    const scroller = tableRef.current?.parentElement;
-    if (!scroller) return;
-    const update = () => {
-      const next = windowRange(items.length, scroller.scrollTop, scroller.clientHeight || 600, rowHeight);
-      setRange(old => old.start === next.start && old.end === next.end ? old : next);
-    };
-    update();
-    scroller.addEventListener("scroll", update, { passive: true });
-    const ro = new ResizeObserver(update);
-    ro.observe(scroller);
-    return () => {
-      scroller.removeEventListener("scroll", update);
-      ro.disconnect();
-    };
-  }, [windowed, rowHeight, items.length]);
-  useLayoutEffect(() => {
-    if (!windowed) return;
-    // Correct the estimate from the rows actually on screen.
-    const rows = tableRef.current?.querySelectorAll<HTMLTableRowElement>("tbody tr[data-row]");
-    if (!rows || rows.length === 0) return;
-    let sum = 0;
-    // Match scrollTop and the spacer CSS heights even at page zoom.
-    rows.forEach((r) => (sum += r.offsetHeight));
-    const avg = sum / rows.length;
-    if (avg > 20 && Math.abs(avg - rowHeight) > 2) setRowHeight(avg);
-  });
-
   const enabled = (item: Item) => item.kind === "group" ? !!canReorderGroups && item.section.id !== null && !item.section.projectHeader
     : !!canReorderProfiles && !!item.section && !item.section.unavailable && !item.section.collapsed && (item.section.sort ?? sort).key === "manual" && (item.section.sort ?? sort).dir === "asc";
   const intentFor = (item: Item, position: ReorderPosition): GroupOrderIntent | null => item.kind === "group"
@@ -368,6 +346,8 @@ export function ProfileTable({
     return <p className="empty pad">{t("row.emptyProject")}</p>;
   }
 
+  // Every section contributes exactly one heading, even when collapsed.
+  const selectableCount = items.length - (sections?.length ?? 0);
   const visible = windowed ? items.slice(range.start, range.end) : items;
   const columns = 3 + Number(projectShown) + Number(show("proxy")) + Number(show("status")) + Number(show("lastOpened")) + Number(show("notes"));
 
@@ -382,11 +362,11 @@ export function ProfileTable({
             <input
               type="checkbox"
               aria-label={t("bi.selectAll")}
-              checked={selectedCount > 0 && selectedCount === given.length}
+              checked={selectedCount > 0 && selectedCount === selectableCount}
               // Neither on nor off: some rows are picked. Without this the box
               // reads as "nothing selected" while a bulk action is armed.
               ref={(el) => {
-                if (el) el.indeterminate = selectedCount > 0 && selectedCount < given.length;
+                if (el) el.indeterminate = selectedCount > 0 && selectedCount < selectableCount;
               }}
               onChange={onToggleAll}
             />
@@ -410,11 +390,15 @@ export function ProfileTable({
         )}
         {visible.map((item, offset) => {
           const {key} = item;
+          const index = windowed ? range.start + offset : offset;
           if (item.kind === "group") {
             const section = item.section, name = section.projectHeader ? section.name : section.unavailable ? t("pg.groupUnknown") : section.id ? section.name : t("pg.ungrouped");
             const siblings = groupBounds.get(section.parentId ?? null);
             return <tr key={key} data-group={section.projectHeader ? undefined : section.ref} data-project-section={section.projectHeader ? section.ref : undefined} data-order-key={key} data-drop={drag?.order === order && drop?.key === key ? drop.edge : undefined} {...rowDrag(item)} className={section.projectHeader ? "profileProjectHeader" : "profileGroupHeader"} style={{height: rowHeight}}><td colSpan={columns}>
-              <div className="profileGroupHeading">{!section.unavailable && <button className="ghost small" aria-expanded={!section.collapsed} aria-label={t(section.collapsed ? "pg.expand" : "pg.collapse", {name})} onClick={() => onCollapseSection?.(section.ref)}>{section.collapsed ? "+" : "−"}</button>}
+              <div className="profileGroupHeading">{!section.unavailable && <button className="ghost small" aria-expanded={!section.collapsed} aria-label={t(section.collapsed ? "pg.expand" : "pg.collapse", {name})} onClick={() => {
+                folded.current = {key, index};
+                onCollapseSection?.(section.ref);
+              }}>{section.collapsed ? "+" : "−"}</button>}
                 <strong title={section.path}>{section.path || name}</strong><span className="muted small">{t("pg.count", {shown: section.profiles.length, total: section.total})}</span><div className="spacer" />
                 {section.projectHeader && <span className="muted small">{t(section.origin === "team" ? "pg.teamSource" : "pg.localSource")}</span>}
                 {section.id && !showProject && onReorder && <ProfileOrderControl name={name} enabled={enabled(item)} first={section.id === siblings?.first} last={section.id === siblings?.last}
@@ -423,8 +407,6 @@ export function ProfileTable({
             </td></tr>;
           }
           const p = item.profile;
-          // Group headers separate contiguous runs. Look beyond both window edges.
-          const index = windowed ? range.start + offset : offset;
           const picked = selected.has(key), favorite = favorites?.has(key) ?? false;
           const canLaunch = p.permissions.includes("launch");
           const canForce = p.permissions.includes("manage_access");
@@ -736,15 +718,4 @@ export function ProfileTable({
       </tbody>
     </table></>
   );
-}
-
-/** Lists longer than this are windowed; shorter ones are rendered whole. */
-const WINDOW_FROM = 150;
-/** Rows rendered beyond each edge of the viewport, so a wheel tick never
- *  reaches a blank row before the next range is set. */
-const BUFFER = 12;
-
-function windowRange(count: number, top: number, height: number, rowHeight: number) {
-  return {start: Math.max(0, Math.floor(top / rowHeight) - BUFFER),
-    end: Math.min(count, Math.ceil((top + height) / rowHeight) + BUFFER)};
 }

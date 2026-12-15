@@ -1,4 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// Inspect without scrolling. Overscan and sticky headers can leave a row in
+// the accessibility tree while hiding its text from the user.
+export async function inspectMovePreview(rows) {
+  const zoom = Number(getComputedStyle(document.documentElement).zoom);
+  const dialog = rows.closest('.profileGroupMove');
+  const bounds = node => {
+    const {left, top, right, bottom} = node.getBoundingClientRect();
+    return [left, top, right, bottom].map(Math.round);
+  };
+  const index = node => Number(node?.getAttribute('aria-rowindex'));
+  const until = performance.now() + 2500;
+  let state, previous;
+  do {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const rendered = rows.querySelectorAll('tr[data-move-row]');
+    const first = rendered[0], last = rendered[rendered.length - 1];
+    const start = rows.scrollTop <= 1;
+    // Compare the rendered edges in one coordinate system. scrollHeight and
+    // clientHeight are rounded independently at fractional device scales.
+    const end = last && last.getBoundingClientRect().bottom <= rows.getBoundingClientRect().bottom + 1;
+    const name = (start ? first : last)?.querySelector('strong');
+    const rect = name?.getBoundingClientRect();
+    const hit = rect && [.1, .5, .9].every(y =>
+      name.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height * y)));
+    const [left, top, right, bottom] = bounds(dialog);
+    if (document.activeElement === rows && rendered.length < 100 && hit && left >= 0 && top >= 0 &&
+        right <= innerWidth + 1 && bottom <= innerHeight + 1 && (start && index(first) === 2 || end && index(last) === 1001)) {
+      const target = start ? 'first' : 'last';
+      if (previous === target) return {zoom, target};
+      previous = target;
+    } else previous = undefined;
+    state = {zoom, focus:document.activeElement.className, dialog:bounds(dialog), body:bounds(rows.parentElement),
+      rows:bounds(rows), scroll:[rows.scrollTop, rows.clientHeight, rows.scrollHeight],
+      range:[index(first), index(last)], last:last && bounds(last), name:name && bounds(name), hit};
+  } while (performance.now() < until);
+  throw Error('Move preview ' + JSON.stringify(state));
+}
+
 // One in-page check shared by the Windows driver and the isolated GTK build.
 export async function inspectGroupControl(el) {
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -82,7 +120,10 @@ if (typeof window !== 'undefined') {
         const root = document.documentElement;
         root.style.zoom = ({'':'1.5', '1.5':'2', '2':''})[root.style.zoom];
         result.zoom = Number(getComputedStyle(root).zoom);
-      } else Object.assign(result, await inspectGroupControl(document.activeElement));
+      } else {
+        const rows = document.querySelector('.profileGroupMoveRows');
+        Object.assign(result, rows ? await inspectMovePreview(rows) : await inspectGroupControl(document.activeElement));
+      }
     } catch (error) { result.error = error.message; }
     document.title = 'Fury visual ' + JSON.stringify(result);
   });

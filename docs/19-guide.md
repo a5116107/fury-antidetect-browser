@@ -823,15 +823,19 @@ Selecting a parent shows its own environments and those in its subgroups,
 without duplicates. The sidebar count includes that subtree; each table section
 shows only its direct environments. Collapsing a branch hides its subgroups in
 the sidebar. Collapsing a table section hides its rows and clears the selection.
-The two settings are saved independently. When you select all, only visible,
-filtered environments are included. These display choices are personal.
+The two settings are saved independently. To fold or reopen a section from the
+keyboard, focus its collapse or expand button and press Enter. Focus stays on
+that button. **Select all** includes every matching environment in expanded
+sections, even those below the screen. Changing the filter clears the selection.
+These display choices are personal.
 
 To move environments, select up to 1,000 in one project. Choose
 **Move selected to group…**, check the source and destination for each row, then choose
 **Confirm move**. If the preview is out of date, choose **Refresh and review**
 and check the new assignments before confirming again. For a large selection,
-focus the preview table and press Ctrl+Home or Ctrl+End to reach the first or
-last row. Closing the preview before confirming leaves all assignments intact.
+focus the preview table and press Home or End to reach the first or last row.
+Ctrl+Home and Ctrl+End also work. Press Tab to reach **Close**, then Enter to
+leave the preview without changing any assignments.
 
 Keep the result open to **Restore original groups**. This appends moved rows to
 the end of each original group's manual order. If a restore stops partway, check

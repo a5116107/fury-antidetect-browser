@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
-import {inspectGroupControl} from './group-visual.mjs';
+import {inspectGroupControl, inspectMovePreview} from './group-visual.mjs';
 import {startGroupSample} from './group-interaction-timing.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -411,7 +411,7 @@ try {
     console.log('GROUP_CREATION_NATIVE: PASS (normal single/batch/CSV/vendor default group and readback; missing-target recovery retains created IDs, never repeats creation and never substitutes a same-name group; normal explicit close)');
   } else if(mode.startsWith('groups')) {
     const invoke=(command,args={})=>page.evaluate(([command,args])=>window.__TAURI_INTERNALS__.invoke(command,args),[command,args]);
-    if(mode==='groups'||mode==='groups-performance'){
+    if(mode==='groups'||mode==='groups-performance'||mode==='groups-preview'){
       await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
       await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
     }
@@ -593,7 +593,17 @@ try {
       console.log('GROUP_OVERVIEW_SELECTION: PASS partial, cleared on collapse, select only both visible rows out of six, clear all');
       await reload();await page.getByRole('button',{name:'展开Group workspace',exact:true}).waitFor();
       await page.getByRole('button',{name:'展开Group workspace',exact:true}).click();
-      await search().fill('Overview peer');await wait(async()=> (await rowKeys()).length===1,'Master search retains source partitions and only matching rows');await search().fill('');
+      await search().fill('Overview peer');await wait(async()=> (await rowKeys()).length===1,'Master search retains source partitions and only matching rows');
+      await selectAll.check();
+      assert.match(await page.locator('.profileListCount').innerText(),/显示 1 \/ 共 6 个环境 · 已选 1 个/);
+      await page.getByRole('button',{name:'折叠Other workspace',exact:true}).click();
+      assert.match(await page.locator('.profileListCount').innerText(),/显示 0 \/ 共 6 个环境 · 已选 0 个/);
+      assert.equal(await selectAll.evaluate(el=>el.indeterminate||el.checked),false);
+      await page.getByRole('button',{name:'展开Other workspace',exact:true}).click();
+      await selectAll.check();await search().fill('');
+      assert.equal(await page.locator('.bulk').count(),0);
+      assert.equal(await selectAll.evaluate(el=>el.indeterminate||el.checked),false);
+      console.log('GROUP_FILTER_SELECTION: PASS one match, all matches collapsed, clear on filter reset');
       await page.screenshot({path:resolve('dist-win/environment-group-overview-native.png')});
       await page.locator('.sidebar').getByRole('button',{name:/^Group workspace/}).click();await page.getByRole('button',{name:'折叠Group 10',exact:true}).click();
       console.log('GROUP_MASTER_OVERVIEW: PASS (actual two projects plus no-project source; metadata readback; single list/no duplicate rows; project collapse/reload; filter and ID selection; no cross-scope writes)');
@@ -696,26 +706,72 @@ try {
       assert.ok(timings.filter.p95<=300&&timings.sort.p95<=300,'Filtering and sorting p95 must be within 300ms');
       assert.ok(Math.max(timings.collapse.max,timings.movePreview.max,timings.moveFeedback.max)<=150,'Click feedback must be within 150ms');
       assert.ok(tasks.every(t=>t<=200),'Main thread exceeded 200ms');
+    } else if(mode==='groups-preview') {
+      const width=Number(archive),height=width===900?560:800;
+      assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight]),[width,height]);
+      const before=await read(),destination=before.groups.find(g=>g.profile_count===0);
+      await nav.getByRole('button',{name:/^全部分组/}).click();
+      const count=page.locator('.profileListCount');
+      await count.filter({hasText:'显示 10000 / 共 10000'}).waitFor();
+      // The second heading is outside the initial slice, after 1,000 real rows.
+      await page.locator('.tableWrap').evaluate((el,total)=>{
+        const body=el.querySelector('tbody');
+        el.scrollTop+=body.getBoundingClientRect().top-el.getBoundingClientRect().top+body.offsetHeight*1000/total;
+      },before.members.length+before.groups.length+1);
+      const fold=page.locator('tr[data-group]').filter({hasText:'Scale group 001'}).locator('button[aria-expanded]');
+      await fold.scrollIntoViewIfNeeded();await fold.focus();
+      await page.evaluate(()=>{
+        const observe=ResizeObserver.prototype.observe;
+        let attached=0;
+        ResizeObserver.prototype.observe=function(target,...args){
+          if(target.matches('.tableWrap table.grid'))attached++;
+          return observe.call(this,target,...args);
+        };
+        window.finishFoldProbe=()=>{ResizeObserver.prototype.observe=observe;delete window.finishFoldProbe;return attached};
+      });
+      let attached;
+      try {
+        for(const [expanded,shown] of [['false',9000],['true',10000]]) {
+          await page.keyboard.press('Enter');
+          await count.filter({hasText:`显示 ${shown} / 共 10000`}).waitFor();
+          const active=await page.evaluate(()=>{
+            const el=document.activeElement,rect=el.getBoundingClientRect();
+            return {name:el.getAttribute('aria-label'),expanded:el.getAttribute('aria-expanded'),
+              hit:el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),top:document.querySelector('.tableWrap').scrollTop};
+          });
+          assert.ok(active.expanded===expanded&&active.name?.endsWith('Scale group 001')&&active.hit&&active.top>0,`Lost fold target ${JSON.stringify(active)}`);
+        }
+      } finally {
+        attached=await page.evaluate(()=>window.finishFoldProbe());
+        console.log('GROUP_FOLD_OBSERVER_ATTACHMENTS',attached);
+      }
+      assert.equal(attached,0,'Changing the row count must reuse the existing table observer');
+      console.log(`GROUP_FOLD_FOCUS: PASS ${width}x${height} second group, keyboard collapse/expand, pointer hit, stable observer`);
+      await nav.getByRole('button',{name:/^Scale group 000\s*1000$/}).click();
+      await page.locator('.profileListCount').filter({hasText:'显示 1000 / 共 10000'}).waitFor();
+      const dialog=page.locator('.profileGroupMove'),picker=page.getByRole('combobox',{name:'移动所选到分组…',exact:true});
       for(const theme of ['浅色','深色']) {
         await settings(theme);await selectAll.check();await picker.selectOption(destination.id);
         const scroller=dialog.locator('.profileGroupMoveRows');
+        const close=dialog.getByRole('button',{name:'关闭',exact:true});
+        assert.equal(await scroller.locator('table').getAttribute('aria-rowcount'),'1001');
         try {
           for(const zoom of [1,1.5,2]) {
             await checkVirtualZoom(scroller,zoom,'tr[data-move-row]',1000);
-            const rect=await dialog.boundingBox();
-            const size=await page.evaluate(()=>[innerWidth,innerHeight]);
-            assert.ok(rect&&rect.x>=0&&rect.y>=0&&rect.x+rect.width<=size[0]+1&&rect.y+rect.height<=size[1]+1,
-              `Preview at ${zoom}: ${JSON.stringify({rect,size})}`);
-            await scroller.focus();await page.keyboard.press('Control+End');
-            await scroller.locator('[aria-rowindex="1001"]').waitFor();
-            await page.keyboard.press('Control+Home');await scroller.locator('[aria-rowindex="2"]').waitFor();
+            await scroller.focus();
+            for(const [key,index,target] of [['End',1001,'last'],['Home',2,'first']]) {
+              await page.keyboard.press(`Control+${key}`);
+              await scroller.locator(`[aria-rowindex="${index}"]`).waitFor();
+              assert.deepEqual(await scroller.evaluate(inspectMovePreview),{zoom,target});
+            }
+            await page.keyboard.press('Tab');
+            assert.ok(await close.evaluate(el=>el===document.activeElement),'Tab must reach Close inside the preview');
           }
         } finally {await page.evaluate(()=>document.documentElement.style.zoom='')}
-        await page.keyboard.press('Tab');
-        assert.equal(await page.evaluate(()=>document.activeElement?.closest('.profileGroupMove')!==null),true);
-        await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+        await page.keyboard.press('Enter');await dialog.waitFor({state:'hidden'});
+        assert.deepEqual(await read(),before,'Closing a preview must preserve the revision, groups and members');
       }
-      console.log('GROUP_PREVIEW_KEYBOARD: PASS both themes, 100/150/200% zoom, exact first/last of 1000 rows, Tab stays in dialog, closing preview writes nothing');
+      console.log(`GROUP_PREVIEW_KEYBOARD: PASS ${width}x${height} both themes, 100/150/200% zoom, first/last name hit, Tab to Close, unchanged snapshot`);
 
     } else if(mode==='groups-scale') {
       assert.equal((await read()).groups.length,100,'One hundred actual persisted business groups, not synthetic DOM headings');
@@ -899,7 +955,7 @@ try {
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
   if(reloadAborts.length)console.log(`PASS explicit page reload cancelled ${reloadAborts.length} old requests; unexpected failures 0, page/console errors 0`);
 } catch(error) {
-  if(mode!=='groups-performance')await page.screenshot({path:resolve('dist-win/profile-workspace-failed.png')});
+  if(mode!=='groups-performance'&&mode!=='groups-preview')await page.screenshot({path:resolve('dist-win/profile-workspace-failed.png')});
   console.log('Fixture layout diagnostics:',await page.evaluate(()=>({size:[innerWidth,innerHeight],scroll:[document.querySelector('.tableWrap')?.scrollTop,document.querySelector('.tableWrap')?.scrollHeight],rows:[...document.querySelectorAll('tr[data-row] .name')].map(e=>e.textContent)})));
   if(mode==='groups-scale')console.log('VIRTUAL_FAILURE_BACKING_STATE',await page.evaluate(async()=>{const invoke=(command,args)=>window.__TAURI_INTERNALS__.invoke(command,args),projects=await invoke('projects',{}),project=projects.find(p=>p.name==='Group workspace'),rows=await invoke('profiles',{projectId:project.id,origin:'local'}),id=rows.find(p=>p.name==='Scale 00000').id,snapshot=await invoke('profile_groups',{projectId:project.id,origin:'local',edit:null}),member=snapshot.members.find(m=>m.profile_id===id),seq=snapshot.members.filter(m=>m.group_id===member.group_id).sort((a,b)=>a.rank-b.rank||a.profile_id.localeCompare(b.profile_id));return {index:seq.findIndex(m=>m.profile_id===id),group:member.group_id,events:window.__groupKeys,focus:document.activeElement?.outerHTML,status:[...document.querySelectorAll('[role="status"], [role="alert"]')].map(e=>e.textContent)}}));
   throw error;
