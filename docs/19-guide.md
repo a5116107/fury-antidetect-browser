@@ -751,9 +751,11 @@ absent. Team views stay separate.
   access returns. Wait for your settings to load before making changes.
 - If a write fails, keep the window open, free local storage and select
   **Retry saving preferences** to save your latest changes.
-- If the saved data is invalid, **Reset workspace preferences** clears the
-  current workspace’s saved views, favorites and display settings. Profiles
-  are kept.
+- If only a view’s group settings are damaged, choose
+  **Save recovered group preferences**. Applying that view keeps the current
+  group order and collapsed branches. Filters, columns and favorites are kept.
+- For invalid workspace data, **Reset workspace preferences** clears saved
+  views, favorites and display settings in this workspace. Profiles are kept.
 
 Recovery preserves the current workspace. The new copy starts with API access
 disabled, old API tokens revoked and scheduled tasks paused; review its routes,

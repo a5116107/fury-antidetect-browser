@@ -1155,7 +1155,9 @@ Linux 独立 Secret Service 实测历史和终态同时拒写，恢复后历史�
 重启后原文件复验通过。两端临时目录均已回收。`cargo test --locked --offline -p fury-agent
 -- backup:: backup_and_profile_operations_share_the_original_exclusion_gate` 在 Windows / Linux
 分别通过 26 / 25 项。Edge `node tools/test-backup.mjs --hooks` 19 项、类型与未使用项检查、
-内存构建通过。未变更安装，跨机恢复、RTO 和签名更新仍待验收。
+内存构建通过。另在独立 Xvfb 与 D-Bus 的 WebKitGTK 2.52 组件中模拟失败终态，点击
+两次刷新，三次读取、零次重新提交，警告清除且口令错误保留。此项与真实 Linux Agent
+验证分开记录。未变更安装，跨机恢复、RTO 和签名更新仍待验收。
 
 **备份阶段和错误提示（2026-12-15）**
 
