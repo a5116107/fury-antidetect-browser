@@ -78,7 +78,131 @@ class BrowserCloseTests(unittest.TestCase):
                     self.close(self.ws)
 
 
+@unittest.skipUnless(os.name == 'nt', 'Native Windows desktop lifecycle')
+class DesktopLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(fixture_home('fury-desktop-regression-')))
+        self.profile = self.home / 'webview'
+        self.args = argparse.Namespace(agent=Path(sys.executable), desktop=Path(sys.executable),
+            core=None, build_ui=True, csv_proxies=False, continuity=False, switching=False,
+            transfer=False, group_creation=False, group_performance=False, preview_zoom=False, groups=False)
+        self.app = Mock(pid=12345)
+        self.app.poll.return_value = None
+        self.command = self.enterContext(patch.object(subprocess, 'run', return_value=Mock(returncode=0)))
+        self.release = Mock()
+        self.enterContext(patch.dict(helpers['wait_windows_webview_exit'].__globals__,
+            {'wait_windows_webview_exit': self.release}))
+
+    def test_exited_desktop_only_needs_the_webview_check(self):
+        self.app.poll.return_value = 0
+        helpers['close_windows_desktop'](self.app, self.profile)
+        self.command.assert_not_called()
+        self.app.wait.assert_not_called()
+        self.app.terminate.assert_not_called()
+        self.release.assert_called_once_with(self.profile, self.app.pid)
+
+    def test_unowned_profile_or_invalid_pid_sends_no_close_request(self):
+        for profile, pid in [(self.home / 'other', 12345), (self.home.parent / 'other' / 'webview', 12345),
+                             (self.profile, 0), (self.profile, True)]:
+            self.app.pid = pid
+            with self.subTest(profile=profile, pid=pid), self.assertRaises(AssertionError):
+                helpers['close_windows_desktop'](self.app, profile)
+        self.command.assert_not_called()
+        self.app.terminate.assert_not_called()
+        self.release.assert_not_called()
+
+    def test_close_request_errors_still_wait_for_graceful_exit(self):
+        for error in [subprocess.TimeoutExpired('pwsh', 8), OSError('launch'), subprocess.CalledProcessError(1, 'pwsh')]:
+            with self.subTest(error=type(error).__name__), patch('builtins.print') as diagnostic:
+                self.command.side_effect = error
+                self.app.wait.reset_mock()
+                self.release.reset_mock()
+                helpers['close_windows_desktop'](self.app, self.profile)
+                diagnostic.assert_called_once()
+                self.app.wait.assert_called_once()
+                self.app.terminate.assert_not_called()
+                self.release.assert_called_once_with(self.profile, self.app.pid)
+
+    def test_timeout_only_terminates_the_still_live_child_before_release(self):
+        self.app.wait.side_effect = [subprocess.TimeoutExpired('desktop', 12), 1]
+        self.release.side_effect = lambda *_: self.assertEqual(self.app.wait.call_count, 2)
+        helpers['close_windows_desktop'](self.app, self.profile)
+        self.assertIn(f'-Id {self.app.pid} ', self.command.call_args.args[0][-1])
+        self.app.terminate.assert_called_once_with()
+        self.release.assert_called_once_with(self.profile, self.app.pid)
+
+    def test_still_running_desktop_never_releases_the_profile(self):
+        self.app.wait.side_effect = subprocess.TimeoutExpired('desktop', 12)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            helpers['close_windows_desktop'](self.app, self.profile)
+        self.assertEqual(self.app.wait.call_count, 2)
+        self.release.assert_not_called()
+
+    def workspace(self, agent):
+        run = runpy.run_path(str(Path(__file__).with_name('verify-profile-workspace.py')))['run']
+        agent.call.side_effect = lambda method, *args: {
+            'personas.list': [{'os': 'Windows test', 'id': 1}], 'profiles.upsert': {'id': 1}, 'profiles.list': [],
+            'status': {'running': ['owned']}, 'profile.stop': {},
+        }[method]
+        self.args.build_ui = False
+        self.enterContext(patch.object(runpy, 'run_path', side_effect=[
+            {**helpers, 'Agent': Mock(return_value=agent)}, {'window_size': Mock()}]))
+        self.enterContext(patch.object(socket, 'socket'))
+        self.enterContext(patch('urllib.request.urlopen'))
+        self.enterContext(patch('time.sleep'))
+        self.launch = self.enterContext(patch.object(subprocess, 'Popen', side_effect=[self.app, OSError('second launch')]))
+        run(self.args)
+
+    def test_workspace_releases_first_window_before_restarting(self):
+        agent = Mock(env={}, process=None)
+        events = []
+        self.release.side_effect = lambda profile, pid: events.append(('released', pid))
+        agent.start.side_effect = lambda: events.append('agent')
+        with self.assertRaisesRegex(OSError, 'second launch'):
+            self.workspace(agent)
+        self.assertEqual(events, ['agent', ('released', self.app.pid), 'agent'])
+        self.assertTrue(all(call.kwargs['stdout'].closed for call in self.launch.call_args_list))
+        self.assertEqual(agent.stop.call_count, 2)
+
+    def test_release_failure_aborts_restart_and_closes_log_and_agent(self):
+        agent = Mock(env={})
+        agent.process.poll.return_value = None
+        self.release.side_effect = OSError('still owned')
+        with self.assertRaisesRegex(OSError, 'still owned'):
+            self.workspace(agent)
+        self.release.assert_called_once()
+        agent.start.assert_called_once_with()
+        agent.call.assert_any_call('profile.stop', {'id': 'owned'})
+        agent.stop.assert_called()
+        self.assertTrue(self.launch.call_args.kwargs['stdout'].closed)
+
+    def test_tree_second_launch_failure_does_not_reclaim_the_first_pid_again(self):
+        native = runpy.run_path(str(Path(__file__).with_name('verify-group-tree.py')))['native_windows']
+        self.app.wait.side_effect = lambda timeout: setattr(self.app.poll, 'return_value', 0)
+        with patch.dict(native.__globals__, {'helpers': helpers}), \
+                patch.object(runpy, 'run_path', return_value={'window_size': Mock()}), \
+                patch('urllib.request.urlopen'), patch.object(subprocess, 'Popen', side_effect=[self.app, OSError('second launch')]):
+            with self.assertRaisesRegex(OSError, 'second launch'):
+                native(self.args, Mock(env={}), self.home)
+        self.release.assert_called_once_with(self.profile, self.app.pid)
+
+
 class FixtureCleanupTests(unittest.TestCase):
+    def test_unreaped_agent_closes_its_log_and_reports_the_timeout(self):
+        with fixture_home('fury-agent-regression-') as name:
+            home = Path(name)
+            agent = helpers['Agent'](Path(sys.executable), home / 'missing', home)
+            agent.log = log = (home / 'runtime.log').open('wb')
+            agent.call = Mock()
+            agent.process = Mock()
+            agent.process.poll.return_value = None
+            agent.process.wait.side_effect = subprocess.TimeoutExpired('agent', 5)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                agent.stop()
+            self.assertTrue(log.closed)
+            self.assertIsNone(agent.log)
+            agent.process.terminate.assert_called_once_with()
+
     @unittest.skipUnless(os.name == "nt", "Native Windows assistant profile")
     def test_assistant_profile_is_coherent_and_all_client_configs_stay_isolated(self):
         verifier=runpy.run_path(str(Path(__file__).with_name("verify-mcp.py")))

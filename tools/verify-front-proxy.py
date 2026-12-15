@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
 import socket
 import socketserver
 import sqlite3
@@ -257,17 +258,19 @@ class Agent:
         return result["ok"]
 
     def stop(self):
-        if self.process and self.process.poll() is None:
-            with contextlib.suppress(Exception):
-                self.call("agent.shutdown")
-            try:
-                self.process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.process.terminate()
-                self.process.wait(timeout=5)
-        if self.log:
-            self.log.close()
-            self.log = None
+        try:
+            if self.process and self.process.poll() is None:
+                with contextlib.suppress(Exception):
+                    self.call("agent.shutdown")
+                try:
+                    self.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.process.terminate()
+                    self.process.wait(timeout=5)
+        finally:
+            if self.log:
+                self.log.close()
+                self.log = None
 
 
 @contextlib.contextmanager
@@ -328,14 +331,44 @@ def fixture_home(prefix):
                 time.sleep(0.2)
 
 
+def _windows_webview_profile(profile, owner_pid):
+    profile = Path(profile).resolve()
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if os.name != 'nt' or profile.name != 'webview' or not profile.is_relative_to(temp_root):
+        raise AssertionError('Expected a temporary Windows WebView profile')
+    if not profile.relative_to(temp_root).parts[0].startswith('fury-'):
+        raise AssertionError('Only task-owned Fury fixture profiles may be reclaimed')
+    if type(owner_pid) is not int or owner_pid <= 0:
+        raise AssertionError('An exact native fixture owner is required')
+    return profile
+
+
+def close_windows_desktop(app, profile):
+    """Reap this launch before its WebView directory can be reused."""
+    profile = _windows_webview_profile(profile, app.pid)
+    if app.poll() is None:
+        try:
+            subprocess.run([
+                shutil.which('pwsh') or 'powershell', '-NoProfile', '-Command',
+                f'$app=Get-Process -Id {app.pid} -ErrorAction SilentlyContinue; '
+                'if ($app) { $app.CloseMainWindow() | Out-Null }',
+            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW, timeout=8, check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            # A timed-out command may already have delivered the close request.
+            print('Desktop close request failed:', type(error).__name__, flush=True)
+        try:
+            app.wait(timeout=12)
+        except subprocess.TimeoutExpired:
+            if app.poll() is None:
+                app.terminate()
+            app.wait(timeout=8)
+    wait_windows_webview_exit(profile, app.pid)
+
+
 def wait_windows_webview_exit(profile, owner_pid):
     """Wait for the exact owned WebView profile, not every desktop WebView."""
-    assert os.name == "nt"
-    profile=Path(profile).resolve()
-    temp_root=Path(tempfile.gettempdir()).resolve()
-    assert profile.name=="webview" and profile.is_relative_to(temp_root)
-    assert profile.relative_to(temp_root).parts[0].startswith('fury-'), 'Only task-owned Fury fixture profiles may be reclaimed'
-    assert isinstance(owner_pid,int) and owner_pid>0, 'An exact native fixture owner is required'
+    profile = _windows_webview_profile(profile, owner_pid)
     script=r'''
 $ErrorActionPreference='Stop'
 $Profile=[IO.Path]::GetFullPath($env:FURY_FIXTURE_WEBVIEW_PROFILE).TrimEnd('\')

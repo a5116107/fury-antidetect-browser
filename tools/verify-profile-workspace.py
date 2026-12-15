@@ -409,18 +409,20 @@ def run(args):
             resize(app.pid,1280,800)
         def close():
             nonlocal app,log
-            # A failed UI assertion can leave its own browser open. Closing
-            # the shell first requests an idle exit, not browser shutdown.
-            if agent.process and agent.process.poll() is None:
-                with contextlib.suppress(Exception):
-                    for profile in agent.call('status')['running']:
-                        agent.call('profile.stop',dict(id=profile))
-            if app and app.poll() is None:
-                subprocess.run([shutil.which('pwsh') or 'powershell','-NoProfile','-Command',f'(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=5)
-                try:app.wait(timeout=10)
-                except subprocess.TimeoutExpired:app.terminate();app.wait(timeout=5)
-            if log:log.close();log=None
-            agent.stop();time.sleep(.5)
+            # Detach this launch before cleanup. The outer finally can run again
+            # after a failed restart, but must never reclaim the previous PID.
+            with contextlib.ExitStack() as cleanup:
+                cleanup.callback(agent.stop)
+                if log is not None:
+                    cleanup.callback(log.close)
+                if app is not None:
+                    cleanup.callback(helper['close_windows_desktop'],app,home/'webview')
+                app=log=None
+                # A failed UI assertion can leave a fixture browser open.
+                if agent.process and agent.process.poll() is None:
+                    with contextlib.suppress(Exception):
+                        for profile in agent.call('status')['running']:
+                            agent.call('profile.stop',dict(id=profile))
         def ui(mode, *options):
             env=None
             if args.build_ui:env={**agent.env,'FURY_WORKSPACE_INDEX':str(home/'build/index.html')}
@@ -660,11 +662,12 @@ def run(args):
             assert len(agent.call('profiles.list'))==10003
             print('PROFILE_WORKSPACE_RUNTIME: PASS (real packaged UI/IPC/SQLite, scoped preferences/restart, bulk conflict/retry/undo, 1k/10k virtual list, no provider traffic or user-data write)')
         finally:
-            close()
-            if app:helper['wait_windows_webview_exit'](home/'webview',app.pid)
-            if args.switching:
-                for name in ['desktop.log','runtime.log']:
-                    if (home/name).exists():Path('dist-win',f'environment-switch-{name}').write_bytes((home/name).read_bytes())
+            try:
+                close()
+            finally:
+                if args.switching:
+                    for name in ['desktop.log','runtime.log']:
+                        if (home/name).exists():Path('dist-win',f'environment-switch-{name}').write_bytes((home/name).read_bytes())
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)

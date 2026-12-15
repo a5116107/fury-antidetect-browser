@@ -3780,3 +3780,12 @@ checks the actual keyboard and pointer target after 1,000 members, with zero new
 observer registrations. EW §42.5 records both platform runs and prior outliers.
 The WSLg display still has no X0 socket and `XOpenDisplay(":0")` failed. PM14
 shared-display acceptance remains open alongside the private X11 results.
+
+## 2026-12-16 — Windows workspace restart ownership
+
+Finish each desktop launch before reusing its WebView directory. A fixed delay
+let the second Agent start first. On a failed second tree launch the previous
+PID was checked twice. Keep one process reference per launch and drain its log
+and Agent even when a release check fails. A close-command error is diagnostic.
+The bounded process wait and the exact WebView check determine whether reuse
+can proceed. See EW §42.6 for the failing cases and native restart results.

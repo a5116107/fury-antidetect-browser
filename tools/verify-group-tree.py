@@ -131,9 +131,9 @@ def native_windows(args, agent, home):
         "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={port}",
         "WEBVIEW2_USER_DATA_FOLDER": str(home / "webview"),
     }
-    app = None
     with (home / "desktop.log").open("wb") as log:
         for phase in range(2):
+            app = None
             try:
                 ensure_agent(agent)
                 app = subprocess.Popen(
@@ -202,26 +202,8 @@ def native_windows(args, agent, home):
                         ).write_bytes(source.read_bytes()[-32768:])
                 raise
             finally:
-                if app and app.poll() is None:
-                    subprocess.run(
-                        [
-                            "pwsh",
-                            "-NoProfile",
-                            "-Command",
-                            f"(Get-Process -Id {app.pid} -ErrorAction SilentlyContinue).CloseMainWindow() | Out-Null",
-                        ],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        creationflags=subprocess.CREATE_NO_WINDOW,
-                        timeout=8,
-                    )
-                    try:
-                        app.wait(timeout=12)
-                    except subprocess.TimeoutExpired:
-                        app.terminate()
-                        app.wait(timeout=8)
-                if app:
-                    helpers["wait_windows_webview_exit"](home / "webview", app.pid)
+                if app is not None:
+                    helpers["close_windows_desktop"](app, home / "webview")
 
 
 def ensure_agent(agent):
