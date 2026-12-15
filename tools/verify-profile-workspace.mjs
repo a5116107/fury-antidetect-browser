@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
+import {startGroupSample} from './group-interaction-timing.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -479,6 +480,23 @@ if(process.argv.includes('--hooks')) {
   await button('重命名视图').click();await submitName(' DAILY ');await alert.waitFor({state:'detached'});
   full.views.at(-1).name='DAILY';assert.deepEqual(await stored(),full);
   assert.deepEqual(errors,[]);console.log('WORKSPACE_VIEW_CAP: PASS (30 accepted, 31 rejected, duplicate rejected, case-only rename at capacity)');
+  const timing=await browser.newPage();
+  try {
+    await timing.setContent('<input id="profile-search"><p class="profileListCount">Showing 0 / 10000 profiles</p>');
+    await timing.locator('input').evaluate(startGroupSample,{label:'filter',event:'input',expected:1});
+    assert.equal(await timing.evaluate(()=>window.__furyGroupSample),null,'Arming without an event records no sample');
+    await timing.evaluate(()=>{
+      document.querySelector('input').dispatchEvent(new Event('input',{bubbles:true}));
+      setTimeout(()=>{document.querySelector('p').textContent='Showing 1 / 10000 profiles'},180);
+    });
+    const elapsed=await timing.evaluate(()=>window.__furyGroupSample);
+    assert.ok(elapsed>=180 && elapsed<2000,`Wait for the actual DOM feedback: ${elapsed}`);
+    await timing.locator('input').evaluate(startGroupSample,{label:'filter',event:'input',expected:2});
+    await timing.locator('input').dispatchEvent('input');
+    assert.equal(await timing.evaluate(()=>window.__furyGroupSample),null,'A missing DOM result times out instead of passing');
+    assert.equal(await timing.evaluate(()=>window.__furyGroupLast.seq),2);
+    console.log('GROUP_TIMING_OBSERVER: PASS event required, delayed DOM counted, missing result times out, sequence advances');
+  } finally {await timing.close()}
  } finally {await browser.close()}
 }
 

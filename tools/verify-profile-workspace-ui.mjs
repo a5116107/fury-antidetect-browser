@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
+import {startGroupSample} from './group-interaction-timing.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -16,12 +17,10 @@ const button=name=>page.getByRole('button',{name,exact:true});
 const search=()=>page.locator('#profile-search');
 const row=name=>page.locator('.tableWrap tr[data-row]').filter({has:page.getByRole('checkbox',{name,exact:true})});
 const settings=async(theme)=>{await button('设置').click();if(theme)await button(theme).click();await button('完成').click()};
-const native=()=>page.evaluate(()=>!!window.__TAURI_INTERNALS__);
 try {
   await page.waitForLoadState('domcontentloaded');
-  await wait(native,'Native Tauri bridge was not ready');
-  const groupIndex=mode.startsWith('groups')||mode.startsWith('tree-')?archive:null;
-  const expectedEntry=readFileSync(groupIndex||new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"/]+\.js)"/)[1];
+  await page.waitForFunction(()=>!!window.__TAURI_INTERNALS__);
+  const expectedEntry=readFileSync(process.env.FURY_WORKSPACE_INDEX||new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"/]+\.js)"/)[1];
   const loadedEntry=await page.locator('script[type=module][src]').getAttribute('src');
   assert.ok(loadedEntry.endsWith(`/assets/${expectedEntry}`),'The actual native window loaded the current built entry');
   console.log(`WORKSPACE_LOADED_ENTRY: PASS (${expectedEntry})`);
@@ -543,6 +542,9 @@ try {
       const results={};
       await page.evaluate(()=>{
         window.longTasks=[];
+        window.groupDomPeak=0;
+        window.groupDomObserver=new MutationObserver(()=>{window.groupDomPeak=Math.max(window.groupDomPeak,document.querySelectorAll('.tableWrap tr[data-row]').length)});
+        window.groupDomObserver.observe(document.querySelector('.tableWrap tbody'),{childList:true});
         if(!PerformanceObserver.supportedEntryTypes.includes('longtask'))throw Error('Long task timing unavailable');
         window.observer=new PerformanceObserver(list=>window.longTasks.push(...list.getEntries().map(e=>e.duration)));
         window.observer.observe({type:'longtask'});
@@ -550,30 +552,9 @@ try {
       // Observe the specific DOM result before counting a paint opportunity.
       // Keep automation latency and the separate IPC readback out of feedback time.
       const measure=async(label,control,event,act,expected)=>{
-        await control.evaluate((el,{label,event,expected})=>{
-          window.sample=null;
-          el.addEventListener(event,()=>{
-            const begin=performance.now();
-            const ready=()=>{
-              switch(label){
-                case 'filter':case 'collapse':return document.querySelector('.profileListCount')?.textContent.includes(`显示 ${expected} / 共 10000`);
-                case 'sort':return document.querySelector('tr[data-row] input[type=checkbox]')?.getAttribute('aria-label')===expected;
-                case 'movePreview':return document.querySelectorAll('.profileGroupMove tbody tr').length===1000;
-                case 'moveFeedback':return el.disabled||!!document.querySelector('.profileGroupMove [role=status]');
-              }
-            };
-            window.sample=new Promise(resolve=>{
-              const frame=()=>{
-                if(ready())requestAnimationFrame(()=>resolve(performance.now()-begin));
-                else if(performance.now()-begin>5000)resolve(null);
-                else requestAnimationFrame(frame);
-              };
-              requestAnimationFrame(frame);
-            });
-          },{capture:true,once:true});
-        },{label,event,expected});
+        await control.evaluate(startGroupSample,{label,event,expected});
         await act();
-        const elapsed=await page.evaluate(()=>window.sample);
+        const elapsed=await page.evaluate(()=>window.__furyGroupSample);
         assert.ok(elapsed>0,`Missing ${label} event or DOM feedback`);(results[label]??=[]).push(elapsed);
       };
       for(let i=0;i<20;i++){
@@ -599,6 +580,13 @@ try {
       for(let i=0;i<3;i++){
         await all.check();
         await measure('movePreview',picker,'change',()=>picker.selectOption(destination.id));
+        const scroller=dialog.locator('.profileGroupMoveRows');
+        assert.equal(await scroller.locator('table').getAttribute('aria-rowcount'),'1001');
+        assert.ok(await scroller.locator('[data-move-row]').count()<80,'Preview bounds the mounted rows');
+        await scroller.focus();await page.keyboard.press('Control+End');
+        await scroller.locator('[data-move-row][aria-rowindex="1001"]').waitFor();
+        await page.keyboard.press('Control+Home');
+        await scroller.locator('[data-move-row][aria-rowindex="2"]').waitFor();
         const confirm=dialog.getByRole('button',{name:'确认移组',exact:true});
         await measure('moveFeedback',confirm,'click',()=>confirm.click());
         await dialog.getByText(/移组已保存并读回/).waitFor();
@@ -608,6 +596,9 @@ try {
         assert.deepEqual(memberIds(await read(),group.id),selected);
         await dialog.getByRole('button',{name:'关闭',exact:true}).click();
       }
+      const peak=await page.evaluate(()=>{window.groupDomObserver.disconnect();return window.groupDomPeak});
+      assert.ok(peak<80,`Virtual list reset mounted ${peak} profiles`);
+      console.log('GROUP_VIRTUAL_DOM_PEAK',peak);
       const tasks=await page.evaluate(()=>{
         const pending=window.observer.takeRecords().map(entry=>entry.duration);
         window.observer.disconnect();return window.longTasks.concat(pending);
@@ -621,6 +612,18 @@ try {
       assert.ok(timings.filter.p95<=300&&timings.sort.p95<=300,'Filtering and sorting p95 must be within 300ms');
       assert.ok(Math.max(timings.collapse.max,timings.movePreview.max,timings.moveFeedback.max)<=150,'Click feedback must be within 150ms');
       assert.ok(tasks.every(t=>t<=200),'Main thread exceeded 200ms');
+      for(const theme of ['浅色','深色']) {
+        await settings(theme);await all.check();await picker.selectOption(destination.id);
+        const scroller=dialog.locator('.profileGroupMoveRows');
+        await scroller.focus();await page.keyboard.press('Control+End');
+        await scroller.locator('[aria-rowindex="1001"]').waitFor();
+        await page.keyboard.press('Control+Home');await scroller.locator('[aria-rowindex="2"]').waitFor();
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(()=>document.activeElement?.closest('.profileGroupMove')!==null),true);
+        await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+      }
+      console.log('GROUP_PREVIEW_KEYBOARD: PASS both themes, exact first/last of 1000 rows, Tab stays in dialog, closing preview writes nothing');
+
     } else if(mode==='groups-scale') {
       assert.equal((await read()).groups.length,100,'One hundred actual persisted business groups, not synthetic DOM headings');
       const begin=performance.now();await button('刷新分组').click();
@@ -741,9 +744,9 @@ try {
     }
     console.log('PROFILE_WORKSPACE_MINIMUM: PASS (dark/light 900x560, labeled controls, keyboard focus and no control overflow)');
   } else if(mode==='restart') {
-    await search().waitFor();assert.equal(await page.getByRole('button',{name:'取消收藏：Workspace Alpha',exact:true}).count(),1);
+    await search().waitFor();await page.getByRole('button',{name:'取消收藏：Workspace Alpha',exact:true}).waitFor();
     const view=await page.getByRole('combobox',{name:'保存的视图'}).getByRole('option',{name:'Daily work',exact:true}).getAttribute('value');await page.getByRole('combobox',{name:'保存的视图'}).selectOption(view);
-    assert.equal(await page.locator('.tableWrap tr[data-row]').count(),1);assert.equal(await page.locator('.tableWrap thead').getByRole('button',{name:'代理',exact:true}).count(),0);
+    await wait(async()=>await page.locator('.tableWrap tr[data-row]').count()===1,'Restarted view waits for the scoped profile read');assert.equal(await page.locator('.tableWrap thead').getByRole('button',{name:'代理',exact:true}).count(),0);
     await button('清除筛选').click();console.log('PROFILE_WORKSPACE_RESTART: PASS (favorites, named view and columns read back after actual native close/restart)');
   } else if(mode.startsWith('scale-')) {
     const n=Number(mode.split('-')[1]),loadStart=performance.now();await button('刷新').click();await wait(async()=>/共/.test(await page.locator('.profileListCount').innerText())&&(await page.locator('.profileListCount').innerText()).includes(String(n+3)),'Scale rows loaded',45000);const loadElapsed=performance.now()-loadStart;

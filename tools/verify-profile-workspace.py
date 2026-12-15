@@ -344,7 +344,31 @@ def seed_scale(home, count, template_id):
             rows.append(row)
         db.executemany(sql,rows);db.commit()
 
-def group_build(output,serve):
+@contextlib.contextmanager
+def group_scale(agent,home,project,template_id):
+    snapshot=agent.call('profileGroups.list',dict(project_id=project))
+    # Populate the small group catalog before inserting the 10k rows.
+    for index in range(100):
+        change=dict(action='create',name=f'Scale group {index:03}')
+        snapshot=agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=change)))
+    seed_scale(home,10000,template_id)
+    with contextlib.closing(sqlite3.connect(home/'fury.db')) as db:
+        rows=db.execute('SELECT id FROM profiles WHERE project_id=? ORDER BY name',(project,)).fetchall()
+        assert len(rows)==10000
+        db.executemany('UPDATE profile_group_members SET group_id=?,rank=? WHERE profile_id=?',
+                       [(snapshot['groups'][i//1000]['id'],(1000-i%1000)*1024,row[0]) for i,row in enumerate(rows)])
+        db.commit()
+        def membership():
+            return db.execute('SELECT profile_id,group_id FROM profile_group_members ORDER BY profile_id').fetchall()
+        original=membership()
+        original_profiles=db.execute('SELECT * FROM profiles ORDER BY id').fetchall()
+        assert len(original)==10000
+        yield
+        assert membership()==original,'Every measured move was restored'
+        assert db.execute('SELECT * FROM profiles ORDER BY id').fetchall()==original_profiles,'Profile identity and annotations stay unchanged'
+
+
+def workspace_build(output,serve):
     """Serve only the isolated production build to the debug Tauri window."""
     desktop=Path(__file__).resolve().parents[1]/'desktop'
     subprocess.run(['node','node_modules/vite/bin/vite.js','build','--outDir',str(output),'--logLevel','error'],cwd=desktop,check=True)
@@ -367,8 +391,8 @@ def run(args):
     with helper['fixture_home']('fury-profile-workspace-') as temp, contextlib.ExitStack() as stack:
         home=Path(temp);agent=helper['Agent'](args.agent.resolve(),args.core.resolve() if args.core else home/'missing-core.exe',home);app=None;log=None
         agent.env.pop('FURY_SOCKET',None)
-        if args.build_groups:
-            stack.enter_context(group_build(home/'build',helper['serve']))
+        if args.build_ui:
+            stack.enter_context(workspace_build(home/'build',helper['serve']))
         def start():
             nonlocal app,log
             env={**agent.env,'FURY_AGENT':str(args.agent.resolve()),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':'--remote-debugging-port=9331','WEBVIEW2_USER_DATA_FOLDER':str(home/'webview')}
@@ -398,9 +422,10 @@ def run(args):
             if log:log.close();log=None
             agent.stop();time.sleep(.5)
         def ui(mode, *options):
-            if args.build_groups:options=(str(home/'build/index.html'),)
+            env=None
+            if args.build_ui:env={**agent.env,'FURY_WORKSPACE_INDEX':str(home/'build/index.html')}
             result=subprocess.run(['node',str(Path(__file__).resolve().with_name('verify-profile-workspace-ui.mjs')),'http://127.0.0.1:9331',mode,*options],
-                                  timeout=150,cwd=home if args.build_groups else None)
+                                  timeout=150,cwd=home if args.build_ui else None,env=env)
             assert result.returncode==0,f'Native workspace {mode} acceptance'
         try:
             agent.start();persona=next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
@@ -581,26 +606,12 @@ def run(args):
                 for index,name in enumerate(names):
                     ids.append(agent.call('profiles.upsert',dict(id='',project_id=project,name=name,notes='Original note',tags=['original'],status='new',persona_id=persona,fp_seed=index+19,
                         proxy=None,proxy_id=None,timezone='Etc/UTC',languages=['en'],start_urls=[],overrides={},allow_no_proxy=False,last_opened_at=None))['id'])
-                snapshot=agent.call('profileGroups.list',dict(project_id=project))
                 if args.group_performance:
-                    # Populate the small group catalog before inserting the 10k rows.
-                    for index in range(100):
-                        change=dict(action='create',name=f'Scale group {index:03}')
-                        snapshot=agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=change)))
-                    seed_scale(home,10000,ids[0])
-                    with contextlib.closing(sqlite3.connect(home/'fury.db')) as db:
-                        rows=db.execute('SELECT id FROM profiles WHERE project_id=? ORDER BY name',(project,)).fetchall()
-                        assert len(rows)==10000
-                        db.executemany('UPDATE profile_group_members SET group_id=?,rank=? WHERE profile_id=?',
-                                       [(snapshot['groups'][i//1000]['id'],(1000-i%1000)*1024,row[0]) for i,row in enumerate(rows)])
-                        db.commit()
-                        def membership():
-                            return db.execute('SELECT profile_id,group_id FROM profile_group_members ORDER BY profile_id').fetchall()
-                        original=membership()
+                    with group_scale(agent,home,project,ids[0]):
                         start();ui('groups-performance');close()
-                        assert membership()==original,'Every measured move was restored'
                     print('GROUP_PERFORMANCE_SQLITE PASS 10000 original memberships retained',flush=True)
                     return
+                snapshot=agent.call('profileGroups.list',dict(project_id=project))
                 for name in ['Group 10','Group 2']:
                     snapshot=agent.call('profileGroups.edit',dict(project_id=project,edit=dict(expected_revision=snapshot['revision'],change=dict(action='create',name=name))))
                 target=snapshot['groups'][0]['id']
@@ -657,12 +668,11 @@ if __name__=='__main__':
     p.add_argument('--transfer',action='store_true',help='Exercise existing encrypted project export/import, wrong-password recovery and independent restored-data readback')
     p.add_argument('--groups',action='store_true')
     p.add_argument('--group-performance',action='store_true',help='Measure grouped list interactions in a fresh 100-group, 10k-row project')
-    p.add_argument('--build-groups',action='store_true',help='Build and serve an isolated production UI for debug Tauri group tests')
+    p.add_argument('--build-ui',action='store_true',help='Build and serve an isolated production UI for debug Tauri workspace tests')
     for flag in ('group-creation','csv-proxies','vendor-proxies','xlsx','continuity','switching'):
         p.add_argument('--'+flag,action='store_true')
     args=p.parse_args()
-    if args.build_groups and not (args.groups or args.group_performance):p.error('--build-groups requires --groups or --group-performance')
-    if args.group_performance or args.build_groups:
+    if args.group_performance:
         if args.groups and args.group_performance or any((args.group_creation,args.xlsx,args.csv_proxies,args.vendor_proxies,args.switching,args.continuity,args.transfer)):
             p.error('Run --groups or --group-performance separately from other scenarios')
     if (args.continuity or args.switching) and not args.core:p.error('--continuity/--switching requires --core for actual launch acceptance')

@@ -824,9 +824,12 @@ without duplicates. The sidebar count includes that subtree; each table section
 shows only its direct environments. Branch expand/collapse and saved views are
 personal; they do not change anyone else's group order or access rights.
 
-To move environments, select up to 1,000 in one project. Choose **Move selected to group…**, check the source and destination for each row, then choose
+To move environments, select up to 1,000 in one project. Choose
+**Move selected to group…**, check the source and destination for each row, then choose
 **Confirm move**. If the preview is out of date, choose **Refresh and review**
-and check the new assignments before confirming again.
+and check the new assignments before confirming again. For a large selection,
+scroll the preview to review more rows. You can focus its table and use Home / End
+to reach the first or last row.
 
 Keep the result open to **Restore original groups**. This appends moved rows to
 the end of each original group's manual order. If a restore stops partway, check

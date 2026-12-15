@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n, type Key } from "./i18n";
 import { useProfileGroups, useProfileGroupOverview } from "./useProfileGroups";
 import { reorderChange, completeGroupScope, profileSections, overviewSections, groupRef, reconcileWorkspaceGroups, type GroupScope, type GroupOrderIntent } from "./profileGroups";
@@ -153,7 +153,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
   const groupDraftDirty = useRef(false);
   const navigationPending = useRef(false);
   const [groupOrderPending, setGroupOrderPending] = useState<{scope: string; intent: GroupOrderIntent; name: string} | null>(null);
-  const favorites = new Set(workspace.prefs.favorites);
+  const favorites = useMemo(() => new Set(workspace.prefs.favorites), [workspace.prefs.favorites]);
   /** `undefined` closed, `null` making new ones, a profile means copying it. */
   const [bulk, setBulk] = useState<Profile | null | undefined>(undefined);
   const [csv, setCsv] = useState(false);
@@ -506,6 +506,22 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
     );
   }
 
+  // Tags are searchable annotations; business groups are independent project
+  // metadata and never grant access to a profile.
+  const tags = useMemo(() => Array.from(new Set(profiles.flatMap((p) => p.tags))).sort(), [profiles]);
+  // Stages in use, lower-cased so "Banned" and "banned" are one filter.
+  const stages = useMemo(() => Array.from(new Set(profiles.map((p) => (p.status ?? "").trim().toLowerCase()).filter(Boolean))).sort(), [profiles]);
+
+  const matches = useMemo(() => matchingProfiles(profiles, workspaceFilters, favorites), [profiles, query, tag, stage, openOnly, favoritesOnly, favorites]);
+  const groupData = active ? groupWorkspace.data : null;
+  const overview = active ? null : groupOverview;
+  const groupsComplete = useMemo(() => !!active && !!groupData && completeGroupScope(active, groupData, profiles), [active, groupData, profiles]);
+  const sections = useMemo(() => !active ? overviewSections(overview ?? [], profiles, matches, workspace.prefs.grouping) : groupData && groupsComplete ? profileSections(active, groupData, matches, workspace.prefs.grouping)
+    .filter(section => !workspace.prefs.grouping.selected || !workspace.prefs.grouping.selected.startsWith(`${active.origin}:${active.id}:`) || (section.ref === workspace.prefs.grouping.selected || section.ancestors?.some(id => groupRef(active, id) === workspace.prefs.grouping.selected))) : undefined, [active, overview, groupData, groupsComplete, profiles, matches, workspace.prefs.grouping]);
+  const shown = sections ? sections.flatMap(section => section.collapsed || section.projectHeader ? [] : section.profiles) : matches;
+  const groupRanks = useMemo(() => active && groupData ? new Map(groupData.members.map(m => [`${active.origin}:${m.profile_id}`, m.rank]))
+    : new Map((overview ?? []).flatMap(scope => scope.data && !scope.error ? scope.data.members.map(m => [`${scope.project.origin}:${m.profile_id}`, m.rank] as const) : [])), [active, groupData, overview]);
+
   if (!shell) return <div className="splash">Fury</div>;
 
   if (signingUp) {
@@ -631,21 +647,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
     }
   };
 
-  // Tags are searchable annotations; business groups are independent project
-  // metadata and never grant access to a profile.
-  const tags = Array.from(new Set(profiles.flatMap((p) => p.tags))).sort();
-  // Stages in use, lower-cased so "Banned" and "banned" are one filter.
-  const stages = Array.from(new Set(profiles.map((p) => (p.status ?? "").trim().toLowerCase()).filter(Boolean))).sort();
-
-  const matches = matchingProfiles(profiles, workspaceFilters, favorites);
   const switchingProfiles = new Set([...profiles, ...shared].filter(p => switching.has(JSON.stringify([workspaceScope, profileKey(p)]))).map(profileKey));
-  const groupData = active ? groupWorkspace.data : null;
-  const groupsComplete = !!active && !!groupData && completeGroupScope(active, groupData, profiles);
-  const sections = !active ? overviewSections(groupOverview, profiles, matches, workspace.prefs.grouping) : groupData && groupsComplete ? profileSections(active, groupData, matches, workspace.prefs.grouping)
-    .filter(section => !workspace.prefs.grouping.selected || !workspace.prefs.grouping.selected.startsWith(`${active.origin}:${active.id}:`) || (section.ref === workspace.prefs.grouping.selected || section.ancestors?.some(id => groupRef(active, id) === workspace.prefs.grouping.selected))) : undefined;
-  const shown = sections ? sections.flatMap(section => section.collapsed || section.projectHeader ? [] : section.profiles) : matches;
-  const groupRanks = active && groupData ? new Map(groupData.members.map(m => [`${active.origin}:${m.profile_id}`, m.rank]))
-    : new Map(groupOverview.flatMap(scope => scope.data && !scope.error ? scope.data.members.map(m => [`${scope.project.origin}:${m.profile_id}`, m.rank] as const) : []));
   const canManageGroups = !!groupProject && (groupProject.origin === "local" || !!groupProject.permissions?.includes("manage_groups"));
   const unfiltered = !query.trim() && !tag && !stage && !openOnly && !favoritesOnly;
   const canReorder = canManageGroups && groupsComplete && unfiltered && !groupWorkspace.saving && !groupWorkspace.error;

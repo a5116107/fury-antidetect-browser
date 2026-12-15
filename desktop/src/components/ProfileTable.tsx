@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { flag } from "../flag";
 import { useI18n } from "../i18n";
 import { Icon, IconButton } from "./Icon";
@@ -196,32 +196,36 @@ export function ProfileTable({
     }
   }, p => [p.origin, p.project_id, manualRanks?.get(profileKey(p)), profileKey(p)]);
 
-  const latestItems: Item[] = sections ? sections.flatMap(section => [
+  const ungrouped = sections ? null : given;
+  const latestItems: Item[] = useMemo(() => sections ? sections.flatMap(section => [
     {kind: "group", section} as Item,
     ...(section.collapsed || section.projectHeader ? [] : ordered(section.profiles, section.sort ? {...sort, ...section.sort} : sort).map(profile => ({kind: "profile", profile, section} as Item))),
-  ]) : ordered(given).map(profile => ({kind: "profile", profile}));
+  ]) : ordered(given).map(profile => ({kind: "profile", profile})), [sections, ungrouped, sort.key, sort.dir, manualRanks, proxyActions, local, me?.user_id, thisMachine]);
   // Do not freeze a profile beneath its former group when another client
   // moves it. Only business-order changes within the same identities/scope
   // wait for focus release; structural/permission changes apply immediately.
-  const structureKey = latestItems.map(item => `${itemKey(item)}:${item.kind === "profile" ? item.section?.ref ?? "" : "header"}`).sort().join("|");
+  const structureKey = useMemo(() => latestItems.map(item => `${itemKey(item)}:${item.kind === "profile" ? item.section?.ref ?? "" : "header"}`).sort().join("|"), [latestItems]);
   const holdKey = `${interactionKey}:${sort.key}:${sort.dir}:${structureKey}`;
   const [held, setHeld] = useState<{scope: string; keys: string[]} | null>(null);
   const [drag, setDrag] = useState<{scope: string; item: Item; revision: number} | null>(null);
   const [drop, setDrop] = useState<{key: string; edge: "before" | "after"} | null>(null);
-  const liveByKey = new Map(latestItems.map(item => [itemKey(item), item]));
+  const liveByKey = useMemo(() => new Map(latestItems.map(item => [itemKey(item), item])), [latestItems]);
   const heldKeys = held?.scope === holdKey ? held.keys : null;
-  const items = heldKeys ? heldKeys.flatMap(key => liveByKey.has(key) ? [liveByKey.get(key)!] : []) : latestItems;
+  const items = useMemo(() => heldKeys ? heldKeys.flatMap(key => liveByKey.has(key) ? [liveByKey.get(key)!] : []) : latestItems, [heldKeys, liveByKey, latestItems]);
   const updatesWaiting = !!heldKeys && heldKeys.join("|") !== latestItems.map(itemKey).join("|");
   const holdOrder = () => {if (!heldKeys) setHeld({scope: holdKey, keys: latestItems.map(itemKey)});};
-  const profiles = items.flatMap(item => item.kind === "profile" ? [item.profile] : []);
-  const positions = new Map<string, {index: number; count: number}>();
-  const sectionKeys = new Map<string, string[]>();
-  for (const item of items) if (item.kind === "profile" && item.section) {
-    const keys = sectionKeys.get(item.section.ref) ?? []; keys.push(profileKey(item.profile)); sectionKeys.set(item.section.ref, keys);
-  }
-  for (const keys of sectionKeys.values()) {
-    keys.forEach((key, index) => positions.set(key, {index, count: keys.length}));
-  }
+  const profiles = useMemo(() => items.flatMap(item => item.kind === "profile" ? [item.profile] : []), [items]);
+  const positions = useMemo(() => {
+    const positions = new Map<string, {index: number; count: number}>();
+    const sectionKeys = new Map<string, string[]>();
+    for (const item of items) if (item.kind === "profile" && item.section) {
+      const keys = sectionKeys.get(item.section.ref) ?? []; keys.push(profileKey(item.profile)); sectionKeys.set(item.section.ref, keys);
+    }
+    for (const keys of sectionKeys.values()) {
+      keys.forEach((key, index) => positions.set(key, {index, count: keys.length}));
+    }
+    return positions;
+  }, [items]);
 
   // Windowing (docs/16 5.8). Measured before it was written: a full render
   // of 2 000 rows cost ~120 ms and 4 MB of DOM, and the list re-renders on
@@ -233,9 +237,9 @@ export function ProfileTable({
   // average, and the buffer absorbs the difference.
   const tableRef = useRef<HTMLTableElement>(null);
   const [rowHeight, setRowHeight] = useState(58);
-  const [range, setRange] = useState({ start: 0, end: WINDOW_FROM });
+  const [range, setRange] = useState({ start: 0, end: BUFFER * 2 + 12 });
   const windowed = items.length > WINDOW_FROM;
-  const rowIdentity = items.map(itemKey).join("|");
+  const rowIdentity = useMemo(() => items.map(itemKey).join("|"), [items]);
   const focusOrder = useRef<string | null>(null);
   const [focusGeneration, setFocusGeneration] = useState(0);
   useLayoutEffect(() => {
@@ -243,7 +247,9 @@ export function ProfileTable({
     const focusIndex = focusOrder.current ? items.findIndex(item => itemKey(item) === focusOrder.current) : -1;
     const start = windowed && focusIndex >= 0 ? Math.max(0, focusIndex - BUFFER) : 0;
     if (scroller) scroller.scrollTop = focusIndex >= 0 && windowed ? start * rowHeight : 0;
-    setRange({ start, end: Math.min(items.length, start + WINDOW_FROM) });
+    const visibleCount = Math.ceil((scroller?.clientHeight || 600) / rowHeight) + BUFFER * 2;
+    const end = Math.min(items.length, start + visibleCount);
+    setRange(old => old.start === start && old.end === end ? old : {start, end});
   }, [rowIdentity, sort.key, sort.dir, focusGeneration]);
   useLayoutEffect(() => {
     if (!focusOrder.current) return;

@@ -1,11 +1,11 @@
 # Project state
 <!-- resume:start -->
-Fury main → owned origin/custom/main. Win/Linux §40.8 PASS. One tree. Upstream push off. Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No live install or service changes.
+Fury main → owned origin/custom/main. Win/Linux §40.8 PASS. One tree. Upstream push off. Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No install/deploy.
 AG14 encrypted team queue verified with disposable PG only (§38.20.3). Windows native both themes, keyboard and ORK rotation PASS. Broad driver foreground assertion retained. Linux local API+GTK PASS, team GTK open.
 PM14/EW18 backup §28. Win/Linux 26/25, Edge 19 PASS. Both IPC status retry + restart PASS. Win native create, history/status warnings, refresh, labels, preview, restore, pref rollback PASS. GTK component rollback/retry PASS. Prior Win 1000 pass/2 ignored.
 PM14 update checks, preference retry and install concurrency verified (§36.2). Edge 10 simulated, Win desktop 80, Linux update 11 pass. Win native unconfigured reload PASS. Operator feed/cert, physical recovery/RTO and WSLg open.
 EW05–08 Gecko CRUD/JSON PASS (§40.4). Prior Linux18 focused and dual-core lifecycle pass. Native both OS edit/delete/readback,2 sizes/themes and actual save/cancel/file readback PASS (§40.5). Win import 10k 1298/1447ms; Linux native JSON immediate import PASS; wider file/Header/10k controls open. EW11/13/14/22 Gecko default-container site Cookie cleanup, Win/Linux native and API pass. 6/6 blank starts PASS. Next capture a failing first preview with stage and close outcome. Prior unavailable + cleanupFailed unresolved. Cache isolation open, don't close parents. FPI+CHIPS guarded; raw BiDi incomplete. Plain internal-host CONNECT has no capability/body; diagnostics retained, no blanket routing change. EW12 Win sources absent; no second tree. Protected scratch host/operator (§DECISIONS).
-EW23/25 views, prefs and recovery PASS Edge/Win + GTK component (§41). Win 10k groups + undo PASS. Win/GTK tree, focus + restore PASS (§42). Linux 10k open, WebKit lacks longtask. Host cleanup fury-view-edit-7x4eVa pending.
+EW23/25 views, prefs and recovery PASS Edge/Win + GTK component (§41). Win 10k+preview+undo PASS (§42.2). GTK10k flows/SQLite PASS; fold max263ms FAIL, longtask unavailable. Tree/focus/restore both OS PASS. Host cleanup 7x4eVa pending.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Profile, ProfileGroupEdit, ProfileGroupSnapshot, Project } from "../api";
 import { groupRef, orderedGroupNodes, type GroupNode } from "../profileGroups";
 import type { GroupPresentation, ProfileSortKey } from "../profileWorkspace";
@@ -17,7 +17,7 @@ export function ProfileGroupNavigation({ project, data, error, loading, saving, 
   type Draft = {kind: "create" | "rename" | "move"; id: string | null; name: string; parent_id: string | null; revision: number};
   const [draft, setDraft] = useState<Draft | null>(null), [menu, setMenu] = useState<string | null>(null);
   useEffect(() => {onDraftChange(draft !== null); return () => onDraftChange(false);}, [draft]);
-  const nodes = data ? orderedGroupNodes(data, prefs) : [];
+  const nodes = useMemo(() => data ? orderedGroupNodes(data, prefs) : [], [data, prefs.sort.key, prefs.sort.dir]);
   const rawCode = error as {code?: string; body?: {detail?: string; message?: string}} | null;
   const code = rawCode?.code ?? rawCode?.body?.detail ?? rawCode?.body?.message;
   const message = typeof code === "string" && code.startsWith("groups.") ? t(code as Key) : error ? say(error) : "";
@@ -147,6 +147,31 @@ function ProfileGroupMove({project, data, profiles, currentProfiles, target, can
   const paths = useMemo(() => new Map(orderedGroupNodes(data).map(g => [g.id, g.path])), [data]);
   const groupName = (id: string | null) => id === null ? t("pg.ungrouped") : paths.get(id) ?? t("groups.missing");
   const destination = groupName(target);
+  const rows = useRef<HTMLDivElement>(null);
+  const [rowHeight, setRowHeight] = useState(74), [range, setRange] = useState({start: 0, end: 24});
+  const windowed = profiles.length > 80;
+  useEffect(() => {
+    const scroller = rows.current;
+    if (!scroller || !windowed) return;
+    const update = () => {
+      const start = Math.max(0, Math.floor(scroller.scrollTop / rowHeight) - 8);
+      const end = Math.min(profiles.length, Math.ceil((scroller.scrollTop + scroller.clientHeight) / rowHeight) + 8);
+      setRange(old => old.start === start && old.end === end ? old : {start, end});
+    };
+    update();
+    const observer = new ResizeObserver(update); observer.observe(scroller);
+    scroller.addEventListener("scroll", update, {passive: true});
+    return () => {observer.disconnect(); scroller.removeEventListener("scroll", update);};
+  }, [windowed, rowHeight, profiles.length]);
+  useLayoutEffect(() => {
+    if (!windowed) return;
+    const visible = rows.current?.querySelectorAll<HTMLTableRowElement>("tr[data-move-row]");
+    if (!visible?.length) return;
+    const average = [...visible].reduce((sum, row) => sum + row.getBoundingClientRect().height, 0) / visible.length;
+    if (average > 20 && Math.abs(average - rowHeight) > 2) setRowHeight(average);
+  }, [windowed, range.start, range.end, rowHeight]);
+  const start = windowed ? Math.min(range.start, profiles.length - 1) : 0;
+  const end = windowed ? Math.min(range.end, profiles.length) : profiles.length;
   const pendingUndo = !!receipt && changed.some(p => !receipt.restored.has(p.id));
   const stale = pendingUndo && data.revision !== receipt.revision;
   const close = async () => {
@@ -186,10 +211,14 @@ function ProfileGroupMove({project, data, profiles, currentProfiles, target, can
   return <>{dialog}<div className="scrim" onMouseDown={e => {if (e.target === e.currentTarget) void close();}}><section className="modal profileGroupMove" ref={modal} role="dialog" aria-modal="true" aria-labelledby="group-move-title">
     <header className="modalHead"><h2 id="group-move-title">{t("pg.moveSelected")}</h2><p className="hint">{t("pg.moveDetail", {n: profiles.length, name: destination})}</p></header>
     <div className="profileGroupMoveBody"><p>{t("pg.moveReview", {n: profiles.length, changes: changed.length, blocked: blocked.size})}</p>
-      <div className="profileGroupMoveRows"><table className="grid"><thead><tr><th>{t("col.name")}</th><th>{t("pg.originalGroup")}</th><th>{t("pg.destination")}</th><th>{t("col.status")}</th></tr></thead><tbody>{profiles.map(profile => <tr key={profile.id}>
+      <div className="profileGroupMoveRows" ref={rows} tabIndex={windowed ? 0 : undefined} role="region" aria-label={t("pg.moveSelected")}><table className="grid" aria-rowcount={profiles.length + 1}><thead><tr><th>{t("col.name")}</th><th>{t("pg.originalGroup")}</th><th>{t("pg.destination")}</th><th>{t("col.status")}</th></tr></thead><tbody>
+        {start > 0 && <tr aria-hidden="true"><td colSpan={4} style={{height: start * rowHeight, padding: 0, border: 0}} /></tr>}
+        {profiles.slice(start, end).map((profile, index) => <tr key={profile.id} data-move-row aria-rowindex={start + index + 2}>
         <td><strong>{profile.name}</strong><div className="muted small" title={`${profile.origin}:${profile.id}`} aria-label={t("pg.environmentId", {id: `${profile.origin}:${profile.id}`})}>{t("pg.environmentId", {id: profile.id.slice(-8)})}</div></td><td>{members.has(profile.id) ? groupName(members.get(profile.id)!.group_id) : t("pg.groupUnknown")}</td><td>{destination}</td>
         <td>{t(blocked.has(profile) ? "pg.moveDenied" : receipt?.restored.has(profile.id) ? "pg.restored" : members.get(profile.id)?.group_id === target ? "pg.unchanged" : receipt ? "pg.moved" : "pg.ready")}</td>
-      </tr>)}</tbody></table></div>
+      </tr>)}
+        {end < profiles.length && <tr aria-hidden="true"><td colSpan={4} style={{height: (profiles.length - end) * rowHeight, padding: 0, border: 0}} /></tr>}
+      </tbody></table></div>
       {message && <p role="status">{message}</p>}{stale && <p className="warn" role="alert">{t("pg.undoStale")}</p>}
     </div><footer className="modalFoot"><button className="ghost" disabled={busy} onClick={() => void close()}>{t("ui.close")}</button><div className="spacer" />
       {(message || stale) && <button disabled={busy} onClick={async () => {setBusy(true); try {const fresh = await onRefresh(); if (fresh) {if (!receipt) setBefore(fresh); setMessage("");}} finally {setBusy(false);}}}>{t("pg.retry")}</button>}

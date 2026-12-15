@@ -5,6 +5,9 @@
 import argparse
 import concurrent.futures
 import contextlib
+import math
+import json
+import time
 import os
 from pathlib import Path
 import runpy
@@ -176,19 +179,20 @@ def native_windows(args, agent, home):
                             str(HERE / "verify-profile-workspace-ui.mjs"),
                             endpoint,
                             mode,
-                            *(
-                                [str(home / "build/index.html")]
-                                if args.build_groups
-                                else []
-                            ),
                         ],
-                        cwd=home if args.build_groups else None,
+                        cwd=home if args.build_ui else None,
+                        env={
+                            **env,
+                            "FURY_WORKSPACE_INDEX": str(home / "build/index.html"),
+                        }
+                        if args.build_ui
+                        else None,
                         check=True,
                         timeout=130,
                     )
             except BaseException:
                 log.flush()
-                if args.build_groups:
+                if args.build_ui:
                     raise
                 for name in ["desktop.log", "runtime.log"]:
                     source = home / name
@@ -254,19 +258,25 @@ def native_linux(args, agent, home):
                 [str(args.desktop.resolve())], env=env, stdout=log, stderr=log
             )
 
-            def find(name, roles=None, contains=False, prefix=False):
+            def find(name, roles=None, contains=False, prefix=False, root=None):
                 observed = []
 
                 def locate():
                     assert app.poll() is None, "Actual GTK tree desktop stays running"
                     try:
-                        root = Atspi.get_desktop(0)
+                        desktop = Atspi.get_desktop(0)
+                        pending = (
+                            [root]
+                            if root
+                            else [
+                                desktop.get_child_at_index(i)
+                                for i in range(desktop.get_child_count())
+                            ]
+                        )
                         pending = [
-                            root.get_child_at_index(i)
-                            for i in range(root.get_child_count())
-                        ]
-                        pending = [
-                            n for n in pending if n and n.get_process_id() == app.pid
+                            n
+                            for n in pending
+                            if n and (root is not None or n.get_process_id() == app.pid)
                         ]
                         seen = 0
                         observed.clear()
@@ -375,6 +385,215 @@ def native_linux(args, agent, home):
                 )
 
             click("Tree workspace", True)
+            if args.group_scale:
+                total = find("Showing 10000 / 10000", contains=True)
+                document = total
+                while document and document.get_role() != Atspi.Role.DOCUMENT_WEB:
+                    document = document.get_parent()
+                assert document, "Native WebKit document"
+
+                def sample():
+                    document.clear_cache()
+                    title = document.get_name()
+                    assert title.startswith("Fury group "), (
+                        "Embed the isolated group-interaction-timing.mjs observer before --group-scale"
+                    )
+                    return (
+                        json.loads(title.removeprefix("Fury group sample "))
+                        if title.startswith("Fury group sample ")
+                        else {"seq": 0}
+                    )
+
+                sample()
+                fill("Search by name, tag or proxy", "Scale 0")
+
+                def shown(n):
+                    return Atspi.Text.get_text(total, 0, -1).startswith(
+                        f"Showing {n} / 10000 "
+                    )
+
+                results = {}
+                samples = {}
+
+                def measure(label, step, count=20):
+                    values = []
+                    for i in range(count):
+                        action, expected = step(i)
+                        before = sample()["seq"]
+                        action()
+                        deadline = time.monotonic() + 7
+                        while True:
+                            current = sample()
+                            if current["seq"] > before and current["label"] == label:
+                                break
+                            assert time.monotonic() < deadline, (label, i, current)
+                            time.sleep(0.005)
+                        assert current["elapsed"] and current["elapsed"] > 0, (
+                            label,
+                            i,
+                            current,
+                        )
+                        values.append(math.ceil(current["elapsed"]))
+                        assert expected(), (label, i)
+                    samples.setdefault(label, []).extend(values)
+                    values = samples[label]
+                    ordered = sorted(values)
+                    stats = dict(
+                        n=len(values),
+                        first=values[0],
+                        p50=ordered[math.ceil(0.5 * len(values)) - 1],
+                        p95=ordered[math.ceil(0.95 * len(values)) - 1],
+                        maximum=ordered[-1],
+                    )
+                    results[label] = stats
+                    print("GTK_GROUP_MS", label, stats, flush=True)
+
+                def key(symbol):
+                    linux["owned_window"](app.pid, key=symbol)
+
+                def filtering(i):
+                    def updated():
+                        wait(
+                            lambda: shown(10000 if i % 2 else 1000),
+                            "Native filtered count",
+                            5,
+                        )
+                        return True
+
+                    return lambda: key(0xFF08 if i % 2 else ord("9")), updated
+
+                measure("filter", filtering)
+
+                def folding(i):
+                    toggle = find(
+                        ("Expand" if i % 2 else "Collapse") + " Scale group 000",
+                        (Atspi.Role.PUSH_BUTTON,),
+                    )
+
+                    def activate():
+                        assert toggle.get_action_iface().do_action(0)
+
+                    def updated():
+                        wait(
+                            lambda: shown(10000 if i % 2 else 9000),
+                            "Native collapsed count",
+                            5,
+                        )
+                        return True
+
+                    return activate, updated
+
+                measure("collapse", folding)
+                group = find("Scale group 000", (Atspi.Role.PUSH_BUTTON,), prefix=True)
+                assert group.get_action_iface().do_action(0)
+                wait(lambda: shown(1000), "First group only", 10)
+                choose("Environment order", 1)
+                first = find("Scale 00999", (Atspi.Role.CHECK_BOX,))
+                first_index = first.get_parent().get_parent().get_index_in_parent()
+
+                def sorting(i):
+                    control = find("Environment order", (Atspi.Role.COMBO_BOX,))
+                    assert control.get_component_iface().grab_focus()
+                    expected = "Scale 00999" if i % 2 else "Scale 00000"
+
+                    def ordered():
+                        node = find(expected, (Atspi.Role.CHECK_BOX,))
+                        assert (
+                            node.get_parent().get_parent().get_index_in_parent()
+                            == first_index
+                        )
+                        return True
+
+                    return lambda: key(0xFF52 if i % 2 else 0xFF54), ordered
+
+                measure("sort", sorting)
+
+                initial = snapshot()
+                origin = saved("Scale group 000")["id"]
+                destination = saved("Scale group 010")["id"]
+
+                def member_ids(data, group):
+                    return sorted(
+                        m["profile_id"]
+                        for m in data["members"]
+                        if m["group_id"] == group
+                    )
+
+                selected = member_ids(initial, origin)
+                assert len(selected) == 1000
+
+                def moving(i):
+                    all_rows = find("Select all valid rows", (Atspi.Role.CHECK_BOX,))
+                    if not all_rows.get_state_set().contains(Atspi.StateType.CHECKED):
+                        assert all_rows.get_action_iface().do_action(0)
+                    picker = find("Move selected to group…", (Atspi.Role.COMBO_BOX,))
+                    menu = picker.get_child_at_index(0)
+                    option = next(
+                        menu.get_child_at_index(j)
+                        for j in range(menu.get_child_count())
+                        if menu.get_child_at_index(j).get_name() == "Scale group 010"
+                    )
+
+                    def activate():
+                        action = option.get_action_iface()
+                        assert action and action.do_action(0), (
+                            "Native group option",
+                            option.get_interfaces(),
+                        )
+
+                    def preview():
+                        find("Confirm move", (Atspi.Role.PUSH_BUTTON,))
+                        dialog = find("Move selected to group…", (Atspi.Role.DIALOG,))
+                        table = find("", (Atspi.Role.TABLE,), root=dialog)
+                        scroller = table.get_parent()
+                        assert scroller.get_component_iface().grab_focus(), (
+                            "Keyboard scrollable preview"
+                        )
+                        key(0xFF57)
+                        find("Scale 00999", contains=True, root=dialog)
+                        key(0xFF50)
+                        find("Scale 00000", contains=True, root=dialog)
+                        return True
+
+                    return activate, preview
+
+                def commit(i):
+                    confirm = find("Confirm move", (Atspi.Role.PUSH_BUTTON,))
+
+                    def activate():
+                        assert confirm.get_action_iface().do_action(0)
+
+                    def saved_and_restored():
+                        find("The move was saved and read back.", contains=True)
+                        assert member_ids(snapshot(), destination) == selected
+                        click("Restore original groups")
+                        find(
+                            "Return the moved environments to their original groups.",
+                            contains=True,
+                        )
+                        key(0xFF0D)
+                        find(
+                            "The original groups were restored and read back.",
+                            contains=True,
+                        )
+                        assert member_ids(snapshot(), origin) == selected
+                        click("Close")
+                        return True
+
+                    return activate, saved_and_restored
+
+                for i in range(3):
+                    measure("movePreview", moving, 1)
+                    measure("moveFeedback", commit, 1)
+                print(
+                    "GTK_GROUP_FUNCTIONAL PASS 100 groups/10k; 20 filters/folds/sorts; 3 actual 1000-row move/restore cycles",
+                    flush=True,
+                )
+                print(
+                    "GTK_GROUP_LONGTASK unmeasured: WebKit lacks the longtask entry type",
+                    flush=True,
+                )
+                return results
 
             def create(name, parent=None):
                 if parent:
@@ -561,9 +780,9 @@ def native_linux(args, agent, home):
 def run(args):
     with helpers["fixture_home"]("fury-tree-") as name, contextlib.ExitStack() as stack:
         home = Path(name)
-        if args.build_groups:
+        if args.build_ui:
             build = runpy.run_path(str(HERE / "verify-profile-workspace.py"))[
-                "group_build"
+                "workspace_build"
             ]
             stack.enter_context(build(home / "build", helpers["serve"]))
         source = home / "source"
@@ -581,7 +800,7 @@ def run(args):
                 dict(
                     id="",
                     project_id=project,
-                    name="Tree environment",
+                    name="Scale 00000" if args.group_scale else "Tree environment",
                     notes="Keep tree notes",
                     tags=["kept"],
                     status="ready",
@@ -597,31 +816,41 @@ def run(args):
                     last_opened_at=None,
                 ),
             )["id"]
-            original = agent.call("profiles.get", dict(id=profile))
-            if not args.native_only:
-                domain(agent, project, profile)
-                restore(args, agent, home, project, home / "restored-domain")
-                # Native acceptance uses the same project, not the independent
-                # backup copy; remove only owned fixture groups through the API.
-                snapshot = agent.call("profileGroups.list", dict(project_id=project))
-                for group in list(snapshot["groups"]):
+            if args.group_scale:
+                scale = runpy.run_path(str(HERE / "verify-profile-workspace.py"))[
+                    "group_scale"
+                ]
+                with scale(agent, source, project, profile):
+                    timings = native_linux(args, agent, home)
+                print("GTK_SQLITE PASS 10000 original memberships retained", flush=True)
+            else:
+                original = agent.call("profiles.get", dict(id=profile))
+                if not args.native_only:
+                    domain(agent, project, profile)
+                    restore(args, agent, home, project, home / "restored-domain")
+                    # Native acceptance uses the same project, not the independent
+                    # backup copy; remove only owned fixture groups through the API.
                     snapshot = agent.call(
-                        "profileGroups.edit",
-                        dict(
-                            project_id=project,
-                            edit=dict(
-                                expected_revision=snapshot["revision"],
-                                change=dict(action="delete", id=group["id"]),
-                            ),
-                        ),
+                        "profileGroups.list", dict(project_id=project)
                     )
-            if args.desktop:
-                (native_linux if linux else native_windows)(args, agent, home)
-                # The last native client may request the idle Agent to exit.
-                ensure_agent(agent)
-                kept = agent.call("profiles.get", dict(id=profile))
-                assert kept == original
-                restore(args, agent, home, project, home / "restored-native")
+                    for group in list(snapshot["groups"]):
+                        snapshot = agent.call(
+                            "profileGroups.edit",
+                            dict(
+                                project_id=project,
+                                edit=dict(
+                                    expected_revision=snapshot["revision"],
+                                    change=dict(action="delete", id=group["id"]),
+                                ),
+                            ),
+                        )
+                if args.desktop:
+                    (native_linux if linux else native_windows)(args, agent, home)
+                    # The last native client may request the idle Agent to exit.
+                    ensure_agent(agent)
+                    kept = agent.call("profiles.get", dict(id=profile))
+                    assert kept == original
+                    restore(args, agent, home, project, home / "restored-native")
         finally:
             agent.stop()
     assert not home.exists()
@@ -629,6 +858,17 @@ def run(args):
         "GROUP_TREE_CLEANUP: PASS native/agent/backup handles exited and exact owned scratch reclaimed",
         flush=True,
     )
+    if args.group_scale:
+        assert timings["filter"]["p95"] <= 300 and timings["sort"]["p95"] <= 300, (
+            timings
+        )
+        assert (
+            max(
+                timings[label]["maximum"]
+                for label in ("collapse", "movePreview", "moveFeedback")
+            )
+            <= 150
+        ), timings
 
 
 if __name__ == "__main__":
@@ -640,7 +880,7 @@ if __name__ == "__main__":
     parser.add_argument("--session-root", type=Path)
     parser.add_argument("--native-only", action="store_true")
     parser.add_argument(
-        "--build-groups",
+        "--build-ui",
         action="store_true",
         help="Serve an isolated production build for the Windows debug desktop",
     )
@@ -649,11 +889,20 @@ if __name__ == "__main__":
         action="store_true",
         help="Keep GTK captures in the disposable fixture instead of dist-win",
     )
+    parser.add_argument(
+        "--group-scale",
+        action="store_true",
+        help="Run native GTK interactions with 100 groups and 10k profiles",
+    )
     args = parser.parse_args()
+    if args.group_scale:
+        if args.native_only:
+            parser.error("--group-scale runs separately from --native-only")
+        args.isolated = True
     if args.isolated and (not linux or not args.desktop):
         parser.error("--isolated requires a Linux desktop")
-    if args.build_groups and (linux or not args.desktop):
-        parser.error("--build-groups requires a Windows debug desktop")
+    if args.build_ui and (linux or not args.desktop):
+        parser.error("--build-ui requires a Windows debug desktop")
     if not linux:
         os.environ.pop("FURY_SOCKET", None)
     if linux and not args.session_root:
@@ -700,6 +949,8 @@ if __name__ == "__main__":
                 command.append("--native-only")
             if args.isolated:
                 command.append("--isolated")
+            if args.group_scale:
+                command.append("--group-scale")
             process = subprocess.Popen(command, env=env, start_new_session=True)
             try:
                 assert process.wait(timeout=360) == 0, (

@@ -1570,9 +1570,9 @@ Windows，i5-14600KF，WebView2 150.0.4078.99，1280×800。调试版 Tauri 和 
 复测命令使用空闲的本机 5273 端口，工作台另需 9331。构建和截图随隔离目录回收。
 
 ```powershell
-python -B tools/verify-profile-workspace.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --group-performance --build-groups
-python -B tools/verify-profile-workspace.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --groups --build-groups
-python -B tools/verify-group-tree.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --core target/debug/missing-core.exe --build-groups
+python -B tools/verify-profile-workspace.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --group-performance --build-ui
+python -B tools/verify-profile-workspace.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --groups --build-ui
+python -B tools/verify-group-tree.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --core target/debug/missing-core.exe --build-ui
 ```
 
 首次隔离启动时页面先于 Tauri 桥就绪，改为限时等待。分组回归通过冲突复核、跨组恢复、
@@ -1603,3 +1603,63 @@ python3 -B tools/verify-group-tree.py --agent "$t/fury-agent" --desktop "$t/fury
 
 独立 WebKitGTK 探针返回的 `PerformanceObserver.supportedEntryTypes` 缺少 `longtask`。
 Linux 万行交互仍需实测，并取得主线程任务时长证据。长任务缺少计时数据时保持待验。
+
+### 42.2. EW23／EW25 千行预览与虚拟列表开销（2026-12-15）
+
+沿原移组面板保留全部条目，仅挂载可视行和缓冲区，表格声明总行数与每行索引。
+滚动区域支持键盘，移组／撤销仍提交完整 ID 集并核验全部回执。主环境表原来在每次
+列表变化后先挂载 150 行再缩回屏幕范围，现在按当前高度计算。缓存筛选、权限范围
+核验、组内排序和位置索引；真实状态／成员／权限变化仍更新。移除重复的计时逻辑与
+两平台造数，复用同一个事件到界面反馈观察器和 SQLite 数据集。测试的隔离构建参数
+统一为 `--build-ui`，由 `FURY_WORKSPACE_INDEX` 核对真实入口，既有安装与 dist 不变。
+
+最终前端 `index-Ctj8l303.js`，Windows 机器、引擎和样本方法沿本节。如下是新增
+双主题键盘预览回归同次运行的数据，单位 ms。长任务观察器可用，交互阶段零记录。
+
+| 操作 | 次数 | 首次 | p50 | p95 | 最大 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 筛选 | 20 | 49 | 37 | 45 | 49 |
+| 折叠 | 20 | 31 | 37 | 48 | 49 |
+| 排序 | 20 | 26 | 26 | 31 | 33 |
+| 移组预览 | 3 | 18 | 17 | 18 | 18 |
+| 确认反馈 | 3 | 13 | 13 | 13 | 13 |
+
+主表渲染峰值 31 行，千行预览挂载不足 80 行；双主题键盘到第 1,000 条再返回第一条，
+Tab 保持在对话框内。三轮真实移组／恢复后，SQLite 全部成员与环境记录一致。正常
+工作台原生回归通过收藏／视图／列、批量取消／冲突／重试／撤销、偏好恢复、重启和
+1k／10k 列表。10k 读取刷新 1,370 ms，18 行，搜索／滚动／筛选恢复 55 ms。分组回归
+通过实时状态排序冻结、拖拽、五轮 Home／End、总览和重启，10k 刷新搜索流程 277 ms。
+
+Linux 使用同一前端，私有 Xvfb、WebKitGTK 2.52.6、软件渲染、1280×800。观察器只在
+隔离构建中加载，用辅助功能文档标题回报计时，不改业务控件或请求。原生键盘和 AT-SPI
+驱动真实应用。输入 `Scale 0` 后交替补入／退格 `9`，各 20 次排序、筛选、折叠。
+20 个样本含第一次，预览和保存各三次。Windows 和 Linux 筛选词不同，分开记录。
+
+| 操作 | 次数 | 首次 | p50 | p95 | 最大 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 筛选 | 20 | 136 | 175 | 294 | 306 |
+| 折叠 | 20 | 180 | 144 | 249 | 263 |
+| 排序 | 20 | 107 | 140 | 174 | 195 |
+| 移组预览 | 3 | 56 | 51 | 56 | 56 |
+| 确认反馈 | 3 | 39 | 39 | 43 | 43 |
+
+三轮移动／恢复、键盘滚到预览首尾、完整 SQLite 环境与成员记录核验通过。清理先于
+阈值断言完成，命令因折叠超过 150 ms 退出 1，保留失败。窗口内计时首个基线在核验
+期间遍历辅助功能树，预览 699 ms；移除该遍历并按可视行渲染后为上表结果。未优化
+虚拟范围的中间版本折叠最慢 331 ms，修改范围后一次为 222 ms，最终为 263 ms，
+不删除慢样本。Linux 折叠和主线程>200 ms 的独立证据仍开放，EW23–26 父项不关闭。
+
+本轮曾把缓存 Hook 放在启动提前返回之后，真实启动复现空白，现均移至提前返回之前。
+重启测试改为等待真实作用域读取；启动桥用 Playwright 原生等待以应对首次导航。
+计时器回归覆盖无事件、延迟 DOM 与缺结果超时；构建注入验证拒绝重复注入和缺少 head。
+类型／未使用项、工作台逻辑与 Hook 检查、Python 检查通过。环境构建目录和本轮原生
+数据目录回收，历史证据保留。Linux 复测需先将计时模块加入独立生产构建再嵌入桌面：
+
+```sh
+export FRONTEND_DIST="/absolute/path/to/isolated/production-build"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/fury-cargo-target}"
+node tools/group-interaction-timing.mjs --instrument-build "$FRONTEND_DIST"
+export TAURI_CONFIG="$(python3 -c 'import json, os; print(json.dumps({"build": {"frontendDist": os.environ["FRONTEND_DIST"]}}))')"
+cargo +1.100.0 build --locked --offline -p fury-desktop --features tauri/custom-protocol --bin fury-desktop
+python3 -B tools/verify-group-tree.py --agent "$CARGO_TARGET_DIR/debug/fury-agent" --desktop "$CARGO_TARGET_DIR/debug/fury-desktop" --core /tmp/missing-core --group-scale
+```
