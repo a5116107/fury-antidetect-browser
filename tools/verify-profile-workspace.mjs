@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
-import {startGroupSample} from './group-interaction-timing.mjs';
+import {startGroupSample, summarizeGroupTimeline} from './group-interaction-timing.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 const require=createRequire(new URL('../desktop/package.json',import.meta.url));
 const ts=require('typescript');
+assert.throws(()=>summarizeGroupTimeline([]),/advancing timestamps/);
+assert.throws(()=>summarizeGroupTimeline([{type:'RenderingFrame',startTime:0,endTime:0}]),/advancing timestamps/);
+const timeline=summarizeGroupTimeline([{type:'RenderingFrame',startTime:1,endTime:1.04,children:[{type:'FunctionCall',startTime:1.01,endTime:1.03}]},{type:'EventDispatch',startTime:2,endTime:2.25}]);
+assert.equal(timeline.records,2);assert.equal(timeline.timedRecords,3);assert.equal(timeline.maximum,250);assert.equal(timeline.over200,1);
+console.log('WEBKIT_TIMELINE_VALIDATION: PASS rejects empty/zero clocks; nested records and >200ms detected');
 {
  const source=readFileSync(new URL('../desktop/src/csv.ts',import.meta.url),'utf8');
  const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
@@ -207,7 +212,39 @@ console.log('GROUP_PRESENTATION_LOGIC: PASS (scope completeness; natural/created
 
 if(process.argv.includes('--hooks')) {
  const {join}=await import('node:path'),{homedir}=await import('node:os');
- const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
+ const playwrightIndex=process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs');
+ const {chromium}=await import(pathToFileURL(playwrightIndex));
+ {
+  const {wsServer}=createRequire(pathToFileURL(playwrightIndex))('./lib/utilsBundle.js');
+  const {createServer}=await import('node:http'),{spawn}=await import('node:child_process');
+  const server=new wsServer({noServer:true});let scenario='valid';
+  const http=createServer((req,res)=>res.end('<input onclick="window.open(\'/socket/1/1/WebPage\')">'));
+  http.on('upgrade',(req,socket,head)=>server.handleUpgrade(req,socket,head,peer=>server.emit('connection',peer)));
+  server.on('connection',peer=>{
+   peer.send(JSON.stringify({method:'Target.targetCreated',params:{targetInfo:{targetId:'fixture',type:'page'}}}));
+   peer.on('message',raw=>{
+    const outer=JSON.parse(raw),inner=JSON.parse(outer.params.message);
+    if(scenario==='closed'){peer.close();return}
+    if(inner.method==='Timeline.stop')peer.send(JSON.stringify({method:'Target.dispatchMessageFromTarget',params:{targetId:'fixture',message:JSON.stringify({method:'Timeline.eventRecorded',params:{record:{type:'RenderingFrame',startTime:scenario==='zero'?0:1,endTime:scenario==='zero'?0:1.25}}})}}));
+    peer.send(JSON.stringify({method:'Target.dispatchMessageFromTarget',params:{targetId:'fixture',message:JSON.stringify({id:inner.id,...(scenario==='error'?{error:{code:-1,message:'fixture failure'}}:{result:{}})})}}));
+   });
+  });
+  await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve));
+  try {
+   for(const value of ['valid','zero','error','closed']) {
+    scenario=value;
+    const child=spawn(process.execPath,[fileURLToPath(new URL('./group-interaction-timing.mjs',import.meta.url)),'--trace-webkit','http://127.0.0.1:'+http.address().port],{stdio:['pipe','pipe','pipe']});
+    let stdout='',stderr='',sent=false;
+    child.stdout.on('data',data=>{stdout+=data;if(stdout.includes('WEBKIT_GROUP_TRACE_READY')&&!sent){sent=true;child.stdin.end('stop\n')}});
+    child.stderr.on('data',data=>stderr+=data);
+    const timeout=setTimeout(()=>child.kill(),12000);
+    const exit=await new Promise(resolve=>child.on('close',resolve));clearTimeout(timeout);
+    if(value==='valid') {assert.equal(exit,0,stderr);const result=JSON.parse(stdout.trim().split('\n').at(-1));assert.equal(result.maximum,250);assert.equal(result.over200,1)}
+    else assert.equal(exit,1,value+': '+stderr);
+    console.log('WEBKIT_TRACE_ENTRYPOINT: PASS',value);
+   }
+  } finally {for(const client of server.clients)client.terminate();server.close();await new Promise(resolve=>http.close(resolve));}
+ }
  const {build}=require('esbuild');
  const bundle=await build({stdin:{contents:`
   import React,{StrictMode,useLayoutEffect} from 'react';
@@ -256,6 +293,12 @@ if(process.argv.includes('--hooks')) {
    returned.update(p=>({...p,favorites:[...p.favorites,'local:concurrent']}));
    returned.update(p=>({...p,columns:['notes']}));await flush();
    if(read('A').favorites.length!==2||read('A').columns.join()!=='notes')throw Error('Functional edit replaced newer preferences');
+   const beforeFold=window.activeWorkspace.prefs.favorites;
+   window.activeWorkspace.update(p=>({...p,grouping:{...p.grouping,collapsed:['local:p:g']}}));await flush();
+   if(window.activeWorkspace.prefs.favorites!==beforeFold)throw Error('Folding a group invalidated the favorite filter cache');
+   window.activeWorkspace.update(p=>({...p,favorites:[...p.favorites,'local:first']}));await flush();
+   if(window.activeWorkspace.prefs.favorites!==beforeFold)throw Error('Normalized unchanged favorites invalidated the filter cache');
+   window.activeWorkspace.update(p=>({...p,grouping:{...p.grouping,collapsed:[]}}));await flush();
    const actualSet=Storage.prototype.setItem;
    Storage.prototype.setItem=function(k,v){if(k===key('A'))throw new DOMException('Fixture quota','QuotaExceededError');return actualSet.call(this,k,v)};
    window.activeWorkspace.update(p=>({...p,favorites:[...p.favorites,'local:window-only']}));await flush();

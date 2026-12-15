@@ -54,6 +54,9 @@ export function useProfileWorkspace(scope: string) {
       }
       return false;
     }
+    // Normalization must not invalidate the 10k-row filter for a layout edit.
+    const favorites = latest.current.prefs.favorites;
+    if (clean.favorites.length === favorites.length && clean.favorites.every((key, index) => key === favorites[index])) clean.favorites = favorites;
     let error: WorkspaceError = "";
     try { localStorage.setItem(key, JSON.stringify(clean)); }
     catch { error = "pw.storageFailed"; }

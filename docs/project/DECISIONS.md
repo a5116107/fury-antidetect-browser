@@ -3705,3 +3705,25 @@ A rejected initial write keeps the previous result and its pending save. Once
 accepted, keep the running fence until completion. After a terminal write fails,
 refresh retries that status while history stays read-only. The warning is transient
 and survives only in the current Agent. See PRODUCT_MATURITY §28 for restart tests.
+
+## 2026-12-15 — Group projection reuse and native timing
+
+Keep equal normalized favorites referentially stable; folding a group must not
+invalidate the 10k-row filter. Share virtual-range calculation between reset and
+scroll. Reuse unchanged group row order and member keys without caching across
+data, sorting, proxy or permission changes. ENVIRONMENT_WORKSPACE §42.3 records
+the failing regression, native Win/Linux flows and preserved slow samples.
+
+WebKit Timeline alone returned zero timestamps. Page.enable starts its execution
+clock in the tested GTK runtime. Reject empty/all-zero traces rather than claim
+no long tasks; exercise real CLI success, zero-clock, protocol-error and early-
+close outcomes. One full native group run passed unchanged performance limits.
+A same-binary identity check later failed folding at256ms while host CPU was100%.
+Preserve both runs and keep repeat performance open; the runtime entry was
+index-D59tHjaq.js and recorded spans stayed below200ms. Host load is correlated,
+not proof of the cause of every slow sample. Do not stop unrelated workloads.
+
+Automatic approval rejected Remove-Item for the task-created empty directory
+`C:\Users\Administrator\AppData\Local\Temp\fury-webkit-trace-check-TUFmIp`
+before execution (blocked by policy). It contains 0 files and 0 payload bytes;
+the host/operator owns release of this cleanup. No alternate deletion attempt.

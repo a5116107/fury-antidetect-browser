@@ -197,14 +197,29 @@ export function ProfileTable({
   }, p => [p.origin, p.project_id, manualRanks?.get(profileKey(p)), profileKey(p)]);
 
   const ungrouped = sections ? null : given;
-  const latestItems: Item[] = useMemo(() => sections ? sections.flatMap(section => [
-    {kind: "group", section} as Item,
-    ...(section.collapsed || section.projectHeader ? [] : ordered(section.profiles, section.sort ? {...sort, ...section.sort} : sort).map(profile => ({kind: "profile", profile, section} as Item))),
-  ]) : ordered(given).map(profile => ({kind: "profile", profile})), [sections, ungrouped, sort.key, sort.dir, manualRanks, proxyActions, local, me?.user_id, thisMachine]);
+  // Unchanged group projections retain their sorted rows across other folds.
+  const sectionItems = useMemo(() => new WeakMap<ProfileSection, Item[]>(), [sort.key, sort.dir, manualRanks, proxyActions, local, me?.user_id, thisMachine]);
+  const latestItems: Item[] = useMemo(() => sections ? sections.flatMap(section => {
+    let items = sectionItems.get(section);
+    if (!items) {
+      items = [{kind: "group", section}, ...(section.collapsed || section.projectHeader ? [] : ordered(section.profiles, section.sort ? {...sort, ...section.sort} : sort).map(profile => ({kind: "profile", profile, section} as Item)))];
+      sectionItems.set(section, items);
+    }
+    return items;
+  }) : ordered(given).map(profile => ({kind: "profile", profile})), [sections, ungrouped, sectionItems]);
   // Do not freeze a profile beneath its former group when another client
   // moves it. Only business-order changes within the same identities/scope
   // wait for focus release; structural/permission changes apply immediately.
-  const structureKey = useMemo(() => latestItems.map(item => `${itemKey(item)}:${item.kind === "profile" ? item.section?.ref ?? "" : "header"}`).sort().join("|"), [latestItems]);
+  const memberKeys = useMemo(() => new WeakMap<Profile[], string>(), []);
+  const structureKey = useMemo(() => {
+    const keysOf = (rows: Profile[]) => {
+      let keys = memberKeys.get(rows);
+      if (keys === undefined) {keys = JSON.stringify(rows.map(profileKey).sort()); memberKeys.set(rows, keys);}
+      return keys;
+    };
+    return sections ? JSON.stringify(sections.map(section => [section.ref,
+      section.collapsed || section.projectHeader ? "header" : keysOf(section.profiles)]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)) : keysOf(given);
+  }, [sections, ungrouped, memberKeys]);
   const holdKey = `${interactionKey}:${sort.key}:${sort.dir}:${structureKey}`;
   const [held, setHeld] = useState<{scope: string; keys: string[]} | null>(null);
   const [drag, setDrag] = useState<{scope: string; item: Item; revision: number} | null>(null);
@@ -237,7 +252,7 @@ export function ProfileTable({
   // average, and the buffer absorbs the difference.
   const tableRef = useRef<HTMLTableElement>(null);
   const [rowHeight, setRowHeight] = useState(58);
-  const [range, setRange] = useState({ start: 0, end: BUFFER * 2 + 12 });
+  const [range, setRange] = useState({ start: 0, end: BUFFER + 12 });
   const windowed = items.length > WINDOW_FROM;
   const rowIdentity = useMemo(() => items.map(itemKey).join("|"), [items]);
   const focusOrder = useRef<string | null>(null);
@@ -245,11 +260,10 @@ export function ProfileTable({
   useLayoutEffect(() => {
     const scroller = tableRef.current?.parentElement;
     const focusIndex = focusOrder.current ? items.findIndex(item => itemKey(item) === focusOrder.current) : -1;
-    const start = windowed && focusIndex >= 0 ? Math.max(0, focusIndex - BUFFER) : 0;
-    if (scroller) scroller.scrollTop = focusIndex >= 0 && windowed ? start * rowHeight : 0;
-    const visibleCount = Math.ceil((scroller?.clientHeight || 600) / rowHeight) + BUFFER * 2;
-    const end = Math.min(items.length, start + visibleCount);
-    setRange(old => old.start === start && old.end === end ? old : {start, end});
+    const top = windowed && focusIndex >= 0 ? Math.max(0, focusIndex - BUFFER) * rowHeight : 0;
+    if (scroller) scroller.scrollTop = top;
+    const next = windowRange(items.length, scroller?.scrollTop ?? top, scroller?.clientHeight || 600, rowHeight);
+    setRange(old => old.start === next.start && old.end === next.end ? old : next);
   }, [rowIdentity, sort.key, sort.dir, focusGeneration]);
   useLayoutEffect(() => {
     if (!focusOrder.current) return;
@@ -262,11 +276,8 @@ export function ProfileTable({
     const scroller = tableRef.current?.parentElement;
     if (!scroller) return;
     const update = () => {
-      const top = scroller.scrollTop;
-      const view = scroller.clientHeight || 600;
-      const start = Math.max(0, Math.floor(top / rowHeight) - BUFFER);
-      const end = Math.min(items.length, Math.ceil((top + view) / rowHeight) + BUFFER);
-      setRange((r) => (r.start === start && r.end === end ? r : { start, end }));
+      const next = windowRange(items.length, scroller.scrollTop, scroller.clientHeight || 600, rowHeight);
+      setRange(old => old.start === next.start && old.end === next.end ? old : next);
     };
     update();
     scroller.addEventListener("scroll", update, { passive: true });
@@ -706,3 +717,8 @@ const WINDOW_FROM = 150;
 /** Rows rendered beyond each edge of the viewport, so a wheel tick never
  *  reaches a blank row before the next range is set. */
 const BUFFER = 12;
+
+function windowRange(count: number, top: number, height: number, rowHeight: number) {
+  return {start: Math.max(0, Math.floor(top / rowHeight) - BUFFER),
+    end: Math.min(count, Math.ceil((top + height) / rowHeight) + BUFFER)};
+}

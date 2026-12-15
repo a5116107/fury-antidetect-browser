@@ -242,7 +242,7 @@ def native_linux(args, agent, home):
     evidence = home if args.isolated else HERE.parent / "dist-win"
     Atspi.init()
     Atspi.set_timeout(1500, 1500)
-    app = None
+    app = trace = None
     with (home / "desktop.log").open("wb") as log:
         try:
             env = {
@@ -254,6 +254,13 @@ def native_linux(args, agent, home):
                 "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
             }
             env.pop("WAYLAND_DISPLAY", None)
+            if args.group_trace:
+                import socket
+
+                with socket.socket() as listener:
+                    listener.bind(("127.0.0.1", 0))
+                    trace_endpoint = f"127.0.0.1:{listener.getsockname()[1]}"
+                env["WEBKIT_INSPECTOR_HTTP_SERVER"] = trace_endpoint
             app = subprocess.Popen(
                 [str(args.desktop.resolve())], env=env, stdout=log, stderr=log
             )
@@ -405,6 +412,27 @@ def native_linux(args, agent, home):
                     )
 
                 sample()
+                if args.group_trace:
+                    import select
+
+                    trace = subprocess.Popen(
+                        [
+                            "node",
+                            str(HERE / "group-interaction-timing.mjs"),
+                            "--trace-webkit",
+                            f"http://{trace_endpoint}",
+                        ],
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=log,
+                        text=True,
+                    )
+                    assert select.select([trace.stdout], [], [], 15)[0], (
+                        "WebKit trace ready timeout"
+                    )
+                    assert (
+                        trace.stdout.readline().strip() == "WEBKIT_GROUP_TRACE_READY"
+                    ), "WebKit trace initialized"
                 fill("Search by name, tag or proxy", "Scale 0")
 
                 def shown(n):
@@ -589,10 +617,16 @@ def native_linux(args, agent, home):
                     "GTK_GROUP_FUNCTIONAL PASS 100 groups/10k; 20 filters/folds/sorts; 3 actual 1000-row move/restore cycles",
                     flush=True,
                 )
-                print(
-                    "GTK_GROUP_LONGTASK unmeasured: WebKit lacks the longtask entry type",
-                    flush=True,
-                )
+                if trace:
+                    output, _ = trace.communicate("stop\n", timeout=15)
+                    assert trace.returncode == 0, "WebKit timeline completed"
+                    results["mainThread"] = json.loads(output)
+                    print("GTK_GROUP_MAIN_THREAD", results["mainThread"], flush=True)
+                else:
+                    print(
+                        "GTK_GROUP_LONGTASK unmeasured: run --group-trace for native WebKit timeline",
+                        flush=True,
+                    )
                 return results
 
             def create(name, parent=None):
@@ -767,6 +801,18 @@ def native_linux(args, agent, home):
                 )
             raise
         finally:
+            if trace:
+                if trace.poll() is None:
+                    trace.terminate()
+                    try:
+                        trace.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        trace.kill()
+                        trace.wait(timeout=5)
+                if trace.stdin and not trace.stdin.closed:
+                    trace.stdin.close()
+                if trace.stdout:
+                    trace.stdout.close()
             if app and app.poll() is None:
                 with contextlib.suppress(Exception):
                     linux["owned_window"](app.pid, close=True)
@@ -859,6 +905,8 @@ def run(args):
         flush=True,
     )
     if args.group_scale:
+        if args.group_trace:
+            assert timings["mainThread"]["maximum"] <= 200, timings["mainThread"]
         assert timings["filter"]["p95"] <= 300 and timings["sort"]["p95"] <= 300, (
             timings
         )
@@ -894,7 +942,14 @@ if __name__ == "__main__":
         action="store_true",
         help="Run native GTK interactions with 100 groups and 10k profiles",
     )
+    parser.add_argument(
+        "--group-trace",
+        action="store_true",
+        help="Record the native WebKit main-thread timeline during --group-scale",
+    )
     args = parser.parse_args()
+    if args.group_trace and not args.group_scale:
+        parser.error("--group-trace requires --group-scale")
     if args.group_scale:
         if args.native_only:
             parser.error("--group-scale runs separately from --native-only")
@@ -951,6 +1006,8 @@ if __name__ == "__main__":
                 command.append("--isolated")
             if args.group_scale:
                 command.append("--group-scale")
+            if args.group_trace:
+                command.append("--group-trace")
             process = subprocess.Popen(command, env=env, start_new_session=True)
             try:
                 assert process.wait(timeout=360) == 0, (

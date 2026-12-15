@@ -516,8 +516,14 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
   const groupData = active ? groupWorkspace.data : null;
   const overview = active ? null : groupOverview;
   const groupsComplete = useMemo(() => !!active && !!groupData && completeGroupScope(active, groupData, profiles), [active, groupData, profiles]);
-  const sections = useMemo(() => !active ? overviewSections(overview ?? [], profiles, matches, workspace.prefs.grouping) : groupData && groupsComplete ? profileSections(active, groupData, matches, workspace.prefs.grouping)
-    .filter(section => !workspace.prefs.grouping.selected || !workspace.prefs.grouping.selected.startsWith(`${active.origin}:${active.id}:`) || (section.ref === workspace.prefs.grouping.selected || section.ancestors?.some(id => groupRef(active, id) === workspace.prefs.grouping.selected))) : undefined, [active, overview, groupData, groupsComplete, profiles, matches, workspace.prefs.grouping]);
+  // A personal fold/sort changes presentation, not the 10k-row partition.
+  const groupedSections = useMemo(() => active && groupData && groupsComplete ? profileSections(active, groupData, matches, {...workspace.prefs.grouping, collapsed: [], profileSorts: {}}) : undefined,
+    [active, groupData, groupsComplete, matches, workspace.prefs.grouping.sort.key, workspace.prefs.grouping.sort.dir]);
+  const sections = useMemo(() => !active ? overviewSections(overview ?? [], profiles, matches, workspace.prefs.grouping) : groupedSections?.map(section => {
+    const collapsed = workspace.prefs.grouping.collapsed.includes(section.ref), sort = workspace.prefs.grouping.profileSorts[section.ref];
+    return collapsed || sort ? {...section, collapsed, sort} : section;
+  }).filter(section => !workspace.prefs.grouping.selected || !workspace.prefs.grouping.selected.startsWith(`${active.origin}:${active.id}:`) || (section.ref === workspace.prefs.grouping.selected || section.ancestors?.some(id => groupRef(active, id) === workspace.prefs.grouping.selected))),
+    [active, overview, groupedSections, profiles, matches, workspace.prefs.grouping]);
   const shown = sections ? sections.flatMap(section => section.collapsed || section.projectHeader ? [] : section.profiles) : matches;
   const groupRanks = useMemo(() => active && groupData ? new Map(groupData.members.map(m => [`${active.origin}:${m.profile_id}`, m.rank]))
     : new Map((overview ?? []).flatMap(scope => scope.data && !scope.error ? scope.data.members.map(m => [`${scope.project.origin}:${m.profile_id}`, m.rank] as const) : [])), [active, groupData, overview]);
