@@ -143,11 +143,16 @@ textarea {
 
 /* ---- layout ------------------------------------------------------------ */
 
+/* Keep focus scrolling inside the panels. At page zoom, 100vh scales past
+   the window while a percentage of the containing block still fits it. */
+html, body, #root, .app {
+  height: 100%;
+}
+
 .app {
   display: grid;
   grid-template-columns: 184px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  height: 100vh;
 }
 
 .sidebar {
@@ -298,6 +303,11 @@ textarea {
   border-radius: var(--r-lg);
   background: var(--surface);
 }
+
+/* Wrapped filters need their own scroll range before they squeeze the
+   group controls and the virtual list down to a zero-height scrollport. */
+.main:has(> .tableWrap) { overflow: auto; }
+.main > .tableWrap { min-height: min(14rem, 100%); }
 
 .grid {
   width: 100%;
@@ -3404,7 +3414,10 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 }
 @media(max-width:600px) { .cookieFields { grid-template-columns:1fr; } }
 /* Project-local business groups reuse the workspace surface and controls. */
-.profileGroupNav { margin: var(--s-2) 0 var(--s-3) var(--s-3); padding-left: var(--s-2); border-left: 1px solid var(--line); }
+/* WebKitGTK's overlay scrollbar intercepts the last 21px of a scrolling
+   nav. Reserve that edge without widening the sidebar or hiding leaf names. */
+.sidebar nav:has(.profileGroupNav) { margin-right: calc(-1 * var(--s-2)); padding-right: var(--s-5); }
+.profileGroupNav { margin: var(--s-2) 0 var(--s-3) var(--s-1); padding-left: var(--s-1); border-left: 1px solid var(--line); }
 .profileGroupNavTitle, .profileGroupNavRow, .profileGroupHeading { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .profileGroupNavTitle { color: var(--text-dim); font-size: 12px; justify-content: space-between; }
 .profileGroupNavRow .profileGroupLink { flex: 1; min-width: 0; }
@@ -3412,11 +3425,12 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 .profileGroupDraft { display: grid; gap: var(--s-2); margin: var(--s-2) 0; }
 .profileGroupDraft input, .profileGroupDraft select, .profileGroupSort select { width: 100%; min-width: 0; margin-top: var(--s-1); }
 .profileGroupTree { display: flex; flex-direction: column; gap: var(--s-1); list-style: none; margin: var(--s-1) 0; padding: 0; min-width: 0; }
-.profileGroupTree .profileGroupTree { margin-left: var(--s-1); padding-left: var(--s-1); border-left: 1px solid var(--line); }
+.profileGroupTree .profileGroupTree { padding-left: var(--s-1); border-left: 1px solid var(--line); }
 .profileGroupTree > li { min-width: 0; }
 .profileGroupBranch { flex: 0 0 16px; width: 16px; padding: 0; }
 .profileGroupTree .profileGroupNavRow { gap: var(--s-1); }
-.profileGroupTree .profileGroupLink { padding-inline: var(--s-1); }
+.profileGroupTree .profileGroupLink { padding-inline: var(--s-1); gap: var(--s-1); }
+.profileGroupNavRow .profileGroupLink + button { padding-inline: var(--s-2); }
 .profileGroupDraft .row { flex-wrap: wrap; }
 .profileGroupSort { display: block; margin-top: var(--s-3); color: var(--text-dim); }
 .profileGroupMenu { display: flex; flex-wrap: wrap; padding: var(--s-1) 0 var(--s-2) var(--s-2); }
@@ -3441,12 +3455,13 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 .grid tr[data-drop="before"] > td { box-shadow: inset 0 2px var(--accent); }
 .grid tr[data-drop="after"] > td { box-shadow: inset 0 -2px var(--accent); }
 .profileGroupOrderFeedback { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-4); color: var(--warn); font-size: 12px; }
-.profileGroupMove { width: min(860px, calc(100vw - 32px)); height: auto; max-height: 90vh; }
+.scrim:has(> .profileGroupMove) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.profileGroupMove { width: min(860px, calc(100% - 32px)); height: auto; max-height: 90%; }
 .profileGroupMove .modalHead { display: block; }
 .profileGroupMove .modalHead p { margin: var(--s-2) 0 0; line-height: 1.6; }
-.profileGroupMoveBody { padding: 0 var(--s-5) var(--s-4); overflow: auto; min-height: 0; }
+.profileGroupMoveBody { display: flex; flex-direction: column; padding: 0 var(--s-5) var(--s-4); overflow: auto; min-height: 0; }
 .profileGroupMoveBody > p { font-size: 13px; line-height: 1.6; margin-block: var(--s-3); }
-.profileGroupMoveRows { overflow: auto; max-height: 42vh; border: 1px solid var(--line); border-radius: var(--r); }
+.profileGroupMoveRows { overflow: auto; min-height: 6rem; max-height: 42vh; border: 1px solid var(--line); border-radius: var(--r); }
 .profileGroupMoveRows .grid { min-width: 600px; table-layout: fixed; }
 .profileGroupMoveRows th:first-child { width: 40%; }
 .profileGroupMoveRows th:last-child { width: 20%; }

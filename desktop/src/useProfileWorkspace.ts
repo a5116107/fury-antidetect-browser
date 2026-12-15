@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useRef, useState } from "react";
-import { newWorkspacePrefs, sanitizeWorkspace, type WorkspacePrefs } from "./profileWorkspace";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { newWorkspacePrefs, sameKeys, sanitizeWorkspace, type WorkspacePrefs } from "./profileWorkspace";
 
 const legacySortKey = "fury.sort.profiles";
 
@@ -54,9 +54,10 @@ export function useProfileWorkspace(scope: string) {
       }
       return false;
     }
-    // Normalization must not invalidate the 10k-row filter for a layout edit.
-    const favorites = latest.current.prefs.favorites;
-    if (clean.favorites.length === favorites.length && clean.favorites.every((key, index) => key === favorites[index])) clean.favorites = favorites;
+    // Keep the filter and sidebar stable across unrelated table edits.
+    const {favorites, grouping} = latest.current.prefs;
+    if (sameKeys(clean.favorites, favorites)) clean.favorites = favorites;
+    if (sameKeys(clean.grouping.treeCollapsed ?? [], grouping.treeCollapsed ?? [])) clean.grouping.treeCollapsed = grouping.treeCollapsed;
     let error: WorkspaceError = "";
     try { localStorage.setItem(key, JSON.stringify(clean)); }
     catch { error = "pw.storageFailed"; }
@@ -81,11 +82,14 @@ export function useProfileWorkspace(scope: string) {
     else setState(latest.current);
     return () => { owner.live = false; };
   }, [owner]);
-  return { prefs: visible.prefs, error: visible.error, isCurrent, update: (change: (p: WorkspacePrefs) => WorkspacePrefs) => {
+  // The callback belongs to one operator session. Each edit reads the latest
+  // preferences, including writes made after a confirmation dialog opened.
+  const update = useCallback((change: (p: WorkspacePrefs) => WorkspacePrefs) => {
     if (!isCurrent()) return false;
     const before = latest.current.prefs, after = change(before);
     return after === before || save(after);
-  }, reset: () => {
+  }, [owner]);
+  return { prefs: visible.prefs, error: visible.error, isCurrent, update, reset: () => {
     const {error, prefs} = latest.current;
     if (error === "pw.groupingInvalid") return save(prefs);
     return error === "pw.storageInvalid" && save(newWorkspacePrefs(), true);

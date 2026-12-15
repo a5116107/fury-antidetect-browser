@@ -2480,6 +2480,18 @@ installed-before／installed-identity.json与恢复截图。运行故障RED保�
 原始14项仍11 verified／3 partial，§37用户报告修复已完成，不关闭供应商、
 实体手机、发行签名／跨物理机和WSLg输入等独立外部验收。
 
+### 37.2 PM14 首次读取桌面状态失败后的重试（2026-12-16）
+
+`api.shell()` 首次拒绝时，`App` 在一组 Hook 前提前渲染错误页。真实 React 在第二次
+渲染报告 `Rendered fewer hooks than expected`，导致错误提示和重试按钮都消失。
+现在启动中、读取失败和正常显示三条路径的 Hook 顺序一致。首次读取失败显示原因，
+键盘聚焦 `Try again` 并按 Enter 会重新加载页面。后续读取成功后，设置入口重新可用。
+
+`node tools/test-updates.mjs` 在 Edge 中挂载真实 `App`，通过 StrictMode 注入首次读取失败，
+检查错误原文、Enter 触发的页面重载、加载成功后重试按钮消失和设置入口出现。
+11 项通过，0 项失败。测试隔离了桌面接口。`agent_ready=false` 属于成功读取状态后发现后台服务尚未就绪，
+其原生验证见 §37.1。发行签名和跨物理机恢复仍按 PM14 原验收范围单独跟踪。
+
 ## 38. AliasMode差距补齐方案与可执行任务（2026-12-05）
 
 ### 38.1 目标、基线与保持项

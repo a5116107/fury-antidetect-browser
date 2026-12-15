@@ -17,7 +17,7 @@ const bundle = await build({stdin: {contents: `
   import {App} from './src/App';
   import {api, ApiError} from './src/api';
   const shell = api.shell().then(value => ({...value,mode:'local'}));
-  api.shell = () => shell;
+  api.shell = () => window.failShell ? Promise.reject(new Error('Shell unavailable')) : shell;
   api.projects = async () => [];
   window.calls = {network:[], config:[], install:[], progress:[]};
   const pending = kind => new Promise((resolve,reject) => calls[kind].push({
@@ -37,7 +37,7 @@ const version = (status,latest=null) => ({current:'1.0.0',status,latest,notes:nu
 const release = version('available','2.0.0');
 const download = {stage:'downloading',received:40,total:100,error:null};
 
-async function setup(t, {auto='on',strict=false,dismissed=false}={}) {
+async function setup(t, {auto='on',strict=false,dismissed=false,failShell=false}={}) {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -52,10 +52,14 @@ async function setup(t, {auto='on',strict=false,dismissed=false}={}) {
     localStorage.setItem('fury.update.auto',auto);
     if (dismissed) localStorage.setItem('fury.update.dismissed','2.0.0');
   }, {auto,dismissed});
-  await page.addScriptTag({content:bundle.outputFiles[0].text});
-  await page.evaluate(strict => mount(strict),strict);
+  const mountApp = async () => {
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    await page.evaluate(strict => mount(strict),strict);
+  };
+  if (failShell) await page.evaluate(() => {window.failShell=true});
+  await mountApp();
   const button = name => page.getByRole('button',{name,exact:true});
-  await button('Settings').waitFor();
+  await button(failShell?'Try again':'Settings').waitFor();
   const count = kind => page.evaluate(k => calls[k].length,kind);
   const reply = async (kind,index,value,error=false) => {
     await page.evaluate(([k,i,v,fail]) => calls[k][i][fail?'fail':'resolve'](v),[kind,index,value,error]);
@@ -67,8 +71,17 @@ async function setup(t, {auto='on',strict=false,dismissed=false}={}) {
     await button('Check for updates').waitFor();
   };
   const toggle = page.getByRole('checkbox',{name:/Fury/});
-  return {page,button,about,toggle,count,reply,install:button('Update')};
+  return {page,button,about,toggle,count,reply,mountApp,install:button('Update')};
 }
+
+test('a failed initial shell read keeps the error and keyboard retry available',async t => {
+  const {page,button,mountApp} = await setup(t,{strict:true,failShell:true});
+  await page.getByText('Shell unavailable',{exact:true}).waitFor();
+  await Promise.all([page.waitForEvent('load'),button('Try again').press('Enter')]);
+  await mountApp();
+  await button('Settings').waitFor();
+  assert.equal(await button('Try again').count(),0);
+});
 
 test('StrictMode starts one check and slow checks do not overlap',async t => {
   const {page,count,reply} = await setup(t,{strict:true});

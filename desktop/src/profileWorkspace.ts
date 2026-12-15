@@ -2,6 +2,8 @@
 import type { Profile, Project } from "./api";
 import type { SortState } from "./sort";
 
+export const sameKeys = (a: readonly string[], b: readonly string[]) => a === b || (a.length === b.length && a.every((key, index) => key === b[index]));
+
 export const PROFILE_COLUMNS = ["project", "proxy", "status", "lastOpened", "notes"] as const;
 const PROFILE_SORT_KEYS = ["name", "project", "proxy", "status", "lastOpened", "manual"] as const;
 export type ProfileColumn = typeof PROFILE_COLUMNS[number];

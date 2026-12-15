@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProfileGroupEdit, type ProfileGroupSnapshot, type Project } from "./api";
 import { groupRef, type GroupScope } from "./profileGroups";
 
@@ -39,7 +39,7 @@ export function useProfileGroups(operatorScope: string, project: Project | null,
     const timer = setInterval(poll, 5000);
     return () => { clearInterval(timer); ++epoch.current; };
   }, [key, enabled, refresh]);
-  const apply = async (change: ProfileGroupEdit["change"], expectedRevision?: number): Promise<ProfileGroupSnapshot | null> => {
+  const apply = useCallback(async (change: ProfileGroupEdit["change"], expectedRevision?: number): Promise<ProfileGroupSnapshot | null> => {
     const snapshot = latest.current;
     if (!project || !key || snapshot.key !== key || !snapshot.data || snapshot.error || writing.current) return null;
     writing.current = true; ++epoch.current;
@@ -57,7 +57,7 @@ export function useProfileGroups(operatorScope: string, project: Project | null,
       }
       return null;
     } finally { writing.current = false; }
-  };
+  }, [key, project?.id, project?.origin]);
   return { ...visible, refresh, apply };
 }
 
@@ -92,5 +92,5 @@ export function useProfileGroupOverview(operatorScope: string, scopes: GroupScop
     void cycle();
     return () => {stopped = true; clearTimeout(timer);};
   }, [key, enabled]);
-  return scopes.map(project => ({project, ...(state.key === key ? state.entries[groupRef(project, null)] : undefined) ?? {data: null}}));
+  return useMemo(() => scopes.map(project => ({project, ...(state.key === key ? state.entries[groupRef(project, null)] : undefined) ?? {data: null}})), [scopes, key, state]);
 }

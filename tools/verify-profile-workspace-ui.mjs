@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
+import {inspectGroupControl} from './group-visual.mjs';
 import {startGroupSample} from './group-interaction-timing.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -16,6 +17,32 @@ const wait=async(f,message,ms=12000)=>{const end=Date.now()+ms;while(Date.now()<
 const button=name=>page.getByRole('button',{name,exact:true});
 const search=()=>page.locator('#profile-search');
 const row=name=>page.locator('.tableWrap tr[data-row]').filter({has:page.getByRole('checkbox',{name,exact:true})});
+const selectAll=page.locator('.tableWrap thead input[type=checkbox]');
+const clearSelection=async()=>{
+  await page.locator('.bulk').getByRole('button',{name:'清除',exact:true}).click();
+  assert.equal(await page.locator('.bulk').count(),0);
+  assert.equal(await selectAll.evaluate(el=>el.checked||el.indeterminate),false);
+};
+const checkBounds=async(name,first,last)=>{
+  assert.equal(await button(`上移${name}`).isDisabled(),first,`First sibling: ${name}`);
+  assert.equal(await button(`下移${name}`).isDisabled(),last,`Last sibling: ${name}`);
+};
+// Spacer heights and scroll offsets must both be in layout pixels.
+const checkVirtualZoom=async(scroller,zoom,selector,count)=>{
+  const lengths=await scroller.evaluate(async (el,{zoom,selector})=>{
+    document.documentElement.style.zoom=String(zoom);
+    const settle=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    await settle();
+    el.scrollTop=el.scrollHeight/2;
+    await settle();
+    const rows=[...el.querySelectorAll(selector)];
+    const rowHeight=rows.reduce((sum,row)=>sum+row.offsetHeight,0)/rows.length;
+    const height=el.querySelector('tbody').offsetHeight;
+    return {rowHeight,height,rows:rows.length};
+  },{zoom,selector});
+  assert.ok(lengths.rows>0&&lengths.rows<100&&Math.abs(lengths.height/count-lengths.rowHeight)<=3,
+    `Zoom ${zoom} must retain one logical row per item in ${selector}: ${JSON.stringify(lengths)}`);
+};
 const settings=async(theme)=>{await button('设置').click();if(theme)await button(theme).click();await button('完成').click()};
 try {
   await page.waitForLoadState('domcontentloaded');
@@ -140,6 +167,9 @@ try {
     const project=(await invoke('projects')).find(p=>p.name==='Tree workspace');
     const snapshot=()=>invoke('profile_groups',{origin:'local',projectId:project.id,edit:null});
     const group=name=>nav.getByRole('button',{name:new RegExp('^'+name+'(?:\\s+\\d+)?$')});
+    const checkCounts=async expected=>{
+      for(const [name,count] of Object.entries(expected)) assert.equal(await group(name).locator('.count').textContent(),String(count),`Subtree count: ${name}`);
+    };
     const actions=async name=>nav.getByRole('button',{name:name+'的分组操作',exact:true}).click();
     const create=async(name,parent)=>{if(parent){await actions(parent);await nav.getByRole('button',{name:'新建子组',exact:true}).click()}else await nav.getByRole('button',{name:'新建分组',exact:true}).click();await draft().getByRole('textbox',{name:'分组名称'}).fill(name);await draft().getByRole('button',{name:'保存',exact:true}).click();await draft().waitFor({state:'detached'});await group(name).waitFor()};
     if(mode==='tree-reopen'){
@@ -154,15 +184,27 @@ try {
     }else if(mode==='tree-main'){
       await create('Operations');await create('US sites','Operations');await create('Pending','US sites');await create('Europe sites','Operations');
       let data=await snapshot();const names=Object.fromEntries(data.groups.map(g=>[g.name,g.id]));assert.equal(data.groups.find(g=>g.name==='Pending').parent_id,names['US sites']);
+      await checkCounts({Operations:0,'US sites':0,Pending:0,'未分组':1});
       await row('Tree environment').getByRole('checkbox').check();await page.getByRole('combobox',{name:'移动所选到分组…',exact:true}).selectOption(names.Pending);
       const move=page.getByRole('dialog',{name:'移动所选到分组…',exact:true});await move.getByRole('button',{name:'确认移组',exact:true}).click();await move.getByText(/移组已保存并读回/).waitFor();await move.getByRole('button',{name:'关闭',exact:true}).click();await page.locator('.askScrim #ask-confirm').click();
       await group('Operations').click();assert.equal(await page.locator('tr[data-row]').count(),1,'Parent selection includes subtree without duplicate environments');
+      await checkCounts({Operations:1,'US sites':1,Pending:1,'Europe sites':0,'未分组':0});
       await actions('Pending');await nav.getByRole('button',{name:'移动业务分组',exact:true}).click();await draft().getByRole('combobox',{name:'上级分组'}).selectOption('');await draft().getByRole('button',{name:'预览移动',exact:true}).click();await page.locator('.askScrim').getByRole('button',{name:'取消',exact:true}).click();assert.equal((await snapshot()).groups.find(g=>g.id===names.Pending).parent_id,names['US sites']);
       await draft().getByRole('button',{name:'预览移动',exact:true}).click();await page.locator('.askScrim #ask-confirm').click();await draft().waitFor({state:'detached'});assert.equal((await snapshot()).groups.find(g=>g.id===names.Pending).parent_id,null);
+      await checkCounts({Operations:0,'US sites':0,Pending:1,'未分组':0});
+      console.log('GROUP_TREE_COUNTS: PASS direct membership, nested totals, child promotion and ungrouped');
       await nav.getByRole('button',{name:/^全部分组/}).click();await nav.getByRole('combobox',{name:'分组排序'}).selectOption('manual:asc');
+      await checkBounds('Operations',true,false);
+      await checkBounds('Pending',false,true);
+      await checkBounds('US sites',true,false);
+      await checkBounds('Europe sites',false,true);
       const handle=page.getByRole('button',{name:'调整Europe sites顺序',exact:true});await handle.focus();await page.keyboard.press('Home');await wait(async()=>{const groups=(await snapshot()).groups.filter(g=>g.parent_id===names.Operations).sort((a,b)=>a.rank-b.rank);return groups[0].id===names['Europe sites']},'Sibling-only native keyboard ordering');
+      await page.getByRole('button',{name:'折叠Pending',exact:true}).click();
       await nav.getByRole('button',{name:'收起 Operations 的子组',exact:true}).click();assert.equal(await group('Europe sites').count(),0);
       const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('fury.workspace.profiles:local')));assert.equal(saved.grouping.treeCollapsed.length,1);
+      assert.deepEqual(saved.grouping.collapsed.map(key=>key.split(':').at(-1)),[names.Pending],'Sidebar actions preserve the latest table fold');
+      await page.getByRole('button',{name:'展开Pending',exact:true}).click();
+      assert.equal(await group('Europe sites').count(),0,'Table actions preserve the sidebar fold');
       await reload();await page.locator('.sidebar').getByRole('button',{name:/^Tree workspace/}).click();assert.equal(await group('Europe sites').count(),0);await nav.getByRole('button',{name:'展开 Operations 的子组',exact:true}).click();
       await actions('Operations');await nav.getByRole('button',{name:'重命名分组',exact:true}).click();await draft().getByRole('textbox',{name:'分组名称'}).fill('Reviewed rename');
       data=await snapshot();await invoke('profile_groups',{origin:'local',projectId:project.id,edit:{expected_revision:data.revision,change:{action:'rename',id:names.Pending,name:'Pending changed elsewhere'}}});await button('刷新分组').click();await wait(()=>draft().getByRole('button',{name:'保存',exact:true}).isDisabled(),'A refreshed conflicting revision blocks the retained draft');await draft().getByRole('button',{name:'读取最新分组并复核'}).click();await draft().getByRole('button',{name:'保存',exact:true}).click();await draft().waitFor({state:'detached'});
@@ -182,9 +224,27 @@ try {
       await nav.getByRole('button',{name:'新建分组',exact:true}).click();await draft().getByRole('textbox',{name:'分组名称'}).fill('US sites');await draft().getByRole('button',{name:'保存',exact:true}).click();await nav.getByRole('alert').waitFor();assert.equal(await draft().getByRole('textbox').inputValue(),'US sites');await draft().getByRole('button',{name:'取消',exact:true}).click();await nav.getByRole('button',{name:'刷新后核对',exact:true}).click();await nav.getByRole('alert').waitFor({state:'detached'});
       console.log('GROUP_TREE_WINDOWS_NATIVE: PASS actual create/subgroup/path assignment; parent selection; move confirm/cancel; sibling keyboard order; branch persistence/reload; stale draft review; parent delete preserves child/member');
     }else{
-      await group('Retained branch').click();await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
-      assert.deepEqual(await page.evaluate(()=>({windowTop:scrollY,mainTop:document.querySelector('.main').getBoundingClientRect().top,sidebarBottom:Math.round(document.querySelector('.sidebar').getBoundingClientRect().bottom)-innerHeight})),{windowTop:0,mainTop:0,sidebarBottom:0},'Nested navigation scrolls independently; the window header and main pane stay in the viewport');
-      await page.screenshot({path:resolve('dist-win/group-tree-windows-'+mode.slice(5)+'.png')});console.log('GROUP_TREE_WINDOWS_VISUAL: PASS '+mode+' current nested controls/theme/keyboard/no overflow');
+      const width=Number(mode.split('-').at(-1)),height=width===900?560:800;
+      await wait(()=>page.evaluate(([w,h])=>Math.abs(innerWidth-w)<=2&&Math.abs(innerHeight-h)<=2,[width,height]),`Native window ${width}x${height}`);
+      const leafName='Long group name for the fifth level with a complete path';
+      const leaf=group(leafName),action=nav.getByRole('button',{name:leafName+'的分组操作',exact:true});
+      await group('Retained branch').click();
+      await page.mouse.move(0,0);
+      let minimum=Infinity;
+      try {
+        for(const zoom of [1,1.5,2]) {
+          await page.evaluate(z=>document.documentElement.style.zoom=String(z),zoom);
+          for(const [target,control] of [['leaf',leaf],['actions',action],['refresh',button('刷新分组')]]) {
+            if(target==='actions')await page.keyboard.press('Tab');else await control.focus();
+            const observed=await control.evaluate(inspectGroupControl);
+            assert.equal(observed.zoom,zoom,mode);
+            assert.equal(observed.target,target,mode);
+            if(target==='refresh')minimum=Math.min(minimum,observed.minimum);
+          }
+          if(zoom===1)await page.screenshot({path:resolve('dist-win/group-tree-windows-'+mode.slice(5)+'.png')});
+        }
+      } finally {await page.evaluate(()=>document.documentElement.style.zoom='')}
+      console.log(`GROUP_TREE_WINDOWS_VISUAL: PASS ${mode} page zoom 100/150/200%, level 5, Tab to actions, refresh, hit targets, no overflow, min contrast ${minimum.toFixed(2)}`);
       if(mode==='tree-light-1280')await nav.getByRole('button',{name:'收起 Retained branch 的子组',exact:true}).click();
     }
   } else if(mode.startsWith('switching')) {
@@ -490,6 +550,22 @@ try {
       for(const id of [account,peer])assert.equal((await read()).members.find(m=>m.profile_id===id).group_id,multiBefore.members.find(m=>m.profile_id===id).group_id,'Multi-source undo retains each original group');
       await moveDialog().getByRole('button',{name:'关闭',exact:true}).click();
       console.log('GROUP_MOVE_REVIEW_UNDO: PASS (normal preview; stale preview zero-write/refresh/retry; save/readback/undo; later edit disables undo even after refresh; multi-source restoration without changing browser data)');
+      // The table stays focused and all four keys survive both external moves.
+      // A freeze based on key presence alone would leave the row under the old heading.
+      const currentHeading=()=>row('Account 10').evaluate(el=>{
+        let header=el.previousElementSibling;
+        while(header&&!header.hasAttribute('data-group')) header=header.previousElementSibling;
+        return header?.querySelector('strong')?.textContent;
+      });
+      assert.equal(await currentHeading(),'未分组');
+      await row('Account 2').getByRole('checkbox').focus();
+      for(const [target,heading] of [[multiTarget.id,'Group 2'],[null,'未分组']]){
+        await invoke('profile_groups',{origin:'local',projectId:project.id,edit:{expected_revision:(await read()).revision,change:{action:'assign',profile_ids:[account],group_id:target}}});
+        await wait(async()=>await currentHeading()===heading,`Live group membership: ${heading}`);
+        assert.equal((await rowKeys()).length,4);
+        assert.ok(await row('Account 2').getByRole('checkbox').evaluate(el=>el===document.activeElement));
+      }
+      console.log('GROUP_ORDER_LIVE_MEMBERSHIP: PASS external move and return while focused with unchanged row count');
       await page.getByRole('button',{name:'折叠Group 10',exact:true}).click();
       assert.equal(await page.getByRole('checkbox',{name:'Account 2',exact:true}).count(),0);
       await page.screenshot({path:resolve('dist-win/environment-groups-workspace-native-dark.png')});
@@ -503,9 +579,18 @@ try {
       assert.equal(new Set(await rowKeys()).size,6,'No duplicate profile rows from project headings');
       const observed=await page.locator('.tableWrap tbody').evaluate(body=>{let scope;return [...body.children].flatMap(row=>{if(row.dataset.projectSection)scope=row.dataset.projectSection;return row.dataset.profileKey?[[row.dataset.profileKey,scope]]:[]})});
       for(const profile of all)assert.equal(observed.find(([key])=>key==='local:'+profile.id)?.[1],`local:${profile.project_id??'~root'}:~project`,'Every visible row stays in its own project/source partition');
-      await page.getByRole('checkbox',{name:'Overview peer',exact:true}).check();await page.getByRole('button',{name:'折叠Group workspace',exact:true}).click();
+      await page.getByRole('checkbox',{name:'Overview peer',exact:true}).check();
+      assert.ok(await selectAll.evaluate(el=>el.indeterminate));
+      await page.getByRole('button',{name:'折叠Group workspace',exact:true}).click();
       assert.equal(await page.locator('tr[data-row]').count(),2,'Collapsing one project does not hide peers in other scopes');
       assert.equal(await page.getByRole('checkbox',{name:'Overview peer',exact:true}).isChecked(),false,'Collapsing a scope explicitly clears selection');
+      assert.equal(await selectAll.evaluate(el=>el.indeterminate||el.checked),false);
+      await selectAll.check();
+      assert.match(await page.locator('.profileListCount').innerText(),/显示 2 \/ 共 6 个环境 · 已选 2 个/);
+      assert.equal(await page.locator('tr[data-row].picked').count(),2);
+      await selectAll.uncheck();
+      assert.equal(await page.locator('.bulk').count(),0);
+      console.log('GROUP_OVERVIEW_SELECTION: PASS partial, cleared on collapse, select only both visible rows out of six, clear all');
       await reload();await page.getByRole('button',{name:'展开Group workspace',exact:true}).waitFor();
       await page.getByRole('button',{name:'展开Group workspace',exact:true}).click();
       await search().fill('Overview peer');await wait(async()=> (await rowKeys()).length===1,'Master search retains source partitions and only matching rows');await search().fill('');
@@ -572,13 +657,12 @@ try {
         assert.equal(await page.locator('tr[data-row] [data-order-handle]').first().getAttribute('aria-disabled'),String(key!=='manual'));
       }
       const dialog=page.locator('.profileGroupMove'),picker=page.getByRole('combobox',{name:'移动所选到分组…',exact:true});
-      const all=page.locator('.tableWrap thead input[type=checkbox]');
       const destination=snapshot.groups.find(g=>g.profile_count===0);
       const memberIds=(data,id)=>data.members.filter(m=>m.group_id===id).map(m=>m.profile_id).sort();
       const selected=memberIds(snapshot,group.id);
       assert.equal(selected.length,1000);
       for(let i=0;i<3;i++){
-        await all.check();
+        await selectAll.check();
         await measure('movePreview',picker,'change',()=>picker.selectOption(destination.id));
         const scroller=dialog.locator('.profileGroupMoveRows');
         assert.equal(await scroller.locator('table').getAttribute('aria-rowcount'),'1001');
@@ -613,16 +697,25 @@ try {
       assert.ok(Math.max(timings.collapse.max,timings.movePreview.max,timings.moveFeedback.max)<=150,'Click feedback must be within 150ms');
       assert.ok(tasks.every(t=>t<=200),'Main thread exceeded 200ms');
       for(const theme of ['浅色','深色']) {
-        await settings(theme);await all.check();await picker.selectOption(destination.id);
+        await settings(theme);await selectAll.check();await picker.selectOption(destination.id);
         const scroller=dialog.locator('.profileGroupMoveRows');
-        await scroller.focus();await page.keyboard.press('Control+End');
-        await scroller.locator('[aria-rowindex="1001"]').waitFor();
-        await page.keyboard.press('Control+Home');await scroller.locator('[aria-rowindex="2"]').waitFor();
+        try {
+          for(const zoom of [1,1.5,2]) {
+            await checkVirtualZoom(scroller,zoom,'tr[data-move-row]',1000);
+            const rect=await dialog.boundingBox();
+            const size=await page.evaluate(()=>[innerWidth,innerHeight]);
+            assert.ok(rect&&rect.x>=0&&rect.y>=0&&rect.x+rect.width<=size[0]+1&&rect.y+rect.height<=size[1]+1,
+              `Preview at ${zoom}: ${JSON.stringify({rect,size})}`);
+            await scroller.focus();await page.keyboard.press('Control+End');
+            await scroller.locator('[aria-rowindex="1001"]').waitFor();
+            await page.keyboard.press('Control+Home');await scroller.locator('[aria-rowindex="2"]').waitFor();
+          }
+        } finally {await page.evaluate(()=>document.documentElement.style.zoom='')}
         await page.keyboard.press('Tab');
         assert.equal(await page.evaluate(()=>document.activeElement?.closest('.profileGroupMove')!==null),true);
         await dialog.getByRole('button',{name:'关闭',exact:true}).click();
       }
-      console.log('GROUP_PREVIEW_KEYBOARD: PASS both themes, exact first/last of 1000 rows, Tab stays in dialog, closing preview writes nothing');
+      console.log('GROUP_PREVIEW_KEYBOARD: PASS both themes, 100/150/200% zoom, exact first/last of 1000 rows, Tab stays in dialog, closing preview writes nothing');
 
     } else if(mode==='groups-scale') {
       assert.equal((await read()).groups.length,100,'One hundred actual persisted business groups, not synthetic DOM headings');
@@ -636,6 +729,21 @@ try {
       await page.getByRole('combobox',{name:'环境排序',exact:true}).selectOption('manual');
       const virtualHandle=()=>page.getByRole('button',{name:'调整Scale 00000顺序',exact:true});
       await wait(async()=>await virtualHandle().getAttribute('aria-disabled')==='false','Manual sort is actually rendered and its complete-scope control is enabled before keyboard input');
+      await checkBounds('Scale 00000',true,false);
+      const rows=page.locator('tr[data-row]');
+      const mountedName=entry=>entry.locator('input[type=checkbox]').getAttribute('aria-label');
+      await checkBounds(await mountedName(rows.last()),false,false);
+      try {
+        for(const zoom of [1.5,2]) {
+          await checkVirtualZoom(page.locator('.tableWrap'),zoom,'tr[data-row]',1001);
+          await page.locator('.tableWrap').evaluate(el=>{el.scrollTop=el.scrollHeight});
+          await row('Scale 00999').waitFor();
+        }
+      } finally {
+        await page.locator('.tableWrap').evaluate(el=>{document.documentElement.style.zoom='';el.scrollTop=0});
+      }
+      await virtualHandle().waitFor();
+      console.log('GROUP_ORDER_VIRTUAL_ZOOM: PASS 150/200% logical height, middle, last and return');
       const scaleId=(await invoke('profiles',{projectId:project.id,origin:'local'})).find(p=>p.name==='Scale 00000').id;
       const storedIndex=async()=>{const receipt=await read(),membership=receipt.members.find(m=>m.profile_id===scaleId),sequence=receipt.members.filter(m=>m.group_id===membership.group_id).sort((a,b)=>a.rank-b.rank||a.profile_id.localeCompare(b.profile_id));return {index:sequence.findIndex(m=>m.profile_id===scaleId),revision:receipt.revision};};
       for(let round=0;round<5;round++) {
@@ -643,6 +751,10 @@ try {
         await wait(async()=>(await storedIndex()).index===999,'An independent Agent read confirms the actual End write before UI/focus acceptance');
         await wait(async()=>await page.locator('tr[data-row]').last().innerText().then(text=>text.includes('Scale 00000')),'Keyboard End reaches a persisted destination outside the original virtual slice');
         await wait(async()=>await virtualHandle().evaluate(el=>document.activeElement===el),'Focus follows the same ID across virtual slices');
+        if(round===0){
+          await checkBounds('Scale 00000',false,true);
+          await checkBounds(await mountedName(rows.first()),false,false);
+        }
         await page.keyboard.press('Home');
         await wait(async()=>(await storedIndex()).index===0,'An independent Agent read confirms the actual Home write before UI/focus acceptance');
         await wait(async()=>await page.locator('tr[data-row]').first().innerText().then(text=>text.includes('Scale 00000')),'Keyboard Home returns from the far virtual slice');
@@ -673,6 +785,11 @@ try {
     await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
     await page.getByRole('navigation').getByRole('button',{name:'环境',exact:true}).click();
     await wait(async()=>await page.locator('.tableWrap tr[data-row]').count()===3,'Three real profiles loaded');
+    const stages=page.getByRole('combobox',{name:'全部阶段',exact:true});
+    await page.getByRole('checkbox',{name:'已打开（0）',exact:true}).waitFor();
+    await stages.click();await page.getByRole('option',{name:'新建 (3)',exact:true}).click();
+    assert.equal(await page.locator('.tableWrap tr[data-row]').count(),3);
+    await button('清除筛选').click();
     await page.getByRole('button',{name:'收藏：Workspace Alpha',exact:true}).click();
     await page.getByRole('checkbox',{name:'仅收藏',exact:true}).check();
     assert.equal(await page.locator('.tableWrap tr[data-row]').count(),1);
@@ -693,10 +810,12 @@ try {
     assert.match(await page.locator('.profileBatchSummary').innerText(),/未执行 [1-3]/);
     await button('重试剩余项').click();await wait(async()=>await page.locator('.profileBatchSummary').innerText()==='已保存 3 · 失败 0 · 未执行 0','Cancelled remainder retried once');
     await button('撤销本次修改').click();await wait(async()=>await page.locator('.annotationPreview tbody tr').filter({hasText:'已撤销'}).count()===3,'Cancelled/retried batch undo');await button('关闭结果').click();
-    await button('取消选择').count();
-    await page.locator('.bulk button.ghost').first().click();
+    await clearSelection();
+    await stages.click();await page.getByRole('option',{name:'新建 (3)',exact:true}).waitFor();await page.keyboard.press('Escape');
+    console.log('PROFILE_WORKSPACE_COUNTS: PASS open and stage totals, stage filter and undo refresh');
     await row('Workspace Alpha').getByRole('checkbox',{name:'Workspace Alpha',exact:true}).check();
     await search().fill('Workspace Beta');assert.equal(await page.locator('.bulk').count(),0,'Filter changes clear hidden selection');
+    await stages.click();await page.getByRole('option',{name:'新建 (3)',exact:true}).waitFor();await page.keyboard.press('Escape');
     await search().fill('');
     await row('Workspace Alpha').getByRole('checkbox',{name:'Workspace Alpha',exact:true}).check();
     await row('Workspace Beta').getByRole('checkbox',{name:'Workspace Beta',exact:true}).check();
@@ -718,7 +837,7 @@ try {
       const api=window.__TAURI_INTERNALS__;const rows=await api.invoke('profiles',{projectId:null,origin:'local'});const p=rows.find(p=>p.name==='Workspace Alpha');
       await api.invoke('patch_profile_metadata',{id:p.id,origin:'local',edit:{expected:{status:p.status,tags:p.tags,notes:p.notes},changes:{status:'new'}}});
     });
-    await page.locator('.bulk button.ghost').first().click();await button('刷新').click();
+    await clearSelection();await button('刷新').click();
     await row('Workspace Gamma').getByRole('checkbox',{name:'Workspace Gamma',exact:true}).check();await button('批量编辑标记').click();
     await page.getByRole('checkbox',{name:'修改阶段'}).check();await page.locator('#annotations-stage').fill('ready');await button('预览修改').click();await button('确认修改').click();
     await wait(async()=>await page.locator('.profileBatchSummary').innerText()==='已保存 1 · 失败 0 · 未执行 0','Undo conflict fixture applied');
@@ -740,7 +859,7 @@ try {
       await page.locator('.tableWrap tr[data-row]').first().getByRole('checkbox').check();await button('批量编辑标记').click();
       await page.getByRole('checkbox',{name:'修改备注'}).check();await page.locator('#annotations-notes').fill('Unsaved fixture');
       await page.locator('#annotations-notes').press('Escape');await page.locator('.askScrim #ask-confirm').click();await page.locator('.profileAnnotations').waitFor({state:'detached'});
-      await page.locator('.bulk button.ghost').first().click();
+      await clearSelection();
     }
     console.log('PROFILE_WORKSPACE_MINIMUM: PASS (dark/light 900x560, labeled controls, keyboard focus and no control overflow)');
   } else if(mode==='restart') {
@@ -763,7 +882,7 @@ try {
     console.log(`PROFILE_WORKSPACE_SCALE: PASS (${n} actual SQLite profiles; refresh/read/render ${loadElapsed.toFixed(0)}ms; rendered ${count} rows; search/scroll/bottom/filter recovery ${elapsed.toFixed(0)}ms)`);
   } else if(mode==='preferences') {
     await search().waitFor();
-    await page.evaluate(()=>{const key=Object.keys(localStorage).find(k=>k.startsWith('fury.workspace.profiles:local'));localStorage.setItem('fury.workspace.profiles:team:fixture-other','{"version":1,"favorites":[],"views":[],"columns":[],"sort":{"key":null,"dir":"asc"}}');window.__workspaceOriginal=localStorage.getItem(key);localStorage.setItem(key,'{broken');});
+    await page.evaluate(()=>{localStorage.setItem('fury.workspace.profiles:team:fixture-other','{"version":1,"favorites":[],"views":[],"columns":[],"sort":{"key":null,"dir":"asc"}}');localStorage.setItem('fury.workspace.profiles:local','{broken');});
     await reload();await button('重置工作台偏好').waitFor();await button('重置工作台偏好').click();await wait(async()=>await button('重置工作台偏好').count()===0,'Corrupt preference recovery affects presentation only');
     await page.evaluate(()=>{const key='fury.workspace.profiles:local';const prefs=JSON.parse(localStorage.getItem(key));prefs.views=[{id:'MISSING',name:'Deleted project',project:{id:'missing-project',origin:'local'},columns:prefs.columns,sort:prefs.sort,query:'',tag:'',stage:'',openOnly:false,favoritesOnly:false}];localStorage.setItem(key,JSON.stringify(prefs));});
     await reload();await wait(async()=>await page.locator('.profileListCount').innerText().then(text=>text.includes('10003')),'Actual rows loaded after reload',45000);await page.getByRole('combobox',{name:'保存的视图'}).selectOption('MISSING');await page.getByText('此视图关联的项目已删除或失去访问权限，未切换项目。',{exact:true}).waitFor();assert.match(await page.locator('.profileListCount').innerText(),/10003/);

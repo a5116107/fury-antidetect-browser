@@ -16,15 +16,17 @@ export function startGroupSample(el, {label, event, expected}) {
       }
     };
     window.__furyGroupSample = new Promise(resolve => {
-      const finish = elapsed => {
-        const sample = {label, elapsed, seq: (window.__furyGroupLast?.seq ?? 0) + 1};
+      const finish = (elapsed, readyAt = null) => {
+        const sample = {label, elapsed, readyAt, seq: (window.__furyGroupLast?.seq ?? 0) + 1};
         window.__furyGroupLast = sample;
         window.dispatchEvent(new CustomEvent('fury-group-sample', {detail: sample}));
         resolve(elapsed);
       };
       const frame = () => {
-        if (ready()) requestAnimationFrame(() => finish(performance.now() - begin));
-        else if (performance.now() - begin > 5000) finish(null);
+        if (ready()) {
+          const readyAt = performance.now() - begin;
+          requestAnimationFrame(() => finish(performance.now() - begin, readyAt));
+        } else if (performance.now() - begin > 5000) finish(null);
         else requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
@@ -33,18 +35,23 @@ export function startGroupSample(el, {label, event, expected}) {
 }
 
 export function summarizeGroupTimeline(records) {
-  const durations = [], entries = new Set();
+  const durations = [], entries = new Set(), dispatchMax = {};
   const visit = record => {
     if (record.data?.scriptName?.includes('/assets/index-')) entries.add(record.data.scriptName);
     if (Number.isFinite(record.startTime) && Number.isFinite(record.endTime) && record.endTime >= record.startTime) {
-      durations.push({type: record.type, ms: (record.endTime - record.startTime) * 1000});
+      const ms = (record.endTime - record.startTime) * 1000;
+      durations.push({type: record.type, ms});
+      const event = record.data?.type;
+      if (record.type === 'EventDispatch' && ['click', 'input', 'change'].includes(event)) {
+        dispatchMax[event] = Math.max(dispatchMax[event] ?? 0, ms);
+      }
     }
     for (const child of record.children ?? []) visit(child);
   };
   records.forEach(visit);
   if (!durations.some(record => record.ms > 0)) throw Error('WebKit timeline has no advancing timestamps');
   durations.sort((a, b) => b.ms - a.ms);
-  return {records: records.length, timedRecords: durations.length, entries: [...entries].sort(), maximum: durations[0].ms,
+  return {records: records.length, timedRecords: durations.length, dispatchMax, entries: [...entries].sort(), maximum: durations[0].ms,
     over200: durations.filter(record => record.ms > 200).length, longest: durations.slice(0, 8)};
 }
 
@@ -140,10 +147,11 @@ if (typeof process !== 'undefined' && process.argv[2] === '--instrument-build') 
   const {readFileSync, writeFileSync, copyFileSync} = await import('node:fs');
   const {join} = await import('node:path');
   const root = process.argv[3], html = join(root, 'index.html');
-  const tag = '<script type="module" src="/assets/group-interaction-timing.mjs"></script>';
+  const assets = ['group-interaction-timing.mjs', 'group-visual.mjs'];
   const source = readFileSync(html, 'utf8');
-  if (source.includes(tag)) throw Error('Build already instrumented');
+  if (assets.some(file => source.includes(`/assets/${file}`))) throw Error('Build already instrumented');
   if (!source.includes('</head>')) throw Error('Missing build document head');
-  copyFileSync(new URL(import.meta.url), join(root, 'assets/group-interaction-timing.mjs'));
-  writeFileSync(html, source.replace('</head>', `${tag}\n</head>`));
+  for (const file of assets) copyFileSync(new URL(file, import.meta.url), join(root, 'assets', file));
+  const tags = assets.map(file => `<script type="module" src="/assets/${file}"></script>`).join('\n');
+  writeFileSync(html, source.replace('</head>', `${tags}\n</head>`));
 }

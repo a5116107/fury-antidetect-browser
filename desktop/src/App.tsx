@@ -347,8 +347,12 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
   const workspaceReady = ready && (local || me !== null);
   const groupProject = active ? projects.find(p => p.origin === active.origin && p.id === active.id) ?? active : null;
   const groupWorkspace = useProfileGroups(workspaceScope, groupProject, workspaceReady && view === "profiles");
-  const overviewScopes: GroupScope[] = projects.filter(project => profiles.some(p => p.origin === project.origin && p.project_id === project.id));
-  if (profiles.some(p => p.origin === "local" && p.project_id === null)) overviewScopes.push({origin: "local", id: null, name: t("pg.noProject")});
+  const overviewScopes = useMemo(() => {
+    if (active) return [];
+    const scopes: GroupScope[] = projects.filter(project => profiles.some(p => p.origin === project.origin && p.project_id === project.id));
+    if (profiles.some(p => p.origin === "local" && p.project_id === null)) scopes.push({origin: "local", id: null, name: t("pg.noProject")});
+    return scopes;
+  }, [active, projects, profiles, t]);
   const groupOverview = useProfileGroupOverview(workspaceScope, overviewScopes, workspaceReady && view === "profiles" && !active);
   useEffect(() => {
     const snapshots = active ? [{project: active, data: groupWorkspace.data, error: groupWorkspace.error}] : groupOverview;
@@ -360,7 +364,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
       return next;
     });
     if (missing) setNotice({text: t("groups.missing"), forProfile: null});
-  }, [active?.id, active?.origin, groupWorkspace.data, groupWorkspace.error, groupOverview, workspaceScope]);
+  }, [active?.id, active?.origin, groupWorkspace.data, groupWorkspace.error, groupOverview, workspaceScope, workspace.prefs]);
 
   const load = useCallback(async () => {
     setError(null);
@@ -431,8 +435,12 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
       if (!isCurrent()) return;
       setProfiles(rows);
       setLoadedProfileScope(requestScope);
-      const currentKeys = new Set(rows.map(profileKey));
-      setSelected(previous => new Set([...previous].filter(key => currentKeys.has(key))));
+      setSelected(previous => {
+        if (!previous.size) return previous;
+        const currentKeys = new Set(rows.map(profileKey));
+        const retained = [...previous].filter(key => currentKeys.has(key));
+        return retained.length === previous.size ? previous : new Set(retained);
+      });
       setProjects(list);
       // Not awaited with the rows: a failure here costs the verdicts, not
       // the list.
@@ -492,6 +500,64 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
     return () => clearInterval(timer);
   }, [refreshProfiles]);
 
+  // Tags are searchable annotations; business groups are independent project
+  // metadata and never grant access to a profile.
+  const {tags, stages, stageCounts, runningCount} = useMemo(() => {
+    const tags = new Set<string>(), stageCounts = new Map<string, number>();
+    let runningCount = 0;
+    for (const p of profiles) {
+      for (const tag of p.tags) tags.add(tag);
+      const status = (p.status ?? "").trim().toLowerCase();
+      if (status) stageCounts.set(status, (stageCounts.get(status) ?? 0) + 1);
+      if (p.running) runningCount++;
+    }
+    return {tags: [...tags].sort(), stages: [...stageCounts.keys()].sort(), stageCounts, runningCount};
+  }, [profiles]);
+  const exitCounts = useMemo(() => exitSharing(profiles, proxyList), [profiles, proxyList]);
+  const switchingProfiles = useMemo(() => {
+    if (!switching.size) return new Set<string>();
+    return new Set([...profiles, ...shared].filter(p => switching.has(JSON.stringify([workspaceScope, profileKey(p)]))).map(profileKey));
+  }, [profiles, shared, switching, workspaceScope]);
+
+  const matches = useMemo(() => matchingProfiles(profiles, workspaceFilters, favorites), [profiles, query, tag, stage, openOnly, favoritesOnly, favorites]);
+  const groupData = active ? groupWorkspace.data : null;
+  const canManageGroups = !!groupProject && (groupProject.origin === "local" || !!groupProject.permissions?.includes("manage_groups"));
+  // List folds, filters and polling status unrelated to groups leave the tree
+  // mounted. Sidebar edits always merge into the current operator's preferences.
+  const {sort: groupSort, selected: groupSelection, treeCollapsed} = workspace.prefs.grouping;
+  const groupNavigation = useMemo(() => active && <ProfileGroupNavigation key={groupWorkspace.key}
+    project={active} data={groupData} error={groupWorkspace.error} loading={groupWorkspace.loading} saving={groupWorkspace.saving}
+    prefs={{sort: groupSort, selected: groupSelection, treeCollapsed}} canManage={canManageGroups}
+    onChange={change => workspace.update(p => ({...p, grouping: change(p.grouping)}))}
+    onSelect={ref => {setSelected(new Set()); workspace.update(p => ({...p, grouping: {...p.grouping, selected: ref}}));}}
+    onApply={groupWorkspace.apply} onRefresh={groupWorkspace.refresh} onDraftChange={dirty => {groupDraftDirty.current = dirty;}} />,
+    [active, groupWorkspace.key, groupData, groupWorkspace.error, groupWorkspace.loading, groupWorkspace.saving,
+      groupSort.key, groupSort.dir, groupSelection, treeCollapsed, canManageGroups, workspace.update, groupWorkspace.apply, groupWorkspace.refresh]);
+  const overview = active ? null : groupOverview;
+  const groupsComplete = useMemo(() => !!active && !!groupData && completeGroupScope(active, groupData, profiles), [active, groupData, profiles]);
+  // A personal fold/sort changes presentation, not the 10k-row partition.
+  const groupedSections = useMemo(() => active && groupData && groupsComplete ? profileSections(active, groupData, matches, {...workspace.prefs.grouping, collapsed: [], profileSorts: {}}) : undefined,
+    [active, groupData, groupsComplete, matches, workspace.prefs.grouping.sort.key, workspace.prefs.grouping.sort.dir]);
+  const sections = useMemo(() => !active ? overviewSections(overview ?? [], profiles, matches, workspace.prefs.grouping) : groupedSections?.map(section => {
+    const collapsed = workspace.prefs.grouping.collapsed.includes(section.ref), sort = workspace.prefs.grouping.profileSorts[section.ref];
+    return collapsed || sort ? {...section, collapsed, sort} : section;
+  }).filter(section => !workspace.prefs.grouping.selected || !workspace.prefs.grouping.selected.startsWith(`${active.origin}:${active.id}:`) || (section.ref === workspace.prefs.grouping.selected || section.ancestors?.some(id => groupRef(active, id) === workspace.prefs.grouping.selected))),
+    [active, overview, groupedSections, profiles, matches, workspace.prefs.grouping]);
+  const shown = useMemo(() => {
+    if (!sections) return matches;
+    const rows: Profile[] = [];
+    for (const section of sections) {
+      if (section.collapsed || section.projectHeader) continue;
+      for (const profile of section.profiles) rows.push(profile);
+    }
+    return rows;
+  }, [sections, matches]);
+  const chosen = useMemo(() => selected.size ? shown.filter(p => selected.has(profileKey(p))) : [], [shown, selected]);
+  const openable = useMemo(() => chosen.filter(p => !p.running), [chosen]);
+  const closable = useMemo(() => chosen.filter(p => p.running), [chosen]);
+  const groupRanks = useMemo(() => active && groupData ? new Map(groupData.members.map(m => [`${active.origin}:${m.profile_id}`, m.rank]))
+    : new Map((overview ?? []).flatMap(scope => scope.data && !scope.error ? scope.data.members.map(m => [`${scope.project.origin}:${m.profile_id}`, m.rank] as const) : [])), [active, groupData, overview]);
+
   if (fatal) {
     return (
       <div className="splash">
@@ -505,28 +571,6 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
       </div>
     );
   }
-
-  // Tags are searchable annotations; business groups are independent project
-  // metadata and never grant access to a profile.
-  const tags = useMemo(() => Array.from(new Set(profiles.flatMap((p) => p.tags))).sort(), [profiles]);
-  // Stages in use, lower-cased so "Banned" and "banned" are one filter.
-  const stages = useMemo(() => Array.from(new Set(profiles.map((p) => (p.status ?? "").trim().toLowerCase()).filter(Boolean))).sort(), [profiles]);
-
-  const matches = useMemo(() => matchingProfiles(profiles, workspaceFilters, favorites), [profiles, query, tag, stage, openOnly, favoritesOnly, favorites]);
-  const groupData = active ? groupWorkspace.data : null;
-  const overview = active ? null : groupOverview;
-  const groupsComplete = useMemo(() => !!active && !!groupData && completeGroupScope(active, groupData, profiles), [active, groupData, profiles]);
-  // A personal fold/sort changes presentation, not the 10k-row partition.
-  const groupedSections = useMemo(() => active && groupData && groupsComplete ? profileSections(active, groupData, matches, {...workspace.prefs.grouping, collapsed: [], profileSorts: {}}) : undefined,
-    [active, groupData, groupsComplete, matches, workspace.prefs.grouping.sort.key, workspace.prefs.grouping.sort.dir]);
-  const sections = useMemo(() => !active ? overviewSections(overview ?? [], profiles, matches, workspace.prefs.grouping) : groupedSections?.map(section => {
-    const collapsed = workspace.prefs.grouping.collapsed.includes(section.ref), sort = workspace.prefs.grouping.profileSorts[section.ref];
-    return collapsed || sort ? {...section, collapsed, sort} : section;
-  }).filter(section => !workspace.prefs.grouping.selected || !workspace.prefs.grouping.selected.startsWith(`${active.origin}:${active.id}:`) || (section.ref === workspace.prefs.grouping.selected || section.ancestors?.some(id => groupRef(active, id) === workspace.prefs.grouping.selected))),
-    [active, overview, groupedSections, profiles, matches, workspace.prefs.grouping]);
-  const shown = sections ? sections.flatMap(section => section.collapsed || section.projectHeader ? [] : section.profiles) : matches;
-  const groupRanks = useMemo(() => active && groupData ? new Map(groupData.members.map(m => [`${active.origin}:${m.profile_id}`, m.rank]))
-    : new Map((overview ?? []).flatMap(scope => scope.data && !scope.error ? scope.data.members.map(m => [`${scope.project.origin}:${m.profile_id}`, m.rank] as const) : [])), [active, groupData, overview]);
 
   if (!shell) return <div className="splash">Fury</div>;
 
@@ -653,8 +697,6 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
     }
   };
 
-  const switchingProfiles = new Set([...profiles, ...shared].filter(p => switching.has(JSON.stringify([workspaceScope, profileKey(p)]))).map(profileKey));
-  const canManageGroups = !!groupProject && (groupProject.origin === "local" || !!groupProject.permissions?.includes("manage_groups"));
   const unfiltered = !query.trim() && !tag && !stage && !openOnly && !favoritesOnly;
   const canReorder = canManageGroups && groupsComplete && unfiltered && !groupWorkspace.saving && !groupWorkspace.error;
   const selectedSection = sections?.find(section => section.ref === workspace.prefs.grouping.selected);
@@ -686,10 +728,6 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
     } catch { setError(t("groups.changed")); }
     return "failed";
   };
-
-  // Exit sharing over EVERY profile, not the filtered view: the question is
-  // how many accounts a site sees from one address.
-  const exitCounts = exitSharing(profiles, proxyList);
 
   const runProxyAction = async (
     action: "check" | "rotate",
@@ -809,10 +847,6 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
       // wrong.
       shown.length > 0 && shown.every(p => prev.has(profileKey(p))) ? new Set() : new Set(shown.map(profileKey)),
     );
-
-  const chosen = shown.filter((p) => selected.has(profileKey(p)));
-  const openable = chosen.filter((p) => !p.running);
-  const closable = chosen.filter((p) => p.running);
 
   /** One at a time, deliberately.
    *
@@ -1023,11 +1057,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
         active={active}
         shell={shell}
         me={me}
-        groupNavigation={active && <ProfileGroupNavigation key={groupWorkspace.key} project={active} data={groupData} error={groupWorkspace.error} loading={groupWorkspace.loading} saving={groupWorkspace.saving}
-          prefs={workspace.prefs.grouping} canManage={canManageGroups}
-          onChange={grouping => workspace.update(p => ({...p, grouping}))}
-          onSelect={ref => {setSelected(new Set()); workspace.update(p => ({...p, grouping: {...p.grouping, selected: ref}}));}}
-          onApply={groupWorkspace.apply} onRefresh={groupWorkspace.refresh} onDraftChange={dirty => {groupDraftDirty.current = dirty;}} />}
+        groupNavigation={groupNavigation}
         onNavigate={(nextView, project) => void navigateWorkspace(nextView, project)}
         view={view}
         onNewProfile={() => setEditing(null)}
@@ -1522,7 +1552,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
                 <option value={"\u0000none"}>{t("bar.noStage")}</option>
                 {stages.map((x) => (
                   <option key={x} value={x}>
-                    {isSuggested(x) ? t(`status.${x}` as never) : x} ({profiles.filter((p) => (p.status ?? "").trim().toLowerCase() === x).length})
+                    {isSuggested(x) ? t(`status.${x}` as never) : x} ({stageCounts.get(x)})
                   </option>
                 ))}
               </Select>
@@ -1535,7 +1565,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
                 onChange={(e) => setOpenOnly(e.target.checked)}
               />
               <span className="muted small">
-                {t("bar.openOnly", { n: profiles.filter((p) => p.running).length })}
+                {t("bar.openOnly", { n: runningCount })}
               </span>
             </label>
             <label className="profileFieldToggle"><input type="checkbox" checked={favoritesOnly} onChange={e => setFavoritesOnly(e.target.checked)} />{t("pw.favorites")}</label>
@@ -1911,6 +1941,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
                 frontProxyEnabled={shell.front_proxy_enabled}
                 showProject
                 selected={new Set()}
+                selectedCount={0}
                 onToggle={() => {}}
                 onToggleAll={() => {}}
                 me={me}
@@ -1953,6 +1984,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
               frontProxyEnabled={shell.front_proxy_enabled}
               showProject={active === null}
               selected={selected}
+              selectedCount={chosen.length}
               onToggle={toggle}
               onToggleAll={toggleAll}
               me={me}

@@ -9,7 +9,8 @@ const require=createRequire(new URL('../desktop/package.json',import.meta.url));
 const ts=require('typescript');
 assert.throws(()=>summarizeGroupTimeline([]),/advancing timestamps/);
 assert.throws(()=>summarizeGroupTimeline([{type:'RenderingFrame',startTime:0,endTime:0}]),/advancing timestamps/);
-const timeline=summarizeGroupTimeline([{type:'RenderingFrame',startTime:1,endTime:1.04,children:[{type:'FunctionCall',startTime:1.01,endTime:1.03}]},{type:'EventDispatch',startTime:2,endTime:2.25}]);
+const timeline=summarizeGroupTimeline([{type:'RenderingFrame',startTime:1,endTime:1.04,children:[{type:'FunctionCall',startTime:1.01,endTime:1.03}]},{type:'EventDispatch',data:{type:'click'},startTime:2,endTime:2.25}]);
+assert.deepEqual(timeline.dispatchMax,{click:250});
 assert.equal(timeline.records,2);assert.equal(timeline.timedRecords,3);assert.equal(timeline.maximum,250);assert.equal(timeline.over200,1);
 console.log('WEBKIT_TIMELINE_VALIDATION: PASS rejects empty/zero clocks; nested records and >200ms detected');
 {
@@ -293,9 +294,13 @@ if(process.argv.includes('--hooks')) {
    returned.update(p=>({...p,favorites:[...p.favorites,'local:concurrent']}));
    returned.update(p=>({...p,columns:['notes']}));await flush();
    if(read('A').favorites.length!==2||read('A').columns.join()!=='notes')throw Error('Functional edit replaced newer preferences');
-   const beforeFold=window.activeWorkspace.prefs.favorites;
+   const {update, prefs:{favorites:beforeFold,grouping:{treeCollapsed:branches}}}=window.activeWorkspace;
    window.activeWorkspace.update(p=>({...p,grouping:{...p.grouping,collapsed:['local:p:g']}}));await flush();
    if(window.activeWorkspace.prefs.favorites!==beforeFold)throw Error('Folding a group invalidated the favorite filter cache');
+   if(window.activeWorkspace.update!==update || window.activeWorkspace.prefs.grouping.treeCollapsed!==branches)throw Error('Table fold invalidated the navigation tree');
+   update(p=>({...p,grouping:{...p.grouping,treeCollapsed:['local:p:parent']}}));await flush();
+   const after=read('A').grouping;
+   if(after.treeCollapsed.join()!=='local:p:parent'||after.collapsed.join()!=='local:p:g')throw Error('Navigation lost newer table folds');
    window.activeWorkspace.update(p=>({...p,favorites:[...p.favorites,'local:first']}));await flush();
    if(window.activeWorkspace.prefs.favorites!==beforeFold)throw Error('Normalized unchanged favorites invalidated the filter cache');
    window.activeWorkspace.update(p=>({...p,grouping:{...p.grouping,collapsed:[]}}));await flush();
@@ -534,10 +539,13 @@ if(process.argv.includes('--hooks')) {
     });
     const elapsed=await timing.evaluate(()=>window.__furyGroupSample);
     assert.ok(elapsed>=180 && elapsed<2000,`Wait for the actual DOM feedback: ${elapsed}`);
+    const readyAt=await timing.evaluate(()=>window.__furyGroupLast.readyAt);
+    assert.ok(readyAt>=180 && readyAt<elapsed,'Report the DOM-ready frame separately from the following frame');
     await timing.locator('input').evaluate(startGroupSample,{label:'filter',event:'input',expected:2});
     await timing.locator('input').dispatchEvent('input');
     assert.equal(await timing.evaluate(()=>window.__furyGroupSample),null,'A missing DOM result times out instead of passing');
     assert.equal(await timing.evaluate(()=>window.__furyGroupLast.seq),2);
+    assert.equal(await timing.evaluate(()=>window.__furyGroupLast.readyAt),null);
     console.log('GROUP_TIMING_OBSERVER: PASS event required, delayed DOM counted, missing result times out, sequence advances');
   } finally {await timing.close()}
  } finally {await browser.close()}
@@ -551,8 +559,13 @@ const treeData={...groupData,groups:[
  {...groupData.groups[0],id:'other',name:'Other',rank:2048,parent_id:null},
 ]};
 const nodePrefs={...newWorkspacePrefs().grouping,sort:{key:'manual',dir:'asc'}};
-assert.deepEqual(orderedGroupNodes(treeData,nodePrefs).map(n=>[n.id,n.depth,n.path]),[
+const treeNodes=orderedGroupNodes(treeData,nodePrefs);
+assert.deepEqual(treeNodes.map(n=>[n.id,n.depth,n.path]),[
  ['root',0,'Root'],['second',1,'Root / Second'],['child',1,'Root / Child'],['leaf',2,'Root / Child / Leaf'],['other',0,'Other']]);
+assert.deepEqual(treeNodes.map(n=>n.subtreeCount),[4,1,2,1,1]);
+assert.deepEqual(treeNodes[0].children.map(n=>n.id),['second','child']);
+assert.equal(treeNodes[0].children[1].children[0],treeNodes[3]);
+assert.ok(treeData.groups.every(g=>g.profile_count===1 && !('children' in g)));
 assert.deepEqual(reorderChange(treeData,{kind:'group',id:'child',position:'top'}),{action:'reorder_group',id:'child',previous_id:null,next_id:'second'});
 assert.throws(()=>reorderChange(treeData,{kind:'group',id:'child',position:{id:'other',edge:'after'}}),/groups.changed/);
 assert.equal(orderedGroupNodes({...treeData,groups:treeData.groups.map(g=>g.id==='root'?{...g,parent_id:'leaf'}:g)}).length,0);

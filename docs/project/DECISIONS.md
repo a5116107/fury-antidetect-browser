@@ -3745,3 +3745,24 @@ is not an output contract. ENVIRONMENT_WORKSPACE §40.5 retains real dual-core,
 two-size/theme Header/file/10k/draft/keyboard/export and pending-start evidence.
 AT-SPI elapsed samples include IPC/tree observation; retain samples above2s. A
 current-source Gecko rerun measured2139/2259ms, so §13 timing and p95 stay open.
+
+## 2026-12-16 — Desktop startup and group navigation
+
+Keep the shell error branch after all App hooks. A rejected first read used to
+change hook count and lose the retry screen. The StrictMode Edge test now exercises
+Enter, page reload and recovery with a simulated shell failure (PM §37.2).
+
+Compare layout heights in the same units as scroll offsets and spacer styles.
+`getBoundingClientRect()` includes page zoom. Feeding it back as a CSS height
+inflated both thousand-row tables at 150%. Measure rows with `offsetHeight` and
+use the containing block for the app and dialog bounds. Verify actual pointer
+hits as well as focus. GTK's overlay scrollbar intercepted the deepest action
+button even when its accessible bounds were inside the viewport. The 24 Windows
+and GTK page-zoom checks cover both themes and sizes (EW §42.4).
+
+Keep table folds independent of the tree. Reuse equal key sequences after
+normalization, bind preference callbacks to an operator session and apply changes
+to the latest preferences. On a live sort change, validate held rows against the
+new group headers before freezing the order. The same-size membership regression,
+independent folds across reload, and A/B/A stale callback tests exercise these
+boundaries. Preserve the original timing thresholds and all failed runs in §42.4.

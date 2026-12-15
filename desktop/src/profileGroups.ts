@@ -53,7 +53,9 @@ export function completeGroupScope(project: GroupScope, data: ProfileGroupSnapsh
     && orderedGroupNodes(data).length === data.groups.length;
 }
 
-export type GroupNode = ProfileGroupSnapshot["groups"][number] & {depth: number; path: string; ancestors: string[]};
+export type GroupNode = ProfileGroupSnapshot["groups"][number] & {
+  depth: number; path: string; ancestors: string[]; children: GroupNode[]; subtreeCount: number;
+};
 /** One sibling sort and one depth-first projection for navigation, selectors,
  *  table sections and ordering. A malformed tree is not guessed as flat. */
 export function orderedGroupNodes(data: ProfileGroupSnapshot, prefs?: Pick<GroupPresentation, "sort">): GroupNode[] {
@@ -73,18 +75,28 @@ export function orderedGroupNodes(data: ProfileGroupSnapshot, prefs?: Pick<Group
     return compared * (order.dir === "asc" ? 1 : -1) || a.rank - b.rank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
   const children = new Map<string | null, typeof groups>();
-  for (const group of groups) {const parent = group.parent_id ?? null; children.set(parent, [...(children.get(parent) ?? []), group]);}
+  for (const group of groups) {
+    const parent = group.parent_id ?? null, siblings = children.get(parent);
+    if (siblings) siblings.push(group);
+    else children.set(parent, [group]);
+  }
   const nodes: GroupNode[] = [], seen = new Set<string>();
-  const visit = (parent: string | null, ancestors: string[], names: string[]) => {
+  const visit = (parent: GroupNode | null, ancestors: string[]) => {
     if (ancestors.length >= 5) return;
-    for (const group of children.get(parent) ?? []) {
+    for (const group of children.get(parent?.id ?? null) ?? []) {
       if (seen.has(group.id)) return;
-      seen.add(group.id);const path = [...names, group.name];
-      nodes.push({...group, depth: ancestors.length, ancestors, path: path.join(" / ")});
-      visit(group.id, [...ancestors, group.id], path);
+      seen.add(group.id);
+      const node: GroupNode = {...group, depth: ancestors.length, ancestors,
+        path: parent ? `${parent.path} / ${group.name}` : group.name, children: [], subtreeCount: group.profile_count};
+      nodes.push(node);
+      visit(node, [...ancestors, group.id]);
+      if (parent) {
+        parent.children.push(node);
+        parent.subtreeCount += node.subtreeCount;
+      }
     }
   };
-  visit(null, [], []);
+  visit(null, []);
   return nodes.length === groups.length ? nodes : [];
 }
 

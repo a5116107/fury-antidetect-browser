@@ -1,11 +1,11 @@
 # Project state
 <!-- resume:start -->
-Fury main → owned origin/custom/main. Win/Linux §40.8 PASS. One tree. Upstream push off. Actions=false. PM14=11V/3P; EW26=12V/10P/4wait; AG17=4V/4P/9wait unchanged. No install/deploy.
-AG14 encrypted team queue verified with disposable PG only (§38.20.3). Windows native both themes, keyboard and ORK rotation PASS. Broad driver foreground assertion retained. Linux local API+GTK PASS, team GTK open.
-PM14/EW18 backup §28. Win/Linux 26/25, Edge 19 PASS. Both IPC status retry + restart PASS. Win native create, history/status warnings, refresh, labels, preview, restore, pref rollback PASS. GTK component rollback/retry PASS. Prior Win 1000 pass/2 ignored.
-PM14 update checks, preference retry and install concurrency verified (§36.2). Edge 10 simulated, Win desktop 80, Linux update 11 pass. Win native unconfigured reload PASS. Operator feed/cert, physical recovery/RTO and WSLg open.
-EW05–08 Gecko CRUD/JSON PASS (§40.4). Native both OS edit/delete/save PASS. Linux dual-core Header/file/10k/drafts/keyboard and pending controls PASS (§40.5). Gecko 10k preview2139/2259ms; p95/2s target open. X11-before-DBus and strict child-window focus fixed; regression Win15/Linux22 pass. EW11/13/14/22 Gecko default-container site Cookie cleanup, Win/Linux native and API pass. 6/6 blank starts PASS. Next capture first-preview failure with stage/close. Prior unavailable + cleanupFailed open. Cache isolation open; FPI+CHIPS guarded; raw BiDi incomplete. Plain internal-host CONNECT has no capability/body; no blanket routing change. EW12 Win sources absent; no second tree. Protected scratch host/operator (§DECISIONS).
-EW23/25 views/recovery PASS (§41). Win perf PASS (§42.3). GTK10k flows/SQLite/trace PASS; fold112ms PASS then256ms FAIL at CPU100%; max task182ms. Tree/focus/restore both OS PASS. Next Gecko team/partition gaps; preview/perf open. Cleanup DECISIONS.
+Fury main → owned origin/custom/main. One tree. No upstream push, install or deploy. PM14=11V/3P, EW26=12V/10P/4wait, AG17=4V/4P/9wait. Total 57=27V/17P/13wait.
+PM14 shell error + Enter retry fixed. Edge StrictMode simulated shell/update 11 PASS (§37.2). Earlier desktop Win80/Linux11, unconfigured reload PASS (§36.2). Feed/cert, physical restore/RTO and WSLg open.
+EW23/25 index-BoGyGBe6.js (§42.4) Win/Linux native 24 zoom/theme/size tree checks and backup/restore PASS. Windows 10k, keyboard, group move/undo, scope and independent folds PASS. Win fold18ms. GTK fold206ms FAIL at CPU88.3% avg, then --group-scale --group-trace twice PASS at CPU58.6/56.3%, fold121/120ms, max task<93ms. High-load risk retained. Next EW23 remaining §13 flows, PM14 recovery waits. Views/recovery §41 PASS.
+AG14 encrypted team queue verified with disposable PG (§38.20.3). Windows native both themes and ORK rotation PASS. Driver foreground assertion retained. Linux local GTK PASS, team GTK open.
+PM14/EW18 backup §28 Win/Linux26/25, Edge19 PASS. Both IPC retry + restart PASS. Win native backup/restore/warnings/pref rollback and GTK component rollback/retry PASS. Win1000 pass/2 ignored.
+EW05–08 Gecko CRUD/JSON and native both OS edit/delete/save PASS (§40.4). Linux dual-core import/10k/drafts/keyboard/pending PASS (§40.5). Gecko preview2139/2259ms, p95/2s open. X11 focus fix Win15/Linux22 PASS. EW11/13/14/22 Gecko default-container site cleanup both OS native/API pass. 6/6 blank starts PASS. Prior unavailable + cleanupFailed open. Capture first-preview stage/close. Cache isolation, FPI+CHIPS, raw BiDi, team gaps open. EW12 Win sources absent. No blanket CONNECT change. Cleanup owners in DECISIONS.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -15,7 +15,7 @@ EW23/25 views/recovery PASS (§41). Win perf PASS (§42.3). GTK10k flows/SQLite/
   PM01 is design/prototype, not future business code. Verified PM work was locally
   verified/installed; PM03 gateways/API/pool/system-follow and PM12 Camoufox159/
   AOSP/KVM/emulator work pass; PM14 recovery/SQLite/startup/custom channel/Agent
-  recovery pass. User chose manual backup only; no automatic backup schedule.
+  recovery and shell retry (§37.2) pass. User chose manual backup only; no automatic backup schedule.
 - EW26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/EW11–14/EW21/EW22
   (10); pending EW23–26 (4). [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md)
   §§38.1/39.1 retains original acceptance. AG original17: verified AG06/07/08/16 (4), partial
@@ -64,7 +64,7 @@ EW23/25 views/recovery PASS (§41). Win perf PASS (§42.3). GTK10k flows/SQLite/
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
-  Slice commits do not close parents. Existing dependency audit has curve/rsa
+  Group keyboard, zoom and timing results in EW §42.4. Existing dependency audit has curve/rsa
   observations; three serde_json findings were fixed by1.0.157, not a zero-risk claim.
 ## External observations and release conditions
 - PM03 operator completes actual supplier allowlist/quota/response/manual extraction

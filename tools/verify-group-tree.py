@@ -461,17 +461,21 @@ def native_linux(args, agent, home):
                             i,
                             current,
                         )
-                        values.append(math.ceil(current["elapsed"]))
+                        assert 0 <= current["readyAt"] <= current["elapsed"], current
+                        values.append(current)
                         assert expected(), (label, i)
                     samples.setdefault(label, []).extend(values)
                     values = samples[label]
-                    ordered = sorted(values)
+                    ordered = sorted(math.ceil(v["elapsed"]) for v in values)
+                    slowest = max(values, key=lambda v: v["elapsed"])
                     stats = dict(
                         n=len(values),
-                        first=values[0],
+                        first=math.ceil(values[0]["elapsed"]),
                         p50=ordered[math.ceil(0.5 * len(values)) - 1],
                         p95=ordered[math.ceil(0.95 * len(values)) - 1],
                         maximum=ordered[-1],
+                        slowestReady=round(slowest["readyAt"], 2),
+                        slowestFrame=round(slowest["elapsed"] - slowest["readyAt"], 2),
                     )
                     results[label] = stats
                     print("GTK_GROUP_MS", label, stats, flush=True)
@@ -721,8 +725,31 @@ def native_linux(args, agent, home):
             click("Cancel")
             click("Refresh and review")
 
-            def check_focus(control, label, *, tab=False):
-                if not tab:
+            visual_seq = 0
+
+            def inspect_visual(doc, zoom, target=None):
+                nonlocal visual_seq
+                visual_seq += 1
+                # F8 cycles zoom, F9 inspects the actual focused control. Only
+                # the instrumented build exposes the result through AT-SPI.
+                linux["owned_window"](app.pid, key=0xFFC6 if target else 0xFFC5)
+
+                def sample():
+                    doc.clear_cache()
+                    title = doc.get_name()
+                    if title.startswith("Fury visual "):
+                        result = json.loads(title.removeprefix("Fury visual "))
+                        if result["seq"] == visual_seq:
+                            return result
+
+                result = wait(sample, f"GTK visual sample {visual_seq} at {zoom}", 6)
+                assert result.get("zoom") == zoom and result.get("target") == target, (
+                    result
+                )
+                return result.get("minimum")
+
+            def check_focus(control, label, zoom):
+                if label != "actions":
                     assert control.get_component_iface().grab_focus(), label
                 doc = control
                 while doc and doc.get_role() != Atspi.Role.DOCUMENT_WEB:
@@ -748,6 +775,9 @@ def native_linux(args, agent, home):
 
                 wait(visible, "Focused control inside GTK viewport: " + label, 5)
 
+                minimum = inspect_visual(doc, zoom, label) if args.group_zoom else None
+                return doc, minimum
+
             for theme, label in [("dark", "Dark"), ("light", "Light")]:
                 click("Settings")
                 click(label)
@@ -757,15 +787,31 @@ def native_linux(args, agent, home):
                     linux["capture_window"](
                         app.pid, width, height, home / "resized.png"
                     )
-                    node = find(long_name, (Atspi.Role.PUSH_BUTTON,), prefix=True)
-                    check_focus(node, long_name)
-                    linux["owned_window"](app.pid, key=0xFF09)
-                    actions = find(
-                        "Actions for " + long_name, (Atspi.Role.PUSH_BUTTON,)
-                    )
-                    check_focus(actions, "Tab to fifth-level actions", tab=True)
-                    check_focus(find("Refresh groups"), "Refresh groups")
-                    linux["capture_window"](app.pid, width, height, path)
+                    for zoom in [1, 1.5, 2] if args.group_zoom else [1]:
+                        node = find(long_name, (Atspi.Role.PUSH_BUTTON,), prefix=True)
+                        check_focus(node, "leaf", zoom)
+                        linux["owned_window"](app.pid, key=0xFF09)
+                        actions = find(
+                            "Actions for " + long_name, (Atspi.Role.PUSH_BUTTON,)
+                        )
+                        check_focus(actions, "actions", zoom)
+                        doc, minimum = check_focus(
+                            find("Refresh groups"), "refresh", zoom
+                        )
+                        if zoom == 1:
+                            linux["capture_window"](app.pid, width, height, path)
+                        if args.group_zoom:
+                            assert minimum >= 4.5
+                            print(
+                                "GROUP_TREE_GTK_VISUAL: PASS",
+                                theme,
+                                width,
+                                height,
+                                zoom,
+                                round(minimum, 2),
+                                flush=True,
+                            )
+                            inspect_visual(doc, {1: 1.5, 1.5: 2, 2: 1}[zoom])
                     print(
                         "GROUP_TREE_GTK_FOCUS: PASS", theme, width, height, flush=True
                     )
@@ -947,7 +993,18 @@ if __name__ == "__main__":
         action="store_true",
         help="Record the native WebKit main-thread timeline during --group-scale",
     )
+    parser.add_argument(
+        "--group-zoom",
+        action="store_true",
+        help="Check zoom, focus and contrast on the instrumented GTK group tree",
+    )
     args = parser.parse_args()
+    if args.group_zoom:
+        if args.group_scale or not linux or not args.desktop:
+            parser.error(
+                "--group-zoom requires the Linux tree desktop without --group-scale"
+            )
+        args.isolated = True
     if args.group_trace and not args.group_scale:
         parser.error("--group-trace requires --group-scale")
     if args.group_scale:
@@ -1006,6 +1063,8 @@ if __name__ == "__main__":
                 command.append("--isolated")
             if args.group_scale:
                 command.append("--group-scale")
+            if args.group_zoom:
+                command.append("--group-zoom")
             if args.group_trace:
                 command.append("--group-trace")
             process = subprocess.Popen(command, env=env, start_new_session=True)
