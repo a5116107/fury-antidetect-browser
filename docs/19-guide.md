@@ -824,6 +824,15 @@ without duplicates. The sidebar count includes that subtree; each table section
 shows only its direct environments. Branch expand/collapse and saved views are
 personal; they do not change anyone else's group order or access rights.
 
+To move environments, select up to 1,000 in one project. Choose **Move selected to group…**, check the source and destination for each row, then choose
+**Confirm move**. If the preview is out of date, choose **Refresh and review**
+and check the new assignments before confirming again.
+
+Keep the result open to **Restore original groups**. This appends moved rows to
+the end of each original group's manual order. If a restore stops partway, check
+which rows were restored. Later group edits block undo even after a refresh.
+Closing the result ends this undo option.
+
 **··· → Move business group** chooses a new parent or **Top level**. Review the
 destination and confirm; cancel leaves the hierarchy unchanged. Subgroups move
 with their parent. Moving into a descendant or beyond five levels is rejected.

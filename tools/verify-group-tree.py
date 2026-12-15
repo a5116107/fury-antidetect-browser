@@ -91,13 +91,12 @@ def domain(agent, project, profile):
     )
 
 
-def restore(args, agent, home, project):
+def restore(args, agent, home, project, target):
     source = agent.call("profileGroups.list", dict(project_id=project))
     made = backup["job"](
         agent, dict(operation="create", directory=str(home / "backups"), ui={})
     )
     assert made["state"] == "complete", made
-    target = home / "restored"
     result = backup["job"](
         agent,
         dict(operation="restore", path=made["result"]["path"], target=str(target)),
@@ -176,12 +175,16 @@ def native_windows(args, agent, home):
                             str(HERE / "verify-profile-workspace-ui.mjs"),
                             endpoint,
                             mode,
+                            *([str(home / "build/index.html")] if args.build_groups else []),
                         ],
+                        cwd=home if args.build_groups else None,
                         check=True,
                         timeout=130,
                     )
             except BaseException:
                 log.flush()
+                if args.build_groups:
+                    raise
                 for name in ["desktop.log", "runtime.log"]:
                     source = home / name
                     if source.exists():
@@ -514,8 +517,11 @@ def native_linux(args, agent, home):
 
 
 def run(args):
-    with helpers["fixture_home"]("fury-tree-") as name:
+    with helpers["fixture_home"]("fury-tree-") as name, contextlib.ExitStack() as stack:
         home = Path(name)
+        if args.build_groups:
+            build = runpy.run_path(str(HERE / "verify-profile-workspace.py"))["group_build"]
+            stack.enter_context(build(home / "build", helpers["serve"]))
         source = home / "source"
         source.mkdir()
         agent = helpers["Agent"](args.agent.resolve(), args.core.resolve(), source)
@@ -550,7 +556,7 @@ def run(args):
             original = agent.call("profiles.get", dict(id=profile))
             if not args.native_only:
                 domain(agent, project, profile)
-                restore(args, agent, home, project)
+                restore(args, agent, home, project, home / "restored-domain")
                 # Native acceptance uses the same project, not the independent
                 # backup copy; remove only owned fixture groups through the API.
                 snapshot = agent.call("profileGroups.list", dict(project_id=project))
@@ -571,7 +577,7 @@ def run(args):
                 ensure_agent(agent)
                 kept = agent.call("profiles.get", dict(id=profile))
                 assert kept == original
-                restore(args, agent, home, project)
+                restore(args, agent, home, project, home / "restored-native")
         finally:
             agent.stop()
     assert not home.exists()
@@ -589,7 +595,12 @@ if __name__ == "__main__":
     parser.add_argument("--desktop", type=Path)
     parser.add_argument("--session-root", type=Path)
     parser.add_argument("--native-only", action="store_true")
+    parser.add_argument("--build-groups", action="store_true", help="Serve an isolated production build for the Windows debug desktop")
     args = parser.parse_args()
+    if args.build_groups and (linux or not args.desktop):
+        parser.error("--build-groups requires a Windows debug desktop")
+    if not linux:
+        os.environ.pop("FURY_SOCKET", None)
     if linux and not args.session_root:
         with (
             linux["native_display"](True),

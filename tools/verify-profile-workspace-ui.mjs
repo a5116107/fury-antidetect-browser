@@ -18,8 +18,10 @@ const row=name=>page.locator('.tableWrap tr[data-row]').filter({has:page.getByRo
 const settings=async(theme)=>{await button('设置').click();if(theme)await button(theme).click();await button('完成').click()};
 const native=()=>page.evaluate(()=>!!window.__TAURI_INTERNALS__);
 try {
-  await page.waitForLoadState('domcontentloaded');assert.equal(await native(),true);
-  const expectedEntry=readFileSync(new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"/]+\.js)"/)[1];
+  await page.waitForLoadState('domcontentloaded');
+  await wait(native,'Native Tauri bridge was not ready');
+  const groupIndex=mode.startsWith('groups')||mode.startsWith('tree-')?archive:null;
+  const expectedEntry=readFileSync(groupIndex||new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"/]+\.js)"/)[1];
   const loadedEntry=await page.locator('script[type=module][src]').getAttribute('src');
   assert.ok(loadedEntry.endsWith(`/assets/${expectedEntry}`),'The actual native window loaded the current built entry');
   console.log(`WORKSPACE_LOADED_ENTRY: PASS (${expectedEntry})`);
@@ -171,6 +173,13 @@ try {
       const longName='Long group name for the fifth level with a complete path';await create(longName,'Branch level 4');
       await actions(longName);assert.equal(await nav.getByRole('button',{name:'新建子组',exact:true}).isDisabled(),true);
       await nav.getByRole('button',{name:'移动业务分组',exact:true}).click();assert.equal(await draft().getByRole('combobox',{name:'上级分组'}).getByRole('option',{name:new RegExp(longName)}).count(),0);await draft().getByRole('button',{name:'取消',exact:true}).click();
+      await create('US child','US sites');
+      await actions('US sites');await nav.getByRole('button',{name:'移动业务分组',exact:true}).click();
+      const parents=draft().getByRole('combobox',{name:'上级分组'});
+      assert.equal(await parents.getByRole('option',{name:/Branch level 3$/}).count(),1,'Two levels fit under a third-level parent');
+      assert.equal(await parents.getByRole('option',{name:/Branch level 4$/}).count(),0,'The deepest descendant would exceed five levels');
+      assert.equal(await parents.getByRole('option',{name:/US sites/}).count(),0,'Neither the current group nor its children can be a parent');
+      await draft().getByRole('button',{name:'取消',exact:true}).click();
       await nav.getByRole('button',{name:'新建分组',exact:true}).click();await draft().getByRole('textbox',{name:'分组名称'}).fill('US sites');await draft().getByRole('button',{name:'保存',exact:true}).click();await nav.getByRole('alert').waitFor();assert.equal(await draft().getByRole('textbox').inputValue(),'US sites');await draft().getByRole('button',{name:'取消',exact:true}).click();await nav.getByRole('button',{name:'刷新后核对',exact:true}).click();await nav.getByRole('alert').waitFor({state:'detached'});
       console.log('GROUP_TREE_WINDOWS_NATIVE: PASS actual create/subgroup/path assignment; parent selection; move confirm/cancel; sibling keyboard order; branch persistence/reload; stale draft review; parent delete preserves child/member');
     }else{
@@ -343,7 +352,7 @@ try {
     console.log('GROUP_CREATION_NATIVE: PASS (normal single/batch/CSV/vendor default group and readback; missing-target recovery retains created IDs, never repeats creation and never substitutes a same-name group; normal explicit close)');
   } else if(mode.startsWith('groups')) {
     const invoke=(command,args={})=>page.evaluate(([command,args])=>window.__TAURI_INTERNALS__.invoke(command,args),[command,args]);
-    if(mode==='groups'){
+    if(mode==='groups'||mode==='groups-performance'){
       await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
       await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
     }
@@ -524,6 +533,94 @@ try {
       await page.getByRole('button',{name:'展开Group 10',exact:true}).click();
       await page.getByRole('checkbox',{name:'Account 2',exact:true}).waitFor();
       console.log('GROUP_WORKSPACE_RESTART: PASS (saved group order/collapse persists after real native/Agent restart)');
+    } else if(mode==='groups-performance') {
+      const snapshot=await read();
+      assert.equal(snapshot.groups.length,100);assert.equal(snapshot.members.length,10000);
+      const group=snapshot.groups.find(g=>g.name==='Scale group 000');
+      assert.equal(group.profile_count,1000);
+      const count=page.locator('.profileListCount'),first=page.locator('tr[data-row] input[type=checkbox]').first();
+      await count.filter({hasText:'10000 / 共 10000'}).waitFor();await first.waitFor();
+      const results={};
+      await page.evaluate(()=>{
+        window.longTasks=[];
+        if(!PerformanceObserver.supportedEntryTypes.includes('longtask'))throw Error('Long task timing unavailable');
+        window.observer=new PerformanceObserver(list=>window.longTasks.push(...list.getEntries().map(e=>e.duration)));
+        window.observer.observe({type:'longtask'});
+      });
+      // Observe the specific DOM result before counting a paint opportunity.
+      // Keep automation latency and the separate IPC readback out of feedback time.
+      const measure=async(label,control,event,act,expected)=>{
+        await control.evaluate((el,{label,event,expected})=>{
+          window.sample=null;
+          el.addEventListener(event,()=>{
+            const begin=performance.now();
+            const ready=()=>{
+              switch(label){
+                case 'filter':case 'collapse':return document.querySelector('.profileListCount')?.textContent.includes(`显示 ${expected} / 共 10000`);
+                case 'sort':return document.querySelector('tr[data-row] input[type=checkbox]')?.getAttribute('aria-label')===expected;
+                case 'movePreview':return document.querySelectorAll('.profileGroupMove tbody tr').length===1000;
+                case 'moveFeedback':return el.disabled||!!document.querySelector('.profileGroupMove [role=status]');
+              }
+            };
+            window.sample=new Promise(resolve=>{
+              const frame=()=>{
+                if(ready())requestAnimationFrame(()=>resolve(performance.now()-begin));
+                else if(performance.now()-begin>5000)resolve(null);
+                else requestAnimationFrame(frame);
+              };
+              requestAnimationFrame(frame);
+            });
+          },{capture:true,once:true});
+        },{label,event,expected});
+        await act();
+        const elapsed=await page.evaluate(()=>window.sample);
+        assert.ok(elapsed>0,`Missing ${label} event or DOM feedback`);(results[label]??=[]).push(elapsed);
+      };
+      for(let i=0;i<20;i++){
+        const query=i%2?'':'Scale 00001';
+        await measure('filter',search(),'input',()=>search().fill(query),query?1:10000);
+      }
+      const toggle=page.locator('tr[data-group]').filter({hasText:'Scale group 000'}).locator('button[aria-expanded]').first();
+      for(let i=0;i<20;i++)await measure('collapse',toggle,'click',()=>toggle.click(),i%2?10000:9000);
+      await nav.getByRole('button',{name:/^Scale group 000\s*1000$/}).click();
+      await count.filter({hasText:'显示 1000 / 共 10000'}).waitFor();
+      const sort=page.getByRole('combobox',{name:'环境排序',exact:true});
+      for(let i=0;i<20;i++){
+        const key=i%2?'name':'manual';
+        await measure('sort',sort,'change',()=>sort.selectOption(key),key==='manual'?'Scale 00999':'Scale 00000');
+        assert.equal(await page.locator('tr[data-row] [data-order-handle]').first().getAttribute('aria-disabled'),String(key!=='manual'));
+      }
+      const dialog=page.locator('.profileGroupMove'),picker=page.getByRole('combobox',{name:'移动所选到分组…',exact:true});
+      const all=page.locator('.tableWrap thead input[type=checkbox]');
+      const destination=snapshot.groups.find(g=>g.profile_count===0);
+      const memberIds=(data,id)=>data.members.filter(m=>m.group_id===id).map(m=>m.profile_id).sort();
+      const selected=memberIds(snapshot,group.id);
+      assert.equal(selected.length,1000);
+      for(let i=0;i<3;i++){
+        await all.check();
+        await measure('movePreview',picker,'change',()=>picker.selectOption(destination.id));
+        const confirm=dialog.getByRole('button',{name:'确认移组',exact:true});
+        await measure('moveFeedback',confirm,'click',()=>confirm.click());
+        await dialog.getByText(/移组已保存并读回/).waitFor();
+        assert.deepEqual(memberIds(await read(),destination.id),selected);
+        await dialog.getByRole('button',{name:'恢复原分组',exact:true}).click();await page.locator('#ask-confirm').click();
+        await dialog.getByText(/原分组已恢复并读回/).waitFor();
+        assert.deepEqual(memberIds(await read(),group.id),selected);
+        await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+      }
+      const tasks=await page.evaluate(()=>{
+        const pending=window.observer.takeRecords().map(entry=>entry.duration);
+        window.observer.disconnect();return window.longTasks.concat(pending);
+      });
+      const stats=values=>{
+        const ordered=[...values].sort((a,b)=>a-b),p=q=>Math.ceil(ordered[Math.ceil(q*ordered.length)-1]);
+        return {n:values.length,first:Math.ceil(values[0]),p50:p(.5),p95:p(.95),max:p(1)};
+      };
+      const timings=Object.fromEntries(Object.entries(results).map(([key,values])=>[key,stats(values)]));
+      console.log('GROUP_PERFORMANCE_MS',JSON.stringify({engine:browser.version(),timings,longTasks:tasks.length?stats(tasks):null}));
+      assert.ok(timings.filter.p95<=300&&timings.sort.p95<=300,'Filtering and sorting p95 must be within 300ms');
+      assert.ok(Math.max(timings.collapse.max,timings.movePreview.max,timings.moveFeedback.max)<=150,'Click feedback must be within 150ms');
+      assert.ok(tasks.every(t=>t<=200),'Main thread exceeded 200ms');
     } else if(mode==='groups-scale') {
       assert.equal((await read()).groups.length,100,'One hundred actual persisted business groups, not synthetic DOM headings');
       const begin=performance.now();await button('刷新分组').click();
@@ -680,7 +777,7 @@ try {
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
   if(reloadAborts.length)console.log(`PASS explicit page reload cancelled ${reloadAborts.length} old requests; unexpected failures 0, page/console errors 0`);
 } catch(error) {
-  await page.screenshot({path:resolve('dist-win/profile-workspace-failed.png')});
+  if(mode!=='groups-performance')await page.screenshot({path:resolve('dist-win/profile-workspace-failed.png')});
   console.log('Fixture layout diagnostics:',await page.evaluate(()=>({size:[innerWidth,innerHeight],scroll:[document.querySelector('.tableWrap')?.scrollTop,document.querySelector('.tableWrap')?.scrollHeight],rows:[...document.querySelectorAll('tr[data-row] .name')].map(e=>e.textContent)})));
   if(mode==='groups-scale')console.log('VIRTUAL_FAILURE_BACKING_STATE',await page.evaluate(async()=>{const invoke=(command,args)=>window.__TAURI_INTERNALS__.invoke(command,args),projects=await invoke('projects',{}),project=projects.find(p=>p.name==='Group workspace'),rows=await invoke('profiles',{projectId:project.id,origin:'local'}),id=rows.find(p=>p.name==='Scale 00000').id,snapshot=await invoke('profile_groups',{projectId:project.id,origin:'local',edit:null}),member=snapshot.members.find(m=>m.profile_id===id),seq=snapshot.members.filter(m=>m.group_id===member.group_id).sort((a,b)=>a.rank-b.rank||a.profile_id.localeCompare(b.profile_id));return {index:seq.findIndex(m=>m.profile_id===id),group:member.group_id,events:window.__groupKeys,focus:document.activeElement?.outerHTML,status:[...document.querySelectorAll('[role="status"], [role="alert"]')].map(e=>e.textContent)}}));
   throw error;

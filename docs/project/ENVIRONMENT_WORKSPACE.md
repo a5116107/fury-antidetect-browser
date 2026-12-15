@@ -1539,3 +1539,44 @@ Linux 组件，完整 GTK 桌面验收仍按 EW24 执行。
 已补充分组恢复操作，并核对读取、保存、分组恢复与重置四个按钮的实际名称。
 
 本节仅覆盖个人视图，EW23／EW25 仍按 §15 的整体验收条件保留。临时目录情况见 [决策记录](DECISIONS.md)。
+
+## 42. EW23／EW25 万行分组性能和移组恢复（2026-12-15）
+
+Windows，i5-14600KF，WebView2 150.0.4078.99，1280×800。调试版 Tauri 和 Agent，
+隔离生产前端、真实 IPC 与 SQLite。每次使用新目录，项目数据加载后开始交互。
+首次操作与后续热操作均计入，未计进程冷启动。100 个组，10,000 条环境，前 10 组各
+1,000 条，手动顺序与名称相反。交替筛选与清空、折叠与展开、手动与名称排序各 20 次。
+连续三轮移动同一组的 1,000 条记录并恢复，每次独立读回成员 ID，最后用 SQLite 比对全部
+成员归属。恢复按原组手动顺序追加，详见 §28 和[使用指南](../19-guide.md)。
+
+基线 `index-BdF4xL-K.js` 从事件起计两个动画帧，另行核对结果。移组预览和确认最慢
+326／241 ms，最长主线程任务 373 ms，超过 §13。移组弹窗改为复用成员与路径索引，
+保存和恢复共用成员核验，选父组只计算一次子树高度。`index-Cs_M59L_.js` 首测因图标
+404 未通过，隔离服务补齐已有图标，保留控制台检查。复测旧口径 84／25／131 ms。
+
+最终入口 `index-C6ew04S9.js` 从输入或点击事件开始，等到计数、首行、千行预览或保存
+按钮禁用／结果出现，再取下一帧作为反馈估计。保存落库和结果回读单独核验。单位为 ms，
+按最近秩取分位数，三次样本的 p95 等于最大值。长任务覆盖整个交互阶段。
+
+| 操作 | 次数 | 首次 | p50 | p95 | 最大 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 筛选 | 20 | 93 | 93 | 128 | 136 |
+| 折叠 | 20 | 82 | 64 | 82 | 83 |
+| 排序 | 20 | 42 | 32 | 42 | 48 |
+| 移组预览 | 3 | 115 | 88 | 115 | 115 |
+| 确认反馈 | 3 | 33 | 28 | 33 | 33 |
+| 主线程长任务 | 36 | 85 | 72 | 124 | 133 |
+
+复测命令使用空闲的本机 5273 端口，工作台另需 9331。构建和截图随隔离目录回收。
+
+```powershell
+python -B tools/verify-profile-workspace.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --group-performance --build-groups
+python -B tools/verify-profile-workspace.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --groups --build-groups
+python -B tools/verify-group-tree.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --core target/debug/missing-core.exe --build-groups
+```
+
+首次隔离启动时页面先于 Tauri 桥就绪，改为限时等待。分组回归通过冲突复核、跨组恢复、
+后续编辑阻止撤销、重启、10,004 行虚拟列表和连续五轮 Home／End 焦点。树形回归先将
+原子组移到顶层，所以深度边界用例另建子组。两层子树可选三级父组，四级父组和自身
+分支均被排除。双主题、900×560 与 1280×800、重开和两次独立备份恢复通过。测试未启动
+浏览器内核。Linux 同规模性能及其余 §13–15 验收继续保留。

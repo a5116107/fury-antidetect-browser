@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Profile, ProfileGroupEdit, ProfileGroupSnapshot, Project } from "../api";
 import { groupRef, orderedGroupNodes, type GroupNode } from "../profileGroups";
 import type { GroupPresentation, ProfileSortKey } from "../profileWorkspace";
@@ -10,7 +10,7 @@ import { useProxyDialog } from "../proxyDialog";
 export function ProfileGroupNavigation({ project, data, error, loading, saving, prefs, canManage, onChange, onSelect, onApply, onRefresh, onDraftChange }: {
   project: Project; data: ProfileGroupSnapshot | null; error: unknown; loading: boolean; saving: boolean;
   prefs: GroupPresentation; canManage: boolean; onChange: (value: GroupPresentation) => void;
-  onSelect: (ref: string | null) => void; onApply: (change: ProfileGroupEdit["change"], expectedRevision?: number) => Promise<ProfileGroupSnapshot | null>; onRefresh: () => Promise<unknown>;
+  onSelect: (ref: string | null) => void; onApply: (change: ProfileGroupEdit["change"], expectedRevision?: number) => Promise<ProfileGroupSnapshot | null>; onRefresh: () => Promise<ProfileGroupSnapshot | null>;
   onDraftChange: (dirty: boolean) => void;
 }) {
   const { t, say } = useI18n(); const { ask, dialog } = useAsk();
@@ -28,11 +28,10 @@ export function ProfileGroupNavigation({ project, data, error, loading, saving, 
     setDraft({kind, id: kind === "create" ? null : node?.id ?? null, name: kind === "create" ? "" : node?.name ?? "",
       parent_id: kind === "create" ? node?.id ?? null : node?.parent_id ?? null, revision: data.revision});
   };
-  const targets = nodes.filter(node => {
-    if (!draft || draft.kind === "rename") return true;
+  const origin = draft?.kind === "move" ? nodes.find(n => n.id === draft.id) : null;
+  const height = origin ? nodes.reduce((max, n) => n.ancestors.includes(origin.id) ? Math.max(max, n.depth - origin.depth) : max, 0) : 0;
+  const targets = !draft || draft.kind === "rename" ? [] : nodes.filter(node => {
     if (node.id === draft.id || draft.id && node.ancestors.includes(draft.id)) return false;
-    const origin = nodes.find(n => n.id === draft.id);
-    const height = origin ? Math.max(origin.depth, ...nodes.filter(n => n.ancestors.includes(origin.id)).map(n => n.depth)) - origin.depth : 0;
     return node.depth + 1 + height < 5;
   });
   const children = (parent: string | null) => nodes.filter(node => (node.parent_id ?? null) === parent);
@@ -70,7 +69,7 @@ export function ProfileGroupNavigation({ project, data, error, loading, saving, 
     </div>
     {draft && <form className="profileGroupDraft" aria-label={t(draft.kind === "move" ? "pg.moveGroup" : draft.kind === "rename" ? "pg.rename" : "pg.create")} onSubmit={async e => {
       e.preventDefault(); if (!canManage || !draft.name.trim() || stale) return;
-      if (draft.kind === "move" && await ask({title: t("pg.moveGroup"), detail: t("pg.moveGroupDetail", {name: nodes.find(n => n.id === draft.id)?.path ?? draft.name, parent: nodes.find(n => n.id === draft.parent_id)?.path ?? t("pg.topLevel")}), confirmLabel: t("pg.confirmGroupMove")}) === null) return;
+      if (draft.kind === "move" && await ask({title: t("pg.moveGroup"), detail: t("pg.moveGroupDetail", {name: origin?.path ?? draft.name, parent: nodes.find(n => n.id === draft.parent_id)?.path ?? t("pg.topLevel")}), confirmLabel: t("pg.confirmGroupMove")}) === null) return;
       const change: ProfileGroupEdit["change"] = draft.kind === "rename" ? {action: "rename", id: draft.id!, name: draft.name} : draft.kind === "move" ? {action: "move_group", id: draft.id!, parent_id: draft.parent_id} : {action: "create", name: draft.name, parent_id: draft.parent_id};
       const saved = await onApply(change, draft.revision);
       if (saved) {if (draft.parent_id) onChange({...prefs, treeCollapsed: (prefs.treeCollapsed ?? []).filter(key => key !== groupRef(project, draft.parent_id))}); setDraft(null);}
@@ -80,7 +79,7 @@ export function ProfileGroupNavigation({ project, data, error, loading, saving, 
         <option value="">{t("pg.topLevel")}</option>{targets.map(node => <option key={node.id} value={node.id}>{node.path}</option>)}
       </select></label>}
       <p className="hint small">{t("pg.treeHint")}</p>
-      {stale && <div className="profileGroupError" role="alert" aria-label={t("groups.changed")}><span>{t("groups.changed")}</span><button type="button" className="ghost small" disabled={saving || loading} onClick={async () => {const fresh = await onRefresh() as ProfileGroupSnapshot | null; if (fresh && draft) setDraft({...draft, revision: fresh.revision});}}>{t("pg.reviewTree")}</button></div>}
+      {stale && <div className="profileGroupError" role="alert" aria-label={t("groups.changed")}><span>{t("groups.changed")}</span><button type="button" className="ghost small" disabled={saving || loading} onClick={async () => {const fresh = await onRefresh(); if (fresh && draft) setDraft({...draft, revision: fresh.revision});}}>{t("pg.reviewTree")}</button></div>}
       <div className="row"><button className="primary small" disabled={!canManage || saving || loading || !draft.name.trim() || !!error || stale}>{t(draft.kind === "move" ? "pg.reviewGroupMove" : "ui.save")}</button><button type="button" className="ghost small" disabled={saving} onClick={() => setDraft(null)}>{t("ui.cancel")}</button></div>
     </form>}
     {message && <div className="profileGroupError" role="alert" aria-label={message}><span>{message}</span><button className="ghost small" disabled={saving || loading} onClick={() => void onRefresh()}>{t("pg.retry")}</button></div>}
@@ -99,7 +98,7 @@ export function ProfileGroupNavigation({ project, data, error, loading, saving, 
 }
 
 export function ProfileGroupToolbar({ project, data, selected, currentProfiles, sorting, canManage, disabled, refreshDisabled, complete, onSort, onApply, onChanged, onRefresh }: {
-  project: Project; data: import("../api").ProfileGroupSnapshot; selected: Profile[]; currentProfiles: Profile[]; sorting: ProfileSortKey | null;
+  project: Project; data: ProfileGroupSnapshot; selected: Profile[]; currentProfiles: Profile[]; sorting: ProfileSortKey | null;
   canManage: boolean; disabled: boolean; refreshDisabled: boolean; complete: boolean; onSort: (key: ProfileSortKey | null) => void;
   onApply: (change: ProfileGroupEdit["change"], expectedRevision?: number) => Promise<ProfileGroupSnapshot | null>;
   onChanged: () => void; onRefresh: () => Promise<ProfileGroupSnapshot | null>;
@@ -122,6 +121,11 @@ export function ProfileGroupToolbar({ project, data, selected, currentProfiles, 
   </div>;
 }
 
+function confirmsMove(saved: ProfileGroupSnapshot, ids: string[], target: string | null) {
+  const assigned = new Set(saved.members.filter(m => m.group_id === target).map(m => m.profile_id));
+  return ids.every(id => assigned.has(id));
+}
+
 /** A forward move is one atomic domain request. Undo returns each original
  *  group with the exact revision from our last successful write; later edits
  *  are never rebased away. Multi-group undo exposes any completed subset. */
@@ -132,60 +136,65 @@ function ProfileGroupMove({project, data, profiles, currentProfiles, target, can
 }) {
   const {t} = useI18n(); const {ask, dialog} = useAsk();
   const [before, setBefore] = useState(data), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
-  const [receipt, setReceipt] = useState<{revision: number; restored: string[]} | null>(null);
-  const members = new Map(before.members.map(m => [m.profile_id, m]));
-  const currentById = new Map(currentProfiles.map(p => [p.id, p]));
-  const blocked = profiles.filter(p => {
+  const [receipt, setReceipt] = useState<{revision: number; restored: Set<string>} | null>(null);
+  const members = useMemo(() => new Map(before.members.map(m => [m.profile_id, m])), [before]);
+  const currentById = useMemo(() => new Map(currentProfiles.map(p => [p.id, p])), [currentProfiles]);
+  const blocked = new Set(profiles.filter(p => {
     const now = currentById.get(p.id);
     return !canManage || !now || now.origin !== project.origin || now.project_id !== project.id || !members.has(p.id) || (now.origin !== "local" && !now.permissions.includes("edit_profile"));
-  });
+  }));
   const changed = profiles.filter(p => members.get(p.id)?.group_id !== target);
-  const groupName = (id: string | null) => id === null ? t("pg.ungrouped") : orderedGroupNodes(data).find(g => g.id === id)?.path ?? t("groups.missing");
-  const stale = !!receipt && changed.some(p => !receipt.restored.includes(p.id)) && data.revision !== receipt.revision;
+  const paths = useMemo(() => new Map(orderedGroupNodes(data).map(g => [g.id, g.path])), [data]);
+  const groupName = (id: string | null) => id === null ? t("pg.ungrouped") : paths.get(id) ?? t("groups.missing");
+  const destination = groupName(target);
+  const pendingUndo = !!receipt && changed.some(p => !receipt.restored.has(p.id));
+  const stale = pendingUndo && data.revision !== receipt.revision;
   const close = async () => {
     if (busy) return;
-    if (receipt && profiles.some(p => !receipt.restored.includes(p.id) && members.get(p.id)?.group_id !== target)
+    if (pendingUndo
       && await ask({title: t("pg.closeMove"), detail: t("pg.closeMoveDetail"), confirmLabel: t("ui.close")}) === null) return;
     onClose();
   };
   const modal = useProxyDialog(() => void close());
   const run = async (undo: boolean) => {
-    if (busy || blocked.length || !changed.length || (undo && (!receipt || stale))) return;
+    if (busy || blocked.size || !changed.length || (undo && (!receipt || stale))) return;
     if (undo && await ask({title: t("pg.undoMove"), detail: t("pg.undoMoveDetail"), confirmLabel: t("pg.undoMove")}) === null) return;
     setBusy(true); setMessage("");
     try {
       if (!undo) {
-        const saved = await onApply({action: "assign", profile_ids: profiles.map(p => p.id), group_id: target}, before.revision);
-        if (saved && profiles.every(p => saved.members.some(m => m.profile_id === p.id && m.group_id === target))) {setReceipt({revision: saved.revision, restored: []}); setMessage(t("pg.moveSaved")); onChanged();}
+        const profile_ids = profiles.map(p => p.id);
+        const saved = await onApply({action: "assign", profile_ids, group_id: target}, before.revision);
+        if (saved && confirmsMove(saved, profile_ids, target)) {setReceipt({revision: saved.revision, restored: new Set()}); setMessage(t("pg.moveSaved")); onChanged();}
         else setMessage(t("pg.moveFailed"));
         return;
       }
-      let revision = receipt!.revision, restored = [...receipt!.restored];
+      let revision = receipt!.revision, restored = receipt!.restored;
       const originals = new Map<string | null, string[]>();
-      for (const profile of changed) if (!restored.includes(profile.id)) {
+      for (const profile of changed) if (!restored.has(profile.id)) {
         const original = members.get(profile.id)!.group_id;
-        originals.set(original, [...(originals.get(original) ?? []), profile.id]);
+        const ids = originals.get(original);
+        if (ids) ids.push(profile.id); else originals.set(original, [profile.id]);
       }
       for (const [group_id, profile_ids] of originals) {
         const saved = await onApply({action: "assign", group_id, profile_ids}, revision);
-        if (!saved || !profile_ids.every(id => saved.members.some(m => m.profile_id === id && m.group_id === group_id))) {setMessage(t("pg.undoPartial")); return;}
-        revision = saved.revision; restored = [...restored, ...profile_ids]; setReceipt({revision, restored});
+        if (!saved || !confirmsMove(saved, profile_ids, group_id)) {setMessage(t("pg.undoPartial")); return;}
+        revision = saved.revision; restored = new Set([...restored, ...profile_ids]); setReceipt({revision, restored});
       }
       setMessage(t("pg.moveRestored")); onChanged();
     } finally {setBusy(false);}
   };
   return <>{dialog}<div className="scrim" onMouseDown={e => {if (e.target === e.currentTarget) void close();}}><section className="modal profileGroupMove" ref={modal} role="dialog" aria-modal="true" aria-labelledby="group-move-title">
-    <header className="modalHead"><h2 id="group-move-title">{t("pg.moveSelected")}</h2><p className="hint">{t("pg.moveDetail", {n: profiles.length, name: groupName(target)})}</p></header>
-    <div className="profileGroupMoveBody"><p>{t("pg.moveReview", {n: profiles.length, changes: changed.length, blocked: blocked.length})}</p>
+    <header className="modalHead"><h2 id="group-move-title">{t("pg.moveSelected")}</h2><p className="hint">{t("pg.moveDetail", {n: profiles.length, name: destination})}</p></header>
+    <div className="profileGroupMoveBody"><p>{t("pg.moveReview", {n: profiles.length, changes: changed.length, blocked: blocked.size})}</p>
       <div className="profileGroupMoveRows"><table className="grid"><thead><tr><th>{t("col.name")}</th><th>{t("pg.originalGroup")}</th><th>{t("pg.destination")}</th><th>{t("col.status")}</th></tr></thead><tbody>{profiles.map(profile => <tr key={profile.id}>
-        <td><strong>{profile.name}</strong><div className="muted small" title={`${profile.origin}:${profile.id}`} aria-label={t("pg.environmentId", {id: `${profile.origin}:${profile.id}`})}>{t("pg.environmentId", {id: profile.id.slice(-8)})}</div></td><td>{members.has(profile.id) ? groupName(members.get(profile.id)!.group_id) : t("pg.groupUnknown")}</td><td>{groupName(target)}</td>
-        <td>{t(blocked.includes(profile) ? "pg.moveDenied" : receipt?.restored.includes(profile.id) ? "pg.restored" : members.get(profile.id)?.group_id === target ? "pg.unchanged" : receipt ? "pg.moved" : "pg.ready")}</td>
+        <td><strong>{profile.name}</strong><div className="muted small" title={`${profile.origin}:${profile.id}`} aria-label={t("pg.environmentId", {id: `${profile.origin}:${profile.id}`})}>{t("pg.environmentId", {id: profile.id.slice(-8)})}</div></td><td>{members.has(profile.id) ? groupName(members.get(profile.id)!.group_id) : t("pg.groupUnknown")}</td><td>{destination}</td>
+        <td>{t(blocked.has(profile) ? "pg.moveDenied" : receipt?.restored.has(profile.id) ? "pg.restored" : members.get(profile.id)?.group_id === target ? "pg.unchanged" : receipt ? "pg.moved" : "pg.ready")}</td>
       </tr>)}</tbody></table></div>
       {message && <p role="status">{message}</p>}{stale && <p className="warn" role="alert">{t("pg.undoStale")}</p>}
     </div><footer className="modalFoot"><button className="ghost" disabled={busy} onClick={() => void close()}>{t("ui.close")}</button><div className="spacer" />
       {(message || stale) && <button disabled={busy} onClick={async () => {setBusy(true); try {const fresh = await onRefresh(); if (fresh) {if (!receipt) setBefore(fresh); setMessage("");}} finally {setBusy(false);}}}>{t("pg.retry")}</button>}
-      {receipt && <button disabled={busy || stale || !!blocked.length || changed.every(p => receipt.restored.includes(p.id))} onClick={() => void run(true)}>{t("pg.undoMove")}</button>}
-      {!receipt && <button className="primary" disabled={busy || !!blocked.length || !changed.length} onClick={() => void run(false)}>{t(busy ? "pg.moving" : "pg.confirmMove")}</button>}
+      {receipt && <button disabled={busy || stale || !!blocked.size || !pendingUndo} onClick={() => void run(true)}>{t("pg.undoMove")}</button>}
+      {!receipt && <button className="primary" disabled={busy || !!blocked.size || !changed.length} onClick={() => void run(false)}>{t(busy ? "pg.moving" : "pg.confirmMove")}</button>}
     </footer>
   </section></div></>;
 }
