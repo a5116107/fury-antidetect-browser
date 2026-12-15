@@ -48,6 +48,7 @@ export interface BackupRestored {
 export interface BackupStatus {
   id: string | null; operation: "create" | "verify" | "restore" | null;
   state: "idle" | "running" | "cancelling" | "complete" | "cancelled" | "interrupted" | "failed";
+  status_saved?: false;
   stage: string; result: (BackupSummary & { history_saved?: false }) | BackupRestored | null; error: string | null;
 }
 export type BackupOperation =

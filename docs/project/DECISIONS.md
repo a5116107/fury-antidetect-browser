@@ -3698,3 +3698,10 @@ chooser closed. Require both before typing and check again for each character
 on shared displays. Keep the WSLg stability observation open after a diagnostic
 pass and a repeated focus failure. The final private X11 check passed. See
 PRODUCT_MATURITY §28 for scope and the missing display socket.
+
+## 2026-12-15 — Backup status retries
+
+A rejected initial write keeps the previous result and its pending save. Once
+accepted, keep the running fence until completion. After a terminal write fails,
+refresh retries that status while history stays read-only. The warning is transient
+and survives only in the current Agent. See PRODUCT_MATURITY §28 for restart tests.

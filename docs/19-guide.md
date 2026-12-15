@@ -728,8 +728,13 @@ started. Once local storage is available again, select **Start backup** to retry
 
 If the file was verified but Fury could not add it to **Recent backups**, keep
 its path. Choose that file directly in **Verify backup** or **Restore a copy**.
-A history refresh reloads the saved list. It does not create another backup or
-add missing entries.
+**Refresh status** reloads the saved list without adding missing entries.
+
+If Fury says it could not save the task status, check free space and write
+permissions. Select **Refresh status** before restarting Fury. This retries saving
+the result without repeating the operation. If you restart while the warning is
+visible, the task may appear interrupted. If Fury says the task never started,
+start it again after fixing the storage problem.
 
 The backup includes local projects, environments, proxy credentials, account
 storage and portable Cookies. It also saves the theme, language, time display,

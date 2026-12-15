@@ -503,7 +503,7 @@ mod tests {
                 password: "fixture-password".into(),
             },
         };
-        agent.backup_jobs.begin(&request).unwrap();
+        agent.backup_jobs.begin(&request, &agent.store).await.unwrap();
         let error = match agent.profile_operation("p1").await {
             Ok(_) => panic!("backup must exclude profile mutation"),
             Err(error) => error,

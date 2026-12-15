@@ -102,7 +102,7 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
     }
     window.checkStartup=()=>createRoot(document.getElementById('root')).render(<StartupPreferences/>);
     localStorage.setItem('fury.language','zh');
-    window.mount=({state='idle',historyFailure,path,delay,selection,finishOnRefresh,unknownStatus})=>{
+    window.mount=({state='idle',historyFailure,path,delay,selection,finishOnRefresh,unknownStatus,pendingSave})=>{
       const status={id:'fixture',operation:'create',state,stage:state==='running'?'creating':'cancelling'};
       const result={path:'fixture.furybackup',profiles:0,proxies:0,cookie_profiles:0,files:1,bytes:50};
       window.reads=0;window.historyReads=0;
@@ -131,6 +131,8 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
         return {items,restored:false};
       };
       api.backupStatus=async()=>{
+        if(pendingSave)return {...status,stage:state,result:state==='complete'?result:null,
+          error:state==='failed'?'backup.invalidArchive':null,status_saved:++window.reads<3?false:undefined};
         if(state==='complete')return {...status,stage:'complete',result:{...result,history_saved:false}};
         if(unknownStatus)return {...status,stage:'futureStage',error:state==='failed'?'backup.futureError':null};
         if(state==='idle')return {state:'idle',stage:'idle',id:null};
@@ -275,6 +277,23 @@ if(process.argv.includes('--hooks')) test('backup settings in Edge',async t=>{
         assert.equal(await heading.innerText(),'操作未完成');
         assert.match(await page.locator('.backupStatus .error').innerText(),/磁盘空间/);
       }
+      await page.close();
+    }
+  });
+  await t.test('refresh retries terminal status storage without resubmitting or hiding the outcome',async()=>{
+    for(const state of ['complete','failed','cancelled']){
+      const page=await open({state,pendingSave:true,historyFailure:state==='complete'});
+      const refresh=page.getByRole('button',{name:'刷新状态'});
+      await page.getByRole('alert').filter({hasText:'重启'}).waitFor();
+      const status=page.locator('.backupStatus'),before=await status.innerText();
+      assert.match(before,{complete:/fixture\.furybackup/,failed:/口令/,cancelled:/已取消/}[state]);
+      if(state==='complete')await page.getByRole('alert').filter({hasText:'读取最近的备份'}).waitFor();
+      await refresh.press('Enter');await page.waitForFunction(()=>window.reads===2&&window.historyReads===2);
+      assert.match(await page.getByRole('alert').innerText(),/重启/);
+      assert.doesNotMatch(await page.getByRole('alert').innerText(),/读取最近的备份/);
+      await refresh.press('Enter');await page.getByRole('alert').waitFor({state:'detached'});
+      assert.equal(await status.innerText(),before);
+      assert.deepEqual(await page.evaluate(()=>[window.reads,window.starts.length]),[3,0]);
       await page.close();
     }
   });

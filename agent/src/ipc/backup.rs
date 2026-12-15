@@ -7,7 +7,7 @@ impl Agent {
     pub(super) async fn backup_status(&self) -> anyhow::Result<serde_json::Value> {
         let _gate = self.backup_lock.lock().await;
         self.recover_backup().await?;
-        Ok(serde_json::to_value(self.backup_jobs.status())?)
+        self.backup_jobs.status_value(&self.store).await
     }
 
     async fn recover_backup(&self) -> anyhow::Result<()> {
@@ -26,15 +26,9 @@ impl Agent {
         let _gate = self.backup_lock.lock().await;
         self.recover_backup().await?;
         let agent = self.me.get().and_then(|weak| weak.upgrade()).ok_or_else(|| anyhow::anyhow!("backup.failed"))?;
-        let Some(cancel) = self.backup_jobs.begin(&request)? else {
-            return Ok(serde_json::to_value(self.backup_jobs.status())?);
-        };
+        let (status, cancel) = self.backup_jobs.begin(&request, &self.store).await?;
+        let Some(cancel) = cancel else { return Ok(status); };
         let id = request.request_id;
-        let status = serde_json::to_value(self.backup_jobs.status())?;
-        if let Err(error) = self.store.save_local_value("backup_status", Some(&status)).await {
-            self.backup_jobs.finish(&id, Err(error));
-            anyhow::bail!("backup.unlockVault");
-        }
         tokio::spawn(async move {
             use futures_util::FutureExt;
             let result = std::panic::AssertUnwindSafe(async {
@@ -70,8 +64,9 @@ impl Agent {
                 }
             }).catch_unwind().await.unwrap_or_else(|_| Err(anyhow::anyhow!("backup.failed")));
             let _gate = agent.backup_lock.lock().await;
-            let status = agent.backup_jobs.finish(&id, result);
-            if agent.store.save_local_value("backup_status", serde_json::to_value(status).ok().as_ref()).await.is_err() {
+            agent.backup_jobs.finish(&id, result);
+            let saved = agent.backup_jobs.status_value(&agent.store).await;
+            if !matches!(saved, Ok(ref value) if value.get("status_saved").is_none()) {
                 tracing::warn!("backup completion status was not persisted; the existing archive was not changed");
             }
         });

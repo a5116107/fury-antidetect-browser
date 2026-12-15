@@ -129,6 +129,8 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
   const size = (bytes: number) => new Intl.NumberFormat(resolved,{maximumFractionDigits:1}).format(bytes/1024/1024) + " MiB";
   const filename = (path: string) => path.split(/[\\/]/).at(-1) || path;
   const result = status?.state === "complete" ? status.result : null;
+  const feedback = [error, status?.status_saved === false && t("backup.statusNotSaved"),
+    historyError && t("backup.historyUnavailable")].filter(Boolean).join(" ");
   const completeTitle = status?.operation === "restore" ? "backup.restoreComplete" : status?.operation === "verify" ? "backup.verifyComplete" : "backup.createComplete";
   const stageLabel = status?.id && status.state !== "idle"
     ? t(backupLabel(`backup.stage.${status.stage}`, `backup.stage.${status.state}`)) : "";
@@ -151,7 +153,10 @@ export function BackupSettings({onBusy, onDirty}: {onBusy: (value: boolean) => v
         {status.operation === "restore" && <><p className="hint">{t("backup.restoreHint")}</p><button className="primary" disabled={busy} onClick={() => void run(async () => {await api.backupOpen();setNotice(t("backup.opened"));})}>{t("backup.openCopy")}</button></>}
       </>}
     </section>}
-    {(error || historyError) && <div className="backupFeedback" role="alert"><p className="error">{error || t("backup.historyUnavailable")}</p><button disabled={busy || loading} onClick={() => void refresh()}>{t("backup.refresh")}</button></div>}
+    {feedback && <div className="backupFeedback" role="alert">
+      <p className="error">{feedback}</p>
+      <button disabled={busy || loading} onClick={() => void refresh()}>{t("backup.refresh")}</button>
+    </div>}
     {notice && <p className="networkNotice" role="status">{notice}</p>}
     <form className="networkCard backupForm" onSubmit={event => {event.preventDefault(); void start();}}>
       <div className="segmented" role="group" aria-label={t("backup.title")}>{(["create","verify","restore"] as const).map(value =>
