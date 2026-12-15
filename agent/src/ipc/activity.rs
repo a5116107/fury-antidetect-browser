@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Activity uses the existing environment operation lease, never a launcher.
 use super::{cookies::actor_key, Agent, Coded};
-use crate::activity::{Kind, Request, Snapshot};
+use crate::activity::{Request, Snapshot};
 use serde_json::{json, Value};
 
 #[derive(serde::Deserialize)]
@@ -129,7 +129,8 @@ impl Agent {
         };
         self.activity_authority(&input.id, input.server.as_ref(), api.as_ref())
             .await?;
-        let result = match input.request {
+        let _scan;
+        let pending = match input.request {
             Request::Read { request_id, days } => {
                 uuid::Uuid::parse_str(&request_id).map_err(|_| error("activity.invalid"))?;
                 *operation
@@ -137,7 +138,7 @@ impl Agent {
                     .activity
                     .lock()
                     .unwrap_or_else(|e| e.into_inner()) = Some((request_id, actor));
-                let _scan = self.activity.scan_slot().map_err(map_error)?;
+                _scan = self.activity.scan_slot().map_err(map_error)?;
                 let read = async {
                     let mut snapshot = Snapshot::read(
                         &crate::paths::profile_dir(&input.id),
@@ -156,55 +157,24 @@ impl Agent {
                     .map_err(map_error)?;
                 self.activity_authority(&input.id, input.server.as_ref(), api.as_ref())
                     .await?;
-                let id = self
-                    .activity
-                    .insert(&input.id, actor, run.clone(), snapshot)
-                    .await
-                    .map_err(map_error)?;
-                self.activity
-                    .page(
-                        &id,
-                        &input.id,
-                        actor,
-                        run.as_deref(),
-                        Kind::Sites,
-                        0,
-                        100,
-                        false,
-                        None,
-                    )
-                    .await
+                snapshot.first_page(&input.id, actor, run)
             }
-            Request::Page {
-                snapshot,
-                kind,
-                offset,
-                limit,
-                full_url,
-                site,
-            } => {
+            Request::Page(page) => {
                 self.activity
-                    .page(
-                        &snapshot,
-                        &input.id,
-                        actor,
-                        run.as_deref(),
-                        kind,
-                        offset,
-                        limit,
-                        full_url,
-                        site.as_deref(),
-                    )
+                    .page(&input.id, actor, run.as_deref(), page)
                     .await
             }
             _ => unreachable!(),
         }
         .map_err(map_error)?;
-        // Revoke/sign-out/lease loss during a read never releases old data.
-        self.activity_authority(&input.id, input.server.as_ref(), api.as_ref())
-            .await?;
-        crate::activity::cancelled(&operation.control.cancel).map_err(map_error)?;
-        Ok(result)
+        self.activity
+            .publish(
+                pending,
+                &operation.control.cancel,
+                self.activity_authority(&input.id, input.server.as_ref(), api.as_ref()),
+            )
+            .await
+            .map_err(map_error)
     }
 }
 fn error(code: &'static str) -> anyhow::Error {
@@ -215,7 +185,11 @@ fn error(code: &'static str) -> anyhow::Error {
     .into()
 }
 fn map_error(failure: anyhow::Error) -> anyhow::Error {
+    if failure.is::<Coded>() {
+        return failure;
+    }
     let code = match failure.to_string().as_str() {
+        "api.resourceNotFound" => return failure,
         "activity.invalid" => "activity.invalid",
         "activity.cancelled" => "activity.cancelled",
         "activity.historyBusy" => "activity.historyBusy",
@@ -226,4 +200,25 @@ fn map_error(failure: anyhow::Error) -> anyhow::Error {
         _ => "activity.historyUnavailable",
     };
     error(code)
+}
+
+#[test]
+fn final_access_errors_preserve_codes_without_exposing_storage_details() {
+    for code in [
+        "ck.accessChanged",
+        "ck.accessUnavailable",
+        "api.unauthenticated",
+        "api.insufficientScope",
+    ] {
+        let failure = map_error(error(code));
+        assert_eq!(failure.downcast_ref::<Coded>().unwrap().code, code);
+    }
+    assert_eq!(
+        map_error(anyhow::anyhow!("api.resourceNotFound")).to_string(),
+        "api.resourceNotFound"
+    );
+    assert_eq!(
+        map_error(anyhow::anyhow!("private file path")).to_string(),
+        "activity.historyUnavailable"
+    );
 }

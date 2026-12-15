@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Actual packaged profile workspace in disposable native/SQLite data."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import ctypes
 import http.server
@@ -385,18 +386,86 @@ def run_workspace_linux(args):
     print(scenario+'_LINUX_CLEANUP: PASS owned native/Agent and writable data reclaimed',flush=True)
 
 
-def retained_history(home,agent,persona):
+def history_profile(home,agent,persona,name):
     """Seed only this new profile's history. No running browser or real URLs."""
-    profile=agent.call('profiles.upsert',dict(id='',project_id=None,name='History fixture',notes='',tags=[],status='new',
+    profile=agent.call('profiles.upsert',dict(id='',project_id=None,name=name,notes='',tags=[],status='new',
         persona_id=persona,fp_seed=19,proxy_id=None,timezone='Etc/UTC',languages=['en'],start_urls=[],overrides={},
         allow_no_proxy=False,last_opened_at=None))['id']
     history=home/'profiles'/profile/'Default'/'History'
     history.parent.mkdir(parents=True,exist_ok=True)
     assert not history.exists()
-    now=time.time_ns()//1000+11_644_473_600_000_000
     with contextlib.closing(sqlite3.connect(history)) as db,db:
         db.execute('CREATE TABLE urls(id INTEGER PRIMARY KEY,url TEXT)')
         db.execute('CREATE TABLE visits(id INTEGER PRIMARY KEY,url INTEGER,visit_time INTEGER)')
+    return profile,history
+
+
+def verify_history_scale(home, agent, persona):
+    profile, history = history_profile(home, agent, persona, 'Scale visits')
+    hosts = ['例子.测试', *(f'site-{i}.invalid' for i in range(1, 20))]
+    now = time.time_ns() // 1000 + 11_644_473_600_000_000
+    wal = Path(str(history) + '-wal')
+
+    def request(action, *, error=None, **fields):
+        return agent.call('profile.sites', dict(id=profile, request=dict(action=action, **fields)),
+                          error=error is not None, code=error)
+
+    with contextlib.closing(sqlite3.connect(history)) as db:
+        assert db.execute('PRAGMA journal_mode=WAL').fetchone()[0] == 'wal'
+        db.execute('PRAGMA wal_autocheckpoint=0')
+        with db:
+            db.executemany('INSERT INTO urls VALUES (?,?)', (
+                (i, f'https://{hosts[i % len(hosts)]}/p/{i}?q=PRIVATE#SECRET') for i in range(1000)))
+            db.execute("""WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<100000)
+                          INSERT INTO visits SELECT n, n%1000, ?-(n/250)*1000 FROM seq""", (now,))
+        before = history.read_bytes(), wal.read_bytes()
+        assert before[1]
+        read_id = str(uuid.uuid4())
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            reading = pool.submit(request, 'read', request_id=read_id, error='activity.cancelled')
+            deadline = time.monotonic() + 10
+            while not reading.done() and time.monotonic() < deadline:
+                if request('cancel', request_id=read_id)['cancel_requested']:
+                    break
+                time.sleep(.01)
+            else:
+                raise AssertionError('No active read to cancel')
+            reading.result(timeout=10)
+
+        durations = []
+        live = []
+        for index in range(20):
+            request_id = str(uuid.uuid4())
+            start = time.perf_counter()
+            first = request('read', request_id=request_id)
+            durations.append(round((time.perf_counter() - start) * 1000))
+            assert first['retained_visits'] == 100_000 and first['total'] == len(hosts)
+            assert all(row['retained_visits'] == 5000 for row in first['items'])
+            assert 'xn--fsqu00a.xn--0zwm56d' in {row['key'] for row in first['items']}
+            if index < 16:
+                request('close', snapshot=first['snapshot'])
+            else:
+                live.append(first['snapshot'])
+        request('read', request_id=str(uuid.uuid4()), error='activity.snapshotLimit')
+        # The first timestamp has 249 ties. Check the page boundary and last row.
+        for offset, expected in [(0, [249, 248]), (248, [1, 499]), (99_999, [100_000])]:
+            page = request('page', snapshot=live[0], kind='visits', offset=offset, limit=2)
+            assert [int(row['id']) for row in page['items']] == expected
+            assert all('?' not in row['url'] and '#' not in row['url'] for row in page['items'])
+        for snapshot in live:
+            request('close', snapshot=snapshot)
+        request('page', snapshot=live[0], kind='visits', error='activity.snapshotExpired')
+        assert before == (history.read_bytes(), wal.read_bytes())
+        assert not agent.call('status')['running']
+    print(f'ACTIVITY_IPC_100K: PASS WAL, IDN, ties, cancel, 4 slots, close, unchanged DB/WAL. '
+          f'ms first={durations[0]} p50={sorted(durations)[9]} p95={sorted(durations)[18]} max={max(durations)} n=20', flush=True)
+
+
+def retained_history(home,agent,persona):
+    verify_history_scale(home, agent, persona)
+    profile,history=history_profile(home,agent,persona,'History fixture')
+    now=time.time_ns()//1000+11_644_473_600_000_000
+    with contextlib.closing(sqlite3.connect(history)) as db,db:
         db.executemany('INSERT INTO urls VALUES (?,?)',((i,f'https://check.invalid/native-{i}?q=PRIVATE#SECRET') for i in range(140)))
         db.execute('INSERT INTO visits SELECT id,id,?-id*1000000 FROM urls',(now,))
     return profile,history

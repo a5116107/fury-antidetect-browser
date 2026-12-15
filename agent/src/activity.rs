@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -21,9 +21,9 @@ const TTL: Duration = Duration::from_secs(120);
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 const MAX_SNAPSHOTS: usize = 4;
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Kind {
+enum Kind {
     Sites,
     Visits,
     Tabs,
@@ -37,17 +37,7 @@ pub enum Request {
         #[serde(default = "default_days")]
         days: Option<u16>,
     },
-    Page {
-        snapshot: String,
-        kind: Kind,
-        #[serde(default)]
-        offset: usize,
-        #[serde(default = "default_limit")]
-        limit: usize,
-        #[serde(default)]
-        full_url: bool,
-        site: Option<String>,
-    },
+    Page(PageRequest),
     Close {
         snapshot: String,
     },
@@ -55,6 +45,21 @@ pub enum Request {
         request_id: String,
     },
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageRequest {
+    snapshot: String,
+    kind: Kind,
+    #[serde(default)]
+    offset: usize,
+    #[serde(default = "default_limit")]
+    limit: usize,
+    #[serde(default)]
+    full_url: bool,
+    site: Option<String>,
+}
+
 fn default_days() -> Option<u16> {
     Some(30)
 }
@@ -62,13 +67,22 @@ fn default_limit() -> usize {
     100
 }
 
-#[derive(Clone)]
 struct Address {
     key: String,
     origin: String,
     registrable: Option<String>,
     public: String,
     full: String,
+}
+
+impl Address {
+    fn url(&self, full: bool) -> &str {
+        if full {
+            &self.full
+        } else {
+            &self.public
+        }
+    }
 }
 
 /// Never disclose userinfo, local filenames or inline executable/document data.
@@ -117,19 +131,17 @@ fn address(raw: &str) -> Address {
     }
 }
 
-#[derive(Clone)]
 struct Visit {
     id: i64,
     at_ms: i64,
-    address: Address,
+    address: Arc<Address>,
 }
-#[derive(Clone)]
 struct Tab {
     id: String,
     address: Address,
 }
-#[derive(Serialize, Clone)]
-pub struct Site {
+#[derive(Serialize)]
+struct Site {
     key: String,
     registrable_domain: Option<String>,
     origins: Vec<String>,
@@ -250,26 +262,36 @@ impl Snapshot {
             (self.observed_at_ms - i64::from(d) * 86_400_000) * 1000 + offset
         });
         let sql = if gecko {
-            "SELECT v.id,v.visit_date AS stamp,p.url FROM moz_historyvisits v JOIN moz_places p ON p.id=v.place_id WHERE v.visit_date>=? ORDER BY v.visit_date DESC,v.id DESC"
+            "SELECT v.id,v.visit_date,p.id,p.url FROM moz_historyvisits v JOIN moz_places p ON p.id=v.place_id WHERE v.visit_date>=? ORDER BY v.visit_date DESC,v.id DESC"
         } else {
-            "SELECT v.id,v.visit_time AS stamp,u.url FROM visits v JOIN urls u ON u.id=v.url WHERE v.visit_time>=? ORDER BY v.visit_time DESC,v.id DESC"
+            "SELECT v.id,v.visit_time,u.id,u.url FROM visits v JOIN urls u ON u.id=v.url WHERE v.visit_time>=? ORDER BY v.visit_time DESC,v.id DESC"
         };
         let mut rows = sqlx::query(sql).bind(since).fetch(&mut *tx);
+        // IDs belong to this read transaction only. Share the sanitized address
+        // across visits while still charging the full size of every row.
+        let mut addresses = HashMap::<i64, Arc<Address>>::new();
         let mut bytes = 0usize;
         while let Some(row) = rows.try_next().await.map_err(history_error)? {
             cancelled(flag)?;
-            let raw: String = row.try_get("url").map_err(history_error)?;
+            let (id, stamp, page_id, raw): (i64, i64, i64, &str) = (
+                row.try_get(0).map_err(history_error)?,
+                row.try_get(1).map_err(history_error)?,
+                row.try_get(2).map_err(history_error)?,
+                row.try_get(3).map_err(history_error)?,
+            );
             bytes = bytes
                 .saturating_add(raw.len().saturating_mul(5))
                 .saturating_add(256);
             ensure!(bytes <= MAX_BYTES, "activity.historyLimit");
-            let stamp: i64 = row.try_get("stamp").map_err(history_error)?;
+            let shared = addresses
+                .entry(page_id)
+                .or_insert_with(|| Arc::new(address(raw)));
             self.visits.push(Visit {
-                id: row.try_get("id").map_err(history_error)?,
+                id,
                 at_ms: stamp.saturating_sub(offset) / 1000,
-                address: address(&raw),
+                address: Arc::clone(shared),
             });
-            if self.visits.len() % 256 == 0 {
+            if self.visits.len().is_multiple_of(256) {
                 tokio::task::yield_now().await;
             }
         }
@@ -338,9 +360,14 @@ impl Snapshot {
     }
 
     fn aggregate(&mut self) {
-        let mut sites = BTreeMap::<String, Site>::new();
-        let mut add = |address: &Address, visit: Option<i64>| {
-            let site = sites.entry(address.key.clone()).or_insert_with(|| Site {
+        let mut sites = BTreeMap::<&str, Site>::new();
+        let visits = self
+            .visits
+            .iter()
+            .map(|v| (v.address.as_ref(), Some(v.at_ms)));
+        let tabs = self.tabs.iter().map(|t| (&t.address, None));
+        for (address, visit) in visits.chain(tabs) {
+            let site = sites.entry(&address.key).or_insert_with(|| Site {
                 key: address.key.clone(),
                 registrable_domain: address.registrable.clone(),
                 origins: Vec::new(),
@@ -357,12 +384,6 @@ impl Snapshot {
             } else {
                 site.current_tabs += 1;
             }
-        };
-        for visit in &self.visits {
-            add(&visit.address, Some(visit.at_ms));
-        }
-        for tab in &self.tabs {
-            add(&tab.address, None);
         }
         self.sites = sites.into_values().collect();
         for site in &mut self.sites {
@@ -373,6 +394,28 @@ impl Snapshot {
                 .cmp(&a.last_visit_ms)
                 .then_with(|| a.key.cmp(&b.key))
         });
+    }
+
+    pub fn first_page(
+        self,
+        profile: &str,
+        actor: [u8; 32],
+        run: Option<String>,
+    ) -> Result<PendingPage> {
+        let id = uuid::Uuid::now_v7().to_string();
+        let expires = tokio::time::Instant::now() + TTL;
+        let body = self.page(&id, Kind::Sites, 0, default_limit(), false, None)?;
+        Ok(PendingPage {
+            id,
+            body,
+            initial: Some(Entry {
+                profile: profile.into(),
+                actor,
+                run,
+                data: self,
+                expires,
+            }),
+        })
     }
 
     fn page(
@@ -389,45 +432,86 @@ impl Snapshot {
             !matches!(kind, Kind::Visits) || self.history_state != "busy",
             "activity.historyBusy"
         );
-        let url = |a: &Address| {
-            if full {
-                a.full.clone()
-            } else {
-                a.public.clone()
+        let (total, items): (_, Vec<Value>) = match kind {
+            Kind::Sites => {
+                let items = self
+                    .sites
+                    .iter()
+                    .skip(offset)
+                    .take(limit)
+                    .map(|s| {
+                        let mut item = json!(s);
+                        if self.history_state == "busy" {
+                            item["retained_visits"] = Value::Null;
+                        }
+                        item
+                    })
+                    .collect();
+                (self.sites.len(), items)
             }
-        };
-        let visits = self
-            .visits
-            .iter()
-            .filter(|v| site.is_none_or(|s| s == v.address.key));
-        let tabs = self
-            .tabs
-            .iter()
-            .filter(|t| site.is_none_or(|s| s == t.address.key));
-        let (total,items) = match kind {
-            Kind::Sites =>(self.sites.len(),self.sites.iter().skip(offset).take(limit).map(|s|{
-                let mut item=json!(s);if self.history_state=="busy"{item["retained_visits"]=Value::Null;}item
-            }).collect::<Vec<_>>()),
-            Kind::Visits =>(visits.clone().count(),visits.skip(offset).take(limit).map(|v|json!({"id":v.id.to_string(),"at_ms":v.at_ms,"site_key":v.address.key,"origin":v.address.origin,"url":url(&v.address)})).collect()),
-            Kind::Tabs =>(tabs.clone().count(),tabs.skip(offset).take(limit).map(|t|json!({"id":t.id,"site_key":t.address.key,"origin":t.address.origin,"url":url(&t.address)})).collect()),
+            Kind::Visits => project_page(
+                &self.visits,
+                site,
+                offset,
+                limit,
+                |v| &v.address,
+                |v| {
+                    json!({"id": v.id.to_string(), "at_ms": v.at_ms, "site_key": v.address.key,
+                       "origin": v.address.origin, "url": v.address.url(full)})
+                },
+            ),
+            Kind::Tabs => project_page(
+                &self.tabs,
+                site,
+                offset,
+                limit,
+                |t| &t.address,
+                |t| {
+                    json!({"id": t.id, "site_key": t.address.key, "origin": t.address.origin,
+                       "url": t.address.url(full)})
+                },
+            ),
         };
         ensure!(offset <= total, "activity.invalid");
         let next = offset + items.len();
-        Ok(
-            json!({"snapshot":id,"engine":self.engine,"source":if matches!(kind,Kind::Tabs){"controlled_browser_tabs"}else{"native_retained_history"},
-            "observed_at_ms":self.observed_at_ms,"days":self.days,"history_state":self.history_state,"tabs_state":self.tabs_state,
-            "tabs_observed_at_ms":self.tabs_observed_at_ms,"kind":kind_name(kind),"offset":offset,"total":total,"items":items,
-            "next_offset":if next<total{Some(next)}else{None},"retained_visits":if self.history_state=="busy"{None}else{Some(self.visits.len())},"current_tabs":self.tabs.len()}),
-        )
+        Ok(json!({
+            "snapshot": id, "engine": self.engine,
+            "source": if matches!(kind, Kind::Tabs) {"controlled_browser_tabs"} else {"native_retained_history"},
+            "observed_at_ms": self.observed_at_ms, "days": self.days, "history_state": self.history_state,
+            "tabs_state": self.tabs_state, "tabs_observed_at_ms": self.tabs_observed_at_ms,
+            "kind": kind, "offset": offset, "total": total, "items": items,
+            "next_offset": (next < total).then_some(next),
+            "retained_visits": (self.history_state != "busy").then_some(self.visits.len()),
+            "current_tabs": self.tabs.len(),
+        }))
     }
 }
-fn kind_name(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Sites => "sites",
-        Kind::Visits => "visits",
-        Kind::Tabs => "tabs",
+
+fn project_page<T>(
+    rows: &[T],
+    site: Option<&str>,
+    offset: usize,
+    limit: usize,
+    address: impl Fn(&T) -> &Address,
+    project: impl Fn(&T) -> Value,
+) -> (usize, Vec<Value>) {
+    let Some(site) = site else {
+        return (
+            rows.len(),
+            rows.iter().skip(offset).take(limit).map(project).collect(),
+        );
+    };
+    let mut total = 0;
+    let mut items = Vec::new();
+    for row in rows.iter().filter(|row| address(row).key == site) {
+        if total >= offset && items.len() < limit {
+            items.push(project(row));
+        }
+        total += 1;
     }
+    (total, items)
 }
+
 fn history_error(error: sqlx::Error) -> anyhow::Error {
     let busy = match &error {
         sqlx::Error::Database(e) => e
@@ -440,6 +524,14 @@ fn history_error(error: sqlx::Error) -> anyhow::Error {
     } else {
         "activity.historyUnavailable"
     })
+}
+
+/// A first page owns its unpublished snapshot. Subsequent pages carry only
+/// the projection so close and expiry can release the snapshot during a check.
+pub struct PendingPage {
+    id: String,
+    body: Value,
+    initial: Option<Entry>,
 }
 
 struct Entry {
@@ -467,59 +559,76 @@ impl Hub {
             .try_acquire_owned()
             .map_err(|_| anyhow::anyhow!("activity.historyBusy"))
     }
-    pub async fn insert(
-        &self,
-        profile: &str,
-        actor: [u8; 32],
-        run: Option<String>,
-        data: Snapshot,
-    ) -> Result<String> {
-        let mut entries = self.entries.lock().await;
-        entries.retain(|_, e| e.expires > tokio::time::Instant::now());
-        ensure!(entries.len() < MAX_SNAPSHOTS, "activity.snapshotLimit");
-        let id = uuid::Uuid::now_v7().to_string();
-        entries.insert(
-            id.clone(),
-            Entry {
-                profile: profile.into(),
-                actor,
-                run,
-                data,
-                expires: tokio::time::Instant::now() + TTL,
-            },
-        );
-        let registry = Arc::clone(&self.entries);
-        let expired = id.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(TTL).await;
-            registry.lock().await.remove(&expired);
-        });
-        Ok(id)
-    }
     pub async fn page(
         &self,
-        id: &str,
         profile: &str,
         actor: [u8; 32],
         run: Option<&str>,
-        kind: Kind,
-        offset: usize,
-        limit: usize,
-        full: bool,
-        site: Option<&str>,
-    ) -> Result<Value> {
-        let mut entries = self.entries.lock().await;
-        entries.retain(|_, e| e.expires > tokio::time::Instant::now());
+        request: PageRequest,
+    ) -> Result<PendingPage> {
+        let PageRequest {
+            snapshot,
+            kind,
+            offset,
+            limit,
+            full_url,
+            site,
+        } = request;
+        let entries = self.entries.lock().await;
         let entry = entries
-            .get(id)
-            .filter(|e| e.profile == profile && e.actor == actor && e.run.as_deref() == run)
+            .get(&snapshot)
+            .filter(|e| {
+                e.profile == profile
+                    && e.actor == actor
+                    && e.run.as_deref() == run
+                    && e.expires > tokio::time::Instant::now()
+            })
             .ok_or_else(|| anyhow::anyhow!("activity.snapshotExpired"))?;
-        let mut page = entry.data.page(id, kind, offset, limit, full, site)?;
-        page["expires_in_seconds"] = json!(entry
-            .expires
-            .saturating_duration_since(tokio::time::Instant::now())
-            .as_secs());
-        Ok(page)
+        Ok(PendingPage {
+            body: entry
+                .data
+                .page(&snapshot, kind, offset, limit, full_url, site.as_deref())?,
+            id: snapshot,
+            initial: None,
+        })
+    }
+
+    pub async fn publish(
+        &self,
+        pending: PendingPage,
+        cancel: &AtomicBool,
+        check_access: impl std::future::Future<Output = Result<()>>,
+    ) -> Result<Value> {
+        // Do not hold the registry during external checks or yield after insertion.
+        check_access.await?;
+        let mut entries = self.entries.lock().await;
+        cancelled(cancel)?;
+        let PendingPage {
+            id,
+            mut body,
+            initial,
+        } = pending;
+        let now = tokio::time::Instant::now();
+        entries.retain(|_, e| e.expires > now);
+        let expires = initial
+            .as_ref()
+            .or_else(|| entries.get(&id))
+            .filter(|entry| entry.expires > now)
+            .ok_or_else(|| anyhow::anyhow!("activity.snapshotExpired"))?
+            .expires;
+        body["expires_in_seconds"] = json!((expires - now).as_secs());
+        if let Some(entry) = initial {
+            ensure!(entries.len() < MAX_SNAPSHOTS, "activity.snapshotLimit");
+            entries.insert(id.clone(), entry);
+            let registry = Arc::downgrade(&self.entries);
+            tokio::spawn(async move {
+                tokio::time::sleep_until(expires).await;
+                if let Some(entries) = registry.upgrade() {
+                    entries.lock().await.remove(&id);
+                }
+            });
+        }
+        Ok(body)
     }
     pub async fn close(&self, id: &str, profile: &str, actor: [u8; 32]) -> Result<()> {
         let mut entries = self.entries.lock().await;

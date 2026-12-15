@@ -3839,3 +3839,18 @@ Team permissions can fail through the Agent's shared data checks as well as the
 activity service. Clear the projection for either path. A disabled button may
 still own focus until the next paint. Return its focus to Read again on expiry,
 leaving any other focused control alone. See [EW §43](ENVIRONMENT_WORKSPACE.md).
+
+## 2026-12-16 — Publish retained history after the final access check
+
+A revoked read consumed one of four slots because the client never received its
+snapshot ID. Keep new data in the request through the last access check. Check
+cancellation under the registry lock, then insert and return without yielding.
+For subsequent pages, verify that the snapshot still exists and has time left.
+Use the original deadline for the timer and the response. Preserve access error
+codes so the panel can clear its view.
+
+Repeated visits shared a database address row but paid for URL parsing and
+string copies on every visit. Share the parsed address within one SQLite read
+transaction. Keep the byte limit per visit and rebuild the mapping on reread.
+[EW §43.1](ENVIRONMENT_WORKSPACE.md) records the regression, both schemas,
+source preservation and the Windows and Ubuntu timings.

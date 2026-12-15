@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
+use futures_util::FutureExt;
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::SqliteJournalMode;
 
@@ -84,6 +85,18 @@ impl Fixture {
             .await
             .unwrap()
     }
+    async fn first(&self, run: Option<&str>) -> PendingPage {
+        self.read(None)
+            .await
+            .first_page("p", [1; 32], run.map(String::from))
+            .unwrap()
+    }
+    async fn open(&self, hub: &Hub, run: Option<&str>) -> Result<Value> {
+        hub.publish(self.first(run).await, &AtomicBool::new(false), async {
+            Ok(())
+        })
+        .await
+    }
     fn native_bytes(&self) -> (Vec<u8>, Vec<u8>) {
         let db = if self.gecko {
             self.path().join("places.sqlite")
@@ -144,6 +157,18 @@ fn url_privacy_and_exact_origin_boundaries() {
     .is_err());
 }
 
+#[test]
+fn page_request_keeps_flat_fields_and_rejects_unknown_options() {
+    let mut input = json!({"action":"page", "snapshot":"s", "kind":"visits"});
+    let Request::Page(page) = serde_json::from_value(input.clone()).unwrap() else {
+        panic!()
+    };
+    assert_eq!((page.limit, page.offset), (100, 0));
+    assert!(page.site.is_none() && !page.full_url);
+    input["unexpected"] = json!(true);
+    assert!(serde_json::from_value::<Request>(input).is_err());
+}
+
 #[tokio::test]
 async fn both_schemas_read_committed_wal_paginate_ties_and_never_change_sources() {
     for gecko in [false, true] {
@@ -183,6 +208,12 @@ async fn both_schemas_read_committed_wal_paginate_ties_and_never_change_sources(
             .page("fixture", Kind::Visits, 0, 500, false, Some("old.test"))
             .unwrap();
         assert_eq!(filtered["total"], 3);
+        let second = old
+            .page("fixture", Kind::Visits, 1, 1, false, Some("old.test"))
+            .unwrap();
+        assert_eq!(second["total"], 3);
+        assert_eq!(second["next_offset"], 2);
+        assert_eq!(second["items"], json!([filtered["items"][1]]));
         assert!(filtered["items"]
             .as_array()
             .unwrap()
@@ -211,6 +242,45 @@ async fn both_schemas_read_committed_wal_paginate_ties_and_never_change_sources(
             0,
             "A fresh read reflects browser-side history clearing"
         );
+        f.close().await;
+    }
+}
+
+#[tokio::test]
+async fn repeated_visits_share_only_the_same_address_in_one_read_transaction() {
+    for gecko in [false, true] {
+        let mut f = Fixture::new(gecko, 2).await;
+        f.add(
+            2,
+            now_ms() + 1000,
+            "https://example.test/page?q=SECOND#fragment",
+        )
+        .await;
+        let before = f.native_bytes();
+        let data = f.read(None).await;
+        assert_eq!(f.native_bytes(), before);
+        assert_eq!(data.sites.len(), 1);
+        let rows = &data.visits;
+        assert_eq!(rows.len(), 4);
+        assert!(Arc::ptr_eq(&rows[0].address, &rows[1].address));
+        assert!(Arc::ptr_eq(&rows[2].address, &rows[3].address));
+        assert!(!Arc::ptr_eq(&rows[0].address, &rows[2].address));
+        assert!(rows
+            .iter()
+            .all(|v| v.address.public == "https://example.test/page"));
+        assert!(rows[0].address.full.ends_with("?q=SECOND#fragment"));
+        assert!(rows[2].address.full.ends_with("?q=PRIVATE#SECRET"));
+        let update = if gecko {
+            "UPDATE moz_places SET url='https://new.test/' WHERE id=1"
+        } else {
+            "UPDATE urls SET url='https://new.test/' WHERE id=1"
+        };
+        sqlx::query(update)
+            .execute(f.conn.as_mut().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(f.read(None).await.visits[2].address.key, "new.test");
+        assert_eq!(rows[2].address.key, "example.test");
         f.close().await;
     }
 }
@@ -254,6 +324,141 @@ async fn current_tabs_do_not_inflate_retained_history_and_missing_is_not_empty_s
 }
 
 #[tokio::test]
+async fn unpublished_history_releases_every_slot_on_revocation_cancel_and_drop() {
+    let f = Fixture::new(false, 2).await;
+    let hub = Hub::default();
+    let cancel = AtomicBool::new(false);
+    let denied = hub
+        .publish(f.first(None).await, &cancel, async {
+            anyhow::bail!("ck.accessChanged")
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(denied.to_string(), "ck.accessChanged");
+    assert!(
+        hub.entries.lock().await.is_empty(),
+        "Revoked read kept an unreachable snapshot"
+    );
+    let stopped = hub
+        .publish(f.first(None).await, &cancel, async {
+            cancel.store(true, Ordering::SeqCst);
+            Ok(())
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(stopped.to_string(), "activity.cancelled");
+    assert!(
+        hub.entries.lock().await.is_empty(),
+        "Cancelled read kept a snapshot"
+    );
+    cancel.store(false, Ordering::SeqCst);
+    let pending = hub.publish(f.first(None).await, &cancel, std::future::pending());
+    assert!(pending.now_or_never().is_none());
+    assert!(
+        hub.entries.lock().await.is_empty(),
+        "Dropped read kept a snapshot"
+    );
+
+    let held = hub.entries.lock().await;
+    let data = f.first(None).await;
+    let mut waiting = std::pin::pin!(hub.publish(data, &cancel, async { Ok(()) }));
+    assert!(waiting.as_mut().now_or_never().is_none());
+    cancel.store(true, Ordering::SeqCst);
+    drop(held);
+    assert_eq!(waiting.await.unwrap_err().to_string(), "activity.cancelled");
+    for _ in 0..MAX_SNAPSHOTS {
+        f.open(&hub, None).await.unwrap();
+    }
+    assert_eq!(hub.entries.lock().await.len(), MAX_SNAPSHOTS);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn slow_access_checks_neither_lock_history_nor_renew_its_deadline() {
+    let f = Fixture::new(true, 2).await;
+    let hub = Hub::default();
+    let cancel = AtomicBool::new(false);
+    let original = f.open(&hub, None).await.unwrap();
+    let (data, late) = (f.read(None).await, f.read(None).await);
+    tokio::time::pause();
+    let first = hub
+        .publish(
+            data.first_page("p", [1; 32], None).unwrap(),
+            &cancel,
+            async {
+                assert_eq!(hub.entries.try_lock().unwrap().len(), 1);
+                hub.close(original["snapshot"].as_str().unwrap(), "p", [1; 32])
+                    .await?;
+                tokio::time::advance(Duration::from_secs(30)).await;
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(first["expires_in_seconds"], TTL.as_secs() - 30);
+    tokio::time::advance(TTL - Duration::from_secs(29)).await;
+    tokio::task::yield_now().await;
+    assert!(hub.entries.lock().await.is_empty());
+    let expired = hub
+        .publish(
+            late.first_page("p", [1; 32], None).unwrap(),
+            &cancel,
+            async {
+                tokio::time::advance(TTL).await;
+                Ok(())
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(expired.to_string(), "activity.snapshotExpired");
+    assert!(hub.entries.lock().await.is_empty());
+    tokio::time::resume();
+    f.close().await;
+}
+
+#[tokio::test]
+async fn full_urls_do_not_outlive_close_or_expiry_during_final_checks() {
+    let f = Fixture::new(false, 2).await;
+    let hub = Hub::default();
+    let cancel = AtomicBool::new(false);
+    for close in [true, false] {
+        let first = f.open(&hub, None).await.unwrap();
+        let id = first["snapshot"].as_str().unwrap();
+        let pending = hub
+            .page(
+                "p",
+                [1; 32],
+                None,
+                PageRequest {
+                    snapshot: id.into(),
+                    kind: Kind::Visits,
+                    offset: 0,
+                    limit: 5,
+                    full_url: true,
+                    site: None,
+                },
+            )
+            .await
+            .unwrap();
+        tokio::time::pause();
+        let result = hub
+            .publish(pending, &cancel, async {
+                if close {
+                    hub.close(id, "p", [1; 32]).await?;
+                } else {
+                    tokio::time::advance(TTL).await;
+                }
+                Ok(())
+            })
+            .await;
+        tokio::time::resume();
+        assert_eq!(result.unwrap_err().to_string(), "activity.snapshotExpired");
+        assert!(hub.entries.lock().await.is_empty());
+    }
+    f.close().await;
+}
+
+#[tokio::test]
 async fn snapshots_are_bounded_actor_profile_run_scoped_and_expire_without_more_requests() {
     let f = Fixture::new(false, 2).await;
     let hub = Hub::default();
@@ -262,62 +467,33 @@ async fn snapshots_are_bounded_actor_profile_run_scoped_and_expire_without_more_
     assert!(hub.scan_slot().is_err());
     drop(one);
     drop(two);
-    let id = hub
-        .insert("p", [1; 32], Some("run".into()), f.read(None).await)
-        .await
-        .unwrap();
-    assert!(hub
-        .page(
-            &id,
-            "q",
-            [1; 32],
-            Some("run"),
-            Kind::Sites,
-            0,
-            5,
-            false,
-            None
-        )
-        .await
-        .is_err());
-    assert!(hub
-        .page(
-            &id,
-            "p",
-            [2; 32],
-            Some("run"),
-            Kind::Sites,
-            0,
-            5,
-            false,
-            None
-        )
-        .await
-        .is_err());
-    assert!(hub
-        .page(
-            &id,
-            "p",
-            [1; 32],
-            Some("new"),
-            Kind::Sites,
-            0,
-            5,
-            false,
-            None
-        )
-        .await
-        .is_err());
-    assert!(hub.close(&id, "p", [2; 32]).await.is_err());
-    for _ in 1..MAX_SNAPSHOTS {
-        hub.insert("p", [1; 32], None, f.read(None).await)
-            .await
-            .unwrap();
+    let first = f.open(&hub, Some("run")).await.unwrap();
+    assert_eq!(first["kind"], "sites");
+    assert_eq!(first["retained_visits"], 2);
+    let id = first["snapshot"].as_str().unwrap();
+    let page = || PageRequest {
+        snapshot: id.into(),
+        kind: Kind::Sites,
+        offset: 0,
+        limit: 5,
+        full_url: false,
+        site: None,
+    };
+    for (profile, actor, run) in [
+        ("q", [1; 32], "run"),
+        ("p", [2; 32], "run"),
+        ("p", [1; 32], "new"),
+    ] {
+        assert!(hub.page(profile, actor, Some(run), page()).await.is_err());
     }
-    assert!(hub
-        .insert("p", [1; 32], None, f.read(None).await)
-        .await
-        .is_err());
+    assert!(hub.close(id, "p", [2; 32]).await.is_err());
+    for _ in 1..MAX_SNAPSHOTS {
+        f.open(&hub, None).await.unwrap();
+    }
+    assert_eq!(
+        f.open(&hub, None).await.unwrap_err().to_string(),
+        "activity.snapshotLimit"
+    );
     tokio::time::pause();
     tokio::time::advance(TTL + Duration::from_secs(1)).await;
     tokio::task::yield_now().await;
@@ -325,26 +501,12 @@ async fn snapshots_are_bounded_actor_profile_run_scoped_and_expire_without_more_
         hub.entries.lock().await.is_empty(),
         "Expiry releases data even if no client returns"
     );
-    assert!(hub
-        .page(
-            &id,
-            "p",
-            [1; 32],
-            Some("run"),
-            Kind::Sites,
-            0,
-            5,
-            false,
-            None
-        )
-        .await
-        .is_err());
+    assert!(hub.page("p", [1; 32], Some("run"), page()).await.is_err());
     tokio::time::resume();
-    let new = hub
-        .insert("p", [1; 32], None, f.read(None).await)
+    let new = f.open(&hub, None).await.unwrap();
+    hub.close(new["snapshot"].as_str().unwrap(), "p", [1; 32])
         .await
         .unwrap();
-    hub.close(&new, "p", [1; 32]).await.unwrap();
     assert!(hub.entries.lock().await.is_empty());
     f.close().await;
 }
