@@ -3885,3 +3885,26 @@ fail with `ci.changed`. Keep the parser stateless and avoid retaining a second
 raw input copy. This closes the repeated-read pagination subtask only; Firefox
 p95, partition, team and FPI+CHIPS acceptance remains open.
 Evidence: [EW §44](ENVIRONMENT_WORKSPACE.md#44-ew06-签名导入预览分页的重复读库清理2026-12-16).
+
+## 2026-12-16 — Keep Cookie preview timing on the same lifecycle
+
+Use borrowed complete Cookie keys for import deduplication, update lookup and
+capacity checks instead of repeatedly serializing their identities. Normalize
+parsed rows in parallel with the initial read after input bounds pass. Keep
+signed pages stateless and recheck the actual jar before applying.
+
+The Windows Chromium fixture was closing and reopening its browser for every
+preview while GTK and Gecko retained one run. That measured lifecycle startup
+against a running-environment target. Keep ordinary native import fixtures
+running on both platforms and assert that state before timing; next-start
+fixtures still remain closed. Preserve all failed samples. A gzip experiment
+had p95 775ms versus 751ms for plain JSON in the same lifecycle and added about
+half a second before dispatch. Remove the complete experiment, its decoder
+tests and switches. Wry's small COM read buffer was a lead, not proof of cause.
+
+The final plain-transport release passed 20 max-size samples per platform/core,
+including first previews. Windows Chromium/Gecko p95 was 698/1750ms; GTK was
+496/626ms. Actual import/export, pending-start, cancellation and cleanup checks
+are recorded in [EW §44.1](ENVIRONMENT_WORKSPACE.md#441-满限额预览去重并行与可复核计时).
+This closes the running-preview performance slice, preserving the original
+parent counts and remaining partition/team/startup acceptance.

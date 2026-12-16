@@ -582,6 +582,7 @@ def process_rows(home):
 
 
 def linux(args):
+    preview_timing = getattr(args, "cookie_preview_timing", False)
     if args.session_root:
         root = args.session_root
         wm_root = args.window_manager.parent.parent
@@ -684,7 +685,10 @@ def linux(args):
                         p.wait(timeout=3)
         return
     if getattr(args, "build_ui", False):
-        runpy.run_path(str(HERE / "verify-group-tree.py"))["build_gtk"](args.desktop, args.activity)
+        runpy.run_path(str(HERE / "verify-group-tree.py"))["build_gtk"](
+            args.desktop, args.activity,
+            observer="cookie-preview-timing.mjs" if preview_timing else None,
+        )
     # DBus-activated accessibility services inherit the bus daemon's display.
     # Start X11 before the bus, so late activation never reaches the shared X0.
     native = runpy.run_path(str(HERE / "verify-linux.py"))
@@ -760,6 +764,8 @@ def linux(args):
             command.append("--isolated")
         if getattr(args, "build_ui", False):
             command.append("--build-ui")
+        if preview_timing:
+            command.append("--cookie-preview-timing")
         if args.workspace_api:
             command.append("--workspace-api")
         if args.gecko_root:
@@ -767,7 +773,7 @@ def linux(args):
         if args.gecko_archive:
             command.extend(["--gecko-archive", str(args.gecko_archive.resolve())])
         try:
-            extended = getattr(args, "build_ui", False) or (getattr(args, "team_cookies", False) and args.native_only)
+            extended = getattr(args, "build_ui", False) or preview_timing or (getattr(args, "team_cookies", False) and args.native_only)
             subprocess.run(command, env=env, check=True, timeout=360 if extended else 260)
         finally:
             native["stop_fixture_processes"](root)
@@ -899,13 +905,16 @@ if __name__ == "__main__":
     p.add_argument("--expect-http-cache", action="store_true")
     p.add_argument("--native-only", action="store_true")
     p.add_argument("--isolated", action="store_true", help="Keep Linux Cookie import test output in the disposable fixture")
+    p.add_argument("--cookie-preview-timing", action="store_true", help="Measure the isolated GTK 10,000-row/10 MiB Cookie preview")
     p.add_argument("--workspace-api", action="store_true")
     p.add_argument("--build-ui", action="store_true", help="Build the isolated GTK workspace before the native fixture")
     args = p.parse_args()
     if args.isolated and not (os.name != "nt" and (args.cookie_import or args.cookie_pending)):
         p.error("--isolated requires Linux --cookie-import or --cookie-pending")
-    if args.build_ui and not (os.name != "nt" and (args.activity or args.team_cookies) and args.native_only and args.desktop):
-        p.error("--build-ui requires Linux --native-only --desktop with --activity or --team-cookies")
+    if args.cookie_preview_timing and (os.name == "nt" or not (args.cookie_import and args.native_only and args.desktop and args.isolated)):
+        p.error("--cookie-preview-timing requires Linux --cookie-import --native-only --desktop --isolated")
+    if args.build_ui and not (os.name != "nt" and (args.activity or args.team_cookies or args.cookie_preview_timing) and args.native_only and args.desktop):
+        p.error("--build-ui requires Linux --native-only --desktop with --activity, --team-cookies or --cookie-preview-timing")
     if args.activity and args.native_only and not args.desktop:
         p.error("--activity --native-only requires --desktop for the isolated retained history test")
     if args.team_cookies:

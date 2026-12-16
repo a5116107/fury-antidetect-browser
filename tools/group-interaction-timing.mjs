@@ -147,7 +147,9 @@ if (typeof process !== 'undefined' && process.argv[2] === '--instrument-build') 
   const {readFileSync, writeFileSync, copyFileSync} = await import('node:fs');
   const {join} = await import('node:path');
   const root = process.argv[3], html = join(root, 'index.html');
-  const assets = ['group-interaction-timing.mjs', 'workspace-visual.mjs'];
+  const assets = process.argv[4] === 'cookie-preview-timing.mjs'
+    ? ['cookie-preview-timing.mjs']
+    : ['group-interaction-timing.mjs', 'workspace-visual.mjs'];
   const source = readFileSync(html, 'utf8');
   if (assets.some(file => source.includes(`/assets/${file}`))) throw Error('Build already instrumented');
   if (!source.includes('</head>')) throw Error('Missing build document head');

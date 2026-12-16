@@ -7,16 +7,43 @@ import concurrent.futures
 import contextlib
 import http.server
 import json
+import math
 import os
 from pathlib import Path
 import runpy
 import sqlite3
+import statistics
 import time
 import uuid
 
 HERE = Path(__file__).resolve().parent
 IDENTITY = runpy.run_path(str(HERE / "verify-identity.py"))
 HELPERS = IDENTITY["HELPERS"]
+
+
+def preview_timing_fixture():
+    """Exercise both public limits without overlong individual Cookies."""
+    records = [
+        dict(name=f"linux_bulk_{i}", value="BULK_SECRET" + "x" * 950,
+             domain=f"host{i}.invalid", path="/")
+        for i in range(9998)
+    ]
+    records.extend([dict(records[1], value=records[1]["value"] + "last"),
+                    dict(records[2], domain=".com")])
+    body = json.dumps(records, separators=(",", ":"), ensure_ascii=True)
+    maximum = 10 * 1024 * 1024
+    assert len(body) <= maximum
+    return body.ljust(maximum)
+
+
+def report_preview_timing(engine, name, samples):
+    assert len(samples) == 20
+    ordered = sorted(samples)
+    p95 = ordered[math.ceil(0.95 * len(ordered)) - 1]
+    print(f"COOKIE_PREVIEW_TIMING {engine} {name}: n={len(samples)} "
+          f"p50={statistics.median(ordered):.0f}ms p95={p95}ms max={ordered[-1]}ms "
+          f"samples={samples}", flush=True)
+    return p95
 
 
 class PendingOrigin(IDENTITY["Origin"]):
@@ -359,6 +386,7 @@ def verify(agent, profile):
         active = pool.submit(confirm, staged, p, None, request)
         deadline = time.monotonic() + 12
         cancel_ack = False
+        cancel_latency = None
         while time.monotonic() < deadline and not active.done():
             state = agent.call(
                 "profile.cookies.status", dict(id=profile, request_id=request)
@@ -367,17 +395,20 @@ def verify(agent, profile):
                 state.get("operation", {}).get("stage") == "exchanging"
                 and state["operation"]["can_cancel"]
             ):
+                cancel_start = time.monotonic()
                 cancel = agent.call(
                     "profile.cookies.cancel", dict(id=profile, request_id=request)
                 )
                 cancel_ack = cancel.get("operation", {}).get("cancel_requested", False)
                 if cancel_ack:
+                    cancel_latency = round((time.monotonic()-cancel_start)*1000)
                     break
             time.sleep(0.01)
         result = active.result(timeout=90)
     assert cancel_ack and result["reason"] == "cancelled" and result["not_run"] > 0, (
         result
     )
+    assert cancel_latency <= 150, f"Cookie cancellation acknowledgement took {cancel_latency}ms"
     actual = cookies()
     observed = [c for c in actual if c["name"].startswith("cancel")]
     assert len(observed) == result["applied"]
@@ -386,7 +417,7 @@ def verify(agent, profile):
         for c in actual
     )
     print(
-        f"COOKIE_IMPORT_RUNTIME: PASS (real mixed formats/host-only/session/expiry; read-only masked previews; duplicate last-valid; exact updates; input/jar version and replay fences; 10k preview {elapsed}ms; real cancel with {result['applied']} applied/{result['not_run']} not sent; unrelated cookies retained)",
+        f"COOKIE_IMPORT_RUNTIME: PASS (real mixed formats/host-only/session/expiry; read-only masked previews; duplicate last-valid; exact updates; input/jar version and replay fences; 10k preview {elapsed}ms; real cancel acknowledged in {cancel_latency}ms with {result['applied']} applied/{result['not_run']} not sent; unrelated cookies retained)",
         flush=True,
     )
 
@@ -468,6 +499,7 @@ def native_linux_transfer(args,agent,home,profile,stack):
     helpers=runpy.run_path(str(HERE/"verify-focus.py"))
     linux=runpy.run_path(str(HERE/"verify-linux.py"))
     gecko=getattr(args,"gecko_root",None) is not None
+    timing=getattr(args, "cookie_preview_timing", False)
     evidence = home if getattr(args, "isolated", False) else HERE.parent / "dist-win"
     if getattr(args, "isolated", False):
         args.native_log_name = None
@@ -487,6 +519,31 @@ def native_linux_transfer(args,agent,home,profile,stack):
         fixture=[dict(name="linux_export",value="LINUX_EXPORT_SECRET",domain="check.invalid",path="/",expires=int(time.time())+3600)]
         agent.call("profile.cookies.import",dict(id=profile,cookies=fixture))
     nodes,button,desktop=helpers["native_linux_client"](args,agent,home,stack)
+    if timing:
+        def find_document():
+            return next((node for node in nodes() if node.get_role()==Atspi.Role.DOCUMENT_WEB), None)
+        document = IDENTITY["WAIT"](find_document, "Native Cookie timing document", 15)
+        def sample_title():
+            document.clear_cache()
+            return document.get_name()
+        IDENTITY["WAIT"](lambda: sample_title()=="Fury Cookie timing ready",
+            "Cookie timing observer is embedded (use --build-ui on the first run)", 5)
+        last_sample = 0
+        ui_ready, ui_frame, ui_reply = [], [], []
+        def next_sample():
+            nonlocal last_sample
+            prefix = "Fury Cookie sample "
+            def read_sample():
+                title = sample_title()
+                if not title.startswith(prefix):
+                    return None
+                result = json.loads(title.removeprefix(prefix))
+                return result if result["seq"] > last_sample else None
+            sample = IDENTITY["WAIT"](read_sample, "Actual GTK Cookie preview frame", 25)
+            assert sample["seq"] == last_sample + 1 and 0 < sample["ready"] <= sample["frame"], sample
+            assert 0 < sample["reply"] <= sample["ready"], sample
+            last_sample = sample["seq"]
+            return sample
     def control(label,role=None,enabled=None):
         def locate():
             assert desktop.poll() is None,"Linux Cookie desktop remains open"
@@ -552,7 +609,7 @@ def native_linux_transfer(args,agent,home,profile,stack):
             linux["capture_window"](desktop.pid,width,height,evidence / f"cookie-pending-linux-{width}-{theme.lower()}.png")
             action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
             action("Apply on next start")
-            value=json.dumps([dict(name="linux_pending_"+str(width),value="LINUX_PENDING_SECRET",domain="check.invalid",path="/",expires=int(time.time())+3600)])
+            value=json.dumps([dict(name="linux_pending_"+str(width),value="LINUX_PENDING_SECRET",domain="check.invalid",path="/",expires=int(time.time())+3600)],indent=2)+" "*(300*1024)
             fill("Paste Cookie data",value);action("Preview import")
             action("Save 1 selected records for the next normal start, updating matching keys then.",Atspi.Role.CHECK_BOX)
             action("Save 1 for next start")
@@ -575,7 +632,7 @@ def native_linux_transfer(args,agent,home,profile,stack):
             IDENTITY["WAIT"](lambda:present("Applied and verified — will not repeat"),"Rendered applied pending state",15)
             action("Close");agent.call("profile.stop",dict(id=profile))
             button("Start and switch",source["name"])
-        print("COOKIE_PENDING_LINUX_NATIVE: PASS (actual GTK/WebKit; X11 keyboard input/readback; offline saved version/scope; cancel keeps selection; ordinary start applies; independent engine readback; two themes/1280 and 900; actual UI final status)",flush=True)
+        print("COOKIE_PENDING_LINUX_NATIVE: PASS (actual GTK/WebKit; 300 KiB draft keyboard input/readback; offline saved version/scope; cancel keeps selection; ordinary start applies; independent engine readback; two themes/1280 and 900; actual UI final status)",flush=True)
         return
     button("Websites & data").get_action_iface().do_action(0)
     if gecko:
@@ -636,7 +693,16 @@ def native_linux_transfer(args,agent,home,profile,stack):
         entry=IDENTITY["WAIT"](location,"GTK chooser keyboard location",10)
         linux["type_input"](desktop.pid,entry,str(path),window_title=title)
         action("Open")
-        IDENTITY["WAIT"](lambda:input_value()==path.read_text(encoding="utf-8"),"Actual chosen Cookie file readback",15)
+        expected=path.read_text(encoding="utf-8")
+        def loaded():
+            entry=field("Paste Cookie data")
+            if timing and len(expected)>1024*1024:
+                # The full max-size draft is not copied through AT-SPI. The
+                # actual preview and IPC regression below also check its rows.
+                length=Atspi.Text.get_character_count(entry)
+                return length==len(expected) and Atspi.Text.get_text(entry,0,96)==expected[:96]
+            return Atspi.Text.get_text(entry,0,-1)==expected
+        IDENTITY["WAIT"](loaded,"Actual chosen Cookie file readback",15)
     def preview_rows():
         return [node for node in nodes() if node.get_role()==Atspi.Role.CHECK_BOX
             and node.get_name().startswith("Select record ")]
@@ -667,8 +733,9 @@ def native_linux_transfer(args,agent,home,profile,stack):
         dict(name="linux_native_file",value="FILE_SELECTED",domain="check.invalid",path="/"),
         dict(name="invalid_tail",value="FILE_INVALID",domain=".com",path="/")]),encoding="utf-8")
     large=home/"bulk-cookies.txt"
-    large.write_text(json.dumps([dict(name="linux_bulk_"+str(i),value="BULK_SECRET",domain="host"+str(i)+".invalid",path="/")
-        for i in range(10000)]),encoding="utf-8")
+    large.write_text(preview_timing_fixture() if timing else json.dumps(
+        [dict(name="linux_bulk_"+str(i),value="BULK_SECRET",domain="host"+str(i)+".invalid",path="/")
+         for i in range(10000)]),encoding="utf-8")
     for width,height,theme in [(1280,800,"Dark"),(900,560,"Light")]:
         action("Close");action("Settings");action(theme);action("Done")
         linux["capture_window"](desktop.pid,width,height,evidence / f"cookie-import-linux-{suffix}-{width}-shell.png")
@@ -721,11 +788,34 @@ def native_linux_transfer(args,agent,home,profile,stack):
         IDENTITY["WAIT"](lambda:present("10000 records recognized"),"Actual native 10k preview",25)
         elapsed=round((time.monotonic()-started)*1000)
         assert {node.get_name() for node in preview_rows()}=={"Select record "+str(i) for i in range(1,101)}
+        if timing:
+            sample=next_sample()
+            ui_ready.append(sample["ready"])
+            ui_frame.append(sample["frame"])
+            ui_reply.append(sample["reply"])
+            print(f"COOKIE_PREVIEW_TIMING {suffix} {width} initial: "
+                  f"DOM={sample['ready']}ms nextFrame={sample['frame']}ms "
+                  f"reply={sample['reply']}ms AT-SPI={elapsed}ms",
+                  flush=True)
+            first = control("Select record 1", Atspi.Role.CHECK_BOX, True)
+            def checked_first(expected):
+                first.clear_cache()
+                return first.get_state_set().contains(Atspi.StateType.CHECKED)==expected
+            for _ in range(9):
+                assert checked_first(True) and first.get_action_iface().do_action(0)
+                IDENTITY["WAIT"](lambda:checked_first(False), "Refresh sample starts with an excluded row", 5)
+                action("Refresh preview")
+                sample=next_sample()
+                assert checked_first(True),"A fresh preview rebuilt the selection"
+                ui_ready.append(sample["ready"])
+                ui_frame.append(sample["frame"])
+                ui_reply.append(sample["reply"])
+            control("Select record 2",Atspi.Role.CHECK_BOX,False)
         action("Select record 1",Atspi.Role.CHECK_BOX)
         action("Next page");control("Select record 101",Atspi.Role.CHECK_BOX,True)
         action("Previous page");first=control("Select record 1",Atspi.Role.CHECK_BOX,True)
         assert not first.get_state_set().contains(Atspi.StateType.CHECKED),"Native pagination retains exclusions"
-        control("Import 9999 records",Atspi.Role.PUSH_BUTTON,False)
+        control(f"Import {9997 if timing else 9999} records",Atspi.Role.PUSH_BUTTON,False)
         masked_preview("BULK_SECRET")
         preview=control("Refresh preview",Atspi.Role.PUSH_BUTTON,True)
         assert preview.get_component_iface().grab_focus()
@@ -778,6 +868,23 @@ def native_linux_transfer(args,agent,home,profile,stack):
     assert canonical(data)==canonical(original),"Saved export retains every actual Cookie field and value"
     assert canonical(actual())==canonical(original),"Export never changes the browser jar"
     print("COOKIE_EXPORT_LINUX_NATIVE: PASS (actual GTK/WebKit controls; explicit range preview and sensitive consent; GTK save dialog cancel and filename/save; actual file and independent browser unchanged readback)",flush=True)
+    if timing:
+        request = dict(action="import_preview", input=dict(
+            text=large.read_text(encoding="utf-8"), target="https://www.check.invalid/"))
+        ipc = []
+        for _ in range(20):
+            begin=time.monotonic()
+            result=agent.call("profile.cookies.manage",dict(id=profile,
+                request_id=str(uuid.uuid4()),operation=request))
+            ipc.append(round((time.monotonic()-begin)*1000))
+            assert result["total"]==10000 and result["counts"]==dict(ready=9998,duplicate=1,invalid=1)
+            assert len(result["rows"])==100 and "BULK_SECRET" not in json.dumps(result)
+        report_preview_timing(suffix, "agent_ipc", ipc)
+        report_preview_timing(suffix, "gtk_ready", ui_ready)
+        report_preview_timing(suffix, "gtk_reply", ui_reply)
+        p95 = report_preview_timing(suffix, "gtk_next_frame", ui_frame)
+        print(f"COOKIE_PREVIEW_2S {suffix}: {'MET' if p95<=2000 else 'OVER'} (running environment)", flush=True)
+        assert p95 <= 2000, f"Actual {suffix} Cookie preview p95 {p95}ms exceeds 2000ms"
 
 
 def run(args):
@@ -852,9 +959,10 @@ def run(args):
                     verify_export(agent, profile)
                     agent.call("profile.stop", dict(id=profile))
             if args.desktop:
-                if getattr(args,"gecko_root",None) or (os.name!="nt" and not args.pending):
+                if not args.pending:
                     # Native session Cookies have no promised restart lifetime.
-                    # Keep this owned run alive while verifying UI readback.
+                    # Keep both platforms' owned run alive for readback and
+                    # running-environment timings; startup is a separate cost.
                     agent.call("profile.launch",dict(id=profile,cdp=True,headless=True))
                 if os.name!="nt":
                     # Close the desktop before stopping its Agent. An open
@@ -862,16 +970,23 @@ def run(args):
                     with contextlib.ExitStack() as native_stack:
                         native_linux_transfer(args,agent,home,profile,native_stack)
                 else:
-                    previous=os.environ.get("FURY_VERIFY_COOKIE_PENDING")
+                    previous={key:os.environ.get(key) for key in (
+                        "FURY_VERIFY_COOKIE_PENDING","FURY_COOKIE_PREVIEW_FILE","FURY_COOKIE_ISOLATED")}
                     try:
                         if args.pending:os.environ["FURY_VERIFY_COOKIE_PENDING"]="1"
+                        if getattr(args,"isolated",False):os.environ["FURY_COOKIE_ISOLATED"]="1"
+                        if getattr(args,"cookie_preview_timing",False):
+                            path=home/"cookie-preview-max.json"
+                            path.write_text(preview_timing_fixture(),encoding="utf-8")
+                            os.environ["FURY_COOKIE_PREVIEW_FILE"]=str(path)
                         IDENTITY["native"](
                             args, agent, home, profile, "verify-cookie-export-panel.mjs" if getattr(args,"export_panel",False) else "verify-cookie-import-panel.mjs",
                             [(900,560)] if getattr(args,"compact_only",False) else None
                         )
                     finally:
-                        if previous is None:os.environ.pop("FURY_VERIFY_COOKIE_PENDING",None)
-                        else:os.environ["FURY_VERIFY_COOKIE_PENDING"]=previous
+                        for key,value in previous.items():
+                            if value is None:os.environ.pop(key,None)
+                            else:os.environ[key]=value
         finally:
             if agent.process and agent.process.poll() is None:
                 with contextlib.suppress(Exception):
@@ -902,8 +1017,12 @@ if __name__ == "__main__":
     p.add_argument("--compact-only", action="store_true")
     p.add_argument("--pending", action="store_true")
     p.add_argument("--isolated", action="store_true", help="Keep verification output in the disposable fixture")
+    p.add_argument("--cookie-preview-timing", action="store_true", help="Measure the isolated native 10,000-row/10 MiB preview")
     args=p.parse_args()
-    if args.isolated and os.name == "nt" and args.desktop:
+    if args.cookie_preview_timing and (not (args.native_only and args.desktop and args.isolated)
+            or args.pending or args.export_panel or args.compact_only):
+        p.error("--cookie-preview-timing requires --native-only --desktop --isolated and both import sizes")
+    if args.isolated and os.name == "nt" and args.desktop and not (args.cookie_preview_timing or args.pending):
         p.error("Windows native captures use the existing evidence directory; use --isolated for IPC-only checks")
     if args.gecko_root and (not args.native_only or args.pending):
         p.error("--gecko-root requires --native-only; native next-start qualification remains separate")

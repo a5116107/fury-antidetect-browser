@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Stateless import previews and bounded, read-back-verified writes.
 use super::*;
-use fury_shared::cookie_input::Input;
+use fury_shared::cookie_input::{Input, Row};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -68,9 +68,11 @@ fn input_draft(mut raw: Value, chromium: bool) -> Result<Value> {
     if chromium { draft(&raw) } else { gecko_draft(&raw) }
 }
 fn items(input: &Input, chromium: bool) -> Result<Vec<Item>> {
-    let parsed = fury_shared::cookie_input::parse(input).map_err(coded)?;
+    normalize(fury_shared::cookie_input::parse(input).map_err(coded)?, chromium)
+}
+
+fn normalize(parsed: Vec<Row>, chromium: bool) -> Result<Vec<Item>> {
     let mut out = Vec::<Item>::with_capacity(parsed.len());
-    let mut last = HashMap::<String, usize>::new();
     for row in parsed {
         let mut item = Item {
             code: row.code,
@@ -83,13 +85,9 @@ fn items(input: &Input, chromium: bool) -> Result<Vec<Item>> {
         if item.code.is_none() {
             match input_draft(row.cookie.ok_or_else(|| coded("ci.invalid"))?, chromium) {
                 Ok(cookie) => {
-                    let key =
-                        Key::from(&cookie, chromium).ok_or_else(|| coded("ck.partitionUnknown"))?;
-                    let identity = serde_json::to_string(&key)?;
-                    if let Some(earlier) = last.insert(identity, out.len()) {
-                        out[earlier].duplicate = Some(out.len() + 1);
-                    }
-                    item.key = Some(key);
+                    item.key = Some(
+                        Key::from(&cookie, chromium).ok_or_else(|| coded("ck.partitionUnknown"))?,
+                    );
                     item.cookie = Some(cookie);
                 }
                 Err(error) => {
@@ -105,6 +103,18 @@ fn items(input: &Input, chromium: bool) -> Result<Vec<Item>> {
             }
         }
         out.push(item);
+    }
+    let mut last = HashMap::new();
+    let mut superseded = Vec::new();
+    for (i, item) in out.iter().enumerate() {
+        if let Some(key) = &item.key {
+            if let Some(earlier) = last.insert(key, i) {
+                superseded.push((earlier, i + 1));
+            }
+        }
+    }
+    for (earlier, later) in superseded {
+        out[earlier].duplicate = Some(later);
     }
     Ok(out)
 }
@@ -165,10 +175,22 @@ fn safe_metadata(item: &Item) -> Value {
     meta
 }
 
-fn capacity(snapshot: &Snapshot, chosen: &[&Item]) -> bool {
+fn observed_keys(snapshot: &Snapshot) -> HashSet<&Key> {
+    snapshot.rows.iter().filter_map(|row| row.key.as_ref()).collect()
+}
+
+fn capacity(snapshot: &Snapshot, chosen: &[&Item], existing: &HashSet<&Key>) -> bool {
     fn bucket(key: &Key) -> String {
         let host = key.domain.trim_start_matches('.');
         psl::domain_str(host).unwrap_or(host).to_string()
+    }
+    let new_keys = chosen
+        .iter()
+        .map(|item| item.key.as_ref().unwrap())
+        .filter(|key| !existing.contains(*key));
+    let room = 3000usize.saturating_sub(snapshot.rows.len());
+    if new_keys.clone().take(room + 1).count() > room {
+        return false;
     }
     let mut counts = HashMap::<String, usize>::new();
     for row in &snapshot.rows {
@@ -177,24 +199,12 @@ fn capacity(snapshot: &Snapshot, chosen: &[&Item]) -> bool {
         }
     }
     let before = counts.clone();
-    let existing: HashSet<_> = snapshot
-        .rows
-        .iter()
-        .filter_map(|r| r.key.as_ref())
-        .map(|k| serde_json::to_string(k).unwrap())
-        .collect();
-    let mut total = snapshot.rows.len();
-    for item in chosen {
-        let key = item.key.as_ref().unwrap();
-        if !existing.contains(&serde_json::to_string(key).unwrap()) {
-            total += 1;
-            *counts.entry(bucket(key)).or_default() += 1;
-        }
+    for key in new_keys {
+        *counts.entry(bucket(key)).or_default() += 1;
     }
-    total <= snapshot.rows.len().max(3000)
-        && counts
-            .iter()
-            .all(|(key, value)| *value <= before.get(key).copied().unwrap_or(0).max(150))
+    counts
+        .iter()
+        .all(|(key, value)| *value <= before.get(key).copied().unwrap_or(0).max(150))
 }
 fn issue_token(
     input: &Input,
@@ -202,19 +212,14 @@ fn issue_token(
     snapshot: &Snapshot,
     tags: &Tags<'_>,
 ) -> Result<Token> {
-    let index: HashSet<_> = snapshot
-        .rows
-        .iter()
-        .filter_map(|row| row.key.as_ref())
-        .map(|key| serde_json::to_string(key).unwrap())
-        .collect();
+    let index = observed_keys(snapshot);
     let updates = all
         .iter()
         .enumerate()
         .filter(|(_, item)| {
             item.key
                 .as_ref()
-                .is_some_and(|key| index.contains(&serde_json::to_string(key).unwrap()))
+                .is_some_and(|key| index.contains(key))
         })
         .map(|(i, _)| i + 1)
         .collect();
@@ -228,7 +233,7 @@ fn issue_token(
         jar_version: snapshot_version(snapshot, tags)?,
         chromium: snapshot.chromium,
         updates,
-        capacity_ok: capacity(snapshot, &chosen),
+        capacity_ok: capacity(snapshot, &chosen, &index),
         native_gecko: !snapshot.chromium && snapshot.complete,
     };
     token.signature = signature(input, tags, &token)?;
@@ -250,11 +255,11 @@ fn signed_page_token(
     Ok(token)
 }
 
-fn preview(all: &[Item], token: Token, offset: usize, limit: usize) -> Result<Value> {
-    check(
-        (1..=100).contains(&limit) && offset <= all.len(),
-        "ci.invalid",
-    )?;
+fn validate_page(offset: usize, limit: usize, total: usize) -> Result<()> {
+    check((1..=100).contains(&limit) && offset <= total, "ci.invalid")
+}
+
+fn preview(all: &[Item], token: Token, offset: usize, limit: usize) -> Value {
     let chromium = token.chromium;
     let complete = chromium || token.native_gecko;
     let capacity_ok = token.capacity_ok;
@@ -283,10 +288,8 @@ fn preview(all: &[Item], token: Token, offset: usize, limit: usize) -> Result<Va
                 "superseded_by":item.duplicate,"cookie":safe_metadata(item),"effect":if updates.contains(&(i+1)){"update"}else{"add"}}));
         }
     }
-    Ok(
-        json!({"token":token,"total":all.len(),"counts":counts,"rows":rows,"ready":selected,
-        "capacity_ok":capacity_ok,"engine":if chromium{"chromium"}else{"gecko"},"offset":offset,"next_offset":if offset+rows.len()<all.len(){Some(offset+rows.len())}else{None}}),
-    )
+    json!({"token":token,"total":all.len(),"counts":counts,"rows":rows,"ready":selected,
+        "capacity_ok":capacity_ok,"engine":if chromium{"chromium"}else{"gecko"},"offset":offset,"next_offset":if offset+rows.len()<all.len(){Some(offset+rows.len())}else{None}})
 }
 
 fn choose<'a>(all: &'a [Item], selected: &[usize]) -> Result<Vec<&'a Item>> {
@@ -307,11 +310,12 @@ pub(crate) fn deferred_preview(input: &Input, scope: &str, vault: &crate::vault:
     chromium: bool, token: Option<Token>, offset: usize, limit: usize) -> Result<Value> {
     let tags = Tags { vault, profile: scope, context: scope };
     let all = items(input, chromium)?;
+    validate_page(offset, limit, all.len())?;
     let token = match token {
         Some(token) => signed_page_token(input, &tags, token, chromium, false)?,
         None => issue_token(input, &all, &Snapshot { rows: vec![], complete: chromium, chromium }, &tags)?,
     };
-    let mut result = preview(&all, token, offset, limit)?;
+    let mut result = preview(&all, token, offset, limit);
     result["delivery"] = json!("next_start");
     result["capacity_checked"] = json!(false);
     for row in result["rows"].as_array_mut().unwrap() { row["effect"] = json!("upsert"); }
@@ -329,7 +333,7 @@ pub(crate) fn deferred_prepare(input: &Input, token: &Token, selected: &[usize],
     check(token.jar_version == snapshot_version(&empty, &tags)?, "ci.changed")?;
     let all = items(input, true)?;
     let chosen = choose(&all, selected)?;
-    check(capacity(&empty, &chosen), "ci.capacity")?;
+    check(capacity(&empty, &chosen, &HashSet::new()), "ci.capacity")?;
     let rows = chosen.iter().zip(selected).map(|(item, index)| json!({
         "index":index,"line":item.line,"format":item.format,"cookie":safe_metadata(item)
     })).collect();
@@ -364,20 +368,35 @@ where
         _ => return Err(coded("ci.invalid")),
     };
     let chromium = jar.chromium();
-    let (input, all) = tokio::task::spawn_blocking(move || {
-        let all = items(&input, chromium)?;
-        Ok::<_, anyhow::Error>((input, all))
+    let first_page = selected.is_none() && token.is_none();
+    let (input, parsed) = tokio::task::spawn_blocking(move || {
+        let rows = fury_shared::cookie_input::parse(&input).map_err(coded)?;
+        Ok::<_, anyhow::Error>((input, rows))
     })
     .await
     .map_err(|_| coded("ci.invalid"))??;
+    if selected.is_none() {
+        validate_page(offset, limit, parsed.len())?;
+    }
+    let normalized = tokio::task::spawn_blocking(move || normalize(parsed, chromium));
+    // Reject structural/size errors before touching the browser. The first
+    // live observation can then run alongside independent row normalization.
+    let (all, initial) = tokio::join!(normalized, async {
+        if first_page {
+            read(jar, tags).await.map(Some)
+        } else {
+            Ok(None)
+        }
+    });
+    let all = all.map_err(|_| coded("ci.invalid"))??;
     let Some(selected) = selected else {
         // Pagination projects the signed observation, not today's Cookie jar.
         // The caller still authorizes the active workspace before and after it.
         let token = match token {
             Some(token) => signed_page_token(&input, tags, token, chromium, jar.complete())?,
-            None => issue_token(&input, &all, &read(jar, tags).await?, tags)?,
+            None => issue_token(&input, &all, &initial?.ok_or_else(|| coded("ci.invalid"))?, tags)?,
         };
-        return preview(&all, token, offset, limit);
+        return Ok(preview(&all, token, offset, limit));
     };
     let token = token.ok_or_else(|| coded("ci.invalid"))?;
     verify(&token, &input, tags)?;
@@ -391,7 +410,7 @@ where
     )?;
     check(jar.complete() && snapshot.complete, "ck.partitionUnknown")?;
     let chosen = choose(&all, &selected)?;
-    check(capacity(&snapshot, &chosen), "ci.capacity")?;
+    check(capacity(&snapshot, &chosen, &observed_keys(&snapshot)), "ci.capacity")?;
     let mut results = Vec::<Value>::new();
     let mut stopped: Option<&str> = None;
     for (batch_index, batch) in chosen.chunks(25).enumerate() {

@@ -95,7 +95,7 @@ pub struct Target {
     pub revision: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Serialize)]
 struct Key {
     name: String,
     domain: String,
@@ -1537,6 +1537,25 @@ mod tests {
         assert!(importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":p["ready"]})),|_|async{Ok(())}).await.is_err());assert_eq!(jar.writes,25);
     }
     #[tokio::test]
+    async fn import_at_or_over_global_capacity_allows_updates_but_rejects_new_keys() {
+        let vault = crate::vault::Vault::for_tests([25; 32]);
+        let tags = Tags { context: "test-actor", vault: &vault, profile: "scope" };
+        for count in [3000, 3001] {
+            let mut jar = MemoryJar { rows: (0..count).map(|i|
+                cookie("sid", &format!("site{i}.test"), "/", "OLD_FIXTURE")).collect(), ..Default::default() };
+            for (domain, expected) in [("site0.test", true), ("new.test", false)] {
+                let input = json!({"text":serde_json::to_string(&vec![cookie("sid", domain, "/", "NEW_FIXTURE")]).unwrap()});
+                let result = execute(&mut jar, &tags, request(json!({"action":"import_preview","input":input})),
+                    || async { Ok(()) }).await.unwrap();
+                assert_eq!(result["capacity_ok"], expected);
+                assert_eq!(result["rows"][0]["effect"], if expected { "update" } else { "add" });
+            }
+            assert_eq!(jar.rows.len(), count);
+            assert_eq!(jar.writes, 0);
+        }
+    }
+
+    #[tokio::test]
     async fn import_detects_partial_protocol_failure_and_preserves_unattempted_rows(){
         let vault=crate::vault::Vault::for_tests([2;32]);let tags=Tags{context:"test-actor",vault:&vault,profile:"scope"};let mut jar=MemoryJar{fail_at:vec![3],..Default::default()};
         let input=json!({"text":serde_json::to_string(&(0..40).map(|i|cookie(&format!("i{i}"),"example.test","/","SECRET")).collect::<Vec<_>>()).unwrap(),"target":""});
@@ -1544,6 +1563,24 @@ mod tests {
         let result=importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":p["ready"]})),|_|async{Ok(())}).await.unwrap();
         assert_eq!(result["applied"],2);assert_eq!(result["failed"],23);assert_eq!(result["not_run"],15);assert!(!result.to_string().contains("SECRET"));
     }
+    #[tokio::test]
+    async fn malformed_import_preview_bounds_never_read_the_browser() {
+        let vault = crate::vault::Vault::for_tests([24; 32]);
+        let tags = Tags { context: "test-actor", vault: &vault, profile: "scope" };
+        let mut jar = MemoryJar { fail_read: Some(1), ..Default::default() };
+        for (target, offset, limit, expected) in [
+            ("x".repeat(2049), 0, 100, "ci.tooLarge"),
+            ("https://example.test/".into(), 2, 100, "ci.invalid"),
+            ("https://example.test/".into(), 0, 0, "ci.invalid"),
+        ] {
+            let operation = request(json!({"action":"import_preview",
+                "input":{"text":"Cookie: sid=FIXTURE_VALUE","target":target},"offset":offset,"limit":limit}));
+            let failure = execute(&mut jar, &tags, operation, || async { Ok(()) }).await.unwrap_err();
+            assert_eq!(failure.downcast_ref::<crate::ipc::Coded>().map(|e| e.code), Some(expected));
+        }
+        assert_eq!((jar.reads, jar.writes), (0, 0));
+    }
+
     #[tokio::test]
     async fn import_ten_thousand_preview_has_bounded_pages_and_no_secret_projection(){
         let vault=crate::vault::Vault::for_tests([4;32]);let tags=Tags{context:"test-actor",vault:&vault,profile:"scope"};let mut jar=MemoryJar::default();

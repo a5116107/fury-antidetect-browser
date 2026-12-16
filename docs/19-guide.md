@@ -1028,11 +1028,13 @@ Import and export now have separate controls within the same panel. Export
 uses its own explicit scope preview and sensitive-data confirmation described
 below; reading or importing never automatically copies login data.
 
-**Current engine boundary:** verified import previews/commits apply to Chromium.
-Camoufox 159's full-partition provenance remains unverified: this new import
-review labels those records incompatible and does not flatten them into an
-unknown partition. Existing narrowly scoped Gecko import/export behavior is
-preserved separately; it is not claimed as full-partition management.
+**Engine and partition boundaries:** local Chromium and Camoufox 159 support
+this review and verified import. Portable input uses Firefox's default store;
+input carrying native Firefox provenance retains its container, first-party
+domain and top-level partition. Unsupported or unknown provenance stays
+incompatible. Combined first-party isolation and CHIPS records remain read-only;
+they are not flattened into the default store. Firefox team handoff and
+next-start imports retain their separate qualification requirements.
 
 
 ## Exporting a precise Cookie range
@@ -1067,12 +1069,13 @@ exports use Save file. Copying is also explicit. Contents disappear when the
 format/range changes, permission is revoked or this view is left. These are
 plaintext login credentials, not an encrypted backup. Keep them private.
 
-Full-partition Gecko exports remain gated by the original provenance gap.
-Existing narrowly scoped Gecko transports are preserved separately; an
-incomplete default-context observation is never labelled an entire-environment
-file. Windows and Linux native validation and any outstanding observations are
-recorded in the [environment workspace plan](project/ENVIRONMENT_WORKSPACE.md),
-§35; no new installer is implied.
+With the qualified native Cookie service, local Camoufox 159 JSON exports
+preserve Firefox container, first-party and top-level partition identities.
+Netscape and headers remain blocked when they would lose those fields. An
+incomplete raw BiDi default-context observation does not enable an
+entire-environment export. Windows and Linux native validation and outstanding
+observations are recorded in the
+[environment workspace plan](project/ENVIRONMENT_WORKSPACE.md), §§40.4–40.5.
 
 ## Local API: groups, cookies, visited sites and cleanup
 
@@ -1218,9 +1221,10 @@ is invented.
 
 This delivery exposes **12 method/path pairs of the planned 14**, not full
 AdsPower compatibility. Cache deletion and identity rebuilding are not part of
-this supported compatibility set. Cookie reads return exact native Chromium
-records; Firefox remains guarded while its per-cookie partition provenance is
-incomplete. Use the native workspace APIs for their other available capabilities;
+this supported compatibility set. Cookie reads use the same native Cookie
+service for Chromium and qualified local Camoufox 159 profiles, preserving
+partition identity. Incomplete or unknown provenance remains guarded.
+Use the native workspace APIs for their other available capabilities;
 original two-core acceptance requirements remain open.
 
 **Read cookies without visiting a website.** The optional `urls` query is a

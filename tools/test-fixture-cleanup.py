@@ -212,7 +212,7 @@ class GroupBuildTests(unittest.TestCase):
             self.output.mkdir(exist_ok=True)
             (self.output / 'index.html').write_text('<head></head>', encoding='utf-8')
         elif step == 'instrument':
-            self.assertEqual(Path(command[-1]), self.output)
+            self.assertEqual(Path(command[command.index('--instrument-build') + 1]), self.output)
         else:
             self.assertIn('--locked', command)
             self.assertIn('--offline', command)
@@ -247,6 +247,22 @@ class GroupBuildTests(unittest.TestCase):
                 self.assertEqual(self.commands[-1], self.failure_step)
                 self.assertFalse(self.output.parent.exists())
                 self.assertEqual(os.environ['TAURI_CONFIG'], 'outer')
+
+    def test_gtk_build_reclaims_cookie_timing_assets_after_embedding(self):
+        self.build(self.desktop, False, observer='cookie-preview-timing.mjs')
+        instrument = subprocess.run.call_args_list[1].args[0]
+        self.assertEqual(instrument[-1], 'cookie-preview-timing.mjs')
+        self.assertEqual(self.commands, ['vite', 'instrument', 'cargo'])
+        self.assertFalse(self.output.parent.exists())
+        self.assertTrue(self.desktop.is_file())
+
+    def test_gtk_release_build_keeps_the_requested_profile_and_reclaims_assets(self):
+        self.desktop = self.target / 'release' / 'fury-desktop'
+        self.build(self.desktop, False, observer='cookie-preview-timing.mjs')
+        command = subprocess.run.call_args_list[-1].args[0]
+        self.assertIn('--release', command)
+        self.assertTrue(self.desktop.is_file())
+        self.assertFalse(self.output.parent.exists())
 
     def test_gtk_build_requires_the_requested_desktop_after_cargo(self):
         with patch.object(Path, 'touch'):

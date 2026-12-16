@@ -216,13 +216,14 @@ def ensure_agent(agent):
         agent.start()
 
 
-def build_gtk(desktop, instrument):
+def build_gtk(desktop, instrument, *, observer=None):
     """Embed the isolated UI before starting the private GTK session."""
     target = Path(
         os.environ.get("CARGO_TARGET_DIR", Path.home() / ".cache/fury-cargo-target")
     ).resolve()
-    if desktop.resolve() != target / "debug/fury-desktop":
-        raise ValueError("Set --desktop to $CARGO_TARGET_DIR/debug/fury-desktop")
+    profile = desktop.resolve().parent.name
+    if profile not in ("debug", "release") or desktop.resolve() != target / profile / "fury-desktop":
+        raise ValueError("Set --desktop to $CARGO_TARGET_DIR/{debug,release}/fury-desktop")
     with helpers["fixture_home"]("fury-tree-build-") as name:
         output = Path(name) / "build"
         node = os.environ.get("FURY_UI_NODE", "node")
@@ -237,13 +238,14 @@ def build_gtk(desktop, instrument):
             if not destination:
                 raise ValueError("Missing WSL build directory")
         workspace["build_workspace_ui"](destination, node)
-        if instrument:
+        if instrument or observer is not None:
             subprocess.run(
                 [
                     "node",
                     HERE / "group-interaction-timing.mjs",
                     "--instrument-build",
                     output,
+                    *([observer] if observer is not None else []),
                 ],
                 check=True,
             )
@@ -252,6 +254,7 @@ def build_gtk(desktop, instrument):
             [
                 "cargo",
                 "build",
+                *(["--release"] if profile == "release" else []),
                 "--locked",
                 "--offline",
                 "-p",
@@ -268,7 +271,7 @@ def build_gtk(desktop, instrument):
         if not desktop.is_file():
             raise FileNotFoundError(desktop)
     print(
-        "GROUP_TREE_GTK_BUILD: PASS embedded UI and released build directory",
+        f"GROUP_TREE_GTK_BUILD: PASS {profile} embedded UI and released build directory",
         flush=True,
     )
 
