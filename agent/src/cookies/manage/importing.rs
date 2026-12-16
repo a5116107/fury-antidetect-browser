@@ -482,12 +482,12 @@ where
                     .filter_map(|row| {
                         row.key
                             .as_ref()
-                            .map(|key| (serde_json::to_string(key).unwrap(), row))
+                            .map(|key| (key, row))
                     })
                     .collect();
                 for (i, item) in batch.iter().enumerate() {
                     let key = item.key.as_ref().unwrap();
-                    let found = index.get(&serde_json::to_string(key).unwrap());
+                    let found = index.get(key);
                     let applied =
                         found.is_some_and(|row| matches_draft(row, item.cookie.as_ref().unwrap()));
                     let unchanged = match (before.find(key), found) {
@@ -509,7 +509,7 @@ where
                 }
                 let touched: HashSet<_> = batch
                     .iter()
-                    .map(|item| serde_json::to_string(item.key.as_ref().unwrap()).unwrap())
+                    .map(|item| item.key.as_ref().unwrap())
                     .collect();
                 let revisions: HashMap<_, _> = after
                     .rows
@@ -521,7 +521,7 @@ where
                     .iter()
                     .filter(|row| {
                         row.key.as_ref().is_none_or(|key| {
-                            !touched.contains(&serde_json::to_string(key).unwrap())
+                            !touched.contains(key)
                         })
                     })
                     .any(|old| revisions.get(&old.id).copied() != Some(&old.revision))
@@ -550,7 +550,7 @@ where
                 .filter_map(|row| {
                     row.key
                         .as_ref()
-                        .map(|key| (serde_json::to_string(key).unwrap(), row))
+                        .map(|key| (key, row))
                 })
                 .collect::<HashMap<_, _>>()
         });
@@ -559,10 +559,10 @@ where
                 continue;
             }
             let item = &all[row["index"].as_u64().unwrap() as usize - 1];
-            let key = serde_json::to_string(item.key.as_ref().unwrap()).unwrap();
+            let key = item.key.as_ref().unwrap();
             if !index
                 .as_ref()
-                .and_then(|rows| rows.get(&key))
+                .and_then(|rows| rows.get(key))
                 .is_some_and(|found| matches_draft(found, item.cookie.as_ref().unwrap()))
             {
                 row["state"] = json!("needs_review");

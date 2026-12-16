@@ -395,13 +395,13 @@ def verify(agent, profile):
                 state.get("operation", {}).get("stage") == "exchanging"
                 and state["operation"]["can_cancel"]
             ):
-                cancel_start = time.monotonic()
+                cancel_start = time.perf_counter()
                 cancel = agent.call(
                     "profile.cookies.cancel", dict(id=profile, request_id=request)
                 )
                 cancel_ack = cancel.get("operation", {}).get("cancel_requested", False)
                 if cancel_ack:
-                    cancel_latency = round((time.monotonic()-cancel_start)*1000)
+                    cancel_latency = (time.perf_counter()-cancel_start)*1000
                     break
             time.sleep(0.01)
         result = active.result(timeout=90)
@@ -417,7 +417,7 @@ def verify(agent, profile):
         for c in actual
     )
     print(
-        f"COOKIE_IMPORT_RUNTIME: PASS (real mixed formats/host-only/session/expiry; read-only masked previews; duplicate last-valid; exact updates; input/jar version and replay fences; 10k preview {elapsed}ms; real cancel acknowledged in {cancel_latency}ms with {result['applied']} applied/{result['not_run']} not sent; unrelated cookies retained)",
+        f"COOKIE_IMPORT_RUNTIME: PASS (real mixed formats/host-only/session/expiry; read-only masked previews; duplicate last-valid; exact updates; input/jar version and replay fences; 10k preview {elapsed}ms; real cancel acknowledged in {cancel_latency:.3f}ms with {result['applied']} applied/{result['not_run']} not sent; unrelated cookies retained)",
         flush=True,
     )
 

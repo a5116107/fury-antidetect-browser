@@ -1563,6 +1563,63 @@ mod tests {
         let result=importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":p["ready"]})),|_|async{Ok(())}).await.unwrap();
         assert_eq!(result["applied"],2);assert_eq!(result["failed"],23);assert_eq!(result["not_run"],15);assert!(!result.to_string().contains("SECRET"));
     }
+
+    #[tokio::test]
+    async fn import_readback_keeps_same_name_keys_and_unselected_partitions_distinct() {
+        let vault = crate::vault::Vault::for_tests([26; 32]);
+        let tags = Tags { context: "test-actor", vault: &vault, profile: "scope" };
+        for gecko in [false, true] {
+            let base = cookie("same", "shop.example.test", "/", "ORIGINAL_FIXTURE");
+            let mut originals = vec![base.clone()];
+            let mut parent = base.clone();
+            parent["domain"] = json!(".shop.example.test");
+            originals.push(parent);
+            let mut path = base.clone();
+            path["path"] = json!("/other");
+            originals.push(path);
+            for (site, ancestor) in [("https://example.test", true), ("https://example.test", false),
+                ("http://example.test", true), ("https://other.test", true)] {
+                let mut partition = base.clone();
+                partition["secure"] = json!(true);
+                partition["partitionKey"] = json!({"topLevelSite":site,"hasCrossSiteAncestor":ancestor});
+                originals.push(partition);
+            }
+            if gecko {
+                originals = originals.iter().map(|row| gecko_draft(row).unwrap()).collect();
+                for (store, first_party) in [("firefox-container-2", ""), ("firefox-default", "other.test")] {
+                    let mut native = originals[0].clone();
+                    native["partition"]["storeId"] = json!(store);
+                    native["partition"]["firstPartyDomain"] = json!(first_party);
+                    originals.push(native);
+                }
+            }
+            let mut input_rows = originals.clone();
+            for (i, row) in input_rows.iter_mut().enumerate() {
+                row["value"] = json!(format!("REPLACEMENT_FIXTURE_{i}"));
+            }
+            let input = json!({"text":serde_json::to_string(&input_rows).unwrap()});
+            let mut jar = MemoryJar { gecko, native_gecko: gecko, rows: originals.clone(), ..Default::default() };
+            let p = execute(&mut jar, &tags, request(json!({"action":"import_preview","input":input})),
+                || async { Ok(()) }).await.unwrap();
+            assert_eq!(p["counts"], json!({"ready":originals.len()}));
+            assert!(p["rows"].as_array().unwrap().iter().all(|row| row["effect"] == "update"));
+            let selected: Vec<_> = (1..=originals.len()).filter(|i| i % 2 == 1).collect();
+            let result = importing::run(&mut jar, &tags,
+                request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":selected})),
+                |_| async { Ok(()) }).await.unwrap();
+            assert_eq!(result["state"], "applied");
+            assert_eq!(result["applied"], selected.len());
+            assert_eq!(jar.writes, selected.len());
+            let mut expected = originals;
+            for index in selected { expected[index - 1] = jar.normalize(&input_rows[index - 1]).unwrap(); }
+            let canonical = |rows: &[Value]| {
+                let mut rows: Vec<_> = rows.iter().map(|row| serde_json::to_string(row).unwrap()).collect();
+                rows.sort(); rows
+            };
+            assert_eq!(canonical(&jar.rows), canonical(&expected), "Unselected exact-key peers retain every field");
+            assert!(!result.to_string().contains("FIXTURE"));
+        }
+    }
     #[tokio::test]
     async fn malformed_import_preview_bounds_never_read_the_browser() {
         let vault = crate::vault::Vault::for_tests([24; 32]);

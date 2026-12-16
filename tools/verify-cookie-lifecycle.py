@@ -89,6 +89,22 @@ def verify_bridge(agent, profile, launched, home, front, exit_proxy):
             actual = manage(dict(action="get", id=current["id"], revision=current["revision"], reveal=True))["record"]["cookie"]
             assert actual["partition"] == row["cookie"]["partition"] and actual.get("partitionKey") == row["cookie"].get("partitionKey")
             assert actual["value"].startswith("BRIDGE_PRIVATE_")
+        original_import = [row["cookie"] for row in manage(dict(action="list",reveal=True))["records"]
+                           if row["cookie"]["name"] == "bridge_identity"]
+        assert len(original_import) == 6
+        updates = [{**row,"value":f"BRIDGE_IMPORT_UPDATE_PRIVATE_{i}"} for i,row in enumerate(original_import)]
+        input = dict(text=json.dumps(updates),target="")
+        preview = manage(dict(action="import_preview",input=input))
+        assert preview["counts"] == {"ready":6} and all(row["effect"]=="update" for row in preview["rows"])
+        applied = manage(dict(action="import_apply",input=input,token=preview["token"],selected=[1,4]))
+        assert applied["state"] == "applied" and applied["applied"] == 2 and applied["not_run"] == 0
+        expected = original_import.copy()
+        expected[0],expected[3] = updates[0],updates[3]
+        actual_import = [row["cookie"] for row in manage(dict(action="list",reveal=True))["records"]
+                         if row["cookie"]["name"] == "bridge_identity"]
+        canonical = lambda records: sorted(json.dumps(row,sort_keys=True) for row in records)
+        assert canonical(actual_import) == canonical(expected), "Selected same-name partitions update; all other fields and peers stay intact"
+        print("GECKO_COOKIE_IMPORT_EXACT_KEYS: PASS (six same-name native identities; two selected updates independently read back; four unselected peers preserved)",flush=True)
         for first_party in ["first-a.invalid", "first-b.invalid"]:
             cookie = {**original_cookie, "name":"bridge_fpi", "value":first_party,
                       "partition":{**original_cookie["partition"], "firstPartyDomain":first_party}}

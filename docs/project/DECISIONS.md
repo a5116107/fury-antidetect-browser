@@ -3908,3 +3908,17 @@ including first previews. Windows Chromium/Gecko p95 was 698/1750ms; GTK was
 are recorded in [EW §44.1](ENVIRONMENT_WORKSPACE.md#441-满限额预览去重并行与可复核计时).
 This closes the running-preview performance slice, preserving the original
 parent counts and remaining partition/team/startup acceptance.
+
+## 2026-12-16 — Verify imports with complete borrowed identities
+
+Remove the six remaining JSON key conversions in import batch readback, peer
+preservation and final receipt checks. Reuse the complete Key equality/hash
+from preview without changing scope, revisions or the write protocol. Native
+Gecko tests update two of six same-name container/top-site identities and
+compare every unselected record independently. Both platforms passed; see
+[EW §44.2](ENVIRONMENT_WORKSPACE.md#442-导入写后核对移除重复键序列化2026-12-16).
+
+Measure short IPC acknowledgements with perf_counter rather than a coarse
+Windows monotonic clock, and apply the threshold before display rounding.
+The former 0ms observation alone was not sub-millisecond proof. Final measured
+acknowledgements were 0.395ms on Windows and 0.708ms on Ubuntu.

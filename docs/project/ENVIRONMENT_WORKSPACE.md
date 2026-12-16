@@ -2351,3 +2351,45 @@ Ubuntu Desktop  91a01863ddd8f89f319e9cf0c8ea201a19939f0829b13bab94307c4156631a1b
 最终内核读回与回执一致，其他 Cookie 保留，命令退出 0。这是取消 IPC 确认观察，
 不冒充尚未单独计量的原生取消按钮绘制耗时。静态检查与 44 项夹具回归沿本节；
 最终桌面普通传输源码与原命令合同一致，不保留实验残留。
+
+### 44.2 导入写后核对移除重复键序列化（2026-12-16）
+
+沿同一 `importing.rs`，批后目标查找、未触及 peer 集合及最终回执核对均改用借用的完整
+`Key`；剩余身份 JSON 序列化从 6 处归零，不另建解析器／写入器。原路径、父域、
+顶层站点、ancestor、Firefox store／FPI 与 hostOnly 仍属原精确身份，回执状态、逐批
+权限／取消、最终逐出重查及版本算法不变。
+
+新增 `import_readback_keeps_same_name_keys_and_unselected_partitions_distinct`：Chromium
+七个、Gecko 九个同名键，全部预览为更新，仅选择交错子集；最终核对每一字段与未选
+peer。首轮夹具漏设 CHIPS 的 Secure 标记，被原验证器拒绝为四条无效项；补齐合法
+输入后 Windows `cookies::` 64 项、Ubuntu 65 项全部通过，零失败。
+
+原 `verify-cookie-lifecycle.py --gecko-bridge` 增加真实六同名原生身份的选择导入：
+只更新第 1／4 条，独立 native jar 读取证明其余四条及所有其他字段保留。Windows
+与 Ubuntu Camoufox 159 均输出：
+
+```text
+GECKO_COOKIE_IMPORT_EXACT_KEYS: PASS
+GECKO_COOKIE_MANAGER: PASS
+GECKO_COOKIE_BRIDGE_MANAGED: PASS
+GECKO_COOKIE_BRIDGE_RECOVERY: PASS
+GECKO_COOKIE_BRIDGE_LIFECYCLE: PASS
+EW04_REAL_CLEANUP: PASS
+```
+
+首次 Ubuntu 缺少本次命令的 PYTHONPATH，`psutil` 导入失败；退出后夹具已回收。复用
+既有 `/home/dministrator/.cache/fury-python-deps/usr/lib/python3/dist-packages` 后完整
+旅程通过，未安装系统包或新增依赖环境。沿 §40.4 的命令，Linux 设置该 PYTHONPATH
+并通过原 `verify-focus.py --gecko-bridge` 私有 X11／DBus 入口运行；清理均 PASS。
+
+当前调试 Agent SHA-256 为 Windows
+`217dbbdc56031c7b962ae4eb7afd132c0c41f29cd99bb3e9c383a4f9a94dacbd`，Ubuntu
+`d18930039219b5bbf0c3684652f5cdb07c36ae095ea2ff9e48ca927c69d32fc6`。
+同一新 Agent 的 Chromium 混合格式／签名版本／导出／实际取消旅程两端通过，Windows
+另通过待应用版本／重启一次执行／部分失败／purge 保护全旅程。取消计时改用高精度
+`perf_counter()`，按未取整值断言 ≤150ms；Windows 0.395ms（75 已应用／925 未派发），
+Ubuntu 0.708ms（25／975）。此前 0ms 是粗时钟观察，不能据此推断亚毫秒，保留旧值。
+
+本节只改提交后的核对路径，§44.1 的 release 预览性能证据仍对应当时构建；未以此
+声称新调试 Agent 是同一 release 产物。Python E9/F、AST、diff 与旧路径归零检查通过。
+父任务原总数与 Firefox 团队、组合分区、启动稳定性等缺口保持原定义。

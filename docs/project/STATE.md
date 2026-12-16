@@ -6,7 +6,7 @@ EW23–25 §42.9 index-Dj3bGjpg.js Win/GTK group keyboard, background rename, re
 EW23–25 §§43–43.2 Win/GTK history: 24 zoom/keyboard passes, 140 visits/expiry, Linux both real engines PASS. Agent guards unpublished/closed pages; Rust 14 each. 100k IPC WAL/IDN p95 Win270/Linux542ms (§43.1). No live-team rerun.
 AG14 Chromium queue: Win/GTK two native clients, both themes, revoke/rotation PASS (§§38.20.3–4). PG/Agent lifecycle rerun PASS. Firefox partitions remain; old driver foreground assertion retained.
 PM14/EW18 backup §28 Win/Linux26/25, Edge19 PASS. Both IPC retry + restart PASS. Win native backup/restore/warnings/pref rollback and GTK component rollback/retry PASS. Win1000 pass/2 ignored.
-EW05–08 Gecko CRUD/transfer pass; pending Chromium only. EW06 hash keys + parallel normalize/read; signed pages zero jar reads. Win63/Linux64 tests pass. Final plain release max10MiB/10k20 incl first p95 Win Chromium/Gecko698/1750, GTK496/626ms (§44.1). 300KiB next-start both OS pass; cancel IPC Win<1/Linux1ms. Compression removed: no benefit. Prior failures retained. Next: import readback duplicate-key cleanup after Fork sync. Cache/FPI+CHIPS/raw BiDi/team and EW12 Win source gaps remain.
+EW05–08 Gecko CRUD/transfer pass; pending Chromium only. EW06 hash keys + parallel normalize/read; signed pages zero jar reads. Win64/Linux65 tests pass. Final plain release max10MiB/10k20 incl first p95 Win Chromium/Gecko698/1750, GTK496/626ms (§44.1). 300KiB next-start both OS pass. Readback key serialization6→0; native six-key selected import both OS PASS (§44.2). Cancel perf_counter Win0.395/Linux0.708ms. Next: Gecko next-start input/source bounds. Prior failures retained. Cache/FPI+CHIPS/raw BiDi/team and EW12 Win source gaps remain.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -33,8 +33,8 @@ EW05–08 Gecko CRUD/transfer pass; pending Chromium only. EW06 hash keys + para
 - EW05–08 Chromium flows verified; Firefox exact-key CRUD/import/JSON export both
   OS (§40.4), native edit/delete/file save both OS (§40.5). Signed import paging
   avoids repeat jar reads (§44); final max-input p95 passes both OS/cores (§44.1).
-  Startup stability, team, Firefox partitions and FPI+CHIPS remain. Private/unknown provenance stays read-only; no implicit
-  store mapping.
+  Native six-key selected import/readback both OS pass (§44.2). Startup stability,
+  team, Firefox partitions and FPI+CHIPS remain. Private/unknown stays read-only.
 - EW11/14 Chromium four types and Firefox three local types (§40.6) signed preview/
   apply/recheck/stale/partial/permission flows pass. Complete missing dual-core
   support. Optional history/SW absent; never use whole-environment fallback or
