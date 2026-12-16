@@ -133,7 +133,10 @@ this computer open or with none. Import first, then give profiles to the team.
   Combine it with the tag, stage, open and favorites filters. **Clear filters**
   resets all five without changing your saved views.
 - A profile's **cookies** can be exported and imported as JSON.
-  In **Websites & data → Import / export**, a closed Chromium profile also
+  The Cookie manager shows native container and partition identities in the
+  list, editor and delete confirmation, so same-name records can be checked
+  separately. Cancelling deletion keeps every record.
+  In **Websites & data → Import / export**, a closed Chromium or local Firefox profile also
   offers **Apply on next start**. Preview the file or pasted Cookie data, choose
   records and confirm **Save for next start**. Saving keeps the selected values
   encrypted on this machine for local profiles. For team profiles, the selected

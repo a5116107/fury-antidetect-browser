@@ -6,7 +6,7 @@ EW23–25 §42.9 index-Dj3bGjpg.js Win/GTK group keyboard, background rename, re
 EW23–25 §§43–43.2 Win/GTK history: 24 zoom/keyboard passes, 140 visits/expiry, Linux both real engines PASS. Agent guards unpublished/closed pages; Rust 14 each. 100k IPC WAL/IDN p95 Win270/Linux542ms (§43.1). No live-team rerun.
 AG14 Chromium queue: Win/GTK two native clients, both themes, revoke/rotation PASS (§§38.20.3–4). PG/Agent lifecycle rerun PASS. Firefox partitions remain; old driver foreground assertion retained.
 PM14/EW18 backup §28 Win/Linux26/25, Edge19 PASS. Both IPC retry + restart PASS. Win native backup/restore/warnings/pref rollback and GTK component rollback/retry PASS. Win1000 pass/2 ignored.
-EW05–08 local Gecko CRUD/transfer/next-start Win/Linux PASS (§§40,44.3); team/combined partitions open. Cookie tests Win66/Linux67; native 300KiB and Chromium regressions pass. Exact readback keys6→0 (§44.2), cancel Win0.395/Linux0.708ms. Earlier release max10MiB/10k20 p95 Win Chromium/Gecko698/1750 GTK496/626ms (§44.1), prior failures retained. Next: exact native scope in Cookie manage/edit/delete. Cache/raw BiDi/EW12 Win source gaps remain.
+EW05–08 Win/GTK local Gecko CRUD/transfer/next-start and exact FPI edit/delete PASS (§§40,44.2–4). Cookie Win66/Linux67. Release max10MiB/10k20 p95 Win Chromium/Gecko698/1750 GTK496/626ms (§44.1). Next: clear stale management results on permission changes and qualify combined partitions. Team/cache/raw BiDi/EW12 Win source gaps remain.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -33,8 +33,8 @@ EW05–08 local Gecko CRUD/transfer/next-start Win/Linux PASS (§§40,44.3); tea
 - EW05–08 Chromium flows verified; Firefox exact-key CRUD/import/JSON export both
   OS (§40.4), native edit/delete/file save both OS (§40.5). Signed import paging
   avoids repeat jar reads (§44); final max-input p95 passes both OS/cores (§44.1).
-  Native six-key selected import/readback (§44.2) and local next-start (§44.3)
-  pass both OS. Team, unknown/combined partitions and stability remain open.
+  Six-key selection, local next-start and exact FPI scope in management pass
+  on both OS (§§44.2–4). Team, unknown/combined partitions and stability open.
 - EW11/14 Chromium four types and Firefox three local types (§40.6) signed preview/
   apply/recheck/stale/partial/permission flows pass. Complete missing dual-core
   support. Optional history/SW absent; never use whole-environment fallback or

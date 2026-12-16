@@ -665,6 +665,14 @@ def native_linux_transfer(args,agent,home,profile,stack):
         node=field(label)
         linux["type_input"](desktop.pid,node,value)
         IDENTITY["WAIT"](lambda:Atspi.Text.get_text(node,0,-1)==value,"Native Cookie keyboard readback",5)
+    def editor_saved():
+        try:
+            return present("Applied and verified by reading back.") and not any(
+                node.get_name()=="Save" and node.get_role()==Atspi.Role.PUSH_BUTTON for node in nodes())
+        except GLib.GError as error:
+            if error.domain!="atspi_error":raise
+            assert desktop.poll() is None,"Native Cookie desktop remains open while replaced accessibility nodes expire"
+            return False
     def capture_failure(error_type,error,traceback):
         if error_type is not None and desktop.poll() is None:
             with contextlib.suppress(Exception):
@@ -730,10 +738,28 @@ def native_linux_transfer(args,agent,home,profile,stack):
             edit=IDENTITY["WAIT"](edit_ready,"Actual native Cookie row finished loading",20)
             assert edit.get_action_iface().do_action(0)
             fill("Value","LINUX_GECKO_EDIT_"+str(width));action("Save")
-            IDENTITY["WAIT"](lambda:present("Applied and verified by reading back.")
-                and not any(node.get_name()=="Save" and node.get_role()==Atspi.Role.PUSH_BUTTON for node in nodes()),
-                "Native Cookie editor finished saving before independent readback",25)
-            readback(lambda rows:rows and rows[0]["value"]=="LINUX_GECKO_EDIT_"+str(width))
+            IDENTITY["WAIT"](editor_saved,"Native Cookie editor finished saving before independent readback",25)
+            original=readback(lambda rows:next((row for row in rows if row["name"]=="linux_export" and row["value"]=="LINUX_GECKO_EDIT_"+str(width)),None))
+            peer={**original,"value":"LINUX_FPI_PEER_SECRET","partition":{**original["partition"],"firstPartyDomain":"first.invalid"}}
+            assert agent.call("profile.cookies.manage",dict(id=profile,request_id=str(uuid.uuid4()),operation=dict(action="create",cookie=peer)))["state"]=="applied"
+            action("Refresh")
+            IDENTITY["WAIT"](lambda:present("firefox-default / first.invalid"),"Native same-key list distinguishes FPI peer",15)
+            control("Select linux_export check.invalid / · firefox-default / first.invalid",Atspi.Role.CHECK_BOX,True)
+            assert button("Edit","first.invalid").get_action_iface().do_action(0)
+            IDENTITY["WAIT"](lambda:present("Partition: firefox-default / first.invalid"),"Native editor preserves exact source identity",15)
+            fill("Value","LINUX_FPI_EDIT_SECRET");action("Save")
+            IDENTITY["WAIT"](editor_saved,"Native scoped editor finished saving",25)
+            readback(lambda rows:any(row["value"]=="LINUX_FPI_EDIT_SECRET" and row["partition"]["firstPartyDomain"]=="first.invalid" for row in rows)
+                and any(row==original for row in rows))
+            for confirm in [False,True]:
+                assert button("Delete","first.invalid").get_action_iface().do_action(0)
+                IDENTITY["WAIT"](lambda:present("linux_export · check.invalid · / · firefox-default / first.invalid"),"Native delete confirmation names exact FPI identity",15)
+                assert not present("LINUX_FPI_EDIT_SECRET"),"Delete confirmation and table remain masked"
+                action("Delete" if confirm else "Cancel")
+                control("Add Cookie",Atspi.Role.PUSH_BUTTON,True)
+                readback(lambda rows:sum(row["name"]=="linux_export" for row in rows)==(1 if confirm else 2)
+                    and any(row==original for row in rows))
+            print(f"GECKO_COOKIE_SCOPE_LINUX_{width}: PASS (same-name/domain/path FPI peers; list/editor/delete show exact identity; cancel writes nothing; scoped edit/delete preserve default peer)",flush=True)
         action("Delete")
         IDENTITY["WAIT"](lambda:present("Delete these 1 Cookies?"),"Actual native exact-delete confirmation",10)
         action("Delete")

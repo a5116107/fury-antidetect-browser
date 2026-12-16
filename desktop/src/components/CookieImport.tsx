@@ -1,14 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {useEffect,useRef,useState} from "react";
-import {api,type CookieData,type CookieImportPreview,type CookieImportResult,type CookieInput,type PendingCookies,type Profile} from "../api";
+import {api,type CookieImportPreview,type CookieImportResult,type CookieInput,type PendingCookies,type Profile} from "../api";
+import {cookiePartitionScope} from "../cookieScope";
 import {useI18n,type Key} from "../i18n";
 import {useAsk} from "./Ask";
-
-function partitionScope(cookie:Partial<CookieData>):string {
-  const native=cookie.partition as {type?:string;storeId?:string;firstPartyDomain?:string}|undefined;
-  return [native?.type==="gecko"?[native.storeId,native.firstPartyDomain].filter(Boolean).join(" / "):"",
-    cookie.partitionKey?`${cookie.partitionKey.topLevelSite} / ${String(cookie.partitionKey.hasCrossSiteAncestor)}`:""].filter(Boolean).join(" · ");
-}
 
 export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,input,onInput}:{
   profile:Profile;busy:boolean;canWrite:boolean;
@@ -101,7 +96,7 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
         {pending.state==="queued"&&<p className="hint">{t("cp.timing")}</p>}
         {pending.outcome&&<p>{t("ci.results",{applied:pending.outcome.applied,failed:pending.outcome.failed,notRun:pending.outcome.not_run})}{pending.outcome.reason&&<> · {pending.outcome.reason.includes(".")?say({code:pending.outcome.reason}):t((`ci.reason.${pending.outcome.reason}`) as Key)}</>}</p>}
         <details><summary>{t("cp.scope",{n:pending.total})}</summary>
-          {pending.rows.map(row=><p key={row.index}>{row.index} · {row.cookie.name} · {row.cookie.domain} · {row.cookie.path??"/"}{partitionScope(row.cookie)&&<> · {t("cm.partition")}: {partitionScope(row.cookie)}</>}{pending.outcome?.results.find(result=>result.index===row.index)&&<> · {t((`ci.result.${pending.outcome.results.find(result=>result.index===row.index)!.state}`) as Key)}</>}</p>)}
+          {pending.rows.map(row=><p key={row.index}>{row.index} · {row.cookie.name} · {row.cookie.domain} · {row.cookie.path??"/"}{cookiePartitionScope(row.cookie)&&<> · {t("cm.partition")}: {cookiePartitionScope(row.cookie)}</>}{pending.outcome?.results.find(result=>result.index===row.index)&&<> · {t((`ci.result.${pending.outcome.results.find(result=>result.index===row.index)!.state}`) as Key)}</>}</p>)}
           {(pending.offset>0||pending.next_offset!==null)&&<div className="cookiePagination"><button disabled={busy||pendingLoading||pending.offset===0} onClick={()=>{void readPending(Math.max(0,pending.offset-100));}}>{t("activity.previous")}</button><button disabled={busy||pendingLoading||pending.next_offset===null} onClick={()=>{void readPending(pending.next_offset!);}}>{t("cm.nextPage")}</button></div>}
         </details>
         {(pending.state==="queued"||pending.state==="needs_review")&&<button disabled={busy||pendingLoading} onClick={()=>{void cancelPending();}}>{t("cp.cancel")}</button>}
@@ -137,7 +132,7 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
       {expired&&<p className="warn" role="status">{t("ci.expired")}</p>}
       <div className="cookieImportSelection"><button disabled={busy||!preview.ready.length} onClick={()=>{setSelected(new Set(preview.ready));setAck(false);}}>{t("ci.selectReady")}</button><button disabled={busy||!selected.size} onClick={()=>{setSelected(new Set());setAck(false);}}>{t("ci.clearSelection")}</button><span>{t("ci.chosen",{n:selected.size})}</span></div>
       <div className="cookieImportTable" tabIndex={0}><table className="grid"><thead><tr><th>{t("cm.select")}</th><th>{t("ci.source")}</th><th>{t("cm.domain")}</th><th>{t("col.name")}</th><th>{t("ci.disposition")}</th></tr></thead><tbody>
-        {preview.rows.map(row=><tr key={row.index}><td><input type="checkbox" aria-label={t("ci.selectRow",{n:row.index})} disabled={busy||row.state!=="ready"} checked={selected.has(row.index)} onChange={e=>{setSelected(previous=>{const next=new Set(previous);if(e.target.checked)next.add(row.index);else next.delete(row.index);return next;});setAck(false);}}/></td><td>{row.index} · {row.format}<div className="hint">{t("ci.line",{n:row.line})}</div></td><td>{row.cookie.domain??"—"}<div className="hint">{row.cookie.path??"/"}{partitionScope(row.cookie)&&<> · {t("cm.partition")}: {partitionScope(row.cookie)}</>}</div></td><td>{row.cookie.name??"—"}<div className="hint">{row.cookie.expires?new Date(row.cookie.expires*1000).toLocaleString():t("cm.session")}</div></td><td>{t(`ci.state.${row.state}`)}{row.state==="ready"&&<div className="hint">{t(row.effect==="upsert"?"cp.upsert":row.effect==="add"?"ci.add":"ci.update")}</div>}{row.superseded_by&&<div className="hint">{t("ci.superseded",{n:row.superseded_by})}</div>}{row.code&&<div className="hint">{say({code:row.code})}</div>}</td></tr>)}
+        {preview.rows.map(row=><tr key={row.index}><td><input type="checkbox" aria-label={t("ci.selectRow",{n:row.index})} disabled={busy||row.state!=="ready"} checked={selected.has(row.index)} onChange={e=>{setSelected(previous=>{const next=new Set(previous);if(e.target.checked)next.add(row.index);else next.delete(row.index);return next;});setAck(false);}}/></td><td>{row.index} · {row.format}<div className="hint">{t("ci.line",{n:row.line})}</div></td><td>{row.cookie.domain??"—"}<div className="hint">{row.cookie.path??"/"}{cookiePartitionScope(row.cookie)&&<> · {t("cm.partition")}: {cookiePartitionScope(row.cookie)}</>}</div></td><td>{row.cookie.name??"—"}<div className="hint">{row.cookie.expires?new Date(row.cookie.expires*1000).toLocaleString():t("cm.session")}</div></td><td>{t(`ci.state.${row.state}`)}{row.state==="ready"&&<div className="hint">{t(row.effect==="upsert"?"cp.upsert":row.effect==="add"?"ci.add":"ci.update")}</div>}{row.superseded_by&&<div className="hint">{t("ci.superseded",{n:row.superseded_by})}</div>}{row.code&&<div className="hint">{say({code:row.code})}</div>}</td></tr>)}
       </tbody></table></div>
       <div className="cookiePagination"><button disabled={busy||preview.offset===0} onClick={()=>{void prepare(Math.max(0,preview.offset-100));}}>{t("activity.previous")}</button><button disabled={busy||preview.next_offset===null} onClick={()=>{void prepare(preview.next_offset!);}}>{t("cm.nextPage")}</button></div>
       <label className="check"><input type="checkbox" checked={ack} disabled={busy||!selected.size||unknown||expired} onChange={e=>setAck(e.target.checked)}/>{t(deferred?"cp.confirm":"ci.confirm",{n:selected.size})}</label>

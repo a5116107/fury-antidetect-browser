@@ -9,6 +9,7 @@ import { useProxyDialog } from "../proxyDialog";
 import { useAsk } from "./Ask";
 import { SiteActivity } from "./SiteActivity";
 import { SiteCleanup } from "./SiteCleanup";
+import { cookiePartitionScope } from "../cookieScope";
 
 type Editor = { original:CookieRecord|null; cookie:CookieData; expiry:string; partition:string };
 
@@ -120,7 +121,7 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
   };
   const remove=async(rows:CookieRecord[])=>{
     if(!rows.length)return;
-    const detail=rows.slice(0,12).map(row=>`${row.cookie.name} · ${row.cookie.domain} · ${row.cookie.path}${row.cookie.partitionKey?" · "+row.cookie.partitionKey.topLevelSite:""}`).join("\n");
+    const detail=rows.slice(0,12).map(row=>`${row.cookie.name} · ${row.cookie.domain} · ${row.cookie.path}${cookiePartitionScope(row.cookie)?" · "+cookiePartitionScope(row.cookie):""}`).join("\n");
     if(await ask({title:t("cm.confirmDelete",{n:rows.length}),detail:detail+"\n"+t("cm.sharedDomain"),confirmLabel:t("ui.delete"),danger:true})===null)return;
     const result=await perform(id=>api.manageCookies(profile.id,profile.origin,id,{action:"delete",targets:rows.map(({id,revision})=>({id,revision}))}));
     if(result){await load();setNote(t(result.state==="applied"?"cm.applied":"cm.needs_review"));}
@@ -151,6 +152,7 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
       {tab==="cleanup"?<div className="cookieTransfer"><SiteCleanup profile={profile} origin={cleanupOrigin} busy={busy} perform={perform}/></div>:tab==="activity" ? <SiteActivity profile={profile} onCookies={host=>{setDomain("");setQuery(host);setTab("manage");}} onClean={origin=>{setCleanupOrigin(origin);setTab("cleanup");}}/> : tab==="manage" ? <>
         {editor ? <form className="cookieEditor" onSubmit={event=>{event.preventDefault();void save();}}>
           <div className="cookieEditorTitle"><h3>{t(editor.original?"cm.edit":"cm.add")}</h3><span className="hint">{t("cm.editorHint")}</span></div>
+          {cookiePartitionScope({partition:editor.cookie.partition})&&<p className="hint">{t("cm.partition")}: {cookiePartitionScope({partition:editor.cookie.partition})}</p>}
           <div className="cookieFields">
             <label>{t("col.name")}<input autoFocus required value={editor.cookie.name} disabled={busy} onChange={e=>setDraft("name",e.target.value)}/></label>
             <label>{t("cm.domain")}<input required value={editor.cookie.domain} disabled={busy} onChange={e=>setDraft("domain",e.target.value)} placeholder="example.com"/></label>
@@ -172,8 +174,8 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
           <div className="cookieCount"><span>{t("cm.count",{n:data?.total??0})}</span><div className="cookieRowActions"><button disabled={busy||!canReadValue||!chosen.length} onClick={()=>{setTransferMode("export");setTab("transfer");}}>{t("ce.exportSelected",{n:chosen.length})}</button><button className="danger" disabled={busy||!writable||!chosen.length||chosen.some(row=>!row.editable)} onClick={()=>{void remove(chosen);}}>{t("cm.deleteSelected",{n:chosen.length})}</button></div></div>
           <div className="tableWrap cookieTable"><table className="grid"><thead><tr><th><input type="checkbox" aria-label={t("cm.selectPage")} checked={!!activeRecords.length&&selected.size===activeRecords.length} disabled={busy||!activeRecords.length} onChange={e=>setSelected(e.target.checked?new Set(activeRecords.map(row=>row.id)):new Set())}/></th><th>{t("col.name")} / {t("cm.domain")}</th><th>{t("cm.value")}</th><th>{t("cm.path")} / {t("cm.expiry")}</th><th>{t("cm.actions")}</th></tr></thead>
             <tbody>{activeRecords.map(row=><tr key={row.id} data-cookie-id={row.id}>
-              <td><input type="checkbox" aria-label={`${t("cm.select")} ${row.cookie.name} ${row.cookie.domain} ${row.cookie.path}`} checked={selected.has(row.id)} disabled={busy} onChange={e=>setSelected(previous=>{const next=new Set(previous);if(e.target.checked)next.add(row.id);else next.delete(row.id);return next;})}/></td>
-              <td><strong>{row.cookie.name}</strong><div className="hint">{row.cookie.domain}</div><div className="hint">{row.cookie.partitionKey?t("cm.partition"):row.editable?"":t("ck.partitionUnknown")}</div></td>
+              <td><input type="checkbox" aria-label={`${t("cm.select")} ${row.cookie.name} ${row.cookie.domain} ${row.cookie.path}${cookiePartitionScope(row.cookie)?" · "+cookiePartitionScope(row.cookie):""}`} checked={selected.has(row.id)} disabled={busy} onChange={e=>setSelected(previous=>{const next=new Set(previous);if(e.target.checked)next.add(row.id);else next.delete(row.id);return next;})}/></td>
+              <td><strong>{row.cookie.name}</strong><div className="hint">{row.cookie.domain}</div><div className="hint">{cookiePartitionScope(row.cookie)||(!row.editable?t("ck.partitionUnknown"):"")}</div></td>
               <td><div className="cookieValue">{values[row.id]??"••••••••"}</div><button disabled={busy||!canReadValue} onClick={()=>{void reveal(row);}}>{t(row.id in values?"cm.hide":"cm.show")}</button></td>
               <td><code>{row.cookie.path}</code><div className="hint">{row.session?t("cm.session"):new Date((row.cookie.expires??0)*1000).toLocaleString()}</div><div className="hint">{[row.cookie.secure?"Secure":"",row.cookie.httpOnly?"HttpOnly":"",row.cookie.sameSite??""].filter(Boolean).join(" · ")}</div></td>
               <td><div className="cookieRowActions"><button disabled={busy||!writable||!row.editable} onClick={()=>{void openEditor(row);}}>{t("cm.edit")}</button><button className="danger" disabled={busy||!writable||!row.editable} onClick={()=>{void remove([row]);}}>{t("ui.delete")}</button></div></td>

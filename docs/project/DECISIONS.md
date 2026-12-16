@@ -3939,3 +3939,12 @@ including sparse updates of six native keys, FPI, persistence, missing-store
 review, encrypted staging, restart/expiry/partial/no replay and cleanup.
 Chromium IPC/native regressions also pass on both platforms. Evidence and
 exact build identities live in EW §44.3; AG14 and original57 totals remain.
+
+## 2026-12-16 — Identify the partition before editing or deleting a Cookie
+
+Use the same partition label for management, selection, confirmation and
+import review. Keep native provenance separate from the editable CHIPS field.
+The former inline formatter was removed. Windows and GTK at both sizes
+preserved the default peer through an edit, cancellation and confirmed deletion
+of its same-name first-party peer. GTK row matching also reads bounded text
+and retries stale accessibility nodes only while the app lives. See EW §44.4.

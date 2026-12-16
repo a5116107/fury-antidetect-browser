@@ -2446,3 +2446,29 @@ Python E9/F、AST、Node语法及diff检查通过。§44.1预览性能仍对应�
 本次调试构建的行为验收不冒充该release性能重跑。原指南已替换“Firefox待应用全未
 支持”的过时说明；只关闭本机Firefox待应用子任务，原57项总量及团队／组合分区等
 缺口不变，未更新用户安装或迁移真实服务。
+
+### 44.4 原生 Cookie 管理的完整身份显示
+
+EW05 的列表、复选框读屏名称、编辑器和删除确认共用 `cookiePartitionScope`，
+与 §44.3 的预览和待应用范围一致。编辑时固定显示 storeId 和 firstPartyDomain，
+CHIPS 顶层站点和祖先位由原可编辑字段显示。确认页不含值。
+
+固定 159 的同名、同域、同路径记录分别位于默认分区和 first.invalid。两端真实
+控件均可区分两条记录。修改后独立读回，默认记录保留。取消删除后仍有两条，
+确认后只剩原默认记录。两端都验证了 1280×800 和 900×560，退出码均为 0。
+
+| 平台 | 原验证入口及结果 | 调试版 Desktop SHA-256 |
+| --- | --- | --- |
+| Windows | `verify-cookie-import.py --native-only --gecko-root …` 两尺寸 SCOPE、CRUD、IMPORT 和清理通过 | `6c09fda5f6968631c45e000b58a683f4471b096d7b80eebaa6b9a5b78bf58157` |
+| Ubuntu | `verify-focus.py --cookie-import --native-only --isolated --build-ui --gecko-root …` 两尺寸 SCOPE、CRUD、IMPORT、导出和私有 X11 清理通过 | `f89050ae45649c27543b5cac441b261152e6a5cd71a5f3e1c67112b682237577` |
+
+两端使用 §44.3 的 Agent 和 `index-CF6BbJYF.js`。Windows 原紧凑窗口日志保留，
+恢复时原进程句柄已失效，补跑两个尺寸取得退出码。按表内尺寸先大后小，调试版
+10k 单次预览 Windows 1564/1137 ms，Ubuntu 1683/2163 ms。最后一个样本超过 2s，
+§44.1 的 release p95 仍单独记录。`node tools/verify-cookie-panel.mjs` 的合成传输
+组件测试通过，覆盖容器、遮罩、取消和键盘，控制台、页面、网络错误均为 0。
+
+GTK 首次失败是行定位器仅读无障碍名称，遗漏正文中的分区。现有定位器补读每节点
+最多 512 字符。第二次在小窗口保存时旧节点失效，现只在桌面进程存活且为
+`atspi_error` 时按原时限重查，仍要求成功提示出现且保存按钮消失。两次失败的
+`cookie-scope-gecko-linux-native-*-failed.log` 保留在 dist-win。团队和组合分区仍开放。
