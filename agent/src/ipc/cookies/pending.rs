@@ -250,8 +250,14 @@ impl Pending {
             for (field, value) in cookie {
                 let valid = match field.as_str() {
                     "name" | "domain" | "path" | "sameSite" => value.is_string(),
-                    "secure" | "httpOnly" | "session" => value.is_boolean(),
+                    "secure" | "httpOnly" | "session" | "hostOnly" => value.is_boolean(),
                     "expires" => value.is_number(),
+                    "partition" => value.as_object().is_some_and(|v| {
+                        v.len() == 3
+                            && value["type"] == "gecko"
+                            && value["storeId"].is_string()
+                            && value["firstPartyDomain"].is_string()
+                    }),
                     "partitionKey" => {
                         value.is_null()
                             || value.as_object().is_some_and(|v| {
@@ -456,6 +462,11 @@ impl Agent {
                 if context.as_ref().is_some_and(|v| v.open) {
                     return Err(error("cp.closeFirst"));
                 }
+                // Local native Gecko is qualified through the managed bridge.
+                // Team Gecko still has a separate launch/authority contract.
+                if !chromium && context.is_some() {
+                    return Err(error("ck.partitionUnknown"));
+                }
                 let vault = self.store.vault_handle().clone();
                 return tokio::task::spawn_blocking(move || {
                     manage::deferred_preview(
@@ -499,7 +510,7 @@ impl Agent {
                     if state.is_some_and(|state| !matches!(state, "applied" | "cancelled")) {
                         return Err(error("cp.exists"));
                     }
-                    if !chromium {
+                    if !chromium && context.is_some() {
                         return Err(error("ck.partitionUnknown"));
                     }
                     let vault = self.store.vault_handle().clone();
@@ -510,6 +521,7 @@ impl Agent {
                             &selected,
                             &preview_context,
                             &vault,
+                            chromium,
                         )
                     })
                     .await??;
@@ -646,9 +658,6 @@ impl Agent {
             Some(pending) if pending.state == "queued" => {
                 if pending.binding != binding(profile, self.store.vault())? {
                     return Err(error("cp.invalidated"));
-                }
-                if crate::gecko::is_pin(profile.overrides.core_version.as_deref()) {
-                    return Err(error("ck.partitionUnknown"));
                 }
                 Ok(Some(LaunchPending::Local(pending)))
             }
@@ -926,6 +935,82 @@ mod tests {
     }
 
     #[test]
+    fn offline_gecko_keeps_native_identities_and_masks_saved_scope() {
+        let vault = crate::vault::Vault::for_tests([7; 32]);
+        let portable = json!({"name":"same","value":"PRIVATE_DEFAULT","domain":"example.test","path":"/","secure":true});
+        let native = |store: &str, first_party: &str, top: Option<&str>| {
+            let mut cookie = portable.clone();
+            cookie["partition"] = json!({"type":"gecko","storeId":store,"firstPartyDomain":first_party});
+            if let Some(top) = top {
+                cookie["partitionKey"] = json!({"topLevelSite":top,"hasCrossSiteAncestor":true});
+            }
+            cookie
+        };
+        let input = fury_shared::cookie_input::Input {
+            text: json!([
+                portable,
+                native("firefox-default", "", None),
+                native("firefox-container-7", "", None),
+                native("firefox-default", "first.test", None),
+                native("firefox-default", "", Some("https://top.test")),
+                native("firefox-container-7", "", Some("https://top.test")),
+                native("firefox-default", "first.test", Some("https://top.test")),
+                native("firefox-private", "", None),
+                {"name":"foreign","value":"PRIVATE_FOREIGN","domain":"example.test","storeId":"firefox-container-7"}
+            ]).to_string(),
+            target: String::new(),
+        };
+        let plan = manage::deferred_preview(&input, "gecko-source", &vault, false, None, 0, 3).unwrap();
+        assert_eq!(plan["ready"], json!([2, 3, 4, 5, 6]));
+        assert_eq!(plan["counts"]["unsupported"], 3);
+        assert_eq!(plan["rows"][0]["superseded_by"], 2);
+        assert_eq!(plan["capacity_checked"], false);
+        assert_eq!(plan["token"]["native_gecko"], true);
+        assert!(!plan.to_string().contains("PRIVATE"));
+        let token: manage::ImportToken = serde_json::from_value(plan["token"].clone()).unwrap();
+        let page = manage::deferred_preview(&input, "gecko-source", &vault, false, Some(token.clone()), 3, 3).unwrap();
+        assert_eq!(page["token"], plan["token"]);
+        assert_eq!(page["rows"][0]["cookie"]["partition"]["firstPartyDomain"], "first.test");
+        assert!(manage::deferred_preview(&input, "other-source", &vault, false, Some(token.clone()), 3, 3).is_err());
+        assert!(manage::deferred_preview(&input, "gecko-source", &vault, true, Some(token.clone()), 3, 3).is_err());
+        assert!(manage::deferred_prepare(&input, &token, &[3], "gecko-source", &vault, true).is_err());
+        let (cookies, rows) = manage::deferred_prepare(&input, &token, &[3, 4, 5], "gecko-source", &vault, false).unwrap();
+        assert_eq!(cookies[0]["partition"]["storeId"], "firefox-container-7");
+        assert_eq!(cookies[1]["partition"]["firstPartyDomain"], "first.test");
+        assert_eq!(cookies[2]["partitionKey"]["topLevelSite"], "https://top.test");
+        assert!(cookies.iter().all(|cookie| cookie["hostOnly"] == true));
+        assert!(!serde_json::to_string(&rows).unwrap().contains("PRIVATE"));
+        let mut pending = fixture();
+        pending.rows = rows;
+        pending.cookies = cookies;
+        pending.validate().unwrap();
+        assert_eq!(pending.public(true, 0).unwrap()["total"], 3);
+        for index in [1, 7, 8, 9] {
+            assert!(manage::deferred_prepare(&input, &token, &[index], "gecko-source", &vault, false).is_err());
+        }
+    }
+
+    #[test]
+    fn pending_native_metadata_rejects_hidden_values_and_foreign_fields() {
+        let mut pending = fixture();
+        pending.rows[0]["cookie"]["hostOnly"] = json!(true);
+        pending.rows[0]["cookie"]["partition"] = json!({"type":"gecko","storeId":"firefox-default","firstPartyDomain":""});
+        pending.validate().unwrap();
+        for partition in [
+            json!({"type":"gecko","storeId":"firefox-default","firstPartyDomain":"","value":"PRIVATE_HIDDEN"}),
+            json!({"type":"gecko","storeId":{"value":"PRIVATE_HIDDEN"},"firstPartyDomain":""}),
+            json!({"type":"storageKey","storeId":"firefox-default","firstPartyDomain":""}),
+            json!({"type":"gecko","storeId":"firefox-default"}),
+        ] {
+            let mut invalid = pending.clone();
+            invalid.rows[0]["cookie"]["partition"] = partition;
+            assert!(invalid.validate().is_err());
+        }
+        pending.rows[0]["cookie"]["hostOnly"] = json!({"value":"PRIVATE_HIDDEN"});
+        assert!(pending.validate().is_err());
+    }
+
+    #[test]
     fn offline_preview_reuses_masking_selection_and_signed_context() {
         let vault = crate::vault::Vault::for_tests([8; 32]);
         let input = fury_shared::cookie_input::Input {
@@ -947,35 +1032,40 @@ mod tests {
         assert_eq!(plan["rows"][1]["effect"], "upsert");
         let token: manage::ImportToken = serde_json::from_value(plan["token"].clone()).unwrap();
         let (cookies, rows) =
-            manage::deferred_prepare(&input, &token, &[2], "profile-generation-a", &vault).unwrap();
+            manage::deferred_prepare(&input, &token, &[2], "profile-generation-a", &vault, true).unwrap();
         assert_eq!(cookies.len(), 1);
         assert_eq!(cookies[0]["value"], "PRIVATE_NEW");
         assert_eq!(rows[0]["index"], 2);
         assert!(!serde_json::to_string(&rows).unwrap().contains("PRIVATE"));
         assert!(
-            manage::deferred_prepare(&input, &token, &[1], "profile-generation-a", &vault).is_err()
+            manage::deferred_prepare(&input, &token, &[1], "profile-generation-a", &vault, true).is_err()
         );
         assert!(
-            manage::deferred_prepare(&input, &token, &[2, 2], "profile-generation-a", &vault)
+            manage::deferred_prepare(&input, &token, &[2, 2], "profile-generation-a", &vault, true)
                 .is_err()
         );
-        assert!(manage::deferred_prepare(&input, &token, &[2], "other-profile", &vault).is_err());
+        assert!(manage::deferred_prepare(&input, &token, &[2], "other-profile", &vault, true).is_err());
         let changed = fury_shared::cookie_input::Input {
             text: input.text.replace("PRIVATE_NEW", "CHANGED"),
             target: String::new(),
         };
         assert!(
-            manage::deferred_prepare(&changed, &token, &[2], "profile-generation-a", &vault)
+            manage::deferred_prepare(&changed, &token, &[2], "profile-generation-a", &vault, true)
                 .is_err()
         );
         let gecko = manage::deferred_preview(&input, "gecko", &vault, false, None, 0, 100).unwrap();
-        assert_eq!(gecko["ready"], json!([]));
+        assert_eq!(gecko["ready"], json!([2, 3]));
         assert!(!gecko.to_string().contains("PRIVATE"));
+        assert!(manage::deferred_prepare(&input, &token, &[2], "profile-generation-a", &vault, false).is_err());
+        let mut legacy = plan["token"].clone();
+        legacy.as_object_mut().unwrap().remove("native_gecko");
+        let legacy = serde_json::from_value(legacy).unwrap();
+        assert!(manage::deferred_prepare(&input, &legacy, &[2], "profile-generation-a", &vault, true).is_ok());
         let mut expired = plan["token"].clone();
         expired["expires_at"] = json!(0);
         let token = serde_json::from_value(expired).unwrap();
         assert!(
-            manage::deferred_prepare(&input, &token, &[2], "profile-generation-a", &vault).is_err()
+            manage::deferred_prepare(&input, &token, &[2], "profile-generation-a", &vault, true).is_err()
         );
     }
 
@@ -1015,14 +1105,13 @@ mod tests {
             target: String::new(),
         };
         assert!(input.text.len() < fury_shared::cookie_input::MAX_BYTES);
-        let plan = manage::deferred_preview(&input, "bounded-payload", &vault, true, None, 0, 100)
-            .unwrap();
-        let token = serde_json::from_value(plan["token"].clone()).unwrap();
         let selected = (1..=count).collect::<Vec<_>>();
-        let failure =
-            manage::deferred_prepare(&input, &token, &selected, "bounded-payload", &vault)
-                .unwrap_err();
-        assert_eq!(failure.downcast_ref::<Coded>().unwrap().code, "ci.tooLarge");
+        for chromium in [true, false] {
+            let plan = manage::deferred_preview(&input, "bounded-payload", &vault, chromium, None, 0, 100).unwrap();
+            let token = serde_json::from_value(plan["token"].clone()).unwrap();
+            let failure = manage::deferred_prepare(&input, &token, &selected, "bounded-payload", &vault, chromium).unwrap_err();
+            assert_eq!(failure.downcast_ref::<Coded>().unwrap().code, "ci.tooLarge");
+        }
     }
 
     #[test]

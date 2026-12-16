@@ -38,6 +38,7 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),theme);
  await page.getByRole('navigation').getByRole('button',{name:'环境',exact:true}).click();
  const profile=(await invoke('profiles')).find(p=>p.id===id);assert.ok(profile);
+ const gecko=profile.overrides?.core_version?.startsWith('camoufox-');
  if(timingFile)assert.equal(profile.running,true,'Running-environment timing excludes browser process startup');
  await page.locator('#profile-search').fill(profile.name);
  const row=page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:profile.name,exact:true})});
@@ -55,10 +56,11 @@ try{
   assert.ok(!(await modal.locator('.cookieImportTable').innerText()).includes('PENDING_SECRET'));
   const largePending=JSON.stringify([
    {name:'native_pending_a',value:'NATIVE_PENDING_SECRET',domain:'check.invalid',path:'/'},
-   {name:'native_pending_b',value:'SECOND_PENDING_SECRET',domain:'check.invalid',path:'/'}
+   {name:'native_pending_b',value:'SECOND_PENDING_SECRET',domain:'check.invalid',path:'/',...(gecko?{partition:{type:'gecko',storeId:'firefox-default',firstPartyDomain:'first.invalid'}}:{})}
   ])+' '.repeat(300*1024);
   await modal.locator('input[type=file]').setInputFiles({name:'pending.json',mimeType:'application/json',buffer:Buffer.from(largePending)});
   await mButton('预览导入').click();await modal.getByText('共识别 2 条记录',{exact:true}).waitFor();
+  if(gecko)assert.ok((await modal.locator('.cookieImportTable').innerText()).includes('firefox-default / first.invalid'));
   const consent=modal.getByRole('checkbox',{name:'确认将所选 2 条保存到下次正常启动时导入，并在当时更新匹配的已有键。',exact:true});
   await consent.focus();await page.keyboard.press('Space');assert.equal(await consent.isChecked(),true);
   await mButton('保存 2 条，待下次启动').click();await modal.getByText('等待正常启动',{exact:true}).waitFor();
@@ -69,6 +71,7 @@ try{
   assert.equal((await invoke('profiles')).find(p=>p.id===id).running,false,'Save never starts a browser');
   await modal.getByText('查看所选范围与逐条结果（2）',{exact:true}).click();
   assert.ok((await modal.innerText()).includes('native_pending_a'));assert.ok(!(await modal.innerText()).includes('NATIVE_PENDING_SECRET'));
+  if(gecko)assert.ok((await modal.innerText()).includes('firefox-default / first.invalid'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.screenshot({path:evidence(`cookie-pending-native-${origin}-dark-${width}.png`)});
   await mButton('清除待应用记录').click();
@@ -78,7 +81,9 @@ try{
   await row.getByRole('button',{name:'切换',exact:true}).waitFor({timeout:25000});
   const current=(await invoke('pending_cookies',{id,origin,requestId:randomUUID(),operation:{action:'inspect'}})).pending;
   assert.equal(current?.state,'applied');assert.equal(current.version,saved.version);
-  const cookies=await invoke('export_cookies',{id,origin});assert.equal(cookies.cookies.find(c=>c.name==='native_pending_a')?.value,'NATIVE_PENDING_SECRET');
+  const cookies=gecko?(await invoke('manage_cookies',{id,origin,requestId:randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie):(await invoke('export_cookies',{id,origin})).cookies;
+  assert.equal(cookies.find(c=>c.name==='native_pending_a')?.value,'NATIVE_PENDING_SECRET');
+  if(gecko)assert.equal(cookies.find(c=>c.name==='native_pending_b')?.partition?.firstPartyDomain,'first.invalid');
   await button('设置').click();await button('浅色').click();await button('完成').click();
   await button('网站与数据').click();await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
   await modal.getByText('已应用并核对，不会重复执行',{exact:true}).waitFor();

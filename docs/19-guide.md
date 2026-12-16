@@ -157,8 +157,12 @@ this computer open or with none. Import first, then give profiles to the team.
   ordinary organisation-key rotation carries the saved selection forward. A
   queued selection is not a browser backup, and clearing it does not undo written
   Cookies. Cross-organisation shared profiles do not offer this team queue.
-  Firefox next-start import remains unavailable while lossless Cookie
-  partition management is unqualified.
+  Local Firefox profiles support next-start import with the managed native
+  Cookie helper. The preview and saved scope retain the exact container,
+  first-party domain and supported CHIPS partition. A missing container stops
+  startup with a result to review; Fury never moves its Cookies to the default
+  store. Combined FPI and CHIPS records remain unsupported. Team Firefox
+  next-start import remains pending its separate handoff and permissions checks.
 
 ### Reusable browser workflows
 

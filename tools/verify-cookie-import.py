@@ -61,7 +61,7 @@ class PendingOrigin(IDENTITY["Origin"]):
         self.wfile.write(body)
 
 
-def verify_pending(agent, profile, home):
+def verify_pending(agent, profile, home, gecko=False):
     def command(operation, request=None, code=None):
         return agent.call("profile.cookies.pending", dict(id=profile,
             request_id=request or str(uuid.uuid4()), operation=operation), error=code is not None, code=code)
@@ -75,10 +75,10 @@ def verify_pending(agent, profile, home):
         assert "PENDING_SECRET" not in json.dumps(plan)
         return input, plan
 
-    def stage(rows):
+    def stage(rows, selected=None):
         input, plan = prepare(rows)
         request = str(uuid.uuid4())
-        op = dict(action="stage",input=input,token=plan["token"],selected=plan["ready"],ack=True)
+        op = dict(action="stage",input=input,token=plan["token"],selected=plan["ready"] if selected is None else selected,ack=True)
         pending = command(op,request)["pending"]
         command(op,request,code="ck.alreadyHandled")
         assert "PENDING_SECRET" not in json.dumps(pending)
@@ -89,7 +89,17 @@ def verify_pending(agent, profile, home):
         return command(dict(action="cancel",version=pending["version"]),code=code)
 
     def actual():
-        return agent.call("profile.cookies.export",dict(id=profile))["cookies"]
+        if not gecko:
+            return agent.call("profile.cookies.export",dict(id=profile))["cookies"]
+        rows, cursor = [], None
+        while True:
+            page = agent.call("profile.cookies.manage",dict(id=profile,
+                request_id=str(uuid.uuid4()),operation=dict(action="list",reveal=True,cursor=cursor,limit=100)))
+            assert page["complete"] is True
+            rows.extend(row["cookie"] for row in page["records"])
+            cursor = page["next_cursor"]
+            if cursor is None:
+                return rows
 
     def cookie(name,value,domain="check.invalid",expires=None):
         return dict(name=name,value=value,domain=domain,path="/",expires=expires or int(time.time())+3600)
@@ -196,6 +206,65 @@ def verify_pending(agent, profile, home):
     cancel(saved)
     spec["start_urls"]=["http://check.invalid/"];agent.call("profiles.upsert",spec)
     print("COOKIE_PENDING_PARTIAL: PASS (actual page mutates peer during startup; verified and unsent counts retained; normal close; no peer clearing or automatic replay)",flush=True)
+
+    if gecko:
+        opened = agent.call("profile.launch",dict(id=profile,cdp=True,headless=True))
+        wire = runpy.run_path(str(HERE/"verify-environment-data.py"))["Wire"](opened["ws_endpoint"])
+        wire.call("session.new",dict(capabilities=dict(alwaysMatch={})))
+        try:
+            user = wire.call("browser.createUserContext")["userContext"]
+            for context in ["default",user]:
+                for top in [None,"https://top-a.invalid","https://top-b.invalid"]:
+                    partition = dict(type="storageKey",userContext=context)
+                    if top:
+                        partition["sourceOrigin"] = top
+                    wire.call("storage.setCookie",dict(cookie=dict(name="pending_identity",
+                        value=dict(type="string",value="PENDING_SECRET_NATIVE"),domain="cookie.fixture.invalid",
+                        path="/",secure=True,expiry=int(time.time())+3600),partition=partition))
+        finally:
+            wire.call("session.end")
+            wire.close()
+        originals = [row for row in actual() if row["name"] == "pending_identity"]
+        assert len(originals) == 6
+        updates = [dict(row,value=f"PENDING_SECRET_UPDATE_{i}") for i,row in enumerate(originals)]
+        agent.call("profile.stop",dict(id=profile))
+        saved = stage(updates,[1,4])
+        assert [row["index"] for row in saved["rows"]] == [1,4]
+        assert all("partition" in row["cookie"] and "hostOnly" in row["cookie"] for row in saved["rows"])
+        opened = agent.call("profile.launch",dict(id=profile,headless=True))
+        assert "ws_endpoint" not in opened and "debug_port" not in opened
+        assert inspect()["state"] == "applied" and inspect()["outcome"]["applied"] == 2
+        expected = list(originals)
+        expected[0],expected[3] = updates[0],updates[3]
+        native = [row for row in actual() if row["name"] == "pending_identity"]
+        canonical = lambda rows: sorted(json.dumps(row,sort_keys=True) for row in rows)
+        assert canonical(native) == canonical(expected), "Exact selected identities and all unselected native fields survive normal restart"
+        print("GECKO_COOKIE_PENDING_IDENTITIES: PASS (six native keys across default/container and CHIPS; sparse selection applies after restart; four peers retained; masked scope preserves provenance)",flush=True)
+        agent.call("profile.stop",dict(id=profile))
+
+        fpi = dict(cookie("pending_fpi","PENDING_SECRET_FPI"),secure=True,
+            partition=dict(type="gecko",storeId="firefox-default",firstPartyDomain="first.invalid"))
+        session = dict(name="pending_session",value="PENDING_SECRET_SESSION",domain="check.invalid",path="/")
+        persistent = cookie("pending_persistent","PENDING_SECRET_PERSISTENT")
+        stage([fpi,session,persistent])
+        agent.call("profile.launch",dict(id=profile,headless=True))
+        native = {row["name"]:row for row in actual()}
+        assert native["pending_fpi"]["partition"]["firstPartyDomain"] == "first.invalid"
+        assert native["pending_session"]["session"] is True
+        assert native["pending_persistent"]["session"] is False
+        agent.call("profile.stop",dict(id=profile))
+        assert next(row for row in actual() if row["name"] == "pending_persistent")["value"] == "PENDING_SECRET_PERSISTENT"
+        missing = dict(fpi,name="missing_store",partition=dict(type="gecko",storeId="firefox-container-4294967294",firstPartyDomain=""))
+        saved = stage([missing])
+        agent.call("profile.launch",dict(id=profile,headless=True),error=True,code="cp.needsReview")
+        result = inspect()
+        assert result["state"] == "needs_review" and result["outcome"]["applied"] == 0
+        assert not agent.call("status")["running"]
+        assert not any(row["name"] == "missing_store" for row in actual())
+        agent.stop();agent.start()
+        agent.call("profile.launch",dict(id=profile,headless=True),error=True,code="cp.needsReview")
+        cancel(saved)
+        print("GECKO_COOKIE_PENDING_SOURCE: PASS (FPI identity, session flag and persistent restart retained; absent container stops and never flattens; partial receipt/restart requires review)",flush=True)
 
 
 def verify(agent, profile):
@@ -609,8 +678,13 @@ def native_linux_transfer(args,agent,home,profile,stack):
             linux["capture_window"](desktop.pid,width,height,evidence / f"cookie-pending-linux-{width}-{theme.lower()}.png")
             action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
             action("Apply on next start")
-            value=json.dumps([dict(name="linux_pending_"+str(width),value="LINUX_PENDING_SECRET",domain="check.invalid",path="/",expires=int(time.time())+3600)],indent=2)+" "*(300*1024)
+            row=dict(name="linux_pending_"+str(width),value="LINUX_PENDING_SECRET",domain="check.invalid",path="/",expires=int(time.time())+3600)
+            if gecko:
+                row["partition"]=dict(type="gecko",storeId="firefox-default",firstPartyDomain="first.invalid")
+            value=json.dumps([row],indent=2)+" "*(300*1024)
             fill("Paste Cookie data",value);action("Preview import")
+            if gecko:
+                IDENTITY["WAIT"](lambda:present("firefox-default / first.invalid"),"Native preview shows the exact first-party identity",15)
             action("Save 1 selected records for the next normal start, updating matching keys then.",Atspi.Role.CHECK_BOX)
             action("Save 1 for next start")
             IDENTITY["WAIT"](lambda:present("Waiting for normal start"),"Rendered saved pending state",15)
@@ -618,6 +692,8 @@ def native_linux_transfer(args,agent,home,profile,stack):
             assert saved["state"]=="queued" and saved["total"]==1 and "LINUX_PENDING_SECRET" not in json.dumps(saved)
             assert not agent.call("status")["running"]
             action("Review selected scope and row results (1)")
+            if gecko:
+                IDENTITY["WAIT"](lambda:present("firefox-default / first.invalid"),"Saved native scope preserves the exact first-party identity",15)
             action("Clear saved import");action("Cancel")
             IDENTITY["WAIT"](lambda:not present("Clear this saved Cookie import?"),"Native clear dialog actually closed",10)
             assert agent.call("profile.cookies.pending",dict(id=profile,operation=dict(action="inspect")))["pending"]["version"]==saved["version"]
@@ -626,8 +702,10 @@ def native_linux_transfer(args,agent,home,profile,stack):
             button("Switch",source["name"])
             result=agent.call("profile.cookies.pending",dict(id=profile,operation=dict(action="inspect")))["pending"]
             assert result["version"]==saved["version"] and result["state"]=="applied",result
-            cookies=agent.call("profile.cookies.export",dict(id=profile))["cookies"]
+            cookies=actual()
             assert any(c["name"]=="linux_pending_"+str(width) and c["value"]=="LINUX_PENDING_SECRET" for c in cookies)
+            if gecko:
+                assert next(c for c in cookies if c["name"]==row["name"])["partition"]["firstPartyDomain"] == "first.invalid"
             action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
             IDENTITY["WAIT"](lambda:present("Applied and verified — will not repeat"),"Rendered applied pending state",15)
             action("Close");agent.call("profile.stop",dict(id=profile))
@@ -952,7 +1030,7 @@ def run(args):
             )["id"]
             if not args.native_only:
                 if args.pending:
-                    verify_pending(agent,profile,home)
+                    verify_pending(agent,profile,home,bool(getattr(args,"gecko_root",None)))
                 else:
                     agent.call("profile.launch", dict(id=profile, cdp=True, headless=True))
                     verify(agent, profile)
@@ -1024,6 +1102,6 @@ if __name__ == "__main__":
         p.error("--cookie-preview-timing requires --native-only --desktop --isolated and both import sizes")
     if args.isolated and os.name == "nt" and args.desktop and not (args.cookie_preview_timing or args.pending):
         p.error("Windows native captures use the existing evidence directory; use --isolated for IPC-only checks")
-    if args.gecko_root and (not args.native_only or args.pending):
-        p.error("--gecko-root requires --native-only; native next-start qualification remains separate")
+    if args.gecko_root and not (args.native_only or args.pending):
+        p.error("--gecko-root requires --native-only or --pending")
     run(args)

@@ -306,14 +306,16 @@ fn choose<'a>(all: &'a [Item], selected: &[usize]) -> Result<Vec<&'a Item>> {
 
 /// Offline planning uses the same parser, validation and signed preview. The
 /// empty snapshot is explicitly NOT an observation of the profile's Cookie jar.
+/// The caller admits only qualified engines; native availability and the actual
+/// source identities are rechecked by normal managed import at startup.
 pub(crate) fn deferred_preview(input: &Input, scope: &str, vault: &crate::vault::Vault,
     chromium: bool, token: Option<Token>, offset: usize, limit: usize) -> Result<Value> {
     let tags = Tags { vault, profile: scope, context: scope };
     let all = items(input, chromium)?;
     validate_page(offset, limit, all.len())?;
     let token = match token {
-        Some(token) => signed_page_token(input, &tags, token, chromium, false)?,
-        None => issue_token(input, &all, &Snapshot { rows: vec![], complete: chromium, chromium }, &tags)?,
+        Some(token) => signed_page_token(input, &tags, token, chromium, true)?,
+        None => issue_token(input, &all, &Snapshot { rows: vec![], complete: true, chromium }, &tags)?,
     };
     let mut result = preview(&all, token, offset, limit);
     result["delivery"] = json!("next_start");
@@ -325,13 +327,13 @@ pub(crate) fn deferred_preview(input: &Input, scope: &str, vault: &crate::vault:
 /// Retain only the confirmed, normalized selection, never the original pasted
 /// input or invalid fields. Metadata is projected by the existing redactor.
 pub(crate) fn deferred_prepare(input: &Input, token: &Token, selected: &[usize],
-    scope: &str, vault: &crate::vault::Vault) -> Result<(Vec<Value>, Vec<Value>)> {
+    scope: &str, vault: &crate::vault::Vault, chromium: bool) -> Result<(Vec<Value>, Vec<Value>)> {
     let tags = Tags { vault, profile: scope, context: scope };
     verify(token, input, &tags)?;
-    check(token.chromium, "ck.partitionUnknown")?;
-    let empty = Snapshot { rows: vec![], complete: true, chromium: true };
+    check(token.chromium == chromium && token.native_gecko == !chromium, "ci.changed")?;
+    let empty = Snapshot { rows: vec![], complete: true, chromium };
     check(token.jar_version == snapshot_version(&empty, &tags)?, "ci.changed")?;
-    let all = items(input, true)?;
+    let all = items(input, chromium)?;
     let chosen = choose(&all, selected)?;
     check(capacity(&empty, &chosen, &HashSet::new()), "ci.capacity")?;
     let rows = chosen.iter().zip(selected).map(|(item, index)| json!({

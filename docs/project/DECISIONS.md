@@ -3922,3 +3922,20 @@ Measure short IPC acknowledgements with perf_counter rather than a coarse
 Windows monotonic clock, and apply the threshold before display rounding.
 The former 0ms observation alone was not sub-millisecond proof. Final measured
 acknowledgements were 0.395ms on Windows and 0.708ms on Ubuntu.
+
+## 2026-12-16 — Reuse the pending queue for local native Gecko
+
+Qualify local Camoufox159 next-start import through the existing encrypted
+selection and managed importer. No additional parser, scheduler, writer or
+schema. Bind preparation to the actual engine, retain old Chromium tokens,
+and allow only native three-field provenance plus hostOnly in masked summaries.
+Display the exact partition before and after saving. Team Gecko still uses
+its independent launch/authority restriction; local qualification grants no
+team capability. Unknown stores and FPI+CHIPS never fall back to default.
+
+The initial new test failed with Gecko ready=[]; Windows66/Linux67 Cookie
+tests now pass. Both real159 IPC and native 1280/900/light/dark flows passed,
+including sparse updates of six native keys, FPI, persistence, missing-store
+review, encrypted staging, restart/expiry/partial/no replay and cleanup.
+Chromium IPC/native regressions also pass on both platforms. Evidence and
+exact build identities live in EW §44.3; AG14 and original57 totals remain.

@@ -2393,3 +2393,56 @@ Ubuntu 0.708ms（25／975）。此前 0ms 是粗时钟观察，不能据此推�
 本节只改提交后的核对路径，§44.1 的 release 预览性能证据仍对应当时构建；未以此
 声称新调试 Agent 是同一 release 产物。Python E9/F、AST、diff 与旧路径归零检查通过。
 父任务原总数与 Firefox 团队、组合分区、启动稳定性等缺口保持原定义。
+
+### 44.3 本机 Firefox 下次启动导入补齐合同
+
+沿 §40.2 已选的最小权限助手和 AG14 §38.20 原队列，补齐本机固定159的关闭态
+预览、加密保存、正常启动一次导入与读回。离线预览明确 default／容器／FPI／CHIPS
+身份，不声称已观察实际 jar；启动后重查完整来源、容量、期限及所选身份，未知来源、
+消失容器及尚未资格验证的 FPI+CHIPS 组合不得降级到默认分区。签名绑定当前内核与
+配置，保留旧 Chromium 队列兼容；摘要只接受原生三字段和 hostOnly，不含值或嵌套
+原输入。现有面板同时显示预览及保存后的完整分区范围。
+
+沿原验证器补齐 Windows／Linux 真实159：保存零启动、掩码／分页／选择、取消与
+版本、Agent重启、正常启动一次执行、内部BiDi不外返、精确分区及其他Cookie保留、
+期限失效／部分执行／中断不重放、正常回收；双平台原生控件与 Chromium 回归。
+团队 Firefox 仍沿独立启动／权限合同，当前不开放；不新增解析器、写入器或调度器。
+
+Windows／Ubuntu 固定159的真实 IPC 与原生验收均退出0：
+
+| 观察 | 两端结果 |
+| --- | --- |
+| 保存／临时读取／Agent重启／正常启动 | 密文保存，零预启动；临时读取保留队列；重启后一次执行，内部连接未回传；PASS |
+| 六个同名默认／容器／CHIPS键 | 仅原行1、4更新，其他四键和字段严格保留；PASS |
+| FPI／session／persistent | 原firstPartyDomain及会话标志保留，正常重开持久值未变；PASS |
+| 不存在容器／期限失效／部分执行 | 需核对、无默认分区回退、不自动重放；分页和原行号保留；PASS |
+| 原生1280／900、明暗、300KiB输入 | 正常字段／文件输入、键盘确认、预览及保存范围显示FPI、取消不清版本、正常按钮启动及独立读回；PASS |
+| Chromium同一路径回归 | Windows及GTK完整IPC＋原生旅程；PASS |
+
+首个新增回归在原源码确实失败：Gecko ready=`[]`，预期`[2,3,4,5,6]`；修复后
+Cookie聚焦测试 Windows66／Linux67通过。签名跨内核／环境拒绝、旧Chromium令牌
+兼容、组合／private／外来storeId拒绝、归一化后10MiB上限、摘要嵌套秘密拒绝均覆盖。
+另跑原pending筛选12通过，含永久删除只清自有队列与远端404权限边界。夹具44项
+Windows31通过／13平台跳过，Linux30通过／14跳过；全部退出夹具正常回收。
+
+实际命令沿 `verify-cookie-import.py --pending --gecko-root <159> --isolated`；原生加
+`--desktop <debug Desktop> --native-only`。Linux同一参数由原 `verify-focus.py
+--cookie-pending --window-manager <既有Openbox>` 私有X11／DBus入口执行；首个原生
+运行加`--build-ui`嵌入本次源码，后续Chromium回归复用。最小证据复用dist-win的
+`cookie-pending-gecko-{windows,linux}{,-native}.log`及
+`cookie-pending-chromium-{windows,linux}-regression.log`。
+
+当前调试产物 SHA-256：
+
+```text
+Windows Agent   fd77b216a145d62c4d4c459c859cf8ef08420df3a6b49570abeb1658c145d2cb
+Windows Desktop b8ae4e3cfb38f988e2118c3c73bedddc823676a57522a75f016375e4f12506ec
+Ubuntu Agent    5c10088699bed457b384775df0dc3051f06743ff867815d303a459972c423910
+Ubuntu Desktop  54366d3981e7d4a41423751ffc319c5fdf6d026272b3c6e88c862271db3588af
+```
+
+两端本次加载`index-CSek8enj.js`；TypeScript／Vite通过，既有3MB包体告警保留。
+Python E9/F、AST、Node语法及diff检查通过。§44.1预览性能仍对应其release构建，
+本次调试构建的行为验收不冒充该release性能重跑。原指南已替换“Firefox待应用全未
+支持”的过时说明；只关闭本机Firefox待应用子任务，原57项总量及团队／组合分区等
+缺口不变，未更新用户安装或迁移真实服务。
