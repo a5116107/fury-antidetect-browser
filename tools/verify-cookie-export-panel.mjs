@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Actual Tauri controls, native save dialog and independent file/browser readback.
 import assert from 'node:assert/strict';
-import {evidence,verifyEntry} from './cookie-native.mjs';
+import {evidence,verifyEntry,readCookieExport} from './cookie-native.mjs';
 import {readFileSync,existsSync,readdirSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {homedir} from 'node:os';
@@ -15,6 +15,8 @@ const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console'
 const picker=(path,cancel=false)=>execFileSync('powershell',['-NoProfile','-NonInteractive','-Command',readFileSync(resolve('tools/verify-cookie-export-dialog.ps1'),'utf8')],{env:{...process.env,FURY_NATIVE_SAVE_PATH:path,FURY_NATIVE_SAVE_CANCEL:cancel?'1':'0'},windowsHide:true,timeout:25000,encoding:'utf8'});
 try{
  await verifyEntry(page);
+ await assert.rejects(invoke('export_cookies',{id,origin:'local'}),error=>String(error).includes('Command export_cookies not found'),'The retired desktop export command is absent from the real handler');
+ console.log('COOKIE_RETIRED_EXPORT_COMMAND: PASS');
  await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('深色').click();await button('完成').click();
  const expires=Math.floor(Date.now()/1000)+3600;
  const cookies=[{name:'export_shared',value:'SHARED_NATIVE_SECRET',domain:'.check.invalid',path:'/',expires,httpOnly:true},{name:'export_host',value:'HOST_NATIVE_SECRET',domain:'www.check.invalid',path:'/',expires,sameSite:'Lax'},{name:'export_third',value:'PARTITION_NATIVE_SECRET',domain:'cdn.third.invalid',path:'/',expires,secure:true,partitionKey:{topLevelSite:'https://check.invalid',hasCrossSiteAncestor:true}},{name:'export_unrelated',value:'UNRELATED_NATIVE_SECRET',domain:'unrelated.invalid',path:'/',expires}];
@@ -25,7 +27,7 @@ try{
   const plan=await manage({action:'import_preview',input});
   assert.equal((await manage({action:'import_apply',input,token:plan.token,selected:plan.ready})).state,'applied');
  }else await invoke('import_cookies',{id,origin:'local',cookies});
- const current=async()=>gecko?(await manage({action:'list',reveal:true})).records.map(row=>row.cookie):(await invoke('export_cookies',{id,origin:'local'})).cookies;
+ const current=async()=>gecko?(await manage({action:'list',reveal:true})).records.map(row=>row.cookie):(await readCookieExport(invoke,{id,origin:'local'})).cookies;
  const original=await current();
  const profile=(await invoke('profiles')).find(p=>p.id===id);await page.locator('#profile-search').fill(profile.name);const row=page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:profile.name,exact:true})});if(!(await row.getByRole('checkbox').isChecked()))await row.getByRole('checkbox').check();
  await button('网站与数据').click();const modal=page.getByRole('dialog').filter({has:page.locator('#ck-title')}),mButton=name=>modal.getByRole('button',{name,exact:true});

@@ -323,7 +323,6 @@ fn main() {
             commands::check_proxy_import,
             commands::parse_proxy_line,
             commands::sniff_proxy_kind,
-            commands::export_cookies,
             commands::cookie_operation,
             commands::manage_cookies,
             commands::pending_cookies,

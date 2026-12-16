@@ -1680,8 +1680,6 @@ export const api = {
   cancelPendingCookies:(id:string,origin:Origin,requestId:string,version:string):Promise<{pending:PendingCookies}>=>cmd("pending_cookies",{id,origin,requestId,operation:{action:"cancel",version}}),
   manageCookies: (id: string, origin: Origin, requestId: string, operation: CookieOperation): Promise<CookieResult> =>
     cmd("manage_cookies", { id, origin, requestId, operation }),
-  exportCookies: (id: string, origin: Origin, requestId?: string): Promise<{ cookies: unknown[]; scope?: string; complete?: boolean }> =>
-    cmd("export_cookies", { id, origin, requestId: requestId ?? null }),
   importCookies: (
     id: string,
     cookies: unknown[],

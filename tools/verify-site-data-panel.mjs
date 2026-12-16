@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {verifyEntry} from './cookie-native.mjs';
+import {verifyEntry,readCookieExport} from './cookie-native.mjs';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
 const [endpoint,id,width]=process.argv.slice(2),manager=await chromium.connectOverCDP(endpoint),page=manager.contexts()[0].pages()[0];
 const invoke=(command,args={})=>page.evaluate(([c,a])=>window.__TAURI_INTERNALS__.invoke(c,a),[command,args]);
@@ -43,7 +43,7 @@ try{
  await preview();await consent.check();await mButton('清理已确认的数据').click();await modal.getByText('已从浏览器读回核对清理结果',{exact:true}).waitFor();assert.equal(await target.evaluate(()=>localStorage.length),0);assert.equal(await peer.evaluate(()=>localStorage.getItem('native-keep')),'PEER_NATIVE_SECRET');
  assert.deepEqual(await readOffline(target),{databases:0,cache:gecko?'TARGET_OFFLINE_SECRET':null});assert.deepEqual(await readOffline(peer),retainedOffline);
  await page.screenshot({path:resolve(`dist-win/site-storage-native-result-${width}.png`)});
- const cookies=(await invoke('export_cookies',{id,origin:'local'})).cookies;assert.equal(cookies.some(c=>c.name==='native_cleanup'),false);assert.equal(cookies.find(c=>c.name==='native_peer')?.value,'COOKIE_PEER_SECRET');assert.ok((await target.evaluate(()=>location.href)).startsWith(process.env.FURY_SITE_DATA_ORIGIN+'/'));assert.ok((await peer.evaluate(()=>location.href)).startsWith(process.env.FURY_SITE_DATA_PEER+'/'));
+ const cookies=gecko?(await invoke('manage_cookies',{id,origin:'local',requestId:crypto.randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie):(await readCookieExport(invoke,{id,origin:'local'})).cookies;assert.equal(cookies.some(c=>c.name==='native_cleanup'),false);assert.equal(cookies.find(c=>c.name==='native_peer')?.value,'COOKIE_PEER_SECRET');assert.ok((await target.evaluate(()=>location.href)).startsWith(process.env.FURY_SITE_DATA_ORIGIN+'/'));assert.ok((await peer.evaluate(()=>location.href)).startsWith(process.env.FURY_SITE_DATA_PEER+'/'));
  await mButton('重新检测当前数据').click();await modal.getByText('LocalStorage 0 项',{exact:true}).waitFor();await mButton('预览清理范围').click({trial:true});await mButton('预览清理范围').focus();await page.keyboard.press('Tab');assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[role=dialog]')));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await storageOption.uncheck();
  await modal.getByRole('checkbox',{name:/^IndexedDB 数据库/}).uncheck();

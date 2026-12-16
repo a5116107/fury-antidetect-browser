@@ -4150,12 +4150,6 @@ fn cookie_actor(state: &AppState, origin: Option<&str>) -> R<Option<serde_json::
 }
 
 #[tauri::command]
-pub async fn export_cookies(state: State<'_, AppState>, id: String, origin: Option<String>, request_id: Option<String>) -> R<serde_json::Value> {
-    let actor = cookie_actor(&state, origin.as_deref())?;
-    Ok(crate::agent::call("profile.cookies.export", serde_json::json!({ "id": id, "server":actor, "request_id":request_id })).await?)
-}
-
-#[tauri::command]
 pub async fn import_cookies(state: State<'_, AppState>, id: String, cookies: serde_json::Value, origin: Option<String>, request_id: Option<String>) -> R<serde_json::Value> {
     let actor = cookie_actor(&state, origin.as_deref())?;
     Ok(crate::agent::call(

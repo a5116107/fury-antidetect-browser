@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Actual packaged Cookie import controls and independent browser readback.
 import assert from 'node:assert/strict';
-import {evidence,verifyEntry} from './cookie-native.mjs';
+import {evidence,verifyEntry,readCookieExport} from './cookie-native.mjs';
 import {readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -79,7 +79,7 @@ try{
   await row.getByRole('button',{name:'切换',exact:true}).waitFor({timeout:25000});
   const current=(await invoke('pending_cookies',{id,origin,requestId:randomUUID(),operation:{action:'inspect'}})).pending;
   assert.equal(current?.state,'applied');assert.equal(current.version,saved.version);
-  const cookies=gecko?(await invoke('manage_cookies',{id,origin,requestId:randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie):(await invoke('export_cookies',{id,origin})).cookies;
+  const cookies=gecko?(await invoke('manage_cookies',{id,origin,requestId:randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie):(await readCookieExport(invoke,{id,origin})).cookies;
   assert.equal(cookies.find(c=>c.name==='native_pending_a')?.value,'NATIVE_PENDING_SECRET');
   if(gecko)assert.equal(cookies.find(c=>c.name==='native_pending_b')?.partition?.firstPartyDomain,'first.invalid');
   await button('设置').click();await button('浅色').click();await button('完成').click();
@@ -107,7 +107,7 @@ try{
  assert.equal(await mButton('导入 2 条').isDisabled(),true);assert.ok(!(await modal.locator('.cookieImportTable').innerText()).includes('NATIVE_SECRET'));
  await modal.getByRole('checkbox',{name:'确认导入所选 2 条，并更新其中匹配的已有记录。',exact:true}).check();await mButton('导入 2 条').click();
  await modal.getByText('导入已核对',{exact:true}).waitFor();
- const exported=await invoke('export_cookies',{id,origin});
+ const exported=gecko?{cookies:(await invoke('manage_cookies',{id,origin,requestId:randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie)}:await readCookieExport(invoke,{id,origin});
  assert.equal(exported.cookies.find(c=>c.name==='native_import_a')?.value,'NATIVE_SECRET');
  const nativeRecord=exported.cookies.find(c=>c.name==='native_import_a');assert.equal(nativeRecord?.domain,'www.check.invalid');
  assert.equal(nativeRecord?.session??(nativeRecord?.expires===undefined),true);
@@ -126,7 +126,7 @@ try{
  await page.screenshot({path:evidence(`cookie-import-native-preview-${width}.png`)});
  await modal.getByRole('checkbox',{name:'确认导入所选 1 条，并更新其中匹配的已有记录。',exact:true}).check();
  await mButton('导入 1 条').click();await modal.getByText('导入已核对',{exact:true}).waitFor();
- const second=await invoke('export_cookies',{id,origin});assert.equal(second.cookies.find(c=>c.name==='native_file')?.value,'FILE_SECRET_LAST');
+ const second=gecko?{cookies:(await invoke('manage_cookies',{id,origin,requestId:randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie)}:await readCookieExport(invoke,{id,origin});assert.equal(second.cookies.find(c=>c.name==='native_file')?.value,'FILE_SECRET_LAST');
  assert.equal(second.cookies.find(c=>c.name==='native_import_a')?.value,'NATIVE_SECRET','Unrelated keys retained');
  if(profile.overrides?.core_version?.startsWith('camoufox-')){
   await modal.getByRole('tab').first().click();await mButton('刷新').click();

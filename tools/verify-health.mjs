@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
+import {readCookieExport,verifyEntry} from './cookie-native.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,7 +24,7 @@ import { execFileSync } from 'node:child_process';
     assert.fail(label);
   };
   try {
-    await page.waitForLoadState('domcontentloaded');
+    await verifyEntry(page);
     if (team) {
       const base = process.argv[4];
       const invoke = async (command, args = {}) => {
@@ -65,7 +66,7 @@ import { execFileSync } from 'node:child_process';
           assert.equal(sharedDenied,true,'A shared row never borrows the active local or team grouping scope');
           const cookies = [{name:'local-cookie-scope',value:'fixture-local-value',domain:'check.invalid',path:'/',expires:Math.floor(Date.now()/1000)+3600}];
           assert.equal((await invoke('import_cookies',{id:local.id,origin:'local',cookies})).imported,1);
-          const observed=await invoke('export_cookies',{id:local.id,origin:'local'});
+          const observed=await readCookieExport(invoke,{id:local.id,origin:'local'});
           assert.equal(observed.cookies.find(cookie=>cookie.name==='local-cookie-scope')?.value,'fixture-local-value');
           await page.reload();
           await page.getByRole('navigation').waitFor();
@@ -103,7 +104,7 @@ import { execFileSync } from 'node:child_process';
           await page.getByRole('dialog').filter({hasText:'删除这 1 条 Cookie？'}).getByRole('button',{name:'删除',exact:true}).click();
           await manager.getByText('1 条 Cookie',{exact:true}).waitFor();
           await mButton('关闭').click();
-          const after=await invoke('export_cookies',{id:local.id,origin:'local'});
+          const after=await readCookieExport(invoke,{id:local.id,origin:'local'});
           assert.equal(after.cookies.find(cookie=>cookie.name==='local-cookie-scope')?.value,'fixture-local-value');
           assert.ok(!after.cookies.some(cookie=>cookie.name==='native-managed-cookie'));
           console.log('COOKIE_NATIVE_MANAGER_UI: PASS (actual installed-protocol component/native IPC/Agent/core; explicit closed read; masked list; create/edit/reopen/readback/delete; original peer retained)');
@@ -168,7 +169,7 @@ import { execFileSync } from 'node:child_process';
         assert.deepEqual(importPreview.ready,[1]);assert.ok(!JSON.stringify(importPreview).includes('NATIVE_TEAM_IMPORT_SECRET'));
         const importedCookie=await invoke('manage_cookies',{id:profile,origin:'team',requestId:crypto.randomUUID(),operation:{action:'import_apply',input:cookieInput,token:importPreview.token,selected:[1]}});
         assert.equal(importedCookie.applied,1);
-        assert.equal((await invoke('export_cookies',{id:profile,origin:'team'})).cookies.find(c=>c.name==='native_team_import')?.value,'NATIVE_TEAM_IMPORT_SECRET');
+        assert.equal((await readCookieExport(invoke,{id:profile,origin:'team'})).cookies.find(c=>c.name==='native_team_import')?.value,'NATIVE_TEAM_IMPORT_SECRET');
         const exportScope={kind:'all'};
         const exportPreview=await invoke('manage_cookies',{id:profile,origin:'team',requestId:crypto.randomUUID(),operation:{action:'export_preview',scope:exportScope,format:'json'}});
         assert.ok(!JSON.stringify(exportPreview).includes('NATIVE_TEAM_IMPORT_SECRET'));
@@ -180,7 +181,7 @@ import { execFileSync } from 'node:child_process';
         assert.equal(cleanupPlan.cookies,1);assert.ok(!JSON.stringify(cleanupPlan).includes('CLEANUP_NATIVE_SECRET'));
         const cleanup=await invoke('manage_cookies',{id:profile,origin:'team',requestId:crypto.randomUUID(),operation:{action:'site_apply',input:cleanupInput,token:cleanupPlan.token,ack:true}});
         assert.equal(cleanup.state,'applied');assert.equal(cleanup.results[0].remaining,0);
-        assert.ok(!(await invoke('export_cookies',{id:profile,origin:'team'})).cookies.some(c=>c.name==='cleanup_native'));
+        assert.ok(!(await readCookieExport(invoke,{id:profile,origin:'team'})).cookies.some(c=>c.name==='cleanup_native'));
         console.log('SITE_CLEANUP_NATIVE_TEAM: PASS (actual Tauri/Agent/PG/current lease; masked exact site plan; confirmed delete; independent browser readback and unrelated encrypted session preserved)');
         console.log('COOKIE_EXPORT_NATIVE_TEAM: PASS (actual Tauri completion transport, actor-bound range preview and current-lease readback; original encrypted session retained)');
         console.log('COOKIE_IMPORT_NATIVE_TEAM: PASS (actual Tauri transport; explicit import preview/confirm; independent real browser session-cookie readback; encrypted original session retained)');
@@ -204,6 +205,7 @@ import { execFileSync } from 'node:child_process';
         if (process.argv[3] === '--team-handoff') {
           const memberBrowser = await chromium.connectOverCDP(process.argv[5]);
           const memberPage = memberBrowser.contexts()[0].pages()[0];
+          await verifyEntry(memberPage);
           memberPage.on('pageerror', error => errors.push(error.message));
           memberPage.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
           const memberInvoke = async (command, args = {}) => {
@@ -364,7 +366,7 @@ import { execFileSync } from 'node:child_process';
             await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:['view','launch','edit_profile','export_cookies','manage_site_data'],expires_at:null});
             const sensitive=await memberInvoke('launch',{...launch,diagnostics:true});
             assert.equal(sensitive.restrictions.deny_cdp,false,'Explicit cookie-export permission permits the requested data channel');
-            const memberCookies = await memberInvoke('export_cookies',{id:profile});
+            const memberCookies = await readCookieExport(memberInvoke,{id:profile});
             assert.equal(memberCookies.cookies.find(c=>c.name==='health-team-cookie')?.value,'HEALTH_TEAM_COOKIE_SECRET','The independent client decrypts/restores the owner browser cookie');
             {
               const cleanupRights=['view','launch','manage_site_data'];
@@ -372,12 +374,17 @@ import { execFileSync } from 'node:child_process';
               const cleanupGrant=permissions=>rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions,expires_at:null});
               const readCookies=async()=>{
                 let value;
+                const readInvoke=async(command,args)=>{
+                  const result=await memberPage.evaluate(async([command,args])=>{
+                    try{return {ok:true,value:await window.__TAURI_INTERNALS__.invoke(command,args)}}
+                    catch(error){return {ok:false,code:error.code,status:error.status}}
+                  },[command,args]);
+                  if(!result.ok)throw Object.assign(new Error('Native Cookie export denied'),{code:result.code,status:result.status});
+                  return result.value;
+                };
                 await until(async()=>{
-                  const result=await memberPage.evaluate(async id=>{
-                    try{return {value:await window.__TAURI_INTERNALS__.invoke('export_cookies',{id,origin:'team'})}}
-                    catch(error){if(error.code==='profile.operationBusy')return {busy:true};throw error}
-                  },profile);
-                  if(result.busy)return false;value=result.value;return true;
+                  try{value=await readCookieExport(readInvoke,{id:profile,origin:'team'});return true}
+                  catch(error){if(error.code==='profile.operationBusy')return false;throw error}
                 },'The replay-safe independent read waits for the native panel lease',8000);
                 return value;
               };
@@ -439,7 +446,7 @@ import { execFileSync } from 'node:child_process';
             await memberInvoke('import_cookies',{id:profile,cookies:[{name:'handoff-return-cookie',value:'MEMBER_RETURN_COOKIE_SECRET',domain:'check.invalid',path:'/',expires:Math.floor(Date.now()/1000)+3600}]});
             await memberInvoke('stop',{profileId:profile,origin:'team'});
             await invoke('launch',{...launch,diagnostics:true});
-            const returned = await invoke('export_cookies',{id:profile});
+            const returned = await readCookieExport(invoke,{id:profile});
             assert.equal(returned.cookies.find(c=>c.name==='handoff-return-cookie')?.value,'MEMBER_RETURN_COOKIE_SECRET','The owner restores the member browser changes, not just an uploaded archive');
             await invoke('stop',{profileId:profile,origin:'team'});
             for(const width of ['1280','900']){
@@ -463,7 +470,7 @@ import { execFileSync } from 'node:child_process';
             const rotationPreserved=(await invoke('pending_cookies',{id:profile,origin:'team',requestId:crypto.randomUUID(),operation:{action:'inspect'}})).pending;
             assert.equal(rotationPreserved.version,rotationQueued.version);assert.equal(rotationPreserved.state,'queued');
             await invoke('launch',{...launch,diagnostics:true});
-            const rotated = await invoke('export_cookies',{id:profile});
+            const rotated = await readCookieExport(invoke,{id:profile});
             assert.equal(rotated.cookies.find(c=>c.name==='handoff-return-cookie')?.value,'MEMBER_RETURN_COOKIE_SECRET','Actual membership removal/key rotation preserves authorised browser data');
             assert.equal(rotated.cookies.find(c=>c.name==='rotation_pending')?.value,'ROTATION_PENDING_COOKIE_SECRET','Actual rotation rewraps the queued selection before the ordinary startup applies it');
             await invoke('stop',{profileId:profile,origin:'team'});

@@ -4014,3 +4014,17 @@ checks exact bytes without logging them. The old last Refresh status locator
 then hit the later HAR section; target the file-authorization heading's own
 row. Retain the failed runs and unchanged independent file-byte, revoke and
 permission assertions. Final upload, clipboard restore and scratch cleanup pass.
+
+## 2026-12-17 — Retire the unused desktop Cookie export path
+
+The product had already moved to signed export preview and explicit completion,
+but four native fixtures still kept the old Tauri export command alive through
+13 calls. Remove the unused TypeScript property, Tauri command/registration and
+desktop deadline label. Fixture readback now uses the existing signed JSON
+export through cookie-native.mjs. Keep the Agent/HTTP compatibility contracts and
+the two real import consumers; these have different callers and semantics.
+Gecko exact-record checks continue to read managed records, preserving unknown
+whole-jar partition limits. The actual Windows app rejects the removed command;
+ordinary save/cancel, import, both-core cleanup and real two-client PG authority,
+handoff, rotation and workspace isolation pass (EW §44.11). The timeout regression
+now covers the active manage method with its unchanged lifecycle budget.

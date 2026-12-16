@@ -162,7 +162,7 @@ fn answer_within(method: &str) -> Duration {
         "profile.launch" => BROWSER_START_BUDGET + Duration::from_secs(360),
         // Temporary exchange deliberately skips saved selections. Its launch
         // retains the original bound, plus ordinary team close/push.
-        "profile.cookies.import" | "profile.cookies.export" | "profile.cookies.manage" => Duration::from_secs(780),
+        "profile.cookies.import" | "profile.cookies.manage" => Duration::from_secs(780),
         // A team pending request includes a bounded 30s current-authority
         // round trip, normalization and encrypted receipt storage.
         "profile.cookies.pending" => Duration::from_secs(45),
@@ -197,7 +197,7 @@ mod synchronizer_deadline_tests {
     }
     #[test]
     fn cookie_deadline_covers_both_lifecycle_bounds_without_widening_status() {
-        for method in ["profile.cookies.import", "profile.cookies.export"] {
+        for method in ["profile.cookies.import", "profile.cookies.manage"] {
             assert!(answer_within(method) > BROWSER_START_BUDGET + answer_within("profile.stop") + Duration::from_secs(30));
         }
         assert_eq!(answer_within("status"), Duration::from_secs(30));

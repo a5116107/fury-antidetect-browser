@@ -1,7 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+
+// Fixture readback uses the same signed export as the desktop product.
+export async function readCookieExport(invoke, target) {
+  const scope = {kind:'all'}, format = 'json';
+  const preview = await invoke('manage_cookies', {...target, requestId:randomUUID(),
+    operation:{action:'export_preview', scope, format}});
+  assert.equal(preview.complete, true, 'Fixture export requires complete partition provenance');
+  assert.equal(preview.formats.json.allowed, true, 'Fixture export requires lossless JSON');
+  if (preview.count === 0) return {cookies:[]};
+  const result = await invoke('finish_cookie_export', {...target, requestId:randomUUID(), save:false,
+    operation:{action:'export_read', scope, format, token:preview.token, ack:true}});
+  const cookies = JSON.parse(result.text);
+  assert.equal(Array.isArray(cookies), true);
+  assert.equal(result.complete, true);
+  assert.equal(cookies.length, preview.count, 'Fixture export count matches the signed preview');
+  return {cookies};
+}
 
 export function evidence(name) {
   const isolated = process.env.FURY_COOKIE_ISOLATED === '1' || process.env.FURY_COOKIE_PREVIEW_FILE;

@@ -2673,3 +2673,45 @@ WebView 剪贴板读取挂起时，原后台线程提前等待第三个选择器
 本节只关闭重复入口与上传验收工具缺口。产品源码与二进制未再次修改；最终身份
 复用 §44.9。GTK 的原生存储／团队结果仍见 §44.9，本次 JS 调用者验证为 Windows。
 Firefox 完整能力和其余原父验收不变，原总量仍 57＝27 已验收／17 部分／13 待完成。
+
+### 44.11 EW25 旧桌面 Cookie 导出入口收尾（2026-12-17）
+
+调用核对确认 `api.exportCookies` 已无产品调用，Tauri `export_cookies` 仅由四个原生
+验证脚本使用。删除这两个旧桌面入口；验证读回改走现有 `export_preview` 和
+`finish_cookie_export` 的签名范围／显式确认合同。复用 `cookie-native.mjs`，不增
+产品服务或迁移。CsvImport／AntidetectImport 仍依赖的导入命令及 Agent／HTTP
+兼容出口保持各自合同；Firefox 的精确记录读回仍独立，未知完整分区不冒称全量。
+
+验收：当前真实嵌入式桌面拒绝旧命令，原选中／站点／整包导出、文件选择取消／
+保存、格式限制与浏览器数据保留通过；四个验证调用者迁移完整，真实团队两客户端
+授权／撤权／重授／加密交接仍通过。核对 TypeScript、Rust 桌面测试／构建和删除
+后调用关系；退出回收自有夹具。原父项计数不因本子项关闭而改动。
+
+实际删除 `api.exportCookies`、命令实现和注册，以及桌面里无调用的旧方法专用
+超时匹配；超时回归转而验证实际使用的 `profile.cookies.manage`，其预算不变。
+四个脚本的 13 处旧调用全部迁移，旧命令名只在真实应用拒绝检查中保留。
+团队验证同时复用共享入口核对器，检查 owner 和 member 两个实际 WebView。
+
+Windows 当前 `index-_n2xTELQ.js` 的 1280／900 原生导入、导出和两核站点清理均
+通过：旧命令拒绝、系统文件保存／取消、选择与站点范围、无损 JSON、格式限制、
+独立浏览器读回和其他站点／分区保留。Linux 同一入口的 Chromium／Camoufox
+1280／900 原生编辑、导入和 GTK 范围导出／文件保存均通过，私有 X11、DBus、
+keyring、浏览器及写入根在退出后回收。Firefox 不完整分区、CacheStorage 只读
+身份和自增 IDB 元数据仍保持原限制。
+
+最小日志沿 `dist-win/cookie-export-retirement-*`，源及 Windows／Linux 产物摘要
+沿同前缀 `artifacts.json`；两个 `cookie-export-*-build-index.html` 只保留当前
+嵌入入口身份。构建目录在 helper 退出时已回收，不复制共享缓存或改真实安装。
+
+最终 `cargo test --locked --offline -p fury-desktop`：Windows 80／Linux 79
+通过，零失败；TypeScript 和 5 个 JS 模块语法、diff 检查通过。最后删除超时旧分支
+后重新构建两平台，并在最终 Windows 900 导出、Windows 双尺寸 Firefox 导入和
+最终 Linux 双尺寸 Chromium 导入／GTK 保存路径实际加载同一新入口，全部退出 0。
+团队 `verify-profile-metadata-team.py --handoff` 也退出 0：两实际 WebView 当前入口、
+PG 当前授权／撤权／重授、manage-only 清理确认、正常 stop/start、owner→member→
+owner Cookie、密钥轮换和同 WebView A/B/A/B/A 账号隔离全部通过。原专用超时
+分支只匹配已无桌面调用的方法；最后删除未改变上述团队行为及现有 manage 预算。
+团队 PostgreSQL 自动删除，无持久卷；所有本轮原生夹具回收检查通过。
+
+本节完整关闭 EW25 的旧桌面导出入口子项；EW25 原最终清理与跨核整体验收保持
+待完成，Firefox 存储／团队及其他原缺口仍按 STATE 记录，57 项原总数和状态不变。
