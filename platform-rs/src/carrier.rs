@@ -206,7 +206,7 @@ mod win {
         // Owner-only, and inheritable — the two properties that make this
         // usable as a carrier at all.
         let security = crate::perms::OwnerOnly::new()?;
-        let mut attrs = SECURITY_ATTRIBUTES {
+        let attrs = SECURITY_ATTRIBUTES {
             nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
             lpSecurityDescriptor: security.descriptor_ptr(),
             bInheritHandle: 1,
@@ -223,7 +223,7 @@ mod win {
                 // absence of unlink-while-open is answered. The child does not
                 // open the name; it inherits the handle.
                 0,
-                &mut attrs,
+                &attrs,
                 // CREATE_NEW so a name that somehow already exists is an error
                 // rather than a file somebody else prepared.
                 CREATE_NEW,

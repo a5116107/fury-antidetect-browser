@@ -102,7 +102,9 @@ impl std::fmt::Display for Endpoint {
 pub fn endpoint(tag: &str) -> Endpoint {
     if let Ok(explicit) = std::env::var("FURY_SOCKET") {
         if !explicit.is_empty() {
-            return Endpoint(explicit.into());
+            #[cfg(unix)]
+            let explicit = explicit.into();
+            return Endpoint(explicit);
         }
     }
 

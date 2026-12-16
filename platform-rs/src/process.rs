@@ -92,10 +92,11 @@ pub(crate) mod win {
         let search = unsafe { &mut *(param as *mut Search) };
         let mut pid: u32 = 0;
         unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-        if pid == search.pid && unsafe { IsWindowVisible(hwnd) } != 0 {
-            if unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) } != 0 {
-                search.posted = true;
-            }
+        if pid == search.pid
+            && unsafe { IsWindowVisible(hwnd) } != 0
+            && unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) } != 0
+        {
+            search.posted = true;
         }
         // Keep enumerating. Returning FALSE here would stop at the first
         // window, which is the bug described above.

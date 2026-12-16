@@ -45,8 +45,8 @@ pub fn raise_fd_limit() -> Option<(u64, u64)> {
         if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } != 0 {
             return None;
         }
-        let before = lim.rlim_cur as u64;
-        let target = WANT.min(lim.rlim_max as u64);
+        let before = lim.rlim_cur;
+        let target = WANT.min(lim.rlim_max);
         if before >= target {
             return Some((before, before));
         }

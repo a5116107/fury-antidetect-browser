@@ -2,11 +2,11 @@
 <!-- resume:start -->
 Fury main → owned origin/custom/main. One tree. No upstream push, install or deploy. PM14=11V/3P, EW26=12V/10P/4wait, AG17=4V/4P/9wait. Total 57=27V/17P/13wait.
 PM14 shell/update retry PASS (§§36.2/37.2). Feed/cert, physical restore/RTO and WSLg open.
-EW23–25 §42.9 Win/GTK group keyboard/rename/restart/restore PASS. Tree24/preview24, 10k memberships PASS. Timing §§42.5/42.9. Cleanup §§42.6–8 except old host scratch. Native gaps §13.
+EW23–25 §42.9 Win/GTK groups/restart/restore PASS; tree24/preview24,10k members. Timing §§42.5/42.9; cleanup §§42.6–8 except host scratch. Native gaps §13.
 EW23–25 §§43–43.2 Win/GTK history/zoom/keyboard and Linux dual-core PASS. Page guards/Rust14 each. 100k IPC WAL/IDN p95 Win270/Linux542ms (§43.1); team evidence unchanged.
 AG14 Chromium queue: Win/GTK two native clients, both themes, revoke/rotation PASS (§§38.20.3–4). PG/Agent lifecycle rerun PASS. Firefox partitions remain; old driver foreground assertion retained.
-PM14/EW18 backup §28 Win/Linux26/25, Edge19 PASS. Both IPC retry + restart PASS. Win native backup/restore/warnings/pref rollback and GTK component rollback/retry PASS. Win1000/2 ignored.
-EW05–08 Gecko CRUD/transfer/next-start/FPI PASS both OS (§§40,44.2–4). Cookie Win66/Linux67. Release 10MiB/10k p95 Win Chromium/Gecko698/1750 GTK496/626ms (§44.1). App grant/races PASS (§44.5). Combined partition refusal PASS (§44.6). Native builds PASS (§44.7). Cleanup consent/storage PASS (§44.8). Win/GTK grants + accessible counts PASS (§44.9). Shared entry7→0, Win all callers PASS (§44.10). EW25 old desktop export removed; Win/GTK + two-core/site/team PASS (§44.11). AG01 system opt-in stripped; Win/Linux679/687 + native/bridge PASS (§38.15.2). Next: Firefox storage/team gaps.
+PM14/EW18 backup §28 Win/Linux26/25,Edge19,IPC restart PASS. Win native restore/prefs and GTK rollback/retry PASS. Win1000/2 ignored.
+EW05–08 Gecko CRUD/transfer/next-start/FPI PASS both OS (§§40,44.2–4). Cookie Win66/Linux67. Release 10MiB/10k p95 Win Chromium/Gecko698/1750 GTK496/626ms (§44.1). App grant/races PASS (§44.5). Combined partition refusal PASS (§44.6). Native builds PASS (§44.7). Cleanup consent/storage PASS (§44.8). Win/GTK grants + accessible counts PASS (§44.9). Shared entry7→0, Win all callers PASS (§44.10). EW25 old desktop export removed; Win/GTK + two-core/site/team PASS (§44.11). AG01 system opt-in stripped; Win/Linux679/687 + native/bridge PASS (§38.15.2). EW25 platform strict0;Win/Linux18/24,lifecycle/bridge PASS (§44.12). Next: runner cleanup.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -67,7 +67,8 @@ EW05–08 Gecko CRUD/transfer/next-start/FPI PASS both OS (§§40,44.2–4). Coo
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
-  Group, website and Cookie regressions in EW §§42–44.11; old desktop export removed.
+  Group/website/Cookie regressions EW §§42–44.12; old desktop export removed.
+  Platform strict Clippy Win/Linux0, tests18/24 + real dual-core lifecycle/bridge PASS.
   Dependency audit has curve/rsa
   observations; three serde_json findings were fixed by1.0.157, not a zero-risk claim.
 ## External observations and release conditions

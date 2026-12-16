@@ -4045,3 +4045,19 @@ Do not assume the marker is always present or demand a fabricated error. The
 first post-fix verifier failed with KeyError and remains evidence. Compare actual
 context identities and absence of browser chrome/Services instead. Final command
 results, source/artifact identity and remaining AG01 scope stay in PM §38.15.2.
+
+## 2026-12-17 — Keep platform lint checks native and verifier dependencies narrow
+
+Windows platform Clippy had three redundant operations; Linux exposed four more
+same-type casts. Remove them in place, preserving Windows handle ownership and
+visibility checks, Unix endpoint conversion, descriptor ceilings and saturating
+free-space arithmetic. Strict all-targets platform Clippy and existing tests pass
+on both OSes; use the same checks in the existing Linux/Windows CI jobs. This
+proves neither macOS runtime behavior nor all Agent lint diagnostics are clean.
+
+The actual Linux lifecycle check first required an independent X11 display, then
+failed because loading the entire EW01 qualifier just for Wire imported psutil.
+Reuse the existing standard-library WebSocket client at four loading sites,
+without installing another environment. Real dual-core lifecycle and private
+Cookie bridge pass on both platforms; Windows also passes with site-packages
+disabled. EW §44.12 holds commands, failed/final evidence and artifact identity.

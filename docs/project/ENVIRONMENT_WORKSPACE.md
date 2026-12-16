@@ -2715,3 +2715,42 @@ owner Cookie、密钥轮换和同 WebView A/B/A/B/A 账号隔离全部通过。�
 
 本节完整关闭 EW25 的旧桌面导出入口子项；EW25 原最终清理与跨核整体验收保持
 待完成，Firefox 存储／团队及其他原缺口仍按 STATE 记录，57 项原总数和状态不变。
+
+### 44.12 EW25 平台层静态检查与冗余清理（2026-12-17）
+
+接续原最终技术债清理。Windows 的严格 Agent Clippy 检查实际停在平台库：
+CreateFileW 传入多余可变引用、Windows 管道地址同类型转换和关闭窗口的重复条件层级。
+本子项原位清理这三处，保留 Unix 地址类型转换、句柄继承／所有者权限和逐窗口正常
+关闭语义。验收为 Windows／Linux 平台库 all-targets 严格 Clippy 零诊断、现有平台
+回归通过，以及重建 Agent 后的两核实际启动／Cookie 保留／正常关闭与夹具回收。
+复用既有编译缓存和生命周期验证器，不新增依赖、兼容层或测试专用生产接口。
+Linux 首轮另定位四处 u64 同类型转换，位于文件描述符限额和可用空间读取；同样原位
+删除，保留原限额、饱和乘法和失败结果。库的发行目标继续为既有 64 位平台。
+实际 Linux 生命周期验证另暴露无关模块依赖：为使用一个 BiDi 连接类，验证器四次加载
+整份独立资格脚本，连带要求 psutil／websocket。改为复用本仓库标准库 WebSocket
+实现，保留连接超时和协议错误断言；用同一实际双核与私有 Cookie 桥接验收替换结果。
+原 CI 的 Linux 平台检查和 Windows 交叉检查改用该严格 Clippy 命令；仍只检查轻量
+平台库，不将 Agent 的其余诊断忽略或扩展为全仓库零告警声明。自有 custom/main
+推送不在既有 main 触发条件内，实际托管 CI 结果与本机验证分别记录。
+
+`cargo clippy --locked --offline -p fury-platform --all-targets -- -D warnings`
+Windows／Linux 均退出 0；原诊断分别 3／4 处，现均 0。`cargo test --locked
+--offline -p fury-platform` 分别 18／24 通过，零失败。Windows 无关 Unix 变更前的
+完整生命周期、Linux 最终构建的 Chromium158／Camoufox159 完整生命周期和两端
+私有桥接均实际通过；桥接覆盖六种身份、精确导入导出、限额失败恢复、取消与正常
+关闭，保留原页面／其他环境／两跳租约。Linux 首轮的失效 DISPLAY 与后续资格模块
+附带 psutil 缺失均保留失败日志；用现有私有 X11 和标准库协议客户端解除，产品边界不改。
+验证器的 Python 语法／Ruff E9,F、CI YAML 解析与命令合同、diff 检查通过。
+
+最小证据为 `dist-win/platform-{clippy,tests,lifecycle,bridge,sidecar}-*`。
+两个 sidecar 通过既有 sidecar.mjs 同步；Windows Agent／sidecar SHA-256 为
+`ed4545cf6aaf348003b079a4afb5f3574a50579c385ec22884f6126d1da99458`，Linux 为
+`589ec51c0327e3f326b2c77b4c9c52a45eebca27ab4391d349c5d07549faead5`。
+生命周期夹具、Secret Service、私有 X11、浏览器和根均按原 finally 回收；真实安装、
+用户环境和外部服务保持原样。该平台清理子项不关闭 EW25／EW26／AG17 原父项，
+其余 Agent 静态诊断仍需按实际调用链处理，不计为平台零告警的一部分。
+最终 Windows Agent 另用 `python -S -B tools/verify-cookie-lifecycle.py --agent
+target/debug/fury-agent.exe --core <现有 Chromium> --gecko-root <现有159>` 完成双核
+全流程，退出 0，确认验证器在禁用 site-packages 后仍可运行；对应
+`platform-lifecycle-windows-final.log`。源码／两平台产物摘要保存在
+`platform-artifacts.json`。托管 CI 尚未在本轮运行，macOS 未在本机动态验证。

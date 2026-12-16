@@ -17,6 +17,7 @@ import uuid
 
 HERE = Path(__file__).resolve().parent
 helper = runpy.run_path(str(HERE / "verify-front-proxy.py"))
+WS = runpy.run_path(str(HERE.parent / "core/verify/cdp.py"))["WS"]
 
 
 def digest(path):
@@ -25,8 +26,7 @@ def digest(path):
 
 
 def verify_gecko_system_scope(launched):
-    protocol = runpy.run_path(str(HERE / "verify-environment-data.py"))
-    wire = protocol["Wire"](launched["ws_endpoint"])
+    wire = WS(launched["ws_endpoint"], timeout=10)
     try:
         wire.call("session.new", {"capabilities": {}})
         pages = wire.call("browsingContext.getTree", {"moz:scope": "content"})["contexts"]
@@ -36,7 +36,7 @@ def verify_gecko_system_scope(launched):
         assert read["type"] == "success" and read["result"]["value"] == "string,undefined"
         try:
             chrome = wire.call("browsingContext.getTree", {"moz:scope": "chrome"})["contexts"]
-        except protocol["ProtocolError"] as error:
+        except RuntimeError as error:
             assert str(error).startswith("browsingContext.getTree: unsupported operation"), "Chrome scope is denied by the native permission boundary"
         else:
             # With system access disabled, this native extension is absent and
@@ -52,8 +52,7 @@ def verify_gecko_system_scope(launched):
 
 def verify_bridge(agent, profile, launched, home, front, exit_proxy):
     """Managed native identities, writes/readback and private relay integration."""
-    wire_type = runpy.run_path(str(HERE / "verify-environment-data.py"))["Wire"]
-    wire = wire_type(launched["ws_endpoint"])
+    wire = WS(launched["ws_endpoint"], timeout=10)
     wire.call("session.new", {"capabilities": {"alwaysMatch": {}}})
     try:
         user = wire.call("browser.createUserContext")["userContext"]
@@ -169,7 +168,7 @@ def verify_bridge(agent, profile, launched, home, front, exit_proxy):
         assert rejected["counts"]["unsupported"]==1 and not rejected["ready"]
         assert manage(dict(action="list"))["snapshot_revision"] == before
         print("GECKO_COOKIE_MANAGER: PASS (exact six-peer edit/delete/recreate; stale/replay blocked; FPI and ancestor peers retained; signed import and full JSON export; lossy/unknown provenance blocked)", flush=True)
-        wire = wire_type(launched["ws_endpoint"])
+        wire = WS(launched["ws_endpoint"], timeout=10)
         wire.call("session.new", {"capabilities": {"alwaysMatch": {}}})
         assert page_state(wire) == original, "Original page markers, URLs, containers and frame tree retained across native session ids"
     finally:
@@ -337,9 +336,8 @@ def run(args):
                     isolated = agent.call("profile.cookies.manage", dict(id=ids[1], operation=dict(action="list")))
                     assert not any(row["cookie"]["name"] == "bridge_identity" for row in isolated["records"])
                     assert ids[1] not in agent.call("status")["running"] and ids[0] in agent.call("status")["running"]
-                    wire_type = runpy.run_path(str(HERE / "verify-environment-data.py"))["Wire"]
                     contexts = []
-                    wire = wire_type(launched["ws_endpoint"])
+                    wire = WS(launched["ws_endpoint"], timeout=10)
                     try:
                         wire.call("session.new", {"capabilities": {"alwaysMatch": {}}})
                         for _ in range(101):
@@ -351,7 +349,7 @@ def run(args):
                     agent.call("profile.cookies.manage", dict(id=ids[0], operation=dict(action="list")), error=True, code="ck.outcomeUnknown")
                     assert not list((home / "support" / "gecko-cookies").iterdir()), "Failed helper setup reclaims its secret source"
                     assert ids[0] in agent.call("status")["running"] and pool_member()["lease_id"] == lease
-                    wire = wire_type(launched["ws_endpoint"])
+                    wire = WS(launched["ws_endpoint"], timeout=10)
                     try:
                         wire.call("session.new", {"capabilities": {"alwaysMatch": {}}})
                         for context in contexts:
@@ -430,9 +428,8 @@ def run(args):
                     agent.call("profile.cookies.import",dict(id=ids[0],cookies=[explicit]))
                     repeated=next(c for c in agent.call("profile.cookies.export",dict(id=ids[0]))["cookies"] if c["name"]==cookie["name"])
                     assert repeated["value"]==row["value"] and repeated["partition"]==row["partition"]
-                    native = runpy.run_path(str(HERE / "verify-environment-data.py"))
                     def wire_call(method,params=None):
-                        wire=native["Wire"](launched["ws_endpoint"])
+                        wire=WS(launched["ws_endpoint"], timeout=10)
                         try:
                             wire.call("session.new",{"capabilities":{"alwaysMatch":{}}})
                             return wire.call(method,params)
