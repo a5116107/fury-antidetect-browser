@@ -1,11 +1,11 @@
 # Project state
 <!-- resume:start -->
-Fury main → owned origin/custom/main. One tree; commit/push authorized, install/deploy separate. PM14=11V/3P,EW26=12V/10P/4wait,AG17=4V/4P/9wait. Total57=27V/17P/13wait.
-91c9e85 redundancy34/backup close and b75ba63 test cleanup5 delivered; remote SHA matched. EW §§44.15–16. Earlier platform/runner/architecture §§44.12–14 remain valid.
-EW25 §44.17 current: shared strict all-targets0,Agent10 each. Final Win/Linux tests Agent680/688,desktop80/79,server69 each,shared162 each; Agent2 ignored. Three Unicode slicing panics reproduced before repair (API hex,OTP URI,backup key); five new regressions pass. No new dependencies/ignores.
-Final sidecars: both OS dual-core lifecycle/backup PASS;Windows proxy PASS. Windows Gecko non-debug Stop first forced after10484ms; same-artifact diagnostic rerun PASS, cause still open. Keep first failure; no timeout/permission changes.
-Gecko local CRUD/next-start/FPI/native consent pass (§§40,44.1–11); full identity/cache/IDB/team qualification still open. Native/performance history §§42–43.2. PM14 signed feed/physical restore/WSLg and PM12 phone wait. Protected historical scratch stays pending host release.
-Next: remaining ten structural Agent diagnostics; production gaps below retain original acceptance. §44.17 source/artifact and final runtime verified; commit/push this batch. Original totals unchanged.
+Fury main → owned origin/custom/main; one tree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13wait (PM14=11V/3P,EW26=12V/10P/4wait,AG17=4V/4P/9wait).
+38d7595: EW25 §44.18 Agent10→0 both OS; strict all-targets0, tests681/689 pass,2 ignored each. CI Agent/shared/platform local command/YAML pass.
+Sidecars Win94f4317e…/Linux99436406…: both OS dual-core/workflows/MCP/backup PASS; Windows PG/two-Agent team0; Linux full AOSP device/task/recovery/delete/scratch0. First SDK21.787s vs verifier10s failure retained; root reclaimed.
+PM12 §32.15: real31s TLS response red502; start-only gateway90/mobile+verifier100s. Handshake/body/other waits unchanged. Win23 tests/Linux21 pass(Java on Windows); TIME_WAIT false bind failure proved and fixed.
+APK d85e06f5… v2/v3 pass. Native75125 exited0: ACK26.315s, native terminal message, actual independent AOSP running/stopped, revoke/offline/reconnect/logout/themes/font/rotation and scratch0. Seven images refreshed; no live handle. First visible-Stop failure remains unconfirmed/before log retained.
+Keep unconfirmed Gecko forced10484ms, Linux schedule/Windows bridge observations. Local slices accepted; delivery uses standing owned commit/push policy. Next original ready gap: EW13 Firefox IDB key-generator/CacheStorage qualification (§38.1); other original waits below remain. No parent closure from cleanup.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -66,10 +66,9 @@ Next: remaining ten structural Agent diagnostics; production gaps below retain o
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
-  Group/website/Cookie regressions EW §§42–44.17; old export/runner5 diagnostics removed.
-  Platform strict0/tests18/24;Agent679/687 + workflows/scripts/triggers both OS PASS.
-  Redundancy34 removed; final lifecycle/bridge/workflows/backup/console both OS PASS.
-  Agent10 each/shared strict0; final tests680/688 + shared162 + desktop80/79 + server69 (§44.17).
+  Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
+  Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
+  Agent/shared strict0; latest Agent681/689 (§44.18); other crate evidence stays §44.17.
   Dependency audit has curve/rsa
   observations; three serde_json findings were fixed by1.0.157, not a zero-risk claim.
 ## External observations and release conditions

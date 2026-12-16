@@ -136,7 +136,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         for name in ("Authorization", "Content-Type", "Idempotency-Key", "If-Match"):
             if name in self.headers:
                 headers[name] = self.headers[name]
-        upstream = http.client.HTTPConnection("127.0.0.1", self.server.api_port, timeout=30)
+        # A saved device start verifies the pinned SDK before acknowledging it.
+        device_start = self.command == "POST" and re.fullmatch(rf"/v1/devices/{ID}/start", urlsplit(self.path).path) is not None
+        upstream = http.client.HTTPConnection("127.0.0.1", self.server.api_port, timeout=90 if device_start else 30)
         try:
             upstream.request(self.command, self.path, body=body, headers=headers)
             response = upstream.getresponse()

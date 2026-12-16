@@ -322,8 +322,22 @@ def manager_flow(args,root,command,tree,stack):
         wait(lambda:find("没有匹配的设备，请在主机创建并准备设备"),"Native device filtered empty state")
         fill("搜索设备","");click("搜索");wait(lambda:find("Mobile scheduled device"),"Native device search restores actual record")
         click("启动设备");wait(lambda:find("启动这台设备？"),"Start requires explicit confirmation")
+        submitted_at=time.monotonic()
         click("确认")
+        acknowledged={"设备启停请求已提交，正在读取实际状态；不会重复发送操作","主机已确认操作，状态已更新","设备实际状态已确认"}
+        wait(lambda:any(n.attrib.get("text") in acknowledged for n in nodes()),"Native phone receives the device submission acknowledgement",100)
+        print("MOBILE_CLOUD_ACK: PASS (native acknowledgement after pinned SDK preflight; %.3fs; no automatic write replay)"%(time.monotonic()-submitted_at),flush=True)
         wait(lambda:device_row()["state"]=="running","Actual phone command starts independent AOSP cloud device",300)
+        try:
+            wait(lambda:find("设备实际状态已确认"),"Phone follows the submitted action to confirmed running state",55)
+        except BaseException:
+            screenshot("devices-state-failed.png")
+            (args.evidence/"devices-state-failed.xml").write_bytes(ET.tostring(tree()))
+            raise
+        if find("停止设备") is None:
+            screenshot("devices-running-before-scroll.png")
+            (args.evidence/"devices-running-before-scroll.xml").write_bytes(ET.tostring(tree()))
+            swipe(False)
         wait(lambda:find("停止设备"),"Phone follows submitted action to confirmed running state",55)
         assert not agent.call("status")["running"],"A cloud device start is not a browser profile"
         print("MOBILE_CLOUD_START: PASS (device-only pair/read/write scopes, revoke/recreate, ordinary native confirm → actual AOSP running; no hidden browser/ADB UI)",flush=True)

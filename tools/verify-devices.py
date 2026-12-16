@@ -223,13 +223,13 @@ def session(args):
             reader=agent.call("localApi.tokens.create",dict(name="Device task reader",scopes=["tasks:read"]))["token"]
             writer=agent.call("localApi.tokens.create",dict(name="Device task cancellation",scopes=["tasks:cancel"]))["token"]
             opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            def request(method,path,token,key=None,etag=None):
+            def request(method,path,token,key=None,etag=None,timeout=10):
                 headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}
                 if key:headers["Idempotency-Key"]=key
                 if etag:headers["If-Match"]=etag
                 request=urllib.request.Request(f"http://127.0.0.1:{api_port}"+path,method=method,headers=headers,data=b"{}" if method=="POST" else None)
                 try:
-                    with opener.open(request,timeout=10) as response:return response.status,json.load(response)
+                    with opener.open(request,timeout=timeout) as response:return response.status,json.load(response)
                 except urllib.error.HTTPError as error:return error.code,json.load(error)
             start_task=task("device_start",a,"Scheduled device start")
             wait(lambda:any(r["phase"]=="device_wait" for r in task_row(start_task)["history"]),"Task start was really submitted before cancellation",180)
@@ -250,7 +250,8 @@ def session(args):
                 return next(d for d in reply["data"] if d["id"]==device["id"])
             before=summary(b);path=f"/v1/devices/{b['id']}/start";key=str(uuid.uuid4())
             assert request("POST",path,device_read,key,before["etag"])[0]==403
-            accepted=request("POST",path,device_start,key,before["etag"]);assert accepted[0]==202 and accepted[1]["data"]["state"]=="starting"
+            # Start validates the pinned SDK before acknowledging submission.
+            accepted=request("POST",path,device_start,key,before["etag"],timeout=100);assert accepted[0]==202 and accepted[1]["data"]["state"]=="starting"
             assert set(accepted[1]["data"])=={"id","name","state","ram_mib","cores","width","height","etag"}
             state(a,"running");state(b,"running")
             assert request("POST",path,device_start,key,before["etag"])==accepted,"Accepted HTTP start replays its receipt rather than starting a second guest"

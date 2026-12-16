@@ -2923,3 +2923,51 @@ before 后缀；三个 panic 原始证据另沿 `shared-{hex,unicode-*}-before.l
 `cf010b1dd7a852f1336d1df507844b4fc730ddfb8e03150034912d5062af699a`；Linux 为
 `a6ebd53ca05be06644f84350cb6e34cc776f62f05f88bdf3a055020b2adab932`。
 开发产物已验证，真实安装／签名发布／外部部署保持原边界；57 个父任务状态不变。
+
+### 44.18 EW25 Agent 剩余结构性诊断收尾（2026-12-17）
+
+接续最终两平台各 10 条诊断，逐调用原位处理：CDP 连接在 tabs／Page 间共享
+同一 Box 所有权；上传准备的五元组改为有名结果并迁移生产／测试调用；令牌查询
+直接从 SQLite 行解析已有摘要；TCP 私有 Mac 枚举变体统一命名。Cookie 列表参数
+沿原序列化字段组合，启动／设备通道／上传 bundle 复用各自真实生命周期数据。
+保留 wire shape、角色／撤权、租约、取消持锁、正常关闭、错误码和上传确认语义；
+不加忽略、shim 或平行实现。验收为两平台 Agent 严格 all-targets 零诊断、完整
+受影响回归和最终双核／上传／团队运行路径验证，不以本节替代仍缺的原功能验收。
+
+现有 Linux CI 的 platform 检查扩为 Agent／shared／platform 同一次严格 all-targets
+检查；同命令已在本地 Windows／Linux 各退出 0，YAML 结构核对通过。保留 Windows
+轻量平台交叉检查；托管结果仍以 GitHub 实际记录为准，不将配置或 Fork 同步当成
+托管 CI 已通过或原生 Agent 运行验收。
+
+设备运行验证首轮在 POST start 的固定 10 秒客户端等待处退出 1；独立同产物
+android-host-probe 实测 21.787 秒且所有原固定摘要／KVM／隔离校验通过，失败根已
+回收。验证器将仅该实际启动响应的等待设为 100 秒，保留其他 10 秒等待和全部
+202／最小 DTO／幂等／实际终态断言；Agent 通道及 SDK 完整校验不因修复时限改变。
+
+Linux TLS／SDK／网络回归另暴露既有端口回收断言：EthernetSink 的线程已退出、
+listener fd=-1、连接已拒绝，内核仍有 TCP TIME_WAIT（06），立即无复用 bind
+返回 EADDRINUSE98。以真实无效帧及对端 EOF 已定向复现，非存活监听或线程泄漏。
+原位将该断言改为已关闭 fd＋拒绝新连接，保留线程退出、错误帧及截断／提前断开
+检查；不改网络收发或加入 SO_REUSEADDR。先保存失败与内核观察，再重跑原套件。
+
+最终 `cargo clippy --locked --offline -p fury-agent --all-targets
+--message-format=short -- -D warnings` 两平台均退出 0，10 条原结构性诊断归零；
+`cargo test --locked --offline -p fury-agent` Windows 681／Linux 689 通过，
+零失败，各 2 项既有忽略。新增 Cookie list 回归覆盖默认 100、所有原字段、
+未知字段／类型错误拒绝及 metadata／export 权限选择。源码／旧符号核对通过，
+设备通道仍由 supervise 持有直到 child.wait 结束，不提前关闭 receiver。
+
+两平台现有 `sidecar.mjs --debug` 重建同步后，实际双核 Cookie 生命周期、
+工作流、MCP 全页回归和完整手工加密备份恢复均退出 0。Windows 临时 PG／真实
+server／双 Agent 的当前权限、正常加密交接、失锁／撤权和 Cookie 操作通过；
+本次不含原生双客户端 UI。Linux `verify-devices.py` 最终退出 0，实际双 AOSP
+启动／DNS 双跳／多语言输入／APK／任务／持久化／崩溃恢复／失败项重试及删除
+回收均通过。首轮 start 超时和 TIME_WAIT 失败证据按上文保留，不调整 Agent
+关闭预算、SDK 摘要、权限或租约规则。
+
+最终 Agent／sidecar Windows SHA-256 为
+`94f4317e65c5e3e0d853368b0db4b57cbbe4b9d85f9ff587f6c040cbcfab8a69`，Linux 为
+`9943640625118f8169992494e735f8a392a8bb4e8a35150b73edc98f4d01474b`。
+证据沿 `dist-win/structure-*`；第一轮退出的设备夹具和最终双平台夹具均已回收。
+此子项本地验收完成，原 57 项依旧 27 已验收／17 部分／13 待完成，EW25 原父项
+仍依赖完整跨核资格与 EW24。手机响应修复的 APK 与原生回执验收沿 PM §32.15。

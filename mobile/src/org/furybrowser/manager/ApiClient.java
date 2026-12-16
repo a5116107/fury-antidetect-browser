@@ -70,6 +70,8 @@ final class ApiClient {
             if (method.equals("POST")) head += "Content-Type: application/json\r\nContent-Length: 2\r\nIdempotency-Key: " + UUID.randomUUID() + "\r\n";
             socket.getOutputStream().write((head + "\r\n" + body).getBytes(StandardCharsets.UTF_8));
             socket.getOutputStream().flush();
+            // The node verifies its pinned SDK before a saved device start.
+            socket.setSoTimeout(deviceWrite && path.endsWith("/start") ? 100000 : 12000);
             InputStream input = socket.getInputStream();
             ByteArrayOutputStream header = new ByteArrayOutputStream();
             int tail = 0;
@@ -78,6 +80,7 @@ final class ApiClient {
                 if (next < 0 || header.size() >= 16384) throw new Problem(0, "节点响应中断，请刷新状态");
                 header.write(next); tail = (tail << 8) | next;
             }
+            socket.setSoTimeout(12000);
             String[] lines = header.toString("US-ASCII").split("\r\n");
             if (!lines[0].matches("HTTP/1\\.[01] [0-9]{3}.*")) throw new Problem(0, "节点返回了无效响应");
             int status = Integer.parseInt(lines[0].split(" ")[1]);

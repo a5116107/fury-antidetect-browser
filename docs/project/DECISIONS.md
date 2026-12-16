@@ -4141,3 +4141,61 @@ EW §44.17 binds source, artifacts, failed/final evidence and exact counts.
 The first Windows non-debug Gecko stop forced termination after its unchanged
 wait; same-artifact diagnostics rerun passes. Its intermittent cause is still
 unconfirmed, separate from the three repaired input panics.
+
+## 2026-12-17 — Preserve owners and wire contracts while clearing Agent lint
+
+EW §44.18 replaces the remaining ten structural diagnostics on each OS with
+named data already shared by real callers. The same boxed CDP client moves
+from tabs to Page; startup flags/keys and the sealed upload remain one value.
+WorkerChannels stays owned by supervise through child.wait; pump only borrows
+it. Cookie list keeps its original tagged fields, defaults, read-only status
+and metadata/export authority, pinned by a new serialization regression.
+Both OS strict all-targets Clippy exits0; Agent tests681/689 pass with the same
+two existing ignores. Final sidecar dual-core, page, workflow and backup paths
+pass; Windows actual PG/two-Agent team and Linux full AOSP device lifecycle
+also pass. Extend the existing Linux CI strict check to Agent/shared/platform;
+local command and YAML checks pass, with no claimed hosted CI observation.
+This closes the structural cleanup slice, not EW25's original full acceptance.
+
+## 2026-12-17 — Match device-start response waits to verified node preflight
+
+The unchanged pinned SDK probe took21.787s on the actual Linux node, longer
+than verify-devices'10s and the Android client's12s response waits. A real TLS
+regression with a31s upstream returned502 under the original gateway30s wait.
+Keep full SDK hashes and all resource/route/lease/version checks. Only allowed
+device-start responses now have gateway90s and client/verifier100s budgets.
+The client's TLS handshake and body retain12s; ordinary gateway requests
+retain30s. A timeout is still unconfirmed and never automatically replayed;
+202 remains submission, with actual terminal state read separately.
+Windows23 TLS/SDK/Java/network tests and Linux21 available TLS/SDK/network
+tests pass; Java is exercised on the existing Windows JDK, not a new Linux
+installation. The final local acceptance APK is built and signature-checked;
+PM §32.15 owns the separate native phone acknowledgement/recovery evidence.
+
+## 2026-12-17 — Verify closed sockets without mistaking TIME_WAIT for a leak
+
+Linux's existing EthernetSink test sometimes could not immediately bind its
+former port. A deterministic invalid-frame/peer-EOF probe showed thread dead,
+listener fd=-1, new connections refused and TCP state06 (TIME_WAIT), while
+plain bind returnedEADDRINUSE98. That kernel record is not a live listener.
+Keep frame/truncation/early-disconnect and thread-exit checks; assert the actual
+closed descriptor and refused connections instead of immediate port reuse.
+No production network path or SO_REUSEADDR behavior changes. Both final suites
+pass, and structure-mobile-port-before.log retains the discriminating evidence.
+
+## 2026-12-17 — Verify native device terminal state and preserve failed observations
+
+The final APK d85e06f5… and Agent99436406… completed the actual AOSP phone
+device-only journey with exit0: acknowledgement26.315s, native terminal message,
+independent cloud running/stopped, revoke/recreate, themes/rotation/font, offline
+read-only/manual reconnect/logout, zero cloud worker and normal emulator exit.
+The seven current device screenshots were refreshed; the owned scratch roots
+and processes are absent after exit. This closes PM §32.15's local response
+budget slice while retaining physical-phone and full Firefox acceptance.
+
+The first run's acknowledgement25.180s and backend running also passed, but its
+visible Stop assertion failed without a stage screenshot; the cause remains
+unconfirmed. Preserve that failure rather than naming a UI or connection cause.
+The existing verifier now checks the native terminal message before requiring
+the full-size enabled control, uses ordinary scroll when needed and captures
+failure state. Keep the original real-state, stop, recovery and cleanup checks.

@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -71,10 +72,15 @@ class Upstream(http.server.BaseHTTPRequestHandler):
         self.server.calls.append((self.command, self.path, dict(self.headers)))
         if self.command == "POST":
             self.rfile.read(int(self.headers.get("Content-Length", "0")))
-            self.close_connection = True
-            return
-        data = b'{"ok":true,"data":[]}'
-        self.send_response(200); self.send_header("Content-Type", "application/json")
+            delay = getattr(self.server, "start_delay", None)
+            if delay is None or self.path != "/v1/devices/device-1/start":
+                self.close_connection = True
+                return
+            time.sleep(delay)
+            status, data = 202, b'{"ok":true,"data":{"state":"starting"}}'
+        else:
+            status, data = 200, b'{"ok":true,"data":[]}'
+        self.send_response(status); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
 
 
@@ -91,8 +97,8 @@ class MobileGatewayTests(unittest.TestCase):
         self.stack.enter_context(serving(self.gateway))
         self.addCleanup(self.stack.close)
 
-    def request(self, method="GET", target="/v1/identity", **headers):
-        connection = http.client.HTTPSConnection("127.0.0.1", self.gateway.server_port, context=self.context, timeout=3)
+    def request(self, method="GET", target="/v1/identity", timeout=3, **headers):
+        connection = http.client.HTTPSConnection("127.0.0.1", self.gateway.server_port, context=self.context, timeout=timeout)
         try:
             connection.request(method, target, body="{}" if method == "POST" else None,
                 headers={"Authorization": "Bearer " + TOKEN, "Host":self.gateway.authority, **headers})
@@ -106,6 +112,18 @@ class MobileGatewayTests(unittest.TestCase):
         self.assertEqual(len(self.upstream.calls), 1)
         self.assertEqual(self.upstream.calls[0][2]["Host"], f"127.0.0.1:{self.upstream.server_port}")
         self.assertNotIn("X-Forwarded-Host", self.upstream.calls[0][2])
+
+    def test_device_start_waits_for_preflight_and_forwards_exactly_once(self):
+        self.upstream.start_delay = 31
+        version = '"' + 'ab' * 32 + '"'
+        code, reply = self.request("POST", "/v1/devices/device-1/start", timeout=40,
+            **{"If-Match": version, "Idempotency-Key": "slow-device-start"})
+        self.assertEqual(code, 202)
+        self.assertEqual(reply, {"ok": True, "data": {"state": "starting"}})
+        self.assertEqual(len(self.upstream.calls), 1)
+        self.assertEqual(self.upstream.calls[0][2]["If-Match"], version)
+        self.assertEqual(self.upstream.calls[0][2]["Idempotency-Key"], "slow-device-start")
+        self.assertEqual(self.request()[0], 200)
 
     def test_origin_host_and_non_management_routes_do_not_reach_agent(self):
         self.assertEqual(self.request(Origin="https://example.test")[0], 403)
@@ -283,6 +301,8 @@ class AndroidNetworkTests(unittest.TestCase):
                     with socket.create_connection(("127.0.0.1", sink.port), timeout=2) as connection:
                         for byte in payload:
                             connection.sendall(bytes([byte]))
+                        if expected == "size":
+                            self.assertEqual(connection.recv(1), b"")
                     sink.thread.join(timeout=2)
                     self.assertFalse(sink.thread.is_alive())
                     _, errors = sink.snapshot()
@@ -291,8 +311,11 @@ class AndroidNetworkTests(unittest.TestCase):
                         self.assertIn(expected, errors[0])
                     else:
                         self.assertEqual(errors, [])
-                with socket.socket() as reclaimed:
-                    reclaimed.bind(("127.0.0.1", sink.port))
+                self.assertEqual(sink.listener.fileno(), -1)
+                # TCP TIME_WAIT can retain this port after both sockets close.
+                with socket.socket() as observer:
+                    observer.settimeout(2)
+                    self.assertNotEqual(observer.connect_ex(("127.0.0.1", sink.port)), 0)
 
     def test_worker_reclaimed_before_connection_and_on_callback_failure(self):
         with self.network["EthernetSink"](5300) as sink:
