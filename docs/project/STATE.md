@@ -6,7 +6,7 @@ EW23–25 §42.9 index-Dj3bGjpg.js Win/GTK group keyboard, background rename, re
 EW23–25 §§43–43.2 Win/GTK history: 24 zoom/keyboard passes, 140 visits/expiry, Linux both real engines PASS. Agent guards unpublished/closed pages; Rust 14 each. 100k IPC WAL/IDN p95 Win270/Linux542ms (§43.1). No live-team rerun.
 AG14 Chromium queue: Win/GTK two native clients, both themes, revoke/rotation PASS (§§38.20.3–4). PG/Agent lifecycle rerun PASS. Firefox partitions remain; old driver foreground assertion retained.
 PM14/EW18 backup §28 Win/Linux26/25, Edge19 PASS. Both IPC retry + restart PASS. Win native backup/restore/warnings/pref rollback and GTK component rollback/retry PASS. Win1000 pass/2 ignored.
-EW05–08 local Gecko CRUD/transfer/next-start and exact FPI PASS both OS (§§40,44.2–4). Cookie Win66/Linux67. Release 10MiB/10k p95 Win Chromium/Gecko698/1750 GTK496/626ms (§44.1). App grant changes and stale replies PASS (synthetic transport §44.5). Next: combined partition qualification and isolated native build checks.
+EW05–08 local Gecko CRUD/transfer/next-start and exact FPI PASS both OS (§§40,44.2–4). Cookie Win66/Linux67. Release 10MiB/10k p95 Win Chromium/Gecko698/1750 GTK496/626ms (§44.1). App grant changes and stale replies PASS (synthetic transport §44.5). Combined partition refusal + unchanged peers PASS (§44.6). Next: isolated native builds.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -46,7 +46,7 @@ EW05–08 local Gecko CRUD/transfer/next-start and exact FPI PASS both OS (§§4
   checks when sources return. Old cores stay read-only unsupported. No installed-core replacement authorized here.
 - EW13 actual159 site Cookies, LocalStorage/IndexedDB clear and partition/container
   retention pass. CacheStorage read-only identity, IDB key-generator metadata,
-  FPI+CHIPS write qualification and single-origin HTTP-cache implementation open.
+  FPI+CHIPS writes (159 rejects both bits, §44.6) and single-origin HTTP cache open.
 - EW21 Chromium replace/restore and clean dual-core copy pass; Firefox deterministic
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.

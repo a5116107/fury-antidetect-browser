@@ -3956,3 +3956,10 @@ and presentation state from a previous grant even after access returns. A saved
 version has its own consent and request lifetime, independent of the choice of
 when to deliver a new import. The original transport and backend still enforce
 their own checks. App and component regressions are recorded in EW §44.5.
+
+## 2026-12-16 — Keep combined Firefox partitions read-only
+
+Both pinned 159 runtimes rejected each ancestor bit with the same incompatible
+attribute error. Compare complete native snapshots and the persisted peer before
+accepting that refusal as evidence. Keep combined writes open until a qualified
+native implementation preserves both identifiers. See EW §44.6.

@@ -2486,3 +2486,17 @@ GTK 首次失败是行定位器仅读无障碍名称，遗漏正文中的分区�
 残留以及选择立即导入后清除无响应。修复后九组检查通过，覆盖恢复权限、延迟刷新、
 错误顺序和两种主题尺寸，页面、控制台和网络错误为零。`node tools/test-updates.mjs`
 11 项通过。真实团队服务撤权限于原有证据，本次原生环境为本机。构建与读回见 §44.7。
+
+### 44.6 组合分区写入的拒绝边界（2026-12-16）
+
+`verify-environment-data.py --cookie-extension --gecko <159>` 在 Windows、Ubuntu
+各自的临时环境中检验了 `firstPartyDomain` 和 `partitionKey` 同时非空的行为。
+两种祖先位都返回指定的不兼容错误。逐项比较写入前后所有原生记录，内容相同。
+正常关闭浏览器后，以只读方式检查 SQLite，原 FPI 记录仍在。两端都打印
+`GECKO_COMBINED_PARTITION_GUARD: PASS`，临时目录回收通过。报告沿用
+`dist-win/gecko-cookie-extension-{nt,posix}.json`，组合断言只存位、分类和布尔量。
+Windows 首轮端点等待超时，保留 `gecko-cookie-extension-nt-start-failed.json`。
+单独复跑通过，超时原因尚未确定。
+
+现有精确身份保护保持生效。组合分区保持只读。EW05–08、EW13 和 AG14 中涉及
+写入的部分仍待支持该组合的原生实现通过逐条读回、同名记录保留和重启验收。

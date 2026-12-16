@@ -352,6 +352,22 @@ def qualify_cookie_extension(args):
                 for(const firstPartyDomain of ['first-a.invalid','first-b.invalid'])
                   await browser.cookies.set({...base,name:'fpi',value:firstPartyDomain,firstPartyDomain});
                 out.fpi=(await all()).filter(c=>c.name==='fpi');
+                phase='combined first-party and top-level partition rejection';
+                const snapshot=async()=>(await all()).map(c=>JSON.stringify(c)).sort();
+                const prior=await snapshot();
+                out.combined=[];
+                for(const bit of [false,true]){
+                  let reason='accepted';
+                  try {
+                    await browser.cookies.set({...base,name:'fpi',value:'combined',
+                      firstPartyDomain:'first-b.invalid',partitionKey:partition(bit)});
+                  } catch(error) {
+                    reason=error.message==="Partitioned cookies cannot have a 'firstPartyDomain' attribute."
+                      ?'incompatible_attributes':'unexpected_rejection';
+                  }
+                  const after=await snapshot();
+                  out.combined.push({bit,reason,unchanged:prior.length===after.length&&prior.every((c,i)=>c===after[i])});
+                }
                 phase='first-party domain delete';
                 await browser.cookies.remove({url:base.url,name:'fpi',firstPartyDomain:'first-a.invalid'});
                 out.fpiRemaining=(await all()).filter(c=>c.name==='fpi');
@@ -428,6 +444,11 @@ def qualify_cookie_extension(args):
                 assert len(remaining) == 1 and remaining[0]["partitionKey"]["hasCrossSiteAncestor"] is True, "Exact ancestor deletion changed its peer"
                 assert len(result["fpi"]) == 2 and len(result["fpiRemaining"]) == 1, "First-party-domain identities were flattened"
                 assert result["fpiRemaining"][0]["firstPartyDomain"] == "first-b.invalid", "First-party-domain peer was changed"
+                report["combined_partition"] = result["combined"]
+                assert result["combined"] == [
+                    {"bit": bit, "reason": "incompatible_attributes", "unchanged": True} for bit in (False, True)
+                ], "Combined partition behavior changed. Review the pinned native API and all affected peers."
+                report["limits"].append("The native setter rejects firstPartyDomain plus partitionKey with either ancestor bit. Combined records remain read-only.")
                 fields = {c["name"]: c for c in result["fields"]}
                 assert fields["fields"]["hostOnly"] and fields["fields"]["httpOnly"] and fields["fields"]["secure"], "Native flags were lost"
                 assert fields["fields"]["path"] == "/scope" and fields["fields"]["sameSite"] == "lax", "Native path/SameSite were lost"
@@ -448,7 +469,10 @@ def qualify_cookie_extension(args):
             assert values.get(b"roundtrip_octets") == values.get(b"raw_octets"), "Native roundtrip differs from the independent seed's persisted representation"
             report["persisted_values"]["native_roundtrip_matches"] = lossless
             assert len([row for row in persisted if row[0] == b"identity"]) == 6, "Container/partition persistence differs"
+            assert [value for name, value, _ in persisted if name == b"fpi"] == [b"first-b.invalid"], "Combined write changed the persisted first-party peer"
+            print("GECKO_COMBINED_PARTITION_GUARD: PASS (both ancestor bits rejected, native snapshot unchanged, persisted peer intact)", flush=True)
             report["checks"] = ["inactive containers", "top-level sites", "same-site ancestor bits", "first-party domains",
+                                "combined partition rejection and unchanged peers",
                                 "precise deletion and peer retention", "field fidelity", "independent HTTP byte seed and normal-close SQLite readback"]
             report["status"] = "qualified_candidate_only" if lossless else "identity_qualified_bytes_not_lossless"
             if not lossless:
