@@ -3555,6 +3555,38 @@ AG01由未开始转部分完成：此保存／启动数据边界及表单改错�
 位置与现有池回归是源码／保留证据，不宣称本轮已跑该额外实际池用例。原验收
 继续保留，界面内说明已经交付；AG01余项与其余全局功能继续开放。
 
+#### 38.15.2 AG01 Gecko 特权调试环境隔离（2026-12-17）
+
+资格检查在隔离 Camoufox159 中确认：宿主的 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`
+被原启动器继承后，普通 BiDi 会话可通过 `moz:scope=chrome` 枚举浏览器自身窗口。
+该变量不属于环境启动授权；沿 gecko.rs 原位从子进程环境删除，保留普通 content
+自动化和既有团队／扩展限制，不为读取存储打开浏览器系统权限或新增参数透传。
+
+沿现有 Cookie 生命周期夹具，将该变量仅置入测试 Agent 环境，真实断言 chrome
+请求不暴露系统窗口、content 页与普通脚本可读；两平台均执行正常 Cookie 启停、原数据
+保留和私有桥接回归。原失败与最终产物身份保留于 dist-win/gecko-system-access-*。
+不读取真实用户目录／秘密，退出回收自有浏览器和核心链接。该修复关闭一个 AG01
+限权子项，完整 Firefox 团队、扩展与 Playwright 资格仍按原定义开放。
+
+实际先红后绿：原 Agent 在完整生命周期夹具中失败于“继承变量暴露特权窗口”
+断言。启动器仅删除这一子进程继承变量后，两平台原生 BiDi 的 chrome 请求只
+得到普通 content 上下文，系统窗口未暴露，content 脚本可执行且 Services 不存在。
+首次后验脚本错把可选 `moz:scope` 当必有字段而报 KeyError；保留对应
+`windows-green.log`／`linux-green.log` 失败，改为核对实际返回的 context 集合
+和特权窗口缺失后，`windows-verified.log`／`linux-verified.log` 均退出 0。
+
+两平台完整私有 Cookie 桥接／六种同名分区身份／签名选择导入导出、其他环境与
+租约保留、超限设置回收、启动取消和正常关闭重开均通过；未放宽未知来源或组合
+分区限制。`cargo test --locked --offline -p fury-agent` 为 Windows 679、Linux
+687 通过／0 失败，各保留 2 项既有忽略；Python 语法和 Ruff E9/F 通过。沿原
+sidecar.mjs 同步两平台 Agent，标准输出中的 SHA 与其实际编译产物精确一致。
+
+最终 Windows 900 与 GTK 1280／900 普通界面也带着同一宿主测试变量运行：300KiB
+离线待应用草稿、键盘确认／取消、原保存版本、正常“启动并切换”、实际内核读回和
+两主题通过，三个清理标记均 PASS。日志为 `gecko-system-access-{windows,linux}-native.log`；
+源码、两个 Agent／sidecar 及当前 Desktop 的 SHA 在同前缀 `artifacts.json`。
+本地已验证交付与真正安装／外部团队服务仍分开记录，原总量 57＝27／17／13 不变。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

@@ -4028,3 +4028,20 @@ whole-jar partition limits. The actual Windows app rejects the removed command;
 ordinary save/cancel, import, both-core cleanup and real two-client PG authority,
 handoff, rotation and workspace isolation pass (EW §44.11). The timeout regression
 now covers the active manage method with its unchanged lifecycle budget.
+
+## 2026-12-17 — Do not inherit Gecko's browser-system opt-in
+
+The actual Camoufox159 BiDi session exposed chrome://browser windows when the
+parent Agent inherited MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1. Remove that environment
+entry only from the browser Command; leave the parent environment and ordinary
+content automation intact. Extend the existing Cookie lifecycle fixture with
+this parent opt-in and native content/chrome context checks. The original Agent
+fails; the final Windows/Linux Agents pass along with managed private Cookie
+bridge, exact peers, permissions, cancellation, normal close and cleanup.
+
+When system access is disabled, the optional moz:scope extension disappears;
+the native command ignores this extra parameter and returns ordinary contexts.
+Do not assume the marker is always present or demand a fabricated error. The
+first post-fix verifier failed with KeyError and remains evidence. Compare actual
+context identities and absence of browser chrome/Services instead. Final command
+results, source/artifact identity and remaining AG01 scope stay in PM §38.15.2.

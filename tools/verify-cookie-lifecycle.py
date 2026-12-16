@@ -24,6 +24,32 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def verify_gecko_system_scope(launched):
+    protocol = runpy.run_path(str(HERE / "verify-environment-data.py"))
+    wire = protocol["Wire"](launched["ws_endpoint"])
+    try:
+        wire.call("session.new", {"capabilities": {}})
+        pages = wire.call("browsingContext.getTree", {"moz:scope": "content"})["contexts"]
+        assert pages and all(not row["url"].startswith("chrome:") and row.get("moz:scope") != "chrome" for row in pages)
+        page = pages[0]["context"]
+        read = wire.call("script.evaluate", dict(expression="[typeof document.title, typeof globalThis.Services].join(',')", target=dict(context=page), awaitPromise=False))
+        assert read["type"] == "success" and read["result"]["value"] == "string,undefined"
+        try:
+            chrome = wire.call("browsingContext.getTree", {"moz:scope": "chrome"})["contexts"]
+        except protocol["ProtocolError"] as error:
+            assert str(error).startswith("browsingContext.getTree: unsupported operation"), "Chrome scope is denied by the native permission boundary"
+        else:
+            # With system access disabled, this native extension is absent and
+            # the extra parameter is ignored. Only ordinary contexts may return.
+            assert {row["context"] for row in chrome} == {row["context"] for row in pages}, "Inherited system-access opt-in exposed the browser's privileged contexts"
+            assert all(not row["url"].startswith("chrome:") and row.get("moz:scope") != "chrome" for row in chrome)
+    finally:
+        with contextlib.suppress(Exception):
+            wire.call("session.end")
+        wire.close()
+    print("GECKO_SYSTEM_ACCESS_ISOLATION: PASS (inherited opt-in stripped; no native privileged contexts or Services; ordinary content/script access retained)", flush=True)
+
+
 def verify_bridge(agent, profile, launched, home, front, exit_proxy):
     """Managed native identities, writes/readback and private relay integration."""
     wire_type = runpy.run_path(str(HERE / "verify-environment-data.py"))["Wire"]
@@ -234,6 +260,8 @@ def run(args):
                                                                   {"check.invalid:80": origin.server_address,
                                                                    exit_name: exit_proxy.server_address})))
         agent = helper["Agent"](args.agent.resolve(), args.core.resolve(), home)
+        # A host-side test/development opt-in must never expand a product run.
+        agent.env["MOZ_REMOTE_ALLOW_SYSTEM_ACCESS"] = "1"
         for proxy in (front, exit_proxy):
             proxy.watch_cookie_bridge = True
             proxy.cookie_bridge_seen = False
@@ -299,6 +327,8 @@ def run(args):
                     saved.update(proxy_pool_id=pool_id, allow_no_proxy=False)
                     agent.call("profiles.upsert", saved)
                 launched = agent.call("profile.launch", dict(id=ids[0], cdp=True, headless=True))
+                if engine == "GECKO":
+                    verify_gecko_system_scope(launched)
                 if args.gecko_bridge:
                     lease = pool_member()["lease_id"]
                     assert pool_member()["lease_state"] == "active"

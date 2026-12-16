@@ -252,7 +252,9 @@ pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
     cmd.arg("-wait-for-browser");
     cmd.args(["-no-remote", "-new-instance", "-profile"])
         .arg(spec.user_data_dir)
-        .stdin(Stdio::null());
+        .stdin(Stdio::null())
+        // A host's development opt-in must not grant browser-system execution.
+        .env_remove("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS");
     // Never inherit stale configuration chunks from a caller's environment.
     for (key, _) in std::env::vars_os() {
         if key
