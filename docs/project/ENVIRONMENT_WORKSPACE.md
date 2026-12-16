@@ -2860,3 +2860,24 @@ Windows Agent／sidecar SHA-256 为
 Python AST、Ruff E9,F、diff 和新增 TODO／忽略／调试宏检查通过；自有夹具均退出
 并回收，保留复用缓存及上述最小证据。该清理子项完成；原 57 项仍为 27 已验收／
 17 部分／13 待完成，原生资格、团队及其余父项缺口保持，实际安装和外部部署另行验收。
+
+### 44.16 EW25 Agent 测试结构与环境锁清理（2026-12-17）
+
+继续剩余测试诊断。两个写 FURY_HOME 的异步测试在执行器内获取全局同步锁；
+改由同步测试入口先持锁，再运行本测试的 current-thread Tokio runtime，保留原
+串行环境边界和恢复／真实代理断言。Gecko、MCP tasks 的原测试模块移至文件末尾；
+Gecko 的常量断言改为实际 release() 是否符合当前平台，不删除平台资格检查。
+只调整测试，不新增生产入口或忽略。验收为两平台对应五处诊断归零、完整 Agent
+回归及变更结构检查通过；复用 §44.15 的未变生产代码运行证据，不冒称修复间歇失败。
+
+最终两平台 `cargo clippy --locked --offline -p fury-agent --all-targets
+--message-format=json -- -D clippy::await_holding_lock -D clippy::items_after_test_module
+-D clippy::assertions_on_constants` 均退出 0，五处目标诊断归零；其余 Agent 为
+Windows10／Linux11，共享库仍 7。完整 `cargo test --locked --offline -p fury-agent`
+分别 679／687 通过，零失败，各 2 项既有忽略；原核心数据恢复、FURY_HOME 还原、
+真实本地 CONNECT／Geo、Gecko 资格和 MCP 脱敏／信任边界测试均通过。
+四文件的生产部分与上一提交逐字去空白比对一致，测试名称及数量保持；无新增
+allow／TODO／宏调试或重复实现。模块移动时曾带走 endpoint 的说明注释，编译
+检查发现后归位；修正后的两平台检查及完整回归通过，原失败保留在 before 日志。
+最小证据沿 `dist-win/test-structure-*`，`artifacts.json` 绑定最终四文件及生产等价
+核对；本节只关闭测试清理子项，不将已有 lint 忽略或剩余 Agent 诊断写成全仓库归零。

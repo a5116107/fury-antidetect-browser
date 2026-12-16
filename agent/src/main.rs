@@ -672,70 +672,76 @@ mod cli_exit_context_tests {
         assert!(!format!("{:#}", result.unwrap_err()).contains("TOKEN_SECRET"));
     }
 
-    #[tokio::test]
-    async fn the_shared_exit_checker_reads_geo_through_the_cli_proxy() {
+    #[test]
+    fn the_shared_exit_checker_reads_geo_through_the_cli_proxy() {
         let _env = crate::ENV.lock().unwrap_or_else(|error| error.into_inner());
-        let home = crate::tmp::TempDir::new("cli-exit-context");
-        let old_home = std::env::var_os("FURY_HOME");
-        unsafe { std::env::set_var("FURY_HOME", &*home) };
-        struct RestoreHome(Option<std::ffi::OsString>);
-        impl Drop for RestoreHome {
-            fn drop(&mut self) {
-                unsafe {
-                    match self.0.take() {
-                        Some(value) => std::env::set_var("FURY_HOME", value),
-                        None => std::env::remove_var("FURY_HOME"),
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let home = crate::tmp::TempDir::new("cli-exit-context");
+                let old_home = std::env::var_os("FURY_HOME");
+                unsafe { std::env::set_var("FURY_HOME", &*home) };
+                struct RestoreHome(Option<std::ffi::OsString>);
+                impl Drop for RestoreHome {
+                    fn drop(&mut self) {
+                        unsafe {
+                            match self.0.take() {
+                                Some(value) => std::env::set_var("FURY_HOME", value),
+                                None => std::env::remove_var("FURY_HOME"),
+                            }
+                        }
                     }
                 }
-            }
-        }
-        let _restore_home = RestoreHome(old_home);
+                let _restore_home = RestoreHome(old_home);
 
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let fixture = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let connect = read_head(&mut stream).await;
-            assert!(connect.starts_with("CONNECT example.test:80 "), "{connect}");
-            stream
-                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-                .await
-                .unwrap();
+                let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                    .await
+                    .unwrap();
+                let port = listener.local_addr().unwrap().port();
+                let fixture = tokio::spawn(async move {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let connect = read_head(&mut stream).await;
+                    assert!(connect.starts_with("CONNECT example.test:80 "), "{connect}");
+                    stream
+                        .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                        .await
+                        .unwrap();
 
-            let request = read_head(&mut stream).await;
-            assert!(request.starts_with("GET "), "{request}");
-            assert!(request.contains("/geo"), "{request}");
-            let body = r#"{"ip":"203.0.113.42","country":"SG","timezone":"Asia/Singapore","loc":"1.3521,103.8198"}"#;
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            stream.write_all(response.as_bytes()).await.unwrap();
-        });
+                    let request = read_head(&mut stream).await;
+                    assert!(request.starts_with("GET "), "{request}");
+                    assert!(request.contains("/geo"), "{request}");
+                    let body = r#"{"ip":"203.0.113.42","country":"SG","timezone":"Asia/Singapore","loc":"1.3521,103.8198"}"#;
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    stream.write_all(response.as_bytes()).await.unwrap();
+                });
 
-        let upstream = Upstream::Http {
-            host: "127.0.0.1".into(),
-            port,
-            auth: None,
-            tls: false,
-        };
-        let facts = ipc::Agent::resolve_exit(Some(upstream), Some("http://example.test/geo"))
-            .await
-            .unwrap();
-        fixture.await.unwrap();
+                let upstream = Upstream::Http {
+                    host: "127.0.0.1".into(),
+                    port,
+                    auth: None,
+                    tls: false,
+                };
+                let facts = ipc::Agent::resolve_exit(Some(upstream), Some("http://example.test/geo"))
+                    .await
+                    .unwrap();
+                fixture.await.unwrap();
 
-        assert_eq!(facts.ip.as_deref(), Some("203.0.113.42"));
-        assert_eq!(facts.country.as_deref(), Some("SG"));
-        assert_eq!(facts.timezone.as_deref(), Some("Asia/Singapore"));
-        assert_eq!(facts.location.as_deref(), Some("1.3521,103.8198"));
-        let (context, _) = launch_profile_context(None, None, None, None, Some(&facts));
-        assert_eq!(context.timezone, "Asia/Singapore");
-        assert_eq!(context.geolocation, Some((1.3521, 103.8198)));
+                assert_eq!(facts.ip.as_deref(), Some("203.0.113.42"));
+                assert_eq!(facts.country.as_deref(), Some("SG"));
+                assert_eq!(facts.timezone.as_deref(), Some("Asia/Singapore"));
+                assert_eq!(facts.location.as_deref(), Some("1.3521,103.8198"));
+                let (context, _) = launch_profile_context(None, None, None, None, Some(&facts));
+                assert_eq!(context.timezone, "Asia/Singapore");
+                assert_eq!(context.geolocation, Some((1.3521, 103.8198)));
 
-        drop(_restore_home);
-        home.close().await;
+                drop(_restore_home);
+                home.close().await;
+            });
     }
 }
 

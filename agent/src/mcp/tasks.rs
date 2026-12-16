@@ -42,49 +42,6 @@ fn summary(task: &Value) -> Value {
         "runs":runs})
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn local_task_projection_omits_sources_bindings_notes_and_raw_errors() {
-        let task = json!({"id":"t","revision":1,"spec":{"action":"workflow","name":"Named task","request_id":"r",
-            "workflow":{"id":"w","version":1,"digest":"d","definition":{"script":{"source":"MCP_SOURCE_SECRET"}},"bindings":{"password":"MCP_BINDING_SECRET"}}},
-            "targets":[{"id":"p","name":"Profile","origin":"local"}],
-            "notes":"MCP_NOTES_SECRET","history":[{"id":"run","state":"failed","code":"MCP_RAW_SECRET https://user:pass@host"}]});
-        assert!(local_task(&task));
-        let text = summary(&task).to_string();
-        for secret in [
-            "MCP_SOURCE_SECRET",
-            "MCP_BINDING_SECRET",
-            "MCP_NOTES_SECRET",
-            "MCP_RAW_SECRET",
-            "user:pass",
-        ] {
-            assert!(!text.contains(secret));
-        }
-        let mut remote = task.clone();
-        remote["targets"][0]["origin"] = json!("team");
-        assert!(!local_task(&remote));
-        remote = task.clone();
-        remote["targets"][0]["resource"] = json!("device");
-        assert!(!local_task(&remote));
-    }
-
-    #[test]
-    fn only_matching_trusted_non_secret_versions_are_eligible() {
-        let mut version = json!({"digest":"a","graph":{"inputs":[],"script":{"source":"hidden","use_credentials":false}}});
-        assert!(!eligible(&version, &json!({})));
-        let doc = json!({"script_trust":{"digest":"a"}});
-        assert!(eligible(&version, &doc));
-        version["graph"]["script"]["use_credentials"] = json!(true);
-        assert!(!eligible(&version, &doc));
-        version["graph"]["script"] = Value::Null;
-        version["graph"]["inputs"] = json!([{"kind":"secret"}]);
-        assert!(!eligible(&version, &doc));
-    }
-}
-
 pub(super) async fn call(backend: &Backend, method: &str, args: &Value) -> Result<Value> {
     match method {
         "fury_list_workflows" => {
@@ -263,5 +220,48 @@ pub(super) async fn call(backend: &Backend, method: &str, args: &Value) -> Resul
             )
         }
         _ => anyhow::bail!("Unsupported workflow tool"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_task_projection_omits_sources_bindings_notes_and_raw_errors() {
+        let task = json!({"id":"t","revision":1,"spec":{"action":"workflow","name":"Named task","request_id":"r",
+            "workflow":{"id":"w","version":1,"digest":"d","definition":{"script":{"source":"MCP_SOURCE_SECRET"}},"bindings":{"password":"MCP_BINDING_SECRET"}}},
+            "targets":[{"id":"p","name":"Profile","origin":"local"}],
+            "notes":"MCP_NOTES_SECRET","history":[{"id":"run","state":"failed","code":"MCP_RAW_SECRET https://user:pass@host"}]});
+        assert!(local_task(&task));
+        let text = summary(&task).to_string();
+        for secret in [
+            "MCP_SOURCE_SECRET",
+            "MCP_BINDING_SECRET",
+            "MCP_NOTES_SECRET",
+            "MCP_RAW_SECRET",
+            "user:pass",
+        ] {
+            assert!(!text.contains(secret));
+        }
+        let mut remote = task.clone();
+        remote["targets"][0]["origin"] = json!("team");
+        assert!(!local_task(&remote));
+        remote = task.clone();
+        remote["targets"][0]["resource"] = json!("device");
+        assert!(!local_task(&remote));
+    }
+
+    #[test]
+    fn only_matching_trusted_non_secret_versions_are_eligible() {
+        let mut version = json!({"digest":"a","graph":{"inputs":[],"script":{"source":"hidden","use_credentials":false}}});
+        assert!(!eligible(&version, &json!({})));
+        let doc = json!({"script_trust":{"digest":"a"}});
+        assert!(eligible(&version, &doc));
+        version["graph"]["script"]["use_credentials"] = json!(true);
+        assert!(!eligible(&version, &doc));
+        version["graph"]["script"] = Value::Null;
+        version["graph"]["inputs"] = json!([{"kind":"secret"}]);
+        assert!(!eligible(&version, &doc));
     }
 }

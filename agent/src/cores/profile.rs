@@ -241,67 +241,73 @@ pub fn purge(id: &str) -> Result<()> {
 mod tests {
     use super::*;
     use futures_util::FutureExt;
-    #[tokio::test]
-    async fn interrupted_restore_recovers_original_data_pin_and_unrelated_metadata() {
+    #[test]
+    fn interrupted_restore_recovers_original_data_pin_and_unrelated_metadata() {
         let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let root = crate::tmp::TempDir::new("core-profile-recovery");
-        let before = std::env::var_os("FURY_HOME");
-        std::env::set_var("FURY_HOME", &*root);
-        let store = Store::open_for_tests(&root.join("fixture.db"))
-            .await
-            .unwrap();
-        let outcome=std::panic::AssertUnwindSafe(async{
-        let mut profile:crate::store::Profile=serde_json::from_value(serde_json::json!({"id":"","project_id":null,"name":"Keep name","notes":"Keep notes","tags":["keep"],"persona_id":"win11-rtx4060-1920x1080","fp_seed":17,"start_urls":[],"status":"","timezone":"Etc/UTC","languages":["en"],"overrides":{"core_version":"158.0.8127.89"},"last_opened_at":null})).unwrap();
-        profile.id=store.upsert_profile(&profile).await.unwrap();let id=&profile.id;
-        let(file,backup,incoming)=paths(id).unwrap();let original=crate::paths::profile_dir(id);let displaced=backup.with_extension("restoring");
-        std::fs::create_dir_all(&backup).unwrap();std::fs::write(backup.join("data"),b"ORIGINAL").unwrap();
-        std::fs::create_dir_all(&original).unwrap();std::fs::write(original.join("data"),b"NEW").unwrap();
-        let value=Recovery{schema:1,old:Some("157.0.8103.39".into()),selected:"158.0.8127.89".into(),committed:true,restoring:true};persist(&file,&value).unwrap();
-        // Crash after the first restoration rename: both saved copies remain.
-        std::fs::rename(&original,&displaced).unwrap();std::fs::create_dir(&incoming).unwrap();
-        recover_interrupted(&store,id).await.unwrap();
-        let recovered=store.profile(id).await.unwrap().unwrap();
-        assert_eq!(recovered.overrides.core_version.as_deref(),Some("157.0.8103.39"));
-        assert_eq!(recovered.name,"Keep name");assert_eq!(recovered.notes,"Keep notes");assert_eq!(recovered.tags,vec!["keep"]);
-        assert_eq!(std::fs::read(original.join("data")).unwrap(),b"ORIGINAL");
-        assert!(!file.exists()&&!backup.exists()&&!incoming.exists()&&!displaced.exists());
-        // A committed rollback copy is not implicitly accepted/deleted.
-        std::fs::create_dir(&backup).unwrap();std::fs::write(backup.join("data"),b"KEEP_COPY").unwrap();
-        persist(&file,&Recovery{restoring:false,..value}).unwrap();
-        assert!(keep(id,false).is_err());assert!(restore(&store,id,false).await.is_err());
-        assert_eq!(std::fs::read(backup.join("data")).unwrap(),b"KEEP_COPY");keep(id,true).unwrap();
-        assert!(!backup.exists()&&!file.exists());
-        // A crash after accepting the candidate can leave its journal after
-        // the old copy has been removed. Never revert only the version pin.
-        let mut current=store.profile(id).await.unwrap().unwrap();
-        current.overrides.core_version=Some("158.0.8127.89".into());
-        store.upsert_profile(&current).await.unwrap();
-        std::fs::write(original.join("data"),b"ACCEPTED_NEW_DATA").unwrap();
-        persist(&file,&Recovery{schema:1,old:Some("157.0.8103.39".into()),selected:"158.0.8127.89".into(),committed:true,restoring:false}).unwrap();
-        let error=restore(&store,id,true).await.expect_err("A missing rollback copy must not change the pin");
-        assert!(error.to_string().contains("core.backupMissing"));
-        assert_eq!(store.profile(id).await.unwrap().unwrap().overrides.core_version.as_deref(),Some("158.0.8127.89"));
-        assert_eq!(std::fs::read(original.join("data")).unwrap(),b"ACCEPTED_NEW_DATA");
-        assert!(!status(id).unwrap().unwrap().restoring);
-        // Missing source trees must not release the only displaced data, even
-        // when a previous restore had already recorded its in-progress state.
-        std::fs::rename(&original,&displaced).unwrap();
-        let mut journal=status(id).unwrap().unwrap();journal.restoring=true;persist(&file,&journal).unwrap();
-        assert!(restore(&store,id,true).await.unwrap_err().to_string().contains("core.backupMissing"));
-        assert_eq!(std::fs::read(displaced.join("data")).unwrap(),b"ACCEPTED_NEW_DATA");
-        assert_eq!(store.profile(id).await.unwrap().unwrap().overrides.core_version.as_deref(),Some("158.0.8127.89"));
-        std::fs::rename(&displaced,&original).unwrap();
-        journal.restoring=false;persist(&file,&journal).unwrap();
-        keep(id,true).unwrap();
-        assert!(!file.exists());
-        }).catch_unwind().await;
-        store.close_for_tests().await;
-        match before {
-            Some(v) => std::env::set_var("FURY_HOME", v),
-            None => std::env::remove_var("FURY_HOME"),
-        };
-        if let Err(panic) = outcome {
-            std::panic::resume_unwind(panic);
-        }
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let root = crate::tmp::TempDir::new("core-profile-recovery");
+                let before = std::env::var_os("FURY_HOME");
+                std::env::set_var("FURY_HOME", &*root);
+                let store = Store::open_for_tests(&root.join("fixture.db"))
+                    .await
+                    .unwrap();
+                let outcome=std::panic::AssertUnwindSafe(async{
+                let mut profile:crate::store::Profile=serde_json::from_value(serde_json::json!({"id":"","project_id":null,"name":"Keep name","notes":"Keep notes","tags":["keep"],"persona_id":"win11-rtx4060-1920x1080","fp_seed":17,"start_urls":[],"status":"","timezone":"Etc/UTC","languages":["en"],"overrides":{"core_version":"158.0.8127.89"},"last_opened_at":null})).unwrap();
+                profile.id=store.upsert_profile(&profile).await.unwrap();let id=&profile.id;
+                let(file,backup,incoming)=paths(id).unwrap();let original=crate::paths::profile_dir(id);let displaced=backup.with_extension("restoring");
+                std::fs::create_dir_all(&backup).unwrap();std::fs::write(backup.join("data"),b"ORIGINAL").unwrap();
+                std::fs::create_dir_all(&original).unwrap();std::fs::write(original.join("data"),b"NEW").unwrap();
+                let value=Recovery{schema:1,old:Some("157.0.8103.39".into()),selected:"158.0.8127.89".into(),committed:true,restoring:true};persist(&file,&value).unwrap();
+                // Crash after the first restoration rename: both saved copies remain.
+                std::fs::rename(&original,&displaced).unwrap();std::fs::create_dir(&incoming).unwrap();
+                recover_interrupted(&store,id).await.unwrap();
+                let recovered=store.profile(id).await.unwrap().unwrap();
+                assert_eq!(recovered.overrides.core_version.as_deref(),Some("157.0.8103.39"));
+                assert_eq!(recovered.name,"Keep name");assert_eq!(recovered.notes,"Keep notes");assert_eq!(recovered.tags,vec!["keep"]);
+                assert_eq!(std::fs::read(original.join("data")).unwrap(),b"ORIGINAL");
+                assert!(!file.exists()&&!backup.exists()&&!incoming.exists()&&!displaced.exists());
+                // A committed rollback copy is not implicitly accepted/deleted.
+                std::fs::create_dir(&backup).unwrap();std::fs::write(backup.join("data"),b"KEEP_COPY").unwrap();
+                persist(&file,&Recovery{restoring:false,..value}).unwrap();
+                assert!(keep(id,false).is_err());assert!(restore(&store,id,false).await.is_err());
+                assert_eq!(std::fs::read(backup.join("data")).unwrap(),b"KEEP_COPY");keep(id,true).unwrap();
+                assert!(!backup.exists()&&!file.exists());
+                // A crash after accepting the candidate can leave its journal after
+                // the old copy has been removed. Never revert only the version pin.
+                let mut current=store.profile(id).await.unwrap().unwrap();
+                current.overrides.core_version=Some("158.0.8127.89".into());
+                store.upsert_profile(&current).await.unwrap();
+                std::fs::write(original.join("data"),b"ACCEPTED_NEW_DATA").unwrap();
+                persist(&file,&Recovery{schema:1,old:Some("157.0.8103.39".into()),selected:"158.0.8127.89".into(),committed:true,restoring:false}).unwrap();
+                let error=restore(&store,id,true).await.expect_err("A missing rollback copy must not change the pin");
+                assert!(error.to_string().contains("core.backupMissing"));
+                assert_eq!(store.profile(id).await.unwrap().unwrap().overrides.core_version.as_deref(),Some("158.0.8127.89"));
+                assert_eq!(std::fs::read(original.join("data")).unwrap(),b"ACCEPTED_NEW_DATA");
+                assert!(!status(id).unwrap().unwrap().restoring);
+                // Missing source trees must not release the only displaced data, even
+                // when a previous restore had already recorded its in-progress state.
+                std::fs::rename(&original,&displaced).unwrap();
+                let mut journal=status(id).unwrap().unwrap();journal.restoring=true;persist(&file,&journal).unwrap();
+                assert!(restore(&store,id,true).await.unwrap_err().to_string().contains("core.backupMissing"));
+                assert_eq!(std::fs::read(displaced.join("data")).unwrap(),b"ACCEPTED_NEW_DATA");
+                assert_eq!(store.profile(id).await.unwrap().unwrap().overrides.core_version.as_deref(),Some("158.0.8127.89"));
+                std::fs::rename(&displaced,&original).unwrap();
+                journal.restoring=false;persist(&file,&journal).unwrap();
+                keep(id,true).unwrap();
+                assert!(!file.exists());
+                }).catch_unwind().await;
+                store.close_for_tests().await;
+                match before {
+                    Some(v) => std::env::set_var("FURY_HOME", v),
+                    None => std::env::remove_var("FURY_HOME"),
+                };
+                if let Err(panic) = outcome {
+                    std::panic::resume_unwind(panic);
+                }
+            });
     }
 }

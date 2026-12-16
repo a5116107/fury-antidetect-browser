@@ -281,67 +281,6 @@ pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
     Ok(child)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn kernel_ids_remain_distinct_and_bounded() {
-        assert_eq!(fury_shared::overrides::camoufox_version(ID), Some(159));
-        for bad in [
-            "camoufox-../159",
-            "camoufox-0159.0-beta.43",
-            "camoufox-159.0-beta.043",
-            "camoufox-159.0-beta.43/..",
-        ] {
-            assert!(!fury_shared::overrides::valid_core_version(bad), "{bad}");
-        }
-        assert!(fury_shared::overrides::valid_core_version("158.0.8127.89"));
-        if let Some(release) = release() {
-            assert!(release.download_url().contains("/daijro/camoufox/"));
-            assert!(!release.recommended);
-        } else {
-            assert!(!cfg!(all(target_arch="x86_64",any(windows,target_os="linux"))));
-        }
-    }
-    #[test]
-    fn real_profile_formats_are_never_interchangeable() {
-        let dir = crate::tmp::TempDir::new("engine-boundary");
-        std::fs::create_dir(dir.join("Default")).unwrap();
-        assert!(check_profile(&dir, true).is_err());
-        assert!(check_profile(&dir, false).is_ok());
-        let other = crate::tmp::TempDir::new("gecko-boundary");
-        std::fs::write(other.join("compatibility.ini"), b"Gecko").unwrap();
-        assert!(check_profile(&other, false).is_err());
-        assert!(check_profile(&other, true).is_ok());
-    }
-    #[test]
-    fn configured_languages_and_timezone_use_native_gecko_fields() {
-        let source = json!({"navigator":{"userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64)","languages":["en-US","en"]},"locale":{"timezone":"America/New_York"}});
-        let (native, prefs) = configuration(&source).unwrap();
-        assert_eq!(
-            native["navigator.languages"],
-            source["navigator"]["languages"]
-        );
-        assert_eq!(native["navigator.language"], "en-US");
-        assert_eq!(native["timezone"], "America/New_York");
-        assert_eq!(prefs["intl.accept_languages"], "en-US, en");
-        assert!(native["navigator.userAgent"]
-            .as_str()
-            .unwrap()
-            .contains("Firefox/159.0"));
-        assert!(native.get("clientHints").is_none());
-    }
-    #[test]
-    fn native_coordinates_and_hidden_fonts_follow_the_existing_profile_settings() {
-        let source = json!({"navigator":{"userAgent":"Windows NT 10.0","languages":["en-US"]},"fonts":["Arial","Cambria"],"fontsHidden":["ARIAL"],"geolocation":{"latitude":1.25,"longitude":2.5,"accuracy":1000}});
-        let (native, _) = configuration(&source).unwrap();
-        assert_eq!(native["geolocation:latitude"], 1.25);
-        assert_eq!(native["geolocation:longitude"], 2.5);
-        assert_eq!(native["geolocation:accuracy"], 1000);
-        assert_eq!(native["fonts"], json!(["Cambria"]));
-    }
-}
-
 /// Firefox's own profile marker, loopback-only and bounded; no guessed CDP URL.
 pub async fn endpoint(dir: &Path) -> Option<(u16, String)> {
     for _ in 0..200 {
@@ -392,4 +331,65 @@ pub fn expected(source: &Value) -> Result<Value> {
     expected["engine"] = json!("gecko");
     expected["engine_major"] = json!(159);
     Ok(expected)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn kernel_ids_remain_distinct_and_bounded() {
+        assert_eq!(fury_shared::overrides::camoufox_version(ID), Some(159));
+        for bad in [
+            "camoufox-../159",
+            "camoufox-0159.0-beta.43",
+            "camoufox-159.0-beta.043",
+            "camoufox-159.0-beta.43/..",
+        ] {
+            assert!(!fury_shared::overrides::valid_core_version(bad), "{bad}");
+        }
+        assert!(fury_shared::overrides::valid_core_version("158.0.8127.89"));
+        let native_release = release();
+        assert_eq!(native_release.is_some(), cfg!(all(target_arch="x86_64",any(windows,target_os="linux"))));
+        if let Some(release) = native_release {
+            assert!(release.download_url().contains("/daijro/camoufox/"));
+            assert!(!release.recommended);
+        }
+    }
+    #[test]
+    fn real_profile_formats_are_never_interchangeable() {
+        let dir = crate::tmp::TempDir::new("engine-boundary");
+        std::fs::create_dir(dir.join("Default")).unwrap();
+        assert!(check_profile(&dir, true).is_err());
+        assert!(check_profile(&dir, false).is_ok());
+        let other = crate::tmp::TempDir::new("gecko-boundary");
+        std::fs::write(other.join("compatibility.ini"), b"Gecko").unwrap();
+        assert!(check_profile(&other, false).is_err());
+        assert!(check_profile(&other, true).is_ok());
+    }
+    #[test]
+    fn configured_languages_and_timezone_use_native_gecko_fields() {
+        let source = json!({"navigator":{"userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64)","languages":["en-US","en"]},"locale":{"timezone":"America/New_York"}});
+        let (native, prefs) = configuration(&source).unwrap();
+        assert_eq!(
+            native["navigator.languages"],
+            source["navigator"]["languages"]
+        );
+        assert_eq!(native["navigator.language"], "en-US");
+        assert_eq!(native["timezone"], "America/New_York");
+        assert_eq!(prefs["intl.accept_languages"], "en-US, en");
+        assert!(native["navigator.userAgent"]
+            .as_str()
+            .unwrap()
+            .contains("Firefox/159.0"));
+        assert!(native.get("clientHints").is_none());
+    }
+    #[test]
+    fn native_coordinates_and_hidden_fonts_follow_the_existing_profile_settings() {
+        let source = json!({"navigator":{"userAgent":"Windows NT 10.0","languages":["en-US"]},"fonts":["Arial","Cambria"],"fontsHidden":["ARIAL"],"geolocation":{"latitude":1.25,"longitude":2.5,"accuracy":1000}});
+        let (native, _) = configuration(&source).unwrap();
+        assert_eq!(native["geolocation:latitude"], 1.25);
+        assert_eq!(native["geolocation:longitude"], 2.5);
+        assert_eq!(native["geolocation:accuracy"], 1000);
+        assert_eq!(native["fonts"], json!(["Cambria"]));
+    }
 }

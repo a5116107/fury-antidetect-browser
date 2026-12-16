@@ -4106,3 +4106,16 @@ Use the existing Agent Stop once and require stopped=true and forced=false;
 actual restored Cookie/LocalStorage verifies durable normal closure on both OSes.
 Do not retry or ignore profile.operationBusy, relax mutual exclusion, or load
 the whole health verifier just to duplicate the Agent's implemented lifecycle.
+
+## 2026-12-17 — Serialize test environments before entering their async runtime
+
+Two Agent tests used the synchronous process-wide ENV mutex inside tokio::test.
+Keep that shared lock and acquire it in a synchronous test entry before starting
+the test's current-thread runtime. Do not give the tests independent environment
+locks or suppress the diagnostic. The original recovery, environment restoration
+and actual local CONNECT/Geo assertions remain; complete Windows/Linux suites
+pass with 679/687 tests and two existing ignored cases each. Move the existing
+Gecko/MCP tasks test modules to the end and compare actual release availability
+with the platform condition. Production code and test identities remain equal;
+five selected diagnostics disappear, with Agent10/11 and shared7 still open.
+EW §44.16 records the precise strict categories and source/evidence identity.
