@@ -1,0 +1,443 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Normal GTK controls against the team verifier's disposable Server and Agents."""
+
+import contextlib
+from http.cookies import SimpleCookie
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import time
+from types import SimpleNamespace
+from uuid import UUID
+
+HERE = Path(__file__).resolve().parent
+RIGHTS = ["view", "launch", "export_cookies", "manage_site_data"]
+PROJECT = "Independent GTK team project"
+PROFILE = "Team next-start GTK fixture"
+OWNER = "gtk-cookie-owner@example.test"
+MEMBER = "gtk-cookie-member@example.test"
+
+
+def run(args, home, base, api, sql, helpers):
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Atspi, Gdk, GLib
+
+    assert os.name != "nt" and home.is_relative_to(args.session_root)
+    assert os.environ.get("DISPLAY", "").startswith("127.0.0.1:") and os.environ.get("XAUTHORITY")
+    assert base.startswith("http://127.0.0.1:")
+    linux = runpy.run_path(str(HERE / "verify-linux.py"))
+    client = runpy.run_path(str(HERE / "verify-focus.py"))
+    wait = client["wait"]
+
+    def controls(desktop, nodes):
+        button_roles = (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)
+        entry_roles = (Atspi.Role.ENTRY, Atspi.Role.TEXT, Atspi.Role.PASSWORD_TEXT)
+
+        def match(label, roles, *, prefix=False, enabled=None, within=None, actionable=False):
+            try:
+                for node in nodes():
+                    if roles and node.get_role() not in roles:
+                        continue
+                    name = node.get_name().strip()
+                    if not name and not roles and (interface := node.get_text_iface()):
+                        name = Atspi.Text.get_text(interface, 0, -1).strip()
+                    if not (name == label or (prefix and name.startswith(label))):
+                        continue
+                    if actionable:
+                        action = node.get_action_iface()
+                        if action is None or action.get_n_actions() < 1:
+                            continue
+                    if enabled is not None:
+                        state = node.get_state_set()
+                        if state.contains(Atspi.StateType.ENABLED) != enabled:
+                            continue
+                    if within is not None:
+                        parent = node.get_parent()
+                        while parent is not None and not within(parent):
+                            parent = parent.get_parent()
+                        if parent is None:
+                            continue
+                    return node
+            except GLib.GError as error:
+                if error.domain != "atspi_error":
+                    raise
+            return None
+
+        def find(label, roles=(), **options):
+            def locate():
+                assert desktop.poll() is None, "The owned GTK client exited"
+                return match(label, roles, **options)
+            return wait(locate, f"Native team control: {label}", 18)
+
+        def click(label, roles=button_roles, *, key=None, **options):
+            node = find(label, roles, enabled=True, actionable=key is None, **options)
+            component = node.get_component_iface()
+            if not node.get_state_set().contains(Atspi.StateType.SHOWING):
+                component.scroll_to(Atspi.ScrollType.ANYWHERE)
+            if key is None:
+                assert node.get_action_iface().do_action(0), label
+            else:
+                assert component.grab_focus(), label
+                wait(lambda: node.get_state_set().contains(Atspi.StateType.FOCUSED),
+                     f"Keyboard focus: {label}", 4)
+                linux["owned_window"](desktop.pid, key=key)
+            return node
+
+        def fill(label, value):
+            field = find(label, entry_roles, prefix=True, enabled=True)
+            linux["type_input"](desktop.pid, field, value)
+            if field.get_role() != Atspi.Role.PASSWORD_TEXT:
+                assert Atspi.Text.get_text(field.get_text_iface(), 0, -1) == str(value), label
+
+        def settings(action):
+            click("Settings")
+            action()
+            click("Done")
+
+        def team_option(label):
+            click("Settings")
+            click("Team server", (Atspi.Role.PAGE_TAB, *button_roles))
+            click(label)
+
+        def checked(label):
+            field = find(label, (Atspi.Role.CHECK_BOX,))
+            if not field.get_state_set().contains(Atspi.StateType.CHECKED):
+                click(label, (Atspi.Role.CHECK_BOX,), key=Gdk.KEY_space)
+                wait(lambda: field.get_state_set().contains(Atspi.StateType.CHECKED),
+                     f"Native checkbox: {label}", 4)
+
+        def visible_text(prefix):
+            out = []
+            for node in nodes():
+                name = node.get_name()
+                if not name and (interface := node.get_text_iface()):
+                    name = Atspi.Text.get_text(interface, 0, -1)
+                if name.startswith(prefix):
+                    out.append(name)
+            return out
+
+        def resize(width, height, theme):
+            image = linux["capture_window"](desktop.pid, width, height, home / "gtk-team-window.png")
+            pixels, stride, channels = image.get_pixels(), image.get_rowstride(), image.get_n_channels()
+            sampled = light = dark = 0
+            for y in range(24, height - 24, 24):
+                for x in range(24, width - 24, 24):
+                    i = y*stride+x*channels
+                    rgb = pixels[i:i+3]
+                    light += min(rgb) > 200
+                    dark += max(rgb) < 70
+                    sampled += 1
+            assert (light if theme == "Light" else dark) / sampled > 0.6, "The requested palette must be painted in the native window"
+
+        def dialog(node):
+            return node.get_role() == Atspi.Role.DIALOG
+
+        def open_import():
+            checked(PROFILE)
+            click("Websites & data")
+            click("Import / export", (Atspi.Role.PAGE_TAB,))
+
+        return SimpleNamespace(
+            click=click, match=match, find=find, fill=fill, settings=settings, team_option=team_option,
+            checked=checked, visible_text=visible_text, resize=resize, open_import=open_import,
+            dialog=dialog,
+        )
+
+    def stop_agent(agent):
+        try:
+            if agent.process and agent.process.poll() is None:
+                for active in agent.call("status")["running"]:
+                    agent.call("profile.stop", dict(id=active))
+        finally:
+            agent.stop()
+
+    with contextlib.ExitStack() as stack:
+        origin = helpers["origin"]("203.0.113.42")
+        restored = []
+
+        class CookieOrigin(origin.RequestHandlerClass):
+            def do_GET(self):
+                if self.path == "/browse":
+                    jar = SimpleCookie(self.headers.get("Cookie", ""))
+                    # Keep only the outcome, not even fixture cookie headers.
+                    restored.append(set(jar) == {"gtk_dark"} and jar["gtk_dark"].value == "FIXTURE_AFTER_APPLY")
+                super().do_GET()
+
+            def end_headers(self):
+                if self.path == "/browse":
+                    self.send_header("Cache-Control", "no-store")
+                super().end_headers()
+
+        origin.RequestHandlerClass = CookieOrigin
+        stack.enter_context(helpers["serve"](origin))
+        exit_proxy = stack.enter_context(helpers["serve"](helpers["proxy"](
+            "gtk-exit", "gtk-exit-fixture", {"check.invalid:80": origin.server_address},
+        )))
+        exit_host, exit_port = exit_proxy.server_address
+        front = stack.enter_context(helpers["serve"](helpers["proxy"](
+            "gtk-front", "gtk-front-fixture", {f"{exit_host}:{exit_port}": exit_proxy.server_address},
+        )))
+
+        def start(name):
+            local = home / name
+            local.mkdir()
+            agent = helpers["Agent"](args.agent.resolve(), args.core.resolve(), local)
+            stack.callback(stop_agent, agent)
+            agent.start()
+            agent.call("network.front_proxy.set", dict(
+                enabled=True, kind="http", host="127.0.0.1", port=front.server_address[1],
+                username="gtk-front", password="gtk-front-fixture",
+            ))
+            launch = SimpleNamespace(agent=args.agent, desktop=args.desktop, native_log_name=None)
+            nodes, _, desktop = client["native_linux_client"](launch, agent, local, stack)
+            ui = controls(desktop, nodes)
+
+            def close():
+                if desktop.poll() is None:
+                    linux["owned_window"](desktop.pid, close=True)
+                    assert desktop.wait(timeout=12) == 0
+                assert (local / "desktop" / "settings.json").is_file()
+                assert (local / "desktop" / ".window-state.json").is_file()
+
+            ui.close = close
+            return agent, ui
+
+        owner_agent, owner_ui = start("owner")
+        member_agent, member_ui = start("member")
+        owner_pw, member_pw = "fixture-owner-cookie-gtk", "fixture-member-cookie-gtk"
+
+        def enter_password(ui, password):
+            ui.fill("Choose a password (12 characters or more)", password)
+            ui.fill("Type it again", password)
+            ui.click("Create the account")
+
+        def login(email, password):
+            return api("POST", "/v1/auth/login", body=dict(email=email, password=password))
+
+        owner_ui.team_option("Create an account")
+        owner_ui.fill("fury.example.com", base)
+        owner_ui.click("Continue")
+        owner_ui.fill("you@example.com", OWNER)
+        owner_ui.fill("Name your team", "GTK team Cookie acceptance")
+        enter_password(owner_ui, owner_pw)
+        owner_ui.find("New profile", (Atspi.Role.PUSH_BUTTON,), enabled=True)
+        owner = login(OWNER, owner_pw)["token"]
+        project = api("POST", "/v1/projects", owner, dict(name=PROJECT))["id"]
+        invitation = api("POST", "/v1/org/invitations", owner, dict(email=MEMBER, role="member"))
+        owner_ui.click("Proxies")
+        owner_ui.click("New proxy")
+        owner_ui.click("http")
+        owner_ui.fill("Address", exit_host)
+        owner_ui.fill("Port", exit_port)
+        owner_ui.fill("Credentials", "gtk-exit")
+        owner_ui.fill("Proxy password", "gtk-exit-fixture")
+        owner_ui.fill("Label", "GTK encrypted exit")
+        owner_ui.click("Add", within=owner_ui.dialog)
+
+        def saved_proxy():
+            rows = api("GET", "/v1/proxies", owner)
+            return next((p for p in rows if p["name"] == "GTK encrypted exit"), None)
+
+        proxy = wait(saved_proxy, "The fixture server observes the native encrypted proxy", 12)
+        sealed = api("GET", f"/v1/proxies/{proxy['id']}/credentials", owner)
+        assert sealed["kind"] == "http" and (sealed["host"], sealed["port"]) == (exit_host, exit_port)
+        assert sealed["credentials_enc"] and sealed["wrapped_dek"] and "gtk-exit-fixture" not in json.dumps(sealed)
+        print("COOKIE_PENDING_GTK_SETUP: PASS (real owner and native sealed fixture proxy)", flush=True)
+        profile = api("POST", f"/v1/projects/{project}/profiles", owner, dict(
+            name=PROFILE, persona_id="win11-rtx4060-1920x1080", fp_seed="0123456789abcdef",
+            timezone="Etc/UTC", languages=["en"], proxy_id=proxy["id"], start_urls=["http://check.invalid/browse"],
+        ))["id"]
+        assert str(UUID(profile)) == profile
+        path = f"/v1/profiles/{profile}/pending-cookies"
+
+        member_ui.team_option("I have an invitation")
+        member_ui.fill("fury.example.com", base)
+        member_ui.fill("xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx", invitation["code"])
+        member_ui.click("Continue")
+        enter_password(member_ui, member_pw)
+        member_ui.find("Your verification code:", prefix=True)
+        member = login(MEMBER, member_pw)
+
+        def code(ui):
+            codes = {text for text in ui.visible_text("") if re.fullmatch(r"[0-9]{4}-[0-9]{4}", text)}
+            return next(iter(codes)) if len(codes) == 1 else None
+
+        member_code = wait(lambda: code(member_ui), "Member displays the native verification code", 8)
+        owner_ui.click("Users")
+        owner_ui.click("Let them in")
+        assert wait(lambda: code(owner_ui), "Owner displays the same verification code", 8) == member_code
+        owner_ui.checked("They told me this code")
+        owner_ui.click("Give them the key", within=owner_ui.dialog, key=Gdk.KEY_Return)
+
+        def grant(permissions):
+            api("POST", f"/v1/projects/{project}/grants", owner,
+                dict(user_id=member["user_id"], permissions=permissions, expires_at=None))
+
+        def has_key():
+            rows = api("GET", "/v1/org/members", owner)["members"]
+            return any(row["user_id"] == member["user_id"] and row["has_key"] for row in rows)
+
+        wait(has_key, "The server observes the native team-key handoff", 15)
+        grant(RIGHTS)
+        available = api("GET", f"/v1/projects/{project}/profiles", member["token"])
+        assert [row["id"] for row in available] == [profile]
+        if member_ui.match("Check again", (Atspi.Role.PUSH_BUTTON,), enabled=True):
+            member_ui.click("Check again")
+        member_ui.fill("Password", member_pw)
+        member_ui.click("Unlock", key=Gdk.KEY_Return)
+        member_ui.click("Profiles")
+        member_ui.find(PROFILE, (Atspi.Role.CHECK_BOX,))
+        print("COOKIE_PENDING_GTK_ADMISSION: PASS (independent GTK clients, matching code, key handoff and current grant)", flush=True)
+
+        def current(token=owner):
+            return api("GET", path, token)
+
+        def pending(token=owner):
+            return current(token)["pending"]
+
+        def open_import(ui):
+            ui.open_import()
+            ui.find("Next-start Cookie import")
+
+        def apply_theme(ui, width, height, theme):
+            ui.settings(lambda: ui.click(theme))
+            ui.resize(width, height, theme)
+
+        def no_browser():
+            assert not owner_agent.call("status")["running"] and not member_agent.call("status")["running"]
+            assert not current()["open"]
+            assert sql(f"SELECT count(*) FROM profile_locks WHERE profile_id='{profile}';") == "0"
+
+        def saved_payload_exists():
+            return sql(f"SELECT payload IS NOT NULL FROM profile_cookie_pending WHERE profile_id='{profile}';") == "t"
+
+        def stage(ui, name, value, token):
+            prior = pending()
+            traffic = (len(front.targets), len(exit_proxy.targets))
+            open_import(ui)
+            ui.click("Apply on next start")
+            ui.fill("Paste Cookie data", json.dumps([
+                dict(name=name, value=value, domain="check.invalid", path="/", expires=int(time.time())+3600),
+                dict(name="gtk_unselected", value="FIXTURE_UNSELECTED", domain="check.invalid", path="/"),
+            ]))
+            ui.click("Preview import", key=Gdk.KEY_Return)
+            ui.find("2 records recognized", prefix=True)
+            ui.click("Select record 2", (Atspi.Role.CHECK_BOX,), key=Gdk.KEY_space)
+            confirmation = "Save 1 selected records for the next normal start, updating matching keys then."
+            ui.find("Save 1 for next start", (Atspi.Role.PUSH_BUTTON,), enabled=False)
+            ui.checked(confirmation)
+            ui.click("Save 1 for next start", key=Gdk.KEY_Return)
+            ui.find("Waiting for normal start", prefix=True)
+            receipt = pending(token)
+            assert receipt["state"] == "queued" and receipt["count"] == 1 and "payload" not in receipt
+            assert prior is None or receipt["version"] != prior["version"]
+            assert saved_payload_exists() and value not in json.dumps(receipt)
+            assert sql(
+                "SELECT position(convert_to('FIXTURE_', 'UTF8') in payload) = 0 "
+                "AND position(convert_to('FIXTURE_', 'UTF8') in summary) = 0 "
+                f"FROM profile_cookie_pending WHERE profile_id='{profile}';"
+            ) == "t", "Neither persisted field contains the fixture value markers"
+            no_browser()
+            assert traffic == (len(front.targets), len(exit_proxy.targets))
+            draft = ui.find("Paste Cookie data", (Atspi.Role.TEXT, Atspi.Role.ENTRY), prefix=True)
+            assert not Atspi.Text.get_text(draft.get_text_iface(), 0, -1), "Saving releases the draft from the input"
+            ui.click("Close")
+            return receipt["version"]
+
+        def masked_scope(ui, name, value):
+            open_import(ui)
+            ui.find("Waiting for normal start", prefix=True)
+            ui.click("Review selected scope and row results (1)", ())
+            wait(lambda: ui.visible_text(f"1 · {name} · check.invalid"), "Decoded masked row is visible", 8)
+            assert not any(value in text or "FIXTURE_UNSELECTED" in text for text in ui.visible_text(""))
+            assert not ui.visible_text("2 · gtk_unselected")
+
+        def stop(ui):
+            ui.click("Stop")
+            wait(lambda: not current()["open"], "The normal stop releases the fixture lease", 35)
+            ui.find("Start and switch", (Atspi.Role.PUSH_BUTTON,), enabled=True)
+            no_browser()
+
+        def launch(ui, agent, token, version, expected=None):
+            previous_requests = len(restored)
+            ui.click("Start and switch", key=Gdk.KEY_Return)
+            wait(lambda: profile in agent.call("status")["running"], "The normal launch runs the owned browser", 35)
+            ui.find("Stop", (Atspi.Role.PUSH_BUTTON,), enabled=True)
+            assert pending()["version"] == version and pending()["state"] == "applied"
+            assert not saved_payload_exists()
+            actor = dict(url=base, token=token)
+            request = dict(id=profile, server=actor)
+            if expected is None:
+                agent.call("profile.cookies.export", request, error=True, code="ck.debugRequired")
+                wait(lambda: any(restored[previous_requests:]),
+                     "Ordinary member launch sends the updated Cookie to the private origin without a debugger", 15)
+            else:
+                jar = agent.call("profile.cookies.export", request)["cookies"]
+                assert {c["name"]: c["value"] for c in jar} == expected, "Cookie jar differs from the selected and preserved rows"
+            open_import(ui)
+            ui.find("Applied and verified — will not repeat", prefix=True)
+            ui.click("Close")
+
+        apply_theme(owner_ui, 1280, 800, "Dark")
+        apply_theme(member_ui, 1280, 800, "Dark")
+        owner_ui.click("Profiles")
+        rejected = stage(owner_ui, "gtk_cancelled", "FIXTURE_CANCELLED", owner)
+        print("COOKIE_PENDING_GTK_OFFLINE: PASS (native preview, selected-only encrypted save, zero browser/lease/proxy activity)", flush=True)
+        masked_scope(member_ui, "gtk_cancelled", "FIXTURE_CANCELLED")
+        member_ui.click("Clear saved import")
+        member_ui.find("Clear this saved Cookie import?", prefix=True)
+        member_ui.click("Cancel", within=member_ui.dialog, key=Gdk.KEY_Return)
+        assert pending(member["token"])["version"] == rejected and saved_payload_exists()
+        member_ui.click("Clear saved import")
+        member_ui.click("Clear saved import", within=member_ui.dialog, key=Gdk.KEY_Return)
+        member_ui.find("Saved import cleared — will not run", prefix=True)
+        assert pending()["state"] == "cancelled" and not saved_payload_exists()
+        member_ui.click("Close")
+        first = stage(member_ui, "gtk_dark", "FIXTURE_DARK", member["token"])
+        launch(owner_ui, owner_agent, owner, first, {"gtk_dark": "FIXTURE_DARK"})
+        owner_agent.call("profile.cookies.import", dict(
+            id=profile, server=dict(url=base, token=owner),
+            cookies=[dict(name="gtk_dark", value="FIXTURE_AFTER_APPLY", domain="check.invalid", path="/", expires=int(time.time())+3600)],
+        ))
+        stop(owner_ui)
+        launch(member_ui, member_agent, member["token"], first)
+        stop(member_ui)
+        print("COOKIE_PENDING_GTK_1280: PASS (dark; real keyboard consent and version cancel, member-to-owner stage, encrypted readback and no replay)", flush=True)
+
+        apply_theme(owner_ui, 900, 560, "Light")
+        apply_theme(member_ui, 900, 560, "Light")
+        second = stage(owner_ui, "gtk_light", "FIXTURE_LIGHT", owner)
+        masked_scope(member_ui, "gtk_light", "FIXTURE_LIGHT")
+        member_ui.click("Close")
+        generation = current()["key_generation"]
+        grant(["view", "launch", "export_cookies"])
+        api("GET", path, member["token"], expected=403)
+        assert pending()["version"] == second and pending()["state"] == "queued"
+        member_ui.open_import()
+        member_ui.find("Preview import", (Atspi.Role.PUSH_BUTTON,), enabled=False)
+        wait(lambda: not member_ui.match("Apply on next start", (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)),
+             "Revoked GTK member no longer has the save action", 12)
+        member_ui.click("Close")
+        owner_ui.click("Users")
+        owner_ui.click("Remove")
+        owner_ui.click("Remove from team", within=owner_ui.dialog, key=Gdk.KEY_Return)
+        wait(lambda: current()["key_generation"] > generation, "Native member removal rotates the workspace key", 20)
+        remaining = api("GET", "/v1/org/members", owner)["members"]
+        assert not any(row["user_id"] == member["user_id"] for row in remaining)
+        api("GET", path, member["token"], expected=(401, 403, 404))
+        assert pending()["version"] == second and pending()["state"] == "queued" and saved_payload_exists()
+        owner_ui.click("Profiles")
+        assert "check.invalid:80" in exit_proxy.targets
+        launch(owner_ui, owner_agent, owner, second,
+               {"gtk_dark": "FIXTURE_AFTER_APPLY", "gtk_light": "FIXTURE_LIGHT"})
+        stop(owner_ui)
+        assert not owner_agent.call("proxies.list") and not member_agent.call("proxies.list")
+        print("COOKIE_PENDING_GTK_900: PASS (light; revoked controls, GTK member removal/key rotation, queued version and peer cookie preserved, native normal start)", flush=True)
+        for ui in (member_ui, owner_ui):
+            ui.close()
+    print("COOKIE_PENDING_GTK: PASS (two actual Tauri/GTK/Agent clients, private profile roots, real PostgreSQL, encrypted queue and Chromium readback)", flush=True)

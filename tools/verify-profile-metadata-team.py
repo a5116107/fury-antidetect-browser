@@ -860,6 +860,12 @@ def run(args):
                     try:api('GET','/healthz');break
                     except (OSError,AssertionError):time.sleep(.2)
                 else:raise AssertionError('Fixture server readiness')
+                def sql(statement):
+                    return cmd('docker','exec',cid,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','fury_fixture','-c',statement)
+                if getattr(args, 'cookie_pending_gtk', False):
+                    verify=runpy.run_path(str(Path(__file__).with_name('verify-team-pending-gtk.py')))['run']
+                    verify(args, home, base, api, sql, helper)
+                    return
                 b64=base64.b64encode(bytes(range(32))).decode();password='fixture-password-strong-enough'
                 def signup(email):return api('POST','/v1/auth/signup',body=dict(email=email,password=password,org_name='Fixture',public_key=b64,wrapped_private_key=b64,kdf_salt=b64,wrapped_ork=b64))
                 owner=signup('owner@example.test');stranger=signup('stranger@example.test');token=owner['token']
@@ -871,10 +877,10 @@ def run(args):
                 persona='win11-rtx4060-1920x1080'
                 profile=api('POST',f'/v1/projects/{project}/profiles',token,dict(name='Fixture profile',persona_id=persona,fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy))['id']
                 if args.identity_only:
-                    runpy.run_path(str(Path(__file__).with_name('verify-identity-team.py')))['verify'](api,owner,member,stranger,proxy,lambda sql:cmd('docker','exec',cid,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','fury_fixture','-c',sql))
+                    runpy.run_path(str(Path(__file__).with_name('verify-identity-team.py')))['verify'](api,owner,member,stranger,proxy,sql)
                     if args.desktop:native_health(args,home,base)
                     return
-                verify_pending_cookie_access(api,owner,stranger,member,proxy,lambda sql:cmd('docker','exec',cid,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','fury_fixture','-c',sql))
+                verify_pending_cookie_access(api,owner,stranger,member,proxy,sql)
                 if args.pending_only:return
                 # Preserve the old team verifier's stranger/owner controls in
                 # this disposable, credential-redacted server fixture.
@@ -949,10 +955,6 @@ def run(args):
                 verify_groups(api,owner,stranger,member)
                 verify_cookie_access(api,owner,stranger,member,home,base,args)
                 if args.desktop:native_health(args,home,base)
-        except Exception:
-            if (home/'server.log').exists():
-                Path('dist-win/profile-workspace-team-server.log').write_bytes((home/'server.log').read_bytes())
-            raise
         finally:
             if server and server.poll() is None:server.terminate();server.wait(timeout=10)
             if cid:

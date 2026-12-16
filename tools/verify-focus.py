@@ -661,8 +661,9 @@ def linux(args):
                             args
                         )
                     elif args.team_cookies:
-                        args.cookie_lifecycle=True
-                        args.identity_only=args.pending_only=args.handoff=args.tasks=args.proxy_source=False
+                        args.cookie_pending_gtk = args.native_only
+                        args.cookie_lifecycle = not args.native_only
+                        args.identity_only = args.pending_only = args.handoff = args.tasks = args.proxy_source = False
                         runpy.run_path(str(HERE / "verify-profile-metadata-team.py"))["run"](args)
                     elif args.gecko_bridge:
                         runpy.run_path(str(HERE / "verify-cookie-lifecycle.py"))["run"](args)
@@ -683,7 +684,7 @@ def linux(args):
                         p.wait(timeout=3)
         return
     if getattr(args, "build_ui", False):
-        runpy.run_path(str(HERE / "verify-group-tree.py"))["build_gtk"](args.desktop, True)
+        runpy.run_path(str(HERE / "verify-group-tree.py"))["build_gtk"](args.desktop, args.activity)
     # DBus-activated accessibility services inherit the bus daemon's display.
     # Start X11 before the bus, so late activation never reaches the shared X0.
     native = runpy.run_path(str(HERE / "verify-linux.py"))
@@ -764,7 +765,8 @@ def linux(args):
         if args.gecko_archive:
             command.extend(["--gecko-archive", str(args.gecko_archive.resolve())])
         try:
-            subprocess.run(command, env=env, check=True, timeout=360 if getattr(args, 'build_ui', False) else 260)
+            extended = getattr(args, "build_ui", False) or (getattr(args, "team_cookies", False) and args.native_only)
+            subprocess.run(command, env=env, check=True, timeout=360 if extended else 260)
         finally:
             native["stop_fixture_processes"](root)
     print(
@@ -895,14 +897,17 @@ if __name__ == "__main__":
     p.add_argument("--expect-http-cache", action="store_true")
     p.add_argument("--native-only", action="store_true")
     p.add_argument("--workspace-api", action="store_true")
-    p.add_argument("--build-ui", action="store_true", help="Embed the isolated GTK website-record zoom observer")
+    p.add_argument("--build-ui", action="store_true", help="Build the isolated GTK workspace before the native fixture")
     args = p.parse_args()
-    if args.build_ui and not (os.name != "nt" and args.activity and args.native_only and args.desktop):
-        p.error("--build-ui requires Linux --activity --native-only --desktop")
+    if args.build_ui and not (os.name != "nt" and (args.activity or args.team_cookies) and args.native_only and args.desktop):
+        p.error("--build-ui requires Linux --native-only --desktop with --activity or --team-cookies")
     if args.activity and args.native_only and not args.desktop:
         p.error("--activity --native-only requires --desktop for the isolated retained history test")
-    if args.team_cookies and (not args.server or args.desktop):
-        p.error("--team-cookies requires the actual server binary and no desktop; GTK UI uses its separate native workflow")
+    if args.team_cookies:
+        if os.name == "nt" or not args.server or args.native_only != bool(args.desktop):
+            p.error("Linux --team-cookies requires --server; add both --native-only and --desktop for the GTK fixture")
+        if args.native_only and (args.gecko_root or args.gecko_archive):
+            p.error("The native GTK team Cookie fixture currently uses Chromium")
     if os.name != "nt":
         if not args.window_manager:
             p.error("--window-manager must name a verified fixture EWMH manager")

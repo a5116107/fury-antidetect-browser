@@ -4135,7 +4135,7 @@ ManageSiteData；不创建启动租约、不启动内核、不读取已有Cookie
 foreground断言，保留`dist-win/ag14-team-native-final.log`，不报告该全驱动通过，
 也不放松断言。显式`--cookie-pending-native`仅选择本子任务的原生范围，不是遇错
 跳过；原37a3a90已验账户隔离不因此改成笼统人工等待。Linux团队GTK面板本轮未验，
-不以Linux本机GTK或Windows团队UI结果外推。最终源码／产物绑定沿既有
+不以Linux本机GTK或Windows团队UI结果外推；该缺口现已由下节实跑补齐。最终源码／产物绑定沿既有
 `dist-win/ag14-team-artifacts.json`，原生Windows阶段与后续Server权限加严分开。
 
 夹具的进程、可写数据及PostgreSQL容器实际退出回收；最小证据与兼容构建缓存保留。
@@ -4146,3 +4146,44 @@ foreground断言，保留`dist-win/ag14-team-native-final.log`，不报告该全
 本节闭合AG14团队Chromium子流程，AG14整体仍partial；剩余完整Firefox分区
 Cookie来源、CRUD／导入导出和待应用资格沿EW05–08继续。原PM14、EW26、AG17总量
 及外部观察条件不变，不因子流程提交增加父项完成数。
+
+#### 38.20.4 Linux GTK 团队待应用 Cookie 原生验收（2026-12-16）
+
+同一临时 PostgreSQL、Server 与两套独立的 GTK／Agent 资料根。所有者在原生界面注册、
+保存加密代理；成员使用夹具邀请加入。两端核对同一验证码，所有者交钥，成员在本机
+解锁。精确项目权限由独立 Server 请求控制，并用成员会话读回；不注入界面状态、不替换
+生产接口，也不联系真实团队服务。页面、代理目标和 Cookie 均为本地合成夹具。
+
+- **1280×800 深色**：键盘预览、排除一条、确认后只保存所选记录；数据库中载荷和掩码
+  摘要均无原值，浏览器、代理与租约均未启动。另一客户端展开掩码范围，清除确认框中
+  取消保留同一版本，明确确认清除移除载荷。成员再保存，所有者普通启动后独立读回所选
+  Cookie，已清除和未选记录均未应用。所有者更新该值并正常停止；另一客户端普通重启
+  后没有导出调试通道，私有测试站点从实际 HTTP 请求确认收到更新后的值，证明已应用
+  的版本不重放。
+- **900×560 浅色**：两客户端读取一致的待应用范围；撤掉管理站点数据权限后 Server
+  拒绝、成员界面隐藏保存路径。所有者通过正常控件移除成员并轮换组织密钥；成员从
+  列表消失、旧会话读取被拒，原队列版本保留。普通启动应用该版本并释放载荷，实际
+  浏览器仍保留上一批更新后的 Cookie。两尺寸核对原生窗口几何和所选主题的实际像素。
+  退出后独立资料根、旧套接字、私有图形会话和无持久卷的 PostgreSQL 容器回收。
+
+复用 [隔离图形验证入口](../../tools/verify-focus.py)、[团队服务验证入口](../../tools/verify-profile-metadata-team.py)
+和本机缓存。下面各变量指向已验证的本机调试产物；在 WSL 使用现有 Node 和 Cargo
+构建缓存即可，不替换正式安装。
+
+    python3 -B tools/verify-focus.py --agent "$AGENT" --server "$SERVER" --core "$CORE" \
+      --window-manager "$WM" --team-cookies --native-only --desktop "$DESKTOP" --build-ui
+    python3 -B tools/verify-focus.py --agent "$AGENT" --server "$SERVER" --core "$CORE" \
+      --window-manager "$WM" --team-cookies
+
+原生输出 `COOKIE_PENDING_GTK_1280`、`COOKIE_PENDING_GTK_900`、`COOKIE_PENDING_GTK` 均 PASS。
+原服务端入口 `COOKIE_PENDING_TEAM_AUTHORITY` 和 `COOKIE_PENDING_TEAM_RUNTIME` 均 PASS，
+包括真实 PG 到期授权、实际 Chromium 读写、并发保存、部分应用后撤权和中断不重放。
+本轮 SHA-256 前缀：Linux Server `ec5954146a4406a6`，Agent `bd93a622a81d0aeb`，
+未加插桩的隔离 GTK 构建 `399657e595eae6f9`。三份 Python 的 AST、Ruff E9/F 和 Git
+差异检查通过；资源回归 42 项，Windows 29 通过／13 跳过，Ubuntu 28 通过／14 跳过。
+
+此前新验证器把掩码代理清单当地址读回、把成员等待密钥当作已解锁、把 GTK 展开控件
+限制成按钮、以及在无调试通道的普通重启后尝试导出。按各接口实际边界改正验证器，未
+修改产品权限。首个失败曾覆盖原验证器固定诊断日志；随后删除该自动覆盖路径，现存
+文件保留，不以历史日志内容作为本节实证。AG14 的 Linux 团队 Chromium 原生缺口关闭；
+Firefox 完整分区与待应用资格，以及整体安装交付仍沿原父任务。原 57 项计数不变。

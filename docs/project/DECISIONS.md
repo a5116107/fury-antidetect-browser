@@ -3864,3 +3864,13 @@ only when the initiating control loses it. A GTK reverse Tab reported
 `key=Unidentified, code=Tab`; handle this in the existing modal focus loop.
 The native observer measures controls after keyboard input without moving focus.
 See [EW §43.2](ENVIRONMENT_WORKSPACE.md).
+
+## 2026-12-16 — Verify the GTK team queue without a debug launch
+
+Use the existing private X11 and local PostgreSQL runners with two actual
+desktop sessions. Getting the key onto the member's account and unlocking it
+on the member's machine are different user actions. A normal start without a
+queued import can have no debug endpoint; preserve that restriction and
+observe the actual request at the private origin to prove cookie continuity.
+Keep only boolean request evidence and avoid a fixed server-log copy that
+overwrites an older run. See [PM §38.20.4](PRODUCT_MATURITY.md).

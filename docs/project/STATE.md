@@ -4,7 +4,7 @@ Fury main → owned origin/custom/main. One tree. No upstream push, install or d
 PM14 shell error + Enter retry fixed. Edge StrictMode simulated shell/update 11 PASS (§37.2). Win80/Linux11, unconfigured reload PASS (§36.2). Feed/cert, physical restore/RTO and WSLg open.
 EW23–25 §42.9 index-Dj3bGjpg.js Win/GTK group keyboard, background rename, restart and restore PASS. Hook conflict re-entry fixed. Tree24 + preview24 and 10k memberships PASS. Filter/sort p95 Win36/16 GTK104/114ms. Fold max22/100ms. No task>200ms. Slow samples §42.5. Cleanup §§42.6–8 except old host scratch. Native gaps §13.
 EW23–25 §§43–43.2 Win/GTK history: 24 zoom/keyboard passes, 140 visits/expiry, Linux both real engines PASS. Agent guards unpublished/closed pages; Rust 14 each. 100k IPC WAL/IDN p95 Win270/Linux542ms (§43.1). No live-team rerun.
-AG14 encrypted team queue verified with disposable PG (§38.20.3). Windows native both themes and ORK rotation PASS. Driver foreground assertion retained. Linux local GTK PASS, team GTK open.
+AG14 Chromium queue: Win/GTK two native clients, both themes, revoke/rotation PASS (§§38.20.3–4). PG/Agent lifecycle rerun PASS. Firefox partitions remain; old driver foreground assertion retained.
 PM14/EW18 backup §28 Win/Linux26/25, Edge19 PASS. Both IPC retry + restart PASS. Win native backup/restore/warnings/pref rollback and GTK component rollback/retry PASS. Win1000 pass/2 ignored.
 EW05–08 Gecko CRUD/JSON and native both OS edit/delete/save PASS (§40.4). Linux dual-core import/10k/drafts/keyboard/pending PASS (§40.5). Gecko preview2139/2259ms, p95/2s open. X11 focus fix Win15/Linux22 PASS. EW11/13/14/22 Gecko default-container site cleanup both OS native/API pass. 6/6 blank starts PASS. Prior unavailable + cleanupFailed open. Capture first-preview stage/close. Cache isolation, FPI+CHIPS, raw BiDi, team gaps open. EW12 Win sources absent. No blanket CONNECT change. Cleanup owners in DECISIONS.
 <!-- resume:end -->
@@ -28,8 +28,8 @@ EW05–08 Gecko CRUD/JSON and native both OS edit/delete/save PASS (§40.4). Lin
 ## Developer-owned remaining work and closing conditions
 - AG14 XLSX and local Chromium pending/version/scope/cancel/once-start/partial
   Win/Linux verified (§38.20.1). Team Chromium authority/encrypted handoff/revocation
-  verified on final Win/Linux service+Agent (§38.20.3), Windows native team UI pass;
-  Linux team GTK not inferred. Source synced0f5f9b4; Firefox partition remains.
+  verified on final Win/Linux service+Agent; both native team UIs pass (§§38.20.3–4).
+  Firefox partition and next-start qualification remain.
 - EW05–08 Chromium flows verified; managed Firefox exact-key CRUD/import/JSON
   export pass both OS (§40.4); native both OS edit/delete/file save pass (§40.5).
   Timing verified (§40.8); Linux dual-core Header/file/10k/drafts/pending pass (§40.5).
