@@ -1572,9 +1572,39 @@ mod tests {
         let input=json!({"text":serde_json::to_string(&(0..120).map(|i|cookie(&format!("i{i}"),"example.test","/","SECRET")).collect::<Vec<_>>()).unwrap(),"target":""});
         let p=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input})),||async{Ok(())}).await.unwrap();
         jar.rows.push(cookie("i110","example.test","/","PEER_CHANGE"));
-        let next=execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input,"token":p["token"],"offset":100})),||async{Ok(())}).await.unwrap();
+        assert_eq!(jar.reads, 1);
+        jar.fail_read = Some(2);
+        let next = execute(&mut jar,&tags,request(json!({"action":"import_preview","input":input,"token":p["token"],"offset":100})),||async{Ok(())}).await;
+        assert!(next.is_ok(), "A signed preview page must not read the live Cookie jar");
+        let next = next.unwrap();
+        assert_eq!(jar.reads, 1);
         assert_eq!(next["token"],p["token"]);assert_eq!(next["rows"][10]["effect"],"add","Pagination shows the original preview, not a new observation");
-        assert!(importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":[1]})),|_|async{Ok(())}).await.is_err());assert_eq!(jar.writes,0);
+        jar.fail_read = None;
+        let failure = importing::run(&mut jar,&tags,request(json!({"action":"import_apply","input":input,"token":p["token"],"selected":[1]})),|_|async{Ok(())}).await.unwrap_err();
+        assert_eq!(failure.downcast_ref::<crate::ipc::Coded>().map(|e| e.code), Some("ci.changed"));
+        assert_eq!(jar.reads, 2);
+        assert_eq!(jar.writes, 0);
+    }
+
+    #[tokio::test]
+    async fn signed_import_page_still_checks_engine_and_gecko_capability() {
+        let vault = crate::vault::Vault::for_tests([22; 32]);
+        let tags = Tags { context: "test-actor", vault: &vault, profile: "scope" };
+        let input = json!({"text":"Cookie: sid=FIXTURE_VALUE","target":"https://www.example.test/"});
+        let mut jar = MemoryJar { gecko: true, native_gecko: true, ..Default::default() };
+        let p = execute(&mut jar, &tags, request(json!({"action":"import_preview","input":input})), || async { Ok(()) }).await.unwrap();
+        assert_eq!(p["ready"], json!([1]));
+        assert_eq!(p["engine"], "gecko");
+        let page = json!({"action":"import_preview","input":input,"token":p["token"]});
+
+        jar.native_gecko = false;
+        for chromium in [false, true] {
+            jar.gecko = !chromium;
+            let failure = execute(&mut jar, &tags, request(page.clone()), || async { Ok(()) }).await.unwrap_err();
+            assert_eq!(failure.downcast_ref::<crate::ipc::Coded>().map(|e| e.code), Some("ci.changed"));
+            assert_eq!(jar.reads, 1);
+            assert_eq!(jar.writes, 0);
+        }
     }
 
     #[tokio::test]

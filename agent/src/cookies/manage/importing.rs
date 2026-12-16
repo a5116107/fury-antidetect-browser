@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Stateless import previews and bounded, read-back-verified writes.
 use super::*;
-use fury_shared::cookie_input::{Input, Row};
+use fury_shared::cookie_input::Input;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -17,15 +17,15 @@ pub struct Token {
     native_gecko: bool,
 }
 struct Item {
-    row: Row,
+    line: usize,
+    format: &'static str,
     cookie: Option<Value>,
     key: Option<Key>,
     code: Option<&'static str>,
     duplicate: Option<usize>,
 }
 
-fn input_draft(raw: &Value, chromium: bool) -> Result<Value> {
-    let mut raw = raw.clone();
+fn input_draft(mut raw: Value, chromium: bool) -> Result<Value> {
     let object = raw.as_object_mut().ok_or_else(|| coded("ck.invalid"))?;
     // Cookie-Editor metadata is not a container mapping. Never flatten a
     // non-default store ID into this jar.
@@ -74,13 +74,14 @@ fn items(input: &Input, chromium: bool) -> Result<Vec<Item>> {
     for row in parsed {
         let mut item = Item {
             code: row.code,
-            row,
+            line: row.line,
+            format: row.format,
             cookie: None,
             key: None,
             duplicate: None,
         };
         if item.code.is_none() {
-            match input_draft(item.row.cookie.as_ref().unwrap(), chromium) {
+            match input_draft(row.cookie.ok_or_else(|| coded("ci.invalid"))?, chromium) {
                 Ok(cookie) => {
                     let key =
                         Key::from(&cookie, chromium).ok_or_else(|| coded("ck.partitionUnknown"))?;
@@ -195,55 +196,65 @@ fn capacity(snapshot: &Snapshot, chosen: &[&Item]) -> bool {
             .iter()
             .all(|(key, value)| *value <= before.get(key).copied().unwrap_or(0).max(150))
 }
-fn preview(
+fn issue_token(
     input: &Input,
     all: &[Item],
     snapshot: &Snapshot,
     tags: &Tags<'_>,
-    token: Option<Token>,
-    offset: usize,
-    limit: usize,
-) -> Result<Value> {
+) -> Result<Token> {
+    let index: HashSet<_> = snapshot
+        .rows
+        .iter()
+        .filter_map(|row| row.key.as_ref())
+        .map(|key| serde_json::to_string(key).unwrap())
+        .collect();
+    let updates = all
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            item.key
+                .as_ref()
+                .is_some_and(|key| index.contains(&serde_json::to_string(key).unwrap()))
+        })
+        .map(|(i, _)| i + 1)
+        .collect();
+    let chosen = all
+        .iter()
+        .filter(|item| item.code.is_none() && item.duplicate.is_none())
+        .collect::<Vec<_>>();
+    let mut token = Token {
+        expires_at: now() as i64 + 600,
+        signature: String::new(),
+        jar_version: snapshot_version(snapshot, tags)?,
+        chromium: snapshot.chromium,
+        updates,
+        capacity_ok: capacity(snapshot, &chosen),
+        native_gecko: !snapshot.chromium && snapshot.complete,
+    };
+    token.signature = signature(input, tags, &token)?;
+    Ok(token)
+}
+
+fn signed_page_token(
+    input: &Input,
+    tags: &Tags<'_>,
+    token: Token,
+    chromium: bool,
+    native_available: bool,
+) -> Result<Token> {
+    verify(&token, input, tags)?;
+    check(
+        token.chromium == chromium && (!token.native_gecko || native_available),
+        "ci.changed",
+    )?;
+    Ok(token)
+}
+
+fn preview(all: &[Item], token: Token, offset: usize, limit: usize) -> Result<Value> {
     check(
         (1..=100).contains(&limit) && offset <= all.len(),
         "ci.invalid",
     )?;
-    let token = if let Some(token) = token {
-        verify(&token, input, tags)?;
-        token
-    } else {
-        let index: HashSet<_> = snapshot
-            .rows
-            .iter()
-            .filter_map(|row| row.key.as_ref())
-            .map(|key| serde_json::to_string(key).unwrap())
-            .collect();
-        let updates = all
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| {
-                item.key
-                    .as_ref()
-                    .is_some_and(|key| index.contains(&serde_json::to_string(key).unwrap()))
-            })
-            .map(|(i, _)| i + 1)
-            .collect();
-        let chosen = all
-            .iter()
-            .filter(|item| item.code.is_none() && item.duplicate.is_none())
-            .collect::<Vec<_>>();
-        let mut token = Token {
-            expires_at: now() as i64 + 600,
-            signature: String::new(),
-            jar_version: snapshot_version(snapshot, tags)?,
-            chromium: snapshot.chromium,
-            updates,
-            capacity_ok: capacity(snapshot, &chosen),
-            native_gecko: !snapshot.chromium && snapshot.complete,
-        };
-        token.signature = signature(input, tags, &token)?;
-        token
-    };
     let chromium = token.chromium;
     let complete = chromium || token.native_gecko;
     let capacity_ok = token.capacity_ok;
@@ -268,7 +279,7 @@ fn preview(
             selected.push(i + 1);
         }
         if (offset..offset + limit).contains(&i) {
-            rows.push(json!({"index":i+1,"line":item.row.line,"format":item.row.format,"state":state,"code":item.code,
+            rows.push(json!({"index":i+1,"line":item.line,"format":item.format,"state":state,"code":item.code,
                 "superseded_by":item.duplicate,"cookie":safe_metadata(item),"effect":if updates.contains(&(i+1)){"update"}else{"add"}}));
         }
     }
@@ -296,7 +307,11 @@ pub(crate) fn deferred_preview(input: &Input, scope: &str, vault: &crate::vault:
     chromium: bool, token: Option<Token>, offset: usize, limit: usize) -> Result<Value> {
     let tags = Tags { vault, profile: scope, context: scope };
     let all = items(input, chromium)?;
-    let mut result = preview(input, &all, &Snapshot { rows: vec![], complete: chromium, chromium }, &tags, token, offset, limit)?;
+    let token = match token {
+        Some(token) => signed_page_token(input, &tags, token, chromium, false)?,
+        None => issue_token(input, &all, &Snapshot { rows: vec![], complete: chromium, chromium }, &tags)?,
+    };
+    let mut result = preview(&all, token, offset, limit)?;
     result["delivery"] = json!("next_start");
     result["capacity_checked"] = json!(false);
     for row in result["rows"].as_array_mut().unwrap() { row["effect"] = json!("upsert"); }
@@ -316,7 +331,7 @@ pub(crate) fn deferred_prepare(input: &Input, token: &Token, selected: &[usize],
     let chosen = choose(&all, selected)?;
     check(capacity(&empty, &chosen), "ci.capacity")?;
     let rows = chosen.iter().zip(selected).map(|(item, index)| json!({
-        "index":index,"line":item.row.line,"format":item.row.format,"cookie":safe_metadata(item)
+        "index":index,"line":item.line,"format":item.format,"cookie":safe_metadata(item)
     })).collect();
     let cookies: Vec<_> = chosen.iter().map(|item| item.cookie.as_ref().unwrap().clone()).collect();
     check(serde_json::to_vec(&cookies)?.len() <= fury_shared::cookie_input::MAX_BYTES, "ci.tooLarge")?;
@@ -348,26 +363,35 @@ where
         } => (input, Some(token), Some(selected), 0, 100),
         _ => return Err(coded("ci.invalid")),
     };
-    let parse = input.clone();
     let chromium = jar.chromium();
-    let all = tokio::task::spawn_blocking(move || items(&parse, chromium))
-        .await
-        .map_err(|_| coded("ci.invalid"))??;
-    let snapshot = read(jar, tags).await?;
+    let (input, all) = tokio::task::spawn_blocking(move || {
+        let all = items(&input, chromium)?;
+        Ok::<_, anyhow::Error>((input, all))
+    })
+    .await
+    .map_err(|_| coded("ci.invalid"))??;
     let Some(selected) = selected else {
-        return preview(&input, &all, &snapshot, tags, token, offset, limit);
+        // Pagination projects the signed observation, not today's Cookie jar.
+        // The caller still authorizes the active workspace before and after it.
+        let token = match token {
+            Some(token) => signed_page_token(&input, tags, token, chromium, jar.complete())?,
+            None => issue_token(&input, &all, &read(jar, tags).await?, tags)?,
+        };
+        return preview(&all, token, offset, limit);
     };
-    verify(token.as_ref().unwrap(), &input, tags)?;
+    let token = token.ok_or_else(|| coded("ci.invalid"))?;
+    verify(&token, &input, tags)?;
+    let snapshot = read(jar, tags).await?;
+    let mut expected = snapshot_version(&snapshot, tags)?;
     check(
-        token.as_ref().unwrap().chromium == snapshot.chromium
-            && token.as_ref().unwrap().native_gecko == (!snapshot.chromium && snapshot.complete)
-            && token.as_ref().unwrap().jar_version == snapshot_version(&snapshot, tags)?,
+        token.chromium == snapshot.chromium
+            && token.native_gecko == (!snapshot.chromium && snapshot.complete)
+            && token.jar_version == expected,
         "ci.changed",
     )?;
     check(jar.complete() && snapshot.complete, "ck.partitionUnknown")?;
     let chosen = choose(&all, &selected)?;
     check(capacity(&snapshot, &chosen), "ci.capacity")?;
-    let mut expected = snapshot_version(&snapshot, tags)?;
     let mut results = Vec::<Value>::new();
     let mut stopped: Option<&str> = None;
     for (batch_index, batch) in chosen.chunks(25).enumerate() {

@@ -3874,3 +3874,14 @@ queued import can have no debug endpoint; preserve that restriction and
 observe the actual request at the private origin to prove cookie continuity.
 Keep only boolean request evidence and avoid a fixed server-log copy that
 overwrites an older run. See [PM §38.20.4](PRODUCT_MATURITY.md).
+
+## 2026-12-16 — Signed Cookie preview pages reuse the initial jar observation
+
+Read the live Cookie jar when creating the signed preview. A follow-up page
+validates the signature, input, scope and current engine capability, then
+projects that same observation without another full jar read. Import apply
+still reads the live jar and checks its version before writing; stale previews
+fail with `ci.changed`. Keep the parser stateless and avoid retaining a second
+raw input copy. This closes the repeated-read pagination subtask only; Firefox
+p95, partition, team and FPI+CHIPS acceptance remains open.
+Evidence: [EW §44](ENVIRONMENT_WORKSPACE.md#44-ew06-签名导入预览分页的重复读库清理2026-12-16).

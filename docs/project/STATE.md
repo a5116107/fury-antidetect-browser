@@ -6,7 +6,7 @@ EW23–25 §42.9 index-Dj3bGjpg.js Win/GTK group keyboard, background rename, re
 EW23–25 §§43–43.2 Win/GTK history: 24 zoom/keyboard passes, 140 visits/expiry, Linux both real engines PASS. Agent guards unpublished/closed pages; Rust 14 each. 100k IPC WAL/IDN p95 Win270/Linux542ms (§43.1). No live-team rerun.
 AG14 Chromium queue: Win/GTK two native clients, both themes, revoke/rotation PASS (§§38.20.3–4). PG/Agent lifecycle rerun PASS. Firefox partitions remain; old driver foreground assertion retained.
 PM14/EW18 backup §28 Win/Linux26/25, Edge19 PASS. Both IPC retry + restart PASS. Win native backup/restore/warnings/pref rollback and GTK component rollback/retry PASS. Win1000 pass/2 ignored.
-EW05–08 Gecko CRUD/JSON and native both OS edit/delete/save PASS (§40.4). Linux dual-core import/10k/drafts/keyboard/pending PASS (§40.5). Gecko preview2139/2259ms, p95/2s open. X11 focus fix Win15/Linux22 PASS. EW11/13/14/22 Gecko default-container site cleanup both OS native/API pass. 6/6 blank starts PASS. Prior unavailable + cleanupFailed open. Capture first-preview stage/close. Cache isolation, FPI+CHIPS, raw BiDi, team gaps open. EW12 Win sources absent. No blanket CONNECT change. Cleanup owners in DECISIONS.
+EW05–08 Gecko CRUD and dual-core import/export pass; pending verified on Chromium. EW06 one jar read on first page, zero on signed pages; apply rereads. Win61/Ubuntu62 Cookie tests pass. Win IPC/Chromium157 10k329ms, last page and cleanup pass. Gecko GTK 1811/1907ms; prior >2s, p95 open (§44). EW11/13/14/22 Gecko cleanup both OS pass; 6/6 blank starts. Prior unavailable/cleanupFailed, cache isolation, FPI+CHIPS, raw BiDi and team gaps open; EW12 Win sources absent. No blanket CONNECT change. Cleanup owners in DECISIONS.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -30,11 +30,11 @@ EW05–08 Gecko CRUD/JSON and native both OS edit/delete/save PASS (§40.4). Lin
   Win/Linux verified (§38.20.1). Team Chromium authority/encrypted handoff/revocation
   verified on final Win/Linux service+Agent; both native team UIs pass (§§38.20.3–4).
   Firefox partition and next-start qualification remain.
-- EW05–08 Chromium flows verified; managed Firefox exact-key CRUD/import/JSON
-  export pass both OS (§40.4); native both OS edit/delete/file save pass (§40.5).
-  Timing verified (§40.8); Linux dual-core Header/file/10k/drafts/pending pass (§40.5).
-  Team, preview timing/stability and FPI+CHIPS remain;
-  private-mode/unknown provenance stays read-only, no implicit store mapping.
+- EW05–08 Chromium flows verified; Firefox exact-key CRUD/import/JSON export both
+  OS (§40.4), native edit/delete/file save both OS (§40.5). Signed import paging
+  avoids repeat jar reads (§44); preview p95/stability, team, Firefox partitions
+  and FPI+CHIPS remain. Private/unknown provenance stays read-only; no implicit
+  store mapping.
 - EW11/14 Chromium four types and Firefox three local types (§40.6) signed preview/
   apply/recheck/stale/partial/permission flows pass. Complete missing dual-core
   support. Optional history/SW absent; never use whole-environment fallback or

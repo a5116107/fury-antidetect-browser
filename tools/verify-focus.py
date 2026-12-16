@@ -756,6 +756,8 @@ def linux(args):
             command.extend(["--desktop", str(args.desktop.resolve())])
         if args.native_only:
             command.append("--native-only")
+        if getattr(args, "isolated", False):
+            command.append("--isolated")
         if getattr(args, "build_ui", False):
             command.append("--build-ui")
         if args.workspace_api:
@@ -896,9 +898,12 @@ if __name__ == "__main__":
     modes.add_argument("--http-cache-helper", action="store_true")
     p.add_argument("--expect-http-cache", action="store_true")
     p.add_argument("--native-only", action="store_true")
+    p.add_argument("--isolated", action="store_true", help="Keep Linux Cookie import test output in the disposable fixture")
     p.add_argument("--workspace-api", action="store_true")
     p.add_argument("--build-ui", action="store_true", help="Build the isolated GTK workspace before the native fixture")
     args = p.parse_args()
+    if args.isolated and not (os.name != "nt" and (args.cookie_import or args.cookie_pending)):
+        p.error("--isolated requires Linux --cookie-import or --cookie-pending")
     if args.build_ui and not (os.name != "nt" and (args.activity or args.team_cookies) and args.native_only and args.desktop):
         p.error("--build-ui requires Linux --native-only --desktop with --activity or --team-cookies")
     if args.activity and args.native_only and not args.desktop:

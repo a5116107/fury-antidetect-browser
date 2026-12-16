@@ -2163,3 +2163,35 @@ SHA-256 `68c0f7e7fbae5c295804e8359f69826fe07edf37a40bc9f99f49d7fbe2dfcb8e`。
 Agent 身份同 §43.1。测试数据、进程、私有 X11 与本次构建目录已回收。
 [英文](../19-guide.md)和[俄文](../19-guide.ru.md)指南已补充表格按键。EW24 的完整双核数据／缓存／窗口和平台矩阵，
 以及 EW23、EW25、EW26 的原始验收条件继续保留。
+
+## 44. EW06 签名导入预览分页的重复读库清理（2026-12-16）
+
+旧路径每个导入预览页都会重新读取完整浏览器 Cookie 库。现在首屏只读一次，签入输入、
+作用域、库版本和内核能力；后续页校验签名、输入绑定和当前内核能力后，直接投影同一份
+预览，不再读取 Cookie 库。IPC 调用方仍在只读预览前后核对档案／团队／API 权限。提交时
+重新读取实际 Cookie 库并核对版本、内核及分区能力；预览后有变化返回 `ci.changed`，
+不写入。未增加服务端 Cookie 缓存或第二个解析器。
+
+解析项改为只保留原始行号、格式及已有的归一化结果，不再持有整个解析 `Row`；解析器的
+Cookie JSON 值直接移入既有归一化流程，大输入仍在 `spawn_blocking` 解析，减少一次原文
+副本和不必要的字段保留。
+
+`import_pages_keep_signed_preview_snapshot_but_commit_rechecks_actual_jar` 将第二次读设为
+失败：首屏读取计数为 1，签名翻页仍成功且计数不变；模拟 Cookie 变化后提交再次读取，
+返回 `ci.changed` 并保持写入数为 0。`signed_import_page_still_checks_engine_and_gecko_capability`
+核对 Chromium／Gecko 能力变化均拒绝旧预览。
+
+Windows `cargo test --locked --offline -p fury-agent --bin fury-agent cookies:: -- --test-threads=1`
+61 项通过；Ubuntu `cargo +1.100.0 test --offline --locked -p fury-agent --bin fury-agent cookies:: -- --test-threads=1`
+62 项通过。Windows 调试 Agent 构建通过，Ruff E9/F 与 Python 编译检查通过。
+
+当前 Windows 源码 Agent 以隔离本地服务和仓库 Chromium `157.0.8103.39` 运行：
+`python -B tools/verify-cookie-import.py --agent target/debug/fury-agent.exe --core dist-win/cores/157.0.8103.39/Fury/chrome.exe --isolated`
+退出 0。10k 首屏 IPC 329ms，第 9900 偏移页返回 100 行且无下一页；混合格式、遮罩、
+真实应用／取消、Cookie 保留、导出与隔离清理通过。此运行使用现存 157 核心，不替代文档中
+既有 158 核心验收。
+
+Linux 原生 Firefox 两尺寸功能／导出／回收 PASS，10k 分别 1811／1907ms。此值包含 AT-SPI
+完成态观察；历史样本仍有超过 2 秒的记录，未形成 p95，§13 的性能目标保持开放。该修复
+完成“签名翻页不重复读整库”子项；EW05–08 仍因 Firefox 完整分区、团队、FPI＋CHIPS 和
+预览性能条件保持部分完成，57 项父任务总数与状态不变。

@@ -468,6 +468,9 @@ def native_linux_transfer(args,agent,home,profile,stack):
     helpers=runpy.run_path(str(HERE/"verify-focus.py"))
     linux=runpy.run_path(str(HERE/"verify-linux.py"))
     gecko=getattr(args,"gecko_root",None) is not None
+    evidence = home if getattr(args, "isolated", False) else HERE.parent / "dist-win"
+    if getattr(args, "isolated", False):
+        args.native_log_name = None
     def actual():
         if gecko:
             return [row["cookie"] for row in agent.call("profile.cookies.manage",dict(id=profile,
@@ -504,10 +507,17 @@ def native_linux_transfer(args,agent,home,profile,stack):
     def present(text):
         try:
             for node in nodes():
+                # A status search must not pull the raw import textarea across
+                # the accessibility bus on every poll of a large preview.
+                if node.get_state_set().contains(Atspi.StateType.EDITABLE):
+                    continue
                 if node.get_name()==text:return True
                 try:
                     content=node.get_text_iface()
-                    if content and text in Atspi.Text.get_text(content,0,-1):return True
+                    if content:
+                        end = min(Atspi.Text.get_character_count(content), 512)
+                        if end and text in Atspi.Text.get_text(content, 0, end):
+                            return True
                 except GLib.GError as error:
                     if error.domain!="atspi_error":raise
         except GLib.GError as error:
@@ -532,14 +542,14 @@ def native_linux_transfer(args,agent,home,profile,stack):
     def capture_failure(error_type,error,traceback):
         if error_type is not None and desktop.poll() is None:
             with contextlib.suppress(Exception):
-                linux["capture_window"](desktop.pid,1280,800,HERE.parent/"dist-win"/"cookie-transfer-linux-failed.png")
+                linux["capture_window"](desktop.pid,1280,800,evidence / "cookie-transfer-linux-failed.png")
     stack.push(capture_failure)
     source=agent.call("profiles.get",dict(id=profile))
     action(source["name"],Atspi.Role.CHECK_BOX)
     if args.pending:
         for width,height,theme in [(1280,800,"Dark"),(900,560,"Light")]:
             action("Settings");action(theme);action("Done")
-            linux["capture_window"](desktop.pid,width,height,HERE.parent/"dist-win"/f"cookie-pending-linux-{width}-{theme.lower()}.png")
+            linux["capture_window"](desktop.pid,width,height,evidence / f"cookie-pending-linux-{width}-{theme.lower()}.png")
             action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
             action("Apply on next start")
             value=json.dumps([dict(name="linux_pending_"+str(width),value="LINUX_PENDING_SECRET",domain="check.invalid",path="/",expires=int(time.time())+3600)])
@@ -554,7 +564,7 @@ def native_linux_transfer(args,agent,home,profile,stack):
             action("Clear saved import");action("Cancel")
             IDENTITY["WAIT"](lambda:not present("Clear this saved Cookie import?"),"Native clear dialog actually closed",10)
             assert agent.call("profile.cookies.pending",dict(id=profile,operation=dict(action="inspect")))["pending"]["version"]==saved["version"]
-            linux["capture_window"](desktop.pid,width,height,HERE.parent/"dist-win"/f"cookie-pending-linux-{width}-{theme.lower()}.png")
+            linux["capture_window"](desktop.pid,width,height,evidence / f"cookie-pending-linux-{width}-{theme.lower()}.png")
             action("Close");button("Start and switch",source["name"]).get_action_iface().do_action(0)
             button("Switch",source["name"])
             result=agent.call("profile.cookies.pending",dict(id=profile,operation=dict(action="inspect")))["pending"]
@@ -574,7 +584,7 @@ def native_linux_transfer(args,agent,home,profile,stack):
             if width==900:
                 action("Close");action("Settings");action(theme);action("Done")
                 action("Websites & data");action("Refresh")
-            linux["capture_window"](desktop.pid,width,height,HERE.parent/"dist-win"/f"gecko-cookie-linux-crud-{width}.png")
+            linux["capture_window"](desktop.pid,width,height,evidence / f"gecko-cookie-linux-crud-{width}.png")
             def edit_ready():
                 try:
                     node=button("Edit","linux_export")
@@ -600,7 +610,7 @@ def native_linux_transfer(args,agent,home,profile,stack):
         print("GECKO_COOKIE_CRUD_LINUX_NATIVE: PASS (actual GTK controls, X11 keyboard edit, two sizes/themes and exact delete independently read back)",flush=True)
         # Restore the wide window before the native file-dialog journey.
         # Offscreen accessibility entries are not clickable GTK controls.
-        linux["capture_window"](desktop.pid,1280,800,HERE.parent/"dist-win"/"gecko-cookie-linux-before-export.png")
+        linux["capture_window"](desktop.pid,1280,800,evidence / "gecko-cookie-linux-before-export.png")
     action("Import / export",Atspi.Role.PAGE_TAB)
     def input_value():
         return Atspi.Text.get_text(field("Paste Cookie data"),0,-1)
@@ -661,7 +671,7 @@ def native_linux_transfer(args,agent,home,profile,stack):
         for i in range(10000)]),encoding="utf-8")
     for width,height,theme in [(1280,800,"Dark"),(900,560,"Light")]:
         action("Close");action("Settings");action(theme);action("Done")
-        linux["capture_window"](desktop.pid,width,height,HERE.parent/"dist-win"/f"cookie-import-linux-{suffix}-{width}-shell.png")
+        linux["capture_window"](desktop.pid,width,height,evidence / f"cookie-import-linux-{suffix}-{width}-shell.png")
         action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
         fill("Paste Cookie data","Cookie: discarded=DRAFT_SECRET")
         action("Cookie manager",Atspi.Role.PAGE_TAB);action("Cancel")
@@ -703,7 +713,11 @@ def native_linux_transfer(args,agent,home,profile,stack):
         assert not any(row["name"]=="invalid_tail" for row in rows)
         assert any(row["name"]==f"linux_header_{width}" and row["value"]=="HEADER_SECRET" for row in rows)
         choose_file(large)
-        started=time.monotonic();action("Preview import")
+        start_preview = control("Preview import", Atspi.Role.PUSH_BUTTON, True)
+        if not start_preview.get_state_set().contains(Atspi.StateType.SHOWING):
+            start_preview.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+        started=time.monotonic()
+        assert start_preview.get_action_iface().do_action(0)
         IDENTITY["WAIT"](lambda:present("10000 records recognized"),"Actual native 10k preview",25)
         elapsed=round((time.monotonic()-started)*1000)
         assert {node.get_name() for node in preview_rows()}=={"Select record "+str(i) for i in range(1,101)}
@@ -717,14 +731,14 @@ def native_linux_transfer(args,agent,home,profile,stack):
         assert preview.get_component_iface().grab_focus()
         linux["owned_window"](desktop.pid,key=0xff09)
         IDENTITY["WAIT"](focused_dialog,"Native Tab focus stays in the Cookie dialog",5)
-        linux["capture_window"](desktop.pid,width,height,HERE.parent/"dist-win"/f"cookie-import-linux-{suffix}-{width}-large.png")
+        linux["capture_window"](desktop.pid,width,height,evidence / f"cookie-import-linux-{suffix}-{width}-large.png")
         action("Close");action("Discard draft")
         assert actual()==rows,"Discarded 10k preview does not write or clear any Cookies"
         action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
         assert input_value()=="","Reopened native import keeps no discarded secret draft"
         print(f"COOKIE_IMPORT_LINUX_NATIVE_{suffix.upper()}_{width}: PASS (actual Header target/session; GTK file and cancel; JSON content over .txt suffix; duplicate/invalid selection; keyboard consent; independent browser readback; draft cancel/discard; 10k {elapsed}ms / 100 rows; retained exclusions; masked values; Tab focus)",flush=True)
     original=readback(lambda rows:rows or False)
-    linux["capture_window"](desktop.pid,1280,800,HERE.parent/"dist-win"/f"cookie-import-linux-{suffix}-before-export.png")
+    linux["capture_window"](desktop.pid,1280,800,evidence / f"cookie-import-linux-{suffix}-before-export.png")
     action("Export cookies")
     button("Review export").get_action_iface().do_action(0)
     consent=f"I confirm exporting these {len(original)} records containing login data."
@@ -864,7 +878,7 @@ def run(args):
                     for id in agent.call("status")["running"]:
                         agent.call("profile.stop", dict(id=id))
             agent.stop()
-            if (home / "runtime.log").exists():
+            if not getattr(args, "isolated", False) and (home / "runtime.log").exists():
                 evidence=f"cookie-{'pending' if args.pending else 'export' if getattr(args,'export_panel',False) or (os.name!='nt' and args.desktop) else 'import'}-{os.name}-agent.log"
                 (HERE.parent / "dist-win" / evidence).write_bytes(
                     (home / "runtime.log").read_bytes()
@@ -887,7 +901,10 @@ if __name__ == "__main__":
     p.add_argument("--export-panel", action="store_true")
     p.add_argument("--compact-only", action="store_true")
     p.add_argument("--pending", action="store_true")
+    p.add_argument("--isolated", action="store_true", help="Keep verification output in the disposable fixture")
     args=p.parse_args()
+    if args.isolated and os.name == "nt" and args.desktop:
+        p.error("Windows native captures use the existing evidence directory; use --isolated for IPC-only checks")
     if args.gecko_root and (not args.native_only or args.pending):
         p.error("--gecko-root requires --native-only; native next-start qualification remains separate")
     run(args)
