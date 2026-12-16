@@ -2818,3 +2818,45 @@ unsynced/version 与冲突副本。明确这些标记不是自动重试队列或
 最终检查13个相对链接全部存在，对照8个当前源码文件的载体／锁／目录／协议／
 恢复合同通过；5条旧启动／传参／增量／擦除／缺少标记说法归零，diff检查通过。
 该文档子项完成；不改变原父项总数或将现有未完成的断电恢复写成已实现。
+
+### 44.15 EW25 Agent 等价冗余表达式清理（2026-12-17）
+
+沿最终 Clippy 基线逐处核对冗余引用／复制／类型转换、可直接表达的布尔与 Option
+判断、成对切片、固定范围判断和旧测试初始化。只原位替换已核对等价的表达式与
+文档缩进，保留 DNS 长度／类型、IPv4/IPv6、UTF-16 尾片、HTTP 导入分页终止、
+Cookie 权限／关闭结果、调度时刻和取消持锁语义，不新增依赖或 lint 忽略。
+结构性的大枚举／长参数／测试串行锁诊断另按实际合同处理，不以本子项一并关单。
+
+验收为两平台目标诊断归零、完整 Agent 现有回归通过、重建同步 sidecar 后的实际
+两核 Cookie 生命周期／工作流／备份结果保持，以及源码 diff／旧写法检查通过。
+
+最终 `cargo clippy --locked --offline -p fury-agent --all-targets --message-format=json`
+两平台退出 0。本批 Windows 34 处目标诊断移除，Agent 从 49 降至 15；Linux 从 48
+降至 16，两端目标诊断均 0。共享库仍有 7 处既有诊断；结构性诊断不计入本批归零。
+`cargo test --locked --offline -p fury-agent` 最终 Windows 679／Linux 687 通过，
+零失败，各 2 项既有忽略。Linux 首轮设备调度测试在空启动列表 remove(0) 失败，
+单项及后续同源码完整套件通过；保留原失败，不将尚未复现的根因写成已修复。
+
+Windows／Linux 均由现有 `sidecar.mjs --debug` 重建并同步。最终产物的
+`verify-cookie-lifecycle.py` 双核完整流程及 `--gecko-bridge`、
+`verify-workflows.py`、`verify-backup.py`、`verify-mcp.py --console-only`
+均退出 0；Windows 另有 `verify-mirror.py` 与
+`verify-proxy-import.py --protocol-failures` 通过。覆盖实际 Chromium／Camoufox
+启动、Cookie／租约保留、取消与正常关闭、流程调试／恢复、加密备份恢复、控制台
+授权／脱敏及同步回执。Linux 使用原私有认证 X11 和独立 Secret Service。
+
+备份验证器首轮 Windows 在手动 CDP 关闭后紧接 Stop，与 Agent 正常回收竞争，
+返回 profile.operationBusy。删除这次重复关闭及专用 helper 导入；通过原 Stop
+入口断言 stopped=true／forced=false，再用真实浏览器恢复 Cookie／LocalStorage。
+最终两平台完整备份创建／恢复／重启／夹具回收通过，产品互斥和失败断言保留。
+Linux 包装首轮漏启 Secret Service，后用原隔离环境解除。Windows 桥接首轮
+ck.outcomeUnknown 在同产物复测完整通过；原因未确认，无产品代码或断言调整。
+
+最小日志沿 `dist-win/redundant-*`，原失败用 before 后缀保留；
+`redundant-artifacts.json` 绑定 21 个 Rust 源文件、最终备份验证器和两平台产物。
+Windows Agent／sidecar SHA-256 为
+`220336179a5677e12048157991c7478b94a4704505eb1a88fea140651b32d4e0`，Linux 为
+`db4714703e0f1737be81fcf77024372b76356ee6b886bf8aeb6f41cf9bd3a80c`。
+Python AST、Ruff E9,F、diff 和新增 TODO／忽略／调试宏检查通过；自有夹具均退出
+并回收，保留复用缓存及上述最小证据。该清理子项完成；原 57 项仍为 27 已验收／
+17 部分／13 待完成，原生资格、团队及其余父项缺口保持，实际安装和外部部署另行验收。

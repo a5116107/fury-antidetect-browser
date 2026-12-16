@@ -344,7 +344,7 @@ pub async fn check(
         "Use an HTTP(S) checker without URL userinfo"
     );
     let entry = if let Some((host, port)) = original.host_port() {
-        Some(cache.entry(&front, host, port).await)
+        Some(cache.entry(front, host, port).await)
     } else {
         None
     };

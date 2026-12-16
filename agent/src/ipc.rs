@@ -3359,7 +3359,7 @@ impl Agent {
                         let binary=&selection.path;
 
                         let core = crate::rekey::Core {
-                            binary: &binary,
+                            binary,
                             config: &config,
                             ui_locale: &ui_locale,
                         };
@@ -4332,7 +4332,7 @@ impl Agent {
             // Local mode has no roles to enforce: whoever can reach this socket
             // owns the machine and the data. Restrictions are a team-server
             // concept and are computed there.
-            restrictions: restrictions.clone(),
+            restrictions,
             start_urls: &start_urls,
             os_crypt_key,
             ui_locale: &ui_locale,
@@ -4529,7 +4529,7 @@ impl Agent {
         // killing it after a wait loses newly imported, not-yet-committed data.
         let protocol_started = std::time::Instant::now();
         let protocol_close = if let Some(ws) = entry.ws_endpoint.as_deref() {
-            match tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
                 if crate::bidi::is_endpoint(ws) {
                     crate::bidi::close(ws).await.map(|_| "acknowledged").unwrap_or("request_failed")
                 } else {
@@ -4539,10 +4539,7 @@ impl Agent {
                         Err(_) => "connect_failed",
                     }
                 }
-            }).await {
-                Ok(state) => state,
-                Err(_) => "request_timed_out",
-            }
+            }).await.unwrap_or("request_timed_out")
         } else { "not_available" };
         // Fixed categories only: protocol errors can contain page addresses or
         // secrets. An accepted close is not yet evidence that the process left.

@@ -1042,14 +1042,14 @@ impl Farms {
                     }
                     continue;
                 }
-                if f.spec.once_at_ms.is_some() {
+                if let Some(at_ms) = f.spec.once_at_ms {
                     if tr.sessions.is_empty() {
                         tr.day = Some("once".into());
                         tr.window_end_ms = u64::MAX;
                         tr.sessions.push(Session {
                             opened_generation:None,
                             run_id: run_id(),
-                            at_ms: f.spec.once_at_ms.unwrap(),
+                            at_ms,
                             urls: f.spec.urls.clone(),
                             started_ms: None,
                             ended: None,

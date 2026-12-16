@@ -2474,7 +2474,7 @@ fn row_to_profile(r: sqlx::sqlite::SqliteRow) -> Profile {
         // ordinary case rather than a fault.
         blocklists: r
             .try_get::<String, _>("blocklists")
-            .map(|s| from_json_array(s))
+            .map(from_json_array)
             .unwrap_or_default(),
         status: r.try_get::<String, _>("status").unwrap_or_default(),
         // try_get, like the columns above it: a database written before this
@@ -3274,10 +3274,10 @@ mod tests {
         let b = s.create_project("Ads", "").await.unwrap();
         let id = s.upsert_profile(&blank(&a, "etsy")).await.unwrap();
 
-        assert_eq!(s.move_profiles(&[id.clone()], Some(&b)).await.unwrap(), 1);
+        assert_eq!(s.move_profiles(std::slice::from_ref(&id), Some(&b)).await.unwrap(), 1);
         assert_eq!(s.profile(&id).await.unwrap().unwrap().project_id, Some(b.clone()));
 
-        assert_eq!(s.move_profiles(&[id.clone()], None).await.unwrap(), 1);
+        assert_eq!(s.move_profiles(std::slice::from_ref(&id), None).await.unwrap(), 1);
         assert_eq!(s.profile(&id).await.unwrap().unwrap().project_id, None);
         // Out of every project is still in the Profiles list.
         assert_eq!(s.profiles(None).await.unwrap().len(), 1);
@@ -3795,7 +3795,7 @@ mod proxy_pool_tests {
         assert!(store.activate_proxy_lease(&lease_a.id, 1001).await.unwrap());
         assert!(store.activate_proxy_lease(&lease_b.id, 1002).await.unwrap());
         assert_eq!(store.mark_proxy_leases_for_recovery().await.unwrap(), 2);
-        assert!(store.release_proxy_lease(&lease_a.id).await.unwrap() == false);
+        assert!(!store.release_proxy_lease(&lease_a.id).await.unwrap());
         assert!(store.release_recovered_proxy_lease(&lease_a.id, false).await.is_err());
         assert!(store.release_recovered_proxy_lease(&lease_a.id, true).await.unwrap());
         assert!(store.release_recovered_proxy_lease(&lease_b.id, true).await.unwrap());

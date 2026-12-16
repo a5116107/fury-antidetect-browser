@@ -738,7 +738,7 @@ mod tests {
 
         // None installed: NEITHER switch. `--load-extension=` with an empty
         // list is not the same as absent — Chromium warns on every start.
-        let args = build_args(&spec_for(r.clone(), &cfg));
+        let args = build_args(&spec_for(r, &cfg));
         assert!(!args.iter().any(|a| a.starts_with("--load-extension")), "{args:?}");
         assert!(!args.iter().any(|a| a.starts_with("--disable-extensions-except")), "{args:?}");
 

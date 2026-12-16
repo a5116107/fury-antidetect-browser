@@ -359,7 +359,7 @@ fn rebuild_syn(tcp: &[u8], shape: &Shape) -> Vec<u8> {
             }
             Opt::Eol => {
                 out.push(0);
-                while out.len() % 4 != 0 {
+                while !out.len().is_multiple_of(4) {
                     out.push(0);
                 }
             }
@@ -367,7 +367,7 @@ fn rebuild_syn(tcp: &[u8], shape: &Shape) -> Vec<u8> {
     }
     // A layout whose option went missing could leave the length off by a
     // byte or two; a header that is not a whole number of words is no header.
-    while out.len() % 4 != 0 {
+    while !out.len().is_multiple_of(4) {
         out.push(0);
     }
     out[12] = ((out.len() / 4) as u8) << 4 | (out[12] & 0x0f);

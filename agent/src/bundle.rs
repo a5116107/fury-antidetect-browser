@@ -260,6 +260,7 @@ const SKIP_COMPONENTS: &[&str] = &[
 ///     empty fetches again, as it does after "clear site data".
 ///   - `Network Action Predictor` is 52-80 KB of typed-URL history. It is
 ///     behaviour, not cache, and behaviour is part of what a profile is for.
+///
 /// Is this directory name one of the caches?
 ///
 /// The one place that answers the question. `usage::trim` asks it too — and
@@ -267,7 +268,7 @@ const SKIP_COMPONENTS: &[&str] = &[
 /// the copy that quietly gains an entry nobody measured, which on the trim path
 /// means a button that signs people out of their accounts.
 pub fn is_cache_dir(name: &str) -> bool {
-    SKIP_CACHES.iter().any(|s| *s == name)
+    SKIP_CACHES.contains(&name)
 }
 
 const SKIP_CACHES: &[&str] = &[

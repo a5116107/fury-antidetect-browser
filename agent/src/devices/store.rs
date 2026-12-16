@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(leases.iter().flatten().count(), 1);
         let leased_proxy = leases.iter().flatten().next().unwrap().proxy_id.clone();
         let refs = store
-            .proxy_references_for(&[leased_proxy.clone()])
+            .proxy_references_for(std::slice::from_ref(&leased_proxy))
             .await
             .unwrap();
         assert_eq!(

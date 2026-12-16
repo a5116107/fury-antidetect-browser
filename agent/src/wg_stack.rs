@@ -283,7 +283,7 @@ async fn run(
     // tunnel), so there is exactly one place for a packet to go.
     let _ = iface.routes_mut().add_default_ipv4_route(
         match addr {
-            IpAddr::V4(v4) => v4.into(),
+            IpAddr::V4(v4) => v4,
             IpAddr::V6(_) => {
                 tracing::error!("IPv6-only tunnels are not supported yet");
                 return;
@@ -395,8 +395,8 @@ async fn run(
                 let outcome = match socket.get_query_result(queries[i].0) {
                     Err(E::Pending) => continue,
                     Ok(addrs) => match addrs.first() {
-                        Some(IpAddress::Ipv4(v4)) => Ok(IpAddr::from(std::net::Ipv4Addr::from(*v4))),
-                        Some(IpAddress::Ipv6(v6)) => Ok(IpAddr::from(std::net::Ipv6Addr::from(*v6))),
+                        Some(IpAddress::Ipv4(v4)) => Ok(IpAddr::from(*v4)),
+                        Some(IpAddress::Ipv6(v6)) => Ok(IpAddr::from(*v6)),
                         // A successful query with no address is NXDOMAIN's
                         // quieter cousin, and it has to read as "no such host"
                         // rather than as a lookup that is still running.

@@ -2146,7 +2146,7 @@ mod tests {
             }
         };
         let name = format!("{}.sslip.io", ip.to_string().replace('.', "-"));
-        if tokio::net::lookup_host((name.as_str(), 80)).await.map(|mut a| a.any(|a| a.ip() == ip)).unwrap_or(false) == false {
+        if !tokio::net::lookup_host((name.as_str(), 80)).await.map(|mut a| a.any(|a| a.ip() == ip)).unwrap_or(false) {
             eprintln!("SKIPPED: {name} does not resolve to {ip} here");
             return;
         }

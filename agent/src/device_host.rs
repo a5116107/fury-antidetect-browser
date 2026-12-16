@@ -114,7 +114,7 @@ async fn wsl_args(args: &[&str]) -> Result<Vec<u8>> {
 #[cfg(windows)]
 pub async fn nodes() -> Result<Vec<String>> {
     let data=wsl_args(&["--list","--running","--quiet"]).await?;
-    let text=String::from_utf16_lossy(&data.chunks_exact(2).map(|c|u16::from_le_bytes([c[0],c[1]])).collect::<Vec<_>>());
+    let text=String::from_utf16_lossy(&data.as_chunks::<2>().0.iter().map(|c|u16::from_le_bytes([c[0],c[1]])).collect::<Vec<_>>());
     Ok(text.lines().map(|s|s.trim().trim_start_matches('\u{feff}').to_owned())
         .filter(|s|!s.is_empty() && !s.starts_with("docker-") && Config{distribution:s.clone(),sdk_root:String::new()}.validate().is_ok()).collect())
 }

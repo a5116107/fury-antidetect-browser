@@ -362,7 +362,7 @@ impl Agent {
                         "complete":!crate::bidi::is_endpoint(&ws)})),
                     Exchange::Manage(request) if batched => {
                         crate::cookies::manage::run(&ws,&id,&snapshot_scope,self.store.vault(),request,|dispatch| {let operation=&operation;let actor=&actor;let api=&api;let id=&id;let agent=self.as_ref();async move {
-                            agent.cookie_authority(&id,action,actor.as_ref(),api.as_ref()).await?;
+                            agent.cookie_authority(id,action,actor.as_ref(),api.as_ref()).await?;
                             if dispatch {operation.begin_cookie_exchange()?;}else{operation.cookie_stage("exchanging",true);operation.cookie_cancelled()?;}
                             Ok(())
                         }}).await
@@ -683,7 +683,7 @@ mod tests {
             drop(operation);
             let _ = finished.send(());
         });
-        let waiter = tokio::spawn(async move { worker.await });
+        let waiter = tokio::spawn(worker);
         waiter.abort();
         assert!(ProfileOperation::require(&registry, "p1").is_err());
         assert!(

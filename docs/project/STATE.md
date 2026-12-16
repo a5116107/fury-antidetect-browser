@@ -2,11 +2,11 @@
 <!-- resume:start -->
 Fury main → owned origin/custom/main. One tree. No upstream push, install or deploy. PM14=11V/3P, EW26=12V/10P/4wait, AG17=4V/4P/9wait. Total 57=27V/17P/13wait.
 PM14 shell/update retry PASS (§§36.2/37.2). Feed/cert, physical restore/RTO and WSLg open.
-EW23–25 §42.9 Win/GTK groups/restart/restore PASS; tree24/preview24,10k members. Timing §§42.5/42.9; cleanup §§42.6–8 except host scratch. Native gaps §13.
-EW23–25 §§43–43.2 Win/GTK history/zoom/keyboard and Linux dual-core PASS. Page guards/Rust14 each. 100k IPC WAL/IDN p95 Win270/Linux542ms (§43.1); team evidence unchanged.
+EW23–25 Win/GTK groups/restart/restore PASS; tree24/preview24,10k members (§42.9). Timing/cleanup §§42.5–9; host scratch/native gaps open.
+Win/GTK history/zoom/keyboard,Linux dual-core PASS (§§43–43.2);guards/Rust14 each. 100k IPC WAL/IDN p95 Win270/Linux542ms (§43.1).
 AG14 Chromium queue: Win/GTK two native clients, both themes, revoke/rotation PASS (§§38.20.3–4). PG/Agent lifecycle rerun PASS. Firefox partitions remain; old driver foreground assertion retained.
-PM14/EW18 backup §28 Win/Linux26/25,Edge19,IPC restart PASS. Win native restore/prefs and GTK rollback/retry PASS. Win1000/2 ignored.
-EW05–08 Gecko CRUD/transfer/next-start/FPI both OS PASS (§§40,44.2–4);10MiB/10k p95 passes (§44.1). Grants/races/partition refusal/builds/consent/native counts PASS (§§44.5–9). Shared entry7→0/old export removed, dual-core/team PASS (§§44.10–11). AG01 system opt-in stripped (§38.15.2). EW25 platform strict0,Win/Linux18/24,lifecycle/bridge PASS (§44.12). Runner5→0,Agent679/687; actual workflows/scripts/triggers PASS both OS (§44.13). PID generations + startup fixture corrected;48 cleanup tests. Architecture corrected (§44.14). Next: remaining redundant code.
+PM14/EW18 backup/IPC restart and native restore/retry PASS both OS (§28).
+EW05–08 Gecko CRUD/transfer/next-start/FPI both OS PASS (§§40,44.2–4);10MiB/10k p95 passes (§44.1). Grants/races/partition refusal/builds/consent/native counts PASS (§§44.5–9). Shared entry/old export removed, dual-core/team PASS (§§44.10–11). AG01 system opt-in stripped (§38.15.2). EW25 platform strict0,tests18/24 (§44.12); runner5→0,Agent679/687 + real workflows/scripts/triggers (§44.13). PID generations/fixture and architecture corrected (§§44.13–14). Redundancy34 removed; Agent Win15/Linux16,shared7; lifecycle/bridge/workflows/backup/console both OS PASS (§44.15). Next: async test environment locks.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -67,9 +67,10 @@ EW05–08 Gecko CRUD/transfer/next-start/FPI both OS PASS (§§40,44.2–4);10Mi
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
-  Group/website/Cookie regressions EW §§42–44.14; old export and runner5 diagnostics removed.
-  Platform strict0/tests18/24/dual-core lifecycle PASS;runner Agent679/687 + real
-  workflows/scripts/triggers both OS PASS. Remaining Agent diagnostics Win49/Linux48.
+  Group/website/Cookie regressions EW §§42–44.15; old export/runner5 diagnostics removed.
+  Platform strict0/tests18/24;Agent679/687 + workflows/scripts/triggers both OS PASS.
+  Redundancy34 removed; final lifecycle/bridge/workflows/backup/console both OS PASS.
+  Remaining Agent diagnostics Win15/Linux16,shared7; async test locks next (§44.15).
   Dependency audit has curve/rsa
   observations; three serde_json findings were fixed by1.0.157, not a zero-risk claim.
 ## External observations and release conditions

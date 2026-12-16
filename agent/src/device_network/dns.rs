@@ -80,7 +80,7 @@ pub(super) fn question(data: &[u8], reply: bool) -> Result<Vec<u8>> {
             .get(cursor)
             .ok_or_else(|| anyhow::anyhow!("deviceNetwork.dnsInvalid"))? as usize;
         ensure!(
-            size <= 63 && cursor + size + 1 <= data.len() && cursor - 12 <= 255,
+            size <= 63 && cursor + size < data.len() && cursor - 12 <= 255,
             "deviceNetwork.dnsInvalid"
         );
         cursor += size + 1;

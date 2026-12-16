@@ -248,8 +248,10 @@ async fn history_is_encrypted_bounded_scoped_recoverable_and_clearable() {
     pool.close().await;
     hub.clear(&store, &key, false).await.unwrap();
     assert!(hub.history(&store, &key).await.unwrap().is_empty());
-    let mut config = Settings::default();
-    config.ipv6_url = "https://private.example/?key=SECRET".into();
+    let config = Settings {
+        ipv6_url: "https://private.example/?key=SECRET".into(),
+        ..Settings::default()
+    };
     save_settings(&store, serde_json::to_value(&config).unwrap())
         .await
         .unwrap();

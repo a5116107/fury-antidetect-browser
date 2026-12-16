@@ -69,7 +69,7 @@ fn on_open_binds_one_generation_and_never_dispatches_on_a_timer_or_replays() {
     assert_eq!(f.list[0].history.iter().filter(|r|r.state=="skipped").count(),1);
     let run=first[0].plan.run_id.as_ref().unwrap();assert_eq!(f.work(&id,"a",run).unwrap().borrowed_generation,Some(generation));
     drop(f);let mut f=Farms::load(path);assert!(f.list[0].review_required&&f.list[0].paused);assert!(step_at(&mut f,now+1000,&[]).is_empty());
-    assert!(f.retry(&id,&[run.clone()],true,now+1000).is_err());f.acknowledge(&id).unwrap();f.pause(&id,false).unwrap();assert!(step_at(&mut f,now+1001,&[]).is_empty());
+    assert!(f.retry(&id,std::slice::from_ref(run),true,now+1000).is_err());f.acknowledge(&id).unwrap();f.pause(&id,false).unwrap();assert!(step_at(&mut f,now+1001,&[]).is_empty());
     assert_eq!(f.opened("a",&run_id(),now+1002).unwrap().len(),1);
 }
 #[test]

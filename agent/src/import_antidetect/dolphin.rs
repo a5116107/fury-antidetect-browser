@@ -97,7 +97,7 @@ pub async fn list(hosts: &Hosts, token: &str) -> Result<Vec<Summary>> {
                 bail!("{WHAT} answered {status} for its profile list");
             }
             let page_items = body.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
-            let done = page_items.is_empty() || body.get("next_page_url").map_or(true, Value::is_null);
+            let done = page_items.is_empty() || body.get("next_page_url").is_none_or(Value::is_null);
             items.extend(page_items);
             if done {
                 break;
@@ -127,7 +127,7 @@ async fn homepages(c: &reqwest::Client, hosts: &Hosts, token: &str) -> Result<Ha
                 out.insert(num_of(h.get("id")), url);
             }
         }
-        if data.is_empty() || body.get("next_page_url").map_or(true, Value::is_null) {
+        if data.is_empty() || body.get("next_page_url").is_none_or(Value::is_null) {
             break;
         }
     }

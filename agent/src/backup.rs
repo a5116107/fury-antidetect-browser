@@ -305,7 +305,7 @@ fn unpack<R: Read>(reader: R, dest: Option<&Path>, cancel: &AtomicBool) -> Resul
 pub(crate) async fn create(store: &Store, home: &Path, directory: &Path, material: &KeyMaterial,
     ui: BTreeMap<String, String>, limit: u64, cancel: Arc<AtomicBool>) -> Result<Summary> {
     cancelled(&cancel)?;
-    ensure!(limit >= 1024 && limit <= MAX_DECODED, "backup.sizeLimit");
+    ensure!((1024..=MAX_DECODED).contains(&limit), "backup.sizeLimit");
     let ui = validated_ui(ui, UiSource::Snapshot)?;
     let home = home.canonicalize()?;
     std::fs::create_dir_all(directory)?;

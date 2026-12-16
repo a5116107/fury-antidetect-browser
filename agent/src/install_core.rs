@@ -359,8 +359,8 @@ fn probe_version(exe: &Path) -> Result<String> {
     // resource proves and what it does not.
     #[cfg(windows)]
     {
-        return fury_platform::version::file_version(exe)
-            .with_context(|| format!("reading the version of {}", exe.display()));
+        fury_platform::version::file_version(exe)
+            .with_context(|| format!("reading the version of {}", exe.display()))
     }
 
     #[cfg(not(windows))]

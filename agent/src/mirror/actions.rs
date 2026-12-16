@@ -193,7 +193,7 @@ impl Hub {
             .pointer("/node/attributes")
             .and_then(Value::as_array)
             .map(|a| {
-                a.chunks_exact(2)
+                a.as_chunks::<2>().0.iter()
                     .filter_map(|pair| Some((pair[0].as_str()?.into(), pair[1].as_str()?.into())))
                     .collect()
             })

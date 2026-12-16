@@ -123,11 +123,10 @@ impl Grants {
     fn expire(&mut self) {
         let now = Instant::now();
         for grant in self.records.values_mut() {
-            if now >= grant.expires {
-                if grant.state == "pending" || grant.state == "used" || grant.state == "unknown" {
-                    grant.state = "expired";
-                    grant.receipt = None;
-                }
+            if now >= grant.expires
+                && matches!(grant.state, "pending" | "used" | "unknown") {
+                grant.state = "expired";
+                grant.receipt = None;
             }
         }
     }
@@ -286,7 +285,7 @@ fn redact(text: &str) -> String {
         } else if let Some(start) = word.find("https://").or_else(|| word.find("http://")) {
             let (prefix, raw) = word.split_at(start);
             let suffix_start = raw
-                .find(|ch: char| matches!(ch, ')' | ']' | '}' | ',' | ';' | '"' | '\''))
+                .find([')', ']', '}', ',', ';', '"', '\''])
                 .unwrap_or(raw.len());
             let (url_text, suffix) = raw.split_at(suffix_start);
             let origin = reqwest::Url::parse(url_text)

@@ -244,8 +244,8 @@ fn interruption_pauses_without_replay_and_only_explicit_selected_retry_requeues(
     assert!(f.list[0].paused && f.list[0].review_required);
     assert!(step(&mut f).is_empty());
     assert!(f.pause(&id, false).is_err());
-    assert!(f.retry(&id, &[first.clone()], false, 2).is_err());
-    f.retry(&id, &[first.clone()], true, 2).unwrap();
+    assert!(f.retry(&id, std::slice::from_ref(&first), false, 2).is_err());
+    f.retry(&id, std::slice::from_ref(&first), true, 2).unwrap();
     let retry = step(&mut f);
     assert_eq!(retry.len(), 1);
     assert_eq!(retry[0].profile_id, work[0].profile_id);

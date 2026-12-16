@@ -21,7 +21,6 @@ HERE = Path(__file__).resolve().parent
 helpers = runpy.run_path(str(HERE / 'verify-front-proxy.py'))
 linux = runpy.run_path(str(HERE / 'verify-linux.py')) if os.name != 'nt' else None
 WS = runpy.run_path(str(HERE.parent / 'core/verify/cdp.py'))['WS']
-close_browser = runpy.run_path(str(HERE / 'verify-health.py'))['close_browser']
 PASSWORD = 'fixture manual recovery passphrase'
 SECRET = 'FIXTURE_PROXY_SECRET'
 COOKIE = 'FIXTURE_PORTABLE_COOKIE'
@@ -93,8 +92,8 @@ def browser_state(agent, profile, url, write=False):
             assert control.call('Runtime.evaluate',dict(expression='localStorage.getItem("fury_backup")',returnByValue=True))['result']['value'] == STORAGE
         finally: control.close()
     finally:
-        close_browser(endpoint)
-        agent.call('profile.stop',dict(id=profile))
+        stopped = agent.call('profile.stop',dict(id=profile))
+        assert stopped['stopped'] and not stopped['forced'], 'Agent Stop flushes and closes the actual backup browser normally'
 
 def make_source(args, root):
     home = root/'source';home.mkdir(exist_ok=True)

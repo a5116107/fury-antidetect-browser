@@ -4090,3 +4090,19 @@ team lock in the shell, persistent profile directories, native per-core config
 and protocol, full encrypted snapshots, unsynced/version markers and retained
 conflict copies. These records are not an automatic outbox or proof of all
 power-loss recovery. EW §44.14 verifies links and source contracts.
+
+## 2026-12-17 — Verify backup closure through the existing Agent lifecycle
+
+EW §44.15 removes redundant expressions in 21 Agent source files, retaining the
+same scheduling, DNS bounds, paired-slice tail handling and Cookie authority.
+Agent diagnostics fall to Windows15/Linux16; the shared library still has seven.
+Final full tests and actual dual-core lifecycle, bridge, workflows, backup and
+console pass on both OSes. Keep the first Linux scheduling test failure and the
+first Windows bridge outcomeUnknown as unconfirmed intermittent observations.
+
+The Windows backup verifier closed Chromium over CDP before immediately calling
+profile.stop. That second close raced the Agent reaper's profile operation lock.
+Use the existing Agent Stop once and require stopped=true and forced=false;
+actual restored Cookie/LocalStorage verifies durable normal closure on both OSes.
+Do not retry or ignore profile.operationBusy, relax mutual exclusion, or load
+the whole health verifier just to duplicate the Agent's implemented lifecycle.
