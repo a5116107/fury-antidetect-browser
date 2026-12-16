@@ -137,8 +137,6 @@ def run(args):
                     for id in agent.call("status")["running"]:
                         agent.call("profile.stop", dict(id=id))
             agent.stop()
-            if (home / "runtime.log").exists():
-                (HERE.parent / "dist-win/environment-activity-agent.log").write_bytes((home / "runtime.log").read_bytes())
             if link and link.exists():
                 os.rmdir(link) if os.name == "nt" else link.unlink()
     if before is not None:

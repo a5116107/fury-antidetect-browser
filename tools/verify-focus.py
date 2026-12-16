@@ -682,6 +682,8 @@ def linux(args):
                         p.kill()
                         p.wait(timeout=3)
         return
+    if getattr(args, "build_ui", False):
+        runpy.run_path(str(HERE / "verify-group-tree.py"))["build_gtk"](args.desktop, True)
     # DBus-activated accessibility services inherit the bus daemon's display.
     # Start X11 before the bus, so late activation never reaches the shared X0.
     native = runpy.run_path(str(HERE / "verify-linux.py"))
@@ -753,6 +755,8 @@ def linux(args):
             command.extend(["--desktop", str(args.desktop.resolve())])
         if args.native_only:
             command.append("--native-only")
+        if getattr(args, "build_ui", False):
+            command.append("--build-ui")
         if args.workspace_api:
             command.append("--workspace-api")
         if args.gecko_root:
@@ -760,7 +764,7 @@ def linux(args):
         if args.gecko_archive:
             command.extend(["--gecko-archive", str(args.gecko_archive.resolve())])
         try:
-            subprocess.run(command, env=env, check=True, timeout=260)
+            subprocess.run(command, env=env, check=True, timeout=360 if getattr(args, 'build_ui', False) else 260)
         finally:
             native["stop_fixture_processes"](root)
     print(
@@ -891,7 +895,10 @@ if __name__ == "__main__":
     p.add_argument("--expect-http-cache", action="store_true")
     p.add_argument("--native-only", action="store_true")
     p.add_argument("--workspace-api", action="store_true")
+    p.add_argument("--build-ui", action="store_true", help="Embed the isolated GTK website-record zoom observer")
     args = p.parse_args()
+    if args.build_ui and not (os.name != "nt" and args.activity and args.native_only and args.desktop):
+        p.error("--build-ui requires Linux --activity --native-only --desktop")
     if args.activity and args.native_only and not args.desktop:
         p.error("--activity --native-only requires --desktop for the isolated retained history test")
     if args.team_cookies and (not args.server or args.desktop):

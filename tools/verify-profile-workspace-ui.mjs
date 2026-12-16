@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
-import {inspectGroupControl, inspectMovePreview} from './group-visual.mjs';
+import {inspectWorkspaceControl, inspectMovePreview} from './workspace-visual.mjs';
 import {startGroupSample} from './group-interaction-timing.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -274,7 +274,7 @@ try {
           await page.evaluate(z=>document.documentElement.style.zoom=String(z),zoom);
           for(const [target,control] of [['leaf',leaf],['actions',action],['refresh',button('刷新分组')]]) {
             if(target==='actions')await page.keyboard.press('Tab');else await control.focus();
-            const observed=await control.evaluate(inspectGroupControl);
+            const observed=await control.evaluate(inspectWorkspaceControl);
             assert.equal(observed.zoom,zoom,mode);
             assert.equal(observed.target,target,mode);
             if(target==='refresh')minimum=Math.min(minimum,observed.minimum);

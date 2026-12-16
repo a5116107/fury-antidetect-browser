@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Native Tauri/Agent UI. The retained-only fixture seeds SQLite before launch.
 import assert from 'node:assert/strict';
+import {inspectWorkspaceControl} from './workspace-visual.mjs';
 import {readFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
@@ -25,16 +26,8 @@ try{
  await page.locator('#profile-search').fill(profile.name);
  const row=page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:profile.name,exact:true})});
  if(!(await row.getByRole('checkbox').isChecked()))await row.getByRole('checkbox').check();
- await button('网站与数据').click();
  const modal=page.getByRole('dialog').filter({has:page.locator('#ck-title')}),mButton=name=>modal.getByRole('button',{name,exact:true});
- await modal.getByRole('tab',{name:'访问网站',exact:true}).click();
- await modal.getByText('尚未读取网站记录',{exact:true}).waitFor();
- await mButton('读取网站记录').click();await mButton('重新读取').waitFor();
- const independent=await invoke('site_activity',{id,origin:'local',request:{action:'read',request_id:crypto.randomUUID(),days:30}});
- assert.ok(independent.retained_visits>=140);assert.equal(independent.current_tabs,0);
- if(retainedOnly)assert.equal(independent.retained_visits,140);
- await invoke('site_activity',{id,origin:'local',request:{action:'close',snapshot:independent.snapshot}});
- assert.equal(await modal.getByText('check.invalid',{exact:true}).count(),1);
+ const activityTab=modal.getByRole('tab',{name:'访问网站',exact:true});
  const view=name=>modal.getByRole('group',{name:'网站记录视图'}).getByRole('button',{name,exact:true});
  const addresses=modal.locator('.siteActivityTable code');
  const masked=async count=>{
@@ -42,6 +35,90 @@ try{
    assert.equal(await addresses.count(),count);
    assert.doesNotMatch(await modal.locator('.siteActivityTable').innerText(),/PRIVATE|SECRET/);
  };
+ async function verifyKeyboardZoom(theme){
+   const close=mButton('关闭'), table=modal.locator('.siteActivityTableWrap');
+   const next=mButton('下一页'), previous=mButton('上一页');
+   const isFocused=control=>control.evaluate(el=>el===document.activeElement);
+   let minText,minBoundary,minFocus;
+   const hit=async control=>{
+     const state=await control.evaluate(inspectWorkspaceControl,'activity');
+     assert.deepEqual(state.viewport,[Number(width),width==='900'?560:800]);
+     assert.equal(state.theme,theme);
+     minText=Math.min(minText,state.textContrast);
+     minBoundary=Math.min(minBoundary,state.boundaryContrast);
+     minFocus=Math.min(minFocus,state.focusContrast);
+     return state;
+   };
+   const reach=async(control,name,key='Tab')=>{
+     for(let step=0;step<16;step++){
+       if(await isFocused(control))return hit(control);
+       await page.keyboard.press(key);
+     }
+     assert.fail(`${name}: ${key} never focused the control`);
+   };
+   try {
+     for(const zoom of [1.5,2,1]){
+       minText=minBoundary=minFocus=Infinity;
+       await page.evaluate(z=>document.documentElement.style.zoom=String(z),zoom);
+       await button('网站与数据').click();
+       assert.equal((await reach(activityTab,'Visited websites')).zoom,zoom);
+       await page.keyboard.press('Enter');
+       await reach(modal.getByRole('combobox',{name:'时间范围'}),'Time range');
+       await reach(mButton('读取网站记录'),'Read');
+       await page.keyboard.press('Enter');
+       await mButton('重新读取').waitFor();
+       await hit(mButton('重新读取'));
+       await reach(view('保留访问记录'),'Retained visits');
+       await page.keyboard.press('Enter');
+       await modal.getByText(/第 1–100/).waitFor();await masked(100);
+       await reach(mButton('显示完整地址'),'Show');
+       await page.keyboard.press('Enter');
+       await addresses.filter({hasText:'PRIVATE'}).last().waitFor();
+       await hit(mButton('隐藏完整地址'));
+       await page.keyboard.press('Enter');await masked(100);
+       await reach(table,'Table');
+       for(const key of ['End','Home','End']){
+         await page.keyboard.press(key);
+         const seen=await table.evaluate(async (el,key)=>{
+           let state;
+           const end=performance.now()+2000;
+           do {
+             await new Promise(done=>requestAnimationFrame(done));
+             const remaining=key==='End'?el.scrollHeight-el.scrollTop-el.clientHeight:el.scrollTop;
+             state={key,remaining,scrollTop:el.scrollTop,focused:el===document.activeElement};
+             if(state.focused&&remaining<=2)return state;
+           } while(performance.now()<end);
+           return state;
+         },key);
+         assert.ok(seen.focused&&seen.remaining<=2,JSON.stringify(seen));
+       }
+       await reach(next,'Next page');
+       await page.keyboard.press('Enter');
+       await modal.getByText(/第 101–140/).waitFor();await masked(40);
+       await hit(previous);
+       assert.equal(await table.evaluate(el=>el.scrollTop),0,'Next page starts at its first record');
+       await page.keyboard.press('Enter');
+       await modal.getByText(/第 1–100/).waitFor();await masked(100);
+       await hit(next);
+       await page.keyboard.press('Tab');await hit(close);
+       await page.keyboard.press('Shift+Tab');await hit(next);
+       await page.keyboard.press('Tab');await page.keyboard.press('Enter');
+       await modal.waitFor({state:'hidden'});
+       assert.ok(await isFocused(button('网站与数据')),'Closing restores focus to the opener');
+       console.log(`ACTIVITY_KEYBOARD_ZOOM: PASS ${width} ${theme} ${zoom*100}% contrast text=${minText.toFixed(2)} boundary=${minBoundary.toFixed(2)} focus=${minFocus.toFixed(2)}`);
+     }
+   } finally {await page.evaluate(()=>document.documentElement.style.zoom='')}
+ }
+ if(retainedOnly)await verifyKeyboardZoom('dark');
+ await button('网站与数据').click();
+ await activityTab.click();
+ await modal.getByText('尚未读取网站记录',{exact:true}).waitFor();
+ await mButton('读取网站记录').click();await mButton('重新读取').waitFor();
+ const independent=await invoke('site_activity',{id,origin:'local',request:{action:'read',request_id:crypto.randomUUID(),days:30}});
+ assert.ok(independent.retained_visits>=140);assert.equal(independent.current_tabs,0);
+ if(retainedOnly)assert.equal(independent.retained_visits,140);
+ await invoke('site_activity',{id,origin:'local',request:{action:'close',snapshot:independent.snapshot}});
+ assert.equal(await modal.getByText('check.invalid',{exact:true}).count(),1);
  const reveal=async()=>{
    await mButton('显示完整地址').click();
    await addresses.filter({hasText:'PRIVATE'}).first().waitFor();
@@ -107,6 +184,7 @@ try{
  }
 
  await button('设置').click();await button('浅色').click();await button('完成').click();
+ if(retainedOnly)await verifyKeyboardZoom('light');
  await button('网站与数据').click();await modal.getByRole('tab',{name:'访问网站',exact:true}).click();await mButton('读取网站记录').click();await mButton('重新读取').waitFor();
  await page.screenshot({path:resolve('dist-win/environment-activity-light.png')});await mButton('关闭').click();
  assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);

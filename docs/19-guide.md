@@ -956,6 +956,11 @@ record pages, or search that host in the existing Cookie manager. Cookie search
 is not a precise deletion/cleanup scope. The previous Cookie manager and
 import/export actions remain in this same dialog.
 
+Press **Tab** until the records table is focused, then use **Home** or **End**
+to jump to the first or last record on that page. **Previous page** and
+**Next page** start at the first record of the new page. When a pagination
+button becomes unavailable, focus moves to the other direction.
+
 Addresses hide query strings, fragments and embedded credentials by default.
 **Show full addresses** reveals query strings and fragments on the current
 page only. **Hide full addresses** restores the masked page immediately, even

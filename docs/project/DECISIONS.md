@@ -3854,3 +3854,13 @@ string copies on every visit. Share the parsed address within one SQLite read
 transaction. Keep the byte limit per visit and rebuild the mapping on reread.
 [EW §43.1](ENVIRONMENT_WORKSPACE.md) records the regression, both schemas,
 source preservation and the Windows and Ubuntu timings.
+
+## 2026-12-16 — Website records reflow and keyboard focus
+
+Measure an enlarged dialog against its containing grid track, not viewport
+units. Keep Home and End on the focused records table, reset its scroll on
+page replacement, and restore pagination focus to the available direction
+only when the initiating control loses it. A GTK reverse Tab reported
+`key=Unidentified, code=Tab`; handle this in the existing modal focus loop.
+The native observer measures controls after keyboard input without moving focus.
+See [EW §43.2](ENVIRONMENT_WORKSPACE.md).

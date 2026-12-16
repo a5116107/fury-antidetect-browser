@@ -187,7 +187,7 @@ def run_workspace_linux(args):
                                 continue
                             if child is not None:queue.append(child)
                     return out
-                def find(name,roles=None,contains=False,timeout=25):
+                def find(name,roles=None,contains=False,timeout=25,*,enabled=False,scroll=True):
                     controls=[]
                     def locate():
                         assert app.poll() is None,'Actual GTK desktop stays open'
@@ -199,7 +199,11 @@ def run_workspace_linux(args):
                                     controls.append((role.value_nick,title))
                                 if not title and (text:=node.get_text_iface()):title=Atspi.Text.get_text(text,0,-1)
                                 if (title==name or contains and name in title) and (not roles or role in roles):
-                                    if not states.contains(Atspi.StateType.SHOWING):node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+                                    if enabled and not states.contains(Atspi.StateType.ENABLED):
+                                        continue
+                                    if not scroll or states.contains(Atspi.StateType.SHOWING):
+                                        return node
+                                    node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
                                     if node.get_state_set().contains(Atspi.StateType.SHOWING):return node
                         except GLib.GError as error:
                             if error.domain!='atspi_error':raise
@@ -212,7 +216,7 @@ def run_workspace_linux(args):
                 if args.activity:
                     def addresses(first,count,revealed=False):
                         suffix='?q=PRIVATE#SECRET' if revealed else ''
-                        expected={f'https://check.invalid/native-{i}{suffix}' for i in range(first,first+count)}
+                        expected={retained_address(i)+suffix for i in range(first,first+count)}
                         def read():
                             urls=set()
                             try:
@@ -225,8 +229,10 @@ def run_workspace_linux(args):
                                 return False
                             return urls==expected
                         wait(read,f'GTK activity page first={first}, count={count}, revealed={revealed}',12)
-                    click('Settings');click('Dark');click('Done')
                     click('History fixture',(Atspi.Role.CHECK_BOX,))
+                    if getattr(args, 'build_ui', False):
+                        verify_activity_gtk_zoom(app, home, linux, find, click, wait)
+                    click('Settings');click('Dark');click('Done')
                     click('Websites & data');click('Visited websites',(Atspi.Role.PAGE_TAB,))
                     click('Read website records');find('check.invalid',(Atspi.Role.PUSH_BUTTON,))
                     click('Retained visits');addresses(0,100)
@@ -386,6 +392,113 @@ def run_workspace_linux(args):
     print(scenario+'_LINUX_CLEANUP: PASS owned native/Agent and writable data reclaimed',flush=True)
 
 
+def verify_activity_gtk_zoom(app, home, linux, find, click, wait):
+    import gi
+    gi.require_version('Gdk', '3.0')
+    from gi.repository import Atspi, Gdk
+
+    opener = find('Websites & data', (Atspi.Role.PUSH_BUTTON,))
+    doc = opener
+    while doc and doc.get_role() != Atspi.Role.DOCUMENT_WEB:
+        doc = doc.get_parent()
+    assert doc, 'The private desktop exposes its WebKit document'
+    sequence = 0
+
+    def key(symbol, count=1, modifiers=()):
+        for _ in range(count):
+            linux['owned_window'](app.pid, key=symbol, modifiers=modifiers)
+
+    def sample(symbol):
+        nonlocal sequence
+        sequence += 1
+        key(symbol)
+
+        def observe():
+            doc.clear_cache()
+            title = doc.get_name()
+            if title.startswith('Fury visual '):
+                report = json.loads(title.removeprefix('Fury visual '))
+                if report['seq'] == sequence:
+                    return report
+
+        report = wait(observe, f'GTK website records visual sample {sequence}', 6)
+        assert 'error' not in report, report
+        return report
+
+    for width,height in ((900,560),(1280,800)):
+        linux['capture_window'](app.pid, width, height, home/'activity-zoom.png')
+        for theme in ('Dark', 'Light'):
+            click('Settings'); click(theme); click('Done')
+            for zoom in (1.5, 2, 1):
+                setup = sample(Gdk.KEY_F8)
+                assert setup['zoom'] == zoom, setup
+                if sequence == 1:
+                    assert setup['entry'].startswith('/assets/index-'), setup
+                    print(f"ACTIVITY_GTK_LOADED_ENTRY: PASS {setup['entry']}", flush=True)
+
+                minimum = [float('inf')]*3
+
+                def focused(label, rows=None, revealed=0, table=False):
+                    state = sample(Gdk.KEY_F9)
+                    assert state['label'] == label and state['tableFocused'] == table, (label, state)
+                    assert state['visibleFocus'] and state['viewport'] == [width,height], state
+                    assert state['theme'] == theme.lower() and state['zoom'] == zoom, state
+                    if rows is not None:
+                        assert (state['rows'],state['revealed']) == (rows,revealed), state
+                    for index, field in enumerate(('textContrast','boundaryContrast','focusContrast')):
+                        minimum[index] = min(minimum[index],state[field])
+                    return state
+
+                opener = find('Websites & data', (Atspi.Role.PUSH_BUTTON,))
+                assert opener.get_component_iface().grab_focus()
+                key(Gdk.KEY_Return)
+                key(Gdk.KEY_Tab, 3)
+                focused('Visited websites')
+                key(Gdk.KEY_Return)
+                key(Gdk.KEY_Tab, 2)
+                focused('Time range')
+                key(Gdk.KEY_Tab)
+                focused('Read website records')
+                key(Gdk.KEY_Return)
+                find('Read again', enabled=True, scroll=False)
+                focused('Read again')
+                key(Gdk.KEY_Tab, 2)
+                focused('Retained visits')
+                key(Gdk.KEY_Return)
+                find('Show full addresses', enabled=True, scroll=False)
+                key(Gdk.KEY_Tab, 2)
+                focused('Show full addresses', 100)
+                key(Gdk.KEY_Return)
+                find('Hide full addresses', enabled=True, scroll=False)
+                focused('Hide full addresses', 100, revealed=100)
+                key(Gdk.KEY_Return)
+                focused('Show full addresses', 100)
+                key(Gdk.KEY_Tab)
+                for edge in (Gdk.KEY_End,Gdk.KEY_Home,Gdk.KEY_End):
+                    key(edge)
+                    top, visible, total = focused('Retained visits',100,table=True)['tableScroll']
+                    assert total > visible and (total-top-visible if edge == Gdk.KEY_End else top) <= 2, (edge,top,visible,total)
+                key(Gdk.KEY_Tab)
+                focused('Next page', 100)
+                key(Gdk.KEY_Return)
+                find('Previous page', enabled=True, scroll=False)
+                assert focused('Previous page', 40)['tableScroll'][0] == 0
+                key(Gdk.KEY_Return)
+                find('Next page', enabled=True, scroll=False)
+                focused('Next page', 100)
+                key(Gdk.KEY_Tab)
+                focused('Close')
+                key(Gdk.KEY_Tab, modifiers=(Gdk.KEY_Shift_L,))
+                focused('Next page', 100)
+                key(Gdk.KEY_Tab)
+                key(Gdk.KEY_Return)
+                wait(lambda: opener.get_state_set().contains(Atspi.StateType.FOCUSED),
+                     'Closing website records restores the launch control', 6)
+                text,boundary,focus = minimum
+                print(f'ACTIVITY_GTK_KEYBOARD_ZOOM: PASS {width}x{height} {theme.lower()} {zoom*100:g}% '
+                      f'contrast text={text:.2f} boundary={boundary:.2f} focus={focus:.2f}', flush=True)
+
+
 def history_profile(home,agent,persona,name):
     """Seed only this new profile's history. No running browser or real URLs."""
     profile=agent.call('profiles.upsert',dict(id='',project_id=None,name=name,notes='',tags=[],status='new',
@@ -461,12 +574,17 @@ def verify_history_scale(home, agent, persona):
           f'ms first={durations[0]} p50={sorted(durations)[9]} p95={sorted(durations)[18]} max={max(durations)} n=20', flush=True)
 
 
+def retained_address(index):
+    path = '/'+'longpath'*26 if index in (0,139) else ''
+    return f'https://check.invalid/native-{index}{path}'
+
+
 def retained_history(home,agent,persona):
     verify_history_scale(home, agent, persona)
     profile,history=history_profile(home,agent,persona,'History fixture')
     now=time.time_ns()//1000+11_644_473_600_000_000
     with contextlib.closing(sqlite3.connect(history)) as db,db:
-        db.executemany('INSERT INTO urls VALUES (?,?)',((i,f'https://check.invalid/native-{i}?q=PRIVATE#SECRET') for i in range(140)))
+        db.executemany('INSERT INTO urls VALUES (?,?)',((i,retained_address(i)+'?q=PRIVATE#SECRET') for i in range(140)))
         db.execute('INSERT INTO visits SELECT id,id,?-id*1000000 FROM urls',(now,))
     return profile,history
 

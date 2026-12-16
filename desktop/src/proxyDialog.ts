@@ -12,7 +12,9 @@ export function useProxyDialog<T extends HTMLElement = HTMLDivElement>(close: ()
     const key=(e:KeyboardEvent) => {
       if (e.target instanceof Element && e.target.closest('[role="dialog"]') !== dialog) return;
       if(e.key === "Escape") {e.preventDefault();callback.current();}
-      if(e.key === "Tab" && dialog) {
+      // WebKitGTK can report Shift+Tab as an unidentified key with code Tab.
+      const tab = e.key === "Tab" || (e.key === "Unidentified" && e.code === "Tab");
+      if(tab && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && dialog) {
         const items=[...dialog.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary,[tabindex="0"]')].filter(e=>e.getClientRects().length);
         const first=items[0], last=items.at(-1);
         if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}

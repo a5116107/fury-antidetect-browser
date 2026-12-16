@@ -38,8 +38,85 @@ export async function inspectMovePreview(rows) {
 }
 
 // One in-page check shared by the Windows driver and the isolated GTK build.
-export async function inspectGroupControl(el) {
+export async function inspectWorkspaceControl(el, mode = 'group') {
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  // Composite foregrounds with real theme surfaces, including transparency.
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext('2d', {willReadFrequently:true});
+  function paint(color) {
+    if (!CSS.supports('color', color)) throw Error('Unsupported colour ' + color);
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+  }
+  function luminance() {
+    const [r,g,b,a] = ctx.getImageData(0,0,1,1).data;
+    if (a !== 255) throw Error('Incomplete background');
+    const linear = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    return .2126 * linear(r/255) + .7152 * linear(g/255) + .0722 * linear(b/255);
+  }
+  function contrast(surface, color) {
+    const layers = [];
+    for (let node = surface; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.backgroundImage !== 'none' || style.opacity !== '1') {
+        throw Error('Unsupported surface ' + JSON.stringify([node.tagName,node.className,style.backgroundImage,style.opacity]));
+      }
+      layers.push(style.backgroundColor);
+    }
+    ctx.clearRect(0,0,1,1);
+    layers.reverse().forEach(paint);
+    const bg = luminance();
+    paint(color);
+    const fg = luminance();
+    return (Math.max(bg,fg) + .05) / (Math.min(bg,fg) + .05);
+  }
+
+  if (mode === 'activity') {
+    const dialog = document.querySelector('.cookieWorkspace');
+    const panel = dialog?.querySelector('.siteActivity');
+    const table = panel?.querySelector('.siteActivityTableWrap');
+    const viewport = [innerWidth, innerHeight];
+    const box = node => {
+      const {left, top, right, bottom} = node.getBoundingClientRect();
+      return [left, top, right, bottom].map(Math.round);
+    };
+    const r = el.getBoundingClientRect();
+    const target = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    const addresses = table?.querySelectorAll('tbody code') || [];
+    const state = {
+      zoom: Number(getComputedStyle(document.documentElement).zoom), viewport,
+      theme: document.documentElement.dataset.theme,
+      label: el.getAttribute('aria-label') || el.labels?.[0]?.firstChild?.textContent.trim() ||
+        (el.matches('button') ? el.textContent.trim() : ''),
+      rows: addresses.length, revealed: [...addresses].filter(n => n.textContent.endsWith('?q=PRIVATE#SECRET')).length,
+      tableFocused: el === table, visibleFocus: el.matches(':focus-visible'),
+      rect: box(el), dialog: dialog && box(dialog),
+      tableScroll: table && [table.scrollTop, table.clientHeight, table.scrollHeight],
+      overflow: [scrollX, scrollY, panel ? panel.scrollWidth - panel.clientWidth : 0],
+      hit: el.contains(target), focused: el === document.activeElement,
+    };
+    const fits = ([l,t,r,b]) => l >= 0 && t >= 0 && r > l && b > t && r <= viewport[0]+1 && b <= viewport[1]+1;
+    if (!state.dialog || !dialog.contains(el) || !fits(state.dialog) || !fits(state.rect) || !state.hit ||
+        !state.focused || state.overflow.some(n => Math.abs(n) > 1)) {
+      throw Error('Website activity focus or reflow ' + JSON.stringify(state));
+    }
+    const style = getComputedStyle(el);
+    const textNodes = [el.labels?.[0] || el, panel?.querySelector('.siteActivityViews [aria-pressed="true"]'),
+      panel?.querySelector('.siteActivitySummary .hint'), panel?.querySelector('.siteActivityPrivacy .hint'),
+      table?.querySelector('code')].filter(Boolean);
+    state.textContrast = Math.min(...textNodes.map(node => contrast(node, getComputedStyle(node).color)));
+    state.boundaryContrast = contrast(el.parentElement, style.borderTopColor);
+    state.focusContrast = contrast(el.parentElement, style.outlineColor);
+    state.outline = [style.outlineStyle, style.outlineWidth];
+    // Renderers quantize CSS border/outline lengths after page zoom.
+    if (!state.visibleFocus || style.outlineStyle === 'none' || parseFloat(style.outlineWidth) * state.zoom < 1.5 ||
+        state.textContrast < 4.5 || state.boundaryContrast < 3 || state.focusContrast < 3) {
+      throw Error('Website activity focus visibility or contrast ' + JSON.stringify(state));
+    }
+    return state;
+  }
+
   const root = document.documentElement;
   const zoom = Number(getComputedStyle(root).zoom);
   const r = el.getBoundingClientRect();
@@ -65,22 +142,6 @@ export async function inspectGroupControl(el) {
   if (el === leaf.nextElementSibling) return {zoom, target:'actions'};
   if (!el.matches('.profileGroupToolbar > button')) throw Error('Unexpected group control');
 
-  // Composite the actual CSS colours, including transparent controls and the
-  // active link's color-mix(). Fail closed for unmeasured surfaces.
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 1;
-  const ctx = canvas.getContext('2d', {willReadFrequently:true});
-  function paint(color) {
-    if (!CSS.supports('color', color)) throw Error('Unsupported colour ' + color);
-    ctx.fillStyle = color;
-    ctx.fillRect(0, 0, 1, 1);
-  }
-  function luminance() {
-    const [r,g,b,a] = ctx.getImageData(0,0,1,1).data;
-    if (a !== 255) throw Error('Incomplete background');
-    const linear = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
-    return .2126 * linear(r/255) + .7152 * linear(g/255) + .0722 * linear(b/255);
-  }
   const controls = {
     title:document.querySelector('.profileGroupNavTitle > span'), activeCount:document.querySelector('.profileGroupLink.active .count'),
     name:leaf.querySelector('.ellipsis'), count:leaf.querySelector('.count'), actions:leaf.nextElementSibling,
@@ -89,18 +150,7 @@ export async function inspectGroupControl(el) {
   let minimum = Infinity;
   for (const [label, node] of Object.entries(controls)) {
     if (!node?.textContent.trim() || !node.offsetWidth || !node.offsetHeight) throw Error('Missing text ' + label);
-    const layers = [];
-    for (let n = node; n; n = n.parentElement) {
-      const style = getComputedStyle(n);
-      if (style.backgroundImage !== 'none' || style.opacity !== '1') throw Error('Unsupported surface ' + label);
-      layers.push(style.backgroundColor);
-    }
-    ctx.clearRect(0,0,1,1);
-    layers.reverse().forEach(paint);
-    const bg = luminance();
-    paint(getComputedStyle(node).color);
-    const fg = luminance();
-    const ratio = (Math.max(bg,fg) + .05) / (Math.min(bg,fg) + .05);
+    const ratio = contrast(node, getComputedStyle(node).color);
     if (!(ratio >= 4.5)) throw Error(`${label} contrast ${ratio} below 4.5`);
     minimum = Math.min(minimum, ratio);
   }
@@ -110,9 +160,10 @@ export async function inspectGroupControl(el) {
 // The test-only WebKit document exposes results via its AT-SPI title. F8
 // cycles page zoom. F9 observes the currently focused control without moving it.
 if (typeof window !== 'undefined') {
-  let seq = 0;
+  let seq = 0, lastKey;
   window.addEventListener('keydown', async event => {
-    if (!['F8','F9'].includes(event.key) || event.repeat) return;
+    if (!['F8','F9'].includes(event.key)) {lastKey = event; return;}
+    if (event.repeat) return;
     event.preventDefault();
     const result = {seq:++seq};
     try {
@@ -120,11 +171,21 @@ if (typeof window !== 'undefined') {
         const root = document.documentElement;
         root.style.zoom = ({'':'1.5', '1.5':'2', '2':''})[root.style.zoom];
         result.zoom = Number(getComputedStyle(root).zoom);
+        result.entry = document.querySelector('script[type=module][src]')?.getAttribute('src');
       } else {
+        const active = document.activeElement;
         const rows = document.querySelector('.profileGroupMoveRows');
-        Object.assign(result, rows ? await inspectMovePreview(rows) : await inspectGroupControl(document.activeElement));
+        const activity = document.querySelector('.cookieWorkspace .siteActivity') || active.closest('.cookieWorkspace');
+        Object.assign(result, activity ? await inspectWorkspaceControl(active, 'activity') :
+          rows ? await inspectMovePreview(rows) : await inspectWorkspaceControl(active));
       }
-    } catch (error) { result.error = error.message; }
+    } catch (error) {
+      result.error = error.message;
+      if (lastKey) result.key = {
+        key: lastKey.key, code: lastKey.code, shift: lastKey.shiftKey, prevented: lastKey.defaultPrevented,
+        dialog: !!lastKey.target?.closest?.('.cookieWorkspace'),
+      };
+    }
     document.title = 'Fury visual ' + JSON.stringify(result);
-  });
+  }, {capture: true});
 }

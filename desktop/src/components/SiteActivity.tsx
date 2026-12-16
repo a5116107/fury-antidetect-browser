@@ -20,15 +20,24 @@ export function SiteActivity({profile, onCookies,onClean}: {profile: Profile; on
   const snapshot = useRef<string | null>(null), pending = useRef<ActivityLoad | null>(null);
   const panel = useRef<HTMLElement>(null), focusBack = useRef<HTMLElement | null>(null);
   const readButton = useRef<HTMLButtonElement>(null);
+  const previousButton = useRef<HTMLButtonElement>(null), nextButton = useRef<HTMLButtonElement>(null);
+  const table = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!busy && focusBack.current) {
-      const active = document.activeElement;
-      // A disabled button may still own focus until the browser's next paint.
-      if (active === document.body || (active?.matches(":disabled") && panel.current?.contains(active))) {
-        (focusBack.current.isConnected && !focusBack.current.matches(":disabled") ? focusBack.current : panel.current)?.focus();
-      }
-      focusBack.current = null;
+    if (table.current) table.current.scrollTop = 0;
+  }, [data]);
+  useLayoutEffect(() => {
+    const trigger = focusBack.current;
+    if (busy || !trigger) return;
+    const active = document.activeElement;
+    // At a page boundary the same button remains present but disabled.
+    // Focus the enabled direction without moving a user who already left it.
+    if (active === document.body || (active?.matches(":disabled") && panel.current?.contains(active))) {
+      const alternate = trigger === nextButton.current ? previousButton.current :
+        trigger === previousButton.current ? nextButton.current : null;
+      const restored = [trigger, alternate].find(node => node?.isConnected && !node.matches(":disabled"));
+      (restored ?? panel.current)?.focus();
     }
+    focusBack.current = null;
   }, [busy, expired]);
   const local = profile.origin === "local";
   const allowed = local || (["view", "launch", "read_site_activity"] as const).every(p => profile.permissions.includes(p));
@@ -147,7 +156,13 @@ export function SiteActivity({profile, onCookies,onClean}: {profile: Profile; on
           {t(revealed ? "activity.hideFull" : "activity.showFull")}
         </button>
       </div>}
-      <div className="cookieTableWrap" tabIndex={0} aria-label={t(`activity.${kind}`)}>
+      <div ref={table} className="siteActivityTableWrap" role="region" tabIndex={0} aria-label={t(`activity.${kind}`)} onKeyDown={event => {
+        if (event.target !== event.currentTarget || event.shiftKey || event.altKey || event.metaKey ||
+            (event.key !== "Home" && event.key !== "End")) return;
+        // The outer panel also scrolls in compact layouts. Keep edge keys on this table.
+        event.preventDefault();
+        event.currentTarget.scrollTop = event.key === "Home" ? 0 : event.currentTarget.scrollHeight;
+      }}>
         {kind === "sites" ? <table className="grid siteActivityTable"><thead><tr><th>{t("activity.host")}</th><th>{t("activity.visits")}</th><th>{t("activity.lastVisit")}</th><th>{t("activity.tabs")}</th><th>{t("cm.actions")}</th></tr></thead><tbody>
           {(data.items as ActivitySite[]).map(row => <tr key={row.key}><td><button className="link" disabled={disabled || historyBusy} onClick={() => {page("visits", 0, row.key);}}>{row.key}</button><div className="hint">{row.origins.join(" · ")}</div></td><td>{count(row.retained_visits)}</td><td>{date(row.last_visit_ms)}</td><td>{tabsCount(row.current_tabs)}</td><td><button disabled={disabled} onClick={() => {page("tabs", 0, row.key);}}>{t("activity.current")}</button>{onClean&&(local||profile.permissions.includes("manage_site_data"))&&row.origins.map(origin=><button key={origin} className="link" disabled={disabled} onClick={()=>onClean(origin)}>{t("sc.cleanOrigin",{origin})}</button>)}</td></tr>)}
         </tbody></table> : <table className="grid siteActivityTable"><thead><tr>{kind === "visits" && <th>{t("activity.visitedAt")}</th>}<th>{t("activity.address")}</th><th>{t("activity.host")}</th></tr></thead><tbody>
@@ -155,7 +170,7 @@ export function SiteActivity({profile, onCookies,onClean}: {profile: Profile; on
         </tbody></table>}
         {!data.items.length && <div className="cookieEmpty"><strong>{t(kind === "tabs" ? "activity.noTabs" : "activity.noRetained")}</strong><p className="hint">{t("activity.notProof")}</p></div>}
       </div>
-      <div className="cookiePagination"><span>{t("activity.pageCount", {from: data.total ? data.offset + 1 : 0, to: data.offset + data.items.length, total: data.total})}</span><button disabled={disabled || data.offset === 0} onClick={() => {page(kind, Math.max(0, data.offset - 100));}}>{t("activity.previous")}</button><button disabled={disabled || data.next_offset === null} onClick={() => {page(kind, data.next_offset!);}}>{t("cm.nextPage")}</button></div>
+      <div className="cookiePagination"><span role="status">{t("activity.pageCount", {from: data.total ? data.offset + 1 : 0, to: data.offset + data.items.length, total: data.total})}</span><button ref={previousButton} disabled={disabled || data.offset === 0} onClick={() => {page(kind, Math.max(0, data.offset - 100));}}>{t("activity.previous")}</button><button ref={nextButton} disabled={disabled || data.next_offset === null} onClick={() => {page(kind, data.next_offset!);}}>{t("cm.nextPage")}</button></div>
     </>}
   </section>;
 }
