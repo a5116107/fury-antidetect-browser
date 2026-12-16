@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Regression for the shared native verifier's scratch lifecycle."""
 import argparse
+import contextlib
 import ctypes
 import gc
 import hashlib
@@ -252,6 +253,25 @@ class GroupBuildTests(unittest.TestCase):
                 run(argparse.Namespace(build_ui=True, desktop=self.desktop, pending=True))
         load.assert_not_called()
         self.assertEqual(self.commands, [])
+
+    def test_site_fixture_preserves_expected_index_and_reclaims_failed_setup(self):
+        run = runpy.run_path(str(Path(__file__).with_name('verify-site-data.py')))['run']
+        homes = []
+        create_home = run.__globals__['HELPERS']['fixture_home']
+        @contextlib.contextmanager
+        def home(*args, **kwargs):
+            with create_home(*args, **kwargs) as name:
+                homes.append(Path(name))
+                yield name
+        def fail(*args, **kwargs):
+            self.assertEqual((homes[0] / 'index.html').read_text(encoding='utf-8'), 'embedded-site-index')
+            raise OSError('site setup boundary')
+        with patch.dict(run.__globals__['HELPERS'], {'fixture_home': home, 'desktop_config_digest': Mock()}), \
+                patch('http.server.ThreadingHTTPServer', side_effect=fail):
+            with self.assertRaisesRegex(OSError, 'site setup boundary'):
+                run(argparse.Namespace(gecko_root=None, gecko_archive=None), embedded_index='embedded-site-index')
+        self.assertEqual(len(homes), 1)
+        self.assertFalse(homes[0].exists())
 
     def test_gtk_build_releases_only_frontend_after_embedding(self):
         for instrument in (False, True):

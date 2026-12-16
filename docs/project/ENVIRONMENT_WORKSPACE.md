@@ -2520,3 +2520,53 @@ Windows 使用 `verify-cookie-import.py --native-only --isolated --build-ui --ex
 `--isolated` 将截图放入本次夹具。GTK 初版在私有 HOME 重复构建，Rust 工具链请求
 超时。现由父进程构建一次，子进程只运行验证。`test-fixture-cleanup.py` 共 46 项，
 Windows 33 通过、13 跳过，Ubuntu 32 通过、14 跳过。新增相对路径和子进程回归。
+
+### 44.8 清理确认的环境／权限隔离与双端原生回归（2026-12-16）
+
+EW14／23–25 修复已复现的旧确认残留：团队环境停止后，原组件仍显示已勾选的
+“清理已确认的数据”。`verify-cookie-panel.mjs` 新断言在旧代码得到 `1 !== 0`。
+Agent 原本拒绝未启动团队操作；界面现与该合同一致，关闭时不发能力查询，正常
+启动后重新选择目标和预览。本地关闭环境保留原按需预览能力。
+
+同一界面会随环境 ID、本地／团队来源、具体内核版本、团队运行状态、清理权限
+和访问记录权限重新建立清理上下文。旧计划、确认、结果、目标、共享域／分区与
+存储选择均退出该上下文。HTTP 能力按具体版本重新查询，迟到的能力、计划、错误
+和回执不恢复旧内容。网站记录进入时仍预填本次 origin；撤销记录权限或离开该
+入口后清除来源，避免重新打开时恢复已撤权的浏览地址。manage-only 授权变化会
+使父面板错误与轮询失效，不依赖 Cookie 读取权限是否也发生变化。
+
+原位删除 3 个重复 reset effect、旧 permitted 引用和跨入口的旧 cleanupOrigin
+状态；统一清理权限计算。原生站点验证复用 `cookie-native.mjs` 的构建入口检查，
+不再读取固定旧 dist。Windows `verify-site-data.py --build-ui` 和 Ubuntu
+`verify-focus.py --site-data --native-only --build-ui` 共用现有完整嵌入构建，父进程
+只构建一次。新回归覆盖嵌入入口保存及初始化失败后的目录回收。
+
+- `node tools/verify-cookie-panel.mjs`：管理／导出／访问记录／待应用原回归及
+  `SITE_CLEANUP_SCOPE_UI: PASS`。合成传输覆盖团队停止／重启、重新授权、同引擎版本
+  变化、跨环境／来源变化、能力／计划／错误／回执迟到、来源预填和关闭本地预览；
+  仅新确认派发写入。该证据不冒称本轮真实团队服务撤权验收。
+- `test-fixture-cleanup.py`：Windows 47 项，34 通过／13 跳过；Ubuntu 47 项，
+  33 通过／14 跳过。初版新测试缺少 contextlib 导入，已修复后两端通过。
+- Windows `verify-site-data.py --agent target/debug/fury-agent.exe --core
+  dist-win/cores/157.0.8103.39/Fury/chrome.exe --desktop target/debug/fury-desktop.exe
+  --build-ui` 通过；随后用同一产物和已核验入口运行 Camoufox159 原生验证。
+- Ubuntu `verify-focus.py --site-data --native-only --build-ui`，指定现有 Agent／
+  Desktop／Chromium／Openbox 缓存路径通过；去掉 build-ui 并指定现有 gecko-root
+  后 Camoufox159 同样通过。私有 X11、DBus、浏览器与数据根均正常回收。
+- 两端 Chromium 实测 Cookie／LocalStorage／IndexedDB／CacheStorage 清理；Firefox
+  实测前三类，CacheStorage 保持禁用且原内容保留。计划变化先拒绝写入；确认后由
+  独立浏览器读回核对目标、B／C／其他端口／第三方及容器保留、原页面保留与只读
+  重检。Firefox 正常关闭重启后清理状态仍正确，旧签名计划失效。
+- Windows 两核 1280×800／900×560、明暗与键盘通过。Ubuntu 两核 GTK 1280×800
+  原生通过；不将本次 GTK 单尺寸扩写为全尺寸覆盖。实际入口 `index-DaeDMiYM.js`。
+- TypeScript、Vite 嵌入构建、JS 语法、Ruff E9/F、diff 均通过；更新回归 11 通过／
+  0 失败。一次更新测试命令从 desktop 下误定位 tools，已在根目录执行通过。
+
+| 平台 | 本次 Desktop SHA-256 | 复用且未改的 Agent SHA-256 |
+| --- | --- | --- |
+| Windows | `7deae11d1aed777527660529bc4dfd919737b4727e5754862eb81fb37e4c8302` | `fd77b216a145d62c4d4c459c859cf8ef08420df3a6b49570abeb1658c145d2cb` |
+| Ubuntu | `c3654d7a517c52bc99bca6d5f3af2969c47a93bfa8b2e6183b1dfa47d8a907c4` | `5c10088699bed457b384775df0dc3051f06743ff867815d303a459972c423910` |
+
+仅关闭本节修复及验证工具缺口。Firefox 完整缓存／自增元数据／组合分区、Windows
+缓存内核源码、真实团队分支与最终安装依原合同保留。原总量仍 57＝27 已验收／
+17 部分／13 待完成；EW14 等父项状态不以本次子任务完成冲销。

@@ -17,7 +17,7 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
   const { t, say } = useI18n();
   const { ask, cancel: cancelAsk, dialog } = useAsk();
   const [tab,setTab] = useState<"manage"|"transfer"|"activity"|"cleanup">("manage");
-  const [cleanupOrigin,setCleanupOrigin]=useState("");
+  const [cleanupSource,setCleanupSource]=useState<{scope:string;origin:string}|null>(null);
   const [transferMode,setTransferMode]=useState<"import"|"export">("import");
   const [importDirty,setImportDirty]=useState(false);
   const [importInput,setImportInput]=useState<CookieInput>({text:"",target:""});
@@ -36,9 +36,12 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
   const alive = useRef(true), working = useRef(false), generation = useRef(0);
   const local = profile.origin === "local";
   const canReadValue = local || (["view","launch","export_cookies"] as const).every(permission=>profile.permissions.includes(permission));
-  const canRead = local || (profile.permissions.includes("view") && profile.permissions.includes("launch") && (profile.permissions.includes("read_site_activity") || profile.permissions.includes("export_cookies")));
+  const canReadActivity = local || (["view","launch","read_site_activity"] as const).every(permission=>profile.permissions.includes(permission));
+  const canRead = canReadActivity || canReadValue;
+  const canClean = local || (["view","launch","manage_site_data"] as const).every(permission=>profile.permissions.includes(permission));
   const canWrite = canReadValue && (local || profile.permissions.includes("manage_site_data"));
   const needsStart = !local && !profile.running;
+  const cleanupScope = JSON.stringify([profile.id,profile.origin,profile.overrides?.core_version,needsStart,canClean,canReadActivity]);
   const activeRecords = data?.records ?? [];
   const chosen = activeRecords.filter(row=>selected.has(row.id));
   const writable = canWrite && !needsStart && data?.can_modify===true;
@@ -55,7 +58,10 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
     }
     return true;
   };
-  const changeTab=async(next:typeof tab)=>{if(next!==tab&&await discardImport())setTab(next);};
+  const changeTab=async(next:typeof tab)=>{
+    if(next===tab||!await discardImport())return;
+    setCleanupSource(null);setTab(next);
+  };
   const changeTransfer=async(next:typeof transferMode)=>{if(next!==transferMode&&await discardImport())setTransferMode(next);};
   const root = useProxyDialog(()=>{void close();});
   useLayoutEffect(()=>{
@@ -71,6 +77,12 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
     if(!canRead||needsStart){setData(null);setDomain("");setQuery("");}
     return()=>{alive.current=false;generation.current++;};
   },[profile.id,profile.origin,canReadValue,canWrite,canRead,needsStart,cancelAsk]);
+  useLayoutEffect(()=>{
+    // A manage-only grant can change without changing either Cookie permission.
+    if(tab!=="cleanup")return;
+    setCleanupSource(source=>source?.scope===cleanupScope?source:null);
+    generation.current++;setError(null);setNote(null);setRequest(null);setProgress(null);
+  },[tab,cleanupScope]);
   useEffect(()=>{
     if (!request) return;
     const epoch=generation.current;
@@ -164,7 +176,7 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
         <button role="tab" aria-selected={tab==="cleanup"} onClick={()=>{void changeTab("cleanup");}} disabled={busy||!!editor}>{t("sc.title")}</button>
       </div>
       <div className="cookieNotices">
-        {needsStart&&tab!=="activity"&&!(tab==="transfer"&&transferMode==="import")&&<div className="cookieStart"><span>{t("ck.teamStart")}</span><button disabled={busy||(!canReadValue&&!(tab==="cleanup"&&profile.permissions.includes("launch")&&profile.permissions.includes("manage_site_data")))} onClick={()=>{void perform(()=>onStart());}}>{t("row.open")}</button></div>}
+        {needsStart&&tab!=="activity"&&!(tab==="transfer"&&transferMode==="import")&&<div className="cookieStart"><span>{t("ck.teamStart")}</span><button disabled={busy||!(tab==="cleanup"?canClean:canReadValue)} onClick={()=>{void perform(()=>onStart());}}>{t("row.open")}</button></div>}
         {!canWrite&&(tab==="manage"||(tab==="transfer"&&transferMode==="import"))&&<p className="hint">{t("err.denied",{perm:t("perm.manage_site_data")})}</p>}
         {request&&<div role="status" aria-live="polite">{t((`${tab==="cleanup"?"sc":"ck"}.phase.${progress?.stage??"preparing"}`) as Key)} {progress?.cancel_requested&&t("ck.cancelling")}
           {progress?.can_cancel&&<button disabled={progress.cancel_requested} onClick={async()=>{
@@ -175,7 +187,7 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
         </div>}
         {error&&<p className="error" role="alert">{error}</p>}{note&&<p role="status">{note}</p>}
       </div>
-      {tab==="cleanup"?<div className="cookieTransfer"><SiteCleanup profile={profile} origin={cleanupOrigin} busy={busy} perform={perform}/></div>:tab==="activity" ? <SiteActivity profile={profile} onCookies={host=>{setDomain("");setQuery(host);setTab("manage");}} onClean={origin=>{setCleanupOrigin(origin);setTab("cleanup");}}/> : tab==="manage" ? <>
+      {tab==="cleanup"?<div className="cookieTransfer"><SiteCleanup key={cleanupScope} profile={profile} canManage={canClean} initialOrigin={cleanupSource?.scope===cleanupScope?cleanupSource.origin:""} busy={busy} perform={perform}/></div>:tab==="activity" ? <SiteActivity profile={profile} onCookies={host=>{setDomain("");setQuery(host);setTab("manage");}} onClean={origin=>{setCleanupSource({scope:cleanupScope,origin});setTab("cleanup");}}/> : tab==="manage" ? <>
         {editor ? <form className="cookieEditor" onSubmit={event=>{event.preventDefault();void save();}}>
           <div className="cookieEditorTitle"><h3>{t(editor.original?"cm.edit":"cm.add")}</h3><span className="hint">{t("cm.editorHint")}</span></div>
           {editorScope&&<p className="hint">{t("cm.partition")}: {editorScope}</p>}

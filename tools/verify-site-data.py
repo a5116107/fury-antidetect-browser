@@ -860,13 +860,15 @@ def native_linux(args,agent,home,profile,client,target,peer,stack):
         print('WORKSPACE_API_LINUX_NATIVE: PASS (actual GTK/WebKit grouped permissions; eight new grants default off/selectable; normal field input and Token creation; independent actual SQLite/vault scope readback; no secret printed)',flush=True)
 
 
-def run(args):
+def run(args, *, embedded_index=None):
     before=HELPERS['desktop_config_digest']() if os.name=='nt' else None
     gecko=bool(getattr(args,'gecko_root',None) or getattr(args,'gecko_archive',None))
     # Gecko encodes partition keys into disk paths; keep this fixture prefix
     # short so Windows legacy path limits do not turn teardown into a failure.
     with HELPERS['fixture_home']('fury-') as directory, contextlib.ExitStack() as stack:
         home=Path(directory)
+        index=home/"index.html"
+        if embedded_index is not None:index.write_text(embedded_index,encoding="utf-8")
         server=stack.enter_context(HELPERS['serve'](http.server.ThreadingHTTPServer(('127.0.0.1',0),Origin)))
         server.http_hits={}
         other=stack.enter_context(HELPERS['serve'](http.server.ThreadingHTTPServer(('127.0.0.1',0),Origin)))
@@ -934,9 +936,10 @@ def run(args):
                         target,original_session=page(client,f'http://a.site.localhost:{port}/');peer,original_peer_session=page(client,f'http://b.other.localhost:{port}/')
                         if getattr(args,'http_cache_helper',False):
                             for attached in (original_session,original_peer_session):client.call('Network.setCacheDisabled',dict(cacheDisabled=False),attached)
-                    previous={k:os.environ.get(k) for k in ['FURY_SITE_DATA_WS','FURY_SITE_DATA_ORIGIN','FURY_SITE_DATA_PEER','FURY_SITE_DATA_ENGINE','FURY_SITE_HTTP_EXPECTED','FURY_SITE_HTTP_FIXTURE']}
+                    previous={k:os.environ.get(k) for k in ['FURY_SITE_DATA_WS','FURY_SITE_DATA_ORIGIN','FURY_SITE_DATA_PEER','FURY_SITE_DATA_ENGINE','FURY_SITE_HTTP_EXPECTED','FURY_SITE_HTTP_FIXTURE','FURY_WORKSPACE_INDEX']}
                     os.environ.update(FURY_SITE_DATA_WS=opened['ws_endpoint'],FURY_SITE_DATA_ORIGIN=f'http://a.site.localhost:{port}',FURY_SITE_DATA_PEER=f'http://b.other.localhost:{port}',FURY_SITE_DATA_ENGINE='gecko' if gecko else 'chromium',FURY_SITE_HTTP_EXPECTED='1' if getattr(args,'expect_http_cache',False) else '0',FURY_SITE_HTTP_FIXTURE='1' if getattr(args,'http_cache_helper',False) else '0')
                     try:
+                        if embedded_index is not None:os.environ["FURY_WORKSPACE_INDEX"]=str(index)
                         if os.name=='nt':IDENTITY['native'](args,agent,home,profile,'verify-site-data-panel.mjs',[(900,560)] if args.compact_only else None)
                         else:
                             native_linux(args,agent,home,profile,client,target,peer,native_stack)
@@ -968,4 +971,11 @@ def run(args):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--agent',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--gecko-root',type=Path);p.add_argument('--gecko-archive',type=Path);p.add_argument('--qualify-only',action='store_true');p.add_argument('--http-cache-qualify',action='store_true');p.add_argument('--http-cache-helper',action='store_true');p.add_argument('--expect-http-cache',action='store_true');p.add_argument('--workspace-api',action='store_true');p.add_argument('--desktop',type=Path);p.add_argument('--compact-only',action='store_true')
-    run(p.parse_args())
+    p.add_argument('--build-ui',action='store_true',help='Embed a fresh Windows UI before native site-data verification')
+    args=p.parse_args()
+    if args.build_ui and (os.name!='nt' or not args.desktop or args.desktop.name!='fury-desktop.exe'):
+        p.error('--build-ui requires Windows --desktop .../fury-desktop.exe; use verify-focus.py --site-data --build-ui on Linux')
+    embedded_index=None
+    if args.build_ui:
+        embedded_index=runpy.run_path(str(HERE/'verify-group-tree.py'))['build_embedded_ui'](args.desktop,False)
+    run(args,embedded_index=embedded_index)

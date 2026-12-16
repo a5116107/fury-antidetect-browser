@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Actual packaged manager controls and independent running-browser readback.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {verifyEntry} from './cookie-native.mjs';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
 const [endpoint,id,width]=process.argv.slice(2),manager=await chromium.connectOverCDP(endpoint),page=manager.contexts()[0].pages()[0];
 const invoke=(command,args={})=>page.evaluate(([c,a])=>window.__TAURI_INTERNALS__.invoke(c,a),[command,args]);
@@ -19,7 +19,7 @@ function geckoPage(origin){return {async evaluate(fn,arg){
  }};}
 let core;
 try{
- await page.waitForLoadState('domcontentloaded');const entry=readFileSync(resolve('desktop/dist/index.html'),'utf8').match(/src="\/assets\/([^"]+)"/)[1];assert.ok((await page.locator('script[type=module]').getAttribute('src')).endsWith('/assets/'+entry));
+ await verifyEntry(page);
  await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('深色').click();await button('完成').click();
  if(!gecko)core=await chromium.connectOverCDP(process.env.FURY_SITE_DATA_WS);
  const context=core?.contexts()[0],target=gecko?geckoPage(process.env.FURY_SITE_DATA_ORIGIN):context.pages().find(p=>p.url().startsWith(process.env.FURY_SITE_DATA_ORIGIN+'/')),peer=gecko?geckoPage(process.env.FURY_SITE_DATA_PEER):context.pages().find(p=>p.url().startsWith(process.env.FURY_SITE_DATA_PEER+'/'));

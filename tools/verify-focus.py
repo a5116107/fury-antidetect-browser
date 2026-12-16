@@ -916,8 +916,8 @@ if __name__ == "__main__":
         p.error("--isolated requires Linux --cookie-import or --cookie-pending")
     if args.cookie_preview_timing and (os.name == "nt" or not (args.cookie_import and args.native_only and args.desktop and args.isolated)):
         p.error("--cookie-preview-timing requires Linux --cookie-import --native-only --desktop --isolated")
-    if args.build_ui and not (os.name != "nt" and (args.activity or args.team_cookies or args.cookie_import or args.cookie_pending) and args.native_only and args.desktop):
-        p.error("--build-ui requires Linux --native-only --desktop with --activity, --team-cookies, --cookie-import or --cookie-pending")
+    if args.build_ui and not (os.name != "nt" and (args.activity or args.team_cookies or args.cookie_import or args.cookie_pending or args.site_data) and args.native_only and args.desktop):
+        p.error("--build-ui requires Linux --native-only --desktop with --activity, --team-cookies, --cookie-import, --cookie-pending or --site-data")
     if args.activity and args.native_only and not args.desktop:
         p.error("--activity --native-only requires --desktop for the isolated retained history test")
     if args.team_cookies:

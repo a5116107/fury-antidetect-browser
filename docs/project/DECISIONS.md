@@ -3971,3 +3971,14 @@ from src-tauri worked after the temporary build was reclaimed. Use the shared
 builder for both platforms and compare the running entry with the fresh index.
 Keep builds outside the private GTK home. A second build there tried to fetch
 the toolchain. Windows and Ubuntu tests and artifact hashes are in EW §44.7.
+
+## 2026-12-16 — Retire cleanup consent with its actual access context
+
+A stopped team profile retained its checked cleanup plan in the real component
+fixture. Key cleanup by profile, source, exact core version, team availability,
+cleanup grant and history grant. Retire parent errors and polling for manage-only
+grant changes too. History origin prefill belongs to that entry and grant; it must
+not return after permission loss. Keep local on-demand previews. Remove the old
+reset effects and use the existing shared embedded build/entry verifier. Windows
+and Ubuntu native storage regressions pass; synthetic grant/race coverage remains
+distinct from real team-service acceptance. Commands and identities: EW §44.8.
