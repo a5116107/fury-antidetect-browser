@@ -4061,3 +4061,32 @@ Reuse the existing standard-library WebSocket client at four loading sites,
 without installing another environment. Real dual-core lifecycle and private
 Cookie bridge pass on both platforms; Windows also passes with site-packages
 disabled. EW §44.12 holds commands, failed/final evidence and artifact identity.
+
+## 2026-12-17 — Share workflow run identity and distinguish process generations
+
+The existing visual/script runner passed the same six immutable identity values
+through five long signatures. Borrow these in one RunContext and replace the
+existing call chain; keep variable scopes, trace, control and deadlines separate.
+Runner diagnostics fall from five to zero, without ignoring remaining Agent lints.
+Full Agent tests and actual workflows/scripts/triggers pass on Windows and Linux;
+EW §44.13 records the final source/artifact and command evidence.
+
+The first Windows script run passed each immediate interpreter-tree exit check
+but failed the later aggregate bare-PID check. Track the observed creation
+generation, not only a reusable PID, and compare it on the final cleanup query.
+Use one Windows query handle or Linux /proc start ticks; keep immediate exit
+assertions. Real-process regression checks both the same and a different
+generation, then actual exit. This is not permission to terminate unknown PIDs.
+
+The Windows trigger fixture twice exhausted its one-second timeout before source
+Started; the diagnostic run returned wf.timeout. Give the existing 20-second
+source a five-second fixed budget so the scenario actually observes a running
+source, then require wf.timeout and the original user browser still alive. Keep
+the first failures and fail promptly with task/trace state on early termination.
+No product timeout, minimum timeout or trust/ownership check was relaxed.
+
+Architecture lifecycle documentation now follows the current source: optional
+team lock in the shell, persistent profile directories, native per-core config
+and protocol, full encrypted snapshots, unsynced/version markers and retained
+conflict copies. These records are not an automatic outbox or proof of all
+power-loss recovery. EW §44.14 verifies links and source contracts.

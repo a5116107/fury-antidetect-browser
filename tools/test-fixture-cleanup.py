@@ -24,6 +24,22 @@ helpers = runpy.run_path(str(Path(__file__).with_name("verify-front-proxy.py")))
 fixture_home = helpers["fixture_home"]
 
 
+class ScriptProcessIdentityTests(unittest.TestCase):
+    def test_real_process_generation_survives_repeated_reads_and_rejects_a_new_generation(self):
+        verifier=runpy.run_path(str(Path(__file__).with_name('verify-scripts.py')))
+        process=subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)'],
+                                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            generation=verifier['process_generation'](process.pid)
+            self.assertIsNotNone(generation)
+            self.assertEqual(verifier['process_generation'](process.pid),generation)
+            self.assertTrue(verifier['alive'](process.pid,generation))
+            self.assertFalse(verifier['alive'](process.pid,generation+1))
+        finally:
+            process.terminate();process.wait(timeout=8)
+        self.assertFalse(verifier['alive'](process.pid,generation))
+
+
 class BrowserCloseTests(unittest.TestCase):
     def setUp(self):
         self.close = runpy.run_path(str(Path(__file__).with_name('verify-health.py')))['close_browser']

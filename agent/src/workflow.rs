@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Versioned local workflows; execution uses the existing farm claim and CDP.
 mod runner;
+pub use runner::RunContext;
 pub mod exchange;
 pub mod recovery;
 pub mod script;

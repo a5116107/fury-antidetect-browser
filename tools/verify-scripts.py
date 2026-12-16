@@ -21,22 +21,33 @@ HERE=Path(__file__).resolve().parent
 wf=runpy.run_path(str(HERE/'verify-workflows.py'))
 helpers=wf['helpers'];wait=wf['wait'];linux=wf['linux']
 
-def alive(pid):
+def process_generation(pid):
     if os.name!='nt':
-        try:return Path(f'/proc/{pid}/stat').read_text().rsplit(') ',1)[1].split()[0]!='Z'
-        except FileNotFoundError:return False
+        try:
+            fields=Path(f'/proc/{pid}/stat').read_text().rsplit(') ',1)[1].split()
+            return int(fields[19]) if fields[0]!='Z' else None
+        except FileNotFoundError:return None
     import ctypes
+    from ctypes import wintypes
     kernel=ctypes.WinDLL('kernel32',use_last_error=True)
     kernel.OpenProcess.restype=ctypes.c_void_p
     kernel.GetExitCodeProcess.argtypes=[ctypes.c_void_p,ctypes.POINTER(ctypes.c_ulong)]
+    kernel.GetProcessTimes.argtypes=[ctypes.c_void_p]+[ctypes.POINTER(wintypes.FILETIME)]*4
     kernel.CloseHandle.argtypes=[ctypes.c_void_p]
     handle=kernel.OpenProcess(0x1000,False,pid)
-    if not handle:return False
+    if not handle:return None
     try:
         code=ctypes.c_ulong()
         assert kernel.GetExitCodeProcess(handle,ctypes.byref(code))
-        return code.value==259
+        if code.value!=259:return None
+        started,exited,kernel_time,user_time=(wintypes.FILETIME() for _ in range(4))
+        assert kernel.GetProcessTimes(handle,ctypes.byref(started),ctypes.byref(exited),ctypes.byref(kernel_time),ctypes.byref(user_time))
+        return started.dwHighDateTime<<32|started.dwLowDateTime
     finally:kernel.CloseHandle(handle)
+
+def alive(pid,started=None):
+    generation=process_generation(pid)
+    return generation is not None and (started is None or generation==started)
 
 def tree_source(language):
     if language=='javascript':
@@ -162,8 +173,17 @@ def run(args):
         for language in ['javascript','python']:
             source="async function main(){console.log('Started');await new Promise(r=>setTimeout(r,20000));return {result:1}}" if language=='javascript' else "def main(c):\n    import time\n    print('Started')\n    time.sleep(20)\n    return {'result':1}\n"
             for ending in ['cancel','timeout']:
-                id=save(language,source,timeout=1000 if ending=='timeout' else 60000);tid=create_trigger(id,profiles[0],dict(kind='on_open',runs=1));opened=agent.call('profile.launch',dict(id=profiles[0],cdp=False,background=True))
-                wait(lambda:(v:=trace(tid)) and v.get('script') and 'Started' in v['script']['logs'],'Borrowed browser script started',30)
+                # Leave startup time within the budget so this checks a running source timeout.
+                id=save(language,source,timeout=5000 if ending=='timeout' else 60000);tid=create_trigger(id,profiles[0],dict(kind='on_open',runs=1));opened=agent.call('profile.launch',dict(id=profiles[0],cdp=False,background=True))
+                def borrowed_started():
+                    row=record(tid);value=trace(tid)
+                    if value and value.get('script') and 'Started' in value['script']['logs']:return True
+                    if row and row['state']!='running':
+                        raise AssertionError(('Borrowed browser script ended before source started',language,ending,
+                                              row['state'],row.get('code'),row.get('started_ms'),row.get('finished_ms'),
+                                              value.get('code') if value else None))
+                    return False
+                wait(borrowed_started,'Borrowed browser script started',30)
                 if ending=='cancel':agent.call('farm.cancel',dict(id=tid))
                 row,result=complete(tid);assert row['state']==('cancelled' if ending=='cancel' else 'failed'),row
                 if ending=='timeout':assert row['code']=='wf.timeout'
@@ -232,7 +252,7 @@ def run(args):
         assert before in body
         for ending in ['timeout','cancel']:
             tid=create(save('javascript',body.replace(before,after),timeout=5000 if ending=='timeout' else 60000))
-            pids=wait(lambda:tree_pids(tid),'Backpressured interpreter identities',45);trees.extend(pids)
+            pids=wait(lambda:tree_pids(tid),'Backpressured interpreter identities',45)
             if ending=='cancel':time.sleep(2);agent.call('farm.cancel',dict(id=tid))
             row,result=complete(tid,timeout=18)
             assert row['state']==('failed' if ending=='timeout' else 'cancelled'),row
@@ -255,7 +275,10 @@ def run(args):
         match=re.search(r'TREE (\d+) (\d+)',value['script']['logs']) if value and value.get('script') else None
         if not match and row and row['state'] not in ('running','done'):
             raise AssertionError(('tree terminated before observed identities',row,value))
-        return [int(v) for v in match.groups()] if match else None
+        if not match:return None
+        pids=[int(v) for v in match.groups()]
+        trees.extend((pid,started) for pid in pids if (started:=process_generation(pid)) is not None)
+        return pids
     try:
         agent.start()
         persona=next(p for p in agent.call('personas.list') if p['os'].startswith('Windows '))
@@ -319,7 +342,7 @@ def run(args):
                 if ending=='failure':body=body.replace("return {result:'late'};","throw new Error('Fixture failure');").replace("60000","1") if language=='javascript' else body.replace('time.sleep(60)','time.sleep(0.01)').replace("return {'result':'late'}","raise ValueError('Fixture failure')")
                 if ending=='return':body=body.replace('60000','1') if language=='javascript' else body.replace('time.sleep(60)','time.sleep(0.01)')
                 id=save(language,body,timeout=5000 if ending=='timeout' else 60000)
-                tid=create(id);pids=wait(lambda:tree_pids(tid),language+' '+ending+' owned tree identities',45);trees.extend(pids)
+                tid=create(id);pids=wait(lambda:tree_pids(tid),language+' '+ending+' owned tree identities',45)
                 if ending=='cancel':agent.call('farm.cancel',dict(id=tid))
                 if ending=='revoke':d=doc(id);call('script.revoke',dict(id=id,revision=d['revision']))
                 row,result=complete(tid);expected={'cancel':'cancelled','timeout':'failed','revoke':'failed','failure':'failed','return':'done'}[ending]
@@ -340,7 +363,7 @@ def run(args):
 
         # Worker shutdown when its owning Agent dies, followed by durable recovery.
         for language in ['javascript','python']:
-            id=save(language,tree_source(language));tid=create(id);pids=wait(lambda:tree_pids(tid),'Crash fixture tree',45);trees.extend(pids)
+            id=save(language,tree_source(language));tid=create(id);pids=wait(lambda:tree_pids(tid),'Crash fixture tree',45)
             port,path=(home/'profiles'/profile/'DevToolsActivePort').read_text().splitlines()[:2];orphan_ws=f'ws://127.0.0.1:{port}{path}'
             agent.process.kill();agent.process.wait(timeout=5);agent.log.close();agent.log=None
             wait(lambda:all(not alive(pid) for pid in pids),'Agent EOF reclaims interpreter tree',12)
@@ -362,7 +385,9 @@ def run(args):
         agent.stop()
         reap_fixture_interpreters(args,runtime_paths)
         assert hashlib.sha256(args.agent.read_bytes()).hexdigest()==identity,'Agent executable was overwritten during acceptance'
-        assert all(not alive(pid) for pid in trees),'No task-owned interpreter descendants left'
+        reused=sum(1 for pid,started in trees if (generation:=process_generation(pid)) is not None and generation!=started)
+        if reused:print('SCRIPT_PID_REUSE: PASS',reused,'new process generations excluded from original tree checks',flush=True)
+        assert all(not alive(pid,started) for pid,started in trees),'No task-owned interpreter descendants left'
  print('SCRIPT_FIXTURE_CLEANUP: PASS owned home/processes removed; installed user data untouched',flush=True)
 
 def native(args,agent,home,url):

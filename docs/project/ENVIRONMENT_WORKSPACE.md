@@ -2754,3 +2754,67 @@ target/debug/fury-agent.exe --core <现有 Chromium> --gecko-root <现有159>` �
 全流程，退出 0，确认验证器在禁用 site-packages 后仍可运行；对应
 `platform-lifecycle-windows-final.log`。源码／两平台产物摘要保存在
 `platform-artifacts.json`。托管 CI 尚未在本轮运行，macOS 未在本机动态验证。
+
+### 44.13 EW25 工作流运行上下文原位合并（2026-12-17）
+
+接续原技术债清理。Agent 的 Clippy 基线含 54 处独立诊断，其中现有 runner.rs
+有 5 处过长参数列表。可视化流程和脚本的 checkpoint、执行、信任复核和管道发送
+反复传递同一 Store／Farms／task／run／profile／Invocation。将这组固定运行身份
+原位合成只读上下文，两条执行路径共享，调用点不再复制顺序参数；可变变量、trace、
+暂停控制、页面和截止时间继续按原作用域管理。不新增执行器、调度器或兼容接口。
+
+保留 AG06–08 和原可视化流程合同：固定版本、凭据隐藏、每次信任复核、精确 claim、
+暂停／单步、取消、脚本各自超时、EOF 进程树回收及崩溃不重放。验收为旧签名／调用
+归零、该文件 Clippy 诊断归零、两平台 Agent 回归，以及真实可视化页面流程和两语言
+脚本的正常／失败／取消／恢复／触发闭环。原界面、数据库、权限和浏览器归属均不改。
+Windows 首轮脚本全套在每个子树已确认退出后，最后的裸 PID 汇总断言仍失败。
+为防后续新进程复用旧编号，验证器改为记录所观察进程的创建代次，最终只检查同一
+代次；Linux 使用 /proc 启动时钟，Windows 使用同一句柄上的 GetProcessTimes。
+每个子任务即时退出断言、错误结果和原限额均保留。新增真实子进程身份／退出回归，
+保留首次失败证据，不根据裸 PID 杀掉其他进程或将失败结果转绿。
+
+Windows 实际触发矩阵另在“启动后超时”夹具失败。增加任务终态诊断后确认原 1 秒
+预算在解释器启动前已返回正确的 wf.timeout；原检查却继续等源代码 Started。
+该夹具仍使用运行 20 秒的原脚本，将固定超时改为 5 秒，要求观察 Started、最终
+wf.timeout 和原用户浏览器仍存活。产品超时逻辑、1 秒下限和其他回收断言不改，
+源代码未开始就终止时立即报告原任务／trace 状态，不再无效等待整整 30 秒。
+首次失败和带具体状态的复现分别保留在 runner-triggers-windows-before.log 和
+runner-triggers-windows-startup-before.log。
+
+最终 Windows Agent 独立 Clippy 诊断 54→49，runner.rs 5→0；Linux 总48，runner
+同为0，不宣称整个 Agent 零告警。`cargo test --locked --offline -p fury-agent`：
+Windows 679／Linux 687 通过，零失败，各保留2项原有忽略。两平台原
+verify-workflows.py 实际页面导航／清空填入／凭据／提交、分支循环、加密截图、批量、
+暂停单步／取消、崩溃不重放、完整加密备份恢复全部通过。最终 verify-scripts.py
+两语言正常／失败／取消／超时／撤信任、秘密隐藏、Agent 崩溃、EOF 回收、背压及
+限额通过；两平台 --triggers-only 最终版本也完整退出0，固定间隔、同打开代次、
+原用户浏览器保留、换代隔离、崩溃不重放、撤信任后停止通过。
+
+`python -B tools/test-fixture-cleanup.py` 共48项：Windows35通过／13跳过，Linux
+34通过／14跳过，零失败；新真实进程代次回归两端通过。Python 语法／Ruff E9,F、
+旧签名与唯一调用点、diff 检查通过。最小证据复用 dist-win/runner-{clippy,tests,
+workflows,scripts,triggers,cleanup,sidecar}-*；最终 Linux 脚本／触发为 *-final.log，
+保留前次成功和失败，不将其混作最终结果。夹具、解释器／浏览器、私有 X11 和根按
+既有 finally 回收。重建和原脚本同步的 Windows Agent／sidecar 摘要为
+`a5f276dec2796afdf5ec43a4c103a7edba24a92673f4c3e4ede598b17aba3028`，Linux为
+`a132eaf6f78630927f58c48c2ffef2207eed1b3edda1d8749135c0de9290f2b0`；
+runner-artifacts.json 记录源码、验证器和产物身份。该清理子项完整关闭，EW25 原
+最终整体验收保持待完成，57项父任务状态不变；未替换真实安装或部署外部服务。
+
+### 44.14 EW25 过时启动架构说明原位替换（2026-12-17）
+
+现有 docs/01-architecture.md 的流程仍将本地启动写成必经服务器、Agent 取锁、
+临时数据目录、pipe 配置、必有 CDP、关闭上传增量并擦除目录，且声称无未同步标记。
+本子项仅按现有源码替换这些说明及紧邻的模块／载体合同，不新增产品行为或部署声明。
+保留文档俄语，将失效行号改为对应源码链接；区分 Unix fd 与 Windows HANDLE、
+Chromium 与 Gecko 原生配置／协议，以及团队限制、持久目录、整包上传、异常关闭、
+unsynced/version 与冲突副本。明确这些标记不是自动重试队列或完整断电恢复保证。
+原“未来可做”的预热也改为现有 Agent warm/farm 事实，不将其放入浏览器内核。
+
+验收为相对链接有效、逐条对照原桌面／Agent／Carrier／同步源码、过时语句无残留，
+并检查 diff。未变生产代码不重复构建或把文档检查当运行验证；本轮实际工作流和
+两核生命周期证据仍按 §§44.12–13 各自的产物身份记录，不替代剩余 Firefox 资格。
+
+最终检查13个相对链接全部存在，对照8个当前源码文件的载体／锁／目录／协议／
+恢复合同通过；5条旧启动／传参／增量／擦除／缺少标记说法归零，diff检查通过。
+该文档子项完成；不改变原父项总数或将现有未完成的断电恢复写成已实现。

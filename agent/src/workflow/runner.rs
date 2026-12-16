@@ -31,6 +31,15 @@ struct Control { mode: Mutex<Mode>, wake: Notify, script:bool }
 #[derive(Default)]
 pub struct Hub { jobs: Mutex<HashMap<String, Arc<Control>>> }
 
+pub struct RunContext<'a> {
+    pub store: &'a Store,
+    pub farms: &'a Mutex<Farms>,
+    pub task: &'a str,
+    pub run: &'a str,
+    pub pid: &'a str,
+    pub invocation: &'a Invocation,
+}
+
 fn key(id: &str) -> anyhow::Result<String> {
     uuid::Uuid::parse_str(id).map_err(|_|error("wf.runMissing"))?;
     Ok(format!("workflow_run:{id}"))
@@ -72,8 +81,8 @@ impl Hub {
         }
         control.wake.notify_one();Ok(())
     }
-    pub async fn execute(&self,store:Store,farms:Arc<Mutex<Farms>>,task:&str,run:&str,pid:&str,
-        invocation:Invocation,ws:&str,mut vars:Variables) -> Outcome {
+    pub async fn execute(&self,context:RunContext<'_>,ws:&str,mut vars:Variables) -> Outcome {
+        let RunContext { store, task, run, invocation, .. }=context;
         let control=Arc::new(Control { mode:Mutex::new(Mode{paused:invocation.debug,..Default::default()}),wake:Notify::new(),script:invocation.definition.script.is_some() });
         self.jobs.lock().await.insert(run.into(),control.clone());
         let mut trace=Trace { task_id:task.into(),run_id:run.into(),workflow_id:invocation.id.clone(),
@@ -81,11 +90,11 @@ impl Hub {
             started_ms:now(),finished_ms:None,code:None,current:None,script:None,steps:Vec::new(),variables:BTreeMap::new(),outputs:BTreeMap::new() };
         let deadline=tokio::time::Instant::now()+Duration::from_secs(30*60);
         let result=async {
-            trace.save(&store,&vars).await?;
+            trace.save(store,&vars).await?;
             let mut page=Page::attach(ws).await.map_err(|_|error("wf.browser"))?;
             let result=if invocation.definition.script.is_some() {
-                drive_script(&mut page,&store,&farms,task,run,pid,&invocation,&control,&mut trace,&vars,deadline).await
-            } else {drive(&mut page,&store,&farms,task,run,pid,&invocation,&control,&mut trace,&mut vars,deadline).await};
+                drive_script(&mut page,&context,&control,&mut trace,&vars,deadline).await
+            } else {drive(&mut page,&context,&control,&mut trace,&mut vars,deadline).await};
             page.detach().await;
             result
         }.await;
@@ -101,26 +110,26 @@ impl Hub {
             },
         };
         trace.finished_ms=Some(now());trace.current=None;
-        let outcome=if trace.save(&store,&vars).await.is_ok() {outcome} else { Outcome::Failed{error:"wf.storage".into()} };
+        let outcome=if trace.save(store,&vars).await.is_ok() {outcome} else { Outcome::Failed{error:"wf.storage".into()} };
         self.jobs.lock().await.remove(run);
         outcome
     }
 }
 struct Pending { step: super::Step, locals: Variables, path: String }
-async fn active(farms:&Mutex<Farms>,task:&str,run:&str,pid:&str,deadline:tokio::time::Instant) -> anyhow::Result<()> {
-    if !farms.lock().await.active(task,pid,run) { return Err(error("wf.cancelled")); }
+async fn active(context:&RunContext<'_>,deadline:tokio::time::Instant) -> anyhow::Result<()> {
+    if !context.farms.lock().await.active(context.task,context.pid,context.run) { return Err(error("wf.cancelled")); }
     if tokio::time::Instant::now()>=deadline { return Err(error("wf.timeout")); } Ok(())
 }
-async fn checkpoint(control:&Control,trace:&mut Trace,store:&Store,vars:&Variables,farms:&Mutex<Farms>,
-    task:&str,run:&str,pid:&str,deadline:tokio::time::Instant) -> anyhow::Result<()> {
+async fn checkpoint(context:&RunContext<'_>,control:&Control,trace:&mut Trace,vars:&Variables,
+    deadline:tokio::time::Instant) -> anyhow::Result<()> {
     loop {
-        active(farms,task,run,pid,deadline).await?;
+        active(context,deadline).await?;
         let mut mode=control.mode.lock().await;
         if !mode.paused || mode.one {
             mode.one=false;mode.checkpoint=false;trace.state="running".into();return Ok(());
         }
         if !mode.checkpoint {
-            trace.state="paused".into();trace.save(store,vars).await?;mode.checkpoint=true;
+            trace.state="paused".into();trace.save(context.store,vars).await?;mode.checkpoint=true;
         }
         drop(mode);
         tokio::select! { _=control.wake.notified()=>{}, _=tokio::time::sleep(Duration::from_millis(100))=>{} }
@@ -171,26 +180,27 @@ async fn operation(page:&mut Page,step:&super::Step,vars:&Variables,store:&Store
     }
     Ok((None,None,false))
 }
-async fn drive(page:&mut Page,store:&Store,farms:&Mutex<Farms>,task:&str,run:&str,pid:&str,
-    invocation:&Invocation,control:&Control,trace:&mut Trace,vars:&mut Variables,deadline:tokio::time::Instant) -> anyhow::Result<()> {
+async fn drive(page:&mut Page,context:&RunContext<'_>,control:&Control,trace:&mut Trace,
+    vars:&mut Variables,deadline:tokio::time::Instant) -> anyhow::Result<()> {
+    let RunContext {store,farms,task,run,invocation,..}=*context;
     let mut queue:VecDeque<_>=invocation.definition.steps.iter().cloned().map(|step|Pending{step,locals:BTreeMap::new(),path:String::new()}).collect();
     let mut screenshots=0;
     while let Some(pending)=queue.pop_front() {
         if trace.steps.len()>=1000 { return Err(error("wf.stepLimit")); }
-        let mut context=vars.clone();context.extend(pending.locals.clone());
+        let mut variables=vars.clone();variables.extend(pending.locals.clone());
         trace.current=Some(pending.step.id.clone());
-        checkpoint(control,trace,store,&context,farms,task,run,pid,deadline).await?;
+        checkpoint(context,control,trace,&variables,deadline).await?;
         let sequence=trace.steps.len()+1;
         trace.steps.push(StepResult {sequence,node:pending.step.id.clone(),label:pending.step.label.clone(),kind:pending.step.action.kind().into(),
             path:pending.path.clone(),state:"running".into(),started_ms:now(),finished_ms:None,code:None,detail:None,image:false});
-        trace.save(store,&context).await?;
+        trace.save(store,&variables).await?;
         if matches!(pending.step.action,Action::Screenshot) && screenshots>=20 { return Err(error("wf.imageLimit")); }
-        let op=tokio::time::timeout(Duration::from_secs(60),operation(page,&pending.step,&context,store,run,sequence));
+        let op=tokio::time::timeout(Duration::from_secs(60),operation(page,&pending.step,&variables,store,run,sequence));
         tokio::pin!(op);
         let (value,detail,image)=loop {
             tokio::select! {
                 result=&mut op => break result.map_err(|_|error("wf.timeout"))??,
-                _=tokio::time::sleep(Duration::from_millis(100)) => active(farms,task,run,pid,deadline).await?,
+                _=tokio::time::sleep(Duration::from_millis(100)) => active(context,deadline).await?,
             }
         };
         let mut children=Vec::new();
@@ -205,7 +215,7 @@ async fn drive(page:&mut Page,store:&Store,farms:&Mutex<Farms>,task:&str,run:&st
                 for index in 1..=*count { children.extend(steps.iter().cloned().map(|step|Pending{step,locals:pending.locals.clone(),path:format!("{}/{}:{index}",pending.path,pending.step.id)})); }
             },
             Action::ForEach { variable,item,steps } => {
-                let list=context.get(variable).and_then(|v|v.value.as_array()).ok_or_else(||error("wf.variableType"))?;
+                let list=variables.get(variable).and_then(|v|v.value.as_array()).ok_or_else(||error("wf.variableType"))?;
                 if queue.len()+steps.len()*list.len()+trace.steps.len()>1000 { return Err(error("wf.stepLimit")); }
                 for (index,value) in list.iter().enumerate() {
                     let mut locals=pending.locals.clone();locals.insert(item.clone(),Variable{value:value.clone(),sensitive:false});
@@ -223,17 +233,17 @@ async fn drive(page:&mut Page,store:&Store,farms:&Mutex<Farms>,task:&str,run:&st
     Ok(())
 }
 
-async fn script_guard(store:&Store,farms:&Mutex<Farms>,task:&str,run:&str,pid:&str,invocation:&Invocation,deadline:tokio::time::Instant)->anyhow::Result<()> {
-    active(farms,task,run,pid,deadline).await?;
-    super::Library::load(store).await?.authorize_script(invocation)?;
+async fn script_guard(context:&RunContext<'_>,deadline:tokio::time::Instant)->anyhow::Result<()> {
+    active(context,deadline).await?;
+    super::Library::load(context.store).await?.authorize_script(context.invocation)?;
     Ok(())
 }
-async fn script_send(writer:&mut tokio::process::ChildStdin,value:&Value,store:&Store,farms:&Mutex<Farms>,
-    task:&str,run:&str,pid:&str,invocation:&Invocation,deadline:tokio::time::Instant)->anyhow::Result<()> {
+async fn script_send(writer:&mut tokio::process::ChildStdin,value:&Value,context:&RunContext<'_>,
+    deadline:tokio::time::Instant)->anyhow::Result<()> {
     let send=super::script::worker::send(writer,value);tokio::pin!(send);
     loop {tokio::select! {
         result=&mut send=>return result,
-        _=tokio::time::sleep(Duration::from_millis(100))=>script_guard(store,farms,task,run,pid,invocation,deadline).await?,
+        _=tokio::time::sleep(Duration::from_millis(100))=>script_guard(context,deadline).await?,
     }}
 }
 async fn script_browser(page:&mut Page,action:&str,params:&Value)->anyhow::Result<Value> {
@@ -263,18 +273,19 @@ async fn script_browser(page:&mut Page,action:&str,params:&Value)->anyhow::Resul
         },_=>Err(error("script.protocol")),
     }
 }
-async fn drive_script(page:&mut Page,store:&Store,farms:&Mutex<Farms>,task:&str,run:&str,pid:&str,
-    invocation:&Invocation,control:&Control,trace:&mut Trace,vars:&Variables,deadline:tokio::time::Instant)->anyhow::Result<()> {
+async fn drive_script(page:&mut Page,context:&RunContext<'_>,control:&Control,trace:&mut Trace,
+    vars:&Variables,deadline:tokio::time::Instant)->anyhow::Result<()> {
     use super::script::{worker,Runtime};
     use tokio::io::BufReader;
+    let RunContext {store,farms,task,run,pid,invocation}=*context;
     let script=invocation.definition.script.as_ref().unwrap();
     let trust=super::Library::load(store).await?.authorize_script(invocation)?.clone();
     let runtime:Runtime=trust.runtime.clone();runtime.verify().await?;
     trace.script=Some(ScriptResult{language:script.language,source_digest:script.source_digest(),runtime_version:runtime.version.clone(),
         runtime_sha256:runtime.sha256.clone(),trust_revision:trust.revision,logs:String::new(),hidden:script.use_credentials});
     trace.current=Some(invocation.id.clone());
-    checkpoint(control,trace,store,vars,farms,task,run,pid,deadline).await?;
-    script_guard(store,farms,task,run,pid,invocation,deadline).await?;
+    checkpoint(context,control,trace,vars,deadline).await?;
+    script_guard(context,deadline).await?;
     trace.steps.push(StepResult{sequence:1,node:invocation.id.clone(),label:String::new(),kind:"script".into(),path:String::new(),state:"running".into(),
         started_ms:now(),finished_ms:None,code:None,detail:None,image:false});trace.save(store,vars).await?;
     let mut command=tokio::process::Command::new(std::env::current_exe()?);
@@ -285,12 +296,12 @@ async fn drive_script(page:&mut Page,store:&Store,farms:&Mutex<Farms>,task:&str,
     let deadline=deadline.min(tokio::time::Instant::now()+Duration::from_millis(script.timeout_ms));
     let operation=async {
         script_send(&mut writer,&json!({"runtime":runtime,"invocation":{"source":script.source,"profile":{"id":pid},
-            "inputs":vars.iter().map(|(k,v)|(k.clone(),v.value.clone())).collect::<BTreeMap<_,_>>()}}),store,farms,task,run,pid,invocation,deadline).await?;
+            "inputs":vars.iter().map(|(k,v)|(k.clone(),v.value.clone())).collect::<BTreeMap<_,_>>()}}),context,deadline).await?;
         let mut bytes=0;let mut calls=0;let mut result=None;let mut dirty=false;let mut input_closed=None;
         let mut tick=tokio::time::interval(Duration::from_millis(250));
         loop {
             tokio::select! {
-                _=tick.tick()=>{script_guard(store,farms,task,run,pid,invocation,deadline).await?;
+                _=tick.tick()=>{script_guard(context,deadline).await?;
                     if input_closed.is_some_and(|end|tokio::time::Instant::now()>=end){return Err(error("script.crashed"));}
                     if dirty{trace.save(store,vars).await?;dirty=false;}},
                 packet=reader.packet()=>{
@@ -314,10 +325,10 @@ async fn drive_script(page:&mut Page,store:&Store,farms:&Mutex<Farms>,task:&str,
                             let op=tokio::time::timeout(Duration::from_secs(60),script_browser(page,action,&message["params"]));tokio::pin!(op);
                             let response=loop {tokio::select! {
                                 value=&mut op=>break value.map_err(|_|error("wf.timeout"))?,
-                                _=tick.tick()=>script_guard(store,farms,task,run,pid,invocation,deadline).await?,
+                                _=tick.tick()=>script_guard(context,deadline).await?,
                             }};
                             let frame=match response {Ok(value)=>json!({"id":id,"value":value}),Err(e)=>json!({"id":id,"error":e.downcast_ref::<crate::ipc::Coded>().map(|e|e.code).unwrap_or("wf.execute")})};
-                            if let Err(problem)=script_send(&mut writer,&frame,store,farms,task,run,pid,invocation,deadline).await {
+                            if let Err(problem)=script_send(&mut writer,&frame,context,deadline).await {
                                 if problem.downcast_ref::<std::io::Error>().is_none(){return Err(problem);}
                                 // The supervisor may have closed stdin after an I/O timeout.
                                 // Drain its bounded terminal diagnosis, without executing queued calls.

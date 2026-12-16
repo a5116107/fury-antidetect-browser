@@ -184,7 +184,10 @@ impl Agent {
         }
         let outcome = if work.action==Action::Workflow {
             if let (Some(invocation),Some(ws),Some(vars))=(work.workflow,ws,workflow_vars) {
-                self.workflows.execute(self.store.clone(),self.farms.clone(),id,run,pid,invocation,&ws,vars).await
+                let context=crate::workflow::RunContext {
+                    store:&self.store,farms:&self.farms,task:id,run,pid,invocation:&invocation,
+                };
+                self.workflows.execute(context,&ws,vars).await
             }else{Outcome::Failed{error:"wf.browser".into()}}
         } else if let (Some(snapshot), Some(ws)) = (snapshot, ws) {
             match self
