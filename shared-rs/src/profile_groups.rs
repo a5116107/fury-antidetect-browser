@@ -430,7 +430,7 @@ mod tests {
         rows[70].rank = rows[69].rank;
         for _ in 0..100 {
             let moving = rows.last().unwrap().id.clone();
-            let plan = rank_plan(rows.clone(), &[moving.clone()], None, Some(&rows[0].id)).unwrap();
+            let plan = rank_plan(rows.clone(), std::slice::from_ref(&moving), None, Some(&rows[0].id)).unwrap();
             for change in plan {
                 rows.iter_mut()
                     .find(|row| row.id == change.id)

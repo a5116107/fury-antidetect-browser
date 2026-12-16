@@ -361,12 +361,12 @@ async fn input_bridge(adb: &Adb, staging: &Path) -> Result<u16> {
         )
         .await
         .map_err(|_| anyhow::anyhow!("device.inputForwardFailed"))?;
-    Ok(std::str::from_utf8(&port)?
+    std::str::from_utf8(&port)?
         .trim()
         .parse::<u16>()
         .ok()
         .filter(|p| *p != 0)
-        .ok_or_else(|| anyhow::anyhow!("device.inputUnavailable"))?)
+        .ok_or_else(|| anyhow::anyhow!("device.inputUnavailable"))
 }
 
 struct Upload {

@@ -4119,3 +4119,25 @@ Gecko/MCP tasks test modules to the end and compare actual release availability
 with the platform condition. Production code and test identities remain equal;
 five selected diagnostics disappear, with Agent10/11 and shared7 still open.
 EW §44.16 records the precise strict categories and source/evidence identity.
+
+## 2026-12-17 — Reject Unicode at fixed-byte hex boundaries without panicking
+
+Shared API hex fields, OTP URI percent decoding and Agent backup-key decoding
+all sliced a Rust string at byte offsets before validating ASCII/UTF-8. Actual
+entry regressions each reproduced a character-boundary panic. Hex/key paths now
+check ASCII before slicing; OTP borrows the existing byte slice and validates
+the two bytes, preserving malformed escape text and valid encoded UTF-8. The
+server/desktop/OIDC/IPC neighbors already guard ASCII hex and remain in place.
+Five regressions cover all six API fields, valid bytes/case/empty round trips,
+OTP labels/issuers, key recovery and standard permission collection behavior.
+
+Replace the inherent permission constructor with the standard FromIterator
+implementation using the same sole bit fold; existing calls and serialization
+remain compatible. Reuse a ParsedLine alias at the two parser result contracts.
+Remove equivalent expressions and boxed mobile test containers in place. Strict
+shared all-targets Clippy is zero on both OSes; remaining Agent diagnostics are
+ten each. Full four-crate tests and final sidecar dual-core/backup flows pass;
+EW §44.17 binds source, artifacts, failed/final evidence and exact counts.
+The first Windows non-debug Gecko stop forced termination after its unchanged
+wait; same-artifact diagnostics rerun passes. Its intermittent cause is still
+unconfirmed, separate from the three repaired input panics.

@@ -887,7 +887,7 @@ impl Persona {
         // even number — hyperthreading and Apple's core clusters both come in
         // pairs — and `navigator.hardwareConcurrency` is read by every
         // fingerprinting script there is.
-        if self.cpu.cores == 0 || self.cpu.cores % 2 != 0 || self.cpu.cores > 128 {
+        if self.cpu.cores == 0 || !self.cpu.cores.is_multiple_of(2) || self.cpu.cores > 128 {
             errs.push(format!(
                 "cpu.cores {} is not a count a real machine reports (even, 2 to 128)",
                 self.cpu.cores
@@ -1287,25 +1287,23 @@ mod tests {
 
     #[test]
     fn a_phone_that_contradicts_itself_is_refused() {
-        let cases: Vec<(&str, Box<dyn Fn(&mut Persona)>)> = vec![
-            ("desktop platform", Box::new(|p| p.os.platform = "Win32".into())),
-            ("no mobile block", Box::new(|p| p.mobile = None)),
-            ("phone UA without Mobile", Box::new(|p| p.os.user_agent_template = p.os.user_agent_template.replace(" Mobile ", " "))),
-            ("Metal renderer", Box::new(|p| p.gpu.webgl_renderer = "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)".into())),
-            ("desktop GPU", Box::new(|p| p.gpu.webgl_renderer = "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11 vs_5_0 ps_5_0, D3D11)".into())),
-            ("scrollbar", Box::new(|p| p.chrome_metrics.scrollbar_width = 15)),
-            ("no touch", Box::new(|p| p.max_touch_points = 0)),
-            ("deep colour", Box::new(|p| p.screen.color_depth = 30)),
-            ("16 GB", Box::new(|p| p.memory_gb = 16)),
-            ("desktop font", Box::new(|p| p.fonts.push("Segoe UI".into()))),
-            ("empty model", Box::new(|p| p.mobile.as_mut().unwrap().model.clear())),
-            ("fractional panel", Box::new(|p| p.screen.device_pixel_ratio = 2.7)),
-        ];
-        for (what, break_it) in cases {
+        fn rejects(what: &str, break_it: impl FnOnce(&mut Persona)) {
             let mut p = android();
             break_it(&mut p);
             assert!(p.validate().is_err(), "{what} was accepted");
         }
+        rejects("desktop platform", |p| p.os.platform = "Win32".into());
+        rejects("no mobile block", |p| p.mobile = None);
+        rejects("phone UA without Mobile", |p| p.os.user_agent_template = p.os.user_agent_template.replace(" Mobile ", " "));
+        rejects("Metal renderer", |p| p.gpu.webgl_renderer = "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)".into());
+        rejects("desktop GPU", |p| p.gpu.webgl_renderer = "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11 vs_5_0 ps_5_0, D3D11)".into());
+        rejects("scrollbar", |p| p.chrome_metrics.scrollbar_width = 15);
+        rejects("no touch", |p| p.max_touch_points = 0);
+        rejects("deep colour", |p| p.screen.color_depth = 30);
+        rejects("16 GB", |p| p.memory_gb = 16);
+        rejects("desktop font", |p| p.fonts.push("Segoe UI".into()));
+        rejects("empty model", |p| p.mobile.as_mut().unwrap().model.clear());
+        rejects("fractional panel", |p| p.screen.device_pixel_ratio = 2.7);
         let mut win = load("windows-11-rtx4060-1920x1080");
         win.mobile = android().mobile;
         assert!(win.validate().is_err(), "a Windows persona with a handset block was accepted");

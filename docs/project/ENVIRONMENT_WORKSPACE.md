@@ -2881,3 +2881,45 @@ allow／TODO／宏调试或重复实现。模块移动时曾带走 endpoint 的�
 检查发现后归位；修正后的两平台检查及完整回归通过，原失败保留在 before 日志。
 最小证据沿 `dist-win/test-structure-*`，`artifacts.json` 绑定最终四文件及生产等价
 核对；本节只关闭测试清理子项，不将已有 lint 忽略或剩余 Agent 诊断写成全仓库归零。
+
+### 44.17 EW25 共享数据类型清理与十六进制输入边界（2026-12-17）
+
+沿剩余共享库诊断核对七处实际调用。保持代理行号／逐行错误和导入限额、权限位
+合并／角色上限、Persona 校验和错误原文。两处代理批量解析返回类型共用命名类型，
+权限集合将原 from_iter 位合并实现移为标准 FromIterator，不保留平行方法。
+十六进制解码的字符串切片对部分偶数字节非 ASCII 输入存在边界 panic；先以实际
+SealedProxy／BundleUploadRequest／BundlePart 的六个字段复现，再保留原 ASCII
+接受结果并明确拒绝非 ASCII，使其返回原 invalid hex 错误。验收为回归前失败／
+后通过、共享库严格 all-targets Clippy 归零及受影响消费者回归，相关证据原位记录。
+
+同因检查又定位 OTP URI 的百分号解码和备份／Cookie 密钥解析两处未保护字符串
+切片，均以实际解析入口复现。OTP 改从原始字节借用两位并验证 UTF-8，保留原
+无效转义原文、plus／空格及合法百分号编码；备份键在固定长度之外先验证 ASCII，
+保留原有效键及失败码。server／desktop 十六进制入口、OIDC challenge 和 Agent
+IPC key 已有 ASCII hex 前置判断，保留现有合同。共享库 all-targets 另发现三处
+旧测试诊断：TOTP 范围、分组单元素 clone 及移动画像的 Box 测试表，同批原位处理。
+
+实际三项原入口回归均先退出 101，保留 `not a char boundary` 的失败输出：API
+六字段、OTP label／issuer、备份 64 字节密钥。最终 `cargo test --locked --offline
+-p fury-shared -p fury-agent -p fury-server -p fury-desktop`：Windows 分别
+162／680／69／80，Linux 162／688／69／79 通过，零失败；仅 Agent 各两项既有忽略。
+新增五项回归覆盖三处边界、全部字节／空值／ASCII 大小写及标准权限 collect 的
+空集／重复／序列化兼容。画像的 12 个拒绝场景名称／顺序保持，移除 Box 测试容器。
+Linux worker 另原位删除同结果的 Ok／? 包裹，仍保留 UTF-8／端口零值错误合同。
+
+`cargo clippy --locked --offline -p fury-shared --all-targets -- -D warnings`
+两平台零诊断，包含 7 个原生产诊断及 3 个补充测试诊断；Agent all-targets 最终
+两平台各 10 条结构性诊断，不新增忽略。源码 diff／调用关系／单一权限 fold 检查通过。
+重建并用原 sidecar.mjs 同步后，最终两平台实际 Chromium／Camoufox Cookie 生命周期、
+两跳租约／取消／正常关闭及完整手工加密备份创建／恢复／重启／Cookie 读回通过；
+Windows 代理协议失败矩阵亦通过。Linux 私有 X11／Secret Service 与夹具退出回收。
+
+Windows 生命周期首轮非调试 Gecko 在 asked=true、无协议通道下等待 10484ms 后
+强制终止，返回 ck.cleanupFailed；同产物补取关闭诊断后完整复测通过，原关闭请求／
+等待／失败断言均未改。该间歇关闭原因保持未确认，仍属原稳定性缺口；不以本批
+修复三处输入 panic 代替其根因。日志沿 `dist-win/shared-cleanup-*`，原失败保留
+before 后缀；三个 panic 原始证据另沿 `shared-{hex,unicode-*}-before.log`。
+最终源／产物摘要为 `shared-cleanup-artifacts.json`。Windows Agent／sidecar 为
+`cf010b1dd7a852f1336d1df507844b4fc730ddfb8e03150034912d5062af699a`；Linux 为
+`a6ebd53ca05be06644f84350cb6e34cc776f62f05f88bdf3a055020b2adab932`。
+开发产物已验证，真实安装／签名发布／外部部署保持原边界；57 个父任务状态不变。

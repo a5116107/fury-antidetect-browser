@@ -158,7 +158,7 @@ impl Blocklist {
                 // a rule this does not implement, so the rule is skipped rather
                 // than approximated.
                 match rest.split_once('^') {
-                    Some((domain, tail)) if tail.is_empty() => domain,
+                    Some((domain, "")) => domain,
                     _ => continue,
                 }
             } else {

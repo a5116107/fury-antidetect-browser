@@ -125,7 +125,9 @@ pub const MAX_IMPORT_ROWS: usize = 100;
 pub const MAX_IMPORT_BYTES: usize = 512 * 1024;
 pub const MAX_LINE_BYTES: usize = 4096;
 
-pub fn parse_block(text: &str) -> Vec<(usize, Result<ParsedProxy, ParseError>)> {
+pub type ParsedLine = (usize, Result<ParsedProxy, ParseError>);
+
+pub fn parse_block(text: &str) -> Vec<ParsedLine> {
     text.lines()
         .enumerate()
         .filter_map(|(i, raw)| {
@@ -143,7 +145,7 @@ pub fn parse_block(text: &str) -> Vec<(usize, Result<ParsedProxy, ParseError>)> 
 pub fn parse_import(
     text: &str,
     protocol: &str,
-) -> Result<Vec<(usize, Result<ParsedProxy, ParseError>)>, ParseError> {
+) -> Result<Vec<ParsedLine>, ParseError> {
     if text.len() > MAX_IMPORT_BYTES {
         return Err(err("tooLarge", "A proxy list must not exceed 512 KiB"));
     }

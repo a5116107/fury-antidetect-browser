@@ -334,7 +334,9 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            if let Some(b) = std::str::from_utf8(&bytes[i + 1..i + 3])
+                .ok()
+                .and_then(|part| u8::from_str_radix(part, 16).ok()) {
                 out.push(b);
                 i += 3;
                 continue;
@@ -349,6 +351,18 @@ fn percent_decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn otp_uri_preserves_invalid_percent_unicode_boundaries() {
+        for label in ["%\u{1f4a5}", "prefix%\u{1f4a5}", "%中", "中文%xx", "%A", "%"] {
+            let parsed = Totp::parse(&format!("otpauth://totp/{label}?secret=JBSWY3DPEHPK3PXP&issuer={label}")).unwrap();
+            assert_eq!(parsed.label.as_deref(), Some(label));
+            assert_eq!(parsed.issuer.as_deref(), Some(label));
+            assert_eq!(Totp::parse(&parsed.to_uri()).unwrap(), parsed);
+        }
+        let parsed = Totp::parse("otpauth://totp/A%20B+%E4%B8%AD?secret=JBSWY3DPEHPK3PXP").unwrap();
+        assert_eq!(parsed.label.as_deref(), Some("A B 中"));
+    }
 
     /// RFC 6238 appendix B, in full and for all three hashes.
     ///
@@ -443,7 +457,7 @@ mod tests {
         let t = Totp::from_secret("JBSWY3DPEHPK3PXP").unwrap();
         for now in [0u64, 1, 29, 30, 31, 59, 60] {
             let left = t.seconds_remaining(now);
-            assert!(left >= 1 && left <= 30, "at {now}: {left}");
+            assert!((1..=30).contains(&left), "at {now}: {left}");
             assert_eq!(
                 t.code_at(now),
                 t.code_at(now + left - 1),

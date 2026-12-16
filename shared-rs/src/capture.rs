@@ -116,7 +116,7 @@ pub fn from_capture(dump: &Value, id: &str, weight: f64) -> Result<Value, String
     // brand list: an unbranded Chromium says Chromium and not Google Chrome, and
     // a Fury profile says whatever its persona told it to.
     if dump.get("__fury").is_some() {
-        return Err(format!("this capture came from Fury; a persona must come from an unmodified browser"));
+        return Err("this capture came from Fury; a persona must come from an unmodified browser".into());
     }
 
     let ua = s(dump, "navigator.userAgent").ok_or("capture has no navigator.userAgent")?;
@@ -162,11 +162,11 @@ pub fn from_capture(dump: &Value, id: &str, weight: f64) -> Result<Value, String
         .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
     if fonts.is_empty() {
-        return Err(format!(
+        return Err(
             "capture has no fonts.detectedByMeasurement — patch 0050 narrows the \
              fallback list to the persona's, and an empty list would ask for a \
-             machine with no fonts"
-        ));
+             machine with no fonts".into()
+        );
     }
 
     // Voices are "Name|lang|localService~Name|lang|..." in the capture and a

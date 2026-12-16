@@ -105,10 +105,6 @@ impl PermSet {
         ])
     }
 
-    pub fn from_iter<I: IntoIterator<Item = Perm>>(perms: I) -> Self {
-        PermSet(perms.into_iter().fold(0, |acc, p| acc | p as i64))
-    }
-
     pub fn has(self, p: Perm) -> bool {
         self.0 & (p as i64) != 0
     }
@@ -127,6 +123,12 @@ impl PermSet {
 
     pub fn to_vec(self) -> Vec<Perm> {
         Perm::ALL.iter().copied().filter(|p| self.has(*p)).collect()
+    }
+}
+
+impl FromIterator<Perm> for PermSet {
+    fn from_iter<I: IntoIterator<Item = Perm>>(perms: I) -> Self {
+        PermSet(perms.into_iter().fold(0, |acc, p| acc | p as i64))
     }
 }
 
@@ -196,6 +198,17 @@ impl LaunchRestrictions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standard_collection_preserves_empty_duplicate_and_existing_call_semantics() {
+        let empty: PermSet = std::iter::empty().collect();
+        assert_eq!(empty, PermSet::NONE);
+        let collected: PermSet = [Perm::View, Perm::Launch, Perm::View].into_iter().collect();
+        assert_eq!(collected, PermSet::operator());
+        assert_eq!(PermSet::from_iter([Perm::View, Perm::Launch]), collected);
+        assert!(!collected.has(Perm::ManageAccess));
+        assert_eq!(serde_json::to_value(collected).unwrap(), serde_json::json!(3));
+    }
 
     #[test]
     fn workspace_rights_do_not_expand_existing_explicit_grants() {

@@ -401,7 +401,7 @@ mod hex_bytes {
     }
 
     fn unhex(s: &str) -> Option<Vec<u8>> {
-        if s.len() % 2 != 0 {
+        if !s.is_ascii() || !s.len().is_multiple_of(2) {
             return None;
         }
         (0..s.len())
@@ -412,8 +412,48 @@ mod hex_bytes {
 }
 
 #[cfg(test)]
-mod grant_request_tests {
-    use super::GrantRequest;
+mod tests {
+    use super::{BundlePart, BundleUploadRequest, GrantRequest, SealedProxy};
+
+    fn rejects_invalid_hex<T: serde::de::DeserializeOwned>(fixture: serde_json::Value, field: &str) {
+        for invalid in ["\u{1f4a5}", "00\u{1f4a5}", "aéa", "éé", "f", "0g", "\0\0"] {
+            let mut value = fixture.clone();
+            value[field] = serde_json::json!(invalid);
+            let error = serde_json::from_value::<T>(value).err().expect("Invalid hex returns a decoding error");
+            assert!(error.to_string().contains("invalid hex"), "{field}: {error}");
+        }
+    }
+
+    #[test]
+    fn public_hex_fields_reject_invalid_unicode_without_panicking() {
+        let proxy = serde_json::json!({"id":"aaaaaaaa-0000-0000-0000-000000000001",
+            "kind":"http","host":"fixture.invalid","port":8080,"credentials_enc":"00","wrapped_dek":"01"});
+        for field in ["credentials_enc", "wrapped_dek"] {
+            rejects_invalid_hex::<SealedProxy>(proxy.clone(), field);
+        }
+        let upload = serde_json::json!({"lock_token":"fixture","base_version":1,"kind":"snapshot",
+            "size_bytes":1,"sha256":"00","wrapped_dek":"01"});
+        let part = serde_json::json!({"version":1,"kind":"snapshot","download_url":"https://fixture.invalid/bundle",
+            "sha256":"00","wrapped_dek":"01"});
+        for field in ["sha256", "wrapped_dek"] {
+            rejects_invalid_hex::<BundleUploadRequest>(upload.clone(), field);
+            rejects_invalid_hex::<BundlePart>(part.clone(), field);
+        }
+    }
+
+    #[test]
+    fn public_hex_fields_preserve_all_bytes_empty_values_and_ascii_case() {
+        let part = BundlePart { version: 1, kind: "snapshot".into(), download_url: "https://fixture.invalid/bundle".into(),
+            sha256: (0..=255).collect(), wrapped_dek: Vec::new() };
+        let mut encoded = serde_json::to_value(&part).unwrap();
+        assert_eq!(encoded["wrapped_dek"], "");
+        let lower = encoded["sha256"].as_str().unwrap().to_string();
+        encoded["sha256"] = serde_json::json!(lower.to_uppercase());
+        let decoded: BundlePart = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded.sha256, part.sha256);
+        assert!(decoded.wrapped_dek.is_empty());
+        assert_eq!(serde_json::to_value(decoded).unwrap()["sha256"], lower);
+    }
 
     fn parse(extra: &str) -> GrantRequest {
         serde_json::from_str(&format!(

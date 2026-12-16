@@ -472,7 +472,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 }
 
 pub(crate) fn decode_key(s: &str) -> Option<[u8; 32]> {
-    if s.len() != 64 {
+    if s.len() != 64 || !s.is_ascii() {
         return None;
     }
     let mut out = [0u8; 32];
@@ -487,6 +487,20 @@ mod tests {
     use super::*;
 
     use crate::tmp::TempDir;
+
+    #[test]
+    fn restore_keys_reject_invalid_unicode_boundaries() {
+        for invalid in ["\u{1f4a5}".repeat(16), format!("{}\u{1f4a5}", "0".repeat(60)), "aéa".repeat(16)] {
+            assert_eq!(invalid.len(), 64);
+            assert!(decode_key(&invalid).is_none());
+        }
+        for key in [[0; 32], [0xab; 32], [0xff; 32]] {
+            assert_eq!(decode_key(&hex(&key)), Some(key));
+            assert_eq!(decode_key(&hex(&key).to_uppercase()), Some(key));
+        }
+        assert!(decode_key(&"f".repeat(63)).is_none());
+        assert!(decode_key(&"g".repeat(64)).is_none());
+    }
 
     fn dir(tag: &str) -> TempDir {
         TempDir::new(&format!("bn-{tag}"))
