@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
-import { useEffect, useRef, useState } from "react";
-import { api, type CookieData, type CookieRecord, type CookieResult, type CookieInput, type Profile } from "../api";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, type CookieData, type CookieRecord, type CookieOperation, type CookieResult, type CookieInput, type Profile } from "../api";
 import { useI18n, type Key } from "../i18n";
 import { CookieImport } from "./CookieImport";
 import { CookieExport } from "./CookieExport";
@@ -15,7 +15,7 @@ type Editor = { original:CookieRecord|null; cookie:CookieData; expiry:string; pa
 
 export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:()=>void;onStart:()=>Promise<void>}) {
   const { t, say } = useI18n();
-  const { ask, dialog } = useAsk();
+  const { ask, cancel: cancelAsk, dialog } = useAsk();
   const [tab,setTab] = useState<"manage"|"transfer"|"activity"|"cleanup">("manage");
   const [cleanupOrigin,setCleanupOrigin]=useState("");
   const [transferMode,setTransferMode]=useState<"import"|"export">("import");
@@ -41,7 +41,8 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
   const needsStart = !local && !profile.running;
   const activeRecords = data?.records ?? [];
   const chosen = activeRecords.filter(row=>selected.has(row.id));
-  const writable = canWrite && data?.can_modify===true;
+  const writable = canWrite && !needsStart && data?.can_modify===true;
+  const editorScope = editor ? cookiePartitionScope({partition:editor.cookie.partition}) : "";
   const close = async () => {
     if (working.current) return;
     if ((editor || importInput.text.trim()) && await ask({title:t("cm.unsaved"),confirmLabel:t("ux.draftDiscard"),danger:true})===null) return;
@@ -57,34 +58,55 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
   const changeTab=async(next:typeof tab)=>{if(next!==tab&&await discardImport())setTab(next);};
   const changeTransfer=async(next:typeof transferMode)=>{if(next!==transferMode&&await discardImport())setTransferMode(next);};
   const root = useProxyDialog(()=>{void close();});
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;};},[]);
-  useEffect(()=>{
-    setValues({}); setSelected(new Set()); setEditor(null);if(!canWrite)setImportInput({text:"",target:""});
-    if(!canRead)setData(null);
-  },[canReadValue,canWrite,canRead]);
+  useLayoutEffect(()=>{
+    setImportInput(previous=>previous.text||previous.target?{text:"",target:""}:previous);
+    setImportDirty(false);
+  },[profile.id,profile.origin,canWrite]);
+  useLayoutEffect(()=>{
+    // Invalidate the previous grant before paint, even if access is later restored.
+    alive.current=true;
+    cancelAsk();
+    setValues({});setSelected(new Set());setEditor(null);
+    setNote(null);setError(null);setRequest(null);setProgress(null);
+    if(!canRead||needsStart){setData(null);setDomain("");setQuery("");}
+    return()=>{alive.current=false;generation.current++;};
+  },[profile.id,profile.origin,canReadValue,canWrite,canRead,needsStart,cancelAsk]);
   useEffect(()=>{
     if (!request) return;
+    const epoch=generation.current;
     let current=true, timer:ReturnType<typeof setTimeout>|undefined;
+    const active=()=>current&&epoch===generation.current;
     const poll=async()=>{
       try { const response=await api.cookieOperation(profile.id,request,false,profile.origin);
-        if(current && response.active && response.operation)setProgress(response.operation);
-      } catch(e){if(current)setError(say(e));}
-      if(current)timer=setTimeout(()=>{void poll();},500);
+        if(active() && response.active && response.operation)setProgress(response.operation);
+      } catch(e){if(active())setError(say(e));}
+      if(active())timer=setTimeout(()=>{void poll();},500);
     };
     void poll();return()=>{current=false;clearTimeout(timer);};
   },[request,profile.id,profile.origin,say]);
   async function perform<T>(operation:(requestId:string)=>Promise<T>):Promise<T|undefined> {
     if(working.current)return;
     working.current=true;setBusy(true);setError(null);setNote(null);
-    const id=crypto.randomUUID();setRequest(id);setProgress(null);
-    try {return await operation(id);} catch(e){if(alive.current)setError(say(e));}
+    const epoch=generation.current,id=crypto.randomUUID();setRequest(id);setProgress(null);
+    try {return await operation(id);} catch(e){if(epoch===generation.current)setError(say(e));}
     finally {working.current=false;if(alive.current){setBusy(false);setRequest(null);setProgress(null);}}
   }
-  async function load(cursor?:string|null) {
-    const epoch=++generation.current;
-    const result=await perform(id=>api.manageCookies(profile.id,profile.origin,id,{action:"list",query,domain:domain||null,session:session===""?null:session==="session",cursor:cursor??null,limit:100}));
-    if(result && alive.current && epoch===generation.current){setData(result);setSelected(new Set());setValues({});}
+  async function manage(operation:CookieOperation) {
+    if(!alive.current || !canRead || needsStart)return;
+    const epoch=generation.current;
+    const result=await perform(id=>api.manageCookies(profile.id,profile.origin,id,operation));
+    if(epoch===generation.current)return result;
   }
+  async function load(cursor?:string|null) {
+    const result=await manage({action:"list",query,domain:domain||null,session:session===""?null:session==="session",cursor:cursor??null,limit:100});
+    if(result){setData(result);setSelected(new Set());setValues({});}
+  }
+  async function refreshAfterWrite(message:Key) {
+    const epoch=generation.current;
+    await load();
+    if(epoch===generation.current)setNote(t(message));
+  }
+  const readValue=(row:CookieRecord)=>manage({action:"get",id:row.id,revision:row.revision,reveal:true});
   useEffect(()=>{
     if(tab!=="manage" || !canRead || needsStart || editor || (!data && !profile.running))return;
     let timer:ReturnType<typeof setTimeout>;
@@ -94,7 +116,7 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
   },[query,domain,session,tab,canRead,needsStart,profile.running]);
   const openEditor=async(row?:CookieRecord)=>{
     if(!row){setEditor({original:null,cookie:{name:"",value:"",domain:domain||"",path:"/",secure:true,httpOnly:true,sameSite:"Lax"},expiry:"",partition:""});return;}
-    const result=await perform(id=>api.manageCookies(profile.id,profile.origin,id,{action:"get",id:row.id,revision:row.revision,reveal:true}));
+    const result=await readValue(row);
     if(result?.record){const cookie=result.record.cookie;
       if(typeof cookie.value!=="string"){setError(t("ck.partitionUnknown"));return;}
       setEditor({original:result.record,cookie:{...cookie},expiry:result.record.session?"":String(cookie.expires??""),partition:cookie.partitionKey?JSON.stringify(cookie.partitionKey,null,2):""});
@@ -113,22 +135,22 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
     if(original && ((["name","domain","path"] as const).some(key=>cookie[key]!==original.cookie[key]) || JSON.stringify(cookie.partitionKey)!==JSON.stringify(original.cookie.partitionKey))){
       if(await ask({title:t("cm.changeKey"),detail:t("cm.changeKeyDetail"),confirmLabel:t("ui.save")})===null)return;
     }
-    const result=await perform(id=>api.manageCookies(profile.id,profile.origin,id,original?{action:"update",id:original.id,revision:original.revision,cookie}:{action:"create",cookie}));
+    const result=await manage(original?{action:"update",id:original.id,revision:original.revision,cookie}:{action:"create",cookie});
     if(result){
-      if(result.state==="applied"){setEditor(null);await load();setNote(t("cm.applied"));}
+      if(result.state==="applied"){setEditor(null);await refreshAfterWrite("cm.applied");}
       else setError(t((`cm.${result.state??"needs_review"}`) as Key));
     }
   };
   const remove=async(rows:CookieRecord[])=>{
     if(!rows.length)return;
-    const detail=rows.slice(0,12).map(row=>`${row.cookie.name} · ${row.cookie.domain} · ${row.cookie.path}${cookiePartitionScope(row.cookie)?" · "+cookiePartitionScope(row.cookie):""}`).join("\n");
+    const detail=rows.slice(0,12).map(({cookie})=>[cookie.name,cookie.domain,cookie.path,cookiePartitionScope(cookie)].filter(Boolean).join(" · ")).join("\n");
     if(await ask({title:t("cm.confirmDelete",{n:rows.length}),detail:detail+"\n"+t("cm.sharedDomain"),confirmLabel:t("ui.delete"),danger:true})===null)return;
-    const result=await perform(id=>api.manageCookies(profile.id,profile.origin,id,{action:"delete",targets:rows.map(({id,revision})=>({id,revision}))}));
-    if(result){await load();setNote(t(result.state==="applied"?"cm.applied":"cm.needs_review"));}
+    const result=await manage({action:"delete",targets:rows.map(({id,revision})=>({id,revision}))});
+    if(result)await refreshAfterWrite(result.state==="applied"?"cm.applied":"cm.needs_review");
   };
   const reveal=async(row:CookieRecord)=>{
     if(row.id in values){setValues(previous=>{const next={...previous};delete next[row.id];return next;});return;}
-    const result=await perform(id=>api.manageCookies(profile.id,profile.origin,id,{action:"get",id:row.id,revision:row.revision,reveal:true}));
+    const result=await readValue(row);
     if(result?.record)setValues(previous=>({...previous,[row.id]:typeof result.record!.cookie.value==="string"?result.record!.cookie.value:JSON.stringify(result.record!.cookie.value)}));
   };
   const setDraft=(key:keyof CookieData,value:unknown)=>setEditor(previous=>previous?{...previous,cookie:{...previous.cookie,[key]:value}}:previous);
@@ -145,14 +167,18 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
         {needsStart&&tab!=="activity"&&!(tab==="transfer"&&transferMode==="import")&&<div className="cookieStart"><span>{t("ck.teamStart")}</span><button disabled={busy||(!canReadValue&&!(tab==="cleanup"&&profile.permissions.includes("launch")&&profile.permissions.includes("manage_site_data")))} onClick={()=>{void perform(()=>onStart());}}>{t("row.open")}</button></div>}
         {!canWrite&&(tab==="manage"||(tab==="transfer"&&transferMode==="import"))&&<p className="hint">{t("err.denied",{perm:t("perm.manage_site_data")})}</p>}
         {request&&<div role="status" aria-live="polite">{t((`${tab==="cleanup"?"sc":"ck"}.phase.${progress?.stage??"preparing"}`) as Key)} {progress?.cancel_requested&&t("ck.cancelling")}
-          {progress?.can_cancel&&<button disabled={progress.cancel_requested} onClick={async()=>{try{const result=await api.cookieOperation(profile.id,request,true,profile.origin);if(result.operation)setProgress(result.operation);}catch(e){setError(say(e));}}}>{t("ck.cancel")}</button>}
+          {progress?.can_cancel&&<button disabled={progress.cancel_requested} onClick={async()=>{
+            const epoch=generation.current;
+            try{const result=await api.cookieOperation(profile.id,request,true,profile.origin);if(epoch===generation.current&&result.operation)setProgress(result.operation);}
+            catch(e){if(epoch===generation.current)setError(say(e));}
+          }}>{t("ck.cancel")}</button>}
         </div>}
         {error&&<p className="error" role="alert">{error}</p>}{note&&<p role="status">{note}</p>}
       </div>
       {tab==="cleanup"?<div className="cookieTransfer"><SiteCleanup profile={profile} origin={cleanupOrigin} busy={busy} perform={perform}/></div>:tab==="activity" ? <SiteActivity profile={profile} onCookies={host=>{setDomain("");setQuery(host);setTab("manage");}} onClean={origin=>{setCleanupOrigin(origin);setTab("cleanup");}}/> : tab==="manage" ? <>
         {editor ? <form className="cookieEditor" onSubmit={event=>{event.preventDefault();void save();}}>
           <div className="cookieEditorTitle"><h3>{t(editor.original?"cm.edit":"cm.add")}</h3><span className="hint">{t("cm.editorHint")}</span></div>
-          {cookiePartitionScope({partition:editor.cookie.partition})&&<p className="hint">{t("cm.partition")}: {cookiePartitionScope({partition:editor.cookie.partition})}</p>}
+          {editorScope&&<p className="hint">{t("cm.partition")}: {editorScope}</p>}
           <div className="cookieFields">
             <label>{t("col.name")}<input autoFocus required value={editor.cookie.name} disabled={busy} onChange={e=>setDraft("name",e.target.value)}/></label>
             <label>{t("cm.domain")}<input required value={editor.cookie.domain} disabled={busy} onChange={e=>setDraft("domain",e.target.value)} placeholder="example.com"/></label>
@@ -173,13 +199,15 @@ export function Cookies({ profile, onClose, onStart }: {profile:Profile;onClose:
           {data?.complete===false&&<p className="cookieScope hint">{t("ck.defaultScope")}</p>}
           <div className="cookieCount"><span>{t("cm.count",{n:data?.total??0})}</span><div className="cookieRowActions"><button disabled={busy||!canReadValue||!chosen.length} onClick={()=>{setTransferMode("export");setTab("transfer");}}>{t("ce.exportSelected",{n:chosen.length})}</button><button className="danger" disabled={busy||!writable||!chosen.length||chosen.some(row=>!row.editable)} onClick={()=>{void remove(chosen);}}>{t("cm.deleteSelected",{n:chosen.length})}</button></div></div>
           <div className="tableWrap cookieTable"><table className="grid"><thead><tr><th><input type="checkbox" aria-label={t("cm.selectPage")} checked={!!activeRecords.length&&selected.size===activeRecords.length} disabled={busy||!activeRecords.length} onChange={e=>setSelected(e.target.checked?new Set(activeRecords.map(row=>row.id)):new Set())}/></th><th>{t("col.name")} / {t("cm.domain")}</th><th>{t("cm.value")}</th><th>{t("cm.path")} / {t("cm.expiry")}</th><th>{t("cm.actions")}</th></tr></thead>
-            <tbody>{activeRecords.map(row=><tr key={row.id} data-cookie-id={row.id}>
-              <td><input type="checkbox" aria-label={`${t("cm.select")} ${row.cookie.name} ${row.cookie.domain} ${row.cookie.path}${cookiePartitionScope(row.cookie)?" · "+cookiePartitionScope(row.cookie):""}`} checked={selected.has(row.id)} disabled={busy} onChange={e=>setSelected(previous=>{const next=new Set(previous);if(e.target.checked)next.add(row.id);else next.delete(row.id);return next;})}/></td>
-              <td><strong>{row.cookie.name}</strong><div className="hint">{row.cookie.domain}</div><div className="hint">{cookiePartitionScope(row.cookie)||(!row.editable?t("ck.partitionUnknown"):"")}</div></td>
+            <tbody>{activeRecords.map(row=>{
+              const scope=cookiePartitionScope(row.cookie);
+              return <tr key={row.id} data-cookie-id={row.id}>
+              <td><input type="checkbox" aria-label={`${t("cm.select")} ${row.cookie.name} ${row.cookie.domain} ${row.cookie.path}${scope?" · "+scope:""}`} checked={selected.has(row.id)} disabled={busy} onChange={e=>setSelected(previous=>{const next=new Set(previous);if(e.target.checked)next.add(row.id);else next.delete(row.id);return next;})}/></td>
+              <td><strong>{row.cookie.name}</strong><div className="hint">{row.cookie.domain}</div><div className="hint">{scope||(!row.editable?t("ck.partitionUnknown"):"")}</div></td>
               <td><div className="cookieValue">{values[row.id]??"••••••••"}</div><button disabled={busy||!canReadValue} onClick={()=>{void reveal(row);}}>{t(row.id in values?"cm.hide":"cm.show")}</button></td>
               <td><code>{row.cookie.path}</code><div className="hint">{row.session?t("cm.session"):new Date((row.cookie.expires??0)*1000).toLocaleString()}</div><div className="hint">{[row.cookie.secure?"Secure":"",row.cookie.httpOnly?"HttpOnly":"",row.cookie.sameSite??""].filter(Boolean).join(" · ")}</div></td>
               <td><div className="cookieRowActions"><button disabled={busy||!writable||!row.editable} onClick={()=>{void openEditor(row);}}>{t("cm.edit")}</button><button className="danger" disabled={busy||!writable||!row.editable} onClick={()=>{void remove([row]);}}>{t("ui.delete")}</button></div></td>
-            </tr>)}</tbody></table>
+            </tr>;})}</tbody></table>
             {!activeRecords.length&&<div className="cookieEmpty"><strong>{t(data?"cm.empty":"cm.notRead")}</strong><p className="hint">{t("cm.emptyHint")}</p></div>}
           </div><div className="cookiePagination"><button disabled={busy||!canRead||needsStart} onClick={()=>{void load();}}>{t("cm.firstPage")}</button><button disabled={busy||!data?.next_cursor} onClick={()=>{void load(data?.next_cursor);}}>{t("cm.nextPage")}</button></div>
         </>}

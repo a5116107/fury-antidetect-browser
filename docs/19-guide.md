@@ -136,6 +136,9 @@ this computer open or with none. Import first, then give profiles to the team.
   The Cookie manager shows native container and partition identities in the
   list, editor and delete confirmation, so same-name records can be checked
   separately. Cancelling deletion keeps every record.
+  When the profile list refreshes, the panel closes if the profile has been
+  removed. Losing access clears displayed values and pending confirmations.
+  Reopening the profile or getting access back requires a fresh confirmation.
   In **Websites & data → Import / export**, a closed Chromium or local Firefox profile also
   offers **Apply on next start**. Preview the file or pasted Cookie data, choose
   records and confirm **Save for next start**. Saving keeps the selected values

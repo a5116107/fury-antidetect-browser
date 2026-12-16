@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import {useEffect,useRef,useState} from "react";
-import {api,type CookieImportPreview,type CookieImportResult,type CookieInput,type PendingCookies,type Profile} from "../api";
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
+import {api,type CookieData,type CookieImportPreview,type CookieImportResult,type CookieInput,type PendingCookies,type Profile} from "../api";
 import {cookiePartitionScope} from "../cookieScope";
 import {useI18n,type Key} from "../i18n";
 import {useAsk} from "./Ask";
@@ -11,7 +11,7 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
   onDirty:(dirty:boolean)=>void;onReview:()=>void;input:CookieInput;onInput:(input:CookieInput)=>void;
 }) {
   const {t,say}=useI18n();
-  const {ask,dialog}=useAsk();
+  const {ask,cancel:cancelAsk,dialog}=useAsk();
   const [delivery,setDelivery]=useState<"now"|"next_start">(()=>profile.origin==="team"&&!profile.running?"next_start":"now");
   const [pending,setPending]=useState<PendingCookies|null>(null),[pendingLoading,setPendingLoading]=useState(false),[pendingError,setPendingError]=useState<string|null>(null);
   const pendingEpoch=useRef(0);
@@ -27,22 +27,32 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
   const [ack,setAck]=useState(false),[result,setResult]=useState<CookieImportResult|null>(null);
   const [localError,setLocalError]=useState<string|null>(null),[unknown,setUnknown]=useState(false),[expired,setExpired]=useState(false);
   const alive=useRef(true),file=useRef<HTMLInputElement>(null),generation=useRef(0),flight=useRef(false),permitted=useRef(canWrite);
-  const workspace=useRef(`${profile.origin}:${profile.id}`);
   const panel=useRef<HTMLElement>(null),focusBack=useRef<HTMLElement|null>(null);
   useEffect(()=>{if(!busy&&focusBack.current){if(document.activeElement===document.body)(focusBack.current.isConnected&&!focusBack.current.matches(":disabled")?focusBack.current:panel.current)?.focus();focusBack.current=null;}},[busy]);
   permitted.current=allowed;
-  useEffect(()=>{const key=`${profile.origin}:${profile.id}`;if(workspace.current===key)return;workspace.current=key;generation.current++;pendingEpoch.current++;setPending(null);setPreview(null);setSelected(new Set());setAck(false);setUnknown(false);setResult(null);onInput({text:"",target:""});},[profile.id,profile.origin,onInput]);
+  useLayoutEffect(()=>{
+    generation.current++;
+    setPending(null);setPendingError(null);setPendingLoading(false);
+    setPreview(null);setSelected(new Set());setAck(false);
+    setUnknown(false);setResult(null);setLocalError(null);
+  },[profile.id,profile.origin,canWrite]);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;onDirty(false);};},[onDirty]);
   useEffect(()=>{onDirty(!!input.text.trim()&&!result);},[input.text,result,onDirty]);
-  useEffect(()=>{if(!canWrite){generation.current++;setPreview(null);setSelected(new Set());onInput({text:"",target:""});}},[canWrite]);
   const readPending=async(offset=0)=>{
     const epoch=++pendingEpoch.current;setPendingLoading(true);setPendingError(null);
     try{const response=await api.pendingCookies(profile.id,profile.origin,crypto.randomUUID(),offset);if(alive.current&&epoch===pendingEpoch.current)setPending(response.pending);}
     catch(error){if(alive.current&&epoch===pendingEpoch.current)setPendingError(say(error));}
     finally{if(alive.current&&epoch===pendingEpoch.current)setPendingLoading(false);}
   };
-  useEffect(()=>{if(sharedQueue&&canWrite)void readPending();else{pendingEpoch.current++;setPending(null);setPendingError(null);setPendingLoading(false);}return()=>{pendingEpoch.current++;};},[profile.id,profile.origin,profile.running,canWrite]);
-  useEffect(()=>{if(!deferred)return;generation.current++;setPreview(null);setSelected(new Set());setAck(false);setUnknown(false);},[closed]);
+  // Authority over a saved version is independent of the delivery option for a new import.
+  useLayoutEffect(()=>{
+    if(sharedQueue&&canWrite)void readPending();
+    return()=>{pendingEpoch.current++;};
+  },[profile.id,profile.origin,profile.running,closed,sharedQueue,canWrite]);
+  useLayoutEffect(()=>{
+    if(!deferred&&local)return;
+    generation.current++;setPreview(null);setSelected(new Set());setAck(false);setUnknown(false);
+  },[closed,deferred,local]);
   useEffect(()=>{if(!preview)return;setExpired(false);const timer=setTimeout(()=>setExpired(true),Math.max(0,preview.token.expires_at*1000-Date.now()));return()=>clearTimeout(timer);},[preview]);
   const edit=(next:CookieInput)=>{generation.current++;onInput(next);setPreview(null);setSelected(new Set());setResult(null);setAck(false);setUnknown(false);setLocalError(null);};
   const prepare=async(offset=0,rebuild=false)=>{
@@ -73,14 +83,23 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
     if(!alive.current||!permitted.current||epoch!==generation.current)return;
     if(response){setResultOffset(0);setResult(response);setPreview(null);if(response.state==="applied")onInput({text:"",target:input.target});}else{setUnknown(uncertain);}
   };
+  useLayoutEffect(()=>{
+    cancelAsk();
+  },[cancelAsk,profile.id,profile.origin,canWrite,closed,pending?.version,pending?.state]);
   const cancelPending=async()=>{
-    if(!pending||busy||flight.current||!canWrite)return;
-    const version=pending.version;
-    if(await ask({title:t("cp.cancelTitle"),detail:t("cp.cancelDetail"),confirmLabel:t("cp.cancel"),danger:true})===null||!permitted.current)return;
-    flight.current=true;pendingEpoch.current++;
+    if(!pending||busy||flight.current||pendingLoading||!sharedQueue||!canWrite)return;
+    const version=pending.version,review=pendingEpoch.current;
+    if(await ask({title:t("cp.cancelTitle"),detail:t("cp.cancelDetail"),confirmLabel:t("cp.cancel"),danger:true})===null||!alive.current||review!==pendingEpoch.current)return;
+    flight.current=true;const epoch=++pendingEpoch.current;
     const response=await perform(id=>api.cancelPendingCookies(profile.id,profile.origin,id,version));
     flight.current=false;
-    if(response&&alive.current&&permitted.current){setPending(response.pending);setPendingLoading(false);setPendingError(null);}
+    if(response&&alive.current&&epoch===pendingEpoch.current){setPending(response.pending);setPendingLoading(false);setPendingError(null);}
+  };
+  const outcome=pending?.outcome;
+  const rowStates=useMemo(()=>new Map(outcome?.results.map(row=>[row.index,row.state])),[outcome]);
+  const partitionLabel=(cookie:Partial<CookieData>)=>{
+    const scope=cookiePartitionScope(cookie);
+    return scope?` · ${t("cm.partition")}: ${scope}`:"";
   };
   return <section ref={panel} tabIndex={-1} className="cookieImport" aria-label={t("ci.title")}>
     {sharedQueue&&canWrite&&<div className="cookieScope" aria-label={t("cp.title")}>
@@ -96,7 +115,10 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
         {pending.state==="queued"&&<p className="hint">{t("cp.timing")}</p>}
         {pending.outcome&&<p>{t("ci.results",{applied:pending.outcome.applied,failed:pending.outcome.failed,notRun:pending.outcome.not_run})}{pending.outcome.reason&&<> · {pending.outcome.reason.includes(".")?say({code:pending.outcome.reason}):t((`ci.reason.${pending.outcome.reason}`) as Key)}</>}</p>}
         <details><summary>{t("cp.scope",{n:pending.total})}</summary>
-          {pending.rows.map(row=><p key={row.index}>{row.index} · {row.cookie.name} · {row.cookie.domain} · {row.cookie.path??"/"}{cookiePartitionScope(row.cookie)&&<> · {t("cm.partition")}: {cookiePartitionScope(row.cookie)}</>}{pending.outcome?.results.find(result=>result.index===row.index)&&<> · {t((`ci.result.${pending.outcome.results.find(result=>result.index===row.index)!.state}`) as Key)}</>}</p>)}
+          {pending.rows.map(row=>{
+            const state=rowStates.get(row.index);
+            return <p key={row.index}>{row.index} · {row.cookie.name} · {row.cookie.domain} · {row.cookie.path??"/"}{partitionLabel(row.cookie)}{state&&<> · {t((`ci.result.${state}`) as Key)}</>}</p>;
+          })}
           {(pending.offset>0||pending.next_offset!==null)&&<div className="cookiePagination"><button disabled={busy||pendingLoading||pending.offset===0} onClick={()=>{void readPending(Math.max(0,pending.offset-100));}}>{t("activity.previous")}</button><button disabled={busy||pendingLoading||pending.next_offset===null} onClick={()=>{void readPending(pending.next_offset!);}}>{t("cm.nextPage")}</button></div>}
         </details>
         {(pending.state==="queued"||pending.state==="needs_review")&&<button disabled={busy||pendingLoading} onClick={()=>{void cancelPending();}}>{t("cp.cancel")}</button>}
@@ -115,7 +137,7 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
       <input ref={file} type="file" accept=".json,.txt,.cookies,text/plain,application/json" hidden onChange={async e=>{
         const chosen=e.target.files?.[0];e.target.value="";if(!chosen)return;
         if(chosen.size>10*1024*1024){setLocalError(t("ci.tooLarge"));return;}
-        const epoch=generation.current;try{const text=await chosen.text();if(alive.current&&epoch===generation.current)edit({...input,text});}catch{setLocalError(t("ci.fileFailed"));}
+        const epoch=generation.current;try{const text=await chosen.text();if(alive.current&&permitted.current&&epoch===generation.current)edit({...input,text});}catch{if(alive.current&&permitted.current&&epoch===generation.current)setLocalError(t("ci.fileFailed"));}
       }}/>
       <label htmlFor="cookie-import-input">{t("ci.input")}</label>
       <textarea id="cookie-import-input" rows={5} spellCheck={false} value={input.text} disabled={busy||!canPrepare} onChange={e=>edit({...input,text:e.target.value})}/>
@@ -132,7 +154,7 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
       {expired&&<p className="warn" role="status">{t("ci.expired")}</p>}
       <div className="cookieImportSelection"><button disabled={busy||!preview.ready.length} onClick={()=>{setSelected(new Set(preview.ready));setAck(false);}}>{t("ci.selectReady")}</button><button disabled={busy||!selected.size} onClick={()=>{setSelected(new Set());setAck(false);}}>{t("ci.clearSelection")}</button><span>{t("ci.chosen",{n:selected.size})}</span></div>
       <div className="cookieImportTable" tabIndex={0}><table className="grid"><thead><tr><th>{t("cm.select")}</th><th>{t("ci.source")}</th><th>{t("cm.domain")}</th><th>{t("col.name")}</th><th>{t("ci.disposition")}</th></tr></thead><tbody>
-        {preview.rows.map(row=><tr key={row.index}><td><input type="checkbox" aria-label={t("ci.selectRow",{n:row.index})} disabled={busy||row.state!=="ready"} checked={selected.has(row.index)} onChange={e=>{setSelected(previous=>{const next=new Set(previous);if(e.target.checked)next.add(row.index);else next.delete(row.index);return next;});setAck(false);}}/></td><td>{row.index} · {row.format}<div className="hint">{t("ci.line",{n:row.line})}</div></td><td>{row.cookie.domain??"—"}<div className="hint">{row.cookie.path??"/"}{cookiePartitionScope(row.cookie)&&<> · {t("cm.partition")}: {cookiePartitionScope(row.cookie)}</>}</div></td><td>{row.cookie.name??"—"}<div className="hint">{row.cookie.expires?new Date(row.cookie.expires*1000).toLocaleString():t("cm.session")}</div></td><td>{t(`ci.state.${row.state}`)}{row.state==="ready"&&<div className="hint">{t(row.effect==="upsert"?"cp.upsert":row.effect==="add"?"ci.add":"ci.update")}</div>}{row.superseded_by&&<div className="hint">{t("ci.superseded",{n:row.superseded_by})}</div>}{row.code&&<div className="hint">{say({code:row.code})}</div>}</td></tr>)}
+        {preview.rows.map(row=><tr key={row.index}><td><input type="checkbox" aria-label={t("ci.selectRow",{n:row.index})} disabled={busy||row.state!=="ready"} checked={selected.has(row.index)} onChange={e=>{setSelected(previous=>{const next=new Set(previous);if(e.target.checked)next.add(row.index);else next.delete(row.index);return next;});setAck(false);}}/></td><td>{row.index} · {row.format}<div className="hint">{t("ci.line",{n:row.line})}</div></td><td>{row.cookie.domain??"—"}<div className="hint">{row.cookie.path??"/"}{partitionLabel(row.cookie)}</div></td><td>{row.cookie.name??"—"}<div className="hint">{row.cookie.expires?new Date(row.cookie.expires*1000).toLocaleString():t("cm.session")}</div></td><td>{t(`ci.state.${row.state}`)}{row.state==="ready"&&<div className="hint">{t(row.effect==="upsert"?"cp.upsert":row.effect==="add"?"ci.add":"ci.update")}</div>}{row.superseded_by&&<div className="hint">{t("ci.superseded",{n:row.superseded_by})}</div>}{row.code&&<div className="hint">{say({code:row.code})}</div>}</td></tr>)}
       </tbody></table></div>
       <div className="cookiePagination"><button disabled={busy||preview.offset===0} onClick={()=>{void prepare(Math.max(0,preview.offset-100));}}>{t("activity.previous")}</button><button disabled={busy||preview.next_offset===null} onClick={()=>{void prepare(preview.next_offset!);}}>{t("cm.nextPage")}</button></div>
       <label className="check"><input type="checkbox" checked={ack} disabled={busy||!selected.size||unknown||expired} onChange={e=>setAck(e.target.checked)}/>{t(deferred?"cp.confirm":"ci.confirm",{n:selected.size})}</label>

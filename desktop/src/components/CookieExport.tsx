@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {api,type CookieExportFormat,type CookieExportPreview,type CookieExportScope,type CookieRecord,type Profile} from "../api";
 import {useI18n} from "../i18n";
 
@@ -12,7 +12,7 @@ export function CookieExport({profile,busy,canRead,selected,perform}:{profile:Pr
   const selection=JSON.stringify(selected.map(({id,revision})=>({id,revision})));
   const reset=()=>{generation.current++;setPreview(null);setAck(false);setText("");setNote("");};
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;};},[]);
-  useEffect(()=>{reset();},[canRead,selection]);
+  useLayoutEffect(()=>{reset();},[canRead,selection,profile.id,profile.origin]);
   useEffect(()=>{if(!preview)return;setExpired(false);const timer=setTimeout(()=>setExpired(true),Math.max(0,preview.token.expires_at*1000-Date.now()));return()=>clearTimeout(timer);},[preview]);
   useEffect(()=>{if(!busy&&focusBack.current){if(document.activeElement===document.body)(focusBack.current.isConnected&&!focusBack.current.matches(":disabled")?focusBack.current:panel.current)?.focus();focusBack.current=null;}},[busy]);
   const scope=():CookieExportScope=>kind==="selected"?{kind,targets:JSON.parse(selection)}:kind==="site"?{kind,url:site.trim()}:{kind};

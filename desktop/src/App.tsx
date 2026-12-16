@@ -155,8 +155,8 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
   const [bulk, setBulk] = useState<Profile | null | undefined>(undefined);
   const [csv, setCsv] = useState(false);
   const [gologin, setGologin] = useState(false);
-  const [cookiesFor, setCookiesFor] = useState<Profile | null>(null);
-  const cookieProfile = cookiesFor ? profiles.find(p => profileKey(p) === profileKey(cookiesFor)) ?? cookiesFor : null;
+  const [cookieKey, setCookieKey] = useState<string | null>(null);
+  const cookieProfile = cookieKey ? profiles.find(p => profileKey(p) === cookieKey) : undefined;
   const [extFor, setExtFor] = useState<Profile | null>(null);
   const extensionProfile = extFor ? profiles.find(p => profileKey(p) === profileKey(extFor)) ?? extFor : null;
   const [netFor, setNetFor] = useState<Profile | null>(null);
@@ -241,7 +241,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
     setSelected(previous => previous.size ? new Set() : previous);
   }, [expectedProfileScope]);
   useEffect(() => {
-    setWorkspaceFilters(EMPTY_PROFILE_FILTERS); setAnnotations(null); setCookiesFor(null);
+    setWorkspaceFilters(EMPTY_PROFILE_FILTERS); setAnnotations(null); setCookieKey(null);
     setShared([]); setHealthFor(null); setExtFor(null); setNetFor(null); setPaletteOpen(false);
     setEditing(undefined); setBulk(undefined); setCsv(false); setGologin(false);
   }, [workspaceScope]);
@@ -431,6 +431,8 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
       // including the unfiltered master list that has no project guard.
       if (!isCurrent()) return;
       setProfiles(rows);
+      // Retire the open dialog only on an authoritative refresh, never on a failed read.
+      setCookieKey(key => key && rows.some(p => profileKey(p) === key) ? key : null);
       setLoadedProfileScope(requestScope);
       setSelected(previous => {
         if (!previous.size) return previous;
@@ -1841,7 +1843,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
                     <button disabled={busy} onClick={() => setBulk(chosen[0])}>
                       {t("bar.cloneOne")}
                     </button>
-                    <button disabled={busy} onClick={() => setCookiesFor(chosen[0])}>
+                    <button disabled={busy} onClick={() => setCookieKey(profileKey(chosen[0]))}>
                       {t("activity.entry")}
                     </button>
                   </>
@@ -2132,11 +2134,11 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
           />
         )}
 
-        {cookiesFor && cookieProfile && (
-          <Cookies key={`${workspaceScope}:${cookiesFor.origin}:${cookiesFor.id}`}
+        {cookieProfile && (
+          <Cookies key={`${workspaceScope}:${cookieKey}`}
             profile={{...cookieProfile,running:isOpenHere(cookieProfile,{local,userId:me?.user_id,machine:shell.machine_name})}}
-            onClose={() => setCookiesFor(null)}
-            onStart={async () => { await api.launch(cookiesFor.id, false, cookiesFor.origin, true); workspace.update(p => recordProfileUse(p, cookiesFor, Date.now())); await refreshProfiles(); }} />
+            onClose={() => setCookieKey(null)}
+            onStart={async () => { await api.launch(cookieProfile.id, false, cookieProfile.origin, true); workspace.update(p => recordProfileUse(p, cookieProfile, Date.now())); await refreshProfiles(); }} />
         )}
         {mirrorFor&&<MirrorStart profiles={mirrorFor} current={mirror} onStatus={s=>setMirror(s.active?s:null)} onStarted={()=>{void refreshProfiles();}} onClose={()=>setMirrorFor(null)}/>}
         {taskFor&&<TaskEditor initialProfiles={taskFor} shell={shell} onClose={()=>setTaskFor(null)} onCreated={async(_id,note)=>{await refreshFarms();setTaskFor(null);setView("tasks");if(note)setMirrorNote(note);}}/>}

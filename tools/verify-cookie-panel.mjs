@@ -33,7 +33,18 @@ try{
   {id:"other",revision:"r3",editable:true,session:true,cookie:{name:"other-site",domain:"other.test",path:"/",value:"SECRET_OTHER"}}
  ];
  const copy=(row:any,reveal:boolean)=>{const result=structuredClone(row);if(!reveal)delete result.cookie.value;return result;};
+ const manage=window as any;
+ manage.pauseRead=(action:string)=>{manage.readAction=action;};
+ manage.deleteCalls=0;
  api.manageCookies=async(_id,_origin,_request,op:any)=>{
+  if(manage.readAction===op.action){
+   manage.readAction=null;
+   await new Promise<void>((resolve,reject)=>{manage.releaseRead=(fail:boolean)=>{
+    manage.releaseRead=null;
+    if(fail)reject({code:"ck.changed"});else resolve();
+   };});
+  }
+  if(op.action==="delete")manage.deleteCalls++;
   if(op.action==="list"){
    const items=records.filter(row=>(!op.query||row.cookie.name.includes(op.query)||row.cookie.domain.includes(op.query))&&(!op.domain||row.cookie.domain===op.domain)&&(op.session==null||row.session===op.session));
    return {records:items.map(row=>copy(row,op.reveal)),total:items.length,environment_total:records.length,next_cursor:null,complete:true,engine:cookieEngine,can_modify:true,domains:{"example.test":2,"other.test":1}};
@@ -58,7 +69,16 @@ try{
  api.pendingCookies=async()=>pendingHold?new Promise(res=>{pendingRead=res}) as any:{pending:structuredClone(pending)};
  api.previewPendingCookies=async(...args:any[])=>{const plan=await (api.previewCookieImport as any)(...args);return {...plan,rows:plan.rows.map((row:any)=>({...row,effect:"upsert"}))}};
  api.stagePendingCookies=async()=>{pendingWrites++;pending={version:"version-"+pendingWrites,created_at:1700000000,state:"queued",valid:true,total:1,rows:[{index:1,line:1,format:"json",cookie:{name:"pending-fixture",domain:"example.test",path:"/"}}],outcome:null,offset:0,next_offset:null};if(pendingFailure){pendingFailure=false;throw {code:"ck.outcomeUnknown"}}return {pending:structuredClone(pending)}};
- api.cancelPendingCookies=async(_id,_origin,_request,version)=>{if(version!==pending?.version)throw {code:"cp.changed"};pending.state="cancelled";return {pending:structuredClone(pending)}};
+ api.cancelPendingCookies=async(_id,_origin,_request,version)=>{
+  if(version!==pending?.version)throw {code:"cp.changed"};
+  pending.state="cancelled";
+  const response={pending:structuredClone(pending)};
+  if(manage.holdCancel)await new Promise<void>(resolve=>{manage.finishCancel=resolve;});
+  return response;
+ };
+ manage.newOutcome=()=>{pending={...pending,version:"current-version",state:"needs_review",total:2,
+  rows:[{index:4,cookie:{name:"unchanged",domain:"other.test"}},{index:9,cookie:{name:"checked",domain:"example.test"}}],
+  outcome:{applied:1,failed:0,not_run:1,results:[{index:9,state:"applied"},{index:4,state:"not_run"}]}};};
  (window as any).pendingWrites=()=>pendingWrites;(window as any).pendingFail=()=>{pendingFailure=true};
  (window as any).pendingHold=()=>{pendingHold=true};(window as any).pendingReadWaiting=()=>!!pendingRead;(window as any).pendingRelease=()=>{pendingHold=false;pendingRead?.({pending:{...pending,rows:[{index:1,cookie:{name:"late-other-workspace",domain:"private.invalid"}}]}})};
  (window as any).importFinish=()=>{active=false;complete?.({state:"applied",reason:null,applied:1,failed:0,not_run:0,results:[{index:1,state:"applied"}]})};
@@ -101,7 +121,19 @@ try{
   });
  }) as any;
  function App(){const[profile,setProfile]=useState<any>({id:"fixture",origin:"team",name:"团队测试环境",running:false,permissions:["view","launch","export_cookies"]});const[open,setOpen]=useState(true);(window as any).pendingProfile=(local:boolean,running=false,authorized=false)=>setProfile((p:any)=>({...p,origin:local?"local":"team",running,overrides:{},permissions:local?[]:authorized?["view","launch","export_cookies","manage_site_data"]:["view","launch"]}));(window as any).pendingLock=(active:boolean)=>setProfile((p:any)=>({...p,lock:active?{user_id:"other-member"}:null}));(window as any).cleanupEngine=(gecko:boolean)=>setProfile((p:any)=>({...p,overrides:gecko?{core_version:"camoufox-159.0-beta.43"}:{}}));(window as any).cleanupGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","manage_site_data"]:["view","launch","export_cookies"]}));(window as any).activityGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","read_site_activity"]:["view","launch"]}));(window as any).exportGrant=(grant:boolean)=>setProfile((p:any)=>({...p,running:true,permissions:grant?["view","launch","export_cookies","manage_site_data"]:["view","launch"]}));return <><button onClick={()=>setProfile((p:any)=>({...p,permissions:[...p.permissions,"manage_site_data"]}))}>授予测试写权限</button><button onClick={()=>setProfile((p:any)=>({...p,permissions:["view","launch","manage_site_data"]}))}>撤销测试读取权限</button><button onClick={()=>setOpen(true)}>重新打开面板</button>{open&&<Cookies profile={profile} onStart={async()=>{setProfile((p:any)=>({...p,running:true}))}} onClose={()=>setOpen(false)}/>}</>};
- createRoot(document.getElementById("root")!).render(<App/>);
+ const root=createRoot(document.getElementById("root")!);
+ root.render(<App/>);
+ manage.mountShell=async()=>{
+  const {App:Shell}=await import("./src/App");
+  const shell=await api.shell();
+  api.shell=async()=>({...shell,mode:"local",agent_ready:true});
+  api.projects=api.personas=api.proxies=api.proxyPools=async()=>[];
+  const profile={id:"fixture",origin:"local",name:"Scope fixture",tags:[],persona_id:"test",project_id:null,
+   project_name:null,languages:null,timezone:null,proxy:null,lock:null,running:true,permissions:[],last_opened_at:null};
+  api.profiles=async()=>manage.omitProfile?[]:[profile] as any;
+  api.profileGroups=async()=>({revision:1,groups:[],members:manage.omitProfile?[]:[{profile_id:profile.id,group_id:null,rank:0}]});
+  root.render(<Shell/>);
+ };
  `;
  server=await createServer({root,server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error',plugins:[{
   name:'cookie-panel-isolated-fixture',
@@ -145,6 +177,58 @@ try{
  await page.getByRole('button',{name:'授予测试写权限',exact:true}).click();
  await page.getByRole('button',{name:'重新打开面板',exact:true}).click();
  await dialog.getByText('3 条 Cookie',{exact:true}).waitFor();
+ // Hold the old reply across a real React permission transition, without timers.
+ const holdRead=async(action,control)=>{
+  await page.evaluate(action=>window.pauseRead(action),action);
+  await control.click();await page.waitForFunction(()=>!!window.releaseRead);
+ };
+ const grantManagement=async()=>{
+  await page.evaluate(()=>window.exportGrant(true));
+  await dialog.getByText('3 条 Cookie',{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('.cookieToolbar .primary:enabled'));
+ };
+ const releaseRead=async(fail=false)=>{
+  await page.evaluate(fail=>window.releaseRead(fail),fail);
+  await page.waitForFunction(()=>!!document.querySelector('.cookieToolbar input:enabled,.cookieEditor input:enabled'));
+ };
+ await holdRead('get',rootRow.getByRole('button',{name:'显示值',exact:true}));
+ await page.evaluate(()=>window.activityGrant(true));
+ await page.locator('.cookieToolbar .primary:disabled').waitFor();
+ await releaseRead();
+ assert.ok(!(await dialog.innerText()).includes('SECRET_ROOT'),'A late value stays masked after downgrade to metadata');
+ assert.equal(await rootRow.getByRole('button',{name:'显示值',exact:true}).isDisabled(),true);
+ await grantManagement();
+ await holdRead('get',rootRow.getByRole('button',{name:'显示值',exact:true}));
+ await page.evaluate(()=>window.activityGrant(true));
+ await page.locator('.cookieToolbar .primary:disabled').waitFor();
+ await releaseRead(true);
+ assert.equal(await dialog.locator('.cookieNotices [role=alert]').count(),0,'An old error must not survive a grant change');
+ await grantManagement();
+ await holdRead('get',rootRow.getByRole('button',{name:'编辑',exact:true}));
+ await page.evaluate(()=>window.exportGrant(false));await rootRow.waitFor({state:'detached'});
+ await page.evaluate(()=>window.exportGrant(true));
+ await dialog.locator('.cookieNotices .hint').waitFor({state:'detached'});
+ await releaseRead();
+ assert.equal(await dialog.locator('.cookieEditor').count(),0,'An earlier editor request stays discarded after regrant');
+ await rootRow.waitFor();
+ await holdRead('list',button('刷新'));
+ await page.evaluate(()=>window.exportGrant(false));await rootRow.waitFor({state:'detached'});
+ await releaseRead();
+ assert.equal(await dialog.locator('tr[data-cookie-id]').count(),0,'Nothing from a revoked list request reappears');
+ await grantManagement();
+ await rootRow.getByRole('button',{name:'删除',exact:true}).click();
+ await page.locator('#ask-title').waitFor();
+ await page.evaluate(()=>window.cleanupGrant(false));
+ await page.locator('#ask-title').waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>window.deleteCalls),0,'Loss of write permission cancels the confirmation');
+ await grantManagement();
+ await rootRow.getByRole('button',{name:'显示值',exact:true}).click();
+ await rootRow.getByText('SECRET_ROOT',{exact:true}).waitFor();
+ await page.evaluate(()=>window.pendingProfile(false,false,true));
+ await button('打开').waitFor();
+ assert.equal(await dialog.locator('tr[data-cookie-id]').count(),0,'Closing a team profile clears the previous list and values');
+ await grantManagement();
+ console.log('COOKIE_MANAGEMENT_PRIVACY_UI: PASS (metadata downgrade, late list/value/editor, regrant, cancelled confirmation, closed team)');
  await button('新增 Cookie').click();
  await dialog.getByLabel('名称',{exact:true}).fill('ui-created');
  await dialog.getByLabel('域名',{exact:true}).fill('example.test');
@@ -173,8 +257,11 @@ try{
  await button('删除所选（1）').click();
  const deletion=page.getByRole('dialog').filter({hasText:'删除这 1 条 Cookie？'});
  assert.match(await deletion.innerText(),/共享父域 Cookie/);
- await deletion.getByRole('button',{name:'删除',exact:true}).click();
- await dialog.getByText('3 条 Cookie',{exact:true}).waitFor();
+ await holdRead('list',deletion.getByRole('button',{name:'删除',exact:true}));
+ await page.evaluate(()=>window.exportGrant(false));await rootRow.waitFor({state:'detached'});
+ await releaseRead();
+ assert.equal(await dialog.getByText('已执行并从内核读回确认。',{exact:true}).count(),0,'An old post-delete refresh must not publish a success notice');
+ await grantManagement();
  assert.equal(await dialog.locator('tr[data-cookie-id="nested"]').count(),1);
  assert.equal(await dialog.locator('tr[data-cookie-id="other"]').count(),1);
  for(const size of [{width:900,height:560},{width:1280,height:800}]){
@@ -204,6 +291,12 @@ try{
  await dialog.getByRole('checkbox',{name:'确认导入所选 1 条，并更新其中匹配的已有记录。',exact:true}).check();
  await button('导入 1 条').click();await dialog.getByText('正在交换 Cookie，等待确定结果…',{exact:true}).waitFor();
  await page.evaluate(()=>window.importFinish());await dialog.getByText('导入已核对',{exact:true}).waitFor();
+ await page.evaluate(()=>window.cleanupGrant(false));
+ await dialog.locator('#cookie-import-input:disabled').waitFor();
+ assert.equal(await dialog.locator('.cookieImport .verdict').count(),0,'Old import results must clear on loss of write permission');
+ await page.evaluate(()=>window.exportGrant(true));
+ await dialog.locator('#cookie-import-input:enabled').waitFor();
+ assert.equal(await dialog.locator('.cookieImport .verdict').count(),0,'Regrant does not restore old results');
  await dialog.getByRole('group',{name:'导入 / 导出',exact:true}).getByRole('button',{name:'导出 Cookie',exact:true}).click();
  await page.evaluate(()=>window.exportComplete(false));await button('预览导出').click();
  assert.equal(await button('高级：显示文件内容').isDisabled(),true,'Unknown full-partition provenance is not presented as a full environment export');
@@ -369,7 +462,11 @@ try{
  await page.evaluate(()=>window.pendingProfile(false,false,true));
  await dialog.getByText('所选内容加密保存，并与有权限的团队成员共享。正常启动仍会核对当前导入权限；撤权或租约变化将停止执行。',{exact:true}).waitFor();
  assert.equal(await button('立即导入').isDisabled(),true,'Closed team imports use the explicit next-start path, not a hidden browser launch');
+ await button('清除待应用记录').click();
+ await page.locator('#ask-title').waitFor();
  await page.evaluate(()=>window.pendingLock(true));
+ await page.locator('#ask-title').waitFor({state:'detached'});
+ assert.equal(await dialog.getByText('等待正常启动',{exact:true}).count(),1,'A changed lease invalidates consent without clearing the queue');
  assert.equal(await button('下次启动时应用').isDisabled(),true,'Another member lease never looks like a closed profile');
  await page.evaluate(()=>window.pendingLock(false));
  assert.equal(await button('下次启动时应用').isDisabled(),false);
@@ -381,8 +478,32 @@ try{
  await dialog.getByRole('checkbox',{name:'确认将所选 1 条保存到下次正常启动时导入，并在当时更新匹配的已有键。',exact:true}).check();
  await button('保存 1 条，待下次启动').click();await dialog.getByText('等待正常启动',{exact:true}).waitFor();
  assert.equal(await page.evaluate(()=>window.pendingWrites()),3);assert.equal(await page.locator('#cookie-import-input').inputValue(),'');
+ await button('清除待应用记录').click();
+ await page.locator('#ask-title').waitFor();
  await page.evaluate(()=>window.pendingProfile(false,false,false));
  assert.equal(await dialog.getByRole('group',{name:'导入时机'}).count(),0,'Revoked team import rights hide all mutation controls and saved scope');
+ assert.equal(await page.locator('#ask-title').count(),0,'A pending cancellation must not survive revocation');
+ await page.evaluate(()=>window.pendingProfile(false,false,true));
+ await dialog.getByText('等待正常启动',{exact:true}).waitFor();
+ assert.equal(await page.locator('#ask-title').count(),0,'Regrant requires fresh confirmation');
+ // Changing delivery affects new imports only. An authorized user can still clear a saved version.
+ await page.evaluate(()=>window.pendingProfile(false,true,true));
+ await dialog.locator('.chips button:enabled').filter({hasText:'立即导入'}).click();
+ await page.evaluate(()=>window.pendingProfile(false,false,true));
+ await dialog.locator('.chips button:disabled').filter({hasText:'立即导入'}).waitFor();
+ await page.evaluate(()=>{window.holdCancel=true});
+ await button('清除待应用记录').click();
+ await page.locator('.askScrim').getByRole('button',{name:'清除待应用记录',exact:true}).click();
+ await page.waitForFunction(()=>!!window.finishCancel,null,{timeout:3000});
+ await page.evaluate(()=>window.pendingProfile(false,false,false));
+ await dialog.locator('.cookieScope').waitFor({state:'detached'});
+ await page.evaluate(()=>{window.newOutcome();window.pendingProfile(false,false,true)});
+ await dialog.getByText('current-version',{exact:true}).waitFor();
+ await page.evaluate(()=>window.finishCancel());
+ await page.waitForFunction(()=>document.querySelector('.cookieScope .cookieImportHeader button:enabled'));
+ await dialog.locator('.cookieScope summary').click();
+ assert.match(await dialog.locator('.cookieScope details').innerText(),/4 · unchanged.*未执行[\s\S]*9 · checked.*已从浏览器读回/);
+ assert.equal(await dialog.getByText('current-version',{exact:true}).count(),1,'An old cancel reply cannot overwrite a newer version');
  console.log('COOKIE_PENDING_UI: PASS (actual component; explicit next-start consent; secret release; cancel and confirm; uncertain save reconciles metadata without replay; authorized closed team uses the same selection/confirm flow; revoked workspace/late-read isolation)');
  await page.evaluate(()=>{window.pendingProfile(true,true,true);window.nativeCookieEngine()});
  await dialog.getByRole('tab').first().click();
@@ -405,6 +526,20 @@ try{
  await nativeConfirm.getByRole('button',{name:'取消',exact:true}).click();
  assert.equal(await dialog.locator('tr[data-cookie-id]').filter({hasText:'other-site'}).count(),1);
  console.log('GECKO_COOKIE_COMPONENT: PASS (existing editor preserves native container provenance through masked save and explicit reopen)');
+ // A successful profile refresh can remove a row while its detail dialog is open.
+ await page.route('**/v1/**',route=>route.abort());
+ await page.evaluate(()=>window.mountShell());
+ const profile=page.getByRole('checkbox',{name:'Scope fixture',exact:true});
+ await profile.check();
+ await page.getByRole('button',{name:'网站与数据',exact:true}).click();
+ await rootRow.waitFor();
+ await page.evaluate(()=>{window.omitProfile=true});
+ await profile.waitFor({state:'detached'});
+ assert.equal(await dialog.count(),0,'A removed profile must close the data dialog');
+ await page.evaluate(()=>{window.omitProfile=false});
+ await profile.waitFor();
+ assert.equal(await dialog.count(),0,'The previous dialog stays closed after the profile returns');
+ console.log('COOKIE_PROFILE_REMOVAL_UI: PASS (App list refresh drops the removed profile and does not reopen it)');
  assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);
  console.log('EW05_COOKIE_UI: PASS (real component; metadata masking; on-demand reveal; create/edit/reopen/conflict/delete; peer preservation; search; phases/cancel; draft guard; revoked rights; 2 themes/2 sizes; keyboard; console/page/network errors=0)');
 }catch(error){

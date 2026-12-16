@@ -3948,3 +3948,11 @@ The former inline formatter was removed. Windows and GTK at both sizes
 preserved the default peer through an edit, cancellation and confirmed deletion
 of its same-name first-party peer. GTK row matching also reads bounded text
 and retries stale accessibility nodes only while the app lives. See EW §44.4.
+
+## 2026-12-16 — Retire obsolete Cookie panel state when access changes
+
+A successful profile refresh owns dialog lifetime. Drop replies, confirmations
+and presentation state from a previous grant even after access returns. A saved
+version has its own consent and request lifetime, independent of the choice of
+when to deliver a new import. The original transport and backend still enforce
+their own checks. App and component regressions are recorded in EW §44.5.

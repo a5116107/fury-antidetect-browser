@@ -29,6 +29,7 @@ interface Request {
  *  theme, and says "localhost wants to…" in a window that is not a browser. */
 export function useAsk(): {
   ask: (req: Request) => Promise<string | null>;
+  cancel: () => void;
   dialog: React.ReactNode;
 } {
   const { t } = useI18n();
@@ -46,13 +47,16 @@ export function useAsk(): {
     });
   }, []);
 
-  const settle = (v: string | null) => {
+  const settle = useCallback((v: string | null) => {
     setRequest(null);
     resolver.current?.(v);
     resolver.current = null;
     const previous = previousFocus.current;
     setTimeout(() => { if (previous?.isConnected) previous.focus(); }, 0);
-  };
+  }, []);
+  const cancel = useCallback(() => {
+    if (resolver.current) settle(null);
+  }, [settle]);
 
   const dialog = request ? (
     <div
@@ -117,5 +121,5 @@ export function useAsk(): {
     </div>
   ) : null;
 
-  return { ask, dialog };
+  return { ask, cancel, dialog };
 }
