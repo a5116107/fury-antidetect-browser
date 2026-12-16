@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {verifyEntry} from './cookie-native.mjs';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -12,8 +12,7 @@ const invoke=(command,args={})=>page.evaluate(([c,a])=>window.__TAURI_INTERNALS_
 const status=()=>invoke('profile_identity',{id,origin,action:'status',request:null});
 const wait=async(test,label)=>{const end=Date.now()+15000;while(Date.now()<end){if(await test())return;await page.waitForTimeout(80)}assert.fail(label)};
 try{
- await page.waitForLoadState('domcontentloaded');
- const entry=readFileSync(new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"]+\.js)"/)[1];assert.ok((await page.locator('script[type=module]').getAttribute('src')).endsWith('/assets/'+entry));
+ await verifyEntry(page);
  await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
  const profile=(await invoke('profiles')).find(p=>p.id===id),original=await status();assert.ok(profile);
  await page.locator('#profile-search').fill(profile.name);

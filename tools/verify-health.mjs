@@ -303,6 +303,7 @@ import { execFileSync } from 'node:child_process';
             await memberPage.getByRole('checkbox',{name:'Native team health',exact:true}).check();
             await memberPage.getByRole('combobox',{name:'移动所选到分组…',exact:true}).selectOption(rankAnchor);
             const groupMove=memberPage.getByRole('dialog',{name:'移动所选到分组…',exact:true});
+            await until(()=>groupMove.getByRole('button',{name:'确认移组',exact:true}).isDisabled(),'Current group-management-only grant must reach the native membership preview');
             assert.equal(await groupMove.getByRole('button',{name:'确认移组',exact:true}).isDisabled(),true,'Group-management permission alone does not permit membership edits');
             await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:[...memberGrant,'manage_groups','edit_profile'],expires_at:null});
             await until(async()=> await groupMove.getByRole('button',{name:'确认移组',exact:true}).isEnabled(),'Ordinary preview observes refreshed server profile rights');
@@ -365,6 +366,76 @@ import { execFileSync } from 'node:child_process';
             assert.equal(sensitive.restrictions.deny_cdp,false,'Explicit cookie-export permission permits the requested data channel');
             const memberCookies = await memberInvoke('export_cookies',{id:profile});
             assert.equal(memberCookies.cookies.find(c=>c.name==='health-team-cookie')?.value,'HEALTH_TEAM_COOKIE_SECRET','The independent client decrypts/restores the owner browser cookie');
+            {
+              const cleanupRights=['view','launch','manage_site_data'];
+              const fullRights=['view','launch','edit_profile','export_cookies','manage_site_data'];
+              const cleanupGrant=permissions=>rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions,expires_at:null});
+              const readCookies=async()=>{
+                let value;
+                await until(async()=>{
+                  const result=await memberPage.evaluate(async id=>{
+                    try{return {value:await window.__TAURI_INTERNALS__.invoke('export_cookies',{id,origin:'team'})}}
+                    catch(error){if(error.code==='profile.operationBusy')return {busy:true};throw error}
+                  },profile);
+                  if(result.busy)return false;value=result.value;return true;
+                },'The replay-safe independent read waits for the native panel lease',8000);
+                return value;
+              };
+              const manager=memberPage.getByRole('dialog').filter({has:memberPage.locator('#ck-title')});
+              const cleanupPanel=manager.locator('.siteCleanup');
+              const cleanupAddress=manager.getByRole('textbox',{name:'站点源地址',exact:true});
+              const confirmed=manager.getByRole('checkbox',{name:/^确认此范围与不可撤销的删除/});
+              const clear=manager.getByRole('button',{name:'清理已确认的数据',exact:true});
+              const openCleanup=async()=>{
+                await memberPage.locator('#profile-search').fill('Native team health');
+                await memberPage.getByRole('row').filter({has:memberPage.getByRole('checkbox',{name:'Native team health',exact:true})}).getByRole('checkbox').check();
+                await memberPage.getByRole('button',{name:'网站与数据',exact:true}).click();
+                await manager.getByRole('tab',{name:'清理站点数据',exact:true}).click();
+              };
+              const previewCleanup=async()=>{
+                await cleanupAddress.fill('http://cleanup-native.invalid');
+                await manager.getByRole('button',{name:'预览清理范围',exact:true}).click();
+                await confirmed.waitFor();await confirmed.check();assert.ok(await clear.isEnabled());
+              };
+              for(const [width,height,theme] of [[1280,800,'深色'],[900,560,'浅色']]){
+                await memberPage.getByRole('button',{name:'设置',exact:true}).click();
+                await memberPage.getByRole('button',{name:theme,exact:true}).click();await memberPage.getByRole('button',{name:'完成',exact:true}).click();
+                const session=await memberPage.context().newCDPSession(memberPage);
+                try{const view=await memberPage.evaluate(()=>({width:innerWidth,height:innerHeight}));const {windowId,bounds}=await session.send('Browser.getWindowForTarget');
+                  await session.send('Browser.setWindowBounds',{windowId,bounds:{width:bounds.width+width-view.width,height:bounds.height+height-view.height}});
+                }finally{await session.detach()}
+                await cleanupGrant(fullRights);
+                await memberInvoke('import_cookies',{id:profile,origin:'team',cookies:[{name:'cleanup_consent',value:'CLEANUP_GRANT_SECRET',domain:'cleanup-native.invalid',path:'/',expires:Math.floor(Date.now()/1000)+3600}]});
+                await cleanupGrant(cleanupRights);await openCleanup();await previewCleanup();
+                await cleanupGrant(['view','launch']);
+                await until(()=>cleanupAddress.isDisabled(),'Live cleanup grant revoke reaches the open native panel');
+                assert.equal(await clear.count(),0,'Actual revoke retires the checked plan');
+                assert.equal(await cleanupAddress.inputValue(),'');
+                assert.equal(await cleanupPanel.locator('input:checked').count(),1,'Opt-in cleanup types do not survive revoke');
+                await cleanupGrant(cleanupRights);await until(()=>cleanupAddress.isEnabled(),'Manage-only regrant re-enables the native panel');
+                assert.equal(await clear.count(),0,'Actual regrant requires a fresh preview');
+                await manager.getByRole('button',{name:'关闭',exact:true}).click();
+                await cleanupGrant(fullRights);
+                const preserved=await readCookies();
+                assert.equal(preserved.cookies.find(c=>c.name==='cleanup_consent')?.value,'CLEANUP_GRANT_SECRET','Revocation never dispatches the old deletion');
+                assert.equal(preserved.cookies.find(c=>c.name==='health-team-cookie')?.value,'HEALTH_TEAM_COOKIE_SECRET');
+                await cleanupGrant(cleanupRights);await openCleanup();await previewCleanup();
+                await clear.press('Enter');await manager.getByText('已从浏览器读回核对清理结果',{exact:true}).waitFor();
+                await manager.getByRole('button',{name:'重新检测当前数据',exact:true}).click();
+                await manager.getByText('Cookie 0 条',{exact:true}).waitFor();
+                await confirmed.check();await memberInvoke('stop',{profileId:profile,origin:'team'});
+                await until(()=>cleanupAddress.isDisabled(),'Normal stop invalidates the native cleanup context');
+                assert.equal(await clear.count(),0);assert.equal(await cleanupAddress.inputValue(),'');
+                await cleanupGrant(fullRights);
+                await manager.locator('.cookieStart button').click();await until(()=>cleanupAddress.isEnabled(),'Normal explicit launch recovers the cleanup panel');
+                assert.equal(await clear.count(),0);assert.equal(await cleanupAddress.inputValue(),'');
+                await manager.getByRole('button',{name:'关闭',exact:true}).click();
+                const final=await readCookies();
+                assert.equal(final.cookies.some(c=>c.name==='cleanup_consent'),false);
+                assert.equal(final.cookies.find(c=>c.name==='health-team-cookie')?.value,'HEALTH_TEAM_COOKIE_SECRET');
+                console.log(`SITE_CLEANUP_TEAM_SCOPE_NATIVE_${width}: PASS (real PG, member grant/revoke/regrant, manage-only confirmation, normal stop/start, independent Cookie readback and peer preservation)`);
+              }
+            }
             await memberInvoke('import_cookies',{id:profile,cookies:[{name:'handoff-return-cookie',value:'MEMBER_RETURN_COOKIE_SECRET',domain:'check.invalid',path:'/',expires:Math.floor(Date.now()/1000)+3600}]});
             await memberInvoke('stop',{profileId:profile,origin:'team'});
             await invoke('launch',{...launch,diagnostics:true});

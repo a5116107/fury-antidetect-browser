@@ -3982,3 +3982,17 @@ not return after permission loss. Keep local on-demand previews. Remove the old
 reset effects and use the existing shared embedded build/entry verifier. Windows
 and Ubuntu native storage regressions pass; synthetic grant/race coverage remains
 distinct from real team-service acceptance. Commands and identities: EW §44.8.
+
+## 2026-12-17 — Expose cleanup counts and wait for live grant propagation
+
+GTK rendered `Cookies: 0` while AT-SPI omitted that count from the cleanup status.
+Reading both accessible names and text, and retrying defunct nodes while the
+owned client lived, did not resolve it. Generate the visible count labels and
+the status accessible name from the same selected-type array. Final Windows
+and GTK team fixtures pass real revoke/regrant, fresh consent, normal restart
+and independent Cookie preservation checks at both sizes. Wait for the current
+grant to reach existing native controls before asserting it; only replay-safe
+independent reads retry `profile.operationBusy` within eight seconds. Do not
+retry deletion. Reuse the embedded-entry checker for identity verification and
+remove its fixed-dist duplicate. Final artifact identities, retained failures,
+two-core local regressions and fixture cleanup are recorded in EW §44.9.

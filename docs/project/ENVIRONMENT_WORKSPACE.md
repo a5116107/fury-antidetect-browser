@@ -2570,3 +2570,58 @@ Agent 原本拒绝未启动团队操作；界面现与该合同一致，关闭�
 仅关闭本节修复及验证工具缺口。Firefox 完整缓存／自增元数据／组合分区、Windows
 缓存内核源码、真实团队分支与最终安装依原合同保留。原总量仍 57＝27 已验收／
 17 部分／13 待完成；EW14 等父项状态不以本次子任务完成冲销。
+
+### 44.9 团队清理确认与可访问摘要的原生验收（2026-12-16–17）
+
+接续 §44.8，复用现有隔离 PostgreSQL16、Server、两名已正常交付组织密钥的原生
+客户端及 Chromium158。成员先以诊断权限启动，再收敛到 View＋Launch＋ManageSiteData，
+通过普通清理控件预览和确认。真实服务撤销该权后应立即清除旧地址和已勾选计划；
+重新授权须重新预览。先独立读取确认目标 Cookie 仍在，再用新计划删除并正常关闭／
+启动，核对目标删除和原其他 Cookie 均保留。覆盖 1280×800 深色与 900×560 浅色。
+只有新的明确确认派发删除；只读核对遇到其他面板持有租约时等待，不重试写操作。
+
+Windows 使用原 `verify-profile-metadata-team.py --handoff --cookie-pending-native`，
+Ubuntu 使用 `verify-focus.py --team-cookies --native-only` 和缓存 Server／Agent／
+Desktop／Core／Openbox。最终构建的两尺寸场景、原团队待应用、交接与密钥轮换均
+通过，两个命令退出 0。日志分别为 `dist-win/site-cleanup-team-windows.log` 和
+`dist-win/site-cleanup-team-linux.log`。两端夹具 Server 退出，任务 PostgreSQL 容器
+移除且无持久测试卷；Ubuntu 私有 X11、DBus、浏览器和数据根回收通过。
+
+验证工具缺口同时原位修复：既有分组成员预览的即时断言现等待实际授权刷新后仍
+断言禁用；真实独立 Cookie 读取只对 `profile.operationBusy` 有界等待。指纹验证
+入口曾固定读取旧 dist，改用现有共享构建身份检查；实际 Windows 原生 1280／900
+副本／替换／恢复与键盘验证通过，见 `site-cleanup-identity-entry.log`。初次团队
+命令误选 identity 模式的固定入口失败、分组刷新早断言和并发只读 Busy 均保留于
+本节说明，不称其首次通过。GTK 首轮重检遇失效 AT-SPI 节点，随后发现有可访问名
+时旧读取忽略正文；定位器现重查活节点并同时读取名称与正文，仍核对进程存活。
+这两个工具修复尚未解决计数缺口：失败截图显示 `Cookies: 0`，AT-SPI 的清理摘要
+却没有该计数。`SiteCleanup.tsx` 现用同一个选中类型文本数组生成可见摘要和
+status 的 `aria-label`。组件断言排除未选类型，最终 GTK 实际控件确认读到零值。
+
+最终入口 `index-BIx4uHva.js` 的实际输出：
+
+- Windows `SITE_CLEANUP_TEAM_SCOPE_NATIVE_1280/900: PASS`；
+  `TEAM_NATIVE_HANDOFF: PASS`、`COOKIE_PENDING_NATIVE_TEAM: PASS`。
+- Ubuntu `SITE_CLEANUP_TEAM_GTK_1280/900: PASS`、`COOKIE_PENDING_GTK: PASS`。
+- `node tools/verify-cookie-panel.mjs` 全部十组通过，包括摘要名称与选中类型一致。
+  JS 语法、Python Ruff、TypeScript 及 diff 检查通过。
+- 在同一最终构建上复跑 Windows `verify-site-data.py` 与 Ubuntu
+  `verify-focus.py --site-data --native-only` 的 Chromium／Camoufox159：签名旧计划
+  拒绝、独立读回、同名分区及其他站点保留、正常重启和回收通过；Firefox
+  CacheStorage 仍禁用且原数据保留。日志为 `site-cleanup-accessibility-windows.log`
+  和 `site-cleanup-accessibility-linux.log`，两端命令退出 0。
+
+本节最终调试 Desktop SHA-256（替代本节曾沿用的 §44.8 产物标识）：
+
+| 平台 | Desktop |
+| --- | --- |
+| Windows | `3f19d05028b29cee6fc82942374ca09a6c82bb85ba50b51c6203ea090b292776` |
+| Ubuntu | `3a749d7f3e43d773213d5bed4f25465d1dc0a2720588f269930ddb2ae0f12f54` |
+
+Agent 沿用 §44.8。Server SHA-256：Windows
+`b4991c26d500d3a3a73337c45df2076576d9db1d12c6e8a34a910f165941f883`，Ubuntu
+`ec5954146a4406a616d090df4db1e18dafa11e3bd5db7dddd2702ad422efb5c4`。
+
+本节关闭团队确认隔离和可访问摘要子项。Firefox 团队／完整分区／缓存身份等
+父范围保留原合同；原 57＝27 已验收／17 部分／13 待完成不变。未改正式安装或
+真实服务、用户库。

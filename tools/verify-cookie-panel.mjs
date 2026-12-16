@@ -440,6 +440,7 @@ try{
  assert.equal(await button('清理已确认的数据').count(),0,'Changing the cookie scope invalidates the previous plan');
  await button('预览清理范围').click();await page.evaluate(()=>window.sitePlanFinish());await dialog.getByText('Cookie 2 条',{exact:true}).waitFor();
  assert.ok(await button('清理已确认的数据').isDisabled());assert.equal(await page.evaluate(()=>window.siteWrites),2);
+ assert.equal(await dialog.locator('.siteCleanup .cookieImportSummary').getAttribute('aria-label'),['https://shop.example.test/','Cookie 2 条','IndexedDB 1 个数据库'].join(' · '),'Cleanup status exposes the same selected counts to assistive technology');
  const httpOption=dialog.getByRole('checkbox',{name:/^HTTP 网络缓存/});
  const setSite=async patch=>{
   await page.evaluate(p=>window.cleanupProfile(p),patch);

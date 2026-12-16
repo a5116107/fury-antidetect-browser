@@ -38,6 +38,12 @@ export function SiteCleanup({profile,initialOrigin,canManage,busy,perform}:{prof
       }
     }finally{flight.current=false;}
   };
+  const counts=plan?[
+    input.cookies&&t("sc.cookieCount",{n:plan.cookies}),
+    input.local_storage&&t("sc.localCount",{n:plan.local_storage??t("sc.unknown")}),
+    input.indexed_db&&t("sc.indexed_dbCount",{n:plan.indexed_db??t("sc.unknown")}),
+    input.cache_storage&&t("sc.cache_storageCount",{n:plan.cache_storage??t("sc.unknown")}),
+  ].filter((value):value is string=>typeof value==="string"):[];
   return <section ref={panel} tabIndex={-1} className="cookieImport siteCleanup" aria-label={t("sc.title")}>
     <div className="cookieImportHeader"><h3>{t("sc.title")}</h3><button disabled={busy||checking||!enabled||!input.origin.trim()||(!input.cookies&&!input.local_storage&&!input.indexed_db&&!input.cache_storage&&!input.http_cache)} onClick={()=>{void work();}}>{t(result||uncertain?"sc.recheck":"sc.preview")}</button></div>
     <p className="hint">{t("sc.boundary")}</p>
@@ -54,7 +60,7 @@ export function SiteCleanup({profile,initialOrigin,canManage,busy,perform}:{prof
       <details><summary>{t("sc.extended")}</summary><label className="check"><input type="checkbox" disabled={!input.cookies} checked={input.shared_cookies} onChange={e=>edit({...input,shared_cookies:e.target.checked})}/>{t("sc.includeShared")}</label><label className="check"><input type="checkbox" disabled={!input.cookies} checked={input.partitioned_cookies} onChange={e=>edit({...input,partitioned_cookies:e.target.checked})}/>{t("sc.includePartitioned")}</label></details>
     </fieldset>
     {plan&&<>
-      <div className="cookieImportSummary" role="status"><strong>{plan.origin}</strong>{input.cookies&&<span>{t("sc.cookieCount",{n:plan.cookies})}</span>}{input.local_storage&&<span>{t("sc.localCount",{n:plan.local_storage??t("sc.unknown")})}</span>}{input.indexed_db&&<span>{t("sc.indexed_dbCount",{n:plan.indexed_db??t("sc.unknown")})}</span>}{input.cache_storage&&<span>{t("sc.cache_storageCount",{n:plan.cache_storage??t("sc.unknown")})}</span>}</div>
+      <div className="cookieImportSummary" role="status" aria-label={[plan.origin,...counts].join(" · ")}><strong>{plan.origin}</strong>{counts.map(label=><span key={label}>{label}</span>)}</div>
       <p className="hint">{t("sc.sharedCount",{n:plan.shared})} · {t("sc.partitionCount",{n:plan.partitioned})}</p>
       {plan.local_code&&<p className="warn" role="status">{say({code:plan.local_code})}</p>}
       {plan.indexed_db_code&&<p className="warn" role="status">{t("sc.indexed_db")}: {say({code:plan.indexed_db_code})}</p>}

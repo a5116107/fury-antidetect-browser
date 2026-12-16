@@ -113,12 +113,20 @@ def run(args, home, base, api, sql, helpers):
 
         def visible_text(prefix):
             out = []
-            for node in nodes():
-                name = node.get_name()
-                if not name and (interface := node.get_text_iface()):
-                    name = Atspi.Text.get_text(interface, 0, -1)
-                if name.startswith(prefix):
-                    out.append(name)
+            try:
+                for node in nodes():
+                    name = node.get_name()
+                    if name.startswith(prefix):
+                        out.append(name)
+                    if interface := node.get_text_iface():
+                        body = Atspi.Text.get_text(interface, 0, -1)
+                        if body != name and body.startswith(prefix):
+                            out.append(body)
+            except GLib.GError as error:
+                if error.domain != "atspi_error":
+                    raise
+                assert desktop.poll() is None, "The owned GTK client exited during text lookup"
+                return []
             return out
 
         def resize(width, height, theme):
@@ -145,7 +153,7 @@ def run(args, home, base, api, sql, helpers):
         return SimpleNamespace(
             click=click, match=match, find=find, fill=fill, settings=settings, team_option=team_option,
             checked=checked, visible_text=visible_text, resize=resize, open_import=open_import,
-            dialog=dialog,
+            dialog=dialog, pid=desktop.pid,
         )
 
     def stop_agent(agent):
@@ -408,6 +416,90 @@ def run(args, home, base, api, sql, helpers):
         launch(member_ui, member_agent, member["token"], first)
         stop(member_ui)
         print("COOKIE_PENDING_GTK_1280: PASS (dark; real keyboard consent and version cancel, member-to-owner stage, encrypted readback and no replay)", flush=True)
+
+        cleanup_rights = ["view", "launch", "manage_site_data"]
+        cleanup_consent = "I confirm this scope and irreversible deletion, keeping all pages open."
+        request = dict(id=profile, server=dict(url=base, token=member["token"]))
+
+        def read_cleanup_cookies():
+            def read():
+                try:
+                    return member_agent.call("profile.cookies.export", request)["cookies"]
+                except AssertionError as error:
+                    if str(error) != "profile.operationBusy":
+                        raise
+                    return None
+            return wait(read, "Replay-safe Cookie read waits for native panel operations", 8)
+
+        def open_cleanup():
+            member_ui.checked(PROFILE)
+            member_ui.click("Websites & data")
+            member_ui.click("Clear site data", (Atspi.Role.PAGE_TAB,))
+
+        def preview_cleanup():
+            member_ui.fill("Website origin", "http://cleanup-native.invalid")
+            member_ui.click("Preview cleanup", key=Gdk.KEY_Return)
+            member_ui.find("Clear confirmed data", (Atspi.Role.PUSH_BUTTON,), enabled=False)
+            member_ui.checked(cleanup_consent)
+            member_ui.find("Clear confirmed data", (Atspi.Role.PUSH_BUTTON,), enabled=True)
+
+        def cleanup_reset():
+            assert not member_ui.match("Clear confirmed data", (Atspi.Role.PUSH_BUTTON,))
+            field = member_ui.find("Website origin", (Atspi.Role.ENTRY, Atspi.Role.TEXT))
+            assert not Atspi.Text.get_text(field.get_text_iface(), 0, -1), "Old cleanup address was cleared"
+
+        for width, height, theme in [(1280, 800, "Dark"), (900, 560, "Light")]:
+            apply_theme(member_ui, width, height, theme)
+            grant(RIGHTS)
+            open_cleanup()
+            member_ui.find("Website origin", (Atspi.Role.ENTRY, Atspi.Role.TEXT), enabled=False)
+            member_ui.click("Open", within=member_ui.dialog)
+            member_ui.find("Website origin", (Atspi.Role.ENTRY, Atspi.Role.TEXT), enabled=True)
+            original = {c["name"]: c["value"] for c in read_cleanup_cookies()}
+            member_agent.call("profile.cookies.import", {**request, "cookies": [dict(
+                name="gtk_cleanup", value="FIXTURE_CLEANUP_SECRET", domain="cleanup-native.invalid",
+                path="/", expires=int(time.time())+3600,
+            )]})
+            grant(cleanup_rights)
+            preview_cleanup()
+            grant(["view", "launch"])
+            member_ui.find("Website origin", (Atspi.Role.ENTRY, Atspi.Role.TEXT), enabled=False)
+            cleanup_reset()
+            grant(cleanup_rights)
+            member_ui.find("Website origin", (Atspi.Role.ENTRY, Atspi.Role.TEXT), enabled=True)
+            cleanup_reset()
+            grant(RIGHTS)
+            kept = {c["name"]: c["value"] for c in read_cleanup_cookies()}
+            assert kept == {**original, "gtk_cleanup": "FIXTURE_CLEANUP_SECRET"}, "Actual grant revoke never dispatched deletion"
+            grant(cleanup_rights)
+            preview_cleanup()
+            member_ui.click("Clear confirmed data", key=Gdk.KEY_Return)
+            member_ui.find("Cleanup read back and verified", prefix=True)
+            member_ui.click("Check current data", key=Gdk.KEY_Return)
+            def zero_count():
+                values = member_ui.visible_text("")
+                return any(re.search(r"Cookies:\s*0(?![0-9])", text) for text in values)
+            try:
+                wait(zero_count, "Native GTK fresh cleanup reads zero cookies", 15)
+            except AssertionError:
+                values = member_ui.visible_text("")
+                diagnostic = [value for value in values if any(word in value for word in ("Cookie", "cookie", "Cleanup", "cleanup", "Website", "site data", "Checking"))]
+                print("SITE_CLEANUP_GTK_RECHECK_TEXT", repr(diagnostic), flush=True)
+                linux["capture_window"](member_ui.pid, width, height, HERE.parent / "dist-win/site-cleanup-team-linux-failed.png")
+                raise
+            member_ui.checked(cleanup_consent)
+            member_agent.call("profile.stop", dict(id=profile))
+            member_ui.find("Website origin", (Atspi.Role.ENTRY, Atspi.Role.TEXT), enabled=False)
+            cleanup_reset()
+            grant(RIGHTS)
+            member_ui.click("Open", within=member_ui.dialog)
+            member_ui.find("Website origin", (Atspi.Role.ENTRY, Atspi.Role.TEXT), enabled=True)
+            cleanup_reset()
+            observed = {c["name"]: c["value"] for c in read_cleanup_cookies()}
+            assert observed == original, "Selected cleanup persists and every original cookie survives normal restart"
+            member_ui.click("Close")
+            stop(member_ui)
+            print(f"SITE_CLEANUP_TEAM_GTK_{width}: PASS (real PG, manage-only preview/consent, live grant revoke/regrant, native normal start and stop, independent readback and original cookies retained)", flush=True)
 
         apply_theme(owner_ui, 900, 560, "Light")
         apply_theme(member_ui, 900, 560, "Light")
