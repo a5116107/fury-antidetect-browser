@@ -199,7 +199,7 @@ pub fn normalise(url: &str) -> anyhow::Result<String> {
 }
 
 pub(crate) enum Transport {
-    Cdp { client: Cdp, session: String },
+    Cdp { client: Box<Cdp>, session: String },
     Bidi { client: crate::bidi::Client },
 }
 pub(crate) struct Page {

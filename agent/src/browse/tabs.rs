@@ -257,7 +257,7 @@ fn require_target(tabs: &[Tab], wanted: Option<&str>) -> Result<String> {
 }
 
 pub(super) enum Client {
-    Cdp(Cdp),
+    Cdp(Box<Cdp>),
     Bidi(crate::bidi::Client),
 }
 
@@ -266,12 +266,12 @@ impl Client {
         if crate::bidi::is_endpoint(ws) {
             return Ok(Self::Bidi(crate::bidi::Client::connect(ws).await?));
         }
-        Ok(Self::Cdp(
+        Ok(Self::Cdp(Box::new(
             tokio::time::timeout(Duration::from_secs(5), Cdp::connect(ws))
                 .await
                 .context("core.browserTimeout")?
                 .map_err(|_| anyhow::anyhow!("core.browserOperationFailed"))?,
-        ))
+        )))
     }
     async fn list(&mut self, sites_only: bool) -> Result<Vec<Tab>> {
         let (data, field, gecko) = match self {

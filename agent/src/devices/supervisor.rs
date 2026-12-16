@@ -39,6 +39,10 @@ struct Create {
     dns_ca_pem: Option<String>,
 }
 type Pending = Arc<std::sync::Mutex<HashMap<u64, oneshot::Sender<Result<Value>>>>>;
+struct WorkerChannels {
+    messages: mpsc::Receiver<Message>,
+    pending: Pending,
+}
 #[derive(Clone)]
 struct Runtime {
     generation: String,
@@ -460,8 +464,7 @@ impl Hub {
                     &device,
                     &launch,
                     route,
-                    receive,
-                    run.pending.clone(),
+                    WorkerChannels { messages: receive, pending: run.pending.clone() },
                 )
                 .await;
             let _gate = hub.gate.lock().await;
@@ -550,8 +553,7 @@ impl Hub {
         device: &Device,
         launch: &Launch,
         route: Option<crate::relay::Upstream>,
-        mut messages: mpsc::Receiver<Message>,
-        pending: Pending,
+        mut channels: WorkerChannels,
     ) -> Result<()> {
         // Windows resolves/dials the front here. Neither credentials nor an
         // accidental Windows loopback interpretation reaches the Linux worker.
@@ -583,8 +585,7 @@ impl Hub {
                 launch,
                 network,
                 &mut child,
-                &mut messages,
-                pending,
+                &mut channels,
             )
             .await;
         if result.is_err() {
@@ -613,9 +614,9 @@ impl Hub {
             Arc<crate::device_network::dns::Resolver>,
         )>,
         child: &mut Child,
-        messages: &mut mpsc::Receiver<Message>,
-        pending: Pending,
+        channels: &mut WorkerChannels,
     ) -> Result<()> {
+        let WorkerChannels { messages, pending } = channels;
         let mut input = child
             .stdin
             .take()

@@ -140,7 +140,15 @@ fn read_file(path: &Path) -> Result<(Vec<u8>, [u8; 32])> {
     Ok((bytes, hash))
 }
 
-fn prepare(path: &str) -> Result<(PathBuf, Arc<Stage>, [u8; 32], u64, String)> {
+struct Prepared {
+    original: PathBuf,
+    stage: Arc<Stage>,
+    digest: [u8; 32],
+    size: u64,
+    name: String,
+}
+
+fn prepare(path: &str) -> Result<Prepared> {
     let original = std::fs::canonicalize(path).map_err(|_| anyhow::anyhow!("page.uploadFile"))?;
     let name = original
         .file_name()
@@ -166,7 +174,7 @@ fn prepare(path: &str) -> Result<(PathBuf, Arc<Stage>, [u8; 32], u64, String)> {
         .write_all(&bytes)
         .and_then(|_| output.sync_all())
         .map_err(|_| anyhow::anyhow!("page.uploadFile"))?;
-    Ok((original, stage, digest, bytes.len() as u64, name))
+    Ok(Prepared { original, stage, digest, size: bytes.len() as u64, name })
 }
 
 impl Grants {
@@ -301,7 +309,7 @@ impl Grants {
                 let path = request
                     .path
                     .ok_or_else(|| anyhow::anyhow!("page.uploadArguments"))?;
-                let (original, stage, digest, size, name) =
+                let Prepared { original, stage, digest, size, name } =
                     tokio::task::spawn_blocking(move || prepare(&path))
                         .await
                         .map_err(|_| anyhow::anyhow!("page.uploadFile"))??;
@@ -470,7 +478,7 @@ mod tests {
             root,
         });
         std::fs::write(&source.file, b"file\0\xff").unwrap();
-        let (original, stage, digest, size, name) = prepare(source.file.to_str().unwrap()).unwrap();
+        let Prepared { original, stage, digest, size, name } = prepare(source.file.to_str().unwrap()).unwrap();
         (
             source,
             Grant {
@@ -564,7 +572,7 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         let source = root.join("fixture.txt");
         std::fs::write(&source, b"file\0\xff").unwrap();
-        let (_, stage, hash, size, _) = prepare(source.to_str().unwrap()).unwrap();
+        let Prepared { stage, digest: hash, size, .. } = prepare(source.to_str().unwrap()).unwrap();
         let path = stage.file.clone();
         let folder = stage.root.clone();
         assert_eq!(size, 6);

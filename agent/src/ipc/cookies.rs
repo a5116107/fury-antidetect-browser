@@ -333,7 +333,7 @@ impl Agent {
                     if !start_if_closed {return Err(Coded{code:"api.startRequired",message:"api.startRequired".into()}.into());}
                     if actor.is_some() { return Err(Coded { code: "ck.debugRequired", message: "ck.debugRequired".into() }.into()); }
                     operation.cookie_stage("starting",true);
-                    let launched = self.launch_with_operation(&id, None, None, None, None, true, false, false, false, &operation).await?;
+                    let launched = self.launch_with_operation(&id, super::LaunchRequest { cdp: true, ..Default::default() }, false, &operation).await?;
                     // Set ownership before parsing the endpoint: even a missing
                     // endpoint must take the ordinary close/push path.
                     opened_here = true;

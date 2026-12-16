@@ -33,20 +33,7 @@ pub enum Request {
         token: importing::Token,
         selected: Vec<usize>,
     },
-    List {
-        #[serde(default)]
-        query: String,
-        #[serde(default)]
-        domain: Option<String>,
-        #[serde(default)]
-        session: Option<bool>,
-        #[serde(default)]
-        cursor: Option<String>,
-        #[serde(default = "page_size")]
-        limit: usize,
-        #[serde(default)]
-        reveal: bool,
-    },
+    List(ListQuery),
     Get {
         id: String,
         revision: String,
@@ -72,18 +59,29 @@ pub enum Request {
 fn page_size() -> usize {
     100
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListQuery {
+    #[serde(default)] query: String,
+    #[serde(default)] domain: Option<String>,
+    #[serde(default)] session: Option<bool>,
+    #[serde(default)] cursor: Option<String>,
+    #[serde(default = "page_size")] limit: usize,
+    #[serde(default)] reveal: bool,
+}
 impl Request {
     pub fn authority(&self) -> fury_shared::api::ProfileDataAction {
         use fury_shared::api::ProfileDataAction::*;
         match self {
             Self::SiteCapabilities{}|Self::SitePlan{..}|Self::SiteApply{..} => SiteData,
-            Self::List { reveal: false, .. } | Self::Get { reveal: false, .. } => CookiesMetadata,
-            Self::ReadUrls { .. } | Self::List { .. } | Self::Get { .. } | Self::ExportPreview {..} | Self::ExportRead {..} => CookiesExport,
+            Self::List(ListQuery { reveal: false, .. }) | Self::Get { reveal: false, .. } => CookiesMetadata,
+            Self::ReadUrls { .. } | Self::List(_) | Self::Get { .. } | Self::ExportPreview {..} | Self::ExportRead {..} => CookiesExport,
             _ => CookiesImport,
         }
     }
     pub fn read_only(&self) -> bool {
-        matches!(self, Self::ReadUrls { .. } | Self::List { .. } | Self::Get { .. } | Self::ImportPreview { .. } | Self::ExportPreview {..} | Self::ExportRead {..} | Self::SiteCapabilities{} | Self::SitePlan{..})
+        matches!(self, Self::ReadUrls { .. } | Self::List(_) | Self::Get { .. } | Self::ImportPreview { .. } | Self::ExportPreview {..} | Self::ExportRead {..} | Self::SiteCapabilities{} | Self::SitePlan{..})
     }
     pub fn batched(&self) -> bool { matches!(self,Self::ImportApply{..}|Self::SiteCapabilities{}|Self::SitePlan{..}|Self::SiteApply{..}) }
 }
@@ -650,13 +648,9 @@ struct Cursor {
 fn list(
     snapshot: Snapshot,
     tags: &Tags<'_>,
-    query: String,
-    domain: Option<String>,
-    only_session: Option<bool>,
-    cursor: Option<String>,
-    limit: usize,
-    reveal: bool,
+    query: ListQuery,
 ) -> Result<Value> {
+    let ListQuery { query, domain, session: only_session, cursor, limit, reveal } = query;
     check(
         query.len() <= 200
             && domain.as_ref().is_none_or(|v| v.len() <= 253)
@@ -776,23 +770,7 @@ where
         other @ (Request::SiteCapabilities{}|Request::SitePlan{..}|Request::SiteApply{..}) => cleaning::run(jar,tags,other,move |_|authorize()).await,
         other @ (Request::ExportPreview{..}|Request::ExportRead{..}) => exporting::run(jar,tags,other,authorize).await,
         other @ (Request::ImportPreview{..}|Request::ImportApply{..}) => importing::run(jar,tags,other,move |_|authorize()).await,
-        Request::List {
-            query,
-            domain,
-            session,
-            cursor,
-            limit,
-            reveal,
-        } => list(
-            read(jar, tags).await?,
-            tags,
-            query,
-            domain,
-            session,
-            cursor,
-            limit,
-            reveal,
-        ),
+        Request::List(query) => list(read(jar, tags).await?, tags, query),
         Request::Get {
             id,
             revision,
@@ -955,6 +933,27 @@ where A:FnMut(bool)->F,F:Future<Output=Result<()>>+Send {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_wire_defaults_fields_and_authority_remain_compatible() {
+        let command: Request = serde_json::from_value(json!({"action":"list"})).unwrap();
+        assert!(command.read_only());
+        assert!(matches!(command.authority(), fury_shared::api::ProfileDataAction::CookiesMetadata));
+        let Request::List(query) = command else { panic!("The list action keeps its wire name"); };
+        assert!(query.query.is_empty() && query.domain.is_none() && query.session.is_none() && query.cursor.is_none());
+        assert_eq!(query.limit, 100);
+        assert!(!query.reveal);
+        let command: Request = serde_json::from_value(json!({"action":"list","query":"filter","domain":"fixture.invalid",
+            "session":true,"cursor":"opaque","limit":17,"reveal":true})).unwrap();
+        assert!(command.read_only());
+        assert!(matches!(command.authority(), fury_shared::api::ProfileDataAction::CookiesExport));
+        let Request::List(query) = command else { panic!("The list action keeps its wire name"); };
+        assert_eq!((query.query, query.domain, query.session, query.cursor, query.limit, query.reveal),
+            ("filter".into(), Some("fixture.invalid".into()), Some(true), Some("opaque".into()), 17, true));
+        for invalid in [json!({"action":"list","unknown":true}), json!({"action":"list","reveal":"true"}), json!({"action":"list","query":{}})] {
+            assert!(serde_json::from_value::<Request>(invalid).is_err());
+        }
+    }
 
     #[derive(Default)]
     struct MemoryJar {

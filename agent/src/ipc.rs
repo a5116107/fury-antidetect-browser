@@ -78,6 +78,17 @@ struct TeamKeys {
     key_generation: Option<i32>,
 }
 
+#[derive(Default)]
+struct LaunchRequest {
+    server: Option<crate::sync::Server>,
+    lock_token: Option<String>,
+    inline: Option<Profile>,
+    team: Option<TeamKeys>,
+    cdp: bool,
+    background: bool,
+    headless: bool,
+}
+
 /// A 32-byte key passed as 64 hex characters, or absent.
 fn key_param(params: &serde_json::Value, name: &str) -> anyhow::Result<Option<[u8; 32]>> {
     let Some(v) = params.get(name).and_then(|v| v.as_str()) else {
@@ -654,7 +665,7 @@ impl Agent {
         if let Some(cdp) = start {
             if self.api_running_profile(id).await?.is_none() {
                 self.launch_with_operation(
-                    id, None, None, None, None, cdp, false, false, true, &operation,
+                    id, LaunchRequest { cdp, ..Default::default() }, true, &operation,
                 )
                 .await?;
             }
@@ -864,7 +875,7 @@ impl Agent {
                 }
 
                 if state.is_none() {
-                    if let Err(e) = self.launch(&id, None, None, None, None, true, false, false).await {
+                    if let Err(e) = self.launch(&id, LaunchRequest { cdp: true, ..Default::default() }).await {
                         let mut failure = refusal(&id, &e);
                         failure["reason"] = json!("mir.launchFailed");
                         if failure.get("code").is_none() {
@@ -2687,7 +2698,7 @@ impl Agent {
                     }
                     let is_running = self.running.lock().await.contains_key(&id);
                     if !is_running {
-                        if let Err(e) = self.launch(&id, None, None, None, None, true, false, false).await {
+                        if let Err(e) = self.launch(&id, LaunchRequest { cdp: true, ..Default::default() }).await {
                             refused.push(refusal(&id, &e));
                             continue;
                         }
@@ -3394,7 +3405,7 @@ impl Agent {
                 // mean somebody else uploaded to the same fresh id, which is
                 // worth failing on rather than overwriting.
                 let version = server
-                    .push_bundle(&remote_id, &sealed.bytes, &sealed.wrapped_key, &sealed.sha256, 0, &lock_token, None)
+                    .push_bundle(&remote_id, &sealed, 0, &lock_token, None)
                     .await?;
 
                 Ok(json!({
@@ -3507,7 +3518,7 @@ impl Agent {
                 }
                 let watch=task.is_none()&&inline.is_none()&&self.farms.lock().await.watches_open(&id)
                     &&self.store.profile(&id).await?.is_some_and(|p|!crate::gecko::is_pin(p.overrides.core_version.as_deref()));
-                let mut result=self.launch(&id,server,lock_token,inline,team,cdp||watch,background,headless).await?;
+                let mut result=self.launch(&id,LaunchRequest { server, lock_token, inline, team, cdp: cdp||watch, background, headless }).await?;
                 if watch {
                     let generation=result["run_id"].as_str().unwrap_or("");
                     let starts=self.farms.lock().await.opened(&id,generation,chrono::Utc::now().timestamp_millis().max(0) as u64);
@@ -3722,31 +3733,20 @@ impl Agent {
     async fn launch(
         &self,
         profile_id: &str,
-        server: Option<crate::sync::Server>,
-        lock_token: Option<String>,
-        inline: Option<Profile>,
-        team: Option<TeamKeys>,
-        cdp: bool,
-        background: bool,
-        headless: bool,
+        request: LaunchRequest,
     ) -> anyhow::Result<serde_json::Value> {
         let operation = self.profile_operation(profile_id).await?;
-        self.launch_with_operation(profile_id, server, lock_token, inline, team, cdp, background, headless, true, &operation).await
+        self.launch_with_operation(profile_id, request, true, &operation).await
     }
 
     async fn launch_with_operation(
         &self,
         profile_id: &str,
-        server: Option<crate::sync::Server>,
-        lock_token: Option<String>,
-        inline: Option<Profile>,
-        team: Option<TeamKeys>,
-        cdp: bool,
-        background: bool,
-        headless: bool,
+        request: LaunchRequest,
         apply_pending: bool,
         operation: &ProfileOperation,
     ) -> anyhow::Result<serde_json::Value> {
+        let LaunchRequest { server, lock_token, inline, team, cdp, background, headless } = request;
         anyhow::ensure!(operation.id == profile_id, "profile.operationMismatch");
         self.cancel_idle_exit();
         let profile_key = team.as_ref().map(|t| t.profile_key);
@@ -4670,9 +4670,7 @@ impl Agent {
                     let result = srv
                         .push_bundle(
                             profile_id,
-                            &sealed.bytes,
-                            &sealed.wrapped_key,
-                            &sealed.sha256,
+                            &sealed,
                             base,
                             &token,
                             entry.key_generation,
@@ -5167,7 +5165,7 @@ mod tests {
             overrides: Default::default(), start_urls: Vec::new(), last_opened_at: None,
         };
         let profile_id = agent.store.upsert_profile(&profile).await.unwrap();
-        let start = agent.launch(&profile_id, None, None, None, None, false, false, false).await;
+        let start = agent.launch(&profile_id, LaunchRequest::default()).await;
         assert!(start.is_err(), "a missing browser core must stop this test launch");
         let lease = agent.store.lease_proxy_for_profile(&pool_id, &profile_id).await.unwrap();
         assert!(lease.is_some(), "the failed launch returned before freeing its reservation");
@@ -5629,7 +5627,7 @@ mod double_launch_tests {
             "timezone": null, "languages": null, "start_urls": [], "last_opened_at": null
         }))
         .unwrap();
-        let launch = || agent.launch("p-double", None, None, Some(profile.clone()), None, false, false, false);
+        let launch = || agent.launch("p-double", super::LaunchRequest { inline: Some(profile.clone()), ..Default::default() });
 
         // Boxed, so that dropping it below drops the launch and not a pin.
         let mut first = Box::pin(launch());

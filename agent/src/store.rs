@@ -1535,22 +1535,22 @@ impl Store {
     }
 
     pub async fn api_tokens(&self) -> anyhow::Result<Vec<ApiTokenSummary>> {
-        let rows: Vec<(String, String, String, i64, Option<i64>, Option<i64>, Option<i64>)> = sqlx::query_as(
+        let rows = sqlx::query(
             "SELECT id,name,scopes,created_at,expires_at,revoked_at,last_used_at \
              FROM api_tokens ORDER BY created_at DESC,id DESC",
         )
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
-            .map(|(id, name, scopes, created_at, expires_at, revoked_at, last_used_at)| {
+            .map(|row| {
                 Ok(ApiTokenSummary {
-                    id,
-                    name,
-                    scopes: serde_json::from_str(&scopes)?,
-                    created_at,
-                    expires_at,
-                    revoked_at,
-                    last_used_at,
+                    id: row.try_get("id")?,
+                    name: row.try_get("name")?,
+                    scopes: serde_json::from_str(row.try_get("scopes")?)?,
+                    created_at: row.try_get("created_at")?,
+                    expires_at: row.try_get("expires_at")?,
+                    revoked_at: row.try_get("revoked_at")?,
+                    last_used_at: row.try_get("last_used_at")?,
                 })
             })
             .collect()

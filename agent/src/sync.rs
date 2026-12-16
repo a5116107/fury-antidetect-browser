@@ -227,9 +227,7 @@ impl Server {
     pub async fn push_bundle(
         &self,
         profile_id: &str,
-        bytes: &[u8],
-        wrapped_key: &str,
-        sha256: &str,
+        sealed: &crate::bundle::Sealed,
         base_version: i32,
         lock_token: &str,
         key_generation: Option<i32>,
@@ -237,8 +235,8 @@ impl Server {
         let mut req = Self::client()?
             .post(format!("{}/v1/profiles/{profile_id}/bundle", self.url))
             .bearer_auth(&self.token)
-            .header("x-fury-sha256", sha256)
-            .header("x-fury-wrapped-key", wrapped_key)
+            .header("x-fury-sha256", &sealed.sha256)
+            .header("x-fury-wrapped-key", &sealed.wrapped_key)
             .header("x-fury-base-version", base_version.to_string())
             .header("x-fury-lock-token", lock_token);
         // Which organisation key the bundle's key came from. A server whose
@@ -249,7 +247,7 @@ impl Server {
             req = req.header("x-fury-key-generation", g.to_string());
         }
         let res = req
-            .body(bytes.to_vec())
+            .body(sealed.bytes.clone())
             .send()
             .await
             .context(TRANSFER_HINT)?;

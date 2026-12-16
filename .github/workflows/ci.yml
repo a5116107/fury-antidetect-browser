@@ -54,8 +54,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: the platform crate has no lint diagnostics
-        run: cargo clippy --locked -p fury-platform --all-targets -- -D warnings
+      - name: the agent, shared and platform crates have no lint diagnostics
+        run: cargo clippy --locked -p fury-agent -p fury-shared -p fury-platform --all-targets -- -D warnings
       # --exclude fury-desktop, not --exclude tauri: the crate is what pulls
       # GTK, and naming the crate says which platform decision is behind it.
       - run: cargo test --workspace --exclude fury-desktop --all-targets

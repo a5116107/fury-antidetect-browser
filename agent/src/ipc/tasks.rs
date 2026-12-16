@@ -139,7 +139,7 @@ impl Agent {
             if already_open {
                 if self.running.lock().await.get(pid).and_then(|r|r.task_run.as_deref())!=Some(run){let _=self.farms.lock().await.fail(id,pid,run,"task.occupied");return;}
             }else{
-                match self.launch(pid,None,None,None,None,true,false,false).await {
+                match self.launch(pid,super::LaunchRequest { cdp: true, ..Default::default() }).await {
                     Ok(result)=>{if let Some(r)=self.running.lock().await.get_mut(pid).filter(|r|result["pid"].as_u64()==Some(r.child.id() as u64)){r.task_run=Some(run.into());}},
                     Err(_)=>{let _=self.farms.lock().await.fail(id,pid,run,"task.launch");return;}
                 }

@@ -51,7 +51,7 @@ use smoltcp::wire::{IpAddress, Ipv4Packet, TcpPacket};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Os {
     Windows,
-    MacOs,
+    Mac,
     Linux,
 }
 
@@ -62,7 +62,7 @@ impl Os {
         if n.starts_with("win") {
             Os::Windows
         } else if n.starts_with("mac") {
-            Os::MacOs
+            Os::Mac
         } else {
             Os::Linux
         }
@@ -71,7 +71,7 @@ impl Os {
     fn shape(self) -> &'static Shape {
         match self {
             Os::Windows => &WINDOWS,
-            Os::MacOs => &MACOS,
+            Os::Mac => &MACOS,
             Os::Linux => &LINUX,
         }
     }
@@ -512,7 +512,7 @@ mod tests {
 
     #[test]
     fn a_macos_syn_is_the_one_macos_sent() {
-        let p = shaped(Os::MacOs);
+        let p = shaped(Os::Mac);
         assert_eq!(layout(&p), ["mss", "nop", "ws", "nop", "nop", "ts", "sok", "eol"]);
         assert_eq!(p[8], 64);
         assert_eq!(p.len(), 64, "the captured macOS SYN is 64 bytes");
@@ -572,7 +572,7 @@ mod tests {
         let mut mac = smoltcp_syn(6, true);
         mac[20..22].copy_from_slice(&[0xd0, 0x00]);
         shaper.expect(0xc001, Os::Windows);
-        shaper.expect(0xd000, Os::MacOs);
+        shaper.expect(0xd000, Os::Mac);
         shaper.outbound(&mut win);
         shaper.outbound(&mut mac);
         assert_eq!((win[8], layout(&win).len()), (128, 6));
@@ -597,7 +597,7 @@ mod tests {
     #[test]
     fn a_persona_picks_its_os() {
         assert_eq!(Os::from_persona("Windows"), Os::Windows);
-        assert_eq!(Os::from_persona("macOS"), Os::MacOs);
+        assert_eq!(Os::from_persona("macOS"), Os::Mac);
         assert_eq!(Os::from_persona("Android"), Os::Linux);
     }
 }
