@@ -6,7 +6,7 @@ EW23–25 §42.9 index-Dj3bGjpg.js Win/GTK group keyboard, background rename, re
 EW23–25 §§43–43.2 Win/GTK history: 24 zoom/keyboard passes, 140 visits/expiry, Linux both real engines PASS. Agent guards unpublished/closed pages; Rust 14 each. 100k IPC WAL/IDN p95 Win270/Linux542ms (§43.1). No live-team rerun.
 AG14 Chromium queue: Win/GTK two native clients, both themes, revoke/rotation PASS (§§38.20.3–4). PG/Agent lifecycle rerun PASS. Firefox partitions remain; old driver foreground assertion retained.
 PM14/EW18 backup §28 Win/Linux26/25, Edge19 PASS. Both IPC retry + restart PASS. Win native backup/restore/warnings/pref rollback and GTK component rollback/retry PASS. Win1000 pass/2 ignored.
-EW05–08 local Gecko CRUD/transfer/next-start and exact FPI PASS both OS (§§40,44.2–4). Cookie Win66/Linux67. Release 10MiB/10k p95 Win Chromium/Gecko698/1750 GTK496/626ms (§44.1). App grant changes and stale replies PASS (synthetic transport §44.5). Combined partition refusal + unchanged peers PASS (§44.6). Next: isolated native builds.
+EW05–08 local Gecko CRUD/transfer/next-start and exact FPI PASS both OS (§§40,44.2–4). Cookie Win66/Linux67. Release 10MiB/10k p95 Win Chromium/Gecko698/1750 GTK496/626ms (§44.1). App grant changes and stale replies PASS (synthetic transport §44.5). Combined partition refusal + unchanged peers PASS (§44.6). Isolated builds + native checks PASS (§44.7). Next: remaining storage gaps §40.6.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -66,7 +66,7 @@ EW05–08 local Gecko CRUD/transfer/next-start and exact FPI PASS both OS (§§4
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
-  Group and website regressions in EW §§42–43.2. Dependency audit has curve/rsa
+  Group, website and Cookie regressions in EW §§42–44.7. Dependency audit has curve/rsa
   observations; three serde_json findings were fixed by1.0.157, not a zero-risk claim.
 ## External observations and release conditions
 - PM03 operator completes actual supplier allowlist/quota/response/manual extraction

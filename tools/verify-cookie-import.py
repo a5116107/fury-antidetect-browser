@@ -991,7 +991,7 @@ def native_linux_transfer(args,agent,home,profile,stack):
         assert p95 <= 2000, f"Actual {suffix} Cookie preview p95 {p95}ms exceeds 2000ms"
 
 
-def run(args):
+def run(args, *, embedded_index=None):
     verify_short_writes()
     before = HELPERS["desktop_config_digest"]() if os.name == "nt" else None
     with (
@@ -999,6 +999,9 @@ def run(args):
         contextlib.ExitStack() as stack,
     ):
         home = Path(directory)
+        index = home / "index.html"
+        if embedded_index is not None:
+            index.write_text(embedded_index, encoding="utf-8")
         origin = stack.enter_context(
             HELPERS["serve"](
                 http.server.ThreadingHTTPServer(("127.0.0.1", 0), PendingOrigin if args.pending else IDENTITY["Origin"])
@@ -1075,8 +1078,10 @@ def run(args):
                         native_linux_transfer(args,agent,home,profile,native_stack)
                 else:
                     previous={key:os.environ.get(key) for key in (
-                        "FURY_VERIFY_COOKIE_PENDING","FURY_COOKIE_PREVIEW_FILE","FURY_COOKIE_ISOLATED")}
+                        "FURY_VERIFY_COOKIE_PENDING","FURY_COOKIE_PREVIEW_FILE","FURY_COOKIE_ISOLATED","FURY_WORKSPACE_INDEX")}
                     try:
+                        if embedded_index is not None:
+                            os.environ["FURY_WORKSPACE_INDEX"] = str(index)
                         if args.pending:os.environ["FURY_VERIFY_COOKIE_PENDING"]="1"
                         if getattr(args,"isolated",False):os.environ["FURY_COOKIE_ISOLATED"]="1"
                         if getattr(args,"cookie_preview_timing",False):
@@ -1115,6 +1120,7 @@ if __name__ == "__main__":
     p.add_argument("--agent", type=Path, required=True)
     p.add_argument("--core", type=Path, required=True)
     p.add_argument("--desktop", type=Path)
+    p.add_argument("--build-ui", action="store_true", help="Embed an isolated Vite build for the Windows native check")
     p.add_argument("--gecko-root", type=Path, help="Reuse the verified existing Camoufox tree in native transfer qualification")
     p.add_argument("--native-only", action="store_true")
     p.add_argument("--export-panel", action="store_true")
@@ -1126,8 +1132,13 @@ if __name__ == "__main__":
     if args.cookie_preview_timing and (not (args.native_only and args.desktop and args.isolated)
             or args.pending or args.export_panel or args.compact_only):
         p.error("--cookie-preview-timing requires --native-only --desktop --isolated and both import sizes")
-    if args.isolated and os.name == "nt" and args.desktop and not (args.cookie_preview_timing or args.pending):
-        p.error("Windows native captures use the existing evidence directory; use --isolated for IPC-only checks")
+    if args.build_ui and (os.name != "nt" or not args.desktop or args.desktop.name != "fury-desktop.exe" or not args.native_only):
+        p.error("--build-ui requires Windows --native-only --desktop .../fury-desktop.exe. For GTK use verify-focus.py --build-ui.")
     if args.gecko_root and not (args.native_only or args.pending):
         p.error("--gecko-root requires --native-only or --pending")
-    run(args)
+    # GTK's parent already built the app before entering its private HOME.
+    embedded_index = None
+    if args.build_ui:
+        build = runpy.run_path(str(HERE / "verify-group-tree.py"))["build_embedded_ui"]
+        embedded_index = build(args.desktop, False)
+    run(args, embedded_index=embedded_index)

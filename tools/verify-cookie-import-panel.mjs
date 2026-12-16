@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Actual packaged Cookie import controls and independent browser readback.
 import assert from 'node:assert/strict';
+import {evidence,verifyEntry} from './cookie-native.mjs';
 import {readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {homedir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
 const [endpoint,id,width,origin="local"]=process.argv.slice(2),browser=await chromium.connectOverCDP(endpoint),page=browser.contexts()[0].pages()[0];
@@ -23,16 +24,13 @@ if(!timingFile)page.on('request',r=>{if(r.url().endsWith('/manage_cookies')){try
 const errors=[],failed=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});page.on('requestfailed',r=>failed.push(r.failure()?.errorText));
 const invoke=(command,args={})=>page.evaluate(([c,a])=>window.__TAURI_INTERNALS__.invoke(c,a),[command,args]);
 const button=name=>page.getByRole('button',{name,exact:true});
-const evidence=name=>resolve(timingFile||process.env.FURY_COOKIE_ISOLATED==='1'?process.env.FURY_COOKIE_EXPORT_HOME:'dist-win',name);
 const samplePrefix='Fury Cookie sample ';
 try{
  if(process.env.FURY_NATIVE_OWNER_PID){
   execFileSync('python',['-c',"import runpy,sys;runpy.run_path('tools/verify-proxy-session.py')['window_size'](int(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]))",process.env.FURY_NATIVE_OWNER_PID,width,width==='900'?'560':'800'],{stdio:'inherit',windowsHide:true,timeout:20000});
  }
  if(origin==='team')await page.reload();
- await page.waitForLoadState('domcontentloaded');
- const entry=readFileSync(new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"]+)"/)[1];
- assert.ok((await page.locator('script[type=module]').getAttribute('src')).endsWith('/assets/'+entry));
+ await verifyEntry(page);
  const theme=timingFile&&width==='900'?'light':'dark';
  await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button(theme==='dark'?'深色':'浅色').click();await button('完成').click();
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),theme);

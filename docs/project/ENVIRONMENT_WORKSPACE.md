@@ -2500,3 +2500,23 @@ Windows 首轮端点等待超时，保留 `gecko-cookie-extension-nt-start-faile
 
 现有精确身份保护保持生效。组合分区保持只读。EW05–08、EW13 和 AG14 中涉及
 写入的部分仍待支持该组合的原生实现通过逐条读回、同名记录保留和重启验收。
+
+### 44.7 双端原生验收与临时构建回收（2026-12-16）
+
+Windows 使用 `verify-cookie-import.py --native-only --isolated --build-ui --export-panel`
+打包并验证，复用同一产物去掉 `--build-ui`，将 `--export-panel` 换为 `--pending` 和
+空参数分别跑待应用及管理导入。Ubuntu 使用 `verify-focus.py --native-only --isolated
+--build-ui --cookie-pending`，再复用同一产物跑 `--cookie-import`。浏览器和 Agent 沿用
+§44.3 的 159 与两端二进制。入口 `index-DoN8v6WZ.js`。两端调试 Desktop SHA-256 如下。
+
+| 平台 | Desktop | 1280×800 和 900×560 的实际结果 |
+| --- | --- | --- |
+| Windows | `7c36f32fcc1c2f6b6e55fe7474f8351fe8f47b64848beb8fc2f31ea63bb81d3a` | 精确编辑删除、文件导入、原生保存与取消、待应用、独立读回和回收通过。10k 预览 1484/1269 ms |
+| Ubuntu | `d0c0e6b03f534ec4ee06aa33c75c1d1eb82943e692c1dd63564cddf752a09538` | 同两尺寸管理、导入和待应用，另验 GTK 保存与取消、私有 X11 回收。10k 预览 3226/2573 ms |
+
+调试版 Ubuntu 的两个单次样本超过 2 秒，正式版 20 次 p95 仍见 §44.1。Windows
+首轮绝对路径构建出现 `ERR_FILE_NOT_FOUND`。改用相对于 `src-tauri` 的路径，
+完整嵌入 Vite 输出，离开构建目录后仍可核验本次入口。导入和导出使用同一入口检查，
+`--isolated` 将截图放入本次夹具。GTK 初版在私有 HOME 重复构建，Rust 工具链请求
+超时。现由父进程构建一次，子进程只运行验证。`test-fixture-cleanup.py` 共 46 项，
+Windows 33 通过、13 跳过，Ubuntu 32 通过、14 跳过。新增相对路径和子进程回归。

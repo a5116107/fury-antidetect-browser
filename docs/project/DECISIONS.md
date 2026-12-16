@@ -3963,3 +3963,11 @@ Both pinned 159 runtimes rejected each ancestor bit with the same incompatible
 attribute error. Compare complete native snapshots and the persisted peer before
 accepting that refusal as evidence. Keep combined writes open until a qualified
 native implementation preserves both identifiers. See EW §44.6.
+
+## 2026-12-16 — Embed the complete disposable UI once per native build
+
+Windows drive-prefixed frontendDist failed to load the page. A relative path
+from src-tauri worked after the temporary build was reclaimed. Use the shared
+builder for both platforms and compare the running entry with the fresh index.
+Keep builds outside the private GTK home. A second build there tried to fetch
+the toolchain. Windows and Ubuntu tests and artifact hashes are in EW §44.7.

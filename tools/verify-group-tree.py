@@ -216,21 +216,25 @@ def ensure_agent(agent):
         agent.start()
 
 
-def build_gtk(desktop, instrument, *, observer=None):
-    """Embed the isolated UI before starting the private GTK session."""
-    target = Path(
-        os.environ.get("CARGO_TARGET_DIR", Path.home() / ".cache/fury-cargo-target")
-    ).resolve()
+def build_embedded_ui(desktop, instrument, *, observer=None):
+    """Embed a fresh Vite build and retain just its index for the native check."""
+    windows = desktop.name == "fury-desktop.exe"
+    binary = "fury-desktop.exe" if windows else "fury-desktop"
+    default = HERE.parent / "target" if windows else Path.home() / ".cache/fury-cargo-target"
+    target = Path(os.environ.get("CARGO_TARGET_DIR", default)).resolve()
     profile = desktop.resolve().parent.name
-    if profile not in ("debug", "release") or desktop.resolve() != target / profile / "fury-desktop":
-        raise ValueError("Set --desktop to $CARGO_TARGET_DIR/{debug,release}/fury-desktop")
-    with helpers["fixture_home"]("fury-tree-build-") as name:
+    if profile not in ("debug", "release") or desktop.resolve() != target / profile / binary:
+        raise ValueError(f"Set --desktop to $CARGO_TARGET_DIR/{{debug,release}}/{binary}")
+    # A drive prefix can be parsed as a URL by Tauri. Keep Windows assets on
+    # the project drive and point the build at them relative to src-tauri.
+    parent = workspace["DESKTOP"] if windows else None
+    with helpers["fixture_home"]("fury-tree-build-", parent=parent) as name:
         output = Path(name) / "build"
         node = os.environ.get("FURY_UI_NODE", "node")
         # WSL can use the checkout's Windows Vite dependencies. Cargo and the
         # optional timing modules always use the native Linux path.
         destination = output
-        if Path(node).name.lower() == "node.exe":
+        if not windows and Path(node).name.lower() == "node.exe":
             output.mkdir()
             destination = subprocess.check_output(
                 ["wslpath", "-w", str(output)], text=True
@@ -249,7 +253,9 @@ def build_gtk(desktop, instrument, *, observer=None):
                 ],
                 check=True,
             )
-        config = json.dumps({"build": {"frontendDist": str(output)}})
+        index = (output / "index.html").read_text(encoding="utf-8")
+        frontend = Path(os.path.relpath(output, parent / "src-tauri")) if parent else output
+        config = json.dumps({"build": {"frontendDist": frontend.as_posix()}})
         subprocess.run(
             [
                 "cargo",
@@ -271,9 +277,10 @@ def build_gtk(desktop, instrument, *, observer=None):
         if not desktop.is_file():
             raise FileNotFoundError(desktop)
     print(
-        f"GROUP_TREE_GTK_BUILD: PASS {profile} embedded UI and released build directory",
+        f"EMBEDDED_UI_BUILD: PASS {profile} embedded UI and released build directory",
         flush=True,
     )
+    return index
 
 
 def native_linux(args, agent, home):
@@ -1246,7 +1253,7 @@ if __name__ == "__main__":
         os.environ.pop("FURY_SOCKET", None)
     if linux and not args.session_root:
         if args.build_ui:
-            build_gtk(
+            build_embedded_ui(
                 args.desktop, args.group_zoom or args.group_scale or args.preview_zoom
             )
             args.isolated = True

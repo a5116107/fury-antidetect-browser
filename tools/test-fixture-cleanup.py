@@ -190,7 +190,7 @@ class DesktopLifecycleTests(unittest.TestCase):
 class GroupBuildTests(unittest.TestCase):
     def setUp(self):
         tree = runpy.run_path(str(Path(__file__).with_name('verify-group-tree.py')))
-        self.build = tree['build_gtk']
+        self.build = tree['build_embedded_ui']
         self.status = self.enterContext(patch('builtins.print'))
         self.target = Path(self.enterContext(fixture_home('fury-build-target-')))
         self.desktop = self.target / 'debug' / 'fury-desktop'
@@ -218,12 +218,40 @@ class GroupBuildTests(unittest.TestCase):
             self.assertIn('--offline', command)
             self.assertEqual(Path(kwargs['env']['CARGO_TARGET_DIR']), self.target.resolve())
             config = json.loads(kwargs['env']['TAURI_CONFIG'])
-            self.assertEqual(Path(config['build']['frontendDist']), self.output)
+            frontend = Path(config['build']['frontendDist'])
+            if self.desktop.suffix == '.exe':
+                self.assertFalse(frontend.is_absolute())
+                self.assertNotIn(':', frontend.as_posix())
+                frontend = (self.target / 'desktop/src-tauri' / frontend).resolve()
+            self.assertEqual(frontend, self.output)
             self.assertTrue((self.output / 'index.html').is_file())
             self.desktop.parent.mkdir(exist_ok=True)
             self.desktop.touch()
         if step == self.failure_step:
             raise subprocess.CalledProcessError(1, command)
+
+    def test_windows_build_uses_relative_assets_and_returns_the_embedded_index(self):
+        self.desktop = self.target / 'debug/fury-desktop.exe'
+        (self.target / 'desktop').mkdir()
+        with patch.dict(self.build.__globals__['workspace'], {'DESKTOP': self.target / 'desktop'}), \
+                patch.dict(os.environ, {'FURY_UI_NODE': 'node.exe'}):
+            index = self.build(self.desktop, False)
+        self.assertEqual(index, '<head></head>')
+        self.assertEqual(self.commands, ['vite', 'cargo'])
+        self.assertFalse(self.output.parent.exists())
+        self.assertTrue(self.desktop.is_file())
+        self.assertEqual(os.environ['TAURI_CONFIG'], 'outer')
+
+    def test_private_cookie_session_never_rebuilds_the_parent_ui(self):
+        run = runpy.run_path(str(Path(__file__).with_name('verify-cookie-import.py')))['run']
+        with patch.dict(run.__globals__, {'verify_short_writes': Mock()}), \
+                patch.dict(run.__globals__['HELPERS'], {'desktop_config_digest': Mock()}), \
+                patch.object(runpy, 'run_path') as load, \
+                patch('http.server.ThreadingHTTPServer', side_effect=OSError('fixture boundary')):
+            with self.assertRaisesRegex(OSError, 'fixture boundary'):
+                run(argparse.Namespace(build_ui=True, desktop=self.desktop, pending=True))
+        load.assert_not_called()
+        self.assertEqual(self.commands, [])
 
     def test_gtk_build_releases_only_frontend_after_embedding(self):
         for instrument in (False, True):

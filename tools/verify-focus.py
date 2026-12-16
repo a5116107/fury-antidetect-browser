@@ -688,7 +688,7 @@ def linux(args):
                         p.wait(timeout=3)
         return
     if getattr(args, "build_ui", False):
-        runpy.run_path(str(HERE / "verify-group-tree.py"))["build_gtk"](
+        runpy.run_path(str(HERE / "verify-group-tree.py"))["build_embedded_ui"](
             args.desktop, args.activity,
             observer="cookie-preview-timing.mjs" if preview_timing else None,
         )

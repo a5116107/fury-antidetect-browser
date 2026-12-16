@@ -310,11 +310,12 @@ def fixture_core(home, root):
 
 
 @contextlib.contextmanager
-def fixture_home(prefix):
+def fixture_home(prefix, *, parent=None):
     """Browser descendants may release database handles after their parent exits."""
-    temp = tempfile.TemporaryDirectory(prefix=prefix)
+    root = Path(parent or tempfile.gettempdir()).resolve()
+    temp = tempfile.TemporaryDirectory(prefix=prefix, dir=root)
     target = Path(temp.name).resolve()
-    assert target.parent == Path(tempfile.gettempdir()).resolve() and target.name.startswith(prefix), 'Cleanup stays inside the task-owned temporary directory'
+    assert target.parent == root and target.name.startswith(prefix), 'Cleanup stays inside the task-owned temporary directory'
     try:
         yield temp.name
     finally:
