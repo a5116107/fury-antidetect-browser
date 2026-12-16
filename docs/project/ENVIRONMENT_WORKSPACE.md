@@ -2625,3 +2625,51 @@ Agent 沿用 §44.8。Server SHA-256：Windows
 本节关闭团队确认隔离和可访问摘要子项。Firefox 团队／完整分区／缓存身份等
 父范围保留原合同；原 57＝27 已验收／17 部分／13 待完成不变。未改正式安装或
 真实服务、用户库。
+
+### 44.10 原生验证共用构建入口与上传验证收尾（2026-12-17）
+
+EW23–25 延续 §44.7–9 的一次构建／当前入口合同：流程、扩展、本地 API、工作台、
+活动和 MCP 普通界面／上传入口共七处仍重复解析固定或可覆盖的 dist。原位复用
+`cookie-native.mjs` 的 `verifyEntry`；保留所需文件读取，删除只用于重复入口解析的
+导入。stdin 中的 MCP 脚本使用由原脚本目录生成的模块 URL。显式索引缺失、畸形或
+实际加载旧入口须失败，不静默回退到历史 dist。用实际浏览器页面验证正反边界，
+再用 §44.9 已构建 Desktop 执行正常原生场景；仅修改验证工具，不重复构建产品。
+
+修改前，显式指定 §44.9 索引的真实 MCP 原生命令仍因固定旧 dist 报
+`Native window loaded the current frontend` 断言失败，退出 1，保留于
+`dist-win/native-entry-mcp-before.log`。同一命令修复后退出 0；四客户端独立
+连接／断开、两尺寸主题和两份界面创建的 HAR 授权实际消费通过，日志为
+`native-entry-mcp.log`。同类索引读取从 7 处降至 0，只保留共享检查器的一处默认
+路径。共享方法返回已核验入口，让调用者继续输出原有类别的证据名称。
+
+`node tools/test-native-entry.mjs` 使用实际 Edge 加载本机页面：显式索引在仓库外
+cwd 成功；实际加载旧入口、缺失显式索引、畸形索引和页面无模块全部拒绝。5 通过、
+0 失败，无历史索引回退，浏览器／本机 HTTP 服务退出及自有临时根回收通过。
+日志 `native-entry-regression.log`。7 个 JS 模块及 2 份生成的 MCP stdin 脚本语法、
+Python Ruff、导入链接及 diff 检查通过。
+
+复用 §44.9 Windows Desktop／Agent、`index-BIx4uHva.js` 与已安装只读 Chromium158，
+显式设置 `FURY_WORKSPACE_INDEX` 后逐个执行以下原生入口，最终均退出 0。
+
+| 原验证入口 | 实际完成的合同 | `dist-win/` 日志 |
+| --- | --- | --- |
+| `verify-mcp.py --native-only` | 当前入口、四客户端配置保留、连接、一次性 HAR 确认／消费 | `native-entry-mcp.log` |
+| `verify-local-api.py` | 窄 Token 授权、真实 HTTP／IPC、回放与冲突、Trash 失败恢复、原资料保留 | `native-entry-local-api.log` |
+| `verify-extension-install.py` | 20 个坏包拒绝、真实升级、原扩展数据、两尺寸正常打开／停止和重开 | `native-entry-extensions.log` |
+| `verify-scripts.py --triggers-native-only` | 两次间隔任务、正常打开触发、暂停／恢复／取消、键盘及四尺寸主题 | `native-entry-triggers.log` |
+| `verify-profile-workspace.py` | 偏好保存／重开、冲突／撤销、1k／10k 实际环境与虚拟列表 | `native-entry-workspace.log` |
+| `verify-activity.py` | 140+ 实际访问、遮罩／分页、两分钟失效、新确认、正常打开／停止、独立读回 | `native-entry-activity.log` |
+| `verify-mcp.py --uploads-only` | 普通授权、系统选择器取消／选取、复制、精确文件字节、刷新／撤销、原资料保留 | `native-entry-upload-verified.log` |
+
+上传验证保留三份中途失败日志 `native-entry-upload.log`、`-fixed.log`、`-final.log`：
+WebView 剪贴板读取挂起时，原后台线程提前等待第三个选择器，以未出现的窗口超时
+掩盖停点；改为每个明确请求启动一次选择器，系统剪贴板只做有界独立读取。父进程
+保存原剪贴板文本，成功／失败均恢复且按原 UTF-8 字节核对，不记录内容。进一步
+发现原 `.last()` 刷新点选到了后来新增的 HAR 状态；现从文件授权标题定位同一行
+按钮。首版修复内部 locator 范围错误也已纠正，未降低原上传或状态断言。
+最终 `UPLOAD_WINDOWS_NATIVE`、`UPLOAD_NATIVE_CLIPBOARD_RESTORED`、
+`MCP_UPLOAD_CHROMIUM`、`MCP_CLEANUP` 全部 PASS。其余原生夹具也已退出并回收。
+
+本节只关闭重复入口与上传验收工具缺口。产品源码与二进制未再次修改；最终身份
+复用 §44.9。GTK 的原生存储／团队结果仍见 §44.9，本次 JS 调用者验证为 Windows。
+Firefox 完整能力和其余原父验收不变，原总量仍 57＝27 已验收／17 部分／13 待完成。

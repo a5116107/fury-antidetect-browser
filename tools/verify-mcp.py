@@ -1157,25 +1157,24 @@ def native_upload_windows(agent,app,endpoint,home,upload):
     profile,source,mcp=upload['profile'],upload['source'],upload['mcp']
     resize=runpy.run_path(str(HERE/'verify-proxy-session.py'))['window_size'];resize(app.pid,900,560)
     tabs=mcp.call('fury_list_tabs',dict(profile=profile));context=dict(profile=profile,expected_run_id=tabs['run_id'],tab_id=tabs['tabs'][0]['id'])
-    def picker():
-        try:
-            for cancel in [True,False,False]:
-                env={**agent.env,'FURY_NATIVE_OWNER_PID':str(app.pid),'FURY_NATIVE_DIALOG_TITLE':'Authorize a website upload',
-                    'FURY_NATIVE_SAVE_CANCEL':'1' if cancel else '0','FURY_NATIVE_SAVE_PATH':str(source),'FURY_NATIVE_FILE_HOME':str(home)}
-                result=subprocess.run(['powershell','-NoProfile','-File',str(HERE/'verify-cookie-export-dialog.ps1')],env=env,capture_output=True,timeout=25,creationflags=subprocess.CREATE_NO_WINDOW)
-                assert result.returncode==0,'Owned native upload chooser failed: '+result.stderr.decode(errors='replace')[-500:]
-                print('UPLOAD_NATIVE_CHOOSER: PASS '+('cancel' if cancel else 'file choice'),flush=True)
-                time.sleep(.6)
-        except BaseException as error:picker_errors.append(error)
-    picker_errors=[];worker=threading.Thread(target=picker,daemon=True)
+    def read_clipboard():
+        return subprocess.run(['powershell','-NoProfile','-Command','[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write((Get-Clipboard -Raw))'],capture_output=True,check=True,timeout=5,creationflags=subprocess.CREATE_NO_WINDOW).stdout
+    clipboard=read_clipboard()
+    def picker(cancel):
+        env={**agent.env,'FURY_NATIVE_OWNER_PID':str(app.pid),'FURY_NATIVE_DIALOG_TITLE':'Authorize a website upload',
+            'FURY_NATIVE_SAVE_CANCEL':'1' if cancel else '0','FURY_NATIVE_SAVE_PATH':str(source),'FURY_NATIVE_FILE_HOME':str(home)}
+        result=subprocess.run(['powershell','-NoProfile','-File',str(HERE/'verify-cookie-export-dialog.ps1')],env=env,capture_output=True,timeout=25,creationflags=subprocess.CREATE_NO_WINDOW)
+        assert result.returncode==0,'Owned native upload chooser failed: '+result.stderr.decode(errors='replace')[-500:]
+        print('UPLOAD_NATIVE_CHOOSER: PASS '+('cancel' if cancel else 'file choice'),flush=True)
     code=r'''
-import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {homedir} from 'node:os';import {join} from 'node:path';import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';import {verifyEntry} from '__NATIVE_ENTRY_MODULE__';import {execFileSync} from 'node:child_process';import {homedir} from 'node:os';import {join} from 'node:path';import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
 const [endpoint,profile,tab,source,home]=process.argv.slice(2),browser=await chromium.connectOverCDP(endpoint),page=browser.contexts()[0].pages()[0],errors=[];
-page.on('pageerror',e=>errors.push(e.message));let clipboard=null;
+page.on('pageerror',e=>errors.push(e.message));
+const nativeClipboard=()=>execFileSync('powershell',['-NoProfile','-Command','[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write((Get-Clipboard -Raw))'],{encoding:'utf8',windowsHide:true,timeout:5000});
 try{
- const entry=readFileSync('desktop/dist/index.html','utf8').match(/src="\/assets\/([^"/]+\.js)"/)[1];assert.ok((await page.locator('script[type=module][src]').getAttribute('src')).endsWith('/assets/'+entry));console.log('UPLOAD_NATIVE_LOADED_ENTRY: PASS '+entry);
- await browser.contexts()[0].grantPermissions(['clipboard-read','clipboard-write']);
+ const entry=await verifyEntry(page);console.log('UPLOAD_NATIVE_LOADED_ENTRY: PASS '+entry);
+ await browser.contexts()[0].grantPermissions(['clipboard-write']);
  const button=name=>page.getByRole('button',{name,exact:true});
  await button('Settings').or(button('设置')).click();await page.getByRole('combobox',{name:/^(Language|语言)$/}).selectOption('en');await button('Done').click();await button('AI assistants').click();
  const panel=page.getByRole('region',{name:'One-time website file access',exact:true}),choose=panel.getByRole('button',{name:'Choose file and authorize once',exact:true});
@@ -1184,20 +1183,20 @@ try{
  await panel.getByRole('combobox',{name:'Website file field',exact:true}).selectOption({index:1});
  assert.equal(await choose.isDisabled(),true);
  const consent=panel.getByRole('checkbox',{name:'I authorize this website field to receive the file I choose.',exact:true});
- await consent.check();console.log('UPLOAD_PICKER_READY');await choose.click();console.log('UPLOAD_NATIVE_STEP: first chooser clicked');await page.waitForFunction(()=>!document.querySelector('section[aria-label="One-time website file access"] input[type=checkbox]').checked,{},{timeout:25000});
+ await consent.check();console.log('UPLOAD_PICKER_READY:cancel');await choose.click();console.log('UPLOAD_NATIVE_STEP: first chooser clicked');await page.waitForFunction(()=>!document.querySelector('section[aria-label="One-time website file access"] input[type=checkbox]').checked,{},{timeout:25000});
  assert.equal(await panel.locator('code').count(),0,'Cancelling the native chooser creates no authorization');
- await consent.check();await choose.click();console.log('UPLOAD_NATIVE_STEP: confirmed chooser clicked');
+ await consent.check();console.log('UPLOAD_PICKER_READY:file');await choose.click();console.log('UPLOAD_NATIVE_STEP: confirmed chooser clicked');
  const copy=panel.getByRole('button',{name:'Copy authorization code',exact:true});
  await Promise.race([copy.waitFor({timeout:25000}),panel.getByRole('alert').waitFor().then(async()=>{throw Error('Native authorization error: '+await panel.getByRole('alert').innerText())})]);
  const row=copy.locator('..').locator('..'),grant=await row.locator('code').innerText();assert.match(grant,/^[0-9a-f-]{36}$/i);
- try{clipboard=await Promise.race([page.evaluate(()=>navigator.clipboard.readText()),new Promise((_,reject)=>setTimeout(()=>reject(Error('fixture clipboard read timeout')),1500))])}catch{}
  console.log('UPLOAD_NATIVE_STEP: authorization visible');
  await copy.click();await panel.getByRole('status').waitFor();console.log('UPLOAD_NATIVE_STEP: copy completed');
- assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),grant,'Actual clipboard contains only the authorization code');
+ assert.equal(nativeClipboard(),grant,'Actual native clipboard contains only the authorization code');
  console.log('UPLOAD_GRANT:'+grant);
- for(let i=0;i<30;i++){await panel.getByRole('button',{name:'Refresh status',exact:true}).last().click();if(await panel.getByText('File selected · website upload still needs checking',{exact:true}).count())break;await page.waitForTimeout(200);}
+ const refresh=panel.getByRole('heading',{name:"This tab's authorizations",exact:true}).locator('..').getByRole('button',{name:'Refresh status',exact:true});
+ for(let i=0;i<30;i++){await refresh.click();if(await panel.getByText('File selected · website upload still needs checking',{exact:true}).count())break;await page.waitForTimeout(200);}
  await panel.getByText('File selected · website upload still needs checking',{exact:true}).waitFor();
- await consent.check();await choose.click();await panel.getByRole('button',{name:'Revoke authorization',exact:true}).waitFor({timeout:25000});
+ await consent.check();console.log('UPLOAD_PICKER_READY:file');await choose.click();await panel.getByRole('button',{name:'Revoke authorization',exact:true}).waitFor({timeout:25000});
  await panel.getByRole('button',{name:'Revoke authorization',exact:true}).click();await panel.getByText('Revoked · no future use',{exact:true}).waitFor();
  assert.equal((await panel.innerText()).includes(source),false,'The private original path never appears in webview data');
  for(const width of [900,1280]){
@@ -1208,8 +1207,9 @@ try{
   }
  }
  assert.deepEqual(errors,[]);console.log('UPLOAD_WINDOWS_NATIVE: PASS real profile/tab/field selection; disabled-before-consent; native chooser cancel/choose; clipboard code; native MCP consume and status refresh; revoke; two themes and no horizontal overflow');
-}finally{if(clipboard!==null)await page.evaluate(v=>navigator.clipboard.writeText(v),clipboard).catch(()=>{});await browser.contexts()[0].clearPermissions().catch(()=>{});await browser.close()}
+}finally{await browser.contexts()[0].clearPermissions().catch(()=>{});await browser.close()}
 '''
+    code=code.replace('__NATIVE_ENTRY_MODULE__',(HERE/'cookie-native.mjs').as_uri())
     with (home/'upload-native-error.log').open('wb',buffering=0) as log:
         process=subprocess.Popen(['node','--input-type=module','-',endpoint,profile,context['tab_id'],str(source),str(home)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True,encoding='utf-8')
         process.stdin.write(code);process.stdin.close()
@@ -1220,12 +1220,11 @@ try{
         thread=threading.Thread(target=reader,daemon=True);thread.start();deadline=time.monotonic()+150
         try:
             while time.monotonic()<deadline:
-                if picker_errors:raise picker_errors[0]
                 try:line=messages.get(timeout=2)
                 except queue.Empty:continue
                 if line is None:break
-                if line=='UPLOAD_PICKER_READY':
-                    worker.start()
+                if line in ('UPLOAD_PICKER_READY:cancel','UPLOAD_PICKER_READY:file'):
+                    picker(line.endswith(':cancel'))
                 elif line.startswith('UPLOAD_RESIZE:'):
                     resize(app.pid,1280,800)
                 elif line.startswith('UPLOAD_GRANT:'):
@@ -1234,19 +1233,21 @@ try{
                     wait(lambda:len(UPLOADS)==before+1,'Native desktop authorization caused exactly one actual server upload',12)
                     assert UPLOADS[-1]==source.read_bytes()
                 else:print(line,flush=True)
-            assert process.wait(timeout=5)==0,(home/'upload-native-error.log').read_text(errors='replace')[-1200:]
-            if worker.ident is not None:worker.join(timeout=30)
-            assert not worker.is_alive() and not picker_errors
+            assert process.wait(timeout=5)==0,(home/'upload-native-error.log').read_text(encoding='utf-8',errors='replace')[-1200:]
             for theme in ['Dark','Light']:
                 for width in [900,1280]:(HERE.parent/'dist-win'/f'mcp-upload-windows-{theme.lower()}-{width}.png').write_bytes((home/f'upload-{theme}-{width}.png').read_bytes())
         finally:
-            if process.poll() is None:process.terminate();process.wait(timeout=8)
-            thread.join(timeout=3);process.stdout.close()
-            if worker.ident is not None:worker.join(timeout=30)
-            failure=home/'upload-native-error.log'
-            if failure.exists() and failure.stat().st_size:
-                log.flush()
-                (HERE.parent/'dist-win/mcp-upload-windows-native-error.log').write_bytes(failure.read_bytes())
+            try:
+                if process.poll() is None:process.terminate();process.wait(timeout=8)
+                thread.join(timeout=3);process.stdout.close()
+                failure=home/'upload-native-error.log'
+                if failure.exists() and failure.stat().st_size:
+                    log.flush()
+                    (HERE.parent/'dist-win/mcp-upload-windows-native-error.log').write_bytes(failure.read_bytes())
+            finally:
+                subprocess.run(['powershell','-NoProfile','-Command','[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); Set-Clipboard -Value ([Console]::In.ReadToEnd())'],input=clipboard,check=True,timeout=5,stdout=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
+                assert read_clipboard()==clipboard,'Native clipboard text restored after the owned upload flow'
+                print('UPLOAD_NATIVE_CLIPBOARD_RESTORED: PASS',flush=True)
 
 
 def native_upload_linux(agent,app,home,upload,find,click):
@@ -1469,14 +1470,14 @@ def native(args, agent, home, upload=None, url=None, proxy_id=None,engine='chrom
                 return native_upload_windows(agent,app,endpoint,home,upload)
             script = r'''
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {verifyEntry} from '__NATIVE_ENTRY_MODULE__';
 import {homedir} from 'node:os';import {join} from 'node:path';import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
 const [endpoint,theme,picture]=process.argv.slice(2),browser=await chromium.connectOverCDP(endpoint),page=browser.contexts()[0].pages()[0],errors=[],failed=[],fixtures=JSON.parse(process.env.FURY_ASSISTANT_FIXTURES);
 page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});page.on('requestfailed',r=>failed.push(r.failure()?.errorText));
 const button=name=>page.getByRole('button',{name,exact:true});
 try{
- const entry=readFileSync('desktop/dist/index.html','utf8').match(/src="\/assets\/([^"/]+\.js)"/)[1];assert.ok((await page.locator('script[type=module][src]').getAttribute('src')).endsWith('/assets/'+entry),'Native window loaded the current frontend');console.log('MCP_NATIVE_LOADED_ENTRY: PASS '+entry);
+ const entry=await verifyEntry(page);console.log('MCP_NATIVE_LOADED_ENTRY: PASS '+entry);
  await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button(theme==='light'?'浅色':'深色').click();await button('完成').click();
  await button('AI 助手').click();const test=button('检测本地连接');await test.focus();await page.keyboard.press('Enter');await page.getByRole('status').filter({hasText:/连接已验证.*__TOOL_COUNT__ 个工具/}).waitFor({timeout:25000});
  await page.getByRole('heading',{name:'多标签协作',exact:true}).waitFor();
@@ -1523,7 +1524,7 @@ try{
  console.log('MCP_WINDOWS_NATIVE: PASS actual local handshake/catalog/IPC status; visible version/__TOOL_COUNT__ tools; four independent client connect/disconnect cycles with existing config preserved; HAR one-time fields default off; '+theme+' keyboard/no overflow/no console or network errors');
 }finally{await browser.close()}
 '''
-            script = script.replace('__TOOL_COUNT__', str(TOOL_COUNT))
+            script = script.replace('__TOOL_COUNT__', str(TOOL_COUNT)).replace('__NATIVE_ENTRY_MODULE__',(HERE/'cookie-native.mjs').as_uri())
             resize = runpy.run_path(str(HERE / 'verify-proxy-session.py'))['window_size']
             for theme in ['dark', 'light']:
                 for width, height in [(900, 560), (1280, 800)]:

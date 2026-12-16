@@ -3996,3 +3996,21 @@ independent reads retry `profile.operationBusy` within eight seconds. Do not
 retry deletion. Reuse the embedded-entry checker for identity verification and
 remove its fixed-dist duplicate. Final artifact identities, retained failures,
 two-core local regressions and fixture cleanup are recorded in EW §44.9.
+
+## 2026-12-17 — Share native build checks and synchronize each owned picker
+
+Seven caller-level index parsers left MCP, workflows, extensions, the local API,
+workspace and activity acceptance tied to historical dist files. The real MCP
+window failed before the fix with an explicit embedded index. Reuse the existing
+verifyEntry for every equivalent caller, including generated stdin modules, and
+fail explicit missing/malformed indices without fallback. Five real-browser
+boundary checks and all seven Windows native entry flows pass (EW §44.10).
+
+An eager upload picker thread masked a stalled WebView clipboard read by timing
+out on a third dialog before that dialog was requested. Start the existing owned
+picker only on each explicit request. Use bounded native clipboard readback;
+the parent preserves/restores the original text even after child failure and
+checks exact bytes without logging them. The old last Refresh status locator
+then hit the later HAR section; target the file-authorization heading's own
+row. Retain the failed runs and unchanged independent file-byte, revoke and
+permission assertions. Final upload, clipboard restore and scratch cleanup pass.

@@ -2,6 +2,7 @@
 // Ordinary controls in the actual packaged WebView; files and browser readback
 // are supplied by verify-extension-install.py's isolated profile.
 import assert from 'node:assert/strict';
+import {verifyEntry} from './cookie-native.mjs';
 import {readFileSync, readdirSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -20,9 +21,7 @@ const extension = readdirSync(roots).find(name => /^[a-p]{32}$/.test(name));
 const manifest = join(roots,extension,'manifest.json');
 const readVersion = () => JSON.parse(readFileSync(manifest,'utf8')).version;
 try {
-  await page.waitForLoadState('domcontentloaded');
-  const entry = readFileSync(new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"]+\.js)"/)[1];
-  assert.ok((await page.locator('script[type=module]').getAttribute('src')).endsWith('/assets/'+entry),'Actual current packaged frontend loaded');
+  await verifyEntry(page);
   await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
   await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');
   await button(width === '900' ? '深色' : '浅色').click();

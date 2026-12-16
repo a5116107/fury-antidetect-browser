@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Actual packaged Tauri controls + loopback API, in the Python-owned fixture.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { verifyEntry } from './cookie-native.mjs';
 import { createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
@@ -13,9 +13,7 @@ const { chromium } = await import(pathToFileURL(process.env.FURY_PLAYWRIGHT ||
 const [endpoint, port, compatibilityPort, deleteProfile, deleteDatabase, verifierPython] = process.argv.slice(2);
 const browser = await chromium.connectOverCDP(endpoint);
 const page = browser.contexts()[0].pages()[0];
-const currentEntry=readFileSync(resolve('desktop/dist/index.html'),'utf8').match(/src="\/assets\/([^"]+)"/)[1];
-await page.waitForLoadState('domcontentloaded');
-assert.ok((await page.locator('script[type=module]').getAttribute('src')).endsWith('/assets/'+currentEntry),'Native local API verification must load the current built frontend');
+await verifyEntry(page);
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });

@@ -2,7 +2,7 @@
 // Native Tauri/Agent UI. The retained-only fixture seeds SQLite before launch.
 import assert from 'node:assert/strict';
 import {inspectWorkspaceControl} from './workspace-visual.mjs';
-import {readFileSync} from 'node:fs';
+import {verifyEntry} from './cookie-native.mjs';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -17,8 +17,7 @@ const button=name=>page.getByRole('button',{name,exact:true});
 try{
  await page.waitForLoadState('domcontentloaded');
  await page.waitForFunction(()=>!!window.__TAURI_INTERNALS__);
- const entry=readFileSync(process.env.FURY_WORKSPACE_INDEX||new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"]+\.js)"/)[1];
- assert.ok((await page.locator('script[type=module]').getAttribute('src')).endsWith('/assets/'+entry));
+ const entry=await verifyEntry(page);
  console.log(`ACTIVITY_LOADED_ENTRY: PASS ${entry}`);
  await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
  await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('深色').click();await button('完成').click();

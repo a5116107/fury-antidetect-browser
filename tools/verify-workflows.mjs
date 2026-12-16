@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
+import {verifyEntry} from './cookie-native.mjs';
 import {homedir} from 'node:os';
 import {readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
@@ -15,7 +16,7 @@ const overflow=async()=>{const bad=await page.evaluate(()=>[...document.querySel
 try{
  await page.waitForFunction(()=>!!window.__TAURI_INTERNALS__,undefined,{timeout:30_000});await page.waitForLoadState('domcontentloaded');assert.ok(await page.evaluate(()=>!!window.__TAURI_INTERNALS__));
  if(mode.startsWith('triggers')){
-  const expected=readFileSync(resolve('desktop/dist/index.html'),'utf8').match(/src="([^"]+\.js)"/)[1];assert.equal(new URL(await page.locator('script[type=module]').getAttribute('src'),page.url()).pathname,expected,'Native WebView loads the final frontend entry');
+  await verifyEntry(page);
   const farms=()=>page.evaluate(()=>window.__TAURI_INTERNALS__.invoke('farm_list'));
   const task=async title=>(await farms()).farms.find(t=>t.spec.name===title);
   await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button(mode.includes('light')?'浅色':'深色').click();await button('完成').click();await page.getByRole('navigation').getByRole('button',{name:'任务中心',exact:true}).click();await button('任务').click();

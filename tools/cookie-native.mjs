@@ -15,4 +15,5 @@ export async function verifyEntry(page) {
   assert.ok(entry, 'Missing Vite entry in the expected build');
   assert.equal(await page.locator('script[type=module]').getAttribute('src'), '/assets/' + entry);
   console.log(`COOKIE_NATIVE_ENTRY: PASS ${entry}`);
+  return entry;
 }

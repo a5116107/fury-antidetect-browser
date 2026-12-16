@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import {inspectWorkspaceControl, inspectMovePreview} from './workspace-visual.mjs';
 import {startGroupSample} from './group-interaction-timing.mjs';
+import {verifyEntry} from './cookie-native.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
 const [endpoint,mode,archive]=process.argv.slice(2);const browser=await chromium.connectOverCDP(endpoint);const page=browser.contexts()[0].pages()[0];
@@ -47,9 +47,7 @@ const settings=async(theme)=>{await button('设置').click();if(theme)await butt
 try {
   await page.waitForLoadState('domcontentloaded');
   await page.waitForFunction(()=>!!window.__TAURI_INTERNALS__);
-  const expectedEntry=readFileSync(process.env.FURY_WORKSPACE_INDEX||new URL('../desktop/dist/index.html',import.meta.url),'utf8').match(/src="\/assets\/([^"/]+\.js)"/)[1];
-  const loadedEntry=await page.locator('script[type=module][src]').getAttribute('src');
-  assert.ok(loadedEntry.endsWith(`/assets/${expectedEntry}`),'The actual native window loaded the current built entry');
+  const expectedEntry=await verifyEntry(page);
   console.log(`WORKSPACE_LOADED_ENTRY: PASS (${expectedEntry})`);
   if(mode==='vendor-proxies') {
     await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();

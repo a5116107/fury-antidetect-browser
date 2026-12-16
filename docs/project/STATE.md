@@ -6,7 +6,7 @@ EW23–25 §42.9 index-Dj3bGjpg.js Win/GTK group keyboard, background rename, re
 EW23–25 §§43–43.2 Win/GTK history: 24 zoom/keyboard passes, 140 visits/expiry, Linux both real engines PASS. Agent guards unpublished/closed pages; Rust 14 each. 100k IPC WAL/IDN p95 Win270/Linux542ms (§43.1). No live-team rerun.
 AG14 Chromium queue: Win/GTK two native clients, both themes, revoke/rotation PASS (§§38.20.3–4). PG/Agent lifecycle rerun PASS. Firefox partitions remain; old driver foreground assertion retained.
 PM14/EW18 backup §28 Win/Linux26/25, Edge19 PASS. Both IPC retry + restart PASS. Win native backup/restore/warnings/pref rollback and GTK component rollback/retry PASS. Win1000/2 ignored.
-EW05–08 local Gecko CRUD/transfer/next-start/FPI PASS both OS (§§40,44.2–4). Cookie Win66/Linux67. Release 10MiB/10k p95 Win Chromium/Gecko698/1750 GTK496/626ms (§44.1). App grant/races PASS (§44.5). Combined partition refusal PASS (§44.6). Native builds PASS (§44.7). Cleanup consent/storage PASS (§44.8). Win/GTK live team grants + accessible counts PASS; shared identity entry PASS (§44.9). Next: Firefox storage/team gaps (§40.6).
+EW05–08 Gecko CRUD/transfer/next-start/FPI PASS both OS (§§40,44.2–4). Cookie Win66/Linux67. Release 10MiB/10k p95 Win Chromium/Gecko698/1750 GTK496/626ms (§44.1). App grant/races PASS (§44.5). Combined partition refusal PASS (§44.6). Native builds PASS (§44.7). Cleanup consent/storage PASS (§44.8). Win/GTK grants + accessible counts PASS (§44.9). Shared entry7→0, Win all callers PASS (§44.10). Next: Firefox storage/team gaps.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -40,7 +40,7 @@ EW05–08 local Gecko CRUD/transfer/next-start/FPI PASS both OS (§§40,44.2–4
   apply/recheck/stale/partial/permission pass. Consent scoped to grants/core/run;
   races + Win/GTK pass (§44.8). Live team revoke/regrant and accessible counts pass
   both OS (§44.9). Complete dual-core support. Optional history/SW absent; no global
-  fallback or green unsupported types. Chromium team typed flows already pass.
+  fallback or green unsupported types. Chromium team typed flows pass.
 - EW12 Linux158 patched core+owned helper+GTK strict matrix pass: A delta1 and
   third-party/B/C/sibling/other-port delta0 (§37.5); original delta2 red retained.
   Windows core/src lacks BUILD.gn and chrome/VERSION. Build and rerun strict/native
@@ -67,7 +67,7 @@ EW05–08 local Gecko CRUD/transfer/next-start/FPI PASS both OS (§§40,44.2–4
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
-  Group, website and Cookie regressions in EW §§42–44.9. Dependency audit has curve/rsa
+  Group, website and Cookie regressions in EW §§42–44.10. Dependency audit has curve/rsa
   observations; three serde_json findings were fixed by1.0.157, not a zero-risk claim.
 ## External observations and release conditions
 - PM03 operator completes actual supplier allowlist/quota/response/manual extraction
