@@ -24,6 +24,7 @@ pub(super) enum Resource {
     Delete,
     Create,
     Update,
+    NewIdentity,
 }
 pub(super) fn resolve(method: &str, path: &str) -> Option<ApiEndpoint> {
     let (resource, scope) = match (method, path) {
@@ -38,6 +39,7 @@ pub(super) fn resolve(method: &str, path: &str) -> Option<ApiEndpoint> {
         ("POST", "/api/v1/user/delete") => (Resource::Delete, "profiles:write"),
         ("POST", "/api/v1/user/create") => (Resource::Create, "profiles:write"),
         ("POST", "/api/v1/user/update") => (Resource::Update, "profiles:write"),
+        ("POST", "/api/v2/browser-profile/new-identity") => (Resource::NewIdentity, "profiles:reset"),
         _ => return None,
     };
     Some(endpoint(ApiAction::Compatibility(resource), scope, method))
@@ -103,6 +105,7 @@ fn browser_data(mut data: Value, automation: bool) -> Value {
 }
 
 pub(super) enum Command {
+    NewIdentity { id: String, request: fury_shared::profile_identity::ResetRequest },
     Status,
     Cookies {
         id: String,
@@ -141,6 +144,15 @@ pub(super) enum Command {
 impl Command {
     pub(super) fn parse(resource: &Resource, body: Value, raw: &str) -> Result<Self> {
         match resource {
+            Resource::NewIdentity => {
+                ensure!(raw.is_empty(), "api.queryNotSupported");
+                let mut input = body.as_object().cloned().ok_or_else(||anyhow::anyhow!("api.compatibilityInvalid"))?;
+                let id = input.remove("profile_id").and_then(|value|value.as_str().filter(|id|valid_path_id(id)).map(str::to_owned))
+                    .ok_or_else(||anyhow::anyhow!("api.compatibilityInvalid"))?;
+                ensure!(input.contains_key("action"), "identity.resetConfirmationRequired");
+                let request = serde_json::from_value(Value::Object(input)).map_err(|_|anyhow::anyhow!("api.compatibilityInvalid"))?;
+                Ok(Self::NewIdentity {id, request})
+            }
             Resource::Cookies => {
                 ensure!(
                     body.as_object().is_some_and(|o| o.is_empty()),
@@ -303,6 +315,9 @@ impl Command {
         }
     }
     pub(super) fn mutates(&self) -> bool {
+        if let Self::NewIdentity { request, .. } = self {
+            return !matches!(request, fury_shared::profile_identity::ResetRequest::Status);
+        }
         matches!(
             self,
             Self::Start { .. }
@@ -355,6 +370,10 @@ impl Command {
         if_match: Option<&str>,
     ) -> Result<ApiResult> {
         match self {
+            Self::NewIdentity {id, request} => {
+                let access = workspace::ApiAccess::new(token_hash, vec!["profiles:reset"]);
+                Ok(api_success(agent.api_identity_reset(&id, request, access).await?))
+            }
             Self::Cookies { id, urls } => {
                 let access = workspace::ApiAccess::new(token_hash, vec!["cookies:export"]);
                 let value = agent

@@ -34,6 +34,7 @@ const scopes: { key: LocalApiScope; label: string }[] = [
   { key: "profiles:write", label: "api.scope.profilesWrite" },
   { key: "credentials:write", label: "api.scope.credentialsWrite" },
   { key: "profiles:automation", label: "api.scope.profilesAutomation" },
+  { key: "profiles:reset", label: "api.scope.profilesReset" },
   { key: "profiles:start", label: "api.scope.profilesStart" },
   { key: "profiles:stop", label: "api.scope.profilesStop" },
   { key: "proxies:read", label: "api.scope.proxiesRead" },

@@ -151,6 +151,9 @@ async fn change(
     .fetch_one(&mut *tx)
     .await?;
     if let Change::Prepare(request) = change {
+        if request.mode == Mode::Reset {
+            return Err(input("identity.localOnly"));
+        }
         if locked {
             return Err(input("identity.running"));
         }

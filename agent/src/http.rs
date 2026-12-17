@@ -986,6 +986,10 @@ fn status_for_code(code: &str) -> u16 {
         | "api.createIdNotAllowed" | "api.profileIdRequired" | "api.idempotencyKeyInvalid"
         | "api.idempotencyKeyRequired" | "api.getBodyNotSupported" | "api.queryNotSupported" => 400,
         "api.invalidListResponse" | "api.invalidWriteResponse" => 500,
+        "identity.missing" => 404,
+        "identity.ownerChanged" => 403,
+        "identity.running" | "identity.changed" | "identity.dataChanged" | "identity.expired" | "identity.resetIncomplete" => 409,
+        "identity.unconfirmed" => 503,
         value if value.starts_with("pool.") => 409,
         _ => 422,
     }
@@ -996,7 +1000,7 @@ fn operation_problem(error: &anyhow::Error) -> (u16, String) {
         return (status_for_code(coded.code), coded.code.into());
     }
     let text = error.to_string();
-    if text.starts_with("api.") {
+    if text.starts_with("api.") || text.starts_with("identity.") {
         let code = text.split_whitespace().next().unwrap_or("api.operationFailed").to_owned();
         return (status_for_code(&code), code);
     }
@@ -1127,7 +1131,7 @@ async fn handle_for_listener(mut stream: TcpStream, agent: Arc<crate::ipc::Agent
     if endpoint.requires_if_match && request.if_match.as_deref().is_none_or(str::is_empty) {
         return respond_problem(&mut stream, 428, "precondition_required", &request_id, &request.path).await;
     }
-    let idempotency_key = match request_idempotency(&request,endpoint.requires_idempotency && !matches!(endpoint.action,ApiAction::Workspace(_))) {
+    let idempotency_key = match request_idempotency(&request,endpoint.requires_idempotency && !matches!(endpoint.action,ApiAction::Workspace(_) | ApiAction::Compatibility(compatibility::Resource::NewIdentity))) {
         Ok(key)=>key,Err(error)=>{let (status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
     };
 
@@ -2017,6 +2021,74 @@ mod tests {
         agent.dispatch_public("localApi.tokens.create", serde_json::json!({
             "name": name, "scopes": scopes, "expires_in_days": 90
         })).await.unwrap()["token"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn identity_reset_http_requires_new_scope_separate_consent_owner_and_preserves_replay_data() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|error|error.into_inner());
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            let _home=TestHome::new("http-identity-reset");
+            let agent=crate::ipc::Agent::new().await.unwrap();
+            use futures_util::FutureExt;
+            let result=std::panic::AssertUnwindSafe(async {
+                let writer=create_token(&agent,"old writer", &["profiles:write"]).await;
+                let first=create_token(&agent,"reset first", &["profiles:reset"]).await;
+                let second=create_token(&agent,"reset second", &["profiles:reset"]).await;
+                let legacy=rotate_legacy_token().unwrap();
+                assert!(!scope_allowed(&["*".into()],"profiles:reset"));
+                let persona=agent.dispatch_public("personas.list",serde_json::json!({})).await.unwrap()[0]["id"].as_str().unwrap().to_owned();
+                let id=agent.dispatch_public("profiles.upsert",profile_input("Reset fixture",&persona,None)).await.unwrap()["id"].as_str().unwrap().to_owned();
+                let dir=crate::paths::profile_dir(&id);
+                std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join("cookie-data"),b"OLD OWNED DATA").unwrap();
+                let native=format!("/v1/profiles/{id}/identity");
+                let compatibility="/api/v2/browser-profile/new-identity";
+                let preview=serde_json::json!({"action":"preview","request_id":uuid::Uuid::now_v7().to_string()});
+                let headers=[("Idempotency-Key","reset-preview")];
+                for token in [&writer,&legacy] {
+                    assert!(request(agent.clone(),"POST",&native,token,Some(preview.clone()),&headers).await.starts_with("HTTP/1.1 403"));
+                }
+                assert!(request(agent.clone(),"POST",&native,&first,Some(preview.clone()),&[]).await.starts_with("HTTP/1.1 400"));
+                let missing=request(agent.clone(),"POST",compatibility,&first,Some(serde_json::json!({"profile_id":id})),&[("Idempotency-Key","no-reset-consent")]).await;
+                assert_eq!(response_body(&missing)["error_code"],"identity.resetConfirmationRequired");
+                let reply=request(agent.clone(),"POST",&native,&first,Some(preview.clone()),&headers).await;
+                assert!(reply.starts_with("HTTP/1.1 200"),"{reply}");
+                let plan=response_body(&reply)["data"].clone();
+                assert_eq!(plan["reset"]["phase"],"prepared");
+                let status=serde_json::json!({"profile_id":id,"action":"status"});
+                let status_reply=request(agent.clone(),"POST",compatibility,&first,Some(status.clone()),&[]).await;
+                assert!(status_reply.starts_with("HTTP/1.1 200"),"{status_reply}");
+                assert_eq!(response_body(&status_reply)["data"]["records"][0]["reset"]["phase"],"prepared");
+                assert_eq!(std::fs::read(dir.join("cookie-data")).unwrap(),b"OLD OWNED DATA");
+                let body=serde_json::json!({"profile_id":id,"action":"confirm","confirmation":{
+                    "operation_id":plan["plan"]["operation_id"],"expected_version":plan["plan"]["expected_version"],
+                    "data_version":plan["reset"]["version"],"ack":true,"erase_data":true}});
+                let cross=request(agent.clone(),"POST",compatibility,&second,Some(body.clone()),&[("Idempotency-Key","cross-token")]).await;
+                assert!(cross.starts_with("HTTP/1.1 403"),"{cross}");
+                assert_eq!(response_body(&cross)["error_code"],"identity.ownerChanged");
+                let other=response_body(&request(agent.clone(),"POST",&native,&second,Some(serde_json::json!({"action":"status"})),&[]).await);
+                assert_eq!(other["data"]["records"],serde_json::json!([]));
+                let mut no_ack=body.clone();no_ack["confirmation"]["erase_data"]=serde_json::json!(false);
+                assert_eq!(response_body(&request(agent.clone(),"POST",compatibility,&first,Some(no_ack),&[("Idempotency-Key","deny-erasure")]).await)["error_code"],"identity.resetConfirmationRequired");
+                let applied=request(agent.clone(),"POST",compatibility,&first,Some(body.clone()),&[("Idempotency-Key","confirm-reset")]).await;
+                assert!(applied.starts_with("HTTP/1.1 200"),"{applied}");
+                assert_eq!(response_body(&applied)["data"]["mode"],"reset");assert!(!dir.exists());
+                let status_reply=request(agent.clone(),"POST",compatibility,&first,Some(status),&[]).await;
+                assert_eq!(response_body(&status_reply)["data"]["records"][0]["reset"]["phase"],"applied");
+                std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join("new-login"),b"KEEP NEW DATA").unwrap();
+                let replay=request(agent.clone(),"POST",compatibility,&first,Some(body.clone()),&[("Idempotency-Key","confirm-reset")]).await;
+                assert_eq!(response_body(&replay),response_body(&applied));
+                let mut native_confirm=body.clone();native_confirm.as_object_mut().unwrap().remove("profile_id");
+                let replay_native=request(agent.clone(),"POST",&native,&first,Some(native_confirm),&[("Idempotency-Key","native-same-operation")]).await;
+                assert_eq!(response_body(&replay_native)["data"],response_body(&applied)["data"]);
+                assert_eq!(std::fs::read(dir.join("new-login")).unwrap(),b"KEEP NEW DATA");
+                let tokens=agent.dispatch_public("localApi.tokens.list",serde_json::json!({})).await.unwrap();
+                let token_id=tokens.as_array().unwrap().iter().find(|value|value["name"]=="reset first").unwrap()["id"].clone();
+                agent.dispatch_public("localApi.tokens.revoke",serde_json::json!({"id":token_id})).await.unwrap();
+                assert!(request(agent.clone(),"POST",&native,&first,Some(preview),&headers).await.starts_with("HTTP/1.1 401"));
+            }).catch_unwind().await;
+            agent.close_for_tests().await;
+            if let Err(error)=result { std::panic::resume_unwind(error); }
+        });
     }
 
     async fn get_listener(port: u16, path: &str, token: &str) -> String {

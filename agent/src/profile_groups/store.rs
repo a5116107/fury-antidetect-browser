@@ -82,6 +82,22 @@ impl Store {
         .rows_affected();
         anyhow::ensure!(matched == 1, "groups.changed");
         match &edit.change {
+            Change::Assign { profile_ids, .. } | Change::ReorderProfiles { profile_ids, .. } => {
+                for id in profile_ids {
+                    Self::require_identity_ready_in(connection, id).await?;
+                }
+            }
+            Change::Delete { id } => {
+                let ids: Vec<String> = sqlx::query_scalar(
+                    "SELECT profile_id FROM profile_group_members WHERE scope_key=? AND group_id=?",
+                ).bind(&scope).bind(id).fetch_all(&mut *connection).await?;
+                for id in ids {
+                    Self::require_identity_ready_in(connection, &id).await?;
+                }
+            }
+            _ => {}
+        }
+        match &edit.change {
             Change::Create { name, parent_id } => {
                 groups::validate_parent(
                     &snapshot(connection, &scope).await?.groups,

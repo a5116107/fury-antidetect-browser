@@ -4373,3 +4373,43 @@ user profiles; verify against owned disposable data. Trace browser directories,
 pending cookies, extension state and synchronized generations before removal.
 The choice does not authorize ignoring delete-cache types or widening old tokens.
 Original AG05 12/14 and global57 statuses remain until actual acceptance passes.
+
+
+## 2026-12-18 — Deliver local full-data identity reset with a durable barrier
+
+AG05 local route 13/14 now has a separate preview/confirm/status protocol and
+explicit profiles:reset; ordinary fingerprint commit never erases browser data.
+Final Windows/Linux Chromium and Camoufox159 exercise actual native/compatible
+HTTP listeners, real Cookie/storage and pending data, genuine filesystem failure,
+Agent restart, explicit same-operation resume and read-only applied replays.
+Native WebView2/GTK controls and retained EW21 flows pass. Real PostgreSQL owner
+and member reject local-only reset without mutating seed/records; team reset
+and typed cache remain open. No real user browser data was touched.
+
+A reproduced metadata write during erasing changed the identity revision and
+stranded the saved reset. Block metadata and membership-changing group writes
+in their existing transactions, preserving the barrier across process restart.
+IPC retains the coded error; regression covers metadata, group assignment/deletion,
+Store reopen, failed transaction publication and later newly created data.
+Unix .parentlock uses no-follow open and rejects links; use std remove_dir_all
+instead of custom path-recursive deletion, with existing link-root/outside-data
+checks. Keep deletion within the held operation lifetime; do not detach a writer
+with spawn_blocking while cancellation can release its profile lease.
+
+HTTP status must bypass the generic POST idempotency precheck and durable replay;
+preview/confirm continue to require their own keys. Real TCP and actual binary
+listeners verify current prepared/applied status, Token owner isolation and revoke.
+The UI preserves an uncertain reset pointer, reads the receipt and requests
+independent confirmation before resuming; it never offers a data recovery point.
+
+Verification: Agent Windows690/Linux700 plus shared162 each, Desktop82/81, strict
+all-target Clippy0 across affected packages both OS; actual dual-core HTTP and
+native flows, real-PG team identity and OpenAPI valid/invalid contract pass.
+Test-only expiry/config-version cases extend the same reset regression after
+the full suites; reuse runtime evidence for unchanged production behavior.
+Failure logs remain alongside final evidence in identity-reset-artifacts.json.
+GTK observation fixes refresh expired AT-SPI nodes and scroll offscreen controls,
+without changing actual control actions or business assertions. The failed-test
+scratch683736B was removed after process exit; Store now closes before rethrow.
+All new sessions and PG scratch reclaim. Previously host-rejected cleanup
+objects remain protected and require the original native deletion to be released.

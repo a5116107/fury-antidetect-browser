@@ -4552,11 +4552,12 @@ pub async fn delete_blocklist(name: String) -> R<serde_json::Value> {
     Ok(crate::agent::call("blocklists.delete", serde_json::json!({ "name": name })).await?)
 }
 
-/// Configuration-only identity operations use the same Agent/server contract.
+/// Identity operations use one Agent/server contract; full reset is local only.
 #[tauri::command]
 pub async fn profile_identity(state: State<'_, AppState>, id: String, origin: Option<String>, action: String, request: Option<serde_json::Value>) -> R<serde_json::Value> {
     let id=uuid::Uuid::parse_str(&id).map_err(|_|ApiErr::coded("identity.invalid", "Invalid environment identity"))?.to_string();
-    if !matches!(action.as_str(), "status"|"prepare"|"commit"|"restore") { return Err(ApiErr::coded("identity.invalid", "Unknown identity operation")); }
+    if !matches!(action.as_str(), "status"|"prepare"|"commit"|"restore"|"reset") { return Err(ApiErr::coded("identity.invalid", "Unknown identity operation")); }
+    if !local_for(&state, origin.as_deref()) && (action=="reset" || request.as_ref().is_some_and(|value|value["mode"]=="reset")) { return Err(ApiErr::coded("identity.localOnly", "Full browser-data reset is available for local environments")); }
     let actor = cookie_actor(&state, origin.as_deref())?;
     let out = if local_for(&state, origin.as_deref()) {
         crate::agent::call("profiles.identity", serde_json::json!({"id":id,"action":action,"request":request})).await?

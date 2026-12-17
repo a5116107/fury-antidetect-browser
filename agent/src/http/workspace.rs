@@ -16,6 +16,7 @@ pub(super) const SCOPES: &[&str] = &[
     "profile-groups:read",
     "profile-groups:write",
     "profiles:focus",
+    "profiles:reset",
 ];
 
 /// Constructed only after HTTP authentication, never deserialized from IPC/JSON.
@@ -53,6 +54,7 @@ pub(super) enum Resource {
     Sites(String),
     Cleanup(String),
     Focus(String),
+    IdentityReset(String),
 }
 pub(super) fn resolve(method: &str, path: &str) -> Option<Resource> {
     if path == "/v1/profile-groups" {
@@ -85,11 +87,13 @@ pub(super) fn resolve(method: &str, path: &str) -> Option<Resource> {
         [id, "focus"] if valid_path_id(id) && method == "POST" => {
             Some(Resource::Focus((*id).into()))
         }
+        [id, "identity"] if valid_path_id(id) && method == "POST" => Some(Resource::IdentityReset((*id).into())),
         _ => None,
     }
 }
 
 pub(super) enum Command {
+    IdentityReset { id: String, request: fury_shared::profile_identity::ResetRequest },
     Groups {
         project: Option<String>,
         edit: Option<fury_shared::profile_groups::Edit>,
@@ -136,6 +140,10 @@ fn deserialize<T: serde::de::DeserializeOwned>(body: Value) -> Result<T> {
 impl Command {
     pub(super) fn parse(resource: &Resource, body: Value, raw_query: &str) -> Result<Self> {
         match resource {
+            Resource::IdentityReset(id) => {
+                ensure!(raw_query.is_empty(), "api.queryNotSupported");
+                Ok(Self::IdentityReset { id: id.clone(), request: deserialize(body)? })
+            }
             Resource::Groups { edit } => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -287,6 +295,7 @@ impl Command {
             }
             Self::Sites { .. } => "sites:read",
             Self::Focus { .. } => "profiles:focus",
+            Self::IdentityReset { .. } => "profiles:reset",
         }]
     }
     pub(super) fn extra_scope(&self) -> Option<&'static str> {
@@ -308,6 +317,7 @@ impl Command {
     }
     pub(super) fn mutates(&self) -> bool {
         match self {
+            Self::IdentityReset {request, ..} => !matches!(request, fury_shared::profile_identity::ResetRequest::Status),
             Self::Groups { edit: Some(_), .. } | Self::Focus { .. } => true,
             Self::Cookies { request, .. } => !request.read_only(),
             _ => false,
@@ -316,6 +326,7 @@ impl Command {
     pub(super) async fn execute(self, agent: &Arc<Agent>, access: ApiAccess) -> Result<ApiResult> {
         access.check(agent).await?;
         let result = match self {
+            Self::IdentityReset { id, request } => api_success(agent.api_identity_reset(&id, request, access.clone()).await?),
             Self::Groups { project, edit } => {
                 if let Some(edit) = edit {
                     let snapshot = agent

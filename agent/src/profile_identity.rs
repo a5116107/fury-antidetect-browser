@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! SQLite implementation of the shared, configuration-only identity protocol.
+//! SQLite identity plans, receipts and the durable browser-data reset barrier.
+#[path = "profile_identity/reset.rs"]
+mod reset;
 use super::{Profile, Store};
 use fury_shared::{
     persona::seed,
@@ -94,12 +96,21 @@ impl Store {
         Ok(())
     }
 
-    pub async fn prepare_identity(&self, id: &str, request: Prepare) -> anyhow::Result<Record> {
+    pub async fn prepare_identity(
+        &self,
+        id: &str,
+        request: Prepare,
+        actor: &str,
+    ) -> anyhow::Result<Record> {
         request.validate().map_err(anyhow::Error::msg)?;
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        Self::require_identity_ready_in(&mut tx, id).await?;
         let current = snapshot(&mut tx, id).await?;
         require_idle_lease(&mut tx, id).await?;
         if let Ok(existing) = record(&mut tx, id, &request.request_id).await {
+            if let Some(data) = &existing.reset {
+                data.require_owner(actor).map_err(anyhow::Error::msg)?;
+            }
             anyhow::ensure!(
                 existing.plan.mode == request.mode && existing.plan.copy == request.copy,
                 "identity.changed"
@@ -107,7 +118,7 @@ impl Store {
             tx.commit().await?;
             return Ok(existing);
         }
-        let value = identity::prepare(
+        let mut value = identity::prepare(
             request,
             id,
             current,
@@ -115,6 +126,9 @@ impl Store {
             chrono::Utc::now().timestamp(),
         )
         .map_err(anyhow::Error::msg)?;
+        if value.plan.mode == Mode::Reset {
+            value.reset = Some(Self::reset_preview(&mut tx, id, actor).await?);
+        }
         sqlx::query("DELETE FROM profile_identity_operations WHERE profile_id=? AND json_extract(record,'$.result') IS NULL AND json_extract(record,'$.plan.expires_at')<?")
             .bind(id).bind(chrono::Utc::now().timestamp()).execute(&mut *tx).await?;
         let order = next_order(&mut tx, id).await?;
@@ -147,6 +161,7 @@ impl Store {
         running: bool,
     ) -> anyhow::Result<Receipt> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        Self::require_identity_ready_in(&mut tx, id).await?;
         let current = snapshot(&mut tx, id).await?;
         let mut value = record(&mut tx, id, &request.operation_id).await?;
         if restore {
@@ -291,11 +306,14 @@ mod tests {
         let (dir, store, id) = fixture().await;
         let original = store.profile(&id).await.unwrap().unwrap();
         let prep = request(Mode::Replace);
-        let record = store.prepare_identity(&id, prep.clone()).await.unwrap();
+        let record = store
+            .prepare_identity(&id, prep.clone(), "native")
+            .await
+            .unwrap();
         assert_eq!(
             record.plan.next_seed,
             store
-                .prepare_identity(&id, prep)
+                .prepare_identity(&id, prep, "native")
                 .await
                 .unwrap()
                 .plan
@@ -376,7 +394,7 @@ mod tests {
     async fn failed_atomic_publication_and_additive_migration_rollback_retain_original_data() {
         let (dir, store, id) = fixture().await;
         let plan = store
-            .prepare_identity(&id, request(Mode::Replace))
+            .prepare_identity(&id, request(Mode::Replace), "native")
             .await
             .unwrap();
         sqlx::raw_sql("CREATE TRIGGER fixture_identity_failure BEFORE UPDATE ON profile_identity_operations BEGIN SELECT RAISE(ABORT,'fixture publication failed'); END;").execute(&store.pool).await.unwrap();
@@ -418,7 +436,7 @@ mod tests {
     async fn copy_is_config_only_and_failure_or_aba_never_rewrites_source() {
         let (dir, store, id) = fixture().await;
         let plan = store
-            .prepare_identity(&id, request(Mode::Copy))
+            .prepare_identity(&id, request(Mode::Copy), "native")
             .await
             .unwrap();
         let command = confirm(&plan);
@@ -441,7 +459,7 @@ mod tests {
             "identity.changed"
         );
         let plan = store
-            .prepare_identity(&id, request(Mode::Copy))
+            .prepare_identity(&id, request(Mode::Copy), "native")
             .await
             .unwrap();
         let copy = store
@@ -473,7 +491,7 @@ mod tests {
     async fn restoration_conflicts_with_later_edits_and_recovery_history_is_bounded() {
         let (dir, store, id) = fixture().await;
         let plan = store
-            .prepare_identity(&id, request(Mode::Replace))
+            .prepare_identity(&id, request(Mode::Replace), "native")
             .await
             .unwrap();
         let receipt = store
@@ -505,7 +523,7 @@ mod tests {
         let mut latest = String::new();
         for _ in 0..23 {
             let plan = store
-                .prepare_identity(&id, request(Mode::Replace))
+                .prepare_identity(&id, request(Mode::Replace), "native")
                 .await
                 .unwrap();
             latest = plan.plan.operation_id.clone();

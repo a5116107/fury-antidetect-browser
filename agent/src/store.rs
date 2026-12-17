@@ -2213,6 +2213,7 @@ impl Store {
     ) -> anyhow::Result<Option<fury_shared::profile_metadata::Snapshot>> {
         use fury_shared::profile_metadata::Snapshot;
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        Self::require_identity_ready_in(&mut tx, id).await?;
         let row = sqlx::query("SELECT status,tags,notes FROM profiles WHERE id=? AND deleted_at IS NULL")
             .bind(id).fetch_optional(&mut *tx).await?;
         let Some(row) = row else { return Ok(None); };

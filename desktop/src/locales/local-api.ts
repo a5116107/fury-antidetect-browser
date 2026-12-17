@@ -93,6 +93,7 @@ export const localApiEnglish = {
   "api.token.unused": "No recorded use",
   "api.token.lastUsed": "Last used: {date}",
 
+  "api.scope.profilesReset": "Permanently erase local browser data and change identity (separate confirmation)",
   "api.scope.profilesAutomation": "Connect browser automation (full browser control)",
   "api.scope.credentialsWrite": "Write environment logins (including passwords and authenticator secrets)",
   "api.starting": "Settings saved. The listener is still starting; refresh its status.",
@@ -296,6 +297,7 @@ export const localApiChinese = {
   "api.token.unused": "暂无使用记录",
   "api.token.lastUsed": "最近使用：{date}",
 
+  "api.scope.profilesReset": "永久清空本地浏览器数据并更换身份（独立确认）",
   "api.scope.profilesAutomation": "连接浏览器自动化（完整浏览器控制）",
   "api.scope.credentialsWrite": "写入环境登录信息（含密码及验证码密钥）",
   "api.starting": "设置已保存，监听仍在启动中，请刷新状态。",

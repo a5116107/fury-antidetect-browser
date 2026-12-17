@@ -759,6 +759,7 @@ def linux(args):
             command.append("--activity")
         elif args.identity:
             command.append("--identity")
+            if getattr(args, "reset", False): command.append("--reset")
         if args.desktop:
             command.extend(["--desktop", str(args.desktop.resolve())])
         if args.native_only:
@@ -895,6 +896,7 @@ if __name__ == "__main__":
     modes = p.add_mutually_exclusive_group()
     modes.add_argument("--compatibility-api", action="store_true")
     modes.add_argument("--identity", action="store_true")
+    p.add_argument("--reset", action="store_true", help="Add owned data-reset acceptance to --identity")
     modes.add_argument("--activity", action="store_true")
     modes.add_argument("--cookie-import", action="store_true")
     modes.add_argument("--cookie-pending", action="store_true")

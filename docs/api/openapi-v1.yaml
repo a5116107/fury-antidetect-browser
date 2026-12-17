@@ -182,6 +182,29 @@ paths:
       x-required-scope: profiles:stop
       parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       responses: {"200": {$ref: '#/components/responses/Success'}, "409": {$ref: '#/components/responses/Problem'}}
+  /profiles/{id}/identity:
+    post:
+      operationId: resetLocalProfileIdentity
+      security: [{bearerAuth: []}]
+      x-required-scope: profiles:reset
+      description: >-
+        Separate irreversible local browser-data reset. Old wildcard/profile-write
+        grants gain no access. Preview reads saved configuration and the server-owned
+        data inventory without deleting; confirm requires its Token-bound operation,
+        configuration/data versions and both acknowledgements. Running or leased
+        profiles are rejected, never stopped automatically. Erases the whole browser
+        data directory, core-recovery copies and pending Cookie data/key/receipts;
+        preserves profile settings, Fury vault/tasks/managed bookmarks and separate
+        exports/backups. An erasing receipt fences normal operations across restarts
+        until the same operation is explicitly continued. Applied replays never
+        erase newly created data. Team reset is outside this endpoint.
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: Idempotency-Key, in: header, schema: {type: string, minLength: 1, maxLength: 128}, description: Required for preview and confirm. Status reads current records without replay storage.}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/IdentityResetCommand'}}}
+      responses: {"200": {$ref: '#/components/responses/Success'}, "400": {$ref: '#/components/responses/Problem'}, "401": {$ref: '#/components/responses/Problem'}, "403": {$ref: '#/components/responses/Problem'}, "404": {$ref: '#/components/responses/Problem'}, "409": {$ref: '#/components/responses/Problem'}}
   /proxies:
     get:
       operationId: listProxies
@@ -437,6 +460,28 @@ components:
       description: RFC 9457 Problem Details; detail never contains credentials or upstream bodies.
       content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
   schemas:
+    IdentityResetCommand:
+      oneOf:
+        - type: object
+          required: [action, request_id]
+          additionalProperties: false
+          properties: {action: {const: preview}, request_id: {type: string, format: uuid}}
+        - type: object
+          required: [action, confirmation]
+          additionalProperties: false
+          properties:
+            action: {const: confirm}
+            confirmation:
+              type: object
+              required: [operation_id, expected_version, data_version, ack, erase_data]
+              additionalProperties: false
+              properties:
+                operation_id: {type: string, format: uuid}
+                expected_version: {type: string, description: Unchanged plan.expected_version from preview.}
+                data_version: {type: string, description: Unchanged reset.version from preview.}
+                ack: {const: true}
+                erase_data: {const: true}
+        - {type: object, required: [action], additionalProperties: false, properties: {action: {const: status}}}
     GroupEdit:
       type: object
       required: [edit]

@@ -119,6 +119,141 @@ def observation(opened, engine):
     return result
 
 
+def verify_reset(agent, home, profile, engine):
+    """Only owned fixture data: cancel, stale, confirm, restart and replay."""
+    transport = runpy.run_path(str(HERE / "verify-local-api.py"))
+    port = transport["free_port"]()
+    compatible = engine == "GECKO"
+    enabled = "compatibility_enabled" if compatible else "enabled"
+    listener = "compatibility_listener" if compatible else "listener"
+    agent.call("localApi.settings.save", {enabled: True,
+        "compatibility_port" if compatible else "port": port})
+    token = agent.call("localApi.tokens.create", dict(name="Owned reset acceptance " + engine,
+        scopes=["profiles:reset"]))["token"]
+
+    def operation(action, request=None, code=None):
+        if action not in ("prepare", "reset", "status"):
+            return agent.call("profiles.identity", dict(id=profile, action=action, request=request),
+                              error=code is not None, code=code)
+        WAIT(lambda: agent.call("localApi.settings.get")[listener]["state"] == "listening",
+             "Actual reset listener after Agent restart", 8)
+        body = (dict(action="preview", request_id=request["request_id"]) if action == "prepare"
+                else dict(action="confirm", confirmation=request) if action == "reset"
+                else dict(action="status"))
+        path = f"/profiles/{profile}/identity"
+        if compatible:
+            body["profile_id"] = profile
+            path = "/api/v2/browser-profile/new-identity"
+        headers = {"Idempotency-Key": str(uuid.uuid4())} if action != "status" else {}
+        status, _, reply = transport["api"](port, token, "POST", path, body, **headers)
+        if code:
+            assert status >= 400 and reply.get("error_code", reply.get("code")) == code, (status, code, reply.get("error_code", reply.get("code")))
+        else:
+            assert status == 200, (status, reply.get("error_code", reply.get("code")))
+        return reply.get("data", reply)
+
+    saved = agent.call("profiles.get", dict(id=profile))
+    directory = home / "profiles" / profile
+    peer = directory.parent / str(uuid.uuid4())
+    peer.mkdir()
+    (peer / "keep").write_bytes(b"OTHER PROFILE DATA")
+    opened = agent.call("profile.launch", dict(id=profile, cdp=True, headless=True))
+    evaluate(opened, engine, "localStorage.setItem('identity_fixture','erase-owned-storage');'ok'")
+    agent.call("profile.cookies.import", dict(id=profile, cookies=[dict(
+        name="reset_owned", value="erase-owned-cookie", domain="check.invalid", path="/",
+        expires=int(time.time()) + 3600)]))
+    agent.call("profile.stop", dict(id=profile))
+    extension = directory / "Fury Extensions" / "owned-reset-sentinel"
+    extension.mkdir(parents=True)
+    (extension / "manifest.json").write_text('{"name":"Owned reset fixture","manifest_version":3,"version":"1"}')
+    recovery = home / "core-recovery" / f"{profile}.previous"
+    recovery.mkdir(parents=True)
+    (recovery / "old-cookie").write_bytes(b"OLD RECOVERY DATA")
+    cookie_input = dict(text=json.dumps([dict(name="pending_owned", value="pending-secret",
+        domain="check.invalid", path="/", expires=int(time.time()) + 3600)]))
+    pending = lambda command: agent.call("profile.cookies.pending", dict(id=profile, operation=command,
+        request_id=str(uuid.uuid4())))
+    plan = pending(dict(action="preview", input=cookie_input))
+    pending(dict(action="stage", input=cookie_input, token=plan["token"], selected=plan["ready"], ack=True))
+
+    def preview():
+        return operation("prepare", dict(request_id=str(uuid.uuid4()), mode="reset", copy=None))
+
+    def confirm(record):
+        return dict(operation_id=record["plan"]["operation_id"], expected_version=record["plan"]["expected_version"],
+                    data_version=record["reset"]["version"], ack=True, erase_data=True)
+
+    record = preview()
+    assert record["reset"]["pending_cookies"] and record["reset"]["files"] > 0
+    assert extension.exists() and recovery.exists() and pending(dict(action="inspect"))["pending"]
+    operation("commit", {key: confirm(record)[key] for key in ("operation_id", "expected_version", "ack")},
+              code="identity.resetConfirmationRequired")
+    operation("reset", {**confirm(record), "erase_data": False}, code="identity.resetConfirmationRequired")
+    (directory / "after-preview").write_bytes(b"NEW DATA")
+    operation("reset", confirm(record), code="identity.dataChanged")
+    record = preview()
+    # Force a real filesystem failure without changing the previewed bytes.
+    # The process restart must preserve the barrier and require this receipt.
+    held = None
+    original_mode = directory.stat().st_mode
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
+            ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+        kernel.CreateFileW.restype = ctypes.c_void_p
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        # Block deletion of an existing fixture file, without modifying it.
+        held = kernel.CreateFileW(str(extension / "manifest.json"), 0x80000000, 1, None, 3, 0, None)
+        assert held not in (None, ctypes.c_void_p(-1).value)
+    else:
+        directory.chmod(0o500)
+    try:
+        operation("reset", confirm(record), code="identity.resetIncomplete")
+        assert operation("status")["records"][0]["reset"]["phase"] == "erasing"
+        agent.stop()
+        agent.start()
+        agent.call("profile.launch", dict(id=profile, cdp=True, headless=True),
+                   error=True, code="identity.resetIncomplete")
+        agent.call("profile.cookies.pending", dict(id=profile, operation=dict(action="inspect")),
+                   error=True, code="identity.resetIncomplete")
+        agent.call("profiles.patchMetadata", dict(id=profile, edit=dict(
+            expected={key: saved.get(key) for key in ("status", "tags", "notes")},
+            changes=dict(notes="must not change during erasing"))),
+            error=True, code="identity.resetIncomplete")
+        assert agent.call("profiles.get", dict(id=profile))["notes"] == saved["notes"]
+    finally:
+        if os.name == "nt":
+            kernel.CloseHandle(held)
+        elif directory.exists():
+            directory.chmod(original_mode)
+    result = operation("reset", confirm(record))
+    assert result["mode"] == "reset" and result["state"] == "applied"
+    assert not directory.exists() and not recovery.exists()
+    assert pending(dict(action="inspect"))["pending"] is None
+    current = agent.call("profiles.get", dict(id=profile))
+    assert current["fp_seed"] != saved["fp_seed"]
+    for key in ("id", "name", "notes", "tags", "status", "persona_id", "proxy_id", "proxy_pool_id",
+                "allow_no_proxy", "timezone", "languages", "start_urls", "overrides"):
+        assert current.get(key) == saved.get(key), key
+    agent.stop()
+    agent.start()
+    assert operation("status")["records"][0]["result"] == result
+    opened = agent.call("profile.launch", dict(id=profile, cdp=True, headless=True))
+    assert observation(opened, engine)["storage"] is None
+    cookies = agent.call("profile.cookies.export", dict(id=profile))["cookies"]
+    assert not any(cookie["name"] in ("identity_retained", "reset_owned", "pending_owned") for cookie in cookies)
+    evaluate(opened, engine, "localStorage.setItem('identity_fixture','keep-new-storage');'ok'")
+    # Completed confirmation is read-only even after a new browser run starts.
+    assert operation("reset", confirm(record)) == result
+    assert observation(opened, engine)["storage"] == "keep-new-storage"
+    agent.call("profile.stop", dict(id=profile))
+    assert (peer / "keep").read_bytes() == b"OTHER PROFILE DATA"
+    assert not extension.exists()
+    agent.call("localApi.settings.save", {enabled: False})
+    print(f"IDENTITY_{engine}_RESET: PASS (actual {'compatibility' if compatible else 'native'} HTTP listener; real Cookie/storage/extension/recovery and pending data erased only after separate confirmation; real filesystem failure+Agent restart fence+explicit resume; stale/cancel protected; settings/other profile/new data retained)", flush=True)
+
+
 def run(args):
     before = HELPERS["desktop_config_digest"]() if os.name == "nt" else None
     with (
@@ -196,6 +331,10 @@ def run(args):
                 id = agent.call("profiles.upsert", spec)["id"]
                 sources.append(id)
                 if getattr(args,'native_only',False):
+                    if getattr(args, "reset", False):
+                        sentinel = home / "profiles" / id / "owned-reset-sentinel"
+                        sentinel.parent.mkdir(parents=True)
+                        sentinel.write_bytes(b"OWNED NATIVE RESET FIXTURE")
                     continue
 
                 def operation(action, request=None, error=False, code=None):
@@ -311,6 +450,8 @@ def run(args):
                         "IDENTITY_GECKO_COPY: PASS (real isolated clean copy; source data/config retained; non-restorable native randomization truthfully rejects replacement)",
                         flush=True,
                     )
+                    if getattr(args, "reset", False):
+                        verify_reset(agent, home, id, engine)
                     continue
                 plan = prepare()
                 receipt = operation("commit", command(plan))
@@ -384,6 +525,8 @@ def run(args):
                     f"IDENTITY_{engine}_RUNTIME: PASS (real noise changes/restores; original site storage/Cookie/device/locale preserved; clean identity copy; actual Agent restart receipts)",
                     flush=True,
                 )
+                if getattr(args, "reset", False):
+                    verify_reset(agent, home, id, engine)
             if args.desktop:
                 if os.name == "nt":
                     native(args, agent, home, sources[0])
@@ -491,21 +634,28 @@ def native_linux(args, agent, home, id, stack):
     import gi
 
     gi.require_version("Atspi", "2.0")
-    from gi.repository import Atspi
+    from gi.repository import Atspi, GLib
 
     fixture = runpy.run_path(str(HERE / "verify-focus.py"))
     nodes, button, desktop = fixture["native_linux_client"](args, agent, home, stack)
 
-    def action(label, role=None):
+    def control(label, role=None):
         def locate():
-            for node in nodes():
-                if node.get_name() == label and (role is None or node.get_role() == role):
-                    if not node.get_state_set().contains(Atspi.StateType.SHOWING):
-                        node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
-                    return node
+            assert desktop.poll() is None, "Native identity manager remains open"
+            try:
+                for node in nodes():
+                    if node.get_name() == label and (role is None or node.get_role() == role):
+                        if not node.get_state_set().contains(Atspi.StateType.SHOWING):
+                            node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+                        return node
+            except GLib.GError as error:
+                if error.domain != "atspi_error":
+                    raise
 
-        control = WAIT(locate, "Linux identity control " + label, 20)
-        assert control.get_action_iface().do_action(0)
+        return WAIT(locate, "Linux identity control " + label, 20)
+
+    def action(label, role=None):
+        assert control(label, role).get_action_iface().do_action(0)
 
     source = agent.call("profiles.get", dict(id=id))
     original = agent.call("profiles.identity", dict(id=id, action="status"))
@@ -561,6 +711,23 @@ def native_linux(args, agent, home, id, stack):
         "Linux normal restore readback",
         20,
     )
+    if getattr(args, "reset", False):
+        button("Done").get_action_iface().do_action(0)
+        action("Erase browser data and create a new identity", Atspi.Role.RADIO_BUTTON)
+        button("Preview fingerprint changes").get_action_iface().do_action(0)
+        apply = control("Permanently erase data and change identity", Atspi.Role.PUSH_BUTTON)
+        assert not apply.get_state_set().contains(Atspi.StateType.SENSITIVE)
+        assert agent.call("profiles.identity", dict(id=id, action="status"))["seed"] == original["seed"]
+        assert (home / "profiles" / id / "owned-reset-sentinel").exists()
+        button("Back to options").get_action_iface().do_action(0)
+        assert (home / "profiles" / id / "owned-reset-sentinel").exists()
+        button("Preview fingerprint changes").get_action_iface().do_action(0)
+        action("I separately confirm permanently erasing the listed browser data and pending cookies, then changing this environment's identity. There is no recovery point.", Atspi.Role.CHECK_BOX)
+        action("Permanently erase data and change identity", Atspi.Role.PUSH_BUTTON)
+        WAIT(lambda: agent.call("profiles.identity", dict(id=id, action="status"))["records"][0]["reset"]["phase"] == "applied", "GTK actual reset receipt", 20)
+        assert not (home / "profiles" / id).exists()
+        assert agent.call("profiles.identity", dict(id=id, action="status"))["seed"] != original["seed"]
+        print("IDENTITY_LINUX_RESET_NATIVE: PASS (actual GTK controls; preview/cancel retain files; separate consent; durable applied receipt and independent directory readback)", flush=True)
     print(
         "IDENTITY_LINUX_NATIVE: PASS (actual GTK/WebKit AT-SPI normal editor/preview/copy/replace/restore; explicit confirmation; independent saved-state readback)",
         flush=True,
@@ -574,5 +741,6 @@ if __name__ == "__main__":
     parser.add_argument("--gecko-root", type=Path)
     parser.add_argument("--desktop", type=Path)
     parser.add_argument("--native-only", action="store_true")
+    parser.add_argument("--reset", action="store_true", help="Verify full browser-data reset using owned disposable profiles")
     args = parser.parse_args()
     run(args)

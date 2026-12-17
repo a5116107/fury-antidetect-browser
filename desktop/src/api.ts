@@ -840,11 +840,12 @@ export interface ActivityPage {
 }
 
 export interface IdentityCopy {name:string;proxy:boolean;locale:boolean;start_urls:boolean;annotations:boolean}
-export interface IdentityReceipt {operation_id:string;profile_id:string;target_id:string;mode:"copy"|"replace";version:string;seed:string;state:"applied"|"restored"}
+export interface IdentityReceipt {operation_id:string;profile_id:string;target_id:string;mode:"copy"|"replace"|"reset";version:string;seed:string;state:"applied"|"restored"}
 export interface IdentityRecord {
-  plan:{operation_id:string;profile_id:string;expected_version:string;mode:"copy"|"replace";copy:IdentityCopy|null;created_at:number;expires_at:number;
+  plan:{operation_id:string;profile_id:string;expected_version:string;mode:"copy"|"replace"|"reset";copy:IdentityCopy|null;created_at:number;expires_at:number;
     before:{seed:string;revision:number};next_seed:string;fields:{key:string;before:unknown;after:unknown;changed:boolean}[]};
   result:IdentityReceipt|null;after:{seed:string;revision:number}|null;restored:boolean;
+  reset?:{version:string;files:number;bytes:number;pending_cookies:boolean;phase:"prepared"|"erasing"|"applied";owner:string};
 }
 export interface IdentityStatus {version:string;seed:string;records:IdentityRecord[]}
 
@@ -1039,7 +1040,7 @@ export interface FrontProxyUpdate {
 
 export type LocalApiScope =
   | "status:read" | "personas:read" | "profiles:read" | "profiles:write"
-  | "profiles:automation" | "profiles:start" | "profiles:stop" | "credentials:write" | "proxies:read" | "proxies:write"
+  | "profiles:automation" | "profiles:reset" | "profiles:start" | "profiles:stop" | "credentials:write" | "proxies:read" | "proxies:write"
   | "proxies:import" | "proxies:check" | "proxies:rotate" | "proxies:credentials:read"
   | "tasks:read" | "tasks:cancel" | "health:read" | "devices:read" | "devices:start" | "devices:stop"
   | "cookies:read" | "cookies:export" | "cookies:write" | "sites:read" | "sites:clear"
@@ -1802,8 +1803,9 @@ export const api = {
     return cmd("site_activity",{id,origin,request});
   },
   identityStatus: (id:string,origin:Origin):Promise<IdentityStatus> => cmd("profile_identity",{id,origin,action:"status",request:null}),
-  prepareIdentity: (id:string,origin:Origin,request:{request_id:string;mode:"copy"|"replace";copy:IdentityCopy|null}):Promise<IdentityRecord> => cmd("profile_identity",{id,origin,action:"prepare",request}),
+  prepareIdentity: (id:string,origin:Origin,request:{request_id:string;mode:"copy"|"replace"|"reset";copy:IdentityCopy|null}):Promise<IdentityRecord> => cmd("profile_identity",{id,origin,action:"prepare",request}),
   confirmIdentity: (id:string,origin:Origin,action:"commit"|"restore",request:{operation_id:string;expected_version:string;ack:boolean}):Promise<IdentityReceipt> => cmd("profile_identity",{id,origin,action,request}),
+  resetIdentity: (id:string,origin:Origin,request:{operation_id:string;expected_version:string;data_version:string;ack:boolean;erase_data:boolean}):Promise<IdentityReceipt> => cmd("profile_identity",{id,origin,action:"reset",request}),
 
   /** How big a profile is on disk and how much of it is cache. */
   profileUsage: (id: string): Promise<Usage> => cmd<Usage>("profile_usage", { id }),

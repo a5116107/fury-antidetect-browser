@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Versioned fingerprint changes, never browser storage or a second launcher.
+//! Versioned identity changes; data reset requires its own confirmation.
 use crate::{
     overrides::MachineOverrides,
     persona::{seed, ProfileContext},
@@ -39,6 +39,7 @@ impl Snapshot {
 pub enum Mode {
     Copy,
     Replace,
+    Reset,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -69,7 +70,7 @@ impl Prepare {
             {
                 Ok(())
             }
-            (Mode::Replace, None) => Ok(()),
+            (Mode::Replace | Mode::Reset, None) => Ok(()),
             _ => Err("identity.invalid"),
         }
     }
@@ -81,6 +82,52 @@ pub struct Confirm {
     pub operation_id: String,
     pub expected_version: String,
     pub ack: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResetConfirm {
+    pub operation_id: String,
+    pub expected_version: String,
+    pub data_version: String,
+    pub ack: bool,
+    pub erase_data: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ResetRequest {
+    Preview { request_id: String },
+    Confirm { confirmation: ResetConfirm },
+    Status,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResetPhase {
+    Prepared,
+    Erasing,
+    Applied,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResetData {
+    pub version: String,
+    pub files: u64,
+    pub bytes: u64,
+    pub pending_cookies: bool,
+    pub phase: ResetPhase,
+    pub owner: String,
+}
+
+impl ResetData {
+    pub fn require_owner(&self, actor: &str) -> Result<(), &'static str> {
+        if actor == "native" || actor == self.owner {
+            Ok(())
+        } else {
+            Err("identity.ownerChanged")
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -122,6 +169,8 @@ pub struct Record {
     pub result: Option<Receipt>,
     pub after: Option<Snapshot>,
     pub restored: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<ResetData>,
 }
 
 impl Record {
@@ -131,6 +180,9 @@ impl Record {
         current: &Snapshot,
         now: i64,
     ) -> Result<(), &'static str> {
+        if self.plan.mode == Mode::Reset {
+            return Err("identity.resetConfirmationRequired");
+        }
         if !request.ack {
             return Err("identity.confirmRequired");
         }
@@ -296,6 +348,7 @@ pub fn prepare(
         result: None,
         after: None,
         restored: false,
+        reset: None,
     })
 }
 

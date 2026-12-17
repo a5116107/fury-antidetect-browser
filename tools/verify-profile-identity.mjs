@@ -11,6 +11,24 @@ const button=name=>page.getByRole('button',{name,exact:true});
 const invoke=(command,args={})=>page.evaluate(([c,a])=>window.__TAURI_INTERNALS__.invoke(c,a),[command,args]);
 const status=()=>invoke('profile_identity',{id,origin,action:'status',request:null});
 const wait=async(test,label)=>{const end=Date.now()+15000;while(Date.now()<end){if(await test())return;await page.waitForTimeout(80)}assert.fail(label)};
+async function resetNative(panel,applyChange){
+ const before=await status();
+ await panel.getByRole('radio',{name:'彻底清空浏览器数据并更换身份',exact:true}).check();
+ await panel.getByRole('button',{name:'预览指纹变化',exact:true}).click();
+ const apply=panel.getByRole('button',{name:'永久清空数据并更换身份',exact:true});await apply.waitFor();assert.equal(await apply.isDisabled(),true);
+ assert.equal((await status()).seed,before.seed,'Reset preview is read-only');
+ await panel.getByRole('button',{name:'返回修改选项',exact:true}).click();assert.equal((await status()).seed,before.seed,'Cancel preserves identity and browser data');
+ await panel.getByRole('button',{name:'预览指纹变化',exact:true}).click();
+ const consent=panel.getByRole('checkbox',{name:'我单独确认永久删除所列浏览器数据和待应用 Cookie，再更换此环境身份；此操作不保留数据恢复点。',exact:true});
+ await consent.focus();await page.keyboard.press('Space');assert.equal(await consent.isChecked(),true);
+ await page.screenshot({path:resolve(`dist-win/identity-reset-native-${width}.png`)});
+ if(applyChange){
+   await apply.click();await panel.getByText('浏览器数据已清空，身份已更换；未创建数据恢复点。',{exact:true}).waitFor();
+   const after=await status();assert.notEqual(after.seed,before.seed);assert.equal(after.records[0].reset.phase,'applied');assert.equal(after.records[0].result.mode,'reset');
+   await panel.getByRole('button',{name:'完成',exact:true}).click();
+ }else await panel.getByRole('button',{name:'返回修改选项',exact:true}).click();
+ console.log(`IDENTITY_RESET_NATIVE_${width}: PASS (normal preview/cancel/separate keyboard confirmation; ${applyChange?'actual applied receipt':'no destructive action at narrow size'}; exact retained scope)`);
+}
 try{
  await verifyEntry(page);
  await page.getByRole('button',{name:/^(设置|Settings)$/}).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('完成').click();
@@ -23,6 +41,7 @@ try{
  assert.equal(await panel.getByRole('radio',{name:'创建新身份副本（推荐）',exact:true}).isChecked(),true);
  if(width==='900'){
    assert.equal(await page.evaluate(()=>innerWidth),900);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   if(process.env.FURY_VERIFY_IDENTITY_RESET==='1')await resetNative(panel,false);
    await panel.getByRole('button',{name:'预览指纹变化',exact:true}).focus();await page.keyboard.press('Tab');
    assert.equal(await page.evaluate(()=>!!document.activeElement.closest('[role=dialog]')),true);
    await page.screenshot({path:resolve('dist-win/environment-identity-minimum.png')});await page.keyboard.press('Escape');
@@ -60,7 +79,9 @@ try{
    await panel.getByRole('button',{name:'恢复指纹',exact:true}).filter({hasNot:page.locator(':disabled')}).first().click();
    await panel.getByRole('checkbox',{name:'确认恢复本次操作前的原指纹。',exact:true}).check();await panel.getByRole('button',{name:'恢复指纹',exact:true}).last().click();
    await panel.getByText('已恢复本次操作前的原指纹。',{exact:true}).waitFor();assert.equal((await status()).seed,original.seed);
-   await panel.getByRole('button',{name:'完成',exact:true}).click();await page.keyboard.press('Escape');
+   await panel.getByRole('button',{name:'完成',exact:true}).click();
+   if(process.env.FURY_VERIFY_IDENTITY_RESET==='1')await resetNative(panel,true);
+   await page.keyboard.press('Escape');
    await button('设置').click();await button('浅色').click();await button('完成').click();
    await row.getByRole('button',{name:'编辑',exact:true}).click();await page.getByRole('tab',{name:/^高级/}).click();await panel.getByRole('button',{name:'预览指纹变化',exact:true}).waitFor();
    await page.screenshot({path:resolve('dist-win/environment-identity-light.png')});await page.keyboard.press('Escape');

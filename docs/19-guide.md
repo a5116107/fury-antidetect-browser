@@ -946,6 +946,29 @@ restoring an old seed does not restore the original observed canvas. Replacement
 and restoration of that original identity are therefore unavailable, with an
 explanation in the panel. This remains a tracked engine capability gap.
 
+For a local Chromium or Firefox environment, **Erase browser data and create a
+new identity** is a separate irreversible action. Stop the browser normally,
+preview the affected file count, bytes and pending Cookie state, then tick its
+own confirmation and press **Permanently erase data and change identity**.
+Leaving the preview preserves the data. This removes the entire browser data
+directory, including Cookie/login state, history, browser bookmarks/passwords,
+extensions and site storage/cache, plus that environment's core-recovery copies,
+pending Cookies, old Cookie receipts and recovery Cookie key. It creates no data
+recovery point. Separate exports, manual backups and team conflict copies remain.
+
+The environment ID/name, project/group, device/core configuration, proxy/pool
+binding, Fury credential vault, languages, startup URLs, tasks and managed bookmark
+sets remain. Startup URLs and managed bookmarks may produce content again on the
+next launch. A new seed is not a promise that a website accepts the new identity.
+Team resets are not included. This action also works for Firefox's new random
+identity; it does not enable deterministic replacement or restoration.
+
+If deletion is interrupted, normal browser operations stay blocked across Agent
+restarts. Reopen this panel, use **Check operation result** when offered, review
+the interrupted operation, then give its separate confirmation again to
+**Continue the confirmed reset**. A completed operation only returns its saved
+receipt when repeated; it does not erase data created by a later browser run.
+
 Previews expire after thirty minutes. Each confirmation has one saved receipt;
 double-clicking does not apply a second change. If the connection is lost, use
 **Check operation result** before preparing another change. Team operations
@@ -1201,6 +1224,7 @@ and `error_code`; they are not success-shaped HTTP 200 errors.
 | `GET /api/v1/browser/stop?user_id=PROFILE_ID` | `profiles:stop`, `Idempotency-Key`; normal owned close/flush/lease release |
 | `GET /api/v1/browser/active?user_id=PROFILE_ID` | `profiles:read`; control endpoints only with explicit `profiles:automation` |
 | `GET /api/v1/browser/cookies?user_id=PROFILE_ID` | Explicit `cookies:export`; optional comma-separated `urls`; running local environment only |
+| `POST /api/v2/browser-profile/new-identity` | Explicit `profiles:reset`; local profile, typed preview/confirm/status below; `Idempotency-Key` for preview/confirm |
 
 Automation grants full control of that browser, so it starts unchecked and is
 not part of any legacy wildcard grant. Chromium returns its actual CDP address
@@ -1229,13 +1253,57 @@ ignored. The stable profile ID is also the `serial_number` field; Fury has no
 separate AdsPower numeric serial inventory. No unsupported fingerprint verdict
 is invented.
 
-This delivery exposes **12 method/path pairs of the planned 14**, not full
-AdsPower compatibility. Cache deletion and identity rebuilding are not part of
-this supported compatibility set. Cookie reads use the same native Cookie
+This delivery exposes **13 method/path pairs of the planned 14**, including local
+identity rebuilding through a separately confirmed reset workflow. Typed cache
+deletion remains outside the supported compatibility set. Cookie reads use the same native Cookie
 service for Chromium and qualified local Camoufox 159 profiles, preserving
 partition identity. Incomplete or unknown provenance remains guarded.
 Use the native workspace APIs for their other available capabilities;
 original two-core acceptance requirements remain open.
+
+**Reset one local identity with separate data-loss confirmation.** Issue a
+dedicated Token containing `profiles:reset`; old wildcard and `profiles:write`
+Tokens do not receive this permission. The same service is available on the
+native listener at `POST /v1/profiles/PROFILE_ID/identity`, omitting `profile_id`
+from its body. It preserves the settings and erases the data listed under
+**Regenerating an identity** above. It does not stop or reopen a running browser.
+
+First submit a preview with a new UUID and an `Idempotency-Key`:
+
+```json
+{"profile_id":"PROFILE_ID","action":"preview","request_id":"REQUEST_UUID"}
+```
+
+Review `data.plan` and `data.reset` (file/byte count and pending Cookie state).
+The preview is read-only and expires after thirty minutes. After independent
+confirmation, submit a different `Idempotency-Key` and the unchanged returned
+versions:
+
+```json
+{
+  "profile_id":"PROFILE_ID",
+  "action":"confirm",
+  "confirmation":{
+    "operation_id":"data.plan.operation_id",
+    "expected_version":"data.plan.expected_version",
+    "data_version":"data.reset.version",
+    "ack":true,
+    "erase_data":true
+  }
+}
+```
+
+`{"profile_id":"PROFILE_ID","action":"status"}` reads the current operation
+records without an idempotency header. Records belong to the Token that prepared
+them; another Token cannot confirm them. The native desktop owner may inspect
+and continue an interrupted reset. A bare `profile_id` request is rejected.
+Configuration/data changes before confirmation require a fresh preview. An
+`erasing` record is an incomplete deletion, not a successful reset: inspect it,
+then explicitly confirm the same operation with a fresh HTTP request key to continue.
+The old HTTP key retains its original receipt. Normal operations remain
+blocked until its `applied` receipt exists. Revocation stops unsubmitted deletion
+roots; it does not reverse roots already removed. Replaying an applied operation
+returns its original receipt and preserves newly created browser data.
 
 **Read cookies without visiting a website.** The optional `urls` query is a
 comma-separated list of 1–50 absolute HTTP(S) resource URLs (2,048 bytes per

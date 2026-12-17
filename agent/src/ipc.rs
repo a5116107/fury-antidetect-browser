@@ -31,6 +31,7 @@ mod backup;
 mod cookies;
 mod activity;
 mod page;
+mod identity;
 #[path = "profile_write/agent.rs"]
 mod profile_write;
 
@@ -1018,6 +1019,12 @@ impl Agent {
     }
 
     async fn profile_operation(&self, id: &str) -> anyhow::Result<ProfileOperation> {
+        let operation = self.lock_profile_operation(id).await?;
+        self.store.require_identity_ready(id).await.map_err(identity::problem)?;
+        Ok(operation)
+    }
+
+    async fn lock_profile_operation(&self, id: &str) -> anyhow::Result<ProfileOperation> {
         // Register under the same gate that starts a backup job. Either the
         // backup has begun and this action stops here, or its worker observes
         // this profile lease before taking a snapshot.
@@ -1036,6 +1043,7 @@ impl Agent {
             return Err(Coded { code: "backup.alreadyRunning", message: "backup.alreadyRunning".into() }.into());
         }
         let operations = ProfileOperation::require_many(&self.profile_operations, ids)?;
+        for id in ids { self.store.require_identity_ready(id).await.map_err(identity::problem)?; }
         self.cancel_idle_exit();
         Ok(operations)
     }
@@ -1546,6 +1554,9 @@ impl Agent {
                         self.store.edit_profile_groups(project, &edit).await
                     }
                 }.await.map_err(|error| {
+                    if error.to_string() == "identity.resetIncomplete" {
+                        return identity::problem(error);
+                    }
                     match fury_shared::profile_groups::error_code(&error.to_string()) {
                         Some(code)=>Coded { code, message:code.into() }.into(),
                         None=>error,
@@ -2539,6 +2550,7 @@ impl Agent {
             "profiles.patchMetadata" => {
                 let _edit = self.route_lock.write().await;
                 let id = str_param(&params, "id")?;
+                self.store.require_identity_ready(&id).await.map_err(identity::problem)?;
                 let body = params.get("edit").cloned().ok_or_else(||anyhow::anyhow!("Annotation edit is required"))?;
                 anyhow::ensure!(body.to_string().len() <= 128 * 1024, "Annotation edit exceeds the size limit");
                 let edit: fury_shared::profile_metadata::Edit = serde_json::from_value(body)?;
@@ -2892,32 +2904,11 @@ impl Agent {
             }
 
             "profiles.identity" => {
-                let id = str_param(&params, "id")?;
-                // Read a coherent committed receipt while another operation is
-                // in flight; status never launches, modifies or takes a lease.
-                let _operation = if params.get("action").and_then(|v|v.as_str())==Some("status") {None} else {Some(self.profile_operation(&id).await?)};
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
-                struct Identity { id: String, action: String, request: Option<serde_json::Value> }
-                let request:Identity=serde_json::from_value(params)?;
-                let _route=self.route_lock.try_read().map_err(|_| profile_busy())?;
-                let running=self.running.lock().await.contains_key(&request.id);
-                if request.action=="prepare" && running {
-                    return Err(Coded{code:"identity.running",message:"Stop this environment normally before changing its fingerprint".into()}.into());
-                }
-                let out: anyhow::Result<serde_json::Value> = async {
-                    let body=request.request.unwrap_or(serde_json::Value::Null);
-                    match request.action.as_str() {
-                        "status"=>self.store.identity_status(&id).await,
-                        "prepare"=>Ok(serde_json::to_value(self.store.prepare_identity(&id,serde_json::from_value(body)?).await?)?),
-                        "commit"|"restore"=>Ok(serde_json::to_value(self.store.change_identity(&id,serde_json::from_value(body)?,request.action=="restore",running).await?)?),
-                        _=>anyhow::bail!("identity.invalid"),
-                    }
-                }.await;
-                out.map_err(|error| {
-                    let code=match error.to_string().as_str(){"identity.engineUnsupported"=>"identity.engineUnsupported","identity.running"=>"identity.running","identity.changed"=>"identity.changed","identity.expired"=>"identity.expired","identity.missing"=>"identity.missing","identity.confirmRequired"=>"identity.confirmRequired","identity.personaMissing"=>"identity.personaMissing",_ if error.is::<serde_json::Error>()=>"identity.invalid",_=>"identity.unconfirmed"};
-                    Coded{code,message:if code=="identity.unconfirmed" {"The operation result is unconfirmed. Read the saved receipt before sending another change."} else {"The fingerprint operation was not applied. Review the saved configuration and retry."}.into()}.into()
-                })
+                struct Identity { id: String, #[serde(default)] action: String, request: Option<serde_json::Value> }
+                let request: Identity = serde_json::from_value(params).map_err(|error| identity::problem(error.into()))?;
+                self.identity_command(&request.id, &request.action, request.request.unwrap_or(serde_json::Value::Null), None).await
             }
 
             "profiles.clone" => {

@@ -69,6 +69,12 @@ def verify(api, owner, member, stranger, proxy, inspect):
     api("GET", path, member_token, expected=403)
     grant(["view", "edit_fingerprint"])
     original = api("GET", path, member_token)
+    for actor in (token, member_token):
+        status, denied = api("POST", path, actor, dict(action="prepare", request=dict(
+            request_id=str(uuid.uuid4()), mode="reset", copy=None)), expected=(400,))
+        assert status == 400 and "identity.localOnly" in str(denied)
+        assert api("GET", path, member_token) == original
+    print("IDENTITY_TEAM_RESET_BOUNDARY: PASS (actual PG/server rejects local-only reset for owner and member; no seed, record or synchronized data mutation)", flush=True)
     plan = prepare(member_token)
     assert api("GET", path, member_token)["seed"] == original["seed"], (
         "Preview changes no identity"
