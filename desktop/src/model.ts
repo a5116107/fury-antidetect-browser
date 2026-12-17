@@ -12,11 +12,38 @@ export interface ModelTurn {
   pending: { confirmation_id: string; name: string; arguments: Record<string, unknown> } | null;
 }
 export interface ModelTool { name: string; description: string }
+export interface ModelRepair {
+  language: "javascript" | "python"; source: string; disabled: boolean;
+  onApply: (original: string, source: string, language: ModelRepair["language"]) => Promise<void>;
+}
 export interface ModelStart extends Record<string, unknown> {
   request_id: string; connection_id: string; expected_revision: number;
   prompt: string; tools: string[]; ack_send: boolean;
 }
 export const modelTerminal = (state: ModelTurnState) => ["completed", "failed", "cancelled", "unknown"].includes(state);
+
+/** Only the explicit source contract may become a reviewed script draft. */
+export function modelRepairSource(text: string): string | null {
+  try {
+    const value:unknown=JSON.parse(text);
+    if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).length!==1||!("source" in value))return null;
+    const source=value.source;
+    return typeof source==="string"&&source.trim()&&!source.includes("\0")&&new TextEncoder().encode(source).length<=49152?source:null;
+  }catch{return null;}
+}
+
+/** One contiguous replacement with exact added/removed text and nearby context. */
+export function modelScriptDiff(before: string, after: string): string {
+  const old=before.split("\n"),next=after.split("\n");let first=0,last=0;
+  while(first<old.length&&first<next.length&&old[first]===next[first])first++;
+  while(last<old.length-first&&last<next.length-first&&old[old.length-1-last]===next[next.length-1-last])last++;
+  const visible=(line:string)=>line.replaceAll("\r","␍");
+  return [`@@ -${first+1},${old.length-first-last} +${first+1},${next.length-first-last} @@`,
+    ...old.slice(Math.max(0,first-3),first).map(line=>" "+visible(line)),
+    ...old.slice(first,old.length-last).map(line=>"-"+visible(line)),
+    ...next.slice(first,next.length-last).map(line=>"+"+visible(line)),
+    ...old.slice(old.length-last,old.length-last+3).map(line=>" "+visible(line))].join("\n");
+}
 
 /** Timestamped UUIDs match the service's finite receipt-retention contract. */
 export function modelRequestId(): string {

@@ -3,7 +3,7 @@
 import {useEffect,useRef,useState} from "react";
 import {api} from "../api";
 import {useI18n,type Key} from "../i18n";
-import {clearModelReference,modelReference,modelRequestId,modelTerminal,retainModelReference,type ModelConnection,type ModelStart,type ModelTool,type ModelTurn} from "../model";
+import {clearModelReference,modelReference,modelRequestId,modelTerminal,modelRepairSource,modelScriptDiff,retainModelReference,type ModelConnection,type ModelRepair,type ModelStart,type ModelTool,type ModelTurn} from "../model";
 import {useAsk} from "./Ask";
 
 function ModelEditor({connection,onClose,onSaved}:{connection:ModelConnection|null;onClose:()=>void;onSaved:(value:ModelConnection)=>void}) {
@@ -38,16 +38,19 @@ function ModelEditor({connection,onClose,onSaved}:{connection:ModelConnection|nu
   </section>;
 }
 
-export function ModelWorkspace() {
+export function ModelWorkspace({repair}:{repair?:ModelRepair}={}) {
   const {t,say}=useI18n(); const {ask,dialog,cancel}=useAsk();
   const [connections,setConnections]=useState<ModelConnection[]>([]),[catalog,setCatalog]=useState<ModelTool[]>([]),[selected,setSelected]=useState(()=>modelReference()?.connection_id??"");
   const [editing,setEditing]=useState<ModelConnection|null|undefined>(),[loading,setLoading]=useState(true),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null);
   const [prompt,setPrompt]=useState(""),[allowed,setAllowed]=useState<string[]>([]),[busy,setBusy]=useState(false),[polling,setPolling]=useState(true);
   const [requestId,setRequestId]=useState(()=>modelReference()?.request_id??""),[turn,setTurn]=useState<ModelTurn|null>(null),[retry,setRetry]=useState<ModelStart|null>(null);
+  const [repairBase,setRepairBase]=useState<{source:string;language:ModelRepair["language"]}|null>(null),[repairRequest,setRepairRequest]=useState(""),[candidate,setCandidate]=useState<string|null>(null);
   const lock=useRef(false),alive=useRef(true),latest=useRef(turn);latest.current=turn;
   const input=useRef<HTMLTextAreaElement>(null);
   const current=connections.find(value=>value.id===selected);
   const active=Boolean(requestId&&(!turn||!modelTerminal(turn.state)));
+  const repairCurrent=!!(repair&&repairBase&&repair.source===repairBase.source&&repair.language===repairBase.language);
+  useEffect(()=>{setCandidate(null);},[requestId,repair?.source,repair?.language]);
   useEffect(()=>{alive.current=true;void refresh();return()=>{alive.current=false;cancel();};},[]);
   useEffect(()=>{const el=input.current;if(el){el.style.height="auto";el.style.height=Math.min(el.scrollHeight,384)+"px";}},[prompt]);
   useEffect(()=>{cancel();},[selected,turn?.pending?.confirmation_id,cancel]);
@@ -76,10 +79,11 @@ export function ModelWorkspace() {
   };
   const send=()=>void action(async()=>{
     if(!current||active||!prompt.trim())return;
-    const text=prompt,tools=[...allowed],connection=current;
+    const text=prompt,tools=repair?[]:[...allowed],connection=current;
     const detail=`${t("model.sendDetail")}\n\n${connection.name}\n${connection.base_url}\n${connection.model}\n\n${tools.join(", ")||t("model.none")}\n\n${text}`;
     if(await ask({title:t("model.sendTitle"),detail,confirmLabel:t("model.send")})===null)return;
-    const request:ModelStart={request_id:modelRequestId(),connection_id:connection.id,expected_revision:connection.revision,prompt:text,tools,ack_send:true};
+    const request:ModelStart={request_id:modelRequestId(),connection_id:connection.id,expected_revision:connection.revision,prompt:text,tools,ack_send:true,...(repair?{max_tokens:4096}:{})};
+    setRepairRequest(repairCurrent?request.request_id:"");
     remember(request.request_id,connection.id);setRetry(request);
     try{const value=await api.model<ModelTurn>("turn.start",request);setTurn(value);setRetry(null);setPolling(true);setPrompt("");}
     catch(problem){try{await checkId(request.request_id);}catch{setPolling(false);}throw problem;}
@@ -88,7 +92,7 @@ export function ModelWorkspace() {
   const test=()=>void action(async()=>{
     if(!current||active)return;
     if(await ask({title:t("model.test"),detail:`${t("model.testDetail")}\n\n${current.base_url}\n${current.model}`,confirmLabel:t("model.test")})===null)return;
-    const id=modelRequestId();remember(id,current.id);
+    const id=modelRequestId();setRepairRequest("");remember(id,current.id);
     try{setTurn(await api.model<ModelTurn>("connections.test",{request_id:id,connection_id:current.id,expected_revision:current.revision,ack_send:true}));setPolling(true);}
     catch(problem){try{await checkId(id);}catch{setPolling(false);}throw problem;}
   });
@@ -122,6 +126,23 @@ export function ModelWorkspace() {
     }}/>}
     {notice&&<p className="notice" role="status">{notice}</p>}
     {error&&<p className="notice warnBar" role="alert">{error}</p>}
+    {repair&&<section className="settingsGroup" aria-label={t("model.repair")}><h2>{t("model.repair")}</h2><p>{t("model.repairHint")}</p>
+      <button className="ghost" disabled={busy||active||repair.disabled} onClick={()=>{
+        const text=`Repair the following ${repair.language} script. Return only a JSON object with exactly one field, source, containing the complete replacement source string. Do not call tools.\n${JSON.stringify({language:repair.language,source:repair.source},null,2)}`;
+        if(new TextEncoder().encode(text).length>32768){setError(t("model.repairTooLarge"));return;}
+        setRepairBase({source:repair.source,language:repair.language});setRepairRequest("");setCandidate(null);setPrompt(text);setAllowed([]);setError(null);
+      }}>{t("model.repairPrepare")}</button>
+      {repairBase&&!repairCurrent&&<p className="notice warnBar">{t("model.repairStale")}</p>}
+      {repairRequest===requestId&&turn?.state==="completed"&&<button className="ghost" disabled={busy||repair.disabled||!repairCurrent||turn.finish!=="stop"||!turn.content_retained} onClick={()=>{
+        const source=modelRepairSource(turn.text);if(source===null){setError(t("model.repairFormat"));return;}
+        if(source===repairBase?.source){setError(t("model.repairUnchanged"));return;}setCandidate(source);setError(null);
+      }}>{t("model.repairReview")}</button>}
+      {candidate!==null&&repairBase&&<><pre className="modelResponse mono" aria-label={t("model.repairDiff")}>{modelScriptDiff(repairBase.source,candidate)}</pre><p className="hint">{t("model.repairDiffHint")}</p>
+        <button className="primary" disabled={busy||repair.disabled||!repairCurrent} onClick={()=>void action(async()=>{
+          if(await ask({title:t("model.repairApply"),detail:t("model.repairApplyHint"),confirmLabel:t("model.repairApply"),danger:true})===null)return;
+          await repair.onApply(repairBase.source,candidate,repairBase.language);setCandidate(null);setRepairBase(null);setRepairRequest("");setNotice(t("model.repairApplied"));
+        })}>{t("model.repairApply")}</button><button className="ghost" disabled={busy} onClick={()=>setCandidate(null)}>{t("ui.cancel")}</button></>}
+    </section>}
     <section className="settingsGroup modelTask" aria-label={t("model.result")}>
       {turn&&<><div className="modelActions"><h2>{t("model.result")}</h2><span role="status">{t(`model.state.${turn.state}` as Key)}</span></div>
         <p className="hint mono modelDestination">{turn.model} · {turn.request_id}</p>
@@ -144,9 +165,9 @@ export function ModelWorkspace() {
         })}>{t("model.newTask")}</button>}
       </div>}
     </section>
-    <fieldset className="modelTools" disabled={busy||active||editing!==undefined}><legend>{t("model.tools")}</legend><p className="hint">{t("model.toolsHint")}</p>
+    {!repair&&<fieldset className="modelTools" disabled={busy||active||editing!==undefined}><legend>{t("model.tools")}</legend><p className="hint">{t("model.toolsHint")}</p>
       <div>{catalog.map(tool=><label className="check" key={tool.name} title={tool.description}><input type="checkbox" checked={allowed.includes(tool.name)} onChange={e=>setAllowed(items=>e.target.checked?[...items,tool.name]:items.filter(v=>v!==tool.name))}/><span>{tool.name}</span></label>)}</div>
-    </fieldset>
+    </fieldset>}
     <div className="modelComposer"><label htmlFor="model-prompt" className="srOnly">{t("model.prompt")}</label>
       <textarea id="model-prompt" ref={input} value={prompt} maxLength={32768} disabled={busy||active||editing!==undefined} placeholder={t("model.promptHint")} rows={3}
         onChange={e=>setPrompt(e.target.value)} onKeyDown={event=>{if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)&&!event.nativeEvent.isComposing){event.preventDefault();send();}}}/>

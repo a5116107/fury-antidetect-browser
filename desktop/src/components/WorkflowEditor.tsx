@@ -9,6 +9,8 @@ import {WorkflowRecoveryManager} from "./WorkflowRecoveries";
 import {WorkflowIO} from "./WorkflowFields";
 import {WorkflowAddStep,WorkflowStepInspector,WorkflowStepList} from "./WorkflowSteps";
 import {useAsk} from "./Ask";
+import {ModelWorkspace} from "./ModelWorkspace";
+import type {ModelRepair} from "../model";
 
 type Draft=WorkflowEdit;
 export function WorkflowEditor({initial,recovery,onClose,onSaved,onTrial}:{initial:WorkflowDocument;recovery?:WorkflowRecovery;onClose:()=>void;onSaved:(items:WorkflowDocument[])=>void;onTrial:(choice:WorkflowChoice)=>void}){
@@ -19,6 +21,7 @@ export function WorkflowEditor({initial,recovery,onClose,onSaved,onTrial}:{initi
  const lock=useRef(false),leaveFocus=useRef<HTMLElement|null>(null);const draft=history.present,graph=draft.graph,script=graph.script,hasContent=!!script?.source.trim()||graph.steps.length>0,nodes=workflowNodes(graph.steps),current=nodes.find(n=>n.id===selected);
  const [retention,setRetention]=useState<{state:"idle"|"waiting"|"saving"|"retained"|"error";time?:number;error?:string}>({state:recovery?"retained":"idle",time:recovery?.updated_ms});
  const [managing,setManaging]=useState(false);
+ const [modelLoaded,setModelLoaded]=useState(false);
  const [writer]=useState(()=>new WorkflowRecoveryWriter(api.workflows,initial,recovery));
  const closing=useRef(false),alive=useRef(true),autoFailed=useRef(false);const copyOnly=!!recovery?.document_id&&!initial.id&&!document.id;
  const dirty=document.id?JSON.stringify(draft)!==saved:!!(draft.name||draft.notes||nodes.length||graph.inputs.length||graph.outputs.length||!!script||draft.reset_trust);
@@ -47,8 +50,8 @@ export function WorkflowEditor({initial,recovery,onClose,onSaved,onTrial}:{initi
   try{await fn();}catch(e){setProblem(say(e));}finally{lock.current=false;setBusy(false);restoreEditorFocus();}
  };
  const saveDraft=async(asCopy=false)=>{
-  if(document.id&&!dirty&&!asCopy){await writer.discard();return document;}
-  const result=await writer.commit(draft,asCopy||copyOnly),next=result.document;
+  if(document.id&&!latest.current.dirty&&!asCopy){await writer.discard();return document;}
+  const result=await writer.commit(latest.current.draft,asCopy||copyOnly),next=result.document;
   const accepted={name:next.name,notes:next.notes,graph:next.draft,reset_trust:false};
   latest.current={draft:accepted,dirty:false};acceptDocument(next);setHistory(old=>({...old,present:accepted}));setSaved(JSON.stringify(accepted));onSaved(result.items);setRetention({state:"idle"});setNotice(t("wf.saved"));return next;
  };
@@ -69,6 +72,23 @@ export function WorkflowEditor({initial,recovery,onClose,onSaved,onTrial}:{initi
   const result=await api.workflows<{version:number;items:WorkflowDocument[]}>("publish",{id:doc.id,revision:doc.revision});
   const next=result.items.find(f=>f.id===doc.id)!;acceptDocument(next);onSaved(result.items);setNotice(t("wf.published",{n:result.version}));
  });
+ const applyModelRepair:ModelRepair["onApply"]=async(original,source,language)=>{
+  if(lock.current||latest.current.draft.graph.script?.source!==original||latest.current.draft.graph.script.language!==language)throw {code:"model.repairStale"};
+  lock.current=true;setBusy(true);setProblem(null);
+  try{
+   const current=latest.current.draft;
+   const graph={...current.graph,script:{...current.graph.script!,source}};
+   const checked=await api.workflows<{valid:boolean;issues:WorkflowIssue[]}>("validate",{graph});
+   if(!checked.valid)throw {code:checked.issues[0]?.code??"wf.request"};
+   const saved=await saveDraft();
+   const result=await api.workflows<{items:WorkflowDocument[]}>("publish",{id:saved.id,revision:saved.revision});
+   const retained=result.items.find(item=>item.id===saved.id);if(!retained)throw {code:"wf.storage"};
+   acceptDocument(retained);onSaved(result.items);
+   const candidate={...current,graph,reset_trust:true};
+   const checkpoint=await writer.checkpoint(candidate);
+   change(candidate);setRetention({state:"retained",time:checkpoint.updated_ms});setNotice(t("model.repairApplied"));
+  }catch(error){setProblem(say(error));throw error;}finally{lock.current=false;setBusy(false);restoreEditorFocus();}
+ };
  const add=(kind:WorkflowAction["kind"],parent?:string,slot?:"yes"|"no"|"steps")=>{
   if(nodes.length>=100)return;const step=workflowStep(kind,t(`wf.kind.${kind}` as Key));
   if(step.kind==="read"){let n=1;while(graph.inputs.some(i=>i.name===(n===1?"result":`result${n}`))||nodes.some(i=>i.kind==="read"&&i.variable===(n===1?"result":`result${n}`)))n++;step.variable=n===1?"result":`result${n}`;}
@@ -107,6 +127,9 @@ export function WorkflowEditor({initial,recovery,onClose,onSaved,onTrial}:{initi
     if(current.kind==="for_each"&&step.kind==="for_each"&&current.item!==step.item){const renamed=renameWorkflowReferences({...graph,steps:step.steps,outputs:[]},current.item,step.item);next={...next,steps:editWorkflowSteps(next.steps,step.id,n=>n.kind==="for_each"?{...n,steps:renamed.steps}:n)};}
     changeGraph(next);
    }}/>:<p className="taskHint">{t("wf.selectStep")}</p>}
+   {script&&<details className="wfModelPanel" onToggle={event=>{if(event.currentTarget.open)setModelLoaded(true);}}><summary>{t("model.repair")}</summary>
+    {modelLoaded&&<aside aria-label={t("model.repair")}><ModelWorkspace repair={{language:script.language,source:script.source,disabled:busy||!draft.name.trim()||!document.id&&!!document.source,onApply:applyModelRepair}}/></aside>}
+   </details>}
   </aside></div>
   {document.versions.length>0&&<details className="wfVersionHistory"><summary>{t("wf.versions")}</summary><ul>{[...document.versions].reverse().map(version=><li key={version.number}><div><strong>{t("wf.versionLabel",{n:version.number})}</strong><small>{new Date(version.created_ms).toLocaleString()}</small></div><button disabled={busy} onClick={()=>void perform(async()=>{
    if(dirty)await writer.checkpoint(draft);

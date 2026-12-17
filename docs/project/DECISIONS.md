@@ -4551,3 +4551,30 @@ failure matrix; original totals57 now28 verified/18 partial/11 pending. Evidence
 ai-workspace-live-windows.log with actual IDs, states and tools; no secret text.
 The operator chose to keep Docker running, so shared WSL services remain intact.
 Ubuntu startup HCS timeout continues to gate AG12 final Linux layout, not AG11.
+
+### 2026-12-18 · AG12 script repair uses original versions and recovery
+
+The existing script editor now expands the existing ModelWorkspace in its
+inspector. Preparation only fills an editable message; full send review and
+separate apply confirmation remain ordinary native controls. Repair requests
+send no tools. Only a completed, retained, nontruncated JSON source result can
+be previewed against the current source/language. Explicit application validates
+the graph, CAS-saves the original, retains its published version and checkpoints
+the replacement with reset_trust through the original recovery writer. No new
+backup store, execution path, model dependency or automatic script run was added.
+
+Windows final embedded UI passed ordinary controls, cancel/input preservation,
+invalid/UTF-8 oversized/truncated/stale results, exact diff, actual 20-version
+failure, independent original/candidate readback, native restart recovery and
+version-history restoration. New Agent readback confirms original restored,
+untrusted and no remaining recovery points; no execution task exists. Evidence:
+ai-workspace-windows-runtime.log and script/diff/recovery screenshots. Workflow
+tests12/12, TS unused0, assistant regressions, Ruff and Node syntax pass. Existing
+unchanged Rust Desktop83/82 and strict Clippy0 evidence is reused. Installed user
+settings remain unchanged; all new private run/build scratch was released by
+its producing finally blocks. Removed duplicated model-IPC help in place.
+
+User keeps Docker running: no shared WSL restart. Read-only Docker inventory
+found no reusable Fury/GTK Linux environment. Final Linux grid and script native
+observations stay pending Ubuntu restoration; Windows evidence does not waive
+them. AG12 stays partial, original totals57=28V/18P/11pending.

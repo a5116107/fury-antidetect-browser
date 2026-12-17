@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=28V/18P/11pending. AG01 config fix f6bf24c, AG05 independent data/identity reset8d10916 and typed cache987c40b synced; routes14/14, parents retain original gaps (PM§§38.7.2–3/38.15.3).
-AG11 verified: user-selected HTTPS deepseek-v4.1-flash real native inference+MCP PASS (PM§38.22.2); cancel0writes/confirm1profile/model2rounds; secrets+fixture cleanup PASS. AG12 workspacea7e8478 synced; script diff/recovery/sidebar implementation ready (§38.23). Win final UI PASS; Linux prior flow PASS, new long-name grid final check waits Ubuntu HCS_E_CONNECTION_TIMEOUT. User chose preserve Docker: no shared WSL restart. Desktop83/82 strictClippy0. No installed app/user data changed. Next script repair+Windows native verification; Linux after host restores Ubuntu.
+AG11 verified: selected actual model/native MCP PASS (§38.22.2). AG12 Windows script repair/diff/independent confirmation/version-limit protection/restart recovery/old-version restore PASS (§38.23.1); TS unused0, workflow12/12; no autoexecution, fixture cleanup PASS. Desktop83/82 strictClippy0 retained. Linux final grid+script native waits Ubuntu HCS_E_CONNECTION_TIMEOUT; user preserves Docker, no shared WSL restart. No compatible Fury/GTK container found. No installed app/user data changed. Next AG09 trace after user chooses collected fields; Linux after host restores Ubuntu.
 Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8n(3files/251622B) and tools/__pycache__/verify-ai.cpython-311.pyc(32390B). Host/operator releases original native delete; no alternate retry. New runs reclaim their scratch after explicit SQLite close. Historical/unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -57,8 +57,8 @@ Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.
 - AG11 verified: service two OS + selected actual model/native task (§§38.21–22.2).
-  AG12 native workspace partial (§38.22.1): Win final PASS; Linux flow PASS, final
-  layout awaits host restoring Ubuntu; user preserves Docker. Script diff/sidebar ready.
+  AG12 native workspace partial: Win script/diff/version+failure/recovery PASS
+  (§38.23.1); final Linux layout+script await Ubuntu; user preserves Docker.
 - AG13 upgrade/migration fingerprint baseline across cores/machines and legitimate
   change/unknown/mismatch/reseed-invalidated states remain. AG15 dual-core image/
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.

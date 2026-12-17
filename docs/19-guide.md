@@ -626,8 +626,27 @@ blank to keep it, or choose **Remove the saved key** when editing. Changing the
 base URL clears the old key unless you supply a replacement. **Remove
 connection** asks separately and leaves browser profiles and data in place.
 
-The Agent provides the local `ai.*` IPC service behind this workspace. Its
-integration methods follow; no new public HTTP routes or MCP tools are exposed:
+For a script, open **Tasks → Workflows**, edit it and expand **Script repair**.
+The panel uses your saved model connections. **Prepare script message** puts
+the complete current language and source into an editable message; add the
+problem to fix, then review the destination and full message before sending.
+Collapsing the panel keeps its input while the editor remains open. No tools,
+logs or credentials are attached to a repair request.
+
+The model must return only a JSON object with a complete `source` string.
+**Preview script changes** shows removed and added lines, including carriage
+returns and final-newline changes. Malformed, truncated, oversized or unchanged
+results do not replace code. Editing the language or source requires a matching
+request before a replacement can be applied.
+
+**Keep version and apply draft** asks separately, saves and retains the current
+script in **Published versions**, then keeps the replacement as an untrusted
+recovery draft. This does not execute it. After a restart use **Review and
+recover** to reopen that draft; use **Published versions → Use as draft** to
+restore the previous source. Save and review script trust separately before
+running. If the 20-version limit or another save error stops application, the
+original stays saved and the candidate diff remains in the open panel. Resolve
+the reported error and review it before retrying.
 
 The integration uses the desktop's existing protected local IPC, with these
 methods; there are no new public HTTP routes or MCP tools:

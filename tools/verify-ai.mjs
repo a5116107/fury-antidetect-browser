@@ -48,8 +48,9 @@ try {
   await button(theme==='dark'?'Dark':'Light').click();await button('Done').click();
   await button('AI assistants').click();await button('Model workspace').click();
   const area=page.locator('.modelWorkspace'),task=area.getByRole('region',{name:'Task result',exact:true});
-  const cancel=async()=>{await page.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();};
-  const approve=async name=>{const dialog=page.getByRole('dialog');await dialog.getByRole('button',{name,exact:true}).focus();await page.keyboard.press('Enter');};
+  const confirmation=()=>page.locator('.askScrim').getByRole('dialog');
+  const cancel=async()=>{await confirmation().getByRole('button',{name:'Cancel',exact:true}).click();};
+  const approve=async name=>{const dialog=confirmation();await dialog.getByRole('button',{name,exact:true}).focus();await page.keyboard.press('Enter');};
   if(mode==='live'){
     const spec=JSON.parse(readFileSync(0,'utf8'));
     await button('Add connection').click();await area.getByLabel('Connection name',{exact:true}).fill('Selected live acceptance');
@@ -142,6 +143,79 @@ try {
     await edit('plain');await send('Final receipt before the native desktop and Agent restart.');await task.getByRole('status').filter({hasText:/^Completed$/}).waitFor();
     assert.equal((await invoke('profiles')).length,1);
     console.log('AI_WINDOWS_NATIVE_FAILURES: PASS stop; connection edit revokes pending tool; long full preview/cancel; 429; disconnected unknown; new-task confirmation; no repeated profile');
+  } else if(mode==='script'){
+    const original='export async function main(ctx) { return {result:1}; }\n',replacement=original.replace('result:1','result:2');
+    const graph=source=>({inputs:[],outputs:[],steps:[],script:{language:'javascript',source,entrypoint:'main',timeout_ms:30000,use_credentials:false}});
+    const workflows=(action,params={})=>invoke('workflows',{action,params});
+    const saved=await workflows('save',{id:'',revision:0,name:'AI repair fixture',notes:'',graph:graph(original)});
+    const limited=await workflows('save',{id:'',revision:0,name:'AI repair version limit',notes:'',graph:graph(original)});let doc=limited.items.find(item=>item.id===limited.id);
+    for(let i=0;i<20;i++){
+      let result=await workflows('save',{id:doc.id,revision:doc.revision,name:doc.name,notes:'',graph:graph(original+`// retained version ${i}\n`)});doc=result.items.find(item=>item.id===doc.id);
+      result=await workflows('publish',{id:doc.id,revision:doc.revision});doc=result.items.find(item=>item.id===doc.id);
+    }
+    await workflows('save',{id:doc.id,revision:doc.revision,name:doc.name,notes:'',graph:graph(original)});
+    await button('Tasks').click();await button('Workflows').click();
+    const editor=page.getByRole('dialog',{name:'Edit workflow',exact:true}),source=editor.getByRole('textbox',{name:'Script source',exact:true});
+    const open=async name=>{await button(name).click();await editor.locator('.wfModelPanel > summary').click();await area.getByRole('heading',{name:'Model connections',exact:true}).waitFor();};
+    const edit=async model=>{await area.getByRole('button',{name:'Edit connection',exact:true}).click();await area.getByLabel('Model name',{exact:true}).fill(model);await area.getByRole('button',{name:'Save connection',exact:true}).click();await area.getByLabel('Model name',{exact:true}).waitFor({state:'detached'});};
+    const send=async()=>{
+      await area.getByRole('button',{name:'Prepare script message',exact:true}).click();
+      const previous=await page.evaluate(()=>JSON.parse(localStorage.getItem('fury.ai.latest')||'null')?.request_id);
+      await area.getByRole('button',{name:'Review and send',exact:true}).click();
+      assert.ok((await confirmation().innerText()).includes(original.trim()),'Send review contains the full original source');
+      await approve('Review and send');await page.waitForFunction(previous=>JSON.parse(localStorage.getItem('fury.ai.latest')||'null')?.request_id!==previous,previous);
+      await task.getByRole('status').filter({hasText:/^Completed$/}).waitFor();
+    };
+    const preview=()=>area.getByRole('button',{name:'Preview script changes',exact:true}),apply=()=>area.getByRole('button',{name:'Keep version and apply draft',exact:true});
+    const read=async id=>(await workflows('list')).items.find(item=>item.id===id);
+    await open('AI repair version limit');await edit('repair');await send();await preview().click();await apply().click();await approve('Keep version and apply draft');
+    await editor.locator('.wfEditorFeedback[role=alert]').waitFor();
+    assert.equal((await read(doc.id)).versions.length,20);assert.equal((await read(doc.id)).draft.script.source,original);
+    assert.equal(await source.inputValue(),original);assert.ok(await area.getByLabel('Script changes',{exact:true}).isVisible(),'Failed retention keeps the candidate diff');
+    assert.match(await editor.locator('.wfEditorFeedback').innerText(),/20|version/i,'Actual retained-version limit is reported');
+    await editor.locator('.wfEditorFoot').getByRole('button',{name:'Close',exact:true}).click();await editor.waitFor({state:'detached'});
+    console.log('AI_WINDOWS_SCRIPT_FAILURE: PASS actual 20-version limit prevents replacement; original and reviewed candidate retained');
+    await open('AI repair fixture');await source.fill('// '+'界'.repeat(12000));await area.getByRole('button',{name:'Prepare script message',exact:true}).click();
+    await area.getByRole('alert').filter({hasText:/message limit/}).waitFor();assert.equal((await read(saved.id)).draft.script.source,original);
+    await source.fill(original);await edit('repair_bad');await area.getByRole('button',{name:'Prepare script message',exact:true}).click();
+    const prepared=await area.getByLabel('Message',{exact:true}).inputValue();assert.ok(prepared.includes('result:1'));
+    await editor.locator('.wfModelPanel > summary').click();await editor.locator('.wfModelPanel > summary').click();assert.equal(await area.getByLabel('Message',{exact:true}).inputValue(),prepared,'Collapsing preserves input');
+    await area.getByRole('button',{name:'Review and send',exact:true}).click();assert.ok((await confirmation().innerText()).includes(original.trim()));await cancel();
+    assert.equal(await area.getByLabel('Message',{exact:true}).inputValue(),prepared);await send();await preview().click();
+    await area.getByRole('alert').filter({hasText:/JSON object/}).waitFor();assert.equal(await source.inputValue(),original);assert.equal((await read(saved.id)).versions.length,0);
+    await edit('repair_truncated');await send();assert.ok(await preview().isDisabled(),'Truncated response never enables a script preview');assert.equal(await source.inputValue(),original);
+    await edit('repair');await send();await source.fill(original+'// edited while reviewing\n');assert.ok(await preview().isDisabled());
+    await area.getByText('The script has changed. Prepare and review a new request before applying a result.',{exact:true}).waitFor();
+    await source.fill(original);await send();await preview().click();
+    const diff=area.getByLabel('Script changes',{exact:true});assert.ok((await diff.innerText()).includes('-'+original.trim()));assert.ok((await diff.innerText()).includes('+'+replacement.trim()));
+    await diff.scrollIntoViewIfNeeded();await page.screenshot({path:resolve('dist-win/ai-workspace-windows-script-diff-light.png')});
+    await apply().click();await cancel();assert.equal((await read(saved.id)).versions.length,0);assert.equal(await source.inputValue(),original);
+    await apply().click();await approve('Keep version and apply draft');await editor.locator('.wfEditorFeedback[role=status]').filter({hasText:/Original version retained/}).waitFor();
+    assert.equal(await source.inputValue(),replacement);const retained=await read(saved.id);assert.equal(retained.versions.length,1);assert.equal(retained.versions[0].graph.script.source,original);assert.equal(retained.draft.script.source,original);
+    const recovery=(await workflows('list')).recoveries.find(item=>item.name==='AI repair fixture');assert.ok(recovery);
+    const buffer=(await workflows('recovery.read',{id:recovery.id,revision:recovery.revision})).recovery;
+    assert.equal(buffer.content.graph.script.source,replacement);assert.equal(buffer.content.reset_trust,true);assert.equal(retained.script_trust,undefined);
+    assert.equal((await invoke('profiles')).length,1);assert.equal((await invoke('farm_list')).farms.length,0,'Repair never creates an execution task');
+    console.log('AI_WINDOWS_SCRIPT_REPAIR: PASS ordinary prepare/collapse/review/cancel, malformed/oversize/truncated/stale rejection, exact diff, separate apply confirmation, original version and untrusted candidate independently read back');
+  } else if(mode==='script-reopen'){
+    const original='export async function main(ctx) { return {result:1}; }\n',replacement=original.replace('result:1','result:2');
+    const workflows=(action,params={})=>invoke('workflows',{action,params});
+    await button('Tasks').click();await button('Workflows').click();
+    const row=page.locator('.wfRecoveryList > li').filter({hasText:'AI repair fixture'});await row.getByRole('button',{name:'Review and recover',exact:true}).click();
+    const editor=page.getByRole('dialog',{name:'Edit workflow',exact:true}),source=editor.getByRole('textbox',{name:'Script source',exact:true});assert.equal(await source.inputValue(),replacement);
+    await editor.locator('.wfModelPanel > summary').click();await area.getByRole('heading',{name:'Model connections',exact:true}).waitFor();
+    await area.getByRole('button',{name:'Prepare script message',exact:true}).click();await area.getByLabel('Message',{exact:true}).focus();await page.keyboard.press('Control+Enter');
+    assert.ok((await confirmation().innerText()).includes('result:2'));await cancel();
+    await area.getByRole('heading',{name:'Model connections',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:resolve('dist-win/ai-workspace-windows-script-recovery-dark.png')});
+    await editor.locator('.wfVersionHistory > summary').click();await editor.getByRole('button',{name:'Use as draft',exact:true}).click();await approve('Use as draft');assert.equal(await source.inputValue(),original);
+    await editor.locator('.wfEditorFoot').getByRole('button',{name:'Save draft',exact:true}).click();
+    await editor.locator('.wfEditorHead [role=status]').filter({hasText:/^Draft saved/}).waitFor();
+    await editor.locator('.wfEditorFoot').getByRole('button',{name:'Close',exact:true}).click();await editor.waitFor({state:'detached'});
+    const library=await workflows('list'),doc=library.items.find(item=>item.name==='AI repair fixture');assert.equal(doc.draft.script.source,original);assert.equal(doc.versions[0].graph.script.source,original);assert.equal(doc.script_trust,undefined);
+    assert.ok(!library.recoveries.some(item=>item.name==='AI repair fixture'),'Saving restored original consumes its recovery');
+    assert.equal((await invoke('profiles')).length,1);
+    await button('AI assistants').click();await button('Model workspace').click();
+    console.log('AI_WINDOWS_SCRIPT_REOPEN: PASS actual native restart recovers the untrusted replacement; ordinary version history restores the original, saved draft independently read back without replay or execution');
   } else if(mode==='reopen'){
     await task.getByRole('status').filter({hasText:/^Completed$/}).waitFor();
     assert.equal((await invoke('profiles')).length,1);await button('Check this receipt').click();
@@ -162,7 +236,7 @@ try {
   }
   const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth+1,wide:[...document.querySelectorAll('.modelWorkspace input:not([type=checkbox]),.modelComposer,.modelPending')].filter(el=>el.getBoundingClientRect().right>innerWidth+1).length}));
   assert.deepEqual(layout,{overflow:false,wide:0});
-  const message=area.getByLabel('Message',{exact:true});if(await message.isEnabled()&&await area.getByLabel('Choose a connection',{exact:true}).count()){await message.fill('Keyboard focus fixture draft.');await message.focus();await page.keyboard.press('Tab');await button('Review and send').evaluate(el=>{if(document.activeElement!==el)throw new Error('Tab reaches the enabled send review action');});}
+  const message=area.getByLabel('Message',{exact:true});if(await message.isEnabled()&&await area.getByLabel('Choose a connection',{exact:true}).count()){await message.fill('Keyboard focus fixture draft.');await message.focus();await page.keyboard.press('Tab');await area.getByRole('button',{name:'Review and send',exact:true}).evaluate(el=>{if(document.activeElement!==el)throw new Error('Tab reaches the enabled send review action');});}
   await area.getByRole('heading',{name:'Model connections',exact:true}).scrollIntoViewIfNeeded();
   await page.screenshot({path:resolve(`dist-win/ai-workspace-windows-${mode}-${theme}.png`)});
   if(mode==='flow'||mode==='layout'){await area.locator('.modelComposer').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(`dist-win/ai-workspace-windows-${mode}-${theme}-composer.png`)});}

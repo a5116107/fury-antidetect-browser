@@ -4578,3 +4578,39 @@ AG11原合同已达到，现为verified；Windows真实推理结合两端已通�
 与候选独立读回、重开恢复、旧版本恢复、并发源码变化和格式错误／超限／截断；
 两主题／键盘／900／1280及TS／既有工作流回归。Linux观察在Docker保持运行的
 既定约束下等待Ubuntu恢复；真实推理按§38.22.2独立验证，不以协议夹具冒充模型。
+
+#### 38.23.1 Windows 脚本修复、失败保留与重启恢复已验证（2026-12-18）
+
+最终嵌入Tauri UI＋真实Agent，普通控件进入Tasks／Workflows／Script repair，
+验证准备完整消息、收起再展开保留输入、发送全文预览／取消、快捷键打开预览、
+严格JSON空源码拒绝、UTF-8消息超限、截断终态禁用应用、编辑源码使结果失效。
+有效结果显示完整移除／新增段，取消独立应用确认不保存版本、不改原稿；确认后
+原草稿保存在Published versions，候选只写未信任恢复缓冲，不触发脚本执行。
+
+通过原IPC独立读回原版本、原稿和reset_trust候选；正常关闭桌面及Agent后重启，
+Review and recover恢复候选，再从Published versions／Use as draft还原原稿并保存。
+另一实例预置20个发布版本，实际触发wf.versionLimit；原稿及20版本保持，候选差异
+仍可读，未伪造应用成功。新Agent再次读回原稿及版本匹配、无信任、无残余恢复点；
+协议监听核对每次修复tools为空、max_tokens4096，任务列表无自动执行项。
+
+```text
+node tools/test-workflows.mjs: 12 passed / 0 failed / 0 skipped
+TypeScript --noEmit --noUnusedLocals --noUnusedParameters: exit 0
+tools/test-assistants.mjs: accessibility / capture-context PASS
+Python Ruff / Node syntax: PASS
+AI_WINDOWS_SCRIPT_FAILURE: PASS
+AI_WINDOWS_SCRIPT_REPAIR: PASS
+AI_WINDOWS_SCRIPT_REOPEN: PASS
+AI_SCRIPT_DATA: PASS
+AI_NATIVE_DATA: PASS
+AI_NATIVE_CLEANUP: PASS
+```
+
+证据为dist-win/ai-workspace-windows-runtime.log及同前缀script截图；900明色／1280
+暗色与键盘、无横溢出、页面／网络错误检查通过。已查看实际差异及恢复截图。
+最终Desktop SHA256为1dd5e71c0de00c3eb5444710807da0e48bc0f374bbcd5a34b3916fb75d0a6237；
+Agent为f1842882a8b47717d401c93261a10aaed1f4a041d84e0844ab63e1d41a400c32。
+未改Rust服务，沿用§38.22.1双平台Desktop83/82及strict Clippy0证据；不重复声称
+新Linux UI已验收。Ubuntu仍在启动前HCS超时，用户明确保留Docker；只读核对未发现
+可复用的Fury／GTK Linux容器，不启动新容器、不重启共享WSL。AG12保持partial，
+仅最终Linux布局及脚本修复原生观察待宿主恢复Ubuntu后执行。57项仍28V/18P/11pending。

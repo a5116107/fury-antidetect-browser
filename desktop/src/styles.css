@@ -3584,3 +3584,6 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 .modelComposerActions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--s-3); margin-top:var(--s-3); }
 .modelComposerActions > span { min-width:0; overflow-wrap:anywhere; flex:1 1 160px; }
 .modelWorkspace .askScrim .palette { max-height:85vh !important; overflow-y:auto; }
+.wfModelPanel { margin-block-start:var(--s-4); border-top:1px solid var(--line); padding-block-start:var(--s-3); }
+.wfModelPanel > summary { cursor:pointer; font-weight:600; padding-block:var(--s-2); }
+.wfModelPanel .modelWorkspace { padding-block:var(--s-3); }

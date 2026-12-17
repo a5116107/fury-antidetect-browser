@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const modelEnglish = {
+  "model.repair":"Script repair", "model.repairHint":"Prepare a message from this script, then add the issue you want to fix. Review all text before sending. No tools or logs are attached.",
+  "model.repairPrepare":"Prepare script message", "model.repairTooLarge":"This script exceeds the model message limit. Edit a smaller script before preparing a repair.",
+  "model.repairStale":"The script has changed. Prepare and review a new request before applying a result.",
+  "model.repairReview":"Preview script changes", "model.repairFormat":"Expected a JSON object with only a nonempty source string of at most 48 KiB. The script has not changed.",
+  "model.repairUnchanged":"The returned source matches the current script. There are no changes to apply.",
+  "model.repairDiff":"Script changes", "model.repairDiffHint":"− removes a line; + adds a line. ␍ marks a carriage return. Review the entire changed block.",
+  "model.repairApply":"Keep version and apply draft", "model.repairApplyHint":"Save the current script and retain it in version history, then keep the reviewed replacement as an untrusted recovery draft. This does not run the script. Review and trust it separately before running.",
+  "model.repairApplied":"Original version retained; replacement kept as an untrusted draft. Use version history to restore the original.",
   "model.workspace":"Model workspace", "model.external":"External assistants", "model.connections":"Model connections",
   "model.empty":"Add your model connection to start.", "model.local":"Your local service can run without a key. Other endpoints require HTTPS and confirmation.",
   "model.new":"Add connection", "model.edit":"Edit connection", "model.name":"Connection name", "model.address":"Base URL",
@@ -44,6 +52,14 @@ export const modelEnglish = {
 } as const;
 
 export const modelChinese: Record<keyof typeof modelEnglish, string> = {
+  "model.repair":"脚本辅助修复", "model.repairHint":"从当前脚本准备消息，再补充需要修复的问题。发送前请核对完整文字，不自动附工具或日志。",
+  "model.repairPrepare":"准备脚本消息", "model.repairTooLarge":"当前脚本超过模型消息上限，请先编辑较小的脚本再准备修复。",
+  "model.repairStale":"脚本已变化，请重新准备并核对请求后再应用结果。",
+  "model.repairReview":"预览脚本差异", "model.repairFormat":"结果须为仅含 source 的 JSON 对象，source 为非空且不超过 48 KiB 的字符串。脚本保持原状。",
+  "model.repairUnchanged":"返回源码与当前脚本相同，没有需要应用的变更。",
+  "model.repairDiff":"脚本差异", "model.repairDiffHint":"− 表示移除一行，+ 表示新增一行，␍ 标记回车符。请完整核对变更段。",
+  "model.repairApply":"保留版本并应用草稿", "model.repairApplyHint":"先保存当前脚本并保留历史版本，再将核对后的替换内容保留为未信任恢复草稿。此操作不运行脚本，运行前仍须独立审查和信任。",
+  "model.repairApplied":"已保留原版本，替换内容为未信任草稿；可从版本历史恢复原脚本。",
   "model.workspace":"模型工作区", "model.external":"外部助手连接", "model.connections":"模型连接",
   "model.empty":"添加你自己的模型连接后开始。", "model.local":"本地服务可不填密钥；其他地址需要 HTTPS 并单独确认。",
   "model.new":"添加连接", "model.edit":"编辑连接", "model.name":"连接名称", "model.address":"服务基础地址",

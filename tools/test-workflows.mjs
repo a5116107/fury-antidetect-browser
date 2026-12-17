@@ -10,6 +10,23 @@ const {workflowStep,workflowVariables,workflowNodes,editWorkflowSteps,moveWorkfl
 const label=k=>k;
 const recoveryCode=ts.transpileModule(readFileSync('desktop/src/workflowRecovery.ts','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
 const {WorkflowRecoveryWriter}=await import('data:text/javascript;base64,'+Buffer.from(recoveryCode).toString('base64'));
+const modelCode=ts.transpileModule(readFileSync('desktop/src/model.ts','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const {modelRepairSource,modelScriptDiff}=await import('data:text/javascript;base64,'+Buffer.from(modelCode).toString('base64'));
+test('model repair accepts only complete source JSON within the UTF-8 script limit',()=>{
+ const source='export async function main(ctx) { return {result:2}; }\n';
+ assert.equal(modelRepairSource(JSON.stringify({source})),source);
+ for(const value of [null,[],true,1,'source',{},{source:''},{source:' \n'},{source:1},{source:null},{source:'a\0b'},{source,tools:[]}])assert.equal(modelRepairSource(JSON.stringify(value)),null);
+ for(const text of ['```json\n'+JSON.stringify({source})+'\n```','{"source":"unfinished',JSON.stringify({source})+' trailing'])assert.equal(modelRepairSource(text),null);
+ assert.equal(modelRepairSource(JSON.stringify({source:'界'.repeat(16384)})),'界'.repeat(16384));
+ assert.equal(modelRepairSource(JSON.stringify({source:'界'.repeat(16385)})),null,'The limit counts bytes, not JavaScript characters');
+});
+test('script diff retains exact changed text, CRLF and final-newline differences',()=>{
+ assert.equal(modelScriptDiff('a\nb\nc\n','a\nB\nc\n'),'@@ -2,1 +2,1 @@\n a\n-b\n+B\n c\n ');
+ assert.equal(modelScriptDiff('a\r\nb\r\n','a\nb\n'),'@@ -1,2 +1,2 @@\n-a␍\n-b␍\n+a\n+b\n ');
+ assert.equal(modelScriptDiff('a','a\n'),'@@ -2,0 +2,1 @@\n a\n+');
+ assert.equal(modelScriptDiff('a\n','a'),'@@ -2,1 +2,0 @@\n a\n-');
+ assert.equal(modelScriptDiff('one\nold\nkept\nremoved\nend','one\nnew\nkept\nadded\nend'),'@@ -2,3 +2,3 @@\n one\n-old\n-kept\n-removed\n+new\n+kept\n+added\n end');
+});
 const defer=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 const content=name=>({name,notes:'',graph:{steps:[],inputs:[],outputs:[]},reset_trust:false});
 const document={id:'original',revision:2,name:'Saved',notes:'',draft:content('').graph,versions:[]};
