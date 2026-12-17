@@ -299,6 +299,7 @@ def run(args):
 
 
 def native_windows(args, agent, home, server):
+    live = getattr(args, 'live_request', None)
     with socket.socket() as reservation:
         reservation.bind(('127.0.0.1', 0))
         port = reservation.getsockname()[1]
@@ -308,7 +309,7 @@ def native_windows(args, agent, home, server):
            'WEBVIEW2_USER_DATA_FOLDER': str(home / 'webview')}
     resize = runpy.run_path(str(HERE / 'verify-proxy-session.py'))['window_size']
     with (home / 'desktop.log').open('wb') as log:
-        for phase in range(2):
+        for phase in range(1 if live else 2):
             app = None
             try:
                 if phase:
@@ -330,12 +331,15 @@ def native_windows(args, agent, home, server):
                 modes = [('reopen', 'dark', 1280, 800), ('remove', 'light', 900, 560)] if phase else [
                     ('flow', 'dark', 1280, 800), ('layout', 'dark', 900, 560),
                     ('layout', 'light', 1280, 800), ('failures', 'light', 900, 560)]
+                if live:
+                    modes = [('live', 'dark', 1280, 800)]
                 for mode, theme, width, height in modes:
                     resize(app.pid, width, height)
-                    before = len(server.calls)
+                    before = len(server.calls) if server else 0
                     subprocess.run(['node', str(HERE / 'verify-ai.mjs'), endpoint, mode, str(home),
-                                    f'http://127.0.0.1:{server.server_port}/v1', theme],
-                                   env=env, cwd=HERE.parent, check=True, timeout=150)
+                                    live['base_url'] if live else f'http://127.0.0.1:{server.server_port}/v1', theme],
+                                   input=json.dumps(live).encode() if live else None,
+                                   env=env, cwd=HERE.parent, check=True, timeout=240 if live else 150)
                     if mode in ('layout', 'reopen', 'remove'):
                         assert len(server.calls) == before, 'Read-only UI actions never resend model traffic'
             finally:
@@ -605,6 +609,33 @@ def run_desktop(args):
     print('AI_NATIVE_CLEANUP: PASS (owned app/Agent/model listener and scratch released)', flush=True)
 
 
+def run_live(args):
+    assert os.name == 'nt' and args.desktop, 'Live native acceptance requires the selected Windows desktop'
+    spec = json.load(sys.stdin)
+    assert set(spec) == {'base_url', 'model', 'key'} and spec['base_url'].startswith('https://')
+    args.live_request = spec
+    with helpers['fixture_home']('fury-ai-live-') as directory:
+        root = Path(directory)
+        home = root / 'agent'
+        home.mkdir()
+        agent = helpers['Agent'](args.agent, root / 'no-browser-core', home, native_endpoint=True)
+        before = helpers['desktop_config_digest']()
+        try:
+            agent.start()
+            native_windows(args, agent, home, None)
+            print('AI_LIVE_NATIVE: PASS (selected real model, native confirmed sends/tool, no user data)', flush=True)
+        finally:
+            agent.stop()
+            assert helpers['desktop_config_digest']() == before
+            for path in home.iterdir():
+                if path.is_file():
+                    assert spec['key'].encode() not in path.read_bytes(), 'No live model key in DB/WAL/logs'
+            args.live_request = None
+            spec.clear()
+    assert not root.exists()
+    print('AI_LIVE_CLEANUP: PASS (isolated live credentials/data/processes released)', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--agent', type=Path, required=True)
@@ -612,6 +643,7 @@ def main():
     parser.add_argument('--desktop', type=Path)
     parser.add_argument('--build-ui', action='store_true')
     parser.add_argument('--virtual-display', action='store_true')
+    parser.add_argument('--live', action='store_true', help='Explicit selected service JSON via stdin; credentials never in arguments')
     args = parser.parse_args()
     args.agent = args.agent.resolve()
     if args.desktop:
@@ -625,6 +657,9 @@ def main():
             print('AI_DESKTOP_SHA256:', hashlib.file_digest(binary, 'sha256').hexdigest(), flush=True)
     with args.agent.open('rb') as binary:
         print('AI_AGENT_SHA256:', hashlib.file_digest(binary, 'sha256').hexdigest(), flush=True)
+    if args.live:
+        run_live(args)
+        return
     if os.name != 'nt' and not args.session_root:
         linux = runpy.run_path(str(HERE / 'verify-linux.py'))
         with helpers['fixture_home']('fury-ai-session-') as directory:

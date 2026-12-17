@@ -4534,3 +4534,20 @@ scratch is reclaimed in the producing finally blocks; protected host-rejected
 paths keep their prior release owners. AG12 is partial: original script diff /
 recovery, collapsible panel and actual inference remain. Original totals57 =
 27 verified /19 partial /11 pending, without new parent IDs or waived criteria.
+
+
+### 2026-12-18 · AG11 actual selected model verified
+
+The operator explicitly selected the HTTPS service/model and supplied a key.
+Native Windows controls saved the explicit destination, tested the service,
+reviewed/sent randomized arithmetic+nonce and got its expected answer. The real
+model requested fury_create_profiles; cancelling made zero writes, independent
+confirmation created exactly one isolated fixture profile, the original MCP
+result returned to the model and the second round completed. Key passed only
+through process stdin/native password editor; no key in source, arguments,
+DB/WAL/logs or evidence. Connection removed and private processes/data released.
+This closes AG11's actual-inference gap on top of the two-OS service/vault and
+failure matrix; original totals57 now28 verified/18 partial/11 pending. Evidence:
+ai-workspace-live-windows.log with actual IDs, states and tools; no secret text.
+The operator chose to keep Docker running, so shared WSL services remain intact.
+Ubuntu startup HCS timeout continues to gate AG12 final Linux layout, not AG11.

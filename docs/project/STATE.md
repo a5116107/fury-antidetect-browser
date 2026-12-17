@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
-Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/19P/11pending. AG01 config fix f6bf24c, AG05 independent data/identity reset8d10916 and typed cache987c40b synced; routes14/14, parents retain original gaps (PM§§38.7.2–3/38.15.3).
-AG11 service49a2a80 synced; actual inference awaits chosen endpoint/model. AG12 native workspace (§38.22): Win final flow/layout PASS; Linux flow PASS, long-name grid fix final layout awaits Ubuntu startup recovery (HCS_E_CONNECTION_TIMEOUT; /bin/true and scoped Ubuntu restart failed; Docker unchanged). Desktop83/82 strictClippy0, TS/assistant/Ruff PASS. No installed app/user data changed. Next verify/save workspace+Fork, continue original script diff/recovery/sidebar. Shared WSL restart awaits operator impact decision. EW13 locks/core-source gaps retained.
+Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=28V/18P/11pending. AG01 config fix f6bf24c, AG05 independent data/identity reset8d10916 and typed cache987c40b synced; routes14/14, parents retain original gaps (PM§§38.7.2–3/38.15.3).
+AG11 verified: user-selected HTTPS deepseek-v4.1-flash real native inference+MCP PASS (PM§38.22.2); cancel0writes/confirm1profile/model2rounds; secrets+fixture cleanup PASS. AG12 workspacea7e8478 synced; script diff/recovery/sidebar implementation ready (§38.23). Win final UI PASS; Linux prior flow PASS, new long-name grid final check waits Ubuntu HCS_E_CONNECTION_TIMEOUT. User chose preserve Docker: no shared WSL restart. Desktop83/82 strictClippy0. No installed app/user data changed. Next script repair+Windows native verification; Linux after host restores Ubuntu.
 Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8n(3files/251622B) and tools/__pycache__/verify-ai.cpython-311.pyc(32390B). Host/operator releases original native delete; no alternate retry. New runs reclaim their scratch after explicit SQLite close. Historical/unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -15,8 +15,8 @@ Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8
   recovery/shell retry (§37.2) pass. Manual backups only, as chosen.
 - EW26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/EW11–14/EW21/EW22
   (10); pending EW23–26 (4). [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md)
-  §§38.1/39.1 retains original acceptance. AG original17: verified AG06/07/08/16 (4), partial
-  AG01/05/09/11/12/14 (6), pending AG02–04/AG10/AG13/AG15/AG17 (7); see PM §38.5.
+  §§38.1/39.1 retains original acceptance. AG original17: verified AG06/07/08/11/16 (5), partial
+  AG01/05/09/12/14 (5), pending AG02–04/AG10/AG13/AG15/AG17 (7); see PM §38.5.
 - PV5/PV6 protocol/import/exit-country grouping were verified, installed and Fork-
   delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/
   locks/revocation/rotation and same-WebView A/B/A/B/A account/org isolation passed
@@ -56,9 +56,9 @@ Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8
 - AG09 local tabs/fields/upload/network/console/HAR/client upgrade verified; Firefox
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.
-- AG11 model service verified (PM§38.21), actual inference awaits chosen endpoint.
+- AG11 verified: service two OS + selected actual model/native task (§§38.21–22.2).
   AG12 native workspace partial (§38.22.1): Win final PASS; Linux flow PASS, final
-  layout awaits WSL recovery/permission to interrupt Docker. Script diff/sidebar ready.
+  layout awaits host restoring Ubuntu; user preserves Docker. Script diff/sidebar ready.
 - AG13 upgrade/migration fingerprint baseline across cores/machines and legitimate
   change/unknown/mismatch/reseed-invalidated states remain. AG15 dual-core image/
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.

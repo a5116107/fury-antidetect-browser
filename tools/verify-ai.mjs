@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {readFileSync} from 'node:fs';
+import {randomInt} from 'node:crypto';
 
 const [endpoint,mode,,baseUrl,theme='dark']=process.argv.slice(2);
 if(mode==='webkit-layout'){
@@ -48,7 +50,40 @@ try {
   const area=page.locator('.modelWorkspace'),task=area.getByRole('region',{name:'Task result',exact:true});
   const cancel=async()=>{await page.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();};
   const approve=async name=>{const dialog=page.getByRole('dialog');await dialog.getByRole('button',{name,exact:true}).focus();await page.keyboard.press('Enter');};
-  if(mode==='flow'){
+  if(mode==='live'){
+    const spec=JSON.parse(readFileSync(0,'utf8'));
+    await button('Add connection').click();await area.getByLabel('Connection name',{exact:true}).fill('Selected live acceptance');
+    await area.getByLabel('Base URL',{exact:true}).fill(baseUrl);await area.getByLabel('Model name',{exact:true}).fill(spec.model);
+    await area.getByLabel('API key',{exact:true}).fill(spec.key);await button('Save connection').click();await approve('Save connection');spec.key='';
+    await area.getByText('Connection saved',{exact:true}).waitFor();
+    const final=async(previous=null)=>{
+      const deadline=Date.now()+125000;let turn;
+      while(Date.now()<deadline){
+        const ref=await page.evaluate(()=>JSON.parse(localStorage.getItem('fury.ai.latest')||'null'));
+        if(ref&&ref.request_id!==previous){try{turn=await invoke('assistants_model',{method:'turn.status',request:{request_id:ref.request_id}});}catch{}if(turn&&['completed','failed','cancelled','unknown','awaiting_confirmation'].includes(turn.state))break;}
+        await new Promise(resolve=>setTimeout(resolve,250));
+      }
+      assert.ok(turn&&['completed','failed','cancelled','unknown','awaiting_confirmation'].includes(turn.state),'Bounded real model completion');
+      console.log('AI_LIVE_RECEIPT:',JSON.stringify({request_id:turn.request_id,model:turn.model,state:turn.state,code:turn.code,steps:turn.steps,tools:turn.tools.map(t=>({name:t.name,state:t.state}))}));return turn;
+    };
+    const send=async text=>{const previous=await page.evaluate(()=>JSON.parse(localStorage.getItem('fury.ai.latest')||'null')?.request_id);await area.getByLabel('Message',{exact:true}).fill(text);await button('Review and send').click();await approve('Review and send');return final(previous);};
+    await button('Test model').click();await approve('Test model');assert.equal((await final()).state,'completed','Actual selected model connection test');
+    const a=randomInt(1000,9999),b=randomInt(1000,9999),marker='NATIVE_'+randomInt(100000,999999);
+    const result=await send(`Calculate ${a}+${b}. Reply exactly with ${marker}:${a+b}, without any other text.`);
+    assert.equal(result.state,'completed');assert.ok(result.text.includes(`${marker}:${a+b}`),'Real model produces the requested arithmetic result and nonce');
+    console.log('AI_LIVE_INFERENCE: PASS actual selected model SSE arithmetic/nonce response, ordinary native review and send');
+    await area.getByRole('checkbox',{name:'fury_create_profiles',exact:true}).check();
+    let turn=await send('Call fury_create_profiles exactly once with name "Live AI acceptance fixture" and count 1. This is an isolated local test. After its result reply DONE. Do not call any other tool.');
+    assert.equal(turn.state,'awaiting_confirmation','Real model offers the selected environment creation tool');
+    assert.equal(turn.pending.name,'fury_create_profiles');assert.equal(turn.pending.arguments.name,'Live AI acceptance fixture');
+    assert.equal((await invoke('profiles')).length,0);await button('Review tool call').click();await cancel();assert.equal((await invoke('profiles')).length,0);
+    await button('Review tool call').click();await approve('Execute confirmed tool');await button('Review tool call').waitFor({state:'detached'});turn=await final();assert.equal(turn.state,'completed');
+    assert.deepEqual(turn.tools.map(tool=>({name:tool.name,state:tool.state})),[{name:'fury_create_profiles',state:'completed'}]);
+    assert.equal((await invoke('profiles')).length,1);assert.equal((await invoke('profiles'))[0].name,'Live AI acceptance fixture');
+    console.log('AI_LIVE_CONFIRMED_MCP: PASS actual inference chose allowed tool, cancel made zero writes, confirm created exactly one actual local environment, result returned to model');
+    await button('Remove connection').click();await approve('Remove connection');await area.getByText('Add your model connection to start.',{exact:true}).waitFor();
+    assert.deepEqual((await invoke('assistants_model',{method:'connections.list',request:{}})).connections,[]);
+  } else if(mode==='flow'){
     await area.getByText('Add your model connection to start.',{exact:true}).waitFor();
     assert.ok(await button('Review and send').isDisabled());
     await button('Add connection').click();
