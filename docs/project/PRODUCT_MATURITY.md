@@ -4608,7 +4608,8 @@ AI_NATIVE_CLEANUP: PASS
 
 证据为dist-win/ai-workspace-windows-runtime.log及同前缀script截图；900明色／1280
 暗色与键盘、无横溢出、页面／网络错误检查通过。已查看实际差异及恢复截图。
-最终Desktop SHA256为1dd5e71c0de00c3eb5444710807da0e48bc0f374bbcd5a34b3916fb75d0a6237；
+含EW§44.22缩放与连接选择修复的同产物完整回归通过；24组合与原基线见该节。
+最终Desktop SHA256为6fe8f12affc7e6506db7ea745028c8af944e0833814adf3dbab104229fc81cf3；
 Agent为f1842882a8b47717d401c93261a10aaed1f4a041d84e0844ab63e1d41a400c32。
 未改Rust服务，沿用§38.22.1双平台Desktop83/82及strict Clippy0证据；不重复声称
 新Linux UI已验收。Ubuntu仍在启动前HCS超时，用户明确保留Docker；只读核对未发现

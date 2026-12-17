@@ -4578,3 +4578,32 @@ User keeps Docker running: no shared WSL restart. Read-only Docker inventory
 found no reusable Fury/GTK Linux environment. Final Linux grid and script native
 observations stay pending Ubuntu restoration; Windows evidence does not waive
 them. AG12 stays partial, original totals57=28V/18P/11pending.
+
+### 2026-12-18 · EW24 workflow editor zoom and valid model selection
+
+The actual Windows editor at900x560/150% reached right1302/bottom780 because
+viewport units were scaled again. The existing scrim now bounds the editor and
+model confirmations by percentage; the editor retains a usable scrollport.
+Its original980/1100 breakpoints now follow the editor's actual inline width,
+preserving the normal wide layout and a readable single column after zoom.
+The step-label assertion also failed against the prior build: inherited button
+nowrap painted text into move/delete controls. Labels now wrap in place.
+
+The same native sequence removed and recreated a model connection, then reopened
+script repair. A retained receipt's deleted connection ID previously survived
+refresh and disabled sending. Refresh preserves valid choices, falls back to
+the first existing connection or empty, and never replays the retained request.
+No new model transport, dependency, editor, execution or backup path was added.
+
+Final embedded Desktop6fe8f12a and the unchanged Agent passed all24 native
+dark/light x900/1280 x100/150/200% graph/script observations: real bounds, step
+text/action separation, Tab, Escape/focus return, full send review and separate
+apply cancellation, unchanged source/versions, stale connection recovery, no
+page/network errors. The same final product passed the complete native model
+and script failure/version-limit/restart/version-restore regression. Frontend
+13/13, TS unused0, Ruff and Node syntax pass. Failed baseline logs and final
+screenshots remain minimal evidence under existing dist-win; producing finally
+blocks reclaimed all new private processes/listeners/build/database scratch.
+Installed settings were unchanged. Linux grid/script/zoom remains open until
+Ubuntu recovers; the user's Docker-preservation choice and protected historical
+delete paths remain intact. Original57 totals stay28V/18P/11pending.

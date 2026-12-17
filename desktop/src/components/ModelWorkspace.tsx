@@ -57,7 +57,7 @@ export function ModelWorkspace({repair}:{repair?:ModelRepair}={}) {
   async function refresh(){
     setLoading(true);setError(null);
     try{const [saved,tools]=await Promise.all([api.model<{connections:ModelConnection[]}>("connections.list"),api.model<{tools:ModelTool[]}>("tools")]);
-      if(alive.current){setConnections(saved.connections);setCatalog(tools.tools);setSelected(value=>value||saved.connections[0]?.id||"");}
+      if(alive.current){setConnections(saved.connections);setCatalog(tools.tools);setSelected(value=>saved.connections.some(item=>item.id===value)?value:saved.connections[0]?.id??"");}
     }catch(problem){if(alive.current)setError(say(problem));}finally{if(alive.current)setLoading(false);}
   }
   useEffect(()=>{

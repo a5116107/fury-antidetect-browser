@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=28V/18P/11pending. AG01 config fix f6bf24c, AG05 independent data/identity reset8d10916 and typed cache987c40b synced; routes14/14, parents retain original gaps (PM§§38.7.2–3/38.15.3).
-AG11 verified: selected actual model/native MCP PASS (§38.22.2). AG12 Windows script repair/diff/independent confirmation/version-limit protection/restart recovery/old-version restore PASS (§38.23.1); TS unused0, workflow12/12; no autoexecution, fixture cleanup PASS. Desktop83/82 strictClippy0 retained. Linux final grid+script native waits Ubuntu HCS_E_CONNECTION_TIMEOUT; user preserves Docker, no shared WSL restart. No compatible Fury/GTK container found. No installed app/user data changed. Next AG09 trace after user chooses collected fields; Linux after host restores Ubuntu.
+AG11 verified: selected actual model/native MCP PASS (§38.22.2). AG12 Windows repair/version-limit/restart recovery+restore PASS (§38.23.1). EW24 editor native zoom24/24, actual-width columns, step labels/keyboard and stale-connection recovery PASS (EW§44.22); same-build full script/model regression PASS. TS unused0, frontend13/13, fixture cleanup PASS; unchanged Rust83/82 strictClippy0 retained. Linux final grid/script/zoom awaits Ubuntu HCS_E_CONNECTION_TIMEOUT; user preserves Docker, no shared WSL restart. No compatible Fury/GTK container; installed data unchanged. Next AG09 trace after user's field choice; Linux after host restores Ubuntu.
 Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8n(3files/251622B) and tools/__pycache__/verify-ai.cpython-311.pyc(32390B). Host/operator releases original native delete; no alternate retry. New runs reclaim their scratch after explicit SQLite close. Historical/unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -57,8 +57,8 @@ Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.
 - AG11 verified: service two OS + selected actual model/native task (§§38.21–22.2).
-  AG12 native workspace partial: Win script/diff/version+failure/recovery PASS
-  (§38.23.1); final Linux layout+script await Ubuntu; user preserves Docker.
+  AG12 partial: Win script/version/recovery plus EW24 zoom24/24, step controls and
+  valid connection recovery PASS (§38.23.1/EW§44.22); Linux awaits Ubuntu/Docker kept.
 - AG13 upgrade/migration fingerprint baseline across cores/machines and legitimate
   change/unknown/mismatch/reseed-invalidated states remain. AG15 dual-core image/
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.

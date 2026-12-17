@@ -312,7 +312,7 @@ def native_windows(args, agent, home, server):
            'WEBVIEW2_USER_DATA_FOLDER': str(home / 'webview')}
     resize = runpy.run_path(str(HERE / 'verify-proxy-session.py'))['window_size']
     with (home / 'desktop.log').open('wb') as log:
-        for phase in range(1 if live else 2):
+        for phase in range(1 if live or args.editor_zoom else 2):
             app = None
             try:
                 if phase:
@@ -337,6 +337,9 @@ def native_windows(args, agent, home, server):
                     ('script', 'light', 900, 560)]
                 if live:
                     modes = [('live', 'dark', 1280, 800)]
+                elif args.editor_zoom:
+                    modes = [('editor-zoom', theme, width, height) for theme in ('dark', 'light')
+                             for width, height in ((900, 560), (1280, 800))]
                 for mode, theme, width, height in modes:
                     resize(app.pid, width, height)
                     before = len(server.calls) if server else 0
@@ -592,10 +595,10 @@ def run_desktop(args):
                 assert agent.process.wait(timeout=8) == 0
                 agent.stop()
                 agent.start()
-            assert len(agent.call('profiles.list')) == 1, 'Only the explicitly confirmed tool created a profile'
+            assert len(agent.call('profiles.list')) == (0 if args.editor_zoom else 1), 'Only explicitly confirmed tools create profiles'
             assert agent.call('ai.connections.list')['connections'] == [], 'Native connection removal persisted'
             assert all(path == '/v1/chat/completions' for path, _, _ in server.calls)
-            if os.name == 'nt':
+            if os.name == 'nt' and not args.editor_zoom:
                 repairs = [body for _, body, _ in server.calls if body['model'].startswith('repair')]
                 assert len(repairs) >= 5, 'Native script flow actually used the model service'
                 assert all(not body.get('tools') and body.get('max_tokens') == 4096 for body in repairs)
@@ -656,8 +659,11 @@ def main():
     parser.add_argument('--desktop', type=Path)
     parser.add_argument('--build-ui', action='store_true')
     parser.add_argument('--virtual-display', action='store_true')
+    parser.add_argument('--editor-zoom', action='store_true', help='Windows native workflow/script editor keyboard and zoom matrix')
     parser.add_argument('--live', action='store_true', help='Explicit selected service JSON via stdin; credentials never in arguments')
     args = parser.parse_args()
+    if args.editor_zoom:
+        assert os.name == 'nt' and args.desktop and not args.live, 'Editor zoom uses the Windows native desktop fixture'
     args.agent = args.agent.resolve()
     if args.desktop:
         args.desktop = args.desktop.resolve()
