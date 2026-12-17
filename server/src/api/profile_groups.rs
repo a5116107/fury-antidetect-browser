@@ -54,26 +54,32 @@ fn db_error(error: sqlx::Error) -> ApiError {
 }
 
 async fn snapshot(conn: &mut sqlx::PgConnection, project: Uuid) -> ApiResult<Snapshot> {
+    #[derive(sqlx::FromRow)]
+    struct SnapshotRow {
+        revision: i64,
+        groups: SqlJson<Vec<Group>>,
+        members: SqlJson<Vec<Membership>>,
+    }
     // One statement uses one PostgreSQL snapshot, including the revision,
     // groups, counts and membership. A read-only grant needs no row lock.
-    let row: Option<(i64, SqlJson<Vec<Group>>, SqlJson<Vec<Membership>>)> = sqlx::query_as(
+    let row: Option<SnapshotRow> = sqlx::query_as(
         r#"
         SELECT s.revision,
           COALESCE((SELECT jsonb_agg(jsonb_build_object('id',g.id,'parent_id',g.parent_id,'name',g.name,'rank',g.rank,
             'revision',g.revision,'created_at',g.created_at::text,'profile_count',
             (SELECT count(*) FROM profile_group_members m JOIN profiles p ON p.id=m.profile_id
              WHERE m.group_id=g.id AND p.deleted_at IS NULL)) ORDER BY g.rank,g.id)
-            FROM profile_groups g WHERE g.project_id=s.project_id),'[]'::jsonb),
+            FROM profile_groups g WHERE g.project_id=s.project_id),'[]'::jsonb) AS groups,
           COALESCE((SELECT jsonb_agg(jsonb_build_object('profile_id',m.profile_id,
             'group_id',m.group_id,'rank',m.rank) ORDER BY m.rank,m.profile_id)
             FROM profile_group_members m JOIN profiles p ON p.id=m.profile_id
-            WHERE m.project_id=s.project_id AND p.deleted_at IS NULL),'[]'::jsonb)
+            WHERE m.project_id=s.project_id AND p.deleted_at IS NULL),'[]'::jsonb) AS members
         FROM profile_group_scopes s WHERE s.project_id=$1"#,
     )
     .bind(project)
     .fetch_optional(conn)
     .await?;
-    let (revision, groups, members) = row.ok_or(ApiError::NotFound)?;
+    let SnapshotRow { revision, groups, members } = row.ok_or(ApiError::NotFound)?;
     Ok(Snapshot {
         revision,
         groups: groups.0,

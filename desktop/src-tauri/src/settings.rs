@@ -8,7 +8,7 @@
 //! a first-class setting rather than a build-time constant, and the app has to
 //! be usable before one exists.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -117,7 +117,7 @@ impl Settings {
     /// A corrupt file is replaced rather than fatal: the only thing that would
     /// be lost is the machine id, and refusing to start over a malformed
     /// preferences file would strand the operator with no way back in.
-    pub fn load(dir: &PathBuf) -> Self {
+    pub fn load(dir: &Path) -> Self {
         let path = Self::path(dir);
         match std::fs::read_to_string(&path).ok().and_then(|raw| {
             serde_json::from_str::<Settings>(&raw)
@@ -146,7 +146,7 @@ impl Settings {
         }
     }
 
-    pub fn save(&self, dir: &PathBuf) -> anyhow::Result<()> {
+    pub fn save(&self, dir: &Path) -> anyhow::Result<()> {
         std::fs::create_dir_all(dir)?;
         let json = serde_json::to_string_pretty(self)?;
         // Write-then-rename: a power cut mid-write would otherwise leave a
@@ -158,7 +158,7 @@ impl Settings {
         Ok(())
     }
 
-    fn path(dir: &PathBuf) -> PathBuf {
+    fn path(dir: &Path) -> PathBuf {
         dir.join("settings.json")
     }
 

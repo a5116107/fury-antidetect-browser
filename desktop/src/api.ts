@@ -1659,9 +1659,11 @@ export const api = {
     text: string, namePrefix: string, origin?: Origin,
     options?: { protocol: ImportProtocol; selected: number[]; kinds: Record<number, string>; checkerUrl: string },
   ): Promise<ProxyImportResult> => cmd("import_proxies", {
-    text, namePrefix, origin: origin ?? null, protocol: options?.protocol ?? "auto",
-    selected: options?.selected ?? null, kinds: options?.kinds ?? null,
-    checkerUrl: options?.checkerUrl || null,
+    request: {
+      text, namePrefix, origin: origin ?? null, protocol: options?.protocol ?? "auto",
+      selected: options?.selected ?? null, kinds: options?.kinds ?? null,
+      checkerUrl: options?.checkerUrl || null,
+    },
   }),
 
   parseProfileWorkbook: (encoded: string): Promise<ProfileSheet[]> => cmd("parse_profile_workbook", {encoded}),

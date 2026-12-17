@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import {verifyEntry} from './cookie-native.mjs';
 const require = createRequire(new URL('../desktop/package.json', import.meta.url));
 const ts = require('typescript');
 const source = readFileSync(new URL('../desktop/src/proxyBatch.ts', import.meta.url), 'utf8');
@@ -151,6 +152,7 @@ if (process.argv.includes('--cdp')) {
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   try {
     const page = browser.contexts().flatMap(c => c.pages()).find(p => /tauri|localhost/.test(p.url()));
+    await verifyEntry(page);
     assert.ok(page, 'Native Tauri WebView must be the target');
     const verifySavedPicker = async () => {
       const sidebarWidth=await page.locator('.sidebar').evaluate(e=>e.getBoundingClientRect().width);
@@ -329,13 +331,16 @@ if (process.argv.includes('--cdp')) {
         const region=await page.locator('.selectPop').boundingBox();
         assert.ok(region.x>=0&&region.x+region.width<=width+1,'Country popup fits');
         await page.keyboard.press('Escape');
+        await page.locator('.selectPop').waitFor({state:'detached'});
+        assert.equal(await page.locator('#p-proxy').isVisible(),true,'Escape closes the country menu and retains its profile dialog');
         await page.locator('#p-proxy').click();
         const box=await page.locator('.selectPop').boundingBox();
         assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=width+1&&box.y+box.height<=height+1,'Grouped proxy popup fits the actual native viewport');
         await page.screenshot({path:`dist-win/proxy-picker-${label}-${theme}.png`});
         await page.keyboard.press('Escape');
         assert.equal(await page.locator('#p-proxy').evaluate(e=>e===document.activeElement),true);
-        await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+        await page.keyboard.press('Escape');
+        await page.locator('#p-proxy').waitFor({state:'detached'});
       }
       assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
       console.log(`PROXY_PICKER_NATIVE: PASS (${width}x${height}; grouped country choice/search/unknown/current binding/save/reopen/keyboard/dark/light; page/console/network errors0)`);
@@ -401,6 +406,8 @@ if (process.argv.includes('--cdp')) {
         const countryPopup=await page.locator('.selectPop').boundingBox();
         assert.ok(countryPopup.x>=0&&countryPopup.x+countryPopup.width<=size.width+1,'Country menu fits the native viewport');
         await page.keyboard.press('Escape');
+        await page.locator('.selectPop').waitFor({state:'detached'});
+        assert.equal(await page.locator('#p-proxy').isVisible(),true,'Escape closes the country menu and retains its profile dialog');
         await page.locator('#p-proxy').click();
         const popup=await page.locator('.selectPop').boundingBox();
         assert.ok(popup.x>=0&&popup.y>=0&&popup.x+popup.width<=size.width+1&&popup.y+popup.height<=size.height+1,'Grouped saved-proxy popup fits without horizontal or vertical clipping');
@@ -408,7 +415,8 @@ if (process.argv.includes('--cdp')) {
         await page.screenshot({path:`dist-win/proxy-picker-${label}-${theme}.png`});
         await page.keyboard.press('Escape');
         assert.equal(await page.locator('#p-proxy').evaluate(e=>e===document.activeElement),true);
-        await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+        await page.keyboard.press('Escape');
+        await page.locator('#p-proxy').waitFor({state:'detached'});
         await page.getByRole('navigation').getByRole('button',{name:'代理',exact:true}).click();
       }
       await page.locator('.proxyName').first().click();

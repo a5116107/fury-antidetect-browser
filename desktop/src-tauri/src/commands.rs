@@ -254,8 +254,8 @@ impl AppState {
         if !status.is_success() {
             // A dead session is dropped immediately. Keeping it would produce a
             // wall of identical failures on every subsequent poll.
-            if status == reqwest::StatusCode::UNAUTHORIZED {
-                if self.session.token().as_deref()==token { self.session.clear(); }
+            if status == reqwest::StatusCode::UNAUTHORIZED && self.session.token().as_deref() == token {
+                self.session.clear();
             }
             // A policy refusal names its reason; the interface has a sentence
             // for it. Everything else stays a status the interface describes.
@@ -1864,7 +1864,7 @@ pub async fn profiles(
                 last_ip: None,
                 last_timezone: None,
             }),
-            permissions: p.permissions.iter().map(|v| perm_name(v)).collect(),
+            permissions: p.permissions.iter().map(perm_name).collect(),
             blocklists: Vec::new(),
             notes: p.notes,
             status: p.status,
@@ -3931,6 +3931,45 @@ mod proxy_line_session_tests {
     use super::parse_proxy_line;
 
     #[test]
+    fn import_request_keeps_selected_lines_protocols_and_destination() {
+        let input: super::ProxyImportInput = serde_json::from_value(serde_json::json!({
+            "text": "HOST:3000:ACCOUNT:PASSWORD", "namePrefix": "Batch", "origin": "team",
+            "protocol": "auto", "selected": [2, 4], "kinds": {"2": "socks5", "4": "https"},
+            "checkerUrl": "https://checker.example.test/"
+        })).unwrap();
+        assert_eq!(input.text, "HOST:3000:ACCOUNT:PASSWORD");
+        assert_eq!(input.name_prefix, "Batch");
+        assert_eq!(input.origin.as_deref(), Some("team"));
+        assert_eq!(input.protocol.as_deref(), Some("auto"));
+        assert_eq!(input.selected.as_deref(), Some([2, 4].as_slice()));
+        let kinds = input.kinds.unwrap();
+        assert_eq!(kinds.len(), 2);
+        assert_eq!(kinds[&2], "socks5");
+        assert_eq!(kinds[&4], "https");
+        assert_eq!(input.checker_url.as_deref(), Some("https://checker.example.test/"));
+    }
+
+    #[test]
+    fn import_request_defaults_only_optional_fields_and_rejects_malformed_input() {
+        let minimal = serde_json::json!({"text": "HOST:3000", "namePrefix": "Batch"});
+        let input: super::ProxyImportInput = serde_json::from_value(minimal.clone()).unwrap();
+        assert!(input.origin.is_none() && input.protocol.is_none() && input.selected.is_none()
+            && input.kinds.is_none() && input.checker_url.is_none());
+        for invalid in [
+            serde_json::json!({"selected": ["2"]}),
+            serde_json::json!({"selected": [-1]}),
+            serde_json::json!({"kinds": {"bad": "https"}}),
+            serde_json::json!({"checkerUrl": false}),
+            serde_json::json!({"name_prefix": "Dropped field"}),
+        ] {
+            let mut value = minimal.clone();
+            value.as_object_mut().unwrap().extend(invalid.as_object().unwrap().clone());
+            assert!(serde_json::from_value::<super::ProxyImportInput>(value).is_err());
+        }
+        assert!(serde_json::from_value::<super::ProxyImportInput>(serde_json::json!({"text": "HOST:3000"})).is_err());
+    }
+
+    #[test]
     fn form_session_metadata_is_shared_and_credential_redacted() {
         for (user, country, parameter, duration) in [
             ("ACCOUNT-region-US-sid-SERIAL12-t-5", "US", "t", 5),
@@ -3996,12 +4035,16 @@ pub async fn proxy_source(state: State<'_,AppState>, mut params:serde_json::Valu
         let receipt=SourceImportReceipt::read(&params,target)?;
         params["action"]=serde_json::json!("transfer");
         let text:String=crate::agent::call("proxies.source",params.clone()).await?;
-        let result=import_proxies_inner(state.clone(),text,
-            params["name_prefix"].as_str().unwrap_or("").into(),Some(origin),
-            params["protocol"].as_str().map(str::to_owned),
-            params.get("selected").filter(|v|!v.is_null()).cloned().map(serde_json::from_value).transpose().map_err(|e:serde_json::Error|ApiErr::local(e.to_string()))?,
-            params.get("kinds").filter(|v|!v.is_null()).cloned().map(serde_json::from_value).transpose().map_err(|e:serde_json::Error|ApiErr::local(e.to_string()))?,
-            params["checker_url"].as_str().map(str::to_owned),Some(receipt)).await?;
+        let input = ProxyImportInput {
+            text,
+            name_prefix: params["name_prefix"].as_str().unwrap_or("").into(),
+            origin: Some(origin),
+            protocol: params["protocol"].as_str().map(str::to_owned),
+            selected: params.get("selected").filter(|v|!v.is_null()).cloned().map(serde_json::from_value).transpose().map_err(|e:serde_json::Error|ApiErr::local(e.to_string()))?,
+            kinds: params.get("kinds").filter(|v|!v.is_null()).cloned().map(serde_json::from_value).transpose().map_err(|e:serde_json::Error|ApiErr::local(e.to_string()))?,
+            checker_url: params["checker_url"].as_str().map(str::to_owned),
+        };
+        let result = import_proxies_inner(state.clone(), input, Some(receipt)).await?;
         params["action"]=serde_json::json!("ack");
         params["handled"]=serde_json::json!(result["saved"].as_array().into_iter().flatten().chain(result["skipped"].as_array().into_iter().flatten())
             .filter_map(|r|r["line"].as_u64()).collect::<Vec<_>>());
@@ -4032,13 +4075,23 @@ pub async fn check_proxy_import(text: String, protocol: String, checker_url: Opt
 }
 
 /// Same shared parser and sealed save path in local and team modes.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProxyImportInput {
+    text: String,
+    name_prefix: String,
+    origin: Option<String>,
+    protocol: Option<String>,
+    selected: Option<Vec<usize>>,
+    kinds: Option<std::collections::HashMap<usize, String>>,
+    checker_url: Option<String>,
+}
+
 #[tauri::command]
 pub async fn import_proxies(
-    state: State<'_, AppState>, text: String, name_prefix: String, origin: Option<String>,
-    protocol: Option<String>, selected: Option<Vec<usize>>,
-    kinds: Option<std::collections::HashMap<usize,String>>, checker_url: Option<String>,
+    state: State<'_, AppState>, request: ProxyImportInput,
 ) -> R<serde_json::Value> {
-    import_proxies_inner(state,text,name_prefix,origin,protocol,selected,kinds,checker_url,None).await
+    import_proxies_inner(state, request, None).await
 }
 
 struct TeamImportTarget { base: String, token: String, org_key: [u8;32] }
@@ -4069,11 +4122,10 @@ impl SourceImportReceipt {
 }
 
 async fn import_proxies_inner(
-    state: State<'_, AppState>, text: String, name_prefix: String, origin: Option<String>,
-    protocol: Option<String>, selected: Option<Vec<usize>>,
-    kinds: Option<std::collections::HashMap<usize,String>>, checker_url: Option<String>,
+    state: State<'_, AppState>, input: ProxyImportInput,
     receipt: Option<SourceImportReceipt>,
 ) -> R<serde_json::Value> {
+    let ProxyImportInput { text, name_prefix, origin, protocol, selected, kinds, checker_url } = input;
     let protocol=protocol.unwrap_or_else(||"auto".into());
     let rows=fury_shared::proxy_list::parse_import(&text,&protocol).map_err(|e|ApiErr::local(e.to_string()))?;
     if name_prefix.len()>80 || name_prefix.chars().any(char::is_control) {return Err(ApiErr::local("Use a name prefix of at most 80 bytes without control characters"));}

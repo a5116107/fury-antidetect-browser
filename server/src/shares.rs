@@ -210,25 +210,27 @@ pub struct SharedProfile {
 /// exists. That is deliberate — a filter the application writes can be
 /// forgotten, and this one cannot be.
 pub async fn shared_with_me(mut db: auth::Db) -> ApiResult<Json<Vec<SharedProfile>>> {
+    #[derive(sqlx::FromRow)]
+    struct SharedProfileRow {
+        id: Uuid,
+        name: String,
+        persona_id: String,
+        tags: Vec<String>,
+        shared_by: String,
+        permissions: i64,
+        expires_at: Option<String>,
+        wrapped_key: Vec<u8>,
+        wrapped_proxy_key: Option<Vec<u8>>,
+        host: Option<String>,
+        port: Option<i32>,
+    }
     let caller = db.caller;
 
     // The expiry is formatted by Postgres rather than carried as a timestamp
     // type: this server has one spelling for a time on the wire and it is the
     // `rfc3339` helper in api.rs. Two spellings would eventually disagree.
-    let rows: Vec<(
-        Uuid,
-        String,
-        String,
-        Vec<String>,
-        String,
-        i64,
-        Option<String>,
-        Vec<u8>,
-        Option<Vec<u8>>,
-        Option<String>,
-        Option<i32>,
-    )> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT p.id, p.name, p.persona_id, p.tags, u.email::text, g.permissions, {expires}, \
+    let rows: Vec<SharedProfileRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT p.id, p.name, p.persona_id, p.tags, u.email::text AS shared_by, g.permissions, {expires} AS expires_at, \
                 g.wrapped_key, g.wrapped_proxy_key, x.host, x.port \
          FROM profile_grants g \
          JOIN profiles p ON p.id = g.profile_id AND p.deleted_at IS NULL \
@@ -249,7 +251,7 @@ pub async fn shared_with_me(mut db: auth::Db) -> ApiResult<Json<Vec<SharedProfil
     Ok(Json(
         rows.into_iter()
             .map(
-                |(id, name, persona_id, tags, shared_by, permissions, expires_at, wk, wpk, host, port)| {
+                |SharedProfileRow { id, name, persona_id, tags, shared_by, permissions, expires_at, wrapped_key: wk, wrapped_proxy_key: wpk, host, port }| {
                     SharedProfile {
                         id,
                         name,

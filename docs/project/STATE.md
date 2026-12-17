@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury main→owned origin/custom/main; single worktree. Commit/push authorized, install/deploy separate. Total57=27V/17P/13wait. Delivered f203381 generator,0a54894 clock,91e57ea cache qualification. Win688/Linux697 tests (2 ignored each),strict0 and both OS159/158 backend/native/HTTP pass; minimal artifacts bind sources/results.
-EW13 §38.3: Windows16body IDs/recreate/Vary/opaque/noncreating match PASS. Linux SQLITE_BUSY, browser exclusive lock; user.js and startup prefs do not unlock. Normal Linux regression/Python/CLI pass; no live handles. Product cache stays gated. Next developer work: browser-owned consistent cache metadata, bounded snapshot/signed deletion and both OS/native/permission checks; other parent gaps below retained.
-Auto-review blocked deletes: %TEMP%/fury-gecko-cache-qualification-f5_olezv (105files/42854210B,browser closed), dist-win/gecko-cache-dbschema-reference.cpp (138778B). Host releases delete; no alternate retry. Other new roots reclaimed; historical/unknownDec6 paths kept. Final docs sync and independent remote read remain.
+Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13pending. EW24/25 §§44.20–21 slices complete: Desktop7→0/Server31→0 strict both OS; Desktop82/81 and real-PG70/70 PASS, no skips. Local import/Escape Win1280/900+GTK PASS; final Win two-native-client import/replay/revoke/account switch and both OS team Cookie/lease/handoff PASS. Embedded kits match10 changed Server files. Fixtures exited;1774118B raw metadata/driver reclaimed. desktop-debt-artifacts.json binds final evidence. Delivery: accompanying owned-Fork commit; next EW13 below.
+EW13 §38.3 remains developer-owned: Linux exclusive SQLite lock; user.js/startup prefs failed. Fixed159 DevTools cache actor also calls caches.open, so no noncreating browser-owned metadata interface qualified. Product cache stays gated; preserve original scope. Next: implement consistent identities/bounded observation/signed deletion and both OS checks, plus ready gaps below.
+Prior auto-review rejected deletes remain: %TEMP%/fury-gecko-cache-qualification-f5_olezv (105files/42854210B,browser closed), dist-win/gecko-cache-dbschema-reference.cpp(138778B). Host releases native delete; no alternate retry. Other previous new roots reclaimed; historical/unknownDec6 paths kept. Prior Fork sync verified at f1a34bc.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -12,7 +12,7 @@ Auto-review blocked deletes: %TEMP%/fury-gecko-cache-qualification-f5_olezv (105
   PM01 is design/prototype, not future business code. Verified PM work was locally
   verified/installed; PM03 gateways/API/pool/system-follow and PM12 Camoufox159/
   AOSP/KVM/emulator work pass; PM14 recovery/SQLite/startup/custom channel/Agent
-  recovery and shell retry (§37.2) pass. User chose manual backup only; no automatic backup schedule.
+  recovery/shell retry (§37.2) pass. Manual backups only, as chosen.
 - EW26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/EW11–14/EW21/EW22
   (10); pending EW23–26 (4). [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md)
   §§38.1/39.1 retains original acceptance. AG original17: verified AG06/07/08/16 (4), partial
@@ -21,7 +21,7 @@ Auto-review blocked deletes: %TEMP%/fury-gecko-cache-qualification-f5_olezv (105
   delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/
   locks/revocation/rotation and same-WebView A/B/A/B/A account/org isolation passed
   at37a3a90; do not reopen those met observations as generic manual sign-off.
-## Developer-owned remaining work and closing conditions
+## Developer work and closing conditions
 - AG14 XLSX and local Chromium pending/version/scope/cancel/once-start/partial
   Win/Linux verified (§38.20.1). Team Chromium authority/encrypted handoff/revocation
   verified on final Win/Linux service+Agent; both native team UIs pass (§§38.20.3–4).
@@ -65,9 +65,9 @@ Auto-review blocked deletes: %TEMP%/fury-gecko-cache-qualification-f5_olezv (105
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared strict0; latest Agent688/697 (§44.19); other crate evidence stays §44.17.
-  Dependency audit has curve/rsa
-  observations; three serde_json findings were fixed by1.0.157, not a zero-risk claim.
+  Agent/shared/Desktop/Server strict0; Agent688/697 (§44.19), Desktop82/81 (§44.20);
+  Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
+  Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions
 - PM03 operator completes actual supplier allowlist/quota/response/manual extraction
   and final two-hop egress. CP1–3 pass; CP4 real10-row timing needs operator repaste.
@@ -80,7 +80,6 @@ Auto-review blocked deletes: %TEMP%/fury-gecko-cache-qualification-f5_olezv (105
   WSLg lost focus. XOpenDisplay(:0) failed. Host restores X0 for rerun (PM §28).
 - Live team-service migration/deployment needs separate authorization;0023–29 were
   verified only in disposable PG, not silently applied to an external service.
-- New cache-probe rejected cleanup is in checkpoint/DECISIONS (host releases delete).
 - Host blocked cleanup of `%TEMP%\fury-gtk-dist-6e7df7728b494c11a98a4ef2e36f34d1`
   (6 files, 3,293,584 bytes). This and protected historical paths are in
   [DECISIONS.md](DECISIONS.md). Host/operator releases original native deletes;

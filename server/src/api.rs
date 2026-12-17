@@ -338,19 +338,26 @@ async fn own_key_material(mut db: auth::Db) -> ApiResult<Json<serde_json::Value>
 }
 
 async fn key_material(connection:&mut sqlx::PgConnection,user_id:Uuid,org_id:Option<Uuid>) -> ApiResult<serde_json::Value> {
+    #[derive(sqlx::FromRow)]
+    struct OrgKeyMaterial {
+        org_id: Uuid,
+        wrapped_ork: Option<Vec<u8>>,
+        role: String,
+        ork_generation: Option<i32>,
+    }
     let (email,public_key,wrapped_private_key,kdf_salt):(String,Vec<u8>,Vec<u8>,Vec<u8>)=
         sqlx::query_as("SELECT email,public_key,wrapped_private_key,kdf_salt FROM users WHERE id=$1 AND disabled_at IS NULL")
         .bind(user_id).fetch_one(&mut *connection).await?;
-    let org:Option<(Uuid,Option<Vec<u8>>,String,Option<i32>)>=sqlx::query_as(
+    let org:Option<OrgKeyMaterial>=sqlx::query_as(
         "SELECT org_id,wrapped_ork,role::text,ork_generation FROM org_members WHERE user_id=$1 AND ($2::uuid IS NULL OR org_id=$2) LIMIT 1")
         .bind(user_id).bind(org_id).fetch_optional(connection).await?;
     use base64::Engine;
     let b64=|v:&[u8]|base64::engine::general_purpose::STANDARD.encode(v);
     Ok(json!({
         "email":email,"user_id":user_id,"public_key":b64(&public_key),"wrapped_private_key":b64(&wrapped_private_key),"kdf_salt":b64(&kdf_salt),
-        "org_id":org.as_ref().map(|(id,_,_,_)|*id),"role":org.as_ref().map(|(_,_,role,_)|role.clone()),
-        "wrapped_ork":org.as_ref().and_then(|(_,key,_,_)|key.as_deref()).map(b64),
-        "ork_generation":org.as_ref().and_then(|(_,_,_,generation)|*generation),
+        "org_id":org.as_ref().map(|row|row.org_id),"role":org.as_ref().map(|row|row.role.clone()),
+        "wrapped_ork":org.as_ref().and_then(|row|row.wrapped_ork.as_deref()).map(b64),
+        "ork_generation":org.as_ref().and_then(|row|row.ork_generation),
     }))
 }
 
@@ -426,14 +433,24 @@ async fn enroll_email_send(
     Path(code): Path<String>,
     Json(req): Json<EmailCodeRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    #[derive(sqlx::FromRow)]
+    struct EmailInvitation {
+        id: Uuid,
+        email: String,
+        org_name: Option<String>,
+        org_id: Option<Uuid>,
+        role: String,
+        email_codes_sent: i32,
+        retry_after: i64,
+    }
     let Some(mailer) = state.mailer.clone() else {
         return Err(ApiError::BadRequest("this server does not confirm addresses by email".into()));
     };
     let mut tx = state.db.begin().await?;
-    let row: Option<(Uuid, String, Option<String>, Option<Uuid>, String, i32, i64)> = sqlx::query_as(
+    let row: Option<EmailInvitation> = sqlx::query_as(
         "SELECT id, email::text, org_name, org_id, role::text, email_codes_sent, \
                 CASE WHEN email_code_sent_at IS NULL THEN 0 \
-                     ELSE GREATEST(0, CEIL($2 - EXTRACT(EPOCH FROM now() - email_code_sent_at))) END::bigint \
+                     ELSE GREATEST(0, CEIL($2 - EXTRACT(EPOCH FROM now() - email_code_sent_at))) END::bigint AS retry_after \
          FROM enrollments \
          WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now() \
          FOR UPDATE",
@@ -443,7 +460,7 @@ async fn enroll_email_send(
     .fetch_optional(&mut *tx)
     .await?;
     // The same one answer for expired, spent and unknown as the peek gives.
-    let Some((id, email, org_name, org_id, role, sent, wait)) = row else {
+    let Some(EmailInvitation { id, email, org_name, org_id, role, email_codes_sent: sent, retry_after: wait }) = row else {
         return Err(ApiError::NotFound);
     };
     if !email_check_applies(&state, &role) {
@@ -1018,6 +1035,15 @@ async fn logout(State(state): State<Arc<AppState>>, caller: Caller) -> ApiResult
 async fn list_projects(
     mut db: auth::Db,
 ) -> ApiResult<Json<Vec<ProjectSummary>>> {
+    #[derive(sqlx::FromRow)]
+    struct ProjectRow {
+        id: Uuid,
+        name: String,
+        description: String,
+        color: Option<String>,
+        profile_count: i64,
+        permissions: Option<i64>,
+    }
     // Copied out so that reading it does not borrow the connection: a
     // handler needs both in the same expression constantly.
     let caller = db.caller;
@@ -1025,11 +1051,11 @@ async fn list_projects(
     // Resolved in SQL rather than by filtering in Rust: a project the caller
     // cannot see must never be loaded, so that a bug in the mapping code cannot
     // leak one.
-    let rows: Vec<(Uuid, String, String, Option<String>, i64, Option<i64>)> = sqlx::query_as(
+    let rows: Vec<ProjectRow> = sqlx::query_as(
         r#"
         SELECT p.id, p.name, p.description, p.color,
                (SELECT count(*) FROM profiles f
-                 WHERE f.project_id = p.id AND f.deleted_at IS NULL),
+                 WHERE f.project_id = p.id AND f.deleted_at IS NULL) AS profile_count,
                g.permissions
         FROM projects p
         JOIN org_members m ON m.org_id = p.org_id AND m.user_id = $1
@@ -1048,7 +1074,7 @@ async fn list_projects(
 
     Ok(Json(
         rows.into_iter()
-            .map(|(id, name, description, color, profile_count, grant)| ProjectSummary {
+            .map(|ProjectRow { id, name, description, color, profile_count, permissions: grant }| ProjectSummary {
                 id,
                 name,
                 description,
@@ -1226,6 +1252,25 @@ pub(crate) async fn profiles_in(
     caller: &Caller,
     project_id: Uuid,
 ) -> ApiResult<Json<Vec<ProfileSummary>>> {
+    #[derive(sqlx::FromRow)]
+    struct ProfileRow {
+        id: Uuid,
+        name: String,
+        tags: Vec<String>,
+        persona_id: String,
+        current_version: i32,
+        proxy_id: Option<Uuid>,
+        proxy_name: Option<String>,
+        proxy_kind: Option<String>,
+        proxy_host: Option<String>,
+        proxy_country: Option<String>,
+        lock_user: Option<Uuid>,
+        lock_email: Option<String>,
+        lock_machine: Option<String>,
+        lock_acquired: Option<String>,
+        lock_expires: Option<String>,
+        project_name: String,
+    }
     let perms = rbac_guard::permissions_for(&mut *db, caller.user_id, project_id).await?;
     if perms == PermSet::NONE {
         return Err(ApiError::NotFound);
@@ -1236,18 +1281,14 @@ pub(crate) async fn profiles_in(
 
     let reveal = perms.has(Perm::RevealSecrets);
 
-    let rows: Vec<(
-        Uuid, String, Vec<String>, String, i32,
-        Option<Uuid>, Option<String>, Option<String>, Option<String>, Option<String>,
-        Option<Uuid>, Option<String>, Option<String>, Option<String>, Option<String>,
-        String,
-    )> = sqlx::query_as(
+    let rows: Vec<ProfileRow> = sqlx::query_as(
         sqlx::AssertSqlSafe(format!(
             r#"
         SELECT f.id, f.name, f.tags, f.persona_id, f.current_version,
-               x.id, x.name, x.kind::text, x.host || ':' || x.port, x.last_country,
-               l.user_id, u.email, l.machine_name,
-               {acquired}, {expires}, p.name
+               x.id AS proxy_id, x.name AS proxy_name, x.kind::text AS proxy_kind,
+               x.host || ':' || x.port AS proxy_host, x.last_country AS proxy_country,
+               l.user_id AS lock_user, u.email AS lock_email, l.machine_name AS lock_machine,
+               {acquired} AS lock_acquired, {expires} AS lock_expires, p.name AS project_name
         FROM profiles f
         JOIN projects p ON p.id = f.project_id
         LEFT JOIN proxies x ON x.id = f.proxy_id AND x.deleted_at IS NULL
@@ -1267,16 +1308,14 @@ pub(crate) async fn profiles_in(
     let out = rows
         .into_iter()
         .map(
-            |(
+            |ProfileRow {
                 id, name, tags, persona_id, current_version,
                 proxy_id, proxy_name, proxy_kind, proxy_host, proxy_country,
                 lock_user, lock_email, lock_machine, lock_acquired, lock_expires,
                 project_name,
-            )| {
+            }| {
                 ProfileSummary {
-                    // Filled in below: the row above is already at sqlx's
-                    // sixteen-column limit for tuples, and one more would have
-                    // meant a named struct for a single integer.
+                    // Ancillary metadata is filled in by the batched queries below.
                     shared_with: 0,
                     bundle_bytes: None,
                     notes: String::new(),
@@ -1464,7 +1503,7 @@ async fn list_all_profiles(
         let Json(mut rows) = profiles_in(db.as_mut(), &caller, project_id).await?;
         out.append(&mut rows);
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|row| row.name.to_lowercase());
     Ok(Json(out))
 }
 
@@ -1992,15 +2031,25 @@ async fn list_grants(
     mut db: auth::Db,
     Path(project_id): Path<Uuid>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    #[derive(sqlx::FromRow)]
+    struct GrantRow {
+        id: Uuid,
+        email: String,
+        role: String,
+        permissions: i64,
+        expires_at: Option<String>,
+        domain_lists: Vec<Uuid>,
+        access_role: Option<Uuid>,
+    }
     // Copied out so that reading it does not borrow the connection: a
     // handler needs both in the same expression constantly.
     let caller = db.caller;
 
     rbac_guard::require(db.as_mut(), caller.user_id, project_id, Perm::ManageAccess).await?;
 
-    let rows: Vec<(Uuid, String, String, i64, Option<String>, Vec<Uuid>, Option<Uuid>)> = sqlx::query_as(
+    let rows: Vec<GrantRow> = sqlx::query_as(
         sqlx::AssertSqlSafe(format!(
-        "SELECT u.id, u.email, m.role::text, g.permissions, {}, g.domain_lists, g.access_role \
+        "SELECT u.id, u.email, m.role::text, g.permissions, {} AS expires_at, g.domain_lists, g.access_role \
          FROM project_grants g \
          JOIN users u ON u.id = g.user_id \
          JOIN projects p ON p.id = g.project_id \
@@ -2026,7 +2075,7 @@ async fn list_grants(
     .await?;
 
     Ok(Json(json!({
-        "granted": rows.iter().map(|(id, email, role, perms, expires, lists, access_role)| json!({
+        "granted": rows.iter().map(|GrantRow { id, email, role, permissions: perms, expires_at: expires, domain_lists: lists, access_role }| json!({
             "user_id": id,
             "email": email,
             "role": role,
@@ -2085,7 +2134,7 @@ async fn revoke_access(
 // ---------------------------------------------------------------------------
 
 fn unhex(what: &str, v: &str) -> Result<Vec<u8>, ApiError> {
-    if v.len() % 2 != 0 || !v.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !v.len().is_multiple_of(2) || !v.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(ApiError::BadRequest(format!("{what} is not hex")));
     }
     (0..v.len())
@@ -2212,10 +2261,21 @@ async fn create_proxy(
     .await?.rows_affected();
 
     if inserted == 0 {
-        let original: Option<(Uuid, Option<Uuid>, String, String, String, i32, bool, Option<Uuid>)> = sqlx::query_as(
-            "SELECT org_id,project_id,name,kind::text,host,port,deleted_at IS NOT NULL,created_by FROM proxies WHERE id=$1")
+        #[derive(sqlx::FromRow)]
+        struct ExistingProxy {
+            org_id: Uuid,
+            project_id: Option<Uuid>,
+            name: String,
+            kind: String,
+            host: String,
+            port: i32,
+            deleted: bool,
+            created_by: Option<Uuid>,
+        }
+        let original: Option<ExistingProxy> = sqlx::query_as(
+            "SELECT org_id,project_id,name,kind::text,host,port,deleted_at IS NOT NULL AS deleted,created_by FROM proxies WHERE id=$1")
             .bind(id).fetch_optional(&mut *tx).await?;
-        let matches = original.is_some_and(|(org, project, name, kind, host, port, deleted, author)|
+        let matches = original.is_some_and(|ExistingProxy { org_id: org, project_id: project, name, kind, host, port, deleted, created_by: author }|
             org == caller.org_id && author == Some(caller.user_id) && !deleted
             && project == req.project_id && name == req.name.trim() && kind == req.kind
             && host == req.host.trim() && port == req.port);
@@ -2244,6 +2304,9 @@ mod proxy_import_identity_tests {
         assert_ne!(id,proxy_import_id(org,user,Uuid::now_v7()));
     }
 }
+
+// The endpoint and its real-schema regression decode the same ordered columns.
+pub(crate) type AuditRow = (i64, Option<String>, String, Option<Uuid>, serde_json::Value, String);
 
 /// One page of the log, as SQL.
 ///
@@ -2313,7 +2376,7 @@ async fn list_audit(
     // answer, and the operator reads it as the server being broken.
     let limit = q.limit.unwrap_or(200).clamp(1, 1000);
 
-    let rows: Vec<(i64, Option<String>, String, Option<Uuid>, serde_json::Value, String)> =
+    let rows: Vec<AuditRow> =
         sqlx::query_as(audit_page_sql())
         .bind(caller.org_id)
         .bind(q.before)
@@ -2892,6 +2955,14 @@ async fn reveal_proxy(
     mut db: auth::Db,
     Path(proxy_id): Path<Uuid>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    #[derive(sqlx::FromRow)]
+    struct SealedProxy {
+        kind: String,
+        host: String,
+        port: i32,
+        credentials_enc: Option<Vec<u8>>,
+        wrapped_dek: Option<Vec<u8>>,
+    }
     // Copied out so that reading it does not borrow the connection: a
     // handler needs both in the same expression constantly.
     let caller = db.caller;
@@ -2900,7 +2971,7 @@ async fn reveal_proxy(
         return Err(ApiError::Denied(Perm::RevealSecrets));
     }
 
-    let row: Option<(String, String, i32, Option<Vec<u8>>, Option<Vec<u8>>)> = sqlx::query_as(
+    let row: Option<SealedProxy> = sqlx::query_as(
         "SELECT kind::text, host, port, credentials_enc, wrapped_dek \
          FROM proxies WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL",
     )
@@ -2909,7 +2980,7 @@ async fn reveal_proxy(
     .fetch_optional(db.as_mut())
     .await?;
 
-    let (kind, host, port, credentials_enc, wrapped_dek) = row.ok_or(ApiError::NotFound)?;
+    let SealedProxy { kind, host, port, credentials_enc, wrapped_dek } = row.ok_or(ApiError::NotFound)?;
     let (Some(credentials_enc), Some(wrapped_dek)) = (credentials_enc, wrapped_dek) else {
         return Err(ApiError::BadRequest(
             "this proxy has no stored credentials".into(),
@@ -3292,7 +3363,7 @@ async fn move_profiles(
         // Resolved against the source project each time rather than once: a
         // selection can span projects, and a caller with rights on one of them
         // must not carry those rights to the rest.
-        let perms = rbac_guard::permissions_for(&mut *tx, caller.user_id, from).await?;
+        let perms = rbac_guard::permissions_for(&mut tx, caller.user_id, from).await?;
         if !perms.has(Perm::DeleteProfile) {
             return Err(ApiError::Denied(Perm::DeleteProfile));
         }
@@ -3319,13 +3390,23 @@ async fn move_profiles(
 async fn list_trash(
     mut db: auth::Db,
 ) -> ApiResult<Json<serde_json::Value>> {
+    #[derive(sqlx::FromRow)]
+    struct TrashedProfile {
+        id: Uuid,
+        project_id: Uuid,
+        project_name: String,
+        name: String,
+        tags: Vec<String>,
+        persona_id: String,
+        deleted_at: String,
+    }
     // Copied out so that reading it does not borrow the connection: a
     // handler needs both in the same expression constantly.
     let caller = db.caller;
 
-    let rows: Vec<(Uuid, Uuid, String, String, Vec<String>, String, String)> =
+    let rows: Vec<TrashedProfile> =
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT f.id, f.project_id, p.name, f.name, f.tags, f.persona_id, {} \
+            "SELECT f.id, f.project_id, p.name AS project_name, f.name, f.tags, f.persona_id, {} AS deleted_at \
              FROM profiles f \
              JOIN projects p ON p.id = f.project_id \
              JOIN org_members m ON m.org_id = p.org_id AND m.user_id = $1 \
@@ -3342,7 +3423,7 @@ async fn list_trash(
 
     Ok(Json(json!(rows
         .into_iter()
-        .map(|(id, project_id, project_name, name, tags, persona_id, deleted_at)| json!({
+        .map(|TrashedProfile { id, project_id, project_name, name, tags, persona_id, deleted_at }| json!({
             "id": id,
             "project_id": project_id,
             "project_name": project_name,
@@ -3451,9 +3532,18 @@ async fn list_members(
     State(state): State<Arc<AppState>>,
     caller: Caller,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let rows: Vec<(Uuid, String, String, Vec<u8>, Option<Vec<u8>>, String)> =
+    #[derive(sqlx::FromRow)]
+    struct MemberRow {
+        id: Uuid,
+        email: String,
+        role: String,
+        public_key: Vec<u8>,
+        wrapped_ork: Option<Vec<u8>>,
+        joined_at: String,
+    }
+    let rows: Vec<MemberRow> =
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT u.id, u.email, m.role::text, u.public_key, m.wrapped_ork, {} \
+            "SELECT u.id, u.email, m.role::text, u.public_key, m.wrapped_ork, {} AS joined_at \
              FROM org_members m JOIN users u ON u.id = m.user_id \
              WHERE m.org_id = $1 AND u.disabled_at IS NULL \
              ORDER BY m.joined_at",
@@ -3478,7 +3568,7 @@ async fn list_members(
     .await?;
 
     Ok(Json(json!({
-        "members": rows.iter().map(|(id, email, role, pk, ork, joined)| json!({
+        "members": rows.iter().map(|MemberRow { id, email, role, public_key: pk, wrapped_ork: ork, joined_at: joined }| json!({
             "user_id": id,
             "email": email,
             "role": role,
@@ -4329,7 +4419,7 @@ async fn rotate_org_key(
 /// organisation key and the proxy endpoints hex for everything else. Rather
 /// than pick one and break the other, this takes either.
 fn unhex_or_b64(what: &str, v: &str) -> Result<Vec<u8>, ApiError> {
-    if v.len() % 2 == 0 && v.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if v.len().is_multiple_of(2) && v.bytes().all(|b| b.is_ascii_hexdigit()) {
         return unhex(what, v);
     }
     use base64::Engine;
@@ -4381,8 +4471,8 @@ async fn acquire_lock(
     // Assembled before the lock is taken. A lock held on a profile that turns
     // out to be unlaunchable is a profile nobody else can open for the next
     // ninety seconds, over a failure that was knowable up front.
-    let mut spec = launch_spec(&mut *tx, profile_id).await?;
-    spec.domain_lists = domain_lists_for(&mut *tx, caller.user_id, profile_id).await?;
+    let mut spec = launch_spec(&mut tx, profile_id).await?;
+    spec.domain_lists = domain_lists_for(&mut tx, caller.user_id, profile_id).await?;
 
     let (raw, digest) = auth::new_token();
 
@@ -4439,9 +4529,9 @@ async fn acquire_lock(
     }
 
     if req.force {
-        audit(&mut *tx, &caller, "lock.force", Some(profile_id), json!({})).await?;
+        audit(&mut tx, &caller, "lock.force", Some(profile_id), json!({})).await?;
     }
-    audit(&mut *tx, &caller, "profile.launch", Some(profile_id),
+    audit(&mut tx, &caller, "profile.launch", Some(profile_id),
           json!({ "machine": req.machine_name })).await?;
 
     // The launching agent is told exactly how to harden the browser. Computed
@@ -4629,6 +4719,14 @@ async fn list_credentials(
     mut db: auth::Db,
     Path(profile_id): Path<Uuid>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    #[derive(sqlx::FromRow)]
+    struct CredentialRow {
+        id: Uuid,
+        label: String,
+        site: String,
+        payload_enc: Vec<u8>,
+        wrapped_dek: Vec<u8>,
+    }
     let caller = db.caller;
     let perms = rbac_guard::permissions_for_profile(db.as_mut(), caller.user_id, profile_id).await?;
     if perms == PermSet::NONE {
@@ -4638,7 +4736,7 @@ async fn list_credentials(
         return Err(ApiError::Denied(Perm::RevealSecrets));
     }
 
-    let rows: Vec<(Uuid, String, String, Vec<u8>, Vec<u8>)> = sqlx::query_as(
+    let rows: Vec<CredentialRow> = sqlx::query_as(
         "SELECT id, label, site, payload_enc, wrapped_dek FROM credentials
          WHERE profile_id = $1 ORDER BY label",
     )
@@ -4656,7 +4754,7 @@ async fn list_credentials(
 
     Ok(Json(json!(rows
         .into_iter()
-        .map(|(id, label, site, payload, dek)| json!({
+        .map(|CredentialRow { id, label, site, payload_enc: payload, wrapped_dek: dek }| json!({
             "id": id,
             "label": label,
             "site": site,

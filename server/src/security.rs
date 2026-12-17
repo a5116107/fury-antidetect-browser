@@ -352,19 +352,32 @@ pub async fn login_totp(
     State(state): State<Arc<AppState>>,
     Json(req): Json<TotpLoginRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    #[derive(sqlx::FromRow)]
+    struct LoginChallenge {
+        user_id: Uuid,
+        ip: Option<String>,
+        machine_name: String,
+        machine_id: Option<String>,
+        user_agent: Option<String>,
+        attempts: i32,
+        org_id: Option<Uuid>,
+        oidc_binding_id: Option<Uuid>,
+        oidc_expires_at: Option<time::OffsetDateTime>,
+        oidc_revision: Option<Uuid>,
+    }
     // The address and device come from the challenge row, not from this
     // request: they were recorded when the password was checked, and a code
     // presented from a different address than the password is worth seeing
     // in the journal as the address that started it.
-    let row: Option<(Uuid, Option<String>, String, Option<String>, Option<String>, i32, Option<Uuid>, Option<Uuid>, Option<time::OffsetDateTime>, Option<Uuid>)> =
+    let row: Option<LoginChallenge> =
         sqlx::query_as(
-            "SELECT user_id, host(ip), machine_name, machine_id, user_agent, attempts, org_id, oidc_binding_id, oidc_expires_at, oidc_revision FROM login_challenges \
+            "SELECT user_id, host(ip) AS ip, machine_name, machine_id, user_agent, attempts, org_id, oidc_binding_id, oidc_expires_at, oidc_revision FROM login_challenges \
              WHERE id = $1 AND expires_at > now()",
         )
         .bind(req.challenge)
         .fetch_optional(&state.db)
         .await?;
-    let Some((user_id, ip, machine_name, machine_id, ua, attempts, source_org, binding, source_expiry, revision)) = row else {
+    let Some(LoginChallenge { user_id, ip, machine_name, machine_id, user_agent: ua, attempts, org_id: source_org, oidc_binding_id: binding, oidc_expires_at: source_expiry, oidc_revision: revision }) = row else {
         return Err(ApiError::Unauthenticated);
     };
     // Five wrong codes end the challenge: a six-digit code with a thirty
@@ -718,7 +731,7 @@ pub struct LoginsQuery {
     email: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, sqlx::FromRow)]
 pub struct LoginEntry {
     id: i64,
     email: String,
@@ -736,9 +749,9 @@ pub async fn list_logins(mut db: Db, Query(q): Query<LoginsQuery>) -> ApiResult<
         return Err(ApiError::Denied(Perm::ManageAccess));
     }
     let limit = q.limit.unwrap_or(200).clamp(1, 1000);
-    let rows: Vec<(i64, String, String, Option<String>, String, Option<String>, String)> =
+    let rows: Vec<LoginEntry> =
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT id, email, outcome, host(ip), machine_name, user_agent, {} FROM login_events \
+            "SELECT id, email, outcome, host(ip) AS ip, machine_name, user_agent, {} AS at FROM login_events \
              WHERE org_id = $1 AND ($2::bigint IS NULL OR id < $2) \
                AND ($4::text IS NULL OR outcome = $4) AND ($5::text IS NULL OR email = $5) \
              ORDER BY id DESC LIMIT $3",
@@ -751,13 +764,7 @@ pub async fn list_logins(mut db: Db, Query(q): Query<LoginsQuery>) -> ApiResult<
         .bind(q.email.filter(|s| !s.is_empty()))
         .fetch_all(db.as_mut())
         .await?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|(id, email, outcome, ip, machine_name, user_agent, at)| LoginEntry {
-                id, email, outcome, ip, machine_name, user_agent, at,
-            })
-            .collect(),
-    ))
+    Ok(Json(rows))
 }
 
 // ---------------------------------------------------------------------------
@@ -782,15 +789,26 @@ pub struct SessionEntry {
 
 /// `GET /v1/sessions` — your own; `?all=1` for owners and admins, everyone's.
 pub async fn list_sessions(mut db: Db, headers: HeaderMap, Query(q): Query<std::collections::HashMap<String, String>>) -> ApiResult<Json<Vec<SessionEntry>>> {
+    #[derive(sqlx::FromRow)]
+    struct SessionRow {
+        token_hash: Vec<u8>,
+        user_id: Uuid,
+        email: String,
+        machine_name: String,
+        ip: Option<String>,
+        user_agent: Option<String>,
+        created_at: String,
+        last_seen_at: String,
+    }
     let caller = db.caller;
     let all = q.get("all").map(|v| v == "1" || v == "true").unwrap_or(false);
     if all && !matches!(caller.role, OrgRole::Owner | OrgRole::Admin) {
         return Err(ApiError::Denied(Perm::ManageAccess));
     }
     let mine = auth::token_hash_from_headers(&headers);
-    let rows: Vec<(Vec<u8>, Uuid, String, String, Option<String>, Option<String>, String, String)> =
+    let rows: Vec<SessionRow> =
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT s.token_hash, s.user_id, u.email, s.machine_name, host(s.ip), s.user_agent, {}, {} \
+            "SELECT s.token_hash, s.user_id, u.email, s.machine_name, host(s.ip) AS ip, s.user_agent, {} AS created_at, {} AS last_seen_at \
              FROM sessions s JOIN users u ON u.id = s.user_id JOIN org_members m ON m.user_id = s.user_id \
              WHERE s.expires_at > now() AND m.org_id = $1 AND (s.org_id IS NULL OR s.org_id=$1) \
                AND (s.oidc_expires_at IS NULL OR s.oidc_expires_at>now()) AND ($2::boolean OR s.user_id = $3) \
@@ -805,7 +823,7 @@ pub async fn list_sessions(mut db: Db, headers: HeaderMap, Query(q): Query<std::
         .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(hash, user_id, email, machine_name, ip, ua, created_at, last_seen_at)| SessionEntry {
+            .map(|SessionRow { token_hash: hash, user_id, email, machine_name, ip, user_agent: ua, created_at, last_seen_at }| SessionEntry {
                 current: mine.as_deref() == Some(hash.as_slice()),
                 id: hex_prefix(&hash),
                 user_id, email, machine_name,

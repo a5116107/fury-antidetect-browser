@@ -273,7 +273,7 @@ fn hex(v: &[u8]) -> String {
 }
 
 fn unhex(what: &str, v: &str) -> anyhow::Result<Vec<u8>> {
-    if v.len() % 2 != 0 || !v.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !v.len().is_multiple_of(2) || !v.bytes().all(|b| b.is_ascii_hexdigit()) {
         anyhow::bail!("{what} is not hex");
     }
     (0..v.len())

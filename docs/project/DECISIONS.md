@@ -4283,3 +4283,62 @@ stay protected. Clean Git does not claim reclamation of that blocked directory.
 The host also rejected deletion of the owned downloaded reference
 dist-win/gecko-cache-dbschema-reference.cpp (138778B) with blocked by policy;
 retain it at the original path for host release, without another removal route.
+
+## 2026-12-17 — Preserve child Escape before closing the owning dialog
+
+The actual Windows proxy regression opened the profile's country menu and
+Escape closed its whole parent dialog. The native key listener on that dialog
+ran before React's delegated child handler at the root. Move the existing hook's
+listener to document bubbling, respect defaultPrevented and retain the nearest
+dialog ownership check. The Select can consume Escape first; the next Escape
+closes its parent. Windows1280/900 and GTK verify ordinary/search menus, restored
+selector focus, parent close and unchanged saved data. Preserve the original red.
+
+The same EW25 slice uses one ProxyImportInput for pasted and provider team
+imports and updates the unique Tauri transport mapping. Existing local/team
+callers, selection, per-line protocols, checker and captured session/key ownership
+remain covered. Desktop strict all-target Clippy passes both OSes; full suites
+pass Windows82/Linux81. No lint suppression or parallel importer is introduced.
+
+The first team recheck's WebView closed during account switching; its cause is
+unconfirmed. Retain desktop-debt-team-windows-final.log and the subsequent
+same-desktop/assertion passing delivery log, without inventing a causal fix.
+
+## 2026-12-17 — Name Server query rows and keep database authority unchanged
+
+Server diagnostics first fell31→19 through equivalent expressions and a shared
+AuditRow contract. Replace the remaining19 positional query shapes in place
+with local FromRow records; reuse Open and LoginEntry directly, remove their
+redundant mapping and the stale tuple-limit comment. SQL expression and join
+aliases supply unambiguous field names. Filters, expressions, binding order,
+sorting, locks, transactions, RLS, permission decisions and wire JSON stay put.
+Both OSes now pass strict all-target Clippy with zero warnings and no allow.
+
+Add a real-router/database regression for nonempty key/project/grant/profile/
+member/session/login/credential/shared/trash results, distinct sealed fields,
+masked proxy metadata and exact counts. Its first fixture omitted required
+timezone/languages and received422; complete the fixture rather than weaken
+production validation. Preserve that red. Each platform's actual non-superuser,
+NOBYPASSRLS database owner runs70 tests with0 failures and0 skips; owned tmpfs
+containers are removed. Preserve the earlier failed dual-binding setup as well.
+The original57 parents remain27 verified/17 partial/13 pending. Browser support,
+external acceptance and installation/deployment keep their original contracts.
+
+Final Windows/Linux desktop executables embed the current10 changed Server
+files byte-for-byte; both retained Vite indexes name index-4kthCfhm.js. The first
+final Windows native entry check compared this with an unrelated old index in
+desktop/dist and correctly failed. Set existing FURY_WORKSPACE_INDEX to the
+retained final build index; unchanged strict assertions and the same binaries
+then pass two-native-client supplier import/replay/revoke/account-switch plus
+real Cookie/lease/encrypted handoff. Linux final real team and identity checks
+also pass. Preserve both entry red and final logs. This cause is distinct from
+the earlier unexplained WebView closure.
+
+Minimal diagnostic JSON retains original source hashes and all38 baseline,
+19Windows and19Linux intermediate warnings. Reclaim1,774,118B raw dependency
+messages after verifying this projection and delete the exited one-off database
+driver. Final containers/private sessions/data/build roots exit and reclaim;
+compatible build caches, original failures and protected historical paths stay.
+dist-win/desktop-debt-artifacts.json binds final sources, commands, binaries,
+embedded kit identities and retained success/failure evidence, without claiming
+release/installation or a closed original parent.

@@ -190,8 +190,18 @@ async fn open_attempts(
     filter: &str,
     bind: Uuid,
 ) -> ApiResult<Vec<serde_json::Value>> {
-    let rows: Vec<(Uuid, String, String, String, Option<String>, Option<String>, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT r.id, u.email::text, r.factor, {}, {}, host(r.ip), r.machine_name \
+    #[derive(sqlx::FromRow)]
+    struct AttemptRow {
+        id: Uuid,
+        email: String,
+        factor: String,
+        created_at: String,
+        ready_at: Option<String>,
+        ip: Option<String>,
+        machine_name: String,
+    }
+    let rows: Vec<AttemptRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT r.id, u.email::text, r.factor, {} AS created_at, {} AS ready_at, host(r.ip) AS ip, r.machine_name \
          FROM recovery_requests r JOIN users u ON u.id = r.user_id \
          WHERE {filter} AND r.cancelled_at IS NULL AND r.completed_at IS NULL AND r.expires_at > now() \
          ORDER BY r.created_at DESC",
@@ -203,7 +213,7 @@ async fn open_attempts(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, email, factor, created_at, ready_at, ip, machine_name)| {
+        .map(|AttemptRow { id, email, factor, created_at, ready_at, ip, machine_name }| {
             json!({ "id": id, "email": email, "factor": factor, "created_at": created_at,
                     "ready_at": ready_at, "ip": ip, "machine_name": machine_name })
         })
@@ -430,6 +440,7 @@ pub struct Handle {
     pub secret: String,
 }
 
+#[derive(sqlx::FromRow)]
 struct Open {
     user_id: Uuid,
     factor: String,
@@ -443,8 +454,8 @@ struct Open {
 /// The attempt a handle names, if it is still open. Anything else -- a wrong
 /// secret, cancelled, finished, lapsed -- is one answer.
 async fn open_attempt(db: &sqlx::PgPool, h: &Handle) -> ApiResult<Open> {
-    let row: Option<(Uuid, String, Option<Vec<u8>>, i32, bool, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT user_id, factor, code_hash, attempts, coalesce(ready_at <= now(), false), {}, challenge_hash \
+    let row: Option<Open> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT user_id, factor, code_hash, attempts, coalesce(ready_at <= now(), false) AS ready, {} AS ready_at, challenge_hash \
          FROM recovery_requests \
          WHERE id = $1 AND secret_hash = $2 AND cancelled_at IS NULL AND completed_at IS NULL AND expires_at > now()",
         crate::api::rfc3339("ready_at")
@@ -453,8 +464,7 @@ async fn open_attempt(db: &sqlx::PgPool, h: &Handle) -> ApiResult<Open> {
     .bind(auth::hash_token(&h.secret))
     .fetch_optional(db)
     .await?;
-    let (user_id, factor, code_hash, attempts, ready, ready_at, challenge_hash) = row.ok_or(ApiError::Refused("recovery_closed"))?;
-    Ok(Open { user_id, factor, code_hash, attempts, ready, ready_at, challenge_hash })
+    row.ok_or(ApiError::Refused("recovery_closed"))
 }
 
 /// `POST /v1/auth/recover/status` -- where an attempt stands; what a client
@@ -694,7 +704,7 @@ pub async fn hand_over(mut db: Db, Json(req): Json<HandOverRequest>) -> ApiResul
         .bind(req.user_id)
         .execute(&mut *tx)
         .await?;
-    crate::api::audit(&mut *tx, &caller, "org.owner_transferred", Some(req.user_id), json!({ "to": req.user_id })).await?;
+    crate::api::audit(&mut tx, &caller, "org.owner_transferred", Some(req.user_id), json!({ "to": req.user_id })).await?;
     tx.commit().await?;
     Ok(Json(json!({ "owner": req.user_id })))
 }

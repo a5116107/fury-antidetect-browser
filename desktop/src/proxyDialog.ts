@@ -10,6 +10,7 @@ export function useProxyDialog<T extends HTMLElement = HTMLDivElement>(close: ()
     const dialog=root.current;
     if (dialog && !dialog.contains(document.activeElement)) dialog.querySelector<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled)')?.focus();
     const key=(e:KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.target instanceof Element && e.target.closest('[role="dialog"]') !== dialog) return;
       if(e.key === "Escape") {e.preventDefault();callback.current();}
       // WebKitGTK can report Shift+Tab as an unidentified key with code Tab.
@@ -21,8 +22,10 @@ export function useProxyDialog<T extends HTMLElement = HTMLDivElement>(close: ()
         else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
       }
     };
-    dialog?.addEventListener("keydown",key);
-    return ()=>{dialog?.removeEventListener("keydown",key);previous?.isConnected&&previous.focus();};
+    // React handles child keys at its root. Listen after that bubble so an
+    // open Select can consume Escape before the owning dialog closes.
+    document.addEventListener("keydown",key);
+    return ()=>{document.removeEventListener("keydown",key);previous?.isConnected&&previous.focus();};
   },[enabled]);
   return root;
 }

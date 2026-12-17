@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {homedir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {createServer} from 'node:http';
+import {verifyEntry} from './cookie-native.mjs';
 const {chromium}=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT||join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
 const [endpoint,serverBase,memberEndpoint]=process.argv.slice(2);
 const transport={dropNext:false,receipts:true,submitted:0};
@@ -37,6 +38,7 @@ const base=`http://127.0.0.1:${latency.address().port}`;
 const browser=await chromium.connectOverCDP(endpoint);
 const memberBrowser=await chromium.connectOverCDP(memberEndpoint);
 const page=browser.contexts()[0].pages()[0], memberPage=memberBrowser.contexts()[0].pages()[0];
+await verifyEntry(page);await verifyEntry(memberPage);
 const errors=[];
 for(const p of [page,memberPage]) {
   p.on('pageerror',error=>errors.push(error.message));

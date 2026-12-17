@@ -282,6 +282,36 @@ def run_workspace_linux(args):
                         control=find('Close',(Atspi.Role.PUSH_BUTTON,));assert control.get_component_iface().grab_focus()
                         linux['owned_window'](app.pid,key=0xff0d)
                         bindings=proxy_identity_readback(agent,original,'Migration');assert_vendor_proxy_calls(calls)
+                        row=find('Migration Existing',(Atspi.Role.CHECK_BOX,))
+                        while row.get_role()!=Atspi.Role.TABLE_ROW:
+                            row=row.get_parent()
+                            assert row is not None,'Imported profile owns its table row'
+                        queue=[row];edit=None
+                        while queue:
+                            node=queue.pop(0)
+                            if node.get_role()==Atspi.Role.PUSH_BUTTON and node.get_name()=='Edit':
+                                edit=node;break
+                            queue.extend(node.get_child_at_index(i) for i in range(node.get_child_count()))
+                        assert edit is not None and edit.get_action_iface().do_action(0)
+                        click('Proxy',(Atspi.Role.PAGE_TAB,))
+                        region=find('Exit country / region',(Atspi.Role.COMBO_BOX,))
+                        assert region.get_component_iface().grab_focus()
+                        linux['owned_window'](app.pid,key=0xff0d)
+                        wait(lambda:region.get_state_set().contains(Atspi.StateType.EXPANDED),'Native region menu expanded',5)
+                        linux['owned_window'](app.pid,key=0xff1b)
+                        wait(lambda:not region.get_state_set().contains(Atspi.StateType.EXPANDED),'Escape closes only the region menu',5)
+                        find('Edit profile',(Atspi.Role.HEADING,))
+                        saved=find('Saved',(Atspi.Role.COMBO_BOX,))
+                        assert saved.get_component_iface().grab_focus()
+                        linux['owned_window'](app.pid,key=0xff0d)
+                        find('Name, country, protocol or address…',(Atspi.Role.ENTRY,Atspi.Role.COMBO_BOX))
+                        linux['owned_window'](app.pid,key=0xff1b)
+                        wait(lambda:saved.get_state_set().contains(Atspi.StateType.FOCUSED),'Search menu Escape restores native selector focus',5)
+                        find('Edit profile',(Atspi.Role.HEADING,))
+                        linux['owned_window'](app.pid,key=0xff1b)
+                        wait(lambda:not any(n.get_role()==Atspi.Role.DIALOG for n in nodes()),'Second Escape closes the profile dialog',5)
+                        assert proxy_identity_readback(agent,original,'Migration')==bindings
+                        print('PROFILE_MENU_GTK_ESCAPE: PASS region/search menu close independently, focus restored, second Escape closes parent, saved data unchanged',flush=True)
                         for theme,label in [('dark','Dark'),('light','Light')]:
                             click('Settings');click(label);click('Done')
                             for width,height in [(900,560),(1280,800)]:

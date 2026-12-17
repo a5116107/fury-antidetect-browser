@@ -1156,6 +1156,10 @@ profile写user.js关闭此偏好的对照仍被锁，未证明能通过此配置
 另沿已有Browser夹具以CAMOU_PREFS_1在启动时分别显式true／false，两个实际进程
 仍持相同范围写锁并返回SQLITE_BUSY；故偏好切换本身也不是已验证的解除办法。
 已确认开发者缺口是Linux实时一致元数据读取及完整签名集成，保留产品缓存门槛。
+接续只读检查固定159自带browser/omni.ja中的DevTools storage/cache.js，实际
+先枚举名字再调用caches.open(name)；其浏览器内部读取路线仍
+有缺失缓存创建竞态，亦未提供原生body／cache身份。此源码观察没有证明跨平台
+一致只读接口可用，不将扩展背景权限或整套调试接口自动扩给产品。
 
 最终日志gecko-cache-qualification-final-windows／final-linux及lock-causal-linux，
 Linux两个失败与锁诊断均保留。原内联失败夹具因漏关浏览器引发回收失败，已正常
@@ -3057,3 +3061,85 @@ server／双 Agent 的当前权限、正常加密交接、失锁／撤权和 Coo
 重开／其他来源保留，全部退出0。真实运行未注入时钟；确定回拨因果由前述固定测试
 证明，不将首次未采样失败的瞬间写成已证实。signed-preview-clock-artifacts.json
 绑定最终源码／产物与原失败／最终日志，全部本轮临时根和会话退出回收。
+
+### 44.20 EW25 桌面代理导入输入与剩余冗余收尾
+
+接续桌面端七处实际 Clippy 诊断：粘贴导入与供应商团队导入共用同一有名输入，
+替换原八／九参数传递；所有前端调用仍使用既有 api.importProxies，原位更新唯一
+Tauri 传输映射。保留协议优先级、选中行、逐行协议、检查地址、本地／团队路由、
+供应商幂等回执和捕获的会话归属。设置路径统一借用 Path；其余只做等价表达式和
+文档注释修正。无新依赖、并行导入器、真实代理改写或安装／部署。
+验收为 Windows／Linux 桌面严格 all-targets 零诊断、完整桌面回归、真实当前
+嵌入入口的本地及团队加密导入、失败／重放／权限与资源回收；原父任务总数不变。
+
+原完整 Windows 原生回归在导入／绑定独立读回之后，打开环境编辑中的国家菜单，
+按 Escape 导致整个编辑窗消失。useProxyDialog 在 dialog 上的原生冒泡监听早于
+React 根处理子控件事件，Select 的 stopPropagation 来不及阻止父关闭。沿现有
+hook 改在 document 冒泡阶段处理，继续核对最近 dialog 归属并尊重已处理事件；
+不改菜单样式或新增键盘实现。原严格回归保留失败，补明确的菜单／父窗／焦点与
+第二次 Escape 检查，最终实际重跑；此问题亦属于原 EW24 的键盘验收。
+
+两平台 `cargo clippy --locked --offline -p fury-desktop --all-targets -- -D warnings`
+退出0；`cargo test --locked --offline -p fury-desktop` Windows82／Linux81通过，
+零失败。新增两项输入合同测试覆盖完整字段、默认值、选中行／逐行协议、未知字段
+与错误类型拒绝。TypeScript、Python AST／Ruff F,E9、三个JS入口语法及diff通过。
+最终前端入口为index-4kthCfhm.js，实际Windows原生1280／900深浅主题的自动检测、
+精确选中导入、独立Agent读回、草稿／窗口重启、绑定保护与菜单Escape回归全部
+通过。GTK真实来源／迁移六行、四个代理身份、原值／加密／重启保留、普通与搜索
+菜单Escape关闭及焦点恢复通过；两平台构建目录与原生夹具均沿原finally退出回收。
+真实Cookie组件的合成传输回归全部通过，只证明其组件行为，不替代真实内核验收。
+
+### 44.21 EW25 服务端等价冗余与审计行类型共用
+
+沿当前 Server 的31处诊断，先处理确定等价的排序、十六进制长度和自动解引用，
+将错误附着到测试模块的过时RLS历史说明替换为当前授权／连接回收说明；审计分页和真实RLS
+测试共用同一已有列合同，避免两处六字段类型同步维护。保留所有SQL、绑定顺序、
+事务／RLS／当前租约、错误码、序列化字段与排序稳定性，不修改数据库或部署。
+完整Server回归与实际一次性PostgreSQL团队权限／审计／回执验收后关闭此子项，
+其余复杂行结构和原父验收继续按实际缺口保留，不以本子项宣称全服务零诊断。
+
+实际Server诊断31→19，两平台剩余均仅type_complexity，未添加allow。普通套件
+之外，复用PostgreSQL16-alpine镜像与临时tmpfs，以NOSUPERUSER／NOBYPASSRLS的实际库所有者
+分别执行 `DATABASE_URL=<一次性数据库> cargo test --locked --offline -p fury-server
+-- --nocapture`：Windows69／Linux69通过、零失败，日志均无SKIPPED；审计查询、
+恢复路由和真实RLS按原测试运行。首次双绑定的夹具启动失败保留，改为逐平台单一
+loopback／WSL私网绑定完成；每次退出核对容器自动移除，无持久测试卷。
+两平台最终桌面均独立核对二进制内嵌server-kit内容与本次四个Server源文件一致，
+不将旧壳携带的源码包当成当前交付。源码及产物／日志摘要沿dist-win的
+desktop-debt-*／server-debt-*最小证据。原57项状态仍为27已验／17部分／13待完成。
+
+继续收尾剩余19处复杂行：在原查询附近定义有名结果，优先直接复用已有Open／
+LoginEntry，删除重复解构映射。仅为表达式和同名连接列添加内部列别名，保持查询
+表达式、筛选、排序、锁、绑定、事务与外部JSON合同。记录两平台严格Clippy、
+真实非特权PostgreSQL完整套件、现有团队权限／身份／分组／加密交接实际回归的
+命令及退出结果；逐项独立读回日志。最终重建并核对桌面嵌入的server-kit，再
+同步Fork。此前31→19与中途失败证据继续保留，全部通过后才更新清零结论。
+
+最终 `cargo clippy --locked --offline -p fury-server --all-targets
+--message-format=short -- -D warnings` 在Windows／Linux均退出0，31处原诊断全部
+清零。新增真实路由／数据库测试建立非空项目／授权／代理／环境／凭据／共享／
+回收站及成员／会话／登录记录，核对各自字段、密文、遮罩和计数。夹具首轮缺少
+必填timezone／languages而返回422；保留该失败，补齐夹具，不降低生产校验。
+最终两平台同一真实PG命令各70通过、零失败、零SKIPPED。最终独立Server已重建；
+两端桌面也重建并从实际二进制定位内嵌gzip，10个本轮Server文件逐字节一致。
+Windows／Linux均为index-4kthCfhm.js；保留构建入口与源码／产物摘要。
+
+最终Linux独立身份回归和真实团队Cookie全生命周期均退出0：分组／顺序／
+身份预览／权限与撤权／租约／强制接管／双Agent加密交接／下次启动不重放及
+站点清理后独立读回全部通过。所有对应临时PG、浏览器、私有X11／DBus／keyring
+与可写数据退出回收。Windows最终身份回归通过；团队首次终验的入口断言读取了
+原desktop/dist的旧index-DoN8v6WZ.js，真实壳已加载本轮index-4kthCfhm.js。
+保留该严格失败，使用既有FURY_WORKSPACE_INDEX明确绑定本轮保留的构建index
+重验，保持入口一致性断言；不将这次输入身份错误混同于此前未知WebView关闭。
+
+绑定本轮index后的最终Windows同产物团队回归退出0：两原生WebView均核对
+index-4kthCfhm.js；真实PG、Cookie／权限／站点清理、加密交接与失锁、供应商
+并发一赢家、丢回执重试保留原密文、授权／撤权，以及正在执行和排队导入的
+账号切换隔离全部通过。旧团队原值及新团队空记录独立读回，桌面配置摘要保持，
+原生窗口、Agent与临时数据库退出回收。EW24键盘与EW25桌面／Server诊断清理
+子项已验收；原双核资格、集成平台矩阵和发行／安装条件继续开放。
+
+诊断最小证据desktop-debt-diagnostics.json保留38条基线与两端各19条中间诊断、
+位置／消息／源码片段和原摘要，回收三份共1,774,118B的依赖编译消息及退出的
+一次性数据库驱动脚本。原生失败与最终日志继续保留；历史拒删目录／参考文件
+仍由宿主解除原删除限制，不经其他入口重试。兼容构建缓存与回滚产物继续保留。

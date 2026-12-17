@@ -62,6 +62,15 @@ async fn authority(
 }
 
 async fn context(conn: &mut sqlx::PgConnection, caller: &Caller, id: Uuid) -> ApiResult<Context> {
+    #[derive(sqlx::FromRow)]
+    struct ProfileContext {
+        fp_seed: Vec<u8>,
+        persona_id: String,
+        overrides: sqlx::types::Json<MachineOverrides>,
+        timezone: Option<String>,
+        languages: Vec<String>,
+        identity_revision: i64,
+    }
     authority(conn, caller.user_id, caller.org_id, id).await?;
     // Same order as organisation rotation, then normal-launch identity lock.
     let generation: i32 =
@@ -73,10 +82,10 @@ async fn context(conn: &mut sqlx::PgConnection, caller: &Caller, id: Uuid) -> Ap
         .bind(id)
         .execute(&mut *conn)
         .await?;
-    let row: Option<(Vec<u8>,String,sqlx::types::Json<MachineOverrides>,Option<String>,Vec<String>,i64)> = sqlx::query_as(
+    let row: Option<ProfileContext> = sqlx::query_as(
         "SELECT fp_seed,persona_id,overrides,timezone,languages,identity_revision FROM profiles WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL FOR UPDATE")
         .bind(id).bind(caller.org_id).fetch_optional(&mut *conn).await?;
-    let (seed, persona, overrides, timezone, languages, revision) =
+    let ProfileContext { fp_seed: seed, persona_id: persona, overrides, timezone, languages, identity_revision: revision } =
         row.ok_or(ApiError::NotFound)?;
     authority(conn, caller.user_id, caller.org_id, id).await?;
     let seed = fury_shared::persona::seed::from_bytes(&seed)

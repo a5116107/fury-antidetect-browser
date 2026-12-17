@@ -95,6 +95,98 @@ fn reason(v: &Value) -> &str {
 }
 
 #[tokio::test]
+async fn authorized_query_rows_preserve_nonempty_wire_results() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+    let owner = login(&w, "a@example.com", PASSWORD).await.unwrap();
+    let member = login(&w, "m@example.com", PASSWORD).await.unwrap();
+    let (status, keys) = call(&w, "/v1/me/keys", Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(keys["org_id"], ORG_A);
+    assert_eq!(keys["role"], "owner");
+    assert_eq!(keys["ork_generation"], 1);
+    let (status, project) = call(&w, "/v1/projects", Some(&owner), Some(json!({
+        "name": "Row contract project", "description": "Distinct project description", "color": "blue"
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let project = project["id"].as_str().unwrap();
+    let (status, proxy) = call(&w, "/v1/proxies", Some(&owner), Some(json!({
+        "name": "Row contract proxy", "kind": "http", "host": "gateway.example.test", "port": 8123,
+        "credentials_enc": "11".repeat(60), "wrapped_dek": "22".repeat(60)
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let proxy = proxy["id"].as_str().unwrap();
+    let path = format!("/v1/projects/{project}/profiles");
+    let (status, profile) = call(&w, &path, Some(&owner), Some(json!({
+        "name": "Row contract profile", "persona_id": "win11-rtx4060-1920x1080",
+        "fp_seed": "0123456789abcdef", "proxy_id": proxy, "timezone": "Etc/UTC", "languages": ["en"]
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let profile = profile["id"].as_str().unwrap();
+    let credentials = format!("/v1/profiles/{profile}/credentials");
+    let (status, credential) = call(&w, &credentials, Some(&owner), Some(json!({
+        "label": "Distinct credential", "site": "https://site.example.test",
+        "payload_enc": "PAYLOAD".repeat(8), "wrapped_dek": "WRAPPED".repeat(8)
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, rows) = call(&w, &credentials, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rows, json!([{
+        "id": credential["id"], "label": "Distinct credential", "site": "https://site.example.test",
+        "payload_enc": "PAYLOAD".repeat(8), "wrapped_dek": "WRAPPED".repeat(8)
+    }]));
+    let grants = format!("/v1/projects/{project}/grants");
+    let (status, _) = call(&w, &grants, Some(&owner), Some(json!({
+        "user_id": MEMBER, "permissions": ["view"], "expires_at": null
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, rows) = call(&w, &grants, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rows["granted"][0]["user_id"], MEMBER);
+    assert_eq!(rows["granted"][0]["permissions"], json!(["view"]));
+    assert!(rows["granted"][0]["expires_at"].is_null());
+    let (status, rows) = call(&w, &path, Some(&member), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rows[0]["id"], profile);
+    assert_eq!(rows[0]["project_name"], "Row contract project");
+    assert_ne!(rows[0]["proxy"]["display"], "gateway.example.test:8123");
+    let (status, rows) = call(&w, "/v1/projects", Some(&member), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rows[0]["description"], "Distinct project description");
+    assert_eq!(rows[0]["profile_count"], 1);
+    for (route, key) in [("/v1/org/members", "members"), ("/v1/sessions", ""), ("/v1/audit/logins", "")] {
+        let (status, rows) = call(&w, route, Some(&owner), None).await;
+        assert_eq!(status, StatusCode::OK, "{route}: {rows}");
+        let rows = if key.is_empty() { &rows } else { &rows[key] };
+        assert!(!rows.as_array().unwrap().is_empty(), "{route} decodes actual rows");
+    }
+    let (status, sealed) = call(&w, &format!("/v1/proxies/{proxy}/credentials"), Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(sealed["credentials_enc"], "11".repeat(60));
+    assert_eq!(sealed["wrapped_dek"], "22".repeat(60));
+    let share_key = B64.encode([3u8; 48]);
+    let (status, _) = call(&w, &format!("/v1/profiles/{profile}/shares"), Some(&owner), Some(json!({
+        "user_id": MEMBER, "permissions": ["view"], "wrapped_key": share_key,
+        "wrapped_proxy_key": B64.encode([4u8; 48]), "expires_at": null
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, rows) = call(&w, "/v1/profiles/shared-with-me", Some(&member), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rows[0]["shared_by"], "a@example.com");
+    assert_eq!(rows[0]["wrapped_key"], share_key);
+    assert_eq!(rows[0]["proxy_display"], "gateway.example.test:8123");
+    let response = w.app.clone().oneshot(Request::delete(format!("/v1/profiles/{profile}"))
+        .header("authorization", format!("Bearer {owner}")).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let (status, rows) = call(&w, "/v1/profiles/trash", Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rows[0]["name"], "Row contract profile");
+    assert_eq!(rows[0]["project_name"], "Row contract project");
+    assert!(rows[0]["last_opened_at"].as_str().unwrap().ends_with('Z'));
+    w.pool.close().await;
+}
+
+#[tokio::test]
 async fn recovery_end_to_end_with_the_wait() {
     let _g = DB_LOCK.lock().await;
     let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };

@@ -515,7 +515,7 @@ db_test!(the_audit_page_query_matches_the_schema, c, {
     );
     c.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))).await.expect("seed an event");
 
-    let rows: Vec<(i64, Option<String>, String, Option<uuid::Uuid>, serde_json::Value, String)> =
+    let rows: Vec<crate::api::AuditRow> =
         sqlx::query_as(crate::api::audit_page_sql())
             .bind(uuid::Uuid::parse_str(ORG_A).unwrap())
             .bind(None::<i64>)

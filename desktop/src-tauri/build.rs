@@ -30,7 +30,6 @@
 /// desktop app, neither of which has any business on a server. The exclusions
 /// mirror deploy/push.sh, which is the script this kit exists to let somebody
 /// run.
-
 #[cfg(not(test))]
 fn pack_server_kit() {
     use std::path::Path;

@@ -66,14 +66,22 @@ async fn authority(
 }
 
 async fn snapshot(conn: &mut sqlx::PgConnection, id: Uuid) -> ApiResult<Snapshot> {
-    let row:Option<(Vec<u8>,String,SqlJson<MachineOverrides>,i64,SqlJson<serde_json::Value>)>=sqlx::query_as(r#"
+    #[derive(sqlx::FromRow)]
+    struct SnapshotRow {
+        fp_seed: Vec<u8>,
+        persona_id: String,
+        overrides: SqlJson<MachineOverrides>,
+        identity_revision: i64,
+        settings: SqlJson<serde_json::Value>,
+    }
+    let row:Option<SnapshotRow>=sqlx::query_as(r#"
         SELECT f.fp_seed,f.persona_id,f.overrides,f.identity_revision,
           jsonb_build_object('id',f.id,'project_id',f.project_id,'name',f.name,'notes',f.notes,'tags',f.tags,
           'status',f.status,'proxy_id',f.proxy_id,'timezone',f.timezone,'languages',f.languages,
-          'start_urls',f.start_urls,'group_id',m.group_id)
+          'start_urls',f.start_urls,'group_id',m.group_id) AS settings
         FROM profiles f LEFT JOIN profile_group_members m ON m.profile_id=f.id
         WHERE f.id=$1 AND f.deleted_at IS NULL FOR UPDATE OF f"#).bind(id).fetch_optional(conn).await?;
-    let (bytes, persona_id, overrides, revision, settings) = row.ok_or(ApiError::NotFound)?;
+    let SnapshotRow { fp_seed: bytes, persona_id, overrides, identity_revision: revision, settings } = row.ok_or(ApiError::NotFound)?;
     Ok(Snapshot {
         seed: seed::to_hex(seed::from_bytes(&bytes).ok_or_else(|| input("identity.invalid"))?),
         persona_id,

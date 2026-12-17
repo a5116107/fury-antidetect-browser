@@ -236,33 +236,10 @@ fn parse_role(s: &str) -> Option<OrgRole> {
     })
 }
 
-/// Row-level security, and where it now lives.
-///
-/// This module used to carry a `bind_rls_user` that nothing called, under a
-/// long note explaining why wiring it in would break the server. Both halves of
-/// that note were true and both have been dealt with:
-///
-///   - the app connects as the OWNER of every table, and PostgreSQL exempts an
-///     owner from its own policies. Migration 0006 adds FORCE ROW LEVEL
-///     SECURITY, which removes the exemption. Measured before and after on a
-///     real PostgreSQL 16: before, a connection bound to a user of one
-///     organisation returned BOTH organisations' projects, and returned them
-///     with the binding absent entirely; after, it returns only its own, and an
-///     unbound connection returns nothing.
-///
-///   - nothing set `app.user_id`. [`crate::auth::Db`] is an extractor that
-///     acquires a connection and binds the caller to it before a handler sees
-///     it, and `main::connect` clears the setting when the connection returns
-///     to the pool.
-///
-/// The old function took a transaction, which is precisely why it stayed
-/// uncalled: six handlers of forty open one and the rest do not. A session-level
-/// setting on a pooled connection needs no transaction, and the reset hook makes
-/// it safe.
-///
-/// What this module still does is the FIRST line: every handler resolves what
-/// the caller may do before it touches anything. RLS is underneath it, and a
-/// handler that forgets to use `Db` now returns nothing rather than everything.
+// auth::Db binds the current user and organization before each handler.
+// main::connect clears both identities when a connection returns to the pool.
+// Forced row policies also protect against missing application-level checks;
+// the real PostgreSQL regressions live in rls_tests.rs.
 
 #[cfg(test)]
 mod tests {
