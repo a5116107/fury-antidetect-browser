@@ -563,7 +563,7 @@ permission and configured coordinates; that is not a passing location check.
 **AI assistants**: Claude, Cursor and other assistants with MCP support can work
 with your profiles, for example "open every profile tagged warm and check the
 login held". **Connect** adds Fury to the assistant's settings. The assistant
-and its account are yours; Fury sends nothing anywhere.
+and its account are yours; the local MCP connection itself sends no model request.
 
 Use **AI assistants → Local MCP connection → Test local connection** before
 connecting a client. The check starts the local stdio MCP process and verifies
@@ -590,6 +590,56 @@ Page element labels omit password, password-autofill and one-time-code values.
 Visible page text and screenshots still contain what is on the website; review
 the model client's data handling before using it on sensitive pages. No arbitrary
 IPC, shell, saved-password or Cookie-export tool is exposed by this catalog.
+
+### Bring your own model service (Agent integration)
+
+The Agent also provides a local `ai.*` IPC service for the planned in-app AI
+workspace. The existing assistant connection screen continues to configure MCP
+clients; it does not yet expose this model service. No model, cloud endpoint or
+account is installed or selected automatically. Configure a Chat Completions
+compatible base URL, model and optional key explicitly. Plain HTTP is accepted
+only for a literal loopback IP; other endpoints require HTTPS and `ack_remote`.
+The service ignores inherited HTTP proxies and refuses redirects. It changes
+neither browser routes nor existing assistant client configurations.
+
+The integration uses the desktop's existing protected local IPC, with these
+methods; there are no new public HTTP routes or MCP tools:
+
+| Method | Required input / result |
+| --- | --- |
+| `ai.connections.list` | `{}` → connection metadata and `has_key`; never the key |
+| `ai.connections.save` | `id` UUID, `expected_revision` (0 for new), `name`, `base_url`, `model`; optional `key`, `clear_key`, `ack_remote`, `timeout_secs` (5–120, default 60). Returns a new revision. Changing the address clears the old key unless a replacement is supplied. |
+| `ai.connections.remove` | `id`, `expected_revision`, `ack:true`; stops further requests and tool calls for that connection |
+| `ai.connections.test` | Fresh UUIDv7 `request_id`, `connection_id`, `expected_revision`, `ack_send:true`; sends only “Reply with OK.” and returns a turn receipt |
+| `ai.tools` | `{}` → the available, existing MCP schemas; no arbitrary IPC, shell, Cookie export, saved password, upload grant or diagnostic body tool |
+| `ai.turn.start` | Fresh UUIDv7 `request_id`, `connection_id`, `expected_revision`, explicit `prompt`, `tools` name array (empty by default at the caller), `ack_send:true`; optional `max_tokens` (1–4096, default 1024) and `max_steps` (1–8, default 4) |
+| `ai.turn.status` / `ai.turn.stop` | `request_id`; poll actual text/state or stop future work |
+| `ai.turn.confirm` | `request_id`, exact `confirmation_id` from `pending`, `ack:true`; confirms the displayed tool and sharing its bounded result with this model |
+
+Every tool waits for its own confirmation, including read-only tools. Start
+confirmation covers only the submitted prompt and named tool subset; page text
+or model output cannot extend that permission. An omitted field or additional
+field is rejected. Preserve request and confirmation IDs after uncertain replies:
+repeating the same input reads the existing receipt and never dispatches it again.
+A changed request with the same ID is rejected. New request IDs must be no older
+than 24 hours; receipts remain for 48 hours. At capacity, finish existing turns
+or wait for retention rather than discarding deduplication records.
+
+Turn states are `connecting`, `streaming`, `awaiting_confirmation`, `executing`,
+`stopping`, `completed`, `failed`, `cancelled` and `unknown`. Inspect `finish`
+(`length` means the response reached its token limit), `code`, `retry_after_secs`
+and each tool receipt. A tool error or interruption can leave its result unknown;
+check actual application state before starting another action. There is no
+automatic retry. A stop during a tool waits for that tool's result; it does not
+undo an already issued action. Changing/removing a connection invalidates pending
+confirmations and further model requests.
+
+Connection keys use the OS vault and are never returned. Conversation content is
+kept only in bounded process memory; the database stores encrypted state, hashes
+and tool receipts, without the prompt or full page content. After an Agent
+restart, unfinished work becomes `unknown` and is not resumed automatically.
+Receipts can survive while text is no longer retained. The caller must preview
+the destination and submitted data before setting either confirmation flag.
 
 ### Work in several website tabs
 

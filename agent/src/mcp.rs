@@ -58,6 +58,17 @@ type Reply = Pin<Box<dyn Future<Output = anyhow::Result<Value>> + Send>>;
 /// tests can answer for the agent.
 pub type Backend = dyn Fn(&'static str, Value) -> Reply + Send + Sync;
 
+/// One catalog/schema for external MCP and the in-app model service.
+pub(crate) fn tool_catalog() -> Vec<Value> {
+    TOOLS.iter().map(|tool| json!({"name":tool.name,"description":tool.description,
+        "inputSchema":tool.input_schema()})).collect()
+}
+
+pub(crate) fn validate_tool_arguments(name: &str, args: &Value) -> anyhow::Result<()> {
+    let tool = TOOLS.iter().find(|tool| tool.name == name).ok_or_else(|| anyhow::anyhow!("Unknown tool"))?;
+    validate_arguments(args, &tool.input_schema(), "arguments")
+}
+
 struct Tool {
     name: &'static str,
     description: &'static str,
@@ -475,9 +486,7 @@ pub async fn handle(backend: &Backend, msg: Value) -> Option<Value> {
             }))
         }
         "ping" => ok(json!({})),
-        "tools/list" => ok(json!({ "tools": TOOLS.iter().map(|t| json!({
-            "name": t.name, "description": t.description, "inputSchema": t.input_schema(),
-        })).collect::<Vec<_>>() })),
+        "tools/list" => ok(json!({ "tools": tool_catalog() })),
         // Asked for by some clients whatever the capabilities say; an empty
         // answer is better than an error in their log.
         "resources/list" => ok(json!({ "resources": [] })),

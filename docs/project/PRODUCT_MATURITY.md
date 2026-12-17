@@ -4401,3 +4401,70 @@ Firefox 完整分区与待应用资格，以及整体安装交付仍沿原父任
 内部BiDi不外返，旧Chromium签名兼容；两端Chromium完整回归通过。源码、首个红测、
 命令、产物与清理证据统一见EW §44.3，不另建任务记录。AG14保持partial：团队Firefox
 启动／权限及未资格验证的组合分区仍开放，原57=27已验／17部分／13待完成。
+
+### 38.21 AG11 自带模型服务执行合同（2026-12-18）
+
+沿现有 Rust Agent、reqwest 0.12.28、SQLite/vault 和固定 MCP 工具目录实现本机
+`ai.*` IPC；AG12 负责模型连接页、对话和脚本差异界面。本节不开放 HTTP 端口或
+MCP 任意方法调用。已检索的推理服务器不作为依赖；Fury 连接用户已有服务，
+不安装模型、默认云地址或计费账号，既有 MCP 外部客户端行为保留。
+
+- 连接必填名称、模型和 OpenAI-compatible base URL；仅回环字面地址允许 HTTP，
+  其他地址须 HTTPS 和明确 remote 确认。URL 禁 userinfo/query/fragment，禁跳转、
+  环境代理和隐式地址回退。远程地址可以是用户自托管私网，不能据此改浏览器代理。
+  密钥只进 vault，普通投影仅 has_key；地址变化时不得继承旧密钥。保存／移除采用
+  revision CAS；修改或移除连接终止该版本后续模型请求和工具派发。
+- `ai.turn.start/status/stop/confirm` 复用原 IPC。开始须明确发送确认、连接 revision、
+  唯一 UUIDv7 request_id、显式工具子集；仅发送本次文本和用户逐次确认的工具结果。
+  固定系统规则将页面与工具文字视为数据，模型不能改工具授权、连接或确认。
+  每次工具调用均展示完整参数并用 Agent 生成的一次确认标识批准；只调用原 MCP
+  schema/执行路径。默认无工具，不导出 vault、Cookie、密码或任意 shell。
+- 单次最多8轮、4096输出token、32KiB输入、256KiB上下文、64KiB输出／单帧和
+  2MiB响应；超限停止且不派发半截工具。SSE 必须正常结束，429返回受限重试等待，
+  超时、断连、畸形响应保留明确失败／未知，不自动重试写。停止中已派发工具仍
+  核对原回执，停止后不再发后项。连接密钥的分片回显也不得出普通响应或日志。
+- 会话内容仅在有界内存中；SQLite仅保留按 local来源／本机操作者／连接版本／模型
+  隔离的加密状态、摘要和工具回执，不默认保存页面快照或完整提示词。派发前先落
+  executing回执；Agent重启把未完成回执标unknown，不自动重放。相同UUID/参数返回
+  原回执，异参拒绝。新UUID只接受最近24小时（未来宽限5分钟），回执保留48小时，
+  最多512项，满额拒绝新请求而不丢去重证据；活动／内存会话各上限8／32。
+
+验收顺序：配置正反合同、加密与旧客户端回归；真实Agent IPC→一次性兼容模型
+监听→SSE与原MCP实际动作／独立读回；停止／撤销／跨连接／幂等／重启与秘密扫描；
+Windows和Linux原生vault均验证，夹具成功／失败／重复运行后回收。兼容监听只证明
+协议与执行边界，实际模型推理及AG12用户对话／界面仍分别验收，不以夹具代替。
+
+#### 38.21.1 服务子任务交付与实测
+
+`agent/src/ai.rs`、`ai/transport.rs` 已接原IPC。原MCP目录提取为同一投影和校验，
+外部客户端目录及调用路径保留；没有新增依赖、推理服务器或重复工具执行器。
+异步工具通过原受保护IPC派发，开始前保存executing回执。停止后既不丢弃已发出
+步骤的结果，也不继续模型后项；工具失败／超时保持unknown而不盲重试。
+
+最终Windows与Linux完整Agent回归分别`701 passed; 0 failed; 2 ignored`、
+`711 passed; 0 failed; 2 ignored`；包含9项新聚焦测试，忽略项均原有。两端
+`cargo clippy -p fury-agent --all-targets --locked --offline -- -D warnings`退出0。
+Python全Ruff／AST、改动文档链接、Rust格式和Git差异检查通过。
+
+`python -B tools/verify-ai.py --agent …` 在实际Windows Credential Manager和私有
+Linux DBus／Secret Service各退出0：显式地址及继承代理隔离、真实分块SSE、
+429／401／307不跳转／断连／超时／畸形／超限响应、跨分片密钥脱敏、请求幂等、
+schema与工具越权拒绝、跨会话确认拒绝、删除连接撤销、停止和Agent重启均通过。
+实际原MCP创建一份本机环境，原生profiles.list独立读回且重复确认仍只有一份；
+未确认／撤销／畸形工具均零创建。数据库只含加密配置与摘要回执，测试提示词和
+密钥不在数据库、WAL或日志明文出现。此夹具没有运行真实模型，也没有代替AG12。
+
+最终Agent SHA256：Windows `f1842882a8b47717d401c93261a10aaed1f4a041d84e0844ab63e1d41a400c32`；
+Linux `fbcb5f15041de38ecbe764906d10bd8fad77e12253cdc238c8de76f7b7e7f421`。
+源码／二进制／命令与日志绑定在`dist-win/ai-service-artifacts.json`，测试、构建、
+运行与首个回收失败日志沿同目录`ai-service-*`保留，原样保留失败而不计通过。
+
+首轮Windows夹具用SQLite连接上下文提交后仍持有句柄，导致回收失败；已在原验证器
+改为显式closing，最终两端成功与重复流程均回收新夹具。宿主自动审批拒绝清理首轮
+遗留`%TEMP%/fury-ai-v9ip1w8n`（3文件251622B）及本轮生成的
+`tools/__pycache__/verify-ai.cpython-311.pyc`（32390B）；原位保留，释放者为host/operator，
+条件为放行原生删除，不换工具或移动。没有终止用户进程、安装软件或迁移外部库。
+
+AG11由pending进入partial：本节服务子任务已验证，真实推理等待操作者明确选择的
+base URL／模型；AG12的原生连接、会话／脚本修复旅程继续原任务，下一就绪工作为
+该界面。原父任务57项定义保持，实时互斥计数仅STATE；未把本地协议夹具记作全局done。

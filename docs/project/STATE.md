@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13pending. AG01 inherited-config fix synced f6bf24c; AG05 independent local data/identity reset synced8d10916, Win/Linux dual-core HTTP restart/resume/replay and WebView2/GTK PASS. Original acceptance/evidence retained in PM§§38.7.2/38.15.3.
-AG05 PM§38.7.3 typed-cache adapter verified: routes14/14, parent partial. Native signed service reused, explicit types/origin/profile set, full-batch parsing, Token/run/content fences, exact partial/replay results. Win/Linux dual-core real listeners PASS; actual PG/team rejects local Token; qualified Linux HTTP target delta1, peers/third-party delta0; Windows old core zero writes. Agent692/702 PASS,2 old ignored each; strictClippy0 both OS. New fixture scratch reclaimed; logs in compatibility-cache-artifacts.json. Next original dependency: EW13 Linux consistent CacheStorage identities; no repeat pref toggles. Windows complete core source, team Firefox/Playwright and original integrated acceptance still open. No real data/installed app changed; original57 totals unchanged.
-Prior rejected deletes remain %TEMP%/fury-gecko-cache-qualification-f5_olezv(105files/42854210B) and dist-win/gecko-cache-dbschema-reference.cpp(138778B); host releases original native delete, no alternate retry. Historical/unknownDec6 roots retained.
+Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/18P/12pending. AG01 config fix f6bf24c, AG05 independent data/identity reset8d10916 and typed cache987c40b synced; routes14/14, parents retain original gaps (PM§§38.7.2–3/38.15.3).
+AG11 PM§38.21 local model service verified: explicit endpoint, OS vault, bounded SSE, per-tool confirmation through existing MCP, durable no-replay receipts, stop/revoke/restart. Win/Linux real IPC+vault+model-protocol fixture+actual profile readback PASS; Agent701/711 PASS,2 old ignored each; strictClippy0 both OS. Fixture is not inference. Next AG12 connection/conversation/script-repair UI; actual inference awaits user's explicit endpoint/model. EW13 locked Linux CacheStorage and Windows core-source gaps remain; no repeat pref toggles. No installed app or real user data changed.
+Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8n(3files/251622B) and tools/__pycache__/verify-ai.cpython-311.pyc(32390B). Host/operator releases original native delete; no alternate retry. New runs reclaim their scratch after explicit SQLite close. Historical/unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -16,7 +16,7 @@ Prior rejected deletes remain %TEMP%/fury-gecko-cache-qualification-f5_olezv(105
 - EW26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/EW11–14/EW21/EW22
   (10); pending EW23–26 (4). [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md)
   §§38.1/39.1 retains original acceptance. AG original17: verified AG06/07/08/16 (4), partial
-  AG01/05/09/14 (4), pending AG02–04/AG10–13/AG15/AG17 (9); see PM §38.5.
+  AG01/05/09/11/14 (5), pending AG02–04/AG10/AG12–13/AG15/AG17 (8); see PM §38.5.
 - PV5/PV6 protocol/import/exit-country grouping were verified, installed and Fork-
   delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/
   locks/revocation/rotation and same-WebView A/B/A/B/A account/org isolation passed
@@ -56,8 +56,9 @@ Prior rejected deletes remain %TEMP%/fury-gecko-cache-qualification-f5_olezv(105
 - AG09 local tabs/fields/upload/network/console/HAR/client upgrade verified; Firefox
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.
-- AG11/12 BYO-model service/AI workspace/task/script-repair journeys remain; enforce
-  approved limited tools, secret boundaries, streaming/stop/receipts/recovery.
+- AG11 model service verified (PM§38.21), actual inference awaits chosen endpoint.
+  AG12 native connections/conversation/task/script-repair UI remains ready; reuse
+  confirmed tools, secret boundaries, streaming/stop/receipts/recovery.
 - AG13 upgrade/migration fingerprint baseline across cores/machines and legitimate
   change/unknown/mismatch/reseed-invalidated states remain. AG15 dual-core image/
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
@@ -65,7 +66,7 @@ Prior rejected deletes remain %TEMP%/fury-gecko-cache-qualification-f5_olezv(105
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared/Desktop/Server strict0; Agent692/702 (PM§38.7.3), Desktop82/81 (§44.20);
+  Agent/shared/Desktop/Server strict0; Agent701/711 (PM§38.21), Desktop82/81 (§44.20);
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

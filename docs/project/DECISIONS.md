@@ -4453,3 +4453,49 @@ EW12 Windows source, EW13 consistent Linux cache identities, Firefox team/
 Playwright and original integrated/release observations remain open. Original
 57 parents stay27 verified/17 partial/13 pending. Prior rejected deletes remain
 protected; no alternate tool or move was attempted.
+
+## 2026-12-18 — AG11 model service reuses protected IPC and confirmed MCP tools
+
+PM§38.21 is the in-place execution contract for the approved BYO-model service.
+Discovery (AIGC Radar · aigcnews.cn) found model servers rather than a suitable
+Fury adapter; the existing Rust Agent/reqwest/vault design remains. The
+lemonade-sdk/lemonade build-vs-reuse decision is declined (receipt220); no new
+dependency, bundled model, default vendor endpoint or listener was added.
+
+Explicit endpoint/model/revision/send consent starts one bounded SSE request.
+Literal loopback HTTP may omit a key; other endpoints require confirmed HTTPS.
+No redirects, inherited proxy or fallback endpoint. Address edits do not forward
+an old key. Shared MCP catalog/schema and its original call path expose only the
+explicit18-tool subset; every individual call needs a fresh opaque confirmation.
+Page/model text cannot grant permission. Cookie/password export, arbitrary IPC,
+shell, upload and diagnostics are not offered by this service.
+
+Vault-encrypted state stores local owner/connection revision/model, input and
+result digests and receipts; prompts/tool content remain in bounded memory.
+Executing is saved before dispatch. Same UUID+input returns its receipt;
+different input conflicts. Fresh UUIDv7 horizon24h, retention48h and512 records
+avoid unbounded deduplication while rejecting expired requests. Restart recovers
+unfinished work as unknown, never replay. Stop preserves issued-tool outcomes
+and sends no following model request; uncertain tools remain unknown. Secret
+redaction first removes complete keys, then withholds partial prefixes across
+SSE polls, including repeated-character keys.
+
+Complete Agent suites Windows701/Linux711 passed, two existing ignored each;
+strict all-target Clippy passed on both. Nine focused cases include stopping an
+issued tool. Actual Windows/Linux Agent IPC, OS vault and local protocol fixture
+pass SSE, timeout,429, authentication, refused redirect, malformed/large/partial
+streams, no-key requests, secrets, schema, confirmation and restart tests. The
+original MCP created exactly one profile; native inventory independently confirms
+no replay and zero writes for unconfirmed/revoked/invalid calls. This establishes
+protocol and execution boundaries, not real model inference or AG12 UI.
+
+Windows verification initially retained its Python SQLite handle; closing it
+explicitly fixes the producer and final/repeated fixture cleanup passes. Native
+cleanup of the exited3-file251622B `%TEMP%/fury-ai-v9ip1w8n` and32390B
+`tools/__pycache__/verify-ai.cpython-311.pyc` was rejected by automatic host
+approval; both remain protected for host/operator release of native deletion.
+No alternate deletion or move was attempted. Other old rejected paths retain
+their prior owners/release conditions. Source and minimal final/failure evidence
+are bound by ai-service-artifacts.json; installed apps and real user data remain.
+AG11 is partial pending an explicitly chosen actual model endpoint; AG12 remains
+ready. Original57 total is27 verified/18 partial/12 pending, with no waiver.

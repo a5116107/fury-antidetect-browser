@@ -11,6 +11,7 @@
 //! docs/09-roadmap.md for what is still missing.
 
 mod activity;
+mod ai;
 mod blocklist;
 mod backup;
 mod bookmarks;

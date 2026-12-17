@@ -308,6 +308,7 @@ pub struct Agent {
     /// close/push phase after removal from `running`. See [`ProfileOperation`].
     profile_operations: Arc<std::sync::Mutex<HashMap<String, Arc<ProfileControl>>>>,
     activity: crate::activity::Hub,
+    ai: crate::ai::Hub,
     /// Deliberately NOT a field holding the path. See [`Self::core`].
     /// Progress of a core download, if one was asked for. Shared rather than
     /// owned because the download outlives the IPC call that started it: 134 MB
@@ -542,6 +543,7 @@ impl Agent {
             running: Mutex::new(HashMap::new()),
             profile_operations: Default::default(),
             activity: Default::default(),
+            ai: Default::default(),
             core_download: Default::default(),
             mirror: crate::mirror::Hub::new(),
             mirror_start:Default::default(),
@@ -1061,7 +1063,7 @@ impl Agent {
             running.iter_mut().all(|(_, e)| matches!(e.child.try_wait(), Ok(Some(_))))
         };
         let no_launch=self.profile_operations.lock().unwrap_or_else(|e|e.into_inner()).is_empty();
-        none_open && no_launch && !self.devices.active().await && !self.backup_jobs.running() && self.backup_lock.try_lock().is_ok() && !self.core_download.lock().await.running && !self.farms.lock().await.list.iter().any(|f|!f.paused&&!f.finished()&&f.targets.iter().any(|t|t.is_local()))
+        none_open && no_launch && !self.ai.active().await && !self.devices.active().await && !self.backup_jobs.running() && self.backup_lock.try_lock().is_ok() && !self.core_download.lock().await.running && !self.farms.lock().await.list.iter().any(|f|!f.paused&&!f.finished()&&f.targets.iter().any(|t|t.is_local()))
     }
 
     /// Notice browsers the operator closed from their own window.
@@ -1219,14 +1221,15 @@ impl Agent {
     /// Deliberately the same and not a parallel surface: two implementations of
     /// "launch a profile" is one of them being separately wrong, and the one
     /// nobody exercises is the one that rots.
-    pub async fn dispatch_public(
+    pub fn dispatch_public(
         &self,
         method: &str,
         params: serde_json::Value,
-    ) -> anyhow::Result<serde_json::Value> {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<serde_json::Value>> + Send + '_>> {
         // The dispatcher covers every native action and has a large future.
         // Keep it off each HTTP handler's stack as the scoped API grows.
-        Box::pin(self.dispatch(method, params)).await
+        let method = method.to_owned();
+        Box::pin(async move { self.dispatch(&method, params).await })
     }
 
     pub async fn api_profiles_page(
@@ -1325,10 +1328,21 @@ impl Agent {
     ) -> anyhow::Result<serde_json::Value> {
         use serde_json::json;
 
-        if matches!(method, "status" | "profile.launch") || method.starts_with("devices.") {
+        if matches!(method, "status" | "profile.launch") || method.starts_with("devices.") || method.starts_with("ai.") {
             self.cancel_idle_exit();
         }
         match method {
+            method if method.starts_with("ai.") => {
+                let weak = self.me.get().cloned().ok_or_else(|| crate::ai::error("ai.failed"))?;
+                let backend: Arc<crate::mcp::Backend> = Arc::new(move |method, params| {
+                    let weak = weak.clone();
+                    Box::pin(async move {
+                        let agent = weak.upgrade().ok_or_else(|| crate::ai::error("ai.failed"))?;
+                        agent.dispatch_public(method, params).await
+                    })
+                });
+                self.ai.dispatch(self.store.clone(), backend, &method[3..], params).await
+            }
             method if method.starts_with("devices.") => {
                 let _route=if matches!(method,"devices.list"|"devices.call"){None}else{Some(self.route_lock.write().await)};
                 if _route.is_some(){anyhow::ensure!(!self.backup_jobs.running(),"backup.alreadyRunning");}
@@ -1391,6 +1405,7 @@ impl Agent {
 
             "agent.shutdown" => {
                 let _gate = self.backup_lock.lock().await;
+                if self.ai.active().await { return Err(crate::ai::error("ai.stopFirst")); }
                 if !self.profile_operations.lock().unwrap_or_else(|e|e.into_inner()).is_empty() {
                     return Err(profile_busy());
                 }
@@ -1401,7 +1416,7 @@ impl Agent {
                         loop {
                             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                             let _gate = agent.backup_lock.lock().await;
-                            if !agent.backup_jobs.running() && agent.running.lock().await.is_empty() && !agent.devices.active().await
+                            if !agent.backup_jobs.running() && !agent.ai.active().await && agent.running.lock().await.is_empty() && !agent.devices.active().await
                                 && agent.profile_operations.lock().unwrap_or_else(|e|e.into_inner()).is_empty() {
                                 std::process::exit(0);
                             }
