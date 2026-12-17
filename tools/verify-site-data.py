@@ -33,6 +33,8 @@ class Origin(http.server.BaseHTTPRequestHandler):
             body=b'HTTP_CACHE_FIXTURE'
             self.send_response(200);self.send_header('Content-Type','text/plain');self.send_header('Cache-Control','public, max-age=3600');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
             return
+        if self.path in ['/cache-opaque-a','/cache-opaque-b']:
+            body=self.path.encode('ascii');self.send_response(200);self.send_header('Content-Type','text/plain');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return
         self.send_response(200)
         self.send_header('Content-Type','text/html')
         self.end_headers()
@@ -104,11 +106,11 @@ class Gecko:
         return context
 
 
-def qualify_gecko(opened,port):
-    with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:qualify_gecko_context(client,port)
+def qualify_gecko(opened,port,profile):
+    with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:qualify_gecko_context(client,port,profile)
 
 
-def qualify_gecko_context(client,port):
+def qualify_gecko_context(client,port,profile):
     url=f'http://a.site.localhost:{port}/'
     context=client.page(url)
     assert client.evaluate(context,f'({SEED_OFFLINE})("GECKO_FIXTURE_SECRET")')
@@ -117,6 +119,7 @@ def qualify_gecko_context(client,port):
     assert first.get('ok'),first.get('code')
     assert first==client.evaluate(context,f'({script})()',True),'Gecko isolated structured content is stable'
     assert client.evaluate(context,"({origin:location.origin,user:typeof indexedDB.databases,cache:typeof caches,top:self===top})",True)==dict(origin=url.rstrip('/'),user='function',cache='object',top=True)
+    qualify_gecko_cache_metadata(client,context,url.rstrip('/'),profile)
     tree=client.call('browsingContext.getTree',dict(root=context))['contexts'][0]
     print('GECKO_STORAGE_TREE',sorted(tree),'user',tree.get('userContext'),flush=True)
     assert client.evaluate(context,"(async()=>{localStorage.setItem('gecko','VALUE');return localStorage.length})()",True)==1
@@ -124,6 +127,55 @@ def qualify_gecko_context(client,port):
     assert cleared==dict(local=0,db=0,cache=0)
     assert client.evaluate(context,f'({READ_OFFLINE})()')==dict(db=None,cache=None)
     print('GECKO_STORAGE_QUALIFICATION: PASS (actual159 sandbox first-party LocalStorage/IndexedDB/CacheStorage, stable complex content, exact deletion and independent page readback)',flush=True)
+
+
+def qualify_gecko_cache_metadata(client,context,origin,profile):
+    """Qualification only: native identities are not yet a product cache reader."""
+    name='metadata_fixture'
+    path=profile/'storage/default'/origin.replace('://','+++').replace(':','+')/'cache/caches.sqlite'
+    assert path.is_file(),'Actual native cache database already exists'
+    def metadata():
+        with contextlib.closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+            db.execute('PRAGMA query_only=ON');db.execute('PRAGMA trusted_schema=OFF');db.execute('BEGIN')
+            # Deleted cache entries can await collection. Only storage's active
+            # name-to-cache mapping belongs to the currently visible cache.
+            try:
+                rows=db.execute('SELECT s.cache_id,e.id,e.response_body_id,e.response_type,e.request_url_no_query FROM storage s LEFT JOIN entries e ON e.cache_id=s.cache_id WHERE s.namespace=0 AND s.key=? ORDER BY e.id',(name.encode('utf-16-le'),)).fetchall()
+            except sqlite3.OperationalError as error:
+                files={p.name:dict(size=p.stat().st_size,inode=p.stat().st_ino) for p in path.parent.glob('caches.sqlite*') if p.is_file()}
+                locks=Path('/proc/locks')
+                held=[line for line in locks.read_text().splitlines() if any(':'+str(v['inode'])+' ' in line for v in files.values())] if locks.exists() else []
+                print('GECKO_CACHE_SQLITE_FAILURE',json.dumps(dict(code=getattr(error,'sqlite_errorcode',None),name=getattr(error,'sqlite_errorname',None),files=files,locks=held)),flush=True)
+                raise
+            assert len(rows)<=8
+            return rows
+    def run(expression,isolated=False):return client.evaluate(context,expression,isolated)
+    body="(async()=>{const c=await caches.open('metadata_fixture');await c.put('/metadata-body',new Response('SAME_BODY'));return await(await caches.match('/metadata-body',{cacheName:'metadata_fixture'})).text()})()"
+    revisions=[]
+    for _ in range(16):
+        assert run(body)=='SAME_BODY'
+        rows=metadata();assert len(rows)==1 and rows[0][2] is not None
+        revisions.append(rows[0][2])
+    assert len(set(revisions))==16,'Repeated body puts allocate fresh native body identities'
+    before=metadata()
+    assert run("(async()=>{await caches.delete('metadata_fixture');await caches.open('metadata_fixture');return await caches.has('metadata_fixture')})()")
+    after=metadata()
+    assert len(after)==1 and before[0][0]!=after[0][0] and after[0][1] is None,(before,after)
+    print('GECKO_CACHE_IDENTITIES: PASS (16 same-body replacements change native body IDs; same-name recreation changes active cache ID; deferred old physical entries excluded)',flush=True)
+    values=run("(async()=>{const c=await caches.open('metadata_fixture');for(const value of ['en','zh'])await c.put(new Request('/variant',{headers:{'Accept-Language':value}}),new Response(value,{headers:{Vary:'Accept-Language'}}));return await Promise.all(['en','zh'].map(async value=>await(await caches.match(new Request('/variant',{headers:{'Accept-Language':value}}),{cacheName:'metadata_fixture'})).text()))})()",True)
+    assert values==['en','zh']
+    # Opaque bodies are invisible to JS; native identities must still
+    # distinguish the different actual cross-origin response content.
+    opaque_ids=[]
+    for suffix in ['a','b']:
+        foreign=origin.replace('a.site.localhost','b.other.localhost')+'/cache-opaque-'+suffix
+        value=run("(async()=>{const c=await caches.open('metadata_fixture');await c.put('/opaque',await fetch("+json.dumps(foreign)+",{mode:'no-cors',cache:'no-store'}));const r=await caches.match('/opaque',{cacheName:'metadata_fixture'});return {type:r.type,body:await r.text()}})()")
+        assert value==dict(type='opaque',body='')
+        opaque=[r for r in metadata() if r[4] is not None and r[4].endswith('/opaque')];assert len(opaque)==1
+        opaque_ids.append(opaque[0][2])
+    assert None not in opaque_ids and opaque_ids[0]!=opaque_ids[1]
+    assert run("(async()=>{await caches.delete('metadata_fixture');const before=await caches.keys();const r=await caches.match('/metadata-body',{cacheName:'metadata_fixture'});return {before,after:await caches.keys(),missing:r===undefined}})()",True)==dict(before=['offline_fixture'],after=['offline_fixture'],missing=True)
+    print('GECKO_CACHE_READONLY_QUALIFICATION: PASS (Vary variants read through match; different real opaque bodies have different native IDs; missing cacheName match creates nothing; product remains gated)',flush=True)
 
 
 def gecko_evaluate(opened,url,expression,child=False):
@@ -923,7 +975,7 @@ def run(args, *, embedded_index=None):
                 assert profile not in agent.call('status')['running'],'Capability discovery must not open a closed environment'
             opened=agent.call('profile.launch',dict(id=profile,cdp=True,headless=True))
             if gecko:
-                if args.qualify_only:qualify_gecko(opened,port)
+                if args.qualify_only:qualify_gecko(opened,port,home/'profiles'/profile)
                 else:
                     data_input,preview=managed_gecko(agent,profile,opened,port,other.server_address[1])
                     agent.call('profile.stop',dict(id=profile))

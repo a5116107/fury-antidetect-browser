@@ -1,9 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13wait. f203381 generator slice pushed; independent remote matches.
-EW13 §38.2 verified: exact-origin readonly WAL generator metadata bound to browser snapshot; no native record reads/writes. Both OS159/158 backend/native/HTTP/retention pass; generator artifact binds f203381. Old Agent red/UI mismatch preserved.
-EW23 §44.19 verified: all3 full-request tests fail at backward1s with old future ceilings; removing only those3 ceilings passes backward1s/exact expiry/expired+1s/forged future. Signed absolute expiry,600s issuance,HMAC/context/version/authority kept. Final Win688/Linux697 tests pass,2 ignored each; both strict Clippy0; sidecars Win422c1907…/Linuxd8f4c4be…. Final both OS159/158 backend/Win1280+900/GTK/HTTP/authority/privacy/reopen/retention all exit0; signed-preview-clock-artifacts binds sources/logs. No live handles, new scratch0. Earlier Linux expiry instant unsampled; clock probe and deterministic cause kept distinct.
-Next commit/push clock fix, independently read remote, then inspect EW13 CacheStorage read-only identity qualification against exact native159 profile; preserve existing refusal-to-plan until safe read/delete proven. Parent counts/gaps below unchanged; unknown Dec6 temp/historical protected paths untouched.
+Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13wait. f203381 generator +0a54894 clock fixes pushed; independent remote matches. Win688/Linux697 tests pass,2 ignored each; strict0 and actual both OS159/158 backend/native/HTTP PASS. Artifacts bind sources/results.
+EW13 §38.3 qualification: Windows PASS16body IDs/recreate/Vary/opaque/noncreating match. Linux readonly query SQLITE_BUSY, browser exclusive shared-byte WRITE lock; explicit startup true/false and user.js=false all remain locked. Upstream references explain candidate platform difference, not working fix. Product cache gate stays closed; consistent native read/full integration remain developer work. Probes now in original --qualify-only and private Linux forwarding; Python/static/CLI PASS. Normal Linux Gecko regression live12653, collect then docs/evidence/commit/push. No runtime source changed since0a54894.
+Auto-review blocked deletions: %TEMP%/fury-gecko-cache-qualification-f5_olezv (105files/42854210B), browser closed via BiDi; dist-win/gecko-cache-dbschema-reference.cpp (138778B). Host releases native delete; no alternate route/retry. All later successful/failed fixture roots reclaimed. Historical/unknownDec6 paths kept. Other parent gaps below unchanged.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -81,6 +80,7 @@ Next commit/push clock fix, independently read remote, then inspect EW13 CacheSt
   WSLg lost focus. XOpenDisplay(:0) failed. Host restores X0 for rerun (PM §28).
 - Live team-service migration/deployment needs separate authorization;0023–29 were
   verified only in disposable PG, not silently applied to an external service.
+- New cache-probe rejected cleanup is in checkpoint/DECISIONS (host releases delete).
 - Host blocked cleanup of `%TEMP%\fury-gtk-dist-6e7df7728b494c11a98a4ef2e36f34d1`
   (6 files, 3,293,584 bytes). This and protected historical paths are in
   [DECISIONS.md](DECISIONS.md). Host/operator releases original native deletes;

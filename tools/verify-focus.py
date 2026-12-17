@@ -656,7 +656,7 @@ def linux(args):
                     elif args.csv_proxies or args.xlsx or args.vendor_proxies or (args.activity and args.native_only):
                         runpy.run_path(str(HERE / "verify-profile-workspace.py"))["run_workspace_linux"](args)
                     elif args.site_data or args.http_cache_qualify or getattr(args,'http_cache_helper',False):
-                        args.qualify_only = False
+                        args.qualify_only = getattr(args,"qualify_only",False)
                         args.compact_only = False
                         runpy.run_path(str(HERE / "verify-site-data.py"))["run"](args)
                     elif args.cookie_import or args.cookie_pending:
@@ -771,6 +771,8 @@ def linux(args):
             command.append("--cookie-preview-timing")
         if args.workspace_api:
             command.append("--workspace-api")
+        if getattr(args,"qualify_only",False):
+            command.append("--qualify-only")
         if args.gecko_root:
             command.extend(["--gecko-root", str(args.gecko_root.resolve())])
         if args.gecko_archive:
@@ -910,8 +912,11 @@ if __name__ == "__main__":
     p.add_argument("--isolated", action="store_true", help="Keep Linux Cookie import test output in the disposable fixture")
     p.add_argument("--cookie-preview-timing", action="store_true", help="Measure the isolated GTK 10,000-row/10 MiB Cookie preview")
     p.add_argument("--workspace-api", action="store_true")
+    p.add_argument("--qualify-only", action="store_true", help="Run the Gecko site-data qualification in the private Linux session")
     p.add_argument("--build-ui", action="store_true", help="Build the isolated GTK workspace before the native fixture")
     args = p.parse_args()
+    if args.qualify_only and (os.name == "nt" or not (args.site_data and args.gecko_root) or args.desktop):
+        p.error("--qualify-only requires Linux --site-data --gecko-root without --desktop")
     if args.isolated and not (os.name != "nt" and (args.cookie_import or args.cookie_pending)):
         p.error("--isolated requires Linux --cookie-import or --cookie-pending")
     if args.cookie_preview_timing and (os.name == "nt" or not (args.cookie_import and args.native_only and args.desktop and args.isolated)):

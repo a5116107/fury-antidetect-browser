@@ -1133,6 +1133,36 @@ Windows实际入口index-_n2xTELQ.js匹配。Linux158首次返回sc.expired而�
 原失败保留为chromium-linux-before。全部本轮夹具／私有会话已退出回收；只关闭本节
 自增库缺口，CacheStorage身份、FPI／CHIPS写入和单originHTTP缓存仍沿原EW13合同。
 
+### 38.3 EW13 CacheStorage 原生身份资格验证
+
+延续原--qualify-only夹具，在固定159的准确profile／default-origin目录只读观察
+缓存元数据，浏览器API仍负责种入／读取／删除。验证相同正文替换的原生body身份、
+同名缓存删除重建、实际跨域opaque响应和Vary多版本，以及cacheName缺失时match
+零创建。原生storage表登记的当前cache_id才属于可见缓存；异步回收的旧条目不能
+混入当前组。此阶段只补资格证据，不开放产品清理；完整集成仍须签名内容观察、
+无创建读取、超限／未知schema／竞态、权限与两平台实际隔离／原生控件验收。
+
+固定Windows159沿该入口退出0：16次相同正文替换的body UUID均不同，同名删除重建
+的当前cache_id不同，Vary版本保留，两个真实跨域opaque正文均在JS侧为空但原生ID
+不同，缺失cacheName的match不新建缓存。首次探针误把异步回收旧组计入当前组，
+改为storage当前映射关联entries后原断言通过，原失败保留。
+
+Linux沿原私有X11／DBus／keyring入口新增--qualify-only透传。准确相同profile的
+只读查询两次均返回SQLITE_BUSY(5)；/proc/locks证明caches.sqlite上浏览器持有
+覆盖1073741826–1073742335的POSIX排他写锁，WAL存在且无SHM。上游mozStorage的
+desktop exclusiveLock／unix-excl实现与无win32-excl差异符合该观察。仅一次性
+profile写user.js关闭此偏好的对照仍被锁，未证明能通过此配置解除；不改真实环境
+或用忽略锁／immutable读取活跃WAL。Windows资格证据不外推为跨平台产品支持。
+另沿已有Browser夹具以CAMOU_PREFS_1在启动时分别显式true／false，两个实际进程
+仍持相同范围写锁并返回SQLITE_BUSY；故偏好切换本身也不是已验证的解除办法。
+已确认开发者缺口是Linux实时一致元数据读取及完整签名集成，保留产品缓存门槛。
+
+最终日志gecko-cache-qualification-final-windows／final-linux及lock-causal-linux，
+Linux两个失败与锁诊断均保留。原内联失败夹具因漏关浏览器引发回收失败，已正常
+BiDi关闭，改回原验证器finally后新成功／失败夹具全部回收。宿主自动审批拒绝了
+旧根的组合关闭／递归删除命令，保留%TEMP%/fury-gecko-cache-qualification-f5_olezv
+的105文件／42854210B等待宿主放行，不用别的入口重试。
+
 ## 39. EW22 同领域本地 HTTP 适配实施合同
 
 复用现有loopback监听、Host／Origin、Token、限流、持久化幂等、错误封装及桌面领域服务，不新增执行器或远程身份入口。HTTP仅本地环境；团队仍走带当前Server权限／运行租约的既有Tauri／IPC边界。现有GET／POST／PATCH路由和旧Token权限不变。

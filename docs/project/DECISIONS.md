@@ -4248,3 +4248,38 @@ future-expiry cases, checking actual import/export/cleanup results and rejected
 zero writes. Final Agent suites pass Windows688/Linux697,2 ignored each; strict
 all-target Clippy passes both. Final runtime/source identities and native HTTP
 regressions are retained under signed-preview-clock artifacts and EW §44.19.
+
+## 2026-12-17 — Qualify Gecko cache identities without generalizing Windows proof
+
+Extend the original site-data --qualify-only path, not a parallel cache cleaner.
+Fixed159 Windows verifies16 same-body replacements with distinct native body
+UUIDs, changed active cache_id on same-name recreation, native Vary variants,
+different actual opaque bodies with distinct IDs and non-creating missing-name
+match. Only join entries through storage's active mapping; asynchronously
+collected deleted-cache rows are not current visible state. The original failed
+all-entries assertion remains as evidence. Product cache support stays gated.
+
+The private Linux entrypoint now forwards qualification explicitly and rejects
+incompatible arguments before starting processes. The actual Linux read-only
+query returns SQLITE_BUSY5 twice. /proc/locks binds the browser's exclusive
+WRITE across SQLite shared-byte range1073741826–1073742335 to this cache inode;
+WAL exists with no SHM. Upstream desktop exclusiveLock/unix-excl and absent
+Windows counterpart explain the platform-specific prerequisite. A disposable
+user.js=false experiment still encounters the lock; it proves no working
+configuration fix. Explicit CAMOU_PREFS_1 true/false startup probes through the
+existing Browser fixture also both retain the lock. Never count ignored-lock/immutable reads of active WAL as a
+consistent snapshot. Linux metadata and full signed integration remain owned
+development gaps, not operator acceptance or a closed EW13 parent.
+
+The first inline probe failed before profile.stop and leaked its browser; its
+original teardown/lock errors remain. Native BiDi browser.close released the
+exact owned process tree. Subsequent probes use the existing verifier's finally
+and clean both success/failure. Auto-approval rejected the combined close plus
+recursive deletion command with blocked by policy; no deletion retry is made.
+Retain C:/Users/Administrator/AppData/Local/Temp/fury-gecko-cache-qualification-f5_olezv
+(105files,42854210B), browser stopped, for host/operator release of native delete.
+Unknown Dec6 scratch, protected historical roots, compatible caches and rollback
+stay protected. Clean Git does not claim reclamation of that blocked directory.
+The host also rejected deletion of the owned downloaded reference
+dist-win/gecko-cache-dbschema-reference.cpp (138778B) with blocked by policy;
+retain it at the original path for host release, without another removal route.
