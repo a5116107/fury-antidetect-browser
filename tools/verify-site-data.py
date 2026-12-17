@@ -65,7 +65,7 @@ def evaluate(client,session,expression):
 
 
 SEED_OFFLINE="""async(value)=>{
- const db=await new Promise((ok,no)=>{const r=indexedDB.open('offline_fixture',1);r.onupgradeneeded=()=>{const s=r.result.createObjectStore('items');s.createIndex('by_value','label')};r.onerror=()=>no(r.error);r.onsuccess=()=>ok(r.result)});
+ const db=await new Promise((ok,no)=>{const r=indexedDB.open('offline_fixture',1);r.onupgradeneeded=()=>{const s=r.result.createObjectStore('items',{autoIncrement:true});s.createIndex('by_value','label')};r.onerror=()=>no(r.error);r.onsuccess=()=>ok(r.result)});
  try{await new Promise((ok,no)=>{const t=db.transaction('items','readwrite');const complex={label:value,binary:new Uint8Array([1,2,3]),blob:new Blob([value]),file:new File([value],'fixture.bin',{type:'application/octet-stream',lastModified:12345}),view:new DataView(new Uint8Array([7,8,9]).buffer),map:new Map([['secret',value]]),set:new Set([value]),date:new Date(12345),large:12345678901234567890n};complex.self=complex;t.objectStore('items').put(complex,'entry');t.oncomplete=ok;t.onerror=no})}finally{db.close()}
  await (await caches.open('offline_fixture')).put('/offline',new Response(value,{headers:{'X-Fixture':'fixed'}}));return true;
 }"""
@@ -240,9 +240,24 @@ def managed_gecko(agent,profile,opened,port,other_port):
     with contextlib.closing(Gecko(opened['ws_endpoint'])) as client:
         context=next(c['context'] for c in client.call('browsingContext.getTree',{})['contexts'] if c['url']==urls[0]+'changed')
         client.call('browsingContext.navigate',dict(context=context,url=urls[0],wait='complete'))
-    assert read(urls[0],"(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('auto_fixture',1);r.onupgradeneeded=()=>r.result.createObjectStore('items',{autoIncrement:true});r.onsuccess=()=>ok(r.result);r.onerror=no});db.close();return true})()")
-    incomplete=plan(input);assert not incomplete['can_apply'] and incomplete['indexed_db_code']=='sc.unreadable'
-    assert read(urls[0],"(async()=>{await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('auto_fixture');r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('leaked auto read')});return true})()")
+    assert read(urls[0],"(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('auto_fixture',1);r.onupgradeneeded=()=>r.result.createObjectStore('items',{autoIncrement:true});r.onsuccess=()=>ok(r.result);r.onerror=no});try{await new Promise((ok,no)=>{const t=db.transaction('items','readwrite'),s=t.objectStore('items');s.put('GENERATOR_PRIVATE',42);s.delete(42);t.oncomplete=ok;t.onerror=no})}finally{db.close()}return true})()")
+    auto=plan(input)
+    assert auto['can_apply'], 'Native key-generator metadata makes the actual auto-increment database preview executable'
+    assert 'GENERATOR_PRIVATE' not in json.dumps(auto)
+    local_before=read(urls[0],'localStorage.getItem("fixture")')
+    generated=read(urls[0],"(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('auto_fixture');r.onsuccess=()=>ok(r.result);r.onerror=no});try{return await new Promise((ok,no)=>{const t=db.transaction('items','readwrite'),s=t.objectStore('items'),r=s.add('GENERATOR_PRIVATE');r.onsuccess=()=>s.delete(r.result);t.oncomplete=()=>ok(r.result);t.onerror=no})}finally{db.close()}})()")
+    assert generated==43, 'Actual native generator advanced while visible records stayed empty'
+    apply(input,auto,error=True,code='sc.changed')
+    assert read(urls[0],'localStorage.getItem("fixture")')==local_before, 'Generator-only changes reject the whole old plan before any writes'
+    only_idb={**input,'local_storage':False}
+    current=plan(only_idb);assert current['can_apply']
+    assert apply(only_idb,current)['state']=='applied'
+    assert read(urls[0],'indexedDB.databases().then(d=>d.length)')==0
+    assert read(urls[0],'localStorage.getItem("fixture")')==local_before
+    assert read(urls[0],f'({READ_OFFLINE})()')==dict(db=None,cache='GECKO_NAVIGATION_SECRET')
+    # Restore the original independent fixture for oversized/busy/reopen checks.
+    assert read(urls[0],f'({SEED_OFFLINE})("GECKO_NAVIGATION_SECRET")')
+    print('GECKO_IDB_GENERATOR: PASS (native read-only metadata; real empty-store generator-only change rejects old plan before writes; fresh signed plan deletes database and preserves LocalStorage/cache)',flush=True)
     assert read(urls[0],"(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('offline_fixture');r.onsuccess=()=>ok(r.result);r.onerror=no});try{await new Promise((ok,no)=>{const t=db.transaction('items','readwrite');t.objectStore('items').put(new Uint8Array(11*1024*1024),'oversized');t.oncomplete=ok;t.onerror=no})}finally{db.close()}return true})()")
     large=plan(input);assert not large['can_apply'] and large['indexed_db_code']=='ck.tooLarge',large
     assert read(urls[0],"(async()=>{await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('offline_fixture');r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('leaked large read')});return true})()")
@@ -266,7 +281,7 @@ def managed_gecko(agent,profile,opened,port,other_port):
     assert read(urls[0],"(async()=>{await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('busy_fixture');r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('leaked busy read')});return true})()")
     final=plan(input);assert apply(input,final)['state']=='applied'
     print('GECKO_STORAGE_RUNTIME: PASS (actual159 signed content plan/apply; same-size mutation rejection; exact LocalStorage/IndexedDB readback; B/C/other-port/third-party partition/other user container retained; original pages untouched; unsupported cache remains untouched)',flush=True)
-    print('GECKO_STORAGE_GUARDS: PASS (same-size File metadata and DataView mutations invalidate old plans; navigation invalidates signed plan; missing key-generator metadata blocks auto-increment stores; large structured data refused without writes; empty reads create nothing; busy upgrade/cancellation handled; all preview database handles released)',flush=True)
+    print('GECKO_STORAGE_GUARDS: PASS (same-size File metadata and DataView mutations invalidate old plans; navigation and generator-only changes invalidate signed plans; large structured data refused without writes; empty reads create nothing; busy upgrade/cancellation handled; all preview database handles released)',flush=True)
     return input,plan(input)
 
 

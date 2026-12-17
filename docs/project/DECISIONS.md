@@ -4199,3 +4199,30 @@ unconfirmed. Preserve that failure rather than naming a UI or connection cause.
 The existing verifier now checks the native terminal message before requiring
 the full-size enabled control, uses ordinary scroll when needed and captures
 failure state. Keep the original real-state, stop, recovery and cleanup checks.
+
+## 2026-12-17 — Bind Gecko IndexedDB generators without reading native records
+
+Firefox159 does not expose the IndexedDB key generator through the browser
+content snapshot. The owned native experiment and actual empty-store regression
+show that object_store.auto_increment changes even after the generated record
+is deleted. Use the existing SQLx stack only for bounded, read-only WAL metadata
+from the running profile's exact default principal. Bind database name/version,
+store schema and generator to the original isolated browser snapshot before
+signing and again before deletion; record values and deletion stay in the
+browser. Reject unknown schemas, paths, missing metadata and limits. Remove the
+old nativeMetadata argument and blanket autoIncrement rejection in place.
+
+Final Windows685/Linux694 Agent tests pass,2 ignored each; strict Clippy and
+actual159 backend/native/HTTP/reopen/retention checks pass on both OS. Chromium158
+both OS/native/HTTP regressions also pass. EW §38.2 and the existing
+gecko-idb-generator artifact manifest retain source identities and exact logs.
+This closes only the generator slice; CacheStorage identity, partition writes
+and HTTP cache keep their original acceptance. No installed browser is changed.
+
+Preserve the old Agent red and mismatched UI-entry failure. The existing fresh
+embedded UI build fixes the latter. The first Linux Chromium regression returned
+sc.expired rather than the expected sc.changed; the unchanged assertion passes
+when rerun serially. A simultaneous clock probe observes about0.68s backward and
+correcting wall-clock steps, but does not establish the first failure's exact
+cause. Continue with a deterministic signed-token clock regression under EW23;
+do not weaken the verifier or discard that first result.

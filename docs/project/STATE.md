@@ -1,11 +1,9 @@
 # Project state
 <!-- resume:start -->
-Fury main → owned origin/custom/main; one tree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13wait (PM14=11V/3P,EW26=12V/10P/4wait,AG17=4V/4P/9wait).
-38d7595: EW25 §44.18 Agent10→0 both OS; strict all-targets0, tests681/689 pass,2 ignored each. CI Agent/shared/platform local command/YAML pass.
-Sidecars Win94f4317e…/Linux99436406…: both OS dual-core/workflows/MCP/backup PASS; Windows PG/two-Agent team0; Linux full AOSP device/task/recovery/delete/scratch0. First SDK21.787s vs verifier10s failure retained; root reclaimed.
-PM12 §32.15: real31s TLS response red502; start-only gateway90/mobile+verifier100s. Handshake/body/other waits unchanged. Win23 tests/Linux21 pass(Java on Windows); TIME_WAIT false bind failure proved and fixed.
-APK d85e06f5… v2/v3 pass. Native75125 exited0: ACK26.315s, native terminal message, actual independent AOSP running/stopped, revoke/offline/reconnect/logout/themes/font/rotation and scratch0. Seven images refreshed; no live handle. First visible-Stop failure remains unconfirmed/before log retained.
-Keep unconfirmed Gecko forced10484ms, Linux schedule/Windows bridge observations. Local slices accepted; delivery uses standing owned commit/push policy. Next original ready gap: EW13 Firefox IDB key-generator/CacheStorage qualification (§38.1); other original waits below remain. No parent closure from cleanup.
+Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13wait. a5e05bd delivered.
+EW13 §38.2 verified: exact-profile/default-origin readonly WAL key-generator metadata bound to browser content/schema. Old Agent red retained; generator-only stale plans zero writes; fresh clear/reopen/retention PASS. Win685/Linux694 tests pass,2 ignored each; both strict Clippy0. Both OS actual Gecko159 and Chromium158 backend/native/HTTP/authority/privacy PASS. Agent/sidecar Win1643baef…/Linux91d331e1…; native Windows entry_n2xTELQ matches fresh build. Sources and logs bound in existing gecko-idb-generator-artifacts.json. No live verification handles.
+Next: commit/push generator slice and read owned remote, then EW23 deterministic clock regression. First Linux158 stale-plan check returned sc.expired; unchanged serial rerun passes, with ±0.68s wall-clock steps sampled. Investigate redundant signed-token future ceiling in cleaning/import/export before any fix; first failure preserved. No causal overclaim. All new scratch/fixture sessions reclaimed; Dec6 preexisting temp and historical protected paths untouched.
+CacheStorage/HTTP cache and other parent gaps below remain. Keep prior unconfirmed Gecko forced10484ms/Linux schedule/Windows bridge/first mobile Stop observations.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -45,8 +43,8 @@ Keep unconfirmed Gecko forced10484ms, Linux schedule/Windows bridge observations
   Windows core/src lacks BUILD.gn and chrome/VERSION. Build and rerun strict/native
   checks when sources return. Old cores stay read-only unsupported. No installed-core replacement authorized here.
 - EW13 actual159 site Cookies, LocalStorage/IndexedDB clear and partition/container
-  retention pass. CacheStorage read-only identity, IDB key-generator metadata,
-  FPI+CHIPS writes (159 rejects both bits, §44.6) and single-origin HTTP cache open.
+  retention pass. IDB key-generator metadata passes (§38.2); CacheStorage read-only
+  identity, FPI+CHIPS writes (159 rejects both bits, §44.6) and single-origin HTTP cache open.
 - EW21 Chromium replace/restore and clean dual-core copy pass; Firefox deterministic
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
@@ -68,7 +66,7 @@ Keep unconfirmed Gecko forced10484ms, Linux schedule/Windows bridge observations
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared strict0; latest Agent681/689 (§44.18); other crate evidence stays §44.17.
+  Agent/shared strict0; latest Agent685/694 (§38.2); other crate evidence stays §44.17.
   Dependency audit has curve/rsa
   observations; three serde_json findings were fixed by1.0.157, not a zero-risk claim.
 ## External observations and release conditions

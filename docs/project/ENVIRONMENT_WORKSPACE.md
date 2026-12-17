@@ -1097,6 +1097,42 @@ Linux重开测试最初确实失败：当场读回为零，正常停止／重启
 
 5处旧IPC测试的临时数据库生命周期同时原位修复：改用既有TempDir、等待SQLx关闭、恢复原FURY_HOME、异步回收后断言目录不存在，不再用PID固定目录和忽略删除错误。IPC聚焦11项连续两次通过，最终Agent528通过／2项既有忽略；未变的Desktop62／Platform18／Server69／Shared153复用原完整回归证据，合计830通过。5类新目录均无残留；确认退出且仅含测试SQLite的15个旧根及无引用旧入口DjaofxbA原生实际删除8530071字节。测试专用收尾不改变上述生产构建；前端当前入口为DbNb6g9W／OfN13rql，原失败证据、兼容缓存和必要回滚保留。没有更新已安装Fury、关闭真实用户环境、迁移真实库或修改系统代理。后续仍沿EW12／EW13的精确缓存资格、EW05–08的完整Firefox分区、EW21确定性恢复与EW22同领域HTTP适配推进，不以本子任务通过关闭整体。
 
+### 38.2 EW13 自增 IndexedDB 的只读生成器元数据补齐
+
+固定159在隔离真实Windows内核中连续40次提交“自动分配键后删除记录”，网页记录
+始终为空，原生SQLite的object_store.auto_increment仍逐次反映下一键值。沿现有只读
+历史读取的WAL事务方式，仅补充浏览器脚本未暴露的生成器状态，不从磁盘读取记录值。
+
+实施范围为当前运行环境准确origin的default存储目录、固定原生数据库／store元数据；
+不扫描其他来源或容器。连接必须只读、query_only、关闭trusted_schema、有界并正常
+关闭；缺失／未知schema／路径逃逸／计数或大小超限仍拒绝自增库计划，不新建数据库。
+预览将原生名称／版本／store／生成器绑定浏览器实际schema和内容，读前后再次比较；
+清理前重取并与原签名快照比较，随后原沙箱再核网页内容再删除。权限、租约、取消、
+回执、同来源其他容器和其他origin保留原合同，不扩大CacheStorage／HTTP缓存范围。
+
+验收沿现有verify-site-data：真实Windows／Linux159的空记录生成器单独变化使旧计划
+零写入失效；重新预览后正常删除／重开不恢复；其他来源／端口／容器／第三方保留。
+缺元数据／未知schema／有界读取／WAL变化与资源关闭回归，以及原Chromium路径必须
+通过后关闭本子项；EW13整体仍需CacheStorage／HTTP缓存等原始验收。
+
+2026-12-17 本子项实际验收完成：Windows685／Linux694项Agent测试通过，
+各2项既有忽略；两平台Agent全target严格Clippy均退出0。聚焦元数据测试为4／5项，
+覆盖只读WAL提交、计数器独立变化、记录保留、缺库零创建、错误来源／schema／
+计数与大小、连接释放和Unix链接逃逸。原nativeMetadata参数及一概拒绝分支已删除。
+
+最终两平台真实159后端、Windows1280／900原生控件、LinuxGTK及同领域HTTP矩阵
+均退出0：空记录生成器变化使旧计划在任何类型写入前拒绝，重新预览精确删除自增库，
+同源LocalStorage／未支持缓存、其他origin／端口／容器／第三方和原页保留，正常重开
+不恢复；权限／撤权／取消／回执隐私同时通过。普通原生与HTTP夹具也已使用自增库。
+原158两平台的四类型、复杂内容修订、超限／忙态／取消、原生控件及HTTP回归通过。
+
+gecko-idb-generator-artifacts.json绑定源码、最终Agent／sidecar、原失败和最终日志。
+旧Agent实际拒绝计划的原失败、首次UI入口不匹配分别保留；沿现有--build-ui重建后
+Windows实际入口index-_n2xTELQ.js匹配。Linux158首次返回sc.expired而非sc.changed，
+串行原断言复验通过；额外时钟采样观测到约0.68秒回拨／校正，精确因果尚待独立验证，
+原失败保留为chromium-linux-before。全部本轮夹具／私有会话已退出回收；只关闭本节
+自增库缺口，CacheStorage身份、FPI／CHIPS写入和单originHTTP缓存仍沿原EW13合同。
+
 ## 39. EW22 同领域本地 HTTP 适配实施合同
 
 复用现有loopback监听、Host／Origin、Token、限流、持久化幂等、错误封装及桌面领域服务，不新增执行器或远程身份入口。HTTP仅本地环境；团队仍走带当前Server权限／运行租约的既有Tauri／IPC边界。现有GET／POST／PATCH路由和旧Token权限不变。

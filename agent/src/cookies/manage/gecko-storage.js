@@ -23,7 +23,9 @@
       }
       items.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
     } else if (kind === 'indexed_db') {
-      const result = await readIndexedDB(false);
+      // The Agent binds native key-generator metadata before signing this
+      // browser-only content snapshot or authorizing the final deletion.
+      const result = await readIndexedDB();
       if (!result.ok) throw result.code;
       items = result.items;
     }

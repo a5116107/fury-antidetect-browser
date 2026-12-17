@@ -673,33 +673,45 @@ impl GeckoJar<'_> {
             if let Some(before) = expected {
                 check(before.key == key && before.tabs == tabs, "sc.changed")?;
             }
-            let expression = format!(
+            let script = |wanted: Option<&Vec<Value>>| -> Result<String> { Ok(format!(
                 "(async()=>JSON.stringify(await ({})({}, {}, {}, {}, {})))()",
                 include_str!("gecko-storage.js"),
                 include_str!("indexed-db.js"),
                 serde_json::to_string(kind.name())?,
                 serde_json::to_string(origin)?,
                 serde_json::to_string(page)?,
-                serde_json::to_string(&expected.map(|s| &s.items))?
-            );
-            let response = client.evaluate(context, &expression, true).await?;
-            let value: Value =
-                serde_json::from_str(response.as_str().ok_or_else(|| coded("sc.unreadable"))?)?;
-            if value["ok"] != true {
-                return Err(coded(script_code(&value["code"])));
+                serde_json::to_string(&wanted)?
+            )) };
+            let decode = |response: Value| -> Result<Vec<Value>> {
+                let value: Value = serde_json::from_str(response.as_str().ok_or_else(|| coded("sc.unreadable"))?)?;
+                if value["ok"] != true { return Err(coded(script_code(&value["code"]))); }
+                check(value["page"] == page.as_str(), "sc.changed")?;
+                let items = value["items"].as_array().cloned().ok_or_else(|| coded("sc.unreadable"))?;
+                check(items.len() <= 10000 && serde_json::to_vec(&items)?.len() <= 10 * 1024 * 1024, "ck.tooLarge")?;
+                Ok(items)
+            };
+            let native = if kind == Kind::IndexedDb { Some(gecko_metadata::read(&self.1, origin).await) } else { None };
+            // IndexedDB must first bind the generator the browser script does
+            // not expose. LocalStorage retains its original atomic script path.
+            let wanted = if kind == Kind::IndexedDb { None } else { expected.map(|s| &s.items) };
+            let raw = decode(client.evaluate(context, &script(wanted)?, true).await?)?;
+            let mut items = raw.clone();
+            if kind == Kind::IndexedDb && gecko_metadata::needs_native(&items) {
+                let before = native.ok_or_else(|| coded("sc.unreadable"))??;
+                let after = gecko_metadata::read(&self.1, origin).await?;
+                check(before == after, "sc.changed")?;
+                gecko_metadata::bind(&mut items, &after)?;
             }
-            check(value["page"] == page.as_str(), "sc.changed")?;
-            let items = value["items"]
-                .as_array()
-                .cloned()
-                .ok_or_else(|| coded("sc.unreadable"))?;
-            check(
-                items.len() <= 10000 && serde_json::to_vec(&items)?.len() <= 10 * 1024 * 1024,
-                "ck.tooLarge",
-            )?;
             let after = gecko_pages(&mut client, origin).await?;
             check(after.iter().map(|(p, _)| p).eq(tabs.iter()), "sc.changed")?;
-            Ok(Storage { key, items, tabs })
+            let current = Storage { key, items, tabs };
+            if let Some(expected) = expected.filter(|_| kind == Kind::IndexedDb) {
+                check(&current == expected, "sc.changed")?;
+                // Re-read schema/content in the same sandbox that deletes;
+                // native metadata has already matched the signed observation.
+                decode(client.evaluate(context, &script(Some(&raw))?, true).await?)?;
+            }
+            Ok(current)
         }
         .await;
         client.detach().await;

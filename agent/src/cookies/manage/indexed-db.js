@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Runs only in the verified first-party frame's isolated world. No page globals.
-(async function (nativeMetadata = true) {
+(async function () {
   const limit = 10 * 1024 * 1024, deadline = Date.now() + 5000;
   const databases = new Set(), transactions = new Set();
   let bytes = 0, records = 0, ended = false;
@@ -106,7 +106,6 @@
           tx.onabort = tx.onerror = () => { transactions.delete(tx); reject('sc.busy'); };
           for (const name of names) {
             const store = tx.objectStore(name), rows = [];
-            if (store.autoIncrement && !nativeMetadata) { tx.abort(); reject('sc.unreadable'); return; }
             const indexes = Array.from(store.indexNames).sort().map(n => { const i = store.index(n); return [n, i.keyPath, i.multiEntry, i.unique]; });
             stores.push({name, key_path: store.keyPath, auto_increment: store.autoIncrement, indexes, rows});
             const cursor = store.openCursor();

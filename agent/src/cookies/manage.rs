@@ -11,6 +11,7 @@ use std::future::Future;
 mod importing;
 mod exporting;
 mod cleaning;
+mod gecko_metadata;
 pub(crate) use importing::{deferred_prepare, deferred_preview, Token as ImportToken};
 
 #[derive(Deserialize)]
@@ -563,7 +564,7 @@ impl Jar for ChromiumJar {
     fn storage<'a>(&'a mut self,origin:&'a str,kind:cleaning::Kind)->BoxFuture<'a,Result<cleaning::Storage>> {Box::pin(self.inspect_storage(origin,kind,None))}
     fn clear_storage<'a>(&'a mut self,origin:&'a str,kind:cleaning::Kind,expected:&'a cleaning::Storage)->BoxFuture<'a,Result<()>> {Box::pin(async move{self.inspect_storage(origin,kind,Some(expected)).await.map(|_|())})}
 }
-struct GeckoJar<'a>(&'a str);
+struct GeckoJar<'a>(&'a str, std::path::PathBuf);
 impl Jar for GeckoJar<'_> {
     fn complete(&self) -> bool { super::gecko_bridge::available(self.0) }
     fn normalize(&self, cookie: &Value) -> Result<Value> { gecko_draft(cookie) }
@@ -918,7 +919,7 @@ where A:FnMut(bool)->F,F:Future<Output=Result<()>>+Send {
     let tags=Tags{vault,profile:if batched{context}else{profile},context};
     let cleaning=matches!(request,Request::SiteCapabilities{}|Request::SitePlan{..}|Request::SiteApply{..});
     if crate::bidi::is_endpoint(ws) {
-        let mut jar=GeckoJar(ws);
+        let mut jar=GeckoJar(ws, crate::paths::profile_dir(profile));
         if cleaning {cleaning::run(&mut jar,&tags,request,checkpoint).await}
         else if batched {importing::run(&mut jar,&tags,request,checkpoint).await}
         else {execute(&mut jar,&tags,request,move ||checkpoint(true)).await}
