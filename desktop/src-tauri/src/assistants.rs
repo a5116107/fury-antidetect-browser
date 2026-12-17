@@ -26,6 +26,29 @@ use crate::commands::ApiErr;
 const SKILL: &str = include_str!("../../../shared/mcp/SKILL.md");
 const ENTRY: &str = "fury";
 
+/// Only the in-app model service methods, never arbitrary native IPC.
+fn model_method(method: &str) -> Result<&'static str, ApiErr> {
+    Ok(match method {
+        "connections.list" => "ai.connections.list",
+        "connections.save" => "ai.connections.save",
+        "connections.remove" => "ai.connections.remove",
+        "connections.test" => "ai.connections.test",
+        "tools" => "ai.tools",
+        "turn.start" => "ai.turn.start",
+        "turn.status" => "ai.turn.status",
+        "turn.stop" => "ai.turn.stop",
+        "turn.confirm" => "ai.turn.confirm",
+        _ => return Err(ApiErr::coded("ai.methodMissing", "ai.methodMissing")),
+    })
+}
+
+#[tauri::command]
+pub async fn assistants_model(method: String, request: Value) -> Result<Value, ApiErr> {
+    let method = model_method(&method)?;
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call(method, request).await?)
+}
+
 #[derive(Serialize)]
 pub struct Client {
     /// "claude_desktop" | "cursor"
@@ -605,5 +628,16 @@ mod tests {
         // has the same first two lines on either platform.
         assert_eq!(SKILL.lines().take(2).collect::<Vec<_>>(), ["---", "name: fury"]);
         assert!(SKILL.contains("fury_read_page"));
+    }
+
+    #[test]
+    fn model_bridge_is_exact_and_does_not_forward_native_methods() {
+        for method in ["connections.list", "connections.save", "connections.remove", "connections.test", "tools", "turn.start", "turn.status", "turn.stop", "turn.confirm"] {
+            assert_eq!(model_method(method).unwrap(), format!("ai.{method}"));
+        }
+        for method in ["profile.launch", "ai.turn.start", "turn.start.extra", "", "vault.retry", "shell"] {
+            let error = model_method(method).unwrap_err();
+            assert_eq!(error.code.as_deref(), Some("ai.methodMissing"));
+        }
     }
 }

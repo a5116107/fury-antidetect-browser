@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import runpy
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -297,12 +298,331 @@ def run(args):
     print('AI_RESOURCE_CLEANUP: PASS (owned Agent/model listeners/scratch released)', flush=True)
 
 
+def native_windows(args, agent, home, server):
+    with socket.socket() as reservation:
+        reservation.bind(('127.0.0.1', 0))
+        port = reservation.getsockname()[1]
+    endpoint = f'http://127.0.0.1:{port}'
+    env = {**agent.env, 'FURY_AGENT': str(args.agent),
+           'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': f'--remote-debugging-port={port}',
+           'WEBVIEW2_USER_DATA_FOLDER': str(home / 'webview')}
+    resize = runpy.run_path(str(HERE / 'verify-proxy-session.py'))['window_size']
+    with (home / 'desktop.log').open('wb') as log:
+        for phase in range(2):
+            app = None
+            try:
+                if phase:
+                    agent.stop()
+                    agent.start()
+                app = subprocess.Popen([str(args.desktop)], env=env, stdout=log, stderr=log,
+                                       creationflags=subprocess.CREATE_NO_WINDOW)
+
+                def ready():
+                    import urllib.request
+                    assert app.poll() is None, 'Owned model desktop stays running'
+                    try:
+                        with urllib.request.urlopen(endpoint + '/json/version', timeout=1):
+                            return True
+                    except OSError:
+                        return False
+
+                wait(ready, 'Model native WebView', 30)
+                modes = [('reopen', 'dark', 1280, 800), ('remove', 'light', 900, 560)] if phase else [
+                    ('flow', 'dark', 1280, 800), ('layout', 'dark', 900, 560),
+                    ('layout', 'light', 1280, 800), ('failures', 'light', 900, 560)]
+                for mode, theme, width, height in modes:
+                    resize(app.pid, width, height)
+                    before = len(server.calls)
+                    subprocess.run(['node', str(HERE / 'verify-ai.mjs'), endpoint, mode, str(home),
+                                    f'http://127.0.0.1:{server.server_port}/v1', theme],
+                                   env=env, cwd=HERE.parent, check=True, timeout=150)
+                    if mode in ('layout', 'reopen', 'remove'):
+                        assert len(server.calls) == before, 'Read-only UI actions never resend model traffic'
+            finally:
+                if app is not None:
+                    helpers['close_windows_desktop'](app, home / 'webview')
+
+
+def native_linux(args, agent, home, server):
+    import gi
+    gi.require_version('Atspi', '2.0')
+    from gi.repository import Atspi, GLib
+    linux = runpy.run_path(str(HERE / 'verify-linux.py'))
+    Atspi.init()
+    Atspi.set_timeout(1500, 1500)
+    env = {**agent.env, 'FURY_AGENT': str(args.agent), 'GDK_BACKEND': 'x11',
+           'GTK_IM_MODULE': 'gtk-im-context-simple', 'XMODIFIERS': '@im=none',
+           'WEBKIT_DISABLE_DMABUF_RENDERER': '1'}
+    env.pop('WAYLAND_DISPLAY', None)
+    with socket.socket() as reservation:
+        reservation.bind(('127.0.0.1', 0))
+        inspector = f'http://127.0.0.1:{reservation.getsockname()[1]}'
+    env['WEBKIT_INSPECTOR_HTTP_SERVER'] = inspector.removeprefix('http://')
+    app = None
+    observed = []
+
+    def find(name, roles=None, contains=False, dialog=False):
+        def locate():
+            assert app.poll() is None, 'Owned GTK model desktop stays running'
+            try:
+                desktop = Atspi.get_desktop(0)
+                pending = [desktop.get_child_at_index(i) for i in range(desktop.get_child_count())]
+                pending = [node for node in pending if node and node.get_process_id() == app.pid]
+                observed.clear()
+                seen = 0
+                while pending and seen < 3000:
+                    node = pending.pop(0)
+                    if node is None:
+                        continue
+                    seen += 1
+                    title = node.get_name()
+                    content = ''
+                    if node.get_role() != Atspi.Role.PASSWORD_TEXT and node.get_text_iface():
+                        content = Atspi.Text.get_text(node, 0, -1)
+                    if not title:
+                        title = content
+                    if title:
+                        observed.append((title, node.get_role_name()))
+                    if (name in (title, content) or contains and (name in title or name in content)) and (not roles or node.get_role() in roles):
+                        states = node.get_state_set()
+                        if roles and not states.contains(Atspi.StateType.ENABLED):
+                            continue
+                        if dialog:
+                            ancestor = node
+                            while ancestor and ancestor.get_role() != Atspi.Role.DIALOG:
+                                ancestor = ancestor.get_parent()
+                            if not ancestor:
+                                continue
+                        if not states.contains(Atspi.StateType.SHOWING):
+                            node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+                        if node.get_state_set().contains(Atspi.StateType.SHOWING):
+                            return node
+                    pending.extend(node.get_child_at_index(i) for i in range(min(node.get_child_count(), 3000 - seen)))
+            except GLib.GError as problem:
+                if problem.domain != 'atspi_error':
+                    raise
+        try:
+            return wait(locate, 'GTK model control ' + name, 20)
+        except AssertionError:
+            print('AI_GTK_CONTROLS:', observed[-28:], flush=True)
+            raise
+
+    def click(name, dialog=False):
+        node = find(name, (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON), dialog=dialog)
+        assert node.get_action_iface().do_action(0)
+
+    def fill(name, value):
+        node = find(name, (Atspi.Role.ENTRY, Atspi.Role.PASSWORD_TEXT, Atspi.Role.TEXT))
+        linux['type_input'](app.pid, node, value)
+
+    def state(name):
+        return find(name)
+
+    def send(text):
+        fill('Message', text)
+        before = len(server.calls)
+        click('Review and send')
+        click('Review and send', dialog=True)
+        wait(lambda: len(server.calls) > before, 'GTK confirmed model request reaches local fixture', 15)
+
+    def edit(model):
+        click('Edit connection')
+        fill('Model name', model)
+        click('Save connection')
+        wait(lambda: agent.call('ai.connections.list')['connections'][0]['model'] == model, 'GTK model edit persisted', 8)
+
+    with (home / 'desktop.log').open('wb') as log:
+        for phase in range(2):
+            try:
+                if phase:
+                    agent.stop()
+                    agent.start()
+                app = subprocess.Popen([str(args.desktop)], env=env, stdout=log, stderr=log)
+                click('Settings')
+                click('Dark')
+                click('Done')
+                click('AI assistants')
+                click('Model workspace')
+                if not phase:
+                    state('Add your model connection to start.')
+                    click('Add connection')
+                    fill('Connection name', 'Native model ' + 'long-name-' * 10)
+                    fill('Base URL', f'http://127.0.0.1:{server.server_port}/v1')
+                    fill('Model name', 'plain')
+                    fill('API key', KEY)
+                    click('Save connection')
+                    state('Connection saved')
+                    saved = agent.call('ai.connections.list')['connections']
+                    assert len(saved) == 1 and saved[0]['has_key'] and 'key' not in saved[0]
+                    before = len(server.calls)
+                    click('Test model')
+                    click('Cancel', dialog=True)
+                    assert len(server.calls) == before
+                    click('Test model')
+                    click('Test model', dialog=True)
+                    state('Completed')
+                    fill('Message', 'GTK cancelled fixture prompt')
+                    click('Review and send')
+                    find('GTK cancelled fixture prompt', contains=True, dialog=True)
+                    click('Cancel', dialog=True)
+                    assert Atspi.Text.get_text(find('Message', (Atspi.Role.ENTRY, Atspi.Role.TEXT)), 0, -1) == 'GTK cancelled fixture prompt'
+                    send('GTK keyboard and model fixture request')
+                    state('Model fixture complete')
+                    state('Completed')
+                    edit('tool')
+                    assert find('fury_create_profiles', (Atspi.Role.CHECK_BOX,)).get_action_iface().do_action(0)
+                    send('Create only the independently confirmed GTK fixture.')
+                    state('Review tool call')
+                    assert agent.call('profiles.list') == []
+                    click('Review tool call')
+                    click('Cancel', dialog=True)
+                    assert agent.call('profiles.list') == []
+                    click('Review tool call')
+                    click('Execute confirmed tool', dialog=True)
+                    wait(lambda: len(agent.call('profiles.list')) == 1, 'Native GTK tool creates one actual profile', 15)
+                    state('Completed')
+                    assert agent.call('profiles.list')[0]['name'] == 'AI confirmed fixture'
+                    print('AI_LINUX_NATIVE_FLOW: PASS (ordinary GTK save/test/send/cancel; exact tool confirmation; independent native profile readback)', flush=True)
+                    edit('slow')
+                    send('Stop GTK delayed fixture')
+                    click('Stop task')
+                    state('Cancelled')
+                    edit('tool')
+                    assert find('fury_create_profiles', (Atspi.Role.CHECK_BOX,)).get_action_iface().do_action(0)
+                    send('Revoke GTK pending tool by changing configuration')
+                    state('Review tool call')
+                    edit('plain')
+                    state('Cancelled')
+                    assert len(agent.call('profiles.list')) == 1
+                    edit('rate')
+                    send('Read GTK local rate limit')
+                    state('Failed')
+                    state('The model service rate limited this request.')
+                    edit('drop')
+                    send('Read GTK partial disconnected response')
+                    state('Result unknown')
+                    click('New task')
+                    click('Cancel', dialog=True)
+                    state('Result unknown')
+                    click('New task')
+                    click('New task', dialog=True)
+                    edit('plain')
+                    send('Retained GTK final receipt after native shell and Agent restart')
+                    state('Completed')
+                    print('AI_LINUX_NATIVE_FAILURES: PASS (stop, config revocation, rate limit, partial unknown and separately confirmed new task)', flush=True)
+                    for theme, label in [('dark', 'Dark'), ('light', 'Light')]:
+                        click('Settings')
+                        click(label)
+                        click('Done')
+                        for width, height in [(900, 560), (1280, 800)]:
+                            control = find('Message', (Atspi.Role.ENTRY, Atspi.Role.TEXT))
+                            assert control.get_component_iface().grab_focus()
+                            linux['owned_window'](app.pid, key=0xff09)
+                            find('Model connections')
+                            picture = linux['capture_window'](app.pid, width, height, HERE.parent / f'dist-win/ai-workspace-linux-{theme}-{width}.png')
+                            assert linux['rendered_picture'](picture)
+                            find('Message', (Atspi.Role.ENTRY, Atspi.Role.TEXT))
+                            linux['capture_window'](app.pid, width, height, HERE.parent / f'dist-win/ai-workspace-linux-{theme}-{width}-composer.png')
+                            subprocess.run(['node', str(HERE / 'verify-ai.mjs'), inspector, 'webkit-layout', str(home), '', theme], check=True, timeout=20)
+                    print('AI_LINUX_NATIVE_LAYOUT: PASS (dark/light, 900/1280, native keyboard and rendered GTK captures)', flush=True)
+                else:
+                    before = len(server.calls)
+                    state('The receipt is retained; full conversation text is no longer in memory.')
+                    state('Completed')
+                    click('Check this receipt')
+                    click('External assistants')
+                    state('Local MCP connection')
+                    click('Model workspace')
+                    state('Completed')
+                    click('Remove connection')
+                    click('Cancel', dialog=True)
+                    assert len(agent.call('ai.connections.list')['connections']) == 1
+                    click('Edit connection')
+                    assert find('Remove the saved key', (Atspi.Role.CHECK_BOX,)).get_action_iface().do_action(0)
+                    click('Save connection')
+                    wait(lambda: not agent.call('ai.connections.list')['connections'][0]['has_key'], 'GTK key removal persisted', 8)
+                    click('Remove connection')
+                    click('Remove connection', dialog=True)
+                    state('Add your model connection to start.')
+                    assert len(server.calls) == before and len(agent.call('profiles.list')) == 1
+                    print('AI_LINUX_NATIVE_REOPEN: PASS (same durable receipt; no resend/duplicate; MCP retained; confirmed key/connection removal)', flush=True)
+            except BaseException:
+                if app and app.poll() is None:
+                    with contextlib.suppress(Exception):
+                        linux['capture_window'](app.pid, 1280, 800, HERE.parent / 'dist-win/ai-workspace-linux-failure.png')
+                raise
+            finally:
+                if app and app.poll() is None:
+                    with contextlib.suppress(Exception):
+                        linux['owned_window'](app.pid, close=True)
+                    try:
+                        app.wait(timeout=12)
+                    except subprocess.TimeoutExpired:
+                        app.terminate()
+                        app.wait(timeout=8)
+
+
+def run_desktop(args):
+    platform = 'windows' if os.name == 'nt' else 'linux'
+    with helpers['fixture_home']('fury-ai-ui-') as directory, model_fixture() as server:
+        root = Path(directory)
+        home = root / 'agent'
+        home.mkdir()
+        agent = helpers['Agent'](args.agent, root / 'no-browser-core', home, native_endpoint=True)
+        before = helpers['desktop_config_digest']() if os.name == 'nt' else None
+        try:
+            agent.start()
+            if os.name == 'nt':
+                native_windows(args, agent, home, server)
+            else:
+                native_linux(args, agent, home, server)
+            try:
+                agent.call('status')
+            except (OSError, AssertionError):
+                # Closing the last native window can request an idle exit.
+                # Read the final data from a fresh real Agent in the same home.
+                assert agent.process.wait(timeout=8) == 0
+                agent.stop()
+                agent.start()
+            assert len(agent.call('profiles.list')) == 1, 'Only the explicitly confirmed tool created a profile'
+            assert agent.call('ai.connections.list')['connections'] == [], 'Native connection removal persisted'
+            assert all(path == '/v1/chat/completions' for path, _, _ in server.calls)
+            if before is not None:
+                assert helpers['desktop_config_digest']() == before, 'Installed desktop settings remain unchanged'
+            print('AI_NATIVE_DATA: PASS (real Agent profile and model configuration independently read back; isolated home)', flush=True)
+        finally:
+            server.release.set()
+            agent.stop()
+            for name in ('desktop.log', 'runtime.log'):
+                source = home / name
+                if source.exists():
+                    data = source.read_bytes()[-32768:]
+                    for secret in (KEY.encode(), b'AI_NATIVE_PRIVATE_KEY_987654'):
+                        assert secret not in data, 'No model key in native logs'
+                    suffix = 'agent.log' if name == 'runtime.log' else name
+                    (HERE.parent / f'dist-win/ai-workspace-{platform}-{suffix}').write_bytes(data)
+    assert not root.exists(), 'Owned native model/Agent/database scratch removed'
+    print('AI_NATIVE_CLEANUP: PASS (owned app/Agent/model listener and scratch released)', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--agent', type=Path, required=True)
     parser.add_argument('--session-root', type=Path)
+    parser.add_argument('--desktop', type=Path)
+    parser.add_argument('--build-ui', action='store_true')
+    parser.add_argument('--virtual-display', action='store_true')
     args = parser.parse_args()
     args.agent = args.agent.resolve()
+    if args.desktop:
+        args.desktop = args.desktop.resolve()
+        if args.build_ui:
+            build = runpy.run_path(str(HERE / 'verify-group-tree.py'))['build_embedded_ui']
+            index = build(args.desktop, False)
+            platform = 'windows' if os.name == 'nt' else 'linux'
+            (HERE.parent / f'dist-win/ai-workspace-{platform}-index.html').write_text(index, encoding='utf-8')
+        with args.desktop.open('rb') as binary:
+            print('AI_DESKTOP_SHA256:', hashlib.file_digest(binary, 'sha256').hexdigest(), flush=True)
     with args.agent.open('rb') as binary:
         print('AI_AGENT_SHA256:', hashlib.file_digest(binary, 'sha256').hexdigest(), flush=True)
     if os.name != 'nt' and not args.session_root:
@@ -317,19 +637,24 @@ def main():
                 path.mkdir(mode=0o700)
                 env[key] = str(path)
             command = ['dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()), '--agent', str(args.agent), '--session-root', str(root)]
+            if args.desktop:
+                command.extend(['--desktop', str(args.desktop)])
+            if args.virtual_display:
+                command.append('--virtual-display')
             process = subprocess.Popen(command, env=env, start_new_session=True)
             try:
-                assert process.wait(timeout=150) == 0, 'Isolated Linux AI service acceptance'
+                assert process.wait(timeout=400 if args.desktop else 150) == 0, 'Isolated Linux AI acceptance'
             finally:
                 if process.poll() is None:
                     os.killpg(process.pid, signal.SIGTERM)
                     process.wait(timeout=8)
                 linux['stop_fixture_processes'](root)
     elif os.name != 'nt':
-        with backup['secret_service'](args.session_root):
-            run(args)
+        linux = runpy.run_path(str(HERE / 'verify-linux.py'))
+        with backup['secret_service'](args.session_root), linux['native_display'](args.virtual_display):
+            (run_desktop if args.desktop else run)(args)
     else:
-        run(args)
+        (run_desktop if args.desktop else run)(args)
 
 
 if __name__ == '__main__':

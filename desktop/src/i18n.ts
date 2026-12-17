@@ -1,4 +1,5 @@
 import {spreadsheetEnglish,spreadsheetChinese} from "./locales/spreadsheet";
+import { modelEnglish, modelChinese } from "./locales/model";
 import { groupsEnglish, groupsChinese } from "./locales/groups";
 import {serviceEnglish,serviceChinese,serviceRussian} from "./locales/service";
 import {updatesEnglish,updatesChinese} from "./locales/updates";
@@ -74,6 +75,7 @@ export const languageNames: Record<Resolved, { name: string; tag: string }> = {
 };
 
 const en = {
+  ...modelEnglish,
   ...groupsEnglish,
   ...serviceEnglish,
   ...updatesEnglish,
@@ -1551,6 +1553,7 @@ export function dictionary(): Record<string, string> {
  *  translation stops the build rather than silently showing an identifier to a
  *  Russian-speaking operator. */
 const ru: Record<Key, string> = {
+  ...modelEnglish,
   ...groupsEnglish,
   ...serviceRussian,
   ...ssoEnglish,
@@ -3078,6 +3081,7 @@ const ru: Record<Key, string> = {
 
 /** Simplified Chinese. A full record for the same reason as `ru`. */
 const zh: Record<Key, string> = {
+  ...modelChinese,
   ...groupsChinese,
   ...serviceChinese,
   ...updatesChinese,

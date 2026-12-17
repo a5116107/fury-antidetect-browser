@@ -256,6 +256,7 @@ fn main() {
             update::install_update,
             update::update_progress,
             assistants::assistants_state,
+            assistants::assistants_model,
             assistants::assistants_test,
             assistants::assistants_upload,
             assistants::assistants_console,

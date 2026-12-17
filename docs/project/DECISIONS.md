@@ -4499,3 +4499,38 @@ their prior owners/release conditions. Source and minimal final/failure evidence
 are bound by ai-service-artifacts.json; installed apps and real user data remain.
 AG11 is partial pending an explicitly chosen actual model endpoint; AG12 remains
 ready. Original57 total is27 verified/18 partial/12 pending, with no waiver.
+
+
+### 2026-12-18 · AG12 native model workspace, partial acceptance
+
+Kept the existing external MCP screen and added model connection/turn controls
+through nine exact local ai.* bridge methods, with no dependencies or new public
+listener. Key editing clears on save/cancel; only connection/request references
+survive window restart. Full send and individual tool/result-sharing review use
+the existing Ask dialog. Stop, config revocation, unknown/partial/rate-limit
+states and receipt requery preserve the Agent no-replay contract. The composer
+adapts the pinned MIT Ruixen input via AIGC Radar, with full NOTICE attribution.
+
+Actual Windows WebView and Linux GTK controls saved/tested/sent/cancelled,
+independently read exactly one confirmed MCP-created profile, stopped/revoked
+work, handled failures, reopened shell+Agent, and removed the saved key/connection
+without removing the profile. Native private-home cleanup passed. GTK required
+explicit stable aria-labels for populated inputs. Final screenshot review found
+an additional Linux select/grid intrinsic-width overflow (696/822px), confirmed
+through read-only WebKit metrics. In-place minmax(0,1fr)/max-width correction
+passes final Windows flow/layout; final Linux layout remains pending because
+Ubuntu startup itself returns HCS_E_CONNECTION_TIMEOUT before /bin/true. Scoped
+Ubuntu terminate/restart did not restore it; Docker is the only running distro.
+A shared WSL restart awaits the operator's impact decision; no Docker service,
+user data or installed app was changed. Prior Linux flow evidence remains valid
+for its actual observations, not for the later CSS change.
+
+Desktop full tests83/82 and strict all-target Clippy0 on Windows/Linux; TS unused
+checks, original assistant regressions, Python Ruff/AST and Node syntax pass.
+Verification fixes cover asynchronous save readback, normal Agent idle exit,
+log name collision and native accessible names. Unused new strings, outdated
+comments and a redundant fixture receipt file were removed. Task-owned exited
+scratch is reclaimed in the producing finally blocks; protected host-rejected
+paths keep their prior release owners. AG12 is partial: original script diff /
+recovery, collapsible panel and actual inference remain. Original totals57 =
+27 verified /19 partial /11 pending, without new parent IDs or waived criteria.

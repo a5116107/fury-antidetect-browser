@@ -41,10 +41,12 @@ function render(connected, language = 'en') {
     assistantsDisconnect: async id => { calls.push(['disconnect', id]); return state; },
   };
   const imports = name => name === 'react' ? { ...React,
-    useEffect: () => {}, useState: initial => [hook++ === 0 ? state : initial, () => {}],
+    useEffect: () => {}, useState: initial => [hook++ === 0 ? state : typeof initial === 'function' ? initial() : initial, () => {}],
   } : name === '../api' ? { api }
     : name === '../i18n' ? { useI18n: () => ({ t: key => labels[key] ?? key, say: String }) }
-    : name === './AssistantsUploads' ? { AssistantsUploads: () => null } : require(name);
+    : name === './AssistantsUploads' ? { AssistantsUploads: () => null }
+    : name === './ModelWorkspace' ? { ModelWorkspace: () => null }
+    : name === '../model' ? { modelReference: () => null } : require(name);
   const tree = loadComponent('AssistantsView.tsx', imports).AssistantsView();
   return { tree, html: renderToStaticMarkup(tree), calls };
 }

@@ -5,8 +5,10 @@ import { useEffect, useState } from "react";
 import { api, type Assistants, type McpConnectionTest } from "../api";
 import { useI18n } from "../i18n";
 import { AssistantsUploads } from "./AssistantsUploads";
+import { ModelWorkspace } from "./ModelWorkspace";
+import { modelReference } from "../model";
 
-/** AI assistants: configure Fury as a local MCP server for each client.
+/** AI assistants: the user's model workspace and local MCP client connections.
  *
  *  In the sidebar rather than inside Settings, because the person who wants it
  *  is looking for it by name. MCP existed for weeks as a README paragraph and
@@ -14,8 +16,8 @@ import { AssistantsUploads } from "./AssistantsUploads";
  *  has", found nothing, and said that is where people get lost (08.10.2026).
  *
  *  The server is `fury-agent mcp` (agent/src/mcp.rs); this screen writes the
- *  client configs (src-tauri/assistants.rs). Nothing here talks to a model:
- *  the assistant, its account and its key are the person's own. */
+ *  client configs (src-tauri/assistants.rs). The model workspace uses the
+ *  confirmed ai.* service; its endpoint, account and key are the person's own. */
 export function AssistantsView() {
   const { t, say } = useI18n();
   const [st, setSt] = useState<Assistants | null>(null);
@@ -24,6 +26,7 @@ export function AssistantsView() {
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<McpConnectionTest | null>(null);
+  const [workspace, setWorkspace] = useState(() => Boolean(modelReference()));
 
   useEffect(() => {
     api.assistants().then(setSt, (e) => setError(say(e)));
@@ -74,7 +77,12 @@ export function AssistantsView() {
   }[id as "claude_desktop" | "cursor" | "codex_cli" | "claude_code"]);
 
   return (
-    <div className="settings" style={{ overflowY: "auto", paddingBottom: "var(--s-6)" }}>
+    <div className="assistantsArea">
+      <nav className="modelTabs" aria-label={t("nav.assistants")}>
+        <button className={workspace ? "primary" : "ghost"} aria-pressed={workspace} onClick={() => setWorkspace(true)}>{t("model.workspace")}</button>
+        <button className={!workspace ? "primary" : "ghost"} aria-pressed={!workspace} onClick={() => setWorkspace(false)}>{t("model.external")}</button>
+      </nav>
+      {workspace ? <ModelWorkspace /> : <div className="settings" style={{ overflowY: "auto", paddingBottom: "var(--s-6)" }}>
       <div className="settingsGroup">
         <p>{t("ai.what")}</p>
         <ul className="hint" style={{ margin: "0 0 var(--s-3)", paddingLeft: 18 }}>
@@ -185,6 +193,7 @@ export function AssistantsView() {
           </div>
         </>
       )}
+      </div>}
     </div>
   );
 }

@@ -3558,3 +3558,29 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 .wfScriptTrust .wfRowActions { min-width: 0; flex: 0 0 auto; }
 
 .wfSourceNotice { margin: 0; padding: var(--s-1) var(--s-4); font-size: 11px; color: var(--text-dim); overflow-wrap: anywhere; flex-shrink: 0; }
+
+/* Ruixen's composer structure, connected to Fury's existing form/theme tokens. */
+.assistantsArea { display:flex; flex-direction:column; min-height:0; height:100%; overflow:hidden; }
+.modelTabs { display:flex; flex-wrap:wrap; gap:var(--s-2); padding:var(--s-3) var(--s-5); border-bottom:1px solid var(--line); flex-shrink:0; }
+.assistantsArea > .settings { min-height:0; overflow-y:auto; }
+.modelWorkspace { width:100%; padding-bottom:var(--s-6); }
+.modelWorkspace .settingsGroup { max-width:100%; }
+.modelActions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); margin-block:var(--s-2); }
+.modelActions h2 { margin:0; margin-inline-end:auto; }
+.modelEditor form { display:grid; gap:var(--s-3); }
+.modelEditor label:not(.check), .modelWorkspace label:has(> select) { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s-2); min-width:0; }
+.modelEditor input:not([type=checkbox]), .modelWorkspace select { width:100%; min-width:0; max-width:100%; }
+.modelDestination { white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; }
+.modelResponse,.modelPending pre { white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; max-height:340px; overflow:auto; font:inherit; line-height:1.65; margin:var(--s-3) 0; }
+.modelPending { padding:var(--s-3); border:1px solid var(--line-strong); border-radius:var(--r); }
+.modelReceipts { padding-inline-start:var(--s-5); overflow-wrap:anywhere; }
+.modelTools { min-width:0; border:1px solid var(--line); border-radius:var(--r); padding:var(--s-3); margin-block:var(--s-3); }
+.modelTools > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:var(--s-2); }
+.modelWorkspace .check { display:flex; align-items:flex-start; gap:var(--s-2); min-width:0; overflow-wrap:anywhere; }
+.modelWorkspace .check input { width:auto; flex:0 0 auto; margin-block-start:3px; }
+.modelComposer { position:relative; display:flex; flex-direction:column; max-width:100%; border:1px solid var(--line-strong); border-radius:18px; background:var(--surface); padding:var(--s-4); }
+.modelComposer:focus-within { border-color:var(--text-dim); }
+.modelComposer textarea { width:100%; min-height:4.5em; max-height:384px; resize:none; border:0; background:transparent; padding:0; font-size:15px; line-height:1.65; outline-offset:4px; }
+.modelComposerActions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--s-3); margin-top:var(--s-3); }
+.modelComposerActions > span { min-width:0; overflow-wrap:anywhere; flex:1 1 160px; }
+.modelWorkspace .askScrim .palette { max-height:85vh !important; overflow-y:auto; }

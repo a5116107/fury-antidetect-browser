@@ -1,3 +1,4 @@
+import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
 import { groupsEnglish } from "./groups";
 import {serviceEnglish} from "./service";
@@ -23,6 +24,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const de: Record<Key, string> = {
+  ...modelEnglish,
   ...groupsEnglish,
   ...serviceEnglish,
   ...updatesEnglish,

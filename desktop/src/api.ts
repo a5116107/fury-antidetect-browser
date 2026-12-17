@@ -1430,6 +1430,7 @@ export const api = {
    *  src-tauri/assistants.rs. */
   assistants: (): Promise<Assistants> => cmd("assistants_state"),
   assistantsTest: (): Promise<McpConnectionTest> => cmd("assistants_test"),
+  model: <T>(method: "connections.list" | "connections.save" | "connections.remove" | "connections.test" | "tools" | "turn.start" | "turn.status" | "turn.stop" | "turn.confirm", request: Record<string, unknown> = {}): Promise<T> => cmd("assistants_model", { method, request }),
   assistantsUpload: <T>(request: Record<string, unknown>): Promise<T> => cmd("assistants_upload", { request }),
   assistantsConsole: <T>(request: Record<string, unknown>): Promise<T> => cmd("assistants_console", { request }),
   assistantsHar: <T>(request: Record<string, unknown>): Promise<T> => cmd("assistants_har", { request }),

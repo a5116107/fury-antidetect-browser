@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
-Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/18P/12pending. AG01 config fix f6bf24c, AG05 independent data/identity reset8d10916 and typed cache987c40b synced; routes14/14, parents retain original gaps (PM§§38.7.2–3/38.15.3).
-AG11 PM§38.21 local model service verified: explicit endpoint, OS vault, bounded SSE, per-tool confirmation through existing MCP, durable no-replay receipts, stop/revoke/restart. Win/Linux real IPC+vault+model-protocol fixture+actual profile readback PASS; Agent701/711 PASS,2 old ignored each; strictClippy0 both OS. Fixture is not inference. Next AG12 connection/conversation/script-repair UI; actual inference awaits user's explicit endpoint/model. EW13 locked Linux CacheStorage and Windows core-source gaps remain; no repeat pref toggles. No installed app or real user data changed.
+Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/19P/11pending. AG01 config fix f6bf24c, AG05 independent data/identity reset8d10916 and typed cache987c40b synced; routes14/14, parents retain original gaps (PM§§38.7.2–3/38.15.3).
+AG11 service49a2a80 synced; actual inference awaits chosen endpoint/model. AG12 native workspace (§38.22): Win final flow/layout PASS; Linux flow PASS, long-name grid fix final layout awaits Ubuntu startup recovery (HCS_E_CONNECTION_TIMEOUT; /bin/true and scoped Ubuntu restart failed; Docker unchanged). Desktop83/82 strictClippy0, TS/assistant/Ruff PASS. No installed app/user data changed. Next verify/save workspace+Fork, continue original script diff/recovery/sidebar. Shared WSL restart awaits operator impact decision. EW13 locks/core-source gaps retained.
 Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8n(3files/251622B) and tools/__pycache__/verify-ai.cpython-311.pyc(32390B). Host/operator releases original native delete; no alternate retry. New runs reclaim their scratch after explicit SQLite close. Historical/unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -16,7 +16,7 @@ Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8
 - EW26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/EW11–14/EW21/EW22
   (10); pending EW23–26 (4). [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md)
   §§38.1/39.1 retains original acceptance. AG original17: verified AG06/07/08/16 (4), partial
-  AG01/05/09/11/14 (5), pending AG02–04/AG10/AG12–13/AG15/AG17 (8); see PM §38.5.
+  AG01/05/09/11/12/14 (6), pending AG02–04/AG10/AG13/AG15/AG17 (7); see PM §38.5.
 - PV5/PV6 protocol/import/exit-country grouping were verified, installed and Fork-
   delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/
   locks/revocation/rotation and same-WebView A/B/A/B/A account/org isolation passed
@@ -57,8 +57,8 @@ Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.
 - AG11 model service verified (PM§38.21), actual inference awaits chosen endpoint.
-  AG12 native connections/conversation/task/script-repair UI remains ready; reuse
-  confirmed tools, secret boundaries, streaming/stop/receipts/recovery.
+  AG12 native workspace partial (§38.22.1): Win final PASS; Linux flow PASS, final
+  layout awaits WSL recovery/permission to interrupt Docker. Script diff/sidebar ready.
 - AG13 upgrade/migration fingerprint baseline across cores/machines and legitimate
   change/unknown/mismatch/reseed-invalidated states remain. AG15 dual-core image/
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.

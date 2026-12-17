@@ -565,7 +565,7 @@ with your profiles, for example "open every profile tagged warm and check the
 login held". **Connect** adds Fury to the assistant's settings. The assistant
 and its account are yours; the local MCP connection itself sends no model request.
 
-Use **AI assistants → Local MCP connection → Test local connection** before
+Use **AI assistants → External assistants → Local MCP connection → Test local connection** before
 connecting a client. The check starts the local stdio MCP process and verifies
 its handshake, protocol, tool catalog, ping and read-only Agent status. A passing
 result displays Fury's version and the actual tool count. It opens no browser,
@@ -591,16 +591,43 @@ Visible page text and screenshots still contain what is on the website; review
 the model client's data handling before using it on sensitive pages. No arbitrary
 IPC, shell, saved-password or Cookie-export tool is exposed by this catalog.
 
-### Bring your own model service (Agent integration)
+### Bring your own model
 
-The Agent also provides a local `ai.*` IPC service for the planned in-app AI
-workspace. The existing assistant connection screen continues to configure MCP
-clients; it does not yet expose this model service. No model, cloud endpoint or
-account is installed or selected automatically. Configure a Chat Completions
-compatible base URL, model and optional key explicitly. Plain HTTP is accepted
-only for a literal loopback IP; other endpoints require HTTPS and `ack_remote`.
-The service ignores inherited HTTP proxies and refuses redirects. It changes
-neither browser routes nor existing assistant client configurations.
+Open **AI assistants → Model workspace → Add connection**. Enter a connection
+name, Chat Completions compatible base URL, model name and optional API key.
+Save, then use **Test model** to review and send only “Reply with OK.” to that
+service. No model, endpoint or account is selected automatically. Plain HTTP
+requires a literal loopback IP; other destinations require HTTPS and a separate
+confirmation before saving. The service ignores inherited HTTP proxies and
+refuses redirects. Browser routes and external MCP client settings stay separate.
+
+Select the saved connection, write a message and choose any tools needed for
+this request. Tools start unselected. **Review and send** shows the exact
+destination, model, complete message and tool names before sending. Enter adds a
+line; Ctrl+Enter or Cmd+Enter opens the same review. Cancelling keeps the input.
+No page, screenshot, script or log is attached automatically. Responses are
+displayed as text. Each tool call has its own review of the exact arguments and
+sharing of its bounded result; cancelling makes no tool write.
+
+**Stop task** prevents further model requests and tool dispatch; an already
+issued action keeps its result. Editing or removing a connection revokes its
+pending work. **Check this receipt** reads the same request after a lost reply or
+window restart, without sending it again. A read error stops automatic polling.
+Check partial or unknown results and actual application state before confirming
+**New task**. An uncertain start can retry only the same confirmed request ID.
+The local window retains only connection and request IDs between openings;
+prompts and full conversation text are not saved to disk. After an Agent restart
+the durable receipt remains available, with an explanation that conversation
+text has left memory.
+
+Keys use the system vault and encrypted configuration. The key editor clears
+after save or cancel; reopening shows only whether a key exists. Leave a key
+blank to keep it, or choose **Remove the saved key** when editing. Changing the
+base URL clears the old key unless you supply a replacement. **Remove
+connection** asks separately and leaves browser profiles and data in place.
+
+The Agent provides the local `ai.*` IPC service behind this workspace. Its
+integration methods follow; no new public HTTP routes or MCP tools are exposed:
 
 The integration uses the desktop's existing protected local IPC, with these
 methods; there are no new public HTTP routes or MCP tools:
@@ -728,7 +755,7 @@ browser; a consequential submit still requires your separate confirmation.
 
 ### Authorize one file for a website
 
-Open **AI assistants → One-time website file access**. Choose the running local
+Open **AI assistants → External assistants → One-time website file access**. Choose the running local
 environment, its exact website tab and file field. Review the immediate upload
 warning, tick the confirmation and choose one file in the operating system's
 file chooser (up to 20 MiB). Cancelling creates no authorization. Copy only the
