@@ -294,10 +294,7 @@ where
     let version = snapshot_version(&snapshot, tags)?;
     if let Some(token) = token {
         check(ack, "ce.confirmRequired")?;
-        check(
-            token.expires_at >= now() as i64 && token.expires_at <= now() as i64 + 600,
-            "ce.expired",
-        )?;
+        check(token.expires_at >= now() as i64, "ce.expired")?;
         check(
             token.version == version
                 && matching_tag(&signature(tags, &scope, format, &token)?, &token.signature),

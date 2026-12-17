@@ -170,7 +170,15 @@ fn valid_origin(value: &str) -> bool {
         matches!(url.scheme(), "http" | "https") && url.origin().ascii_serialization() == value
     })
 }
+#[cfg(test)]
+tokio::task_local! {
+    static TEST_NOW: std::cell::Cell<i64>;
+}
 fn now() -> f64 {
+    #[cfg(test)]
+    if let Ok(value) = TEST_NOW.try_with(std::cell::Cell::get) {
+        return value as f64;
+    }
     time::OffsetDateTime::now_utc().unix_timestamp() as f64
 }
 fn session(cookie: &Value) -> bool {
@@ -1028,6 +1036,85 @@ mod tests {
                 Ok(())
             })
         }
+    }
+
+    async fn signed_preview_clock_contract(
+        preview_action: &str,
+        apply_action: &str,
+        fields: Value,
+        expired: &str,
+        changed: &str,
+    ) {
+        const ISSUED_AT: i64 = 1_800_000_000;
+        TEST_NOW.scope(std::cell::Cell::new(ISSUED_AT), async {
+            for (clock_delta, tamper, expected) in [
+                (-1, false, None),
+                (600, false, None),
+                (601, false, Some(expired)),
+                (0, true, Some(changed)),
+            ] {
+                TEST_NOW.with(|clock| clock.set(ISSUED_AT));
+                let vault = crate::vault::Vault::for_tests([71; 32]);
+                let tags = Tags { vault: &vault, profile: "clock-fixture", context: "actor" };
+                let original = vec![cookie("target", "shop.example.test", "/", "CLOCK_FIXTURE_VALUE")];
+                let mut jar = MemoryJar { rows: original.clone(), ..Default::default() };
+                let mut preview = fields.clone();
+                preview["action"] = json!(preview_action);
+                let plan = execute(&mut jar, &tags, request(preview), || async { Ok(()) }).await.unwrap();
+                assert_eq!(plan["token"]["expires_at"], ISSUED_AT + 600);
+                let mut command = fields.clone();
+                command["action"] = json!(apply_action);
+                command["token"] = plan["token"].clone();
+                if tamper { command["token"]["expires_at"] = json!(ISSUED_AT + 1200); }
+                if apply_action == "import_apply" { command["selected"] = json!([1]); }
+                else { command["ack"] = json!(true); }
+                TEST_NOW.with(|clock| clock.set(ISSUED_AT + clock_delta));
+                let result = execute(&mut jar, &tags, request(command), || async { Ok(()) }).await;
+                if let Some(code) = expected {
+                    let error = result.unwrap_err();
+                    assert_eq!(error.downcast_ref::<crate::ipc::Coded>().map(|e| e.code), Some(code));
+                    assert_eq!((jar.writes, jar.storage_writes, jar.http_writes), (0, 0, 0));
+                    assert_eq!(jar.rows, original);
+                } else {
+                    let output = result.unwrap_or_else(|error| panic!("{apply_action} at offset {clock_delta}: {error}"));
+                    match apply_action {
+                        "export_read" => {
+                            assert!(output["text"].as_str().unwrap().contains("CLOCK_FIXTURE_VALUE"));
+                            assert_eq!((jar.writes, jar.rows), (0, original));
+                        }
+                        "import_apply" => {
+                            assert_eq!(output["applied"], 1);
+                            assert!(jar.rows.iter().any(|row| row["name"] == "added"));
+                        }
+                        "site_apply" => {
+                            assert_eq!(output["state"], "applied");
+                            assert!(jar.rows.is_empty());
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+            }
+        }).await;
+    }
+
+    #[tokio::test]
+    async fn signed_site_preview_clock_boundaries() {
+        signed_preview_clock_contract("site_plan", "site_apply",
+            json!({"input":{"origin":"https://shop.example.test/","cookies":true,"local_storage":false}}),
+            "sc.expired", "sc.changed").await;
+    }
+
+    #[tokio::test]
+    async fn signed_import_preview_clock_boundaries() {
+        signed_preview_clock_contract("import_preview", "import_apply",
+            json!({"input":{"text":"Cookie: added=IMPORTED_FIXTURE_VALUE","target":"https://shop.example.test/"}}),
+            "ci.expired", "ci.changed").await;
+    }
+
+    #[tokio::test]
+    async fn signed_export_preview_clock_boundaries() {
+        signed_preview_clock_contract("export_preview", "export_read",
+            json!({"scope":{"kind":"all"},"format":"json"}), "ce.expired", "ce.changed").await;
     }
 
     #[tokio::test]

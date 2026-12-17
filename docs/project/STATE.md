@@ -1,9 +1,9 @@
 # Project state
 <!-- resume:start -->
-Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13wait. a5e05bd delivered.
-EW13 §38.2 verified: exact-profile/default-origin readonly WAL key-generator metadata bound to browser content/schema. Old Agent red retained; generator-only stale plans zero writes; fresh clear/reopen/retention PASS. Win685/Linux694 tests pass,2 ignored each; both strict Clippy0. Both OS actual Gecko159 and Chromium158 backend/native/HTTP/authority/privacy PASS. Agent/sidecar Win1643baef…/Linux91d331e1…; native Windows entry_n2xTELQ matches fresh build. Sources and logs bound in existing gecko-idb-generator-artifacts.json. No live verification handles.
-Next: commit/push generator slice and read owned remote, then EW23 deterministic clock regression. First Linux158 stale-plan check returned sc.expired; unchanged serial rerun passes, with ±0.68s wall-clock steps sampled. Investigate redundant signed-token future ceiling in cleaning/import/export before any fix; first failure preserved. No causal overclaim. All new scratch/fixture sessions reclaimed; Dec6 preexisting temp and historical protected paths untouched.
-CacheStorage/HTTP cache and other parent gaps below remain. Keep prior unconfirmed Gecko forced10484ms/Linux schedule/Windows bridge/first mobile Stop observations.
+Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13wait. f203381 generator slice pushed; independent remote matches.
+EW13 §38.2 verified: exact-origin readonly WAL generator metadata bound to browser snapshot; no native record reads/writes. Both OS159/158 backend/native/HTTP/retention pass; generator artifact binds f203381. Old Agent red/UI mismatch preserved.
+EW23 §44.19 verified: all3 full-request tests fail at backward1s with old future ceilings; removing only those3 ceilings passes backward1s/exact expiry/expired+1s/forged future. Signed absolute expiry,600s issuance,HMAC/context/version/authority kept. Final Win688/Linux697 tests pass,2 ignored each; both strict Clippy0; sidecars Win422c1907…/Linuxd8f4c4be…. Final both OS159/158 backend/Win1280+900/GTK/HTTP/authority/privacy/reopen/retention all exit0; signed-preview-clock-artifacts binds sources/logs. No live handles, new scratch0. Earlier Linux expiry instant unsampled; clock probe and deterministic cause kept distinct.
+Next commit/push clock fix, independently read remote, then inspect EW13 CacheStorage read-only identity qualification against exact native159 profile; preserve existing refusal-to-plan until safe read/delete proven. Parent counts/gaps below unchanged; unknown Dec6 temp/historical protected paths untouched.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -66,7 +66,7 @@ CacheStorage/HTTP cache and other parent gaps below remain. Keep prior unconfirm
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared strict0; latest Agent685/694 (§38.2); other crate evidence stays §44.17.
+  Agent/shared strict0; latest Agent688/697 (§44.19); other crate evidence stays §44.17.
   Dependency audit has curve/rsa
   observations; three serde_json findings were fixed by1.0.157, not a zero-risk claim.
 ## External observations and release conditions

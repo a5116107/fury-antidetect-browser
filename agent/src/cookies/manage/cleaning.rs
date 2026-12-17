@@ -263,10 +263,7 @@ where
         return Ok(preview);
     };
     check(ack, "sc.confirmRequired")?;
-    check(
-        token.expires_at >= now() as i64 && token.expires_at <= now() as i64 + 600,
-        "sc.expired",
-    )?;
+    check(token.expires_at >= now() as i64, "sc.expired")?;
     check(
         matching_tag(&sign(tags, &input, &token)?, &token.signature) && token.version == version,
         "sc.changed",

@@ -4226,3 +4226,25 @@ when rerun serially. A simultaneous clock probe observes about0.68s backward and
 correcting wall-clock steps, but does not establish the first failure's exact
 cause. Continue with a deterministic signed-token clock regression under EW23;
 do not weaken the verifier or discard that first result.
+
+## 2026-12-17 — Accept signed absolute expiry after a backward clock step
+
+The old cleanup/import/export checks required both expires_at>=now and
+expires_at<=now+600. Full-request tests with a task-local clock deterministically
+fail all three operations after only a1s backward step: sc/ci/ce.expired. This
+confirms the shared defect independently of the unsampled instant in the first
+Linux Chromium failure. The separate real clock probe remains evidence of host
+clock changes, not proof of that original instant.
+
+Remove only the three redundant future ceilings. The server still issues a
+signed absolute expiry600s ahead; real expiry, HMAC, actor/profile/data revision,
+authority and explicit confirmation remain enforced. Future-expiry tampering
+must fail authentication and perform no writes. Do not add a guessed skew
+allowance or change the token format. The clock override is test-only and scoped
+to its async task, with no host-clock mutation or cross-test global setting.
+
+All three request tests now pass backward1s, exact expiry, expired+1s and forged
+future-expiry cases, checking actual import/export/cleanup results and rejected
+zero writes. Final Agent suites pass Windows688/Linux697,2 ignored each; strict
+all-target Clippy passes both. Final runtime/source identities and native HTTP
+regressions are retained under signed-preview-clock artifacts and EW §44.19.

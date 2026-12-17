@@ -140,10 +140,7 @@ fn verify(token: &Token, input: &Input, tags: &Tags<'_>) -> Result<()> {
             && token.signature.len() == 64,
         "ci.invalid",
     )?;
-    check(
-        token.expires_at >= now() as i64 && token.expires_at <= now() as i64 + 600,
-        "ci.expired",
-    )?;
+    check(token.expires_at >= now() as i64, "ci.expired")?;
     let expected = signature(input, tags, token)?;
     check(matching_tag(&expected, &token.signature), "ci.changed")
 }
