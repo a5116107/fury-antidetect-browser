@@ -1156,6 +1156,12 @@ profile写user.js关闭此偏好的对照仍被锁，未证明能通过此配置
 另沿已有Browser夹具以CAMOU_PREFS_1在启动时分别显式true／false，两个实际进程
 仍持相同范围写锁并返回SQLITE_BUSY；故偏好切换本身也不是已验证的解除办法。
 已确认开发者缺口是Linux实时一致元数据读取及完整签名集成，保留产品缓存门槛。
+2026-12-17再以完整键`storage.sqlite.exclusiveLock.enabled`在一次性profile做对照：
+true沿默认值被prefs.js省略，false则真实保留为用户偏好；两种运行状态仍分别返回
+SQLITE_BUSY(5)及同范围排他写锁，浏览器正常关闭后同一数据库均立即可读。
+原始日志gecko-cache-pref-effective-linux.log保留偏好、锁、路径和关闭后读取结果。
+这排除了键拼写或数据库路径错误，但没有证明启动时VFS何时采纳偏好，亦未解除
+运行时读取限制。没有通过改产品偏好、复制活动库或忽略锁来开放缓存清理。
 接续只读检查固定159自带browser/omni.ja中的DevTools storage/cache.js，实际
 先枚举名字再调用caches.open(name)；其浏览器内部读取路线仍
 有缺失缓存创建竞态，亦未提供原生body／cache身份。此源码观察没有证明跨平台

@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13pending. EW24/25 §§44.20–21 slices complete: Desktop7→0/Server31→0 strict both OS; Desktop82/81 and real-PG70/70 PASS, no skips. Local import/Escape Win1280/900+GTK PASS; final Win two-native-client import/replay/revoke/account switch and both OS team Cookie/lease/handoff PASS. Embedded kits match10 changed Server files. Fixtures exited;1774118B raw metadata/driver reclaimed. desktop-debt-artifacts.json binds final evidence. Delivery: accompanying owned-Fork commit; next EW13 below.
-EW13 §38.3 remains developer-owned: Linux exclusive SQLite lock; user.js/startup prefs failed. Fixed159 DevTools cache actor also calls caches.open, so no noncreating browser-owned metadata interface qualified. Product cache stays gated; preserve original scope. Next: implement consistent identities/bounded observation/signed deletion and both OS checks, plus ready gaps below.
-Prior auto-review rejected deletes remain: %TEMP%/fury-gecko-cache-qualification-f5_olezv (105files/42854210B,browser closed), dist-win/gecko-cache-dbschema-reference.cpp(138778B). Host releases native delete; no alternate retry. Other previous new roots reclaimed; historical/unknownDec6 paths kept. Prior Fork sync verified at f1a34bc.
+Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13pending. AG01 PM§38.15.3 inherited-config case fix complete: final Win/Linux strict Clippy0; Agent688/697 PASS,2 ignored each; real dual-core lifecycle + Firefox private bridge PASS both OS; owned scratch reclaimed. gecko-inherited-config-artifacts.json binds source/logs/Agent+sidecars. Last Fork sync5ecce32; fix delivery accompanies this checkpoint.
+AG05 PM§38.7.1: user chose separate irreversible full browser-data reset+new identity, with independent confirmation. Next: inspect data/sync/pending/extension lifecycle, save reviewed contract, implement domain preview/confirm/receipt+explicit scope and compatible route; test owned fixtures both OS/cores. Existing12/14 and EW21 recovery stay. delete-cache retains typed scope. EW13 Linux exact pref false persists but both live reads SQLITE_BUSY; noncreating consistent cache metadata still unqualified, product gate retained.
+Prior rejected deletes remain %TEMP%/fury-gecko-cache-qualification-f5_olezv(105files/42854210B) and dist-win/gecko-cache-dbschema-reference.cpp(138778B); host releases original native delete, no alternate retry. Historical/unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -47,12 +47,12 @@ Prior auto-review rejected deletes remain: %TEMP%/fury-gecko-cache-qualification
 - EW21 Chromium replace/restore and clean dual-core copy pass; Firefox deterministic
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
-- AG01–04 startup and inherited system opt-in boundaries pass (§§38.15–.2), not full
+- AG01–04 startup and inherited system/config boundaries pass (§§38.15–.3), not full
   Firefox qualification. Complete respective native matrices, encrypted team handoff/
   permissions, extensions, Playwright connection and actual page/user flows.
-- AG05 12/14 compatible routes, connection/usage/create/update/delete/CookieURL
-  pass (§38.7.1); cache and identity mappings need actual qualified domain service,
-  not legacy trim/reseed. Resolve only affected contract choices; no blanket block.
+- AG05 12/14 routes pass (§38.7.1). User chose full-data reset+new identity with
+  separate confirmation; implement actual domain+scope+receipt, preserve EW21.
+  Typed cache mapping still needs qualified service; no legacy trim/reseed shortcut.
 - AG09 local tabs/fields/upload/network/console/HAR/client upgrade verified; Firefox
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.

@@ -2607,7 +2607,7 @@ installed-before／installed-identity.json与恢复截图。运行故障RED保�
 | 4 | GET /api/v1/browser/stop | 同一正常Stop／签回／释放链路；GET不是只读豁免，不强杀其他owner | PM06／EW04 |
 | 5 | GET /api/v1/browser/active | 同一实际运行库存；核验profile来源／run，不以有CDP页签当环境运行 | PM06／EW04 |
 | 6 | POST /api/v2/browser-profile/delete-cache | 显式profile集合／缓存类别的清理计划与回执；未知类别拒绝，不能忽略type后扩大到全部站点数据或Cookie | EW11–13；UI范围另由EW14负责 |
-| 7 | POST /api/v2/browser-profile/new-identity | EW21同一预览／版本化变更、恢复点、运行保护及幂等；不调用旧裸seed重掷绕过保护 | EW21 |
+| 7 | POST /api/v2/browser-profile/new-identity | 用户已选择独立的彻底重置数据并换身份流程；同一领域服务的预览／单独确认／版本／运行保护／回执幂等，不冒称可恢复，不调用旧裸seed重掷 | §38.7.1及身份／数据生命周期 |
 | 8 | GET /api/v1/browser/cookies | 同一受权Cookie读取和urls过滤／字段保真；读取值需新增显式scope，profiles:read不因此获得Cookie值；不把默认urls变成额外网页访问 | EW05／EW07 |
 | 9 | GET /api/v1/group/list | EW15／16同一项目内业务组和稳定顺序；业务组不是项目ACL，不创建第二套group库存 | EW15／16 |
 | 10 | POST /api/v1/group/create | 同一业务组创建约束／CAS／授权；新scope显式授予，旧Token不扩权 | EW15／16 |
@@ -2638,12 +2638,13 @@ EW22 已实现领域的原生本地 HTTP 合同与证据见[环境工作台 §39
   EW21则是无登录新副本，或明确确认后保留原站点数据的seed替换／恢复；二者不同。
 
 因此没有用旧trim或EW21替换冒充完整兼容，也没有注册返回成功却不处理的空路由。
-已向用户询问：保留已确认的Fury数据保护／类型规则并明确差异，或独立建设“彻底
-重置数据并换身份”的流程。该选择只影响AG05两剩余适配的语义，不回退已交付
-12/14，不销掉原缺口，也不冻结AG01等独立工作。保留原总量、单项验收和预算估算。
-确认后需按选择补同一原生领域服务、独立显式权限／预览／确认／幂等／版本、实际
-两平台数据留存或删除矩阵；新危险语义不得自动授予旧Token。该分歧由产品规则
-选择解除，Windows工具链／Firefox能力与PM03等外部观察保持各自责任人和条件。
+2026-12-17用户明确选择“新增彻底清空数据并更换身份的流程，执行前独立确认”。
+产品语义等待已解除：新增明确不可撤销的重置动作，保留EW21原有复制／保留数据
+替换／恢复。建设流程的授权不等于删除真实用户数据的确认；验收只用自有样本。
+原生领域服务需统一独立显式权限、准确删除清单、预览／单独确认、幂等／版本、
+运行互斥和失败回执，并覆盖两平台两核实际重开读回。旧Token不自动获得新权限。
+delete-cache仍保留显式类型和准确范围；此次选择不授权忽略type或扩大清理范围。
+12/14与原始总量保持，缓存资格、Firefox能力及外部观察各自记录，不冻结独立工作。
 
 原始证据：
 https://github.com/aliasmode/aliasmode/blob/003f367/docs/public/local-api.openapi.json
@@ -3614,6 +3615,28 @@ sidecar.mjs 同步两平台 Agent，标准输出中的 SHA 与其实际编译产
 两主题通过，三个清理标记均 PASS。日志为 `gecko-system-access-{windows,linux}-native.log`；
 源码、两个 Agent／sidecar 及当前 Desktop 的 SHA 在同前缀 `artifacts.json`。
 本地已验证交付与真正安装／外部团队服务仍分开记录，原总量 57＝27／17／13 不变。
+
+#### 38.15.3 AG01 继承配置块大小写隔离修复合同（2026-12-17）
+
+Windows 的环境变量名称不区分大小写，现有 Gecko 启动器按大小写敏感前缀删除
+继承配置。真实隔离 Agent 收到混合大小写的旧第二块后，Camoufox159 报
+`Invalid JSON passed to CAMOU_CONFIG` 和偏好 JSON 解析错误，调试端点未建立。
+原位按宿主名称规则清除全部继承的 CAMOU_CONFIG／CAMOU_PREFS 块，再注入当前
+环境生成的唯一配置；POSIX 保留大小写敏感规则。不新增启动参数、系统权限或配置入口。
+
+沿原 Cookie 生命周期验证器直接向子进程环境字典放入混合大小写块，避免 Python
+在 Windows 的 os.environ 自动转大写使负控失真；Linux 使用对应的实际大写键。
+验收需覆盖最终两平台 Agent、真实双核启停／重开、Cookie／代理租约及私有桥接、
+普通页面配置和系统调试隔离。保留原失败证据，成功退出回收自有 profile 与进程。
+本缺陷修复不关闭 AG01 的团队、扩展、Playwright 和完整分区父验收。
+
+最终两平台严格Clippy均0诊断；Agent测试Windows688／Linux697通过、各2个原有
+忽略项。最终Agent及侧车哈希Windows2497c59b450a、Linux8efa93693e7f一致。两平台
+真实双核普通生命周期及Firefox私有桥接均通过，含当前配置、系统权限隔离、Cookie
+六身份精确操作、正常／失败／取消、重开和双跳池租约。Linux初次缺X11的失败保留，
+改用原私有X11／DBus／keyring夹具后通过；没有削弱原断言。旧Agent混合大小写
+第二块负控与内核JSON错误均保留。所有新夹具回收自有进程／目录。证据绑定
+`dist-win/gecko-inherited-config-artifacts.json`；未安装或部署到外部环境。
 
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 

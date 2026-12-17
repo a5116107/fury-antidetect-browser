@@ -260,7 +260,12 @@ def run(args):
                                                                    exit_name: exit_proxy.server_address})))
         agent = helper["Agent"](args.agent.resolve(), args.core.resolve(), home)
         # A host-side test/development opt-in must never expand a product run.
-        agent.env["MOZ_REMOTE_ALLOW_SYSTEM_ACCESS"] = "1"
+        agent.env.pop("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS", None)
+        agent.env["mOz_ReMoTe_AlLoW_sYsTeM_aCcEsS" if os.name == "nt" else "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS"] = "1"
+        # Assign to the subprocess dictionary: Windows os.environ uppercases
+        # names and would hide the mixed-case inherited-chunk regression.
+        for key in ("camou_config_2", "cAmOu_PrEfS_2"):
+            agent.env[key if os.name == "nt" else key.upper()] = "INHERITED_CONFIG_CHUNK"
         for proxy in (front, exit_proxy):
             proxy.watch_cookie_bridge = True
             proxy.cookie_bridge_seen = False
@@ -328,6 +333,7 @@ def run(args):
                 launched = agent.call("profile.launch", dict(id=ids[0], cdp=True, headless=True))
                 if engine == "GECKO":
                     verify_gecko_system_scope(launched)
+                    print("GECKO_INHERITED_CONFIG_ISOLATION: PASS (stale config/pref chunks stripped; current profile endpoint and ordinary content access retained)", flush=True)
                 if args.gecko_bridge:
                     lease = pool_member()["lease_id"]
                     assert pool_member()["lease_state"] == "active"

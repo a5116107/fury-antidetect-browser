@@ -4342,3 +4342,34 @@ compatible build caches, original failures and protected historical paths stay.
 dist-win/desktop-debt-artifacts.json binds final sources, commands, binaries,
 embedded kit identities and retained success/failure evidence, without claiming
 release/installation or a closed original parent.
+
+## 2026-12-17 — Isolate inherited Gecko chunks using host name rules
+
+Windows treats environment names without case. The old launcher matched only
+uppercase CAMOU_CONFIG_/CAMOU_PREFS_ prefixes; mixed-case second chunks caused
+real Camoufox159 JSON errors and no endpoint. Fold only Windows names before
+removing inherited chunks, then apply the current profile configuration. POSIX
+keeps its existing matching rules. Inject regression values directly in the
+Agent subprocess dictionary: Python os.environ normalizes Windows names and
+otherwise invalidates this negative control. Preserve the actual old-Agent red.
+
+Final strict Clippy passes both OSes; Agent tests pass Windows688/Linux697 with
+2 existing ignored each. Final dual-core lifecycle and Firefox private bridge
+pass on both, including ordinary page/system isolation, exact Cookie identities,
+reopen, failure/cancel and two-hop leases. Linux's first final ordinary check
+lacked X11; retain the failure and the unchanged assertions passing in the
+existing private display/session fixture. All new sessions/profile roots exit
+and reclaim. gecko-inherited-config-artifacts.json binds evidence and sidecars;
+this does not close remaining AG01 browser qualification or install a release.
+
+## 2026-12-17 — Confirm a distinct destructive new-identity workflow
+
+The user selected: 新增彻底清空数据并更换身份的流程，执行前独立确认.
+Implement this as a distinct irreversible action with accurate data scope,
+preview, independent confirmation, explicit new permission, version/idle/lease
+protection and idempotent persistent receipt. Preserve EW21 copy and recoverable
+seed replacement. Authorization to implement does not confirm deletion of real
+user profiles; verify against owned disposable data. Trace browser directories,
+pending cookies, extension state and synchronized generations before removal.
+The choice does not authorize ignoring delete-cache types or widening old tokens.
+Original AG05 12/14 and global57 statuses remain until actual acceptance passes.

@@ -255,12 +255,17 @@ pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
         .stdin(Stdio::null())
         // A host's development opt-in must not grant browser-system execution.
         .env_remove("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS");
-    // Never inherit stale configuration chunks from a caller's environment.
+    // Match the host's environment-name rules, including Windows' case folding,
+    // so an old mixed-case chunk cannot be appended to this profile's config.
     for (key, _) in std::env::vars_os() {
-        if key
-            .to_str()
-            .is_some_and(|k| k.starts_with("CAMOU_CONFIG_") || k.starts_with("CAMOU_PREFS_"))
-        {
+        if key.to_str().is_some_and(|k| {
+            let name = if cfg!(windows) {
+                k.to_ascii_uppercase()
+            } else {
+                k.to_owned()
+            };
+            name.starts_with("CAMOU_CONFIG_") || name.starts_with("CAMOU_PREFS_")
+        }) {
             cmd.env_remove(key);
         }
     }
@@ -324,7 +329,7 @@ pub fn expected(source: &Value) -> Result<Value> {
         expected[key] = Value::Null;
     }
     expected["webrtc"] = json!({"ipHandlingPolicy":"disabled"});
-    if let Some(noise)=expected["noise"].as_object_mut() {
+    if let Some(noise) = expected["noise"].as_object_mut() {
         noise.remove("audioSeed");
         noise.remove("clientRectsSeed");
     }
@@ -349,7 +354,13 @@ mod tests {
         }
         assert!(fury_shared::overrides::valid_core_version("158.0.8127.89"));
         let native_release = release();
-        assert_eq!(native_release.is_some(), cfg!(all(target_arch="x86_64",any(windows,target_os="linux"))));
+        assert_eq!(
+            native_release.is_some(),
+            cfg!(all(
+                target_arch = "x86_64",
+                any(windows, target_os = "linux")
+            ))
+        );
         if let Some(release) = native_release {
             assert!(release.download_url().contains("/daijro/camoufox/"));
             assert!(!release.recommended);
