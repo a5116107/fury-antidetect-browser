@@ -1131,7 +1131,7 @@ async fn handle_for_listener(mut stream: TcpStream, agent: Arc<crate::ipc::Agent
     if endpoint.requires_if_match && request.if_match.as_deref().is_none_or(str::is_empty) {
         return respond_problem(&mut stream, 428, "precondition_required", &request_id, &request.path).await;
     }
-    let idempotency_key = match request_idempotency(&request,endpoint.requires_idempotency && !matches!(endpoint.action,ApiAction::Workspace(_) | ApiAction::Compatibility(compatibility::Resource::NewIdentity))) {
+    let idempotency_key = match request_idempotency(&request,endpoint.requires_idempotency && !matches!(endpoint.action,ApiAction::Workspace(_) | ApiAction::Compatibility(compatibility::Resource::NewIdentity | compatibility::Resource::DeleteCache))) {
         Ok(key)=>key,Err(error)=>{let (status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
     };
 
@@ -1439,6 +1439,9 @@ mod tests {
     mod compatibility_writes {
         include!("http/compatibility_write_tests.rs");
     }
+    mod compatibility_cache {
+        include!("http/compatibility_cache_tests.rs");
+    }
 
     #[test]
     fn compatibility_create_update_require_profile_write_version_and_new_credential_grant() {
@@ -1728,7 +1731,8 @@ mod tests {
             assert_eq!(compatibility::resolve(method, path).unwrap().scope, scope);
             assert!(resolve_endpoint(method, path).is_none());
         }
-        assert!(compatibility::resolve("POST", "/api/v2/browser-profile/delete-cache").is_none());
+        assert_eq!(compatibility::resolve("POST", "/api/v2/browser-profile/delete-cache").unwrap().scope,"sites:clear");
+        assert!(compatibility::resolve("GET", "/api/v2/browser-profile/delete-cache").is_none());
         assert!(compatibility::resolve("GET", "/v1/status").is_none());
         assert!(!scope_allowed(&["*".into()], "profiles:automation"));
         validate_api_scopes(&["profiles:automation".into()]).unwrap();

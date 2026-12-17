@@ -6,7 +6,7 @@ info:
     Opt-in loopback API for scripts. The listener binds only to 127.0.0.1,
     rejects requests carrying Origin, and requires a scoped Bearer token.
     The separate opt-in AdsPower-shaped listener is documented in ../19-guide.md#local-api-adspower-shaped-compatibility;
-    it does not expose these /v1 routes.
+    its explicit /api path below overrides the native /v1 server URL.
 servers:
   - url: http://127.0.0.1:{port}/v1
     variables:
@@ -401,9 +401,11 @@ paths:
         Token-bound input/token and ack=true. Neither another API Token nor a
         desktop plan can be borrowed. Missing/unsupported data never becomes
         success, no global fallback. Chromium supports scoped Cookie,
-        LocalStorage, IndexedDB and CacheStorage; local Firefox supports verified
-        LocalStorage/IndexedDB only, with auto-increment stores guarded. HTTP
-        network cache and unverified Firefox cookie/cache partitions stay closed.
+        LocalStorage, IndexedDB and CacheStorage. Local Firefox supports its
+        qualified exact Cookie, LocalStorage and IndexedDB adapters; native
+        metadata binds auto-increment stores. HTTP cache requires a qualified
+        helper/core. Unverified Firefox CacheStorage and partition writes stay
+        restricted; inspect per-type codes and explicitly recheck submissions.
       parameters:
         - {$ref: '#/components/parameters/Id'}
         - {name: Idempotency-Key, in: header, schema: {type: string, minLength: 1, maxLength: 128}, description: Required for site_apply, not site_plan.}
@@ -411,6 +413,37 @@ paths:
         required: true
         content: {application/json: {schema: {$ref: '#/components/schemas/SiteCleanupCommand'}}}
       responses: {"200": {$ref: '#/components/responses/Success'}, "400": {$ref: '#/components/responses/Problem'}, "401": {$ref: '#/components/responses/Problem'}, "403": {$ref: '#/components/responses/Problem'}, "404": {$ref: '#/components/responses/Problem'}, "409": {$ref: '#/components/responses/Problem'}, "422": {$ref: '#/components/responses/Problem'}}
+  /api/v2/browser-profile/delete-cache:
+    post:
+      servers:
+        - url: http://127.0.0.1:{port}
+          variables:
+            port: {default: "50325"}
+      operationId: clearCompatibilityCache
+      x-required-scope: sites:clear
+      description: >-
+        Opt-in compatibility listener only. All target selections are parsed
+        before native signed site_plan/site_apply execution. Preview is read-only
+        and never stored for replay. Confirmation requires independent ack,
+        exactly one plan per selected ID and a unique domain request UUID per
+        plan. Unsupported core/type combinations remain restricted. No implicit
+        startup, global clear, Cookie deletion or team-profile fallback. HTTP 200
+        is an envelope: inspect data.state and every item's status/state/data.
+        Possible batch states are ready, applied, blocked, failed, partial and
+        needs_review. Retry the same confirmation key/body only to retrieve its
+        persisted receipt; use native Cookie operation status/cancel for an
+        interrupted item. Original full two-core qualification remains separate.
+      parameters:
+        - {name: Idempotency-Key, in: header, schema: {type: string, minLength: 1, maxLength: 128}, description: Required for confirm; preview ignores it and always reads current state.}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/CompatibilityCacheCommand'}}}
+      responses:
+        "200": {description: Batch envelope; inspect all item outcomes, content: {application/json: {schema: {$ref: '#/components/schemas/CompatibilityCacheEnvelope'}}}}
+        "400": {$ref: '#/components/responses/CompatibilityProblem'}
+        "401": {$ref: '#/components/responses/CompatibilityProblem'}
+        "403": {$ref: '#/components/responses/CompatibilityProblem'}
+        "409": {$ref: '#/components/responses/CompatibilityProblem'}
 components:
   securitySchemes:
     bearerAuth:
@@ -438,6 +471,20 @@ components:
         application/json:
           schema: {type: object, additionalProperties: true}
   responses:
+    CompatibilityProblem:
+      description: Compatibility error envelope with its actual HTTP status.
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [code, msg, data, error_code, status, request_id]
+            properties:
+              code: {const: -1}
+              msg: {type: string}
+              data: {type: object}
+              error_code: {type: string}
+              status: {type: integer}
+              request_id: {type: string, format: uuid}
     DeviceState:
       description: Minimal actual device state at response time; 202 is a submission acknowledgement.
       content:
@@ -562,8 +609,80 @@ components:
         local_storage: {type: boolean}
         indexed_db: {type: boolean, default: false}
         cache_storage: {type: boolean, default: false, description: Offline responses, not HTTP network cache.}
+        http_cache: {type: boolean, default: false, description: Qualified exact-origin HTTP cache helper only; inspect capability and recheck submitted results.}
         shared_cookies: {type: boolean, default: false}
         partitioned_cookies: {type: boolean, default: false}
+    CompatibilityCacheCommand:
+      type: object
+      required: [profile_id, origin, type, action]
+      additionalProperties: false
+      properties:
+        profile_id:
+          oneOf:
+            - {$ref: '#/components/schemas/CompatibilityProfileId'}
+            - {type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: {$ref: '#/components/schemas/CompatibilityProfileId'}}
+        origin: {type: string, format: uri, maxLength: 2048, description: Exact HTTP(S) origin with optional root slash; no credentials, path, query or fragment.}
+        type:
+          oneOf:
+            - {$ref: '#/components/schemas/CompatibilityCacheType'}
+            - {type: array, minItems: 1, maxItems: 4, uniqueItems: true, items: {$ref: '#/components/schemas/CompatibilityCacheType'}}
+        action: {enum: [preview, confirm]}
+        ack: {type: boolean, default: false}
+        plans:
+          type: array
+          maxItems: 100
+          description: Exactly one per selected profile for confirm; unique profile and request IDs. Absent or empty on preview.
+          items:
+            type: object
+            required: [profile_id, request_id, token]
+            additionalProperties: false
+            properties:
+              profile_id: {$ref: '#/components/schemas/CompatibilityProfileId'}
+              request_id: {type: string, format: uuid}
+              token: {$ref: '#/components/schemas/SiteCleanupToken'}
+      allOf:
+        - if: {properties: {action: {const: preview}}}
+          then: {properties: {ack: {const: false}, plans: {maxItems: 0}}}
+          else: {required: [ack, plans], properties: {ack: {const: true}, plans: {minItems: 1}}}
+    CompatibilityProfileId:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z0-9_.-]+$'
+    CompatibilityCacheType:
+      enum: [local_storage, indexed_db, cache_storage, http_cache]
+    SiteCleanupToken:
+      type: object
+      required: [expires_at, version, signature]
+      additionalProperties: false
+      properties:
+        expires_at: {type: integer, minimum: -9223372036854775808, maximum: 9223372036854775807}
+        version: {type: string}
+        signature: {type: string}
+    CompatibilityCacheEnvelope:
+      type: object
+      required: [code, msg, data, request_id]
+      properties:
+        code: {const: 0}
+        msg: {const: success}
+        request_id: {type: string}
+        data:
+          type: object
+          required: [state, results]
+          properties:
+            state: {enum: [ready, applied, blocked, failed, partial, needs_review]}
+            results:
+              type: array
+              items:
+                type: object
+                required: [profile_id, request_id, state, status]
+                properties:
+                  profile_id: {type: string}
+                  request_id: {type: string, format: uuid}
+                  state: {enum: [ready, applied, blocked, failed, needs_review]}
+                  status: {type: integer}
+                  code: {type: string}
+                  data: {type: object, additionalProperties: true}
     DeviceSummary:
       type: object
       additionalProperties: false

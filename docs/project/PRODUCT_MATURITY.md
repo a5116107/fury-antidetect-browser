@@ -2724,6 +2724,52 @@ Cookie仍沿同一profile锁。Unix.parentlock拒绝链接并O_NOFOLLOW打开；
 全部新增浏览器／私有会话／PG夹具退出回收，失败测试根683736B已在进程退出后回收；
 修复了该测试失败时先关闭Store的回收路径。宿主此前拒绝的历史对象继续原位保留。
 
+#### 38.7.3 类型化缓存兼容适配合同（2026-12-18）
+
+沿原第6路由接入现有`api_cookie_command`及签名`site_plan/site_apply`，不另建清理器。
+请求显式`profile_id`（单值或1–100个唯一ID）、准确HTTP(S) `origin`及`type`
+（单值或唯一类型数组：`local_storage/indexed_db/cache_storage/http_cache`）。
+不接受Cookie类型、`image_file`、全局类型或缺省类型；不得忽略未知字段。
+`action:preview`只读，逐环境返回原计划／限制；`action:confirm`必须`ack:true`，
+并携带与目标集合完全一致的`plans`（profile_id、UUID request_id、原样token）。
+整个批次先完整解析，再逐环境交原服务；关闭环境不自动启动，保留页签／其他
+origin／Cookie／容器与分区；未合格CacheStorage／HTTP缓存仍明确受限。
+
+仅显式`sites:clear`授权，旧通配及profiles:write不增权；原Token owner、每次写前
+重新授权、运行代际／内容版本、精确类型、取消及逐项结果继续由原领域控制。
+确认需HTTP幂等键；预览不缓存，幂等重放保留后来新数据。每个确认request_id可沿
+原生Cookie operation接口核对／取消；中断或部分完成只报告事实，不盲目重试。
+批次结果保留逐环境成功／受限／失败，不用code0将失败项目改写为完成。
+
+验收沿已有verify-site-data的workspace-api入口：Windows／Linux双核真实监听，
+准确清理、预览取消、变更拒绝、类型与来源隔离、关闭环境／团队拒绝、Token隔离／
+撤销、批次部分失败、幂等与重启后回执、正常重开保留。补输入／权限回归及两端
+严格Clippy；复用未变UI／领域证据。该适配完成不关闭EW12／13或AG05原完整验收。
+
+本子项实测完成：两端最终Agent完整回归Windows692／Linux702通过，各0失败／
+2个原ignored；两端全target严格Clippy0。新增两项合同／HTTP测试验证整批畸形输入、
+独立授权、只读预览不缓存、关闭环境零创建、确认幂等／冲突／撤销。Python F/E9及
+AST通过；OpenAPI原位补齐该兼容operation的独立server、输入／回执／错误合同，
+并修正原生站点清理中已过时的Firefox／HTTP限制说明，未复制领域执行器。
+
+真实Windows／Linux的Chromium及Camoufox159沿原verify-site-data --workspace-api
+均退出0：预览／放弃保留、相同HTTP预览键重读、内容／类型／跨Token旧计划零写入
+拒绝、撤销拒绝、关闭项不启动、后项畸形整批零写入、明确partial结果、精确类型
+删除与Cookie／其他origin保留，正常停止／Agent重启／重放保留后来新数据全部通过。
+新HTTP键重用领域UUID返回needs_review，不重复删除；所有新私有可写根已回收。
+实际PG＋双Agent／团队租约验证本地Token逐项404且团队运行不变，原权限／撤权／
+站点清理／待应用Cookie及正常加密交接同时通过，一次性PG容器已移除。
+
+已合格Linux158在原236GB镜像只读挂载中，经实际兼容HTTP预览／确认／回放后，
+真实目标请求增1，B／C／兄弟域／另端口增0，实际OOPIF第三方分区继续命中；
+原页保留，HTTP回执仍只称submitted，不虚报数量。Windows旧核同入口明确受限，
+全矩阵增量0；两端Gecko缓存缺口不因适配绕开。私有图形会话及只读挂载退出回收。
+最小源码／二进制／日志身份见dist-win/compatibility-cache-artifacts.json。
+
+原14个method/path现均有明确领域适配（13→14），AG05保持partial：Windows精准
+HTTP核、Firefox缓存／Playwright及原完整集成验收仍保留；原57父项为27已验／
+17部分／13待办。此为源码／隔离验证交付，不安装、发布或迁移外部服务。
+
 ### 38.8 AG05 基础兼容接入实施边界（2026-12-06）
 
 先完成§38.7的1–5、9–11共8个method/path的可用闭环：独立默认关闭的loopback监听（默认50325），复用现有认证、并发上限、请求解析、幂等回执和领域服务；不转发任意IPC/启动参数，不开放原生/v1到兼容端口。分组限定本机项目，组列表返回revision；创建要求expected_revision和Idempotency-Key。环境分页使用既有列表/分组服务，显式group_id=0或空选择未分组，省略表示全部；按明确排序与id打破并列。GET启动/停止仍是写动作，要求各自scope和幂等头；Firefox不伪造Playwright/CDP地址。运行状态须来自当前进程而非持久标记。

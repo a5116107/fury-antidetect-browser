@@ -4413,3 +4413,43 @@ without changing actual control actions or business assertions. The failed-test
 scratch683736B was removed after process exit; Store now closes before rethrow.
 All new sessions and PG scratch reclaim. Previously host-rejected cleanup
 objects remain protected and require the original native deletion to be released.
+
+## 2026-12-18 — Finish the typed cache compatibility adapter without widening scope
+
+AG05's last method/path now delegates to the original signed site-data service.
+The request explicitly selects local profile(s), one HTTP(S) origin and unique
+LocalStorage/IndexedDB/CacheStorage/HTTP-cache types. Whole-batch deserialization
+precedes the first dispatch. Unknown/image_file/all/Cookie types, extra fields,
+missing acknowledgements and incomplete/duplicate plans reject before writes.
+Old wildcard/profile/Cookie write tokens do not inherit sites:clear. Previews
+never enter durable replay storage; confirmations retain exact per-profile UUIDs,
+Token ownership and native run/content/signature/revocation checks. Domain UUID
+reuse with a new HTTP key reports needs_review; it does not repeat deletion.
+
+Actual Windows/Linux Chromium and Camoufox159 listeners verify preview/cancel,
+stale/type/owner fences, revoked Tokens, no closed-profile startup, precise batch
+partial outcomes, unchanged Cookies/other origins, normal browser/Agent restart
+and HTTP replay preserving newly created data. Native CacheStorage and HTTP
+capability guards remain effective. Real PG/two-Agent team testing rejects the
+local Token with per-item404 while retaining the team browser/lease; original
+team grants, revocation, encrypted handoff and pending-Cookie flows also pass.
+
+The original qualified Linux core (38b2a21e) is reused from its236GB image mounted
+read-only. Actual compatibility HTTP confirmation returns submitted/null counts;
+fresh renderers show target delta1 and B/C/sibling/other-port/OOPIF partition
+delta0. Windows old core returns unsupported with all deltas0. The first WSL
+file-handle log lost its SHA/version header; final evidence uses one parent pipe
+writer and preserves the full header. The runtime, private sessions and mount
+all exit/reclaim. No source/core copies, user installation or external migration.
+
+Agent complete suites Windows692/Linux702 pass with two pre-existing ignored
+each; both all-target strict Clippy0. Python F/E9/AST, OpenAPI positive/negative
+contracts, links and diff checks pass. Existing native UI/domain evidence is
+reused for untouched behavior. The guide's13/14 claim and stale OpenAPI cache/
+Firefox descriptions were replaced in place. No second cache executor or new
+dependency was introduced. compatibility-cache-artifacts.json binds source,
+binaries and minimal logs. AG05 adapters14/14 is distinct from full acceptance:
+EW12 Windows source, EW13 consistent Linux cache identities, Firefox team/
+Playwright and original integrated/release observations remain open. Original
+57 parents stay27 verified/17 partial/13 pending. Prior rejected deletes remain
+protected; no alternate tool or move was attempted.

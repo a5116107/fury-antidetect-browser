@@ -391,8 +391,21 @@ def qualify_http_cache(opened,port,server,other,extension,agent=None,profile=Non
             input=dict(origin=urls[0].rstrip('/'),cookies=False,local_storage=False,indexed_db=False,cache_storage=False,http_cache=True)
             plan=manage(dict(action='site_plan',input=input));assert plan['http_cache']==expected and plan['can_apply']==expected
             assert 'http_cache_bytes' not in plan and 'http_cache_count' not in plan
+            transport=runpy.run_path(str(HERE/'verify-local-api.py'));api_port=transport['free_port']()
+            agent.call('localApi.settings.save',dict(compatibility_enabled=True,compatibility_port=api_port))
+            api_token=agent.call('localApi.tokens.create',dict(name='HTTP cache compatibility qualifier',scopes=['sites:clear']))['token']
+            IDENTITY['WAIT'](lambda:agent.call('localApi.settings.get')['compatibility_listener']['state']=='listening','Actual HTTP cache compatibility listener',8)
+            adapter_input=dict(profile_id=profile,origin=input['origin'],type='http_cache')
+            def adapter(body,key=None):
+                status,_,reply=transport['api'](api_port,api_token,'POST','/api/v2/browser-profile/delete-cache',body,**({'Idempotency-Key':key} if key else {}))
+                assert status==200,reply.get('error_code')
+                return reply['data']
+            adapter_plan=adapter({**adapter_input,'action':'preview'})['results'][0]['data']
+            assert adapter_plan['can_apply']==expected and adapter_plan['http_cache']==expected
             if not expected:
                 manage(dict(action='site_apply',input=input,token=plan['token'],ack=True),error=True,code='sc.httpUnsupported')
+                denied=adapter({**adapter_input,'action':'confirm','ack':True,'plans':[dict(profile_id=profile,request_id=str(uuid.uuid4()),token=adapter_plan['token'])]},'http-cache-unsupported')
+                assert denied['state']=='failed' and denied['results'][0]['code']=='sc.httpUnsupported'
             else:
                 manage(dict(action='site_apply',input=input,token=plan['token'],ack=False),error=True,code='sc.confirmRequired')
                 (helper_root/'worker.js').write_bytes(b'UNTRUSTED_HELPER')
@@ -402,8 +415,12 @@ def qualify_http_cache(opened,port,server,other,extension,agent=None,profile=Non
                     assert (helper_root/'worker.js').read_bytes()==b'UNTRUSTED_HELPER','The product never silently repairs tampering'
                 finally:(helper_root/'worker.js').write_bytes(original_worker)
                 apply=dict(action='site_apply',input=input,token=plan['token'],ack=True);request=str(uuid.uuid4())
-                result=manage(apply,request=request)
+                adapter_apply={**adapter_input,'action':'confirm','ack':True,'plans':[dict(profile_id=profile,request_id=request,token=adapter_plan['token'])]}
+                receipt=adapter(adapter_apply,'http-cache-qualified-confirm')
+                assert receipt['state']=='applied'
+                result=receipt['results'][0]['data']
                 assert result['state']=='applied' and result['results']==[dict(kind='http_cache',state='submitted',before=None,remaining=None)],result
+                assert adapter(adapter_apply,'http-cache-qualified-confirm')==receipt
                 manage(apply,request=request,error=True,code='ck.alreadyHandled')
             # No worker attachment is kept while waiting for actual idle eviction.
             helper_url=f'chrome-extension://{helper_id}/worker.js';end=time.monotonic()+65
@@ -411,6 +428,7 @@ def qualify_http_cache(opened,port,server,other,extension,agent=None,profile=Non
                 assert time.monotonic()<end,'Trusted extension worker becomes idle with all Agent sessions detached';time.sleep(.25)
             assert manage(dict(action='site_capabilities'))==capability,'A genuine sleeping worker is restarted in its exact scope'
             print('SITE_HTTP_CACHE_TRUSTED_HELPER: PASS (source-owned identity/files/least permission; actual signed plan and irreversible confirmation; '+('verified kernel dispatch returns no invented count' if expected else 'old kernel rejected without any cache deletion')+'; actual idle worker eviction and exact-scope wake; no new tab or business-page navigation)',flush=True)
+            print('COMPATIBILITY_HTTP_CACHE: PASS (actual typed loopback preview/confirm; unchanged native capability and signed domain; '+('submitted receipt/replay, exact-origin eviction checked below' if expected else 'unsupported core rejects all cache writes')+')',flush=True)
         # Fresh tabs avoid mistaking a live renderer response cache for disk-cache isolation.
         fresh=[page(client,url+('embed' if n==1 else '')) for n,url in enumerate(urls)]
         for _,session in fresh:client.call('Network.setCacheDisabled',dict(cacheDisabled=False),session)
@@ -597,6 +615,114 @@ def managed(agent,profile,opened,port,other_port):
         for target,_ in pages:client.call('Target.closeTarget',dict(targetId=target))
         print('SITE_DATA_RUNTIME: PASS (real A/B/C and same-host different-port storage; third-party storage partition retained; default and explicitly shared/CHIPS cookie scopes; actual first-party readback; changed-plan/replay fences; all pages retained; masked counts)',flush=True)
 
+def compatibility_cache_api(agent,home,profile,opened,source,inspect,actors,gecko):
+    """Actual compatibility listener, same signed plans and exact native writes."""
+    transport=runpy.run_path(str(HERE/'verify-local-api.py'))
+    api_port=transport['free_port']()
+    path='/api/v2/browser-profile/delete-cache'
+    a,b,metadata,writer,legacy=actors
+    agent.call('localApi.settings.save',dict(compatibility_enabled=True,compatibility_port=api_port))
+    IDENTITY['WAIT'](lambda:agent.call('localApi.settings.get')['compatibility_listener']['state']=='listening','Actual typed cache compatibility listener',8)
+    def call(actor,body,status=200,key=None):
+        headers={'Idempotency-Key':key} if key else {}
+        code,_,reply=transport['api'](api_port,actor['token'] if isinstance(actor,dict) else actor,'POST',path,body,**headers)
+        assert code==status,f'Typed cache compatibility expected {status}, got {code}: {reply.get("error_code","operation response")}'
+        return reply.get('data',reply)
+    body=dict(profile_id=profile,origin=source,type=['local_storage','indexed_db'],action='preview')
+    for actor in (metadata,writer,legacy):call(actor,body,403)
+    for value in ('image_file','cookies','all',['local_storage','unknown']):call(a,{**body,'type':value},400)
+    call(a,{key:value for key,value in body.items() if key!='type'},400)
+    call(a,{**body,'start_if_closed':True},400)
+    call(a,{**body,'origin':source+'/private/path'},400)
+    def seed(value):
+        assert inspect(0,f'({SEED_OFFLINE})({json.dumps(value)})')
+        assert inspect(0,f'localStorage.setItem("http-api",{json.dumps(value)}),true')
+    def read():return inspect(0,f'({READ_OFFLINE})()')
+    def preview(actor=a,**changes):return call(actor,{**body,**changes},key='cache-preview-current')['results'][0]['data']
+    def confirm(preview,**changes):
+        return {**body,'action':'confirm','ack':True,'plans':[dict(profile_id=profile,request_id=str(uuid.uuid4()),token=preview['token'])],**changes}
+    before_peer=inspect(1,f'({READ_OFFLINE})()')
+    before_peer_local=inspect(1,'JSON.stringify(Object.entries(localStorage))')
+    def cookies():return agent.call('profile.cookies.manage',dict(id=profile,request_id=str(uuid.uuid4()),operation=dict(action='list')))['records']
+    before_cookies=cookies()
+    seed('COMPAT_CACHE_ORIGINAL')
+    first=preview();assert first['can_apply'] and first['indexed_db']==1 and first['local_storage']==1
+    assert read()==dict(db='COMPAT_CACHE_ORIGINAL',cache='COMPAT_CACHE_ORIGINAL'),'Preview/cancel preserves owned browser data'
+    seed('COMPAT_CACHE_MUTATION')
+    changed=call(a,confirm(first),key='cache-stale-plan')
+    assert changed['state']=='failed' and changed['results'][0]['code']=='sc.changed'
+    assert read()==dict(db='COMPAT_CACHE_MUTATION',cache='COMPAT_CACHE_MUTATION')
+    fresh=preview();assert fresh['token']!=first['token'],'A supplied preview key never returns stale cached plans'
+    denied=call(b,confirm(fresh),key='cache-other-owner')
+    assert denied['state']=='failed' and denied['results'][0]['code']=='sc.changed'
+    widened=call(a,confirm(fresh,type=['local_storage','indexed_db','cache_storage']),key='cache-type-changed')
+    assert widened['state']=='failed' and read()['db']=='COMPAT_CACHE_MUTATION'
+    rejected=agent.call('localApi.tokens.create',dict(name='Revoked compatibility cleaner',scopes=['sites:clear']))
+    revoked_plan=preview(rejected)
+    agent.call('localApi.tokens.revoke',dict(id=rejected['id']))
+    call(rejected,confirm(revoked_plan),401,key='cache-revoked-plan')
+    assert read()['db']=='COMPAT_CACHE_MUTATION'
+    closed=agent.call('profiles.get',dict(id=profile));closed.update(id='',name='Closed cache batch fixture',start_urls=[],last_opened_at=None)
+    closed_id=agent.call('profiles.upsert',closed)['id']
+    batch=call(a,{**body,'profile_id':[profile,closed_id]})
+    assert batch['state']=='partial' and batch['results'][0]['state']=='ready'
+    assert batch['results'][1]['code']=='api.startRequired' and not (home/'profiles'/closed_id).exists()
+    assert closed_id not in agent.call('status')['running']
+    fresh=batch['results'][0]['data']
+    applied=confirm(fresh,profile_id=[profile,closed_id])
+    applied['plans'].append(dict(profile_id=closed_id,request_id=str(uuid.uuid4()),token=fresh['token']))
+    call(a,applied,400)
+    # A later invalid native token rejects the entire batch before the first write.
+    malformed={**applied,'plans':[dict(plan) for plan in applied['plans']]};malformed['plans'][1]['token']={}
+    call(a,malformed,400,key='cache-malformed-later-item')
+    assert read()['db']=='COMPAT_CACHE_MUTATION'
+    receipt=call(a,applied,key='cache-partial-confirm')
+    assert receipt['state']=='partial' and receipt['results'][0]['state']=='applied'
+    assert receipt['results'][1]['code']=='api.startRequired'
+    assert read()==dict(db=None,cache='COMPAT_CACHE_MUTATION') and inspect(0,'localStorage.length')==0
+    assert inspect(1,f'({READ_OFFLINE})()')==before_peer and inspect(1,'JSON.stringify(Object.entries(localStorage))')==before_peer_local
+    assert profile in agent.call('status')['running'] and closed_id not in agent.call('status')['running']
+    seed('COMPAT_CACHE_AFTER')
+    assert call(a,applied,key='cache-partial-confirm')==receipt and read()['db']=='COMPAT_CACHE_AFTER'
+    same_operation=call(a,applied,key='cache-operation-new-http-key')
+    assert same_operation['state']=='needs_review' and same_operation['results'][0]['code']=='ck.alreadyHandled'
+    assert read()['db']=='COMPAT_CACHE_AFTER'
+    # Type isolation: just LocalStorage leaves both offline stores intact.
+    only=preview(type='local_storage')
+    assert call(a,confirm(only,type='local_storage'),key='cache-local-only')['state']=='applied'
+    assert read()==dict(db='COMPAT_CACHE_AFTER',cache='COMPAT_CACHE_AFTER') and inspect(0,'localStorage.length')==0
+    assert cookies()==before_cookies,'The typed adapter never clears or rewrites Cookies'
+    cache=preview(type='cache_storage')
+    if gecko:
+        assert not cache['can_apply'] and cache['cache_storage_code']=='sc.geckoCache'
+        assert call(a,confirm(cache,type='cache_storage'),key='cache-gecko-guard')['state']=='failed'
+        assert read()['cache']=='COMPAT_CACHE_AFTER'
+    else:
+        assert cache['can_apply']
+        assert call(a,confirm(cache,type='cache_storage'),key='cache-offline-only')['state']=='applied'
+        assert read()==dict(db='COMPAT_CACHE_AFTER',cache=None)
+    network=preview(type='http_cache')
+    if gecko or os.name=='nt':
+        assert not network['can_apply'] and network['http_cache_code']
+        guarded=call(a,confirm(network,type='http_cache'),key='cache-network-unsupported')
+        assert guarded['state']=='failed' and read()['db']=='COMPAT_CACHE_AFTER'
+    # Normal close/reopen also verifies persisted receipts without using a stale endpoint.
+    agent.call('profile.stop',dict(id=profile));agent.stop();agent.start()
+    IDENTITY['WAIT'](lambda:agent.call('localApi.settings.get')['compatibility_listener']['state']=='listening','Compatibility receipts after Agent restart',8)
+    assert call(a,applied,key='cache-partial-confirm')==receipt
+    again=agent.call('profile.launch',dict(id=profile,cdp=True,headless=True))
+    if gecko:
+        with contextlib.closing(Gecko(again['ws_endpoint'])) as client:client.page(source+'/')
+        restored=gecko_evaluate(again,source+'/',f'({READ_OFFLINE})()')
+    else:
+        with contextlib.closing(WS(again['ws_endpoint'])) as client:
+            target,session=page(client,source+'/')
+            restored=evaluate(client,session,f'({READ_OFFLINE})()')
+    assert restored==dict(db='COMPAT_CACHE_AFTER',cache='COMPAT_CACHE_AFTER' if gecko else None)
+    opened.clear();opened.update(again)
+    print('COMPATIBILITY_CACHE_RUNTIME: PASS (actual '+('Gecko159' if gecko else 'Chromium')+' typed listener; preview/cancel; content/type/Token fences; no implicit startup; exact types and other-origin retention; whole-batch parse; precise partial results; native operation replay fence; Agent restart and persisted HTTP replay preserve newer data)',flush=True)
+
+
 def managed_api(agent,home,profile,opened,port,gecko):
     """The real HTTP surface against the same owned browser and domain state."""
     transport=runpy.run_path(str(HERE/'verify-local-api.py'))
@@ -747,6 +873,7 @@ def managed_api(agent,home,profile,opened,port,gecko):
             future.result(timeout=12)
         assert inspect(0,'(window.fixtureBusyDB.close(),delete window.fixtureBusyDB,true)')
         assert inspect(0,"(async()=>{await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase('http_api_busy');r.onsuccess=ok;r.onerror=no;r.onblocked=()=>no('preview handle leaked')});return true})()")
+        compatibility_cache_api(agent,home,profile,opened,source,inspect,(a,b,metadata,writer,legacy),gecko)
         focus=call(a,'POST',base+'/focus',{},key='focus-current')
         assert focus['state']=='headless' and focus['running'] and not {'native_target','ws_endpoint','debug_port'}&focus.keys()
         call(a,'POST',base+'/focus',dict(expected_run_id='wrong-run'),status=409,key='stale-focus')
@@ -1025,6 +1152,7 @@ def run(args, *, embedded_index=None):
                 with contextlib.closing(sqlite3.connect(home/'fury.db')) as database:
                     rows=database.execute('SELECT request_key,response_body FROM api_idempotency').fetchall()
                     persisted=json.dumps(rows)
+                    assert not any(key=='cache-preview-current' for key,_ in rows),'Compatibility preview keys never enter durable replay storage'
                     assert not any(secret in persisted for secret in ['HTTP_API_COOKIE_SECRET','HTTP_API_IMPORT_SECRET','HTTP_API_EDIT_SECRET','HTTP_API_PRIVATE_URL','read-only-export-no-durable-body','read-only-sites-no-durable-body'])
                     assert database.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
                 print('WORKSPACE_API_PRIVACY: PASS (actual persisted replay table excludes Cookie values, import source and full browsing URLs; read-only results were never saved; SQLite integrity ok)',flush=True)

@@ -1225,6 +1225,7 @@ and `error_code`; they are not success-shaped HTTP 200 errors.
 | `GET /api/v1/browser/active?user_id=PROFILE_ID` | `profiles:read`; control endpoints only with explicit `profiles:automation` |
 | `GET /api/v1/browser/cookies?user_id=PROFILE_ID` | Explicit `cookies:export`; optional comma-separated `urls`; running local environment only |
 | `POST /api/v2/browser-profile/new-identity` | Explicit `profiles:reset`; local profile, typed preview/confirm/status below; `Idempotency-Key` for preview/confirm |
+| `POST /api/v2/browser-profile/delete-cache` | Explicit `sites:clear`; local profile(s), exact origin and types, preview/confirm below; `Idempotency-Key` for confirm |
 
 Automation grants full control of that browser, so it starts unchecked and is
 not part of any legacy wildcard grant. Chromium returns its actual CDP address
@@ -1253,13 +1254,66 @@ ignored. The stable profile ID is also the `serial_number` field; Fury has no
 separate AdsPower numeric serial inventory. No unsupported fingerprint verdict
 is invented.
 
-This delivery exposes **13 method/path pairs of the planned 14**, including local
-identity rebuilding through a separately confirmed reset workflow. Typed cache
-deletion remains outside the supported compatibility set. Cookie reads use the same native Cookie
+This delivery exposes **14 method/path pairs**, including local identity rebuilding
+and typed cache adapters with separate confirmation. Available cache types remain
+limited by each core's qualified native capabilities. Cookie reads use the same native Cookie
 service for Chromium and qualified local Camoufox 159 profiles, preserving
 partition identity. Incomplete or unknown provenance remains guarded.
 Use the native workspace APIs for their other available capabilities;
 original two-core acceptance requirements remain open.
+
+**Clear exact types through the compatibility listener.** Use a Token containing
+`sites:clear`; legacy wildcard, profile write and Cookie write grants do not include
+it. Supply an exact HTTP(S) origin, one local `profile_id` or an array of 1–100
+unique IDs, and `type` as one value or an array of unique values from
+`local_storage`, `indexed_db`, `cache_storage` and `http_cache`. The first two
+name site stores; `cache_storage` means offline responses, while `http_cache`
+means network cache. Omitted, unknown, `cookies`, `all` and `image_file` types are
+errors. The adapter never substitutes a broader deletion. Each environment must
+already be running with its normal managed debugging connection; it does not
+start a browser or close existing pages.
+
+```json
+{"profile_id":["PROFILE_ID"],"origin":"https://shop.example","type":["local_storage","indexed_db"],"action":"preview"}
+```
+
+Review each `data.results` item. A successful preview contains `data.token` and
+per-type counts; `can_apply:false` describes a missing capability or unreadable
+store. Preview does not delete data, and is read afresh even if an idempotency
+header was supplied. Cancel by discarding it. Local Firefox CacheStorage and
+unqualified HTTP caches stay restricted; a ready different type does not unlock
+them. After confirmation, use a new UUID for each environment's `request_id` and
+copy its unchanged token into `plans`. All target IDs need exactly one plan:
+
+```json
+{
+  "profile_id":["PROFILE_ID"],
+  "origin":"https://shop.example",
+  "type":["local_storage","indexed_db"],
+  "action":"confirm",
+  "ack":true,
+  "plans":[{"profile_id":"PROFILE_ID","request_id":"REQUEST_UUID","token":{"expires_at":0,"version":"RETURNED_VERSION","signature":"RETURNED_SIGNATURE"}}]
+}
+```
+
+Send `Idempotency-Key` on confirmation. Plans bind the exact types, origin,
+Token owner, browser run and observed data. Changed input or content needs a fresh
+preview. Cookie data, other origins, containers and partitions remain outside
+this selection. The entire request is parsed before any environment is touched;
+execution then reports each outcome separately. A batch may return `partial`,
+`blocked`, `failed` or `needs_review` inside a successful HTTP envelope: inspect
+every item's `state`, `status` and domain `data`/`code`. Never treat envelope
+`code:0` alone as proof that deletion completed. HTTP cache submission retains
+the native service's `submitted` result and still needs an explicit recheck.
+
+Keep the confirmation body and HTTP key to retrieve its persisted receipt,
+including after an Agent restart. Replay preserves browser data created later.
+The native `GET /v1/profiles/PROFILE_ID/cookies/operation?request_id=REQUEST_UUID`
+reads an interrupted item's status; its POST cancellation form uses the same
+Token. Reusing a domain request UUID with a new HTTP key returns `needs_review`
+rather than repeating a possibly completed deletion. Revocation stops further
+dispatch; completed writes stay completed. Team profiles use their separate
+authorized workflow and are not implicitly targeted by this local adapter.
 
 **Reset one local identity with separate data-loss confirmation.** Issue a
 dedicated Token containing `profiles:reset`; old wildcard and `profiles:write`

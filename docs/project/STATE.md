@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
-Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13pending. AG01 PM§38.15.3 inherited-config case fix complete: final Win/Linux strict Clippy0; Agent688/697 PASS,2 ignored each; real dual-core lifecycle + Firefox private bridge PASS both OS; owned scratch reclaimed. gecko-inherited-config-artifacts.json binds source/logs/Agent+sidecars. Fork syncf6bf24c verified.
-AG05 PM§38.7.2 local full-data reset verified; routes13/14, parent partial. Final Win/Linux dual-core HTTP failure/restart/resume/replay + WebView2/GTK controls PASS. Full Agent690/700,Shared162 each,Desktop82/81; strict Clippy0 both OS. Actual PG owner/member localOnly and original team identity pass. Metadata/group erasing guards and unsafe-lock links fixed; custom delete recursion removed. No real user data touched; all new scratch reclaimed. Expiry/version focused checks PASS. Next: typed cache/EW13 qualified service; AG05 implementation delivered with this task commit to owned Fork. Original57 totals unchanged.
+Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=27V/17P/13pending. AG01 inherited-config fix synced f6bf24c; AG05 independent local data/identity reset synced8d10916, Win/Linux dual-core HTTP restart/resume/replay and WebView2/GTK PASS. Original acceptance/evidence retained in PM§§38.7.2/38.15.3.
+AG05 PM§38.7.3 typed-cache adapter verified: routes14/14, parent partial. Native signed service reused, explicit types/origin/profile set, full-batch parsing, Token/run/content fences, exact partial/replay results. Win/Linux dual-core real listeners PASS; actual PG/team rejects local Token; qualified Linux HTTP target delta1, peers/third-party delta0; Windows old core zero writes. Agent692/702 PASS,2 old ignored each; strictClippy0 both OS. New fixture scratch reclaimed; logs in compatibility-cache-artifacts.json. Next original dependency: EW13 Linux consistent CacheStorage identities; no repeat pref toggles. Windows complete core source, team Firefox/Playwright and original integrated acceptance still open. No real data/installed app changed; original57 totals unchanged.
 Prior rejected deletes remain %TEMP%/fury-gecko-cache-qualification-f5_olezv(105files/42854210B) and dist-win/gecko-cache-dbschema-reference.cpp(138778B); host releases original native delete, no alternate retry. Historical/unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -50,9 +50,9 @@ Prior rejected deletes remain %TEMP%/fury-gecko-cache-qualification-f5_olezv(105
 - AG01–04 startup and inherited system/config boundaries pass (§§38.15–.3), not full
   Firefox qualification. Complete respective native matrices, encrypted team handoff/
   permissions, extensions, Playwright connection and actual page/user flows.
-- AG05 local routes13/14 verified (§38.7.2): independent full-data reset consent,
+- AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.
-  Typed cache needs qualified domain; team reset and original full acceptance open.
+  Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.
 - AG09 local tabs/fields/upload/network/console/HAR/client upgrade verified; Firefox
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.
@@ -65,7 +65,7 @@ Prior rejected deletes remain %TEMP%/fury-gecko-cache-qualification-f5_olezv(105
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared/Desktop/Server strict0; Agent690/700 (PM§38.7.2), Desktop82/81 (§44.20);
+  Agent/shared/Desktop/Server strict0; Agent692/702 (PM§38.7.3), Desktop82/81 (§44.20);
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

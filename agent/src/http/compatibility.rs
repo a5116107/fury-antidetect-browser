@@ -8,6 +8,8 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Arc};
 #[path = "compatibility_write.rs"]
 mod write;
+#[path = "compatibility_cache.rs"]
+mod cache;
 
 pub(super) const SCOPES: &[&str] = &["profiles:automation", "credentials:write"];
 
@@ -25,6 +27,7 @@ pub(super) enum Resource {
     Create,
     Update,
     NewIdentity,
+    DeleteCache,
 }
 pub(super) fn resolve(method: &str, path: &str) -> Option<ApiEndpoint> {
     let (resource, scope) = match (method, path) {
@@ -40,6 +43,7 @@ pub(super) fn resolve(method: &str, path: &str) -> Option<ApiEndpoint> {
         ("POST", "/api/v1/user/create") => (Resource::Create, "profiles:write"),
         ("POST", "/api/v1/user/update") => (Resource::Update, "profiles:write"),
         ("POST", "/api/v2/browser-profile/new-identity") => (Resource::NewIdentity, "profiles:reset"),
+        ("POST", "/api/v2/browser-profile/delete-cache") => (Resource::DeleteCache, "sites:clear"),
         _ => return None,
     };
     Some(endpoint(ApiAction::Compatibility(resource), scope, method))
@@ -106,6 +110,7 @@ fn browser_data(mut data: Value, automation: bool) -> Value {
 
 pub(super) enum Command {
     NewIdentity { id: String, request: fury_shared::profile_identity::ResetRequest },
+    DeleteCache(cache::Command),
     Status,
     Cookies {
         id: String,
@@ -144,6 +149,10 @@ pub(super) enum Command {
 impl Command {
     pub(super) fn parse(resource: &Resource, body: Value, raw: &str) -> Result<Self> {
         match resource {
+            Resource::DeleteCache => {
+                ensure!(raw.is_empty(), "api.queryNotSupported");
+                Ok(Self::DeleteCache(cache::Command::parse(body)?))
+            }
             Resource::NewIdentity => {
                 ensure!(raw.is_empty(), "api.queryNotSupported");
                 let mut input = body.as_object().cloned().ok_or_else(||anyhow::anyhow!("api.compatibilityInvalid"))?;
@@ -315,6 +324,9 @@ impl Command {
         }
     }
     pub(super) fn mutates(&self) -> bool {
+        if let Self::DeleteCache(command) = self {
+            return command.mutates();
+        }
         if let Self::NewIdentity { request, .. } = self {
             return !matches!(request, fury_shared::profile_identity::ResetRequest::Status);
         }
@@ -370,6 +382,7 @@ impl Command {
         if_match: Option<&str>,
     ) -> Result<ApiResult> {
         match self {
+            Self::DeleteCache(command) => command.execute(agent, token_hash).await,
             Self::NewIdentity {id, request} => {
                 let access = workspace::ApiAccess::new(token_hash, vec!["profiles:reset"]);
                 Ok(api_success(agent.api_identity_reset(&id, request, access).await?))

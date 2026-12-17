@@ -421,6 +421,17 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                 active.append((agent,actor,held['lock_token']))
                 return opened
             member_opened=launch(member_agent,member['token'])
+            transport=runpy.run_path(str(Path(__file__).with_name('verify-local-api.py')))
+            compatibility_port=transport['free_port']()
+            member_agent.call('localApi.settings.save',dict(compatibility_enabled=True,compatibility_port=compatibility_port))
+            local_token=member_agent.call('localApi.tokens.create',dict(name='Team cache boundary',scopes=['sites:clear']))['token']
+            runpy.run_path(str(Path(__file__).with_name('verify-backup.py')))['wait'](lambda:member_agent.call('localApi.settings.get')['compatibility_listener']['state']=='listening','Team cache local listener',8)
+            cache_input=dict(profile_id=profile,origin='http://check.invalid',type='local_storage',action='preview')
+            status,_,denied=transport['api'](compatibility_port,local_token,'POST','/api/v2/browser-profile/delete-cache',cache_input)
+            assert status==200 and denied['data']['state']=='blocked'
+            assert denied['data']['results'][0]['status']==404 and denied['data']['results'][0]['code']=='api.resourceNotFound'
+            assert profile in member_agent.call('status')['running'],'A local cache Token never stops or takes control of a team run'
+            print('COMPATIBILITY_CACHE_TEAM_BOUNDARY: PASS (actual PG/team lease and running browser; local sites:clear Token rejected per item without exposing or controlling team data)',flush=True)
             cookie=dict(name='ew_team',value='fixture-team-value',domain='check.invalid',path='/',
                 expires=int(time.time())+3600,httpOnly=True,secure=False,sameSite='Lax')
             member_agent.call('profile.cookies.export',dict(id=profile),error=True,code='ck.accessChanged')
