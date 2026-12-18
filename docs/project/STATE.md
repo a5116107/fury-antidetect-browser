@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/20P/9pending; original acceptance retained.
-AG14 Win pending/session797503c+six-keydata743bade synced(PM38.20.5). Agent081aca13/Desktop3b98463b unchanged;Agent718(2oldIgnored)/PG70/strictClippy PASS. Six-key native1280/900 light/dark/member handoff+both-core/revoke/rotation/account-org PASS(gecko-team-partitions-native-windows.log). No live commands; own fixtures reclaimed. Next: team pending in-flight cancellation/no-replay qualification; Linux after Ubuntu recovery. Sensitive/combined/cache waits remain. Keep Docker/no shared WSL restart;AG13 two-host/AG09 tracing choice open.
+AG14 pending797503c+data743bade+native5976ef6 synced(PM38.20.5). Agent081aca13/Desktop3b98463b;Agent718(2oldIgnored)/PG70/Clippy/six-key native PASS. Pending cancellation PASS:0/0/1000 before-write and25/0/975 after actual first batch; actor/request fences, receipt/member count and restart no-replay(log gecko-team-pending-cancel-windows.log). No live commands;own fixtures reclaimed. Next: team mid-batch submitter revoke;Linux after Ubuntu. Sensitive/combined/cache waits remain. Keep Docker/no shared WSL restart;AG13 two-host/AG09 tracing choice open.
 Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own runtime fixtures reclaimed; unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -26,7 +26,8 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
   Win/Linux verified (§38.20.1). Team Chromium authority/encrypted handoff/revocation
   verified on final Win/Linux service+Agent; both native team UIs pass (§§38.20.3–4).
   Local Firefox Win/Linux PASS (§44.3); team Win default/FPI+six-key container/CHIPS
-  native1280/900 and missing-store PASS (§38.20.5); in-flight/Linux/combined open.
+  native1280/900, missing-store and in-flight cancel PASS (§38.20.5); mid-batch
+  revoke/Linux/combined open.
 - EW05–08 Chromium flows verified; Firefox exact-key CRUD/import/JSON export both
   OS (§40.4), native edit/delete/file save both OS (§40.5). Signed import paging
   avoids repeat jar reads (§44); final max-input p95 passes both OS/cores (§44.1).

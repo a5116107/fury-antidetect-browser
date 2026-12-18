@@ -4883,6 +4883,23 @@ Ruff／AST（含内嵌BiDi种子）、Node语法／diff通过；测试夹具所�
 无自有遗留进程／PG／核心链接，保留原Docker和用户设置。Windows团队六身份
 待应用原生分支完成；Linux、组合分区及原AG01敏感限制仍按原父验收开放。
 
+继续核对原 AG14 团队执行中取消：同一双Agent夹具准备1000条自有记录，正常
+启动后观察到原请求的可取消阶段，再用原 Cookie cancel 命令；另一actor和旧
+request ID不能取消。已执行／失败／未执行计数须合计原总数，原浏览器正常
+停止并保留needs_review。提交Agent重启不能重放；显式清除后独立成员端实际
+Cookie数量须等于已核对执行数，六身份及原站点数据保持。不添加新取消接口。
+
+该执行中取消验收已通过。原单域1000条样本在stage前正确触发`ci.capacity`，
+其失败留于 `gecko-team-pending-cancel-capacity.log`，不改容量策略。改为10域各100条
+后，先在真实exchanging阶段取消，得到0已执行／0失败／1000未执行，证据保留
+在 `gecko-team-pending-cancel-before-write.log`。随后用自有原生SQLite只读查询
+实际持久Cookie计数大于0再取消，得到25已执行／0失败／975未执行；回执原因
+明确为cancelled，逐条／总数和正常关闭后独立成员浏览器实际25条一致。提交Agent
+重启后仍要求核对、没有自动重放；显式清除后原六身份／会话／页面／LS／IDB与旁
+环境保留。最终 `gecko-team-pending-cancel-windows.log` 退出0，完整既有双Agent
+回归也通过。摘要见同一artifacts的 `pending_cancel_qualification`；只扩原验证器，
+原产品构建及全套／原生证据继续复用，Ruff／AST／diff通过，全部自有资源回收。
+
 ```powershell
 python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --gecko-team-only
 python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --launch-restrictions-only --desktop target/debug/fury-desktop.exe --handoff --gecko-team-native --build-ui

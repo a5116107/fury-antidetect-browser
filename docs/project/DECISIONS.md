@@ -5082,3 +5082,24 @@ pending artifacts. Own processes/links/tmpfs PG are reclaimed; original Docker
 and settings remain. Windows native six-key observation is complete; in-flight
 team cancellation, Linux, combined FPI+CHIPS and sensitive restrictions retain
 their original acceptance. Original task totals remain57=28V/20P/9pending.
+
+## 2026-12-19 — Qualify team pending cancellation before and after real writes
+
+Extend the same two-Agent verifier with1000 owned records and actor/request
+cancel fences. The first single-domain sample correctly hit existing ci.capacity
+before stage; retain that failure, distribute100 records per domain and leave
+the product capacity rule unchanged. Real exchanging-phase cancellation passes
+with0 applied/0 failed/1000 not-run. Preserve it separately, then independently
+wait for a real persistent Cookie in the fixture's read-only native SQLite
+before cancelling. The stronger run passes25 applied/0 failed/975 not-run and
+an explicit cancelled reason. After normal close/encrypted handoff the member
+actually reads exactly25 rows; all three counts and original six identities,
+session login/page/LS/IDB/peer data agree. Restart cannot replay a needs_review
+queue; explicit cancel releases normal startup. No new product cancellation API.
+
+gecko-team-pending-cancel-{capacity,before-write,windows}.log and the existing
+pending artifacts bind both successes and the capacity fixture failure. Ruff,
+AST and diff pass; unchanged797503c product sources/081aca13 binary reuse the
+qualified full/native checks. Own browsers/Agents/links/tmpfs PG are reclaimed.
+This completes the team pending cancellation observation; mid-batch submitter
+revoke, Linux, combined partitions and sensitive restrictions remain separate.
