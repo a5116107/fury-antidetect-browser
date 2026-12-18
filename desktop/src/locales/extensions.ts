@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+export const extensionsEnglish = {
+  "ext.addXpi": "Add a signed .xpi…",
+  "ext.xpiHint": "Firefox: signed XPI files in stopped local environments. After confirmation, the target opens briefly and closes normally. Store, team and copy operations are not available yet.",
+  "ext.xpiConfirm": "Review Firefox extension",
+  "ext.xpiReview": "Environment: {profile}\nSource: local original XPI file\nExtension: {name} {version}\nID: {id}\nSHA256: {sha256}\nLicence: {licence}\nRequired permissions and hosts: {permissions}\nOptional permissions and hosts: {optional}\nContent script sites: {sites}\nRequired data collection: {dataRequired}\nOptional data collection: {dataOptional}\nThe browser will verify the original package's signature during permanent installation. Confirm only packages you trust.",
+  "ext.xpiUnspecified": "Not declared by the package",
+  "ext.xpiNone": "None declared",
+  "ext.xpiInvalid": "Choose one intact Firefox XPI with a valid manifest and native extension ID.",
+  "ext.xpiUnsigned": "This package has no permanent-install signature metadata. Choose the publisher's original signed XPI.",
+  "ext.xpiConfirmRequired": "Review and confirm this exact package before installing it.",
+  "ext.xpiChanged": "The environment or installed extension changed. Review the package again.",
+  "ext.xpiRejected": "Firefox rejected this permanent installation. Check the original signed package and its compatibility; the previous extension was preserved.",
+  "ext.xpiVerifyFailed": "The saved native extension state did not confirm the operation. Inspect the environment before retrying.",
+  "ext.xpiOutcomeUnknown": "The extension operation or normal close was not confirmed. Inspect the environment before retrying.",
+  "ext.xpiMissing": "This Firefox extension is no longer installed. Refresh the list.",
+} as const;
+
+export const extensionsRussian = {
+  "ext.addXpi": "Добавить подписанный .xpi…",
+  "ext.xpiHint": "Firefox: подписанный XPI в закрытом локальном окружении. После подтверждения оно ненадолго откроется и штатно закроется. Магазин, команда и копирование пока недоступны.",
+  "ext.xpiConfirm": "Проверка расширения Firefox",
+  "ext.xpiReview": "Окружение: {profile}\nИсточник: локальный исходный XPI\nРасширение: {name} {version}\nID: {id}\nSHA256: {sha256}\nЛицензия: {licence}\nОбязательные разрешения и сайты: {permissions}\nНеобязательные разрешения и сайты: {optional}\nСайты контентных скриптов: {sites}\nОбязательный сбор данных: {dataRequired}\nНеобязательный сбор данных: {dataOptional}\nБраузер проверит подпись исходного пакета при постоянной установке. Подтверждайте только доверенные пакеты.",
+  "ext.xpiUnspecified": "Не указана в пакете",
+  "ext.xpiNone": "Не заявлены",
+  "ext.xpiInvalid": "Выберите целый Firefox XPI с корректным манифестом и собственным ID.",
+  "ext.xpiUnsigned": "В пакете нет метаданных подписи постоянной установки. Выберите исходный подписанный XPI издателя.",
+  "ext.xpiConfirmRequired": "Просмотрите и подтвердите именно этот пакет перед установкой.",
+  "ext.xpiChanged": "Окружение или расширение изменилось. Проверьте пакет заново.",
+  "ext.xpiRejected": "Firefox отклонил постоянную установку. Проверьте исходную подпись и совместимость; предыдущее расширение сохранено.",
+  "ext.xpiVerifyFailed": "Сохранённое состояние расширения не подтвердило операцию. Проверьте окружение перед повтором.",
+  "ext.xpiOutcomeUnknown": "Операция или штатное закрытие не подтверждены. Проверьте окружение перед повтором.",
+  "ext.xpiMissing": "Это расширение Firefox уже отсутствует. Обновите список.",
+} as const;
+
+export const extensionsChinese = {
+  "ext.addXpi": "添加签名 .xpi…",
+  "ext.xpiHint": "Firefox 支持向已停止的本地环境安装签名 XPI；确认后会临时打开目标环境并正常关闭。商店、团队和跨环境复制暂未开放。",
+  "ext.xpiConfirm": "确认 Firefox 扩展",
+  "ext.xpiReview": "环境：{profile}\n来源：本地原始 XPI 文件\n扩展：{name} {version}\nID：{id}\nSHA256：{sha256}\n许可：{licence}\n必需权限与主机：{permissions}\n可选权限与主机：{optional}\n内容脚本网站：{sites}\n必需数据收集：{dataRequired}\n可选数据收集：{dataOptional}\n永久安装时由浏览器核验原包签名。请仅确认可信来源的扩展。",
+  "ext.xpiUnspecified": "原包未声明",
+  "ext.xpiNone": "未声明",
+  "ext.xpiInvalid": "请选择包含有效 manifest 和原生扩展 ID 的完整 Firefox XPI。",
+  "ext.xpiUnsigned": "原包缺少永久安装所需的签名元数据，请选择发行者原始签名 XPI。",
+  "ext.xpiConfirmRequired": "请先预览并确认这个原始扩展包。",
+  "ext.xpiChanged": "环境或已安装扩展已变化，请重新预览并确认。",
+  "ext.xpiRejected": "Firefox 拒绝了永久安装。请核对原始签名包与兼容版本；原扩展已保留。",
+  "ext.xpiVerifyFailed": "保存后的原生扩展状态未能确认操作结果，请先检查环境再重试。",
+  "ext.xpiOutcomeUnknown": "扩展操作或正常关闭结果尚未确认，请先检查环境再重试。",
+  "ext.xpiMissing": "这个 Firefox 扩展已不存在，请刷新列表。",
+} as const;

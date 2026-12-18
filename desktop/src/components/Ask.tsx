@@ -14,6 +14,7 @@ interface Request {
   danger?: boolean;
   /** A password: typed into a field that does not show it. */
   secret?: boolean;
+  scroll?: boolean;
 }
 
 /** Confirmations and prompts, drawn by the application.
@@ -65,7 +66,7 @@ export function useAsk(): {
     >
       <form
         className="palette"
-        style={{ maxHeight: "none" }}
+        style={request.scroll ? {maxHeight:"calc(100vh - 32px)",overflowY:"auto"} : {maxHeight:"none"}}
         role="dialog"
         aria-modal="true"
         aria-labelledby="ask-title"

@@ -59,6 +59,8 @@ use anyhow::{bail, ensure, Context, Result};
 use base64::Engine;
 use sha2::{Digest, Sha256};
 
+pub mod gecko;
+
 /// What a .crx turned out to contain.
 #[derive(Debug, Clone)]
 pub struct Crx {
@@ -80,7 +82,7 @@ pub struct Installed {
 }
 
 const MAGIC: &[u8] = b"Cr24";
-const MAX_PACKAGE_BYTES: usize = 128 * 1024 * 1024;
+pub(crate) const MAX_PACKAGE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_FILES: usize = 10_000;
@@ -662,35 +664,41 @@ fn save_keys(path: &Path, keys: &std::collections::BTreeMap<String, String>) -> 
 // Bounded ZIP extraction, shared with the already locked native ZIP dependency.
 // ---------------------------------------------------------------------------
 
-/// Stored and deflated extension archives only. Preflight all metadata before
-/// writing, then stream each file with CRC validation and an actual byte bound.
-fn unzip(bytes: &[u8], dir: &Path) -> Result<()> {
-    use std::io::{Cursor, Read, Write};
+/// Shared bounded metadata preflight for Chromium packages and intact XPI input.
+fn archive(bytes: &[u8]) -> Result<zip::ZipArchive<std::io::Cursor<&[u8]>>> {
+    use std::io::Cursor;
     ensure!(bytes.len() <= MAX_PACKAGE_BYTES, "extension package exceeds 128 MiB");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).context("not a valid ZIP archive")?;
     ensure!(archive.len() <= MAX_FILES, "extension package exceeds 10000 files");
     archive.validate_header_consistency().context("extension ZIP headers are inconsistent or repeat a path")?;
     let mut total = 0u64;
     let mut names = std::collections::HashSet::new();
-    let mut entries = Vec::with_capacity(archive.len());
     for index in 0..archive.len() {
         let entry = archive.by_index(index).context("invalid ZIP entry")?;
         let name = entry.name()?;
-        let out = safe_join(dir, &name)?;
+        let out = safe_join(Path::new("extension"), &name)?;
         ensure!(!entry.is_symlink() && (entry.is_dir() || entry.is_file()), "extension archives may only contain regular files and directories");
         ensure!(matches!(entry.compression(), zip::CompressionMethod::Stored | zip::CompressionMethod::Deflated), "unsupported extension compression method");
         ensure!(!entry.encrypted(), "encrypted extension packages are not supported");
         ensure!(names.insert(out.to_string_lossy().to_ascii_lowercase()), "duplicate extension path");
         total = total.checked_add(entry.size()).context("extension package is too large")?;
         ensure!(entry.size() <= MAX_FILE_BYTES && total <= MAX_UNPACKED_BYTES, "extension package exceeds its expanded size limit");
-        entries.push((out, entry.size(), entry.is_dir()));
     }
-    for (index, (out, size, directory)) in entries.into_iter().enumerate() {
-        if directory {
+    Ok(archive)
+}
+
+/// Stream validated entries with CRC checks and actual byte bounds.
+fn unzip(bytes: &[u8], dir: &Path) -> Result<()> {
+    use std::io::{Read, Write};
+    let mut archive = archive(bytes)?;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let out = safe_join(dir, &entry.name()?)?;
+        let size = entry.size();
+        if entry.is_dir() {
             std::fs::create_dir_all(&out)?;
             continue;
         }
-        let mut entry = archive.by_index(index)?;
         std::fs::create_dir_all(out.parent().context("invalid extension path")?)?;
         let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&out)?;
         let copied = std::io::copy(&mut (&mut entry).take(size + 1), &mut output).context("extension file is truncated or its checksum is invalid")?;

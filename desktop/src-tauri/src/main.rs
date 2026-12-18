@@ -331,6 +331,7 @@ fn main() {
             commands::finish_cookie_export,
             commands::site_activity,
             commands::extensions,
+            commands::preview_extension,
             commands::install_extension,
             commands::remove_extension,
             commands::copy_extension_with_state,

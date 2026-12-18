@@ -5202,3 +5202,53 @@ each reopening, independently proving current language and relay after restore.
 New process candidates, owned recent roots and fixture PG containers all equal0.
 Source/build/log hashes reside in gecko-profile-prefs-artifacts.json; retain
 protected historical cleanup paths and unknown older roots under their decisions.
+
+## 2026-12-19 — Native Gecko restriction prerequisites remain scoped
+
+Read-only inspection of the qualified Camoufox159 root/browser omni.ja modules
+found that EnterprisePoliciesParent only accepts browser.policies.alternatePath
+under automation/nightly conditions and without an existing installation policy.
+The installed Policies module's DisableDeveloperTools also locks
+remote.policy.disabled, covering Remote Agent and Marionette. An ordinary user.js
+preference is not a policy lock. Do not open restricted team sessions by removing
+validate_restrictions, enabling testing privileges or editing the installed core.
+AG01/02 need a qualified per-environment native restriction integration; keep this
+developer prerequisite specific to sensitive restrictions and continue independent
+original work. The Windows encrypted handoff/prefs results remain valid. Docker
+and shared WSL stay running under the user's existing choice.
+
+## 2026-12-19 — Local signed Firefox extensions use native permanent ownership
+
+AG03 now extends the existing library, IPC and two environment entrypoints.
+Gecko archives keep original bytes, native IDs and native signature enforcement;
+shared bounded ZIP preflight replaces duplicate archive validation. Preview
+lists local source/hash/licence, required/optional permissions and hosts, content
+script sites and native data-collection declarations. Ambiguous legacy/modern
+Gecko settings and malformed declarations stop preview rather than hiding access.
+The same Ask confirmation is reused with optional scrolling; other confirmations
+keep their layout. Unmount/profile changes cancel outstanding confirmation.
+
+Consent binds exact bytes and profile/native-inventory revision. The original
+ProfileOperation owns stopped-local checks, normal temporary launch, permanent
+BiDi install/uninstall and normal close; same-profile concurrent lifecycle calls
+fail, while other profiles remain usable. A caller disconnect does not abandon
+the owner. Read back native active/signature state and exact stored archive after
+normal close; uncertain results request inspection. No testing signature switch,
+Chromium identity rewriting, installed-core modification or team shortcut.
+
+Real Windows IPC and both native manager/editor entrypoints at1280/900 pass
+cancel/confirmation/tamper/persistence/removal and independent target page,
+Cookie/LS/IDB/peer preservation. Real Chromium package/copy rollback,20 invalid
+archives and both native sizes pass; new-Agent extension login readback passes.
+Agent724/2 existing ignored, final extension33, Desktop83, strict Clippy/TS pass.
+The final extension suite covers the last native-layout/reparse check added after
+the full Agent suite. Final source/build/log identities are in the same
+gecko-xpi-managed-artifacts.json. Failed custom-protocol/development-URL and
+retained-sidebar-navigation runs remain separate, never relabelled passing.
+
+No new product dependency was chosen: AIGC Radar · aigcnews.cn discovery did not
+identify an applicable replacement. Preserve original AG03 store/team/Linux
+acceptance; it becomes partial, not fully verified. Original57=28V/21P/8pending.
+Runtime homes, staging, owned processes and temporary embedded builds are
+reclaimed by their existing finally/Drop owners. Retain minimal evidence,
+qualified binaries, compatible build caches and protected historical objects.

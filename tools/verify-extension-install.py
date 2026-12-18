@@ -4,6 +4,7 @@
 import argparse
 import base64
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
@@ -40,7 +41,8 @@ def archive(files, compression=zipfile.ZIP_DEFLATED):
 
 def qualify_signed_gecko(args):
     """Separate native permanent qualification from Fury's product support."""
-    payload = args.qualify_gecko_xpi.read_bytes()
+    managed = bool(args.manage_gecko_xpi)
+    payload = (args.manage_gecko_xpi or args.qualify_gecko_xpi).read_bytes()
     digest = hashlib.sha256(payload).hexdigest()
     assert digest == args.gecko_xpi_sha256, 'Signed fixture must match its independently published digest'
     with zipfile.ZipFile(io.BytesIO(payload)) as package:
@@ -52,18 +54,29 @@ def qualify_signed_gecko(args):
     label = 'windows' if os.name == 'nt' else 'linux'
     summary = dict(core='camoufox-159.0-beta.43', sha256=digest, extension=extension, version=version,
                    platform=label, headed=args.gecko_headed,
-                   scope='native qualification; Fury product extensions remain gated')
+                   scope='local signed XPI management' if managed else 'native qualification; no product-management claim')
     target_url = 'http://check.invalid/browse/extension-target'
     print('GECKO_SIGNED_XPI_AGENT_SHA256', hashlib.sha256(args.agent.read_bytes()).hexdigest(), flush=True)
     with HELPERS['fixture_home']('fury-gecko-xpi-') as directory, contextlib.ExitStack() as stack:
         home = Path(directory)
+        if args.build_ui:
+            build = runpy.run_path(str(HERE / 'verify-group-tree.py'))['build_embedded_ui']
+            index = build(args.desktop, False)
+            (home / 'embedded-index.html').write_text(index, encoding='utf-8')
+            name = 'gecko-xpi-managed-index.html' if managed else 'gecko-xpi-qualification-index.html'
+            (HERE.parent / 'dist-win' / name).write_text(index, encoding='utf-8')
         stack.enter_context(HELPERS['fixture_core'](home, args.gecko_root))
         scratch = home / 'scratch'
         scratch.mkdir()
         package = scratch / 'original.xpi'
         package.write_bytes(payload)
         tampered = scratch / 'tampered.xpi'
-        tampered.write_bytes(archive({**files, 'manifest.json': json.dumps({**manifest, 'version': '99.0'}).encode()}))
+        altered = {**manifest, 'version': '99.0', 'permissions': ['storage', 'https://required.invalid/*'],
+                   'optional_permissions': ['https://optional.invalid/*'],
+                   'content_scripts': [dict(matches=['https://script.invalid/*'], js=['script.js'])],
+                   'browser_specific_settings': {'gecko': {**manifest['browser_specific_settings']['gecko'],
+                       'data_collection_permissions': {'required': ['websiteContent'], 'optional': ['locationInfo']}}}}
+        tampered.write_bytes(archive({**files, 'manifest.json': json.dumps(altered).encode()}))
         unsigned = scratch / 'unsigned.xpi'
         unsigned.write_bytes(archive({name: body for name, body in files.items() if not name.startswith('META-INF/')}))
         temporary_id = f'{uuid.uuid4()}@fury.invalid'
@@ -104,11 +117,36 @@ def qualify_signed_gecko(args):
                 assert hashlib.sha256(stored.read_bytes()).hexdigest() == digest, 'Permanent storage preserves the signed archive byte for byte'
                 return {key: record[key] for key in ('version', 'active', 'signedState', 'userDisabled', 'appDisabled')}
 
+        saved_target_data = False
+
+        def target_data(wire, seed):
+            context = wire.call('browsingContext.getTree')['contexts'][0]['context']
+            expression = """(async()=>{
+              const seed=SEED;
+              if(seed){localStorage.setItem('xpi_keep','FIXTURE_TARGET_STORAGE');
+                document.cookie='xpi_target_keep=FIXTURE_TARGET_COOKIE; Max-Age=3600; SameSite=Lax';}
+              const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('xpi_keep',1);
+                q.onupgradeneeded=()=>q.result.createObjectStore('kept');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
+              try{
+                if(seed)await new Promise((resolve,reject)=>{const tx=db.transaction('kept','readwrite');
+                  tx.objectStore('kept').put('FIXTURE_TARGET_IDB','keep');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+                const kept=await new Promise((resolve,reject)=>{const q=db.transaction('kept').objectStore('kept').get('keep');
+                  q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
+                return kept==='FIXTURE_TARGET_IDB'&&localStorage.getItem('xpi_keep')==='FIXTURE_TARGET_STORAGE'
+                  &&document.cookie.split('; ').includes('xpi_target_keep=FIXTURE_TARGET_COOKIE');
+              }finally{db.close();}
+            })()""".replace('SEED', 'true' if seed else 'false')
+            value = wire.call('script.evaluate', dict(expression=expression, target=dict(context=context),
+                awaitPromise=True, resultOwnership='none'))
+            assert value['type'] == 'success' and value['result']['value'] is True, 'Target Cookie/LS/IDB survive the native operation'
+
         def restored_target(wire):
             def read():
                 pages = wire.call('browsingContext.getTree')['contexts']
                 return pages if len(pages) == 1 and pages[0]['url'] == target_url else None
             WAIT(read, 'Normal target reopen restores its business page without new startup/blank tabs', 15)
+            if saved_target_data:
+                target_data(wire, False)
 
         try:
             agent.start()
@@ -206,7 +244,96 @@ def qualify_signed_gecko(args):
             inventory = json.loads((home / 'profiles' / peer / 'extensions.json').read_text(encoding='utf-8'))
             assert not any(row['id'] in (extension, temporary_id) for row in inventory['addons'])
             print('GECKO_NORMAL_SESSION_RESTORE: PASS (three target restarts/new Agent/peer restart retain their exact pages; no repeated proof/blank tabs; Cookie preserved)', flush=True)
-            if args.desktop:
+            if managed:
+                with browser(target) as wire:
+                    restored_target(wire)
+                    target_data(wire, True)
+                saved_target_data = True
+                encoded = base64.b64encode(payload).decode()
+                request = dict(profile_id=target, package_b64=encoded)
+                before = contents(target_root)
+                preview = agent.call('extensions.preview', request)
+                assert preview['package']['id'] == extension and preview['package']['version'] == version
+                assert preview['package']['sha256'] == digest and 'bytes' not in preview['package']
+                assert contents(target_root) == before and target not in agent.call('status')['running']
+                consent = dict(ack=True, sha256=digest, expected_revision=preview['expected_revision'])
+                agent.call('extensions.install', request, error=True, code='ext.xpiConfirmRequired')
+                agent.call('extensions.install', {**request, **consent, 'sha256': '0' * 64}, error=True, code='ext.xpiConfirmRequired')
+                saved = agent.call('profiles.get', dict(id=target))
+                agent.call('profiles.upsert', {**saved, 'name': saved['name'] + ' changed'})
+                agent.call('extensions.install', {**request, **consent}, error=True, code='ext.xpiChanged')
+                agent.call('profiles.upsert', saved)
+                assert contents(target_root) == before, 'Rejected/cancelled reviews never launch or write browser data'
+                with browser(target):
+                    agent.call('extensions.preview', request, error=True, code='ext.restartHint')
+                    agent.call('extensions.install', {**request, **consent}, error=True, code='ext.restartHint')
+                    agent.call('extensions.remove', dict(profile_id=target, id=extension), error=True, code='ext.restartHint')
+                print('GECKO_XPI_MANAGED_REVIEW: PASS (read-only manifest/hash/permissions; absent/wrong/stale consent and live target fenced)', flush=True)
+
+                def install_original():
+                    preview = agent.call('extensions.preview', request)
+                    confirmed = {**request, 'ack': True, 'sha256': digest, 'expected_revision': preview['expected_revision']}
+                    with ThreadPoolExecutor(max_workers=1) as pool:
+                        work = pool.submit(agent.call, 'extensions.install', confirmed)
+                        WAIT(lambda: list(home.glob('.fury-xpi-*')), 'Actual managed operation owns its staging before launching', 10)
+                        for method, body in [('extensions.preview', request), ('profile.launch', dict(id=target, cdp=True)),
+                                             ('profile.stop', dict(id=target)), ('extensions.remove', dict(profile_id=target, id=extension))]:
+                            agent.call(method, body, error=True, code='profile.operationBusy')
+                        peer_unchanged()
+                        result = work.result(timeout=45)
+                    assert (result['id'], result['version']) == (extension, version)
+                    agent.call('extensions.install', confirmed, error=True, code='ext.xpiChanged')
+                    assert target not in agent.call('status')['running']
+                    native_record(target, True)
+                    peer_unchanged()
+
+                install_original()
+                listed = agent.call('extensions.list', dict(profile_id=target))
+                assert [(row['id'], row['version']) for row in listed] == [(extension, version)]
+                everywhere = agent.call('extensions.list_all')
+                assert any(row['id'] == extension and [p['id'] for p in row['profiles']] == [target] for row in everywhere)
+                changed = base64.b64encode(tampered.read_bytes()).decode()
+                update = agent.call('extensions.preview', dict(profile_id=target, package_b64=changed))
+                assert update['package']['permissions'] == ['https://required.invalid/*', 'storage']
+                assert update['package']['optional_permissions'] == ['https://optional.invalid/*']
+                assert update['package']['content_scripts'] == ['https://script.invalid/*']
+                assert update['package']['data_collection_required'] == ['websiteContent']
+                assert update['package']['data_collection_optional'] == ['locationInfo']
+                agent.call('extensions.install', dict(profile_id=target, package_b64=changed, ack=True,
+                           sha256=update['package']['sha256'], expected_revision=update['expected_revision']), error=True, code='ext.xpiRejected')
+                native_record(target, True)
+                before = contents(target_root)
+                agent.call('extensions.preview', dict(profile_id=target, package_b64=base64.b64encode(unsigned.read_bytes()).decode()),
+                           error=True, code='ext.xpiUnsigned')
+                assert contents(target_root) == before, 'Unsigned update is rejected before a browser opens'
+                peer_unchanged()
+                print('GECKO_XPI_MANAGED_INSTALL: PASS (ordinary IPC; exact permanent signed bytes/native active state; same-profile concurrent preview/start/stop/remove fenced; replay stale; local/global inventory; tampered/unsigned update retains original; independent peer retained)', flush=True)
+
+                agent.call('profile.stop', dict(id=peer))
+                agent.stop()
+                agent.start()
+                native_record(target, True)
+                agent.call('profile.launch', dict(id=peer, cdp=True, headless=not args.gecko_headed))
+                peer_unchanged()
+                with browser(target) as wire:
+                    restored_target(wire)
+                native_record(target, True)
+                if args.desktop:
+                    (home / 'gecko-extension-product.json').write_text(json.dumps(dict(id=target, extension=extension,
+                        name=manifest['name'], version=version, sha256=digest, package=str(package), peer=peer)), encoding='utf-8')
+                    IDENTITY['native'](args, agent, home, target, verifier='verify-extensions-panel.mjs')
+                    native_record(target, True)
+                    peer_unchanged()
+                assert agent.call('extensions.remove', dict(profile_id=target, id=extension)) == {'removed': True}
+                native_record(target, False)
+                with browser(target) as wire:
+                    restored_target(wire)
+                assert agent.call('extensions.list', dict(profile_id=target)) == []
+                peer_unchanged()
+                assert not list(home.glob('.fury-xpi-*')), 'Success and native rejection reclaim owned staging'
+                print('GECKO_XPI_MANAGED_RESTART_REMOVE: PASS (new Agent/native reopen; exact target page/Cookie/LS/IDB retained; native uninstall/reopen; peer retained; staging zero)', flush=True)
+                summary['management'] = 'pass'
+            elif args.desktop:
                 assert os.name == 'nt', 'Native qualification currently uses the existing Windows harness'
                 (home / 'gecko-session.json').write_text(json.dumps(dict(id=target, url=target_url)), encoding='utf-8')
                 IDENTITY['native'](args, agent, home, 'session', verifier='verify-gecko.mjs')
@@ -218,7 +345,8 @@ def qualify_signed_gecko(args):
             summary['result'] = 'pass'
         except Exception:
             if (home / 'runtime.log').is_file():
-                (HERE.parent / f'dist-win/gecko-xpi-{label}-agent-failure.log').write_bytes((home / 'runtime.log').read_bytes()[-24000:])
+                purpose = 'managed' if managed else 'qualification'
+                (HERE.parent / f'dist-win/gecko-xpi-{label}-{purpose}-agent-failure.log').write_bytes((home / 'runtime.log').read_bytes()[-24000:])
             raise
         finally:
             if agent.process and agent.process.poll() is None:
@@ -228,7 +356,8 @@ def qualify_signed_gecko(args):
             agent.stop()
     assert not home.exists(), 'Owned native qualification fixtures are reclaimed'
     mode = '-headed' if args.gecko_headed else ''
-    (HERE.parent / f'dist-win/gecko-xpi-{label}{mode}-qualification.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
+    purpose = 'management' if managed else 'qualification'
+    (HERE.parent / f'dist-win/gecko-xpi-{label}{mode}-{purpose}.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
     print('GECKO_SIGNED_XPI_CLEANUP: PASS (owned browsers/Agent/relay/staging/link/fixture reclaimed; installed core retained)', flush=True)
 
 
@@ -373,9 +502,9 @@ def gecko_targets(args, agent, home, fields, profile, peer, extension):
     files = [dict(path=path, b64=base64.b64encode(data).decode()) for path, data in package('3', key).items()]
     payload = base64.b64encode(archive(package('3', key))).decode()
     before = contents(root)
-    for kind in (dict(package_b64=payload), dict(files=files)):
+    for kind, code in ((dict(package_b64=payload), 'ext.xpiUnsigned'), (dict(files=files), 'ext.xpiInvalid')):
         agent.call('extensions.install', dict(profile_id=gecko, overrides={}, **kind),
-                   error=True, code='core.extensionsUnsupported')
+                   error=True, code=code)
     batch = agent.call('extensions.install_many', dict(profile_ids=[gecko, peer, '../out'], package_b64=payload))
     assert batch['installed'] == [peer]
     assert batch['skipped'] == [dict(id=gecko, reason='core.extensionsUnsupported'),
@@ -641,6 +770,7 @@ if __name__ == '__main__':
     parser.add_argument('--desktop', type=Path)
     parser.add_argument('--gecko-root', type=Path)
     parser.add_argument('--qualify-gecko-xpi', type=Path, help='Run native signed permanent-XPI qualification separately from product support')
+    parser.add_argument('--manage-gecko-xpi', type=Path, help='Verify local signed XPI product preview/install/inventory/remove and optional native UI')
     parser.add_argument('--gecko-xpi-sha256', default='1594dd69f74fb8d0ae29744353fd59ae3871f93fa0ac1523ad5442448e072f50',
                         help='Independently verified signed archive digest; default pins the Mozilla WPT signed fixture')
     parser.add_argument('--gecko-headed', action='store_true', help='Use ordinary visible Firefox windows for native XPI/session qualification')
@@ -648,11 +778,13 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.build_ui and not args.desktop:
         parser.error('--build-ui requires --desktop')
-    if args.qualify_gecko_xpi and not args.gecko_root:
-        parser.error('--qualify-gecko-xpi requires --gecko-root')
-    if args.gecko_headed and not args.qualify_gecko_xpi:
-        parser.error('--gecko-headed requires --qualify-gecko-xpi')
-    if args.qualify_gecko_xpi:
+    if args.qualify_gecko_xpi and args.manage_gecko_xpi:
+        parser.error('Choose qualification or management, not both')
+    if (args.qualify_gecko_xpi or args.manage_gecko_xpi) and not args.gecko_root:
+        parser.error('Gecko XPI verification requires --gecko-root')
+    if args.gecko_headed and not (args.qualify_gecko_xpi or args.manage_gecko_xpi):
+        parser.error('--gecko-headed requires Gecko XPI verification')
+    if args.qualify_gecko_xpi or args.manage_gecko_xpi:
         qualify_signed_gecko(args)
     else:
         run(args)

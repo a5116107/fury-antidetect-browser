@@ -4309,7 +4309,12 @@ pub async fn extensions(profile_id: String) -> R<serde_json::Value> {
     Ok(crate::agent::call("extensions.list", serde_json::json!({ "profile_id": profile_id })).await?)
 }
 
-/// `package_b64` is a .crx or .zip the operator chose in the webview, `files`
+#[tauri::command]
+pub async fn preview_extension(profile_id: String, package_b64: String) -> R<serde_json::Value> {
+    Ok(crate::agent::call("extensions.preview", serde_json::json!({"profile_id":profile_id,"package_b64":package_b64})).await?)
+}
+
+/// `package_b64` is the original .crx/.zip/.xpi chosen in the webview, `files`
 /// a folder (`[{path, b64}]`). There is no native file dialog in this shell, so
 /// what JavaScript has is bytes, not a path. The agent sorts out which it is.
 #[tauri::command]
@@ -4317,10 +4322,14 @@ pub async fn install_extension(
     profile_id: String,
     package_b64: Option<String>,
     files: Option<Vec<serde_json::Value>>,
+    sha256: Option<String>,
+    expected_revision: Option<String>,
+    ack: Option<bool>,
 ) -> R<serde_json::Value> {
     Ok(crate::agent::call(
         "extensions.install",
-        serde_json::json!({ "profile_id": profile_id, "package_b64": package_b64, "files": files }),
+        serde_json::json!({ "profile_id": profile_id, "package_b64": package_b64, "files": files,
+            "sha256":sha256,"expected_revision":expected_revision,"ack":ack }),
     )
     .await?)
 }

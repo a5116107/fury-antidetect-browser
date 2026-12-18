@@ -2,16 +2,17 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useEffect, useRef } from "react";
-import type { ExtensionPackage, KeySource } from "../api";
+import { api, type ExtensionPackage, type KeySource, type Profile } from "../api";
 import { useI18n } from "../i18n";
+import { useAsk } from "./Ask";
 
-/** Choosing an extension to install: a .crx or .zip, or an unpacked folder
+/** Choosing a Chromium .crx/.zip/folder, or an intact Firefox .xpi.
  *  (issue 28). Shared by the profile's Extensions tab, the Extensions section
  *  and the per-profile Extensions dialog.
  *
  *  The shell has no native file dialog, so what a chosen file or folder is to
- *  this side is bytes, and bytes are what the agent is handed; it tells a .crx
- *  from a .zip by their first bytes and pins the id (agent/src/ext.rs). */
+ *  this side is bytes, and bytes are what the agent is handed. Chromium pins
+ *  its key-derived ID; Firefox keeps the original archive for native signing. */
 
 type T = ReturnType<typeof useI18n>["t"];
 
@@ -82,7 +83,38 @@ export function keyNote(t: T, source: KeySource | undefined, name: string, id: s
   return "";
 }
 
-/** Two buttons, a file and a folder, and the hidden inputs behind them. */
+/** Both existing profile entrypoints share the same native confirmation. */
+export function useXpiInstall(profile: Profile) {
+  const { t } = useI18n();
+  const { ask, cancel, dialog } = useAsk();
+  const pending = useRef(false);
+  const generation = useRef(0);
+  useEffect(() => () => {generation.current++;cancel();}, [cancel, profile.id, profile.overrides?.core_version]);
+  const install = async (pkg: ExtensionPackage) => {
+    if (pending.current) return null;
+    pending.current = true;
+    const current = generation.current;
+    try {
+      if (!("packageB64" in pkg)) throw new Error(t("ext.xpiInvalid"));
+      const preview = await api.previewExtension(profile.id, pkg.packageB64);
+      if (current !== generation.current) return null;
+      const x = preview.package;
+      const detail = t("ext.xpiReview", { profile: profile.name, name: x.name, version: x.version, id: x.id,
+        sha256: x.sha256, licence: x.licence || t("ext.xpiUnspecified"),
+        permissions: x.permissions.join(", ") || t("ext.xpiNone"),
+        optional: x.optional_permissions.join(", ") || t("ext.xpiNone"),
+        dataRequired: x.data_collection_required.join(", ") || t("ext.xpiNone"),
+        dataOptional: x.data_collection_optional.join(", ") || t("ext.xpiNone"),
+        sites: x.content_scripts.join(", ") || t("ext.xpiNone") });
+      if (await ask({title:t("ext.xpiConfirm"),detail,confirmLabel:t("pe.add"),scroll:true}) === null
+        || current !== generation.current) return null;
+      return await api.installExtension(profile.id, pkg, {sha256:x.sha256,expectedRevision:preview.expected_revision,ack:true});
+    } finally { pending.current = false; }
+  };
+  return {install, dialog};
+}
+
+/** Engine-specific file selection; folders belong to Chromium only. */
 export function PackageButtons({
   disabled,
   fileLabel,
@@ -90,6 +122,7 @@ export function PackageButtons({
   primary,
   onPicked,
   onError,
+  gecko = false,
 }: {
   disabled: boolean;
   fileLabel: string;
@@ -99,6 +132,7 @@ export function PackageButtons({
    *  could not name the extension. */
   onPicked: (pkg: ExtensionPackage, label: string) => void;
   onError: (e: unknown) => void;
+  gecko?: boolean;
 }) {
   const file = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
@@ -107,7 +141,7 @@ export function PackageButtons({
   // an unknown boolean attribute through only as a string anyway.
   useEffect(() => {
     folder.current?.setAttribute("webkitdirectory", "");
-  }, []);
+  }, [gecko]);
 
   const reset = () => {
     if (file.current) file.current.value = "";
@@ -119,7 +153,7 @@ export function PackageButtons({
       <input
         ref={file}
         type="file"
-        accept=".crx,.zip"
+        accept={gecko ? ".xpi" : ".crx,.zip"}
         style={{ display: "none" }}
         onChange={async (e) => {
           const f = e.target.files?.[0];
@@ -133,7 +167,7 @@ export function PackageButtons({
           }
         }}
       />
-      <input
+      {!gecko && <input
         ref={folder}
         type="file"
         style={{ display: "none" }}
@@ -149,13 +183,13 @@ export function PackageButtons({
             reset();
           }
         }}
-      />
+      />}
       <button className={primary ? "primary" : undefined} disabled={disabled} onClick={() => file.current?.click()}>
         {fileLabel}
       </button>
-      <button className={primary ? "primary" : undefined} disabled={disabled} onClick={() => folder.current?.click()}>
+      {!gecko && <button className={primary ? "primary" : undefined} disabled={disabled} onClick={() => folder.current?.click()}>
         {folderLabel}
-      </button>
+      </button>}
     </>
   );
 }

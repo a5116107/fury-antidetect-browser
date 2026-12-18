@@ -416,11 +416,18 @@ export interface ProfileTemplate {
  *  extension with this name, or one made just now. Null for a .crx. */
 export type KeySource = "manifest" | "saved" | "generated" | null;
 
-/** An extension as the operator handed it over: a .crx or .zip, or a folder's
+/** Original Chromium .crx/.zip or Firefox .xpi, or a Chromium folder's
  *  files with paths relative to the folder chosen. */
 export type ExtensionPackage =
   | { packageB64: string }
   | { files: { path: string; b64: string }[] };
+
+export interface XpiPreview {
+  package: { id: string; name: string; version: string; sha256: string; licence: string | null;
+    permissions: string[]; optional_permissions: string[]; content_scripts: string[];
+    data_collection_required: string[]; data_collection_optional: string[] };
+  expected_revision: string;
+}
 
 /** One open account-recovery attempt (server recovery.rs). */
 export interface RecoveryAttempt {
@@ -1772,10 +1779,12 @@ export const api = {
   /** Installed into one profile. Identity survives cloning — see ext.rs. */
   extensions: (profileId: string): Promise<Extension[]> =>
     cmd<Extension[]>("extensions", { profileId }),
-  /** A .crx, .zip or folder, as bytes: it was chosen in the webview.
+  /** A package or folder chosen in the webview; XPI needs bound confirmation.
    *  Installing the same extension twice replaces it. */
-  installExtension: (profileId: string, pkg: ExtensionPackage): Promise<Extension & { key_source: KeySource }> =>
-    cmd("install_extension", { profileId, ...pkg }),
+  installExtension: (profileId: string, pkg: ExtensionPackage, consent?: {sha256:string;expectedRevision:string;ack:true}): Promise<Extension & { key_source?: KeySource }> =>
+    cmd("install_extension", { profileId, ...pkg, ...consent }),
+  previewExtension: (profileId: string, packageB64: string): Promise<XpiPreview> =>
+    cmd("preview_extension", {profileId,packageB64}),
   /** Every extension on this machine, grouped by id, with the profiles it is in. */
   allExtensions: (): Promise<ExtensionEverywhere[]> => cmd<ExtensionEverywhere[]>("all_extensions"),
   /** The same, counting the team profiles named here as well. */

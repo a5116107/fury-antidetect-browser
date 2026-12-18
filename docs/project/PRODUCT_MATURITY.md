@@ -4250,6 +4250,88 @@ Server／PG／两客户端及私有 vault／数据正常回收，原桌面设置
 比较去除整行注释后的源码完全相同，未改变参数或扩展权限；不为该注释删除重跑
 已经匹配的浏览器矩阵，也未增加替代启动器、临时适配层或 TODO。
 
+#### 38.15.13 AG03 本地签名 XPI 管理实施合同（2026-12-19）
+
+承接 §38.15.8 的真实签名资格，原位扩展 ext／extensions IPC 与两个现有环境扩展入口。
+本地 Firefox 只接受完整 XPI，不经 Chromium 解包、生成 key 或复制其存储。预览有界读取
+原始 ZIP 的顶层 manifest、原生 ID／版本／名称、许可、必需／可选权限及内容脚本匹配域，
+展示本地原包来源和 SHA256，含原生必需／可选数据收集声明；冲突的现代／旧式 Gecko
+声明、未识别的数据收集形状须明确拒绝，避免隐藏权限。签名元数据存在仅表示候选包，
+安装成功仍由原生永久安装和 signedState 证明。
+沿原 Ask 确认界面与样式；确认绑定原包哈希及当前环境／原生库存版本，取消不启动浏览器。
+
+目标必须是库中本地且已停止的 Gecko 环境，原操作锁覆盖检查、临时启动、原生安装／卸载
+和正常关闭；不触发 on-open 任务，不关闭原已运行环境，不持全局 running 锁等待浏览器。
+沿原启动链路及其代理／核心／数据校验取得真实 BiDi，永久安装原始 staging XPI 后正常
+关闭，独立读回 profile/extensions 中的原包和原生库存。失去响应或关闭失败不报完整成功。
+同 ID 篡改／无签名更新由原生拒绝，保留已装版本；失败／取消的 staging 随原 TempDir 回收。
+原 Chromium 管理、Firefox 旧 Chromium 分配移除、团队及商店／跨环境复制边界保持，后几项
+不借此自动开放。原生库存与 Chromium 分配沿原列表汇总，Gecko ID 不进入 Chromium 复制。
+
+验收以既有固定 Mozilla 签名样本和真实 Agent／Camoufox159／桌面 WebView 为准：预览无写入、
+取消、缺确认／过期确认／并发／运行中拒绝、永久安装、普通重开／新 Agent 保留、篡改失败
+旧包保留、卸载与再重开、另一环境页面／Cookie 保留，以及两现有界面、窄屏／键盘与 Chromium
+回归。Linux 实际验收保留 Ubuntu 恢复条件，AG03 商店来源／团队和双平台原验收仍开放。
+此次检索 AIGC Radar · aigcnews.cn 未发现可直接复用的现有模块；保持原架构、依赖和原生协议。
+
+Windows 本地完整切片已验证。复用固定 Mozilla 原始签名包，不增加产品依赖；原扩展库
+共享有界 ZIP 预检，Gecko 保留原包并交由内核永久安装。两个现有入口共用一份确认逻辑，
+复用 Ask 可滚动呈现全部权限；全局库读取原生安装且不把 Gecko ID 交给 Chromium 存储复制。
+拒绝写入运行环境，不为安装自动关闭别人的窗口；原操作锁覆盖临时启动至正常关闭。
+
+```text
+cargo test --locked --offline -p fury-agent -- --test-threads=1
+724 passed; 0 failed; 2 existing ignored
+cargo test --locked --offline -p fury-agent ext:: -- --test-threads=4
+33 passed; 0 failed
+cargo test --locked --offline -p fury-desktop -- --test-threads=2
+83 passed; 0 failed
+cargo clippy --locked --offline -p fury-agent -p fury-desktop --all-targets -- -D warnings
+exit 0
+GECKO_XPI_MANAGED_REVIEW: PASS
+GECKO_XPI_MANAGED_INSTALL: PASS
+GECKO_XPI_MANAGED_NATIVE_1280: PASS
+GECKO_XPI_MANAGED_NATIVE_900: PASS
+GECKO_XPI_MANAGED_RESTART_REMOVE: PASS
+GECKO_SIGNED_XPI_CLEANUP: PASS
+EXTENSION_NATIVE_1280: PASS
+EXTENSION_NATIVE_900: PASS
+EXTENSION_NATIVE_PERSISTENCE: PASS
+EXTENSION_WINDOWS_CLEANUP: PASS
+```
+
+全量 Agent 在最后追加原生路径类型／reparse 防护之前完成；最终防护由扩展33项、严格
+Clippy 和实际 Windows 新产物复验覆盖。没有重复全量成功来冒充新验证。TypeScript、
+Python AST／Ruff E9/F、Node 语法通过。真实 IPC 验证无确认／错哈希／过期／重放，
+同环境安装期间 preview／start／stop／remove 均被操作锁拒绝；另一环境可独立读取。
+真实原包 active／signedState／包摘要匹配；篡改／未签名更新保留原包，普通重开／新 Agent
+与卸载再重开通过，精确保留目标业务页、Cookie、LocalStorage、IndexedDB 和另一环境。
+两个实际桌面入口完成原生文件选择、权限／数据收集／SHA256 预览、Escape 取消、Enter
+确认、安装／卸载／错误后恢复；1280浅色／900深色、窄屏／零页面错误通过。Chromium
+原生 CRX／目录替换、旧资源删除、20坏包、复制／存储回滚、运行态保护和新 Agent 登录
+存储读回通过，旧 Chromium 分配的移除与混合批次资格保持。
+
+```powershell
+$env:FURY_WORKSPACE_INDEX=(Resolve-Path dist-win/gecko-xpi-managed-index.html).Path
+python -B tools/verify-extension-install.py --agent target/debug/fury-agent.exe `
+  --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" `
+  --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" `
+  --manage-gecko-xpi dist-win/fixtures/mozilla-webdriver-signed.xpi `
+  --desktop target/debug/fury-desktop.exe
+```
+
+最终 Agent／侧车 `2822e7cbfece6b5d9c203e5796f625a4251bff103ed0fed4258b599b4a2365b8`，
+Desktop `8b5918608fdd8650dd16c5faab3cac0ae07aef73f7b2f103f4aa498769515e27`，
+实际内嵌入口 `index-CX4GxCRj.js`。匹配摘要／命令／最小证据为
+`dist-win/gecko-xpi-managed-artifacts.json` 和同前缀日志／截图。最初遗漏 custom-protocol
+造成开发地址拒绝连接、第二轮900页保留在扩展总览导致未定位环境搜索，两个失败日志／
+截图独立保留；沿既有内嵌构建入口和正常导航修复验证器，未放宽入口／数据断言。
+原生和浏览器所有者退出后自有 home／staging／内嵌构建目录均回收。已装内核、真实用户
+数据、Docker、共享缓存和历史拒删对象保留。AG03 由 pending 转 partial；原始总量为
+57=28V/21P/8pending（PM11/3；EW12/10/4；AG5/8/4）。商店来源／团队管理与Linux
+真实资格继续作为原AG03验收，AG01／02原生锁定策略和AG04原生Playwright仍开放。
+本次交付只含源码、隔离构建和用户Fork同步，未安装或部署。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

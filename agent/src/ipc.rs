@@ -32,6 +32,7 @@ mod cookies;
 mod activity;
 mod page;
 mod identity;
+mod extensions;
 #[path = "profile_write/agent.rs"]
 mod profile_write;
 
@@ -1353,13 +1354,16 @@ impl Agent {
         })
     }
 
-    async fn check_extension_target(&self, id: &str) -> anyhow::Result<()> {
+    async fn extension_is_gecko(&self, id: &str) -> anyhow::Result<bool> {
         anyhow::ensure!(uuid::Uuid::parse_str(id).is_ok(), "invalid profile id");
-        let gecko = self.store.profile(id).await?.is_some_and(|profile| {
+        Ok(self.store.profile(id).await?.is_some_and(|profile| {
             crate::gecko::is_pin(profile.overrides.core_version.as_deref())
         }) || std::fs::read_to_string(paths::profile_dir(id).join(".fury-engine"))
-            .is_ok_and(|engine| engine.trim() == "gecko");
-        if gecko {
+            .is_ok_and(|engine| engine.trim() == "gecko"))
+    }
+
+    async fn check_extension_target(&self, id: &str) -> anyhow::Result<()> {
+        if self.extension_is_gecko(id).await? {
             return Err(core_error(anyhow::anyhow!("core.extensionsUnsupported")));
         }
         Ok(())
@@ -1920,8 +1924,13 @@ impl Agent {
                 Ok(json!({ "deleted": true }))
             }
 
+            "extensions.preview" => self.preview_gecko_extension(&params).await,
+
             "extensions.install" => {
                 let id = str_param(&params, "profile_id")?;
+                if self.extension_is_gecko(&id).await? {
+                    return self.gecko_extension_request(params, false).await;
+                }
                 let running = self.running.lock().await;
                 self.check_extension_target(&id).await?;
                 if running.contains_key(&id) {
@@ -1940,9 +1949,7 @@ impl Agent {
 
             "extensions.list" => {
                 let id = str_param(&params, "profile_id")?;
-                Ok(serde_json::to_value(crate::ext::installed(
-                    &paths::extensions_dir(&id),
-                ))?)
+                Ok(serde_json::to_value(self.installed_extensions(&id).await?)?)
             }
 
             // Every extension in every profile on this machine, grouped by
@@ -1971,7 +1978,7 @@ impl Agent {
                 }
                 let mut by_id: std::collections::BTreeMap<String, serde_json::Value> = Default::default();
                 for (pid, pname) in &profiles {
-                    for x in crate::ext::installed(&paths::extensions_dir(pid)) {
+                    for x in self.installed_extensions(pid).await? {
                         let entry = by_id.entry(x.id.clone()).or_insert_with(|| {
                             json!({ "id": x.id, "name": x.name, "version": x.version, "profiles": [] })
                         });
@@ -2133,11 +2140,14 @@ impl Agent {
             "extensions.remove" => {
                 let profile = str_param(&params, "profile_id")?;
                 anyhow::ensure!(uuid::Uuid::parse_str(&profile).is_ok(), "invalid profile id");
+                let ext = str_param(&params, "id")?;
+                if self.extension_is_gecko(&profile).await? && !fury_shared::extensions::is_id(&ext) {
+                    return self.gecko_extension_request(params, true).await;
+                }
                 let running = self.running.lock().await;
                 if running.contains_key(&profile) {
                     return Err(Coded { code: "ext.restartHint", message: "Close this environment before changing extensions.".into() }.into());
                 }
-                let ext = str_param(&params, "id")?;
                 // Joined from a component that has to look like an id, so a
                 // caller cannot walk out of the directory with "../".
                 if ext.len() != 32 || !ext.bytes().all(|c| (b'a'..=b'p').contains(&c)) {

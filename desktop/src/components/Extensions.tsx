@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, type Extension, type ExtensionPackage, type Profile, type Usage } from "../api";
 import { useI18n } from "../i18n";
-import { keyNote, PackageButtons, packageError } from "./ExtensionPackage";
+import { keyNote, PackageButtons, packageError, useXpiInstall } from "./ExtensionPackage";
 import { isGeckoVersion } from "../browserEngine";
 
 /** Extensions in one profile, and how much disk the profile takes.
@@ -37,6 +37,7 @@ export function Extensions({
 }) {
   const { t, say } = useI18n();
   const gecko = isGeckoVersion(profile.overrides?.core_version);
+  const xpi = useXpiInstall(profile);
   const [list, setList] = useState<Extension[] | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,13 +60,14 @@ export function Extensions({
   }, [profile.id]);
 
   const install = async (pkg: ExtensionPackage) => {
-    if (gecko) { setError(t("core.extensionsUnsupported")); return; }
+    if (gecko && profile.origin !== "local") { setError(t("core.extensionsUnsupported")); return; }
     if (running) { setError(t("ext.restartHint")); return; }
     setBusy(true);
     setError(null);
     setNote(null);
     try {
-      const installed = await api.installExtension(profile.id, pkg);
+      const installed = gecko ? await xpi.install(pkg) : await api.installExtension(profile.id, pkg);
+      if (!installed) return;
       setNote(
         [
           t("ext.installed", { name: installed.name, version: installed.version }),
@@ -135,12 +137,14 @@ export function Extensions({
                   </tbody>
                 </table>
               )}
-              <p className="hint">{t(gecko ? "core.extensionsUnsupported" : "ext.hintAny")}</p>
+              <p className="hint">{t(gecko ? "ext.xpiHint" : "ext.hintAny")}</p>
+              {gecko && list?.some(x => /^[a-p]{32}$/.test(x.id)) && <p className="hint">{t("core.extensionsUnsupported")}</p>}
               {running && <p className="hint">{t("ext.restartHint")}</p>}
               <div className="row">
                 <PackageButtons
-                  disabled={busy || running || gecko}
-                  fileLabel={busy ? t("ck.working") : t("ext.addFile")}
+                  disabled={busy || running || (gecko && (profile.origin !== "local" || !!list?.some(x => /^[a-p]{32}$/.test(x.id))))}
+                  gecko={gecko}
+                  fileLabel={busy ? t("ck.working") : t(gecko ? "ext.addXpi" : "ext.addFile")}
                   folderLabel={t("ext.addFolder")}
                   onPicked={(pkg) => void install(pkg)}
                   onError={(e) => setError(packageError(t, say, e))}
@@ -193,6 +197,7 @@ export function Extensions({
           {error && <p className="error">{error}</p>}
         </div>
 
+        {xpi.dialog}
         <div className="modalFoot">
           <div className="spacer" />
           <button onClick={onClose}>{t("ui.close")}</button>

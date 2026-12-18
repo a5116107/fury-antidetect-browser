@@ -601,12 +601,33 @@ opening without automation does not need that endpoint file.
 
 Chromium extensions and the Chromium window synchronizer retain their engine
 boundary. Firefox encrypted team handoff uses the existing organisation keys and
-launch lock with the permissions described above. File/folder installation,
-Web Store installation and extension copies
+launch lock with the permissions described above. Chromium package/folder
+installation, Web Store installation and extension copies
 exclude Firefox targets before writing. Mixed batches still process supported
 Chromium targets independently. If an older version assigned a Chromium
 extension to Firefox, open **Extensions & disk** or the editor's **Extensions**
 tab and remove that assignment before reopening the environment.
+
+For a stopped **local Firefox** environment, open **Extensions & disk** or the
+editor's **Extensions** tab and choose **Add a signed .xpi…**. Review its native
+ID, version, SHA256, declared licence, required/optional permissions, data
+collection declarations and content script sites. An undeclared licence or
+permission is shown explicitly. Cancel
+to leave browser data untouched. Confirming briefly opens only the target
+environment through its saved route, asks Firefox to verify and permanently
+install the original archive, then closes it normally. The list is refreshed
+from the native inventory; the package is never rewritten or given a Chromium
+key. A package with signature metadata is still a candidate until Firefox
+accepts it. A tampered update is rejected while the original extension stays.
+
+Close an open target yourself before changing its extensions. **Remove** uses
+Firefox's native uninstaller and verifies the saved result after normal close.
+Other open environments keep running. A changed environment or installed
+extension invalidates the preview; review it again. If an operation or normal
+close is unconfirmed, inspect the actual environment before retrying. The
+global Extensions section also lists these native installations; Chromium
+login-state copying stays disabled for native Firefox IDs. Firefox store
+downloads, team editing and Linux qualification remain separate work.
 
 For Chromium, **Extensions → Copy with login…** replaces the chosen extension
 and its storage in each selected destination. Close the source and destination

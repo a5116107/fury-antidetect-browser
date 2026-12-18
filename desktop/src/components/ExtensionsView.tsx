@@ -275,8 +275,8 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
         </div>
       )}
 
-      {eligible.length === 0 && <div className="notice">{t("exv.noTargets")}</div>}
-      {profiles.some(p => isGeckoVersion(p.overrides?.core_version)) && <p className="hint">{t("core.extensionsUnsupported")}</p>}
+      {eligible.length === 0 && !profiles.some(p => p.origin === "local" && isGeckoVersion(p.overrides?.core_version)) && <div className="notice">{t("exv.noTargets")}</div>}
+      {profiles.some(p => isGeckoVersion(p.overrides?.core_version)) && <p className="hint">{t("ext.xpiHint")}</p>}
       {note && <div className="notice">{note}</div>}
       {error && <div className="notice warnBar">{error}</div>}
 
@@ -377,7 +377,7 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
                         </span>
                       ))}
                     </div>
-                    {eligible.length > carriers(x.id) && (
+                    {/^[a-p]{32}$/.test(x.id) && eligible.length > carriers(x.id) && (
                       <div className="muted small" style={{ marginTop: "var(--s-1)" }}>
                         {t("exv.missingFrom", { n: eligible.length - carriers(x.id) })}
                       </div>
@@ -386,8 +386,8 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
                   <td className="actions">
                     <button
                       className="ghost"
-                      disabled={busy || eligible.length < 2}
-                      title={t("exv.copyWithLoginTitle")}
+                      disabled={busy || eligible.length < 2 || !/^[a-p]{32}$/.test(x.id)}
+                      title={t(/^[a-p]{32}$/.test(x.id) ? "exv.copyWithLoginTitle" : "ext.xpiHint")}
                       onClick={() => {
                         // From a profile that is not open, if there is one: an
                         // open source is refused, and starting there is a click

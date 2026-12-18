@@ -2,6 +2,7 @@
 // Ordinary controls in the actual packaged WebView; files and browser readback
 // are supplied by verify-extension-install.py's isolated profile.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {verifyEntry} from './cookie-native.mjs';
 import {cpSync, existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
@@ -15,18 +16,101 @@ page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => {if(m.type() === 'error') errors.push(m.text())});
 page.on('requestfailed', r => failed.push(r.failure()?.errorText));
 const button = name => page.getByRole('button', {name,exact:true});
-const wait = async (test, label) => {const end = Date.now()+15000; while(Date.now()<end){if(await test()) return; await page.waitForTimeout(80)} assert.fail(label)};
-const roots = join(home,'profiles',id,'Fury Extensions');
-const extension = readdirSync(roots).find(name => /^[a-p]{32}$/.test(name));
-const manifest = join(roots,extension,'manifest.json');
-const readVersion = () => JSON.parse(readFileSync(manifest,'utf8')).version;
-try {
+const wait = async (test, label, timeout=15000) => {const end = Date.now()+timeout; while(Date.now()<end){if(await test()) return; await page.waitForTimeout(80)} assert.fail(label)};
+async function prepare() {
   if (existsSync(join(home,'embedded-index.html'))) process.env.FURY_WORKSPACE_INDEX = join(home,'embedded-index.html');
   await verifyEntry(page);
   await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
   await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');
   await button(width === '900' ? '深色' : '浅色').click();
   await button('完成').click();
+  if (!await page.locator('#profile-search').count()) await button('环境').click();
+}
+if (existsSync(join(home,'gecko-extension-product.json'))) {
+  try {
+    await prepare();
+    const fixture = JSON.parse(readFileSync(join(home,'gecko-extension-product.json'),'utf8'));
+    assert.equal(fixture.id,id);
+    const root = join(home,'profiles',id), nativePath = join(root,'extensions',`${fixture.extension}.xpi`);
+    const record = () => JSON.parse(readFileSync(join(root,'extensions.json'),'utf8')).addons.find(x=>x.id===fixture.extension);
+    const installed = () => record()?.active === true && existsSync(nativePath)
+      && createHash('sha256').update(readFileSync(nativePath)).digest('hex') === fixture.sha256;
+    await page.locator('#profile-search').fill('Signed XPI fixture 0');
+    const row = page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:'Signed XPI fixture 0',exact:true})});
+    await row.getByRole('button',{name:'扩展与磁盘',exact:true}).click();
+    let panel = page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'扩展与磁盘 — Signed XPI fixture 0',exact:true})});
+    await panel.getByText(fixture.name,{exact:true}).waitFor();
+    await panel.getByRole('button',{name:'移除',exact:true}).click();
+    await wait(()=>!record()&&!existsSync(nativePath),'Native UI uninstall really removes the permanent addon',45000);
+    await wait(()=>panel.getByRole('button',{name:'添加签名 .xpi…',exact:true}).isEnabled(),'Uninstall returns control',45000);
+    const choose = async (file=fixture.package) => {
+      const chooser = page.waitForEvent('filechooser');
+      await panel.getByRole('button',{name:'添加签名 .xpi…',exact:true}).focus();
+      await page.keyboard.press('Enter');
+      await (await chooser).setFiles(file);
+      const review = page.locator('.askScrim');
+      await review.getByText('确认 Firefox 扩展',{exact:true}).waitFor();
+      const digest = createHash('sha256').update(readFileSync(file)).digest('hex');
+      await review.getByText(new RegExp(digest)).waitFor();
+      const detail = await review.locator('.askDetail').innerText();
+      for (const text of [fixture.extension,file===fixture.package?fixture.version:'99.0','本地原始 XPI 文件','必需权限与主机','可选权限与主机','内容脚本网站','必需数据收集','可选数据收集','原包未声明']) assert.ok(detail.includes(text),text);
+      if(file!==fixture.package) for(const value of ['storage','https://required.invalid/*','https://optional.invalid/*','https://script.invalid/*','websiteContent','locationInfo']) assert.ok(detail.includes(value),value);
+      assert.equal(await panel.locator('input[accept=".xpi"]').count(),1);
+      assert.equal(await panel.getByRole('button',{name:'添加文件夹…',exact:true}).count(),0);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      const box = await review.locator('.palette').boundingBox();
+      assert.ok(box.y>=0 && box.y+box.height<=await page.evaluate(()=>innerHeight),'Full native consent stays inside narrow viewport');
+      await page.screenshot({path:resolve(`dist-win/gecko-xpi-managed-review-${width}.png`)});
+      return review;
+    };
+    await choose();
+    await page.keyboard.press('Escape');
+    assert.equal(record(),undefined,'Cancelled native review does not install');
+    await wait(()=>panel.getByRole('button',{name:'添加签名 .xpi…',exact:true}).isEnabled(),'Cancel releases package control');
+    let review = await choose();
+    await review.locator('#ask-confirm').focus();
+    await page.keyboard.press('Enter');
+    await wait(installed,'Native UI publishes the exact signed package',45000);
+    await wait(()=>panel.getByRole('button',{name:'移除',exact:true}).isEnabled(),'Native install returns the stopped environment',45000);
+    await panel.getByText(fixture.name,{exact:true}).waitFor();
+    review = await choose(join(home,'scratch','tampered.xpi'));
+    await review.locator('#ask-confirm').focus();await page.keyboard.press('Enter');
+    await panel.getByText('Firefox 拒绝了永久安装。请核对原始签名包与兼容版本；原扩展已保留。',{exact:true}).waitFor({timeout:45000});
+    assert.equal(installed(),true,'Rejected native UI update keeps exact original signed package');
+    await wait(()=>panel.getByRole('button',{name:'移除',exact:true}).isEnabled(),'Rejected UI update returns controls',45000);
+    await page.screenshot({path:resolve(`dist-win/gecko-xpi-managed-native-${width}.png`)});
+    await panel.getByRole('button',{name:'关闭',exact:true}).click();
+    await row.getByRole('button',{name:'编辑',exact:true}).click();
+    panel = page.getByRole('dialog').filter({has:page.getByRole('tab',{name:'扩展',exact:true})});
+    await panel.getByRole('tab',{name:'扩展',exact:true}).click();
+    await panel.getByText(fixture.name,{exact:true}).waitFor();
+    for (const control of await panel.getByRole('combobox').all()) assert.equal(await control.isDisabled(),true,'Chromium store/copy stays fenced');
+    await panel.getByRole('button',{name:'移除',exact:true}).click();
+    await wait(()=>!record()&&!existsSync(nativePath),'Profile editor uses native uninstall',45000);
+    await wait(()=>panel.getByRole('button',{name:'添加签名 .xpi…',exact:true}).isEnabled(),'Editor uninstall returns control',45000);
+    review = await choose();
+    await review.locator('#ask-confirm').focus();
+    await page.keyboard.press('Enter');
+    await wait(installed,'Profile editor uses the same reviewed native installation',45000);
+    await wait(()=>panel.getByRole('button',{name:'移除',exact:true}).isEnabled(),'Editor installation finishes',45000);
+    await panel.getByRole('button',{name:'取消',exact:true}).click();
+    await button('扩展').click();
+    const entry = page.locator('tr').filter({has:page.getByText(fixture.extension,{exact:true})});
+    await entry.waitFor();
+    assert.equal(await entry.getByRole('button',{name:'连同登录状态复制…',exact:true}).isDisabled(),true,'Native IDs never enter Chromium state copying');
+    assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
+    console.log(`GECKO_XPI_MANAGED_NATIVE_${width}: PASS (real manager/editor file and required/optional permissions/data/site/hash review; Escape cancels; keyboard permanent install/uninstall; tampered update recovery keeps exact signed bytes; global inventory/copy fence; theme/narrow viewport; errors=0)`);
+  } catch(error) {
+    await page.screenshot({path:resolve('dist-win/gecko-xpi-managed-native-failed.png')});
+    throw error;
+  } finally {await browser.close()}
+} else {
+const roots = join(home,'profiles',id,'Fury Extensions');
+const extension = readdirSync(roots).find(name => /^[a-p]{32}$/.test(name));
+const manifest = join(roots,extension,'manifest.json');
+const readVersion = () => JSON.parse(readFileSync(manifest,'utf8')).version;
+try {
+  await prepare();
   await page.locator('#profile-search').fill('Extension update fixture');
   const row = page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:'Extension update fixture',exact:true})});
   await row.getByRole('button',{name:'扩展与磁盘',exact:true}).click();
@@ -89,8 +173,8 @@ try {
     await firefox.getByRole('button',{name:'扩展与磁盘',exact:true}).click();
     const manager = page.getByRole('dialog');
     await manager.getByText(boundary,{exact:true}).waitFor();
-    assert.equal(await manager.getByRole('button',{name:'添加 .crx 或 .zip…',exact:true}).isDisabled(),true);
-    assert.equal(await manager.getByRole('button',{name:'添加文件夹…',exact:true}).isDisabled(),true);
+    assert.equal(await manager.getByRole('button',{name:'添加签名 .xpi…',exact:true}).isDisabled(),true);
+    assert.equal(await manager.getByRole('button',{name:'添加文件夹…',exact:true}).count(),0);
     assert.equal(await manager.getByRole('button',{name:'移除',exact:true}).isEnabled(),true);
     assert.deepEqual(readFileSync(join(assigned,'manifest.json')),saved);
     await page.screenshot({path:resolve(`dist-win/gecko-extension-native-${width}.png`)});
@@ -103,10 +187,12 @@ try {
     for (const control of await editor.getByRole('combobox').all()) assert.equal(await control.isDisabled(),true);
     for (const control of await editor.getByRole('button',{name:/^(添加|添加 \.crx 或 \.zip…|添加文件夹…)$/}).all()) assert.equal(await control.isDisabled(),true);
     const remove = editor.getByRole('button',{name:'移除',exact:true});
+    assert.equal(await editor.getByRole('button',{name:'添加签名 .xpi…',exact:true}).isDisabled(),true);
     await wait(() => remove.isEnabled(),'Legacy Firefox assignment stays removable');
     await remove.focus();
     await page.keyboard.press('Enter');
     await wait(() => !existsSync(assigned),'Keyboard removal really reclaims the incompatible assignment');
+    assert.equal(await editor.getByRole('button',{name:'添加签名 .xpi…',exact:true}).isEnabled(),true);
     await editor.getByRole('button',{name:'取消',exact:true}).click();
     await firefox.getByRole('button',{name:'启动并切换',exact:true}).focus();
     await page.keyboard.press('Enter');
@@ -117,7 +203,7 @@ try {
     await button('向环境添加 .crx、.zip 或文件夹…').click();
     assert.equal(await page.getByRole('checkbox',{name:'Firefox extension fixture',exact:true}).count(),0);
     assert.equal(await page.getByRole('checkbox',{name:'Extension update fixture',exact:true}).isChecked(),true);
-    await page.getByText(boundary,{exact:true}).waitFor();
+    await page.getByText('Firefox 支持向已停止的本地环境安装签名 XPI；确认后会临时打开目标环境并正常关闭。商店、团队和跨环境复制暂未开放。',{exact:true}).waitFor();
     await button('取消').click();
     await page.reload();
     await page.locator('#profile-search').waitFor();
@@ -166,3 +252,4 @@ try {
   await page.screenshot({path:resolve('dist-win/extension-update-native-failed.png')});
   throw error;
 } finally {await browser.close()}
+}

@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, type CatalogueEntry, type Extension, type ExtensionEverywhere, type ExtensionPackage, type KeySource, type Profile } from "../api";
 import { useI18n } from "../i18n";
-import { keyNote, PackageButtons, packageError, skipReason } from "./ExtensionPackage";
+import { keyNote, PackageButtons, packageError, skipReason, useXpiInstall } from "./ExtensionPackage";
 import { Select } from "./Select";
 import { isGeckoVersion } from "../browserEngine";
 
@@ -35,12 +35,13 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
   const [error, setError] = useState<string | null>(null);
   const open = profile.running;
   const gecko = isGeckoVersion(profile.overrides?.core_version);
+  const xpi = useXpiInstall(profile);
 
   const reload = async () => {
     try {
       const [mine, all] = await Promise.all([api.extensions(profile.id), api.allExtensions()]);
       setList(mine);
-      setElsewhere(all.filter((x) => !mine.some((m) => m.id === x.id) && x.profiles.some((p) => p.id !== profile.id)));
+      setElsewhere(all.filter((x) => /^[a-p]{32}$/.test(x.id) && !mine.some((m) => m.id === x.id) && x.profiles.some((p) => p.id !== profile.id)));
     } catch (e) {
       setError(say(e));
     }
@@ -54,15 +55,15 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
 
   /** One profile asked for, so one answer: added, or why not. */
   const run = async (
-    work: () => Promise<{ extension: { id: string; name: string } | null; installed: string[]; skipped: { id: string; reason: string }[]; key_source?: KeySource }>,
+    work: () => Promise<{ extension: { id: string; name: string } | null; installed: string[]; skipped: { id: string; reason: string }[]; key_source?: KeySource } | null>,
     fallback: string,
   ) => {
-    if (gecko) { setError(t("core.extensionsUnsupported")); return; }
     setBusy(true);
     setError(null);
     setNote(null);
     try {
       const r = await work();
+      if (!r) return;
       const name = r.extension?.name ?? fallback;
       if (r.installed.includes(profile.id)) {
         setNote([t("pe.added", { name }), keyNote(t, r.key_source, name, r.extension?.id)].filter(Boolean).join(" "));
@@ -88,7 +89,11 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
     );
 
   const fromPackage = (pkg: ExtensionPackage, label: string) =>
-    run(() => api.installExtensionMany([profile.id], pkg), label);
+    run(async () => {
+      if (!gecko) return api.installExtensionMany([profile.id], pkg);
+      const extension = await xpi.install(pkg);
+      return extension ? {extension,installed:[profile.id],skipped:[]} : null;
+    }, label);
 
   const copyFrom = (extId: string) => {
     const x = elsewhere.find((e) => e.id === extId);
@@ -148,7 +153,8 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
             </table>
           )}
           {open && <p className="hint warn">{t("pe.open")}</p>}
-          {gecko && <p className="hint">{t("core.extensionsUnsupported")}</p>}
+          {gecko && <p className="hint">{t("ext.xpiHint")}</p>}
+          {gecko && list?.some(x => /^[a-p]{32}$/.test(x.id)) && <p className="hint">{t("core.extensionsUnsupported")}</p>}
         </div>
       </div>
 
@@ -225,8 +231,9 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
         <div>
           <div className="row">
             <PackageButtons
-              disabled={disabled}
-              fileLabel={busy ? t("ck.working") : t("ext.addFile")}
+              disabled={busy || open || (gecko && (profile.origin !== "local" || !!list?.some(x => /^[a-p]{32}$/.test(x.id))))}
+              gecko={gecko}
+              fileLabel={busy ? t("ck.working") : t(gecko ? "ext.addXpi" : "ext.addFile")}
               folderLabel={t("ext.addFolder")}
               onPicked={(pkg, label) => void fromPackage(pkg, label)}
               onError={(e) => setError(packageError(t, say, e))}
@@ -236,6 +243,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
         </div>
       </div>
 
+      {xpi.dialog}
       {note && (
         <div className="field">
           <div />

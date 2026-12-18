@@ -1,3 +1,4 @@
+import {extensionsEnglish,extensionsRussian,extensionsChinese} from "./locales/extensions";
 import {spreadsheetEnglish,spreadsheetChinese} from "./locales/spreadsheet";
 import { modelEnglish, modelChinese } from "./locales/model";
 import { groupsEnglish, groupsChinese } from "./locales/groups";
@@ -1513,6 +1514,7 @@ const en = {
   "err.notAnAdmin": "Only an admin can become the owner. Make them an admin first.",
   "err.notLetIn": "Let them in first: an owner without the team key could open nothing.",
   "ext.addFile": "Add a .crx or .zip…",
+  ...extensionsEnglish,
   "ext.addFolder": "Add a folder…",
   "ext.hintAny": "A .crx (from the Chrome Web Store via a CRX downloader, or exported from another browser), a .zip, or an unpacked folder with manifest.json in it. The extension keeps its id when the profile is cloned, so a wallet or anti-captcha stays signed in inside the copy.",
   "ext.keyGenerated": "{name} had no key in its manifest, so Fury made one and keeps it: the id is {id}, and installing {name} again keeps that id.",
@@ -3055,6 +3057,7 @@ const ru: Record<Key, string> = {
   "err.notAnAdmin": "Владельцем может стать только админ. Сначала сделайте его админом.",
   "err.notLetIn": "Сначала впустите его: владелец без ключа команды ничего не сможет открыть.",
   "ext.addFile": "Добавить .crx или .zip…",
+  ...extensionsRussian,
   "ext.addFolder": "Добавить папку…",
   "ext.hintAny": "Файл .crx (из Chrome Web Store через CRX-загрузчик или выгруженный из другого браузера), архив .zip или распакованная папка с manifest.json. При клонировании профиля расширение сохраняет свой ID, поэтому кошелёк или антикапча в копии остаются залогиненными.",
   "ext.keyGenerated": "В manifest расширения {name} не было ключа, поэтому Fury создал его и сохранил: ID {id}, и при повторной установке {name} он не изменится.",
@@ -4517,6 +4520,7 @@ const zh: Record<Key, string> = {
   "err.notAnAdmin": "只有管理员才能成为所有者。请先将其设为管理员。",
   "err.notLetIn": "请先让其加入：没有团队密钥的所有者什么也打不开。",
   "ext.addFile": "添加 .crx 或 .zip…",
+  ...extensionsChinese,
   "ext.addFolder": "添加文件夹…",
   "ext.hintAny": "一个 .crx 文件（可通过 CRX 下载器从 Chrome 应用商店获取，或从其他浏览器导出）、一个 .zip，或一个包含 manifest.json 的解压文件夹。克隆环境时扩展会保留其 ID，因此钱包或验证码识别扩展在副本中仍保持登录。",
   "ext.keyGenerated": "{name} 的 manifest 中没有密钥，Fury 已生成并保存了一个：ID 为 {id}，再次安装 {name} 时 ID 保持不变。",

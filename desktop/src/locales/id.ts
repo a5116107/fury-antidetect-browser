@@ -1,3 +1,4 @@
+import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
 import { groupsEnglish } from "./groups";
@@ -25,6 +26,7 @@ import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const id: Record<Key, string> = {
   ...modelEnglish,
+  ...extensionsEnglish,
   ...groupsEnglish,
   ...serviceEnglish,
   ...updatesEnglish,

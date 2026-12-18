@@ -1,12 +1,12 @@
 # Project state
 <!-- resume:start -->
-Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/20P/9pending.
-9d22bb0 synced. AG01 current prefs verified(PM38.15.12):old prefs red retained;atomic custom/CRLF/readonly/failure fix. Agent721/2oldIgnored+finalGecko14/Clippy PASS;Agent+sidecar02d8689b,Desktop37a44282/index-BYTTjDzs. Final headed/headless+real-PG team+full native rotation/account-org+local immediate/pending1280/900 all exit0. Own processes/roots/PG0;old failures retained. Fork delivery main->custom/main. Next AG01/02 original sensitive limits;Linux after Ubuntu. Keep Docker/no WSL restart;original waits below.
-Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own runtime fixtures reclaimed; unknownDec6 roots retained.
+Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;install/deploy separate.57=28V/21P/8pending.
+AG03 local signed-XPI verified(PM38.15.13).Agent724/2oldIgnored+finalExt33,Desktop83,Clippy/TS PASS.Native1280/900 manager/editor review/cancel/install/tamper/remove/reopen+Cookie/LS/IDB/peer PASS;Agent2822e7cb/Desktop8b591860/index-CX4GxCRj.Chromium native1280/900+newAgent PASS;owned scratch0.Fork delivery main->custom/main.Next AG03 store/team/Linux;AG01/02 native-policy gap remains.Keep Docker/no WSL restart;no install/deploy.
+Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own fixtures reclaimed;unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
-- Continue product maturity, environment-workspace and AliasMode gaps, actual user
-  flows, preservation, cleanup and owned-Fork sync. No new parent IDs or waivers.
+- Continue product maturity, environment-workspace and AliasMode gaps, user
+  flows, preservation, cleanup and Fork sync. Keep original acceptance.
 - PM14: verified PM01/02/04–11/13 (11); partial PM03/12/14 (3).
   [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md) retains original contracts/evidence.
   PM01 is design/prototype, not future business code. Verified PM work was locally
@@ -16,7 +16,7 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
 - EW26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/EW11–14/EW21/EW22
   (10); pending EW23–26 (4). [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md)
   §§38.1/39.1 retains original acceptance. AG original17: verified AG06/07/08/11/16 (5), partial
-  AG01/02/05/09/12/13/14 (7), pending AG03/04/AG10/AG15/AG17 (5); see PM §38.5.
+  AG01/02/03/05/09/12/13/14 (8), pending AG04/AG10/AG15/AG17 (4); see PM §38.5.
 - PV5/PV6 protocol/import/exit-country grouping were verified, installed and Fork-
   delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/
   locks/revocation/rotation and same-WebView A/B/A/B/A account/org isolation passed
@@ -42,7 +42,7 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
 - EW12 Linux158 patched core+owned helper+GTK strict matrix pass: A delta1 and
   third-party/B/C/sibling/other-port delta0 (§37.5); original delta2 red retained.
   Windows core/src lacks BUILD.gn and chrome/VERSION. Build and rerun strict/native
-  checks when sources return. Old cores stay read-only unsupported. No installed-core replacement authorized here.
+  checks when sources return. Old cores stay read-only unsupported. No installed-core replacement.
 - EW13 actual159 site Cookies, LocalStorage/IndexedDB clear and partition/container
   retention pass. IDB key-generator metadata passes (§38.2); CacheStorage read-only
   identity, FPI+CHIPS writes (159 rejects both bits, §44.6) and single-origin HTTP cache open.
@@ -50,10 +50,11 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
 - AG01–04 startup/config/extension isolation and XPI/session/native-control Windows
-  PASS (§§38.15–.12). AG02 Windows PG+native two-client encrypted handoff/recovery
+  PASS (§§38.15–.13). AG03 local signed XPI native review/install/remove Win PASS.
+  AG02 Windows PG+native two-client encrypted handoff/recovery
   PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
-  Dual-platform qualification, sensitive restrictions/cancel, extension management
-  and Playwright/page flows retain original acceptance.
+  AG03 store/team/Linux, sensitive native-policy integration and Playwright
+  retain original acceptance;ordinary prefs do not implement locked policy.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.
   Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.
@@ -69,9 +70,9 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
-  Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
+  Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared/Desktop/Server strict0; WindowsAgent721(2oldIgnored)+finalGecko14/Desktop83 (§38.15.11),
+  Agent/shared/Desktop/Server strict0;WinAgent724(2oldIgnored)+finalExt33/Desktop83 (§38.15.13),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions
