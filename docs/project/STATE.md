@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
-Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/20P/9pending; original acceptance retained.
-AG14 pending797503c+data743bade+native5976ef6+cancel835f16d synced(PM38.20.5). Agent081aca13/Desktop3b98463b;Agent718(2oldIgnored)/PG70/Clippy/six-key native PASS. Shared cancel+mid-batch submitter revoke PASS25/0/975, exact reason/member count/restart no-replay(log gecko-team-pending-revoke-windows.log). No live commands;own fixtures reclaimed. Next: native Gecko pending across actual org-key rotation;Linux after Ubuntu. Sensitive/combined/cache waits remain. Keep Docker/no shared WSL restart;AG13 two-host/AG09 tracing choice open.
+Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/20P/9pending.
+AG14 Win native rotation+read/preview race verified(PM38.20.5);Desktop37a44282/index-BYTTjDzs,Agent081aca13/Server4433fdec. Full native exit0(org generation/version/SecureFPI/later-edit/6keys/login/account-org);local dual-core immediate+pending1280/900 all exit0;component red/green+strict TS PASS. Own fixtures reclaimed;first failures retained. Fork delivery uses main -> custom/main. Next AG01/02 sensitive limits:map current DevTools/export/autofill controls,implement original gaps;Linux after Ubuntu. Keep Docker/no WSL restart;original waits below.
 Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own runtime fixtures reclaimed; unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -27,7 +27,7 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
   verified on final Win/Linux service+Agent; both native team UIs pass (§§38.20.3–4).
   Local Firefox Win/Linux PASS (§44.3); team Win default/FPI+six-key container/CHIPS
   native1280/900, missing-store and in-flight cancel/revoke PASS (§38.20.5);
-  Gecko actual key rotation/Linux/combined open.
+  Actual org-key rotation/session no-replay Windows PASS; Linux/combined open.
 - EW05–08 Chromium flows verified; Firefox exact-key CRUD/import/JSON export both
   OS (§40.4), native edit/delete/file save both OS (§40.5). Signed import paging
   avoids repeat jar reads (§44); final max-input p95 passes both OS/cores (§44.1).

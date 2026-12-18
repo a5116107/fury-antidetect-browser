@@ -10,7 +10,7 @@ export async function verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke
  const previousRights=(await rest('GET',`/v1/projects/${project.id}/grants`)).granted.find(g=>g.user_id===member.user_id).permissions;
  const fullRights=[...new Set([...previousRights,'reveal_secrets','create_profile'])];
  const grant=permissions=>rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions,expires_at:null});
- let id;
+ let id,retainedForRotation=false;
  const selectProject=async target=>{
   await target.reload();await target.getByRole('navigation').waitFor();
   await target.locator('.sidebar').getByRole('button',{name:/^Native health project/}).click();
@@ -65,7 +65,7 @@ export async function verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke
    const editing=page.getByRole('dialog').filter({has:page.locator('#p-core-version')});
    assert.equal(await editing.locator('#p-core-version').inputValue(),version);
    const notes=editing.locator('#p-notes');await notes.fill(`Verified Firefox team ${width}`);
-   const save=editing.getByRole('button',{name:'保存',exact:true});await save.focus();await page.keyboard.press('Enter');await editing.waitFor({state:'hidden'});
+   const save=editing.getByRole('button',{name:'保存',exact:true});await save.press('Enter');await editing.waitFor({state:'hidden'});
    assert.equal((await rest('GET',`/v1/projects/${project.id}/profiles`)).find(p=>p.id===id).notes,`Verified Firefox team ${width}`);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await page.screenshot({path:resolve(`dist-win/gecko-team-native-${width}.png`)});
@@ -146,11 +146,20 @@ with contextlib.closing(WS(f"ws://127.0.0.1:{endpoint['ws_port']}/session",timeo
   await rest('POST',`/v1/profiles/${id}/unlock`,{lock_token:held.lock_token});
   await invoke('launch',launch);assert.equal((await read(invoke)).find(c=>c.name==='native_gecko_member')?.value,'NATIVE_GECKO_MEMBER_AUTH');await stopUi(page);
   console.log('GECKO_TEAM_NATIVE: PASS (two actual desktop clients/organisation keys; ordinary create/Stop/edit/keyboard Save; owner/member/owner auth Cookies; current restricted grant rejected and lock released; original data retained; light1280/dark900)');
+  const rotationCookie={name:'native_gecko_rotation',value:'GECKO_ROTATION_PENDING_SECRET',domain:'check.invalid',path:'/',secure:true,
+   partition:{type:'gecko',storeId:'firefox-default',firstPartyDomain:'first.invalid'}};
+  const rotationInput={text:JSON.stringify([rotationCookie]),target:''};
+  const rotationPlan=await invoke('pending_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'preview',input:rotationInput}});
+  const queued=(await invoke('pending_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'stage',input:rotationInput,token:rotationPlan.token,selected:[1],ack:true}})).pending;
+  assert.equal(queued.state,'queued');assert.ok(!JSON.stringify(queued).includes(rotationCookie.value));
+  const generation=(await rest('GET',`/v1/profiles/${id}/pending-cookies`)).key_generation;
+  retainedForRotation=true;
+  return {id,version:queued.version,generation,rotationCookie,partitionCookies:originals};
  }catch(error){
   await page.screenshot({path:resolve('dist-win/gecko-team-native-failure.png')}).catch(()=>{});
   throw error;
  }finally{
-  if(id){
+  if(id&&!retainedForRotation){
    for(const target of [memberInvoke,invoke])await target('stop',{profileId:id,origin:'team'}).catch(()=>{});
    await invoke('delete_profile',{id,origin:'team'});
   }

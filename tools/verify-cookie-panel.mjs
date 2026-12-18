@@ -87,7 +87,7 @@ try{
   rows:[{index:4,cookie:{name:"unchanged",domain:"other.test"}},{index:9,cookie:{name:"checked",domain:"example.test"}}],
   outcome:{applied:1,failed:0,not_run:1,results:[{index:9,state:"applied"},{index:4,state:"not_run"}]}};};
  (window as any).pendingWrites=()=>pendingWrites;(window as any).pendingFail=()=>{pendingFailure=true};
- (window as any).pendingHold=()=>{pendingHold=true};(window as any).pendingReadWaiting=()=>!!pendingRead;(window as any).pendingRelease=()=>{pendingHold=false;pendingRead?.({pending:{...pending,rows:[{index:1,cookie:{name:"late-other-workspace",domain:"private.invalid"}}]}})};
+ (window as any).pendingHold=()=>{pendingHold=true};(window as any).pendingReadWaiting=()=>!!pendingRead;(window as any).pendingRelease=(late=true)=>{pendingHold=false;const finish=pendingRead;pendingRead=null;finish?.({pending:late?{...pending,rows:[{index:1,cookie:{name:"late-other-workspace",domain:"private.invalid"}}]}:structuredClone(pending)})};
  (window as any).importFinish=()=>{active=false;complete?.({state:"applied",reason:null,applied:1,failed:0,not_run:0,results:[{index:1,state:"applied"}]})};
  api.cookieOperation=async(_id,_request,cancel)=>{if(cancel&&stage==="starting"){requested=true;setTimeout(()=>{active=false;reject?.({code:"ck.cancelled"})},120)}return {active,operation:{stage,can_cancel:stage==="starting",cancel_requested:requested}}};
  let siteDone:any=null,siteInput:any=null;(window as any).siteWrites=0;
@@ -503,8 +503,13 @@ try{
  console.log('SITE_CLEANUP_SCOPE_UI: PASS (team stop, restart, scope changes, delayed capabilities, plans, errors and receipts, history prefill, closed local preview)');
  console.log('SITE_CLEANUP_UI: PASS (real components with synthetic transport; manage without export; export-only denial; missing-page recovery; explicit irreversible consent; real partial counts; recheck is read-only; current-right and late-result isolation)');
  console.log('ACTIVITY_UI_FAILURES: PASS (real components with synthetic transport; explicit permission grant/revoke and late-result isolation; loading/cancel; native-history busy uses unknown rather than zero; retained snapshots released)');
- await page.evaluate(()=>window.pendingProfile(true));
+ await page.evaluate(()=>{window.pendingHold();window.pendingProfile(true)});
  await dialog.getByRole('tab',{name:'导入 / 导出',exact:true}).click();await button('导入 Cookie').click();
+ await page.waitForFunction(()=>window.pendingReadWaiting());
+ assert.equal(await button('选择文件').isDisabled(),true,'Reading the saved queue owns the same operation as preview; new imports wait for that read');
+ assert.equal(await button('预览导入').isDisabled(),true);
+ await page.evaluate(()=>window.pendingRelease(false));
+ await page.waitForFunction(()=>!document.querySelector('#cookie-import-input').disabled);
  await button('下次启动时应用').click();
  await page.locator('#cookie-import-input').fill('Cookie: pending-fixture=PRIVATE_PENDING_DRAFT');
  await button('预览导入').click();await dialog.getByText('共识别 3 条记录',{exact:true}).waitFor();

@@ -19,7 +19,7 @@ export function CookieImport({profile,busy,canWrite,perform,onDirty,onReview,inp
   const closed=!profile.running&&!profile.lock;
   const allowed=canWrite&&(deferred?(sharedQueue&&closed):(local||profile.running));
   const pendingBlocks=deferred&&!!pending&&!["applied","cancelled"].includes(pending.state);
-  const canPrepare=allowed&&!pendingBlocks;
+  const canPrepare=allowed&&!pendingBlocks&&!pendingLoading;
   const [preview,setPreview]=useState<CookieImportPreview|null>(null);
   const [selected,setSelected]=useState<Set<number>>(new Set());
   const [editingInput,setEditingInput]=useState(false);

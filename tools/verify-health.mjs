@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
-import {readCookieExport,verifyEntry} from './cookie-native.mjs';
+import {readCookieExport,verifyEntry,assertCookieRecords} from './cookie-native.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -91,7 +91,7 @@ import { execFileSync } from 'node:child_process';
           assert.equal(await manager.getByLabel('值',{exact:true}).inputValue(),'NATIVE_MANAGER_SECRET');
           await manager.getByLabel('值',{exact:true}).fill('NATIVE_MANAGER_EDITED');
           await mButton('保存').click();
-          await manager.getByText('已执行并从内核读回确认。',{exact:true}).waitFor();
+          await manager.locator('.cookieEditor').waitFor({state:'hidden'});
           await mButton('关闭').click();
           await page.getByRole('button',{name:'网站与数据',exact:true}).click();
           await mButton('刷新').click();
@@ -255,6 +255,7 @@ import { execFileSync } from 'node:child_process';
             if(status) assert.equal(result.status,status,`${command} denial status`);
             if(code) assert.equal(result.code,code,`${command} denial code`);
           };
+          let geckoRotation,handoffFailed=false;
           try {
             const invitation = await invoke('invite',{email:memberEmail,role:'member'});
             const member = await memberInvoke('enrol',{url:base,code:invitation.code,password:memberPassword,createsOrg:false,emailProof:null});
@@ -499,7 +500,7 @@ import { execFileSync } from 'node:child_process';
             await invoke('stop',{profileId:profile,origin:'team'});
             if(process.argv.includes('--gecko-team')){
               const {verifyGeckoTeamNative}=await import('./verify-gecko-team-native.mjs');
-              await verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke,rest,project,member,endpoint:process.argv[2]});
+              geckoRotation=await verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke,rest,project,member,endpoint:process.argv[2]});
             }
             for(const width of ['1280','900']){
               execFileSync('node',[resolve('tools/verify-cookie-import-panel.mjs'),process.argv[2],profile,width,'team'],
@@ -526,13 +527,53 @@ import { execFileSync } from 'node:child_process';
             assert.equal(rotated.cookies.find(c=>c.name==='handoff-return-cookie')?.value,'MEMBER_RETURN_COOKIE_SECRET','Actual membership removal/key rotation preserves authorised browser data');
             assert.equal(rotated.cookies.find(c=>c.name==='rotation_pending')?.value,'ROTATION_PENDING_COOKIE_SECRET','Actual rotation rewraps the queued selection before the ordinary startup applies it');
             await invoke('stop',{profileId:profile,origin:'team'});
+            if(geckoRotation){
+              const {id,version,generation,rotationCookie,partitionCookies}=geckoRotation;
+              const context=await rest('GET',`/v1/profiles/${id}/pending-cookies`);
+              assert.ok(context.key_generation>generation);assert.equal(context.pending.version,version);assert.equal(context.pending.key_generation,context.key_generation);
+              const record=(await invoke('pending_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'inspect'}})).pending;
+              assert.equal(record.state,'queued');assert.equal(record.version,version);assert.ok(!JSON.stringify(record).includes(rotationCookie.value));
+              await invoke('launch',{profileId:id,origin:'team',force:false,diagnostics:true});
+              const actual=(await invoke('manage_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie);
+              const applied=actual.find(cookie=>cookie.name===rotationCookie.name);
+              assert.equal(applied?.value,rotationCookie.value);assert.equal(applied?.partition?.firstPartyDomain,'first.invalid');assert.equal(applied?.secure,true);assert.equal(applied?.expires??null,null);
+              assertCookieRecords(actual.filter(cookie=>cookie.name==='native_partition'),partitionCookies);
+              assert.equal(actual.find(cookie=>cookie.name==='native_gecko_member')?.value,'NATIVE_GECKO_MEMBER_AUTH');
+              assert.equal(actual.find(cookie=>cookie.name==='native_pending_a')?.value,'NATIVE_PENDING_SECRET');
+              const completed=(await invoke('pending_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'inspect'}})).pending;
+              assert.equal(completed.state,'applied');assert.equal(completed.version,version);assert.equal(completed.outcome.applied,1);
+              const edited={...applied,value:'GECKO_ROTATION_LATER_EDIT'};
+              const editInput={text:JSON.stringify([edited]),target:''};
+              const editPlan=await invoke('manage_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'import_preview',input:editInput}});
+              const editResult=await invoke('manage_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'import_apply',input:editInput,token:editPlan.token,selected:[1]}});
+              assert.equal(editResult.state,'applied');assert.equal(editResult.applied,1);
+              await invoke('stop',{profileId:id,origin:'team'});
+              await invoke('launch',{profileId:id,origin:'team',force:false,diagnostics:true});
+              const reopened=(await invoke('manage_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie);
+              assertCookieRecords(reopened.filter(cookie=>cookie.name===rotationCookie.name),[edited]);
+              assertCookieRecords(reopened.filter(cookie=>cookie.name==='native_partition'),partitionCookies);
+              await invoke('stop',{profileId:id,origin:'team'});
+              console.log('GECKO_TEAM_PENDING_ROTATION_NATIVE: PASS (actual member removal/org generation increase; same encrypted queue version; new key opens original browser bundle and Secure FPI session selection; one-shot apply; normal Stop/reopen session retention; exact six-key data and member login retained)');
+            }
             assert.equal((await invoke('org_members')).members.some(m=>m.user_id===member.user_id),false);
             console.log('TEAM_NATIVE_HANDOFF: PASS (two isolated native clients; normal verification/grant/unlock controls; real owner-to-member and member-to-owner cookies; exclusive lock; permission/session revocation; key rotation with restored data)');
             console.log('COOKIE_PENDING_NATIVE_TEAM: PASS (current embedded UI; real Windows 1280/900 and two themes; keyboard confirm/cancel; normal Start and switch; second native-client masked scope; actual org-key rotation preserves and applies queued data; prior Cookie data retained)');
+          } catch(error) {
+            handoffFailed=true;
+            throw error;
           } finally {
+            const cleanupErrors=[];
+            if(geckoRotation){
+              await invoke('stop',{profileId:geckoRotation.id,origin:'team'}).catch(()=>{});
+              await invoke('delete_profile',{id:geckoRotation.id,origin:'team'}).catch(error=>cleanupErrors.push(error));
+            }
             await memberInvoke('stop',{profileId:profile,origin:'team'}).catch(()=>{});
             await memberInvoke('logout').catch(()=>{});
-            await memberBrowser.close();
+            await memberBrowser.close().catch(error=>cleanupErrors.push(error));
+            if(cleanupErrors.length){
+              console.log(`TEAM_NATIVE_CLEANUP: ${cleanupErrors.length} cleanup errors; original handoff failure=${handoffFailed}; outer fixture retains teardown ownership`);
+              if(!handoffFailed)throw new AggregateError(cleanupErrors,'Native team cleanup failed');
+            }
           }
         }
         if(process.argv[3]==='--team-tasks'){

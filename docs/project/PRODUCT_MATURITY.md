@@ -4912,6 +4912,43 @@ needs_review和access_changed、部分计数与独立成员读回一致，恢复
 artifacts的 `pending_revoke_qualification`；只复用一个中断验证函数，避免复制两套
 取消／撤权恢复逻辑。Ruff／AST／diff及自有资源回收通过，产品源码／构建未改变。
 
+Gecko 原生密钥轮换验收沿 `verify-health.mjs` 已有移除成员→真实组织密钥轮换，
+保留同一自有Firefox环境及owner保存的Secure FPI会话队列到轮换之后。独立核对
+服务端generation递增、原队列版本／掩码范围保持，正常启动只执行一次；新的组织
+密钥须同时打开旧浏览器包和待应用选择，六键原字段、会话、成员留下的登录保持；
+首次应用后修改该会话Cookie，正常停止／重开须保留后改值，证明原队列没有重放。
+错误／成功均在现有finally停止并删除自有环境，不增加产品入口或另一次组织。
+
+首轮完整native续验在旧Chromium900分支暴露同页竞态：初始inspect持有原环境锁，
+导入预览按钮仍可用并实际得到profile.operationBusy。沿原面板在读取旧队列期间
+禁用准备／提交，保留草稿和原锁，不加自动写入重试。先用延迟inspect的真实组件
+回归证明旧版本失败，再重建当前嵌入UI并重跑原双客户端入口；finally须保留
+原始失败并继续关闭第二客户端，不能让清理导航错误遮住首个验收结果。
+
+最终完整Windows入口退出0：`GECKO_TEAM_PENDING_ROTATION_NATIVE`、六身份、双原生
+交接、Chromium队列与同WebView账户／组织隔离全PASS。真实移除成员后generation
+递增、原队列version及掩码保持，新密钥同时解开原包和Secure FPI会话选择；签名
+立即导入修改该Cookie后，正常Stop／重开保留后改值和原有效期，原六键／成员登录
+不变。首轮锁竞争、旧FPI接口误用及输入／瞬时提示时序失败分别保留，未伪报通过。
+验证器改用现有签名导入；Enter直接绑定实际保存按钮，临时成功提示改为编辑完成后
+正常关闭／重开和独立精确值读回，仍保留原键盘与持久结果验收。
+
+原面板仅增加`!pendingLoading`准备约束，延迟inspect回归在旧源码失败、修复后
+`verify-cookie-panel.mjs`全部通过。严格TS含unused、Node语法和嵌入构建通过；
+Desktop37a44282…／实际入口`index-BYTTjDzs.js`，Agent081aca13…及Server4433fdec…
+保持已验身份，复用718／70／Clippy结果。完整原生日志
+`gecko-team-pending-rotation-native-windows.log`及现有artifacts的
+`key_rotation_native_qualification`绑定全部摘要／前后失败证据。双客户端／浏览器／
+核心链接和tmpfs PostgreSQL均已回收，原Docker／安装设置保持。此处关闭Windows
+真实密钥轮换和读取竞态，Linux／组合分区及敏感限制原父验收保持开放。
+
+共享面板最终本机回归也全部退出0：现有`verify-cookie-import.py --native-only
+--isolated --desktop …`对Chromium／Firefox分别执行立即导入及`--pending`，每组均
+含1280／900、明暗、键盘、原数据／有效期独立读回和回收。立即导入额外复核10k
+分页／文件／草稿取消，Firefox同名FPI编辑／删除保持默认旁记录。
+`gecko-team-queue-read-local-{chromium,gecko}-{immediate,pending}.log`为最小证据，
+同一qualification绑定最终源码／构建摘要。均无自有临时进程／资料／核心链接遗留。
+
 ```powershell
 python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --gecko-team-only
 python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --launch-restrictions-only --desktop target/debug/fury-desktop.exe --handoff --gecko-team-native --build-ui

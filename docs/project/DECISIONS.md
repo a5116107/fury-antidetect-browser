@@ -5122,3 +5122,38 @@ metadata binds the run to unchanged qualified sources/binaries. All owned
 processes/links/tmpfs PG are reclaimed. Mid-batch team submitter revocation is
 complete; Gecko's actual native org-key rotation, Linux, combined partitions
 and sensitive restrictions retain their observations and original totals.
+
+## 2026-12-19 — Fence pending reads and qualify native Firefox key rotation
+
+The full two-client native run exposed a real same-panel race: initial pending
+inspection owns the existing profile operation while Preview remained enabled;
+the actual request returned profile.operationBusy. Add only !pendingLoading to
+the existing preparation condition. A delayed real-component read fails on the
+old source and passes after the repair, retaining drafts, permissions and the
+original operation lock. No new writer, queue, retry, dependency or migration.
+
+The complete Windows native entry now exits0 with actual member removal and
+increased organization generation. The encrypted Firefox queue keeps its version
+and exact masked scope; the new key opens both original browser bundle and Secure
+FPI session selection. A subsequent signed import changes that same Cookie, and
+normal Stop/reopen retains the later value, session lifetime, all six original
+identities and member login. Chromium and actual same-WebView A/B/A/B/A account/
+organization regressions also pass. Reuse the current signed import contract;
+legacy import_cookies does not accept native FPI. Retain that failed fixture and
+the original busy/focus/transient-notice observations. Bind Enter to the actual
+Save control; persistent independent readback replaces a transient-message wait.
+Finally preserves the first failure and continues remaining client teardown.
+
+The existing gecko-team-pending-artifacts.json key_rotation_native_qualification
+records source/build hashes and distinct failure/success logs. Desktop37a44282 /
+index-BYTTjDzs embeds the one-line repair; qualified Agent081aca13 and Server4433fdec
+stay unchanged. Strict TypeScript/unused, component regression, syntax and actual
+native cleanup pass. Own browsers/Agents/links/tmpfs PG are reclaimed; installed
+settings and other Docker services remain. A read-only temporary Playwright-image
+probe has Xvfb/DBus but lacks Rust/keyring/WebKit; it is reclaimed, not Linux-native
+acceptance. Ubuntu waits and original57=28V/20P/9pending remain unchanged.
+
+Shared-panel local regression also exits0 for both engines and both immediate/
+next-start modes at1280/900. Existing file/header/10k/paging/draft and exact Gecko
+FPI edit/delete peers pass. Four gecko-team-queue-read-local logs and the same
+qualification metadata retain minimal evidence; all owned runtime scratch exits.

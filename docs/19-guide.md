@@ -139,14 +139,16 @@ this computer open or with none. Import first, then give profiles to the team.
   When the profile list refreshes, the panel closes if the profile has been
   removed. Losing access clears displayed values and pending confirmations.
   Reopening the profile or getting access back requires a fresh confirmation.
-  In **Websites & data → Import / export**, a closed Chromium or local Firefox profile also
-  offers **Apply on next start**. Preview the file or pasted Cookie data, choose
-  records and confirm **Save for next start**. Saving keeps the selected values
+  In **Websites & data → Import / export**, closed Chromium and local Firefox
+  profiles, plus qualified Windows team Firefox profiles, offer **Apply on next start**.
+  Preview the file or pasted Cookie data, choose records and confirm **Save for next start**.
+  Saving keeps the selected values
   encrypted on this machine for local profiles. For team profiles, the selected
   values and masked scope are separately encrypted and saved on the team server,
   so another authorized client can review, clear or apply the current version.
   Team preparation needs a reachable updated server and the unlocked team key;
   neither mode opens a browser or tests its proxy.
+  Wait for **Reading saved import…** to finish before preparing another import.
   The saved version, time, exact names/domains/paths and results remain available
   in that panel; **Clear saved import** cancels unsent work without undoing any
   Cookie already written. Existing pending versions are never silently replaced.
@@ -174,7 +176,9 @@ this computer open or with none. Import first, then give profiles to the team.
   a normal opening applies it once. The team queue checks the rights described
   above; opening Firefox additionally requires secret-reveal permission. A
   missing container stops startup with a result to review and never redirects
-  its Cookies to the default store. Linux team qualification remains separate.
+  its Cookies to the default store. Ordinary organisation-key rotation preserves
+  the saved Firefox selection and its exact partition; later Cookie edits survive
+  another normal start. Linux team qualification remains separate.
   After a normal Stop, Firefox also retains session Cookies through its native
   session restore, including Secure and first-party-domain identities. A session
   Cookie keeps its original lifetime; Fury does not turn it into a persistent
