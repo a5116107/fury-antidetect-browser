@@ -167,8 +167,18 @@ this computer open or with none. Import first, then give profiles to the team.
   Cookie helper. The preview and saved scope retain the exact container,
   first-party domain and supported CHIPS partition. A missing container stops
   startup with a result to review; Fury never moves its Cookies to the default
-  store. Combined FPI and CHIPS records remain unsupported. Team Firefox
-  next-start import remains pending its separate handoff and permissions checks.
+  store. Combined FPI and CHIPS records remain unsupported. Windows team Firefox
+  also supports this queue for the verified default-store and FPI identities:
+  another authorised client can inspect or clear the encrypted selection, then
+  a normal opening applies it once. Saving requires the current view, launch,
+  Cookie-export and site-data-management rights; opening Firefox also requires
+  secret-reveal permission. Revoking the submitter's required rights stops the
+  queued import, including when an owner opens the environment. Other native
+  partition combinations and Linux team qualification remain separate.
+  After a normal Stop, Firefox also retains session Cookies through its native
+  session restore, including Secure and first-party-domain identities. A session
+  Cookie keeps its original lifetime; Fury does not turn it into a persistent
+  Cookie by inventing an expiry date.
 
 ### Reusable browser workflows
 
@@ -1249,8 +1259,9 @@ input carrying native Firefox provenance retains its container, first-party
 domain and top-level partition. Unsupported or unknown provenance stays
 incompatible. Combined first-party isolation and CHIPS records remain read-only;
 they are not flattened into the default store. Firefox team opening also checks
-the current export and secret-reveal rights. Team Firefox next-start imports
-retain their separate qualification requirements.
+the current export and secret-reveal rights. Windows team next-start import
+preserves the selected default-store and FPI identities; other native partition
+combinations and Linux team qualification retain their separate requirements.
 
 
 ## Exporting a precise Cookie range

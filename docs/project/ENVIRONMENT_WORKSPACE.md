@@ -2482,7 +2482,8 @@ Ubuntu 0.708ms（25／975）。此前 0ms 是粗时钟观察，不能据此推�
 沿原验证器补齐 Windows／Linux 真实159：保存零启动、掩码／分页／选择、取消与
 版本、Agent重启、正常启动一次执行、内部BiDi不外返、精确分区及其他Cookie保留、
 期限失效／部分执行／中断不重放、正常回收；双平台原生控件与 Chromium 回归。
-团队 Firefox 仍沿独立启动／权限合同，当前不开放；不新增解析器、写入器或调度器。
+团队 Firefox 沿独立启动／权限合同；Windows 团队续接资格与交接实证见
+[PRODUCT_MATURITY.md](PRODUCT_MATURITY.md) §38.20.5，不新增解析器、写入器或调度器。
 
 Windows／Ubuntu 固定159的真实 IPC 与原生验收均退出0：
 

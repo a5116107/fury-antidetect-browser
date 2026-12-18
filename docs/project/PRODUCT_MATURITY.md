@@ -4814,6 +4814,56 @@ Firefox 完整分区与待应用资格，以及整体安装交付仍沿原父任
 命令、产物与清理证据统一见EW §44.3，不另建任务记录。AG14保持partial：团队Firefox
 启动／权限及未资格验证的组合分区仍开放，原57=27已验／17部分／13待完成。
 
+团队 Firefox 续接合同（2026-12-19）：§38.15.11 的 Windows 普通加密交接通过后，
+沿同一团队 pending 协议和原生 Cookie 面板补齐原 AG14 分支。移除旧按内核总拒绝，
+不改变当前四项排队权限、启动敏感权限、actor／lease、版本／指纹／密钥代际和
+每批复核。预览／保存不启动、不探代理；另一客户端读掩码范围／取消，正常启动
+通过已验原生桥接只写所选默认／FPI 身份，正常停止加密交接，后续启动不重放。
+未知／组合分区继续不兼容，缺容器和部分失败保留逐条核对结果。先在旧二进制
+证明原拦截，再跑真实 PG 双内核权限矩阵、双 Agent 数据回归及原 1280／900 面板；
+原 Chromium 回归保持，Linux 与完整分区资格仍依原验收。无新表、依赖、独立
+Cookie 写入器或真实团队数据库迁移。
+
+团队原生续验发现会话 Cookie 未交接。当前安装159的
+`camoufox.cfg` 默认 `browser.sessionstore.privacy_level=2`；同安装包
+SessionCookies／PrivacyLevel 源码在该值下不保存会话 Cookie。双 Agent 用无期限
+默认／FPI Cookie 重现同一失败，证据为 `gecko-team-session-before.log`；保留
+无值元数据及安装配置摘要于 `gecko-team-session-before-metadata.json`。Fury 现有
+会话配置设为0，保留正常 Quit 和不自动恢复崩溃的策略，不伪造期限或另设快照。
+新双 Agent 回归已通过普通／Secure FPI 会话 Cookie 的原始有效期、精确身份和
+后续编辑交接，并独立核对原有持久登录／页面／LocalStorage／IndexedDB／旁环境。
+日志为 `gecko-team-pending-windows.log`；原生完整回归继续用原失败断言。
+
+最终 Windows 双原生客户端完整驱动退出0，`GECKO_TEAM_PENDING_NATIVE` 与
+`GECKO_TEAM_NATIVE` 均 PASS：原面板1280／900、明暗、300KiB输入、范围掩码、
+键盘确认／取消、正常启动与私有助手一次执行、正常停止后另一客户端默认／FPI
+会话 Cookie 及原登录独立读回均通过。原 Chromium 待应用、Cookie／站点清理／
+分组、撤权、密钥轮换和同WebView账户／组织隔离全程回归通过。
+证据为 `gecko-team-pending-native-windows.log` 与 `gecko-team-pending/` 四张面板图；
+真实入口为 `index-DmmZaNwh.js`。新 Agent／sidecar `081aca13…` 完整摘要见
+同一 artifacts 的 `session_recovery_runtime`，原生失败日志及身份保留用于对照。
+本节完成 Windows 团队默认／FPI 待应用闭环与会话保存缺陷修复。容器／CHIPS团队
+资格、Linux、组合分区与敏感限制仍保留原验收；57=28已验／20部分／9待完成不变。
+本轮自有双Agent／双Desktop／浏览器／核心链接和tmpfs PostgreSQL已退出并回收，
+保留最小证据及可复用构建缓存；宿主保护的历史清理等待沿原STATE，不重试绕过。
+
+```powershell
+python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --gecko-team-only
+python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --launch-restrictions-only --desktop target/debug/fury-desktop.exe --handoff --gecko-team-native --build-ui
+```
+
+9项 pending 聚焦、11项 Gecko 聚焦和最终 Agent718通过／0失败／2原有忽略；
+Agent＋Server all-targets严格Clippy退出0。真实PG双内核队列权限矩阵均通过；
+完整Server70／70且无忽略或数据库跳过，孤立审计记录由同库管理员独立读回。
+对应证据为 `gecko-team-{pending-focused,session-focused,pending-agent-tests,
+pending-clippy,pending-server-windows,pending-server-tests}.log`；产物及源码摘要
+统一保留在 `gecko-team-pending-artifacts.json`，失败的原生产物身份仍保留。
+
+完整 Server 验收继续复用 `verify-profile-group-schema.py --server-tests` 的原
+非特权临时库。该入口须同时将应用与可选审计 superuser URL 绑定至它自己创建的
+同一 tmpfs PG，覆盖调用者空值／外部继承值，并以 nocapture 暴露实际数据库断言；
+不将空连接错误当产品失败，也不省略 orphan audit 的独立管理员读回。
+
 ### 38.21 AG11 自带模型服务执行合同（2026-12-18）
 
 沿现有 Rust Agent、reqwest 0.12.28、SQLite/vault 和固定 MCP 工具目录实现本机

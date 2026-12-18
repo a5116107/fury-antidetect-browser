@@ -499,7 +499,7 @@ import { execFileSync } from 'node:child_process';
             await invoke('stop',{profileId:profile,origin:'team'});
             if(process.argv.includes('--gecko-team')){
               const {verifyGeckoTeamNative}=await import('./verify-gecko-team-native.mjs');
-              await verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke,rest,project,member});
+              await verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke,rest,project,member,endpoint:process.argv[2]});
             }
             for(const width of ['1280','900']){
               execFileSync('node',[resolve('tools/verify-cookie-import-panel.mjs'),process.argv[2],profile,width,'team'],

@@ -234,8 +234,9 @@ def run(server_tests=False):
         print('AG16_PG_TREE: PASS transactional upgrade rollback; original ranks preserved; same-project FK/cycle/depth; old-client edits; parent delete promotes child and retains members; FORCE RLS unchanged',flush=True)
         if server_tests:
             port = cmd("docker", "port", cid, "5432/tcp").rsplit(":", 1)[1]
-            env = {**os.environ, "DATABASE_URL": f"postgres://fury_ew@127.0.0.1:{port}/fury_fixture"}
-            result = subprocess.run(["cargo", "test", "--locked", "-p", "fury-server"], cwd=ROOT,
+            env = {**os.environ, "DATABASE_URL": f"postgres://fury_ew@127.0.0.1:{port}/fury_fixture",
+                   "DATABASE_SUPERUSER_URL": f"postgres://postgres@127.0.0.1:{port}/fury_fixture"}
+            result = subprocess.run(["cargo", "test", "--locked", "-p", "fury-server", "--", "--nocapture"], cwd=ROOT,
                                     env=env, timeout=300, capture_output=True, text=True, encoding="utf-8",
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             evidence = ROOT / "dist-win/environment-group-server-tests.log"

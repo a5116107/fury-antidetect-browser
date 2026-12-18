@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {mkdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {readCookieExport} from './cookie-native.mjs';
 
-export async function verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke,rest,project,member}){
+export async function verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke,rest,project,member,endpoint}){
  const version='camoufox-159.0-beta.43',name='Native shared Firefox';
  const previousRights=(await rest('GET',`/v1/projects/${project.id}/grants`)).granted.find(g=>g.user_id===member.user_id).permissions;
  const fullRights=[...new Set([...previousRights,'reveal_secrets','create_profile'])];
@@ -69,6 +70,20 @@ export async function verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await page.screenshot({path:resolve(`dist-win/gecko-team-native-${width}.png`)});
   }
+  const pendingEvidence=resolve('dist-win/gecko-team-pending');mkdirSync(pendingEvidence,{recursive:true});
+  for(const width of ['1280','900']){
+   execFileSync('node',[resolve('tools/verify-cookie-import-panel.mjs'),endpoint,id,width,'team'],
+    {stdio:'inherit',timeout:100000,windowsHide:true,env:{...process.env,FURY_VERIFY_COOKIE_PENDING:'1',FURY_COOKIE_ISOLATED:'1',FURY_COOKIE_EXPORT_HOME:pendingEvidence}});
+   const pending=(await memberInvoke('pending_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'inspect'}})).pending;
+   assert.equal(pending.state,'applied');assert.equal(pending.total,2);assert.ok(!JSON.stringify(pending).includes('PENDING_SECRET'));
+   await memberInvoke('launch',launch);
+   const shared=(await memberInvoke('manage_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie);
+   assert.equal(shared.find(c=>c.name==='native_pending_a')?.value,'NATIVE_PENDING_SECRET');
+   const isolated=shared.find(c=>c.name==='native_pending_b');assert.equal(isolated?.value,'SECOND_PENDING_SECRET');assert.equal(isolated?.partition?.firstPartyDomain,'first.invalid');
+   assert.equal(shared.find(c=>c.name==='native_gecko_member')?.value,'NATIVE_GECKO_MEMBER_AUTH');
+   await stopUi(memberPage);
+  }
+  console.log('GECKO_TEAM_PENDING_NATIVE: PASS (existing real Cookie panel1280/900; large masked encrypted scope; keyboard confirmation/cancel; normal Start and switch applies once through private helper; independent native member reads exact FPI/Cookies and retained login)');
   await grant([...previousRights,'create_profile']);await selectProject(memberPage);
   await memberPage.getByRole('button',{name:'新建环境',exact:true}).click();
   const denied=memberPage.getByRole('dialog').filter({has:memberPage.getByRole('heading',{name:'新建环境',exact:true})});

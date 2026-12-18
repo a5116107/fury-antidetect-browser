@@ -194,7 +194,10 @@ pub fn configuration(source: &Value) -> Result<(Value, Value)> {
         "media.peerconnection.ice.no_host":true,"media.peerconnection.ice.default_address_only":true,
         "media.peerconnection.enabled":false,"app.update.auto":false,"app.update.enabled":false,
         "extensions.update.enabled":false,"browser.shell.checkDefaultBrowser":false,
-        "browser.startup.page":3,"browser.sessionstore.resume_from_crash":false,
+        // Camoufox defaults to privacy_level=2, which drops all session Cookies.
+        // Keep native session lifetimes, including secure Cookies, across normal Quit.
+        "browser.startup.page":3,"browser.sessionstore.privacy_level":0,
+        "browser.sessionstore.resume_from_crash":false,
         "privacy.clearOnShutdown.openWindows":false,
         "browser.sessionstore.restore_on_demand":true,"browser.aboutwelcome.enabled":false,
         "browser.startup.homepage_override.mstone":"ignore","browser.newtabpage.enabled":false,
@@ -631,10 +634,11 @@ mod tests {
         assert!(native.get("clientHints").is_none());
     }
     #[test]
-    fn normal_exit_retains_tabs_without_automatically_restoring_crashes() {
+    fn normal_exit_retains_tabs_and_session_cookies_without_restoring_crashes() {
         let source = json!({"navigator":{"userAgent":"Windows NT 10.0","languages":["en-US"]}});
         let (_, prefs) = configuration(&source).unwrap();
         assert_eq!(prefs["browser.startup.page"], 3);
+        assert_eq!(prefs["browser.sessionstore.privacy_level"], 0);
         assert_eq!(prefs["privacy.clearOnShutdown.openWindows"], false);
         assert_eq!(prefs["browser.sessionstore.resume_from_crash"], false);
     }

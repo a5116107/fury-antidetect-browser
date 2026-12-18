@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/20P/9pending; original acceptance retained.
-AG02 Win handoff complete(PM38.15.11): old teamUnsupported RED; actual PG/two-Agent owner/member/owner page/Cookie/LS/IDB, wrong key, revoke/force-lock/unsynced recovery PASS. Native two-client keys/create/Stop/edit/keyboard, restrictions+released lock PASS(gecko-team-native-windows.log,cmd63482 exit0). Agent718/0/2oldIgnored, strictClippy/sidecar PASS; Agent8539b5a0/Desktop76cf6358, entryDmmZaNwh. Delivery pending from148128b. Next AG14 teamFirefox pending queue; sensitive restrictions/partition/cache wipe remain. Ubuntu waits; keep Docker/no shared WSL restart. AG13 two-host/AG09 tracing choice open;AG11 verified.
+AG14 Win default/FPI queue+session-save fix complete(PM38.20.5): native+two-Agent session RED retained; config overrides installed privacy_level2 with0. Agent/sidecar081aca13;9pending/11Gecko/Agent718(2oldIgnored)/strictClippy/PG70 PASS. Final two-Agent and full native1280/900 both cores/team/revoke/rotation/account-org PASS. No live commands; own fixtures reclaimed. Next: team container/CHIPS qualification in original verifier. Sensitive restrictions/combined partitions/cache wipe remain. Ubuntu waits; keep Docker/no shared WSL restart; AG13 two-host/AG09 tracing choice open.
 Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own runtime fixtures reclaimed; unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -25,7 +25,8 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
 - AG14 XLSX and local Chromium pending/version/scope/cancel/once-start/partial
   Win/Linux verified (§38.20.1). Team Chromium authority/encrypted handoff/revocation
   verified on final Win/Linux service+Agent; both native team UIs pass (§§38.20.3–4).
-  Local Firefox next-start Win/Linux PASS (§44.3); team/combined partitions remain.
+  Local Firefox Win/Linux PASS (§44.3); team Win default/FPI+session handoff PASS
+  (§38.20.5); team container/CHIPS/Linux and combined partitions remain.
 - EW05–08 Chromium flows verified; Firefox exact-key CRUD/import/JSON export both
   OS (§40.4), native edit/delete/file save both OS (§40.5). Signed import paging
   avoids repeat jar reads (§44); final max-input p95 passes both OS/cores (§44.1).

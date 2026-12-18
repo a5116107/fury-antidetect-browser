@@ -5000,3 +5000,39 @@ Docker services and installed settings preserved. AG02 pending -> partial:
 Windows ordinary handoff is complete, sensitive restrictions/cancel and Linux
 remain. AG14 team next-start, AG03/04 and original totals57=28V/20P/9pending stay
 open. Protected historical cleanup waits remain unchanged.
+
+## 2026-12-19 — Qualify Firefox team next-start Cookies and native session retention
+
+Remove the five obsolete Chromium-only pending guards in the existing Agent
+and Server paths. Keep current four-right authority, actor/exact lease,
+fingerprint/version/key-generation binding, durable claim and per-batch review.
+No second writer, dependency, table or external-service migration is introduced.
+The old Server409/Agent partitionUnknown failures remain as evidence. Extend
+the same real-PG permission matrix to both engines and the same native Cookie
+panel to Firefox with a second desktop client.
+
+The first native run exposed a real session-Cookie handoff gap that persistent
+samples had missed. Reproduce it with two independent Agents. The installed159
+camoufox.cfg defaults sessionstore.privacy_level to2; its own SessionCookies and
+PrivacyLevel sources exclude all session Cookies at that level. Override it
+to0 in Fury's existing native session preferences, retaining normal Quit and
+the no-automatic-crash-restore policy. Do not invent expiry dates or add a
+Cookie snapshot. Original session lifetimes, secure FPI identity, later edits,
+encrypted handoff and original page/LS/IDB/persistent login all pass.
+
+Final full native two-client 1280/900 light/dark, keyboard/large masked input,
+cancel/normal Start/Stop, second-client session readback, restricted refusal,
+original Chromium queue/site-data/groups, revoke/key rotation and same-WebView
+account/org regressions exit0. Agent718 passed/0 failed/2 existing ignored;
+pending9/Gecko11 and strict all-targets Agent+Server Clippy pass. Real Server70/70
+has no skipped DB observations: bind its audit superuser URL to the same owned
+tmpfs PG instead of inheriting an empty/external value, and retain nocapture.
+
+Commands/evidence are in PRODUCT_MATURITY38.20.5 and the existing dist-win
+gecko-team-pending-* logs/artifacts. Agent/sidecar081aca13, Desktop3b98463b and
+entryDmmZaNwh have full source/build hashes there; original failed identities
+and minimal failure metadata remain. Own fixtures/processes/core links/tmpfs PG
+are reclaimed, existing Docker services and protected historical paths retained.
+Windows default/FPI next-start and the session-save defect are complete; team
+container/CHIPS, Linux, combined partitions and sensitive restrictions retain
+their original observations. Original57=28 verified/20 partial/9 pending remain.

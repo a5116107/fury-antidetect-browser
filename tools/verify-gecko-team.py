@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""AG02 actual team authority and encrypted native Firefox data handoff."""
+"""AG02/AG14 actual Firefox team authority, encrypted handoff and next-start Cookies."""
 import concurrent.futures
 import contextlib
 import hashlib
@@ -67,7 +67,7 @@ def verify(api, owner, member, home, base, args):
         def request(actor, held, profile=target, key='01' * 32):
             return dict(id=profile['id'], profile=profile, server=dict(url=base, token=actor),
                 lock_token=held['lock_token'], profile_key=key, key_generation=held['spec'].get('key_generation'),
-                cdp=True, headless=True)
+                has_pending_cookies=held.get('has_pending_cookies', False), cdp=True, headless=True)
 
         def launch(agent, actor, profile=target, key='01' * 32):
             held = lease(actor, profile)
@@ -221,9 +221,96 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
             data(opened, expected='GECKO_UNSYNCED_AUTH')
             stop(first)
             peer_unchanged()
+            print('GECKO_TEAM_RECOVERY: PASS (revoke during actual lookup; lost lease closes without publishing; original local session retained and recovered; subsequent encrypted handoff; peer preserved)', flush=True)
+
+            def queue(agent, actor, operation, key='01' * 32, code=None):
+                context = api('GET', f'/v1/profiles/{identifier}/pending-cookies', token)
+                return agent.call('profile.cookies.pending', dict(id=identifier, server=dict(url=base, token=actor),
+                    profile_key=key, key_generation=context['key_generation'], request_id=str(uuid.uuid4()),
+                    operation=operation), error=code is not None, code=code)
+
+            def inspect(agent=first, actor=token, key='01' * 32):
+                return queue(agent, actor, dict(action='inspect'), key)['pending']
+
+            def clear(record):
+                return queue(first, token, dict(action='cancel', version=record['version']))['pending']
+
+            native = dict(type='gecko', storeId='firefox-default', firstPartyDomain='')
+            selection = [dict(name='team_pending', value='GECKO_PENDING_DEFAULT_SECRET', domain='check.invalid',
+                path='/', partition=native),
+                dict(name='team_pending', value='GECKO_PENDING_FPI_SECRET', domain='check.invalid', path='/',
+                secure=True, partition={**native, 'firstPartyDomain': 'first.invalid'}),
+                dict(name='never_selected', value='GECKO_PENDING_UNSELECTED_SECRET', domain='other.invalid', path='/')]
+
+            def prepare():
+                source = dict(text=json.dumps(selection), target='')
+                preview = queue(second, member['token'], dict(action='preview', input=source))
+                assert preview['ready'] == [1, 2, 3] and 'GECKO_PENDING_' not in json.dumps(preview)
+                return dict(action='stage', input=source, token=preview['token'], selected=[1, 2], ack=True)
+
+            before = list(front.targets)
+            command = prepare()
+            queue(second, member['token'], {**command, 'ack': False}, code='cp.confirmRequired')
+            staged = queue(second, member['token'], command)['pending']
+            assert staged['state'] == 'queued' and staged['total'] == 2
+            assert inspect()['version'] == staged['version'] and 'GECKO_PENDING_' not in json.dumps(inspect())
+            assert inspect(key='03' * 32)['outcome']['reason'] == 'cp.unreadable'
+            assert front.targets == before and identifier not in second.call('status')['running'], 'Offline team queue never opens or probes the browser'
+            clear(staged)
+            staged = queue(second, member['token'], prepare())['pending']
+            permissions([right for right in full if right != 'manage_site_data'])
+            denied = inspect()
+            assert denied['state'] == 'needs_review' and denied['outcome']['reason'] == 'ck.accessChanged'
+            held = lease(token)
+            first.call('profile.launch', request(token, held), error=True, code='cp.needsReview')
+            release(token, target, held)
+            assert identifier not in first.call('status')['running']
+            permissions(full)
+            clear(denied)
+            staged = queue(second, member['token'], prepare())['pending']
+            second.stop()
+            second.start()
+            assert inspect(second, member['token'])['version'] == staged['version']
+            held = lease(token)
+            opened = first.call('profile.launch', {**request(token, held), 'cdp': False})
+            assert 'ws_endpoint' not in opened and 'debug_port' not in opened, 'Pending native bridge remains private'
+            completed = inspect()
+            assert completed['state'] == 'applied' and completed['version'] == staged['version']
+            assert completed['outcome']['applied'] == 2 and completed['outcome']['failed'] == completed['outcome']['not_run'] == 0
+
+            def manage(agent, actor, operation):
+                return agent.call('profile.cookies.manage', dict(id=identifier, server=dict(url=base, token=actor),
+                    request_id=str(uuid.uuid4()), operation=operation))
+
+            def records(agent, actor):
+                result = manage(agent, actor, dict(action='list', reveal=True))
+                assert result['engine'] == 'gecko' and result['complete']
+                return result['records']
+
+            def check_selection(rows, default='GECKO_PENDING_DEFAULT_SECRET'):
+                actual = sorted((row['cookie']['partition']['firstPartyDomain'], row['cookie']['value'])
+                    for row in rows if row['cookie']['name'] == 'team_pending')
+                assert actual == [('', default), ('first.invalid', 'GECKO_PENDING_FPI_SECRET')], 'Exact native first-party identities survive team handoff'
+                assert all(row['cookie'].get('expires') is None for row in rows if row['cookie']['name'] == 'team_pending'), 'Session Cookies keep their original lifetime'
+                assert next(row['cookie']['secure'] for row in rows if row['cookie']['name'] == 'team_pending' and row['cookie']['partition']['firstPartyDomain']), 'Secure session Cookie keeps its security flag'
+                assert not any(row['cookie']['name'] == 'never_selected' for row in rows)
+                assert next(row['cookie']['value'] for row in rows if row['cookie']['name'] == 'team_auth') == 'GECKO_UNSYNCED_AUTH'
+
+            rows = records(first, token)
+            check_selection(rows)
+            row = next(row for row in rows if row['cookie']['name'] == 'team_pending' and not row['cookie']['partition']['firstPartyDomain'])
+            assert manage(first, token, dict(action='update', id=row['id'], revision=row['revision'],
+                cookie={**row['cookie'], 'value': 'GECKO_PENDING_LATER_EDIT'}))['state'] == 'applied'
+            stop(first)
+            opened, _ = launch(second, member['token'])
+            check_selection(records(second, member['token']), 'GECKO_PENDING_LATER_EDIT')
+            data(opened, expected='GECKO_UNSYNCED_AUTH')
+            assert inspect()['version'] == staged['version'] and inspect()['state'] == 'applied', 'A later startup never replays over subsequent edits'
+            stop(second)
+            peer_unchanged()
             stop(first, peer)
             assert all(not agent.call('profiles.list') for agent in agents), 'Team runs do not populate either local inventory'
-            print('GECKO_TEAM_RECOVERY: PASS (revoke during actual lookup; lost lease closes without publishing; original local session retained and recovered; subsequent encrypted handoff; peer preserved)', flush=True)
+            print('GECKO_TEAM_PENDING: PASS (real encrypted shared queue; masked default/FPI selection and wrong-key scope; zero offline proxy/browser; explicit confirmation/cancel; submitter revoke stops owner startup; submitting Agent restart; ordinary private bridge applies once; exact partition and later-edit handoff; original page/LS/IDB/Cookie and peer retained)', flush=True)
         finally:
             for agent in agents:
                 with contextlib.suppress(Exception):

@@ -180,12 +180,14 @@ def verify_proxy_receipts(api, owner, stranger, member, project):
 
 
 
-def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql):
+def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql, core_version=None):
     """Opaque Cookie selection: current grants, CAS, claim fencing and recovery."""
     token=owner['token']
     project=api('POST','/v1/projects',token,dict(name='Pending Cookie authority'))['id']
     identity=dict(name='Pending Cookie environment',persona_id='win11-rtx4060-1920x1080',
         fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy)
+    if core_version:
+        identity['overrides']=dict(core_version=core_version)
     profile=api('POST',f'/v1/projects/{project}/profiles',token,identity)['id']
     path=f'/v1/profiles/{profile}/pending-cookies'
     rights=['view','launch','export_cookies','manage_site_data']
@@ -217,7 +219,8 @@ def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql):
         api('GET',path,member['token'],expected=403)
     permissions(rights)
     ctx=get(member['token'])
-    assert ctx['profile_id']==profile and ctx['open'] is False and ctx['pending'] is None and ctx['chromium']
+    assert ctx['profile_id']==profile and ctx['open'] is False and ctx['pending'] is None
+    assert ctx['chromium'] is (core_version is None)
     submission=stage(ctx)
     api('POST',path,member['token'],{**submission,'cookies':['must-never-reach-server']},422)
     api('POST',path,member['token'],{**submission,'count':10001},400)
@@ -388,7 +391,7 @@ def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql):
     api('DELETE',f'/v1/profiles/{profile}/purge',token)
     assert sql(f"SELECT count(*) FROM profile_cookie_pending WHERE profile_id='{profile}';")=='0','Permanent purge cascades only its own encrypted scope/receipt'
     assert any(row['id']==peer for row in api('GET',f'/v1/projects/{project}/profiles',token)),'The other environment survives queue purge'
-    print('COOKIE_PENDING_TEAM_AUTHORITY: PASS (real PG/RLS; current 4-right/tenant guards; 8-way stage CAS; zero offline launch lease; actor/exact-token/expired/replaced fences; bounded batch checks; submitter/session revoke and project/direct grant expiry after real lock waits; identity invalidation; interrupted no-replay; retained cancel receipt; atomic key rotation; purge and rollback)',flush=True)
+    print(f'COOKIE_PENDING_TEAM_AUTHORITY_{"GECKO" if core_version else "CHROMIUM"}: PASS (real PG/RLS; current 4-right/tenant guards; 8-way stage CAS; zero offline launch lease; actor/exact-token/expired/replaced fences; bounded batch checks; submitter/session revoke and project/direct grant expiry after real lock waits; identity invalidation; interrupted no-replay; retained cancel receipt; atomic key rotation; purge and rollback)',flush=True)
 
 
 def verify_cookie_access(api, owner, stranger, member, home, base, args):
@@ -1082,6 +1085,9 @@ def run(args):
                         native_health(args,home,base)
                     return
                 verify_pending_cookie_access(api,owner,stranger,member,proxy,sql)
+                if args.gecko_root:
+                    version=json.loads((args.gecko_root/'manifest.json').read_text(encoding='utf-8'))['version']
+                    verify_pending_cookie_access(api,owner,stranger,member,proxy,sql,version)
                 if args.pending_only:
                     return
                 # Preserve the old team verifier's stranger/owner controls in
@@ -1197,8 +1203,12 @@ if __name__=='__main__':
     args=p.parse_args()
     if args.gecko_team_only and not (args.agent and args.core and args.gecko_root):
         p.error('--gecko-team-only requires --agent, --core and --gecko-root')
+    if args.gecko_team_only and any((args.desktop,args.handoff,args.tasks,args.proxy_source,args.identity_only,args.pending_only,args.cookie_lifecycle,args.launch_restrictions_only,args.cookie_pending_native,args.build_ui)):
+        p.error('--gecko-team-only is an independent data qualification mode')
     if args.gecko_team_native and (not (args.handoff and args.gecko_root) or args.gecko_team_only):
         p.error('--gecko-team-native requires --handoff and --gecko-root, separately from --gecko-team-only')
+    if args.gecko_team_native and (args.identity_only or args.pending_only or args.cookie_pending_native):
+        p.error('--gecko-team-native requires the complete native handoff, without early-return modes')
     if args.launch_restrictions_only:
         args.cookie_lifecycle=True
     if args.cookie_lifecycle and not (args.agent and args.core):

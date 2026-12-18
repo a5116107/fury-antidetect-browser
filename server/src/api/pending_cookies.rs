@@ -85,8 +85,14 @@ async fn context(conn: &mut sqlx::PgConnection, caller: &Caller, id: Uuid) -> Ap
     let row: Option<ProfileContext> = sqlx::query_as(
         "SELECT fp_seed,persona_id,overrides,timezone,languages,identity_revision FROM profiles WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL FOR UPDATE")
         .bind(id).bind(caller.org_id).fetch_optional(&mut *conn).await?;
-    let ProfileContext { fp_seed: seed, persona_id: persona, overrides, timezone, languages, identity_revision: revision } =
-        row.ok_or(ApiError::NotFound)?;
+    let ProfileContext {
+        fp_seed: seed,
+        persona_id: persona,
+        overrides,
+        timezone,
+        languages,
+        identity_revision: revision,
+    } = row.ok_or(ApiError::NotFound)?;
     authority(conn, caller.user_id, caller.org_id, id).await?;
     let seed = fury_shared::persona::seed::from_bytes(&seed)
         .ok_or_else(|| ApiError::BadRequest("ck.invalid".into()))?;
@@ -339,9 +345,6 @@ async fn change(
                 if ctx.open {
                     return Err(conflict("cp.closeFirst"));
                 }
-                if !ctx.chromium {
-                    return Err(conflict("ck.partitionUnknown"));
-                }
                 if expected_revision != ctx.identity_revision
                     || binding != ctx.binding
                     || key_generation != ctx.key_generation
@@ -389,7 +392,6 @@ async fn change(
             if record.binding != binding
                 || ctx.binding != binding
                 || key_generation != ctx.key_generation
-                || !ctx.chromium
             {
                 return Err(conflict("cp.invalidated"));
             }
