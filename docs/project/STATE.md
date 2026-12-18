@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/20P/9pending.
-AG14 Win native rotation+read/preview race verified(PM38.20.5);Desktop37a44282/index-BYTTjDzs,Agent081aca13/Server4433fdec. Full native exit0(org generation/version/SecureFPI/later-edit/6keys/login/account-org);local dual-core immediate+pending1280/900 all exit0;component red/green+strict TS PASS. Own fixtures reclaimed;first failures retained. Fork delivery uses main -> custom/main. Next AG01/02 sensitive limits:map current DevTools/export/autofill controls,implement original gaps;Linux after Ubuntu. Keep Docker/no WSL restart;original waits below.
+9d22bb0 synced. AG01 current prefs verified(PM38.15.12):old prefs red retained;atomic custom/CRLF/readonly/failure fix. Agent721/2oldIgnored+finalGecko14/Clippy PASS;Agent+sidecar02d8689b,Desktop37a44282/index-BYTTjDzs. Final headed/headless+real-PG team+full native rotation/account-org+local immediate/pending1280/900 all exit0. Own processes/roots/PG0;old failures retained. Fork delivery main->custom/main. Next AG01/02 original sensitive limits;Linux after Ubuntu. Keep Docker/no WSL restart;original waits below.
 Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own runtime fixtures reclaimed; unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -50,7 +50,7 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
 - AG01–04 startup/config/extension isolation and XPI/session/native-control Windows
-  PASS (§§38.15–.10). AG02 Windows PG+native two-client encrypted handoff/recovery
+  PASS (§§38.15–.12). AG02 Windows PG+native two-client encrypted handoff/recovery
   PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
   Dual-platform qualification, sensitive restrictions/cancel, extension management
   and Playwright/page flows retain original acceptance.
@@ -71,7 +71,7 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared/Desktop/Server strict0; WindowsAgent718(2oldIgnored)/Desktop83 (§38.15.11),
+  Agent/shared/Desktop/Server strict0; WindowsAgent721(2oldIgnored)+finalGecko14/Desktop83 (§38.15.11),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

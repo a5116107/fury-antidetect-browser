@@ -238,6 +238,89 @@ fn env_json(cmd: &mut Command, prefix: &str, value: &Value) -> Result<()> {
     }
     Ok(())
 }
+
+/// Camoufox applies CAMOU_PREFS to defaults; retained user prefs take precedence.
+/// Refresh the same settings on the user branch without discarding custom prefs.
+fn prepare_preferences(dir: &Path, prefs: &Value) -> Result<()> {
+    use std::io::Write;
+    const BEGIN: &str = "// Fury managed launch preferences: begin";
+    const END: &str = "// Fury managed launch preferences: end";
+    let target = dir.join("user.js");
+    let (original, permissions) = match std::fs::symlink_metadata(&target) {
+        Ok(metadata) => {
+            ensure!(
+                metadata.is_file() && !metadata.file_type().is_symlink(),
+                "core.browserOperationFailed"
+            );
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                ensure!(
+                    metadata.file_attributes() & 0x400 == 0 && !metadata.permissions().readonly(),
+                    "core.browserOperationFailed"
+                );
+            }
+            (
+                std::fs::read_to_string(&target)?,
+                Some(metadata.permissions()),
+            )
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (String::new(), None),
+        Err(error) => return Err(error.into()),
+    };
+    let markers = |marker: &str| {
+        let mut offset = 0;
+        original
+            .split_inclusive('\n')
+            .filter_map(|line| {
+                let start = offset;
+                offset += line.len();
+                (line.trim_end_matches(['\r', '\n']) == marker).then_some((start, line.len()))
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut output = match (markers(BEGIN).as_slice(), markers(END).as_slice()) {
+        ([], []) => original.clone(),
+        ([(begin, _)], [(end, length)]) if begin < end => {
+            format!("{}{}", &original[..*begin], &original[end + length..])
+        }
+        _ => anyhow::bail!("core.browserOperationFailed"),
+    };
+    if !output.is_empty() && !output.ends_with('\n') {
+        output.push('\n');
+    }
+    output.push_str(BEGIN);
+    output.push('\n');
+    for (key, value) in prefs.as_object().context("core.invalid")? {
+        output.push_str(&format!(
+            "user_pref({}, {});\n",
+            serde_json::to_string(key)?,
+            serde_json::to_string(value)?
+        ));
+    }
+    output.push_str(END);
+    output.push('\n');
+    // Commit beside the profile so a failed write/replace leaves the old file.
+    let staging =
+        crate::tmp::TempDir::create(dir.join(format!(".fury-prefs-{}", uuid::Uuid::now_v7())))?;
+    let incoming = staging.join("user.js");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&incoming)?;
+    if let Some(permissions) = permissions {
+        file.set_permissions(permissions)?;
+    }
+    file.write_all(output.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&incoming, target)?;
+    Ok(())
+}
 /// Unsupported native restrictions fail before a team profile is unpacked.
 pub fn validate_restrictions(restrictions: fury_shared::rbac::LaunchRestrictions) -> Result<()> {
     ensure!(
@@ -270,6 +353,7 @@ pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
             }
         }
     }
+    prepare_preferences(spec.user_data_dir, &prefs).context("core.browserOperationFailed")?;
     let mut cmd = Command::new(spec.core_binary);
     #[cfg(windows)]
     cmd.arg("-wait-for-browser");
@@ -428,6 +512,130 @@ pub fn expected(source: &Value) -> Result<Value> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn current_preferences_replace_one_managed_block_and_keep_custom_content() {
+        let dir = crate::tmp::TempDir::new("gecko-current-prefs");
+        let path = dir.join("user.js");
+        let custom = "// Saved custom setting: 中文\nuser_pref(\"custom.fixture\", \"retained\");\nuser_pref(\"network.proxy.http_port\", 9);";
+        std::fs::write(&path, custom).unwrap();
+        prepare_preferences(
+            &dir,
+            &json!({"network.proxy.http_port":1234,"old.managed.pref":true}),
+        )
+        .unwrap();
+        let first = std::fs::read_to_string(&path).unwrap();
+        assert!(first.starts_with(custom));
+        assert!(first.contains("user_pref(\"network.proxy.http_port\", 1234);"));
+        let following = "// Another custom addition\nuser_pref(\"custom.after\", true);\n";
+        std::fs::write(&path, first + following).unwrap();
+        let prefs = json!({"network.proxy.http_port":5678,"quoted.fixture":"line\n\"value"});
+        prepare_preferences(&dir, &prefs).unwrap();
+        let second = std::fs::read_to_string(&path).unwrap();
+        assert!(second.starts_with(&format!("{custom}\n{following}")));
+        assert_eq!(
+            second
+                .matches("// Fury managed launch preferences: begin\n")
+                .count(),
+            1
+        );
+        assert!(second.contains("user_pref(\"network.proxy.http_port\", 5678);"));
+        assert!(second.contains("user_pref(\"quoted.fixture\", \"line\\n\\\"value\");"));
+        assert!(!second.contains("1234") && !second.contains("old.managed.pref"));
+        prepare_preferences(&dir, &prefs).unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), second);
+        assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 1);
+        let path = dir.join("user.js");
+        std::fs::write(&path, second.replace('\n', "\r\n")).unwrap();
+        prepare_preferences(&dir, &prefs).unwrap();
+        let converted = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            converted
+                .matches("// Fury managed launch preferences: begin")
+                .count(),
+            1
+        );
+        assert!(converted.starts_with(&format!("{custom}\n{following}").replace('\n', "\r\n")));
+        assert!(!converted.contains("1234") && !converted.contains("old.managed.pref"));
+        prepare_preferences(&dir, &prefs).unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), converted);
+    }
+
+    #[test]
+    fn invalid_saved_preference_files_are_retained_without_staging() {
+        let dir = crate::tmp::TempDir::new("gecko-invalid-prefs");
+        let path = dir.join("user.js");
+        for previous in [
+            "// Fury managed launch preferences: begin\nretained\n",
+            "// Fury managed launch preferences: end\nretained\n",
+            "// Fury managed launch preferences: end\n// Fury managed launch preferences: begin\n",
+            "// Fury managed launch preferences: begin\n// Fury managed launch preferences: begin\n// Fury managed launch preferences: end\n",
+        ] {
+            std::fs::write(&path, previous).unwrap();
+            assert!(prepare_preferences(&dir, &json!({"fixture":true})).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), previous);
+            assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 1);
+        }
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("retain"), b"original").unwrap();
+        assert!(prepare_preferences(&dir, &json!({"fixture":true})).is_err());
+        assert_eq!(std::fs::read(path.join("retain")).unwrap(), b"original");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn managed_preferences_keep_private_permissions_and_reject_links() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let dir = crate::tmp::TempDir::new("gecko-private-prefs");
+        let path = dir.join("user.js");
+        prepare_preferences(&dir, &json!({"fixture":true})).unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        prepare_preferences(&dir, &json!({"fixture":false})).unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+        let outside = crate::tmp::TempDir::new("gecko-outside-prefs");
+        let retained = outside.join("retained");
+        std::fs::write(&retained, b"retained").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        symlink(&retained, &path).unwrap();
+        assert!(prepare_preferences(&dir, &json!({"fixture":true})).is_err());
+        assert_eq!(std::fs::read(retained).unwrap(), b"retained");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_preference_replace_retains_original_and_reclaims_staging() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = crate::tmp::TempDir::new("gecko-locked-prefs");
+        let path = dir.join("user.js");
+        std::fs::write(&path, b"// retained preferences\n").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        assert!(prepare_preferences(&dir, &json!({"fixture":true})).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"// retained preferences\n");
+        assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 1);
+        drop(held);
+        prepare_preferences(&dir, &json!({"fixture":true})).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let permissions = std::fs::metadata(&path).unwrap().permissions();
+        let mut read_only = permissions.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).unwrap();
+        let refused = prepare_preferences(&dir, &json!({"fixture":false}));
+        std::fs::set_permissions(&path, permissions).unwrap();
+        assert!(refused.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 1);
+    }
     #[test]
     fn native_launch_restrictions_require_implemented_capabilities() {
         let full = fury_shared::rbac::LaunchRestrictions::for_perms(fury_shared::rbac::PermSet::full_profile_work());

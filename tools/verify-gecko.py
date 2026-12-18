@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import stat
 import subprocess
 import sys
 import threading
@@ -214,6 +215,8 @@ def origin():
     finally:server.shutdown();server.server_close();thread.join(timeout=3)
 
 def run(args):
+  if args.preferences_only:
+    return verify_saved_preferences(args)
   with helpers['fixture_home']('fury-gecko-') as name,origin() as (address,seen),contextlib.ExitStack() as stack:
     root=Path(name);home=root/'source';home.mkdir()
     agent=helpers['Agent'](args.agent.resolve(),args.chromium.resolve(),home);profiles=[]
@@ -391,19 +394,168 @@ def run(args):
             wait(browsers_gone,'All owned Gecko browser processes exit before fixture reclamation',20)
   print('GECKO_CLEANUP: PASS (owned agents, browsers, relay fixtures and temporary workspace reclaimed)',flush=True)
 
+
+def verify_saved_preferences(args):
+    """Exercise saved user/default precedence through the actual managed launch."""
+    ws = runpy.run_path(str(HERE.parent / 'core/verify/cdp.py'))['WS']
+    with helpers['fixture_home']('fury-gecko-prefs-') as name, origin() as (address, seen), contextlib.ExitStack() as stack:
+        home = Path(name) / 'data'
+        home.mkdir()
+        stack.enter_context(helpers['fixture_core'](home, args.gecko_root))
+        exit_proxy = stack.enter_context(helpers['serve'](helpers['proxy'](
+            'exit-fixture', 'exit-secret', {'check.invalid:80': address})))
+        front = stack.enter_context(helpers['serve'](helpers['proxy'](
+            'front-fixture', 'front-secret', {f'127.0.0.1:{exit_proxy.server_address[1]}': exit_proxy.server_address})))
+        agent = helpers['Agent'](args.agent.resolve(), args.chromium.resolve(), home)
+        profiles = []
+        try:
+            agent.start()
+            agent.call('network.front_proxy.set', dict(enabled=True, kind='http', host='127.0.0.1',
+                port=front.server_address[1], username='front-fixture', password='front-secret'))
+            proxy = agent.call('proxies.upsert', dict(id='', name='Saved preference fixture', kind='http',
+                host='127.0.0.1', port=exit_proxy.server_address[1], username='exit-fixture', password='exit-secret'))['id']
+            persona = next(row for row in agent.call('personas.list') if row['os'].startswith('Windows '))
+            for number in range(2):
+                profiles.append(agent.call('profiles.upsert', dict(id='', project_id=None, name=f'Current preferences {number}',
+                    notes='', tags=[], status='', persona_id=persona['id'], fp_seed=79 + number, proxy_id=proxy,
+                    timezone='America/New_York', languages=['en-US', 'en'], overrides=dict(core_version=ID),
+                    start_urls=[], allow_no_proxy=False, last_opened_at=None))['id'])
+            target, peer = profiles
+            target_dir = home / 'profiles' / target
+            target_dir.mkdir(parents=True, exist_ok=True)
+            custom = '// Custom preferences: 中文\nuser_pref("custom.fixture", "retained");\n'
+            stale = '\n'.join(f'user_pref({json.dumps(key)}, {json.dumps(value)});' for key, value in {
+                'network.proxy.http_port': 9, 'network.proxy.ssl_port': 9, 'network.proxy.type': 1,
+                'intl.accept_languages': 'fr-FR', 'browser.startup.page': 0,
+                'browser.sessionstore.privacy_level': 2}.items()) + '\n'
+            (target_dir / 'prefs.js').write_text(stale, encoding='utf-8')
+            (target_dir / 'user.js').write_text(custom, encoding='utf-8')
+
+            @contextlib.contextmanager
+            def wire(opened):
+                with contextlib.closing(ws(opened['bidi_endpoint'], timeout=12)) as client:
+                    client.call('session.new', dict(capabilities={}))
+                    try:
+                        yield client
+                    finally:
+                        client.call('session.end')
+
+            def launch(profile):
+                return agent.call('profile.launch', dict(id=profile, cdp=True, headless=not args.graphical))
+
+            def inspect(opened, profile, *, write=False, navigate=False):
+                url = f'http://check.invalid/saved-preferences/{profile}'
+                with wire(opened) as client:
+                    contexts = client.call('browsingContext.getTree')['contexts']
+                    assert len(contexts) == 1, 'Normal restart retains one exact business tab'
+                    page = contexts[0]['context']
+                    if navigate:
+                        count = len(seen)
+                        client.call('browsingContext.navigate', dict(context=page, url=url, wait='none'))
+                        wait(lambda: next((headers for path, headers in seen[count:] if path == urllib.parse.urlsplit(url).path), None),
+                            'Saved preferences must use the actual current two-hop relay', 8)
+                    else:
+                        assert contexts[0]['url'] == url, 'The original tab restores without a new navigation'
+                    expression = '''(async()=>{const write=WRITE;
+const db=await new Promise((ok,no)=>{const r=indexedDB.open('prefs-state',1);r.onupgradeneeded=()=>r.result.createObjectStore('state');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+if(write){localStorage.setItem('auth','PREFS_RETAINED');await new Promise((ok,no)=>{const t=db.transaction('state','readwrite');t.objectStore('state').put('PREFS_RETAINED','auth');t.oncomplete=ok;t.onerror=()=>no(t.error)})}
+const stored=await new Promise((ok,no)=>{const r=db.transaction('state').objectStore('state').get('auth');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});db.close();
+return JSON.stringify([document.title,localStorage.getItem('auth'),stored])})()'''.replace('WRITE', 'true' if write else 'false')
+                    def loaded():
+                        result = client.call('script.evaluate', dict(expression=expression, target=dict(context=page), awaitPromise=True))
+                        return result['type'] == 'success' and json.loads(result['result'].get('value', 'null')) == ['Gecko fixture', 'PREFS_RETAINED', 'PREFS_RETAINED']
+                    wait(loaded, 'Business page and original LocalStorage/IndexedDB values read back', 8)
+                    fresh = '/saved-pref-request?run=' + str(uuid.uuid4())
+                    response = client.call('script.evaluate', dict(expression=f'fetch({json.dumps(fresh)}, {{cache:"no-store"}}).then(r=>r.status)',
+                        target=dict(context=page), awaitPromise=True))
+                    assert response['type'] == 'success' and response['result']['value'] == 200
+                    assert any(path == fresh and headers.get('Accept-Language', '').startswith('en-US') for path, headers in seen), \
+                        'Each new relay carries a fresh uncached request with the current language'
+                    if write:
+                        client.call('storage.setCookie', dict(cookie=dict(name='prefs_auth', value=dict(type='string', value='PREFS_AUTH'),
+                            domain='check.invalid', path='/', secure=False, httpOnly=True)))
+                    cookies = client.call('storage.getCookies')['cookies']
+                    cookie = next(row for row in cookies if row['name'] == 'prefs_auth')
+                    assert cookie['value']['value'] == 'PREFS_AUTH' and cookie['httpOnly'] is True
+                    assert cookie.get('expiry') is None, 'A restored session Cookie keeps its original lifetime'
+
+            peer_opened = launch(peer)
+            inspect(peer_opened, peer, write=True, navigate=True)
+            opened = launch(target)
+            inspect(opened, target, write=True, navigate=True)
+            assert agent.call('profile.stop', dict(id=target))['forced'] is False
+            print('GECKO_SAVED_PREFS_DEFAULT: PASS (retained prefs.js cannot override the actual relay, request language or session lifetime)', flush=True)
+            # Custom settings added after the previous managed block must remain,
+            # while the refreshed managed block stays last and replaces old ports.
+            previous = (target_dir / 'user.js').read_text(encoding='utf-8')
+            (target_dir / 'user.js').write_text(previous + '// Custom later settings\n' + stale,
+                encoding='utf-8', newline='\r\n')
+            assert agent.call('profile.stop', dict(id=peer))['forced'] is False
+            agent.stop()
+            agent.start()
+            opened = launch(target)
+            inspect(opened, target)
+            user = (target_dir / 'user.js').read_text(encoding='utf-8')
+            assert user.startswith(custom) and '// Custom later settings\n' + stale in user
+            assert user.count('// Fury managed launch preferences: begin\n') == 1
+            # Keep the same peer alive throughout the following target cycle.
+            peer_opened = launch(peer)
+            inspect(peer_opened, peer)
+            assert agent.call('profile.stop', dict(id=target))['forced'] is False
+            if os.name == 'nt':
+                prefs = target_dir / 'user.js'
+                retained = prefs.read_bytes()
+                prefs.chmod(stat.S_IREAD)
+                try:
+                    agent.call('profile.launch', dict(id=target, cdp=True, headless=not args.graphical),
+                        error=True, code='core.browserOperationFailed')
+                    assert target not in agent.call('status')['running'] and prefs.read_bytes() == retained
+                    assert not list(target_dir.glob('.fury-prefs-*')), 'A read-only target leaves no preference scratch'
+                    inspect(peer_opened, peer)
+                finally:
+                    prefs.chmod(stat.S_IREAD | stat.S_IWRITE)
+                print('GECKO_SAVED_PREFS_FAILURE: PASS (read-only original retained; no spawned target or staging; peer and normal retry remain)', flush=True)
+            opened = launch(target)
+            inspect(opened, target)
+            inspect(peer_opened, peer)
+            assert (target_dir / 'user.js').read_text(encoding='utf-8').count('// Fury managed launch preferences: begin\n') == 1
+            assert not list(target_dir.glob('.fury-prefs-*')), 'Atomic preference staging is reclaimed'
+            assert front.targets and all(value == 'check.invalid:80' for value in exit_proxy.targets)
+            print('GECKO_SAVED_PREFS_RESTART: PASS (stale user.js overridden; custom bytes retained; one managed block; fresh Agent/relay; exact tabs/session Cookie/LS/IDB survive two normal reopenings; peer retained)', flush=True)
+        finally:
+            with contextlib.suppress(Exception):
+                for profile in agent.call('status')['running']:
+                    agent.call('profile.stop', dict(id=profile))
+            if agent.log:
+                agent.log.flush()
+            log = home / 'runtime.log'
+            if log.exists():
+                (HERE.parent / 'dist-win/gecko-profile-prefs-runtime.log').write_bytes(log.read_bytes()[-16000:])
+            agent.stop()
+    assert not Path(name).exists(), 'Own browser data, Agents, relays and core links reclaimed'
+    print('GECKO_SAVED_PREFS_CLEANUP: PASS', flush=True)
+
+
 if __name__=='__main__':
     sys.stdout.reconfigure(encoding='utf-8',errors='replace')
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--agent',type=Path,required=True);p.add_argument('--chromium',type=Path,required=True);p.add_argument('--archive',type=Path,required=True);p.add_argument('--graphical',action='store_true')
+    p.add_argument('--agent',type=Path,required=True);p.add_argument('--chromium',type=Path,required=True);p.add_argument('--archive',type=Path);p.add_argument('--graphical',action='store_true')
+    p.add_argument('--preferences-only',action='store_true',help='Qualify saved preference precedence using an existing verified Gecko tree')
+    p.add_argument('--gecko-root',type=Path)
     p.add_argument('--desktop',type=Path);p.add_argument('--virtual-display',action='store_true');p.add_argument('--session-root',type=Path,help=argparse.SUPPRESS)
     args=p.parse_args()
+    if args.preferences_only:
+        if not args.gecko_root or args.archive or args.desktop:p.error('--preferences-only requires --gecko-root and no --archive/--desktop')
+    elif not args.archive or args.gecko_root:p.error('Ordinary installation verification requires --archive and no --gecko-root')
     if linux and not args.session_root:
       with linux['native_display'](args.virtual_display),helpers['fixture_home']('fury-gecko-session-') as name:
         realm=Path(name);env=dict(os.environ)
         for key in ('DBUS_SESSION_BUS_ADDRESS','FURY_HOME','FURY_SOCKET','GNOME_KEYRING_CONTROL','SSH_AUTH_SOCK'):env.pop(key,None)
         for key,folder in dict(HOME='user',XDG_DATA_HOME='data',XDG_CONFIG_HOME='config',XDG_CACHE_HOME='cache',XDG_RUNTIME_DIR='runtime',TMPDIR='tmp').items():
             path=realm/folder;path.mkdir(mode=0o700);env[key]=str(path)
-        command=['dbus-run-session','--',sys.executable,str(Path(__file__).resolve()),'--agent',str(args.agent.resolve()),'--chromium',str(args.chromium.resolve()),'--archive',str(args.archive.resolve()),'--session-root',str(realm)]
+        command=['dbus-run-session','--',sys.executable,str(Path(__file__).resolve()),'--agent',str(args.agent.resolve()),'--chromium',str(args.chromium.resolve()),'--session-root',str(realm)]
+        if args.preferences_only:command.extend(['--preferences-only','--gecko-root',str(args.gecko_root.resolve())])
+        else:command.extend(['--archive',str(args.archive.resolve())])
         if args.graphical:command.append('--graphical')
         if args.virtual_display:command.append('--virtual-display')
         if args.desktop:command.extend(['--desktop',str(args.desktop.resolve())])

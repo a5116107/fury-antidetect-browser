@@ -5157,3 +5157,48 @@ Shared-panel local regression also exits0 for both engines and both immediate/
 next-start modes at1280/900. Existing file/header/10k/paging/draft and exact Gecko
 FPI edit/delete peers pass. Four gecko-team-queue-read-local logs and the same
 qualification metadata retain minimal evidence; all owned runtime scratch exits.
+
+
+## 2026-12-19 — Refresh managed Gecko preferences above retained user values
+
+Actual isolated Firefox startup accepted a retained user.js with proxy port9,
+then its business navigation failed with core.browserTimeout. The existing
+Camoufox CAMOU_PREFS importer writes only the default branch, so prefs.js/user.js
+values take precedence. A second real-BiDi verifier reproduced the old binary
+failure; both red logs remain gecko-profile-prefs-{before,regression-before}.log.
+
+The same gecko::spawn map now atomically replaces one marked section at the end
+of that profile's user.js. Retain custom UTF-8 bytes and CRLF settings; refresh
+ports/current settings without accumulating prior managed blocks. Incomplete
+markers, unsafe paths, Windows read-only/locked files and failed replacements
+preserve the original and stop startup. Reuse TempDir teardown, restore original
+permissions, keep POSIX new files private; no global core or second config model.
+This user-branch refresh is not a locked preference or restricted-team capability.
+
+Agent suite721 passes/2 existing ignored; final read-only/test adjustment passes
+Gecko14 and strict Clippy. Clippy's initial test-only set_readonly(false) finding
+is preserved separately; restoring the original permissions object fixes it.
+Windows real saved-prefs and team authority/encrypted handoff/recovery, exact
+six-key pending data, missing container and actual mid-batch cancel/revoke pass.
+Each1000-row interruption reports25/0/975, independently confirmed by the member,
+with no restart replay. Real user data and other Docker services stay unchanged.
+Native/client regression and final identities are recorded in PM38.15.12 and
+its existing artifact directory; Linux/AG01 sensitive restrictions remain open.
+
+The final full native Windows team run also exits0 with Agent02d8689b and
+Desktop37a44282/index-BYTTjDzs: six-key native handoff, real org-key rotation,
+Secure FPI session data, later edits, and same-WebView account/org isolation
+all pass. The first local regression used the stale default desktop/dist
+index-C6x-Jvw2 and correctly failed the entry assertion; preserve that failure.
+Bind the existing FURY_WORKSPACE_INDEX to gecko-endpoint-index.html for this
+qualified Desktop; retain the identity check and reuse the existing build.
+Removing launcher.rs's obsolete no-extension-verifier comment leaves its code
+unchanged; real installation evidence already exists in the original scope.
+
+Final local Firefox immediate and pending native modes exit0 at1280/900, with
+exact FPI CRUD/peer preservation, file/header/10k/paging/draft and keyboard checks.
+The final headed/headless preference verifier adds a unique uncached request on
+each reopening, independently proving current language and relay after restore.
+New process candidates, owned recent roots and fixture PG containers all equal0.
+Source/build/log hashes reside in gecko-profile-prefs-artifacts.json; retain
+protected historical cleanup paths and unknown older roots under their decisions.

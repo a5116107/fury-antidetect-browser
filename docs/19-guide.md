@@ -566,6 +566,14 @@ proxy rules as other local profiles. Chromium and Firefox profile directories
 are different formats; keep the original profile rather than changing its
 engine family or pointing the other browser at its directory.
 
+Each Firefox opening uses the profile's current proxy, language and managed
+startup settings, including after receiving older team browser data. Other
+custom browser preferences are retained. An incomplete Fury settings block
+stops opening and keeps the original file. On Windows, a read-only or locked
+preference file also stops opening. Release the file lock or restore write
+access before retrying; an incomplete block needs correction in that existing
+file.
+
 Close Firefox with the environment's normal **Stop** action to retain its open
 tabs with cookies and web storage. Reopening restores that environment's own
 tabs; Fury's proof page opens only on its first launch. Explicit startup URLs

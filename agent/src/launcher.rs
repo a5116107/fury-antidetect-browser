@@ -280,12 +280,6 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
     // on the argument that a silently side-loaded extension is an attack; the
     // pairing with `--disable-extensions-except` is what current Chrome
     // accepts. Both switches take the same list.
-    //
-    // NOT VERIFIED against a built core. This is a claim about upstream
-    // behaviour in M150 and the only thing that settles it is running one —
-    // core/verify/ is where that belongs, and there is no verify script for
-    // extensions yet. Written down rather than assumed, because the failure
-    // mode is a browser that starts fine and loads nothing.
     if !spec.extensions.is_empty() {
         let list = spec
             .extensions

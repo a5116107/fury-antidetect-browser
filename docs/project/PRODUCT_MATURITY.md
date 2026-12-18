@@ -4171,6 +4171,85 @@ AG02 由 pending 转 partial；本节完成 Windows 普通团队交接子流程�
 敏感限制与完整取消观察继续开放。AG14 团队 Firefox 待应用和 AG03／04 仍保留
 各自原验收；57=28 verified／20 partial／9 pending，不以普通交接代替父验收。
 
+#### 38.15.12 AG01 已保存 Gecko 偏好与当前启动配置一致性（2026-12-19）
+
+本子项承接原启动隔离、出口一致性和关闭重开数据保留验收。实际隔离 Agent 的
+旧 `user.js` 把 HTTP／SSL 代理端口固定为 9 后，启动器仍返回运行，业务页却以
+`core.browserTimeout` 失败；`CAMOU_PREFS` 只写默认分支，旧用户偏好优先级更高。
+首个失败和正常回收输出保留于 `dist-win/gecko-profile-prefs-before.log`。
+
+沿同一 `gecko::spawn`，将同一份当前托管偏好原子更新到环境自己的 `user.js`
+末尾。只替换 Fury 标记块，保留原自定义内容；重复启动不累加旧端口／旧配置，
+替换已过时的托管行。不改全局内核、用户其他环境、业务数据、偏好锁或团队
+敏感权限资格。旧文件异常／标记不完整／原子替换失败时停止启动并保留原文件。
+
+验收复用现有 Gecko 验证器与已校验内核：分别覆盖 `prefs.js` 和 `user.js` 的
+旧端口、语言／会话设置，实际双跳业务页和请求头；普通关闭、新 Agent／新端口
+重开后原标签／认证 Cookie／LocalStorage／IndexedDB 保留，另一环境保持运行。
+文件回归核对自定义内容、一次托管块、失败原文件及临时目录回收；再运行受影响
+Windows 原生 Cookie 和团队链路。Linux 仍按原 Ubuntu 条件单独验收。
+
+Windows 实际旧 Agent 在新增验证器中也报 BiDi `browsingContext.navigate: unknown
+error`，保留于 `gecko-profile-prefs-regression-before.log`。修复后的真实浏览器
+通过旧 `prefs.js`、追加旧设置的 CRLF `user.js`、正常 Stop／新 Agent／再重开，
+保留原业务标签、无 expiry 的 HttpOnly 会话 Cookie、LocalStorage／IndexedDB。
+只读原文件拒绝后字节保持，另一运行环境保持，恢复写权限后普通启动成功；每次
+启动仅有一个托管块，无 `.fury-prefs-*` 残留，内核安装目录保持。最终有界面
+入口对每次重开额外发送禁用缓存的唯一业务请求，独立核对当前语言和双跳路由，
+避免将原页面缓存误判为新代理端口已生效。
+
+```text
+cargo test --locked --offline -p fury-agent -- --test-threads=1
+721 passed; 0 failed; 2 existing ignored
+cargo test --locked --offline -p fury-agent gecko::tests -- --test-threads=1
+14 passed; 0 failed (final read-only protection/test correction)
+cargo clippy --locked --offline -p fury-agent --all-targets -- -D warnings
+exit 0
+```
+
+严格 Clippy 首次发现测试恢复权限时使用 `set_readonly(false)`，现恢复原保存的
+permissions 对象；原失败单列 `gecko-profile-prefs-clippy-before.log`。普通安装
+验证器沿原 `--archive` 路径，新增 `--preferences-only --gecko-root <verified>`
+只借用已有内核，未增加依赖、下载器或第二份配置。Python Ruff E9/F、AST、变更
+Rust 格式及 diff 检查通过。最终 Agent／sidecar 均为
+`02d8689bb2205652f22f8d5276a74acdacdb09ad889014f4c88ea37a53d02b91`。
+
+最终两 Agent／真实 PG 的原团队资格入口通过 AUTHORITY／ENCRYPTED_HANDOFF／
+RECOVERY／PENDING_PARTITIONS／MISSING_STORE／CANCEL／REVOKE／CLEANUP；后两项
+在实际 1000 条导入的第一批后中止，均为 25／0／975，独立成员读回与回执一致，
+重启不重复执行，原六身份／业务数据／另一环境保留。日志
+`dist-win/gecko-profile-prefs-team-windows.log` 完整 exit0，PG／Agent／内核链接／
+私有目录已回收，其他 Docker 运行保持。原 AG01／AG02 的敏感限制和 Linux 父项
+仍开放，不将本启动一致性修复等同于原生偏好锁或父任务全部完成。
+
+同一最终 Agent 的完整真实桌面入口也 exit0：`index-BYTTjDzs.js`／Desktop
+`37a44282`，两客户端浅色1280／深色900的普通创建、备注键盘保存、启动／停止、
+六种分区身份、待应用导入及组织密钥轮换均通过。轮换后新密钥打开原包与 Secure
+FPI 会话选择，后续改值经 Stop／重开保留，原六身份及成员登录保持；同 WebView
+A/B/A/B/A 账户／组织隔离通过。原 Chromium 权限、分组、站点清理及导入导出
+回归通过。日志 `dist-win/gecko-profile-prefs-native-windows.log` 保留，整个
+Server／PG／两客户端及私有 vault／数据正常回收，原桌面设置摘要保持。
+
+最后本地回归首次在入口身份核对处拒绝：默认 `desktop/dist` 仍指向旧
+`index-C6x-Jvw2.js`，实际已验证桌面为 `index-BYTTjDzs.js`。保留
+`gecko-profile-prefs-local-entry-before.log`；后续命令沿现有
+`FURY_WORKSPACE_INDEX=dist-win/gecko-endpoint-index.html` 绑定同一桌面构建，
+不放松入口断言、不修改运行产物或为旧目录重复构建。
+
+最终本地即时导入和下次启动应用均 exit0：实际1280／900、两主题、键盘、文件／
+请求头识别、FPI 精确编辑删除和默认 peer 保留通过；即时两次一万条预览分别为
+1569ms／1127ms，分页与草稿保留通过。日志为
+`gecko-profile-prefs-local-{immediate,pending}.log`；最终无界面和有界面偏好检查
+也 exit0，分别为 `gecko-profile-prefs-windows{,-headed}.log`。同一目录的
+`gecko-profile-prefs-artifacts.json` 绑定源码、Agent／侧车／Desktop／Server、
+实际入口及保留失败。独立检查新建运行进程、临时根目录和自有 PG 容器均为0。
+构建产物和最小证据保留，历史受保护删除及未知旧目录沿原条件保留。
+
+相关清理原位删去 `launcher.rs` 扩展参数旁“没有扩展验证器、尚未实测”的过时
+注释；现有 `verify-extension-install.py` 及 §§38.15.4／.6／.8 已保留独立证据。
+比较去除整行注释后的源码完全相同，未改变参数或扩展权限；不为该注释删除重跑
+已经匹配的浏览器矩阵，也未增加替代启动器、临时适配层或 TODO。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、
