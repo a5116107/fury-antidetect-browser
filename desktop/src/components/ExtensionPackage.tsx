@@ -90,16 +90,19 @@ export function useXpiInstall(profile: Profile) {
   const pending = useRef(false);
   const generation = useRef(0);
   useEffect(() => () => {generation.current++;cancel();}, [cancel, profile.id, profile.overrides?.core_version]);
-  const install = async (pkg: ExtensionPackage) => {
+  const install = async (pkg: ExtensionPackage | {storeId:string}) => {
     if (pending.current) return null;
     pending.current = true;
     const current = generation.current;
     try {
-      if (!("packageB64" in pkg)) throw new Error(t("ext.xpiInvalid"));
-      const preview = await api.previewExtension(profile.id, pkg.packageB64);
+      if (!("packageB64" in pkg) && !("storeId" in pkg)) throw new Error(t("ext.xpiInvalid"));
+      const preview = await api.previewExtension(profile.id, pkg);
       if (current !== generation.current) return null;
+      const archive = "storeId" in pkg ? preview.package_b64 : pkg.packageB64;
+      if (!archive) throw new Error(t("ext.xpiStoreInvalid"));
       const x = preview.package;
       const detail = t("ext.xpiReview", { profile: profile.name, name: x.name, version: x.version, id: x.id,
+        source: preview.source ? `Mozilla Add-ons — ${preview.source}` : t("ext.xpiLocalSource"),
         sha256: x.sha256, licence: x.licence || t("ext.xpiUnspecified"),
         permissions: x.permissions.join(", ") || t("ext.xpiNone"),
         optional: x.optional_permissions.join(", ") || t("ext.xpiNone"),
@@ -108,7 +111,7 @@ export function useXpiInstall(profile: Profile) {
         sites: x.content_scripts.join(", ") || t("ext.xpiNone") });
       if (await ask({title:t("ext.xpiConfirm"),detail,confirmLabel:t("pe.add"),scroll:true}) === null
         || current !== generation.current) return null;
-      return await api.installExtension(profile.id, pkg, {sha256:x.sha256,expectedRevision:preview.expected_revision,ack:true});
+      return await api.installExtension(profile.id, {packageB64:archive}, {sha256:x.sha256,expectedRevision:preview.expected_revision,ack:true});
     } finally { pending.current = false; }
   };
   return {install, dialog};

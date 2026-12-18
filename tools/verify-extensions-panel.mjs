@@ -98,6 +98,58 @@ if (existsSync(join(home,'gecko-extension-product.json'))) {
     const entry = page.locator('tr').filter({has:page.getByText(fixture.extension,{exact:true})});
     await entry.waitFor();
     assert.equal(await entry.getByRole('button',{name:'连同登录状态复制…',exact:true}).isDisabled(),true,'Native IDs never enter Chromium state copying');
+    if (fixture.amo) {
+      const amo = fixture.amo, remotePath = join(root,'extensions',`${amo.id}.xpi`);
+      const remoteRecord = () => JSON.parse(readFileSync(join(root,'extensions.json'),'utf8')).addons.find(x=>x.id===amo.id);
+      const remoteInstalled = () => remoteRecord()?.active === true && existsSync(remotePath)
+        && createHash('sha256').update(readFileSync(remotePath)).digest('hex')===amo.sha256;
+      await button('环境').click();
+      await page.locator('#profile-search').fill('Signed XPI fixture 0');
+      await row.getByRole('button',{name:'编辑',exact:true}).click();
+      panel = page.getByRole('dialog').filter({has:page.getByRole('tab',{name:'扩展',exact:true})});
+      const draft = `Unsaved AMO draft ${width}`;
+      await panel.locator('#p-name').fill(draft);
+      await panel.getByRole('tab',{name:'扩展',exact:true}).click();
+      const field = panel.locator('.field').filter({has:page.getByText('Mozilla Add-ons 链接、slug 或原生 ID',{exact:true})});
+      const input = field.locator('input');
+      await input.fill('https://127.0.0.1/firefox/addon/fixture/');
+      await field.getByRole('button',{name:'添加',exact:true}).click();
+      await panel.getByText('请输入 Firefox 官方扩展链接、slug 或原生 ID；商店须返回公开 Firefox 扩展及有效文件信息。',{exact:true}).waitFor();
+      assert.equal(await input.inputValue(),'https://127.0.0.1/firefox/addon/fixture/','Failure keeps editable store input');
+      const fromStore = async () => {
+        await input.fill(amo.source);
+        await field.getByRole('button',{name:'添加',exact:true}).click();
+        const review = page.locator('.askScrim');
+        await review.getByText('确认 Firefox 扩展',{exact:true}).waitFor({timeout:45000});
+        const detail = await review.locator('.askDetail').innerText();
+        for(const text of [amo.id,amo.version,amo.sha256,amo.source,'Mozilla Add-ons','必需权限与主机','可选权限与主机','必需数据收集','可选数据收集']) assert.ok(detail.includes(text),text);
+        assert.equal(await review.locator('.palette').evaluate(node=>node.scrollTop),0,'Long review starts at the source and package identity');
+        const bounds = await review.locator('.palette').boundingBox();
+        assert.ok(bounds.y>=0 && bounds.y+bounds.height<=await page.evaluate(()=>innerHeight),'Long store review stays inside the viewport');
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+        await page.screenshot({path:resolve(`dist-win/gecko-amo-review-${width}.png`)});
+        return review;
+      };
+      await fromStore(); await page.keyboard.press('Escape');
+      assert.equal(remoteRecord(),undefined,'Cancelled official store review does not install');
+      await wait(()=>input.isEnabled(),'Store cancellation releases the original input');
+      assert.equal(await input.inputValue(),amo.source,'Cancellation keeps the original store link');
+      const review = await fromStore();
+      await review.locator('#ask-confirm').focus(); await page.keyboard.press('Enter');
+      await wait(remoteInstalled,'Store UI installs the exact native signed package',45000);
+      await panel.getByText(amo.name,{exact:true}).waitFor();
+      assert.equal(remoteRecord().signedState>=2,true);
+      assert.equal(installed(),true,'Store management preserves the independent local extension');
+      await page.screenshot({path:resolve(`dist-win/gecko-amo-native-${width}.png`)});
+      const remoteRow = panel.locator('tr').filter({has:page.getByText(amo.id,{exact:true})});
+      await remoteRow.getByRole('button',{name:'移除',exact:true}).click();
+      await wait(()=>!remoteRecord()&&!existsSync(remotePath),'Store addon native uninstall',45000);
+      await wait(()=>input.isEnabled(),'Store uninstall returns controls');
+      await panel.getByRole('tab',{name:'常规',exact:true}).click();
+      assert.equal(await panel.locator('#p-name').inputValue(),draft,'Runtime refresh preserves unsaved editor fields');
+      await panel.getByRole('button',{name:'取消',exact:true}).click();
+      console.log(`GECKO_AMO_NATIVE_${width}: PASS (real official network through target route; original editor; invalid source recovery; permissions/source/hash review; Escape cancels; keyboard permanent native install/remove; independent addon retained; theme/narrow viewport)`);
+    }
     assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
     console.log(`GECKO_XPI_MANAGED_NATIVE_${width}: PASS (real manager/editor file and required/optional permissions/data/site/hash review; Escape cancels; keyboard permanent install/uninstall; tampered update recovery keeps exact signed bytes; global inventory/copy fence; theme/narrow viewport; errors=0)`);
   } catch(error) {

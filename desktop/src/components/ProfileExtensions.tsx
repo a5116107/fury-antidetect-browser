@@ -72,6 +72,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
         setError(why === "open" ? t("pe.open") : skipReason(t, why));
       }
       await reload();
+      return r.installed.includes(profile.id);
     } catch (e) {
       setError(packageError(t, say, e));
     } finally {
@@ -81,10 +82,15 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
 
   const fromStore = (id: string, name: string) =>
     run(
-      () =>
-        profile.origin === "team"
+      async () => {
+        if (gecko) {
+          const extension = await xpi.install({storeId:id});
+          return extension ? {extension,installed:[profile.id],skipped:[]} : null;
+        }
+        return profile.origin === "team"
           ? api.installExtensionFromStoreTeam([profile.id], id)
-          : api.installExtensionFromStore([profile.id], id),
+          : api.installExtensionFromStore([profile.id], id);
+      },
       name,
     );
 
@@ -102,9 +108,10 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
     return run(() => api.copyExtensionWithState(source.id, extId, [profile.id], false), x.name);
   };
 
-  const pastedId = byId.match(ID_IN_TEXT)?.[0] ?? null;
+  const pastedId = gecko ? byId.trim() || null : byId.match(ID_IN_TEXT)?.[0] ?? null;
   const notHere = catalogue.filter((c) => !list?.some((x) => x.id === c.id));
   const disabled = busy || open || gecko;
+  const packageDisabled = busy || open || (gecko && (profile.origin !== "local" || !!list?.some(x => /^[a-p]{32}$/.test(x.id))));
 
   return (
     <>
@@ -182,19 +189,19 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
       </div>
 
       <div className="field">
-        <label>{t("pe.byId")}</label>
+        <label>{t(gecko ? "ext.xpiStoreLabel" : "pe.byId")}</label>
         <div className="row">
           <input
             value={byId}
             spellCheck={false}
-            disabled={disabled}
-            placeholder="https://chromewebstore.google.com/detail/…/hlkenndednhfkekhgcdicdfddnkalmdm"
+            disabled={packageDisabled}
+            placeholder={gecko ? "https://addons.mozilla.org/firefox/addon/…/" : "https://chromewebstore.google.com/detail/…/hlkenndednhfkekhgcdicdfddnkalmdm"}
             style={{ fontFamily: "var(--mono)", fontSize: 12 }}
             onChange={(e) => setById(e.target.value)}
           />
           <button
-            disabled={disabled || !pastedId}
-            onClick={() => pastedId && void fromStore(pastedId, pastedId.slice(0, 8) + "…").then(() => setById(""))}
+            disabled={packageDisabled || !pastedId}
+            onClick={() => pastedId && void fromStore(pastedId, pastedId.slice(0, 8) + "…").then((installed) => { if (installed || !gecko) setById(""); })}
           >
             {t("pe.add")}
           </button>
@@ -231,7 +238,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
         <div>
           <div className="row">
             <PackageButtons
-              disabled={busy || open || (gecko && (profile.origin !== "local" || !!list?.some(x => /^[a-p]{32}$/.test(x.id))))}
+              disabled={packageDisabled}
               gecko={gecko}
               fileLabel={busy ? t("ck.working") : t(gecko ? "ext.addXpi" : "ext.addFile")}
               folderLabel={t("ext.addFolder")}

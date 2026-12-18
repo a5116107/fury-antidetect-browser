@@ -84,7 +84,8 @@ def qualify_signed_gecko(args):
         temporary = scratch / 'temporary.xpi'
         temporary.write_bytes(archive({'manifest.json': json.dumps(temporary_manifest).encode()}))
         origin = stack.enter_context(HELPERS['serve'](HELPERS['origin']('198.18.0.1')))
-        front = stack.enter_context(HELPERS['serve'](HELPERS['proxy']('fixture', 'fixture', {'check.invalid:80': origin.server_address})))
+        routes = {'check.invalid:80': origin.server_address}
+        front = stack.enter_context(HELPERS['serve'](HELPERS['proxy']('fixture', 'fixture', routes)))
         agent = HELPERS['Agent'](args.agent.resolve(), args.core.resolve(), home)
         agent.env.update(TEMP=str(scratch), TMP=str(scratch), TMPDIR=str(scratch), MOZ_MARIONETTE='1',
                          MOZ_MARIONETTE_PREF_STATE_ACROSS_RESTARTS=json.dumps({'marionette.port': front.server_address[1], 'marionette.prefs.recommended': True}))
@@ -132,26 +133,31 @@ def qualify_signed_gecko(args):
                   tx.objectStore('kept').put('FIXTURE_TARGET_IDB','keep');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
                 const kept=await new Promise((resolve,reject)=>{const q=db.transaction('kept').objectStore('kept').get('keep');
                   q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
-                return kept==='FIXTURE_TARGET_IDB'&&localStorage.getItem('xpi_keep')==='FIXTURE_TARGET_STORAGE'
-                  &&document.cookie.split('; ').includes('xpi_target_keep=FIXTURE_TARGET_COOKIE');
+                return JSON.stringify({idb:kept==='FIXTURE_TARGET_IDB',local:localStorage.getItem('xpi_keep')==='FIXTURE_TARGET_STORAGE',
+                  cookie:document.cookie.split('; ').includes('xpi_target_keep=FIXTURE_TARGET_COOKIE')});
               }finally{db.close();}
             })()""".replace('SEED', 'true' if seed else 'false')
             value = wire.call('script.evaluate', dict(expression=expression, target=dict(context=context),
                 awaitPromise=True, resultOwnership='none'))
-            assert value['type'] == 'success' and value['result']['value'] is True, 'Target Cookie/LS/IDB survive the native operation'
+            assert value['type'] == 'success', 'Target storage read succeeds'
+            retained = json.loads(value['result']['value'])
+            assert retained == dict(idb=True, local=True, cookie=True), f'Target Cookie/LS/IDB survive the native operation: {retained}'
 
         def restored_target(wire):
             def read():
                 pages = wire.call('browsingContext.getTree')['contexts']
-                return pages if len(pages) == 1 and pages[0]['url'] == target_url else None
+                if len(pages) != 1 or pages[0]['url'] != target_url:
+                    return None
+                ready = wire.call('script.evaluate', dict(expression="location.href === " + json.dumps(target_url)
+                    + " && document.readyState === 'complete' && document.title === 'Fury two-hop verified'",
+                    target=dict(context=pages[0]['context']), awaitPromise=True))
+                return pages if ready.get('type') == 'success' and ready.get('result', {}).get('value') is True else None
             WAIT(read, 'Normal target reopen restores its business page without new startup/blank tabs', 15)
             if saved_target_data:
                 target_data(wire, False)
 
         try:
             agent.start()
-            agent.call('network.front_proxy.set', dict(enabled=True, kind='http', host='127.0.0.1',
-                       port=front.server_address[1], username='fixture', password='fixture'))
             persona = next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
             fields = dict(id='', project_id=None, notes='', tags=[], status='', persona_id=persona, fp_seed=880,
                           proxy_id=None, allow_no_proxy=True, timezone='Etc/UTC', languages=['en-US'],
@@ -159,12 +165,23 @@ def qualify_signed_gecko(args):
             profiles = [agent.call('profiles.upsert', {**fields, 'name': f'Signed XPI fixture {index}', 'fp_seed': 880 + index})['id']
                         for index in range(2)]
             target, peer = profiles
+            if args.gecko_store_addon:
+                saved = agent.call('profiles.get', dict(id=target))
+                agent.call('profiles.upsert', {**saved, 'allow_no_proxy': False})
+                agent.call('extensions.preview', dict(profile_id=target, store_id=args.gecko_store_addon), error=True, code='ext.xpiStoreRoute')
+                assert not front.targets and target not in agent.call('status')['running'], 'No implicit direct store request without route permission'
+                agent.call('profiles.upsert', saved)
+            agent.call('network.front_proxy.set', dict(enabled=True, kind='http', host='127.0.0.1',
+                       port=front.server_address[1], username='fixture', password='fixture'))
             peer_cookie = dict(name='extension_peer', value='FIXTURE_PEER_COOKIE', domain='check.invalid', path='/',
                                expires=int(time.time()) + 3600, httpOnly=True, secure=False, sameSite='Lax')
             agent.call('profile.launch', dict(id=peer, cdp=True, headless=not args.gecko_headed))
             agent.call('page.navigate', dict(id=peer, url='http://check.invalid/browse/extension-peer'))
             agent.call('profile.cookies.import', dict(id=peer, cookies=[peer_cookie]))
-            peer_page = agent.call('page.read', dict(id=peer))
+            def peer_ready():
+                page = agent.call('page.read', dict(id=peer))
+                return page if page['url'] == 'http://check.invalid/browse/extension-peer' and page['title'] == 'Fury two-hop verified' else None
+            peer_page = WAIT(peer_ready, 'Actual peer document finishes its initial navigation', 15)
             peer_cookies = agent.call('profile.cookies.export', dict(id=peer))['cookies']
             peer_marker = (home / 'profiles' / peer / 'MarionetteActivePort').read_bytes()
             target_root = home / 'profiles' / target
@@ -173,7 +190,7 @@ def qualify_signed_gecko(args):
 
             def peer_unchanged():
                 assert peer in agent.call('status')['running']
-                page = agent.call('page.read', dict(id=peer))
+                page = WAIT(peer_ready, 'Peer normal restoration finishes its original document', 15)
                 assert (page['url'], page['title']) == (peer_page['url'], peer_page['title'])
                 assert agent.call('profile.cookies.export', dict(id=peer))['cookies'] == peer_cookies
                 inventory = json.loads((home / 'profiles' / peer / 'extensions.json').read_text(encoding='utf-8'))
@@ -318,9 +335,74 @@ def qualify_signed_gecko(args):
                 with browser(target) as wire:
                     restored_target(wire)
                 native_record(target, True)
+                amo = None
+                if args.gecko_store_addon:
+                    # Real TLS to Mozilla, through the original front and the
+                    # target's authenticated exit. No fixture replaces AMO.
+                    exit_proxy = stack.enter_context(HELPERS['serve'](HELPERS['proxy']('amo-fixture', 'p#a/b?c', {
+                        'check.invalid:80': origin.server_address, 'addons.mozilla.org:443': ('addons.mozilla.org', 443)})))
+                    exit_host = f'exit.invalid:{exit_proxy.server_address[1]}'
+                    routes[exit_host] = exit_proxy.server_address
+                    proxy_id = agent.call('proxies.upsert', dict(id='', name='AMO qualified exit', kind='http', host='exit.invalid',
+                        port=exit_proxy.server_address[1], username='amo-fixture', password='p#a/b?c', last_country=None,
+                        last_ip=None, last_timezone=None, last_location=None, rotate_url=None, checker_url=None))['id']
+                    saved = agent.call('profiles.get', dict(id=target))
+                    agent.call('profiles.upsert', {**saved, 'proxy_id': proxy_id, 'proxy': None})
+                    before = contents(target_root)
+                    count = len(exit_proxy.targets)
+                    request_store = dict(profile_id=target, store_id=args.gecko_store_addon)
+                    for invalid in ['https://127.0.0.1/firefox/addon/fixture/', 'https://addons.mozilla.org.evil.invalid/firefox/addon/fixture/']:
+                        agent.call('extensions.preview', {**request_store, 'store_id': invalid}, error=True, code='ext.xpiStoreInvalid')
+                    agent.call('extensions.preview', {**request_store, 'package_b64': encoded}, error=True, code='ext.xpiInvalid')
+                    assert len(exit_proxy.targets) == count and contents(target_root) == before
+                    failed_proxy = agent.call('proxies.upsert', dict(id='', name='AMO rejected auth fixture', kind='http', host='exit.invalid',
+                        port=exit_proxy.server_address[1], username='amo-fixture', password='wrong-fixture', last_country=None,
+                        last_ip=None, last_timezone=None, last_location=None, rotate_url=None, checker_url=None))['id']
+                    agent.call('profiles.upsert', {**saved, 'proxy_id': failed_proxy, 'proxy': None})
+                    agent.call('extensions.preview', request_store, error=True)
+                    assert len(exit_proxy.targets) == count and contents(target_root) == before, 'Failed profile authentication has no direct store fallback or browser write'
+                    agent.call('profiles.upsert', {**saved, 'proxy_id': proxy_id, 'proxy': None})
+                    store_preview = agent.call('extensions.preview', request_store)
+                    remote = store_preview['package']
+                    remote_bytes = base64.b64decode(store_preview['package_b64'])
+                    assert remote['sha256'] == hashlib.sha256(remote_bytes).hexdigest()
+                    assert store_preview['source'].startswith('https://addons.mozilla.org/firefox/addon/')
+                    assert 'addons.mozilla.org:443' in exit_proxy.targets[count:] and exit_host in front.targets
+                    assert contents(target_root) == before and target not in agent.call('status')['running']
+                    confirmed = dict(profile_id=target, package_b64=store_preview['package_b64'], ack=True,
+                        sha256=remote['sha256'], expected_revision=store_preview['expected_revision'])
+                    agent.call('extensions.install', {**confirmed, 'sha256': '0' * 64}, error=True, code='ext.xpiConfirmRequired')
+                    downloads = exit_proxy.targets.count('addons.mozilla.org:443')
+                    installed = agent.call('extensions.install', confirmed)
+                    assert (installed['id'], installed['version']) == (remote['id'], remote['version'])
+                    assert exit_proxy.targets.count('addons.mozilla.org:443') == downloads, 'Confirmation installs reviewed bytes without another store request'
+                    native_path = target_root / 'extensions' / f"{remote['id']}.xpi"
+                    assert hashlib.sha256(native_path.read_bytes()).hexdigest() == remote['sha256']
+                    record = next(row for row in json.loads((target_root / 'extensions.json').read_text(encoding='utf-8'))['addons'] if row['id'] == remote['id'])
+                    assert record['active'] and record['signedState'] >= 2
+                    agent.call('extensions.install', confirmed, error=True, code='ext.xpiChanged')
+                    with browser(target) as wire:
+                        restored_target(wire)
+                    assert hashlib.sha256(native_path.read_bytes()).hexdigest() == remote['sha256']
+                    assert not agent.call('profile.stop', dict(id=peer)).get('forced')
+                    previous_pid = agent.process.pid
+                    agent.stop()
+                    agent.start()
+                    assert agent.process.pid != previous_pid
+                    agent.call('profile.launch', dict(id=peer, cdp=True, headless=not args.gecko_headed))
+                    peer_unchanged()
+                    with browser(target) as wire:
+                        restored_target(wire)
+                    assert hashlib.sha256(native_path.read_bytes()).hexdigest() == remote['sha256'], 'Actual AMO addon persists through a new Agent'
+                    assert agent.call('extensions.remove', dict(profile_id=target, id=remote['id'])) == {'removed': True}
+                    assert not native_path.exists()
+                    peer_unchanged()
+                    amo = {**remote, 'slug': args.gecko_store_addon, 'source': store_preview['source']}
+                    summary['amo'] = {**amo, 'route': 'authenticated profile exit through front relay', 'real_official_download': True}
+                    print('GECKO_AMO_REAL_STORE: PASS (official live API/XPI; authenticated two-hop route; readonly preview/cancel; ID/version/size/SHA256; exact reviewed bytes installed without refetch; signed native state; stale replay/uninstall/reopen; target page/data and peer retained)', flush=True)
                 if args.desktop:
                     (home / 'gecko-extension-product.json').write_text(json.dumps(dict(id=target, extension=extension,
-                        name=manifest['name'], version=version, sha256=digest, package=str(package), peer=peer)), encoding='utf-8')
+                        name=manifest['name'], version=version, sha256=digest, package=str(package), peer=peer, amo=amo)), encoding='utf-8')
                     IDENTITY['native'](args, agent, home, target, verifier='verify-extensions-panel.mjs')
                     native_record(target, True)
                     peer_unchanged()
@@ -771,6 +853,7 @@ if __name__ == '__main__':
     parser.add_argument('--gecko-root', type=Path)
     parser.add_argument('--qualify-gecko-xpi', type=Path, help='Run native signed permanent-XPI qualification separately from product support')
     parser.add_argument('--manage-gecko-xpi', type=Path, help='Verify local signed XPI product preview/install/inventory/remove and optional native UI')
+    parser.add_argument('--gecko-store-addon', help='Also qualify an actual AMO addon through the target proxy and existing native editor')
     parser.add_argument('--gecko-xpi-sha256', default='1594dd69f74fb8d0ae29744353fd59ae3871f93fa0ac1523ad5442448e072f50',
                         help='Independently verified signed archive digest; default pins the Mozilla WPT signed fixture')
     parser.add_argument('--gecko-headed', action='store_true', help='Use ordinary visible Firefox windows for native XPI/session qualification')
@@ -778,6 +861,8 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.build_ui and not args.desktop:
         parser.error('--build-ui requires --desktop')
+    if args.gecko_store_addon and not args.manage_gecko_xpi:
+        parser.error('--gecko-store-addon requires --manage-gecko-xpi')
     if args.qualify_gecko_xpi and args.manage_gecko_xpi:
         parser.error('Choose qualification or management, not both')
     if (args.qualify_gecko_xpi or args.manage_gecko_xpi) and not args.gecko_root:

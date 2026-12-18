@@ -1215,7 +1215,7 @@ impl Agent {
                 Ok(req) => {
                     let id = req.id;
                     let method = req.method.clone();
-                    match self.dispatch(&req.method, req.params).await {
+                    match self.dispatch_public(&req.method, req.params).await {
                         Ok(value) => Response { id, ok: Some(value), err: None, code: None },
                         Err(e) => {
                             // Launches and stops also go to the log. Their answer
@@ -1260,9 +1260,9 @@ impl Agent {
         params: serde_json::Value,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<serde_json::Value>> + Send + '_>> {
         // The dispatcher covers every native action and has a large future.
-        // Keep it off each HTTP handler's stack as the scoped API grows.
+        // IPC, HTTP and in-process callers all use this same boxed boundary.
         let method = method.to_owned();
-        Box::pin(async move { self.dispatch(&method, params).await })
+        Box::pin(async move { self.dispatch_action(&method, params).await })
     }
 
     pub async fn api_profiles_page(
@@ -1369,7 +1369,7 @@ impl Agent {
         Ok(())
     }
 
-    async fn dispatch(
+    async fn dispatch_action(
         &self,
         method: &str,
         params: serde_json::Value,
@@ -5101,7 +5101,7 @@ mod tests {
         let old_home = std::env::var_os("FURY_HOME");
         unsafe { std::env::set_var("FURY_HOME", &*home) };
         let agent = super::Agent::new().await.unwrap();
-        let result = agent.dispatch("profile.launch", serde_json::json!({
+        let result = agent.dispatch_public("profile.launch", serde_json::json!({
             "id": "missing", "headless": "true"
         })).await;
         agent.store.close_for_tests().await;
@@ -5130,19 +5130,19 @@ mod tests {
             password: Some("private-password".into()), last_country: None, last_ip: None,
             last_timezone: None, last_location: None, rotate_url: None, checker_url: None,
         }).await.unwrap();
-        let saved = agent.dispatch("proxyPools.save", serde_json::json!({
+        let saved = agent.dispatch_public("proxyPools.save", serde_json::json!({
             "name": "Sample pool",
             "members": [{ "proxy_id": proxy_id, "resource_kind": "fixed" }]
         })).await.unwrap();
         let pool_id = saved["id"].as_str().unwrap().to_owned();
-        let listed = agent.dispatch("proxyPools.list", serde_json::json!({})).await.unwrap();
+        let listed = agent.dispatch_public("proxyPools.list", serde_json::json!({})).await.unwrap();
         assert_eq!(listed[0]["name"], "Sample pool");
         let safe_json = listed.to_string();
         assert!(!safe_json.contains("private-user") && !safe_json.contains("private-password"));
 
         let project_id = agent.store.default_project().await.unwrap();
         let persona_id = crate::personas::all().into_iter().next().unwrap().id;
-        let saved_profile = agent.dispatch("profiles.upsert", serde_json::json!({
+        let saved_profile = agent.dispatch_public("profiles.upsert", serde_json::json!({
             "id": "", "project_id": project_id, "name": "Pool profile", "notes": "",
             "status": "", "tags": [], "blocklists": [], "persona_id": persona_id,
             "fp_seed": 0, "proxy_id": null, "proxy_pool_id": pool_id,
@@ -5150,25 +5150,25 @@ mod tests {
             "allow_no_proxy": false
         })).await.unwrap();
         let profile_id = saved_profile["id"].as_str().unwrap().to_owned();
-        let profiles = agent.dispatch("profiles.list", serde_json::json!({})).await.unwrap();
+        let profiles = agent.dispatch_public("profiles.list", serde_json::json!({})).await.unwrap();
         assert_eq!(profiles[0]["proxy_pool_id"], pool_id);
         assert_eq!(profiles[0]["proxy_pool_name"], "Sample pool");
         let mut old_client_update = profiles[0].clone();
         old_client_update.as_object_mut().unwrap().remove("proxy_pool_id");
         old_client_update["name"] = serde_json::json!("Pool profile renamed");
-        agent.dispatch("profiles.upsert", old_client_update).await.unwrap();
-        let profiles = agent.dispatch("profiles.list", serde_json::json!({})).await.unwrap();
+        agent.dispatch_public("profiles.upsert", old_client_update).await.unwrap();
+        let profiles = agent.dispatch_public("profiles.list", serde_json::json!({})).await.unwrap();
         assert_eq!(profiles[0]["proxy_pool_id"], pool_id, "an older client edit erased the pool assignment");
         assert_eq!(profiles[0]["name"], "Pool profile renamed");
 
-        let bound_error = agent.dispatch("proxyPools.delete", serde_json::json!({"id": pool_id})).await.unwrap_err();
+        let bound_error = agent.dispatch_public("proxyPools.delete", serde_json::json!({"id": pool_id})).await.unwrap_err();
         assert_eq!(bound_error.downcast_ref::<super::Coded>().map(|error| error.code), Some("pool.profileBound"));
         let lease = agent.store.lease_proxy_for_profile(&pool_id, &profile_id).await.unwrap().unwrap();
         assert!(agent.store.activate_proxy_lease(&lease.id, 1234).await.unwrap());
         assert!(agent.store.mark_proxy_lease_for_recovery(&lease.id, None).await.unwrap());
-        let recovery_error = agent.dispatch("proxyPools.recoverLease", serde_json::json!({ "id": lease.id, "confirm_closed": false })).await.unwrap_err();
+        let recovery_error = agent.dispatch_public("proxyPools.recoverLease", serde_json::json!({ "id": lease.id, "confirm_closed": false })).await.unwrap_err();
         assert_eq!(recovery_error.downcast_ref::<super::Coded>().map(|error| error.code), Some("pool.confirmCloseRequired"));
-        let recovered = agent.dispatch("proxyPools.recoverLease", serde_json::json!({ "id": lease.id, "confirm_closed": true })).await.unwrap();
+        let recovered = agent.dispatch_public("proxyPools.recoverLease", serde_json::json!({ "id": lease.id, "confirm_closed": true })).await.unwrap();
         assert_eq!(recovered["released"], true);
 
         agent.store.close_for_tests().await;
@@ -5538,15 +5538,15 @@ mod exit_check_tests {
         );
         let flag = || agent.exit_when_idle.load(std::sync::atomic::Ordering::SeqCst);
 
-        let r = agent.dispatch("agent.shutdown", serde_json::json!({ "when_idle": true })).await.unwrap();
+        let r = agent.dispatch_public("agent.shutdown", serde_json::json!({ "when_idle": true })).await.unwrap();
         assert_eq!(r["stopping"], false, "{r}");
         assert!(flag(), "an open profile should make the agent wait, not go");
         assert!(!agent.idle().await);
 
-        agent.dispatch("status", serde_json::json!({})).await.unwrap();
+        agent.dispatch_public("status", serde_json::json!({})).await.unwrap();
         assert!(!flag(), "the shell coming back must cancel the wait");
 
-        agent.dispatch("agent.shutdown", serde_json::json!({ "when_idle": true })).await.unwrap();
+        agent.dispatch_public("agent.shutdown", serde_json::json!({ "when_idle": true })).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
         assert!(flag());
         assert!(agent.idle().await, "the browser is gone; the reaper may let the agent go");
@@ -5569,13 +5569,13 @@ mod exit_check_tests {
         let old=std::env::var_os("FURY_HOME");
         std::env::set_var("FURY_HOME",&*home);
         let agent=super::Agent::new().await.unwrap();
-        let answer=agent.dispatch("agent.shutdown",serde_json::json!({"when_idle":true})).await.unwrap();
+        let answer=agent.dispatch_public("agent.shutdown",serde_json::json!({"when_idle":true})).await.unwrap();
         assert_eq!(answer["stopping"],true);
         assert!(agent.exit_when_idle.load(std::sync::atomic::Ordering::SeqCst));
-        agent.dispatch("status",serde_json::json!({})).await.unwrap();
+        agent.dispatch_public("status",serde_json::json!({})).await.unwrap();
         assert!(!agent.exit_when_idle.load(std::sync::atomic::Ordering::SeqCst));
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-        assert!(agent.dispatch("status",serde_json::json!({})).await.is_ok());
+        assert!(agent.dispatch_public("status",serde_json::json!({})).await.is_ok());
         agent.store.close_for_tests().await;
         match old {Some(value)=>std::env::set_var("FURY_HOME",value),None=>std::env::remove_var("FURY_HOME")};
     }
@@ -5609,13 +5609,13 @@ mod exit_check_tests {
             let body = row("", name, persona, overrides);
             let agent = &agent;
             async move {
-                agent.dispatch("profiles.upsert", body).await.unwrap()["id"].as_str().unwrap().to_string()
+                agent.dispatch_public("profiles.upsert", body).await.unwrap()["id"].as_str().unwrap().to_string()
             }
         };
         let memory = |id: String| {
             let agent = &agent;
             async move {
-                let all = agent.dispatch("profiles.list", serde_json::json!({})).await.unwrap();
+                let all = agent.dispatch_public("profiles.list", serde_json::json!({})).await.unwrap();
                 let found = all.as_array().unwrap().iter().find(|p| p["id"] == id.as_str()).cloned();
                 found.unwrap()["overrides"]["memory_gb"].as_u64()
             }
@@ -5630,13 +5630,13 @@ mod exit_check_tests {
 
         // What every profile made before this looks like: no override at all.
         let row_old = row(&fresh, "old", windows, serde_json::json!({}));
-        agent.dispatch("profiles.upsert", row_old.clone()).await.unwrap();
+        agent.dispatch_public("profiles.upsert", row_old.clone()).await.unwrap();
         assert_eq!(memory(fresh.clone()).await, None, "an edit must not hand it a new machine");
-        agent.dispatch("profiles.upsert", row_old).await.unwrap();
+        agent.dispatch_public("profiles.upsert", row_old).await.unwrap();
         assert_eq!(memory(fresh.clone()).await, None);
 
         let copies = agent
-            .dispatch("profiles.clone", serde_json::json!({ "id": fresh, "count": 1 }))
+            .dispatch_public("profiles.clone", serde_json::json!({ "id": fresh, "count": 1 }))
             .await
             .unwrap();
         let copy = copies["created"][0].as_str().unwrap().to_string();
@@ -5644,7 +5644,7 @@ mod exit_check_tests {
         assert_eq!(memory(fresh).await, None, "and its source does not move");
 
         let many = agent
-            .dispatch(
+            .dispatch_public(
                 "profiles.createMany",
                 serde_json::json!({ "count": 2, "name_pattern": "m {n}", "template": row("", "m", windows, serde_json::json!({})) }),
             )
@@ -5658,7 +5658,7 @@ mod exit_check_tests {
             let agent = &agent;
             async move {
                 let spec = serde_json::json!({ "persona_id": windows, "fp_seed": 1, "is_new": is_new, "overrides": {} });
-                agent.dispatch("profile.preview", spec).await.unwrap()["base"]["memory_gb"].as_u64()
+                agent.dispatch_public("profile.preview", spec).await.unwrap()["base"]["memory_gb"].as_u64()
             }
         };
         assert_eq!(preview(true).await, Some(8), "the dialog says what saving will store");
@@ -5771,7 +5771,7 @@ mod double_launch_tests {
         let error = second.expect_err("a second launch of a profile being opened");
         assert_eq!(error.downcast_ref::<super::Coded>().unwrap().code, "profile.operationBusy");
         for method in ["profile.stop", "profiles.identity", "profiles.trim", "profile.pack", "profile.cookies.export", "agent.shutdown"] {
-            let error = agent.dispatch(method, serde_json::json!({"id":"p-double"})).await.unwrap_err();
+            let error = agent.dispatch_public(method, serde_json::json!({"id":"p-double"})).await.unwrap_err();
             assert_eq!(error.downcast_ref::<super::Coded>().unwrap().code, "profile.operationBusy", "Concurrent {method}");
         }
         for method in ["profiles.upsert", "profiles.clone", "profiles.move", "profiles.delete", "profiles.restore", "profiles.purge",
@@ -5782,7 +5782,7 @@ mod double_launch_tests {
                 "import.profile" => serde_json::json!({"profile_id":"p-double","path":"not-read"}),
                 _ => serde_json::json!({"id":"p-double"}),
             };
-            let result = tokio::time::timeout(std::time::Duration::from_millis(200), agent.dispatch(method, params)).await
+            let result = tokio::time::timeout(std::time::Duration::from_millis(200), agent.dispatch_public(method, params)).await
                 .unwrap_or_else(|_| panic!("{method} waited on another data operation"));
             assert_eq!(result.unwrap_err().downcast_ref::<super::Coded>().unwrap().code, "profile.operationBusy", "Concurrent {method}");
         }

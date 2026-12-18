@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const extensionsEnglish = {
+  "ext.xpiLocalSource": "local original XPI file",
+  "ext.xpiStoreLabel": "Mozilla Add-ons link, slug or native ID",
+  "ext.xpiStoreInvalid": "Enter an official Firefox Add-ons link, slug or native ID. The store must return a public Firefox extension with valid file metadata.",
+  "ext.xpiStoreIntegrity": "The downloaded XPI does not match the official hash, size, extension ID or version. Nothing was installed.",
+  "ext.xpiStoreTooBig": "The store response exceeds the extension download limit.",
+  "ext.xpiStoreRoute": "Choose a fixed environment proxy, enable the front proxy, or allow direct access first. Unassigned proxy pools are not supported for store downloads.",
   "ext.addXpi": "Add a signed .xpi…",
-  "ext.xpiHint": "Firefox: signed XPI files in stopped local environments. After confirmation, the target opens briefly and closes normally. Store, team and copy operations are not available yet.",
+  "ext.xpiHint": "Firefox: signed XPI files in stopped local environments. After confirmation, the target opens briefly and closes normally. Mozilla Add-ons links are supported in the environment editor. Team and copy operations are not available yet.",
   "ext.xpiConfirm": "Review Firefox extension",
-  "ext.xpiReview": "Environment: {profile}\nSource: local original XPI file\nExtension: {name} {version}\nID: {id}\nSHA256: {sha256}\nLicence: {licence}\nRequired permissions and hosts: {permissions}\nOptional permissions and hosts: {optional}\nContent script sites: {sites}\nRequired data collection: {dataRequired}\nOptional data collection: {dataOptional}\nThe browser will verify the original package's signature during permanent installation. Confirm only packages you trust.",
+  "ext.xpiReview": "Environment: {profile}\nSource: {source}\nExtension: {name} {version}\nID: {id}\nSHA256: {sha256}\nLicence: {licence}\nRequired permissions and hosts: {permissions}\nOptional permissions and hosts: {optional}\nContent script sites: {sites}\nRequired data collection: {dataRequired}\nOptional data collection: {dataOptional}\nThe browser will verify the original package's signature during permanent installation. Confirm only packages you trust.",
   "ext.xpiUnspecified": "Not declared by the package",
   "ext.xpiNone": "None declared",
   "ext.xpiInvalid": "Choose one intact Firefox XPI with a valid manifest and native extension ID.",
@@ -17,10 +23,16 @@ export const extensionsEnglish = {
 } as const;
 
 export const extensionsRussian = {
+  "ext.xpiLocalSource": "исходный локальный XPI",
+  "ext.xpiStoreLabel": "Ссылка Mozilla Add-ons, slug или нативный ID",
+  "ext.xpiStoreInvalid": "Введите официальную ссылку Firefox Add-ons, slug или нативный ID. Магазин должен вернуть публичное расширение Firefox с корректными метаданными файла.",
+  "ext.xpiStoreIntegrity": "XPI не совпадает с официальными хешем, размером, ID или версией. Установка не выполнена.",
+  "ext.xpiStoreTooBig": "Ответ магазина превышает ограничение размера загрузки.",
+  "ext.xpiStoreRoute": "Выберите фиксированный прокси окружения, включите входной прокси или разрешите прямой доступ. Нераспределённый пул прокси не поддерживается для загрузки.",
   "ext.addXpi": "Добавить подписанный .xpi…",
-  "ext.xpiHint": "Firefox: подписанный XPI в закрытом локальном окружении. После подтверждения оно ненадолго откроется и штатно закроется. Магазин, команда и копирование пока недоступны.",
+  "ext.xpiHint": "Firefox: подписанный XPI в закрытом локальном окружении. После подтверждения оно ненадолго откроется и штатно закроется. Ссылки Mozilla Add-ons доступны в редакторе окружения. Команда и копирование пока недоступны.",
   "ext.xpiConfirm": "Проверка расширения Firefox",
-  "ext.xpiReview": "Окружение: {profile}\nИсточник: локальный исходный XPI\nРасширение: {name} {version}\nID: {id}\nSHA256: {sha256}\nЛицензия: {licence}\nОбязательные разрешения и сайты: {permissions}\nНеобязательные разрешения и сайты: {optional}\nСайты контентных скриптов: {sites}\nОбязательный сбор данных: {dataRequired}\nНеобязательный сбор данных: {dataOptional}\nБраузер проверит подпись исходного пакета при постоянной установке. Подтверждайте только доверенные пакеты.",
+  "ext.xpiReview": "Окружение: {profile}\nИсточник: {source}\nРасширение: {name} {version}\nID: {id}\nSHA256: {sha256}\nЛицензия: {licence}\nОбязательные разрешения и сайты: {permissions}\nНеобязательные разрешения и сайты: {optional}\nСайты контентных скриптов: {sites}\nОбязательный сбор данных: {dataRequired}\nНеобязательный сбор данных: {dataOptional}\nБраузер проверит подпись исходного пакета при постоянной установке. Подтверждайте только доверенные пакеты.",
   "ext.xpiUnspecified": "Не указана в пакете",
   "ext.xpiNone": "Не заявлены",
   "ext.xpiInvalid": "Выберите целый Firefox XPI с корректным манифестом и собственным ID.",
@@ -34,10 +46,16 @@ export const extensionsRussian = {
 } as const;
 
 export const extensionsChinese = {
+  "ext.xpiLocalSource": "本地原始 XPI 文件",
+  "ext.xpiStoreLabel": "Mozilla Add-ons 链接、slug 或原生 ID",
+  "ext.xpiStoreInvalid": "请输入 Firefox 官方扩展链接、slug 或原生 ID；商店须返回公开 Firefox 扩展及有效文件信息。",
+  "ext.xpiStoreIntegrity": "下载的 XPI 与官方哈希、大小、扩展 ID 或版本不一致，安装未执行。",
+  "ext.xpiStoreTooBig": "商店响应超过扩展下载大小上限。",
+  "ext.xpiStoreRoute": "请先选择环境固定代理、启用前置代理或允许直连；商店下载暂不支持未分配的代理池。",
   "ext.addXpi": "添加签名 .xpi…",
-  "ext.xpiHint": "Firefox 支持向已停止的本地环境安装签名 XPI；确认后会临时打开目标环境并正常关闭。商店、团队和跨环境复制暂未开放。",
+  "ext.xpiHint": "Firefox 支持向已停止的本地环境安装签名 XPI；确认后会临时打开目标环境并正常关闭。环境编辑器支持 Mozilla Add-ons 官方链接；团队和跨环境复制暂未开放。",
   "ext.xpiConfirm": "确认 Firefox 扩展",
-  "ext.xpiReview": "环境：{profile}\n来源：本地原始 XPI 文件\n扩展：{name} {version}\nID：{id}\nSHA256：{sha256}\n许可：{licence}\n必需权限与主机：{permissions}\n可选权限与主机：{optional}\n内容脚本网站：{sites}\n必需数据收集：{dataRequired}\n可选数据收集：{dataOptional}\n永久安装时由浏览器核验原包签名。请仅确认可信来源的扩展。",
+  "ext.xpiReview": "环境：{profile}\n来源：{source}\n扩展：{name} {version}\nID：{id}\nSHA256：{sha256}\n许可：{licence}\n必需权限与主机：{permissions}\n可选权限与主机：{optional}\n内容脚本网站：{sites}\n必需数据收集：{dataRequired}\n可选数据收集：{dataOptional}\n永久安装时由浏览器核验原包签名。请仅确认可信来源的扩展。",
   "ext.xpiUnspecified": "原包未声明",
   "ext.xpiNone": "未声明",
   "ext.xpiInvalid": "请选择包含有效 manifest 和原生扩展 ID 的完整 Firefox XPI。",

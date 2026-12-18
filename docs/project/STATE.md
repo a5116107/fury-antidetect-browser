@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;install/deploy separate.57=28V/21P/8pending.
-AG03 local signed-XPI verified(PM38.15.13).Agent724/2oldIgnored+finalExt33,Desktop83,Clippy/TS PASS.Native1280/900 manager/editor review/cancel/install/tamper/remove/reopen+Cookie/LS/IDB/peer PASS;Agent2822e7cb/Desktop8b591860/index-CX4GxCRj.Chromium native1280/900+newAgent PASS;owned scratch0.Fork delivery main->custom/main.Next AG03 store/team/Linux;AG01/02 native-policy gap remains.Keep Docker/no WSL restart;no install/deploy.
-Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own fixtures reclaimed;unknownDec6 roots retained.
+AG03 AMO source Windows verified(PM38.15.14):live two-hop download/review/cancel/native install/newAgent/remove+UI1280/900/data PASS.Agent730/2oldIgnored,Desktop84,Clippy/TS PASS;Chromium native1280/900+newAgent PASS.Agent7c7ced5/Desktop8891ecee/index-Cnq5tRFX.Minimal evidence gecko-amo-artifacts.json.Next AG03 team authority/lock/encrypted native management;Linux awaits Ubuntu.Keep Docker/no shared WSL restart;no install/deploy.Fork sync main->custom/main.
+Protected deletes: two owned memory-test roots1013152B plus prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own fixtures reclaimed;unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, user
@@ -50,10 +50,10 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
 - AG01–04 startup/config/extension isolation and XPI/session/native-control Windows
-  PASS (§§38.15–.13). AG03 local signed XPI native review/install/remove Win PASS.
+  PASS (§§38.15–.14). AG03 local/AMO signed XPI review/install/remove Win PASS(§38.15.14).
   AG02 Windows PG+native two-client encrypted handoff/recovery
   PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
-  AG03 store/team/Linux, sensitive native-policy integration and Playwright
+  AG03 team/Linux, sensitive native-policy integration and Playwright
   retain original acceptance;ordinary prefs do not implement locked policy.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.
@@ -72,7 +72,7 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared/Desktop/Server strict0;WinAgent724(2oldIgnored)+finalExt33/Desktop83 (§38.15.13),
+  Agent/shared/Desktop/Server strict0;WinAgent730(2oldIgnored)/Desktop84 (§38.15.14),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions
@@ -87,7 +87,7 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
   WSLg lost focus. XOpenDisplay(:0) failed. Host restores X0 for rerun (PM §28).
 - Live team-service migration/deployment needs separate authorization;0023–29 were
   verified only in disposable PG, not silently applied to an external service.
-- Host blocked cleanup of nine Gecko source samples (297,697B; DECISIONS2026-12-19)
+- Host blocked two owned memory-test roots(1,013,152B) and nine Gecko samples(297,697B)
   and `%TEMP%\fury-gtk-dist-6e7df7728b494c11a98a4ef2e36f34d1` (6 files, 3,293,584B).
   These and protected historical paths are in
   [DECISIONS.md](DECISIONS.md). Host/operator releases original native deletes;

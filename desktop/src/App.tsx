@@ -434,6 +434,14 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
       setProfiles(rows);
       // Retire the open dialog only on an authoritative refresh, never on a failed read.
       setCookieKey(key => key && rows.some(p => profileKey(p) === key) ? key : null);
+      // Native extension operations briefly open the target. An editor opened
+      // during that interval must follow its later stopped state while keeping
+      // its unsaved form values and the rest of the original editing snapshot.
+      setEditing(current => {
+        if (!current) return current;
+        const live = rows.find(p => profileKey(p) === profileKey(current));
+        return live && live.running !== current.running ? {...current, running:live.running} : current;
+      });
       setLoadedProfileScope(requestScope);
       setSelected(previous => {
         if (!previous.size) return previous;

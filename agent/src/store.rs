@@ -2175,7 +2175,7 @@ impl Store {
     /// So the two paths are separate on purpose: the list shows, this one acts.
     pub async fn profile(&self, id: &str) -> anyhow::Result<Option<Profile>> {
         let row = sqlx::query(
-            "SELECT f.id, f.project_id, f.name, f.notes, f.tags, f.blocklists, f.status, f.persona_id, f.fp_seed,
+            "SELECT f.id, f.proxy_id AS assigned_proxy_id, f.project_id, f.name, f.notes, f.tags, f.blocklists, f.status, f.persona_id, f.fp_seed,
                     f.timezone, f.languages, f.overrides, f.start_urls, f.allow_no_proxy, f.last_opened_at,
                     pp.pool_id AS proxy_pool_id, pool.name AS proxy_pool_name,
                     p.name AS project_name,
@@ -2196,7 +2196,10 @@ impl Store {
 
         Ok(row.map(|r| {
             let sealed: Option<String> = r.get("px_pass");
+            let assigned: Option<String> = r.get("assigned_proxy_id");
             let mut profile = row_to_profile(r);
+            // A missing proxy row must not turn an assigned route into direct.
+            profile.proxy_id = assigned;
             if let Some(proxy) = profile.proxy.as_mut() {
                 proxy.password = sealed.map(|v| self.vault.open_value(&v));
             }
@@ -2603,6 +2606,21 @@ mod credential_tests {
             .await
             .unwrap();
         (dir, store, id)
+    }
+
+    #[tokio::test]
+    async fn missing_assigned_proxy_is_not_read_as_an_unassigned_direct_route() {
+        let (_dir, store, project, proxy_id) = super::proxy_pool_tests::fixture("missing-profile-route").await;
+        let mut profile = super::proxy_pool_tests::profile(&project, "missing assigned route");
+        profile.proxy_id = Some(proxy_id.clone());
+        profile.id = store.upsert_profile(&profile).await.unwrap();
+        sqlx::query("UPDATE proxies SET deleted_at=datetime('now') WHERE id=?")
+            .bind(&proxy_id).execute(&store.pool).await.unwrap();
+        let saved = store.profile(&profile.id).await.unwrap().unwrap();
+        assert_eq!(saved.proxy_id.as_deref(), Some(proxy_id.as_str()));
+        assert!(saved.proxy.is_none());
+        store.close_for_tests().await;
+        _dir.close().await;
     }
 
     /// The permission to open without a proxy has to survive being written and

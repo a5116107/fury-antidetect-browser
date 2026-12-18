@@ -5252,3 +5252,54 @@ acceptance; it becomes partial, not fully verified. Original57=28V/21P/8pending.
 Runtime homes, staging, owned processes and temporary embedded builds are
 reclaimed by their existing finally/Drop owners. Retain minimal evidence,
 qualified binaries, compatible build caches and protected historical objects.
+
+## 2026-12-19 AG03 interrupted-test scratch retained by host policy
+
+The full Windows Agent test process overflowed its default test-thread stack;
+boxing only the preview branch did not remove that outer caller stack cost.
+The two failed processes exited. Their owned scratch is identifiable by the
+matching creation times and exact test tag; each contains4 files/506576 bytes:
+
+- `C:/Users/Administrator/AppData/Local/Temp/fury-memory-test-01a28b13-73a0-7800-be0b-3bca7025414e`
+- `C:/Users/Administrator/AppData/Local/Temp/fury-memory-test-01a28b16-629a-7e31-8c7b-fa04983eb29b`
+
+The path-bounded native PowerShell Remove-Item attempt was rejected before
+execution by automatic approval review: `blocked by policy`. Both directories
+remain (8 files/1013152 bytes). No alternate tool, shell, move or delete retry.
+The host/operator releases the original deletion restriction; older unknown
+memory-test directories and prior protected objects remain untouched. Stack
+failure logs are minimal evidence; these directories are blocked task scratch,
+not reusable caches or a claim of reclaimed bytes.
+
+## 2026-12-19 AG03 official Firefox source and shared dispatch recovery
+
+PM38.15.14 extends the existing webstore/preview/native installer in place.
+AMO metadata and the immutable XPI share the environment exit/front relay;
+no system-proxy/direct fallback. Bounded streamed responses, official HTTPS
+redirects and public Firefox metadata bind ID/version/size/SHA256. Preview
+returns the reviewed bytes; confirmation never refetches. Reuse original Ask,
+revision/operation locks, native signature verification and normal close.
+No dependency, package cache, token manager or parallel store downloader.
+
+Real official ClearURLs1.28.0 through an authenticated two-hop route and actual
+WebViews1280/900 passed source/permissions/data/hash review, cancel, keyboard
+install/remove and a new Agent. Exact business page/Cookie/LS/IDB and peer
+survive. The long review now focuses without scrolling past identity. Runtime
+refresh updates only the editor's running snapshot and preserves draft fields.
+Store::profile keeps the saved proxy ID when its proxy row disappears, so
+store preview reports a missing route instead of treating it as direct.
+
+The enlarged async dispatcher exposed callers bypassing its existing boxed
+public boundary. Boxing only the preview did not fix the failing default-stack
+Windows test. IPC and in-process calls now all reuse dispatch_public; only its
+original body calls dispatch_action. No enlarged host stack or duplicate
+implementation. The original failing test and full Agent730/2oldIgnored pass;
+Desktop84, Clippy and TS pass. Native restart assertions now wait for the actual
+loaded document, not only an early session-tree URL. Original failures remain
+separate; no storage assertion was waived or data reseeded.
+
+Final identities and qualified commands/results are in gecko-amo-artifacts.json
+and PM38.15.14. AG03 remains partial for team/Linux. Original57=28V/21P/8pending.
+Owned runtime/staging/build scratch is reclaimed; the separately recorded two
+host-rejected test roots and older protected objects remain. No install/deploy
+or shared WSL/Docker restart is part of this delivery.

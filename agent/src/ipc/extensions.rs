@@ -73,14 +73,33 @@ impl Agent {
         let result = async {
             let id = str_param(params, "profile_id")?;
             let _operation = self.profile_operation(&id).await?;
+            let _route = self.route_lock.read().await;
             let profile = self.gecko_extension_profile(&id).await?;
             ensure!(
                 !self.running.lock().await.contains_key(&id),
                 coded("ext.restartHint")
             );
-            let package = package(params)?;
+            ensure!(params.get("files").is_none_or(Value::is_null) && params.get("path").is_none(), "ext.xpiInvalid");
+            let store = params.get("store_id").filter(|value| !value.is_null());
+            ensure!(store.is_some() != params.get("package_b64").is_some_and(|value| !value.is_null()), "ext.xpiInvalid");
+            let (package, source) = if let Some(store) = store {
+                let input = store.as_str().context("ext.xpiStoreInvalid")?;
+                crate::webstore::amo_id(input)?;
+                let front = self.store.front_proxy().await?.resolved()?;
+                ensure!(profile.proxy_pool_id.is_none()
+                    && (profile.proxy_id.is_none() || profile.proxy.is_some())
+                    && (profile.proxy.is_some() || profile.allow_no_proxy || front.enabled), "ext.xpiStoreRoute");
+                let proxy = profile.proxy.as_ref().map(|proxy| proxy.url());
+                let (package, source) = crate::webstore::fetch_amo(input, proxy.as_deref(), front.upstream()?).await?;
+                (package, Some(source))
+            } else {
+                (package(params)?, None)
+            };
             let revision = gecko::revision(&paths::profile_dir(&id), &profile, &package.id)?;
-            Ok(json!({"package":package,"expected_revision":revision}))
+            // Return the exact reviewed bytes, not a URL that could change
+            // between review and the existing permanent install operation.
+            let bytes = source.as_ref().map(|_| base64::engine::general_purpose::STANDARD.encode(&package.bytes));
+            Ok(json!({"package":package,"expected_revision":revision,"source":source,"package_b64":bytes}))
         }
         .await;
         result.map_err(extension_error)
@@ -206,6 +225,10 @@ fn extension_error(error: anyhow::Error) -> anyhow::Error {
             "ext.xpiVerifyFailed" => Some("ext.xpiVerifyFailed"),
             "ext.xpiOutcomeUnknown" => Some("ext.xpiOutcomeUnknown"),
             "ext.xpiMissing" => Some("ext.xpiMissing"),
+            "ext.xpiStoreInvalid" => Some("ext.xpiStoreInvalid"),
+            "ext.xpiStoreTooBig" => Some("ext.xpiStoreTooBig"),
+            "ext.xpiStoreIntegrity" => Some("ext.xpiStoreIntegrity"),
+            "ext.xpiStoreRoute" => Some("ext.xpiStoreRoute"),
             _ => None,
         });
     code.map_or_else(|| core_error(error), coded)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 
 interface Request {
@@ -38,6 +38,14 @@ export function useAsk(): {
   const [value, setValue] = useState("");
   const resolver = useRef<((v: string | null) => void) | null>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  const form = useRef<HTMLFormElement | null>(null);
+  useLayoutEffect(() => {
+    if (request?.scroll && request.placeholder === undefined) {
+      // Keep keyboard confirmation without jumping past the source and hash
+      // when an extension declares several screens of permissions.
+      form.current?.querySelector<HTMLButtonElement>("#ask-confirm")?.focus({preventScroll:true});
+    }
+  }, [request]);
 
   const ask = useCallback((req: Request) => {
     previousFocus.current = document.activeElement as HTMLElement | null;
@@ -65,6 +73,7 @@ export function useAsk(): {
       onMouseDown={(e) => e.target === e.currentTarget && settle(null)}
     >
       <form
+        ref={form}
         className="palette"
         style={request.scroll ? {maxHeight:"calc(100vh - 32px)",overflowY:"auto"} : {maxHeight:"none"}}
         role="dialog"
@@ -112,7 +121,7 @@ export function useAsk(): {
             className={request.danger ? "danger" : "primary"}
             // Autofocus goes to the input when there is one; otherwise the
             // action gets it, so Enter and Escape both work with no mouse.
-            autoFocus={request.placeholder === undefined}
+            autoFocus={request.placeholder === undefined && !request.scroll}
             disabled={request.placeholder !== undefined && !value.trim()}
           >
             {request.confirmLabel}

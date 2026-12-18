@@ -427,6 +427,8 @@ export interface XpiPreview {
     permissions: string[]; optional_permissions: string[]; content_scripts: string[];
     data_collection_required: string[]; data_collection_optional: string[] };
   expected_revision: string;
+  source?: string | null;
+  package_b64?: string | null;
 }
 
 /** One open account-recovery attempt (server recovery.rs). */
@@ -1783,8 +1785,8 @@ export const api = {
    *  Installing the same extension twice replaces it. */
   installExtension: (profileId: string, pkg: ExtensionPackage, consent?: {sha256:string;expectedRevision:string;ack:true}): Promise<Extension & { key_source?: KeySource }> =>
     cmd("install_extension", { profileId, ...pkg, ...consent }),
-  previewExtension: (profileId: string, packageB64: string): Promise<XpiPreview> =>
-    cmd("preview_extension", {profileId,packageB64}),
+  previewExtension: (profileId: string, source: {packageB64:string} | {storeId:string}): Promise<XpiPreview> =>
+    cmd("preview_extension", {profileId,...source}),
   /** Every extension on this machine, grouped by id, with the profiles it is in. */
   allExtensions: (): Promise<ExtensionEverywhere[]> => cmd<ExtensionEverywhere[]>("all_extensions"),
   /** The same, counting the team profiles named here as well. */

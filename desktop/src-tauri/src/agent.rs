@@ -166,6 +166,10 @@ fn answer_within(method: &str) -> Duration {
         // A team pending request includes a bounded 30s current-authority
         // round trip, normalization and encrypted receipt storage.
         "profile.cookies.pending" => Duration::from_secs(45),
+        // AMO metadata and the exact XPI each have a 300s network bound.
+        "extensions.preview" => Duration::from_secs(660),
+        // Native XPI changes temporarily launch, install/remove and close.
+        "extensions.install" | "extensions.remove" => BROWSER_START_BUDGET + Duration::from_secs(120),
         "core.switchProfile" | "core.restoreProfile" | "core.keepProfile" => Duration::from_secs(900),
         "proxies.checkImport" => Duration::from_secs(120),
         "proxies.importMany" => Duration::from_secs(900),
@@ -187,6 +191,14 @@ fn answer_within(method: &str) -> Duration {
 #[cfg(test)]
 mod synchronizer_deadline_tests {
     use super::*;
+    #[test]
+    fn extension_deadlines_cover_metadata_archive_and_native_lifecycle() {
+        assert!(answer_within("extensions.preview") > Duration::from_secs(2 * 300));
+        for method in ["extensions.install", "extensions.remove"] {
+            assert!(answer_within(method) >= BROWSER_START_BUDGET + Duration::from_secs(120));
+        }
+        assert_eq!(answer_within("extensions.list"), Duration::from_secs(30));
+    }
     #[test]
     fn batch_deadlines_outlast_per_member_budgets_without_widening_reads(){
         assert!(answer_within("mirror.layout")>Duration::from_secs(16*5));

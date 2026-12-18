@@ -626,8 +626,18 @@ Other open environments keep running. A changed environment or installed
 extension invalidates the preview; review it again. If an operation or normal
 close is unconfirmed, inspect the actual environment before retrying. The
 global Extensions section also lists these native installations; Chromium
-login-state copying stays disabled for native Firefox IDs. Firefox store
-downloads, team editing and Linux qualification remain separate work.
+login-state copying stays disabled for native Firefox IDs.
+
+In the environment editor, **Mozilla Add-ons link, slug or native ID** accepts
+an official Firefox Add-ons link, its slug, or its native extension ID. The
+metadata and original XPI download use this environment's fixed proxy and
+configured front proxy. Without a proxy, allow direct access first; a profile
+using an unassigned proxy pool needs a fixed exit for this download. Fury checks
+the public Mozilla metadata against the package ID, version, size and SHA256.
+The existing review shows the official source and all declared permissions.
+Confirmation installs those exact bytes without downloading again; cancellation
+does not open the browser. Team editing, copying and Linux qualification remain
+separate work.
 
 For Chromium, **Extensions → Copy with login…** replaces the chosen extension
 and its storage in each selected destination. Close the source and destination

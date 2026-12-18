@@ -4310,8 +4310,8 @@ pub async fn extensions(profile_id: String) -> R<serde_json::Value> {
 }
 
 #[tauri::command]
-pub async fn preview_extension(profile_id: String, package_b64: String) -> R<serde_json::Value> {
-    Ok(crate::agent::call("extensions.preview", serde_json::json!({"profile_id":profile_id,"package_b64":package_b64})).await?)
+pub async fn preview_extension(profile_id: String, package_b64: Option<String>, store_id: Option<String>) -> R<serde_json::Value> {
+    Ok(crate::agent::call("extensions.preview", serde_json::json!({"profile_id":profile_id,"package_b64":package_b64,"store_id":store_id})).await?)
 }
 
 /// `package_b64` is the original .crx/.zip/.xpi chosen in the webview, `files`

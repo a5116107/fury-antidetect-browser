@@ -4332,6 +4332,84 @@ Desktop `8b5918608fdd8650dd16c5faab3cac0ae07aef73f7b2f103f4aa498769515e27`，
 真实资格继续作为原AG03验收，AG01／02原生锁定策略和AG04原生Playwright仍开放。
 本次交付只含源码、隔离构建和用户Fork同步，未安装或部署。
 
+#### 38.15.14 AG03 Firefox 官方商店来源合同（2026-12-19）
+
+在 §38.15.13 的本地签名安装上原位补齐 AMO 来源。现有环境编辑器按引擎解释商店输入：
+Firefox 接受 AMO slug／原生 ID／官方 Firefox addon URL；Chromium 保持原商店流程。
+复用同一 webstore 下载客户端、原环境代理 relay 和前置代理，禁止隐式系统代理或失败直连。
+Gecko 只为库中已停止的本地环境下载；缺失代理、未允许直连或尚未分配的代理池明确拒绝，
+不为下载暗中分配新出口。团队与跨环境复制仍遵循原权限边界。
+
+只从 HTTPS addons.mozilla.org 的 v5 详情和官方文件路径获取公开 Firefox 扩展；
+校验响应类型／公开状态、Firefox 兼容声明、文件大小／SHA256、原包 Gecko ID／版本。
+下载逐块限长，详情最多 2MiB，包沿原 128MiB 上限；重定向受官方来源白名单和跳数约束。
+桌面等待覆盖详情／包各300秒及原生启动／安装／正常关闭的原有上界；普通列表保持30秒。
+远端文本作为数据处理，不执行 HTML。网络／元数据／完整性失败不启动浏览器或改写库存。
+
+预览返回已下载的原始包与来源；共用现有 Ask 展示 AMO 来源、完整权限和哈希。
+确认提交内存中的同一包，不二次下载，不引入缓存／token 管理器；取消／环境切换丢弃原包。
+原生永久安装、当前环境修订、签名验证、正常关闭与独立库存检查沿既有实现。
+不改现有确认样式或布局；文案和输入行为在原控件内替换。
+
+验收包括有界网络／来源／元数据／哈希／ID／版本拒绝、特殊字符代理回归、真实官方
+下载经指定出口、取消无写入、实际 WebView 商店输入及确认安装／卸载、业务数据与另一
+环境保留。复用已通过且身份匹配的本地 XPI 验收；Linux 仍待 Ubuntu 恢复，AG03 的
+团队／完整平台验收保持开放。真实 AMO 下载与本地协议夹具分别标明，不相互替代。
+
+Windows 官方来源完整切片已在真实 Agent／Camoufox159／原生桌面验证。使用 AMO v5
+公开详情与官方原始 ClearURLs1.28.0（1,226,057B，SHA256
+`693601ba1f21c6940374f76acc2dd4bd3201869b0fe10ab1b927b593ee2508d1`）。
+真实下载经过带特殊字符密码的环境出口和前置代理两跳；拒绝未允许的直连、非官方链接、
+混合来源和错误认证，失败没有直连降级或库存写入。确认精确绑定已读原包，不二次请求
+商店；原生签名／active 状态、普通重开／新 Agent、卸载及另一环境保留通过。
+
+原生编辑器1280浅色／900深色验证官方链接输入、非法来源后修正、完整来源／权限／
+数据收集／哈希预览、Escape 取消、Enter 永久安装与卸载。取消／失败保留输入，
+运行状态刷新保留未保存的表单草稿。长列表首次显示从来源及原包身份开始，键盘
+确认仍可用；复核了实际截图，未改现有样式或隐藏声明。原本地 XPI 两入口的安装／
+篡改失败／正常关闭／全局列表和复制边界也通过。业务页、Cookie、LocalStorage、
+IndexedDB 及独立 peer 在完整流程后精确读回。
+
+此次同时修复同一路径的缺口：Store::profile 保留缺失代理的原绑定，避免其变成
+“未指定代理”；IPC／内部调用统一经过原 dispatch_public 堆上入口，不再绕开已有
+异步栈保护；编辑器随已授权刷新更新 running 状态，不沿用短暂安装中的旧快照；
+桌面响应预算覆盖实际商店下载与原生生命周期。替换共享下载逻辑，无新产品依赖、
+并列下载器、包缓存或 token 管理器。
+
+```text
+cargo test --locked --offline -p fury-agent -- --test-threads=1
+730 passed; 0 failed; 2 existing ignored
+cargo test --locked --offline -p fury-desktop -- --test-threads=2
+84 passed; 0 failed
+cargo clippy --locked --offline -p fury-agent -p fury-desktop --all-targets -- -D warnings
+exit 0
+GECKO_AMO_REAL_STORE: PASS
+GECKO_AMO_NATIVE_1280: PASS
+GECKO_AMO_NATIVE_900: PASS
+GECKO_XPI_MANAGED_RESTART_REMOVE: PASS
+GECKO_SIGNED_XPI_CLEANUP: PASS
+```
+
+最终 Chromium 两尺寸原生 CRX／目录替换、20坏包、复制／登录状态回滚、运行保护与
+新 Agent 持久化也通过（`gecko-amo-chromium-native.log`），自有运行目录回收。
+
+商店6项、扩展33项、缺失代理／原失败栈用例，以及 TypeScript、Rust 变更格式、
+Python AST／Ruff E9/F、Node 语法检查通过；全量730也覆盖最终 Rust 改动。
+最终 Agent／侧车 `7c7ced5be493cb0ffed4857a31e00ad127f81b5ed2fd7a10d1b6bf1e46d57458`，
+Desktop `8891ecee45732d924a8a9dab3995c16674d152836c41eaccb855966ca45a8db4`，
+实际入口 `index-Cnq5tRFX.js`。可复现命令沿 §38.15.13，索引换为
+`dist-win/gecko-amo-index.html`，追加 `--gecko-store-addon clearurls`。
+来源、构建输入、结果和历史失败分别绑定在 `dist-win/gecko-amo-artifacts.json`。
+
+原全量栈溢出、仅 boxing 预览仍溢出、漏改两处多行调用的编译失败、编辑器旧运行态、
+页面恢复仅等待 URL 的提前读取，以及长权限列表自动滚到末尾的原截图分开保留。
+恢复验证现在等待实际文档 URL／complete／title 再读原数据，没有重新种入数据或放宽
+Cookie／LS／IDB 断言。自有运行／staging／内嵌构建目录随原所有者回收；两处栈溢出
+测试 scratch 合计8文件／1,013,152B 的原生删除被宿主自动审批 `blocked by policy`
+拒绝，精确路径和释放条件已记 DECISIONS，保留且不换工具重试。历史拒删对象保持。
+AG03 的团队和 Linux 原验收继续开放，原始57=28V/21P/8pending不变；本次没有安装、
+部署、替换已装内核或重启共享 WSL／Docker。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、
