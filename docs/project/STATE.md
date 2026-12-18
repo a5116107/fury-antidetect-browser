@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/19P/10pending; original acceptance retained.
-AG01 endpoint isolation Windows PASS(PM38.15.7): old16299c8 locked-marker cross-control confirmed; sole Gecko launcher rejects failed invalidation before spawn; ignored IPC delete removed. Agent712/0failed/2oldIgnored; strictClippy/Ruff/Node PASS; Agent=sidecar391308e7/Desktopfa7fe6e0/entryCO6BBUBt. Locked/path/recovery, native1280/900 failure+Enter retry, peer page/Cookies/run/lease retention, full dual-core/private bridge+cleanup PASS. Evidence gecko-endpoint-*; delivery in Git. Prior copy16299c8/team922f8c0 synced. Signed-XPI original download pending(PM38.15.7); next AG01 limits -> AG02-04; cache-wipe/full permissions open. Linux waits Ubuntu; keep Docker/no shared WSL restart. AG13 two-host/AG09 tracing choice open; AG11 verified.
+AG01 signed-XPI Windows PASS(PM38.15.8): Mozilla original7607B/SHA1594dd69; native permanent/signature2; tamper+unsigned refused/original bytes retained; new-Agent reopen/temporary removal/permanent uninstall/peer page+Cookies+run/cleanup PASS. Existing extension verifier extended; product Firefox/team gates retained. Agent391308e7 unchanged;712+strictClippy reused. Evidence gecko-xpi-*; next inspect observed headless session restore then AG01 limits/AG02-04. Endpoint isolation(PM38.15.7), copy16299c8/team922f8c0 synced. Full permissions/partition/cache wipe open. Linux waits Ubuntu; keep Docker/no shared WSL restart. AG13 two-host/AG09 tracing choice open;AG11 verified.
 Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycache__/verify-ai.cpython-311.pyc; health-z15hsy2_/health-eqptiybs and new fury-profile-team-mu929ufi under %TEMP%: original native delete rejected blocked-by-policy. New root's browser closed normally. Host/operator releases original deletion; no alternate retry. Other owned fixtures reclaimed; unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -47,9 +47,10 @@ Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycac
 - EW21 Chromium replace/restore and clean dual-core copy pass; Firefox deterministic
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
-- AG01–04 startup/system/config, extension targets and current team launch hardening
-  Windows PASS (§§38.15–.7); copy recovery/endpoint isolation verified; complete qualification, encrypted team handoff/
-  permissions, extensions, Playwright connection and actual page/user flows.
+- AG01–04 startup/system/config/team launch and extension copy/endpoint isolation
+  Windows PASS (§§38.15–.7). Original signed-XPI permanent/reopen/reject/uninstall
+  Windows PASS (§38.15.8); product gates retained. Complete dual-platform qualification,
+  encrypted team handoff/permissions, extension management/Playwright/page flows.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.
   Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.

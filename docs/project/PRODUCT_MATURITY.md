@@ -3958,6 +3958,45 @@ SHA256 `e2df503cce7cf5069130618c349695f62bdddb9eb8c189156d027269ae4ae267`。
 Linux 等待写成全局停工。最小摘要 `dist-win/gecko-xpi-qualification.json`；
 未修改内核原文件、关闭签名检查或把第三方包纳入产品依赖。
 
+#### 38.15.8 原始签名 XPI 的永久安装资格合同（2026-12-18）
+
+沿 AG01／AG03 原验收，复用现有扩展验证器及独立 Agent／内核链接，增加可单独
+执行的签名包资格检查。使用 Mozilla WebDriver 上游原始 `signed.xpi`：Git blob
+`5d94034364350a31e1bb7b11d27eb26464d49aa0`，7,607B，SHA256
+`1594dd69f74fb8d0ae29744353fd59ae3871f93fa0ac1523ad5442448e072f50`。
+仅验证该固定公开样本，不引入扩展产品依赖。验证器校验输入摘要及签名元数据，
+通过真实 BiDi 永久安装；正常关闭／新 Agent 重开后独立读取原生安装状态并卸载。
+构造同 ID 的篡改签名包与未签名包，要求原生拒绝且原版本／包摘要保留；另一环境
+独立运行且页面／Cookie 保留。对照临时安装须在重开后消失，避免把临时支持误判为
+永久支持。所有浏览器与 staging 随原 fixture 所有者回收，实际运行输出留在
+`dist-win/gecko-xpi-*`。本项不开放产品扩展入口或团队权限；两平台资格分别验收，
+Windows 通过不代替 Ubuntu 或 AG03 的管理界面／商店／回滚完整合同。
+
+Windows 实测通过：正常关闭后 `extensions.json` 报 active=true／signedState=2，
+安装目录中的 XPI 字节摘要与原包一致；同 ID 篡改／去签名更新被原生拒绝，原版本
+与包摘要保留；新 Agent／浏览器重开仍为原签名版本，临时对照已消失；卸载在再次
+重开后保持。扩展操作期间另一运行环境的页面／Cookie／运行态保留；新 Agent
+独立读回其 Cookie 后关闭自有浏览器。命令：
+
+```powershell
+python -B tools/verify-extension-install.py --agent target/debug/fury-agent.exe `
+  --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" `
+  --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" `
+  --qualify-gecko-xpi dist-win/fixtures/mozilla-webdriver-signed.xpi
+```
+
+输出 PERMANENT／FAILURE_PRESERVATION／RESTART_UNINSTALL／CLEANUP 四项 PASS；
+Agent SHA256=391308e7d3c5033a2d7c75c5f48c1463c2de6e4ba7b53e6c09f42d3c349c3585。
+Ruff E9/F、Python AST 通过；本项未改 Rust，复用同产物 712 通过／2 既有忽略结果。
+最小结果 `dist-win/gecko-xpi-windows-qualification.json`，完整输出
+`gecko-xpi-permanent-windows.log`。独立 home／浏览器／Agent／代理／staging 和内核
+链接均已回收，安装内核保持原样。保留初次默认 GBK 元数据读取失败、非整数 Cookie
+期限拒绝和额外无界面标签恢复失败证据；最终检查使用 UTF-8／整数期限，并将标签
+重启恢复与本次扩展持久性分开。无界面业务标签重开仍须独立核查，不记为通过。
+原 UBO 大包在 232 秒仅收到 4,194,304B，按总时限结束且未落半包；本次 Mozilla
+原始签名样本已解除“所有签名 XPI 是否均被拒绝”的资格未知，UBO 原包保持未测。
+AG01／AG03 父验收与全局 57=28V/19P/10pending 保留。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

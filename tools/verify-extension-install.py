@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import runpy
 import shutil
+import time
 import uuid
 import zipfile
 
@@ -35,6 +36,159 @@ def archive(files, compression=zipfile.ZIP_DEFLATED):
         for name, contents in files.items():
             target.writestr(name, contents)
     return buffer.getvalue()
+
+
+def qualify_signed_gecko(args):
+    """Separate native permanent qualification from Fury's product support."""
+    payload = args.qualify_gecko_xpi.read_bytes()
+    digest = hashlib.sha256(payload).hexdigest()
+    assert digest == args.gecko_xpi_sha256, 'Signed fixture must match its independently published digest'
+    with zipfile.ZipFile(io.BytesIO(payload)) as package:
+        manifest = json.loads(package.read('manifest.json'))
+        assert {'META-INF/manifest.mf', 'META-INF/mozilla.rsa'} <= set(package.namelist())
+        files = {name: package.read(name) for name in package.namelist()}
+    extension = manifest['browser_specific_settings']['gecko']['id']
+    version = manifest['version']
+    label = 'windows' if os.name == 'nt' else 'linux'
+    summary = dict(core='camoufox-159.0-beta.43', sha256=digest, extension=extension, version=version,
+                   platform=label, scope='native qualification; Fury product extensions remain gated')
+    print('GECKO_SIGNED_XPI_AGENT_SHA256', hashlib.sha256(args.agent.read_bytes()).hexdigest(), flush=True)
+    with HELPERS['fixture_home']('fury-gecko-xpi-') as directory, contextlib.ExitStack() as stack:
+        home = Path(directory)
+        stack.enter_context(HELPERS['fixture_core'](home, args.gecko_root))
+        scratch = home / 'scratch'
+        scratch.mkdir()
+        package = scratch / 'original.xpi'
+        package.write_bytes(payload)
+        tampered = scratch / 'tampered.xpi'
+        tampered.write_bytes(archive({**files, 'manifest.json': json.dumps({**manifest, 'version': '99.0'}).encode()}))
+        unsigned = scratch / 'unsigned.xpi'
+        unsigned.write_bytes(archive({name: body for name, body in files.items() if not name.startswith('META-INF/')}))
+        temporary_id = f'{uuid.uuid4()}@fury.invalid'
+        temporary_manifest = {**manifest, 'browser_specific_settings': {'gecko': {'id': temporary_id}}}
+        temporary = scratch / 'temporary.xpi'
+        temporary.write_bytes(archive({'manifest.json': json.dumps(temporary_manifest).encode()}))
+        origin = stack.enter_context(HELPERS['serve'](HELPERS['origin']('198.18.0.1')))
+        front = stack.enter_context(HELPERS['serve'](HELPERS['proxy']('fixture', 'fixture', {'check.invalid:80': origin.server_address})))
+        agent = HELPERS['Agent'](args.agent.resolve(), args.core.resolve(), home)
+        agent.env.update(TEMP=str(scratch), TMP=str(scratch), TMPDIR=str(scratch))
+        profiles = []
+
+        @contextlib.contextmanager
+        def browser(profile):
+            opened = agent.call('profile.launch', dict(id=profile, cdp=True, headless=True))
+            try:
+                with contextlib.closing(WS(opened['bidi_endpoint'], timeout=20)) as wire:
+                    wire.call('session.new', dict(capabilities={}))
+                    try:
+                        yield wire
+                    finally:
+                        wire.call('session.end')
+            finally:
+                assert not agent.call('profile.stop', dict(id=profile)).get('forced'), 'Only a normal browser close qualifies persistence'
+
+        def native_record(profile, present):
+            root = home / 'profiles' / profile
+            data = json.loads((root / 'extensions.json').read_text(encoding='utf-8'))
+            records = [row for row in data['addons'] if row['id'] == extension]
+            assert len(records) == int(present), 'Native addon inventory matches the requested operation'
+            if present:
+                record = records[0]
+                assert record['version'] == version and record['active'] and not record['appDisabled'] and not record['userDisabled']
+                assert record['signedState'] >= 2, 'Native signature verification must remain enabled'
+                stored = Path(record['path']).resolve()
+                assert stored.is_relative_to(root.resolve()) and stored.is_file()
+                assert hashlib.sha256(stored.read_bytes()).hexdigest() == digest, 'Permanent storage preserves the signed archive byte for byte'
+                return {key: record[key] for key in ('version', 'active', 'signedState', 'userDisabled', 'appDisabled')}
+
+        try:
+            agent.start()
+            agent.call('network.front_proxy.set', dict(enabled=True, kind='http', host='127.0.0.1',
+                       port=front.server_address[1], username='fixture', password='fixture'))
+            persona = next(p['id'] for p in agent.call('personas.list') if p['os'].startswith('Windows '))
+            fields = dict(id='', project_id=None, notes='', tags=[], status='', persona_id=persona, fp_seed=880,
+                          proxy_id=None, allow_no_proxy=True, timezone='Etc/UTC', languages=['en-US'],
+                          start_urls=[], overrides={'core_version': summary['core']}, last_opened_at=None)
+            profiles = [agent.call('profiles.upsert', {**fields, 'name': f'Signed XPI fixture {index}', 'fp_seed': 880 + index})['id']
+                        for index in range(2)]
+            target, peer = profiles
+            peer_cookie = dict(name='extension_peer', value='FIXTURE_PEER_COOKIE', domain='check.invalid', path='/',
+                               expires=int(time.time()) + 3600, httpOnly=True, secure=False, sameSite='Lax')
+            agent.call('profile.launch', dict(id=peer, cdp=True, headless=True))
+            agent.call('page.navigate', dict(id=peer, url='http://check.invalid/browse/extension-peer'))
+            agent.call('profile.cookies.import', dict(id=peer, cookies=[peer_cookie]))
+            peer_page = agent.call('page.read', dict(id=peer))
+            peer_cookies = agent.call('profile.cookies.export', dict(id=peer))['cookies']
+
+            def peer_unchanged():
+                assert peer in agent.call('status')['running']
+                page = agent.call('page.read', dict(id=peer))
+                assert (page['url'], page['title']) == (peer_page['url'], peer_page['title'])
+                assert agent.call('profile.cookies.export', dict(id=peer))['cookies'] == peer_cookies
+                inventory = json.loads((home / 'profiles' / peer / 'extensions.json').read_text(encoding='utf-8'))
+                assert not any(row['id'] in (extension, temporary_id) for row in inventory['addons'])
+
+            with browser(target) as wire:
+                assert wire.call('webExtension.install', {'extensionData': {'type': 'archivePath', 'path': str(package)},
+                                                        'moz:permanent': True}) == {'extension': extension}
+            summary['installed'] = native_record(target, True)
+            peer_unchanged()
+            print('GECKO_SIGNED_XPI_PERMANENT: PASS (publisher bytes; native signature state; normal close; independent peer page/Cookie/run retained)', flush=True)
+            with browser(target) as wire:
+                for candidate in (tampered, unsigned):
+                    try:
+                        wire.call('webExtension.install', {'extensionData': {'type': 'archivePath', 'path': str(candidate)},
+                                                           'moz:permanent': True})
+                    except RuntimeError as error:
+                        assert str(error).startswith('webExtension.install: invalid web extension'), 'Native signature rejection is required'
+                    else:
+                        raise AssertionError('A tampered/unsigned permanent addon must be rejected')
+                assert wire.call('webExtension.install', {'extensionData': {'type': 'archivePath', 'path': str(temporary)}}) == {'extension': temporary_id}
+            summary['after_rejected_updates'] = native_record(target, True)
+            peer_unchanged()
+            print('GECKO_SIGNED_XPI_FAILURE_PRESERVATION: PASS (same-ID tamper/unsigned updates refused; original version/hash/active state preserved; temporary unsigned control accepted)', flush=True)
+            agent.call('profile.stop', dict(id=peer))
+            first_pid = agent.process.pid
+            agent.stop()
+            agent.start()
+            assert agent.process.pid != first_pid
+            with browser(target) as wire:
+                try:
+                    wire.call('webExtension.uninstall', {'extension': temporary_id})
+                except RuntimeError as error:
+                    assert str(error).startswith('webExtension.uninstall: no such web extension')
+                else:
+                    raise AssertionError('A temporary addon must disappear after a normal restart')
+                summary['after_new_agent'] = native_record(target, True)
+                assert wire.call('webExtension.uninstall', {'extension': extension}) == {}
+            native_record(target, False)
+            with browser(target) as wire:
+                try:
+                    wire.call('webExtension.uninstall', {'extension': extension})
+                except RuntimeError as error:
+                    assert str(error).startswith('webExtension.uninstall: no such web extension')
+                else:
+                    raise AssertionError('A permanent uninstall must persist after restart')
+            native_record(target, False)
+            assert agent.call('profile.cookies.export', dict(id=peer))['cookies'] == peer_cookies
+            assert peer not in agent.call('status')['running'], 'Closed peer data read uses and closes only its own browser'
+            inventory = json.loads((home / 'profiles' / peer / 'extensions.json').read_text(encoding='utf-8'))
+            assert not any(row['id'] in (extension, temporary_id) for row in inventory['addons'])
+            print('GECKO_SIGNED_XPI_RESTART_UNINSTALL: PASS (new Agent/native browser retains signed version; temporary control gone; uninstall persists on another restart; peer Cookie/isolation retained)', flush=True)
+            summary['result'] = 'pass'
+        except Exception:
+            if (home / 'runtime.log').is_file():
+                (HERE.parent / f'dist-win/gecko-xpi-{label}-agent-failure.log').write_bytes((home / 'runtime.log').read_bytes()[-24000:])
+            raise
+        finally:
+            if agent.process and agent.process.poll() is None:
+                with contextlib.suppress(Exception):
+                    for profile in agent.call('status')['running']:
+                        agent.call('profile.stop', dict(id=profile))
+            agent.stop()
+    assert not home.exists(), 'Owned native qualification fixtures are reclaimed'
+    (HERE.parent / f'dist-win/gecko-xpi-{label}-qualification.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
+    print('GECKO_SIGNED_XPI_CLEANUP: PASS (owned browsers/Agent/relay/staging/link/fixture reclaimed; installed core retained)', flush=True)
 
 
 def crx(payload, key):
@@ -445,8 +599,16 @@ if __name__ == '__main__':
     parser.add_argument('--core', type=Path, required=True)
     parser.add_argument('--desktop', type=Path)
     parser.add_argument('--gecko-root', type=Path)
+    parser.add_argument('--qualify-gecko-xpi', type=Path, help='Run native signed permanent-XPI qualification separately from product support')
+    parser.add_argument('--gecko-xpi-sha256', default='1594dd69f74fb8d0ae29744353fd59ae3871f93fa0ac1523ad5442448e072f50',
+                        help='Independently verified signed archive digest; default pins the Mozilla WPT signed fixture')
     parser.add_argument('--build-ui', action='store_true')
     args = parser.parse_args()
     if args.build_ui and not args.desktop:
         parser.error('--build-ui requires --desktop')
-    run(args)
+    if args.qualify_gecko_xpi and not args.gecko_root:
+        parser.error('--qualify-gecko-xpi requires --gecko-root')
+    if args.qualify_gecko_xpi:
+        qualify_signed_gecko(args)
+    else:
+        run(args)

@@ -4869,3 +4869,34 @@ until the developer obtains the digest-matching publisher artifact. Metadata
 and local manifest results stay in dist-win/gecko-xpi-qualification.json.
 No signature-disable setting, modified core or new product dependency is added.
 This single resource wait does not freeze other original Firefox/security work.
+
+## 2026-12-18 — Original signed Gecko XPI qualifies on Windows
+
+The GitHub asset endpoint returned the correct media type/size but delivered
+only4194304 of6343923 bytes in232s. End its bounded transfer without publishing
+a partial UBO archive. Use Mozilla's original7607B WPT signed.xpi instead;
+Git blob5d94034364350a31e1bb7b11d27eb26464d49aa0 and independently verified
+SHA2561594dd69f74fb8d0ae29744353fd59ae3871f93fa0ac1523ad5442448e072f50
+identify the exact specimen. No new package, modified core or signature-disable
+setting is introduced.
+
+Extend the existing extension verifier in place with a native qualification
+mode. Actual Agent391308e7/Camoufox159 Windows installs permanently; native
+inventory reports active/signedState2 and byte-identical stored XPI. Same-ID
+tampered and unsigned updates fail natively while the original version/hash
+survives. A replacement Agent/browser retains the signed addon and loses the
+temporary unsigned control. Permanent uninstall survives another restart.
+The live peer's page/Cookies/run remain unchanged during addon operations;
+its Cookie persists through the new Agent. Normal Stop, owner teardown and
+fixture absence prove own browsers/Agent/relay/staging/link cleanup.
+
+Keep early failures: native Firefox metadata is UTF-8, not Windows' default
+GBK; the legacy Cookie adapter deliberately rejects fractional expiry; ordinary
+headless business-tab restoration across process restart did not pass and
+remains a separate observation, not an extension persistence requirement.
+Ruff E9/F and Python AST pass; unchanged Rust production code reuses712 passed,
+2 existing ignored and strictClippy. Evidence lives in dist-win/gecko-xpi-*;
+command/results are in PRODUCT_MATURITY38.15.8. Docker read-only status is
+healthy; no Fury container/image was available to replace Ubuntu's native
+environment. No shared WSL restart, install or deployment. Full AG01/AG03 and
+57=28V/19P/10pending remain open; product Firefox/team gates remain enforced.
