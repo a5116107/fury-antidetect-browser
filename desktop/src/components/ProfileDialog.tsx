@@ -218,6 +218,8 @@ export function ProfileDialog({
   );
   const needsProject = !editing && target === "team" && !projectId;
   const fileIn = editing ? editing.project_id : (projectId ?? (needsProject ? pickedProject || null : null));
+  const teamCorePermissions = editing?.permissions ?? teamProjects.find(p => p.id === fileIn)?.permissions ?? [];
+  const geckoTeamDenied = target === "team" && (!teamCorePermissions.includes("export_cookies") || !teamCorePermissions.includes("reveal_secrets"));
   const grouping = useCreatedProfileGroup(editing ? null : creationGrouping, fileIn, target);
   const onClose = () => {if (!busy) void grouping.close(closeDialog);};
   const [personas, setPersonas] = useState<Persona[]>([]);
@@ -730,7 +732,7 @@ export function ProfileDialog({
                   <label htmlFor="p-core-version">{t("core.selection")}</label>
                   <div><select id="p-core-version" value={overrides.core_version??""} disabled={!coreInventory||!!editing?.running||machineLocked} onChange={e=>setOv({core_version:e.target.value||undefined,...(isGeckoVersion(e.target.value)?{memory_gb:undefined,gpu:undefined,netinfo:undefined}:{})})}>
                     <option value="" disabled={!!editing&&coreBaseline.startsWith("camoufox-")}>{t("core.followDefault")}</option>
-                    {[...new Set([...(coreInventory?.installed.filter(r=>r.valid).map(r=>r.version)??[]),...(overrides.core_version?[overrides.core_version]:[])])].map(v=><option key={v} value={v} disabled={(target==="team"&&isGeckoVersion(v))||(!!editing&&isGeckoVersion(v)!==isGeckoVersion(coreBaseline))}>{engineName(v)}</option>)}
+                    {[...new Set([...(coreInventory?.installed.filter(r=>r.valid).map(r=>r.version)??[]),...(overrides.core_version?[overrides.core_version]:[])])].map(v=><option key={v} value={v} disabled={(geckoTeamDenied&&isGeckoVersion(v)&&v!==coreBaseline)||(!!editing&&isGeckoVersion(v)!==isGeckoVersion(coreBaseline))}>{engineName(v)}</option>)}
                   </select><p className="hint">{t("core.selectionHint")}</p>{overrides.core_version?.startsWith("camoufox-")&&<p className="hint">{t("core.geckoHint")}</p>}<p className="hint">{t("core.manageHint")}</p>
                     {!coreInventory&&!coreLoadError&&<p role="status">{t("core.loading")}</p>}
                     {coreLoadError&&<div role="alert"><p className="error">{coreLoadError}</p><button onClick={()=>setCoreLoadAttempt(n=>n+1)}>{t("core.reload")}</button></div>}
@@ -1481,7 +1483,7 @@ export function ProfileDialog({
           </button>
           <button
             className="primary"
-            disabled={identityOnly || grouping.pending || grouping.busy || busy || coreChanging || coreDirty || (target === "team" && isGecko) || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
+            disabled={identityOnly || grouping.pending || grouping.busy || busy || coreChanging || coreDirty || (!editing && geckoTeamDenied && isGecko) || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
             onClick={save}
           >
             {busy ? t("ui.saving") : editing ? t("ui.save") : t("ui.create")}

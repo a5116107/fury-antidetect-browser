@@ -481,7 +481,12 @@ the lock changes while startup is waiting, launch stops and keeps any existing
 local recovery data. An updated reachable team server is required for this
 check; an older or unavailable server does not grant full local permissions.
 This does not erase data already cached on the member's machine. Firefox team
-handoff remains pending its separate permissions and preservation checks.
+opening uses the same current-rights and exact-lock checks and requires both
+Cookie export and secret-reveal permissions. Windows handoff between independent
+clients preserves the business tab, authentication Cookies, LocalStorage and
+IndexedDB. Firefox rejects launches requiring DevTools lock, data-export lock,
+autofill-only secrets or erase-on-exit before downloading or replacing local
+profile data. Those restrictions and Linux qualification remain open.
 
 ### One profile, one person at a time
 
@@ -572,9 +577,10 @@ that profile's file and retry the action; **Websites & data → Refresh** retrie
 Cookie read. Other running profiles keep their pages and Cookies. A normal
 opening without automation does not need that endpoint file.
 
-Chromium extensions, the Chromium window synchronizer and encrypted team
-handoff retain their Chromium boundary; they are not advertised as Firefox
-features. File/folder installation, Web Store installation and extension copies
+Chromium extensions and the Chromium window synchronizer retain their engine
+boundary. Firefox encrypted team handoff uses the existing organisation keys and
+launch lock with the permissions described above. File/folder installation,
+Web Store installation and extension copies
 exclude Firefox targets before writing. Mixed batches still process supported
 Chromium targets independently. If an older version assigned a Chromium
 extension to Firefox, open **Extensions & disk** or the editor's **Extensions**
@@ -1242,8 +1248,9 @@ this review and verified import. Portable input uses Firefox's default store;
 input carrying native Firefox provenance retains its container, first-party
 domain and top-level partition. Unsupported or unknown provenance stays
 incompatible. Combined first-party isolation and CHIPS records remain read-only;
-they are not flattened into the default store. Firefox team handoff and
-next-start imports retain their separate qualification requirements.
+they are not flattened into the default store. Firefox team opening also checks
+the current export and secret-reveal rights. Team Firefox next-start imports
+retain their separate qualification requirements.
 
 
 ## Exporting a precise Cookie range

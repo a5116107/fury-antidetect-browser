@@ -4968,3 +4968,35 @@ reuse38932c3/Agent33ac6f7f717 passed2 old ignored/strictClippy/native-desktop
 evidence, rather than rerunning the same broad suite for a verifier-only edit.
 This completes this Windows native-control observation, not all AG01/AG02
 browser restrictions, Ubuntu qualification or original57-task acceptance.
+
+## 2026-12-19 — Qualify Windows Firefox team handoff in the original sync path
+
+Replace the unconditional Gecko team rejection with one shared native-capability
+check at IPC preflight and the actual launcher. Current server actor/grant/exact
+lease still decide restrictions; unsupported DevTools/export/autofill-only/wipe
+requirements fail before egress, bundle fetch or profile writes. This rejection
+is not implementation of those restrictions. Existing Firefox profile notes
+remain editable; new team Firefox requires export_cookies and reveal_secrets.
+
+The old binary fails full-rights startup with core.teamUnsupported. The new
+binary passes real disposable PostgreSQL/two independent Agent+vaults: business
+tab/auth Cookie/LocalStorage/IndexedDB owner-member-owner, encrypted FURY-BN1
+storage, wrong-key recovery preservation, no borrowed runtime endpoint, current
+revoke/actor/force-lock fences, lost-lease no-publish/local-recovery and peer
+preservation. Actual two native clients additionally pass ordinary creation,
+Start and switch/Stop, two-way Cookies, light1280/dark900 edit/keyboard Save with
+independent REST readback, disabled unsupported selection, refusal/released lock
+and retained owner reopening. Original Chromium/team/account-org regressions pass.
+
+Commands and evidence live in PRODUCT_MATURITY38.15.11 and dist-win/gecko-team-*.
+Full Agent718 passed/0 failed/2 existing ignored; strict Clippy exits0; sidecar
+rebuilt. Actual native entry is index-DmmZaNwh.js; Agent/sidecar8539b5a0 and
+Desktop76cf6358 full hashes/source identities in gecko-team-artifacts.json.
+The native verifier bounds its enlarged run, retains the real embedded index
+and restores the actually observed original grant. Removed the obsolete total
+team-denial test/UI guards and updated the original RBAC/sync/user-help claims.
+New PG/browsers/Agents/core links and temporary builds were reclaimed, other
+Docker services and installed settings preserved. AG02 pending -> partial:
+Windows ordinary handoff is complete, sensitive restrictions/cancel and Linux
+remain. AG14 team next-start, AG03/04 and original totals57=28V/20P/9pending stay
+open. Protected historical cleanup waits remain unchanged.

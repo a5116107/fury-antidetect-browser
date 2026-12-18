@@ -43,55 +43,58 @@ def free_port():
 def native_client(args, home, front, helpers, extra_env=None):
     """Each client has its own agent, vault, pipe and WebView data; cores are reused."""
     home.mkdir()
-    agent=helpers['Agent'](args.agent.resolve(),args.core.resolve(),home)
-    app=None
-    log=None
-    completed=False
-    try:
-        agent.start()
-        agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='front-user',password='front-pass',clear_auth=False))
-        port=free_port()
-        env={**agent.env,**(extra_env or {}),'FURY_AGENT':str(args.agent.resolve()),
-            'WEBVIEW2_USER_DATA_FOLDER':str(home/'webview'),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':f'--remote-debugging-port={port}'}
-        log=(home/'desktop.log').open('wb')
-        app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
-        agent.desktop_pid=app.pid
-        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        end=time.monotonic()+25
-        while True:
-            assert app.poll() is None,'Native team desktop remains running'
-            try:
-                with opener.open(f'http://127.0.0.1:{port}/json/version',timeout=1):
-                    break
-            except OSError:
-                assert time.monotonic()<end,'Native team WebView readiness'
-                time.sleep(.2)
-        yield f'http://127.0.0.1:{port}', agent
-        assert (home/'desktop'/'settings.json').exists(),'Explicit FURY_HOME owns native settings too'
-        completed=True
-    except BaseException:
-        if log:
-            log.flush()
-        for name in ('desktop.log','runtime.log'):
-            source=home/name
-            if source.exists():
-                Path('dist-win',f'team-handoff-{home.name}-{name}').write_bytes(source.read_bytes())
-        raise
-    finally:
-        if app and app.poll() is None:
-            subprocess.run([shutil.which('pwsh') or 'powershell','-NoProfile','-Command',f'(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=8)
-            try:
-                app.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                app.terminate()
-                app.wait(timeout=5)
-        agent.stop()
-        if log:
-            log.close()
-        if app and os.name=='nt':
-            helpers['wait_windows_webview_exit'](home/'webview',app.pid)
-        if completed:
-            assert (home/'desktop'/'.window-state.json').exists(),'Window-state output stays in explicit home'
+    with contextlib.ExitStack() as resources:
+        if getattr(args,'gecko_root',None):
+            resources.enter_context(helpers['fixture_core'](home,args.gecko_root))
+        agent=helpers['Agent'](args.agent.resolve(),args.core.resolve(),home)
+        app=None
+        log=None
+        completed=False
+        try:
+            agent.start()
+            agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='front-user',password='front-pass',clear_auth=False))
+            port=free_port()
+            env={**agent.env,**(extra_env or {}),'FURY_AGENT':str(args.agent.resolve()),
+                'WEBVIEW2_USER_DATA_FOLDER':str(home/'webview'),'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':f'--remote-debugging-port={port}'}
+            log=(home/'desktop.log').open('wb')
+            app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+            agent.desktop_pid=app.pid
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            end=time.monotonic()+25
+            while True:
+                assert app.poll() is None,'Native team desktop remains running'
+                try:
+                    with opener.open(f'http://127.0.0.1:{port}/json/version',timeout=1):
+                        break
+                except OSError:
+                    assert time.monotonic()<end,'Native team WebView readiness'
+                    time.sleep(.2)
+            yield f'http://127.0.0.1:{port}', agent
+            assert (home/'desktop'/'settings.json').exists(),'Explicit FURY_HOME owns native settings too'
+            completed=True
+        except BaseException:
+            if log:
+                log.flush()
+            for name in ('desktop.log','runtime.log'):
+                source=home/name
+                if source.exists():
+                    Path('dist-win',f'team-handoff-{home.name}-{name}').write_bytes(source.read_bytes())
+            raise
+        finally:
+            if app and app.poll() is None:
+                subprocess.run([shutil.which('pwsh') or 'powershell','-NoProfile','-Command',f'(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=8)
+                try:
+                    app.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    app.terminate()
+                    app.wait(timeout=5)
+            agent.stop()
+            if log:
+                log.close()
+            if app and os.name=='nt':
+                helpers['wait_windows_webview_exit'](home/'webview',app.pid)
+            if completed:
+                assert (home/'desktop'/'.window-state.json').exists(),'Window-state output stays in explicit home'
 
 def native_health(args, root, base):
     """Real team transport, optionally including a second isolated native client."""
@@ -102,7 +105,7 @@ def native_health(args, root, base):
     native_index=None
     if getattr(args,'build_ui',False):
         build=runpy.run_path(str(Path(__file__).with_name('verify-group-tree.py')))['build_embedded_ui']
-        native_index=root/'embedded-index.html'
+        native_index=Path('dist-win/gecko-endpoint-index.html').resolve() if getattr(args,'gecko_team_native',False) else root/'embedded-index.html'
         native_index.write_text(build(args.desktop,False),encoding='utf-8')
     try:
         with contextlib.ExitStack() as stack:
@@ -128,7 +131,10 @@ def native_health(args, root, base):
             command=['node',str(Path(__file__).with_name('verify-proxy-team.mjs')),owner,base,*extra] if args.proxy_source else ['node',str(Path(__file__).with_name('verify-health.mjs')),owner,mode,base,*extra]
             if args.cookie_pending_native:
                 command.append('--cookie-pending-only')
-            subprocess.run(command,check=True,timeout=480 if args.handoff else 180,env={**os.environ,'FURY_NATIVE_OWNER_PID':str(agent.desktop_pid),**({'FURY_WORKSPACE_INDEX':str(native_index)} if native_index else {})})
+            if getattr(args,'gecko_team_native',False):
+                command.append('--gecko-team')
+            native_timeout=720 if getattr(args,'gecko_team_native',False) else 480 if args.handoff else 180
+            subprocess.run(command,check=True,timeout=native_timeout,env={**os.environ,'FURY_NATIVE_OWNER_PID':str(agent.desktop_pid),**({'FURY_WORKSPACE_INDEX':str(native_index)} if native_index else {})})
             assert supplier.calls==(['text','text','text'] if args.proxy_source else ['text']),'Only explicitly requested extractions'
             assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'} | ({'check.invalid:80'} if args.handoff else set())
             assert 'check.invalid:80' in exit.targets,'Browser health uses the same pinned exit'
@@ -816,31 +822,7 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             assert all(not agent.call('profiles.list') for agent in agents)
             print('COOKIE_PENDING_TEAM_RUNTIME: PASS (two real Agents/Chromium; zero offline proxy/browser calls; current rights; selected-row encryption; wrong key masking; shared version/cancel; submitting Agent restart; normal-start claim/write/readback; private protocol; no repeat; actual encrypted bundle handoff; peer preservation; revoke during actual batches with retained matching partial counts; interrupted no-replay)',flush=True)
             if getattr(args,'gecko_root',None):
-                root=args.gecko_root.resolve()
-                manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
-                profile=api('POST',f'/v1/projects/{project}/profiles',token,dict(name='Gecko storage team',persona_id=inline['persona_id'],fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy,overrides=dict(core_version=manifest['version'])))['id']
-                inline={**inline,'id':profile,'name':'Gecko storage team','overrides':dict(core_version=manifest['version'])}
-                permissions(full_rights)
-                held=lock(member['token'])
-                link=member_agent.home/'core-versions'/manifest['version']
-                link.parent.mkdir(exist_ok=True)
-                if os.name=='nt':
-                    subprocess.run(['cmd','/d','/c','mklink','/J',str(link),str(root)],capture_output=True,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
-                else:
-                    link.symlink_to(root,target_is_directory=True)
-                try:
-                    member_agent.call('profile.launch',dict(id=profile,profile=inline,server=dict(url=base,token=member['token']),lock_token=held['lock_token'],profile_key='01'*32,key_generation=held['spec'].get('key_generation'),cdp=True,headless=True),error=True,code='core.teamUnsupported')
-                    assert profile not in member_agent.call('status')['running']
-                    assert not (member_agent.home/'profiles'/profile).exists()
-                    assert all(not agent.call('profiles.list') for agent in agents)
-                finally:
-                    unlock(member['token'],held['lock_token'])
-                    assert link.resolve()==root
-                    if os.name=='nt':
-                        os.rmdir(link)
-                    else:
-                        link.unlink()
-                print('GECKO_TEAM_BOUNDARY: PASS (actual PG/current lease; Firefox team launch explicitly gated before browser/data creation; no local inventory; full Gecko team storage acceptance remains open under AG01/AG02)',flush=True)
+                runpy.run_path(str(Path(__file__).with_name('verify-gecko-team.py')))['verify'](api,owner,member,home,base,args)
         except BaseException:
             for agent in agents:
                 if agent.log:
@@ -1081,6 +1063,9 @@ def run(args):
                 token=owner['token']
                 invitation=api('POST','/v1/org/invitations',token,dict(email='member@example.test',role='member'))
                 member=api('POST','/v1/auth/enroll',body=dict(code=invitation['code'],password=password,public_key=b64,wrapped_private_key=b64,kdf_salt=b64))
+                if getattr(args,'gecko_team_only',False):
+                    runpy.run_path(str(Path(__file__).with_name('verify-gecko-team.py')))['verify'](api,owner,member,home,base,args)
+                    return
                 project=api('POST','/v1/projects',token,dict(name='Fixture project'))['id']
                 proxy=api('POST','/v1/proxies',token,dict(name='Fixture proxy',kind='http',host='HOST',port=8080,credentials_enc='01'*60,wrapped_dek='02'*60))['id']
                 # Built-ins are the shared catalogue, not the org-capture API.
@@ -1197,6 +1182,8 @@ if __name__=='__main__':
     p.add_argument('--pending-only',action='store_true')
     p.add_argument('--cookie-lifecycle',action='store_true')
     p.add_argument('--launch-restrictions-only',action='store_true')
+    p.add_argument('--gecko-team-only',action='store_true',help='Qualify real Firefox team authority and encrypted data handoff')
+    p.add_argument('--gecko-team-native',action='store_true',help='Include Firefox creation/permissions/handoff in the two native clients')
     p.add_argument('--cookie-pending-native',action='store_true')
     p.add_argument('--desktop',type=Path)
     p.add_argument('--agent',type=Path)
@@ -1208,6 +1195,10 @@ if __name__=='__main__':
     modes.add_argument('--handoff',action='store_true')
     modes.add_argument('--proxy-source',action='store_true')
     args=p.parse_args()
+    if args.gecko_team_only and not (args.agent and args.core and args.gecko_root):
+        p.error('--gecko-team-only requires --agent, --core and --gecko-root')
+    if args.gecko_team_native and (not (args.handoff and args.gecko_root) or args.gecko_team_only):
+        p.error('--gecko-team-native requires --handoff and --gecko-root, separately from --gecko-team-only')
     if args.launch_restrictions_only:
         args.cookie_lifecycle=True
     if args.cookie_lifecycle and not (args.agent and args.core):

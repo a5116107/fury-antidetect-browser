@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
-Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/19P/10pending; original acceptance retained.
-38932c3 Fork synced. AG01 signed-XPI/session/native-control Windows PASS(PM38.15.8-.10): exact profile/content; native system execution denied; ordinary parent/child no inherited listener; full private bridge PASS. Native1280/900 Stop/start/pages/Cookies/peer PASS. Agent=sidecar33ac6f7f/Desktopfa7fe6e0/entryCO6BBUBt;717/0failed/2oldIgnored; strictClippy. Next AG01 sensitive restrictions/AG02 encrypted handoff; product gates retained. Permissions/partition/cache wipe open. Linux waits Ubuntu; keep Docker/no shared WSL restart. AG13 two-host/AG09 tracing choice open;AG11 verified.
+Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/20P/9pending; original acceptance retained.
+AG02 Win handoff complete(PM38.15.11): old teamUnsupported RED; actual PG/two-Agent owner/member/owner page/Cookie/LS/IDB, wrong key, revoke/force-lock/unsynced recovery PASS. Native two-client keys/create/Stop/edit/keyboard, restrictions+released lock PASS(gecko-team-native-windows.log,cmd63482 exit0). Agent718/0/2oldIgnored, strictClippy/sidecar PASS; Agent8539b5a0/Desktop76cf6358, entryDmmZaNwh. Delivery pending from148128b. Next AG14 teamFirefox pending queue; sensitive restrictions/partition/cache wipe remain. Ubuntu waits; keep Docker/no shared WSL restart. AG13 two-host/AG09 tracing choice open;AG11 verified.
 Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own runtime fixtures reclaimed; unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -16,7 +16,7 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
 - EW26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/EW11–14/EW21/EW22
   (10); pending EW23–26 (4). [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md)
   §§38.1/39.1 retains original acceptance. AG original17: verified AG06/07/08/11/16 (5), partial
-  AG01/05/09/12/13/14 (6), pending AG02–04/AG10/AG15/AG17 (6); see PM §38.5.
+  AG01/02/05/09/12/13/14 (7), pending AG03/04/AG10/AG15/AG17 (5); see PM §38.5.
 - PV5/PV6 protocol/import/exit-country grouping were verified, installed and Fork-
   delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/
   locks/revocation/rotation and same-WebView A/B/A/B/A account/org isolation passed
@@ -47,11 +47,11 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
 - EW21 Chromium replace/restore and clean dual-core copy pass; Firefox deterministic
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
-- AG01–04 startup/system/config/team launch and extension copy/endpoint isolation
-  Windows PASS (§§38.15–.7). Signed-XPI+normal session retention Windows/native
-  PASS (§§38.15.8–.10; native control scope/ordinary no-listener PASS); product gates retained.
-  Complete dual-platform qualification,
-  encrypted team handoff/permissions, extension management/Playwright/page flows.
+- AG01–04 startup/config/extension isolation and XPI/session/native-control Windows
+  PASS (§§38.15–.10). AG02 Windows PG+native two-client encrypted handoff/recovery
+  PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
+  Dual-platform qualification, sensitive restrictions/cancel, extension management
+  and Playwright/page flows retain original acceptance.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.
   Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.
@@ -69,7 +69,7 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared/Desktop/Server strict0; WindowsAgent717(2oldIgnored)/Desktop83 (§38.15.9),
+  Agent/shared/Desktop/Server strict0; WindowsAgent718(2oldIgnored)/Desktop83 (§38.15.11),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

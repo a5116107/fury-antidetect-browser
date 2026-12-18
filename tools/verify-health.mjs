@@ -497,6 +497,10 @@ import { execFileSync } from 'node:child_process';
             const returned = await readCookieExport(invoke,{id:profile});
             assert.equal(returned.cookies.find(c=>c.name==='handoff-return-cookie')?.value,'MEMBER_RETURN_COOKIE_SECRET','The owner restores the member browser changes, not just an uploaded archive');
             await invoke('stop',{profileId:profile,origin:'team'});
+            if(process.argv.includes('--gecko-team')){
+              const {verifyGeckoTeamNative}=await import('./verify-gecko-team-native.mjs');
+              await verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke,rest,project,member});
+            }
             for(const width of ['1280','900']){
               execFileSync('node',[resolve('tools/verify-cookie-import-panel.mjs'),process.argv[2],profile,width,'team'],
                 {stdio:'inherit',timeout:100000,windowsHide:true,env:{...process.env,FURY_VERIFY_COOKIE_PENDING:'1'}});

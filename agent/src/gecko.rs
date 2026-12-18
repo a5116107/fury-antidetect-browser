@@ -235,14 +235,21 @@ fn env_json(cmd: &mut Command, prefix: &str, value: &Value) -> Result<()> {
     }
     Ok(())
 }
-pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
-    fury_shared::profile_startup::validate(spec.start_urls).map_err(anyhow::Error::msg)?;
+/// Unsupported native restrictions fail before a team profile is unpacked.
+pub fn validate_restrictions(restrictions: fury_shared::rbac::LaunchRestrictions) -> Result<()> {
     ensure!(
-        !spec.restrictions.lock_devtools
-            && !spec.restrictions.lock_data_export
-            && !spec.restrictions.autofill_only,
+        !restrictions.lock_devtools
+            && !restrictions.lock_data_export
+            && !restrictions.autofill_only
+            && !restrictions.wipe_on_exit,
         "core.teamUnsupported"
     );
+    Ok(())
+}
+
+pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
+    fury_shared::profile_startup::validate(spec.start_urls).map_err(anyhow::Error::msg)?;
+    validate_restrictions(spec.restrictions)?;
     ensure!(spec.extensions.is_empty(), "core.extensionsUnsupported");
     check_profile(spec.user_data_dir, true)?;
     let (config, mut prefs) = configuration(spec.config)?;
@@ -417,6 +424,22 @@ pub fn expected(source: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_launch_restrictions_require_implemented_capabilities() {
+        let full = fury_shared::rbac::LaunchRestrictions::for_perms(fury_shared::rbac::PermSet::full_profile_work());
+        assert!(validate_restrictions(full).is_ok());
+        assert!(validate_restrictions(fury_shared::rbac::LaunchRestrictions { deny_cdp: true, ..full }).is_ok());
+        for unsupported in [
+            fury_shared::rbac::LaunchRestrictions { lock_devtools: true, ..full },
+            fury_shared::rbac::LaunchRestrictions { lock_data_export: true, ..full },
+            fury_shared::rbac::LaunchRestrictions { autofill_only: true, ..full },
+            fury_shared::rbac::LaunchRestrictions { wipe_on_exit: true, ..full },
+            fury_shared::rbac::LaunchRestrictions::for_perms(fury_shared::rbac::PermSet::operator()),
+        ] {
+            assert_eq!(validate_restrictions(unsupported).unwrap_err().to_string(), "core.teamUnsupported");
+        }
+    }
 
     #[tokio::test]
     async fn native_quit_is_bounded_validated_and_scoped_to_its_profile() {

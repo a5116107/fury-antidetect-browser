@@ -3965,7 +3965,9 @@ impl Agent {
         let selected_version=selection.version;
         let is_gecko=crate::gecko::is_pin(Some(&selected_version));
         crate::gecko::check_profile(&paths::profile_dir(&profile.id),is_gecko).map_err(core_error)?;
-        if is_gecko && from_server{return Err(core_error(anyhow::anyhow!("core.teamUnsupported")));}
+        if is_gecko {
+            crate::gecko::validate_restrictions(restrictions).map_err(core_error)?;
+        }
 
 
         // The persona as this profile presents it, with anything the operator

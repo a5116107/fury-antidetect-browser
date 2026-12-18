@@ -4100,6 +4100,77 @@ python -B tools/verify-cookie-lifecycle.py --agent target/debug/fury-agent.exe `
 717 通过／2 既有忽略、严格 Clippy 和原生桌面结果，不重复长套件。不将原生退出
 控制资格扩写为 Firefox 团队敏感限制或全部 AG01 完成；原父任务数不变。
 
+#### 38.15.11 AG02 Firefox 团队加密交接与权限合同（2026-12-19）
+
+沿原 AG02 及 §38.4 的同一 Server／锁／组织密钥／bundle 路径补齐 Firefox，
+不增加第二套同步服务或浏览器缓存。原始验收仍为两真实客户端登录数据往返、
+撤权／失锁／取消／正常关闭及敏感限制无退化；以下为该验收的实施顺序：
+
+1. 原位统一 Gecko 启动能力检查，在网络检查／拉包／写 profile 前核对当前权限。
+   已验证的普通运行与加密交接路径先完成；请求尚未实现的 DevTools／导出／只填充
+   或退出擦除限制仍明确拒绝。拒绝须保留原文件、另一环境和租约，伪造调用方
+   restrictions 不改变服务端判定。受限 Firefox 的实际能力继续属于原 AG01／AG02
+   开发缺口，不以拒绝等同实现或关闭该验收。
+2. 复用独立真实 Agent／vault／目录和非特权 PostgreSQL 夹具，按当前服务端 grant
+   与精确 actor／lease 启动。owner→member→owner 恢复同一认证 Cookie、页面和
+   LocalStorage／IndexedDB；另一环境保持。原包保持加密，错误 profile key 不写入
+   或启动浏览器；原生运行端口与锁不交接，重开须有自身新端点。
+3. 增加当前 grant 撤销、错 actor／token、强制换锁、拉包／出口检查期间撤权、
+   正常关闭上传与失锁关闭保留未同步数据的实际观察；失败恢复后再验证往返。
+   当前仅关停与回收自有夹具；真实团队库、已安装内核和 Docker 其他容器保持。
+4. 通过真实 Windows 数据链路后核对普通桌面入口及两个原生客户端的组织密钥
+   交接，修订原帮助和明确的能力说明。Ubuntu 按原条件恢复后执行同一数据与
+   限权矩阵；完成前分别保留平台和权限缺口，不提升父任务完成数。
+
+Windows 已按上述合同完成普通数据交接与原生入口验收。旧 Agent 的完整权限
+启动仍报 `core.teamUnsupported`，首个红测保留于 `dist-win/gecko-team-before.log`。
+原总拦截已替换为 `gecko::validate_restrictions` 的提前能力检查，启动器与 IPC
+共用；UI 按当前项目／环境的 export_cookies、reveal_secrets 判断新建资格，
+已有 Firefox 普通备注编辑仍可保存。未增加同步服务、依赖或第二份 profile 清单。
+
+```text
+cargo test --locked --offline -p fury-agent -- --test-threads=1
+718 passed; 0 failed; 2 existing ignored
+cargo clippy --locked --offline -p fury-agent --all-targets -- -D warnings
+exit 0
+GECKO_TEAM_AUTHORITY: PASS
+GECKO_TEAM_ENCRYPTED_HANDOFF: PASS
+GECKO_TEAM_RECOVERY: PASS
+GECKO_TEAM_CLEANUP: PASS
+GECKO_TEAM_NATIVE: PASS
+TEAM_NATIVE_HANDOFF: PASS
+WORKSPACE_ACCOUNT_ORG_NATIVE: PASS
+PASS fixture server exited; task-owned PostgreSQL container removed; no persistent test volumes
+```
+
+独立数据资格入口为 `tools/verify-profile-metadata-team.py --server
+target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core <chromium>
+--gecko-root <camoufox-159.0-beta.43> --gecko-team-only`。真实两 Agent／vault 读回
+owner→member→owner 的同一业务页、认证 Cookie、LocalStorage、IndexedDB；错误
+密钥不损坏原 canary，存储中为 FURY-BN1 密文。出口查询期间撤权、错 actor／旧锁、
+强制换锁均拒绝；失锁关闭不发布，保留未同步数据，恢复后再次加密交接通过。
+故意植入另一活动环境的端口后，成员仍取得自己的新端口；另一环境会话保持。
+
+原生完整入口为相同 Server／Agent／core 参数加 `--launch-restrictions-only
+--desktop target/debug/fury-desktop.exe --handoff --gecko-team-native --build-ui`。
+实际嵌入入口 `index-DmmZaNwh.js`；两个真实 Windows 客户端完成组织密钥交接、
+普通新建 Firefox／启动并切换／停止、双向认证 Cookie，1280 浅色／900 深色下
+编辑与键盘 Enter 保存并由 REST 独立读回。撤去 reveal_secrets 后新建内核选项
+禁用，实际启动拒绝；独立取锁证明释放，owner 重开仍有成员 Cookie。
+原 Chromium Cookie／分组／撤权／密钥轮换与同 WebView A/B/A/B/A 隔离回归保留通过。
+
+日志沿 `dist-win/gecko-team-{focused-tests,agent-tests,clippy,sidecar,windows,
+native-windows}.log`，截图 `gecko-team-native-{1280,900}.png`；实际产物与源码摘要
+为 `gecko-team-artifacts.json`。Agent／sidecar SHA256
+`8539b5a07bd72604b07726e882fc79874b534b82b250a16d7a2a34feba3cb2ff`，Desktop
+`76cf63585afd61bc74420c6588ad91b6c378fda98643393d058c5326704443bf`。
+TypeScript／Node 语法、两个 Python 验证器 Ruff E9/F／AST 与 diff 检查通过。
+夹具正常退出并回收新建 PG／浏览器／Agent／core 链接，未修改安装或其他 Docker。
+
+AG02 由 pending 转 partial；本节完成 Windows 普通团队交接子流程，原双平台、
+敏感限制与完整取消观察继续开放。AG14 团队 Firefox 待应用和 AG03／04 仍保留
+各自原验收；57=28 verified／20 partial／9 pending，不以普通交接代替父验收。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、
