@@ -4700,3 +4700,86 @@ health-{light,dark}-{900,1280}.png；本机原生通过时Agent SHA256
 既有宿主拒删路径继续保持，不以Git干净冒称旧磁盘全回收。AG13由pending变为partial，
 原57父项为28 verified／19 partial／10 pending；Linux、两物理机迁移、完整列表结果
 解释仍开放，由原任务继续推进，不把Windows子项当作整个父项done。
+
+#### 38.24.2 环境列表最近核对合同
+
+沿原环境行“环境体检”按钮显示最近稳定字段核对的简短文字，保留同一打开动作、
+权限和报告入口；文案明确为本机上次观察，不将旧报告或未采样显示为当前一致。
+title／可访问说明附采集时间、状态及原检查解释；失败、取消、中断、无记录、
+旧报告无稳定字段、首次、变化、版本／配置变化分别保留语义。清空／完成后关闭
+报告立即刷新列表，页面30秒只读刷新；不启动浏览器、探针或额外网络采集。
+
+新增原health服务的summary投影，只返回原报告ID、采样时间、state和fingerprint
+检查项；不向列表传锚点摘要、原始字段或整份历史。旧IPC／Tauri鉴权沿用：团队仍
+核验原health-access的view，scope和本机历史来源不变。可视列表只读取其渲染行，
+最多4并发；过滤／折叠／滚动／账户来源改变立即屏蔽旧响应，离开卸载停止后续
+排队和定时器，错误显示读取异常且保留原打开动作。现有150行窗口化阈值保持。
+
+界面只改原按钮文字和既有healthBadge样式，不增加组件库、图标、动画或依赖。
+AIGC Radar · aigcnews.cn的Badge Morph检索／源码已查看，动态部署徽章与本次窄小
+历史按钮不适用，沿原体检状态原语。先测summary无记录／旧报告／失败／中断／
+轮换／清空投影，再用真实Windows列表检查完成→关闭→读回、取消清空／确认清空、
+重开／重启、两主题尺寸／键盘／缩放和scope过时响应；Linux仍待宿主恢复。
+
+收尾合同补充：共享验证夹具原Agent退出后，桌面可能在同一私有IPC端点启动替代
+Agent；只看原Popen/PID会遗漏它。`Agent.stop`应向其原隔离端点发送shutdown，
+在有界时间内确认端点退出，保留原进程wait/terminate兜底。使用真实同目录接管
+复现先证实漏收，再验修复；补无Agent／接管／超时的回归，不按进程名全局停止。
+
+#### 38.24.3 环境列表与夹具回收交付证据（2026-12-18）
+
+原列表入口现在显示本机上次稳定字段观察，时间、state、原检查解释和变化字段
+进入title及可访问说明；按钮可访问名称包含可见结果。无记录、旧报告未核对、
+首次、一致、变化、版本／配置改变、身份重建和内核变化分别解释，非complete
+不会显示通过色。列表关闭报告立即刷新，原五秒环境轮询不重拉摘要，三十秒
+只读刷新。请求队列跨列表卸载仍串行退场，最多四个在途；新scope在渲染时就
+屏蔽旧结果。未增加依赖、存储表、自动探针或第二报告入口；原窗口化阈值保留。
+
+摘要只投影id／started_at／state／fingerprint检查项；加密历史、锚点和其他检查
+不进列表响应。16项health聚焦回归覆盖无记录、旧报告、中断、当前任务、损坏
+历史保留、scope隔离及清空；实际两核每份终态报告独立比对IPC摘要。
+
+```text
+cargo test --locked -p fury-agent -p fury-desktop -- --test-threads=1
+Agent: 706 passed; 0 failed; 2 existing ignored
+Desktop: 83 passed; 0 failed; 0 ignored
+cargo clippy --locked -p fury-agent --all-targets -- -D warnings
+cargo clippy --locked -p fury-desktop --all-targets -- -D warnings
+Both exit 0
+python -B tools/test-fixture-cleanup.py
+52 tests, 0 failures, 13 platform skips
+```
+
+共享夹具泄漏另以真实进程红测：原PID已退出而同私有端点替代Agent仍存活；
+修复后正常／故意失败两路径均关闭替代Agent并回收目录。等待只连接传输层，
+因为业务`status`会按原设计撤销idle shutdown。既有冷启动八进程争用／锁前
+拒绝／重启同样通过。脚本复用原Windows桌面／WebView退出函数，删除重复收尾。
+原位清理三个相关Python验证器的单行语句债务，团队脚本132项整理前后AST完全
+相同；四文件Ruff全规则通过，无ignore，无新增TODO或并行实现。
+
+真实Windows本机完整入口为：
+
+```powershell
+python -B tools/verify-health.py --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --desktop target/debug/fury-desktop.exe --build-ui
+python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --desktop target/debug/fury-desktop.exe --build-ui
+```
+
+本机列表实际验证Agent重启后中断、完成／取消关闭读回、清空取消保留／确认无
+记录、四并发、筛选迟到响应退场、隐藏队列停止、五秒复用／三十秒刷新、离开
+返回；两主题×900／1280×100／150／200%缩放、原键盘打开及解释均通过，page
+errors0。团队验证使用隔离PG／真实Tauri／加密会话；owner读取同一份本机报告、
+换组织被原view权限404拒绝、正常关闭并加密上传后切回owner读回原摘要通过。
+原团队Cookie／网站清理／权限／分组／锁／数据保留回归及自有PG容器回收通过，
+未改运行中Docker服务。团队验证也新增--build-ui沿原构建器绑定真实嵌入入口，
+保留旧dist不匹配的失败证据；未把旧入口当作新源码通过。
+
+证据沿dist-win/health-list-{tests,clippy,desktop-clippy,fixture-tests,owner,team,runtime}-windows.log
+及health-list-{light,dark}-{900,1280}-{1,1.5,2}.png；最终本机复测日志为
+health-list-runtime-final-windows.log。最终Windows Agent SHA256为
+e64cb9d70b49452a9cf86fcd60b57be62c68afb88c483dc55e301397ceb7891d，Desktop为
+3c5fc0c125ce2e4455f32adbf9c3f37b4971bf8a33678b03fba68e81918f981f，实际本机入口
+index-C1IAhm2K.js。团队传输在同Rust服务／前一文字标签入口B76I09jw验证，最后
+仅按钮可访问名称包含可见结果，本机最终十二种主题／尺寸／缩放重测已覆盖。
+旧受保护临时目录的自动删除拒绝见DECISIONS，
+仍需宿主释放原删除；本项完成不代表这些字节已回收。AG13保持partial，仅余原
+Linux和两物理机观察；57=28verified／19partial／10pending，原父项总量不变。

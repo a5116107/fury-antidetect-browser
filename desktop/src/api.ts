@@ -1026,6 +1026,9 @@ export interface HealthStatus {
   settings_revision: string;
   running: boolean; available: boolean; current_launch_id: string | null; report: HealthReport | null;
 }
+export interface HealthSummary {
+  id: string; started_at: number; state: HealthReport["state"]; check: HealthCheckItem | null;
+}
 
 export interface FrontProxyUpdate {
   enabled: boolean;

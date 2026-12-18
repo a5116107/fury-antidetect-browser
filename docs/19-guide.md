@@ -1006,6 +1006,16 @@ browser or Agent restarts and the twenty-report history limit. Anomalies do not
 replace it. A new computer without this local history starts with a first
 observation; that alone does not verify a two-computer migration.
 
+The same row action shows **Last:** with the latest stable-field observation
+stored on this computer. Hover or focus the action for its collection time,
+report state and explanation; open it to review the original report. First,
+match, changed, version/settings changed and incomplete results are distinct.
+Cancelled, interrupted, older reports without a stable-field check and missing
+history never appear as a match. This is a historical observation, including
+after editing an environment; explicitly run another check for fresh evidence.
+Visible rows refresh every 30 seconds and immediately after closing the report.
+Reading these summaries does not start browsers or collect new browser evidence.
+
 In **History**, **Clear history** asks separately before clearing this
 environment's local reports and fixed baseline. Cancel preserves both. After
 confirmation the next manual check records a new first observation. Browser

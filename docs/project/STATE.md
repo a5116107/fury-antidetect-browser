@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
 Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=28V/19P/10pending. AG13 now partial; original parent acceptance unchanged.
-AG13 Windows local baseline complete: original encrypted health history retains fixed stable-field digests across cancellation/error/rotation/restart. Health15/15, WindowsAgent705/0fail/2existingIgnored, strictClippy0 pass; actual Chromium/Firefox config/reset/clear, native9rows/consent/dark-light/900-1280/keyboard and157→158/version-unknown/rollback pass (PM§38.24.1). Fixtures reclaimed; installed data unchanged. Finalize owned commit/push. Next ready AG13 full list-result explanation; cross-machine migration needs second physical host, Linux needs Ubuntu HCS_E_CONNECTION_TIMEOUT cleared. AG09 tracing field choice pending. User keeps Docker/no shared WSL restart. AG11 verified; AG12/EW24 Windows zoom/script/model passes retained (§38.23.1/EW§44.22).
-Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8n(3files/251622B) and tools/__pycache__/verify-ai.cpython-311.pyc(32390B). Host/operator releases original native delete; no alternate retry. New runs reclaim their scratch after explicit SQLite close. Historical/unknownDec6 roots retained.
+AG13 baseline synced8ea9a6f; Windows list complete(PM§38.24.3): local state/time,4concurrent/stale-filter/30s/five-second reuse,dark-light/900-1280/100-200%/keyboard; actual team owner/foreign-org/return and encrypted bundle PASS. Final local C1IAhm2K; native fixtures reclaimed. Agent706/0fail/2existingIgnored,Desktop83/0fail,strictClippy both0. Shared stale-PID leak fixed: endpoint shutdown waits without status(cancelled idle shutdown); real replacement success/failure/cold-start pass;52tests/13platformSkips. Delivery revision is in Git. Next original ready work: AG01 Firefox qualification→AG02–04; no new parent/audit. AG13 Linux/two physical hosts remain; keep Docker/no shared WSL restart. AG09 tracing fields await choice; AG11 verified.
+Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycache__/verify-ai.cpython-311.pyc; failed health roots %TEMP%/fury-health-z15hsy2_ and fury-health-eqptiybs: original native recursive delete rejected blocked-by-policy. Host/operator releases original delete; no alternate retry. New fixtures wait exact owned WebView/Agent endpoint. Historical/unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -59,15 +59,15 @@ Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8
 - AG11 verified: service two OS + selected actual model/native task (§§38.21–22.2).
   AG12 partial: Win script/version/recovery plus EW24 zoom24/24, step controls and
   valid connection recovery PASS (§38.23.1/EW§44.22); Linux awaits Ubuntu/Docker kept.
-- AG13 local Windows two-core baseline, config/reset/unknown/native and157→158/
-  rollback verified (§38.24.1); Linux, two physical machines and full list results open.
+- AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
+  local/team list explanations and fixture recovery pass (§38.24.3). Linux/two-host open.
   AG15 dual-core image/
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared/Desktop/Server strict0; Agent701/711 (PM§38.21), Desktop82/81 (§44.20);
+  Agent/shared/Desktop/Server strict0; WindowsAgent706(2oldIgnored)/Desktop83 (§38.24.3),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

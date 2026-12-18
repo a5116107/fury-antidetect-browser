@@ -161,6 +161,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
   const extensionProfile = extFor ? profiles.find(p => profileKey(p) === profileKey(extFor)) ?? extFor : null;
   const [netFor, setNetFor] = useState<Profile | null>(null);
   const [healthFor, setHealthFor] = useState<Profile | null>(null);
+  const [healthRevision, setHealthRevision] = useState(0);
   // The synchronised group, polled while it runs so the banner's counter and
   // membership stay true to the agent rather than to the click that started it.
   const [mirror, setMirror] = useState<MirrorStatus | null>(null);
@@ -1956,6 +1957,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
                 onSwitch={onSwitch}
                 onStop={onStop}
                 onHealth={setHealthFor}
+                healthScope={workspaceScope} healthRevision={healthRevision}
               />
             )}
           </div>
@@ -2007,6 +2009,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
               onShare={local ? undefined : (p) => setSharing([p])}
               onNetwork={setNetFor}
               onHealth={setHealthFor}
+              healthScope={workspaceScope} healthRevision={healthRevision}
               onClone={(p) => setBulk(p)}
               personas={personaIds}
               sharing={exitCounts}
@@ -2142,7 +2145,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
         )}
         {mirrorFor&&<MirrorStart profiles={mirrorFor} current={mirror} onStatus={s=>setMirror(s.active?s:null)} onStarted={()=>{void refreshProfiles();}} onClose={()=>setMirrorFor(null)}/>}
         {taskFor&&<TaskEditor initialProfiles={taskFor} shell={shell} onClose={()=>setTaskFor(null)} onCreated={async(_id,note)=>{await refreshFarms();setTaskFor(null);setView("tasks");if(note)setMirrorNote(note);}}/>}
-        {healthFor && <HealthCheck key={`${workspaceScope}:${profileKey(healthFor)}`} profile={healthFor} onClose={() => setHealthFor(null)} onStarted={async () => { workspace.update(p => recordProfileUse(p, healthFor, Date.now())); await refreshProfiles(); }} />}
+        {healthFor && <HealthCheck key={`${workspaceScope}:${profileKey(healthFor)}`} profile={healthFor} onClose={() => {setHealthFor(null); setHealthRevision(value => value + 1);}} onStarted={async () => { workspace.update(p => recordProfileUse(p, healthFor, Date.now())); await refreshProfiles(); }} />}
         {netFor && netFor.proxy && (
           <NetworkReport proxy={netFor.proxy} onClose={() => setNetFor(null)} />
         )}

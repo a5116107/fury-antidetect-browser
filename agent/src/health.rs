@@ -4,9 +4,9 @@ use crate::{cookies::Cdp, store::Store};
 mod assessment;
 mod baseline;
 mod config;
-pub use baseline::Baseline;
 use anyhow::{ensure, Result};
 use assessment::classify;
+pub use baseline::Baseline;
 use config::{endpoint, save_settings};
 pub use config::{settings, Settings};
 use serde::{Deserialize, Serialize};
@@ -114,6 +114,13 @@ pub struct Report {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<Baseline>,
 }
+#[derive(Serialize)]
+pub struct Summary {
+    id: String,
+    started_at: u64,
+    state: String,
+    check: Option<Check>,
+}
 struct Job {
     report: Report,
     cancel: Option<watch::Sender<bool>>,
@@ -188,6 +195,22 @@ impl Hub {
                 .await?;
         }
         Ok(reports)
+    }
+    pub async fn summary(&self, store: &Store, key: &str) -> Result<Option<Summary>> {
+        let history = self.history(store, key).await?;
+        let report = self
+            .current(key)
+            .await
+            .or_else(|| history.into_iter().next());
+        Ok(report.map(|report| Summary {
+            id: report.id,
+            started_at: report.started_at,
+            state: report.state,
+            check: report
+                .checks
+                .into_iter()
+                .find(|check| check.key == "fingerprint"),
+        }))
     }
     pub async fn clear(&self, store: &Store, key: &str, environment_open: bool) -> Result<()> {
         let mut jobs = self.jobs.lock().await;
@@ -267,9 +290,10 @@ impl Hub {
                 Ok((dump, version)) => {
                     result.checks = classify(&snapshot, &config, &result.id, &dump, &version);
                     let identity_matches = ["identity", "core"].iter().all(|key| {
-                        result.checks.iter().any(|item| {
-                            item.key == *key && item.verdict == "pass"
-                        })
+                        result
+                            .checks
+                            .iter()
+                            .any(|item| item.key == *key && item.verdict == "pass")
                     });
                     result.checks.push(baseline::assess(
                         &snapshot,
@@ -328,7 +352,11 @@ impl Hub {
                 result.fingerprint = previous_anchor;
                 result.checks.retain(|item| item.key != "fingerprint");
                 result.checks.push(check(
-                    "fingerprint", "unknown", "fingerprintIncomplete", "local", vec![],
+                    "fingerprint",
+                    "unknown",
+                    "fingerprintIncomplete",
+                    "local",
+                    vec![],
                 ));
                 result.checks.push(check(
                     "history",
@@ -355,7 +383,9 @@ async fn collect(
     nonce: &str,
     mut cancel: watch::Receiver<bool>,
 ) -> (std::result::Result<(Value, String), &'static str>, bool) {
-    if crate::bidi::is_endpoint(ws){return collect_gecko(ws,snapshot,config,nonce,cancel).await;}
+    if crate::bidi::is_endpoint(ws) {
+        return collect_gecko(ws, snapshot, config, nonce, cancel).await;
+    }
     let url = format!("{}?health_run={nonce}", snapshot.probe_url);
     let mut target = None;
     let operation = async {
@@ -460,27 +490,71 @@ async fn collect(
     (result, cleanup_ok)
 }
 
-async fn collect_gecko(ws:&str,snapshot:&Snapshot,config:&Settings,nonce:&str,mut cancel:watch::Receiver<bool>)->(std::result::Result<(Value,String),&'static str>,bool){
-    let mut client=match crate::bidi::Client::connect(ws).await{Ok(c)=>c,Err(_)=>return(Err("browserUnavailable"),true)};
-    let mut target=None;
-    let operation=async{
-        let created=client.call("browsingContext.create",json!({"type":"tab","background":true})).await?;
-        let context=created["context"].as_str().ok_or_else(||error("hc.browserUnavailable"))?.to_string();target=Some(context.clone());
-        client.navigate(&context,&format!("{}?health_run={nonce}",snapshot.probe_url)).await?;
-        let options=json!({"network":{"nonce":nonce,"checker_url":snapshot.checker_url,"dns_url":config.dns_url,"ipv6_url":config.ipv6_url,"stun_urls":config.stun_urls}});
-        let dump=client.evaluate(&context,&format!("window.furyProbe({options})"),false).await?;
-        Ok::<_,anyhow::Error>((dump,format!("Firefox/{}",client.browser_version.as_deref().unwrap_or("unknown"))))
+async fn collect_gecko(
+    ws: &str,
+    snapshot: &Snapshot,
+    config: &Settings,
+    nonce: &str,
+    mut cancel: watch::Receiver<bool>,
+) -> (std::result::Result<(Value, String), &'static str>, bool) {
+    let mut client = match crate::bidi::Client::connect(ws).await {
+        Ok(c) => c,
+        Err(_) => return (Err("browserUnavailable"), true),
     };
-    let result=if *cancel.borrow(){drop(operation);Err("cancelled")}else{
-        tokio::select!{
+    let mut target = None;
+    let operation = async {
+        let created = client
+            .call(
+                "browsingContext.create",
+                json!({"type":"tab","background":true}),
+            )
+            .await?;
+        let context = created["context"]
+            .as_str()
+            .ok_or_else(|| error("hc.browserUnavailable"))?
+            .to_string();
+        target = Some(context.clone());
+        client
+            .navigate(
+                &context,
+                &format!("{}?health_run={nonce}", snapshot.probe_url),
+            )
+            .await?;
+        let options = json!({"network":{"nonce":nonce,"checker_url":snapshot.checker_url,"dns_url":config.dns_url,"ipv6_url":config.ipv6_url,"stun_urls":config.stun_urls}});
+        let dump = client
+            .evaluate(&context, &format!("window.furyProbe({options})"), false)
+            .await?;
+        Ok::<_, anyhow::Error>((
+            dump,
+            format!(
+                "Firefox/{}",
+                client.browser_version.as_deref().unwrap_or("unknown")
+            ),
+        ))
+    };
+    let result = if *cancel.borrow() {
+        drop(operation);
+        Err("cancelled")
+    } else {
+        tokio::select! {
             _=cancel.changed()=>Err("cancelled"),
             value=tokio::time::timeout(Duration::from_secs(35),operation)=>match value{Ok(Ok(value))=>Ok(value),Ok(Err(_))=>Err("browserUnavailable"),Err(_)=>Err("timedOut")}
         }
     };
-    let cleanup=if let Some(target)=target{
-        matches!(tokio::time::timeout(Duration::from_secs(4),client.call("browsingContext.close",json!({"context":target}))).await,Ok(Ok(_)))
-    }else{true};
-    client.detach().await;(result,cleanup)
+    let cleanup = if let Some(target) = target {
+        matches!(
+            tokio::time::timeout(
+                Duration::from_secs(4),
+                client.call("browsingContext.close", json!({"context":target}))
+            )
+            .await,
+            Ok(Ok(_))
+        )
+    } else {
+        true
+    };
+    client.detach().await;
+    (result, cleanup)
 }
 
 #[cfg(test)]

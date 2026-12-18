@@ -59,7 +59,7 @@ try {
     assert.equal(await button('保存任务').isDisabled(),true);
     await editor().getByRole('button',{name:'取消',exact:true}).click();
     await page.getByRole('navigation').getByRole('button',{name:'环境',exact:true}).click();
-    await until(async()=>await button('环境体检').count()===1,'Original environment is visible');
+    await until(async()=>await page.getByRole('button',{name:/^环境体检 · 上次：/}).count()===1,'Original environment is visible');
     await page.getByRole('navigation').getByRole('button',{name:'代理',exact:true}).click();
     await until(async()=>await page.locator('.proxyName').count()===21,'Original 21 proxies are visible');
     assert.deepEqual(errors,[]);

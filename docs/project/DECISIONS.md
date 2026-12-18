@@ -4645,3 +4645,62 @@ AG13 becomes partial;57=28V/19P/10pending. Linux awaits Ubuntu restoration with
 Docker kept, two-machine migration requires the second physical host, and full
 environment-list explanations remain development work. No original criterion
 was waived or re-counted as a separate parent.
+
+## 2026-12-18 — Native health verifier callback and teardown corrections
+
+The first environment-list queue acceptance failed before observing four held
+responses: Tauri2.12.5 defines `__TAURI_INTERNALS__.invoke` with a read-only
+descriptor. The verifier now delays genuine callback delivery through the
+existing debug callback map and restores it afterwards; report values and native
+IPC stay real. Source/full Rust evidence remains separate from this failed UI
+attempt. The failure path also retained SQLite handles after closing the parent
+window, so health teardown now reuses the original exact-profile WebView wait.
+
+The failed-run root `%TEMP%/fury-health-z15hsy2_` remains protected. A native
+PowerShell `Remove-Item -LiteralPath ... -Recurse -Force` on the validated exact
+task-owned path was rejected before execution with `blocked by policy`. No
+alternate tool or move retry is authorized by that rejection. Host/operator
+release of the original deletion is required; clean Git does not reclaim it.
+
+The second failed-run root `%TEMP%/fury-health-eqptiybs` also received an explicit
+native recursive-delete rejection (`blocked by policy`) after file handles had
+been independently released. It remains protected under the same owner/release
+condition. No alternate deletion was attempted.
+
+## 2026-12-18 — AG13 scoped list observations and replacement Agent reclamation
+
+The existing health action now shows the last local stable-field observation,
+with collection time/state/explanation in its accessible description. It remains
+historical after edits. The existing encrypted report owns all data; the summary
+returns only report identity/time/state and the fingerprint check. Team reads
+reuse current health-access view authority. No baseline/raw evidence is sent to
+the list and no check/browser starts on a list read. Visible rows use at most
+four in-flight requests, including retirement across component unmounts; late
+scope/filter responses are hidden before effects run. Panel close refreshes
+immediately, ordinary five-second profile polls reuse results, and periodic
+summary reads wait thirty seconds.
+
+Windows native local restart/cancel/complete/clear/cancel-clear, genuine callback
+delay/retired queue/refresh/unmount and two themes/two widths/three zooms passed.
+Real native team owner summary, foreign-org404, owner return and original
+encrypted bundle/Cookie/site-data flows passed. Switch accounts after normal
+browser close/upload: logging out an open browser revokes its captured upload
+session and was a verifier ordering error, not a passing preservation test.
+Team verification now optionally reuses build_embedded_ui and its exact index;
+the historical-dist mismatch remains a failed attempt, never accepted as proof.
+
+A separate actual-process reproduction showed Agent.stop skipped a replacement
+once its tracked original PID exited. It now shuts down the same private IPC
+endpoint and waits for transport closure. Polling business status cancels idle
+shutdown, so this wait sends no status request. Original known-child wait/kill
+fallback remains. Real replacement success/failure and eight-way cold startup
+passed;52 cleanup regressions have zero failures/13 platform skips. Python
+inline-statement debt was removed in place with identical AST for the team
+verifier, all four affected Python files pass Ruff without new exclusions.
+
+Windows Agent706/0fail/2existingIgnored,Desktop83/0fail,both strictClippy0,TS
+unused0 and final local native entry C1IAhm2K are documented in PM§38.24.3.
+Successful owned native/PG/browser/build roots were reclaimed. Protected failed
+roots above need host release. AG13 remains partial for Linux/two physical
+machines;57=28V/19P/10pending. Next original ready work remains AG01 Firefox
+qualification and dependent AG02–04, with Docker kept and no shared WSL restart.

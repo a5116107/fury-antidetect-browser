@@ -10,7 +10,6 @@ import json
 import os
 from pathlib import Path
 import runpy
-import shutil
 import socket
 import socketserver
 import struct
@@ -167,6 +166,15 @@ def await_report(agent, profile, timeout=42):
     while time.monotonic() < end:
         value = agent.call("profile.health.status", {"id": profile})["report"]
         if value and value["state"] != "running":
+            assert agent.call("profile.health.summary", {"id": profile}) == {
+                "id": value["id"],
+                "started_at": value["started_at"],
+                "state": value["state"],
+                "check": next(
+                    (row for row in value["checks"] if row["key"] == "fingerprint"),
+                    None,
+                ),
+            }, "The list summary projects the same actual report and no anchor or other evidence"
             return value
         time.sleep(0.2)
     raise AssertionError("Health report did not finish within its bound")
@@ -274,6 +282,7 @@ def baseline_lifecycle(agent, profile, anchor=None, *, headless=False):
         agent.call("profile.health.clear", {"id": profile})
         assert agent.call("profile.health.history", {"id": profile}) == []
         assert agent.call("profile.health.status", {"id": profile})["report"] is None
+        assert agent.call("profile.health.summary", {"id": profile}) is None
         fresh = check("fingerprintFirst")
         assert fresh["report_id"] != rebuilt["report_id"]
         assert check("fingerprintMatches") == fresh
@@ -390,6 +399,11 @@ def run(args):
                     last_opened_at=None,
                 ),
             )["id"]
+            assert agent.call("profile.health.summary", {"id": profile}) is None
+            assert agent.call(
+                "profile.health.summary",
+                {"id": profile, "scope": "https://other-team.invalid"},
+            ) is None
             agent.call(
                 "profile.health.run", {"id": profile}, error=True, code="hc.notOpen"
             )
@@ -533,6 +547,10 @@ def run(args):
             agent.log = None
             close_browser(ws)
             agent.start()
+            interrupted = agent.call("profile.health.summary", {"id": profile})
+            assert interrupted["id"] == pending["id"]
+            assert interrupted["state"] == "interrupted"
+            assert interrupted["check"] is None
             history = agent.call("profile.health.history", {"id": profile})
             assert (
                 next(r for r in history if r["id"] == pending["id"])["state"]
@@ -633,7 +651,7 @@ def run(args):
                         f"http://127.0.0.1:{port}",
                     ],
                     check=True,
-                    timeout=180,
+                    timeout=240,
                     env={
                         **os.environ,
                         **(
@@ -660,24 +678,8 @@ def run(args):
             raise
         finally:
             Origin.ip_status = 200
-            if app and app.poll() is None:
-                subprocess.run(
-                    [
-                        shutil.which("pwsh") or "powershell",
-                        "-NoProfile",
-                        "-Command",
-                        f"(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null",
-                    ],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=subprocess.CREATE_NO_WINDOW,
-                    timeout=8,
-                )
-                try:
-                    app.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    app.terminate()
-                    app.wait(timeout=5)
+            if app:
+                helpers["close_windows_desktop"](app, home / "webview")
             if agent.process and agent.process.poll() is None and profile:
                 with contextlib.suppress(Exception):
                     agent.call("profile.stop", {"id": profile})

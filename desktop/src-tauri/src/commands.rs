@@ -4720,7 +4720,7 @@ pub async fn profile_health(
     state: State<'_, AppState>, action: String, id: String, origin: Option<String>,
     value: Option<serde_json::Value>, run_id: Option<String>,
 ) -> R<serde_json::Value> {
-    if !matches!(action.as_str(), "status"|"history"|"run"|"cancel"|"clear"|"settings.get"|"settings.save") {
+    if !matches!(action.as_str(), "status"|"history"|"summary"|"run"|"cancel"|"clear"|"settings.get"|"settings.save") {
         return Err(ApiErr::coded("hc.invalid", "Invalid health-check action"));
     }
     crate::agent::ensure_running().await?;

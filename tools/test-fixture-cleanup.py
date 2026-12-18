@@ -24,6 +24,52 @@ helpers = runpy.run_path(str(Path(__file__).with_name("verify-front-proxy.py")))
 fixture_home = helpers["fixture_home"]
 
 
+class AgentStopTests(unittest.TestCase):
+    def setUp(self):
+        self.agent = helpers['Agent'](Path(sys.executable), Path(sys.executable), Path(tempfile.gettempdir()) / 'fury-stop-fixture')
+        self.agent.process = Mock()
+        self.agent.log = Mock()
+        self.log = self.agent.log
+        self.agent.process.poll.return_value = 0
+        self.agent.connect = Mock(side_effect=OSError('endpoint closed'))
+
+    def test_exited_original_still_stops_its_replacement_on_the_private_endpoint(self):
+        self.agent.call = Mock(return_value={'stopping': True})
+        self.agent.connect = Mock(side_effect=[contextlib.nullcontext(), OSError('endpoint closed')])
+        with patch.object(time, 'sleep'):
+            self.agent.stop()
+        self.agent.call.assert_called_once_with('agent.shutdown')
+        self.assertEqual(self.agent.connect.call_count, 2)
+        self.agent.process.wait.assert_not_called()
+        self.agent.process.terminate.assert_not_called()
+        self.log.close.assert_called_once()
+        self.assertIsNone(self.agent.log)
+
+    def test_an_absent_endpoint_does_not_restart_the_exited_agent(self):
+        self.agent.call = Mock(side_effect=FileNotFoundError('closed'))
+        with patch.object(self.agent, 'start') as start:
+            self.agent.stop()
+        start.assert_not_called()
+        self.log.close.assert_called_once()
+
+    def test_tracked_process_timeout_keeps_the_existing_termination_fallback(self):
+        self.agent.process.poll.return_value = None
+        self.agent.process.wait.side_effect = [subprocess.TimeoutExpired('fixture', 5), 0]
+        self.agent.call = Mock(return_value={'stopping': True})
+        self.agent.stop()
+        self.agent.process.terminate.assert_called_once()
+        self.assertEqual(self.agent.process.wait.call_count, 2)
+        self.log.close.assert_called_once()
+
+    def test_a_replacement_that_does_not_exit_is_reported_before_reclaiming_files(self):
+        self.agent.call = Mock(return_value={'running': []})
+        self.agent.connect = Mock(side_effect=lambda: contextlib.nullcontext())
+        with patch.object(time, 'monotonic', side_effect=[10, 16]), self.assertRaisesRegex(AssertionError, 'Owned Agent endpoint'):
+            self.agent.stop()
+        self.agent.process.terminate.assert_not_called()
+        self.log.close.assert_called_once()
+
+
 class ScriptProcessIdentityTests(unittest.TestCase):
     def test_real_process_generation_survives_repeated_reads_and_rejects_a_new_generation(self):
         verifier=runpy.run_path(str(Path(__file__).with_name('verify-scripts.py')))
@@ -36,7 +82,8 @@ class ScriptProcessIdentityTests(unittest.TestCase):
             self.assertTrue(verifier['alive'](process.pid,generation))
             self.assertFalse(verifier['alive'](process.pid,generation+1))
         finally:
-            process.terminate();process.wait(timeout=8)
+            process.terminate()
+            process.wait(timeout=8)
         self.assertFalse(verifier['alive'](process.pid,generation))
 
 
@@ -433,7 +480,8 @@ class FixtureCleanupTests(unittest.TestCase):
                 self.assertEqual(stop(root), 0)
             finally:
                 for process in (owned, other):
-                    if process.poll() is None: process.terminate()
+                    if process.poll() is None:
+                        process.terminate()
                     process.wait(timeout=3)
         self.assertFalse(root.exists())
 
@@ -497,10 +545,14 @@ class FixtureCleanupTests(unittest.TestCase):
                 self.assertIn("$_.ParentProcessId -eq $Owner",command[3])
                 wait_exit(root/"member"/"webview",12345)
                 self.assertEqual(run.call_args.kwargs['env']['FURY_FIXTURE_WEBVIEW_PROFILE'],str(root/'member'/'webview'))
-                with self.assertRaises(AssertionError):wait_exit(root/"other-profile",12345)
-                with self.assertRaises(AssertionError):wait_exit(root.parent/"unowned"/"webview",12345)
-                with self.assertRaises(AssertionError):wait_exit(root.parent.parent/"fury-outside"/"webview",12345)
-                with self.assertRaises(AssertionError):wait_exit(root/'webview',0)
+                with self.assertRaises(AssertionError):
+                    wait_exit(root/"other-profile",12345)
+                with self.assertRaises(AssertionError):
+                    wait_exit(root.parent/"unowned"/"webview",12345)
+                with self.assertRaises(AssertionError):
+                    wait_exit(root.parent.parent/"fury-outside"/"webview",12345)
+                with self.assertRaises(AssertionError):
+                    wait_exit(root/'webview',0)
                 self.assertEqual(run.call_count,2,"Invalid scope starts no process cleanup")
         self.assertFalse(root.exists())
 
@@ -687,12 +739,18 @@ class NativeCaptureTests(unittest.TestCase):
         gi.require_version('Atspi','2.0')
         native=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))
         with native['native_display'](True):
-            x=ctypes.CDLL('libX11.so.6');pointer=ctypes.c_void_p;ulong=ctypes.c_ulong
-            x.XOpenDisplay.restype=pointer;x.XDefaultRootWindow.argtypes=[pointer];x.XDefaultRootWindow.restype=ulong
+            x=ctypes.CDLL('libX11.so.6')
+            pointer=ctypes.c_void_p
+            ulong=ctypes.c_ulong
+            x.XOpenDisplay.restype=pointer
+            x.XDefaultRootWindow.argtypes=[pointer]
+            x.XDefaultRootWindow.restype=ulong
             x.XCreateSimpleWindow.argtypes=[pointer,ulong,ctypes.c_int,ctypes.c_int,ctypes.c_uint,ctypes.c_uint,ctypes.c_uint,ulong,ulong]
             x.XCreateSimpleWindow.restype=ulong
-            x.XMapWindow.argtypes=[pointer,ulong];x.XSetInputFocus.argtypes=[pointer,ulong,ctypes.c_int,ulong]
-            x.XSync.argtypes=[pointer,ctypes.c_int];x.XCloseDisplay.argtypes=[pointer]
+            x.XMapWindow.argtypes=[pointer,ulong]
+            x.XSetInputFocus.argtypes=[pointer,ulong,ctypes.c_int,ulong]
+            x.XSync.argtypes=[pointer,ctypes.c_int]
+            x.XCloseDisplay.argtypes=[pointer]
             display=x.XOpenDisplay(None)
             if not display:
                 self.fail("Private X11 display must accept the regression client")
@@ -701,11 +759,14 @@ class NativeCaptureTests(unittest.TestCase):
                 parent=x.XCreateSimpleWindow(display,root,0,0,640,480,0,0,0)
                 child=x.XCreateSimpleWindow(display,parent,10,10,200,40,0,0,0)
                 sibling=x.XCreateSimpleWindow(display,root,650,0,640,480,0,0,0)
-                for window in (parent,child,sibling):x.XMapWindow(display,window)
+                for window in (parent,child,sibling):
+                    x.XMapWindow(display,window)
                 x.XSync(display,False)
-                control=Mock();control.get_state_set().contains.return_value=True
+                control=Mock()
+                control.get_state_set().contains.return_value=True
                 def focus(window):
-                    x.XSetInputFocus(display,window,1,0);x.XSync(display,False)
+                    x.XSetInputFocus(display,window,1,0)
+                    x.XSync(display,False)
                     return True
                 with patch.dict(native['type_input'].__globals__,{'owned_window':Mock(return_value=parent)}):
                     control.get_component_iface().grab_focus.side_effect=lambda:focus(child)
@@ -713,7 +774,8 @@ class NativeCaptureTests(unittest.TestCase):
                     control.get_component_iface().grab_focus.side_effect=lambda:focus(sibling)
                     with self.assertRaisesRegex(AssertionError,'owned window and input'):
                         native['type_input'](os.getpid(),control,'must not type')
-            finally:x.XCloseDisplay(display)
+            finally:
+                x.XCloseDisplay(display)
 
     @unittest.skipUnless(sys.platform.startswith('linux'),'Native DBus activation environment')
     def test_focus_session_activates_accessibility_on_its_private_display(self):
@@ -756,7 +818,8 @@ print('FOCUS_ACCESSIBILITY_DISPLAY: PASS',flush=True)
         display=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))['native_display']
         prior={key:os.environ.get(key) for key in ('DISPLAY','XAUTHORITY','LIBGL_ALWAYS_SOFTWARE')}
         for failed_body in (False,True,False):
-            server=None;authority=None
+            server=None
+            authority=None
             try:
                 with display(True) as server:
                     self.assertIsNone(server.poll())
@@ -765,7 +828,8 @@ print('FOCUS_ACCESSIBILITY_DISPLAY: PASS',flush=True)
                     self.assertEqual(authority.stat().st_mode & 0o777,0o600)
                     self.assertTrue(os.environ['DISPLAY'].startswith('127.0.0.1:'))
                     self.assertEqual(os.environ['LIBGL_ALWAYS_SOFTWARE'],'1')
-                    if failed_body:raise RuntimeError('Original native display fixture failure')
+                    if failed_body:
+                        raise RuntimeError('Original native display fixture failure')
             except RuntimeError as error:
                 self.assertTrue(failed_body)
                 self.assertEqual(str(error),'Original native display fixture failure')

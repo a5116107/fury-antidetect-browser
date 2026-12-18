@@ -475,6 +475,128 @@ fn probe_language_strings_and_intentionally_real_monitor_are_preserved() {
 }
 
 #[tokio::test]
+async fn summary_projects_local_latest_state_without_exposing_anchors_or_other_checks() {
+    let directory = crate::tmp::TempDir::new("health-summary");
+    let store = Store::open_for_tests(&directory.join("fixture.db"))
+        .await
+        .unwrap();
+    let hub = Hub::default();
+    let (snapshot, _, dump) = fixture();
+    let key = &snapshot.key;
+    assert!(hub.summary(&store, key).await.unwrap().is_none());
+    let mut anchor = None;
+    let fingerprint = baseline::assess(
+        &snapshot,
+        Some(&dump),
+        &version(),
+        42,
+        "first",
+        true,
+        &mut anchor,
+    );
+    let mut report = Report {
+        id: "first".into(),
+        profile_id: snapshot.profile_id,
+        launch_id: snapshot.launch_id,
+        settings_revision: "PRIVATE_SETTINGS_REVISION".into(),
+        started_at: 42,
+        finished_at: Some(43),
+        state: "complete".into(),
+        verdict: "unknown".into(),
+        browser_version: version(),
+        fingerprint: anchor,
+        checks: vec![
+            fingerprint.clone(),
+            check(
+                "exit",
+                "pass",
+                "exitObserved",
+                "browser",
+                vec!["PRIVATE_EXIT".into()],
+            ),
+        ],
+    };
+    persist(&store, key, &report).await.unwrap();
+    let projection = serde_json::to_value(hub.summary(&store, key).await.unwrap()).unwrap();
+    assert_eq!(
+        projection,
+        json!({"id":"first","started_at":42,"state":"complete","check":fingerprint})
+    );
+    let serialized = projection.to_string();
+    for secret in [
+        "PRIVATE_EXIT",
+        "PRIVATE_SETTINGS_REVISION",
+        "fields",
+        "generation",
+        "browser_version",
+        "profile_id",
+        "launch_id",
+    ] {
+        assert!(
+            !serialized.contains(secret),
+            "Unexpected summary field: {secret}"
+        );
+    }
+    assert!(hub
+        .summary(
+            &store,
+            &scope("https://team.example", "profile-id").unwrap()
+        )
+        .await
+        .unwrap()
+        .is_none());
+    // Reports from before fingerprint baselines remain distinguishable from no report.
+    report.id = "legacy".into();
+    report.checks.retain(|check| check.key != "fingerprint");
+    report.fingerprint = None;
+    persist(&store, key, &report).await.unwrap();
+    let legacy = hub.summary(&store, key).await.unwrap().unwrap();
+    assert_eq!(legacy.id, "legacy");
+    assert!(legacy.check.is_none());
+    report.id = "abandoned".into();
+    report.state = "running".into();
+    persist(&store, key, &report).await.unwrap();
+    assert_eq!(
+        Hub::default()
+            .summary(&store, key)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        "interrupted"
+    );
+    for state in ["running", "cancelled", "error", "complete"] {
+        let (sender, _receiver) = watch::channel(false);
+        report.id = format!("current-{state}");
+        report.state = state.into();
+        report.checks = vec![fingerprint.clone()];
+        hub.jobs.lock().await.insert(
+            key.clone(),
+            Job {
+                report: report.clone(),
+                cancel: (state == "running").then_some(sender),
+                cleanup_failed: false,
+            },
+        );
+        let summary = hub.summary(&store, key).await.unwrap().unwrap();
+        assert_eq!(summary.state, state);
+        assert_eq!(summary.id, report.id);
+        assert_eq!(summary.check.unwrap().code, "fingerprintFirst");
+    }
+    hub.clear(&store, key, false).await.unwrap();
+    assert!(hub.summary(&store, key).await.unwrap().is_none());
+    let invalid = json!({"unrecognized":"preserve"});
+    store.save_local_value(key, Some(&invalid)).await.unwrap();
+    assert!(hub.summary(&store, key).await.is_err());
+    assert_eq!(store.local_value(key).await.unwrap(), Some(invalid));
+    store.close_for_tests().await;
+    drop(store);
+    let path = directory.to_owned();
+    directory.close().await;
+    assert!(!path.exists());
+}
+
+#[tokio::test]
 async fn history_is_encrypted_bounded_scoped_recoverable_and_clearable() {
     use sqlx::Row;
     let directory = crate::tmp::TempDir::new("health-history");

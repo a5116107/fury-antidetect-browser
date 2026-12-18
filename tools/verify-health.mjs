@@ -150,6 +150,7 @@ import { execFileSync } from 'node:child_process';
         assert.equal(report.checks.find(item => item.key === 'exit')?.facts[0], '203.0.113.42');
         for (const key of ['dns','webrtc','ipv6']) assert.equal(report.checks.find(item => item.key === key)?.verdict, 'unknown');
         assert.equal((await action('history'))[0].id, report.id);
+        assert.deepEqual(await action('summary'),{id:report.id,started_at:report.started_at,state:report.state,check:report.checks.find(item=>item.key==='fingerprint')??null},'Team summary uses the same authorized local health report');
         const foreign = (await rest('POST', '/v1/auth/login', { email: 'stranger@example.test', password: 'fixture-password-strong-enough' })).token;
         const foreignHeaders = { Authorization: `Bearer ${foreign}`, 'Content-Type': 'application/json' };
         const lock = await fetch(`${base}/v1/profiles/${profile}/lock`, { method: 'POST', headers: foreignHeaders, body: JSON.stringify({ machine_id: 'foreign-fixture', machine_name: 'Foreign fixture' }) });
@@ -196,6 +197,17 @@ import { execFileSync } from 'node:child_process';
         const denied = await fetch(`${base}/v1/profiles/${profile}/bundle`, { headers: foreignHeaders });
         assert.equal(denied.status, 404, 'Foreign organisation never reads a bundle proven to exist for its owner');
         assert.equal((await action('status')).running, false);
+        const ownerSummary=await action('summary');
+        await invoke('logout');
+        await invoke('signup',{url:base,email:'summary-foreign@example.test',password,orgName:'Independent summary fixture'});
+        const rejectedSummary=await page.evaluate(async id=>{
+          try{await window.__TAURI_INTERNALS__.invoke('profile_health',{action:'summary',id,origin:'team'});return {accepted:true};}
+          catch(error){return {accepted:false,status:error.status};}
+        },profile);
+        assert.deepEqual(rejectedSummary,{accepted:false,status:404},'An independent organization cannot read the old account local summary');
+        await invoke('logout');await invoke('login',{email:'native-owner@example.test',password});
+        assert.deepEqual(await action('summary'),ownerSummary,'The original account restores the same scoped local summary');
+        console.log('HEALTH_TEAM_SUMMARY: PASS (actual native owner history projection; account/organization switch denied by existing view authority; original account scoped readback)');
         console.log('HEALTH_NATIVE_TEAM: PASS (real Tauri signup/keys, sealed source import, team profile launch, live browser health/history and encrypted cookie bundle upload; no mocked invoke or DOM state)');
         if(process.argv[3]==='--team-identity') {
           await page.reload();await page.getByRole('navigation').waitFor();
@@ -578,9 +590,10 @@ import { execFileSync } from 'node:child_process';
       const profileCount = Number(process.argv[4]);
       const proxyCount = Number(process.argv[5]);
       assert.ok(Number.isInteger(profileCount) && profileCount > 0 && Number.isInteger(proxyCount));
-      await button('环境体检').first().waitFor();
-      assert.equal(await button('环境体检').count(), profileCount);
-      await button('环境体检').first().click();
+      const entries=page.getByRole('button',{name:/^环境体检 · 上次：/});
+      await entries.first().waitFor();
+      assert.equal(await entries.count(), profileCount);
+      await entries.first().click();
       await health().getByText('环境尚未运行。请明确启用体检后启动，再开始检测。', { exact: true }).waitFor();
       assert.equal(await button('开始体检').isDisabled(), true);
       assert.equal(await button('启用体检后启动').isDisabled(), true);
@@ -597,7 +610,10 @@ import { execFileSync } from 'node:child_process';
     await button('设置').click();
     await page.getByRole('combobox', { name: /^(语言|Language)$/ }).selectOption('zh');
     await button('完成').click();
-    await page.getByRole('row').filter({ hasText: 'Health fixture' }).getByRole('button', { name: '环境体检', exact: true }).click();
+    const healthEntry = () => page.getByRole('row').filter({hasText:'Health fixture'}).getByRole('button',{name:/^环境体检 · 上次：/});
+    await until(async () => /上次：已中断/.test(await healthEntry().innerText()), 'List reads the interrupted local observation after Agent restart');
+    assert.match(await healthEntry().getAttribute('title'), /本机上次观察/);
+    await healthEntry().click();
     await tab('检测历史').click();
     await until(async () => /已中断/.test(await health().innerText()), 'Interrupted report is shown');
     await tab('高级检测').click();
@@ -619,7 +635,7 @@ import { execFileSync } from 'node:child_process';
     await button('保存检测设置').click();
     await page.getByText('检测设置已保存', { exact: true }).waitFor();
     await health().getByRole('button', { name: '关闭', exact: true }).click();
-    await page.getByRole('row').filter({ hasText: 'Health fixture' }).getByRole('button', { name: '环境体检', exact: true }).click();
+    await healthEntry().click();
     await tab('高级检测').click();
     await until(async () => await dns.inputValue() === 'http://{nonce}.dns.invalid/dns/native', 'Settings read back after closing and reopening');
     await tab('体检结果').click();
@@ -631,6 +647,10 @@ import { execFileSync } from 'node:child_process';
     await button('取消体检').waitFor();
     await button('取消体检').click();
     await until(async () => /已取消/.test(await page.locator('.healthHead').innerText()), 'Cancellation reaches a terminal state');
+    await health().getByRole('button',{name:'关闭',exact:true}).click();
+    await until(async () => /上次：已取消/.test(await healthEntry().innerText()), 'Closing the panel immediately refreshes a cancelled check');
+    assert.ok(!(await healthEntry().getAttribute('class')).includes(' pass'));
+    await healthEntry().press('Enter');
     await button('开始体检').click();
     await until(async () => /检测完成/.test(await page.locator('.healthHead').innerText()), 'Browser health completes');
     assert.equal(await page.locator('.healthChecks > li').count(), 9);
@@ -638,6 +658,11 @@ import { execFileSync } from 'node:child_process';
     assert.match(await page.locator('.healthChecks').innerText(), /同一身份、配置和内核版本下/);
     assert.match(await page.locator('.healthChecks').innerText(), /192\.0\.2\.53/);
     assert.match(await page.locator('.healthChecks').innerText(), /2001:db8::1/);
+    await health().getByRole('button',{name:'关闭',exact:true}).click();
+    await until(async () => /上次：一致/.test(await healthEntry().innerText()), 'The original list entry reads back the completed stable-field comparison');
+    assert.match(await healthEntry().getAttribute('title'), /本机上次观察.*检测完成/);
+    assert.equal(await healthEntry().getAttribute('aria-description'),await healthEntry().getAttribute('title'));
+    await healthEntry().press('Enter');
     await button('复制报告').click();
     const clipboard = execFileSync('pwsh', ['-NoProfile', '-Command', '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); Get-Clipboard -Raw'], { encoding: 'utf8', windowsHide: true });
     assert.match(clipboard, /环境体检/);
@@ -659,7 +684,7 @@ import { execFileSync } from 'node:child_process';
     for (const theme of ['深色', '浅色']) {
       await health().getByRole('button', { name: '关闭', exact: true }).click();
       await button('设置').click(); await button(theme).click(); await button('完成').click();
-      await page.getByRole('row').filter({ hasText: 'Health fixture' }).getByRole('button', { name: '环境体检', exact: true }).click();
+      await healthEntry().click();
       await page.locator('.healthChecks > li').first().waitFor();
       for (const size of [{width:1280,height:800},{width:900,height:560}]) {
         const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
@@ -695,18 +720,86 @@ import { execFileSync } from 'node:child_process';
         assert.ok(labels.length >= 12);
         assert.ok(labels.every(label => label.size >= 12 && label.contrast >= 4.5), 'Health labels meet 12px and 4.5:1, not only the main action');
         await page.screenshot({ path: resolve(`dist-win/health-${theme === '深色' ? 'dark':'light'}-${size.width}.png`) });
+        await health().getByRole('button',{name:'关闭',exact:true}).click();
+        await until(async()=>/上次：一致/.test(await healthEntry().innerText()),'List exposes the local last-observation comparison in each theme and width');
+        try {
+          for(const zoom of [1,1.5,2]) {
+            await page.evaluate(value=>document.documentElement.style.zoom=String(value),zoom);
+            await healthEntry().scrollIntoViewIfNeeded();await healthEntry().focus();
+            const bounds=await healthEntry().evaluate(element=>{
+              const box=element.getBoundingClientRect(),style=getComputedStyle(element);
+              return {x:box.x,right:box.right,width:box.width,height:box.height,viewport:innerWidth,font:parseFloat(style.fontSize),focused:document.activeElement===element};
+            });
+            assert.ok(bounds.focused&&bounds.font>=12&&bounds.height>=28&&bounds.x>=0&&bounds.right<=bounds.viewport+1,`List action remains readable/reachable: ${JSON.stringify({theme,width:size.width,zoom,...bounds})}`);
+            assert.match(await healthEntry().getAttribute('aria-description'),/本机上次观察.*检测完成/);
+            await page.screenshot({path:resolve(`dist-win/health-list-${theme === '深色'?'dark':'light'}-${size.width}-${zoom}.png`)});
+          }
+        } finally {await page.evaluate(()=>document.documentElement.style.zoom='');}
+        await healthEntry().press('Enter');await page.locator('.healthChecks > li').first().waitFor();
       }
     }
+    await health().getByRole('button',{name:'关闭',exact:true}).click();
+    // Hold actual result callbacks; Tauri's invoke function is immutable.
+    for (let index=0;index<8;index++) await page.evaluate(async index => {
+      await window.__TAURI_INTERNALS__.invoke('save_profile',{origin:'local',profile:{id:'',project_id:null,
+        name:`Summary queue ${index}`,notes:'',tags:[],status:'',persona_id:'win11-rtx4060-1920x1080',
+        fp_seed:17,proxy_id:null,allow_no_proxy:true,timezone:'Etc/UTC',languages:['en-US'],overrides:{},start_urls:[]}});
+    },index);
+    await until(async()=>await page.locator('tr[data-row]').filter({hasText:'Summary queue'}).count()===8,'Actual fixture rows reach the list');
+    await until(async()=>!(await page.locator('tr[data-row] button.healthBadge').allTextContents()).some(text=>text.includes('读取中')),'Initial list summary reads finish');
+    await page.evaluate(()=>{
+      const callbacks=window.__TAURI_INTERNALS__.callbacks,original=callbacks.get;
+      const reads=window.__healthReads={active:0,max:0,seen:[],waiters:[],hold:true,restore:()=>{delete callbacks.get;}};
+      callbacks.get=function(id) {
+        const callback=original.call(this,id);
+        if(!callback)return callback;
+        return result=>{
+          if(result!==null&&!(result&&Object.hasOwn(result,'check')&&Object.hasOwn(result,'started_at')))return callback(result);
+          reads.active++;reads.max=Math.max(reads.max,reads.active);reads.seen.push(result?.id??null);
+          const deliver=()=>{reads.active--;callback(result);};
+          if(reads.hold)reads.waiters.push(deliver);else deliver();
+        };
+      };
+    });
+    try {
+      await page.locator('#profile-search').fill('Summary queue');
+      await until(()=>page.evaluate(()=>window.__healthReads.waiters.length===4),'Four actual summaries are in flight');
+      await page.locator('#profile-search').fill('Health fixture');
+      await healthEntry().getByText('上次：读取中',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>window.__healthReads.max),4,'A changed filter does not overlap four stale reads with four new reads');
+      await page.evaluate(()=>{const reads=window.__healthReads;reads.hold=false;reads.waiters.splice(0).forEach(resolve=>resolve());});
+      await until(async()=>/上次：一致/.test(await healthEntry().innerText()),'Retired results never replace the current visible profile');
+      assert.equal(await page.evaluate(()=>window.__healthReads.seen.length),5,'The hidden four queued rows are never read');
+      await page.waitForTimeout(5_500);
+      assert.equal(await page.evaluate(()=>window.__healthReads.seen.length),5,'Ordinary five-second profile polling does not reread health history');
+      await until(()=>page.evaluate(()=>window.__healthReads.seen.length===6),'The visible row refreshes once after thirty seconds',35_000);
+      assert.equal(await page.evaluate(()=>window.__healthReads.max),4);
+      await page.getByRole('navigation').getByRole('button',{name:'代理',exact:true}).click();
+      const count=await page.evaluate(()=>window.__healthReads.seen.length);
+      await page.waitForTimeout(1_000);
+      assert.equal(await page.evaluate(()=>window.__healthReads.seen.length),count,'Leaving the list retires the summary queue');
+      await page.getByRole('navigation').getByRole('button',{name:'环境',exact:true}).click();
+      await until(async()=>/上次：一致/.test(await healthEntry().innerText()),'Returning rereads the same encrypted local history');
+    } finally {
+      await page.evaluate(()=>{const reads=window.__healthReads;reads.hold=false;reads.waiters.splice(0).forEach(resolve=>resolve());reads.restore();delete window.__healthReads;});
+    }
+    console.log('HEALTH_LIST_QUEUE: PASS (actual summaries; maximum four in flight; stale-filter responses retired; hidden queue stopped; five-second profile poll reused; thirty-second refresh; unmount/return)');
+    await healthEntry().click();
     await tab('检测历史').click(); await button('清空历史').click();
     await page.locator('.askScrim').getByText(/固定字段基线/).waitFor();
     await page.locator('.askScrim').getByRole('button', {name:'取消',exact:true}).click();
     assert.ok(await page.locator('.healthHistory > li').count() > 0,'Cancelling clear retains the existing anchor reports');
+    await health().getByRole('button',{name:'关闭',exact:true}).click();
+    await until(async () => /上次：一致/.test(await healthEntry().innerText()), 'Cancelling clear retains the same list observation');
+    await healthEntry().click();await tab('检测历史').click();
     await button('清空历史').click();
     await page.locator('.askScrim #ask-confirm').click();
     await until(async () => /暂无体检记录/.test(await health().innerText()), 'History clear persists');
     await health().getByRole('button', { name: '关闭', exact: true }).click();
+    await until(async () => /上次：无记录/.test(await healthEntry().innerText()), 'Confirmed clear invalidates the list observation immediately');
+    assert.ok(!(await healthEntry().getAttribute('class')).includes(' pass'));
     assert.deepEqual(errors, []);
-    console.log('HEALTH_NATIVE_UI: PASS (explicit launch; invalid/unsaved guards; config reopen; run/cancel; 9 evidence rows including stable fingerprint anchor; copy/redaction; settings immediately invalidate old reports; history clear; 2 themes/2 sizes; keyboard; page errors=0)');
+    console.log('HEALTH_NATIVE_UI: PASS (explicit launch; invalid/unsaved guards; config reopen; run/cancel; 9 evidence rows including stable fingerprint anchor; local list summary after restart/cancel/complete/clear/cancel-clear; copy/redaction; settings immediately invalidate old reports; 2 themes/2 sizes; keyboard; page errors=0)');
     }
   } catch (error) {
     await page.screenshot({path:resolve('dist-win/health-failed.png')}).catch(()=>{});

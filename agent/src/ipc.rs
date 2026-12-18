@@ -3545,7 +3545,7 @@ impl Agent {
             // the assistant can act on.
             "profile.health.settings.get" => Ok(serde_json::to_value(crate::health::settings(&self.store).await?)?),
             "profile.health.settings.save" => self.health.save_settings(&self.store, params).await,
-            "profile.health.status" | "profile.health.history" | "profile.health.run" | "profile.health.cancel" | "profile.health.clear" => {
+            "profile.health.status" | "profile.health.history" | "profile.health.summary" | "profile.health.run" | "profile.health.cancel" | "profile.health.clear" => {
                 let id = str_param(&params, "id")?;
                 let scope = params["scope"].as_str().unwrap_or("local");
                 let key = crate::health::scope(scope, &id)?;
@@ -3559,6 +3559,7 @@ impl Agent {
                     "profile.health.status" => Ok(json!({"running":open,"available":snapshot.is_some()&&ws.is_some(),
                         "current_launch_id":snapshot.map(|s|s.launch_id),"settings_revision":crate::health::settings(&self.store).await?.revision,"report":self.health.current(&key).await})),
                     "profile.health.history" => Ok(serde_json::to_value(self.health.history(&self.store,&key).await?)?),
+                    "profile.health.summary" => Ok(serde_json::to_value(self.health.summary(&self.store,&key).await?)?),
                     "profile.health.clear" => { self.health.clear(&self.store,&key,open).await?; Ok(json!({"cleared":true})) },
                     "profile.health.cancel" => Ok(json!({"cancelled":self.health.cancel(&key,params["run_id"].as_str()).await})),
                     _ => {

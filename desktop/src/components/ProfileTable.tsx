@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { flag } from "../flag";
-import { useI18n } from "../i18n";
+import { useI18n, type Key } from "../i18n";
 import { Icon, IconButton } from "./Icon";
-import type { Me, Profile } from "../api";
+import { api, type HealthSummary, type Me, type Profile } from "../api";
 import { platformOf } from "../platform";
 import { assess } from "../consistency";
 import { isSuggested, statusHue } from "../status";
@@ -21,6 +21,12 @@ import { ProfileOrderControl } from "./ProfileOrderControl";
 type SortKey = ProfileSortKey;
 type Item = {kind: "profile"; key: string; profile: Profile; section?: ProfileSection} | {kind: "group"; key: string; section: ProfileSection};
 const profileItem = (profile: Profile, section?: ProfileSection): Item => ({kind: "profile", key: profileKey(profile), profile, section});
+let healthPending = Promise.resolve();
+const healthLabels: Record<string, Key> = {
+  fingerprintFirst: "hc.last.first", fingerprintMatches: "hc.last.matches", fingerprintChanged: "hc.last.changed",
+  fingerprintIncomplete: "hc.last.incomplete", fingerprintVersionChanged: "hc.last.version", fingerprintConfigChanged: "hc.last.config",
+  fingerprintReset: "hc.last.reset", fingerprintEngineChanged: "hc.last.engine", fingerprintUnavailable: "hc.last.unknown",
+};
 
 /** Every row's controls follow the permissions the SERVER resolved. Hiding a
  *  button is presentation, not protection — the server refuses regardless — but
@@ -85,6 +91,7 @@ export function ProfileTable({
   onShare,
   onNetwork,
   onHealth,
+  healthScope, healthRevision = 0,
   onClone,
   personas,
   sharing,
@@ -125,6 +132,8 @@ export function ProfileTable({
   /** What network this profile is on, step by step. Opens from the proxy cell. */
   onNetwork?: (p: Profile) => void;
   onHealth?: (p: Profile) => void;
+  healthScope: string;
+  healthRevision?: number;
   /** Copies of this one — the same dialog the selection bar opens (5.24). */
   onClone?: (p: Profile) => void;
   /** The catalogue's persona ids, so a row on a persona that no longer exists
@@ -279,6 +288,37 @@ export function ProfileTable({
   const {tableRef, windowed, range, rowHeight, reveal} = useRowWindow(items.length, {
     from: 150, buffer: 12, estimate: 58, selector: "tbody tr[data-row]",
   });
+  const visible = windowed ? items.slice(range.start, range.end) : items;
+  const healthReadKey = JSON.stringify([healthScope, interactionKey, healthRevision,
+    visible.flatMap(item => item.kind === "profile" ? [{id: item.profile.id, origin: item.profile.origin}] : [])]);
+  const healthEnabled = !!onHealth;
+  const [healthResults, setHealthResults] = useState<{key: string; values: Map<string, HealthSummary | null | "error">}>({key: "", values: new Map()});
+  useEffect(() => {
+    if (!healthEnabled) return;
+    const [, , , rows] = JSON.parse(healthReadKey) as [string, string, number, Pick<Profile, "id" | "origin">[]];
+    if (!rows.length) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      if (!active) return;
+      const values = new Map<string, HealthSummary | null | "error">();
+      let index = 0;
+      const worker = async () => {
+        while (active && index < rows.length) {
+          const profile = rows[index++];
+          try {values.set(profileKey(profile), await api.health<HealthSummary | null>("summary", profile.id, profile.origin));}
+          catch {values.set(profileKey(profile), "error");}
+        }
+      };
+      await Promise.all(Array.from({length: Math.min(rows.length, 4)}, worker));
+      if (!active) return;
+      setHealthResults({key: healthReadKey, values});
+      timer = setTimeout(queue, 30_000);
+    };
+    const queue = () => {healthPending = healthPending.then(refresh);};
+    queue();
+    return () => {active = false; clearTimeout(timer);};
+  }, [healthReadKey, healthEnabled]);
   const lastLayout = useRef<{keys: string[]; sortKey: SortKey | null; dir: Dir; generation: number} | null>(null);
   const folded = useRef<{key: string; index: number} | null>(null);
   const focusOrder = useRef<string | null>(null);
@@ -348,7 +388,6 @@ export function ProfileTable({
 
   // Every section contributes exactly one heading, even when collapsed.
   const selectableCount = items.length - (sections?.length ?? 0);
-  const visible = windowed ? items.slice(range.start, range.end) : items;
   const columns = 3 + Number(projectShown) + Number(show("proxy")) + Number(show("status")) + Number(show("lastOpened")) + Number(show("notes"));
 
   return (<>
@@ -441,6 +480,17 @@ export function ProfileTable({
           const shared = sharing?.get(p.id) ?? 0;
           const verdict = assess(p, personas ?? null);
           const verdictText = verdict.notes.map((n) => t(n.key, n.vars)).join(" · ");
+          const lastHealth = healthResults.key === healthReadKey ? healthResults.values.get(key) : undefined;
+          const summary = lastHealth && lastHealth !== "error" ? lastHealth : null;
+          const summaryCheck = summary?.check;
+          const healthLabel = lastHealth === undefined ? t("hc.last.loading") : lastHealth === "error" ? t("hc.last.error")
+            : !summary ? t("hc.last.empty") : summary.state !== "complete" ? t(`hc.state.${summary.state}` as Key)
+            : t(summaryCheck ? healthLabels[summaryCheck.code] ?? "hc.last.unknown" : "hc.last.legacy");
+          const healthDetail = summary ? [t("hc.last.local", {time: new Date(summary.started_at).toLocaleString(resolved), state: t(`hc.state.${summary.state}` as Key)}),
+            summaryCheck ? t(`hc.code.${summaryCheck.code}` as Key) : t("hc.last.noEvidence"), ...(summaryCheck?.facts ?? [])].join("\n")
+            : t(lastHealth === "error" ? "hc.last.readFailed" : "hc.last.noEvidence");
+          const healthTone = summary?.state === "complete" && summaryCheck?.verdict === "pass" ? "pass"
+            : summary?.state === "complete" && summaryCheck?.verdict === "warn" ? "warn" : "unknown";
 
           return (
             <tr key={key} data-row data-profile-key={key} data-order-key={key} data-drop={drag?.order === order && drop?.key === key ? drop.edge : undefined} {...rowDrag(item)} className={picked ? "picked" : undefined}>
@@ -685,7 +735,8 @@ export function ProfileTable({
                     onClick={() => onShare(p)}
                   />
                 )}
-                {onHealth && <IconButton icon="probe" label={t("hc.title")} disabled={busy} onClick={() => onHealth(p)} />}
+                {onHealth && <button className={`ghost healthBadge ${healthTone}`} aria-label={`${t("hc.title")} · ${t("hc.last.label", {result: healthLabel})}`} aria-description={healthDetail} title={healthDetail}
+                  disabled={busy} onClick={() => onHealth(p)}><Icon name="probe" size={14} />{t("hc.last.label", {result: healthLabel})}</button>}
                 {onExtensions && canEdit && (
                   <IconButton icon="puzzle" label={t("ext.extensions")} disabled={busy} onClick={() => onExtensions(p)} />
                 )}

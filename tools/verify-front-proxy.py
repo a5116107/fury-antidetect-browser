@@ -259,14 +259,28 @@ class Agent:
 
     def stop(self):
         try:
-            if self.process and self.process.poll() is None:
+            if self.process:
+                # A desktop can replace an exited fixture Agent on this same
+                # private endpoint. The original PID alone is not its owner.
                 with contextlib.suppress(Exception):
                     self.call("agent.shutdown")
-                try:
-                    self.process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    self.process.terminate()
-                    self.process.wait(timeout=5)
+                if self.process.poll() is None:
+                    try:
+                        self.process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self.process.terminate()
+                        self.process.wait(timeout=5)
+                deadline = time.monotonic() + 5
+                while True:
+                    try:
+                        # `status` cancels idle shutdown by design. Checking
+                        # only the transport must not keep the Agent alive.
+                        with self.connect():
+                            pass
+                    except OSError:
+                        break
+                    assert time.monotonic() < deadline, "Owned Agent endpoint did not close after shutdown"
+                    time.sleep(0.05)
         finally:
             if self.log:
                 self.log.close()
@@ -416,11 +430,16 @@ if ((Owned).Count) { throw 'Task-owned WebView did not release its profile' }
 def verify_startup(executable,core):
     """Real process checks: a duplicate never opens data; a cold race has one owner."""
     with fixture_home('fury-startup-') as name:
-        root=Path(name);blocked=root/'locked';blocked.mkdir()
-        marker=blocked/'fury.db';marker.write_bytes(b'UNCHANGED_NOT_SQLITE_FIXTURE')
+        root=Path(name)
+        blocked=root/'locked'
+        blocked.mkdir()
+        marker=blocked/'fury.db'
+        marker.write_bytes(b'UNCHANGED_NOT_SQLITE_FIXTURE')
         client=Agent(executable,core,blocked)
         with (blocked/'agent.lock').open('w+b') as lease:
-            lease.write(b'0');lease.flush();lease.seek(0)
+            lease.write(b'0')
+            lease.flush()
+            lease.seek(0)
             if os.name=='nt':
                 import msvcrt
                 msvcrt.locking(lease.fileno(),msvcrt.LK_NBLCK,1)
@@ -431,7 +450,9 @@ def verify_startup(executable,core):
                 creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=12)
             assert rejected.returncode!=0 and b'another fury-agent' in rejected.stderr,'Duplicate exits before SQLite/vault/job initialization'
             assert marker.read_bytes()==b'UNCHANGED_NOT_SQLITE_FIXTURE'
-        home=root/'cold';home.mkdir();client=Agent(executable,core,home)
+        home=root/'cold'
+        home.mkdir()
+        client=Agent(executable,core,home)
         processes=[]
         try:
             for _ in range(8):
@@ -441,23 +462,49 @@ def verify_startup(executable,core):
             deadline=time.monotonic()+20
             while True:
                 live=[p for p in processes if p.poll() is None]
-                try:ready=client.call('status')
-                except (OSError,AssertionError):ready=None
-                if ready and len(live)==1:break
+                try:
+                    ready=client.call('status')
+                except (OSError,AssertionError):
+                    ready=None
+                if ready and len(live)==1:
+                    break
                 assert time.monotonic()<deadline,'Concurrent cold start has exactly one real ready daemon'
                 time.sleep(.05)
             assert not ready['running']
             for process in processes:
-                if process is live[0]:continue
+                if process is live[0]:
+                    continue
                 assert process.returncode!=0 and b'another fury-agent' in process.stderr.read()
             assert client.call('agent.shutdown').get('stopping')
             assert live[0].wait(timeout=10)==0
-            client.start();assert not client.call('status')['running'];client.stop()
+            client.start()
+            assert not client.call('status')['running']
+            client.stop()
+            for failed_body in (False, True):
+                client.start()
+                client.call('agent.shutdown')
+                client.process.wait(timeout=8)
+                replacement=Agent(executable,core,home)
+                try:
+                    replacement.start()
+                    try:
+                        if failed_body:
+                            raise RuntimeError('Intentional fixture body failure')
+                    finally:
+                        client.stop()
+                        replacement.process.wait(timeout=8)
+                except RuntimeError as error:
+                    assert failed_body and str(error)=='Intentional fixture body failure'
+                finally:
+                    replacement.stop()
+                    client.stop()
+            print('AGENT_REPLACEMENT_TEARDOWN: PASS (actual private-endpoint replacement exits after success and body failure; shutdown wait sends no status)',flush=True)
             print('AGENT_STARTUP_RUNTIME: PASS (locked invalid database untouched; eight cold starts/one daemon; duplicate exits; ordinary shutdown and stale-lock restart)',flush=True)
         finally:
             client.stop()
             for process in processes:
-                if process.poll() is None:process.terminate()
+                if process.poll() is None:
+                    process.terminate()
                 process.wait(timeout=8)
                 process.stderr.close()
     assert not root.exists()

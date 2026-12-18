@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const healthEnglish = {
   "hc.loading": "Loading environment health…",
+  "hc.last.label": "Last: {result}", "hc.last.local": "Last observation on this computer · {time} · {state}",
+  "hc.last.loading": "loading", "hc.last.error": "read failed", "hc.last.empty": "none", "hc.last.legacy": "not checked",
+  "hc.last.first": "first", "hc.last.matches": "match", "hc.last.changed": "changed", "hc.last.incomplete": "incomplete",
+  "hc.last.version": "version changed", "hc.last.config": "settings changed", "hc.last.reset": "identity reset", "hc.last.engine": "engine changed", "hc.last.unknown": "review",
+  "hc.last.noEvidence": "No complete stable-field comparison is available. Open environment health to review the local report or explicitly run a new check.",
+  "hc.last.readFailed": "The last local observation could not be read. Open environment health to review access and history. No check was started.",
   "hc.code.webrtcLocalAddress": "WebRTC disclosed a literal private-network candidate instead of an mDNS name. Review its policy before relying on isolation.",
   "hc.settingsChanged": "Check settings changed in another window. Close and reopen this panel to review the current values before saving.",
   "hc.title": "Environment health", "hc.intro": "Observe this browser, not a separate proxy request. No business tab is changed.",
@@ -62,6 +68,12 @@ export const healthEnglish = {
 
 export const healthChinese: Record<keyof typeof healthEnglish, string> = {
   "hc.loading":"正在读取环境体检状态…",
+  "hc.last.label":"上次：{result}", "hc.last.local":"本机上次观察 · {time} · {state}",
+  "hc.last.loading":"读取中", "hc.last.error":"读取异常", "hc.last.empty":"无记录", "hc.last.legacy":"未核对",
+  "hc.last.first":"首次", "hc.last.matches":"一致", "hc.last.changed":"有变化", "hc.last.incomplete":"证据不足",
+  "hc.last.version":"版本变化", "hc.last.config":"配置变化", "hc.last.reset":"身份重建", "hc.last.engine":"内核变化", "hc.last.unknown":"待核对",
+  "hc.last.noEvidence":"尚无完整的稳定字段比较。打开环境体检查看本机报告，或明确开始新的检测。",
+  "hc.last.readFailed":"本机上次观察读取异常。请打开环境体检核对权限和历史；未启动检测。",
   "hc.code.webrtcLocalAddress":"WebRTC 暴露了实际私网候选地址，而非 mDNS 名称，请核对策略后再使用隔离环境。",
   "hc.settingsChanged":"检测设置已在另一窗口修改。请关闭并重新打开面板，核对当前值后再保存。",
   "hc.title":"环境体检", "hc.intro":"读取当前浏览器的真实结果，不用独立代理请求代替；不会改动业务标签。",

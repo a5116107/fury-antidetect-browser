@@ -35,14 +35,18 @@ def cmd(*args):
     return result.stdout.strip()
 
 def free_port():
-    with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
+    with socket.socket() as s:
+        s.bind(('127.0.0.1',0))
+        return s.getsockname()[1]
 
 @contextlib.contextmanager
 def native_client(args, home, front, helpers, extra_env=None):
     """Each client has its own agent, vault, pipe and WebView data; cores are reused."""
     home.mkdir()
     agent=helpers['Agent'](args.agent.resolve(),args.core.resolve(),home)
-    app=None;log=None;completed=False
+    app=None
+    log=None
+    completed=False
     try:
         agent.start()
         agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='front-user',password='front-pass',clear_auth=False))
@@ -52,17 +56,22 @@ def native_client(args, home, front, helpers, extra_env=None):
         log=(home/'desktop.log').open('wb')
         app=subprocess.Popen([str(args.desktop.resolve())],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
         agent.desktop_pid=app.pid
-        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}));end=time.monotonic()+25
+        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        end=time.monotonic()+25
         while True:
             assert app.poll() is None,'Native team desktop remains running'
             try:
-                with opener.open(f'http://127.0.0.1:{port}/json/version',timeout=1):break
-            except OSError:assert time.monotonic()<end,'Native team WebView readiness';time.sleep(.2)
+                with opener.open(f'http://127.0.0.1:{port}/json/version',timeout=1):
+                    break
+            except OSError:
+                assert time.monotonic()<end,'Native team WebView readiness'
+                time.sleep(.2)
         yield f'http://127.0.0.1:{port}', agent
         assert (home/'desktop'/'settings.json').exists(),'Explicit FURY_HOME owns native settings too'
         completed=True
     except BaseException:
-        if log:log.flush()
+        if log:
+            log.flush()
         for name in ('desktop.log','runtime.log'):
             source=home/name
             if source.exists():
@@ -71,12 +80,18 @@ def native_client(args, home, front, helpers, extra_env=None):
     finally:
         if app and app.poll() is None:
             subprocess.run([shutil.which('pwsh') or 'powershell','-NoProfile','-Command',f'(Get-Process -Id {app.pid}).CloseMainWindow() | Out-Null'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,timeout=8)
-            try:app.wait(timeout=10)
-            except subprocess.TimeoutExpired:app.terminate();app.wait(timeout=5)
+            try:
+                app.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                app.terminate()
+                app.wait(timeout=5)
         agent.stop()
-        if log:log.close()
-        if app and os.name=='nt':helpers['wait_windows_webview_exit'](home/'webview',app.pid)
-        if completed:assert (home/'desktop'/'.window-state.json').exists(),'Window-state output stays in explicit home'
+        if log:
+            log.close()
+        if app and os.name=='nt':
+            helpers['wait_windows_webview_exit'](home/'webview',app.pid)
+        if completed:
+            assert (home/'desktop'/'.window-state.json').exists(),'Window-state output stays in explicit home'
 
 def native_health(args, root, base):
     """Real team transport, optionally including a second isolated native client."""
@@ -84,27 +99,36 @@ def native_health(args, root, base):
     health=runpy.run_path(str(Path(__file__).with_name('verify-health.py')))
     sources=runpy.run_path(str(Path(__file__).with_name('verify-proxy-source.py')))
     before=helpers['desktop_config_digest']()
+    native_index=None
+    if getattr(args,'build_ui',False):
+        build=runpy.run_path(str(Path(__file__).with_name('verify-group-tree.py')))['build_embedded_ui']
+        native_index=root/'embedded-index.html'
+        native_index.write_text(build(args.desktop,False),encoding='utf-8')
     try:
         with contextlib.ExitStack() as stack:
             origin=stack.enter_context(helpers['serve'](helpers['Server'](('127.0.0.1',0),health['Origin'])))
             exit=stack.enter_context(helpers['serve'](helpers['proxy']('exit-user','exit-pass',health['Routes'](origin.server_address),hide_unauthenticated=args.proxy_source)))
             exit_name=f'exit.invalid:{exit.server_address[1]}'
             lines=[f'http://exit-user:exit-pass@{exit_name}']
-            if args.proxy_source:lines=[f'{exit_name}:exit-user:exit-pass',f'{exit_name}:other-user:other-pass']
+            if args.proxy_source:
+                lines=[f'{exit_name}:exit-user:exit-pass',f'{exit_name}:other-user:other-pass']
             supplier=stack.enter_context(helpers['serve'](sources['supplier'](lines)))
             routes={exit_name:exit.server_address,'global.rrp.bestgo.work:8089':supplier.server_address}
             if args.handoff:
                 routes['check.invalid:80']=origin.server_address
             front=stack.enter_context(helpers['serve'](helpers['proxy']('front-user','front-pass',routes)))
             owner,agent=stack.enter_context(native_client(args,root/'native',front,helpers))
-            clients=[agent];extra=[]
+            clients=[agent]
+            extra=[]
             if args.handoff or args.proxy_source:
                 member,member_agent=stack.enter_context(native_client(args,root/'member',front,helpers))
-                extra=[member];clients.append(member_agent)
+                extra=[member]
+                clients.append(member_agent)
             mode='--team-identity' if args.identity_only else '--team-handoff' if args.handoff else '--team-tasks' if args.tasks else '--team'
             command=['node',str(Path(__file__).with_name('verify-proxy-team.mjs')),owner,base,*extra] if args.proxy_source else ['node',str(Path(__file__).with_name('verify-health.mjs')),owner,mode,base,*extra]
-            if args.cookie_pending_native:command.append('--cookie-pending-only')
-            subprocess.run(command,check=True,timeout=480 if args.handoff else 130,env={**os.environ,'FURY_NATIVE_OWNER_PID':str(agent.desktop_pid)})
+            if args.cookie_pending_native:
+                command.append('--cookie-pending-only')
+            subprocess.run(command,check=True,timeout=480 if args.handoff else 180,env={**os.environ,'FURY_NATIVE_OWNER_PID':str(agent.desktop_pid),**({'FURY_WORKSPACE_INDEX':str(native_index)} if native_index else {})})
             assert supplier.calls==(['text','text','text'] if args.proxy_source else ['text']),'Only explicitly requested extractions'
             assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'} | ({'check.invalid:80'} if args.handoff else set())
             assert 'check.invalid:80' in exit.targets,'Browser health uses the same pinned exit'
@@ -183,7 +207,8 @@ def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql):
     api('GET',path,stranger['token'],expected=404)
     api('GET',path,member['token'],expected=404)
     for subset in (['view','launch','export_cookies'],['view','launch','manage_site_data'],['view','export_cookies','manage_site_data']):
-        permissions(subset);api('GET',path,member['token'],expected=403)
+        permissions(subset)
+        api('GET',path,member['token'],expected=403)
     permissions(rights)
     ctx=get(member['token'])
     assert ctx['profile_id']==profile and ctx['open'] is False and ctx['pending'] is None and ctx['chromium']
@@ -231,41 +256,57 @@ def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql):
 
     # Annotation changes after saving retain the queue. Actual fingerprint
     # changes invalidate it, even when a stale client still holds its preview.
-    initial=get();submission=stage(initial);api('POST',path,member['token'],submission)
+    initial=get()
+    submission=stage(initial)
+    api('POST',path,member['token'],submission)
     api('PATCH',f'/v1/profiles/{profile}',token,{**identity,'name':'Renamed only'})
     assert get()['pending']['state']=='queued'
     api('PATCH',f'/v1/profiles/{profile}',token,{**identity,'name':'Renamed only','timezone':'Europe/Berlin'})
-    invalid=get();assert invalid['pending']['state']=='needs_review' and invalid['pending']['reason']=='cp.invalidated'
+    invalid=get()
+    assert invalid['pending']['state']=='needs_review' and invalid['pending']['reason']=='cp.invalidated'
     cancel(invalid)
     api('POST',path,member['token'],stage(initial),409)
-    ctx=get();submission=stage(ctx);api('POST',path,member['token'],submission)
+    ctx=get()
+    submission=stage(ctx)
+    api('POST',path,member['token'],submission)
     permissions(['view','launch','export_cookies'])
     api('GET',path,member['token'],expected=403)
-    denied=get();assert denied['pending']['state']=='needs_review' and denied['pending']['reason']=='ck.accessChanged'
-    permissions(rights);cancel(denied)
+    denied=get()
+    assert denied['pending']['state']=='needs_review' and denied['pending']['reason']=='ck.accessChanged'
+    permissions(rights)
+    cancel(denied)
 
     # A launcher may not continue a selection whose submitter lost rights.
-    submission=stage(get());api('POST',path,member['token'],submission)
-    held=lock();api('POST',path,token,claim(get(),held))
+    submission=stage(get())
+    api('POST',path,member['token'],submission)
+    held=lock()
+    api('POST',path,token,claim(get(),held))
     permissions(['view','launch'])
     denied=api('POST',path,token,dict(action='check',version=submission['version'],lock_token=held))
     assert denied['pending']['state']=='needs_review' and denied['pending']['reason']=='ck.accessChanged'
     api('POST',path,token,dict(action='finish',version=submission['version'],lock_token=held,state='applied',summary=submission['summary']),409)
     recorded=api('POST',path,token,dict(action='finish',version=submission['version'],lock_token=held,state='needs_review',summary=submission['summary']))
     assert recorded['pending']['state']=='needs_review' and recorded['pending']['reason'] is None,'The same live claimant can retain a masked partial receipt without restoring write authority'
-    unlock(held);permissions(rights);cancel(denied)
+    unlock(held)
+    permissions(rights)
+    cancel(denied)
 
-    submission=stage(get());api('POST',path,token,submission)
-    held=lock();api('POST',path,token,claim(get(),held))
+    submission=stage(get())
+    api('POST',path,token,submission)
+    held=lock()
+    api('POST',path,token,claim(get(),held))
     sql(f"UPDATE profile_locks SET expires_at=clock_timestamp()-interval '1 second' WHERE profile_id='{profile}';")
-    expired=get();assert expired['pending']['state']=='needs_review'
+    expired=get()
+    assert expired['pending']['state']=='needs_review'
     api('POST',f'/v1/profiles/{profile}/lock/heartbeat',token,dict(lock_token=held),409)
     cancel(expired)
 
     # Successful finish erases the payload, persists only encrypted scope and
     # does not turn a replayed original stage into a new import.
-    submission=stage(get());api('POST',path,token,submission)
-    held=lock();api('POST',path,token,claim(get(),held))
+    submission=stage(get())
+    api('POST',path,token,submission)
+    held=lock()
+    api('POST',path,token,claim(get(),held))
     done=api('POST',path,token,dict(action='finish',version=submission['version'],lock_token=held,state='applied',summary=submission['summary']))
     assert done['pending']['state']=='applied' and 'payload' not in done['pending']
     unlock(held)
@@ -276,7 +317,8 @@ def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql):
 
     # Rotation must enumerate/re-wrap queued selections and encrypted receipts;
     # an old administrator client must not silently retire their wrapping key.
-    submission=stage(get());api('POST',path,token,submission)
+    submission=stage(get())
+    api('POST',path,token,submission)
     material=api('GET','/v1/org/rotation',token)
     rotation=dict(generation=material['generation'],members=[dict(user_id=m['user_id'],wrapped_ork=base64.b64encode(b'n'*104).decode()) for m in material['members']],
         proxies=[dict(id=p['id'],wrapped_dek='03'*72) for p in material['proxies'] if p.get('wrapped_dek')],
@@ -285,7 +327,8 @@ def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql):
     assert get()['key_generation']==material['generation'],'Missing queue key rolls the whole rotation back'
     rotation['pending_cookies']=[dict(id=p['id'],wrapped_dek=base64.b64encode(b'q'*72).decode()) for p in material['pending_cookies']]
     api('POST','/v1/org/rotation',token,rotation)
-    rotated=get();assert rotated['pending']['state']=='queued' and rotated['pending']['key_generation']==rotated['key_generation']==material['generation']+1
+    rotated=get()
+    assert rotated['pending']['state']=='queued' and rotated['pending']['key_generation']==rotated['key_generation']==material['generation']+1
     cancel(rotated)
 
     # Revoke a separately authenticated request while it is actually waiting
@@ -295,13 +338,16 @@ def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql):
         barrier=pool.submit(sql,f"BEGIN; SELECT profile_identity_lock('{profile}'); SELECT pg_sleep(2) /* fury_cookie_pending_barrier */; COMMIT;")
         deadline=time.monotonic()+3
         while sql("SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE l.locktype='advisory' AND l.granted AND a.query LIKE '%fury_cookie_pending_barrier%');")!='t':
-            assert time.monotonic()<deadline,'Identity-lock barrier readiness';time.sleep(.05)
+            assert time.monotonic()<deadline,'Identity-lock barrier readiness'
+            time.sleep(.05)
         waiting=pool.submit(lambda:api('GET',path,extra,expected=401))
         while sql("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted);")!='t':
-            assert time.monotonic()<deadline,'Request must actually wait on the shared identity lock';time.sleep(.05)
+            assert time.monotonic()<deadline,'Request must actually wait on the shared identity lock'
+            time.sleep(.05)
         digest=hashlib.sha256(extra.encode()).hexdigest()
         sql(f"DELETE FROM sessions WHERE token_hash=decode('{digest}','hex');")
-        waiting.result(timeout=5);barrier.result(timeout=5)
+        waiting.result(timeout=5)
+        barrier.result(timeout=5)
     assert sql(f"SET ROLE fury_fixture; SELECT set_config('app.user_id','{stranger['user_id']}',false); SELECT count(*) FROM profile_cookie_pending;").splitlines()[-1]=='0','Foreign DB identity sees no opaque record either'
     # Grant expiry must use wall time after a real lock wait, not the timestamp
     # at which this transaction began. Cover both sources of effective rights.
@@ -315,17 +361,21 @@ def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql):
             barrier=pool.submit(sql,f"BEGIN; SELECT profile_identity_lock('{profile}'); SELECT pg_sleep(2) /* {marker} */; COMMIT;")
             deadline=time.monotonic()+3
             while sql(f"SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE l.locktype='advisory' AND l.granted AND a.query LIKE '%{marker}%');")!='t':
-                assert time.monotonic()<deadline;time.sleep(.03)
+                assert time.monotonic()<deadline
+                time.sleep(.03)
             waiting=pool.submit(lambda:api('GET',path,member['token'],expected=(200,404)))
             while sql("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted);")!='t':
-                assert time.monotonic()<deadline;time.sleep(.03)
+                assert time.monotonic()<deadline
+                time.sleep(.03)
             if source=='project':
                 sql(f"UPDATE project_grants SET expires_at=clock_timestamp()+interval '200 milliseconds' WHERE project_id='{project}' AND user_id='{member['user_id']}';")
             else:
                 sql(f"UPDATE profile_grants SET expires_at=clock_timestamp()+interval '200 milliseconds' WHERE profile_id='{profile}' AND user_id='{member['user_id']}';")
-            status,_=waiting.result(timeout=5);barrier.result(timeout=5)
+            status,_=waiting.result(timeout=5)
+            barrier.result(timeout=5)
             assert status==404,f'Expired {source} grant after lock wait expected 404, received {status}'
-        if source=='direct':api('DELETE',f'/v1/profiles/{profile}/shares/{member["user_id"]}',token)
+        if source=='direct':
+            api('DELETE',f'/v1/profiles/{profile}/shares/{member["user_id"]}',token)
     permissions(rights)
     api('DELETE',f'/v1/profiles/{profile}',token)
     api('GET',path,token,expected=404)
@@ -389,8 +439,10 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
     if not args.cookie_lifecycle:
         return
     # Keep Blob backing-store paths below Windows' legacy component limits.
-    realm=home/'ca';realm.mkdir()
-    active=[];agents=[]
+    realm=home/'ca'
+    realm.mkdir()
+    active=[]
+    agents=[]
     with contextlib.ExitStack() as stack:
         origin=stack.enter_context(helper['serve'](helper['origin']('203.0.113.42')))
         exit_proxy=stack.enter_context(helper['serve'](helper['proxy']('exit-user','exit-secret',{'check.invalid:80':origin.server_address})))
@@ -399,9 +451,11 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
         api('PATCH',f'/v1/proxies/{proxy}',token,dict(name='Cookie proxy metadata',kind='http',host='127.0.0.1',port=exit_proxy.server_address[1]))
         try:
             for name in ['member','owner']:
-                local=realm/name[0];local.mkdir()
+                local=realm/name[0]
+                local.mkdir()
                 agent=helper['Agent'](args.agent.resolve(),args.core.resolve(),local)
-                agents.append(agent);agent.start()
+                agents.append(agent)
+                agent.start()
                 agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],
                     username='fixture-user',password='fixture-secret'))
             member_agent,owner_agent=agents
@@ -417,7 +471,8 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                         lock_token=held['lock_token'],profile_key='01'*32,key_generation=held['spec'].get('key_generation'),
                         has_pending_cookies=held.get('has_pending_cookies',False),cdp=cdp,headless=True))
                 except BaseException:
-                    unlock(actor,held['lock_token']);raise
+                    unlock(actor,held['lock_token'])
+                    raise
                 active.append((agent,actor,held['lock_token']))
                 return opened
             member_opened=launch(member_agent,member['token'])
@@ -476,12 +531,14 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             permissions(['view','launch','export_cookies'])
             manage(dict(action='site_plan',input=site_input),error=True,code='ck.accessChanged')
             permissions(['view','launch','manage_site_data'])
-            site_plan=manage(dict(action='site_plan',input=site_input));assert site_plan['cookies']==1 and 'CLEANUP_TEAM_SECRET' not in json.dumps(site_plan)
+            site_plan=manage(dict(action='site_plan',input=site_input))
+            assert site_plan['cookies']==1 and 'CLEANUP_TEAM_SECRET' not in json.dumps(site_plan)
             site_apply=dict(action='site_apply',input=site_input,token=site_plan['token'],ack=True)
             permissions(['view','launch','export_cookies'])
             manage(site_apply,error=True,code='ck.accessChanged')
             permissions(['view','launch','manage_site_data'])
-            cleared=manage(site_apply);assert cleared['state']=='applied' and cleared['results'][0]['remaining']==0
+            cleared=manage(site_apply)
+            assert cleared['state']=='applied' and cleared['results'][0]['remaining']==0
             offline=runpy.run_path(str(Path(__file__).with_name('verify-site-data.py')))
             import http.server
             site_server=stack.enter_context(helper['serve'](http.server.ThreadingHTTPServer(('127.0.0.1',0),offline['Origin'])))
@@ -490,11 +547,14 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                 target,session=offline['page'](client,url)
                 offline['seed_offline'](client,session,'TEAM_OFFLINE_SECRET')
                 data_input=dict(origin=url,cookies=False,local_storage=False,indexed_db=True,cache_storage=True)
-                data_plan=manage(dict(action='site_plan',input=data_input));assert data_plan['indexed_db']==1 and data_plan['cache_storage']==1 and 'SECRET' not in json.dumps(data_plan)
+                data_plan=manage(dict(action='site_plan',input=data_input))
+                assert data_plan['indexed_db']==1 and data_plan['cache_storage']==1 and 'SECRET' not in json.dumps(data_plan)
                 command=dict(action='site_apply',input=data_input,token=data_plan['token'],ack=True)
-                permissions(['view','launch','export_cookies']);manage(command,error=True,code='ck.accessChanged')
+                permissions(['view','launch','export_cookies'])
+                manage(command,error=True,code='ck.accessChanged')
                 assert offline['read_offline'](client,session)==dict(db='TEAM_OFFLINE_SECRET',cache='TEAM_OFFLINE_SECRET')
-                permissions(['view','launch','manage_site_data']);assert manage(command)['state']=='applied'
+                permissions(['view','launch','manage_site_data'])
+                assert manage(command)['state']=='applied'
                 assert offline['read_offline'](client,session)==dict(db=None,cache=None)
                 assert target in {t['targetId'] for t in client.call('Target.getTargets',{})['targetInfos']}
                 client.call('Target.closeTarget',dict(targetId=target))
@@ -534,18 +594,21 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             permissions(['view','launch'])
             assert profile in member_agent.call('status')['running'],'Revocation stops the data action, not the user browser'
             permissions(full_rights)
-            member_agent.call('profile.stop',dict(id=profile));active.clear()
+            member_agent.call('profile.stop',dict(id=profile))
+            active.clear()
             launch(owner_agent,token)
             rows=owner_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=token)))['cookies']
             assert any(c['name']=='ew_team' and c['value']=='fixture-team-value' for c in rows),'Normal team push/pull preserves the actual cookie'
-            owner_agent.call('profile.stop',dict(id=profile));active.clear()
+            owner_agent.call('profile.stop',dict(id=profile))
+            active.clear()
             launch(member_agent,member['token'])
             replacement=lock(token,True)
             member_agent.call('profile.focus',dict(id=profile,server=dict(url=base,token=member['token'])),error=True,code='focus.denied')
             member_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=member['token'])),error=True,code='ck.accessChanged')
             # Old lock cannot upload, but normal close still retains local data.
             member_agent.call('profile.stop',dict(id=profile),error=True)
-            active.clear();unlock(token,replacement['lock_token'])
+            active.clear()
+            unlock(token,replacement['lock_token'])
             assert all(not agent.call('profiles.list') for agent in agents),'Team records never enter local inventory'
             print('COOKIE_TEAM_MANAGED: PASS (two actual Agents; fresh rights gate real writes/reads; revoke; normal encrypted handoff; force-lock loss; no local inventory)',flush=True)
             def pending(agent,actor,operation,key='01'*32,code=None,request=None):
@@ -567,7 +630,8 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             permissions(full_rights)
             assert inspect() is None
             before_targets=list(front.targets)
-            command=prepare();request=str(uuid.uuid4())
+            command=prepare()
+            request=str(uuid.uuid4())
             queued=pending(member_agent,member['token'],command,request=request)['pending']
             pending(member_agent,member['token'],command,request=request,code='ck.alreadyHandled')
             assert queued['total']==1 and queued['rows'][0]['index']==2
@@ -580,9 +644,11 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                 with contextlib.closing(sqlite3.connect(agent.home/'fury.db')) as db:
                     assert db.execute("SELECT count(*) FROM agent_settings WHERE key LIKE 'cookie_pending:%'").fetchone()[0]==0,'Team queue is not a same-ID local vault record'
             clear(queued)
-            command=prepare();queued=pending(member_agent,member['token'],command)['pending']
+            command=prepare()
+            queued=pending(member_agent,member['token'],command)['pending']
             pending(owner_agent,token,dict(action='cancel',version=unreadable['version']),code='cp.changed')
-            member_agent.stop();member_agent.start()
+            member_agent.stop()
+            member_agent.start()
             assert inspect(member_agent,member['token'])['version']==queued['version'],'Server queue survives submitting Agent restart'
             opened=launch(owner_agent,token,cdp=False)
             assert 'ws_endpoint' not in opened and 'debug_port' not in opened,'Internal pending channel stays private'
@@ -595,12 +661,15 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
             assert next(c['value'] for c in rows if c['name']=='ew_team')=='fixture-team-value','Unrelated existing Cookie survives'
             changed=dict(name='next_team',value='TEAM_PENDING_SECRET_LATER_EDIT',domain='check.invalid',path='/',expires=int(time.time())+3600)
             owner_agent.call('profile.cookies.import',dict(id=profile,server=dict(url=base,token=token),cookies=[changed]))
-            owner_agent.call('profile.stop',dict(id=profile));active.clear()
+            owner_agent.call('profile.stop',dict(id=profile))
+            active.clear()
             launch(member_agent,member['token'])
             rows=member_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=member['token'])))['cookies']
             assert next(c['value'] for c in rows if c['name']=='next_team')=='TEAM_PENDING_SECRET_LATER_EDIT','Applied queue never replays over later work; encrypted bundle reaches independent client'
-            member_agent.call('profile.stop',dict(id=profile));active.clear()
-            command=prepare();permissions(base_rights)
+            member_agent.call('profile.stop',dict(id=profile))
+            active.clear()
+            command=prepare()
+            permissions(base_rights)
             pending(member_agent,member['token'],command,code='ck.accessChanged')
             permissions(full_rights)
             queued=pending(member_agent,member['token'],command)['pending']
@@ -610,20 +679,25 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                 profile_key='01'*32,key_generation=held['spec']['key_generation'],has_pending_cookies=held['has_pending_cookies'],headless=True),error=True,code='cp.needsReview')
             unlock(token,held['lock_token'])
             assert not owner_agent.call('status')['running'] and inspect()['state']=='needs_review'
-            permissions(full_rights);clear()
+            permissions(full_rights)
+            clear()
             # A claimed payload with no confirmed writer is not an instruction
             # to import it again after a later launch lease takes over.
-            command=prepare();queued=pending(member_agent,member['token'],command)['pending']
-            held=lock(token);ctx=api('GET',f'/v1/profiles/{profile}/pending-cookies',token)
+            command=prepare()
+            queued=pending(member_agent,member['token'],command)['pending']
+            held=lock(token)
+            ctx=api('GET',f'/v1/profiles/{profile}/pending-cookies',token)
             claimed=api('POST',f'/v1/profiles/{profile}/pending-cookies',token,dict(action='claim',version=queued['version'],
                 lock_token=held['lock_token'],binding=ctx['binding'],key_generation=ctx['key_generation']))
-            assert 'payload' in claimed['pending'];unlock(token,held['lock_token'])
+            assert 'payload' in claimed['pending']
+            unlock(token,held['lock_token'])
             assert inspect()['state']=='needs_review'
             clear()
             launch(owner_agent,token)
             rows=owner_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=token)))['cookies']
             assert next(c['value'] for c in rows if c['name']=='next_team')=='TEAM_PENDING_SECRET_LATER_EDIT'
-            owner_agent.call('profile.stop',dict(id=profile));active.clear()
+            owner_agent.call('profile.stop',dict(id=profile))
+            active.clear()
             bulk=dict(text=json.dumps([dict(name='pending_partial_'+str(n),value='TEAM_PENDING_PARTIAL_SECRET',domain=f'b{n}.invalid',path='/',expires=int(time.time())+3600) for n in range(500)]),target='')
             plan=pending(member_agent,member['token'],dict(action='preview',input=bulk))
             partial=pending(member_agent,member['token'],dict(action='stage',input=bulk,token=plan['token'],selected=plan['ready'],ack=True))['pending']
@@ -632,37 +706,51 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                 try:
                     owner_agent.call('profile.launch',dict(id=profile,profile=inline,server=dict(url=base,token=token),lock_token=held['lock_token'],
                         profile_key='01'*32,key_generation=held['spec']['key_generation'],has_pending_cookies=True,headless=True),error=True,code='cp.needsReview')
-                finally:unlock(token,held['lock_token'])
+                finally:
+                    unlock(token,held['lock_token'])
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                 applying=pool.submit(partial_start)
                 deadline=time.monotonic()+30
                 while profile not in owner_agent.call('status')['running']:
-                    assert not applying.done(),'Bulk startup must reach its actual browser';assert time.monotonic()<deadline;time.sleep(.05)
+                    assert not applying.done(),'Bulk startup must reach its actual browser'
+                    assert time.monotonic()<deadline
+                    time.sleep(.05)
                 endpoint=(owner_agent.home/'profiles'/profile/'DevToolsActivePort').read_text().splitlines()
                 ws_type=runpy.run_path(str(Path(__file__).resolve().parents[1]/'core/verify/cdp.py'))['WS']
                 with contextlib.closing(ws_type(f'ws://127.0.0.1:{endpoint[0]}{endpoint[1]}')) as browser:
                     while not any(c['name'].startswith('pending_partial_') for c in browser.call('Storage.getCookies',{})['cookies']):
-                        assert not applying.done(),'Observe a real first batch before revocation';assert time.monotonic()<deadline;time.sleep(.01)
+                        assert not applying.done(),'Observe a real first batch before revocation'
+                        assert time.monotonic()<deadline
+                        time.sleep(.01)
                     permissions(base_rights)
                 applying.result(timeout=30)
-            result=inspect();outcome=result['outcome']
+            result=inspect()
+            outcome=result['outcome']
             assert result['version']==partial['version'] and result['state']=='needs_review'
             assert 0<outcome['applied']<500 and outcome['not_run']>0 and outcome['applied']+outcome['failed']+outcome['not_run']==500
             assert 'TEAM_PENDING_PARTIAL_SECRET' not in json.dumps(result)
-            permissions(full_rights);clear();launch(owner_agent,token)
+            permissions(full_rights)
+            clear()
+            launch(owner_agent,token)
             rows=owner_agent.call('profile.cookies.export',dict(id=profile,server=dict(url=base,token=token)))['cookies']
             assert sum(c['name'].startswith('pending_partial_') for c in rows)==outcome['applied'],'Persisted partial counts match independent browser data after normal encrypted handoff'
-            owner_agent.call('profile.stop',dict(id=profile));active.clear()
+            owner_agent.call('profile.stop',dict(id=profile))
+            active.clear()
             assert all(not agent.call('profiles.list') for agent in agents)
             print('COOKIE_PENDING_TEAM_RUNTIME: PASS (two real Agents/Chromium; zero offline proxy/browser calls; current rights; selected-row encryption; wrong key masking; shared version/cancel; submitting Agent restart; normal-start claim/write/readback; private protocol; no repeat; actual encrypted bundle handoff; peer preservation; revoke during actual batches with retained matching partial counts; interrupted no-replay)',flush=True)
             if getattr(args,'gecko_root',None):
-                root=args.gecko_root.resolve();manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
+                root=args.gecko_root.resolve()
+                manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
                 profile=api('POST',f'/v1/projects/{project}/profiles',token,dict(name='Gecko storage team',persona_id=inline['persona_id'],fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy,overrides=dict(core_version=manifest['version'])))['id']
                 inline={**inline,'id':profile,'name':'Gecko storage team','overrides':dict(core_version=manifest['version'])}
-                permissions(full_rights);held=lock(member['token'])
-                link=member_agent.home/'core-versions'/manifest['version'];link.parent.mkdir(exist_ok=True)
-                if os.name=='nt':subprocess.run(['cmd','/d','/c','mklink','/J',str(link),str(root)],capture_output=True,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
-                else:link.symlink_to(root,target_is_directory=True)
+                permissions(full_rights)
+                held=lock(member['token'])
+                link=member_agent.home/'core-versions'/manifest['version']
+                link.parent.mkdir(exist_ok=True)
+                if os.name=='nt':
+                    subprocess.run(['cmd','/d','/c','mklink','/J',str(link),str(root)],capture_output=True,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
+                else:
+                    link.symlink_to(root,target_is_directory=True)
                 try:
                     member_agent.call('profile.launch',dict(id=profile,profile=inline,server=dict(url=base,token=member['token']),lock_token=held['lock_token'],profile_key='01'*32,key_generation=held['spec'].get('key_generation'),cdp=True,headless=True),error=True,code='core.teamUnsupported')
                     assert profile not in member_agent.call('status')['running']
@@ -671,25 +759,32 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                 finally:
                     unlock(member['token'],held['lock_token'])
                     assert link.resolve()==root
-                    if os.name=='nt':os.rmdir(link)
-                    else:link.unlink()
+                    if os.name=='nt':
+                        os.rmdir(link)
+                    else:
+                        link.unlink()
                 print('GECKO_TEAM_BOUNDARY: PASS (actual PG/current lease; Firefox team launch explicitly gated before browser/data creation; no local inventory; full Gecko team storage acceptance remains open under AG01/AG02)',flush=True)
         except BaseException:
             for agent in agents:
-                if agent.log:agent.log.flush()
+                if agent.log:
+                    agent.log.flush()
                 source=agent.home/'runtime.log'
                 if source.exists():
                     Path('dist-win',f'cookie-team-{agent.home.name}-runtime.log').write_bytes(source.read_bytes())
             raise
         finally:
             for agent,actor,lease in active:
-                with contextlib.suppress(Exception):agent.call('profile.stop',dict(id=profile))
-                with contextlib.suppress(Exception):unlock(actor,lease)
-            for agent in agents:agent.stop()
+                with contextlib.suppress(Exception):
+                    agent.call('profile.stop',dict(id=profile))
+                with contextlib.suppress(Exception):
+                    unlock(actor,lease)
+            for agent in agents:
+                agent.stop()
 
 
 def verify_groups(api,owner,stranger,member):
-    token=owner['token']; actor=member['token']
+    token=owner['token']
+    actor=member['token']
     project=api('POST','/v1/projects',token,dict(name='Business groups fixture'))['id']
     other=api('POST','/v1/projects',token,dict(name='Other group scope'))['id']
     path=f'/v1/projects/{project}/groups'
@@ -702,13 +797,16 @@ def verify_groups(api,owner,stranger,member):
     def change(change,who=token,expected=200,revision=None):
         current=api('GET',path,token)
         return api('POST',path,who,dict(expected_revision=current['revision'] if revision is None else revision,change=change),expected)
-    api('GET',path,expected=401);api('GET',path,stranger['token'],expected=404);api('GET',path,actor,expected=404)
+    api('GET',path,expected=401)
+    api('GET',path,stranger['token'],expected=404)
+    api('GET',path,actor,expected=404)
     grant(['view'])
     assert len(api('GET',path,actor)['members'])==2
     change(dict(action='create',name='Denied'),actor,403)
     grant(['view','manage_groups'])
     created=change(dict(action='create',name='  US   运营 '),actor)
-    group=created['groups'][0]['id'];assert created['groups'][0]['name']=='US 运营'
+    group=created['groups'][0]['id']
+    assert created['groups'][0]['name']=='US 运营'
     assert api('GET',path,actor)==created
     change(dict(action='create',name='us 运营'),expected=409)
     change(dict(action='create',name='stale'),revision=created['revision']-1,expected=409)
@@ -815,7 +913,8 @@ def verify_groups(api,owner,stranger,member):
 
 def run(args):
     helper=runpy.run_path(str(Path(__file__).with_name('verify-front-proxy.py')))
-    cid=None;server=None
+    cid=None
+    server=None
     daemon=cmd('docker','context','inspect','--format','{{.Endpoints.docker.Host}}')
     windows_daemon=daemon.startswith('npipe:')
     assert windows_daemon or (os.name!='nt' and daemon=='unix:///var/run/docker.sock'),'Use only the existing local Docker daemon'
@@ -828,15 +927,23 @@ def run(args):
         assert ipaddress.ip_address(db_host).is_private,'Bind fixture PostgreSQL only on the host/WSL private interface'
     assert not cmd('docker','ps','-aq','--filter',f'name=^/{NAME}$'),'An existing fixture is preserved for ownership review'
     with helper['fixture_home']('fury-profile-team-') as temp:
-        home=Path(temp);db_port=free_port();http_port=free_port();base=f'http://127.0.0.1:{http_port}'
+        home=Path(temp)
+        db_port=free_port()
+        http_port=free_port()
+        base=f'http://127.0.0.1:{http_port}'
         def api(method,path,token=None,body=None,expected=200):
             request=urllib.request.Request(base+path,data=None if body is None else json.dumps(body).encode(),method=method,
                 headers={'Content-Type':'application/json',**({'Authorization':'Bearer '+token} if token else {})})
             try:
-                with urllib.request.urlopen(request,timeout=15) as response:status=response.status;raw=response.read()
-            except urllib.error.HTTPError as error:status=error.code;raw=error.read()
+                with urllib.request.urlopen(request,timeout=15) as response:
+                    status=response.status
+                    raw=response.read()
+            except urllib.error.HTTPError as error:
+                status=error.code
+                raw=error.read()
             assert status in (expected if isinstance(expected,tuple) else (expected,)),f'{method} {path.split("/")[1:3]} expected {expected}, received {status}'
-            try:value=json.loads(raw) if raw else {}
+            try:
+                value=json.loads(raw) if raw else {}
             except json.JSONDecodeError:
                 assert status>=400,'Successful fixture replies use JSON'
                 value={}
@@ -855,8 +962,10 @@ def run(args):
                 try:
                     cmd('docker','exec',cid,'pg_isready','-h','127.0.0.1','-U','postgres')
                     break
-                except AssertionError:time.sleep(.3)
-            else:raise AssertionError('Fixture PostgreSQL readiness')
+                except AssertionError:
+                    time.sleep(.3)
+            else:
+                raise AssertionError('Fixture PostgreSQL readiness')
             cmd('docker','exec',cid,'psql','-X','-q','-v','ON_ERROR_STOP=1','-U','postgres','-c',
                 'CREATE ROLE fury_fixture LOGIN NOSUPERUSER NOBYPASSRLS; ALTER DATABASE fury_fixture OWNER TO fury_fixture;')
             assert cmd('docker','exec',cid,'psql','-X','-qAt','-U','postgres','-c',
@@ -868,18 +977,25 @@ def run(args):
                 end=time.monotonic()+30
                 while time.monotonic()<end:
                     assert server.poll() is None,'Fixture server startup'
-                    try:api('GET','/healthz');break
-                    except (OSError,AssertionError):time.sleep(.2)
-                else:raise AssertionError('Fixture server readiness')
+                    try:
+                        api('GET','/healthz')
+                        break
+                    except (OSError,AssertionError):
+                        time.sleep(.2)
+                else:
+                    raise AssertionError('Fixture server readiness')
                 def sql(statement):
                     return cmd('docker','exec',cid,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','fury_fixture','-c',statement)
                 if getattr(args, 'cookie_pending_gtk', False):
                     verify=runpy.run_path(str(Path(__file__).with_name('verify-team-pending-gtk.py')))['run']
                     verify(args, home, base, api, sql, helper)
                     return
-                b64=base64.b64encode(bytes(range(32))).decode();password='fixture-password-strong-enough'
+                b64=base64.b64encode(bytes(range(32))).decode()
+                password='fixture-password-strong-enough'
                 def signup(email):return api('POST','/v1/auth/signup',body=dict(email=email,password=password,org_name='Fixture',public_key=b64,wrapped_private_key=b64,kdf_salt=b64,wrapped_ork=b64))
-                owner=signup('owner@example.test');stranger=signup('stranger@example.test');token=owner['token']
+                owner=signup('owner@example.test')
+                stranger=signup('stranger@example.test')
+                token=owner['token']
                 invitation=api('POST','/v1/org/invitations',token,dict(email='member@example.test',role='member'))
                 member=api('POST','/v1/auth/enroll',body=dict(code=invitation['code'],password=password,public_key=b64,wrapped_private_key=b64,kdf_salt=b64))
                 project=api('POST','/v1/projects',token,dict(name='Fixture project'))['id']
@@ -889,16 +1005,19 @@ def run(args):
                 profile=api('POST',f'/v1/projects/{project}/profiles',token,dict(name='Fixture profile',persona_id=persona,fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy))['id']
                 if args.identity_only:
                     runpy.run_path(str(Path(__file__).with_name('verify-identity-team.py')))['verify'](api,owner,member,stranger,proxy,sql)
-                    if args.desktop:native_health(args,home,base)
+                    if args.desktop:
+                        native_health(args,home,base)
                     return
                 verify_pending_cookie_access(api,owner,stranger,member,proxy,sql)
-                if args.pending_only:return
+                if args.pending_only:
+                    return
                 # Preserve the old team verifier's stranger/owner controls in
                 # this disposable, credential-redacted server fixture.
                 outsider=stranger['token']
                 assert all(row['id']!=project for row in api('GET','/v1/projects',outsider))
                 code,rows=api('GET',f'/v1/projects/{project}/profiles',outsider,expected=(200,403,404))
-                if code==200:assert not rows
+                if code==200:
+                    assert not rows
                 assert api('GET',f'/v1/projects/{project}/profiles',token)[0]['id']==profile
                 original_profile=api('GET',f'/v1/projects/{project}/profiles',token)
                 for unsafe_url in ['--remote-debugging-port=9222','-profile','/prefetch:1','https://example.test/\n--proxy-server=OTHER']:
@@ -920,7 +1039,8 @@ def run(args):
                 api('GET',access,stranger['token'],expected=404)
                 api('GET',access,member['token'],expected=404)
                 assert api('GET',access,token)==dict(view=True,diagnose=True)
-                path=f'/v1/profiles/{profile}/metadata';expected=dict(status='',tags=[],notes='')
+                path=f'/v1/profiles/{profile}/metadata'
+                expected=dict(status='',tags=[],notes='')
                 body=dict(expected=expected,changes=dict(status='ready'))
                 api('PATCH',path,body=body,expected=401)
                 api('PATCH',path,stranger['token'],body,404)
@@ -941,7 +1061,8 @@ def run(args):
                 def edit(value):
                     status,result=api('PATCH',path,token,dict(expected=current,changes=dict(status=value)),expected=(200,409))
                     return result['current']['status'] if status==200 else None
-                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(edit,['working','paused']))
+                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                    results=list(pool.map(edit,['working','paused']))
                 assert sum(v is not None for v in results)==1
                 after=api('GET',f'/v1/projects/{project}/profiles',token)[0]
                 assert {k:v for k,v in before.items() if k!='status'}=={k:v for k,v in after.items() if k!='status'}
@@ -953,7 +1074,8 @@ def run(args):
                 api('PATCH',f'/v1/profiles/{profile}',member['token'],fingerprint,403)
                 api('PATCH',f'/v1/profiles/{profile}',token,fingerprint)
                 assert api('GET',f'/v1/projects/{project}/profiles',token)[0]['overrides']['core_version']=='157.0.8103.39'
-                fingerprint['overrides']={};api('PATCH',f'/v1/profiles/{profile}',token,fingerprint)
+                fingerprint['overrides']={}
+                api('PATCH',f'/v1/profiles/{profile}',token,fingerprint)
                 print('CORE_TEAM_PERMISSION: PASS (actual server: edit_profile alone denies changing engine; owner allowed; full pin persists; restore control)')
 
                 api('DELETE',f'/v1/profiles/{profile}',token)
@@ -965,9 +1087,12 @@ def run(args):
                 verify_proxy_receipts(api,owner,stranger,member,project)
                 verify_groups(api,owner,stranger,member)
                 verify_cookie_access(api,owner,stranger,member,home,base,args)
-                if args.desktop:native_health(args,home,base)
+                if args.desktop:
+                    native_health(args,home,base)
         finally:
-            if server and server.poll() is None:server.terminate();server.wait(timeout=10)
+            if server and server.poll() is None:
+                server.terminate()
+                server.wait(timeout=10)
             if cid:
                 assert cmd('docker','inspect','--format','{{index .Config.Labels "fury.task"}}',cid)=='profile-workspace'
                 cmd('docker','stop','-t','3',cid)
@@ -978,16 +1103,30 @@ def run(args):
                 print('PASS fixture server exited; task-owned PostgreSQL container removed; no persistent test volumes')
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--server',type=Path,required=True)
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--server',type=Path,required=True)
     p.add_argument('--identity-only',action='store_true')
     p.add_argument('--pending-only',action='store_true')
     p.add_argument('--cookie-lifecycle',action='store_true')
     p.add_argument('--cookie-pending-native',action='store_true')
-    p.add_argument('--desktop',type=Path);p.add_argument('--agent',type=Path);p.add_argument('--core',type=Path);p.add_argument('--gecko-root',type=Path)
-    modes=p.add_mutually_exclusive_group();modes.add_argument('--tasks',action='store_true');modes.add_argument('--handoff',action='store_true');modes.add_argument('--proxy-source',action='store_true')
+    p.add_argument('--desktop',type=Path)
+    p.add_argument('--agent',type=Path)
+    p.add_argument('--core',type=Path)
+    p.add_argument('--gecko-root',type=Path)
+    p.add_argument('--build-ui',action='store_true',help='Build the actual embedded UI and bind native checks to that exact entry')
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument('--tasks',action='store_true')
+    modes.add_argument('--handoff',action='store_true')
+    modes.add_argument('--proxy-source',action='store_true')
     args=p.parse_args()
-    if args.cookie_lifecycle and not (args.agent and args.core):p.error('--cookie-lifecycle requires --agent and --core')
-    if args.desktop and not (args.agent and args.core):p.error('--desktop requires --agent and --core')
-    if (args.tasks or args.handoff or args.proxy_source) and not args.desktop:p.error('Native modes require --desktop')
-    if args.cookie_pending_native and not args.handoff:p.error('--cookie-pending-native requires --handoff and its two actual clients')
+    if args.cookie_lifecycle and not (args.agent and args.core):
+        p.error('--cookie-lifecycle requires --agent and --core')
+    if args.desktop and not (args.agent and args.core):
+        p.error('--desktop requires --agent and --core')
+    if args.build_ui and not args.desktop:
+        p.error('--build-ui requires --desktop')
+    if (args.tasks or args.handoff or args.proxy_source) and not args.desktop:
+        p.error('Native modes require --desktop')
+    if args.cookie_pending_native and not args.handoff:
+        p.error('--cookie-pending-native requires --handoff and its two actual clients')
     run(args)
