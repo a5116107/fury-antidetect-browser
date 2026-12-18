@@ -3,7 +3,7 @@
 // are supplied by verify-extension-install.py's isolated profile.
 import assert from 'node:assert/strict';
 import {verifyEntry} from './cookie-native.mjs';
-import {readFileSync, readdirSync} from 'node:fs';
+import {cpSync, existsSync, readFileSync, readdirSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -21,6 +21,7 @@ const extension = readdirSync(roots).find(name => /^[a-p]{32}$/.test(name));
 const manifest = join(roots,extension,'manifest.json');
 const readVersion = () => JSON.parse(readFileSync(manifest,'utf8')).version;
 try {
+  if (existsSync(join(home,'embedded-index.html'))) process.env.FURY_WORKSPACE_INDEX = join(home,'embedded-index.html');
   await verifyEntry(page);
   await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
   await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');
@@ -75,6 +76,54 @@ try {
   await invoke('stop',{profileId:id,origin:'local'});
   await wait(() => add.isEnabled(),'Open extension modal follows an actual external stop without being reopened');
   await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+  if (existsSync(join(home,'extension-gecko.json'))) {
+    const gecko = JSON.parse(readFileSync(join(home,'extension-gecko.json'),'utf8'));
+    assert.match(gecko.id,/^[0-9a-f-]{36}$/);
+    assert.equal(gecko.extension,extension);
+    const assigned = join(home,'profiles',gecko.id,'Fury Extensions',extension);
+    if (!existsSync(assigned)) cpSync(join(roots,extension),assigned,{recursive:true});
+    const saved = readFileSync(join(assigned,'manifest.json'));
+    const boundary = 'Chromium 扩展仅适用于 Chromium 环境；Firefox 环境如有旧分配，请先移除后再打开。';
+    await page.locator('#profile-search').fill('Firefox extension fixture');
+    const firefox = page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:'Firefox extension fixture',exact:true})});
+    await firefox.getByRole('button',{name:'扩展与磁盘',exact:true}).click();
+    const manager = page.getByRole('dialog');
+    await manager.getByText(boundary,{exact:true}).waitFor();
+    assert.equal(await manager.getByRole('button',{name:'添加 .crx 或 .zip…',exact:true}).isDisabled(),true);
+    assert.equal(await manager.getByRole('button',{name:'添加文件夹…',exact:true}).isDisabled(),true);
+    assert.equal(await manager.getByRole('button',{name:'移除',exact:true}).isEnabled(),true);
+    assert.deepEqual(readFileSync(join(assigned,'manifest.json')),saved);
+    await page.screenshot({path:resolve(`dist-win/gecko-extension-native-${width}.png`)});
+    await manager.getByRole('button',{name:'关闭',exact:true}).focus();
+    await page.keyboard.press('Enter');
+    await firefox.getByRole('button',{name:'编辑',exact:true}).click();
+    const editor = page.getByRole('dialog');
+    await editor.getByRole('tab',{name:'扩展',exact:true}).click();
+    await editor.getByText(boundary,{exact:true}).waitFor();
+    for (const control of await editor.getByRole('combobox').all()) assert.equal(await control.isDisabled(),true);
+    for (const control of await editor.getByRole('button',{name:/^(添加|添加 \.crx 或 \.zip…|添加文件夹…)$/}).all()) assert.equal(await control.isDisabled(),true);
+    const remove = editor.getByRole('button',{name:'移除',exact:true});
+    await wait(() => remove.isEnabled(),'Legacy Firefox assignment stays removable');
+    await remove.focus();
+    await page.keyboard.press('Enter');
+    await wait(() => !existsSync(assigned),'Keyboard removal really reclaims the incompatible assignment');
+    await editor.getByRole('button',{name:'取消',exact:true}).click();
+    await firefox.getByRole('button',{name:'启动并切换',exact:true}).focus();
+    await page.keyboard.press('Enter');
+    await firefox.getByRole('button',{name:'停止',exact:true}).waitFor({timeout:30000});
+    await firefox.getByRole('button',{name:'停止',exact:true}).click();
+    await firefox.getByRole('button',{name:'启动并切换',exact:true}).waitFor({timeout:30000});
+    await button('扩展').click();
+    await button('向环境添加 .crx、.zip 或文件夹…').click();
+    assert.equal(await page.getByRole('checkbox',{name:'Firefox extension fixture',exact:true}).count(),0);
+    assert.equal(await page.getByRole('checkbox',{name:'Extension update fixture',exact:true}).isChecked(),true);
+    await page.getByText(boundary,{exact:true}).waitFor();
+    await button('取消').click();
+    await page.reload();
+    await page.locator('#profile-search').waitFor();
+    assert.equal(existsSync(assigned),false);
+    console.log(`GECKO_EXTENSION_NATIVE_${width}: PASS (actual manager/editor/global picker; file/folder/store/copy disabled or excluded; old assignment keyboard removal; normal Firefox open/close; theme and current embedded UI)`);
+  }
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
   console.log(`EXTENSION_NATIVE_${width}: PASS (current packaged entry; keyboard file picker; real import/readback; corrupt import preserves version; running protection and actionable message; close remains usable; normal and external start/stop update the open modal; theme/no overflow; page/console/network errors=0)`);
 } catch(error) {

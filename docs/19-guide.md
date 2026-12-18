@@ -551,7 +551,12 @@ BiDi endpoint. `ws_endpoint` names the same protocol-specific socket and is not
 a Chromium/Puppeteer CDP URL. Chromium keeps its existing CDP response.
 Chromium extensions, the Chromium window synchronizer and encrypted team
 handoff retain their Chromium boundary; they are not advertised as Firefox
-features. Firefox uses native GPU capabilities and does not expose Chromium's
+features. File/folder installation, Web Store installation and extension copies
+exclude Firefox targets before writing. Mixed batches still process supported
+Chromium targets independently. If an older version assigned a Chromium
+extension to Firefox, open **Extensions & disk** or the editor's **Extensions**
+tab and remove that assignment before reopening the environment.
+Firefox uses native GPU capabilities and does not expose Chromium's
 device-memory or NetworkInformation overrides. Machine-default reset preserves
 the selected engine.
 Firefox also respects system location access. When Windows location access is

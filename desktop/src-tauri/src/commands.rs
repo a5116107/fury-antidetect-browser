@@ -4426,6 +4426,11 @@ pub async fn install_extension_from_store_team(
         };
         let spec = &grant.spec;
         let result: R<serde_json::Value> = async {
+            if spec.overrides.core_version.as_deref()
+                .is_some_and(|version| fury_shared::overrides::camoufox_version(version).is_some())
+            {
+                return Err(ApiErr::local("core.extensionsUnsupported"));
+            }
             let credentials = crypto::open_proxy_credentials(
                 &org_key,
                 &spec.proxy.credentials_enc,

@@ -139,6 +139,18 @@ import { execFileSync } from 'node:child_process';
         assert.equal(missing,true,'A team pin missing on this machine never uses the installed default');
         edit.overrides.core_version='158.0.8127.89';await rest('PATCH',`/v1/profiles/${profile}`,edit);
         console.log('CORE_TEAM_PIN: PASS (actual server roundtrip; missing pinned version denies native launch without fallback; owner can restore intended pin)');
+        edit.overrides.core_version='camoufox-159.0-beta.43';await rest('PATCH',`/v1/profiles/${profile}`,edit);
+        try {
+          const extension = 'a'.repeat(32);
+          const result = await invoke('install_extension_from_store_team',{profileIds:[profile],extId:extension});
+          assert.deepEqual(result,{extension:null,installed:[],skipped:[{id:profile,reason:'core.extensionsUnsupported'}]},'The actual server lock spec qualifies the engine before proxy opening or package fetch');
+          assert.deepEqual(await invoke('extensions',{profileId:profile}),[],'A denied team install leaves no assigned extension');
+          const lease = await rest('POST',`/v1/profiles/${profile}/lock`,{machine_id:crypto.randomUUID(),machine_name:'Independent extension boundary',force:false});
+          await rest('POST',`/v1/profiles/${profile}/unlock`,{lock_token:lease.lock_token});
+        } finally {
+          edit.overrides.core_version='158.0.8127.89';await rest('PATCH',`/v1/profiles/${profile}`,edit);
+        }
+        console.log('GECKO_EXTENSION_TEAM: PASS (real native Tauri, PostgreSQL current engine and lease; unsupported before proxy/package use; zero assignment; independent lock proves release; original Chromium configuration restored)');
         await invoke('launch', { profileId: profile, origin: 'team', force: false, diagnostics: true });
         const action = action => invoke('profile_health', { action, id: profile, origin: 'team', value: null, runId: null });
         assert.equal((await action('status')).available, true);

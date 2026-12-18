@@ -6,6 +6,7 @@ import { api, type CatalogueEntry, type Extension, type ExtensionEverywhere, typ
 import { useI18n } from "../i18n";
 import { keyNote, PackageButtons, packageError, skipReason } from "./ExtensionPackage";
 import { Select } from "./Select";
+import { isGeckoVersion } from "../browserEngine";
 
 const ID_IN_TEXT = /[a-p]{32}/;
 
@@ -33,6 +34,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const open = profile.running;
+  const gecko = isGeckoVersion(profile.overrides?.core_version);
 
   const reload = async () => {
     try {
@@ -55,6 +57,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
     work: () => Promise<{ extension: { id: string; name: string } | null; installed: string[]; skipped: { id: string; reason: string }[]; key_source?: KeySource }>,
     fallback: string,
   ) => {
+    if (gecko) { setError(t("core.extensionsUnsupported")); return; }
     setBusy(true);
     setError(null);
     setNote(null);
@@ -96,7 +99,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
 
   const pastedId = byId.match(ID_IN_TEXT)?.[0] ?? null;
   const notHere = catalogue.filter((c) => !list?.some((x) => x.id === c.id));
-  const disabled = busy || open;
+  const disabled = busy || open || gecko;
 
   return (
     <>
@@ -121,7 +124,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
                     <td style={{ textAlign: "right" }}>
                       <button
                         className="ghost danger"
-                        disabled={disabled}
+                        disabled={busy || open}
                         onClick={async () => {
                           setBusy(true);
                           setError(null);
@@ -145,6 +148,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
             </table>
           )}
           {open && <p className="hint warn">{t("pe.open")}</p>}
+          {gecko && <p className="hint">{t("core.extensionsUnsupported")}</p>}
         </div>
       </div>
 
@@ -228,7 +232,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
               onError={(e) => setError(packageError(t, say, e))}
             />
           </div>
-          <p className="hint">{t("ext.hintAny")}</p>
+          {!gecko && <p className="hint">{t("ext.hintAny")}</p>}
         </div>
       </div>
 

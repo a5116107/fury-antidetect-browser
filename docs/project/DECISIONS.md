@@ -4704,3 +4704,31 @@ Successful owned native/PG/browser/build roots were reclaimed. Protected failed
 roots above need host release. AG13 remains partial for Linux/two physical
 machines;57=28V/19P/10pending. Next original ready work remains AG01 Firefox
 qualification and dependent AG02–04, with Docker kept and no shared WSL restart.
+
+## 2026-12-18 AG01 extension target qualification and recovery
+
+The real isolated Agent accepted a Chromium package into a saved Firefox profile;
+the next ordinary launch then failed with core.extensionsUnsupported. The fix
+qualifies targets at the original install/file-folder, mixed batch, store and
+copy entrypoints using the saved local engine or existing engine marker. Team
+store installation checks the server's lock spec before opening proxy secrets or
+fetching a package, then releases the lease through the original cleanup path.
+Caller-supplied fields cannot turn a saved local Firefox target into Chromium.
+
+Existing manager/editor controls explain and prevent incompatible additions;
+removal remains available for older assignments. The global picker, effective
+selection and coverage counts all exclude unsupported destinations, including
+stale selected IDs. No XPI support, new extension service, dependency or migration
+was introduced. Actual source and full outcomes are in PM §38.15.4.
+
+Windows native dark/light at900/1280, keyboard removal→Firefox open/close/reopen,
+mixed targets, zero store routes, old marker and invalid path passed. Original
+Chromium install/update/storage/failure recovery passed. Actual native team/PG
+denial, independent lock reacquisition and subsequent encrypted session flows
+passed. Final local entry CO6BBUBt; team0dTcdkpP predates only coverage counting.
+Agent706/Desktop83 pass,0failed,2existingAgentIgnored; strict Clippy/TS/Ruff0.
+Agent/sidecar6df325f match. All new fixture/process/build/PG roots reclaimed;
+previous protected deletion rejections remain untouched. fc3d15c was independently
+verified synced to the owned custom/main before this change. AG01 remains partial
+for its full Firefox matrix and AG02–04 dependencies; original57=28V/19P/10pending.
+Keep Docker running; no unchanged Ubuntu retry or shared WSL restart.

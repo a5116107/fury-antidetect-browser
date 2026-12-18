@@ -3759,6 +3759,46 @@ Windows 的环境变量名称不区分大小写，现有 Gecko 启动器按大�
 第二块负控与内核JSON错误均保留。所有新夹具回收自有进程／目录。证据绑定
 `dist-win/gecko-inherited-config-artifacts.json`；未安装或部署到外部环境。
 
+#### 38.15.4 AG01 Chromium 扩展写入 Firefox 的资格边界（2026-12-18）
+
+隔离的真实 Agent 已复现：`extensions.install` 对 Camoufox 环境报告安装成功，
+随后 `profile.launch` 才报 `core.extensionsUnsupported`，环境因此打不开。
+前验日志为 `dist-win/gecko-extension-boundary-before.log`，夹具已退出并回收。
+此修复沿现有扩展服务、错误码和组件完成，不增加扩展实现或声明 AG03 已签 XPI 支持。
+
+范围与验收：
+- 单个包／文件夹、批量包、商店和带／不带状态复制均在写入前核对目标内核；
+  Firefox 返回稳定原因，混合批次仍独立完成 Chromium，商店不得为不支持目标发请求。
+  本地目标使用数据库中的实际内核，团队商店使用服务器锁返回的内核；调用者字段不降级资格。
+- 现有单环境管理、编辑器和全局目标选择在操作前说明边界；仍允许查看、移除旧的
+  Chromium 分配以恢复打开，磁盘管理保留。无新增视觉组件、依赖、schema 或迁移。
+- 沿 `verify-extension-install.py` 验证上述路径、目标文件零改动、混合批次和非法目标，
+  实际 Firefox 正常打开／关闭／重开及旧分配移除恢复；保留 Chromium 更新与存储回归。
+  原生界面核对实际嵌入版本、按钮状态、键盘、错误恢复与双主题，退出回收自有夹具。
+- Linux 资格需恢复现有 Ubuntu 后执行；保留 Docker，不重启共享 WSL。
+  AG01 完整双平台矩阵和 AG02–04 原验收不因关闭此缺口而记为完成。
+
+Windows 实际闭环已通过：上述原错误在修复前复现，修复后包／文件夹、混合批次、
+两种复制、伪装 inline 代理、旧 Gecko 标记和非法目标检查通过；Firefox 文件保持不变，
+商店 `routes=0`。旧分配沿原 API 移除后，实际 BiDi 页面、正常关闭和第二次打开通过。
+真实 WebView 管理器／编辑器／全局选择在明暗与 900／1280 下验证禁用、排除、键盘
+移除、原数据读回和正常启动；Chromium 的 20 个 ZIP／CRX 拒绝、更新、存储、重开
+与失败回滚保持通过。全局覆盖数与可选目标使用相同范围，避免旧 Firefox 分配多计。
+
+真实 PostgreSQL／Tauri 团队商店调用使用锁返回的当前 Firefox 配置，在代理解密或
+包请求前得到稳定原因且零分配；另一客户端立即成功取得锁，证明失败路径已释放。
+随后恢复原 Chromium 配置，原 Cookie／站点清理／加密交接与账户隔离回归通过。
+`cargo test --locked --offline -p fury-agent -p fury-desktop -- --test-threads=1`：
+706／83 通过、0 失败，Agent 保留 2 个既有忽略。两包严格 Clippy、TS 未使用检查、
+Python Ruff 与 Node 语法均退出 0。沿原 sidecar 工具同步，Agent／sidecar SHA 相同
+`6df325f93117b41ecf5aa363f16fca45a8574959e54b74b26e6998f675b3b72a`。
+最终本机入口 `index-CO6BBUBt.js`，Desktop SHA
+`520add407b80a6f71ecf70fcef9454510e1e57837011a5a42095caf23573affd`。
+团队入口 `0dTcdkpP` 在最后仅覆盖数的前端修正前通过；Rust／团队传输代码相同。
+日志与明暗截图为 `dist-win/gecko-extension-*`，最终两命令退出 0 且自有浏览器、
+WebView、Agent、构建目录和可丢弃 PostgreSQL 容器均回收；没有安装或外部部署。
+此 Windows 限权／失败恢复子项完成；AG01 仍部分完成，原总量 57＝28／19／10。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

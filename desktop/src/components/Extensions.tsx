@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type Extension, type ExtensionPackage, type Profile, type Usage } from "../api";
 import { useI18n } from "../i18n";
 import { keyNote, PackageButtons, packageError } from "./ExtensionPackage";
+import { isGeckoVersion } from "../browserEngine";
 
 /** Extensions in one profile, and how much disk the profile takes.
  *
@@ -35,6 +36,7 @@ export function Extensions({
   onClose: () => void;
 }) {
   const { t, say } = useI18n();
+  const gecko = isGeckoVersion(profile.overrides?.core_version);
   const [list, setList] = useState<Extension[] | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,6 +59,7 @@ export function Extensions({
   }, [profile.id]);
 
   const install = async (pkg: ExtensionPackage) => {
+    if (gecko) { setError(t("core.extensionsUnsupported")); return; }
     if (running) { setError(t("ext.restartHint")); return; }
     setBusy(true);
     setError(null);
@@ -132,11 +135,11 @@ export function Extensions({
                   </tbody>
                 </table>
               )}
-              <p className="hint">{t("ext.hintAny")}</p>
+              <p className="hint">{t(gecko ? "core.extensionsUnsupported" : "ext.hintAny")}</p>
               {running && <p className="hint">{t("ext.restartHint")}</p>}
               <div className="row">
                 <PackageButtons
-                  disabled={busy || running}
+                  disabled={busy || running || gecko}
                   fileLabel={busy ? t("ck.working") : t("ext.addFile")}
                   folderLabel={t("ext.addFolder")}
                   onPicked={(pkg) => void install(pkg)}

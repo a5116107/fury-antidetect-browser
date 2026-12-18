@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type CatalogueEntry, type ExtensionEverywhere, type ExtensionPackage, type KeySource, type Profile, type StoreInstallResult } from "../api";
 import { useI18n } from "../i18n";
 import { keyNote, PackageButtons, packageError, skipReason } from "./ExtensionPackage";
+import { isGeckoVersion } from "../browserEngine";
 
 /** Every extension on this machine, which profiles carry it, and a catalogue
  *  to install from.
@@ -45,9 +46,10 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
   // profiles only, so a tester whose one profile was a team profile saw every
   // button greyed and no reason, and was told to close profiles he had never
   // opened (08.10.2026).
-  const eligible = profiles.filter((p) => p.origin === "local" || p.permissions.includes("edit_profile"));
+  const eligible = profiles.filter((p) => !isGeckoVersion(p.overrides?.core_version) && (p.origin === "local" || p.permissions.includes("edit_profile")));
   const isTeam = (id: string) => profiles.find((p) => p.id === id)?.origin === "team";
   const [targets, setTargets] = useState<Set<string>>(() => new Set(eligible.map((p) => p.id)));
+  const selectedTargets = eligible.filter(p => targets.has(p.id)).map(p => p.id);
   const [picking, setPicking] = useState<Pick | null>(null);
   const [byId, setById] = useState("");
 
@@ -97,7 +99,7 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
     setError(null);
     setNote(null);
     try {
-      report(await api.installExtensionMany([...targets], pkg), label);
+      report(await api.installExtensionMany(selectedTargets, pkg), label);
       setPicking(null);
       await load();
     } catch (e) {
@@ -112,8 +114,8 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
     setError(null);
     setNote(null);
     try {
-      const mine = [...targets].filter((x) => !isTeam(x));
-      const team = [...targets].filter(isTeam);
+      const mine = selectedTargets.filter((x) => !isTeam(x));
+      const team = selectedTargets.filter(isTeam);
       const a = mine.length > 0 ? await api.installExtensionFromStore(mine, id) : null;
       const b = team.length > 0 ? await api.installExtensionFromStoreTeam(team, id) : null;
       report(
@@ -139,7 +141,7 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
     setError(null);
     setNote(null);
     try {
-      const r = await api.copyExtensionWithState(p.from, p.id, [...targets].filter((x) => x !== p.from));
+      const r = await api.copyExtensionWithState(p.from, p.id, selectedTargets.filter((x) => x !== p.from));
       const skippedOpen = r.skipped.filter((s) => s.reason === "open").length;
       const others = r.skipped.filter((s) => s.reason !== "open");
       setNote(
@@ -169,8 +171,8 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
   };
 
   const nameOf = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
-  const carriers = (extId: string) => rows?.find((x) => x.id === extId)?.profiles.length ?? 0;
-  const targetsWithoutProxy = [...targets].filter((id) => {
+  const carriers = (extId: string) => rows?.find((x) => x.id === extId)?.profiles.filter(p => eligible.some(target => target.id === p.id)).length ?? 0;
+  const targetsWithoutProxy = selectedTargets.filter((id) => {
     const p = profiles.find((x) => x.id === id);
     return !p?.proxy_id && !p?.proxy;
   }).length;
@@ -207,7 +209,7 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
             </div>
           )}
           <p style={{ margin: "0 0 var(--s-2)" }}>
-            {t("exv.pickTargets", { n: picking.mode === "copy" ? [...targets].filter((x) => x !== picking.from).length : targets.size })}
+            {t("exv.pickTargets", { n: picking.mode === "copy" ? selectedTargets.filter((x) => x !== picking.from).length : selectedTargets.length })}
           </p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--s-2) var(--s-4)", marginBottom: "var(--s-3)" }}>
             {eligible.filter((p) => picking.mode !== "copy" || p.id !== picking.from).map((p) => (
@@ -238,29 +240,29 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
             {picking.mode === "file" ? (
               <PackageButtons
                 primary
-                disabled={busy || targets.size === 0}
-                fileLabel={busy ? t("ck.working") : t("exv.chooseFileAny", { n: targets.size })}
-                folderLabel={t("exv.chooseFolder", { n: targets.size })}
+                disabled={busy || selectedTargets.length === 0}
+                fileLabel={busy ? t("ck.working") : t("exv.chooseFileAny", { n: selectedTargets.length })}
+                folderLabel={t("exv.chooseFolder", { n: selectedTargets.length })}
                 onPicked={(pkg, label) => void installPackage(pkg, label)}
                 onError={(e) => setError(packageError(t, say, e))}
               />
             ) : picking.mode === "store" ? (
               <button
                 className="primary"
-                disabled={busy || targets.size === 0}
+                disabled={busy || selectedTargets.length === 0}
                 onClick={() => void installStore(picking.id, picking.name)}
               >
-                {busy ? t("ck.working") : t("exv.storeTarget", { name: picking.name, n: targets.size })}
+                {busy ? t("ck.working") : t("exv.storeTarget", { name: picking.name, n: selectedTargets.length })}
               </button>
             ) : (
               <button
                 className="primary"
-                disabled={busy || [...targets].filter((x) => x !== picking.from).length === 0}
+                disabled={busy || selectedTargets.filter((x) => x !== picking.from).length === 0}
                 onClick={() => void copyWithState(picking)}
               >
                 {busy
                   ? t("ck.working")
-                  : t("exv.copyTarget", { name: picking.name, n: [...targets].filter((x) => x !== picking.from).length })}
+                  : t("exv.copyTarget", { name: picking.name, n: selectedTargets.filter((x) => x !== picking.from).length })}
               </button>
             )}
             <button className="ghost" disabled={busy} onClick={() => setPicking(null)}>{t("ui.cancel")}</button>
@@ -274,6 +276,7 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
       )}
 
       {eligible.length === 0 && <div className="notice">{t("exv.noTargets")}</div>}
+      {profiles.some(p => isGeckoVersion(p.overrides?.core_version)) && <p className="hint">{t("core.extensionsUnsupported")}</p>}
       {note && <div className="notice">{note}</div>}
       {error && <div className="notice warnBar">{error}</div>}
 
@@ -374,9 +377,9 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
                         </span>
                       ))}
                     </div>
-                    {eligible.length > x.profiles.length && (
+                    {eligible.length > carriers(x.id) && (
                       <div className="muted small" style={{ marginTop: "var(--s-1)" }}>
-                        {t("exv.missingFrom", { n: eligible.length - x.profiles.length })}
+                        {t("exv.missingFrom", { n: eligible.length - carriers(x.id) })}
                       </div>
                     )}
                   </td>

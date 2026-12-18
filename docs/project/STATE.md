@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
-Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=28V/19P/10pending. AG13 now partial; original parent acceptance unchanged.
-AG13 baseline synced8ea9a6f; Windows list complete(PM§38.24.3): local state/time,4concurrent/stale-filter/30s/five-second reuse,dark-light/900-1280/100-200%/keyboard; actual team owner/foreign-org/return and encrypted bundle PASS. Final local C1IAhm2K; native fixtures reclaimed. Agent706/0fail/2existingIgnored,Desktop83/0fail,strictClippy both0. Shared stale-PID leak fixed: endpoint shutdown waits without status(cancelled idle shutdown); real replacement success/failure/cold-start pass;52tests/13platformSkips. Delivery revision is in Git. Next original ready work: AG01 Firefox qualification→AG02–04; no new parent/audit. AG13 Linux/two physical hosts remain; keep Docker/no shared WSL restart. AG09 tracing fields await choice; AG11 verified.
+Fury main→owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/19P/10pending; original parent acceptance retained.
+AG13 Windows list syncedfc3d15c(PM§38.24.3). AG01 extension-target Windows PASS(§38.15.4): file/folder/mixed/copy/store denied before writes; Firefox removal→open/close/reopen; native3entries/light-dark/900-1280; native team current engine/lock→zero assignment→independent lock reacquire. Local CO6BBUBt; team0dTcdkpP predates only coverage counts. Agent706/0fail/2oldIgnored,Desktop83/0fail,strictClippy0,TSunused0,Ruff0; sidecar=Agent6df325f. Owned fixtures/PG/build reclaimed. Delivery in Git. Next ready: remaining AG01 Firefox qualification→AG02–04. Linux waits Ubuntu; keep Docker/no shared WSL restart. AG13 two physical hosts remain; AG09 tracing fields await choice; AG11 verified.
 Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycache__/verify-ai.cpython-311.pyc; failed health roots %TEMP%/fury-health-z15hsy2_ and fury-health-eqptiybs: original native recursive delete rejected blocked-by-policy. Host/operator releases original delete; no alternate retry. New fixtures wait exact owned WebView/Agent endpoint. Historical/unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -47,8 +47,8 @@ Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycac
 - EW21 Chromium replace/restore and clean dual-core copy pass; Firefox deterministic
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
-- AG01–04 startup and inherited system/config boundaries pass (§§38.15–.3), not full
-  Firefox qualification. Complete respective native matrices, encrypted team handoff/
+- AG01–04 startup/system/config and Windows extension-target boundary pass
+  (§§38.15–.4); complete dual-platform qualification, encrypted team handoff/
   permissions, extensions, Playwright connection and actual page/user flows.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.

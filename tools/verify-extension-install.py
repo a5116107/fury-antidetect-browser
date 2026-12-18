@@ -10,6 +10,8 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
+import uuid
 import zipfile
 
 HERE = Path(__file__).resolve().parent
@@ -74,6 +76,63 @@ def installed_page(opened, extension, version, seed=False):
             assert read("chrome.storage.local.set({preserved:'ORIGINAL_STORAGE'}).then(()=>true)") is True
         assert read("chrome.storage.local.get('preserved').then(v=>v.preserved)") == 'ORIGINAL_STORAGE'
         browser.call('Target.closeTarget', dict(targetId=target))
+
+
+def gecko_targets(args, agent, home, fields, profile, peer, extension):
+    gecko = agent.call('profiles.upsert', {**fields, 'name': 'Firefox extension fixture',
+                      'overrides': {'core_version': 'camoufox-159.0-beta.43'}})['id']
+    root = home / 'profiles' / gecko
+    source = home / 'profiles' / profile / 'Fury Extensions' / extension
+    key = json.loads((source / 'manifest.json').read_bytes())['key']
+    files = [dict(path=path, b64=base64.b64encode(data).decode()) for path, data in package('3', key).items()]
+    payload = base64.b64encode(archive(package('3', key))).decode()
+    before = contents(root)
+    for kind in (dict(package_b64=payload), dict(files=files)):
+        agent.call('extensions.install', dict(profile_id=gecko, overrides={}, **kind),
+                   error=True, code='core.extensionsUnsupported')
+    batch = agent.call('extensions.install_many', dict(profile_ids=[gecko, peer, '../out'], package_b64=payload))
+    assert batch['installed'] == [peer]
+    assert batch['skipped'] == [dict(id=gecko, reason='core.extensionsUnsupported'),
+                                dict(id='../out', reason='invalid profile id')]
+    for state in (False, True):
+        batch = agent.call('extensions.copy_with_state', dict(from_profile_id=profile, ext_id=extension,
+                           profile_ids=[gecko, peer], with_state=state))
+        assert batch['installed'] == [peer]
+        assert batch['skipped'] == [dict(id=gecko, reason='core.extensionsUnsupported')]
+    for inline in ({}, {gecko: dict(id=str(uuid.uuid4()), name='Spoofed inline route', kind='http',
+                                   host='127.0.0.1', port=1, username='', password='', last_country=None,
+                                   last_ip=None, rotate_url=None, checker_url=None)}):
+        batch = agent.call('extensions.install_from_store', dict(profile_ids=[gecko], ext_id=extension, proxies=inline))
+        assert batch['installed'] == [] and batch['routes'] == 0
+        assert batch['skipped'] == [dict(id=gecko, reason='core.extensionsUnsupported')]
+    assert contents(root) == before, 'Refused Firefox targets write no extension/profile files'
+    marked = str(uuid.uuid4())
+    marked_root = home / 'profiles' / marked
+    marked_root.mkdir()
+    (marked_root / '.fury-engine').write_text('gecko', encoding='utf-8')
+    agent.call('extensions.install', dict(profile_id=marked, package_b64=payload),
+               error=True, code='core.extensionsUnsupported')
+    assert contents(marked_root) == {'.fury-engine': hashlib.sha256(b'gecko').hexdigest()}
+    print('GECKO_EXTENSION_TARGETS: PASS (file/folder, mixed batch, both copy modes, Web Store zero fetches, actual saved engine, legacy marker and invalid path; Firefox files unchanged)', flush=True)
+
+    # Reproduce a saved assignment from older Fury versions, then recover it
+    # through the same removal API that the existing manager exposes.
+    legacy = root / 'Fury Extensions' / extension
+    shutil.copytree(source, legacy)
+    error = agent.call('profile.launch', dict(id=gecko, cdp=True, headless=True), error=True)
+    assert 'core.extensionsUnsupported' in error and gecko not in agent.call('status')['running']
+    agent.call('extensions.remove', dict(profile_id=gecko, id=extension))
+    assert not legacy.exists()
+    for _ in range(2):
+        opened = agent.call('profile.launch', dict(id=gecko, cdp=True, headless=True))
+        assert opened['engine'] == 'gecko' and opened['bidi_endpoint']
+        agent.call('page.navigate', dict(id=gecko, url='http://check.invalid/'))
+        assert agent.call('page.read', dict(id=gecko))['url'].startswith('http://check.invalid/')
+        agent.call('profile.stop', dict(id=gecko))
+    print('GECKO_EXTENSION_RECOVERY: PASS (saved incompatible assignment remains removable; actual managed Firefox page, normal close and reopen succeed)', flush=True)
+    if args.desktop:
+        shutil.copytree(source, legacy)
+        (home / 'extension-gecko.json').write_text(json.dumps(dict(id=gecko, extension=extension)), encoding='utf-8')
 
 
 def native_linux(args, agent, home, profile):
@@ -157,6 +216,11 @@ def run(args):
     # TMPDIR/SingletonSocket below the OS AF_UNIX path bound.
     with HELPERS['fixture_home']('fury-e-') as directory, contextlib.ExitStack() as stack:
         home = Path(directory)
+        if args.build_ui:
+            build = runpy.run_path(str(HERE / 'verify-group-tree.py'))['build_embedded_ui']
+            (home / 'embedded-index.html').write_text(build(args.desktop, False), encoding='utf-8')
+        if args.gecko_root:
+            stack.enter_context(HELPERS['fixture_core'](home, args.gecko_root))
         scratch = home / 'scratch'
         scratch.mkdir()
         origin = stack.enter_context(HELPERS['serve'](HELPERS['origin']('198.18.0.1')))
@@ -242,6 +306,8 @@ def run(args):
             assert list(scratch.iterdir()) == [], f'Browser/installer scratch after normal close: {[p.name for p in scratch.iterdir()]}'
             assert [p.name for p in root.iterdir()] == [extension], f'Extension publication residue: {[p.name for p in root.iterdir()]}'
             print('EXTENSION_REPLACEMENT: PASS (actual CRX and directory upgrades; identity/storage preserved; obsolete resources removed; normal close/reopen)', flush=True)
+            if args.gecko_root:
+                gecko_targets(args, agent, home, fields, profile, peer, extension)
             if args.desktop:
                 (home / 'extension-valid.zip').write_bytes(archive(package('4', key)))
                 (home / 'extension-invalid.zip').write_bytes(bytes(checksum))
@@ -280,4 +346,9 @@ if __name__ == '__main__':
     parser.add_argument('--agent', type=Path, required=True)
     parser.add_argument('--core', type=Path, required=True)
     parser.add_argument('--desktop', type=Path)
-    run(parser.parse_args())
+    parser.add_argument('--gecko-root', type=Path)
+    parser.add_argument('--build-ui', action='store_true')
+    args = parser.parse_args()
+    if args.build_ui and not args.desktop:
+        parser.error('--build-ui requires --desktop')
+    run(args)

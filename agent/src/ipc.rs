@@ -1321,6 +1321,18 @@ impl Agent {
         })
     }
 
+    async fn check_extension_target(&self, id: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(uuid::Uuid::parse_str(id).is_ok(), "invalid profile id");
+        let gecko = self.store.profile(id).await?.is_some_and(|profile| {
+            crate::gecko::is_pin(profile.overrides.core_version.as_deref())
+        }) || std::fs::read_to_string(paths::profile_dir(id).join(".fury-engine"))
+            .is_ok_and(|engine| engine.trim() == "gecko");
+        if gecko {
+            return Err(core_error(anyhow::anyhow!("core.extensionsUnsupported")));
+        }
+        Ok(())
+    }
+
     async fn dispatch(
         &self,
         method: &str,
@@ -1878,8 +1890,8 @@ impl Agent {
 
             "extensions.install" => {
                 let id = str_param(&params, "profile_id")?;
-                anyhow::ensure!(uuid::Uuid::parse_str(&id).is_ok(), "invalid profile id");
                 let running = self.running.lock().await;
+                self.check_extension_target(&id).await?;
                 if running.contains_key(&id) {
                     return Err(Coded { code: "ext.restartHint", message: "Close this environment before changing extensions.".into() }.into());
                 }
@@ -1962,6 +1974,10 @@ impl Agent {
                 let mut skipped = Vec::new();
                 let mut about: Option<crate::ext::Installed> = None;
                 for id in ids {
+                    if let Err(error) = self.check_extension_target(&id).await {
+                        skipped.push(json!({ "id": id, "reason": error.to_string() }));
+                        continue;
+                    }
                     if running.contains_key(&id) {
                         skipped.push(json!({ "id": id, "reason": "open" }));
                         continue;
@@ -2022,6 +2038,10 @@ impl Agent {
                 let mut skipped = Vec::new();
                 let mut about: Option<crate::ext::Installed> = None;
                 for id in ids {
+                    if let Err(error) = self.check_extension_target(&id).await {
+                        skipped.push(json!({ "id": id, "reason": error.to_string() }));
+                        continue;
+                    }
                     if running.contains_key(&id) {
                         skipped.push(json!({ "id": id, "reason": "open" }));
                         continue;
@@ -2127,8 +2147,7 @@ impl Agent {
                     .unwrap_or_default();
                 // Ids go into paths: a local id is the store's, a team id must
                 // look like the UUID it is.
-                let is_known = |id: &str| uuid::Uuid::parse_str(id).is_ok();
-                if !is_known(&from) {
+                if uuid::Uuid::parse_str(&from).is_err() {
                     anyhow::bail!("{from:?} is not a profile id");
                 }
                 // False copies the extension without its storage (ext::copy):
@@ -2148,8 +2167,8 @@ impl Agent {
                     if id == from {
                         continue;
                     }
-                    if !is_known(&id) {
-                        skipped.push(json!({ "id": id, "reason": "not a profile id" }));
+                    if let Err(error) = self.check_extension_target(&id).await {
+                        skipped.push(json!({ "id": id, "reason": error.to_string() }));
                         continue;
                     }
                     if running.contains_key(&id) {
