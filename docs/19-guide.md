@@ -168,13 +168,13 @@ this computer open or with none. Import first, then give profiles to the team.
   first-party domain and supported CHIPS partition. A missing container stops
   startup with a result to review; Fury never moves its Cookies to the default
   store. Combined FPI and CHIPS records remain unsupported. Windows team Firefox
-  also supports this queue for the verified default-store and FPI identities:
+  also supports this queue for verified default-store, container, FPI and
+  supported CHIPS identities:
   another authorised client can inspect or clear the encrypted selection, then
-  a normal opening applies it once. Saving requires the current view, launch,
-  Cookie-export and site-data-management rights; opening Firefox also requires
-  secret-reveal permission. Revoking the submitter's required rights stops the
-  queued import, including when an owner opens the environment. Other native
-  partition combinations and Linux team qualification remain separate.
+  a normal opening applies it once. The team queue checks the rights described
+  above; opening Firefox additionally requires secret-reveal permission. A
+  missing container stops startup with a result to review and never redirects
+  its Cookies to the default store. Linux team qualification remains separate.
   After a normal Stop, Firefox also retains session Cookies through its native
   session restore, including Secure and first-party-domain identities. A session
   Cookie keeps its original lifetime; Fury does not turn it into a persistent
@@ -1260,8 +1260,9 @@ domain and top-level partition. Unsupported or unknown provenance stays
 incompatible. Combined first-party isolation and CHIPS records remain read-only;
 they are not flattened into the default store. Firefox team opening also checks
 the current export and secret-reveal rights. Windows team next-start import
-preserves the selected default-store and FPI identities; other native partition
-combinations and Linux team qualification retain their separate requirements.
+preserves the selected default-store, container, FPI and supported CHIPS
+identities; combined FPI+CHIPS and Linux team qualification retain their
+separate requirements.
 
 
 ## Exporting a precise Cookie range

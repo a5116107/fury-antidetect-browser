@@ -5036,3 +5036,24 @@ are reclaimed, existing Docker services and protected historical paths retained.
 Windows default/FPI next-start and the session-save defect are complete; team
 container/CHIPS, Linux, combined partitions and sensitive restrictions retain
 their original observations. Original57=28 verified/20 partial/9 pending remain.
+
+## 2026-12-19 — Qualify team pending native Cookie identities and missing-store recovery
+
+Extend only verify-gecko-team.py in place; retain797503c product sources and
+the exact081aca13 Agent/4433fdec Server. Reuse the established local six-key
+default/container/CHIPS sample with a real BiDi-created container. Sparse
+selection changes default CHIPS, unpartitioned container and container CHIPS;
+all three selected values and the other three complete Cookie records survive
+normal Stop and an independent member's encrypted startup. Session/persistent
+lifetimes, container identity and original default/FPI business login remain.
+
+An absent store stops with zero applied and needs_review. Restarting the
+submitting Agent does not replay it; explicit queue cancellation restores
+normal startup, with no default-store write and all original records retained.
+The complete existing authority/recovery/pending/peer checks also pass. Commands
+and source hashes are in PRODUCT_MATURITY38.20.5 and the same pending artifacts;
+gecko-team-partitions-windows.log exits0 with PARTITIONS/MISSING_STORE PASS.
+Ruff/AST/diff pass; unchanged product code reuses the full Agent/Server/Clippy
+and native evidence. Own browsers/Agents/links/tmpfs PG are reclaimed. This
+closes the six-key team data and missing-store observations; their additional
+native matrix, Linux and combined FPI+CHIPS remain open, original totals retained.

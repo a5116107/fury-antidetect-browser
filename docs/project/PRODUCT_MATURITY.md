@@ -4842,10 +4842,24 @@ SessionCookies／PrivacyLevel 源码在该值下不保存会话 Cookie。双 Age
 证据为 `gecko-team-pending-native-windows.log` 与 `gecko-team-pending/` 四张面板图；
 真实入口为 `index-DmmZaNwh.js`。新 Agent／sidecar `081aca13…` 完整摘要见
 同一 artifacts 的 `session_recovery_runtime`，原生失败日志及身份保留用于对照。
-本节完成 Windows 团队默认／FPI 待应用闭环与会话保存缺陷修复。容器／CHIPS团队
-资格、Linux、组合分区与敏感限制仍保留原验收；57=28已验／20部分／9待完成不变。
+本节完成 Windows 团队默认／FPI 待应用闭环与会话保存缺陷修复。容器／CHIPS数据
+资格续验见下文；Linux、组合分区与敏感限制仍保留，57=28已验／20部分／9待完成。
 本轮自有双Agent／双Desktop／浏览器／核心链接和tmpfs PostgreSQL已退出并回收，
 保留最小证据及可复用构建缓存；宿主保护的历史清理等待沿原STATE，不重试绕过。
+
+同一 AG14 的后续资格已复用该双Agent验证器及 §44.3 本机样本退出0：真实 BiDi
+创建容器，默认／容器与无分区／两个top-level站点组成六个同名键，稀疏选择默认
+CHIPS、容器普通、容器CHIPS三键。独立读回证明原字段和另三键均保留，包括会话／
+持久有效期；另一客户端恢复同一容器与精确Cookie，已验默认／FPI登录和原站点
+数据保持。不存在容器时零写入、needs_review回执、提交Agent重启不重放、显式
+清除后正常启动及原数据恢复也通过；其他环境全程未受影响。
+
+命令仍为上文 `--gecko-team-only`，`gecko-team-partitions-windows.log` 保留
+`GECKO_TEAM_PENDING_PARTITIONS`／`GECKO_TEAM_PENDING_MISSING_STORE` PASS，验证器
+摘要见同一 artifacts 的 `partition_qualification`。本次只扩原验证器，产品源码／
+二进制逐一校验等同797503c，复用上文Agent718／Server70／Clippy及原生实测，
+无重复构建或另一套夹具。新临时进程／核心链接／tmpfs PG均已回收。六身份为实际
+Agent／内核／加密交接的数据资格；其额外原生矩阵、Linux及FPI＋CHIPS组合仍开放。
 
 ```powershell
 python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --gecko-team-only

@@ -242,11 +242,12 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
                 secure=True, partition={**native, 'firstPartyDomain': 'first.invalid'}),
                 dict(name='never_selected', value='GECKO_PENDING_UNSELECTED_SECRET', domain='other.invalid', path='/')]
 
-            def prepare():
-                source = dict(text=json.dumps(selection), target='')
+            def prepare(cookies=selection, selected=(1, 2)):
+                source = dict(text=json.dumps(cookies), target='')
                 preview = queue(second, member['token'], dict(action='preview', input=source))
-                assert preview['ready'] == [1, 2, 3] and 'GECKO_PENDING_' not in json.dumps(preview)
-                return dict(action='stage', input=source, token=preview['token'], selected=[1, 2], ack=True)
+                assert preview['ready'] == list(range(1, len(cookies) + 1))
+                assert not any(cookie['value'] in json.dumps(preview) for cookie in cookies)
+                return dict(action='stage', input=source, token=preview['token'], selected=list(selected), ack=True)
 
             before = list(front.targets)
             command = prepare()
@@ -308,6 +309,77 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
             assert inspect()['version'] == staged['version'] and inspect()['state'] == 'applied', 'A later startup never replays over subsequent edits'
             stop(second)
             peer_unchanged()
+
+            opened, _ = launch(first, token)
+            with wire(opened) as client:
+                container = client.call('browser.createUserContext')['userContext']
+                for context in ('default', container):
+                    for index, top in enumerate((None, 'https://top-a.invalid', 'https://top-b.invalid')):
+                        partition = dict(type='storageKey', userContext=context)
+                        if top:
+                            partition['sourceOrigin'] = top
+                        cookie = dict(name='team_partition', value=dict(type='string', value=f'PARTITION_PRIVATE_{context}_{index}'),
+                            domain='cookie.fixture.invalid', path='/', secure=True)
+                        if index == 1:
+                            cookie['expiry'] = int(time.time()) + 3600
+                        client.call('storage.setCookie', dict(cookie=cookie, partition=partition))
+            originals = [row['cookie'] for row in records(first, token) if row['cookie']['name'] == 'team_partition']
+            assert len(originals) == 6 and len({row['partition']['storeId'] for row in originals}) == 2
+            assert sum('partitionKey' in row for row in originals) == 4
+            updates = [{**row, 'value': f'PARTITION_PRIVATE_EDIT_{index}'} for index, row in enumerate(originals)]
+            chosen = [index + 1 for index, row in enumerate(originals)
+                if (row['partition']['storeId'] == 'firefox-default' and row.get('partitionKey', {}).get('topLevelSite') == 'https://top-a.invalid')
+                or (row['partition']['storeId'] != 'firefox-default' and row.get('partitionKey', {}).get('topLevelSite') in (None, 'https://top-b.invalid'))]
+            assert len(chosen) == 3
+            expected = [updates[index] if index + 1 in chosen else row for index, row in enumerate(originals)]
+            stop(first)
+            before = list(front.targets)
+            staged = queue(second, member['token'], prepare(updates, chosen))['pending']
+            assert front.targets == before and staged['total'] == 3
+            assert [row['index'] for row in staged['rows']] == chosen
+            held = lease(token)
+            first.call('profile.launch', {**request(token, held), 'cdp': False})
+            assert inspect()['outcome']['applied'] == 3 and inspect()['state'] == 'applied'
+
+            def check_partitions(agent, actor):
+                rows = records(agent, actor)
+                actual = [row['cookie'] for row in rows if row['cookie']['name'] == 'team_partition']
+                canonical = lambda cookies: sorted(json.dumps(cookie, sort_keys=True) for cookie in cookies)
+                assert canonical(actual) == canonical(expected), 'Selected container/CHIPS writes and all unselected native fields survive'
+                check_selection(rows, 'GECKO_PENDING_LATER_EDIT')
+
+            check_partitions(first, token)
+            stop(first)
+            opened, _ = launch(second, member['token'])
+            check_partitions(second, member['token'])
+            data(opened, expected='GECKO_UNSYNCED_AUTH')
+            stop(second)
+            peer_unchanged()
+            print('GECKO_TEAM_PENDING_PARTITIONS: PASS (six actual default/container/CHIPS identities; three sparse selected writes and three complete peers; session/persistent lifetimes; masked encrypted scope; private one-shot apply; independent member container/data handoff)', flush=True)
+
+            missing = {**selection[0], 'name': 'missing_team_store',
+                'partition': {**native, 'storeId': 'firefox-container-4294967294'}}
+            failed = queue(second, member['token'], prepare([missing], [1]))['pending']
+            held = lease(token)
+            first.call('profile.launch', request(token, held), error=True, code='cp.needsReview')
+            review = inspect()
+            assert review['state'] == 'needs_review' and review['version'] == failed['version']
+            assert review['outcome']['applied'] == 0 and identifier not in first.call('status')['running']
+            release(token, target, held)
+            second.stop()
+            second.start()
+            held = lease(member['token'])
+            second.call('profile.launch', request(member['token'], held), error=True, code='cp.needsReview')
+            assert identifier not in second.call('status')['running']
+            release(member['token'], target, held)
+            clear(review)
+            opened, _ = launch(second, member['token'])
+            assert not any(row['cookie']['name'] == 'missing_team_store' for row in records(second, member['token']))
+            check_partitions(second, member['token'])
+            data(opened, expected='GECKO_UNSYNCED_AUTH')
+            stop(second)
+            peer_unchanged()
+            print('GECKO_TEAM_PENDING_MISSING_STORE: PASS (absent container stops with zero applied; submitter restart cannot replay; explicit cancel releases startup; no default-store fallback; exact encrypted original data retained)', flush=True)
             stop(first, peer)
             assert all(not agent.call('profiles.list') for agent in agents), 'Team runs do not populate either local inventory'
             print('GECKO_TEAM_PENDING: PASS (real encrypted shared queue; masked default/FPI selection and wrong-key scope; zero offline proxy/browser; explicit confirmation/cancel; submitter revoke stops owner startup; submitting Agent restart; ordinary private bridge applies once; exact partition and later-edit handoff; original page/LS/IDB/Cookie and peer retained)', flush=True)
