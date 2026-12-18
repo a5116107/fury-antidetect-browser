@@ -3997,6 +3997,75 @@ Ruff E9/F、Python AST 通过；本项未改 Rust，复用同产物 712 通过�
 原始签名样本已解除“所有签名 XPI 是否均被拒绝”的资格未知，UBO 原包保持未测。
 AG01／AG03 父验收与全局 57=28V/19P/10pending 保留。
 
+#### 38.15.9 Gecko 正常关闭的标签保留合同（2026-12-18）
+
+承接 AG01 原真实页面流程与 EW04／AG17 数据保留。72cf843 的独立真实 Agent／
+Camoufox159 对照中，有窗口和无界面导航后正常 Stop，`forced=false`，但原生
+`sessionstore.jsonlz4` 仅剩空窗口，重开均不含原业务 URL。实际内核 autoconfig
+默认 `privacy.clearOnShutdown.openWindows=true`，而 Fury 已要求
+`browser.startup.page=3`，保留会话意图被退出清理抵消。RED 与会话只读解压摘要见
+`dist-win/gecko-session-diagnosis.{log,json}`，独立环境均已回收。
+
+另发现原 `start_urls_for` 只识别 Chromium 的 `Default/Sessions`，Firefox 每次
+重开都被当作首次启动、重复打开带当次令牌的引导页，且已存在的 Chromium
+`Sessions_Encrypted` 同样遗漏。原位按实际内核识别其原生会话标志；配置了启动
+网址时仍按既有合同每次打开，首启仍显示引导页，不添加数据库“已打开”标记。
+原位修复 Gecko 唯一配置，显式关闭 openWindows 清理；保留不自动恢复崩溃会话、
+Cookie／历史／表单等其他策略、代理／权限与独立环境边界，不改安装内核或用户
+已有显式偏好。配置回归锁定正常保留与崩溃边界；现有真实生命周期验证器增加
+普通有窗口与无界面 Stop／新 Agent／重开检查，独立读回原业务标签和 Cookie，
+扩展操作期间另一环境保持页面／Cookie／运行态。匹配的聚焦 Rust／Clippy、
+Python Ruff／语法和真实 Windows 回归后交付；Ubuntu 验收仍保留原恢复条件。
+
+对照修正：仅关闭退出清理仍失败；原生 BiDi `browser.close` 实现会逐个 removeTab，
+所以 `forced=false` 也不能证明标签保留。实际原生 `Marionette:Quit/eAttemptQuit`
+可在不移除标签的情况下退出并将完整历史保存至会话文件；验证输出
+`gecko-session-native-quit-proof.log`，该次重开因 supervisor 尚持操作锁报
+`profile.operationBusy`，未误记完整恢复通过。后续原位使用内核自带的正常退出
+命令，仅随已授权的本地调试启动启用临时 loopback 控制；原生端口标志必须在
+启动前成功失效，新端口仅保存在本次 Running，不返回 UI／HTTP／MCP。关闭时先
+结束本环境的 BiDi 会话，再验证原生 greeting／新会话返回的精确 profile 路径，
+仅发送正常 Quit，禁止特权执行／任意命令透传。继承的控制环境变量统一清除，
+本次启动固定临时端口与不改推荐偏好；不开放团队或原有 deny_cdp。消息大小与
+总耗时有界，错误保持固定码。无调试启动沿原 OS 正常关闭；移除旧破坏标签的
+BiDi close 路径。会话路径／新端口／秘密均不记日志，运行标志不进入加密交接或备份。
+
+最终 Windows 验收通过：目标三次正常 Stop／重开、新 Agent 和另一环境重开均精确
+恢复各自唯一业务页，无重复引导或空白标签，Cookie 保留。运行中将磁盘端口标志
+替换为另一环境端口，Stop 仍仅使用启动时捕获的自身端点，另一环境保留。原生
+桌面 1280 浅色／900 深色分别两次普通“启动并切换／停止”，独立读回原页面，
+均通过；最终双核 Cookie 生命周期和完整 Gecko 私有桥接组合均退出 0，覆盖
+六身份、精确导入导出、超限失败恢复、启动取消、双跳租约、错误提示和 Enter 重试。
+
+```text
+cargo test --locked --offline -p fury-agent -- --test-threads=1
+test result: ok. 717 passed; 0 failed; 2 ignored
+cargo clippy --locked --offline -p fury-agent --all-targets -- -D warnings
+Finished `dev` profile
+GECKO_NORMAL_SESSION_RESTORE: PASS
+GECKO_NORMAL_SESSION_NATIVE_READBACK: PASS
+GECKO_COOKIE_BRIDGE_LIFECYCLE: PASS
+EW04_REAL_CLEANUP: PASS
+```
+
+2 项忽略为既有项。Python Ruff E9/F／AST、Node 语法通过。最终 Agent 与 sidecar
+SHA256=`33ac6f7f5d48a21729277f9babb34361e43aca5a0ace5e451fd7bf277ac72b9c`；
+桌面 SHA256=`fa7fe6e027923fefcd60ba483ca947a8b91082bcbc5062430a83e0053eca3399`，
+实际入口 `index-CO6BBUBt.js`。对应源码／产物身份记录为
+`dist-win/gecko-session-artifacts.json`；日志为 `gecko-session-final-agent-tests.log`、
+`gecko-session-native-final-clippy.log`、`gecko-session-native-desktop-windows.log`、
+`gecko-session-dual-core-windows.log`、`gecko-session-private-bridge-windows.log`。
+真实组合使用 §38.15.8 原签名样本命令加 `--desktop target/debug/fury-desktop.exe`；
+双核及桥接使用现有 `verify-cookie-lifecycle.py` 加相同 Agent／内核／desktop 和
+`--gecko-bridge`。保留短偏好名导致固定端口冲突、旧按钮名误判的失败输出；最终
+采用完整 `marionette.port`／`marionette.prefs.recommended` 与当前“停止”按钮。
+
+自有浏览器／Agent／fixture 已回收，未发现本轮临时目录或浏览器残留。最小原生
+源码证据为 `gecko-session-native-source-excerpts.json`；9 份源码取样共 297,697B
+的原生删除遭宿主 `blocked by policy`，保留原位，精确路径及释放条件见 DECISIONS
+2026-12-19 条目。该等待只影响对应 scratch 清理；Ubuntu、AG01 权限资格和
+AG03 产品管理完整验收保留，原全局 57=28V/19P/10pending 不变。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

@@ -547,6 +547,12 @@ proxy rules as other local profiles. Chromium and Firefox profile directories
 are different formats; keep the original profile rather than changing its
 engine family or pointing the other browser at its directory.
 
+Close Firefox with the environment's normal **Stop** action to retain its open
+tabs with cookies and web storage. Reopening restores that environment's own
+tabs; Fury's proof page opens only on its first launch. Explicit startup URLs
+still open on every launch. Forced process termination or a machine crash is
+separate from a normal close and does not promise automatic tab recovery.
+
 Camoufox is optional, MPL-2.0-licensed, and downloaded separately from the desktop
 installer. Its official x64 archives are about 1.3 GB. No Python, Node runtime,
 subscription or paid feature unlock is required to use the installed engine.

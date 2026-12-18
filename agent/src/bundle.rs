@@ -463,6 +463,9 @@ fn append_dir<W: Write>(
 /// One account-state/cache boundary for team bundles and complete backups.
 pub(crate) fn include_profile_path(relative: &Path) -> bool {
     let parts: Vec<_> = relative.components().map(|part| part.as_os_str().to_string_lossy()).collect();
+    // Native Gecko runtime endpoints/locks belong to this process, never to
+    // another machine. The same names inside an extension remain user data.
+    if parts.len() == 1 && matches!(parts[0].as_ref(), "WebDriverBiDiServer.json" | "MarionetteActivePort" | "parent.lock" | ".parentlock") { return false; }
     if parts.iter().any(|name| SKIP.contains(&name.as_ref()) || SKIP_CACHES.contains(&name.as_ref())) { return false; }
     !parts.first().is_some_and(|name| SKIP_COMPONENTS.contains(&name.as_ref()) || name.ends_with(".bdic"))
 }
@@ -720,6 +723,32 @@ mod tests {
             out.join("Default/Extensions/abc/OptimizationHints/data").exists(),
             "a component name deeper down was skipped too"
         );
+    }
+
+    #[test]
+    fn native_gecko_runtime_markers_stay_local_but_account_state_travels() {
+        let source = dir("gecko-runtime-boundary");
+        std::fs::create_dir_all(source.join("extensions/owned")).unwrap();
+        for marker in ["WebDriverBiDiServer.json", "MarionetteActivePort", "parent.lock", ".parentlock"] {
+            std::fs::write(source.join(marker), b"this machine only").unwrap();
+            std::fs::write(source.join("extensions/owned").join(marker), b"extension data").unwrap();
+            assert!(!include_profile_path(Path::new(marker)));
+        }
+        for account in ["cookies.sqlite", "key4.db", "logins.json", "sessionstore.jsonlz4"] {
+            std::fs::write(source.join(account), b"retained account state").unwrap();
+        }
+        let key = [19; 32];
+        let sealer = Sealer::Shared { key, vault: None };
+        let sealed = pack(&source, &sealer).unwrap();
+        let output = dir("gecko-runtime-boundary-out");
+        unpack(&sealed.bytes, &sealed.wrapped_key, &sealer, &output).unwrap();
+        for marker in ["WebDriverBiDiServer.json", "MarionetteActivePort", "parent.lock", ".parentlock"] {
+            assert!(!output.join(marker).exists());
+            assert_eq!(std::fs::read(output.join("extensions/owned").join(marker)).unwrap(), b"extension data");
+        }
+        for account in ["cookies.sqlite", "key4.db", "logins.json", "sessionstore.jsonlz4"] {
+            assert_eq!(std::fs::read(output.join(account)).unwrap(), b"retained account state");
+        }
     }
 
     #[test]

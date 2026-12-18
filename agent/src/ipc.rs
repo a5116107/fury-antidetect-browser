@@ -233,6 +233,8 @@ struct Running {
     /// starting a second one on the same directory — two Chromiums on one
     /// user-data-dir is how a cookie jar gets corrupted.
     ws_endpoint: Option<String>,
+    /// Fresh native loopback port for normal Gecko Quit; never exported.
+    gecko_quit_port: Option<u16>,
     health: Option<crate::health::Snapshot>,
     task_run: Option<String>,
     tabs: crate::browse::tabs::State,
@@ -466,12 +468,17 @@ pub fn parse_location(raw: &str) -> Option<(f64, f64)> {
 /// "Has it been opened before" is asked of the directory rather than of a flag
 /// in the database, for the same reason `running` is: a flag can be wrong after
 /// a crash, or after a bundle is unpacked from a colleague's machine, and the
-/// Sessions directory is the very thing the browser will read a moment later.
-fn start_urls_for(dir: &std::path::Path, configured: &[String], start_page: &str) -> Vec<String> {
+/// native session files are what that engine will read a moment later.
+fn start_urls_for(dir: &std::path::Path, configured: &[String], start_page: &str, gecko: bool) -> Vec<String> {
     if !configured.is_empty() {
         return configured.to_vec();
     }
-    if dir.join("Default").join("Sessions").is_dir() {
+    let opened = if gecko {
+        dir.join("sessionstore.jsonlz4").is_file() || dir.join("sessionstore-backups").is_dir()
+    } else {
+        ["Sessions", "Sessions_Encrypted"].iter().any(|name| dir.join("Default").join(name).is_dir())
+    };
+    if opened {
         return Vec::new();
     }
     // The address carries this launch's token — see `Relay::start_url`.
@@ -4370,7 +4377,7 @@ impl Agent {
                 }
             }
         }
-        let start_urls = start_urls_for(&dir, &profile.start_urls, &start_page);
+        let start_urls = start_urls_for(&dir, &profile.start_urls, &start_page, is_gecko);
 
         // Whatever has been installed for this profile. Read from disk rather
         // than from the database: the directory is what the browser will
@@ -4455,6 +4462,20 @@ impl Agent {
         } else {
             None
         };
+        let gecko_quit_port = if is_gecko && wants_cdp { crate::gecko::quit_port(&dir).await } else { None };
+        if is_gecko && wants_cdp && (cdp_endpoint.is_none() || gecko_quit_port.is_none()) {
+            // A failed native listener must not return a dead or partly
+            // managed browser as a successfully opened automation run.
+            fury_platform::ask_to_close(&child);
+            let killed = child.kill().is_ok() && child.wait().is_ok();
+            relay_task.abort();
+            if !killed {
+                if let Some(guard) = pending_pool_lease.as_mut() {
+                    let _ = guard.retain_for_recovery(Some(pid)).await;
+                }
+            }
+            return Err(core_error(anyhow::anyhow!("core.browserOperationFailed")));
+        }
         // Only for a profile this machine owns. A team profile's last-opened
         // time belongs to the server, which already records the launch in its
         // audit log when the lock is taken.
@@ -4491,6 +4512,7 @@ impl Agent {
                 _core_lease: Some(selection.lease),
                 proxy_lease_id: proxy_lease_id.clone(),
                 ws_endpoint: cdp_endpoint.as_ref().map(|(_, ws)| ws.clone()),
+                gecko_quit_port,
                 health,
                 task_run: None,
                 tabs: Default::default(),
@@ -4602,7 +4624,11 @@ impl Agent {
         let protocol_close = if let Some(ws) = entry.ws_endpoint.as_deref() {
             tokio::time::timeout(std::time::Duration::from_secs(5), async {
                 if crate::bidi::is_endpoint(ws) {
-                    crate::bidi::close(ws).await.map(|_| "acknowledged").unwrap_or("request_failed")
+                    let closed = async {
+                        crate::bidi::end_for_shutdown(ws).await?;
+                        crate::gecko::close(entry.gecko_quit_port.ok_or_else(|| anyhow::anyhow!("core.browserOperationFailed"))?, &paths::profile_dir(profile_id)).await
+                    }.await;
+                    closed.map(|_| "acknowledged").unwrap_or("request_failed")
                 } else {
                     match crate::cookies::Cdp::connect(ws).await {
                         Ok(mut cdp) => cdp.call("Browser.close", serde_json::json!({})).await
@@ -4630,7 +4656,7 @@ impl Agent {
                     // accepts WM_CLOSE, then replaces it with the real window.
                     // Retry OS delivery only when protocol shutdown failed.
                     // SIGHUP is graceful for Chromium, but terminates Gecko
-                    // before its accepted browser.close can flush storage.
+                    // before its accepted native Quit can flush storage.
                     if !protocol_closed && attempt % 5 == 0 {
                         asked = fury_platform::ask_to_close(&entry.child) || asked;
                     }
@@ -5039,7 +5065,7 @@ mod tests {
             _cookie_bridge: None,
             run_id:uuid::Uuid::now_v7().to_string(),headless:false,gecko:false,child,
             _core_lease:None,proxy_lease_id:None,server:None,profile_key:None,key_generation:None,
-            lock_token:None,heartbeat:None,ws_endpoint:Some(endpoint),health:None,task_run:None,
+            lock_token:None,heartbeat:None,ws_endpoint:Some(endpoint),gecko_quit_port:None,health:None,task_run:None,
             tabs:Default::default(),background:false,relay:tokio::spawn(async {}),
         });
         let start=std::time::Instant::now();
@@ -5190,7 +5216,7 @@ mod tests {
             run_id: "test-run".into(), headless: false, gecko: false,
             child, proxy_lease_id: Some(lease.id.clone()), server: None, profile_key: None,
             key_generation: None, lock_token: None, heartbeat: None,
-            _cookie_bridge: None, _core_lease: None, ws_endpoint: None, health: None, task_run: None, tabs: Default::default(), background: false, relay: tokio::spawn(async {}),
+            _cookie_bridge: None, _core_lease: None, ws_endpoint: None, gecko_quit_port: None, health: None, task_run: None, tabs: Default::default(), background: false, relay: tokio::spawn(async {}),
         });
         let stopped = agent.stop(profile_id).await.unwrap();
         assert_eq!(stopped["stopped"], true);
@@ -5306,29 +5332,46 @@ mod tests {
 
     #[test]
     fn start_urls_open_on_every_launch_and_the_start_page_once() {
-        let tmp = std::env::temp_dir().join(format!("fury-su-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
+        let tmp = crate::tmp::TempDir::new("start-urls");
 
         // First launch: what the profile asks for.
         assert_eq!(
-            start_urls_for(&tmp, &["https://shop.example/".to_string()], "http://fury.invalid/t/"),
+            start_urls_for(&tmp, &["https://shop.example/".to_string()], "http://fury.invalid/t/", false),
             vec!["https://shop.example/".to_string()]
         );
         // First launch with nothing configured: the page that proves the
         // disguise and the exit are working.
-        assert_eq!(start_urls_for(&tmp, &[], "http://fury.invalid/t/"), vec!["http://fury.invalid/t/".to_string()]);
+        assert_eq!(start_urls_for(&tmp, &[], "http://fury.invalid/t/", false), vec!["http://fury.invalid/t/".to_string()]);
 
         // Once the browser has been here: the pages the profile is set to open
         // still open, the start page does not.
         std::fs::create_dir_all(tmp.join("Default").join("Sessions")).unwrap();
         assert_eq!(
-            start_urls_for(&tmp, &["https://shop.example/".to_string()], "http://fury.invalid/t/"),
+            start_urls_for(&tmp, &["https://shop.example/".to_string()], "http://fury.invalid/t/", false),
             vec!["https://shop.example/".to_string()]
         );
-        assert!(start_urls_for(&tmp, &[], "http://fury.invalid/t/").is_empty());
+        assert!(start_urls_for(&tmp, &[], "http://fury.invalid/t/", false).is_empty());
+    }
 
-        let _ = std::fs::remove_dir_all(&tmp);
+    #[test]
+    fn startup_page_uses_each_engines_native_session_markers() {
+        for (gecko, marker, directory) in [
+            (true, "sessionstore.jsonlz4", false),
+            (true, "sessionstore-backups", true),
+            (false, "Default/Sessions", true),
+            (false, "Default/Sessions_Encrypted", true),
+        ] {
+            let root = crate::tmp::TempDir::new("native-session");
+            assert_eq!(start_urls_for(&root, &[], "http://fury.invalid/first/", gecko), ["http://fury.invalid/first/"]);
+            if directory {
+                std::fs::create_dir_all(root.join(marker)).unwrap();
+            } else {
+                std::fs::write(root.join(marker), b"owned native session marker").unwrap();
+            }
+            assert!(start_urls_for(&root, &[], "http://fury.invalid/new-token/", gecko).is_empty());
+            assert_eq!(start_urls_for(&root, &["https://shop.example/".into()], "http://fury.invalid/new-token/", gecko), ["https://shop.example/"]);
+            assert_eq!(start_urls_for(&root, &[], "http://fury.invalid/other-engine/", !gecko), ["http://fury.invalid/other-engine/"]);
+        }
     }
 
     #[test]
@@ -5473,6 +5516,7 @@ mod exit_check_tests {
                 lock_token: None,
                 heartbeat: None,
                 ws_endpoint: None,
+                gecko_quit_port: None,
                 health: None,
                 task_run: None,
                 tabs: Default::default(),

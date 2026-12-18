@@ -54,8 +54,34 @@ async function endpointRecovery(width){
   if(existsSync(owned)){assert.equal(readFileSync(owned,'utf8'),'OWNED ENDPOINT PATH FIXTURE');unlinkSync(owned);rmdirSync(marker);}
  }
 }
+async function sessionRecovery(width){
+ const home=process.env.FURY_COOKIE_EXPORT_HOME;
+ assert.ok(home,'Native harness supplies the exact disposable workspace');
+ const {id}=JSON.parse(readFileSync(join(home,'gecko-session.json'),'utf8'));
+ assert.match(id,/^[0-9a-f-]{36}$/i);
+ await verifyEntry(page);
+ await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
+ await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');
+ await button(width==='900'?'深色':'浅色').click();await button('完成').click();
+ const invoke=(command,args={})=>page.evaluate(([c,a])=>window.__TAURI_INTERNALS__.invoke(c,a),[command,args]);
+ const profile=(await invoke('profiles')).find(p=>p.id===id);assert.ok(profile);
+ await page.locator('#profile-search').fill(profile.name);
+ const target=page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:profile.name,exact:true})});
+ for(let attempt=0;attempt<2;attempt++){
+  await target.getByRole('button',{name:'启动并切换',exact:true}).click();
+  await target.getByRole('button',{name:'停止',exact:true}).waitFor({timeout:45000});
+  assert.equal((await invoke('profiles')).find(p=>p.id===id)?.running,true);
+  await target.getByRole('button',{name:'停止',exact:true}).click();
+  await target.getByRole('button',{name:'启动并切换',exact:true}).waitFor({timeout:45000});
+  assert.equal((await invoke('profiles')).find(p=>p.id===id)?.running,false);
+ }
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await page.screenshot({path:resolve(`dist-win/gecko-session-native-${width}.png`)});
+ console.log(`GECKO_SESSION_NATIVE_${width}: PASS (actual desktop entry; ordinary start/switch and Stop twice; saved profile running readback; light/dark; no overflow)`);
+}
 try{
  if(mode==='endpoint')await endpointRecovery(appId);
+ else if(mode==='session')await sessionRecovery(appId);
  else{
  await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');
  await page.getByRole('tab',{name:'浏览器内核',exact:true}).click();await row().waitFor();

@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/19P/10pending; original acceptance retained.
-AG01 signed-XPI Windows PASS(PM38.15.8): Mozilla original7607B/SHA1594dd69; native permanent/signature2; tamper+unsigned refused/original bytes retained; new-Agent reopen/temporary removal/permanent uninstall/peer page+Cookies+run/cleanup PASS. Existing extension verifier extended; product Firefox/team gates retained. Agent391308e7 unchanged;712+strictClippy reused. Evidence gecko-xpi-*; next inspect observed headless session restore then AG01 limits/AG02-04. Endpoint isolation(PM38.15.7), copy16299c8/team922f8c0 synced. Full permissions/partition/cache wipe open. Linux waits Ubuntu; keep Docker/no shared WSL restart. AG13 two-host/AG09 tracing choice open;AG11 verified.
-Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycache__/verify-ai.cpython-311.pyc; health-z15hsy2_/health-eqptiybs and new fury-profile-team-mu929ufi under %TEMP%: original native delete rejected blocked-by-policy. New root's browser closed normally. Host/operator releases original deletion; no alternate retry. Other owned fixtures reclaimed; unknownDec6 roots retained.
+AG01 signed-XPI+session retention Windows PASS(PM38.15.8-.9): profile-verified native Quit; captured ports/stale/inherited isolation; native1280/900 Stop/start/pages/Cookies/peer PASS. Agent=sidecar33ac6f7f/Desktopfa7fe6e0/entryCO6BBUBt;717/0failed/2oldIgnored; strictClippy, dual-core lifecycle and full private bridge PASS. Next source sync then AG01 limits/AG02-04; product gates retained. Permissions/partition/cache wipe open. Linux waits Ubuntu; keep Docker/no shared WSL restart. AG13 two-host/AG09 tracing choice open;AG11 verified.
+Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own runtime fixtures reclaimed; unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, actual user
@@ -48,8 +48,8 @@ Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycac
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
 - AG01–04 startup/system/config/team launch and extension copy/endpoint isolation
-  Windows PASS (§§38.15–.7). Original signed-XPI permanent/reopen/reject/uninstall
-  Windows PASS (§38.15.8); product gates retained. Complete dual-platform qualification,
+  Windows PASS (§§38.15–.7). Signed-XPI+normal session retention Windows/native
+  PASS (§§38.15.8–.9); product gates retained. Complete dual-platform qualification,
   encrypted team handoff/permissions, extension management/Playwright/page flows.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.
@@ -68,7 +68,7 @@ Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycac
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared/Desktop/Server strict0; WindowsAgent712(2oldIgnored)/Desktop83 (§38.15.7),
+  Agent/shared/Desktop/Server strict0; WindowsAgent717(2oldIgnored)/Desktop83 (§38.15.9),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions
@@ -83,8 +83,9 @@ Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycac
   WSLg lost focus. XOpenDisplay(:0) failed. Host restores X0 for rerun (PM §28).
 - Live team-service migration/deployment needs separate authorization;0023–29 were
   verified only in disposable PG, not silently applied to an external service.
-- Host blocked cleanup of `%TEMP%\fury-gtk-dist-6e7df7728b494c11a98a4ef2e36f34d1`
-  (6 files, 3,293,584 bytes). This and protected historical paths are in
+- Host blocked cleanup of nine Gecko source samples (297,697B; DECISIONS2026-12-19)
+  and `%TEMP%\fury-gtk-dist-6e7df7728b494c11a98a4ef2e36f34d1` (6 files, 3,293,584B).
+  These and protected historical paths are in
   [DECISIONS.md](DECISIONS.md). Host/operator releases original native deletes;
   no alternate tool/move retries. Preserve active data, compatible caches, minimal
   evidence and rollback artifacts. Clean Git does not assert all disk bytes reclaimed.

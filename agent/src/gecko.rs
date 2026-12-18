@@ -195,6 +195,7 @@ pub fn configuration(source: &Value) -> Result<(Value, Value)> {
         "media.peerconnection.enabled":false,"app.update.auto":false,"app.update.enabled":false,
         "extensions.update.enabled":false,"browser.shell.checkDefaultBrowser":false,
         "browser.startup.page":3,"browser.sessionstore.resume_from_crash":false,
+        "privacy.clearOnShutdown.openWindows":false,
         "browser.sessionstore.restore_on_demand":true,"browser.aboutwelcome.enabled":false,
         "browser.startup.homepage_override.mstone":"ignore","browser.newtabpage.enabled":false,
         "datareporting.healthreport.uploadEnabled":false,"toolkit.telemetry.enabled":false,
@@ -251,10 +252,12 @@ pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
     if debug_port.is_some() {
         // A retained marker can name another live browser. Never publish it
         // as this run's endpoint when the old file could not be invalidated.
-        match std::fs::remove_file(spec.user_data_dir.join("WebDriverBiDiServer.json")) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error).context("core.browserOperationFailed"),
+        for name in ["WebDriverBiDiServer.json", "MarionetteActivePort"] {
+            match std::fs::remove_file(spec.user_data_dir.join(name)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error).context("core.browserOperationFailed"),
+            }
         }
     }
     let mut cmd = Command::new(spec.core_binary);
@@ -264,7 +267,9 @@ pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
         .arg(spec.user_data_dir)
         .stdin(Stdio::null())
         // A host's development opt-in must not grant browser-system execution.
-        .env_remove("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS");
+        .env_remove("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS")
+        .env_remove("MOZ_MARIONETTE")
+        .env_remove("MOZ_MARIONETTE_PREF_STATE_ACROSS_RESTARTS");
     // Match the host's environment-name rules, including Windows' case folding,
     // so an old mixed-case chunk cannot be appended to this profile's config.
     for (key, _) in std::env::vars_os() {
@@ -285,13 +290,13 @@ pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
         cmd.arg("-headless");
     }
     if let Some(port) = debug_port {
-        cmd.arg("--remote-debugging-port").arg(port.to_string());
+        cmd.arg("--remote-debugging-port").arg(port.to_string())
+            .arg("--marionette")
+            .env("MOZ_MARIONETTE_PREF_STATE_ACROSS_RESTARTS", r#"{"marionette.port":0,"marionette.prefs.recommended":false}"#);
     }
-    if spec.start_urls.is_empty() {
-        cmd.arg("about:blank");
-    } else {
-        cmd.args(spec.start_urls);
-    }
+    // With no requested URL, Gecko restores its own session without creating
+    // an extra blank tab. First-launch URLs are supplied by the lifecycle.
+    cmd.args(spec.start_urls);
     let child = cmd.spawn()?;
     Ok(child)
 }
@@ -315,6 +320,67 @@ pub async fn endpoint(dir: &Path) -> Option<(u16, String)> {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     None
+}
+
+/// A fresh native control port is captured once, never accepted again at Stop.
+pub async fn quit_port(dir: &Path) -> Option<u16> {
+    use std::io::Read;
+    for _ in 0..50 {
+        let mut bytes = Vec::new();
+        if std::fs::File::open(dir.join("MarionetteActivePort"))
+            .and_then(|file| file.take(6).read_to_end(&mut bytes)).is_ok()
+            && bytes.len() <= 5 && bytes.iter().all(u8::is_ascii_digit) {
+            if let Ok(port) = std::str::from_utf8(&bytes).ok()?.parse::<u16>() {
+                if port != 0 { return Some(port); }
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    None
+}
+
+async fn native_reply(stream: &mut tokio::net::TcpStream) -> Result<Value> {
+    use tokio::io::AsyncReadExt;
+    let mut size = String::new();
+    loop {
+        let byte = stream.read_u8().await?;
+        if byte == b':' { break; }
+        ensure!(byte.is_ascii_digit() && size.len() < 6, "core.browserOperationFailed");
+        size.push(byte as char);
+    }
+    let size = size.parse::<usize>().context("core.browserOperationFailed")?;
+    ensure!(size > 0 && size <= 65536, "core.browserOperationFailed");
+    let mut body = vec![0; size];
+    stream.read_exact(&mut body).await?;
+    serde_json::from_slice(&body).context("core.browserOperationFailed")
+}
+
+async fn native_command(stream: &mut tokio::net::TcpStream, id: u64, method: &str, params: Value) -> Result<Value> {
+    use tokio::io::AsyncWriteExt;
+    let body = serde_json::to_vec(&json!([0,id,method,params]))?;
+    stream.write_all(format!("{}:", body.len()).as_bytes()).await?;
+    stream.write_all(&body).await?;
+    let response = native_reply(stream).await?;
+    ensure!(response.as_array().is_some_and(|row| row.len() == 4)
+        && response[0] == 1 && response[1] == id && response[2].is_null(), "core.browserOperationFailed");
+    Ok(response[3].clone())
+}
+
+/// BiDi browser.close removes every tab. Native Quit preserves the session.
+/// This private client sends only NewSession and normal Quit to this run.
+pub async fn close(port: u16, profile: &Path) -> Result<()> {
+    let work = async {
+        let mut stream = tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST,port)).await?;
+        let greeting = native_reply(&mut stream).await?;
+        ensure!(greeting["applicationType"] == "gecko" && greeting["marionetteProtocol"] == 3, "core.browserOperationFailed");
+        let session = native_command(&mut stream, 1, "WebDriver:NewSession", json!({"capabilities":{"alwaysMatch":{"acceptInsecureCerts":false}}})).await?;
+        let actual = session.pointer("/capabilities/moz:profile").and_then(Value::as_str).context("core.browserOperationFailed")?;
+        ensure!(std::path::Path::new(actual).canonicalize()? == profile.canonicalize()?, "core.browserOperationFailed");
+        let quit = native_command(&mut stream, 2, "Marionette:Quit", json!({"flags":["eAttemptQuit"]})).await?;
+        ensure!(quit["cause"] == "shutdown" && quit["forced"] == false && quit["in_app"] == true, "core.browserOperationFailed");
+        Ok(())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), work).await.context("core.browserTimeout")?
 }
 
 pub fn expected(source: &Value) -> Result<Value> {
@@ -351,6 +417,49 @@ pub fn expected(source: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn native_quit_is_bounded_validated_and_scoped_to_its_profile() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for variant in ["valid", "other-profile", "bad-greeting", "oversized", "bad-session", "forced"] {
+            let root = crate::tmp::TempDir::new("gecko-native-quit");
+            let other = crate::tmp::TempDir::new("gecko-native-quit-peer");
+            let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let profile = if variant == "other-profile" { other.to_path_buf() } else { root.to_path_buf() };
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                if variant == "oversized" {
+                    socket.write_all(b"65537:").await.unwrap();
+                    let mut byte = [0];
+                    assert_eq!(socket.read(&mut byte).await.unwrap(), 0);
+                    return;
+                }
+                async fn send(socket: &mut tokio::net::TcpStream, value: Value) {
+                    let body = serde_json::to_vec(&value).unwrap();
+                    socket.write_all(format!("{}:", body.len()).as_bytes()).await.unwrap();
+                    socket.write_all(&body).await.unwrap();
+                }
+                send(&mut socket, json!({"applicationType":"gecko","marionetteProtocol":if variant=="bad-greeting" {2}else{3}})).await;
+                if variant == "bad-greeting" {
+                    let mut byte = [0];
+                    assert_eq!(socket.read(&mut byte).await.unwrap(), 0);
+                    return;
+                }
+                assert_eq!(native_reply(&mut socket).await.unwrap(), json!([0,1,"WebDriver:NewSession",{"capabilities":{"alwaysMatch":{"acceptInsecureCerts":false}}}]));
+                send(&mut socket, json!([1,if variant=="bad-session"{9}else{1},null,{"capabilities":{"moz:profile":profile}}])).await;
+                if matches!(variant, "other-profile" | "bad-session") {
+                    let mut byte = [0];
+                    assert_eq!(socket.read(&mut byte).await.unwrap(), 0, "No Quit may reach an unverified session/profile");
+                    return;
+                }
+                assert_eq!(native_reply(&mut socket).await.unwrap(), json!([0,2,"Marionette:Quit",{"flags":["eAttemptQuit"]}]));
+                send(&mut socket, json!([1,2,null,{"cause":"shutdown","forced":variant=="forced","in_app":true}])).await;
+            });
+            assert_eq!(close(port, &root).await.is_ok(), variant == "valid", "{variant}");
+            server.await.unwrap();
+        }
+    }
 
     fn endpoint_spec<'a>(dir: &'a Path, core: &'a Path, config: &'a Value) -> crate::launcher::LaunchSpec<'a> {
         crate::launcher::LaunchSpec {
@@ -405,6 +514,22 @@ mod tests {
         let error: anyhow::Error = crate::launcher::spawn(&spec).unwrap_err().into();
         assert!(error.chain().any(|cause| cause.to_string() == "core.browserOperationFailed"));
         assert_eq!(std::fs::read(marker.join("keep")).unwrap(), b"original data");
+    }
+
+    #[test]
+    fn stale_native_quit_marker_is_invalidated_and_failure_blocks_spawn() {
+        let dir = crate::tmp::TempDir::new("gecko-quit-marker");
+        let marker = dir.join("MarionetteActivePort");
+        let core = dir.join("camoufox.exe");
+        let config = json!({"navigator":{"userAgent":"Windows NT 10.0","languages":["en-US"]}});
+        let spec = endpoint_spec(&dir, &core, &config);
+        std::fs::write(&marker, b"12345").unwrap();
+        assert!(spawn(&spec).is_err());
+        assert!(!marker.exists());
+        std::fs::create_dir(&marker).unwrap();
+        std::fs::write(marker.join("retain"), b"original").unwrap();
+        assert_eq!(spawn(&spec).unwrap_err().to_string(), "core.browserOperationFailed");
+        assert_eq!(std::fs::read(marker.join("retain")).unwrap(), b"original");
     }
 
     #[cfg(windows)]
@@ -482,6 +607,15 @@ mod tests {
             .contains("Firefox/159.0"));
         assert!(native.get("clientHints").is_none());
     }
+    #[test]
+    fn normal_exit_retains_tabs_without_automatically_restoring_crashes() {
+        let source = json!({"navigator":{"userAgent":"Windows NT 10.0","languages":["en-US"]}});
+        let (_, prefs) = configuration(&source).unwrap();
+        assert_eq!(prefs["browser.startup.page"], 3);
+        assert_eq!(prefs["privacy.clearOnShutdown.openWindows"], false);
+        assert_eq!(prefs["browser.sessionstore.resume_from_crash"], false);
+    }
+
     #[test]
     fn native_coordinates_and_hidden_fonts_follow_the_existing_profile_settings() {
         let source = json!({"navigator":{"userAgent":"Windows NT 10.0","languages":["en-US"]},"fonts":["Arial","Cambria"],"fontsHidden":["ARIAL"],"geolocation":{"latitude":1.25,"longitude":2.5,"accuracy":1000}});

@@ -463,9 +463,9 @@ fn decode(value: &Value, depth: usize) -> Result<Value> {
         _ => anyhow::bail!("core.browserOperationFailed"),
     })
 }
-pub async fn close(ws: &str) -> Result<()> {
+pub async fn end_for_shutdown(ws: &str) -> Result<()> {
     let mut client = Client::connect(ws).await?;
-    let result = client.call("browser.close", json!({})).await;
+    let result = client.call("session.end", json!({})).await;
     client.connection().lock().await.owned = false;
     result.map(|_| ())
 }

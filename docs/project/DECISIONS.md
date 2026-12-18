@@ -4900,3 +4900,48 @@ command/results are in PRODUCT_MATURITY38.15.8. Docker read-only status is
 healthy; no Fury container/image was available to replace Ubuntu's native
 environment. No shared WSL restart, install or deployment. Full AG01/AG03 and
 57=28V/19P/10pending remain open; product Firefox/team gates remain enforced.
+
+## 2026-12-19 — Normal Gecko Stop retains tabs; source-sample cleanup wait
+
+Real headed and headless Camoufox159 showed forced=false Stop with an empty
+sessionstore and lost business tabs. Turning off openWindows cleanup alone
+still failed: installed native BiDi browser.close removes every tab before
+quitting. Native Marionette:Quit/eAttemptQuit preserves session history.
+Replace the old close path in place: end only the owned BiDi session, then use
+the launch-captured loopback port, validate greeting/response IDs and canonical
+profile, and send normal Quit. Bound size/time, invalidate both native markers
+before debug launch, clear inherited controller settings and use full native
+preference names with an ephemeral port. Do not expose raw commands/ports or
+open denied/team control. Root runtime locks/markers do not travel in backups
+or encrypted bundles; nested extension files and account state still travel.
+Recognize each core's native session markers; explicit start URLs retain their
+existing behavior and no extra blank/proof page is opened after restoration.
+
+Agent/sidecar33ac6f7f, Desktopfa7fe6e0, actual index-CO6BBUBt.js pass717 tests
+(2 old ignored), strict all-target Clippy, Ruff/AST/Node and real Windows
+headed/headless/replacement-Agent/peer restarts. Exact original pages/Cookies
+survive; stale/overwritten peer markers and inherited configuration do not
+cross-close environments. Native1280light/900dark start/switch/Stop twice,
+dual-core Cookie lifecycle and full Gecko private-bridge regression pass.
+Keep earlier RED, short-preference-name and obsolete-button-label failures;
+final evidence/commands and hashes live in PRODUCT_MATURITY38.15.9 and
+dist-win/gecko-session-*. Own browsers and fixtures were reclaimed. Ubuntu
+and full AG01/AG03 product acceptance remain open; totals stay unchanged.
+
+After saving gecko-session-native-source-excerpts.json, the host rejected
+the original native Remove-Item cleanup with `blocked by policy` and no
+further reason. Preserve these nine task-owned scratch samples (297697B)
+under dist-win; no alternate tool, move or retry to bypass the rejection:
+
+- gecko-session-upstream-browser.mjs
+- gecko-session-upstream-driver.sys.mjs
+- gecko-session-upstream-prefs.sys.mjs
+- gecko-session-upstream-server.sys.mjs
+- gecko-session-upstream-service-quit.mjs
+- gecko-session-upstream-session.mjs
+- gecko-session-native-source-browser.sys.mjs
+- gecko-session-native-source-Marionette.sys.mjs
+- gecko-session-native-source-prefs.sys.mjs
+
+Host/operator owns release of the original deletion restriction. This wait
+affects those scratch files only; keep prior protected paths and Docker intact.
