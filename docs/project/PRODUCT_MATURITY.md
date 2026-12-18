@@ -4615,3 +4615,88 @@ Agent为f1842882a8b47717d401c93261a10aaed1f4a041d84e0844ab63e1d41a400c32。
 新Linux UI已验收。Ubuntu仍在启动前HCS超时，用户明确保留Docker；只读核对未发现
 可复用的Fury／GTK Linux容器，不启动新容器、不重启共享WSL。AG12保持partial，
 仅最终Linux布局及脚本修复原生观察待宿主恢复Ubuntu后执行。57项仍28V/18P/11pending。
+
+### 38.24 AG13 本机稳定字段基线合同（2026-12-18）
+
+扩展原health采集／Report／加密profile_health历史，不新增探针、外部端点、数据库
+表或自动体检。仅在用户原体检动作中，比较已有navigator、固定屏幕及timezone字段；
+不新增Canvas／Audio采样，不存原始转储，不上传摘要。基线沿原本机加密历史作用域
+（local或服务来源＋环境），团队读取继续核验原view权限；schema版本、seed代际
+摘要、内核族、浏览器版本、预期配置摘要及采集时点齐全。
+每字段只存SHA-256摘要和固定字段名，字段类型／缺失／错误标记须验证。
+
+首次完整且与启动画像一致的观察建立基线，明确为首次采样、尚无历史比较；旧报告
+缺少基线或新机器无本机记录同样不冒充迁移验证。后续固定对照同一基线，不滚动
+吸收异常；失败、取消和20报告截断仍保留锚点。字段变化列字段名，证据不足显示未知；
+版本变化与配置变化单列原因，不自动宣称新版本全部指纹稳定。seed改变使旧代际
+失效，完整可信观察可记录新代际起点；内核族切换也不跨族误判。原“清空历史”的
+独立确认同时清除此电脑的锚点，下次手动体检重新建立。现有体检列表显示核对项。
+
+实现按原Snapshot启动绑定→原任务采集／结果→原加密历史→原HealthCheck呈现推进。
+先测固定锚点、缺失／旧schema／类型错误、版本／配置／seed／内核族变化、跨作用域、
+失败保留／重启／20报告／清除；再在真实Windows两核跑采集和普通桌面控件检查。
+旧健康检测、权限、取消、业务标签保持、摘要／日志秘密检查与资源回收同步回归。
+Linux待Ubuntu恢复，两物理机迁移与完整列表体验沿原AG13验收保留，不以本地单元
+或Windows子项关闭整个AG13；本轮不安装、不改真实环境和Docker。
+
+#### 38.24.1 Windows 本机基线交付与验收
+
+原HealthCheck结果加入“稳定字段历史核对”，旧8项保持原行为；首次采样为unknown，
+后续同身份／配置／版本一致为pass，真实差异为warn且只列字段名；配置、版本、
+重建、内核族、证据不足和不适用格式分别解释。基线只保留字段摘要，携带在原加密
+最近20报告中；旧报告缺少fingerprint仍可读取。固定锚点经过25份异常／报告轮换
+不漂移，取消、中断、清理失败和历史写入失败均保留原锚点。历史写入失败还撤回
+内存中的新锚点，避免“已建立”与落盘状态矛盾。清空沿原独立确认，取消保留，
+确认同时清锚点，下次手动采样重新起点。
+
+真实Chromium首次验收暴露Etc/UTC与UTC别名误判，现复用原location的同一归一化
+函数，UTC／Etc/UTC／Etc/GMT等价且错误时区保持unknown。数值1与1.0、原探针的
+languages字符串／数组等价；错误类型、缺失、错误标记、坏摘要／未知字段／旧schema
+均不判一致。Firefox内核族由实际启动选择显式传入，避免expected删去engine后
+误认为Chromium。未新增依赖、采集面、自动体检、网络服务或数据库表。
+
+实际入口与真实输出：
+
+```text
+cargo test --locked -p fury-agent health:: -- --test-threads=1
+test result: ok. 15 passed; 0 failed; 0 ignored
+cargo test --locked -p fury-agent -- --test-threads=1
+test result: ok. 705 passed; 0 failed; 2 ignored
+cargo clippy --locked -p fury-agent --all-targets -- -D warnings
+Finished `dev` profile; exit 0
+python -B tools/verify-health.py --agent target/debug/fury-agent.exe --core <existing158> --gecko-root <existing159> --desktop target/debug/fury-desktop.exe --build-ui
+HEALTH_BASELINE_FIREFOX: PASS
+HEALTH_NATIVE_UI: PASS
+HEALTH_BASELINE_CHROMIUM: PASS
+HEALTH_FIXTURE_CLEANUP: PASS
+python -B tools/verify-cores.py --agent target/debug/fury-agent.exe --core <existing158> --archive dist-win/fury-core-0.5.0-windows-x64.tar.xz
+CORE_FINGERPRINT_BASELINE: PASS
+CORE_PROFILE_RECOVERY: PASS
+CORE_MANAGER_FIXTURE_CLEANUP: PASS
+```
+
+两项ignored沿原bookmarks外部浏览器写盘夹具与rekey跨机夹具，不改为通过。Windows
+两核真实首次／重复、浏览器重启、语言配置变化保留旧锚点、独立确认重建seed、
+清空后首次／再次一致通过；Chromium Agent中断／重启、加密记录读回和integrity=ok
+通过。157→158真实升级保留旧锚点并报版本变化，Agent重启＋完整数据／版本回滚后
+再次一致；原升级失败、候选启动、丢备份和卸载引用保护同步通过。Firefox原上下文
+检测仍可能单列warn，稳定字段一致没有掩盖它或宣称整份报告全通过。
+
+原生Windows从环境行入口操作：9行证据、历史中断、失效设置与草稿关闭保护、
+复制脱敏、独立清空确认／取消、确认后IPC读回空历史、明暗两主题×900／1280、
+键盘与全部标签对比度≥4.5:1／字号≥12px通过，page errors=0；已查看实际截图。
+验证器绑定本次嵌入的Vite入口，复用原build_embedded_ui并在finally回收构建目录。
+原验证器的“普通编辑修改seed”误设已替换为实际profiles.identity独立reset确认；
+立即调度先停止旧环境，避免stop打断新任务；标签保留比较ID和URL，排除标题加载
+导致误报。STUN独立观察后清回空配置，429测试不再带入无关STUN等待。两验证器
+移除无用导入／赋值并原位格式化，Ruff全规则通过；Node语法、TS unused0及原前端
+12项＋assistants检查通过，未添加ignore或平行实现。
+
+证据复用dist-win/health-baseline-{tests,build,clippy,agent-full,runtime,core-upgrade}-windows.log、
+health-{light,dark}-{900,1280}.png；本机原生通过时Agent SHA256
+5ef414b5f6ff0b96f2da59a19568991b465be6e44aa43e4b25cc068206d6a286，Desktop
+6a57c34306eed53bee57ce4ddd96db58489cd97b718f1e10885d9e7bc1f4d3ec。
+新夹具、链接和私有进程均由原finally回收，安装目录仅只读复用，真实偏好摘要不变；
+既有宿主拒删路径继续保持，不以Git干净冒称旧磁盘全回收。AG13由pending变为partial，
+原57父项为28 verified／19 partial／10 pending；Linux、两物理机迁移、完整列表结果
+解释仍开放，由原任务继续推进，不把Windows子项当作整个父项done。

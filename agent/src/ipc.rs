@@ -4414,6 +4414,8 @@ impl Agent {
         let health = crate::health::Snapshot::new(
             &profile.id, server.as_ref().map(|s| s.url.as_str()).unwrap_or("local"), &probe_url,
             &crate::geoip::checker(proxy.and_then(|p| p.checker_url.as_deref())).endpoint, &health_config,
+            profile.fp_seed as u64,
+            if is_gecko { "firefox" } else { "chromium" },
         ).ok();
 
         let run_id = uuid::Uuid::now_v7().to_string();

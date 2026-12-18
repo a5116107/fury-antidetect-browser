@@ -4607,3 +4607,41 @@ blocks reclaimed all new private processes/listeners/build/database scratch.
 Installed settings were unchanged. Linux grid/script/zoom remains open until
 Ubuntu recovers; the user's Docker-preservation choice and protected historical
 delete paths remain intact. Original57 totals stay28V/18P/11pending.
+
+### 2026-12-18 · AG13 fixed local health baseline and failure retention
+
+The original browser health action now compares only its already collected
+navigator/fixed-screen/timezone fields. Per-field digests and launch metadata
+travel with the existing bounded encrypted history, retaining a fixed anchor
+through report rotation, cancellation and interruption. First observation,
+configuration/version change, seed reset, engine-family change, mismatch and
+missing/unsupported evidence have separate conclusions. This remains a local
+observation, with no new probe surface, automatic check, dependency or table.
+Native Clear history independently confirms clearing the reports and anchor;
+cancel preserves both. Browser/business data stays outside that operation.
+
+Real Chromium returned UTC for configured Etc/UTC. Baseline normalization now
+uses the existing location equivalence rule; invalid zones stay unknown.
+Firefox expected configuration removes its engine field, so the actual selected
+engine family is passed explicitly from launch instead of inferring Chromium.
+Successful sampling is insufficient to publish a new anchor: tab-cleanup or
+encrypted-history-write failures preserve the old one. A real CDP/SQLite-trigger
+regression exercises both failures and checks current and persisted reports.
+
+Windows native dual-core first/match/config/reset/clear/restart, nine rendered
+checks, normal consent/cancel, copied redaction, two themes/sizes and keyboard
+passed. Real157→158 changes version without replacing the anchor; full data/core
+rollback and Agent restart restore a match. Health15/15, Agent705/0fail with two
+existing ignores, strictClippy0, TS unused0, frontend12 plus assistants and Ruff
+pass. PM§38.24.1 retains commands, final artifacts, proof limits and logs.
+
+The existing verifiers now bind the native embedded entry, use the actual
+independent identity reset (ordinary profile edits intentionally preserve seed),
+stop before creating an immediately due task, compare tab IDs/URLs rather than
+loading titles, and remove unrelated tested STUN work before429. Their unused
+bindings/multi-statement formatting debt was removed in place. Scratch/link and
+private process teardown passed; old host-rejected cleanup remains protected.
+AG13 becomes partial;57=28V/19P/10pending. Linux awaits Ubuntu restoration with
+Docker kept, two-machine migration requires the second physical host, and full
+environment-list explanations remain development work. No original criterion
+was waived or re-counted as a separate parent.

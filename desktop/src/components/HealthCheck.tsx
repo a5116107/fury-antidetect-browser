@@ -96,10 +96,10 @@ export function HealthCheck({ profile, onClose, onStarted }: {
   const report = selected ? history.find(r => r.id === selected) ?? null : status?.report ?? history[0] ?? null;
   const historical = !!report && (report.launch_id !== status?.current_launch_id || report.settings_revision !== status?.settings_revision);
   const counts = { pass: 0, warn: 0, unknown: 0 };
-  const standard = new Set(["core", "identity", "contexts", "exit", "location", "dns", "webrtc", "ipv6"]);
+  const standard = new Set(["core", "identity", "contexts", "exit", "location", "dns", "webrtc", "ipv6", "fingerprint"]);
   const checked = (report?.checks ?? []).filter(item => standard.has(item.key));
   for (const item of checked) counts[item.verdict]++;
-  counts.unknown += Math.max(0, 8 - checked.length);
+  counts.unknown += Math.max(0, standard.size - checked.length);
   const date = (stamp: number) => new Date(stamp).toLocaleString();
   const canLaunch = profile.origin === "local" || (profile.permissions.includes("launch") && profile.permissions.includes("export_cookies"));
   return <>{dialog}<div className="scrim" onMouseDown={event => { if (event.target === event.currentTarget) void close(); }}>

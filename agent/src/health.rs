@@ -2,7 +2,9 @@
 //! Browser-observed health, scoped work and bounded encrypted local history.
 use crate::{cookies::Cdp, store::Store};
 mod assessment;
+mod baseline;
 mod config;
+pub use baseline::Baseline;
 use anyhow::{ensure, Result};
 use assessment::classify;
 use config::{endpoint, save_settings};
@@ -48,6 +50,8 @@ pub struct Snapshot {
     pub probe_url: String,
     pub checker_url: String,
     pub expected: Value,
+    pub generation: String,
+    pub engine: &'static str,
 }
 impl Snapshot {
     pub fn new(
@@ -56,11 +60,17 @@ impl Snapshot {
         probe_url: &str,
         checker_url: &str,
         config: &Value,
+        seed: u64,
+        engine: &'static str,
     ) -> Result<Self> {
+        let key = scope(server, profile_id)?;
+        let generation = baseline::generation(&key, seed);
         Ok(Self {
             launch_id: uuid::Uuid::now_v7().to_string(),
             profile_id: profile_id.into(),
-            key: scope(server, profile_id)?,
+            key,
+            generation,
+            engine,
             probe_url: probe_url.into(),
             checker_url: checker_url.into(),
             expected: json!({"navigator":config["navigator"], "screen":config["screen"], "locale":config["locale"], "clientHints":config["clientHints"],"engine":config["engine"],"engine_major":config["engine_major"]}),
@@ -101,6 +111,8 @@ pub struct Report {
     pub verdict: String,
     pub browser_version: String,
     pub checks: Vec<Check>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<Baseline>,
 }
 struct Job {
     report: Report,
@@ -230,6 +242,10 @@ impl Hub {
             verdict: "unknown".into(),
             browser_version: String::new(),
             checks: Vec::new(),
+            fingerprint: read_history(&store, &snapshot.key)
+                .await?
+                .into_iter()
+                .find_map(|report| report.fingerprint),
         };
         persist(&store, &snapshot.key, &report).await?;
         let (cancel, receiver) = watch::channel(false);
@@ -244,11 +260,26 @@ impl Hub {
         let hub = Arc::clone(self);
         let mut result = report.clone();
         tokio::spawn(async move {
+            let previous_anchor = result.fingerprint.clone();
             let (outcome, cleanup_ok) =
                 collect(&ws, &snapshot, &config, &result.id, receiver).await;
             match outcome {
                 Ok((dump, version)) => {
                     result.checks = classify(&snapshot, &config, &result.id, &dump, &version);
+                    let identity_matches = ["identity", "core"].iter().all(|key| {
+                        result.checks.iter().any(|item| {
+                            item.key == *key && item.verdict == "pass"
+                        })
+                    });
+                    result.checks.push(baseline::assess(
+                        &snapshot,
+                        cleanup_ok.then_some(&dump),
+                        &version,
+                        result.started_at,
+                        &result.id,
+                        identity_matches,
+                        &mut result.fingerprint,
+                    ));
                     result.browser_version = version;
                     result.state = "complete".into();
                     result.verdict = if result.checks.iter().any(|c| c.verdict == "warn") {
@@ -268,6 +299,15 @@ impl Hub {
                     }
                     .into();
                     result.checks = vec![check("browser", "unknown", code, "browser", vec![])];
+                    result.checks.push(baseline::assess(
+                        &snapshot,
+                        None,
+                        "",
+                        result.started_at,
+                        &result.id,
+                        false,
+                        &mut result.fingerprint,
+                    ));
                 }
             }
             if !cleanup_ok {
@@ -285,6 +325,11 @@ impl Hub {
             if persist(&store, &snapshot.key, &result).await.is_err() {
                 result.state = "error".into();
                 result.verdict = "unknown".into();
+                result.fingerprint = previous_anchor;
+                result.checks.retain(|item| item.key != "fingerprint");
+                result.checks.push(check(
+                    "fingerprint", "unknown", "fingerprintIncomplete", "local", vec![],
+                ));
                 result.checks.push(check(
                     "history",
                     "unknown",

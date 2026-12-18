@@ -10,6 +10,8 @@ fn fixture() -> (Snapshot, Settings, Value) {
         "http://127.0.0.1:1234/owned/probe/",
         "https://check.example/?token=CHECKER_SECRET",
         &expected,
+        17,
+        "chromium",
     )
     .unwrap();
     let config = Settings {
@@ -35,13 +37,284 @@ fn version() -> String {
 }
 
 #[test]
+fn fingerprint_anchor_is_fixed_scoped_and_contains_only_field_digests() {
+    let (snapshot, _, mut dump) = fixture();
+    let mut anchor = None;
+    let run = |dump: &Value, anchor: &mut Option<Baseline>| {
+        baseline::assess(
+            &snapshot,
+            Some(dump),
+            &version(),
+            42,
+            "original",
+            true,
+            anchor,
+        )
+    };
+    assert_eq!(run(&dump, &mut anchor).code, "fingerprintFirst");
+    let original = serde_json::to_value(&anchor).unwrap();
+    assert_eq!(original["recorded_at"], 42);
+    assert_eq!(original["report_id"], "original");
+    assert_eq!(run(&dump, &mut anchor).verdict, "pass");
+    dump["navigator"]["hardwareConcurrency"] = json!(4);
+    for _ in 0..25 {
+        let result = run(&dump, &mut anchor);
+        assert_eq!(result.code, "fingerprintChanged");
+        assert_eq!(result.facts, ["navigator.hardwareConcurrency"]);
+        assert_eq!(serde_json::to_value(&anchor).unwrap(), original);
+    }
+    let text = serde_json::to_string(&anchor).unwrap();
+    for secret in ["Win32", "en-US", "PROVIDER_SECRET", "CHECKER_SECRET"] {
+        assert!(!text.contains(secret));
+    }
+    let (mut other, _, _) = fixture();
+    other.key = scope("https://team.example", "profile-id").unwrap();
+    assert_eq!(
+        baseline::assess(
+            &other,
+            Some(&dump),
+            &version(),
+            43,
+            "other",
+            true,
+            &mut anchor
+        )
+        .code,
+        "fingerprintUnavailable"
+    );
+    assert!(anchor.is_none());
+}
+
+#[test]
+fn fingerprint_missing_wrong_type_and_legacy_formats_do_not_become_matches() {
+    let (snapshot, _, dump) = fixture();
+    let mut anchor = None;
+    let run = |value: Option<&Value>, matches, anchor: &mut Option<Baseline>| {
+        baseline::assess(
+            &snapshot,
+            value,
+            &version(),
+            42,
+            "original",
+            matches,
+            anchor,
+        )
+    };
+    assert_eq!(
+        run(Some(&dump), false, &mut anchor).code,
+        "fingerprintIncomplete"
+    );
+    assert!(anchor.is_none());
+    run(Some(&dump), true, &mut anchor);
+    let original = serde_json::to_value(&anchor).unwrap();
+    assert_eq!(run(None, false, &mut anchor).verdict, "unknown");
+    for value in [
+        Value::Null,
+        json!("__error:probe"),
+        json!(-1),
+        json!(8.5),
+        json!({"count":8}),
+    ] {
+        let mut missing = dump.clone();
+        missing["navigator"]["hardwareConcurrency"] = value;
+        assert_eq!(
+            run(Some(&missing), true, &mut anchor).code,
+            "fingerprintIncomplete"
+        );
+        assert_eq!(serde_json::to_value(&anchor).unwrap(), original);
+    }
+    let mut old = original.clone();
+    old["schema"] = json!(99);
+    anchor = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(
+        run(Some(&dump), true, &mut anchor).code,
+        "fingerprintUnavailable"
+    );
+    assert_eq!(serde_json::to_value(anchor).unwrap(), old);
+    for (field, value) in [
+        ("navigator.hardwareConcurrency", json!("invalid-digest")),
+        ("unrecognized.field", json!("a".repeat(64))),
+    ] {
+        let mut invalid = original.clone();
+        invalid["fields"][field] = value;
+        anchor = serde_json::from_value(invalid.clone()).unwrap();
+        assert_eq!(
+            run(Some(&dump), true, &mut anchor).code,
+            "fingerprintUnavailable"
+        );
+        assert_eq!(serde_json::to_value(&anchor).unwrap(), invalid);
+    }
+}
+
+#[test]
+fn fingerprint_changes_distinguish_upgrade_configuration_seed_and_engine() {
+    let (mut snapshot, _, mut dump) = fixture();
+    let mut anchor = None;
+    baseline::assess(
+        &snapshot,
+        Some(&dump),
+        &version(),
+        1,
+        "first",
+        true,
+        &mut anchor,
+    );
+    let original = serde_json::to_value(&anchor).unwrap();
+    let upgrade = format!("Chrome/{}.0.1.0", crate::CHROME_MAJOR);
+    assert_eq!(
+        baseline::assess(
+            &snapshot,
+            Some(&dump),
+            &upgrade,
+            2,
+            "upgrade",
+            true,
+            &mut anchor
+        )
+        .code,
+        "fingerprintVersionChanged"
+    );
+    assert_eq!(serde_json::to_value(&anchor).unwrap(), original);
+    snapshot.expected["navigator"]["hardwareConcurrency"] = json!(4);
+    dump["navigator"]["hardwareConcurrency"] = json!(4);
+    assert_eq!(
+        baseline::assess(
+            &snapshot,
+            Some(&dump),
+            &version(),
+            3,
+            "config",
+            true,
+            &mut anchor
+        )
+        .code,
+        "fingerprintConfigChanged"
+    );
+    assert_eq!(serde_json::to_value(&anchor).unwrap(), original);
+    snapshot.generation = baseline::generation(&snapshot.key, 18);
+    assert_eq!(
+        baseline::assess(
+            &snapshot,
+            Some(&dump),
+            &version(),
+            4,
+            "reset",
+            true,
+            &mut anchor
+        )
+        .code,
+        "fingerprintReset"
+    );
+    assert_eq!(serde_json::to_value(&anchor).unwrap()["report_id"], "reset");
+    assert_eq!(
+        baseline::assess(
+            &snapshot,
+            Some(&dump),
+            &version(),
+            5,
+            "again",
+            true,
+            &mut anchor
+        )
+        .verdict,
+        "pass"
+    );
+    snapshot.engine = "firefox";
+    assert_eq!(
+        baseline::assess(
+            &snapshot,
+            Some(&dump),
+            "Firefox/159.0",
+            6,
+            "engine",
+            true,
+            &mut anchor
+        )
+        .code,
+        "fingerprintEngineChanged"
+    );
+    assert_eq!(
+        baseline::assess(
+            &snapshot,
+            Some(&dump),
+            "Firefox/159.0",
+            7,
+            "again",
+            true,
+            &mut anchor
+        )
+        .verdict,
+        "pass"
+    );
+}
+
+#[test]
+fn fingerprint_normalizes_existing_language_and_numeric_probe_forms() {
+    let (snapshot, _, mut dump) = fixture();
+    let mut anchor = None;
+    baseline::assess(
+        &snapshot,
+        Some(&dump),
+        &version(),
+        1,
+        "first",
+        true,
+        &mut anchor,
+    );
+    dump["navigator"]["languages"] = json!("en-US,en");
+    dump["screen"]["devicePixelRatio"] = json!(1);
+    dump["locale"]["timezone"] = json!("Etc/UTC");
+    assert_eq!(
+        baseline::assess(
+            &snapshot,
+            Some(&dump),
+            &version(),
+            2,
+            "again",
+            true,
+            &mut anchor
+        )
+        .verdict,
+        "pass"
+    );
+    dump["locale"]["timezone"] = json!("Etc/GMT");
+    assert_eq!(
+        baseline::assess(
+            &snapshot,
+            Some(&dump),
+            &version(),
+            3,
+            "again",
+            true,
+            &mut anchor
+        )
+        .verdict,
+        "pass"
+    );
+    dump["locale"]["timezone"] = json!("Invalid/Timezone");
+    assert_eq!(
+        baseline::assess(
+            &snapshot,
+            Some(&dump),
+            &version(),
+            4,
+            "invalid",
+            true,
+            &mut anchor
+        )
+        .code,
+        "fingerprintIncomplete"
+    );
+}
+
+#[test]
 fn a_real_older_pinned_engine_is_compared_with_its_own_launch_baseline() {
-    let (mut snapshot,settings,dump)=fixture();
-    snapshot.expected["clientHints"]=json!({"fullVersion":"157.0.8103.39"});
-    let checks=classify(&snapshot,&settings,"nonce",&dump,"Chrome/157.0.8103.39");
-    assert_eq!(item(&checks,"core").verdict,"pass");
-    let checks=classify(&snapshot,&settings,"nonce",&dump,"Chrome/158.0.8127.89");
-    assert_eq!(item(&checks,"core").verdict,"warn");
+    let (mut snapshot, settings, dump) = fixture();
+    snapshot.expected["clientHints"] = json!({"fullVersion":"157.0.8103.39"});
+    let checks = classify(&snapshot, &settings, "nonce", &dump, "Chrome/157.0.8103.39");
+    assert_eq!(item(&checks, "core").verdict, "pass");
+    let checks = classify(&snapshot, &settings, "nonce", &dump, "Chrome/158.0.8127.89");
+    assert_eq!(item(&checks, "core").verdict, "warn");
 }
 fn item<'a>(checks: &'a [Check], key: &str) -> &'a Check {
     checks.iter().find(|c| c.key == key).unwrap()
@@ -209,6 +482,20 @@ async fn history_is_encrypted_bounded_scoped_recoverable_and_clearable() {
     let store = Store::open_for_tests(&path).await.unwrap();
     let hub = Hub::default();
     let key = scope("local", "a").unwrap();
+    let (mut snapshot, _, dump) = fixture();
+    snapshot.profile_id = "a".into();
+    snapshot.key = key.clone();
+    snapshot.generation = baseline::generation(&key, 17);
+    let mut anchor = None;
+    baseline::assess(
+        &snapshot,
+        Some(&dump),
+        &version(),
+        0,
+        "fixed-anchor",
+        true,
+        &mut anchor,
+    );
     for n in 0..25 {
         let report = Report {
             id: format!("run-{n}"),
@@ -220,14 +507,36 @@ async fn history_is_encrypted_bounded_scoped_recoverable_and_clearable() {
             state: "running".into(),
             verdict: "unknown".into(),
             browser_version: "Chrome fixture".into(),
+            fingerprint: anchor.clone(),
             checks: vec![],
         };
+        if n == 0 {
+            let mut legacy = serde_json::to_value(&report).unwrap();
+            legacy.as_object_mut().unwrap().remove("fingerprint");
+            let legacy: Report = serde_json::from_value(legacy).unwrap();
+            assert!(legacy.fingerprint.is_none());
+            assert!(serde_json::to_value(legacy)
+                .unwrap()
+                .get("fingerprint")
+                .is_none());
+        }
         persist(&store, &key, &report).await.unwrap();
     }
     let history = hub.history(&store, &key).await.unwrap();
     assert_eq!(history.len(), 20);
     assert_eq!(history[0].id, "run-24");
     assert!(history.iter().all(|r| r.state == "interrupted"));
+    assert!(history
+        .iter()
+        .all(
+            |report| serde_json::to_value(&report.fingerprint).unwrap()["report_id"]
+                == "fixed-anchor"
+        ));
+    let reread = Hub::default().history(&store, &key).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&reread[0].fingerprint).unwrap()["report_id"],
+        "fixed-anchor"
+    );
     assert!(hub
         .history(&store, &scope("https://team.example", "a").unwrap())
         .await
@@ -465,44 +774,146 @@ async fn a_new_tab_context_transition_is_retried_but_other_cdp_errors_are_termin
 }
 
 #[tokio::test]
-async fn failed_tab_cleanup_requires_browser_close_but_does_not_lock_history_forever() {
+async fn failed_history_write_or_tab_cleanup_preserves_anchor_and_recovery_boundaries() {
+    use futures_util::{SinkExt, StreamExt};
+    use sqlx::Connection;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio_tungstenite::tungstenite::Message;
     let directory = crate::tmp::TempDir::new("health-recovery");
     let store = Store::open_for_tests(&directory.join("fixture.db"))
         .await
         .unwrap();
-    let hub = Hub::default();
-    let report = Report {
-        id: "failed-run".into(),
-        profile_id: "a".into(),
-        launch_id: "launch".into(),
-        settings_revision: String::new(),
-        started_at: 0,
-        finished_at: Some(1),
-        state: "error".into(),
-        verdict: "unknown".into(),
-        browser_version: String::new(),
-        checks: vec![check(
-            "browser",
-            "unknown",
-            "cleanupRequired",
-            "browser",
-            vec![],
-        )],
-    };
-    let key = scope("local", "a").unwrap();
-    persist(&store, &key, &report).await.unwrap();
-    hub.jobs.lock().await.insert(
-        key.clone(),
-        Job {
-            report,
-            cancel: None,
-            cleanup_failed: true,
-        },
+    let hub = Arc::new(Hub::default());
+    let (mut snapshot, _, dump) = fixture();
+    let key = snapshot.key.clone();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let ws = format!(
+        "ws://127.0.0.1:{}/fixture",
+        listener.local_addr().unwrap().port()
     );
-    assert!(hub.clear(&store, &key, true).await.is_err());
+    let close_ok = Arc::new(AtomicBool::new(false));
+    let cleanup = close_ok.clone();
+    let fail_write = Arc::new(AtomicBool::new(false));
+    let publication = fail_write.clone();
+    let database = directory.join("fixture.db");
+    let server = Server(tokio::spawn(async move {
+        let mut db = sqlx::SqliteConnection::connect_with(
+            &sqlx::sqlite::SqliteConnectOptions::new().filename(database),
+        )
+        .await
+        .unwrap();
+        loop {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+            while let Some(Ok(Message::Text(text))) = socket.next().await {
+                let request: Value = serde_json::from_str(&text).unwrap();
+                let result = match request["method"].as_str().unwrap() {
+                    "Browser.getVersion" => json!({"product":version()}),
+                    "Target.createTarget" => json!({"targetId":"diagnostic"}),
+                    "Target.attachToTarget" => json!({"sessionId":"diagnostic-session"}),
+                    "Runtime.evaluate"
+                        if request["params"]["expression"]
+                            .as_str()
+                            .unwrap()
+                            .starts_with("typeof") =>
+                    {
+                        json!({"result":{"value":true}})
+                    }
+                    "Runtime.evaluate" => {
+                        if publication.load(Ordering::SeqCst) {
+                            sqlx::query("CREATE TRIGGER block_health BEFORE UPDATE ON agent_settings WHEN NEW.key LIKE 'profile_health:%' BEGIN SELECT RAISE(ABORT, 'owned publication failure'); END").execute(&mut db).await.unwrap();
+                        }
+                        json!({"result":{"value":dump}})
+                    }
+                    "Target.closeTarget" => json!({"success":cleanup.load(Ordering::SeqCst)}),
+                    _ => panic!("Unexpected cleanup fixture CDP command"),
+                };
+                if socket
+                    .send(Message::Text(
+                        json!({"id":request["id"],"result":result}).to_string(),
+                    ))
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }
+    }));
+    let mut anchor = Value::Null;
+    for (attempt, (successful_cleanup, write_failure)) in
+        [(false, false), (true, false), (false, false), (true, true)]
+            .into_iter()
+            .enumerate()
+    {
+        close_ok.store(successful_cleanup, Ordering::SeqCst);
+        fail_write.store(write_failure, Ordering::SeqCst);
+        if write_failure {
+            snapshot.launch_id = uuid::Uuid::now_v7().to_string();
+        }
+        if attempt == 2 {
+            snapshot.generation = baseline::generation(&key, 18);
+        }
+        hub.start(store.clone(), snapshot.clone(), ws.clone())
+            .await
+            .unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+        let report = loop {
+            let report = hub.current(&key).await.unwrap();
+            if report.state != "running" {
+                break report;
+            }
+            assert!(tokio::time::Instant::now() < deadline);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        assert_eq!(item(&report.checks, "identity").verdict, "pass");
+        if successful_cleanup && !write_failure {
+            assert_eq!(report.state, "complete");
+            assert_eq!(item(&report.checks, "fingerprint").code, "fingerprintFirst");
+            anchor = serde_json::to_value(&report.fingerprint).unwrap();
+        } else {
+            assert_eq!(report.state, "error");
+            assert_eq!(
+                item(&report.checks, "fingerprint").code,
+                "fingerprintIncomplete"
+            );
+            assert_eq!(serde_json::to_value(&report.fingerprint).unwrap(), anchor);
+            assert_eq!(
+                serde_json::to_value(&read_history(&store, &key).await.unwrap()[0].fingerprint)
+                    .unwrap(),
+                anchor
+            );
+            if !successful_cleanup {
+                assert!(hub
+                    .start(store.clone(), snapshot.clone(), ws.clone())
+                    .await
+                    .is_err());
+                assert!(hub.clear(&store, &key, true).await.is_err());
+            } else {
+                assert_eq!(item(&report.checks, "history").code, "historyWriteFailed");
+                let mut db = sqlx::SqliteConnection::connect_with(
+                    &sqlx::sqlite::SqliteConnectOptions::new()
+                        .filename(directory.join("fixture.db")),
+                )
+                .await
+                .unwrap();
+                sqlx::query("DROP TRIGGER block_health")
+                    .execute(&mut db)
+                    .await
+                    .unwrap();
+                db.close().await.unwrap();
+            }
+            if attempt == 0 {
+                hub.clear(&store, &key, false).await.unwrap();
+            }
+        }
+    }
     hub.clear(&store, &key, false).await.unwrap();
     assert!(hub.current(&key).await.is_none());
     assert!(hub.history(&store, &key).await.unwrap().is_empty());
+    drop(server);
     store.close_for_tests().await;
     drop(store);
     let path = directory.to_owned();

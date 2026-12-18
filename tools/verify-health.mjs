@@ -610,7 +610,7 @@ import { execFileSync } from 'node:child_process';
     await page.locator('.askScrim').waitFor();
     await page.locator('.askScrim').getByRole('button', { name: '取消', exact: true }).click();
     assert.equal(await dns.inputValue(), 'file:///invalid');
-    await dns.fill('http://{nonce}.dns.invalid/dns');
+    await dns.fill('http://{nonce}.dns.invalid/dns/native');
     await page.getByRole('textbox', { name: '预期 DNS 解析器 IP', exact: true }).fill('192.0.2.53');
     await page.getByRole('textbox', { name: '仅 IPv6 检测服务地址', exact: true }).fill('http://v6.invalid/ip');
     await page.getByRole('textbox', { name: '预期 IPv6 出口（可选）', exact: true }).fill('2001:db8::1');
@@ -621,7 +621,7 @@ import { execFileSync } from 'node:child_process';
     await health().getByRole('button', { name: '关闭', exact: true }).click();
     await page.getByRole('row').filter({ hasText: 'Health fixture' }).getByRole('button', { name: '环境体检', exact: true }).click();
     await tab('高级检测').click();
-    await until(async () => await dns.inputValue() === 'http://{nonce}.dns.invalid/dns', 'Settings read back after closing and reopening');
+    await until(async () => await dns.inputValue() === 'http://{nonce}.dns.invalid/dns/native', 'Settings read back after closing and reopening');
     await tab('体检结果').click();
     assert.equal(await button('启用体检后启动').isDisabled(), true);
     await page.getByRole('checkbox', { name: /允许本次启动开启仅本机/ }).check();
@@ -633,7 +633,9 @@ import { execFileSync } from 'node:child_process';
     await until(async () => /已取消/.test(await page.locator('.healthHead').innerText()), 'Cancellation reaches a terminal state');
     await button('开始体检').click();
     await until(async () => /检测完成/.test(await page.locator('.healthHead').innerText()), 'Browser health completes');
-    assert.equal(await page.locator('.healthChecks > li').count(), 8);
+    assert.equal(await page.locator('.healthChecks > li').count(), 9);
+    await health().getByRole('heading',{name:'稳定字段历史核对',exact:true}).waitFor();
+    assert.match(await page.locator('.healthChecks').innerText(), /同一身份、配置和内核版本下/);
     assert.match(await page.locator('.healthChecks').innerText(), /192\.0\.2\.53/);
     assert.match(await page.locator('.healthChecks').innerText(), /2001:db8::1/);
     await button('复制报告').click();
@@ -696,11 +698,15 @@ import { execFileSync } from 'node:child_process';
       }
     }
     await tab('检测历史').click(); await button('清空历史').click();
+    await page.locator('.askScrim').getByText(/固定字段基线/).waitFor();
+    await page.locator('.askScrim').getByRole('button', {name:'取消',exact:true}).click();
+    assert.ok(await page.locator('.healthHistory > li').count() > 0,'Cancelling clear retains the existing anchor reports');
+    await button('清空历史').click();
     await page.locator('.askScrim #ask-confirm').click();
     await until(async () => /暂无体检记录/.test(await health().innerText()), 'History clear persists');
     await health().getByRole('button', { name: '关闭', exact: true }).click();
     assert.deepEqual(errors, []);
-    console.log('HEALTH_NATIVE_UI: PASS (explicit launch; invalid/unsaved guards; config reopen; run/cancel; 8 evidence rows; copy/redaction; settings immediately invalidate old reports; history clear; 2 themes/2 sizes; keyboard; page errors=0)');
+    console.log('HEALTH_NATIVE_UI: PASS (explicit launch; invalid/unsaved guards; config reopen; run/cancel; 9 evidence rows including stable fingerprint anchor; copy/redaction; settings immediately invalidate old reports; history clear; 2 themes/2 sizes; keyboard; page errors=0)');
     }
   } catch (error) {
     await page.screenshot({path:resolve('dist-win/health-failed.png')}).catch(()=>{});

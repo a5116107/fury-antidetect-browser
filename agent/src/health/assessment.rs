@@ -29,6 +29,13 @@ fn same_value(a: &Value, b: &Value) -> bool {
     }
 }
 
+pub(super) fn canonical_zone(zone: &str) -> &str {
+    match zone {
+        "UTC" | "Etc/UTC" | "Etc/GMT" => "UTC",
+        _ => zone,
+    }
+}
+
 /// Classify only actual evidence. Absence, incomplete baselines and HTTP errors
 /// never become a passing leak check. Provider bodies are not retained.
 pub(super) fn classify(
@@ -209,11 +216,7 @@ pub(super) fn classify(
     let exit_zone = exit["body"]["timezone"]
         .as_str()
         .filter(|s| s.parse::<chrono_tz::Tz>().is_ok());
-    let same_zone = |a: &str, b: &str| {
-        a == b
-            || (matches!(a, "UTC" | "Etc/UTC" | "Etc/GMT")
-                && matches!(b, "UTC" | "Etc/UTC" | "Etc/GMT"))
-    };
+    let same_zone = |a: &str, b: &str| canonical_zone(a) == canonical_zone(b);
     let mismatch = timezone
         .zip(expected_zone)
         .is_some_and(|(a, b)| !same_zone(a, b))

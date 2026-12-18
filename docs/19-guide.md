@@ -983,6 +983,36 @@ deletion. Full encrypted local backup and restore retain the hierarchy, member
 assignments and order. A team service needs migration **0028** before using
 nested groups; deploying that migration is separate from updating this source.
 
+## Environment health and the fixed local baseline
+
+Open **Environment health** from an environment row. When the environment is
+closed, explicitly enable health access for that launch, start it, then choose
+**Run health check**. The check uses a separate diagnostic tab and preserves
+existing business tabs. Optional DNS, IPv6 and STUN services remain opt-in.
+
+**Stable-field history** compares the already observed navigator, fixed
+screen and timezone fields with a fixed local baseline. The first complete
+observation that matches the launch configuration records a starting point;
+it is not yet a historical match. A later match applies to the same identity,
+configuration and browser version. Field changes list field names. Missing
+evidence, version changes and configuration changes explain why a match is not
+claimed. Regenerating the identity or changing engine family starts a new
+generation only after a complete matching observation. These observations do
+not guarantee how a website will identify the browser.
+
+The baseline stores field digests, version and collection metadata in the
+existing encrypted local history. It survives cancellation, failed checks,
+browser or Agent restarts and the twenty-report history limit. Anomalies do not
+replace it. A new computer without this local history starts with a first
+observation; that alone does not verify a two-computer migration.
+
+In **History**, **Clear history** asks separately before clearing this
+environment's local reports and fixed baseline. Cancel preserves both. After
+confirmation the next manual check records a new first observation. Browser
+data, login state and other environments are preserved. Copying a report
+includes the displayed conclusions and field names, not raw probe data or
+service credentials.
+
 ## Switching between environments
 
 In the native manager, **Start and switch** opens an environment using its

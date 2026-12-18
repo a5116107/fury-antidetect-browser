@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
-Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=28V/18P/11pending. AG01 config fix f6bf24c, AG05 independent data/identity reset8d10916 and typed cache987c40b synced; routes14/14, parents retain original gaps (PM§§38.7.2–3/38.15.3).
-AG11 verified: selected actual model/native MCP PASS (§38.22.2). AG12 Windows repair/version-limit/restart recovery+restore PASS (§38.23.1). EW24 editor native zoom24/24, actual-width columns, step labels/keyboard and stale-connection recovery PASS (EW§44.22); same-build full script/model regression PASS. TS unused0, frontend13/13, fixture cleanup PASS; unchanged Rust83/82 strictClippy0 retained. Linux final grid/script/zoom awaits Ubuntu HCS_E_CONNECTION_TIMEOUT; user preserves Docker, no shared WSL restart. No compatible Fury/GTK container; installed data unchanged. Next AG09 trace after user's field choice; Linux after host restores Ubuntu.
+Fury main→owned origin/custom/main; single worktree. Commit/push authorized; install/deploy separate. Total57=28V/19P/10pending. AG13 now partial; original parent acceptance unchanged.
+AG13 Windows local baseline complete: original encrypted health history retains fixed stable-field digests across cancellation/error/rotation/restart. Health15/15, WindowsAgent705/0fail/2existingIgnored, strictClippy0 pass; actual Chromium/Firefox config/reset/clear, native9rows/consent/dark-light/900-1280/keyboard and157→158/version-unknown/rollback pass (PM§38.24.1). Fixtures reclaimed; installed data unchanged. Finalize owned commit/push. Next ready AG13 full list-result explanation; cross-machine migration needs second physical host, Linux needs Ubuntu HCS_E_CONNECTION_TIMEOUT cleared. AG09 tracing field choice pending. User keeps Docker/no shared WSL restart. AG11 verified; AG12/EW24 Windows zoom/script/model passes retained (§38.23.1/EW§44.22).
 Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8n(3files/251622B) and tools/__pycache__/verify-ai.cpython-311.pyc(32390B). Host/operator releases original native delete; no alternate retry. New runs reclaim their scratch after explicit SQLite close. Historical/unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -16,7 +16,7 @@ Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8
 - EW26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/EW11–14/EW21/EW22
   (10); pending EW23–26 (4). [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md)
   §§38.1/39.1 retains original acceptance. AG original17: verified AG06/07/08/11/16 (5), partial
-  AG01/05/09/12/14 (5), pending AG02–04/AG10/AG13/AG15/AG17 (7); see PM §38.5.
+  AG01/05/09/12/13/14 (6), pending AG02–04/AG10/AG15/AG17 (6); see PM §38.5.
 - PV5/PV6 protocol/import/exit-country grouping were verified, installed and Fork-
   delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/
   locks/revocation/rotation and same-WebView A/B/A/B/A account/org isolation passed
@@ -59,8 +59,9 @@ Prior rejected deletes remain in DECISIONS; new protected %TEMP%/fury-ai-v9ip1w8
 - AG11 verified: service two OS + selected actual model/native task (§§38.21–22.2).
   AG12 partial: Win script/version/recovery plus EW24 zoom24/24, step controls and
   valid connection recovery PASS (§38.23.1/EW§44.22); Linux awaits Ubuntu/Docker kept.
-- AG13 upgrade/migration fingerprint baseline across cores/machines and legitimate
-  change/unknown/mismatch/reseed-invalidated states remain. AG15 dual-core image/
+- AG13 local Windows two-core baseline, config/reset/unknown/native and157→158/
+  rollback verified (§38.24.1); Linux, two physical machines and full list results open.
+  AG15 dual-core image/
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
