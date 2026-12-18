@@ -3,7 +3,7 @@
 // are supplied by verify-extension-install.py's isolated profile.
 import assert from 'node:assert/strict';
 import {verifyEntry} from './cookie-native.mjs';
-import {cpSync, existsSync, readFileSync, readdirSync} from 'node:fs';
+import {cpSync, existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -123,6 +123,42 @@ try {
     await page.locator('#profile-search').waitFor();
     assert.equal(existsSync(assigned),false);
     console.log(`GECKO_EXTENSION_NATIVE_${width}: PASS (actual manager/editor/global picker; file/folder/store/copy disabled or excluded; old assignment keyboard removal; normal Firefox open/close; theme and current embedded UI)`);
+  }
+  if (existsSync(join(home,'extension-copy.json'))) {
+    const copy = JSON.parse(readFileSync(join(home,'extension-copy.json'),'utf8'));
+    const invoke = (command,args) => page.evaluate(([c,a]) => window.__TAURI_INTERNALS__.invoke(c,a),[command,args]);
+    await invoke('install_extension',{profileId:copy.target,packageB64:copy.original_package});
+    await button('扩展').click();
+    const extensionRow = page.locator('tr').filter({has:page.getByText(copy.extension,{exact:true})});
+    const targetManifest = join(home,'profiles',copy.target,'Fury Extensions',copy.extension,'manifest.json');
+    const version = () => JSON.parse(readFileSync(targetManifest,'utf8')).version;
+    const syncParent = join(home,'profiles',copy.target,'Default','Sync Extension Settings');
+    mkdirSync(syncParent,{recursive:true});
+    const invalidState = join(syncParent,copy.extension);
+    const original = readFileSync(targetManifest);
+    writeFileSync(invalidState,'NATIVE STATE PRESERVED');
+    const choose = async () => {
+      await extensionRow.getByRole('button',{name:'连同登录状态复制…',exact:true}).click();
+      const picker = page.locator('.notice').filter({has:page.getByRole('combobox')});
+      await picker.getByRole('combobox').selectOption(copy.source);
+      await picker.getByRole('button',{name:'无',exact:true}).click();
+      await picker.getByRole('checkbox',{name:'Extension copy target',exact:true}).check();
+      const confirm = picker.getByRole('button',{name:/^将 Extension copy fixture 复制到 1 个环境$/});
+      await confirm.focus();await page.keyboard.press('Enter');
+    };
+    try {
+      await choose();
+      await page.getByText(/Extension copy fixture：已连同登录状态复制到 0 个环境。/).waitFor();
+      assert.deepEqual(readFileSync(targetManifest),original);
+      assert.equal(readFileSync(invalidState,'utf8'),'NATIVE STATE PRESERVED');
+    } finally {unlinkSync(invalidState)}
+    await choose();
+    await page.getByText(/Extension copy fixture：已连同登录状态复制到 1 个环境。/).waitFor();
+    await wait(() => version()==='2','Normal native copy publishes the source version');
+    assert.equal(readdirSync(join(home,'profiles',copy.target,'Fury Extensions')).some(name=>name.startsWith('.fury-install-')),false);
+    await page.screenshot({path:resolve(`dist-win/extension-copy-native-${width}.png`)});
+    await page.reload();await page.locator('#profile-search').waitFor();
+    console.log(`EXTENSION_COPY_NATIVE_${width}: PASS (normal copy controls/source/one selected target; keyboard confirmation; failed batch preserves manifest/state; retry succeeds; no transaction residue)`);
   }
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
   console.log(`EXTENSION_NATIVE_${width}: PASS (current packaged entry; keyboard file picker; real import/readback; corrupt import preserves version; running protection and actionable message; close remains usable; normal and external start/stop update the open modal; theme/no overflow; page/console/network errors=0)`);

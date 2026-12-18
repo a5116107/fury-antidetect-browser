@@ -566,6 +566,18 @@ exclude Firefox targets before writing. Mixed batches still process supported
 Chromium targets independently. If an older version assigned a Chromium
 extension to Firefox, open **Extensions & disk** or the editor's **Extensions**
 tab and remove that assignment before reopening the environment.
+
+For Chromium, **Extensions → Copy with login…** replaces the chosen extension
+and its storage in each selected destination. Close the source and destination
+environments first. Fury prepares the full copy before replacing existing files;
+a read or publication error restores that destination's previous installation
+and storage, and the batch names the failed environment. Other destinations can
+still succeed. A copy without login data, available in the profile editor,
+updates the extension while preserving any storage already in the destination.
+If restoring files also fails, the error identifies the retained recovery
+directory; keep it and resolve the file lock before manual recovery. This
+rollback covers a reported copy failure, not an interrupted operating system.
+
 Firefox uses native GPU capabilities and does not expose Chromium's
 device-memory or NetworkInformation overrides. Machine-default reset preserves
 the selected engine.

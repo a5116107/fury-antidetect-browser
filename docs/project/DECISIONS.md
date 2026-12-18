@@ -4784,3 +4784,35 @@ Final artifact review found the manifest preceded the last native rebuild.
 Refresh the Desktop digest to1952fe1cfa87cb8f after confirming the final executable
 contains the current entry and an embedded kit with byte-identical Server/shared
 sources. The native run used this final build; source and test evidence is retained.
+
+## 2026-12-18 — Preserve installed extensions and storage on failed profile copy
+
+While continuing AG01 extension qualification/AG17 data preservation, the old
+ext::copy removed the destination before reading the source, then removed each
+store before copying. An actual old-Agent IPC with an exclusive source-file
+handle failed and lost the target alias; the state-path regression also failed
+after earlier destination data changed. Preserve both extension-copy-*before
+observations. Stage the complete extension and selected four stores on the
+destination volume; share the existing installer's publication/rollback path.
+Keep old aliases/stores until every publication succeeds, reverse earlier moves
+on failure, and preserve the transaction with target/previous mapping if rollback
+itself fails. This is reported-I/O-failure recovery, not OS-crash atomicity.
+
+Absent source stores remove old destination stores only on success; no-state
+copy retains target login. Windows case-folded aliases are published once.
+Delete the former copy's remove-before-read/state-merge paths. No new dependency,
+migration, parallel extension implementation or Firefox qualification claim.
+Actual Windows source-read/non-directory/later locked-state failures retain all
+destination bytes, aliases and login; ordinary reopen reads the original version
+and state. Both copy modes, absent-store removal, repetition and source retention
+pass. Native source/one-target picker, keyboard confirmation, failure report/retry
+pass both themes and900/1280; normal manager exit/new Agent/browser reads back
+the selected version and login. Existing20 bad packages, update/storage/running
+guards and Gecko zero-write/removal/reopen checks pass.
+
+Agent709/0failed/2existingIgnored; strict all-targets Clippy/Ruff/Node/diff pass.
+Evidence and source/artifact digests: dist-win/extension-copy-*. Agent/sidecar
+c824c90606f6994c; final Desktop b85bccf3f76b17f7, actual entryCO6BBUBt.
+Owned fixtures/consumers/build roots reclaimed, protected earlier deletes kept.
+Linux native acceptance awaits Ubuntu without shared WSL/Docker restart. No
+installation/deployment or parent-count change:57=28V/19P/10pending.

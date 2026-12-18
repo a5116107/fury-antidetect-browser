@@ -58,7 +58,7 @@ def contents(directory):
             for p in directory.rglob('*') if p.is_file()}
 
 
-def installed_page(opened, extension, version, seed=False):
+def installed_page(opened, extension, version, seed=False, storage='ORIGINAL_STORAGE'):
     with contextlib.closing(WS(opened['ws_endpoint'], timeout=15)) as browser:
         target = browser.call('Target.createTarget', dict(url=f'chrome-extension://{extension}/page.html'))['targetId']
         session = browser.call('Target.attachToTarget', dict(targetId=target, flatten=True))['sessionId']
@@ -73,9 +73,100 @@ def installed_page(opened, extension, version, seed=False):
              'Actual extension page URL/document/API ready, not its initial about:blank document', 15)
         assert read('chrome.runtime.getManifest().version') == version
         if seed:
-            assert read("chrome.storage.local.set({preserved:'ORIGINAL_STORAGE'}).then(()=>true)") is True
-        assert read("chrome.storage.local.get('preserved').then(v=>v.preserved)") == 'ORIGINAL_STORAGE'
+            assert read(f"chrome.storage.local.set({{preserved:{json.dumps(storage)}}}).then(()=>true)") is True
+        assert read("chrome.storage.local.get('preserved').then(v=>v.preserved)") == storage
         browser.call('Target.closeTarget', dict(targetId=target))
+
+
+@contextlib.contextmanager
+def exclusive_file(path):
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                  wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.CreateFileW(str(path), 0x80000000, 0, None, 3, 0x80, None)
+    assert handle != wintypes.HANDLE(-1).value, f'Own fixture exclusive handle: {ctypes.get_last_error()}'
+    try:
+        yield
+    finally:
+        assert kernel.CloseHandle(handle)
+
+
+def verify_copy(agent, home, fields):
+    source = agent.call('profiles.upsert', {**fields, 'name': 'Extension copy source'})['id']
+    target = agent.call('profiles.upsert', {**fields, 'name': 'Extension copy target'})['id']
+    source_root, target_root = (home / 'profiles' / identifier for identifier in (source, target))
+    files = package('2')
+    manifest = json.loads(files['manifest.json'])
+    manifest['name'] = 'Extension copy fixture'
+    files['manifest.json'] = json.dumps(manifest).encode()
+    installed = agent.call('extensions.install', dict(profile_id=source, package_b64=base64.b64encode(archive(files)).decode()))
+    extension = installed['id']
+    source_dir = source_root / 'Fury Extensions' / extension
+    key = json.loads((source_dir / 'manifest.json').read_bytes())['key']
+    agent.call('extensions.install', dict(profile_id=target, package_b64=base64.b64encode(archive(package('1', key))).decode()))
+    for identifier, version, storage in ((source, '2', 'SOURCE_STORAGE'), (target, '1', 'TARGET_STORAGE')):
+        opened = agent.call('profile.launch', dict(id=identifier, cdp=True, headless=True))
+        installed_page(opened, extension, version, seed=True, storage=storage)
+        agent.call('profile.stop', dict(id=identifier))
+    target_dir = target_root / 'Fury Extensions' / extension
+    alias = target_dir.with_name('by-hand')
+    target_dir.rename(alias)
+
+    def copy(state, failed=False):
+        reply = agent.call('extensions.copy_with_state', dict(from_profile_id=source, ext_id=extension,
+                           profile_ids=[target], with_state=state))
+        assert reply['installed'] == ([] if failed else [target]), reply
+        assert len(reply['skipped']) == int(failed), reply
+
+    before = contents(target_root)
+    original_source = contents(source_root)
+    if os.name == 'nt':
+        for state in (False, True):
+            with exclusive_file(source_dir / 'page.html'):
+                copy(state, failed=True)
+            assert contents(target_root) == before, 'Source read failure must preserve the complete destination'
+        print('EXTENSION_COPY_READ_FAILURE: PASS (actual IPC; source read denied; old alias/files and login store unchanged)', flush=True)
+    sync = target_root / 'Default/Sync Extension Settings' / extension
+    sync.parent.mkdir(parents=True, exist_ok=True)
+    sync.write_bytes(b'OWNED NON-DIRECTORY FIXTURE')
+    before = contents(target_root)
+    copy(True, failed=True)
+    assert contents(target_root) == before, 'A later invalid state path must preserve every destination component'
+    sync.unlink()
+    if os.name == 'nt':
+        sync.mkdir()
+        locked = sync / 'owned-locked-state'
+        locked.write_bytes(b'RETAIN ORIGINAL STATE')
+        before = contents(target_root)
+        with exclusive_file(locked):
+            copy(True, failed=True)
+        assert contents(target_root) == before, 'Publication failure must restore earlier extension and state moves'
+        print('EXTENSION_COPY_PUBLICATION_FAILURE: PASS (actual Windows lock; later state rename fails; all earlier moves restored)', flush=True)
+    opened = agent.call('profile.launch', dict(id=target, cdp=True, headless=True))
+    installed_page(opened, extension, '1', storage='TARGET_STORAGE')
+    agent.call('profile.stop', dict(id=target))
+    copy(False)
+    assert not alias.exists() and target_dir.is_dir()
+    opened = agent.call('profile.launch', dict(id=target, cdp=True, headless=True))
+    installed_page(opened, extension, '2', storage='TARGET_STORAGE')
+    agent.call('profile.stop', dict(id=target))
+    for _ in range(2):
+        copy(True)
+        assert not sync.exists(), 'Successful state copy removes state absent from source'
+        opened = agent.call('profile.launch', dict(id=target, cdp=True, headless=True))
+        installed_page(opened, extension, '2', storage='SOURCE_STORAGE')
+        agent.call('profile.stop', dict(id=target))
+    assert contents(source_root) == original_source, 'The source profile is read only throughout copying'
+    for root in (source_root, target_root):
+        assert [path.name for path in (root / 'Fury Extensions').iterdir()] == [extension]
+    (home / 'extension-copy.json').write_text(json.dumps(dict(source=source, target=target, extension=extension,
+        original_package=base64.b64encode(archive(package('1', key))).decode())), encoding='utf-8')
+    print('EXTENSION_COPY_PRESERVATION: PASS (invalid state, rollback/reopen; no-state retains target login; state replaces login; absent stores removed; repeat and source preservation; no transaction residue)', flush=True)
 
 
 def gecko_targets(args, agent, home, fields, profile, peer, extension):
@@ -238,6 +329,7 @@ def run(args):
                           languages=['en-US', 'en'], start_urls=['about:blank'], overrides={}, last_opened_at=None)
             profile = agent.call('profiles.upsert', fields)['id']
             peer = agent.call('profiles.upsert', {**fields, 'name': 'Extension batch peer'})['id']
+            verify_copy(agent, home, fields)
 
             def install(payload, error=False, code=None):
                 return agent.call('extensions.install', dict(profile_id=profile, package_b64=base64.b64encode(payload).decode()),
@@ -323,6 +415,12 @@ def run(args):
                 opened = agent.call('profile.launch', dict(id=profile, cdp=True, headless=True))
                 installed_page(opened, extension, '4' if os.name == 'nt' else '3')
                 agent.call('profile.stop', dict(id=profile))
+                if os.name == 'nt':
+                    copied = json.loads((home / 'extension-copy.json').read_text(encoding='utf-8'))
+                    opened = agent.call('profile.launch', dict(id=copied['target'], cdp=True, headless=True))
+                    installed_page(opened, copied['extension'], '2', storage='SOURCE_STORAGE')
+                    agent.call('profile.stop', dict(id=copied['target']))
+                    print('EXTENSION_COPY_NATIVE_READBACK: PASS (normal native copy persisted source version and login through manager exit and new Agent)', flush=True)
                 print('EXTENSION_NATIVE_PERSISTENCE: PASS (normal manager exit; same isolated data reopened by a new Agent; actual extension version/storage retained)', flush=True)
             agent.call('extensions.remove', dict(profile_id=profile, id=extension))
             assert agent.call('extensions.list', dict(profile_id=profile)) == []

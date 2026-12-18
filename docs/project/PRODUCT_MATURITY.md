@@ -3853,6 +3853,48 @@ Gecko 负边界仍由 `team-launch-full-runtime.log` 的对应通过观察保留
 新正常／失败夹具均回收；旧负控根 `%TEMP%/fury-profile-team-mu929ufi` 的原删除
 被自动审批拒绝，浏览器已正常关闭，宿主释放原操作后处理，不另路重试。
 
+#### 38.15.6 扩展复制失败恢复合同（2026-12-18）
+
+检查 AG01 扩展资格及 AG17 原数据保留时，发现 `ext::copy` 在读取源文件前
+删除目标扩展，并逐份删除后再复制存储；源文件读失败或后续存储路径被占用会
+使失败批次留下缺失／混合版本。沿原复制入口修复，不新增扩展实现或放开 Firefox。
+先准备完整扩展及选中的四份存储，再在目标卷内可回退地发布；失败恢复原目标，
+成功替换而不混合，移除源不存在的旧存储；不带状态复制保留目标已有登录数据。
+复用安装器原有临时目录及发布路径，回收完成／失败候选；批次继续逐目标报告。
+
+验收先复现源读取失败和后续存储写失败下的原目标损坏，再验证完整目录／字节、
+别名目录、源／其他环境保留、重复复制、无状态复制与正常复制。通过实际 Agent
+及 Chromium 扩展页面／storage 独立读回，失败后重开仍是原版本与原状态，成功
+重开为源版本与明确选择的状态。最终聚焦与 Agent 回归、严格 Clippy、验证器
+检查及临时目录回收通过后交付；Linux 原生验收仍等待 Ubuntu，保留 Docker。
+
+已完成 Windows 失败恢复闭环：旧 Agent 的真实 IPC 在源 `page.html` 独占锁下
+报告失败，但目标旧别名目录已经被删；原负控 `extension-copy-runtime-before.log`
+及后续存储失败的 Rust 负控 `extension-copy-state-before.log` 保留。修复后源读取
+失败、非法后续状态路径、真实 Windows 句柄阻止后续状态重命名均不改目标文件／
+存储。逆序回退恢复所有已移动组件；若回退本身失败，保留自有恢复目录及目标／
+旧路径映射，不清掉原数据。此保证针对有回执的复制失败，不宣称 OS 中断原子性。
+
+成功后源版本与状态完整替换，源不存在的状态删除，不带状态保留目标登录；旧
+别名退役，Windows 大小写相同目标只发布一次。复用原安装器的发布／回退实现，
+删除复制中的先删后读和逐份删除路径；未新增依赖、迁移、UI 或 Firefox 支持。
+真实扩展页面与 `chrome.storage.local` 验证失败后重开原版本／原状态、成功后的
+两种复制、连续两次复制及源数据不变。原生正常源／单目标选择、键盘确认、失败
+提示和重试在双主题 1280／900 通过；普通退出／新 Agent 后再读回正确版本及登录。
+原 20 项 ZIP／CRX 拒绝、更新／存储、运行保护、Firefox 零写入与移除恢复均通过。
+
+`cargo test --locked --offline -p fury-agent -- --test-threads=1` 为 709 通过、
+0 失败、2 个既有忽略；包含多目录回退和 Windows 大小写回归。Agent all-targets
+严格 Clippy、Python Ruff、Node 语法与 diff 检查通过。实际完整命令为
+`python -B tools/verify-extension-install.py --agent target/debug/fury-agent.exe
+--core <现有Chromium> --gecko-root <现有Camoufox159> --desktop
+target/debug/fury-desktop.exe --build-ui`，退出 0；最小证据 `dist-win/extension-copy-*`。
+Agent／sidecar 同为 `c824c90606f6994c282cb58087afaee0f2083e0dfc2f22296cb36cc97fe39031`，
+最终 Desktop `b85bccf3f76b17f71293bdc88f2e745e64c44698e573df9ec284b99f446cfea7`，
+实际入口 `index-CO6BBUBt.js`；源码／产物绑定于 `extension-copy-artifacts.json`。
+自有浏览器／WebView／Agent／候选／构建根均退出回收；保留旧受保护清理对象，
+未改安装版或重启 Docker／WSL。该完整缺陷关闭，原 57 项父验收数量不变。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

@@ -181,31 +181,75 @@ fn replace_extension(dir: &Path, prepare: impl FnOnce(&Path) -> Result<Installed
     std::fs::create_dir_all(parent)?;
     let transaction = crate::tmp::TempDir::create(parent.join(format!(".fury-install-{}", uuid::Uuid::now_v7())))?;
     let candidate = transaction.join("candidate");
-    let previous = transaction.join("previous");
     std::fs::create_dir(&candidate)?;
     let mut installed = prepare(&candidate)?;
-    let existing = match std::fs::symlink_metadata(dir) {
-        Ok(metadata) => {
-            ensure!(metadata.is_dir() && !metadata.file_type().is_symlink(), "extension destination is not a regular directory");
-            true
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        Err(error) => return Err(error).context("checking the installed extension"),
-    };
-    if existing {
-        std::fs::rename(dir, &previous).context("the installed extension is in use; close its environment before updating")?;
+    publish_replacements(transaction, vec![(dir.to_path_buf(), Some(candidate))])?;
+    installed.path = dir.display().to_string();
+    Ok(installed)
+}
+
+/// Package installs and profile copies share publication and rollback. Nothing
+/// is deleted until every new directory is ready and publication has succeeded.
+fn publish_replacements(transaction: crate::tmp::TempDir, paths: Vec<(PathBuf, Option<PathBuf>)>) -> Result<()> {
+    struct Replacement {
+        target: PathBuf,
+        candidate: Option<PathBuf>,
+        previous: PathBuf,
+        saved: bool,
+        published: bool,
     }
-    if let Err(error) = std::fs::rename(&candidate, dir) {
-        if existing {
-            if let Err(restore) = std::fs::rename(&previous, dir) {
-                transaction.keep();
-                bail!("extension publication failed ({error}); restoration failed ({restore}); original retained at {}", previous.display());
+    let mut replacements = Vec::with_capacity(paths.len());
+    for (index, (target, candidate)) in paths.into_iter().enumerate() {
+        match std::fs::symlink_metadata(&target) {
+            Ok(metadata) => ensure!(metadata.is_dir() && !metadata.file_type().is_symlink(), "extension destination is not a regular directory"),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) => return Err(error).context("checking the installed extension"),
+        }
+        if candidate.is_some() {
+            std::fs::create_dir_all(target.parent().context("extension destination has no parent")?)?;
+        }
+        replacements.push(Replacement { target, candidate, previous: transaction.join(format!("previous-{index}")), saved: false, published: false });
+    }
+    let result = (|| -> std::io::Result<()> {
+        for replacement in &mut replacements {
+            match std::fs::rename(&replacement.target, &replacement.previous) {
+                Ok(()) => replacement.saved = true,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                Err(error) => return Err(error),
             }
+            if let Some(candidate) = &replacement.candidate {
+                std::fs::rename(candidate, &replacement.target)?;
+                replacement.published = true;
+            }
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let mut restore_errors = Vec::new();
+        for (index, replacement) in replacements.iter().enumerate().rev() {
+            if replacement.published {
+                if let Err(restore) = std::fs::rename(&replacement.target, transaction.join(format!("discard-{index}"))) {
+                    restore_errors.push(restore);
+                    continue;
+                }
+            }
+            if replacement.saved {
+                if let Err(restore) = std::fs::rename(&replacement.previous, &replacement.target) {
+                    restore_errors.push(restore);
+                }
+            }
+        }
+        if !restore_errors.is_empty() {
+            let retained = transaction.display().to_string();
+            let recovery: Vec<_> = replacements.iter().filter(|replacement| replacement.saved)
+                .map(|replacement| (&replacement.target, &replacement.previous)).collect();
+            let recovery = format!("{recovery:?}");
+            transaction.keep();
+            bail!("extension publication failed ({error}); restoration failed ({restore_errors:?}); originals retained at {retained}; target/previous paths: {recovery}");
         }
         return Err(error).context("extension update was not installed; the previous installation was preserved");
     }
-    installed.path = dir.display().to_string();
-    Ok(installed)
+    Ok(())
 }
 
 /// The manifest's `name`, with an `__MSG_key__` placeholder resolved from
@@ -327,30 +371,38 @@ pub fn copy(src_profile: &Path, dst_profile: &Path, ext_id: &str, with_state: bo
         .find(|x| x.id == ext_id)
         .context("not_installed")?;
 
-    // Any directory in the destination that claims this id goes, whatever it
-    // is called: two directories with one id is two `--load-extension`
-    // entries fighting over one origin.
-    for x in installed(&dst_root).into_iter().filter(|x| x.id == ext_id) {
-        std::fs::remove_dir_all(&x.path).with_context(|| format!("clearing {}", x.path))?;
-    }
-    let dst_dir = dst_root.join(ext_id);
-    if dst_dir.exists() {
-        std::fs::remove_dir_all(&dst_dir).with_context(|| format!("clearing {}", dst_dir.display()))?;
-    }
-    fury_platform::tree::copy_tree_portable(Path::new(&source.path), &dst_dir)
+    ensure!(src_profile != dst_profile, "source and destination are the same profile");
+    std::fs::create_dir_all(&dst_root)?;
+    let transaction = crate::tmp::TempDir::create(dst_root.join(format!(".fury-install-{}", uuid::Uuid::now_v7())))?;
+    let candidate = transaction.join("candidate");
+    fury_platform::tree::copy_tree_portable(Path::new(&source.path), &candidate)
         .with_context(|| format!("copying {}", source.path))?;
-
-    for rel in state_dirs(ext_id).into_iter().filter(|_| with_state) {
-        let (from, to) = (src_profile.join(&rel), dst_profile.join(&rel));
-        if to.exists() {
-            std::fs::remove_dir_all(&to).with_context(|| format!("clearing {}", to.display()))?;
-        }
-        if from.is_dir() {
-            fury_platform::tree::copy_tree_portable(&from, &to)
-                .with_context(|| format!("copying {}", from.display()))?;
-        }
+    let dst_dir = dst_root.join(ext_id);
+    let mut replacements = vec![(dst_dir.clone(), Some(candidate))];
+    // Retire all old aliases only after staging succeeds. Keep their original
+    // names until the entire extension/state publication can be committed.
+    for alias in installed(&dst_root).into_iter().filter(|x| x.id == ext_id) {
+        let path = PathBuf::from(alias.path);
+        let same = path == dst_dir || cfg!(windows) && path.file_name().and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case(ext_id));
+        if !same { replacements.push((path, None)); }
     }
-
+    for (index, rel) in state_dirs(ext_id).into_iter().enumerate().filter(|_| with_state) {
+        let from = src_profile.join(&rel);
+        let candidate = transaction.join(format!("state-{index}"));
+        let staged = match std::fs::symlink_metadata(&from) {
+            Ok(metadata) => {
+                ensure!(metadata.is_dir() && !metadata.file_type().is_symlink(), "extension source state is not a regular directory");
+                fury_platform::tree::copy_tree_portable(&from, &candidate)
+                    .with_context(|| format!("copying {}", from.display()))?;
+                Some(candidate)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error).context("reading extension source state"),
+        };
+        replacements.push((dst_profile.join(&rel), staged));
+    }
+    publish_replacements(transaction, replacements)?;
     Ok(Installed { path: dst_dir.display().to_string(), ..source })
 }
 
@@ -1125,6 +1177,74 @@ mod tests {
         assert!(install_staged(&staged, &dir).is_err());
         assert_eq!(std::fs::read(dir.join("manifest.json")).unwrap(), original);
         assert_eq!(std::fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn failed_state_copy_keeps_the_old_extension_and_all_destination_storage() {
+        let root = scratch("copy-state-failure");
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        let key = b"copy-transaction-key";
+        let id = id_from_key(key);
+        let source = src.join(crate::paths::EXTENSIONS_DIR).join(&id);
+        let original = dst.join(crate::paths::EXTENSIONS_DIR).join("by-hand");
+        install(&crx_with(key, &stored_zip("manifest.json", br#"{"name":"W","version":"2"}"#), 0), &source).unwrap();
+        install(&crx_with(key, &stored_zip("manifest.json", br#"{"name":"W","version":"1"}"#), 0), &original).unwrap();
+        let manifest = std::fs::read(original.join("manifest.json")).unwrap();
+        let [local, sync, ..] = state_dirs(&id);
+        for (profile, bytes) in [(&src, b"SOURCE"), (&dst, b"TARGET")] {
+            std::fs::create_dir_all(profile.join(&local)).unwrap();
+            std::fs::write(profile.join(&local).join("000003.log"), bytes).unwrap();
+        }
+        // The second state destination is not a directory. The old code had
+        // already replaced both the extension and its first store when it failed.
+        std::fs::create_dir_all(dst.join(&sync).parent().unwrap()).unwrap();
+        std::fs::write(dst.join(&sync), b"RETAIN THIS FILE").unwrap();
+        assert!(copy(&src, &dst, &id, true).is_err());
+        assert_eq!(std::fs::read(original.join("manifest.json")).unwrap(), manifest);
+        assert_eq!(std::fs::read(dst.join(&local).join("000003.log")).unwrap(), b"TARGET");
+        assert_eq!(std::fs::read(dst.join(&sync)).unwrap(), b"RETAIN THIS FILE");
+        assert_eq!(std::fs::read(src.join(&local).join("000003.log")).unwrap(), b"SOURCE");
+        assert_eq!(std::fs::read_dir(dst.join(crate::paths::EXTENSIONS_DIR)).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn multi_directory_publication_failure_restores_every_original() {
+        let root = scratch("copy-publication-rollback");
+        let old = root.join("extension");
+        let state = root.join("state");
+        for path in [&old, &state] {
+            std::fs::create_dir(path).unwrap();
+            std::fs::write(path.join("original"), b"PRESERVED").unwrap();
+        }
+        let transaction = crate::tmp::TempDir::create(root.join("transaction")).unwrap();
+        let candidate = transaction.join("candidate");
+        std::fs::create_dir(&candidate).unwrap();
+        std::fs::write(candidate.join("new"), b"NEW VERSION").unwrap();
+        let missing = transaction.join("missing-state");
+        assert!(publish_replacements(transaction, vec![(old.clone(), Some(candidate)), (state.clone(), Some(missing))]).is_err());
+        for path in [&old, &state] {
+            assert_eq!(std::fs::read(path.join("original")).unwrap(), b"PRESERVED");
+            assert_eq!(std::fs::read_dir(path).unwrap().count(), 1);
+        }
+        assert_eq!(std::fs::read_dir(&*root).unwrap().count(), 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn copying_replaces_a_case_folded_destination_only_once() {
+        let root = scratch("copy-case-folding");
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        let key = b"case-folded-copy";
+        let id = id_from_key(key);
+        let source = src.join(crate::paths::EXTENSIONS_DIR).join(&id);
+        let alias = dst.join(crate::paths::EXTENSIONS_DIR).join(id.to_ascii_uppercase());
+        install(&crx_with(key, &stored_zip("manifest.json", br#"{"name":"W","version":"2"}"#), 0), &source).unwrap();
+        install(&crx_with(key, &stored_zip("manifest.json", br#"{"name":"W","version":"1"}"#), 0), &alias).unwrap();
+        let result = copy(&src, &dst, &id, false).unwrap();
+        let current = installed(&dst.join(crate::paths::EXTENSIONS_DIR));
+        assert_eq!(current.len(), 1);
+        assert_eq!(current[0].version, "2");
+        assert!(Path::new(&result.path).join("manifest.json").is_file());
     }
 
     #[test]
