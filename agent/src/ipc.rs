@@ -90,6 +90,31 @@ struct LaunchRequest {
     headless: bool,
 }
 
+async fn launch_restrictions(
+    server: Option<&crate::sync::Server>,
+    profile_id: &str,
+    lock_token: Option<&str>,
+) -> anyhow::Result<fury_shared::rbac::LaunchRestrictions> {
+    if let Some(server) = server {
+        let grant = server
+            .require_data_access(profile_id, lock_token.unwrap_or(""), fury_shared::api::ProfileDataAction::Launch)
+            .await
+            .map_err(|error| {
+                let code = match error {
+                    crate::sync::DataAccessError::Changed => "ck.accessChanged",
+                    crate::sync::DataAccessError::Unavailable => "ck.accessUnavailable",
+                };
+                Coded { code, message: code.into() }
+            })?;
+        return grant.launch_restrictions.ok_or_else(|| {
+            Coded { code: "ck.accessUnavailable", message: "ck.accessUnavailable".into() }.into()
+        });
+    }
+    Ok(fury_shared::rbac::LaunchRestrictions::for_perms(
+        fury_shared::rbac::PermSet::full_profile_work(),
+    ))
+}
+
 /// A 32-byte key passed as 64 hex characters, or absent.
 fn key_param(params: &serde_json::Value, name: &str) -> anyhow::Result<Option<[u8; 32]>> {
     let Some(v) = params.get(name).and_then(|v| v.as_str()) else {
@@ -3777,6 +3802,19 @@ impl Agent {
         self.cancel_idle_exit();
         let profile_key = team.as_ref().map(|t| t.profile_key);
         let key_generation = team.as_ref().and_then(|t| t.key_generation);
+        // A team launch is one server, actor, profile and lease. Missing pieces
+        // must never turn a remote profile into an unrestricted local launch.
+        let team_launch = inline.is_some() || server.is_some() || team.is_some() || lock_token.is_some();
+        if team_launch && (server.is_none() || team.is_none()
+            || lock_token.as_deref().is_none_or(str::is_empty)
+            || inline.as_ref().is_none_or(|profile| profile.id != profile_id))
+        {
+            return Err(Coded {code: "ck.accessChanged", message: "ck.accessChanged".into()}.into());
+        }
+        let restrictions = launch_restrictions(server.as_ref(), profile_id, lock_token.as_deref()).await?;
+        if cdp && restrictions.deny_cdp {
+            return Err(Coded {code: "err.cdpDenied", message: "err.cdpDenied".into()}.into());
+        }
         // The lock is renewed from here, before the exit check and the bundle
         // pull, either of which can take longer than the lock lives. Aborted by
         // the guard if the launch fails, so a lock is never kept alive for a
@@ -4155,12 +4193,6 @@ impl Agent {
             config["window"] = serde_json::json!({ "profileName": name });
         }
 
-        // Local mode has no roles to enforce: whoever can reach this socket
-        // owns the machine and the data. Restrictions are a team-server concept
-        // and are computed there.
-        let restrictions = fury_shared::rbac::LaunchRestrictions::for_perms(
-            fury_shared::rbac::PermSet::full_profile_work(),
-        );
         // Asked for, and allowed. A profile whose restrictions deny CDP passes
         // no flag, so waiting for a file the browser will never write would
         // stall every such launch for the length of the timeout.
@@ -4235,7 +4267,15 @@ impl Agent {
             // wire or on writing the profile to disk. Now it says.
             let fetch_started = std::time::Instant::now();
             let held = crate::unsynced::held(&profile.id);
-            let fetched = srv.fetch_bundle(&profile.id, held).await?;
+            let fetched = match srv.fetch_bundle(&profile.id, held).await {
+                Ok(fetched) => fetched,
+                Err(error) => {
+                    // A permission change can first surface as a refused pull.
+                    // Preserve the stable authority error and existing data.
+                    launch_restrictions(server.as_ref(), profile_id, lock_token.as_deref()).await?;
+                    return Err(error);
+                }
+            };
             let fetch_ms = fetch_started.elapsed().as_millis() as u64;
             use crate::sync::Fetched;
             match fetched {
@@ -4348,6 +4388,11 @@ impl Agent {
         if !is_gecko && wants_cdp {extensions.push(crate::cookies::http_cache::install()?);}
 
         if is_gecko {let _=std::fs::remove_file(dir.join("WebDriverBiDiServer.json"));}
+        // Fetching a bundle or checking an exit can outlive the original grant.
+        // Do not spawn under permissions or a lease replaced during that work.
+        if launch_restrictions(server.as_ref(), profile_id, lock_token.as_deref()).await? != restrictions {
+            return Err(Coded {code: "ck.accessChanged", message: "ck.accessChanged".into()}.into());
+        }
         let mut child = launcher::spawn(&launcher::LaunchSpec {
             dock_name: Some((&profile.id, &profile.name)),
             core_binary: &core,
@@ -4355,9 +4400,8 @@ impl Agent {
             config: &config,
             relay_port,
             extensions: &extensions,
-            // Local mode has no roles to enforce: whoever can reach this socket
-            // owns the machine and the data. Restrictions are a team-server
-            // concept and are computed there.
+            // Current server restrictions for a team lease; local owners keep
+            // their existing full-work permissions.
             restrictions,
             start_urls: &start_urls,
             os_crypt_key,
@@ -5655,7 +5699,9 @@ mod double_launch_tests {
             "timezone": null, "languages": null, "start_urls": [], "last_opened_at": null
         }))
         .unwrap();
-        let launch = || agent.launch("p-double", super::LaunchRequest { inline: Some(profile.clone()), ..Default::default() });
+        agent.store.upsert_proxy(profile.proxy.as_ref().unwrap()).await.unwrap();
+        agent.store.upsert_profile(&profile).await.unwrap();
+        let launch = || agent.launch("p-double", super::LaunchRequest::default());
 
         // Boxed, so that dropping it below drops the launch and not a pin.
         let mut first = Box::pin(launch());

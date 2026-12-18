@@ -1996,9 +1996,8 @@ async fn take_and_launch(
     // arrived at from the wrong direction — a colleague waiting ninety seconds
     // for a browser that does not exist.
     //
-    // The agent is handed none of the team's restrictions, so a profile the
-    // team closed to automation is refused here, before a browser starts that
-    // warming could not drive.
+    // Fail early for diagnostics. The agent independently rechecks the current
+    // server grant and exact lease before applying browser launch restrictions.
     let denied = cdp && grant.restrictions.deny_cdp;
     let launched = if denied {
         Err(ApiErr::coded(

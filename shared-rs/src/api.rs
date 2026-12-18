@@ -300,6 +300,7 @@ pub struct BundlePart {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProfileDataAction {
+    Launch,
     Focus,
     SiteActivity,
     CookiesExport,
@@ -320,6 +321,10 @@ pub struct ProfileDataAccessRequest {
 pub struct ProfileDataAccessResponse {
     pub profile_id: Uuid,
     pub action: ProfileDataAction,
+    /// Present only for launch, computed from the current grant and exact lease.
+    /// Older services omit it; agents must never infer an unrestricted launch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_restrictions: Option<crate::rbac::LaunchRestrictions>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

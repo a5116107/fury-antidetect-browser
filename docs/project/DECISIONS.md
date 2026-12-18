@@ -4732,3 +4732,55 @@ previous protected deletion rejections remain untouched. fc3d15c was independent
 verified synced to the owned custom/main before this change. AG01 remains partial
 for its full Firefox matrix and AG02–04 dependencies; original57=28V/19P/10pending.
 Keep Docker running; no unchanged Ubuntu retry or shared WSL restart.
+
+
+## 2026-12-18 — AG01 current team launch restrictions reach the actual core
+
+The lock response carried restrictions, but the shell discarded them and Agent
+always constructed full_profile_work. An actual limited member obtained a debug
+endpoint in the old Agent; team-launch-restrictions-before.log retains that red
+observation. Replace the fixed assignment in place: reuse data-access with a
+launch action, current View/Launch and exact actor/live lease. Only launch replies
+carry restrictions; old non-launch wire replies stay unchanged. Agent requires a
+complete matching team context, rejects diagnostics denied by the current grant,
+and rechecks after exit lookup/bundle transfer before spawning. A refused bundle
+pull also rechecks authority so an intervening revocation retains the stable
+error and cached recovery data. No caller-supplied restriction object grants
+access; missing/old/malformed/redirected/unavailable authority never falls back to
+local full-work privileges. Local ownership behavior stays in the local branch.
+
+Windows real PG/Agent and two native clients passed limited startup, actual
+Chromium switches/no debug listener, incomplete/spoofed/revoked/force-lock denial,
+revocation during a real exit lookup, retained data and normal encrypted push.
+Original Cookie/pending/team/Gecko-gate observations passed; final native full
+handoff, rotation, 900/1280 themes, trusted physical start/focus and same-WebView
+A/B/A/B/A account/org isolation exited zero. See PM38.15.5 and team-launch-*.
+Agent706/Desktop83/Shared162/realPGServer70 pass; 2 existing Agent ignores; final
+strict four-package Clippy, Python Ruff and Node syntax pass. Current embedded
+entry CO6BBUBt, Agent/sidecar410acc49; actual Desktop service kit matches current
+Server/shared sources. No new dependency/migration, installation or deployment.
+
+Two verifier assumptions were corrected without weakening the product: logout
+revokes the independent REST session as well, so assert401 then reauthenticate;
+a foreign installed-core window can cover fixture controls despite foreground
+activation, so temporarily raise only the exact fixture and restore its layer.
+Title/control ownership and trusted OS input remain asserted; foreign windows
+are preserved. Remove the touched Python file's13 existing multi-statement
+warnings. A deny assertion that unexpectedly starts a browser now closes every
+owned running entry before Agent shutdown, including before lease registration.
+
+The initial red fixture's original native deletion of
+%TEMP%/fury-profile-team-mu929ufi was rejected by automatic review: blocked by
+policy. Its browser was closed normally and confirmed absent; keep the root for
+host/operator release of the original deletion, with no alternate deletion or
+move retry. All subsequent owned fixtures/build roots/PG consumers exited and
+were reclaimed. Preserve prior protected paths and compatible caches. Keep
+Docker running; no repeated failed Ubuntu command or shared WSL restart. AG01
+full Firefox/dual-platform qualification, encrypted Gecko team handoff, cache
+wipe and complete sensitive-export acceptance remain open; original57 counts do
+not change when this Windows startup bug closes.
+
+Final artifact review found the manifest preceded the last native rebuild.
+Refresh the Desktop digest to1952fe1cfa87cb8f after confirming the final executable
+contains the current entry and an embedded kit with byte-identical Server/shared
+sources. The native run used this final build; source and test evidence is retained.

@@ -473,6 +473,16 @@ Revoking closes access from then on. Cookies the person already opened on their
 machine stay there; give live accounts only to people you would trust with the
 accounts themselves.
 
+Team Chromium startup checks the current rights and the exact launch lock again
+before opening the browser. Without Cookie export permission, automation and
+diagnostics are denied; ordinary startup passes the existing DevTools and data
+export restrictions to the core and opens no debugging listener. If access or
+the lock changes while startup is waiting, launch stops and keeps any existing
+local recovery data. An updated reachable team server is required for this
+check; an older or unavailable server does not grant full local permissions.
+This does not erase data already cached on the member's machine. Firefox team
+handoff remains pending its separate permissions and preservation checks.
+
 ### One profile, one person at a time
 
 A profile open on a colleague's machine shows who has it and where. Ask them to

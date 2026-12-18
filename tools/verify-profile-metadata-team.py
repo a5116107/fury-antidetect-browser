@@ -464,6 +464,83 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                 proxy_id=proxy,proxy=dict(id=proxy,name='Cookie fixture exit',kind='http',host='127.0.0.1',port=exit_proxy.server_address[1],
                     username='exit-user',password='exit-secret',last_country=None,last_ip=None,last_timezone=None,last_location=None,rotate_url=None,checker_url=None),
                 timezone='Etc/UTC',languages=['en'],overrides={},start_urls=[],allow_no_proxy=False,last_opened_at=None)
+            # Exercise the original team launch boundary before the broader
+            # Cookie lifecycle; never infer process hardening from a lock reply.
+            permissions(['view','launch'])
+            held=lock(member['token'])
+            request=dict(id=profile,profile=inline,server=dict(url=base,token=member['token']),
+                lock_token=held['lock_token'],profile_key='01'*32,key_generation=held['spec'].get('key_generation'),
+                headless=False,background=True,cdp=True)
+            try:
+                member_agent.call('profile.launch',{**request,'restrictions':dict(deny_cdp=False,lock_devtools=False,lock_data_export=False,wipe_on_exit=False,autofill_only=False)},error=True,code='err.cdpDenied')
+                assert not (member_agent.home/'profiles'/profile).exists(),'Denied diagnostics never creates browser data'
+                for missing in ('server','lock_token','profile_key','profile'):
+                    member_agent.call('profile.launch',{key:value for key,value in request.items() if key!=missing},error=True,code='ck.accessChanged')
+                member_agent.call('profile.launch',{**request,'profile':{**inline,'id':str(uuid.uuid4())}},error=True,code='ck.accessChanged')
+                authority=dict(action='launch',lock_token=held['lock_token'])
+                limited=api('POST',access,member['token'],authority)['launch_restrictions']
+                assert all(limited.values()),'Current operator grant returns all restrictions'
+                api('POST',access,token,authority,409)
+                api('POST',access,stranger['token'],authority,404)
+                api('POST',access,member['token'],{**authority,'lock_token':'wrong-lease'},409)
+                permissions(['view'])
+                member_agent.call('profile.launch',{**request,'cdp':False},error=True,code='ck.accessChanged')
+                assert not (member_agent.home/'profiles'/profile).exists(),'Revoked launch never creates browser data'
+                permissions(['view','launch'])
+                retained=member_agent.home/'profiles'/profile/'retained-fixture'
+                retained.parent.mkdir(parents=True)
+                retained.write_bytes(b'UNCHANGED')
+                before_routes=len(exit_proxy.targets)
+                origin.check_delay=2
+                try:
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                        changing=pool.submit(member_agent.call,'profile.launch',{**request,'cdp':False},error=True,code='ck.accessChanged')
+                        deadline=time.monotonic()+10
+                        while len(exit_proxy.targets)==before_routes:
+                            assert not changing.done() and time.monotonic()<deadline,'Launch reaches its actual exit check before revocation'
+                            time.sleep(.02)
+                        permissions(['view'])
+                        changing.result(timeout=15)
+                finally:
+                    origin.check_delay=0
+                assert profile not in member_agent.call('status')['running'],'Revocation during launch prevents the browser process'
+                assert retained.read_bytes()==b'UNCHANGED','A rejected in-flight launch preserves cached recovery data'
+                permissions(['view','launch'])
+                opened=member_agent.call('profile.launch',{**request,'cdp':False,'profile':{**inline,'start_urls':['http://check.invalid/browse']}})
+                active.append((member_agent,member['token'],held['lock_token']))
+                assert not any(key in opened for key in ('ws_endpoint','debug_port','bidi_endpoint','ws'))
+                if os.name=='nt':
+                    command=cmd(shutil.which('pwsh') or 'powershell','-NoProfile','-Command',f'(Get-CimInstance Win32_Process -Filter "ProcessId = {int(opened["pid"])}").CommandLine')
+                else:
+                    command=Path(f'/proc/{int(opened["pid"])}/cmdline').read_bytes().replace(b'\0',b' ').decode()
+                assert '--fury-lock-devtools' in command and '--fury-lock-data-export' in command,'Actual restricted Chromium process has both hardening switches'
+                assert '--remote-debugging-' not in command,'No debugging listener is requested for an operator'
+                assert not (member_agent.home/'profiles'/profile/'DevToolsActivePort').exists()
+                closed=member_agent.call('profile.stop',dict(id=profile))
+                assert closed['forced'] is False and closed['uploaded_version']>=1,'Restricted browser closes normally and preserves encrypted handoff'
+                active.clear()
+            finally:
+                if profile not in member_agent.call('status')['running']:
+                    with contextlib.suppress(AssertionError):
+                        unlock(member['token'],held['lock_token'])
+            permissions(full_rights)
+            held=lock(member['token'])
+            request={**request,'lock_token':held['lock_token'],'cdp':True,'headless':True}
+            try:
+                allowed=api('POST',access,member['token'],dict(action='launch',lock_token=held['lock_token']))['launch_restrictions']
+                assert not any(allowed[name] for name in ('deny_cdp','lock_devtools','lock_data_export'))
+                replacement=lock(token,True)
+                try:
+                    member_agent.call('profile.launch',request,error=True,code='ck.accessChanged')
+                finally:
+                    unlock(token,replacement['lock_token'])
+            finally:
+                with contextlib.suppress(AssertionError):
+                    unlock(member['token'],held['lock_token'])
+            assert all(not agent.call('profiles.list') for agent in agents),'Team launch never writes local inventory'
+            print('TEAM_LAUNCH_RESTRICTIONS: PASS (actual PG/current grant+actor+lease; spoofed flags ignored; denied debug/incomplete context/revoked/stolen lease; revoke during real exit lookup; cached data retained; real Chromium hardening switches; no listener; normal close and encrypted push)',flush=True)
+            if getattr(args,'launch_restrictions_only',False):
+                return
             def launch(agent,actor,cdp=True):
                 held=lock(actor)
                 try:
@@ -779,6 +856,12 @@ def verify_cookie_access(api, owner, stranger, member, home, base, args):
                 with contextlib.suppress(Exception):
                     unlock(actor,lease)
             for agent in agents:
+                # A failed deny assertion may have opened a browser before
+                # the expected-success branch registers its active lease.
+                with contextlib.suppress(Exception):
+                    for running in agent.call('status')['running']:
+                        with contextlib.suppress(Exception):
+                            agent.call('profile.stop',dict(id=running))
                 agent.stop()
 
 
@@ -1003,6 +1086,11 @@ def run(args):
                 # Built-ins are the shared catalogue, not the org-capture API.
                 persona='win11-rtx4060-1920x1080'
                 profile=api('POST',f'/v1/projects/{project}/profiles',token,dict(name='Fixture profile',persona_id=persona,fp_seed='0123456789abcdef',timezone='Etc/UTC',languages=['en'],proxy_id=proxy))['id']
+                if getattr(args,'launch_restrictions_only',False):
+                    verify_cookie_access(api,owner,stranger,member,home,base,args)
+                    if args.desktop:
+                        native_health(args,home,base)
+                    return
                 if args.identity_only:
                     runpy.run_path(str(Path(__file__).with_name('verify-identity-team.py')))['verify'](api,owner,member,stranger,proxy,sql)
                     if args.desktop:
@@ -1108,6 +1196,7 @@ if __name__=='__main__':
     p.add_argument('--identity-only',action='store_true')
     p.add_argument('--pending-only',action='store_true')
     p.add_argument('--cookie-lifecycle',action='store_true')
+    p.add_argument('--launch-restrictions-only',action='store_true')
     p.add_argument('--cookie-pending-native',action='store_true')
     p.add_argument('--desktop',type=Path)
     p.add_argument('--agent',type=Path)
@@ -1119,6 +1208,8 @@ if __name__=='__main__':
     modes.add_argument('--handoff',action='store_true')
     modes.add_argument('--proxy-source',action='store_true')
     args=p.parse_args()
+    if args.launch_restrictions_only:
+        args.cookie_lifecycle=True
     if args.cookie_lifecycle and not (args.agent and args.core):
         p.error('--cookie-lifecycle requires --agent and --core')
     if args.desktop and not (args.agent and args.core):

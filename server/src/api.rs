@@ -3208,7 +3208,7 @@ async fn profile_data_access(
         }
     } else if request.action == ProfileDataAction::SiteData {
         if !perms.has(Perm::ManageSiteData) {return Err(ApiError::Denied(Perm::ManageSiteData));}
-    } else if request.action != ProfileDataAction::Focus && !perms.has(Perm::ExportCookies) { return Err(ApiError::Denied(Perm::ExportCookies)); }
+    } else if !matches!(request.action, ProfileDataAction::Focus | ProfileDataAction::Launch) && !perms.has(Perm::ExportCookies) { return Err(ApiError::Denied(Perm::ExportCookies)); }
     if request.action == ProfileDataAction::CookiesImport && !perms.has(Perm::ManageSiteData) {
         return Err(ApiError::Denied(Perm::ManageSiteData));
     }
@@ -3219,7 +3219,12 @@ async fn profile_data_access(
         .bind(profile_id).bind(caller.user_id).bind(auth::hash_token(&request.lock_token))
         .fetch_one(db.as_mut()).await?;
     if !held { return Err(ApiError::Conflict("the active environment lease changed".into())); }
-    Ok(Json(ProfileDataAccessResponse { profile_id, action: request.action }))
+    Ok(Json(ProfileDataAccessResponse {
+        profile_id,
+        action: request.action,
+        launch_restrictions: (request.action == ProfileDataAction::Launch)
+            .then(|| LaunchRestrictions::for_perms(perms)),
+    }))
 }
 
 /// Compare-and-set annotations without accepting identity fields or secrets.

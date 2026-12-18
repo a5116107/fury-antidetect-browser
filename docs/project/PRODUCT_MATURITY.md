@@ -3799,6 +3799,60 @@ Python Ruff 与 Node 语法均退出 0。沿原 sidecar 工具同步，Agent／s
 WebView、Agent、构建目录和可丢弃 PostgreSQL 容器均回收；没有安装或外部部署。
 此 Windows 限权／失败恢复子项完成；AG01 仍部分完成，原总量 57＝28／19／10。
 
+#### 38.15.5 AG01 团队启动限制的原链路修复（2026-12-18）
+
+源码核对发现：Server 的锁回执有 `LaunchRestrictions`，但 Tauri 没有传递，
+Agent 又固定使用 `full_profile_work()`，因此普通团队启动丢失 `deny_cdp`、
+`lock_devtools` 和 `lock_data_export`。本子项原位修复启动硬化及当前租约资格，
+不开放 Firefox 团队入口，不将已有本地明文缓存／退出擦除缺口视为已解决。
+
+实施及验收合同：复用 `/data-access`，新增有当前 view／launch 和精确 actor／
+lock 校验的 launch 动作，由 Server 返回当下限制。Agent 在网络／目录写入前核对
+完整团队上下文及 profile ID，取得限制后再启动；调用方伪造限制不生效。诊断请求
+被禁止时返回现有权限原因；普通受限启动必须确实不生成调试入口，并将两项硬化
+参数交给实际 Chromium。旧／离线／重定向／缺字段服务不得回退全权。本机启动
+继续原行为；现有正常关闭、加密交接及失败保留恢复数据行为保持。
+
+验证沿现有团队 PostgreSQL／Agent／Tauri 夹具：旧 Agent 负控复现，owner／
+member 的允许与拒绝、撤权、错 actor／token、强制换锁、未完整上下文和旧协议；
+实际进程参数与页面动作独立读回，正常关闭及全权重开；原有 Cookie／数据权限和
+加密交接回归。原生账户切换后须证明旧独立会话已撤销，再重新登录取得检查会话，
+保留服务器现有全会话退出语义。完成后记录实际输出与产物身份。Linux 等待 Ubuntu 恢复，保留 Docker；
+AG01／AG02 的完整双平台、敏感权限和数据保留验收仍开放。
+
+Windows 实证完成：旧 Agent 在只有 view／launch 的真实成员下成功暴露调试连接，
+负控保留于 `dist-win/team-launch-restrictions-before.log`。修复后，当前权限／精确
+actor 和 lease、缺失团队字段、错 profile ID、伪装限制、撤权和强制换锁均沿实际
+PostgreSQL／Agent 拒绝；真实退出查询等待期间撤权阻止浏览器启动并保留缓存文件。
+实际 Chromium 进程独立读回两项硬化参数，未请求远程调试；普通关闭确认非强杀，
+加密上传成功。获取 bundle 时先遇到撤权拒绝的路径也重新核对资格并返回原稳定原因。
+
+最终双原生客户端通过同一成员限权旅程、诊断失败后独立取锁、正常关闭／上传、
+owner→member→owner Cookie 交接、会话撤销和密钥轮换。1280／900、双主题、待应用
+Cookie 预览／确认／取消、当前窄数据权限、原生物理点击和同 WebView 账户／组织
+A/B/A/B/A 往返回归通过。验证工具改为账户退出后证明旧独立会话 401，再重新登录；
+不更改服务端全会话退出语义。其他实例的浏览器遮挡曾使物理输入检查失败；现只在
+输入期间临时置顶自有窗口，点击前核对其标题／控件归属，结束恢复原窗口层级，
+保留不属于夹具的浏览器。原生复跑必须带 `--build-ui`，绑定实际嵌入入口而非旧 dist。
+
+最终 `cargo test --locked --offline -p fury-agent -- --test-threads=1` 为 706 通过、
+0 失败、2 个既有忽略；同源 Desktop83、Shared162 通过。真实非特权 PG Server70
+通过、无 SKIPPED；四包严格 Clippy、两个 Python 验证器 Ruff、Node 语法和 diff
+检查均退出 0。相关 Python 原有 13 个多语句诊断已原位清理，无新增依赖或迁移。
+最终完整原生命令为 `python -B tools/verify-profile-metadata-team.py --server
+target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core <已安装Chromium>
+--launch-restrictions-only --desktop target/debug/fury-desktop.exe --handoff --build-ui`，
+退出 0；日志 `dist-win/team-launch-native-complete.log`。原完整 Cookie／pending／
+Gecko 负边界仍由 `team-launch-full-runtime.log` 的对应通过观察保留，其旧原生失败
+不冒充成功。源、最终产物 SHA 与实际内嵌 Server/shared 源码一致性见
+`dist-win/team-launch-artifacts.json`；入口 `index-CO6BBUBt.js`，Agent／sidecar
+相同 `410acc494d8d2067731b5cf9ebcd3003dd08875416f180a07c933dd0fac50ae7`。
+最终原生复跑重建 Desktop，清单已更新为该次程序的 `1952fe1cfa87cb8f`；
+对其实际内嵌 kit 再次逐字节核对 Server/shared 源码通过。
+本项关闭 Windows 启动硬化缺口；原 57＝28／19／10 和 AG01 部分状态不变。
+新正常／失败夹具均回收；旧负控根 `%TEMP%/fury-profile-team-mu929ufi` 的原删除
+被自动审批拒绝，浏览器已正常关闭，宿主释放原操作后处理，不另路重试。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

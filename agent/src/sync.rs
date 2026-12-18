@@ -146,7 +146,7 @@ impl Server {
     /// and credentials never follow a redirected authority check.
     pub async fn require_data_access(
         &self, profile_id: &str, lock_token: &str, action: fury_shared::api::ProfileDataAction,
-    ) -> Result<(), DataAccessError> {
+    ) -> Result<fury_shared::api::ProfileDataAccessResponse, DataAccessError> {
         use fury_shared::api::{ProfileDataAccessRequest, ProfileDataAccessResponse};
         let id = uuid::Uuid::parse_str(profile_id).map_err(|_| DataAccessError::Changed)?;
         let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(5))
@@ -164,7 +164,10 @@ impl Server {
         }
         let granted: ProfileDataAccessResponse = serde_json::from_slice(&body).map_err(|_| DataAccessError::Unavailable)?;
         if granted.profile_id != id || granted.action != action { return Err(DataAccessError::Unavailable); }
-        Ok(())
+        if action == fury_shared::api::ProfileDataAction::Launch && granted.launch_restrictions.is_none() {
+            return Err(DataAccessError::Unavailable);
+        }
+        Ok(granted)
     }
 
     fn client() -> anyhow::Result<reqwest::Client> {
@@ -418,7 +421,10 @@ mod tests {
         use fury_shared::api::ProfileDataAction;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let id = uuid::Uuid::now_v7();
-        for (status, body, expected) in [
+        let export = ProfileDataAction::CookiesExport;
+        let launch = ProfileDataAction::Launch;
+        let restrictions = fury_shared::rbac::LaunchRestrictions::for_perms(fury_shared::rbac::PermSet::operator());
+        let export_cases = [
             (200, serde_json::json!({"profile_id":id,"action":"cookies_export"}).to_string(), "allowed"),
             (200, serde_json::json!({"profile_id":uuid::Uuid::now_v7(),"action":"cookies_export"}).to_string(), "unavailable"),
             (200, serde_json::json!({"profile_id":id,"action":"cookies_import"}).to_string(), "unavailable"),
@@ -428,7 +434,20 @@ mod tests {
             (409, "fixture-lock-lost".into(), "changed"),
             (503, "fixture-unavailable".into(), "unavailable"),
             (302, String::new(), "unavailable"),
-        ] {
+        ];
+        let launch_cases = [
+            (200, serde_json::json!({"profile_id":id,"action":"launch","launch_restrictions":restrictions}).to_string(), "allowed"),
+            (200, serde_json::json!({"profile_id":id,"action":"launch"}).to_string(), "unavailable"),
+            (200, serde_json::json!({"profile_id":id,"action":"launch","launch_restrictions":{"deny_cdp":false}}).to_string(), "unavailable"),
+            (200, serde_json::json!({"profile_id":id,"action":"focus","launch_restrictions":restrictions}).to_string(), "unavailable"),
+            (200, serde_json::json!({"profile_id":uuid::Uuid::now_v7(),"action":"launch","launch_restrictions":restrictions}).to_string(), "unavailable"),
+            (401, "fixture-revoked".into(), "changed"),
+            (404, "fixture-old-or-missing".into(), "changed"),
+            (422, "fixture-old-protocol".into(), "unavailable"),
+            (302, String::new(), "unavailable"),
+        ];
+        for (action, (status, body, expected)) in export_cases.into_iter().map(|case| (export, case))
+            .chain(launch_cases.into_iter().map(|case| (launch, case))) {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
             let task = tokio::spawn(async move {
@@ -447,7 +466,7 @@ mod tests {
                     let n=stream.read(&mut buffer).await.unwrap();assert!(n>0);request.extend_from_slice(&buffer[..n]);
                 }
                 let posted:serde_json::Value=serde_json::from_slice(&request[head_end..head_end+length]).unwrap();
-                assert_eq!(posted["action"],"cookies_export");
+                assert_eq!(posted["action"],serde_json::to_value(action).unwrap());
                 assert_eq!(posted["lock_token"],"fixture-lock");
                 let reply=format!("HTTP/1.1 {status} Fixture\r\nContent-Length: {}\r\nLocation: http://{address}/redirect-target\r\nConnection: close\r\n\r\n{body}",body.len());
                 stream.write_all(reply.as_bytes()).await.unwrap();
@@ -457,7 +476,7 @@ mod tests {
                 }
             });
             let server=Server{url:format!("http://{address}"),token:"fixture-session".into()};
-            let result=server.require_data_access(&id.to_string(),"fixture-lock",ProfileDataAction::CookiesExport).await;
+            let result=server.require_data_access(&id.to_string(),"fixture-lock",action).await;
             match expected {
                 "allowed"=>assert!(result.is_ok()),
                 "changed"=>assert!(matches!(result,Err(DataAccessError::Changed))),

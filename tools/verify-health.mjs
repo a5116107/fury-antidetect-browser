@@ -219,6 +219,10 @@ import { execFileSync } from 'node:child_process';
         assert.deepEqual(rejectedSummary,{accepted:false,status:404},'An independent organization cannot read the old account local summary');
         await invoke('logout');await invoke('login',{email:'native-owner@example.test',password});
         assert.deepEqual(await action('summary'),ownerSummary,'The original account restores the same scoped local summary');
+        // Native logout intentionally revokes every session for that user,
+        // including this verifier's independent REST session.
+        await rest('GET','/v1/projects',undefined,401);
+        token=(await rest('POST','/v1/auth/login',{email:'native-owner@example.test',password})).token;
         console.log('HEALTH_TEAM_SUMMARY: PASS (actual native owner history projection; account/organization switch denied by existing view authority; original account scoped readback)');
         console.log('HEALTH_NATIVE_TEAM: PASS (real Tauri signup/keys, sealed source import, team profile launch, live browser health/history and encrypted cookie bundle upload; no mocked invoke or DOM state)');
         if(process.argv[3]==='--team-identity') {
@@ -312,6 +316,26 @@ import { execFileSync } from 'node:child_process';
             await memberPage.getByRole('button',{name:'解锁',exact:true}).click();
             await memberPage.getByRole('navigation').waitFor();
             assert.equal((await memberInvoke('me')).role,'member');
+            const originalGrant=(await rest('GET',`/v1/projects/${project.id}/grants`)).granted.find(g=>g.user_id===member.user_id).permissions;
+            let restrictedRun;
+            try {
+              await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:['view','launch'],expires_at:null});
+              await rejected(memberPage,'launch',{profileId:profile,origin:'team',force:false,diagnostics:true},0,'err.cdpDenied');
+              restrictedRun=await memberInvoke('launch',{profileId:profile,origin:'team',force:false,diagnostics:false});
+              assert.equal(restrictedRun.launched,true);
+              assert.ok(['deny_cdp','lock_devtools','lock_data_export'].every(key=>restrictedRun.restrictions[key]===true));
+              const processArgs=execFileSync('powershell',['-NoProfile','-Command',`(Get-CimInstance Win32_Process -Filter "ProcessId = ${Number(restrictedRun.pid)}").CommandLine`],{encoding:'utf8',windowsHide:true});
+              assert.ok(processArgs.includes('--fury-lock-devtools')&&processArgs.includes('--fury-lock-data-export'),'Native Tauri member actually launches the hardened Chromium process');
+              assert.ok(!processArgs.includes('--remote-debugging-'),'Native restricted member has no debugging listener');
+              const stopped=await memberInvoke('stop',{profileId:profile,origin:'team'});
+              restrictedRun=null;
+              assert.equal(stopped.forced,false);
+              assert.ok(stopped.uploaded_version>=1);
+              console.log('TEAM_LAUNCH_NATIVE_RESTRICTIONS: PASS (two native clients; current member view+launch; diagnostics denied with lock release; real hardened Chromium process; normal close and encrypted upload)');
+            } finally {
+              if(restrictedRun) await memberInvoke('stop',{profileId:profile,origin:'team'});
+              await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:originalGrant,expires_at:null});
+            }
             await memberPage.locator('.sidebar').getByRole('button',{name:/^Native health project/}).click();
             const groupNavigation=memberPage.getByRole('region',{name:'业务分组',exact:true});
             await groupNavigation.getByRole('button',{name:/^全部分组/}).waitFor();
@@ -557,15 +581,15 @@ import { execFileSync } from 'node:child_process';
           const teamRow=page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:'Native team health',exact:true})});
           await teamRow.locator('.profileFavorite').click();
           assert.match(process.env.FURY_NATIVE_OWNER_PID,/^\d+$/);
-          // Restore before measuring: native_click restores the OS window, so a
-          // rectangle from its previously maximized layout is not a click target.
-          execFileSync('python',['-c',"import ctypes,runpy,sys;h=runpy.run_path(sys.argv[1]);pid=int(sys.argv[2]);u=ctypes.windll.user32;u.ShowWindow(h['native_window'](u,pid),9);h['window_size'](pid,1280,800)",resolve('tools/verify-proxy-session.py'),process.env.FURY_NATIVE_OWNER_PID],{windowsHide:true});
+          // Restore and position before measuring. Moving between monitors can
+          // change DPI/layout as well as a previously maximized window's size.
+          execFileSync('python',['-B','-c',"import ctypes,runpy,sys;from ctypes import wintypes;h=runpy.run_path(sys.argv[1]);pid=int(sys.argv[2]);u=ctypes.windll.user32;u.SetThreadDpiAwarenessContext.argtypes=[wintypes.HANDLE];u.SetThreadDpiAwarenessContext.restype=wintypes.HANDLE;previous=u.SetThreadDpiAwarenessContext(wintypes.HANDLE(-4));assert previous;hwnd=h['native_window'](u,pid);u.ShowWindow(hwnd,9);assert u.SetWindowPos(hwnd,None,30,30,0,0,0x11);h['window_size'](pid,1280,800);u.SetThreadDpiAwarenessContext(previous)",resolve('tools/verify-proxy-session.py'),process.env.FURY_NATIVE_OWNER_PID],{windowsHide:true});
           await page.waitForFunction(()=>innerWidth===1280&&innerHeight===800,undefined,{timeout:10000});
           const start=teamRow.getByRole('button',{name:'启动并切换',exact:true});await start.scrollIntoViewIfNeeded();
           const bounds=await start.boundingBox(),viewport=await page.evaluate(()=>[innerWidth,innerHeight]);
           assert.ok(bounds);assert.match(process.env.FURY_NATIVE_OWNER_PID,/^\d+$/);
           await start.evaluate(element=>{window.__furyNativeClick=null;element.addEventListener('click',event=>{window.__furyNativeClick={trusted:event.isTrusted,x:event.clientX,y:event.clientY};},{once:true});});
-          const physicalClick=execFileSync('python',['-c',"import json,runpy,sys;print(json.dumps(runpy.run_path(sys.argv[1])['native_click'](int(sys.argv[2]),*map(float,sys.argv[3:]))))",resolve('tools/verify-proxy-session.py'),process.env.FURY_NATIVE_OWNER_PID,String(bounds.x+bounds.width/2),String(bounds.y+bounds.height/2),...viewport.map(String)],{windowsHide:true,encoding:'utf8'});
+          const physicalClick=execFileSync('python',['-B','-c',"import json,runpy,sys;print(json.dumps(runpy.run_path(sys.argv[1])['native_click'](int(sys.argv[2]),*map(float,sys.argv[3:]))))",resolve('tools/verify-proxy-session.py'),process.env.FURY_NATIVE_OWNER_PID,String(bounds.x+bounds.width/2),String(bounds.y+bounds.height/2),...viewport.map(String)],{windowsHide:true,encoding:'utf8'});
           console.log('TEAM_NATIVE_CLICK_GEOMETRY',physicalClick.trim());
           await page.waitForFunction(()=>window.__furyNativeClick?.trusted===true,undefined,{timeout:3000});
           await teamRow.getByRole('button',{name:'切换',exact:true}).waitFor({timeout:35000});
