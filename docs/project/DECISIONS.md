@@ -4816,3 +4816,40 @@ c824c90606f6994c; final Desktop b85bccf3f76b17f7, actual entryCO6BBUBt.
 Owned fixtures/consumers/build roots reclaimed, protected earlier deletes kept.
 Linux native acceptance awaits Ubuntu without shared WSL/Docker restart. No
 installation/deployment or parent-count change:57=28V/19P/10pending.
+
+## 2026-12-18 — AG01 rejects retained Gecko endpoints before browser creation
+
+At16299c8, an actual Windows dual-profile fixture copied the live peer's
+WebDriverBiDiServer.json into a stopped target and held a readable, non-deletable
+file handle. IPC ignored remove_file failure, accepted the peer endpoint as the
+target's, and a target navigation changed the peer page. The original Agent
+receipt and normal resource reclamation are in gecko-endpoint-before.log.
+
+Move invalidation into the sole Gecko launcher. An allowed debugging launch
+must remove the previous marker or observe NotFound before spawning. Other
+failures retain the marker and return the existing coded operation failure.
+Remove IPC's ignored deletion and preserve Gecko's error chain instead of
+wrapping all engine errors as fingerprint inconsistency. Non-debug graphical
+openings do not read or require this marker. No team/XPI/Playwright permission
+or user-data deletion is added.
+
+Three focused source regressions cover debug authorization, invalid directories
+and Windows sharing locks. Agent712/0failed/2existingIgnored and strict
+all-targets Clippy pass. Actual final Windows source/sidecar391308e7d3c5033a2,
+Desktopfa7fe6e027923fef/entryCO6BBUBt verify lock/path rejection with zero target
+processes, independent endpoints after release, unchanged peer page/Cookies/run
+and pool lease, ordinary normal close and recovery. Native1280/light and900/dark
+use real Websites & data/Refresh controls, translated errors and Enter retry to
+read the saved Cookie. Both-core lifecycle and private native Cookie bridge
+six-key/error/cancel/lease/reopen/secret cleanup pass; minimal evidence and
+source/artifact hashes stay in dist-win/gecko-endpoint-*.
+
+Keep early verifier failures: non-debug headless close was outside the ordinary
+window journey; opening a data panel does not implicitly read it; a managed page
+lease must end through fixture Stop/Launch before legacy direct-BiDi session
+checks. Reuse valid production test results after these fixture-only changes.
+Owned processes/build roots/fixtures are reclaimed by their original owners;
+protected historical deletes remain unchanged. Linux actual revalidation waits
+for Ubuntu restoration without restarting Docker/shared WSL. AG01 full Firefox
+qualification and original57=28V/19P/10pending remain open; no installation,
+external migration or deployment occurred. See PRODUCT_MATURITY §38.15.7.

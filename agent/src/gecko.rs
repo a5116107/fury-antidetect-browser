@@ -247,6 +247,16 @@ pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
     let (config, mut prefs) = configuration(spec.config)?;
     prefs["network.proxy.http_port"] = json!(spec.relay_port);
     prefs["network.proxy.ssl_port"] = json!(spec.relay_port);
+    let debug_port = spec.debug_port.filter(|_| !spec.restrictions.deny_cdp);
+    if debug_port.is_some() {
+        // A retained marker can name another live browser. Never publish it
+        // as this run's endpoint when the old file could not be invalidated.
+        match std::fs::remove_file(spec.user_data_dir.join("WebDriverBiDiServer.json")) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error).context("core.browserOperationFailed"),
+        }
+    }
     let mut cmd = Command::new(spec.core_binary);
     #[cfg(windows)]
     cmd.arg("-wait-for-browser");
@@ -274,7 +284,7 @@ pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
     if spec.headless {
         cmd.arg("-headless");
     }
-    if let Some(port) = spec.debug_port.filter(|_| !spec.restrictions.deny_cdp) {
+    if let Some(port) = debug_port {
         cmd.arg("--remote-debugging-port").arg(port.to_string());
     }
     if spec.start_urls.is_empty() {
@@ -341,6 +351,84 @@ pub fn expected(source: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn endpoint_spec<'a>(dir: &'a Path, core: &'a Path, config: &'a Value) -> crate::launcher::LaunchSpec<'a> {
+        crate::launcher::LaunchSpec {
+            core_binary: core,
+            user_data_dir: dir,
+            config,
+            relay_port: 1,
+            restrictions: fury_shared::rbac::LaunchRestrictions::for_perms(
+                fury_shared::rbac::PermSet::full_profile_work(),
+            ),
+            start_urls: &[],
+            extensions: &[],
+            debug_port: Some(0),
+            background: false,
+            headless: true,
+            os_crypt_key: None,
+            ui_locale: "en-US",
+            dock_name: None,
+        }
+    }
+
+    #[test]
+    fn debug_launch_invalidates_old_endpoints_before_spawning() {
+        let dir = crate::tmp::TempDir::new("gecko-endpoint");
+        let marker = dir.join("WebDriverBiDiServer.json");
+        let core = dir.join("camoufox.exe");
+        let config = json!({"navigator":{"userAgent":"Windows NT 10.0","languages":["en-US"]}});
+        let mut spec = endpoint_spec(&dir, &core, &config);
+        for (debug, denied) in [(false, false), (true, true), (true, false)] {
+            std::fs::write(&marker, b"old endpoint").unwrap();
+            spec.debug_port = debug.then_some(0);
+            spec.restrictions.deny_cdp = denied;
+            // There is deliberately no executable: only marker preparation
+            // may happen, and no test-runner or browser process can start.
+            let error = spawn(&spec).unwrap_err();
+            assert_ne!(error.to_string(), "core.browserOperationFailed");
+            assert_eq!(marker.exists(), !debug || denied);
+        }
+        assert!(spawn(&spec).is_err());
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn invalid_endpoint_path_stops_launch_and_retains_the_coded_cause() {
+        let dir = crate::tmp::TempDir::new("gecko-endpoint-path");
+        let marker = dir.join("WebDriverBiDiServer.json");
+        std::fs::create_dir(&marker).unwrap();
+        std::fs::write(marker.join("keep"), b"original data").unwrap();
+        let core = dir.join("camoufox.exe");
+        let config = json!({"navigator":{"userAgent":"Windows NT 10.0","languages":["en-US"]}});
+        let spec = endpoint_spec(&dir, &core, &config);
+        let error: anyhow::Error = crate::launcher::spawn(&spec).unwrap_err().into();
+        assert!(error.chain().any(|cause| cause.to_string() == "core.browserOperationFailed"));
+        assert_eq!(std::fs::read(marker.join("keep")).unwrap(), b"original data");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_endpoint_blocks_debug_launch_and_recovers_after_release() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = crate::tmp::TempDir::new("gecko-endpoint-locked");
+        let marker = dir.join("WebDriverBiDiServer.json");
+        std::fs::write(&marker, b"another browser's endpoint").unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&marker).unwrap();
+        let core = dir.join("camoufox.exe");
+        let config = json!({"navigator":{"userAgent":"Windows NT 10.0","languages":["en-US"]}});
+        let mut spec = endpoint_spec(&dir, &core, &config);
+        assert_eq!(spawn(&spec).unwrap_err().to_string(), "core.browserOperationFailed");
+        assert_eq!(std::fs::read(&marker).unwrap(), b"another browser's endpoint");
+        spec.debug_port = None;
+        assert_ne!(spawn(&spec).unwrap_err().to_string(), "core.browserOperationFailed");
+        assert!(marker.exists());
+        drop(held);
+        spec.debug_port = Some(0);
+        assert_ne!(spawn(&spec).unwrap_err().to_string(), "core.browserOperationFailed");
+        assert!(!marker.exists());
+    }
+
     #[test]
     fn kernel_ids_remain_distinct_and_bounded() {
         assert_eq!(fury_shared::overrides::camoufox_version(ID), Some(159));

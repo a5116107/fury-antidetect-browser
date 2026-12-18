@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/19P/10pending; original acceptance retained.
-Extension copy Windows PASS(PM38.15.6): full staging/shared installer publication; source-read/later-state failures preserve old aliases/files/login; rollback reverses prior moves. Native source+target/keyboard/fail/retry900/1280+themes; manager exit/newAgent/browser readback PASS. Agent709(2oldIgnored), strictClippy/Ruff/Node0; Agent=sidecarc824c906; Desktopb85bccf3/entryCO6BBUBt. Evidence extension-copy-*; delivery in Git. Prior team current actor/lease hardening and native handoff/account isolation PASS(PM38.15.5),922f8c0 synced. Next AG01 Firefox qualification -> AG02-04; cache-wipe/full permissions stay open. Linux waits Ubuntu; keep Docker/no shared WSL restart. AG13 two-host/AG09 tracing choice open; AG11 verified.
+AG01 endpoint isolation Windows PASS(PM38.15.7): old16299c8 locked-marker cross-control confirmed; sole Gecko launcher rejects failed invalidation before spawn; ignored IPC delete removed. Agent712/0failed/2oldIgnored; strictClippy/Ruff/Node PASS; Agent=sidecar391308e7/Desktopfa7fe6e0/entryCO6BBUBt. Locked/path/recovery, native1280/900 failure+Enter retry, peer page/Cookies/run/lease retention, full dual-core/private bridge+cleanup PASS. Evidence gecko-endpoint-*; delivery in Git. Prior copy16299c8/team922f8c0 synced. Next AG01 Firefox signed-XPI/security qualification -> AG02-04; cache-wipe/full permissions open. Linux waits Ubuntu; keep Docker/no shared WSL restart. AG13 two-host/AG09 tracing choice open; AG11 verified.
 Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycache__/verify-ai.cpython-311.pyc; health-z15hsy2_/health-eqptiybs and new fury-profile-team-mu929ufi under %TEMP%: original native delete rejected blocked-by-policy. New root's browser closed normally. Host/operator releases original deletion; no alternate retry. Other owned fixtures reclaimed; unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -48,7 +48,7 @@ Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycac
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
 - AG01–04 startup/system/config, extension targets and current team launch hardening
-  Windows PASS (§§38.15–.6); extension copy failure recovery verified; complete qualification, encrypted team handoff/
+  Windows PASS (§§38.15–.7); copy recovery/endpoint isolation verified; complete qualification, encrypted team handoff/
   permissions, extensions, Playwright connection and actual page/user flows.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.
@@ -67,7 +67,7 @@ Protected deletes: prior DECISIONS paths, %TEMP%/fury-ai-v9ip1w8n, tools/__pycac
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW §§42–44.17; old export/runner diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared/Desktop/Server strict0; WindowsAgent709(2oldIgnored)/Desktop83 (§38.15.6),
+  Agent/shared/Desktop/Server strict0; WindowsAgent712(2oldIgnored)/Desktop83 (§38.15.7),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

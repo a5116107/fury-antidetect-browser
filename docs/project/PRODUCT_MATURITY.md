@@ -3895,6 +3895,57 @@ Agent／sidecar 同为 `c824c90606f6994c282cb58087afaee0f2083e0dfc2f22296cb36cc9
 自有浏览器／WebView／Agent／候选／构建根均退出回收；保留旧受保护清理对象，
 未改安装版或重启 Docker／WSL。该完整缺陷关闭，原 57 项父验收数量不变。
 
+#### 38.15.7 AG01 Gecko 启动端点隔离合同（2026-12-18）
+
+当前 `16299c8` Agent 在 Windows 隔离双环境中确认：把另一运行环境的
+`WebDriverBiDiServer.json` 放入目标目录并持有允许读取、拒绝删除的文件句柄，
+启动器忽略删除失败，目标启动回传另一环境端点；经目标发起导航实际改变另一环境
+页面。负控 `dist-win/gecko-endpoint-before.log` 同时记录端点相同与串环境控制，
+并确认自有 Agent／浏览器／临时根已回收。该问题是 Fury 的端点生命周期缺陷，
+不归因于 Firefox 签名安装或其他未验能力。
+
+原位把旧端点失效移入 Gecko 唯一启动器，调试启动必须成功删除旧文件或确认原本
+不存在；其他错误在创建子进程前返回可翻译错误。删除 IPC 中忽略错误的旧路径，
+使管理器、Cookie 临时启动和 CLI 共用同一规则。普通非调试启动不读取／依赖旧
+端点；不自动结束另一环境、修改浏览器权限、开放团队／扩展或清理用户数据。
+
+验收包括原负控失败零子进程／端点、另一环境页面／Cookie／租约不变、解锁重试
+得到独立实际端点；可删旧文件／异常目录边界、双核正常启停与 Firefox 私有
+Cookie 桥接回归。保留失败证据，完成聚焦测试、适用静态检查、最终 Agent／sidecar
+身份及真实 Windows 用户入口；Linux 实际检查仍等原 Ubuntu 恢复，Docker 保持运行。
+原 57 项父验收及 AG01 完整双平台范围保留。
+
+实现把 Gecko 错误作为原生错误链传回，替换旧的“指纹配置不一致”字符串包装，
+IPC 沿现有 `core_error` 返回 `core.browserOperationFailed`，不泄露另一环境端点。
+三项新增 Rust 回归覆盖调试授权开关、异常目录和真实 Windows 文件共享锁；
+`cargo test --locked --offline -p fury-agent -- --test-threads=1` 为 712 通过、
+0 失败、2 个既有忽略；Agent all-targets 严格 Clippy、Python Ruff／语法、Node
+语法与 diff 检查通过。生产代码在完整测试后未再变化。
+
+最终 Windows 普通双核生命周期和额外 `--gecko-bridge` 均退出 0。实际只读锁文件
+下返回固定错误，CIM 独立确认目标浏览器为 0；文件／目录原字节与另一环境页面、
+Cookie、运行态和池租约保留。普通有窗口非调试启动不依赖该文件，解锁／可删旧
+端点后读回不同的真实 BiDi 地址，导航和正常关闭均不影响另一环境。私有桥接的
+六身份、签名导入导出、限额失败、启动取消、普通关闭重开与临时秘密回收通过。
+原生 1280 浅色／900 深色通过正常“网站与数据 → 刷新”显示错误，目标保持停止；
+修正原路径后 Enter 重试读回原 Cookie，错误消失。管理器退出后独立 IPC 再核对
+目标已关闭、另一环境仍保留。没有替换页面数据或只调用 IPC 冒充按钮操作。
+
+早期无调试无界面关闭、漏点“刷新”和额外页面租约未释放的验证器失败保留在
+`gecko-endpoint-windows-{runtime,verified,native}.log`。前两项改用产品普通窗口／
+显式读取旅程，后者在保留观察完成后经普通 Stop／Launch 释放自有测试会话，
+再进入旧直接协议回归；不删除失败样本或放宽数据／隔离断言。
+最终含普通控件和完整私有桥接的命令为 `python -B tools/verify-cookie-lifecycle.py
+--agent target/debug/fury-agent.exe --core <现有Chromium> --gecko-root
+<现有Camoufox159> --desktop target/debug/fury-desktop.exe --gecko-bridge`，退出 0；
+日志 `gecko-endpoint-windows-native-verified.log`。重验时等待读取完成及列表刷新，
+不把瞬时旧行状态当最终结果；之前 `windows-native-final.log` 的延迟失败仍保留。
+最小证据及最终源码／产物摘要为 `dist-win/gecko-endpoint-*`；
+Agent／sidecar `391308e7d3c5033a2d7c75c5f48c1463c2de6e4ba7b53e6c09f42d3c349c3585`，
+Desktop `fa7fe6e027923fefcd60ba483ca947a8b91082bcbc5062430a83e0053eca3399`，
+实际内嵌入口 `index-CO6BBUBt.js`。当前 Windows 缺陷完成，Linux 新路径实际复验
+仍待 Ubuntu 恢复；原有 Firefox 团队、签名 XPI、Playwright 与完整分区资格继续开放。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

@@ -25,6 +25,8 @@ pub enum LaunchError {
     #[error("core binary not found at {0}")]
     CoreMissing(PathBuf),
     #[error(transparent)]
+    Gecko(#[from] anyhow::Error),
+    #[error(transparent)]
     Io(#[from] std::io::Error),
 }
 
@@ -377,7 +379,7 @@ pub fn spawn(spec: &LaunchSpec) -> Result<std::process::Child, LaunchError> {
     fury_shared::profile_startup::validate(spec.start_urls)
         .map_err(|code|LaunchError::Inconsistent(code.into()))?;
     if crate::gecko::is_binary(spec.core_binary){
-        return crate::gecko::spawn(spec).map_err(|e|LaunchError::Inconsistent(e.to_string()));
+        return crate::gecko::spawn(spec).map_err(LaunchError::Gecko);
     }
     crate::gecko::check_profile(spec.user_data_dir,false).map_err(|e|LaunchError::Inconsistent(e.to_string()))?;
     if let Err(missing) = fury_shared::fingerprint::check_core_config(spec.config) {

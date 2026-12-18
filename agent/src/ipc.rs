@@ -4387,7 +4387,6 @@ impl Agent {
                 .collect();
         if !is_gecko && wants_cdp {extensions.push(crate::cookies::http_cache::install()?);}
 
-        if is_gecko {let _=std::fs::remove_file(dir.join("WebDriverBiDiServer.json"));}
         // Fetching a bundle or checking an exit can outlive the original grant.
         // Do not spawn under permissions or a lease replaced during that work.
         if launch_restrictions(server.as_ref(), profile_id, lock_token.as_deref()).await? != restrictions {
@@ -4414,7 +4413,7 @@ impl Agent {
             debug_port: wants_cdp.then_some(0),
             background,
             headless,
-        })?;
+        }).map_err(|error| core_error(error.into()))?;
 
         let pid = child.id();
 

@@ -50,6 +50,83 @@ def verify_gecko_system_scope(launched):
     print("GECKO_SYSTEM_ACCESS_ISOLATION: PASS (inherited opt-in stripped; no native privileged contexts or Services; ordinary content/script access retained)", flush=True)
 
 
+def verify_gecko_endpoint(args, agent, home, target, peer, opened):
+    """A stale, non-removable marker must never bind a new run to its peer."""
+    agent.call("page.navigate", dict(id=peer, url="http://check.invalid/endpoint-peer"))
+    before = agent.call("page.read", dict(id=peer))
+    cookies = agent.call("profile.cookies.export", dict(id=peer))["cookies"]
+    root = home / "profiles" / target
+    root.mkdir(parents=True, exist_ok=True)
+    marker = root / "WebDriverBiDiServer.json"
+    old = (home / "profiles" / peer / marker.name).read_bytes()
+
+    def peer_unchanged():
+        read = agent.call("page.read", dict(id=peer))
+        assert (read["url"], read["title"]) == (before["url"], before["title"])
+        assert agent.call("profile.cookies.export", dict(id=peer))["cookies"] == cookies
+        assert peer in agent.call("status")["running"]
+
+    def blocked():
+        agent.call("profile.launch", dict(id=target, cdp=True, headless=True),
+                   error=True, code="core.browserOperationFailed")
+        assert target not in agent.call("status")["running"]
+        if os.name == "nt":
+            result = subprocess.run(["pwsh", "-NoProfile", "-Command",
+                "@(Get-CimInstance Win32_Process | Where-Object {$_.Name -eq 'camoufox.exe' -and $_.CommandLine -and $_.CommandLine.Contains($env:FURY_ENDPOINT_PROFILE)}).Count"],
+                env={**os.environ, "FURY_ENDPOINT_PROFILE": str(root)}, capture_output=True,
+                text=True, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
+            assert result.returncode == 0 and result.stdout.strip() == "0", "Failed endpoint cleanup spawns no target browser"
+        peer_unchanged()
+
+    marker.mkdir()
+    (marker / "keep").write_bytes(b"OWNED ENDPOINT PATH FIXTURE")
+    blocked()
+    assert (marker / "keep").read_bytes() == b"OWNED ENDPOINT PATH FIXTURE"
+    (marker / "keep").unlink()
+    marker.rmdir()
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                      wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        kernel.CreateFileW.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle.restype = wintypes.BOOL
+        marker.write_bytes(old)
+        held = kernel.CreateFileW(str(marker), 0x80000000, 1, None, 3, 0x80, None)
+        assert held != wintypes.HANDLE(-1).value, "Own endpoint is readable but cannot be overwritten or deleted"
+        try:
+            blocked()
+            assert marker.read_bytes() == old
+            ordinary = agent.call("profile.launch", dict(id=target, cdp=False, headless=False))
+            assert not ordinary.get("ws_endpoint") and not ordinary.get("bidi_endpoint")
+            agent.call("profile.stop", dict(id=target))
+            peer_unchanged()
+        finally:
+            assert kernel.CloseHandle(held)
+        print("GECKO_LOCKED_ENDPOINT: PASS (readable stale peer marker; coded rejection; zero target processes; ordinary non-debug run; peer page/Cookies retained)", flush=True)
+    # The removable stale marker is replaced by this browser's real endpoint.
+    marker.write_bytes(old)
+    recovered = agent.call("profile.launch", dict(id=target, cdp=True, headless=True))
+    assert recovered["bidi_endpoint"] != opened["bidi_endpoint"]
+    agent.call("page.navigate", dict(id=target, url="http://check.invalid/endpoint-target"))
+    assert agent.call("page.read", dict(id=target))["url"] == "http://check.invalid/endpoint-target"
+    peer_unchanged()
+    agent.call("profile.stop", dict(id=target))
+    peer_unchanged()
+    print("GECKO_ENDPOINT_RECOVERY: PASS (invalid path rejected intact; released/removable marker replaced; independent real navigation; peer remains running and unchanged)", flush=True)
+    if args.desktop and os.name == "nt":
+        agent.call("profile.cookies.import", dict(id=target, cookies=[dict(name="endpoint_native", value="OWNED_FIXTURE",
+                   domain="check.invalid", path="/", expires=int(time.time()) + 3600)]))
+        (home / "gecko-endpoint.json").write_text(json.dumps(dict(id=target)), encoding="utf-8")
+        native = runpy.run_path(str(HERE / "verify-identity.py"))["native"]
+        native(args, agent, home, "endpoint", verifier="verify-gecko.mjs")
+        assert target not in agent.call("status")["running"], "Native Cookie read closes only its own temporary browser"
+        peer_unchanged()
+        print("GECKO_ENDPOINT_NATIVE_READBACK: PASS (ordinary desktop error/retry; target closed; peer page/Cookies/run preserved)", flush=True)
+
+
 def verify_bridge(agent, profile, launched, home, front, exit_proxy):
     """Managed native identities, writes/readback and private relay integration."""
     wire = WS(launched["ws_endpoint"], timeout=10)
@@ -251,6 +328,11 @@ def run(args):
     before = helper["desktop_config_digest"]() if os.name == "nt" else None
     with helper["fixture_home"]("fury-ew-cookie-") as name, contextlib.ExitStack() as stack:
         home = Path(name)
+        if args.build_ui:
+            build = runpy.run_path(str(HERE / "verify-group-tree.py"))["build_embedded_ui"]
+            index = build(args.desktop, False)
+            (home / "embedded-index.html").write_text(index, encoding="utf-8")
+            (HERE.parent / "dist-win/gecko-endpoint-index.html").write_text(index, encoding="utf-8")
         origin = stack.enter_context(helper["serve"](helper["origin"]("203.0.113.42")))
         exit_proxy = stack.enter_context(helper["serve"](helper["proxy"]("exit-user", "exit-secret",
                                                                        {"check.invalid:80": origin.server_address})))
@@ -334,6 +416,14 @@ def run(args):
                 if engine == "GECKO":
                     verify_gecko_system_scope(launched)
                     print("GECKO_INHERITED_CONFIG_ISOLATION: PASS (stale config/pref chunks stripped; current profile endpoint and ordinary content access retained)", flush=True)
+                    lease_before = pool_member()
+                    verify_gecko_endpoint(args, agent, home, ids[1], ids[0], launched)
+                    assert {key: pool_member()[key] for key in ("lease_id", "lease_state")} == {key: lease_before[key] for key in ("lease_id", "lease_state")}
+                    # The endpoint journey deliberately holds a managed page
+                    # lease. End that fixture run normally before the legacy
+                    # direct-BiDi checks create their own independent session.
+                    agent.call("profile.stop", dict(id=ids[0]))
+                    launched = agent.call("profile.launch", dict(id=ids[0], cdp=True, headless=True))
                 if args.gecko_bridge:
                     lease = pool_member()["lease_id"]
                     assert pool_member()["lease_state"] == "active"
@@ -548,4 +638,9 @@ if __name__ == "__main__":
     parser.add_argument("--core", type=Path, required=True)
     parser.add_argument("--gecko-root", type=Path, help="Reuse a verified installed Camoufox tree through an owned directory link")
     parser.add_argument("--gecko-bridge", action="store_true", help="Verify managed native Cookie CRUD/import/export and private relay lifecycle")
-    run(parser.parse_args())
+    parser.add_argument("--desktop", type=Path, help="Also verify the Windows native Gecko endpoint failure and retry")
+    parser.add_argument("--build-ui", action="store_true", help="Embed the current UI in the specified debug/release desktop")
+    args = parser.parse_args()
+    if args.build_ui and not args.desktop:
+        parser.error("--build-ui requires --desktop")
+    run(args)

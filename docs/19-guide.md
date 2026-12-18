@@ -559,6 +559,13 @@ Firefox page actions, Cookie import/export, workflows and diagnostics use
 and `automation_protocol: webdriver-bidi`; `bidi_endpoint` is the loopback
 BiDi endpoint. `ws_endpoint` names the same protocol-specific socket and is not
 a Chromium/Puppeteer CDP URL. Chromium keeps its existing CDP response.
+Before opening Firefox for automation or a managed Cookie read, Fury clears
+that profile's previous endpoint file. If another process holds it or the path
+is invalid, the operation stops before starting Firefox. Close the tool holding
+that profile's file and retry the action; **Websites & data → Refresh** retries a
+Cookie read. Other running profiles keep their pages and Cookies. A normal
+opening without automation does not need that endpoint file.
+
 Chromium extensions, the Chromium window synchronizer and encrypted team
 handoff retain their Chromium boundary; they are not advertised as Firefox
 features. File/folder installation, Web Store installation and extension copies
