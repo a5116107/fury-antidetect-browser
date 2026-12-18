@@ -21,6 +21,14 @@ export async function readCookieExport(invoke, target) {
   return {cookies};
 }
 
+export function assertCookieRecords(actual, expected) {
+  const identity = cookie => JSON.stringify([cookie.domain, cookie.name, cookie.path,
+    cookie.partition?.storeId, cookie.partition?.firstPartyDomain,
+    cookie.partitionKey?.topLevelSite, cookie.partitionKey?.hasCrossSiteAncestor]);
+  const sorted = rows => [...rows].sort((a,b)=>identity(a).localeCompare(identity(b)));
+  assert.deepEqual(sorted(actual), sorted(expected), 'Every native Cookie identity, value, lifetime and flag is retained');
+}
+
 export function evidence(name) {
   const isolated = process.env.FURY_COOKIE_ISOLATED === '1' || process.env.FURY_COOKIE_PREVIEW_FILE;
   return resolve(isolated ? process.env.FURY_COOKIE_EXPORT_HOME : 'dist-win', name);

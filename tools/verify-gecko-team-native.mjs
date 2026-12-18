@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {readCookieExport} from './cookie-native.mjs';
+import {readCookieExport,assertCookieRecords} from './cookie-native.mjs';
 
 export async function verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke,rest,project,member,endpoint}){
  const version='camoufox-159.0-beta.43',name='Native shared Firefox';
@@ -84,6 +84,56 @@ export async function verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke
    await stopUi(memberPage);
   }
   console.log('GECKO_TEAM_PENDING_NATIVE: PASS (existing real Cookie panel1280/900; large masked encrypted scope; keyboard confirmation/cancel; normal Start and switch applies once through private helper; independent native member reads exact FPI/Cookies and retained login)');
+  await invoke('launch',launch);
+  assert.ok(process.env.FURY_GECKO_NATIVE_HOME,'The native harness supplies its own isolated profile root');
+  execFileSync('python',['-B','-c',`
+import contextlib,json,runpy,sys,time
+from pathlib import Path
+home=Path(sys.argv[1]).resolve()
+profile=home/'profiles'/sys.argv[2]
+assert profile.resolve().is_relative_to(home)
+marker=(profile/'WebDriverBiDiServer.json').read_bytes()
+assert len(marker)<=1024
+endpoint=json.loads(marker)
+assert endpoint['ws_host']=='127.0.0.1' and 0<endpoint['ws_port']<65536
+WS=runpy.run_path('core/verify/cdp.py')['WS']
+with contextlib.closing(WS(f"ws://127.0.0.1:{endpoint['ws_port']}/session",timeout=15)) as client:
+ client.call('session.new',dict(capabilities={}))
+ try:
+  container=client.call('browser.createUserContext')['userContext']
+  for context in ('default',container):
+   for index,top in enumerate((None,'https://top-a.invalid','https://top-b.invalid')):
+    partition=dict(type='storageKey',userContext=context)
+    if top:partition['sourceOrigin']=top
+    cookie=dict(name='native_partition',value=dict(type='string',value=f'NATIVE_PARTITION_SEED_{context}_{index}'),domain='cookie.fixture.invalid',path='/',secure=True)
+    if index==1:cookie['expiry']=int(time.time())+3600
+    client.call('storage.setCookie',dict(cookie=cookie,partition=partition))
+ finally:client.call('session.end')
+`,process.env.FURY_GECKO_NATIVE_HOME,id],{windowsHide:true,timeout:30000});
+  let originals=(await invoke('manage_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie).filter(cookie=>cookie.name==='native_partition');
+  assert.equal(originals.length,6);assert.equal(new Set(originals.map(cookie=>cookie.partition.storeId)).size,2);
+  assert.equal(originals.filter(cookie=>cookie.partitionKey).length,4);
+  await stopUi(page);
+  for(const width of ['1280','900']){
+   const cookies=originals.map((cookie,index)=>({...cookie,value:`NATIVE_PENDING_PARTITION_SECRET_${width}_${index}`}));
+   const selected=originals.flatMap((cookie,index)=>
+    cookie.partition.storeId==='firefox-default'?cookie.partitionKey?.topLevelSite==='https://top-a.invalid'?[index+1]:[]:
+     !cookie.partitionKey||cookie.partitionKey.topLevelSite==='https://top-b.invalid'?[index+1]:[]);
+   assert.equal(selected.length,3);
+   const expected=originals.map((cookie,index)=>selected.includes(index+1)?cookies[index]:cookie);
+   execFileSync('node',[resolve('tools/verify-cookie-import-panel.mjs'),endpoint,id,width,'team'],
+    {stdio:'inherit',timeout:100000,windowsHide:true,env:{...process.env,FURY_VERIFY_COOKIE_PENDING:'1',FURY_COOKIE_ISOLATED:'1',FURY_COOKIE_EXPORT_HOME:pendingEvidence,FURY_COOKIE_PENDING_INPUT:JSON.stringify({cookies,selected,expected})}});
+   const pending=(await memberInvoke('pending_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'inspect'}})).pending;
+   assert.equal(pending.state,'applied');assert.equal(pending.total,3);assert.ok(!JSON.stringify(pending).includes('PARTITION_SECRET'));
+   await memberInvoke('launch',launch);
+   const shared=(await memberInvoke('manage_cookies',{id,origin:'team',requestId:crypto.randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie);
+   assertCookieRecords(shared.filter(cookie=>cookie.name==='native_partition'),expected);
+   assert.equal(shared.find(cookie=>cookie.name==='native_pending_a')?.value,'NATIVE_PENDING_SECRET');
+   assert.equal(shared.find(cookie=>cookie.name==='native_gecko_member')?.value,'NATIVE_GECKO_MEMBER_AUTH');
+   await stopUi(memberPage);
+   originals=expected;
+  }
+  console.log('GECKO_TEAM_PENDING_PARTITIONS_NATIVE: PASS (real panel1280/900 light/dark; six exact native keys; three actual selected checkboxes; masked saved container/top-level scope; normal Start/Stop; independent native member restores all selected and peer fields/lifetimes and original login)');
   await grant([...previousRights,'create_profile']);await selectProject(memberPage);
   await memberPage.getByRole('button',{name:'新建环境',exact:true}).click();
   const denied=memberPage.getByRole('dialog').filter({has:memberPage.getByRole('heading',{name:'新建环境',exact:true})});

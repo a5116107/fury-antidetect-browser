@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Actual packaged Cookie import controls and independent browser readback.
 import assert from 'node:assert/strict';
-import {evidence,verifyEntry,readCookieExport} from './cookie-native.mjs';
+import {evidence,verifyEntry,readCookieExport,assertCookieRecords} from './cookie-native.mjs';
 import {readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -46,32 +46,46 @@ try{
  await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
  const input=page.locator('#cookie-import-input');
  if(process.env.FURY_VERIFY_COOKIE_PENDING==='1'){
+  const fixture=process.env.FURY_COOKIE_PENDING_INPUT?JSON.parse(process.env.FURY_COOKIE_PENDING_INPUT):null;
+  if(fixture){assert.ok(gecko);assert.equal(fixture.cookies.length,6);assert.equal(fixture.selected.length,3);}
   await mButton('下次启动时应用').click();
   await input.fill('Cookie: native_pending_a=NATIVE_PENDING_SECRET; native_pending_b=SECOND_PENDING_SECRET');
   await page.locator('#cookie-import-target').fill('https://check.invalid/');
   await mButton('预览导入').click();await modal.getByText('共识别 2 条记录',{exact:true}).waitFor();
   assert.equal(await mButton('保存 2 条，待下次启动').isDisabled(),true);
   assert.ok(!(await modal.locator('.cookieImportTable').innerText()).includes('PENDING_SECRET'));
-  const largePending=JSON.stringify([
+  const inputCookies=fixture?.cookies??[
    {name:'native_pending_a',value:'NATIVE_PENDING_SECRET',domain:'check.invalid',path:'/'},
    {name:'native_pending_b',value:'SECOND_PENDING_SECRET',domain:'check.invalid',path:'/',...(gecko?{partition:{type:'gecko',storeId:'firefox-default',firstPartyDomain:'first.invalid'}}:{})}
-  ])+' '.repeat(300*1024);
+  ];
+  const largePending=JSON.stringify(inputCookies)+' '.repeat(300*1024),count=fixture?.selected.length??2;
   await modal.locator('input[type=file]').setInputFiles({name:'pending.json',mimeType:'application/json',buffer:Buffer.from(largePending)});
-  await mButton('预览导入').click();await modal.getByText('共识别 2 条记录',{exact:true}).waitFor();
-  if(gecko)assert.ok((await modal.locator('.cookieImportTable').innerText()).includes('firefox-default / first.invalid'));
-  const consent=modal.getByRole('checkbox',{name:'确认将所选 2 条保存到下次正常启动时导入，并在当时更新匹配的已有键。',exact:true});
+  await mButton('预览导入').click();await modal.getByText(`共识别 ${inputCookies.length} 条记录`,{exact:true}).waitFor();
+  if(fixture){
+   for(let index=1;index<=inputCookies.length;index++)await modal.getByRole('checkbox',{name:`选择第 ${index} 条`,exact:true}).setChecked(fixture.selected.includes(index));
+   const previewText=await modal.locator('.cookieImportTable').innerText();
+   for(const cookie of inputCookies){assert.ok(previewText.includes(cookie.partition.storeId));if(cookie.partitionKey)assert.ok(previewText.includes(cookie.partitionKey.topLevelSite));assert.ok(!previewText.includes(cookie.value));}
+  }else if(gecko)assert.ok((await modal.locator('.cookieImportTable').innerText()).includes('firefox-default / first.invalid'));
+  const consent=modal.getByRole('checkbox',{name:`确认将所选 ${count} 条保存到下次正常启动时导入，并在当时更新匹配的已有键。`,exact:true});
   await consent.focus();await page.keyboard.press('Space');assert.equal(await consent.isChecked(),true);
-  await mButton('保存 2 条，待下次启动').click();await modal.getByText('等待正常启动',{exact:true}).waitFor();
+  await mButton(`保存 ${count} 条，待下次启动`).click();await modal.getByText('等待正常启动',{exact:true}).waitFor();
   assert.equal(await input.inputValue(),'','Saved secret input is released');
   const saved=(await invoke('pending_cookies',{id,origin,requestId:randomUUID(),operation:{action:'inspect'}})).pending;
-  assert.equal(saved.state,'queued');assert.equal(saved.total,2);assert.ok(!JSON.stringify(saved).includes('PENDING_SECRET'));
+  assert.equal(saved.state,'queued');assert.equal(saved.total,count);assert.ok(!JSON.stringify(saved).includes('PENDING_SECRET'));
   assert.deepEqual(largePendingRequests,['preview','stage'],'Both pending commands receive the large original input');
   assert.equal((await invoke('profiles')).find(p=>p.id===id).running,false,'Save never starts a browser');
-  await modal.getByText('查看所选范围与逐条结果（2）',{exact:true}).click();
-  assert.ok((await modal.innerText()).includes('native_pending_a'));assert.ok(!(await modal.innerText()).includes('NATIVE_PENDING_SECRET'));
-  if(gecko)assert.ok((await modal.innerText()).includes('firefox-default / first.invalid'));
+  await modal.getByText(`查看所选范围与逐条结果（${count}）`,{exact:true}).click();
+  if(fixture){
+   assert.deepEqual(saved.rows.map(row=>row.index),fixture.selected);
+   const scopeText=await modal.innerText();
+   for(const index of fixture.selected){const cookie=inputCookies[index-1];assert.ok(scopeText.includes(cookie.partition.storeId));if(cookie.partitionKey)assert.ok(scopeText.includes(cookie.partitionKey.topLevelSite));}
+   for(const cookie of inputCookies)assert.ok(!scopeText.includes(cookie.value));
+  }else{
+   assert.ok((await modal.innerText()).includes('native_pending_a'));assert.ok(!(await modal.innerText()).includes('NATIVE_PENDING_SECRET'));
+   if(gecko)assert.ok((await modal.innerText()).includes('firefox-default / first.invalid'));
+  }
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await page.screenshot({path:evidence(`cookie-pending-native-${origin}-dark-${width}.png`)});
+  await page.screenshot({path:evidence(`cookie-pending-native-${origin}${fixture?'-partitions':''}-dark-${width}.png`)});
   await mButton('清除待应用记录').click();
   await page.getByRole('dialog').filter({hasText:'清除此版本的 Cookie 待应用记录？'}).last().getByRole('button',{name:'取消',exact:true}).click();
   assert.equal((await invoke('pending_cookies',{id,origin,requestId:randomUUID(),operation:{action:'inspect'}})).pending.version,saved.version);
@@ -80,17 +94,20 @@ try{
   const current=(await invoke('pending_cookies',{id,origin,requestId:randomUUID(),operation:{action:'inspect'}})).pending;
   assert.equal(current?.state,'applied');assert.equal(current.version,saved.version);
   const cookies=gecko?(await invoke('manage_cookies',{id,origin,requestId:randomUUID(),operation:{action:'list',reveal:true}})).records.map(row=>row.cookie):(await readCookieExport(invoke,{id,origin})).cookies;
-  assert.equal(cookies.find(c=>c.name==='native_pending_a')?.value,'NATIVE_PENDING_SECRET');
-  if(gecko)assert.equal(cookies.find(c=>c.name==='native_pending_b')?.partition?.firstPartyDomain,'first.invalid');
+  if(fixture)assertCookieRecords(cookies.filter(cookie=>cookie.name==='native_partition'),fixture.expected);
+  else{
+   assert.equal(cookies.find(c=>c.name==='native_pending_a')?.value,'NATIVE_PENDING_SECRET');
+   if(gecko)assert.equal(cookies.find(c=>c.name==='native_pending_b')?.partition?.firstPartyDomain,'first.invalid');
+  }
   await button('设置').click();await button('浅色').click();await button('完成').click();
   await button('网站与数据').click();await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
   await modal.getByText('已应用并核对，不会重复执行',{exact:true}).waitFor();
   assert.equal(await mButton('下次启动时应用').isDisabled(),true,'Running profiles keep next-start mode unavailable');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await page.screenshot({path:evidence(`cookie-pending-native-${origin}-light-${width}.png`)});
+  await page.screenshot({path:evidence(`cookie-pending-native-${origin}${fixture?'-partitions':''}-light-${width}.png`)});
   await mButton('关闭').click();
   await invoke('stop',{profileId:id,origin});
-  console.log(`COOKIE_PENDING_NATIVE_${origin}_${width}: PASS (300 KiB preview/stage; actual saved version/scope; no pre-start launch; keyboard confirmation; cancelled clear preserves version; ordinary Start and switch applies; independent browser readback; 2 themes; no overflow)`);
+  console.log(`COOKIE_PENDING_NATIVE_${origin}_${width}${fixture?'_PARTITIONS':''}: PASS (300 KiB preview/stage; actual saved version/scope; no pre-start launch; keyboard confirmation; cancelled clear preserves version; ordinary Start and switch applies; independent browser readback; 2 themes; no overflow)`);
  }else{
  await input.fill('Cookie: discarded=NATIVE_DISCARDED_SECRET');
  await modal.getByRole('tab').first().click();

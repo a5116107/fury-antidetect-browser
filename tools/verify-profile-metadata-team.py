@@ -133,8 +133,10 @@ def native_health(args, root, base):
                 command.append('--cookie-pending-only')
             if getattr(args,'gecko_team_native',False):
                 command.append('--gecko-team')
-            native_timeout=720 if getattr(args,'gecko_team_native',False) else 480 if args.handoff else 180
-            subprocess.run(command,check=True,timeout=native_timeout,env={**os.environ,'FURY_NATIVE_OWNER_PID':str(agent.desktop_pid),**({'FURY_WORKSPACE_INDEX':str(native_index)} if native_index else {})})
+            native_timeout=900 if getattr(args,'gecko_team_native',False) else 480 if args.handoff else 180
+            subprocess.run(command,check=True,timeout=native_timeout,env={**os.environ,'FURY_NATIVE_OWNER_PID':str(agent.desktop_pid),
+                **({'FURY_GECKO_NATIVE_HOME':str(agent.home)} if getattr(args,'gecko_team_native',False) else {}),
+                **({'FURY_WORKSPACE_INDEX':str(native_index)} if native_index else {})})
             assert supplier.calls==(['text','text','text'] if args.proxy_source else ['text']),'Only explicitly requested extractions'
             assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'} | ({'check.invalid:80'} if args.handoff else set())
             assert 'check.invalid:80' in exit.targets,'Browser health uses the same pinned exit'

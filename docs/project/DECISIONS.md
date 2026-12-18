@@ -5057,3 +5057,28 @@ Ruff/AST/diff pass; unchanged product code reuses the full Agent/Server/Clippy
 and native evidence. Own browsers/Agents/links/tmpfs PG are reclaimed. This
 closes the six-key team data and missing-store observations; their additional
 native matrix, Linux and combined FPI+CHIPS remain open, original totals retained.
+
+## 2026-12-19 — Close Windows native team pending container and CHIPS matrix
+
+Parameterize the existing Cookie panel verifier with six owned native records
+and three selected source rows. Use real checkboxes, keyboard confirmation,
+cancel, ordinary Start/Stop and both themes at1280/900. Seed the native fixture's
+container through its explicitly requested private BiDi endpoint; supply only
+the existing isolated profile root, no product endpoint or new dependency.
+Reuse one full-record assertion at the panel and independent member readback;
+reordering passes, while missing peers/lifetime/container/ancestor/Secure
+changes all fail in five separate guard counterexamples.
+
+The full native driver exits0 with both PARTITIONS rows and
+GECKO_TEAM_PENDING_PARTITIONS_NATIVE PASS, retaining the exact six fields,
+lifetimes and original login. Default/FPI, Chromium, revoke/rotation and
+same-WebView account/org regressions also pass. Light1280/dark900 screenshots
+visually show exact source rows/store/top-level scope and masked receipts.
+Reuse the qualified081aca13 Agent/4433fdec Server/3b98463b Desktop and actual
+DmmZaNwh entry; all identities independently match before the run. No rebuild.
+Ruff, Python/embedded Python AST, Node syntax and diff checks pass. Evidence is
+PRODUCT_MATURITY38.20.5, gecko-team-partitions-native-windows.log and the same
+pending artifacts. Own processes/links/tmpfs PG are reclaimed; original Docker
+and settings remain. Windows native six-key observation is complete; in-flight
+team cancellation, Linux, combined FPI+CHIPS and sensitive restrictions retain
+their original acceptance. Original task totals remain57=28V/20P/9pending.

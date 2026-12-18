@@ -4859,7 +4859,29 @@ CHIPS、容器普通、容器CHIPS三键。独立读回证明原字段和另三�
 摘要见同一 artifacts 的 `partition_qualification`。本次只扩原验证器，产品源码／
 二进制逐一校验等同797503c，复用上文Agent718／Server70／Clippy及原生实测，
 无重复构建或另一套夹具。新临时进程／核心链接／tmpfs PG均已回收。六身份为实际
-Agent／内核／加密交接的数据资格；其额外原生矩阵、Linux及FPI＋CHIPS组合仍开放。
+Agent／内核／加密交接的数据资格；额外原生矩阵结果如下，Linux及FPI＋CHIPS组合开放。
+
+原生六身份续验沿原 `verify-cookie-import-panel.mjs` 参数化自有样本：完整六行
+输入，实际复选框稀疏选三行；预览和已保存范围展示原容器／top-level身份，键盘
+确认／取消和正常Start／Stop仍走原按钮。双Desktop在1280／900及明暗下独立读回
+六键、原有效期与旁数据。只在自有native夹具传原资料根供BiDi创建容器和种子，
+不开放产品接口、增加依赖或修改用户真实资料；普通本机／Chromium样本原断言保留。
+
+最终原生续验退出0：`COOKIE_PENDING_NATIVE_team_{1280,900}_PARTITIONS` 和
+`GECKO_TEAM_PENDING_PARTITIONS_NATIVE` PASS，两个真实Desktop逐一核对六键全部字段、
+原有效期及登录。原默认／FPI、Chromium、撤权／密钥轮换、同WebView账户／组织
+隔离均回归通过。对900深色保存范围／1280浅色执行回执截图人工视觉核对，三条
+来源序号、容器及top-level范围完整可见，无横向溢出或值泄漏。完整记录核对器
+另用乱序正例及丢键／期限／容器／祖先位／Secure五种反例证明不误报PASS。
+
+命令复用上文完整native入口，省略 `--build-ui` 并将 `FURY_WORKSPACE_INDEX` 指向
+已验 `dist-win/gecko-endpoint-index.html`；Agent081aca13／Server4433fdec／Desktop
+3b98463b及入口逐一摘要一致，无重建。`gecko-team-partitions-native-windows.log`
+和 `gecko-team-pending/*-partitions-{dark,light}-{1280,900}.png` 保留最小证据，
+同一artifacts的 `partition_native_qualification` 绑定实际验证器摘要。Python
+Ruff／AST（含内嵌BiDi种子）、Node语法／diff通过；测试夹具所有者退出回收后
+无自有遗留进程／PG／核心链接，保留原Docker和用户设置。Windows团队六身份
+待应用原生分支完成；Linux、组合分区及原AG01敏感限制仍按原父验收开放。
 
 ```powershell
 python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --gecko-team-only

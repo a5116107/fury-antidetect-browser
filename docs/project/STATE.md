@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/20P/9pending; original acceptance retained.
-AG14 Win pending/session fix797503c synced(PM38.20.5);Agent/sidecar081aca13;Agent718(2oldIgnored)/PG70/strictClippy/full native1280/900 both cores PASS. Original session RED retained;privacy_level2->0. Six default/container/CHIPS keys, sparse three-key selection, lifetimes/member handoff/missing-store recovery now PASS(gecko-team-partitions-windows.log); product unchanged. No live commands; own fixtures reclaimed. Next: container/CHIPS native matrix; Linux after Ubuntu recovery. Sensitive/combined/cache waits remain. Keep Docker/no shared WSL restart;AG13 two-host/AG09 tracing choice open.
+AG14 Win pending/session797503c+six-keydata743bade synced(PM38.20.5). Agent081aca13/Desktop3b98463b unchanged;Agent718(2oldIgnored)/PG70/strictClippy PASS. Six-key native1280/900 light/dark/member handoff+both-core/revoke/rotation/account-org PASS(gecko-team-partitions-native-windows.log). No live commands; own fixtures reclaimed. Next: team pending in-flight cancellation/no-replay qualification; Linux after Ubuntu recovery. Sensitive/combined/cache waits remain. Keep Docker/no shared WSL restart;AG13 two-host/AG09 tracing choice open.
 Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own runtime fixtures reclaimed; unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -25,8 +25,8 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
 - AG14 XLSX and local Chromium pending/version/scope/cancel/once-start/partial
   Win/Linux verified (§38.20.1). Team Chromium authority/encrypted handoff/revocation
   verified on final Win/Linux service+Agent; both native team UIs pass (§§38.20.3–4).
-  Local Firefox Win/Linux PASS (§44.3); team Win default/FPI native+six-key
-  container/CHIPS data+missing-store PASS (§38.20.5); extra native/Linux/combined open.
+  Local Firefox Win/Linux PASS (§44.3); team Win default/FPI+six-key container/CHIPS
+  native1280/900 and missing-store PASS (§38.20.5); in-flight/Linux/combined open.
 - EW05–08 Chromium flows verified; Firefox exact-key CRUD/import/JSON export both
   OS (§40.4), native edit/delete/file save both OS (§40.5). Signed import paging
   avoids repeat jar reads (§44); final max-input p95 passes both OS/cores (§44.1).
