@@ -5103,3 +5103,22 @@ AST and diff pass; unchanged797503c product sources/081aca13 binary reuse the
 qualified full/native checks. Own browsers/Agents/links/tmpfs PG are reclaimed.
 This completes the team pending cancellation observation; mid-batch submitter
 revoke, Linux, combined partitions and sensitive restrictions remain separate.
+
+## 2026-12-19 — Qualify submitter revocation after real team Firefox writes
+
+Use one in-place interruption verifier for cancel and submitter revoke. In the
+revoke case remove only the saving member's manage_site_data after read-only
+native SQLite independently proves the first actual persistent batch; leave
+the executing owner authorised. Both cases pass25 applied/0 failed/975 not-run
+with exact cancelled/access_changed reasons. The revoked saver is denied queue
+inspection. Restoring rights and restarting the saver never replay a review;
+explicit clear permits normal member startup and exactly25 actual records,
+retaining original six-key/session/business data and the peer environment.
+
+gecko-team-pending-revoke-windows.log exits0 with both interruption results and
+all original two-Agent authority/data/recovery/partition/missing-store checks.
+Ruff/AST/diff and exact executing-source checks pass; same pending artifact
+metadata binds the run to unchanged qualified sources/binaries. All owned
+processes/links/tmpfs PG are reclaimed. Mid-batch team submitter revocation is
+complete; Gecko's actual native org-key rotation, Linux, combined partitions
+and sensitive restrictions retain their observations and original totals.

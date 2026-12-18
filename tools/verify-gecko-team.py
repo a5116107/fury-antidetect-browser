@@ -383,59 +383,73 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
             peer_unchanged()
             print('GECKO_TEAM_PENDING_MISSING_STORE: PASS (absent container stops with zero applied; submitter restart cannot replay; explicit cancel releases startup; no default-store fallback; exact encrypted original data retained)', flush=True)
 
-            cancel_cookies = [{**selection[0], 'domain': f'cancel-{index // 100}.invalid',
-                'name': f'team_cancel_{index}', 'value': f'CANCEL_PRIVATE_{index}',
-                'expires': int(time.time()) + 3600} for index in range(1000)]
-            staged = queue(second, member['token'], prepare(cancel_cookies, range(1, len(cancel_cookies) + 1)))['pending']
-            held = lease(token)
+            def interrupt_pending(kind):
+                prefix = f'team_{kind}_'
+                cookies = [{**selection[0], 'domain': f'{kind}-{index // 100}.invalid',
+                    'name': f'{prefix}{index}', 'value': f'{kind.upper()}_PRIVATE_{index}',
+                    'expires': int(time.time()) + 3600} for index in range(1000)]
+                staged = queue(second, member['token'], prepare(cookies, range(1, len(cookies) + 1)))['pending']
+                held = lease(token)
 
-            def progress(actor=token, cancel=False, request_id=staged['version']):
-                return first.call('profile.cookies.cancel' if cancel else 'profile.cookies.status',
-                    dict(id=identifier, server=dict(url=base, token=actor), request_id=request_id))
+                def progress(actor=token, cancel=False, request_id=staged['version']):
+                    return first.call('profile.cookies.cancel' if cancel else 'profile.cookies.status',
+                        dict(id=identifier, server=dict(url=base, token=actor), request_id=request_id))
 
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                pending = pool.submit(first.call, 'profile.launch', {**request(token, held), 'cdp': False}, True, 'cp.needsReview')
+                try:
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                        pending = pool.submit(first.call, 'profile.launch', {**request(token, held), 'cdp': False}, True, 'cp.needsReview')
 
-                def cancellable():
-                    state = progress()
-                    assert not pending.done(), 'The actual team import must reach a cancellable phase'
-                    operation = state.get('operation', {})
-                    if not (operation.get('can_cancel') and operation.get('stage') == 'exchanging'):
-                        return False
-                    database = first.home / 'profiles' / identifier / 'cookies.sqlite'
-                    with contextlib.closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=.1)) as db:
-                        count = db.execute("SELECT count(*) FROM moz_cookies WHERE name GLOB 'team_cancel_*'").fetchone()[0]
-                    return count > 0
+                        def first_write():
+                            state = progress()
+                            assert not pending.done(), 'The actual team import must reach a cancellable phase'
+                            operation = state.get('operation', {})
+                            if not (operation.get('can_cancel') and operation.get('stage') == 'exchanging'):
+                                return False
+                            database = first.home / 'profiles' / identifier / 'cookies.sqlite'
+                            with contextlib.closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=.1)) as db:
+                                count = db.execute('SELECT count(*) FROM moz_cookies WHERE name GLOB ?', (prefix + '*',)).fetchone()[0]
+                            return count > 0
 
-                WAIT(cancellable, 'Team next-start import exposes the original cancellable request', 60)
-                assert progress(member['token'], cancel=True)['active'] is False, 'Another actor cannot cancel the owner request'
-                assert progress(cancel=True, request_id=str(uuid.uuid4()))['active'] is False, 'A stale request cannot cancel this import'
-                assert progress(cancel=True)['operation']['cancel_requested'] is True
-                pending.result(timeout=60)
-            review = inspect()
-            outcome = review['outcome']
-            assert review['state'] == 'needs_review' and review['version'] == staged['version']
-            assert outcome['reason'] in ('cancelled', 'ck.cancelled'), 'The receipt must report this cancellation, not an unrelated capacity or transport error'
-            assert outcome['applied'] + outcome['failed'] + outcome['not_run'] == len(cancel_cookies)
-            assert 0 < outcome['applied'] < len(cancel_cookies) and outcome['not_run'] > 0
-            assert identifier not in first.call('status')['running'] and progress()['active'] is False
-            release(token, target, held)
-            second.stop()
-            second.start()
-            held = lease(member['token'])
-            second.call('profile.launch', request(member['token'], held), error=True, code='cp.needsReview')
-            release(member['token'], target, held)
-            assert inspect()['outcome'] == outcome, 'Restart cannot reinterpret or replay a cancelled outcome'
-            clear(review)
-            opened, _ = launch(second, member['token'])
-            cancelled_rows = [row['cookie'] for row in records(second, member['token']) if row['cookie']['name'].startswith('team_cancel_')]
-            assert len(cancelled_rows) == outcome['applied'], 'Actual encrypted handoff matches the recorded applied count'
-            assert all(row['value'] == f"CANCEL_PRIVATE_{row['name'].removeprefix('team_cancel_')}" for row in cancelled_rows)
-            check_partitions(second, member['token'])
-            data(opened, expected='GECKO_UNSYNCED_AUTH')
-            stop(second)
-            peer_unchanged()
-            print(f"GECKO_TEAM_PENDING_CANCEL: PASS (actual 1000-row startup; actor/request fences; accepted cancellation; applied={outcome['applied']} failed={outcome['failed']} not_run={outcome['not_run']}; closed run and released request; restart no replay; independent member actual count equals receipt; original six-key/business data and peer retained)", flush=True)
+                        WAIT(first_write, 'Team next-start import exposes actual writes under the original cancellable request', 60)
+                        if kind == 'cancel':
+                            assert progress(member['token'], cancel=True)['active'] is False, 'Another actor cannot cancel the owner request'
+                            assert progress(cancel=True, request_id=str(uuid.uuid4()))['active'] is False, 'A stale request cannot cancel this import'
+                            assert progress(cancel=True)['operation']['cancel_requested'] is True
+                        else:
+                            permissions([right for right in full if right != 'manage_site_data'])
+                        pending.result(timeout=60)
+                    if kind == 'revoke':
+                        queue(second, member['token'], dict(action='inspect'), code='ck.accessChanged')
+                finally:
+                    permissions(full)
+                review = inspect()
+                outcome = review['outcome']
+                assert review['state'] == 'needs_review' and review['version'] == staged['version']
+                reasons = ('cancelled', 'ck.cancelled') if kind == 'cancel' else ('access_changed', 'ck.accessChanged')
+                assert outcome['reason'] in reasons, 'The receipt must report the actual interruption, not a capacity or transport error'
+                assert outcome['applied'] + outcome['failed'] + outcome['not_run'] == len(cookies)
+                assert 0 < outcome['applied'] < len(cookies) and outcome['not_run'] > 0
+                assert identifier not in first.call('status')['running'] and progress()['active'] is False
+                release(token, target, held)
+                second.stop()
+                second.start()
+                held = lease(member['token'])
+                second.call('profile.launch', request(member['token'], held), error=True, code='cp.needsReview')
+                release(member['token'], target, held)
+                assert inspect()['outcome'] == outcome, 'Restart cannot reinterpret or replay an interrupted outcome'
+                clear(review)
+                opened, _ = launch(second, member['token'])
+                written = [row['cookie'] for row in records(second, member['token']) if row['cookie']['name'].startswith(prefix)]
+                assert len(written) == outcome['applied'], 'Actual encrypted handoff matches the recorded applied count'
+                assert all(row['value'] == f"{kind.upper()}_PRIVATE_{row['name'].removeprefix(prefix)}" for row in written)
+                check_partitions(second, member['token'])
+                data(opened, expected='GECKO_UNSYNCED_AUTH')
+                stop(second)
+                peer_unchanged()
+                print(f"GECKO_TEAM_PENDING_{kind.upper()}: PASS (actual 1000-row startup; first real batch independently observed; applied={outcome['applied']} failed={outcome['failed']} not_run={outcome['not_run']}; exact interruption reason; closed run and released request; restart no replay; independent member actual count equals receipt; original six-key/business data and peer retained)", flush=True)
+
+            interrupt_pending('cancel')
+            interrupt_pending('revoke')
             stop(first, peer)
             assert all(not agent.call('profiles.list') for agent in agents), 'Team runs do not populate either local inventory'
             print('GECKO_TEAM_PENDING: PASS (real encrypted shared queue; masked default/FPI selection and wrong-key scope; zero offline proxy/browser; explicit confirmation/cancel; submitter revoke stops owner startup; submitting Agent restart; ordinary private bridge applies once; exact partition and later-edit handoff; original page/LS/IDB/Cookie and peer retained)', flush=True)

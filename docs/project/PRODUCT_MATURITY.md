@@ -4900,6 +4900,18 @@ Cookie数量须等于已核对执行数，六身份及原站点数据保持。�
 回归也通过。摘要见同一artifacts的 `pending_cancel_qualification`；只扩原验证器，
 原产品构建及全套／原生证据继续复用，Ruff／AST／diff通过，全部自有资源回收。
 
+最后补齐同一路径的首批后撤权：取消／撤权共用真实写入观察与回执读回，撤销的
+是保存者member的manage_site_data，执行者owner保持原权限。要求owner停止后项、
+needs_review和access_changed、部分计数与独立成员读回一致，恢复权限／重启都
+不自动重放；显式清除后保留原数据。复用原actor／lease和每批复核，无产品改动。
+
+取消／撤权共用回归已退出0：两者均在独立观察首批后得到25已执行／0失败／975
+未执行；原因分别cancelled／access_changed。撤权期间保存者读队列被拒绝，恢复
+权限及重启后仍需核对而不重放，另一客户端实际25条与回执相符，原六身份／会话／
+业务页／LS／IDB和旁环境保留。证据 `gecko-team-pending-revoke-windows.log` 与同一
+artifacts的 `pending_revoke_qualification`；只复用一个中断验证函数，避免复制两套
+取消／撤权恢复逻辑。Ruff／AST／diff及自有资源回收通过，产品源码／构建未改变。
+
 ```powershell
 python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --gecko-team-only
 python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --launch-restrictions-only --desktop target/debug/fury-desktop.exe --handoff --gecko-team-native --build-ui
