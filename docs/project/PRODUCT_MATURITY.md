@@ -3946,6 +3946,18 @@ Desktop `fa7fe6e027923fefcd60ba483ca947a8b91082bcbc5062430a83e0053eca3399`，
 实际内嵌入口 `index-CO6BBUBt.js`。当前 Windows 缺陷完成，Linux 新路径实际复验
 仍待 Ubuntu 恢复；原有 Firefox 团队、签名 XPI、Playwright 与完整分区资格继续开放。
 
+继续签名 XPI 资格时，当前内核自带 UBO 1.75.4 的 658 项签名文件摘要核对发现仅
+`js/background.js` 不符；将该目录重打包后，原生永久安装拒绝、临时安装可用。
+这证明该修改包不满足永久安装签名，不能据此外推原始签名 XPI 也不受支持。
+AMO `api/v5/addons/addon/ublock-origin/` 本机响应 HTTP451；发行者 GitHub
+`gorhill/uBlock` 标签 1.75.4 元数据可读，原始签名包公布大小 6,343,923B／
+SHA256 `e2df503cce7cf5069130618c349695f62bdddb9eb8c189156d027269ae4ae267`。
+普通发行下载超时，asset API 本次取样超时后结束确切自有下载子进程，未落入半包。
+原始包永久安装／重开隔离仍未验证；开发者取得与公布哈希一致的发行签名包后
+执行该观察。继续其他原 AG01 限权／AG02–04 依赖工作，不把该单次资源取样或
+Linux 等待写成全局停工。最小摘要 `dist-win/gecko-xpi-qualification.json`；
+未修改内核原文件、关闭签名检查或把第三方包纳入产品依赖。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

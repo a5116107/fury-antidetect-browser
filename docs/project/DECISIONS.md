@@ -4853,3 +4853,19 @@ protected historical deletes remain unchanged. Linux actual revalidation waits
 for Ubuntu restoration without restarting Docker/shared WSL. AG01 full Firefox
 qualification and original57=28V/19P/10pending remain open; no installation,
 external migration or deployment occurred. See PRODUCT_MATURITY §38.15.7.
+
+## 2026-12-18 — Signed Firefox extension qualification remains distinct
+
+The pinned159 bundled UBO1.75.4 retains signature metadata but one of658 signed
+files, js/background.js, differs from its manifest digest. Native BiDi rejects
+permanent installation of that repack and accepts temporary installation. Do
+not label all publisher-signed XPIs unsupported from a modified specimen.
+AMO's addon API returned451 locally. The publisher's GitHub release metadata
+provides the original signed artifact size6343923/SHAe2df503cce7cf506; ordinary
+download timed out, and the asset-API attempt was stopped after its total sample
+window. Its exact owned Python child44772/parent40544 exited; no partial artifact
+was written. The original package installation/reopen result remains unknown
+until the developer obtains the digest-matching publisher artifact. Metadata
+and local manifest results stay in dist-win/gecko-xpi-qualification.json.
+No signature-disable setting, modified core or new product dependency is added.
+This single resource wait does not freeze other original Firefox/security work.
