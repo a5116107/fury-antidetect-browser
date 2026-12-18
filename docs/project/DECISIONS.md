@@ -4945,3 +4945,26 @@ under dist-win; no alternate tool, move or retry to bypass the rejection:
 
 Host/operator owns release of the original deletion restriction. This wait
 affects those scratch files only; keep prior protected paths and Docker intact.
+
+## 2026-12-19 — Qualify the native Gecko control privilege boundary
+
+Extend the existing Cookie lifecycle verifier in place for the control added
+by38932c3. Do not expose another product endpoint or relax Firefox team gates.
+Under inherited system/native-controller opt-ins, actual Camoufox159 Windows
+returns its exact profile and ordinary content title to the native inspector,
+but rejects browser-system script execution with unsupported operation. Delete
+only that inspection session, then exercise the existing BiDi flows again.
+For ordinary non-debug startup, independently query the real parent/child
+network connections after profile initialization: no listener or new native
+port marker appears, despite the injected controller variables. The held stale
+BiDi marker is left intact and never trusted as the ordinary run's endpoint.
+
+The full private-bridge run exits0, including exact six-identity Cookie changes,
+signed import/export, failure/oversize recovery, cancellation, two-hop lease,
+peer preservation and owner cleanup. Evidence/command and identities live in
+PRODUCT_MATURITY38.15.10 and dist-win/gecko-control-scope-{windows.log,artifacts.json}.
+Ruff E9/F, AST and diff checks pass. Production Rust/artifacts are unchanged;
+reuse38932c3/Agent33ac6f7f717 passed2 old ignored/strictClippy/native-desktop
+evidence, rather than rerunning the same broad suite for a verifier-only edit.
+This completes this Windows native-control observation, not all AG01/AG02
+browser restrictions, Ubuntu qualification or original57-task acceptance.

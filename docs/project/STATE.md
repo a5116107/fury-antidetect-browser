@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main; one worktree. Commit/push authorized; install/deploy separate.57=28V/19P/10pending; original acceptance retained.
-AG01 signed-XPI+session retention Windows PASS(PM38.15.8-.9): profile-verified native Quit; captured ports/stale/inherited isolation; native1280/900 Stop/start/pages/Cookies/peer PASS. Agent=sidecar33ac6f7f/Desktopfa7fe6e0/entryCO6BBUBt;717/0failed/2oldIgnored; strictClippy, dual-core lifecycle and full private bridge PASS. Next source sync then AG01 limits/AG02-04; product gates retained. Permissions/partition/cache wipe open. Linux waits Ubuntu; keep Docker/no shared WSL restart. AG13 two-host/AG09 tracing choice open;AG11 verified.
+38932c3 Fork synced. AG01 signed-XPI/session/native-control Windows PASS(PM38.15.8-.10): exact profile/content; native system execution denied; ordinary parent/child no inherited listener; full private bridge PASS. Native1280/900 Stop/start/pages/Cookies/peer PASS. Agent=sidecar33ac6f7f/Desktopfa7fe6e0/entryCO6BBUBt;717/0failed/2oldIgnored; strictClippy. Next AG01 sensitive restrictions/AG02 encrypted handoff; product gates retained. Permissions/partition/cache wipe open. Linux waits Ubuntu; keep Docker/no shared WSL restart. AG13 two-host/AG09 tracing choice open;AG11 verified.
 Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own runtime fixtures reclaimed; unknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -49,7 +49,8 @@ Protected deletes: prior DECISIONS paths and nine dist-win/gecko-session-{upstre
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
 - AG01–04 startup/system/config/team launch and extension copy/endpoint isolation
   Windows PASS (§§38.15–.7). Signed-XPI+normal session retention Windows/native
-  PASS (§§38.15.8–.9); product gates retained. Complete dual-platform qualification,
+  PASS (§§38.15.8–.10; native control scope/ordinary no-listener PASS); product gates retained.
+  Complete dual-platform qualification,
   encrypted team handoff/permissions, extension management/Playwright/page flows.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.

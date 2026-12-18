@@ -12,6 +12,7 @@ import stat
 import subprocess
 from pathlib import Path
 import runpy
+import socket
 import time
 import uuid
 
@@ -25,7 +26,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify_gecko_system_scope(launched):
+def verify_gecko_system_scope(launched, profile_dir):
     wire = WS(launched["ws_endpoint"], timeout=10)
     try:
         wire.call("session.new", {"capabilities": {}})
@@ -48,6 +49,54 @@ def verify_gecko_system_scope(launched):
             wire.call("session.end")
         wire.close()
     print("GECKO_SYSTEM_ACCESS_ISOLATION: PASS (inherited opt-in stripped; no native privileged contexts or Services; ordinary content/script access retained)", flush=True)
+    port = int((profile_dir / "MarionetteActivePort").read_text(encoding="ascii"))
+    assert 0 < port <= 65535
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as connection, connection.makefile("rwb", buffering=0) as stream:
+        def reply():
+            size = bytearray()
+            while True:
+                byte = stream.read(1)
+                assert byte, "Native control closes partial messages"
+                if byte == b":":
+                    break
+                assert byte.isdigit() and len(size) < 6, "Native control length is bounded"
+                size.extend(byte)
+            count = int(size)
+            assert 0 < count <= 65536
+            body = bytearray()
+            while len(body) < count:
+                part = stream.read(count - len(body))
+                assert part, "Native control closes partial bodies"
+                body.extend(part)
+            return json.loads(body)
+
+        sequence = 0
+
+        def command(method, params=None):
+            nonlocal sequence
+            sequence += 1
+            body = json.dumps([0, sequence, method, params or {}]).encode()
+            connection.sendall(str(len(body)).encode() + b":" + body)
+            row = reply()
+            assert isinstance(row, list) and len(row) == 4 and row[:2] == [1, sequence], "Exact native command response"
+            return row[2], row[3]
+
+        greeting = reply()
+        assert greeting["applicationType"] == "gecko" and greeting["marionetteProtocol"] == 3
+        error, session = command("WebDriver:NewSession", {"capabilities": {"alwaysMatch": {"acceptInsecureCerts": False}}})
+        assert error is None, "Owned native content session is available"
+        try:
+            assert Path(session["capabilities"]["moz:profile"]).resolve() == profile_dir.resolve()
+            error, title = command("WebDriver:GetTitle")
+            assert error is None and isinstance(title["value"], str), "Ordinary native content remains readable"
+            error, _ = command("Marionette:SetContext", {"value": "chrome"})
+            if error is None:
+                error, _ = command("WebDriver:ExecuteScript", {"script": "return typeof globalThis.Services", "args": []})
+            assert error and error["error"] == "unsupported operation", "Native control must reject browser-system execution"
+        finally:
+            error, _ = command("WebDriver:DeleteSession")
+            assert error is None, "Release only this native inspection session"
+    print("GECKO_NATIVE_CONTROL_SCOPE: PASS (exact owned profile; ordinary content allowed; browser-system execution refused; inspection session released)", flush=True)
 
 
 def verify_gecko_endpoint(args, agent, home, target, peer, opened):
@@ -101,6 +150,14 @@ def verify_gecko_endpoint(args, agent, home, target, peer, opened):
             assert marker.read_bytes() == old
             ordinary = agent.call("profile.launch", dict(id=target, cdp=False, headless=False))
             assert not ordinary.get("ws_endpoint") and not ordinary.get("bidi_endpoint")
+            import psutil
+            browser = psutil.Process(ordinary["pid"])
+            wait = runpy.run_path(str(HERE / "verify-backup.py"))["wait"]
+            wait(lambda: browser.children() and (root / "prefs.js").is_file(), "Ordinary native browser reaches profile startup", 20)
+            assert not (root / "MarionetteActivePort").exists(), "An inherited opt-in cannot start the native listener"
+            for process in [browser, *browser.children(recursive=True)]:
+                with contextlib.suppress(psutil.NoSuchProcess):
+                    assert not any(row.status == psutil.CONN_LISTEN for row in process.net_connections(kind="inet")), "Ordinary browser has no inherited control listener"
             agent.call("profile.stop", dict(id=target))
             peer_unchanged()
         finally:
@@ -344,6 +401,8 @@ def run(args):
         # A host-side test/development opt-in must never expand a product run.
         agent.env.pop("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS", None)
         agent.env["mOz_ReMoTe_AlLoW_sYsTeM_aCcEsS" if os.name == "nt" else "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS"] = "1"
+        agent.env.update(MOZ_MARIONETTE="1", MOZ_MARIONETTE_PREF_STATE_ACROSS_RESTARTS=json.dumps({
+            "marionette.port": front.server_address[1], "marionette.prefs.recommended": True}))
         # Assign to the subprocess dictionary: Windows os.environ uppercases
         # names and would hide the mixed-case inherited-chunk regression.
         for key in ("camou_config_2", "cAmOu_PrEfS_2"):
@@ -414,7 +473,7 @@ def run(args):
                     agent.call("profiles.upsert", saved)
                 launched = agent.call("profile.launch", dict(id=ids[0], cdp=True, headless=True))
                 if engine == "GECKO":
-                    verify_gecko_system_scope(launched)
+                    verify_gecko_system_scope(launched, home / "profiles" / ids[0])
                     print("GECKO_INHERITED_CONFIG_ISOLATION: PASS (stale config/pref chunks stripped; current profile endpoint and ordinary content access retained)", flush=True)
                     lease_before = pool_member()
                     verify_gecko_endpoint(args, agent, home, ids[1], ids[0], launched)

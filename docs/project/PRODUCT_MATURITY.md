@@ -4066,6 +4066,40 @@ SHA256=`33ac6f7f5d48a21729277f9babb34361e43aca5a0ace5e451fd7bf277ac72b9c`；
 2026-12-19 条目。该等待只影响对应 scratch 清理；Ubuntu、AG01 权限资格和
 AG03 产品管理完整验收保留，原全局 57=28V/19P/10pending 不变。
 
+#### 38.15.10 AG01 原生退出控制的权限资格（2026-12-19）
+
+承接 §38.15.9 新的原生退出连接与原 AG01 限权矩阵，沿现有 Cookie 生命周期验证器
+补齐真实控制协议资格，不增加产品权限或任意命令入口。向隔离 Agent 注入继承的
+系统访问与原生控制环境变量，普通非调试启动须不生成控制标志或监听端口；正常
+自动化启动只使用当前 profile 的新端点。原生会话核对精确目录，普通 content 可读，
+请求 chrome 系统上下文须由内核拒绝，结束检查会话后原 BiDi 页面、Cookie、正常
+关闭／重开和另一环境保留。已有 BiDi 系统隔离继续复用其原观察；原生新边界分别
+记录，不以只有源码或标志文件证明实际权限。检查失败先记录真实返回类别，不读取
+真实用户目录或秘密。Windows 先执行聚焦真实资格与回归；Ubuntu 保留既有恢复条件。
+
+Windows 完整资格与私有桥接组合退出 0。新原生会话独立读回精确 profile 路径和
+普通 content 标题；切换 chrome／尝试仅返回 `typeof globalThis.Services` 的脚本，
+被实际内核以 `unsupported operation` 拒绝。结束此检查会话后，原 BiDi Cookie
+精确导入、六种同名身份、签名导出、失败恢复／超限回收、取消、双跳租约、页面和
+另一环境保留均通过。带继承原生控制变量的普通有窗口启动到达 profile 初始化后，
+未生成 `MarionetteActivePort`；独立查询真实父子进程网络连接，无监听端口；正常
+Stop 后另一环境页面／Cookie 仍保留。非调试检查复用原不可删旧 BiDi 标志夹具，
+不读取或连接该陈旧文件指向的另一环境。最终 `EW04_REAL_CLEANUP: PASS`。
+
+```powershell
+python -B tools/verify-cookie-lifecycle.py --agent target/debug/fury-agent.exe `
+  --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" `
+  --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --gecko-bridge
+```
+
+关键真实输出 `GECKO_NATIVE_CONTROL_SCOPE: PASS`、`GECKO_LOCKED_ENDPOINT: PASS`、
+`GECKO_COOKIE_BRIDGE_LIFECYCLE: PASS`、`EW04_REAL_CLEANUP: PASS`；日志
+`dist-win/gecko-control-scope-windows.log`，源码／实际产物身份
+`gecko-control-scope-artifacts.json`。Ruff E9/F、Python AST 与 diff 检查通过。
+本项仅原位增强既有验证器，无生产源码变化；复用 38932c3／Agent33ac6f7f 的
+717 通过／2 既有忽略、严格 Clippy 和原生桌面结果，不重复长套件。不将原生退出
+控制资格扩写为 Firefox 团队敏感限制或全部 AG01 完成；原父任务数不变。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、
