@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG14 Linux final Gecko+Chromium GTK and full data,finalWin data all exit0:cancel+revoke each25/0/975,SQLite+member counts,6keys/LS/IDB PASS.Cleanup68 tests:Win49+19skip/Linux53+15skip;AST/Ruff PASS.PM38.20.5/artifacts bind final source+binary+failure evidence;delivery follows current Git HEAD/Fork policy.Combined remains separate.Next original ready branch:AG15 media/credential design against AG01/PM08;do not inflate totals.AG13 physical2host waits access;no install/WSL restart.Own f998705c auto-removed;fd68170 image+cache retained;protected scratch unchanged.
+04758b8 Fork synced;AG14 Linux final Gecko+Chromium GTK/full data and finalWin data exit0:cancel+revoke25/0/975,SQLite=member counts,6keys/LS/IDB PASS.Cleanup68:Win49+19skip/Linux53+15skip;AST/Ruff PASS.PM38.20.5/artifacts bind sources/binaries/failures.Combined separate.AG15 media semantics asked;credential tokens schema-only,not runtime.Next:qualify trusted target-bound fill against AG01,PM38.25;no sensitive ordinary-form unblocking.AG13 physical2host waits access;no install/WSL restart.Own f998705c auto-removed;fd68170 image+cache retained;protected scratch unchanged.
 Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion blocked-by-policy.Host releases original delete;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -66,8 +66,8 @@ Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion
   EW24 editor zoom24/24 and selection4/4 both OS PASS (EW§44.22.1).
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
-  AG15 dual-core image/
-  video controls/site exceptions and domain/frame/focus/one-time credential fill open.
+  AG15 media semantics wait user reply; dual-core/site exceptions and trusted
+  target-bound one-time credential fill remain developer work (§38.25).
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
