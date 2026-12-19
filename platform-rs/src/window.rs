@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Narrow native activation of windows belonging to a still-owned child.
+//! Narrow native window requests belonging to a still-owned child.
 //! No titles, command execution, CDP, or desktop-policy bypasses.
 use std::process::Child;
 
@@ -52,6 +52,13 @@ pub fn activate(child: &Child) -> Activation {
         let _ = child;
         Activation::Unsupported
     }
+}
+
+/// Ask only the owned Linux browser windows to close. No signal fallback:
+/// Firefox's default SIGHUP exits without flushing recently written storage.
+#[cfg(target_os = "linux")]
+pub fn request_close(child: &Child) -> bool {
+    x11::request_close(child)
 }
 
 #[cfg(windows)]
@@ -186,7 +193,7 @@ mod x11 {
         ptr,
     };
     use x11_dl::xlib;
-    // Xlib's error handler is process-wide. Only the agent invokes activation;
+    // Xlib's error handler is process-wide. Only the agent invokes requests;
     // serialize its short connections and restore the prior handler on exit.
     static DISPLAY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     unsafe extern "C" fn ignore_raced_window(
@@ -261,31 +268,77 @@ mod x11 {
         }
         out
     }
-    pub fn activate(child: &Child) -> Activation {
+    fn with_display<T>(action: impl FnOnce(&xlib::Xlib, *mut xlib::Display) -> T) -> Option<T> {
         if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
             || std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
         {
-            return Activation::Unsupported;
+            return None;
         }
         let _guard = DISPLAY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(api) = xlib::Xlib::open() else {
-            return Activation::Unsupported;
+            return None;
         };
         let raw = unsafe { (api.XOpenDisplay)(ptr::null()) };
         if raw.is_null() {
-            return Activation::Unsupported;
+            return None;
         }
         let display = Display { api: &api, raw };
         let prior = unsafe { (api.XSetErrorHandler)(Some(ignore_raced_window)) };
-        let result = (|| unsafe {
+        let result = action(&api, raw);
+        unsafe {
+            (api.XSync)(raw, 0);
+            (api.XSetErrorHandler)(prior);
+        }
+        drop(display);
+        Some(result)
+    }
+
+    unsafe fn belongs(api: &xlib::Xlib, raw: *mut xlib::Display, window: c_ulong,
+        child: &Child, identity: &(u32, u64, std::path::PathBuf)) -> bool {
+        let atom = unsafe { (api.XInternAtom)(raw, c"_NET_WM_PID".as_ptr(), 0) };
+        let pid = unsafe { property(api, raw, window, atom, xlib::XA_CARDINAL) }
+            .first().copied().and_then(|pid| u32::try_from(pid).ok());
+        pid.is_some_and(|pid| process_identity(pid).is_some_and(|seen| {
+            (pid == child.id() && &seen == identity)
+                || (seen.0 == child.id() && seen.1 >= identity.1 && seen.2 == identity.2)
+        }))
+    }
+
+    pub fn request_close(child: &Child) -> bool {
+        with_display(|api, raw| unsafe {
+            let Some(identity) = process_identity(child.id()) else { return false; };
+            let root = (api.XDefaultRootWindow)(raw);
+            let atom = |s: &str| (api.XInternAtom)(raw, CString::new(s).unwrap().as_ptr(), 0);
+            let protocols = atom("WM_PROTOCOLS");
+            let delete = atom("WM_DELETE_WINDOW");
+            let mut posted = false;
+            for window in property(api, raw, root, atom("_NET_CLIENT_LIST_STACKING"), xlib::XA_WINDOW) {
+                if !belongs(api, raw, window, child, &identity)
+                    || !property(api, raw, window, protocols, xlib::XA_ATOM).contains(&delete) { continue; }
+                let mut event: xlib::XEvent = std::mem::zeroed();
+                event.client_message = xlib::XClientMessageEvent {
+                    type_: xlib::ClientMessage, serial: 0, send_event: 1, display: raw,
+                    window, message_type: protocols, format: 32, data: xlib::ClientMessageData::new(),
+                };
+                event.client_message.data.set_long(0, delete as c_long);
+                event.client_message.data.set_long(1, xlib::CurrentTime as c_long);
+                posted = (api.XSendEvent)(raw, window, 0, xlib::NoEventMask, &mut event) != 0 || posted;
+            }
+            (api.XFlush)(raw);
+            posted
+        }).unwrap_or(false)
+    }
+
+    pub fn activate(child: &Child) -> Activation {
+        with_display(|api, raw| unsafe {
             let root = (api.XDefaultRootWindow)(raw);
             let atom = |s: &str| (api.XInternAtom)(raw, CString::new(s).unwrap().as_ptr(), 0);
             let active = atom("_NET_ACTIVE_WINDOW");
-            if !property(&api, raw, root, atom("_NET_SUPPORTED"), xlib::XA_ATOM).contains(&active) {
+            if !property(api, raw, root, atom("_NET_SUPPORTED"), xlib::XA_ATOM).contains(&active) {
                 return Activation::Unsupported;
             }
             let clients = property(
-                &api,
+                api,
                 raw,
                 root,
                 atom("_NET_CLIENT_LIST_STACKING"),
@@ -297,25 +350,12 @@ mod x11 {
             let Some(identity) = process_identity(child.id()) else {
                 return Activation::NoWindow;
             };
-            let belongs = |window| {
-                let pid = property(&api, raw, window, atom("_NET_WM_PID"), xlib::XA_CARDINAL)
-                    .first()
-                    .copied()
-                    .and_then(|pid| u32::try_from(pid).ok());
-                pid.is_some_and(|pid| {
-                    process_identity(pid).is_some_and(|seen| {
-                        (pid == child.id() && seen == identity)
-                            || (seen.0 == child.id()
-                                && seen.1 >= identity.1
-                                && seen.2 == identity.2)
-                    })
-                })
-            };
+            let belongs = |window| belongs(api, raw, window, child, &identity);
             let Some(window) = clients.into_iter().rev().find(|window| belongs(*window)) else {
                 return Activation::NoWindow;
             };
             let foreground = || {
-                property(&api, raw, root, active, xlib::XA_WINDOW)
+                property(api, raw, root, active, xlib::XA_WINDOW)
                     .first()
                     .copied()
             };
@@ -335,7 +375,7 @@ mod x11 {
             };
             event.client_message.data.set_long(0, 1); // application, not a pager
             let user_time = property(
-                &api,
+                api,
                 raw,
                 window,
                 atom("_NET_WM_USER_TIME"),
@@ -367,13 +407,7 @@ mod x11 {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             Activation::AwaitingActivation
-        })();
-        unsafe {
-            (api.XSync)(raw, 0);
-            (api.XSetErrorHandler)(prior);
-        }
-        drop(display);
-        result
+        }).unwrap_or(Activation::Unsupported)
     }
 
     #[test]
@@ -399,10 +433,13 @@ mod x11 {
             .unwrap();
         std::env::set_var("XDG_SESSION_TYPE", "wayland");
         assert_eq!(activate(&child), Activation::Unsupported);
+        assert!(!request_close(&child));
         std::env::set_var("XDG_SESSION_TYPE", "x11");
         std::env::remove_var("WAYLAND_DISPLAY");
         std::env::set_var("DISPLAY", "fury-fixture-absent-display:9999");
         assert_eq!(activate(&child), Activation::Unsupported);
+        assert!(!request_close(&child));
+        assert!(child.try_wait().unwrap().is_none(), "No display must not send a destructive signal");
         child.kill().unwrap();
         child.wait().unwrap();
     }

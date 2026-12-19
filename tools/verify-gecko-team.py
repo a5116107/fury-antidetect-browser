@@ -92,7 +92,7 @@ def verify(api, owner, member, home, base, args):
 
         def evaluate(client, page, expression):
             result = client.call('script.evaluate', dict(expression=expression, target=dict(context=page), awaitPromise=True))
-            assert result['type'] == 'success', 'Ordinary team content script succeeds'
+            assert result['type'] == 'success', 'Ordinary team content script failed: ' + str(result.get('exceptionDetails', {}).get('text', 'no exception detail'))
             return result['result'].get('value')
 
         def data(opened, value=None, expected=None, profile=target):
@@ -128,6 +128,28 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
             assert result['stopped'] and result['forced'] is False
             if uploaded:
                 assert result['uploaded_version'] >= 1, 'Normal close publishes an encrypted version'
+            return result
+
+        def storage_snapshot(agent):
+            root = agent.home / 'profiles' / identifier / 'storage'
+            result = {}
+            for path in sorted(root.rglob('*')):
+                relative = path.relative_to(root).as_posix()
+                if path.is_dir():
+                    result[relative] = 'directory'
+                elif path.is_file():
+                    value = [path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest()]
+                    if path.suffix != '.sqlite':
+                        result[relative] = value
+                        continue
+                    try:
+                        with contextlib.closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=0)) as database:
+                            tables = database.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()
+                            if ('object_store',) in tables:
+                                tables = database.execute('SELECT name FROM object_store ORDER BY name').fetchall()
+                    except sqlite3.OperationalError as error:
+                        tables = str(error)
+                    result[relative] = [*value, tables]
             return result
 
         try:
@@ -177,6 +199,7 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
             opened, _ = launch(first, token)
             data(opened, 'GECKO_OWNER_AUTH')
             stop(first)
+            source_storage = storage_snapshot(first)
             peer_unchanged()
             blobs = [file for file in (home / 'bundles').rglob('*') if file.is_file()]
             contents = [file.read_bytes() for file in blobs]
@@ -190,10 +213,23 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
             for marker in ('MarionetteActivePort', 'WebDriverBiDiServer.json'):
                 assert not (second.home / 'profiles' / identifier / marker).exists(), 'Runtime endpoints never arrive in the encrypted bundle'
             release(member['token'], target, held)
+            held = lease(member['token'])
+            second.call('extensions.list', {**request(member['token'], held), 'profile_id': identifier})
+            restored_storage = storage_snapshot(second)
+            if restored_storage != source_storage:
+                print('GECKO_TEAM_STORAGE_SOURCE: ' + json.dumps(source_storage), flush=True)
+                print('GECKO_TEAM_STORAGE_PULLED: ' + json.dumps(restored_storage), flush=True)
+            assert restored_storage == source_storage, 'Closed encrypted pull retains storage bytes, SQLite object stores and empty directories'
+            print('GECKO_TEAM_STORAGE_TRANSFER: PASS (exact closed storage file hashes, object stores and directories)', flush=True)
             (second.home / 'profiles' / identifier / 'MarionetteActivePort').write_bytes(original_peer_port)
             opened, _ = launch(second, member['token'])
             assert (second.home / 'profiles' / identifier / 'MarionetteActivePort').read_bytes() != original_peer_port
-            data(opened, expected='GECKO_OWNER_AUTH')
+            try:
+                data(opened, expected='GECKO_OWNER_AUTH')
+            except BaseException:
+                print('GECKO_TEAM_STORAGE_SOURCE: ' + json.dumps(source_storage), flush=True)
+                print('GECKO_TEAM_STORAGE_RESTORED: ' + json.dumps(storage_snapshot(second)), flush=True)
+                raise
             peer_unchanged()
             data(opened, 'GECKO_MEMBER_AUTH')
             stop(second)

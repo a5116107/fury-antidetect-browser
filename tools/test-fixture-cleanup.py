@@ -399,6 +399,61 @@ class GroupBuildTests(unittest.TestCase):
         self.assertEqual(self.commands, [])
 
 
+class ExtensionSessionTests(unittest.TestCase):
+    def test_linux_extension_arguments_and_owned_cleanup_survive_child_failure(self):
+        focus = runpy.run_path(str(Path(__file__).with_name('verify-focus.py')))['linux']
+        loader = runpy.run_path
+        for team, native, failed in ((False, False, False), (True, False, False), (True, True, False), (True, True, True), (False, False, False)):
+            with self.subTest(team=team, native=native, failed=failed):
+                args = argparse.Namespace(**dict.fromkeys((
+                    'session_root', 'desktop', 'build_ui', 'native_only', 'workspace_api',
+                    'gecko_archive', 'compatibility_api', 'csv_proxies', 'xlsx', 'vendor_proxies',
+                    'http_cache_helper', 'http_cache_qualify', 'site_data', 'cookie_import',
+                    'cookie_pending', 'team_cookies', 'gecko_bridge', 'activity', 'identity',
+                ), False))
+                args.agent = args.core = args.window_manager = args.server = Path(sys.executable)
+                args.gecko_root = Path(tempfile.gettempdir()) / 'retained-gecko-core'
+                args.manage_gecko_xpi = Path(tempfile.gettempdir()) / 'retained-signed.xpi'
+                args.gecko_xpi_sha256 = '1' * 64
+                args.gecko_store_addon = None if team else 'fixture-slug'
+                args.gecko_headed = True
+                args.extension_install, args.gecko_team_extensions = not team, team
+                args.native_only = native
+                args.desktop = Path(sys.executable) if native else None
+                cleanup = Mock()
+                native_tools = dict(native_display=lambda _: contextlib.nullcontext(),
+                              stop_fixture_processes=cleanup)
+                def load(path, *more, **kwargs):
+                    return native_tools if Path(path).name == 'verify-linux.py' else loader(path, *more, **kwargs)
+                child = Mock(side_effect=subprocess.CalledProcessError(7, 'owned fixture') if failed else None)
+                with patch.object(runpy, 'run_path', side_effect=load), patch.object(subprocess, 'run', child), \
+                        patch.dict(os.environ, {'DBUS_SESSION_BUS_ADDRESS': 'inherited-private-bus',
+                                                'FURY_HOME': 'inherited-real-data', 'AT_SPI_BUS_ADDRESS': 'inherited-a11y'}):
+                    if failed:
+                        with self.assertRaises(subprocess.CalledProcessError): focus(args)
+                    else:
+                        focus(args)
+                command = child.call_args.args[0]
+                env = child.call_args.kwargs['env']
+                root = Path(command[command.index('--session-root') + 1])
+                self.assertIn('--gecko-team-extensions' if team else '--extension-install', command)
+                self.assertEqual(command[command.index('--manage-gecko-xpi') + 1], str(args.manage_gecko_xpi.resolve()))
+                self.assertEqual(command[command.index('--gecko-xpi-sha256') + 1], args.gecko_xpi_sha256)
+                self.assertEqual(command[command.index('--gecko-root') + 1], str(args.gecko_root.resolve()))
+                self.assertIn('--gecko-headed', command)
+                self.assertEqual('--server' in command, team)
+                self.assertEqual('--native-only' in command, native)
+                self.assertEqual('--desktop' in command, native)
+                self.assertEqual('--gecko-store-addon' in command, not team)
+                self.assertEqual(child.call_args.kwargs['timeout'], 1200)
+                self.assertTrue(Path(env['HOME']).is_relative_to(root))
+                self.assertTrue(Path(env['TMPDIR']).is_relative_to(root))
+                for name in ('DBUS_SESSION_BUS_ADDRESS', 'AT_SPI_BUS_ADDRESS', 'FURY_HOME'):
+                    self.assertNotIn(name, env)
+                cleanup.assert_called_once_with(root)
+                self.assertFalse(root.exists(), 'Success, failure and repetition reclaim the same owned namespace')
+
+
 class FixtureCleanupTests(unittest.TestCase):
     def test_unreaped_agent_closes_its_log_and_reports_the_timeout(self):
         with fixture_home('fury-agent-regression-') as name:
@@ -723,6 +778,61 @@ class NativeAccessibilityTests(unittest.TestCase):
         with patch.object(Atspi.Text,'get_text',return_value=marker) as text:
             self.assertEqual(self.read(self.app,lambda:self.details(lambda:[paragraph]),'real device details'),[marker])
         text.assert_called_once_with(paragraph,0,-1)
+
+    def test_package_static_text_is_not_an_enabled_button_or_document(self):
+        from gi.repository import Atspi
+        package=runpy.run_path(str(Path(__file__).with_name('verify-extension-install.py')))
+        document=Mock(get_name=Mock(return_value=''),get_role=Mock(return_value=Atspi.Role.DOCUMENT_WEB))
+        paragraph=Mock(get_name=Mock(return_value=''),get_role=Mock(return_value=Atspi.Role.PARAGRAPH))
+        for node in (document,paragraph):
+            node.get_text_iface.return_value=node
+            node.get_state_set.return_value.contains.side_effect=lambda state:state==Atspi.StateType.SHOWING
+        with patch.object(Atspi.Text,'get_text',return_value='install test 1.0 addon@example.test'):
+            controls=package['gtk_package_controls'](Mock(),lambda:[document,paragraph],'addon@example.test')
+            self.assertIs(controls.find('install test'),paragraph)
+            self.assertIs(controls.find('addon@example.test'),paragraph)
+            self.assertTrue(controls.visible('install test'))
+        paragraph.get_state_set.return_value.contains.return_value=False
+        paragraph.get_state_set.return_value.contains.side_effect=None
+        with patch.object(Atspi.Text,'get_text',return_value='install test'):
+            controls=package['gtk_package_controls'](Mock(),lambda:[paragraph],'addon@example.test')
+            self.assertIsNone(controls.locate('install test'))
+            self.assertFalse(controls.visible('install test'))
+
+    def test_package_action_still_requires_exact_enabled_control(self):
+        from gi.repository import Atspi
+        package=runpy.run_path(str(Path(__file__).with_name('verify-extension-install.py')))
+        button=Mock(get_name=Mock(return_value='Add'),get_role=Mock(return_value=Atspi.Role.PUSH_BUTTON))
+        button.get_state_set.return_value.contains.side_effect=lambda state:state==Atspi.StateType.SHOWING
+        controls=package['gtk_package_controls'](Mock(),lambda:[button],'addon@example.test')
+        roles=(Atspi.Role.PUSH_BUTTON,)
+        self.assertIsNone(controls.locate('Add',roles))
+        button.get_state_set.return_value.contains.side_effect=None
+        button.get_state_set.return_value.contains.return_value=True
+        self.assertIs(controls.locate('Add',roles),button)
+        self.assertIsNone(controls.locate('Ad',roles))
+
+    def test_package_offscreen_action_scrolls_but_hidden_action_is_not_used(self):
+        from gi.repository import Atspi
+        package=runpy.run_path(str(Path(__file__).with_name('verify-extension-install.py')))
+        button=Mock(get_name=Mock(return_value='Cancel'),get_role=Mock(return_value=Atspi.Role.PUSH_BUTTON))
+        states={Atspi.StateType.VISIBLE,Atspi.StateType.SENSITIVE}
+        button.get_state_set.return_value.contains.side_effect=lambda state:state in states
+        button.get_component_iface.return_value.scroll_to.side_effect=lambda _:states.add(Atspi.StateType.SHOWING) or True
+        controls=package['gtk_package_controls'](Mock(),lambda:[button],'addon@example.test')
+        self.assertIs(controls.click('Cancel'),button)
+        button.get_component_iface.return_value.scroll_to.assert_called_once_with(Atspi.ScrollType.ANYWHERE)
+        states.difference_update((Atspi.StateType.VISIBLE,Atspi.StateType.SHOWING))
+        self.assertIsNone(controls.locate('Cancel',(Atspi.Role.PUSH_BUTTON,)))
+
+    def test_package_chooser_selects_the_focused_native_text_field(self):
+        from gi.repository import Atspi
+        package=runpy.run_path(str(Path(__file__).with_name('verify-extension-install.py')))
+        fields=[Mock(get_role=Mock(return_value=Atspi.Role.TEXT)) for _ in range(2)]
+        for index,field in enumerate(fields):
+            field.get_state_set.return_value.contains.side_effect=lambda state,index=index:state!=Atspi.StateType.FOCUSED or index==1
+        controls=package['gtk_package_controls'](Mock(),lambda:fields,'addon@example.test')
+        self.assertIs(controls.find(roles=(Atspi.Role.TEXT,Atspi.Role.ENTRY),focused=True),fields[1])
 
     def test_missing_details_are_not_a_passing_empty_snapshot(self):
         for titles in ((),('Tasks',)):

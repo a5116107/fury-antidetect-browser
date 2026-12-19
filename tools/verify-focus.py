@@ -368,8 +368,18 @@ def run(args):
                     )["state"]
                     == "activated"
                 )
+                stopped = agent.call("profile.stop", {"id": profile})
+                started.remove(profile)
+                assert not stopped['forced'], 'Normal non-debug Stop must flush, not kill'
+                assert set(agent.call('status')['running']) == {other}
+                assert agent.call('page.read', {'id': other})['url'], 'Another real browser remains responsive after native close'
+                reopened = agent.call('profile.launch', {'id': profile, 'cdp': True, 'headless': True})
+                started.append(profile)
+                assert reopened['run_id'] != private['run_id']
+                assert any(row['name'] == 'focus_identity' and row['value'] == 'fixture-value'
+                    for row in agent.call('profile.cookies.export', {'id': profile})['cookies']), 'The non-debug native close retains the original Cookie'
                 for id in [profile, other]:
-                    agent.call("profile.stop", {"id": id})
+                    agent.call('profile.stop', {'id': id})
                     started.remove(id)
                 print(
                     f"FOCUS_{engine}_NATIVE: PASS (real OS foreground; independent peer retained; minimized restore; exact run fence; scope denial; repeated focus preserves seed/config/Cookie; headless and restart)",
@@ -482,6 +492,10 @@ def native_linux_client(args, agent, home, stack):
                             )
                         if not any(profile in (name or "") for name in names):
                             continue
+                    state = n.get_state_set()
+                    if not state.contains(Atspi.StateType.SHOWING) and state.contains(Atspi.StateType.VISIBLE):
+                        n.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+                        n.clear_cache()
                     if n.get_state_set().contains(Atspi.StateType.SHOWING):
                         return n
             except GLib.GError as error:
@@ -652,7 +666,14 @@ def linux(args):
                         api_test=runpy.run_path(str(HERE / "verify-local-api.py"))
                         api_test["backend_only"](args)
                     elif getattr(args,"extension_install",False):
-                        runpy.run_path(str(HERE / "verify-extension-install.py"))["run"](args)
+                        extensions=runpy.run_path(str(HERE / "verify-extension-install.py"))
+                        extensions["qualify_signed_gecko" if getattr(args,"manage_gecko_xpi",None) else "run"](args)
+                    elif getattr(args,"gecko_team_extensions",False):
+                        args.gecko_extension_xpi=args.manage_gecko_xpi
+                        args.gecko_team_only=not args.native_only
+                        args.cookie_pending_gtk=args.native_only
+                        args.gecko_headed=True
+                        runpy.run_path(str(HERE / "verify-profile-metadata-team.py"))["run"](args)
                     elif args.csv_proxies or args.xlsx or args.vendor_proxies or (args.activity and args.native_only):
                         runpy.run_path(str(HERE / "verify-profile-workspace.py"))["run_workspace_linux"](args)
                     elif args.site_data or args.http_cache_qualify or getattr(args,'http_cache_helper',False):
@@ -734,6 +755,8 @@ def linux(args):
             command.append("--compatibility-api")
         if getattr(args,"extension_install",False):
             command.append("--extension-install")
+        elif getattr(args,"gecko_team_extensions",False):
+            command.extend(["--gecko-team-extensions","--server",str(args.server.resolve())])
         elif getattr(args,"csv_proxies",False):
             command.append("--csv-proxies")
         elif getattr(args,"xlsx",False):
@@ -778,9 +801,17 @@ def linux(args):
             command.extend(["--gecko-root", str(args.gecko_root.resolve())])
         if args.gecko_archive:
             command.extend(["--gecko-archive", str(args.gecko_archive.resolve())])
+        if getattr(args,"manage_gecko_xpi",None):
+            command.extend(["--manage-gecko-xpi",str(args.manage_gecko_xpi.resolve()),
+                "--gecko-xpi-sha256",args.gecko_xpi_sha256])
+        if getattr(args,"gecko_store_addon",None):
+            command.extend(["--gecko-store-addon",args.gecko_store_addon])
+        if getattr(args,"gecko_headed",False):
+            command.append("--gecko-headed")
         try:
             extended = getattr(args, "build_ui", False) or preview_timing or (getattr(args, "team_cookies", False) and args.native_only)
-            subprocess.run(command, env=env, check=True, timeout=360 if extended else 260)
+            extensions = getattr(args,"manage_gecko_xpi",None) is not None
+            subprocess.run(command, env=env, check=True, timeout=1200 if extensions else 360 if extended else 260)
         finally:
             native["stop_fixture_processes"](root)
     print(
@@ -905,6 +936,11 @@ if __name__ == "__main__":
     modes.add_argument("--site-data", action="store_true")
     modes.add_argument("--http-cache-qualify", action="store_true")
     modes.add_argument("--extension-install", action="store_true")
+    modes.add_argument("--gecko-team-extensions", action="store_true", help="Real Linux Firefox team signed extension and encrypted handoff qualification")
+    p.add_argument("--manage-gecko-xpi", type=Path)
+    p.add_argument("--gecko-xpi-sha256", default="1594dd69f74fb8d0ae29744353fd59ae3871f93fa0ac1523ad5442448e072f50")
+    p.add_argument("--gecko-store-addon")
+    p.add_argument("--gecko-headed", action="store_true")
     modes.add_argument("--csv-proxies", action="store_true")
     modes.add_argument("--xlsx", action="store_true")
     modes.add_argument("--vendor-proxies", action="store_true")
@@ -917,6 +953,14 @@ if __name__ == "__main__":
     p.add_argument("--qualify-only", action="store_true", help="Run the Gecko site-data qualification in the private Linux session")
     p.add_argument("--build-ui", action="store_true", help="Build the isolated GTK workspace before the native fixture")
     args = p.parse_args()
+    if args.gecko_team_extensions and (os.name == "nt" or not args.server or args.native_only != bool(args.desktop)):
+        p.error("Linux --gecko-team-extensions requires --server; add both --native-only and --desktop for GTK")
+    if args.manage_gecko_xpi and not ((args.extension_install or args.gecko_team_extensions) and args.gecko_root):
+        p.error("--manage-gecko-xpi requires --gecko-root and an extension qualification mode")
+    if args.gecko_team_extensions and not args.manage_gecko_xpi:
+        p.error("--gecko-team-extensions requires --manage-gecko-xpi")
+    if (args.gecko_store_addon or args.gecko_headed) and not args.manage_gecko_xpi:
+        p.error("Gecko store and headed qualification require --manage-gecko-xpi")
     if args.qualify_only and (os.name == "nt" or not (args.site_data and args.gecko_root) or args.desktop):
         p.error("--qualify-only requires Linux --site-data --gecko-root without --desktop")
     if args.isolated and not (os.name != "nt" and (args.cookie_import or args.cookie_pending)):

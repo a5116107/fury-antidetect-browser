@@ -289,6 +289,14 @@ struct Running {
     relay: tokio::task::JoinHandle<()>,
 }
 
+fn request_browser_close(entry: &Running) -> bool {
+    #[cfg(target_os = "linux")]
+    if entry.gecko {
+        return fury_platform::window::request_close(&entry.child);
+    }
+    fury_platform::ask_to_close(&entry.child)
+}
+
 pub(crate) struct PendingProxyLease {
     store: Store,
     pub(crate) id: String,
@@ -4667,7 +4675,7 @@ impl Agent {
         // secrets. An accepted close is not yet evidence that the process left.
         let protocol_close_ms = protocol_started.elapsed().as_millis() as u64;
         let protocol_closed = protocol_close == "acknowledged";
-        let mut asked = protocol_closed || fury_platform::ask_to_close(&entry.child);
+        let mut asked = protocol_closed || request_browser_close(&entry);
         let close_started = std::time::Instant::now();
         // Bounded: a browser that will not close must not hold the UI.
         let mut exited = false;
@@ -4683,7 +4691,7 @@ impl Agent {
                     // SIGHUP is graceful for Chromium, but terminates Gecko
                     // before its accepted native Quit can flush storage.
                     if !protocol_closed && attempt % 5 == 0 {
-                        asked = fury_platform::ask_to_close(&entry.child) || asked;
+                        asked = request_browser_close(&entry) || asked;
                     }
                 }
                 Err(error) => { close_probe_error = Some(error.to_string()); break; }

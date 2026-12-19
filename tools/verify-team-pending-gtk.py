@@ -20,6 +20,113 @@ OWNER = "gtk-cookie-owner@example.test"
 MEMBER = "gtk-cookie-member@example.test"
 
 
+def verify_extensions(args, home, base, api, owner, member, profile, project,
+                      owner_agent, member_agent, owner_ui, member_ui, grant, full, restored):
+    """Use real team keys from the normal GTK enrollment above, never inline keys."""
+    import gi
+    gi.require_version('Atspi', '2.0')
+    gi.require_version('Gdk', '3.0')
+    from gi.repository import Atspi, Gdk
+    import hashlib
+    import zipfile
+
+    verifier = runpy.run_path(str(HERE / 'verify-extension-install.py'))
+    wait = verifier['WAIT']
+    linux = runpy.run_path(str(HERE / 'verify-linux.py'))
+    payload = args.gecko_extension_xpi.read_bytes()
+    assert hashlib.sha256(payload).hexdigest() == args.gecko_xpi_sha256
+    with zipfile.ZipFile(args.gecko_extension_xpi) as package:
+        manifest = json.loads(package.read('manifest.json'))
+    addon = manifest['browser_specific_settings']['gecko']['id']
+    owner_controls = verifier['gtk_package_controls'](owner_ui.desktop, owner_ui.nodes, addon)
+    member_controls = verifier['gtk_package_controls'](member_ui.desktop, member_ui.nodes, addon)
+    local_path = lambda agent: agent.home / 'profiles' / profile / 'extensions' / f'{addon}.xpi'
+    actor = lambda token: dict(url=base, token=token)
+
+    def version():
+        return next(p['current_version'] for p in api('GET', f'/v1/projects/{project}/profiles', owner) if p['id'] == profile)
+
+    def stop(ui):
+        ui.click('Stop')
+        wait(lambda: not api('GET', f'/v1/profiles/{profile}/pending-cookies', owner)['open'], 'GTK normal team close releases the real lease', 40)
+        ui.find('Start and switch', (Atspi.Role.PUSH_BUTTON,), enabled=True)
+
+    def launch(agent, token):
+        # The native window owns the organisation key. Reuse its existing
+        # launch contract through a normal UI action, without key extraction.
+        ui = owner_ui if agent is owner_agent else member_ui
+        previous_requests = len(restored)
+        ui.click('Start and switch', key=Gdk.KEY_Return)
+        wait(lambda: profile in agent.call('status')['running'], 'GTK normal team launch', 40)
+        ui.find('Stop', (Atspi.Role.PUSH_BUTTON,), enabled=True)
+        wait(lambda: len(restored) > previous_requests, 'Actual GTK team business-page request', 20)
+        assert all(restored[previous_requests:]), 'The loaded native document sends the original Cookie before Stop'
+        agent.call('profile.cookies.export', dict(id=profile, server=actor(token)), error=True, code='ck.debugRequired')
+
+    # Both ordinary non-debug windows prove the original Cookie is sent to the
+    # fixture site. Native Stop and encrypted snapshots retain it during XPI work.
+    def retained(agent):
+        import sqlite3
+        db = agent.home / 'profiles' / profile / 'cookies.sqlite'
+        with contextlib.closing(sqlite3.connect(f'file:{db.as_posix()}?mode=ro', uri=True)) as connection:
+            rows = connection.execute("SELECT value FROM moz_cookies WHERE name='gtk_extension_keep'").fetchall()
+            assert rows == [('FIXTURE_GTK_EXTENSION_KEEP',)], 'Normal Quit Cookie retention: ' + str(connection.execute('SELECT host,name,expiry,originAttributes FROM moz_cookies').fetchall())
+
+    owner_ui.click('Profiles'); owner_ui.find(PROFILE, (Atspi.Role.CHECK_BOX,))
+    launch(owner_agent, owner); stop(owner_ui)
+    retained(owner_agent)
+    launch(member_agent, member['token']); stop(member_ui); retained(member_agent)
+
+    for width, height, theme in ((1280, 800, 'Light'), (900, 560, 'Dark')):
+        owner_ui.settings(lambda: owner_ui.click(theme))
+        owner_ui.resize(width, height, theme)
+        baseline = version()
+        if width == 1280:
+            owner_ui.click('Extensions & disk')
+        else:
+            owner_ui.click('Edit'); owner_ui.click('Extensions', (Atspi.Role.PAGE_TAB,))
+        review = owner_controls.review_file(args.gecko_extension_xpi.resolve())
+        owner_controls.click('Cancel', review, key=Gdk.KEY_Escape)
+        assert version() == baseline and not local_path(owner_agent).exists(), 'Cancelled GTK team review has zero writes'
+        review = owner_controls.review_file(args.gecko_extension_xpi.resolve())
+        owner_controls.click('Add', review, key=Gdk.KEY_Return)
+        wait(lambda: version() == baseline + 1, 'GTK signed extension publishes one encrypted version', 50)
+        owner_controls.find('Remove', (Atspi.Role.PUSH_BUTTON,))
+        assert hashlib.sha256(local_path(owner_agent).read_bytes()).hexdigest() == args.gecko_xpi_sha256
+        retained(owner_agent)
+        owner_controls.click('Close' if width == 1280 else 'Cancel')
+        member_ui.click('Extensions & disk')
+        member_controls.find(manifest['name'])
+        assert hashlib.sha256(local_path(member_agent).read_bytes()).hexdigest() == args.gecko_xpi_sha256
+        retained(member_agent)
+        member_agent.call('extensions.list', dict(profile_id=profile), error=True, code='ck.accessChanged')
+        # Revoke after native review. The stale enabled button must still go
+        # through the shell's real key/context and fail at current authority.
+        grant([right for right in full if right != 'edit_profile'])
+        before = version()
+        member_controls.click('Remove')
+        wait(lambda: member_controls.visible('Team access or the environment lease changed.'), 'GTK current edit revocation explanation', 25)
+        assert version() == before and hashlib.sha256(local_path(member_agent).read_bytes()).hexdigest() == args.gecko_xpi_sha256
+        grant(full)
+        member_controls.click('Close')
+        member_ui.click('Extensions & disk')
+        member_controls.find(manifest['name'])
+        member_controls.click('Remove')
+        wait(lambda: not local_path(member_agent).exists(), 'Independent GTK member native uninstall', 50)
+        member_controls.find('Add a signed .xpi…', (Atspi.Role.PUSH_BUTTON,))
+        linux['capture_window'](member_ui.pid, width, height, HERE.parent / f'dist-win/gecko-team-extensions-linux-{width}.png')
+        member_controls.click('Close')
+        owner_ui.click('Extensions & disk')
+        wait(lambda: owner_controls.visible('None installed.'), 'Owner native encrypted pull has no removed addon', 30)
+        assert not local_path(owner_agent).exists(), 'Owner encrypted pull does not resurrect the removed XPI'
+        owner_controls.click('Close')
+        launch(owner_agent, owner); stop(owner_ui); retained(owner_agent)
+        print(f'GECKO_TEAM_EXTENSIONS_GTK_{width}: PASS (two actual GTK clients and native org keys; signed file review/Escape/keyboard install; encrypted member pull/native uninstall; current revoke/regrant/local-cache fence; normal relaunch without resurrection; Cookie retained)', flush=True)
+
+    assert not owner_agent.call('status')['running'] and not member_agent.call('status')['running']
+    assert not owner_agent.call('profiles.list') and not member_agent.call('profiles.list')
+
+
 def run(args, home, base, api, sql, helpers):
     import gi
 
@@ -33,6 +140,7 @@ def run(args, home, base, api, sql, helpers):
     linux = runpy.run_path(str(HERE / "verify-linux.py"))
     client = runpy.run_path(str(HERE / "verify-focus.py"))
     wait = client["wait"]
+    extensions = getattr(args, 'gecko_team_extensions', False)
 
     def controls(desktop, nodes):
         button_roles = (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)
@@ -68,11 +176,19 @@ def run(args, home, base, api, sql, helpers):
                     raise
             return None
 
-        def find(label, roles=(), **options):
+        def find(label, roles=(), *, timeout=18, **options):
             def locate():
                 assert desktop.poll() is None, "The owned GTK client exited"
                 return match(label, roles, **options)
-            return wait(locate, f"Native team control: {label}", 18)
+            try:
+                return wait(locate, f"Native team control: {label}", timeout)
+            except AssertionError:
+                if desktop.poll() is None:
+                    prefix = 'gecko-team-extensions' if extensions else 'cookie-pending'
+                    linux['capture_window'](desktop.pid, 1280, 800, HERE.parent / f'dist-win/{prefix}-linux-native-failed.png')
+                    summary = [(str(node.get_role()), node.get_name()) for node in nodes()]
+                    (HERE.parent / f'dist-win/{prefix}-linux-native-failed-controls.json').write_text(json.dumps(summary), encoding='utf-8')
+                raise
 
         def click(label, roles=button_roles, *, key=None, **options):
             node = find(label, roles, enabled=True, actionable=key is None, **options)
@@ -154,6 +270,7 @@ def run(args, home, base, api, sql, helpers):
             click=click, match=match, find=find, fill=fill, settings=settings, team_option=team_option,
             checked=checked, visible_text=visible_text, resize=resize, open_import=open_import,
             dialog=dialog, pid=desktop.pid,
+            desktop=desktop, nodes=nodes,
         )
 
     def stop_agent(agent):
@@ -170,15 +287,30 @@ def run(args, home, base, api, sql, helpers):
 
         class CookieOrigin(origin.RequestHandlerClass):
             def do_GET(self):
-                if self.path == "/browse":
+                if extensions and self.path == '/browse':
+                    # Observe a credentialed request made after the document
+                    # loaded, not the navigation before Set-Cookie was received.
+                    body = b'<!doctype html><title>GTK team extensions</title><script>addEventListener("load",()=>fetch("/gtk-extension-ready",{cache:"no-store"}))</script>'
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'text/html')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if self.path == ("/gtk-extension-ready" if extensions else "/browse"):
                     jar = SimpleCookie(self.headers.get("Cookie", ""))
                     # Keep only the outcome, not even fixture cookie headers.
-                    restored.append(set(jar) == {"gtk_dark"} and jar["gtk_dark"].value == "FIXTURE_AFTER_APPLY")
+                    restored.append(
+                        'gtk_extension_keep' in jar and jar['gtk_extension_keep'].value == 'FIXTURE_GTK_EXTENSION_KEEP'
+                        if extensions else set(jar) == {"gtk_dark"} and jar["gtk_dark"].value == "FIXTURE_AFTER_APPLY")
                 super().do_GET()
 
             def end_headers(self):
                 if self.path == "/browse":
                     self.send_header("Cache-Control", "no-store")
+                    if extensions and not getattr(self.server, 'extension_cookie_seeded', False):
+                        self.send_header('Set-Cookie', 'gtk_extension_keep=FIXTURE_GTK_EXTENSION_KEEP; Path=/; Max-Age=3600; SameSite=Lax')
+                        self.server.extension_cookie_seeded = True
                 super().end_headers()
 
         origin.RequestHandlerClass = CookieOrigin
@@ -194,6 +326,8 @@ def run(args, home, base, api, sql, helpers):
         def start(name):
             local = home / name
             local.mkdir()
+            if extensions:
+                stack.enter_context(helpers['fixture_core'](local, args.gecko_root))
             agent = helpers["Agent"](args.agent.resolve(), args.core.resolve(), local)
             stack.callback(stop_agent, agent)
             agent.start()
@@ -259,6 +393,7 @@ def run(args, home, base, api, sql, helpers):
         profile = api("POST", f"/v1/projects/{project}/profiles", owner, dict(
             name=PROFILE, persona_id="win11-rtx4060-1920x1080", fp_seed="0123456789abcdef",
             timezone="Etc/UTC", languages=["en"], proxy_id=proxy["id"], start_urls=["http://check.invalid/browse"],
+            **({'overrides': {'core_version': 'camoufox-159.0-beta.43'}} if extensions else {}),
         ))["id"]
         assert str(UUID(profile)) == profile
         path = f"/v1/profiles/{profile}/pending-cookies"
@@ -291,16 +426,24 @@ def run(args, home, base, api, sql, helpers):
             return any(row["user_id"] == member["user_id"] and row["has_key"] for row in rows)
 
         wait(has_key, "The server observes the native team-key handoff", 15)
-        grant(RIGHTS)
+        full = [*RIGHTS, 'reveal_secrets', 'edit_profile'] if extensions else RIGHTS
+        grant(full)
         available = api("GET", f"/v1/projects/{project}/profiles", member["token"])
         assert [row["id"] for row in available] == [profile]
         if member_ui.match("Check again", (Atspi.Role.PUSH_BUTTON,), enabled=True):
             member_ui.click("Check again")
         member_ui.fill("Password", member_pw)
         member_ui.click("Unlock", key=Gdk.KEY_Return)
+        member_ui.find('New profile', (Atspi.Role.PUSH_BUTTON,), enabled=True, timeout=60)
         member_ui.click("Profiles")
         member_ui.find(PROFILE, (Atspi.Role.CHECK_BOX,))
         print("COOKIE_PENDING_GTK_ADMISSION: PASS (independent GTK clients, matching code, key handoff and current grant)", flush=True)
+
+        if extensions:
+            verify_extensions(args, home, base, api, owner, member, profile, project,
+                              owner_agent, member_agent, owner_ui, member_ui, grant, full, restored)
+            owner_ui.close(); member_ui.close()
+            return
 
         def current(token=owner):
             return api("GET", path, token)

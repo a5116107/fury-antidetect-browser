@@ -339,6 +339,9 @@ pub struct Swap {
 /// A swap that names a file the profile does not have adds it.
 pub fn pack_with(profile_dir: &Path, sealer: &Sealer<'_>, swaps: &[Swap]) -> anyhow::Result<Sealed> {
     let mut archive = tar::Builder::new(Vec::new());
+    // Older readers accept regular files only. Gzip still compresses holes;
+    // do not encode Linux SQLite allocations as non-portable sparse entries.
+    archive.sparse(false);
     let mut used = vec![false; swaps.len()];
     if profile_dir.exists() {
         append_dir(&mut archive, profile_dir, profile_dir, swaps, &mut used)?;
@@ -417,7 +420,8 @@ pub fn unpack(
         anyhow::ensure!(!path.components().any(|part|matches!(part,
             std::path::Component::ParentDir|std::path::Component::RootDir|std::path::Component::Prefix(_))),
             "the bundle contains a path outside its directory");
-        if !entry.header().entry_type().is_file() {continue;}
+        let kind = entry.header().entry_type();
+        if !kind.is_file() && !kind.is_gnu_sparse() {continue;}
         if path==Path::new(".fury-engine") {
             let mut engine=String::new();
             entry.take(128).read_to_string(&mut engine)?;
@@ -440,10 +444,16 @@ pub fn unpack(
         if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
             anyhow::bail!("the bundle contains a path that escapes its directory");
         }
-        if !entry.header().entry_type().is_file() {
+        let target = dest.join(&path);
+        if entry.header().entry_type().is_dir() {
+            std::fs::create_dir_all(&target)?;
             continue;
         }
-        let target = dest.join(&path);
+        // tar::Entry reconstructs validated sparse blocks and their zero holes.
+        let kind = entry.header().entry_type();
+        if !kind.is_file() && !kind.is_gnu_sparse() {
+            continue;
+        }
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -483,6 +493,8 @@ fn append_dir<W: Write>(
         let path = entry.path();
         if !include_profile_path(path.strip_prefix(root)?) { continue; }
         if path.is_dir() {
+            // Preserve empty account directories, including IDB companions.
+            archive.append_dir(path.strip_prefix(root)?, &path)?;
             append_dir(archive, root, &path, swaps, used)?;
         } else if path.is_file() {
             let rel = path.strip_prefix(root)?;
@@ -575,6 +587,74 @@ mod tests {
             1
         );
         assert_eq!(std::fs::read(dest.join("Default/Cookies")).unwrap(), b"warm-account");
+    }
+
+    #[test]
+    fn new_bundles_keep_sparse_account_files_compatible_with_regular_readers() {
+        let source = dir("sparse-source");
+        let file = std::fs::File::create(source.join("account.sqlite")).unwrap();
+        file.set_len(65536).unwrap();
+        drop(file);
+        let sealer = Sealer::Shared { key: [6; 32], vault: None };
+        let sealed = pack(&source, &sealer).unwrap();
+        let key = sealer.data_key(&sealed.wrapped_key).unwrap();
+        let offset = MAGIC.len() + NONCE_LEN;
+        let compressed = XChaCha20Poly1305::new((&key).into()).decrypt(
+            XNonce::from_slice(&sealed.bytes[MAGIC.len()..offset]), &sealed.bytes[offset..]).unwrap();
+        let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(compressed.as_slice()));
+        let mut entries = archive.entries().unwrap();
+        let mut entry = entries.next().unwrap().unwrap();
+        assert!(entry.header().entry_type().is_file(), "New bundles must also work on regular-file-only clients");
+        let mut content = Vec::new();
+        entry.read_to_end(&mut content).unwrap();
+        assert_eq!(content, vec![0; 65536]);
+        assert!(entries.next().is_none());
+    }
+
+    #[test]
+    fn legacy_linux_sparse_account_files_are_not_silently_skipped() {
+        let mut archive = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::GNUSparse);
+        header.set_mode(0o600);
+        header.set_size(4);
+        let sparse = header.as_gnu_mut().unwrap();
+        sparse.set_real_size(4100);
+        sparse.sparse[0].set_offset(4096);
+        sparse.sparse[0].set_length(4);
+        archive.append_data(&mut header, "storage/default/site/idb/account.sqlite", &b"IDB!"[..]).unwrap();
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gzip.write_all(&archive.into_inner().unwrap()).unwrap();
+        let key = [9; 32];
+        let nonce = [7; NONCE_LEN];
+        let body = XChaCha20Poly1305::new((&key).into()).encrypt(XNonce::from_slice(&nonce), gzip.finish().unwrap().as_slice()).unwrap();
+        let bytes = [MAGIC.as_slice(), nonce.as_slice(), body.as_slice()].concat();
+        let sealer = Sealer::Shared { key: [6; 32], vault: None };
+        let dest = dir("legacy-sparse-restored");
+        assert_eq!(unpack(&bytes, &sealer.seal(&hex(&key)), &sealer, &dest).unwrap(), 1);
+        let restored = std::fs::read(dest.join("storage/default/site/idb/account.sqlite")).unwrap();
+        assert_eq!(restored.len(), 4100);
+        assert!(restored[..4096].iter().all(|byte| *byte == 0));
+        assert_eq!(&restored[4096..], b"IDB!");
+    }
+
+    #[test]
+    fn bundles_preserve_empty_account_directories_without_counting_them_as_files() {
+        let source = dir("empty-account-directories");
+        let dest = dir("empty-account-restored");
+        let sealer = Sealer::Shared { key: [6; 32], vault: None };
+        let idb = Path::new("storage/default/http+++check.invalid/idb");
+        std::fs::create_dir_all(source.join(idb).join("team-state.files")).unwrap();
+        std::fs::create_dir_all(source.join("storage/temporary")).unwrap();
+        std::fs::create_dir_all(source.join("Default/Cache/empty")).unwrap();
+        std::fs::write(source.join(idb).join("team-state.sqlite"), b"existing-account").unwrap();
+        let sealed = pack(&source, &sealer).unwrap();
+        assert_eq!(unpack(&sealed.bytes, &sealed.wrapped_key, &sealer, &dest).unwrap(), 1);
+        assert!(dest.join(idb).join("team-state.files").is_dir(), "The empty IDB companion directory must round-trip too");
+        assert!(dest.join("storage/temporary").is_dir());
+        assert!(!dest.join("Default/Cache").exists(), "Excluded caches stay excluded");
+        assert_eq!(std::fs::read(dest.join(idb).join("team-state.sqlite")).unwrap(), b"existing-account");
+        assert_eq!(unpack(&sealed.bytes, &sealed.wrapped_key, &sealer, &dest).unwrap(), 1);
     }
 
     #[test]

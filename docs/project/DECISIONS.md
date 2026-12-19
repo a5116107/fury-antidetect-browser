@@ -5333,3 +5333,15 @@ Agent731（两项原有忽略）／Desktop84／Shared162、真实可丢弃PG Ser
 
 
 最终匹配产物验收：index-plR8aMAP及当前Agent／Desktop／Server通过团队原生1280／900（含全局现权、裸本地缓存拒绝）、完整账号切换／正常启停，headed双Agent（含流式撤会话和裸全局缓存隔离），本地双核兼容边界与本地签名XPI／真实AMO完整回归，所有命令exit0并完成finally回收。此前体检prelude失败未再现，保持独立失败证据，不推定为产品原因。最终文件／二进制哈希、原命令和独立结果见dist-win/gecko-team-extensions-artifacts.json；状态与原验收见STATE及PRODUCT_MATURITY38.15.15。此交付不关闭Linux／敏感原生策略／Playwright父验收，不部署、不安装。
+
+## 2026-12-19 AG03 Linux完整闭环：稀疏账号快照与原生正常关闭
+
+复用同一工作区、已存在Ubuntu Playwright基础镜像及校验内核，在任务容器构建当前源码并运行原验证器；未重启共享WSL、未中断其它Docker服务、未替换已装Fury或迁移真实库。环境定义由原scratch移动至tools/linux-verify.Dockerfile，保留锁定工具链、GTK／DBus／keyring。实际镜像fd68170在同一容器补装python3-cryptography41.0.7，Dockerfile含该包但没有冒称镜像已经重建。缓存命名复用，图形／浏览器／可丢弃PG独立清理。
+
+真实Linux加密交接在首次pull前后精确比较storage文件，证实原tar Builder默认将稀疏IndexedDB SQLite写为GNU sparse，而unpack仅接受普通文件，整份SQLite被静默丢弃；空IDB伴随目录也未保存。原pack关闭sparse编码以兼容旧读端（gzip仍压缩零洞），原unpack读取tar已校验的旧sparse条目并保留目录，不改变认证／路径／缓存边界及文件计数。新包普通条目、手工旧sparse含零洞、空目录／缓存边界三项回归先红后绿；双平台真实双Agent逐文件哈希／对象仓及后续Cookie／LS／IDB往返通过，没有重种存储。
+
+原生GTK非调试窗口在凭据fetch成功后正常Stop，却读回空cookies.sqlite，定位到Linux SIGHUP直接终止Firefox未落盘。原X11连接和Child／PID／启动时序／可执行文件身份检查抽为共享原生请求，Gecko发送WM_DELETE_WINDOW；Chromium与Windows原路径不变。无显示／Wayland不发信号、不伪报成功；仍沿原有限等待及超时恢复。双平台Platform／Agent回归、strict Clippy，真实双核普通关闭／独立peer／重开Cookie及两GTK团队客户端通过。
+
+GTK夹具读取未命名静态文本的Text接口，文件选择只填聚焦输入；离屏但可见控件滚动后操作，隐藏／禁用仍拒绝。WebKit扁平布局按真实行序和y定位AMO，再独立读回所删精确包与保留原包。包文件落盘不等于安装事务完成，Remove实际启用后再发动作；先前禁用点击与operationBusy失败保留。一次native Quit已acknowledged却未在10秒退出的失败未再现，原期限与断言未放宽，不推定根因。
+
+最终Linux本地签名／实际AMO／1280+900／新Agent／卸载重开与数据、双平台团队流式撤权／精确租约／换钥／加密交接和Linux两原生客户端均exit0，finally资源已回收。最终产物哈希与命令见原gecko-team-extensions-artifacts.json闭环补充，原失败分开保留。AG03原验收闭合；57=29V／20P／8pending，AG17=6V／7P／4pending；AG01／02原生敏感锁定策略及AG04 Playwright不随之关闭。AG12Linux已实测对话通过、900px长连接选择器横溢出，仍在原任务修复，不再泛称等待Ubuntu。

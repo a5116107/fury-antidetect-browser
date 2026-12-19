@@ -405,7 +405,10 @@ def qualify_signed_gecko(args):
                 if args.desktop:
                     (home / 'gecko-extension-product.json').write_text(json.dumps(dict(id=target, extension=extension,
                         name=manifest['name'], version=version, sha256=digest, package=str(package), peer=peer, amo=amo)), encoding='utf-8')
-                    IDENTITY['native'](args, agent, home, target, verifier='verify-extensions-panel.mjs')
+                    if os.name == 'nt':
+                        IDENTITY['native'](args, agent, home, target, verifier='verify-extensions-panel.mjs')
+                    else:
+                        native_linux(args, agent, home, target)
                     native_record(target, True)
                     peer_unchanged()
                 assert agent.call('extensions.remove', dict(profile_id=target, id=extension)) == {'removed': True}
@@ -634,6 +637,94 @@ def gecko_targets(args, agent, home, fields, profile, peer, extension):
         (home / 'extension-gecko.json').write_text(json.dumps(dict(id=gecko, extension=extension)), encoding='utf-8')
 
 
+def gtk_package_controls(desktop, nodes, extension_id):
+    """The same real chooser and consent path for local and team GTK fixtures."""
+    from types import SimpleNamespace
+    import gi
+    gi.require_version("Atspi", "2.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Atspi, Gdk, GLib
+    linux = runpy.run_path(str(HERE / "verify-linux.py"))
+    def beneath(node, parent):
+        while node:
+            if node == parent: return True
+            node = node.get_parent()
+        return False
+
+    def has_text(node, text):
+        if text in (node.get_name() or ''):
+            return True
+        interface = node.get_text_iface()
+        return bool(interface and text in Atspi.Text.get_text(interface, 0, -1))
+
+    def locate(label=None, roles=(), parent=None, enabled=True, focused=False):
+        try:
+            # WebKit static text can be unnamed and is not an enabled control.
+            # Prefer the deepest text node so table callers retain its ancestry.
+            for node in nodes() if roles else reversed(nodes()):
+                if roles and node.get_role() not in roles: continue
+                if label is not None:
+                    matches = node.get_name() == label if roles else has_text(node, label)
+                    if not matches: continue
+                if parent is not None and not beneath(node, parent): continue
+                state = node.get_state_set()
+                if not state.contains(Atspi.StateType.SHOWING) and not (roles and state.contains(Atspi.StateType.VISIBLE)): continue
+                if enabled and roles and not state.contains(Atspi.StateType.SENSITIVE): continue
+                if focused and not state.contains(Atspi.StateType.FOCUSED): continue
+                return node
+        except GLib.GError as error:
+            if error.domain != 'atspi_error': raise
+        return None
+
+    def find(label=None, roles=(), parent=None, focused=False):
+        return WAIT(lambda: locate(label, roles, parent, focused=focused), f'GTK signed XPI control: {label}', 25)
+
+    buttons = (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)
+
+    def click(label, parent=None, key=None):
+        control = find(label, buttons, parent)
+        if not control.get_state_set().contains(Atspi.StateType.SHOWING):
+            assert control.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE), label
+        if key is None:
+            assert control.get_action_iface().do_action(0), label
+        else:
+            assert control.get_component_iface().grab_focus(), label
+            linux['owned_window'](desktop.pid, key=key)
+        return control
+
+    def visible(text, parent=None):
+        try:
+            for node in nodes():
+                if parent is not None and not beneath(node, parent): continue
+                if not node.get_state_set().contains(Atspi.StateType.SHOWING): continue
+                if has_text(node, text): return True
+        except GLib.GError as error:
+            if error.domain != 'atspi_error': raise
+        return False
+
+    def review_file(file):
+        click('Add a signed .xpi…', key=Gdk.KEY_Return)
+        chooser = find(roles=(Atspi.Role.FILE_CHOOSER,))
+        title = chooser.get_name()
+        linux['owned_window'](desktop.pid, key=Gdk.KEY_l, modifiers=(Gdk.KEY_Control_L,), title=title)
+        field = find(roles=(Atspi.Role.ENTRY, Atspi.Role.TEXT), parent=chooser, focused=True)
+        linux['type_input'](desktop.pid, field, str(file), window_title=title)
+        click('Open', chooser)
+        review = find('Review Firefox extension', (Atspi.Role.DIALOG,))
+        digest = hashlib.sha256(file.read_bytes()).hexdigest()
+        for text in (extension_id, digest, 'local original XPI file',
+                     'Required permissions and hosts:', 'Optional permissions and hosts:',
+                     'Content script sites:', 'Required data collection:', 'Optional data collection:'):
+            WAIT(lambda text=text: visible(text, review), f'GTK exact extension consent: {text}', 12)
+        if file.name == 'tampered.xpi':
+            for text in ('99.0', 'https://required.invalid/*', 'https://optional.invalid/*',
+                         'https://script.invalid/*', 'websiteContent', 'locationInfo'):
+                assert visible(text, review), text
+        return review
+
+    return SimpleNamespace(find=find, locate=locate, click=click, visible=visible, review_file=review_file)
+
+
 def native_linux(args, agent, home, profile):
     import gi
     gi.require_version('Atspi', '2.0')
@@ -643,6 +734,100 @@ def native_linux(args, agent, home, profile):
     args.native_log_name = 'extension-update-linux-native-desktop.log'
     with contextlib.ExitStack() as native:
         nodes, button, desktop = focus['native_linux_client'](args, agent, home, native)
+
+        if (home / 'gecko-extension-product.json').is_file():
+            gi.require_version('Gdk', '3.0')
+            from gi.repository import Gdk
+            fixture = json.loads((home / 'gecko-extension-product.json').read_text(encoding='utf-8'))
+            assert fixture['id'] == profile
+            root = home / 'profiles' / profile
+            original = root / 'extensions' / f"{fixture['extension']}.xpi"
+            args.native_log_name = 'gecko-xpi-linux-native-desktop.log'
+
+            controls = gtk_package_controls(desktop, nodes, fixture['extension'])
+            find, click, visible, review_file = (getattr(controls, name) for name in ('find', 'click', 'visible', 'review_file'))
+            buttons = (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)
+
+            def installed(extension=fixture['extension'], digest=fixture['sha256']):
+                records = json.loads((root / 'extensions.json').read_text(encoding='utf-8'))['addons']
+                item = next((x for x in records if x['id'] == extension), None)
+                path = root / 'extensions' / f'{extension}.xpi'
+                return bool(item and item.get('active') and path.is_file()
+                    and hashlib.sha256(path.read_bytes()).hexdigest() == digest)
+
+            try:
+                for width, height, theme in ((1280, 800, 'Light'), (900, 560, 'Dark')):
+                    click('Settings'); click(theme); click('Done')
+                    linux['capture_window'](desktop.pid, width, height, HERE.parent / f'dist-win/gecko-xpi-linux-{width}-before.png')
+                    assert button('Extensions & disk', 'Signed XPI fixture 0').get_action_iface().do_action(0)
+                    find(fixture['name'])
+                    click('Remove')
+                    WAIT(lambda: not original.exists(), 'GTK native uninstall removes the signed package', 45)
+                    review = review_file(Path(fixture['package']))
+                    click('Cancel', review, key=Gdk.KEY_Escape)
+                    assert not original.exists(), 'Escape cancels without installing'
+                    review = review_file(Path(fixture['package']))
+                    click('Add', review, key=Gdk.KEY_Return)
+                    WAIT(installed, 'GTK keyboard install publishes original signed bytes', 45)
+                    review = review_file(home / 'scratch' / 'tampered.xpi')
+                    click('Add', review, key=Gdk.KEY_Return)
+                    WAIT(lambda: visible("Firefox rejected this permanent installation. Check the original signed package and its compatibility; the previous extension was preserved."), 'GTK rejected update recovery explanation', 45)
+                    assert installed(), 'Rejected update preserves exact signed package'
+                    linux['capture_window'](desktop.pid, width, height, HERE.parent / f'dist-win/gecko-xpi-linux-native-{width}.png')
+                    click('Close')
+                    assert button('Edit', 'Signed XPI fixture 0').get_action_iface().do_action(0)
+                    assert find('Extensions', (Atspi.Role.PAGE_TAB,)).get_action_iface().do_action(0)
+                    find(fixture['name']); click('Remove')
+                    WAIT(lambda: not original.exists(), 'GTK editor removes the same native package', 45)
+                    review = review_file(Path(fixture['package']))
+                    click('Add', review, key=Gdk.KEY_Return)
+                    WAIT(installed, 'GTK editor uses reviewed signed installation', 45)
+                    find('Remove', buttons)
+                    if fixture['amo']:
+                        amo = fixture['amo']
+                        editor = find(roles=(Atspi.Role.DIALOG,))
+                        field = find(roles=(Atspi.Role.ENTRY,), parent=editor)
+                        source = amo['source']
+                        def store_review():
+                            linux['type_input'](desktop.pid, field, source)
+                            click('Add', editor)
+                            review = find('Review Firefox extension', (Atspi.Role.DIALOG,))
+                            for detail in (amo['id'], amo['version'], amo['sha256'], source, 'Mozilla Add-ons'):
+                                assert visible(detail, review), detail
+                            return review
+                        review = store_review()
+                        click('Cancel', review, key=Gdk.KEY_Escape)
+                        remote = root / 'extensions' / f"{amo['id']}.xpi"
+                        assert not remote.exists(), 'GTK store cancel has zero native writes'
+                        review = store_review()
+                        click('Add', review, key=Gdk.KEY_Return)
+                        WAIT(lambda: installed(amo['id'], amo['sha256']), 'GTK official store publishes reviewed original bytes', 50)
+                        assert installed(), 'Store addon preserves independent signed fixture'
+                        find(amo['id'])
+                        find('Remove', buttons, editor)
+                        # WebKit flattens layout-only tables. Use the actual
+                        # rendered row order, then independently check which
+                        # original package was removed and which was retained.
+                        rows = agent.call('extensions.list', dict(profile_id=profile))
+                        removes = [node for node in nodes() if node.get_role() in buttons
+                            and node.get_name() == 'Remove'
+                            and node.get_state_set().contains(Atspi.StateType.SHOWING)]
+                        removes.sort(key=lambda node: node.get_component_iface().get_extents(Atspi.CoordType.SCREEN).y)
+                        assert len(removes) == len(rows) == 2
+                        row = next(index for index, item in enumerate(rows) if item['id'] == amo['id'])
+                        assert removes[row].get_action_iface().do_action(0)
+                        WAIT(lambda: not remote.exists(), 'GTK store native uninstall', 45)
+                        assert installed(), 'Native store removal retains the independently signed fixture'
+                        find('Remove', buttons, editor)
+                        print(f'GECKO_AMO_LINUX_NATIVE_{width}: PASS (original editor/real official network through target route; exact source/hash/native ID review; Escape cancellation; keyboard permanent install and native remove; other addon retained)', flush=True)
+                    click('Cancel')
+                    print(f'GECKO_XPI_LINUX_NATIVE_{width}: PASS (actual GTK/WebKit manager/editor; native file chooser; exact source/hash/permissions consent; Escape zero-write; keyboard signed install/uninstall; rejected update preserves original; theme/viewport)', flush=True)
+            except BaseException:
+                linux['capture_window'](desktop.pid, 1280, 800, HERE.parent / 'dist-win/gecko-xpi-linux-native-failed.png')
+                summary = [(str(node.get_role()), node.get_name()) for node in nodes()]
+                (HERE.parent / 'dist-win/gecko-xpi-linux-native-failed-controls.json').write_text(json.dumps(summary), encoding='utf-8')
+                raise
+            return
 
         def click(label, member=None):
             if label in ('Light', 'Dark'):

@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
-Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;install/deploy separate.57=28V/21P/8pending.
-AG03 Windows team extensions(PM38.15.15) verified:final Agent/Desktop/Server native1280/900+global revoke/cache fence+account flow,headed dual-Agent,local dual-core/legacy+signed/AMO all exit0;index-plR8aMAP.Agent732(2oldIgnored)/Desktop84/Shared162/realPGServer70;strict lint+TS0.TEMP owner assertion fixed;owned fixture cleanup0.Evidence:gecko-team-extensions-artifacts.json;deliver via task commit to Fork.Next original gaps:AG03 Linux(host Ubuntu),AG01-04 native-policy/Playwright.Agent owns ready source work.Keep Docker;no WSL/install/deploy.
-Protected deletes: prior DECISIONS paths plus owned fury-profile-team-oawij1ov and memory-test roots;native deletion blocked-by-policy.Host/operator releases original delete;no alternate retry.UnknownDec6 roots retained.
+Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=29V/20P/8pending.
+AG03 verified Win/Linux:GNU sparse IDB omission+non-debug SIGHUP data loss fixed.Dual-Agent/encrypted handoff/GTK1280+900/local signed+AMO/restart/data PASS;final session84159 exit0.Next commit AG03,then AG12 Linux900px overflow red+script recovery gap.Own container fury-linux-verify(ec53a7ab),image fd68170+python3-cryptography41.0.7;cache fury-linux-verify-cache.No core replacement/WSL restart;preserve Docker services.Stop own container after checks;retain cache.AG01/02 policy+AG04 Playwright open.
+Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion blocked-by-policy.Host releases original delete;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, user
@@ -15,8 +15,8 @@ Protected deletes: prior DECISIONS paths plus owned fury-profile-team-oawij1ov a
   recovery/shell retry (§37.2) pass. Manual backups only, as chosen.
 - EW26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/EW11–14/EW21/EW22
   (10); pending EW23–26 (4). [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md)
-  §§38.1/39.1 retains original acceptance. AG original17: verified AG06/07/08/11/16 (5), partial
-  AG01/02/03/05/09/12/13/14 (8), pending AG04/AG10/AG15/AG17 (4); see PM §38.5.
+  §§38.1/39.1 retains original acceptance. AG original17: verified AG03/06/07/08/11/16 (6), partial
+  AG01/02/05/09/12/13/14 (7), pending AG04/AG10/AG15/AG17 (4); see PM §38.5.
 - PV5/PV6 protocol/import/exit-country grouping were verified, installed and Fork-
   delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/
   locks/revocation/rotation and same-WebView A/B/A/B/A account/org isolation passed
@@ -49,12 +49,12 @@ Protected deletes: prior DECISIONS paths plus owned fury-profile-team-oawij1ov a
 - EW21 Chromium replace/restore and clean dual-core copy pass; Firefox deterministic
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
-- AG01–04 startup/config/extension isolation and XPI/session/native-control Windows
-  PASS (§§38.15–.14). AG03 local/AMO+team Win PASS(§§38.15.14–15).
+- AG01–04 startup/config/isolation and XPI/session/native-control Win PASS (§38.15).
+  AG03 local/signed/AMO/team Win+Linux and GTK1280/900 PASS (§§38.15.14–15).
   AG02 Windows PG+native two-client encrypted handoff/recovery
   PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
-  AG03 team Linux, sensitive native-policy integration and Playwright
-  retain original acceptance;ordinary prefs do not implement locked policy.
+  AG01/02 sensitive native-policy and AG04 Playwright retain original acceptance;
+  ordinary prefs do not implement locked policy.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.
   Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.
@@ -62,8 +62,8 @@ Protected deletes: prior DECISIONS paths plus owned fury-profile-team-oawij1ov a
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.
 - AG11 verified: service two OS + selected actual model/native task (§§38.21–22.2).
-  AG12 partial: Win script/version/recovery plus EW24 zoom24/24, step controls and
-  valid connection recovery PASS (§38.23.1/EW§44.22); Linux awaits Ubuntu/Docker kept.
+  AG12 partial: Win script/version/recovery and EW24 zoom24/24 PASS (§38.23.1/EW§44.22).
+  Linux conversation/failures PASS;900px overflow reproduced;native script recovery open.
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   local/team list explanations and fixture recovery pass (§38.24.3). Linux/two-host open.
   AG15 dual-core image/
@@ -72,7 +72,7 @@ Protected deletes: prior DECISIONS paths plus owned fury-profile-team-oawij1ov a
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared/Desktop/Server strict0;WinAgent732(2oldIgnored)/Desktop84 (§38.15.15),
+  Agent/Platform strict0;Win735/Linux743(2oldIgnored),LinuxDesktop83 strict0 (§38.15.15),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

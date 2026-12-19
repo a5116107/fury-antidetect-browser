@@ -4412,6 +4412,20 @@ AG03 的团队和 Linux 原验收继续开放，原始57=28V/21P/8pending不变�
 
 #### 38.15.15 AG03 团队 Firefox 扩展管理实施合同（2026-12-19）
 
+Linux 续验环境（2026-12-19）：Ubuntu 的既有 HCS 超时不通过重启共享 WSL 解除。
+复用本机已存在的 Playwright Ubuntu 镜像及已校验 Linux Camoufox 包，在任务专属
+容器补齐锁定 Rust、GTK／WebKit、DBus／keyring 和 Docker CLI，仅运行当前源码的
+构建及原验证器；真实 PostgreSQL 仍用原可丢弃夹具。编译／依赖缓存独立命名并复用，
+浏览器／账号／DB／图形会话为一次性资源，退出即回收；现有 Docker 服务、已安装
+Fury／内核及真实数据不改。先验证双 Agent 签名／AMO／加密交接，再补原生 GTK
+两尺寸操作；服务端通过不替代原生界面或完整 AG01 敏感限制验收。
+
+Linux 原生无调试会话另验证正常 Stop 后数据落盘：真实业务页的凭据请求成功后，
+当前 SIGHUP 使 Firefox 退出但 cookies.sqlite 为空。沿既有 X11 原生窗口归属检查，
+只向该仍持有 Child 的实际浏览器窗口发送 WM_DELETE_WINDOW；不启动调试端口、
+不向同标题／其它 PID 窗口发送、不以信号退出冒充成功。窗口尚未出现时沿原有限
+等待重试；超时仍保留原失败／本地恢复及旧远端版本。Chromium 信号路径不变。
+
 沿 AG03 原验收补齐团队环境的原包／AMO 预览、安装、清单和卸载，复用原扩展入口、
 原生 BiDi 永久安装、单环境操作锁与加密会话 pull／正常关闭／push。实现前复核：
 团队标记与 caller inline profile 均不授予本地权限；每次须由当前服务端核验账号、
@@ -4436,7 +4450,7 @@ id／名称读取本机团队缓存。本地单环境读取要求实际本地记
 
 验收：真实可丢弃 PostgreSQL、两个 Agent／原生客户端的签名安装／重开／卸载、
 双向加密交接和 Cookie／LS／IDB／peer 保留；拒绝缺权限／旧预览／被占用／换锁／
-撤权／旧钥，取消无写入，回归本地 Gecko 和 Chromium。Linux 沿原 Ubuntu 恢复条件；
+撤权／旧钥，取消无写入，回归本地 Gecko 和 Chromium。Linux 使用本节独立容器续验；
 不得将 Windows 或协议夹具结果冒充双平台完成。复核现有事务可覆盖，采用原位扩展，
 无产品依赖、并列下载器或新增团队会话管理器。本次真实双客户端证明旧解包叠加
 会保留已被远端卸载的 XPI，并在重开时复活；原快照解包仅对认证的 Gecko 原生
@@ -4489,7 +4503,35 @@ Chromium更新／带登录复制／运行中保护与原生回读，Firefox旧Ch
 和本地origin拒绝团队缓存的实测；最终产物身份及历史失败均见
 `dist-win/gecko-team-extensions-artifacts.json`。
 
-本节Windows团队扩展子项完成；AG03保留Linux原验收，原57总量不变。
+本节双平台原验收完成，AG03由partial转verified：原57项为29V／20P／8pending，
+AG17项为6V／7P／4pending。AG01／02敏感原生锁定策略及AG04 Playwright仍独立开放。
+
+Linux精确存储回读先证明：GNU sparse条目的IndexedDB SQLite被原普通文件读取器
+跳过，空伴随目录也未进入快照；不是业务页尚未加载。原bundle::pack明确输出普通
+文件（gzip仍压缩零洞），unpack兼容tar库已校验的旧GNU sparse并保留空账号目录；
+路径／缓存边界、只计文件及已认证XPI快照删除条件不变。三项回归先红后绿；真实
+双Agent在拉取后、启动前逐文件比较长度／SHA256／对象仓／目录，随后Cookie／LS／
+IDB双向读取全部通过，未重种数据或放宽断言。
+
+最终命令／产物／日志哈希补充在`gecko-team-extensions-artifacts.json`的Linux闭环段。
+`gecko-team-extensions-{linux,windows}-close-final.log`的双Agent／流式撤权／新进程
+重开／卸载不复活均exit0；Linux原生双客户端1280／900及真实组织钥交接见
+`gecko-team-extensions-linux-native-final.log`，exit0。最终本地签名XPI／实际AMO／
+两档管理器和编辑器／新Agent／Cookie／LS／IDB／独立peer见
+`gecko-xpi-linux-native-verified.log`，exit0。GTK读取真实静态文本、聚焦文件输入、
+滚动离屏控件；等待Remove实际启用而非只等包文件落盘，保持拒绝／存储断言不变。
+原operationBusy、Quit acknowledged后超时、禁用控件点击的失败日志分别保留，
+不将未复现的退出超时推定为产品根因。普通非调试双核关闭及peer隔离回归见
+`gecko-linux-native-close-peer-regression.log`，exit0。
+
+匹配源码Rust回归：Linux Agent743／Platform24／Desktop83／Shared162，Windows
+Agent735／Platform18／Shared162，Agent各两项原有ignored；Agent／Platform两平台
+与Linux Desktop严格all-target Clippy均exit0。最终Python AST／Ruff E9,F通过；
+cleanup共58项，Windows41通过／17平台专属跳过，Linux43通过／15平台专属跳过。
+`tools/linux-verify.Dockerfile`保留可维护环境定义，Docker检查无警告。实际镜像
+fd68170另在同一容器补装python3-cryptography41.0.7，未冒称已重建含该包的镜像；
+复用Chromium157仅作明确的兼容回归，不把它计为Chromium158全验收。无产品依赖、
+已安装内核／真实数据库变更或共享WSL重启。
 交付为源码／指南／原任务状态；最小证据为dist-win内命令日志、截图和产物哈希索引；
 Cargo／Node及已装双核为复用缓存；退出的fixture与build scratch随原所有者回收。
 宿主拒删路径保持在DECISIONS，未知mu929ufi保留，不把干净Git等同历史磁盘全回收。
