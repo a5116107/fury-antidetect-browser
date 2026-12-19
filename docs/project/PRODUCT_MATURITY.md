@@ -4530,7 +4530,8 @@ Agent735／Platform18／Shared162，Agent各两项原有ignored；Agent／Platfo
 cleanup共58项，Windows41通过／17平台专属跳过，Linux43通过／15平台专属跳过。
 `tools/linux-verify.Dockerfile`保留可维护环境定义，Docker检查无警告。实际镜像
 fd68170另在同一容器补装python3-cryptography41.0.7，未冒称已重建含该包的镜像；
-复用Chromium157仅作明确的兼容回归，不把它计为Chromium158全验收。无产品依赖、
+复用0.7.2目录内核；后续CLI及真实CDP确认为Chromium158.0.8127.89（§38.24.4），
+更正此前按目录推定为157的记录；各验收只覆盖对应实际命令。无产品依赖、
 已安装内核／真实数据库变更或共享WSL重启。
 交付为源码／指南／原任务状态；最小证据为dist-win内命令日志、截图和产物哈希索引；
 Cargo／Node及已装双核为复用缓存；退出的fixture与build scratch随原所有者回收。
@@ -5764,3 +5765,47 @@ index-C1IAhm2K.js。团队传输在同Rust服务／前一文字标签入口B76I0
 旧受保护临时目录的自动删除拒绝见DECISIONS，
 仍需宿主释放原删除；本项完成不代表这些字节已回收。AG13保持partial，仅余原
 Linux和两物理机观察；57=28verified／19partial／10pending，原父项总量不变。
+
+#### 38.24.4 AG13 Linux 双核基线与原生验证入口修复（2026-12-19）
+
+沿§38.24.1原合同，在同一任务容器／私有HOME／Secret Service／Xvfb运行原
+verify-health的真实Agent和浏览器流程。Chromium与Firefox均通过首次基线、固定
+摘要重复匹配、浏览器重开、配置语言变化仍保留锚点、真实独立确认身份重建、清空
+再建立与再次匹配；业务标签ID／URL始终保留。服务链路的上下文／时区／两跳出口、
+DNS／IPv6／WebRTC证据、取消／429未知／中断恢复及加密历史独立读回同样通过。
+日志`dist-win/health-baseline-linux-runtime.log`整命令exit0，包含
+`HEALTH_BASELINE_CHROMIUM`、`HEALTH_BASELINE_FIREFOX`、`HEALTH_FIXTURE_CLEANUP`和
+`AG13_LINUX_SCRATCH`全部PASS。未对真实账号执行重建或清历史。
+
+纠正环境身份：0.7.2是缓存／产物目录，不是浏览器主版本。该实际ELF SHA256
+`83c49cdc5f11b905f333b3a86dc2fbb50bfaf9b2203e7a88a8d028c997bb8b50`，
+`--version`为Fury158.0.8127.89，独立实际`Browser.getVersion`为
+`Chrome/158.0.8127.89`，见`health-baseline-linux-core-version.log`。前§38.15.15
+按目录推定为157的说明已更正，不将版本字符串本身当成其它未运行能力已验证。
+
+续验同时发现原verify-linux.py给health.run构造的Namespace漏传后续新增的
+build_ui／gecko_root，原入口会在浏览器检查到达时AttributeError。新增针对实际
+跨模块Namespace表达式的两种headless合同回归，先以缺build_ui真实失败，原位
+补齐False／None；不改默认产品行为、不复制health实现或新增入口。原完整命令：
+
+```text
+docker exec fury-linux-verify python3 tools/verify-linux.py --agent /cache/target/debug/fury-agent --core /cache/cores/chromium-0.7.2/Fury/chrome --virtual-display
+LINUX_BROWSER_GRAPHICAL: PASS
+LINUX_BROWSER_HEADLESS: PASS
+LINUX_BROWSER_TASKS: PASS
+LINUX_PROXY_RUNTIME: PASS
+LINUX_FIXTURE_CLEANUP: PASS
+LINUX_X11_CLEANUP: PASS
+```
+
+整命令exit0，日志`health-baseline-linux-original-entry.log`；同入口还通过真实原生
+密钥环／Unix权限／八进程冷启动／替代Agent退出、配置跨上下文传播与未配置对照、
+真实调度批次／占用保护／取消／失败选中重试，以及本地两跳代理导入／源映射／
+保留草稿／断连／限流／超时，未请求真实供应商。59项回收回归Windows42通过／17
+平台专属跳过，Linux44通过／15平台专属跳过；旧漏参红测独立保留。Python AST／
+Ruff E9,F与差异检查通过。产品Rust未改，Agent34930987沿前§38.15.15匹配全回归。
+
+本节关闭Linux实际基线和原入口阻塞，不替代Linux原生体检／列表主题键盘观察或
+两物理机迁移；AG13保持partial，原57=30V／19P／8pending。AG03／AG12已独立
+提交到用户Fork。自有运行时资源按原finally回收；构建scratch三目标遭宿主原生
+删除拒绝，精确路径／数量／释放条件在STATE及DECISIONS，不冒称磁盘全回收。

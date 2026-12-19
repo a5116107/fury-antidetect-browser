@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-7658afc AG03 delivered.AG12 Win/Linux full model/script/recovery+2themes900/1280 PASS;WebKit long-option paint fixed at select only.Final sessions73482/20081 exit0.Next AG13 Linux baseline qualification.Own container fury-linux-verify(ec53a7ab),image fd68170+python3-cryptography41.0.7;cache fury-linux-verify-cache.No core replacement/WSL restart;preserve Docker services.Stop own container after checks;retain cache.AG01/02 policy+AG04 Playwright open.
+7658afc AG03+4e2736c AG12 delivered.AG13 Linux158+159 baseline+original full Linux entry PASS;caller missing options fixed;59 cleanup tests PASS.Core CLI/CDP158.0.8127.89 corrects folder-based157 label.Next AG13 Linux health/list native UI;two-host migration still open.Container ec53a7ab exited+auto-removed;image fd68170/cache fury-linux-verify-cache retained.No WSL restart/install/core replacement.Protected build scratch in waits.AG01/02 policy+AG04 Playwright open.
 Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion blocked-by-policy.Host releases original delete;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -65,7 +65,7 @@ Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion
   AG12 verified:Win/Linux model/script/version/recovery+themes900/1280 PASS (§38.23.2).
   EW24 zoom24/24 Windows PASS;Linux original zoom matrix remains (EW§44.22).
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
-  local/team list explanations and fixture recovery pass (§38.24.3). Linux/two-host open.
+  list/recovery pass (§38.24.3),Linux158/159 baseline PASS;Linux UI/two-host remain.
   AG15 dual-core image/
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
@@ -87,9 +87,8 @@ Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion
   WSLg lost focus. XOpenDisplay(:0) failed. Host restores X0 for rerun (PM §28).
 - Live team-service migration/deployment needs separate authorization;0023–29 were
   verified only in disposable PG, not silently applied to an external service.
-- Host blocked two owned memory-test roots(1,013,152B) and nine Gecko samples(297,697B)
-  and `%TEMP%\fury-gtk-dist-6e7df7728b494c11a98a4ef2e36f34d1` (6 files, 3,293,584B).
-  These and protected historical paths are in
-  [DECISIONS.md](DECISIONS.md). Host/operator releases original native deletes;
-  no alternate tool/move retries. Preserve active data, compatible caches, minimal
-  evidence and rollback artifacts. Clean Git does not assert all disk bytes reclaimed.
+- Host blocked historical memory/Gecko/GTK roots in [DECISIONS.md](DECISIONS.md),
+  plus dist-win/gecko-linux-{ui,build.sh,cache-prepare.py}:10files/9869847B.
+  Native deletion rejected before execution;host/operator releases original delete.
+  No alternate tool/move retry;preserve evidence/cache/data/rollback and unknown roots.
+  Clean Git does not assert all disk bytes reclaimed.

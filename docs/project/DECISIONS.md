@@ -5353,3 +5353,15 @@ GTK夹具读取未命名静态文本的Text接口，文件选择只填聚焦输�
 原Linux验证分支补齐Windows同等脚本差异／独立应用／20版本上限保留／正常重启恢复／版本还原，数据经实际Agent独立读回，未信任候选、无执行任务、repair请求无tools且4096上限均断言。WebKit把summary暴露为UNKNOWN，原生焦点＋Return操作；推导名称含源码的输入限定可编辑角色，不误读同名section。Windows恢复后直接快捷键的旧验证先超时，最终改等原发送按钮实际启用、核对完整输入并在该输入按快捷键，同一完整命令通过；未更改产品发送边界或放松独立确认。原失败另存。
 
 UI由现有锁定Windows依赖构建一次后两平台嵌入；不因Linux缺可选Rollup模块重装共享node_modules。最终两平台整命令exit0，Linux的完整脚本数据／恢复、模型界面、清理及独立新Agent读回通过；Windows原全部流程与page/network errors0通过。源码／UI／二进制／原命令和截图见既有ai-workspace-artifacts.json闭环段，Rust服务未改，匹配回归直接复用。AG12 verified；57=30V／19P／8pending，AG17=7V／6P／4pending。真实模型证据沿§38.22.2独立保留；EW24Linux缩放矩阵、AG13两机及安装／部署权限不随之关闭。
+
+## 2026-12-19 本轮Linux构建scratch的原生删除被宿主拒绝
+
+仅本轮创建、已无构建／UI消费者的三个精确目标：`dist-win/gecko-linux-ui`（8文件9866117B）、`dist-win/gecko-linux-build.sh`（593B）、`dist-win/gecko-linux-cache-prepare.py`（3137B），合计10文件9869847B。源码环境定义已移动为跟踪的tools/linux-verify.Dockerfile；构建输入属于scratch，index／哈希及必要截图日志已独立保留，不是必须留存的整份证据或依赖缓存。
+
+核对工作区、父路径、重解析点和活动消费者后，原生PowerShell边界检查＋Remove-Item命令被自动审批在创建进程前以`blocked by policy`拒绝，未执行删除或命令内预览。上述数量来自之前独立只读清点，不冒称删除回执。三个目标仍在原位，纳入历史保护；不更换工具、shell、移动或重试。释放者为host/operator，条件是放行原三个目标的原生删除。其它Docker服务、缓存、真实数据、旧拒删路径与未知目录保持；后续停止自有验收容器为独立进程生命周期操作，不用于绕过这次文件删除限制。
+
+## 2026-12-19 AG13 Linux基线与旧验证入口参数合同
+
+原verify-health直接复用实际Linux Agent／两个校验内核及隔离密钥环，首次／重复／重启／语言变化／独立身份重建／清空后建立和业务页保留全部通过。目录chromium-0.7.2内实际ELF的CLI和独立实时CDP都为158.0.8127.89；此前将目录产物版本当浏览器主版本157是错误推定，原AG03说明和最小产物索引已更正，保留具体SHA256和version日志，不将版本身份当完整新能力验收。
+
+原verify-linux调用health.run的Namespace遗漏新增build_ui和gecko_root。针对实际调用表达式的两种headless合同回归先报AttributeError，再原位补齐False／None；没有并列health实现。原完整Linux入口最终exit0，图形／无窗口、基线、调度与失败重试、两跳代理导入和来源及全部私有资源回收通过；59项cleanup在Windows42／17平台跳过、Linux44／15平台跳过，Python静态通过。原失败和命令见PM38.24.4同前缀日志。AG13Linux原生界面与物理两机仍保持原验收；全局30V／19P／8pending不膨胀。真实Docker服务、安装包和用户数据未改，三目标拒删仍保护。

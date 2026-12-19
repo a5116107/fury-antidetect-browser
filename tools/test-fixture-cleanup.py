@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Regression for the shared native verifier's scratch lifecycle."""
 import argparse
+import ast
 import contextlib
 import ctypes
 import gc
@@ -86,6 +87,26 @@ class ScriptProcessIdentityTests(unittest.TestCase):
             process.terminate()
             process.wait(timeout=8)
         self.assertFalse(verifier['alive'](process.pid,generation))
+
+
+class LinuxHealthContractTests(unittest.TestCase):
+    def test_original_linux_session_supplies_the_current_health_options(self):
+        # Exercise the actual cross-module Namespace expression without creating
+        # a DBus session or a real browser in this platform-independent check.
+        source = Path(__file__).with_name('verify-linux.py')
+        tree = ast.parse(source.read_text(encoding='utf-8'))
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Subscript)
+                 and isinstance(node.func.value, ast.Name) and node.func.value.id == 'health']
+        self.assertEqual(len(calls), 1)
+        for headless in (False, True):
+            args = eval(compile(ast.Expression(calls[0].args[0]), str(source), 'eval'),
+                        dict(argparse=argparse, agent_path=Path(sys.executable),
+                             core=Path(sys.executable), headless=headless))
+            self.assertFalse(args.build_ui)
+            self.assertIsNone(args.gecko_root)
+            self.assertIsNone(args.desktop)
+            self.assertEqual(args.headless, headless)
 
 
 class BrowserCloseTests(unittest.TestCase):

@@ -620,7 +620,8 @@ def session(agent_path, home, desktop, core=None, install_archive=None, previous
                         str(HERE.parent / 'core/verify/verify-0001.py'), str(core)],
                         env={**os.environ, 'FURY_VERIFY_HEADLESS': '1' if headless else '0'},
                         check=True, timeout=90)
-                    health['run'](argparse.Namespace(agent=agent_path, core=core, desktop=None, headless=headless))
+                    health['run'](argparse.Namespace(agent=agent_path, core=core, desktop=None,
+                                                    build_ui=False, gecko_root=None, headless=headless))
                     print(f'LINUX_BROWSER_{"HEADLESS" if headless else "GRAPHICAL"}: PASS (native Chromium, enabled sandbox, real two-hop browser health, identity, cancellation and encrypted restart)', flush=True)
                 tasks = runpy.run_path(str(HERE / 'verify-tasks.py'))
                 tasks['run'](argparse.Namespace(agent=agent_path, core=core,
