@@ -13,6 +13,7 @@ import runpy
 import json
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ import threading
 import time
 import unittest
 import urllib.error
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 helpers = runpy.run_path(str(Path(__file__).with_name("verify-front-proxy.py")))
@@ -485,6 +487,169 @@ class GroupBuildTests(unittest.TestCase):
 
 
 class ExtensionSessionTests(unittest.TestCase):
+    def test_gecko_marker_requires_owned_profile_bounded_loopback_and_exact_port(self):
+        endpoint = runpy.run_path(str(Path(__file__).with_name('verify-gecko-team.py')))['native_bidi_endpoint']
+        with fixture_home('fury-gecko-marker-') as name:
+            home = Path(name)
+            profile = home / 'profiles' / 'fixture-id'
+            profile.mkdir(parents=True)
+            marker = profile / 'WebDriverBiDiServer.json'
+            marker.write_text(json.dumps(dict(ws_host='127.0.0.1', ws_port=12345)))
+            self.assertEqual(endpoint(home, 'fixture-id'), 'ws://127.0.0.1:12345/session')
+            for host, port in (('0.0.0.0', 12345), ('example.invalid', 12345), ('127.0.0.1', True),
+                               ('127.0.0.1', 0), ('127.0.0.1', 65536), ('127.0.0.1', '12345')):
+                marker.write_text(json.dumps(dict(ws_host=host, ws_port=port)))
+                with self.subTest(host=host, port=port), self.assertRaises(AssertionError):
+                    endpoint(home, 'fixture-id')
+            marker.write_bytes(b' ' * 1025)
+            with self.assertRaises(AssertionError):
+                endpoint(home, 'fixture-id')
+            with self.assertRaises(AssertionError):
+                endpoint(home, '../../..')
+
+    def test_gecko_first_write_witness_waits_only_for_actual_sqlite_lock(self):
+        count = runpy.run_path(str(Path(__file__).with_name('verify-gecko-team.py')))['pending_cookie_count']
+        with fixture_home('fury-gecko-cookie-witness-') as name:
+            database = Path(name) / 'cookies.sqlite'
+            with contextlib.closing(sqlite3.connect(database)) as writer:
+                writer.execute('CREATE TABLE moz_cookies(name TEXT)')
+                writer.executemany('INSERT INTO moz_cookies VALUES (?)', [('team_cancel_1',), ('peer',)])
+                writer.commit()
+                self.assertEqual(count(database, 'team_cancel_'), 1)
+                self.assertEqual(count(database, 'team_revoke_'), 0)
+                writer.execute('BEGIN EXCLUSIVE')
+                self.assertIsNone(count(database, 'team_cancel_'))
+                writer.rollback()
+                self.assertEqual(count(database, 'team_cancel_'), 1)
+                writer.execute('DROP TABLE moz_cookies')
+                writer.commit()
+                with self.assertRaisesRegex(sqlite3.OperationalError, 'no such table'):
+                    count(database, 'team_cancel_')
+            with self.assertRaises(sqlite3.OperationalError):
+                count(Path(name) / 'missing.sqlite', 'team_cancel_')
+            self.assertFalse((Path(name) / 'missing.sqlite').exists(), 'Read-only witness never manufactures a database')
+        self.assertFalse(Path(name).exists())
+
+    def test_team_database_shares_only_owned_private_network_and_reclaims_setup_failure(self):
+        run = runpy.run_path(str(Path(__file__).with_name('verify-profile-metadata-team.py')))['run']
+        metadata = dict(Id='a' * 64, Config=dict(Hostname='owned-linux', Labels={'fury.task': 'linux-verify'}),
+            State=dict(Running=True), HostConfig=dict(NetworkMode='bridge'))
+        is_file = Path.is_file
+        for label, mode, stage in (('linux-verify', 'bridge', 'setup'), ('other-task', 'bridge', 'ownership'),
+                                   ('linux-verify', 'host', 'network'), ('linux-verify', 'bridge', 'setup')):
+            with self.subTest(label=label, mode=mode, stage=stage):
+                metadata['Config']['Labels']['fury.task'] = label
+                metadata['HostConfig']['NetworkMode'] = mode
+                commands = []
+                roots = []
+                @contextlib.contextmanager
+                def home(prefix):
+                    with fixture_home(prefix) as name:
+                        roots.append(Path(name))
+                        yield name
+                def cmd(*args):
+                    commands.append(args)
+                    if args[1:3] == ('context', 'inspect'):
+                        return 'unix:///var/run/docker.sock'
+                    if args[1:] == ('inspect', 'owned-linux'):
+                        return json.dumps([metadata])
+                    if args[1] == 'ps':
+                        return ''
+                    if args[1] == 'run':
+                        return 'fixture-id'
+                    if args[1] == 'inspect':
+                        if args[3] == '{{.HostConfig.NetworkMode}}':
+                            return 'container:' + metadata['Id']
+                        if args[3] == '{{json .HostConfig.PortBindings}}':
+                            return '{}'
+                        if args[3] == '{{json .Mounts}}':
+                            return '[]'
+                        return 'profile-workspace'
+                    if args[1] == 'exec':
+                        if args[-1] == 'SHOW listen_addresses;':
+                            return '127.0.0.1'
+                        if str(args[-1]).startswith('CREATE ROLE'):
+                            raise AssertionError('original setup failure')
+                        return ''
+                    if args[1] == 'stop':
+                        return 'fixture-id'
+                    raise AssertionError('Unexpected fixture command')
+                def file(path):
+                    return path.name == '.dockerenv' or is_file(path)
+                with patch.dict(run.__globals__, dict(cmd=cmd, os=SimpleNamespace(name='posix', environ={}),
+                        runpy=SimpleNamespace(run_path=lambda _: dict(fixture_home=home)))), \
+                        patch.object(Path, 'is_file', file), patch.object(socket, 'gethostname', return_value='owned-linux'):
+                    with self.assertRaisesRegex(AssertionError, 'original setup failure' if stage == 'setup' else 'owned native' if stage == 'ownership' else 'host-network'):
+                        run(argparse.Namespace())
+                launches = [command for command in commands if command[1] == 'run']
+                self.assertEqual(len(launches), int(stage == 'setup'))
+                if launches:
+                    command = launches[0]
+                    self.assertIn('container:' + metadata['Id'], command)
+                    self.assertNotIn('-p', command)
+                    self.assertEqual(command[-3:], ('postgres', '-c', 'listen_addresses=127.0.0.1'))
+                    self.assertIn(('docker', 'stop', '-t', '3', 'fixture-id'), commands)
+                self.assertTrue(all(not root.exists() for root in roots))
+
+    def test_team_cookie_gecko_arguments_and_cleanup_survive_child_failure(self):
+        focus = runpy.run_path(str(Path(__file__).with_name('verify-focus.py')))['linux']
+        loader = runpy.run_path
+        for gecko, native, failed in ((True, True, False), (True, True, True), (False, True, False),
+                                      (True, False, False), (True, False, True), (False, False, False)):
+            with self.subTest(gecko=gecko, native=native, failed=failed):
+                args = argparse.Namespace(**dict.fromkeys((
+                    'session_root', 'build_ui', 'workspace_api', 'gecko_archive',
+                    'compatibility_api', 'csv_proxies', 'xlsx', 'vendor_proxies',
+                    'http_cache_helper', 'http_cache_qualify', 'site_data', 'cookie_import',
+                    'cookie_pending', 'gecko_bridge', 'activity', 'identity',
+                ), False))
+                args.agent = args.core = args.window_manager = args.server = Path(sys.executable)
+                args.desktop = Path(sys.executable) if native else None
+                args.gecko_root = Path(tempfile.gettempdir()) / 'retained-gecko-core' if gecko else None
+                args.team_cookies, args.native_only = True, native
+                cleanup = Mock()
+                native_tools = dict(native_display=lambda _: contextlib.nullcontext(), stop_fixture_processes=cleanup)
+                def load(path, *more, **kwargs):
+                    return native_tools if Path(path).name == 'verify-linux.py' else loader(path, *more, **kwargs)
+                child = Mock(side_effect=subprocess.CalledProcessError(7, 'owned fixture') if failed else None)
+                with patch.object(runpy, 'run_path', side_effect=load), patch.object(subprocess, 'run', child):
+                    if failed:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            focus(args)
+                    else:
+                        focus(args)
+                command = child.call_args.args[0]
+                root = Path(command[command.index('--session-root') + 1])
+                self.assertIn('--team-cookies', command)
+                self.assertEqual('--native-only' in command, native)
+                self.assertEqual(command[command.index('--server') + 1], str(args.server.resolve()))
+                self.assertEqual('--desktop' in command, native)
+                if native:
+                    self.assertEqual(command[command.index('--desktop') + 1], str(args.desktop.resolve()))
+                self.assertEqual('--gecko-root' in command, gecko)
+                if gecko:
+                    self.assertEqual(command[command.index('--gecko-root') + 1], str(args.gecko_root.resolve()))
+                self.assertEqual(child.call_args.kwargs['timeout'], 720 if gecko else 360 if native else 260)
+                cleanup.assert_called_once_with(root)
+                self.assertFalse(root.exists(), 'Both cores release private scratch after success, failure and repetition')
+
+    def test_gecko_native_record_comparison_rejects_partition_and_field_loss(self):
+        exact = runpy.run_path(str(Path(__file__).with_name('verify-gecko-team.py')))['assert_cookie_records']
+        original = [dict(name='same', value=f'value-{store}-{site}', domain='cookie.fixture.invalid', path='/',
+            secure=True, httpOnly=bool(site), expires=1234567890 if site == 'a' else None,
+            partition=dict(type='gecko', storeId=store, firstPartyDomain=''),
+            **(dict(partitionKey=dict(topLevelSite=f'https://{site}.invalid', hasCrossSiteAncestor=False)) if site else {}))
+            for store in ('firefox-default', 'firefox-container-1') for site in ('', 'a', 'b')]
+        exact(list(reversed(original)), original)
+        mutations = [original[:-1], original + original[:1]]
+        for field, value in (('value', 'changed'), ('expires', 999), ('secure', False), ('httpOnly', True),
+                             ('partition', dict(type='gecko', storeId='firefox-default', firstPartyDomain='first.invalid')),
+                             ('partitionKey', dict(topLevelSite='https://other.invalid', hasCrossSiteAncestor=True))):
+            mutations.append([{**original[0], field: value}, *original[1:]])
+        for changed in mutations:
+            with self.subTest(changed=changed), self.assertRaises(AssertionError):
+                exact(changed, original)
+
     def test_linux_extension_arguments_and_owned_cleanup_survive_child_failure(self):
         focus = runpy.run_path(str(Path(__file__).with_name('verify-focus.py')))['linux']
         loader = runpy.run_path

@@ -5308,6 +5308,61 @@ Desktop37a44282…／实际入口`index-BYTTjDzs.js`，Agent081aca13…及Server
 核心链接和tmpfs PostgreSQL均已回收，原Docker／安装设置保持。此处关闭Windows
 真实密钥轮换和读取竞态，Linux／组合分区及敏感限制原父验收保持开放。
 
+Linux 原生轮换续验合同（2026-12-19）：沿原 `verify-focus.py --team-cookies`
+增加已有 `--gecko-root` 的 GTK 分支，不新建团队入口、数据格式或密钥提取路径。
+双端继续原生注册／交钥／解锁、普通启动／停止；用现有 Cookie 管理的签名立即
+导入修改已应用值。先保留成员端实际登录与六个默认／容器／CHIPS 原字段，再在
+1280／900、深浅主题下保存／独立查看掩码范围。所有者原生移除成员必须令真实
+组织 generation 递增而同一队列 version 不变；普通启动精确应用 Secure FPI 会话，
+正常停止／重开保留后改值和所有旁记录，证明不重放。组合分区保持独立未验分支。
+数据分支沿同一 --gecko-root 选择实际 Firefox，追加缺失容器和首批写入后取消／撤权；
+首批由显式配置的自有见证页向本地夹具发出的真实同源 HTTP Cookie 请求独立观察，避免争用
+原导入器唯一 BiDi 会话；正常 Quit 后 SQLite 落盘数须与回执相等。只读数据库
+读锁仅接受 BUSY／LOCKED，其他错误保留。不放宽必须实际写入后
+中断、部分计数／旁记录和重启不重放的原断言，也不增加产品调试输出。
+验证复用已验当前 Linux Desktop／Agent／Server 与核心缓存；仅恢复隔离容器缺失的
+cryptography 前提。团队 PG 只共享带自有标签的私有验证容器网络，不发布公网端口，
+不重启共享 WSL／Docker、不动原有服务、正式安装或真实资料。失败证据绑定同一
+artifacts，finally 先停自有进程／PG／X11再回收资料；聚焦回归和静态检查后同步 Fork。
+
+Linux 完整数据入口 `verify-focus.py --team-cookies --gecko-root …` 已退出0，
+`GECKO_TEAM_PENDING_CANCEL`／`REVOKE` 均在1000条中的首批25条后中断，回执均为
+25已执行／0失败／975未执行。正常 Quit 后只读 SQLite 精确25条，独立成员解密
+读回也25条；保存者撤权令另一执行者停止后项，恢复权限及重启仍需核对，不重放。
+六键全部字段、原会话、登录、LS／IDB、原业务页与旁环境均保持；缺容器零写入、
+提交Agent重启、清除恢复及权限／失锁完整回归通过。最终原生入口已退出0，
+`GECKO_TEAM_PENDING_GTK_HANDOFF`、`GTK_1280`、`GTK_900`和`ROTATION_GTK`全PASS；
+旁登录使用全部归一化字段精确比较，展开范围截图在1280深色／900浅色可见且不含值。
+原Chromium团队GTK完整回归也退出0，包含原生取消／撤权／轮换及类型化站点清理。
+此处闭合Linux团队Firefox队列、实际密钥轮换和中断子任务；组合分区及原父项仍开放。
+
+实际诊断保留而不冒称产品失败：旧立即 AT-SPI 读回可能早于输入完成；配置的启动
+网址按既有合同每次新增，不断言它只恢复单页；恢复的懒加载页需原生激活并核对
+document.readyState 后才访问LS／IDB。原团队服务仅返回加密摘要，outcome 必须由
+原生界面解密读回，不把密文元数据当解密回执。首批监视曾遇 SQLite 写锁／延迟
+落盘、第二BiDi session被拒及原恢复页懒加载；最后使用显式配置的自有见证页，
+不改变产品锁或增加调试通道。清除中断版本后恢复原启动配置，只关闭准确见证页，
+再核对原业务页和加密数据。最小失败日志与最终命令沿同一artifacts绑定。
+
+Linux原生日志为`gecko-team-pending-rotation-linux-final.log`；完整数据与Chromium
+原生回归分别为`gecko-team-pending-linux-data-active-witness.log`和
+`gecko-team-pending-chromium-gtk-regression.log`。最终cleanup全套各68项，Windows
+49通过／19平台跳过、Linux53通过／15平台跳过；Ruff E9/F、5文件AST及原嵌入的
+seed／read和cancel／revoke JavaScript语法均通过，没有重建或冒称重跑Rust套件。
+全部新增摘要放在既有`gecko-team-pending-artifacts.json`的Linux独立资格段，
+历史Windows证据及其当时产物身份不改绑。
+最终Windows原完整数据入口也退出0：权限／逐文件存储／加密往返／恢复、六身份、
+缺容器、取消和撤权均PASS，后两者同为25／0／975并保留原数据；日志为
+`gecko-team-pending-windows-data-regression.log`，当前Windows产物摘要另行绑定。
+最后消费者退出后核对专用容器f998705c仅余init／sleep，正常stop并独立确认自动
+移除。命名镜像／缓存及其它Docker服务保留；历史拒删10文件9869847B仍保护，
+没有把容器退出或Git干净冒称全部磁盘清空。
+
+```sh
+docker exec -e FURY_WORKSPACE_INDEX=/workspace/dist-win/ai-workspace-linux-index.html fury-linux-verify python3 -B tools/verify-focus.py --agent /cache/target/debug/fury-agent --server /cache/target/debug/fury-server --core /cache/cores/chromium-0.7.2/Fury/chrome --gecko-root /cache/cores/camoufox-159.0-beta.43 --window-manager /usr/bin/openbox --team-cookies --native-only --desktop /cache/target/debug/fury-desktop
+docker exec fury-linux-verify python3 -B tools/verify-focus.py --agent /cache/target/debug/fury-agent --server /cache/target/debug/fury-server --core /cache/cores/chromium-0.7.2/Fury/chrome --gecko-root /cache/cores/camoufox-159.0-beta.43 --window-manager /usr/bin/openbox --team-cookies
+```
+
 共享面板最终本机回归也全部退出0：现有`verify-cookie-import.py --native-only
 --isolated --desktop …`对Chromium／Firefox分别执行立即导入及`--pending`，每组均
 含1280／900、明暗、键盘、原数据／有效期独立读回和回收。立即导入额外复核10k

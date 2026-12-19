@@ -10,7 +10,7 @@ import re
 import runpy
 import time
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 HERE = Path(__file__).resolve().parent
 RIGHTS = ["view", "launch", "export_cookies", "manage_site_data"]
@@ -141,6 +141,7 @@ def run(args, home, base, api, sql, helpers):
     client = runpy.run_path(str(HERE / "verify-focus.py"))
     wait = client["wait"]
     extensions = getattr(args, 'gecko_team_extensions', False)
+    gecko = bool(args.gecko_root)
 
     def controls(desktop, nodes):
         button_roles = (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)
@@ -184,7 +185,7 @@ def run(args, home, base, api, sql, helpers):
                 return wait(locate, f"Native team control: {label}", timeout)
             except AssertionError:
                 if desktop.poll() is None:
-                    prefix = 'gecko-team-extensions' if extensions else 'cookie-pending'
+                    prefix = 'gecko-team-extensions' if extensions else 'gecko-team-pending' if gecko else 'cookie-pending'
                     linux['capture_window'](desktop.pid, 1280, 800, HERE.parent / f'dist-win/{prefix}-linux-native-failed.png')
                     summary = [(str(node.get_role()), node.get_name()) for node in nodes()]
                     (HERE.parent / f'dist-win/{prefix}-linux-native-failed-controls.json').write_text(json.dumps(summary), encoding='utf-8')
@@ -208,7 +209,8 @@ def run(args, home, base, api, sql, helpers):
             field = find(label, entry_roles, prefix=True, enabled=True)
             linux["type_input"](desktop.pid, field, value)
             if field.get_role() != Atspi.Role.PASSWORD_TEXT:
-                assert Atspi.Text.get_text(field.get_text_iface(), 0, -1) == str(value), label
+                wait(lambda: Atspi.Text.get_text(field.get_text_iface(), 0, -1) == str(value),
+                     f'Native input committed: {label}', 4)
 
         def settings(action):
             click("Settings")
@@ -302,7 +304,8 @@ def run(args, home, base, api, sql, helpers):
                     # Keep only the outcome, not even fixture cookie headers.
                     restored.append(
                         'gtk_extension_keep' in jar and jar['gtk_extension_keep'].value == 'FIXTURE_GTK_EXTENSION_KEEP'
-                        if extensions else set(jar) == {"gtk_dark"} and jar["gtk_dark"].value == "FIXTURE_AFTER_APPLY")
+                        if extensions else jar.get('gtk_gecko_peer') is not None and jar['gtk_gecko_peer'].value == 'FIXTURE_GECKO_MEMBER_LOGIN'
+                        if gecko else set(jar) == {"gtk_dark"} and jar["gtk_dark"].value == "FIXTURE_AFTER_APPLY")
                 super().do_GET()
 
             def end_headers(self):
@@ -326,7 +329,7 @@ def run(args, home, base, api, sql, helpers):
         def start(name):
             local = home / name
             local.mkdir()
-            if extensions:
+            if gecko:
                 stack.enter_context(helpers['fixture_core'](local, args.gecko_root))
             agent = helpers["Agent"](args.agent.resolve(), args.core.resolve(), local)
             stack.callback(stop_agent, agent)
@@ -393,7 +396,7 @@ def run(args, home, base, api, sql, helpers):
         profile = api("POST", f"/v1/projects/{project}/profiles", owner, dict(
             name=PROFILE, persona_id="win11-rtx4060-1920x1080", fp_seed="0123456789abcdef",
             timezone="Etc/UTC", languages=["en"], proxy_id=proxy["id"], start_urls=["http://check.invalid/browse"],
-            **({'overrides': {'core_version': 'camoufox-159.0-beta.43'}} if extensions else {}),
+            **({'overrides': {'core_version': 'camoufox-159.0-beta.43'}} if gecko else {}),
         ))["id"]
         assert str(UUID(profile)) == profile
         path = f"/v1/profiles/{profile}/pending-cookies"
@@ -426,7 +429,7 @@ def run(args, home, base, api, sql, helpers):
             return any(row["user_id"] == member["user_id"] and row["has_key"] for row in rows)
 
         wait(has_key, "The server observes the native team-key handoff", 15)
-        full = [*RIGHTS, 'reveal_secrets', 'edit_profile'] if extensions else RIGHTS
+        full = [*RIGHTS, 'reveal_secrets', 'edit_profile'] if gecko else RIGHTS
         grant(full)
         available = api("GET", f"/v1/projects/{project}/profiles", member["token"])
         assert [row["id"] for row in available] == [profile]
@@ -467,27 +470,31 @@ def run(args, home, base, api, sql, helpers):
         def saved_payload_exists():
             return sql(f"SELECT payload IS NOT NULL FROM profile_cookie_pending WHERE profile_id='{profile}';") == "t"
 
-        def stage(ui, name, value, token):
+        def stage(ui, name, value, token, *, cookies=None, selected=None):
             prior = pending()
             traffic = (len(front.targets), len(exit_proxy.targets))
             open_import(ui)
             ui.click("Apply on next start")
-            ui.fill("Paste Cookie data", json.dumps([
+            cookies = cookies if cookies is not None else [
                 dict(name=name, value=value, domain="check.invalid", path="/", expires=int(time.time())+3600),
                 dict(name="gtk_unselected", value="FIXTURE_UNSELECTED", domain="check.invalid", path="/"),
-            ]))
+            ]
+            selected = selected if selected is not None else [1]
+            ui.fill("Paste Cookie data", json.dumps(cookies))
             ui.click("Preview import", key=Gdk.KEY_Return)
-            ui.find("2 records recognized", prefix=True)
-            ui.click("Select record 2", (Atspi.Role.CHECK_BOX,), key=Gdk.KEY_space)
-            confirmation = "Save 1 selected records for the next normal start, updating matching keys then."
-            ui.find("Save 1 for next start", (Atspi.Role.PUSH_BUTTON,), enabled=False)
+            ui.find(f"{len(cookies)} records recognized", prefix=True)
+            for index in range(1, len(cookies) + 1):
+                if index not in selected:
+                    ui.click(f"Select record {index}", (Atspi.Role.CHECK_BOX,), key=Gdk.KEY_space)
+            confirmation = f"Save {len(selected)} selected records for the next normal start, updating matching keys then."
+            ui.find(f"Save {len(selected)} for next start", (Atspi.Role.PUSH_BUTTON,), enabled=False)
             ui.checked(confirmation)
-            ui.click("Save 1 for next start", key=Gdk.KEY_Return)
+            ui.click(f"Save {len(selected)} for next start", key=Gdk.KEY_Return)
             ui.find("Waiting for normal start", prefix=True)
             receipt = pending(token)
-            assert receipt["state"] == "queued" and receipt["count"] == 1 and "payload" not in receipt
+            assert receipt["state"] == "queued" and receipt["count"] == len(selected) and "payload" not in receipt
             assert prior is None or receipt["version"] != prior["version"]
-            assert saved_payload_exists() and value not in json.dumps(receipt)
+            assert saved_payload_exists() and not any(cookie['value'] in json.dumps(receipt) for cookie in cookies)
             assert sql(
                 "SELECT position(convert_to('FIXTURE_', 'UTF8') in payload) = 0 "
                 "AND position(convert_to('FIXTURE_', 'UTF8') in summary) = 0 "
@@ -533,6 +540,201 @@ def run(args, home, base, api, sql, helpers):
             open_import(ui)
             ui.find("Applied and verified — will not repeat", prefix=True)
             ui.click("Close")
+
+        if gecko:
+            verifier = runpy.run_path(str(HERE / 'verify-gecko-team.py'))
+            exact = verifier['assert_cookie_records']
+            WS = verifier['WS']
+
+            def manage(agent, token, operation):
+                return agent.call('profile.cookies.manage', dict(id=profile,
+                    server=dict(url=base, token=token), request_id=str(uuid4()), operation=operation))
+
+            def records(agent, token):
+                result = manage(agent, token, dict(action='list', reveal=True))
+                assert result['complete'] and result['engine'] == 'gecko'
+                return [row['cookie'] for row in result['records']]
+
+            def edit(agent, token, cookies):
+                source = dict(text=json.dumps(cookies), target='')
+                review = manage(agent, token, dict(action='import_preview', input=source))
+                selected = list(range(1, len(cookies) + 1))
+                assert review['ready'] == selected
+                result = manage(agent, token, dict(action='import_apply', input=source,
+                    token=review['token'], selected=selected))
+                assert result['state'] == 'applied' and result['applied'] == len(cookies)
+
+            def open_management(ui, agent):
+                ui.checked(PROFILE)
+                ui.click('Websites & data')
+                ui.click('Open', within=ui.dialog)
+                wait(lambda: profile in agent.call('status')['running'], 'Native explicit team data-management launch', 40)
+                ui.find('Refresh', (Atspi.Role.PUSH_BUTTON,), enabled=True)
+                ui.click('Close')
+
+            @contextlib.contextmanager
+            def wire(agent):
+                with contextlib.closing(WS(verifier['native_bidi_endpoint'](agent.home, profile), timeout=15)) as client:
+                    client.call('session.new', dict(capabilities={}))
+                    try:
+                        yield client
+                    finally:
+                        client.call('session.end')
+
+            def business_data(agent, *, seed=False):
+                with wire(agent) as client:
+                    def loaded():
+                        pages = client.call('browsingContext.getTree')['contexts']
+                        # Configured start URLs intentionally open on every launch,
+                        # alongside restored tabs (the existing start_urls_for contract).
+                        return pages if pages and all(page['url'] == 'http://check.invalid/browse' for page in pages) else None
+                    try:
+                        pages = wait(loaded, 'The actual restored business tabs finish navigating', 20)
+                    except AssertionError:
+                        print('GECKO_TEAM_PENDING_GTK_TAB_EVIDENCE', json.dumps(client.call('browsingContext.getTree')), flush=True)
+                        raise
+                    page = pages[0]['context']
+                    client.call('browsingContext.activate', dict(context=page))
+                    def document_ready():
+                        result = client.call('script.evaluate', dict(
+                            expression="document.readyState === 'complete' && location.href === 'http://check.invalid/browse'",
+                            target=dict(context=page), awaitPromise=True))
+                        return result['type'] == 'success' and result['result'].get('value') is True
+                    wait(document_ready, 'Restored lazy tab has a loaded business document and principal', 20)
+                    expression = '''(async()=>{const seed=SEED,v='FIXTURE_GECKO_MEMBER_DATA';
+if(seed)localStorage.setItem('gtk-team-state',v);
+const db=await new Promise((ok,no)=>{const r=indexedDB.open('gtk-team-state',1);r.onupgradeneeded=()=>r.result.createObjectStore('state');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+if(seed)await new Promise((ok,no)=>{const t=db.transaction('state','readwrite');t.objectStore('state').put(v,'login');t.oncomplete=ok;t.onerror=()=>no(t.error)});
+const saved=await new Promise((ok,no)=>{const r=db.transaction('state').objectStore('state').get('login');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});db.close();return JSON.stringify([localStorage.getItem('gtk-team-state'),saved])})()'''.replace('SEED', 'true' if seed else 'false')
+                    result = client.call('script.evaluate', dict(expression=expression,
+                        target=dict(context=page), awaitPromise=True))
+                    assert result['type'] == 'success', str(result.get('exceptionDetails', {}).get('text', 'No native script exception detail'))
+                    assert json.loads(result['result']['value']) == ['FIXTURE_GECKO_MEMBER_DATA'] * 2
+
+            def normal_start(ui, agent, version):
+                previous = len(restored)
+                ui.click('Start and switch', key=Gdk.KEY_Return)
+                wait(lambda: profile in agent.call('status')['running'], 'GTK ordinary Firefox launch', 40)
+                ui.find('Stop', (Atspi.Role.PUSH_BUTTON,), enabled=True)
+                receipt = pending()
+                assert receipt['version'] == version and receipt['state'] == 'applied'
+                assert not saved_payload_exists()
+                wait(lambda: any(restored[previous:]), 'Ordinary Firefox sends the retained member login', 15)
+                open_import(ui)
+                ui.find('Applied and verified — will not repeat', prefix=True)
+                ui.find(f'Verified {receipt["count"]} · Failed/unconfirmed 0 · Not sent 0', prefix=True)
+                ui.click('Close')
+
+            def scope(ui, cookies, selected, *, size=None):
+                open_import(ui)
+                ui.find('Waiting for normal start', prefix=True)
+                ui.click(f'Review selected scope and row results ({len(selected)})', ())
+                for index in selected:
+                    cookie = cookies[index - 1]
+                    wait(lambda: ui.visible_text(f'{index} · {cookie["name"]} · {cookie["domain"]}'), 'GTK exact selected scope row', 8)
+                    native = cookie.get('partition', {})
+                    for value in (native.get('storeId'), native.get('firstPartyDomain'), cookie.get('partitionKey', {}).get('topLevelSite')):
+                        if value:
+                            assert any(value in text for text in ui.visible_text('')), 'Native partition scope is visible'
+                assert not any('FIXTURE_' in text for text in ui.visible_text('')), 'Saved native scope never reveals values'
+                if size:
+                    width, height = size
+                    linux['capture_window'](ui.pid, width, height, HERE.parent / f'dist-win/gecko-team-pending-linux-{width}.png')
+                ui.click('Close')
+
+            owner_ui.click('Profiles')
+            open_management(owner_ui, owner_agent)
+            with wire(owner_agent) as client:
+                container = client.call('browser.createUserContext')['userContext']
+                for context in ('default', container):
+                    for index, top in enumerate((None, 'https://top-a.invalid', 'https://top-b.invalid')):
+                        partition = dict(type='storageKey', userContext=context)
+                        if top:
+                            partition['sourceOrigin'] = top
+                        cookie = dict(name='gtk_partition', value=dict(type='string', value=f'FIXTURE_PARTITION_{context}_{index}'),
+                            domain='cookie.fixture.invalid', path='/', secure=True)
+                        if index == 1:
+                            cookie['expiry'] = int(time.time()) + 3600
+                        client.call('storage.setCookie', dict(cookie=cookie, partition=partition))
+            originals = [row for row in records(owner_agent, owner) if row['name'] == 'gtk_partition']
+            assert len(originals) == 6 and len({row['partition']['storeId'] for row in originals}) == 2
+            assert sum('partitionKey' in row for row in originals) == 4
+            stop(owner_ui)
+            open_management(member_ui, member_agent)
+            exact([row for row in records(member_agent, member['token']) if row['name'] == 'gtk_partition'], originals)
+            peer = dict(name='gtk_gecko_peer', value='FIXTURE_GECKO_MEMBER_LOGIN', domain='check.invalid', path='/',
+                httpOnly=True, expires=int(time.time()) + 3600)
+            edit(member_agent, member['token'], [peer])
+            peer = next(row for row in records(member_agent, member['token']) if row['name'] == peer['name'])
+            business_data(member_agent, seed=True)
+            stop(member_ui)
+            print('GECKO_TEAM_PENDING_GTK_HANDOFF: PASS (two native org keys; actual encrypted six-key pull and member Cookie/LocalStorage/IndexedDB)', flush=True)
+
+            for width, height, theme in ((1280, 800, 'Dark'), (900, 560, 'Light')):
+                for ui in (owner_ui, member_ui):
+                    apply_theme(ui, width, height, theme)
+                updates = [{**row, 'value': f'FIXTURE_PARTITION_EDIT_{width}_{index}'} for index, row in enumerate(originals)]
+                selected = [index + 1 for index, row in enumerate(originals)
+                    if (row['partition']['storeId'] == 'firefox-default' and row.get('partitionKey', {}).get('topLevelSite') == 'https://top-a.invalid')
+                    or (row['partition']['storeId'] != 'firefox-default' and row.get('partitionKey', {}).get('topLevelSite') in (None, 'https://top-b.invalid'))]
+                assert len(selected) == 3
+                expected = [updates[index] if index + 1 in selected else row for index, row in enumerate(originals)]
+                version = stage(owner_ui, '', '', owner, cookies=updates, selected=selected)
+                scope(member_ui, updates, selected, size=(width, height))
+                normal_start(owner_ui, owner_agent, version)
+                stop(owner_ui)
+                open_management(member_ui, member_agent)
+                exact([row for row in records(member_agent, member['token']) if row['name'] == 'gtk_partition'], expected)
+                business_data(member_agent)
+                stop(member_ui)
+                originals = expected
+                print(f'GECKO_TEAM_PENDING_GTK_{width}: PASS (native keyboard sparse selection; masked exact scope; ordinary once-start; independent encrypted six-key/security/lifetime readback and business data)', flush=True)
+
+            rotation = dict(name='gtk_gecko_rotation', value='FIXTURE_ROTATION_PENDING', domain='check.invalid', path='/', secure=True,
+                partition=dict(type='gecko', storeId='firefox-default', firstPartyDomain='first.invalid'))
+            version = stage(owner_ui, '', '', owner, cookies=[rotation], selected=[1])
+            scope(member_ui, [rotation], [1])
+            generation = current()['key_generation']
+            owner_ui.click('Users')
+            owner_ui.click('Remove')
+            owner_ui.click('Remove from team', within=owner_ui.dialog, key=Gdk.KEY_Return)
+            wait(lambda: current()['key_generation'] > generation, 'GTK member removal advances real org generation', 25)
+            context = current()
+            assert context['pending']['version'] == version and context['pending']['state'] == 'queued'
+            assert context['pending']['key_generation'] == context['key_generation'] and saved_payload_exists()
+            assert not any(row['user_id'] == member['user_id'] for row in api('GET', '/v1/org/members', owner)['members'])
+            api('GET', path, member['token'], expected=(401, 403, 404))
+            owner_ui.click('Profiles')
+            scope(owner_ui, [rotation], [1])
+            normal_start(owner_ui, owner_agent, version)
+            assert pending()['count'] == 1
+            stop(owner_ui)
+            open_management(owner_ui, owner_agent)
+            actual = records(owner_agent, owner)
+            applied = next(row for row in actual if row['name'] == rotation['name'])
+            assert applied['value'] == rotation['value'] and applied['secure'] and applied.get('expires') is None
+            assert applied['partition'] == rotation['partition']
+            exact([row for row in actual if row['name'] == 'gtk_partition'], originals)
+            exact([row for row in actual if row['name'] == peer['name']], [peer])
+            business_data(owner_agent)
+            edited = {**applied, 'value': 'FIXTURE_ROTATION_LATER_EDIT'}
+            edit(owner_agent, owner, [edited])
+            stop(owner_ui)
+            normal_start(owner_ui, owner_agent, version)
+            stop(owner_ui)
+            open_management(owner_ui, owner_agent)
+            actual = records(owner_agent, owner)
+            exact([row for row in actual if row['name'] == edited['name']], [edited])
+            exact([row for row in actual if row['name'] == 'gtk_partition'], originals)
+            exact([row for row in actual if row['name'] == peer['name']], [peer])
+            business_data(owner_agent)
+            stop(owner_ui)
+            assert not owner_agent.call('profiles.list') and not member_agent.call('profiles.list')
+            assert not owner_agent.call('proxies.list') and not member_agent.call('proxies.list')
+            for ui in (member_ui, owner_ui):
+                ui.close()
+            print('GECKO_TEAM_PENDING_ROTATION_GTK: PASS (native member removal; increased generation/same queued version; ordinary Secure FPI session apply; signed later edit retained after normal Stop/reopen; six exact keys and member Cookie/LS/IDB retained)', flush=True)
+            return
 
         apply_theme(owner_ui, 1280, 800, "Dark")
         apply_theme(member_ui, 1280, 800, "Dark")

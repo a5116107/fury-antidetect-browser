@@ -1008,6 +1008,12 @@ def run(args):
         assert len(route)>=3 and route[0:2]==['default','via'],'Known WSL host route'
         db_host=route[2]
         assert ipaddress.ip_address(db_host).is_private,'Bind fixture PostgreSQL only on the host/WSL private interface'
+    consumer = None
+    if os.name != 'nt' and Path('/.dockerenv').is_file():
+        consumer = json.loads(cmd('docker', 'inspect', socket.gethostname()))[0]
+        assert consumer['Config']['Hostname'] == socket.gethostname()
+        assert consumer['Config'].get('Labels', {}).get('fury.task') == 'linux-verify', 'Only the owned native verification consumer may share this fixture network'
+        assert consumer['State']['Running'] and consumer['HostConfig']['NetworkMode'] != 'host', 'No host-network database fixture'
     assert not cmd('docker','ps','-aq','--filter',f'name=^/{NAME}$'),'An existing fixture is preserved for ownership review'
     with helper['fixture_home']('fury-profile-team-') as temp:
         home=Path(temp)
@@ -1032,12 +1038,19 @@ def run(args):
                 value={}
             return (status,value) if isinstance(expected,tuple) else value
         try:
+            network = ['--network', 'container:' + consumer['Id']] if consumer else ['-p', f'{db_host}:{db_port if db_host=="127.0.0.1" else ""}:5432']
+            if consumer:
+                db_port = 5432
             cid=cmd('docker','run','--rm','-d','--name',NAME,'--label','fury.task=profile-workspace','--tmpfs','/var/lib/postgresql/data:rw,size=256m',
-                '-p',f'{db_host}:{db_port if db_host=="127.0.0.1" else ""}:5432','-e','POSTGRES_HOST_AUTH_METHOD=trust','-e','POSTGRES_DB=fury_fixture','postgres:16-alpine')
-            if db_host!='127.0.0.1':
+                *network,'-e','POSTGRES_HOST_AUTH_METHOD=trust','-e','POSTGRES_DB=fury_fixture','postgres:16-alpine',
+                *(['postgres', '-c', 'listen_addresses=127.0.0.1'] if consumer else []))
+            if db_host!='127.0.0.1' and not consumer:
                 ports=json.loads(cmd('docker','inspect','--format','{{json .NetworkSettings.Ports}}',cid))['5432/tcp']
                 assert len(ports)==1 and ports[0]['HostIp']==db_host,'No wildcard/public port binding'
                 db_port=int(ports[0]['HostPort'])
+            if consumer:
+                assert cmd('docker', 'inspect', '--format', '{{.HostConfig.NetworkMode}}', cid) == 'container:' + consumer['Id']
+                assert cmd('docker', 'inspect', '--format', '{{json .HostConfig.PortBindings}}', cid) in ('null', '{}'), 'Private consumer database publishes no host ports'
             metadata=json.loads(cmd('docker','inspect','--format','{{json .Mounts}}',cid))
             assert not any(m['Type']=='volume' for m in metadata),'No persistent volume may be allocated'
             end=time.monotonic()+25
@@ -1049,6 +1062,8 @@ def run(args):
                     time.sleep(.3)
             else:
                 raise AssertionError('Fixture PostgreSQL readiness')
+            if consumer:
+                assert cmd('docker','exec',cid,'psql','-X','-qAt','-U','postgres','-c','SHOW listen_addresses;') == '127.0.0.1', 'Owned shared-network database stays loopback-only'
             cmd('docker','exec',cid,'psql','-X','-q','-v','ON_ERROR_STOP=1','-U','postgres','-c',
                 'CREATE ROLE fury_fixture LOGIN NOSUPERUSER NOBYPASSRLS; ALTER DATABASE fury_fixture OWNER TO fury_fixture;')
             assert cmd('docker','exec',cid,'psql','-X','-qAt','-U','postgres','-c',

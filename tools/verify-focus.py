@@ -688,6 +688,7 @@ def linux(args):
                     elif args.team_cookies:
                         args.cookie_pending_gtk = args.native_only
                         args.cookie_lifecycle = not args.native_only
+                        args.gecko_team_only = bool(args.gecko_root) and not args.native_only
                         args.identity_only = args.pending_only = args.handoff = args.tasks = args.proxy_source = False
                         runpy.run_path(str(HERE / "verify-profile-metadata-team.py"))["run"](args)
                     elif args.gecko_bridge:
@@ -811,7 +812,8 @@ def linux(args):
         try:
             extended = getattr(args, "build_ui", False) or preview_timing or (getattr(args, "team_cookies", False) and args.native_only)
             extensions = getattr(args,"manage_gecko_xpi",None) is not None
-            subprocess.run(command, env=env, check=True, timeout=1200 if extensions else 360 if extended else 260)
+            gecko_team = args.team_cookies and args.gecko_root
+            subprocess.run(command, env=env, check=True, timeout=1200 if extensions else 720 if gecko_team else 360 if extended else 260)
         finally:
             native["stop_fixture_processes"](root)
     print(
@@ -974,8 +976,8 @@ if __name__ == "__main__":
     if args.team_cookies:
         if os.name == "nt" or not args.server or args.native_only != bool(args.desktop):
             p.error("Linux --team-cookies requires --server; add both --native-only and --desktop for the GTK fixture")
-        if args.native_only and (args.gecko_root or args.gecko_archive):
-            p.error("The native GTK team Cookie fixture currently uses Chromium")
+        if args.gecko_archive:
+            p.error("Team Cookie qualification reuses --gecko-root instead of installing an archive")
     if os.name != "nt":
         if not args.window_manager:
             p.error("--window-manager must name a verified fixture EWMH manager")

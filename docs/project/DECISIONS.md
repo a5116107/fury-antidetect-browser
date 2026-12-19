@@ -5385,3 +5385,15 @@ Linux续验在大量本机连接压力下观察到Chromium IPv4 bind失败后监
 最终index-C9Pe__L-两平台各24组及各4次旧回执／新连接选择全部通过，Linux真实服务恰16请求、取消和重挂载无多发，Agent独立读回原稿／空版本／无任务执行。两平台原完整AI／脚本／恢复命令均exit0，TS严格unused、25项前端与观察器测试、Python静态及Node语法通过，最终产物身份与命令在ENVIRONMENT_WORKSPACE44.22.1。服务源码沿AG13同一已验产物；不改安装、不重启共享WSL，原全局57=30V／19P／8pending保持。
 
 本轮最后消费者退出后按完整ID核对专用容器c9bc1010、只余sleep/init再正常stop。首个即时读回赶在auto-remove完成前仍见对象，后续只读已确认不存在，没有第二次删除或强制rm；现有命名缓存fury-linux-verify-cache与fd68170镜像保留。宿主实际无本轮health／AI夹具原生进程；其它容器、真实服务、历史拒删路径保持原位，不将Git干净或容器退出量化成全部磁盘释放。
+
+## 2026-12-19 AG14 Linux团队Firefox队列与真实首批观察
+
+沿原verify-focus／profile-metadata-team／team-pending-gtk和gecko-team入口补齐Linux分支，没有新增产品API、密钥提取、并列验证器或应用构建。临时PG只共享经当前hostname、完整container ID、自有标签和非host网络独立核对的验证容器网络，PostgreSQL本身只监听127.0.0.1且不发布宿主端口；Windows／WSL原入口不变。外部标签、host网络、原始setup失败和重复运行的回归均保持拒绝／回收。缺失cryptography只恢复在该可丢弃consumer内，不重启共享WSL或其它Docker服务。
+
+Linux中SQLite写锁及延迟落盘不是内存首批的可靠见证；原导入器持有BiDi session时第二session实际被拒；原恢复的后台标签也可能始终懒加载。最小失败分别保留后，原1000条取消／撤权夹具改由显式配置的自有同源见证页每25ms实际发HTTP Cookie请求，只记录是否见到合成前缀。仍必须在可取消阶段独立见到真实写入，再由正确actor取消或撤销保存成员权限；正常Quit后SQLite数、回执applied和独立成员解密后的实际数完全相等，两条路径最终均25／0／975。恢复权限／Agent重启不重放，显式清除后还原原启动配置，只关闭准确见证页，原业务页、六身份、会话、登录、LS／IDB及旁环境保留。此结论只覆盖该真实夹具，不把锁、session和懒加载合称所有失败的根因。
+
+原生AT-SPI输入读回可能早于真实输入提交，原fill改为有界等待同一Text值，不重复输入。配置启动网址原合同每次新增，恢复标签先原生激活并核对document.readyState再读取存储；队列outcome从原生解密面板读回，不误读团队服务的密文摘要。最终1280深色／900浅色两GTK客户端精确稀疏选择及掩码范围、真实移除成员后generation递增而原version不变、Secure FPI会话普通启动应用、签名后改值在正常Stop／重开后保留全部通过。完整Cookie记录比较和受自有profile／体积／回环端点约束的marker读取只保留一份共享实现；负例回归保留字段丢失、重复键和无效marker失败。
+
+Linux最终原生及完整数据、原Chromium GTK回归均exit0；Windows／Linux cleanup各68项，分别49／53通过及19／15平台跳过，Ruff／AST／嵌入JS语法通过。原失败、命令和最终源码／产物身份仍绑定gecko-team-pending-artifacts.json独立Linux段，不改绑旧Windows证据。原AG14组合分区与AG01敏感限制、其它父项验收及物理两机／安装／部署授权保持，57=30V／19P／8pending不膨胀；历史拒删目标没有重试。
+
+最终相同源码的Windows完整数据入口也exit0，取消／撤权同为25／0／975，缺容器零写入与独立成员数据保持；现有artifacts另绑定当前Windows二进制和回归日志。自有f998705c容器在最终消费者退出、只余init／sleep后正常停止，独立读回确认auto-remove完成。fd68170镜像与命名缓存保留；其它Docker服务、安装版Fury进程及历史受保护文件保持，没有将Git状态当磁盘清空证据。

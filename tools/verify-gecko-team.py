@@ -6,6 +6,7 @@ import concurrent.futures
 import contextlib
 import hashlib
 import http.client
+from http.cookies import SimpleCookie
 import io
 import json
 from pathlib import Path
@@ -23,6 +24,34 @@ WS = runpy.run_path(str(HERE.parent / 'core/verify/cdp.py'))['WS']
 WAIT = runpy.run_path(str(HERE / 'verify-backup.py'))['wait']
 
 
+def assert_cookie_records(actual, expected):
+    """Compare the complete native records, not a lossy name/value projection."""
+    canonical = lambda cookies: sorted(json.dumps(cookie, sort_keys=True) for cookie in cookies)
+    assert canonical(actual) == canonical(expected), 'Every native identity, value, lifetime and security field is retained'
+
+
+def pending_cookie_count(database, prefix):
+    """A read-only witness may briefly contend with Gecko's real writer."""
+    try:
+        with contextlib.closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=.1)) as db:
+            return db.execute('SELECT count(*) FROM moz_cookies WHERE name GLOB ?', (prefix + '*',)).fetchone()[0]
+    except sqlite3.OperationalError as error:
+        if (getattr(error, 'sqlite_errorcode', 0) & 0xff) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise
+        return None
+
+
+def native_bidi_endpoint(home, identifier):
+    """Discover only this fixture profile's bounded loopback BiDi marker."""
+    profile = home / 'profiles' / identifier
+    assert profile.resolve().is_relative_to(home.resolve())
+    raw = (profile / 'WebDriverBiDiServer.json').read_bytes()
+    assert len(raw) <= 1024
+    endpoint = json.loads(raw)
+    assert endpoint['ws_host'] == '127.0.0.1' and type(endpoint['ws_port']) is int and 0 < endpoint['ws_port'] < 65536
+    return f"ws://127.0.0.1:{endpoint['ws_port']}/session"
+
+
 def verify(api, owner, member, home, base, args):
     """Reuse the caller's disposable real PostgreSQL/server and enrolled actors."""
     token = owner['token']
@@ -34,7 +63,35 @@ def verify(api, owner, member, home, base, args):
     realm = home / 'gt'
     realm.mkdir()
     with contextlib.ExitStack() as stack:
-        origin = stack.enter_context(HELPERS['serve'](HELPERS['origin']('203.0.113.42')))
+        origin = HELPERS['origin']('203.0.113.42')
+        class PendingWitness(origin.RequestHandlerClass):
+            def do_GET(self):
+                kind = getattr(self.server, 'pending_witness', None)
+                if kind and self.path == '/pending-write-witness/' + kind:
+                    self.server.pending_witness_reads += 1
+                    jar = SimpleCookie(self.headers.get('Cookie', ''))
+                    self.server.pending_write_observed |= any(name.startswith('team_' + kind + '_') for name in jar)
+                    self.send_response(204)
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                if kind and self.path.startswith('/browse'):
+                    self.server.pending_witness_pages += 1
+                    # A real same-origin request observes in-memory Cookies without
+                    # taking over the private importer's single BiDi session.
+                    body = ("<!doctype html><title>Fury two-hop verified</title><h1>Local proxy chain verified</h1><script>"
+                        "setInterval(()=>fetch('/pending-write-witness/" + kind + "',{credentials:'same-origin',cache:'no-store'}),25)</script>").encode()
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'text/html')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.send_header('Cache-Control', 'no-store')
+                    self.end_headers()
+                    with contextlib.suppress(OSError):
+                        self.wfile.write(body)
+                    return
+                super().do_GET()
+        origin.RequestHandlerClass = PendingWitness
+        stack.enter_context(HELPERS['serve'](origin))
         exit_proxy = stack.enter_context(HELPERS['serve'](HELPERS['proxy'](
             'exit-user', 'exit-secret', {'check.invalid:80': origin.server_address, 'addons.mozilla.org:443': ('addons.mozilla.org',443)})))
         address = f'127.0.0.1:{exit_proxy.server_address[1]}'
@@ -556,8 +613,7 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
             def check_partitions(agent, actor):
                 rows = records(agent, actor)
                 actual = [row['cookie'] for row in rows if row['cookie']['name'] == 'team_partition']
-                canonical = lambda cookies: sorted(json.dumps(cookie, sort_keys=True) for cookie in cookies)
-                assert canonical(actual) == canonical(expected), 'Selected container/CHIPS writes and all unselected native fields survive'
+                assert_cookie_records(actual, expected)
                 check_selection(rows, 'GECKO_PENDING_LATER_EDIT')
 
             check_partitions(first, token)
@@ -595,11 +651,22 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
 
             def interrupt_pending(kind):
                 prefix = f'team_{kind}_'
-                cookies = [{**selection[0], 'domain': f'{kind}-{index // 100}.invalid',
+                witness_url = 'http://check.invalid/browse/pending-witness/' + kind
+                def start_pages(urls):
+                    api('PATCH', f'/v1/profiles/{identifier}', token, dict(name=target['name'],
+                        timezone=target['timezone'], languages=target['languages'], overrides=target['overrides'],
+                        proxy_id=target['proxy_id'], start_urls=urls))
+                    target['start_urls'] = urls
+                # A configured page is loaded on this startup. A restored inactive
+                # tab may stay lazy until after the pending operation completes.
+                start_pages([witness_url])
+                cookies = [{**selection[0], 'domain': 'check.invalid' if index < 100 else f'{kind}-{index // 100}.invalid',
                     'name': f'{prefix}{index}', 'value': f'{kind.upper()}_PRIVATE_{index}',
                     'expires': int(time.time()) + 3600} for index in range(1000)]
                 staged = queue(second, member['token'], prepare(cookies, range(1, len(cookies) + 1)))['pending']
                 held = lease(token)
+                origin.pending_witness, origin.pending_write_observed = kind, False
+                origin.pending_witness_reads = origin.pending_witness_pages = 0
 
                 def progress(actor=token, cancel=False, request_id=staged['version']):
                     return first.call('profile.cookies.cancel' if cancel else 'profile.cookies.status',
@@ -611,14 +678,18 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
 
                         def first_write():
                             state = progress()
-                            assert not pending.done(), 'The actual team import must reach a cancellable phase'
+                            if pending.done():
+                                outcome = inspect().get('outcome', {})
+                                evidence = {key: outcome.get(key) for key in ('state', 'reason', 'applied', 'failed', 'not_run')}
+                                print('GECKO_PENDING_FIRST_WRITE_EVIDENCE', json.dumps(dict(
+                                    outcome=evidence, pages=origin.pending_witness_pages, reads=origin.pending_witness_reads)), flush=True)
+                                pending.result()
+                                raise AssertionError('Import ended before the first-write witness: ' + json.dumps(dict(
+                                    outcome=evidence, pages=origin.pending_witness_pages, reads=origin.pending_witness_reads)))
                             operation = state.get('operation', {})
                             if not (operation.get('can_cancel') and operation.get('stage') == 'exchanging'):
                                 return False
-                            database = first.home / 'profiles' / identifier / 'cookies.sqlite'
-                            with contextlib.closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=.1)) as db:
-                                count = db.execute('SELECT count(*) FROM moz_cookies WHERE name GLOB ?', (prefix + '*',)).fetchone()[0]
-                            return count > 0
+                            return origin.pending_write_observed
 
                         WAIT(first_write, 'Team next-start import exposes actual writes under the original cancellable request', 60)
                         if kind == 'cancel':
@@ -631,6 +702,7 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
                     if kind == 'revoke':
                         queue(second, member['token'], dict(action='inspect'), code='ck.accessChanged')
                 finally:
+                    origin.pending_witness = None
                     permissions(full)
                 review = inspect()
                 outcome = review['outcome']
@@ -639,6 +711,7 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
                 assert outcome['reason'] in reasons, 'The receipt must report the actual interruption, not a capacity or transport error'
                 assert outcome['applied'] + outcome['failed'] + outcome['not_run'] == len(cookies)
                 assert 0 < outcome['applied'] < len(cookies) and outcome['not_run'] > 0
+                assert pending_cookie_count(first.home / 'profiles' / identifier / 'cookies.sqlite', prefix) == outcome['applied'], 'Normal Quit durably flushes the independently witnessed partial writes'
                 assert identifier not in first.call('status')['running'] and progress()['active'] is False
                 release(token, target, held)
                 second.stop()
@@ -648,7 +721,14 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
                 release(member['token'], target, held)
                 assert inspect()['outcome'] == outcome, 'Restart cannot reinterpret or replay an interrupted outcome'
                 clear(review)
+                start_pages([])
                 opened, _ = launch(second, member['token'])
+                with wire(opened) as client:
+                    pages = client.call('browsingContext.getTree')['contexts']
+                    assert any(page['url'] == f'http://check.invalid/browse/team/{identifier}' for page in pages), 'The original business tab remains alongside the owned witness'
+                    for page in pages:
+                        if page['url'] == witness_url:
+                            client.call('browsingContext.close', dict(context=page['context']))
                 written = [row['cookie'] for row in records(second, member['token']) if row['cookie']['name'].startswith(prefix)]
                 assert len(written) == outcome['applied'], 'Actual encrypted handoff matches the recorded applied count'
                 assert all(row['value'] == f"{kind.upper()}_PRIVATE_{row['name'].removeprefix(prefix)}" for row in written)

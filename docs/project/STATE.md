@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG13 child a919d94 Fork verified;Agent Win739/Linux747 strict0.EW24 editor Win24/Linux24+selection4 each PASS,final two-OS whole AI commands exit0;index-C9Pe__L-.GTK1280/150% real client820 old query grid fixed by in-place980/1100 clientWidth observer;old rules removed.25 tests/strictTS/Ruff PASS.EW44.22.1 binds artifacts.Next sync verified change,then AG14 Linux rotation/combined frontier.AG13 physical2host waits access;no install/WSL restart.Container c9bc1010 stopped/auto-removed;owned native processes0;cache fd68170+volume retained.
+AG14 Linux final Gecko+Chromium GTK and full data,finalWin data all exit0:cancel+revoke each25/0/975,SQLite+member counts,6keys/LS/IDB PASS.Cleanup68 tests:Win49+19skip/Linux53+15skip;AST/Ruff PASS.PM38.20.5/artifacts bind final source+binary+failure evidence;delivery follows current Git HEAD/Fork policy.Combined remains separate.Next original ready branch:AG15 media/credential design against AG01/PM08;do not inflate totals.AG13 physical2host waits access;no install/WSL restart.Own f998705c auto-removed;fd68170 image+cache retained;protected scratch unchanged.
 Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion blocked-by-policy.Host releases original delete;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -27,7 +27,7 @@ Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion
   verified on final Win/Linux service+Agent; both native team UIs pass (§§38.20.3–4).
   Local Firefox Win/Linux PASS (§44.3); team Win default/FPI+six-key container/CHIPS
   native1280/900, missing-store and in-flight cancel/revoke PASS (§38.20.5);
-  Actual org-key rotation/session no-replay Windows PASS; Linux/combined open.
+  Org-key rotation/session no-replay and full cancel/revoke Win/Linux PASS; combined open.
 - EW05–08 Chromium flows verified; Firefox exact-key CRUD/import/JSON export both
   OS (§40.4), native edit/delete/file save both OS (§40.5). Signed import paging
   avoids repeat jar reads (§44); final max-input p95 passes both OS/cores (§44.1).
