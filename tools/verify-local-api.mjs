@@ -79,6 +79,7 @@ try {
   assert.equal(await page.getByRole('checkbox', { name: '取消本机任务', exact: true }).isChecked(), false,
     'Mobile write access is opt-in');
   assert.equal(await page.getByRole('checkbox',{name:'连接浏览器自动化（完整浏览器控制）',exact:true}).isChecked(),false);
+  assert.equal(await page.getByRole('checkbox',{name:'永久清空本地浏览器数据并更换身份（独立确认）',exact:true}).isChecked(),false,'Destructive browser-data reset authority is independently opt-in');
   await page.getByRole('textbox', { name: '令牌名称', exact: true }).fill('Native local API verifier');
   await button('创建令牌').click();
   await page.locator('.localApiSecret code').waitFor();
@@ -98,6 +99,8 @@ try {
   assert.match(await page.locator('.localApiTokenRow').innerText(),/暂无使用记录/,'Fresh token has no invented use');
   if (compatibilityPort) {
     assert.equal(await page.getByText(/Cookie 读取需单独授予内容读取权限/).count(),1,'Actual UI describes the granted running-only Cookie capability and Firefox limit');
+    assert.equal(await page.getByText(/本地身份清空重建及限定范围的站点／缓存清理需各自权限与独立预览／确认/).count(),1,'Current compatibility help retains separate permissions and confirmation for the exposed adapters');
+    assert.equal(await page.getByText(/身份重建和缓存清理暂不从此接口开放|且 Chromium 环境已在运行/).count(),0,'Retired capability denials are removed from the loaded page');
     const compatField=page.getByRole('spinbutton',{name:'兼容接口端口',exact:true});
     await compatField.fill(port);
     await page.getByRole('checkbox',{name:'启用 AdsPower 兼容接口',exact:true}).check();
@@ -144,6 +147,7 @@ try {
   assert.equal(noDeviceWrite.status,403,'The UI-created device reader cannot start a device');
   const identity = await (await get('/identity')).json();
   assert.equal(identity.data.scope, 'local');
+  assert.equal(identity.data.scopes.includes('profiles:reset'),false,'An unselected reset grant never enters the UI-created token');
   assert.ok(identity.data.scopes.includes('tasks:read') && identity.data.scopes.includes('health:read'));
   for(const scope of ['cookies:read','cookies:export','cookies:write','sites:read','sites:clear','profile-groups:read','profile-groups:write','profiles:focus'])assert.ok(identity.data.scopes.includes(scope),'Native selected workspace scope persists');
   const editGroup=async(change,revision,key)=>fetch(`http://127.0.0.1:${port}/v1/profile-groups`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({edit:{expected_revision:revision,change}})});
@@ -258,7 +262,23 @@ try {
     await loginForm.getByRole('button',{name:'取消',exact:true}).click();
     assert.equal(await primary.getByRole('button',{name:'编辑',exact:true}).evaluate(el=>el===document.activeElement),true,'Cancel returns focus to the original login row');
     await page.screenshot({path:resolve('dist-win/compatibility-write-native-logins.png')});
-    await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+    const emailLogin=page.locator('.loginRow').filter({hasText:'native@example.invalid'});
+    execFileSync(verifierPython,['-c',"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"CREATE TRIGGER fixture_credential_delete_failure BEFORE DELETE ON credentials BEGIN SELECT RAISE(ABORT,'OWNED_DELETE_FAILURE'); END\"); c.commit(); c.close()",deleteDatabase],{windowsHide:true});
+    try {
+      await emailLogin.getByRole('button',{name:'删除',exact:true}).focus();await page.keyboard.press('Enter');
+      await until(async()=>await logins.getByRole('status').count()===1,'Failed native delete is shown in the original login panel');
+      assert.equal(await emailLogin.count(),1,'Failed native delete retains the selected login');
+      assert.equal(await primary.count(),1,'Failed native delete retains the independent primary login');
+    } finally {
+      execFileSync(verifierPython,['-c','import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DROP TRIGGER fixture_credential_delete_failure"); c.commit(); c.close()',deleteDatabase],{windowsHide:true});
+    }
+    await emailLogin.getByRole('button',{name:'删除',exact:true}).focus();await page.keyboard.press('Enter');
+    await until(async()=>await emailLogin.count()===0,'The native scoped delete actually removes its selected email login');
+    assert.equal(await primary.count(),1,'Deleting the selected email retains the independent primary login');
+    assert.equal(await logins.getByRole('button',{name:'添加账号',exact:true}).evaluate(el=>el===document.activeElement),true,'Native deletion returns focus to the retained Add login control');
+    console.log('CREDENTIAL_DELETE_NATIVE: PASS (actual Tauri local command carries profile_id; normal keyboard deletion removes only the selected row; original primary login retained)');
+    await page.keyboard.press('Escape');
+    await until(async()=>await page.getByRole('dialog').count()===0,'Native keyboard Escape closes after deletion without a focus workaround');
     console.log('COMPATIBILITY_WRITE_NATIVE: PASS (new grant default off and keyboard selection; UI-created token performs actual create/update; native account/email display; native label/site/user edit; HTTP password-only update; reopen keeps native fields and reads replaced secret; values masked by default and absent from API receipts)');
     writer=undefined;
     await openApi();
@@ -293,7 +313,8 @@ try {
       const permissions=page.getByRole('group',{name:'网站与登录数据',exact:true});
       await permissions.scrollIntoViewIfNeeded();
       assert.equal(await permissions.getByRole('checkbox').count(),6);
-      assert.equal(await page.getByRole('group',{name:'环境与分组',exact:true}).getByRole('checkbox').count(),10);
+      assert.equal(await page.getByRole('group',{name:'环境与分组',exact:true}).getByRole('checkbox').count(),11);
+      assert.equal(await page.getByRole('checkbox',{name:'永久清空本地浏览器数据并更换身份（独立确认）',exact:true}).isChecked(),false,'Data-erase authority remains off across theme and size changes');
       await page.getByRole('checkbox',{name:'读取 Cookie 信息（不含内容）',exact:true}).focus();
       await page.keyboard.press('Space');
       assert.equal(await page.getByRole('checkbox',{name:'读取 Cookie 信息（不含内容）',exact:true}).isChecked(),true);

@@ -84,6 +84,12 @@ closing the window.
 - **Advanced**: canvas noise and other fine fingerprint settings, and a summary
   of what a site sees.
 
+In **Logins**, **Delete** removes only the selected saved login in this profile;
+it does not clear browser sessions or another profile's logins. A failed deletion
+shows a message and keeps the row available for retry. After a successful
+deletion, keyboard focus returns to **Add a login**; **Escape** closes the profile
+dialog normally.
+
 **Where** decides where the profile lives:
 
 - **On this computer**: only you have it. A proxy can be added later.

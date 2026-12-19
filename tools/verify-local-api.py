@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import uuid
 
 helpers = runpy.run_path(str(Path(__file__).with_name("verify-front-proxy.py")))
 
@@ -44,6 +45,46 @@ def api(port, token, method, path, body=None, **headers):
         return response.status, dict((key.lower(), value) for key, value in response.getheaders()), result
     finally:
         connection.close()
+
+
+def credential_ownership(agent):
+    """The native login writer/deleter must bind both saved identifiers."""
+    persona = agent.call('personas.list')[0]['id']
+    profiles = [agent.call('profiles.upsert', dict(id='', project_id=None,
+        name='Owned login ' + name, notes='', tags=[], status='', persona_id=persona,
+        fp_seed=1, proxy_id=None, allow_no_proxy=True, timezone='Etc/UTC',
+        languages=['en-US'], start_urls=[], overrides={}, last_opened_at=None))['id']
+        for name in ('source', 'peer')]
+    source, peer = profiles
+    credential = dict(id='', profile_id=source, label='Owned original', site='https://fixture.invalid',
+        username='owned-user', password='OWNED_SYNTHETIC_PASSWORD', totp='JBSWY3DPEHPK3PXP', notes='retained')
+    credential['id'] = agent.call('credentials.upsert', credential)['id']
+    key = credential['id']
+    def raw():
+        with contextlib.closing(sqlite3.connect(agent.home / 'fury.db')) as database:
+            return database.execute('SELECT * FROM credentials WHERE id=?', (key,)).fetchone()
+    before = raw()
+    rejected = agent.call('credentials.upsert', {**credential, 'profile_id':peer,
+        'label':'Wrong target', 'password':'OWNED_CHANGED_FIXTURE'}, error=True)
+    assert rejected == 'api.credentialConflict' and raw() == before, 'Wrong-profile save changes no field or ciphertext'
+    for target in (peer, 'missing', '', ' '):
+        agent.call('credentials.delete', dict(profile_id=target, id=key), error=True)
+        assert raw() == before, 'Wrong-profile deletion must not change any stored field'
+    agent.call('credentials.delete', dict(id=key), error=True)
+    assert raw() == before, 'The retired unscoped delete request cannot remove a login'
+    for target in (peer, 'missing'):
+        assert agent.call('credentials.get', dict(profile_id=target, id=key)) is None
+    agent.call('credentials.upsert', {**credential, 'label':'Owned current'})
+    saved = agent.call('credentials.get', dict(profile_id=source, id=key))
+    assert saved['label'] == 'Owned current' and saved['password'] == credential['password']
+    assert saved['totp'].startswith('otpauth://') and saved['notes'] == credential['notes']
+    peer_credential = agent.call('credentials.upsert', {**credential, 'id':'', 'profile_id':peer})['id']
+    peer_before = agent.call('credentials.get', dict(profile_id=peer, id=peer_credential))
+    agent.call('credentials.delete', dict(profile_id=source, id=key))
+    assert raw() is None
+    agent.call('credentials.delete', dict(profile_id=source, id=key), error=True)
+    assert agent.call('credentials.get', dict(profile_id=peer, id=peer_credential)) == peer_before
+    print('CREDENTIAL_PROFILE_BINDING: PASS (actual Agent/SQLite; cross-profile update/delete and missing scope rejected; every field/ciphertext retained; same-owner edit/delete, missing repeat and peer retention)', flush=True)
 
 
 def backend(agent, port):
@@ -266,31 +307,48 @@ def compatibility_backend(agent, port, args, exit_config):
             if engine=='CHROMIUM':fixture_cookies.append({**fixture_cookie('partition','shop.example.test','/cart'),'partitionKey':dict(topLevelSite='https://other.test',hasCrossSiteAncestor=True)})
             imported=agent.call('profile.cookies.import',dict(id=id,cookies=fixture_cookies))
             assert imported['imported']==len(fixture_cookies),imported
+            if engine=='FIREFOX':
+                # The current native bridge knows the full Gecko partition.
+                # Keep a same-name/domain/path FPI peer to detect flattening.
+                fpi={**fixture_cookie('host','shop.example.test','/cart',False),
+                    'value':'COMPAT_COOKIE_BODY_SECRET_FPI',
+                    'partition':dict(type='gecko',storeId='firefox-default',firstPartyDomain='first.invalid')}
+                agent.call('profile.cookies.manage',dict(id=id,request_id=str(uuid.uuid4()),
+                    operation=dict(action='create',cookie=fpi,reveal=False)))
+                qualified=agent.call('profile.cookies.manage',dict(id=id,request_id=str(uuid.uuid4()),
+                    operation=dict(action='list',reveal=False,limit=100)))
+                assert qualified['complete'] and qualified['engine']=='gecko','Native Firefox provenance must be complete before a successful URL export'
             metadata_token=agent.call('localApi.tokens.create',dict(name='Metadata not values '+engine,scopes=['cookies:read']))['token']
             assert api(port,metadata_token,'GET',cookie_path)[0]==403
             before_cookie_profile=agent.call('profiles.get',dict(id=id))
             default=cookie_read()
+            assert default[0]==200,f'Qualified {engine} URL read returned status={default[0]}, code={default[2].get("error_code")}'
+            assert len(default[2]['data']['cookies'])==2 and {c['name'] for c in default[2]['data']['cookies']}=={'compat_url_default_x','compat_url_default_twitter'},'Default URL scope does not export the whole jar'
+            selected=cookie_read('&'+urllib.parse.urlencode(dict(urls='https://shop.example.test/cart/item,https://shop.example.test/cart/item')))
+            expected_names={'compat_url_root','compat_url_host','compat_url_secure'}
+            if engine=='CHROMIUM':expected_names.add('compat_url_partition')
+            assert selected[0]==200 and len(selected[2]['data']['cookies'])==4 and {c['name'] for c in selected[2]['data']['cookies']}==expected_names,'Host/path/secure scope; duplicate URL inputs do not duplicate rows or flatten partitions'
             if engine=='CHROMIUM':
-                assert default[0]==200 and {c['name'] for c in default[2]['data']['cookies']}=={'compat_url_default_x','compat_url_default_twitter'},'Default URL scope does not export the whole jar'
-                selected=cookie_read('&'+urllib.parse.urlencode(dict(urls='https://shop.example.test/cart/item,https://shop.example.test/cart/item')))
-                assert selected[0]==200 and {c['name'] for c in selected[2]['data']['cookies']}=={'compat_url_root','compat_url_host','compat_url_secure','compat_url_partition'},'Host/path/secure scope; duplicate URL inputs do not duplicate rows'
                 assert next(c for c in selected[2]['data']['cookies'] if c['name']=='compat_url_partition')['partitionKey']==dict(topLevelSite='https://other.test',hasCrossSiteAncestor=True),'CHIPS provenance is preserved, not flattened'
-                insecure=cookie_read('&'+urllib.parse.urlencode(dict(urls='http://shop.example.test/cart')))
-                assert {c['name'] for c in insecure[2]['data']['cookies']}=={'compat_url_root','compat_url_host'}
-                long_url=cookie_read('&'+urllib.parse.urlencode(dict(urls='https://shop.example.test/'+('a'*1700))))
-                assert long_url[0]==200 and {c['name'] for c in long_url[2]['data']['cookies']}=={'compat_url_root'},'The documented per-URL limit works through the actual HTTP parser'
-                prefix=cookie_read('&'+urllib.parse.urlencode(dict(urls='https://shop.example.test/cartoonish')))
-                assert {c['name'] for c in prefix[2]['data']['cookies']}=={'compat_url_root'},'Cookie paths use a segment boundary, not a raw string prefix'
-                changed={**fixture_cookies[0],'value':'COMPAT_COOKIE_BODY_SECRET_CHANGED'}
-                agent.call('profile.cookies.import',dict(id=id,cookies=[changed]))
-                assert next(c for c in cookie_read()[2]['data']['cookies'] if c['name']==changed['name'])['value']==changed['value'],'A GET with the same idempotency header reads current browser data, never persisted secrets'
             else:
-                assert default[0]==409 and default[2]['error_code']=='ck.partitionUnknown','Incomplete Firefox provenance is explicit, not successful empty or flattened cookies'
+                peers=[c for c in selected[2]['data']['cookies'] if c['name']=='compat_url_host']
+                assert len(peers)==2 and {c['partition']['firstPartyDomain'] for c in peers}=={'','first.invalid'},'Same-key default and FPI records remain distinct'
+                assert all(c['partition']['type']=='gecko' and c['partition']['storeId']=='firefox-default' for c in peers)
+                assert {c['value'] for c in peers}=={fixture_cookie('host','shop.example.test')['value'],fpi['value']},'Both independent partition values survive the URL export'
+            insecure=cookie_read('&'+urllib.parse.urlencode(dict(urls='http://shop.example.test/cart')))
+            assert insecure[0]==200 and len(insecure[2]['data']['cookies'])==(2 if engine=='CHROMIUM' else 3) and {c['name'] for c in insecure[2]['data']['cookies']}=={'compat_url_root','compat_url_host'}
+            long_url=cookie_read('&'+urllib.parse.urlencode(dict(urls='https://shop.example.test/'+('a'*1700))))
+            assert long_url[0]==200 and {c['name'] for c in long_url[2]['data']['cookies']}=={'compat_url_root'},'The documented per-URL limit works through the actual HTTP parser'
+            prefix=cookie_read('&'+urllib.parse.urlencode(dict(urls='https://shop.example.test/cartoonish')))
+            assert prefix[0]==200 and {c['name'] for c in prefix[2]['data']['cookies']}=={'compat_url_root'},'Cookie paths use a segment boundary, not a raw string prefix'
+            changed={**fixture_cookies[0],'value':'COMPAT_COOKIE_BODY_SECRET_CHANGED'}
+            agent.call('profile.cookies.import',dict(id=id,cookies=[changed]))
+            assert next(c for c in cookie_read()[2]['data']['cookies'] if c['name']==changed['name'])['value']==changed['value'],'A GET with the same idempotency header reads current browser data, never persisted secrets'
             assert agent.call('profiles.get',dict(id=id))==before_cookie_profile
             assert call('GET',active)[2]['data']['run_id']==running['run_id'],'Read leaves the original browser running'
             agent.call('localApi.tokens.revoke',dict(id=export_grant['id']))
             assert cookie_read()[0]==401,'Cookie export grant revocation is enforced'
-            print('COMPATIBILITY_COOKIES_'+engine+': PASS (actual scoped HTTP; running-only lifecycle; exact URL selection and preserved partition metadata on Chromium; explicit unknown Firefox provenance; no profile changes or durable plaintext replay; revoked grant rejected)',flush=True)
+            print('COMPATIBILITY_COOKIES_'+engine+': PASS (actual scoped HTTP; running-only lifecycle; exact default/host/path/Secure URL selection; native CHIPS or same-key FPI provenance and values retained; no profile changes or durable plaintext replay; revoked grant rejected)',flush=True)
 
             peer=agent.call('profiles.upsert',{**spec,'id':'','name':'Trash peer '+engine,'fp_seed':3242})['id']
             peer_saved=agent.call('profiles.get',dict(id=peer))
@@ -631,10 +689,32 @@ def native_linux_api(args,agent,home,stack,port):
     accounts=agent.call('credentials.list',dict(profile_id=account_id))
     assert len(accounts)==1 and accounts[0]['username']=='Native GTK saved user' and accounts[0]['password']=='GTK_HTTP_SECRET_FIXTURE'
     close_profile()
+    open_login()
+    delete=dialog_control('Delete',Atspi.Role.PUSH_BUTTON)
+    delete.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+    with contextlib.closing(sqlite3.connect(home/'fury.db')) as database:
+        database.execute("CREATE TRIGGER fixture_credential_delete_failure BEFORE DELETE ON credentials BEGIN SELECT RAISE(ABORT,'OWNED_DELETE_FAILURE'); END")
+        database.commit()
+    try:
+        assert delete.get_component_iface().grab_focus()
+        native_input['owned_window'](desktop.pid,key=0xff0d)
+        text('OWNED_DELETE_FAILURE')
+        assert agent.call('credentials.list',dict(profile_id=account_id))==accounts, 'Failed native delete retains the complete original login'
+    finally:
+        with contextlib.closing(sqlite3.connect(home/'fury.db')) as database:
+            database.execute('DROP TRIGGER fixture_credential_delete_failure')
+            database.commit()
+    delete=dialog_control('Delete',Atspi.Role.PUSH_BUTTON)
+    assert delete.get_component_iface().grab_focus()
+    native_input['owned_window'](desktop.pid,key=0xff0d)
+    wait(lambda:not agent.call('credentials.list',dict(profile_id=account_id)),'Native GTK scoped deletion removes the exact saved login',10)
+    print('CREDENTIAL_DELETE_LINUX_NATIVE: PASS (actual Tauri local command carries profile_id; normal keyboard deletion; independent Agent confirms exact saved row removed)',flush=True)
+    close_profile()
     print('COMPATIBILITY_WRITE_LINUX_NATIVE: PASS (grant default off and keyboard opt-in; actual UI-created token; HTTP create; ordinary native Logins read/edit; HTTP blind password update; native reopen shows the same persisted record; API response contains no secrets)',flush=True)
 
     action('Settings',Atspi.Role.PUSH_BUTTON)
     action('Local API',Atspi.Role.PAGE_TAB)
+    text('Local identity reset and scoped site/cache cleanup require their own permissions and separate preview/confirmation')
     assert control('Enable AdsPower compatibility API',Atspi.Role.CHECK_BOX).get_state_set().contains(Atspi.StateType.CHECKED)
     action('Enable AdsPower compatibility API',Atspi.Role.CHECK_BOX)
     action('Save settings',Atspi.Role.PUSH_BUTTON)
@@ -671,6 +751,7 @@ def backend_only(args):
         try:
             agent.start()
             if not getattr(args,'native_only',False):
+                credential_ownership(agent)
                 backend(agent,free_port())
                 agent.call('network.front_proxy.set',dict(enabled=True,kind='http',host='127.0.0.1',port=front.server_address[1],username='fixture-user',password='fixture-secret'))
                 compatibility_backend(agent,free_port(),args,dict(proxy_type='http',proxy_host='exit.invalid',proxy_port=exit_port,proxy_user='exit-user',proxy_password='exit-secret'))
@@ -728,6 +809,10 @@ def run(args):
             subprocess.run(["node", str(Path(__file__).with_suffix(".mjs")),
                             f"http://127.0.0.1:{debug_port}", str(api_port), str(compatibility_port), delete_profile,
                             str(home/'fury.db'),sys.executable], check=True, timeout=210)
+            account = next(row for row in agent.call('profiles.list') if row['name'] == 'Native compatibility account')
+            logins = agent.call('credentials.list', dict(profile_id=account['id']))
+            assert len(logins) == 1 and logins[0]['username'] == 'Native saved user', 'Native deletion removes only the selected email login'
+            credential_ownership(agent)
             # Native exit requests the idle Agent to stop. Exercise the API
             # while its owning desktop is still open, before that shutdown.
             assert agent.call('profiles.get',dict(id=delete_profile))==delete_original,'Actual packaged Trash restore retains the complete original profile'

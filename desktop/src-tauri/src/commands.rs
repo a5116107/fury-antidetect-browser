@@ -2846,7 +2846,7 @@ pub async fn delete_credential(
     profile_id: String,
 ) -> R<serde_json::Value> {
     if mode_of(&state) == "local" {
-        return Ok(crate::agent::call("credentials.delete", serde_json::json!({ "id": id })).await?);
+        return Ok(crate::agent::call("credentials.delete", serde_json::json!({ "id": id, "profile_id": profile_id })).await?);
     }
     state
         .call(

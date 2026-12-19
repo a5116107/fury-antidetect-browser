@@ -5966,3 +5966,99 @@ AG14 Linux子任务在04758b8完成并同步用户Fork后，继续原AG15，不�
 媒体技术选型及完整设计尚未完成；不将检索失败写成不可能实现，不增加临时兼容层。
 新原生界面编码前仍须完成原位UI参考检索和完整技术合同。AG15继续pending，
 媒体答复owner为用户；可信填充资格与实现owner为开发者。全局仍57=30V／19P／8pending。
+
+#### 38.25.1 凭据目标归属修复合同与隔离资格
+
+Windows自有双核隔离样本已实际通过：CDP isolated world和BiDi sandbox中捕获的
+节点／文档／nonce不进入页面全局，实际写入不调用页面覆写的value setter，也不发送
+网页消息；错误origin、节点替换及focus处理器抢占均零写入，消费后原nonce重用拒绝。
+证据`dist-win/ag15-credential-isolation-windows.log`。这只是最小能力观察，未覆盖
+所有frame／事件重入／权限／单次服务和原生确认，不等于AG15已实现或AG01可信策略通过。
+
+沿同一路径发现原本地凭据归属缺口：`upsert_credential_in`在id冲突时不比较
+原profile_id，`delete_credential`仅按id，桌面删除虽接收profile_id却未传给Agent。
+团队现有UPDATE／DELETE已含profile_id，不改其ACL。该修复只改原Store SQL、IPC、
+Tauri本地调用和既有测试／验证入口：
+- UPSERT在同一SQL内按`credentials.profile_id=excluded.profile_id`约束，拒绝
+  跨环境id碰撞且不改任何字段；不做有竞态的“先读再写”。合法同环境更新／新建保留。
+- 删除必须同时携带非空profile_id和id，SQL精确匹配；错误／缺失环境不删任何记录，
+  缺失记录明确失败，不用deleted=true冒充已删。原桌面将现有参数原样传递；不保留
+  不带环境的旧删除通道。密码／TOTP加密格式、手动显示和原有兼容关系保存保持。
+- 先在旧真实Agent自有两环境复现更新／删除，再用原Store回归保留逐字段／原密文，
+  覆盖原环境、旁环境、同环境更新、正确删除、重复及缺参数。构建当前Agent后沿
+  实际IPC复验；相关Agent／Desktop测试和严格Clippy按改动范围执行，不改依赖／布局样式。
+  无库迁移、真实凭据清理、自动填充开通、安装或部署；finally关闭样本Agent并回收。
+
+原生GTK新删除成功后Escape失败：按钮随记录移除，焦点不再位于资料对话中，
+`useProxyDialog`按原目标约束忽略来自外部的Escape。不是“对话已关又重复关闭”；
+前一次笼统时序判断撤回。只在原`Logins`删除完成后恢复到仍存在的“Add a login”，
+失败沿现有notice显示且保留行；不放宽全局Escape目标、不改样式或增加组件。
+原完整Windows／GTK入口继续用普通键盘删除后直接Escape，不由验证器代为聚焦。
+同一前端源码指纹只构建一次供两平台嵌入；其余原生主题／尺寸和原权限回归保持。
+
+本轮原入口还暴露两处旧验证合同：AG05已增加独立`profiles:reset`，环境权限组应为
+11项而非10项；断言须同时核对默认关闭且未被普通Token取得。当前159原生桥提供
+完整Cookie来源，不再沿旧BiDi不完整来源一律预期409；原兼容入口应按实际完整性
+验证默认URL、host／path／Secure和同键FPI保留。未知来源的领域拒绝回归仍保持，
+不修改产品Cookie路由或放宽`ck.partitionUnknown`。原失败日志与后续结果分开保留。
+
+最终Windows／Linux原完整界面均退出0，嵌入同一`index-TawfrB15.js`：真实Tauri
+删除先由自有SQLite触发失败，原行／旁行保留并显示原notice；普通键盘重试成功，
+独立Agent确认删除范围，焦点由产品恢复，直接Escape关闭。Windows还独立验证
+Add按钮实际焦点、11项权限与清空授权默认关闭／不进入Token；两平台原生明暗／
+900与1280、普通编辑／HTTP盲更新／Trash失败恢复／鉴权撤销矩阵均通过。
+
+```text
+python -B tools/verify-local-api.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe
+COOKIE_NATIVE_ENTRY: PASS index-TawfrB15.js
+CREDENTIAL_DELETE_NATIVE: PASS
+LOCAL_API_UI: PASS
+CREDENTIAL_PROFILE_BINDING: PASS
+LOCAL_API_FIXTURE_CLEANUP: PASS
+docker exec -e FURY_WORKSPACE_INDEX=/workspace/desktop/dist/index.html fury-linux-verify python3 -B tools/verify-focus.py --agent /cache/target/debug/fury-agent --core /cache/cores/chromium-0.7.2/Fury/chrome --gecko-root /cache/cores/camoufox-159.0-beta.43 --window-manager /usr/bin/openbox --compatibility-api --native-only --desktop /cache/target/debug/fury-desktop
+CREDENTIAL_DELETE_LINUX_NATIVE: PASS
+COMPATIBILITY_LINUX_NATIVE: PASS
+COMPATIBILITY_FIXTURE_CLEANUP: PASS
+LINUX_X11_CLEANUP: PASS
+```
+
+Windows命令显式设置`FURY_WORKSPACE_INDEX=desktop/dist/index.html`的绝对路径；Linux
+同前。日志分别为`ag15-credential-owner-windows-native-help-final.log`与
+`ag15-credential-owner-linux-native-help-final.log`。早期GTK关闭／焦点和Windows10项旧
+断言整命令失败均独立保留，不将早期已通过删除子项冒充完整入口通过。
+
+原双核兼容入口最终亦均退出0：Windows`verify-local-api.py --backend-only`，Linux
+同前`verify-focus.py --compatibility-api`去掉native-only／desktop及入口环境变量；
+两者保留原agent／core／gecko-root。自有来源完整159新增同name／domain／path的
+默认与FPI记录，独立确认`complete=true`，实际HTTP返回两份不同值和原分区；默认
+URL只读两条、host／path段／Secure／长URL／去重／同请求头新读／撤销均通过。
+Chromium原CHIPS不平铺断言保留。未知来源领域负例仍在本轮完整Agent通过的原
+`compatibility_cookie_url_reads_preserve_fields_and_exact_resource_scope`中明确拒绝。
+原“Firefox一律409”失败与新夹具一次非UUID请求id失败单独保存，后者按既有UUID
+合同修正，不改产品校验。最终日志`ag15-credential-owner-{windows,linux}-backend-qualified.log`。
+
+相同产品源码完整Agent为Windows740／Linux748通过、各原2项ignored；两平台
+Agent严格Clippy退出0。Desktop原完整测试Windows84／Linux83通过且严格Clippy
+退出0，最终重新嵌入构建通过；未重复构建同一前端。Windows原公网relay测试曾
+失败，原测试只补保留error的expect诊断，生产relay未改；独立单测及最终全套通过，
+仍不断言该偶发根因已查明。严格TS unused／Vite、Python AST／Ruff E9,F、Node
+语法和diff检查通过，原大bundle警告保留。源码／产物／命令／原失败身份在既有
+`compatibility-api-artifacts.json`的独立`credential_profile_binding_qualification`，
+不改绑历史Windows／Linux产物。本子任务关闭归属与删除后键盘恢复缺口，不开通
+自动填充或更改媒体行为；AG15仍pending，全局57=30V／19P／8pending。
+
+收尾同时原位替换连接页中英两段过时说明：“仅已运行Chromium可读Cookie”和
+“身份重建／缓存清理未开放”已与当前14路由及原指南矛盾；改为运行中环境、完整
+原生分区来源、各自权限与独立预览／确认，未具备内核能力仍保持限制。只改文案，
+不改样式或路由；原完整Windows／GTK消费者实际读取新两语种说明，验证旧中文
+断言不再出现在页面。焦点阶段`index-Dm54dSOC`成功日志保留原身份；帮助文本变更
+后仅重建一次为最终`index-TawfrB15`，两平台重新嵌入并完整原生复验，不以旧页代验。
+
+资源回归原入口各68项：Windows49通过／19平台跳过，Linux53通过／15平台跳过。
+旧镜像新consumer缺cryptography导致Linux11项导入错误，原失败独立留存；仅在
+本轮可丢弃容器恢复Dockerfile已声明的python3-cryptography41.0.7，原包索引缺失
+先失败、刷新后安装并整命令通过；没有升级宿主／产品依赖或冒称镜像已重建。
+最终消费者退出后核对完整41f85a559530…ID、自有标签与auto-remove，只余init／sleep
+才正常stop，独立读回确认对象已移除。原fd68170镜像与命名缓存保留，宿主无本轮
+Agent／Desktop进程，夹具finally均回收；其他容器、安装版Fury及历史拒删根保持。
+原保护根10files／9869847B只读核对未变，不重试拒删或把Git干净当磁盘全回收。

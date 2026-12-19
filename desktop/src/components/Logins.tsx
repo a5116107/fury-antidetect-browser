@@ -38,6 +38,7 @@ export function Logins({ profileId }: { profileId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
+  const addButton = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!editing && returnFocus.current?.isConnected) returnFocus.current.focus();
@@ -77,7 +78,7 @@ export function Logins({ profileId }: { profileId: string }) {
     <section className="logins">
       <header className="rowBetween">
         <h3>{t("cred.title")}</h3>
-        <button className="ghost" onClick={event => { returnFocus.current = event.currentTarget; setEditing(blank(profileId)); }}>
+        <button ref={addButton} className="ghost" onClick={event => { returnFocus.current = event.currentTarget; setEditing(blank(profileId)); }}>
           {t("cred.add")}
         </button>
       </header>
@@ -102,8 +103,14 @@ export function Logins({ profileId }: { profileId: string }) {
           credential={c}
           onEdit={button => { returnFocus.current = button; setEditing(c); }}
           onDelete={async () => {
-            await api.deleteCredential(c.id, profileId);
-            await load();
+            try {
+              await api.deleteCredential(c.id, profileId);
+              await load();
+              // The deleted row no longer owns focus; keep Escape in this dialog.
+              addButton.current?.focus();
+            } catch (e) {
+              setError(say(e));
+            }
           }}
         />
       ))}

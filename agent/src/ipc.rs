@@ -3663,7 +3663,10 @@ impl Agent {
                 Ok(json!({ "id": self.store.upsert_credential(&c).await? }))
             }
             "credentials.delete" => {
-                self.store.delete_credential(&str_param(&params, "id")?).await?;
+                let profile_id = str_param(&params, "profile_id")?;
+                let id = str_param(&params, "id")?;
+                anyhow::ensure!(!profile_id.trim().is_empty() && !id.trim().is_empty(), "api.invalidRequest");
+                self.store.delete_credential(&profile_id, &id).await?;
                 Ok(json!({ "deleted": true }))
             }
 

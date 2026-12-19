@@ -1204,7 +1204,7 @@ impl Store {
             None => None,
         };
 
-        sqlx::query(
+        let done = sqlx::query(
             "INSERT INTO credentials
                 (id, profile_id, label, site, username, password, totp, notes, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1212,7 +1212,8 @@ impl Store {
                 label = excluded.label, site = excluded.site,
                 username = excluded.username, password = excluded.password,
                 totp = excluded.totp, notes = excluded.notes,
-                updated_at = excluded.updated_at",
+                updated_at = excluded.updated_at
+             WHERE credentials.profile_id = excluded.profile_id",
         )
         .bind(&id)
         .bind(&c.profile_id)
@@ -1226,17 +1227,21 @@ impl Store {
         .bind(now())
         .execute(connection)
         .await?;
+        anyhow::ensure!(done.rows_affected() == 1, "api.credentialConflict");
         Ok(id)
     }
 
-    pub async fn delete_credential(&self, id: &str) -> anyhow::Result<()> {
+    pub async fn delete_credential(&self, profile_id: &str, id: &str) -> anyhow::Result<()> {
         // Hard delete, unlike a profile. A login somebody removed is a login
         // they meant to remove, and a soft-deleted password is a password still
         // in the file.
-        sqlx::query("DELETE FROM credentials WHERE id = ?")
+        // Both identifiers belong to the operator's current environment.
+        let done = sqlx::query("DELETE FROM credentials WHERE id = ? AND profile_id = ?")
             .bind(id)
+            .bind(profile_id)
             .execute(&self.pool)
             .await?;
+        anyhow::ensure!(done.rows_affected() == 1, "api.resourceNotFound");
         Ok(())
     }
 
@@ -2714,10 +2719,61 @@ mod credential_tests {
     }
 
     #[tokio::test]
+    async fn a_login_id_cannot_update_another_profiles_credential() {
+        let (dir, store, profile_id) = store_with_a_profile("cred-owner-update").await;
+        let mut peer = store.profile(&profile_id).await.unwrap().unwrap();
+        peer.id.clear();
+        peer.name = "independent peer".into();
+        let peer_id = store.upsert_profile(&peer).await.unwrap();
+        let mut credential = Credential {
+            id: String::new(), profile_id: profile_id.clone(), label: "original".into(),
+            site: "https://fixture.invalid".into(), username: Some("fixture-user".into()),
+            password: Some("fixture-password".into()), totp: Some("JBSWY3DPEHPK3PXP".into()),
+            notes: "retained note".into(),
+        };
+        credential.id = store.upsert_credential(&credential).await.unwrap();
+        let raw = "SELECT json_object('profile',profile_id,'label',label,'site',site,
+            'username',username,'password',password,'totp',totp,'notes',notes,
+            'created',created_at,'updated',updated_at) FROM credentials WHERE id=?";
+        let before: String = sqlx::query_scalar(raw).bind(&credential.id)
+            .fetch_one(&store.pool).await.unwrap();
+        let mut wrong = credential.clone();
+        wrong.profile_id = peer_id.clone();
+        wrong.label = "wrong target".into();
+        wrong.site = "https://other.invalid".into();
+        wrong.username = None;
+        wrong.password = Some("different fixture".into());
+        wrong.totp = None;
+        wrong.notes.clear();
+        let result = store.upsert_credential(&wrong).await;
+        let after: String = sqlx::query_scalar(raw).bind(&credential.id)
+            .fetch_one(&store.pool).await.unwrap();
+        let peer_empty = store.credentials(&peer_id).await.unwrap().is_empty();
+        credential.label = "same-owner edit".into();
+        credential.password = Some("new fixture password".into());
+        let edited = store.upsert_credential(&credential).await.unwrap();
+        let saved = store.credentials(&profile_id).await.unwrap();
+        store.close_for_tests().await;
+        dir.close().await;
+        assert!(result.is_err(), "An id collision on another profile must fail");
+        assert!(before == after, "Wrong-target update changed fields, sealed data or timestamps");
+        assert!(peer_empty, "A rejected update created a peer login");
+        assert_eq!(edited, credential.id);
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].label, "same-owner edit");
+        assert!(saved[0].password.as_deref() == Some("new fixture password"));
+        assert!(saved[0].totp.as_deref().is_some_and(|value| value.starts_with("otpauth://")));
+    }
+
+    #[tokio::test]
     async fn removing_a_login_removes_it() {
         // Hard delete, unlike a profile: a soft-deleted password is a password
         // still in the file.
         let (_d, store, profile_id) = store_with_a_profile("cred-del").await;
+        let mut peer = store.profile(&profile_id).await.unwrap().unwrap();
+        peer.id.clear();
+        peer.name = "retained peer".into();
+        let peer_id = store.upsert_profile(&peer).await.unwrap();
         let id = store
             .upsert_credential(&Credential {
                 id: String::new(),
@@ -2731,13 +2787,30 @@ mod credential_tests {
             })
             .await
             .unwrap();
-        store.delete_credential(&id).await.unwrap();
+        let before: String = sqlx::query_scalar("SELECT password FROM credentials WHERE id=?")
+            .bind(&id).fetch_one(&store.pool).await.unwrap();
+        for wrong_profile in [&peer_id, "missing", "", " "] {
+            assert!(store.delete_credential(wrong_profile, &id).await.is_err());
+            let after: String = sqlx::query_scalar("SELECT password FROM credentials WHERE id=?")
+                .bind(&id).fetch_one(&store.pool).await.unwrap();
+            assert!(before == after, "Wrong-target deletion changed the sealed password");
+        }
+        let peer_login = store.upsert_credential(&Credential {
+            id: String::new(), profile_id: peer_id.clone(), label: "peer".into(),
+            site: String::new(), username: None, password: Some("peer fixture".into()),
+            totp: None, notes: String::new(),
+        }).await.unwrap();
+        store.delete_credential(&profile_id, &id).await.unwrap();
+        assert!(store.delete_credential(&profile_id, &id).await.is_err(), "A missing login is not a successful deletion");
         assert!(store.credentials(&profile_id).await.unwrap().is_empty());
         let left: i64 = sqlx::query_scalar("SELECT count(*) FROM credentials")
             .fetch_one(&store.pool)
             .await
             .unwrap();
-        assert_eq!(left, 0, "a deleted login is still in the database");
+        assert_eq!(left, 1, "Only the peer login remains");
+        let peer_rows = store.credentials(&peer_id).await.unwrap();
+        assert_eq!(peer_rows.len(), 1);
+        assert_eq!(peer_rows[0].id, peer_login);
         store.close_for_tests().await;
         _d.close().await;
     }

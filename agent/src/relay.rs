@@ -2185,7 +2185,8 @@ mod tests {
             return;
         }
         let relay = Relay::new(Upstream::Direct);
-        assert!(relay.dial("example.com", 80).await.map(|_| ()).is_ok());
+        relay.dial("example.com", 80).await.map(|_| ())
+            .expect("A public name must remain reachable through the direct relay");
     }
 
     /// A real SOCKS5 refusal still reads as one. Without this the change above
