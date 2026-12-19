@@ -288,6 +288,9 @@ def type_input(pid, control, value,window_title=None):
         assert window_focused(), 'The owned window and input must both have keyboard focus'
         key(0xffe3,1);key(ord('a'),1);key(ord('a'),0);key(0xffe3,0)
         x.XSync(display,False);time.sleep(.05)
+        if not text:
+            key(0xff08,1);key(0xff08,0)
+            x.XSync(display,False)
         shifted_keys=dict(zip('~!@#$%^&*()_+{}|:"<>?', '`1234567890-=[]\\;\',./'))
         for character in text if not paste else '':
             if shared:assert window_focused(), 'Keyboard focus left the owned input'

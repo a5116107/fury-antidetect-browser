@@ -5365,3 +5365,13 @@ UI由现有锁定Windows依赖构建一次后两平台嵌入；不因Linux缺可
 原verify-health直接复用实际Linux Agent／两个校验内核及隔离密钥环，首次／重复／重启／语言变化／独立身份重建／清空后建立和业务页保留全部通过。目录chromium-0.7.2内实际ELF的CLI和独立实时CDP都为158.0.8127.89；此前将目录产物版本当浏览器主版本157是错误推定，原AG03说明和最小产物索引已更正，保留具体SHA256和version日志，不将版本身份当完整新能力验收。
 
 原verify-linux调用health.run的Namespace遗漏新增build_ui和gecko_root。针对实际调用表达式的两种headless合同回归先报AttributeError，再原位补齐False／None；没有并列health实现。原完整Linux入口最终exit0，图形／无窗口、基线、调度与失败重试、两跳代理导入和来源及全部私有资源回收通过；59项cleanup在Windows42／17平台跳过、Linux44／15平台跳过，Python静态通过。原失败和命令见PM38.24.4同前缀日志。AG13Linux原生界面与物理两机仍保持原验收；全局30V／19P／8pending不膨胀。真实Docker服务、安装包和用户数据未改，三目标拒删仍保护。
+
+## 2026-12-19 AG13 原生体检续验与真实回环监听
+
+沿原verify-health补齐Linux私有X11／DBus／Secret Service、AT-SPI操作和同WebKit观察；先启动显示再激活无障碍，避免DBus服务继承旧显示。原type_input空串只全选而未删除，真实队列前置搜索因此保留旧值；回归先红后绿，原函数空串发送Backspace，真实控件再独立读回。两处既有AI／体检消费端共享原WebKit协议观察器，移除AI内重复实现；正常／连接断开／错误／超时和实际CLI的旧嵌入入口、页面错误均保留失败而非伪报通过。
+
+Linux续验在大量本机连接压力下观察到Chromium IPv4 bind失败后监听`[::1]`，原devtools_endpoint却固定回IPv4，实际page.navigate失败。真实IPv6-only监听回归在旧实现失败；原读取函数保留20秒总截止，验证非零端口和浏览器路径，并有界核对实际IPv4／IPv6 WebSocket，不把其它TCP服务当浏览器。Cookie CDP原回环边界及同步器、Python CDP解析一并补齐IPv6；同步器原断言再次真实红测，随后双栈重复加入只建一个控制连接。外部地址、凭据、片段和同步器原查询限制仍拒绝；普通无调试启动不新增端口，不改依赖。
+
+曾将完整Agent测试与真实双核UI矩阵同时运行，12个套接字夹具报EADDRINUSE；独立保存health-agent-full-linux-port-failed.log，串行后Linux747／Windows739均通过，原2项ignored保持，两平台严格Clippy退出0。不把串行通过当普遍端口压力已解决，亦不将真实IPv6监听误认为全部失败的唯一原因。Linux完整原生命令及共享AI整入口已通过，最终产物和原命令见PM38.24.5。AG13仍保留原物理两机迁移验收；无共享WSL重启、安装／部署或真实数据操作，历史拒删对象保持保护。
+
+最终Windows原生命令在全部UI检查后的一次浏览器语言变更轮停止中，Browser.close已acknowledged、10秒内进程未退，原合同正确返回ck.cleanupFailed。原生完整失败及Agent分类日志单独保留为health-list-shared-windows-stop-failed.log与health-runtime-windows-stop-failed.log；没有修改关闭期限、成功定义或独立进程回归。停止Linux重负载并行后同一最终产物／命令完整退出0，仅证明串行复验通过，不声称偶发根因已查明；原失败及限制在PM38.24.5继续显式保留。

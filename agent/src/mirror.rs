@@ -173,7 +173,7 @@ fn request_revision(params: &Value) -> Result<u64> {
 fn valid_endpoint(value: &str) -> bool {
     reqwest::Url::parse(value).ok().is_some_and(|u| {
         u.scheme() == "ws"
-            && matches!(u.host_str(), Some("127.0.0.1" | "localhost"))
+            && matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
             && u.port().is_some()
             && u.username().is_empty()
             && u.password().is_none()

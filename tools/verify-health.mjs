@@ -5,6 +5,81 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { evaluateWebKit } from './webkit-native.mjs';
+
+function healthMetrics() {
+  const dialog = document.querySelector('.healthDialog'), body = dialog?.querySelector('.healthBody');
+  const row = [...document.querySelectorAll('tr[data-row]')].find(row => row.textContent.includes('Health fixture'));
+  const entry = row?.querySelector('button.healthBadge');
+  const rect = el => {
+    if (!el) return null;
+    const {x, y, right, bottom, width, height} = el.getBoundingClientRect();
+    return {x, y, right, bottom, width, height};
+  };
+  const luminance = color => color.match(/[\d.]+/g).slice(0,3).map(Number).map(x => x / 255)
+    .map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
+    .reduce((total, x, index) => total + x * [.2126,.7152,.0722][index], 0);
+  const labels = [...document.querySelectorAll('.healthChecks small, .healthReportMeta, .healthSummaryCard > span, .healthSummaryCard small, .healthFacts li, .healthBadge, .healthFoot > .primary')].map(el => {
+    const style = getComputedStyle(el);
+    let surface = el;
+    while (surface.parentElement && getComputedStyle(surface).backgroundColor === 'rgba(0, 0, 0, 0)') surface = surface.parentElement;
+    const [low, high] = [luminance(style.color), luminance(getComputedStyle(surface).backgroundColor)].sort((a, b) => a - b);
+    return {size: parseFloat(style.fontSize), contrast: (high + .05) / (low + .05)};
+  });
+  return {viewport: {width: innerWidth, height: innerHeight}, root: document.documentElement.scrollWidth,
+    entry: entry && {text: entry.textContent, title: entry.title, description: entry.getAttribute('aria-description'),
+      name: entry.getAttribute('aria-label'), className: entry.className, focused: document.activeElement === entry,
+      font: parseFloat(getComputedStyle(entry).fontSize), rect: rect(entry)},
+    dialog: rect(dialog), overflow: body && body.scrollWidth - body.clientWidth,
+    checks: dialog?.querySelectorAll('.healthChecks > li').length ?? 0,
+    entries: [...document.querySelectorAll('tr[data-row] button.healthBadge')].map(el => el.textContent),
+    text: dialog?.innerText ?? '', labels,
+    selected: dialog?.querySelector('[role=tab][aria-selected=true]')?.id ?? null,
+    scripts: [...document.querySelectorAll('script[type=module]')].map(el => el.getAttribute('src')),
+    errors: window.__healthErrors ?? []};
+}
+
+function observeHealthReads() {
+  const callbacks = window.__TAURI_INTERNALS__.callbacks, original = callbacks.get;
+  if (window.__healthReads) throw Error('Health observer already installed');
+  const reads = window.__healthReads = {active:0, max:0, seen:[], waiters:[], hold:true, restore:() => {delete callbacks.get;}};
+  callbacks.get = function(id) {
+    const callback = original.call(this, id);
+    if (!callback) return callback;
+    return result => {
+      if (result !== null && !(result && Object.hasOwn(result,'check') && Object.hasOwn(result,'started_at'))) return callback(result);
+      reads.active++; reads.max = Math.max(reads.max, reads.active); reads.seen.push(result?.id ?? null);
+      const deliver = () => {reads.active--; callback(result);};
+      if (reads.hold) reads.waiters.push(deliver); else deliver();
+    };
+  };
+  return true;
+}
+
+if (process.argv[3] === '--webkit') {
+  const request = JSON.parse(readFileSync(0, 'utf8'));
+  const expressions = {
+    snapshot: `(${healthMetrics.toString()})()`,
+    install: `(() => {window.__healthErrors=[];addEventListener('error',e=>window.__healthErrors.push(e.message));addEventListener('unhandledrejection',e=>window.__healthErrors.push(String(e.reason)));return true;})()`,
+    zoom: `(() => {document.documentElement.style.zoom=${JSON.stringify(String(request.zoom ?? ''))};return true;})()`,
+    observe: `(${observeHealthReads.toString()})()`,
+    reads: `(() => {const r=window.__healthReads;return {active:r.active,max:r.max,count:r.seen.length,waiting:r.waiters.length};})()`,
+    release: `(() => {const r=window.__healthReads;r.hold=false;r.waiters.splice(0).forEach(deliver=>deliver());return true;})()`,
+    restore: `(() => {const r=window.__healthReads;r.hold=false;r.waiters.splice(0).forEach(deliver=>deliver());r.restore();delete window.__healthReads;return true;})()`,
+  };
+  assert.ok(Object.hasOwn(expressions, request.operation), 'Known health inspection operation');
+  const result = await evaluateWebKit(process.argv[2], expressions[request.operation]);
+  if (request.operation === 'snapshot') {
+    const index = process.env.FURY_WORKSPACE_INDEX || new URL('../desktop/dist/index.html', import.meta.url);
+    const entry = readFileSync(index,'utf8').match(/src="\/assets\/([^"/]+\.js)"/)?.[1];
+    assert.ok(entry, 'Expected embedded Vite entry exists');
+    assert.deepEqual(result.scripts, ['/assets/' + entry], 'Inspect the real matching GTK embedded UI');
+    assert.deepEqual(result.errors, [], 'No native page errors or unhandled rejections');
+  }
+  console.log(JSON.stringify(result));
+  process.exit(0);
+}
 
 {
   const { chromium } = await import(pathToFileURL(process.env.FURY_PLAYWRIGHT || join(homedir(), 'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
@@ -784,28 +859,9 @@ import { execFileSync } from 'node:child_process';
         await tab('体检结果').focus(); await page.keyboard.press('ArrowRight');
         assert.equal(await tab('检测历史').getAttribute('aria-selected'), 'true');
         await tab('体检结果').click();
-        const contrast = await button('开始体检').evaluate(element => {
-          const luminance = color => {
-            const channels = color.match(/[\d.]+/g).slice(0,3).map(Number).map(x => x/255).map(x => x<=.04045 ? x/12.92 : ((x+.055)/1.055)**2.4);
-            return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722;
-          };
-          const style = getComputedStyle(element);
-          const [low,high]=[luminance(style.color),luminance(style.backgroundColor)].sort((a,b)=>a-b);
-          return (high+.05)/(low+.05);
-        });
-        assert.ok(contrast >= 4.5, 'Primary action contrast meets 4.5:1');
-        const labels = await page.locator('.healthChecks small, .healthReportMeta, .healthSummaryCard > span, .healthSummaryCard small, .healthFacts li, .healthBadge').evaluateAll(elements => {
-          const luminance = color => color.match(/[\d.]+/g).slice(0,3).map(Number).map(x => x/255).map(x => x<=.04045 ? x/12.92 : ((x+.055)/1.055)**2.4).reduce((total, x, index) => total+x*[.2126,.7152,.0722][index],0);
-          return elements.map(element => {
-            const style = getComputedStyle(element);
-            let parent = element;
-            while (parent.parentElement && getComputedStyle(parent).backgroundColor === 'rgba(0, 0, 0, 0)') parent = parent.parentElement;
-            const [low,high] = [luminance(style.color),luminance(getComputedStyle(parent).backgroundColor)].sort((a,b) => a-b);
-            return { size: parseFloat(style.fontSize), contrast: (high+.05)/(low+.05) };
-          });
-        });
-        assert.ok(labels.length >= 12);
-        assert.ok(labels.every(label => label.size >= 12 && label.contrast >= 4.5), 'Health labels meet 12px and 4.5:1, not only the main action');
+        const metrics = await page.evaluate(healthMetrics);
+        assert.ok(metrics.labels.length >= 12);
+        assert.ok(metrics.labels.every(label => label.size >= 12 && label.contrast >= 4.5), 'Health action and labels meet 12px and 4.5:1');
         await page.screenshot({ path: resolve(`dist-win/health-${theme === '深色' ? 'dark':'light'}-${size.width}.png`) });
         await health().getByRole('button',{name:'关闭',exact:true}).click();
         await until(async()=>/上次：一致/.test(await healthEntry().innerText()),'List exposes the local last-observation comparison in each theme and width');
@@ -834,20 +890,7 @@ import { execFileSync } from 'node:child_process';
     },index);
     await until(async()=>await page.locator('tr[data-row]').filter({hasText:'Summary queue'}).count()===8,'Actual fixture rows reach the list');
     await until(async()=>!(await page.locator('tr[data-row] button.healthBadge').allTextContents()).some(text=>text.includes('读取中')),'Initial list summary reads finish');
-    await page.evaluate(()=>{
-      const callbacks=window.__TAURI_INTERNALS__.callbacks,original=callbacks.get;
-      const reads=window.__healthReads={active:0,max:0,seen:[],waiters:[],hold:true,restore:()=>{delete callbacks.get;}};
-      callbacks.get=function(id) {
-        const callback=original.call(this,id);
-        if(!callback)return callback;
-        return result=>{
-          if(result!==null&&!(result&&Object.hasOwn(result,'check')&&Object.hasOwn(result,'started_at')))return callback(result);
-          reads.active++;reads.max=Math.max(reads.max,reads.active);reads.seen.push(result?.id??null);
-          const deliver=()=>{reads.active--;callback(result);};
-          if(reads.hold)reads.waiters.push(deliver);else deliver();
-        };
-      };
-    });
+    await page.evaluate(observeHealthReads);
     try {
       await page.locator('#profile-search').fill('Summary queue');
       await until(()=>page.evaluate(()=>window.__healthReads.waiters.length===4),'Four actual summaries are in flight');

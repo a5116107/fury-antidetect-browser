@@ -10,11 +10,13 @@ import json
 import os
 from pathlib import Path
 import runpy
+import signal
 import socket
 import socketserver
 import struct
 import sqlite3
 import subprocess
+import sys
 import time
 import urllib.request
 import urllib.parse
@@ -174,7 +176,9 @@ def await_report(agent, profile, timeout=42):
                     (row for row in value["checks"] if row["key"] == "fingerprint"),
                     None,
                 ),
-            }, "The list summary projects the same actual report and no anchor or other evidence"
+            }, (
+                "The list summary projects the same actual report and no anchor or other evidence"
+            )
             return value
         time.sleep(0.2)
     raise AssertionError("Health report did not finish within its bound")
@@ -294,6 +298,479 @@ def baseline_lifecycle(agent, profile, anchor=None, *, headless=False):
         agent.call("profile.stop", {"id": profile})
 
 
+def native_linux(args, agent, home, profile, native_index):
+    """Drive ordinary GTK controls; inspect the same WebView and IPC independently."""
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Atspi, Gdk, GLib, Gtk
+
+    here = Path(__file__).resolve().parent
+    linux = runpy.run_path(str(here / "verify-linux.py"))
+    wait = runpy.run_path(str(here / "verify-backup.py"))["wait"]
+    Atspi.init()
+    Atspi.set_timeout(1500, 1500)
+    endpoint = f"http://127.0.0.1:{free_port()}"
+    env = {
+        **agent.env,
+        "FURY_AGENT": str(args.agent.resolve()),
+        "GDK_BACKEND": "x11",
+        "GTK_IM_MODULE": "gtk-im-context-simple",
+        "XMODIFIERS": "@im=none",
+        "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
+        "WEBKIT_INSPECTOR_HTTP_SERVER": endpoint.removeprefix("http://"),
+    }
+    env.pop("WAYLAND_DISPLAY", None)
+    if native_index:
+        env["FURY_WORKSPACE_INDEX"] = str(native_index)
+    app = None
+    observed = []
+
+    def inspect(operation="snapshot", **params):
+        result = subprocess.run(
+            ["node", str(here / "verify-health.mjs"), endpoint, "--webkit"],
+            input=json.dumps(dict(operation=operation, **params)),
+            text=True,
+            capture_output=True,
+            env=env,
+            timeout=22,
+        )
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    def find(name, roles=None, *, prefix=False, scope=None, enabled=True):
+        def locate():
+            assert app.poll() is None, "Owned GTK health desktop stays running"
+            try:
+                desktop = Atspi.get_desktop(0)
+                pending = [
+                    desktop.get_child_at_index(i)
+                    for i in range(desktop.get_child_count())
+                ]
+                pending = [
+                    node
+                    for node in pending
+                    if node and node.get_process_id() == app.pid
+                ]
+                observed.clear()
+                seen = 0
+                while pending and seen < 3000:
+                    node = pending.pop(0)
+                    if node is None:
+                        continue
+                    seen += 1
+                    title = node.get_name()
+                    if not title and node.get_text_iface():
+                        title = Atspi.Text.get_text(node, 0, -1)
+                    if title:
+                        observed.append((title, node.get_role_name()))
+                    if (title == name or prefix and title.startswith(name)) and (
+                        not roles or node.get_role() in roles
+                    ):
+                        states = node.get_state_set()
+                        if (
+                            enabled
+                            and roles
+                            and not states.contains(Atspi.StateType.ENABLED)
+                        ):
+                            continue
+                        if scope:
+                            ancestor = node.get_parent()
+                            while ancestor and ancestor.get_role() != Atspi.Role.DIALOG:
+                                ancestor = ancestor.get_parent()
+                            if not ancestor or not ancestor.get_name().startswith(
+                                scope
+                            ):
+                                continue
+                        if not states.contains(Atspi.StateType.SHOWING):
+                            node.get_component_iface().scroll_to(
+                                Atspi.ScrollType.ANYWHERE
+                            )
+                        if node.get_state_set().contains(Atspi.StateType.SHOWING):
+                            return node
+                    pending.extend(
+                        node.get_child_at_index(i)
+                        for i in range(min(node.get_child_count(), 3000 - seen))
+                    )
+            except GLib.GError as error:
+                if error.domain != "atspi_error":
+                    raise
+
+        try:
+            return wait(locate, "GTK health control " + name, 20)
+        except AssertionError:
+            print("HEALTH_GTK_CONTROLS:", observed[-30:], flush=True)
+            raise
+
+    def click(name, *, scope=None):
+        assert (
+            find(name, (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON), scope=scope)
+            .get_action_iface()
+            .do_action(0)
+        )
+
+    def tab(name):
+        assert (
+            find(name, (Atspi.Role.PAGE_TAB,), prefix=True)
+            .get_action_iface()
+            .do_action(0)
+        )
+
+    def fill(name, value):
+        control = find(name, (Atspi.Role.ENTRY, Atspi.Role.TEXT), prefix=True)
+        linux["type_input"](app.pid, control, value)
+        wait(
+            lambda: Atspi.Text.get_text(control, 0, -1) == value,
+            "Native GTK input readback: " + name,
+            5,
+        )
+
+    def entry(result):
+        label = {"interrupted": "Interrupted", "cancelled": "Cancelled"}.get(
+            result, result
+        )
+        return find("Environment health · Last: " + label, (Atspi.Role.PUSH_BUTTON,))
+
+    def keyboard_open(result):
+        assert entry(result).get_component_iface().grab_focus()
+        linux["owned_window"](app.pid, key=0xFF0D)
+        find("Run health check", (Atspi.Role.PUSH_BUTTON,), enabled=False)
+
+    def close():
+        if app and app.poll() is None:
+            linux["owned_window"](app.pid, close=True)
+            try:
+                app.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                app.terminate()
+                app.wait(timeout=8)
+
+    with (home / "desktop.log").open("wb") as log:
+        try:
+            app = subprocess.Popen(
+                [str(args.desktop.resolve())], env=env, stdout=log, stderr=log
+            )
+            click("Settings")
+            click("Dark")
+            click("Done")
+            fill("Search by name, tag or proxy", "Health fixture")
+            inspect("install")
+            keyboard_open("interrupted")
+            tab("History")
+            find("Interrupted")
+            tab("Advanced checks")
+            fill("DNS evidence service URL", "file:///invalid")
+            click("Save check settings")
+            find("Review service URLs", prefix=True)
+            click("Close")
+            click("Cancel", scope="Discard unsaved health-check settings?")
+            assert (
+                Atspi.Text.get_text(
+                    find(
+                        "DNS evidence service URL",
+                        (Atspi.Role.ENTRY, Atspi.Role.TEXT),
+                        prefix=True,
+                    ),
+                    0,
+                    -1,
+                )
+                == "file:///invalid"
+            )
+            fill("DNS evidence service URL", "http://{nonce}.dns.invalid/dns/native")
+            fill("Expected DNS resolver IPs", "192.0.2.53")
+            fill("IPv6-only checker URL", "http://v6.invalid/ip")
+            fill("Expected IPv6 exits (optional)", "2001:db8::1")
+            fill("STUN services (one per line)", "")
+            checkbox = find(
+                "Allow unencrypted HTTP for these optional checkers",
+                (Atspi.Role.CHECK_BOX,),
+            )
+            if not checkbox.get_state_set().contains(Atspi.StateType.CHECKED):
+                assert checkbox.get_action_iface().do_action(0)
+            click("Save check settings")
+            find("Check settings saved")
+            click("Close")
+            keyboard_open("interrupted")
+            tab("Advanced checks")
+            assert (
+                Atspi.Text.get_text(
+                    find(
+                        "DNS evidence service URL",
+                        (Atspi.Role.ENTRY, Atspi.Role.TEXT),
+                        prefix=True,
+                    ),
+                    0,
+                    -1,
+                )
+                == "http://{nonce}.dns.invalid/dns/native"
+            )
+            tab("Results")
+            launch = find(
+                "Enable health access and start",
+                (Atspi.Role.PUSH_BUTTON,),
+                enabled=False,
+            )
+            assert not launch.get_state_set().contains(Atspi.StateType.ENABLED)
+            assert (
+                find(
+                    "Allow the loopback automation port for this launch.",
+                    (Atspi.Role.CHECK_BOX,),
+                    prefix=True,
+                )
+                .get_action_iface()
+                .do_action(0)
+            )
+            click("Enable health access and start")
+            click("Run health check")
+            click("Cancel check")
+            wait(
+                lambda: agent.call("profile.health.summary", {"id": profile})["state"]
+                == "cancelled",
+                "GTK cancellation persisted",
+                15,
+            )
+            click("Close")
+            keyboard_open("cancelled")
+            click("Run health check")
+            wait(
+                lambda: agent.call("profile.health.summary", {"id": profile})["state"]
+                == "complete",
+                "GTK complete health result persisted",
+                45,
+            )
+            find("Stable-field history")
+            wait(
+                lambda: inspect()["checks"] == 9,
+                "Nine actual native health results",
+                10,
+            )
+            click("Close")
+            keyboard_open("match")
+            click("Copy report")
+            find("Report copied")
+            clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+            copied = clipboard.wait_for_text()
+            assert copied and "Environment health" in copied
+            assert not any(
+                secret in copied
+                for secret in (
+                    "CHECKER_SECRET",
+                    "NEVER_RETAIN_PROVIDER_BODY",
+                    "dns.invalid",
+                )
+            )
+            clipboard.clear()
+            tab("Advanced checks")
+            fill("Expected DNS resolver IPs", "192.0.2.54")
+            click("Save check settings")
+            find("Check settings saved")
+            tab("Results")
+            wait(
+                lambda: "Historical report · not evidence of the current session or check settings"
+                in inspect()["text"],
+                "Saved GTK checker changes mark the old report historical",
+                10,
+            )
+            tab("Advanced checks")
+            fill("Expected DNS resolver IPs", "192.0.2.53")
+            click("Save check settings")
+            find("Check settings saved")
+            tab("Results")
+            previous = agent.call("profile.health.summary", {"id": profile})["id"]
+            click("Run health check")
+            wait(
+                lambda: (
+                    summary := agent.call("profile.health.summary", {"id": profile})
+                )["state"]
+                == "complete"
+                and summary["id"] != previous,
+                "Fresh GTK health after settings change",
+                45,
+            )
+            wait(
+                lambda: "Current browser session" in inspect()["text"],
+                "Fresh GTK report matches current session",
+                10,
+            )
+            for theme in ("Dark", "Light"):
+                click("Close")
+                click("Settings")
+                click(theme)
+                click("Done")
+                keyboard_open("match")
+                for width, height in ((1280, 800), (900, 560)):
+                    picture = (
+                        here.parent
+                        / f"dist-win/health-linux-{theme.lower()}-{width}.png"
+                    )
+                    linux["capture_window"](app.pid, width, height, picture)
+                    result = inspect()
+                    assert result["checks"] == 9 and result["overflow"] <= 1, result
+                    assert len(result["labels"]) >= 12 and all(
+                        label["size"] >= 12 and label["contrast"] >= 4.5
+                        for label in result["labels"]
+                    ), result
+                    assert (
+                        find("Results", (Atspi.Role.PAGE_TAB,))
+                        .get_component_iface()
+                        .grab_focus()
+                    )
+                    linux["owned_window"](app.pid, key=0xFF53)
+                    wait(
+                        lambda: inspect()["selected"] == "health-tab-history",
+                        "GTK tab keyboard navigation",
+                        5,
+                    )
+                    tab("Results")
+                    click("Close")
+                    for zoom in (1, 1.5, 2):
+                        inspect("zoom", zoom=zoom)
+                        control = entry("match")
+                        assert control.get_component_iface().scroll_to(
+                            Atspi.ScrollType.ANYWHERE
+                        )
+                        assert control.get_component_iface().grab_focus()
+                        # A repeated AT-SPI focus request is a no-op after CSS
+                        # zoom. Exercise actual keyboard leave/return so WebKit
+                        # scrolls the newly sized control as it does for users.
+                        linux["owned_window"](app.pid, key=0xFF09)
+                        linux["owned_window"](app.pid, key=0xFF09, modifiers=(0xFFE1,))
+                        result = inspect()
+                        badge = result["entry"]
+                        assert badge and badge["focused"] and badge["font"] >= 12, (
+                            result
+                        )
+                        assert (
+                            badge["rect"]["x"] >= 0
+                            and badge["rect"]["right"]
+                            <= result["viewport"]["width"] + 1
+                            and badge["rect"]["height"] >= 28
+                        ), result
+                        assert (
+                            badge["title"] == badge["description"]
+                            and "Last observation on this computer" in badge["title"]
+                            and "Complete" in badge["title"]
+                        ), result
+                        linux["capture_window"](
+                            app.pid,
+                            width,
+                            height,
+                            here.parent
+                            / f"dist-win/health-list-linux-{theme.lower()}-{width}-{zoom}.png",
+                        )
+                    inspect("zoom", zoom="")
+                    keyboard_open("match")
+            print(
+                "HEALTH_LINUX_NATIVE_LAYOUT: PASS (9 evidence rows; native keyboard; dark/light 900/1280; list zoom 100/150/200%; contrast/font; exact embedded entry; no page errors)",
+                flush=True,
+            )
+            click("Close")
+            original = agent.call("profiles.get", {"id": profile})
+            for index in range(8):
+                agent.call(
+                    "profiles.upsert",
+                    {**original, "id": "", "name": f"Summary queue {index}"},
+                )
+            fill("Search by name, tag or proxy", "")
+            profile_count = len(agent.call("profiles.list"))
+            wait(
+                lambda: len((entries := inspect()["entries"])) == profile_count
+                and not any("loading" in label for label in entries),
+                "Initial native summaries settle before observing filter retirement",
+                15,
+            )
+            inspect("observe")
+            try:
+                fill("Search by name, tag or proxy", "Summary queue")
+                wait(
+                    lambda: inspect("reads")["waiting"] == 4,
+                    "Four native summaries in flight",
+                    12,
+                )
+                fill("Search by name, tag or proxy", "Health fixture")
+                entry("loading")
+                assert inspect("reads")["max"] == 4
+                inspect("release")
+                entry("match")
+                assert inspect("reads")["count"] == 5
+                time.sleep(5.5)
+                assert inspect("reads")["count"] == 5
+                wait(
+                    lambda: inspect("reads")["count"] == 6,
+                    "Native thirty-second visible summary refresh",
+                    35,
+                )
+                assert inspect("reads")["max"] == 4
+                click("Proxies")
+                count = inspect("reads")["count"]
+                time.sleep(1)
+                assert inspect("reads")["count"] == count
+                click("Profiles")
+                entry("match")
+            finally:
+                inspect("restore")
+            print(
+                "HEALTH_LINUX_LIST_QUEUE: PASS (four in flight; stale filter retired; hidden queue stopped; 5-second reuse/30-second refresh; leave/return)",
+                flush=True,
+            )
+            close()
+            agent.call("profile.stop", {"id": profile})
+            agent.stop()
+            agent.start()
+            app = subprocess.Popen(
+                [str(args.desktop.resolve())], env=env, stdout=log, stderr=log
+            )
+            fill("Search by name, tag or proxy", "Health fixture")
+            inspect("install")
+            keyboard_open("match")
+            wait(
+                lambda: "Historical report · not evidence of the current session or check settings"
+                in inspect()["text"],
+                "Reopened GTK shell does not call old data current",
+                10,
+            )
+            tab("History")
+            retained = agent.call("profile.health.history", {"id": profile})
+            click("Clear history")
+            find("Clear this environment's local health history", prefix=True)
+            click("Cancel", scope="Clear this environment's local health history")
+            assert agent.call("profile.health.history", {"id": profile}) == retained
+            click("Close")
+            keyboard_open("match")
+            tab("History")
+            click("Clear history")
+            click(
+                "Clear history", scope="Clear this environment's local health history"
+            )
+            find("No health reports yet")
+            assert agent.call("profile.health.history", {"id": profile}) == []
+            click("Close")
+            entry("none")
+            assert " pass" not in inspect()["entry"]["className"]
+            print(
+                "HEALTH_LINUX_NATIVE_UI: PASS (explicit launch; invalid/unsaved guards; saved reopen; run/cancel; native copy redaction; stale settings; shell/Agent restart; cancel/confirm clear; independent IPC and list readback)",
+                flush=True,
+            )
+        except BaseException:
+            if app and app.poll() is None:
+                with contextlib.suppress(Exception):
+                    (here.parent / "dist-win/health-linux-failed.json").write_text(
+                        json.dumps(inspect(), ensure_ascii=False), encoding="utf-8"
+                    )
+                with contextlib.suppress(Exception):
+                    linux["capture_window"](
+                        app.pid,
+                        1280,
+                        800,
+                        here.parent / "dist-win/health-linux-failed.png",
+                    )
+            raise
+        finally:
+            close()
+
+
 def run(args):
     app = None
     log = None
@@ -400,10 +877,13 @@ def run(args):
                 ),
             )["id"]
             assert agent.call("profile.health.summary", {"id": profile}) is None
-            assert agent.call(
-                "profile.health.summary",
-                {"id": profile, "scope": "https://other-team.invalid"},
-            ) is None
+            assert (
+                agent.call(
+                    "profile.health.summary",
+                    {"id": profile, "scope": "https://other-team.invalid"},
+                )
+                is None
+            )
             agent.call(
                 "profile.health.run", {"id": profile}, error=True, code="hc.notOpen"
             )
@@ -616,7 +1096,12 @@ def run(args):
                     },
                 )["id"]
                 baseline_lifecycle(agent, gecko, headless=args.headless)
-            if args.desktop:
+            if args.desktop and os.name != "nt":
+                native_linux(args, agent, home, profile, native_index)
+                assert agent.call("profile.health.history", {"id": profile}) == []
+                baseline_lifecycle(agent, profile, headless=args.headless)
+                agent.call("profile.stop", {"id": profile})
+            elif args.desktop:
                 native_before = helpers["desktop_config_digest"]()
                 port = free_port()
                 env = {
@@ -701,11 +1186,84 @@ def run(args):
     print("HEALTH_FIXTURE_CLEANUP: PASS", flush=True)
 
 
-if __name__ == "__main__":
+def linux_session(args):
+    """Start X11 before the private bus so activated accessibility owns its display."""
+    linux = runpy.run_path(str(Path(__file__).with_name("verify-linux.py")))
+    with (
+        linux["native_display"](args.virtual_display),
+        helpers["fixture_home"]("fury-health-session-") as name,
+    ):
+        root = Path(name)
+        env = dict(os.environ)
+        for key in (
+            "DBUS_SESSION_BUS_ADDRESS",
+            "DBUS_STARTER_ADDRESS",
+            "DBUS_STARTER_BUS_TYPE",
+            "AT_SPI_BUS_ADDRESS",
+            "FURY_HOME",
+            "FURY_SOCKET",
+            "GNOME_KEYRING_CONTROL",
+            "SSH_AUTH_SOCK",
+        ):
+            env.pop(key, None)
+        for key, folder in dict(
+            HOME="user",
+            XDG_DATA_HOME="data",
+            XDG_CONFIG_HOME="config",
+            XDG_CACHE_HOME="cache",
+            XDG_RUNTIME_DIR="runtime",
+            TMPDIR="tmp",
+        ).items():
+            path = root / folder
+            path.mkdir(mode=0o700)
+            env[key] = str(path)
+        env.pop("WAYLAND_DISPLAY", None)
+        env["XDG_SESSION_TYPE"] = "x11"
+        command = [
+            "dbus-run-session",
+            "--",
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "--agent",
+            str(args.agent.resolve()),
+            "--core",
+            str(args.core.resolve()),
+            "--session-root",
+            str(root),
+        ]
+        for option in ("desktop", "gecko_root"):
+            value = getattr(args, option)
+            if value:
+                command.extend(["--" + option.replace("_", "-"), str(value.resolve())])
+        if args.headless:
+            command.append("--headless")
+        if args.build_ui:
+            command.append("--build-ui")
+        process = subprocess.Popen(command, env=env, start_new_session=True)
+        try:
+            assert process.wait(timeout=900 if args.desktop else 420) == 0, (
+                "Private Linux health acceptance"
+            )
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+                process.wait(timeout=8)
+            linux["stop_fixture_processes"](root)
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--agent", type=Path, required=True)
     parser.add_argument("--core", type=Path, required=True)
     parser.add_argument("--desktop", type=Path)
+    parser.add_argument(
+        "--session-root", type=Path, help="Owned private DBus session (internal child)"
+    )
+    parser.add_argument(
+        "--virtual-display",
+        action="store_true",
+        help="Use an owned authenticated X11 display on Linux",
+    )
     parser.add_argument(
         "--build-ui",
         action="store_true",
@@ -721,11 +1279,18 @@ if __name__ == "__main__":
         action="store_true",
         help="Exercise the actual windowless browser path",
     )
-    if os.name != "nt" and "--desktop" in os.sys.argv:
-        parser.error(
-            "The native desktop UI option uses WebView2; use verify-linux.py for GTK"
-        )
     args = parser.parse_args()
     if args.build_ui and not args.desktop:
         parser.error("--build-ui requires --desktop")
-    run(args)
+    if os.name != "nt" and not args.session_root:
+        linux_session(args)
+    elif os.name != "nt":
+        backup = runpy.run_path(str(Path(__file__).with_name("verify-backup.py")))
+        with backup["secret_service"](args.session_root):
+            run(args)
+    else:
+        run(args)
+
+
+if __name__ == "__main__":
+    main()

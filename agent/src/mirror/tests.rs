@@ -25,44 +25,46 @@ fn special_keys_have_codes_and_letters_have_theirs() {
 
 #[tokio::test]
 async fn joining_the_same_live_member_does_not_replace_its_connection() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let connections = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let count = connections.clone();
-    let server = tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            tokio::spawn(async move {
-                let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
-                while let Some(Ok(Message::Text(raw))) = ws.next().await {
-                    let value: Value = serde_json::from_str(&raw).unwrap();
-                    ws.send(Message::Text(
-                        json!({"id":value["id"],"result":{}}).to_string(),
-                    ))
-                    .await
-                    .unwrap();
-                }
-            });
-        }
-    });
-    let hub = Hub::new();
-    let endpoint = format!("ws://{address}/devtools/browser/test");
-    hub.join("PROFILE", "Fixture", &endpoint).await.unwrap();
-    hub.join("PROFILE", "Fixture", &endpoint).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(40)).await;
-    let observed = connections.load(std::sync::atomic::Ordering::Relaxed);
-    let status = hub.status().await;
-    hub.stop().await;
-    server.abort();
-    assert_eq!(
-        observed, 1,
-        "Rejoining a connected member must not create another controller"
-    );
-    assert_eq!(
-        status.members.len(),
-        1,
-        "Old pump teardown must not remove the current member"
-    );
+    for bind in ["127.0.0.1:0", "[::1]:0"] {
+        let listener = tokio::net::TcpListener::bind(bind).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let connections = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let count = connections.clone();
+        let server = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                tokio::spawn(async move {
+                    let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+                    while let Some(Ok(Message::Text(raw))) = ws.next().await {
+                        let value: Value = serde_json::from_str(&raw).unwrap();
+                        ws.send(Message::Text(
+                            json!({"id":value["id"],"result":{}}).to_string(),
+                        ))
+                        .await
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        let hub = Hub::new();
+        let endpoint = format!("ws://{address}/devtools/browser/test");
+        hub.join("PROFILE", "Fixture", &endpoint).await.unwrap();
+        hub.join("PROFILE", "Fixture", &endpoint).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        let observed = connections.load(std::sync::atomic::Ordering::Relaxed);
+        let status = hub.status().await;
+        hub.stop().await;
+        server.abort();
+        assert_eq!(
+            observed, 1,
+            "Rejoining a connected member must not create another controller"
+        );
+        assert_eq!(
+            status.members.len(),
+            1,
+            "Old pump teardown must not remove the current member"
+        );
+    }
 }
 
 #[tokio::test]
@@ -186,10 +188,22 @@ fn layout_and_selection_limits_are_total_and_keep_windows_in_work_area() {
         assert!(profile_ids(&ids, false).is_err());
     }
     for value in [
+        "ws://127.0.0.1:123/devtools/browser/id",
+        "ws://localhost:123/devtools/browser/id",
+        "ws://[::1]:123/devtools/browser/id",
+    ] {
+        assert!(valid_endpoint(value), "Owned browser endpoint: {value}");
+    }
+    for value in [
         "ws://127.0.0.1.evil:123/devtools/browser/id",
         "ws://TOKEN@127.0.0.1:123/devtools/browser/id",
         "wss://127.0.0.1:123/devtools/browser/id",
         "ws://127.0.0.1:123/other",
+        "ws://[::2]:123/devtools/browser/id",
+        "ws://[::1].evil.invalid:123/devtools/browser/id",
+        "ws://TOKEN@[::1]:123/devtools/browser/id",
+        "ws://[::1]:123/devtools/browser/id?redirect=external",
+        "ws://[::1]:123/devtools/browser/id#fragment",
     ] {
         assert!(!valid_endpoint(value));
     }

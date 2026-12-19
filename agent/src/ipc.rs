@@ -4487,9 +4487,9 @@ impl Agent {
         //
         // Read from the file rather than guessed: line one is the port, line two
         // is the browser's WebSocket path, and both are what Puppeteer's
-        // connect_over_cdp wants. Absent after a second and a half means the
-        // core refused the flag — deny_cdp does exactly that — and the answer
-        // says so by carrying no endpoint rather than a wrong one.
+        // connect_over_cdp wants. Absent within the bounded startup deadline
+        // means the core did not open it — deny_cdp does exactly that — and the
+        // answer carries no endpoint rather than a guessed one.
         let cdp_endpoint = if wants_cdp {
             if is_gecko{crate::gecko::endpoint(&dir).await}else{devtools_endpoint(&dir).await}
         } else {
@@ -4920,7 +4920,8 @@ pub(crate) async fn devtools_endpoint(profile_dir: &std::path::Path) -> Option<(
     //
     // The file survives a previous run, so a stale one would be read as this
     // run's. Removed before the browser starts — see `launch`.
-    for _ in 0..200 {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+    while tokio::time::Instant::now() < deadline {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
@@ -4929,10 +4930,25 @@ pub(crate) async fn devtools_endpoint(profile_dir: &std::path::Path) -> Option<(
         let (Some(port), Some(ws_path)) = (lines.next(), lines.next()) else {
             continue;
         };
-        let Ok(port) = port.trim().parse::<u16>() else {
+        let Ok(port @ 1..) = port.trim().parse::<u16>() else {
             continue;
         };
-        return Some((port, format!("ws://127.0.0.1:{port}{}", ws_path.trim())));
+        let ws_path = ws_path.trim();
+        let Some(id) = ws_path.strip_prefix("/devtools/browser/") else { continue; };
+        if id.is_empty() || id.len() > 256 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+            continue;
+        }
+        // Chromium can fall back to IPv6 when the chosen IPv4 port is still
+        // busy. The port file carries no address: verify the real WebSocket,
+        // rather than returning a fabricated IPv4 endpoint or trusting a
+        // different TCP service that happens to own the same port.
+        for host in ["127.0.0.1", "[::1]"] {
+            let endpoint = format!("ws://{host}:{port}{ws_path}");
+            let limit = deadline.min(tokio::time::Instant::now() + std::time::Duration::from_millis(500));
+            if let Ok(Ok(_)) = tokio::time::timeout_at(limit, crate::cookies::Cdp::connect(&endpoint)).await {
+                return Some((port, endpoint));
+            }
+        }
     }
     None
 }
@@ -5075,6 +5091,72 @@ fn str_param(params: &serde_json::Value, name: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn devtools_endpoint_finds_an_ipv6_only_browser_listener() {
+        let home = crate::tmp::TempDir::new("devtools-ipv6");
+        let listener = tokio::net::TcpListener::bind("[::1]:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::fs::write(home.join("DevToolsActivePort"), format!("{port}\n/devtools/browser/ipv6-fixture\n")).unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            tokio_tungstenite::accept_async(stream).await.unwrap()
+        });
+        let result = tokio::time::timeout(std::time::Duration::from_secs(3), devtools_endpoint(&home)).await.unwrap();
+        assert_eq!(result, Some((port, format!("ws://[::1]:{port}/devtools/browser/ipv6-fixture"))));
+        server.abort();
+        let _ = server.await;
+        home.close().await;
+    }
+
+    #[tokio::test]
+    async fn devtools_endpoint_keeps_ipv4_and_waits_for_complete_valid_file() {
+        let home = crate::tmp::TempDir::new("devtools-ipv4");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let path = home.join("DevToolsActivePort");
+        let reader_path = home.to_path_buf();
+        let reader = tokio::spawn(async move { devtools_endpoint(&reader_path).await });
+        for value in ["0\n/devtools/browser/fixture\n".to_owned(), format!("{port}\n"),
+            format!("{port}\n//external.invalid/devtools/browser/fixture\n"),
+            format!("{port}\n/devtools/browser/fixture?redirect=external\n")] {
+            std::fs::write(&path, value).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            assert!(!reader.is_finished(), "Invalid or incomplete port files are never returned as endpoints");
+        }
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            tokio_tungstenite::accept_async(stream).await.unwrap()
+        });
+        std::fs::write(path, format!("{port}\n/devtools/browser/fixture\n")).unwrap();
+        assert_eq!(tokio::time::timeout(std::time::Duration::from_secs(3), reader).await.unwrap().unwrap(),
+            Some((port, format!("ws://127.0.0.1:{port}/devtools/browser/fixture"))));
+        server.await.unwrap();
+        home.close().await;
+    }
+
+    #[tokio::test]
+    async fn devtools_endpoint_does_not_mistake_a_wrong_ipv4_service_for_the_ipv6_browser() {
+        use tokio::io::AsyncWriteExt;
+        let home = crate::tmp::TempDir::new("devtools-wrong-service");
+        let ipv6 = tokio::net::TcpListener::bind("[::1]:0").await.unwrap();
+        let port = ipv6.local_addr().unwrap().port();
+        let ipv4 = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await.unwrap();
+        std::fs::write(home.join("DevToolsActivePort"), format!("{port}\n/devtools/browser/fixture\n")).unwrap();
+        let wrong = tokio::spawn(async move {
+            let (mut stream, _) = ipv4.accept().await.unwrap();
+            stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+        });
+        let browser = tokio::spawn(async move {
+            let (stream, _) = ipv6.accept().await.unwrap();
+            tokio_tungstenite::accept_async(stream).await.unwrap()
+        });
+        assert_eq!(tokio::time::timeout(std::time::Duration::from_secs(3), devtools_endpoint(&home)).await.unwrap(),
+            Some((port, format!("ws://[::1]:{port}/devtools/browser/fixture"))));
+        wrong.await.unwrap();
+        browser.await.unwrap();
+        home.close().await;
+    }
 
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]

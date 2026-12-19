@@ -15,6 +15,7 @@ import json
 import os
 import socket
 import struct
+import urllib.parse
 import urllib.request
 
 
@@ -24,14 +25,14 @@ class WS:
     # and a socket timeout mid-sweep reads exactly like a browser that hung.
     def __init__(self, url, timeout=180.0):
         assert url.startswith("ws://"), url
-        rest = url[len("ws://"):]
-        hostport, _, path = rest.partition("/")
-        host, _, port = hostport.partition(":")
-        self.sock = socket.create_connection((host, int(port or 80)), timeout=timeout)
+        address = urllib.parse.urlsplit(url)
+        hostport = address.netloc
+        path = urllib.parse.urlunsplit(("", "", address.path or "/", address.query, ""))
+        self.sock = socket.create_connection((address.hostname, address.port or 80), timeout=timeout)
         self.sock.settimeout(timeout)
         key = base64.b64encode(os.urandom(16)).decode()
         req = (
-            f"GET /{path} HTTP/1.1\r\n"
+            f"GET {path} HTTP/1.1\r\n"
             f"Host: {hostport}\r\n"
             "Upgrade: websocket\r\n"
             "Connection: Upgrade\r\n"

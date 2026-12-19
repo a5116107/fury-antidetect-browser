@@ -90,6 +90,55 @@ class ScriptProcessIdentityTests(unittest.TestCase):
 
 
 class LinuxHealthContractTests(unittest.TestCase):
+    def test_health_entrypoint_exposes_private_native_linux_session(self):
+        result = subprocess.run([sys.executable, '-B', str(Path(__file__).with_name('verify-health.py')), '--help'],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('--session-root', result.stdout)
+        self.assertIn('--virtual-display', result.stdout)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Private native DBus and X11 session')
+    def test_health_session_activates_accessibility_on_its_display_and_reclaims_both_outcomes(self):
+        session = runpy.run_path(str(Path(__file__).with_name('verify-health.py')))['linux_session']
+        args = argparse.Namespace(agent=Path(sys.executable), core=Path(sys.executable), desktop=None,
+                                  gecko_root=None, virtual_display=True, headless=False, build_ui=False)
+        popen = subprocess.Popen
+        roots = []
+        prior = {key: os.environ.get(key) for key in ('DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS')}
+        probe = '''import os,subprocess,sys
+from pathlib import Path
+subprocess.run(['gdbus','call','--session','--dest','org.freedesktop.DBus',
+    '--object-path','/org/freedesktop/DBus','--method','org.freedesktop.DBus.StartServiceByName','org.a11y.Bus','0'],check=True,capture_output=True)
+assert os.environ['DISPLAY'].startswith('127.0.0.1:')
+assert Path(os.environ['XAUTHORITY']).is_file()
+assert os.environ['HOME'] == str(Path(os.environ['XDG_RUNTIME_DIR']).parent/'user')
+for p in Path('/proc').iterdir():
+    try:
+        if b'at-spi-bus-launcher' not in (p/'cmdline').read_bytes():continue
+        values=dict(v.split(b'=',1) for v in (p/'environ').read_bytes().split(b'\\0') if b'=' in v)
+        if values.get(b'HOME') != os.fsencode(os.environ['HOME']):continue
+        assert values[b'DISPLAY'] == os.fsencode(os.environ['DISPLAY'])
+        assert values[b'XAUTHORITY'] == os.fsencode(os.environ['XAUTHORITY'])
+        print('HEALTH_ACCESSIBILITY_PRIVATE_DISPLAY: PASS',flush=True)
+        sys.exit(int(sys.argv[1]))
+    except (OSError,ValueError):continue
+raise AssertionError('Owned accessibility launcher not found')
+'''
+        for failed in (False, True):
+            def launch(command, **kwargs):
+                if command[0] == 'dbus-run-session':
+                    roots.append(Path(kwargs['env']['HOME']).parent)
+                    command = ['dbus-run-session', '--', sys.executable, '-c', probe, str(int(failed))]
+                return popen(command, **kwargs)
+            with patch.object(subprocess, 'Popen', side_effect=launch):
+                if failed:
+                    with self.assertRaisesRegex(AssertionError, 'Private Linux health acceptance'):
+                        session(args)
+                else:
+                    session(args)
+            self.assertFalse(roots[-1].exists(), 'Session scratch is reclaimed after success and failure')
+            self.assertEqual({key: os.environ.get(key) for key in prior}, prior)
+
     def test_original_linux_session_supplies_the_current_health_options(self):
         # Exercise the actual cross-module Namespace expression without creating
         # a DBus session or a real browser in this platform-independent check.
@@ -162,6 +211,21 @@ class BrowserCloseTests(unittest.TestCase):
                     patch.object(time, 'monotonic', side_effect=[0, 9]):
                 with self.assertRaisesRegex(AssertionError, 'remained open'):
                     self.close(self.ws)
+
+
+class BrowserWebSocketTests(unittest.TestCase):
+    def test_existing_cdp_reader_preserves_bracketed_ipv6_and_request_path(self):
+        ws = runpy.run_path(str(Path(__file__).resolve().parent.parent / 'core/verify/cdp.py'))['WS']
+        for host, authority in [('127.0.0.1', '127.0.0.1:9222'), ('::1', '[::1]:9222')]:
+            stream = Mock()
+            stream.recv.return_value = b'HTTP/1.1 101 Switching Protocols\r\n\r\n'
+            with patch.object(socket, 'create_connection', return_value=stream) as connect:
+                client = ws('ws://' + authority + '/devtools/browser/fixture?keep=1', timeout=2)
+                client.close()
+            connect.assert_called_once_with((host, 9222), timeout=2)
+            request = stream.sendall.call_args.args[0]
+            self.assertTrue(request.startswith(b'GET /devtools/browser/fixture?keep=1 HTTP/1.1\r\n'))
+            self.assertIn(('Host: ' + authority + '\r\n').encode(), request)
 
 
 @unittest.skipUnless(os.name == 'nt', 'Native Windows desktop lifecycle')
@@ -883,6 +947,23 @@ class NativeAccessibilityTests(unittest.TestCase):
 
 
 class NativeCaptureTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Native X11 input contract')
+    def test_empty_native_input_deletes_the_selected_previous_value(self):
+        import gi
+        gi.require_version('Atspi', '2.0')
+        native = runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))
+        x, xtest, control = Mock(), Mock(), Mock()
+        x.XOpenDisplay.return_value = 1
+        x.XKeysymToKeycode.side_effect = lambda _display, symbol: symbol
+        x.XGetInputFocus.side_effect = lambda _display, current, _revert: setattr(current._obj, 'value', 123)
+        control.get_state_set().contains.return_value = True
+        with patch.object(ctypes, 'CDLL', side_effect=lambda name: xtest if 'Xtst' in name else x), \
+             patch.dict(native['type_input'].__globals__, {'owned_window': Mock(return_value=123)}), \
+             patch.dict(os.environ, {'DISPLAY': '127.0.0.1:12345'}), patch.object(time, 'sleep'):
+            native['type_input'](os.getpid(), control, '')
+        keys = [(call.args[1], call.args[2]) for call in xtest.XTestFakeKeyEvent.call_args_list]
+        self.assertEqual(keys, [(0xffe3, 1), (ord('a'), 1), (ord('a'), 0), (0xffe3, 0), (0xff08, 1), (0xff08, 0)])
+
     @unittest.skipUnless(sys.platform.startswith('linux'),'Native X11 child focus semantics')
     def test_keyboard_accepts_owned_child_focus_and_rejects_another_window(self):
         import gi

@@ -5809,3 +5809,72 @@ Ruff E9,F与差异检查通过。产品Rust未改，Agent34930987沿前§38.15.1
 两物理机迁移；AG13保持partial，原57=30V／19P／8pending。AG03／AG12已独立
 提交到用户Fork。自有运行时资源按原finally回收；构建scratch三目标遭宿主原生
 删除拒绝，精确路径／数量／释放条件在STATE及DECISIONS，不冒称磁盘全回收。
+
+#### 38.24.5 Linux 原生体检／列表续验与调试监听地址合同
+
+沿§§38.24.1–3补齐原verify-health的Linux入口：私有X11先于DBus启动，原生
+AT-SPI操作和同WebKit量测，独立Agent读回；两主题／900与1280／列表三档缩放、
+九项结果、无效设置／草稿关闭保护、复制脱敏、取消／完成／关闭刷新、四并发与
+筛选过时响应、五秒复用／三十秒刷新、正常桌面及Agent重启、清空取消与确认。
+不新增产品入口、服务或依赖，Windows沿原完整入口回归。工具空串输入应实际删除
+原值，不以全选冒充清空；原位共享WebKit观察器供已有AI／health两处复用。
+
+续验已观察到Chromium IPv4调试监听在端口压力下bind失败后实际监听IPv6回环，
+而原devtools_endpoint仍写死127.0.0.1，导致成功启动回执后page.navigate失败。
+在原DevToolsActivePort读取处核对实际IPv4／IPv6回环监听；仍只接受本机文件的
+有效端口和浏览器WebSocket路径，不引入公网地址／代理／普通启动的调试端口。
+原Cookie CDP、同步器和Python读端保持相同回环边界并接受真实IPv6监听；同步器
+以IPv4／IPv6实际连接及重复加入不重建会话回归，不仅检查字符串。
+先以真实IPv6-only监听红测，再验证IPv4保留、坏／不完整文件与迟到监听；修复后
+跑真实浏览器原完整入口及相关Agent测试／严格Clippy。未达到的命令保留失败证据，
+不以已通过的原生子项关闭整个AG13；两物理机迁移仍沿原验收。
+
+最终沿原入口全部退出0，实际嵌入页均绑定`index-DC_kDYGp.js`，不误用后来不同的
+desktop/dist/index.html。Linux私有容器按顺序执行真实双核／原生矩阵、Agent套件和
+共享AI整入口，避免同一网络命名空间内并发端口竞争；Windows用最终新Agent重验。
+
+```text
+python -B tools/verify-health.py --agent target/debug/fury-agent.exe --core <existing158> --desktop target/debug/fury-desktop.exe
+HEALTH_LIST_QUEUE: PASS
+HEALTH_NATIVE_UI: PASS
+HEALTH_BASELINE_CHROMIUM: PASS
+HEALTH_FIXTURE_CLEANUP: PASS
+docker exec -e FURY_WORKSPACE_INDEX=/workspace/dist-win/ai-workspace-linux-index.html fury-linux-verify python3 -B tools/verify-health.py --agent /cache/target/debug/fury-agent --core /cache/cores/chromium-0.7.2/Fury/chrome --gecko-root /cache/cores/camoufox-159.0-beta.43 --desktop /cache/target/debug/fury-desktop --virtual-display
+HEALTH_BASELINE_FIREFOX: PASS
+HEALTH_LINUX_NATIVE_LAYOUT: PASS
+HEALTH_LINUX_LIST_QUEUE: PASS
+HEALTH_LINUX_NATIVE_UI: PASS
+HEALTH_BASELINE_CHROMIUM: PASS
+HEALTH_FIXTURE_CLEANUP: PASS
+LINUX_X11_CLEANUP: PASS
+cargo test --locked -p fury-agent -- --test-threads=1
+Windows: 739 passed; 0 failed; 2 ignored
+Linux: 747 passed; 0 failed; 2 ignored
+cargo clippy --locked -p fury-agent --all-targets -- -D warnings
+Windows / Linux: exit 0
+python -B tools/test-fixture-cleanup.py -v
+Windows: Ran 63 tests; OK (skipped=19)
+Linux: Ran 63 tests; OK (skipped=15)
+node --test tools/test-webkit-native.mjs
+tests 12; pass 12; fail 0
+```
+
+真实AI Linux整入口另退出0：模型普通操作／失败、两主题两尺寸、脚本完整审阅／
+独立应用／20版本失败保留／新Agent恢复／原版本还原及独立数据读回全部通过，
+证明共享观察器和空串输入改动没有破坏原用户流；本地SSE不冒充实际模型推理。
+Ruff E9,F、health完整Ruff、Node语法、TS严格unused及diff检查通过，无产品UI／
+依赖／安装改动。Windows新Agent SHA256为
+`2065e5efa9bc91dac88bca055a6a4f6982334880ef2e864110633a4d4fe9bf20`，Linux为
+`7b1774a9c5a0262deeb82c34cbe59e868799062adffa33db24286a73557ada7a`；Desktop保持
+Windows `b4d1605b…`、Linux `19d599e3…`。
+
+最小证据：dist-win/health-list-{linux,shared-windows}-runtime.log、
+health-agent-full-{linux,windows}.log、health-fixture-cleanup-{linux,windows}.log、
+health-webkit-observer-tests.log、health-shared-ai-linux-runtime.log和原矩阵截图。
+IPv6旧Agent／Python解析／同步器红测及端口压力失败独立保留。Windows末段一次
+Browser.close已acknowledged但10秒内进程未退，按原合同返回ck.cleanupFailed；
+失败日志另存health-list-shared-windows-stop-failed.log与
+health-runtime-windows-stop-failed.log。无Linux重负载并行的同命令复验完整通过；
+未延长超时、放宽结果或断言该偶发的根因已定位。原失败语义仍有真实进程回归。
+自有窗口／Agent／监听／可写夹具与X11均finally回收，缓存复用、历史保护对象原位
+保留。此处关闭AG13 Linux原生子观察，物理两机仍开放；57=30V／19P／8pending。

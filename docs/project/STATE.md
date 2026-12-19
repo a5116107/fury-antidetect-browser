@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-7658afc AG03+4e2736c AG12 delivered.AG13 Linux158+159 baseline+original full Linux entry PASS;caller missing options fixed;59 cleanup tests PASS.Core CLI/CDP158.0.8127.89 corrects folder-based157 label.Next AG13 Linux health/list native UI;two-host migration still open.Container ec53a7ab exited+auto-removed;image fd68170/cache fury-linux-verify-cache retained.No WSL restart/install/core replacement.Protected build scratch in waits.AG01/02 policy+AG04 Playwright open.
+AG13 Linux full native UI/layout/queue+158/159 and final Windows whole command exit0;actual IPv6 endpoint/Cookie/mirror/Python callers fixed red/green.Agent Win739/Linux747+strict0,2oldIgnored;cleanup63 Win44/Linux48 pass;observer12+Linux AI whole PASS.PM38.24.5 binds hashes/logs;Win ack-close timeout separately retained,serial retry passed,no deadline change.Next commit/Fork then EW24 Linux editor zoom;AG13 physical2host waits access.Container c9bc1010 private bridge/live cryptography41/cache fd68170 retained for next Linux check.No WSL restart/install/core replacement.
 Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion blocked-by-policy.Host releases original delete;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -65,14 +65,14 @@ Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion
   AG12 verified:Win/Linux model/script/version/recovery+themes900/1280 PASS (§38.23.2).
   EW24 zoom24/24 Windows PASS;Linux original zoom matrix remains (EW§44.22).
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
-  list/recovery pass (§38.24.3),Linux158/159 baseline PASS;Linux UI/two-host remain.
+  list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
   AG15 dual-core image/
   video controls/site exceptions and domain/frame/focus/one-time credential fill open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/Platform strict0;Win735/Linux743(2oldIgnored),LinuxDesktop83 strict0 (§38.15.15),
+  Agent/Platform strict0;Win739/Linux747(2oldIgnored),LinuxDesktop83 strict0 (§38.24.5),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

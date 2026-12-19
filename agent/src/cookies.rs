@@ -70,10 +70,11 @@ impl Cdp {
         // DevToolsActivePort in our own profile directory, not from anything a
         // page said. Anyone who can reach this port can read every cookie, which
         // is why `Perm::ExportCookies` gates CDP in the first place.
-        if !ws_endpoint.starts_with("ws://127.0.0.1:") && !ws_endpoint.starts_with("ws://localhost:")
-        {
-            anyhow::bail!("refusing to open a CDP connection to {ws_endpoint:?}: not loopback");
-        }
+        let address = reqwest::Url::parse(ws_endpoint)?;
+        anyhow::ensure!(address.scheme() == "ws"
+            && matches!(address.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+            && address.username().is_empty() && address.password().is_none()
+            && address.fragment().is_none(), "CDP endpoint is not an uncredentialed loopback WebSocket");
         let (socket, _) = tokio_tungstenite::connect_async(ws_endpoint).await?;
         Ok(Self { socket, next_id: 1, scope: format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(ws_endpoint.as_bytes())) })
     }
@@ -434,5 +435,27 @@ mod tests {
             .await
             .is_err());
         assert!(Cdp::connect("wss://127.0.0.1.evil.com:9222/x").await.is_err());
+        for endpoint in ["ws://[::2]:9222/x", "ws://[::1].evil.invalid:9222/x",
+            "ws://127.0.0.1:9222@evil.invalid/x", "ws://user:PRIVATE@[::1]:9222/x",
+            "ws://[::1]:9222/x#PRIVATE", "http://[::1]:9222/x"] {
+            assert!(Cdp::connect(endpoint).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn cdp_reads_the_actual_ipv6_loopback_browser() {
+        let listener = tokio::net::TcpListener::bind("[::1]:0").await.unwrap();
+        let endpoint = format!("ws://{}/devtools/browser/fixture", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let Message::Text(request) = socket.next().await.unwrap().unwrap() else {panic!("missing browser request")};
+            let request: serde_json::Value = serde_json::from_str(&request).unwrap();
+            assert_eq!(request["method"], "Browser.getVersion");
+            socket.send(Message::text(serde_json::json!({"id":request["id"],"result":{"product":"fixture"}}).to_string())).await.unwrap();
+        });
+        let mut client = Cdp::connect(&endpoint).await.unwrap();
+        assert_eq!(client.call("Browser.getVersion", serde_json::json!({})).await.unwrap()["product"], "fixture");
+        server.await.unwrap();
     }
 }

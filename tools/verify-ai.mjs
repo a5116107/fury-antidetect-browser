@@ -5,38 +5,19 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {readFileSync} from 'node:fs';
 import {randomInt} from 'node:crypto';
+import {evaluateWebKit} from './webkit-native.mjs';
 
 const [endpoint,mode,,baseUrl,theme='dark']=process.argv.slice(2);
 if(mode==='webkit-layout'){
-  const {createRequire}=await import('node:module');
-  const WebSocket=globalThis.WebSocket??createRequire(import.meta.url)('undici').WebSocket;
-  const html=await(await fetch(endpoint)).text(),path=html.match(/\/socket\/\d+\/\d+\/WebPage/)?.[0];
-  assert.ok(path,'Owned WebKit page is advertised');
-  const socket=new WebSocket(new URL(path,endpoint.replace(/^http/,'ws'))),pending=new Map();let sequence=0,target;
-  const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id:++sequence,method:'Target.sendMessageToTarget',params:{targetId:target,message:JSON.stringify({id,method,params})}}));});
-  const timeout=setTimeout(()=>{console.error('WebKit layout inspection timed out');process.exit(1);},15000);
-  try{
-    const result=await new Promise((resolve,reject)=>{
-      socket.onerror=()=>reject(Error('Owned WebKit layout inspection failed'));
-      socket.onmessage=async event=>{try{
-        const outer=JSON.parse(event.data);
-        if(outer.method==='Target.targetCreated'&&!target){
-          target=outer.params.targetInfo.targetId;await call('Inspector.enable');await call('Page.enable');await call('Inspector.initialized');
-          resolve(await call('Runtime.evaluate',{returnByValue:true,expression:`JSON.stringify({
-            viewport:innerWidth,root:document.documentElement.scrollWidth,
-            selects:[...document.querySelectorAll('.modelWorkspace select')].map(el=>({width:el.getBoundingClientRect().width,parent:el.parentElement.clientWidth,overflow:getComputedStyle(el).overflowX})),
-            scrollers:[...document.querySelectorAll('.modelWorkspace,.modelWorkspace *')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).map(el=>({tag:el.tagName,cls:el.className,width:el.clientWidth,scroll:el.scrollWidth,right:el.getBoundingClientRect().right,overflow:getComputedStyle(el).overflowX}))
-          })`}));
-        }
-        const message=outer.method==='Target.dispatchMessageFromTarget'?JSON.parse(outer.params.message):outer,request=pending.get(message.id);
-        if(request){pending.delete(message.id);message.error?request.reject(Error(message.error.message)):request.resolve(message.result);}
-      }catch(error){reject(error);}};
-    });
-    const metrics=JSON.parse(result.result.value);console.log('AI_LINUX_WEBKIT_LAYOUT:',JSON.stringify(metrics));
-    assert.ok(metrics.root<=metrics.viewport+1,'No root horizontal overflow');
-    assert.ok(metrics.selects.every(el=>el.width<=el.parent+1),'Long connection selectors stay within their parent');
-    assert.ok(!metrics.scrollers.some(el=>el.cls==='modelWorkspace settings'&&el.scroll>el.width+1),'Model workspace has no horizontal overflow');
-  }finally{clearTimeout(timeout);socket.close();}
+  const metrics=await evaluateWebKit(endpoint,`({
+    viewport:innerWidth,root:document.documentElement.scrollWidth,
+    selects:[...document.querySelectorAll('.modelWorkspace select')].map(el=>({width:el.getBoundingClientRect().width,parent:el.parentElement.clientWidth,overflow:getComputedStyle(el).overflowX})),
+    scrollers:[...document.querySelectorAll('.modelWorkspace,.modelWorkspace *')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).map(el=>({tag:el.tagName,cls:el.className,width:el.clientWidth,scroll:el.scrollWidth,right:el.getBoundingClientRect().right,overflow:getComputedStyle(el).overflowX}))
+  })`);
+  console.log('AI_LINUX_WEBKIT_LAYOUT:',JSON.stringify(metrics));
+  assert.ok(metrics.root<=metrics.viewport+1,'No root horizontal overflow');
+  assert.ok(metrics.selects.every(el=>el.width<=el.parent+1),'Long connection selectors stay within their parent');
+  assert.ok(!metrics.scrollers.some(el=>el.cls==='modelWorkspace settings'&&el.scroll>el.width+1),'Model workspace has no horizontal overflow');
   process.exit(0);
 }
 console.log(`AI_WINDOWS_NATIVE_START: ${mode}/${theme}`);
