@@ -2023,7 +2023,7 @@ async fn take_and_launch(
 
 
 /// Turn a launch spec into a running browser.
-async fn launch_from_spec(state: &AppState, grant: &LockGrant, cdp: bool, task: Option<(&str,&str)>) -> R<serde_json::Value> {
+fn team_launch_params(state: &AppState, grant: &LockGrant, actor: &serde_json::Value) -> R<serde_json::Value> {
     let spec = &grant.spec;
 
     let org_key = state
@@ -2106,8 +2106,8 @@ async fn launch_from_spec(state: &AppState, grant: &LockGrant, cdp: bool, task: 
         "last_opened_at": null,
     });
 
-    let server = state.server_url()?;
-    let token = state.session.token().ok_or_else(unauthenticated)?;
+    let server = actor["url"].as_str().ok_or_else(unauthenticated)?;
+    let token = actor["token"].as_str().ok_or_else(unauthenticated)?;
 
     // The key this profile's bundle is wrapped under. Derived from the
     // organisation key and this profile's id, so the agent can open the one
@@ -2125,23 +2125,25 @@ async fn launch_from_spec(state: &AppState, grant: &LockGrant, cdp: bool, task: 
     .map_err(|e| ApiErr::local(format!("Could not open this profile's cookie key: {e}")))?;
     let hex = |k: &[u8; 32]| k.iter().map(|b| format!("{b:02x}")).collect::<String>();
 
-    Ok(crate::agent::call(
-        "profile.launch",
-        serde_json::json!({
+    Ok(serde_json::json!({
             "id": spec.profile_id.to_string(),
             "profile": profile,
             "server": { "url": server, "token": token },
             "lock_token": grant.lock_token,
-            "task_id":task.map(|t|t.0),
-            "task_run":task.map(|t|t.1),
             "profile_key": hex(&profile_key),
             "cookie_key": hex(&cookie_key),
             "key_generation": spec.key_generation,
             "has_pending_cookies": grant.has_pending_cookies,
-            "cdp": cdp,
-        }),
-    )
-    .await?)
+        }))
+}
+
+async fn launch_from_spec(state: &AppState, grant: &LockGrant, cdp: bool, task: Option<(&str,&str)>) -> R<serde_json::Value> {
+    let actor = cookie_actor(state,Some("team"))?.ok_or_else(unauthenticated)?;
+    let mut params = team_launch_params(state,grant,&actor)?;
+    params["cdp"] = serde_json::json!(cdp);
+    params["task_id"] = serde_json::json!(task.map(|t|t.0));
+    params["task_run"] = serde_json::json!(task.map(|t|t.1));
+    Ok(crate::agent::call("profile.launch",params).await?)
 }
 
 #[tauri::command]
@@ -4304,21 +4306,66 @@ pub async fn vendor_profile(
 // one, and measure or trim a profile, and the desktop had no button for any of
 // it. To the operator, none of it existed.
 
-#[tauri::command]
-pub async fn extensions(profile_id: String) -> R<serde_json::Value> {
-    Ok(crate::agent::call("extensions.list", serde_json::json!({ "profile_id": profile_id })).await?)
+async fn extension_call(state: &AppState, origin: Option<&str>, method: &str, mut params: serde_json::Value) -> R<serde_json::Value> {
+    // Older Chromium callers retain their existing machine-local assignment path.
+    if origin != Some("team") { return Ok(crate::agent::call(method,params).await?); }
+    let id = uuid::Uuid::parse_str(params["profile_id"].as_str().unwrap_or_default())
+        .map_err(|_|ApiErr::coded("ext.xpiInvalid","ext.xpiInvalid"))?.to_string();
+    let actor = cookie_actor(state,Some("team"))?.ok_or_else(unauthenticated)?;
+    let base = actor["url"].as_str().ok_or_else(unauthenticated)?;
+    let token = actor["token"].as_str().ok_or_else(unauthenticated)?;
+    if method == "extensions.list" {
+        let status: serde_json::Value = crate::agent::call("status",serde_json::json!({})).await?;
+        if status["running"].as_array().is_some_and(|ids|ids.iter().any(|value|value.as_str()==Some(&id))) {
+            params["server"]=actor.clone();
+            let output=crate::agent::call(method,params).await?;
+            if cookie_actor(state,Some("team"))? != Some(actor.clone()) {return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged"));}
+            return Ok(output);
+        }
+    }
+    sync_org_personas(state).await;
+    if cookie_actor(state,Some("team"))? != Some(actor.clone()) {return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged"));}
+    let grant: LockGrant = state.call_to(base,Some(token),reqwest::Method::POST,
+        &format!("/v1/profiles/{id}/lock"), Body::Json(serde_json::json!({"machine_id":state.machine_id(),"machine_name":settings::machine_name(),"force":false}))).await?;
+    let result = async {
+        if cookie_actor(state,Some("team"))? != Some(actor.clone()) {return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged"));}
+        if !grant.spec.overrides.core_version.as_deref().is_some_and(|v|fury_shared::overrides::camoufox_version(v).is_some()) {
+            return Err(ApiErr::coded("core.extensionsUnsupported","core.extensionsUnsupported"));
+        }
+        let mut team = team_launch_params(state,&grant,&actor)?;
+        let values = team.as_object_mut().ok_or_else(||ApiErr::local("invalid team launch specification"))?;
+        // Extension removal's `id` names the addon, not the launch profile.
+        values.remove("id");
+        params.as_object_mut().ok_or_else(||ApiErr::local("invalid extension request"))?.extend(values.clone());
+        let output = crate::agent::call(method,params).await?;
+        if cookie_actor(state,Some("team"))? != Some(actor.clone()) {return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged"));}
+        Ok(output)
+    }.await;
+    // Agent also releases on disconnect; pre-IPC/decryption failures finish here.
+    let _: R<serde_json::Value> = state.call_to(base,Some(token),reqwest::Method::POST,
+        &format!("/v1/profiles/{id}/unlock"),Body::Json(serde_json::json!({"lock_token":grant.lock_token}))).await;
+    result
 }
 
 #[tauri::command]
-pub async fn preview_extension(profile_id: String, package_b64: Option<String>, store_id: Option<String>) -> R<serde_json::Value> {
-    Ok(crate::agent::call("extensions.preview", serde_json::json!({"profile_id":profile_id,"package_b64":package_b64,"store_id":store_id})).await?)
+pub async fn extensions(state: State<'_, AppState>, profile_id: String, origin: Option<String>) -> R<serde_json::Value> {
+    extension_call(&state,origin.as_deref(),"extensions.list",serde_json::json!({"profile_id":profile_id})).await
+}
+
+#[tauri::command]
+pub async fn preview_extension(state: State<'_, AppState>, profile_id: String, package_b64: Option<String>, store_id: Option<String>, origin: Option<String>) -> R<serde_json::Value> {
+    extension_call(&state,origin.as_deref(),"extensions.preview",serde_json::json!({"profile_id":profile_id,"package_b64":package_b64,"store_id":store_id})).await
 }
 
 /// `package_b64` is the original .crx/.zip/.xpi chosen in the webview, `files`
 /// a folder (`[{path, b64}]`). There is no native file dialog in this shell, so
 /// what JavaScript has is bytes, not a path. The agent sorts out which it is.
 #[tauri::command]
+// Keep the existing flat IPC package/consent fields for desktop callers.
+#[allow(clippy::too_many_arguments)]
 pub async fn install_extension(
+    state: State<'_, AppState>,
+    origin: Option<String>,
     profile_id: String,
     package_b64: Option<String>,
     files: Option<Vec<serde_json::Value>>,
@@ -4326,12 +4373,12 @@ pub async fn install_extension(
     expected_revision: Option<String>,
     ack: Option<bool>,
 ) -> R<serde_json::Value> {
-    Ok(crate::agent::call(
+    extension_call(&state,origin.as_deref(),
         "extensions.install",
         serde_json::json!({ "profile_id": profile_id, "package_b64": package_b64, "files": files,
             "sha256":sha256,"expected_revision":expected_revision,"ack":ack }),
     )
-    .await?)
+    .await
 }
 
 #[tauri::command]
@@ -4490,8 +4537,33 @@ pub async fn install_extension_from_store_team(
 /// Every extension, in this machine's profiles and in the team profiles the
 /// window names -- only the window knows those.
 #[tauri::command]
-pub async fn all_extensions_with(team: Vec<serde_json::Value>) -> R<serde_json::Value> {
-    Ok(crate::agent::call("extensions.list_all", serde_json::json!({ "team": team })).await?)
+pub async fn all_extensions_with(state: State<'_, AppState>, team: Vec<serde_json::Value>) -> R<serde_json::Value> {
+    let native: Vec<_> = team.iter().filter(|profile|profile["gecko"]==true).collect();
+    let actor = if native.is_empty() {None} else {cookie_actor(&state,Some("team"))?};
+    // The raw aggregator includes local native profiles, never team Gecko caches.
+    let mut rows: Vec<serde_json::Value> = crate::agent::call("extensions.list_all",serde_json::json!({"team":team})).await?;
+    for profile in native {
+        if cookie_actor(&state,Some("team"))? != actor {return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged"));}
+        let inventory = extension_call(&state,Some("team"),"extensions.list",serde_json::json!({"profile_id":profile["id"]})).await?;
+        for item in inventory.as_array().ok_or_else(||ApiErr::local("invalid native extension inventory"))? {
+            let index = match rows.iter().position(|row|row["id"]==item["id"]) {
+                Some(index)=>index,
+                None=>{
+                    rows.push(serde_json::json!({"id":item["id"],"name":item["name"],"version":item["version"],"profiles":[]}));
+                    rows.len()-1
+                }
+            };
+            let row=&mut rows[index];
+            if row["version"].as_str().unwrap_or("") < item["version"].as_str().unwrap_or("") {
+                row["name"]=item["name"].clone();row["version"]=item["version"].clone();
+            }
+            row["profiles"].as_array_mut().ok_or_else(||ApiErr::local("invalid extension grouping"))?
+                .push(serde_json::json!({"id":profile["id"],"name":profile["name"],"version":item["version"]}));
+        }
+    }
+    if actor.is_some() && cookie_actor(&state,Some("team"))? != actor {return Err(ApiErr::coded("ck.accessChanged","ck.accessChanged"));}
+    rows.sort_by(|a,b|a["id"].as_str().cmp(&b["id"].as_str()));
+    Ok(serde_json::json!(rows))
 }
 
 /// One profile's extension, signed in, into others (agent: extensions.copy_with_state).
@@ -4519,12 +4591,12 @@ pub async fn copy_extension_with_state(
 }
 
 #[tauri::command]
-pub async fn remove_extension(profile_id: String, id: String) -> R<serde_json::Value> {
-    Ok(crate::agent::call(
+pub async fn remove_extension(state: State<'_, AppState>, profile_id: String, id: String, origin: Option<String>) -> R<serde_json::Value> {
+    extension_call(&state,origin.as_deref(),
         "extensions.remove",
         serde_json::json!({ "profile_id": profile_id, "id": id }),
     )
-    .await?)
+    .await
 }
 
 #[tauri::command]

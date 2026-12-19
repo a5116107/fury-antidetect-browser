@@ -157,7 +157,7 @@ import { execFileSync } from 'node:child_process';
         await action('run');
         let report;
         await until(async () => { report = (await action('status')).report; return report && report.state !== 'running'; }, 'Real team health reaches a terminal state');
-        assert.equal(report.state, 'complete');
+        assert.equal(report.state, 'complete', JSON.stringify(report.checks.map(({key,code,verdict})=>({key,code,verdict}))));
         assert.equal(report.checks.find(item => item.key === 'exit')?.verdict, 'pass');
         assert.equal(report.checks.find(item => item.key === 'exit')?.facts[0], '203.0.113.42');
         for (const key of ['dns','webrtc','ipv6']) assert.equal(report.checks.find(item => item.key === key)?.verdict, 'unknown');
@@ -317,6 +317,11 @@ import { execFileSync } from 'node:child_process';
             await memberPage.getByRole('button',{name:'解锁',exact:true}).click();
             await memberPage.getByRole('navigation').waitFor();
             assert.equal((await memberInvoke('me')).role,'member');
+            if(process.argv.includes('--gecko-extensions-only')){
+              const {verifyGeckoTeamNative}=await import('./verify-gecko-team-native.mjs');
+              await verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke,rest,project,member,endpoint:process.argv[2],extensionsOnly:true});
+              assert.deepEqual(errors,[],'No native application console or page errors');
+            } else {
             const originalGrant=(await rest('GET',`/v1/projects/${project.id}/grants`)).granted.find(g=>g.user_id===member.user_id).permissions;
             let restrictedRun;
             try {
@@ -558,6 +563,7 @@ import { execFileSync } from 'node:child_process';
             assert.equal((await invoke('org_members')).members.some(m=>m.user_id===member.user_id),false);
             console.log('TEAM_NATIVE_HANDOFF: PASS (two isolated native clients; normal verification/grant/unlock controls; real owner-to-member and member-to-owner cookies; exclusive lock; permission/session revocation; key rotation with restored data)');
             console.log('COOKIE_PENDING_NATIVE_TEAM: PASS (current embedded UI; real Windows 1280/900 and two themes; keyboard confirm/cancel; normal Start and switch; second native-client masked scope; actual org-key rotation preserves and applies queued data; prior Cookie data retained)');
+            }
           } catch(error) {
             handoffFailed=true;
             throw error;

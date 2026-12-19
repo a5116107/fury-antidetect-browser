@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {readCookieExport,assertCookieRecords} from './cookie-native.mjs';
 
-export async function verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke,rest,project,member,endpoint}){
+export async function verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke,rest,project,member,endpoint,extensionsOnly=false}){
  const version='camoufox-159.0-beta.43',name='Native shared Firefox';
  const previousRights=(await rest('GET',`/v1/projects/${project.id}/grants`)).granted.find(g=>g.user_id===member.user_id).permissions;
- const fullRights=[...new Set([...previousRights,'reveal_secrets','create_profile'])];
+ const fullRights=[...new Set([...previousRights,'reveal_secrets','create_profile','edit_profile','export_cookies','manage_site_data'])];
  const grant=permissions=>rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions,expires_at:null});
  let id,retainedForRotation=false;
  const selectProject=async target=>{
@@ -69,7 +70,89 @@ export async function verifyGeckoTeamNative({page,memberPage,invoke,memberInvoke
    assert.equal((await rest('GET',`/v1/projects/${project.id}/profiles`)).find(p=>p.id===id).notes,`Verified Firefox team ${width}`);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await page.screenshot({path:resolve(`dist-win/gecko-team-native-${width}.png`)});
+   if(extensionsOnly){
+    const path=process.env.FURY_GECKO_EXTENSION_XPI;assert.ok(path);
+    const bytes=readFileSync(path),sha256=createHash('sha256').update(bytes).digest('hex');
+    const preview=await invoke('preview_extension',{profileId:id,origin:'team',packageB64:bytes.toString('base64')});
+    const addon=preview.package.id;assert.equal(preview.package.sha256,sha256);
+    const currentVersion=async()=>(await rest('GET',`/v1/projects/${project.id}/profiles`)).find(p=>p.id===id).current_version;
+    const baseline=await currentVersion();
+    let panel;
+    if(width===1280){
+     await row(page).getByRole('button',{name:'扩展与磁盘',exact:true}).click();
+     panel=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:`扩展与磁盘 — ${name}`,exact:true})});
+    }else{
+     await row(page).getByRole('button',{name:'编辑',exact:true}).click();
+     panel=page.getByRole('dialog').filter({has:page.getByRole('tab',{name:'扩展',exact:true})});
+     await panel.getByRole('tab',{name:'扩展',exact:true}).click();
+    }
+    const choose=async()=>{
+     const add=panel.getByRole('button',{name:'添加签名 .xpi…',exact:true});
+     const deadline=Date.now()+45000;
+     while(!await add.isEnabled()){assert.ok(Date.now()<deadline,'Inventory finishes before package review');await page.waitForTimeout(80);}
+     const chooser=page.waitForEvent('filechooser');
+     await add.focus();await page.keyboard.press('Enter');await(await chooser).setFiles(path);
+     const review=page.locator('.askScrim');
+     await review.getByText(new RegExp(sha256)).waitFor({timeout:45000});
+     const detail=await review.locator('.askDetail').innerText();
+     assert.ok(detail.includes(name)&&detail.includes(addon)&&detail.includes('本地原始 XPI 文件'));
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+     await page.screenshot({path:resolve(`dist-win/gecko-team-extension-review-${width}.png`)});
+     return review;
+    };
+    await choose();await page.keyboard.press('Escape');
+    await panel.getByRole('button',{name:'添加签名 .xpi…',exact:true}).waitFor();
+    assert.equal(await currentVersion(),baseline,'Cancel does not publish a session');
+    const review=await choose();await review.locator('#ask-confirm').focus();await page.keyboard.press('Enter');
+    await panel.getByRole('button',{name:'移除',exact:true}).waitFor({timeout:45000});
+    assert.equal(await currentVersion(),baseline+1);
+    assert.ok((await memberInvoke('extensions',{profileId:id,origin:'team'})).some(item=>item.id===addon),'The independent native member pulls the installed XPI');
+    const globalRequest={team:[{id,name,gecko:true}]};
+    assert.ok((await memberInvoke('all_extensions_with',globalRequest)).some(item=>item.id===addon),'Global inventory reuses the current authorized team read');
+    const localDenied=await memberPage.evaluate(async profileId=>{try{await window.__TAURI_INTERNALS__.invoke('extensions',{profileId,origin:'local'});return null;}catch(error){return error.code;}},id);
+    assert.equal(localDenied,'ck.accessChanged','A cached team profile never grants local native inventory access');
+    await page.screenshot({path:resolve(`dist-win/gecko-team-extension-installed-${width}.png`)});
+    await panel.getByRole('button',{name:width===1280?'关闭':'取消',exact:true}).click();
+    await memberInvoke('launch',launch);
+    assert.ok((await memberInvoke('extensions',{profileId:id,origin:'team'})).some(item=>item.id===addon),'Running team inventory uses the real existing lease');
+    await grant(['view']);
+    const readDenied=await memberPage.evaluate(async request=>{try{await window.__TAURI_INTERNALS__.invoke('extensions',request);return null;}catch(error){return error.code;}},{profileId:id,origin:'team'});
+    assert.equal(readDenied,'ck.accessChanged');await grant(fullRights);
+    await grant(['view']);
+    const globalDenied=await memberPage.evaluate(async request=>{try{await window.__TAURI_INTERNALS__.invoke('all_extensions_with',request);return null;}catch(error){return error.code;}},globalRequest);
+    assert.equal(globalDenied,'ck.accessChanged','Global team inventory rechecks current rights even when the native cache exists');
+    await grant(fullRights);
+    for(const right of ['export_cookies','reveal_secrets']){
+     await grant(fullRights.filter(item=>item!==right));
+     const restricted=await memberPage.evaluate(async request=>{try{await window.__TAURI_INTERNALS__.invoke('extensions',request);return null;}catch(error){return error.code;}},{profileId:id,origin:'team'});
+     assert.equal(restricted,'core.teamUnsupported',`Running inventory retains the native ${right} restriction`);
+    }
+    await grant(fullRights);
+    assert.ok((await memberInvoke('extensions',{profileId:id,origin:'team'})).some(item=>item.id===addon));
+    const shared=await read(memberInvoke);assert.equal(shared.find(c=>c.name==='native_gecko_member')?.value,'NATIVE_GECKO_MEMBER_AUTH');
+    await stopUi(memberPage);
+    // Current permissions, rather than the permission set at preview time.
+    await grant(fullRights.filter(right=>right!=='edit_profile'));
+    const denied=await memberPage.evaluate(async request=>{try{await window.__TAURI_INTERNALS__.invoke('remove_extension',request);return null;}catch(error){return error.code;}},{profileId:id,origin:'team',id:addon});
+    assert.equal(denied,'ck.accessChanged');await grant(fullRights);
+    if(width===900){
+     await memberPage.locator('.sidebar').getByRole('button',{name:'扩展',exact:true}).click();
+     const entry=memberPage.locator('tr').filter({has:memberPage.getByText(addon,{exact:true})});
+     await entry.getByRole('button',{name:'全部移除',exact:true}).click();
+     await entry.waitFor({state:'hidden',timeout:45000});
+    }else{
+     await memberInvoke('remove_extension',{profileId:id,origin:'team',id:addon});
+    }
+    assert.deepEqual(await invoke('extensions',{profileId:id,origin:'team'}),[]);
+    await invoke('launch',launch);
+    assert.deepEqual(await invoke('extensions',{profileId:id,origin:'team'}),[],'Native relaunch never resurrects a remote uninstall');
+    assert.equal((await read(invoke)).find(c=>c.name==='native_gecko_member')?.value,'NATIVE_GECKO_MEMBER_AUTH');
+    await stopUi(page);
+    console.log(`GECKO_TEAM_EXTENSIONS_NATIVE_${width}: PASS (real ${width===1280?'dialog/light':'editor/dark'}; reviewed signed XPI/cancel/keyboard install; independent native member encrypted pull/new launch; Cookie retained; revoke/regrant; member uninstall and owner fresh inventory)`);
+   }
+
   }
+  if(extensionsOnly)return null;
   const pendingEvidence=resolve('dist-win/gecko-team-pending');mkdirSync(pendingEvidence,{recursive:true});
   for(const width of ['1280','900']){
    execFileSync('node',[resolve('tools/verify-cookie-import-panel.mjs'),endpoint,id,width,'team'],

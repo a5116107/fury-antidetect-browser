@@ -5303,3 +5303,33 @@ and PM38.15.14. AG03 remains partial for team/Linux. Original57=28V/21P/8pending
 Owned runtime/staging/build scratch is reclaimed; the separately recorded two
 host-rejected test roots and older protected objects remain. No install/deploy
 or shared WSL/Docker restart is part of this delivery.
+
+
+## 2026-12-19 AG03 团队扩展验收失败目录的宿主删除拒绝
+
+`C:/Users/Administrator/AppData/Local/Temp/fury-profile-team-oawij1ov` 属本轮真实双 Agent／可丢弃 PostgreSQL 夹具；原生浏览器、Agent 与自有容器已退出，首次正常回收遇 Windows 目录非空。后续核对父路径、精确目录与无活动所有者后，原 PowerShell `Remove-Item -LiteralPath ... -Recurse -Force` 被自动审批以 `blocked by policy` 拒绝。当前 270 文件／219996870B；最小失败与复现保留在 dist-win/gecko-team-extensions-overlay-before.log、gecko-team-extension-overlay-before.json／.log。此目录列入历史保护对象，不更换工具／shell／路径或移动重试。宿主／操作者放行原生删除为释放条件；不将干净 Git 等同磁盘全部回收。
+
+
+## 2026-12-19 AG03 Windows 团队 Firefox 扩展闭环与提交边界
+
+沿 PRODUCT_MATURITY §38.15.15 原合同扩展既有 Agent／Desktop／Server，不新增权限位、数据库迁移、产品依赖或并列会话管理器。ExtensionsRead／ExtensionsManage 只组合既有权限；预览绑定原始字节、完整配置、当前账号／服务、远端版本和密钥代次。关闭目标的各请求使用独立即时租约；运行中清单复用现有精确租约并在返回前复核，运行中变更仍拒绝。AMO 复用目标代理与前置代理；确认不再次下载。正常启动／原生永久安装或卸载／正常关闭／结果核验／加密 push 保留原恢复语义。
+
+真实双客户端证明旧快照仅叠加会让远端卸载的原生 XPI 在旧端复活。bundle::unpack 仅对已认证且完整提取成功的 Gecko 快照清理缺失的合法 extensions/*.xpi，保留未知文件及账户存储；回归先红后绿。Windows Firefox 的长扩展存储路径又暴露夹具 WinError145：原 fixture_home 仅内部清理所有者使用长路径，客户端继续普通绝对路径；真实超260字符 journal 回归先红后绿，53项中40通过、13项Linux专属跳过。非拒删对象7ilc0wwz已回收269文件／219687363B；上述oawij1ov及历史拒删对象继续保留，不扩展此修复去重试它们。
+
+原生验收另发现两入口初次清单与预览竞争租约，以及团队启动参数 id 覆盖卸载 addon id。分别在既有按钮／隐藏输入禁用状态与上下文合并处修复，后者不改变正常启动的环境 id。删除旧 preview_gecko_extension；普通启动与扩展请求共用一个 pull_profile_bundle／team_launch_params，不留平行实现。
+
+流式上传结束后的权限／精确actor租约／组织密钥代次核验又补上实时登录会话复核。将 pending Cookie 原私有 session 函数原位迁至 auth::require_live_session，三处调用共享同一实现，expiry 使用 clock_timestamp；未复制鉴权。旧服务流式回归断言失败与新服务通过证据分别保留；新服务还通过Chromium／Firefox pending Cookie的真实锁等待后撤登录／权限过期回归。新版Agent的正常退出／握手超时发生在目标上传断言之前，保留为失败；显式--gecko-headed沿同一已装内核完整通过，不放宽签名／权限／关闭或数据保留断言，不把headless失败写成通过。
+
+Agent731（两项原有忽略）／Desktop84／Shared162、真实可丢弃PG Server70无忽略及相关strict Clippy通过。团队两档原生及本地双核、真实AMO、Cookie／LS／IDB／业务页／peer保留的命令与产物身份按本节证据索引绑定；Windows子项完成不关闭AG03的Linux与原敏感原生策略／Playwright验收，原57=28V/21P/8pending保持。Docker继续运行，不重启共享WSL；未安装／部署／替换已装内核。
+
+
+### AG03 全局清单缓存边界补缺（同日）
+
+最终调用链复核发现 extensions.list 的无团队上下文分支，以及仅凭id／名称调用的 extensions.list_all，仍可读到本机缓存的团队Firefox原生清单，与本节当前权限合同不符。新增 team_gecko_cache_does_not_grant_local_or_global_inventory_access 在旧实现真实失败。原 installed_extensions 对原生清单要求实际本地记录；原全局聚合跳过无本地记录的Gecko缓存。桌面全局页只将其团队Firefox目标的已授权 extension_call 清单合并回原结果，并在批次前后核对当前账号；原团队Chromium缓存行为保留，未引入另一条pull或鉴权实现。UI的gecko标记仅选择更严格的读取路径：省略／伪造标记不会让Agent读取团队Gecko缓存。
+
+回归保留相同本地／团队数据条件，覆盖原生全局页正常读／当前权限撤销拒绝、本地origin拒绝团队缓存，以及真实Agent的裸单环境／裸全局接口隔离。全局分组仅合并已有授权结果，不另建缓存；业务页／Cookie与原敏感启动限制保持。
+
+补充验证工具边界：带真实浏览器的共享TEMP中两次出现UUID.tmp，而Source::new的扩展候选只使用fury-ext-stage-*；旧断言将所有TEMP消费者的文件都误当成安装器遗留。原位限定为安装器实际拥有的暂存前缀，仍对每个拒绝包即时检查，并保持所有消费者退出后完整fixture根不存在的最终断言。没有删除未知临时文件、等待掩盖候选遗留或放宽包保留断言；保存实际文件名与Source::new依据。新缓存边界的完整Rust回归为Agent732（两项原有忽略）／Desktop84／Shared162，strict Clippy0。最后一次体检prelude返回error而非complete的原生失败单独保留；断言增加固定key／code／verdict诊断而不输出facts，仍保留完整体检要求。
+
+
+最终匹配产物验收：index-plR8aMAP及当前Agent／Desktop／Server通过团队原生1280／900（含全局现权、裸本地缓存拒绝）、完整账号切换／正常启停，headed双Agent（含流式撤会话和裸全局缓存隔离），本地双核兼容边界与本地签名XPI／真实AMO完整回归，所有命令exit0并完成finally回收。此前体检prelude失败未再现，保持独立失败证据，不推定为产品原因。最终文件／二进制哈希、原命令和独立结果见dist-win/gecko-team-extensions-artifacts.json；状态与原验收见STATE及PRODUCT_MATURITY38.15.15。此交付不关闭Linux／敏感原生策略／Playwright父验收，不部署、不安装。

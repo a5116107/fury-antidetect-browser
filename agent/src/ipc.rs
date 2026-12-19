@@ -91,6 +91,44 @@ struct LaunchRequest {
     headless: bool,
 }
 
+struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        if let Some(h) = self.0.take() {
+            h.abort();
+        }
+    }
+}
+
+impl LaunchRequest {
+    fn is_team(params: &serde_json::Value) -> bool {
+        ["server","profile","profile_key","lock_token"].iter().any(|key|params.get(key).is_some_and(|v|!v.is_null()))
+    }
+
+    fn from_params(params: &serde_json::Value) -> anyhow::Result<Self> {
+        let server = params.get("server").filter(|v| !v.is_null()).cloned()
+            .map(serde_json::from_value).transpose()?;
+        let lock_token = params.get("lock_token").and_then(|v|v.as_str()).map(str::to_owned);
+        let inline = params.get("profile").filter(|v| !v.is_null()).cloned()
+            .map(serde_json::from_value).transpose()?;
+        let team = key_param(params, "profile_key")?.map(|profile_key| -> anyhow::Result<TeamKeys> {
+            Ok(TeamKeys {
+                profile_key,
+                cookie_key: key_param(params, "cookie_key")?,
+                has_pending_cookies: params["has_pending_cookies"].as_bool().unwrap_or(false),
+                key_generation: params.get("key_generation").filter(|v|!v.is_null())
+                    .map(|v|v.as_i64().and_then(|g|i32::try_from(g).ok()).ok_or_else(||anyhow::anyhow!("ck.accessChanged"))).transpose()?,
+            })
+        }).transpose()?;
+        let headless = match params.get("headless") {
+            None => false, Some(serde_json::Value::Bool(value)) => *value,
+            _ => return Err(Coded {code:"profile.badHeadless",message:"headless must be a boolean".into()}.into()),
+        };
+        Ok(Self {server,lock_token,inline,team,headless,
+            cdp:params["cdp"].as_bool().unwrap_or(false), background:params["background"].as_bool().unwrap_or(false)})
+    }
+}
+
 async fn launch_restrictions(
     server: Option<&crate::sync::Server>,
     profile_id: &str,
@@ -709,7 +747,7 @@ impl Agent {
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("api.profileNotRunning"))
         } else {
-            self.stop_with_operation(id, &operation).await
+            self.stop_with_operation(id, &operation, None).await
         }
     }
 
@@ -1924,12 +1962,12 @@ impl Agent {
                 Ok(json!({ "deleted": true }))
             }
 
-            "extensions.preview" => self.preview_gecko_extension(&params).await,
+            "extensions.preview" => self.gecko_extension_request("extensions.preview", params).await,
 
             "extensions.install" => {
                 let id = str_param(&params, "profile_id")?;
-                if self.extension_is_gecko(&id).await? {
-                    return self.gecko_extension_request(params, false).await;
+                if LaunchRequest::is_team(&params) || self.extension_is_gecko(&id).await? {
+                    return self.gecko_extension_request("extensions.install", params).await;
                 }
                 let running = self.running.lock().await;
                 self.check_extension_target(&id).await?;
@@ -1948,6 +1986,9 @@ impl Agent {
             }
 
             "extensions.list" => {
+                if LaunchRequest::is_team(&params) {
+                    return self.gecko_extension_request("extensions.list",params).await;
+                }
                 let id = str_param(&params, "profile_id")?;
                 Ok(serde_json::to_value(self.installed_extensions(&id).await?)?)
             }
@@ -1978,6 +2019,11 @@ impl Agent {
                 }
                 let mut by_id: std::collections::BTreeMap<String, serde_json::Value> = Default::default();
                 for (pid, pname) in &profiles {
+                    // Caller-supplied team ids do not authorize native cache reads.
+                    // The shell merges their fresh authenticated inventory instead.
+                    if self.extension_is_gecko(pid).await? && self.store.profile(pid).await?.is_none() {
+                        continue;
+                    }
                     for x in self.installed_extensions(pid).await? {
                         let entry = by_id.entry(x.id.clone()).or_insert_with(|| {
                             json!({ "id": x.id, "name": x.name, "version": x.version, "profiles": [] })
@@ -2141,8 +2187,8 @@ impl Agent {
                 let profile = str_param(&params, "profile_id")?;
                 anyhow::ensure!(uuid::Uuid::parse_str(&profile).is_ok(), "invalid profile id");
                 let ext = str_param(&params, "id")?;
-                if self.extension_is_gecko(&profile).await? && !fury_shared::extensions::is_id(&ext) {
-                    return self.gecko_extension_request(params, true).await;
+                if LaunchRequest::is_team(&params) || (self.extension_is_gecko(&profile).await? && !fury_shared::extensions::is_id(&ext)) {
+                    return self.gecko_extension_request("extensions.remove",params).await;
                 }
                 let running = self.running.lock().await;
                 if running.contains_key(&profile) {
@@ -3472,7 +3518,7 @@ impl Agent {
                 // mean somebody else uploaded to the same fresh id, which is
                 // worth failing on rather than overwriting.
                 let version = server
-                    .push_bundle(&remote_id, &sealed, 0, &lock_token, None)
+                    .push_bundle(&remote_id, &sealed, 0, &lock_token, None, None)
                     .await?;
 
                 Ok(json!({
@@ -3534,58 +3580,19 @@ impl Agent {
             }
 
             "profile.launch" => {
-                let server: Option<crate::sync::Server> = params
-                    .get("server")
-                    .cloned()
-                    .and_then(|v| serde_json::from_value(v).ok());
-                let lock_token = params
-                    .get("lock_token")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string);
-                // Present for a team profile, whose record lives on the
-                // server rather than in this machine's store.
-                let inline: Option<Profile> = params
-                    .get("profile")
-                    .cloned()
-                    .map(serde_json::from_value)
-                    .transpose()?;
-                // Hex, because it is a key and hex is what the rest of this
-                // protocol uses for one. Absent means "use this machine's
-                // vault", which is what a local profile wants.
-                let team = key_param(&params, "profile_key")?
-                    .map(|profile_key| -> anyhow::Result<TeamKeys> {
-                        Ok(TeamKeys {
-                            has_pending_cookies: params.get("has_pending_cookies").and_then(|v|v.as_bool()).unwrap_or(false),
-                            profile_key,
-                            // From a shell older than carried cookie keys: the
-                            // derivation it would have made, which is right until
-                            // the organisation's first rotation.
-                            cookie_key: key_param(&params, "cookie_key")?,
-                            key_generation: params
-                                .get("key_generation")
-                                .and_then(|v| v.as_i64())
-                                .map(|g| g as i32),
-                        })
-                    })
-                    .transpose()?;
-                // Off unless asked for. A debugging port nobody requested is a
-                // way into the browser nobody is watching.
-                let cdp = params.get("cdp").and_then(|v| v.as_bool()).unwrap_or(false);
-                let background = params.get("background").and_then(|v| v.as_bool()).unwrap_or(false);
-                let headless = match params.get("headless") {
-                    None => false,
-                    Some(serde_json::Value::Bool(value)) => *value,
-                    _ => return Err(Coded { code: "profile.badHeadless", message: "headless must be a boolean".into() }.into()),
-                };
+                let mut request = LaunchRequest::from_params(&params)?;
+                let cdp = request.cdp;
+                let inline_team = request.inline.is_some();
                 let id=str_param(&params,"id")?;
                 let task=params["task_run"].as_str();
                 if let Some(run)=task {
                     let fid=params["task_id"].as_str().unwrap_or("");
                     if !self.farms.lock().await.active(fid,&id,run){return Err(Coded{code:"task.changed",message:"task.changed".into()}.into());}
                 }
-                let watch=task.is_none()&&inline.is_none()&&self.farms.lock().await.watches_open(&id)
+                let watch=task.is_none()&&!inline_team&&self.farms.lock().await.watches_open(&id)
                     &&self.store.profile(&id).await?.is_some_and(|p|!crate::gecko::is_pin(p.overrides.core_version.as_deref()));
-                let mut result=self.launch(&id,LaunchRequest { server, lock_token, inline, team, cdp: cdp||watch, background, headless }).await?;
+                request.cdp |= watch;
+                let mut result=self.launch(&id,request).await?;
                 if watch {
                     let generation=result["run_id"].as_str().unwrap_or("");
                     let starts=self.farms.lock().await.opened(&id,generation,chrono::Utc::now().timestamp_millis().max(0) as u64);
@@ -3807,6 +3814,104 @@ impl Agent {
         self.launch_with_operation(profile_id, request, true, &operation).await
     }
 
+    /// One pull/recovery path for normal launch and closed team extension review.
+    async fn pull_profile_bundle(
+        &self, profile: &Profile, srv: &crate::sync::Server,
+        sealer: &crate::bundle::Sealer<'_>, lock_token: &str, verify_key: bool,
+    ) -> anyhow::Result<i32> {
+        let dir = paths::profile_dir(&profile.id);
+        std::fs::create_dir_all(&dir)?;
+        let mut pulled_version = 0;
+        // Timed, both halves. A tester's launch took two minutes between the
+        // exit check and "pulled bundle" while his server said it answered
+        // in 0.1 s, and the log could not say whether the time went on the
+        // wire or on writing the profile to disk. Now it says.
+        let fetch_started = std::time::Instant::now();
+        let held = crate::unsynced::held(&profile.id);
+        let fetched = match srv.fetch_bundle(&profile.id, if verify_key {None} else {held}).await {
+            Ok(fetched) => fetched,
+            Err(error) => {
+                // A permission change can first surface as a refused pull.
+                // Preserve the stable authority error and existing data.
+                launch_restrictions(Some(srv), &profile.id, Some(lock_token)).await?;
+                return Err(error);
+            }
+        };
+        let fetch_ms = fetch_started.elapsed().as_millis() as u64;
+        use crate::sync::Fetched;
+        if verify_key {
+            if let Fetched::Bundle {wrapped,..} = &fetched {sealer.data_key(wrapped)?;}
+        }
+        match fetched {
+            // The copy here is the server's current one, so there is
+            // nothing to download and nothing to unpack. A server older
+            // than the If-None-Match answer sends the bundle anyway, and
+            // the version says the same thing; that saves the unpack.
+            Fetched::Unchanged(version) => {
+                tracing::info!(profile = %profile.name, version, fetch_ms, "this machine already holds the server's version");
+                pulled_version = version;
+            }
+            Fetched::Bundle { version, bytes, .. } if held == Some(version) => {
+                tracing::info!(
+                    profile = %profile.name,
+                    version,
+                    bytes = bytes.len(),
+                    fetch_ms,
+                    "this machine already holds the server's version; downloaded anyway, because this server does not answer If-None-Match yet"
+                );
+                pulled_version = version;
+            }
+            Fetched::Bundle { bytes, wrapped, version } => {
+                let size = bytes.len();
+                // Not over a session this machine never managed to upload.
+                // See unsynced.rs.
+                use crate::unsynced::Pull;
+                match crate::unsynced::decide(crate::unsynced::base(&profile.id), version) {
+                    Pull::KeepLocal => tracing::warn!(
+                        profile = %profile.name,
+                        version,
+                        "keeping this machine's copy: its last session never reached the \
+                         server and nobody has uploaded since; it goes up when this one closes"
+                    ),
+                    pull => {
+                        if pull == Pull::SetAsideThenUnpack {
+                            let aside = crate::unsynced::set_aside(&profile.id)?;
+                            tracing::warn!(
+                                profile = %profile.name,
+                                version,
+                                kept = %aside.display(),
+                                "this machine's last session never reached the server, and \
+                                 someone uploaded since; theirs is used, ours is kept aside"
+                            );
+                        }
+                        let unpack_started = std::time::Instant::now();
+                        let files = crate::bundle::unpack(&bytes, &wrapped, sealer, &dir)?;
+                        crate::unsynced::record_held(&profile.id, version);
+                        tracing::info!(
+                            profile = %profile.name,
+                            version,
+                            bytes = size,
+                            files,
+                            fetch_ms,
+                            unpack_ms = unpack_started.elapsed().as_millis() as u64,
+                            "pulled bundle"
+                        );
+                    }
+                }
+                pulled_version = version;
+            }
+            // A profile shared before it was ever opened has a row and no
+            // bytes. Starting empty is correct; refusing would make the
+            // first launch of every shared profile fail.
+            Fetched::Nothing => tracing::info!(profile = %profile.name, fetch_ms, "no bundle on the server yet"),
+        }
+        // Bundles packed before 0.2.11 carry the packer's DevToolsActivePort
+        // (bundle.rs, SKIP), and unpacking one put it back after the removal
+        // above. Removed again for those.
+        let _ = std::fs::remove_file(dir.join("DevToolsActivePort"));
+        Ok(pulled_version)
+    }
+
     async fn launch_with_operation(
         &self,
         profile_id: &str,
@@ -3836,14 +3941,6 @@ impl Agent {
         // pull, either of which can take longer than the lock lives. Aborted by
         // the guard if the launch fails, so a lock is never kept alive for a
         // browser that did not start. See sync::keep_alive.
-        struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
-        impl Drop for AbortOnDrop {
-            fn drop(&mut self) {
-                if let Some(h) = self.0.take() {
-                    h.abort();
-                }
-            }
-        }
         let mut heartbeat_guard = AbortOnDrop(match (server.as_ref(), lock_token.as_ref()) {
             (Some(srv), Some(token)) => Some(crate::sync::keep_alive(
                 srv.clone(),
@@ -3877,7 +3974,7 @@ impl Agent {
         // so a team profile reopened within two seconds of closing never
         // pushed the session it had just finished.
         if closed_unseen {
-            if let Err(e) = self.stop_with_operation(profile_id, operation).await {
+            if let Err(e) = self.stop_with_operation(profile_id, operation, None).await {
                 tracing::warn!(profile = %profile_id, error = format!("{e:#}"), "could not tidy up after it");
             }
         }
@@ -4278,93 +4375,9 @@ impl Agent {
             }
         }
 
-        let mut pulled_version = 0;
-        if let Some(srv) = server.as_ref() {
-            // Timed, both halves. A tester's launch took two minutes between the
-            // exit check and "pulled bundle" while his server said it answered
-            // in 0.1 s, and the log could not say whether the time went on the
-            // wire or on writing the profile to disk. Now it says.
-            let fetch_started = std::time::Instant::now();
-            let held = crate::unsynced::held(&profile.id);
-            let fetched = match srv.fetch_bundle(&profile.id, held).await {
-                Ok(fetched) => fetched,
-                Err(error) => {
-                    // A permission change can first surface as a refused pull.
-                    // Preserve the stable authority error and existing data.
-                    launch_restrictions(server.as_ref(), profile_id, lock_token.as_deref()).await?;
-                    return Err(error);
-                }
-            };
-            let fetch_ms = fetch_started.elapsed().as_millis() as u64;
-            use crate::sync::Fetched;
-            match fetched {
-                // The copy here is the server's current one, so there is
-                // nothing to download and nothing to unpack. A server older
-                // than the If-None-Match answer sends the bundle anyway, and
-                // the version says the same thing; that saves the unpack.
-                Fetched::Unchanged(version) => {
-                    tracing::info!(profile = %profile.name, version, fetch_ms, "this machine already holds the server's version");
-                    pulled_version = version;
-                }
-                Fetched::Bundle { version, bytes, .. } if held == Some(version) => {
-                    tracing::info!(
-                        profile = %profile.name,
-                        version,
-                        bytes = bytes.len(),
-                        fetch_ms,
-                        "this machine already holds the server's version; downloaded anyway, because this server does not answer If-None-Match yet"
-                    );
-                    pulled_version = version;
-                }
-                Fetched::Bundle { bytes, wrapped, version } => {
-                    let size = bytes.len();
-                    // Not over a session this machine never managed to upload.
-                    // See unsynced.rs.
-                    use crate::unsynced::Pull;
-                    match crate::unsynced::decide(crate::unsynced::base(&profile.id), version) {
-                        Pull::KeepLocal => tracing::warn!(
-                            profile = %profile.name,
-                            version,
-                            "keeping this machine's copy: its last session never reached the \
-                             server and nobody has uploaded since; it goes up when this one closes"
-                        ),
-                        pull => {
-                            if pull == Pull::SetAsideThenUnpack {
-                                let aside = crate::unsynced::set_aside(&profile.id)?;
-                                tracing::warn!(
-                                    profile = %profile.name,
-                                    version,
-                                    kept = %aside.display(),
-                                    "this machine's last session never reached the server, and \
-                                     someone uploaded since; theirs is used, ours is kept aside"
-                                );
-                            }
-                            let unpack_started = std::time::Instant::now();
-                            let files = crate::bundle::unpack(&bytes, &wrapped, &sealer, &dir)?;
-                            crate::unsynced::record_held(&profile.id, version);
-                            tracing::info!(
-                                profile = %profile.name,
-                                version,
-                                bytes = size,
-                                files,
-                                fetch_ms,
-                                unpack_ms = unpack_started.elapsed().as_millis() as u64,
-                                "pulled bundle"
-                            );
-                        }
-                    }
-                    pulled_version = version;
-                }
-                // A profile shared before it was ever opened has a row and no
-                // bytes. Starting empty is correct; refusing would make the
-                // first launch of every shared profile fail.
-                Fetched::Nothing => tracing::info!(profile = %profile.name, fetch_ms, "no bundle on the server yet"),
-            }
-            // Bundles packed before 0.2.11 carry the packer's DevToolsActivePort
-            // (bundle.rs, SKIP), and unpacking one put it back after the removal
-            // above. Removed again for those.
-            let _ = std::fs::remove_file(dir.join("DevToolsActivePort"));
-        }
+        let pulled_version = if let Some(srv) = server.as_ref() {
+            self.pull_profile_bundle(&profile, srv, &sealer, lock_token.as_deref().unwrap_or(""), false).await?
+        } else { 0 };
 
         // The bookmark sets this profile has, onto its bookmarks bar. Never a
         // reason not to open the browser: a profile without its working links
@@ -4543,7 +4556,7 @@ impl Agent {
 
         if let Some(pending) = pending_cookie {
             if let Err(error) = self.apply_pending_cookie(&profile.id, pending, operation).await {
-                let closed = self.stop_with_operation(&profile.id, operation).await
+                let closed = self.stop_with_operation(&profile.id, operation, None).await
                     .map_err(|_|Coded{code:"ck.cleanupFailed",message:"ck.cleanupFailed".into()})?;
                 if closed["forced"] == true {
                     return Err(Coded{code:"ck.cleanupFailed",message:"ck.cleanupFailed".into()}.into());
@@ -4596,10 +4609,10 @@ impl Agent {
 
     async fn stop(&self, profile_id: &str) -> anyhow::Result<serde_json::Value> {
         let operation = self.profile_operation(profile_id).await?;
-        self.stop_with_operation(profile_id, &operation).await
+        self.stop_with_operation(profile_id, &operation, None).await
     }
 
-    async fn stop_with_operation(&self, profile_id: &str, operation: &ProfileOperation) -> anyhow::Result<serde_json::Value> {
+    async fn stop_with_operation(&self, profile_id: &str, operation: &ProfileOperation, extension: Option<&extensions::ExtensionChange<'_>>) -> anyhow::Result<serde_json::Value> {
         anyhow::ensure!(operation.id == profile_id, "profile.operationMismatch");
         // A browser that closes leaves the synchronised group; its socket is
         // about to die anyway, and a member with no browser is a target that
@@ -4753,6 +4766,7 @@ impl Agent {
             }
             return Err(Coded { code: "ck.cleanupFailed", message: "ck.cleanupFailed".into() }.into());
         }
+        let verification = extension.map(|change|change.verify(&paths::profile_dir(profile_id))).transpose();
         let mut pushed = serde_json::Value::Null;
         if let Some((srv, base)) = entry.server.take() {
             // A server launch always carries a lock; the pair is set together at
@@ -4772,7 +4786,15 @@ impl Agent {
             // closing a team profile slow, 01.10.2026, and the log had nothing
             // to say about it: the pull was measured, the push never was.
             let pack_started = std::time::Instant::now();
-            let pushed_result = match crate::bundle::pack(&paths::profile_dir(profile_id), &sealer) {
+            let pushed_result = async {
+            if extension.is_some() {
+                verification.as_ref().map_err(|error|anyhow::anyhow!(error.to_string()))?;
+                let grant = srv.require_data_access(profile_id,&token,fury_shared::api::ProfileDataAction::ExtensionsManage)
+                    .await.map_err(extensions::access_error)?;
+                anyhow::ensure!(grant.extension_context.is_some_and(|context|context.bundle_version==base
+                    && Some(context.key_generation)==entry.key_generation), "ck.accessChanged");
+            }
+            match crate::bundle::pack(&paths::profile_dir(profile_id), &sealer) {
                 Ok(sealed) => {
                     let pack_ms = pack_started.elapsed().as_millis() as u64;
                     let push_started = std::time::Instant::now();
@@ -4783,6 +4805,7 @@ impl Agent {
                             base,
                             &token,
                             entry.key_generation,
+                            extension.map(|_| fury_shared::api::ProfileDataAction::ExtensionsManage),
                         )
                         .await;
                     let push_ms = push_started.elapsed().as_millis() as u64;
@@ -4807,7 +4830,8 @@ impl Agent {
                     result
                 }
                 Err(e) => Err(e),
-            };
+            }
+            }.await;
 
             // And hand the lock back, after the bundle and not before: the push
             // is what the lock authorises, so releasing first would be racing
@@ -4836,7 +4860,10 @@ impl Agent {
             }
             pushed = serde_json::json!(pushed_result?);
         }
-        Ok(serde_json::json!({ "stopped": true, "forced": !exited, "uploaded_version": pushed }))
+        let verified = verification?;
+        let mut result = serde_json::json!({ "stopped": true, "forced": !exited, "uploaded_version": pushed });
+        if let Some(verified)=verified {result["extension"]=verified;}
+        Ok(result)
     }
 }
 
@@ -5040,6 +5067,32 @@ fn str_param(params: &serde_json::Value, name: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn team_gecko_cache_does_not_grant_local_or_global_inventory_access() {
+        let _guard=crate::ENV.lock().unwrap_or_else(|e|e.into_inner());
+        let home=crate::tmp::TempDir::new("team-gecko-inventory");
+        let old=std::env::var_os("FURY_HOME");
+        unsafe {std::env::set_var("FURY_HOME",&*home)};
+        let agent=Agent::new().await.unwrap();
+        let id=uuid::Uuid::now_v7().to_string();
+        let root=paths::profile_dir(&id);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(".fury-engine"),b"gecko").unwrap();
+        std::fs::write(root.join("extensions.json"),serde_json::to_vec(&serde_json::json!({"addons":[{
+            "id":"cached@example.test","type":"extension","location":"app-profile","version":"1",
+            "defaultLocale":{"name":"Team cache must stay private"}
+        }]})).unwrap()).unwrap();
+        assert_eq!(crate::ext::gecko::installed(&root).unwrap().len(),1);
+        let local=agent.dispatch_public("extensions.list",serde_json::json!({"profile_id":id})).await;
+        let global=agent.dispatch_public("extensions.list_all",serde_json::json!({"team":[{"id":id,"name":"Caller supplied"}]})).await;
+        agent.store.close_for_tests().await;drop(agent);
+        unsafe {match old {Some(value)=>std::env::set_var("FURY_HOME",value),None=>std::env::remove_var("FURY_HOME")}};
+        home.close().await;
+        assert!(local.is_err_and(|error|error.to_string()=="ck.accessChanged"),"Cached team metadata must require current server authority");
+        assert_eq!(global.unwrap(),serde_json::json!([]),"Caller-supplied team ids cannot expose cached native extensions");
+    }
 
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]

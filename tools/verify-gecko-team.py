@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """AG02/AG14 actual Firefox team authority, encrypted handoff and next-start Cookies."""
+import base64
 import concurrent.futures
 import contextlib
 import hashlib
+import http.client
+import io
 import json
 from pathlib import Path
 import runpy
 import sqlite3
 import time
 import uuid
+import zipfile
+import urllib.parse
+import urllib.request
 
 HERE = Path(__file__).resolve().parent
 HELPERS = runpy.run_path(str(HERE / 'verify-front-proxy.py'))
@@ -22,7 +28,7 @@ def verify(api, owner, member, home, base, args):
     token = owner['token']
     version = json.loads((args.gecko_root / 'manifest.json').read_text(encoding='utf-8'))['version']
     project = api('POST', '/v1/projects', token, dict(name='Native Firefox team'))['id']
-    full = ['view', 'launch', 'export_cookies', 'reveal_secrets', 'manage_site_data']
+    full = ['view', 'launch', 'export_cookies', 'reveal_secrets', 'manage_site_data', 'edit_profile']
     agents = []
     leases = []
     realm = home / 'gt'
@@ -30,7 +36,7 @@ def verify(api, owner, member, home, base, args):
     with contextlib.ExitStack() as stack:
         origin = stack.enter_context(HELPERS['serve'](HELPERS['origin']('203.0.113.42')))
         exit_proxy = stack.enter_context(HELPERS['serve'](HELPERS['proxy'](
-            'exit-user', 'exit-secret', {'check.invalid:80': origin.server_address})))
+            'exit-user', 'exit-secret', {'check.invalid:80': origin.server_address, 'addons.mozilla.org:443': ('addons.mozilla.org',443)})))
         address = f'127.0.0.1:{exit_proxy.server_address[1]}'
         front = stack.enter_context(HELPERS['serve'](HELPERS['proxy'](
             'fixture-user', 'fixture-secret', {address: exit_proxy.server_address})))
@@ -68,7 +74,8 @@ def verify(api, owner, member, home, base, args):
         def request(actor, held, profile=target, key='01' * 32):
             return dict(id=profile['id'], profile=profile, server=dict(url=base, token=actor),
                 lock_token=held['lock_token'], profile_key=key, key_generation=held['spec'].get('key_generation'),
-                has_pending_cookies=held.get('has_pending_cookies', False), cdp=True, headless=True)
+                has_pending_cookies=held.get('has_pending_cookies', False), cdp=True,
+                headless=not getattr(args, 'gecko_headed', False))
 
         def launch(agent, actor, profile=target, key='01' * 32):
             held = lease(actor, profile)
@@ -104,6 +111,12 @@ def verify(api, owner, member, home, base, args):
 const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('team-state',1);r.onupgradeneeded=()=>r.result.createObjectStore('state');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
 await new Promise((resolve,reject)=>{const t=db.transaction('state','readwrite');t.objectStore('state').put(v,'login');t.oncomplete=resolve;t.onerror=()=>reject(t.error)});db.close();return true})()'''.replace('VALUE', json.dumps(value))
                     assert evaluate(client, page, expression) is True
+                def ready():
+                    try:
+                        return evaluate(client,page,"document.readyState === 'complete' && location.href === "+json.dumps(url)) is True
+                    except (AssertionError,KeyError):
+                        return False
+                WAIT(ready,'Actual restored team document finishes loading',15)
                 expression = '''(async()=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('team-state',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
 const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').objectStore('state').get('login');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});db.close();return JSON.stringify([localStorage.getItem('team_state'),v])})()'''
                 assert json.loads(evaluate(client, page, expression)) == [expected or value] * 2
@@ -189,6 +202,167 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
             stop(first)
             peer_unchanged()
             print('GECKO_TEAM_ENCRYPTED_HANDOFF: PASS (independent Agents/vaults; owner/member/owner exact page, auth Cookie, LocalStorage and IndexedDB; new own endpoint; wrong key preserves data; encrypted stored bundles; peer retained)', flush=True)
+
+            if getattr(args,'gecko_extension_xpi',None):
+                archive = base64.b64encode(args.gecko_extension_xpi.read_bytes()).decode()
+                source = dict(package_b64=archive)
+
+                def extension(agent, actor, method, payload=None, error=False, code=None, key='01'*32):
+                    held = lease(actor)
+                    params = {**request(actor,held,key=key), 'profile_id':identifier, **(payload or {})}
+                    return agent.call(method,params,error=error,code=code)
+
+                def reviewed(agent,actor):
+                    review = extension(agent,actor,'extensions.preview',source)
+                    assert review['package']['sha256'] == hashlib.sha256(args.gecko_extension_xpi.read_bytes()).hexdigest()
+                    return {**source,'sha256':review['package']['sha256'],'expected_revision':review['expected_revision'],'ack':True},review['package']['id']
+
+                def version():
+                    return next(profile['current_version'] for profile in api('GET',f'/v1/projects/{project}/profiles',token) if profile['id']==identifier)
+
+                # The service must recheck after the streaming body, not merely at request start.
+                for kind in ('revoke','lease','session'):
+                    held = lease(member['token'])
+                    actor = api('POST','/v1/auth/login',body=dict(email='member@example.test',password='fixture-password-strong-enough'))['token'] if kind=='session' else member['token']
+                    query = urllib.request.Request(f'{base}/v1/profiles/{identifier}/bundle',headers={'Authorization':f"Bearer {member['token']}"})
+                    with urllib.request.urlopen(query,timeout=20) as response:
+                        encrypted = response.read()
+                        wrapped = response.headers['x-fury-wrapped-key']
+                        bundle_version = response.headers['x-fury-version']
+                    address = urllib.parse.urlsplit(base)
+                    connection = http.client.HTTPConnection(address.hostname,address.port,timeout=20)
+                    connection.putrequest('POST',f'/v1/profiles/{identifier}/bundle')
+                    for key,value in {'Authorization':f'Bearer {actor}','Content-Length':str(len(encrypted)),
+                        'x-fury-sha256':hashlib.sha256(encrypted).hexdigest(),'x-fury-wrapped-key':wrapped,
+                        'x-fury-base-version':bundle_version,'x-fury-key-generation':str(held['spec']['key_generation']),
+                        'x-fury-lock-token':held['lock_token'],'x-fury-data-action':'extensions_manage'}.items():
+                        connection.putheader(key,value)
+                    connection.endheaders()
+                    halfway = len(encrypted)//2
+                    connection.send(encrypted[:halfway])
+                    WAIT(lambda:list((home/'bundles'/identifier).glob('.incoming-*')),'Real upload consumes its first half',10)
+                    replacement = None
+                    if kind=='revoke':
+                        permissions([right for right in full if right!='edit_profile'])
+                    elif kind=='session':
+                        api('DELETE',f'/v1/sessions/{hashlib.sha256(actor.encode()).hexdigest()[:8]}',token)
+                    else:
+                        replacement = lease(token,force=True)
+                    try:
+                        connection.send(encrypted[halfway:])
+                        response = connection.getresponse()
+                        expected = {'revoke':403,'lease':409,'session':401}[kind]
+                        assert response.status == expected, f'{kind}: expected {expected}, received {response.status}'
+                        response.read()
+                        assert version()==int(bundle_version)
+                    finally:
+                        connection.close()
+                        permissions(full)
+                        release(token if replacement else member['token'],target,replacement or held)
+                print('GECKO_TEAM_EXTENSION_UPLOAD: PASS (real streaming encrypted body; edit revoked, exact lease replaced or login session revoked after first half; service refuses commit and retains previous version)',flush=True)
+
+                before_version = version()
+                plan, addon = reviewed(first,token)
+                assert version()==before_version and identifier not in first.call('status')['running']
+                assert extension(second,member['token'],'extensions.list')==[]
+                assert not first.call('profiles.list') and not second.call('profiles.list')
+                permissions([right for right in full if right!='edit_profile'])
+                extension(second,member['token'],'extensions.install',plan,error=True,code='ck.accessChanged')
+                permissions(full)
+                for missing in ('server','profile','profile_key','lock_token','key_generation'):
+                    held = lease(member['token'])
+                    bad = {**request(member['token'],held),'profile_id':identifier,**plan}
+                    del bad[missing]
+                    second.call('extensions.install',bad,error=True,code='ck.accessChanged')
+                    release(member['token'],target,held)
+                held = lease(member['token'])
+                replacement = lease(token,force=True)
+                second.call('extensions.install',{**request(member['token'],held),'profile_id':identifier,**plan},error=True,code='ck.accessChanged')
+                release(token,target,replacement)
+                extension(second,member['token'],'extensions.preview',source,error=True,key='03'*32)
+                assert version()==before_version
+                installed = extension(first,token,'extensions.install',plan)
+                assert installed['id']==addon and version()==before_version+1
+                assert all(b'webextensions' not in file.read_bytes() and b'GECKO_MEMBER_AUTH' not in file.read_bytes()
+                    for file in (home/'bundles').rglob('*.bundle'))
+                peer_unchanged()
+                # A native signature failure must preserve both the old XPI and remote session.
+                temporary = io.BytesIO()
+                with zipfile.ZipFile(io.BytesIO(args.gecko_extension_xpi.read_bytes())) as original, zipfile.ZipFile(temporary,'w') as changed:
+                    for entry in original.infolist():
+                        body = original.read(entry.filename)
+                        if entry.filename=='manifest.json':
+                            manifest = json.loads(body)
+                            manifest['version']='99.0'
+                            body = json.dumps(manifest).encode()
+                        changed.writestr(entry,body)
+                bad_source = dict(package_b64=base64.b64encode(temporary.getvalue()).decode())
+                bad_review = extension(first,token,'extensions.preview',bad_source)
+                before_failure = version()
+                extension(first,token,'extensions.install',{**bad_source,'ack':True,'sha256':bad_review['package']['sha256'],
+                    'expected_revision':bad_review['expected_revision']},error=True,code='ext.xpiRejected')
+                assert version()==before_failure and hashlib.sha256((first.home/'profiles'/identifier/'extensions'/f'{addon}.xpi').read_bytes()).hexdigest()==plan['sha256']
+                extension(first,token,'extensions.preview',source,error=True,code='ext.xpiRecovery')
+                opened,_ = launch(first,token)
+                data(opened,expected='GECKO_MEMBER_AUTH')
+                stop(first)
+
+                inventory = extension(second,member['token'],'extensions.list')
+                assert any(item['id']==addon for item in inventory)
+                second.call('extensions.list',dict(profile_id=identifier),error=True,code='ck.accessChanged')
+                assert not second.call('extensions.list_all',dict(team=[dict(id=identifier,name='Caller supplied team')])), 'Raw global lookup cannot read a cached team Firefox inventory'
+                second.stop();second.start()
+                opened,active = launch(second,member['token'])
+                data(opened,expected='GECKO_MEMBER_AUTH')
+                running_inventory = dict(profile_id=identifier,server=dict(url=base,token=member['token']))
+                assert any(item['id']==addon for item in second.call('extensions.list',running_inventory))
+                for right in ('export_cookies','reveal_secrets'):
+                    permissions([permission for permission in full if permission!=right])
+                    second.call('extensions.list',running_inventory,error=True,code='core.teamUnsupported')
+                permissions(['view'])
+                second.call('extensions.list',running_inventory,error=True,code='ck.accessChanged')
+                permissions(full)
+                assert any(item['id']==addon for item in second.call('extensions.list',running_inventory))
+                second.call('extensions.remove',{**request(member['token'],active),'profile_id':identifier,'id':addon},error=True,code='ext.restartHint')
+                api('POST',f'/v1/profiles/{identifier}/data-access',member['token'],dict(action='launch',lock_token=active['lock_token']))
+                stop(second)
+                # A colleague's normal close invalidates an already reviewed package.
+                extension(first,token,'extensions.install',plan,error=True,code='ext.xpiChanged')
+                fresh,_ = reviewed(first,token)
+                held = lease(member['token'])
+                permissions(['view'])
+                second.call('extensions.remove',{**request(member['token'],held),'profile_id':identifier,'id':addon},error=True,code='ck.accessChanged')
+                release(member['token'],target,held)
+                permissions(full)
+                extension(second,member['token'],'extensions.remove',dict(id=addon))
+                assert extension(first,token,'extensions.list')==[]
+                assert not (first.home/'profiles'/identifier/'extensions'/f'{addon}.xpi').exists(),'Remote uninstall removes the old client archive'
+                opened,_ = launch(first,token)
+                assert first.call('extensions.list',dict(profile_id=identifier,server=dict(url=base,token=token)))==[],'A normal launch cannot resurrect a remote uninstall'
+                data(opened,expected='GECKO_MEMBER_AUTH')
+                stop(first)
+                # The former review is still stale after uninstall and another encrypted version.
+                extension(first,token,'extensions.install',fresh,error=True,code='ext.xpiChanged')
+                remote = extension(first,token,'extensions.preview',dict(store_id='clearurls'))
+                assert remote['source'].startswith('https://addons.mozilla.org/') and remote['package_b64']
+                reviewed_remote = dict(package_b64=remote['package_b64'],ack=True,sha256=remote['package']['sha256'],expected_revision=remote['expected_revision'])
+                store_requests = exit_proxy.targets.count('addons.mozilla.org:443')
+                extension(first,token,'extensions.install',reviewed_remote)
+                assert exit_proxy.targets.count('addons.mozilla.org:443')==store_requests,'Confirm uses exact reviewed AMO bytes'
+                assert any(item['id']==remote['package']['id'] for item in extension(second,member['token'],'extensions.list'))
+                extension(second,member['token'],'extensions.remove',dict(id=remote['package']['id']))
+                assert extension(first,token,'extensions.list')==[]
+                for agent in (first,second):
+                    assert not list((agent.home/'profiles'/identifier/'extensions').glob('*.xpi')),'Both clients have no deleted native package bytes'
+                opened,_=launch(first,token)
+                assert first.call('extensions.list',dict(profile_id=identifier,server=dict(url=base,token=token)))==[]
+                data(opened,expected='GECKO_MEMBER_AUTH')
+                stop(first)
+                peer_unchanged()
+                stop(first,peer)
+                assert all(not agent.call('status')['running'] and not agent.call('profiles.list') for agent in agents)
+                print('GECKO_TEAM_EXTENSIONS: PASS (signed preview/cancel has no spawn/upload; current edit permission, complete context, exact lease and key; native permanent install; independent member pull/newAgent/reopen; normal close invalidates old review; current-authority remove; encrypted handoff; Cookie/LocalStorage/IndexedDB/business tab/peer preserved; no local team rows)',flush=True)
+                return
 
             held = lease(member['token'])
             origin.check_delay = 2

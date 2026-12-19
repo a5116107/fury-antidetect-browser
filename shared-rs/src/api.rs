@@ -307,6 +307,15 @@ pub enum ProfileDataAction {
     CookiesImport,
     CookiesMetadata,
     SiteData,
+    ExtensionsRead,
+    ExtensionsManage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtensionContext {
+    pub bundle_version: i32,
+    pub key_generation: i32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -321,10 +330,13 @@ pub struct ProfileDataAccessRequest {
 pub struct ProfileDataAccessResponse {
     pub profile_id: Uuid,
     pub action: ProfileDataAction,
-    /// Present only for launch, computed from the current grant and exact lease.
+    /// Present for launch and extension actions, from the current grant/lease.
     /// Older services omit it; agents must never infer an unrestricted launch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch_restrictions: Option<crate::rbac::LaunchRestrictions>,
+    /// Required for extension actions: binds review to the server's session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_context: Option<ExtensionContext>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

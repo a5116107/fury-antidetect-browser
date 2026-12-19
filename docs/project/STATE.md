@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;install/deploy separate.57=28V/21P/8pending.
-AG03 AMO source Windows verified(PM38.15.14):live two-hop download/review/cancel/native install/newAgent/remove+UI1280/900/data PASS.Agent730/2oldIgnored,Desktop84,Clippy/TS PASS;Chromium native1280/900+newAgent PASS.Agent7c7ced5/Desktop8891ecee/index-Cnq5tRFX.Minimal evidence gecko-amo-artifacts.json.Next AG03 team authority/lock/encrypted native management;Linux awaits Ubuntu.Keep Docker/no shared WSL restart;no install/deploy.Fork sync main->custom/main.
-Protected deletes: two owned memory-test roots1013152B plus prior DECISIONS paths and nine dist-win/gecko-session-{upstream-*,native-source-*} samples297697B(DECISIONS2026-12-19): original native delete rejected blocked-by-policy. Host/operator releases original deletion; no alternate retry. Own fixtures reclaimed;unknownDec6 roots retained.
+AG03 Windows team extensions(PM38.15.15) verified:final Agent/Desktop/Server native1280/900+global revoke/cache fence+account flow,headed dual-Agent,local dual-core/legacy+signed/AMO all exit0;index-plR8aMAP.Agent732(2oldIgnored)/Desktop84/Shared162/realPGServer70;strict lint+TS0.TEMP owner assertion fixed;owned fixture cleanup0.Evidence:gecko-team-extensions-artifacts.json;deliver via task commit to Fork.Next original gaps:AG03 Linux(host Ubuntu),AG01-04 native-policy/Playwright.Agent owns ready source work.Keep Docker;no WSL/install/deploy.
+Protected deletes: prior DECISIONS paths plus owned fury-profile-team-oawij1ov and memory-test roots;native deletion blocked-by-policy.Host/operator releases original delete;no alternate retry.UnknownDec6 roots retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, user
@@ -50,10 +50,10 @@ Protected deletes: two owned memory-test roots1013152B plus prior DECISIONS path
   replacement/restore remains. EW22 ready-domain HTTP/token/native flows pass;
   dual-core local site API verified (§40.6). Firefox/cache dependencies remain.
 - AG01–04 startup/config/extension isolation and XPI/session/native-control Windows
-  PASS (§§38.15–.14). AG03 local/AMO signed XPI review/install/remove Win PASS(§38.15.14).
+  PASS (§§38.15–.14). AG03 local/AMO+team Win PASS(§§38.15.14–15).
   AG02 Windows PG+native two-client encrypted handoff/recovery
   PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
-  AG03 team/Linux, sensitive native-policy integration and Playwright
+  AG03 team Linux, sensitive native-policy integration and Playwright
   retain original acceptance;ordinary prefs do not implement locked policy.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.
@@ -72,7 +72,7 @@ Protected deletes: two owned memory-test roots1013152B plus prior DECISIONS path
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent/shared/Desktop/Server strict0;WinAgent730(2oldIgnored)/Desktop84 (§38.15.14),
+  Agent/shared/Desktop/Server strict0;WinAgent732(2oldIgnored)/Desktop84 (§38.15.15),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

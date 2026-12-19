@@ -253,10 +253,12 @@ def qualify_signed_gecko(args):
             reopened = agent.call('profile.launch', dict(id=peer, cdp=True, headless=not args.gecko_headed))
             def peer_restored():
                 tabs = agent.call('page.tabs', dict(id=peer, command={'action': 'list'}))['tabs']
-                return tabs[0] if len(tabs) == 1 and tabs[0]['url'] == peer_page['url'] else None
+                if len(tabs) != 1 or tabs[0]['url'] != peer_page['url']:
+                    return None
+                page = agent.call('page.read', dict(id=peer, tab_id=tabs[0]['id'], expected_run_id=reopened['run_id']))
+                return page if page['url'] == peer_page['url'] and page['title'] == peer_page['title'] else None
             tab = WAIT(peer_restored, 'Normal peer reopen restores only its own business page', 15)
-            page = agent.call('page.read', dict(id=peer, tab_id=tab['id'], expected_run_id=reopened['run_id']))
-            assert page['title'] == peer_page['title']
+            assert tab['title'] == peer_page['title']
             assert agent.call('profile.cookies.export', dict(id=peer))['cookies'] == peer_cookies
             inventory = json.loads((home / 'profiles' / peer / 'extensions.json').read_text(encoding='utf-8'))
             assert not any(row['id'] in (extension, temporary_id) for row in inventory['addons'])
@@ -783,7 +785,11 @@ def run(args):
                 agent.call('status')
                 assert contents(installed) == original, f'Original extension preserved after invalid package {index}'
                 assert [p.name for p in root.iterdir()] == [extension]
-                assert list(scratch.iterdir()) == [], 'Refused package scratch reclaimed immediately'
+                # Agent and browsers share TEMP. UUID .tmp files are not the
+                # installer's Source::new-owned staging roots; the enclosing
+                # fixture reclaims other consumers' scratch after they exit.
+                remaining = sorted(path.name for path in scratch.iterdir() if path.name.startswith('fury-ext-stage-'))
+                assert remaining == [], f'Refused package scratch reclaimed immediately: {remaining}'
             assert not (home / 'escape').exists()
             opened = agent.call('profile.launch', dict(id=profile, cdp=True, headless=True))
             installed_page(opened, extension, '1')

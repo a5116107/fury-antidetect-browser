@@ -255,7 +255,7 @@ try {
     await button('向环境添加 .crx、.zip 或文件夹…').click();
     assert.equal(await page.getByRole('checkbox',{name:'Firefox extension fixture',exact:true}).count(),0);
     assert.equal(await page.getByRole('checkbox',{name:'Extension update fixture',exact:true}).isChecked(),true);
-    await page.getByText('Firefox 支持向已停止的本地环境安装签名 XPI；确认后会临时打开目标环境并正常关闭。商店、团队和跨环境复制暂未开放。',{exact:true}).waitFor();
+    await page.getByText('Firefox 支持向已停止的本地或团队环境安装签名 XPI；确认后会临时打开目标环境并正常关闭。编辑器支持 Mozilla Add-ons 官方链接；团队修改需有编辑环境权限。跨环境复制暂未开放。',{exact:true}).waitFor();
     await button('取消').click();
     await page.reload();
     await page.locator('#profile-search').waitFor();

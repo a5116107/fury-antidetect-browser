@@ -89,14 +89,14 @@ export function useXpiInstall(profile: Profile) {
   const { ask, cancel, dialog } = useAsk();
   const pending = useRef(false);
   const generation = useRef(0);
-  useEffect(() => () => {generation.current++;cancel();}, [cancel, profile.id, profile.overrides?.core_version]);
+  useEffect(() => () => {generation.current++;cancel();}, [cancel, profile.id, profile.origin, profile.overrides?.core_version]);
   const install = async (pkg: ExtensionPackage | {storeId:string}) => {
     if (pending.current) return null;
     pending.current = true;
     const current = generation.current;
     try {
       if (!("packageB64" in pkg) && !("storeId" in pkg)) throw new Error(t("ext.xpiInvalid"));
-      const preview = await api.previewExtension(profile.id, pkg);
+      const preview = await api.previewExtension(profile.id, pkg, profile.origin);
       if (current !== generation.current) return null;
       const archive = "storeId" in pkg ? preview.package_b64 : pkg.packageB64;
       if (!archive) throw new Error(t("ext.xpiStoreInvalid"));
@@ -111,7 +111,7 @@ export function useXpiInstall(profile: Profile) {
         sites: x.content_scripts.join(", ") || t("ext.xpiNone") });
       if (await ask({title:t("ext.xpiConfirm"),detail,confirmLabel:t("pe.add"),scroll:true}) === null
         || current !== generation.current) return null;
-      return await api.installExtension(profile.id, {packageB64:archive}, {sha256:x.sha256,expectedRevision:preview.expected_revision,ack:true});
+      return await api.installExtension(profile.id, {packageB64:archive}, {sha256:x.sha256,expectedRevision:preview.expected_revision,ack:true}, profile.origin);
     } finally { pending.current = false; }
   };
   return {install, dialog};
@@ -156,6 +156,7 @@ export function PackageButtons({
       <input
         ref={file}
         type="file"
+        disabled={disabled}
         accept={gecko ? ".xpi" : ".crx,.zip"}
         style={{ display: "none" }}
         onChange={async (e) => {
@@ -173,6 +174,7 @@ export function PackageButtons({
       {!gecko && <input
         ref={folder}
         type="file"
+        disabled={disabled}
         style={{ display: "none" }}
         onChange={async (e) => {
           const list = [...(e.target.files ?? [])];

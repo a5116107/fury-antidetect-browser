@@ -134,6 +134,19 @@ impl Caller {
     }
 }
 
+/// Recheck after body streaming or a transaction's identity/profile lock wait.
+pub async fn require_live_session(
+    conn: &mut sqlx::PgConnection,
+    caller: &Caller,
+    headers: &axum::http::HeaderMap,
+) -> Result<(), ApiError> {
+    let hash = token_hash_from_headers(headers).ok_or(ApiError::Unauthenticated)?;
+    let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.user_id=$2 AND s.expires_at>clock_timestamp() AND (s.org_id IS NULL OR s.org_id=$3) AND (s.oidc_expires_at IS NULL OR s.oidc_expires_at>clock_timestamp()) AND u.disabled_at IS NULL)")
+        .bind(hash).bind(caller.user_id).bind(caller.org_id).fetch_one(conn).await?;
+    if !live { return Err(ApiError::Unauthenticated); }
+    Ok(())
+}
+
 impl FromRequestParts<Arc<AppState>> for Caller {
     type Rejection = ApiError;
 

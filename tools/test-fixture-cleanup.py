@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import runpy
 import json
+import shutil
 import socket
 import subprocess
 import sys
@@ -625,6 +626,24 @@ ConvertTo-Json -Compress -InputObject @((Owned) | ForEach-Object { $_.ProcessId 
             self.assertEqual(attempts, 19)
             self.assertIsNotNone(root)
             self.assertFalse(root.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows long-path semantics")
+    def test_long_gecko_database_paths_are_reclaimed_with_plain_caller_paths(self):
+        root = None
+        try:
+            with patch("time.sleep"), fixture_home("fury-cleanup-regression-") as name:
+                self.assertFalse(name.startswith("\\\\?\\"), "Callers retain ordinary paths")
+                root = Path(name)
+                native = Path("\\\\?\\" + name)
+                database = native / "profiles" / ("a" * 36) / "storage/default" / ("moz-extension+++" + "b" * 80) / "idb"
+                database.mkdir(parents=True)
+                journal = database / ("c" * 100 + ".sqlite-wal")
+                self.assertGreater(len(str(journal)), 260)
+                journal.write_bytes(b"released Gecko database journal")
+            self.assertFalse(root.exists(), "The fixture reclaims every long database path")
+        finally:
+            if root is not None and root.exists():
+                shutil.rmtree("\\\\?\\" + str(root))
 
     def test_permanent_cleanup_failure_is_bounded_and_visible(self):
         with self.assertWarnsRegex(ResourceWarning, "Implicitly cleaning up"):

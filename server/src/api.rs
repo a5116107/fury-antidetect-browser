@@ -3208,7 +3208,12 @@ async fn profile_data_access(
         }
     } else if request.action == ProfileDataAction::SiteData {
         if !perms.has(Perm::ManageSiteData) {return Err(ApiError::Denied(Perm::ManageSiteData));}
-    } else if !matches!(request.action, ProfileDataAction::Focus | ProfileDataAction::Launch) && !perms.has(Perm::ExportCookies) { return Err(ApiError::Denied(Perm::ExportCookies)); }
+    } else if !matches!(request.action, ProfileDataAction::Focus | ProfileDataAction::Launch | ProfileDataAction::ExtensionsRead) && !perms.has(Perm::ExportCookies) { return Err(ApiError::Denied(Perm::ExportCookies)); }
+    if request.action == ProfileDataAction::ExtensionsManage {
+        for permission in [Perm::EditProfile, Perm::RevealSecrets] {
+            if !perms.has(permission) { return Err(ApiError::Denied(permission)); }
+        }
+    }
     if request.action == ProfileDataAction::CookiesImport && !perms.has(Perm::ManageSiteData) {
         return Err(ApiError::Denied(Perm::ManageSiteData));
     }
@@ -3219,11 +3224,18 @@ async fn profile_data_access(
         .bind(profile_id).bind(caller.user_id).bind(auth::hash_token(&request.lock_token))
         .fetch_one(db.as_mut()).await?;
     if !held { return Err(ApiError::Conflict("the active environment lease changed".into())); }
+    let extension_context = if matches!(request.action, ProfileDataAction::ExtensionsRead | ProfileDataAction::ExtensionsManage) {
+        let (bundle_version, key_generation): (i32, i32) = sqlx::query_as(
+            "SELECT p.current_version,o.ork_generation FROM profiles p JOIN organizations o ON o.id=p.org_id WHERE p.id=$1 AND p.org_id=$2 AND p.deleted_at IS NULL")
+            .bind(profile_id).bind(caller.org_id).fetch_optional(db.as_mut()).await?.ok_or(ApiError::NotFound)?;
+        Some(fury_shared::api::ExtensionContext { bundle_version, key_generation })
+    } else { None };
     Ok(Json(ProfileDataAccessResponse {
         profile_id,
         action: request.action,
-        launch_restrictions: (request.action == ProfileDataAction::Launch)
+        launch_restrictions: matches!(request.action, ProfileDataAction::Launch | ProfileDataAction::ExtensionsRead | ProfileDataAction::ExtensionsManage)
             .then(|| LaunchRestrictions::for_perms(perms)),
+        extension_context,
     }))
 }
 
@@ -5095,6 +5107,17 @@ async fn upload_bundle(
         headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_string)
     };
 
+    let extension_change = match header("x-fury-data-action").as_deref() {
+        None => false,
+        Some("extensions_manage") => true,
+        Some(_) => return Err(ApiError::BadRequest("invalid bundle action".into())),
+    };
+    if extension_change {
+        for permission in [Perm::View, Perm::EditProfile, Perm::ExportCookies, Perm::RevealSecrets] {
+            if !perms.has(permission) { return Err(ApiError::Denied(permission)); }
+        }
+    }
+
     let wrapped_key = header("x-fury-wrapped-key")
         .ok_or_else(|| ApiError::BadRequest("missing x-fury-wrapped-key".into()))?;
     let sha256 = header("x-fury-sha256")
@@ -5106,6 +5129,9 @@ async fn upload_bundle(
     // the shell checked it at launch. Absent from an agent older than the
     // check, which is let through as before.
     let key_generation: Option<i32> = header("x-fury-key-generation").and_then(|v| v.parse().ok());
+    if extension_change && key_generation.is_none() {
+        return Err(ApiError::BadRequest("missing extension key generation".into()));
+    }
 
     // Holding the lock is what authorises an upload — the permission only says
     // this person may work on the profile at all.
@@ -5238,6 +5264,22 @@ async fn upload_bundle(
         )));
     }
 
+    // A long upload must still hold the exact actor/lease and management right
+    // when its version becomes visible. Hold the lease row through commit.
+    let held: Option<Uuid> = sqlx::query_scalar(
+        "SELECT profile_id FROM profile_locks WHERE profile_id=$1 AND user_id=$2 AND token_hash=$3 AND expires_at>clock_timestamp() FOR SHARE")
+        .bind(profile_id).bind(caller.user_id).bind(auth::hash_token(&lock_token))
+        .fetch_optional(&mut *tx).await?;
+    if held.is_none() { return Err(ApiError::Conflict("the active environment lease changed".into())); }
+    auth::require_live_session(&mut tx, &caller, &headers).await?;
+    let current_perms = rbac_guard::permissions_for_profile(&mut tx, caller.user_id, profile_id).await?;
+    let required: &[Perm] = if extension_change {
+        &[Perm::View, Perm::Launch, Perm::EditProfile, Perm::ExportCookies, Perm::RevealSecrets]
+    } else { &[Perm::Launch] };
+    for permission in required {
+        if !current_perms.has(*permission) { return Err(ApiError::Denied(*permission)); }
+    }
+
     let version = current + 1;
     let key = format!("{profile_id}/{version}.bundle");
     std::fs::rename(&staging, bundle_root().join(&key))
@@ -5267,7 +5309,7 @@ async fn upload_bundle(
         .bind(profile_id)
         .fetch_optional(&mut *tx)
         .await?;
-        if let Some(current) = current.filter(|c| sealed_under < *c) {
+        if let Some(current) = current.filter(|c| sealed_under < *c || (extension_change && sealed_under != *c)) {
             return Err(ApiError::Conflict(format!(
                 "this browser was opened with organisation key generation {sealed_under}, and the \
                  key has been replaced since (now {current}). What it saved would open for nobody. \

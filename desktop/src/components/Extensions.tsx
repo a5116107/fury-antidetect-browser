@@ -46,7 +46,7 @@ export function Extensions({
 
   const reload = async () => {
     try {
-      const [l, u] = await Promise.all([api.extensions(profile.id), api.profileUsage(profile.id)]);
+      const [l, u] = await Promise.all([api.extensions(profile.id, gecko ? profile.origin : undefined), api.profileUsage(profile.id)]);
       setList(l);
       setUsage(u);
     } catch (e) {
@@ -60,7 +60,6 @@ export function Extensions({
   }, [profile.id]);
 
   const install = async (pkg: ExtensionPackage) => {
-    if (gecko && profile.origin !== "local") { setError(t("core.extensionsUnsupported")); return; }
     if (running) { setError(t("ext.restartHint")); return; }
     setBusy(true);
     setError(null);
@@ -120,7 +119,7 @@ export function Extensions({
                               setBusy(true);
                               setError(null);
                               try {
-                                await api.removeExtension(profile.id, x.id);
+                                await api.removeExtension(profile.id, x.id, gecko ? profile.origin : undefined);
                                 await reload();
                               } catch (e) {
                                 setError(say(e));
@@ -142,7 +141,7 @@ export function Extensions({
               {running && <p className="hint">{t("ext.restartHint")}</p>}
               <div className="row">
                 <PackageButtons
-                  disabled={busy || running || (gecko && (profile.origin !== "local" || !!list?.some(x => /^[a-p]{32}$/.test(x.id))))}
+                  disabled={list === null || busy || running || (gecko && !!list.some(x => /^[a-p]{32}$/.test(x.id)))}
                   gecko={gecko}
                   fileLabel={busy ? t("ck.working") : t(gecko ? "ext.addXpi" : "ext.addFile")}
                   folderLabel={t("ext.addFolder")}

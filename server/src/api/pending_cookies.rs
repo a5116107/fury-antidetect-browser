@@ -222,20 +222,6 @@ async fn recover(
     Ok(())
 }
 
-async fn session(
-    conn: &mut sqlx::PgConnection,
-    caller: &Caller,
-    headers: &HeaderMap,
-) -> ApiResult<()> {
-    let hash = auth::token_hash_from_headers(headers).ok_or(ApiError::Unauthenticated)?;
-    let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.user_id=$2 AND s.expires_at>clock_timestamp() AND (s.org_id IS NULL OR s.org_id=$3) AND (s.oidc_expires_at IS NULL OR s.oidc_expires_at>clock_timestamp()) AND u.disabled_at IS NULL)")
-        .bind(hash).bind(caller.user_id).bind(caller.org_id).fetch_one(conn).await?;
-    if !live {
-        return Err(ApiError::Unauthenticated);
-    }
-    Ok(())
-}
-
 async fn inspect(
     mut db: auth::Db,
     Path(id): Path<Uuid>,
@@ -244,7 +230,7 @@ async fn inspect(
     let caller = db.caller;
     let mut tx = db.begin().await?;
     let mut ctx = context(&mut tx, &caller, id).await?;
-    session(&mut tx, &caller, &headers).await?;
+    auth::require_live_session(&mut tx, &caller, &headers).await?;
     if let Some(mut value) = load(&mut tx, id, true, false).await? {
         recover(&mut tx, &ctx, &mut value).await?;
         ctx.pending = Some(value.public(false));
@@ -288,7 +274,7 @@ async fn change(
     let caller = db.caller;
     let mut tx = db.begin().await?;
     let mut ctx = context(&mut tx, &caller, id).await?;
-    session(&mut tx, &caller, &headers).await?;
+    auth::require_live_session(&mut tx, &caller, &headers).await?;
     let detail = !matches!(&request, Request::Check { .. });
     let mut value = load(&mut tx, id, detail, false).await?;
     if let Some(record) = value.as_mut() {

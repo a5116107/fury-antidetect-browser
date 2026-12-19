@@ -131,7 +131,7 @@ async fn round_trip(env: &Env, lock: &str) -> anyhow::Result<()> {
     let base = env.current_version().await;
     let version = env
         .server
-        .push_bundle(&env.profile, &sealed, base, lock, None)
+        .push_bundle(&env.profile, &sealed, base, lock, None, None)
         .await?;
     anyhow::ensure!(
         version > base,

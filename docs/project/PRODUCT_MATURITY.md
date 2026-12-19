@@ -4410,6 +4410,90 @@ Cookie／LS／IDB 断言。自有运行／staging／内嵌构建目录随原所�
 AG03 的团队和 Linux 原验收继续开放，原始57=28V/21P/8pending不变；本次没有安装、
 部署、替换已装内核或重启共享 WSL／Docker。
 
+#### 38.15.15 AG03 团队 Firefox 扩展管理实施合同（2026-12-19）
+
+沿 AG03 原验收补齐团队环境的原包／AMO 预览、安装、清单和卸载，复用原扩展入口、
+原生 BiDi 永久安装、单环境操作锁与加密会话 pull／正常关闭／push。实现前复核：
+团队标记与 caller inline profile 均不授予本地权限；每次须由当前服务端核验账号、
+目标、有效租约、密钥代次与当前会话版本。清单／预览沿现有 View／Launch 和 Gecko
+限制 gate；安装／卸载（含全局扩展页逐环境移除）另需 EditProfile，原有 ExportCookies／RevealSecrets 原生资格
+保留。新增 data-access 动作只表达现有权限组合，不新增权限位或数据库迁移。
+
+确认绑定原包哈希、实际清单、完整环境配置、当前账号／服务、远端版本及密钥代次；
+等待期间其它机器上传、撤权、组织换钥或切换账号后旧确认失效。预览和确认各取并
+校验独立的即时租约；确认事务中租约被替换即拒绝。预览下载
+使用目标代理和现有前置代理；取消不启动、不安装、不上传、不保留锁或另建缓存。
+关闭环境的清单先同步真实远端版本；本地未发送恢复数据保留并拒绝覆盖。运行中
+清单沿真实现有租约，重新核验当前账号、限制、密钥代次与 run；运行中拒绝修改。
+全局页的团队 Firefox 清单同样走这条即时核验／pull 路径，不能仅凭调用者提供的
+id／名称读取本机团队缓存。本地单环境读取要求实际本地记录；旧团队 Chromium
+缓存展示保留，全局分组只合并已授权返回的 Firefox 项，不另建缓存或管理接口。
+
+团队安装复用原启动事务且不消费待导入 Cookie；原生正常退出后核验签名／启用／
+原包哈希或卸载缺失，再按原 base_version 加密上传。上传动作在服务端提交前复核
+权限／精确租约／登录会话／密钥代次；失败保留本地恢复与旧远端版本并释放锁。断连由原 Agent
+后台操作完成关闭。shell 复用原单目标解密和旧钥淘汰，组织密钥不进入 Agent／WebView。
+
+验收：真实可丢弃 PostgreSQL、两个 Agent／原生客户端的签名安装／重开／卸载、
+双向加密交接和 Cookie／LS／IDB／peer 保留；拒绝缺权限／旧预览／被占用／换锁／
+撤权／旧钥，取消无写入，回归本地 Gecko 和 Chromium。Linux 沿原 Ubuntu 恢复条件；
+不得将 Windows 或协议夹具结果冒充双平台完成。复核现有事务可覆盖，采用原位扩展，
+无产品依赖、并列下载器或新增团队会话管理器。本次真实双客户端证明旧解包叠加
+会保留已被远端卸载的 XPI，并在重开时复活；原快照解包仅对认证的 Gecko 原生
+extensions/*.xpi 同步删除，完整提取成功前不删，本机未知文件和账号存储保留。
+验证夹具内部使用 Windows 原生长路径回收 Firefox 扩展数据库，传给客户端的路径
+保持普通绝对路径；补充真实超 260 字符文件回归，历史宿主拒删对象不重试。
+
+Windows 实际双 Agent／可丢弃 PostgreSQL 已通过，命令退出 0，见
+`dist-win/gecko-team-extensions-final.log`：当前权限／精确租约、双向加密交接、
+真实流式上传中撤销编辑权限／替换租约／撤销登录均拒绝提交；原包安装、无写取消、失效确认、
+签名错误保留原包及远端版本、恢复后再操作、独立 Agent 重开、双端卸载及无复活、
+真实 AMO 双代理下载／确认不重取全部通过。原 Cookie／LS／IDB／业务页／独立环境
+保留；运行中清单撤销 export_cookies／reveal_secrets 或 Launch 后拒绝，恢复后可读。
+
+最新 Rust 回归 `cargo test --locked --offline -p fury-agent -p fury-desktop -p fury-shared`
+退出 0：Agent732／Desktop84／Shared162 通过，仅保留 Agent 两项原有忽略；真实 PG
+Server70 无忽略通过。Agent／Desktop／Server 严格 all-target Clippy 通过，Python
+AST／Ruff E9,F、Node 语法通过。夹具回收53项中 Windows40通过／13项 Linux 专属
+跳过；长路径回归先以 WinError145 复现，再修复通过。另查明原生扩展面板首次读
+清单与选包预览会竞争同一租约，已让两入口等清单完成、隐藏输入同样禁用；修正
+测试夹具 Cookie 写入缺失的 manage_site_data，并使用真实键盘文件选择验证。
+原生卸载进一步发现启动参数的环境 id 覆盖了扩展 id；桌面团队上下文合并明确
+排除启动 id，保留卸载调用的原生 addon id，不改变普通启动参数。
+Windows 原生1280／900两档（浅色管理器／深色编辑器及全局页）均通过：真实键盘
+选包／预览／Escape取消／安装、独立成员加密 pull／新启动、运行中权限撤销与恢复、
+成员卸载／owner 重开无复活及 Cookie 保留。整命令含同一 WebView A/B/A/B/A
+账号／组织隔离、正常 Chromium 启停和 finally 清理，退出0，见
+`dist-win/gecko-team-extensions-native.log`，最终运行绑定当前三个二进制与
+`index-plR8aMAP.js`。原非调试 Chromium 正常关闭超时、一次体检prelude返回error
+分别保留，原断言不放宽；后者增加固定check code诊断后的同条件复测退出0。
+当前 Server 的即时会话复核还由独立流式上传和 Chromium／Firefox pending Cookie
+真实锁等待撤销回归证明，后者 `dist-win/gecko-team-extensions-session-pending.log` 退出0。
+
+同一最终二进制的本地回归均退出0：`gecko-team-extensions-gecko-local.log`
+覆盖真实 AMO／签名错误保留、1280／900管理器与编辑器、新Agent／业务页／Cookie／
+LS／IDB／独立环境及卸载；`gecko-team-extensions-dual-local-boundary.log`覆盖
+Chromium更新／带登录复制／运行中保护与原生回读，Firefox旧Chromium分配移除／
+正常启停／重开、管理器／编辑器／全局页兼容边界，两档原生UI全部通过。
+补缺后的两次headless双Agent分别在正常退出／BiDi握手超时，均在目标上传断言前
+失败，日志独立保留。显式`--gecko-headed`（仅`--gecko-team-only`）沿同一已装内核
+完整通过；签名／权限／精确租约／正常关闭／数据保留断言不变。
+共享TEMP的UUID.tmp误报与安装器fury-ext-stage-*即时回收断言分开；每个拒绝包仍
+检查原包／存储不变及零安装暂存，消费者退出后检查整套fixture根已回收。
+
+全局清单补缺：旧无团队上下文 `extensions.list` 和仅传id／名称的
+`extensions.list_all` 可读本机团队Gecko缓存，新回归先红后绿。原生单环境本地读取
+要求实际本地记录；全局裸接口跳过团队原生缓存。桌面全局页复用同一即时权限／
+租约／pull流程后才合并返回，批次前后账号一致；旧团队Chromium缓存行为保留。
+引擎提示只选择严格路径，省略提示仍不会开放缓存。原生两档追加全局允许／撤权拒绝
+和本地origin拒绝团队缓存的实测；最终产物身份及历史失败均见
+`dist-win/gecko-team-extensions-artifacts.json`。
+
+本节Windows团队扩展子项完成；AG03保留Linux原验收，原57总量不变。
+交付为源码／指南／原任务状态；最小证据为dist-win内命令日志、截图和产物哈希索引；
+Cargo／Node及已装双核为复用缓存；退出的fixture与build scratch随原所有者回收。
+宿主拒删路径保持在DECISIONS，未知mu929ufi保留，不把干净Git等同历史磁盘全回收。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

@@ -1779,18 +1779,18 @@ export const api = {
   // ---- extensions and disk usage ----------------------------------------
 
   /** Installed into one profile. Identity survives cloning — see ext.rs. */
-  extensions: (profileId: string): Promise<Extension[]> =>
-    cmd<Extension[]>("extensions", { profileId }),
+  extensions: (profileId: string, origin?: Origin): Promise<Extension[]> =>
+    cmd<Extension[]>("extensions", { profileId, origin }),
   /** A package or folder chosen in the webview; XPI needs bound confirmation.
    *  Installing the same extension twice replaces it. */
-  installExtension: (profileId: string, pkg: ExtensionPackage, consent?: {sha256:string;expectedRevision:string;ack:true}): Promise<Extension & { key_source?: KeySource }> =>
-    cmd("install_extension", { profileId, ...pkg, ...consent }),
-  previewExtension: (profileId: string, source: {packageB64:string} | {storeId:string}): Promise<XpiPreview> =>
-    cmd("preview_extension", {profileId,...source}),
+  installExtension: (profileId: string, pkg: ExtensionPackage, consent?: {sha256:string;expectedRevision:string;ack:true}, origin?: Origin): Promise<Extension & { key_source?: KeySource }> =>
+    cmd("install_extension", { profileId, ...pkg, ...consent, origin }),
+  previewExtension: (profileId: string, source: {packageB64:string} | {storeId:string}, origin?: Origin): Promise<XpiPreview> =>
+    cmd("preview_extension", {profileId,...source,origin}),
   /** Every extension on this machine, grouped by id, with the profiles it is in. */
   allExtensions: (): Promise<ExtensionEverywhere[]> => cmd<ExtensionEverywhere[]>("all_extensions"),
   /** The same, counting the team profiles named here as well. */
-  allExtensionsWith: (team: { id: string; name: string }[]): Promise<ExtensionEverywhere[]> =>
+  allExtensionsWith: (team: { id: string; name: string; gecko?: boolean }[]): Promise<ExtensionEverywhere[]> =>
     cmd<ExtensionEverywhere[]>("all_extensions_with", { team }),
   /** By Web Store id into team profiles: each one's lock is taken for the
    *  download, so the package comes through that profile's proxy. */
@@ -1806,8 +1806,8 @@ export const api = {
   copyExtensionWithState: (fromProfileId: string, extId: string, profileIds: string[], withState = true): Promise<{
     extension: Extension | null; installed: string[]; skipped: { id: string; reason: string }[];
   }> => cmd("copy_extension_with_state", { fromProfileId, extId, profileIds, withState }),
-  removeExtension: (profileId: string, id: string): Promise<unknown> =>
-    cmd("remove_extension", { profileId, id }),
+  removeExtension: (profileId: string, id: string, origin?: Origin): Promise<unknown> =>
+    cmd("remove_extension", { profileId, id, origin }),
   extensionCatalogue: (): Promise<CatalogueEntry[]> => cmd("extension_catalogue"),
   /** By Web Store id, fetched through each profile's own proxy (docs/12, B). */
   installExtensionFromStore: (profileIds: string[], extId: string): Promise<StoreInstallResult> =>

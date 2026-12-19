@@ -608,7 +608,7 @@ Chromium targets independently. If an older version assigned a Chromium
 extension to Firefox, open **Extensions & disk** or the editor's **Extensions**
 tab and remove that assignment before reopening the environment.
 
-For a stopped **local Firefox** environment, open **Extensions & disk** or the
+For a stopped **local or team Firefox** environment, open **Extensions & disk** or the
 editor's **Extensions** tab and choose **Add a signed .xpi…**. Review its native
 ID, version, SHA256, declared licence, required/optional permissions, data
 collection declarations and content script sites. An undeclared licence or
@@ -636,8 +636,23 @@ using an unassigned proxy pool needs a fixed exit for this download. Fury checks
 the public Mozilla metadata against the package ID, version, size and SHA256.
 The existing review shows the official source and all declared permissions.
 Confirmation installs those exact bytes without downloading again; cancellation
-does not open the browser. Team editing, copying and Linux qualification remain
-separate work.
+does not open the browser.
+
+Team Firefox profiles use these same controls. The current server must confirm
+View and Launch plus the existing unrestricted Firefox launch rights; installing
+or removing also requires Edit environment. Requests for a stopped profile take
+their own lease and release it when finished; a running profile's inventory uses
+its existing lease and checks the current account again. Preview binds the reviewed bytes to the current actor,
+profile configuration, encrypted session version and key generation, so another
+client's saved session or a permission/key change requires fresh review. The
+browser closes normally and Fury verifies the native result before uploading the
+encrypted session. A colleague then receives the installation on their next pull.
+The global Extensions page uses these same current server checks, not a cached
+team Firefox inventory. Choosing local origin never grants access to team data.
+A rejected update retains the original XPI and remote version. An unsent session
+stays on this machine: open and close normally to complete the existing recovery
+flow before another extension change. Other running environments continue working.
+Firefox copying and Linux qualification retain their separate acceptance.
 
 For Chromium, **Extensions → Copy with login…** replaces the chosen extension
 and its storage in each selected destination. Close the source and destination

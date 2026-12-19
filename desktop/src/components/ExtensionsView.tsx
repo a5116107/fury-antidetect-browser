@@ -55,7 +55,8 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
 
   const load = useCallback(async () => {
     try {
-      setRows(await api.allExtensionsWith(profiles.filter((p) => p.origin === "team").map((p) => ({ id: p.id, name: p.name }))));
+      setRows(await api.allExtensionsWith(profiles.filter((p) => p.origin === "team")
+        .map((p) => ({ id: p.id, name: p.name, gecko: isGeckoVersion(p.overrides?.core_version) }))));
       setError(null);
     } catch (e) {
       setError(say(e));
@@ -406,7 +407,8 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
                         setError(null);
                         try {
                           for (const p of x.profiles) {
-                            await api.removeExtension(p.id, x.id);
+                            await api.removeExtension(p.id, x.id, /^[a-p]{32}$/.test(x.id)
+                              ? undefined : profiles.find(profile => profile.id === p.id)?.origin);
                           }
                           setNote(t("exv.removed", { name: x.name, n: x.profiles.length }));
                           await load();

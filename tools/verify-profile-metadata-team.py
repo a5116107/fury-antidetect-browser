@@ -133,9 +133,12 @@ def native_health(args, root, base):
                 command.append('--cookie-pending-only')
             if getattr(args,'gecko_team_native',False):
                 command.append('--gecko-team')
+                if args.gecko_extension_xpi:
+                    command.append('--gecko-extensions-only')
             native_timeout=900 if getattr(args,'gecko_team_native',False) else 480 if args.handoff else 180
             subprocess.run(command,check=True,timeout=native_timeout,env={**os.environ,'FURY_NATIVE_OWNER_PID':str(agent.desktop_pid),
                 **({'FURY_GECKO_NATIVE_HOME':str(agent.home)} if getattr(args,'gecko_team_native',False) else {}),
+                **({'FURY_GECKO_EXTENSION_XPI':str(args.gecko_extension_xpi.resolve())} if args.gecko_extension_xpi else {}),
                 **({'FURY_WORKSPACE_INDEX':str(native_index)} if native_index else {})})
             assert supplier.calls==(['text','text','text'] if args.proxy_source else ['text']),'Only explicitly requested extractions'
             assert set(front.targets)=={exit_name,'global.rrp.bestgo.work:8089'} | ({'check.invalid:80'} if args.handoff else set())
@@ -346,7 +349,9 @@ def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql, core_
     # on the identity lock, not merely before its HTTP authentication runs.
     extra=api('POST','/v1/auth/login',body=dict(email='member@example.test',password='fixture-password-strong-enough'))['token']
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        barrier=pool.submit(sql,f"BEGIN; SELECT profile_identity_lock('{profile}'); SELECT pg_sleep(2) /* fury_cookie_pending_barrier */; COMMIT;")
+        # Hold until the observed revoke commits; a two-second sleep can expire
+        # while Docker exec is still starting on a busy Windows host.
+        barrier=pool.submit(sql,f"BEGIN; SELECT profile_identity_lock('{profile}'); SELECT pg_sleep(30) /* fury_cookie_pending_barrier */; COMMIT;")
         deadline=time.monotonic()+3
         while sql("SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE l.locktype='advisory' AND l.granted AND a.query LIKE '%fury_cookie_pending_barrier%');")!='t':
             assert time.monotonic()<deadline,'Identity-lock barrier readiness'
@@ -356,9 +361,17 @@ def verify_pending_cookie_access(api, owner, stranger, member, proxy, sql, core_
             assert time.monotonic()<deadline,'Request must actually wait on the shared identity lock'
             time.sleep(.05)
         digest=hashlib.sha256(extra.encode()).hexdigest()
-        sql(f"DELETE FROM sessions WHERE token_hash=decode('{digest}','hex');")
+        try:
+            sql(f"DELETE FROM sessions WHERE token_hash=decode('{digest}','hex');")
+        finally:
+            assert sql("SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%fury_cookie_pending_barrier%' AND pid<>pg_backend_pid();")=='t'
+            try:
+                barrier.result(timeout=5)
+            except AssertionError:
+                pass  # ON_ERROR_STOP exits this deliberately cancelled owner.
+            else:
+                raise AssertionError('The barrier must still be held until the revoke is committed')
         waiting.result(timeout=5)
-        barrier.result(timeout=5)
     assert sql(f"SET ROLE fury_fixture; SELECT set_config('app.user_id','{stranger['user_id']}',false); SELECT count(*) FROM profile_cookie_pending;").splitlines()[-1]=='0','Foreign DB identity sees no opaque record either'
     # Grant expiry must use wall time after a real lock wait, not the timestamp
     # at which this transaction began. Cover both sources of effective rights.
@@ -1190,7 +1203,9 @@ if __name__=='__main__':
     p.add_argument('--pending-only',action='store_true')
     p.add_argument('--cookie-lifecycle',action='store_true')
     p.add_argument('--launch-restrictions-only',action='store_true')
+    p.add_argument('--gecko-extension-xpi',type=Path,help='Qualify signed team extension review/install/encrypted handoff/remove')
     p.add_argument('--gecko-team-only',action='store_true',help='Qualify real Firefox team authority and encrypted data handoff')
+    p.add_argument('--gecko-headed',action='store_true',help='Use visible Firefox windows for standalone team qualification')
     p.add_argument('--gecko-team-native',action='store_true',help='Include Firefox creation/permissions/handoff in the two native clients')
     p.add_argument('--cookie-pending-native',action='store_true')
     p.add_argument('--desktop',type=Path)
@@ -1203,6 +1218,10 @@ if __name__=='__main__':
     modes.add_argument('--handoff',action='store_true')
     modes.add_argument('--proxy-source',action='store_true')
     args=p.parse_args()
+    if args.gecko_extension_xpi and not (args.gecko_team_only or args.gecko_team_native):
+        p.error('--gecko-extension-xpi requires --gecko-team-only or --gecko-team-native')
+    if args.gecko_headed and not args.gecko_team_only:
+        p.error('--gecko-headed requires --gecko-team-only')
     if args.gecko_team_only and not (args.agent and args.core and args.gecko_root):
         p.error('--gecko-team-only requires --agent, --core and --gecko-root')
     if args.gecko_team_only and any((args.desktop,args.handoff,args.tasks,args.proxy_source,args.identity_only,args.pending_only,args.cookie_lifecycle,args.launch_restrictions_only,args.cookie_pending_native,args.build_ui)):

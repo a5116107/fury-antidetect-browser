@@ -39,7 +39,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
 
   const reload = async () => {
     try {
-      const [mine, all] = await Promise.all([api.extensions(profile.id), api.allExtensions()]);
+      const [mine, all] = await Promise.all([api.extensions(profile.id, gecko ? profile.origin : undefined), api.allExtensions()]);
       setList(mine);
       setElsewhere(all.filter((x) => /^[a-p]{32}$/.test(x.id) && !mine.some((m) => m.id === x.id) && x.profiles.some((p) => p.id !== profile.id)));
     } catch (e) {
@@ -111,7 +111,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
   const pastedId = gecko ? byId.trim() || null : byId.match(ID_IN_TEXT)?.[0] ?? null;
   const notHere = catalogue.filter((c) => !list?.some((x) => x.id === c.id));
   const disabled = busy || open || gecko;
-  const packageDisabled = busy || open || (gecko && (profile.origin !== "local" || !!list?.some(x => /^[a-p]{32}$/.test(x.id))));
+  const packageDisabled = list === null || busy || open || (gecko && !!list.some(x => /^[a-p]{32}$/.test(x.id)));
 
   return (
     <>
@@ -142,7 +142,7 @@ export function ProfileExtensions({ profile }: { profile: Profile }) {
                           setError(null);
                           setNote(null);
                           try {
-                            await api.removeExtension(profile.id, x.id);
+                            await api.removeExtension(profile.id, x.id, gecko ? profile.origin : undefined);
                             await reload();
                           } catch (e) {
                             setError(say(e));

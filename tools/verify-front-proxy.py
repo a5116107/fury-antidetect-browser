@@ -327,11 +327,16 @@ def fixture_core(home, root):
 def fixture_home(prefix, *, parent=None):
     """Browser descendants may release database handles after their parent exits."""
     root = Path(parent or tempfile.gettempdir()).resolve()
-    temp = tempfile.TemporaryDirectory(prefix=prefix, dir=root)
-    target = Path(temp.name).resolve()
+    native_root = str(root)
+    if os.name == 'nt' and not native_root.startswith('\\\\?\\'):
+        native_root = '\\\\?\\UNC\\' + native_root[2:] if native_root.startswith('\\\\') else '\\\\?\\' + native_root
+    # Gecko extension databases can exceed MAX_PATH. Only the cleanup owner
+    # needs the extended form; subprocesses keep the ordinary absolute path.
+    temp = tempfile.TemporaryDirectory(prefix=prefix, dir=native_root)
+    target = root / Path(temp.name).name
     assert target.parent == root and target.name.startswith(prefix), 'Cleanup stays inside the task-owned temporary directory'
     try:
-        yield temp.name
+        yield str(target)
     finally:
         # WebView can flush its DIPS/LevelDB stores after the window is gone.
         # Keep reclamation bounded, but allow up to ten seconds for that owner

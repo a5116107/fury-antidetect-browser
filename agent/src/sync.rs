@@ -164,7 +164,11 @@ impl Server {
         }
         let granted: ProfileDataAccessResponse = serde_json::from_slice(&body).map_err(|_| DataAccessError::Unavailable)?;
         if granted.profile_id != id || granted.action != action { return Err(DataAccessError::Unavailable); }
-        if action == fury_shared::api::ProfileDataAction::Launch && granted.launch_restrictions.is_none() {
+        let extension = matches!(action, fury_shared::api::ProfileDataAction::ExtensionsRead | fury_shared::api::ProfileDataAction::ExtensionsManage);
+        if (action == fury_shared::api::ProfileDataAction::Launch || extension) && granted.launch_restrictions.is_none() {
+            return Err(DataAccessError::Unavailable);
+        }
+        if extension && granted.extension_context.is_none_or(|context|context.bundle_version<0 || context.key_generation<0) {
             return Err(DataAccessError::Unavailable);
         }
         Ok(granted)
@@ -234,6 +238,7 @@ impl Server {
         base_version: i32,
         lock_token: &str,
         key_generation: Option<i32>,
+        action: Option<fury_shared::api::ProfileDataAction>,
     ) -> anyhow::Result<i32> {
         let mut req = Self::client()?
             .post(format!("{}/v1/profiles/{profile_id}/bundle", self.url))
@@ -248,6 +253,10 @@ impl Server {
         // version on the server nobody holding the new key can open.
         if let Some(g) = key_generation {
             req = req.header("x-fury-key-generation", g.to_string());
+        }
+        if let Some(action) = action {
+            anyhow::ensure!(action == fury_shared::api::ProfileDataAction::ExtensionsManage, "invalid bundle action");
+            req = req.header("x-fury-data-action", "extensions_manage");
         }
         let res = req
             .body(sealed.bytes.clone())
@@ -446,8 +455,25 @@ mod tests {
             (422, "fixture-old-protocol".into(), "unavailable"),
             (302, String::new(), "unavailable"),
         ];
+        let extension_cases = [ProfileDataAction::ExtensionsRead,ProfileDataAction::ExtensionsManage].into_iter().flat_map(|action| {
+            let valid = serde_json::json!({"profile_id":id,"action":action,"launch_restrictions":restrictions,
+                "extension_context":{"bundle_version":3,"key_generation":2}});
+            let mut cases=vec![(action,(200,valid.to_string(),"allowed"))];
+            for field in ["extension_context","launch_restrictions"] {
+                let mut missing=valid.clone();missing.as_object_mut().unwrap().remove(field);
+                cases.push((action,(200,missing.to_string(),"unavailable")));
+            }
+            for field in ["bundle_version","key_generation"] {
+                let mut bad=valid.clone();bad["extension_context"][field]=serde_json::json!(-1);
+                cases.push((action,(200,bad.to_string(),"unavailable")));
+            }
+            let mut different=valid.clone();different["action"]=serde_json::json!("launch");
+            cases.push((action,(200,different.to_string(),"unavailable")));
+            cases.push((action,(302,String::new(),"unavailable")));
+            cases
+        });
         for (action, (status, body, expected)) in export_cases.into_iter().map(|case| (export, case))
-            .chain(launch_cases.into_iter().map(|case| (launch, case))) {
+            .chain(launch_cases.into_iter().map(|case| (launch, case))).chain(extension_cases) {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
             let task = tokio::spawn(async move {

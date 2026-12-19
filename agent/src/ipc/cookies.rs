@@ -383,7 +383,7 @@ impl Agent {
         }.await;
         operation.cookie_stage("finishing", false);
         let cleanup = if opened_here {
-            self.stop_with_operation(&id, &operation).await
+            self.stop_with_operation(&id, &operation, None).await
         } else {
             Ok(json!({"stopped":false}))
         };

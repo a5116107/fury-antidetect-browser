@@ -125,6 +125,14 @@ impl Sealer<'_> {
         }
     }
 
+    /// Also verifies cached team sessions before an extension review/mutation.
+    pub(crate) fn data_key(&self, wrapped_key: &str) -> anyhow::Result<[u8; 32]> {
+        decode_key(&self.open(wrapped_key)).ok_or_else(|| {
+            anyhow::anyhow!("this bundle's key will not open here. A team profile needs the organisation key, \
+             and a personal one needs the machine that packed it")
+        })
+    }
+
     /// Whether sealing will actually seal. A vault with no keychain passes
     /// values through; a shared key always works.
     fn available(&self) -> bool {
@@ -385,12 +393,7 @@ pub fn unpack(
     if sealed.len() < MAGIC.len() + NONCE_LEN || &sealed[..MAGIC.len()] != MAGIC {
         anyhow::bail!("this is not a Fury bundle");
     }
-    let key = decode_key(&sealer.open(wrapped_key)).ok_or_else(|| {
-        anyhow::anyhow!(
-            "this bundle's key will not open here. A team profile needs the organisation key, \
-             and a personal one needs the machine that packed it"
-        )
-    })?;
+    let key = sealer.data_key(wrapped_key)?;
 
     let nonce = &sealed[MAGIC.len()..MAGIC.len() + NONCE_LEN];
     let body = &sealed[MAGIC.len() + NONCE_LEN..];
@@ -402,6 +405,30 @@ pub fn unpack(
     let mut tar_bytes = Vec::new();
     gz.read_to_end(&mut tar_bytes)?;
 
+    // A Gecko snapshot is authoritative for native XPI files. Overlaying only
+    // additions lets a remotely uninstalled package resurrect on the old client.
+    // Inspect the authenticated snapshot before writes; prune only after the
+    // complete extraction succeeds, never account storage or unknown files.
+    let mut gecko_snapshot = false;
+    let mut native_archives = std::collections::HashSet::new();
+    for entry in tar::Archive::new(tar_bytes.as_slice()).entries()? {
+        let entry=entry?;
+        let path=entry.path()?.to_path_buf();
+        anyhow::ensure!(!path.components().any(|part|matches!(part,
+            std::path::Component::ParentDir|std::path::Component::RootDir|std::path::Component::Prefix(_))),
+            "the bundle contains a path outside its directory");
+        if !entry.header().entry_type().is_file() {continue;}
+        if path==Path::new(".fury-engine") {
+            let mut engine=String::new();
+            entry.take(128).read_to_string(&mut engine)?;
+            gecko_snapshot=engine.trim()=="gecko";
+        } else if path.parent()==Some(Path::new("extensions")) {
+            if let Some(name)=path.file_name().and_then(|name|name.to_str()) {
+                native_archives.insert(name.to_owned());
+            }
+        }
+    }
+    if gecko_snapshot {crate::ext::gecko::check_layout(dest)?;}
     std::fs::create_dir_all(dest)?;
     let mut written = 0usize;
     for entry in tar::Archive::new(tar_bytes.as_slice()).entries()? {
@@ -424,6 +451,22 @@ pub fn unpack(
         entry.read_to_end(&mut buf)?;
         std::fs::write(&target, &buf)?;
         written += 1;
+    }
+    if gecko_snapshot {
+        let extensions=dest.join("extensions");
+        match std::fs::read_dir(&extensions) {
+            Ok(entries)=>for entry in entries {
+                let entry=entry?;
+                let name=entry.file_name();
+                let Some(name)=name.to_str() else {continue;};
+                if entry.file_type()?.is_file() && name.strip_suffix(".xpi").is_some_and(crate::ext::gecko::valid_id)
+                    && !native_archives.contains(name) {
+                    std::fs::remove_file(entry.path())?;
+                }
+            },
+            Err(error) if error.kind()==std::io::ErrorKind::NotFound=>{},
+            Err(error)=>return Err(error.into()),
+        }
     }
     Ok(written)
 }
@@ -535,6 +578,31 @@ mod tests {
     }
 
     #[test]
+    fn gecko_snapshot_removes_remote_uninstalled_archives_without_touching_storage() {
+        let source=dir("gecko-extensions-snapshot");
+        let dest=dir("gecko-extensions-old-client");
+        let key=[4;32];
+        let sealer=Sealer::Shared{key,vault:None};
+        std::fs::create_dir_all(source.join("extensions")).unwrap();
+        std::fs::create_dir_all(dest.join("extensions")).unwrap();
+        std::fs::create_dir_all(dest.join("storage/default/keep")).unwrap();
+        std::fs::write(source.join(".fury-engine"),b"gecko").unwrap();
+        std::fs::write(source.join("extensions/kept@example.test.xpi"),b"new-package").unwrap();
+        std::fs::write(dest.join("extensions/kept@example.test.xpi"),b"old-package").unwrap();
+        std::fs::write(dest.join("extensions/removed@example.test.xpi"),b"removed-package").unwrap();
+        std::fs::write(dest.join("extensions/readme.txt"),b"unrelated").unwrap();
+        std::fs::write(dest.join("storage/default/keep/data"),b"account-storage").unwrap();
+        let sealed=pack(&source,&sealer).unwrap();
+        assert!(unpack(&sealed.bytes,&sealed.wrapped_key,&Sealer::Shared{key:[8;32],vault:None},&dest).is_err());
+        assert!(dest.join("extensions/removed@example.test.xpi").exists());
+        unpack(&sealed.bytes,&sealed.wrapped_key,&sealer,&dest).unwrap();
+        assert!(!dest.join("extensions/removed@example.test.xpi").exists(),"A remote uninstall must survive the old client's next launch");
+        assert_eq!(std::fs::read(dest.join("extensions/kept@example.test.xpi")).unwrap(),b"new-package");
+        assert_eq!(std::fs::read(dest.join("extensions/readme.txt")).unwrap(),b"unrelated");
+        assert_eq!(std::fs::read(dest.join("storage/default/keep/data")).unwrap(),b"account-storage");
+    }
+
+    #[test]
     fn a_swapped_file_travels_in_place_of_the_profiles_own() {
         // An upload whose jar was rewritten: the bundle carries the rewritten
         // one under the old name, drops what described the old one, gains the
@@ -608,8 +676,11 @@ mod tests {
         )
         .unwrap();
 
+        let right = Sealer::Shared {key:fury_shared::keys::subkey(&ork,"fury-profile-v1","profile-a"),vault:None};
+        assert!(right.data_key(&sealed.wrapped_key).is_ok(), "A cached session still proves the supplied wrapping key");
         // A different profile in the same organisation.
         let other = fury_shared::keys::subkey(&ork, "fury-profile-v1", "profile-b");
+        assert!(Sealer::Shared {key:other,vault:None}.data_key(&sealed.wrapped_key).is_err());
         assert!(unpack(&sealed.bytes, &sealed.wrapped_key, &Sealer::Shared { key: other, vault: None }, &dir("d1")).is_err());
 
         // And a machine vault, which is what a local launch would bring.
