@@ -573,8 +573,163 @@ def native_linux(args, agent, home, server):
         click('AI assistants'); click('Model workspace')
         print('AI_LINUX_SCRIPT_REOPEN: PASS (new native shell/Agent recovers untrusted candidate; keyboard send review cancelled; version history restores original; saved data and consumed recovery independently verified)', flush=True)
 
+    def editor_zoom():
+        def inspect(operation='snapshot', **values):
+            result = subprocess.run(['node', str(HERE / 'verify-ai.mjs'), inspector, 'webkit-editor'],
+                input=json.dumps(dict(operation=operation, **values)), env=env, text=True,
+                capture_output=True, timeout=22)
+            assert result.returncode == 0, result.stderr
+            return json.loads(result.stdout)
+
+        def key(symbol):
+            linux['owned_window'](app.pid, key=symbol)
+
+        def exposed(control, label):
+            value = inspect()['controls'][control]
+            assert value and value['hit'], (label, value)
+            width = min(value['controlWidth'], 120) if value['region'] else value['controlWidth']
+            height = min(value['controlHeight'], 48) if value['region'] else value['controlHeight']
+            assert value['visibleWidth'] >= width - 2 and value['visibleHeight'] >= height - 2, (label, value)
+            return value
+
+        def reach(name, control, *, first=False, input=False, contains=False):
+            roles = (Atspi.Role.ENTRY, Atspi.Role.TEXT) if input else (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)
+            if first:
+                node = find(name, roles, contains=input or contains, dialog=True)
+                assert node.get_component_iface().grab_focus()
+            else:
+                for _ in range(100):
+                    # WebKit AT-SPI can retain a stale FOCUSED state on the
+                    # previous field. Inspect actual focus after native Tab.
+                    current = inspect()['controls'][control]
+                    if current and current['focused']:
+                        break
+                    key(0xff09)
+                else:
+                    raise AssertionError('Native keyboard does not reach ' + name)
+            # Text regions can be taller than the scrolling pane. Native
+            # accessibility scrolling exposes them after keyboard focus; for
+            # buttons WebKit's SHOWING flag may lag behind actual focus/hit.
+            if first or input:
+                node = find(name, roles, contains=input or contains, dialog=True)
+                assert node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+            assert exposed(control, name)['focused'], 'Actual WebKit focus: ' + name
+
+        def cancelled():
+            key(0xff1b)
+            wait(lambda: inspect()['confirmation'] is None, 'Escape dismisses only the confirmation', 5)
+            assert inspect()['bounds'] is not None
+
+        inspect('install')
+        count, selections = 0, 0
+        for theme, label in [('dark', 'Dark'), ('light', 'Light')]:
+            for width, height in [(900, 560), (1280, 800)]:
+                click('Settings'); click(label); click('Done')
+                click('AI assistants'); click('Model workspace')
+                old_reference = inspect()['reference']
+                click('Add connection')
+                fill('Connection name', 'Zoom connection ' + 'long-name-' * 10)
+                fill('Base URL', f'http://127.0.0.1:{server.server_port}/v1')
+                fill('Model name', 'repair'); click('Save connection'); state('Connection saved')
+                connection = agent.call('ai.connections.list')['connections'][0]['id']
+                if old_reference:
+                    assert connection != old_reference['connection_id']
+                documents = []
+                for script in (False, True):
+                    graph = dict(inputs=[], outputs=[], steps=[] if script else [dict(
+                        id=str(uuid.uuid4()), kind='wait', label='Retained graph step ' + 'long-name-' * 8, milliseconds=50)])
+                    if script:
+                        graph['script'] = dict(language='javascript', source=original,
+                            entrypoint='main', timeout_ms=30000, use_credentials=False)
+                    name = 'Zoom script fixture' if script else 'Zoom graph fixture'
+                    saved = agent.call('workflows.save', dict(id='', revision=0, name=name, notes='', graph=graph))
+                    documents.append(next(item for item in saved['items'] if item['id'] == saved['id']))
+                click('Tasks'); click('Workflows')
+                for doc in documents:
+                    script = bool(doc['draft'].get('script'))
+                    click(doc['name'])
+                    linux['capture_window'](app.pid, width, height,
+                        HERE.parent / 'dist-win/ai-workspace-linux-editor-zoom-layout.png')
+                    if script:
+                        before = len(server.calls)
+                        toggle('Script repair'); state('Model connections')
+                        wait(lambda: inspect()['choice'] == connection, 'GTK remount selects the current connection', 8)
+                        assert (inspect()['reference'] or {}).get('request_id') == (old_reference or {}).get('request_id')
+                        assert len(server.calls) == before, 'Remounting does not resend the retained task'
+                        selections += 1
+                        click('Prepare script message'); click('Review and send'); click('Review and send', dialog=True)
+                        state('Completed'); click('Preview script changes')
+                    for zoom in (1, 1.5, 2):
+                        inspect('zoom', zoom=zoom)
+                        def settled_bounds():
+                            value = inspect()['bounds']
+                            narrow = (value['right'] - value['x']) / zoom <= 980
+                            return value if not narrow or value['columns'] == 'block' else None
+                        bounds = wait(settled_bounds, 'GTK zoom container-query layout settles', 5)
+                        print('AI_EDITOR_ZOOM_BOUNDS:', json.dumps(dict(theme=theme, script=script, requestedZoom=zoom, **bounds)), flush=True)
+                        assert bounds['x'] >= -1 and bounds['y'] >= -1
+                        assert bounds['right'] <= bounds['width'] + 1 and bounds['bottom'] <= bounds['height'] + 1
+                        assert bounds['canvasHeight'] >= 80
+                        if (bounds['right'] - bounds['x']) / zoom <= 980:
+                            assert bounds['columns'] == 'block'
+                        reach('Workflow name', 'name', first=True, input=True)
+                        reach('Description', 'notes', input=True)
+                        if script:
+                            reach('Script source', 'source', input=True)
+                            assert inspect()['source'] == original
+                            reach('Prepare script message', 'prepare'); key(0xff0d)
+                            reach('Review and send', 'send'); key(0xff0d)
+                            find(original.strip(), contains=True, dialog=True)
+                            find('Cancel', (Atspi.Role.PUSH_BUTTON,), dialog=True)
+                            exposed('cancel', 'Cancel send')
+                            before = len(server.calls)
+                            cancelled()
+                            assert len(server.calls) == before
+                            previous = (inspect()['reference'] or {}).get('request_id')
+                            click('Review and send'); click('Review and send', dialog=True)
+                            wait(lambda: (inspect()['reference'] or {}).get('request_id') != previous,
+                                 'GTK independently confirmed request has a new receipt', 10)
+                            state('Completed'); click('Preview script changes')
+                            find('Script changes').get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+                            exposed('diff', 'Script diff')
+                            linux['capture_window'](app.pid, width, height,
+                                HERE.parent / f'dist-win/ai-workspace-linux-editor-zoom-{theme}-{width}-{zoom}-diff.png')
+                            reach('Keep version and apply draft', 'apply'); key(0xff0d)
+                            find('Cancel', (Atspi.Role.PUSH_BUTTON,), dialog=True)
+                            exposed('cancel', 'Cancel apply'); cancelled()
+                            snapshot = inspect()
+                            assert snapshot['source'] == original and snapshot['controls']['apply']['focused']
+                            retained = document(doc['name'])
+                            assert not retained['versions'] and retained['draft']['script']['source'] == original
+                        else:
+                            reach('Retained graph step', 'step', contains=True)
+                            label_bounds = inspect()['step']
+                            assert label_bounds['scroll'] <= label_bounds['width'] + 1
+                            assert label_bounds['right'] <= label_bounds['actions'] + 1
+                            reach('Remove step', 'remove')
+                            linux['capture_window'](app.pid, width, height,
+                                HERE.parent / f'dist-win/ai-workspace-linux-editor-zoom-{theme}-{width}-{zoom}-graph.png')
+                            reach('Close', 'close')
+                        count += 1
+                        print(f'AI_LINUX_EDITOR_ZOOM: PASS {theme}/{width}/{zoom * 100}%/{"script" if script else "graph"} keyboard, confirmation cancel, no source/version writes', flush=True)
+                    reach('Close', 'close', first=True); key(0xff1b)
+                    wait(lambda: inspect()['bounds'] is None, 'Escape closes the GTK workflow editor', 5)
+                    assert find(doc['name'], (Atspi.Role.PUSH_BUTTON,)).get_state_set().contains(Atspi.StateType.FOCUSED)
+                    inspect('zoom', zoom='')
+                    assert document(doc['name'])['draft'] == doc['draft']
+                    agent.call('workflows.delete', dict(id=doc['id'], revision=doc['revision']))
+                click('AI assistants'); click('Model workspace')
+                click('Remove connection'); click('Remove connection', dialog=True)
+                state('Add your model connection to start.')
+                assert agent.call('profiles.list') == [] and not agent.call('farm.list')['farms']
+                assert library() == dict(items=[], recoveries=[])
+        assert count == 24 and selections == 4 and len(server.calls) == 16
+        assert all(not body.get('tools') and body.get('max_tokens') == 4096 for _, body, _ in server.calls)
+        print('AI_LINUX_EDITOR_ZOOM: PASS (24/24)', flush=True)
+        print('AI_LINUX_MODEL_SELECTION: PASS (4/4; retained receipt, no automatic resend)', flush=True)
+
     with (home / 'desktop.log').open('wb') as log:
-        for phase in range(2):
+        for phase in range(1 if args.editor_zoom else 2):
             try:
                 if phase:
                     agent.stop()
@@ -585,7 +740,9 @@ def native_linux(args, agent, home, server):
                 click('Done')
                 click('AI assistants')
                 click('Model workspace')
-                if not phase:
+                if args.editor_zoom:
+                    editor_zoom()
+                elif not phase:
                     state('Add your model connection to start.')
                     click('Add connection')
                     fill('Connection name', 'Native model ' + 'long-name-' * 10)
@@ -697,6 +854,13 @@ def native_linux(args, agent, home, server):
                     print('AI_LINUX_NATIVE_REOPEN: PASS (same durable receipt; no resend/duplicate; MCP retained; confirmed key/connection removal)', flush=True)
             except BaseException:
                 if app and app.poll() is None:
+                    if args.editor_zoom:
+                        with contextlib.suppress(Exception):
+                            probe = subprocess.run(['node', str(HERE / 'verify-ai.mjs'), inspector, 'webkit-editor'],
+                                input=json.dumps(dict(operation='snapshot')), env=env, text=True,
+                                capture_output=True, timeout=22)
+                            assert probe.returncode == 0, probe.stderr
+                            (HERE.parent / 'dist-win/editor-zoom-linux-failed.json').write_text(probe.stdout, encoding='utf-8')
                     with contextlib.suppress(Exception):
                         linux['capture_window'](app.pid, 1280, 800, HERE.parent / 'dist-win/ai-workspace-linux-failure.png')
                 raise
@@ -797,11 +961,11 @@ def main():
     parser.add_argument('--desktop', type=Path)
     parser.add_argument('--build-ui', action='store_true')
     parser.add_argument('--virtual-display', action='store_true')
-    parser.add_argument('--editor-zoom', action='store_true', help='Windows native workflow/script editor keyboard and zoom matrix')
+    parser.add_argument('--editor-zoom', action='store_true', help='Native workflow/script editor keyboard and zoom matrix')
     parser.add_argument('--live', action='store_true', help='Explicit selected service JSON via stdin; credentials never in arguments')
     args = parser.parse_args()
     if args.editor_zoom:
-        assert os.name == 'nt' and args.desktop and not args.live, 'Editor zoom uses the Windows native desktop fixture'
+        assert args.desktop and not args.live, 'Editor zoom uses the isolated native desktop fixture'
     args.agent = args.agent.resolve()
     if args.desktop:
         args.desktop = args.desktop.resolve()
@@ -833,6 +997,8 @@ def main():
                 command.extend(['--desktop', str(args.desktop)])
             if args.virtual_display:
                 command.append('--virtual-display')
+            if args.editor_zoom:
+                command.append('--editor-zoom')
             process = subprocess.Popen(command, env=env, start_new_session=True)
             try:
                 assert process.wait(timeout=700 if args.desktop else 150) == 0, 'Isolated Linux AI acceptance'

@@ -22,6 +22,7 @@ export function WorkflowEditor({initial,recovery,onClose,onSaved,onTrial}:{initi
  const [retention,setRetention]=useState<{state:"idle"|"waiting"|"saving"|"retained"|"error";time?:number;error?:string}>({state:recovery?"retained":"idle",time:recovery?.updated_ms});
  const [managing,setManaging]=useState(false);
  const [modelLoaded,setModelLoaded]=useState(false);
+ const [layout,setLayout]=useState<"wide"|"compact"|"narrow">("wide");
  const [writer]=useState(()=>new WorkflowRecoveryWriter(api.workflows,initial,recovery));
  const closing=useRef(false),alive=useRef(true),autoFailed=useRef(false);const copyOnly=!!recovery?.document_id&&!initial.id&&!document.id;
  const dirty=document.id?JSON.stringify(draft)!==saved:!!(draft.name||draft.notes||nodes.length||graph.inputs.length||graph.outputs.length||!!script||draft.reset_trust);
@@ -44,6 +45,14 @@ export function WorkflowEditor({initial,recovery,onClose,onSaved,onTrial}:{initi
  const keepEditing=()=>{setLeaving(false);requestAnimationFrame(()=>{if(leaveFocus.current?.isConnected)leaveFocus.current.focus();else modal.current?.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)')?.focus();});};
  const close=()=>{if(lock.current)return;if(leaving){keepEditing();return;}if(dirty){leaveFocus.current=window.document.activeElement as HTMLElement|null;setLeaving(true);return;}void perform(discardAndClose);};
  const modal=useProxyDialog(close);
+ useEffect(()=>{
+  const element=modal.current;if(!element)return;
+  // GTK WebKit can compare zoomed container-query widths against unzoomed
+  // thresholds. clientWidth keeps the existing breakpoints in actual CSS px.
+  const measure=()=>setLayout(element.clientWidth<=980?"narrow":element.clientWidth<=1100?"compact":"wide");
+  const observer=new ResizeObserver(measure);observer.observe(element);measure();
+  return()=>observer.disconnect();
+ },[modal]);
  const select=(id:string)=>{setSelected(id);setTab("step");requestAnimationFrame(()=>modal.current?.querySelector<HTMLElement>(".wfInspector")?.scrollIntoView({block:"nearest"}));};
  const perform=async(fn:()=>Promise<unknown>)=>{
   if(lock.current)return;lock.current=true;setBusy(true);setProblem(null);setNotice(null);
@@ -108,7 +117,7 @@ export function WorkflowEditor({initial,recovery,onClose,onSaved,onTrial}:{initi
  });
  const undo=()=>{setHistory(old=>!old.past.length?old:{past:old.past.slice(0,-1),present:old.past.at(-1)!,future:[old.present,...old.future].slice(0,50)});restoreEditorFocus();};
  const redo=()=>{setHistory(old=>!old.future.length?old:{past:[...old.past,old.present].slice(-50),present:old.future[0],future:old.future.slice(1)});restoreEditorFocus();};
- return <>{dialog}{managing&&<WorkflowRecoveryManager excludeId={writer.recoveryId} onClose={()=>{setManaging(false);void checkpoint(true);}}/>}<div className="scrim" onMouseDown={e=>{if(e.target===e.currentTarget)close();}}><section className={`modal wfEditor${script?" wfScriptEditor":""}`} ref={modal} role="dialog" aria-modal="true" aria-labelledby="wf-editor-title" onKeyDown={e=>{
+ return <>{dialog}{managing&&<WorkflowRecoveryManager excludeId={writer.recoveryId} onClose={()=>{setManaging(false);void checkpoint(true);}}/>}<div className="scrim" onMouseDown={e=>{if(e.target===e.currentTarget)close();}}><section className={`modal wfEditor${script?" wfScriptEditor":""}`} data-layout={layout} ref={modal} role="dialog" aria-modal="true" aria-labelledby="wf-editor-title" onKeyDown={e=>{
   const target=e.target as HTMLElement;if(!(target instanceof HTMLInputElement)&&!(target instanceof HTMLTextAreaElement)&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();if(!busy)e.shiftKey?redo():undo();}
  }}>
   <header className="modalHead wfEditorHead"><div><h2 id="wf-editor-title">{t(!document.id&&document.source?"wf.filePreview":"wf.edit")}</h2><p className="taskHint" role="status">{t(dirty?"wf.unsaved":"wf.saved")} · {document.versions.length?t("wf.versionLabel",{n:document.versions.at(-1)!.number}):t("wf.noVersion")}</p></div><div className="wfHistoryButtons"><button disabled={busy||!history.past.length} onClick={undo}>{t("wf.undo")}</button><button disabled={busy||!history.future.length} onClick={redo}>{t("wf.redo")}</button></div></header>

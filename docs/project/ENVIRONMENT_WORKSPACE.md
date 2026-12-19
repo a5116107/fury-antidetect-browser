@@ -3201,3 +3201,69 @@ Agent为f1842882a8b47717d401c93261a10aaed1f4a041d84e0844ab63e1d41a400c32。
 完整回归仍用ai-workspace-windows-runtime.log；无新增依赖、平行实现或临时入口。
 本轮夹具、连接、原生窗口、Agent、监听及构建暂存已由原finally回收，安装设置
 摘要不变。历史拒删路径继续保留；Linux同矩阵在Ubuntu恢复后续验，不重启Docker。
+
+Linux续验沿同一`verify-ai --editor-zoom`入口和原生AT-SPI驱动，复用已资格私有
+Docker／X11／DBus／Secret Service及现有嵌入页，不重启共享WSL或另建依赖树。
+图形／脚本×两主题×900／1280×100／150／200%共24组，普通键盘完成发送确认
+取消、完整差异、独立应用取消、Escape及焦点返回，Agent独立读回原稿／版本／
+无任务执行。Windows／GTK共享现有观察器和几何／控件可达量测，实际操作仍走各自
+原生控件；旧连接回执与新连接的四组重挂载检查保持原合同。先实测原UI，发现真实
+失败再原位修复，不以DOM强制点击、隐藏溢出或跳过小窗口关闭该子观察。
+
+原GTK复现1280／150%下弹窗CSS宽821／clientWidth820，而`@container(max-width:
+980px)`仍为grid；等待五秒仍同值，900／150%则正常。仅替换该编辑器的断点判定：
+沿现有980／1100阈值用真实未缩放clientWidth观察布局，移除旧container规则，不
+保留两套相互覆盖的响应实现。正常宽屏仍双栏，窄幅仍原单栏／滚动／控件样式；
+新增observer随编辑器卸载断开。最终用两平台24组原生矩阵验证，不将检测绕过作修复。
+
+#### 44.22.1 Linux闭环与双平台新产物复验（2026-12-19）
+
+同一最终UI `index-C9Pe__L-.js`分别嵌入Windows／GTK，两个平台各24组全部通过；
+Linux四组移除／重建连接后重挂载保留旧request_id、选中新connection_id且不发送，
+只有普通独立确认才新增请求。实际本地模型服务共16次请求，每次无tools且4096
+上限；所有取消不新增请求、不改原稿／版本，未创建环境或运行脚本。每个文档关闭
+后键盘焦点回到原开门按钮，Agent独立读回原草稿、空版本／无恢复缓冲／无执行任务。
+1280／150%实际CSS宽821时原grid现为block，100%宽1180保留grid；900／200%
+脚本差异、图形长名与删除按钮均经真实键盘、可见范围和截图核对，不隐藏整区溢出。
+
+```text
+python -B tools/verify-ai.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --editor-zoom
+# 每种主题／尺寸／缩放／图形或脚本逐项输出，共24项：
+AI_WINDOWS_EDITOR_ZOOM: PASS ...
+AI_WINDOWS_MODEL_SELECTION: PASS ...  # 共4项
+AI_NATIVE_DATA: PASS
+AI_NATIVE_CLEANUP: PASS
+docker exec -e FURY_WORKSPACE_INDEX=/workspace/dist-win/ai-workspace-linux-index.html fury-linux-verify python3 -B tools/verify-ai.py --agent /cache/target/debug/fury-agent --desktop /cache/target/debug/fury-desktop --editor-zoom --virtual-display
+AI_LINUX_EDITOR_ZOOM: PASS (24/24)
+AI_LINUX_MODEL_SELECTION: PASS (4/4; retained receipt, no automatic resend)
+AI_NATIVE_DATA: PASS
+AI_NATIVE_CLEANUP: PASS
+LINUX_X11_CLEANUP: PASS
+node --test tools/test-workflows.mjs tools/test-webkit-native.mjs
+tests 25; pass 25; fail 0
+```
+
+两平台再跑不带`--editor-zoom`的原完整入口均exit0：真实原生模型配置／确认／MCP、
+停止／限流／未知结果、脚本完整审阅／非法与超限候选／20版本上限失败保留、正常
+桌面及Agent重启／原稿恢复／历史还原／连接删除全部通过，finally及安装设置摘要
+检查通过。Node观察器与原Windows量测共享同一几何／控件可达函数；实际GTK输入
+和Tab从X11发送，不以页面脚本点击、focus或填值冒充原生。AT-SPI的FOCUSED／SHOWING
+在实际Tab后会陈旧，控件已聚焦且独立hit通过仍可能未报SHOWING；普通按钮以实际
+键盘焦点＋同WebKit命中／完整尺寸核对，超长源码仍原生滚动后核对有效可读区域。
+旧类状态失败、离屏前置搜索及诊断键冲突日志单独保留，未放宽产品权限／确认。
+
+复用Windows锁定依赖只构建一次UI，两平台原target缓存构建Desktop，无新增依赖
+或并列编辑器。TS严格unused、Python E9,F、Node语法、前端构建与diff全部通过；
+服务源码未改，复用PM§38.24.5最终Agent Win739／Linux747及strict0，不重复重测。
+最终Desktop SHA256：Windows
+`05771907aada39c84ed8a96ec1a4c556f74cd06311102d3e218460b840bd6969`，Linux
+`10da6852ff10f2e0228402cbe64968067a93a34c4e5ae5f58922fb655216a9fa`。
+Agent保持Windows `2065e5ef…`／Linux `7b1774a9…`。旧container名称／规则已在实际
+源码归零；仅保留本节失败历史，不加fallback或新TODO。
+
+最小证据为dist-win/editor-zoom-{linux,windows}-runtime.log、
+editor-zoom-ai-{linux,windows}-regression.log、editor-zoom-focused-tests.log、
+editor-zoom-linux-container-query-failed.{log,json}、原明暗矩阵截图及两平台构建日志。
+可写fixture、连接、Agent／窗口、X11／DBus和监听均已退出回收；兼容缓存与必要产物
+保留，历史拒删路径不重试。此处完成EW24编辑器原生子观察，不把整个EW24／AG17
+或依赖它的安装交付改为done；全局仍57=30V／19P／8pending。

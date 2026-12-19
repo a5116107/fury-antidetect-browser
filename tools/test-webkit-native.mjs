@@ -71,14 +71,17 @@ test('reject endpoints outside the fixture loopback', async () => {
   await assert.rejects(evaluateWebKit('http://192.0.2.1:80', 'true'), /owned loopback/);
 });
 
-test('health CLI accepts matching loaded source and preserves stale/error/unknown-operation failures', async () => {
+for (const [script, mode, stale, error, operation] of [
+  ['verify-health.mjs', '--webkit', /real matching GTK embedded UI/, /No native page errors/, /Known health inspection operation/],
+  ['verify-ai.mjs', 'webkit-editor', /actual matching GTK editor/, /No editor page errors/, /Known editor inspection operation/],
+]) test(`${script} CLI preserves matching-source, stale, page-error and unknown-operation results`, async () => {
   const root = await mkdtemp(join(tmpdir(), 'fury-webkit-test-')), index = join(root, 'index.html');
   await writeFile(index, '<script type="module" src="/assets/index-fixture.js"></script>');
   try {
     for (const scenario of ['valid', 'stale-entry', 'page-error', 'unknown-operation']) {
       const value = {scripts:[`/assets/${scenario === 'stale-entry' ? 'index-stale.js' : 'index-fixture.js'}`], errors:scenario === 'page-error' ? ['fixture page failure'] : []};
       await fixture('valid', async endpoint => {
-        const child = spawn(process.execPath, [fileURLToPath(new URL('./verify-health.mjs', import.meta.url)), endpoint, '--webkit'],
+        const child = spawn(process.execPath, [fileURLToPath(new URL('./' + script, import.meta.url)), endpoint, mode],
           {env:{...process.env, FURY_WORKSPACE_INDEX:index}, windowsHide:true});
         let stdout = '', stderr = '';
         child.stdout.on('data', data => stdout += data);
@@ -89,7 +92,7 @@ test('health CLI accepts matching loaded source and preserves stale/error/unknow
         if (scenario === 'valid') {assert.equal(code,0,stderr); assert.deepEqual(JSON.parse(stdout),value);}
         else {
           assert.equal(code,1,stderr);
-          assert.match(stderr, scenario === 'stale-entry' ? /real matching GTK embedded UI/ : scenario === 'page-error' ? /No native page errors/ : /Known health inspection operation/);
+          assert.match(stderr, scenario === 'stale-entry' ? stale : scenario === 'page-error' ? error : operation);
         }
       }, value);
     }

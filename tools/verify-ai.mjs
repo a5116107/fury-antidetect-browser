@@ -7,7 +7,64 @@ import {readFileSync} from 'node:fs';
 import {randomInt} from 'node:crypto';
 import {evaluateWebKit} from './webkit-native.mjs';
 
+function workflowBounds(el) {
+  if (!el) return null;
+  const r=el.getBoundingClientRect(),columns=el.querySelector('.wfEditorColumns'),canvas=columns.getBoundingClientRect();
+  return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:innerWidth,height:innerHeight,canvasHeight:canvas.height,columns:getComputedStyle(columns).display,
+    cssWidth:getComputedStyle(el).width,clientWidth:el.clientWidth,zoom:getComputedStyle(document.documentElement).zoom,container:getComputedStyle(el).containerType};
+}
+
+function exposedControl(el) {
+  if (!el) return null;
+  const r=el.getBoundingClientRect();let left=Math.max(0,r.left),top=Math.max(0,r.top),right=Math.min(innerWidth,r.right),bottom=Math.min(innerHeight,r.bottom);
+  for(let parent=el.parentElement;parent;parent=parent.parentElement){const style=getComputedStyle(parent),rect=parent.getBoundingClientRect();
+    if(/auto|scroll|hidden|clip/.test(style.overflowX)){left=Math.max(left,rect.left);right=Math.min(right,rect.right);}
+    if(/auto|scroll|hidden|clip/.test(style.overflowY)){top=Math.max(top,rect.top);bottom=Math.min(bottom,rect.bottom);}
+    if(style.position==='fixed')break;
+  }
+  const target=document.elementFromPoint((left+right)/2,(top+bottom)/2);
+  return {focused:document.activeElement===el,hit:!!target&&(el===target||el.contains(target)),region:el.matches('textarea,pre'),visibleWidth:right-left,visibleHeight:bottom-top,controlWidth:r.width,controlHeight:r.height};
+}
+
+function stepLabelBounds(el) {
+  return el && {width:el.clientWidth,scroll:el.scrollWidth,right:el.getBoundingClientRect().right,actions:el.closest('.wfStepHead').querySelector('.wfStepActions').getBoundingClientRect().left};
+}
+
+function workflowEditorSnapshot(bounds,exposure,stepBounds) {
+  const editor=document.querySelector('.wfEditor'),ask=document.querySelector('.askScrim [role=dialog]');
+  const buttons=[...editor?.querySelectorAll('button')??[]],button=name=>buttons.find(el=>el.textContent.trim()===name);
+  const controls={name:editor?.querySelector('.wfEditorMeta input'),notes:editor?.querySelector('.wfEditorMeta label:last-child input'),
+    source:editor?.querySelector('.wfScriptSource'),step:editor?.querySelector('.wfStepSelect'),remove:editor?.querySelector('.wfStepActions button:last-child'),
+    prepare:button('Prepare script message'),send:button('Review and send'),diff:editor?.querySelector('pre[aria-label="Script changes"]'),
+    apply:button('Keep version and apply draft'),close:editor?.querySelector('.wfEditorFoot button'),
+    cancel:[...ask?.querySelectorAll('button')??[]].find(el=>el.textContent.trim()==='Cancel')};
+  return {bounds:bounds(editor),controls:Object.fromEntries(Object.entries(controls).map(([key,el])=>[key,exposure(el)])),
+    step:stepBounds(editor?.querySelector('.wfStep strong')),source:controls.source?.value??null,confirmation:ask?.innerText??null,
+    choice:editor?.querySelector('.modelWorkspace select')?.value??null,reference:JSON.parse(localStorage.getItem('fury.ai.latest')||'null'),
+    activeText:document.activeElement?.textContent?.trim(),scripts:[...document.querySelectorAll('script[type=module]')].map(el=>el.getAttribute('src')),
+    errors:window.__editorErrors??[]};
+}
+
 const [endpoint,mode,,baseUrl,theme='dark']=process.argv.slice(2);
+if(mode==='webkit-editor'){
+  const request=JSON.parse(readFileSync(0,'utf8'));
+  const operations={
+    install:`(() => {window.__editorErrors=[];addEventListener('error',e=>window.__editorErrors.push(e.message));addEventListener('unhandledrejection',e=>window.__editorErrors.push(String(e.reason)));return true;})()`,
+    snapshot:`(${workflowEditorSnapshot})(${workflowBounds},${exposedControl},${stepLabelBounds})`,
+    zoom:`(() => {document.documentElement.style.zoom=${JSON.stringify(String(request.zoom??''))};return true;})()`,
+  };
+  assert.ok(Object.hasOwn(operations,request.operation),'Known editor inspection operation');
+  if(request.operation==='zoom')assert.ok(['',1,1.5,2].includes(request.zoom),'Only the agreed editor zoom matrix');
+  const result=await evaluateWebKit(endpoint,operations[request.operation]);
+  if(request.operation==='snapshot'){
+    const index=process.env.FURY_WORKSPACE_INDEX||new URL('../desktop/dist/index.html',import.meta.url);
+    const entry=readFileSync(index,'utf8').match(/src="\/assets\/([^"/]+\.js)"/)?.[1];
+    assert.ok(entry,'Expected embedded Vite entry exists');
+    assert.deepEqual(result.scripts,['/assets/'+entry],'Inspect the actual matching GTK editor');
+    assert.deepEqual(result.errors,[],'No editor page errors or unhandled rejections');
+  }
+  console.log(JSON.stringify(result));process.exit(0);
+}
 if(mode==='webkit-layout'){
   const metrics=await evaluateWebKit(endpoint,`({
     viewport:innerWidth,root:document.documentElement.scrollWidth,
@@ -41,7 +98,7 @@ try {
     const width=await page.evaluate(()=>innerWidth),original='export async function main(ctx) { return {result:1}; }\n';
     const workflows=(action,params={})=>invoke('workflows',{action,params});
     const editor=page.getByRole('dialog',{name:'Edit workflow',exact:true});
-    const graph=script=>({inputs:[],outputs:[],steps:script?[]:[{id:crypto.randomUUID(),kind:'wait',label:'Retained graph step',milliseconds:50}],...(script?{script:{language:'javascript',source:original,entrypoint:'main',timeout_ms:30000,use_credentials:false}}:{})});
+    const graph=script=>({inputs:[],outputs:[],steps:script?[]:[{id:crypto.randomUUID(),kind:'wait',label:'Retained graph step '+'long-name-'.repeat(8),milliseconds:50}],...(script?{script:{language:'javascript',source:original,entrypoint:'main',timeout_ms:30000,use_credentials:false}}:{})});
     const documents=[];
     for(const script of [false,true]){
       const saved=await workflows('save',{id:'',revision:0,name:script?'Zoom script fixture':'Zoom graph fixture',notes:'',graph:graph(script)});
@@ -55,15 +112,7 @@ try {
     if(retainedReference)assert.notEqual(connectionId,retainedReference.connection_id,'The old receipt refers to the removed connection');
     const hit=async(locator,name)=>{
       await locator.scrollIntoViewIfNeeded();
-      const result=await locator.evaluate(el=>{
-        const r=el.getBoundingClientRect();let left=Math.max(0,r.left),top=Math.max(0,r.top),right=Math.min(innerWidth,r.right),bottom=Math.min(innerHeight,r.bottom);
-        for(let parent=el.parentElement;parent;parent=parent.parentElement){const style=getComputedStyle(parent),rect=parent.getBoundingClientRect();
-          if(/auto|scroll|hidden|clip/.test(style.overflowX)){left=Math.max(left,rect.left);right=Math.min(right,rect.right);}
-          if(/auto|scroll|hidden|clip/.test(style.overflowY)){top=Math.max(top,rect.top);bottom=Math.min(bottom,rect.bottom);}
-          if(style.position==='fixed')break;
-        }
-        const target=document.elementFromPoint((left+right)/2,(top+bottom)/2);return {focused:document.activeElement===el,hit:!!target&&(el===target||el.contains(target)),region:el.matches('textarea,pre'),visibleWidth:right-left,visibleHeight:bottom-top,controlWidth:r.width,controlHeight:r.height};
-      });
+      const result=await locator.evaluate(exposedControl);
       const width=result.region?Math.min(result.controlWidth,120):result.controlWidth,height=result.region?Math.min(result.controlHeight,48):result.controlHeight;
       assert.ok(result.hit&&result.visibleWidth>=width-2&&result.visibleHeight>=height-2,`${name} is reachable: ${JSON.stringify(result)}`);return result;
     };
@@ -90,7 +139,7 @@ try {
         }
         for(const zoom of [1,1.5,2]){
           await page.evaluate(value=>document.documentElement.style.zoom=String(value),zoom);
-          const bounds=await editor.evaluate(el=>{const r=el.getBoundingClientRect(),columns=el.querySelector('.wfEditorColumns'),canvas=columns.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:innerWidth,height:innerHeight,canvasHeight:canvas.height,columns:getComputedStyle(columns).display};});
+          const bounds=await editor.evaluate(workflowBounds);
           console.log('AI_EDITOR_ZOOM_BOUNDS:',JSON.stringify({theme,width,script,zoom,...bounds}));
           assert.ok(bounds.x>=-1&&bounds.y>=-1&&bounds.right<=bounds.width+1&&bounds.bottom<=bounds.height+1,'Workflow editor stays inside the window');
           assert.ok(bounds.canvasHeight>=80,'The workflow canvas remains available');
@@ -116,7 +165,7 @@ try {
           }else{
             const step=editor.locator('.wfStep').first();
             await tabTo(step.locator('.wfStepSelect'),'Workflow step');
-            const label=await step.locator('strong').evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,right:el.getBoundingClientRect().right,actions:el.closest('.wfStepHead').querySelector('.wfStepActions').getBoundingClientRect().left}));
+            const label=await step.locator('strong').evaluate(stepLabelBounds);
             assert.ok(label.scroll<=label.width+1&&label.right<=label.actions+1,`Step label stays clear of actions: ${JSON.stringify(label)}`);
             await tabTo(step.getByRole('button',{name:'Remove step',exact:true}),'Remove step');
             await page.screenshot({path:resolve(`dist-win/ai-workspace-windows-editor-zoom-${theme}-${width}-${zoom}-graph.png`)});

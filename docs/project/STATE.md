@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG13 Linux full native UI/layout/queue+158/159 and final Windows whole command exit0;actual IPv6 endpoint/Cookie/mirror/Python callers fixed red/green.Agent Win739/Linux747+strict0,2oldIgnored;cleanup63 Win44/Linux48 pass;observer12+Linux AI whole PASS.PM38.24.5 binds hashes/logs;Win ack-close timeout separately retained,serial retry passed,no deadline change.Next commit/Fork then EW24 Linux editor zoom;AG13 physical2host waits access.Container c9bc1010 private bridge/live cryptography41/cache fd68170 retained for next Linux check.No WSL restart/install/core replacement.
+AG13 child a919d94 Fork verified;Agent Win739/Linux747 strict0.EW24 editor Win24/Linux24+selection4 each PASS,final two-OS whole AI commands exit0;index-C9Pe__L-.GTK1280/150% real client820 old query grid fixed by in-place980/1100 clientWidth observer;old rules removed.25 tests/strictTS/Ruff PASS.EW44.22.1 binds artifacts.Next sync verified change,then AG14 Linux rotation/combined frontier.AG13 physical2host waits access;no install/WSL restart.Container c9bc1010 stopped/auto-removed;owned native processes0;cache fd68170+volume retained.
 Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion blocked-by-policy.Host releases original delete;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -63,7 +63,7 @@ Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion
   sessions and revoke/offline/reconnect proof, not merely local config switches.
 - AG11 verified: service two OS + selected actual model/native task (§§38.21–22.2).
   AG12 verified:Win/Linux model/script/version/recovery+themes900/1280 PASS (§38.23.2).
-  EW24 zoom24/24 Windows PASS;Linux original zoom matrix remains (EW§44.22).
+  EW24 editor zoom24/24 and selection4/4 both OS PASS (EW§44.22.1).
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
   AG15 dual-core image/

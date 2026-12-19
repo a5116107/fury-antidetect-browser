@@ -5375,3 +5375,13 @@ Linux续验在大量本机连接压力下观察到Chromium IPv4 bind失败后监
 曾将完整Agent测试与真实双核UI矩阵同时运行，12个套接字夹具报EADDRINUSE；独立保存health-agent-full-linux-port-failed.log，串行后Linux747／Windows739均通过，原2项ignored保持，两平台严格Clippy退出0。不把串行通过当普遍端口压力已解决，亦不将真实IPv6监听误认为全部失败的唯一原因。Linux完整原生命令及共享AI整入口已通过，最终产物和原命令见PM38.24.5。AG13仍保留原物理两机迁移验收；无共享WSL重启、安装／部署或真实数据操作，历史拒删对象保持保护。
 
 最终Windows原生命令在全部UI检查后的一次浏览器语言变更轮停止中，Browser.close已acknowledged、10秒内进程未退，原合同正确返回ck.cleanupFailed。原生完整失败及Agent分类日志单独保留为health-list-shared-windows-stop-failed.log与health-runtime-windows-stop-failed.log；没有修改关闭期限、成功定义或独立进程回归。停止Linux重负载并行后同一最终产物／命令完整退出0，仅证明串行复验通过，不声称偶发根因已查明；原失败及限制在PM38.24.5继续显式保留。
+
+## 2026-12-19 EW24 GTK缩放断点闭环
+
+原24组编辑器矩阵迁入既有verify-ai原生Linux入口后，真实1280／150%弹窗CSS宽821.333／client820，却未命中原980px容器断点；等待5秒仍grid。该环境900缩放和Windows相同组合正常，保留实际JSON／截图，不将其扩展成所有WebKit版本结论。沿原WorkflowEditor以生命周期内ResizeObserver观察真实clientWidth，原980／1100阈值切换原样式；移除container属性和两条旧查询，未并列覆盖、隐藏整区、增依赖或改变确认／权限。卸载disconnect。
+
+原Windows与Linux消费端共用原WebKit观察器及几何／命中量测，GTK使用AT-SPI／X11普通操作。实际Tab后AT-SPI的FOCUSED／SHOWING可陈旧；用同WebKit独立核对实际键盘焦点、命中及完整可见尺寸，不让旧状态在按钮已焦点可见时阻止下一操作；长文本区域仍原生滚动核对。原诊断字段重名、离屏前置搜索与旧断点红测分开留证，未以改断言代替修复。
+
+最终index-C9Pe__L-两平台各24组及各4次旧回执／新连接选择全部通过，Linux真实服务恰16请求、取消和重挂载无多发，Agent独立读回原稿／空版本／无任务执行。两平台原完整AI／脚本／恢复命令均exit0，TS严格unused、25项前端与观察器测试、Python静态及Node语法通过，最终产物身份与命令在ENVIRONMENT_WORKSPACE44.22.1。服务源码沿AG13同一已验产物；不改安装、不重启共享WSL，原全局57=30V／19P／8pending保持。
+
+本轮最后消费者退出后按完整ID核对专用容器c9bc1010、只余sleep/init再正常stop。首个即时读回赶在auto-remove完成前仍见对象，后续只读已确认不存在，没有第二次删除或强制rm；现有命名缓存fury-linux-verify-cache与fd68170镜像保留。宿主实际无本轮health／AI夹具原生进程；其它容器、真实服务、历史拒删路径保持原位，不将Git干净或容器退出量化成全部磁盘释放。
