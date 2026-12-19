@@ -372,7 +372,7 @@ def native_linux(args, agent, home, server):
     app = None
     observed = []
 
-    def find(name, roles=None, contains=False, dialog=False):
+    def find(name, roles=None, contains=False, dialog=False, enabled=True, text_only=False):
         def locate():
             assert app.poll() is None, 'Owned GTK model desktop stays running'
             try:
@@ -394,9 +394,10 @@ def native_linux(args, agent, home, server):
                         title = content
                     if title:
                         observed.append((title, node.get_role_name()))
-                    if (name in (title, content) or contains and (name in title or name in content)) and (not roles or node.get_role() in roles):
+                    if ((name in (title, content) or contains and (name in title or name in content))
+                            and (not roles or node.get_role() in roles) and (not text_only or node.get_text_iface())):
                         states = node.get_state_set()
-                        if roles and not states.contains(Atspi.StateType.ENABLED):
+                        if enabled and roles and not states.contains(Atspi.StateType.ENABLED):
                             continue
                         if dialog:
                             ancestor = node
@@ -423,7 +424,7 @@ def native_linux(args, agent, home, server):
         assert node.get_action_iface().do_action(0)
 
     def fill(name, value):
-        node = find(name, (Atspi.Role.ENTRY, Atspi.Role.PASSWORD_TEXT, Atspi.Role.TEXT))
+        node = find(name, (Atspi.Role.ENTRY, Atspi.Role.PASSWORD_TEXT, Atspi.Role.TEXT), contains=name == 'Script source')
         linux['type_input'](app.pid, node, value)
 
     def state(name):
@@ -441,6 +442,136 @@ def native_linux(args, agent, home, server):
         fill('Model name', model)
         click('Save connection')
         wait(lambda: agent.call('ai.connections.list')['connections'][0]['model'] == model, 'GTK model edit persisted', 8)
+
+    def text(name):
+        roles = (Atspi.Role.ENTRY, Atspi.Role.TEXT) if name in ('Script source', 'Message') else None
+        return Atspi.Text.get_text(find(name, roles, contains=name == 'Script source', text_only=True).get_text_iface(), 0, -1)
+
+    def toggle(name):
+        # WebKit exposes native <summary> as UNKNOWN, not a push button.
+        assert find(name).get_component_iface().grab_focus()
+        linux['owned_window'](app.pid, key=0xff0d)
+
+    original = 'export async function main(ctx) { return {result:1}; }\n'
+    replacement = original.replace('result:1', 'result:2')
+
+    def library():
+        return agent.call('workflows.list')
+
+    def document(name):
+        return next(item for item in library()['items'] if item['name'] == name)
+
+    def capture_script(stage, width, height, theme):
+        picture = HERE.parent / f'dist-win/ai-workspace-linux-script-{stage}-{theme}.png'
+        linux['capture_window'](app.pid, width, height, picture)
+        # Resizing can reflow the two editor columns before the requested
+        # panel. Scroll after layout; a nonblank source-only image is not proof.
+        target = find('Script changes' if stage == 'diff' else 'Model connections')
+        assert target.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+        linux['capture_window'](app.pid, width, height, picture)
+        subprocess.run(['node', str(HERE / 'verify-ai.mjs'), inspector, 'webkit-layout', str(home), '', theme], check=True, timeout=20)
+
+    def script_flow():
+        def graph(source):
+            return dict(inputs=[], outputs=[], steps=[], script=dict(language='javascript', source=source,
+                        entrypoint='main', timeout_ms=30000, use_credentials=False))
+
+        for name in ('AI repair fixture', 'AI repair version limit'):
+            agent.call('workflows.save', dict(id='', revision=0, name=name, notes='', graph=graph(original)))
+        limited = document('AI repair version limit')
+        for index in range(20):
+            agent.call('workflows.save', dict(id=limited['id'], revision=limited['revision'], name=limited['name'],
+                       notes='', graph=graph(original + f'// retained version {index}\n')))
+            limited = document(limited['name'])
+            agent.call('workflows.publish', dict(id=limited['id'], revision=limited['revision']))
+            limited = document(limited['name'])
+        agent.call('workflows.save', dict(id=limited['id'], revision=limited['revision'],
+                   name=limited['name'], notes='', graph=graph(original)))
+        click('Tasks'); click('Workflows')
+
+        def open_script(name):
+            click(name); toggle('Script repair'); state('Model connections')
+
+        def send_script():
+            click('Prepare script message')
+            before = len(server.calls)
+            click('Review and send')
+            find(original.strip(), contains=True, dialog=True)
+            click('Review and send', dialog=True)
+            wait(lambda: len(server.calls) > before, 'GTK script request reaches the actual fixture', 12)
+            state('Completed')
+
+        def apply():
+            click('Keep version and apply draft'); click('Keep version and apply draft', dialog=True)
+
+        open_script(limited['name']); edit('repair'); send_script(); click('Preview script changes'); apply()
+        state('Up to 20 published versions are retained. Remove an unused version before publishing another.')
+        limited = document(limited['name'])
+        assert len(limited['versions']) == 20 and limited['draft']['script']['source'] == original
+        assert text('Script source') == original and replacement.strip() in text('Script changes')
+        linux['owned_window'](app.pid, key=0xff1b)
+        find('Search workflows', (Atspi.Role.ENTRY, Atspi.Role.TEXT))
+        print('AI_LINUX_SCRIPT_FAILURE: PASS (actual 20-version retention failure preserves original and candidate diff)', flush=True)
+
+        open_script('AI repair fixture')
+        fill('Script source', '// ' + '界' * 12000); click('Prepare script message')
+        state('This script exceeds the model message limit. Edit a smaller script before preparing a repair.')
+        assert document('AI repair fixture')['draft']['script']['source'] == original
+        fill('Script source', original); edit('repair_bad'); click('Prepare script message')
+        prepared = text('Message')
+        assert original.strip() in prepared
+        toggle('Script repair'); toggle('Script repair')
+        assert text('Message') == prepared, 'Collapsed Linux panel retains prepared input'
+        before = len(server.calls)
+        click('Review and send'); find(original.strip(), contains=True, dialog=True); click('Cancel', dialog=True)
+        assert len(server.calls) == before and text('Message') == prepared
+        send_script(); click('Preview script changes')
+        state('Expected a JSON object with only a nonempty source string of at most 48 KiB. The script has not changed.')
+        assert text('Script source') == original and not document('AI repair fixture')['versions']
+        edit('repair_truncated'); send_script()
+        preview = find('Preview script changes', (Atspi.Role.PUSH_BUTTON,), enabled=False)
+        assert not preview.get_state_set().contains(Atspi.StateType.SENSITIVE), 'Truncated Linux response never enables apply'
+        edit('repair'); send_script(); fill('Script source', original + '// edited while reviewing\n')
+        preview = find('Preview script changes', (Atspi.Role.PUSH_BUTTON,), enabled=False)
+        assert not preview.get_state_set().contains(Atspi.StateType.SENSITIVE)
+        state('The script has changed. Prepare and review a new request before applying a result.')
+        fill('Script source', original); send_script(); click('Preview script changes')
+        changes = text('Script changes')
+        assert '-' + original.strip() in changes and '+' + replacement.strip() in changes
+        capture_script('diff', 900, 560, 'light')
+        click('Keep version and apply draft'); click('Cancel', dialog=True)
+        assert not document('AI repair fixture')['versions'] and text('Script source') == original
+        apply()
+        state('Original version retained; replacement kept as an untrusted draft. Use version history to restore the original.')
+        retained = document('AI repair fixture')
+        assert len(retained['versions']) == 1 and retained['versions'][0]['graph']['script']['source'] == original
+        assert retained['draft']['script']['source'] == original and text('Script source') == replacement
+        recovery = next(item for item in library()['recoveries'] if item['name'] == retained['name'])
+        buffer = agent.call('workflows.recovery.read', dict(id=recovery['id'], revision=recovery['revision']))['recovery']
+        assert buffer['content']['graph']['script']['source'] == replacement and buffer['content']['reset_trust']
+        assert not retained.get('script_trust') and not agent.call('farm.list')['farms']
+        print('AI_LINUX_SCRIPT_REPAIR: PASS (native prepare/collapse/full review/cancel; oversize/malformed/truncated/stale refusal; full diff; separate apply; original version and untrusted recovery independently read back; no execution)', flush=True)
+
+    def script_reopen():
+        click('Tasks'); click('Workflows'); click('Review and recover')
+        assert text('Script source') == replacement
+        toggle('Script repair'); state('Model connections'); click('Prepare script message')
+        field = find('Message', (Atspi.Role.ENTRY, Atspi.Role.TEXT))
+        assert field.get_component_iface().grab_focus()
+        linux['owned_window'](app.pid, key=0xff0d, modifiers=(0xffe3,))
+        find(replacement.strip(), contains=True, dialog=True); click('Cancel', dialog=True)
+        capture_script('recovery', 1280, 800, 'dark')
+        toggle('Published versions'); click('Use as draft'); click('Use as draft', dialog=True)
+        assert text('Script source') == original
+        click('Save draft')
+        wait(lambda: not any(item['name'] == 'AI repair fixture' for item in library()['recoveries']),
+             'GTK restored draft consumes its recovery', 10)
+        restored = document('AI repair fixture')
+        assert restored['draft']['script']['source'] == original == restored['versions'][0]['graph']['script']['source']
+        assert not restored.get('script_trust')
+        click('Close'); find('Search workflows', (Atspi.Role.ENTRY, Atspi.Role.TEXT))
+        click('AI assistants'); click('Model workspace')
+        print('AI_LINUX_SCRIPT_REOPEN: PASS (new native shell/Agent recovers untrusted candidate; keyboard send review cancelled; version history restores original; saved data and consumed recovery independently verified)', flush=True)
 
     with (home / 'desktop.log').open('wb') as log:
         for phase in range(2):
@@ -521,6 +652,11 @@ def native_linux(args, agent, home, server):
                     send('Retained GTK final receipt after native shell and Agent restart')
                     state('Completed')
                     print('AI_LINUX_NATIVE_FAILURES: PASS (stop, config revocation, rate limit, partial unknown and separately confirmed new task)', flush=True)
+                    selector = find('Choose a connection', (Atspi.Role.COMBO_BOX,))
+                    assert selector.get_component_iface().grab_focus()
+                    for key in (0xff50, 0xff54, 0xff0d):
+                        linux['owned_window'](app.pid, key=key)
+                    find('Edit connection', (Atspi.Role.PUSH_BUTTON,))
                     for theme, label in [('dark', 'Dark'), ('light', 'Light')]:
                         click('Settings')
                         click(label)
@@ -536,7 +672,9 @@ def native_linux(args, agent, home, server):
                             linux['capture_window'](app.pid, width, height, HERE.parent / f'dist-win/ai-workspace-linux-{theme}-{width}-composer.png')
                             subprocess.run(['node', str(HERE / 'verify-ai.mjs'), inspector, 'webkit-layout', str(home), '', theme], check=True, timeout=20)
                     print('AI_LINUX_NATIVE_LAYOUT: PASS (dark/light, 900/1280, native keyboard and rendered GTK captures)', flush=True)
+                    script_flow()
                 else:
+                    script_reopen()
                     before = len(server.calls)
                     state('The receipt is retained; full conversation text is no longer in memory.')
                     state('Completed')
@@ -598,7 +736,7 @@ def run_desktop(args):
             assert len(agent.call('profiles.list')) == (0 if args.editor_zoom else 1), 'Only explicitly confirmed tools create profiles'
             assert agent.call('ai.connections.list')['connections'] == [], 'Native connection removal persisted'
             assert all(path == '/v1/chat/completions' for path, _, _ in server.calls)
-            if os.name == 'nt' and not args.editor_zoom:
+            if not args.editor_zoom:
                 repairs = [body for _, body, _ in server.calls if body['model'].startswith('repair')]
                 assert len(repairs) >= 5, 'Native script flow actually used the model service'
                 assert all(not body.get('tools') and body.get('max_tokens') == 4096 for body in repairs)
@@ -697,7 +835,7 @@ def main():
                 command.append('--virtual-display')
             process = subprocess.Popen(command, env=env, start_new_session=True)
             try:
-                assert process.wait(timeout=400 if args.desktop else 150) == 0, 'Isolated Linux AI acceptance'
+                assert process.wait(timeout=700 if args.desktop else 150) == 0, 'Isolated Linux AI acceptance'
             finally:
                 if process.poll() is None:
                     os.killpg(process.pid, signal.SIGTERM)

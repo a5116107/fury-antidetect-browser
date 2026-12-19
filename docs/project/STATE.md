@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
-Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=29V/20P/8pending.
-AG03 verified Win/Linux:GNU sparse IDB omission+non-debug SIGHUP data loss fixed.Dual-Agent/encrypted handoff/GTK1280+900/local signed+AMO/restart/data PASS;final session84159 exit0.Next commit AG03,then AG12 Linux900px overflow red+script recovery gap.Own container fury-linux-verify(ec53a7ab),image fd68170+python3-cryptography41.0.7;cache fury-linux-verify-cache.No core replacement/WSL restart;preserve Docker services.Stop own container after checks;retain cache.AG01/02 policy+AG04 Playwright open.
+Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
+7658afc AG03 delivered.AG12 Win/Linux full model/script/recovery+2themes900/1280 PASS;WebKit long-option paint fixed at select only.Final sessions73482/20081 exit0.Next AG13 Linux baseline qualification.Own container fury-linux-verify(ec53a7ab),image fd68170+python3-cryptography41.0.7;cache fury-linux-verify-cache.No core replacement/WSL restart;preserve Docker services.Stop own container after checks;retain cache.AG01/02 policy+AG04 Playwright open.
 Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion blocked-by-policy.Host releases original delete;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -15,8 +15,8 @@ Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion
   recovery/shell retry (§37.2) pass. Manual backups only, as chosen.
 - EW26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/EW11–14/EW21/EW22
   (10); pending EW23–26 (4). [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md)
-  §§38.1/39.1 retains original acceptance. AG original17: verified AG03/06/07/08/11/16 (6), partial
-  AG01/02/05/09/12/13/14 (7), pending AG04/AG10/AG15/AG17 (4); see PM §38.5.
+  §§38.1/39.1 retains original acceptance. AG original17: verified AG03/06/07/08/11/12/16 (7), partial
+  AG01/02/05/09/13/14 (6), pending AG04/AG10/AG15/AG17 (4); see PM §38.5.
 - PV5/PV6 protocol/import/exit-country grouping were verified, installed and Fork-
   delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/
   locks/revocation/rotation and same-WebView A/B/A/B/A account/org isolation passed
@@ -62,8 +62,8 @@ Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.
 - AG11 verified: service two OS + selected actual model/native task (§§38.21–22.2).
-  AG12 partial: Win script/version/recovery and EW24 zoom24/24 PASS (§38.23.1/EW§44.22).
-  Linux conversation/failures PASS;900px overflow reproduced;native script recovery open.
+  AG12 verified:Win/Linux model/script/version/recovery+themes900/1280 PASS (§38.23.2).
+  EW24 zoom24/24 Windows PASS;Linux original zoom matrix remains (EW§44.22).
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   local/team list explanations and fixture recovery pass (§38.24.3). Linux/two-host open.
   AG15 dual-core image/

@@ -5545,6 +5545,58 @@ Agent为f1842882a8b47717d401c93261a10aaed1f4a041d84e0844ab63e1d41a400c32。
 可复用的Fury／GTK Linux容器，不启动新容器、不重启共享WSL。AG12保持partial，
 仅最终Linux布局及脚本修复原生观察待宿主恢复Ubuntu后执行。57项仍28V/18P/11pending。
 
+#### 38.23.2 AG12 Linux 原生与最终双平台验收闭合（2026-12-19）
+
+复用§38.15.15同一Linux容器／GTK／Secret Service／Agent及构建缓存，不再以Ubuntu
+HCS等待泛化阻塞。Linux真实对话／停止／撤销／429／断连／重开及移除通过后，原
+WebKit只读测量在900px重现工作区696／scroll771：select实际宽696，长option内部
+绘制仍溢出，单加ellipsis未解决。仅在原`.modelWorkspace select`约束内部overflow
+并显示ellipsis，不隐藏工作区／section，不改值、权限或下拉选择。两主题900／1280
+工作区无横溢出，选择器宽度不超父容器；实际键盘重新选择连接与发送仍通过。
+保留最初横溢出及单加ellipsis无效的诊断，不把截图非空替代布局断言。
+
+原verify-ai.py Linux分支现同Windows一样执行完整脚本合同：普通Tasks／Workflows
+进入准备消息、全文预览取消、收起再展开保留、UTF-8超限／空source JSON／截断／
+源码并发变化拒绝、完整差异与独立应用取消／确认。20份真实发布版本触发原上限，
+原稿和20版本不变、候选差异仍可读。成功应用后沿真实IPC独立读回原版本／原稿和
+reset_trust候选；原生桌面与Agent正常退出再启动，Review and recover恢复候选，
+键盘发送确认取消，再由原Published versions恢复原稿并保存。新Agent独立读回
+原稿／版本一致、无信任／残余恢复点／自动执行任务；所有repair请求tools为空且
+max_tokens4096。未加产品存储、API、依赖或并列备份。
+
+GTK的原生summary被WebKit暴露为UNKNOWN，验证器用真实焦点＋Return展开，不伪造
+button或DOM赋值；脚本字段的推导名称包含源码，限定可编辑角色查找，避免误读同名
+section。Windows复测在恢复后的快捷键确认处先失败；验证器随后等待原发送按钮
+实际启用并核对完整恢复源码，再在该输入按Control+Enter，保持预览／取消断言。
+原失败日志单独保留，未据此推定产品根因，未更改发送权限或重复提交。隔离父进程
+等待由400调整为700秒覆盖新增Linux脚本旅程，停止／模型超时等产品期限不变。
+
+最终同一UI入口`index-DC_kDYGp.js`，Linux Desktop SHA256
+`19d599e3297fc7212fa9de72e25fb4ccfbb7c7b4574d329b158ef58c8487fd43`，
+Windows Desktop `b4d1605b95773c9bc6ba34c78bba636668f0b53285d870869cbad63646fbc592`。
+`python -B tools/verify-ai.py --agent … --desktop …`两平台最终整命令exit0，Linux
+加`--virtual-display`；证据为`ai-workspace-{linux,windows}-runtime.log`、原diff／
+recovery／主题截图及`ai-workspace-artifacts.json`的闭环段。实际输出：
+
+```text
+AI_LINUX_NATIVE_LAYOUT: PASS
+AI_LINUX_SCRIPT_FAILURE: PASS
+AI_LINUX_SCRIPT_REPAIR: PASS
+AI_LINUX_SCRIPT_REOPEN: PASS
+AI_WINDOWS_SCRIPT_REOPEN: PASS
+AI_SCRIPT_DATA: PASS
+AI_NATIVE_DATA: PASS
+AI_NATIVE_CLEANUP: PASS
+```
+
+原工作流12项、外部助手accessibility／capture-context、TS严格unused、Python
+AST／Ruff E9,F与Node语法通过。Rust源码未改，复用已匹配的§38.15.15回归／Clippy；
+Windows锁定Node依赖构建UI后供两平台嵌入，不为Linux可选Rollup缺失重装依赖树。
+实际模型推理仍由§38.22.2独立证据证明，本地SSE不冒称真实模型。原指南／权限语义
+未变，无新增使用入口；EW24原Linux缩放矩阵及AG13物理两机不随AG12关闭。
+AG12原验收verified，57=30V／19P／8pending，AG17=7V／6P／4pending。自有夹具均
+finally回收，安装、部署、共享WSL与历史保护对象未动。
+
 ### 38.24 AG13 本机稳定字段基线合同（2026-12-18）
 
 扩展原health采集／Report／加密profile_health历史，不新增探针、外部端点、数据库

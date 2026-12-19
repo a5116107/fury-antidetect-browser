@@ -22,7 +22,11 @@ if(mode==='webkit-layout'){
         const outer=JSON.parse(event.data);
         if(outer.method==='Target.targetCreated'&&!target){
           target=outer.params.targetInfo.targetId;await call('Inspector.enable');await call('Page.enable');await call('Inspector.initialized');
-          resolve(await call('Runtime.evaluate',{returnByValue:true,expression:`JSON.stringify({viewport:innerWidth,root:document.documentElement.scrollWidth,scrollers:[...document.querySelectorAll('.modelWorkspace,.modelWorkspace *')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).map(el=>({tag:el.tagName,cls:el.className,width:el.clientWidth,scroll:el.scrollWidth,right:el.getBoundingClientRect().right,overflow:getComputedStyle(el).overflowX}))})`}));
+          resolve(await call('Runtime.evaluate',{returnByValue:true,expression:`JSON.stringify({
+            viewport:innerWidth,root:document.documentElement.scrollWidth,
+            selects:[...document.querySelectorAll('.modelWorkspace select')].map(el=>({width:el.getBoundingClientRect().width,parent:el.parentElement.clientWidth,overflow:getComputedStyle(el).overflowX})),
+            scrollers:[...document.querySelectorAll('.modelWorkspace,.modelWorkspace *')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).map(el=>({tag:el.tagName,cls:el.className,width:el.clientWidth,scroll:el.scrollWidth,right:el.getBoundingClientRect().right,overflow:getComputedStyle(el).overflowX}))
+          })`}));
         }
         const message=outer.method==='Target.dispatchMessageFromTarget'?JSON.parse(outer.params.message):outer,request=pending.get(message.id);
         if(request){pending.delete(message.id);message.error?request.reject(Error(message.error.message)):request.resolve(message.result);}
@@ -30,6 +34,7 @@ if(mode==='webkit-layout'){
     });
     const metrics=JSON.parse(result.result.value);console.log('AI_LINUX_WEBKIT_LAYOUT:',JSON.stringify(metrics));
     assert.ok(metrics.root<=metrics.viewport+1,'No root horizontal overflow');
+    assert.ok(metrics.selects.every(el=>el.width<=el.parent+1),'Long connection selectors stay within their parent');
     assert.ok(!metrics.scrollers.some(el=>el.cls==='modelWorkspace settings'&&el.scroll>el.width+1),'Model workspace has no horizontal overflow');
   }finally{clearTimeout(timeout);socket.close();}
   process.exit(0);
@@ -301,7 +306,10 @@ try {
     const row=page.locator('.wfRecoveryList > li').filter({hasText:'AI repair fixture'});await row.getByRole('button',{name:'Review and recover',exact:true}).click();
     const editor=page.getByRole('dialog',{name:'Edit workflow',exact:true}),source=editor.getByRole('textbox',{name:'Script source',exact:true});assert.equal(await source.inputValue(),replacement);
     await editor.locator('.wfModelPanel > summary').click();await area.getByRole('heading',{name:'Model connections',exact:true}).waitFor();
-    await area.getByRole('button',{name:'Prepare script message',exact:true}).click();await area.getByLabel('Message',{exact:true}).focus();await page.keyboard.press('Control+Enter');
+    await area.getByRole('button',{name:'Prepare script message',exact:true}).click();
+    await area.locator('.modelComposerActions > button:not(:disabled)').waitFor();
+    assert.ok((await area.getByLabel('Message',{exact:true}).inputValue()).includes(replacement.trim()));
+    await area.getByLabel('Message',{exact:true}).press('Control+Enter');
     assert.ok((await confirmation().innerText()).includes('result:2'));await cancel();
     await area.getByRole('heading',{name:'Model connections',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:resolve('dist-win/ai-workspace-windows-script-recovery-dark.png')});
     await editor.locator('.wfVersionHistory > summary').click();await editor.getByRole('button',{name:'Use as draft',exact:true}).click();await approve('Use as draft');assert.equal(await source.inputValue(),original);

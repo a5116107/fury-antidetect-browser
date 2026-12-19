@@ -5345,3 +5345,11 @@ Agent731（两项原有忽略）／Desktop84／Shared162、真实可丢弃PG Ser
 GTK夹具读取未命名静态文本的Text接口，文件选择只填聚焦输入；离屏但可见控件滚动后操作，隐藏／禁用仍拒绝。WebKit扁平布局按真实行序和y定位AMO，再独立读回所删精确包与保留原包。包文件落盘不等于安装事务完成，Remove实际启用后再发动作；先前禁用点击与operationBusy失败保留。一次native Quit已acknowledged却未在10秒退出的失败未再现，原期限与断言未放宽，不推定根因。
 
 最终Linux本地签名／实际AMO／1280+900／新Agent／卸载重开与数据、双平台团队流式撤权／精确租约／换钥／加密交接和Linux两原生客户端均exit0，finally资源已回收。最终产物哈希与命令见原gecko-team-extensions-artifacts.json闭环补充，原失败分开保留。AG03原验收闭合；57=29V／20P／8pending，AG17=6V／7P／4pending；AG01／02原生敏感锁定策略及AG04 Playwright不随之关闭。AG12Linux已实测对话通过、900px长连接选择器横溢出，仍在原任务修复，不再泛称等待Ubuntu。
+
+## 2026-12-19 AG12 Linux脚本／恢复闭环与长选择器绘制
+
+沿原§38.22–23合同复用同一Linux任务容器、Secret Service、AT-SPI和SSE夹具。最终WebKit实际select宽696／父宽696而祖先scroll771，已有网格minmax和width约束不是缺失原因；单加text-overflow:ellipsis仍红。只在原select裁剪内部绘制并显示ellipsis后两主题900／1280及真实键盘选择通过，不对工作区／section整体overflow:hidden掩盖问题。保留原始／无效修复诊断；未加依赖或自绘替代下拉框。
+
+原Linux验证分支补齐Windows同等脚本差异／独立应用／20版本上限保留／正常重启恢复／版本还原，数据经实际Agent独立读回，未信任候选、无执行任务、repair请求无tools且4096上限均断言。WebKit把summary暴露为UNKNOWN，原生焦点＋Return操作；推导名称含源码的输入限定可编辑角色，不误读同名section。Windows恢复后直接快捷键的旧验证先超时，最终改等原发送按钮实际启用、核对完整输入并在该输入按快捷键，同一完整命令通过；未更改产品发送边界或放松独立确认。原失败另存。
+
+UI由现有锁定Windows依赖构建一次后两平台嵌入；不因Linux缺可选Rollup模块重装共享node_modules。最终两平台整命令exit0，Linux的完整脚本数据／恢复、模型界面、清理及独立新Agent读回通过；Windows原全部流程与page/network errors0通过。源码／UI／二进制／原命令和截图见既有ai-workspace-artifacts.json闭环段，Rust服务未改，匹配回归直接复用。AG12 verified；57=30V／19P／8pending，AG17=7V／6P／4pending。真实模型证据沿§38.22.2独立保留；EW24Linux缩放矩阵、AG13两机及安装／部署权限不随之关闭。

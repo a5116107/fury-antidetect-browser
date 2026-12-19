@@ -3571,6 +3571,7 @@ button.profileFavorite[aria-pressed=true] { color:var(--accent-hover); }
 .modelEditor form { display:grid; gap:var(--s-3); }
 .modelEditor label:not(.check), .modelWorkspace label:has(> select) { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s-2); min-width:0; }
 .modelEditor input:not([type=checkbox]), .modelWorkspace select { width:100%; min-width:0; max-width:100%; }
+.modelWorkspace select { overflow:hidden; text-overflow:ellipsis; }
 .modelDestination { white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; }
 .modelResponse,.modelPending pre { white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; max-height:340px; overflow:auto; font:inherit; line-height:1.65; margin:var(--s-3) 0; }
 .modelPending { padding:var(--s-3); border:1px solid var(--line-strong); border-radius:var(--r); }
