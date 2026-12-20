@@ -19,6 +19,13 @@ pub struct Client {
     shared: std::sync::Arc<Session>,
     pub browser_version: Option<String>,
 }
+
+enum Diagnostic {
+    Network,
+    Console,
+    Har(crate::browse::har::Fields),
+}
+
 impl Client {
     pub async fn connect(ws: &str) -> Result<Self> {
         // Only the registry lookup is global. A slow browser must not hold up
@@ -66,14 +73,58 @@ impl Client {
     pub async fn actions(&mut self, context: &str, actions: Value) -> Result<Value> {
         self.connection().lock().await.actions(context, actions).await
     }
-    pub(crate) async fn sample_network(&mut self, context: &str, duration: std::time::Duration) -> Result<Value> {
-        self.connection().lock().await.sample_network(context, duration).await
+    pub(crate) async fn sample_network(
+        &mut self,
+        context: &str,
+        duration: std::time::Duration,
+    ) -> Result<Value> {
+        self.sample(context, duration, Diagnostic::Network).await
     }
-    pub(crate) async fn sample_console(&mut self, context: &str, duration: std::time::Duration) -> Result<Value> {
-        self.connection().lock().await.sample_console(context, duration).await
+    pub(crate) async fn sample_console(
+        &mut self,
+        context: &str,
+        duration: std::time::Duration,
+    ) -> Result<Value> {
+        self.sample(context, duration, Diagnostic::Console).await
     }
-    pub(crate) async fn sample_har(&mut self, context: &str, duration: std::time::Duration, fields: crate::browse::har::Fields) -> Result<Value> {
-        self.connection().lock().await.sample_har(context, duration, fields).await
+    pub(crate) async fn sample_har(
+        &mut self,
+        context: &str,
+        duration: std::time::Duration,
+        fields: crate::browse::har::Fields,
+    ) -> Result<Value> {
+        self.sample(context, duration, Diagnostic::Har(fields))
+            .await
+    }
+    async fn sample(
+        &mut self,
+        context: &str,
+        duration: std::time::Duration,
+        kind: Diagnostic,
+    ) -> Result<Value> {
+        let client = self.clone();
+        let context = context.to_owned();
+        let (mut sender, receiver) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            // A cancelled waiter must not start a new observation after the
+            // current consumer releases the shared session. Once started,
+            // this bounded owner finishes cleanup even if its waiter leaves.
+            let mut connection = tokio::select! {
+                biased;
+                _ = sender.closed() => return,
+                connection = client.connection().lock() => connection,
+            };
+            if sender.is_closed() {
+                return;
+            }
+            let result = match kind {
+                Diagnostic::Network => connection.sample_network(&context, duration).await,
+                Diagnostic::Console => connection.sample_console(&context, duration).await,
+                Diagnostic::Har(fields) => connection.sample_har(&context, duration, fields).await,
+            };
+            let _ = sender.send(result);
+        });
+        receiver.await.context("core.browserOperationFailed")?
     }
     pub async fn detach(self) {
         if let Some(connection) = std::sync::Arc::into_inner(self.shared).and_then(Session::into_inner) {
@@ -848,6 +899,202 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn cancelled_diagnostics_finish_owned_cleanup_before_the_next_shared_consumer() {
+        use std::time::Duration;
+        for (kind, cancel_at) in [
+            ("network", "session.subscribe"),
+            ("console", "session.subscribe"),
+            ("har", "session.subscribe"),
+            ("har", "network.addDataCollector"),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("ws://{}/session", listener.local_addr().unwrap());
+            let (sent, received) = tokio::sync::oneshot::channel();
+            let (release, released) = tokio::sync::oneshot::channel();
+            let server = tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                let mut sent = Some(sent);
+                let mut released = Some(released);
+                let mut commands = Vec::new();
+                while let Some(Ok(Message::Text(text))) = socket.next().await {
+                    let request: Value = serde_json::from_str(&text).unwrap();
+                    let method = request["method"].as_str().unwrap();
+                    if method == cancel_at {
+                        sent.take().unwrap().send(()).unwrap();
+                        released.take().unwrap().await.unwrap();
+                    }
+                    if method == "session.unsubscribe" {
+                        assert_eq!(
+                            request["params"],
+                            json!({"subscriptions":["owned-subscription"]})
+                        );
+                    }
+                    if method == "network.removeDataCollector" {
+                        assert_eq!(request["params"], json!({"collector":"owned-collector"}));
+                    }
+                    commands.push(method.to_owned());
+                    let result = match method {
+                        "session.new" => json!({"capabilities":{"browserVersion":"159.0-beta.43"}}),
+                        "session.subscribe" => json!({"subscription":"owned-subscription"}),
+                        "network.addDataCollector" => json!({"collector":"owned-collector"}),
+                        "browsingContext.getTree" => json!({"contexts":[{"context":"tab-a"}]}),
+                        "storage.getCookies" => json!({"cookies":[]}),
+                        _ => json!({}),
+                    };
+                    socket
+                        .send(Message::Text(
+                            json!({"type":"success", "id":request["id"], "result":result})
+                                .to_string(),
+                        ))
+                        .await
+                        .unwrap();
+                    if method == "session.end" {
+                        break;
+                    }
+                }
+                commands
+            });
+            let mut peer = Client::connect(&endpoint).await.unwrap();
+            let mut sampler = peer.clone();
+            let fields = crate::browse::har::Fields {
+                request_headers: true,
+                response_headers: true,
+                request_body: true,
+                response_body: true,
+            };
+            let mut reading = Box::pin(async move {
+                match kind {
+                    "network" => {
+                        sampler
+                            .sample_network("tab-a", Duration::from_millis(50))
+                            .await
+                    }
+                    "console" => {
+                        sampler
+                            .sample_console("tab-a", Duration::from_millis(50))
+                            .await
+                    }
+                    _ => {
+                        sampler
+                            .sample_har("tab-a", Duration::from_millis(50), fields)
+                            .await
+                    }
+                }
+            });
+            tokio::select! {
+                result = &mut reading => panic!("{kind} ended before {cancel_at}: {result:?}"),
+                result = received => result.unwrap(),
+            }
+            drop(reading);
+            release.send(()).unwrap();
+            let cookies = tokio::time::timeout(
+                Duration::from_secs(3),
+                peer.call("storage.getCookies", json!({})),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(cookies, json!({"cookies":[]}));
+            peer.detach().await;
+            let commands = tokio::time::timeout(Duration::from_secs(3), server)
+                .await
+                .unwrap()
+                .unwrap();
+            let unsubscribe = commands.iter().position(|c| c == "session.unsubscribe");
+            let cookie_read = commands
+                .iter()
+                .position(|c| c == "storage.getCookies")
+                .unwrap();
+            assert!(
+                unsubscribe.is_some_and(|i| i < cookie_read),
+                "{kind}/{cancel_at}: {commands:?}"
+            );
+            assert_eq!(
+                commands
+                    .iter()
+                    .filter(|c| c.as_str() == "session.subscribe")
+                    .count(),
+                1
+            );
+            if kind == "har" {
+                let collector = commands
+                    .iter()
+                    .position(|c| c == "network.removeDataCollector");
+                assert!(
+                    collector.is_some_and(|i| i < unsubscribe.unwrap()),
+                    "{cancel_at}: {commands:?}"
+                );
+            }
+            assert_eq!(commands.last().unwrap(), "session.end");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_diagnostic_waiting_for_the_session_never_subscribes() {
+        use std::future::Future;
+        use std::time::Duration;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}/session", listener.local_addr().unwrap());
+        let (sent, received) = tokio::sync::oneshot::channel();
+        let (release, released) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let mut sent = Some(sent);
+            let mut released = Some(released);
+            let mut commands = Vec::new();
+            while let Some(Ok(Message::Text(text))) = socket.next().await {
+                let request: Value = serde_json::from_str(&text).unwrap();
+                let method = request["method"].as_str().unwrap();
+                if method == "browsingContext.getTree" {
+                    sent.take().unwrap().send(()).unwrap();
+                    released.take().unwrap().await.unwrap();
+                }
+                commands.push(method.to_owned());
+                socket.send(Message::Text(json!({"type":"success", "id":request["id"],
+                    "result":if method == "session.new" { json!({"capabilities":{}}) } else { json!({}) }}).to_string())).await.unwrap();
+                if method == "session.end" {
+                    break;
+                }
+            }
+            commands
+        });
+        let mut peer = Client::connect(&endpoint).await.unwrap();
+        let mut current = peer.clone();
+        let owner = tokio::spawn(async move {
+            current
+                .call("browsingContext.getTree", json!({}))
+                .await
+                .unwrap()
+        });
+        received.await.unwrap();
+        let mut reading = Box::pin(peer.sample_console("tab-a", Duration::from_millis(50)));
+        std::future::poll_fn(|cx| {
+            assert!(reading.as_mut().poll(cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        drop(reading);
+        release.send(()).unwrap();
+        owner.await.unwrap();
+        peer.call("storage.getCookies", json!({})).await.unwrap();
+        peer.detach().await;
+        let commands = tokio::time::timeout(Duration::from_secs(3), server)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            commands,
+            [
+                "session.new",
+                "browsingContext.getTree",
+                "storage.getCookies",
+                "session.end"
+            ]
+        );
+    }
     #[tokio::test]
     async fn incompatible_partitions_fail_preflight_before_a_valid_earlier_cookie_is_written() {
         let cookies = json!([

@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG09 console §38.16.3.1 VERIFIED Win/Linux dual-core MCP;focused8,fullAgent750/758(2oldIgnored),strictClippy bothOS,resource49/53(19/15platformSkip),help PASS. User cleared target deletion wait;original cache rebuilt. Consumer396fb4f26f36 stopped/auto-removed;original image/cache retained. Next AG09 Firefox Playwright via AG04/complete tracing;AG15 team via AG01,media reply/AG13 physical2host open.57 unchanged;no install/WSL/Docker restart.
+AG09 cancel §38.19.3 verified:shared grants/receipts+owned BiDi cleanup;Console/HAR4combosPASS,Linux2core compoundPASS. AgentLinux764/2oldIgnored;Win755+publicTimeout/2ignored(exact retryPASS);strict/buildbothPASS. Next AG17Win compound normal-close(ack2ms/exit>10s),publicIPv6 readiness;AG09Playwright/trace open. Consumer46de7b5b729e removed;cache/image kept.No install/WSL/Docker restart.AG15team/media,AG13physical2host open.57 unchanged.
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -58,7 +58,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt, failure restart fence and native dual-core acceptance; EW21 kept.
   Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.
-- AG09 local tabs/fields/upload/network/console/HAR/client upgrade verified; Firefox
+- AG09 local tabs/fields/upload/network/console/HAR/client/cancel (§38.19.3) verified; Firefox
   Playwright and complete tracing remain. AG10 remote MCP needs PKCE/scoped device
   sessions and revoke/offline/reconnect proof, not merely local config switches.
 - AG11 verified: service two OS + selected actual model/native task (§§38.21–22.2).
@@ -72,7 +72,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent strict0;Win750/Linux758(2oldIgnored),Desktop84/83 strict0 (§§38.16.3.1/38.25.2),
+  Agent strict0both;Linux764/2ignored,Win755+1publicTimeout/2ignored(§38.19.3);Desktop84/83 strict0,
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

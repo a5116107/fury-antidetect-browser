@@ -5480,3 +5480,46 @@ ID／label／mount和退出状态后正常stop；auto-remove是异步的，即�
 空闲；原镜像／命名缓存保留，受保护拒删／未知根不碰，无本仓库Agent消费者残留。
 不重启Docker／WSL，不安装／部署、不改真实数据。仅完成AG09控制台修复与相关帮助，
 Firefox Playwright／完整追踪和AG17整体仍开放，全局57=30V／19P／8pending不变。
+
+
+## 2026-12-20 AG09 诊断取消不复用授权与共享采样清理
+
+page_request只在返回后保存tabs克隆，原console／HAR的state和receipt随clone复制；
+消费或撤销后在协议await取消会丢失状态。两类授权原位共享Arc/Mutex记录，首次
+协议await前保存同UUID的unknown；控制台继续绑定归一化时长，HAR继续绑定原字段。
+正常返回才覆盖真实结果。Mutex不跨await，授权失效／回放不重开采集。原5条失败
+断言保留，新增6条Rust回归均在两平台全套通过；排队取消另证未开始则不subscribe。
+
+原BiDi短时网络／console／HAR共用会话，drop采样future跳过精确unsubscribe／collector。
+原位统一到bounded owner，等待者取消只丢接收者；开始后持原锁完成有界采样／精确
+清理，之后同会话Cookie可读，最后lease才session.end。不吞协议未知、不承诺必定
+cleanup。真实IPC客户端断连并不取消服务端future：必须先观测在途锁再断开，原UUID
+回执／MCP重放、新UUID拒绝、独立新授权和run/tab/选择/Cookie完整保留四组合通过。
+真实加载Agent Win dc1008f1、Linux e0a003d4，完整hash／命令／证据见PM§38.19.3。
+
+验证器反例也原位修复：console grant不接收sample_ms、HAR状态在log._fury，新增
+负例拒绝unknown误判通过；先让原read dispatch取得锁，仍以真实busy为屏障。原独立
+关页JS含死Firefox分支与Windows npm路径，替换为已有CDP WS，Firefox网页关页保留。
+重启上传重选实际请求的标签；安静页使用data图标并等真实load，不过滤任何网络事件。
+CDP标题异步加载须等实际文档，BiDi getTree没有title，不套用该条件。表单无提交在
+原文档存活时验证，旧run拒绝不变。原失败均保留，不循环重跑来伪造一次全绿。
+
+Linux普通Firefox关闭依赖EWMH列表，原私有Xvfb未启WM导致asked=false；native_display
+显式manager选项仅在自有display启用已声明Openbox，检查真实登记，finally先退出
+manager再退出Xvfb。默认／共享桌面不改。原生命周期回归扩展成功／异常／重复及
+拒绝共享桌面，69项资源测试Win50/19平台skip、Linux54/15平台skip，无新增skip。
+最终Linux同Agent两核六类组合全过程exit0；Windows专项四组合均通过，但最终组合
+Chrome Browser.close ack2ms后进程10683ms未退，原ck.cleanupFailed留AG17稳定性，
+不放宽产品关闭期限或把kill称正常退出。Windows全Agent两次755过/1公网超时/原
+2ignored，精确公网单项曾过；Linux764过/原2ignored、两OS严格Clippy/build通过。
+宿主一个example.com AAAA3秒超时，其余AAAA/A成功，与当前顺序连接总预算相符；
+只记录该观察，不声称全部偶发归因已定，不改DNS／增加skip。英俄／随程序MCP帮助、
+两项助手回归、语法／Ruff／改动块格式／本地链接／diff通过，无新增依赖或待办债务。
+
+只恢复专用consumer的Dockerfile原声明cryptography41.0.7/cffi，未改宿主／原镜像。
+46de7b5b729e0cfb962697d210058419764e380a6f11203e5af434c3adbe89d1最终仅init/sleep，
+核对完整ID/label/auto-remove/mount后正常stop并独立确认0；原镜像／命名缓存保留，
+65,355,776B可写层随对象移除，不声称等量主机空闲。两OS消费者／私有X11／可写夹具
+回收；真实安装Agent和原受保护历史路径不碰，不重试拒删。无安装／部署／WSL或
+Docker重启。AG09诊断子任务完成；Firefox Playwright／完整追踪及AG17稳定性等父项
+仍开放，57=30verified/19partial/8pending不变。

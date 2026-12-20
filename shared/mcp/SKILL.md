@@ -148,6 +148,11 @@ revoked, cross-tab or cross-run grant is rejected. Firefox uses the existing
 BiDi session and removes only this subscription; it does not end the session
 used by other page or Cookie operations.
 
+Closing a client or cancelling its wait does not revoke a consumed grant.
+Started Firefox observations finish their bounded window and exact cleanup
+even without a waiter. An interrupted read remains consumed and may retain an
+unknown receipt; preserve its request UUID and duration instead of recapturing.
+
 Each entry has a 4096-byte UTF-8 text limit; all entries share a 100000-byte
 budget and a 200-entry limit. `limited` means output was clipped or a limit
 ended observation, never a complete console history. `text_bytes` is the actual
@@ -182,6 +187,11 @@ falling back to page scripts or request interception.
 An uncertain collector creation/cleanup result needs inspection; restarting
 the environment releases run-local protocol state if the exact cleanup remains
 unknown.
+
+A disconnected client is not cancellation of the server operation. After an
+interrupted read, recover the original grant/request receipt first. A started
+Firefox capture owns its bounded cleanup independently of the waiting caller;
+an unknown receipt never authorizes another capture.
 
 ## Creating and changing profiles
 

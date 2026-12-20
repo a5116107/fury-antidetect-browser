@@ -30,8 +30,9 @@ helpers = runpy.run_path(str(HERE / 'verify-front-proxy.py'))
 
 
 @contextlib.contextmanager
-def native_display(virtual=False):
+def native_display(virtual=False, *, manager=False):
     """An optional authenticated X11 fixture; preserve the user's WSLg display."""
+    assert virtual or not manager, 'Never start a fixture window manager on the shared desktop'
     if not virtual:
         yield
         return
@@ -46,6 +47,7 @@ def native_display(virtual=False):
         with (root/'Xvfb.log').open('wb') as log:
             server=subprocess.Popen(['Xvfb',':'+str(port-6000),'-screen','0','1600x1000x24',
                 '-nolisten','unix','-listen','tcp','-auth',str(authority)],stdout=log,stderr=log)
+            wm=None
             try:
                 deadline=time.monotonic()+8
                 while True:
@@ -56,15 +58,52 @@ def native_display(virtual=False):
                         assert time.monotonic()<deadline,'Owned X11 display starts within its deadline'
                         time.sleep(.05)
                 os.environ.update(DISPLAY=display,XAUTHORITY=str(authority),LIBGL_ALWAYS_SOFTWARE='1')
+                if manager:
+                    wm=subprocess.Popen(['openbox','--sm-disable'],stdout=log,stderr=log,
+                        env={**os.environ,'HOME':str(root),'XDG_CONFIG_HOME':str(root/'config')})
+                    x=ctypes.CDLL('libX11.so.6');pointer=ctypes.c_void_p;ulong=ctypes.c_ulong
+                    x.XOpenDisplay.argtypes=[ctypes.c_char_p];x.XOpenDisplay.restype=pointer
+                    x.XDefaultRootWindow.argtypes=[pointer];x.XDefaultRootWindow.restype=ulong
+                    x.XInternAtom.argtypes=[pointer,ctypes.c_char_p,ctypes.c_int];x.XInternAtom.restype=ulong
+                    x.XGetWindowProperty.argtypes=[pointer,ulong,ulong,ctypes.c_long,ctypes.c_long,
+                        ctypes.c_int,ulong,ctypes.POINTER(ulong),ctypes.POINTER(ctypes.c_int),
+                        ctypes.POINTER(ulong),ctypes.POINTER(ulong),ctypes.POINTER(pointer)]
+                    x.XFree.argtypes=[pointer];x.XCloseDisplay.argtypes=[pointer]
+                    connection=x.XOpenDisplay(None)
+                    assert connection,'The owned window manager uses its private X11 display'
+                    try:
+                        deadline=time.monotonic()+8
+                        while True:
+                            assert wm.poll() is None,'Owned EWMH manager exited before readiness'
+                            actual=ulong();form=ctypes.c_int();size=ulong();after=ulong();value=pointer()
+                            atom=x.XInternAtom(connection,b'_NET_SUPPORTING_WM_CHECK',1)
+                            ready=False
+                            if atom:
+                                status=x.XGetWindowProperty(connection,x.XDefaultRootWindow(connection),atom,
+                                    0,1,0,33,ctypes.byref(actual),ctypes.byref(form),ctypes.byref(size),
+                                    ctypes.byref(after),ctypes.byref(value))
+                                try:ready=status==0 and actual.value==33 and form.value==32 and size.value==1 and bool(value)
+                                finally:
+                                    if value:x.XFree(value)
+                            if ready:break
+                            assert time.monotonic()<deadline,'Owned EWMH manager registers within its deadline'
+                            time.sleep(.05)
+                    finally:x.XCloseDisplay(connection)
                 yield server
             finally:
-                for key,value in prior.items():
-                    if value is None:os.environ.pop(key,None)
-                    else:os.environ[key]=value
-                if server.poll() is None:
-                    server.terminate()
-                    try:server.wait(timeout=5)
-                    except subprocess.TimeoutExpired:server.kill();server.wait(timeout=3)
+                try:
+                    if wm and wm.poll() is None:
+                        wm.terminate()
+                        try:wm.wait(timeout=5)
+                        except subprocess.TimeoutExpired:wm.kill();wm.wait(timeout=3)
+                finally:
+                    for key,value in prior.items():
+                        if value is None:os.environ.pop(key,None)
+                        else:os.environ[key]=value
+                    if server.poll() is None:
+                        server.terminate()
+                        try:server.wait(timeout=5)
+                        except subprocess.TimeoutExpired:server.kill();server.wait(timeout=3)
         print('LINUX_X11_CLEANUP: PASS (owned authenticated display exited; shared desktop unchanged)',flush=True)
 
 

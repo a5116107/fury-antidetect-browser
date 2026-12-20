@@ -705,6 +705,79 @@ class ExtensionSessionTests(unittest.TestCase):
 
 
 class FixtureCleanupTests(unittest.TestCase):
+    def test_disconnected_diagnostics_keep_exact_grant_schemas_and_receipts(self):
+        verifier = runpy.run_path(str(Path(__file__).with_name('verify-mcp.py')))
+        for kind, known in (('console', True), ('har', True), ('console', False), ('har', False)):
+            with self.subTest(kind=kind, known=known):
+                target = dict(id='profile', expected_run_id='run', tab_id='tab')
+                grant_args = dict(target, action='grant', confirmed=True)
+                if kind == 'har':
+                    grant_args['fields'] = dict(request_headers=True, response_headers=False,
+                                               request_body=False, response_body=False)
+                args = dict(profile='profile', expected_run_id='run', tab_id='tab')
+                cookies = dict(cookies=[dict(name='diagnostic_retained')])
+                result = dict(state='observed', engine='chromium') if kind == 'console' else dict(
+                    log=dict(version='1.2', entries=[], _fury=dict(state='no_activity')), engine='chromium')
+                if not known:
+                    result = dict(state='result_unknown', engine='chromium')
+                stages, reads, grants = [], [], []
+                @contextlib.contextmanager
+                def connect():
+                    yield 'private-stream'
+                    stages.append('closed')
+                def write(stream, payload):
+                    self.assertEqual(stream, 'private-stream')
+                    reads.append(json.loads(payload)['params'])
+                    stages.append('written')
+                def ipc(method, body):
+                    if method == 'profile.cookies.import':
+                        return {}
+                    if method == 'profile.cookies.export':
+                        return cookies
+                    self.assertEqual(method, 'page.' + kind)
+                    if body['action'] == 'grant':
+                        expected = dict(grant_args)
+                        if kind == 'har':
+                            expected['sample_ms'] = 5000 if not grants else 1000
+                        self.assertEqual(body, expected)
+                        grants.append('grant-' + str(len(grants)))
+                        return dict(grant_id=grants[-1])
+                    if body['action'] == 'list':
+                        self.assertEqual(stages, ['written'])
+                        raise AssertionError('profile.operationBusy')
+                    self.assertEqual(stages, ['written', 'closed'])
+                    self.assertEqual(body, reads[0])
+                    return result
+                def call(tool, body, error=False):
+                    if tool == 'fury_list_tabs':
+                        return dict(selected_tab='selected')
+                    if tool == 'fury_read_page':
+                        return dict(tab_id='tab')
+                    self.assertEqual(tool, 'fury_read_' + kind)
+                    replay = {key: value for key, value in reads[0].items() if key not in ('id', 'action')}
+                    replay['profile'] = 'profile'
+                    if error:
+                        self.assertNotEqual(body.pop('request_id'), replay.pop('request_id'))
+                        self.assertEqual(body, replay)
+                        return dict(isError=True)
+                    if body['grant_id'] == grants[0]:
+                        self.assertEqual(body, replay)
+                    else:
+                        self.assertEqual(body['grant_id'], grants[1])
+                        if kind == 'console':
+                            self.assertEqual(body['sample_ms'], 1000)
+                    return result
+                agent = SimpleNamespace(call=ipc, connect=connect)
+                mcp = SimpleNamespace(call=call)
+                with patch.dict(verifier['helpers'], write_all=write):
+                    if known:
+                        verifier['disconnected_diagnostic_receipt'](mcp, agent, kind, args, grant_args)
+                    else:
+                        with self.assertRaisesRegex(AssertionError, 'bounded server operation'):
+                            verifier['disconnected_diagnostic_receipt'](mcp, agent, kind, args, grant_args)
+                self.assertEqual(len(grants), 2 if known else 1)
+                self.assertEqual(len(reads), 1, 'Receipt replay never writes another IPC capture')
+
     def test_unreaped_agent_closes_its_log_and_reports_the_timeout(self):
         with fixture_home('fury-agent-regression-') as name:
             home = Path(name)
@@ -1213,23 +1286,34 @@ print('FOCUS_ACCESSIBILITY_DISPLAY: PASS',flush=True)
     def test_private_display_releases_server_and_restores_shared_session_on_failure(self):
         display=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))['native_display']
         prior={key:os.environ.get(key) for key in ('DISPLAY','XAUTHORITY','LIBGL_ALWAYS_SOFTWARE')}
-        for failed_body in (False,True,False):
+        with self.assertRaisesRegex(AssertionError,'shared desktop'), display(False,manager=True):
+            self.fail('A fixture manager never replaces the shared window manager')
+        for managed,failed_body in ((False,False),(True,False),(True,True),(False,False)):
             server=None
             authority=None
+            managers=[]
+            popen=subprocess.Popen
+            def launch(*args,**kwargs):
+                child=popen(*args,**kwargs)
+                if args[0][0]=='openbox':managers.append(child)
+                return child
             try:
-                with display(True) as server:
+                with patch.object(subprocess,'Popen',side_effect=launch), display(True,manager=managed) as server:
                     self.assertIsNone(server.poll())
                     authority=Path(os.environ['XAUTHORITY'])
                     self.assertTrue(authority.is_file())
                     self.assertEqual(authority.stat().st_mode & 0o777,0o600)
                     self.assertTrue(os.environ['DISPLAY'].startswith('127.0.0.1:'))
                     self.assertEqual(os.environ['LIBGL_ALWAYS_SOFTWARE'],'1')
+                    self.assertEqual(len(managers),int(managed))
+                    self.assertTrue(all(child.poll() is None for child in managers))
                     if failed_body:
                         raise RuntimeError('Original native display fixture failure')
             except RuntimeError as error:
                 self.assertTrue(failed_body)
                 self.assertEqual(str(error),'Original native display fixture failure')
             self.assertIsNotNone(server.returncode)
+            self.assertTrue(all(child.returncode is not None for child in managers))
             self.assertFalse(authority.parent.exists())
             self.assertEqual({key:os.environ.get(key) for key in prior},prior)
 

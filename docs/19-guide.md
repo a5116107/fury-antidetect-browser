@@ -905,6 +905,11 @@ target and duration to read the original receipt. Changing the duration under
 the same UUID is rejected; omitting it and specifying 2000 ms are equivalent.
 Revocation does not retrieve output already shared with the assistant.
 
+Closing the assistant or cancelling its wait does not undo a consumed grant.
+A Firefox observation that has started still finishes its bounded window and
+removes its own subscription. Preserve the original request UUID and duration
+to recover its receipt; an unknown receipt never starts another observation.
+
 Known secret assignments, authentication schemes and credential-bearing URLs
 are redacted; spaced headers or structured entries may be hidden in full.
 Unrecognized secrets can remain, so only authorize a page whose output you are
@@ -931,6 +936,12 @@ a fresh UUID request identifier. It cannot add fields or extend your chosen
 duration. Grants expire in five minutes and are single-use; revoke an unused
 grant in the panel. Preserve all arguments and the request UUID after an
 uncertain reply. A replay returns the same receipt, not another capture.
+
+Closing a client does not cancel the server capture or revoke its grant.
+A started Firefox capture also retains cleanup ownership if its server-side
+waiter is cancelled. An interrupted request remains consumed even when its
+receipt is unknown; inspect the exact tab before explicitly authorizing another
+capture. Protocol failures can still leave cleanup unconfirmed.
 
 Capture lasts 500–5000 ms, includes up to 1000 requests, up to 64 KiB per body,
 32 requests with bodies and 2 MiB total. **Partial**, **truncated** or **omitted**

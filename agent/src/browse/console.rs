@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -106,7 +107,6 @@ impl Request {
     }
 }
 
-#[derive(Clone)]
 struct Grant {
     tab: String,
     expires: Instant,
@@ -117,13 +117,14 @@ struct Grant {
 
 #[derive(Clone, Default)]
 pub(crate) struct Grants {
-    records: BTreeMap<String, Grant>,
+    records: BTreeMap<String, Arc<Mutex<Grant>>>,
 }
 
 impl Grants {
     fn expire(&mut self) {
         let now = Instant::now();
-        for grant in self.records.values_mut() {
+        for grant in self.records.values() {
+            let mut grant = grant.lock().unwrap_or_else(|e| e.into_inner());
             if now >= grant.expires && matches!(grant.state, "pending" | "used" | "unknown") {
                 grant.state = "expired";
                 grant.receipt = None;
@@ -149,25 +150,29 @@ impl Grants {
             receipt: None,
         };
         let result = Self::metadata(&id, &grant);
-        self.records.insert(id, grant);
+        self.records.insert(id, Arc::new(Mutex::new(grant)));
         Ok(result)
     }
 
     pub fn list(&mut self, tab: &str) -> Value {
         self.expire();
-        json!({"grants":self.records.iter().filter(|(_,grant)|grant.tab == tab).map(|(id,grant)|Self::metadata(id,grant)).collect::<Vec<_>>()})
+        json!({"grants":self.records.iter().filter_map(|(id,grant)| {
+            let grant = grant.lock().unwrap_or_else(|e| e.into_inner());
+            (grant.tab == tab).then(|| Self::metadata(id, &grant))
+        }).collect::<Vec<_>>()})
     }
 
     pub fn revoke(&mut self, tab: &str, id: &str) -> Result<Value> {
         self.expire();
         let grant = self
             .records
-            .get_mut(id)
+            .get(id)
             .ok_or_else(|| anyhow::anyhow!("page.consoleMissing"))?;
+        let mut grant = grant.lock().unwrap_or_else(|e| e.into_inner());
         ensure!(grant.tab == tab, "page.consoleMissing");
         ensure!(grant.state == "pending", "page.consoleSpent");
         grant.state = "revoked";
-        Ok(Self::metadata(id, grant))
+        Ok(Self::metadata(id, &grant))
     }
 
     pub async fn dispatch(&mut self, page: &mut Page, request: &Request) -> Result<Value> {
@@ -184,20 +189,29 @@ impl Grants {
                 let sample_ms = sample_ms.unwrap_or(2000);
                 let grant = self
                     .records
-                    .get_mut(grant_id)
-                    .ok_or_else(|| anyhow::anyhow!("page.consoleMissing"))?;
-                ensure!(grant.tab == request.tab_id, "page.consoleMissing");
-                if let Some((original, duration, value)) = &grant.receipt {
-                    ensure!(
-                        original == request_id && *duration == sample_ms,
-                        "page.consoleSpent"
-                    );
-                    return Ok(value.clone());
+                    .get(grant_id)
+                    .ok_or_else(|| anyhow::anyhow!("page.consoleMissing"))?
+                    .clone();
+                let unknown = json!({"state":"result_unknown","grant_id":grant_id,"notice":"The browser did not confirm console subscription cleanup. Review the tab before creating another desktop grant."});
+                {
+                    let mut grant = grant.lock().unwrap_or_else(|e| e.into_inner());
+                    ensure!(grant.tab == request.tab_id, "page.consoleMissing");
+                    if let Some((original, duration, value)) = &grant.receipt {
+                        ensure!(
+                            original == request_id && *duration == sample_ms,
+                            "page.consoleSpent"
+                        );
+                        return Ok(value.clone());
+                    }
+                    ensure!(grant.state == "pending", "page.consoleSpent");
+                    ensure!(Instant::now() < grant.expires, "page.consoleExpired");
+                    // Shared with Running before the first protocol await.
+                    // Cancellation cannot make the authorization reusable.
+                    grant.state = "unknown";
+                    grant.receipt = Some((request_id.clone(), sample_ms, unknown.clone()));
                 }
-                ensure!(grant.state == "pending", "page.consoleSpent");
-                ensure!(Instant::now() < grant.expires, "page.consoleExpired");
-                grant.state = "reading";
                 let value = read(page, Duration::from_millis(sample_ms)).await;
+                let mut grant = grant.lock().unwrap_or_else(|e| e.into_inner());
                 match value {
                     Ok(mut value) => {
                         value["grant_id"] = json!(grant_id);
@@ -205,12 +219,7 @@ impl Grants {
                         grant.receipt = Some((request_id.clone(), sample_ms, value.clone()));
                         Ok(value)
                     }
-                    Err(_) => {
-                        grant.state = "unknown";
-                        let value = json!({"state":"result_unknown","grant_id":grant_id,"notice":"The browser did not confirm console subscription cleanup. Review the tab before creating another desktop grant."});
-                        grant.receipt = Some((request_id.clone(), sample_ms, value.clone()));
-                        Ok(value)
-                    }
+                    Err(_) => Ok(unknown),
                 }
             }
         }
@@ -601,9 +610,11 @@ mod tests {
         let id = grant["grant_id"].as_str().unwrap().to_owned();
         let request_id = uuid::Uuid::now_v7().to_string();
         let result = json!({"state":"observed","requested_ms":2000});
-        let record = grants.records.get_mut(&id).unwrap();
-        record.state = "used";
-        record.receipt = Some((request_id.clone(), 2000, result.clone()));
+        {
+            let mut record = grants.records[&id].lock().unwrap();
+            record.state = "used";
+            record.receipt = Some((request_id.clone(), 2000, result.clone()));
+        }
         let mut body = json!({"id":"desktop","expected_run_id":uuid::Uuid::now_v7().to_string(),
             "tab_id":"tab-a","action":"read","grant_id":id,"request_id":request_id});
         assert_eq!(
@@ -649,10 +660,87 @@ mod tests {
 
         let second = grants.grant("tab-a").unwrap();
         let second_id = second["grant_id"].as_str().unwrap();
-        grants.records.get_mut(second_id).unwrap().expires =
-            Instant::now() - Duration::from_secs(1);
+        grants.records[second_id].lock().unwrap().expires = Instant::now() - Duration::from_secs(1);
         assert_eq!(grants.list("tab-a")["grants"][1]["state"], "expired");
-        assert!(grants.records.get(second_id).unwrap().receipt.is_none());
+        assert!(grants.records[second_id].lock().unwrap().receipt.is_none());
+    }
+
+    #[test]
+    fn console_revocation_survives_discarding_a_cloned_tab_state() {
+        let mut grants = Grants::default();
+        let first = grants.grant("tab-a").unwrap();
+        let mut selection = grants.clone();
+        selection
+            .revoke("tab-a", first["grant_id"].as_str().unwrap())
+            .unwrap();
+        drop(selection);
+        assert_eq!(grants.list("tab-a")["grants"][0]["state"], "revoked");
+    }
+
+    #[tokio::test]
+    async fn console_cancelled_consumption_preserves_the_original_unknown_receipt() {
+        use futures_util::StreamExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+        let (sent, received) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let mut sent = Some(sent);
+            let mut commands = Vec::new();
+            while let Some(Ok(tokio_tungstenite::tungstenite::Message::Text(text))) =
+                socket.next().await
+            {
+                let request: Value = serde_json::from_str(&text).unwrap();
+                commands.push(request["method"].as_str().unwrap().to_owned());
+                if let Some(sent) = sent.take() {
+                    let _ = sent.send(());
+                }
+            }
+            commands
+        });
+        let mut page = Page {
+            target: "tab-a".into(),
+            transport: Transport::Cdp {
+                client: Box::new(crate::cookies::Cdp::connect(&endpoint).await.unwrap()),
+                session: "s".into(),
+            },
+        };
+        let mut grants = Grants::default();
+        let grant = grants.grant("tab-a").unwrap();
+        let request = Request::parse(
+            &json!({"id":"desktop", "expected_run_id":uuid::Uuid::now_v7().to_string(),
+            "tab_id":"tab-a", "action":"read", "grant_id":grant["grant_id"],
+            "request_id":uuid::Uuid::now_v7().to_string(), "sample_ms":500}),
+        )
+        .unwrap();
+        let mut selection = grants.clone();
+        {
+            let mut reading = Box::pin(selection.dispatch(&mut page, &request));
+            tokio::select! {
+                result = &mut reading => panic!("Console ended before the pending enable: {result:?}"),
+                result = received => result.unwrap(),
+            }
+        }
+        drop(selection);
+        let state = grants.list("tab-a")["grants"][0]["state"].clone();
+        let replay = tokio::time::timeout(
+            Duration::from_millis(200),
+            grants.dispatch(&mut page, &request),
+        )
+        .await;
+        drop(page);
+        let commands = server.await.unwrap();
+        assert_eq!(
+            state, "unknown",
+            "Cancelling the clone must consume the original grant"
+        );
+        assert_eq!(replay.unwrap().unwrap()["state"], "result_unknown");
+        assert_eq!(
+            commands,
+            ["Runtime.enable"],
+            "A receipt replay never subscribes again"
+        );
     }
 
     #[test]

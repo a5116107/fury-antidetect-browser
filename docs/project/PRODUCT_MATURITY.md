@@ -4977,6 +4977,97 @@ Chromium158／Camoufox159四组合实际UI授权→MCP消费全部通过，且�
 Rust生产代码修改，不宣称重新运行全套。下一原就绪项沿STATE的AG14待应用Cookie，
 不因本节完成而改名、缩范围或注销任何未完父项。
 
+### 38.19.3 AG09 诊断取消、授权回执和共享订阅清理（2026-12-20）
+
+补齐原§38.19.1第2／5项的取消恢复，不增加工具、权限、监听服务或依赖。修复前
+page_request克隆run-local tabs，成功返回后才保存；console／HAR的普通state和receipt
+跟随克隆，取消可能使原授权仍pending，撤销也可能在后续detach等待期间丢失。
+BiDi复用run会话，采样future被丢弃时则跳过unsubscribe／removeDataCollector。
+上述同源缺口已用原协议断言红测复现，不把普通客户端断连直接称为服务端取消。
+
+原位让授权消费／撤销／回执在原run与克隆间共享；消费在首次协议await前保存
+同UUID的unknown回执，异参／新UUID继续拒绝，正常结束再保存真实结果。丢弃
+等待者不丢弃已开始的有界BiDi采样所有权：由既有采样路径持有同一会话并完成
+精确订阅／collector清理；不session.end、不影响其他Cookie／页面消费者。相同
+机制覆盖原短时网络采样，未开始的采集取消不额外启用订阅。结果不落持久库／日志。
+
+先红后绿：原生协议夹具在subscribe／collector命令已发送但未完成回执处取消，
+验证精确cleanup先于后续Cookie操作、共享会话保持；克隆状态的消费、撤销与
+重放均用原授权复验。真实Windows／Linux两核沿原MCP验证入口补齐读取发出后
+客户端关闭、同回执再读、异UUID拒绝、再次明确授权及原标签／Cookie保留，
+区分客户端断连与实际future取消证据。完整Agent、严格Clippy、相关资源回归、
+帮助和清理同步后交付，原AG09的Playwright／完整追踪和57项统计保持。
+
+组合回归在Linux独立关页处发现验证器仍依赖Windows专属Playwright路径；该处
+Chromium原生关页改复用仓库既有CDP WS，不新增依赖、不通过Fury自身关页来
+冒充独立观察；Firefox保持原网页按钮关闭。原失败保留，两平台原组合入口复验。
+
+组合入口的普通Firefox关闭又缺少必要EWMH环境：私有Xvfb没有窗口管理器，
+原关闭适配器依赖`_NET_CLIENT_LIST_STACKING`，实际asked=false后正常报告
+ck.cleanupFailed，不篡改产品关闭／超时。原native_display增加显式私有manager
+选项，MCP验收启用Dockerfile已声明的Openbox；检测真实EWMH登记后再运行，
+成功、异常和重复均先退出自有manager再退出Xvfb，默认与共享桌面保持不变。
+
+原组合夹具还在标题异步落定前比较重启快照、在重启后假定默认标签仍是上传页；
+改为等真实文档完成及重新选择请求的精确夹具标签，原完整状态／旧run拒绝断言
+保留。BiDi getTree没有title，不用CDP标题条件等待Firefox。安静网络窗口实际出现
+image请求，夹具显式使用data图标并等原load回执，不过滤产品事件、不把非零请求
+改判空窗口。表单无提交断言在原文档仍存活时检查，重启后的旧run拒绝和独立事件
+检查保持；不把早期空白文档当作原表单。
+
+已验证结果（仅此子任务，不关闭AG09／AG17父项）：
+
+- 新增6条Rust回归：两类授权各验证克隆撤销和实际dispatch future取消后的原回执；
+  BiDi验证已发送subscribe／collector处取消与未开始排队取消。原5项失败保留于
+  `dist-win/ag09-diagnostic-{cancel,revoke}-red.log`；修复后这6条在两平台全套通过。
+  等待者取消后，精确collector删除／unsubscribe先于后续Cookie消费者，最后一个
+  会话所有者退出才session.end；未知协议错误仍诚实保留unknown，不承诺必然清理。
+  Windows最终`cancelled_`11通过、`revocation_survives_discarding`2通过；原日志
+  `dist-win/ag09-diagnostic-windows-regressions-final.log`覆盖新增6条及相关原有回归。
+- `cargo test --locked -p fury-agent -- --test-threads=1`：Linux **764 passed／
+  0 failed／2原ignored**；Windows **755 passed／1 failed／2原ignored**，失败为
+  原公网`relay::tests::with_no_proxy_a_public_name_still_dials`连接example.com:80
+  超时，严格单项复验1通过。随后全套再次出现相同公网超时，未更改测试、增加skip
+  或宣称Windows全套通过。宿主逐地址探测看到一个AAAA3秒超时、其余AAAA／A可达；
+  它与源码顺序连接共享10秒预算相符，但不是对所有偶发原因的结论。原日志
+  `ag09-diagnostic-windows-{final-checks,agent-repeat-failure,recheck}.log`保留。
+- `cargo clippy --locked -p fury-agent --all-targets -- -D warnings`及
+  `cargo build --locked -p fury-agent`两平台成功。Linux完整命令回执在
+  `dist-win/ag09-diagnostic-linux-checks.log`，Windows严格／构建在上述recheck日志。
+- 真实`verify-mcp.py --console-only`和`--har-only`：Windows／Linux、Chromium
+  158.0.8127.89／Camoufox159.0-beta.43四组合全部PASS。先观察真实operationBusy
+  屏障再关闭发出read的客户端；原UUID回读／MCP精确重放、新UUID拒绝、新授权、
+  原run／tab／选择及完整Cookie列表保持。客户端断连不是服务端future取消证据；
+  后者由前述协议红绿回归证明。Windows专项日志`ag09-diagnostic-windows-console.log`
+  和`ag09-diagnostic-windows-har.log`；Linux最终专项
+  `ag09-diagnostic-linux-capture-final.log`。授权schema／HAR的`log._fury.state`／
+  unknown拒绝也有原验证器反例，非将控制台state外形误套HAR。
+- `tools/test-fixture-cleanup.py`共69项：Windows **50通过／19原平台跳过**，Linux
+  **54通过／15原平台跳过**；日志`ag09-diagnostic-cleanup-windows-complete.log`及
+  `ag09-diagnostic-cleanup-linux-final.log`。原共享私有X11生命周期回归增测带／不带
+  manager、异常、重复与拒绝共享桌面；原验证器增加一条精确schema／回执负例。
+- 原`--tabs-only`两OS／两核通过；Windows`--network-only`两核通过，Linux最终
+  `--page-regression`同一Agent的两核网络／表单／上传／标签／控制台／HAR **全部
+  PASS／exit0**，含各自消费者回收（`ag09-diagnostic-linux-verified.log`）。Windows
+  曾通过一轮Chromium六类操作，最终扩展尝试在Chromium控制台后正常关闭时报
+  `ck.cleanupFailed`，Browser.close已ack2ms但进程10683ms未退，原关闭失败继续
+  保留，不用专项结果冒充同一进程组合稳定性通过。该观察留AG17原稳定性验收；
+  诊断子任务已满足源码／实际加载／用户动作三个层次。
+- `node tools/test-assistants.mjs`两项、Python AST／Ruff E9,F、改动Rust块格式、
+  英俄帮助本地链接及`git diff --check`通过；无新增TODO／FIXME、依赖或并行实现。
+
+最终运行Agent SHA256：Windows
+`dc1008f10a487c92d2a32f6b3f2ffe02e25abaedf710200dcfe8ac4c3dae0c7c`；Linux
+`e0a003d4272ed86207e317174898b019acd5ef71289390c311732319d4fd58ca`。
+三处Rust生产源此后未变，日志身份不改绑。正常产物／原缓存保留，临时夹具在
+消费者退出后回收；真实已安装Agent、真实浏览器数据和受保护历史路径保持不动。
+
+自有consumer`46de7b5b729e0cfb962697d210058419764e380a6f11203e5af434c3adbe89d1`
+最终仅init／sleep；核对label、auto-remove、原镜像及`fury-linux-verify-cache`后正常
+stop并独立确认对象0。其可写层65,355,776B随容器移除，不声称等量宿主空闲；原镜像
+和命名缓存仍在。两OS任务夹具／工作区Agent无遗留，受保护历史拒删根不重试。
+Linux层只恢复Dockerfile已声明的cryptography41.0.7／cffi，无宿主升级／安装部署。
+
 ### 38.20 AG14 关闭环境的 Cookie 待应用合同（2026-12-13）
 
 原位扩展现有 Cookie 导入面板与唯一导入服务，不另建解析器、后台调度器或直接写浏览器

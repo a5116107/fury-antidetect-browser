@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::{
     borrow::Cow,
     collections::BTreeMap,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -108,7 +109,6 @@ impl Request {
     }
 }
 
-#[derive(Clone)]
 struct Grant {
     run: String,
     tab: String,
@@ -122,13 +122,14 @@ struct Grant {
 
 #[derive(Clone, Default)]
 pub(crate) struct Grants {
-    records: BTreeMap<String, Grant>,
+    records: BTreeMap<String, Arc<Mutex<Grant>>>,
 }
 
 impl Grants {
     fn expire(&mut self) {
         let now = Instant::now();
-        for grant in self.records.values_mut() {
+        for grant in self.records.values() {
+            let mut grant = grant.lock().unwrap_or_else(|e| e.into_inner());
             if now >= grant.expires && matches!(grant.state, "pending" | "used" | "unknown") {
                 grant.state = "expired";
                 grant.receipt = None;
@@ -157,26 +158,29 @@ impl Grants {
             receipt: None,
         };
         let result = Self::metadata(&id, &grant);
-        self.records.insert(id, grant);
+        self.records.insert(id, Arc::new(Mutex::new(grant)));
         Ok(result)
     }
 
     fn list(&mut self, run: &str, tab: &str) -> Value {
         self.expire();
-        json!({"grants":self.records.iter().filter(|(_,grant)|grant.run == run && grant.tab == tab)
-            .map(|(id,grant)|Self::metadata(id,grant)).collect::<Vec<_>>()})
+        json!({"grants":self.records.iter().filter_map(|(id,grant)| {
+            let grant = grant.lock().unwrap_or_else(|e| e.into_inner());
+            (grant.run == run && grant.tab == tab).then(|| Self::metadata(id, &grant))
+        }).collect::<Vec<_>>()})
     }
 
     fn revoke(&mut self, run: &str, tab: &str, id: &str) -> Result<Value> {
         self.expire();
         let grant = self
             .records
-            .get_mut(id)
+            .get(id)
             .ok_or_else(|| anyhow::anyhow!("page.harMissing"))?;
+        let mut grant = grant.lock().unwrap_or_else(|e| e.into_inner());
         ensure!(grant.run == run && grant.tab == tab, "page.harMissing");
         ensure!(grant.state == "pending", "page.harSpent");
         grant.state = "revoked";
-        Ok(Self::metadata(id, grant))
+        Ok(Self::metadata(id, &grant))
     }
 
     pub async fn dispatch(&mut self, page: &mut Page, request: &Request) -> Result<Value> {
@@ -200,22 +204,31 @@ impl Grants {
                 self.expire();
                 let grant = self
                     .records
-                    .get_mut(grant_id)
-                    .ok_or_else(|| anyhow::anyhow!("page.harMissing"))?;
-                ensure!(
-                    grant.run == request.expected_run_id && grant.tab == request.tab_id,
-                    "page.harMissing"
-                );
-                if let Some((original, value)) = &grant.receipt {
-                    ensure!(original == request_id, "page.harSpent");
-                    return Ok(value.clone());
-                }
-                ensure!(
-                    grant.state == "pending" && Instant::now() < grant.expires,
-                    "page.harSpent"
-                );
-                grant.state = "reading";
-                let value = read(page, grant.fields, Duration::from_millis(grant.sample_ms)).await;
+                    .get(grant_id)
+                    .ok_or_else(|| anyhow::anyhow!("page.harMissing"))?
+                    .clone();
+                let unknown = json!({"state":"result_unknown","grant_id":grant_id,
+                    "notice":"The browser did not confirm capture cleanup. Inspect the exact tab before another grant."});
+                let (fields, sample_ms) = {
+                    let mut grant = grant.lock().unwrap_or_else(|e| e.into_inner());
+                    ensure!(
+                        grant.run == request.expected_run_id && grant.tab == request.tab_id,
+                        "page.harMissing"
+                    );
+                    if let Some((original, value)) = &grant.receipt {
+                        ensure!(original == request_id, "page.harSpent");
+                        return Ok(value.clone());
+                    }
+                    ensure!(
+                        grant.state == "pending" && Instant::now() < grant.expires,
+                        "page.harSpent"
+                    );
+                    grant.state = "unknown";
+                    grant.receipt = Some((request_id.clone(), unknown.clone()));
+                    (grant.fields, grant.sample_ms)
+                };
+                let value = read(page, fields, Duration::from_millis(sample_ms)).await;
+                let mut grant = grant.lock().unwrap_or_else(|e| e.into_inner());
                 match value {
                     Ok(mut value) => {
                         value["grant_id"] = json!(grant_id);
@@ -225,15 +238,10 @@ impl Grants {
                     }
                     Err(error) if error.to_string() == "page.harUnsupported" => {
                         grant.state = "revoked";
+                        grant.receipt = None;
                         Err(error)
                     }
-                    Err(_) => {
-                        grant.state = "unknown";
-                        let value = json!({"state":"result_unknown","grant_id":grant_id,
-                            "notice":"The browser did not confirm capture cleanup. Inspect the exact tab before another grant."});
-                        grant.receipt = Some((request_id.clone(), value.clone()));
-                        Ok(value)
-                    }
+                    Err(_) => Ok(unknown),
                 }
             }
         }
@@ -1006,6 +1014,94 @@ mod tests {
         );
     }
 
+    #[test]
+    fn har_revocation_survives_discarding_a_cloned_tab_state() {
+        let mut grants = Grants::default();
+        let first = grants.grant("run-a", "tab-a", fields(), 2000).unwrap();
+        let mut selection = grants.clone();
+        selection
+            .revoke("run-a", "tab-a", first["grant_id"].as_str().unwrap())
+            .unwrap();
+        drop(selection);
+        assert_eq!(
+            grants.list("run-a", "tab-a")["grants"][0]["state"],
+            "revoked"
+        );
+    }
+
+    #[tokio::test]
+    async fn har_cancelled_consumption_preserves_the_original_unknown_receipt() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+        let (sent, received) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let mut sent = Some(sent);
+            let mut commands = Vec::new();
+            while let Some(Ok(Message::Text(text))) = socket.next().await {
+                let request: Value = serde_json::from_str(&text).unwrap();
+                let method = request["method"].as_str().unwrap();
+                commands.push(method.to_owned());
+                if method == "Page.getFrameTree" {
+                    socket
+                        .send(Message::Text(
+                            json!({"id":request["id"], "sessionId":"s",
+                        "result":{"frameTree":{"frame":{"id":"top"}}}})
+                            .to_string(),
+                        ))
+                        .await
+                        .unwrap();
+                } else if let Some(sent) = sent.take() {
+                    let _ = sent.send(());
+                }
+            }
+            commands
+        });
+        let mut page = Page {
+            target: "tab-a".into(),
+            transport: Transport::Cdp {
+                client: Box::new(crate::cookies::Cdp::connect(&endpoint).await.unwrap()),
+                session: "s".into(),
+            },
+        };
+        let mut grants = Grants::default();
+        let run = uuid::Uuid::now_v7().to_string();
+        let grant = grants.grant(&run, "tab-a", fields(), 500).unwrap();
+        let request = Request::parse(&json!({"id":"desktop", "expected_run_id":run,
+            "tab_id":"tab-a", "action":"read", "grant_id":grant["grant_id"],
+            "request_id":uuid::Uuid::now_v7().to_string()}))
+        .unwrap();
+        let mut selection = grants.clone();
+        {
+            let mut reading = Box::pin(selection.dispatch(&mut page, &request));
+            tokio::select! {
+                result = &mut reading => panic!("HAR ended before the pending enable: {result:?}"),
+                result = received => result.unwrap(),
+            }
+        }
+        drop(selection);
+        let state = grants.list(&run, "tab-a")["grants"][0]["state"].clone();
+        let replay = tokio::time::timeout(
+            Duration::from_millis(200),
+            grants.dispatch(&mut page, &request),
+        )
+        .await;
+        drop(page);
+        let commands = server.await.unwrap();
+        assert_eq!(
+            state, "unknown",
+            "Cancelling the clone must consume the original grant"
+        );
+        assert_eq!(replay.unwrap().unwrap()["state"], "result_unknown");
+        assert_eq!(
+            commands,
+            ["Page.getFrameTree", "Network.enable"],
+            "A receipt replay never captures again"
+        );
+    }
     #[test]
     fn grants_bind_run_tab_fields_and_revoke_only_pending_capture() {
         let mut grants = Grants::default();

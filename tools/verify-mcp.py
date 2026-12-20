@@ -209,7 +209,7 @@ planA:document.querySelector('#plan-a').checked,planB:document.querySelector('#p
                 time.sleep(2.5)
             if path in ('/network-product', '/network-peer', '/network-quiet', '/network-close'):
                 kind = 'text/html'
-                body = b'''<!doctype html><title>Network fixture</title><h1>Original page retained</h1>
+                body = b'''<!doctype html><title>Network fixture</title><link rel="icon" href="data:,"><h1>Original page retained</h1>
                 <button onclick="window.close()">Close this diagnostic tab</button>
                 <script>document.cookie='network_cookie=NETWORK_COOKIE_SECRET; Path=/';
                 window.addEventListener('load',()=>fetch('/network-ready?source='+encodeURIComponent(location.pathname)).then(r=>r.text()));
@@ -389,8 +389,10 @@ def uploads(mcp,agent,url,engine,overrides,proxy_id,cli_args):
     if cli_args.desktop:
         native(cli_args,agent,agent.home,dict(profile=profile,source=source,mcp=mcp))
     if not cli_args.upload_expiry:
-        context['expected_run_id']=mcp.call('fury_list_tabs',dict(profile=profile))['run_id']
-        context['tab_id']=read()['tab_id']
+        restarted,target=wait(ready_tab,'The new upload run restores its exact requested fixture tab',20)
+        context['expected_run_id']=restarted['run_id']
+        context['tab_id']=target['id']
+        mcp.call('fury_select_tab',dict(profile=profile,tab_id=target['id'],expected_run_id=restarted['run_id']))
         stored=agent.call('page.upload',dict(**context,action='list'))['grants']
         for _ in range(20-len(stored)):grant()
         page=read()
@@ -700,11 +702,11 @@ def forms(mcp, agent, url, engine, overrides, proxy_id):
     mcp.call('fury_set_form_field',{**arguments(snapshot,'Notes',action='fill',text='wrong profile'),'profile':peer},error=True)
     mcp.call('fury_open_url',dict(profile=profile,tab_id=snapshot['tab_id'],expected_run_id=snapshot['run_id'],url=url+'/forms-navigation'))
     mcp.call('fury_set_form_field',arguments(snapshot,'Notes',action='fill',text='old document'),error=True)
+    assert 'UNEXPECTED SUBMIT' not in page()['title']
     mcp.call('fury_stop_profile',dict(profile=profile))
     mcp.call('fury_start_profile',dict(profile=profile,background=True))
     mcp.call('fury_set_form_field',arguments(snapshot,'Notes',action='fill',text='old run'),error=True)
     assert all(v.get('notes') not in ['stale','other client stale','stale replacement','wrong tab','wrong profile','old document','old run'] for v in FORM_EVENTS)
-    assert 'UNEXPECTED SUBMIT' not in page()['title']
     print('MCP_FORMS_'+engine.upper()+': PASS real text/clear/multiline/editable/select/multiselect/check/radio; independent HTTP readback; unchanged has no events; stale/DOM-replace/insert/type/document/tab/client/run rejected; disabled/readonly/secrets/files/options guarded; site rewrite unverified; no submit',flush=True)
 
 
@@ -768,7 +770,9 @@ def network(mcp, agent, url, engine, overrides, proxy_id):
     assert 'Original page retained' in actual['text'] and actual['url'].endswith('/network-product')
     cookies = agent.call('profile.cookies.export', dict(id=profile))['cookies']
     assert any(c['name']=='network_cookie' and c['value']=='NETWORK_COOKIE_SECRET' for c in cookies), 'Native Cookie value survives observation'
+    NETWORK_READY.discard(('mcp.forms.invalid','/network-quiet'))
     mcp.call('fury_open_url', dict(profile=profile, expected_run_id=run, tab_id=target, url=url+'/network-quiet'))
+    wait(lambda:('mcp.forms.invalid','/network-quiet') in NETWORK_READY,'The exact quiet document completed its load',30)
     mcp.call('fury_select_tab', dict(profile=profile, expected_run_id=run, tab_id=extra))
     background_snapshot = mcp.call('fury_list_tabs', dict(profile=profile))
     quiet = mcp.call('fury_read_network', {**args, 'sample_ms':500})
@@ -811,6 +815,74 @@ def network(mcp, agent, url, engine, overrides, proxy_id):
     print('MCP_NETWORK_'+engine.upper()+': PASS actual 200/503/redirect/transport-error/in-flight and empty/repeated windows; exact run/tab/peer/child-frame isolation; no URL/header/body/Cookie/raw-error disclosure; original page/data/selection retained; close/restart/strict IPC/MCP guards; no browser takeover', flush=True)
 
 
+def disconnected_diagnostic_receipt(mcp, agent, kind, args, grant_args):
+    """A disconnected IPC client is not proof of cancelling its server future."""
+    def finished(value):
+        if kind == 'har':
+            return value.get('log', {}).get('_fury', {}).get('state') in ('complete', 'partial', 'no_activity')
+        return value.get('state') in ('observed', 'limited', 'no_activity')
+    profile = args['profile']
+    target = dict(id=profile, expected_run_id=args['expected_run_id'], tab_id=args['tab_id'])
+    method, tool = 'page.' + kind, 'fury_read_' + kind
+    agent.call('profile.cookies.import', dict(id=profile, cookies=[dict(
+        name='diagnostic_retained', value='owned-fixture-value', domain='mcp.forms.invalid', path='/',
+        expires=int(time.time()) + 3600)]))
+    cookies = agent.call('profile.cookies.export', dict(id=profile))['cookies']
+    assert any(row['name']=='diagnostic_retained' for row in cookies)
+    selected = mcp.call('fury_list_tabs', dict(profile=profile))['selected_tab']
+    grant = agent.call(method, {**grant_args, **({'sample_ms':5000} if kind == 'har' else {})})
+    read = {**target, 'action':'read', 'grant_id':grant['grant_id'], 'request_id':str(uuid.uuid4())}
+    if kind == 'console':
+        read['sample_ms'] = 5000
+
+    def active():
+        try:
+            agent.call(method, {**target, 'action':'list'})
+        except AssertionError as error:
+            if str(error) == 'profile.operationBusy':
+                return True
+            raise
+        return False
+
+    with agent.connect() as stream:
+        helpers['write_all'](stream, (json.dumps(dict(id=82, method=method, params=read)) + '\n').encode())
+        # Yield the initial dispatch turn so the probing list does not win
+        # its lease first. Only the observed busy response proves readiness.
+        time.sleep(.1)
+        try:
+            wait(active, 'The original diagnostic owns its profile operation before client disconnect', 10)
+        except AssertionError as error:
+            original = json.loads(stream.readline())
+            raise AssertionError('Diagnostic barrier missed; original response code=' +
+                                 str(original.get('code', 'none')) + '; state=' +
+                                 str(original.get('ok', {}).get('state', 'none'))) from error
+
+    def receipt():
+        try:
+            return agent.call(method, read)
+        except AssertionError as error:
+            if str(error) == 'profile.operationBusy':
+                return None
+            raise
+
+    result = wait(receipt, 'The disconnected diagnostic resolves to its original receipt', 30)
+    assert finished(result), 'Normal client disconnect still allows the bounded server operation to finish'
+    replay = {key:value for key,value in read.items() if key not in ('id', 'action')}
+    replay['profile'] = profile
+    assert mcp.call(tool, replay) == result
+    mcp.call(tool, {**replay, 'request_id':str(uuid.uuid4())}, error=True)
+    assert agent.call('profile.cookies.export', dict(id=profile))['cookies'] == cookies
+    assert mcp.call('fury_list_tabs', dict(profile=profile))['selected_tab'] == selected
+    assert mcp.call('fury_read_page', dict(profile=profile, expected_run_id=target['expected_run_id'], tab_id=target['tab_id']))['tab_id'] == target['tab_id']
+    fresh = agent.call(method, {**grant_args, **({'sample_ms':1000} if kind == 'har' else {})})
+    next_read = {**replay, 'grant_id':fresh['grant_id'], 'request_id':str(uuid.uuid4())}
+    if kind == 'console':
+        next_read['sample_ms'] = 1000
+    assert finished(mcp.call(tool, next_read))
+    print('MCP_' + kind.upper() + '_DISCONNECT_' + result['engine'].upper() +
+          ': PASS live-operation client close; exact original receipt/no-recapture; independent new grant; original run/tab/selection/Cookie session retained', flush=True)
+
+
 def console(mcp, agent, url, engine, overrides, proxy_id):
     persona = agent.call('personas.list')[0]['id']
     profile = agent.call('profiles.upsert', dict(id='', project_id=None, name='Console '+engine,
@@ -843,6 +915,8 @@ def console(mcp, agent, url, engine, overrides, proxy_id):
     mcp.call('fury_read_console',{**args,'request_id':str(uuid.uuid4())},error=True)
     assert 'fury_read_console' in mcp.used
     assert mcp.call('fury_list_tabs',dict(profile=profile))['selected_tab']==selected_before
+    disconnected_diagnostic_receipt(mcp, agent, 'console', args,
+        dict(id=profile, expected_run_id=run, tab_id=tab, action='grant', confirmed=True))
     for route,title,state in (('/console-long','Console large fixture','limited'),('/console-empty','Console empty fixture','no_activity')):
         mcp.call('fury_open_url',dict(profile=profile,expected_run_id=run,tab_id=tab,url=url+route))
         wait(lambda:mcp.call('fury_read_page',dict(profile=profile,expected_run_id=run,tab_id=tab))['title']==title,
@@ -909,6 +983,7 @@ def har(mcp, agent, url, engine, overrides, proxy_id):
     assert not any(h['name'].lower()=='x-har-response' for h in entry2['response']['headers'])
     assert 'postData' not in entry2['request'] and 'text' not in entry2['response']['content']
     assert mcp.call('fury_list_tabs',dict(profile=profile))['selected_tab']==selected_before
+    disconnected_diagnostic_receipt(mcp, agent, 'har', args, grant_args)
     print('MCP_HAR_'+engine.upper()+': PASS exact run/tab desktop IPC grant; selected URL/headers/bodies; no MCP field expansion; cross-tab/no-grant/second-use rejection; same-request replay; unchanged selection',flush=True)
 
 
@@ -928,6 +1003,8 @@ def tabs(mcp, agent, url, engine, overrides):
     for id in [profile, peer]:mcp.call('fury_start_profile', dict(profile=id, background=True))
     listing = lambda id=profile:mcp.call('fury_list_tabs', dict(profile=id))
     initial = listing(); run = initial['run_id']; original = next(tab['id'] for tab in initial['tabs'] if tab['url'].endswith('/original'))
+    wait(lambda:any(tab['url']==url+'/peer' and (engine=='firefox' or tab['title']=='MCP fixture') for tab in listing(peer)['tabs']),
+         'The peer tab has its actual fixture document before the first page evaluation',30)
     wait(lambda:'MCP browser verified' in mcp.call('fury_read_page',dict(profile=peer))['text'],'The peer browser finished its original page load')
     peer_before = listing(peer); before = agent.call('profiles.get', dict(id=profile))
     mutate = lambda name, **kw:mcp.call(name, dict(profile=profile, expected_run_id=run, **kw))
@@ -984,25 +1061,15 @@ def tabs(mcp, agent, url, engine, overrides):
     # Close from an independent native protocol session, not Fury's selection.
     folder=agent.home/'profiles'/profile
     if engine=='firefox':
-        info=json.loads((folder/'WebDriverBiDiServer.json').read_text());endpoint=f"ws://127.0.0.1:{info['ws_port']}/session"
-    else:
-        port,path=(folder/'DevToolsActivePort').read_text().splitlines()[:2];endpoint=f'ws://127.0.0.1:{port}{path}'
-    package=Path(os.environ.get('FURY_PLAYWRIGHT',str(Path.home()/'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')))
-    if os.name!='nt' and not package.exists():package=Path('/mnt/c/Users/Administrator/AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')
-    code=r'''
-const {createRequire}=require('node:module'),assert=require('node:assert/strict');
-const [bundle,endpoint,engine,tab]=process.argv.slice(1),WebSocket=require(bundle).ws,socket=new WebSocket(endpoint),pending=new Map();let next=0;
-socket.on('message',raw=>{let value=JSON.parse(raw);if(pending.has(value.id)){let [resolve,reject]=pending.get(value.id);pending.delete(value.id);if(value.error||value.type==='error')reject(Error('Native protocol operation failed: '+(value.error?.message||value.error||'error')));else resolve(value.result)}});
-const call=(method,params)=>new Promise((resolve,reject)=>{let id=++next;pending.set(id,[resolve,reject]);socket.send(JSON.stringify({id,method,params}))});
-(async()=>{await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject)});if(engine==='firefox'){await call('session.new',{capabilities:{}});const tree=await call('browsingContext.getTree',{maxDepth:0}),native=tree.contexts.find(c=>c.url.endsWith('/concurrent'));assert.ok(native);await call('browsingContext.close',{context:native.context});await call('session.end',{});}else assert.equal((await call('Target.closeTarget',{targetId:tab})).success,true);socket.close();console.log('NATIVE_EXTERNAL_CLOSE: PASS')})().catch(error=>{socket.close();console.error("NATIVE_CLOSE_FAILURE",String(error.message));process.exitCode=1});
-'''
-    if engine=='firefox':
         page=read();close=next(item['n'] for item in page['elements'] if item.get('tag')=='button' and 'Close this page' in item['label'])
         mcp.call('fury_click',dict(profile=profile,element=close))
         print('GECKO_PAGE_OWN_CLOSE: actual page click/window.close, not the tab manager close command',flush=True)
     else:
-        closed=subprocess.run(['node','-e',code,str(package.parent/'lib/utilsBundle.js'),endpoint,engine,winner['opened']],capture_output=True,timeout=35)
-        assert closed.returncode==0, closed.stderr.decode(errors='replace')[-1200:]
+        port,path=(folder/'DevToolsActivePort').read_text().splitlines()[:2]
+        WS=runpy.run_path(str(HERE.parent/'core/verify/cdp.py'))['WS']
+        with contextlib.closing(WS(f'ws://127.0.0.1:{port}{path}', timeout=35)) as observer:
+            assert observer.call('Target.closeTarget', dict(targetId=winner['opened']))['success']
+        print('NATIVE_EXTERNAL_CLOSE: PASS independent CDP connection', flush=True)
     wait(lambda:listing()['selection_missing'],'Externally closed selected tab is reported missing')
     mcp.call('fury_read_page',dict(profile=profile),error=True)
     assert len(listing()['tabs'])==len(initial['tabs'])
@@ -1013,10 +1080,16 @@ const call=(method,params)=>new Promise((resolve,reject)=>{let id=++next;pending
     assert len(listing()['tabs'])==1 and read()['tab_id']==original
     assert listing(peer)==peer_before
     mcp.call('fury_stop_profile',dict(profile=profile));mcp.call('fury_start_profile',dict(profile=profile,background=True))
-    new_run=listing();assert new_run['run_id']!=run
+    def restored():
+        current=listing()
+        # BiDi getTree does not include document titles; only CDP does.
+        return current if current['tabs'] and (engine=='firefox' or all(tab['title']=='MCP fixture' for tab in current['tabs'])) else None
+    new_run=wait(restored,'Restored tabs finish their actual document load before checking rejected old-run commands',30)
+    assert new_run['run_id']!=run
     mcp.call('fury_open_tab',new_args,error=True)
     mcp.call('fury_close_tab',dict(profile=profile,expected_run_id=run,tab_id=original,confirmed=True),error=True)
-    assert listing()==new_run
+    after_rejected=listing()
+    assert after_rejected==new_run, (new_run,after_rejected)
     failure_args=dict(profile=profile,expected_run_id=new_run['run_id'],url='http://127.0.0.1:1/fixture-unavailable',request_id=str(uuid.uuid4()))
     failure=mcp.call('fury_open_tab',failure_args)
     assert failure['load_state'] in ('load_failed','not_ready') and failure['opened'], 'A failed load reports its already-created tab, not ready or a retryable fresh creation'
@@ -2153,7 +2226,7 @@ if __name__ == '__main__':
         if not args.desktop:parser.error('--credentials-ui-only requires --desktop')
         args.credentials_only=True
     if linux and not args.session_root:
-        with linux['native_display'](True), helpers['fixture_home']('fury-mcp-session-') as name:
+        with linux['native_display'](True, manager=True), helpers['fixture_home']('fury-mcp-session-') as name:
             root, env = Path(name), dict(os.environ)
             for key in ('DBUS_SESSION_BUS_ADDRESS', 'FURY_HOME', 'FURY_SOCKET', 'GNOME_KEYRING_CONTROL', 'SSH_AUTH_SOCK'):
                 env.pop(key, None)
