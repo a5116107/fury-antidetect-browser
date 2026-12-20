@@ -4649,6 +4649,54 @@ Runtime与log订阅普通浏览维持关闭。
 双核运行身份均核对；本节只关闭控制台子分支，不关闭AG09父项，完整追踪、连接器
 授权及其他Firefox Playwright缺口保持不变。
 
+##### 38.16.3.1 控制台脱敏、截断及回执一致性修复（2026-12-20）
+
+原AG09控制台合同的原位修复，不新增诊断权限、工具或采集器：旧脱敏器先按空白
+分词，却再查找含空格的Bearer／Basic前缀，导致该分支永不命中；带空格、引号或
+嵌套JSON的常见敏感键也会遗漏。保留普通日志与原简单键值的结果；遇到需要上下文
+的认证／Cookie／结构化敏感赋值，保守隐藏整条日志，不声称能识别所有网站秘密。
+
+单一输出边界负责UTF-8文本预算（每条4096字节、总100000字节／200条），任何
+截断须返回limited，不再由多个上游静默裁剪。原count保留字符计数，另明确实际
+text_bytes和条目字节上限。一次性回执同时绑定请求UUID与归一化采样时长；同UUID
+异时长拒绝，省略时长与显式默认2000ms等价，不重新订阅。
+
+验收先以原实现红测复现上述三类，再用原MCP验证器在Windows／Linux两核走真实
+stdio→IPC→浏览器控制台；覆盖普通日志、结构化／分隔认证值、Unicode超限、
+空采样、相同回放／异参拒绝、原run／tab及订阅清理，英俄使用说明同步。
+本修复不关闭原AG09的Firefox Playwright／完整追踪或AG17最终集成范围。
+
+实际结果：旧实现新增四个断言均失败（原四项通过），保留
+`dist-win/ag09-console-red.log`和Windows真实链路红证据。修复后两平台控制台专项
+各8项通过，完整Agent Windows750／Linux758通过、各保留原2项ignored；
+`cargo clippy --locked -p fury-agent --all-targets -- -D warnings`两平台通过。
+Windows验收中target目录被其它操作移除，缺失rmeta不是产品源码错误；来源未定。
+暂停写入并获用户确认清理停止后，在原目录恢复构建，严格Clippy和专项8项重新通过，
+未另设缓存目录／工作树来对抗删除。对应日志为原`ag09-console-windows-clippy*.log`、
+`ag09-console-windows-resumed-unit.log`和`ag09-console-linux-final-checks.log`。
+
+原`tools/verify-mcp.py --console-only`在Windows／Linux的Chromium158和Camoufox159
+四组合均实际通过，MCP_CONSOLE_CHROMIUM／FIREFOX、MCP_CLEANUP以及Linux私有
+X11清理均PASS。实际加载Agent SHA-256：Windows
+`7f401e0f1910490b337784859341319c6f942561d7b52bee6ae18e36c1ed5942`，Linux
+`a5d6f1cb0c253020da5e647869d40944e7a5868aa15f0767462d1fd3d1cf4544`；
+证据在`dist-win/ag09-console-{windows,linux}-qualified.log`。其后仅单文件rustfmt，
+未改业务行为；最终源文件专项和严格Clippy另验，不改绑历史运行身份。
+
+`node tools/test-assistants.mjs`两项合同、Python AST／Ruff E9,F、单文件rustfmt、
+帮助17处本地链接及diff检查通过；英俄指南补齐真实入口、控制台／HAR授权风险、
+限额和回执恢复。旧无效Bearer／Basic分支及两处静默take(4096)已删除。
+`python -B tools/test-fixture-cleanup.py`共68项：Windows49通过／19平台跳过，
+Linux53通过／15平台跳过。Linux首次11项导入错误保留；仅向自有短期consumer
+恢复Dockerfile已声明的cryptography41.0.7和依赖，整命令重跑通过，未改宿主／镜像。
+
+自有consumer396fb4f26f36…经完整ID／label／mount核对，仅剩sleep及已退子进程后
+正常stop；首次即时查询尚见异步auto-remove，随后独立确认数量0，未另行强删。
+移除其65347584字节可写层不等于测得同量宿主空闲；原镜像、命名缓存、拒删历史根
+及未知资源保持。证据见`ag09-console-consumer-cleanup.log`与
+`ag09-console-cleanup-{windows,linux-resumed}.log`。本子任务验收完成，原57项仍为
+30verified／19partial／8pending，无安装、部署、Docker／WSL重启或真实数据改动。
+
 #### 38.16.4 Linux 当前源码 Chromium 复合回归（2026-12-12）
 
 使用当前 `main` 源码构建隔离 Linux release Agent，命令为

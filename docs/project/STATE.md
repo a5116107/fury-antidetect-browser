@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG15 local one-shot password fill §38.25.2 VERIFIED Win/Linux dual-core native+IPC;UI index-BW6e1yqa;Win47b3f99b/9dcbbe94,Linux62f2151b/8f91ee2e.FullAgent746/754(each2oldIgnored),Desktop84/83,strictClippy/TS,forms and cleanup PASS.Consumer6cf40e9dcdc7 stopped/auto-removed;original image/cache retained.Next AG15 team trusted fill via AG01;media reply and AG13 physical2host pending.57 totals unchanged;no install/WSL/Docker restart.
+AG09 console §38.16.3.1 VERIFIED Win/Linux dual-core MCP;focused8,fullAgent750/758(2oldIgnored),strictClippy bothOS,resource49/53(19/15platformSkip),help PASS. User cleared target deletion wait;original cache rebuilt. Consumer396fb4f26f36 stopped/auto-removed;original image/cache retained. Next AG09 Firefox Playwright via AG04/complete tracing;AG15 team via AG01,media reply/AG13 physical2host open.57 unchanged;no install/WSL/Docker restart.
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -72,7 +72,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent strict0;Win746/Linux754(2oldIgnored),Desktop84/83 strict0 (§38.25.2),
+  Agent strict0;Win750/Linux758(2oldIgnored),Desktop84/83 strict0 (§§38.16.3.1/38.25.2),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

@@ -5451,3 +5451,32 @@ fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53，实际3files／539536B�
 根保持。成功消费者finally回收，无workspace Agent／Desktop残留；Git与磁盘状态
 分开。AG15父项保留团队可信／frame／媒体与站点例外，媒体答复和AG13物理两机等待
 原用户回复；全局57=30V／19P／8pending，不把已完成的本地分支冒充全局done。
+
+## 2026-12-20 AG09 控制台脱敏、UTF-8预算和异参回执
+
+旧脱敏器先split_whitespace再匹配含空格的Bearer／Basic，认证分支不可达；普通
+键值规则又遗漏带空格、引号及嵌套JSON。旧remote_text／redact先后静默take(4096)，
+输出按字符算总预算，既掩盖截断又不等于UTF-8字节上限。控制台回执只绑定UUID，
+同UUID异采样时长错误复用结果。原位改为上下文敏感格式保守整条隐藏，普通键值和
+无敏感值日志保留；不承诺所有秘密均可识别。单一Sample输出边界负责4096／100000
+字节及200条预算、字符边界和limited；count保留字符语义，增加text_bytes。
+回执同时绑定归一化时长，省略与2000ms等价，异参拒绝且不重开订阅。
+
+四条新增原断言先红，原Windows真实认证遗漏也保留。修复后专项两平台各8通过，
+完整Agent Win750／Linux758、各原2ignored，严格Clippy两平台0；Windows原target
+在验收中被其它操作移除，来源未查明，不归因产品。先停相关写入，用户确认后仅在
+原目录恢复，严格Clippy和专项重验通过。Windows／Linux的158／159四组合原MCP
+入口实际脱敏、Unicode超限、空采样、回执异参／重放、目标与选择保留及清理PASS。
+真实产物、命令和日志记PM38.16.3.1；其后仅rustfmt，最终源专项／Clippy通过，
+不将历史运行hash改绑新产物。无效分支和重复裁剪删除，英俄帮助及随程序MCP指南
+原位同步；test-assistants两项、语法／Ruff／帮助本地链接／diff均通过。
+
+复用Linux镜像的consumer缺Dockerfile已声明的cryptography，首次资源测试11项
+导入错误保留；只在自有可丢弃层恢复41.0.7及cffi，68项重跑53通过／15平台跳过，
+Windows49通过／19平台跳过，无新增skip。未升级宿主、原镜像或共享缓存。专用
+396fb4f26f36edf8538e1c5de114139d65532ed838ef4936f71a05b69e499c06核对完整
+ID／label／mount和退出状态后正常stop；auto-remove是异步的，即时查询曾仍见对象，
+随后独立确认数量0，不另发强删。其可写层65347584B随容器移除，不声称等量宿主
+空闲；原镜像／命名缓存保留，受保护拒删／未知根不碰，无本仓库Agent消费者残留。
+不重启Docker／WSL，不安装／部署、不改真实数据。仅完成AG09控制台修复与相关帮助，
+Firefox Playwright／完整追踪和AG17整体仍开放，全局57=30V／19P／8pending不变。

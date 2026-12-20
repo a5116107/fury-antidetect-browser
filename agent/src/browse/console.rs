@@ -20,6 +20,7 @@ const GRANT_TTL: Duration = Duration::from_secs(5 * 60);
 const MAX_GRANTS: usize = 20;
 const MAX_ENTRIES: usize = 200;
 const MAX_TEXT: usize = 100_000;
+const MAX_ENTRY_TEXT: usize = 4096;
 
 pub(crate) const BIDI_EVENTS: &[&str] = &["log.entryAdded"];
 
@@ -111,7 +112,7 @@ struct Grant {
     expires: Instant,
     expires_at_ms: i64,
     state: &'static str,
-    receipt: Option<(String, Value)>,
+    receipt: Option<(String, u64, Value)>,
 }
 
 #[derive(Clone, Default)]
@@ -123,8 +124,7 @@ impl Grants {
     fn expire(&mut self) {
         let now = Instant::now();
         for grant in self.records.values_mut() {
-            if now >= grant.expires
-                && matches!(grant.state, "pending" | "used" | "unknown") {
+            if now >= grant.expires && matches!(grant.state, "pending" | "used" | "unknown") {
                 grant.state = "expired";
                 grant.receipt = None;
             }
@@ -181,30 +181,34 @@ impl Grants {
                 sample_ms,
             } => {
                 self.expire();
+                let sample_ms = sample_ms.unwrap_or(2000);
                 let grant = self
                     .records
                     .get_mut(grant_id)
                     .ok_or_else(|| anyhow::anyhow!("page.consoleMissing"))?;
                 ensure!(grant.tab == request.tab_id, "page.consoleMissing");
-                if let Some((original, value)) = &grant.receipt {
-                    ensure!(original == request_id, "page.consoleSpent");
+                if let Some((original, duration, value)) = &grant.receipt {
+                    ensure!(
+                        original == request_id && *duration == sample_ms,
+                        "page.consoleSpent"
+                    );
                     return Ok(value.clone());
                 }
                 ensure!(grant.state == "pending", "page.consoleSpent");
                 ensure!(Instant::now() < grant.expires, "page.consoleExpired");
                 grant.state = "reading";
-                let value = read(page, Duration::from_millis(sample_ms.unwrap_or(2000))).await;
+                let value = read(page, Duration::from_millis(sample_ms)).await;
                 match value {
                     Ok(mut value) => {
                         value["grant_id"] = json!(grant_id);
                         grant.state = "used";
-                        grant.receipt = Some((request_id.clone(), value.clone()));
+                        grant.receipt = Some((request_id.clone(), sample_ms, value.clone()));
                         Ok(value)
                     }
                     Err(_) => {
                         grant.state = "unknown";
                         let value = json!({"state":"result_unknown","grant_id":grant_id,"notice":"The browser did not confirm console subscription cleanup. Review the tab before creating another desktop grant."});
-                        grant.receipt = Some((request_id.clone(), value.clone()));
+                        grant.receipt = Some((request_id.clone(), sample_ms, value.clone()));
                         Ok(value)
                     }
                 }
@@ -216,6 +220,7 @@ impl Grants {
 pub(crate) struct Sample {
     entries: Vec<Value>,
     chars: usize,
+    bytes: usize,
     limited: bool,
 }
 
@@ -224,21 +229,30 @@ impl Sample {
         Self {
             entries: Vec::new(),
             chars: 0,
+            bytes: 0,
             limited: false,
         }
     }
 
     fn push(&mut self, level: &str, kind: &str, text: String) {
-        if self.entries.len() >= MAX_ENTRIES || self.chars >= MAX_TEXT {
+        if self.limited {
+            return;
+        }
+        if self.entries.len() >= MAX_ENTRIES || self.bytes >= MAX_TEXT {
             self.limited = true;
             return;
         }
-        let remaining = MAX_TEXT - self.chars;
-        let text: String = text.chars().take(remaining.min(4096)).collect();
+        let mut end = text.len().min((MAX_TEXT - self.bytes).min(MAX_ENTRY_TEXT));
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        self.limited = end < text.len();
+        let text = &text[..end];
         self.chars += text.chars().count();
+        self.bytes += text.len();
         self.entries
             .push(json!({"level":level,"kind":kind,"text":text}));
-        if self.chars >= MAX_TEXT {
+        if self.bytes >= MAX_TEXT || self.entries.len() >= MAX_ENTRIES {
             self.limited = true;
         }
     }
@@ -247,8 +261,9 @@ impl Sample {
         json!({
             "state": if self.limited {"limited"} else if self.entries.is_empty() {"no_activity"} else {"observed"},
             "requested_ms":requested_ms,"observed_ms":observed_ms,"entries":self.entries,
-            "count":self.chars,"entry_limit":MAX_ENTRIES,"text_limit":MAX_TEXT,
-            "notice":"Console text is sensitive page output. This sample is redacted and shared with the assistant model only after the desktop grant. No Runtime or log listener is left enabled."
+            "count":self.chars,"text_bytes":self.bytes,"entry_limit":MAX_ENTRIES,
+            "text_limit":MAX_TEXT,"entry_text_limit":MAX_ENTRY_TEXT,
+            "notice":"Console text is sensitive page output. Known secret formats are redacted, not all possible secrets. This sample is shared with the assistant model only after the desktop grant. Text limits are UTF-8 bytes; limited means incomplete output. No Runtime or log listener is left enabled."
         })
     }
 }
@@ -268,16 +283,57 @@ fn redact(text: &str) -> String {
         "session",
         "api_key",
         "apikey",
+        "access_token",
+        "refresh_token",
+        "client_secret",
+        "set-cookie",
+        "proxy-authorization",
+        "x-api-key",
     ];
+    let lower = out.to_ascii_lowercase();
+    // Whitespace tokenization loses the relationship between a header/key
+    // and its value. Suppress the whole entry for these ambiguous formats,
+    // including nested JSON, rather than guessing where a credential ends.
+    for key in sensitive.iter().chain(["bearer", "basic"].iter()) {
+        for (start, _) in lower.match_indices(*key) {
+            let before = &lower[..start];
+            if before
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-')
+            {
+                continue;
+            }
+            let after = &lower[start + key.len()..];
+            if matches!(*key, "bearer" | "basic") {
+                if after.starts_with(char::is_whitespace) {
+                    return "[redacted sensitive console entry]".into();
+                }
+                continue;
+            }
+            let assignment = after.trim_start_matches(['"', '\'']).trim_start();
+            if !assignment.starts_with(['=', ':']) {
+                continue;
+            }
+            let simple = (start == 0 || before.ends_with(char::is_whitespace))
+                && after.starts_with(['=', ':'])
+                && after.len() > 1
+                && !after[1..].starts_with(char::is_whitespace)
+                && !after[1..].starts_with(['"', '\'', '{', '[']);
+            if !simple
+                || matches!(
+                    *key,
+                    "authorization" | "proxy-authorization" | "cookie" | "set-cookie"
+                )
+            {
+                return "[redacted sensitive console entry]".into();
+            }
+        }
+    }
     let mut words = Vec::new();
     for word in out.split_whitespace() {
         let lower = word.to_ascii_lowercase();
-        if lower.starts_with("bearer ") || lower.starts_with("basic ") {
-            words.push(format!(
-                "{} [redacted]",
-                word.split_whitespace().next().unwrap_or("token")
-            ));
-        } else if sensitive.iter().any(|key| {
+        if sensitive.iter().any(|key| {
             lower.starts_with(&format!("{key}=")) || lower.starts_with(&format!("{key}:"))
         }) {
             let marker = word.find(['=', ':']).unwrap_or(word.len());
@@ -298,7 +354,7 @@ fn redact(text: &str) -> String {
             words.push(word.to_string());
         }
     }
-    words.join(" ").chars().take(4096).collect()
+    words.join(" ")
 }
 
 fn remote_text(value: &Value) -> String {
@@ -330,9 +386,6 @@ fn remote_text(value: &Value) -> String {
                 .unwrap_or("value")
                 .into()
         })
-        .chars()
-        .take(4096)
-        .collect()
 }
 
 fn cdp_event(sample: &mut Sample, event: &Value, session: &str) {
@@ -448,6 +501,139 @@ mod tests {
         let out = sample.finish(500, 500);
         assert_eq!(out["entries"][0]["level"], "error");
         assert!(!out.to_string().contains("TOKEN_SECRET"));
+    }
+
+    #[test]
+    fn separated_auth_and_structured_secret_values_never_leave_console_samples() {
+        for text in [
+            "Bearer CONSOLE_AUTH_SENTINEL",
+            "request Basic CONSOLE_AUTH_SENTINEL",
+            "Authorization: Bearer CONSOLE_AUTH_SENTINEL",
+            "Cookie: first=CONSOLE_AUTH_SENTINEL; second=CONSOLE_AUTH_SENTINEL",
+            "password = CONSOLE_AUTH_SENTINEL",
+            "Token: CONSOLE_AUTH_SENTINEL",
+            r#"{"safe":true,"nested":{"token":"CONSOLE_AUTH_SENTINEL"}}"#,
+            r#"prefix { 'password' : 'CONSOLE_AUTH_SENTINEL with spaces' }"#,
+            "access_token=CONSOLE_AUTH_SENTINEL",
+            "X-API-Key: CONSOLE_AUTH_SENTINEL",
+        ] {
+            assert!(!redact(text).contains("CONSOLE_AUTH_SENTINEL"));
+        }
+        assert_eq!(
+            redact("basicness and bearerToken remain readable"),
+            "basicness and bearerToken remain readable"
+        );
+    }
+
+    #[test]
+    fn native_console_events_report_utf8_entry_clipping_instead_of_complete_output() {
+        let long = "界".repeat(2000);
+        for firefox in [false, true] {
+            let mut sample = Sample::new();
+            if firefox {
+                bidi_event(
+                    &mut sample,
+                    &json!({"method":"log.entryAdded", "params":{
+                    "source":{"context":"tab-a"},"level":"info","type":"console","text":long}}),
+                    "tab-a",
+                );
+            } else {
+                cdp_event(
+                    &mut sample,
+                    &json!({"sessionId":"s", "method":"Runtime.consoleAPICalled",
+                    "params":{"type":"log","args":[{"type":"string","value":long}]}}),
+                    "s",
+                );
+            }
+            let out = sample.finish(500, 500);
+            assert_eq!(out["state"], "limited");
+            let text = out["entries"][0]["text"].as_str().unwrap();
+            assert!(text.len() <= 4096);
+            assert_eq!(out["text_bytes"], text.len());
+            assert_eq!(out["count"], text.chars().count());
+        }
+    }
+
+    #[test]
+    fn console_total_utf8_budget_is_exact_and_never_splits_a_codepoint() {
+        let mut sample = Sample::new();
+        for _ in 0..100 {
+            sample.push("log", "console", "界".repeat(1300));
+        }
+        let out = sample.finish(500, 500);
+        assert_eq!(out["state"], "limited");
+        let bytes: usize = out["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["text"].as_str().unwrap().len())
+            .sum();
+        assert!(bytes <= MAX_TEXT);
+        assert_eq!(out["text_bytes"], bytes);
+        assert_eq!(out["entry_text_limit"], 4096);
+    }
+
+    #[tokio::test]
+    async fn console_replay_binds_normalized_duration_and_never_reopens_the_listener() {
+        use futures_util::StreamExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let value = tokio::time::timeout(Duration::from_secs(5), socket.next())
+                .await
+                .unwrap();
+            assert!(!matches!(
+                value,
+                Some(Ok(tokio_tungstenite::tungstenite::Message::Text(_)))
+            ));
+        });
+        let mut page = Page {
+            target: "tab-a".into(),
+            transport: Transport::Cdp {
+                client: Box::new(crate::cookies::Cdp::connect(&endpoint).await.unwrap()),
+                session: "s".into(),
+            },
+        };
+        let mut grants = Grants::default();
+        let grant = grants.grant("tab-a").unwrap();
+        let id = grant["grant_id"].as_str().unwrap().to_owned();
+        let request_id = uuid::Uuid::now_v7().to_string();
+        let result = json!({"state":"observed","requested_ms":2000});
+        let record = grants.records.get_mut(&id).unwrap();
+        record.state = "used";
+        record.receipt = Some((request_id.clone(), 2000, result.clone()));
+        let mut body = json!({"id":"desktop","expected_run_id":uuid::Uuid::now_v7().to_string(),
+            "tab_id":"tab-a","action":"read","grant_id":id,"request_id":request_id});
+        assert_eq!(
+            grants
+                .dispatch(&mut page, &Request::parse(&body).unwrap())
+                .await
+                .unwrap(),
+            result
+        );
+        body["sample_ms"] = json!(2000);
+        assert_eq!(
+            grants
+                .dispatch(&mut page, &Request::parse(&body).unwrap())
+                .await
+                .unwrap(),
+            result
+        );
+        body["sample_ms"] = json!(500);
+        assert!(grants
+            .dispatch(&mut page, &Request::parse(&body).unwrap())
+            .await
+            .is_err());
+        body["sample_ms"] = json!(2000);
+        body["request_id"] = json!(uuid::Uuid::now_v7().to_string());
+        assert!(grants
+            .dispatch(&mut page, &Request::parse(&body).unwrap())
+            .await
+            .is_err());
+        drop(page);
+        server.await.unwrap();
     }
 
     #[test]

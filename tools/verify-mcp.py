@@ -90,10 +90,25 @@ function report(kind){fetch('/credential-state',{method:'POST',body:JSON.stringi
                 return
             if self.path == '/console-product':
                 body = b'''<!doctype html><meta charset="utf-8"><title>Console fixture</title><h1>Console fixture loaded</h1>
-<script>setInterval(()=>console.error('password=CONSOLE_PASSWORD_SECRET', 'console-safe-output'),100)</script>'''
+<script>setInterval(()=>{
+console.error('password=CONSOLE_PASSWORD_SECRET', 'console-safe-output');
+console.warn('Authorization: Bearer CONSOLE_AUTH_SENTINEL');
+console.info('password = CONSOLE_AUTH_SENTINEL');
+console.info(JSON.stringify({safe:true,nested:{token:'CONSOLE_AUTH_SENTINEL'}}));
+},100)</script>'''
                 self.send_response(200)
                 self.send_header('Content-Type','text/html; charset=utf-8')
                 self.send_header('Content-Length',str(len(body)))
+                self.end_headers()
+                with contextlib.suppress(OSError): self.wfile.write(body)
+                return
+            if self.path in ('/console-long', '/console-empty'):
+                title = 'Console large fixture' if self.path == '/console-long' else 'Console empty fixture'
+                script = "<script>setInterval(()=>console.info('\\u754c'.repeat(2000)),100)</script>" if self.path == '/console-long' else ''
+                body = f'<!doctype html><meta charset="utf-8"><title>{title}</title><h1>{title}</h1>{script}'.encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
                 with contextlib.suppress(OSError): self.wfile.write(body)
                 return
@@ -820,13 +835,31 @@ def console(mcp, agent, url, engine, overrides, proxy_id):
     assert first['state']=='observed' and first['engine']==engine and first['tab_id']==tab and first['run_id']==run,first
     serialized=json.dumps(first)
     assert 'console-safe-output' in serialized and 'password=[redacted]' in serialized, first
-    assert 'CONSOLE_PASSWORD_SECRET' not in serialized and 'CONSOLE_NOTE_SECRET' not in serialized
+    assert all(secret not in serialized for secret in ('CONSOLE_PASSWORD_SECRET', 'CONSOLE_NOTE_SECRET', 'CONSOLE_AUTH_SENTINEL')), 'Known secret assignment and authorization formats are redacted on the actual browser path'
     replay=mcp.call('fury_read_console',args)
     assert replay==first, 'The same grant/request id returns its original read-once receipt'
+    mcp.call('fury_read_console',{**args,'sample_ms':500},error=True)
+    assert mcp.call('fury_read_console',args)==first, 'A changed-duration rejection preserves the original receipt'
     mcp.call('fury_read_console',{**args,'request_id':str(uuid.uuid4())},error=True)
     assert 'fury_read_console' in mcp.used
     assert mcp.call('fury_list_tabs',dict(profile=profile))['selected_tab']==selected_before
-    print('MCP_CONSOLE_'+engine.upper()+': PASS exact desktop IPC grant; no-grant/cross-tab/second-request rejection; one-time replay; real page log; sensitive-value redaction; unchanged browser selection',flush=True)
+    for route,title,state in (('/console-long','Console large fixture','limited'),('/console-empty','Console empty fixture','no_activity')):
+        mcp.call('fury_open_url',dict(profile=profile,expected_run_id=run,tab_id=tab,url=url+route))
+        wait(lambda:mcp.call('fury_read_page',dict(profile=profile,expected_run_id=run,tab_id=tab))['title']==title,
+             'The exact console regression document finished loading',30)
+        grant=agent.call('page.console',dict(id=profile,expected_run_id=run,tab_id=tab,action='grant',confirmed=True))
+        # The exact observed tab deliberately stays unselected. Firefox may
+        # throttle that tab's timers to one second; do not assume a 100 ms
+        # fixture timer will fire inside a 500 ms sample in a real browser.
+        sample_ms=5000 if state=='limited' else 500
+        result=mcp.call('fury_read_console',{**args,'grant_id':grant['grant_id'],'request_id':str(uuid.uuid4()),'sample_ms':sample_ms})
+        assert result['state']==state, f"{engine}/{route}: expected {state}, got {result['state']}; entries={len(result.get('entries',[]))}, text_bytes={result.get('text_bytes')}, observed_ms={result.get('observed_ms')}"
+        encoded=[entry['text'].encode('utf-8') for entry in result['entries']]
+        assert all(len(value)<=4096 for value in encoded) and sum(map(len,encoded))<=100000
+        assert result['text_bytes']==sum(map(len,encoded)) and result['entry_text_limit']==4096
+        assert result['count']==sum(len(entry['text']) for entry in result['entries'])
+        assert mcp.call('fury_list_tabs',dict(profile=profile))['selected_tab']==selected_before
+    print('MCP_CONSOLE_'+engine.upper()+': PASS exact desktop IPC grant; no-grant/cross-tab/second-request/changed-duration rejection; identical replay; spaced/auth/structured-value redaction; UTF-8 clipping marked limited; empty sample; unchanged browser selection',flush=True)
 
 
 def har(mcp, agent, url, engine, overrides, proxy_id):

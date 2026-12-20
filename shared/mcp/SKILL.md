@@ -80,7 +80,7 @@ Perform any consequential submit only after separate confirmation.
 
 ## One-time website file authorization
 
-For a website upload, the person first opens **AI assistants → One-time website
+For a website upload, the person first opens **AI assistants → External assistants → One-time website
 file access** in Fury. They select the exact running local environment, website
 tab and file field, confirm the immediate website-access risk, and choose one
 regular file in the native chooser (up to 20 MiB). Cancellation creates no grant.
@@ -132,25 +132,34 @@ Console output and HAR capture each need their own separate desktop confirmation
 
 ## One-time console diagnostics
 
-Console output stays off by default. In Fury's **AI assistants** page, first
+Console output stays off by default. In Fury's **AI assistants → External assistants** page, first
 select the exact running environment and website tab, acknowledge that page
 output can contain account data, and create a short console authorization.
 Copy only its UUID to the assistant. The MCP call itself is never consent and
 cannot create, list or renew a grant. Use `fury_read_console` with the exact
 `profile`, `expected_run_id`, `tab_id`, `grant_id` and a fresh UUID `request_id`.
 The grant expires after five minutes and is consumed once. Preserve the same
-arguments and request id after an uncertain reply; the original receipt is
+arguments, sample duration and request id after an uncertain reply; the original receipt is
 replayed rather than enabling another listener. Output is bounded and
-redacted, but still goes to the model provider, so grant only the intended
+redacted for known secret formats, not all possible secrets, and still goes to the model provider, so grant only the intended
 tab. Runtime/log listeners are enabled only during this sample and are
 explicitly disabled before the result is returned. A missing, expired,
 revoked, cross-tab or cross-run grant is rejected. Firefox uses the existing
 BiDi session and removes only this subscription; it does not end the session
 used by other page or Cookie operations.
 
+Each entry has a 4096-byte UTF-8 text limit; all entries share a 100000-byte
+budget and a 200-entry limit. `limited` means output was clipped or a limit
+ended observation, never a complete console history. `text_bytes` is the actual
+UTF-8 text size; `count` remains the character count. `no_activity` is an empty
+observation, not proof of page health. Headers, spaced assignments and structured
+entries containing recognized secret keys may be hidden in full. Reusing a
+request UUID with a different duration is rejected without reading again;
+omitting the duration and specifying its default 2000 ms are equivalent.
+
 ## One-time HAR capture
 
-HAR is sensitive and off by default. In Fury's **AI assistants** page, select
+HAR is sensitive and off by default. In Fury's **AI assistants → External assistants** page, select
 the exact running environment and top-level website tab. Choose request
 headers, response headers, request body and/or response body for this capture;
 each field starts unchecked. The complete URL, including its path and query

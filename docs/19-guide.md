@@ -886,7 +886,60 @@ This sample covers HTTP(S) requests, not WebSocket frames, DNS records or a full
 HAR capture.
 Repeat explicitly for another observation, not to replay an old buffer. If the
 tab closes, read the current list; diagnostics never switch to a different page.
-Console contents and full tracing remain separate capabilities.
+Console contents and HAR each require a separate desktop authorization as
+described below. Neither this network sample nor HAR is full browser tracing.
+
+### Authorize a short console observation
+
+Open **AI assistants → External assistants** and choose the exact running local
+environment and top-level website tab. In the console section, review the risk
+that website logs may contain account data and will go to your assistant's
+model provider. Confirm and create a one-time authorization; copy only its UUID.
+The assistant uses `fury_read_console` with that grant, the exact environment,
+run and tab, a fresh UUID request identifier, and an optional 500–5000 ms duration
+(default 2000 ms). A tool request does not create or renew your authorization.
+
+Each grant lasts five minutes and is consumed once. Revoke unused grants from
+the same panel. After an uncertain response, preserve the grant, request UUID,
+target and duration to read the original receipt. Changing the duration under
+the same UUID is rejected; omitting it and specifying 2000 ms are equivalent.
+Revocation does not retrieve output already shared with the assistant.
+
+Known secret assignments, authentication schemes and credential-bearing URLs
+are redacted; spaced headers or structured entries may be hidden in full.
+Unrecognized secrets can remain, so only authorize a page whose output you are
+willing to share. Text is limited to 4096 UTF-8 bytes per entry, 100000 bytes in
+total and 200 entries. **Limited** means incomplete output; **No activity** means
+no log was observed, not a healthy page. `text_bytes` measures UTF-8 bytes and
+`count` measures characters. A result of **Unknown** requires inspecting the
+exact tab before another grant, not blindly repeating a read with a new UUID.
+Collection removes only its own listener and leaves the browser, selected tab
+and other page/Cookie consumers running.
+
+### Authorize one HAR capture
+
+In the same **AI assistants → External assistants** panel, select the exact
+environment and top-level tab. For each HAR authorization choose request
+headers, response headers, request body and/or response body; all four start
+unchecked and reset after authorization. The complete URL, including path and
+query values, is always included. Review the warning that selected data can
+contain secrets and goes to the assistant's model provider, then explicitly
+confirm this capture and copy only its grant UUID.
+
+The assistant consumes it with `fury_read_har`, the exact environment/run/tab and
+a fresh UUID request identifier. It cannot add fields or extend your chosen
+duration. Grants expire in five minutes and are single-use; revoke an unused
+grant in the panel. Preserve all arguments and the request UUID after an
+uncertain reply. A replay returns the same receipt, not another capture.
+
+Capture lasts 500–5000 ms, includes up to 1000 requests, up to 64 KiB per body,
+32 requests with bodies and 2 MiB total. **Partial**, **truncated** or **omitted**
+means data is missing; do not treat it as a complete archive. Fury keeps the
+result only in run-local memory, not a HAR file. It watches only this top-level
+tab without navigation, cache clearing, proxy changes or request interception.
+Unsupported body collection reports a capability error. Unknown cleanup needs
+inspection; an explicit environment restart releases run-local state when
+cleanup remains uncertain. Do not restart an existing user browser implicitly.
 
 ### Fill an ordinary form accurately
 
