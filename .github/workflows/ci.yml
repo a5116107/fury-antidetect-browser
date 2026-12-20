@@ -186,16 +186,18 @@ jobs:
       - name: series and files agree
         run: |
           set -euo pipefail
-          listed=$(grep -v '^#' core/patches/series | grep -v '^$' \
-                   | sed 's/#.*//' | tr -d ' ' | sed 's/!$//' | sort)
-          for p in $listed; do
-            test -f "core/patches/$p" || { echo "!! listed, not written: $p"; exit 1; }
+          for patches in core/patches core/patches/gecko; do
+            listed=$(sed -e 's/#.*$//' -e 's/[[:space:]]*$//' -e 's/!$//' "$patches/series" \
+                     | grep -v '^$' | sort)
+            for p in $listed; do
+              test -f "$patches/$p" || { echo "!! listed, not written: $patches/$p"; exit 1; }
+            done
+            for f in "$patches"/*.patch; do
+              n=$(basename "$f")
+              echo "$listed" | grep -qx "$n" || { echo "!! written, not listed: $patches/$n"; exit 1; }
+            done
+            echo "$patches: $(echo "$listed" | wc -w) patches, all accounted for"
           done
-          for f in core/patches/*.patch; do
-            n=$(basename "$f")
-            echo "$listed" | grep -qx "$n" || { echo "!! written, not listed: $n"; exit 1; }
-          done
-          echo "$(echo "$listed" | wc -w) patches, all accounted for"
 
       # A hunk header whose line counts do not match its body applies as
       # garbage or not at all. This has happened here twice, both times by
@@ -224,6 +226,9 @@ jobs:
 
       - name: hunk headers count correctly
         run: python3 tools/ci/check-hunks.py
+
+      - name: offline core entrypoints and patch validation regressions
+        run: python3 -B tools/test-core-build.py
 
       # One changed character in a pull request sends donations elsewhere;
       # tools/ci/check-wallet.py holds the reference and says why.

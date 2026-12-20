@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,7 +24,7 @@ class CoreBuildTests(unittest.TestCase):
         for directory in ('build', 'args', 'src', 'depot_tools'):
             (self.core/directory).mkdir(parents=True, exist_ok=True)
         (self.core/'depot_tools/.git').mkdir()
-        for name in ('build.sh', 'fetch.sh'):
+        for name in ('build.sh', 'fetch.sh', 'apply.sh'):
             shutil.copy2(ROOT/'core/build'/name, self.core/'build'/name)
         (self.root/'tools').mkdir()
         shutil.copy2(ROOT/'tools/build-status.sh', self.root/'tools/build-status.sh')
@@ -41,6 +42,137 @@ class CoreBuildTests(unittest.TestCase):
     def run_script(self, name, *args):
         return subprocess.run(['bash', str(self.core/'build'/name), *args],
                               env=self.env, text=True, capture_output=True, timeout=10)
+
+    def gecko_source(self):
+        source = self.root/'gecko source'
+        for directory in ('browser/config', 'camoucfg', 'dom/base'):
+            (source/directory).mkdir(parents=True)
+        for name in ('version.txt', 'version_display.txt'):
+            (source/'browser/config'/name).write_text('159.0-beta.43\n')
+        for name in ('mach', 'moz.configure'):
+            (source/name).write_text('fixture\n')
+        header = source/'camoucfg/MaskConfig.hpp'
+        header.write_text('namespace MaskConfig { /* owned offline fixture */ }\n')
+        identity = subprocess.check_output(
+            ['git', 'hash-object', '--no-filters', str(header)], text=True).strip()
+        script = self.core/'build/apply.sh'
+        original = script.read_text()
+        self.assertEqual(original.count('47cb17cd521948ee8b8bfe4644ed12e235cd7427'), 1)
+        # Only the archive sentinel changes in this offline fixture; all entrypoint
+        # validation, Git discovery and application use the real script and Git.
+        script.write_text(original.replace('47cb17cd521948ee8b8bfe4644ed12e235cd7427', identity))
+        (source/'dom/base/ChromeUtils.cpp').write_text(
+            '#include "MaskConfig.hpp"\nvoid ChromeUtils::CamouGetBool() {}\n')
+        (source/'owned.txt').write_text('old\n')
+        patches = self.core/'patches/gecko'
+        patches.mkdir(parents=True)
+        (patches/'series').write_text('# isolated Gecko series\npolicy.patch! # hot file\n')
+        (patches/'policy.patch').write_text(
+            'diff --git a/owned.txt b/owned.txt\n--- a/owned.txt\n+++ b/owned.txt\n'
+            '@@ -1 +1 @@\n-old\n+new\n')
+        return source, patches
+
+    def test_gecko_apply_checks_without_writes_and_is_idempotent(self):
+        source, _ = self.gecko_source()
+        before = {str(p.relative_to(source)): p.read_bytes() for p in source.rglob('*') if p.is_file()}
+        result = self.run_script('apply.sh', '--gecko-source', str(source), '--check')
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertIn('dry run', result.stdout)
+        self.assertEqual(before, {str(p.relative_to(source)): p.read_bytes() for p in source.rglob('*') if p.is_file()})
+        result = self.run_script('apply.sh', '--gecko-source', str(source))
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertEqual((source/'owned.txt').read_text(), 'new\n')
+        for arguments in ((), ('--check',)):
+            result = self.run_script('apply.sh', '--gecko-source', str(source), *arguments)
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            self.assertIn('already applied', result.stdout)
+        self.assertFalse((source/'.git').exists(), 'No dependency checkout or index is created')
+        self.assertFalse(list((self.core/'src').iterdir()), 'Chromium default source remains untouched')
+
+    def test_gecko_apply_ignores_parent_repository_and_inherited_git_context(self):
+        source, _ = self.gecko_source()
+        subprocess.run(['git', 'init', '-q', str(self.root)], check=True, capture_output=True)
+        (self.root/'owned.txt').write_text('parent-owned\n')
+        self.env.update(GIT_DIR=str(self.root/'.git'), GIT_WORK_TREE=str(self.root),
+                        GIT_INDEX_FILE=str(self.root/'must-not-create-index'))
+        result = self.run_script('apply.sh', '--gecko-source', str(source))
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertEqual((source/'owned.txt').read_text(), 'new\n')
+        self.assertEqual((self.root/'owned.txt').read_text(), 'parent-owned\n')
+        self.assertFalse((self.root/'must-not-create-index').exists())
+
+    def test_gecko_apply_rejects_wrong_or_unprepared_source_before_writes(self):
+        source, _ = self.gecko_source()
+        for relative, replacement in (
+            ('browser/config/version.txt', '158.0\n'),
+            ('browser/config/version_display.txt', '159.0-beta.35\n'),
+            ('camoucfg/MaskConfig.hpp', 'different upstream\n'),
+            ('dom/base/ChromeUtils.cpp', 'unpatched Firefox\n'),
+            ('mach', None),
+        ):
+            with self.subTest(relative=relative):
+                path = source/relative
+                original = path.read_bytes()
+                if replacement is None:
+                    path.unlink()
+                else:
+                    path.write_text(replacement)
+                for arguments in ((), ('--check',)):
+                    result = self.run_script('apply.sh', '--gecko-source', str(source), *arguments)
+                    self.assertNotEqual(result.returncode, 0, result.stdout+result.stderr)
+                    self.assertIn('Gecko source', result.stderr)
+                    self.assertEqual((source/'owned.txt').read_text(), 'old\n')
+                path.write_bytes(original)
+        (source/'.git').mkdir()
+        result = self.run_script('apply.sh', '--gecko-source', str(source))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('archive', result.stderr)
+        self.assertEqual((source/'owned.txt').read_text(), 'old\n')
+
+    def test_gecko_apply_reports_missing_and_conflicting_patches(self):
+        source, patches = self.gecko_source()
+        (patches/'series').write_text('missing.patch\n')
+        result = self.run_script('apply.sh', '--gecko-source', str(source), '--check')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LISTED BUT NOT WRITTEN', result.stdout)
+        result = self.run_script('apply.sh', '--gecko-source', str(source), '--check', '--allow-missing')
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        (patches/'series').write_text('policy.patch\n')
+        (source/'owned.txt').write_text('local edit\n')
+        result = self.run_script('apply.sh', '--gecko-source', str(source))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('DOES NOT APPLY', result.stdout)
+        self.assertNotIn('--3way', result.stdout, 'Archive sources have no merge base')
+        self.assertEqual((source/'owned.txt').read_text(), 'local edit\n')
+        (patches/'series').unlink()
+        result = self.run_script('apply.sh', '--gecko-source', str(source), '--check')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('series', result.stderr)
+
+    def test_gecko_apply_requires_one_explicit_source(self):
+        for arguments in (('--gecko-source',), ('--gecko-source', '--check'),
+                          ('--gecko-source', 'missing'),
+                          ('--gecko-source', str(self.core/'src'), '--gecko-source', 'other')):
+            with self.subTest(arguments=arguments):
+                result = self.run_script('apply.sh', *arguments)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(list((self.core/'src').iterdir()))
+
+    def test_chromium_apply_keeps_default_source_and_series(self):
+        patches = self.core/'patches'
+        patches.mkdir()
+        (patches/'series').write_text('original.patch! # existing Chromium series\n')
+        (patches/'original.patch').write_text(
+            'diff --git a/owned.txt b/owned.txt\n--- a/owned.txt\n+++ b/owned.txt\n'
+            '@@ -1 +1 @@\n-old\n+new\n')
+        subprocess.run(['git', 'init', '-q', str(self.core/'src')], check=True, capture_output=True)
+        (self.core/'src/owned.txt').write_text('old\n')
+        result = self.run_script('apply.sh', '--check')
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertEqual((self.core/'src/owned.txt').read_text(), 'old\n')
+        result = self.run_script('apply.sh')
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertEqual((self.core/'src/owned.txt').read_text(), 'new\n')
 
     def test_invalid_target_and_missing_source_fail_before_bootstrap(self):
         self.command('ensure_bootstrap', 'echo unexpected > bootstrap-called\n')
@@ -264,6 +396,73 @@ esac
         result = subprocess.run(['bash', str(self.root/'tools/build-status.sh'), 'linux-x64'],
                                 env=self.env, text=True, capture_output=True, timeout=10)
         self.assertIn('STOPPED', result.stdout)
+
+
+class PatchValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='fury-patch-checks-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.patches = self.root/'core/patches'
+        (self.patches/'gecko').mkdir(parents=True)
+
+    def check(self, name):
+        return subprocess.run([sys.executable, '-B', str(ROOT/'tools/ci'/name)],
+                              cwd=self.root, text=True, capture_output=True, timeout=10)
+
+    def test_hunk_check_covers_nested_gecko_and_utf8_context(self):
+        patch = self.patches/'gecko/native.patch'
+        text = ('diff --git a/file b/file\n--- a/file\n+++ b/file\n'
+                '@@ -1 +1 @@\n-旧值\n+新值\n')
+        patch.write_text(text, encoding='utf-8')
+        result = self.check('check-hunks.py')
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        patch.write_text(text.replace('@@ -1 +1 @@', '@@ -1,2 +1 @@'), encoding='utf-8')
+        result = self.check('check-hunks.py')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('native.patch', result.stderr)
+        self.assertIn('header says 2/1, body has 1/1', result.stderr)
+
+    def test_duplicate_creates_are_checked_within_each_engine(self):
+        text = ('diff --git a/shared/file b/shared/file\nnew file mode 100644\n'
+                '--- /dev/null\n+++ b/shared/file\n@@ -0,0 +1 @@\n+原生\n')
+        (self.patches/'chromium.patch').write_text(text, encoding='utf-8')
+        (self.patches/'gecko/native.patch').write_text(text, encoding='utf-8')
+        result = self.check('check-duplicate-creates.py')
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertIn('2 file(s) created', result.stdout)
+        (self.patches/'gecko/duplicate.patch').write_text(text, encoding='utf-8')
+        result = self.check('check-duplicate-creates.py')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('gecko', result.stderr)
+        self.assertIn('shared/file', result.stderr)
+        self.assertIn('native.patch', result.stderr)
+        self.assertIn('duplicate.patch', result.stderr)
+        self.assertNotIn('chromium.patch', result.stderr)
+
+    @unittest.skipUnless(os.name == 'posix', 'Execute the actual CI Bash step')
+    def test_ci_series_checks_both_engines_and_crlf_markers(self):
+        workflow = (ROOT/'.github/workflows/ci.yml').read_text(encoding='utf-8')
+        block = workflow.split('      - name: series and files agree\n        run: |\n', 1)[1].split('\n      #', 1)[0]
+        script = textwrap.dedent(block).encode()
+        def check():
+            return subprocess.run(['bash', '-se'], input=script, cwd=self.root,
+                                  capture_output=True, timeout=10)
+        for directory in (self.patches, self.patches/'gecko'):
+            (directory/'series').write_bytes(b'# preserved comments\r\n\r\npolicy.patch! # hot file\r\n')
+            (directory/'policy.patch').write_text('owned fixture')
+        result = check()
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertIn(b'core/patches/gecko: 1 patches, all accounted for', result.stdout)
+        (self.patches/'gecko/policy.patch').unlink()
+        result = check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'listed, not written: core/patches/gecko/policy.patch', result.stdout)
+        (self.patches/'gecko/policy.patch').write_text('owned fixture')
+        (self.patches/'gecko/unlisted.patch').write_text('owned fixture')
+        result = check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'written, not listed: core/patches/gecko/unlisted.patch', result.stdout)
 
 
 if __name__ == '__main__':

@@ -32,6 +32,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Why this file is here, and why these terms rather than the AGPL that
 governs the rest of the repository.
 
+This file applies to the Chromium patches directly in this directory. The
+independent Gecko series in gecko/ retains MPL-2.0; see gecko/LICENSE.
+
 The patches in this directory are two kinds of content. The context
 lines — every line a patch quotes so that it can be applied — are
 Google's code, and they stay under Chromium's own BSD-3-Clause licence

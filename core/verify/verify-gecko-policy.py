@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Exercise the compiled Gecko DevTools boundary with owned disposable profiles.
+
+The inspection-only Marionette system opt-in belongs to this verifier, not the
+Agent. Product launches must continue to strip it. No installed files are changed.
+"""
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.parse
+
+ROOT = Path(__file__).resolve().parents[2]
+helpers = runpy.run_path(str(ROOT / 'tools/verify-front-proxy.py'))
+linux = runpy.run_path(str(ROOT / 'tools/verify-linux.py')) if os.name != 'nt' else None
+DENIED = 'Fury: DevTools are locked for this environment'
+
+
+def read_frame(stream):
+    size = bytearray()
+    while True:
+        byte = stream.read(1)
+        assert byte, 'Native response ended before its size'
+        if byte == b':':
+            break
+        assert byte.isdigit() and len(size) < 7, 'Bounded native size'
+        size.extend(byte)
+    count = int(size)
+    assert 0 < count <= 1024 * 1024, 'Bounded native body'
+    raw = stream.read(count)
+    assert len(raw) == count, 'Complete native response'
+    return json.loads(raw)
+
+
+@contextlib.contextmanager
+def windows_process(command, env, log):
+    """Own the complete fixture tree even after its original launcher exits."""
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [('process_time', ctypes.c_longlong), ('job_time', ctypes.c_longlong),
+                    ('flags', wintypes.DWORD), ('min_set', ctypes.c_size_t),
+                    ('max_set', ctypes.c_size_t), ('active_limit', wintypes.DWORD),
+                    ('affinity', ctypes.c_size_t), ('priority', wintypes.DWORD),
+                    ('scheduling', wintypes.DWORD)]
+
+    class Limits(ctypes.Structure):
+        _fields_ = [('basic', BasicLimits), ('io', ctypes.c_ulonglong * 6),
+                    ('process_memory', ctypes.c_size_t), ('job_memory', ctypes.c_size_t),
+                    ('peak_process_memory', ctypes.c_size_t), ('peak_job_memory', ctypes.c_size_t)]
+
+    class Accounting(ctypes.Structure):
+        _fields_ = [('times', ctypes.c_longlong * 4), ('page_faults', wintypes.DWORD),
+                    ('total', wintypes.DWORD), ('active', wintypes.DWORD),
+                    ('terminated', wintypes.DWORD)]
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+    kernel.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    def checked(result):
+        if not result:
+            raise ctypes.WinError(ctypes.get_last_error())
+        return result
+
+    job = checked(kernel.CreateJobObjectW(None, None))
+    process = None
+    assigned = False
+    try:
+        limits = Limits()
+        limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        checked(kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)))
+        # The launcher waits for admission before creating any browser children.
+        launch = ("import subprocess,sys; "
+                  "admitted=sys.stdin.buffer.read(1)==b'1'; "
+                  "sys.stdin.close(); "
+                  "sys.exit(subprocess.call(sys.argv[1:],stdin=subprocess.DEVNULL) if admitted else 125)")
+        process = subprocess.Popen([sys.executable, '-I', '-c', launch, *command], env=env,
+                                   stdin=subprocess.PIPE, stdout=log, stderr=log,
+                                   creationflags=subprocess.CREATE_NO_WINDOW)
+        handle = checked(kernel.OpenProcess(0x0101, False, process.pid))
+        try:
+            checked(kernel.AssignProcessToJobObject(job, handle))
+            assigned = True
+        finally:
+            kernel.CloseHandle(handle)
+        process.stdin.write(b'1')
+        process.stdin.flush()
+        process.stdin.close()
+        yield process
+    finally:
+        try:
+            if process and not process.stdin.closed:
+                process.stdin.close()
+            if assigned:
+                def active():
+                    counts = Accounting()
+                    checked(kernel.QueryInformationJobObject(job, 1, ctypes.byref(counts), ctypes.sizeof(counts), None))
+                    return counts.active
+                deadline = time.monotonic() + 3
+                while active() and time.monotonic() < deadline:
+                    time.sleep(.05)
+                forced = active()
+                if forced:
+                    checked(kernel.TerminateJobObject(job, 1))
+                if process:
+                    process.wait(timeout=8)
+                deadline = time.monotonic() + 5
+                while active() and time.monotonic() < deadline:
+                    time.sleep(.05)
+                assert active() == 0, 'Owned native Windows job did not exit'
+                print(f'GECKO_NATIVE_WINDOWS_JOB_CLEANUP: PASS (remaining=0; forced={forced})', flush=True)
+            elif process:
+                process.wait(timeout=8)
+        finally:
+            kernel.CloseHandle(job)
+
+
+@contextlib.contextmanager
+def browser(binary, home, config, graphical, debug_port=None):
+    home.mkdir(exist_ok=True)
+    profile = home / 'profile'
+    profile.mkdir(exist_ok=True)
+    env = dict(os.environ)
+    for key in list(env):
+        if key.upper().startswith(('CAMOU_CONFIG', 'CAMOU_PREFS', 'MOZ_MARIONETTE')):
+            del env[key]
+    for key, part in dict(HOME='user', XDG_DATA_HOME='data', XDG_CONFIG_HOME='config',
+                          XDG_CACHE_HOME='cache', XDG_RUNTIME_DIR='runtime', TMPDIR='tmp').items():
+        path = home / part
+        path.mkdir(mode=0o700, exist_ok=True)
+        env[key] = str(path)
+    prefs = {
+        'marionette.port': 0, 'marionette.prefs.recommended': False,
+        'devtools.policy.disabled': False, 'devtools.chrome.enabled': True,
+        'devtools.debugger.remote-enabled': True, 'browser.aboutwelcome.enabled': False,
+        'devtools.debugger.prompt-connection': False, 'devtools.debugger.force-local': True,
+        'browser.shell.checkDefaultBrowser': False, 'browser.startup.page': 0,
+        'network.proxy.type': 1, 'network.proxy.http': '127.0.0.1',
+        'network.proxy.http_port': 9, 'network.proxy.ssl': '127.0.0.1',
+        'network.proxy.ssl_port': 9, 'network.proxy.no_proxies_on': '',
+    }
+    (profile / 'user.js').write_text(''.join(
+        f'user_pref({json.dumps(key)}, {json.dumps(value)});\n' for key, value in prefs.items()), encoding='utf-8')
+    marker = profile / 'MarionetteActivePort'
+    if marker.exists():
+        marker.unlink()
+    env.update(CAMOU_CONFIG_1=json.dumps(config), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS='1')
+    command = [str(binary), '-no-remote', '-new-instance', '-profile', str(profile), '--marionette']
+    if debug_port is not None:
+        command.extend(['--start-debugger-server', str(debug_port)])
+    if os.name == 'nt':
+        command.append('-wait-for-browser')
+    if not graphical:
+        command.append('-headless')
+    process = connection = stream = None
+    with (home / 'browser.log').open('wb') as log, contextlib.ExitStack() as processes:
+        try:
+            if os.name == 'nt':
+                process = processes.enter_context(windows_process(command, env, log))
+            else:
+                process = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                           start_new_session=True)
+            deadline = time.monotonic() + 35
+            while True:
+                assert process.poll() is None, 'Owned native browser exited during startup'
+                if marker.is_file() and marker.stat().st_size in range(1, 6):
+                    port = int(marker.read_text(encoding='ascii'))
+                    try:
+                        connection = socket.create_connection(('127.0.0.1', port), timeout=15)
+                        break
+                    except OSError:
+                        pass
+                assert time.monotonic() < deadline, 'Owned native listener startup deadline'
+                time.sleep(.05)
+            sequence = 0
+            stream = connection.makefile('rb')
+
+            def call(method, params=None):
+                nonlocal sequence
+                sequence += 1
+                raw = json.dumps([0, sequence, method, params or {}]).encode()
+                connection.sendall(str(len(raw)).encode() + b':' + raw)
+                row = read_frame(stream)
+                assert isinstance(row, list) and len(row) == 4 and row[:2] == [1, sequence]
+                assert row[2] is None, f'Native command failed: {method}'
+                return row[3]
+
+            greeting = read_frame(stream)
+            assert greeting['applicationType'] == 'gecko' and greeting['marionetteProtocol'] == 3
+            session = call('WebDriver:NewSession', {'capabilities': {'alwaysMatch': {}}})
+            assert Path(session['capabilities']['moz:profile']).resolve() == profile.resolve()
+            call.pid = session['capabilities']['moz:processID']
+            try:
+                yield call
+            finally:
+                # This native normal Quit is also part of the qualified boundary.
+                closed = call('Marionette:Quit', {'flags': ['eAttemptQuit']})
+                assert closed['cause'] == 'shutdown' and not closed['forced'] and closed['in_app']
+                process.wait(timeout=20)
+                assert process.returncode == 0, 'Normal native Quit exits cleanly'
+        except BaseException:
+            log.flush()
+            evidence = ROOT / 'dist-win/gecko-native-policy-browser-failure.log'
+            evidence.write_bytes((home / 'browser.log').read_bytes()[-12000:])
+            raise
+        finally:
+            if stream:
+                stream.close()
+            if connection:
+                connection.close()
+            if os.name != 'nt' and process and process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=5)
+            if linux:
+                linux['stop_fixture_processes'](home)
+
+
+def evaluate(call, script, asynchronous=False):
+    method = 'WebDriver:ExecuteAsyncScript' if asynchronous else 'WebDriver:ExecuteScript'
+    return call(method, {'script': script, 'args': []})['value']
+
+
+def inspect(call, locked):
+    call('Marionette:SetContext', {'value': 'content'})
+    page = """<title>Owned policy fixture</title><p>ordinary page</p><script>
+document.documentElement.dataset.policyNamespace = typeof ChromeUtils;
+document.documentElement.dataset.policyReader =
+  typeof ChromeUtils === 'undefined' ? 'undefined' : typeof ChromeUtils.furyDevToolsLocked;
+</script>"""
+    call('WebDriver:Navigate', {'url': 'data:text/html,' + urllib.parse.quote(page)})
+    # Marionette runs in a privileged sandbox even in content context. Observe
+    # values recorded by the page's own script, not the inspection sandbox.
+    content = evaluate(call, 'return [document.title, document.documentElement.dataset.policyNamespace, document.documentElement.dataset.policyReader]')
+    assert content == ['Owned policy fixture', 'undefined', 'undefined'], 'Ordinary page script cannot see the privileged policy namespace or function'
+    call('Marionette:SetContext', {'value': 'chrome'})
+    policy = evaluate(call, """
+const {DevToolsShim} = ChromeUtils.importESModule('chrome://devtools-startup/content/DevToolsShim.sys.mjs');
+const startup = Cc['@mozilla.org/devtools/startup-clh;1'].getService(Ci.nsICommandLineHandler).wrappedJSObject;
+Services.prefs.setBoolPref('devtools.policy.disabled', false);
+return {shim:DevToolsShim.isDisabledByPolicy(), startup:startup.isDisabledByPolicy(),
+        native:typeof ChromeUtils.furyDevToolsLocked === 'function' ? ChromeUtils.furyDevToolsLocked() : null};
+""")
+    assert policy['shim'] == locked and policy['startup'] == locked, 'Native DevTools policy must survive writable preferences'
+    if locked:
+        assert policy['native'] is True, 'The compiled, system-only config reader is active'
+    script = """
+const done = arguments[arguments.length-1];
+(async()=>{
+  const {require} = ChromeUtils.importESModule('resource://devtools/shared/loader/Loader.sys.mjs');
+  const {DevToolsServer:server} = require('devtools/server/devtools-server');
+  const locked = LOCKED;
+  const result = {};
+  async function denied(name, work) {
+    try { await work(); result[name] = false; }
+    catch(e) { result[name] = e.message === DENIED_MESSAGE; }
+  }
+  if (locked) {
+    await denied('server_init',()=>server.init());
+    await denied('server_check',()=>server._checkInit());
+    let closed=false;
+    await denied('server_connection',()=>server._onConnection({close(){closed=true;}}));
+    result.transport_closed=closed;
+    const {DevToolsShim} = ChromeUtils.importESModule('chrome://devtools-startup/content/DevToolsShim.sys.mjs');
+    await denied('registration',()=>DevToolsShim.register({}));
+    // Module construction itself registers gDevTools. Keep that stronger denial
+    // distinct from the toolbox function, which is not reached in that case.
+    let gDevTools;
+    try { gDevTools = require('devtools/client/framework/devtools').gDevTools; }
+    catch(e) { result.framework_load = e.message === DENIED_MESSAGE; }
+    if (gDevTools) await denied('toolbox',()=>gDevTools.showToolbox({}));
+    let consoleManager;
+    try { consoleManager = require('devtools/client/webconsole/browser-console-manager').BrowserConsoleManager; }
+    catch(e) { result.browser_console_load = e.message === DENIED_MESSAGE; }
+    if (consoleManager) await denied('browser_console',()=>consoleManager.openBrowserConsole(null));
+    const startup=Cc['@mozilla.org/devtools/startup-clh;1'].getService(Ci.nsICommandLineHandler).wrappedJSObject;
+    await denied('startup',()=>startup.initDevTools('FuryPolicyFixture'));
+  } else {
+    server.init();server.registerAllActors();
+    const transport=server.connectPipe();
+    result.server_init=server.initialized;
+    result.connection=!!transport._serverConnection;
+    transport.close();server.destroy();
+  }
+  done(result);
+})().catch(()=>done({unexpected_error:true}));
+""".replace('LOCKED', 'true' if locked else 'false').replace('DENIED_MESSAGE', json.dumps(DENIED))
+    result = evaluate(call, script, asynchronous=True)
+    expected = {'server_init', 'server_check', 'server_connection', 'transport_closed', 'registration', 'startup'} if locked else {'server_init', 'connection'}
+    if locked:
+        assert ('framework_load' in result) != ('toolbox' in result), 'Observe which toolbox boundary actually refused'
+        expected.add('framework_load' if 'framework_load' in result else 'toolbox')
+        assert ('browser_console_load' in result) != ('browser_console' in result), 'Observe which Browser Console boundary actually refused'
+        expected.add('browser_console_load' if 'browser_console_load' in result else 'browser_console')
+    assert set(result) == expected and all(value is True for value in result.values()), f'Native DevTools entry checks failed: {result}'
+    print('GECKO_NATIVE_DEVTOOLS_' + ('DENY' if locked else 'CONTROL') + ': PASS ' + json.dumps(result, sort_keys=True), flush=True)
+
+
+def native_shortcuts(call, locked):
+    def toolboxes():
+        return evaluate(call, """
+const {DevToolsShim} = ChromeUtils.importESModule('chrome://devtools-startup/content/DevToolsShim.sys.mjs');
+return DevToolsShim.getToolboxes().length;
+""")
+    assert toolboxes() == 0, 'Shortcut observation starts without a toolbox'
+    for name, key, modifiers in [('F12', 0xffc9, ()), ('CtrlShiftI', ord('i'), (0xffe3, 0xffe1))]:
+        linux['owned_window'](call.pid, key=key, modifiers=modifiers)
+        deadline = time.monotonic() + (1.5 if locked else 15)
+        while time.monotonic() < deadline:
+            count = toolboxes()
+            if locked:
+                assert count == 0, 'Locked native shortcut opened DevTools'
+            elif count == 1:
+                break
+            time.sleep(.1)
+        if not locked:
+            assert toolboxes() == 1, 'Allowed native shortcut opens a real toolbox'
+            closed = evaluate(call, """
+const done = arguments[arguments.length-1];
+const {DevToolsShim} = ChromeUtils.importESModule('chrome://devtools-startup/content/DevToolsShim.sys.mjs');
+Promise.all(DevToolsShim.getToolboxes().map(toolbox => toolbox.destroy())).then(
+  () => done(DevToolsShim.getToolboxes().length === 0), () => done(false));
+""", asynchronous=True)
+            assert closed, 'Diagnostic teardown closes the observed toolbox'
+        print(f'GECKO_NATIVE_SHORTCUT_{name}: PASS (locked={locked})', flush=True)
+
+
+def remote_listener(port, locked):
+    deadline = time.monotonic() + (1.5 if locked else 15)
+    while True:
+        try:
+            connection = socket.create_connection(('127.0.0.1', port), timeout=1)
+        except ConnectionRefusedError:
+            if time.monotonic() < deadline:
+                time.sleep(.1)
+                continue
+            assert locked, 'Allowed native RDP listener did not start'
+            break
+        with connection, connection.makefile('rb') as stream:
+            assert not locked, 'Locked process exposed the requested RDP port'
+            greeting = read_frame(stream)
+            assert greeting.get('applicationType') == 'browser' and greeting.get('from') == 'root', 'Actual native RDP root greeting'
+        break
+    print(f'GECKO_NATIVE_RDP_STARTUP: PASS (locked={locked})', flush=True)
+
+
+def run(args):
+    binary = args.binary.resolve(strict=True)
+    def identity():
+        result = {}
+        for path in (binary, binary.with_name('xul.dll' if os.name == 'nt' else 'libxul.so')):
+            with path.open('rb') as stream:
+                result[path.name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+        return result
+    before = identity()
+    print('GECKO_NATIVE_POLICY_RUNTIME: ' + json.dumps(before, sort_keys=True), flush=True)
+    home = None
+    try:
+        with helpers['fixture_home']('fury-gecko-policy-') as name:
+            home = Path(name)
+            with browser(binary, home / 'peer', {}, args.graphical) as peer:
+                inspect(peer, False)
+                if linux and args.graphical:
+                    native_shortcuts(peer, False)
+                # The second true case reopens the same profile with permissive
+                # prefs again; malformed explicit restrictions must fail closed.
+                for index, value in enumerate([True, True, 'true', 1, None]):
+                    with browser(binary, home / 'locked', {'fury:lockDevTools': value}, args.graphical) as target:
+                        inspect(target, True)
+                        if index == 0 and linux and args.graphical:
+                            native_shortcuts(target, True)
+                    inspect(peer, False)
+                with browser(binary, home / 'allowed', {'fury:lockDevTools': False}, args.graphical) as target:
+                    inspect(target, False)
+                for locked in (False, True):
+                    with socket.socket() as reservation:
+                        reservation.bind(('127.0.0.1', 0))
+                        port = reservation.getsockname()[1]
+                    with browser(binary, home / ('rdp-locked' if locked else 'rdp-allowed'),
+                                 {'fury:lockDevTools': locked}, args.graphical, debug_port=port) as target:
+                        remote_listener(port, locked)
+                        inspect(target, locked)
+                    inspect(peer, False)
+    finally:
+        if home is not None:
+            assert not home.exists(), 'Owned native browser data reclaimed'
+        assert identity() == before, 'Executable and native library unchanged during acceptance'
+        print('GECKO_NATIVE_POLICY_CLEANUP: PASS (unchanged core; owned profiles reclaimed after browser teardown)', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--binary', type=Path, required=True)
+    parser.add_argument('--graphical', action='store_true')
+    args = parser.parse_args()
+    with linux['native_display'](True, manager=args.graphical) if linux else contextlib.nullcontext():
+        run(args)

@@ -757,6 +757,16 @@ mod cli_exit_context_tests {
 /// that is not treated as a mismatch -- a core that will not say is a core the
 /// existing checks already deal with at launch.
 pub fn core_version(exe: &std::path::Path) -> Option<String> {
+    // An explicitly selected local Gecko build has a named engine pin, not a
+    // Chromium numeric version or an official managed-archive identity.
+    if gecko::is_binary(exe)
+        && std::env::var_os("FURY_CORE")
+            .is_some_and(|value| std::path::Path::new(&value) == exe)
+    {
+        return (exe.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
+            && gecko::validate_bundle(exe).is_ok())
+        .then(|| gecko::ID.to_owned());
+    }
     #[cfg(windows)]
     {
         return fury_platform::version::file_version(exe).ok();

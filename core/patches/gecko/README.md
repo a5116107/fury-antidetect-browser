@@ -1,0 +1,63 @@
+# Gecko native policy patches
+
+These patches modify Mozilla/Camoufox files under MPL-2.0; they are not part of
+the BSD-licensed Chromium series in the parent directory. Preserve Mozilla's
+source notices, Camoufox attribution and the original distribution's license
+bundle. See [LICENSE](LICENSE) and the accepted scope in
+[PRODUCT_MATURITY.md](../../../docs/project/PRODUCT_MATURITY.md), §38.15.17.
+
+## Prepared source
+
+- Camoufox snapshot: `f24d59ce091bb6a8abdb69a9a1943cba501020e9`.
+- Official Firefox `159.0` source, verified against Mozilla's release checksums.
+- All 69 public snapshot patches applied in their original basename order, plus
+  the original additions; release version stamped as `159.0-beta.43`.
+- `camoucfg/MaskConfig.hpp` Git blob `47cb17cd521948ee8b8bfe4644ed12e235cd7427`
+  is the immutable upstream-config sentinel, not a new policy file.
+
+Use the existing applier on that prepared archive (not a Git checkout):
+
+```sh
+core/build/apply.sh --gecko-source /path/to/camoufox-159.0-beta.43 --check
+core/build/apply.sh --gecko-source /path/to/camoufox-159.0-beta.43
+```
+
+`--check` does not write source or create a Git index. Reapplying a complete
+patch is idempotent; conflicting/partial changes fail rather than being merged
+or reset. Parent repository discovery and inherited Git worktree/index overrides
+are excluded. Source sentinels reject an unprepared/wrong-version tree before
+writes; they do not replace the full archive/snapshot provenance verification.
+The default invocation still applies only the original Chromium series to
+`core/src`. Chromium `refresh.sh` and `rebase.sh` do not maintain Gecko patches.
+
+## Qualification boundary
+
+`0302` adds the system-only `ChromeUtils.furyDevToolsLocked()` reader and native
+DevTools entry guards. Absent/false configuration permits normal behavior; true
+or an explicitly malformed value denies. This is not writable profile policy.
+
+The patch and `core/verify/verify-gecko-policy.py` are maintained source, not
+proof of a qualified product core. The verifier's Marionette system opt-in is
+diagnostic-only. Agent launches continue rejecting all four sensitive Gecko
+restrictions until their complete native capability/integration qualification.
+No installed browser, core pin, real profile or deployment is changed by adding
+this series. Do not apply it while a build is consuming the source.
+
+Run native qualification against the exact compiled or staged executable:
+
+~~~sh
+python3 -B core/verify/verify-gecko-policy.py --binary /path/to/camoufox --graphical
+~~~
+
+The Linux verifier owns an authenticated X11 display and exercises real F12,
+Ctrl+Shift+I and requested RDP startup. Windows fixture descendants are admitted
+to an owned kill-on-close job before they can spawn. Both paths require normal
+native Quit, page-script isolation and unchanged executable/native-library
+digests; a passing Linux run does not qualify a Windows build.
+
+For existing Agent integration checks, an explicit FURY_CORE may name a local
+Gecko bundle with the exact supported application identity and required files.
+It uses the original default-core lease and named Gecko pin, not the official
+managed-package manifest. Keep a local qualification manifest honest about its
+source/patch/artifact digests; never label it as the official release archive.
+Ordinary managed installs and sensitive-launch restrictions retain their checks.

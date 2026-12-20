@@ -74,6 +74,49 @@ class AgentStopTests(unittest.TestCase):
         self.log.close.assert_called_once()
 
 
+@unittest.skipUnless(os.name == 'nt', 'Native Windows fixture job ownership')
+class NativePolicyProcessTests(unittest.TestCase):
+    def setUp(self):
+        self.launch = runpy.run_path(str(Path(__file__).resolve().parent.parent/'core/verify/verify-gecko-policy.py'))['windows_process']
+        self.generation = runpy.run_path(str(Path(__file__).with_name('verify-scripts.py')))['process_generation']
+
+    def test_exited_launcher_descendants_reclaimed_on_success_failure_and_repeat(self):
+        other = subprocess.Popen([sys.executable, '-I', '-c', 'import time;time.sleep(60)'],
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            for failed_body in (False, True, False):
+                with self.subTest(failed_body=failed_body), fixture_home('fury-policy-job-') as name:
+                    root = Path(name)
+                    marker = root/'child.pid'
+                    code = ("import subprocess,sys; from pathlib import Path; "
+                            "p=subprocess.Popen([sys.executable,'-I','-c','import time;time.sleep(60)'],"
+                            "stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); "
+                            "Path(sys.argv[1]).write_text(str(p.pid))")
+                    expectation = self.assertRaisesRegex(RuntimeError, 'owned fixture failure') if failed_body else contextlib.nullcontext()
+                    with (root/'launch.log').open('wb') as log, expectation:
+                        with self.launch([sys.executable, '-I', '-c', code, str(marker)], dict(os.environ), log) as process:
+                            self.assertEqual(process.wait(timeout=8), 0, 'The original fixture launcher has already exited')
+                            child = int(marker.read_text())
+                            self.assertIsNotNone(self.generation(child), 'The descendant is alive after its launcher exits')
+                            if failed_body:
+                                raise RuntimeError('owned fixture failure')
+                    self.assertIsNone(self.generation(child), 'The exact fixture descendant was reclaimed')
+                    self.assertIsNone(other.poll(), 'An unrelated process is preserved')
+                self.assertFalse(root.exists())
+        finally:
+            other.terminate()
+            other.wait(timeout=8)
+
+    def test_failed_browser_start_reclaims_the_admitted_launcher(self):
+        with fixture_home('fury-policy-job-') as name:
+            root = Path(name)
+            with (root/'launch.log').open('wb') as log:
+                with self.launch([str(root/'absent-browser.exe')], dict(os.environ), log) as process:
+                    self.assertNotEqual(process.wait(timeout=8), 0)
+                self.assertIsNotNone(process.returncode)
+        self.assertFalse(root.exists())
+
+
 class ScriptProcessIdentityTests(unittest.TestCase):
     def test_real_process_generation_survives_repeated_reads_and_rejects_a_new_generation(self):
         verifier=runpy.run_path(str(Path(__file__).with_name('verify-scripts.py')))

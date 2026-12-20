@@ -336,6 +336,97 @@ pub async fn remove(store: &crate::store::Store, version: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explicit_gecko_development_core_keeps_its_pin_without_archive_identity() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = crate::tmp::TempDir::new("gecko-development-core");
+        let bundle = dir.join("local-build");
+        std::fs::create_dir(&bundle).unwrap();
+        let leaf = if cfg!(windows) {
+            "camoufox.exe"
+        } else {
+            "camoufox"
+        };
+        let exe = bundle.join(leaf);
+        std::fs::write(&exe, b"local fixture; not executed").unwrap();
+        let ini = format!(
+            "Name=Camoufox{line}Version={}{line}",
+            crate::gecko::VERSION,
+            line = char::from(10)
+        );
+        std::fs::write(bundle.join("application.ini"), &ini).unwrap();
+        for file in ["platform.ini", "omni.ja", "properties.json", "camoufox.cfg"] {
+            std::fs::write(bundle.join(file), b"fixture").unwrap();
+        }
+        let old_home = std::env::var_os("FURY_HOME");
+        let old_core = std::env::var_os("FURY_CORE");
+        std::env::set_var("FURY_HOME", &*dir);
+        std::env::set_var("FURY_CORE", &exe);
+        let result = std::panic::catch_unwind(|| {
+            let selected = select(Some(crate::gecko::ID)).unwrap();
+            assert_eq!(selected.path, exe);
+            assert_eq!(selected.version, crate::gecko::ID);
+            assert!(
+                lease(None, true).is_err(),
+                "Developer cores keep the existing use lease"
+            );
+            drop(selected);
+            assert!(
+                !root().exists(),
+                "Explicit developer selection needs no managed manifest"
+            );
+            assert!(select(Some("camoufox-158.0-beta.1")).is_err());
+            for file in [
+                leaf,
+                "application.ini",
+                "platform.ini",
+                "omni.ja",
+                "properties.json",
+                "camoufox.cfg",
+            ] {
+                let path = bundle.join(file);
+                let saved = std::fs::read(&path).unwrap();
+                std::fs::write(&path, b"").unwrap();
+                assert!(select(Some(crate::gecko::ID)).is_err(), "{file}");
+                std::fs::write(path, saved).unwrap();
+            }
+            for invalid in [
+                ini.replace("Camoufox", "OtherApp"),
+                ini.replace(crate::gecko::VERSION, "158.0-beta.1"),
+            ] {
+                std::fs::write(bundle.join("application.ini"), invalid).unwrap();
+                assert!(select(Some(crate::gecko::ID)).is_err());
+            }
+            std::fs::write(bundle.join("application.ini"), ini).unwrap();
+            let managed_dir = directory(crate::gecko::ID).unwrap();
+            std::fs::create_dir_all(&managed_dir).unwrap();
+            std::fs::write(managed_dir.join("manifest.json"),
+                    br#"{"schema":"fury.local-source-qualification.v1","version":"camoufox-159.0-beta.43"}"#).unwrap();
+            assert_eq!(
+                managed(crate::gecko::ID).unwrap_err().to_string(),
+                "core.damaged"
+            );
+            std::env::set_var("FURY_CORE", dir.join("missing-developer-core"));
+            assert_eq!(
+                crate::core_version(&exe),
+                None,
+                "Non-explicit bundles retain their original version path"
+            );
+            assert!(
+                select(Some(crate::gecko::ID)).is_err(),
+                "A different/missing explicit path never admits this bundle"
+            );
+        });
+        for (key, value) in [("FURY_HOME", old_home), ("FURY_CORE", old_core)] {
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+        if let Err(panic) = result {
+            std::panic::resume_unwind(panic);
+        }
+    }
     #[cfg(target_os = "linux")]
     #[test]
     fn a_linux_default_without_version_evidence_never_claims_the_build_version() {

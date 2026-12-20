@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG01§38.15.16 bounded marker fix:Win767/Linux778+2oldIgnored,strict/build and original2OS/cores lifecyclePASS;Winlink fixture1314 retained,Linuxlink/FIFO PASS.Next §38.15.17 native policy:approved maintained Firefox patches+isolated builds;no install/data/release/deploy.AG04reuse/AG09trace await original replies.Consumer7ddaf909 active for next task;image/cache reused.No WSL/Docker restart.57 unchanged;AG17oldWinhang cause unconfirmed.
+AG01 §38.15.17: maintenance/dev-core fix verified; baseline red; Linux native + same staged-core Cookie/XPI/prefs PASS; Win original-core Cookie PASS. Offline19; Agent Win768/Linux779 (+2 ignored each); strict both; job2/fixture71 both PASS. Source-only owned Fork. Next Windows native build + remaining policies. Consumer7ddaf909; identities in original manifest. All4 gates stay. No install/data/deploy/WSL/Docker restart.AG04/09 await replies.
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -53,8 +53,8 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
   AG03 local/signed/AMO/team Win+Linux and GTK1280/900 PASS (§§38.15.14–15).
   AG02 Windows PG+native two-client encrypted handoff/recovery
   PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
-  AG01/02 sensitive native-policy and AG04 Playwright retain original acceptance;
-  ordinary prefs do not implement locked policy.
+  AG01/02 Linux native DevTools + same-core regressions pass (§38.15.17); Windows,
+  remaining policies/team matrix and AG04 Playwright stay open; all4 gates remain.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt,failure restart fence;replay revoke/expiry/scope2OS(§38.7.4);EW21 kept.
   Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.
@@ -72,7 +72,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent strict0both;Linux778/2ignored,Win767/2ignored(§38.15.16);Desktop84/83 strict0,
+  Agent strict0both;Linux779/2ignored,Win768/2ignored(§38.15.17);Desktop84/83 strict0,
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

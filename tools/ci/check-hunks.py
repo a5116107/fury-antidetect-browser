@@ -17,8 +17,8 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 def main():
     bad = 0
-    for f in sorted(pathlib.Path("core/patches").glob("*.patch")):
-        lines = f.read_text().splitlines()
+    for f in sorted(pathlib.Path("core/patches").rglob("*.patch")):
+        lines = f.read_text(encoding="utf-8").splitlines()
         i = 0
         while i < len(lines):
             m = HUNK.match(lines[i])
@@ -43,7 +43,7 @@ def main():
                 j += 1
             if (old, new) != (want_old, want_new):
                 print(
-                    f"!! {f.name}:{i + 1} header says {want_old}/{want_new}, "
+                    f"!! {f}:{i + 1} header says {want_old}/{want_new}, "
                     f"body has {old}/{new}",
                     file=sys.stderr,
                 )

@@ -31,13 +31,13 @@ def creations(text):
 
 def main():
     by_file = collections.defaultdict(list)
-    for f in sorted(pathlib.Path("core/patches").glob("*.patch")):
-        for created in creations(f.read_text()):
-            by_file[created].append(f.name)
+    for f in sorted(pathlib.Path("core/patches").rglob("*.patch")):
+        for created in creations(f.read_text(encoding="utf-8")):
+            by_file[(f.parent, created)].append(f.name)
 
     clashes = {k: v for k, v in by_file.items() if len(v) > 1}
-    for path, patches in clashes.items():
-        print(f"!! {path} is created by {', '.join(patches)}", file=sys.stderr)
+    for (engine, path), patches in clashes.items():
+        print(f"!! {engine}: {path} is created by {', '.join(patches)}", file=sys.stderr)
     if clashes:
         print(
             "\nOnly one patch may create a file. A later patch that touches it "

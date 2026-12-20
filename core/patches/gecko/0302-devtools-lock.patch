@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: MPL-2.0
+# Apply after Camoufox f24d59ce091bb6a8abdb69a9a1943cba501020e9 public patches.
+diff --git a/dom/base/ChromeUtils.cpp b/dom/base/ChromeUtils.cpp
+--- a/dom/base/ChromeUtils.cpp
++++ b/dom/base/ChromeUtils.cpp
+@@ -2800,6 +2800,14 @@
+ }
+ 
+ /* static */
++bool ChromeUtils::FuryDevToolsLocked(GlobalObject&) {
++  // Read the immutable process config, never writable profile preferences.
++  // An explicit malformed restriction fails closed.
++  const auto* value = MaskConfig::Find("fury:lockDevTools");
++  return value && (!value->is_boolean() || value->get<bool>());
++}
++
++/* static */
+ bool ChromeUtils::CamouGetBool(GlobalObject& aGlobal, const nsAString& aVarName,
+                                bool aDefaultValue) {
+   NS_ConvertUTF16toUTF8 utf8VarName(aVarName);
+diff --git a/dom/base/ChromeUtils.h b/dom/base/ChromeUtils.h
+--- a/dom/base/ChromeUtils.h
++++ b/dom/base/ChromeUtils.h
+@@ -361,6 +361,8 @@
+   static double CamouGetDouble(GlobalObject& aGlobal, const nsAString& aVarName,
+                                double aDefaultValue);
+ 
++  static bool FuryDevToolsLocked(GlobalObject& aGlobal);
++
+   static bool CamouGetBool(GlobalObject& aGlobal, const nsAString& aVarName,
+                             bool aDefaultValue);
+ 
+diff --git a/dom/chrome-webidl/ChromeUtils.webidl b/dom/chrome-webidl/ChromeUtils.webidl
+--- a/dom/chrome-webidl/ChromeUtils.webidl
++++ b/dom/chrome-webidl/ChromeUtils.webidl
+@@ -117,6 +117,9 @@
+  */
+ [ChromeOnly, Exposed=(Window,Worker)]
+ namespace ChromeUtils {
++  /** Fury's immutable, process-scoped DevTools restriction; system code only. */
++  boolean furyDevToolsLocked();
++
+   /**
+    * Get the |NodeId| for the given JS Object.
+    * |NodeId| is the identifier of |JS::ubi::Node|.
+diff --git a/devtools/startup/DevToolsStartup.sys.mjs b/devtools/startup/DevToolsStartup.sys.mjs
+--- a/devtools/startup/DevToolsStartup.sys.mjs
++++ b/devtools/startup/DevToolsStartup.sys.mjs
+@@ -369,7 +369,10 @@
+   hookedWindows = new WeakSet();
+ 
+   isDisabledByPolicy() {
+-    return Services.prefs.getBoolPref(DEVTOOLS_POLICY_DISABLED_PREF, false);
++    return (
++      ChromeUtils.furyDevToolsLocked() ||
++      Services.prefs.getBoolPref(DEVTOOLS_POLICY_DISABLED_PREF, false)
++    );
+   }
+ 
+   handle(cmdLine) {
+@@ -1123,6 +1126,9 @@
+   }
+ 
+   initDevTools(reason, key = "") {
++    if (ChromeUtils.furyDevToolsLocked()) {
++      throw new Error("Fury: DevTools are locked for this environment");
++    }
+     // In the case of the --jsconsole and --jsdebugger command line parameters
+     // there is no browser window yet so we don't send any telemetry yet.
+     if (reason !== "CommandLine") {
+diff --git a/devtools/startup/DevToolsShim.sys.mjs b/devtools/startup/DevToolsShim.sys.mjs
+--- a/devtools/startup/DevToolsShim.sys.mjs
++++ b/devtools/startup/DevToolsShim.sys.mjs
+@@ -66,7 +66,10 @@
+    * @returns {boolean}
+    */
+   isDisabledByPolicy() {
+-    return Services.prefs.getBoolPref(DEVTOOLS_POLICY_DISABLED_PREF, false);
++    return (
++      ChromeUtils.furyDevToolsLocked() ||
++      Services.prefs.getBoolPref(DEVTOOLS_POLICY_DISABLED_PREF, false)
++    );
+   },
+ 
+   /**
+@@ -99,6 +102,9 @@
+    * @param {DevTools} gDevTools - A DevTools instance (from client/framework/devtools)
+    */
+   register(gDevTools) {
++    if (ChromeUtils.furyDevToolsLocked()) {
++      throw new Error("Fury: DevTools are locked for this environment");
++    }
+     this._gDevTools = gDevTools;
+     this._onDevToolsRegistered();
+     this._gDevTools.emit("devtools-registered");
+diff --git a/devtools/client/webconsole/browser-console-manager.js b/devtools/client/webconsole/browser-console-manager.js
+--- a/devtools/client/webconsole/browser-console-manager.js
++++ b/devtools/client/webconsole/browser-console-manager.js
+@@ -50,6 +50,9 @@
+    *         A promise object for the opening of the new BrowserConsole instance.
+    */
+   async openBrowserConsole(win) {
++    if (ChromeUtils.furyDevToolsLocked()) {
++      throw new Error("Fury: DevTools are locked for this environment");
++    }
+     const hud = new BrowserConsole(this.commands, win, win);
+     this.#browserConsole = hud;
+     await hud.init();
+diff --git a/devtools/server/devtools-server.js b/devtools/server/devtools-server.js
+--- a/devtools/server/devtools-server.js
++++ b/devtools/server/devtools-server.js
+@@ -117,6 +117,9 @@
+    * Initialize the devtools server.
+    */
+   init() {
++    if (ChromeUtils.furyDevToolsLocked()) {
++      throw new Error("Fury: DevTools are locked for this environment");
++    }
+     if (this.initialized) {
+       return;
+     }
+@@ -182,6 +185,9 @@
+    * Raises an exception if the server has not been properly initialized.
+    */
+   _checkInit() {
++    if (ChromeUtils.furyDevToolsLocked()) {
++      throw new Error("Fury: DevTools are locked for this environment");
++    }
+     if (!this._initialized) {
+       throw new Error("DevToolsServer has not been initialized.");
+     }
+@@ -389,6 +395,10 @@
+     noRootActor = false,
+     socketListener = null
+   ) {
++    if (ChromeUtils.furyDevToolsLocked()) {
++      transport.close();
++      throw new Error("Fury: DevTools are locked for this environment");
++    }
+     let connID;
+     if (forwardingPrefix) {
+       connID = forwardingPrefix + "/";
+diff --git a/devtools/client/framework/devtools.js b/devtools/client/framework/devtools.js
+--- a/devtools/client/framework/devtools.js
++++ b/devtools/client/framework/devtools.js
+@@ -546,6 +546,9 @@
+       hostOptions,
+     } = {}
+   ) {
++    if (ChromeUtils.furyDevToolsLocked()) {
++      throw new Error("Fury: DevTools are locked for this environment");
++    }
+     let toolbox = this.#toolboxesPerCommands.get(commands);
+ 
+     if (toolbox) {

@@ -5611,3 +5611,38 @@ label、mount、auto-remove且仅init/sleep后正常stop，独立对象0；36,86
 源码、实际产物与命令证据存既有gecko-endpoint-artifacts.json独立字段，未改绑
 历史验收。自有可写夹具已回收，专用容器复用原生策略任务，未重启Docker／WSL、
 安装或部署。完成端点边界子项，不关闭AG01／02原生限权或改变57父项总数。
+
+
+## 2026-12-21 AG01／02：原生策略维护、真实同构建回归与开发入口修复
+
+现有apply.sh原位支持独立Gecko series，保留Chromium默认；版本／公共配置blob／
+ChromeUtils哨兵与只读／幂等／冲突拒绝通过，完整MPL和原归属保留。Archive位于
+父Git目录时，GIT_CEILING_DIRECTORIES必须设为源的父目录；设源本身仍会发现父库。
+继承Git上下文清除，原CI列表修复真实CRLF解析失败并覆盖两引擎；离线19项全通过。
+
+基线与候选在同一固定f24d59ce源码、同一对象目录顺序构建：79m22s／22m04s均exit0，
+未减LTO／PGO。原生基线红测仍接受可写prefs，新补丁读取只读进程配置并拒绝畸形值。
+Linux真实快捷键、RDP、重开、旁环境、普通内容和正常Quit通过。Marionette的content
+ExecuteScript仍处于特权sandbox；真实网页自己记录ChromeUtils／reader均undefined，
+不能用诊断sandbox的可见性当网页暴露。模块加载时注册已拒绝，未冒称到达toolbox函数。
+
+原Mozilla stage-package生成隔离运行包并正常strip；其原生摘要与未打包dist/bin分开。
+只补原properties.json，不下载字体／语言包；local来源manifest明确不是官方发行包。
+原Cookie入口先复现core.damaged：显式FURY_CORE的Gecko命名pin未被版本读取识别。
+现只在准确显式路径且bundle身份／必需文件完整时返回命名pin，沿现有选择／使用租约；
+原managed归档校验不动。新回归先红后绿，覆盖空文件、错误Name／Version、其他pin、
+使用锁、非显式路径与本地manifest仍被官方校验拒绝；两平台完整Agent779／768通过，
+各2既有ignored，严格Clippy均exit0。同一staged候选和最终Linux Agent原样通过Cookie
+六键／代理／取消恢复、签名XPI管理与保留、saved-prefs／正常重开断言，所有夹具回收。
+
+Windows验证器先将等待入场的launcher纳入自有kill-on-close Job，再准其派生；
+原launcher退出后仍有所有后代的准确所有权。成功／失败／重复、启动失败及无关进程
+保留2项真实回归通过；完整夹具Win／Linux各71项，分别19／17平台跳过。原Windows
+内核策略红测保留，Windows原生候选构建／绿测尚未完成，不以Linux结果替代。
+来源、原始失败、最终源码／原生库／日志摘要与命令在原gecko-control-scope-artifacts。
+源码／对象／运行包为可复用构建缓存，真实数据、安装及保护目录未改，无服务重启。
+本节维护与Linux同构建闭环完成；AG01／02原生其余策略及最终团队集成仍待开发，
+四项敏感启动前拒绝保持，57父项30已验／19部分／8待办不变。只按原授权交付用户Fork。
+
+最终Windows Agent还通过原发行Gecko的显式开发入口完整Cookie桥接、六键操作、
+端点恢复、取消／租约与普通退出回归；保留原核。该入口实测不替代Windows补丁核资格。
