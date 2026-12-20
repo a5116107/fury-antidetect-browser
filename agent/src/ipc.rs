@@ -4683,10 +4683,13 @@ impl Agent {
         // Bounded: a browser that will not close must not hold the UI.
         let mut exited = false;
         let mut close_probe_error = None;
-        for attempt in 0..50 {
+        for attempt in 0..=50 {
             match entry.child.try_wait() {
                 Ok(Some(_)) => { exited = true; break; }
                 Ok(None) => {
+                    // The last 200ms belongs to the same graceful-close
+                    // budget. Observe its result before deciding to kill.
+                    if attempt == 50 { break; }
                     // A non-debug launch returns before its browser window
                     // exists. Gecko can first expose a startup dialog which
                     // accepts WM_CLOSE, then replaces it with the real window.
@@ -4706,11 +4709,10 @@ impl Agent {
         // report that needs this line to be explained rather than guessed at.
         let close_ms = close_started.elapsed().as_millis() as u64;
         let pid = entry.child.id();
-        let killed_and_waited = match entry.child.kill() {
+        let confirmed_closed = exited || match entry.child.kill() {
             Ok(()) => entry.child.wait().is_ok(),
             Err(_) => matches!(entry.child.try_wait(), Ok(Some(_))),
         };
-        let confirmed_closed = exited || killed_and_waited;
         if confirmed_closed {
             if exited {
                 tracing::info!(profile = %profile_id, asked, close_ms, protocol_close, protocol_close_ms, "browser closed");
@@ -5185,6 +5187,191 @@ mod tests {
         home.close().await;
         assert!(local.is_err_and(|error|error.to_string()=="ck.accessChanged"),"Cached team metadata must require current server authority");
         assert_eq!(global.unwrap(),serde_json::json!([]),"Caller-supplied team ids cannot expose cached native extensions");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn normal_close_observes_exit_during_the_last_wait() {
+        use std::io::BufRead as _;
+        use std::process::{Command, Stdio};
+        use std::time::Duration;
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let home = crate::tmp::TempDir::new("close-last-wait");
+        let old_home = std::env::var_os("FURY_HOME");
+        std::env::set_var("FURY_HOME", &*home);
+        let agent = Agent::new().await.unwrap();
+        std::fs::write(home.join("retained-data"), b"UNCHANGED").unwrap();
+        let mut observations = Vec::new();
+        for waits in [0u64, 1, 49, 50] {
+            #[cfg(windows)]
+            let mut command = {
+                use std::os::windows::process::CommandExt;
+                let mut command = Command::new("cmd.exe");
+                command
+                    .args([
+                        "/D",
+                        "/Q",
+                        "/C",
+                        "echo READY & set /p fixture_exit= & exit /b 0",
+                    ])
+                    .creation_flags(0x08000000);
+                command
+            };
+            #[cfg(unix)]
+            let mut command = {
+                let mut command = Command::new("sh");
+                command.args([
+                    "-c",
+                    "trap '' HUP; printf 'READY\\n'; read fixture_exit; exit 0",
+                ]);
+                command
+            };
+            let mut child = command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let release = child.stdin.take().unwrap();
+            let mut ready = String::new();
+            std::io::BufReader::new(child.stdout.take().unwrap())
+                .read_line(&mut ready)
+                .unwrap();
+            assert_eq!(ready.trim(), "READY");
+            #[cfg(windows)]
+            let identity = {
+                use std::os::windows::io::AsHandle;
+                child.as_handle().try_clone_to_owned().unwrap()
+            };
+            #[cfg(unix)]
+            let identity = child.id();
+            let profile = format!("close-last-wait-{waits}");
+            agent.running.lock().await.insert(
+                profile.clone(),
+                Running {
+                    _cookie_bridge: None,
+                    run_id: uuid::Uuid::now_v7().to_string(),
+                    headless: true,
+                    gecko: false,
+                    child,
+                    _core_lease: None,
+                    proxy_lease_id: None,
+                    server: None,
+                    profile_key: None,
+                    key_generation: None,
+                    lock_token: None,
+                    heartbeat: None,
+                    ws_endpoint: None,
+                    gecko_quit_port: None,
+                    health: None,
+                    task_run: None,
+                    tabs: Default::default(),
+                    background: false,
+                    relay: tokio::spawn(async {}),
+                },
+            );
+            let operation = agent.profile_operation(&profile).await.unwrap();
+            tokio::time::pause();
+            let started = tokio::time::Instant::now();
+            let mut stopped = Box::pin(agent.stop_with_operation(&profile, &operation, None));
+            // Tokio rounds sleep deadlines to milliseconds. Let the product
+            // poll on its own schedule, then release the child between polls.
+            let early = if waits == 0 {
+                None
+            } else {
+                let release_after = Duration::from_millis((waits - 1) * 201 + 5);
+                tokio::select! {
+                    result = &mut stopped => Some(result),
+                    _ = tokio::time::sleep(release_after) => None,
+                }
+            };
+            drop(release);
+            // Observe the same OS process without reaping it on behalf of stop.
+            // Its stdin also closes on assertion failure, so the fixture exits.
+            #[cfg(windows)]
+            let independently_exited = {
+                use std::os::windows::io::AsRawHandle;
+                #[link(name = "kernel32")]
+                extern "system" {
+                    fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32)
+                        -> u32;
+                }
+                unsafe { WaitForSingleObject(identity.as_raw_handle(), 2000) == 0 }
+            };
+            #[cfg(unix)]
+            let independently_exited = {
+                let deadline = std::time::Instant::now() + Duration::from_secs(2);
+                loop {
+                    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                    let status = unsafe {
+                        libc::waitid(
+                            libc::P_PID,
+                            identity as libc::id_t,
+                            &mut info,
+                            libc::WEXITED | libc::WNOWAIT | libc::WNOHANG,
+                        )
+                    };
+                    if status != 0 || info.si_signo == libc::SIGCHLD {
+                        break status == 0;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        break false;
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            };
+            let unexpected_early_exit = early.is_some();
+            let result = match early {
+                Some(result) => result,
+                None => stopped.await,
+            }
+            .map(|value| (value["stopped"].as_bool(), value["forced"].as_bool()))
+            .map_err(|error| error.to_string());
+            let elapsed = started.elapsed();
+            tokio::time::resume();
+            observations.push((
+                waits,
+                unexpected_early_exit,
+                independently_exited,
+                elapsed,
+                result,
+            ));
+        }
+        let retained = std::fs::read(home.join("retained-data")).unwrap();
+        let supervised = agent.running.lock().await.len();
+        agent.store.close_for_tests().await;
+        drop(agent);
+        match old_home {
+            Some(value) => std::env::set_var("FURY_HOME", value),
+            None => std::env::remove_var("FURY_HOME"),
+        };
+        let path = home.to_owned();
+        home.close().await;
+        assert!(
+            !path.exists(),
+            "The exited fixture and SQLite leave no scratch"
+        );
+        assert_eq!(retained, b"UNCHANGED");
+        assert_eq!(supervised, 0);
+        for (waits, early, independently_exited, elapsed, result) in observations {
+            assert!(
+                !early,
+                "The child is held alive until its fixture releases it"
+            );
+            assert!(
+                independently_exited,
+                "The OS confirmed exit after {waits} waits"
+            );
+            assert_eq!(
+                result,
+                Ok((Some(true), Some(false))),
+                "Normal exit after wait {waits} is not a forced close"
+            );
+            assert!(
+                elapsed <= Duration::from_millis(waits * 201 + 2),
+                "No additional wait at boundary {waits}: {elapsed:?}"
+            );
+        }
     }
 
     #[tokio::test]

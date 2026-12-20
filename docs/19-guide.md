@@ -612,6 +612,12 @@ tabs; Fury's proof page opens only on its first launch. Explicit startup URLs
 still open on every launch. Forced process termination or a machine crash is
 separate from a normal close and does not promise automatic tab recovery.
 
+For either engine, **Stop** first asks the browser to close and then checks its
+process for up to ten seconds. A browser that exits during the final wait is
+still a normal close. If the process remains alive and must be terminated,
+Fury reports a cleanup failure rather than promising that its latest writes
+were saved; do not blindly repeat the preceding import or data change.
+
 Camoufox is optional, MPL-2.0-licensed, and downloaded separately from the desktop
 installer. Its official x64 archives are about 1.3 GB. No Python, Node runtime,
 subscription or paid feature unlock is required to use the installed engine.

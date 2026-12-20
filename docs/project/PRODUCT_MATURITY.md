@@ -6408,3 +6408,61 @@ sleep；按完整ID、label、挂载及auto-remove核对后正常stop，再独�
 其36,864B可写层随对象移除，非主机等量磁盘释放声明；原镜像／命名卷／共享构建缓存
 保留。新consumer无需补包，未改宿主依赖。所有原拒删／未知历史根保持受保护，
 只保留原dist-win最小红绿与复合诊断证据，无测试源码／依赖树副本留作临时冗余。
+
+### 38.27 AG17 正常退出的最后等待边界（2026-12-20）
+
+沿原 AG17 关闭／落盘验收，检查到 `stop_with_operation` 先探测再等待的50轮循环，
+最后一次探测位于9.8秒，最后200ms等待后未再次检查便进入kill分支。若进程在该
+等待中已正常退出，既有 `exited=false` 仍会阻止团队上传并返回 `ck.cleanupFailed`。
+这是独立的可复现边界假设，不把它等同于此前 Browser.close 已确认但进程持续
+存活的历史故障；后者仍须保留原失败和原限时／错误语义。
+
+在同一停止路径补足原10秒等待结束时的进程探测，不延长等待、不追加关闭请求，
+且仅在尚未确认正常退出时进入原终止／回收分支。无新依赖、接口、权限、数据格式
+或后台任务；此前正常退出后无条件kill的冗余一起删除，退出不明仍保留代理恢复。
+
+先用暂停的Tokio时钟＋真实受控子进程重现：在初始／早期／最后一次探测前后释放
+子进程，使用独立OS状态确认退出但不替产品回收进程，再恢复原等待。最后200ms
+用例在原实现应红，在修复后应返回 `stopped=true/forced=false`，数据保持不变。
+原已ack但持续存活的回归逐字保留，验证仍须报错；Agent全套、严格Clippy和构建
+两平台通过后，沿原真实双核Cookie关闭重开入口验收落盘／取消／失败／代理保护。
+先复用原缓存，消费者退出后回收自有夹具，保留最小红绿证据；不安装／部署、不动
+真实环境、不重启Docker／WSL。此边界子项完成不关闭AG17其余原验收及全局父项。
+
+#### 38.27.1 关闭边界的实际验收
+
+两平台原生产逻辑均得到同一红案：独立OS观察确认进程已经退出，最后一轮等待后
+仍返回 `ck.cleanupFailed`，而初始／第1／第49轮正常退出通过。Windows使用克隆的
+进程句柄，Unix使用 `waitid(WNOWAIT)`，均不替产品回收子进程。暂停时钟只控制
+测试日程，不改变生产等待；按锁定Tokio毫秒粒度校正夹具后，在第50次等待中释放
+子进程。红绿原输出分别保留于 `dist-win/ag17-close-boundary-{red,green}.log` 和
+`ag17-close-boundary-linux-{red,green}.log`。
+
+原位增加末次进程探测，仍仅50次200ms等待；末次探测后不额外发送OS关闭请求。
+正常退出走短路，不再无条件kill；未确认退出保留原终止／wait／代理恢复及失败
+语义。原 `acknowledged_close_with_a_live_process_still_reports_unflushed_failure`
+逐字保留并通过，未将ack当作落盘成功，也未声称此前历史挂起由该边界造成。
+
+最终代码 `cargo test --locked -p fury-agent -- --test-threads=1`：Windows **764
+passed; 0 failed; 2 ignored**，Linux **772 passed; 0 failed; 2 ignored**。两平台
+`cargo clippy --locked -p fury-agent --all-targets -- -D warnings` 与
+`cargo build --locked -p fury-agent`均 exit0。`ag17-close-boundary-{windows,linux}-checks.log`
+保留实际输出；依赖和锁文件未改。
+
+同一最终Agent分别执行原 `tools/verify-cookie-lifecycle.py --agent … --core …
+--gecko-root …`，两平台真实Chromium158／Camoufox159均通过关闭重开Cookie保留、
+headless新写保留、管理／原始接口、已有浏览器成功及失败后保持、无端点明确拒绝、
+观察到启动后的取消／防重放，以及两跳独占代理租约保留与释放。Windows额外保留
+锁定旧端点拒绝与解锁恢复原断言；Linux原生控制、BiDi及私有桌面／会话均通过。
+英俄帮助同步说明正常关闭和强制终止的差别；不改变Cookie、扩展和团队调用者。
+
+最终运行身份：Windows `target/debug/fury-agent.exe` SHA256
+`8eb9a1dd45004f309d4ed555f4a47e319213fd5ea8326750af8cd6052600df54`；Linux
+`/cache/target/debug/fury-agent` SHA256
+`b1d388a45c0be0846a95d487b51392aeb4b9d3dcd801268befc9633cb9403730`。
+实际日志 `ag17-close-boundary-windows-runtime.log` 和 `ag17-close-boundary-linux-runtime-final.log`
+绑定这些产物，不改绑上一轮证据。Linux首个外层调用遗漏密钥库会话，在保存代理前
+明确失败；原 `ag17-close-boundary-linux-runtime.log`保留，复用既有私有DBus／keyring
+及Xvfb／Openbox夹具后原函数验收exit0，无补包或宿主服务变更。两平台临时根均
+回收，专用consumer复用于下一就绪验收；原镜像／命名卷缓存及历史拒删路径保留。
+本节完整关闭该边界子项，AG17其余条件与57项30V／19P／8pending保持不变。

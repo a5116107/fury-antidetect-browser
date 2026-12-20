@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG17§38.26 verified address fallback/cancel:7new;AgentWin763/Linux771+2oldIgnored each;strict/buildbothPASS.FinalWin dde6921c/Linux7b538695;2OS/2core compoundPASS,30normal exits each,max1054/805ms. OldWinclose cause unconfirmed,red retained.Next AG09trace/Playwright,AG01/02policy.Consumer b8d7b762c199 removed;image/cache kept.No install/WSL/Docker restart.AG15team/media,AG13physical2host open.57 unchanged.
+AG17§38.27 boundary verified:red->green bothOS;Win764/Linux772+2oldIgnored,strict/buildPASS.BothOS/cores Cookie close/reopen/cancel/poolPASS.Win8eb9a1dd/Linuxb1d388a4;oldWinhang cause unconfirmed.Next AG05 replay revocation check;AG09trace and AG04reuse choice asked,AG01/02policy open.Consumer 6dd32a150caeeddaea9ac02924e0a7adb3115190674f1fb0caf93e9962d9286d owned=ag17-close-boundary,auto-remove,image/cache reused;stop after checks.No install/WSL/Docker restart.57 unchanged.
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -72,7 +72,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent strict0both;Linux771/2ignored,Win763/2ignored(§38.26.1);Desktop84/83 strict0,
+  Agent strict0both;Linux772/2ignored,Win764/2ignored(§38.27.1);Desktop84/83 strict0,
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions
