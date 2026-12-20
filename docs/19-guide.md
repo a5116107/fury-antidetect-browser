@@ -1598,6 +1598,12 @@ A repeated stop receipt never stops a later new run. Browser-control URLs are
 not persisted in the HTTP replay database. Conflicting payloads/queries under
 one key return 409. Query parameter order is part of that request identity.
 
+Replaying a compatibility receipt still requires a valid, unexpired Token with
+the operation's current grants, including any extra automation or credential
+grant. Revocation, expiry or a narrower grant takes effect before a pending
+response or replay is returned. A denied replay keeps the original receipt and
+does not repeat or undo its completed change.
+
 Group IDs are Fury's stable IDs, **not group names**. Omitted `group_id` selects
 all profiles; `group_id=0` or an empty string explicitly selects ungrouped ones.
 `project_id` restricts the local project, never a team session. Group creation

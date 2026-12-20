@@ -2770,6 +2770,61 @@ AST通过；OpenAPI原位补齐该兼容operation的独立server、输入／回�
 HTTP核、Firefox缓存／Playwright及原完整集成验收仍保留；原57父项为27已验／
 17部分／13待办。此为源码／隔离验证交付，不安装、发布或迁移外部服务。
 
+#### 38.7.4 AG05 兼容回执返回前的当前权限
+
+原§38.8授权／撤销／幂等合同继续生效。当前http唯一执行器在普通兼容响应返回前
+重新检查令牌，幂等Replay则提前返回，缺少同一检查；初始鉴权后撤销／到期仍可能
+得到旧成功回执。补齐同一原生 `ApiAccess` 的endpoint＋附加权限复核，作用于回执
+重放和正常结果；不新增认证器／持久层，不改变原幂等命名空间、成功回执或run绑定。
+
+先以真实TCP请求建立分组创建回执，再在独立测试SQLite里安装精确Token的使用时间
+触发器，于首次鉴权后的原观察更新中撤销／到期／收窄权限。这样不加生产测试钩子、
+延时、随机竞态或重试；原代码应错误返回200，修复后必须按401／403明确拒绝，且
+组与原回执保持，撤销不重做写操作。保留普通重放、参数冲突、原生/v1与旧Token
+回归；附加授权同样复核。测试数据库及触发器仅属自有临时根，不进入真实用户库。
+
+沿原真实双核兼容HTTP验证入口补相同断言，Windows／Linux实际运行最终Agent，
+核对控制端点不持久化、正常重放仍绑定当前run、取消／撤销与旧Token不扩权。
+聚焦回归和严格Clippy／构建覆盖改动；原生界面未改，不重跑已匹配的视觉矩阵。
+清理自有夹具，保留最小红绿证据，沿原Fork同步；AG05及57父项不因该子项提前关单。
+
+##### 38.7.4.1 回执权限缺口的实际闭环（2026-12-20）
+
+Windows／Linux先以相同真实TCP回归复现：触发器在首次鉴权后的使用观察写入中
+实际撤销令牌，原幂等Replay仍返回 `HTTP/1.1 200 OK`。原失败分别保留于
+`dist-win/compatibility-replay-authority-red.log`和`compatibility-replay-authority-linux-red.log`。
+沿同一回归覆盖撤销、到期、基础scope收窄及Start附加自动化scope收窄，原位修复后
+全部通过。普通成功／失败回执重放保持原结果；触发器只存在于临时测试SQLite，
+使用原生Token／组／幂等表读回而非模拟认证，无生产钩子、睡眠或测试重试。
+
+同一 `ApiAccess` 将endpoint scope和 `required_scopes`绑定本次Token摘要，普通返回
+及Replay返回前都检查当前权限，删除原只复查endpoint的重复鉴权分支。不新增
+认证器／服务／数据库结构，旧通配权限表和原scope定义逐字未改。撤销／过期仍401，
+收窄权限仍403；原回执不覆盖、不重做已完成操作。控制端点继续按当前run重取，
+不落持久回执，未放开Firefox Playwright或任何缓存／身份限制。
+
+最终完整命令 `cargo test --locked -p fury-agent -- --test-threads=1`：Windows **765
+passed; 0 failed; 2 ignored**；Linux **773 passed; 0 failed; 2 ignored**。
+两平台 `cargo clippy --locked -p fury-agent --all-targets -- -D warnings` 与
+`cargo build --locked -p fury-agent`均exit0；最终输出在
+`compatibility-replay-authority-{windows,linux}-checks.log`。
+
+原 `tools/verify-local-api.py --backend-only --agent … --core … --gecko-root …`
+入口在最终两平台Agent／Chromium158／Camoufox159实际通过。新增同一确定性撤销
+四分支断言在原兼容HTTP旅程执行，输出 `COMPATIBILITY_REPLAY_AUTHORITY: PASS`；
+原真实创建／更新／运行中保护、Cookie范围、两跳代理、普通／同run／并发重放、
+批量删除中途撤权、原生Trash恢复保护、Agent重启持久化与回执无秘密均通过。
+日志为 `compatibility-replay-authority-{windows,linux}-runtime.log`；Linux复用
+原私有DBus／keyring／Xvfb／Openbox，无新包。Python语法及帮助／任务本地链接
+另验通过，无UI改动，不重跑未受影响的视觉矩阵。
+
+最终运行产物SHA256：Windows
+`d1a93ad2e5b4a81057ed0a98cab3a5321aae6b3baa576339a9fc233eb54145ed`；Linux
+`6a8c115ab893471700c121eb67c3df3fbf05331e405c592b628c271a34dfbd84`。
+上一节关闭边界最终测试和原已ack／仍存活失败回归在本轮全套继续通过；没有把旧
+产物证据改绑到当前hash。所有自有测试根和消费者退出回收，仅保留原dist-win最小
+红绿／运行证据及共享可复用缓存。该权限子项完成，AG05原依赖及57父项计数不变。
+
 ### 38.8 AG05 基础兼容接入实施边界（2026-12-06）
 
 先完成§38.7的1–5、9–11共8个method/path的可用闭环：独立默认关闭的loopback监听（默认50325），复用现有认证、并发上限、请求解析、幂等回执和领域服务；不转发任意IPC/启动参数，不开放原生/v1到兼容端口。分组限定本机项目，组列表返回revision；创建要求expected_revision和Idempotency-Key。环境分页使用既有列表/分组服务，显式group_id=0或空选择未分组，省略表示全部；按明确排序与id打破并列。GET启动/停止仍是写动作，要求各自scope和幂等头；Firefox不伪造Playwright/CDP地址。运行状态须来自当前进程而非持久标记。

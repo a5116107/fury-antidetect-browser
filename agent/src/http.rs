@@ -1191,6 +1191,11 @@ async fn handle_for_listener(mut stream: TcpStream, agent: Arc<crate::ipc::Agent
     if compatibility_command.as_ref().is_some_and(|command| command.required_scopes().iter().any(|required| !scope_allowed(&scopes,required))) {
         return respond_problem(&mut stream,403,"insufficient_scope",&request_id,&request.path).await;
     }
+    let compatibility_access=compatibility_command.as_ref().map(|command| {
+        let mut required=vec![endpoint.scope];
+        required.extend(command.required_scopes());
+        ApiAccess::new(&token_hash,required)
+    });
     let idempotency_key=if let Some(command)=&compatibility_command {
         match request_idempotency(&request,command.mutates()) {
             Ok(key)=>key,Err(error)=>{let(status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
@@ -1233,6 +1238,12 @@ async fn handle_for_listener(mut stream: TcpStream, agent: Arc<crate::ipc::Agent
                         Err(error)=>{let(status,code)=operation_problem(&error);return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;}
                     }
                 }
+                if let Some(access)=&compatibility_access {
+                    if let Err(error)=access.check(&agent).await {
+                        let(status,code)=operation_problem(&error);
+                        return respond_problem(&mut stream,status,&code,&request_id,&request.path).await;
+                    }
+                }
                 return respond_raw(&mut stream, status, "application/json", body.as_bytes(), None).await;
             }
             crate::store::ApiIdempotencyClaim::Conflict => {
@@ -1247,12 +1258,8 @@ async fn handle_for_listener(mut stream: TcpStream, agent: Arc<crate::ipc::Agent
     let result = if let Some(command)=compatibility_command {Box::pin(command.execute(&agent,&token_hash,scope_allowed(&scopes,"profiles:automation"),request.if_match.as_deref())).await}
         else if let Some((command,access))=workspace {Box::pin(command.execute(&agent,access)).await}
         else {execute_endpoint(&agent, &endpoint.action, body, list_query, request.if_match.as_deref()).await};
-    let result=if compatibility {
-        match agent.authenticate_api_token(presented).await? {
-            Some(current) if scope_allowed(&current,endpoint.scope)=>result,
-            Some(_)=>Err(anyhow::anyhow!("api.insufficientScope")),
-            None=>Err(anyhow::anyhow!("api.unauthenticated")),
-        }
+    let result=if let Some(access)=compatibility_access {
+        access.check(&agent).await.and(result)
     }else{result};
     match result {
         Ok(mut result) => {
@@ -1798,6 +1805,73 @@ mod tests {
         agent.dispatch_public("localApi.tokens.revoke",serde_json::json!({"id":created["id"]})).await.unwrap();
         assert!(get(agent.clone(),"/status",token).await.starts_with("HTTP/1.1 401"));
         }).catch_unwind().await;
+        agent.close_for_tests().await;
+        if let Err(error) = result {
+            std::panic::resume_unwind(error)
+        }
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn compatibility_replay_rechecks_revocation_expiry_and_scope_after_admission() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _home = TestHome::new("http-compat-replay-authority");
+        let agent = crate::ipc::Agent::new().await.unwrap();
+        let db = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new().filename(crate::paths::db_path()),
+        )
+        .await
+        .unwrap();
+        use futures_util::FutureExt;
+        let result = std::panic::AssertUnwindSafe(async {
+            let mut observed = Vec::new();
+            for (label, trigger, expected) in [
+                ("revoked", "CREATE TRIGGER fixture_replay_authority AFTER UPDATE OF last_used_at ON api_tokens WHEN NEW.name='revoked' BEGIN UPDATE api_tokens SET revoked_at=1 WHERE id=NEW.id; END", 401),
+                ("expired", "CREATE TRIGGER fixture_replay_authority AFTER UPDATE OF last_used_at ON api_tokens WHEN NEW.name='expired' BEGIN UPDATE api_tokens SET expires_at=1 WHERE id=NEW.id; END", 401),
+                ("scope-changed", "CREATE TRIGGER fixture_replay_authority AFTER UPDATE OF last_used_at ON api_tokens WHEN NEW.name='scope-changed' BEGIN UPDATE api_tokens SET scopes='[\"profiles:read\"]' WHERE id=NEW.id; END", 403),
+                ("extra-scope-changed", "CREATE TRIGGER fixture_replay_authority AFTER UPDATE OF last_used_at ON api_tokens WHEN NEW.name='extra-scope-changed' BEGIN UPDATE api_tokens SET scopes='[\"profiles:start\"]' WHERE id=NEW.id; END", 403),
+            ] {
+                let lifecycle = label == "extra-scope-changed";
+                let scopes = if lifecycle { vec!["profiles:start", "profiles:automation"] } else { vec!["profile-groups:write"] };
+                let credential = agent.dispatch_public("localApi.tokens.create", serde_json::json!({
+                    "name":label,"scopes":scopes
+                })).await.unwrap();
+                let token = credential["token"].as_str().unwrap();
+                let revision = agent.dispatch_public("profileGroups.list", serde_json::json!({})).await.unwrap()["revision"].clone();
+                let (method, path, input, first_status) = if lifecycle {
+                    ("GET", "/api/v1/browser/start?user_id=missing-fixture", None, 404)
+                } else {
+                    ("POST", "/api/v1/group/create", Some(serde_json::json!({"group_name":label,"expected_revision":revision})), 200)
+                };
+                let headers = [("Idempotency-Key", label)];
+                let first = request(agent.clone(), method, path, token, input.clone(), &headers).await;
+                assert!(first.starts_with(&format!("HTTP/1.1 {first_status}")), "{}", first.lines().next().unwrap());
+                assert_eq!(response_body(&request(agent.clone(), method, path, token,
+                    input.clone(), &headers).await), response_body(&first), "Ordinary replay still returns the exact receipt");
+                let saved = agent.dispatch_public("profileGroups.list", serde_json::json!({})).await.unwrap();
+                let hash = api_token_hash(token);
+                let durable: String = sqlx::query_scalar("SELECT response_body FROM api_idempotency WHERE token_hash=? AND request_key=?")
+                    .bind(&hash).bind(label).fetch_one(&db).await.unwrap();
+                sqlx::query("UPDATE api_tokens SET last_used_at=NULL WHERE token_hash=?").bind(&hash).execute(&db).await.unwrap();
+                // Observation happens after initial HTTP authentication and
+                // before replay. No scheduler timing or production hook.
+                sqlx::query(trigger).execute(&db).await.unwrap();
+                let replay = request(agent.clone(), method, path, token, input, &headers).await;
+                sqlx::query("DROP TRIGGER fixture_replay_authority").execute(&db).await.unwrap();
+                assert!(agent.authenticate_api_token(token).await.unwrap()
+                    .is_none_or(|scopes| !scope_allowed(&scopes, if lifecycle {"profiles:automation"} else {"profile-groups:write"})), "The fixture changed real current authority");
+                assert_eq!(agent.dispatch_public("profileGroups.list", serde_json::json!({})).await.unwrap(), saved);
+                let retained: String = sqlx::query_scalar("SELECT response_body FROM api_idempotency WHERE token_hash=? AND request_key=?")
+                    .bind(&hash).bind(label).fetch_one(&db).await.unwrap();
+                assert_eq!(retained, durable, "Denied replay preserves the original receipt and never repeats its write");
+                observed.push((label, expected, replay));
+            }
+            for (label, expected, response) in observed {
+                assert!(response.starts_with(&format!("HTTP/1.1 {expected}")), "{label}: replay must recheck current authority, got {}", response.lines().next().unwrap());
+                assert_ne!(response_body(&response)["code"], 0, "A denied receipt is not compatibility success");
+            }
+        }).catch_unwind().await;
+        db.close().await;
         agent.close_for_tests().await;
         if let Err(error) = result {
             std::panic::resume_unwind(error)

@@ -406,6 +406,40 @@ def compatibility_backend(agent, port, args, exit_config):
         for id in agent.call('status')['running']:
             agent.call('profile.stop',dict(id=id))
         if binding:binding.__exit__(None,None,None)
+    # Revoke at the actual admission/replay boundary, without a timing race or
+    # production hook. This private database belongs only to this verifier.
+    for label,change,expected in [('revoked','revoked_at=1',401),('expired','expires_at=1',401),
+                                  ('scope-changed',"scopes='[\"profiles:read\"]'",403),
+                                  ('extra-scope-changed',"scopes='[\"profiles:start\"]'",403)]:
+        lifecycle=label=='extra-scope-changed'
+        scopes=['profiles:start','profiles:automation'] if lifecycle else ['profile-groups:write']
+        grant=agent.call('localApi.tokens.create',dict(name='Replay boundary '+label,scopes=scopes))
+        secret=grant['token']
+        if lifecycle:
+            method,path,payload,first_status='GET','/api/v1/browser/start?user_id=missing-replay-fixture',None,404
+        else:
+            snapshot=agent.call('profileGroups.list')
+            method,path,payload,first_status='POST','/api/v1/group/create',dict(group_name='Replay '+label,expected_revision=snapshot['revision']),200
+        headers={'Idempotency-Key':'authority-'+label}
+        original=api(port,secret,method,path,payload,**headers)
+        assert original[0]==first_status
+        assert api(port,secret,method,path,payload,**headers)[2]==original[2], 'Ordinary same-token replay is preserved'
+        before=agent.call('profileGroups.list')
+        with contextlib.closing(sqlite3.connect(agent.home/'fury.db')) as db:
+            durable=db.execute('SELECT response_body FROM api_idempotency WHERE request_key=?',('authority-'+label,)).fetchone()[0]
+            db.execute('UPDATE api_tokens SET last_used_at=NULL WHERE id=?',(grant['id'],))
+            db.execute(f"CREATE TRIGGER fixture_replay_authority AFTER UPDATE OF last_used_at ON api_tokens WHEN NEW.name='Replay boundary {label}' BEGIN UPDATE api_tokens SET {change} WHERE id=NEW.id; END")
+            db.commit()
+            try:
+                denied=api(port,secret,method,path,payload,**headers)
+            finally:
+                db.execute('DROP TRIGGER fixture_replay_authority')
+                db.commit()
+            retained=db.execute('SELECT response_body FROM api_idempotency WHERE request_key=?',('authority-'+label,)).fetchone()[0]
+        assert denied[0]==expected and denied[2].get('code')!=0, f'{label}: current authority guards an admitted replay'
+        assert retained==durable and agent.call('profileGroups.list')==before, 'Denied replay leaves its original receipt/data intact'
+        assert secret not in retained
+    print('COMPATIBILITY_REPLAY_AUTHORITY: PASS (actual admission-time revocation/expiry/base and extra scope loss; 401/403, original receipt/data preserved, ordinary replay unchanged)',flush=True)
     compatibility_delete_authority(agent,port,spec)
     # Old clients saving only their original fields preserve compatibility settings.
     agent.call('localApi.settings.save',dict(enabled=False,port=free_port()))
