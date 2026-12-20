@@ -383,7 +383,7 @@ def remote_listener(port, locked):
     while True:
         try:
             connection = socket.create_connection(('127.0.0.1', port), timeout=1)
-        except ConnectionRefusedError:
+        except (ConnectionRefusedError, TimeoutError):
             if time.monotonic() < deadline:
                 time.sleep(.1)
                 continue

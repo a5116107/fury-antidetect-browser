@@ -5673,3 +5673,32 @@ SDK10.0.28000／Wine／原PGO／LTO全部通过，exit0。未伪造bootstrap索�
 原mach build -j4已启动独立Windows目标；原始失败／最终源码、SDK／命令和句柄
 保留既有证据与STATE，编译结果／Windows原生资格尚待该真实构建，不提前关单。
 所有4项敏感限制保持拒绝，安装／数据／宿主服务不变。57父项总量保持。
+
+
+## 2026-12-21 AG01／02：Windows原生候选与同构建集成最终验收
+
+固定f24d59ce源码在Linux容器用显式Windows MOZCONFIG、独立obj、Clang22.1.8、
+Rust1.95、SDK10.0.28000、Wine、win64 PGO及full LTO交叉构建；configure和
+mach build -j4均exit0，构建约73m57s。lld-link的xul.dll主LTO链接实际完成，
+日志记录完整资源和637 compiler warnings；警告未被改成错误，也未降低PGO/LTO。
+Mozilla stage-package exit0。stage不自动含Camoufox原properties.json，沿已有Linux
+做法补入原dist/bin文件；local qualification manifest准确记录源／补丁／SHA，
+没有写官方归档摘要或改managed校验。隔离候选复制到dist-win，仅作运行证据，未安装。
+
+Windows候选第一次原生验收在锁定RDP拒绝处暴露验证器只捕获ConnectionRefusedError，
+实际socket TimeoutError被冒泡；保留首轮失败，补捕获有界TimeoutError。最终真实
+Windows候选通过允许／锁定DevTools、可写prefs后锁定、F12／CtrlShiftI正负、RDP
+允许／拒绝、框架／Browser Console／Server／Startup入口、同profile重开、旁环境、
+正常Quit、可执行文件和xul.dll摘要、Job后代清理。Job每轮remaining=0，候选最终日志exit0。
+
+同候选运行现有Agent原入口：Cookie六键／代理／取消／恢复／端点与清理通过；签名
+XPI永久安装、篡改／无签名更新拒绝、重启卸载通过；saved prefs默认优先级、失败
+保留、两次正常重开和Cookie／LS／IDB保留通过。首轮manifest文件名只写了
+fury-local-qualification-manifest.json，原verifier准确要求manifest.json；保留原文件
+并补同内容manifest.json，没有改Verifier合同。Windows原生候选和集成结果均写入
+原gecko-control-scope-artifacts.json；候选仍不是官方managed archive。
+
+本次关闭的是AG01／02的原生DevTools维护和同构建Cookie/XPI/prefs子项，不关闭父项。
+密码／书签导出、可信单次填充、退出擦除及团队双客户端撤权／失锁／取消／加密交接
+矩阵仍需各自原生能力和最终集成；Agent四项敏感启动拒绝保持。无安装、真实数据、
+发布、外部服务迁移、Docker/WSL重启。原57父项30已验／19部分／8待办口径不改。

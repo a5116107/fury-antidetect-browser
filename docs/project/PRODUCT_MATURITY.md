@@ -4738,9 +4738,21 @@ SDK下载阻塞已解除：361包由容器下载，其余6包在原失败后由�
 指向已验缓存的目录链接后通过，临时根退出回收、源码／原解包实现未改。该失败
 与原网络失败各自保留。WINSYSROOT显式提供完整SDK后，原configure退出0：
 Clang22.1.8、Rust1.95、SDK10.0.28000、Wine和原Windows PGO／LTO均有效。
-原mach build -j4现已在独立Windows对象目录启动；构建未结束，不记作编译或
-Windows运行资格通过。原Linux源码配置、对象和已验运行包保留，四项启动前
-拒绝保持。构建句柄与解除条件记录STATE，日志与SDK逐包摘要保留既有产物目录。
+原mach build -j4在独立Windows对象目录完成，exit0，约73m57s；原Clang22.1.8、
+Rust1.95、Windows SDK、Wine、PGO和完整LTO均实际加载。stage-package exit0，
+补入原properties.json后生成如实标注local来源的候选，未冒充官方managed archive。
+同一候选在Windows真实运行：原生策略允许／拒绝、可写prefs后仍拒绝、F12／
+CtrlShiftI、RDP允许／拒绝、同profile重开、旁环境、正常Quit、SHA和Job后代清理
+全部通过。首轮候选失败保留为验证器TimeoutError漏捕获；修复后最终日志exit0。
+同一候选的Agent Cookie桥接／六键管理／端点恢复、签名XPI永久安装／篡改拒绝／
+重启卸载、saved prefs两次重开全部通过，所有运行夹具回收。
+
+Windows本地候选因此完成AG01／02的原生DevTools维护子项和三条同构建集成子项；
+仍不关闭父项：四项敏感限制的其余原生能力（密码／书签导出、可信单次填充、
+退出擦除）及最终团队双客户端撤权／失锁／取消／加密交接矩阵仍开放。Agent继续
+在这些能力完整资格前拒绝四项敏感启动限制；不安装、不替换用户core、不发布。
+来源／构建／候选文件SHA／失败和最终日志在原gecko-control-scope-artifacts.json，
+candidate目录为可复用隔离证据，不是发行包。
 
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
