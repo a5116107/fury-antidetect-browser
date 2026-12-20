@@ -395,18 +395,55 @@ pub fn spawn(spec: &crate::launcher::LaunchSpec<'_>) -> Result<Child> {
     Ok(child)
 }
 
+/// Marker contents are untrusted. Inspect the opened handle too, and cap the
+/// actual read so a growing file never turns a post-read length check into OOM.
+fn read_marker(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Error, ErrorKind, Read};
+    let check = |metadata: std::fs::Metadata| {
+        let regular = metadata.is_file() && !metadata.file_type().is_symlink();
+        #[cfg(windows)]
+        let regular = {
+            use std::os::windows::fs::MetadataExt;
+            regular && metadata.file_attributes() & 0x400 == 0
+        };
+        if regular && metadata.len() <= limit {
+            Ok(())
+        } else {
+            Err(Error::from(ErrorKind::InvalidData))
+        }
+    };
+    check(std::fs::symlink_metadata(path)?)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let file = options.open(path)?;
+    check(file.metadata()?)?;
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(Error::from(ErrorKind::InvalidData));
+    }
+    Ok(bytes)
+}
+
 /// Firefox's own profile marker, loopback-only and bounded; no guessed CDP URL.
 pub async fn endpoint(dir: &Path) -> Option<(u16, String)> {
     for _ in 0..200 {
-        if let Ok(text) = std::fs::read_to_string(dir.join("WebDriverBiDiServer.json")) {
-            if text.len() <= 1024 {
-                if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                    if value["ws_host"] == "127.0.0.1" {
-                        if let Some(port) =
-                            value["ws_port"].as_u64().filter(|p| *p > 0 && *p <= 65535)
-                        {
-                            return Some((port as u16, format!("ws://127.0.0.1:{port}/session")));
-                        }
+        if let Ok(bytes) = read_marker(&dir.join("WebDriverBiDiServer.json"), 1024) {
+            if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+                if value["ws_host"] == "127.0.0.1" {
+                    if let Some(port) = value["ws_port"].as_u64().filter(|p| *p > 0 && *p <= 65535)
+                    {
+                        return Some((port as u16, format!("ws://127.0.0.1:{port}/session")));
                     }
                 }
             }
@@ -418,21 +455,20 @@ pub async fn endpoint(dir: &Path) -> Option<(u16, String)> {
 
 /// A fresh native control port is captured once, never accepted again at Stop.
 pub async fn quit_port(dir: &Path) -> Option<u16> {
-    use std::io::Read;
     for _ in 0..50 {
-        let mut bytes = Vec::new();
-        if std::fs::File::open(dir.join("MarionetteActivePort"))
-            .and_then(|file| file.take(6).read_to_end(&mut bytes)).is_ok()
-            && bytes.len() <= 5 && bytes.iter().all(u8::is_ascii_digit) {
-            if let Ok(port) = std::str::from_utf8(&bytes).ok()?.parse::<u16>() {
-                if port != 0 { return Some(port); }
+        if let Ok(bytes) = read_marker(&dir.join("MarionetteActivePort"), 5) {
+            if bytes.iter().all(u8::is_ascii_digit) {
+                if let Ok(port) = std::str::from_utf8(&bytes).ok()?.parse::<u16>() {
+                    if port != 0 {
+                        return Some(port);
+                    }
+                }
             }
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     None
 }
-
 async fn native_reply(stream: &mut tokio::net::TcpStream) -> Result<Value> {
     use tokio::io::AsyncReadExt;
     let mut size = String::new();
@@ -650,6 +686,129 @@ mod tests {
         ] {
             assert_eq!(validate_restrictions(unsupported).unwrap_err().to_string(), "core.teamUnsupported");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn endpoint_markers_keep_exact_size_shape_and_loopback_limits() {
+        let root = crate::tmp::TempDir::new("gecko-marker-boundary");
+        let bidi = root.join("WebDriverBiDiServer.json");
+        let quit = root.join("MarionetteActivePort");
+        assert_eq!(endpoint(&root).await, None);
+        assert_eq!(quit_port(&root).await, None);
+        for (bytes, port) in [
+            (b"1".as_slice(), Some(1)),
+            (b"65535", Some(65535)),
+            (b"0", None),
+            (b"65536", None),
+            (b"123456", None),
+            (b"123\n", None),
+            (b"+123", None),
+            (b"", None),
+            (b"\xff", None),
+        ] {
+            std::fs::write(&quit, bytes).unwrap();
+            assert_eq!(quit_port(&root).await, port, "{bytes:?}");
+        }
+        for (bytes, port) in [
+            (br#"{"ws_host":"127.0.0.1","ws_port":1}"#.to_vec(), Some(1)),
+            (
+                br#"{"ws_host":"127.0.0.1","ws_port":65535}"#.to_vec(),
+                Some(65535),
+            ),
+            (br#"{"ws_host":"0.0.0.0","ws_port":12345}"#.to_vec(), None),
+            (br#"{"ws_host":"127.0.0.1","ws_port":65536}"#.to_vec(), None),
+            (br#"{"ws_host":"127.0.0.1","ws_port":0}"#.to_vec(), None),
+            (
+                br#"{"ws_host":"127.0.0.1","ws_port":"12345"}"#.to_vec(),
+                None,
+            ),
+            (br#"{"ws_host":"127.0.0.1","ws_port":true}"#.to_vec(), None),
+            (b"{".to_vec(), None),
+            (b"\xff".to_vec(), None),
+        ] {
+            std::fs::write(&bidi, bytes).unwrap();
+            assert_eq!(
+                endpoint(&root).await,
+                port.map(|p| (p, format!("ws://127.0.0.1:{p}/session")))
+            );
+        }
+        let mut bytes = br#"{"ws_host":"127.0.0.1","ws_port":12345}"#.to_vec();
+        bytes.resize(1024, b' ');
+        std::fs::write(&bidi, &bytes).unwrap();
+        assert_eq!(
+            endpoint(&root).await,
+            Some((12345, "ws://127.0.0.1:12345/session".into()))
+        );
+        bytes.push(b' ');
+        std::fs::write(&bidi, bytes).unwrap();
+        assert_eq!(endpoint(&root).await, None);
+        std::fs::remove_file(&bidi).unwrap();
+        std::fs::remove_file(&quit).unwrap();
+        std::fs::create_dir(&bidi).unwrap();
+        std::fs::create_dir(&quit).unwrap();
+        assert_eq!(endpoint(&root).await, None);
+        assert_eq!(quit_port(&root).await, None);
+    }
+
+    #[test]
+    fn endpoint_marker_reader_rejects_large_regular_files_before_reading() {
+        let root = crate::tmp::TempDir::new("gecko-marker-size");
+        let path = root.join("marker");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(8 * 1024 * 1024).unwrap();
+        drop(file);
+        for limit in [5, 1024] {
+            assert_eq!(
+                read_marker(&path, limit).unwrap_err().kind(),
+                std::io::ErrorKind::InvalidData
+            );
+        }
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 8 * 1024 * 1024);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn special_endpoint_markers_are_rejected_without_opening_a_fifo() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = crate::tmp::TempDir::new("gecko-marker-fifo");
+        for name in ["WebDriverBiDiServer.json", "MarionetteActivePort"] {
+            let path = root.join(name);
+            let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+            // mkfifo creates only this new task-owned fixture node, no writer.
+            assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+        }
+        assert_eq!(endpoint(&root).await, None);
+        assert_eq!(quit_port(&root).await, None);
+    }
+
+    #[cfg(unix)]
+    fn link_marker(source: &Path, target: &Path) {
+        std::os::unix::fs::symlink(source, target).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn linked_bidi_marker_never_publishes_a_peer_endpoint() {
+        let root = crate::tmp::TempDir::new("gecko-marker-link");
+        let peer = crate::tmp::TempDir::new("gecko-marker-peer");
+        let bytes = br#"{"ws_host":"127.0.0.1","ws_port":12345}"#;
+        let source = peer.join("WebDriverBiDiServer.json");
+        std::fs::write(&source, bytes).unwrap();
+        link_marker(&source, &root.join("WebDriverBiDiServer.json"));
+        assert_eq!(endpoint(&root).await, None);
+        assert_eq!(std::fs::read(source).unwrap(), bytes);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn linked_quit_marker_never_captures_a_peer_control_port() {
+        let root = crate::tmp::TempDir::new("gecko-marker-link");
+        let peer = crate::tmp::TempDir::new("gecko-marker-peer");
+        let source = peer.join("MarionetteActivePort");
+        std::fs::write(&source, b"12345").unwrap();
+        link_marker(&source, &root.join("MarionetteActivePort"));
+        assert_eq!(quit_port(&root).await, None);
+        assert_eq!(std::fs::read(source).unwrap(), b"12345");
     }
 
     #[tokio::test]

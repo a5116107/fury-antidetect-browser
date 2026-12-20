@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG17§38.27 delivered d00e0ec:last-wait exit verified2OS/cores;oldWinhang cause unconfirmed.AG05§38.7.4 replay revoke/expiry/base+extra scope verified2OS/cores.Win765/Linux773+2oldIgnored,strict/buildPASS,finalWin d1a93ad2/Linux6a8c115a.Next AG01/02native policy;AG04reuse and AG09trace result/persistence choices await user.Consumer 6dd32a150caeeddaea9ac02924e0a7adb3115190674f1fb0caf93e9962d9286d removed/object0;image/cache retained.No install/WSL/Docker restart.57 unchanged.
+AG01§38.15.16 bounded marker fix:Win767/Linux778+2oldIgnored,strict/build and original2OS/cores lifecyclePASS;Winlink fixture1314 retained,Linuxlink/FIFO PASS.Next §38.15.17 native policy:approved maintained Firefox patches+isolated builds;no install/data/release/deploy.AG04reuse/AG09trace await original replies.Consumer7ddaf909 active for next task;image/cache reused.No WSL/Docker restart.57 unchanged;AG17oldWinhang cause unconfirmed.
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -72,7 +72,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent strict0both;Linux773/2ignored,Win765/2ignored(§38.7.4.1);Desktop84/83 strict0,
+  Agent strict0both;Linux778/2ignored,Win767/2ignored(§38.15.16);Desktop84/83 strict0,
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

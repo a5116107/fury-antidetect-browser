@@ -4592,6 +4592,50 @@ fd68170另在同一容器补装python3-cryptography41.0.7，未冒称已重建�
 Cargo／Node及已装双核为复用缓存；退出的fixture与build scratch随原所有者回收。
 宿主拒删路径保持在DECISIONS，未知mu929ufi保留，不把干净Git等同历史磁盘全回收。
 
+#### 38.15.16 AG01 端点标记的有界普通文件合同（2026-12-21）
+
+接续原启动端点隔离，当前 `gecko::endpoint` 先完整读入再检查1024字节，
+与 `quit_port` 的5字节读取均跟随标记文件链接。原位共用一个私有读取器：
+读取前和打开后均核对普通文件／链接身份，BiDi上限1024字节、退出端口上限5字节，
+实际读取最多上限加1；Unix以NOFOLLOW／NONBLOCK避免末级链接和FIFO阻塞，
+Windows拒绝reparse标记。非法／未完成标记沿原有有界等待，不导出可疑端点。
+保留本机回环、端口范围、原生Quit核对profile和原轮询期限，不新增协议或权限。
+本项不宣称防御可同时改写整个profile的同一OS账号。
+
+先在原代码验证链接标记被接受的回归失败，再覆盖正常／精确边界／超大／畸形／
+目录／链接与Unix特殊文件；两平台聚焦、完整Agent与严格Clippy，最终产物执行
+原Cookie生命周期双核实际启停／重开保留。删除两处旧读取，帮助与STATE同步。
+仅源码、测试、文档及自有临时夹具，无现有安装或真实用户数据写入。
+
+最终观察：原Linux两个链接回归在旧实现中均得到`Some(12345)`而失败；Windows
+最初链接夹具创建即报1314（无所需权限），不计为产品红测或链接运行通过。
+最终原位测试Windows **20 passed**、Linux **22 passed**；Windows完整Agent
+**767 passed; 0 failed; 2 ignored**，Linux **778 passed; 0 failed; 2 ignored**。
+两平台`cargo clippy --locked -p fury-agent --all-targets -- -D warnings`及
+`cargo build --locked -p fury-agent`均通过；原有两个ignored未修改。
+
+同一最终Agent执行原`verify-cookie-lifecycle.py --agent … --core … --gecko-root …`，
+Windows直接运行，Linux复用原私有X11／Openbox、DBus／Secret Service夹具调用原
+函数，未修改验收断言。双核关闭重开／headless新写保留、正常及失败交换、取消、
+防重放、两跳独占代理租约均通过；Firefox原生内容可用而系统执行拒绝、旧端点
+拒绝／恢复与旁环境不变均通过（文件共享锁用例仅Windows）。两命令exit0，
+finally已回收本轮Agent／浏览器及可写夹具，未更换安装内核或改真实数据。
+Windows文件链接运行验证仍受上述权限限制；Linux链接／FIFO拒绝通过。
+最终源码、锁文件、两平台二进制及原日志绑定到既有
+`dist-win/gecko-endpoint-artifacts.json`的`bounded_regular_markers`，不覆盖历史
+身份。`gecko-marker-{windows,linux}-{red,focused,checks,runtime}.log`保留成功与
+失败原输出。本项端点边界修复完成；原生限权及原AG01父验收仍开放，57项总数不变。
+
+#### 38.15.17 AG01／02 原生策略维护范围授权（2026-12-21）
+
+用户明确同意“维护原生补丁并做隔离构建验收”。允许为每环境限权维护独立受控
+Firefox内核补丁和隔离验收产物；不修改现有安装、真实数据，不发布／部署。
+普通prefs和安装级全局策略不替代原生隔离；现有敏感限制拒绝仍保留，直到对应
+实际能力完成双平台资格。实现前核对固定159来源、补丁／构建与许可证、原生控制
+共存以及DevTools／导出／单次填充／退出擦除的准确边界；复用原工程和缓存，
+不启动第二份源码克隆或以BiDi代替可信控制。AIGC Radar · aigcnews.cn本轮检索
+未得到相关可复用实现；未采用其无关结果。AG04／09产品选择仍分别等待原回复。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

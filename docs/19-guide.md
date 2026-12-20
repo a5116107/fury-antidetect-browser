@@ -635,7 +635,10 @@ that profile's previous endpoint file. If another process holds it or the path
 is invalid, the operation stops before starting Firefox. Close the tool holding
 that profile's file and retry the action; **Websites & data → Refresh** retries a
 Cookie read. Other running profiles keep their pages and Cookies. A normal
-opening without automation does not need that endpoint file.
+opening without automation does not need that endpoint file. Endpoint discovery
+accepts only ordinary, unlinked files: at most 1,024 bytes for BiDi and five
+bytes for the private native Quit port. A malformed, oversized or linked marker
+does not become a usable endpoint; Fury does not follow it into another profile.
 
 Chromium extensions and the Chromium window synchronizer retain their engine
 boundary. Firefox encrypted team handoff uses the existing organisation keys and
