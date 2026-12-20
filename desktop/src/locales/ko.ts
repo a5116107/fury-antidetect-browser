@@ -1,3 +1,4 @@
+import { credentialFillEnglish } from "./credential-fill";
 import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
@@ -25,6 +26,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const ko: Record<Key, string> = {
+  ...credentialFillEnglish,
   ...modelEnglish,
   ...extensionsEnglish,
   ...groupsEnglish,
@@ -67,7 +69,7 @@ export const ko: Record<Key, string> = {
   "cred.title": "로그인 정보",
   "cred.add": "로그인 정보 추가",
   "cred.empty": "이 프로필에 저장된 로그인 정보가 없습니다. 공유 계정의 비밀번호와 2단계 인증 시드를 단체 채팅방 대신 여기에 보관하세요. 이 컴퓨터에서 봉인되며, 서버가 있으면 조직 키로 봉인됩니다.",
-  "cred.hint": "브라우저의 비밀번호 관리자가 아니라 Fury에 보관됩니다. 여기 있는 내용은 페이지에 자동으로 입력되지 않습니다. 비밀번호나 코드는 여기서 복사해 직접 붙여넣습니다.",
+  "cred.hint": "브라우저 비밀번호 관리자가 아닌 Fury에 저장됩니다. 비밀번호와 코드는 직접 복사하거나 “Fill password”로 로컬 비밀번호 입력란 하나를 별도로 확인해 한 번 입력할 수 있습니다. 2단계 인증 코드는 항상 수동입니다.",
   "nav.bookmarks": "북마크",
   "bm.intro": "세트는 한 번 만들어 여러 프로필에 지정하는 폴더와 링크의 트리입니다. 프로필을 다음에 열 때 북마크바 맨 앞에 나타납니다. 브라우저에서 직접 만든 북마크는 건드리지 않습니다.",
   "bm.new": "새 세트",

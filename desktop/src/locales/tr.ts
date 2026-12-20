@@ -1,3 +1,4 @@
+import { credentialFillEnglish } from "./credential-fill";
 import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
@@ -25,6 +26,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const tr: Record<Key, string> = {
+  ...credentialFillEnglish,
   ...modelEnglish,
   ...extensionsEnglish,
   ...groupsEnglish,
@@ -67,7 +69,7 @@ export const tr: Record<Key, string> = {
   "cred.title": "Girişler",
   "cred.add": "Giriş ekle",
   "cred.empty": "Bu profil için kayıtlı giriş yok. Ortak bir hesabın parolası ve iki aşamalı doğrulama anahtarı bir grup sohbetinde değil burada durur: bu makinede mühürlenir, sunucu varsa kuruluş anahtarıyla da mühürlenir.",
-  "cred.hint": "Tarayıcının parola yöneticisinde değil, Fury'de tutulur: buradaki hiçbir şey sayfalara doldurulmaz. Parola veya kod buradan kopyalanır ve elle yapıştırılır.",
+  "cred.hint": "Tarayıcının parola yöneticisinde değil, Fury’de saklanır. Parola veya kodu elle kopyalayın ya da “Fill password” ile tek bir yerel parola alanını ayrıca onaylayın. İki faktörlü kodlar her zaman elle girilir.",
   "nav.bookmarks": "Yer imleri",
   "bm.intro": "Set, bir kez oluşturulup birçok profile verilen bir klasör ve bağlantı ağacıdır. Profil bir sonraki açılışında yer imleri çubuğunun başında görünür. Tarayıcının içinde oluşturulan yer imlerine dokunulmaz.",
   "bm.new": "Yeni set",

@@ -39,6 +39,8 @@ FORM_EVENTS = []
 UPLOADS = []
 NETWORK_READY = set()
 HAR_POSTS = []
+CREDENTIAL_EVENTS = []
+CREDENTIAL_PASSWORD = 'FILL_PASSWORD_FIXTURE_"\\中文'
 
 
 @contextlib.contextmanager
@@ -48,6 +50,44 @@ def origin():
             VISITED.add(self.path.split('?')[0])
             if self.path.startswith('/network-'):
                 return self.network()
+            if self.path.startswith('/credential-product'):
+                body = '''<!doctype html><meta charset="utf-8"><title>Credential fixture</title>
+<form onsubmit="event.preventDefault();submits++;report('submit')">
+<label>Password <input id="credential" type="password" autocomplete="current-password"></label>
+<label>Other <input id="other"></label></form>
+<button onclick="pwd().focus()">Focus password</button>
+<button onclick="pwd().replaceWith(pwd().cloneNode(true));pwd().focus()">Replace password</button>
+<button onclick="pwd().setAttribute('name','changed');pwd().focus()">Change descriptor</button>
+<button onclick="pwd().autocomplete='new-password';pwd().focus()">New password</button>
+<button onclick="pwd().autocomplete='one-time-code';pwd().focus()">Code field</button>
+<button onclick="pwd().readOnly=true;pwd().focus()">Read only password</button>
+<button onclick="rewrite=true;pwd().focus()">Rewrite on input</button>
+<button onclick="replaceOnInput=true;pwd().focus()">Replace on input</button>
+<button onclick="document.querySelector('#other').focus();pwd().focus()">Move focus and return</button>
+<button onclick="report('inspect')">Inspect credential state</button>
+<iframe title="Embedded credential" srcdoc="<input type=password id=embedded>"></iframe>
+<button onclick="document.querySelector('iframe').contentWindow.document.querySelector('input').focus()">Focus embedded password</button>
+<script>
+const expected=__CREDENTIAL_PASSWORD__;
+const pwd=()=>document.querySelector('#credential');
+let setterCalls=0,inputs=0,changes=0,submits=0,messages=0,rewrite=false,replaceOnInput=false;
+const native=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+Object.defineProperty(HTMLInputElement.prototype,'value',{...native,set(v){setterCalls++;native.set.call(this,v)}});
+window.addEventListener('message',()=>messages++);
+document.addEventListener('input',e=>{if(e.target.id!=='credential')return;inputs++;
+  if(rewrite)native.set.call(e.target,'site rewrote it');
+  if(replaceOnInput)e.target.replaceWith(e.target.cloneNode(true));report('input');});
+document.addEventListener('change',e=>{if(e.target.id==='credential'){changes++;report('change')}});
+function report(kind){fetch('/credential-state',{method:'POST',body:JSON.stringify({kind,inputs,changes,submits,messages,setterCalls,
+  matches:pwd().value===expected,empty:pwd().value==='',rewritten:pwd().value==='site rewrote it',
+  isolated:typeof globalThis.__furyCredentialTarget==='undefined',otherEmpty:document.querySelector('#other').value===''})});}
+</script>'''.replace('__CREDENTIAL_PASSWORD__', json.dumps(CREDENTIAL_PASSWORD, ensure_ascii=True)).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                with contextlib.suppress(OSError): self.wfile.write(body)
+                return
             if self.path == '/console-product':
                 body = b'''<!doctype html><meta charset="utf-8"><title>Console fixture</title><h1>Console fixture loaded</h1>
 <script>setInterval(()=>console.error('password=CONSOLE_PASSWORD_SECRET', 'console-safe-output'),100)</script>'''
@@ -115,6 +155,11 @@ planA:document.querySelector('#plan-a').checked,planB:document.querySelector('#p
                 self.wfile.write(body)
 
         def do_POST(self):
+            if self.path == '/credential-state':
+                CREDENTIAL_EVENTS.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+                self.send_response(204)
+                self.end_headers()
+                return
             if self.path.startswith('/network-'):
                 self.rfile.read(int(self.headers.get('Content-Length', 0)))
                 return self.network()
@@ -404,6 +449,158 @@ try{
     wait(lambda:bool(UPLOADS),'Native file selection reached the independent actual HTTP server',12)
     assert UPLOADS==[payload],'Exactly one native selection delivered the complete original binary file'
     print('UPLOAD_QUALIFICATION_'+engine.upper()+': PASS native '+('BiDi input.setFiles' if engine=='firefox' else 'CDP DOM.setFileInputFiles')+'; exact binary bytes observed by independent server; no generic file authority or MCP product claim',flush=True)
+
+
+def credential_fill(mcp, agent, url, engine, overrides, proxy_id, args):
+    """Actual native-only IPC and independently observed browser password writes."""
+    CREDENTIAL_EVENTS.clear()
+    persona = agent.call('personas.list')[0]['id']
+    def create(name):
+        return agent.call('profiles.upsert', dict(id='', project_id=None, name=name+' '+engine,
+            notes='', tags=[], status='ready', persona_id=persona, fp_seed=7195, proxy_id=proxy_id,
+            proxy=None, timezone='Etc/UTC', languages=['en'], overrides=overrides,
+            start_urls=[url+'/credential-product'], allow_no_proxy=False, last_opened_at=None))['id']
+    profile, peer = create('Credential main'), create('Credential peer')
+    credential = dict(id='', profile_id=profile, label='Synthetic account', site=url,
+        username='synthetic-user', password=CREDENTIAL_PASSWORD, totp=None, notes='retained')
+    credential['id'] = agent.call('credentials.upsert', credential)['id']
+    for id in (profile, peer): mcp.call('fury_start_profile', dict(profile=id, background=True))
+    def page():
+        return mcp.call('fury_read_page', dict(profile=profile))
+    def click(label):
+        snapshot = page()
+        element = next(e['n'] for e in snapshot['elements'] if e['label'] == label)
+        return mcp.call('fury_click', dict(profile=profile, element=element))
+    def load(path='/credential-product'):
+        mcp.call('fury_open_url', dict(profile=profile, url=url+path))
+        wait(lambda:any(e['label']=='Focus password' for e in page()['elements']), 'Credential product fixture loaded')
+    def context():
+        snapshot = page()
+        return dict(id=profile, tab_id=snapshot['tab_id'], expected_run_id=snapshot['run_id'])
+    def run_native():
+        def reset():
+            load();click('Focus password')
+        reset()
+        target=context()
+        tabs=agent.call('page.tabs',dict(id=profile,command=dict(action='list')))['tabs']
+        native(args,agent,agent.home,credential=dict(profile=profile,engine=engine,reset=reset,inspect=inspect,
+            tab_id=target['tab_id'],tab_count=len(tabs),tab_index=next(i for i,t in enumerate(tabs) if t['id']==target['tab_id']),
+            edit=lambda:agent.call('credentials.upsert',credential)))
+    def prepare():
+        target = context()
+        preview = agent.call('credentials.fill', {**target, 'command':dict(action='prepare', credential_id=credential['id'])})
+        assert preview['status']=='pending' and preview['origin']==url and preview['frame']=='top'
+        assert 0 < preview['expires_at_ms']-time.time()*1000 <= 30_100
+        assert CREDENTIAL_PASSWORD not in json.dumps(preview) and 'synthetic-user' not in json.dumps(preview)
+        return target, preview
+    def use(target, preview, request=None, error=False):
+        return agent.call('credentials.fill', {**target, 'command':dict(action='use', grant_id=preview['grant_id'],
+            request_id=request or str(uuid.uuid4()), confirmed=True)}, error=error)
+    def inspect():
+        before = len(CREDENTIAL_EVENTS)
+        click('Inspect credential state')
+        result = wait(lambda:next((e for e in CREDENTIAL_EVENTS[before:] if e['kind']=='inspect'),None), 'Independent website state', 10)
+        assert result['submits']==0 and result['messages']==0 and result['setterCalls']==0 and result['isolated'] and result['otherEmpty'], result
+        return result
+    load()
+    if args.credentials_ui_only:
+        mcp.call('fury_stop_profile',dict(profile=peer))
+        run_native()
+        return
+    click('Focus password')
+    target, preview = prepare()
+    # No MCP alias, raw-method fallback or ordinary-form credential authority.
+    assert mcp.request('tools/call', dict(name='credentials.fill', arguments={**target, 'command':dict(action='prepare', credential_id=credential['id'])}))['error']['code']==-32602
+    snap = page(); password = next(e for e in snap['elements'] if e['label']=='Password')
+    mcp.call('fury_set_form_field', dict(profile=profile, tab_id=snap['tab_id'], expected_run_id=snap['run_id'],
+        snapshot_id=snap['snapshot_id'], element=password['n'], action='fill', text='ORDINARY_FORM_FIXTURE'), error=True)
+    for changed in ({'id':peer}, {'tab_id':'missing-tab'}, {'expected_run_id':str(uuid.uuid4())}):
+        use({**target, **changed}, preview, error=True)
+    for command in (dict(action='use', grant_id=preview['grant_id'], request_id=str(uuid.uuid4()), confirmed=False),
+                    dict(action='use', grant_id=preview['grant_id'], request_id=str(uuid.uuid4()), confirmed=True, password='INJECTED_SECRET')):
+        agent.call('credentials.fill', {**target, 'command':command}, error=True)
+    rid = str(uuid.uuid4())
+    filled = use(target, preview, rid)
+    assert filled['status']=='filled', filled
+    assert CREDENTIAL_PASSWORD not in json.dumps(filled)
+    assert use(target, preview, rid)==filled, 'Same request reads a receipt, never writes twice'
+    use(target, preview, error=True)
+    observed = inspect()
+    assert observed['matches'] and observed['inputs']==1 and observed['changes']==1, observed
+    # Close the real authenticated IPC client before reading its fill reply.
+    # Retrying the exact id reads the original receipt, not another page write.
+    load(); click('Focus password'); target, preview=prepare()
+    rid=str(uuid.uuid4())
+    request={**target,'command':dict(action='use',grant_id=preview['grant_id'],request_id=rid,confirmed=True)}
+    with agent.connect() as stream:
+        helpers['write_all'](stream,(json.dumps(dict(id=81,method='credentials.fill',params=request))+'\n').encode())
+    def lost_reply():
+        try:
+            return agent.call('credentials.fill',request)
+        except AssertionError as error:
+            if str(error)=='profile.operationBusy':return None
+            raise
+    receipt=wait(lost_reply,'Lost client fill acknowledgement resolves to one receipt',15)
+    assert receipt['status']=='filled',receipt
+    assert use(target,preview,rid)==receipt
+    state=inspect();assert state['matches'] and state['inputs']==1 and state['changes']==1,state
+    # Revocation is exact, idempotent and never writes into the page.
+    load(); click('Focus password'); target, preview=prepare()
+    revoked=agent.call('credentials.fill', {**target,'command':dict(action='revoke',grant_id=preview['grant_id'])})
+    assert revoked['status']=='revoked'
+    use(target, preview, error=True)
+    assert inspect()['empty']
+    # Native one-shot write rejects every changed target before its setter runs.
+    for label in ('Replace password', 'Change descriptor', 'New password', 'Code field', 'Read only password', 'Other', 'Focus embedded password', 'Move focus and return'):
+        load(); click('Focus password'); target, preview=prepare(); click(label)
+        rejected=use(target, preview)
+        assert rejected['status']=='rejected', (label,rejected)
+        state=inspect(); assert state['empty'] and state['inputs']==0 and state['changes']==0, (label,state)
+    # Same-origin navigation retires the document, not just the URL label.
+    load(); click('Focus password'); target, preview=prepare(); load('/credential-product?new-document')
+    assert use(target, preview)['status']=='rejected'
+    assert inspect()['empty']
+    # An entirely different origin must not receive the original password.
+    load(); click('Focus password'); target, preview=prepare()
+    mcp.call('fury_open_url', dict(profile=profile,url=url.replace('mcp.forms.invalid','mcp.peer.invalid')+'/credential-product'))
+    assert use(target, preview)['status']=='rejected'; assert inspect()['empty']
+    # A wrong saved protocol/port/origin never creates a candidate.
+    load(); click('Focus password')
+    for site in (url+':81', url.replace('http:', 'https:'), url.replace('mcp.forms.invalid','mcp.peer.invalid')):
+        agent.call('credentials.upsert', {**credential,'site':site})
+        agent.call('credentials.fill', {**context(),'command':dict(action='prepare',credential_id=credential['id'])},error=True)
+    agent.call('credentials.upsert', {**credential,'password':'LINE\nFIXTURE'})
+    agent.call('credentials.fill', {**context(),'command':dict(action='prepare',credential_id=credential['id'])},error=True)
+    agent.call('credentials.upsert', credential)
+    assert inspect()['empty']
+    # A sealed revision, even of an identical plaintext save, retires old consent.
+    for change in ('identical-save','edit-back','delete-recreate'):
+        load(); click('Focus password'); target, preview=prepare()
+        if change=='edit-back': agent.call('credentials.upsert', {**credential,'password':'OTHER_FIXTURE'})
+        if change=='delete-recreate': agent.call('credentials.delete',dict(profile_id=profile,id=credential['id']))
+        agent.call('credentials.upsert',credential)
+        assert use(target,preview)['status']=='rejected', change
+        assert inspect()['empty']
+    # Site event handlers are not grounds to retry a write or notify a new node.
+    for label, key in (('Rewrite on input','rewritten'),('Replace on input','matches')):
+        load();click(label);target,preview=prepare()
+        assert use(target,preview)['status']=='unverified'
+        state=inspect();assert state[key] and state['inputs']==1 and state['changes']==0, state
+    # Expiry is exercised with the real production 30-second window.
+    load();click('Focus password');target,preview=prepare()
+    time.sleep(max(0,(preview['expires_at_ms']-time.time()*1000)/1000)+.3)
+    use(target,preview,error=True);assert inspect()['empty']
+    # A previous run id cannot be reused when the same profile reopens.
+    mcp.call('fury_stop_profile',dict(profile=profile))
+    mcp.call('fury_start_profile',dict(profile=profile,background=True))
+    use(target,preview,error=True)
+    mcp.call('fury_stop_profile',dict(profile=peer))
+    if args.desktop:
+        run_native()
+    runtime=(agent.home/'runtime.log').read_text(encoding='utf-8',errors='replace')
+    assert CREDENTIAL_PASSWORD not in runtime and 'INJECTED_SECRET' not in runtime
+    assert agent.call('credentials.get',dict(profile_id=profile,id=credential['id']))['password']==CREDENTIAL_PASSWORD
+    print('CREDENTIAL_FILL_'+engine.upper()+': PASS actual one-shot IPC/vault -> isolated browser setter; independent website value/event counts; exact owner/run/tab/origin/document/node/descriptor/focus; revoke/expiry/replay/sealed revision; no page messages/setter interception/submit/log or response secrets; ordinary sensitive form remains denied',flush=True)
 
 
 def forms(mcp, agent, url, engine, overrides, proxy_id):
@@ -815,7 +1012,7 @@ def run_fixture(args):
         try:
             print('MCP_AGENT_SHA256', hashlib.sha256(args.agent.read_bytes()).hexdigest(), flush=True)
             form_proxy = None
-            if args.desktop or args.page_regression or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only or args.har_only:
+            if args.desktop or args.credentials_only or args.page_regression or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only or args.har_only:
                 # Normal website traffic must use the existing owned route.
                 # The production relay deliberately rejects page POSTs to loopback.
                 proxy=resources.enter_context(helpers['serve'](helpers['proxy']('forms-user','forms-secret',
@@ -830,17 +1027,19 @@ def run_fixture(args):
                     return state['stage']=='complete'
                 wait(installed,'Reuse verified local Gecko archive',180)
                 engines.append(('firefox',dict(core_version='camoufox-159.0-beta.43')))
-            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only or args.har_only:
+            if args.credentials_only or args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only or args.har_only:
                 for engine,overrides in engines:
                     if args.upload_expiry and engine!='chromium':continue
                     modes = ('network','forms','uploads','tabs','console','har') if args.page_regression else (
-                        'har' if args.har_only else 'console' if args.console_only else 'network' if args.network_only else 'uploads' if args.uploads_only else
+                        'credentials' if args.credentials_only else 'har' if args.har_only else 'console' if args.console_only else 'network' if args.network_only else 'uploads' if args.uploads_only else
                         'qualify' if args.upload_qualify else 'forms' if args.forms_only else 'tabs',)
                     for mode in modes:
                         with Mcp(agent) as mcp:
                             catalog = {tool['name'] for tool in mcp.request('tools/list')['result']['tools']}
                             assert TAB_TOOLS <= catalog
-                            if mode=='network':
+                            if mode=='credentials':
+                                credential_fill(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy,args)
+                            elif mode=='network':
                                 assert NETWORK_TOOLS <= catalog, 'AG09 network diagnostic tool is absent from the real catalog'
                                 network(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
                             elif mode=='console':
@@ -859,7 +1058,7 @@ def run_fixture(args):
                                 forms(mcp,agent,'http://mcp.forms.invalid',engine,overrides,form_proxy)
                             else:
                                 tabs(mcp,agent,url,engine,overrides)
-                        rows=agent.call('profiles.list');assert len([p for p in rows if p['running']])==(1 if mode in ('qualify','uploads','console','har') else 2),'Disconnecting stdio preserves all borrowed browsers'
+                        rows=agent.call('profiles.list');assert len([p for p in rows if p['running']])==(1 if mode in ('qualify','uploads','console','har','credentials') else 2),'Disconnecting stdio preserves all borrowed browsers'
                         for profile in rows:
                             if profile['running']:agent.call('profile.stop',dict(id=profile['id']))
                 return home
@@ -960,9 +1159,9 @@ def run_fixture(args):
                     for engine,overrides in engines:
                         native(args, agent, home, url='http://mcp.forms.invalid', proxy_id=form_proxy, engine=engine, overrides=overrides)
         except BaseException:
-            if args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only or args.har_only:
+            if args.credentials_only or args.page_regression or args.tabs_only or args.forms_only or args.upload_qualify or args.uploads_only or args.network_only or args.console_only or args.har_only:
                 source=home/'runtime.log'
-                if source.exists():(HERE.parent/'dist-win'/('mcp-'+('page-regression' if args.page_regression else 'har' if args.har_only else 'console' if args.console_only else 'network' if args.network_only else 'upload' if args.uploads_only else 'forms' if args.forms_only else 'tabs')+'-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
+                if source.exists():(HERE.parent/'dist-win'/('mcp-'+('page-regression' if args.page_regression else 'credentials' if args.credentials_only else 'har' if args.har_only else 'console' if args.console_only else 'network' if args.network_only else 'upload' if args.uploads_only else 'forms' if args.forms_only else 'tabs')+'-'+os.name+'-failure-runtime.log')).write_bytes(source.read_bytes()[-32768:])
             if args.native_only:
                 sources=[home/name for name in ('native.log','native-processes.log') if (home/name).exists()]
                 if sources:
@@ -1337,6 +1536,163 @@ def assistant_fixture_has_fury(configs,key):
     return bool(json.loads(configs[key].read_text(encoding='utf-8')).get('mcpServers',{}).get('fury'))
 
 
+def native_credential_windows(agent, app, endpoint, home, fixture):
+    code = r'''
+import assert from 'node:assert/strict';
+import { createInterface } from 'node:readline';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { verifyEntry } from '__NATIVE_ENTRY_MODULE__';
+const { chromium }=await import(pathToFileURL(process.env.FURY_PLAYWRIGHT || join(homedir(),'AppData/Roaming/npm/node_modules/agent-browser/node_modules/playwright-core/index.mjs')));
+const [endpoint,engine,tabId]=process.argv.slice(2),browser=await chromium.connectOverCDP(endpoint),page=browser.contexts()[0].pages()[0];
+const responses=createInterface({input:process.stdin}),queue=[];responses.on('line',v=>queue.shift()?.(v));
+const host=action=>new Promise(resolve=>{queue.push(resolve);console.log('CREDENTIAL_NATIVE:'+action)});
+const errors=[];page.on('pageerror',e=>errors.push(e.message));
+try {
+ await verifyEntry(page);await page.bringToFront();
+ const button=name=>page.getByRole('button',{name,exact:true});
+ await button('设置').click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');
+ await page.getByRole('button',{name:'完成',exact:true}).click();
+ const row=page.getByRole('row').filter({hasText:'Credential main '+engine});await row.getByRole('button',{name:'编辑',exact:true}).click();
+ await page.getByRole('tab',{name:'账号',exact:true}).click();
+ const logins=page.locator('.logins'),panel=logins.getByRole('region',{name:'填充密码',exact:true});
+ const open=async()=>{await logins.getByRole('button',{name:'填充密码',exact:true}).click();const tabs=panel.getByRole('combobox',{name:'网站标签',exact:true});await tabs.selectOption(tabId);};
+ const read=()=>panel.getByRole('button',{name:'读取已聚焦密码框',exact:true});
+ const once=()=>panel.getByRole('button',{name:'确认并填充一次',exact:true});
+ const confirm=()=>panel.getByRole('checkbox');
+ await open();await read().click();await once().waitFor();assert.equal(await once().isDisabled(),true);
+ assert.equal(await confirm().isChecked(),false);await panel.getByText('此网站使用未加密的 HTTP，网站运营方和网络观察者可能读取密码。',{exact:true}).waitFor();
+ await confirm().check();await panel.getByRole('button',{name:'取消',exact:true}).click();
+ assert.equal(await logins.getByRole('button',{name:'填充密码',exact:true}).evaluate(e=>document.activeElement===e),true,'Cancel restores the original row focus');
+ await host('empty');await host('reset');await open();await read().click();await once().waitFor();
+ assert.equal(await confirm().isChecked(),false);await confirm().focus();await page.keyboard.press('Space');
+ await once().focus();await page.keyboard.press('Enter');
+ await panel.getByText('密码已填入确认的字段，未提交登录。',{exact:true}).waitFor();
+ assert.equal(await once().count(),0,'Spent confirmation is not reusable');await host('filled');
+ await host('reset');await read().click();await once().waitFor();await host('edit');
+ await confirm().check();await once().click();
+ await panel.getByText('确认已不再匹配当前目标，请重新读取字段并独立确认。',{exact:true}).waitFor();await host('empty');
+ await host('reset');await read().click();await once().waitFor();assert.equal(await confirm().isChecked(),false);
+ await confirm().check();await once().click();await panel.getByText('密码已填入确认的字段，未提交登录。',{exact:true}).waitFor();await host('filled');
+ await host('reset');await read().click();await once().waitFor();await host('steal');
+ await confirm().check();await once().click();await panel.getByText('确认已不再匹配当前目标，请重新读取字段并独立确认。',{exact:true}).waitFor();await host('empty');
+ await host('reset');await read().click();await once().waitFor();
+ assert.equal(await panel.locator('.loginFillConsent input').evaluate(e=>e.getBoundingClientRect().width),15);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'No horizontal viewport overflow');
+ await page.screenshot({path:'dist-win/ag15-fill-windows-'+engine+'.png'});
+ await panel.getByRole('button',{name:'取消',exact:true}).click();await page.keyboard.press('Escape');
+ await page.getByRole('dialog').waitFor({state:'hidden'});
+ assert.deepEqual(errors,[]);
+ console.log('CREDENTIAL_WINDOWS_NATIVE: PASS '+engine+' real account controls; explicit unchecked consent and HTTP warning; keyboard one-shot fill; cancel/focus return; sealed-edit and focus rejection; recovery; no submit; no UI errors');
+} finally {responses.close();await browser.close()}
+'''
+    code=code.replace('__NATIVE_ENTRY_MODULE__',(HERE/'cookie-native.mjs').as_uri())
+    script=home/'credential-native.mjs';script.write_text(code,encoding='utf-8')
+    with (home/'credential-native-error.log').open('w',encoding='utf-8') as log:
+        process=subprocess.Popen(['node',str(script),endpoint,fixture['engine'],fixture['tab_id']],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+            stderr=log,text=True,encoding='utf-8')
+        messages=queue.Queue()
+        def reader():
+            for line in process.stdout: messages.put(line.strip())
+            messages.put(None)
+        threading.Thread(target=reader,daemon=True).start()
+        deadline=time.monotonic()+140
+        try:
+            while time.monotonic()<deadline:
+                try: line=messages.get(timeout=2)
+                except queue.Empty: continue
+                if line is None: break
+                if line.startswith('CREDENTIAL_NATIVE:'):
+                    action=line.split(':',1)[1]
+                    if action=='reset': fixture['reset']()
+                    elif action=='edit': fixture['edit']()
+                    elif action=='steal':
+                        page=agent.call('page.read',dict(id=fixture['profile']))
+                        element=next(e['n'] for e in page['elements'] if e['label']=='Other')
+                        agent.call('page.click',dict(id=fixture['profile'],element=element))
+                    else:
+                        state=fixture['inspect']()
+                        assert state['matches' if action=='filled' else 'empty'],state
+                        assert state['inputs']==(1 if action=='filled' else 0),state
+                    process.stdin.write('ok\n');process.stdin.flush()
+                else: print(line,flush=True)
+            assert process.wait(timeout=8)==0, 'Actual native credential controls: '+(home/'credential-native-error.log').read_text(encoding='utf-8')[-2500:]
+        finally:
+            if process.poll() is None: process.terminate();process.wait(timeout=5)
+            process.stdin.close();process.stdout.close()
+
+
+def native_credential_linux(app, fixture, find, click):
+    from gi.repository import Atspi
+    engine=fixture['engine']
+    def descendants(root):
+        pending=[root]
+        while pending:
+            n=pending.pop(0)
+            if n is None:continue
+            yield n
+            pending.extend(n.get_child_at_index(i) for i in range(n.get_child_count()))
+    root=find('Credential main '+engine,contains=True)
+    while root.get_role()!=Atspi.Role.TABLE:
+        root=root.get_parent();assert root, 'Actual environment table'
+    table=root.get_table_iface();edit=None
+    for row in range(table.get_n_rows()):
+        nodes=[n for col in range(table.get_n_columns()) for n in descendants(table.get_accessible_at(row,col)) if n]
+        if any('Credential main '+engine in (n.get_name() or '') for n in nodes):
+            edit=next(n for n in nodes if n.get_role()==Atspi.Role.PUSH_BUTTON and n.get_name()=='Edit');break
+    assert edit, 'Exact named environment edit control'
+    assert edit.get_action_iface().do_action(0)
+    assert find('Logins',(Atspi.Role.PAGE_TAB,)).get_action_iface().do_action(0)
+    click('Fill password')
+    def select_target():
+        panel=find('Read focused password field',(Atspi.Role.PUSH_BUTTON,),enabled=False).get_parent()
+        combos=[n for n in descendants(panel) if n.get_role()==Atspi.Role.COMBO_BOX]
+        assert len(combos)==1, 'The native password section owns exactly one website selector'
+        combo=combos[0]
+        assert combo.get_action_iface().do_action(0)
+        menu=find('Choose the exact tab',(Atspi.Role.MENU_ITEM,)).get_parent()
+        options=[n for n in descendants(menu) if n.get_role()==Atspi.Role.MENU_ITEM]
+        assert len(options)==fixture['tab_count']+1, 'Native options retain the exact tab inventory and placeholder'
+        assert options[fixture['tab_index']+1].get_action_iface().do_action(0)
+        find('Read focused password field',(Atspi.Role.PUSH_BUTTON,))
+    select_target()
+    read=lambda:find('Read focused password field',(Atspi.Role.PUSH_BUTTON,))
+    confirm=lambda:find('I confirm this account, website and field.',(Atspi.Role.CHECK_BOX,),contains=True)
+    once=lambda:find('Confirm and fill once',(Atspi.Role.PUSH_BUTTON,),enabled=False)
+    def press(node):
+        node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+        assert node.get_component_iface().grab_focus()
+        linux['owned_window'](app.pid,key=0xff0d)
+    press(read());confirm()
+    assert not confirm().get_state_set().contains(Atspi.StateType.CHECKED)
+    assert not once().get_state_set().contains(Atspi.StateType.ENABLED)
+    find('This website uses unencrypted HTTP.',contains=True)
+    # Cancel the inner section only, not the environment editor's footer.
+    panel=confirm().get_parent()
+    while not any(n.get_role()==Atspi.Role.PUSH_BUTTON and n.get_name()=='Read focused password field' for n in descendants(panel)):
+        panel=panel.get_parent()
+    cancel=next(n for n in descendants(panel) if n.get_role()==Atspi.Role.PUSH_BUTTON and n.get_name()=='Cancel')
+    press(cancel);assert fixture['inspect']()['empty']
+    fixture['reset']();click('Fill password');select_target();press(read());confirm()
+    assert not confirm().get_state_set().contains(Atspi.StateType.CHECKED)
+    confirm().get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
+    assert confirm().get_component_iface().grab_focus();linux['owned_window'](app.pid,key=0x20)
+    wait(lambda:once().get_state_set().contains(Atspi.StateType.ENABLED),'Native checkbox enables password confirmation',8)
+    press(once());find('Password filled in the confirmed field.',contains=True)
+    state=fixture['inspect']();assert state['matches'] and state['inputs']==1 and state['changes']==1,state
+    fixture['reset']();press(read());confirm();fixture['edit']();confirm().get_action_iface().do_action(0);press(once())
+    find('The confirmation no longer matches.',contains=True);assert fixture['inspect']()['empty']
+    fixture['reset']();press(read());confirm()
+    assert not confirm().get_state_set().contains(Atspi.StateType.CHECKED)
+    confirm().get_action_iface().do_action(0);press(once());find('Password filled in the confirmed field.',contains=True)
+    state=fixture['inspect']();assert state['matches'] and state['inputs']==1,state
+    for width,height in [(900,560),(1280,800)]:
+        linux['capture_window'](app.pid,width,height,HERE.parent/f'dist-win/ag15-fill-linux-{engine}-{width}.png')
+    linux['owned_window'](app.pid,key=0xff1b)
+    print('CREDENTIAL_LINUX_NATIVE: PASS '+engine+' actual GTK account controls, unchecked one-shot consent, HTTP warning, keyboard fill, cancel, sealed-edit rejection and normal recovery; independent website counts/no submit; 900/1280',flush=True)
+
+
 def native_failure_evidence(home):
     import re
 
@@ -1421,10 +1777,10 @@ def verify_native_har_capture(agent,fixture):
     print('MCP_HAR_NATIVE_UI: PASS '+fixture['engine']+'; exact environment/tab selection; fields and duration require fresh confirmation; two UI-created grants consumed once by the unchanged local MCP catalog; unselected data absent',flush=True)
 
 
-def native(args, agent, home, upload=None, url=None, proxy_id=None,engine='chromium',overrides=None):
+def native(args, agent, home, upload=None, url=None, proxy_id=None,engine='chromium',overrides=None,credential=None):
     har_fixture=prepare_native_har_fixture(agent,url,proxy_id,engine,overrides or {}) if upload is None and url else None
     if os.name != 'nt':
-        return native_linux(args, agent, home, upload, har_fixture)
+        return native_linux(args, agent, home, upload, har_fixture, credential)
     app = None
     endpoint = 'http://127.0.0.1:9336'
     with (home / 'native.log').open('wb') as log:
@@ -1468,6 +1824,8 @@ def native(args, agent, home, upload=None, url=None, proxy_id=None,engine='chrom
                 raise
             if upload:
                 return native_upload_windows(agent,app,endpoint,home,upload)
+            if credential:
+                return native_credential_windows(agent,app,endpoint,home,credential)
             script = r'''
 import assert from 'node:assert/strict';
 import {verifyEntry} from '__NATIVE_ENTRY_MODULE__';
@@ -1548,7 +1906,7 @@ try{
                 with contextlib.suppress(Exception):agent.call('profile.stop',dict(id=har_fixture['profile']))
 
 
-def native_linux(args, agent, home, upload=None, har_fixture=None):
+def native_linux(args, agent, home, upload=None, har_fixture=None,credential=None):
     import gi
     gi.require_version('Atspi', '2.0')
     from gi.repository import Atspi, GLib
@@ -1628,6 +1986,8 @@ def native_linux(args, agent, home, upload=None, har_fixture=None):
 
             if upload:
                 return native_upload_linux(agent,app,home,upload,find,click)
+            if credential:
+                return native_credential_linux(app,credential,find,click)
 
             for theme, label in [('dark', 'Dark'), ('light', 'Light')]:
                 click('Settings')
@@ -1743,6 +2103,8 @@ if __name__ == '__main__':
     parser.add_argument('--session-root', type=Path)
     parser.add_argument('--native-only', action='store_true')
     parser.add_argument('--tabs-only', action='store_true')
+    parser.add_argument('--credentials-only', action='store_true', help='Actual native-only one-shot credential IPC, target changes, expiry and no-replay')
+    parser.add_argument('--credentials-ui-only', action='store_true', help='Native credential account controls only; does not repeat backend acceptance')
     parser.add_argument('--forms-only', action='store_true')
     parser.add_argument('--upload-qualify', action='store_true')
     parser.add_argument('--uploads-only', action='store_true')
@@ -1754,6 +2116,9 @@ if __name__ == '__main__':
     parser.add_argument('--gecko-root', type=Path)
     parser.add_argument('--gecko-archive', type=Path)
     args = parser.parse_args()
+    if args.credentials_ui_only:
+        if not args.desktop:parser.error('--credentials-ui-only requires --desktop')
+        args.credentials_only=True
     if linux and not args.session_root:
         with linux['native_display'](True), helpers['fixture_home']('fury-mcp-session-') as name:
             root, env = Path(name), dict(os.environ)
@@ -1771,6 +2136,8 @@ if __name__ == '__main__':
             if args.native_only:
                 command.append('--native-only')
             if args.tabs_only:command.append('--tabs-only')
+            if args.credentials_only:command.append('--credentials-only')
+            if args.credentials_ui_only:command.append('--credentials-ui-only')
             if args.forms_only:command.append('--forms-only')
             if args.upload_qualify:command.append('--upload-qualify')
             if args.uploads_only:command.append('--uploads-only')
@@ -1783,7 +2150,7 @@ if __name__ == '__main__':
             if args.gecko_archive:command.extend(['--gecko-archive',str(args.gecko_archive.resolve())])
             process = subprocess.Popen(command, env=env, start_new_session=True)
             try:
-                assert process.wait(timeout=360) == 0, 'Isolated Linux MCP acceptance'
+                assert process.wait(timeout=600 if args.credentials_only else 360) == 0, 'Isolated Linux MCP acceptance'
             finally:
                 if process.poll() is None:
                     import signal

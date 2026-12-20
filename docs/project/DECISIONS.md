@@ -5409,3 +5409,45 @@ Linux最终原生及完整数据、原Chromium GTK回归均exit0；Windows／Lin
 最终完整Agent为Windows740／Linux748通过、各保留原2项ignored；两平台严格Clippy通过。Desktop84／83测试及严格Clippy沿相同Rust源码证据复用，最终嵌入构建通过。Windows公网relay原单测有两次失败，原assert只改成同等expect保留底层诊断，生产逻辑没有改变；后续独立单测和最终全套通过，仅证明复验结果，未确定偶发根因。最终命令、负例和产物身份见PM38.25.1及既有compatibility-api-artifacts.json独立qualification，未改绑历史身份。此处不代表可信自动填充实现、媒体语义选择或AG15父项完成；原57=30V／19P／8pending保持，无安装／部署／共享WSL重启或真实用户数据修改。
 
 原连接页仍声称身份重建／缓存清理未开放、Cookie只支持已运行Chromium；当前14路由、原指南和本轮来源完整159实测已否定这些说明。仅替换原中英文案为完整来源与各自权限／独立预览确认要求，并在原两平台实际消费者核对；未增加路由或改变能力判定。68项资源回归Windows49／Linux53通过、分别19／15平台跳过。旧镜像新consumer的cryptography缺失仅在可丢弃层按Dockerfile恢复，首次无包索引失败和11项导入错误仍保留，后续整命令通过；宿主和共享镜像未升级。完整自有41f85a55容器在只余init／sleep后正常stop并独立确认auto-remove；原镜像与命名缓存保留，受保护10files／9869847B未变、没有重试拒删。
+
+
+## 2026-12-20 AG15 本地密码单字段单次确认闭环
+
+沿PM38.25.2原实施合同，在原vault／tabs run-state／profile lease／Logins内完成本地
+顶层当前密码框单次填充；不加依赖、库存、迁移、MCP／HTTP权限或普通type秘密参数。
+30秒候选绑定精确环境／运行／标签／origin／文档／URL／节点／描述／焦点，保存原密文
+版本指纹；相同明文重存、改回或删除重建也失效。普通敏感表单和团队autofill_only
+拒绝保持。原两处读取全部凭据再find改精确原Store读取，旧注释与12语种说明原位替换。
+
+关键取消边界：tabs是clone，撤销bool只留在副本会在协议清理await取消后丢失；原位
+共享AtomicBool，await前失效。消费回执同样先共享记unknown，再写协议；真实CDP
+夹具在evaluate已发出时断ack或drop实际dispatch future，原运行仍unknown，不重放。
+原验证入口又真实关闭发出use的IPC客户端，原UUID再读，两OS／两核独立HTTP观察均
+1 input／1 change／0 submit，无网页setter拦截／消息／回执或日志秘密。变更目标、
+版本、焦点、过期／撤销及事件重入矩阵保持拒绝／unverified，绝不补写或自动提交。
+
+GTK验证曾在取消重开后保留下拉菜单，改选精确inventory项；真实AT-SPI子树含空child，
+原遍历跳过并有内存反例；不是修改产品来迁就测试。原协议负例select同时就绪竞态改
+明确屏障。换行密码先拒绝，因为原生password会去换行；cloneNode会保留value，验证
+按实际一次input／零change／unverified，不误认空值。原失败日志均保留。
+
+原退出样本固定等待1.5秒并不证明Windows子进程已退；改显式结束并wait自有长活
+样本，生产退出链和断言不放宽。并发全套体检取消期限／公网relay超时失败保留，
+单项和最终串行均通过，未声称偶发根因已查明。最终Agent Win746／Linux754、原各
+2ignored，Desktop84／83、严格Clippy／TS、两OS双核普通表单与原生单次填充均通过。
+68项资源回归Windows49／19skip，Linux53／15skip；skip保持真实平台原因。
+
+最终Win47b3f99b／9dcbbe94，Linux62f2151b／8f91ee2e，UI index-BW6e1yqa；完整
+命令／hash／日志见PM38.25.2及原compatibility-api-artifacts.json独立qualification，
+历史身份不改绑。只恢复自有consumer缺少而Dockerfile已声明的cryptography41.0.7，
+无宿主升级、安装／部署、真实凭据清除或WSL／Docker重启。6cf40e9dcdc7…按完整ID／
+label／auto-remove核对、仅init／sleep后正常stop，独立确认已移除；原镜像／命名缓存
+保留。其它容器未操作；全宿主输出曾截断，不用截断计数声称全部其它状态已相等。
+
+本轮失败体检留下C:/Users/Administrator/AppData/Local/Temp/
+fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53，实际3files／539536B；所属
+进程已退出，Remove-Item原命令在执行前blocked by policy，保留原位，由宿主／操作者
+释放原删除限制；不改工具或move重试。历史Gecko10files／9869847B及原拒删／未知
+根保持。成功消费者finally回收，无workspace Agent／Desktop残留；Git与磁盘状态
+分开。AG15父项保留团队可信／frame／媒体与站点例外，媒体答复和AG13物理两机等待
+原用户回复；全局57=30V／19P／8pending，不把已完成的本地分支冒充全局done。

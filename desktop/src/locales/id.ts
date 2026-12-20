@@ -1,3 +1,4 @@
+import { credentialFillEnglish } from "./credential-fill";
 import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
@@ -25,6 +26,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const id: Record<Key, string> = {
+  ...credentialFillEnglish,
   ...modelEnglish,
   ...extensionsEnglish,
   ...groupsEnglish,
@@ -67,7 +69,7 @@ export const id: Record<Key, string> = {
   "cred.title": "Login",
   "cred.add": "Tambah login",
   "cred.empty": "Belum ada login yang disimpan untuk profil ini. Kata sandi akun bersama dan seed autentikasi dua faktor disimpan di sini, bukan di grup chat — disegel di komputer ini, dan disegel dengan kunci organisasi jika ada server.",
-  "cred.hint": "Disimpan di Fury, bukan di pengelola kata sandi browser: tidak ada yang diisikan ke halaman. Kata sandi atau kode disalin dari sini lalu ditempel sendiri.",
+  "cred.hint": "Disimpan di Fury, bukan pengelola sandi browser. Salin sandi dan kode secara manual, atau konfirmasi satu kolom sandi lokal melalui “Fill password”. Kode dua faktor tetap manual.",
   "nav.bookmarks": "Bookmark",
   "bm.intro": "Set adalah susunan folder dan tautan yang dibuat sekali lalu diberikan ke banyak profil. Set muncul di awal bilah bookmark saat profil dibuka berikutnya. Bookmark yang dibuat di browser itu sendiri tidak disentuh.",
   "bm.new": "Set baru",

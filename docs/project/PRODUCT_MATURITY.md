@@ -6062,3 +6062,133 @@ Agent严格Clippy退出0。Desktop原完整测试Windows84／Linux83通过且严
 才正常stop，独立读回确认对象已移除。原fd68170镜像与命名缓存保留，宿主无本轮
 Agent／Desktop进程，夹具finally均回收；其他容器、安装版Fury及历史拒删根保持。
 原保护根10files／9869847B只读核对未变，不重试拒删或把Git干净当磁盘全回收。
+
+#### 38.25.2 本地密码单字段填充实施合同（2026-12-20）
+
+本轮实施AG15原凭据分支的有限子任务：原账号页手动选择本地运行标签，读取浏览器
+当前已聚焦的顶层密码框，核对来源／账号／字段并独立确认一次；Agent从原vault取值，
+CDP isolated world／BiDi sandbox只写入该节点。不自动选框、提交、填验证码或支付，
+不放开普通`page.formSensitive`；团队、内嵌frame／shadow及媒体分支仍保留原验收。
+复用原Page、tabs run-local state、profile operation lease、Store及Logins样式；不加
+依赖、库存、库迁移或另一套验证器。先前项目复用检索传输失败仍有效；本轮UI检索
+（AIGC Radar · aigcnews.cn）只返回引入Base UI的关闭确认弹窗，与原位账号表单不符，
+不采纳该依赖／重设计，直接复用现有账号编辑／确认控件及视觉规范。
+
+- `credentials.fill`仅走已认证本机IPC和原生local入口，不加入MCP工具或本机HTTP
+  Token权限；`prepare/use/revoke`严格参数，环境／运行／tab必填。团队运行在取值前
+  拒绝，原团队autofill_only保护、RevealSecrets及失锁拒绝不改。
+- prepare只绑定30秒候选，不代表用户确认。绑定凭据内容指纹、精确http(s)来源
+  （协议／主机／端口，不允许嵌入账号）、run/tab、顶层文档、URL、DOM节点、字段
+  描述和原焦点；只支持可见可编辑的`type=password`且排除new-password／OTP／cc。
+  页面拿不到nonce／节点引用。新候选替换原候选，跳转／文档或节点替换／焦点变动／
+  原凭据编辑删除／过期使旧候选失效；页面监听和引用在消费／撤销或超时后释放。
+- use需要原生独立勾选与UUID request_id；消费前持有原环境lease，凭据写删也持有
+  同一lease。恢复目标标签后在同一个无await脚本中重验来源／文档／节点／描述／
+  实际焦点，使用隔离世界原生value setter，不调用页面覆写setter，不传普通type
+  参数／网页消息。写入后事件只发给原节点，替换／改写返回unverified而非重写。
+- 每运行最多20条有界回执；消费前记unknown，取消／断连不回放写入。同request_id
+  只读原回执，换request_id或跨标签／运行拒绝；回执不含密码、用户名或页面字段值。
+  UI显示原来源（包括HTTP风险）、一次性／30秒和网站可读风险，失败保留可操作状态。
+  关闭／换账号撤销未消费候选；重试必须重新读目标并重新确认。
+- 原位验证入口`tools/verify-mcp.py`覆盖双核真实写入及旁环境／tab／run、来源／端口、
+  节点／文档／焦点／属性变更、页面setter／事件重入、过期／撤销／重复／断连语义、
+  普通敏感表单保护和日志／回执保密；同入口的native消费者覆盖真实原生账号页
+  首次填充、键盘确认、取消／错误恢复和重复使用。Windows／Linux分别绑定最终
+  Agent／Desktop／UI身份；测试数据仅在自有临时根，finally停进程并回收。
+
+实施前复核：上述入口与调用者已核对；HTTP/DB无需新公开路由或迁移，原凭据显示、
+手动TOTP、编辑删除和普通MCP行为保持。以上为实施前复核，实际完成与保留范围如下。
+
+
+本地单字段填充子任务已闭环。最终Windows Agent `47b3f99b…9400c0`／Desktop
+`9dcbbe94…e8affc`，Linux Agent `62f2151b…64209`／Desktop `8f91ee2e…a21a8e`；
+两平台沿同一`index-BW6e1yqa.js`／`index-CzwOCcn5.css`构建嵌入，原生账号页均实际
+完成双核首次读取、默认未勾选、HTTP风险说明、独立键盘确认、取消、凭据重存拒绝和
+正常重读恢复。Windows还独立确认取消回原行焦点、焦点改变拒绝及无页面错误；
+消费回读取按钮由原组件恢复，GTK900／1280保留实际截图。没有安装或替换用户现用的Fury。
+
+最终原IPC→原vault→隔离浏览器setter在两OS／两核均PASS。精确环境／运行／标签、
+协议／主机／端口、文档／节点／属性／焦点、保存版本、过期和撤销负例均保留拒绝；
+旁字段零写入，网页覆写setter零调用、网页消息零发送、登录零提交，事件改写或替换
+只返回unverified，不重写或对新节点补发change。回执／日志不含样本密码或用户名，
+MCP目录仍不含本方法；普通敏感字段保护不放开。真实客户端完整发出use后丢弃IPC
+回包，再按相同UUID读取原回执；两核独立站点观察都仍恰1 input／1 change／0 submit。
+
+撤销另修复原位取消边界：Running中的tabs状态会clone，普通bool只改副本，在浏览器
+清理await被取消、状态尚未写回时可能丢撤销。现在与原状态共享AtomicBool，await前
+先失效。消费回执同样在协议await前共享记result_unknown；新增真实CDP协议夹具在
+Runtime.evaluate发出后中断确认或drop实际dispatch future，原状态保持unknown，同ID
+只读回执、换ID拒绝。两平台6项凭据单测及完整Agent均通过，不只手工改测试状态。
+
+保留的负例及修正：密码换行会被原生input移除，现写入前拒绝；cloneNode(true)会保留
+原value，验证器按真实结果检查unverified／一次input／零change，不误断言空值。GTK
+取消重开时连续Home／Down／Enter曾留下打开菜单；验证器改选原生菜单内与精确标签
+inventory对应的一项，仍使用普通键盘确认填充。AT-SPI树存在空child，原遍历跳过，
+没有按猜测名称选同名标签或改产品控件。协议负例初版存在oneshot通知与断连同时就绪
+的select竞态，改为明确屏障后两分支均通过，未调整产品成功条件。
+
+Windows原退出测试也去掉“固定睡1.5秒等于浏览器已退出”的前提；保持真实长活子
+进程先阻止退出、返回客户端取消等待，再显式kill／wait自有样本并断言原idle。原生
+生产退出逻辑和期限未改。并发全套另有体检取消3秒及example.com连接10秒失败，独立
+精确回归和最终串行全套均通过；保留原失败，不声称两项偶发根因已查明。
+
+```text
+cargo test -p fury-agent -- --test-threads=1
+Windows: test result: ok. 746 passed; 0 failed; 2 ignored
+Linux:   test result: ok. 754 passed; 0 failed; 2 ignored
+cargo test -p fury-desktop
+Windows: test result: ok. 84 passed; 0 failed
+Linux:   test result: ok. 83 passed; 0 failed
+cargo clippy -p fury-agent -p fury-desktop --all-targets -- -D warnings
+Both OS: exit 0
+```
+
+Windows最终原生命令与后端同跑；Linux分开运行同一入口的后端和原生consumer，避免
+重复较重前置与依赖不相关的失败互相掩盖：
+
+```text
+python -B tools/verify-mcp.py --agent target/debug/fury-agent.exe --desktop target/debug/fury-desktop.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --credentials-only
+COOKIE_NATIVE_ENTRY: PASS index-BW6e1yqa.js
+CREDENTIAL_WINDOWS_NATIVE: PASS chromium / firefox
+CREDENTIAL_FILL_CHROMIUM: PASS
+CREDENTIAL_FILL_FIREFOX: PASS
+MCP_CLEANUP: PASS
+
+docker exec <owned-consumer> python3 -B tools/verify-mcp.py --agent /cache/target/debug/fury-agent --core /cache/cores/chromium-0.7.2/Fury/chrome --gecko-root /cache/cores/camoufox-159.0-beta.43 --credentials-only
+CREDENTIAL_FILL_CHROMIUM: PASS
+CREDENTIAL_FILL_FIREFOX: PASS
+# Same Linux command plus --desktop /cache/target/debug/fury-desktop,
+# replacing --credentials-only with --credentials-ui-only:
+CREDENTIAL_LINUX_NATIVE: PASS chromium / firefox
+MCP_CLEANUP: PASS
+LINUX_X11_CLEANUP: PASS
+```
+
+原生Linux最后一轮只改验证器菜单／遍历，不重建未变产品。原strict TS unused通过，
+复用已成功Vite与同一入口产物；原大bundle warning保留。Python AST／Ruff E9,F、
+实际遍历函数含空child的内存回归及diff检查通过；锁文件／依赖／库存／迁移均未增。
+两处“先读全部凭据再find”替换成同一原Store精确读取，删过时local-only／自动填充
+未开放注释，12语种旧“任何内容都不填入网页”说明原位更新；不是另建API／验证器。
+
+完整命令、源码／二进制／UI和失败日志身份保存在既有
+`dist-win/compatibility-api-artifacts.json`独立`credential_fill_qualification`，不改绑历史
+顶层产物。此完成仅覆盖AG15本地顶层密码框分支：团队可信策略／发放消费、内嵌frame
+及媒体／站点例外仍保留原验收；媒体等原用户答复继续等待，AG15不记父任务done，
+全局仍57=30V／19P／8pending。
+
+
+最终普通表单原入口`--forms-only`两OS／两核全部PASS，独立HTTP核对普通文本、
+多行、选择、多选、勾选和单选；旧快照／节点／文档／跨标签／客户端／运行拒绝，
+密码／支付／验证码／文件保护保持、无自动提交。证据`ag15-fill-forms-{windows,linux}-final.log`。
+原68项资源回归Windows49通过／19平台跳过，Linux53通过／15平台跳过；Linux旧镜像
+缺cryptography，仅在本轮consumer恢复Dockerfile已声明的41.0.7，不升级宿主或产品依赖。
+最终完整LinuxAgent串行全套754通过（保留原2 ignored），不只以6项focused替代全套。
+
+消费者退出后按完整6cf40e9dcdc7…ID、自有label、auto-remove和仅init／sleep核对，再正常
+stop，独立inspect及ps -a确认对象已移除。原fd68170镜像与fury-linux-verify-cache保留；
+只向这一完整ID发送stop，未操作其它容器，不以全宿主列表截断后的计数断言其状态。
+所有成功样本finally回收，宿主无本轮workspace Agent／Desktop进程；真实安装版保持。
+Windows失败体检样本`%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53`
+实际3files／539536B；所属测试进程已退出，原生删除在命令执行前被宿主策略拦截，
+未换工具、move或重试。由宿主／操作者解除原删除限制。历史Gecko保护根仍10files／
+9869847B，原memory／team等拒删根及未知所有者不动；Git干净不等于全部磁盘已释放。

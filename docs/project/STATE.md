@@ -1,8 +1,8 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-80ce6aa base.AG15 profile-bound writes/delete+focus+stale bilingual help verified,PM38.25.1.Final index-TawfrB15 bothOS native PASS;dual-core API/FPI PASS.Agent Win740/Linux748+2oldIgnored strict0;Desktop84/83 strict0;cleanup68:Win49/Linux53 PASS;11 Linux dependency errors resolved only in disposable consumer.Full41f85a55 stopped/auto-removed;cache/image retained.Qualification in compatibility-api-artifacts.json;commit/Fork standing policy.Next AG15 trusted target-bound one-time fill;media answer pending.Sensitive ordinary-form guard stays enabled.AG13 physical2host waits;AG14 combined open.No install/WSL restart;protected scratch unchanged.
-Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion blocked-by-policy.Host releases original delete;no alternate retry.UnknownDec6 retained.
+AG15 local one-shot password fill §38.25.2 VERIFIED Win/Linux dual-core native+IPC;UI index-BW6e1yqa;Win47b3f99b/9dcbbe94,Linux62f2151b/8f91ee2e.FullAgent746/754(each2oldIgnored),Desktop84/83,strictClippy/TS,forms and cleanup PASS.Consumer6cf40e9dcdc7 stopped/auto-removed;original image/cache retained.Next AG15 team trusted fill via AG01;media reply and AG13 physical2host pending.57 totals unchanged;no install/WSL/Docker restart.
+Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
 - Continue product maturity, environment-workspace and AliasMode gaps, user
@@ -66,13 +66,13 @@ Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion
   EW24 editor zoom24/24 and selection4/4 both OS PASS (EW§44.22.1).
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
-  AG15 login ownership/delete focus/help bothOS verified; media waits user reply;
-  dual-core/site exceptions and trusted one-time fill remain developer work (§38.25.1).
+  AG15 local one-shot fill bothOS/cores verified (§38.25.2); team trusted fill
+  depends AG01; media/site exceptions wait original user reply and developer work.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent strict0;Win740/Linux748(2oldIgnored),Desktop84/83 strict0 (§38.25.1),
+  Agent strict0;Win746/Linux754(2oldIgnored),Desktop84/83 strict0 (§38.25.2),
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions
@@ -88,7 +88,8 @@ Protected: DECISIONS paths,fury-profile-team-oawij1ov,memory-test roots;deletion
 - Live team-service migration/deployment needs separate authorization;0023–29 were
   verified only in disposable PG, not silently applied to an external service.
 - Host blocked historical memory/Gecko/GTK roots in [DECISIONS.md](DECISIONS.md),
-  plus dist-win/gecko-linux-{ui,build.sh,cache-prepare.py}:10files/9869847B.
+  plus dist-win/gecko-linux-{ui,build.sh,cache-prepare.py}:10files/9869847B;
+  new health-work scratch in checkpoint:3files/539536B,delete blocked before execution.
   Native deletion rejected before execution;host/operator releases original delete.
   No alternate tool/move retry;preserve evidence/cache/data/rollback and unknown roots.
   Clean Git does not assert all disk bytes reclaimed.

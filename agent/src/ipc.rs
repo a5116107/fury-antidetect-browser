@@ -3646,6 +3646,7 @@ impl Agent {
                 }
             }
             "page.navigate" | "page.read" | "page.click" | "page.type" | "page.screenshot" | "page.tabs" | "page.form" | "page.upload" | "page.network" | "page.console" | "page.har" => self.page_request(method, params).await.map_err(page::error),
+            "credentials.fill" => self.page_request(method, params).await.map_err(page::error),
 
             "credentials.list" => {
                 let profile_id = str_param(&params, "profile_id")?;
@@ -3654,18 +3655,19 @@ impl Agent {
             "credentials.get" => {
                 let profile_id = str_param(&params, "profile_id")?;
                 let id = str_param(&params, "id")?;
-                let credential = self.store.credentials(&profile_id).await?
-                    .into_iter().find(|credential| credential.id == id);
+                let credential = self.store.credential(&profile_id, &id).await?;
                 Ok(serde_json::to_value(credential)?)
             }
             "credentials.upsert" => {
                 let c: crate::store::Credential = serde_json::from_value(params)?;
+                let _operation = self.profile_operation(&c.profile_id).await?;
                 Ok(json!({ "id": self.store.upsert_credential(&c).await? }))
             }
             "credentials.delete" => {
                 let profile_id = str_param(&params, "profile_id")?;
                 let id = str_param(&params, "id")?;
                 anyhow::ensure!(!profile_id.trim().is_empty() && !id.trim().is_empty(), "api.invalidRequest");
+                let _operation = self.profile_operation(&profile_id).await?;
                 self.store.delete_credential(&profile_id, &id).await?;
                 Ok(json!({ "deleted": true }))
             }
@@ -3681,10 +3683,8 @@ impl Agent {
                 let profile_id = str_param(&params, "profile_id")?;
                 let cred = self
                     .store
-                    .credentials(&profile_id)
+                    .credential(&profile_id, &id)
                     .await?
-                    .into_iter()
-                    .find(|c| c.id == id)
                     .ok_or_else(|| anyhow::anyhow!("no such login"))?;
                 let raw = cred
                     .totp
@@ -5637,7 +5637,9 @@ mod exit_check_tests {
     /// The shell quitting with a profile open must not take the profile's
     /// agent with it: the agent waits for the browser, a shell or launch that
     /// comes back cancels the wait, and once the browser is gone it is idle.
-    /// A `sleep` stands in for the browser; the reaper's exit is not run here.
+    /// A long-lived child stands in for the browser; the reaper's exit is not
+    /// run here. Explicitly finish and wait for that child rather than assuming
+    /// a fixed delay means the OS has scheduled and reaped it.
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn quitting_the_shell_waits_for_open_profiles() {
@@ -5649,11 +5651,11 @@ mod exit_check_tests {
         let agent = super::Agent::new().await.expect("an agent in a scratch home");
         let mut sleeper = if cfg!(windows) {
             let mut cmd = std::process::Command::new("ping.exe");
-            cmd.args(["-n", "2", "127.0.0.1"]);
+            cmd.args(["-n", "60", "127.0.0.1"]);
             cmd
         } else {
             let mut cmd = std::process::Command::new("sleep");
-            cmd.arg("1");
+            cmd.arg("60");
             cmd
         };
         #[cfg(windows)] {
@@ -5693,7 +5695,12 @@ mod exit_check_tests {
         assert!(!flag(), "the shell coming back must cancel the wait");
 
         agent.dispatch_public("agent.shutdown", serde_json::json!({ "when_idle": true })).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        {
+            let mut running = agent.running.lock().await;
+            let child = &mut running.get_mut("p1").unwrap().child;
+            child.kill().expect("finish the owned browser fixture");
+            child.wait().expect("observe the browser fixture's actual exit");
+        }
         assert!(flag());
         assert!(agent.idle().await, "the browser is gone; the reaper may let the agent go");
         agent.store.close_for_tests().await;

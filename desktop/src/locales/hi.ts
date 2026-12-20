@@ -1,3 +1,4 @@
+import { credentialFillEnglish } from "./credential-fill";
 import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
@@ -25,6 +26,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const hi: Record<Key, string> = {
+  ...credentialFillEnglish,
   ...modelEnglish,
   ...extensionsEnglish,
   ...groupsEnglish,
@@ -67,7 +69,7 @@ export const hi: Record<Key, string> = {
   "cred.title": "लॉगिन",
   "cred.add": "लॉगिन जोड़ें",
   "cred.empty": "इस प्रोफ़ाइल के लिए कोई लॉगिन सेव नहीं है। साझा खाते का पासवर्ड और टू-फ़ैक्टर सीड ग्रुप चैट में नहीं, यहाँ रहते हैं। ये इस मशीन पर सील रहते हैं, और सर्वर होने पर संगठन की कुंजी से भी सील होते हैं।",
-  "cred.hint": "यह Fury में रहता है, ब्राउज़र के पासवर्ड मैनेजर में नहीं: यहाँ से पेजों में कुछ भी अपने आप नहीं भरा जाता। पासवर्ड या कोड यहाँ से कॉपी करके ख़ुद पेस्ट करें।",
+  "cred.hint": "यह Fury में सुरक्षित रहता है, ब्राउज़र के पासवर्ड मैनेजर में नहीं। पासवर्ड या कोड स्वयं कॉपी करें, या “Fill password” से एक स्थानीय पासवर्ड फ़ील्ड की अलग पुष्टि करें। दो-चरणीय कोड हमेशा मैन्युअल हैं।",
   "nav.bookmarks": "बुकमार्क",
   "bm.intro": "सेट फ़ोल्डरों और लिंक का एक ट्री है, जिसे एक बार बनाकर कई प्रोफ़ाइलों को दिया जाता है। प्रोफ़ाइल अगली बार खुलने पर यह बुकमार्क बार की शुरुआत में दिखता है। ब्राउज़र में ख़ुद बनाए गए बुकमार्क नहीं छेड़े जाते।",
   "bm.new": "नया सेट",

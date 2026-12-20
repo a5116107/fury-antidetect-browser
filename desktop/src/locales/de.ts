@@ -1,3 +1,4 @@
+import { credentialFillEnglish } from "./credential-fill";
 import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
@@ -25,6 +26,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const de: Record<Key, string> = {
+  ...credentialFillEnglish,
   ...modelEnglish,
   ...extensionsEnglish,
   ...groupsEnglish,
@@ -67,7 +69,7 @@ export const de: Record<Key, string> = {
   "cred.title": "Zugangsdaten",
   "cred.add": "Zugangsdaten hinzufügen",
   "cred.empty": "Für dieses Profil sind keine Zugangsdaten gespeichert. Passwort und Zwei-Faktor-Seed eines gemeinsamen Kontos liegen hier statt in einem Gruppenchat: auf diesem Rechner versiegelt, und bei vorhandenem Server zusätzlich mit dem Organisationsschlüssel versiegelt.",
-  "cred.hint": "Liegt in Fury, nicht im Passwortmanager des Browsers: Nichts davon wird in Seiten eingetragen. Passwort oder Code werden hier kopiert und von Hand eingefügt.",
+  "cred.hint": "In Fury gespeichert, nicht im Passwortmanager des Browsers. Passwort oder Code manuell kopieren; ein lokales Passwortfeld kann mit „Fill password“ einzeln bestätigt werden. Zweifaktorcodes bleiben manuell.",
   "nav.bookmarks": "Lesezeichen",
   "bm.intro": "Ein Set ist ein Baum aus Ordnern und Links, der einmal angelegt und vielen Profilen zugewiesen wird. Es erscheint am Anfang der Lesezeichenleiste, wenn ein Profil das nächste Mal geöffnet wird. Im Browser selbst angelegte Lesezeichen bleiben unberührt.",
   "bm.new": "Neues Set",

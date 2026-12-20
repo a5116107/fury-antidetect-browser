@@ -287,6 +287,7 @@ fn main() {
             commands::delete_proxy_pool,
             commands::recover_proxy_lease,
             commands::credentials,
+            commands::fill_credential,
             commands::save_credential,
             commands::delete_credential,
             commands::totp_code,

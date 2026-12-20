@@ -90,6 +90,25 @@ shows a message and keeps the row available for retry. After a successful
 deletion, keyboard focus returns to **Add a login**; **Escape** closes the profile
 dialog normally.
 
+For a locally stored login, **Fill password** fills one explicitly confirmed
+field; it does not submit the login. First start that environment in automation
+mode, open its saved website and focus the intended password field. Return to
+**Logins → Fill password**, select the exact website tab and press **Read focused
+password field**. Check the account, complete origin (scheme, host and port) and
+field, then select the separate confirmation and press **Confirm and fill once**.
+The website can read the password immediately; an HTTP site also exposes it to
+network observers. The confirmation expires after 30 seconds and changes to the
+document, field, focus or saved login invalidate it. Cancel revokes it.
+
+Only visible top-level current-password fields are supported by this local
+flow. Embedded frames, new-password fields, verification/payment codes and team
+autofill-only policy remain separate capabilities. A password containing a line
+break is rejected before writing because browser password fields remove line
+breaks. A changed or unknown result is not automatically retried: inspect the
+exact browser tab first, then read and explicitly confirm again. Two-factor
+codes remain manual; no password is returned in the fill receipt or sent through
+ordinary MCP form/type arguments.
+
 **Where** decides where the profile lives:
 
 - **On this computer**: only you have it. A proxy can be added later.

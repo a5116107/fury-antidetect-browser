@@ -31,18 +31,109 @@ function blank(profileId: string): Credential {
   };
 }
 
-export function Logins({ profileId }: { profileId: string }) {
+type FillContext = { id: string; tab_id: string; expected_run_id: string };
+type FillPreview = { grant_id: string; origin: string; field: string; expires_at_ms: number };
+type FillTabs = { run_id: string; tabs: { id: string; title: string; url: string }[] };
+type FillStatus = "filled" | "unverified" | "result_unknown" | "rejected";
+type FillSession = { credential: string; account: string; targets: FillTabs | null; tab: string;
+  preview: FillPreview | null; confirmed: boolean; result: FillStatus | null };
+
+export function Logins({ profileId, local }: { profileId: string; local: boolean }) {
   const { t, say } = useI18n();
   const [rows, setRows] = useState<Credential[]>([]);
   const [editing, setEditing] = useState<Credential | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [filling, setFilling] = useState<FillSession | null>(null);
+  const [fillBusy, setFillBusy] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const fillRevision = useRef(0);
+  const fillInFlight = useRef(false);
+  const fillGrant = useRef<{ context: FillContext; grant: string } | null>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
   const addButton = useRef<HTMLButtonElement | null>(null);
+  const readFieldButton = useRef<HTMLButtonElement | null>(null);
+  const fillRevocation = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
-    if (!editing && returnFocus.current?.isConnected) returnFocus.current.focus();
-  }, [editing]);
+    if (!editing && !filling && returnFocus.current?.isConnected) returnFocus.current.focus();
+  }, [editing, filling]);
+
+  const revokeFill = () => {
+    const grant = fillGrant.current;
+    fillGrant.current = null;
+    if (grant) fillRevocation.current = fillRevocation.current.then(() =>
+      api.credentialFill({ ...grant.context, command: { action: "revoke", grant_id: grant.grant } })).catch(() => {});
+    return fillRevocation.current;
+  };
+  useEffect(() => {
+    setFilling(null);
+    return () => { fillRevision.current++; revokeFill(); };
+  }, [profileId, local]);
+  useEffect(() => {
+    if (!filling?.preview) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [filling?.preview]);
+  useEffect(() => {
+    if (filling?.result && !fillBusy) readFieldButton.current?.focus();
+  }, [filling?.result, fillBusy]);
+
+  const openFill = async (c: Credential, button: HTMLButtonElement) => {
+    if (fillInFlight.current) return;
+    const revision = ++fillRevision.current;
+    returnFocus.current = button;
+    setEditing(null); setError(null);
+    setFilling({ credential: c.id, account: c.label || c.site, targets: null, tab: "", preview: null, confirmed: false, result: null });
+    setFillBusy(true); fillInFlight.current = true;
+    try {
+      await revokeFill();
+      const targets = await api.credentialFill<FillTabs>({ id: profileId, command: { action: "tabs" } });
+      if (fillRevision.current === revision) setFilling(value => value && ({ ...value, targets, tab: targets.tabs.length === 1 ? targets.tabs[0].id : "" }));
+    } catch (e) { if (fillRevision.current === revision) setError(say(e)); }
+    finally { fillInFlight.current = false; setFillBusy(false); }
+  };
+  const closeFill = () => { fillRevision.current++; revokeFill(); setFilling(null); setFillBusy(false); };
+  const prepareFill = async () => {
+    if (!filling?.targets || !filling.tab || fillInFlight.current) return;
+    const revision = fillRevision.current;
+    const context: FillContext = { id: profileId, tab_id: filling.tab, expected_run_id: filling.targets.run_id };
+    setFillBusy(true); fillInFlight.current = true; setError(null);
+    setFilling(value => value && ({ ...value, preview: null, confirmed: false, result: null }));
+    try {
+      await revokeFill();
+      const preview = await api.credentialFill<FillPreview>({ ...context, command: { action: "prepare", credential_id: filling.credential } });
+      if (fillRevision.current !== revision) {
+        void api.credentialFill({ ...context, command: { action: "revoke", grant_id: preview.grant_id } }).catch(() => {});
+      } else {
+        fillGrant.current = { context, grant: preview.grant_id };
+        setNow(Date.now()); setFilling(value => value && ({ ...value, preview }));
+      }
+    } catch (e) { if (fillRevision.current === revision) setError(say(e)); }
+    finally { fillInFlight.current = false; setFillBusy(false); }
+  };
+  const useFill = async () => {
+    const grant = fillGrant.current;
+    if (!grant || !filling?.confirmed || !filling.preview || filling.preview.expires_at_ms <= Date.now() || fillInFlight.current) return;
+    const revision = fillRevision.current;
+    // Never resubmit after a lost reply; a new attempt needs a fresh read/consent.
+    fillGrant.current = null;
+    setFillBusy(true); fillInFlight.current = true; setError(null);
+    setFilling(value => value && ({ ...value, preview: null, confirmed: false }));
+    try {
+      const result = await api.credentialFill<{ status: FillStatus; code?: string }>({ ...grant.context,
+        command: { action: "use", grant_id: grant.grant, request_id: crypto.randomUUID(), confirmed: true } });
+      if (fillRevision.current === revision) {
+        setFilling(value => value && ({ ...value, result: result.status }));
+        if (result.code) setError(say({ code: result.code }));
+      }
+    } catch (e) {
+      if (fillRevision.current === revision) {
+        setError(say(e)); setFilling(value => value && ({ ...value, result: "result_unknown" }));
+      }
+    } finally { fillInFlight.current = false; setFillBusy(false); }
+  };
 
   const load = async () => {
     try {
@@ -78,7 +169,7 @@ export function Logins({ profileId }: { profileId: string }) {
     <section className="logins">
       <header className="rowBetween">
         <h3>{t("cred.title")}</h3>
-        <button ref={addButton} className="ghost" onClick={event => { returnFocus.current = event.currentTarget; setEditing(blank(profileId)); }}>
+        <button ref={addButton} className="ghost" disabled={fillBusy} onClick={event => { closeFill(); returnFocus.current = event.currentTarget; setEditing(blank(profileId)); }}>
           {t("cred.add")}
         </button>
       </header>
@@ -101,8 +192,11 @@ export function Logins({ profileId }: { profileId: string }) {
         <LoginRow
           key={c.id}
           credential={c}
-          onEdit={button => { returnFocus.current = button; setEditing(c); }}
+          busy={fillBusy}
+          onFill={local && c.password && !c.unreadable ? button => void openFill(c, button) : undefined}
+          onEdit={button => { closeFill(); returnFocus.current = button; setEditing(c); }}
           onDelete={async () => {
+            closeFill();
             try {
               await api.deleteCredential(c.id, profileId);
               await load();
@@ -114,6 +208,30 @@ export function Logins({ profileId }: { profileId: string }) {
           }}
         />
       ))}
+
+      {filling && <section className="loginForm" aria-label={t("cred.fillTitle")}>
+        <h3>{t("cred.fillFor", { account: filling.account })}</h3>
+        <p className="muted">{t("cred.fillHint")}</p>
+        <label>{t("cred.fillTab")}
+          <select value={filling.tab} disabled={fillBusy || !filling.targets} onChange={e => { revokeFill(); setFilling({ ...filling, tab: e.target.value, preview: null, confirmed: false, result: null }); }}>
+            <option value="">{t("cred.fillChoose")}</option>
+            {filling.targets?.tabs.map(tab => <option key={tab.id} value={tab.id}>{tab.title || tab.url} — {tab.url}</option>)}
+          </select>
+        </label>
+        {filling.targets?.tabs.length === 0 && <p role="status">{t("cred.fillNoTabs")}</p>}
+        <button ref={readFieldButton} type="button" disabled={fillBusy || !filling.tab} onClick={() => void prepareFill()}>{t("cred.fillRead")}</button>
+        {filling.preview && <>
+          <p>{t("cred.fillTargetLabel", { origin: filling.preview.origin, field: filling.preview.field })}</p>
+          {filling.preview.origin.startsWith("http:") && <p className="notice" role="status">{t("cred.fillHttp")}</p>}
+          <label className="loginFillConsent"><input type="checkbox" checked={filling.confirmed} disabled={fillBusy || now >= filling.preview.expires_at_ms}
+            onChange={e => setFilling({ ...filling, confirmed: e.target.checked })} /><span>{t("cred.fillConfirm")}</span></label>
+          <p className="muted" role="status">{now >= filling.preview.expires_at_ms ? t("cred.fillSpent") : t("cred.fillSeconds", { seconds: Math.ceil((filling.preview.expires_at_ms - now) / 1000) })}</p>
+          <button type="button" className="primary" disabled={fillBusy || !filling.confirmed || now >= filling.preview.expires_at_ms} onClick={() => void useFill()}>{t("cred.fillOnce")}</button>
+        </>}
+        {fillBusy && <p role="status">{t("cred.fillWorking")}</p>}
+        {filling.result && <p role="status">{t(`cred.fillResult.${filling.result}`)}</p>}
+        <div className="rowEnd"><button type="button" className="ghost" disabled={fillBusy} onClick={closeFill}>{t("ui.cancel")}</button></div>
+      </section>}
 
       {editing && (
         <LoginForm
@@ -131,10 +249,14 @@ function LoginRow({
   credential,
   onEdit,
   onDelete,
+  onFill,
+  busy,
 }: {
   credential: Credential;
   onEdit: (button: HTMLButtonElement) => void;
   onDelete: () => void;
+  onFill?: (button: HTMLButtonElement) => void;
+  busy: boolean;
 }) {
   const { t } = useI18n();
   const [shown, setShown] = useState(false);
@@ -171,10 +293,11 @@ function LoginRow({
         )}
       </div>
       <div>
-        <button className="ghost" onClick={event => onEdit(event.currentTarget)}>
+        {onFill && <button type="button" className="ghost" disabled={busy} onClick={event => onFill(event.currentTarget)}>{t("cred.fillTitle")}</button>}
+        <button className="ghost" disabled={busy} onClick={event => onEdit(event.currentTarget)}>
           {t("row.edit")}
         </button>
-        <button className="ghost" onClick={onDelete}>
+        <button className="ghost" disabled={busy} onClick={onDelete}>
           {t("row.delete")}
         </button>
       </div>

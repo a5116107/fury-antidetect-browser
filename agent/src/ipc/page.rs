@@ -7,6 +7,16 @@ use serde_json::{json, Value};
 
 pub(super) fn error(error: anyhow::Error) -> anyhow::Error {
     let (code, message) = match error.to_string().as_str() {
+        "cred.fillArguments" => ("cred.fillArguments", "Use the exact local environment, run, tab and documented password authorization arguments."),
+        "cred.fillConsent" => ("cred.fillConsent", "Review and explicitly confirm this password field in Fury before filling it once."),
+        "cred.fillSite" => ("cred.fillSite", "Save an exact http(s) website for this login, without an embedded username or password."),
+        "cred.fillPassword" => ("cred.fillPassword", "This saved login has no readable, bounded password to fill."),
+        "cred.fillTarget" => ("cred.fillTarget", "Focus the intended visible top-level password field on the exact saved website, then read and confirm it again."),
+        "cred.fillChanged" => ("cred.fillChanged", "The saved login changed or was removed. Read it and create a new confirmation."),
+        "cred.fillLimit" => ("cred.fillLimit", "This run has reached its 20 password confirmation receipts. Existing pages remain open."),
+        "cred.fillMissing" => ("cred.fillMissing", "This password confirmation does not belong to the exact run and tab."),
+        "cred.fillSpent" => ("cred.fillSpent", "This password confirmation expired, was revoked or was already consumed. Inspect the page before creating a new one."),
+        "cred.fillConflict" => ("cred.fillConflict", "This request identifier already belongs to another password confirmation."),
         "page.networkArguments" => ("page.networkArguments", "Read the current tab list and supply its exact local profile, run and tab. The observation window is 500–5000 milliseconds; no address, headers, body or filesystem path is accepted."),
         "page.consoleArguments" => ("page.consoleArguments", "Use the exact environment, run, tab and UUID grant arguments created in Fury's desktop."),
         "page.harArguments" => ("page.harArguments", "Use the exact environment, run, tab and UUID HAR authorization created in Fury's desktop."),
@@ -71,6 +81,9 @@ pub(super) fn error(error: anyhow::Error) -> anyhow::Error {
 impl Agent {
     pub(super) async fn page_request(&self, method: &str, mut params: Value) -> Result<Value> {
         let id = str_param(&params, "id")?;
+        let credential_request = if method == "credentials.fill" {
+            Some(crate::browse::credential::Request::parse(&params)?)
+        } else { None };
         if method == "page.form" {
             crate::browse::form::Request::parse(&params)?;
         }
@@ -124,7 +137,7 @@ impl Agent {
                 ensure!(entry.server.is_none(), "page.localOnly");
                 request.validate(&entry.run_id)?;
             }
-            if matches!(method, "page.form" | "page.upload" | "page.network" | "page.console" | "page.har") {
+            if matches!(method, "page.form" | "page.upload" | "page.network" | "page.console" | "page.har" | "credentials.fill") {
                 ensure!(entry.server.is_none(), "page.localOnly");
             }
             ensure!(
@@ -160,7 +173,9 @@ impl Agent {
                     params["tab_id"] = json!(tab);
                 }
             }
-            let result = if let Some(request) = har_request.as_ref() {
+            let result = if let Some(request) = credential_request.as_ref() {
+                selection.fill_credential(&ws, request, &self.store).await
+            } else if let Some(request) = har_request.as_ref() {
                 selection.har(&ws, request).await
             } else if let Some(request) = console_request.as_ref() {
                 selection.console(&ws, request).await
@@ -169,7 +184,7 @@ impl Agent {
             };
             if let Ok(value) = &result {
                 if let Some(tab) = value["tab_id"].as_str() {
-                    if selection.selected.is_none() && !matches!(method, "page.upload" | "page.network") {
+                    if selection.selected.is_none() && !matches!(method, "page.upload" | "page.network" | "credentials.fill") {
                         selection.selected = Some(tab.into());
                     }
                 }
@@ -188,7 +203,7 @@ impl Agent {
         let mut out = out.map_err(core_error)?;
         if let Some(object) = out.as_object_mut() {
             object.insert("run_id".into(), json!(run));
-            if console_request.is_some() || har_request.is_some() {
+            if console_request.is_some() || har_request.is_some() || credential_request.is_some() {
                 object.insert("tab_id".into(), params["tab_id"].clone());
             }
             object.insert(

@@ -1,3 +1,4 @@
+import { credentialFillEnglish } from "./credential-fill";
 import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
@@ -25,6 +26,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const ar: Record<Key, string> = {
+  ...credentialFillEnglish,
   ...modelEnglish,
   ...extensionsEnglish,
   ...groupsEnglish,
@@ -67,7 +69,7 @@ export const ar: Record<Key, string> = {
   "cred.title": "بيانات الدخول",
   "cred.add": "إضافة بيانات دخول",
   "cred.empty": "لا توجد بيانات دخول محفوظة لهذا الملف الشخصي. تُحفظ هنا كلمة مرور الحساب المشترك ومفتاح المصادقة الثنائية بدلًا من تداولها في مجموعة دردشة، وهي مشفّرة على هذا الجهاز، ومشفّرة بمفتاح المؤسسة عند وجود خادم.",
-  "cred.hint": "محفوظة في Fury وليس في مدير كلمات المرور في المتصفح: لا يُملأ أي شيء منها في الصفحات. تُنسخ كلمة المرور أو الرمز من هنا وتُلصق يدويًا.",
+  "cred.hint": "محفوظة في Fury وليس في مدير كلمات مرور المتصفح. انسخ كلمة المرور أو الرمز يدويًا، أو أكّد حقل كلمة مرور محليًا مرة واحدة عبر «Fill password». رموز التحقق بخطوتين تُدخل يدويًا دائمًا.",
   "nav.bookmarks": "الإشارات المرجعية",
   "bm.intro": "المجموعة هي شجرة من المجلدات والروابط تُنشأ مرة واحدة وتُمنح لعدة ملفات شخصية. تظهر في بداية شريط الإشارات المرجعية عند فتح الملف الشخصي في المرة التالية. الإشارات المرجعية التي تُنشأ داخل المتصفح نفسه لا تُمس.",
   "bm.new": "مجموعة جديدة",

@@ -1,3 +1,4 @@
+import { credentialFillEnglish } from "./credential-fill";
 import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
@@ -25,6 +26,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const pt: Record<Key, string> = {
+  ...credentialFillEnglish,
   ...modelEnglish,
   ...extensionsEnglish,
   ...groupsEnglish,
@@ -67,7 +69,7 @@ export const pt: Record<Key, string> = {
   "cred.title": "Logins",
   "cred.add": "Adicionar login",
   "cred.empty": "Nenhum login salvo para este perfil. A senha e a chave de dois fatores de uma conta compartilhada ficam aqui, e não num grupo de chat: protegidas neste computador e, quando há um servidor, também com a chave da organização.",
-  "cred.hint": "Fica no Fury, não no gerenciador de senhas do navegador: nada daqui é preenchido nas páginas. Você copia a senha ou o código daqui e cola por conta própria.",
+  "cred.hint": "Salvo no Fury, não no gerenciador do navegador. Copie senhas e códigos manualmente ou confirme um único campo de senha local com “Fill password”. Códigos de dois fatores continuam manuais.",
   "nav.bookmarks": "Favoritos",
   "bm.intro": "Um conjunto é uma árvore de pastas e links criada uma vez e atribuída a vários perfis. Ele aparece no início da barra de favoritos na próxima vez que o perfil for aberto. Os favoritos criados no próprio navegador não são alterados.",
   "bm.new": "Novo conjunto",

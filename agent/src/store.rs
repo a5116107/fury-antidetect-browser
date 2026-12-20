@@ -1188,6 +1188,28 @@ impl Store {
         self.upsert_credential_in(c, &mut connection).await
     }
 
+    pub async fn credential(&self, profile_id: &str, id: &str) -> anyhow::Result<Option<Credential>> {
+        Ok(self.credential_snapshot(profile_id, id).await?.map(|(c, _)| c))
+    }
+
+    pub async fn credential_snapshot(&self, profile_id: &str, id: &str) -> anyhow::Result<Option<(Credential, [u8; 32])>> {
+        use sha2::{Digest, Sha256};
+        let row = sqlx::query_as(
+            "SELECT id, profile_id, label, site, username, password, totp, notes
+             FROM credentials WHERE profile_id = ? AND id = ?",
+        )
+        .bind(profile_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|c| {
+            // Include the sealed revision, not just plaintext equality. Editing
+            // back or deleting/recreating the same login must retire consent.
+            let revision = Sha256::digest(serde_json::to_vec(&c)?).into();
+            Ok((self.open_credential(c), revision))
+        }).transpose()
+    }
+
     async fn upsert_credential_in(&self, c: &Credential, connection: &mut sqlx::SqliteConnection) -> anyhow::Result<String> {
         let id = if c.id.is_empty() { new_id() } else { c.id.clone() };
 
@@ -2732,6 +2754,12 @@ mod credential_tests {
             notes: "retained note".into(),
         };
         credential.id = store.upsert_credential(&credential).await.unwrap();
+        let (opened, revision) = store.credential_snapshot(&profile_id, &credential.id).await.unwrap().unwrap();
+        assert_eq!(opened.password, credential.password);
+        store.upsert_credential(&credential).await.unwrap();
+        let (_, repeated) = store.credential_snapshot(&profile_id, &credential.id).await.unwrap().unwrap();
+        assert_ne!(revision, repeated, "Even an identical save retires an old password confirmation");
+        assert!(store.credential_snapshot(&peer_id, &credential.id).await.unwrap().is_none());
         let raw = "SELECT json_object('profile',profile_id,'label',label,'site',site,
             'username',username,'password',password,'totp',totp,'notes',notes,
             'created',created_at,'updated',updated_at) FROM credentials WHERE id=?";

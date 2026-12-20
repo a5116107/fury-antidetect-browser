@@ -1,3 +1,4 @@
+import { credentialFillEnglish } from "./credential-fill";
 import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
@@ -25,6 +26,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const ja: Record<Key, string> = {
+  ...credentialFillEnglish,
   ...modelEnglish,
   ...extensionsEnglish,
   ...groupsEnglish,
@@ -67,7 +69,7 @@ export const ja: Record<Key, string> = {
   "cred.title": "ログイン情報",
   "cred.add": "ログイン情報を追加",
   "cred.empty": "このプロファイルに保存されたログイン情報はありません。共有アカウントのパスワードと二要素認証のシードは、グループチャットではなくここに保管します。このマシン上で暗号化され、サーバーがある場合は組織キーでも暗号化されます。",
-  "cred.hint": "ブラウザーのパスワードマネージャーではなく Fury に保存されます。ここの内容がページに自動入力されることはありません。パスワードやコードはここからコピーして手動で貼り付けます。",
+  "cred.hint": "ブラウザーのパスワード管理ではなく Fury に保存されます。パスワードやコードを手動でコピーするか、「Fill password」でローカルのパスワード欄を1回だけ確認して入力できます。二段階認証コードは常に手動です。",
   "nav.bookmarks": "ブックマーク",
   "bm.intro": "セットは、一度作成して複数のプロファイルに割り当てるフォルダーとリンクのツリーです。プロファイルを次に開いたとき、ブックマークバーの先頭に表示されます。ブラウザー内で作成したブックマークには影響しません。",
   "bm.new": "新しいセット",

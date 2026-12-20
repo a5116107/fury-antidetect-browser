@@ -1905,6 +1905,8 @@ select option {
 }
 .loginForm label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .loginForm .muted { font-size: 11px; }
+.loginForm .loginFillConsent { flex-direction: row; align-items: flex-start; gap: var(--s-2); }
+.loginFillConsent input { width: 15px; height: 15px; flex: 0 0 auto; accent-color: var(--accent); }
 
 /* The proxy cell opens the network report; a pointer says so before the hover
    title does. */

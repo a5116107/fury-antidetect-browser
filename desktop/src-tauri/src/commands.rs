@@ -2706,12 +2706,9 @@ pub async fn preview(spec: serde_json::Value) -> R<serde_json::Value> {
 
 /// Logins stored beside a profile: username, password, two-factor seed.
 ///
-/// Local only, and that is a decision rather than an omission. The server's
-/// `credentials` table takes a blob sealed with the organisation key, and
-/// sealing it correctly is the difference between a team feature and a way to
-/// hand a server everybody's passwords. Doing the local half first means an
-/// operator working alone — which is most of them — gets the feature now, and
-/// the team half arrives without changing what it looks like.
+/// Local records use the Agent vault. Team records require the server's
+/// RevealSecrets permission and are opened here under the organisation key.
+/// One-shot local filling is a separate native operation below.
 #[tauri::command]
 pub async fn credentials(
     state: State<'_, AppState>,
@@ -2837,6 +2834,24 @@ pub async fn save_credential(
             )
             .await
     }
+}
+
+/// Native local-vault authority, deliberately absent from the MCP/HTTP catalogs.
+#[tauri::command]
+pub async fn fill_credential(state: State<'_, AppState>, request: serde_json::Value) -> R<serde_json::Value> {
+    if mode_of(&state) != "local" {
+        return Err(ApiErr::coded("cred.fillLocal", "cred.fillLocal"));
+    }
+    if request.pointer("/command/action").and_then(|v| v.as_str()) == Some("tabs") {
+        let id = request.get("id").and_then(|v| v.as_str()).filter(|v| !v.trim().is_empty())
+            .ok_or_else(|| ApiErr::coded("cred.fillArguments", "cred.fillArguments"))?;
+        if request.as_object().is_none_or(|o| o.keys().any(|k| !matches!(k.as_str(), "id" | "command")))
+            || request["command"].as_object().is_none_or(|o| o.len() != 1) {
+            return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
+        }
+        return Ok(crate::agent::call("page.tabs", serde_json::json!({"id":id,"command":{"action":"list"}})).await?);
+    }
+    Ok(crate::agent::call("credentials.fill", request).await?)
 }
 
 #[tauri::command]

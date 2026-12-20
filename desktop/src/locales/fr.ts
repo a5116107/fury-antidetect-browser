@@ -1,3 +1,4 @@
+import { credentialFillEnglish } from "./credential-fill";
 import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
@@ -25,6 +26,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const fr: Record<Key, string> = {
+  ...credentialFillEnglish,
   ...modelEnglish,
   ...extensionsEnglish,
   ...groupsEnglish,
@@ -67,7 +69,7 @@ export const fr: Record<Key, string> = {
   "cred.title": "Identifiants",
   "cred.add": "Ajouter un identifiant",
   "cred.empty": "Aucun identifiant enregistré pour ce profil. Le mot de passe et la clé d'authentification à deux facteurs d'un compte partagé sont stockés ici plutôt que dans une conversation de groupe : scellés sur cette machine, et scellés avec la clé d'organisation lorsqu'il y a un serveur.",
-  "cred.hint": "Conservé dans Fury, pas dans le gestionnaire de mots de passe du navigateur : rien n'est saisi dans les pages. Le mot de passe ou le code se copie ici et se colle à la main.",
+  "cred.hint": "Conservé dans Fury, pas dans le gestionnaire du navigateur. Copiez les mots de passe et codes manuellement ou confirmez un champ de mot de passe local avec « Fill password ». Les codes à deux facteurs restent manuels.",
   "nav.bookmarks": "Favoris",
   "bm.intro": "Un jeu est une arborescence de dossiers et de liens créée une fois et attribuée à plusieurs profils. Il apparaît au début de la barre de favoris à la prochaine ouverture du profil. Les favoris créés dans le navigateur lui-même ne sont jamais modifiés.",
   "bm.new": "Nouveau jeu",

@@ -1,3 +1,4 @@
+import { credentialFillEnglish } from "./credential-fill";
 import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
@@ -25,6 +26,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const es: Record<Key, string> = {
+  ...credentialFillEnglish,
   ...modelEnglish,
   ...extensionsEnglish,
   ...groupsEnglish,
@@ -67,7 +69,7 @@ export const es: Record<Key, string> = {
   "cred.title": "Accesos",
   "cred.add": "Añadir un acceso",
   "cred.empty": "No hay accesos guardados para este perfil. La contraseña y la semilla de doble factor de una cuenta compartida se guardan aquí y no en un chat de grupo: cifradas en este equipo y, si hay servidor, también con la clave de la organización.",
-  "cred.hint": "Se guarda en Fury, no en el gestor de contraseñas del navegador: nada de esto se rellena en las páginas. La contraseña o el código se copian aquí y se pegan a mano.",
+  "cred.hint": "Se guarda en Fury, no en el gestor del navegador. Copia contraseñas o códigos manualmente; «Fill password» permite confirmar un único campo de contraseña local. Los códigos de dos factores siempre son manuales.",
   "nav.bookmarks": "Marcadores",
   "bm.intro": "Un conjunto es un árbol de carpetas y enlaces que se crea una vez y se asigna a muchos perfiles. Aparece al principio de la barra de marcadores la próxima vez que se abre un perfil. Los marcadores creados en el propio navegador no se tocan.",
   "bm.new": "Nuevo conjunto",

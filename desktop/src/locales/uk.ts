@@ -1,3 +1,4 @@
+import { credentialFillEnglish } from "./credential-fill";
 import {extensionsEnglish} from "./extensions";
 import { modelEnglish } from "./model";
 import {spreadsheetEnglish} from "./spreadsheet";
@@ -25,6 +26,7 @@ import type { Key } from "../i18n";
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
 export const uk: Record<Key, string> = {
+  ...credentialFillEnglish,
   ...modelEnglish,
   ...extensionsEnglish,
   ...groupsEnglish,
@@ -67,7 +69,7 @@ export const uk: Record<Key, string> = {
   "cred.title": "Логіни",
   "cred.add": "Додати логін",
   "cred.empty": "Для цього профілю немає збережених логінів. Пароль і ключ двофакторної автентифікації спільного облікового запису зберігаються тут, а не в груповому чаті: запечатані на цьому комп'ютері, а за наявності сервера ще й ключем організації.",
-  "cred.hint": "Зберігається у Fury, а не в менеджері паролів браузера: на сторінки звідси нічого не підставляється. Пароль або код копіюється тут і вставляється вручну.",
+  "cred.hint": "Зберігається у Fury, а не в менеджері паролів браузера. Копіюйте пароль або код вручну чи окремо підтвердьте локальне поле кнопкою «Fill password». Двофакторні коди завжди вводяться вручну.",
   "nav.bookmarks": "Закладки",
   "bm.intro": "Набір — це дерево папок і посилань, яке створюється один раз і видається багатьом профілям. Він з'являється на початку панелі закладок під час наступного відкриття профілю. Закладки, створені в самому браузері, не зачіпаються.",
   "bm.new": "Новий набір",

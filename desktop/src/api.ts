@@ -1528,14 +1528,14 @@ export const api = {
   recoverProxyLease: (id: string, confirmClosed: boolean): Promise<{ released: boolean }> =>
     cmd("recover_proxy_lease", { id, confirmClosed }),
 
-  /** Logins stored beside a profile. Local mode only for now — see commands.rs. */
+  /** Existing local vault or permission-checked team credential inventory. */
   credentials: (profileId: string): Promise<Credential[]> =>
     cmd<Credential[]>("credentials", { profileId }),
+  credentialFill: <T>(request: Record<string, unknown>): Promise<T> => cmd("fill_credential", { request }),
   saveCredential: (credential: Credential): Promise<{ id: string }> =>
     cmd<{ id: string }>("save_credential", { credential }),
   deleteCredential: (id: string, profileId: string): Promise<unknown> =>
     cmd("delete_credential", { id, profileId }),
-  /** Six digits and how long they last. The seed stays in the agent. */
   /** Ask the agent to fetch and install the browser. Returns once the download
    *  has started; watch shell.core_download for the rest. */
   downloadCore: (): Promise<void> => cmd<void>("download_core"),

@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 
 use crate::cookies::Cdp;
 pub(crate) mod console;
+pub(crate) mod credential;
 pub(crate) mod form;
 pub(crate) mod har;
 pub(crate) mod network;

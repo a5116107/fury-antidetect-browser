@@ -76,6 +76,7 @@ pub(crate) struct State {
     pub(super) uploads: super::upload::Grants,
     pub(super) console: super::console::Grants,
     pub(super) har: super::har::Grants,
+    credentials: super::credential::Grants,
     bidi: Option<crate::bidi::Client>,
     receipts: BTreeMap<String, (String, Value)>,
 }
@@ -109,6 +110,26 @@ impl State {
     pub(crate) async fn har(&mut self, ws: &str, request: &super::har::Request) -> Result<Value> {
         let mut page = self.page(ws, Some(&request.tab_id), true).await?;
         let result = self.har.dispatch(&mut page, request).await;
+        page.detach().await;
+        result
+    }
+
+    pub(crate) async fn fill_credential(&mut self, ws: &str, request: &super::credential::Request, store: &crate::store::Store) -> Result<Value> {
+        if let Some(receipt) = self.credentials.metadata(request)? {
+            if let super::credential::Command::Revoke { grant_id } = &request.command {
+                // Revocation succeeds even when the tab closed. In that case
+                // the document/30s timer owns the remaining isolated references.
+                if let Ok(mut page) = self.page(ws, Some(&request.tab_id), true).await {
+                    let id = json!(grant_id);
+                    let _ = page.eval(&format!("(() => {{const g=globalThis.__furyCredentialTarget;if(g?.id==={id})g.dispose();return true;}})()")).await;
+                    page.detach().await;
+                }
+            }
+            return Ok(receipt);
+        }
+        let credential = store.credential_snapshot(&request.id, self.credentials.credential_id(request)).await?;
+        let mut page = self.page(ws, Some(&request.tab_id), true).await?;
+        let result = self.credentials.dispatch(&mut page, request, credential).await;
         page.detach().await;
         result
     }

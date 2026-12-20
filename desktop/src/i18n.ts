@@ -1,3 +1,4 @@
+import { credentialFillEnglish, credentialFillRussian, credentialFillChinese } from "./locales/credential-fill";
 import {extensionsEnglish,extensionsRussian,extensionsChinese} from "./locales/extensions";
 import {spreadsheetEnglish,spreadsheetChinese} from "./locales/spreadsheet";
 import { modelEnglish, modelChinese } from "./locales/model";
@@ -118,7 +119,8 @@ const en = {
   "cred.title": "Logins",
   "cred.add": "Add a login",
   "cred.empty": "No logins saved for this profile. A shared account's password and two-factor seed live here rather than in a group chat — sealed on this machine, and sealed with the organisation key when there is a server.",
-  "cred.hint": "Kept in Fury, not in the browser's password manager: nothing here is filled into pages. You copy a password or a code from here and paste it yourself.",
+  "cred.hint": "Kept in Fury, not in the browser's password manager. Copy passwords and codes yourself, or explicitly confirm one local password field with Fill password. Two-factor codes are always manual.",
+  ...credentialFillEnglish,
   "nav.bookmarks": "Bookmarks",
   "bm.intro": "A set is a tree of folders and links that you make once and give to many profiles. It appears at the start of the bookmarks bar the next time a profile is opened. Bookmarks made in the browser itself are never touched.",
   "bm.new": "New set",
@@ -1614,7 +1616,8 @@ const ru: Record<Key, string> = {
   "cred.title": "Логины",
   "cred.add": "Добавить логин",
   "cred.empty": "Для этого профиля логинов нет. Пароль общего аккаунта и его второй фактор живут здесь, а не в переписке — запечатанные ключом машины, а при сервере ключом организации.",
-  "cred.hint": "Хранится в Fury, а не в менеджере паролей браузера: на страницы отсюда ничего не подставляется. Пароль или код копируется здесь и вставляется вручную.",
+  "cred.hint": "Хранится в Fury, а не в менеджере паролей браузера. Копируйте пароль или код вручную либо отдельно подтвердите локальное поле кнопкой «Вставить пароль». Двухфакторные коды всегда вводятся вручную.",
+  ...credentialFillRussian,
   "nav.bookmarks": "Закладки",
   "bm.intro": "Набор — это дерево папок и ссылок, которое создаётся один раз и выдаётся многим профилям. Он появляется в начале панели закладок при следующем открытии профиля. Закладки, сделанные в самом браузере, не затрагиваются.",
   "bm.new": "Новый набор",
@@ -3144,7 +3147,8 @@ const zh: Record<Key, string> = {
   "cred.title": "账号",
   "cred.add": "添加账号",
   "cred.empty": "此环境还没有保存账号。共享账号的密码和两步验证种子应保存在这里，而不是群聊里——在本机加密保存，连接服务器时还会用组织密钥加密。",
-  "cred.hint": "保存在 Fury 中，而不是浏览器的密码管理器里：这里的内容不会自动填入网页。密码或验证码需要从这里复制后手动粘贴。",
+  "cred.hint": "保存在 Fury 中，而不是浏览器的密码管理器里。可手动复制密码或验证码，也可通过“填充密码”独立确认一个本地密码框；两步验证码始终手动填写。",
+  ...credentialFillChinese,
   "nav.bookmarks": "书签",
   "bm.intro": "书签集是一组文件夹和链接，创建一次即可分配给多个环境。下次打开环境时，它会出现在书签栏的开头。在浏览器里自行添加的书签不会受影响。",
   "bm.new": "新建书签集",

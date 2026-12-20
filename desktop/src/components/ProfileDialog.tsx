@@ -749,7 +749,7 @@ export function ProfileDialog({
                 <div />
                 <div>
                   {editing?.id ? (
-                    <Logins profileId={editing.id} />
+                    <Logins profileId={editing.id} local={editing.origin === "local"} />
                   ) : (
                     <p className="hint">{t("pd.loginsAfterSave")}</p>
                   )}
