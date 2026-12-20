@@ -5523,3 +5523,35 @@ Chrome Browser.close ack2ms后进程10683ms未退，原ck.cleanupFailed留AG17�
 回收；真实安装Agent和原受保护历史路径不碰，不重试拒删。无安装／部署／WSL或
 Docker重启。AG09诊断子任务完成；Firefox Playwright／完整追踪及AG17稳定性等父项
 仍开放，57=30verified/19partial/8pending不变。
+
+
+## 2026-12-20 AG17 已解析地址错峰连接与原回归恢复
+
+锁定Tokio1.53.3的TcpStream::connect按地址顺序await；旧connect_resolved把整段
+顺序尝试包在10秒内，首项黑洞可隐藏后面可达地址。原代理入口同源。先以等价
+串行提取与确定性fixture得到5红，再原位共享一个私有调度：首选家族／家族内顺序
+保留，交错IPv6/IPv4、250ms放行、明确失败立即继续，成功／总上限／取消drop所有
+候选。没有游离任务或应用数据竞发，已检查地址不再解析，代理不解析目标、不直连
+回退；代理DNS+TCP仍共用原10秒。7项新增覆盖双向家族／同家族、顺序、快成功、
+错误／空、原候选晚成功、超时与取消释放、真实listener固定地址字节读回。
+
+原公网测试逐字保留：完整Win763／Linux771通过，各原2ignored；最终仅改动块格式
+及注释后Win connect_10过、Linux relay::50过，两OS严格Clippy/build exit0。完整命令、
+hash和证据见PM§38.26.1，不把当前全部网络失败归于该原因。Windows原双跳网页入口
+及Linux同Agent两核六类MCP复合通过，最终Linux两核网络复验通过；最终Windows两核
+六类复合也通过。两OS各30次正常退出／0强关，max close_ms1054／805，未放宽上限。
+只读observer22次直接stop无失败，1次自有后代样本不构成挂起栈；缺--type的角色改记
+unclassified。原ack2ms后10683ms未退失败固定类别保存，历史关闭根因仍未确认。
+
+原两处串行连接／重复超时构造删除，解析器边界注释、英俄帮助原位同步，纠正旧网络
+文档把沉默当协议不符的误述；原测试证明沉默只足以判超时。无新依赖、配置、接口、
+债务标记或密钥值。帮助本地链接19个、改动Rust块格式、原公网函数未改与diff检查通过。
+真实运行hash不改绑：Windows最终dde6921c、Linux最终7b538695；旧格式前的50ad434d
+双跳与5f8da7ce Linux复合分别保留其原hash。源码此后不再改变生产逻辑。
+
+专用b8d7b762c199394c9954a49f9eb7d186d4330d41799cccbff16a17f15fe515ed仅init/sleep后，
+核对完整ID/label/auto-remove/mount正常stop并独立确认对象0；36,864B可写层随对象移除，
+不声称主机等量空闲。无需补包，原镜像fd68170、fury-linux-verify-cache与兼容构建缓存
+保留。两平台夹具已退出并清理；历史拒删／未知根及真实安装Agent未动，不换工具重试。
+无安装／部署、宿主DNS／系统代理改变、WSL／Docker重启。多地址就绪性子任务完成，
+原AG17其余集成／交付、AG09Playwright／完整追踪和原外部条件继续开放，57计数不变。

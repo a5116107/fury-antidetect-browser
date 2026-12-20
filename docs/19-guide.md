@@ -407,6 +407,13 @@ or changing existing saved protocols. Passwords and rotation links remain in the
 existing encrypted vault. HTTP/HTTPS/SOCKS5 are the supported TCP exit types;
 parsing does not add an SSH or SOCKS4 tunnel.
 
+If a host has several addresses, connection attempts keep the resolver's first
+address and alternate IPv6/IPv4 candidates, starting the next after 250 ms rather
+than letting one unresponsive address hide the others. A proxy's DNS lookup and
+TCP connection still share the same 10-second limit. In proxy mode, only the
+proxy addresses are tried: a failed proxy never becomes a direct connection, and SOCKS5 keeps
+destination-name resolution at the proxy. No network settings need changing.
+
 The new default **Fast: IP + local city database** requests only the exit IP
 through the actual proxy, then uses the installed DB-IP City Lite database for
 country, region, city and timezone. Its source is labelled; it is not the

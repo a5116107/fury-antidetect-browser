@@ -6331,3 +6331,80 @@ Windows失败体检样本`%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8
 实际3files／539536B；所属测试进程已退出，原生删除在命令执行前被宿主策略拦截，
 未换工具、move或重试。由宿主／操作者解除原删除限制。历史Gecko保护根仍10files／
 9869847B，原memory／team等拒删根及未知所有者不动；Git干净不等于全部磁盘已释放。
+
+### 38.26 AG17 多地址连接就绪性修复合同（2026-12-20）
+
+承接原 AG17 稳定性与 §38.19.3 的 Windows 公网超时，不修改原公网验收、宿主 DNS、
+系统代理或真实环境。当前 direct／@local／loopback 使用已检查的地址切片串行 connect，
+代理首跳也串行 connect；首地址不返回时，其余可达地址耗尽同一 10 秒预算而未尝试。
+锁定 Tokio 1.53.3 的 stream.rs 118–136 行确认此顺序；宿主单地址观察只是现场线索，
+以确定性黑洞／可达候选回归证明该缺口，不把它宣称为所有历史网络失败的唯一原因。
+
+原位共享已解析地址连接调度：保留解析器首选家族及家族内顺序，交错两家族；未完成时
+每 250ms 放行下一候选，明确失败可继续，成功／总超时／调用者取消即丢弃其余 future。
+只竞速原地址集合、不重解目标、不发送应用数据、不创建游离任务；代理只竞速代理地址，
+目标仍按原 SOCKS5h／CONNECT 发送，失败不直连。代理入口 DNS＋连接仍共用原 10 秒上限，
+direct 等原独立解析／连接预算不增加。无新依赖、配置、接口或持久数据变更。
+
+先以原串行语义红测首候选黑洞阻塞后项，再验双向家族／同家族、快成功不多拨、
+明确失败、空列表、所有挂起的总上限、取消／成功后候选回收及已解析地址不重查。
+回归原 relay 全套、未修改的公网测试、Agent 全套和严格 Clippy，两平台复用原缓存；
+实际 relay HTTP／CONNECT 路径验收绑定新构建身份。帮助原位同步，退出后回收自有夹具，
+保留最小红绿证据。此子任务不关闭 AG17 的组合关闭、最终矩阵和交付等原剩余条件。
+
+#### 38.26.1 多地址调度修复的实际证据
+
+先提取等价的原串行调度，不改变原连接条件，新增回归得到 **1过／5失败**：首项挂起
+阻塞其他家族／同家族，后项没有启动；旧失败保留在 `dist-win/ag17-connect-red.log`。
+原位替换为同一私有 `connect_candidates`，原代理入口和已检查目标两处实际调用，
+删除旧串行连接与重复超时错误构造。新增7项回归含真实 listener 字节读回，证明
+已检查的地址不因名称再次解析；模拟 future 使用文档保留地址，不依赖公网黑洞。
+家族双方向、家族内顺序、快成功不多拨、明确失败立即放行、空结果、保留先发候选、
+总超时／取消／成功后所有在途候选释放均通过，无后台连接任务。
+
+`cargo test --locked -p fury-agent -- --test-threads=1`：Windows **763 passed／
+0 failed／2原ignored**；Linux **771 passed／0 failed／2原ignored**。原公网
+`with_no_proxy_a_public_name_still_dials`函数逐字保留，两平台本轮全套均通过，
+没有新增skip／重试或修改系统DNS。记录在 `ag17-connect-windows-checks.log` 与
+`ag17-connect-linux-agent.log`，完整原失败仍在 §38.19.3，未宣称所有网络抖动皆同因。
+
+此后仅整理改动Rust块格式和解析器注释：最终Windows `connect_` **10过**（含7项
+新增与原相关项），Linux `relay::` **50过**（含原双跳、私网阻断与失败不直连）。
+两平台 `cargo clippy --locked -p fury-agent --all-targets -- -D warnings` 和
+`cargo build --locked -p fury-agent`均 exit0；`ag17-connect-{windows,linux}-final.log`
+保存最终输出。Rust块格式、帮助本地链接19个、原公网函数未变、旧串行路径消失、
+无新增债务标记／密钥值及 `git diff --check`另外核对；依赖和锁文件未改。
+
+真实流程：Windows原 `verify-front-proxy.py`通过冷启／重启、加密配置、429／403／
+502与超时、前置失败不联系出口、远程目标DNS、导入／轮换、运行中保护及真实
+Chromium双跳网页；`ag17-connect-windows-front-runtime.log`保存原入口输出。
+其加载整理格式前的 Agent `50ad434dfb5df9d9d5cde7d95bf12ba0b0b27fb4764f11a9160e9d93e1ca84e1`，
+不改绑最终产物。Linux原 `verify-mcp.py --page-regression`在同一Agent两核下完成
+network／forms／uploads／tabs／console／HAR，全程exit0，加载整理格式前
+`5f8da7ce2e2a4ff140f976c67391b550e491bba764a38033d0c1e1d827f7b772`，证据
+`ag17-connect-linux-runtime.log`；最终产物又以原 `--network-only`两核复验通过。
+
+最终运行产物：Windows `target/debug/fury-agent.exe` SHA256
+`dde6921cade5885b32c4337a53f85ccdcd2a303f3cedce34027884dec6d747ac`；Linux
+`/cache/target/debug/fury-agent` SHA256
+`7b538695355f1d01cad57eb9cc590e400cb6291e5257dca62283e91df373126e`。
+未安装或部署，也未修改真实代理、环境数据及既有Docker／WSL服务运行状态。
+
+Windows最终原 `--page-regression`同Agent／两核六分支也全部通过，exit0，日志
+`ag17-connect-windows-compound.log`绑定前述最终 `dde6921c`。只读进程观察包裹原
+`Agent.call`，不改变命令、期限或退出结果；22次直接stop均无失败，观察线程全部退出。
+`ag17-close-process-observation.json`保留一次慢调用的自有Agent后代采样，以及原
+ack2ms／10683ms未退的固定类别历史失败；未观察到的进程类型记unclassified。
+它不是具体浏览器挂起的栈／因果证据，不将本轮通过称作历史关闭根因已修。
+
+原复合关闭摘要：Windows／Linux各 **30次normal／0 forced**，最长产品close_ms
+分别 **1054／805**；不增加关闭期限、不吞 `ck.cleanupFailed`。历史失败继续保留，
+原AG17的其余集成／交付范围不关闭。全局57仍30verified／19partial／8pending。
+
+两个平台夹具和消费者退出后回收；Windows无本工作区Agent／MCP暂存根，Linux
+私有X11／WM／DBus／浏览器根均由原finally回收。专用consumer
+`b8d7b762c199394c9954a49f9eb7d186d4330d41799cccbff16a17f15fe515ed`最终仅init／
+sleep；按完整ID、label、挂载及auto-remove核对后正常stop，再独立确认对象数0。
+其36,864B可写层随对象移除，非主机等量磁盘释放声明；原镜像／命名卷／共享构建缓存
+保留。新consumer无需补包，未改宿主依赖。所有原拒删／未知历史根保持受保护，
+只保留原dist-win最小红绿与复合诊断证据，无测试源码／依赖树副本留作临时冗余。
