@@ -80,6 +80,26 @@ class NativePolicyProcessTests(unittest.TestCase):
         self.launch = runpy.run_path(str(Path(__file__).resolve().parent.parent/'core/verify/verify-gecko-policy.py'))['windows_process']
         self.generation = runpy.run_path(str(Path(__file__).with_name('verify-scripts.py')))['process_generation']
 
+    def test_shortcuts_never_send_keys_to_foreign_focus_or_held_keys(self):
+        native = runpy.run_path(str(Path(__file__).resolve().parent.parent/'core/verify/verify-gecko-policy.py'))['native_shortcuts']
+        call = Mock(return_value={'value': 0})
+        call.pid = os.getpid()
+        for foreign, held, message in [(True, False, 'exact native browser'),
+                                       (False, True, 'held keys')]:
+            with self.subTest(foreign=foreign, held=held):
+                user = Mock()
+                def owner(_window, pointer):
+                    pointer._obj.value = call.pid + int(foreign)
+                user.GetWindowThreadProcessId.side_effect = owner
+                user.GetAsyncKeyState.return_value = 0x8000 if held else 0
+                click = Mock()
+                with patch.object(ctypes, 'WinDLL', return_value=user), \
+                     patch.object(runpy, 'run_path', return_value={'native_click': click}), \
+                     self.assertRaisesRegex(AssertionError, message):
+                    native(call, True)
+                click.assert_called_once_with(call.pid, .5, .5, 1, 1)
+                user.keybd_event.assert_not_called()
+
     def test_exited_launcher_descendants_reclaimed_on_success_failure_and_repeat(self):
         other = subprocess.Popen([sys.executable, '-I', '-c', 'import time;time.sleep(60)'],
                                  creationflags=subprocess.CREATE_NO_WINDOW)

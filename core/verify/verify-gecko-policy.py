@@ -318,14 +318,46 @@ const done = arguments[arguments.length-1];
 
 
 def native_shortcuts(call, locked):
+    if os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes
+        native_click = runpy.run_path(str(ROOT / 'tools/verify-proxy-session.py'))['native_click']
+        user = ctypes.WinDLL('user32', use_last_error=True)
+        user.GetForegroundWindow.restype = wintypes.HWND
+        user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        user.GetAsyncKeyState.restype = ctypes.c_short
+        user.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_size_t]
+        shortcuts = [('F12', 0x7b, ()), ('CtrlShiftI', ord('I'), (0x11, 0x10))]
+    else:
+        shortcuts = [('F12', 0xffc9, ()), ('CtrlShiftI', ord('i'), (0xffe3, 0xffe1))]
+
     def toolboxes():
         return evaluate(call, """
 const {DevToolsShim} = ChromeUtils.importESModule('chrome://devtools-startup/content/DevToolsShim.sys.mjs');
 return DevToolsShim.getToolboxes().length;
 """)
     assert toolboxes() == 0, 'Shortcut observation starts without a toolbox'
-    for name, key, modifiers in [('F12', 0xffc9, ()), ('CtrlShiftI', ord('i'), (0xffe3, 0xffe1))]:
-        linux['owned_window'](call.pid, key=key, modifiers=modifiers)
+    for name, key, modifiers in shortcuts:
+        if os.name == 'nt':
+            # Reuse the existing exact-PID native activation/occlusion checks.
+            # Send OS input only after the owned browser has foreground focus.
+            native_click(call.pid, .5, .5, 1, 1)
+            owner = wintypes.DWORD()
+            user.GetWindowThreadProcessId(user.GetForegroundWindow(), ctypes.byref(owner))
+            assert owner.value == call.pid, 'The exact native browser must own keyboard input'
+            assert not any(user.GetAsyncKeyState(code) & 0x8000 for code in
+                           (0x10, 0x11, 0x12, 0x5b, 0x5c, key)), 'Do not combine fixture input with held keys'
+            pressed = []
+            try:
+                for code in (*modifiers, key):
+                    user.keybd_event(code, 0, 0, 0)
+                    pressed.append(code)
+            finally:
+                for code in reversed(pressed):
+                    user.keybd_event(code, 0, 2, 0)
+        else:
+            linux['owned_window'](call.pid, key=key, modifiers=modifiers)
         deadline = time.monotonic() + (1.5 if locked else 15)
         while time.monotonic() < deadline:
             count = toolboxes()
@@ -381,14 +413,14 @@ def run(args):
             home = Path(name)
             with browser(binary, home / 'peer', {}, args.graphical) as peer:
                 inspect(peer, False)
-                if linux and args.graphical:
+                if args.graphical:
                     native_shortcuts(peer, False)
                 # The second true case reopens the same profile with permissive
                 # prefs again; malformed explicit restrictions must fail closed.
                 for index, value in enumerate([True, True, 'true', 1, None]):
                     with browser(binary, home / 'locked', {'fury:lockDevTools': value}, args.graphical) as target:
                         inspect(target, True)
-                        if index == 0 and linux and args.graphical:
+                        if index == 0 and args.graphical:
                             native_shortcuts(target, True)
                     inspect(peer, False)
                 with browser(binary, home / 'allowed', {'fury:lockDevTools': False}, args.graphical) as target:

@@ -49,9 +49,11 @@ Run native qualification against the exact compiled or staged executable:
 python3 -B core/verify/verify-gecko-policy.py --binary /path/to/camoufox --graphical
 ~~~
 
-The Linux verifier owns an authenticated X11 display and exercises real F12,
-Ctrl+Shift+I and requested RDP startup. Windows fixture descendants are admitted
-to an owned kill-on-close job before they can spawn. Both paths require normal
+The graphical verifier exercises real F12, Ctrl+Shift+I and requested RDP
+startup. Linux owns an authenticated X11 display. Windows reuses the exact-PID
+activation helper, checks foreground ownership and held keys before OS input,
+and admits fixture descendants to an owned kill-on-close job before they can
+spawn. Both paths require normal
 native Quit, page-script isolation and unchanged executable/native-library
 digests; a passing Linux run does not qualify a Windows build.
 

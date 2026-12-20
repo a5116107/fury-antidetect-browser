@@ -4710,6 +4710,38 @@ DevToolsStartup／Shim策略判断、初始化、工具箱／Browser Console，�
 书签导出限制、可信单次填充／退出擦除，以及最终双平台团队双客户端集成仍待完成。
 现有四项敏感限制启动前拒绝保持，原57项30已验／19部分／8待办不变。
 
+Windows接续实现仍复用单份源码：固定上游CI在Linux主机交叉编译Windows，故
+不因宿主PATH缺mozmake而判外部阻塞。不运行上游retarget／clean／checkpoint；
+以显式MOZCONFIG载入同一原base＋windows配置，独立目标对象目录，保留Linux
+原配置／对象／产物。Windows PGO按原win64任务与摘要下载到同一命名缓存，
+Rust1.95只补Windows目标std；Mozilla bootstrap固定SDK／Wine／工具链先配置
+预检，必要32位宿主依赖只装入自有容器，不改Docker／WSL／宿主服务。原LTO／
+PGO不缩减；候选通过编译仍须Windows真实原生入口及同核集成，之后才谈产品
+启用，安装／发布继续另行授权。若下载／SDK／配置失败保留准确错误及可复用
+缓存，不以运行原Windows发行包替代候选资格。
+
+SDK首次配置在get_vs.py下载阶段以RemoteDisconnected退出1（7m46s），未进入
+编译。原工具每次使用临时cache，失败后已下载包也被清除；诊断确认Python和
+curl对同一微软URL均存在间歇性断连，未修改代理或换来源。接续下载仅按原固定
+vs2026.yaml与逐包SHA256使用单份命名缓存、两路并发和有界尝试，再调用原
+get_vs.py解包／overlay；不伪造bootstrap索引，完整SDK经WINSYSROOT交给原
+configure复验。原Linux配置及产物继续保留。Windows原版真实F12／CtrlShiftI
+允许和独立prefs禁用对照通过，验证器仅向准确前台PID发送按键并检查按键未占用；
+prefs禁用只验证测试器的否定观察，不能作为原生候选限权资格。
+当前测试器新增外来前台／已按住键时零发键回归，Windows聚焦3项全通过，完整
+夹具两平台72项（Win跳过19／Linux跳过18），更新后Linux原生完整矩阵也通过。
+
+SDK下载阻塞已解除：361包由容器下载，其余6包在原失败后由宿主同地址取得，
+全部367个原始包逐一匹配原SHA256，复用同一缓存；没有更换地址、摘要或代理。
+原get_vs.py完成12316文件／7067981268逻辑字节的SDK解包与overlay。首次缓存
+注入只覆盖下载参数而未连接后续解包参数，报缺文件；改为仅在工具临时根借用
+指向已验缓存的目录链接后通过，临时根退出回收、源码／原解包实现未改。该失败
+与原网络失败各自保留。WINSYSROOT显式提供完整SDK后，原configure退出0：
+Clang22.1.8、Rust1.95、SDK10.0.28000、Wine和原Windows PGO／LTO均有效。
+原mach build -j4现已在独立Windows对象目录启动；构建未结束，不记作编译或
+Windows运行资格通过。原Linux源码配置、对象和已验运行包保留，四项启动前
+拒绝保持。构建句柄与解除条件记录STATE，日志与SDK逐包摘要保留既有产物目录。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、

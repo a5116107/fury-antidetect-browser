@@ -5646,3 +5646,30 @@ Windows验证器先将等待入场的launcher纳入自有kill-on-close Job，再
 
 最终Windows Agent还通过原发行Gecko的显式开发入口完整Cookie桥接、六键操作、
 端点恢复、取消／租约与普通退出回归；保留原核。该入口实测不替代Windows补丁核资格。
+
+
+## 2026-12-21 AG01：Windows原生验证输入与交叉构建阻塞解除
+
+继f15fc25完整同步用户Fork后继续Windows缺口，未把Linux资格当成跨平台完成。
+原验证器直接复用已有native_click准确PID／遮挡／前台检查，确认没有按住的组合键，
+再发送真实F12／CtrlShiftI，异常时释放已按下键。外来前台／已按住键回归零发键；
+聚焦3项通过，完整夹具Win／Linux72项分别跳过19／18。原Windows内核允许对照
+和单独prefs禁用对照通过，原版真正限权红测仍失败；不把prefs对照算原生资格。
+更新后的验证器在同一Linux候选上完整允许／拒绝／RDP／重开／Quit再次通过。
+
+固定上游支持Linux交叉构建Windows，宿主PATH无mozmake不构成外部阻塞。
+复用单份源／Clang，显式Windows MOZCONFIG＋独立目标obj，不改原Linux配置。
+原win64 PGO按任务／SHA核对，Rust1.95只补Windows std，32位宿主依赖只装自有
+容器。首次原get_vs.py配置因微软连接RemoteDisconnected在7m46s退出；
+临时下载目录在失败时清掉所有下载，未出现编译失败。保留原失败，按同一固定
+vs2026清单／SHA、单份缓存、2并发／2尝试补齐。361包由容器完成，6个失败包
+由宿主同地址取得且再次核对同一SHA后直接入缓存，无额外文件副本／新代理。
+
+全部367包通过摘要；原解包器产生12316文件／7067981268逻辑字节SDK和overlay。
+第一次内存注入只改下载cache参数，后续extract仍找临时cache而失败；改为仅
+让工具临时目录借用已验cache的链接，原源码／解包逻辑不变，成功后临时根回收。
+显式WINSYSROOT把完整SDK交原configure重验，Clang22.1.8／Rust1.95／
+SDK10.0.28000／Wine／原PGO／LTO全部通过，exit0。未伪造bootstrap索引。
+原mach build -j4已启动独立Windows目标；原始失败／最终源码、SDK／命令和句柄
+保留既有证据与STATE，编译结果／Windows原生资格尚待该真实构建，不提前关单。
+所有4项敏感限制保持拒绝，安装／数据／宿主服务不变。57父项总量保持。

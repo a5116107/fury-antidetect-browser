@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG01 §38.15.17: maintenance/dev-core fix verified; baseline red; Linux native + same staged-core Cookie/XPI/prefs PASS; Win original-core Cookie PASS. Offline19; Agent Win768/Linux779 (+2 ignored each); strict both; job2/fixture71 both PASS. Source-only owned Fork. Next Windows native build + remaining policies. Consumer7ddaf909; identities in original manifest. All4 gates stay. No install/data/deploy/WSL/Docker restart.AG04/09 await replies.
+AG01 §38.15.17:f15fc25 synced. Linux native/staged Cookie/XPI/prefs,Win orig Cookie PASS;Agent768/779+2ignored;strict both. SDK fixed:367hashes/extract12316files PASS;Windows configure86223 exit0. Windows build LIVE59102 (-j4,LTO/PGO),same source separate obj;consumer7ddaf909. Win shortcuts controls/guard + fixture72 both PASS. Next collect build/Win native/runtime. All4 gates stay;no install/data/deploy/WSL/Docker restart.AG04/09 wait.
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
