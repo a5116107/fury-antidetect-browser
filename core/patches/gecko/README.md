@@ -68,6 +68,23 @@ There is no page API, generic script evaluator, credential store or new port.
 The qualification-only system sandbox is not product authorization; team
 credential issuance/consumption and the final restrictions matrix remain open.
 
+`0305` adds immutable `fury:blockImages` and `fury:blockVideo` launch flags.
+Absent/false permits normal behavior; malformed explicit flags block. Native
+content policy covers image and image-set requests (including srcset/picture)
+and the internal video request type, without blocking independent audio.
+Video resource selection also rejects blob, MSE and srcObject consumption,
+including manual playback. It does not classify arbitrary fetch/XHR bytes or
+decrypt HTTPS traffic. A script can still fetch media bytes for its own use.
+
+`fury:mediaAllowedOrigins` accepts up to 100 exact HTTP(S) document origins,
+including scheme and port, not CDN resource domains or inherited top-frame
+permission. Cross-origin frames use their own principal; opaque principals
+receive no exception. Invalid list shapes/member types or oversized values
+grant no exception; strings must exactly match the canonical document origin.
+These are resource-saving controls, not a page-invisibility or host-owner
+security boundary. The dual-core product configuration/UI and team restrictions
+remain separate acceptance, specified in PRODUCT_MATURITY.md §38.25.3.
+
 Run native qualification against the exact compiled or staged executable:
 
 ~~~sh
@@ -82,8 +99,16 @@ spawn. Both paths require normal native Quit, page-script isolation and unchange
 executable/native-library/packed-module digests; a passing Linux run does not
 qualify a Windows build.
 
-The default verifies credentials and both policies. `--policy credential`,
-`--policy devtools` or `--policy data-export` selects a focused diagnostic run.
+The default verifies credentials, resource policy, DevTools and data-export
+controls. `--policy media`, `--policy credential`, `--policy devtools` or
+`--policy data-export` selects a focused diagnostic run.
+Resource checks use owned loopback origins with real request counts, image
+pixels, decoded media, a manual-play click, MSE and a generated canvas stream.
+They cover independent flags, exact-origin exceptions, cross-origin/opaque
+frames, malformed/bounded inputs, a concurrent unrestricted peer and normal
+Quit/reopen of the same profile and warmed resource URLs. No OS input ownership
+is needed for this headless resource matrix; fixture listeners and writable
+data are reclaimed after their consumers exit.
 Credential checks use only an owned loopback page, with a live unrestricted
 peer before/after a combined locked browser. They assert page/content-sandbox
 isolation, native setter/event counts, scope and mutation negatives, bounded

@@ -9,6 +9,7 @@ import argparse
 import contextlib
 import hashlib
 import http.server
+import io
 import json
 import os
 from pathlib import Path
@@ -17,10 +18,12 @@ import signal
 import socket
 import subprocess
 import sys
+import struct
 import threading
 import time
 import urllib.parse
 import uuid
+import wave
 
 ROOT = Path(__file__).resolve().parents[2]
 helpers = runpy.run_path(str(ROOT / 'tools/verify-front-proxy.py'))
@@ -160,7 +163,7 @@ def browser(binary, home, config, graphical, debug_port=None, loopback=False):
         'network.proxy.type': 1, 'network.proxy.http': '127.0.0.1',
         'network.proxy.http_port': 9, 'network.proxy.ssl': '127.0.0.1',
         'network.proxy.ssl_port': 9,
-        'network.proxy.no_proxies_on': '127.0.0.1' if loopback else '',
+        'network.proxy.no_proxies_on': '127.0.0.1,127.0.0.2' if loopback else '',
     }
     (profile / 'user.js').write_text(''.join(
         f'user_pref({json.dumps(key)}, {json.dumps(value)});\n' for key, value in prefs.items()), encoding='utf-8')
@@ -727,6 +730,284 @@ catch (_) { return true; }
         assert result['status'] == 'unverified' and outcome()['inputs'] == 1 and outcome()['changes'] == 0, mode
     print('GECKO_NATIVE_CREDENTIAL_TARGETS: PASS (same-turn changes/reverts; wrong origin/frame/document; readonly/hidden/OTP; revoke/expiry; event replacement; no retries)', flush=True)
 
+@contextlib.contextmanager
+def media_origins():
+    """Two real loopback origins with independent resource counts and states."""
+    video = (ROOT / 'core/verify/fixtures/bipbop_short_vp8.webm').read_bytes()
+    assert hashlib.sha256(video).hexdigest() == '90c398fd74200a9efbb15dcabdee061a3b90f6b4288c292c5bd950f5f20fec78'
+    pcm = io.BytesIO()
+    with wave.open(pcm, 'wb') as output:
+        output.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
+        output.writeframes(b'\0\0' * 8000)
+    audio = pcm.getvalue()
+    image = (b'BM' + struct.pack('<IHHI', 58, 0, 0, 54) +
+             struct.pack('<IiiHHIIiiII', 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0) + b'\0\0\xff\0')
+    lock = threading.Lock()
+    counts, states = {}, {}
+    origins = []
+    page = '''<!doctype html><meta charset="utf-8"><title>Owned resource policy</title>
+<style>#css{width:20px;height:20px;background-image:url('/image?rid=RID&kind=css')}</style>
+<link rel="preload" as="image" href="/image?rid=RID&kind=preload">
+<img id="picture" src="/image?rid=RID&kind=img"><img id="cross" src="PEER/image?rid=RID&kind=crossimg">
+<img id="responsive" srcset="/image?rid=RID&kind=srcset 1x">
+<picture><source srcset="PEER/image?rid=RID&kind=picture"><img id="pictureSet"></picture>
+<div id="css"></div><video id="video" muted preload="auto" poster="/image?rid=RID&kind=poster" src="/video?rid=RID&kind=video"></video>
+<video id="source" muted preload="auto"><source src="PEER/video?rid=RID&kind=source" type="video/webm"></video>
+<audio id="audio" preload="auto" src="/audio?rid=RID&kind=audio"></audio>
+<audio id="crossaudio" preload="auto" src="PEER/audio?rid=RID&kind=crossaudio"></audio>
+<video id="blob" muted preload="auto"></video><video id="mse" muted></video><video id="stream" muted></video>
+<button id="manual">Play manually</button><div id="frames"></div>
+<script>
+const watched=['video','source','audio','crossaudio','blob','mse','stream'];
+const played={};let blobURL,mediaURL;
+for(const id of watched){const e=document.getElementById(id);e.muted=true;
+ e.addEventListener('playing',()=>{played[id]=true;});}
+const attempts=[];
+document.getElementById('manual').onclick=()=>{
+ for(const id of watched){if(id==='mse'&&document.body.dataset.mse!=='true')continue;const e=document.getElementById(id);attempts.push(e.play().then(()=>true,()=>false));}
+ document.body.dataset.clicked='true';
+ Promise.all(attempts).then(()=>{document.body.dataset.playFinished='true';});
+};
+const canvas=document.createElement('canvas');canvas.width=canvas.height=16;
+const context=canvas.getContext('2d');let tick=0;
+const draw=()=>{context.fillStyle=(++tick%2)?'red':'blue';context.fillRect(0,0,16,16);};draw();
+const stream=canvas.captureStream(10);document.getElementById('stream').srcObject=stream;
+const streamTimer=setInterval(draw,100);
+const setup=(async()=>{
+ const bytes=await fetch('/blobdata?rid=RID&kind=blobfetch').then(r=>r.arrayBuffer());
+ blobURL=URL.createObjectURL(new Blob([bytes],{type:'video/webm'}));document.getElementById('blob').src=blobURL;
+ if(typeof MediaSource!=='undefined'&&MediaSource.isTypeSupported('video/webm; codecs="vp8, vorbis"')){
+  const media=new MediaSource();mediaURL=URL.createObjectURL(media);document.getElementById('mse').src=mediaURL;
+  media.addEventListener('sourceopen',async()=>{
+   const data=await fetch('/msedata?rid=RID&kind=msefetch').then(r=>r.arrayBuffer());
+   const buffer=media.addSourceBuffer('video/webm; codecs="vp8, vorbis"');buffer.addEventListener('updateend',()=>media.endOfStream(),{once:true});buffer.appendBuffer(data);
+  },{once:true});document.body.dataset.mse='true';
+ }
+ await fetch('/probe?rid=RID&kind=fetch');document.body.dataset.setup='true';
+})();
+if(!location.search.includes('frame=1')){
+ const f=document.createElement('iframe');f.src='PEER/page?rid=RID_frame&frame=1';document.getElementById('frames').append(f);
+ const opaque=document.createElement('iframe');opaque.sandbox='allow-scripts';opaque.src='/page?rid=RID_opaque&frame=1';document.getElementById('frames').append(opaque);
+}
+function report(){
+ const r={};for(const id of watched){const e=document.getElementById(id);r[id]={metadata:e.readyState>0,played:!!played[id],error:e.error?.code||0};}
+ r.image=document.getElementById('picture').naturalWidth;r.crossimage=document.getElementById('cross').naturalWidth;
+  r.srcset=document.getElementById('responsive').naturalWidth;r.picture=document.getElementById('pictureSet').naturalWidth;
+  r.setup=document.body.dataset.setup==='true';r.playFinished=document.body.dataset.playFinished==='true';r.mseSupported=document.body.dataset.mse==='true';
+ document.body.dataset.result=JSON.stringify(r);fetch('/state?rid=RID',{method:'POST',body:JSON.stringify(r)});
+}
+setInterval(report,100);
+window.addEventListener('pagehide',()=>{clearInterval(streamTimer);stream.getTracks().forEach(t=>t.stop());if(blobURL)URL.revokeObjectURL(blobURL);if(mediaURL)URL.revokeObjectURL(mediaURL);});
+</script>'''
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            parsed = urllib.parse.urlparse(self.path)
+            args = urllib.parse.parse_qs(parsed.query)
+            rid, kind = args.get('rid', [''])[0], args.get('kind', [''])[0]
+            if parsed.path != '/page':
+                with lock:
+                    key = (self.server.server_address[0], rid, kind)
+                    counts[key] = counts.get(key, 0) + 1
+            if parsed.path == '/page':
+                peer = origins[1 if self.server.server_address[0] == '127.0.0.1' else 0]
+                body, content_type = page.replace('PEER', peer).replace('RID', rid).encode(), 'text/html'
+            elif parsed.path in ('/video', '/blobdata', '/msedata'):
+                body, content_type = video, 'video/webm'
+            elif parsed.path == '/audio':
+                body, content_type = audio, 'audio/wav'
+            elif parsed.path == '/image':
+                body, content_type = image, 'image/bmp'
+            elif parsed.path == '/probe':
+                body, content_type = b'ordinary fetch', 'text/plain'
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store' if parsed.path in ('/page', '/probe') else 'public,max-age=3600')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            with contextlib.suppress(OSError):
+                self.wfile.write(body)
+        def do_POST(self):
+            args = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            size = int(self.headers['Content-Length'])
+            assert 0 < size < 8000
+            value = json.loads(self.rfile.read(size))
+            with lock:
+                states[(self.server.server_address[0], args['rid'][0])] = value
+            self.send_response(204)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+        def log_message(self, *args):
+            pass
+    servers, threads = [], []
+    try:
+        for host in ('127.0.0.1', '127.0.0.2'):
+            server = http.server.ThreadingHTTPServer((host, 0), Handler)
+            server.daemon_threads = True
+            servers.append(server)
+            origins.append(f'http://{host}:{server.server_port}')
+        for server in servers:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            threads.append(thread)
+        yield origins, counts, states, lock
+    finally:
+        for server in servers[:len(threads)]:
+            server.shutdown()
+        for server in servers:
+            server.server_close()
+        for thread in threads:
+            thread.join(timeout=3)
+            assert not thread.is_alive(), 'Owned media origin thread released'
+
+
+def inspect_media(call, fixture, blocked_images, blocked_video, frame_images=None, frame_video=None,
+                  *, rid=None, cache_reopen=False, opaque_images=None, opaque_video=None):
+    origins, counts, states, lock = fixture
+    rid = rid or str(uuid.uuid4())
+    frame_images = blocked_images if frame_images is None else frame_images
+    frame_video = blocked_video if frame_video is None else frame_video
+    opaque_images = blocked_images if opaque_images is None else opaque_images
+    opaque_video = blocked_video if opaque_video is None else opaque_video
+    with lock:
+        before = dict(counts)
+        for host, suffix in (('127.0.0.2', '_frame'), ('127.0.0.1', '_opaque')):
+            states.pop((host, rid + suffix), None)
+    call('Marionette:SetContext', {'value': 'content'})
+    call('WebDriver:Navigate', {'url': origins[0] + '/page?rid=' + rid})
+    deadline = time.monotonic() + 15
+    while not evaluate(call, "return document.body.dataset.setup==='true';"):
+        assert time.monotonic() < deadline, 'Owned media fixture setup finished'
+        time.sleep(.05)
+    element = call('WebDriver:FindElement', {'using': 'css selector', 'value': '#manual'})['value']
+    call('WebDriver:ElementClick', {'id': element['element-6066-11e4-a52e-4f735466cecf']})
+    assert evaluate(call, "return document.body.dataset.clicked==='true';"), 'Actual native manual-play click delivered'
+
+    def ready(state, images, video, manual):
+        if not state or not state.get('setup'):
+            return False
+        if not all(bool(state.get(kind)) != images for kind in ('image', 'crossimage', 'srcset', 'picture')):
+            return False
+        media = ['video', 'source', 'blob', 'stream'] + (['mse'] if state.get('mseSupported') else [])
+        if not all(state.get(kind, {}).get('error') if video else state.get(kind, {}).get('metadata') for kind in media):
+            return False
+        if not all(state.get(kind, {}).get('metadata') for kind in ('audio', 'crossaudio')):
+            return False
+        return not manual or (state.get('playFinished') and
+                              all(state.get(kind, {}).get('played') for kind in
+                                  ['audio', 'crossaudio'] + ([] if video else media)))
+
+    deadline = time.monotonic() + 15
+    while True:
+        raw = evaluate(call, "return document.body.dataset.result||'{}';")
+        result = json.loads(raw)
+        with lock:
+            frame = states.get(('127.0.0.2', rid + '_frame'))
+            opaque = states.get(('127.0.0.1', rid + '_opaque'))
+        if (ready(result, blocked_images, blocked_video, True) and
+                ready(frame, frame_images, frame_video, False) and
+                ready(opaque, opaque_images, opaque_video, False)):
+            break
+        assert time.monotonic() < deadline, ('Owned media states ready', result, frame, opaque)
+        time.sleep(.05)
+    time.sleep(.3)
+
+    def requests(suffix, kinds):
+        return {kind: sum(n - before.get((host, key, item), 0)
+                          for (host, key, item), n in counts.items() if key == rid + suffix and item == kind)
+                for kind in kinds}
+
+    with lock:
+        observed = requests('', ('img', 'crossimg', 'srcset', 'picture', 'css', 'preload', 'poster',
+                                 'video', 'source', 'audio', 'crossaudio', 'blobfetch', 'msefetch', 'fetch'))
+        child_counts = requests('_frame', ('img', 'srcset', 'picture', 'video', 'audio'))
+        opaque_counts = requests('_opaque', ('img', 'srcset', 'picture', 'video', 'audio'))
+    for kind in ('img', 'crossimg', 'srcset', 'picture', 'css', 'preload', 'poster'):
+        if blocked_images or not cache_reopen:
+            assert (observed[kind] == 0) == blocked_images, ('Image load decision', kind, observed)
+    assert all(bool(result[kind]) != blocked_images for kind in ('image', 'crossimage', 'srcset', 'picture')), ('Actual image pixels', result)
+    for kind in ('video', 'source'):
+        if blocked_video or not cache_reopen:
+            assert (observed[kind] == 0) == blocked_video, ('Video load decision', kind, observed)
+    for kind in ('video', 'source', 'blob', 'stream'):
+        assert result[kind]['metadata'] != blocked_video and result[kind]['played'] != blocked_video, ('Actual video consumption', kind, result)
+    assert observed['fetch'] > 0, ('Ordinary fetch preserved', observed)
+    if not cache_reopen:
+        assert all(observed[kind] > 0 for kind in ('audio', 'crossaudio', 'blobfetch')), observed
+    assert result['audio']['played'] and result['crossaudio']['played'], ('Standalone audio preserved', result)
+    if result['mseSupported']:
+        if blocked_video or not cache_reopen:
+            assert (observed['msefetch'] == 0) == blocked_video, ('MSE resource selection', observed)
+        assert result['mse']['played'] != blocked_video, ('MSE playback', result)
+    for label, subset, images, video in (('Frame', child_counts, frame_images, frame_video),
+                                          ('Opaque', opaque_counts, opaque_images, opaque_video)):
+        for kind in ('img', 'srcset', 'picture'):
+            if images or not cache_reopen:
+                assert (subset[kind] == 0) == images, (label + ' images', subset)
+        if video or not cache_reopen:
+            assert (subset['video'] == 0) == video, (label + ' video', subset)
+        if not cache_reopen:
+            assert subset['audio'] > 0, (label + ' standalone audio', subset)
+    print('GECKO_NATIVE_MEDIA: PASS ' + json.dumps(dict(images_blocked=blocked_images, video_blocked=blocked_video,
+          audio_played=True, cache_reopen=cache_reopen, requests=observed, frame_requests=child_counts,
+          opaque_requests=opaque_counts), sort_keys=True), flush=True)
+    return observed
+
+
+def media_matrix(binary, home, graphical):
+    with media_origins() as fixture:
+        origins = fixture[0]
+        with browser(binary, home / 'media-peer', {}, graphical, loopback=True) as peer:
+            inspect_media(peer, fixture, False, False)
+            cases = [
+                ({'fury:blockImages': True}, True, False, None, None),
+                ({'fury:blockVideo': True}, False, True, None, None),
+                ({'fury:blockImages': True, 'fury:blockVideo': True}, True, True, None, None),
+                ({'fury:blockImages': False, 'fury:blockVideo': False}, False, False, None, None),
+                ({'fury:blockImages': 'false', 'fury:blockVideo': 0}, True, True, None, None),
+            ]
+            cases.extend(({'fury:blockImages': value, 'fury:blockVideo': value}, True, True, None, None)
+                         for value in (None, {}, []))
+            for allowed, images, video, frame_images, frame_video in [
+                ([origins[0]], False, False, True, True),
+                ([origins[1]], True, True, False, False),
+                ([origins[0], origins[1]], False, False, False, False),
+                ([origins[0] + '/'], True, True, None, None),
+                ([origins[0].replace('http:', 'https:')], True, True, None, None),
+                ([origins[0] + '.invalid'], True, True, None, None),
+                ([origins[0].rsplit(':', 1)[0] + ':1'], True, True, None, None),
+                ([origins[0] + '\0suffix'], True, True, None, None),
+                ([origins[0], 7], True, True, None, None),
+                ([origins[0], 'x' * 2049], True, True, None, None),
+                (origins[0], True, True, None, None),
+                (None, True, True, None, None),
+                ([origins[0]] * 100, False, False, True, True),
+                ([origins[0]] * 101, True, True, None, None),
+            ]:
+                cases.append(({'fury:blockImages': True, 'fury:blockVideo': True, 'fury:mediaAllowedOrigins': allowed}, images, video, frame_images, frame_video))
+            for index, (config, images, video, frame_images, frame_video) in enumerate(cases):
+                with browser(binary, home / 'media-target', config, graphical, loopback=True) as target:
+                    inspect_media(target, fixture, images, video, frame_images, frame_video,
+                                  opaque_images=config.get('fury:blockImages', False) is not False,
+                                  opaque_video=config.get('fury:blockVideo', False) is not False)
+                if index in (1, len(cases) - 1):
+                    inspect_media(peer, fixture, False, False)
+            # Use the very same profile and resource URLs across normal Quit.
+            # New request IDs would test reopening, not a warmed media cache.
+            rid = str(uuid.uuid4())
+            for index, restricted in enumerate((False, True, False)):
+                with browser(binary, home / 'media-target',
+                             {'fury:blockImages': restricted, 'fury:blockVideo': restricted},
+                             graphical, loopback=True) as target:
+                    observed = inspect_media(target, fixture, restricted, restricted, rid=rid,
+                                             cache_reopen=index > 0)
+                    if index == 2:
+                        assert observed['img'] == 0 and observed['srcset'] == 0, ('Actual warmed image cache reused', observed)
+
+
 def remote_listener(port, locked):
     deadline = time.monotonic() + (1.5 if locked else 15)
     while True:
@@ -763,6 +1044,10 @@ def run(args):
     try:
         with helpers['fixture_home']('fury-gecko-policy-') as name:
             home = Path(name)
+            if args.policy in ('all', 'media'):
+                media_matrix(binary, home, args.graphical)
+                if args.policy == 'media':
+                    return
             if args.policy in ('all', 'credential'):
                 with credential_origin() as origin:
                     with browser(binary, home / 'credential-peer', {}, args.graphical, loopback=True) as peer:
@@ -828,7 +1113,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--graphical', action='store_true')
-    parser.add_argument('--policy', choices=('all', 'devtools', 'data-export', 'credential'), default='all')
+    parser.add_argument('--policy', choices=('all', 'devtools', 'data-export', 'credential', 'media'), default='all')
     args = parser.parse_args()
     with linux['native_display'](True, manager=args.graphical) if linux else contextlib.nullcontext():
         run(args)

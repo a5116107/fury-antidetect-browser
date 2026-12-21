@@ -6452,8 +6452,8 @@ AG14 Linux子任务在04758b8完成并同步用户Fork后，继续原AG15，不�
   凭据显示、手动TOTP、正常启动和既有MCP／AI权限保持；不新增第二份秘密库存。
 
 复用检索按要求先调用AIGC Radar · aigcnews.cn，OAuth transport返回HTTP发送错误，
-没有取得可用项目，也没有作出引入依赖／架构采用决定。本节依据上述当前源码，
-媒体技术选型及完整设计尚未完成；不将检索失败写成不可能实现，不增加临时兼容层。
+没有取得可用项目，也没有作出引入依赖／架构采用决定。该次检索阶段未完成媒体选型，
+后续原生合同与资格见§38.25.3；不将检索失败视为实现结论，不增加临时兼容层。
 新原生界面编码前仍须完成原位UI参考检索和完整技术合同。AG15继续pending，
 媒体／例外和可信填充资格与实现owner为开发者，无媒体语义用户等待。全局仍57=30V／19P／8pending。
 
@@ -6695,6 +6695,77 @@ Windows失败体检样本`%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8
 实际3files／539536B；所属测试进程已退出，原生删除在命令执行前被宿主策略拦截，
 未换工具、move或重试。由宿主／操作者解除原删除限制。历史Gecko保护根仍10files／
 9869847B，原memory／team等拒删根及未知所有者不动；Git干净不等于全部磁盘已释放。
+
+#### 38.25.3 Gecko原生省流量子能力合同（2026-12-22）
+
+先交付AG15的原生Gecko资源策略子能力，沿固定159源码／原对象／两OS候选和原
+verify-gecko-policy.py扩展，不新增代理、TLS解密、依赖、schema或平行执行器。
+此子能力不代表双核配置／原生UI／团队填充已完成；不触碰正式内核／真实数据、
+Docker／WSL状态或四项敏感启动拒绝。已有项目检索无直接可用项，未采纳新项目。
+
+- 0305维护MPL原生补丁，immutable CAMOU_CONFIG独立blockImages／blockVideo，
+  默认关闭，显式畸形布尔值按阻断处理。nsContentPolicy用内部分类拦图片／视频
+  请求，音频分类不拦；HTMLMediaElement资源选择入口再拒绝视频，包括source／
+  blob／MSE及srcObject，手动play不恢复。不是隐藏元素／仅禁自动播放／后缀猜测。
+- mediaAllowedOrigins为至多100条准确HTTP(S) origin，使用加载文档principal，
+  不是待下载资源的域名；同文档跨源图片／视频受同一规则。跨源iframe按自己的
+  文档origin独立判断，不因顶层放行自动扩大。无通配符／子域继承，协议／端口
+  精确，不把opaque／缺失principal当例外。无效例外只收紧、不放开；系统UI不拦。
+- 这是浏览器分类资源与视频消费控制，不宣称识别任意fetch/XHR下载的字节内容：
+  脚本自行下载MSE片段仍可能产生流量，但被阻断的视频不播放；不为消除这些流量
+  扩大到禁全部网络或独立音频。内嵌data图片不产生网络，UI不得承诺省下该流量。
+- 验证先在旧实际候选复现缺口，再构建两OS原候选；自有双loopback来源按请求
+  ID计数img／CSS／preload／poster／video／source／音频、跨源资源与frame，检测
+  真正媒体状态、手动播放、重开、cache、异常配置／origin、活动peer隔离与原生
+  Quit。生成BMP／WAV无依赖，视频用固定Firefox测试素材并保留来源／许可／摘要。
+- 原native all、Cookie／签名XPI／saved prefs按改动范围复验，原fixture suite
+  覆盖新分支及拒绝断言；保留首败／最终日志、8文件manifest与独立证据字段。
+  源码／对象／候选为复用缓存，loopback／browser／Job／显示及临时数据退出回收。
+
+审阅：例外是文档来源级别而非资源域名白名单，避免放行CDN而扩大所有页面；
+API／UI以后必须复用同一语义。原生层不提供网页修改策略接口，正常页面可以感知
+资源被拒绝；该省流量功能不是反检测或内容安全边界。Chromium原生层／配置UI
+仍保留原父验收，不拿Gecko子能力替代。此合同在实现前保存，实际资格如下。
+
+实际实现沿0305：复用`nsContentUtils::IsImageType`同时覆盖IMAGE与IMAGESET，
+后者是srcset／picture的独立原生分类，不把只拦普通img当禁图完成；内部VIDEO与
+HTMLMediaElement资源选择双入口同时处理网络与blob／MSE／srcObject。例外按完整
+origin长度及字节匹配，嵌入NUL不截断匹配；无网页策略修改接口，音频分类不联动。
+
+旧Windows候选实测开启禁图仍下载图片，首败保存在`ag15-media-windows-red.log`。
+首个构建暴露MaskConfig include边界、159 principal API及枚举命名空间错误，均按
+固定源码修复后重编；Windows一次子目录命令明确忽略目录，保留该exit0但不计编译。
+修正为allow-subdirectory-build后实际编译通过，最终两OS仍用原PGO／full-LTO进行
+完整增量构建与stage-package，Linux19m54s／Windows20m50s；未降级构建选项。
+宿主挂载不支持copy2保留时间戳，首次刷新在utime报错；改用内容复制并逐项比较原
+stage与唯一Windows候选8文件摘要，无删除、额外候选或正式安装内核替换。
+
+两OS原`--policy media`均28次观察通过：独立／组合／畸形flags，文档A／B／两者
+例外，协议／端口／后缀／NUL／null／混合类型／长度及100／101项边界；跨源及opaque
+frame、img／CSS／preload／poster／srcset／picture、source／blob／MSE／canvas
+srcObject，真正手动点击与播放状态；独立音频保持。缓存验收严格使用同一环境和
+同一资源URL，允许预热→阻断重开→再允许重开；最终图片命中缓存零新请求，而
+阻断期既无图片像素也无视频消费，普通fetch保留。活动peer前后保持未受限。
+
+Linux原生graphical all完整通过：媒体28、单次凭据3、导出18、DevTools17、
+RDP2、F12／CtrlShiftI合计6；Cookie六身份／签名XPI管理重开移除／saved prefs
+各沿原入口对同核复验通过。Windows同核Cookie／XPI／prefs与headless all也
+全部通过（媒体28／凭据3／导出18／DevTools17／RDP2），正常Quit与全部Job
+remaining=0且无强制清理；不把Linux输入验收算成Windows快捷键复验，本轮不
+占用宿主鼠标键盘。
+
+原fixture suite扩展为85项，Windows19／Linux20按平台跳过、其余通过；新增
+断言负例、矩阵选路、真实双origin成功／异常／部分bind失败清理，原导出／凭据
+断言保留。原applier Linux19项全过；Windows2项过／17 POSIX项跳过，期间发现
+并完成UTF-8读取修复e0ad689，不以跳过冒充原生执行。Ruff E9／F、hunk与重复
+创建校验通过；真实loopback、Job、display及环境scratch由原finally回收。
+
+完整命令、独立native_media_policy_qualification字段与8文件／4补丁摘要复用
+`dist-win/gecko-control-scope-artifacts.json`；旧DevTools／导出／凭据资格不改绑到
+新字节，原始首败和最终日志同根保留。正式内核、数据、Agent四项敏感拒绝不变；
+Chromium源码当前缺BUILD.gn／chrome/VERSION，不能将Gecko候选视为双核产品。
+AG15仍pending：Chromium原生能力、Agent／配置UI、团队凭据与最终集成由开发者
+继续，用户已委托的媒体规则无新等待；全局57=30V／19P／8pending不变。
 
 ### 38.26 AG17 多地址连接就绪性修复合同（2026-12-20）
 

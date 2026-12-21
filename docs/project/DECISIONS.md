@@ -5832,3 +5832,27 @@ PatchValidationTests.check显式固定子进程PYTHONIOENCODING与父读取为UT
 不改补丁校验结果、标准负例或POSIX入口跳过规则。修复后Windows2项通过／17项
 按平台跳过，原Docker内Linux19项全过；首败与最终日志保留，不能用Windows跳过
 替代POSIX执行。此修复不改变内核、Agent、正式安装或用户数据。
+
+## 2026-12-22 AG15 Gecko原生资源策略资格
+
+0305按immutable CAMOU_CONFIG在原nsContentPolicy和HTMLMediaElement资源选择
+拦图片／视频，独立音频保持，准确加载文档origin例外不继承顶层／资源域名，
+opaque不获例外。Firefox159的srcset／picture属于IMAGESET，必须复用
+IsImageType覆盖；只比较TYPE_IMAGE会漏拦。blob／MSE／srcObject在消费入口
+拒绝，不为拦任意fetch而扩大禁全部网络，也不承诺拆出音视频复用资源的音轨。
+
+原Windows候选禁图真实red保留，两OS原对象与PGO／full-LTO重建／打包后
+各28次媒体观察和all、Cookie／签名XPI／偏好复验通过，详见PM38.25.3及原
+证据索引独立native_media_policy_qualification。缓存先用同URL同环境预热，
+阻断重开时零像素／零视频消费，再放开重开实际命中图片缓存；不是新URL重开。
+跨源和opaque iframe、混合畸形／NUL／100／101项和音频保持同时验证。
+
+Windows目录编译的首次exit0明确忽略子目录，不当编译证据；真实目录编译
+及最终20m50s原full-LTO均通过。宿主mount的copy2 utime失败仅是元数据
+保留不受支持，按内容复制并逐项比对8文件，不触碰历史删除保护或正式内核。
+新增双origin夹具部分bind失败不能shutdown尚未serve的server，否则死锁；
+仅shutdown已启动线程对应server，所有listener仍close，成功／异常负例通过。
+
+Gecko资格不是双核产品开通，Chromium源码缺BUILD.gn／chrome/VERSION，
+Agent／UI与团队凭据、四项限制最终资格保留；不改正式数据、core pin或安装。
+Linux本轮含真实快捷键，Windowsall无宿主输入，不宣称重跑Windows快捷键。

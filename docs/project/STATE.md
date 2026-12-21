@@ -1,7 +1,8 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;local app update authorized.57=30V/19P/8pending.
-PM38.15.19/38.29.2 done:c2d521e code installed;native2OS+Win770/Linux781+strict0;NSIS0/UI/MCP/vault/2core fill/reopen PASS,all16tables+76554files+57vault unchanged.Next AG15 media technical contract/internal load-type qualification;rule delegated,no user wait.4gates stay;no team/core/data/deploy/WSL/Docker change.Owned update scratch removed;rollback/cache retained.
+PM38.29.2 installed c2d521e;UTF8 fix e0ad689 synced.AG15 0305 Gecko subtask VERIFIED(PM38.25.3):bothOS build/stage,28 media+all,Cookie/XPI/prefs PASS;Linux graphical/Win headless.Fixture85 bothOS(platform skips19/20);applier19 Linux PASS.Independent media identity saved.Next original Agent/config media contract+Chromium source recovery;AG15 remains pending.No install/data/deploy/WSL/Docker change;4gates stay.
+
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -67,7 +68,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
   AG15 local one-shot fill bothOS/cores verified (§38.25.2); team trusted fill
-  depends AG01; media/site exceptions rule delegated (§38.25),implementation open.
+  depends AG01;Gecko media bothOS qualified (§38.25.3);Chromium/config/UI open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.

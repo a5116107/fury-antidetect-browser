@@ -21,6 +21,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.request
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -135,7 +136,7 @@ class NativePolicyExportAssertionsTests(unittest.TestCase):
             binary = Path(name) / ('camoufox.exe' if os.name == 'nt' else 'camoufox')
             binary.write_bytes(b'owned executable identity fixture')
             binary.with_name('xul.dll' if os.name == 'nt' else 'libxul.so').write_bytes(b'owned library identity fixture')
-            for policy in ('all', 'devtools', 'data-export', 'credential'):
+            for policy in ('all', 'devtools', 'data-export', 'credential', 'media'):
                 launches = []
                 loopbacks = []
 
@@ -146,12 +147,13 @@ class NativePolicyExportAssertionsTests(unittest.TestCase):
                     yield Mock()
 
                 exports, devtools, keys, remote = Mock(), Mock(), Mock(), Mock()
-                credentials = Mock()
+                credentials, media = Mock(), Mock()
                 with self.subTest(policy=policy), patch.dict(run.__globals__, browser=browser,
                         inspect_exports=exports, inspect=devtools, native_shortcuts=keys,
-                        remote_listener=remote, inspect_credential_targets=credentials,
+                        remote_listener=remote, inspect_credential_targets=credentials, media_matrix=media,
                         credential_origin=lambda: contextlib.nullcontext('http://127.0.0.1:12345')), patch('builtins.print'):
                     run(SimpleNamespace(binary=binary, graphical=True, policy=policy))
+                self.assertEqual(media.call_count, 1 if policy in ('all', 'media') else 0)
                 self.assertEqual(credentials.call_count, 3 if policy in ('all', 'credential') else 0)
                 self.assertTrue(all(row.args[1] == 'http://127.0.0.1:12345' for row in credentials.call_args_list))
                 self.assertTrue(all(enabled == name.startswith('credential-') for name, enabled in loopbacks))
@@ -160,7 +162,7 @@ class NativePolicyExportAssertionsTests(unittest.TestCase):
                     ('credential-peer', {}),
                     ('credential-target', {'fury:lockDataExport': True, 'fury:lockDevTools': True}),
                 ] if policy in ('all', 'credential') else [])
-                if policy == 'credential':
+                if policy in ('credential', 'media'):
                     for check in (exports, devtools, keys, remote):
                         check.assert_not_called()
                     continue
@@ -172,6 +174,149 @@ class NativePolicyExportAssertionsTests(unittest.TestCase):
                 self.assertEqual(locked, [] if policy == 'devtools' else [True, True, 'true', 1, None, {}, []])
                 combined = [config for name, config in launches if name == 'combined-locked']
                 self.assertEqual(combined, [{'fury:lockDataExport': True, 'fury:lockDevTools': True}] if policy == 'all' else [])
+
+
+class NativePolicyMediaTests(unittest.TestCase):
+    def setUp(self):
+        self.module = runpy.run_path(str(Path(__file__).resolve().parent.parent /
+                                        'core/verify/verify-gecko-policy.py'))
+
+    def test_origins_serve_fixed_media_and_release_listeners_on_success_and_failure(self):
+        origin = self.module['media_origins']
+        server_module = self.module['http'].server
+        factory = server_module.ThreadingHTTPServer
+        for fail in (False, True):
+            servers = []
+            def create(*args, **kwargs):
+                server = factory(*args, **kwargs)
+                servers.append(server)
+                return server
+            expectation = self.assertRaisesRegex(RuntimeError, 'owned media failure') if fail else contextlib.nullcontext()
+            with self.subTest(failure=fail), patch.object(server_module,
+                    'ThreadingHTTPServer', side_effect=create), expectation:
+                with origin() as (origins, counts, states, lock):
+                    for host, url in zip(('127.0.0.1', '127.0.0.2'), origins):
+                        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                        for path, signature in (('/page', b'<!doctype html>'), ('/image', b'BM'),
+                                                ('/audio', b'RIFF'), ('/video', b'\x1aE\xdf\xa3')):
+                            with opener.open(url + path + '?rid=fixture&kind=owned', timeout=3) as response:
+                                body = response.read()
+                                self.assertTrue(body.startswith(signature))
+                                if path == '/page':
+                                    self.assertIn(b'srcset=', body)
+                                    self.assertIn(b'captureStream', body)
+                                    self.assertIn(b"opaque.sandbox='allow-scripts'", body)
+                        request = urllib.request.Request(url + '/state?rid=fixture',
+                                                         data=b'{"owned":true}', method='POST')
+                        with opener.open(request, timeout=3) as response:
+                            self.assertEqual(response.status, 204)
+                        with lock:
+                            self.assertEqual(counts[(host, 'fixture', 'owned')], 3)
+                            self.assertEqual(states[(host, 'fixture')], {'owned': True})
+                    if fail:
+                        raise RuntimeError('owned media failure')
+            for server in servers:
+                self.assertEqual(server.fileno(), -1)
+                with self.assertRaises(OSError):
+                    socket.create_connection(server.server_address, timeout=.2)
+
+    def test_partial_listener_setup_closes_unstarted_server_without_shutdown_deadlock(self):
+        origin = self.module['media_origins']
+        server_module = self.module['http'].server
+        factory = server_module.ThreadingHTTPServer
+        servers = []
+        def create(*args, **kwargs):
+            if servers:
+                raise OSError('second owned bind failed')
+            server = factory(*args, **kwargs)
+            servers.append(server)
+            return server
+        with patch.object(server_module, 'ThreadingHTTPServer', side_effect=create), \
+                self.assertRaisesRegex(OSError, 'second owned bind failed'):
+            with origin():
+                self.fail('Partial setup must not yield')
+        self.assertEqual(servers[0].fileno(), -1)
+
+    def observe(self, images, video, *, result_change=None, count_change=None, cache_reopen=False):
+        inspect = self.module['inspect_media']
+        origins = ['http://127.0.0.1:12345', 'http://127.0.0.2:23456']
+        rid = 'same-cache-url'
+        counts, states = {}, {}
+        def state():
+            value = dict.fromkeys(('image', 'crossimage', 'srcset', 'picture'), 0 if images else 1)
+            value.update(setup=True, playFinished=True, mseSupported=True)
+            value.update({kind: dict(metadata=not video, played=not video, error=4 if video else 0)
+                          for kind in ('video', 'source', 'blob', 'mse', 'stream')})
+            value.update({kind: dict(metadata=True, played=True, error=0) for kind in ('audio', 'crossaudio')})
+            return value
+        result = state()
+        if result_change:
+            result_change(result)
+        def native(method, args):
+            if method == 'WebDriver:Navigate':
+                for host, suffix in (('127.0.0.1', ''), ('127.0.0.2', '_frame'), ('127.0.0.1', '_opaque')):
+                    for kind in ('img', 'crossimg', 'srcset', 'picture', 'css', 'preload', 'poster', 'video',
+                                 'source', 'msefetch', 'audio', 'crossaudio', 'blobfetch', 'fetch'):
+                        denied = images if kind in ('img', 'crossimg', 'srcset', 'picture', 'css', 'preload', 'poster') else \
+                                 video if kind in ('video', 'source', 'msefetch') else False
+                        counts[(host, rid + suffix, kind)] = 0 if denied or (cache_reopen and kind != 'fetch') else 1
+                    states[(host, rid + suffix)] = state()
+                if count_change:
+                    count_change(counts)
+            return {'value': {'element-6066-11e4-a52e-4f735466cecf': 'owned-button'}}
+        call = Mock(side_effect=native)
+        def evaluate(_call, script):
+            return json.dumps(result) if 'dataset.result' in script else True
+        ticks = iter(range(0, 200, 20))
+        with patch.dict(inspect.__globals__, evaluate=evaluate), patch.object(time, 'sleep'), \
+                patch.object(time, 'monotonic', side_effect=lambda: next(ticks)), patch('builtins.print'):
+            observed = inspect(call, (origins, counts, states, threading.Lock()), images, video,
+                               rid=rid, cache_reopen=cache_reopen)
+        self.assertIn(unittest.mock.call('WebDriver:ElementClick', {'id': 'owned-button'}), call.call_args_list)
+        return observed
+
+    def test_media_assertions_accept_independent_flags_and_real_cache_reopen(self):
+        for images, video in ((False, False), (True, False), (False, True), (True, True)):
+            for cached in (False, True):
+                with self.subTest(images=images, video=video, cached=cached):
+                    self.observe(images, video, cache_reopen=cached)
+
+    def test_media_assertions_reject_network_leaks_pixels_playback_and_missing_audio(self):
+        changes = [dict(count_change=lambda rows: rows.update({('127.0.0.1', 'same-cache-url', 'srcset'): 1})),
+                   dict(result_change=lambda result: result.update(srcset=1)),
+                   dict(result_change=lambda result: result['stream'].update(played=True)),
+                   dict(result_change=lambda result: result['blob'].update(metadata=True)),
+                   dict(result_change=lambda result: result['audio'].update(played=False)),
+                   dict(count_change=lambda rows: rows.update({('127.0.0.1', 'same-cache-url_opaque', 'video'): 1}))]
+        for change in changes:
+            for cached in (False, True):
+                with self.subTest(change=change, cached=cached), self.assertRaises(AssertionError):
+                    self.observe(True, True, cache_reopen=cached, **change)
+        with self.assertRaises(AssertionError):
+            self.observe(False, False, result_change=lambda result: result['mse'].update(played=False))
+
+    def test_media_matrix_keeps_origin_boundaries_and_reopens_the_same_cached_urls(self):
+        matrix = self.module['media_matrix']
+        origins = ['http://127.0.0.1:12345', 'http://127.0.0.2:23456']
+        launches = []
+        @contextlib.contextmanager
+        def browser(_binary, home, config, _graphical, loopback=False):
+            self.assertTrue(loopback)
+            launches.append((home, config))
+            yield Mock()
+        inspector = Mock(return_value={'img': 0, 'srcset': 0})
+        with patch.dict(matrix.__globals__, media_origins=lambda: contextlib.nullcontext((origins, {}, {}, None)),
+                        browser=browser, inspect_media=inspector):
+            matrix(Path('owned-binary'), Path('owned-home'), False)
+        allowed = [config.get('fury:mediaAllowedOrigins') for _, config in launches]
+        for value in ([origins[0]], [origins[1]], origins, [origins[0] + '\0suffix'],
+                      [origins[0], 7], [origins[0], 'x' * 2049], [origins[0]] * 100, [origins[0]] * 101):
+            self.assertIn(value, allowed)
+        self.assertEqual([config['fury:blockVideo'] for _, config in launches[-3:]], [False, True, False])
+        self.assertEqual(len({home for home, _ in launches[-3:]}), 1)
+        reopens = [row.kwargs for row in inspector.call_args_list[-3:]]
+        self.assertEqual(len({row['rid'] for row in reopens}), 1)
+        self.assertEqual([row['cache_reopen'] for row in reopens], [False, True, True])
 
 
 @unittest.skipUnless(os.name == 'nt', 'Native Windows fixture job ownership')

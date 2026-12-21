@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: MPL-2.0
+# Apply after the pinned Camoufox and Fury native policy series.
+
+diff --git a/dom/base/moz.build b/dom/base/moz.build
+--- a/dom/base/moz.build
++++ b/dom/base/moz.build
+@@ -196,6 +196,7 @@
+     "FragmentDirective.h",
+     "FragmentOrElement.h",
+     "FromParser.h",
++    "FuryResourcePolicy.h",
+     "GeneratedImageContent.h",
+     "Highlight.h",
+     "HighlightRegistry.h",
+diff --git a/dom/base/nsContentPolicy.cpp b/dom/base/nsContentPolicy.cpp
+--- a/dom/base/nsContentPolicy.cpp
++++ b/dom/base/nsContentPolicy.cpp
+@@ -8,9 +8,13 @@
+
+ #include "nsContentPolicy.h"
+
++#include "MaskConfig.hpp"
++#include "mozilla/BasePrincipal.h"
++
+ #include "mozilla/Components.h"
+ #include "mozilla/Logging.h"
+ #include "mozilla/Try.h"
++#include "mozilla/dom/FuryResourcePolicy.h"
+ #include "mozilla/dom/PolicyContainer.h"
+ #include "mozilla/dom/nsCSPService.h"
+ #include "mozilla/dom/nsMixedContentBlocker.h"
+@@ -25,6 +29,51 @@
+ #include "nsIURI.h"
+ #include "nsXPCOM.h"
+
++namespace mozilla::dom::FuryResourcePolicy {
++
++// Per-process immutable launch configuration, not writable website permission.
++// An origin exception belongs to the loading document, not a CDN or top frame.
++bool Blocks(Kind kind, nsIPrincipal* principal) {
++  const auto* enabled = MaskConfig::Find(
++      kind == Kind::Image ? "fury:blockImages" : "fury:blockVideo");
++  if (!enabled || (enabled->is_boolean() && !enabled->get<bool>())) {
++    return false;
++  }
++  if (principal && principal->IsSystemPrincipal()) {
++    return false;
++  }
++  if (!principal || !principal->GetIsContentPrincipal()) {
++    return true;
++  }
++  nsAutoCString origin;
++  if (NS_FAILED(principal->GetOriginNoSuffix(origin)) ||
++      !(StringBeginsWith(origin, "http://"_ns) ||
++        StringBeginsWith(origin, "https://"_ns))) {
++    return true;
++  }
++  const auto* allowed = MaskConfig::Find("fury:mediaAllowedOrigins");
++  if (!allowed || !allowed->is_array() || allowed->size() > 100) {
++    return true;
++  }
++  // Validate the entire list before allowing any member. Malformed entries
++  // must not partially grant an exception; no wildcard or URL normalization.
++  for (const auto& value : *allowed) {
++    if (!value.is_string() || value.get_ref<const std::string&>().size() > 2048) {
++      return true;
++    }
++  }
++  for (const auto& value : *allowed) {
++    const auto& text = value.get_ref<const std::string&>();
++    if (origin.Length() == text.size() && origin.Equals(text.c_str())) {
++      return false;
++    }
++  }
++  return true;
++}
++
++
++}  // namespace mozilla::dom::FuryResourcePolicy
++
+ class nsIDOMWindow;
+
+ using mozilla::LogLevel;
+@@ -110,6 +159,17 @@
+   };
+
+   if (rejects(mCSPService) || rejects(mMixedContentBlocker)) {
++    return NS_OK;
++  }
++
++  const auto type = loadInfo->InternalContentPolicyType();
++  const bool image = nsContentUtils::IsImageType(
++      nsContentUtils::InternalContentPolicyTypeToExternal(type));
++  using namespace mozilla::dom::FuryResourcePolicy;
++  if ((image && Blocks(Kind::Image, loadInfo->GetLoadingPrincipal())) ||
++      (type == nsIContentPolicy::TYPE_INTERNAL_VIDEO &&
++       Blocks(Kind::Video, loadInfo->GetLoadingPrincipal()))) {
++    *decision = nsIContentPolicy::REJECT_REQUEST;
+     return NS_OK;
+   }
+
+diff --git a/dom/media/mediaelement/HTMLMediaElement.cpp b/dom/media/mediaelement/HTMLMediaElement.cpp
+--- a/dom/media/mediaelement/HTMLMediaElement.cpp
++++ b/dom/media/mediaelement/HTMLMediaElement.cpp
+@@ -73,6 +73,7 @@
+ #include "mozilla/dom/ContentMediaController.h"
+ #include "mozilla/dom/DocGroup.h"
+ #include "mozilla/dom/Document.h"
++#include "mozilla/dom/FuryResourcePolicy.h"
+ #include "mozilla/dom/ElementInlines.h"
+ #include "mozilla/dom/HTMLAudioElement.h"
+ #include "mozilla/dom/HTMLInputElement.h"
+@@ -2956,6 +2957,16 @@
+     // element children, abort the load.
+     ChangeNetworkState(NETWORK_EMPTY);
+     ChangeDelayLoadStatus(false);
++    return;
++  }
++
++  // Also guard local/blob/MSE/srcObject consumption. Content policy handles
++  // typed network requests; neither hook guesses arbitrary fetch byte content.
++  if (IsHTMLElement(nsGkAtoms::video) &&
++      FuryResourcePolicy::Blocks(FuryResourcePolicy::Kind::Video,
++                                 NodePrincipal())) {
++    NoSupportedMediaSourceError("Video loading disabled for this document"_ns);
++    ChangeNetworkState(NETWORK_NO_SOURCE);
+     return;
+   }
+
+diff --git a/dom/base/FuryResourcePolicy.h b/dom/base/FuryResourcePolicy.h
+new file mode 100644
+--- /dev/null
++++ b/dom/base/FuryResourcePolicy.h
+@@ -0,0 +1,17 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef mozilla_dom_FuryResourcePolicy_h
++#define mozilla_dom_FuryResourcePolicy_h
++
++class nsIPrincipal;
++
++namespace mozilla::dom::FuryResourcePolicy {
++
++enum class Kind { Image, Video };
++bool Blocks(Kind kind, nsIPrincipal* principal);
++
++}  // namespace mozilla::dom::FuryResourcePolicy
++
++#endif  // mozilla_dom_FuryResourcePolicy_h
