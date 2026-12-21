@@ -6457,6 +6457,19 @@ AG14 Linux子任务在04758b8完成并同步用户Fork后，继续原AG15，不�
 新原生界面编码前仍须完成原位UI参考检索和完整技术合同。AG15继续pending，
 媒体／例外和可信填充资格与实现owner为开发者，无媒体语义用户等待。全局仍57=30V／19P／8pending。
 
+12-21继续核对媒体落点：现有relay以域名列表决定CONNECT是否连接，HTTPS载荷
+保持端到端，不具备音频／视频资源类型，不能用文件后缀或全域阻断冒充禁视频，
+也不增加TLS解密代理。固定159源码`dom/base/nsIContentPolicy.idl`区分内部
+TYPE_INTERNAL_AUDIO30／VIDEO31，`dom/media/mediaelement/HTMLMediaElement.cpp`
+按音频／视频元素构造loadInfo，外部类型会合并为TYPE_MEDIA，后续须在映射前
+消费内部类型；仅阅读这些落点不计资源已阻断，MSE／fetch／frame／缓存及站点
+例外仍需实际设计和计数夹具。原四项敏感启动拒绝与团队功能不联动放行。
+
+本次复用检索AIGC Radar · aigcnews.cn返回BrowserKit／HTTP请求／XHR hook／
+Selenium代理等项目，没有覆盖当前双核原生资源分类、保留音频及既有代理约束
+的直接可用项；未引入依赖、采用架构或作出项目采用决定。沿原内核／Agent链路
+完成媒体技术合同是下一就绪动作，不再等待已委托的语义答复。
+
 #### 38.25.1 凭据目标归属修复合同与隔离资格
 
 Windows自有双核隔离样本已实际通过：CDP isolated world和BiDi sandbox中捕获的
@@ -7022,3 +7035,63 @@ verification-first.log。自有隔离桌面／Agent／WebView／数据根均已�
 安装版重开保留供用户使用。移除已发布安装包在 target 中的重复副本 164024027 字节，
 保留一份最终安装包、必要回滚与兼容构建缓存。历史拒删的 desktop/dist/assets 等根
 继续原位保护，未重试删除或换工具；原全局 57=30V／19P／8pending 不变。
+
+#### 38.29.2 将已验证OTP修复同步本机安装（2026-12-21）
+
+38.15.19实现提交c2d521e已同步自有Fork；用户原“都更新到最新”授权继续覆盖本机
+桌面及Agent。此轮唯一产品运行改动是Agent的autocomplete原始属性检查，UI／
+依赖／schema未改。先复核运行任务空闲和原数据摘要，复用当前有界回滚；原备份
+内容不覆盖。再次构建NSIS沿原sidecar脚本，前端源／锁及原dist逐项摘要均与上次
+资格相同则复用已验嵌入产物，只运行TypeScript静态检查，不启动Vite默认输出
+清空、不重试历史assets根删除。若摘要不同先查明，不沿用失配产物。
+
+仅空闲时正常关闭真实桌面／Agent及已确认安装版MCP，保留客户端父进程；无无关
+同名进程后执行原NSIS更新。独立核对安装／release／sidecar与最终包、真实IPC
+和原数据保留，再沿已安装Agent执行原credentials-only双核验收。候选0304不装入
+真实core，不改profile／vault／网络设置、Docker／WSL或外部服务。
+
+实际完成：复用已验318项前端文件，原UI源码／配置／依赖锁完全相同；仅TypeScript
+检查、原sidecar release Agent4m52s／桌面5m08s及NSIS，BUILD_EXIT=0。cmd转发内联
+JSON截断的准备首败保留，改用原本地tauri.js入口直接传argv，无新配置文件／
+构建实现或Vite清空。隔离桌面自动自启相邻Agent，原生设置→关于→0.7.3→关闭
+与正常退出通过，不依赖dev URL或FURY_AGENT覆盖。
+
+真实安装前原IPC核对0环境／0设备／0计划、备份idle、无AI状态；桌面正常关窗，
+仅终止已确认旧安装版MCP（不动其父客户端），无同名其它进程后NSIS exit0。
+有界回滚在原根`otp-predecessor`保存上一安装的3个精确程序、旧包与SQLite backup
+API一致快照（DELETE journal、integrity=ok，当前用户／SYSTEM ACL），原回滚不覆盖。
+
+~~~text
+implementation source: c2d521e2d8ca258f4b7c2578e7264970109511bf
+NSIS_INSTALL_EXIT=0
+installed Agent SHA256: d5efb41398d6b9c1cbaa7b69a08b823b26ca0b6f35e1c0b41e5699ee6e38c5bf
+installed desktop SHA256: c147a0b63151a5f0a59c83566be502bedf2aea6592154307749512d6ee3f2959
+final installer SHA256: ff2b1d290efcd3fa5484ecf6458878e85c7ae7650ff9cb74717fe17fbe8c54bd
+LATEST_INSTALLED_BYTES: PASS (Agent=release=staged;desktop only UNK→NSS at174783216)
+LATEST_NATIVE_ABOUT_FLOW: PASS
+LATEST_INSTALLED_MCP: PASS (32 tools;60 profiles;native IPC;read-only)
+LATEST_INSTALLED_VAULT: PASS (available;zero unreadable proxies)
+CREDENTIAL_FILL_CHROMIUM: PASS
+CREDENTIAL_FILL_FIREFOX: PASS
+LATEST_INSTALLED_REOPEN_SHORTCUT: PASS
+LATEST_DATA_PRESERVATION: PASS
+~~~
+
+独立before／after完整遍历76554环境文件／8186000565B、两核／恢复／Widevine、
+桌面配置及真实`LOCALAPPDATA/Fury/android-signing`，16表／完整schema、57项
+机器凭据、farms／core.release及系统代理摘要全部相同，SQLite integrity=ok。
+初始凭据筛选未匹配完整系统target的采集失败保留；复用已完成6棵树摘要而非重读，
+改为枚举后筛Fury并修正签名路径，取得57条，再与最终独立采集比较；不打印秘密。
+MCP／vault的对象与数组形状按原源码纠正后实测通过，不更改产品来迎合探针。
+
+release首轮Firefox遇25秒BiDi命令超时，正确保留result_unknown而非重发秘密；
+失败日志及实际runtime保留，不断言根因或修复。退出原夹具后新建独立正常授权
+原流程通过；之后安装Agent字节相同，原credentials-only双核再次完整通过。
+真实桌面关窗和idle Agent退出后，原桌面快捷方式重新创建进程、自启相邻Agent、
+读回60环境／243代理，重复快捷方式只留原实例；原生关于重开及最终DB／vault／
+配置／签名摘要再次相同。未打开真实用户环境，真实新版窗口保留供使用。
+
+最小证据复用`gecko-credential-update-*`，最终包原位替换与SHA256SUMS一致；
+生成的capture／UI单次助手和target重复安装包164028025B验后回收，必要回滚和
+唯一缓存／两核候选保留，历史保护assets根不动。此节仅安装交付，不代表
+0304候选已替换正式内核，或原57父任务全部完成。

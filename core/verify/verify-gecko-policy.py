@@ -613,7 +613,7 @@ def inspect_credential_targets(call, origin):
     call('WebDriver:Navigate', {'url': origin + '/credential'})
     def system(script):
         # The explicit diagnostic system sandbox never enters Agent launches.
-        # A normal page-origin Marionette sandbox correctly cannot import this.
+        # A normal page-origin sandbox cannot read the imported system export.
         return call('WebDriver:ExecuteScript', {'script': script, 'args': [], 'sandbox': 'system'})['value']
     exports = system("""
 try {

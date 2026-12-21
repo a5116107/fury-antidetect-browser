@@ -5809,3 +5809,17 @@ OTP首败和sandbox诊断保留，普通content import包装器本身可返回�
 strict0，fixture各80项（19／20平台跳过），具体身份见PM38.15.19。Windows实际
 build ID变更引起23m54s full-LTO重新链接，不误报纯JS打包。四项启动拒绝、真实
 安装内核／数据、Docker／WSL不动。团队发放消费／wipe／最终矩阵仍为开放验收。
+
+## 2026-12-21 OTP修复本机交付
+
+实现c2d521e已同步自有Fork，并按原“都更新最新”授权完成当前用户安装。Agent
+与release／暂存同为d5efb413；桌面c147a0b6仅预期三字节bundle标记差异，最终
+包ff2b1d29。UI源／锁／318项前端输入未变，原产物复用与tsc检查，未运行Vite
+清空或重试历史assets根删除。原NSIS0、真实原生关于／MCP32／双核填充／快捷
+方式重开均通过；全部16表schema／76554环境文件／两核／配置／签名／57凭据／
+系统代理摘要不变，详见PM38.29.2及gecko-credential-update-identity。
+
+首轮release Firefox的25秒BiDi命令超时按原合同result_unknown，不重放秘密；
+保留失败与runtime，新独立授权夹具及安装版双核完整通过，不将一次超时归因
+为已修复代码。原有回滚不覆盖，实际前一安装精确程序／旧包／一致SQLite位于
+同根otp-predecessor。无真实环境启动、正式内核替换、团队部署或WSL／Docker重启。

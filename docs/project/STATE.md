@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;local app update authorized.57=30V/19P/8pending.
-PM38.15.19 done:0304 native all+Cookie/XPI/prefs twoOS PASS;OTP fix actual2cores/2OS PASS,Win770/Linux781+strict0.Next commit/push,then update installed Agent under PM38.29;installed still b02c337.No team/core/data/deploy/WSL/Docker change;4gates stay.AG15 delegated:deny video/manual play,allow standalone audio/site exceptions;implementation open.
+PM38.15.19/38.29.2 done:c2d521e code installed;native2OS+Win770/Linux781+strict0;NSIS0/UI/MCP/vault/2core fill/reopen PASS,all16tables+76554files+57vault unchanged.Next AG15 media technical contract/internal load-type qualification;rule delegated,no user wait.4gates stay;no team/core/data/deploy/WSL/Docker change.Owned update scratch removed;rollback/cache retained.
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
