@@ -135,19 +135,35 @@ class NativePolicyExportAssertionsTests(unittest.TestCase):
             binary = Path(name) / ('camoufox.exe' if os.name == 'nt' else 'camoufox')
             binary.write_bytes(b'owned executable identity fixture')
             binary.with_name('xul.dll' if os.name == 'nt' else 'libxul.so').write_bytes(b'owned library identity fixture')
-            for policy in ('all', 'devtools', 'data-export'):
+            for policy in ('all', 'devtools', 'data-export', 'credential'):
                 launches = []
+                loopbacks = []
 
                 @contextlib.contextmanager
-                def browser(_binary, home, config, graphical, debug_port=None):
+                def browser(_binary, home, config, graphical, debug_port=None, loopback=False):
                     launches.append((home.name, config))
+                    loopbacks.append((home.name, loopback))
                     yield Mock()
 
                 exports, devtools, keys, remote = Mock(), Mock(), Mock(), Mock()
+                credentials = Mock()
                 with self.subTest(policy=policy), patch.dict(run.__globals__, browser=browser,
                         inspect_exports=exports, inspect=devtools, native_shortcuts=keys,
-                        remote_listener=remote), patch('builtins.print'):
+                        remote_listener=remote, inspect_credential_targets=credentials,
+                        credential_origin=lambda: contextlib.nullcontext('http://127.0.0.1:12345')), patch('builtins.print'):
                     run(SimpleNamespace(binary=binary, graphical=True, policy=policy))
+                self.assertEqual(credentials.call_count, 3 if policy in ('all', 'credential') else 0)
+                self.assertTrue(all(row.args[1] == 'http://127.0.0.1:12345' for row in credentials.call_args_list))
+                self.assertTrue(all(enabled == name.startswith('credential-') for name, enabled in loopbacks))
+                credential_launches = [(name, config) for name, config in launches if name.startswith('credential-')]
+                self.assertEqual(credential_launches, [
+                    ('credential-peer', {}),
+                    ('credential-target', {'fury:lockDataExport': True, 'fury:lockDevTools': True}),
+                ] if policy in ('all', 'credential') else [])
+                if policy == 'credential':
+                    for check in (exports, devtools, keys, remote):
+                        check.assert_not_called()
+                    continue
                 self.assertEqual(exports.call_count, {'all': 18, 'data-export': 16, 'devtools': 0}[policy])
                 self.assertEqual(devtools.call_count, {'all': 17, 'data-export': 0, 'devtools': 16}[policy])
                 self.assertEqual(remote.call_count, 0 if policy == 'data-export' else 2)

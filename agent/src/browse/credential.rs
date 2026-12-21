@@ -263,7 +263,7 @@ const TARGET: &str = r#"
   const describe = e => JSON.stringify([e.id,e.name,e.type,e.getAttribute('autocomplete'),e.getAttribute('aria-label'),e.getAttribute('placeholder'),e.readOnly,e.disabled,e.form?.action,e.form?.method,e.form?.target]);
   const usable = e => {
     if (window !== window.top || !(e instanceof HTMLInputElement) || e.type !== 'password' ||
-        /(?:^|\s)(?:new-password|one-time-code|cc-[^\s]+)(?:\s|$)/i.test(e.autocomplete || '') ||
+        /(?:^|\s)(?:new-password|one-time-code|cc-[^\s]+)(?:\s|$)/i.test(e.getAttribute('autocomplete') || '') ||
         !e.isConnected || e.ownerDocument !== document || e.matches(':disabled') || e.readOnly ||
         e.getAttribute('aria-disabled') === 'true' || e.getAttribute('aria-readonly') === 'true' || e.closest('[inert]')) return false;
     const r=e.getBoundingClientRect(),s=getComputedStyle(e),x=r.left+r.width/2,y=r.top+r.height/2;

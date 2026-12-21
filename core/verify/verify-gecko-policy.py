@@ -8,6 +8,7 @@ Agent. Product launches must continue to strip it. No installed files are change
 import argparse
 import contextlib
 import hashlib
+import http.server
 import json
 import os
 from pathlib import Path
@@ -16,8 +17,10 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
+import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 helpers = runpy.run_path(str(ROOT / 'tools/verify-front-proxy.py'))
@@ -135,7 +138,7 @@ def windows_process(command, env, log):
 
 
 @contextlib.contextmanager
-def browser(binary, home, config, graphical, debug_port=None):
+def browser(binary, home, config, graphical, debug_port=None, loopback=False):
     home.mkdir(exist_ok=True)
     profile = home / 'profile'
     profile.mkdir(exist_ok=True)
@@ -156,7 +159,8 @@ def browser(binary, home, config, graphical, debug_port=None):
         'browser.shell.checkDefaultBrowser': False, 'browser.startup.page': 0,
         'network.proxy.type': 1, 'network.proxy.http': '127.0.0.1',
         'network.proxy.http_port': 9, 'network.proxy.ssl': '127.0.0.1',
-        'network.proxy.ssl_port': 9, 'network.proxy.no_proxies_on': '',
+        'network.proxy.ssl_port': 9,
+        'network.proxy.no_proxies_on': '127.0.0.1' if loopback else '',
     }
     (profile / 'user.js').write_text(''.join(
         f'user_pref({json.dumps(key)}, {json.dumps(value)});\n' for key, value in prefs.items()), encoding='utf-8')
@@ -554,6 +558,175 @@ const done = arguments[arguments.length-1];
     print(f'GECKO_NATIVE_DATA_EXPORT_UI: PASS (locked={locked}; password page records={count}; Library replay checked)', flush=True)
 
 
+
+@contextlib.contextmanager
+def credential_origin():
+    """A disposable loopback page, not an external account or login."""
+    body = b"""<!doctype html><meta charset="utf-8"><title>Owned credential target</title>
+<form onsubmit="event.preventDefault();document.body.dataset.submits++">
+<label>Account password <input id="password" name="login" type="password" autocomplete="current-password"></label>
+<label>Other <input id="other"></label></form>
+<iframe id="embedded" srcdoc="<input type=password id=inside>"></iframe>
+<script>
+Object.assign(document.body.dataset,{inputs:0,changes:0,messages:0,submits:0,setters:0,mode:''});
+const native=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+Object.defineProperty(HTMLInputElement.prototype,'value',{...native,set(v){document.body.dataset.setters++;native.set.call(this,v);}});
+window.addEventListener('message',()=>document.body.dataset.messages++);
+document.addEventListener('input',e=>{
+ if(e.target.id!=='password')return;
+ document.body.dataset.inputs++;
+ if(document.body.dataset.mode==='rewrite')native.set.call(e.target,'page rewrite');
+ if(document.body.dataset.mode==='replace')e.target.replaceWith(e.target.cloneNode(true));
+});
+document.addEventListener('change',e=>{if(e.target.id==='password')document.body.dataset.changes++;});
+document.documentElement.dataset.privileged=typeof ChromeUtils;
+document.documentElement.dataset.nativeSetter=typeof document.querySelector('#password').setUserInput;
+</script>"""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != '/credential':
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            with contextlib.suppress(OSError):
+                self.wfile.write(body)
+        def log_message(self, *args):
+            pass
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f'http://127.0.0.1:{server.server_port}'
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+        assert not thread.is_alive(), 'Owned credential origin released'
+
+
+def inspect_credential_targets(call, origin):
+    call('Marionette:SetContext', {'value': 'content'})
+    call('WebDriver:Navigate', {'url': origin + '/credential'})
+    def system(script):
+        # The explicit diagnostic system sandbox never enters Agent launches.
+        # A normal page-origin Marionette sandbox correctly cannot import this.
+        return call('WebDriver:ExecuteScript', {'script': script, 'args': [], 'sandbox': 'system'})['value']
+    exports = system("""
+try {
+ const {FuryCredentialTargets} = ChromeUtils.importESModule('resource://gre/modules/FuryCredentialTargets.sys.mjs');
+ return ['prepare','use','revoke'].every(k=>typeof FuryCredentialTargets[k]==='function');
+} catch (_) {return false;}
+""")
+    assert exports, 'Compiled candidate is missing the privileged one-shot credential target service'
+    assert evaluate(call, """
+try { const {FuryCredentialTargets}=ChromeUtils.importESModule('resource://gre/modules/FuryCredentialTargets.sys.mjs'); return typeof FuryCredentialTargets.prepare !== 'function'; }
+catch (_) { return true; }
+"""), 'An ordinary page-origin automation sandbox cannot access the system module export'
+    secret = 'Owned-Native-Only-Password-87!'
+    module = "const {FuryCredentialTargets:T}=ChromeUtils.importESModule('resource://gre/modules/FuryCredentialTargets.sys.mjs');"
+    def inspect(script):
+        return system(module + script)
+    def fresh():
+        call('WebDriver:Navigate', {'url': origin + '/credential'})
+        inspect("document.querySelector('#password').focus();return true;")
+        state = inspect("return {focused:document.activeElement?.id,documentFocus:document.hasFocus(),pageNamespace:document.documentElement.dataset.privileged,pageNativeSetter:document.documentElement.dataset.nativeSetter};")
+        assert state == dict(focused='password', documentFocus=True, pageNamespace='undefined', pageNativeSetter='undefined'), state
+    def prepare(ttl=30000):
+        return inspect('return T.prepare(document,' + json.dumps(origin) + ',' + str(ttl) + ');')
+    def consume(grant, request=None, password=secret):
+        request = request or str(uuid.uuid4())
+        script = 'return T.use(document,' + ','.join(map(json.dumps, (grant['grant_id'], request, password))) + ');'
+        result = inspect(script)
+        assert secret not in json.dumps(result), 'Only status, never a password, returns from the native service'
+        return result, request
+    def outcome():
+        return inspect("const d=document.body.dataset;return {inputs:+d.inputs,changes:+d.changes,messages:+d.messages,submits:+d.submits,setters:+d.setters,matches:document.querySelector('#password').value===" + json.dumps(secret) + ",otherEmpty:document.querySelector('#other').value===''};")
+    fresh()
+    grant = prepare()
+    assert set(grant) == {'grant_id', 'origin', 'frame', 'field', 'ttl_ms'} and grant['frame'] == 'top'
+    filled, request = consume(grant)
+    assert filled['status'] == 'filled', filled
+    assert outcome() == dict(inputs=1, changes=1, messages=0, submits=0, setters=0, matches=True, otherEmpty=True), outcome()
+    assert consume(grant, request)[0] == filled
+    replay = inspect('try {T.use(document,' + ','.join(map(json.dumps, (grant['grant_id'], str(uuid.uuid4()), secret))) + ');return false;}catch(e){return e.message==="cred.fillSpent";}')
+    assert replay and outcome()['inputs'] == 1, 'A different request cannot replay the secret write'
+    print('GECKO_NATIVE_CREDENTIAL_ONCE: PASS (native setter; one input/change; no page setter/message/submit; receipt replay only)', flush=True)
+    fresh()
+    first, second = prepare(), prepare()
+    filled, request = consume(first)
+    assert filled['status'] == 'filled'
+    conflict = inspect('try {T.use(document,' + ','.join(map(json.dumps, (second['grant_id'], request, secret))) + ');return false;}catch(e){return e.message==="cred.fillConflict";}')
+    assert conflict and outcome()['inputs'] == 1, 'Request IDs cannot be reassigned to a different target'
+    assert consume(second)[0]['status'] == 'filled' and outcome()['inputs'] == 2
+    fresh()
+    grant = prepare()
+    for bad_id in ('', 'not-a-uuid', grant['grant_id']):
+        rejected = inspect('try {T.use(document,' + ','.join(map(json.dumps, (grant['grant_id'], bad_id, secret))) + ');return false;}catch(e){return e.message==="cred.fillArguments";}')
+        assert rejected and outcome()['inputs'] == 0, 'Invalid request IDs never consume or write'
+    assert consume(grant)[0]['status'] == 'filled' and outcome()['inputs'] == 1
+    fresh()
+    for ttl in (0, -1, 30001, 1.5):
+        assert inspect('try {T.prepare(document,' + json.dumps(origin) + ',' + json.dumps(ttl) + ');return false;}catch(e){return e.message==="cred.fillTarget";}')
+    grants = [prepare() for _ in range(20)]
+    assert len({grant['grant_id'] for grant in grants}) == 20
+    assert inspect('try {T.prepare(document,' + json.dumps(origin) + ');return false;}catch(e){return e.message==="cred.fillLimit";}')
+    assert outcome()['inputs'] == 0, 'Target limit has no secret write side effect'
+    print('GECKO_NATIVE_CREDENTIAL_AUTHORITY: PASS (ordinary sandbox denied; bounded grants/TTL; independent UUID; request collision rejected)', flush=True)
+    mutations = {
+        'focus-away-back': "document.querySelector('#other').focus();document.querySelector('#password').focus();",
+        'attribute-revert-same-turn': "let e=document.querySelector('#password');e.name='changed';e.name='login';",
+        'remove-reinsert-same-turn': "let e=document.querySelector('#password'),p=e.parentNode;e.remove();p.append(e);e.focus();",
+        'replace-node': "let e=document.querySelector('#password');e.replaceWith(e.cloneNode(true));document.querySelector('#password').focus();",
+        'form-action-revert': "let e=document.querySelector('form');e.action='/other';e.removeAttribute('action');",
+        'disabled': "document.querySelector('#password').disabled=true;",
+        'readonly': "document.querySelector('#password').readOnly=true;",
+        'hidden': "document.querySelector('#password').style.display='none';",
+    }
+    for name, mutation in mutations.items():
+        fresh()
+        grant = prepare()
+        # Mutation and consumption intentionally share one JS turn: pending
+        # observer records must be drained before the guarded native setter.
+        result = inspect(mutation + 'return T.use(document,' + ','.join(map(json.dumps, (grant['grant_id'], str(uuid.uuid4()), secret))) + ');')
+        assert result['status'] == 'rejected', (name, result)
+        assert outcome()['inputs'] == 0 and not outcome()['matches'], name
+    for name, mutation in {
+        'otp': "document.querySelector('#password').autocomplete='one-time-code';",
+        'new-password': "document.querySelector('#password').autocomplete='new-password';",
+        'payment': "document.querySelector('#password').autocomplete='cc-number';",
+        'text-input': "document.querySelector('#password').type='text';",
+        'iframe-focus': "document.querySelector('#embedded').contentDocument.querySelector('input').focus();",
+    }.items():
+        fresh()
+        denied = inspect(mutation + 'try {T.prepare(document,' + json.dumps(origin) + ');return {denied:false};}catch(e){return {denied:e.message==="cred.fillTarget",code:e.message};}')
+        assert denied['denied'] and outcome()['inputs'] == 0, (name, denied)
+    fresh()
+    assert inspect('try {T.prepare(document,' + json.dumps(origin + ':wrong') + ');return false;}catch(e){return e.message==="cred.fillTarget";}')
+    grant = prepare()
+    assert inspect('return T.revoke(document,' + json.dumps(grant['grant_id']) + ');')['status'] == 'revoked'
+    assert consume(grant)[0]['status'] == 'rejected' and outcome()['inputs'] == 0
+    fresh()
+    grant = prepare(ttl=30)
+    time.sleep(.1)
+    assert consume(grant)[0]['status'] == 'rejected' and outcome()['inputs'] == 0
+    fresh()
+    grant = prepare()
+    assert consume(grant, password='bad\npassword')[0]['status'] == 'rejected' and outcome()['inputs'] == 0
+    fresh()
+    grant = prepare()
+    fresh()
+    assert inspect('try {T.use(document,' + ','.join(map(json.dumps, (grant['grant_id'], str(uuid.uuid4()), secret))) + ');return false;}catch(e){return e.message==="cred.fillMissing";}') and outcome()['inputs'] == 0
+    for mode in ('rewrite', 'replace'):
+        fresh()
+        grant = prepare()
+        result = inspect('document.body.dataset.mode=' + json.dumps(mode) + ';return T.use(document,' + ','.join(map(json.dumps, (grant['grant_id'], str(uuid.uuid4()), secret))) + ');')
+        assert result['status'] == 'unverified' and outcome()['inputs'] == 1 and outcome()['changes'] == 0, mode
+    print('GECKO_NATIVE_CREDENTIAL_TARGETS: PASS (same-turn changes/reverts; wrong origin/frame/document; readonly/hidden/OTP; revoke/expiry; event replacement; no retries)', flush=True)
+
 def remote_listener(port, locked):
     deadline = time.monotonic() + (1.5 if locked else 15)
     while True:
@@ -590,6 +763,17 @@ def run(args):
     try:
         with helpers['fixture_home']('fury-gecko-policy-') as name:
             home = Path(name)
+            if args.policy in ('all', 'credential'):
+                with credential_origin() as origin:
+                    with browser(binary, home / 'credential-peer', {}, args.graphical, loopback=True) as peer:
+                        inspect_credential_targets(peer, origin)
+                        with browser(binary, home / 'credential-target',
+                                     {'fury:lockDataExport': True, 'fury:lockDevTools': True},
+                                     args.graphical, loopback=True) as target:
+                            inspect_credential_targets(target, origin)
+                        inspect_credential_targets(peer, origin)
+                if args.policy == 'credential':
+                    return
             with browser(binary, home / 'peer', {}, args.graphical) as peer:
                 if args.policy in ('all', 'data-export'):
                     inspect_exports(peer, False)
@@ -644,7 +828,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--graphical', action='store_true')
-    parser.add_argument('--policy', choices=('all', 'devtools', 'data-export'), default='all')
+    parser.add_argument('--policy', choices=('all', 'devtools', 'data-export', 'credential'), default='all')
     args = parser.parse_args()
     with linux['native_display'](True, manager=args.graphical) if linux else contextlib.nullcontext():
         run(args)

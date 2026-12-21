@@ -567,6 +567,13 @@ def credential_fill(mcp, agent, url, engine, overrides, proxy_id, args):
     assert revoked['status']=='revoked'
     use(target, preview, error=True)
     assert inspect()['empty']
+    # Gecko sanitizes unsupported autocomplete tokens to an empty DOM property.
+    # Reject a field already marked OTP/payment before creating any grant, not
+    # just a later attribute change which would invalidate a descriptor anyway.
+    for label in ('New password', 'Code field'):
+        load(); click(label)
+        agent.call('credentials.fill', {**context(), 'command':dict(action='prepare', credential_id=credential['id'])}, error=True, code='cred.fillTarget')
+        state=inspect(); assert state['empty'] and state['inputs']==0 and state['changes']==0, (label,state)
     # Native one-shot write rejects every changed target before its setter runs.
     for label in ('Replace password', 'Change descriptor', 'New password', 'Code field', 'Read only password', 'Other', 'Focus embedded password', 'Move focus and return'):
         load(); click('Focus password'); target, preview=prepare(); click(label)

@@ -4,7 +4,7 @@ These patches modify Mozilla/Camoufox files under MPL-2.0; they are not part of
 the BSD-licensed Chromium series in the parent directory. Preserve Mozilla's
 source notices, Camoufox attribution and the original distribution's license
 bundle. See [LICENSE](LICENSE) and the accepted scope in
-[PRODUCT_MATURITY.md](../../../docs/project/PRODUCT_MATURITY.md), §38.15.17.
+[PRODUCT_MATURITY.md](../../../docs/project/PRODUCT_MATURITY.md), §§38.15.17–19.
 
 ## Prepared source
 
@@ -56,6 +56,18 @@ loading/reveal/copy, and portable whole-profile archive creation has an
 immutable status and actual-entry guard, independent of writable backup prefs.
 Whole-profile archives are distinct from internal Places recovery snapshots.
 
+`0304` adds the chrome-only `FuryCredentialTargets.sys.mjs` system module for
+short-lived, one-shot password-field targets. Prepare binds the actual top-level
+HTTP(S) document, origin, current focused node, form and descriptors. Consume
+uses a native Xray value setter with a distinct request UUID, keeps only a
+status receipt and never submits the form. Navigation, focus/target changes,
+pending same-turn mutations, expiry and revocation invalidate authority. OTP,
+new-password and payment tokens are checked against the raw `autocomplete`
+attribute: Firefox may sanitize an inapplicable token to an empty DOM property.
+There is no page API, generic script evaluator, credential store or new port.
+The qualification-only system sandbox is not product authorization; team
+credential issuance/consumption and the final restrictions matrix remain open.
+
 Run native qualification against the exact compiled or staged executable:
 
 ~~~sh
@@ -70,8 +82,13 @@ spawn. Both paths require normal native Quit, page-script isolation and unchange
 executable/native-library/packed-module digests; a passing Linux run does not
 qualify a Windows build.
 
-The default verifies both policies. `--policy devtools` or `--policy data-export`
-selects a focused diagnostic run. Export checks cover absent/false/true and
+The default verifies credentials and both policies. `--policy credential`,
+`--policy devtools` or `--policy data-export` selects a focused diagnostic run.
+Credential checks use only an owned loopback page, with a live unrestricted
+peer before/after a combined locked browser. They assert page/content-sandbox
+isolation, native setter/event counts, scope and mutation negatives, bounded
+grants/TTL, request collision/replay, revocation and event-handler replacement.
+This headless check does not need keyboard/mouse ownership. Export checks cover absent/false/true and
 malformed values, permissive writable prefs, same-profile reopening and a live
 unrestricted peer; actual CSV/HTML/manual JSON exports, existing-file
 preservation, absence of temporary output, about:logins data delivery/replayed

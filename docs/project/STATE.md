@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;local app update authorized.57=30V/19P/8pending.
-PM38.29:febe1f8 Win desktop+Agent installed NSIS0;native/MCP/reopen PASS;12 original tables,all profile/core trees,settings/57vault entries/proxy preserved.Rollback-current-update retained;final installer3d340351.Next:sync docs then AG01/02 fill/wipe/team.Cold IPC32-37s observed;no cause claim.No remote deploy/WSL/Docker restart;4gates stay.
+PM38.15.19 done:0304 native all+Cookie/XPI/prefs twoOS PASS;OTP fix actual2cores/2OS PASS,Win770/Linux781+strict0.Next commit/push,then update installed Agent under PM38.29;installed still b02c337.No team/core/data/deploy/WSL/Docker change;4gates stay.AG15 delegated:deny video/manual play,allow standalone audio/site exceptions;implementation open.
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -54,7 +54,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
   AG02 Windows PG+native two-client encrypted handoff/recovery
   PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
   AG01/02 Win/Linux native DevTools/export + same-core regressions pass (§§38.15.17–18);
-  final native18+Agent3 both PASS;fill/wipe/team matrix+AG04 open;all4 gates remain.
+  0304 one-shot native+OTP fix bothOS PASS(§38.15.19);team fill/wipe/final+AG04 open;4gates stay.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt,failure restart fence;replay revoke/expiry/scope2OS(§38.7.4);EW21 kept.
   Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.
@@ -67,7 +67,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
   AG15 local one-shot fill bothOS/cores verified (§38.25.2); team trusted fill
-  depends AG01; media/site exceptions wait original user reply and developer work.
+  depends AG01; media/site exceptions rule delegated (§38.25),implementation open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.

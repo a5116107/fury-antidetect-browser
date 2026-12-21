@@ -4815,6 +4815,79 @@ Linux tools/test-core-build.py：19项OK。Ruff E9/F、补丁hunk／重复创建
 已移除（1文件／1173逻辑字节），历史内容／摘要留原证据，仅canonical manifest.json
 参与后续校验。历史拒删根未重试。完整关闭本数据导出维护子项，父项计数不变。
 
+#### 38.15.19 Gecko 可信单字段目标消费合同（2026-12-21）
+
+接续原 AG01／02 的可信填充分支，先补浏览器内部目标能力，再接团队发放／消费和
+权限。现有本地 credentials.fill 与库存不重复建设；本项不提前开放受限团队入口，
+不将一次本地 setter 观察当团队秘密已受保护。四项 validate_restrictions 拒绝保留。
+
+1. 在固定159 passwordmgr的系统模块集合维护独立0304补丁，由Chrome特权模块
+   持有目标记录；网页不可import／调用，普通BiDi和Marionette不因此获system访问。
+   诊断验证器原有system权限仅用于隔离资格，不进入Agent正常启动环境。
+2. prepare绑定真实Document、顶层HTTP(S)准确origin、当前可见可编辑password节点、
+   描述属性／form／当前URL及焦点。最多20条，TTL上限30秒；不猜字段、不自动聚焦，
+   不接收OTP／new-password／支付字段。新文档、错来源、iframe、只读／禁用／遮挡拒绝。
+3. use需要原document、原grant和独立request ID；写前原记录先置结果未知，再以
+   受特权Xray保护的原生DOM setter写入。网页覆写setter不调用；无eval／postMessage／
+   剪贴板／自动submit／秘密文件。只读回状态，参数中的密码不保存到grant或错误。
+   焦点离开再回来、节点替换／移除或相关属性更改使授权失效；写前同步排空observer
+   的待处理记录，避免同一事件轮次修改后恢复绕过。事件回调改变目标或值只报未验证，
+   不补写、不对新节点发change。相同request读原回执，异request重放拒绝，撤销无写入。
+4. 扩展原 verify-gecko-policy.py 的credential分支，使用自有loopback账号页与原
+   browser／finally清理，不建第二验证器。旧候选先真实失败，再沿原apply.sh、
+   原对象缓存和stage-package生成如实local来源的两平台候选；不伪造managed manifest。
+   覆盖网页零特权、原生setter无页面覆写／消息、一次input/change、零submit、全部
+   目标变化／范围／重放／过期／撤销负例，活动旁环境和原native Quit保持。
+5. 此步无UI／新依赖／schema／服务／真实数据改动，沿原核心维护授权；原有单次
+   本地填充代码保持，团队授权／秘密交接、退出擦除和最终双客户端矩阵仍为父验收。
+   准备／失败／最终命令及source/artifact身份写原证据索引，运行scratch退出即回收。
+
+审阅：系统模块只输出目标元数据和消费状态，不承诺向目标登录网站隐藏其收到的
+密码，也不宣称防御任意system代码／宿主文件所有者。本阶段只关闭原生目标子能力，
+不将源补丁／打包成功计作团队权限完成；后续接入须替换原Gecko填充路径而非平行执行。
+
+隔离资格同时复现既有本地填充的同因缺口：159对password上的one-time-code将
+autocomplete DOM property序列化为空，原始attribute仍保留该标记；直接读property
+会放过在prepare之前已设置的OTP字段。旧测试只覆盖prepare后改属性，故descriptor
+变化先拒绝，未覆盖这条入口。新增原verify-mcp.py前置字段负例在旧实际Agent上
+Chromium通过、Firefox报Expected a rejected operation；原模块OTP负例亦真实失败。
+修复范围扩到原本地TARGET同一行，检查getAttribute原文；不改变普通密码或开启新权限。
+沿原双核credentials-only在两平台复验并跑Agent测试／strict，必要文档及安装身份
+分别记录，不把隔离内核候选替换进用户安装。原生补丁采用相同原文检查。
+
+最终资格：0304已在原固定源码应用并重复只读检查，3补丁全部已应用、0缺失；
+离线applier 19项通过。Linux原对象增量build／stage exit0，libxul未变；Windows
+因build ID变化实际重新链接xul／launcher（原PGO／full LTO保持），mach共23m54s、
+stage exit0，不将这次实际重链接写成纯JS打包。两平台沿原候选目录原位更新，
+canonical manifest均绑定8项实际文件及3份补丁，不改写历史导出资格的旧身份。
+
+原验证器`--policy all`现包含credential及原两策略：两平台各3轮凭据目标检查
+（活动peer→组合受限target→原peer），原生setter一次input／change、零页面setter／
+消息／submit，scope／same-turn改回／移除重插／焦点／OTP／撤销／过期／事件改值
+与换节点均通过。补充20条上限、TTL参数、独立UUID、request跨grant冲突及回执
+重放检查；默认content sandbox可以取得import返回的包装器，但读取模块export
+被权限边界拒绝，只有显式diagnostic system sandbox可用，不误称import本身抛错。
+网页本身无ChromeUtils／原生特权setter。两OS各18轮导出模块／界面、DevTools、
+RDP及正常Quit通过；这轮headless不发送全局鼠标键盘，原快捷键资格未重跑。
+
+同候选的原Cookie六键／独立peer、签名XPI永久安装／篡改拒绝／重开卸载、saved
+prefs／Cookie／LS／IDB恢复，两平台各3条exit0。修复后的原本地Agent在已安装
+双核上credentials-only均通过，包含prepare前已是OTP／new-password的新增负例，
+普通敏感表单依旧拒绝。两平台凭据单测各6项；Agent全套Windows770／Linux781
+通过，各原有2项ignored，strict Clippy均0。fixture suite两OS各80项、0失败，
+Windows19／Linux20平台跳过。默认all新增credential后旧mock签名不匹配的首败
+保留，原测试增加loopback／peer／专用分支断言，原18轮等策略断言逐项保持。
+AST、模块JS解析、Ruff E9/F、hunk、git diff --check通过；全库cargo fmt --check
+暴露既有广泛格式差异，未全库重排；本次Rust文件相对HEAD的65条格式差异逐条
+相同，改动仅原始JS字符串。无新依赖／schema／UI／权限放行／用户数据变更。
+
+最小证据沿原`gecko-control-scope-artifacts.json`独立
+`native_credential_target_qualification`及`gecko-native-credential-*`日志，保留旧
+Agent与native模块OTP首败、sandbox诊断和最终结果，不改绑旧资格。自有browser／
+Agent／Job／私有display／loopback／数据根退出即回收；本轮单项py_compile字节码
+回收，未知旧缓存和历史保护根不动。只关闭原生目标子能力与本地OTP缺口；团队
+发放／消费／原生接入、退出擦除和最终矩阵仍待开发，AG01／02／15父项统计不变。
+
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 
 原位扩展现有MCP／page服务，补齐网络观测这一独立产品分支，不另建抓包进程、
@@ -6351,17 +6424,17 @@ health-runtime-windows-stop-failed.log。无Linux重负载并行的同命令复�
 自有窗口／Agent／监听／可写夹具与X11均finally回收，缓存复用、历史保护对象原位
 保留。此处关闭AG13 Linux原生子观察，物理两机仍开放；57=30V／19P／8pending。
 
-### 38.25 AG15 接续源码核对与产品边界待决（2026-12-20）
+### 38.25 AG15 接续源码核对与媒体规则（2026-12-20，12-21确认）
 
 AG14 Linux子任务在04758b8完成并同步用户Fork后，继续原AG15，不增加任务总量。
 此处只记录实施准备，不把接口／数据库表存在或源码阅读算成运行验收，不修改现有
 浏览行为、凭据授权或正式用户数据。原双核禁图／视频、站点例外和域／frame／焦点／
 一次性凭据授权的父验收全部保留。
 
-- 媒体规则待产品选择：已独立询问“阻断音视频资源下载”“只阻断视频并保留音频”
-  或“仅禁自动播放”。三者的手动播放、流量和音频副作用不同；答复前不把自动播放
-  设置冒充资源下载已阻断，也不默默把禁视频扩大成禁音频。媒体选择只阻塞该规则，
-  不冻结凭据源码核对和AG01能力资格。后续须用自有同源／跨源图片、音频、视频及
+- 媒体规则已获用户委托“按照你的建议即可”：禁视频阻止视频资源加载，保留独立
+  音频；不是仅禁自动播放，手动点击视频也不恢复加载，明确允许的站点除外。
+  同时含音视频的资源按视频阻断，不承诺拆分其中音轨；独立音频不被扩大拦截。
+  此决定解除媒体语义等待，不代表已实现资源拦截。后续须用自有同源／跨源图片、音频、视频及
   手动播放夹具独立计数实际资源请求、站点例外和重开结果，不只看开关或DOM属性。
 - 实际凭据入口为`desktop/src/components/Logins.tsx`→`credentials.*`→
   `agent/src/store.rs`的原vault；团队库存走`server/src/api.rs:list_credentials`，
@@ -6382,7 +6455,7 @@ AG14 Linux子任务在04758b8完成并同步用户Fork后，继续原AG15，不�
 没有取得可用项目，也没有作出引入依赖／架构采用决定。本节依据上述当前源码，
 媒体技术选型及完整设计尚未完成；不将检索失败写成不可能实现，不增加临时兼容层。
 新原生界面编码前仍须完成原位UI参考检索和完整技术合同。AG15继续pending，
-媒体答复owner为用户；可信填充资格与实现owner为开发者。全局仍57=30V／19P／8pending。
+媒体／例外和可信填充资格与实现owner为开发者，无媒体语义用户等待。全局仍57=30V／19P／8pending。
 
 #### 38.25.1 凭据目标归属修复合同与隔离资格
 
@@ -6590,7 +6663,7 @@ LINUX_X11_CLEANUP: PASS
 完整命令、源码／二进制／UI和失败日志身份保存在既有
 `dist-win/compatibility-api-artifacts.json`独立`credential_fill_qualification`，不改绑历史
 顶层产物。此完成仅覆盖AG15本地顶层密码框分支：团队可信策略／发放消费、内嵌frame
-及媒体／站点例外仍保留原验收；媒体等原用户答复继续等待，AG15不记父任务done，
+及媒体／站点例外仍保留原验收；媒体已按38.25用户委托解除语义等待，AG15不记父任务done，
 全局仍57=30V／19P／8pending。
 
 
