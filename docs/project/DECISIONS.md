@@ -5823,3 +5823,12 @@ build ID变更引起23m54s full-LTO重新链接，不误报纯JS打包。四项�
 保留失败与runtime，新独立授权夹具及安装版双核完整通过，不将一次超时归因
 为已修复代码。原有回滚不覆盖，实际前一安装精确程序／旧包／一致SQLite位于
 同根otp-predecessor。无真实环境启动、正式内核替换、团队部署或WSL／Docker重启。
+
+## 2026-12-22 补丁校验跨平台输出编码
+
+本轮Windows补丁套件真实首败：测试子进程输出UTF-8，但subprocess按宿主GBK读取，
+重复文件的正确拒绝信息反而触发UnicodeDecodeError，stderr成为None。仅在原
+PatchValidationTests.check显式固定子进程PYTHONIOENCODING与父读取为UTF-8，
+不改补丁校验结果、标准负例或POSIX入口跳过规则。修复后Windows2项通过／17项
+按平台跳过，原Docker内Linux19项全过；首败与最终日志保留，不能用Windows跳过
+替代POSIX执行。此修复不改变内核、Agent、正式安装或用户数据。

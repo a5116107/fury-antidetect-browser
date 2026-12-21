@@ -408,7 +408,8 @@ class PatchValidationTests(unittest.TestCase):
 
     def check(self, name):
         return subprocess.run([sys.executable, '-B', str(ROOT/'tools/ci'/name)],
-                              cwd=self.root, text=True, capture_output=True, timeout=10)
+                              cwd=self.root, text=True, encoding='utf-8', capture_output=True, timeout=10,
+                              env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
 
     def test_hunk_check_covers_nested_gecko_and_utf8_context(self):
         patch = self.patches/'gecko/native.patch'
