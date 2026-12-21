@@ -6850,3 +6850,102 @@ close-lifecycle-compound-nt.json。此为当前完整入口通过，非历史持
 其它Docker服务、单份源码／对象缓存及consumer7ddaf909保留，历史拒删根未重试。
 本节修复子项完整完成；可信填充／退出擦除／原生补丁团队矩阵仍开放，四项Agent
 敏感启动拒绝保留，57=30verified／19partial／8pending不变；无安装、部署或服务重启。
+
+### 38.29 当前用户桌面与 Agent 同源更新（2026-12-21）
+
+用户在核对桌面／本地／远程差异后明确要求“都请更新到最新的版本”。本项覆盖
+当前 Windows 用户安装的桌面与配套 Agent，以自有 Fork 的已验证源码为准；不把
+上游覆盖、浏览器内核候选替换、远程服务部署或 Docker／WSL 重启并入授权。
+
+准备基线：单工作树 main，源码与独立 ls-remote 的 origin/custom/main 均为
+`febe1f8d9fde8ecb62913be597a7c7286a488466`。现有安装位于 `%LOCALAPPDATA%/Fury`，
+桌面／Agent 均为 12 月 3 日文件；虽然均报 0.7.3，不能据版本号判定同源。
+
+实施及验收顺序：
+
+1. 核对真实 Agent 的浏览器、设备、AI、脚本／计划及备份活动，避免中断用户作业。
+2. 复用原锁定依赖／缓存，通过 `npm run app:build -- --bundles nsis --ci --
+   --locked --offline` 构建；原 sidecar 脚本负责锁定 release Agent、暂存及摘要核对。
+   不直接 Cargo 构建一个依赖开发 URL 的桌面，也不复用旧暂存 Agent。
+3. 安装前沿既有 dist-win 约定保存一份有界回滚：旧安装二进制／卸载器、SQLite
+   backup API 的一致快照及必要设置；不复制整份浏览器内核或触碰系统凭据。
+   保存业务表、画像文件、配置／凭据密文和系统代理摘要，不打印秘密。
+4. 空闲时正常关闭桌面和 Agent；仅回收已确认属于该安装的旧 MCP 进程，不关闭
+   客户端父进程或无关浏览器。NSIS 全局 image-name 关闭钩子须先确认没有无关实例。
+5. 当前用户 NSIS 更新；独立核对安装／release／sidecar Agent 字节及桌面 bundle
+   渠道标记差异。正常入口重开，验证真正加载的新程序、嵌入 UI、列表／设置／重开、
+   SQLite integrity、原数据及配置保留；失败则在同机使用旧程序与一致快照回滚。
+6. 原位记录真实命令／退出码与产物 SHA，清理本项 scratch，保留必要回滚，更新
+   STATE 并提交同步自有 Fork。源码构建身份与最后文档提交身份分开陈述。
+
+审阅：本项不新增依赖／schema／UI／后台服务；现有源码验收复用 §38.28.1，
+本次补齐安装和运行身份，不重跑输入未变的昂贵矩阵，不关闭尚缺功能的父项。
+
+#### 38.29.1 实际安装、运行身份与数据保留结果
+
+Windows 当前用户 NSIS 更新完成，正常安装入口 `%LOCALAPPDATA%/Fury` 不变。
+真实命令及输出：
+
+~~~text
+cd desktop
+npm run app:build -- --bundles nsis --ci -- --locked --offline
+BUILD_EXIT=0
+Fury_0.7.3_x64-setup.exe /S /UPDATE /D=%LOCALAPPDATA%/Fury
+NSIS_INSTALL_EXIT=0
+RELEASE_SIDECAR_SMOKE: PASS
+RELEASE_NATIVE_UI_SMOKE: PASS
+INSTALLED_AGENT_BYTES: PASS (release = staged sidecar = installed)
+INSTALLED_DESKTOP_BYTES: PASS (only exact UNK to NSS channel marker)
+INSTALLED_NATIVE_USER_FLOW: PASS
+INSTALLED_MCP: PASS (32 tools; 60 preserved live profiles; no writes)
+DATA_PRESERVATION: PASS
+~~~
+
+隔离运行先证明 release 桌面自启相邻 Agent、嵌入 UI 的设置／关于及正常退出，
+不依赖开发 URL 或手工 Agent 覆盖。实际安装后，沿原中文界面以原生可访问控件
+打开／关闭／重开设置、读取关于／保存的网络设置；官方自动更新选项仍关闭。
+原桌面快捷方式仍指向安装版，重复打开复用同一实例；正常关闭后同一快捷方式
+重新打开，真实 IPC、数据列表和机器凭据库可用。未打开用户环境或发起模型调用。
+
+独立逐字节核对：安装 Agent、release Agent、配置侧车相同；桌面和 release 仅在
+偏移 `174783216` 有预期 `UNK→NSS` 三字节标记不同，其余全部相同。最终摘要：
+
+~~~text
+implementation source: febe1f8d9fde8ecb62913be597a7c7286a488466
+installed desktop: ba5dafadf4f6a30b6c3b375d93af1267024fc5059e9a059a3c4252c5fa6846ab
+installed Agent:   27964ed957c009f3c85b2fc13e5bb04acb14d4f7c2a08f7bb48a944b07d370db
+final installer:   3d340351c9a7e8d7cae0a17e0c34d3d9d8a73d179dbfe0cd82b388d35cdf1324
+frontend entry:    index-CY2tvI5z.js / index-CzwOCcn5.css
+~~~
+
+最终安装包原位更新 `dist-win/fury-0.7.3-windows-x64-setup.exe` 与 SHA256SUMS。
+版本字符串仍为原源码的 0.7.3，以源码／工件身份区分旧构建；最后文档提交不冒充
+重新编译的源码身份。构建依赖锁、入口及资产摘要保留 current-update-installed-identity。
+
+更新前用 SQLite backup API 制作独立完整快照，转换副本为 DELETE journal 并检查
+integrity；原安装三个可执行文件逐字节备份，旧安装包、桌面配置与 Local Storage
+保留于受当前用户／SYSTEM ACL 保护的 `dist-win/rollback-current-update`。
+不备份整份内核或复制系统凭据明文。更新后 12 张原表按原列逐行规范摘要全部不变：
+61 个环境含 1 个回收站项、433 条代理含 190 个软删除项；实际列表精确 ID 集与原库
+60 环境／243 代理一致，原 1 条环境凭据可读、vault available、不可读代理 0。
+本次没有修改 schema 源码，但新版本首次启动执行既有增量迁移：增加四张分组／
+身份记录表，及 profiles.identity_revision、api_tokens.last_used_at；原数据未重写。
+原 Windows 凭据管理器 57 个 Fury 条目摘要不变。
+
+完整文件内容树校验包含 76554 个环境文件／8186000565 字节、原两类内核、恢复目录、
+Widevine、签名文件和桌面配置；所有文件／目录／摘要相同，未跳过长路径或读取失败。
+farms.json、core.release、系统代理注册表摘要相同，最终 SQLite integrity=ok。
+原 Docker consumer `7ddaf909d87a` 仍 running，未重启 WSL／Docker 或部署团队服务。
+
+保留验证首败：credentials.list 首次遗漏 profile_id 被只读拒绝；首次将有效列表与
+含回收站的总行数比较产生断言，后按原库有效 ID 集独立核对。桌面初次直接摘要相等
+断言失败后，独立定位完整三字节差异。一次 UI 过早查询标签页，后复用既有 Wait-Ui。
+原生窗口出现不等于 IPC 就绪：两次真实冷启动从进程到监听约 32–37 秒，首次有限
+探针未就绪，之后实际 IPC／列表／vault 读取通过；保留该耗时，不断言已修复原因。
+
+日志／摘要复用 `dist-win/current-update-{build,smoke,install,installed-identity,
+installed-native,mcp,reopen,runtime,preservation}.log`、before／after.json、
+verification-first.log。自有隔离桌面／Agent／WebView／数据根均已退出回收；实际
+安装版重开保留供用户使用。移除已发布安装包在 target 中的重复副本 164024027 字节，
+保留一份最终安装包、必要回滚与兼容构建缓存。历史拒删的 desktop/dist/assets 等根
+继续原位保护，未重试删除或换工具；原全局 57=30V／19P／8pending 不变。

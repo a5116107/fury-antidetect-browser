@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
-Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG02/17 marker child complete(PM38.28):Win770/Linux781,2ignored each;strict/build both0;real2Agent both0;Win compound30normal/0forced.Official managed159;all4 gates stay.Next:AG01/02 trusted fill/wipe/team after verified delivery.Only consumer7ddaf909 and shared cache retained;no install/data/deploy/WSL/Docker restart.
+Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;local app update authorized.57=30V/19P/8pending.
+PM38.29:febe1f8 Win desktop+Agent installed NSIS0;native/MCP/reopen PASS;12 original tables,all profile/core trees,settings/57vault entries/proxy preserved.Rollback-current-update retained;final installer3d340351.Next:sync docs then AG01/02 fill/wipe/team.Cold IPC32-37s observed;no cause claim.No remote deploy/WSL/Docker restart;4gates stay.
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
