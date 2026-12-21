@@ -150,8 +150,16 @@ def native_click(pid, x, y, width, height):
         user.GetWindowRect(hwnd, ctypes.byref(outer))
         assert user.SetCursorPos(outer.left+80, outer.top+15), f'Native title pointer denied: {ctypes.get_last_error()}'
         title_pointer = wintypes.POINT()
-        assert user.GetCursorPos(ctypes.byref(title_pointer))
-        assert user.GetAncestor(user.WindowFromPoint(title_pointer), 2) == hwnd, 'The supplied fixture must own the title before activation'
+        # Allow a bounded wait for title ownership without assuming why it
+        # changed. Never retry a click or click through an occluder.
+        deadline = time.monotonic() + 1
+        while True:
+            assert user.GetCursorPos(ctypes.byref(title_pointer))
+            assert (title_pointer.x, title_pointer.y) == (outer.left+80, outer.top+15), 'The OS pointer must remain at the intended title before activation'
+            if user.GetAncestor(user.WindowFromPoint(title_pointer), 2) == hwnd:
+                break
+            assert time.monotonic() < deadline, 'The supplied fixture must own the title before activation'
+            time.sleep(.025)
         user.mouse_event(2, 0, 0, 0, 0)
         user.mouse_event(4, 0, 0, 0, 0)
         time.sleep(.1)

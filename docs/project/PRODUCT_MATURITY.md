@@ -4701,13 +4701,13 @@ DevToolsStartup／Shim策略判断、初始化、工具箱／Browser Console，�
   正常退出回归；这是入口修复证据，不是Windows原生策略候选的资格证据。
 - Windows验证器的浏览器启动先入自有Job再获准派生，关闭父进程后也能回收后代。
   成功／失败／重复及无关进程保留的2项真实回归通过；完整夹具套件两平台各71项，
-  Windows跳过19、Linux跳过17。原Windows发行内核限制红测仍失败，尚无Windows
-  原生策略候选构建／绿测；此项继续由开发者推进，不以Linux结果关闭。
+  Windows跳过19、Linux跳过17。原Windows发行内核限制红测作为基线失败保留；
+  后续Windows隔离候选已完成构建和真实绿测，准确身份及结果见本节末，不以Linux代验。
 
 来源、命令、最终源／原生库／日志摘要保存在原gecko-control-scope-artifacts.json。
 基线与验证器早期失败仍保留；运行包／对象／源码为单份可复用缓存，无新增安装。
-本节维护及Linux同构建回归闭环完成；AG01／02仍部分：Windows原生策略、密码／
-书签导出限制、可信单次填充／退出擦除，以及最终双平台团队双客户端集成仍待完成。
+本节维护及双平台同构建DevTools回归闭环完成；数据导出子项后续结果见§38.15.18。
+AG01／02仍部分：可信单次填充／退出擦除，以及最终双平台团队双客户端集成待完成。
 现有四项敏感限制启动前拒绝保持，原57项30已验／19部分／8待办不变。
 
 Windows接续实现仍复用单份源码：固定上游CI在Linux主机交叉编译Windows，故
@@ -4753,6 +4753,67 @@ Windows本地候选因此完成AG01／02的原生DevTools维护子项和三条�
 在这些能力完整资格前拒绝四项敏感启动限制；不安装、不替换用户core、不发布。
 来源／构建／候选文件SHA／失败和最终日志在原gecko-control-scope-artifacts.json，
 candidate目录为可复用隔离证据，不是发行包。
+
+#### 38.15.18 Gecko 原生数据导出限制实施合同（2026-12-21）
+
+接续同一固定159源码、双平台对象缓存和候选，补齐AG01／02原密码／书签导出分支。
+`fury:lockDataExport`仅由system可调用的原生ChromeUtils方法读取不可写进程配置；
+缺省／false允许，true及显式畸形值拒绝，不依赖prefs、隐藏按钮或安装级策略。
+保留原DevTools补丁、四项Agent启动前拒绝、原生Quit、页面及旁环境，不改安装／
+真实数据／core pin，不新增依赖、数据库或外部服务；仅维护隔离候选。
+
+源码核对：LoginExport.exportAsCSV在读取密码前拒绝；AboutLoginsParent在注册
+订阅和处理消息前拒绝，防止掩码页面仍收到可复制／显示的明文。该限制因此也阻止
+受限环境的about:logins管理操作，与原RBAC的密码设置页限制一致。书签HTML的
+实际写出入口、PlacesBackups.saveBookmarksToJSONFile手动备份入口及Library两
+命令均在读数据／打开选文件框前拒绝；界面禁用只是提示，不代替实际入口检查。
+BookmarkJSONUtils仍是受信任的内部序列化器，自动PlacesBackups.create继续可用，
+不将手动导出限制误施加到原profile恢复备份；不声称防御宿主文件访问或任意
+已获得system代码执行的操作者。无通用调试授权进入产品启动链路。
+调用链续核同时覆盖159侧栏LoginDataSource的密码明文来源和BackupService整份
+profile导出：前者在构造读取／异步加载前拒绝，后者在archiveEnabledStatus返回
+明确限制原因，并在createBackup的实际入口拒绝，不由可写启用prefs或调用方
+伪装自动触发原因放行。此处整份外部归档与Places内部恢复快照不同，后者仍保留。
+Windows组合验收在任何鼠标／键盘按下前被标题归属保护中止。稍后命中目标曾使
+合成器延迟成为假设，但Library顺序调整和有界等待后仍复现；发键前独立命中
+诊断实际观察到非目标／非旁环境的Chrome_WidgetWin_1覆盖，随后指针偏离。
+因此不把时序假设或共享助手调整称作真实遮挡已修复。助手仅有界等候同一标题点
+归属，准确坐标／窗口归属／前台／按键保护保持；瞬时覆盖恢复、持续外来覆盖和
+移指针零输入负例均有回归。操作者明确准许独占桌面窗口后，原完整Windows快捷键
+验收最终exit0；没有绕过保护或继续向外来窗口发键，先前失败日志保持。
+
+验证沿原verify-gecko-policy.py扩展，不新建另一验证器：现有候选先跑真实红测，
+再维护独立0303及series，确认只读检查／应用／重复应用。新候选双平台实际验证
+允许对照与拒绝、prefs反改、同profile重开、畸形值fail-closed、旁环境、网页
+隔离、真实Library／about:logins与模块入口、无导出／临时文件、自动备份和原生
+正常退出；重跑原DevTools及同核Cookie／签名XPI／saved prefs回归。运行夹具按
+原finally回收，源码／对象／候选为可复用缓存；最小失败／最终日志及身份追加原
+gecko-control-scope-artifacts.json。单次可信填充、退出擦除、团队双客户端矩阵
+仍独立开放，不以本子项通过关闭父项或改动57项统计。
+
+最终验收：Linux两次原mach构建分别28m53s／27m56s，Windows原生构建25m50s，
+均exit0，固定源码／工具链和原PGO／full LTO保留。Linux最终重新stage-package；
+Windows原生构建后的侧栏／归档JS通过原stage-package重新打包，不冒称再次编译
+native库。两平台canonical manifest的8个实际文件与两份补丁摘要独立核对，运行
+日志同时绑定可执行文件、xul、两个omni.ja及camoufox.cfg，无官方归档身份冒用。
+
+原verify-gecko-policy.py --graphical在两OS最终候选各18轮导出模块／界面、
+6次F12／CtrlShiftI正负／组合、RDP允许／拒绝及正常Quit全部通过，NATIVE_EXIT=0；
+Windows额外原headless all和graphical data-export也exit0。此前Linux第一次
+候选缺侧栏和归档的真实红案独立保留，未改绑最终结果。最终日志为
+gecko-native-export-{windows,linux}-extended.log。
+
+同候选原Agent入口的Cookie六键／代理／取消恢复、签名XPI永久安装／篡改与无签名
+拒绝／重开卸载、saved prefs与Cookie／LS／IDB保留，双平台各3条全部exit0。
+最终tools/test-fixture-cleanup.py：两平台各78项，0失败，各19平台跳过；
+Linux tools/test-core-build.py：19项OK。Ruff E9/F、补丁hunk／重复创建检查、
+只读series检查、5段嵌入JS解析及git diff --check通过。原验证器原位扩展，
+未新增平行实现或临时放行路径，Agent四项敏感启动拒绝逐字保留。
+
+夹具／私有显示／Windows Job均已退出并回收；既有源码、对象、两OS候选与容器
+缓存继续复用，未改服务状态。Windows候选过时fury-local-qualification-manifest.json
+已移除（1文件／1173逻辑字节），历史内容／摘要留原证据，仅canonical manifest.json
+参与后续校验。历史拒删根未重试。完整关闭本数据导出维护子项，父项计数不变。
 
 ### 38.16 AG09 指定标签短时网络诊断合同（2026-12-09）
 

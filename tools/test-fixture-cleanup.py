@@ -74,11 +74,143 @@ class AgentStopTests(unittest.TestCase):
         self.log.close.assert_called_once()
 
 
+class NativePolicyExportAssertionsTests(unittest.TestCase):
+    def setUp(self):
+        self.inspect = runpy.run_path(str(Path(__file__).resolve().parent.parent /
+                                         'core/verify/verify-gecko-policy.py'))['inspect_exports']
+        self.modules = dict.fromkeys(('login_retained', 'automatic_backup', 'bookmark_retained', 'native',
+                                      'password_sidebar', 'profile_archive_status', 'profile_archive_manual',
+                                      'profile_archive_idle', 'profile_archive_no_output'), True)
+        for name in ('password_csv', 'password_csv_explicit', 'bookmark_html', 'bookmark_json'):
+            self.modules.update(dict.fromkeys((name + suffix for suffix in
+                                               ('_new', '_existing', '_new_tmp', '_existing_tmp')), True))
+
+    def check(self, locked, *, modules=None, parent=None, count=None, library=None, page='undefined'):
+        if parent is None:
+            names = ('Subscribe', 'ExportPasswords', 'PrimaryPasswordRequest',
+                     'CreateLogin', 'UpdateLogin', 'DeleteLogin') if locked else ('Subscribe',)
+            parent = dict.fromkeys(names, True)
+        if library is None:
+            names = ['OrganizerCommand_export', 'OrganizerCommand_backup']
+            if locked:
+                names += [name + '_replay' for name in names]
+            library = dict.fromkeys(names, True)
+        if modules is None:
+            modules = {key: value for key, value in self.modules.items()
+                       if locked or key not in ('profile_archive_manual', 'profile_archive_idle', 'profile_archive_no_output')}
+        evaluator = Mock(side_effect=[modules, True, parent,
+                                      (0 if locked else 1) if count is None else count, library, page])
+        with patch.dict(self.inspect.__globals__, evaluate=evaluator), patch('builtins.print'):
+            self.inspect(Mock(), locked)
+        self.assertEqual(evaluator.call_count, 6)
+
+    def test_complete_allow_and_deny_observations(self):
+        for locked in (False, True):
+            with self.subTest(locked=locked):
+                self.check(locked)
+
+    def test_every_native_export_and_preservation_assertion_is_required(self):
+        for key in self.modules:
+            for value in (False, 1, 'true', None):
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(AssertionError, 'Native data export boundary'):
+                    self.check(True, modules={**self.modules, key: value})
+            with self.subTest(missing=key), self.assertRaisesRegex(AssertionError, 'Native data export boundary'):
+                self.check(True, modules={name: value for name, value in self.modules.items() if name != key})
+
+    def test_password_record_and_replay_denial_fail_closed(self):
+        cases = [dict(parent={'Subscribe': True}), dict(count=1),
+                 dict(library={'OrganizerCommand_export': True, 'OrganizerCommand_backup': True}),
+                 dict(page='function')]
+        for observation in cases:
+            with self.subTest(observation=observation), self.assertRaises(AssertionError):
+                self.check(True, **observation)
+
+    def test_allowed_password_page_must_observe_a_real_record(self):
+        with self.assertRaisesRegex(AssertionError, 'Restricted password page'):
+            self.check(False, count=2)
+
+    def test_policy_selection_covers_malformed_reopen_combined_and_native_controls(self):
+        run = self.inspect.__globals__['run']
+        with fixture_home('fury-policy-selector-') as name:
+            binary = Path(name) / ('camoufox.exe' if os.name == 'nt' else 'camoufox')
+            binary.write_bytes(b'owned executable identity fixture')
+            binary.with_name('xul.dll' if os.name == 'nt' else 'libxul.so').write_bytes(b'owned library identity fixture')
+            for policy in ('all', 'devtools', 'data-export'):
+                launches = []
+
+                @contextlib.contextmanager
+                def browser(_binary, home, config, graphical, debug_port=None):
+                    launches.append((home.name, config))
+                    yield Mock()
+
+                exports, devtools, keys, remote = Mock(), Mock(), Mock(), Mock()
+                with self.subTest(policy=policy), patch.dict(run.__globals__, browser=browser,
+                        inspect_exports=exports, inspect=devtools, native_shortcuts=keys,
+                        remote_listener=remote), patch('builtins.print'):
+                    run(SimpleNamespace(binary=binary, graphical=True, policy=policy))
+                self.assertEqual(exports.call_count, {'all': 18, 'data-export': 16, 'devtools': 0}[policy])
+                self.assertEqual(devtools.call_count, {'all': 17, 'data-export': 0, 'devtools': 16}[policy])
+                self.assertEqual(remote.call_count, 0 if policy == 'data-export' else 2)
+                self.assertEqual(keys.call_count, {'all': 3, 'data-export': 0, 'devtools': 2}[policy])
+                locked = [config['fury:lockDataExport'] for name, config in launches if name == 'export-locked']
+                self.assertEqual(locked, [] if policy == 'devtools' else [True, True, 'true', 1, None, {}, []])
+                combined = [config for name, config in launches if name == 'combined-locked']
+                self.assertEqual(combined, [{'fury:lockDataExport': True, 'fury:lockDevTools': True}] if policy == 'all' else [])
+
+
 @unittest.skipUnless(os.name == 'nt', 'Native Windows fixture job ownership')
 class NativePolicyProcessTests(unittest.TestCase):
     def setUp(self):
         self.launch = runpy.run_path(str(Path(__file__).resolve().parent.parent/'core/verify/verify-gecko-policy.py'))['windows_process']
         self.generation = runpy.run_path(str(Path(__file__).with_name('verify-scripts.py')))['process_generation']
+
+    def test_title_activation_waits_for_owned_surface_without_clicking_foreign_or_moved_points(self):
+        click = runpy.run_path(str(Path(__file__).with_name('verify-proxy-session.py')))['native_click']
+        for mode in ('transient', 'foreign', 'moved'):
+            with self.subTest(mode=mode):
+                user = Mock()
+                hwnd, pid, cursor = 101, 707, [0, 0]
+                user.GetWindowLongW.return_value = 0
+                user.GetForegroundWindow.return_value = hwnd
+                user.GetDpiForWindow.return_value = 96
+                def outer(_hwnd, pointer):
+                    pointer._obj.left, pointer._obj.top = 30, 30
+                    pointer._obj.right, pointer._obj.bottom = 830, 630
+                    return True
+                def set_cursor(x, y):
+                    cursor[:] = [x, y]
+                    return True
+                def get_cursor(pointer):
+                    pointer._obj.x, pointer._obj.y = cursor[0] + int(mode == 'moved'), cursor[1]
+                    return True
+                def client(_hwnd, pointer):
+                    pointer._obj.right, pointer._obj.bottom = 600, 400
+                    return True
+                def origin(_hwnd, pointer):
+                    pointer._obj.x, pointer._obj.y = 30, 50
+                    return True
+                def owner(_hwnd, pointer):
+                    pointer._obj.value = pid
+                user.GetWindowRect.side_effect = outer
+                user.SetCursorPos.side_effect = set_cursor
+                user.GetCursorPos.side_effect = get_cursor
+                user.GetClientRect.side_effect = client
+                user.ClientToScreen.side_effect = origin
+                user.GetWindowThreadProcessId.side_effect = owner
+                user.GetAncestor.side_effect = lambda window, _flag: window
+                user.WindowFromPoint.side_effect = [999, hwnd, hwnd] if mode == 'transient' else [999, 999]
+                expectation = contextlib.nullcontext() if mode == 'transient' else self.assertRaises(AssertionError)
+                with patch.object(ctypes, 'WinDLL', return_value=user), \
+                     patch.dict(click.__globals__, native_window=Mock(return_value=hwnd)), \
+                     patch.object(time, 'monotonic', side_effect=[0, 0, 2]), \
+                     patch.object(time, 'sleep'), expectation:
+                    result = click(pid, .5, .5, 1, 1)
+                if mode == 'transient':
+                    self.assertEqual(result['pixel'], [330, 250])
+                    self.assertEqual(user.mouse_event.call_count, 4)
+                else:
+                    user.mouse_event.assert_not_called()
+                self.assertEqual(user.SetCursorPos.call_count, 2 if mode == 'transient' else 1)
 
     def test_shortcuts_never_send_keys_to_foreign_focus_or_held_keys(self):
         native = runpy.run_path(str(Path(__file__).resolve().parent.parent/'core/verify/verify-gecko-policy.py'))['native_shortcuts']

@@ -43,6 +43,19 @@ restrictions until their complete native capability/integration qualification.
 No installed browser, core pin, real profile or deployment is changed by adding
 this series. Do not apply it while a build is consuming the source.
 
+`0303` adds `ChromeUtils.furyDataExportLocked()` with the same immutable,
+fail-closed configuration rules for `fury:lockDataExport`. It rejects password
+CSV export before reading logins, every about:logins parent message before
+subscription/plaintext delivery, bookmark HTML export and user-directed JSON
+backup. Library commands are both disabled and guarded against direct replay.
+Automatic profile recovery backups retain the existing internal JSON path;
+ordinary bookmark use, login storage and autofill are not removed. These guards
+do not claim to restrict a host filesystem owner or arbitrary system code.
+The Firefox 159 sidebar password data source is guarded before asynchronous
+loading/reveal/copy, and portable whole-profile archive creation has an
+immutable status and actual-entry guard, independent of writable backup prefs.
+Whole-profile archives are distinct from internal Places recovery snapshots.
+
 Run native qualification against the exact compiled or staged executable:
 
 ~~~sh
@@ -53,9 +66,17 @@ The graphical verifier exercises real F12, Ctrl+Shift+I and requested RDP
 startup. Linux owns an authenticated X11 display. Windows reuses the exact-PID
 activation helper, checks foreground ownership and held keys before OS input,
 and admits fixture descendants to an owned kill-on-close job before they can
-spawn. Both paths require normal
-native Quit, page-script isolation and unchanged executable/native-library
-digests; a passing Linux run does not qualify a Windows build.
+spawn. Both paths require normal native Quit, page-script isolation and unchanged
+executable/native-library/packed-module digests; a passing Linux run does not
+qualify a Windows build.
+
+The default verifies both policies. `--policy devtools` or `--policy data-export`
+selects a focused diagnostic run. Export checks cover absent/false/true and
+malformed values, permissive writable prefs, same-profile reopening and a live
+unrestricted peer; actual CSV/HTML/manual JSON exports, existing-file
+preservation, absence of temporary output, about:logins data delivery/replayed
+messages, Library commands and automatic backup contents are independently
+asserted. No fixture password is printed.
 
 For existing Agent integration checks, an explicit FURY_CORE may name a local
 Gecko bundle with the exact supported application identity and required files.

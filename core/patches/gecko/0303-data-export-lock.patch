@@ -1,0 +1,179 @@
+# SPDX-License-Identifier: MPL-2.0
+# Apply after the maintained Gecko DevTools patch on the pinned Camoufox source.
+diff --git a/dom/base/ChromeUtils.cpp b/dom/base/ChromeUtils.cpp
+--- a/dom/base/ChromeUtils.cpp
++++ b/dom/base/ChromeUtils.cpp
+@@ -2827,6 +2827,13 @@
+ }
+ 
+ /* static */
++bool ChromeUtils::FuryDataExportLocked(GlobalObject&) {
++  // Export authority belongs to immutable process config, not profile prefs.
++  const auto* value = MaskConfig::Find("fury:lockDataExport");
++  return value && (!value->is_boolean() || value->get<bool>());
++}
++
++/* static */
+ void ChromeUtils::CamouGetStringList(GlobalObject& aGlobal,
+                                      const nsAString& aVarName,
+                                      nsTArray<nsString>& aRetVal) {
+diff --git a/dom/base/ChromeUtils.h b/dom/base/ChromeUtils.h
+--- a/dom/base/ChromeUtils.h
++++ b/dom/base/ChromeUtils.h
+@@ -369,6 +369,8 @@
+   static void CamouGetString(GlobalObject& aGlobal, const nsAString& aVarName,
+                              nsAString& aRetVal);
+ 
++  static bool FuryDataExportLocked(GlobalObject& aGlobal);
++
+   static void CamouGetStringList(GlobalObject& aGlobal, const nsAString& aVarName,
+                                  nsTArray<nsString>& aRetVal);
+ 
+diff --git a/dom/chrome-webidl/ChromeUtils.webidl b/dom/chrome-webidl/ChromeUtils.webidl
+--- a/dom/chrome-webidl/ChromeUtils.webidl
++++ b/dom/chrome-webidl/ChromeUtils.webidl
+@@ -965,6 +965,9 @@
+    * Get a bool value from Camoufox MaskConfig.
+    */
+   boolean camouGetBool(DOMString varName, boolean defaultValue);
++
++  /** Fury's immutable export restriction; never a writable preference. */
++  boolean furyDataExportLocked();
+ 
+   /**
+    * Get a string value from Camoufox MaskConfig.
+diff --git a/toolkit/components/passwordmgr/LoginExport.sys.mjs b/toolkit/components/passwordmgr/LoginExport.sys.mjs
+--- a/toolkit/components/passwordmgr/LoginExport.sys.mjs
++++ b/toolkit/components/passwordmgr/LoginExport.sys.mjs
+@@ -41,6 +41,9 @@
+    *        An optional list of logins.
+    */
+   static async exportAsCSV(path, logins = null) {
++    if (ChromeUtils.furyDataExportLocked()) {
++      throw new Error("Fury: Data export is locked for this environment");
++    }
+     if (!logins) {
+       logins = await Services.logins.getAllLogins();
+     }
+diff --git a/browser/components/aboutlogins/AboutLoginsParent.sys.mjs b/browser/components/aboutlogins/AboutLoginsParent.sys.mjs
+--- a/browser/components/aboutlogins/AboutLoginsParent.sys.mjs
++++ b/browser/components/aboutlogins/AboutLoginsParent.sys.mjs
+@@ -83,6 +83,11 @@
+ 
+ export class AboutLoginsParent extends JSWindowActorParent {
+   async receiveMessage(message) {
++    // The page receives plaintext records for reveal/copy, not just CSV export.
++    // Deny before subscribing or sending any record to its content process.
++    if (ChromeUtils.furyDataExportLocked()) {
++      throw new Error("Fury: Data export is locked for this environment");
++    }
+     if (!this.browsingContext.embedderElement) {
+       return;
+     }
+diff --git a/toolkit/components/places/BookmarkHTMLUtils.sys.mjs b/toolkit/components/places/BookmarkHTMLUtils.sys.mjs
+--- a/toolkit/components/places/BookmarkHTMLUtils.sys.mjs
++++ b/toolkit/components/places/BookmarkHTMLUtils.sys.mjs
+@@ -197,6 +197,9 @@
+    *   is an issue.
+    */
+   async exportToFile(aFilePath) {
++    if (ChromeUtils.furyDataExportLocked()) {
++      throw new Error("Fury: Data export is locked for this environment");
++    }
+     let [bookmarks, count] = await lazy.PlacesBackups.getBookmarksTree();
+     let timerId = Glean.places.exportTohtml.start();
+ 
+diff --git a/toolkit/components/places/PlacesBackups.sys.mjs b/toolkit/components/places/PlacesBackups.sys.mjs
+--- a/toolkit/components/places/PlacesBackups.sys.mjs
++++ b/toolkit/components/places/PlacesBackups.sys.mjs
+@@ -333,6 +333,11 @@
+    *   The number of serialized uri nodes.
+    */
+   async saveBookmarksToJSONFile(aFilePath) {
++    // Only the user-directed export is restricted. Automatic profile recovery
++    // in create() still uses the internal JSON serializer directly.
++    if (ChromeUtils.furyDataExportLocked()) {
++      throw new Error("Fury: Data export is locked for this environment");
++    }
+     let { count: nodeCount, hash: hash } =
+       await lazy.BookmarkJSONUtils.exportToFile(aFilePath);
+ 
+diff --git a/browser/components/places/content/places.js b/browser/components/places/content/places.js
+--- a/browser/components/places/content/places.js
++++ b/browser/components/places/content/places.js
+@@ -270,6 +270,12 @@
+       document
+         .getElementById("OrganizerCommand_browserImport")
+         .setAttribute("disabled", true);
++    }
++
++    if (ChromeUtils.furyDataExportLocked()) {
++      for (const id of ["OrganizerCommand_export", "OrganizerCommand_backup"]) {
++        document.getElementById(id).setAttribute("disabled", "true");
++      }
+     }
+ 
+     ContentArea.focus();
+@@ -591,6 +597,9 @@
+    * Allows simple exporting of bookmarks.
+    */
+   exportBookmarks: function PO_exportBookmarks() {
++    if (ChromeUtils.furyDataExportLocked()) {
++      throw new Error("Fury: Data export is locked for this environment");
++    }
+     let fp = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+     let fpCallback = function fpCallback_done(aResult) {
+       if (aResult != Ci.nsIFilePicker.returnCancel) {
+@@ -769,6 +778,9 @@
+    * of those items.
+    */
+   backupBookmarks: function PO_backupBookmarks() {
++    if (ChromeUtils.furyDataExportLocked()) {
++      throw new Error("Fury: Data export is locked for this environment");
++    }
+     let backupsDir = Services.dirsvc.get("Desk", Ci.nsIFile);
+     let fp = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+     let fpCallback = function fpCallback_done(aResult) {
+diff --git a/toolkit/components/satchel/megalist/aggregator/datasources/LoginDataSource.sys.mjs b/toolkit/components/satchel/megalist/aggregator/datasources/LoginDataSource.sys.mjs
+--- a/toolkit/components/satchel/megalist/aggregator/datasources/LoginDataSource.sys.mjs
++++ b/toolkit/components/satchel/megalist/aggregator/datasources/LoginDataSource.sys.mjs
+@@ -90,6 +90,10 @@
+ 
+   constructor(...args) {
+     super(...args);
++    // The sidebar also exposes reveal/copy/edit, outside about:logins.
++    if (ChromeUtils.furyDataExportLocked()) {
++      throw new Error("Fury: Data export is locked for this environment");
++    }
+     // Wait for Fluent to provide strings before loading data
+     this.localizeStrings({
+       originLabel: { id: "contextual-manager-passwords-origin-label" },
+diff --git a/browser/components/backup/BackupService.sys.mjs b/browser/components/backup/BackupService.sys.mjs
+--- a/browser/components/backup/BackupService.sys.mjs
++++ b/browser/components/backup/BackupService.sys.mjs
+@@ -708,6 +708,13 @@
+    * @type {EnabledStatus}
+    */
+   get archiveEnabledStatus() {
++    if (ChromeUtils.furyDataExportLocked()) {
++      return {
++        enabled: false,
++        reason: "Archiving a profile disabled for this environment.",
++        internalReason: "fury-export",
++      };
++    }
+     // Backup is unsupported while SQLite at-rest encryption is on: staged
+     // database copies are written as ciphertext whose keys live only in this
+     // profile's lockstore, so the archive cannot be restored elsewhere.
+@@ -1803,6 +1810,11 @@
+     reason = "unknown",
+     encState,
+   } = {}) {
++    // This is a portable profile export, not the internal Places recovery
++    // snapshot. Both manual and scheduled archive callers share this guard.
++    if (ChromeUtils.furyDataExportLocked()) {
++      throw new Error("Fury: Data export is locked for this environment");
++    }
+     let status = this.archiveEnabledStatus;
+     if (!status.enabled) {
+       lazy.logConsole.debug(status.reason);

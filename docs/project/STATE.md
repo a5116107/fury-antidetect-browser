@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG01 §38.15.17:f15fc25+3f9dd61 synced. Linux/Win local native candidates PASS; Win build/configure/stage exit0, Agent Cookie/XPI/prefs PASS;Agent768/779+2ignored;strict both. Candidate is local not managed archive; all4 gates stay. Next remaining native export/fill/wipe + team matrix. Consumer7ddaf909;no install/data/deploy/WSL/Docker restart.AG04/09 wait.
+AG01 §38.15.18:0303 export/sidebar/archive complete;Win+Linux final graphical18+Agent3 PASS,fixtures78/19skip both,offline19.Next trusted fill/exit wipe/team matrix.All4 launch gates stay;local candidates only.Consumer7ddaf909 reusable;no install/data/deploy/WSL/Docker restart.AG04/09 wait.
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -53,8 +53,8 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
   AG03 local/signed/AMO/team Win+Linux and GTK1280/900 PASS (§§38.15.14–15).
   AG02 Windows PG+native two-client encrypted handoff/recovery
   PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
-  AG01/02 Linux native DevTools + same-core regressions pass (§38.15.17); Windows,
-  remaining policies/team matrix and AG04 Playwright stay open; all4 gates remain.
+  AG01/02 Win/Linux native DevTools/export + same-core regressions pass (§§38.15.17–18);
+  final native18+Agent3 both PASS;fill/wipe/team matrix+AG04 open;all4 gates remain.
 - AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
   scope/receipt,failure restart fence;replay revoke/expiry/scope2OS(§38.7.4);EW21 kept.
   Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.

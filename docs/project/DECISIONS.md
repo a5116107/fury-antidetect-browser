@@ -5702,3 +5702,34 @@ fury-local-qualification-manifest.json，原verifier准确要求manifest.json；
 密码／书签导出、可信单次填充、退出擦除及团队双客户端撤权／失锁／取消／加密交接
 矩阵仍需各自原生能力和最终集成；Agent四项敏感启动拒绝保持。无安装、真实数据、
 发布、外部服务迁移、Docker/WSL重启。原57父项30已验／19部分／8待办口径不改。
+
+
+## 2026-12-21 AG01／02：原生数据导出限制与双平台最终闭环
+
+沿同一f24d59ce准备树维护0303：system-only ChromeUtils读取不可写进程配置，
+缺省／false允许，true及显式畸形拒绝。密码CSV、about:logins记录／消息、侧栏
+LoginDataSource、书签HTML／手动JSON、Library重放和整份profile归档实际入口
+均受约束；自动Places恢复快照保留。第一次只补CSV／书签的Linux候选通过后，
+续核发现侧栏／归档缺口，独立真实红测失败，补齐后最终重新构建／打包并复验；
+不把第一版通过当成扩展后的资格。原Agent四项敏感启动拒绝未修改。
+
+Windows命中保护曾先拒绝、后诊断命中目标，合成器延迟仅为假设；有界等待和
+改变Library顺序后仍失败，发键前独立观察为外来Chrome_WidgetWin_1覆盖且指针
+随后移动。共享native_click有界等待同一标题点归属，不点击遮挡者，不重复发键，
+持续遮挡／移指针仍零输入。操作者明确提供独占桌面窗口后原完整图形矩阵exit0，
+保护保持；不能由此将延迟假设称作外来遮挡根因，全部先前失败保留。
+
+最终Linux构建27m56s、Windows原生构建25m50s及两端stage-package均exit0；
+Windows后续JS-only源变动由原打包器更新，未声称再编译native库。保持原PGO／
+full LTO与固定工具链。两端canonical manifest各8文件SHA及原生运行日志5文件
+身份一致。原完整图形矩阵各18轮模块／UI、6次快捷键、RDP正负和正常Quit通过；
+同候选Cookie／签名XPI／prefs原Agent回归各3条exit0。最终夹具两端78项、
+各19平台跳过；离线19项、Ruff、hunk／重复创建、series与嵌入JS解析通过。
+
+原gecko-control-scope-artifacts.json保留第一版、红案、最终manifest与日志摘要，
+清掉已结束的active-build字段；不改绑早期证据。旧候选清单
+fury-local-qualification-manifest.json与当前manifest.json已不同且无源码调用，
+仅移除这份自有过时文件（1173逻辑字节），其历史内容／SHA保留原证据。
+夹具已回收；单份源码／对象／候选／Docker缓存继续复用，原拒删根未重试。
+子项完成不关闭可信填充／退出擦除／最终团队矩阵，不改变57=30V/19P/8pending，
+没有安装、部署、真实资料修改或Docker／WSL服务重启。

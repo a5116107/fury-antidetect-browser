@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Exercise the compiled Gecko DevTools boundary with owned disposable profiles.
+"""Exercise compiled Gecko policy boundaries with owned disposable profiles.
 
 The inspection-only Marionette system opt-in belongs to this verifier, not the
 Agent. Product launches must continue to strip it. No installed files are changed.
@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 helpers = runpy.run_path(str(ROOT / 'tools/verify-front-proxy.py'))
 linux = runpy.run_path(str(ROOT / 'tools/verify-linux.py')) if os.name != 'nt' else None
 DENIED = 'Fury: DevTools are locked for this environment'
+EXPORT_DENIED = 'Fury: Data export is locked for this environment'
 
 
 def read_frame(stream):
@@ -378,6 +379,181 @@ Promise.all(DevToolsShim.getToolboxes().map(toolbox => toolbox.destroy())).then(
         print(f'GECKO_NATIVE_SHORTCUT_{name}: PASS (locked={locked})', flush=True)
 
 
+def inspect_exports(call, locked):
+    call('Marionette:SetContext', {'value': 'chrome'})
+    script = """
+const done = arguments[arguments.length-1];
+(async()=>{
+  const locked = LOCKED;
+  const result = {};
+  const {PlacesUtils} = ChromeUtils.importESModule('resource://gre/modules/PlacesUtils.sys.mjs');
+  const {PlacesBackups} = ChromeUtils.importESModule('resource://gre/modules/PlacesBackups.sys.mjs');
+  const {BookmarkHTMLUtils} = ChromeUtils.importESModule('resource://gre/modules/BookmarkHTMLUtils.sys.mjs');
+  const {LoginExport} = ChromeUtils.importESModule('resource://gre/modules/LoginExport.sys.mjs');
+  // Writable legacy/profile preferences never grant export permission.
+  Services.prefs.setBoolPref('fury:lockDataExport', false);
+  Services.prefs.setBoolPref('fury.lockDataExport', false);
+  Services.prefs.setBoolPref('signon.management.page.enabled', true);
+  const origin = 'https://fury-export-fixture.invalid';
+  let logins = await Services.logins.searchLoginsAsync({origin});
+  if (!logins.length) {
+    const login = Cc['@mozilla.org/login-manager/loginInfo;1'].createInstance(Ci.nsILoginInfo);
+    login.init(origin, origin, null, 'owned-export-fixture', Services.uuid.generateUUID().toString(), 'username', 'password');
+    await Services.logins.addLoginAsync(login);
+    logins = await Services.logins.searchLoginsAsync({origin});
+  }
+  result.login_retained = logins.length === 1;
+  let bookmark = await PlacesUtils.bookmarks.fetch({url: origin});
+  if (!bookmark) bookmark = await PlacesUtils.bookmarks.insert({
+    parentGuid: PlacesUtils.bookmarks.unfiledGuid, url: origin, title: 'Owned export fixture'
+  });
+  const directory = PathUtils.join(PathUtils.profileDir, 'fury-export-fixture');
+  await IOUtils.makeDirectory(directory, {ignoreExisting: true});
+  const sentinel = 'owned-existing-export-preserved';
+  async function check(name, work, valid) {
+    for (const exists of [false, true]) {
+      const path = PathUtils.join(directory, name + (exists ? '-existing' : '-new'));
+      if (exists) await IOUtils.writeUTF8(path, sentinel);
+      let denied = false, wrote = false;
+      try { await work(path); wrote = true; }
+      catch (error) { denied = error.message === EXPORT_DENIED_MESSAGE; }
+      const present = await IOUtils.exists(path);
+      const body = present ? await IOUtils.readUTF8(path) : '';
+      result[name + (exists ? '_existing' : '_new')] = locked
+        ? denied && !wrote && present === exists && (!exists || body === sentinel)
+        : wrote && !denied && present && valid(body);
+      result[name + (exists ? '_existing_tmp' : '_new_tmp')] = !(await IOUtils.exists(path + '.tmp'));
+      if (present) await IOUtils.remove(path);
+    }
+  }
+  await check('password_csv', p=>LoginExport.exportAsCSV(p), body=>body.includes(logins[0].password));
+  await check('password_csv_explicit', p=>LoginExport.exportAsCSV(p, logins), body=>body.includes(logins[0].password));
+  await check('bookmark_html', p=>BookmarkHTMLUtils.exportToFile(p), body=>body.includes('fury-export-fixture.invalid'));
+  await check('bookmark_json', p=>PlacesBackups.saveBookmarksToJSONFile(p), body=>body.includes('fury-export-fixture.invalid'));
+  await PlacesBackups.create(2, true);
+  const backup = await PlacesBackups.getMostRecentBackup();
+  result.automatic_backup = !!backup && (await IOUtils.readUTF8(backup, {decompress: true})).includes('fury-export-fixture.invalid');
+  result.bookmark_retained = !!(await PlacesUtils.bookmarks.fetch(bookmark.guid));
+  const {DefaultAggregator} = ChromeUtils.importESModule('resource://gre/modules/megalist/aggregator/DefaultAggregator.sys.mjs');
+  if (locked) {
+    try { new DefaultAggregator(); result.password_sidebar = false; }
+    catch(error) { result.password_sidebar = error.message === EXPORT_DENIED_MESSAGE; }
+  } else {
+    const {setTimeout} = ChromeUtils.importESModule('resource://gre/modules/Timer.sys.mjs');
+    const aggregator = new DefaultAggregator();
+    try {
+      const deadline = Date.now() + 10000;
+      while (true) {
+        const lines = [...aggregator.enumerateLines('')];
+        if (lines.some(line=>line.record?.origin === origin)) { result.password_sidebar = true; break; }
+        if (Date.now() > deadline) { result.password_sidebar = false; break; }
+        await new Promise(resolve=>setTimeout(resolve, 25));
+      }
+    } finally { aggregator.detachViewModel(null); }
+  }
+  const {BackupService} = ChromeUtils.importESModule('moz-src:///browser/components/backup/BackupService.sys.mjs');
+  Services.prefs.setBoolPref('browser.backup.archive.enabled', true);
+  Services.prefs.setBoolPref('browser.backup.enabled', true);
+  const service = new BackupService({});
+  const status = service.archiveEnabledStatus;
+  result.profile_archive_status = locked ? !status.enabled && status.internalReason === 'fury-export' : status.enabled;
+  if (locked) {
+    for (const reason of ['manual', 'idle']) {
+      try { await service.createBackup({profilePath: directory, reason}); result['profile_archive_' + reason] = false; }
+      catch(error) { result['profile_archive_' + reason] = error.message === EXPORT_DENIED_MESSAGE; }
+    }
+    result.profile_archive_no_output = (await IOUtils.getChildren(directory)).length === 0;
+  }
+  result.native = typeof ChromeUtils.furyDataExportLocked === 'function'
+    ? ChromeUtils.furyDataExportLocked() === locked : !locked;
+  done(result);
+})().catch(()=>done({unexpected_error: true}));
+""".replace('LOCKED', 'true' if locked else 'false').replace('EXPORT_DENIED_MESSAGE', json.dumps(EXPORT_DENIED))
+    result = evaluate(call, script, asynchronous=True)
+    expected = {'login_retained', 'automatic_backup', 'bookmark_retained', 'native',
+                'password_sidebar', 'profile_archive_status'}
+    if locked:
+        expected |= {'profile_archive_manual', 'profile_archive_idle', 'profile_archive_no_output'}
+    for name in ('password_csv', 'password_csv_explicit', 'bookmark_html', 'bookmark_json'):
+        for suffix in ('_new', '_existing', '_new_tmp', '_existing_tmp'):
+            expected.add(name + suffix)
+    assert set(result) == expected and all(value is True for value in result.values()), f'Native data export boundary failed: {result}'
+    print(f'GECKO_NATIVE_DATA_EXPORT_MODULES: PASS (locked={locked}) ' + json.dumps(result, sort_keys=True), flush=True)
+
+    call('Marionette:SetContext', {'value': 'content'})
+    call('WebDriver:Navigate', {'url': 'about:logins'})
+    deadline = time.monotonic() + 15
+    while not evaluate(call, "return !!document.querySelector('login-list')?.shadowRoot"):
+        assert time.monotonic() < deadline, 'Actual about:logins initialized'
+        time.sleep(.05)
+    call('Marionette:SetContext', {'value': 'chrome'})
+    result = evaluate(call, """
+const done = arguments[arguments.length-1];
+(async()=>{
+  const actor = window.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal.getActor('AboutLogins');
+  const result = {};
+  if (LOCKED) {
+    for (const name of ['Subscribe', 'ExportPasswords', 'PrimaryPasswordRequest', 'CreateLogin', 'UpdateLogin', 'DeleteLogin']) {
+      try { await actor.receiveMessage({name: 'AboutLogins:' + name, data: {}}); result[name] = false; }
+      catch(error) { result[name] = error.message === EXPORT_DENIED_MESSAGE; }
+    }
+  } else {
+    await actor.receiveMessage({name: 'AboutLogins:Subscribe'}); result.Subscribe = true;
+  }
+  done(result);
+})().catch(()=>done({unexpected_error: true}));
+""".replace('LOCKED', 'true' if locked else 'false').replace('EXPORT_DENIED_MESSAGE', json.dumps(EXPORT_DENIED)), asynchronous=True)
+    expected = {'Subscribe', 'ExportPasswords', 'PrimaryPasswordRequest', 'CreateLogin', 'UpdateLogin', 'DeleteLogin'} if locked else {'Subscribe'}
+    assert set(result) == expected and all(value is True for value in result.values()), f'Actual about:logins parent boundary failed: {result}'
+    call('Marionette:SetContext', {'value': 'content'})
+    deadline = time.monotonic() + 10
+    while True:
+        count = evaluate(call, "return Object.keys(document.querySelector('login-list')._logins).length")
+        if locked or count != 0:
+            break
+        assert time.monotonic() < deadline, 'Allowed password page received its fixture record'
+        time.sleep(.05)
+    assert count == (0 if locked else 1), 'Restricted password page receives no records, including reveal/copy material'
+
+    call('Marionette:SetContext', {'value': 'chrome'})
+    result = evaluate(call, """
+const done = arguments[arguments.length-1];
+(async()=>{
+  const {setTimeout} = ChromeUtils.importESModule('resource://gre/modules/Timer.sys.mjs');
+  window.PlacesCommandHook.showPlacesOrganizer('AllBookmarks');
+  let organizer;
+  const deadline = Date.now() + 10000;
+  while (!(organizer = Services.wm.getMostRecentWindow('Places:Organizer'))) {
+    if (Date.now() > deadline) throw new Error('Library startup deadline');
+    await new Promise(resolve=>setTimeout(resolve, 25));
+  }
+  if (organizer.document.readyState !== 'complete') await new Promise(resolve=>organizer.addEventListener('load', resolve, {once: true}));
+  const result = {};
+  try {
+    for (const id of ['OrganizerCommand_export', 'OrganizerCommand_backup']) {
+      const command = organizer.document.getElementById(id);
+      result[id] = !!command && (command.getAttribute('disabled') === 'true') === LOCKED;
+      if (LOCKED) {
+        command.removeAttribute('disabled');
+        try { organizer.PlacesOrganizer.handleEvent({type: 'command', target: command}); result[id + '_replay'] = false; }
+        catch(error) { result[id + '_replay'] = error.message === EXPORT_DENIED_MESSAGE; }
+      }
+    }
+  } finally { organizer.close(); }
+  done(result);
+})().catch(()=>done({unexpected_error: true}));
+""".replace('LOCKED', 'true' if locked else 'false').replace('EXPORT_DENIED_MESSAGE', json.dumps(EXPORT_DENIED)), asynchronous=True)
+    expected = {'OrganizerCommand_export', 'OrganizerCommand_backup'}
+    if locked:
+        expected |= {name + '_replay' for name in expected}
+    assert set(result) == expected and all(value is True for value in result.values()), f'Actual Library export commands failed: {result}'
+    call('Marionette:SetContext', {'value': 'content'})
+    page = "<title>Owned export fixture</title><script>document.documentElement.dataset.policyReader=typeof ChromeUtils === 'undefined' ? 'undefined' : typeof ChromeUtils.furyDataExportLocked;</script>"
+    call('WebDriver:Navigate', {'url': 'data:text/html,' + urllib.parse.quote(page)})
+    assert evaluate(call, 'return document.documentElement.dataset.policyReader') == 'undefined', 'Export policy reader not exposed to page script'
+    print(f'GECKO_NATIVE_DATA_EXPORT_UI: PASS (locked={locked}; password page records={count}; Library replay checked)', flush=True)
+
+
 def remote_listener(port, locked):
     deadline = time.monotonic() + (1.5 if locked else 15)
     while True:
@@ -401,9 +577,12 @@ def run(args):
     binary = args.binary.resolve(strict=True)
     def identity():
         result = {}
-        for path in (binary, binary.with_name('xul.dll' if os.name == 'nt' else 'libxul.so')):
+        paths = [binary, binary.with_name('xul.dll' if os.name == 'nt' else 'libxul.so')]
+        paths.extend(path for name in ('omni.ja', 'browser/omni.ja', 'camoufox.cfg')
+                     if (path := binary.parent / name).is_file())
+        for path in paths:
             with path.open('rb') as stream:
-                result[path.name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+                result[path.relative_to(binary.parent).as_posix()] = hashlib.file_digest(stream, 'sha256').hexdigest()
         return result
     before = identity()
     print('GECKO_NATIVE_POLICY_RUNTIME: ' + json.dumps(before, sort_keys=True), flush=True)
@@ -412,6 +591,26 @@ def run(args):
         with helpers['fixture_home']('fury-gecko-policy-') as name:
             home = Path(name)
             with browser(binary, home / 'peer', {}, args.graphical) as peer:
+                if args.policy in ('all', 'data-export'):
+                    inspect_exports(peer, False)
+                    for value in [True, True, 'true', 1, None, {}, []]:
+                        with browser(binary, home / 'export-locked', {'fury:lockDataExport': value}, args.graphical) as target:
+                            inspect_exports(target, True)
+                        inspect_exports(peer, False)
+                    with browser(binary, home / 'export-allowed', {'fury:lockDataExport': False}, args.graphical) as target:
+                        inspect_exports(target, False)
+                    if args.policy == 'all':
+                        with browser(binary, home / 'combined-locked',
+                                     {'fury:lockDataExport': True, 'fury:lockDevTools': True}, args.graphical) as target:
+                            inspect(target, True)
+                            if args.graphical:
+                                # Observe the main-window shortcut before Library
+                                # opens/closes another native window on this PID.
+                                native_shortcuts(target, True)
+                            inspect_exports(target, True)
+                        inspect_exports(peer, False)
+                if args.policy == 'data-export':
+                    return
                 inspect(peer, False)
                 if args.graphical:
                     native_shortcuts(peer, False)
@@ -437,7 +636,7 @@ def run(args):
     finally:
         if home is not None:
             assert not home.exists(), 'Owned native browser data reclaimed'
-        assert identity() == before, 'Executable and native library unchanged during acceptance'
+        assert identity() == before, 'Executable, native library and packaged modules unchanged during acceptance'
         print('GECKO_NATIVE_POLICY_CLEANUP: PASS (unchanged core; owned profiles reclaimed after browser teardown)', flush=True)
 
 
@@ -445,6 +644,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--graphical', action='store_true')
+    parser.add_argument('--policy', choices=('all', 'devtools', 'data-export'), default='all')
     args = parser.parse_args()
     with linux['native_display'](True, manager=args.graphical) if linux else contextlib.nullcontext():
         run(args)

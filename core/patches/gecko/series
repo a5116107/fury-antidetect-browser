@@ -1,2 +1,3 @@
 # Fury native policy, after the pinned Camoufox public series.
 0302-devtools-lock.patch
+0303-data-export-lock.patch
