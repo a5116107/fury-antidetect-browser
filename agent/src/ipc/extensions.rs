@@ -279,7 +279,7 @@ impl Agent {
             (&request.server, &request.lock_token, &request.team)
         {
             // Review must not overwrite or publish an unsent recovery session.
-            ensure!(crate::unsynced::base(&id).is_none(), "ext.xpiRecovery");
+            ensure!(crate::unsynced::base(&id)?.is_none(), "ext.xpiRecovery");
             heartbeat.0 = Some(crate::sync::keep_alive(
                 server.clone(),
                 id.clone(),

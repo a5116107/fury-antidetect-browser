@@ -6744,3 +6744,109 @@ headless新写保留、管理／原始接口、已有浏览器成功及失败后
 及Xvfb／Openbox夹具后原函数验收exit0，无补包或宿主服务变更。两平台临时根均
 回收，专用consumer复用于下一就绪验收；原镜像／命名卷缓存及历史拒删路径保留。
 本节完整关闭该边界子项，AG17其余条件与57项30V／19P／8pending保持不变。
+
+### 38.28 AG02／AG17 未上传会话标记的数据保留修复合同（2026-12-21）
+
+现有 `unsynced::base` 将文件缺失、读取失败和 JSON 损坏均折叠为 `None`。
+团队拉包及关闭状态的扩展管理会据此继续；带状态复制则在修改目标后才读取标记。
+本项修复原数据保留合同，不变更退出擦除、正常上传、租约或组织权限规则。
+
+1. 原位使标记读取可失败：只有路径确实不存在才表示没有未上传会话。非普通文件、
+   读取失败、超限、无效 JSON／字段／负版本明确拒绝；最大读取 4096 字节。
+   不回显标记内容或系统路径，不自动删除、覆盖、重新生成标记或猜测基础版本。
+2. 普通团队拉包在创建目录、请求包及 held-version 提前返回之前检查；关闭扩展
+   管理复用该检查，合法待同步标记仍报 `ext.xpiRecovery`。异常标记统一使用
+   `core.sessionRecoveryInvalid`，提示保留数据并修复原标记的可读性／可信副本后重试。
+   带状态团队复制在写入前检查并按原批量 skipped 语义拒绝该目标，其他目标可继续。
+3. 回归覆盖缺失、正常版本 0／正数、损坏／截断／空／错误字段／负数／超限、
+   非文件与平台读取失败，检查原标记、profile、held 及旁边环境不变；修复后重试
+   正常恢复。保持同版本本机保留、异版本整体另存与正常拉包规则。
+4. 先保存原失败断言，再运行 Windows／Linux Agent 测试、严格 Clippy 和构建；
+   扩展现有双端团队验收，真实失锁关闭后植入异常标记，验证拒绝、原数据与另一
+   活动环境保留、修复标记后重新启动／正常上传／另一客户端读回。最终原位更新
+   本节结果与 STATE，提交同步用户 Fork；不安装或修改真实用户库、Docker／WSL。
+
+审阅：三个实际调用点均纳入；无新依赖、schema、后台服务或平行恢复实现。
+验收快照须完整包含 Windows 超长 Gecko 路径、空目录和符号链接；不得跳过读不到
+的文件来获得通过。签名扩展模式也执行恢复检查，不再在扩展检查后提前退出。
+模块测试证明读取边界，真实 Agent／浏览器往返证明加载与恢复。完成本子项不关闭
+AG02 敏感限制组合或 AG17 最终矩阵／交付，原 57 项计数保持。
+
+#### 38.28.1 恢复标记与最终运行验收
+
+原实现的真实红案为 a_damaged_unsent_marker_is_not_an_absent_session 失败：
+损坏文件被误判没有未上传会话。保留 dist-win/ag17-recovery-marker-before.log。
+原位改为 Result<Option<i32>>，只有真正缺失返回 None；三处调用链提前传播失败，
+不先拉包、创建目录、删除旧端点或覆盖扩展状态。正常合法标记仍走原同版本保留、
+异版本整体另存和 ext.xpiRecovery 规则。未改变上传失败保留、退出擦除或租约合同。
+
+Windows symlink_metadata 的 NotFound 也可能是父路径为普通文件；本机真实测试
+据此补父目录核对，不能直接当缺失。相对 FURY_HOME 仍支持。末级链接／悬空链接、
+非文件、共享读取冲突、畸形字段、负版本、4096字节边界均有回归，错误不回显秘密。
+真实保留快照一度遇到Windows Gecko超长路径；修复原快照使用扩展路径、流式摘要，
+纳入空目录／悬空运行链接，补两项实际文件回归，不忽略读取失败。
+
+最终源码测试沿原锁定离线命令：
+
+~~~text
+cargo test --locked --offline -p fury-agent -- --test-threads=1
+Windows: test result: ok. 770 passed; 0 failed; 2 ignored
+Linux:   test result: ok. 781 passed; 0 failed; 2 ignored
+cargo clippy --locked --offline -p fury-agent --all-targets -- -D warnings
+cargo build --locked --offline -p fury-agent
+两平台 strict Clippy／build：exit0
+node desktop/node_modules/typescript/bin/tsc --noEmit --project desktop/tsconfig.json
+TypeScript：exit0
+python -B tools/test-fixture-cleanup.py
+Windows: Ran 80 tests; OK (skipped=19)
+Linux:   Ran 80 tests; OK (skipped=20，含Windows原生超长路径项)
+~~~
+
+日志复用 ag17-recovery-marker-{windows,linux}-{tests,clippy,build}.log 和
+ag17-recovery-marker-{fixtures-final,linux-fixtures-final}.log；Ruff E9,F、
+Python AST、调用点核对与 git diff --check 通过。原两项ignored未改。
+
+Windows实际双客户端最终命令：
+
+~~~powershell
+python -B tools/verify-profile-metadata-team.py --server target/debug/fury-server.exe --agent target/debug/fury-agent.exe --core "$env:APPDATA/Fury/core.bundle/Fury/chrome.exe" --gecko-root "$env:APPDATA/Fury/core-versions/camoufox-159.0-beta.43" --gecko-team-only --gecko-extension-xpi dist-win/fixtures/mozilla-webdriver-signed.xpi
+~~~
+
+Linux复用既有consumer／缓存，在私有X11、WM、DBus及keyring运行同一真实入口：
+
+~~~text
+docker exec fury-linux-verify python3 -B tools/verify-focus.py --agent /cache/target/debug/fury-agent --server /cache/target/debug/fury-server --core /cache/cores/chromium-0.7.2/Fury/chrome --gecko-root /cache/cores/camoufox-159.0-beta.43 --window-manager /usr/bin/openbox --gecko-team-extensions --manage-gecko-xpi /workspace/dist-win/fixtures/mozilla-webdriver-signed.xpi --gecko-xpi-sha256 1594dd69f74fb8d0ae29744353fd59ae3871f93fa0ac1523ad5442448e072f50
+~~~
+
+两端 ag17-recovery-marker-{windows,linux}-runtime-full.log 均exit0，包含：
+GECKO_TEAM_RECOVERY_MARKER／RECOVERY／AUTHORITY／STORAGE_TRANSFER／
+ENCRYPTED_HANDOFF／EXTENSION_UPLOAD／EXTENSIONS／PENDING_PARTITIONS／
+PENDING_MISSING_STORE／PENDING_CANCEL／PENDING_REVOKE／PENDING／CLEANUP全部PASS。
+真实失锁后损坏标记，当前／缺失／旧held版本均拒绝启动、关闭扩展列表和签名预览；
+不请求环境出口、不上传、逐字节保留本机目录及旁环境。可信修复后同版本本机恢复、
+正常加密交接通过；同事先上传时，本机整个目录原样移到唯一unsent副本，再取远端。
+原签名扩展模式提前return删除，现继续完整恢复及待应用回归；每端1000行cancel／
+revoke各applied25／failed0／not_run975，独立读回与重启不重放通过。
+
+准备阶段失败原样保留：缺server二进制；把本地源码资格manifest交给managed入口的
+core.damaged；旧签名模式提前退出只证明扩展；原快照Windows长路径错误。最终使用
+已验证的官方managed159，不伪造发行manifest、不改生产校验。本节不等于先前原生
+补丁候选与团队流程的组合资格。Windows／Linux最终Agent SHA256分别为：
+
+~~~text
+e8ffe5e9ba9fb59b6ccd6b63bde4d237e79c6e7980461de0b2bf5cd88931dda6
+8be94310a473e848a2a0fedbfaa6dde2b996b8ec02047d557edce571657f6859
+~~~
+
+同一Windows最终Agent还运行原verify-mcp.py --page-regression，加同一core／gecko-root，
+双核network／forms／uploads／tabs／console／HAR全部PASS、exit0；固定类别关闭摘要
+30normal／0forced、最大close_ms1871，证据ag17-compound-windows-final.log与
+close-lifecycle-compound-nt.json。此为当前完整入口通过，非历史持续挂起的根因断言。
+
+原证据索引gecko-team-pending-artifacts.json新增独立recovery_marker_qualification，
+保存源／运行产物／失败和最终日志摘要，不改绑历史字段。英俄用户帮助、架构说明、
+中英错误与批量跳过原因原位同步。自有浏览器／Agent／server／链接／临时PG和数据根
+已回收，无持久测试卷；Linux私有显示／WM／DBus／keyring也已退出回收。现有安装版、
+其它Docker服务、单份源码／对象缓存及consumer7ddaf909保留，历史拒删根未重试。
+本节修复子项完整完成；可信填充／退出擦除／原生补丁团队矩阵仍开放，四项Agent
+敏感启动拒绝保留，57=30verified／19partial／8pending不变；无安装、部署或服务重启。

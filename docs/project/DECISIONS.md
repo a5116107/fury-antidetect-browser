@@ -5733,3 +5733,33 @@ fury-local-qualification-manifest.json与当前manifest.json已不同且无源�
 夹具已回收；单份源码／对象／候选／Docker缓存继续复用，原拒删根未重试。
 子项完成不关闭可信填充／退出擦除／最终团队矩阵，不改变57=30V/19P/8pending，
 没有安装、部署、真实资料修改或Docker／WSL服务重启。
+
+
+## 2026-12-21 AG02／AG17：异常恢复标记明确拒绝且保留原数据
+
+原unsynced::base用ok折叠缺失、读取失败与JSON损坏，真实红案证明会失去恢复屏障。
+原位返回Result<Option<i32>>，只接受真正缺失或有界有效标记；团队拉包／启动前、
+关闭扩展管理和带状态复制目标在写入前核对。不新增恢复服务、自动删除、基础版本
+猜测或失败上传擦除；可信修复后复用原同版本保留／异版本整体另存和正常上传。
+
+Windows实际NotFound还包含父路径为普通文件，须核对祖先目录；相对FURY_HOME
+仍支持。错误不含文件内容或系统路径。原真实快照遇到Gecko超长文件名，原位采用
+Windows扩展路径并纳入空目录和悬空运行链接；不跳过读不到的文件，两项回归通过。
+签名扩展验收旧return会跳过后续恢复，删除该死分支，沿同一验证器完整执行。
+
+Windows770／Linux781 Agent全套通过，各保留2ignored；strict Clippy／build两端
+exit0，TypeScript／Ruff通过；夹具80项两端零失败、平台skip19／20。真实两Agent
+双端全部恢复／扩展／六键／缺失容器／取消撤权／加密交接exit0，cancel及revoke
+均applied25／failed0／not_run975。损坏拒绝保持每个文件／目录和旁环境，可信修复
+后同版本恢复及异版本完整另存均独立核对。命令、产物身份、首败及清理见PM38.28.1
+和既有gecko-team-pending-artifacts.json新增独立字段，不改历史证据身份。
+
+实际使用官方managed159：本地源码资格manifest不是官方归档，不为通过本次团队
+测试修改校验或伪造身份。先前原生补丁资格与本次团队流程不冒称同一组合验收。
+同最终WindowsAgent原page-regression双核六类全PASS，30normal／0forced，最大
+close_ms1871；保留此前真实挂起，不将本轮通过断言为那次失败的因果修复。
+
+临时PG／数据／浏览器／Agent／server及私有X11／WM／DBus／keyring均退出回收，
+安装版与其它Docker服务不动；原consumer7ddaf909及可复用缓存继续使用，历史拒删
+路径保持。四项敏感启动拒绝不变，无安装／部署或Docker／WSL重启。完成恢复边界
+子项不关闭可信填充／退出擦除／最终原生团队矩阵，原57父任务30V／19P／8pending。

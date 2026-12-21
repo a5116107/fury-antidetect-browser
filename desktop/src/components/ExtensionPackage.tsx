@@ -63,6 +63,7 @@ export function packageError(t: T, say: (e: unknown) => string, e: unknown): str
  *  reason names. "open" is left to the caller: what to say about it depends on
  *  how many profiles were asked for. */
 export function skipReason(t: T, r: string): string {
+  if (r === "core.sessionRecoveryInvalid") return t("core.sessionRecoveryInvalid");
   if (r === "core.extensionsUnsupported") return t("core.extensionsUnsupported");
   if (r === "proxy_missing") return t("exv.reason.proxy_missing");
   if (r === "not_here") return t("exv.reason.not_here");

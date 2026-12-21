@@ -9,6 +9,7 @@ import http.client
 from http.cookies import SimpleCookie
 import io
 import json
+import os
 from pathlib import Path
 import runpy
 import sqlite3
@@ -28,6 +29,26 @@ def assert_cookie_records(actual, expected):
     """Compare the complete native records, not a lossy name/value projection."""
     canonical = lambda cookies: sorted(json.dumps(cookie, sort_keys=True) for cookie in cookies)
     assert canonical(actual) == canonical(expected), 'Every native identity, value, lifetime and security field is retained'
+
+
+def profile_snapshot(directory):
+    """Read every retained entry, including long Windows paths and dead links."""
+    root = Path(directory).resolve()
+    if os.name == 'nt':
+        raw = str(root)
+        if not raw.startswith('\\\\?\\'):
+            root = Path('\\\\?\\UNC\\' + raw[2:] if raw.startswith('\\\\') else '\\\\?\\' + raw)
+    result = {}
+    for path in sorted(root.rglob('*')):
+        relative = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            result[relative] = ['symlink', os.readlink(path)]
+        elif path.is_dir():
+            result[relative] = 'directory'
+        else:
+            with path.open('rb') as source:
+                result[relative] = [os.fstat(source.fileno()).st_size, hashlib.file_digest(source, 'sha256').hexdigest()]
+    return result
 
 
 def pending_cookie_count(database, prefix):
@@ -55,7 +76,7 @@ def native_bidi_endpoint(home, identifier):
 def verify(api, owner, member, home, base, args):
     """Reuse the caller's disposable real PostgreSQL/server and enrolled actors."""
     token = owner['token']
-    version = json.loads((args.gecko_root / 'manifest.json').read_text(encoding='utf-8'))['version']
+    core_version = json.loads((args.gecko_root / 'manifest.json').read_text(encoding='utf-8'))['version']
     project = api('POST', '/v1/projects', token, dict(name='Native Firefox team'))['id']
     full = ['view', 'launch', 'export_cookies', 'reveal_secrets', 'manage_site_data', 'edit_profile']
     agents = []
@@ -107,12 +128,12 @@ def verify(api, owner, member, home, base, args):
         def create(name):
             identifier = api('POST', f'/v1/projects/{project}/profiles', token, dict(name=name,
                 persona_id='win11-rtx4060-1920x1080', fp_seed='0123456789abcdef', timezone='Etc/UTC',
-                languages=['en-US'], proxy_id=proxy, overrides=dict(core_version=version)))['id']
+                languages=['en-US'], proxy_id=proxy, overrides=dict(core_version=core_version)))['id']
             return dict(id=identifier, project_id=None, name=name, notes='', tags=[], status='',
                 persona_id='win11-rtx4060-1920x1080', fp_seed=int('0123456789abcdef', 16),
                 proxy_id=proxy, proxy=dict(id=proxy, name='Gecko pinned exit', kind='http', host='127.0.0.1',
                     port=exit_proxy.server_address[1], username='exit-user', password='exit-secret'),
-                timezone='Etc/UTC', languages=['en-US'], overrides=dict(core_version=version),
+                timezone='Etc/UTC', languages=['en-US'], overrides=dict(core_version=core_version),
                 start_urls=[], allow_no_proxy=False, last_opened_at=None)
 
         target = create('Firefox shared login')
@@ -452,10 +473,8 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
                 data(opened,expected='GECKO_MEMBER_AUTH')
                 stop(first)
                 peer_unchanged()
-                stop(first,peer)
-                assert all(not agent.call('status')['running'] and not agent.call('profiles.list') for agent in agents)
+                assert all(identifier not in agent.call('status')['running'] and not agent.call('profiles.list') for agent in agents)
                 print('GECKO_TEAM_EXTENSIONS: PASS (signed preview/cancel has no spawn/upload; current edit permission, complete context, exact lease and key; native permanent install; independent member pull/newAgent/reopen; normal close invalidates old review; current-authority remove; encrypted handoff; Cookie/LocalStorage/IndexedDB/business tab/peer preserved; no local team rows)',flush=True)
-                return
 
             held = lease(member['token'])
             origin.check_delay = 2
@@ -482,6 +501,75 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
                 assert (second.home / 'profiles' / identifier / 'cookies.sqlite').is_file()
             finally:
                 release(token, target, replacement)
+            # Recovery metadata is a preservation fence, including cache-hit
+            # pulls: malformed does not mean the local session was uploaded.
+            root = second.home / 'profiles' / identifier
+            marker = root.with_suffix('.unsynced.json')
+            held_path = root.with_suffix('.version')
+            recovery = marker.read_bytes()
+            local_version = held_path.read_bytes()
+            assert json.loads(recovery)['base_version'] == int(local_version)
+
+            original_session = profile_snapshot(root)
+            remote_version = next(profile['current_version'] for profile in
+                api('GET', f'/v1/projects/{project}/profiles', token) if profile['id'] == identifier)
+
+            def refuse_damaged_recovery():
+                before = len(front.targets)
+                held = lease(member['token'])
+                try:
+                    second.call('profile.launch', request(member['token'], held), error=True,
+                        code='core.sessionRecoveryInvalid')
+                    assert identifier not in second.call('status')['running']
+                finally:
+                    release(member['token'], target, held)
+                for method, payload in [('extensions.list', {}), *([('extensions.preview', source)]
+                        if getattr(args, 'gecko_extension_xpi', None) else [])]:
+                    held = lease(member['token'])
+                    try:
+                        second.call(method, {**request(member['token'], held), 'profile_id': identifier, **payload},
+                            error=True, code='core.sessionRecoveryInvalid')
+                    finally:
+                        release(member['token'], target, held)
+                assert len(front.targets) == before, 'Damaged recovery never reaches the environment exit'
+                assert profile_snapshot(root) == original_session, 'Rejected operations keep every original profile byte and directory'
+                assert next(profile['current_version'] for profile in api('GET',
+                    f'/v1/projects/{project}/profiles', token) if profile['id'] == identifier) == remote_version
+                peer_unchanged()
+
+            try:
+                for held_value in (local_version, None, b'0'):
+                    if held_value is None:
+                        held_path.unlink()
+                    else:
+                        held_path.write_bytes(held_value)
+                    marker.write_bytes(b'{"base_version":')
+                    refuse_damaged_recovery()
+                    assert marker.read_bytes() == b'{"base_version":'
+                    assert (held_path.read_bytes() if held_path.exists() else None) == held_value
+                held_path.write_bytes(local_version)
+                for damaged in (b'', b'null', b'{"base_version":-1,"since":"SECRET"}',
+                        b'{"base_version":7,"since":"SECRET"}' + b' ' * 4096):
+                    marker.write_bytes(damaged)
+                    refuse_damaged_recovery()
+                    assert marker.read_bytes() == damaged
+                marker.unlink()
+                marker.mkdir()
+                try:
+                    refuse_damaged_recovery()
+                    assert marker.is_dir()
+                finally:
+                    marker.rmdir()
+            finally:
+                marker.write_bytes(recovery)
+                held_path.write_bytes(local_version)
+            held = lease(member['token'])
+            try:
+                second.call('extensions.list', {**request(member['token'], held), 'profile_id': identifier},
+                    error=True, code='ext.xpiRecovery')
+            finally:
+                release(member['token'], target, held)
+            assert marker.read_bytes() == recovery and profile_snapshot(root) == original_session
             opened, _ = launch(second, member['token'])
             data(opened, expected='GECKO_UNSYNCED_AUTH')
             stop(second)
@@ -489,6 +577,48 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
             data(opened, expected='GECKO_UNSYNCED_AUTH')
             stop(first)
             peer_unchanged()
+            assert not marker.exists(), 'Normal recovery uploads and retires only the repaired marker'
+            # When a colleague also uploaded, repairing metadata must preserve
+            # both histories whole rather than blending their browser stores.
+            opened, _ = launch(second, member['token'])
+            data(opened, 'GECKO_CONFLICT_LOCAL_AUTH')
+            replacement = lease(token, force=True)
+            try:
+                second.call('profile.stop', dict(id=identifier), error=True)
+                opened = first.call('profile.launch', request(token, replacement))
+                data(opened, expected='GECKO_UNSYNCED_AUTH')
+                data(opened, 'GECKO_CONFLICT_REMOTE_AUTH')
+                stop(first)
+            finally:
+                release(token, target, replacement)
+            recovery = marker.read_bytes()
+            local_version = held_path.read_bytes()
+            original_session = profile_snapshot(root)
+            remote_version = next(profile['current_version'] for profile in
+                api('GET', f'/v1/projects/{project}/profiles', token) if profile['id'] == identifier)
+            assert remote_version > json.loads(recovery)['base_version']
+            previous_asides = set(root.parent.glob(identifier + '.unsent-*'))
+            try:
+                marker.write_bytes(b'{"base_version":')
+                refuse_damaged_recovery()
+                assert marker.read_bytes() == b'{"base_version":'
+                assert set(root.parent.glob(identifier + '.unsent-*')) == previous_asides
+            finally:
+                marker.write_bytes(recovery)
+            opened, _ = launch(second, member['token'])
+            data(opened, expected='GECKO_CONFLICT_REMOTE_AUTH')
+            asides = set(root.parent.glob(identifier + '.unsent-*')) - previous_asides
+            assert len(asides) == 1 and profile_snapshot(asides.pop()) == original_session, 'Diverged local session is kept whole, byte-for-byte'
+            stop(second)
+            opened, _ = launch(first, token)
+            data(opened, expected='GECKO_CONFLICT_REMOTE_AUTH')
+            # Restore the original business fixture for the unchanged pending
+            # Cookie and interruption acceptance that follows this check.
+            data(opened, 'GECKO_UNSYNCED_AUTH')
+            stop(first)
+            peer_unchanged()
+            assert not marker.exists()
+            print('GECKO_TEAM_RECOVERY_MARKER: PASS (malformed/empty/negative/oversize/non-file; current/missing/stale held version; launch and closed extension refusal keep exact data; trusted repair; same-version keep and changed-version whole-copy recovery; real encrypted handoff; peer preserved)', flush=True)
             print('GECKO_TEAM_RECOVERY: PASS (revoke during actual lookup; lost lease closes without publishing; original local session retained and recovered; subsequent encrypted handoff; peer preserved)', flush=True)
 
             def queue(agent, actor, operation, key='01' * 32, code=None):
@@ -758,5 +888,5 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
             for actor, profile, held in leases:
                 with contextlib.suppress(AssertionError):
                     api('POST', f'/v1/profiles/{profile}/unlock', actor, dict(lock_token=held))
-    assert all(not agent.home.joinpath('core-versions', version).exists() for agent in agents)
+    assert all(not agent.home.joinpath('core-versions', core_version).exists() for agent in agents)
     print('GECKO_TEAM_CLEANUP: PASS (own browsers/Agents/links stopped; caller reclaims ephemeral PostgreSQL, vaults and data; installed core retained)', flush=True)

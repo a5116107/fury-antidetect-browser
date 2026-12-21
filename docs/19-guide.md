@@ -692,7 +692,13 @@ The global Extensions page uses these same current server checks, not a cached
 team Firefox inventory. Choosing local origin never grants access to team data.
 A rejected update retains the original XPI and remote version. An unsent session
 stays on this machine: open and close normally to complete the existing recovery
-flow before another extension change. Other running environments continue working.
+flow before another extension change. If Fury reports an unreadable or damaged
+recovery marker (`core.sessionRecoveryInvalid`), opening and stopped-profile
+extension changes are blocked without replacing the local session. Restore the
+original marker from a trusted copy or repair its file access, then retry. Do not
+delete the marker or guess its version. The same protection checks a team
+Chromium destination before copying extension login state; other batch targets
+can still succeed. Other running environments continue working.
 Firefox copying and Linux qualification retain their separate acceptance.
 
 For Chromium, **Extensions → Copy with login…** replaces the chosen extension

@@ -845,6 +845,38 @@ class ExtensionSessionTests(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(AssertionError):
                 exact(changed, original)
 
+    def test_gecko_recovery_snapshot_preserves_every_file_directory_and_link(self):
+        snapshot = runpy.run_path(str(Path(__file__).with_name('verify-gecko-team.py')))['profile_snapshot']
+        with fixture_home('fury-recovery-snapshot-') as name:
+            root = Path(name)
+            (root / 'empty').mkdir()
+            (root / 'cookies.sqlite').write_bytes(b'KEPT')
+            expected = {'empty': 'directory', 'cookies.sqlite': [4, hashlib.sha256(b'KEPT').hexdigest()]}
+            self.assertEqual(snapshot(root), expected)
+            (root / 'cookies.sqlite').write_bytes(b'EDIT')
+            self.assertNotEqual(snapshot(root), expected, 'Same-size data edits must change the snapshot')
+            if os.name != 'nt':
+                (root / 'parent.lock').symlink_to('absent-runtime-target')
+                self.assertEqual(snapshot(root)['parent.lock'], ['symlink', 'absent-runtime-target'])
+        self.assertFalse(root.exists())
+
+    @unittest.skipUnless(os.name == 'nt', 'Native Windows long-path semantics')
+    def test_gecko_recovery_snapshot_reads_long_paths_without_omissions(self):
+        snapshot = runpy.run_path(str(Path(__file__).with_name('verify-gecko-team.py')))['profile_snapshot']
+        with fixture_home('fury-recovery-snapshot-') as name:
+            native = Path('\\\\?\\' + name)
+            directory = native / 'profiles' / ('a' * 36) / 'storage/default' / ('moz-extension+++' + 'b' * 80) / 'idb'
+            directory.mkdir(parents=True)
+            journal = directory / ('c' * 100 + '.sqlite-shm')
+            self.assertGreater(len(str(journal)), 260)
+            journal.write_bytes(b'RETAINED JOURNAL')
+            values = snapshot(Path(name))
+            key = journal.relative_to(native).as_posix()
+            self.assertEqual(values[key], [16, hashlib.sha256(b'RETAINED JOURNAL').hexdigest()])
+            self.assertEqual(values[directory.relative_to(native).as_posix()], 'directory')
+            self.assertEqual(len(values), 7, 'No directories or long-path journals are omitted')
+        self.assertFalse(Path(name).exists())
+
     def test_linux_extension_arguments_and_owned_cleanup_survive_child_failure(self):
         focus = runpy.run_path(str(Path(__file__).with_name('verify-focus.py')))['linux']
         loader = runpy.run_path

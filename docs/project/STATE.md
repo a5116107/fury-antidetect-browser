@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;no install/deploy.57=30V/19P/8pending.
-AG01 §38.15.18:0303 export/sidebar/archive complete;Win+Linux final graphical18+Agent3 PASS,fixtures78/19skip both,offline19.Next trusted fill/exit wipe/team matrix.All4 launch gates stay;local candidates only.Consumer7ddaf909 reusable;no install/data/deploy/WSL/Docker restart.AG04/09 wait.
+AG02/17 marker child complete(PM38.28):Win770/Linux781,2ignored each;strict/build both0;real2Agent both0;Win compound30normal/0forced.Official managed159;all4 gates stay.Next:AG01/02 trusted fill/wipe/team after verified delivery.Only consumer7ddaf909 and shared cache retained;no install/data/deploy/WSL/Docker restart.
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -72,7 +72,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent strict0both;Linux779/2ignored,Win768/2ignored(§38.15.17);Desktop84/83 strict0,
+  Agent strict0both;Linux781/2ignored,Win770/2ignored(§38.28);Desktop84/83 strict0,
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
   Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
 ## External observations and release conditions

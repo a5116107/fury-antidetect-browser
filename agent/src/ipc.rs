@@ -2282,13 +2282,24 @@ impl Agent {
                             }
                         }
                     };
+                    let team_base = if team_held.is_some() && with_state {
+                        match crate::unsynced::base(&id) {
+                            Ok(base) => base,
+                            Err(error) => {
+                                skipped.push(json!({ "id": id, "reason": error.to_string() }));
+                                continue;
+                            }
+                        }
+                    } else {
+                        None
+                    };
                     match crate::ext::copy(&source, &paths::profile_dir(&id), &ext_id, with_state) {
                         Ok(x) => {
                             // An existing marker already names the version this
                             // copy grew from; replacing it would forget a session
                             // that never reached the server.
                             if let Some(v) = team_held.filter(|_| with_state) {
-                                if crate::unsynced::base(&id).is_none() {
+                                if team_base.is_none() {
                                     crate::unsynced::mark(&id, v);
                                 }
                             }
@@ -3830,6 +3841,9 @@ impl Agent {
         &self, profile: &Profile, srv: &crate::sync::Server,
         sealer: &crate::bundle::Sealer<'_>, lock_token: &str, verify_key: bool,
     ) -> anyhow::Result<i32> {
+        // Check even when a held version would skip downloading/unpacking.
+        // An unreadable marker must never be treated as a clean local copy.
+        let local_base = crate::unsynced::base(&profile.id)?;
         let dir = paths::profile_dir(&profile.id);
         std::fs::create_dir_all(&dir)?;
         let mut pulled_version = 0;
@@ -3877,7 +3891,7 @@ impl Agent {
                 // Not over a session this machine never managed to upload.
                 // See unsynced.rs.
                 use crate::unsynced::Pull;
-                match crate::unsynced::decide(crate::unsynced::base(&profile.id), version) {
+                match crate::unsynced::decide(local_base, version) {
                     Pull::KeepLocal => tracing::warn!(
                         profile = %profile.name,
                         version,
@@ -4086,7 +4100,10 @@ impl Agent {
         if is_gecko {
             crate::gecko::validate_restrictions(restrictions).map_err(core_error)?;
         }
-
+        if from_server {
+            // Before relay/exit work and removal of the previous run's files.
+            crate::unsynced::base(profile_id)?;
+        }
 
         // The persona as this profile presents it, with anything the operator
         // pinned by hand applied and the whole re-validated: an override that
@@ -5096,6 +5113,107 @@ fn str_param(params: &serde_json::Value, name: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn damaged_recovery_stops_pulls_and_state_copies_before_mutation() {
+        use serde_json::json;
+        let _env = crate::ENV.lock().unwrap_or_else(|error| error.into_inner());
+        let home = crate::tmp::TempDir::new("unsynced-ipc");
+        struct RestoreHome(Option<std::ffi::OsString>);
+        impl Drop for RestoreHome {
+            fn drop(&mut self) {
+                match self.0.take() {
+                    Some(value) => std::env::set_var("FURY_HOME", value),
+                    None => std::env::remove_var("FURY_HOME"),
+                }
+            }
+        }
+        let _restore = RestoreHome(std::env::var_os("FURY_HOME"));
+        std::env::set_var("FURY_HOME", &*home);
+        let agent = Agent::new().await.unwrap();
+        let id = uuid::Uuid::now_v7().to_string();
+        let profile: Profile = serde_json::from_value(json!({
+            "id": id, "name": "Unsent session", "notes": "", "tags": [],
+            "persona_id": crate::personas::all().into_iter().next().unwrap().id,
+            "fp_seed": 1, "start_urls": []
+        })).unwrap();
+        let root = paths::profile_dir(&id);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("retained"), b"UNSENT SESSION").unwrap();
+        std::fs::write(root.join("DevToolsActivePort"), b"RETAINED ENDPOINT").unwrap();
+        let marker = root.with_extension("unsynced.json");
+        let damaged = b"{\"base_version\":";
+        std::fs::write(&marker, damaged).unwrap();
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let server = crate::sync::Server {
+            url: format!("http://{}", listener.local_addr().unwrap()), token: "fixture".into(),
+        };
+        let sealer = crate::bundle::Sealer::Shared { key: [1; 32], vault: None };
+        for held in [None, Some(7)] {
+            if let Some(version) = held { crate::unsynced::record_held(&id, version); }
+            for verify_key in [false, true] {
+                let error = agent.pull_profile_bundle(&profile, &server, &sealer, "fixture", verify_key)
+                    .await.unwrap_err();
+                assert_eq!(error.downcast_ref::<Coded>().unwrap().code, "core.sessionRecoveryInvalid");
+                assert_eq!(std::fs::read(&marker).unwrap(), damaged);
+                assert_eq!(crate::unsynced::held(&id), held);
+                assert_eq!(std::fs::read(root.join("retained")).unwrap(), b"UNSENT SESSION");
+                assert_eq!(std::fs::read(root.join("DevToolsActivePort")).unwrap(), b"RETAINED ENDPOINT");
+                assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock,
+                    "No fetch is sent for a damaged recovery marker, including held-version shortcuts");
+            }
+        }
+        let mut absent = profile.clone();
+        absent.id = uuid::Uuid::now_v7().to_string();
+        let absent_root = paths::profile_dir(&absent.id);
+        std::fs::write(absent_root.with_extension("unsynced.json"), damaged).unwrap();
+        assert!(agent.pull_profile_bundle(&absent, &server, &sealer, "fixture", false).await.is_err());
+        assert!(!absent_root.exists(), "Reject before creating an absent profile directory");
+
+        let source_id = uuid::Uuid::now_v7().to_string();
+        let source = paths::profile_dir(&source_id);
+        let extension = "a".repeat(32);
+        let package = std::path::Path::new(paths::EXTENSIONS_DIR).join(&extension);
+        let state = std::path::Path::new("Default/Local Extension Settings").join(&extension).join("000001.log");
+        for (dir, version, value) in [(&source, "2", b"SOURCE LOGIN".as_slice()),
+            (&root, "1", b"ORIGINAL LOGIN".as_slice())] {
+            std::fs::create_dir_all(dir.join(&package)).unwrap();
+            std::fs::write(dir.join(&package).join("manifest.json"),
+                serde_json::to_vec(&json!({"manifest_version":3,"name":"Fixture","version":version})).unwrap()).unwrap();
+            std::fs::create_dir_all(dir.join(&state).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(&state), value).unwrap();
+        }
+        let original_package = std::fs::read(root.join(&package).join("manifest.json")).unwrap();
+        let mut local = profile.clone();
+        local.id = uuid::Uuid::now_v7().to_string();
+        agent.store.upsert_profile(&local).await.unwrap();
+        let result = agent.dispatch_public("extensions.copy_with_state", json!({
+            "from_profile_id":source_id, "ext_id":extension, "profile_ids":[id, local.id], "with_state":true
+        })).await.unwrap();
+        assert_eq!(result["installed"], json!([local.id]));
+        assert_eq!(result["skipped"], json!([{"id":id,"reason":"core.sessionRecoveryInvalid"}]));
+        assert_eq!(std::fs::read(root.join(&state)).unwrap(), b"ORIGINAL LOGIN");
+        assert_eq!(std::fs::read(root.join(&package).join("manifest.json")).unwrap(), original_package);
+        assert_eq!(std::fs::read(&marker).unwrap(), damaged);
+        assert_eq!(std::fs::read(paths::profile_dir(&local.id).join(&state)).unwrap(), b"SOURCE LOGIN");
+        crate::unsynced::mark(&id, 7);
+        let repaired = std::fs::read(&marker).unwrap();
+        let result = agent.dispatch_public("extensions.copy_with_state", json!({
+            "from_profile_id":source_id, "ext_id":extension, "profile_ids":[id], "with_state":true
+        })).await.unwrap();
+        assert_eq!(result["installed"], json!([id]));
+        assert_eq!(result["skipped"], json!([]));
+        assert_eq!(std::fs::read(&marker).unwrap(), repaired, "Keep the original recovery base");
+        assert_eq!(std::fs::read(root.join(&state)).unwrap(), b"SOURCE LOGIN");
+        assert_eq!(std::fs::read(root.join("retained")).unwrap(), b"UNSENT SESSION");
+        agent.store.close_for_tests().await;
+        drop(agent);
+        let path = home.to_owned();
+        home.close().await;
+        assert!(!path.exists(), "Recovery fixtures are reclaimed after SQLite closes");
+    }
 
     #[tokio::test]
     async fn devtools_endpoint_finds_an_ipv6_only_browser_listener() {
