@@ -149,7 +149,7 @@ pub fn classify(path: &str) -> Kind {
     if NOISE.iter().any(|p| path == *p || path.starts_with(&format!("{p}."))) {
         return Kind::Noise;
     }
-    if BEHAVIOURAL.iter().any(|p| path == *p) {
+    if BEHAVIOURAL.contains(&path) {
         return Kind::Behavioural;
     }
     // A leaf named `__error`, `__absent` or `__timeout` anywhere means one side

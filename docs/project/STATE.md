@@ -2,9 +2,9 @@
 <!-- resume:start -->
 Task: Global maturity closure; API audit and remaining EW23-26/AG15/AG17.
 Authorization: Continue local work, commit/push origin/custom/main; preserve Docker/WSL and user data.
-Verified command: server/client route scans; project-state read-state --check.
-Verified result: 83 routes, 82 /v1; 81 active callers plus OIDC callback; Web10; no unreferenced business route.
-Verification source: server/src/api.rs; server/src/oidc.rs; desktop/src/api.ts; desktop/src-tauri/src; agent/src/sync.rs; docs/project/ENVIRONMENT_WORKSPACE.md.
+Verified command: fury-detect test/clippy; workspace clippy; git diff --check; read-state --check.
+Verified result: 14/14 tests pass; workspace/package Clippy pass; two detect diagnostics cleared; state/diff checks pass.
+Verification source: tools/detect-suite/src/main.rs; tools/detect-suite/src/classify.rs; server/src/api.rs; desktop/src/api.ts.
 Next action: Continue EW23-25/AG15; complete native, cleanup, integration evidence, then sync state.
 Attempt: 1
 Blocker: Chromium158 core/src is an empty ext4 mountpoint; Ubuntu is stopped while Docker is running.

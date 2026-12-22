@@ -728,13 +728,14 @@ fn report(findings: &[Finding], mode: Mode, a_path: &str, b_path: &str) -> Resul
 // gate
 // ---------------------------------------------------------------------------
 
-/// Single-dump checks, mirroring the release gate in docs/07-detection-baseline.md.
-/// These need no baseline: they are internal contradictions./// Checks that need no baseline: they are internal contradictions.
-///
-/// A browser can be wrong about itself without anything to compare against —
-/// a canvas that changes between two calls in the same page, a getter that is
-/// not native, a scrollbar that disagrees with the platform it claims. That is
-/// what the gate asks, and it is why it can run on a single capture.
+// Single-dump checks, mirroring the release gate in docs/07-detection-baseline.md.
+//
+// These need no baseline: they are internal contradictions.
+//
+// A browser can be wrong about itself without anything to compare against —
+// a canvas that changes between two calls in the same page, a getter that is
+// not native, a scrollbar that disagrees with the platform it claims. That is
+// what the gate asks, and it is why it can run on a single capture.
 
 /// One gate claim and how it came out.
 ///
