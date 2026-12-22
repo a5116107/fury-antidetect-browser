@@ -113,8 +113,7 @@ export function ProfileTable({
   switching?: Set<string>;
   onSwitch: (p: Profile, force?: boolean) => void;
   onStop: (p: Profile) => void;
-  /** Local mode only: with a server, editing belongs where the permissions
-   *  live, and that screen does not exist yet. */
+  /** Opens the origin-aware profile editor; editable fields are permission-gated there. */
   onEdit?: (p: Profile) => void;
   /** Opens the profile editor on its saved-proxy tab. */
   onEditProxy?: (p: Profile) => void;

@@ -1,15 +1,15 @@
 # Project state
 <!-- resume:start -->
-Task: Global maturity closure; API audit complete; remaining EW23-26/AG15/AG17.
-Authorization: Continue local work, commit/push origin/custom/main; preserve Docker/WSL and user data.
-Verified command: docs-consistency --repo . --file docs/12-ui-reference.md --file docs/16-parity-and-beyond.md --check-code-paths; git diff --check.
-Verified result: docs/12,16 checks OK; diff clean; prior suites in project evidence.
-Verification source: docs/12,16; prior tools/detect-suite; server; agent; desktop; shared-rs; platform-rs.
-Next action: EW23-25/AG15 native, integration, cleanup; docs/12/16 aligned; EW26/AG17 remain open.
+Task: Global maturity closure; EW25 obsolete editor comments removed; EW23-26/AG15/AG17 remain.
+Authorization: Continue; commit/push origin/custom/main; preserve Docker/WSL and user data.
+Verified command: desktop/npm run build; stale-comment rg (no matches); git diff --check.
+Verified result: tsc/Vite pass, 189 modules; >500 kB chunk warning; comments absent; diff clean.
+Verification source: desktop/src/api.ts; desktop/src/components/ProfileTable.tsx.
+Next action: Commit EW25 slice; advance ready EW23-26/AG15/AG17 checks; keep parent counts.
 Attempt: 1
-Blocker: Chromium158 core/src is an empty ext4 mountpoint; Ubuntu is stopped while Docker is running.
-Blocker owner: Host/operator grants the mount or restarts shared WSL after Docker confirmation.
-Release condition: core/src is mounted with BUILD.gn and chrome/VERSION available, or the WSL blocker is cleared.
+Blocker: Chromium158 core/src is an empty mountpoint; Ubuntu stopped while Docker runs.
+Blocker owner: Host/operator mounts source or clears WSL blocker.
+Release condition: core/src has BUILD.gn and chrome/VERSION, or WSL blocker clears.
 
 Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),delete blocked before execution;releases;no retry.UnknownDec6 retained.
 <!-- resume:end -->
@@ -67,7 +67,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
   depends AG01;Gecko media/Agent/config/nativeUI2OS verified (§38.25.3–5);Chromium open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
-  Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.
+  Group/website/Cookie regressions EW§§42–44.17; EW25 stale editor comments removed/build verified; old diagnostics removed.
   Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
   Agent strict0both;Linux781/2ignored,Win770/2ignored(§38.28);Desktop84/83 strict0,
   Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
