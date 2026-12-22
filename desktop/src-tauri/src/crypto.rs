@@ -158,7 +158,6 @@ pub fn open_proxy_credentials(
 }
 
 /// Seal a proxy's credentials for storage on the server.
-#[allow(dead_code)] // Reached once the team-mode proxy form lands.
 pub fn seal_proxy_credentials(
     org_key: &[u8; 32],
     credentials: &fury_shared::api::ProxyCredentials,
