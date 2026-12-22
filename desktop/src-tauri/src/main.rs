@@ -277,7 +277,6 @@ fn main() {
             commands::remove_member,
             commands::launch,
             commands::stop,
-            commands::focus_profile,
             commands::switch_profile,
             commands::personas,
             commands::preview,

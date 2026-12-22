@@ -2,10 +2,10 @@
 <!-- resume:start -->
 Task: Global maturity closure; EW25 obsolete editor comments removed; EW23-26/AG15/AG17 remain.
 Authorization: Continue; commit/push origin/custom/main; preserve Docker/WSL and user data.
-Verified command: desktop/npm run build; stale-comment rg (no matches); git diff --check.
-Verified result: tsc/Vite pass, 189 modules; >500 kB chunk warning; comments absent; diff clean.
-Verification source: desktop/src/api.ts; desktop/src/components/ProfileTable.tsx.
-Next action: Commit EW25 slice; advance ready EW23-26/AG15/AG17 checks; keep parent counts.
+Verified command: desktop/npm run build; cargo check --locked -p fury-desktop; bridge rg; git diff --check.
+Verified result: Tauri focus helper kept internal; bridge removed; tsc/Vite and Cargo pass; 189 modules.
+Verification source: desktop/src-tauri/src/main.rs; desktop/src-tauri/src/commands.rs; desktop/src/api.ts.
+Next action: Commit bridge cleanup; advance EW23-26/AG15/AG17 checks; keep parent counts.
 Attempt: 1
 Blocker: Chromium158 core/src is an empty mountpoint; Ubuntu stopped while Docker runs.
 Blocker owner: Host/operator mounts source or clears WSL blocker.

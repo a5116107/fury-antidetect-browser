@@ -2207,8 +2207,7 @@ pub async fn stop(
 
 /// Activate only a process-owned window. No CDP port or arbitrary HWND/PID is
 /// accepted from the webview; the agent owns profile -> run -> OS identities.
-#[tauri::command]
-pub async fn focus_profile(app: tauri::AppHandle, state: State<'_, AppState>, profile_id: String, origin: Option<String>, expected_run_id: Option<String>) -> R<serde_json::Value> {
+async fn focus_profile(app: tauri::AppHandle, state: State<'_, AppState>, profile_id: String, origin: Option<String>, expected_run_id: Option<String>) -> R<serde_json::Value> {
     let actor = cookie_actor(&state, origin.as_deref())?;
     let mut result: serde_json::Value = crate::agent::call("profile.focus", serde_json::json!({"id":profile_id,"expected_run_id":expected_run_id,"server":actor,"native":true})).await?;
     if cookie_actor(&state, origin.as_deref())? != actor {return Err(ApiErr::coded("focus.changed", "The selected workspace changed"));}
