@@ -1769,6 +1769,8 @@ export const api = {
   usePersonaHere: (persona: unknown): Promise<string> => cmd<string>("use_persona_here", { persona }),
   /** Kept here and added to the organisation's machines on the server. */
   sharePersonaWithTeam: (persona: unknown): Promise<string> => cmd<string>("share_persona_with_team", { persona }),
+  /** Removes the machine from the organisation catalogue; the local file stays. */
+  deleteOrgPersona: (id: string): Promise<{ deleted: boolean }> => cmd("delete_org_persona", { id }),
   /** Machines kept on this computer; `in_team` null outside team mode or when
    *  the server cannot say. */
   keptPersonas: (): Promise<KeptPersona[]> => cmd<KeptPersona[]>("kept_personas"),
@@ -1851,6 +1853,4 @@ export const api = {
     cmd("rename_project", { id, name, origin: origin ?? null }),
   deleteProject: (id: string, origin?: Origin): Promise<unknown> =>
     cmd("delete_project", { id, origin: origin ?? null }),
-  createProject: (name: string): Promise<{ id: string }> =>
-    cmd<{ id: string }>("create_project", { name }),
 };

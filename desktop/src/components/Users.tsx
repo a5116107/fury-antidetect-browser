@@ -96,6 +96,7 @@ export function Users({
   const { ask, dialog } = useAsk();
   const [team, setTeam] = useState<Members | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<string>("member");
@@ -231,6 +232,7 @@ export function Users({
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await fn();
       await load();
@@ -421,6 +423,7 @@ export function Users({
         </div>
       )}
       {error && !admitting && <p className="error">{error}</p>}
+      {notice && !admitting && <p className="hint small" role="status">{notice}</p>}
 
       {/* Tabs rather than one long page (the owner, 14.10.2026): the team,
           who reaches which project, what the roles mean, and the owner's and
@@ -792,6 +795,29 @@ export function Users({
                           }}
                         >
                           {t("team.handOverShort")}
+                        </button>
+                      )}
+                      {isAdmin && !m.is_you && (
+                        <button
+                          className="ghost danger"
+                          disabled={busy}
+                          onClick={async () => {
+                            const go = await ask({
+                              title: t("team.endSessionsTitle", { email: m.email }),
+                              detail: t("team.endSessionsDetail", { email: m.email }),
+                              confirmLabel: t("team.endSessionsShort"),
+                              danger: true,
+                            });
+                            if (go === null) return;
+                            await run(async () => {
+                              const result = await withStepUp(ask, t, () => api.revokeMemberSessions(m.user_id));
+                              if (result !== null) {
+                                setNotice(t("team.endSessionsDone", { email: m.email, n: String(result.revoked) }));
+                              }
+                            });
+                          }}
+                        >
+                          {t("team.endSessionsShort")}
                         </button>
                       )}
                       {/* Removing follows the role rule: not yourself, never

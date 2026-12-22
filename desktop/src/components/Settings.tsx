@@ -972,6 +972,7 @@ function DomainLists() {
  *  says so before the button does anything. */
 function CaptureMachine({ team }: { team: boolean }) {
   const { t, say } = useI18n();
+  const { ask, dialog } = useAsk();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ persona: Record<string, unknown> & { id: string }; problems: string[]; browser: string } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -983,6 +984,7 @@ function CaptureMachine({ team }: { team: boolean }) {
   // already in use looked for it and found it nowhere (13.10.2026).
   const [kept, setKept] = useState<KeptPersona[]>([]);
   const [keptShared, setKeptShared] = useState<Record<string, string>>({});
+  const [keptAction, setKeptAction] = useState<string | null>(null);
   // Its own error line, under the list: the group's is under the capture
   // button, a screen away from the row that failed.
   const [keptError, setKeptError] = useState<string | null>(null);
@@ -999,6 +1001,8 @@ function CaptureMachine({ team }: { team: boolean }) {
   }, [team]);
 
   return (
+    <>
+    {dialog}
     <div className="settingsGroup">
       <h2>{t("cap.title")}</h2>
       <p className="hint">{t("cap.why")}</p>
@@ -1130,18 +1134,48 @@ function CaptureMachine({ team }: { team: boolean }) {
                 </span>
                 {team &&
                   (k.in_team ? (
-                    <span className="muted small" style={{ whiteSpace: "nowrap" }}>{t("cap.inTeam")}</span>
+                    <span className="row" style={{ flexShrink: 0 }}>
+                      <span className="muted small" style={{ whiteSpace: "nowrap" }}>{t("cap.inTeam")}</span>
+                      <button
+                        className="ghost danger"
+                        disabled={busy || keptAction === k.id}
+                        onClick={async () => {
+                          if (await ask({
+                            title: t("cap.removeTeamTitle", { id: k.id }),
+                            detail: t("cap.removeTeamDetail"),
+                            confirmLabel: t("cap.removeTeam"),
+                            danger: true,
+                          }) === null) return;
+                          setKeptError(null);
+                          setKeptAction(k.id);
+                          try {
+                            await api.deleteOrgPersona(k.id);
+                            await reloadKept();
+                          } catch (e) {
+                            setKeptError(say(e));
+                          } finally {
+                            setKeptAction(null);
+                          }
+                        }}
+                      >
+                        {t("cap.removeTeam")}
+                      </button>
+                    </span>
                   ) : (
                     <button
+                      disabled={busy || keptAction === k.id}
                       style={{ flexShrink: 0 }}
                       onClick={async () => {
                         setKeptError(null);
+                        setKeptAction(k.id);
                         try {
                           const id = await api.sharePersonaWithTeam(k.persona);
                           setKeptShared((m) => ({ ...m, [k.id]: id }));
                           void reloadKept();
                         } catch (e) {
                           setKeptError(say(e));
+                        } finally {
+                          setKeptAction(null);
                         }
                       }}
                     >
@@ -1156,6 +1190,7 @@ function CaptureMachine({ team }: { team: boolean }) {
         </div>
       )}
     </div>
+    </>
   );
 }
 

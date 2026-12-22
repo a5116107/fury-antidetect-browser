@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
-Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;local app update authorized.57=30V/19P/8pending.
-Code4554762/Fork matched;EW44.23 Cookie row entry2OS/native+React+pending/old toolbar PASS. PM38.29.3 latest Windows install PASS:NSIS0;Agent0f544cb5;desktopb15748f3;packd9a34449. Actual shortcut/native exact-row/About/32tools MCP+60profiles243proxies pass.16tables+7trees/76554files+57vault unchanged;repeat/cold reopen+final metadata pass. Scratch165487340B reclaimed;new desktop open;no live test handles. Next original team/combined Cookies and Chromium158 media(owned ext4 mount grant pending);4gates stay.
+Fury main -> owned origin/custom/main;one worktree;commit/push authorized;local app update authorized.57=30V/19P/8pending. API:82/82 /v1 mapped;only /healthz lacks product UI.
+Code4554762/Fork matched;EW44.23 Cookie entry/native+React PASS. PM38.29.3 latest Windows install PASS:NSIS0;Agent0f544cb5;desktopb15748f3;packd9a34449. Child: persona removal+session revoke UI+old createProject wrapper removed;npm build/cargo check/diff pass;full cargo fmt has pre-existing repo-wide drift. No live handles. Next original team/combined Cookies and Chromium158 media(owned ext4 mount grant pending);4gates stay.
 
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->

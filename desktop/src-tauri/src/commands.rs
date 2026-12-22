@@ -4740,6 +4740,24 @@ pub async fn share_persona_with_team(state: State<'_, AppState>, persona: serde_
     Err(ApiErr::local("every id for this machine is taken in the team"))
 }
 
+/// Removes a captured machine from the organisation catalogue. The local copy
+/// stays on this computer: this changes where team profiles may source a
+/// persona, not whether the operator keeps their captured file.
+#[tauri::command]
+pub async fn delete_org_persona(state: State<'_, AppState>, id: String) -> R<serde_json::Value> {
+    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
+        return Err(ApiErr::local("invalid persona id"));
+    }
+    state
+        .call(
+            reqwest::Method::DELETE,
+            &format!("/v1/org/personas/{id}"),
+            Body::None,
+            true,
+        )
+        .await
+}
+
 /// The machines kept on this computer, each with whether the organisation has
 /// it, so one captured earlier can still be added to the team. "Add to the
 /// team" used to exist only on the result of a fresh capture, and a tester
