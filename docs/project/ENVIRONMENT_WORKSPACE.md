@@ -3319,4 +3319,6 @@ cookie-entry-windows-red.log、cookie-entry-linux-native-red.log与label-failed.
 两OS退出fixture／Agent／浏览器／桌面及Linux私有X11／DBus回收PASS，真实数据
 与Docker／WSL未动。§44.23入口完整子任务通过，EW05–08原父项仍因团队／组合
 分区／稳定性整体验收保持partial，57=30V／19P／8pending不变。当前用户安装
-尚未更新本按钮，沿原“都更新到最新”授权在空闲和保留数据条件下交付。
+已沿原“都更新到最新”授权在空闲和保留数据条件下更新本按钮；实际安装身份、
+原生入口／release文件流程及最终全量保留比对沿PM§38.29.3，不将候选内核安装
+或未完成父项混入本次桌面交付。

@@ -5909,3 +5909,22 @@ owned_window中短时XGrabServer保持快照，finally无条件Ungrab／Flush／
 PASS，详见EW44.23。旧产物缺按钮red和Linux测试误写英文tab的首败保留；后者
 实际截图已显示正确面板，只修验证器标签及指南，不为测试改产品。fixture退出
 回收，父任务／四项Gecko拒绝／真实数据／Docker／WSL边界保持。
+
+
+## 2026-12-22 Cookie入口本机交付与完整保留
+
+4554762已提交／同步Fork后沿原“都更新到最新”授权构建当前Windows NSIS／
+sidecar，复用逐项相同的478项前端输入／产物。release与实际安装程序原Cookie
+fixture／原生文件保存通过；真实安装普通行控件打开精确环境及管理／导入导出
+标签，但不刷新读取或编辑真实Cookie。NSIS0，安装Agent0f544cb5与release／
+sidecar相同，桌面b15748f3仅bundle标记UNK->NSS，最终包d9a34449，详PM38.29.3。
+
+原先0环境／设备／计划／AI，先保存完整保留摘要与现有回滚根内有界predecessor，
+正常关窗／idle退出及确认的旧安装MCP退出，不动父客户端。before／after的
+16表schema及完整行摘要、7棵内容树、76554环境文件／8186000565B、57vault、
+配置／签名／系统代理全部相同；最终快捷方式单实例／冷启动与轻量metadata再次
+通过。新桌面保留，Docker／WSL／真实core与数据未改，原历史回滚不覆盖。
+
+仅删除退出的本轮capture助手和target重复安装包165487340B，原生LiteralPath并
+检查不存在；最终包／必要首败／缓存／回滚保持。历史拒删根不换工具重试。57父项
+原范围不变，当前安装使用4554762产品代码，后续文档同步不伪装为重新构建程序。

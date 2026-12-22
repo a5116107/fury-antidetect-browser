@@ -7313,3 +7313,58 @@ NSIS／sidecar和前端dist（index-CyUNhCu3），不建立第二套启动或安
 刷新读取／编辑真实Cookie；原关于／重开和已安装Agent隔离fixture可证明执行链。
 所有进程／辅助／重复安装scratch按finally退出回收，必要最终包、回滚、缓存与
 最小证据保留。未整体完成的57父任务和Chromium提权挂载等待不变。
+
+
+本机更新执行结果：45547624b1033207b7745f90926f9ea45e0e701e先提交／同步自有Fork，
+NSIS／release构建exit0；原sidecar分别4m11s／桌面3m50s，478项UI源码／锁／
+产物逐项摘要不变，无二次Vite清空。release900原Cookie import／edit／delete
+及export／系统取消／保存／文件读回均PASS，沿原native夹具而非只查health。
+
+安装前实际IPC为0运行环境／0活动设备／0计划，backup idle且无AI存储状态；
+全部16表schema／integrity=ok、76554环境文件8186000565B、两核／恢复／
+Widevine／设置／签名及57项vault摘要采集完成。Python3.11无Path.is_junction
+导致首轮采集退出，改用Windows原生st_file_attributes位识别重解析点后重跑，
+未绕过链接、删除或数据保护，聚合快照无秘密值。只关闭真实桌面并请求idle退出，
+已确认安装版MCP终止但其父客户端保持；没有杀真实浏览器或未知同名服务。
+原rollback-current-update/cookie-entry-predecessor保存3个精确程序、旧包及
+SQLite backup API一致快照，用户／SYSTEM私有ACL，原历史回滚槽未覆盖。
+
+~~~text
+NSIS_INSTALL_EXIT=0
+installed Agent SHA256: 0f544cb5e1d9779f937103d547379e389fc89af5e5b48f9070d846c898b547be
+installed desktop SHA256: b15748f3a6a8f4314d3e307dbb26073c65d1820e63fd0fb0cf10f877e0b936ad
+final installer SHA256: d9a34449fc95ded186f6883bb7cb59ce7dcf1a568fa166d27fe7a1109cce92eb
+INSTALLED_BYTES: PASS (Agent=release=staged;desktop only UNK->NSS at176353424)
+INSTALLED_NATIVE_COOKIE_ENTRY: PASS
+INSTALLED_NATIVE_ABOUT: PASS
+INSTALLED_IPC_VAULT: PASS (60 profiles;243 proxies;0 running;available/0 unreadable)
+INSTALLED_MCP: PASS (32 tools;60 profiles;actual stdio->native IPC;read-only)
+~~~
+
+原桌面快捷方式已启动新进程及相邻Agent；实际安装版普通行Cookie控件从未选中
+环境打开准确标题和两个标签，未按刷新、未读写真实Cookie。UIA首轮把actions
+单元格当行而找不到checkbox，随后只读祖先确认上层行恰好一个checkbox；改探针
+定位后通过，没有为测试修改产品。关于0.7.3／关闭通过。随后全量after保留比对PASS：16表schema／完整行摘要、全部7棵文件树、57项
+vault、设置／签名及系统代理与before逐项完全相同，SQLite integrity=ok。
+完整环境76554文件／8186000565B未变；未以空列表或只查文件数替代内容比对。
+
+
+随后实际安装路径（非target复制）在独立FURY_HOME原native900夹具完成导出
+站点／选中／分区、实际OS取消／保存／文件逐字段读回与旧工具栏回归PASS，
+用户真实环境与本次fixture隔离；所有fixture进程及Cookie导出scratch已回收。
+原安装路径32工具MCP亦经独立stdio进程读取60环境后正常退出，不输出环境名、
+代理值、Cookie或凭据；最小日志cookie-entry-update-installed-{fixture,mcp}。
+
+
+最终快捷方式重复启动维持单实例；正常关窗并等待空闲Agent退出，再原快捷方式
+冷启动，实际IPC60环境／243代理／vault可读及原生Cookie入口再次PASS。最终
+metadata（16表／schema、57vault、设置及桌面配置／系统代理）又与before相同；
+完整7树after与本次轻量metadata证据分开，不冒称冷启动后又全量重读。新版真实
+窗口供用户继续使用，未启动真实环境。原Docker consumer保持running，WSL未重启。
+
+最小证据在cookie-entry-update-{identity,before,after,final-metadata}.json与同名
+build／release／installed／shortcut／final日志。最终唯一包已原位更新且与NSIS及
+SHA256SUMS一致；任务自有capture助手与target重复安装包退出后原生实际删除
+165487340B并检查不存在。交付物、最小首败证据、既有复用缓存和有界回滚保留，
+历史受保护assets／GTK／memory等根没有重试。这次完成Windows当前用户桌面／
+Agent交付子项，不关闭EW05–08／AG15／AG17等原整体验收，57总量保持不变。
