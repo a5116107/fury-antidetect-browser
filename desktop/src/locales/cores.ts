@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const coresEnglish={
+  "core.resourceImages":"Image loading", "core.resourceVideo":"Video loading and playback",
+  "core.resourceAllow":"Allow", "core.resourceBlock":"Block", "core.resourceOrigins":"Media exception origins",
+  "core.resourceOriginsHint":"One exact HTTP(S) document origin per line, including scheme and optional port, with no path or trailing slash. Cross-origin and opaque frames do not inherit exceptions. Up to 100 origins; 2048 bytes each.",
+  "core.resourceHint":"Applies on the next launch. Blocking video keeps independent audio. Only qualified native engines support these settings; other engines reject launch rather than ignore them. This is separate from NetworkInformation.saveData.",
+  "core.resourceReadOnly":"Close this environment before changing media settings. Team edits also require profile-edit and fingerprint-edit permissions; shared environments are read-only.",
   "core.sessionRecoveryInvalid":"The local unsent-session marker is unreadable or damaged. Existing session data was kept. Restore the original marker from a trusted copy or repair its file access, then retry. Do not delete the marker or guess its version.",
   "core.geckoLocationHint":"Firefox follows system location permissions. If system location access is disabled, websites may receive a denied result even with coordinates configured.",
   "core.versionLabel":"Engine version",
@@ -67,6 +72,11 @@ export const coresEnglish={
   "core.trialFailed":"The trial browser did not complete successfully. The original environment and selected engine were preserved.",
 } as const;
 export const coresChinese:Record<keyof typeof coresEnglish,string>={
+  "core.resourceImages":"图片加载", "core.resourceVideo":"视频加载和播放",
+  "core.resourceAllow":"允许", "core.resourceBlock":"阻止", "core.resourceOrigins":"媒体例外来源",
+  "core.resourceOriginsHint":"每行一个准确的 HTTP(S) 文档来源，包含协议及可选端口，不含路径或末尾斜杠。跨来源和不透明 frame 不继承例外。最多100项，每项2048字节。",
+  "core.resourceHint":"下一次启动生效。禁视频保留独立音频。仅已验证原生内核支持；其他内核会拒绝启动，不会忽略设置。与 NetworkInformation.saveData 独立。",
+  "core.resourceReadOnly":"请先关闭环境再修改媒体设置。团队编辑还需环境编辑与指纹编辑权限；共享环境只读。",
   "core.sessionRecoveryInvalid":"本机未上传会话的恢复标记损坏或读取失败，已有会话数据已保留。请用可信副本恢复原标记，或修复文件读取权限后重试；请勿删除标记或猜测版本。",
   "core.geckoLocationHint":"Firefox 遵循系统位置权限。系统关闭定位时，即使配置了坐标，网页也可能收到拒绝结果。",
   "core.versionLabel":"内核版本",

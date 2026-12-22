@@ -1021,7 +1021,7 @@ def media_matrix(binary, home, graphical):
                         assert observed['img'] == 0 and observed['srcset'] == 0, ('Actual warmed image cache reused', observed)
 
 
-def agent_media_matrix(binary, executable, home):
+def agent_media_matrix(binary, executable, home, desktop=None):
     """Original profile API -> original launcher -> qualified native guards."""
     with media_origins(proxied=True) as fixture, contextlib.ExitStack() as resources:
         origins = fixture[0]
@@ -1061,6 +1061,17 @@ def agent_media_matrix(binary, executable, home):
                 with native_session(realm / 'profiles' / identifier) as call:
                     inspect_media(call, fixture, images, video, **kwargs)
                     call('WebDriver:DeleteSession')
+
+            if desktop:
+                gecko = runpy.run_path(str(ROOT / 'tools/verify-gecko.py'))
+                args = argparse.Namespace(agent=executable, desktop=desktop, archive=binary, virtual_display=False)
+                gecko['native_windows' if os.name == 'nt' else 'native_linux'](args, agent, realm, 'resource')
+                assert saved(target)['overrides']['resource_policy'] == dict(block_images=True, block_video=True,
+                    allowed_origins=['https://example.test:8443']), 'Native editor policy independently read back'
+                agent.call('profile.launch', dict(id=target, cdp=True, headless=True))
+                inspect(target, True, True)
+                agent.call('profile.stop', {'id': target})
+                print('GECKO_RESOURCE_EDITOR_CONSUMED: PASS (actual saved native editor policy consumed by original Agent/browser; real image/video counts; independent audio retained)', flush=True)
 
             agent.call('profile.launch', dict(id=peer, cdp=True, headless=True))
             inspect(peer, False, False)
@@ -1206,7 +1217,7 @@ def run(args):
             home = Path(name)
             if getattr(args, 'agent', None):
                 assert args.policy == 'media', 'Agent integration selects the resource policy matrix'
-                agent_media_matrix(binary, args.agent, home)
+                agent_media_matrix(binary, args.agent, home, getattr(args, 'desktop', None))
                 return
             if args.policy in ('all', 'media'):
                 media_matrix(binary, home, args.graphical)
@@ -1278,10 +1289,13 @@ if __name__ == '__main__':
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--graphical', action='store_true')
     parser.add_argument('--agent', type=Path, help='Use the original profile save/launch API for --policy media integration')
+    parser.add_argument('--desktop', type=Path, help='Also exercise the existing native environment editor with --agent')
     parser.add_argument('--policy', choices=('all', 'devtools', 'data-export', 'credential', 'media'), default='all')
     parser.add_argument('--qualify-resource-manifest', action='store_true',
                         help='After actual media acceptance, qualify the existing local-source manifest (not an official archive)')
     args = parser.parse_args()
+    if args.desktop and not args.agent:
+        parser.error('--desktop requires --agent')
     if args.qualify_resource_manifest and args.policy not in ('all', 'media'):
         parser.error('--qualify-resource-manifest requires --policy media or all')
     if args.agent and (args.policy != 'media' or args.qualify_resource_manifest):

@@ -115,66 +115,136 @@ def native_linux(args,agent,home,mode):
         def click(name,roles=(Atspi.Role.PUSH_BUTTON,Atspi.Role.TOGGLE_BUTTON),contains=False):
             assert find(name,roles,contains).get_action_iface().do_action(0)
         def fill(name,value):linux['type_input'](app.pid,find(name,(Atspi.Role.ENTRY,)),value)
-        click('Settings')
-        click('Browser engines',(Atspi.Role.PAGE_TAB,));find('Firefox · Camoufox 159.0-beta.43')
-        if mode=='install':
-            archive_link=Path(os.environ['HOME'])/'official-core.zip';archive_link.symlink_to(args.archive.resolve())
-            click('Import archive');find('Choose a browser archive')
-            def mouse(node,event='b1c'):
-                rect=node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
-                x=ctypes.CDLL('libX11.so.6');xtest=ctypes.CDLL('libXtst.so.6');pointer=ctypes.c_void_p;ulong=ctypes.c_ulong
-                x.XOpenDisplay.argtypes=[ctypes.c_char_p];x.XOpenDisplay.restype=pointer
-                x.XSync.argtypes=[pointer,ctypes.c_int];x.XCloseDisplay.argtypes=[pointer]
-                xtest.XTestFakeMotionEvent.argtypes=[pointer,ctypes.c_int,ctypes.c_int,ctypes.c_int,ulong]
-                xtest.XTestFakeButtonEvent.argtypes=[pointer,ctypes.c_uint,ctypes.c_int,ulong]
-                display=x.XOpenDisplay(None);assert display
-                try:
-                    assert xtest.XTestFakeMotionEvent(display,-1,rect.x+rect.width//2,rect.y+rect.height//2,0)
-                    for _ in range(2 if event=='b1d' else 1):
-                        assert xtest.XTestFakeButtonEvent(display,1,1,0);assert xtest.XTestFakeButtonEvent(display,1,0,0)
-                        x.XSync(display,False);time.sleep(.05)
-                finally:x.XCloseDisplay(display)
-            mouse(find('Home',(Atspi.Role.LABEL,)))
-            mouse(find('official-core.zip',(Atspi.Role.TABLE_CELL,)),event='b1d')
-            click('Install version')
-            wait(lambda:agent.call('core.downloadStatus')['stage']=='complete','Linux native archive installation',240)
-            find('Installed',(Atspi.Role.PUSH_BUTTON,))
-            print('GECKO_LINUX_INSTALL_UI: PASS (native GTK archive chooser; verified installation; ordinary progress/readback)',flush=True)
-            archive_link.unlink()
-        else:
-            for theme,label in [('dark','Dark'),('light','Light')]:
-                click('General',(Atspi.Role.PAGE_TAB,));click(label);click('Browser engines',(Atspi.Role.PAGE_TAB,))
-                for width,height in [(900,560),(1280,800)]:
-                    linux['capture_window'](app.pid,width,height,HERE.parent/f'dist-win/gecko-linux-manager-{theme}-{width}.png')
-                    find('Firefox · Camoufox 159.0-beta.43')
-            print('GECKO_LINUX_VISUAL: PASS (actual GTK/WebKit engine manager; dark/light 900/1280)',flush=True)
-        click('Done')
-        if mode!='install':
-            click('New profile');fill('Name','Native Firefox environment');fill('Open on start','http://check.invalid/native')
-            click('Device',(Atspi.Role.PAGE_TAB,));click('Windows 11',contains=True);click('General',(Atspi.Role.PAGE_TAB,))
-            assert find('Browser engine',(Atspi.Role.COMBO_BOX,)).get_component_iface().grab_focus()
-            linux['owned_window'](app.pid,key=0xff57)
-            linux['owned_window'](app.pid,key=0xff0d)
-            click('Proxy',(Atspi.Role.PAGE_TAB,));click('Saved');click('Saved',(Atspi.Role.COMBO_BOX,))
-            click('Fixture exit',(Atspi.Role.LIST_ITEM,Atspi.Role.MENU_ITEM),True);click('Create')
-            created=wait(lambda:next((p for p in agent.call('profiles.list') if p['name']=='Native Firefox environment'),None),'Linux native profile is really saved')
-            def row_button(label):
-                name=find('Native Firefox environment')
-                parent=name
+        if mode=='resource':
+            def row_button(labels):
+                parent=find('Target')
                 for _ in range(16):
                     if parent.get_role()==Atspi.Role.TABLE_ROW:break
                     parent=parent.get_parent()
                 queue=[parent]
                 while queue:
                     node=queue.pop(0)
-                    if node.get_name()==label and node.get_role()==Atspi.Role.PUSH_BUTTON:return node
+                    if node.get_name() in labels and node.get_role()==Atspi.Role.PUSH_BUTTON:return node
                     queue.extend(node.get_child_at_index(i) for i in range(node.get_child_count()))
-            for _ in range(2):
-                assert wait(lambda:row_button('Open'),'Native Linux Open control').get_action_iface().do_action(0)
-                wait(lambda:created['id'] in agent.call('status')['running'],'Native Linux Firefox actually starts',45)
-                assert wait(lambda:row_button('Close'),'Native Linux Close control').get_action_iface().do_action(0)
-                wait(lambda:created['id'] not in agent.call('status')['running'],'Native Linux Firefox actually closes',45)
-            print('GECKO_LINUX_NATIVE_PROFILE: PASS (ordinary create/select/proxy/save/open/close/reopen controls; actual native Agent state)',flush=True)
+            def row_click(*labels):
+                assert wait(lambda:row_button(labels),'Resource native row control '+str(labels),30).get_action_iface().do_action(0)
+            def saved():return next(p for p in agent.call('profiles.list') if p['name']=='Target')
+            def advanced():click('Advanced',(Atspi.Role.PAGE_TAB,))
+            def edit():row_click('Edit');advanced()
+            def select(name,blocked=True):
+                assert find(name,(Atspi.Role.COMBO_BOX,)).get_component_iface().grab_focus()
+                for key in (0xff50,*([0xff54] if blocked else []),0xff0d,0xff09):linux['owned_window'](app.pid,key=key)
+            expected=dict(block_images=True,block_video=True,allowed_origins=['https://example.test:8443'])
+            edit();before=saved()['overrides']
+            fill('Media exception origins','https://example.test/')
+            find('Use up to 100 exact HTTP(S) origins for resource exceptions, including the scheme and optional port, with no path or wildcard.')
+            assert not find('Save').get_state_set().contains(Atspi.StateType.ENABLED)
+            assert saved()['overrides']==before,'Invalid native form keeps original saved data'
+            fill('Media exception origins',expected['allowed_origins'][0])
+            select('Image loading');select('Video loading and playback')
+            fill('Additional hidden fonts','Fixture resource reset font')
+            click('Machine settings',(Atspi.Role.PAGE_TAB,));click('Reset all to the machine');advanced()
+            click('Save')
+            wait(lambda:saved()['overrides'].get('resource_policy')==expected,'Native GTK media save independently read back')
+            for theme,label in [('dark','Dark'),('light','Light')]:
+                click('Settings');click(label);click('Done');edit()
+                for width,height in [(900,560),(1280,800)]:
+                    for name in ('Image loading','Video loading and playback'):
+                        node=find(name,(Atspi.Role.COMBO_BOX,))
+                        assert node.get_state_set().contains(Atspi.StateType.ENABLED)
+                        menu=node.get_child_at_index(0)
+                        selection=menu.get_selection_iface()
+                        selected=selection.get_selected_child(0) if selection else None
+                        assert selected is not None and selected.get_name()=='Block',(name,[(menu.get_child_at_index(i).get_name(),menu.get_child_at_index(i).get_state_set().get_states()) for i in range(menu.get_child_count())])
+                    text=find('Media exception origins',(Atspi.Role.ENTRY,))
+                    assert Atspi.Text.get_text(text,0,-1)==expected['allowed_origins'][0]
+                    assert find('Image loading',(Atspi.Role.COMBO_BOX,)).get_component_iface().grab_focus()
+                    linux['owned_window'](app.pid,key=0xff09)
+                    wait(lambda:find('Video loading and playback',(Atspi.Role.COMBO_BOX,)).get_state_set().contains(Atspi.StateType.FOCUSED),'Native media keyboard moves to video')
+                    linux['owned_window'](app.pid,key=0xff09)
+                    wait(lambda:text.get_state_set().contains(Atspi.StateType.FOCUSED),'Native media keyboard moves to origins')
+                    text.get_component_iface().scroll_to(Atspi.ScrollType.TOP_EDGE)
+                    linux['capture_window'](app.pid,width,height,HERE.parent/f'dist-win/ag15-media-editor-linux-{theme}-{width}.png')
+                click('Cancel')
+            target=saved()['id'];row_click('Open','Start and switch','Start & switch')
+            wait(lambda:target in agent.call('status')['running'],'Native GTK qualified media environment opens',45)
+            wait(lambda:row_button(('Stop','Close')),'Native GTK row reflects the running environment')
+            edit()
+            for name,role in [('Image loading',Atspi.Role.COMBO_BOX),('Video loading and playback',Atspi.Role.COMBO_BOX),('Media exception origins',Atspi.Role.ENTRY)]:
+                wait(lambda:not find(name,(role,)).get_state_set().contains(Atspi.StateType.ENABLED),'Active native media setting read-only: '+name)
+            click('Cancel');row_click('Stop','Close')
+            wait(lambda:target not in agent.call('status')['running'],'Native GTK media environment stops',45)
+            def stopped_ready():
+                control=row_button(('Open','Start and switch','Start & switch'))
+                return control and control.get_state_set().contains(Atspi.StateType.ENABLED)
+            wait(stopped_ready,'Native GTK Stop receipt completes and row is usable',45)
+            assert saved()['overrides']['resource_policy']==expected
+            edit();select('Image loading',False);select('Video loading and playback',False);fill('Media exception origins','');click('Save')
+            wait(lambda:saved()['overrides']['resource_policy']==dict(block_images=False,block_video=False,allowed_origins=[]),'Native GTK explicit off and exception clear persists')
+            edit();select('Image loading');select('Video loading and playback');fill('Media exception origins',expected['allowed_origins'][0]);click('Save')
+            wait(lambda:saved()['overrides']['resource_policy']==expected,'Native GTK policy restored for actual consumption')
+            print('GECKO_RESOURCE_EDITOR_LINUX: PASS (ordinary GTK edit/save/reopen/off/clear/restore; invalid input retains original; machine reset preserves resource settings; running read-only; independent IPC; keyboard; dark/light 900/1280)',flush=True)
+        else:
+            click('Settings')
+            click('Browser engines',(Atspi.Role.PAGE_TAB,));find('Firefox · Camoufox 159.0-beta.43')
+            if mode=='install':
+                archive_link=Path(os.environ['HOME'])/'official-core.zip';archive_link.symlink_to(args.archive.resolve())
+                click('Import archive');find('Choose a browser archive')
+                def mouse(node,event='b1c'):
+                    rect=node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+                    x=ctypes.CDLL('libX11.so.6');xtest=ctypes.CDLL('libXtst.so.6');pointer=ctypes.c_void_p;ulong=ctypes.c_ulong
+                    x.XOpenDisplay.argtypes=[ctypes.c_char_p];x.XOpenDisplay.restype=pointer
+                    x.XSync.argtypes=[pointer,ctypes.c_int];x.XCloseDisplay.argtypes=[pointer]
+                    xtest.XTestFakeMotionEvent.argtypes=[pointer,ctypes.c_int,ctypes.c_int,ctypes.c_int,ulong]
+                    xtest.XTestFakeButtonEvent.argtypes=[pointer,ctypes.c_uint,ctypes.c_int,ulong]
+                    display=x.XOpenDisplay(None);assert display
+                    try:
+                        assert xtest.XTestFakeMotionEvent(display,-1,rect.x+rect.width//2,rect.y+rect.height//2,0)
+                        for _ in range(2 if event=='b1d' else 1):
+                            assert xtest.XTestFakeButtonEvent(display,1,1,0);assert xtest.XTestFakeButtonEvent(display,1,0,0)
+                            x.XSync(display,False);time.sleep(.05)
+                    finally:x.XCloseDisplay(display)
+                mouse(find('Home',(Atspi.Role.LABEL,)))
+                mouse(find('official-core.zip',(Atspi.Role.TABLE_CELL,)),event='b1d')
+                click('Install version')
+                wait(lambda:agent.call('core.downloadStatus')['stage']=='complete','Linux native archive installation',240)
+                find('Installed',(Atspi.Role.PUSH_BUTTON,))
+                print('GECKO_LINUX_INSTALL_UI: PASS (native GTK archive chooser; verified installation; ordinary progress/readback)',flush=True)
+                archive_link.unlink()
+            else:
+                for theme,label in [('dark','Dark'),('light','Light')]:
+                    click('General',(Atspi.Role.PAGE_TAB,));click(label);click('Browser engines',(Atspi.Role.PAGE_TAB,))
+                    for width,height in [(900,560),(1280,800)]:
+                        linux['capture_window'](app.pid,width,height,HERE.parent/f'dist-win/gecko-linux-manager-{theme}-{width}.png')
+                        find('Firefox · Camoufox 159.0-beta.43')
+                print('GECKO_LINUX_VISUAL: PASS (actual GTK/WebKit engine manager; dark/light 900/1280)',flush=True)
+            click('Done')
+            if mode!='install':
+                click('New profile');fill('Name','Native Firefox environment');fill('Open on start','http://check.invalid/native')
+                click('Device',(Atspi.Role.PAGE_TAB,));click('Windows 11',contains=True);click('General',(Atspi.Role.PAGE_TAB,))
+                assert find('Browser engine',(Atspi.Role.COMBO_BOX,)).get_component_iface().grab_focus()
+                linux['owned_window'](app.pid,key=0xff57)
+                linux['owned_window'](app.pid,key=0xff0d)
+                click('Proxy',(Atspi.Role.PAGE_TAB,));click('Saved');click('Saved',(Atspi.Role.COMBO_BOX,))
+                click('Fixture exit',(Atspi.Role.LIST_ITEM,Atspi.Role.MENU_ITEM),True);click('Create')
+                created=wait(lambda:next((p for p in agent.call('profiles.list') if p['name']=='Native Firefox environment'),None),'Linux native profile is really saved')
+                def row_button(label):
+                    name=find('Native Firefox environment')
+                    parent=name
+                    for _ in range(16):
+                        if parent.get_role()==Atspi.Role.TABLE_ROW:break
+                        parent=parent.get_parent()
+                    queue=[parent]
+                    while queue:
+                        node=queue.pop(0)
+                        if node.get_name()==label and node.get_role()==Atspi.Role.PUSH_BUTTON:return node
+                        queue.extend(node.get_child_at_index(i) for i in range(node.get_child_count()))
+                for _ in range(2):
+                    assert wait(lambda:row_button('Open'),'Native Linux Open control').get_action_iface().do_action(0)
+                    wait(lambda:created['id'] in agent.call('status')['running'],'Native Linux Firefox actually starts',45)
+                    assert wait(lambda:row_button('Close'),'Native Linux Close control').get_action_iface().do_action(0)
+                    wait(lambda:created['id'] not in agent.call('status')['running'],'Native Linux Firefox actually closes',45)
+                print('GECKO_LINUX_NATIVE_PROFILE: PASS (ordinary create/select/proxy/save/open/close/reopen controls; actual native Agent state)',flush=True)
       except BaseException:
         log.flush()
         (HERE.parent/'dist-win/gecko-linux-native-application.log').write_bytes((home/'desktop.log').read_bytes())

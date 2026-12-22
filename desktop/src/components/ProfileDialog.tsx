@@ -299,6 +299,15 @@ export function ProfileDialog({
   // it"; the whole is validated with the persona by the preview, the save and
   // the launch alike.
   const [overrides, setOverrides] = useState<MachineOverrides>(editing?.overrides ?? {});
+  const [resourceOriginsText, setResourceOriginsText] = useState((editing?.overrides?.resource_policy?.allowed_origins ?? []).join("\n"));
+  const resourceOrigins = resourceOriginsText.split("\n").filter(Boolean);
+  const resourceOriginsInvalid = resourceOrigins.length > 100 || resourceOrigins.some(value => {
+    if (new TextEncoder().encode(value).length > 2048 || value.includes("*")) return true;
+    try { const url = new URL(value); return !["http:", "https:"].includes(url.protocol) || url.origin !== value; }
+    catch { return true; }
+  });
+  const resourceLocked = busy || !!editing?.running || editing?.origin === "shared" || (target === "team" &&
+    (!teamCorePermissions.includes("edit_profile") || !teamCorePermissions.includes("edit_fingerprint")));
   const {ask:askCore,dialog:coreDialog}=useAsk();
   const [coreBaseline,setCoreBaseline]=useState(editing?.overrides?.core_version??"");
   const [coreRecovery,setCoreRecovery]=useState<Awaited<ReturnType<typeof api.profileCoreStatus>>>(null);
@@ -437,6 +446,7 @@ export function ProfileDialog({
   const invalidStart=invalidStartupUrl(splitList(startUrls,"\n"));
   const save = async () => {
     if (grouping.consumed && !editing) return;
+    if(resourceOriginsInvalid){setError(t("core.mediaPolicyInvalid"));setTab("Advanced");requestAnimationFrame(()=>document.getElementById("pd-resource-origins")?.focus());return;}
     if(invalidStart!==null){setError(t("pd.startUrlsInvalidLine",{n:invalidStart}));setTab("General");requestAnimationFrame(()=>document.getElementById("p-urls")?.focus());return;}
     setBusy(true);
     setError(null);
@@ -1225,11 +1235,11 @@ export function ProfileDialog({
                     <p className="hint">{t("pd.gpuHint")}</p>
                   </div>
                 </div>
-                {Object.entries(overrides).some(([key,value])=>key!=="core_version"&&value!==undefined) && (
+                {Object.entries(overrides).some(([key,value])=>key!=="core_version"&&key!=="resource_policy"&&value!==undefined) && (
                   <div className="field">
                     <label />
                     <div>
-                      <button className="ghost" onClick={() => { setOverrides(overrides.core_version?{core_version:overrides.core_version}:{}); setGeoText(""); }}>
+                      <button className="ghost" onClick={() => { setOverrides({...(overrides.core_version?{core_version:overrides.core_version}:{}),...(overrides.resource_policy?{resource_policy:overrides.resource_policy}:{})}); setGeoText(""); }}>
                         {t("pd.resetOverrides")}
                       </button>
                     </div>
@@ -1241,6 +1251,29 @@ export function ProfileDialog({
             {tab === "Advanced" && (
               <>
                 {editing && <ProfileIdentity key={`${identityScope}:${editing.origin}:${editing.id}`} profile={editing} scope={identityScope} onBusy={setBusy} onSeed={setIdentitySeed} />}
+                {(["block_images", "block_video"] as const).map(key => (
+                  <div className="field" key={key}>
+                    <label htmlFor={`pd-resource-${key}`}>{t(key === "block_images" ? "core.resourceImages" : "core.resourceVideo")}</label>
+                    <select id={`pd-resource-${key}`} disabled={resourceLocked} aria-describedby="pd-resource-hint"
+                      value={String(overrides.resource_policy?.[key] ?? false)}
+                      onChange={e=>setOv({resource_policy:{...overrides.resource_policy,[key]:e.target.value === "true"}})}>
+                      <option value="false">{t("core.resourceAllow")}</option>
+                      <option value="true">{t("core.resourceBlock")}</option>
+                    </select>
+                  </div>
+                ))}
+                <div className="field">
+                  <label htmlFor="pd-resource-origins">{t("core.resourceOrigins")}</label>
+                  <div>
+                    <textarea id="pd-resource-origins" rows={3} disabled={resourceLocked} value={resourceOriginsText}
+                      aria-invalid={resourceOriginsInvalid} aria-describedby={`pd-resource-hint pd-resource-origins-hint${resourceOriginsInvalid ? " pd-resource-error" : ""}`}
+                      onChange={e=>{const value=e.target.value;setResourceOriginsText(value);setOv({resource_policy:{...overrides.resource_policy,allowed_origins:value.split("\n").filter(Boolean)}});}} />
+                    <p className="hint" id="pd-resource-origins-hint">{t("core.resourceOriginsHint")}</p>
+                    {resourceOriginsInvalid && <p className="hint warn" role="alert" id="pd-resource-error">{t("core.mediaPolicyInvalid")}</p>}
+                    <p className="hint" id="pd-resource-hint">{t("core.resourceHint")}</p>
+                    {resourceLocked && <p className="hint">{t("core.resourceReadOnly")}</p>}
+                  </div>
+                </div>
                 <div className="field">
                   <label htmlFor="pd-net-type">{t("pd.netType")}</label>
                   <div>
@@ -1483,7 +1516,7 @@ export function ProfileDialog({
           </button>
           <button
             className="primary"
-            disabled={identityOnly || grouping.pending || grouping.busy || busy || coreChanging || coreDirty || (!editing && geckoTeamDenied && isGecko) || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
+            disabled={identityOnly || grouping.pending || grouping.busy || busy || coreChanging || coreDirty || resourceOriginsInvalid || (!editing && geckoTeamDenied && isGecko) || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
             onClick={save}
           >
             {busy ? t("ui.saving") : editing ? t("ui.save") : t("ui.create")}

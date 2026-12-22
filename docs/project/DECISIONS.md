@@ -5877,3 +5877,21 @@ manifest未变后原子写入；失败保持原manifest并回收pending。
 重启与缓存真实重开、音频及旁环境通过；两OS严格检查／真实native原回归通过，
 Server70真实PG零skip；保留首败及最终日志，详见PM38.25.4。AG15父验收及四项
 Gecko敏感拒绝不因后端子能力而关闭，正式安装／数据／部署／Docker与WSL不变。
+
+
+## 2026-12-22 AG15 原生媒体编辑与验证器事件边界
+
+原Advanced媒体控件复用原布局／JSON保存，缺省允许，严格来源校验在保存代理前
+完成；机型重置保留媒体策略和core pin，避免旧客户端“省略保留”导致伪重置。
+两OS原生保存／重开／关闭／清空／恢复及实际资源消费通过，详见PM38.25.5。
+
+X11树枚举遇瞬态下拉窗口销毁会让默认BadWindow终止整个验证进程。仅在原
+owned_window中短时XGrabServer保持快照，finally无条件Ungrab／Flush／Close，
+不加永久忽略错误或产品窗口补丁。原fixture新增异常释放回归，双平台88项通过
+（19／20项平台skip）。GTK原生select的选择在menu子节点；焦点及running行
+刷新要等真实UI事件，停止要等可用行证明回执已完结，不把running已删当操作锁
+已释放。原失败／最终证据同存；没有重放未知写入或放宽产品operationBusy。
+
+只读debugfs确认旧Chromium源码和旧对象仍在原core/.linux-build.ext4，
+原HEAD／158版本与项目记录相同；空core/src是卸载后挂载点，不应重新下载
+第二份源码。原镜像未写入／挂载，提权挂载等待用户授权；Docker／WSL不重启。

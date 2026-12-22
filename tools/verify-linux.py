@@ -169,6 +169,11 @@ def owned_window(pid, close=False, key=None, modifiers=(),title=None):
         _fields_ = [('client', Client), ('padding', ctypes.c_long * 24)]
     display = x.XOpenDisplay(None)
     assert display
+    # A popup may disappear after its parent's XQueryTree reply but before its
+    # own query, which makes Xlib's default BadWindow handler exit Python.
+    # Keep this short snapshot consistent; always release even on a failed scan.
+    x.XGrabServer.argtypes = [pointer]; x.XUngrabServer.argtypes = [pointer]
+    x.XGrabServer(display)
     try:
         def descendants(window):
             children = ctypes.POINTER(ulong)(); root = ulong(); parent = ulong(); count = ctypes.c_uint()
@@ -236,6 +241,8 @@ def owned_window(pid, close=False, key=None, modifiers=(),title=None):
                 return
         raise AssertionError('The native fixture has no owned top-level window')
     finally:
+        x.XUngrabServer(display)
+        x.XFlush(display)
         x.XCloseDisplay(display)
 
 

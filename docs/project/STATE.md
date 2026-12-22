@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;local app update authorized.57=30V/19P/8pending.
-Source9b23918+AG15 PM38.25.4 verified backend. Shared164both;Agent772Win/783Linux(+2ignored);Server70realPG/noSkip;strict/build0both;Agent/media/null/clone/restart+PG real-lock-wait4092OS PASS;fixture87both(19/20skip);native all/Cookie/XPI/prefs2OS PASS. Evidence original resource_policy_backend_qualification. Next commit/Fork then original media editor/Chromium/team fill. No install/data/deploy/WSL/Docker change;4gates stay.
+Source5e8a18e backend synced. PM38.25.5 native media editor verified2OS incl off/clear/restore+real counts/audio;frontend once/desktop2OS0;fixture88(Win69+19skip/Linux68+20skip). X11 snapshot/event/Stop-receipt harness fixed;reds retained. Deliver UI commit/Fork. Chromium original ext4 source158/HEAD1de57fa+out intact;user mount-privilege approval pending,developer resumes original build after grant.No install/data/deploy/restarts;4gates stay.
 
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
@@ -42,8 +42,8 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
   fallback or green unsupported types. Chromium team typed flows pass.
 - EW12 Linux158 patched core+owned helper+GTK strict matrix pass: A delta1 and
   third-party/B/C/sibling/other-port delta0 (§37.5); original delta2 red retained.
-  Windows core/src lacks BUILD.gn and chrome/VERSION. Build and rerun strict/native
-  checks when sources return. Old cores stay read-only unsupported. No installed-core replacement.
+  core/src is an empty mountpoint;original ext4 source158/HEAD1de57fa+out exists.
+  Mount privilege awaits user;developer reruns native checks after grant.Old cores stay read-only.
 - EW13 actual159 site Cookies, LocalStorage/IndexedDB clear and partition/container
   retention pass. IDB key-generator metadata passes (§38.2); CacheStorage read-only
   identity, FPI+CHIPS writes (159 rejects both bits, §44.6) and single-origin HTTP cache open.
@@ -68,7 +68,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
   AG15 local one-shot fill bothOS/cores verified (§38.25.2); team trusted fill
-  depends AG01;Gecko media+Agent/config2OS verified (§38.25.3–4);Chromium/UI open.
+  depends AG01;Gecko media/Agent/config/nativeUI2OS verified (§38.25.3–5);Chromium open.
 - EW23–26 and AG17 require original integrated regressions, native platform matrix,
   final dead-path/help/license cleanup and authorized package/install/rollback.
   Group/website/Cookie regressions EW§§42–44.17;old diagnostics removed.

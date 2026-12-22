@@ -240,6 +240,12 @@ class NativePolicyMediaTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn('requires --policy media or all', result.stderr)
             self.assertEqual(path.read_bytes(), original)
+            result = subprocess.run([sys.executable, '-B', str(entry), '--binary', str(binary),
+                                     '--desktop', str(binary), '--policy', 'media'],
+                                    capture_output=True, encoding='utf-8', timeout=10)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('--desktop requires --agent', result.stderr)
+            self.assertEqual(path.read_bytes(), original)
 
     def test_origins_serve_fixed_media_and_release_listeners_on_success_and_failure(self):
         origin = self.module['media_origins']
@@ -1633,6 +1639,22 @@ class NativeAccessibilityTests(unittest.TestCase):
 
 
 class NativeCaptureTests(unittest.TestCase):
+    def test_window_snapshot_always_releases_the_server_before_closing(self):
+        native = runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))
+        for error in (None, RuntimeError('owned scan failed')):
+            with self.subTest(error=error):
+                x = Mock()
+                x.XOpenDisplay.return_value = 1
+                x.XQueryTree.return_value = 0
+                x.XQueryTree.side_effect = error
+                with patch.object(ctypes, 'CDLL', return_value=x), self.assertRaisesRegex(
+                        RuntimeError if error else AssertionError,
+                        'owned scan failed' if error else 'no owned top-level window'):
+                    native['owned_window'](os.getpid())
+                calls = [call[0] for call in x.mock_calls]
+                self.assertLess(calls.index('XGrabServer'), calls.index('XQueryTree'))
+                self.assertEqual(calls[-3:], ['XUngrabServer', 'XFlush', 'XCloseDisplay'])
+
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Native X11 input contract')
     def test_empty_native_input_deletes_the_selected_previous_value(self):
         import gi

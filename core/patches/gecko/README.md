@@ -176,6 +176,13 @@ returns `core.mediaPolicyUnsupported` before browser startup rather than silentl
 ignoring the policy. Ordinary disabled-policy launches retain their existing
 selection behavior. These checks are not a security boundary against a host
 filesystem owner. Official managed-core release, Chromium qualification, the
-native editor controls and team credential restrictions remain separate work;
-this integration does not replace installed cores or enable the four sensitive
+team credential restrictions remain separate work. The original environment
+editor's Advanced tab provides image/video loading controls and one exact
+exception origin per line. Changes apply on the next launch; running/shared
+environments are read-only and team changes require the original profile and
+fingerprint permissions. Machine-default reset keeps resource settings; use
+Allow and clear exceptions to disable them explicitly. Native local editor
+save/reopen/off/clear and actual consumption are qualified on both platforms
+(PRODUCT_MATURITY.md §38.25.5); the complete team-editor matrix stays open.
+This integration does not replace installed cores or enable the four sensitive
 Gecko restrictions.

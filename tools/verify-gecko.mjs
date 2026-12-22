@@ -79,9 +79,60 @@ async function sessionRecovery(width){
  await page.screenshot({path:resolve(`dist-win/gecko-session-native-${width}.png`)});
  console.log(`GECKO_SESSION_NATIVE_${width}: PASS (actual desktop entry; ordinary start/switch and Stop twice; saved profile running readback; light/dark; no overflow)`);
 }
+async function resourceEditor(){
+ const invoke=(command,args={})=>page.evaluate(([c,a])=>window.__TAURI_INTERNALS__.invoke(c,a),[command,args]);
+ const profiles=()=>invoke('profiles');
+ const saved=async()=>(await profiles()).find(p=>p.name==='Target');
+ const target=page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:'Target',exact:true})});
+ const advanced=()=>page.getByRole('tab',{name:'高级',exact:true}).click();
+ const open=async()=>{await target.getByRole('button',{name:'编辑',exact:true}).click();await advanced();};
+ const expected={block_images:true,block_video:true,allowed_origins:['https://example.test:8443']};
+ await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');await button('深色').click();await button('完成').click();
+ await open();
+ const origins=page.locator('#pd-resource-origins'),images=page.locator('#pd-resource-block_images'),video=page.locator('#pd-resource-block_video');
+ const original=(await saved()).overrides;
+ for(const value of ['https://example.test/','https://*.example.test',Array(101).fill('https://example.test').join('\n')]){
+  await origins.fill(value);await page.locator('#pd-resource-error').waitFor();
+  assert.equal(await origins.getAttribute('aria-invalid'),'true');assert.equal(await button('保存').isDisabled(),true);
+  assert.deepEqual((await saved()).overrides,original,'Invalid editing does not write a profile');
+ }
+ await origins.fill(expected.allowed_origins.join('\n'));
+ for(const control of [images,video]){await control.focus();await page.keyboard.press('Home');await page.keyboard.press('ArrowDown');await page.keyboard.press('Tab');assert.equal(await control.inputValue(),'true');}
+ await page.locator('#pd-fonts-hidden').fill('Fixture resource reset font');
+ await page.getByRole('tab',{name:'机型设置',exact:true}).click();await button('全部重置为机型默认值').click();await advanced();
+ assert.equal(await images.inputValue(),'true');assert.equal(await video.inputValue(),'true');assert.equal(await origins.inputValue(),expected.allowed_origins[0]);
+ assert.equal(await page.locator('#pd-fonts-hidden').inputValue(),'','Machine reset really cleared the independent machine override');
+ assert.equal(await page.locator('#pd-net-save').isDisabled(),true,'Gecko network-info hint remains independent');
+ await until(()=>button('保存').isEnabled(),'Native resource form is valid');await button('保存').focus();await page.keyboard.press('Enter');await page.getByRole('dialog').waitFor({state:'detached'});
+ assert.deepEqual((await saved()).overrides.resource_policy,expected,'Ordinary editor save independently read back through original IPC');
+ for(const [theme,label] of [['dark','深色'],['light','浅色']]){
+  await button('设置').click();await button(label).click();await button('完成').click();await open();
+  for(const size of [{width:900,height:560},{width:1280,height:800}]){
+   const view=await page.evaluate(()=>({width:innerWidth,height:innerHeight})),session=await browser.contexts()[0].newCDPSession(page);
+   try{const {windowId,bounds}=await session.send('Browser.getWindowForTarget');await session.send('Browser.setWindowBounds',{windowId,bounds:{width:bounds.width+size.width-view.width,height:bounds.height+size.height-view.height}});}finally{await session.detach();}
+   assert.equal(await images.inputValue(),'true');assert.equal(await video.inputValue(),'true');assert.equal(await origins.inputValue(),expected.allowed_origins[0]);
+   await images.focus();await page.keyboard.press('Tab');assert.equal(await video.evaluate(e=>e===document.activeElement),true,'Media keyboard order');
+   await page.keyboard.press('Tab');assert.equal(await origins.evaluate(e=>e===document.activeElement),true);
+   assert.equal(await page.getByRole('dialog').evaluate(e=>e.scrollWidth>e.clientWidth+1),false);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await origins.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(`dist-win/ag15-media-editor-windows-${theme}-${size.width}.png`)});
+  }
+  await button('取消').click();
+ }
+ await target.getByRole('button',{name:/^(启动并切换|打开)$/}).click();await target.getByRole('button',{name:/^(停止|关闭)$/}).waitFor({timeout:45000});
+ await open();for(const control of [images,video,origins])assert.equal(await control.isDisabled(),true,'Running media settings are read-only');await button('取消').click();
+ await target.getByRole('button',{name:/^(停止|关闭)$/}).click();await target.getByRole('button',{name:/^(启动并切换|打开)$/}).waitFor({timeout:45000});
+ assert.deepEqual((await saved()).overrides.resource_policy,expected);
+ await open();await images.selectOption('false');await video.selectOption('false');await origins.fill('');await button('保存').click();await page.getByRole('dialog').waitFor({state:'detached'});
+ assert.deepEqual((await saved()).overrides.resource_policy,{block_images:false,block_video:false,allowed_origins:[]},'Native explicit off and clearing exceptions replaces the saved policy');
+ await open();await images.selectOption('true');await video.selectOption('true');await origins.fill(expected.allowed_origins[0]);await until(()=>button('保存').isEnabled(),'Restored media policy validates');await button('保存').click();await page.getByRole('dialog').waitFor({state:'detached'});
+ assert.deepEqual((await saved()).overrides.resource_policy,expected);
+ console.log('GECKO_RESOURCE_EDITOR_WINDOWS: PASS (ordinary native edit/save/reopen/off/clear/restore; strict invalid inputs retain original; machine reset preserves resource settings; running read-only; IPC readback; keyboard; dark/light 900/1280; no overflow)');
+}
 try{
  if(mode==='endpoint')await endpointRecovery(appId);
  else if(mode==='session')await sessionRecovery(appId);
+ else if(mode==='resource')await resourceEditor();
  else{
  await button('设置').or(button('Settings')).click();await page.getByRole('combobox',{name:/^(语言|Language)$/}).selectOption('zh');
  await page.getByRole('tab',{name:'浏览器内核',exact:true}).click();await row().waitFor();

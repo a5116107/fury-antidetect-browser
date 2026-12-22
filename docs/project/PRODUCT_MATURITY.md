@@ -6833,6 +6833,63 @@ server-transaction-tests、server-strict-{windows,linux}-green及fixtures-*-fina
 core pin或部署，不重启WSL／Docker。AG15仍pending，下一就绪缺口为原生配置入口，
 其后Chromium与团队可信填充；媒体语义没有用户等待。
 
+#### 38.25.5 原环境编辑器资源入口合同（2026-12-22）
+
+在原ProfileDialog Advanced添加禁图／禁视频select与逐行准确origin例外，不新建
+组件、页面、CSS或依赖；沿原中英本地化、preview／save与错误反馈。参考检索
+AIGC Radar · aigcnews.cn仅返回不适用的popover，保留已批准原设置布局。
+默认允许；禁视频阻止手动播放但独立音频保持。提示下一次启动消费，未合格内核
+明确拒绝，和netinfo.saveData独立。切核不静默丢策略或替用户关闭限制。
+
+活动／共享环境只读；团队仍需edit_profile和edit_fingerprint。例外100项／每项
+2048UTF8字节，完整HTTP(S)规范origin，不trim／改写，忽略纯空行但不忽略空格。
+错误直接关联输入与可访问提示，在保存代理前拒绝。原机型重置只重置机型覆盖，
+保留core_version及资源策略（资源策略不是机型属性），不再省略字段造成伪重置。
+关闭两项发送显式false对象而不是null／缺失，符合旧客户端保留合同。
+
+复用原native Windows/WebView2与Linux/GTK工具和同一Agent／临时realm，普通
+控件更改、保存、独立IPC读回、重开、无效输入保持、活动只读、机型重置保留，
+两主题900／1280及键盘路径；随后原Agent实际启动并计数阻断、原完整媒体矩阵。
+前端构建一次供两OS嵌入，严格检查按改动范围复验；不安装、部署、替换核心或
+改真实数据。Chromium源码缺口／团队凭据／四项敏感限制与AG15父验收保持开放。
+Linux原生首败为owned_window枚举时下拉瞬态窗口销毁，X_QueryTree触发BadWindow。
+原工具以XGrabServer／finally XUngrabServer包住短时枚举，确保一致窗口快照，
+不永久设全局忽略错误或更改产品窗口；成功／异常释放用原fixture回归。
+
+实施结果：本地原生配置子能力 verified；AG15原双核／团队父验收仍pending。
+- 前端npm run build（tsc+Vite）exit0，一次产物供两OS嵌入；保留原有大bundle
+  提醒，不用关闭阈值伪装零警告。原Desktop custom-protocol构建两OSexit0。
+- 原Windows WebView2／Linux GTK普通控件完成禁图／视频、准确来源写入、
+  保存／重开、显式关闭／清空例外／恢复；独立IPC完整读回。实际机型覆盖清零
+  但媒体策略和core pin保留；活动环境控件只读，无效输入保持原记录。
+- 两主题900／1280、标签与键盘顺序通过；Windows检查DOM无横向溢出，GTK
+  用实际可见控件和客户区截图，截图已目视检查。两平台保存的原配置随后由
+  原Agent启动，真实计数图片／视频为0而独立音频实际播放；再跑完整原媒体
+  允许→阻断→例外→恢复、缓存／旁环境／null／clone／重启全部通过。
+- 最终原fixture各88项：Windows69过／19平台skip，Linux68过／20平台skip。
+  新增窗口快照的扫描异常／未找到窗口均finally释放；入口desktop无agent在
+  运行／写入前拒绝。Ruff E9/F、Node语法和diff检查通过。
+最小最终日志为ag15-media-editor-{windows,linux}-complete、frontend-build、
+desktop-{windows,linux}-build与fixtures-*-final，原索引独立
+resource_policy_editor_qualification绑定源码、前端、两OS Desktop及8张截图。
+
+保留首败与修正依据：新增验证初版把原自绘Canvas控件当select，后来改用真正
+机型文本覆盖测试原重置；没有给验证器写DOM或跳过重置。GTK原生select的
+selected位于menu子节点，按真实无障碍结构读；焦点事件及启动行刷新须等待，
+不能把刚发出X11按键／Agent running当界面已完成。停止时running移除也早于
+profile.stop回执，须等原行恢复可用再关闭原生窗口／重启；原位修正后两OS
+完整链路exit0，未修改产品停止语义或绕过operationBusy。X11快照修复亦通过
+实际反复下拉操作及异常释放回归，不永久忽略Xlib错误。
+
+本轮同样核对原Chromium源码缺口：core/src目前是空挂载点，不是原源码消失。
+对现存236223201280字节稀疏core/.linux-build.ext4以debugfs默认只读读取，
+BUILD.gn为54878字节，chrome/VERSION为158.0.8127.89，原.git/HEAD为
+1de57fa19722fa6d6841d4f596c394d015580656，原out/linux-x64.noindex仍在。
+日志ag15-chromium-original-{image,source}-readonly保留；未复制／下载源码、
+未挂载／修复文件系统。现有消费者无SYS_ADMIN／FUSE，已问用户仅此镜像提权
+挂载及恢复原构建的授权；保留Docker运行、不重启WSL。此发现不当原生Chromium
+资源拦截已完成，开发者仍拥有该验收。未安装桌面／替换正式核心或改真实数据。
+
 ### 38.26 AG17 多地址连接就绪性修复合同（2026-12-20）
 
 承接原 AG17 稳定性与 §38.19.3 的 Windows 公网超时，不修改原公网验收、宿主 DNS、
