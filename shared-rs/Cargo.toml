@@ -16,6 +16,8 @@ sha1.workspace = true
 hmac.workspace = true
 digest.workspace = true
 rand.workspace = true
+# Reuse the URL parser already locked for the Agent/server HTTP stack.
+url = "2.5.9"
 
 # The key hierarchy (keys.rs). X25519 for handing the organisation key to a new
 # member, XChaCha20-Poly1305 for everything sealed under a symmetric key, and

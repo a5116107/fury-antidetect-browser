@@ -969,7 +969,8 @@ fn status_for_code(code: &str) -> u16 {
         | "sc.changed" | "sc.expired" | "sc.needsReview" | "sc.pageRequired" | "sc.busy" | "ck.changed" | "ck.partitionUnknown"
         | "ce.changed" | "ce.expired" | "ci.changed" | "ci.expired" | "ck.cancelled" | "activity.cancelled" => 409,
         "focus.unavailable" => 503,
-        "core.protocolUnsupported" | "core.teamUnsupported" | "sc.unsupported" | "sc.geckoCookies" | "sc.geckoCache" => 422,
+        "core.protocolUnsupported" | "core.teamUnsupported" | "core.mediaPolicyUnsupported" | "sc.unsupported" | "sc.geckoCookies" | "sc.geckoCache" => 422,
+        "core.mediaPolicyInvalid" => 400,
         "api.compatibilityInvalid" | "api.portsMustDiffer" | "api.tokenInvalid" | "api.listenerNotReady" | "api.workspaceInputInvalid" | "api.workspaceActionInvalid" | "api.cookieRevealSeparate" | "api.requestIdInvalid" => 400,
         "api.resourceNotFound" => 404,
         "api.credentialConflict" => 409,

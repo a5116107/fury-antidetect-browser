@@ -181,6 +181,66 @@ class NativePolicyMediaTests(unittest.TestCase):
         self.module = runpy.run_path(str(Path(__file__).resolve().parent.parent /
                                         'core/verify/verify-gecko-policy.py'))
 
+    def source_fixture(self, home):
+        root = Path(home)
+        (root / 'browser').mkdir()
+        binary = root / ('camoufox.exe' if os.name == 'nt' else 'camoufox')
+        files = [binary.name, 'xul.dll' if os.name == 'nt' else 'libxul.so', 'application.ini',
+                 'platform.ini', 'properties.json', 'camoufox.cfg', 'omni.ja', 'browser/omni.ja']
+        hashes = {}
+        for name in files:
+            body = ('owned-' + name).encode()
+            (root / name).write_bytes(body)
+            hashes[name] = hashlib.sha256(body).hexdigest()
+        manifest = dict(schema='fury.local-source-qualification.v1', version='camoufox-159.0-beta.43',
+                        executable=binary.name, files_sha256=hashes)
+        (root / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+        return binary, manifest
+
+    def test_resource_qualification_binds_existing_eight_files_and_reclaims_failed_atomic_write(self):
+        inspect, qualify = self.module['resource_manifest'], self.module['qualify_resource_manifest']
+        with fixture_home('fury-media-manifest-') as home:
+            binary, manifest = self.source_fixture(home)
+            path = binary.parent / 'manifest.json'
+            original = path.read_bytes()
+            self.assertEqual(inspect(binary), manifest)
+            with patch.object(os, 'replace', side_effect=OSError('owned replace failed')), \
+                    self.assertRaisesRegex(OSError, 'owned replace failed'):
+                qualify(binary, manifest)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(binary.parent.glob('.fury-resource-*')), [])
+            for name in manifest['files_sha256']:
+                file = binary.parent / name
+                before = file.read_bytes()
+                file.write_bytes(b'changed')
+                with self.subTest(file=name), self.assertRaises(AssertionError):
+                    qualify(binary, manifest)
+                self.assertEqual(path.read_bytes(), original)
+                file.write_bytes(before)
+            changed = dict(manifest, version='wrong-engine')
+            path.write_text(json.dumps(changed), encoding='utf-8')
+            with self.assertRaises(AssertionError):
+                qualify(binary, manifest)
+            path.write_bytes(original)
+            with patch('builtins.print'):
+                qualify(binary, manifest)
+            qualified = inspect(binary)
+            self.assertEqual(qualified['capabilities'], {'resource_policy': 1})
+            self.assertEqual(qualified['files_sha256'], manifest['files_sha256'])
+
+    def test_qualification_entry_rejects_non_media_policy_before_running_or_writing(self):
+        entry = Path(__file__).resolve().parent.parent / 'core/verify/verify-gecko-policy.py'
+        with fixture_home('fury-media-selector-') as home:
+            binary, _ = self.source_fixture(home)
+            path = binary.parent / 'manifest.json'
+            original = path.read_bytes()
+            result = subprocess.run([sys.executable, '-B', str(entry), '--binary', str(binary),
+                                     '--policy', 'devtools', '--qualify-resource-manifest'],
+                                    capture_output=True, encoding='utf-8', env={**os.environ, 'PYTHONIOENCODING': 'utf-8'}, timeout=10)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('requires --policy media or all', result.stderr)
+            self.assertEqual(path.read_bytes(), original)
+
     def test_origins_serve_fixed_media_and_release_listeners_on_success_and_failure(self):
         origin = self.module['media_origins']
         server_module = self.module['http'].server

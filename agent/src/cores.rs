@@ -91,6 +91,41 @@ pub fn digest(path: &Path) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
+/// Explicit local-source qualification, never an official archive identity.
+/// Resource saving is not a host-owner security boundary; stale/absent evidence
+/// must nevertheless never turn an enabled setting into a silent no-op.
+pub fn validate_resource_policy(exe: &Path, policy: &fury_shared::resource_policy::ResourcePolicy) -> Result<()> {
+    policy.validate().map_err(anyhow::Error::msg)?;
+    if !policy.enabled() {
+        return Ok(());
+    }
+    let verify = || -> Result<()> {
+        ensure!(crate::gecko::is_binary(exe), "not Gecko");
+        crate::gecko::validate_bundle(exe)?;
+        let root = exe.parent().context("core root")?;
+        let path = root.join("manifest.json");
+        let file = File::open(path)?;
+        ensure!(file.metadata()?.is_file(), "regular qualification file");
+        let mut bytes = Vec::new();
+        file.take(32 * 1024 + 1).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() <= 32 * 1024, "bounded qualification");
+        let manifest: serde_json::Value = serde_json::from_slice(&bytes)?;
+        ensure!(manifest["schema"] == "fury.local-source-qualification.v1"
+            && manifest["version"] == crate::gecko::ID
+            && manifest.pointer("/capabilities/resource_policy").and_then(serde_json::Value::as_u64) == Some(1)
+            && manifest["executable"].as_str() == exe.file_name().and_then(|name| name.to_str()), "resource capability");
+        let executable = exe.file_name().and_then(|name| name.to_str()).context("executable")?;
+        let library = if cfg!(windows) { "xul.dll" } else { "libxul.so" };
+        for name in [executable, library, "application.ini", "platform.ini", "properties.json", "camoufox.cfg", "omni.ja", "browser/omni.ja"] {
+            let expected = manifest["files_sha256"][name].as_str().context("file identity")?;
+            ensure!(expected.len() == 64 && expected.bytes().all(|b| b.is_ascii_hexdigit())
+                && digest(&root.join(name))? == expected, "qualified bytes changed");
+        }
+        Ok(())
+    };
+    verify().map_err(|_| anyhow::anyhow!(fury_shared::resource_policy::UNSUPPORTED))
+}
+
 pub fn verify_archive(path: &Path, release: &Release) -> Result<()> {
     ensure!(
         path.is_file() && path.metadata()?.len() == release.size,
@@ -336,6 +371,49 @@ pub async fn remove(store: &crate::store::Store, version: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn resource_policy_requires_current_qualified_bytes_but_defaults_keep_old_cores() {
+        use fury_shared::resource_policy::{ResourcePolicy, UNSUPPORTED};
+        use serde_json::json;
+        let dir = crate::tmp::TempDir::new("resource-policy-core");
+        std::fs::create_dir(dir.join("browser")).unwrap();
+        let leaf = if cfg!(windows) { "camoufox.exe" } else { "camoufox" };
+        let exe = dir.join(leaf);
+        let library = if cfg!(windows) { "xul.dll" } else { "libxul.so" };
+        let files = [leaf, library, "application.ini", "platform.ini", "properties.json", "camoufox.cfg", "omni.ja", "browser/omni.ja"];
+        let enabled = ResourcePolicy { block_video: true, ..Default::default() };
+        assert!(validate_resource_policy(&exe, &ResourcePolicy::default()).is_ok());
+        assert_eq!(validate_resource_policy(&exe, &enabled).unwrap_err().to_string(), UNSUPPORTED);
+        let mut hashes = serde_json::Map::new();
+        for name in files {
+            let body = if name == "application.ini" { format!("Name=Camoufox\nVersion={}\n", crate::gecko::VERSION) } else { name.to_owned() };
+            std::fs::write(dir.join(name), &body).unwrap();
+            hashes.insert(name.into(), json!(digest(&dir.join(name)).unwrap()));
+        }
+        let manifest = json!({"schema":"fury.local-source-qualification.v1", "version": crate::gecko::ID,
+            "executable":leaf,"files_sha256":hashes,"capabilities":{"resource_policy":1}});
+        let path = dir.join("manifest.json");
+        let write = |m: &serde_json::Value| std::fs::write(&path, serde_json::to_vec(m).unwrap()).unwrap();
+        write(&manifest);
+        assert!(validate_resource_policy(&exe, &enabled).is_ok());
+        for name in files {
+            let original = std::fs::read(dir.join(name)).unwrap();
+            std::fs::write(dir.join(name), b"changed").unwrap();
+            assert_eq!(validate_resource_policy(&exe, &enabled).unwrap_err().to_string(), UNSUPPORTED, "{name}");
+            std::fs::write(dir.join(name), original).unwrap();
+        }
+        for (pointer, value) in [("/schema", json!(1)), ("/version", json!("other")),
+                                  ("/executable", json!("../camoufox")), ("/capabilities/resource_policy", json!(true)),
+                                  ("/capabilities/resource_policy", json!(2))] {
+            let mut invalid = manifest.clone(); *invalid.pointer_mut(pointer).unwrap() = value;
+            write(&invalid);
+            assert_eq!(validate_resource_policy(&exe, &enabled).unwrap_err().to_string(), UNSUPPORTED);
+        }
+        std::fs::write(&path, vec![b' '; 32769]).unwrap();
+        assert_eq!(validate_resource_policy(&exe, &enabled).unwrap_err().to_string(), UNSUPPORTED);
+        assert!(validate_resource_policy(&exe, &ResourcePolicy::default()).is_ok());
+    }
+
     #[test]
     fn explicit_gecko_development_core_keeps_its_pin_without_archive_identity() {
         let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());

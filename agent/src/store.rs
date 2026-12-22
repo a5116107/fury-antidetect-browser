@@ -2264,6 +2264,9 @@ impl Store {
 
     async fn upsert_profile_in(&self, p: &Profile, connection: &mut sqlx::SqliteConnection) -> anyhow::Result<String> {
         fury_shared::profile_startup::validate(&p.start_urls).map_err(anyhow::Error::msg)?;
+        if let Some(policy) = &p.overrides.resource_policy {
+            policy.validate().map_err(anyhow::Error::msg)?;
+        }
         let id = if p.id.is_empty() { new_id() } else { p.id.clone() };
         let seed = if p.fp_seed == 0 { random_seed() } else { p.fp_seed };
         let proxy_id = p

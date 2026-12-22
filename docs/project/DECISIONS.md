@@ -5856,3 +5856,24 @@ Windows目录编译的首次exit0明确忽略子目录，不当编译证据；�
 Gecko资格不是双核产品开通，Chromium源码缺BUILD.gn／chrome/VERSION，
 Agent／UI与团队凭据、四项限制最终资格保留；不改正式数据、core pin或安装。
 Linux本轮含真实快捷键，Windowsall无宿主输入，不宣称重跑Windows快捷键。
+
+
+## 2026-12-22 AG15 环境资源策略与启动串行保护
+
+资源策略复用MachineOverrides原JSON，缺失／null编辑保留旧值、显式对象关闭；
+活动环境先关闭，团队编辑复用profile_identity_lock与启动同事务串行，锁后重查
+权限／当前值并按clock_timestamp判断活动租约，普通旧客户端改名不误清策略。
+两OS真实PG/API已观察请求等待该锁后owner409；无指纹编辑权仍403，原数据保持。
+不另建锁、表、缓存配置文件或第二套原生控制协议。
+
+Shared公开输入必须是object；Serde派生struct可接受[]，url库可接受通配主机，
+因此明确拒绝这两者并加入回归。资格仅绑定本地原native成功候选的8文件和
+capability1，不给官方archive伪身份，也不声称防本机文件所有者。启用前在代理／
+环境写入前核验，默认关闭路径保留。原资格verifier在实际media/all成功且原
+manifest未变后原子写入；失败保持原manifest并回收pending。
+
+原Agent媒体验收初版loopback请求被原本机子网保护拒绝，夹具改为仅在自有认证
+代理内映射.invalid来源，未放宽产品防护。最终null／旧客户端／clone／Agent
+重启与缓存真实重开、音频及旁环境通过；两OS严格检查／真实native原回归通过，
+Server70真实PG零skip；保留首败及最终日志，详见PM38.25.4。AG15父验收及四项
+Gecko敏感拒绝不因后端子能力而关闭，正式安装／数据／部署／Docker与WSL不变。

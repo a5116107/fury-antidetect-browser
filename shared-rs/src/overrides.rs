@@ -95,6 +95,9 @@ pub struct MachineOverrides {
     /// Additional host-installed families to hide, beyond the persona's list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fonts_hidden: Option<Vec<String>>,
+    /// Resource saving is independent of NetworkInformation.saveData.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_policy: Option<crate::resource_policy::ResourcePolicy>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -287,6 +290,9 @@ impl MachineOverrides {
     /// on (see `MONITOR_KEYS`). A pinned one is already in the config, since
     /// `apply` put it into the persona the config was derived from.
     pub fn apply_config(&self, config: &mut serde_json::Value) {
+        if let Some(policy) = &self.resource_policy {
+            config["resourcePolicy"] = serde_json::to_value(policy).expect("resource policy serialization");
+        }
         if let Some(netinfo) = &self.netinfo {
             let mut values = default_netinfo();
             if let Some(existing) = config["netinfo"].as_object() {
@@ -353,6 +359,11 @@ impl MachineOverrides {
     pub fn apply(&self, base: &Persona, catalogue: &[Persona]) -> Result<Persona, Vec<String>> {
         let mut p = base.clone();
         let mut errs = Vec::new();
+        if let Some(policy) = &self.resource_policy {
+            if let Err(code) = policy.validate() {
+                errs.push(code.into());
+            }
+        }
         if self.core_version.as_deref().is_some_and(|v| !valid_core_version(v)) {
             errs.push("choose a complete Chromium version or a valid Camoufox kernel ID".into());
         }

@@ -193,6 +193,8 @@ fn core_error(error: anyhow::Error) -> anyhow::Error {
         "core.backupMissing"=>Some("core.backupMissing"),
         "core.engineMismatch"=>Some("core.engineMismatch"),"core.deviceUnsupported"=>Some("core.deviceUnsupported"),
         "core.teamUnsupported"=>Some("core.teamUnsupported"),"core.extensionsUnsupported"=>Some("core.extensionsUnsupported"),
+        "core.mediaPolicyInvalid" => Some("core.mediaPolicyInvalid"),
+        "core.mediaPolicyUnsupported" => Some("core.mediaPolicyUnsupported"),
         "core.protocolUnsupported"=>Some("core.protocolUnsupported"),
         "core.browserOperationFailed"=>Some("core.browserOperationFailed"),"core.browserClosed"=>Some("core.browserClosed"),"core.browserTimeout"=>Some("core.browserTimeout"),
         _=>None,
@@ -4091,7 +4093,12 @@ impl Agent {
         }
 
         let pin=profile.overrides.core_version.clone();
-        let selection=tokio::task::spawn_blocking(move||crate::cores::select(pin.as_deref())).await?
+        let resource_policy = profile.overrides.resource_policy.clone().unwrap_or_default();
+        let selection=tokio::task::spawn_blocking(move|| {
+            let selection = crate::cores::select(pin.as_deref())?;
+            crate::cores::validate_resource_policy(&selection.path, &resource_policy)?;
+            Ok::<_, anyhow::Error>(selection)
+        }).await?
             .map_err(core_error)?;
         let core=selection.path;
         let selected_version=selection.version;

@@ -1843,6 +1843,7 @@ dependencies = [
  "sha1 0.10.7",
  "sha2 0.10.9",
  "thiserror 2.0.19",
+ "url",
  "uuid",
  "x25519-dalek",
 ]

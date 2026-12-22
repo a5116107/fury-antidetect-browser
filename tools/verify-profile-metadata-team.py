@@ -1187,6 +1187,59 @@ def run(args):
                 api('PATCH',f'/v1/profiles/{profile}',token,fingerprint)
                 print('CORE_TEAM_PERMISSION: PASS (actual server: edit_profile alone denies changing engine; owner allowed; full pin persists; restore control)')
 
+                policy=dict(block_images=True,block_video=True,allowed_origins=['https://example.test:8443'])
+                fingerprint['overrides']={'resource_policy':policy}
+                api('PATCH',f'/v1/profiles/{profile}',member['token'],fingerprint,403)
+                api('PATCH',f'/v1/profiles/{profile}',token,fingerprint)
+                fingerprint['overrides']={}
+                api('PATCH',f'/v1/profiles/{profile}',member['token'],fingerprint)
+                rows=api('GET',f'/v1/projects/{project}/profiles',token)
+                assert next(row for row in rows if row['id']==profile)['overrides']['resource_policy']==policy
+                fingerprint['overrides']={'resource_policy':None}
+                api('PATCH',f'/v1/profiles/{profile}',member['token'],fingerprint)
+                rows=api('GET',f'/v1/projects/{project}/profiles',token)
+                assert next(row for row in rows if row['id']==profile)['overrides']['resource_policy']==policy
+                for invalid in ([],dict(block_video='false'),dict(allowed_origins=['https://example.test/']),dict(extra=True)):
+                    fingerprint['overrides']={'resource_policy':invalid}
+                    api('PATCH',f'/v1/profiles/{profile}',token,fingerprint,422)
+                    rows=api('GET',f'/v1/projects/{project}/profiles',token)
+                    assert next(row for row in rows if row['id']==profile)['overrides']['resource_policy']==policy
+                fingerprint['overrides']={'resource_policy':{}}
+                api('PATCH',f'/v1/profiles/{profile}',member['token'],fingerprint,403)
+                lease=api('POST',f'/v1/profiles/{profile}/lock',token,dict(machine_id=str(uuid.uuid4()),machine_name='Resource fixture'))['lock_token']
+                # Prove edit shares launch's transaction lock, not only that
+                # it observes an already-committed lease without serializing.
+                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                    barrier=pool.submit(sql,f"BEGIN; SELECT profile_identity_lock('{profile}'); SELECT pg_sleep(30) /* fury_resource_edit_barrier */; COMMIT;")
+                    try:
+                        deadline=time.monotonic()+5
+                        while sql("SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE l.locktype='advisory' AND l.granted AND a.query LIKE '%fury_resource_edit_barrier%');")!='t':
+                            assert time.monotonic()<deadline,'Resource edit barrier readiness'
+                            time.sleep(.05)
+                        waiting=pool.submit(api,'PATCH',f'/v1/profiles/{profile}',token,fingerprint,409)
+                        deadline=time.monotonic()+5
+                        while sql("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted);")!='t':
+                            assert time.monotonic()<deadline and not waiting.done(),'Resource edit must wait on launch/identity lock'
+                            time.sleep(.05)
+                    finally:
+                        assert sql("SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%fury_resource_edit_barrier%' AND pid<>pg_backend_pid();")=='t'
+                        try:
+                            barrier.result(timeout=5)
+                        except AssertionError:
+                            pass  # Deliberately cancelled owner rolls back.
+                        else:
+                            raise AssertionError('Resource barrier expired before the real lock wait')
+                    waiting.result(timeout=5)
+                retained={**fingerprint,'overrides':{}}
+                api('PATCH',f'/v1/profiles/{profile}',member['token'],retained)
+                rows=api('GET',f'/v1/projects/{project}/profiles',token)
+                assert next(row for row in rows if row['id']==profile)['overrides']['resource_policy']==policy
+                api('POST',f'/v1/profiles/{profile}/unlock',token,dict(lock_token=lease))
+                api('PATCH',f'/v1/profiles/{profile}',token,fingerprint)
+                rows=api('GET',f'/v1/projects/{project}/profiles',token)
+                assert next(row for row in rows if row['id']==profile)['overrides']['resource_policy']==dict(block_images=False,block_video=False,allowed_origins=[])
+                print('RESOURCE_POLICY_TEAM: PASS (actual server/PG: strict policy write/read-back; old-client edit preserves even while active; explicit object disables; fingerprint permission enforced; invalid input leaves old policy; real identity-lock wait then active owner edit409)')
+
                 api('DELETE',f'/v1/profiles/{profile}',token)
                 api('GET',access,token,expected=404)
                 api('PATCH',path,token,dict(expected=result['current'],changes=dict(status='new')),404)

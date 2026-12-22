@@ -372,6 +372,10 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
 pub fn spawn(spec: &LaunchSpec) -> Result<std::process::Child, LaunchError> {
     fury_shared::profile_startup::validate(spec.start_urls)
         .map_err(|code|LaunchError::Inconsistent(code.into()))?;
+    let policy = fury_shared::resource_policy::ResourcePolicy::from_config(spec.config)
+        .map_err(|code| LaunchError::Inconsistent(code.into()))?;
+    crate::cores::validate_resource_policy(spec.core_binary, &policy)
+        .map_err(LaunchError::Gecko)?;
     if crate::gecko::is_binary(spec.core_binary){
         return crate::gecko::spawn(spec).map_err(LaunchError::Gecko);
     }

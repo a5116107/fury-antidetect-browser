@@ -126,3 +126,56 @@ It uses the original default-core lease and named Gecko pin, not the official
 managed-package manifest. Keep a local qualification manifest honest about its
 source/patch/artifact digests; never label it as the official release archive.
 Ordinary managed installs and sensitive-launch restrictions retain their checks.
+
+## Agent resource-policy integration
+
+A qualified local source candidate can consume the existing profile JSON field:
+
+```json
+{
+  "overrides": {
+    "core_version": "camoufox-159.0-beta.43",
+    "resource_policy": {
+      "block_images": true,
+      "block_video": true,
+      "allowed_origins": ["https://example.test:8443"]
+    }
+  }
+}
+```
+
+This is a fragment of the original `profiles.upsert` request, not a second
+configuration file. Other required profile fields remain unchanged. Origins
+must already be canonical HTTP(S) origins, with no path, wildcard, user info or
+trailing slash. At most 100 entries of 2048 bytes each are accepted. The public
+API rejects malformed policy objects; `netinfo.saveData` remains independent.
+A missing/null resource policy on an edit preserves the existing value for
+older callers; an explicit `{}` disables both flags. Close a running environment
+before changing its immutable launch policy. Team edits retain the existing
+fingerprint-edit permission and serialize with launch/identity operations.
+
+To grant capability version 1 to an existing eight-file local-source manifest,
+run the actual native media verifier before using the candidate through Agent:
+
+```sh
+python3 -B core/verify/verify-gecko-policy.py --binary /path/to/camoufox --policy media --qualify-resource-manifest
+python3 -B core/verify/verify-gecko-policy.py --binary /path/to/camoufox --policy media --agent /path/to/fury-agent
+```
+
+The first command atomically updates only the existing manifest after native
+acceptance and unchanged file digests. A failed check/write leaves the manifest
+intact and removes its pending file. The second command exercises the original
+profile save/list/launch/stop APIs, authenticated fixture proxy, read-back,
+old-client preservation, active-edit denial, cache/reopen, clone/restart and
+unqualified-core preflight. Linux Agent acceptance additionally needs the
+existing isolated Secret Service setup used by the project verifiers.
+
+Enabled policies require current capability metadata and all eight file digests
+at preflight and launch. Missing/stale qualification or Chromium selection
+returns `core.mediaPolicyUnsupported` before browser startup rather than silently
+ignoring the policy. Ordinary disabled-policy launches retain their existing
+selection behavior. These checks are not a security boundary against a host
+filesystem owner. Official managed-core release, Chromium qualification, the
+native editor controls and team credential restrictions remain separate work;
+this integration does not replace installed cores or enable the four sensitive
+Gecko restrictions.

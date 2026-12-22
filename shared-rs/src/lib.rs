@@ -20,6 +20,7 @@ pub mod keys;
 pub mod recovery;
 pub mod locale;
 pub mod overrides;
+pub mod resource_policy;
 pub mod persona;
 pub mod proxy_list;
 pub mod proxy_session;

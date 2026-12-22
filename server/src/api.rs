@@ -3090,6 +3090,13 @@ async fn edit_profile(
     }
     fury_shared::profile_startup::validate(&req.start_urls)
         .map_err(|code|ApiError::BadRequest(code.into()))?;
+    // Serialize with acquire_lock and identity changes, including an expired
+    // lock takeover; row checks alone leave a gap before a new lock is inserted.
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT profile_identity_lock($1)").bind(profile_id).execute(&mut *tx).await?;
+    let perms = rbac_guard::permissions_for_profile(&mut tx, caller.user_id, profile_id).await?;
+    if perms == PermSet::NONE { return Err(ApiError::NotFound); }
+    if !perms.has(Perm::EditProfile) { return Err(ApiError::Denied(Perm::EditProfile)); }
     // Empty means "follow the exit" here too — clearing the field is how an
     // operator hands the decision back to the proxy. See create_profile.
 
@@ -3098,7 +3105,7 @@ async fn edit_profile(
     let (current, persona_id, current_overrides): (Option<Uuid>, String, sqlx::types::Json<MachineOverrides>) =
         sqlx::query_as("SELECT proxy_id, persona_id, overrides FROM profiles WHERE id = $1")
             .bind(profile_id)
-            .fetch_one(db.as_mut())
+            .fetch_one(&mut *tx)
             .await?;
     if current != Some(req.proxy_id) && !perms.has(Perm::EditProxy) {
         return Err(ApiError::Denied(Perm::EditProxy));
@@ -3108,12 +3115,23 @@ async fn edit_profile(
     // permission for that rather than for renaming a profile. Only asked when
     // they actually change, so somebody without it can still edit the notes of
     // a profile that has overrides.
-    let overrides = req.overrides.clone().unwrap_or_else(|| current_overrides.0.clone());
+    let mut overrides = req.overrides.clone().unwrap_or_else(|| current_overrides.0.clone());
+    if overrides.resource_policy.is_none() {
+        overrides.resource_policy = current_overrides.0.resource_policy.clone();
+    }
     if overrides != current_overrides.0 {
         if !perms.has(Perm::EditFingerprint) {
             return Err(ApiError::Denied(Perm::EditFingerprint));
         }
-        let catalogue = org_catalogue(db.as_mut(), caller.org_id).await?;
+        if overrides.resource_policy != current_overrides.0.resource_policy {
+            let active: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM profile_locks WHERE profile_id=$1 AND expires_at>clock_timestamp())")
+                .bind(profile_id).fetch_one(&mut *tx).await?;
+            if active {
+                return Err(ApiError::Conflict("Close this environment before changing resource settings".into()));
+            }
+        }
+        let catalogue = org_catalogue(&mut tx, caller.org_id).await?;
         let persona = catalogue.iter().find(|p| p.id == persona_id).ok_or_else(|| {
             ApiError::BadRequest(format!(
                 "this profile's machine {persona_id:?} is not in this server's catalogue"
@@ -3128,7 +3146,7 @@ async fn edit_profile(
     )
     .bind(req.proxy_id)
     .bind(caller.org_id)
-    .fetch_optional(db.as_mut())
+    .fetch_optional(&mut *tx)
     .await?;
     match usable {
         None => return Err(ApiError::BadRequest("no such proxy".into())),
@@ -3156,10 +3174,11 @@ async fn edit_profile(
     .bind(profile_id)
     .bind(req.status.trim())
     .bind(sqlx::types::Json(&overrides))
-    .execute(db.as_mut())
+    .execute(&mut *tx)
     .await?;
 
-    audit(db.as_mut(), &caller, "profile.edit", Some(profile_id), json!({ "name": req.name })).await?;
+    audit(&mut tx, &caller, "profile.edit", Some(profile_id), json!({ "name": req.name })).await?;
+    tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
 

@@ -57,6 +57,9 @@ impl Agent {
         }
         let _route = self.route_lock.try_write().map_err(|_| profile_busy())?;
         let mut profile: Profile = serde_json::from_value(params.clone())?;
+        if let Some(policy) = &profile.overrides.resource_policy {
+            policy.validate().map_err(|code| core_error(anyhow::anyhow!(code)))?;
+        }
         fury_shared::profile_startup::validate(&profile.start_urls)
             .map_err(|code|Coded{code,message:code.into()})?;
         if api.is_some() && !profile.id.is_empty() {
@@ -78,6 +81,17 @@ impl Agent {
         };
         let _operations = self.profile_operations_for(&ids).await?;
         if let Some(old) = self.store.profile(&profile.id).await? {
+            // Older callers replace overrides without knowing resource settings.
+            // An explicit object (including {}) disables/replaces; null/absent preserves.
+            if profile.overrides.resource_policy.is_none() {
+                profile.overrides.resource_policy = old.overrides.resource_policy.clone();
+            }
+            if old.overrides.resource_policy != profile.overrides.resource_policy
+                && self.running.lock().await.get_mut(&profile.id)
+                    .is_some_and(|run| run.child.try_wait().is_ok_and(|status| status.is_none()))
+            {
+                return Err(core_error(anyhow::anyhow!("core.inUse")));
+            }
             if old.overrides.core_version != profile.overrides.core_version {
                 if self
                     .running

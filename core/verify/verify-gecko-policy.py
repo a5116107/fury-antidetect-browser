@@ -19,6 +19,7 @@ import socket
 import subprocess
 import sys
 import struct
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -141,6 +142,50 @@ def windows_process(command, env, log):
 
 
 @contextlib.contextmanager
+def native_session(profile, process=None):
+    """Content-only control shared by native and real Agent qualification."""
+    marker = profile / 'MarionetteActivePort'
+    connection = stream = None
+    try:
+        deadline = time.monotonic() + 35
+        while True:
+            assert process is None or process.poll() is None, 'Owned native browser exited during startup'
+            if marker.is_file() and marker.stat().st_size in range(1, 6):
+                port = int(marker.read_text(encoding='ascii'))
+                try:
+                    connection = socket.create_connection(('127.0.0.1', port), timeout=15)
+                    break
+                except OSError:
+                    pass
+            assert time.monotonic() < deadline, 'Owned native listener startup deadline'
+            time.sleep(.05)
+        sequence = 0
+        stream = connection.makefile('rb')
+
+        def call(method, params=None):
+            nonlocal sequence
+            sequence += 1
+            raw = json.dumps([0, sequence, method, params or {}]).encode()
+            connection.sendall(str(len(raw)).encode() + b':' + raw)
+            row = read_frame(stream)
+            assert isinstance(row, list) and len(row) == 4 and row[:2] == [1, sequence]
+            assert row[2] is None, f'Native command failed: {method}'
+            return row[3]
+
+        greeting = read_frame(stream)
+        assert greeting['applicationType'] == 'gecko' and greeting['marionetteProtocol'] == 3
+        session = call('WebDriver:NewSession', {'capabilities': {'alwaysMatch': {}}})
+        assert Path(session['capabilities']['moz:profile']).resolve() == profile.resolve()
+        call.pid = session['capabilities']['moz:processID']
+        yield call
+    finally:
+        if stream:
+            stream.close()
+        if connection:
+            connection.close()
+
+
+@contextlib.contextmanager
 def browser(binary, home, config, graphical, debug_port=None, loopback=False):
     home.mkdir(exist_ok=True)
     profile = home / 'profile'
@@ -178,7 +223,7 @@ def browser(binary, home, config, graphical, debug_port=None, loopback=False):
         command.append('-wait-for-browser')
     if not graphical:
         command.append('-headless')
-    process = connection = stream = None
+    process = None
     with (home / 'browser.log').open('wb') as log, contextlib.ExitStack() as processes:
         try:
             if os.name == 'nt':
@@ -186,54 +231,21 @@ def browser(binary, home, config, graphical, debug_port=None, loopback=False):
             else:
                 process = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                            start_new_session=True)
-            deadline = time.monotonic() + 35
-            while True:
-                assert process.poll() is None, 'Owned native browser exited during startup'
-                if marker.is_file() and marker.stat().st_size in range(1, 6):
-                    port = int(marker.read_text(encoding='ascii'))
-                    try:
-                        connection = socket.create_connection(('127.0.0.1', port), timeout=15)
-                        break
-                    except OSError:
-                        pass
-                assert time.monotonic() < deadline, 'Owned native listener startup deadline'
-                time.sleep(.05)
-            sequence = 0
-            stream = connection.makefile('rb')
-
-            def call(method, params=None):
-                nonlocal sequence
-                sequence += 1
-                raw = json.dumps([0, sequence, method, params or {}]).encode()
-                connection.sendall(str(len(raw)).encode() + b':' + raw)
-                row = read_frame(stream)
-                assert isinstance(row, list) and len(row) == 4 and row[:2] == [1, sequence]
-                assert row[2] is None, f'Native command failed: {method}'
-                return row[3]
-
-            greeting = read_frame(stream)
-            assert greeting['applicationType'] == 'gecko' and greeting['marionetteProtocol'] == 3
-            session = call('WebDriver:NewSession', {'capabilities': {'alwaysMatch': {}}})
-            assert Path(session['capabilities']['moz:profile']).resolve() == profile.resolve()
-            call.pid = session['capabilities']['moz:processID']
-            try:
-                yield call
-            finally:
-                # This native normal Quit is also part of the qualified boundary.
-                closed = call('Marionette:Quit', {'flags': ['eAttemptQuit']})
-                assert closed['cause'] == 'shutdown' and not closed['forced'] and closed['in_app']
-                process.wait(timeout=20)
-                assert process.returncode == 0, 'Normal native Quit exits cleanly'
+            with native_session(profile, process) as call:
+                try:
+                    yield call
+                finally:
+                    # This native normal Quit is also part of the qualified boundary.
+                    closed = call('Marionette:Quit', {'flags': ['eAttemptQuit']})
+                    assert closed['cause'] == 'shutdown' and not closed['forced'] and closed['in_app']
+                    process.wait(timeout=20)
+                    assert process.returncode == 0, 'Normal native Quit exits cleanly'
         except BaseException:
             log.flush()
             evidence = ROOT / 'dist-win/gecko-native-policy-browser-failure.log'
             evidence.write_bytes((home / 'browser.log').read_bytes()[-12000:])
             raise
         finally:
-            if stream:
-                stream.close()
-            if connection:
-                connection.close()
             if os.name != 'nt' and process and process.poll() is None:
                 os.killpg(process.pid, signal.SIGTERM)
                 try:
@@ -731,7 +743,7 @@ catch (_) { return true; }
     print('GECKO_NATIVE_CREDENTIAL_TARGETS: PASS (same-turn changes/reverts; wrong origin/frame/document; readonly/hidden/OTP; revoke/expiry; event replacement; no retries)', flush=True)
 
 @contextlib.contextmanager
-def media_origins():
+def media_origins(*, proxied=False):
     """Two real loopback origins with independent resource counts and states."""
     video = (ROOT / 'core/verify/fixtures/bipbop_short_vp8.webm').read_bytes()
     assert hashlib.sha256(video).hexdigest() == '90c398fd74200a9efbb15dcabdee061a3b90f6b4288c292c5bd950f5f20fec78'
@@ -848,7 +860,8 @@ window.addEventListener('pagehide',()=>{clearInterval(streamTimer);stream.getTra
             server = http.server.ThreadingHTTPServer((host, 0), Handler)
             server.daemon_threads = True
             servers.append(server)
-            origins.append(f'http://{host}:{server.server_port}')
+            name = ('resource-a.invalid' if host == '127.0.0.1' else 'resource-b.invalid') if proxied else host
+            origins.append(f'http://{name}:{server.server_port}')
         for server in servers:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1008,6 +1021,118 @@ def media_matrix(binary, home, graphical):
                         assert observed['img'] == 0 and observed['srcset'] == 0, ('Actual warmed image cache reused', observed)
 
 
+def agent_media_matrix(binary, executable, home):
+    """Original profile API -> original launcher -> qualified native guards."""
+    with media_origins(proxied=True) as fixture, contextlib.ExitStack() as resources:
+        origins = fixture[0]
+        ip = resources.enter_context(helpers['serve'](helpers['origin']('198.18.0.1')))
+        routes = {'check.invalid:80': ip.server_address}
+        for index, address in enumerate(origins):
+            parsed = urllib.parse.urlsplit(address)
+            routes[parsed.netloc] = ('127.0.0.1' if index == 0 else '127.0.0.2', parsed.port)
+        proxy = resources.enter_context(helpers['serve'](helpers['proxy']('fixture', 'fixture', routes)))
+        realm = home / 'agent'
+        realm.mkdir()
+        agent = helpers['Agent'](executable.resolve(), binary, realm)
+        profiles = []
+        try:
+            agent.start()
+            proxy_id = agent.call('proxies.upsert', dict(id='', name='Resource policy fixture', kind='http',
+                host='127.0.0.1', port=proxy.server_address[1], username='fixture', password='fixture'))['id']
+            persona = next(row['id'] for row in agent.call('personas.list') if row['os'].startswith('Windows '))
+            for name in ('Target', 'Unrestricted peer'):
+                profiles.append(agent.call('profiles.upsert', dict(id='', name=name, notes='', tags=[], status='',
+                    persona_id=persona, fp_seed=0, proxy_id=proxy_id, timezone='America/New_York', languages=['en-US', 'en'],
+                    overrides={'core_version': 'camoufox-159.0-beta.43'}, start_urls=[], allow_no_proxy=False))['id'])
+            target, peer = profiles
+
+            def saved(identifier):
+                return next(row for row in agent.call('profiles.list') if row['id'] == identifier)
+
+            def update(policy):
+                row = saved(target)
+                row['overrides']['resource_policy'] = policy
+                agent.call('profiles.upsert', row)
+                assert saved(target)['overrides']['resource_policy'] == {
+                    'block_images': policy.get('block_images', False), 'block_video': policy.get('block_video', False),
+                    'allowed_origins': policy.get('allowed_origins', [])}, 'Saved resource policy read back'
+
+            def inspect(identifier, images, video, **kwargs):
+                with native_session(realm / 'profiles' / identifier) as call:
+                    inspect_media(call, fixture, images, video, **kwargs)
+                    call('WebDriver:DeleteSession')
+
+            agent.call('profile.launch', dict(id=peer, cdp=True, headless=True))
+            inspect(peer, False, False)
+            rid = str(uuid.uuid4())
+            for index, (policy, images, video) in enumerate([
+                ({}, False, False),
+                ({'block_images': True, 'block_video': True}, True, True),
+                ({'block_images': True, 'block_video': True, 'allowed_origins': [origins[0]]}, False, False),
+                ({}, False, False),
+            ]):
+                update(policy)
+                original = saved(target)
+                old = json.loads(json.dumps(original))
+                old['overrides'].pop('resource_policy')
+                old['name'] = 'Edited by an older client'
+                agent.call('profiles.upsert', old)
+                assert saved(target)['overrides']['resource_policy'] == original['overrides']['resource_policy'], 'Older client preserves native policy'
+                old['overrides']['resource_policy'] = None
+                agent.call('profiles.upsert', old)
+                assert saved(target)['overrides']['resource_policy'] == original['overrides']['resource_policy'], 'Null from an older client preserves native policy'
+                agent.call('profile.launch', dict(id=target, cdp=True, headless=True))
+                changed = saved(target)
+                changed['overrides']['resource_policy'] = {'block_video': not video}
+                agent.call('profiles.upsert', changed, error=True, code='core.inUse')
+                inspect(target, images, video, rid=rid, cache_reopen=index > 0,
+                        frame_images=True if index == 2 else images, frame_video=True if index == 2 else video,
+                        opaque_images=True if index == 2 else images, opaque_video=True if index == 2 else video)
+                agent.call('profile.stop', {'id': target})
+            before = saved(target)
+            copied = agent.call('profiles.clone', {'id': target})
+            assert not copied['failed'] and len(copied['created']) == 1, 'Original clone operation succeeded'
+            clone = copied['created'][0]
+            profiles.append(clone)
+            assert saved(clone)['overrides']['resource_policy'] == before['overrides']['resource_policy'], 'Existing clean clone retains resource settings'
+            for invalid in ([], {'block_video': 'false'}, {'allowed_origins': [origins[0] + '/']},
+                            {'allowed_origins': [origins[0]] * 101}, {'extra': True}):
+                row = saved(target)
+                row['overrides']['resource_policy'] = invalid
+                agent.call('profiles.upsert', row, error=True)
+                assert saved(target) == before, 'Invalid resource config has no persistent side effects'
+            inspect(peer, False, False)
+            assert saved(peer)['overrides'].get('resource_policy') is None, 'Independent peer setting retained'
+            denied = dict(before)
+            denied.update(id='', name='Unqualified launch must not write', fp_seed=0)
+            denied['overrides'] = {'core_version': 'camoufox-159.0-beta.43', 'resource_policy': {'block_video': True}}
+            identifier = agent.call('profiles.upsert', denied)['id']
+            profiles.append(identifier)
+            manifest = binary.parent / 'manifest.json'
+            original = manifest.read_bytes()
+            try:
+                unqualified = json.loads(original)
+                unqualified.pop('capabilities')
+                manifest.write_text(json.dumps(unqualified), encoding='utf-8')
+                requests = proxy.targets.count('check.invalid:80')
+                agent.call('profile.launch', dict(id=identifier, cdp=True, headless=True), error=True,
+                           code='core.mediaPolicyUnsupported')
+                assert proxy.targets.count('check.invalid:80') == requests and not (realm / 'profiles' / identifier).exists(), 'Rejected before proxy traffic or profile data writes'
+            finally:
+                manifest.write_bytes(original)
+            assert proxy.targets, 'Original authenticated proxy used by the actual managed launch'
+            agent.call('profile.stop', {'id': peer})
+            agent.stop()
+            agent.start()
+            assert saved(target)['overrides']['resource_policy'] == before['overrides']['resource_policy'], 'Policy survives an actual Agent restart'
+            print('GECKO_AGENT_MEDIA: PASS (profile save/read-back; old-client preservation; active-edit denial; same-profile cache/reopen; exact-origin/opaque frames; independent audio/peer; invalid write preservation; unqualified core rejected before proxy/profile writes)', flush=True)
+        finally:
+            for identifier in reversed(profiles):
+                with contextlib.suppress(Exception):
+                    agent.call('profile.stop', {'id': identifier})
+            agent.stop()
+
+
 def remote_listener(port, locked):
     deadline = time.monotonic() + (1.5 if locked else 15)
     while True:
@@ -1027,6 +1152,41 @@ def remote_listener(port, locked):
     print(f'GECKO_NATIVE_RDP_STARTUP: PASS (locked={locked})', flush=True)
 
 
+def resource_manifest(binary):
+    """Check the existing local source identity, never manufacture an archive."""
+    root = binary.parent
+    path = root / 'manifest.json'
+    assert path.stat().st_size <= 32 * 1024, 'Bounded source qualification manifest'
+    manifest = json.loads(path.read_text(encoding='utf-8'))
+    assert manifest['schema'] == 'fury.local-source-qualification.v1', 'Local source qualification only'
+    assert manifest['version'] == 'camoufox-159.0-beta.43' and manifest['executable'] == binary.name, 'Exact qualified engine'
+    for name in (binary.name, 'xul.dll' if os.name == 'nt' else 'libxul.so', 'application.ini',
+                 'platform.ini', 'properties.json', 'camoufox.cfg', 'omni.ja', 'browser/omni.ja'):
+        with (root / name).open('rb') as stream:
+            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        assert manifest['files_sha256'][name] == digest, ('Current qualified source artifact', name)
+    return manifest
+
+
+def qualify_resource_manifest(binary, before):
+    manifest = resource_manifest(binary)
+    assert manifest == before, 'Source qualification unchanged during resource acceptance'
+    manifest.setdefault('capabilities', {})['resource_policy'] = 1
+    encoded = (json.dumps(manifest, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=binary.parent, prefix='.fury-resource-', delete=False) as stream:
+            pending = Path(stream.name)
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(pending, binary.parent / 'manifest.json')
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+    print('GECKO_NATIVE_RESOURCE_CAPABILITY: PASS (version=1; existing 8-file source identity; media matrix passed)', flush=True)
+
+
 def run(args):
     binary = args.binary.resolve(strict=True)
     def identity():
@@ -1044,6 +1204,10 @@ def run(args):
     try:
         with helpers['fixture_home']('fury-gecko-policy-') as name:
             home = Path(name)
+            if getattr(args, 'agent', None):
+                assert args.policy == 'media', 'Agent integration selects the resource policy matrix'
+                agent_media_matrix(binary, args.agent, home)
+                return
             if args.policy in ('all', 'media'):
                 media_matrix(binary, home, args.graphical)
                 if args.policy == 'media':
@@ -1113,7 +1277,17 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--graphical', action='store_true')
+    parser.add_argument('--agent', type=Path, help='Use the original profile save/launch API for --policy media integration')
     parser.add_argument('--policy', choices=('all', 'devtools', 'data-export', 'credential', 'media'), default='all')
+    parser.add_argument('--qualify-resource-manifest', action='store_true',
+                        help='After actual media acceptance, qualify the existing local-source manifest (not an official archive)')
     args = parser.parse_args()
+    if args.qualify_resource_manifest and args.policy not in ('all', 'media'):
+        parser.error('--qualify-resource-manifest requires --policy media or all')
+    if args.agent and (args.policy != 'media' or args.qualify_resource_manifest):
+        parser.error('--agent requires --policy media and an already-qualified source manifest')
+    before = resource_manifest(args.binary.resolve(strict=True)) if args.qualify_resource_manifest else None
     with linux['native_display'](True, manager=args.graphical) if linux else contextlib.nullcontext():
         run(args)
+    if before is not None:
+        qualify_resource_manifest(args.binary.resolve(strict=True), before)

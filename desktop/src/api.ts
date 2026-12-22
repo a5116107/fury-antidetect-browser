@@ -508,6 +508,12 @@ export interface MachineOverrides {
     saveData?: boolean;
   };
   fonts_hidden?: string[];
+  /** Next-launch native resource saving; absent/null on an edit preserves it. */
+  resource_policy?: {
+    block_images?: boolean;
+    block_video?: boolean;
+    allowed_origins?: string[];
+  } | null;
 }
 
 export interface CoreRelease {version:string;release:string;archive:string;size:number;sha256:string;recommended:boolean}

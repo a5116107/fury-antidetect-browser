@@ -106,6 +106,8 @@ pub fn check_profile(dir: &Path, gecko: bool) -> Result<()> {
 /// Only native Gecko keys reach the engine. The manager keeps its existing
 /// persona/context model; Chrome-specific client hints and ANGLE are not copied.
 pub fn configuration(source: &Value) -> Result<(Value, Value)> {
+    let policy = fury_shared::resource_policy::ResourcePolicy::from_config(source)
+        .map_err(anyhow::Error::msg)?;
     let ua = source
         .pointer("/navigator/userAgent")
         .and_then(Value::as_str)
@@ -140,6 +142,9 @@ pub fn configuration(source: &Value) -> Result<(Value, Value)> {
         "navigator.maxTouchPoints":source.pointer("/navigator/maxTouchPoints").unwrap_or(&json!(0)),
         "timezone":source.pointer("/locale/timezone").unwrap_or(&json!("UTC")),
         "locale:all":languages.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(","),"voices:blockIfNotDefined":true});
+    config["fury:blockImages"] = json!(policy.block_images);
+    config["fury:blockVideo"] = json!(policy.block_video);
+    config["fury:mediaAllowedOrigins"] = json!(policy.allowed_origins);
     for name in [
         "width",
         "height",
@@ -999,6 +1004,25 @@ mod tests {
             .unwrap()
             .contains("Firefox/159.0"));
         assert!(native.get("clientHints").is_none());
+    }
+    #[test]
+    fn resource_policy_reaches_immutable_config_without_preference_or_netinfo_shortcuts() {
+        let mut source = json!({"navigator":{"userAgent":"Windows NT 10.0","languages":["en-US"]},
+            "netinfo":{"saveData":true}});
+        let (default, _) = configuration(&source).unwrap();
+        assert_eq!(default["fury:blockImages"], false);
+        assert_eq!(default["fury:blockVideo"], false);
+        for (images, video) in [(true, false), (false, true), (true, true), (false, false)] {
+            source["resourcePolicy"] = json!({"block_images": images, "block_video": video,
+                "allowed_origins":["https://example.test:8443"]});
+            let (native, prefs) = configuration(&source).unwrap();
+            assert_eq!(native["fury:blockImages"], images);
+            assert_eq!(native["fury:blockVideo"], video);
+            assert_eq!(native["fury:mediaAllowedOrigins"], source["resourcePolicy"]["allowed_origins"]);
+            assert!(prefs.as_object().unwrap().keys().all(|key| !key.starts_with("fury:")));
+        }
+        source["resourcePolicy"] = json!([]);
+        assert_eq!(configuration(&source).unwrap_err().to_string(), fury_shared::resource_policy::INVALID);
     }
     #[test]
     fn normal_exit_retains_tabs_and_session_cookies_without_restoring_crashes() {

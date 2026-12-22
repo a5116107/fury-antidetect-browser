@@ -6767,6 +6767,72 @@ Chromium源码当前缺BUILD.gn／chrome/VERSION，不能将Gecko候选视为双
 AG15仍pending：Chromium原生能力、Agent／配置UI、团队凭据与最终集成由开发者
 继续，用户已委托的媒体规则无新等待；全局57=30V／19P／8pending不变。
 
+#### 38.25.4 环境媒体配置与Agent启动合同（2026-12-22）
+
+接续§38.25.3原生资格，不改原媒体产品语义。沿MachineOverrides现有JSON列增加
+可选resource_policy（block_images／block_video默认false，allowed_origins默认空）；
+不新增数据库、秘密库存、代理、TLS解密、UI组件或正式内核发布。URL校验复用锁内
+url包，shared直接引用现有版本，不引入新包或网络下载；全部原数据保持。
+
+- 只接受有界严格布尔／字符串数组，无未知策略字段；至多100项、每项2048字节，
+  每项必须等于URL库的HTTP(S)规范origin（协议／主机／端口完整，无路径、认证、
+  通配、片段、NUL或默认端口别名），不偷偷修剪／扩大范围。原生内部畸形值仍
+  按0305阻断；公开配置在保存前报错，不保存伪成功。默认空overrides序列化不变。
+- 本地／团队沿原保存与校验路径；旧调用未携带resource_policy或null时保留原值，
+  显式对象{}或false配置关闭；其他overrides字段仍按旧合同处理。克隆／导出／
+  重开复用原JSON，活动环境策略更改需先关闭，当前进程不热变更；普通名称编辑
+  不触发重启。此限制用于准确结果，不改变权限、代理、指纹或身份恢复规则。
+- 新策略映射到原core config.resourcePolicy，再仅由Gecko adapter转换成0305的
+  三个immutable CAMOU_CONFIG字段，绝不使用CAMOU_PREFS／网页API假冒原生能力。
+  Chromium原生资格与正式managed Gecko包未具备此能力，不静默忽略或自动换核。
+- 非空启用策略启动前先核验所选内核：本轮只接受显式选择且原native媒体验收通过
+  的local-source qualification manifest，版本化resource_policy能力与8文件摘要
+  全部匹配。资格元数据由原verify-gecko-policy成功media／all后显式写入原manifest，
+  失败不写；只认证原编译候选，不给官方包伪造archive身份。这不是防本机文件
+  所有者的安全边界。未来managed发行仍须原发布合同，不在此开通四项敏感限制。
+- 校验在代理连接、team解包和环境文件写入之前；launcher直接调用也校验。缺资格、
+  过期摘要、错误平台／版本／文件或非Gecko均报core.mediaPolicyUnsupported，
+  policy未启用时原核心选择及环境保持原行为。现有启动权限与团队锁不扩大。
+- 验证：shared／Agent／Server原测试及严格lint；原fixture suite新增资格写入
+  正反例；真实隔离Agent通过profiles.upsert／list与profile.launch完成允许→阻断→
+  例外→重开、音频保持与旁环境、旧客户端保存、无效写入、活动修改、未合格核心
+  启动前零副作用；两OS复用原0305候选和双来源媒体夹具，不另造验证器／内核。
+
+审阅：origin规范化只作为输入拒绝依据，不改写用户值；{}是明确关闭而非删除未知
+字段。仅启用时核验大文件，保持普通启动成本；保存配置不代表正在运行的内核已
+消费。默认配置／原四项敏感拒绝、团队ACL、Cookie、扩展与偏好链路必须保持。
+本子任务完成也不关闭AG15的Chromium／原生UI／团队凭据和发行验收。
+团队保存复用现有profile_identity_lock，在同事务内重查权限／旧overrides、
+核对活动锁并更新；与acquire_lock已持有的同一锁串行，不增表或平行锁。
+
+实施与实测（本后端子能力 verified，不代替父任务）：
+- Shared两OS各164过；Agent Windows772／Linux783过，各2项原ignored；
+  最新组合Clippy两OS零警告，Server构建两OSexit0，桌面DTO tsc exit0。
+- 最新Server原真实临时PG全套70过、零skip。原团队API两OS均通过；新增
+  真实advisory锁等待，再以活动租约拒绝owner策略编辑409，同时旧客户端普通
+  编辑保留原策略；不是只对着预先存在的锁做静态分支测试。
+- 两OS原native media各28观察通过并原子写capability1；真实Agent完成原
+  保存／读取／启动／停止、null／缺失保留、克隆／进程重启、同环境同URL缓存
+  允许→阻断→准确来源例外→恢复，独立音频／旁环境不变，未合格候选在代理
+  请求与目标profile目录创建前被拒绝。无效写入保持完整原记录。
+- 抽取原Marionette session供原生与Agent同用，删除重复协议实现。原native
+  all、Cookie／签名XPI／保存偏好两OS均exit0；Linux含实际图形快捷键，
+  Windowsall为headless，不冒充此次重做了宿主快捷键。
+- 最终fixture两OS均87项：Windows19／Linux20项按平台skip，其他通过。
+  新增八文件逐项变更拒绝、原子replace失败保留manifest／零pending、入口
+  非media资格选项拒绝。Ruff E9/F、diff检查通过。
+首败保留：Shared的[]／通配主机接受已修；媒体夹具loopback被原relay保护拒绝，
+改为仅在自有代理映射.invalid，不放宽保护；Agent错误码断言沿原code参数修正；
+Server最新事务的3处helper显式解引用被Clippy拒绝，原位修正后双平台严格检查绿。
+原证据索引新增独立resource_policy_backend_qualification，保留先前native身份，
+绑定本轮源码／8文件manifest／双平台Agent与Server／首败和最终日志。最小实测见
+ag15-policy-agent-{windows,linux}-complete、team-serialized-{windows,linux}、
+server-transaction-tests、server-strict-{windows,linux}-green及fixtures-*-final。
+所有临时PG／监听／浏览器／私有显示／可写数据由原finally回收，稳定缓存和历史
+受保护根保留；不以Git干净声称全部磁盘清空。未改正式安装、真实数据、schema、
+core pin或部署，不重启WSL／Docker。AG15仍pending，下一就绪缺口为原生配置入口，
+其后Chromium与团队可信填充；媒体语义没有用户等待。
+
 ### 38.26 AG17 多地址连接就绪性修复合同（2026-12-20）
 
 承接原 AG17 稳定性与 §38.19.3 的 Windows 公网超时，不修改原公网验收、宿主 DNS、
