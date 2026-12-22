@@ -592,6 +592,7 @@ if (process.argv[3] === '--webkit') {
             await rest('POST',`/v1/projects/${project.id}/grants`,{user_id:member.user_id,permissions:['view'],expires_at:null});
             await rejected(memberPage,'launch',launch,403);
             await page.getByRole('navigation').getByRole('button',{name:'用户',exact:true}).click();
+            await page.getByRole('tab',{name:'团队',exact:true}).click();
             const memberRow=page.getByRole('row').filter({hasText:member.email});
             const endSessions=memberRow.getByRole('button',{name:'结束会话',exact:true});
             await endSessions.waitFor();
