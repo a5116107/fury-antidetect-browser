@@ -5,7 +5,7 @@ Authorization: Continue local work, commit/push origin/custom/main; preserve Doc
 Verified command: cargo test --workspace --all-targets --locked --offline -- --test-threads=1; workspace Clippy; read-state --check.
 Verified result: Agent772+2i; Desktop84; Detect14; Platform18; Server70; Shared164; 0 failed; diff clean.
 Verification source: tools/detect-suite; server; agent; desktop; shared-rs; platform-rs.
-Next action: EW23-25/AG15 native, cleanup, integration; API audit 83 paths complete.
+Next action: EW23-25/AG15 native, cleanup, integration; API audit + stale docs cleanup complete.
 Attempt: 1
 Blocker: Chromium158 core/src is an empty ext4 mountpoint; Ubuntu is stopped while Docker is running.
 Blocker owner: Host/operator grants the mount or restarts shared WSL after Docker confirmation.

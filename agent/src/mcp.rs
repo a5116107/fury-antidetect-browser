@@ -5,8 +5,8 @@
 //! Code and any other client that speaks the Model Context Protocol.
 //!
 //! It is this binary rather than a script because a script needs an
-//! interpreter, and the Python one that came before it (tools/mcp/fury-mcp.py,
-//! removed in 0.2.18) also needed the local HTTP API switched on with an
+//! interpreter, and the Python server that came before it (removed in 0.2.18)
+//! also needed the local HTTP API switched on with an
 //! environment variable no ordinary install sets. So it worked for whoever
 //! wrote it. A tester looking for MCP "like AdsPower has" found the paragraph
 //! in the README and nothing in the application (08.10.2026).
