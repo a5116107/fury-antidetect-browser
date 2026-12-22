@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;local app update authorized.57=30V/19P/8pending.
-Source5e8a18e backend synced. PM38.25.5 native media editor verified2OS incl off/clear/restore+real counts/audio;frontend once/desktop2OS0;fixture88(Win69+19skip/Linux68+20skip). X11 snapshot/event/Stop-receipt harness fixed;reds retained. Deliver UI commit/Fork. Chromium original ext4 source158/HEAD1de57fa+out intact;user mount-privilege approval pending,developer resumes original build after grant.No install/data/deploy/restarts;4gates stay.
+Source363f6e9 UI +5e8a18e backend committed/Fork matched. PM38.25.4–5 verified2OS native editor/off/clear/restore+real media/audio;fixture88(Win69+19skip/Linux68+20skip);Server70PG/strict0. No live test handles;owned scratch reaped. Chromium ext4 source158/HEAD1de57fa+out intact;scoped mount-privilege question pending user;no Docker/WSL restart.Developer continues Chromium/team-editor/trusted-fill,then original integrated acceptance.No install/data/deploy;4gates stay.
 
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
