@@ -1282,8 +1282,19 @@ export const api = {
     localStorage.setItem(TOKEN_KEY, body.token);
     return { me: await http<Me>("/v1/me"), challenge: null, must_enrol_totp: !!body.must_enrol_totp };
   },
-  loginTotp: (email: string, password: string, challenge: string, code: string): Promise<LoginOutcome> =>
-    cmd<LoginOutcome>("login_totp", { email, password, challenge, code }),
+  async loginTotp(email: string, password: string, challenge: string, code: string): Promise<LoginOutcome> {
+    if (isDesktop) return cmd<LoginOutcome>("login_totp", { email, password, challenge, code });
+
+    // The browser build has no local organisation key to unwrap, so the
+    // challenge endpoint is enough: keep the issued session exactly as the
+    // first login fallback does, then read the authenticated identity.
+    const body = await http<{ token: string }>("/v1/auth/login/totp", {
+      method: "POST",
+      body: JSON.stringify({ challenge, code }),
+    });
+    localStorage.setItem(TOKEN_KEY, body.token);
+    return { me: await http<Me>("/v1/me"), challenge: null, must_enrol_totp: false };
+  },
   unlockWorkspace:(password:string):Promise<Me>=>cmd("unlock_workspace",{password}),
   ssoBegin:(workspace:string):Promise<{authorize_url:string;expires_in:number}>=>cmd("sso_begin",{workspace}),
   ssoStatus:():Promise<{state:"pending"|"ready"|"failed";code?:string}>=>cmd("sso_status"),
