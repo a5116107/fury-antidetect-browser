@@ -556,6 +556,24 @@ export interface VendorDetail {
   os?: string | null;
 }
 
+export interface BrowserImportProfile {
+  dir: string;
+  name: string;
+  path: string;
+}
+
+export interface BrowserImportBrowser {
+  kind: string;
+  label: string;
+  profiles: BrowserImportProfile[];
+}
+
+export interface BrowserImportReport {
+  files: number;
+  bytes: number;
+  cookies_skipped: number;
+}
+
 export interface Persona {
   id: string;
   os: string;
@@ -1720,6 +1738,10 @@ export const api = {
     cmd<VendorProfile[]>("vendor_list", { vendor, token, base }),
   vendorProfile: (vendor: Vendor, token: string, base: string | null, profile: VendorProfile): Promise<VendorDetail> =>
     cmd<VendorDetail>("vendor_profile", { vendor, token, base, profile }),
+  importBrowsers: (): Promise<BrowserImportBrowser[]> =>
+    cmd<BrowserImportBrowser[]>("import_browsers"),
+  importBrowserProfile: (profileId: string, path: string): Promise<BrowserImportReport> =>
+    cmd<BrowserImportReport>("import_browser_profile", { profileId, path }),
   // ---- synchronised windows ---------------------------------------------
 
   /** Start mirroring between these profiles. Ones not open are launched with

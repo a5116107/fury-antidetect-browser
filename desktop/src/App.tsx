@@ -37,6 +37,7 @@ import { Sidebar, type View } from "./components/Sidebar";
 import { ShareDialog } from "./components/ShareDialog";
 import { CsvImport } from "./components/CsvImport";
 import { AntidetectImport } from "./components/AntidetectImport";
+import { BrowserImport } from "./components/BrowserImport";
 import { IconButton } from "./components/Icon";
 import { useTheme } from "./theme";
 import { exitSharing } from "./consistency";
@@ -155,6 +156,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
   const [bulk, setBulk] = useState<Profile | null | undefined>(undefined);
   const [csv, setCsv] = useState(false);
   const [gologin, setGologin] = useState(false);
+  const [browserImport, setBrowserImport] = useState(false);
   const [cookieKey, setCookieKey] = useState<string | null>(null);
   const cookieProfile = cookieKey ? profiles.find(p => profileKey(p) === cookieKey) : undefined;
   const [extFor, setExtFor] = useState<Profile | null>(null);
@@ -244,7 +246,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
   useEffect(() => {
     setWorkspaceFilters(EMPTY_PROFILE_FILTERS); setAnnotations(null); setCookieKey(null);
     setShared([]); setHealthFor(null); setExtFor(null); setNetFor(null); setPaletteOpen(false);
-    setEditing(undefined); setBulk(undefined); setCsv(false); setGologin(false);
+    setEditing(undefined); setBulk(undefined); setCsv(false); setGologin(false); setBrowserImport(false);
   }, [workspaceScope]);
   const applyView = async (v: ProfileView) => {
     if (navigationPending.current || !workspace.isCurrent()) return false;
@@ -1534,12 +1536,14 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
                 if (v === "many") setBulk(null);
                 else if (v === "csv") setCsv(true);
                 else if (v === "antidetect") setGologin(true);
+                else if (v === "browser") setBrowserImport(true);
               }}
             >
               <option value="">{t("bar.addMany")}</option>
               <option value="many">{t("bp.button")}</option>
               {importsHere && <option value="csv">{t("csv.button")}</option>}
               {importsHere && <option value="antidetect">{t("gl.button")}</option>}
+              {importsHere && <option value="browser">{t("browserImport.button")}</option>}
             </Select>
             <input
               className="search" id="profile-search" aria-label={t("bar.search")} maxLength={500}
@@ -2143,6 +2147,14 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
             projectId={active?.origin === "local" ? active.id : null}
             onDone={async () => {await refreshProfiles(); await groupWorkspace.refresh();}}
             onClose={() => setGologin(false)}
+          />
+        )}
+
+        {browserImport && (
+          <BrowserImport
+            profiles={profiles}
+            onDone={async () => { await refreshProfiles(); await groupWorkspace.refresh(); }}
+            onClose={() => setBrowserImport(false)}
           />
         )}
 

@@ -4314,6 +4314,25 @@ pub async fn vendor_profile(
     .await?)
 }
 
+/// Chromium-family browsers already installed on this machine, with their
+/// importable profiles. Discovery reads only local browser metadata.
+#[tauri::command]
+pub async fn import_browsers() -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call("import.browsers", serde_json::json!({})).await?)
+}
+
+/// Copy one discovered browser profile into an existing local Fury profile.
+#[tauri::command]
+pub async fn import_browser_profile(profile_id: String, path: String) -> R<serde_json::Value> {
+    crate::agent::ensure_running().await?;
+    Ok(crate::agent::call(
+        "import.profile",
+        serde_json::json!({ "profile_id": profile_id, "path": path }),
+    )
+    .await?)
+}
+
 // ---- extensions and disk usage -------------------------------------------
 //
 // Four thin commands over IPC methods that have existed since 07.08.2026 and

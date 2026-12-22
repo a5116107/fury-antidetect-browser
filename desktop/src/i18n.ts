@@ -18,6 +18,7 @@ import {mirrorEnglish,mirrorChinese} from "./locales/mirror";
 import { proxyPoolsEnglish } from "./locales/proxy-pools";
 import { localApiEnglish, localApiChinese } from "./locales/local-api";
 import { ssoEnglish, ssoChinese } from "./locales/sso";
+import { browserImportEnglish, browserImportRussian, browserImportChinese } from "./locales/browser-import";
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
@@ -95,6 +96,7 @@ const en = {
   ...mirrorEnglish,
   ...proxyImportEnglish,
   ...frontProxyEnglish,
+  ...browserImportEnglish,
   // shell
   "app.projects": "Projects",
   "app.newProject": "New project",
@@ -1581,6 +1583,7 @@ const ru: Record<Key, string> = {
   ...mirrorEnglish,
   ...frontProxyEnglish,
   ...proxyImportEnglish,
+  ...browserImportRussian,
   "fp.frontOnly": "Только входной прокси",
   "fp.frontOnlyHint": "Глобальный входной прокси включён. Без выходного прокси локальный профиль использует только первый узел. Для прямого подключения нужно отключить входной прокси и явно разрешить работу без прокси.",
   "pxc.frontProxy": "Сбой входного прокси. Проверьте локальный клиент и порт. Прямое подключение не использовалось.",
@@ -3119,6 +3122,7 @@ const zh: Record<Key, string> = {
   ...frontProxyChinese,
   ...mirrorChinese,
   ...proxyImportChinese,
+  ...browserImportChinese,
   "fp.frontOnly": "仅走全局前置代理",
   "fp.frontOnlyHint": "全局前置代理已开启。本地环境未绑定出口代理时，仅以前置作为出口；关闭前置后，仍需明确允许无代理模式才会直连。",
   "pxc.frontProxy": "前置代理连接失败，请检查本地代理客户端及监听端口。未自动直连。",

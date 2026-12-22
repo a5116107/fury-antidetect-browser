@@ -378,6 +378,8 @@ fn main() {
             commands::import_cookies,
             commands::vendor_list,
             commands::vendor_profile,
+            commands::import_browsers,
+            commands::import_browser_profile,
             commands::delete_profile,
             commands::export_project,
             commands::import_project,

@@ -25,6 +25,7 @@ import type { Key } from "../i18n";
  *  added to the English table without a translation here stops the build. */
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
+import {browserImportEnglish} from "./browser-import";
 export const ko: Record<Key, string> = {
   ...credentialFillEnglish,
   ...modelEnglish,
@@ -46,6 +47,7 @@ export const ko: Record<Key, string> = {
   ...deviceHostEnglish,
   ...tasksEnglish,
   ...workflowsEnglish,
+  ...browserImportEnglish,
   "app.projects": "프로젝트",
   "app.newProject": "새 프로젝트",
   "app.newProjectHere": "이 컴퓨터에 새 폴더",

@@ -25,6 +25,7 @@ import type { Key } from "../i18n";
  *  added to the English table without a translation here stops the build. */
 import {backupEnglish} from "./backup";
 import {devicesEnglish} from "./devices";
+import {browserImportEnglish} from "./browser-import";
 export const hi: Record<Key, string> = {
   ...credentialFillEnglish,
   ...modelEnglish,
@@ -46,6 +47,7 @@ export const hi: Record<Key, string> = {
   ...deviceHostEnglish,
   ...tasksEnglish,
   ...workflowsEnglish,
+  ...browserImportEnglish,
   "app.projects": "प्रोजेक्ट",
   "app.newProject": "नया प्रोजेक्ट",
   "app.newProjectHere": "इस मशीन पर नया फ़ोल्डर",

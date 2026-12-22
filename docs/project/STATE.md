@@ -1,6 +1,6 @@
 # Project state
 <!-- resume:start -->
-Fury main -> owned origin/custom/main;one worktree;commit/push authorized;local app update authorized.57=30V/19P/8pending. API:82/82 /v1 mapped;healthz is deployment-only.
+Fury main -> owned origin/custom/main;one worktree;commit/push authorized;local app update authorized.57=30V/19P/8pending. API:82/82 /v1 mapped;healthz is deployment-only;Agent import.browsers/profile now wired to desktop UI, TS/Rust/5 import tests PASS.
 Code4554762/Fork matched;EW44.23 Cookie entry/native+React PASS. PM38.29.3 Windows install PASS. Child: dead markers removed;verify-health tab-state fix;full team Cookie/handoff/session/rotation native PASS exit0;no live handles. Next original combined/Chromium158 media(owned ext4 mount grant pending);4gates stay.
 
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
