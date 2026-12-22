@@ -124,7 +124,6 @@ impl Caller {
     /// Permissions this caller holds everywhere in the organisation, before any
     /// per-project grant is consulted. Owners and admins reach every project;
     /// everyone else starts from nothing.
-    #[allow(dead_code)] // consumed by the org-wide listing endpoints
     pub fn implicit_permissions(&self) -> PermSet {
         if fury_shared::rbac::has_implicit_project_access(self.role) {
             PermSet::all()
