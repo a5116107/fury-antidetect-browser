@@ -1,27 +1,23 @@
 # Project state
 <!-- resume:start -->
-Fury main -> owned origin/custom/main;one worktree;commit/push authorized;local app update authorized.57=30V/19P/8pending. API:82/82 /v1 mapped;Web login TOTP fallback wired, HTTP behavior fixture PASS;healthz is deployment-only;Agent import.browsers/profile now wired to desktop UI, TS/Rust/5 import tests PASS.
-Code4554762/Fork matched;EW44.23 Cookie entry/native+React PASS. PM38.29.3 Windows install PASS. Child: dead markers removed;verify-health tab-state fix;full team Cookie/handoff/session/rotation native PASS exit0;no live handles. Next original combined/Chromium158 media(owned ext4 mount grant pending);4gates stay.
+Task: Global maturity closure; API audit and remaining EW23-26/AG15/AG17.
+Authorization: Continue local work, commit/push origin/custom/main; preserve Docker/WSL and user data.
+Verified command: server/client route scans; project-state read-state --check.
+Verified result: 83 routes, 82 /v1; 81 active callers plus OIDC callback; Web10; no unreferenced business route.
+Verification source: server/src/api.rs; server/src/oidc.rs; desktop/src/api.ts; desktop/src-tauri/src; agent/src/sync.rs; docs/project/ENVIRONMENT_WORKSPACE.md.
+Next action: Continue EW23-25/AG15; complete native, cleanup, integration evidence, then sync state.
+Attempt: 1
+Blocker: Chromium158 core/src is an empty ext4 mountpoint; Ubuntu is stopped while Docker is running.
+Blocker owner: Host/operator grants the mount or restarts shared WSL after Docker confirmation.
+Release condition: core/src is mounted with BUILD.gn and chrome/VERSION available, or the WSL blocker is cleared.
 
-Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
+Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),delete blocked before execution;releases;no retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
-- Continue product maturity, environment-workspace and AliasMode gaps, user
-  flows, preservation, cleanup and Fork sync. Keep original acceptance.
-- PM14: verified PM01/02/04–11/13 (11); partial PM03/12/14 (3).
-  [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md) retains original contracts/evidence.
-  PM01 is design/prototype, not future business code. Verified PM work was locally
-  verified/installed; PM03 gateways/API/pool/system-follow and PM12 Camoufox159/
-  AOSP/KVM/emulator work pass; PM14 recovery/SQLite/startup/custom channel/Agent
-  recovery/shell retry (§37.2) pass. Manual backups only, as chosen.
-- EW26: verified EW01–04/EW09–10/EW15–20 (12); partial EW05–08/EW11–14/EW21/EW22
-  (10); pending EW23–26 (4). [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md)
-  §§38.1/39.1 retains original acceptance. AG original17: verified AG03/06/07/08/11/12/16 (7), partial
-  AG01/02/05/09/13/14 (6), pending AG04/AG10/AG15/AG17 (4); see PM §38.5.
-- PV5/PV6 protocol/import/exit-country grouping were verified, installed and Fork-
-  delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/
-  locks/revocation/rotation and same-WebView A/B/A/B/A account/org isolation passed
-  at37a3a90; do not reopen those met observations as generic manual sign-off.
+- Continue product maturity, environment-workspace and AliasMode gaps, user flows, preservation, cleanup and Fork sync; keep original acceptance.
+- PM14: PM01/02/04–11/13 verified (11), PM03/12/14 partial (3); [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md) retains contracts. PM01 is design-only; PM03 gateways/API/pool/system-follow, PM12 Camoufox159/AOSP/KVM/emulator and PM14 recovery/SQLite/startup/custom channel/Agent recovery/shell retry (§37.2) pass; manual backups only.
+- EW26: EW01–04/EW09–10/EW15–20 verified (12), EW05–08/EW11–14/EW21/EW22 partial (10), EW23–26 pending (4); [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md) §§38.1/39.1 retains acceptance. AG17 original17: 7 verified, 6 partial, 4 pending (see PM §38.5).
+- PV5/PV6 protocol/import/exit-country grouping verified, installed and Fork-delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/locks/revocation/rotation and same-WebView A/B/A/B/A isolation passed at37a3a90; do not reopen.
 ## Developer work and closing conditions
 - AG14 XLSX and local Chromium pending/version/scope/cancel/once-start/partial
   Win/Linux verified (§38.20.1). Team Chromium authority/encrypted handoff/revocation
