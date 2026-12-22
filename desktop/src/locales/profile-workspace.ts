@@ -2,6 +2,7 @@
 export const profileWorkspaceEnglish = {
   "activity.desktopOnly":"Open the Fury desktop app to read its managed browser history and tabs. This development web interface does not receive raw browser data or a new API permission.",
   "activity.entry": "Websites & data",
+  "activity.cookieEntryHint": "Manage, edit, import and export Cookies · {name}",
   "activity.title": "Websites & data · {name}",
   "activity.sites": "Visited websites",
   "activity.visits": "Retained visits",
@@ -86,6 +87,7 @@ export const profileWorkspaceEnglish = {
 export const profileWorkspaceChinese: Record<keyof typeof profileWorkspaceEnglish, string> = {
   "activity.desktopOnly":"请在 Fury 桌面客户端读取受控环境的历史与网页；开发用网页界面不会获得原始浏览器数据或额外 API 权限。",
   "activity.entry": "网站与数据",
+  "activity.cookieEntryHint": "管理、编辑、导入和导出 Cookie · {name}",
   "activity.title": "网站与数据 · {name}",
   "activity.sites": "访问网站",
   "activity.visits": "保留访问记录",

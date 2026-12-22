@@ -7289,3 +7289,27 @@ release首轮Firefox遇25秒BiDi命令超时，正确保留result_unknown而非�
 生成的capture／UI单次助手和target重复安装包164028025B验后回收，必要回滚和
 唯一缓存／两核候选保留，历史保护assets根不动。此节仅安装交付，不代表
 0304候选已替换正式内核，或原57父任务全部完成。
+
+
+### 38.29.3 Cookie入口与当前已验证源码的本机更新合同（2026-12-22）
+
+用户继续全局工作并追问Cookie功能；EW44.23行内入口已双OS原生通过，沿之前
+“都更新最新”的本机桌面／Agent授权继续交付自有Fork当前已验证源码。复用原
+NSIS／sidecar和前端dist（index-CyUNhCu3），不建立第二套启动或安装路径。
+本次Agent含§38.25.4已验证媒体配置／严格资格，真实core仍保持原158／159版本，
+未通过的敏感限制不开放；不将候选Gecko安装到真实数据或改默认环境override。
+
+安装前只读核对实际进程／IPC任务空闲、原16表／schema、全部环境／内核文件
+树摘要、配置／vault／系统代理，普通关闭桌面，明确安装版MCP才终止，不动父
+客户端及未知进程。原有回滚不覆盖；复用原回滚根内本次有界predecessor保存
+3个精确程序、旧最终包及SQLite backup API一致快照，私有ACL并检查integrity。
+原数据／配置／凭据／内核不写，Docker／WSL保持运行。若有实际用户任务则保留
+等待，不以杀真实浏览器制造空闲。
+
+沿原tauri CLI构建NSIS，覆盖beforeBuildCommand仅复用原sidecar，前端／锁摘要
+核对后不再Vite清空。release隔离Cookie直达／导入／导出和文件保存读回，再空闲
+核对、原NSIS更新、安装字节／原bundle marker差异、实际IPC／vault和数据保留。
+通过原桌面快捷方式启动，真实普通控件点Cookie只验证打开正确环境及标签，不
+刷新读取／编辑真实Cookie；原关于／重开和已安装Agent隔离fixture可证明执行链。
+所有进程／辅助／重复安装scratch按finally退出回收，必要最终包、回滚、缓存与
+最小证据保留。未整体完成的57父任务和Chromium提权挂载等待不变。

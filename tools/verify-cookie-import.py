@@ -679,8 +679,16 @@ def native_linux_transfer(args,agent,home,profile,stack):
                 linux["capture_window"](desktop.pid,1280,800,evidence / "cookie-transfer-linux-failed.png")
     stack.push(capture_failure)
     source=agent.call("profiles.get",dict(id=profile))
-    action(source["name"],Atspi.Role.CHECK_BOX)
+    def open_cookies():
+        # Start from the exact unselected row, not an already-visible bulk bar.
+        entry=button("Cookies",source["name"])
+        assert not control(source["name"],Atspi.Role.CHECK_BOX).get_state_set().contains(Atspi.StateType.CHECKED)
+        assert entry.get_component_iface().grab_focus()
+        linux["owned_window"](desktop.pid,key=0xff0d)
+        control("Cookie manager",Atspi.Role.PAGE_TAB)
+        assert not control(source["name"],Atspi.Role.CHECK_BOX).get_state_set().contains(Atspi.StateType.CHECKED)
     if args.pending:
+        action(source["name"],Atspi.Role.CHECK_BOX)
         for width,height,theme in [(1280,800,"Dark"),(900,560,"Light")]:
             action("Settings");action(theme);action("Done")
             linux["capture_window"](desktop.pid,width,height,evidence / f"cookie-pending-linux-{width}-{theme.lower()}.png")
@@ -720,13 +728,13 @@ def native_linux_transfer(args,agent,home,profile,stack):
             button("Start and switch",source["name"])
         print("COOKIE_PENDING_LINUX_NATIVE: PASS (actual GTK/WebKit; 300 KiB draft keyboard input/readback; offline saved version/scope; cancel keeps selection; ordinary start applies; independent engine readback; two themes/1280 and 900; actual UI final status)",flush=True)
         return
-    button("Websites & data").get_action_iface().do_action(0)
+    open_cookies()
     if gecko:
         action("Refresh")
         for width,height,theme in [(1280,800,"Dark"),(900,560,"Light")]:
             if width==900:
                 action("Close");action("Settings");action(theme);action("Done")
-                action("Websites & data");action("Refresh")
+                open_cookies();action("Refresh")
             linux["capture_window"](desktop.pid,width,height,evidence / f"gecko-cookie-linux-crud-{width}.png")
             def edit_ready():
                 try:
@@ -843,7 +851,7 @@ def native_linux_transfer(args,agent,home,profile,stack):
     for width,height,theme in [(1280,800,"Dark"),(900,560,"Light")]:
         action("Close");action("Settings");action(theme);action("Done")
         linux["capture_window"](desktop.pid,width,height,evidence / f"cookie-import-linux-{suffix}-{width}-shell.png")
-        action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
+        open_cookies();action("Import / export",Atspi.Role.PAGE_TAB)
         fill("Paste Cookie data","Cookie: discarded=DRAFT_SECRET")
         action("Cookie manager",Atspi.Role.PAGE_TAB);action("Cancel")
         assert input_value()=="Cookie: discarded=DRAFT_SECRET","Cancel tab change retains the draft"
@@ -928,7 +936,7 @@ def native_linux_transfer(args,agent,home,profile,stack):
         linux["capture_window"](desktop.pid,width,height,evidence / f"cookie-import-linux-{suffix}-{width}-large.png")
         action("Close");action("Discard draft")
         assert actual()==rows,"Discarded 10k preview does not write or clear any Cookies"
-        action("Websites & data");action("Import / export",Atspi.Role.PAGE_TAB)
+        open_cookies();action("Import / export",Atspi.Role.PAGE_TAB)
         assert input_value()=="","Reopened native import keeps no discarded secret draft"
         print(f"COOKIE_IMPORT_LINUX_NATIVE_{suffix.upper()}_{width}: PASS (actual Header target/session; GTK file and cancel; JSON content over .txt suffix; duplicate/invalid selection; keyboard consent; independent browser readback; draft cancel/discard; 10k {elapsed}ms / 100 rows; retained exclusions; masked values; Tab focus)",flush=True)
     original=readback(lambda rows:rows or False)

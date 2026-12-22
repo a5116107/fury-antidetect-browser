@@ -40,8 +40,9 @@ try{
  if(timingFile)assert.equal(profile.running,true,'Running-environment timing excludes browser process startup');
  await page.locator('#profile-search').fill(profile.name);
  const row=page.locator('tr[data-row]').filter({has:page.getByRole('checkbox',{name:profile.name,exact:true})});
- if(!(await row.getByRole('checkbox').isChecked()))await row.getByRole('checkbox').check();
- await button('网站与数据').click();
+ if(await row.getByRole('checkbox').isChecked())await row.getByRole('checkbox').uncheck();
+ const openCookies=async()=>{const entry=row.getByRole('button',{name:'Cookie',exact:true});assert.ok((await entry.getAttribute('title')).includes(profile.name));await entry.focus();await page.keyboard.press('Enter');assert.equal(await row.getByRole('checkbox').isChecked(),false,'Direct entry preserves unselected row');};
+ await openCookies();
  const modal=page.getByRole('dialog').filter({has:page.locator('#ck-title')}),mButton=name=>modal.getByRole('button',{name,exact:true});
  await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
  const input=page.locator('#cookie-import-input');
@@ -100,7 +101,7 @@ try{
    if(gecko)assert.equal(cookies.find(c=>c.name==='native_pending_b')?.partition?.firstPartyDomain,'first.invalid');
   }
   await button('设置').click();await button('浅色').click();await button('完成').click();
-  await button('网站与数据').click();await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
+  await openCookies();await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();
   await modal.getByText('已应用并核对，不会重复执行',{exact:true}).waitFor();
   assert.equal(await mButton('下次启动时应用').isDisabled(),true,'Running profiles keep next-start mode unavailable');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -250,7 +251,7 @@ try{
  await mButton('关闭').click();await page.getByRole('dialog').filter({hasText:'放弃未保存的 Cookie 修改？'}).getByRole('button',{name:'丢弃草稿',exact:true}).click();
  await button('设置').click();await button('浅色').click();await button('完成').click();
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
- await button('网站与数据').click();await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();assert.equal(await input.inputValue(),'');
+ await openCookies();await modal.getByRole('tab',{name:'导入 / 导出',exact:true}).click();assert.equal(await input.inputValue(),'');
  await page.screenshot({path:evidence(`cookie-import-native-light-${width}.png`)});await mButton('关闭').click();
  assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
  console.log(`COOKIE_IMPORT_NATIVE_${width}: PASS (current packaged entry; actual header/file recognition; missing target; duplicate/invalid states; explicit selection/confirmation; independent browser readback; no expiry invention; draft cancel/discard; 10k ${elapsed}ms with 100 rows and retained pagination selection; theme/keyboard/no overflow)`);

@@ -91,6 +91,7 @@ export function ProfileTable({
   onShare,
   onNetwork,
   onHealth,
+  onCookies,
   healthScope, healthRevision = 0,
   onClone,
   personas,
@@ -132,6 +133,8 @@ export function ProfileTable({
   /** What network this profile is on, step by step. Opens from the proxy cell. */
   onNetwork?: (p: Profile) => void;
   onHealth?: (p: Profile) => void;
+  /** Direct entry to the existing single-environment Websites & data panel. */
+  onCookies?: (p: Profile) => void;
   healthScope: string;
   healthRevision?: number;
   /** Copies of this one — the same dialog the selection bar opens (5.24). */
@@ -737,6 +740,8 @@ export function ProfileTable({
                 )}
                 {onHealth && <button className={`ghost healthBadge ${healthTone}`} aria-label={`${t("hc.title")} · ${t("hc.last.label", {result: healthLabel})}`} aria-description={healthDetail} title={healthDetail}
                   disabled={busy} onClick={() => onHealth(p)}><Icon name="probe" size={14} />{t("hc.last.label", {result: healthLabel})}</button>}
+                {onCookies && <button className="ghost" title={t("activity.cookieEntryHint", {name:p.name})}
+                  disabled={busy} onClick={() => onCookies(p)}>{t("ck.cookies")}</button>}
                 {onExtensions && canEdit && (
                   <IconButton icon="puzzle" label={t("ext.extensions")} disabled={busy} onClick={() => onExtensions(p)} />
                 )}

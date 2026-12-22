@@ -157,7 +157,16 @@ this computer open or with none. Import first, then give profiles to the team.
 - Search matches names, notes, tags, device IDs, proxies and proxy pool names.
   Combine it with the tag, stage, open and favorites filters. **Clear filters**
   resets all five without changing your saved views.
-- A profile's **cookies** can be exported and imported as JSON.
+- Open **Cookies** on a profile's row — no checkbox selection is needed.
+  Scroll the table horizontally to the row actions in a narrow window.
+  It opens the existing **Websites & data** panel for that exact environment.
+  Alternatively, tick one profile and press **Websites & data** in the bar.
+  **Cookie manager** provides search, add, edit and delete. Values stay
+  masked until explicitly revealed or edited. **Import / export** contains
+  the import preview/confirmation and export preview/file-save controls.
+  Team operations still require the relevant permissions and a current run
+  where indicated; this shortcut does not start an environment by itself.
+  A profile's **cookies** can be exported and imported as JSON.
   The Cookie manager shows native container and partition identities in the
   list, editor and delete confirmation, so same-name records can be checked
   separately. Cancelling deletion keeps every record.

@@ -1,7 +1,7 @@
 # Project state
 <!-- resume:start -->
 Fury main -> owned origin/custom/main;one worktree.Commit/push authorized;local app update authorized.57=30V/19P/8pending.
-Source363f6e9 UI +5e8a18e backend committed/Fork matched. PM38.25.4–5 verified2OS native editor/off/clear/restore+real media/audio;fixture88(Win69+19skip/Linux68+20skip);Server70PG/strict0. No live test handles;owned scratch reaped. Chromium ext4 source158/HEAD1de57fa+out intact;scoped mount-privilege question pending user;no Docker/WSL restart.Developer continues Chromium/team-editor/trusted-fill,then original integrated acceptance.No install/data/deploy;4gates stay.
+Source8fb062e;owned EW44.23 Cookie row entry verified:2OS custom-protocol+native CRUD/import/export/files,pending,old toolbar,React regressions PASS;entry index-CyUNhCu3. Old missing-button red and Linux label-only red retained. Fixture cleanup PASS;real data/install unchanged. Next commit/Fork then latest local app package/install under prior authorization,only after idle+preservation/rollback. Chromium mount approval pending;4gates stay.
 
 Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),original delete blocked before execution.Host releases;no alternate retry.UnknownDec6 retained.
 <!-- resume:end -->
@@ -33,7 +33,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;new %TEMP%/fury-health-work-0
   OS (§40.4), native edit/delete/file save both OS (§40.5). Signed import paging
   avoids repeat jar reads (§44); final max-input p95 passes both OS/cores (§44.1).
   Six-key selection, local next-start and exact FPI scope in management pass
-  on both OS (§§44.2–4). App permission changes verified (§44.5). Team,
+  on both OS (§§44.2–4);Cookie row entry/native files2OS pass(§44.23). Rights (§44.5). Team,
   unknown/combined partitions and stability open.
 - EW11/14 Chromium four types and Firefox three local types (§40.6) signed preview/
   apply/recheck/stale/partial/permission pass. Consent scoped to grants/core/run;

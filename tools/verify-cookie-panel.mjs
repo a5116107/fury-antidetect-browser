@@ -607,6 +607,15 @@ try{
  await page.route('**/v1/**',route=>route.abort());
  await page.evaluate(()=>window.mountShell());
  const profile=page.getByRole('checkbox',{name:'Scope fixture',exact:true});
+ const profileRow=page.locator('tr[data-row]').filter({has:profile});
+ const cookieEntry=profileRow.getByRole('button',{name:'Cookie',exact:true});
+ assert.equal(await profile.isChecked(),false);
+ assert.ok((await cookieEntry.getAttribute('title')).includes('Scope fixture'));
+ await cookieEntry.focus();await page.keyboard.press('Enter');
+ await rootRow.waitFor();
+ assert.equal(await profile.isChecked(),false,'Row Cookie entry does not select the profile');
+ await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+ console.log('COOKIE_ROW_ENTRY_UI: PASS (actual App/ProfileTable; unselected exact row; keyboard; no selection side effect)');
  await profile.check();
  await page.getByRole('button',{name:'网站与数据',exact:true}).click();
  await rootRow.waitFor();

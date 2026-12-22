@@ -5895,3 +5895,17 @@ owned_window中短时XGrabServer保持快照，finally无条件Ungrab／Flush／
 只读debugfs确认旧Chromium源码和旧对象仍在原core/.linux-build.ext4，
 原HEAD／158版本与项目记录相同；空core/src是卸载后挂载点，不应重新下载
 第二份源码。原镜像未写入／挂载，提权挂载等待用户授权；Docker／WSL不重启。
+
+
+## 2026-12-22 Cookie原管理器的行内入口
+
+用户询问导入／导出／管理／编辑在哪里，原功能只在恰好单选后出现“网站与数据”。
+普通环境行增加原Cookie面板直达，仍用cookieKey完整身份，未选中键盘进入不改变
+选择、不启动浏览器或扩HTTP权限。借用列表来自shared而非cookieProfile的profiles，
+因此保持原范围，不加无效入口。原样式／翻译扩展，无第二套管理器、CSS或依赖。
+
+原Windows／GTK两宽两主题CRUD、导入／导出／实际保存文件及独立读回PASS，
+两OS待启动队列与旧工具栏、原React权限／遮罩／撤权／迟到响应／移除环境回归
+PASS，详见EW44.23。旧产物缺按钮red和Linux测试误写英文tab的首败保留；后者
+实际截图已显示正确面板，只修验证器标签及指南，不为测试改产品。fixture退出
+回收，父任务／四项Gecko拒绝／真实数据／Docker／WSL边界保持。

@@ -2017,6 +2017,7 @@ export function App({ restorePending = false }: { restorePending?: boolean }) {
               onShare={local ? undefined : (p) => setSharing([p])}
               onNetwork={setNetFor}
               onHealth={setHealthFor}
+              onCookies={p => setCookieKey(profileKey(p))}
               healthScope={workspaceScope} healthRevision={healthRevision}
               onClone={(p) => setBulk(p)}
               personas={personaIds}

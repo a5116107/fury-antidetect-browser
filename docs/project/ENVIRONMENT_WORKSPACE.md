@@ -3267,3 +3267,56 @@ editor-zoom-linux-container-query-failed.{log,json}、原明暗矩阵截图及�
 可写fixture、连接、Agent／窗口、X11／DBus和监听均已退出回收；兼容缓存与必要产物
 保留，历史拒删路径不重试。此处完成EW24编辑器原生子观察，不把整个EW24／AG17
 或依赖它的安装交付改为done；全局仍57=30V／19P／8pending。
+
+
+### 44.23 EW05–08 Cookie入口可发现性与原生闭环（2026-12-22）
+
+用户继续全局工作并询问Cookie导入／导出／管理／编辑在哪里。当前源码只有App
+单选工具栏的“网站与数据”入口，ProfileTable没有行直达，未选中时难以发现。
+Cookies.tsx原面板已含Cookie管理和导入／导出；不是缺少第二套Cookie实现。
+
+修复沿原ProfileTable行增加文字Cookie按钮，普通环境列表绑定原cookieKey来源
+完整身份；借用列表来自独立shared数据，不在原cookieProfile解析范围，本次维持
+原行为、不暴露无效入口或扩展共享数据权限。保留单选“网站与数据”。无callback不出现、busy
+禁用，不自动选中环境、不隐式启动、不改权限或读取Cookie值。全部实际管理／
+导入／导出仍由原面板与Agent／服务边界执行；默认值遮罩、确认与撤权保持。
+按钮title说明管理／编辑／导入导出及环境名；复用原样式，不新增图标／CSS／
+依赖，AIGC Radar UI检索只返回无关spark-chart，不采用其源码。用户指南原位补
+清晰路径与权限／范围限制，不把来源未知或组合分区当完整保真。
+
+验收：原native Cookie导入和导出Windows及GTK工具从未选中行直接进入，
+普通控件预览／确认／编辑／取消和读回、导出实际文件、来源／旁环境保持；原
+两主题900／1280与键盘、原React Cookie panel回归。前端构建一次复用两OS
+Desktop缓存；无Agent／Server行为变化，匹配原后端证据不盲重跑全套。
+先在旧原生构建确认行按钮缺失，再新构建原用户路径验证。只用自有fixture，
+不碰运行中的真实安装或Cookie，保持Docker／WSL运行，任务自有资源finally
+回收。外部镜像提权挂载沿原问题等待，不把本次Cookie入口修复当其授权。
+
+
+实测完成：前端tsc／Vite exit0，原Windows与容器缓存custom-protocol构建均exit0，
+加载index-CyUNhCu3.js；未改Agent／Server源码，不重复其已匹配的完整回归。
+旧桌面red确认为目标行缺Cookie按钮（30s定位超时）；Linux首轮已打开正确面板，
+但测试误等Cookie management，截图实际为Cookie manager；修正测试及指南用词后
+原native重跑exit0，产品路径无额外补丁。两首败各保留，不把测试误写当产品缺陷。
+
+- Windows原import：1280／900、两主题／键盘直达，精确FPI同名Cookie编辑／
+  取消／删除保留默认旁项，Header／实际文件导入、确认／草稿、10k分页／选择与
+  独立内核读回均PASS（10k单次975／1152ms，不当20样本p95）。
+- Windows原export：两宽均PASS；实际系统文件名／取消／保存及文件读回，
+  选中／站点／共享父域／第三方分区、JSON无损及Netscape有损阻止保持。
+  每次还选中目标重开原“网站与数据”，关闭后恢复未选中；无旧入口回归。
+- Linux原transfer：两宽两主题／原生X11 Enter直达、CRUD精确身份、实际GTK
+  文件选择／取消、10k导入及独立读回PASS（2148／2147ms），导出保存／取消与
+  文件逐字段比对PASS。原pending另跑两宽并沿旧单选工具栏，300KiB输入／
+  显式保存／正常启动／实际读回／应用不重放PASS；Windows同范围新直达PASS。
+- 原React panel含真实App／ProfileTable行入口、原工具栏和移除环境自动关面板
+  全PASS；权限／迟到响应／遮罩／撤权、创建／编辑／重开／取消等原检查未删。
+  Node3脚本语法、Python Ruff E9/F与git diff --check均exit0。
+
+证据复用dist-win/cookie-entry-{windows-import,windows-export,windows-pending,
+linux-native,linux-pending,component}.log和原Cookie native截图；失败保留
+cookie-entry-windows-red.log、cookie-entry-linux-native-red.log与label-failed.png。
+两OS退出fixture／Agent／浏览器／桌面及Linux私有X11／DBus回收PASS，真实数据
+与Docker／WSL未动。§44.23入口完整子任务通过，EW05–08原父项仍因团队／组合
+分区／稳定性整体验收保持partial，57=30V／19P／8pending不变。当前用户安装
+尚未更新本按钮，沿原“都更新到最新”授权在空闲和保留数据条件下交付。
