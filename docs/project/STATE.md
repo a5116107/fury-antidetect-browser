@@ -1,11 +1,11 @@
 # Project state
 <!-- resume:start -->
-Task: Global maturity closure; API audit and remaining EW23-26/AG15/AG17.
+Task: Global maturity closure; API audit complete; remaining EW23-26/AG15/AG17.
 Authorization: Continue local work, commit/push origin/custom/main; preserve Docker/WSL and user data.
 Verified command: cargo test --workspace --all-targets --locked --offline -- --test-threads=1; workspace Clippy; read-state --check.
 Verified result: Agent772+2i; Desktop84; Detect14; Platform18; Server70; Shared164; 0 failed; diff clean.
 Verification source: tools/detect-suite; server; agent; desktop; shared-rs; platform-rs.
-Next action: Continue EW23-25/AG15; native, cleanup, integration evidence.
+Next action: EW23-25/AG15 native, cleanup, integration; API audit 83 paths complete.
 Attempt: 1
 Blocker: Chromium158 core/src is an empty ext4 mountpoint; Ubuntu is stopped while Docker is running.
 Blocker owner: Host/operator grants the mount or restarts shared WSL after Docker confirmation.
