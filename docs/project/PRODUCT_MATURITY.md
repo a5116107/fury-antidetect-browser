@@ -6951,14 +6951,27 @@ worker与DevTools目标被过滤；403／409仍拒绝且零CDP连接，`page.tab
 为1 passed；`cargo clippy -p fury-agent --bin fury-agent --tests -- -D warnings`通过。
 这证明当前源码的桥接与假服务／假CDP协议行为，不替代下方真实双核团队运行验收。
 
-Windows真实双核fixture暂未验收。首跑在旧 `target/debug/fury-agent.exe` 上于 tabs
-解析返回 `cred.fillArguments`；该文件最后修改为2026-12-22，不能代表当前源码。
-后续两次同参数构建均报告删除该EXE被拒绝；只读进程表确认 PID 201660 正在运行
-此路径，创建于2026-12-23 09:36:29，父 PID 173076 已不存在，FURY_HOME与所有者未知。
-不结束它或访问其环境。Chromium core/src 仍为空挂载点，因此两核源码／运行链不能
-由当前Windows构建补齐。glob命中的标记目录来自已关闭的team profile，不作为运行中profile
-证据。用户选择后台验证，未启动桌面原生窗口；真实操作确认仍待用户提供空闲桌面。
-没有安装、迁移或新增依赖、库存与产品API。
+Windows真实无头双核团队标签验收现已通过。先前使用2026-12-22旧Agent的首跑失败原样
+保留；释放占用后按用户授权经精确PID管道发送产品 `agent.shutdown when_idle`，回执
+`stopping=true`，PID 201660 正常退出，未结束其浏览器。当前源码构建命令
+`cargo build --locked -p fury-agent --bin fury-agent` 和
+`cargo build --locked -p fury-server --bin fury-server` 均通过；Agent SHA-256
+`5AD90A88C539F729A5237BAAD7F3F37AB745896A3FAA61CD8A5A75318EA3C093`，Server
+`E7ADF6602E6BEBDD4DEFCBB8AD0EB412D56A8163D39E088DA7810C2563B4BD6A`。
+
+首次当前源码重跑暴露的是验证器假设错误：共享Agent客户端 `call(error=True)` 返回
+错误字符串，而本检查器把它当对象调用 `.get()`。在既有客户端上加 `not_code` 断言并
+重跑后，`dist-win/ag15-credential-tabs-windows-runtime-rerun.log` 中 Chromium 158 与
+Camoufox 159 均输出 `CREDENTIAL_TABS_TEAM_*: PASS`，随后fixture server退出，临时
+PostgreSQL容器自动移除、无持久卷。通过项覆盖真实团队授权、顶层网站元数据、worker／
+DevTools过滤、通用 `page.tabs` 拒绝、撤权／恢复、换租约拒绝及运行关闭；相关Ruff与
+`python -B tools/test-fixture-cleanup.py` 89项通过、19项平台跳过。
+
+此结果只关闭AG15团队凭据的只读标签入口子项，不代表实际prepare/use密码填充、原生
+确认界面或Linux双核旅程已验收。Linux Chromium `core/src`仍为空挂载点；原ext4源码
+和EW12的原验收保持待授权挂载／复验。用户选择后台验证，未启动桌面原生窗口；Docker
+服务及其他容器未重启／停止，本次仅移除带既有任务标签的临时PG容器。未安装、迁移或
+新增产品依赖、库存与API。
 
 ### 38.26 AG17 多地址连接就绪性修复合同（2026-12-20）
 

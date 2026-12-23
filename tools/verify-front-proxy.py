@@ -239,7 +239,7 @@ class Agent:
         with os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY), "r+b", buffering=0) as stream:
             yield stream
 
-    def call(self, method, params=None, error=False, code=None):
+    def call(self, method, params=None, error=False, code=None, not_code=None):
         with self.connect() as stream:
             write_all(stream, (json.dumps({"id": 1, "method": method, "params": params or {}}) + "\n").encode())
             raw = bytearray()
@@ -253,7 +253,10 @@ class Agent:
             assert result.get("err"), "Expected a rejected operation"
             if code is not None:
                 assert result.get('code') == code, f'Expected recovery code {code}, got {result.get("code")}'
+            if not_code is not None:
+                assert result.get('code') != not_code, f'Unexpected recovery code {not_code}'
             return result["err"]
+        assert not_code is None, "not_code is only meaningful for an expected rejection"
         assert "ok" in result, result.get("err", "No IPC result")
         return result["ok"]
 

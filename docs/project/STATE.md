@@ -2,13 +2,13 @@
 <!-- resume:start -->
 Task: AG15 credential tabs; global closure.
 Authorization: Continue; push origin/custom/main; protect Docker/WSL/data.
-Verified: d46c68d pushed; Win Agent774+2 ignored/Desktop88; Linux785+2/87; fixture89 each (19/20 skips); bridge and source tests.
-Result: Tauri route, current team-lease denial, positive top-page CDP fixture and strict Clippy pass; no real dual-core run.
-Evidence: PM§38.25.6; current full Win Agent774/2 ignored, focused1 pass; bothOS prior logs.
-Next: Actual dual-core team run waits for PID201660 release and Chromium158 source mount. Background only.
+Verified: Win Agent/Server build; real Chromium158+Firefox159 team tabs; Agent774/2 ignored, Desktop88; fixtures89/19skip.
+Result: Metadata/revoke/regrant/lost-lease/top-page filters PASS; full password fill remains open.
+Evidence: PM§38.25.6; `dist-win/ag15-credential-tabs-windows-runtime-rerun.log`; focused test1; Clippy.
+Next: AG15 prepare/use fill and Linux runtime; ext4 mount approval pending. Background only.
 Attempt: 3
-Wait: PID owner unknown; ext4 source mount needs operator approval; UI deferred; Docker/WSL remain untouched.
-Release: Owner normally exits PID; operator approves read-only source mount/unmount.
+Wait: PID201660 exited normally; ext4 approval/native UI deferred; Docker/WSL intact.
+Release: Operator approves read-only mount/unmount; native UI when available.
 
 Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),delete blocked before execution;releases;no retry.UnknownDec6 retained.
 <!-- resume:end -->
@@ -63,7 +63,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
   AG15 local fill bothOS/cores verified (§38.25.2); team service/migration verified
-  (§38.25.6; 79 PG tests, strict Clippy); team tabs source fixture verified, actual dual-core fill remains open. Gecko
+  (§38.25.6; 79 PG tests, strict Clippy); real Windows dual-core team tabs verified; actual password fill/native confirmation and Linux runtime remain open. Gecko
   media/Agent/config/native UI bothOS verified (§38.25.3–5); Chromium journey open.
 - EW23–26/AG17: integrated regressions/native matrix, dead-path/help/license cleanup,
   authorized package/install/rollback remain. Group/website/Cookie regressions

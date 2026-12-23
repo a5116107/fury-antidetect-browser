@@ -268,8 +268,7 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
                     replacement = lease(token, trial, force=True)
                     try:
                         second.call('credentials.fill', dict(id=trial['id'], command=dict(action='tabs')), error=True, code='ck.accessChanged')
-                        stopped = second.call('profile.stop', dict(id=trial['id']), error=True)
-                        assert stopped.get('code') != 'ck.cleanupFailed', 'Lost upload authority is distinct from an unflushed browser close'
+                        second.call('profile.stop', dict(id=trial['id']), error=True, not_code='ck.cleanupFailed')
                         assert trial['id'] not in second.call('status')['running'], 'The existing stop path closes the test run after lease loss'
                     finally:
                         release(token, trial, replacement)
