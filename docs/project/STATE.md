@@ -1,14 +1,14 @@
 # Project state
 <!-- resume:start -->
-Task: AG15 credential tabs source fixture; global closure.
+Task: AG15 credential tabs; global closure.
 Authorization: Continue; push origin/custom/main; protect Docker/WSL/data.
-Verified: BothOS Agent/Desktop tests+Clippy; Linux Agent/Server build; fixtures; focused bridge/authority/CDP test+Clippy.
-Result: Win774+88/2 ignored; Linux785+87/2; fixtures89 each (19/20 skips); tabs test1 pass.
-Evidence: PM§38.25.6; dist-win/ag15-credential-tabs-{windows,linux}-{checks,fixtures}.log; live-lease denial and CDP filtering fixture.
-Next: Commit/push verified source+records; actual dual-core run waits for PID release and Chromium source. Background only.
+Verified: d46c68d pushed; Win Agent774+2 ignored/Desktop88; Linux785+2/87; fixture89 each (19/20 skips); bridge and source tests.
+Result: Tauri route, current team-lease denial, positive top-page CDP fixture and strict Clippy pass; no real dual-core run.
+Evidence: PM§38.25.6; current full Win Agent774/2 ignored, focused1 pass; bothOS prior logs.
+Next: Actual dual-core team run waits for PID201660 release and Chromium158 source mount. Background only.
 Attempt: 3
-Wait: PID201660 holds target Agent; owner/FURY_HOME unknown. UI deferred; Chromium source mount and WSL blocked.
-Release: Operator/owner closes that process; host supplies source or clears WSL.
+Wait: PID owner unknown; ext4 source mount needs operator approval; UI deferred; Docker/WSL remain untouched.
+Release: Owner normally exits PID; operator approves read-only source mount/unmount.
 
 Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),delete blocked before execution;releases;no retry.UnknownDec6 retained.
 <!-- resume:end -->
