@@ -2,20 +2,20 @@
 <!-- resume:start -->
 Task: AG15 team fill; global closure.
 Authorization: Continue; push origin/custom/main; protect Docker/WSL/data.
-Verified: Win Agent/Server; Chromium158+Firefox159 team tabs; Agent774/2 ignored; Desktop89; bridge fixture; Clippy.
-Result: Tauri prepare/decrypt/Agent IPC one-shot PASS; unconfirmed/replay denied; replies redacted; real browser fill open.
-Evidence: PM§38.25.6; `dist-win/ag15-credential-tabs-windows-runtime-rerun.log`; Desktop89/89; Clippy.
-Next: real service/browser fill; Linux runtime after ext4 read-only approval. Background only.
-Attempt: 4
-Wait: PID201660 exited normally; ext4 approval/native UI deferred; Docker/WSL intact.
-Release: Operator approves read-only mount/unmount; native UI when available.
+Verified: Win/Linux headless team fill; private GTK both cores: entry/confirm/key handoff PASS; local UI regression PASS.
+Result: exact-one writes and confirmation/replay/revision/node/focus/document/revoke/regrant/lost-lease fences PASS.
+Evidence: PM§38.25.6; dist-win/ag15-team-fill-*; Desktop89/88, Clippy, fixtures93.
+Next: AG15 Chromium media/Windows native; package after qualification; remaining STATE gaps.
+Attempt: 8
+Wait: ext4 mount approval; Windows native UI deferred; Docker/WSL intact.
+Release: Operator grants mount/native window; developer owns remaining code/regressions.
 
 Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),delete blocked before execution;releases;no retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
-- Continue product maturity, environment-workspace and AliasMode gaps, user flows, preservation, cleanup and Fork sync; keep original acceptance.
+- Continue product maturity, environment-workspace and AliasMode gaps, user flows, preservation, cleanup and Fork sync; keep original acceptance. Total57=30verified/20partial/7pending.
 - PM14: PM01/02/04–11/13 verified (11), PM03/12/14 partial (3); [PRODUCT_MATURITY.md](PRODUCT_MATURITY.md) retains contracts. PM01 is design-only; PM03 gateways/API/pool/system-follow, PM12 Camoufox159/AOSP/KVM/emulator and PM14 recovery/SQLite/startup/custom channel/Agent recovery/shell retry (§37.2) pass; manual backups only.
-- EW26: EW01–04/EW09–10/EW15–20 verified (12), EW05–08/EW11–14/EW21/EW22 partial (10), EW23–26 pending (4); [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md) §§38.1/39.1 retains acceptance. AG17 original17: 7 verified, 6 partial, 4 pending (see PM §38.5).
+- EW26: EW01–04/EW09–10/EW15–20 verified (12), EW05–08/EW11–14/EW21/EW22 partial (10), EW23–26 pending (4); [ENVIRONMENT_WORKSPACE.md](ENVIRONMENT_WORKSPACE.md) §§38.1/39.1 retains acceptance. AG original17: 7 verified, 7 partial, 3 pending (PM §38.25.6).
 - PV5/PV6 protocol/import/exit-country grouping verified, installed and Fork-delivered; [PROXY_EXPERIENCE.md](PROXY_EXPERIENCE.md). Native Chromium team handoff/locks/revocation/rotation and same-WebView A/B/A/B/A isolation passed at37a3a90; do not reopen.
 ## Developer work and closing conditions
 - AG14 XLSX and local Chromium pending/version/scope/cancel/once-start/partial
@@ -62,8 +62,8 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
   EW24 editor zoom24/24 and selection4/4 both OS PASS (EW§44.22.1).
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
-  AG15 local fill bothOS/cores verified (§38.25.2); team service/migration verified
-  (§38.25.6; 79 PG tests, strict Clippy); real Windows dual-core team tabs and isolated Tauri prepare/use bridge verified (Desktop89/0); actual browser write/native confirmation and Linux runtime remain open. Gecko
+  AG15 partial: local fill bothOS/cores;team PG79/dual-core Win/Linux fill/GTK confirm
+  and real key handoff PASS(§38.25.6);Windows native open. Gecko
   media/Agent/config/native UI bothOS verified (§38.25.3–5); Chromium journey open.
 - EW23–26/AG17: integrated regressions/native matrix, dead-path/help/license cleanup,
   authorized package/install/rollback remain. Group/website/Cookie regressions

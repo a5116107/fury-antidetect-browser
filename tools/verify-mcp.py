@@ -1746,20 +1746,22 @@ def native_credential_linux(app, fixture, find, click):
             if n is None:continue
             yield n
             pending.extend(n.get_child_at_index(i) for i in range(n.get_child_count()))
-    root=find('Credential main '+engine,contains=True)
+    profile_name=fixture.get('profile_name','Credential main '+engine)
+    root=find(profile_name,contains=True)
     while root.get_role()!=Atspi.Role.TABLE:
         root=root.get_parent();assert root, 'Actual environment table'
     table=root.get_table_iface();edit=None
     for row in range(table.get_n_rows()):
         nodes=[n for col in range(table.get_n_columns()) for n in descendants(table.get_accessible_at(row,col)) if n]
-        if any('Credential main '+engine in (n.get_name() or '') for n in nodes):
-            edit=next(n for n in nodes if n.get_role()==Atspi.Role.PUSH_BUTTON and n.get_name()=='Edit');break
+        if any(profile_name in (n.get_name() or '') for n in nodes):
+            edit=next((n for n in nodes if n.get_role()==Atspi.Role.PUSH_BUTTON and n.get_name()==fixture.get('entry_label','Edit')),None);break
     assert edit, 'Exact named environment edit control'
     assert edit.get_action_iface().do_action(0)
     assert find('Logins',(Atspi.Role.PAGE_TAB,)).get_action_iface().do_action(0)
+    if fixture.get('review'):fixture['review']()
     click('Fill password')
     def select_target():
-        panel=find('Read focused password field',(Atspi.Role.PUSH_BUTTON,),enabled=False).get_parent()
+        panel=find('Read focused password field',(Atspi.Role.PUSH_BUTTON,),enabled=None).get_parent()
         combos=[n for n in descendants(panel) if n.get_role()==Atspi.Role.COMBO_BOX]
         assert len(combos)==1, 'The native password section owns exactly one website selector'
         combo=combos[0]
@@ -1772,7 +1774,7 @@ def native_credential_linux(app, fixture, find, click):
     select_target()
     read=lambda:find('Read focused password field',(Atspi.Role.PUSH_BUTTON,))
     confirm=lambda:find('I confirm this account, website and field.',(Atspi.Role.CHECK_BOX,),contains=True)
-    once=lambda:find('Confirm and fill once',(Atspi.Role.PUSH_BUTTON,),enabled=False)
+    once=lambda:find('Confirm and fill once',(Atspi.Role.PUSH_BUTTON,),enabled=None)
     def press(node):
         node.get_component_iface().scroll_to(Atspi.ScrollType.ANYWHERE)
         assert node.get_component_iface().grab_focus()
@@ -1795,15 +1797,18 @@ def native_credential_linux(app, fixture, find, click):
     press(once());find('Password filled in the confirmed field.',contains=True)
     state=fixture['inspect']();assert state['matches'] and state['inputs']==1 and state['changes']==1,state
     fixture['reset']();press(read());confirm();fixture['edit']();confirm().get_action_iface().do_action(0);press(once())
-    find('The confirmation no longer matches.',contains=True);assert fixture['inspect']()['empty']
+    find('The browser result is unknown.' if fixture.get('team') else 'The confirmation no longer matches.',contains=True);assert fixture['inspect']()['empty']
+    if fixture.get('restore'):fixture['restore']()
     fixture['reset']();press(read());confirm()
     assert not confirm().get_state_set().contains(Atspi.StateType.CHECKED)
     confirm().get_action_iface().do_action(0);press(once());find('Password filled in the confirmed field.',contains=True)
     state=fixture['inspect']();assert state['matches'] and state['inputs']==1,state
     for width,height in [(900,560),(1280,800)]:
-        linux['capture_window'](app.pid,width,height,HERE.parent/f'dist-win/ag15-fill-linux-{engine}-{width}.png')
+        prefix='ag15-team-fill' if fixture.get('team') else 'ag15-fill'
+        linux['capture_window'](app.pid,width,height,HERE.parent/f'dist-win/{prefix}-linux-{engine}-{width}.png')
     linux['owned_window'](app.pid,key=0xff1b)
-    print('CREDENTIAL_LINUX_NATIVE: PASS '+engine+' actual GTK account controls, unchecked one-shot consent, HTTP warning, keyboard fill, cancel, sealed-edit rejection and normal recovery; independent website counts/no submit; 900/1280',flush=True)
+    invalidation='grant-revocation' if fixture.get('team') else 'sealed-edit'
+    print('CREDENTIAL_LINUX_NATIVE: PASS '+engine+' actual GTK account controls, unchecked one-shot consent, HTTP warning, keyboard fill, cancel, '+invalidation+' rejection and normal recovery; independent website counts/no submit; 900/1280',flush=True)
 
 
 def native_failure_evidence(home):

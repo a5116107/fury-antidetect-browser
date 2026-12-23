@@ -1274,6 +1274,7 @@ if __name__=='__main__':
     p.add_argument('--gecko-extension-xpi',type=Path,help='Qualify signed team extension review/install/encrypted handoff/remove')
     p.add_argument('--gecko-team-only',action='store_true',help='Qualify real Firefox team authority and encrypted data handoff')
     p.add_argument('--credential-tabs-only',action='store_true',help='With --gecko-team-only, check both headless engines for credential-only tab metadata and current launch authority')
+    p.add_argument('--credential-fill-consumer',type=Path,help='With --gecko-team-only, use the Desktop test executable for real windowless team credential fill acceptance')
     p.add_argument('--gecko-headed',action='store_true',help='Use visible Firefox windows for standalone team qualification')
     p.add_argument('--gecko-team-native',action='store_true',help='Include Firefox creation/permissions/handoff in the two native clients')
     p.add_argument('--cookie-pending-native',action='store_true')
@@ -1289,6 +1290,12 @@ if __name__=='__main__':
     args=p.parse_args()
     if args.credential_tabs_only and (not args.gecko_team_only or args.gecko_headed):
         p.error('--credential-tabs-only requires --gecko-team-only without foreground/native modes')
+    if args.credential_fill_consumer and (not args.gecko_team_only or args.gecko_headed or args.credential_tabs_only):
+        p.error('--credential-fill-consumer requires --gecko-team-only without foreground or credential-tabs-only modes')
+    if args.credential_fill_consumer:
+        args.credential_fill_consumer=args.credential_fill_consumer.resolve()
+        if not args.credential_fill_consumer.is_file():
+            p.error('--credential-fill-consumer requires an existing Desktop test executable')
     if args.gecko_extension_xpi and not (args.gecko_team_only or args.gecko_team_native):
         p.error('--gecko-extension-xpi requires --gecko-team-only or --gecko-team-native')
     if args.gecko_headed and not args.gecko_team_only:
@@ -1313,4 +1320,30 @@ if __name__=='__main__':
         p.error('Native modes require --desktop')
     if args.cookie_pending_native and not args.handoff:
         p.error('--cookie-pending-native requires --handoff and its two actual clients')
+    if args.credential_fill_consumer and os.name != 'nt' and os.environ.get('FURY_TEAM_FILL_PRIVATE_BUS') != '1':
+        linux=runpy.run_path(str(Path(__file__).with_name('verify-linux.py')))
+        with linux['helpers']['fixture_home']('fury-team-autofill-dbus-') as directory:
+            home=Path(directory)
+            env=dict(os.environ,FURY_TEAM_FILL_PRIVATE_BUS='1')
+            for name,value in dict(HOME='user',XDG_DATA_HOME='data',XDG_CONFIG_HOME='config',
+                    XDG_CACHE_HOME='cache',XDG_RUNTIME_DIR='runtime',TMPDIR='tmp').items():
+                path=home/value
+                path.mkdir(mode=0o700)
+                env[name]=str(path)
+            process=subprocess.Popen(['dbus-run-session','--',sys.executable,str(Path(__file__).resolve()),*sys.argv[1:]],
+                env=env,start_new_session=True)
+            try:
+                return_code=process.wait(timeout=1200)
+            finally:
+                if process.poll() is None:
+                    import signal
+                    os.killpg(process.pid,signal.SIGTERM)
+                    try:process.wait(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(process.pid,signal.SIGKILL)
+                        process.wait(timeout=5)
+                linux['stop_fixture_processes'](home)
+        assert not home.exists(),'The private Linux bus, keyring and credential verification scratch are reclaimed'
+        print('TEAM_CREDENTIAL_PRIVATE_BUS_CLEANUP: PASS (owned D-Bus/keyring/child processes and temporary home reclaimed)',flush=True)
+        raise SystemExit(return_code)
     run(args)

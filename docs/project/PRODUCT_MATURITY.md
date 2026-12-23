@@ -6980,6 +6980,65 @@ DevTools过滤、通用 `page.tabs` 拒绝、撤权／恢复、换租约拒绝�
 `cargo clippy --locked -p fury-desktop --all-targets -- -D warnings`：exit 0；
 新增测试块rustfmt检查与`git diff --check`通过。此为真实Tauri命令、加解密和本机IPC的隔离协议集成，不冒充真实PostgreSQL服务、真实浏览器写入或原生确认验收；AG15团队prepare/use双平台双核运行及Linux runtime仍开放，全局仍57=30verified／19partial／8pending。
 
+本轮继续真实后台验收：复用原团队PG／Server／Agent隔离夹具与原账号命令，不新增
+生产端点、依赖或库存。在现有Desktop测试内加仅测试可用的无窗口消费者，通过stdin
+接收夹具会话及命令，调用原save/list/fill；组织密钥仅用内存虚构固定值，不将秘密写入
+日志。原verify-gecko-team入口驱动两种无头内核，复用verify-mcp的密码页面／独立HTTP
+事件见证，验证metadata-only prepare、显式确认、实际一次写入／无提交、replay、焦点／
+文档／凭据版本变更、撤权再授权及失锁拒绝。只复用已构建二进制与内核；finally退出
+测试消费者、原浏览器和Agent，再回收自有tmpfs数据库／临时根，保护其他容器和真实
+数据。真实原生确认、内嵌frame与组织密钥交接仍保留原验收，不将无窗口命令测试记为
+原生UI或密钥交接通过。
+
+后台最终结果：Windows与Linux的Chromium158／Camoufox159均输出
+`CREDENTIAL_FILL_TEAM_CHROMIUM/FIREFOX: PASS`，见
+`dist-win/ag15-team-fill-{windows,linux}-runtime-final.log`；Linux私有DBus／keyring
+与临时根回收通过。Desktop全套Windows89／Linux88通过，两OS严格Clippy通过；
+夹具回归91项（Windows19项平台skip）、Ruff E9/F和Python AST通过。本次接续复跑
+Windows89／Clippy及91项夹具同样通过。整文件rustfmt检查显示既有大量格式差异，
+未批量改写无关生产代码；本次消费者函数独立对照rustfmt输出一致。
+
+原生团队验收准备（2026-12-24）：复用`verify-focus.py`私有Xvfb／DBus／keyring和
+`verify-team-pending-gtk.py`两客户端注册、核对码及真实组织密钥交接，不增加平行
+执行器、依赖或生产端点。新增团队凭据模式，原位复用密码见证网页与Logins控件；
+owner从原生账号表单保存，member启动后降为view+launch，metadata-only行必须有
+可达账号入口，秘密／编辑／删除保持隐藏；确认默认不勾选、HTTP提示、取消零写入、
+键盘确认一次写入零提交、撤权旧候选拒绝、恢复后重新读取并独立确认、正常停止。
+源码发现`ProfileTable`仅向edit_profile／edit_fingerprint开放唯一Logins所在的编辑器，
+导致最小填充权限成员进不去；先在隔离真实窗口复现，再在原入口增加只读账号模式，
+不得因此开放环境保存、其他编辑页或放宽Gecko受限启动。两核分别验收；正式安装、
+真实浏览器数据、现有Docker／WSL及Chromium媒体拦截原验收均保持不变。
+
+原生团队验收结果（2026-12-24）：原入口缺口已修复并完成隔离双核旅程。
+`ProfileTable`对同团队launch／reveal操作者开放原入口；无环境／指纹编辑权时，
+原`ProfileDialog`仅开放Logins，其他页与环境保存均禁用，保存函数也在派发前返回。
+原`Logins`按RevealSecrets显示管理操作、按Launch显示填充，不新增表单／库存；
+指纹编辑者仍以Advanced进入，有凭据权限才可切至Logins。后端仍实时核对原权限。
+
+- 首个有效红测为`ag15-team-fill-gtk-chromium-rights-red.log`：真实注册／核对码／
+  密钥交接、原生保存及自动化启动已成功，view+launch成员找不到Logins入口。
+- 修复后`ag15-team-fill-gtk-chromium-qualified.log`与
+  `ag15-team-fill-gtk-firefox-final.log`分别输出`CREDENTIAL_TEAM_GTK_*: PASS`；
+  metadata-only无秘密／增改删操作、独立未勾选确认／HTTP提示、取消零写入、键盘
+  单次确认准确一次input/change且零提交／网页消息／页面setter，撤权拒绝、恢复后
+  新确认、正常停止与组织密钥加解密链均通过。900／1280截图已目视核对。
+- 改动后的原本地UI回归`ag15-team-fill-local-ui-regression-linux.log`两核均PASS，
+  保留本地凭据编辑失效和正常恢复；无新生产端点／权限／schema／浏览器核心变更。
+- Windows／Linux桌面全套分别89／88项通过，严格Clippy通过；两OS嵌入当前前端
+  的构建通过，Vite有既有大包体提示。夹具各93项，Windows74过／19平台skip，
+  Linux73过／20平台skip；Ruff E9/F、Python AST、diff检查通过。
+- GTK首败还包括开发壳未嵌入前端、验证器把环境footer Save当账号Save、查找器
+  contains／enabled语义和Machine settings标签差异；各自按实际构建／原生树修正，
+  不给网页写入秘密或放宽产品确认来迎合验证。共享原生填充步骤保留本地和团队
+  不同失效断言；Chromium旧共享日志中的sealed-edit标签由同份团队PASS明确为撤权，
+  后续原位修正日志标签。真实红测／最终日志保留，自有临时PG／原生窗口／浏览器／
+  私有X11、DBus、keyring和可写资料均回收；现有Docker／WSL与真实数据保持。
+
+此结果将AG15由pending更新为partial：原始双核媒体、站点例外、Windows团队原生
+确认、受限启动及最终发行验收仍开放，不改数量或豁免原条件。全局57项现为
+30 verified／20 partial／7 pending（AG原17项7／7／3）。本轮只构建验证，未替换
+桌面安装、正式核心或向外部服务执行迁移／部署；原ext4挂载与物理桌面等待保留。
+
 ### 38.26 AG17 多地址连接就绪性修复合同（2026-12-20）
 
 承接原 AG17 稳定性与 §38.19.3 的 Windows 公网超时，不修改原公网验收、宿主 DNS、

@@ -685,7 +685,7 @@ def linux(args):
                         runpy.run_path(str(HERE / "verify-cookie-import.py"))["run"](
                             args
                         )
-                    elif args.team_cookies:
+                    elif args.team_cookies or getattr(args, "team_credentials", False):
                         args.cookie_pending_gtk = args.native_only
                         args.cookie_lifecycle = not args.native_only
                         args.gecko_team_only = bool(args.gecko_root) and not args.native_only
@@ -775,6 +775,8 @@ def linux(args):
             command.append("--cookie-import")
         elif args.cookie_pending:
             command.append("--cookie-pending")
+        elif getattr(args, "team_credentials", False):
+            command.extend(["--team-credentials", "--server", str(args.server.resolve())])
         elif args.team_cookies:
             command.extend(["--team-cookies","--server",str(args.server.resolve())])
         elif args.gecko_bridge:
@@ -810,7 +812,7 @@ def linux(args):
         if getattr(args,"gecko_headed",False):
             command.append("--gecko-headed")
         try:
-            extended = getattr(args, "build_ui", False) or preview_timing or (getattr(args, "team_cookies", False) and args.native_only)
+            extended = getattr(args, "build_ui", False) or preview_timing or ((getattr(args, "team_cookies", False) or getattr(args, "team_credentials", False)) and args.native_only)
             extensions = getattr(args,"manage_gecko_xpi",None) is not None
             gecko_team = args.team_cookies and args.gecko_root
             subprocess.run(command, env=env, check=True, timeout=1200 if extensions else 720 if gecko_team else 360 if extended else 260)
@@ -934,6 +936,7 @@ if __name__ == "__main__":
     modes.add_argument("--cookie-import", action="store_true")
     modes.add_argument("--cookie-pending", action="store_true")
     modes.add_argument("--team-cookies", action="store_true")
+    modes.add_argument("--team-credentials", action="store_true", help="Real team-key handoff and native metadata-only password confirmation on private Linux X11")
     modes.add_argument("--gecko-bridge", action="store_true")
     modes.add_argument("--site-data", action="store_true")
     modes.add_argument("--http-cache-qualify", action="store_true")
@@ -955,6 +958,8 @@ if __name__ == "__main__":
     p.add_argument("--qualify-only", action="store_true", help="Run the Gecko site-data qualification in the private Linux session")
     p.add_argument("--build-ui", action="store_true", help="Build the isolated GTK workspace before the native fixture")
     args = p.parse_args()
+    if args.team_credentials and (os.name == "nt" or not args.server or not args.desktop or not args.native_only):
+        p.error("Linux --team-credentials requires --server --desktop --native-only")
     if args.gecko_team_extensions and (os.name == "nt" or not args.server or args.native_only != bool(args.desktop)):
         p.error("Linux --gecko-team-extensions requires --server; add both --native-only and --desktop for GTK")
     if args.manage_gecko_xpi and not ((args.extension_install or args.gecko_team_extensions) and args.gecko_root):

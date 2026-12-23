@@ -203,7 +203,9 @@ export function ProfileDialog({
   // The interface language, for naming languages in it.
   const lang = document.documentElement.lang || "en";
   const identityOnly=editing?.origin==="team"&&!editing.permissions.includes("edit_profile")&&editing.permissions.includes("edit_fingerprint");
-  const [tab, setTab] = useState<Tab>(identityOnly ? "Advanced" : initialTab ?? "General");
+  const loginsOnly=editing?.origin==="team"&&!editing.permissions.includes("edit_profile")&&!editing.permissions.includes("edit_fingerprint");
+  const canAccessLogins=editing?.origin==="local"||!!editing&&(editing.permissions.includes("launch")||editing.permissions.includes("reveal_secrets"));
+  const [tab, setTab] = useState<Tab>(identityOnly ? "Advanced" : loginsOnly ? "Logins" : initialTab ?? "General");
   const [where, setWhere] = useState<"local" | "team">(origin);
   // The world this profile lives in, or will: an existing one keeps its own.
   const target = editing ? editing.origin : where;
@@ -445,6 +447,7 @@ export function ProfileDialog({
 
   const invalidStart=invalidStartupUrl(splitList(startUrls,"\n"));
   const save = async () => {
+    if (identityOnly || loginsOnly) return;
     if (grouping.consumed && !editing) return;
     if(resourceOriginsInvalid){setError(t("core.mediaPolicyInvalid"));setTab("Advanced");requestAnimationFrame(()=>document.getElementById("pd-resource-origins")?.focus());return;}
     if(invalidStart!==null){setError(t("pd.startUrlsInvalidLine",{n:invalidStart}));setTab("General");requestAnimationFrame(()=>document.getElementById("p-urls")?.focus());return;}
@@ -574,7 +577,7 @@ export function ProfileDialog({
     <>{coreDialog}<div className="scrim" onMouseDown={(e) => !coreChanging&&e.target === e.currentTarget && onClose()}>
       <div ref={dialogRoot} className="modal" role="dialog" aria-modal="true">
         <div className="modalHead">
-          <h2>{editing ? t("pd.edit") : t("pd.new")}</h2>
+          <h2>{loginsOnly ? t("pd.tabLogins") : editing ? t("pd.edit") : t("pd.new")}</h2>
         </div>
         {grouping.control(onSaved, busy)}
 
@@ -585,7 +588,7 @@ export function ProfileDialog({
               className="tab"
               role="tab"
               aria-selected={tb === tab}
-              disabled={identityOnly && tb!=="Advanced"}
+              disabled={(loginsOnly && tb!=="Logins") || (identityOnly && tb!=="Advanced" && !(tb==="Logins" && canAccessLogins))}
               onClick={() => setTab(tb)}
             >
               {t(TAB_KEYS[tb])}
@@ -759,7 +762,8 @@ export function ProfileDialog({
                 <div />
                 <div>
                   {editing?.id ? (
-                    <Logins profileId={editing.id} origin={editing.origin} />
+                    <Logins profileId={editing.id} origin={editing.origin}
+                      canManage={editing.origin === "local" || editing.permissions.includes("reveal_secrets")} canFill={canAccessLogins && (editing.origin === "local" || editing.permissions.includes("launch"))} />
                   ) : (
                     <p className="hint">{t("pd.loginsAfterSave")}</p>
                   )}
@@ -1516,7 +1520,7 @@ export function ProfileDialog({
           </button>
           <button
             className="primary"
-            disabled={identityOnly || grouping.pending || grouping.busy || busy || coreChanging || coreDirty || resourceOriginsInvalid || (!editing && geckoTeamDenied && isGecko) || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
+            disabled={identityOnly || loginsOnly || grouping.pending || grouping.busy || busy || coreChanging || coreDirty || resourceOriginsInvalid || (!editing && geckoTeamDenied && isGecko) || !personaId || problems.length > 0 || geoBad || (proxyMode === "saved" && proxyLoadState !== "ready") || (needsProxy && !hasProxy) || (needsProject && !pickedProject)}
             onClick={save}
           >
             {busy ? t("ui.saving") : editing ? t("ui.save") : t("ui.create")}

@@ -140,6 +140,48 @@ def stop_fixture_processes(home):
     return len(seen)
 
 
+def start_secret_service(log):
+    """Start and identify the foreground Secret Service in this private DBus session."""
+    keyring = subprocess.Popen(
+        ['gnome-keyring-daemon', '--foreground', '--unlock', '--components=secrets'],
+        stdin=subprocess.PIPE, stdout=log, stderr=log)
+    try:
+        keyring.stdin.write(b'fixture-session-passphrase')
+        keyring.stdin.close()
+        deadline = time.monotonic() + 15
+        while True:
+            assert keyring.poll() is None, 'The fixture Secret Service exited'
+            probe = subprocess.run(
+                ['gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus',
+                 '--object-path', '/org/freedesktop/DBus', '--method',
+                 'org.freedesktop.DBus.NameHasOwner', 'org.freedesktop.secrets'],
+                capture_output=True, timeout=3)
+            if probe.returncode == 0 and probe.stdout.strip() == b'(true,)':
+                break
+            assert time.monotonic() < deadline, 'Fixture Secret Service readiness'
+            time.sleep(.1)
+        owner = subprocess.run(['gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus',
+            '--object-path', '/org/freedesktop/DBus', '--method',
+            'org.freedesktop.DBus.GetConnectionUnixProcessID', 'org.freedesktop.secrets'],
+            check=True, capture_output=True, timeout=3)
+        assert int(re.search(rb'(\d+),\)', owner.stdout).group(1)) == keyring.pid, 'Own the actual credential service, not an auto-activated duplicate'
+        return keyring
+    except BaseException:
+        stop_secret_service(keyring)
+        raise
+
+
+def stop_secret_service(keyring):
+    """Stop only the exact fixture Secret Service child."""
+    if keyring and keyring.poll() is None:
+        keyring.terminate()
+        try:
+            keyring.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            keyring.kill()
+            keyring.wait(timeout=5)
+
+
 def owned_window(pid, close=False, key=None, modifiers=(),title=None):
     """Find the owned X11 window; optionally send normal WM_DELETE_WINDOW."""
     x = ctypes.CDLL('libX11.so.6')
@@ -584,28 +626,7 @@ def session(agent_path, home, desktop, core=None, install_archive=None, previous
     with (home / 'keyring.log').open('wb') as log:
         try:
             # --unlock creates only this session's isolated login collection.
-            keyring = subprocess.Popen(
-                ['gnome-keyring-daemon', '--foreground', '--unlock', '--components=secrets'],
-                stdin=subprocess.PIPE, stdout=log, stderr=log)
-            keyring.stdin.write(b'fixture-session-passphrase')
-            keyring.stdin.close()
-            deadline = time.monotonic() + 15
-            while True:
-                assert keyring.poll() is None, 'The fixture Secret Service exited'
-                probe = subprocess.run(
-                    ['gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus',
-                     '--object-path', '/org/freedesktop/DBus', '--method',
-                     'org.freedesktop.DBus.NameHasOwner', 'org.freedesktop.secrets'],
-                    capture_output=True, timeout=3)
-                if probe.returncode == 0 and probe.stdout.strip() == b'(true,)':
-                    break
-                assert time.monotonic() < deadline, 'Fixture Secret Service readiness'
-                time.sleep(.1)
-            owner = subprocess.run(['gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus',
-                '--object-path', '/org/freedesktop/DBus', '--method',
-                'org.freedesktop.DBus.GetConnectionUnixProcessID', 'org.freedesktop.secrets'],
-                check=True, capture_output=True, timeout=3)
-            assert int(re.search(rb'(\d+),\)', owner.stdout).group(1)) == keyring.pid, 'Own the actual credential service, not an auto-activated duplicate'
+            keyring = start_secret_service(log)
             client.start()
             assert stat.S_IMODE(Path(client.pipe).stat().st_mode) == 0o600
             assert Path(client.pipe).stat().st_uid == os.getuid()
@@ -682,13 +703,7 @@ def session(agent_path, home, desktop, core=None, install_archive=None, previous
             print('LINUX_PROXY_RUNTIME: PASS (existing import/source verifiers; real native IPC, local chained transport, encryption/restart/error recovery; no live supplier)', flush=True)
         finally:
             client.stop()
-            if keyring and keyring.poll() is None:
-                keyring.terminate()
-                try:
-                    keyring.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    keyring.kill()
-                    keyring.wait(timeout=5)
+            stop_secret_service(keyring)
 
 
 def run(args):

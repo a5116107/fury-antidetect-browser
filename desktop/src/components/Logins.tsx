@@ -39,7 +39,7 @@ type FillStatus = "filled" | "unverified" | "result_unknown" | "rejected";
 type FillSession = { credential: string; account: string; team_credential?: TeamCredential; targets: FillTabs | null; tab: string;
   preview: FillPreview | null; confirmed: boolean; result: FillStatus | null };
 
-export function Logins({ profileId, origin }: { profileId: string; origin: Origin }) {
+export function Logins({ profileId, origin, canManage, canFill }: { profileId: string; origin: Origin; canManage: boolean; canFill: boolean }) {
   const local = origin === "local";
   const { t, say } = useI18n();
   const [rows, setRows] = useState<Credential[]>([]);
@@ -83,7 +83,7 @@ export function Logins({ profileId, origin }: { profileId: string; origin: Origi
   }, [filling?.result, fillBusy]);
 
   const openFill = async (c: Credential, button: HTMLButtonElement) => {
-    if (fillInFlight.current) return;
+    if (!canFill || fillInFlight.current) return;
     let team_credential: TeamCredential | undefined;
     if (!local) {
       if (!c.revision || !c.site) {
@@ -165,6 +165,7 @@ export function Logins({ profileId, origin }: { profileId: string; origin: Origi
   }, [profileId, origin]);
 
   const save = async (c: Credential) => {
+    if (!canManage) return;
     setBusy(true);
     try {
       await api.saveCredential(c, origin);
@@ -184,9 +185,9 @@ export function Logins({ profileId, origin }: { profileId: string; origin: Origi
     <section className="logins">
       <header className="rowBetween">
         <h3>{t("cred.title")}</h3>
-        <button ref={addButton} className="ghost" disabled={fillBusy} onClick={event => { closeFill(); returnFocus.current = event.currentTarget; setEditing(blank(profileId)); }}>
+        {canManage && <button ref={addButton} className="ghost" disabled={fillBusy} onClick={event => { closeFill(); returnFocus.current = event.currentTarget; setEditing(blank(profileId)); }}>
           {t("cred.add")}
-        </button>
+        </button>}
       </header>
 
       {error && (
@@ -209,11 +210,11 @@ export function Logins({ profileId, origin }: { profileId: string; origin: Origi
           credential={c}
           origin={origin}
           busy={fillBusy}
-          onFill={local
+          onFill={!canFill ? undefined : local
             ? (c.password && !c.unreadable ? button => void openFill(c, button) : undefined)
             : (c.revision && c.site && !c.unreadable ? button => void openFill(c, button) : undefined)}
-          onEdit={c.autofill_only ? undefined : button => { closeFill(); returnFocus.current = button; setEditing(c); }}
-          onDelete={c.autofill_only ? undefined : async () => {
+          onEdit={!canManage || c.autofill_only ? undefined : button => { closeFill(); returnFocus.current = button; setEditing(c); }}
+          onDelete={!canManage || c.autofill_only ? undefined : async () => {
             closeFill();
             try {
               await api.deleteCredential(c.id, profileId, origin);

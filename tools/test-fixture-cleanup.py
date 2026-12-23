@@ -909,6 +909,99 @@ class GroupBuildTests(unittest.TestCase):
 
 
 class ExtensionSessionTests(unittest.TestCase):
+    def test_team_credential_native_mode_rejects_unscoped_runs_before_setup(self):
+        script = Path(__file__).with_name("verify-focus.py")
+        for flags in ([], ["--server", "unused"], ["--server", "unused", "--desktop", "unused"]):
+            with self.subTest(flags=flags):
+                result = subprocess.run([sys.executable, "-B", str(script), "--agent", "unused", "--core", "unused",
+                    "--team-credentials", *flags], capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("Linux --team-credentials requires --server --desktop --native-only", result.stderr)
+
+    def test_team_credential_native_session_keeps_private_scope_on_success_and_failure(self):
+        focus = runpy.run_path(str(Path(__file__).with_name("verify-focus.py")))["linux"]
+        loader = runpy.run_path
+        for failed in (False, True):
+            with self.subTest(failed=failed):
+                args = argparse.Namespace(**dict.fromkeys((
+                    "session_root", "build_ui", "workspace_api", "gecko_archive", "gecko_root",
+                    "compatibility_api", "extension_install", "csv_proxies", "xlsx", "vendor_proxies",
+                    "http_cache_helper", "http_cache_qualify", "site_data", "cookie_import",
+                    "cookie_pending", "team_cookies", "gecko_bridge", "activity", "identity",
+                ), False))
+                args.agent = args.core = args.window_manager = args.server = args.desktop = Path(sys.executable)
+                args.native_only = args.team_credentials = True
+                cleanup = Mock()
+                def load(path, *more, **kwargs):
+                    return dict(native_display=lambda _: contextlib.nullcontext(), stop_fixture_processes=cleanup) if Path(path).name == "verify-linux.py" else loader(path, *more, **kwargs)
+                child = Mock(side_effect=subprocess.CalledProcessError(7, "owned fixture") if failed else None)
+                with patch.object(runpy, "run_path", side_effect=load), patch.object(subprocess, "run", child), \
+                        patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": "existing-bus", "FURY_HOME": "real-data", "AT_SPI_BUS_ADDRESS": "existing-a11y"}):
+                    if failed:
+                        with self.assertRaises(subprocess.CalledProcessError): focus(args)
+                    else:
+                        focus(args)
+                command = child.call_args.args[0]
+                env = child.call_args.kwargs["env"]
+                root = Path(command[command.index("--session-root") + 1])
+                self.assertIn("--team-credentials", command)
+                self.assertIn("--native-only", command)
+                self.assertEqual(command[command.index("--desktop") + 1], str(args.desktop.resolve()))
+                self.assertEqual(command[command.index("--server") + 1], str(args.server.resolve()))
+                self.assertTrue(Path(env["HOME"]).is_relative_to(root))
+                self.assertTrue(Path(env["TMPDIR"]).is_relative_to(root))
+                self.assertFalse(any(key in env for key in ("DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "FURY_HOME")))
+                cleanup.assert_called_once_with(root)
+                self.assertFalse(root.exists())
+
+    def test_windowless_credential_consumer_reaps_success_failed_body_and_early_exit(self):
+        consumer = runpy.run_path(str(Path(__file__).with_name('verify-gecko-team.py')))['credential_consumer']
+        native_popen = subprocess.Popen
+        for mode in ('success', 'body-failure', 'early-exit', 'startup-failure'):
+            with self.subTest(mode=mode), fixture_home('fury-credential-consumer-test-') as name:
+                home = Path(name)
+                agent = SimpleNamespace(home=home, env=os.environ.copy())
+                children = []
+                def launch(command, **options):
+                    if mode == 'startup-failure':
+                        raise OSError('fixture startup failed')
+                    source = ("import json,sys\n"
+                        "json.loads(sys.stdin.readline())\n"
+                        + ("sys.exit(3)\n" if mode == 'early-exit' else "")
+                        + "print('FURY_TEAM_FILL_RESPONSE '+json.dumps({'ok':{'ready':True}}),flush=True)\n"
+                        "for line in sys.stdin:\n"
+                        " json.loads(line);print('FURY_TEAM_FILL_RESPONSE '+json.dumps({'ok':{'fixture':True}}),flush=True)\n")
+                    child = native_popen([sys.executable, '-I', '-u', '-c', source], **options)
+                    children.append(child)
+                    return child
+                def exercise():
+                    with consumer(Path('fixture-native-consumer'), agent, 'http://127.0.0.1:1', 'fixture-token', {}) as call:
+                        self.assertEqual(call('probe'), {'fixture': True})
+                        if mode == 'body-failure':
+                            raise RuntimeError('fixture body failed')
+                with patch.object(subprocess, 'Popen', side_effect=launch):
+                    if mode == 'success':
+                        exercise()
+                    else:
+                        error, message = {'body-failure': (RuntimeError, 'fixture body failed'),
+                            'early-exit': (AssertionError, 'consumer exited before its reply'),
+                            'startup-failure': (OSError, 'fixture startup failed')}[mode]
+                        with self.assertRaisesRegex(error, message):
+                            exercise()
+                self.assertTrue(all(child.poll() is not None for child in children))
+                self.assertFalse(any(thread.name == 'credential-consumer-reader' and thread.is_alive() for thread in threading.enumerate()))
+            self.assertFalse(home.exists(), 'No consumer log or fixture directory survives cleanup')
+
+    def test_credential_fill_mode_rejects_foreground_and_unscoped_runs_before_setup(self):
+        root = Path(__file__).resolve().parent.parent
+        for flags in ([], ['--gecko-team-only', '--gecko-headed'], ['--gecko-team-only', '--credential-tabs-only']):
+            with self.subTest(flags=flags):
+                result = subprocess.run([sys.executable, '-B', str(root / 'tools/verify-profile-metadata-team.py'),
+                    '--server', 'unused-fixture-server', '--credential-fill-consumer', 'unused-fixture-consumer', *flags],
+                    cwd=root, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('--credential-fill-consumer requires --gecko-team-only without foreground or credential-tabs-only modes', result.stderr)
+
     def test_credential_tabs_mode_rejects_foreground_and_unscoped_runs_before_setup(self):
         root = Path(__file__).resolve().parent.parent
         for flags in ([], ['--gecko-team-only', '--gecko-headed']):

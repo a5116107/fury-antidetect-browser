@@ -20,6 +20,102 @@ OWNER = "gtk-cookie-owner@example.test"
 MEMBER = "gtk-cookie-member@example.test"
 
 
+def verify_credentials(home, api, owner, member, profile, member_agent, owner_ui, member_ui, grant, witness):
+    """Use native-owned organisation keys and the original Logins controls."""
+    from gi.repository import Atspi, Gdk
+
+    verifier = runpy.run_path(str(HERE / "verify-mcp.py"))
+    wait = verifier["wait"]
+    url = "http://mcp.forms.invalid"
+    engine = "firefox" if witness["gecko"] else "chromium"
+    password = verifier["CREDENTIAL_PASSWORD"]
+    events = witness["events"]
+    owner_ui.click("Profiles")
+    owner_ui.find(PROFILE, (Atspi.Role.CHECK_BOX,))
+    owner_ui.click("Edit")
+    owner_ui.click("Logins", (Atspi.Role.PAGE_TAB,))
+    owner_ui.click("Add a login")
+    for label, value in (("Name", "Synthetic GTK team account"), ("Site", url),
+                         ("Username", "synthetic-gtk-team-user"), ("Password", password)):
+        owner_ui.fill(label, value)
+    form = owner_ui.find("Password", (Atspi.Role.ENTRY, Atspi.Role.TEXT), prefix=True).get_parent()
+    while form is not None:
+        pending = [form]
+        has_save = False
+        while pending:
+            node = pending.pop()
+            if node.get_role() == Atspi.Role.PUSH_BUTTON and node.get_name() == "Save":
+                has_save = True
+                break
+            pending.extend(node.get_child_at_index(i) for i in range(node.get_child_count()) if node.get_child_at_index(i))
+        if has_save:
+            break
+        form = form.get_parent()
+    assert form is not None, "The password form owns its own Save, not the environment footer"
+    owner_ui.click("Save", within=lambda node: node == form, key=Gdk.KEY_Return)
+    owner_ui.find("Fill password", (Atspi.Role.PUSH_BUTTON,), enabled=True)
+    sealed = api("GET", f"/v1/profiles/{profile}/credentials", owner)
+    assert len(sealed) == 1 and sealed[0]["payload_enc"] and sealed[0]["wrapped_dek"]
+    assert password not in json.dumps(sealed), "The server receives sealed native form data"
+    member_ui.checked(PROFILE)
+    member_ui.click("Websites & data")
+    member_ui.click("Open", within=member_ui.dialog, key=Gdk.KEY_Return)
+    wait(lambda: profile in member_agent.call("status")["running"], "Native team automation launch", 40)
+    member_ui.click("Close")
+    grant(["view", "launch"])
+    metadata = api("GET", f"/v1/profiles/{profile}/credentials", member["token"])
+    assert len(metadata) == 1 and metadata[0]["autofill_only"]
+    assert not {"payload_enc", "wrapped_dek", "password", "username", "totp"}.intersection(metadata[0])
+    member_ui.find("Logins", (Atspi.Role.PUSH_BUTTON,), enabled=True)
+
+    def page():
+        return member_agent.call("page.read", dict(id=profile))
+
+    def click(label):
+        snapshot = page()
+        element = next(e["n"] for e in snapshot["elements"] if e["label"] == label)
+        member_agent.call("page.click", dict(id=profile, element=element))
+
+    def reset():
+        member_agent.call("page.navigate", dict(id=profile, url=url+"/credential-product"))
+        wait(lambda: any(e["label"] == "Focus password" for e in page()["elements"]), "GTK password witness loaded", 15)
+        click("Focus password")
+
+    def inspect():
+        before = len(events)
+        click("Inspect credential state")
+        result = wait(lambda: next((e for e in events[before:] if e["kind"] == "inspect"), None), "Independent native team password witness", 12)
+        assert result["submits"] == result["messages"] == result["setterCalls"] == 0
+        assert result["isolated"] and result["otherEmpty"]
+        return result
+
+    def review():
+        member_ui.find("Team permissions hide this password.", prefix=True)
+        member_ui.find("Save", (Atspi.Role.PUSH_BUTTON,), enabled=False, within=member_ui.dialog)
+        for label in ("General", "Proxy", "Device", "Machine settings", "Extensions", "Advanced"):
+            member_ui.find(label, (Atspi.Role.PAGE_TAB,), enabled=False)
+        for label in ("Add a login", "Show", "Edit", "Delete"):
+            assert not member_ui.match(label, (Atspi.Role.PUSH_BUTTON,), within=member_ui.dialog), "Metadata-only credentials have no secret/management action"
+        assert not any(password in text or "synthetic-gtk-team-user" in text for text in member_ui.visible_text(""))
+
+    reset()
+    tabs = member_agent.call("credentials.fill", dict(id=profile, command=dict(action="tabs")))
+    target = next(i for i, t in enumerate(tabs["tabs"]) if t["url"] == url+"/credential-product")
+    verifier["native_credential_linux"](member_ui.desktop, dict(
+        engine=engine, profile_name=PROFILE, entry_label="Logins", team=True, review=review,
+        reset=reset, inspect=inspect, tab_count=len(tabs["tabs"]), tab_index=target,
+        edit=lambda: grant(["view"]), restore=lambda: grant(["view", "launch"]),
+    ), member_ui.find, member_ui.click)
+    grant([*RIGHTS, "reveal_secrets", "edit_profile"])
+    member_ui.click("Stop")
+    wait(lambda: not member_agent.call("status")["running"], "Native team password browser stopped", 40)
+    member_ui.find("Start and switch", (Atspi.Role.PUSH_BUTTON,), enabled=True)
+    assert not member_agent.call("credentials.list", dict(profile_id=profile)), "Native team fill never copies credentials into the local inventory"
+    for log in home.glob("*/runtime.log"):
+        assert password not in log.read_text(encoding="utf-8", errors="replace")
+    print("CREDENTIAL_TEAM_GTK_"+engine.upper()+": PASS (native owner save/key handoff/member metadata-only entry; unchecked confirmation/HTTP warning/cancel/keyboard one-shot; revoke/regrant/fresh consent; independent exact-one write/zero submit; no local credential copy)", flush=True)
+
+
 def verify_extensions(args, home, base, api, owner, member, profile, project,
                       owner_agent, member_agent, owner_ui, member_ui, grant, full, restored):
     """Use real team keys from the normal GTK enrollment above, never inline keys."""
@@ -142,12 +238,13 @@ def run(args, home, base, api, sql, helpers):
     wait = client["wait"]
     extensions = getattr(args, 'gecko_team_extensions', False)
     gecko = bool(args.gecko_root)
+    credentials = getattr(args, "team_credentials", False)
 
     def controls(desktop, nodes):
         button_roles = (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON)
         entry_roles = (Atspi.Role.ENTRY, Atspi.Role.TEXT, Atspi.Role.PASSWORD_TEXT)
 
-        def match(label, roles, *, prefix=False, enabled=None, within=None, actionable=False):
+        def match(label, roles, *, prefix=False, contains=False, enabled=None, within=None, actionable=False):
             try:
                 for node in nodes():
                     if roles and node.get_role() not in roles:
@@ -155,7 +252,7 @@ def run(args, home, base, api, sql, helpers):
                     name = node.get_name().strip()
                     if not name and not roles and (interface := node.get_text_iface()):
                         name = Atspi.Text.get_text(interface, 0, -1).strip()
-                    if not (name == label or (prefix and name.startswith(label))):
+                    if not (name == label or (prefix and name.startswith(label)) or (contains and label in name)):
                         continue
                     if actionable:
                         action = node.get_action_iface()
@@ -185,7 +282,7 @@ def run(args, home, base, api, sql, helpers):
                 return wait(locate, f"Native team control: {label}", timeout)
             except AssertionError:
                 if desktop.poll() is None:
-                    prefix = 'gecko-team-extensions' if extensions else 'gecko-team-pending' if gecko else 'cookie-pending'
+                    prefix = 'ag15-team-fill' if credentials else 'gecko-team-extensions' if extensions else 'gecko-team-pending' if gecko else 'cookie-pending'
                     linux['capture_window'](desktop.pid, 1280, 800, HERE.parent / f'dist-win/{prefix}-linux-native-failed.png')
                     summary = [(str(node.get_role()), node.get_name()) for node in nodes()]
                     (HERE.parent / f'dist-win/{prefix}-linux-native-failed-controls.json').write_text(json.dumps(summary), encoding='utf-8')
@@ -318,8 +415,15 @@ def run(args, home, base, api, sql, helpers):
 
         origin.RequestHandlerClass = CookieOrigin
         stack.enter_context(helpers["serve"](origin))
+        routes = {"check.invalid:80": origin.server_address}
+        credential_witness = None
+        if credentials:
+            from urllib.parse import urlsplit
+            credential_witness = runpy.run_path(str(HERE / "verify-mcp.py"))
+            endpoint = urlsplit(stack.enter_context(credential_witness["origin"]()))
+            routes["mcp.forms.invalid:80"] = (endpoint.hostname, endpoint.port)
         exit_proxy = stack.enter_context(helpers["serve"](helpers["proxy"](
-            "gtk-exit", "gtk-exit-fixture", {"check.invalid:80": origin.server_address},
+            "gtk-exit", "gtk-exit-fixture", routes,
         )))
         exit_host, exit_port = exit_proxy.server_address
         front = stack.enter_context(helpers["serve"](helpers["proxy"](
@@ -338,7 +442,8 @@ def run(args, home, base, api, sql, helpers):
                 enabled=True, kind="http", host="127.0.0.1", port=front.server_address[1],
                 username="gtk-front", password="gtk-front-fixture",
             ))
-            launch = SimpleNamespace(agent=args.agent, desktop=args.desktop, native_log_name=None)
+            launch = SimpleNamespace(agent=args.agent, desktop=args.desktop,
+                native_log_name=f"ag15-team-fill-gtk-{name}-desktop.log" if credentials else None)
             nodes, _, desktop = client["native_linux_client"](launch, agent, local, stack)
             ui = controls(desktop, nodes)
 
@@ -429,7 +534,7 @@ def run(args, home, base, api, sql, helpers):
             return any(row["user_id"] == member["user_id"] and row["has_key"] for row in rows)
 
         wait(has_key, "The server observes the native team-key handoff", 15)
-        full = [*RIGHTS, 'reveal_secrets', 'edit_profile'] if gecko else RIGHTS
+        full = [*RIGHTS, 'reveal_secrets', 'edit_profile'] if gecko or credentials else RIGHTS
         grant(full)
         available = api("GET", f"/v1/projects/{project}/profiles", member["token"])
         assert [row["id"] for row in available] == [profile]
@@ -441,6 +546,12 @@ def run(args, home, base, api, sql, helpers):
         member_ui.click("Profiles")
         member_ui.find(PROFILE, (Atspi.Role.CHECK_BOX,))
         print("COOKIE_PENDING_GTK_ADMISSION: PASS (independent GTK clients, matching code, key handoff and current grant)", flush=True)
+
+        if credentials:
+            verify_credentials(home, api, owner, member, profile, member_agent, owner_ui, member_ui, grant,
+                               dict(gecko=gecko, events=credential_witness["CREDENTIAL_EVENTS"]))
+            owner_ui.close(); member_ui.close()
+            return
 
         if extensions:
             verify_extensions(args, home, base, api, owner, member, profile, project,

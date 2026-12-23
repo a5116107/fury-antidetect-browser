@@ -440,6 +440,10 @@ mod team_autofill_contract_tests {
 
     #[test]
     fn team_fill_consumes_one_sealed_password_through_the_native_agent_bridge() {
+        if std::env::var_os("FURY_TEST_TEAM_FILL_RUNTIME").is_some() {
+            real_team_fill_consumer();
+            return;
+        }
         const CHILD: &str = "FURY_TEST_TEAM_CREDENTIAL_FILL";
         const TEST_NAME: &str = "commands::team_autofill_contract_tests::team_fill_consumes_one_sealed_password_through_the_native_agent_bridge";
         if std::env::var_os(CHILD).is_none() {
@@ -658,6 +662,126 @@ mod team_autofill_contract_tests {
             assert!(matches!(agent_result, Ok(Ok(()))), "The isolated Agent observed metadata-only prepare and one password use");
             assert!(!root.exists(), "The integration test created no profile data directory");
         });
+    }
+    // The existing team verifier invokes this test-only consumer against its
+    // real private service, Agent and browsers. No native window is created.
+    fn real_team_fill_consumer() {
+        use std::io::{BufRead, Write};
+        use tauri::Manager;
+
+        let home = PathBuf::from(
+            std::env::var_os("FURY_HOME").expect("An explicit fixture home is required"),
+        );
+        let home = home.canonicalize().unwrap();
+        assert!(home.starts_with(std::env::temp_dir().canonicalize().unwrap()));
+        assert!(home.ancestors().any(|path| path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("fury-profile-team-"))));
+        let input = std::io::stdin();
+        let mut lines = input.lock().lines();
+        let config: serde_json::Value =
+            serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        let server = config["server"].as_str().unwrap();
+        let url = reqwest::Url::parse(server).unwrap();
+        assert_eq!(url.scheme(), "http");
+        assert_eq!(url.host_str(), Some("127.0.0.1"));
+        let locks: HashMap<String, String> =
+            serde_json::from_value(config["locks"].clone()).unwrap();
+        let session = Session::new();
+        session.bind(server);
+        let app = tauri::test::mock_builder()
+            .manage(AppState {
+                http: reqwest::Client::builder()
+                    .no_proxy()
+                    .timeout(std::time::Duration::from_secs(15))
+                    .build()
+                    .unwrap(),
+                settings: Mutex::new(Settings {
+                    server_url: Some(server.into()),
+                    remember_org_key: false,
+                    ..Default::default()
+                }),
+                config_dir: home.join("credential-consumer-config"),
+                session,
+                locks: Mutex::new(locks),
+                team_autofill: Default::default(),
+                org_key: Mutex::new(Some([0x5a; 32])),
+                recovery: Default::default(),
+                sso: Default::default(),
+                proxy_source_import: Default::default(),
+                switching: Default::default(),
+            })
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let state: State<'_, AppState> = app.state();
+        struct ClearFixtureSession<'a>(&'a Session);
+        impl Drop for ClearFixtureSession<'_> {
+            fn drop(&mut self) {
+                self.0.clear();
+            }
+        }
+        state.session.store(config["token"].as_str().unwrap());
+        let _clear_session = ClearFixtureSession(&state.session);
+        let respond = |value: serde_json::Value| {
+            println!("FURY_TEAM_FILL_RESPONSE {value}");
+            std::io::stdout().flush().unwrap();
+        };
+        respond(serde_json::json!({"ok":{"ready":true}}));
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        for line in lines.take(128) {
+            let request: serde_json::Value = serde_json::from_str(&line.unwrap()).unwrap();
+            let action = request["action"].as_str().unwrap_or_default();
+            let result: R<serde_json::Value> = runtime.block_on(async {
+                match action {
+                    "save" => {
+                        save_credential(
+                            app.state(),
+                            request["credential"].clone(),
+                            Some("team".into()),
+                        )
+                        .await
+                    }
+                    "list" => {
+                        credentials(
+                            app.state(),
+                            request["profile_id"].as_str().unwrap().into(),
+                            Some("team".into()),
+                        )
+                        .await
+                    }
+                    "fill" => {
+                        fill_credential(
+                            app.state(),
+                            request["request"].clone(),
+                            Some("team".into()),
+                        )
+                        .await
+                    }
+                    _ => Err(ApiErr::coded(
+                        "fixture.invalidAction",
+                        "Unknown test action",
+                    )),
+                }
+            });
+            // Keep credential plaintext inside the same native process even
+            // in tests; the external driver needs only public list metadata.
+            respond(match result {
+                Ok(mut value) => {
+                    if action == "list" {
+                        if let Some(rows) = value.as_array_mut() {
+                            for row in rows {
+                                for field in ["username", "password", "totp", "notes"] {
+                                    row[field] = serde_json::Value::Null;
+                                }
+                            }
+                        }
+                    }
+                    serde_json::json!({"ok":value})
+                }
+                Err(error) => serde_json::json!({"err":{"code":error.code,"status":error.status}}),
+            });
+        }
+        runtime.block_on(revoke_team_autofill_for_profile(&state, None));
     }
     fn ids() -> (String, String, String, String) {
         (

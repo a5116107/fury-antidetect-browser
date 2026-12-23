@@ -5938,3 +5938,22 @@ sidecar相同，桌面b15748f3仅bundle标记UNK->NSS，最终包d9a34449，详P
 旧的全局模式兼容行为。CSV导入显式标记local。作用域单测、85项Desktop Rust测试、
 Clippy、Vite/Release构建及隔离Windows Chromium凭据验收通过；团队在线服务双客户端
 验收未在本轮重跑，不能据此声称团队部署完成。
+
+## 2026-12-24 AG15 最小团队权限的原生账号入口
+
+真实团队后台填充两OS两核通过后，沿原GTK两客户端注册／核对码／组织密钥交接
+验收发现：view+launch可读取metadata-only凭据并获单次服务授权，但唯一Logins
+所在的环境编辑器入口只对edit_profile／edit_fingerprint开放。仅检查Tauri命令
+和后端路由会漏掉该成员实际进不去的路径。有效红测为
+dist-win/ag15-team-fill-gtk-chromium-rights-red.log，不将之前开发壳／验证器首败
+当作产品权限证据。
+
+原环境行对同团队launch／reveal开放现有入口；无环境／指纹编辑权时只开放Logins，
+环境保存和其他页禁用，save派发前也返回。账号管理随RevealSecrets、填充随Launch，
+不把环境编辑权限等同秘密显示权限，不建第二个账号面板或库存。服务端／Agent
+实时权限、原Gecko受限启动拒绝与跨组织密钥边界保持。
+
+原GTK双核实际保存／metadata-only入口／默认独立确认／取消／准确一次写入零提交／
+撤权拒绝恢复／正常停止和真实密钥交接通过，原本地双核UI回归通过；详PM38.25.6。
+独立HTTP页面只回报匹配和事件计数，秘密未走网页消息、普通字段、日志或本地副本。
+AG15记partial而非完成；Windows原生、Chromium媒体及发行原验收继续保留。

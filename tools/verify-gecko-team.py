@@ -11,8 +11,11 @@ import io
 import json
 import os
 from pathlib import Path
+import queue
 import runpy
 import sqlite3
+import subprocess
+import threading
 import time
 import uuid
 import zipfile
@@ -23,6 +26,68 @@ HERE = Path(__file__).resolve().parent
 HELPERS = runpy.run_path(str(HERE / 'verify-front-proxy.py'))
 WS = runpy.run_path(str(HERE.parent / 'core/verify/cdp.py'))['WS']
 WAIT = runpy.run_path(str(HERE / 'verify-backup.py'))['wait']
+TEAM_FILL_TEST = 'commands::team_autofill_contract_tests::team_fill_consumes_one_sealed_password_through_the_native_agent_bridge'
+
+
+@contextlib.contextmanager
+def credential_consumer(executable, agent, base, actor, locks):
+    """Call the real Tauri commands without opening or automating a window."""
+    process = reader = None
+    completed = False
+    pending = queue.Queue()
+    with (agent.home / 'credential-consumer.log').open('wb') as log:
+        try:
+            process = subprocess.Popen([str(executable), '--exact', TEAM_FILL_TEST, '--nocapture'],
+                env={**agent.env, 'FURY_TEST_TEAM_FILL_RUNTIME': '1'}, stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, stderr=log, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            def read():
+                try:
+                    for line in process.stdout:
+                        _, marker, body = line.partition(b'FURY_TEAM_FILL_RESPONSE ')
+                        if marker:
+                            pending.put(body)
+                finally:
+                    pending.put(None)
+            reader = threading.Thread(target=read, name='credential-consumer-reader')
+            reader.start()
+            def request(value):
+                HELPERS['write_all'](process.stdin, (json.dumps(value) + '\n').encode())
+                process.stdin.flush()
+                raw = pending.get(timeout=45)
+                assert raw is not None, 'The windowless native credential consumer exited before its reply'
+                return json.loads(raw)
+            ready = request(dict(server=base, token=actor, locks=locks))
+            assert ready == dict(ok=dict(ready=True)), 'The real native command state is ready'
+            def call(action, *, code=None, status=None, **fields):
+                response = request(dict(action=action, **fields))
+                if code is not None or status is not None:
+                    assert 'err' in response, 'Expected the native team command to reject this action'
+                    if code is not None:
+                        assert response['err']['code'] == code, 'Native team rejection must identify the expected boundary'
+                    if status is not None:
+                        assert response['err']['status'] == status, 'Native team rejection must preserve the service status'
+                    return response['err']
+                assert 'ok' in response, 'The native team command rejected the fixture action: ' + str(response.get('err'))
+                return response['ok']
+            yield call
+            completed = True
+        finally:
+            if process:
+                with contextlib.suppress(BrokenPipeError):
+                    process.stdin.close()
+                try:
+                    process.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    process.terminate()
+                    process.wait(timeout=5)
+                    raise AssertionError('The owned native credential consumer did not exit on EOF') from None
+                finally:
+                    process.stdout.close()
+                    if reader:
+                        reader.join(timeout=5)
+                        assert not reader.is_alive(), 'The consumer pipe reader exits with its child'
+                if completed:
+                    assert process.returncode == 0, 'The owned native credential consumer test failed; inspect its fixture-only stderr'
 
 
 def assert_cookie_records(actual, expected):
@@ -83,7 +148,14 @@ def verify(api, owner, member, home, base, args):
     leases = []
     realm = home / 'gt'
     realm.mkdir()
+    credential_fixture = runpy.run_path(str(HERE / 'verify-mcp.py')) if getattr(args, 'credential_fill_consumer', None) else None
     with contextlib.ExitStack() as stack:
+        if credential_fixture and os.name != 'nt':
+            linux = runpy.run_path(str(HERE / 'verify-linux.py'))
+            keyring_log = (home / 'team-credential-keyring.log').open('wb')
+            stack.callback(keyring_log.close)
+            keyring = linux['start_secret_service'](keyring_log)
+            stack.callback(linux['stop_secret_service'], keyring)
         origin = HELPERS['origin']('203.0.113.42')
         class PendingWitness(origin.RequestHandlerClass):
             def do_GET(self):
@@ -113,8 +185,11 @@ def verify(api, owner, member, home, base, args):
                 super().do_GET()
         origin.RequestHandlerClass = PendingWitness
         stack.enter_context(HELPERS['serve'](origin))
-        exit_proxy = stack.enter_context(HELPERS['serve'](HELPERS['proxy'](
-            'exit-user', 'exit-secret', {'check.invalid:80': origin.server_address, 'addons.mozilla.org:443': ('addons.mozilla.org',443)})))
+        exit_routes = {'check.invalid:80': origin.server_address, 'addons.mozilla.org:443': ('addons.mozilla.org',443)}
+        if getattr(args, 'credential_fill_consumer', None):
+            witness = urllib.parse.urlsplit(stack.enter_context(credential_fixture['origin']()))
+            exit_routes.update({host + ':80': (witness.hostname, witness.port) for host in ('mcp.forms.invalid', 'mcp.peer.invalid')})
+        exit_proxy = stack.enter_context(HELPERS['serve'](HELPERS['proxy']('exit-user', 'exit-secret', exit_routes)))
         address = f'127.0.0.1:{exit_proxy.server_address[1]}'
         front = stack.enter_context(HELPERS['serve'](HELPERS['proxy'](
             'fixture-user', 'fixture-secret', {address: exit_proxy.server_address})))
@@ -238,10 +313,125 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
                 agent = HELPERS['Agent'](args.agent.resolve(), args.core.resolve(), local)
                 agents.append(agent)
                 agent.start()
+                if credential_fixture and os.name != 'nt':
+                    assert agent.call('vault.retry')['available'], 'The private Linux Secret Service must unlock this fixture Agent vault'
                 agent.call('network.front_proxy.set', dict(enabled=True, kind='http', host='127.0.0.1',
                     port=front.server_address[1], username='fixture-user', password='fixture-secret'))
             first, second = agents
             permissions(full)
+            if credential_fixture:
+                password = credential_fixture['CREDENTIAL_PASSWORD']
+                url = 'http://mcp.forms.invalid'
+                events = credential_fixture['CREDENTIAL_EVENTS']
+                with credential_consumer(args.credential_fill_consumer, first, base, token, {}) as owner_native:
+                    for engine, version in (('chromium', '158.0.8127.89'), ('firefox', core_version)):
+                        events.clear()
+                        trial = create('Native team password ' + engine)
+                        trial['overrides'] = dict(core_version=version)
+                        trial['start_urls'] = [url + '/credential-product']
+                        api('PATCH', f'/v1/profiles/{trial["id"]}', token, {key: trial[key] for key in
+                            ('name', 'notes', 'tags', 'status', 'timezone', 'languages', 'proxy_id', 'overrides', 'start_urls')})
+                        saved = dict(id='', profile_id=trial['id'], label='Synthetic team account', site=url,
+                            username='synthetic-team-user', password=password, totp=None, notes='fixture')
+                        saved['id'] = owner_native('save', credential=saved)['id']
+                        # Launch retains the original Gecko qualification: restrictive
+                        # autofill-only startup is not enabled by this live-rights test.
+                        permissions(full)
+                        _, held = launch(second, member['token'], trial)
+                        with credential_consumer(args.credential_fill_consumer, second, base, member['token'],
+                                {trial['id']: held['lock_token']}) as member_native:
+                            permissions(['view', 'launch'])
+                            def metadata():
+                                rows = member_native('list', profile_id=trial['id'])
+                                row = next(row for row in rows if row['id'] == saved['id'])
+                                assert row['autofill_only'] and row['password'] is None and row['username'] is None and row['totp'] is None
+                                assert not {'payload_enc', 'wrapped_dek'}.intersection(row)
+                                return {key: row[key] for key in ('id', 'revision', 'site')}
+                            current = metadata()
+                            def page():
+                                return second.call('page.read', dict(id=trial['id']))
+                            def click(label):
+                                snapshot = page()
+                                element = next(row['n'] for row in snapshot['elements'] if row['label'] == label)
+                                return second.call('page.click', dict(id=trial['id'], element=element))
+                            def load():
+                                second.call('page.navigate', dict(id=trial['id'], url=url + '/credential-product'))
+                                WAIT(lambda: any(row['label'] == 'Focus password' for row in page()['elements']), 'Actual credential witness document', 15)
+                                click('Focus password')
+                            def inspect():
+                                before = len(events)
+                                click('Inspect credential state')
+                                observed = WAIT(lambda: next((row for row in events[before:] if row['kind'] == 'inspect'), None), 'Independent team website event witness', 10)
+                                assert observed['submits'] == observed['messages'] == observed['setterCalls'] == 0
+                                assert observed['isolated'] and observed['otherEmpty']
+                                return observed
+                            def prepare():
+                                tabs = member_native('fill', request=dict(id=trial['id'], command=dict(action='tabs')))
+                                target = next(tab for tab in tabs['tabs'] if tab['url'] == url + '/credential-product')
+                                context = dict(id=trial['id'], tab_id=target['id'], expected_run_id=tabs['run_id'], team_credential=current)
+                                preview = member_native('fill', request={**context, 'command': dict(action='prepare', credential_id=saved['id'])})
+                                assert preview['status'] == 'pending' and preview['origin'] == url and preview['frame'] == 'top'
+                                assert password not in json.dumps(preview)
+                                return context, preview
+                            def use(context, preview, **expected):
+                                request = {**context, 'command': dict(action='use', grant_id=preview['grant_id'], request_id=str(uuid.uuid4()), confirmed=True)}
+                                return member_native('fill', request=request, **expected), request
+                            load()
+                            context, preview = prepare()
+                            no_consent = {**context, 'command': dict(action='use', grant_id=preview['grant_id'], request_id=str(uuid.uuid4()), confirmed=False)}
+                            member_native('fill', request=no_consent, code='cred.fillArguments')
+                            filled, use_request = use(context, preview)
+                            assert filled['status'] == 'filled' and password not in json.dumps(filled)
+                            member_native('fill', request=use_request, code='cred.fillSpent')
+                            observed = inspect()
+                            assert observed['matches'] and observed['inputs'] == observed['changes'] == 1
+                            for label in ('Replace password', 'Other'):
+                                load(); context, preview = prepare()
+                                click(label)
+                                rejected, _ = use(context, preview)
+                                assert rejected['status'] == 'rejected'
+                                observed = inspect()
+                                assert observed['empty'] and observed['inputs'] == observed['changes'] == 0
+                            load(); context, preview = prepare()
+                            load()
+                            rejected, _ = use(context, preview)
+                            assert rejected['status'] == 'rejected' and inspect()['empty']
+                            load(); context, preview = prepare()
+                            revoke = {**context, 'command': dict(action='revoke', grant_id=preview['grant_id'])}
+                            assert member_native('fill', request=revoke)['status'] == 'revoked'
+                            use(context, preview, code='cred.fillSpent')
+                            assert inspect()['empty']
+                            load(); context, preview = prepare()
+                            owner_native('save', credential=saved)
+                            use(context, preview, status=409)
+                            assert inspect()['empty']
+                            current = metadata()
+                            load(); context, preview = prepare()
+                            permissions(['view'])
+                            use(context, preview, status=403)
+                            permissions(['view', 'launch'])
+                            use(context, preview, code='cred.fillSpent')
+                            assert inspect()['empty']
+                            load(); context, preview = prepare()
+                            recovered, _ = use(context, preview)
+                            assert recovered['status'] == 'filled'
+                            observed = inspect()
+                            assert observed['matches'] and observed['inputs'] == observed['changes'] == 1
+                            load(); context, preview = prepare()
+                            replacement = lease(token, trial, force=True)
+                            try:
+                                use(context, preview, status=409)
+                                assert inspect()['empty']
+                                assert trial['id'] in second.call('status')['running'], 'Lost credential authority does not close the browser'
+                                second.call('profile.stop', dict(id=trial['id']), error=True, not_code='ck.cleanupFailed')
+                            finally:
+                                release(token, trial, replacement)
+                            runtime = (second.home / 'runtime.log').read_text(encoding='utf-8', errors='replace')
+                            assert password not in runtime and 'synthetic-team-user' not in runtime
+                            assert second.call('credentials.list', dict(profile_id=trial['id'])) == [], 'Team filling creates no local credential copy'
+                        print(f'CREDENTIAL_FILL_TEAM_{engine.upper()}: PASS (real PG/service/Tauri save-list-prepare-use/decryption/Agent/headless core; metadata-only member; explicit confirmation; exact once input/change and zero submit/message/page setter; revision/node/focus/document/revoke/regrant/lost-lease fences; no local credential copy)', flush=True)
+                        permissions(full)
+                return
             if getattr(args, 'credential_tabs_only', False):
                 for engine, version in (('CHROMIUM', '158.0.8127.89'), ('FIREFOX', core_version)):
                     trial = create('Credential tabs ' + engine)
