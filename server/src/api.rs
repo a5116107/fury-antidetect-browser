@@ -4481,38 +4481,48 @@ pub struct LockRequest {
     force: bool,
 }
 
-async fn acquire_lock(
-    mut db: auth::Db,
-    Path(profile_id): Path<Uuid>,
-    Json(req): Json<LockRequest>,
-) -> ApiResult<Json<AcquireLockResponse>> {
-    // Copied out so that reading it does not borrow the connection: a
-    // handler needs both in the same expression constantly.
-    let caller = db.caller;
-
-    let perms = rbac_guard::permissions_for_profile(db.as_mut(), caller.user_id, profile_id).await?;
+async fn require_launch_authority(
+    conn: &mut sqlx::PgConnection,
+    caller: &Caller,
+    headers: &HeaderMap,
+    profile_id: Uuid,
+    force: bool,
+) -> ApiResult<PermSet> {
+    auth::require_live_session(conn, caller, headers).await?;
+    let perms = rbac_guard::permissions_for_profile(conn, caller.user_id, profile_id).await?;
     if perms == PermSet::NONE {
         return Err(ApiError::NotFound);
     }
     if !perms.has(Perm::Launch) {
         return Err(ApiError::Denied(Perm::Launch));
     }
-    if req.force && !perms.has(Perm::ManageAccess) {
+    if force && !perms.has(Perm::ManageAccess) {
         return Err(ApiError::Denied(Perm::ManageAccess));
     }
+    Ok(perms)
+}
+
+async fn acquire_lock(
+    mut db: auth::Db,
+    Path(profile_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(req): Json<LockRequest>,
+) -> ApiResult<Json<AcquireLockResponse>> {
+    // Copied out so that reading it does not borrow the connection: a
+    // handler needs both in the same expression constantly.
+    let caller = db.caller;
+
+    require_launch_authority(db.as_mut(), &caller, &headers, profile_id, req.force).await?;
 
     let mut tx = db.begin().await?;
     sqlx::query("SELECT profile_identity_lock($1)").bind(profile_id).execute(&mut *tx).await?;
-    // Recheck after waiting for an in-flight identity operation.
-    let perms = rbac_guard::permissions_for_profile(&mut tx, caller.user_id, profile_id).await?;
-    if !perms.has(Perm::Launch) { return Err(ApiError::Denied(Perm::Launch)); }
-    if req.force && !perms.has(Perm::ManageAccess) { return Err(ApiError::Denied(Perm::ManageAccess)); }
+    // The identity wait may outlive the authenticated session or its grant.
+    require_launch_authority(&mut tx, &caller, &headers, profile_id, req.force).await?;
 
     // Assembled before the lock is taken. A lock held on a profile that turns
     // out to be unlaunchable is a profile nobody else can open for the next
     // ninety seconds, over a failure that was knowable up front.
     let mut spec = launch_spec(&mut tx, profile_id).await?;
-    spec.domain_lists = domain_lists_for(&mut tx, caller.user_id, profile_id).await?;
 
     let (raw, digest) = auth::new_token();
 
@@ -4563,6 +4573,7 @@ async fn acquire_lock(
         .fetch_optional(&mut *tx)
         .await?;
         let (email, machine) = holder.unwrap_or_default();
+        require_launch_authority(&mut tx, &caller, &headers, profile_id, req.force).await?;
         return Err(ApiError::Locked(
             json!({ "user_email": email, "machine_name": machine }),
         ));
@@ -4573,11 +4584,6 @@ async fn acquire_lock(
     }
     audit(&mut tx, &caller, "profile.launch", Some(profile_id),
           json!({ "machine": req.machine_name })).await?;
-
-    // The launching agent is told exactly how to harden the browser. Computed
-    // here rather than trusted from the client, because these flags are the
-    // technical half of "an operator cannot take the data home".
-    let restrictions = LaunchRestrictions::for_perms(perms);
 
     // Reported back so the agent knows when its heartbeat must land.
     let expires_at: (String,) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -4591,6 +4597,12 @@ async fn acquire_lock(
 
     let has_pending_cookies:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM profile_cookie_pending WHERE profile_id=$1 AND state IN ('queued','applying','needs_review'))")
         .bind(profile_id).fetch_one(&mut *tx).await?;
+    // Lease insertion and audit can both wait after the earlier check. A
+    // denial rolls them back together; a still-launchable narrowed grant must
+    // supply its current restrictions and domain policy, not the old ones.
+    spec.domain_lists = domain_lists_for(&mut tx, caller.user_id, profile_id).await?;
+    let perms = require_launch_authority(&mut tx, &caller, &headers, profile_id, req.force).await?;
+    let restrictions = LaunchRestrictions::for_perms(perms);
     tx.commit().await?;
     Ok(Json(AcquireLockResponse {
         has_pending_cookies,

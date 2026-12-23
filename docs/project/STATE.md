@@ -1,11 +1,11 @@
 # Project state
 <!-- resume:start -->
-Task: AG05/EW21 identity wait authority; AG15 Chromium open.
+Task: AG05 launch wait authority; team reset/AG15 Chromium open.
 Authorization: Continue; push origin/custom/main; preserve Docker/WSL/data.
-Verified: Win/Linux actual PG/HTTP wait-revocation PASS; Server80/80; Clippy/build both OS.
-Result: post-wait session/permission checks; denied profile/operation/audit writes=0.
-Evidence: PM§38.7.2.1; DECISIONS 2026-12-24; dist-win/identity-authority-*.
-Next: AG15 Chromium media/Windows native; AG05 team reset; remaining STATE gaps.
+Verified: Win/Linux real PG81/81; actual launch+identity HTTP PASS; Clippy/build both OS.
+Result: shared live launch authority; current restrictions/domain policy after waits.
+Evidence: PM§38.7.2.2; dist-win/identity-launch-*; prior identity checks retained.
+Next: AG05 team reset generation/old-client fence; AG15 Chromium/native; STATE gaps.
 Attempt: 1
 Wait: ext4 mount approval; Windows native UI deferred; Docker/WSL intact.
 Release: Operator grants mount/native window; developer owns remaining code/regressions.
@@ -50,7 +50,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
   PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
   AG01/02 Win/Linux native DevTools/export + same-core regressions pass (§§38.15.17–18);
   0304 one-shot native+OTP fix bothOS PASS(§38.15.19);team fill/wipe/final+AG04 open;4gates stay.
-- AG05 local adapters14/14 verified (§§38.7.2–3);team identity wait-authority PASS(§38.7.2.1). Independent reset consent,
+- AG05 local adapters14/14 verified (§§38.7.2–3);team identity/launch wait-authority PASS(§38.7.2.1–2). Independent reset consent,
   scope/receipt,failure restart fence;replay revoke/expiry/scope2OS(§38.7.4);EW21 kept.
   Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.
 - AG09 local tabs/fields/upload/network/console/HAR/client/cancel (§38.19.3) verified; Firefox
@@ -68,7 +68,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
   authorized package/install/rollback remain. Group/website/Cookie regressions
   (§§42–44.17), EW25 docs/build and platform/runner/bridge evidence (§§44.12–17)
   retained; stale comments/diagnostics removed. Agent strict0both
-  (Linux781/2 ignored, Win770/2); Desktop84/83; Server70/70 real-PG no skips
+  (Linux781/2 ignored, Win770/2); Desktop84/83; Server81/81 real-PG no skips
   (§38.28/§44.21); final two-client Win/Linux checks pass. Three serde_json findings
   fixed at1.0.157; curve/rsa audit observations remain.
 ## External observations and release conditions

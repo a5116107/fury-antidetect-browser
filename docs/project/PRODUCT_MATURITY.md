@@ -2761,6 +2761,46 @@ Linux完整套件原输出另存`dist-win/identity-authority-linux-tests.log`。
 SHA-256：Windows `31e553278a4c28d726e11bb95a593da15a664f22164bbd3376c4c6b492bf416b`；
 Linux `8c6fea25a2792a0d32aa9988038b9f86a56cbee497b6346a21f110ae542afa5c`。
 
+##### 38.7.2.2 团队启动等待后的授权与限制（2026-12-24）
+
+沿团队重置的原启动／租约依赖继续核对，复现时acquire_lock在identity锁后只重验
+Launch／ManageAccess；此后仍可等待profile_locks写入及审计，返回限制和域名清单
+来自等待前。认证时有效的会话也可能已在等待时撤销／过期。这是现有团队启动
+缺口，先闭合该前置边界；不以此代替跨设备擦除、代际屏障或旧客户端协商。
+
+- 原位复用require_live_session与有效权限解析，在identity等待后、租约写等待后
+  及最终提交前核验；普通启动仍需Launch，强制接管另需当前ManageAccess。
+  已失效会话返回401，失去必要权限沿既有403／404规则。拒绝事务保留原租约、
+  profile／身份回执／审计；失败也不返回其他持有人的详情或启动凭据。
+- 返回的LaunchRestrictions和域名清单使用全部写等待后的当前授权。收窄导出／
+  明文权限但仍有Launch时，成功返回当前限制而非旧的宽权限配置；正常启动、
+  既有锁冲突、显式强制接管、独立有效会话及identity竞争语义保持。
+- 真实非超级用户PostgreSQL／Axum与实际HTTP服务复现identity、租约和audit
+  等待期间的会话撤销、普通／OIDC过期、停用、Launch／ManageAccess撤销和
+  运行限制收窄；核对持久状态和独立会话。Windows／Linux聚焦、完整服务端
+  测试及严格Clippy／构建覆盖实际改动。只用自有临时夹具并finally回收，
+  无新权限、依赖、迁移、入口或UI；不部署、不改真实环境、不占物理输入。
+
+实际结果：基线完整Server套件80 passed／1 failed，新并发断言在已撤销会话后
+收到200而非401；原构建的真实HTTP同样复现。修复后Windows／Linux完整Server
+真实非超级用户PostgreSQL套件各81 passed／0 failed／0 ignored，没有数据库跳过。
+严格all-target Clippy和构建两端通过；实际启动两端当前Server、连接独立tmpfs
+PostgreSQL后，同一原HTTP验证器均退出0并输出IDENTITY_TEAM_LAUNCH_AUTHORITY、
+IDENTITY_TEAM_WAIT_AUTHORITY及IDENTITY_TEAM的PASS；普通／强制／冲突启动、
+会话撤销／两种过期／停用、Launch与接管权限撤销、最新限制／域名清单、拒绝
+后原租约／profile／身份回执／审计不变及独立会话正常接管全部通过。
+
+首次HTTP复验的业务断言已通过，但新增独立会话检查遗留活动租约，使夹具删
+项目得到409；已在原验证器按准确回执解锁并删除自有域名清单，PASS输出移至
+收尾成功后，再完整复验两端。Linux首次并行调用因同名Windows夹具仍活动而
+在创建资源前退出，保留该保护；改为顺序使用并验证finally回收，不更名规避。
+原红测／夹具收尾失败／保护退出及最终日志均留dist-win/identity-launch-*。
+两端Server及tmpfs容器已退出回收，无持久卷；既有Docker／WSL、安装版与真实
+数据未改。最终Server SHA-256：Windows
+`053125667c973482ee0cf32ef53e91a0c50dc3bf6873f24f532014e059d7de42`；Linux
+`00b239bc39d792a025c8cf1a2927df5601840069499017156a6bea7bd321f1d0`。
+此处闭合现有团队启动的授权缺口；团队跨设备重置和原57父项计数保持。
+
 #### 38.7.3 类型化缓存兼容适配合同（2026-12-18）
 
 沿原第6路由接入现有`api_cookie_command`及签名`site_plan/site_apply`，不另建清理器。

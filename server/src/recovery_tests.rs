@@ -510,6 +510,99 @@ async fn identity_rechecks_current_session_after_lock_waits() {
 }
 
 #[tokio::test]
+async fn launch_rechecks_authority_and_restrictions_after_database_waits() {
+    use futures_util::FutureExt;
+    let _guard = DB_LOCK.lock().await;
+    let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+    let result = std::panic::AssertUnwindSafe(async {
+        let f = autofill_fixture(&w).await;
+        let path = format!("/v1/profiles/{}/lock", f.profile);
+        sqlx::query("UPDATE org_members SET role='manager' WHERE user_id=$1::uuid AND org_id=$2::uuid")
+            .bind(MEMBER).bind(ORG_A).execute(&w.pool).await.unwrap();
+        let (status, list) = call(&w, "/v1/org/domain-lists", Some(&f.owner), Some(json!({
+            "name":"Current launch restrictions", "body":"blocked.example.test"
+        }))).await;
+        assert_eq!(status, StatusCode::OK);
+        let list = list["id"].as_str().unwrap();
+        for table in ["profile_identity_lock", "profile_locks", "audit_events"] {
+            for mode in ["normal", "force", "conflict"] {
+                if table=="audit_events" && mode=="conflict" { continue; }
+                for revoke in ["session", "expiry", "oidc_expiry", "disabled", "launch", "force", "harden"] {
+                    if revoke=="force" && mode!="force" { continue; }
+                    if revoke=="harden" && mode=="conflict" { continue; }
+                    let actor = login(&w, "m@example.com", PASSWORD).await.unwrap();
+                    let (status, _) = call(&w, &format!("/v1/projects/{}/grants", f.project), Some(&f.owner), Some(json!({
+                        "user_id":MEMBER, "permissions":["view","launch","export_cookies","reveal_secrets","manage_access"],
+                        "expires_at":null, "domain_lists":[]
+                    }))).await;
+                    assert_eq!(status, StatusCode::OK);
+                    let owner_lock = autofill_lock(&w, &f.profile, &f.owner, true).await;
+                    if mode=="normal" {
+                        let mut tx = w.pool.begin().await.unwrap();
+                        sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+                        sqlx::query("UPDATE profile_locks SET expires_at=clock_timestamp()-interval '1 second' WHERE profile_id=$1::uuid")
+                            .bind(&f.profile).execute(&mut *tx).await.unwrap();
+                        tx.commit().await.unwrap();
+                    }
+                    let read_state = || async {
+                        let mut tx = w.pool.begin().await.unwrap();
+                        sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+                        let state: Value = sqlx::query_scalar("SELECT jsonb_build_object('profiles',(SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM profiles p),'operations',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM profile_identity_operations o),'leases',(SELECT jsonb_agg(to_jsonb(l) ORDER BY profile_id) FROM profile_locks l),'audit',(SELECT count(*) FROM audit_events))")
+                            .fetch_one(&mut *tx).await.unwrap();
+                        tx.commit().await.unwrap();
+                        state
+                    };
+                    let before = read_state().await;
+                    let mut barrier = w.pool.begin().await.unwrap();
+                    sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *barrier).await.unwrap();
+                    match table {
+                        "profile_identity_lock" => { sqlx::query("SELECT profile_identity_lock($1::uuid)").bind(&f.profile).execute(&mut *barrier).await.unwrap(); }
+                        "profile_locks" => { sqlx::query("SELECT profile_id FROM profile_locks WHERE profile_id=$1::uuid FOR UPDATE").bind(&f.profile).execute(&mut *barrier).await.unwrap(); }
+                        _ => { sqlx::query("LOCK TABLE audit_events IN SHARE MODE").execute(&mut *barrier).await.unwrap(); }
+                    }
+                    let request = json!({"machine_id":"launch-wait", "machine_name":"Launch wait", "force":mode=="force"});
+                    let (response, ()) = tokio::join!(call(&w, &path, Some(&actor), Some(request)), async {
+                        wait_for_database_lock(&w, table).await;
+                        let hash = crate::auth::hash_token(&actor);
+                        match revoke {
+                            "session" => { sqlx::query("DELETE FROM sessions WHERE token_hash=$1").bind(&hash).execute(&mut *barrier).await.unwrap(); }
+                            "expiry" => { sqlx::query("UPDATE sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=$1").bind(&hash).execute(&mut *barrier).await.unwrap(); }
+                            "oidc_expiry" => { sqlx::query("UPDATE sessions SET oidc_expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=$1").bind(&hash).execute(&mut *barrier).await.unwrap(); }
+                            "disabled" => { sqlx::query("UPDATE users SET disabled_at=clock_timestamp() WHERE id=$1::uuid").bind(MEMBER).execute(&mut *barrier).await.unwrap(); }
+                            _ => {
+                                sqlx::query("UPDATE project_grants SET permissions=$1,domain_lists=$2 WHERE project_id=$3::uuid AND user_id=$4::uuid")
+                                    .bind(if revoke=="launch" {1_i64} else if revoke=="harden" && mode=="force" {515} else {3})
+                                    .bind(if revoke=="harden" {vec![list.parse::<uuid::Uuid>().unwrap()]} else {vec![]})
+                                    .bind(&f.project).bind(MEMBER).execute(&mut *barrier).await.unwrap();
+                            }
+                        }
+                        barrier.commit().await.unwrap();
+                    });
+                    if revoke=="harden" {
+                        assert_eq!(response.0, StatusCode::OK, "{mode}/{table} narrowed but launchable");
+                        assert_eq!(response.1["restrictions"], serde_json::to_value(fury_shared::rbac::LaunchRestrictions::for_perms(fury_shared::rbac::PermSet::operator())).unwrap());
+                        assert_eq!(response.1["spec"]["domain_lists"], json!([{"name":"Current launch restrictions","body":"blocked.example.test"}]));
+                        assert_ne!(response.1["lock_token"], owner_lock);
+                    } else {
+                        assert_eq!(response.0, if revoke=="launch" || revoke=="force" {StatusCode::FORBIDDEN} else {StatusCode::UNAUTHORIZED},
+                            "{mode}/{table} must recheck {revoke}");
+                        assert_eq!(read_state().await, before, "denied {mode}/{table}/{revoke} preserves original lease, profiles, receipts and audit");
+                        assert!(response.1.get("lock_token").is_none() && response.1.get("spec").is_none());
+                        assert!(!response.1.to_string().contains("a@example.com"));
+                    }
+                    sqlx::query("UPDATE users SET disabled_at=NULL WHERE id=$1::uuid").bind(MEMBER).execute(&w.pool).await.unwrap();
+                    // A distinct valid owner still launches normally; do not
+                    // reset all sessions to make an in-flight denial pass.
+                    autofill_lock(&w, &f.profile, &f.owner, true).await;
+                }
+            }
+        }
+    }).catch_unwind().await;
+    w.pool.close().await;
+    if let Err(error) = result { std::panic::resume_unwind(error); }
+}
+
+#[tokio::test]
 async fn credential_autofill_rechecks_session_and_permissions_after_waits() {
     let _guard = DB_LOCK.lock().await;
     for table in ["profile_locks","credentials","autofill_tokens"] {

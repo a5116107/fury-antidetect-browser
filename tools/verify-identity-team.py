@@ -32,7 +32,7 @@ def verify(api, owner, member, stranger, proxy, inspect):
             "POST",
             f"/v1/projects/{project}/grants",
             token,
-            dict(user_id=member["user_id"], permissions=rights, expires_at=None),
+            dict(user_id=member["user_id"], permissions=rights, expires_at=None, domain_lists=[]),
         )
 
     def prepare(actor=token, mode="replace"):
@@ -284,9 +284,13 @@ def verify(api, owner, member, stranger, proxy, inspect):
         "IDENTITY_TEAM_FAILURES: PASS (real lock/identity races; launch spec agrees with winner; later edit fences commit/restore; expiry; bounded recovery; actual schema rollback/retained data)",
         flush=True,
     )
+    domain_list = api("POST", "/v1/org/domain-lists", token, dict(
+        name="Current launch restrictions", body="blocked.example.test"
+    ))["id"]
     state_query = ("SELECT jsonb_build_object("
         "'profiles',(SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM profiles p),"
         "'operations',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM profile_identity_operations o),"
+        "'leases',(SELECT jsonb_agg(to_jsonb(l) ORDER BY profile_id) FROM profile_locks l),"
         "'audit',(SELECT count(*) FROM audit_events));")
     for table, action in [
         ("profile_identity_lock", "prepare"),
@@ -296,14 +300,37 @@ def verify(api, owner, member, stranger, proxy, inspect):
         ("profile_identity_lock", "commit_replay"),
         ("profile_identity_operations", "restore_replay"),
         ("audit_events", "copy"),
+        ("profile_identity_lock", "launch"),
+        ("profile_locks", "launch"),
+        ("audit_events", "launch"),
+        ("profile_locks", "force_launch"),
+        ("audit_events", "force_launch"),
+        ("profile_locks", "conflicting_launch"),
     ]:
-        for revoke in ("session", "permissions"):
-            grant(["view", "edit_fingerprint", "create_profile"])
+        launch_action = "launch" in action
+        revocations = ("session", "expiry", "oidc_expiry", "disabled", "permissions", "harden") if launch_action else ("session", "permissions")
+        if action == "force_launch":
+            revocations += ("force",)
+        for revoke in revocations:
+            if action == "conflicting_launch" and revoke == "harden":
+                continue
+            if launch_action:
+                inspect(f"UPDATE org_members SET role='manager' WHERE org_id='{owner['org_id']}' AND user_id='{member['user_id']}';")
+                grant(["view", "launch", "export_cookies", "reveal_secrets", "manage_access"])
+            else:
+                grant(["view", "edit_fingerprint", "create_profile"])
             actor = api("POST", "/v1/auth/login", body=dict(
                 email="member@example.test", password="fixture-password-strong-enough"
             ))["token"]
             request = None
-            if action == "prepare":
+            request_path = path
+            if launch_action:
+                request_path = f"/v1/profiles/{profile}/lock"
+                api("POST", request_path, token, dict(machine_id="original-holder", machine_name="Original holder", force=True))
+                if action == "launch":
+                    inspect(f"UPDATE profile_locks SET expires_at=clock_timestamp()-interval '1 second' WHERE profile_id='{profile}';")
+                request = dict(machine_id="launch-wait", machine_name="Launch wait", force=action == "force_launch")
+            elif action == "prepare":
                 request = dict(action="prepare", request=dict(
                     request_id=str(uuid.uuid4()), mode="replace", copy=None
                 ))
@@ -332,6 +359,8 @@ def verify(api, owner, member, stranger, proxy, inspect):
             elif table == "profile_identity_operations":
                 operation = str(uuid.UUID(request["request"]["operation_id"]))
                 lock = f"SELECT id FROM profile_identity_operations WHERE id='{operation}' FOR UPDATE;"
+            elif table == "profile_locks":
+                lock = f"SELECT profile_id FROM profile_locks WHERE profile_id='{profile}' FOR UPDATE;"
             else:
                 lock = "LOCK TABLE audit_events IN SHARE MODE;"
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
@@ -341,19 +370,27 @@ def verify(api, owner, member, stranger, proxy, inspect):
                     while inspect(f"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND state='active' AND wait_event='PgSleep' AND query LIKE '%{marker}%');") != "t":
                         assert time.monotonic() < deadline and not barrier.done(), "Owned identity barrier readiness"
                         time.sleep(.05)
-                    waiting = pool.submit(api, "GET" if action == "status" else "POST", path, actor, request, 401 if revoke == "session" else 403)
+                    expected = 200 if revoke == "harden" else 403 if revoke in ("permissions", "force") else 401
+                    waiting = pool.submit(api, "GET" if action == "status" else "POST", request_path, actor, request, expected)
                     deadline = time.monotonic() + 8
                     while inspect(f"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND usename='fury_fixture' AND wait_event_type='Lock' AND position('{table}' in query)>0);") != "t":
                         assert time.monotonic() < deadline and not waiting.done(), "HTTP identity request must actually wait after authentication"
                         time.sleep(.05)
-                    if revoke == "session":
+                    if revoke in ("session", "expiry", "oidc_expiry"):
                         digest = hashlib.sha256(actor.encode()).hexdigest()
-                        inspect(f"DELETE FROM sessions WHERE token_hash=decode('{digest}','hex');")
+                        if revoke == "session":
+                            inspect(f"DELETE FROM sessions WHERE token_hash=decode('{digest}','hex');")
+                        else:
+                            column = "oidc_expires_at" if revoke == "oidc_expiry" else "expires_at"
+                            inspect(f"UPDATE sessions SET {column}=clock_timestamp()-interval '1 second' WHERE token_hash=decode('{digest}','hex');")
+                    elif revoke == "disabled":
+                        inspect(f"UPDATE users SET disabled_at=clock_timestamp() WHERE id='{member['user_id']}';")
                     else:
                         # Copy must retain EditFingerprint but independently
                         # lose CreateProfile, including the final write check.
-                        bits = 9 if action == "copy" else 1
-                        inspect(f"UPDATE project_grants SET permissions={bits} WHERE project_id='{project}' AND user_id='{member['user_id']}';")
+                        bits = (515 if action == "force_launch" else 3) if revoke == "harden" else 3 if revoke == "force" else 9 if action == "copy" else 1
+                        lists = f",domain_lists=ARRAY['{domain_list}'::uuid]" if revoke == "harden" else ""
+                        inspect(f"UPDATE project_grants SET permissions={bits}{lists} WHERE project_id='{project}' AND user_id='{member['user_id']}';")
                 finally:
                     assert inspect(f"SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND query LIKE '%{marker}%';") == "t"
                     cancelled = False
@@ -362,12 +399,27 @@ def verify(api, owner, member, stranger, proxy, inspect):
                     except AssertionError:
                         cancelled = True
                     assert cancelled, "Owned barrier was explicitly released, not timed out"
-                waiting.result(timeout=8)
-            assert inspect(state_query) == before, "Denied HTTP request rolls back profile, operation and audit writes"
+                try:
+                    result = waiting.result(timeout=8)
+                except AssertionError as error:
+                    raise AssertionError(f"{action}/{table}/{revoke}: {error}") from error
+            if revoke == "harden":
+                assert all(result["restrictions"].values()), "Current restricted grant, not pre-wait export/reveal rights"
+                assert result["spec"]["domain_lists"] == [dict(name="Current launch restrictions", body="blocked.example.test")], "Current domain policy, not the pre-wait list"
+            else:
+                assert inspect(state_query) == before, "Denied HTTP request rolls back profiles, operations, leases and audit writes"
+                assert "lock_token" not in result and "spec" not in result and "owner@example.test" not in str(result)
+            if launch_action:
+                inspect(f"UPDATE users SET disabled_at=NULL WHERE id='{member['user_id']}';")
+                valid_grant = api("POST", f"/v1/profiles/{profile}/lock", token, dict(machine_id="valid-owner", machine_name="Valid owner", force=True))
+                api("POST", f"/v1/profiles/{profile}/unlock", token, dict(lock_token=valid_grant["lock_token"]))
+                inspect(f"UPDATE org_members SET role='member' WHERE org_id='{owner['org_id']}' AND user_id='{member['user_id']}';")
             grant(["view", "edit_fingerprint", "create_profile"])
             assert api("GET", path, member_token)["version"] == api("GET", path, token)["version"], "Independent sessions retain ordinary access"
-    print("IDENTITY_TEAM_WAIT_AUTHORITY: PASS (actual HTTP/PG; identity/profile/operation/audit waits; session and fingerprint/create revocation; status/replays; zero denied mutations)", flush=True)
     api("DELETE", f"/v1/projects/{project}", token)
+    api("DELETE", f"/v1/org/domain-lists/{domain_list}", token)
+    print("IDENTITY_TEAM_WAIT_AUTHORITY: PASS (actual HTTP/PG; identity/profile/operation/audit waits; session and fingerprint/create revocation; status/replays; zero denied mutations)", flush=True)
+    print("IDENTITY_TEAM_LAUNCH_AUTHORITY: PASS (actual HTTP/PG; identity/lease/audit waits; normal/forced/conflicting launch; revocation/expiry/disabled; current restrictions and domain lists; zero denied mutations)", flush=True)
     print(
         "IDENTITY_TEAM: PASS (actual PG/RLS; read-only preview; actor/tenant isolation; narrow fingerprint/create rights; revoke; 8-way one receipt; restore replay; clean copy; real launch lock)",
         flush=True,
