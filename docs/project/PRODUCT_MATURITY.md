@@ -2724,6 +2724,43 @@ Cookie仍沿同一profile锁。Unix.parentlock拒绝链接并O_NOFOLLOW打开；
 全部新增浏览器／私有会话／PG夹具退出回收，失败测试根683736B已在进程退出后回收；
 修复了该测试失败时先关闭Store的回收路径。宿主此前拒绝的历史对象继续原位保留。
 
+##### 38.7.2.1 团队身份操作等待后的会话与权限（2026-12-24）
+
+接续原AG05／EW21，不开放尚未验收的团队整份数据重置。现有团队identity接口
+在认证后会等待identity advisory、profile或operation行锁；原会话可能在等待时
+被撤销，初次认证不再代表返回或提交时仍有权。原位复用require_live_session和
+authority，在实际等待后及事务提交前核验当前会话、View／EditFingerprint，
+copy另核验CreateProfile；读回和已完成回执重放也受同一边界约束。失败保持
+原seed、配置、操作记录和审计，不重复写入；普通预览／替换／副本／恢复与幂等
+行为保持，身份／租约与过期合同不放宽，不新增认证器、权限或迁移。
+
+以自有非超级用户PostgreSQL和真实Axum路由，先复现认证后锁等待中撤销仍成功，
+再覆盖共享identity锁、profile／operation行锁与审计写等待，分别撤销会话、
+收窄权限；独立有效会话和正常回执仍可使用。实际HTTP服务复验原identity旅程，
+两平台聚焦／完整服务端测试、严格Clippy及构建按影响核对；不启动前台窗口、
+不改Docker／WSL服务、安装版或正式数据库。最小失败与通过日志留原dist-win；
+自有tmpfs容器和进程finally回收。此为既有权限缺口修复，不代表跨设备重置完成。
+
+实际结果（12-24）：首次真实PostgreSQL锁等待红测在会话撤销后仍得到HTTP 200，
+期望401；原失败见`dist-win/identity-authority-windows-red-runtime.log`。修复后
+Windows和Linux完整Server／真实非超级用户PG套件各80 passed／0 failed／0 ignored；Windows
+及Linux各自启动当前构建Server、连接自有tmpfs PostgreSQL并沿真实identity HTTP
+路由复验锁等待、session／permission撤销、预览／提交／恢复／回执重放，均输出
+`IDENTITY_TEAM_WAIT_AUTHORITY: PASS`且读回确认profile、操作记录和审计零改动。
+Windows严格Clippy／构建通过；Linux严格Clippy／构建及Python E9/F、AST、diff检查
+通过。Linux实际HTTP命令：
+
+```sh
+docker exec fury-linux-verify python3 -B tools/verify-profile-metadata-team.py --server /cache/target/debug/fury-server --identity-only
+```
+
+修复前的真实HTTP红测返回200，独立保留于
+`identity-authority-http-windows-red.log`；修复并重建当前源码后，两个平台均通过。
+所有本轮Server进程及tmpfs PostgreSQL容器已回收，无持久卷；Docker／WSL与其他容器未动。
+Linux完整套件原输出另存`dist-win/identity-authority-linux-tests.log`。最终Server
+SHA-256：Windows `31e553278a4c28d726e11bb95a593da15a664f22164bbd3376c4c6b492bf416b`；
+Linux `8c6fea25a2792a0d32aa9988038b9f86a56cbee497b6346a21f110ae542afa5c`。
+
 #### 38.7.3 类型化缓存兼容适配合同（2026-12-18）
 
 沿原第6路由接入现有`api_cookie_command`及签名`site_plan/site_apply`，不另建清理器。

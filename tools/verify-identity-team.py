@@ -3,6 +3,8 @@
 """Identity protocol observations, inside the existing disposable team fixture."""
 
 import concurrent.futures
+import hashlib
+import time
 import uuid
 
 
@@ -282,6 +284,89 @@ def verify(api, owner, member, stranger, proxy, inspect):
         "IDENTITY_TEAM_FAILURES: PASS (real lock/identity races; launch spec agrees with winner; later edit fences commit/restore; expiry; bounded recovery; actual schema rollback/retained data)",
         flush=True,
     )
+    state_query = ("SELECT jsonb_build_object("
+        "'profiles',(SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM profiles p),"
+        "'operations',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM profile_identity_operations o),"
+        "'audit',(SELECT count(*) FROM audit_events));")
+    for table, action in [
+        ("profile_identity_lock", "prepare"),
+        ("profiles", "status"),
+        ("profile_identity_operations", "commit"),
+        ("audit_events", "restore"),
+        ("profile_identity_lock", "commit_replay"),
+        ("profile_identity_operations", "restore_replay"),
+        ("audit_events", "copy"),
+    ]:
+        for revoke in ("session", "permissions"):
+            grant(["view", "edit_fingerprint", "create_profile"])
+            actor = api("POST", "/v1/auth/login", body=dict(
+                email="member@example.test", password="fixture-password-strong-enough"
+            ))["token"]
+            request = None
+            if action == "prepare":
+                request = dict(action="prepare", request=dict(
+                    request_id=str(uuid.uuid4()), mode="replace", copy=None
+                ))
+            elif action != "status":
+                plan = prepare(actor, "copy" if action == "copy" else "replace")
+                command = dict(action="commit", request=confirm(plan))
+                if action in ("commit", "copy"):
+                    request = command
+                else:
+                    applied = api("POST", path, actor, command)
+                    if action == "commit_replay":
+                        request = command
+                    else:
+                        request = dict(action="restore", request=dict(
+                            operation_id=applied["operation_id"],
+                            expected_version=applied["version"], ack=True
+                        ))
+                        if action == "restore_replay":
+                            api("POST", path, actor, request)
+            before = inspect(state_query)
+            marker = "fury_identity_authority_" + uuid.uuid4().hex
+            if table == "profile_identity_lock":
+                lock = f"SELECT profile_identity_lock('{profile}');"
+            elif table == "profiles":
+                lock = f"SELECT id FROM profiles WHERE id='{profile}' FOR UPDATE;"
+            elif table == "profile_identity_operations":
+                operation = str(uuid.UUID(request["request"]["operation_id"]))
+                lock = f"SELECT id FROM profile_identity_operations WHERE id='{operation}' FOR UPDATE;"
+            else:
+                lock = "LOCK TABLE audit_events IN SHARE MODE;"
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                barrier = pool.submit(inspect, f"BEGIN; {lock} SELECT pg_sleep(30) /* {marker} */; COMMIT;")
+                try:
+                    deadline = time.monotonic() + 8
+                    while inspect(f"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND state='active' AND wait_event='PgSleep' AND query LIKE '%{marker}%');") != "t":
+                        assert time.monotonic() < deadline and not barrier.done(), "Owned identity barrier readiness"
+                        time.sleep(.05)
+                    waiting = pool.submit(api, "GET" if action == "status" else "POST", path, actor, request, 401 if revoke == "session" else 403)
+                    deadline = time.monotonic() + 8
+                    while inspect(f"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND usename='fury_fixture' AND wait_event_type='Lock' AND position('{table}' in query)>0);") != "t":
+                        assert time.monotonic() < deadline and not waiting.done(), "HTTP identity request must actually wait after authentication"
+                        time.sleep(.05)
+                    if revoke == "session":
+                        digest = hashlib.sha256(actor.encode()).hexdigest()
+                        inspect(f"DELETE FROM sessions WHERE token_hash=decode('{digest}','hex');")
+                    else:
+                        # Copy must retain EditFingerprint but independently
+                        # lose CreateProfile, including the final write check.
+                        bits = 9 if action == "copy" else 1
+                        inspect(f"UPDATE project_grants SET permissions={bits} WHERE project_id='{project}' AND user_id='{member['user_id']}';")
+                finally:
+                    assert inspect(f"SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND query LIKE '%{marker}%';") == "t"
+                    cancelled = False
+                    try:
+                        barrier.result(timeout=8)
+                    except AssertionError:
+                        cancelled = True
+                    assert cancelled, "Owned barrier was explicitly released, not timed out"
+                waiting.result(timeout=8)
+            assert inspect(state_query) == before, "Denied HTTP request rolls back profile, operation and audit writes"
+            grant(["view", "edit_fingerprint", "create_profile"])
+            assert api("GET", path, member_token)["version"] == api("GET", path, token)["version"], "Independent sessions retain ordinary access"
+    print("IDENTITY_TEAM_WAIT_AUTHORITY: PASS (actual HTTP/PG; identity/profile/operation/audit waits; session and fingerprint/create revocation; status/replays; zero denied mutations)", flush=True)
     api("DELETE", f"/v1/projects/{project}", token)
     print(
         "IDENTITY_TEAM: PASS (actual PG/RLS; read-only preview; actor/tenant isolation; narrow fingerprint/create rights; revoke; 8-way one receipt; restore replay; clean copy; real launch lock)",

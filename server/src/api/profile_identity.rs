@@ -37,12 +37,13 @@ fn input(code: &'static str) -> ApiError {
 
 async fn authority(
     conn: &mut sqlx::PgConnection,
-    caller: Uuid,
-    organization: Uuid,
+    caller: &auth::Caller,
+    headers: &axum::http::HeaderMap,
     id: Uuid,
     copying: bool,
 ) -> ApiResult<()> {
-    let permissions = rbac_guard::permissions_for_profile(conn, caller, id).await?;
+    auth::require_live_session(conn, caller, headers).await?;
+    let permissions = rbac_guard::permissions_for_profile(conn, caller.user_id, id).await?;
     if !permissions.has(Perm::View) {
         return Err(ApiError::NotFound);
     }
@@ -50,7 +51,7 @@ async fn authority(
         "SELECT EXISTS(SELECT 1 FROM profiles WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)",
     )
     .bind(id)
-    .bind(organization)
+    .bind(caller.org_id)
     .fetch_one(&mut *conn)
     .await?;
     if !own {
@@ -108,13 +109,18 @@ async fn next_order(conn: &mut sqlx::PgConnection, id: Uuid, actor: Uuid) -> Api
         .bind(id).bind(actor).fetch_one(conn).await?)
 }
 
-async fn status(mut db: auth::Db, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+async fn status(
+    mut db: auth::Db,
+    Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
+) -> ApiResult<Json<serde_json::Value>> {
     let caller = db.caller;
     let mut tx = db.begin().await?;
-    authority(&mut tx, caller.user_id, caller.org_id, id, false).await?;
+    authority(&mut tx, &caller, &headers, id, false).await?;
     let current = snapshot(&mut tx, id).await?;
     let rows:Vec<(SqlJson<Record>,)>=sqlx::query_as("SELECT record FROM profile_identity_operations WHERE profile_id=$1 AND actor_id=$2 ORDER BY operation_order DESC,id DESC LIMIT 40")
         .bind(id).bind(caller.user_id).fetch_all(&mut *tx).await?;
+    authority(&mut tx, &caller, &headers, id, false).await?;
     tx.commit().await?;
     Ok(Json(
         json!({"version":current.version(),"seed":current.seed,"records":rows.into_iter().map(|r|r.0.0).collect::<Vec<_>>()}),
@@ -125,6 +131,7 @@ async fn change(
     State(state): State<Arc<AppState>>,
     mut db: auth::Db,
     Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
     Json(change): Json<Change>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let caller = db.caller;
@@ -138,12 +145,15 @@ async fn change(
         ensure_room_for_profiles(&mut db, &state.limits, 1).await?;
     }
     let mut tx = db.begin().await?;
-    authority(&mut tx, caller.user_id, caller.org_id, id, false).await?;
+    authority(&mut tx, &caller, &headers, id, false).await?;
     sqlx::query("SELECT profile_identity_lock($1)")
         .bind(id)
         .execute(&mut *tx)
         .await?;
     let current = snapshot(&mut tx, id).await?;
+    // Both the identity lock and the profile row can outlive the caller's
+    // session or grant. No prepared plan or replay bypasses this check.
+    authority(&mut tx, &caller, &headers, id, false).await?;
     let locked: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM profile_locks WHERE profile_id=$1 AND expires_at>now())",
     )
@@ -160,8 +170,8 @@ async fn change(
         request.validate().map_err(input)?;
         authority(
             &mut tx,
-            caller.user_id,
-            caller.org_id,
+            &caller,
+            &headers,
             id,
             request.mode == Mode::Copy,
         )
@@ -193,6 +203,7 @@ async fn change(
             .bind(order).bind(SqlJson(&value)).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM profile_identity_operations WHERE profile_id=$1 AND actor_id=$2 AND record->'result'='null'::jsonb AND id NOT IN (SELECT id FROM profile_identity_operations WHERE profile_id=$1 AND actor_id=$2 AND record->'result'='null'::jsonb ORDER BY operation_order DESC,id DESC LIMIT 20)")
             .bind(id).bind(caller.user_id).execute(&mut *tx).await?;
+        authority(&mut tx, &caller, &headers, id, value.plan.mode == Mode::Copy).await?;
         tx.commit().await?;
         return Ok(Json(
             serde_json::to_value(value).map_err(anyhow::Error::from)?,
@@ -206,8 +217,8 @@ async fn change(
     let mut value = record(&mut tx, id, caller.user_id, &request.operation_id).await?;
     authority(
         &mut tx,
-        caller.user_id,
-        caller.org_id,
+        &caller,
+        &headers,
         id,
         value.plan.mode == Mode::Copy,
     )
@@ -329,6 +340,9 @@ async fn change(
         json!({"operation_id":value.plan.operation_id,"mode":value.plan.mode,"target_id":target}),
     )
     .await?;
+    // Record and audit writes can also wait. A revoked request rolls back its
+    // complete transaction instead of publishing a seed or recovery receipt.
+    authority(&mut tx, &caller, &headers, id, value.plan.mode == Mode::Copy).await?;
     tx.commit().await?;
     Ok(Json(json!(receipt)))
 }

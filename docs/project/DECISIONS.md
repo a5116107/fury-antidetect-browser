@@ -5957,3 +5957,13 @@ dist-win/ag15-team-fill-gtk-chromium-rights-red.log，不将之前开发壳／�
 撤权拒绝恢复／正常停止和真实密钥交接通过，原本地双核UI回归通过；详PM38.25.6。
 独立HTTP页面只回报匹配和事件计数，秘密未走网页消息、普通字段、日志或本地副本。
 AG15记partial而非完成；Windows原生、Chromium媒体及发行原验收继续保留。
+
+## 2026-12-24 AG05/EW21 identity authority after lock waits
+
+The team identity HTTP route authenticated the session before waiting on the shared identity advisory lock, then used that stale caller snapshot through profile/operation reads and writes. A real non-superuser PostgreSQL test held the lock, revoked the request session after pg_stat_activity confirmed the HTTP wait, and reproduced HTTP 200 where 401 was required. Permission removal after a lock wait was the corresponding 403 case. No real application data was used.
+
+Reused the existing `require_live_session` plus effective `View`/`EditFingerprint` checks after the advisory/profile wait, after operation-row reads, before returning a prepared plan/replay, after audit writes and before commit; copy additionally rechecks `CreateProfile`. Status/replay paths use the same live-session boundary. A denied transaction leaves the profile, operation record and audit count unchanged. No migration, permission, scope, UI or team-reset behavior changed.
+
+Windows and Linux real PostgreSQL Server suites each ran 80 tests: 80 passed, 0 failed, 0 ignored. Both built Server processes against owned tmpfs PostgreSQL also passed the actual HTTP identity route wait/revoke matrix (`IDENTITY_TEAM_WAIT_AUTHORITY: PASS`); strict Clippy/build passed on both OSes. Ruff E9/F, Python AST, diff check, and removal of all references to the old autofill-only lock helper passed. The pre-fix HTTP baseline returned 200; after the in-place fix and rebuilding, both current-source Server processes passed. Red/green observations are retained under `dist-win/identity-authority-*`.
+
+Owned fixture containers exited and were removed without volumes. Other Docker containers and WSL remained running. This closes only the identity wait-authority code gap; AG05 remains partial because team-wide reset and other original dependencies remain, EW21 retains its documented Firefox scope, and AG15 Chromium media still awaits the protected ext4 source mount. Global total remains 57 = 30 verified / 20 partial / 7 pending.

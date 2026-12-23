@@ -1,15 +1,14 @@
 # Project state
 <!-- resume:start -->
-Task: AG15 team fill; global closure.
-Authorization: Continue; push origin/custom/main; protect Docker/WSL/data.
-Verified: Win/Linux headless team fill; private GTK both cores: entry/confirm/key handoff PASS; local UI regression PASS.
-Result: exact-one writes and confirmation/replay/revision/node/focus/document/revoke/regrant/lost-lease fences PASS.
-Evidence: PM§38.25.6; dist-win/ag15-team-fill-*; Desktop89/88, Clippy, fixtures93.
-Next: AG15 Chromium media/Windows native; package after qualification; remaining STATE gaps.
-Attempt: 8
+Task: AG05/EW21 identity wait authority; AG15 Chromium open.
+Authorization: Continue; push origin/custom/main; preserve Docker/WSL/data.
+Verified: Win/Linux actual PG/HTTP wait-revocation PASS; Server80/80; Clippy/build both OS.
+Result: post-wait session/permission checks; denied profile/operation/audit writes=0.
+Evidence: PM§38.7.2.1; DECISIONS 2026-12-24; dist-win/identity-authority-*.
+Next: AG15 Chromium media/Windows native; AG05 team reset; remaining STATE gaps.
+Attempt: 1
 Wait: ext4 mount approval; Windows native UI deferred; Docker/WSL intact.
 Release: Operator grants mount/native window; developer owns remaining code/regressions.
-
 Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),delete blocked before execution;releases;no retry.UnknownDec6 retained.
 <!-- resume:end -->
 ## Goal and original accepted totals
@@ -51,7 +50,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
   PASS (§38.15.11); unsupported restrictions rejected before network/profile writes.
   AG01/02 Win/Linux native DevTools/export + same-core regressions pass (§§38.15.17–18);
   0304 one-shot native+OTP fix bothOS PASS(§38.15.19);team fill/wipe/final+AG04 open;4gates stay.
-- AG05 local adapters14/14 verified (§§38.7.2–3): independent full-data reset consent,
+- AG05 local adapters14/14 verified (§§38.7.2–3);team identity wait-authority PASS(§38.7.2.1). Independent reset consent,
   scope/receipt,failure restart fence;replay revoke/expiry/scope2OS(§38.7.4);EW21 kept.
   Typed cache reuses qualified types; EW12/13, team reset and full acceptance open.
 - AG09 local tabs/fields/upload/network/console/HAR/client/cancel (§38.19.3) verified; Firefox

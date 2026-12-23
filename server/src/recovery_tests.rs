@@ -389,7 +389,7 @@ async fn credential_autofill_capacity_cleanup_and_single_consumer() {
     w.pool.close().await;
 }
 
-async fn wait_for_autofill_row_lock(w: &World, table: &str) {
+async fn wait_for_database_lock(w: &World, table: &str) {
     let deadline = tokio::time::Instant::now()+std::time::Duration::from_secs(5);
     loop {
         let waiting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user AND wait_event_type='Lock' AND position($1 in query)>0 AND pid<>pg_backend_pid())")
@@ -398,6 +398,115 @@ async fn wait_for_autofill_row_lock(w: &World, table: &str) {
         assert!(tokio::time::Instant::now()<deadline,"request did not reach the expected {table} lock wait");
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+}
+
+#[tokio::test]
+async fn identity_rechecks_current_session_after_lock_waits() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+    let f = autofill_fixture(&w).await;
+    let path = format!("/v1/profiles/{}/identity", f.profile);
+    for (table, actions) in [
+        ("profile_identity_lock", &["prepare", "prepare_replay", "commit", "commit_replay", "restore", "restore_replay", "copy"][..]),
+        ("profiles", &["status", "prepare", "commit", "restore"][..]),
+        ("profile_identity_operations", &["commit", "commit_replay", "restore", "restore_replay"][..]),
+        ("audit_events", &["commit", "restore", "copy"][..]),
+    ] {
+        for action in actions {
+            for revoke in ["session", "expiry", "oidc_expiry", "disabled", "permissions"] {
+                let actor = login(&w, "m@example.com", PASSWORD).await.unwrap();
+                let (status, _) = call(&w, &format!("/v1/projects/{}/grants", f.project), Some(&f.owner), Some(json!({
+                    "user_id":MEMBER, "permissions":["view","edit_fingerprint","create_profile"], "expires_at":null
+                }))).await;
+                assert_eq!(status, StatusCode::OK);
+                let preparation = json!({"action":"prepare", "request":{
+                    "request_id":uuid::Uuid::now_v7().to_string(),
+                    "mode":if *action=="copy" {"copy"} else {"replace"},
+                    "copy":if *action=="copy" {json!({"name":"Identity wait copy","proxy":true,"locale":true,"start_urls":false,"annotations":false})} else {Value::Null}
+                }});
+                let request = if *action=="status" {
+                    None
+                } else if *action=="prepare" {
+                    Some(preparation)
+                } else {
+                    let (status, plan) = call(&w, &path, Some(&actor), Some(preparation.clone())).await;
+                    assert_eq!(status, StatusCode::OK);
+                    let confirmation = json!({"operation_id":plan["plan"]["operation_id"],
+                        "expected_version":plan["plan"]["expected_version"], "ack":true});
+                    if *action=="prepare_replay" {
+                        Some(preparation)
+                    } else {
+                        let commit = json!({"action":"commit", "request":confirmation});
+                        if *action=="commit" || *action=="copy" {
+                            Some(commit)
+                        } else {
+                            let (status, applied) = call(&w, &path, Some(&actor), Some(commit.clone())).await;
+                            assert_eq!(status, StatusCode::OK);
+                            if *action=="commit_replay" {
+                                Some(commit)
+                            } else {
+                                let restore = json!({"action":"restore", "request":{
+                                    "operation_id":confirmation["operation_id"],
+                                    "expected_version":applied["version"], "ack":true
+                                }});
+                                if *action=="restore_replay" {
+                                    assert_eq!(call(&w, &path, Some(&actor), Some(restore.clone())).await.0, StatusCode::OK);
+                                }
+                                Some(restore)
+                            }
+                        }
+                    }
+                };
+                let read_state = || async {
+                    let mut tx = w.pool.begin().await.unwrap();
+                    sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(MEMBER).execute(&mut *tx).await.unwrap();
+                    let state: Value = sqlx::query_scalar("SELECT jsonb_build_object('profiles',(SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM profiles p),'operations',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM profile_identity_operations o))")
+                        .fetch_one(&mut *tx).await.unwrap();
+                    sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+                    let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events").fetch_one(&mut *tx).await.unwrap();
+                    tx.commit().await.unwrap();
+                    (state, audits)
+                };
+                let before = read_state().await;
+                let mut barrier = w.pool.begin().await.unwrap();
+                sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(MEMBER).execute(&mut *barrier).await.unwrap();
+                match table {
+                    "profile_identity_lock" => {
+                        sqlx::query("SELECT profile_identity_lock($1::uuid)").bind(&f.profile).execute(&mut *barrier).await.unwrap();
+                    }
+                    "profiles" => {
+                        sqlx::query("SELECT id FROM profiles WHERE id=$1::uuid FOR UPDATE").bind(&f.profile).execute(&mut *barrier).await.unwrap();
+                    }
+                    "profile_identity_operations" => {
+                        sqlx::query("SELECT id FROM profile_identity_operations WHERE id=$1::uuid FOR UPDATE")
+                            .bind(request.as_ref().unwrap()["request"]["operation_id"].as_str().unwrap()).execute(&mut *barrier).await.unwrap();
+                    }
+                    _ => { sqlx::query("LOCK TABLE audit_events IN SHARE MODE").execute(&mut *barrier).await.unwrap(); }
+                }
+                let (response, ()) = tokio::join!(call(&w, &path, Some(&actor), request), async {
+                    wait_for_database_lock(&w, table).await;
+                    let hash = crate::auth::hash_token(&actor);
+                    match revoke {
+                        "session" => { sqlx::query("DELETE FROM sessions WHERE token_hash=$1").bind(&hash).execute(&mut *barrier).await.unwrap(); }
+                        "expiry" => { sqlx::query("UPDATE sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=$1").bind(&hash).execute(&mut *barrier).await.unwrap(); }
+                        "oidc_expiry" => { sqlx::query("UPDATE sessions SET oidc_expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=$1").bind(&hash).execute(&mut *barrier).await.unwrap(); }
+                        "disabled" => { sqlx::query("UPDATE users SET disabled_at=clock_timestamp() WHERE id=$1::uuid").bind(MEMBER).execute(&mut *barrier).await.unwrap(); }
+                        _ => { sqlx::query("UPDATE project_grants SET permissions=1 WHERE project_id=$1::uuid AND user_id=$2::uuid")
+                            .bind(&f.project).bind(MEMBER).execute(&mut *barrier).await.unwrap(); }
+                    }
+                    barrier.commit().await.unwrap();
+                });
+                assert_eq!(response.0, if revoke=="permissions" {StatusCode::FORBIDDEN} else {StatusCode::UNAUTHORIZED},
+                    "{action} after {table} wait must recheck {revoke}: {}", response.1);
+                assert_eq!(read_state().await, before, "Denied {action}/{table}/{revoke} must leave profiles, operations and audit intact");
+                sqlx::query("UPDATE users SET disabled_at=NULL WHERE id=$1::uuid").bind(MEMBER).execute(&w.pool).await.unwrap();
+                // The independent owner session remains valid; only the exact
+                // in-flight request was denied, with no global session reset.
+                assert_eq!(call(&w, &path, Some(&f.owner), None).await.0, StatusCode::OK);
+            }
+        }
+    }
+    w.pool.close().await;
 }
 
 #[tokio::test]
@@ -426,7 +535,7 @@ async fn credential_autofill_rechecks_session_and_permissions_after_waits() {
                     sqlx::query("SELECT profile_id FROM profile_locks WHERE profile_id=$1::uuid FOR UPDATE").bind(&f.profile).execute(&mut *tx).await.unwrap();
                 }
                 let (response,())=tokio::join!(call(&w,&path,Some(&f.member),Some(request)),async{
-                    wait_for_autofill_row_lock(&w,table).await;
+                    wait_for_database_lock(&w,table).await;
                     if revoke=="session" {
                         sqlx::query("DELETE FROM sessions WHERE token_hash=$1").bind(crate::auth::hash_token(&f.member)).execute(&mut *tx).await.unwrap();
                     }else{
@@ -466,7 +575,7 @@ async fn credential_autofill_token_expiry_after_row_wait() {
     let (response, ()) = tokio::join!(call(&w, &path, Some(&f.member), Some(json!({
         "action":"consume", "lock_token":lock, "token":issued["token"]
     }))), async {
-        wait_for_autofill_row_lock(&w, "autofill_tokens").await;
+        wait_for_database_lock(&w, "autofill_tokens").await;
         sqlx::query("SELECT pg_sleep(GREATEST(0, EXTRACT(EPOCH FROM (expires_at-clock_timestamp())))::double precision + 0.025) FROM autofill_tokens WHERE token_hash=$1")
             .bind(&digest).execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
@@ -602,7 +711,7 @@ async fn credential_autofill_authority_restore_during_wait_fails_closed() {
             sqlx::query("SELECT token_hash FROM autofill_tokens WHERE credential_id=$1::uuid FOR UPDATE").bind(&f.credential).execute(&mut *tx).await.unwrap();
         }
         let (response,())=tokio::join!(call(&w,&path,Some(&f.member),Some(request)),async {
-            wait_for_autofill_row_lock(&w,table).await;
+            wait_for_database_lock(&w,table).await;
             for permissions in [json!(["view"]),json!(["view","launch"])] {
                 assert_eq!(call(&w,&format!("/v1/projects/{}/grants",f.project),Some(&f.owner),Some(json!({
                     "user_id":MEMBER,"permissions":permissions
