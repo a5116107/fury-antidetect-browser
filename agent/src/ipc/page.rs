@@ -84,6 +84,9 @@ impl Agent {
         let credential_request = if method == "credentials.fill" {
             Some(crate::browse::credential::Request::parse(&params)?)
         } else { None };
+        let team_credential_request = credential_request
+            .as_ref()
+            .is_some_and(crate::browse::credential::Request::is_team_request);
         if method == "page.form" {
             crate::browse::form::Request::parse(&params)?;
         }
@@ -121,7 +124,7 @@ impl Agent {
             );
         }
         let _operation = self.profile_operation(&id).await?;
-        let (run, ws, background, gecko, mut selection) = {
+        let (run, ws, background, gecko, mut selection, team_access) = {
             let mut running = self.running.lock().await;
             let alive = running
                 .get_mut(&id)
@@ -137,8 +140,17 @@ impl Agent {
                 ensure!(entry.server.is_none(), "page.localOnly");
                 request.validate(&entry.run_id)?;
             }
-            if matches!(method, "page.form" | "page.upload" | "page.network" | "page.console" | "page.har" | "credentials.fill") {
+            if matches!(method, "page.form" | "page.upload" | "page.network" | "page.console" | "page.har") {
                 ensure!(entry.server.is_none(), "page.localOnly");
+            }
+            if let Some(request) = &credential_request {
+                if !matches!(&request.command, crate::browse::credential::Command::Tabs {}) {
+                    if request.is_team_request() {
+                        ensure!(entry.server.is_some(), "cred.fillMissing");
+                    } else {
+                        ensure!(entry.server.is_none(), "cred.fillLocal");
+                    }
+                }
             }
             ensure!(
                 params["expected_run_id"]
@@ -153,8 +165,23 @@ impl Agent {
                 entry.background,
                 entry.gecko,
                 entry.tabs.clone(),
+                if team_credential_request {
+                    Some((
+                        entry.server.as_ref().map(|(server, _)| server.clone())
+                            .ok_or_else(|| anyhow::anyhow!("cred.fillMissing"))?,
+                        entry.lock_token.clone()
+                            .ok_or_else(|| anyhow::anyhow!("cred.fillMissing"))?,
+                    ))
+                } else {
+                    None
+                },
             )
         };
+        if let Some((server, lock_token)) = team_access.as_ref() {
+            // A webview-originated fill must still hold the live team launch
+            // lease and View+Launch permission at the Agent boundary.
+            super::launch_restrictions(Some(server), &id, Some(lock_token)).await?;
+        }
         let out = if let Some(request) = tab_request {
             let result = selection.execute(&ws, &request.command).await;
             if let Some(entry) = self

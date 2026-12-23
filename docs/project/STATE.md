@@ -1,11 +1,11 @@
 # Project state
 <!-- resume:start -->
-Task: Global maturity closure; credential origin routing fixed; EW23-26/AG15/AG17 remain.
+Task: Global maturity closure; AG15 service verified; native fill, EW23-26/AG17 remain.
 Authorization: Continue; commit/push origin/custom/main; preserve Docker/WSL and user data.
-Verified command: npm run app:build -- --no-bundle --ci; cargo test/clippy -p fury-desktop; tools/verify-mcp.py --credentials-only.
-Verified result: origin reaches credential list/save/fill/delete/TOTP; 85 Rust tests, Clippy, Vite and isolated Windows Chromium credential flow pass.
-Verification source: Tauri commands/API/Logins; tools/verify-mcp.py.
-Next action: Continue EW23-26/AG15/AG17 checks; this fix is committed/pushed as 3a9c6cf.
+Verified command: python -B tools/verify-profile-group-schema.py --server-tests; cargo clippy -p fury-server --all-targets -- -D warnings; Agent/Desktop suites and strict Clippy.
+Verified result: PG 79/0/0; Agent 773 passed/2 ignored; Desktop 87/0/0; Clippy passes. Native team journey untested.
+Verification source: §38.25.6; migration/API, Agent/Tauri, recovery and RLS fixture.
+Next action: Resume AG15 native team journey plus EW23-26/AG17 ready acceptance; keep WSL/core blocker scoped.
 Attempt: 3
 Blocker: Chromium158 core/src is an empty mountpoint; Ubuntu stopped while Docker runs.
 Blocker owner: Host/operator mounts source or clears WSL blocker.
@@ -63,15 +63,16 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
   EW24 editor zoom24/24 and selection4/4 both OS PASS (EW§44.22.1).
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
-  AG15 local one-shot fill bothOS/cores verified (§38.25.2); team trusted fill
-  depends AG01;Gecko media/Agent/config/nativeUI2OS verified (§38.25.3–5);Chromium open.
-- EW23–26 and AG17 require original integrated regressions, native platform matrix,
-  final dead-path/help/license cleanup and authorized package/install/rollback.
-  Group/website/Cookie regressions EW§§42–44.17; EW25 stale editor comments removed/build verified; old diagnostics removed.
-  Prior platform/runner/redundancy and bridge evidence stays §§44.12–17.
-  Agent strict0both;Linux781/2ignored,Win770/2ignored(§38.28);Desktop84/83 strict0,
-  Server70/70 real-PG pass without skips (§44.21); final two-client Win and Linux team checks pass.
-  Dependency audit retains curve/rsa observations; three serde_json findings fixed by1.0.157.
+  AG15 local fill bothOS/cores verified (§38.25.2); team service/migration verified
+  (§38.25.6; 79 PG tests, strict Clippy); native team fill remains open. Gecko
+  media/Agent/config/native UI bothOS verified (§38.25.3–5); Chromium journey open.
+- EW23–26/AG17: integrated regressions/native matrix, dead-path/help/license cleanup,
+  authorized package/install/rollback remain. Group/website/Cookie regressions
+  (§§42–44.17), EW25 docs/build and platform/runner/bridge evidence (§§44.12–17)
+  retained; stale comments/diagnostics removed. Agent strict0both
+  (Linux781/2 ignored, Win770/2); Desktop84/83; Server70/70 real-PG no skips
+  (§38.28/§44.21); final two-client Win/Linux checks pass. Three serde_json findings
+  fixed at1.0.157; curve/rsa audit observations remain.
 ## External observations and release conditions
 - PM03 operator completes actual supplier allowlist/quota/response/manual extraction
   and final two-hop egress. CP1–3 pass; CP4 real10-row timing needs operator repaste.

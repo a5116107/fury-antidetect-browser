@@ -31,11 +31,12 @@ function blank(profileId: string): Credential {
   };
 }
 
-type FillContext = { id: string; tab_id: string; expected_run_id: string };
+type TeamCredential = { id: string; revision: string; site: string };
+type FillContext = { id: string; tab_id: string; expected_run_id: string; team_credential?: TeamCredential };
 type FillPreview = { grant_id: string; origin: string; field: string; expires_at_ms: number };
 type FillTabs = { run_id: string; tabs: { id: string; title: string; url: string }[] };
 type FillStatus = "filled" | "unverified" | "result_unknown" | "rejected";
-type FillSession = { credential: string; account: string; targets: FillTabs | null; tab: string;
+type FillSession = { credential: string; account: string; team_credential?: TeamCredential; targets: FillTabs | null; tab: string;
   preview: FillPreview | null; confirmed: boolean; result: FillStatus | null };
 
 export function Logins({ profileId, origin }: { profileId: string; origin: Origin }) {
@@ -83,10 +84,18 @@ export function Logins({ profileId, origin }: { profileId: string; origin: Origi
 
   const openFill = async (c: Credential, button: HTMLButtonElement) => {
     if (fillInFlight.current) return;
+    let team_credential: TeamCredential | undefined;
+    if (!local) {
+      if (!c.revision || !c.site) {
+        setError(say({ code: "cred.fillChanged" }));
+        return;
+      }
+      team_credential = { id: c.id, revision: c.revision, site: c.site };
+    }
     const revision = ++fillRevision.current;
     returnFocus.current = button;
     setEditing(null); setError(null);
-    setFilling({ credential: c.id, account: c.label || c.site, targets: null, tab: "", preview: null, confirmed: false, result: null });
+    setFilling({ credential: c.id, account: c.label || c.site, team_credential, targets: null, tab: "", preview: null, confirmed: false, result: null });
     setFillBusy(true); fillInFlight.current = true;
     try {
       await revokeFill();
@@ -99,7 +108,12 @@ export function Logins({ profileId, origin }: { profileId: string; origin: Origi
   const prepareFill = async () => {
     if (!filling?.targets || !filling.tab || fillInFlight.current) return;
     const revision = fillRevision.current;
-    const context: FillContext = { id: profileId, tab_id: filling.tab, expected_run_id: filling.targets.run_id };
+    const context: FillContext = {
+      id: profileId,
+      tab_id: filling.tab,
+      expected_run_id: filling.targets.run_id,
+      ...(filling.team_credential ? { team_credential: filling.team_credential } : {}),
+    };
     setFillBusy(true); fillInFlight.current = true; setError(null);
     setFilling(value => value && ({ ...value, preview: null, confirmed: false, result: null }));
     try {
@@ -195,9 +209,11 @@ export function Logins({ profileId, origin }: { profileId: string; origin: Origi
           credential={c}
           origin={origin}
           busy={fillBusy}
-          onFill={local && c.password && !c.unreadable ? button => void openFill(c, button) : undefined}
-          onEdit={button => { closeFill(); returnFocus.current = button; setEditing(c); }}
-          onDelete={async () => {
+          onFill={local
+            ? (c.password && !c.unreadable ? button => void openFill(c, button) : undefined)
+            : (c.revision && c.site && !c.unreadable ? button => void openFill(c, button) : undefined)}
+          onEdit={c.autofill_only ? undefined : button => { closeFill(); returnFocus.current = button; setEditing(c); }}
+          onDelete={c.autofill_only ? undefined : async () => {
             closeFill();
             try {
               await api.deleteCredential(c.id, profileId, origin);
@@ -257,8 +273,8 @@ function LoginRow({
 }: {
   credential: Credential;
   origin: Origin;
-  onEdit: (button: HTMLButtonElement) => void;
-  onDelete: () => void;
+  onEdit?: (button: HTMLButtonElement) => void;
+  onDelete?: () => void;
   onFill?: (button: HTMLButtonElement) => void;
   busy: boolean;
 }) {
@@ -270,6 +286,7 @@ function LoginRow({
         <strong>{credential.label || credential.site || credential.username}</strong>
         {credential.site && <div className="muted">{credential.site}</div>}
         {credential.username && <div className="mono">{credential.username}</div>}
+        {credential.autofill_only && <div className="muted">{t("cred.autofillOnly")}</div>}
       </div>
       <div className="loginSecrets">
         {credential.password && (
@@ -298,12 +315,12 @@ function LoginRow({
       </div>
       <div>
         {onFill && <button type="button" className="ghost" disabled={busy} onClick={event => onFill(event.currentTarget)}>{t("cred.fillTitle")}</button>}
-        <button className="ghost" disabled={busy} onClick={event => onEdit(event.currentTarget)}>
+        {onEdit && <button className="ghost" disabled={busy} onClick={event => onEdit(event.currentTarget)}>
           {t("row.edit")}
-        </button>
-        <button className="ghost" disabled={busy} onClick={onDelete}>
+        </button>}
+        {onDelete && <button className="ghost" disabled={busy} onClick={onDelete}>
           {t("row.delete")}
-        </button>
+        </button>}
       </div>
     </div>
   );

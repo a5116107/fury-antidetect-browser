@@ -21,14 +21,32 @@ const MAX_GRANTS: usize = 20;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     pub id: String,
+    #[serde(default)]
     pub tab_id: String,
+    #[serde(default)]
     pub expected_run_id: String,
     pub command: Command,
+    #[serde(default)]
+    pub team_credential: Option<TeamCredential>,
+}
+
+/// Team material is supplied only by the desktop's authenticated local IPC
+/// bridge. A prepare carries metadata only; the password is added only after
+/// the server's lease- and session-bound token has been consumed.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TeamCredential {
+    pub id: String,
+    pub revision: String,
+    pub site: String,
+    #[serde(default)]
+    pub password: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Command {
+    Tabs {},
     Prepare {
         credential_id: String,
     },
@@ -46,14 +64,16 @@ impl Request {
     pub fn parse(params: &Value) -> Result<Self> {
         let r: Self = serde_json::from_value(params.clone())
             .map_err(|_| anyhow::anyhow!("cred.fillArguments"))?;
-        ensure!(
-            !r.id.trim().is_empty()
-                && r.id.len() <= 256
-                && uuid::Uuid::parse_str(&r.expected_run_id).is_ok(),
-            "cred.fillArguments"
-        );
+        ensure!(!r.id.trim().is_empty() && r.id.len() <= 256, "cred.fillArguments");
+        if matches!(&r.command, Command::Tabs {}) {
+            ensure!(r.tab_id.is_empty() && r.expected_run_id.is_empty()
+                && r.team_credential.is_none(), "cred.fillArguments");
+            return Ok(r);
+        }
+        ensure!(uuid::Uuid::parse_str(&r.expected_run_id).is_ok(), "cred.fillArguments");
         super::tabs::validate_id(&r.tab_id)?;
         match &r.command {
+            Command::Tabs {} => unreachable!("tab listing returned above"),
             Command::Prepare { credential_id } => ensure!(
                 !credential_id.trim().is_empty() && credential_id.len() <= 256,
                 "cred.fillArguments"
@@ -75,7 +95,37 @@ impl Request {
                 "cred.fillArguments"
             ),
         }
+        if let Some(team) = &r.team_credential {
+            ensure!(
+                !team.id.trim().is_empty()
+                    && team.id.len() <= 256
+                    && uuid::Uuid::parse_str(&team.revision).is_ok()
+                    && !team.site.trim().is_empty()
+                    && team.site.len() <= 8192,
+                "cred.fillArguments"
+            );
+            match &r.command {
+                Command::Prepare { credential_id } => {
+                    ensure!(team.id == *credential_id && team.password.is_none(), "cred.fillArguments");
+                    source_origin(&team.site)?;
+                }
+                Command::Use { .. } => {
+                    let password = team.password.as_deref().ok_or_else(|| anyhow::anyhow!("cred.fillPassword"))?;
+                    ensure!(valid_password(password), "cred.fillPassword");
+                    source_origin(&team.site)?;
+                }
+                Command::Revoke { .. } => {
+                    ensure!(team.password.is_none(), "cred.fillArguments");
+                    source_origin(&team.site)?;
+                }
+                Command::Tabs {} => unreachable!("tab listing returned above"),
+            }
+        }
         Ok(r)
+    }
+
+    pub(crate) fn is_team_request(&self) -> bool {
+        self.team_credential.is_some()
     }
 }
 
@@ -85,6 +135,7 @@ struct Grant {
     tab: String,
     credential: String,
     fingerprint: [u8; 32],
+    team_revision: Option<String>,
     origin: String,
     expires: Instant,
     revoked: Arc<AtomicBool>,
@@ -97,7 +148,19 @@ pub(crate) struct Grants {
 }
 
 fn source(c: &Credential) -> Result<String> {
-    let normalized = super::normalise(&c.site).map_err(|_| anyhow::anyhow!("cred.fillSite"))?;
+    ensure!(
+        c.password.as_deref().is_some_and(valid_password),
+        "cred.fillPassword"
+    );
+    source_origin(&c.site)
+}
+
+fn valid_password(password: &str) -> bool {
+    !password.is_empty() && password.len() <= 100_000 && !password.contains(['\r', '\n'])
+}
+
+fn source_origin(site: &str) -> Result<String> {
+    let normalized = super::normalise(site).map_err(|_| anyhow::anyhow!("cred.fillSite"))?;
     let url = reqwest::Url::parse(&normalized).map_err(|_| anyhow::anyhow!("cred.fillSite"))?;
     ensure!(
         matches!(url.scheme(), "http" | "https")
@@ -106,12 +169,6 @@ fn source(c: &Credential) -> Result<String> {
             && url.password().is_none(),
         "cred.fillSite"
     );
-    ensure!(
-        c.password
-            .as_ref()
-            .is_some_and(|s| !s.is_empty() && s.len() <= 100_000 && !s.contains(['\r', '\n'])),
-        "cred.fillPassword"
-    );
     Ok(url.origin().ascii_serialization())
 }
 
@@ -119,6 +176,7 @@ impl Grants {
     /// Replays and revocations need no browser or decrypted credential.
     pub(super) fn metadata(&mut self, r: &Request) -> Result<Option<Value>> {
         let (id, request_id) = match &r.command {
+            Command::Tabs {} => return Ok(None),
             Command::Prepare { .. } => {
                 ensure!(self.records.len() < MAX_GRANTS, "cred.fillLimit");
                 return Ok(None);
@@ -135,6 +193,15 @@ impl Grants {
             .get_mut(id)
             .filter(|g| g.tab == r.tab_id)
             .ok_or_else(|| anyhow::anyhow!("cred.fillMissing"))?;
+        ensure!(g.team_revision.is_some() == r.team_credential.is_some(), "cred.fillChanged");
+        if let (Some(revision), Some(team)) = (&g.team_revision, &r.team_credential) {
+            ensure!(
+                g.credential == team.id
+                    && revision == &team.revision
+                    && source_origin(&team.site).is_ok_and(|origin| origin == g.origin),
+                "cred.fillChanged"
+            );
+        }
         let receipt = g.receipt.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(request_id) = request_id {
             if let Some((original, value)) = receipt.as_ref() {
@@ -169,7 +236,7 @@ impl Grants {
         match &r.command {
             Command::Prepare { credential_id } => credential_id,
             Command::Use { grant_id, .. } => &self.records[grant_id].credential,
-            Command::Revoke { .. } => unreachable!("revocations finish in metadata"),
+            Command::Tabs {} | Command::Revoke { .. } => unreachable!("metadata-only actions do not load a credential"),
         }
     }
 
@@ -180,9 +247,21 @@ impl Grants {
         c: Option<(Credential, [u8; 32])>,
     ) -> Result<Value> {
         match &r.command {
+            Command::Tabs {} => unreachable!("tab listing is handled before credential dispatch"),
             Command::Prepare { .. } => {
-                let (c, fingerprint) = c.ok_or_else(|| anyhow::anyhow!("cred.fillChanged"))?;
-                let origin = source(&c)?;
+                let (credential, fingerprint, team_revision, site) = match &r.team_credential {
+                    Some(team) => (
+                        team.id.clone(),
+                        [0; 32],
+                        Some(team.revision.clone()),
+                        team.site.clone(),
+                    ),
+                    None => {
+                        let (credential, fingerprint) = c.ok_or_else(|| anyhow::anyhow!("cred.fillChanged"))?;
+                        (credential.id.clone(), fingerprint, None, credential.site.clone())
+                    }
+                };
+                let origin = source_origin(&site)?;
                 let id = uuid::Uuid::now_v7().to_string();
                 let args = json!({"id":id,"origin":origin,"ttl":TTL.as_millis()});
                 let script = format!("(() => {{ const args={args}; {TARGET} {PREPARE} }})()");
@@ -198,8 +277,9 @@ impl Grants {
                     id.clone(),
                     Grant {
                         tab: r.tab_id.clone(),
-                        credential: c.id,
+                        credential,
                         fingerprint,
+                        team_revision,
                         origin: origin.clone(),
                         expires: Instant::now() + TTL,
                         revoked: Default::default(),
@@ -225,11 +305,23 @@ impl Grants {
                 let unknown = json!({"grant_id":grant_id,"status":"result_unknown"});
                 *g.receipt.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some((request_id.clone(), unknown.clone()));
-                let result = if let Some((c, _)) = c.filter(|(c, fingerprint)| {
-                    *fingerprint == g.fingerprint
-                        && source(c).is_ok_and(|origin| origin == g.origin)
-                }) {
-                    let args = json!({"id":grant_id,"origin":g.origin,"password":c.password});
+                let password = match r.team_credential.as_ref() {
+                    Some(team) if g.team_revision.as_ref() == Some(&team.revision)
+                        && g.credential == team.id
+                        && source_origin(&team.site).is_ok_and(|origin| origin == g.origin) => {
+                        team.password.as_deref().filter(|password| valid_password(password))
+                    }
+                    Some(_) => None,
+                    None => c.as_ref().and_then(|(c, fingerprint)| {
+                        (*fingerprint == g.fingerprint
+                            && g.team_revision.is_none()
+                            && source(c).is_ok_and(|origin| origin == g.origin))
+                            .then_some(c.password.as_deref())
+                            .flatten()
+                    }),
+                };
+                let result = if let Some(password) = password {
+                    let args = json!({"id":grant_id,"origin":g.origin,"password":password});
                     // Never emulate focus or choose another field for a password.
                     if page.activate().await.is_ok() {
                         let script = format!("(() => {{ const args={args}; {TARGET} {APPLY} }})()");
@@ -378,6 +470,57 @@ mod tests {
         assert!(Request::parse(&value).is_err());
     }
     #[test]
+    fn team_prepare_is_metadata_only_and_team_use_requires_the_exact_revision() {
+        let profile = uuid::Uuid::now_v7().to_string();
+        let credential = uuid::Uuid::now_v7().to_string();
+        let revision = uuid::Uuid::now_v7().to_string();
+        let run = uuid::Uuid::now_v7().to_string();
+        let prepare = json!({
+            "id":profile,"tab_id":"tab","expected_run_id":run,
+            "command":{"action":"prepare","credential_id":credential},
+            "team_credential":{"id":credential,"revision":revision,"site":"https://example.invalid/login"}
+        });
+        let parsed = Request::parse(&prepare).unwrap();
+        assert!(parsed.is_team_request());
+        assert!(parsed.team_credential.as_ref().unwrap().password.is_none());
+
+        let mut secret_during_prepare = prepare.clone();
+        secret_during_prepare["team_credential"]["password"] = json!("FIXTURE_SECRET");
+        assert_eq!(Request::parse(&secret_during_prepare).unwrap_err().to_string(), "cred.fillArguments");
+
+        let grant_id = uuid::Uuid::now_v7().to_string();
+        let request_id = uuid::Uuid::now_v7().to_string();
+        let use_request = json!({
+            "id":profile,"tab_id":"tab","expected_run_id":run,
+            "command":{"action":"use","grant_id":grant_id,"request_id":request_id,"confirmed":true},
+            "team_credential":{"id":credential,"revision":revision,"site":"https://example.invalid/login","password":"FIXTURE_SECRET"}
+        });
+        let parsed_use = Request::parse(&use_request).unwrap();
+        let mut grants = Grants::default();
+        grants.records.insert(grant_id.clone(), Grant {
+            tab:"tab".into(), credential:credential.clone(), fingerprint:[0;32],
+            team_revision:Some(revision.clone()), origin:"https://example.invalid".into(),
+            expires:Instant::now()+TTL, revoked:Default::default(), receipt:Default::default(),
+        });
+        assert!(grants.metadata(&parsed_use).unwrap().is_none());
+
+        let mut stale_revision = use_request;
+        stale_revision["team_credential"]["revision"] = json!(uuid::Uuid::now_v7().to_string());
+        assert_eq!(grants.metadata(&Request::parse(&stale_revision).unwrap()).unwrap_err().to_string(), "cred.fillChanged");
+
+        let revoke = json!({
+            "id":profile,"tab_id":"tab","expected_run_id":run,
+            "command":{"action":"revoke","grant_id":grant_id},
+            "team_credential":{"id":credential,"revision":revision,"site":"https://example.invalid/login"}
+        });
+        assert!(Request::parse(&revoke).unwrap().is_team_request());
+        let revoke_result = grants.metadata(&Request::parse(&revoke).unwrap()).unwrap().unwrap();
+        assert_eq!(revoke_result["status"], "revoked");
+        assert!(grants.records[&grant_id].revoked.load(std::sync::atomic::Ordering::SeqCst));
+        let wrong_run = json!({"id":profile,"tab_id":"tab","expected_run_id":"wrong","command":{"action":"prepare","credential_id":credential}});
+        assert!(Request::parse(&wrong_run).is_err());
+    }
+    #[test]
     fn receipts_survive_clones_cancellation_and_reject_cross_target_replay() {
         let id = uuid::Uuid::now_v7().to_string();
         let rid = uuid::Uuid::now_v7().to_string();
@@ -388,6 +531,7 @@ mod tests {
                 tab: "tab".into(),
                 credential: "login".into(),
                 fingerprint: [0; 32],
+                team_revision: None,
                 origin: "https://example.invalid".into(),
                 expires: Instant::now() + TTL,
                 revoked: Default::default(),
@@ -423,6 +567,7 @@ mod tests {
                 tab: "tab".into(),
                 credential: "login".into(),
                 fingerprint: [0; 32],
+                team_revision: None,
                 origin: String::new(),
                 expires: Instant::now() + TTL,
                 revoked: Default::default(),
@@ -485,6 +630,7 @@ mod tests {
             let mut original = Grants::default();
             original.records.insert(id.clone(), Grant {
                 tab:"tab".into(),credential:c.id.clone(),fingerprint:[0;32],origin:source(&c).unwrap(),
+                team_revision:None,
                 expires:Instant::now()+TTL,revoked:Default::default(),receipt:Default::default(),
             });
             let mut operation = original.clone();
@@ -521,6 +667,7 @@ mod tests {
                     tab: "tab".into(),
                     credential: "login".into(),
                     fingerprint: [0; 32],
+                    team_revision: None,
                     origin: String::new(),
                     expires: Instant::now() - TTL,
                     revoked: Arc::new(AtomicBool::new(n % 2 == 0)),

@@ -46,6 +46,11 @@ pub struct AppState {
     /// lands; until then they are what lets `unlock` prove it is the holder.
     pub locks: Mutex<HashMap<String, String>>,
 
+    /// Server-issued, short-lived one-shot credential grants. The bearer
+    /// tokens stay in this process; the Agent separately owns the exact
+    /// browser field grant. Entries are removed before consumption.
+    pub team_autofill: tokio::sync::Mutex<HashMap<String, TeamAutofillGrant>>,
+
     /// The organisation key, unwrapped at sign-in and held only in memory.
     ///
     /// Never written to disk and never handed to the webview — it opens every
@@ -63,6 +68,363 @@ pub struct AppState {
     /// Serializes a source transfer/save/ack; ordinary reads stay independent.
     pub proxy_source_import: tokio::sync::Mutex<()>,
     pub switching: std::sync::Arc<Mutex<std::collections::HashSet<String>>>,
+}
+
+pub(crate) struct TeamAutofillGrant {
+    grant_id: String,
+    profile_id: String,
+    token: String,
+    lock_token: String,
+    credential_id: String,
+    revision: String,
+    site: String,
+    run_id: String,
+    tab_id: String,
+    expires: std::time::Instant,
+}
+
+const TEAM_AUTOFILL_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+const TEAM_AUTOFILL_MAX_PER_PROFILE: usize = 20;
+const TEAM_AUTOFILL_MAX_TOTAL: usize = 200;
+
+fn has_exact_keys(value: &serde_json::Value, expected: &[&str]) -> bool {
+    value.as_object().is_some_and(|object| {
+        object.len() == expected.len() && expected.iter().all(|key| object.contains_key(*key))
+    })
+}
+
+fn team_credential_fields(request: &serde_json::Value) -> R<(String, String, String)> {
+    let fields = request.get("team_credential").and_then(|v| v.as_object())
+        .ok_or_else(|| ApiErr::coded("cred.fillArguments", "cred.fillArguments"))?;
+    if !has_exact_keys(&serde_json::Value::Object(fields.clone()), &["id", "revision", "site"]) {
+        return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
+    }
+    let id = fields.get("id").and_then(|v| v.as_str()).unwrap_or_default();
+    let revision = fields.get("revision").and_then(|v| v.as_str()).unwrap_or_default();
+    let site = fields.get("site").and_then(|v| v.as_str()).unwrap_or_default();
+    uuid::Uuid::parse_str(id).map_err(|_| ApiErr::coded("cred.fillArguments", "cred.fillArguments"))?;
+    uuid::Uuid::parse_str(revision).map_err(|_| ApiErr::coded("cred.fillArguments", "cred.fillArguments"))?;
+    let parsed_site = reqwest::Url::parse(site)
+        .map_err(|_| ApiErr::coded("cred.fillSite", "cred.fillSite"))?;
+    if site.is_empty()
+        || site.len() > 8192
+        || !matches!(parsed_site.scheme(), "http" | "https")
+        || parsed_site.host_str().is_none()
+        || !parsed_site.username().is_empty()
+        || parsed_site.password().is_some()
+    {
+        return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
+    }
+    Ok((id.to_owned(), revision.to_owned(), site.to_owned()))
+}
+
+fn team_fill_envelope(request: &serde_json::Value) -> R<(String, String, String, String)> {
+    if !has_exact_keys(
+        request,
+        &["id", "tab_id", "expected_run_id", "command", "team_credential"],
+    ) {
+        return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
+    }
+    let profile_id = request.get("id").and_then(|v| v.as_str()).unwrap_or_default();
+    let tab_id = request.get("tab_id").and_then(|v| v.as_str()).unwrap_or_default();
+    let run_id = request.get("expected_run_id").and_then(|v| v.as_str()).unwrap_or_default();
+    uuid::Uuid::parse_str(profile_id)
+        .map_err(|_| ApiErr::coded("cred.fillArguments", "cred.fillArguments"))?;
+    uuid::Uuid::parse_str(run_id)
+        .map_err(|_| ApiErr::coded("cred.fillArguments", "cred.fillArguments"))?;
+    if tab_id.trim().is_empty() || tab_id.len() > 256 || tab_id.chars().any(char::is_control) {
+        return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
+    }
+
+    let command = request.get("command").and_then(|v| v.as_object())
+        .ok_or_else(|| ApiErr::coded("cred.fillArguments", "cred.fillArguments"))?;
+    let action = command.get("action").and_then(|v| v.as_str()).unwrap_or_default();
+    let keys = match action {
+        "prepare" => &["action", "credential_id"][..],
+        "use" => &["action", "grant_id", "request_id", "confirmed"][..],
+        "revoke" => &["action", "grant_id"][..],
+        _ => return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments")),
+    };
+    if !has_exact_keys(&serde_json::Value::Object(command.clone()), keys) {
+        return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
+    }
+    match action {
+        "prepare" => {
+            let credential_id = command.get("credential_id").and_then(|v| v.as_str()).unwrap_or_default();
+            if uuid::Uuid::parse_str(credential_id).is_err() {
+                return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
+            }
+        }
+        "use" => {
+            let grant_id = command.get("grant_id").and_then(|v| v.as_str()).unwrap_or_default();
+            let request_id = command.get("request_id").and_then(|v| v.as_str()).unwrap_or_default();
+            if uuid::Uuid::parse_str(grant_id).is_err()
+                || uuid::Uuid::parse_str(request_id).is_err()
+                || command.get("confirmed").and_then(|v| v.as_bool()) != Some(true)
+            {
+                return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
+            }
+        }
+        "revoke" => {
+            let grant_id = command.get("grant_id").and_then(|v| v.as_str()).unwrap_or_default();
+            if uuid::Uuid::parse_str(grant_id).is_err() {
+                return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
+            }
+        }
+        _ => unreachable!("team action was checked above"),
+    }
+    Ok((profile_id.to_owned(), tab_id.to_owned(), run_id.to_owned(), action.to_owned()))
+}
+
+fn valid_team_token(token: &str) -> bool {
+    token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn valid_team_password(password: &str) -> bool {
+    !password.is_empty() && password.len() <= 100_000 && !password.contains(['\r', '\n'])
+}
+
+struct TeamCredentialFillContext {
+    profile_id: String,
+    tab_id: String,
+    run_id: String,
+    credential_id: String,
+    revision: String,
+    site: String,
+}
+
+fn team_grant_matches(
+    grant: &TeamAutofillGrant,
+    context: &TeamCredentialFillContext,
+    lock_token: &str,
+) -> bool {
+    grant.profile_id == context.profile_id
+        && grant.credential_id == context.credential_id
+        && grant.revision == context.revision
+        && grant.site == context.site
+        && grant.run_id == context.run_id
+        && grant.tab_id == context.tab_id
+        && grant.lock_token == lock_token
+}
+
+async fn revoke_team_autofill_token(
+    state: &AppState,
+    profile_id: &str,
+    credential_id: &str,
+    token: &str,
+) -> R<()> {
+    state.call::<serde_json::Value>(
+        reqwest::Method::POST,
+        &format!("/v1/profiles/{profile_id}/credentials/{credential_id}/autofill"),
+        Body::Json(serde_json::json!({"action":"revoke","token":token})),
+        true,
+    ).await.map(|_| ())
+}
+
+fn agent_team_revoke_request(grant: &TeamAutofillGrant) -> serde_json::Value {
+    serde_json::json!({
+        "id": grant.profile_id,
+        "tab_id": grant.tab_id,
+        "expected_run_id": grant.run_id,
+        "command": {"action":"revoke", "grant_id":grant.grant_id},
+        "team_credential": {
+            "id": grant.credential_id,
+            "revision": grant.revision,
+            "site": grant.site,
+        },
+    })
+}
+
+async fn revoke_agent_team_grant(grant: &TeamAutofillGrant) -> R<()> {
+    crate::agent::call::<serde_json::Value>(
+        "credentials.fill",
+        agent_team_revoke_request(grant),
+    )
+        .await
+        .map(|_| ())
+        .map_err(Into::into)
+}
+
+async fn remove_team_autofill_for_profile(
+    state: &AppState,
+    profile_id: Option<&str>,
+) -> Vec<TeamAutofillGrant> {
+    let mut grants = state.team_autofill.lock().await;
+    let keys = grants
+        .iter()
+        .filter(|(_, grant)| profile_id.is_none_or(|id| id == grant.profile_id))
+        .map(|(key, _)| key.clone())
+        .collect::<Vec<_>>();
+    keys.into_iter().filter_map(|key| grants.remove(&key)).collect()
+}
+
+async fn revoke_team_autofill_for_profile(state: &AppState, profile_id: Option<&str>) {
+    for grant in remove_team_autofill_for_profile(state, profile_id).await {
+        let _ = revoke_agent_team_grant(&grant).await;
+        let _ = revoke_team_autofill_token(
+            state,
+            &grant.profile_id,
+            &grant.credential_id,
+            &grant.token,
+        ).await;
+    }
+}
+
+async fn clear_team_autofill_agents_after_session_loss(state: &AppState) {
+    for grant in remove_team_autofill_for_profile(state, None).await {
+        let _ = revoke_agent_team_grant(&grant).await;
+    }
+}
+
+async fn remove_expired_team_autofill(state: &AppState) -> Vec<TeamAutofillGrant> {
+    let now = std::time::Instant::now();
+    let mut grants = state.team_autofill.lock().await;
+    let keys = grants
+        .iter()
+        .filter(|(_, grant)| grant.expires <= now)
+        .map(|(key, _)| key.clone())
+        .collect::<Vec<_>>();
+    keys.into_iter().filter_map(|key| grants.remove(&key)).collect()
+}
+
+async fn team_autofill_has_capacity(state: &AppState, profile_id: &str) -> bool {
+    let grants = state.team_autofill.lock().await;
+    grants.len() < TEAM_AUTOFILL_MAX_TOTAL
+        && grants.values().filter(|grant| grant.profile_id == profile_id).count()
+            < TEAM_AUTOFILL_MAX_PER_PROFILE
+}
+
+async fn insert_team_autofill(
+    state: &AppState,
+    grant: TeamAutofillGrant,
+) -> Result<(), Box<TeamAutofillGrant>> {
+    let mut grants = state.team_autofill.lock().await;
+    let per_profile = grants.values().filter(|existing| existing.profile_id == grant.profile_id).count();
+    if grants.len() >= TEAM_AUTOFILL_MAX_TOTAL
+        || per_profile >= TEAM_AUTOFILL_MAX_PER_PROFILE
+        || grants.contains_key(&grant.grant_id)
+    {
+        return Err(Box::new(grant));
+    }
+    grants.insert(grant.grant_id.clone(), grant);
+    Ok(())
+}
+
+fn team_grant_fields_match(
+    grant: &TeamAutofillGrant,
+    context: &TeamCredentialFillContext,
+) -> bool {
+    grant.profile_id == context.profile_id
+        && grant.credential_id == context.credential_id
+        && grant.revision == context.revision
+        && grant.site == context.site
+        && grant.run_id == context.run_id
+        && grant.tab_id == context.tab_id
+}
+
+async fn discard_team_autofill_grant(state: &AppState, grant: &TeamAutofillGrant) {
+    let _ = revoke_agent_team_grant(grant).await;
+    let _ = revoke_team_autofill_token(
+        state,
+        &grant.profile_id,
+        &grant.credential_id,
+        &grant.token,
+    )
+    .await;
+}
+
+#[cfg(test)]
+mod team_autofill_contract_tests {
+    use super::*;
+
+    fn ids() -> (String, String, String, String) {
+        (
+            uuid::Uuid::now_v7().to_string(),
+            uuid::Uuid::now_v7().to_string(),
+            uuid::Uuid::now_v7().to_string(),
+            uuid::Uuid::now_v7().to_string(),
+        )
+    }
+
+    #[test]
+    fn team_fill_envelopes_accept_only_the_exact_action_contract() {
+        let (profile, credential, revision, run) = ids();
+        let base = serde_json::json!({
+            "id": profile,
+            "tab_id": "tab-1",
+            "expected_run_id": run,
+            "team_credential": {
+                "id": credential,
+                "revision": revision,
+                "site": "https://example.invalid/login"
+            }
+        });
+
+        let mut prepare = base.clone();
+        prepare["command"] = serde_json::json!({"action":"prepare", "credential_id":credential});
+        assert_eq!(team_fill_envelope(&prepare).unwrap().3, "prepare");
+        assert_eq!(
+            team_credential_fields(&prepare).unwrap(),
+            (credential.clone(), revision.clone(), "https://example.invalid/login".into())
+        );
+
+        let mut use_request = base.clone();
+        use_request["command"] = serde_json::json!({
+            "action":"use",
+            "grant_id":uuid::Uuid::now_v7().to_string(),
+            "request_id":uuid::Uuid::now_v7().to_string(),
+            "confirmed":true
+        });
+        assert_eq!(team_fill_envelope(&use_request).unwrap().3, "use");
+
+        let mut revoke = base.clone();
+        revoke["command"] = serde_json::json!({"action":"revoke", "grant_id":uuid::Uuid::now_v7().to_string()});
+        assert_eq!(team_fill_envelope(&revoke).unwrap().3, "revoke");
+
+        let mut extra_command_key = prepare.clone();
+        extra_command_key["command"]["password"] = serde_json::json!("not-a-secret");
+        assert_eq!(
+            team_fill_envelope(&extra_command_key).unwrap_err().code.as_deref(),
+            Some("cred.fillArguments")
+        );
+
+        let mut extra_credential_key = prepare;
+        extra_credential_key["team_credential"]["password"] = serde_json::json!("not-a-secret");
+        assert_eq!(
+            team_credential_fields(&extra_credential_key).unwrap_err().code.as_deref(),
+            Some("cred.fillArguments")
+        );
+    }
+
+    #[test]
+    fn a_team_grant_is_bound_to_profile_record_revision_site_run_tab_and_lease() {
+        let (profile, credential, revision, run) = ids();
+        let context = TeamCredentialFillContext {
+            profile_id: profile.clone(),
+            tab_id: "tab-1".into(),
+            run_id: run.clone(),
+            credential_id: credential.clone(),
+            revision: revision.clone(),
+            site: "https://example.invalid/login".into(),
+        };
+        let grant = TeamAutofillGrant {
+            grant_id: uuid::Uuid::now_v7().to_string(),
+            profile_id: profile.clone(),
+            token: "a".repeat(64),
+            lock_token: "b".repeat(64),
+            credential_id: credential.clone(),
+            revision: revision.clone(),
+            site: "https://example.invalid/login".into(),
+            run_id: run.clone(),
+            tab_id: "tab-1".into(),
+            expires: std::time::Instant::now() + TEAM_AUTOFILL_TTL,
+        };
+        assert!(team_grant_matches(&grant, &context, &"b".repeat(64)));
+        assert!(!team_grant_matches(&grant, &context, &"c".repeat(64)));
+        let mut changed = context;
+        changed.revision = uuid::Uuid::now_v7().to_string();
+        assert!(!team_grant_fields_match(&grant, &changed));
+    }
 }
 
 pub struct Recovering {
@@ -168,6 +530,7 @@ impl AppState {
         // than let every later request rediscover it.
         if res.status() == reqwest::StatusCode::UNAUTHORIZED {
             self.session.clear();
+            clear_team_autofill_agents_after_session_loss(self).await;
             return false;
         }
         let Ok(body) = res.json::<serde_json::Value>().await else {
@@ -256,6 +619,7 @@ impl AppState {
             // wall of identical failures on every subsequent poll.
             if status == reqwest::StatusCode::UNAUTHORIZED && self.session.token().as_deref() == token {
                 self.session.clear();
+                clear_team_autofill_agents_after_session_loss(self).await;
             }
             // A policy refusal names its reason; the interface has a sentence
             // for it. Everything else stays a status the interface describes.
@@ -1460,6 +1824,7 @@ pub async fn logout(state: State<'_, AppState>) -> R<()> {
     // Revoke first, forget second — the same ordering the browser build got
     // wrong. If the server cannot be reached we still drop the local copy,
     // because a user who asked to sign out must end up signed out.
+    revoke_team_autofill_for_profile(&state, None).await;
     let revoked: R<serde_json::Value> = state
         .call(reqwest::Method::POST, "/v1/auth/logout", Body::None, true)
         .await;
@@ -2168,6 +2533,9 @@ pub async fn stop(
         return Ok(serde_json::json!({ "stopped": false }));
     };
 
+    // Retire the password-field and server grants before the lease is released.
+    revoke_team_autofill_for_profile(&state, Some(&profile_id)).await;
+
     // The browser closes first, and the agent's stop is what closes it: it
     // packs the profile, uploads it under this lock, and only then gives the
     // lock back. This button used to do the last step alone. The browser
@@ -2725,16 +3093,8 @@ pub async fn credentials(
         );
     }
 
-    // Team mode. The server hands back a blob and a wrapped key; both are
-    // opened here, in the application process, and never in the webview.
-    let org_key = state.org_key().ok_or_else(|| {
-        ApiErr::coded(
-            "err.noOrgKeyOpen",
-            "This machine does not hold the organisation key, so it cannot read the logins \
-             stored for this profile. An owner or admin has to hand the key over first.",
-        )
-    })?;
-
+    // The server omits sealed values for autofill-only viewers. Those rows
+    // remain usable without an organisation key and are not damaged ciphertext.
     let rows: Vec<serde_json::Value> = state
         .call(
             reqwest::Method::GET,
@@ -2747,6 +3107,34 @@ pub async fn credentials(
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let get = |k: &str| row.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+        let id = get("id");
+        let label = get("label");
+        let site = get("site");
+        let revision = get("revision");
+        let autofill_only = row.get("autofill_only").and_then(|v| v.as_bool()) == Some(true);
+        if autofill_only {
+            out.push(serde_json::json!({
+                "id": id,
+                "profile_id": profile_id,
+                "label": label,
+                "site": site,
+                "revision": revision,
+                "autofill_only": true,
+                "username": serde_json::Value::Null,
+                "password": serde_json::Value::Null,
+                "totp": serde_json::Value::Null,
+                "notes": "",
+                "unreadable": false,
+            }));
+            continue;
+        }
+        let org_key = state.org_key().ok_or_else(|| {
+            ApiErr::coded(
+                "err.noOrgKeyOpen",
+                "This machine does not hold the organisation key, so it cannot read the logins \
+                 stored for this profile. An owner or admin has to hand the key over first.",
+            )
+        })?;
         // A login this machine cannot open is shown as one it cannot open,
         // rather than dropped. Dropping it would read as "somebody deleted the
         // password", and the real answer — the organisation key was rotated
@@ -2754,10 +3142,12 @@ pub async fn credentials(
         let payload = crypto::open_credential(&org_key, &get("payload_enc"), &get("wrapped_dek"))
             .unwrap_or(serde_json::Value::Null);
         out.push(serde_json::json!({
-            "id": get("id"),
+            "id": id,
             "profile_id": profile_id,
-            "label": get("label"),
-            "site": get("site"),
+            "label": label,
+            "site": site,
+            "revision": revision,
+            "autofill_only": false,
             "username": payload.get("username").cloned().unwrap_or(serde_json::Value::Null),
             "password": payload.get("password").cloned().unwrap_or(serde_json::Value::Null),
             "totp": payload.get("totp").cloned().unwrap_or(serde_json::Value::Null),
@@ -2842,25 +3232,270 @@ pub async fn save_credential(
 }
 
 /// Native local-vault authority, deliberately absent from the MCP/HTTP catalogs.
+async fn prepare_team_credential_fill(
+    state: &AppState,
+    request: serde_json::Value,
+    context: &TeamCredentialFillContext,
+) -> R<serde_json::Value> {
+    // A metadata-only list is useful without the organisation key, but opening
+    // the sealed password remains a Tauri-only operation.
+    if state.org_key().is_none() {
+        return Err(ApiErr::coded("err.noOrgKeyOpen", "err.noOrgKeyOpen"));
+    }
+    let lock_token = state.locks.lock().unwrap().get(&context.profile_id).cloned()
+        .ok_or_else(|| ApiErr::coded("cred.fillChanged", "cred.fillChanged"))?;
+    if !valid_team_token(&lock_token) {
+        return Err(ApiErr::coded("cred.fillChanged", "cred.fillChanged"));
+    }
+
+    for expired in remove_expired_team_autofill(state).await {
+        discard_team_autofill_grant(state, &expired).await;
+    }
+    if !team_autofill_has_capacity(state, &context.profile_id).await {
+        return Err(ApiErr::coded("cred.fillLimit", "cred.fillLimit"));
+    }
+
+    let issued: serde_json::Value = state.call(
+        reqwest::Method::POST,
+        &format!("/v1/profiles/{}/credentials/{}/autofill", context.profile_id, context.credential_id),
+        Body::Json(serde_json::json!({
+            "action":"issue",
+            "lock_token":lock_token,
+            "expected_revision":context.revision,
+        })),
+        true,
+    ).await?;
+    let token = issued.get("token").and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+    if !valid_team_token(&token) {
+        return Err(ApiErr::coded("cred.fillChanged", "cred.fillChanged"));
+    }
+    let issued_revision = issued.get("revision").and_then(|v| v.as_str()).unwrap_or_default();
+    let issued_site = issued.get("site").and_then(|v| v.as_str()).unwrap_or_default();
+    let expires_in_ms = issued.get("expires_in_ms").and_then(|v| v.as_u64()).unwrap_or(0);
+    if uuid::Uuid::parse_str(issued_revision).ok() != uuid::Uuid::parse_str(&context.revision).ok()
+        || issued_site != context.site
+        || expires_in_ms == 0
+        || expires_in_ms > TEAM_AUTOFILL_TTL.as_millis() as u64
+    {
+        let _ = revoke_team_autofill_token(state, &context.profile_id, &context.credential_id, &token).await;
+        return Err(ApiErr::coded("cred.fillChanged", "cred.fillChanged"));
+    }
+
+    let preview = match crate::agent::call::<serde_json::Value>("credentials.fill", request).await {
+        Ok(preview) => preview,
+        Err(error) => {
+            let _ = revoke_team_autofill_token(state, &context.profile_id, &context.credential_id, &token).await;
+            return Err(error.into());
+        }
+    };
+    let grant_id = preview.get("grant_id").and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+    let agent_expiry = preview.get("expires_at_ms").and_then(|v| v.as_u64()).unwrap_or(0);
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0);
+    let expected_origin = reqwest::Url::parse(&context.site)
+        .map(|url| url.origin().ascii_serialization())
+        .unwrap_or_default();
+    let server_expiry = now_ms.saturating_add(expires_in_ms);
+    let expires_at_ms = agent_expiry.min(server_expiry);
+    let grant_valid = uuid::Uuid::parse_str(&grant_id).is_ok()
+        && !expected_origin.is_empty()
+        && preview.get("origin").and_then(|v| v.as_str()) == Some(expected_origin.as_str())
+        && preview.get("field").and_then(|v| v.as_str()).is_some_and(|field| !field.is_empty())
+        && agent_expiry > now_ms
+        && agent_expiry <= now_ms.saturating_add(TEAM_AUTOFILL_TTL.as_millis() as u64 + 1_000)
+        && expires_at_ms > now_ms;
+    if !grant_valid {
+        if uuid::Uuid::parse_str(&grant_id).is_ok() {
+            let invalid = TeamAutofillGrant {
+                grant_id,
+                profile_id: context.profile_id.clone(),
+                token,
+                lock_token,
+                credential_id: context.credential_id.clone(),
+                revision: context.revision.clone(),
+                site: context.site.clone(),
+                run_id: context.run_id.clone(),
+                tab_id: context.tab_id.clone(),
+                expires: std::time::Instant::now(),
+            };
+            discard_team_autofill_grant(state, &invalid).await;
+        } else {
+            let _ = revoke_team_autofill_token(state, &context.profile_id, &context.credential_id, &token).await;
+        }
+        return Err(ApiErr::coded("cred.fillTarget", "cred.fillTarget"));
+    }
+
+    let grant = TeamAutofillGrant {
+        grant_id,
+        profile_id: context.profile_id.clone(),
+        token,
+        lock_token,
+        credential_id: context.credential_id.clone(),
+        revision: context.revision.clone(),
+        site: context.site.clone(),
+        run_id: context.run_id.clone(),
+        tab_id: context.tab_id.clone(),
+        expires: std::time::Instant::now()
+            + std::time::Duration::from_millis(expires_at_ms.saturating_sub(now_ms)),
+    };
+    if let Err(untracked) = insert_team_autofill(state, grant).await {
+        discard_team_autofill_grant(state, &untracked).await;
+        return Err(ApiErr::coded("cred.fillLimit", "cred.fillLimit"));
+    }
+    let mut preview = preview;
+    preview["expires_at_ms"] = serde_json::json!(expires_at_ms);
+    Ok(preview)
+}
+
+async fn consume_team_credential_fill(
+    state: &AppState,
+    request: serde_json::Value,
+    context: &TeamCredentialFillContext,
+) -> R<serde_json::Value> {
+    let grant_id = request.pointer("/command/grant_id").and_then(|v| v.as_str()).unwrap_or_default();
+    let active_lock = state.locks.lock().unwrap().get(&context.profile_id).cloned();
+    let grant = {
+        let mut grants = state.team_autofill.lock().await;
+        let Some(existing) = grants.get(grant_id) else {
+            return Err(ApiErr::coded("cred.fillSpent", "cred.fillSpent"));
+        };
+        if !team_grant_matches(
+            existing,
+            context,
+            active_lock.as_deref().unwrap_or_default(),
+        ) {
+            return Err(ApiErr::coded("cred.fillChanged", "cred.fillChanged"));
+        }
+        grants.remove(grant_id).expect("grant was checked while locked")
+    };
+    if grant.expires <= std::time::Instant::now() {
+        discard_team_autofill_grant(state, &grant).await;
+        return Err(ApiErr::coded("cred.fillSpent", "cred.fillSpent"));
+    }
+    let Some(org_key) = state.org_key() else {
+        discard_team_autofill_grant(state, &grant).await;
+        return Err(ApiErr::coded("err.noOrgKeyOpen", "err.noOrgKeyOpen"));
+    };
+
+    let consumed: serde_json::Value = match state.call(
+        reqwest::Method::POST,
+        &format!("/v1/profiles/{}/credentials/{}/autofill", context.profile_id, context.credential_id),
+        Body::Json(serde_json::json!({
+            "action":"consume",
+            "lock_token":grant.lock_token,
+            "token":grant.token,
+        })),
+        true,
+    ).await {
+        Ok(consumed) => consumed,
+        Err(error) => {
+            discard_team_autofill_grant(state, &grant).await;
+            return Err(error);
+        }
+    };
+    let consumed_revision = consumed.get("revision").and_then(|v| v.as_str()).unwrap_or_default();
+    let consumed_site = consumed.get("site").and_then(|v| v.as_str()).unwrap_or_default();
+    let payload_enc = consumed.get("payload_enc").and_then(|v| v.as_str()).unwrap_or_default();
+    let wrapped_dek = consumed.get("wrapped_dek").and_then(|v| v.as_str()).unwrap_or_default();
+    if uuid::Uuid::parse_str(consumed_revision).ok() != uuid::Uuid::parse_str(&context.revision).ok()
+        || consumed_site != context.site
+        || payload_enc.is_empty()
+        || wrapped_dek.is_empty()
+    {
+        discard_team_autofill_grant(state, &grant).await;
+        return Err(ApiErr::coded("cred.fillChanged", "cred.fillChanged"));
+    }
+    let payload = match crypto::open_credential(&org_key, payload_enc, wrapped_dek) {
+        Ok(payload) => payload,
+        Err(_) => {
+            discard_team_autofill_grant(state, &grant).await;
+            return Err(ApiErr::coded("err.staleOrgKey", "err.staleOrgKey"));
+        }
+    };
+    let Some(password) = payload.get("password").and_then(|v| v.as_str()).filter(|value| valid_team_password(value)).map(str::to_owned) else {
+        discard_team_autofill_grant(state, &grant).await;
+        return Err(ApiErr::coded("cred.fillPassword", "cred.fillPassword"));
+    };
+    drop(payload);
+
+    let mut agent_request = request;
+    agent_request["team_credential"]["password"] = serde_json::json!(password);
+    match crate::agent::call::<serde_json::Value>("credentials.fill", agent_request).await {
+        Ok(result) => Ok(result),
+        Err(error) => {
+            let _ = revoke_agent_team_grant(&grant).await;
+            Err(error.into())
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn fill_credential(
     state: State<'_, AppState>,
     request: serde_json::Value,
     origin: Option<String>,
 ) -> R<serde_json::Value> {
-    if !local_for(&state, origin.as_deref()) {
-        return Err(ApiErr::coded("cred.fillLocal", "cred.fillLocal"));
-    }
     if request.pointer("/command/action").and_then(|v| v.as_str()) == Some("tabs") {
-        let id = request.get("id").and_then(|v| v.as_str()).filter(|v| !v.trim().is_empty())
-            .ok_or_else(|| ApiErr::coded("cred.fillArguments", "cred.fillArguments"))?;
-        if request.as_object().is_none_or(|o| o.keys().any(|k| !matches!(k.as_str(), "id" | "command")))
-            || request["command"].as_object().is_none_or(|o| o.len() != 1) {
+        if !has_exact_keys(&request, &["id", "command"])
+            || !has_exact_keys(&request["command"], &["action"])
+            || request.get("id").and_then(|v| v.as_str()).is_none_or(|id| id.trim().is_empty() || id.len() > 256)
+        {
             return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
         }
-        return Ok(crate::agent::call("page.tabs", serde_json::json!({"id":id,"command":{"action":"list"}})).await?);
+        let id = request["id"].as_str().unwrap_or_default();
+        return Ok(crate::agent::call(
+            "page.tabs",
+            serde_json::json!({"id":id,"command":{"action":"list"}}),
+        ).await?);
     }
-    Ok(crate::agent::call("credentials.fill", request).await?)
+    if local_for(&state, origin.as_deref()) {
+        if request.get("team_credential").is_some() {
+            return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
+        }
+        return Ok(crate::agent::call("credentials.fill", request).await?);
+    }
+
+    let (profile_id, tab_id, run_id, action) = team_fill_envelope(&request)?;
+    let (credential_id, revision, site) = team_credential_fields(&request)?;
+    let context = TeamCredentialFillContext {
+        profile_id,
+        tab_id,
+        run_id,
+        credential_id,
+        revision,
+        site,
+    };
+    match action.as_str() {
+        "prepare" => {
+            if request.pointer("/command/credential_id").and_then(|v| v.as_str()) != Some(context.credential_id.as_str()) {
+                return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
+            }
+            prepare_team_credential_fill(&state, request, &context).await
+        }
+        "use" => consume_team_credential_fill(&state, request, &context).await,
+        "revoke" => {
+            let grant_id = request.pointer("/command/grant_id").and_then(|v| v.as_str()).unwrap_or_default();
+            let tracked = {
+                let mut grants = state.team_autofill.lock().await;
+                match grants.get(grant_id) {
+                    Some(grant) if team_grant_fields_match(
+                        grant, &context,
+                    ) => grants.remove(grant_id),
+                    Some(_) => return Err(ApiErr::coded("cred.fillChanged", "cred.fillChanged")),
+                    None => None,
+                }
+            };
+            if let Some(grant) = tracked {
+                discard_team_autofill_grant(&state, &grant).await;
+            } else {
+                crate::agent::call::<serde_json::Value>("credentials.fill", request).await?;
+            }
+            Ok(serde_json::json!({"status":"revoked"}))
+        }
+        _ => Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments")),
+    }
 }
 
 #[tauri::command]

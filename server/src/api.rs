@@ -146,6 +146,10 @@ pub fn routes() -> Router<Arc<AppState>> {
             "/v1/profiles/{profile_id}/credentials/{credential_id}",
             axum::routing::patch(edit_credential).delete(delete_credential),
         )
+        .route(
+            "/v1/profiles/{profile_id}/credentials/{credential_id}/autofill",
+            post(autofill_credential),
+        )
         .route("/v1/profiles/{profile_id}/lock", post(acquire_lock))
         .route("/v1/profiles/{profile_id}/lock/heartbeat", post(heartbeat))
         .route("/v1/profiles/{profile_id}/unlock", post(release_lock))
@@ -4740,6 +4744,344 @@ async fn launch_spec(db: &mut sqlx::PgConnection, profile_id: Uuid) -> ApiResult
 // a different and smaller group. An operator who can launch but not reveal can
 // do their job and cannot take the account home.
 
+const AUTOFILL_TTL_SECONDS: i64 = 30;
+const AUTOFILL_MAX_PENDING: i64 = 20;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum AutofillRequest {
+    Issue {
+        lock_token: String,
+        expected_revision: Uuid,
+    },
+    Consume {
+        lock_token: String,
+        token: String,
+    },
+    Revoke {
+        token: String,
+    },
+}
+
+fn validate_autofill_token(raw: &str) -> ApiResult<()> {
+    if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ApiError::BadRequest("invalid autofill token".into()));
+    }
+    Ok(())
+}
+
+async fn require_autofill_authority(
+    conn: &mut sqlx::PgConnection,
+    caller: &Caller,
+    headers: &HeaderMap,
+    profile_id: Uuid,
+) -> ApiResult<serde_json::Value> {
+    auth::require_live_session(conn, caller, headers).await?;
+    let perms = rbac_guard::permissions_for_profile(conn, caller.user_id, profile_id).await?;
+    if perms == PermSet::NONE {
+        return Err(ApiError::NotFound);
+    }
+    if !perms.has(Perm::View) {
+        return Err(ApiError::Denied(Perm::View));
+    }
+    if !perms.has(Perm::Launch) {
+        return Err(ApiError::Denied(Perm::Launch));
+    }
+    let revision: Option<sqlx::types::Json<serde_json::Value>> = sqlx::query_scalar(
+        "SELECT jsonb_build_array(p.project_id, m.autofill_revision,
+                                  g.autofill_revision, s.autofill_revision)
+         FROM profiles p
+         LEFT JOIN org_members m ON m.org_id=p.org_id AND m.user_id=$2
+         LEFT JOIN project_grants g ON g.project_id=p.project_id AND g.user_id=$2
+         LEFT JOIN profile_grants s ON s.profile_id=p.id AND s.user_id=$2
+         WHERE p.id=$1 AND p.deleted_at IS NULL",
+    )
+    .bind(profile_id)
+    .bind(caller.user_id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(revision.ok_or(ApiError::NotFound)?.0)
+}
+
+async fn require_live_autofill_token(
+    conn: &mut sqlx::PgConnection,
+    digest: &[u8],
+) -> ApiResult<()> {
+    // A conditional UPDATE may have evaluated its predicate before waiting on
+    // an unchanged token row. Audit/authority queries may wait too. Only a new
+    // statement after those waits establishes that the token is still live.
+    let live: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM autofill_tokens
+         WHERE token_hash=$1 AND expires_at > clock_timestamp())",
+    )
+    .bind(digest)
+    .fetch_one(conn)
+    .await?;
+    if !live {
+        return Err(ApiError::Conflict("the autofill token expired".into()));
+    }
+    Ok(())
+}
+
+async fn require_autofill_lease(
+    conn: &mut sqlx::PgConnection,
+    caller: &Caller,
+    profile_id: Uuid,
+    lock_token: &str,
+) -> ApiResult<Vec<u8>> {
+    validate_autofill_token(lock_token)?;
+    let lock_hash = auth::hash_token(lock_token);
+    // Keep the exact current lease row locked until the caller's transaction
+    // ends. This also serializes issuance and the capacity check for the whole
+    // profile, rather than letting concurrent issuers each observe spare room.
+    let held: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT token_hash FROM profile_locks
+         WHERE profile_id=$1 AND user_id=$2 AND token_hash=$3
+         FOR UPDATE",
+    )
+    .bind(profile_id)
+    .bind(caller.user_id)
+    .bind(&lock_hash)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(held) = held else {
+        return Err(ApiError::Conflict(
+            "the active environment lease changed".into(),
+        ));
+    };
+    // A SELECT's target list/predicate can be evaluated before its row-lock
+    // wait. Check wall time in a fresh statement, after the exact row is held.
+    let live: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM profile_locks
+         WHERE profile_id=$1 AND user_id=$2 AND token_hash=$3
+           AND expires_at > clock_timestamp())",
+    )
+    .bind(profile_id)
+    .bind(caller.user_id)
+    .bind(&held)
+    .fetch_one(conn)
+    .await?;
+    if !live {
+        return Err(ApiError::Conflict("the environment lease expired".into()));
+    }
+    Ok(held)
+}
+
+async fn autofill_credential(
+    mut db: auth::Db,
+    headers: HeaderMap,
+    Path((profile_id, credential_id)): Path<(Uuid, Uuid)>,
+    Json(req): Json<AutofillRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let caller = db.caller;
+    require_autofill_authority(db.as_mut(), &caller, &headers, profile_id).await?;
+    let session_hash = auth::token_hash_from_headers(&headers).ok_or(ApiError::Unauthenticated)?;
+
+    match req {
+        AutofillRequest::Issue {
+            lock_token,
+            expected_revision,
+        } => {
+            let mut tx = db.begin().await?;
+            let lock_hash = require_autofill_lease(&mut tx, &caller, profile_id, &lock_token).await?;
+            let authority_revision =
+                require_autofill_authority(&mut tx, &caller, &headers, profile_id).await?;
+
+            #[derive(sqlx::FromRow)]
+            struct CredentialMeta {
+                revision: Uuid,
+                site: String,
+            }
+            let row: Option<CredentialMeta> = sqlx::query_as(
+                "SELECT revision, site FROM credentials
+                 WHERE id=$1 AND profile_id=$2 FOR SHARE",
+            )
+            .bind(credential_id)
+            .bind(profile_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let row = row.ok_or(ApiError::NotFound)?;
+            if row.revision != expected_revision {
+                return Err(ApiError::Conflict(
+                    "the credential changed; refresh the login list and prepare again".into(),
+                ));
+            }
+
+            let (raw, digest) = auth::new_token();
+            sqlx::query(
+                "DELETE FROM autofill_tokens t
+                 WHERE t.profile_id=$1 AND (
+                     t.consumed_at IS NOT NULL OR t.expires_at <= clock_timestamp()
+                     OR t.lock_hash <> $2 OR t.authority_revision <> $4
+                     OR NOT EXISTS(SELECT 1 FROM credentials c
+                         WHERE c.id=t.credential_id AND c.profile_id=t.profile_id
+                           AND c.revision=t.credential_revision)
+                     OR NOT EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
+                         WHERE s.token_hash=t.session_hash AND s.user_id=t.issued_to
+                           AND s.expires_at > clock_timestamp()
+                           AND (s.org_id IS NULL OR s.org_id=$3)
+                           AND (s.oidc_expires_at IS NULL OR s.oidc_expires_at > clock_timestamp())
+                           AND u.disabled_at IS NULL))",
+            )
+            .bind(profile_id)
+            .bind(&lock_hash)
+            .bind(caller.org_id)
+            .bind(sqlx::types::Json(&authority_revision))
+            .execute(&mut *tx)
+            .await?;
+            let pending: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM autofill_tokens WHERE profile_id=$1",
+            )
+            .bind(profile_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if pending >= AUTOFILL_MAX_PENDING {
+                return Err(ApiError::Conflict("too many pending autofill requests".into()));
+            }
+            sqlx::query(
+                "INSERT INTO autofill_tokens
+                    (token_hash, credential_id, profile_id, issued_to, field,
+                      credential_revision, lock_hash, session_hash, authority_revision, expires_at)
+                 VALUES ($1,$2,$3,$4,'password',$5,$6,$7,$8,
+                         clock_timestamp() + ($9 || ' seconds')::interval)",
+            )
+            .bind(&digest)
+            .bind(credential_id)
+            .bind(profile_id)
+            .bind(caller.user_id)
+            .bind(row.revision)
+            .bind(&lock_hash)
+            .bind(&session_hash)
+            .bind(sqlx::types::Json(&authority_revision))
+            .bind(AUTOFILL_TTL_SECONDS.to_string())
+            .execute(&mut *tx)
+            .await?;
+            audit(
+                &mut tx,
+                &caller,
+                "credential.autofill.issue",
+                Some(credential_id),
+                json!({ "field": "password" }),
+            )
+            .await?;
+            require_autofill_lease(&mut tx, &caller, profile_id, &lock_token).await?;
+            if require_autofill_authority(&mut tx, &caller, &headers, profile_id).await?
+                != authority_revision
+            {
+                return Err(ApiError::Conflict("the autofill authorization changed".into()));
+            }
+            require_live_autofill_token(&mut tx, &digest).await?;
+            tx.commit().await?;
+            Ok(Json(json!({
+                "token": raw,
+                "revision": row.revision,
+                "site": row.site,
+                "expires_in_ms": AUTOFILL_TTL_SECONDS * 1000,
+            })))
+        }
+        AutofillRequest::Consume { lock_token, token } => {
+            validate_autofill_token(&token)?;
+            let digest = auth::hash_token(&token);
+            let mut tx = db.begin().await?;
+            let lock_hash = require_autofill_lease(&mut tx, &caller, profile_id, &lock_token).await?;
+            let authority_revision =
+                require_autofill_authority(&mut tx, &caller, &headers, profile_id).await?;
+
+            #[derive(sqlx::FromRow)]
+            struct ConsumedCredential {
+                payload_enc: Vec<u8>,
+                wrapped_dek: Vec<u8>,
+                site: String,
+                revision: Uuid,
+            }
+            let row: Option<ConsumedCredential> = sqlx::query_as(
+                "SELECT payload_enc, wrapped_dek, site, revision FROM credentials
+                 WHERE id=$1 AND profile_id=$2 FOR SHARE",
+            )
+            .bind(credential_id)
+            .bind(profile_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let row = row.ok_or(ApiError::NotFound)?;
+            let claimed = sqlx::query(
+                "UPDATE autofill_tokens
+                 SET consumed_at=clock_timestamp()
+                 WHERE token_hash=$1 AND credential_id=$2 AND profile_id=$3
+                   AND issued_to=$4 AND field='password' AND lock_hash=$5
+                   AND credential_revision=$6 AND session_hash=$7 AND consumed_at IS NULL
+                   AND authority_revision=$8 AND expires_at > clock_timestamp()",
+            )
+            .bind(&digest)
+            .bind(credential_id)
+            .bind(profile_id)
+            .bind(caller.user_id)
+            .bind(&lock_hash)
+            .bind(row.revision)
+            .bind(&session_hash)
+            .bind(sqlx::types::Json(&authority_revision))
+            .execute(&mut *tx)
+            .await?;
+            if claimed.rows_affected() != 1 {
+                return Err(ApiError::Conflict(
+                    "the autofill token expired, was already used, or is no longer authorized"
+                        .into(),
+                ));
+            }
+            audit(
+                &mut tx,
+                &caller,
+                "credential.autofill.consume",
+                Some(credential_id),
+                json!({ "field": "password" }),
+            )
+            .await?;
+            require_autofill_lease(&mut tx, &caller, profile_id, &lock_token).await?;
+            if require_autofill_authority(&mut tx, &caller, &headers, profile_id).await?
+                != authority_revision
+            {
+                return Err(ApiError::Conflict("the autofill authorization changed".into()));
+            }
+            require_live_autofill_token(&mut tx, &digest).await?;
+            tx.commit().await?;
+            Ok(Json(json!({
+                "payload_enc": String::from_utf8_lossy(&row.payload_enc),
+                "wrapped_dek": String::from_utf8_lossy(&row.wrapped_dek),
+                "site": row.site,
+                "revision": row.revision,
+            })))
+        }
+        AutofillRequest::Revoke { token } => {
+            validate_autofill_token(&token)?;
+            let mut tx = db.begin().await?;
+            let changed = sqlx::query(
+                "UPDATE autofill_tokens
+                 SET consumed_at=clock_timestamp()
+                 WHERE token_hash=$1 AND credential_id=$2 AND profile_id=$3
+                   AND issued_to=$4 AND consumed_at IS NULL",
+            )
+            .bind(auth::hash_token(&token))
+            .bind(credential_id)
+            .bind(profile_id)
+            .bind(caller.user_id)
+            .execute(&mut *tx)
+            .await?;
+            if changed.rows_affected() > 0 {
+                audit(
+                    &mut tx,
+                    &caller,
+                    "credential.autofill.revoke",
+                    Some(credential_id),
+                    json!({}),
+                )
+                .await?;
+            }
+            require_autofill_authority(&mut tx, &caller, &headers, profile_id).await?;
+            tx.commit().await?;
+            Ok(Json(json!({ "revoked": true })))
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub struct CredentialBody {
     label: String,
@@ -4760,43 +5102,66 @@ async fn list_credentials(
         id: Uuid,
         label: String,
         site: String,
-        payload_enc: Vec<u8>,
-        wrapped_dek: Vec<u8>,
+        payload_enc: Option<Vec<u8>>,
+        wrapped_dek: Option<Vec<u8>>,
+        revision: Uuid,
     }
     let caller = db.caller;
     let perms = rbac_guard::permissions_for_profile(db.as_mut(), caller.user_id, profile_id).await?;
     if perms == PermSet::NONE {
         return Err(ApiError::NotFound);
     }
-    if !perms.has(Perm::RevealSecrets) {
-        return Err(ApiError::Denied(Perm::RevealSecrets));
+    if !perms.has(Perm::View) {
+        return Err(ApiError::Denied(Perm::View));
+    }
+    if !perms.has(Perm::RevealSecrets) && !perms.has(Perm::Launch) {
+        return Err(ApiError::Denied(Perm::Launch));
     }
 
     let rows: Vec<CredentialRow> = sqlx::query_as(
-        "SELECT id, label, site, payload_enc, wrapped_dek FROM credentials
+        "SELECT id, label, site,
+                CASE WHEN $2 THEN payload_enc ELSE NULL END AS payload_enc,
+                CASE WHEN $2 THEN wrapped_dek ELSE NULL END AS wrapped_dek,
+                revision
+         FROM credentials
          WHERE profile_id = $1 ORDER BY label",
     )
     .bind(profile_id)
+    .bind(perms.has(Perm::RevealSecrets))
     .fetch_all(db.as_mut())
     .await?;
 
     // Reading a login is worth recording. A password taken out of a shared
     // account is the event an investigation starts from, and "who saw it and
     // when" is the only question that gets asked.
-    if !rows.is_empty() {
+    if perms.has(Perm::RevealSecrets) && !rows.is_empty() {
         audit(db.as_mut(), &caller, "credential.reveal", Some(profile_id),
               json!({ "count": rows.len() })).await?;
     }
 
     Ok(Json(json!(rows
         .into_iter()
-        .map(|CredentialRow { id, label, site, payload_enc: payload, wrapped_dek: dek }| json!({
-            "id": id,
-            "label": label,
-            "site": site,
-            "payload_enc": String::from_utf8_lossy(&payload),
-            "wrapped_dek": String::from_utf8_lossy(&dek),
-        }))
+        .map(|CredentialRow { id, label, site, payload_enc: payload, wrapped_dek: dek, revision }| {
+            if perms.has(Perm::RevealSecrets) {
+                json!({
+                    "id": id,
+                    "label": label,
+                    "site": site,
+                    "payload_enc": String::from_utf8_lossy(&payload.unwrap_or_default()),
+                    "wrapped_dek": String::from_utf8_lossy(&dek.unwrap_or_default()),
+                    "revision": revision,
+                    "autofill_only": false,
+                })
+            } else {
+                json!({
+                    "id": id,
+                    "label": label,
+                    "site": site,
+                    "revision": revision,
+                    "autofill_only": true,
+                })
+            }
+        })
         .collect::<Vec<_>>())))
 }
 
@@ -4866,6 +5231,7 @@ async fn edit_credential(
     // the wrong profile.
     let done = sqlx::query(
         "UPDATE credentials SET label = $3, site = $4, payload_enc = $5, wrapped_dek = $6,
+                revision = gen_random_uuid(),
                 updated_at = now()
          WHERE id = $1 AND profile_id = $2",
     )

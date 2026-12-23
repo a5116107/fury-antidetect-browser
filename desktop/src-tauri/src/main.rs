@@ -171,6 +171,7 @@ fn main() {
                 config_dir,
                 session,
                 locks: Default::default(),
+                team_autofill: Default::default(),
                 org_key: Default::default(),
                 recovery: Default::default(),
                 sso: Default::default(),

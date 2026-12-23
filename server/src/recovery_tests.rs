@@ -66,7 +66,11 @@ async fn world() -> Option<World> {
 }
 
 async fn call(w: &World, path: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
-    let mut req = Request::builder().uri(path).method(if body.is_some() { "POST" } else { "GET" });
+    call_with_method(w, if body.is_some() { "POST" } else { "GET" }, path, token, body).await
+}
+
+async fn call_with_method(w: &World, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+    let mut req = Request::builder().uri(path).method(method);
     if let Some(t) = token {
         req = req.header("authorization", format!("Bearer {t}"));
     }
@@ -131,9 +135,11 @@ async fn authorized_query_rows_preserve_nonempty_wire_results() {
     assert_eq!(status, StatusCode::OK);
     let (status, rows) = call(&w, &credentials, Some(&owner), None).await;
     assert_eq!(status, StatusCode::OK);
+    let revision = rows[0]["revision"].as_str().unwrap().parse::<uuid::Uuid>().unwrap();
     assert_eq!(rows, json!([{
         "id": credential["id"], "label": "Distinct credential", "site": "https://site.example.test",
-        "payload_enc": "PAYLOAD".repeat(8), "wrapped_dek": "WRAPPED".repeat(8)
+        "payload_enc": "PAYLOAD".repeat(8), "wrapped_dek": "WRAPPED".repeat(8),
+        "revision": revision, "autofill_only": false
     }]));
     let grants = format!("/v1/projects/{project}/grants");
     let (status, _) = call(&w, &grants, Some(&owner), Some(json!({
@@ -184,6 +190,436 @@ async fn authorized_query_rows_preserve_nonempty_wire_results() {
     assert_eq!(rows[0]["project_name"], "Row contract project");
     assert!(rows[0]["last_opened_at"].as_str().unwrap().ends_with('Z'));
     w.pool.close().await;
+}
+
+struct AutofillFixture {
+    owner: String,
+    member: String,
+    project: String,
+    profile: String,
+    proxy: String,
+    credential: String,
+    revision: Value,
+    sealed: Value,
+}
+
+impl AutofillFixture {
+    fn credentials(&self) -> String { format!("/v1/profiles/{}/credentials", self.profile) }
+    fn autofill(&self) -> String { format!("{}/{}/autofill", self.credentials(), self.credential) }
+    fn issue(&self, lock: &str) -> Value {
+        json!({"action":"issue", "lock_token":lock, "expected_revision":self.revision})
+    }
+}
+
+async fn autofill_fixture(w: &World) -> AutofillFixture {
+    let owner = login(w, "a@example.com", PASSWORD).await.unwrap();
+    let member = login(w, "m@example.com", PASSWORD).await.unwrap();
+    let (status, project) = call(w, "/v1/projects", Some(&owner), Some(json!({"name":"Autofill contract"}))).await;
+    assert_eq!(status, StatusCode::OK);
+    let project = project["id"].as_str().unwrap().to_string();
+    let (status, proxy) = call(w, "/v1/proxies", Some(&owner), Some(json!({
+        "name":"Autofill proxy", "kind":"http", "host":"gateway.example.test", "port":8123,
+        "credentials_enc":"11".repeat(60), "wrapped_dek":"22".repeat(60)
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let proxy = proxy["id"].as_str().unwrap().to_string();
+    let (status, profile) = call(w, &format!("/v1/projects/{project}/profiles"), Some(&owner), Some(json!({
+        "name":"Autofill profile", "persona_id":"win11-rtx4060-1920x1080",
+        "fp_seed":"0123456789abcdef", "proxy_id":proxy, "timezone":"Etc/UTC", "languages":["en"]
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let profile = profile["id"].as_str().unwrap().to_string();
+    let (status, _) = call(w, &format!("/v1/projects/{project}/grants"), Some(&owner), Some(json!({
+        "user_id":MEMBER, "permissions":["view","launch"], "expires_at":null
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let sealed = json!({"label":"Autofill account", "site":"https://site.example.test",
+        "payload_enc":"a1".repeat(64), "wrapped_dek":"b2".repeat(64)});
+    let credentials = format!("/v1/profiles/{profile}/credentials");
+    let (status, credential) = call(w, &credentials, Some(&owner), Some(sealed.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let credential = credential["id"].as_str().unwrap().to_string();
+    let (status, rows) = call(w, &credentials, Some(&member), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rows, json!([{"id":credential, "label":sealed["label"], "site":sealed["site"],
+        "revision":rows[0]["revision"], "autofill_only":true}]));
+    rows[0]["revision"].as_str().unwrap().parse::<uuid::Uuid>().unwrap();
+    AutofillFixture { owner, member, project, profile, proxy, credential, revision:rows[0]["revision"].clone(), sealed }
+}
+
+async fn autofill_lock(w: &World, profile: &str, session: &str, force: bool) -> String {
+    let (status, lease) = call(w, &format!("/v1/profiles/{profile}/lock"), Some(session), Some(json!({
+        "machine_id":"autofill-fixture", "machine_name":"fixture", "force":force
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    lease["lock_token"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn credential_autofill_lease_wire_and_revocation() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+    let f = autofill_fixture(&w).await;
+    let path = f.autofill();
+    let (status, _) = call(&w, &path, Some(&f.member), Some(f.issue(&"ff".repeat(32)))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "a missing lease is a client conflict, not database 500");
+    let lock = autofill_lock(&w, &f.profile, &f.member, false).await;
+    assert_eq!(call(&w, &path, Some(&f.member), Some(f.issue(&"ff".repeat(32)))).await.0, StatusCode::CONFLICT);
+    let (status, issued) = call(&w, &path, Some(&f.member), Some(f.issue(&lock))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(issued["expires_in_ms"], 30_000);
+    assert!(issued.get("payload_enc").is_none());
+    let consume = json!({"action":"consume", "lock_token":lock, "token":issued["token"]});
+    let (status, consumed) = call(&w, &path, Some(&f.member), Some(consume.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(consumed, json!({"payload_enc":f.sealed["payload_enc"], "wrapped_dek":f.sealed["wrapped_dek"],
+        "site":f.sealed["site"], "revision":f.revision}));
+    assert_eq!(call(&w, &path, Some(&f.member), Some(consume)).await.0, StatusCode::CONFLICT);
+    let (status, issued) = call(&w, &path, Some(&f.member), Some(f.issue(&lock))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(call(&w, &format!("/v1/profiles/{}/unlock", f.profile), Some(&f.member), Some(json!({"lock_token":lock}))).await.0, StatusCode::OK);
+    let revoke = json!({"action":"revoke", "token":issued["token"]});
+    for _ in 0..2 {
+        assert_eq!(call(&w, &path, Some(&f.member), Some(revoke.clone())).await, (StatusCode::OK, json!({"revoked":true})));
+    }
+    let audit = call(&w, "/v1/audit", Some(&f.owner), None).await.1;
+    let text = audit.to_string();
+    for secret in [lock.as_str(), issued["token"].as_str().unwrap(), f.sealed["payload_enc"].as_str().unwrap(), f.sealed["wrapped_dek"].as_str().unwrap()] {
+        assert!(!text.contains(secret), "audit contains no capability or sealed payload");
+    }
+    assert!(text.contains("credential.autofill.consume"));
+    assert!(text.contains("credential.autofill.revoke"));
+    for body in [json!({"action":"issue", "lock_token":lock, "expected_revision":f.revision, "field":"totp"}),
+        json!({"action":"revoke", "token":"not a token"}), json!({"action":"use"})] {
+        assert!(call(&w, &path, Some(&f.member), Some(body)).await.0.is_client_error());
+    }
+    for malformed in ["f".repeat(63), "f".repeat(65), "x".repeat(64), "é".repeat(32)] {
+        assert_eq!(call(&w, &path, Some(&f.member), Some(f.issue(&malformed))).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&w, &path, Some(&f.member), Some(json!({"action":"consume", "lock_token":lock, "token":malformed}))).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&w, &path, Some(&f.member), Some(json!({"action":"revoke", "token":malformed}))).await.0, StatusCode::BAD_REQUEST);
+    }
+    w.pool.close().await;
+}
+
+#[tokio::test]
+async fn credential_autofill_versions_expiry_and_scope() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+    let mut f = autofill_fixture(&w).await;
+    let path = f.autofill();
+    let lock = autofill_lock(&w, &f.profile, &f.member, false).await;
+    let (status, issued) = call(&w, &path, Some(&f.member), Some(f.issue(&lock))).await;
+    assert_eq!(status, StatusCode::OK);
+    let consume = json!({"action":"consume", "lock_token":lock, "token":issued["token"]});
+    let (status, other) = call(&w, &f.credentials(), Some(&f.owner), Some(f.sealed.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let other_path = format!("{}/{}/autofill", f.credentials(), other["id"].as_str().unwrap());
+    assert_eq!(call(&w, &other_path, Some(&f.member), Some(consume.clone())).await.0, StatusCode::CONFLICT);
+    assert_eq!(call(&w, &path, Some(&f.owner), Some(consume.clone())).await.0, StatusCode::CONFLICT);
+    let (status, profile) = call(&w, &format!("/v1/projects/{}/profiles",f.project), Some(&f.owner), Some(json!({
+        "name":"Other profile", "persona_id":"win11-rtx4060-1920x1080", "fp_seed":"0123456789abcdef", "proxy_id":f.proxy,
+        "timezone":"Etc/UTC", "languages":["en"]
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let other_profile = profile["id"].as_str().unwrap();
+    let other_lock = autofill_lock(&w, other_profile, &f.member, false).await;
+    let (status, other_credential) = call(&w, &format!("/v1/profiles/{other_profile}/credentials"), Some(&f.owner), Some(f.sealed.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(call(&w, &format!("/v1/profiles/{other_profile}/credentials/{}/autofill",other_credential["id"].as_str().unwrap()),
+        Some(&f.member), Some(json!({"action":"consume", "lock_token":other_lock, "token":issued["token"]}))).await.0, StatusCode::CONFLICT);
+    let other_session = login(&w, "m@example.com", PASSWORD).await.unwrap();
+    assert_eq!(call(&w, &path, Some(&other_session), Some(consume.clone())).await.0, StatusCode::CONFLICT, "a second session does not inherit the grant");
+    let mut tx = w.pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE users SET password_hash=$1 WHERE id='bbbbbbbb-0000-0000-0000-000000000002'")
+        .bind(crate::auth::hash_password(PASSWORD).unwrap()).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let outsider = login(&w, "b@example.com", PASSWORD).await.unwrap();
+    assert_eq!(call(&w, &path, Some(&outsider), Some(consume.clone())).await.0, StatusCode::NOT_FOUND);
+    let edit_path = format!("{}/{}", f.credentials(), f.credential);
+    assert_eq!(call_with_method(&w, "PATCH", &edit_path, Some(&f.owner), Some(f.sealed.clone())).await.0, StatusCode::OK);
+    assert_eq!(call(&w, &path, Some(&f.member), Some(consume)).await.0, StatusCode::CONFLICT, "even an identical save retires the prepared revision");
+    assert_eq!(call(&w, &path, Some(&f.member), Some(f.issue(&lock))).await.0, StatusCode::CONFLICT);
+    let rows = call(&w, &f.credentials(), Some(&f.member), None).await.1;
+    f.revision = rows.as_array().unwrap().iter().find(|r|r["id"]==f.credential).unwrap()["revision"].clone();
+    let (status, issued) = call(&w, &path, Some(&f.member), Some(f.issue(&lock))).await;
+    assert_eq!(status, StatusCode::OK);
+    let mut tx = w.pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE autofill_tokens SET expires_at=clock_timestamp()-interval '1 second'")
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(call(&w, &path, Some(&f.member), Some(json!({"action":"consume", "lock_token":lock, "token":issued["token"]}))).await.0, StatusCode::CONFLICT);
+    let (status, issued) = call(&w, &path, Some(&f.member), Some(f.issue(&lock))).await;
+    assert_eq!(status, StatusCode::OK);
+    let owner_lock = autofill_lock(&w, &f.profile, &f.owner, true).await;
+    assert_eq!(call(&w, &path, Some(&f.member), Some(json!({"action":"consume", "lock_token":lock, "token":issued["token"]}))).await.0, StatusCode::CONFLICT);
+    assert_eq!(call(&w, &path, Some(&f.owner), Some(json!({"action":"consume", "lock_token":owner_lock, "token":issued["token"]}))).await.0, StatusCode::CONFLICT);
+    assert_eq!(call_with_method(&w, "DELETE", &edit_path, Some(&f.owner), None).await.0, StatusCode::OK);
+    assert_eq!(call(&w, &path, Some(&f.owner), Some(f.issue(&owner_lock))).await.0, StatusCode::NOT_FOUND);
+    w.pool.close().await;
+}
+
+#[tokio::test]
+async fn credential_autofill_capacity_cleanup_and_single_consumer() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+    let f = autofill_fixture(&w).await;
+    let path = f.autofill();
+    let lock = autofill_lock(&w, &f.profile, &f.member, false).await;
+    let request = f.issue(&lock);
+    let issued = futures_util::future::join_all((0..28).map(|_|call(&w, &path, Some(&f.member), Some(request.clone())))).await;
+    assert_eq!(issued.iter().filter(|r|r.0==StatusCode::OK).count(),20, "parallel issuance must not exceed the profile bound");
+    assert_eq!(issued.iter().filter(|r|r.0==StatusCode::CONFLICT).count(),8);
+    let token = &issued.iter().find(|r|r.0==StatusCode::OK).unwrap().1["token"];
+    let request = json!({"action":"consume", "lock_token":lock, "token":token});
+    let consumed = futures_util::future::join_all((0..8).map(|_|call(&w, &path, Some(&f.member), Some(request.clone())))).await;
+    assert_eq!(consumed.iter().filter(|r|r.0==StatusCode::OK).count(),1);
+    assert_eq!(consumed.iter().filter(|r|r.0==StatusCode::CONFLICT).count(),7);
+    assert_eq!(call(&w, &path, Some(&f.member), Some(f.issue(&lock))).await.0,StatusCode::OK, "consumed rows are reclaimed without evicting live grants");
+    let owner_lock = autofill_lock(&w, &f.profile, &f.owner, true).await;
+    let (status, _) = call(&w, &path, Some(&f.owner), Some(f.issue(&owner_lock))).await;
+    assert_eq!(status,StatusCode::OK);
+    let mut tx = w.pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+    let count:i64=sqlx::query_scalar("SELECT count(*) FROM autofill_tokens WHERE profile_id=$1::uuid")
+        .bind(&f.profile).fetch_one(&mut *tx).await.unwrap();
+    assert_eq!(count,1,"a new lease removes old candidates, including the prior holder's");
+    tx.commit().await.unwrap();
+    w.pool.close().await;
+}
+
+async fn wait_for_autofill_row_lock(w: &World, table: &str) {
+    let deadline = tokio::time::Instant::now()+std::time::Duration::from_secs(5);
+    loop {
+        let waiting:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user AND wait_event_type='Lock' AND position($1 in query)>0 AND pid<>pg_backend_pid())")
+            .bind(table).fetch_one(&w.pool).await.unwrap();
+        if waiting { return; }
+        assert!(tokio::time::Instant::now()<deadline,"request did not reach the expected {table} lock wait");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn credential_autofill_rechecks_session_and_permissions_after_waits() {
+    let _guard = DB_LOCK.lock().await;
+    for table in ["profile_locks","credentials","autofill_tokens"] {
+        for action in ["issue","consume"] {
+            if table=="autofill_tokens" && action=="issue" { continue; }
+            for revoke in ["session","permissions"] {
+                let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+                let f=autofill_fixture(&w).await;
+                let path=f.autofill();
+                let lock=autofill_lock(&w,&f.profile,&f.member,false).await;
+                let request=if action=="consume" {
+                    let (status,issued)=call(&w,&path,Some(&f.member),Some(f.issue(&lock))).await;
+                    assert_eq!(status,StatusCode::OK);
+                    json!({"action":"consume","lock_token":lock,"token":issued["token"]})
+                }else{f.issue(&lock)};
+                let mut tx=w.pool.begin().await.unwrap();
+                sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+                if table=="credentials" {
+                    sqlx::query("SELECT id FROM credentials WHERE id=$1::uuid FOR UPDATE").bind(&f.credential).execute(&mut *tx).await.unwrap();
+                }else if table=="autofill_tokens" {
+                    sqlx::query("SELECT token_hash FROM autofill_tokens WHERE credential_id=$1::uuid FOR UPDATE").bind(&f.credential).execute(&mut *tx).await.unwrap();
+                }else{
+                    sqlx::query("SELECT profile_id FROM profile_locks WHERE profile_id=$1::uuid FOR UPDATE").bind(&f.profile).execute(&mut *tx).await.unwrap();
+                }
+                let (response,())=tokio::join!(call(&w,&path,Some(&f.member),Some(request)),async{
+                    wait_for_autofill_row_lock(&w,table).await;
+                    if revoke=="session" {
+                        sqlx::query("DELETE FROM sessions WHERE token_hash=$1").bind(crate::auth::hash_token(&f.member)).execute(&mut *tx).await.unwrap();
+                    }else{
+                        sqlx::query("UPDATE project_grants SET permissions=1 WHERE project_id=$1::uuid AND user_id=$2::uuid")
+                            .bind(&f.project).bind(MEMBER).execute(&mut *tx).await.unwrap();
+                    }
+                    tx.commit().await.unwrap();
+                });
+                assert_eq!(response.0,if revoke=="session"{StatusCode::UNAUTHORIZED}else{StatusCode::FORBIDDEN},"{action} after {table} wait must recheck {revoke}");
+                w.pool.close().await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn credential_autofill_token_expiry_after_row_wait() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+    let f = autofill_fixture(&w).await;
+    let lock = autofill_lock(&w, &f.profile, &f.member, false).await;
+    let (status, issued) = call(&w, &f.autofill(), Some(&f.member), Some(f.issue(&lock))).await;
+    assert_eq!(status, StatusCode::OK);
+    let digest = crate::auth::hash_token(issued["token"].as_str().unwrap());
+    let mut tx = w.pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE autofill_tokens SET expires_at=clock_timestamp()+interval '1 second' WHERE token_hash=$1")
+        .bind(&digest).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = w.pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+    // Lock without changing the row: PostgreSQL need not re-evaluate a WHERE
+    // predicate after waiting for an otherwise unchanged tuple.
+    sqlx::query("SELECT token_hash FROM autofill_tokens WHERE token_hash=$1 FOR UPDATE")
+        .bind(&digest).execute(&mut *tx).await.unwrap();
+    let path = f.autofill();
+    let (response, ()) = tokio::join!(call(&w, &path, Some(&f.member), Some(json!({
+        "action":"consume", "lock_token":lock, "token":issued["token"]
+    }))), async {
+        wait_for_autofill_row_lock(&w, "autofill_tokens").await;
+        sqlx::query("SELECT pg_sleep(GREATEST(0, EXTRACT(EPOCH FROM (expires_at-clock_timestamp())))::double precision + 0.025) FROM autofill_tokens WHERE token_hash=$1")
+            .bind(&digest).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    });
+    assert_eq!(response.0, StatusCode::CONFLICT, "a row-lock wait must not extend the one-shot token lifetime");
+    w.pool.close().await;
+}
+
+#[tokio::test]
+async fn credential_autofill_grant_restore_does_not_revive_tokens() {
+    let _guard = DB_LOCK.lock().await;
+    for linked_role in [false, true] {
+        let Some(w) = world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+        let f = autofill_fixture(&w).await;
+        let grants = format!("/v1/projects/{}/grants", f.project);
+        let role_id = if linked_role {
+            let (status, role) = call(&w, "/v1/org/access-roles", Some(&f.owner), Some(json!({
+                "name":"Autofill operator", "permissions":["view","launch"]
+            }))).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(call(&w, &grants, Some(&f.owner), Some(json!({
+                "user_id":MEMBER, "permissions":[], "access_role":role["id"]
+            }))).await.0, StatusCode::OK);
+            Some(role["id"].clone())
+        } else { None };
+        let lock = autofill_lock(&w, &f.profile, &f.member, false).await;
+        let (status, issued) = call(&w, &f.autofill(), Some(&f.member), Some(f.issue(&lock))).await;
+        assert_eq!(status, StatusCode::OK);
+        for permissions in [json!(["view"]), json!(["view","launch"])] {
+            let (path, body) = match &role_id {
+                Some(id) => ("/v1/org/access-roles".to_string(), json!({
+                    "id":id, "name":"Autofill operator", "permissions":permissions
+                })),
+                None => (grants.clone(), json!({"user_id":MEMBER, "permissions":permissions})),
+            };
+            assert_eq!(call(&w, &path, Some(&f.owner), Some(body)).await.0, StatusCode::OK);
+        }
+        assert_eq!(call(&w, &f.autofill(), Some(&f.member), Some(json!({
+            "action":"consume", "lock_token":lock, "token":issued["token"]
+        }))).await.0, StatusCode::CONFLICT, "restoring access must not revive an old token (linked_role={linked_role})");
+        assert_eq!(call(&w, &f.autofill(), Some(&f.member), Some(f.issue(&lock))).await.0, StatusCode::OK,
+            "restored access may prepare a new authorization without restarting the environment");
+        let mut tx=w.pool.begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+        let count:i64=sqlx::query_scalar("SELECT count(*) FROM autofill_tokens WHERE profile_id=$1::uuid")
+            .bind(&f.profile).fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(count,1,"stale authority candidates are reclaimed before the capacity check");
+        tx.commit().await.unwrap();
+        w.pool.close().await;
+    }
+}
+
+#[tokio::test]
+async fn credential_autofill_share_and_member_restore_do_not_revive_tokens() {
+    let _guard=DB_LOCK.lock().await;
+    for source in ["share","member","grant_expiry"] {
+        let Some(w)=world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+        let f=autofill_fixture(&w).await;
+        let grants=format!("/v1/projects/{}/grants",f.project);
+        let shares=format!("/v1/profiles/{}/shares",f.profile);
+        let member=format!("/v1/org/members/{MEMBER}/role");
+        if source!="grant_expiry" {
+            assert_eq!(call(&w,&grants,Some(&f.owner),Some(json!({"user_id":MEMBER,"permissions":["view"]}))).await.0,StatusCode::OK);
+        }
+        let (path,initial)=match source {
+            "share"=>(shares,json!({"user_id":MEMBER,"permissions":["view","launch"],"wrapped_key":"Zml4dHVyZQ=="})),
+            "member"=>(member,json!({"role":"admin"})),
+            _=>(grants,json!({"user_id":MEMBER,"permissions":["view","launch"],"expires_at":null})),
+        };
+        assert_eq!(call(&w,&path,Some(&f.owner),Some(initial.clone())).await.0,StatusCode::OK);
+        let lock=autofill_lock(&w,&f.profile,&f.member,false).await;
+        let (status,issued)=call(&w,&f.autofill(),Some(&f.member),Some(f.issue(&lock))).await;
+        assert_eq!(status,StatusCode::OK);
+        let mut revoked=initial.clone();
+        match source {
+            "share"=>revoked["permissions"]=json!(["view"]),
+            "member"=>revoked["role"]=json!("member"),
+            _=>revoked["expires_at"]=json!("2000-01-01T00:00:00Z"),
+        }
+        for body in [revoked,initial] {
+            assert_eq!(call(&w,&path,Some(&f.owner),Some(body)).await.0,StatusCode::OK);
+        }
+        assert_eq!(call(&w,&f.autofill(),Some(&f.member),Some(json!({
+            "action":"consume","lock_token":lock,"token":issued["token"]
+        }))).await.0,StatusCode::CONFLICT,"{source} restore must not revive an old token");
+        assert_eq!(call(&w,&f.autofill(),Some(&f.member),Some(f.issue(&lock))).await.0,StatusCode::OK);
+        w.pool.close().await;
+    }
+}
+
+#[tokio::test]
+async fn credential_autofill_role_rename_preserves_authorization() {
+    let _guard=DB_LOCK.lock().await;
+    let Some(w)=world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+    let f=autofill_fixture(&w).await;
+    let (status,role)=call(&w,"/v1/org/access-roles",Some(&f.owner),Some(json!({
+        "name":"Before rename","permissions":["view","launch"]
+    }))).await;
+    assert_eq!(status,StatusCode::OK);
+    assert_eq!(call(&w,&format!("/v1/projects/{}/grants",f.project),Some(&f.owner),Some(json!({
+        "user_id":MEMBER,"permissions":[],"access_role":role["id"]
+    }))).await.0,StatusCode::OK);
+    let lock=autofill_lock(&w,&f.profile,&f.member,false).await;
+    let (status,issued)=call(&w,&f.autofill(),Some(&f.member),Some(f.issue(&lock))).await;
+    assert_eq!(status,StatusCode::OK);
+    assert_eq!(call(&w,"/v1/org/access-roles",Some(&f.owner),Some(json!({
+        "id":role["id"],"name":"After rename","permissions":["view","launch"]
+    }))).await.0,StatusCode::OK);
+    assert_eq!(call(&w,&f.autofill(),Some(&f.member),Some(json!({
+        "action":"consume","lock_token":lock,"token":issued["token"]
+    }))).await.0,StatusCode::OK,"renaming without permission changes does not revoke consent");
+    w.pool.close().await;
+}
+
+#[tokio::test]
+async fn credential_autofill_authority_restore_during_wait_fails_closed() {
+    let _guard=DB_LOCK.lock().await;
+    for (action,table) in [("issue","credentials"),("consume","credentials"),("consume","autofill_tokens")] {
+        let Some(w)=world().await else { return eprintln!("SKIPPED: DATABASE_URL unset") };
+        let f=autofill_fixture(&w).await;
+        let lock=autofill_lock(&w,&f.profile,&f.member,false).await;
+        let path=f.autofill();
+        let request=if action=="consume" {
+            let (status,issued)=call(&w,&path,Some(&f.member),Some(f.issue(&lock))).await;
+            assert_eq!(status,StatusCode::OK);
+            json!({"action":"consume","lock_token":lock,"token":issued["token"]})
+        } else { f.issue(&lock) };
+        let mut tx=w.pool.begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+        if table=="credentials" {
+            sqlx::query("SELECT id FROM credentials WHERE id=$1::uuid FOR UPDATE").bind(&f.credential).execute(&mut *tx).await.unwrap();
+        } else {
+            sqlx::query("SELECT token_hash FROM autofill_tokens WHERE credential_id=$1::uuid FOR UPDATE").bind(&f.credential).execute(&mut *tx).await.unwrap();
+        }
+        let (response,())=tokio::join!(call(&w,&path,Some(&f.member),Some(request)),async {
+            wait_for_autofill_row_lock(&w,table).await;
+            for permissions in [json!(["view"]),json!(["view","launch"])] {
+                assert_eq!(call(&w,&format!("/v1/projects/{}/grants",f.project),Some(&f.owner),Some(json!({
+                    "user_id":MEMBER,"permissions":permissions
+                }))).await.0,StatusCode::OK);
+            }
+            tx.commit().await.unwrap();
+        });
+        assert_eq!(response.0,StatusCode::CONFLICT,"{action} after {table} wait must reject the replaced authority");
+        let mut tx=w.pool.begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.user_id',$1,true)").bind(USER_A).execute(&mut *tx).await.unwrap();
+        let consumed:i64=sqlx::query_scalar("SELECT count(*) FROM autofill_tokens WHERE profile_id=$1::uuid AND consumed_at IS NOT NULL")
+            .bind(&f.profile).fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(consumed,0,"the failed in-flight request rolls back its token mutation");
+        tx.commit().await.unwrap();
+        assert_eq!(call(&w,&path,Some(&f.member),Some(f.issue(&lock))).await.0,StatusCode::OK);
+        w.pool.close().await;
+    }
 }
 
 #[tokio::test]

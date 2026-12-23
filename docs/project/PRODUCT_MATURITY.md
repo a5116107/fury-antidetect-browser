@@ -6895,6 +6895,49 @@ BUILD.gn为54878字节，chrome/VERSION为158.0.8127.89，原.git/HEAD为
 挂载及恢复原构建的授权；保留Docker运行、不重启WSL。此发现不当原生Chromium
 资源拦截已完成，开发者仍拥有该验收。未安装桌面／替换正式核心或改真实数据。
 
+#### 38.25.6 团队凭据单次授权服务合同（2026-12-23）
+
+承接原AG15，不增加父任务或改变原双平台／双核验收。此次先闭环原库存的服务端
+授权边界，再接原生入口；服务接口通过不代表团队填充或共享密钥交接已完成。
+现有本地填充、凭据密文协议、手动TOTP和普通敏感字段拒绝保持，不加依赖或平行库存。
+
+- 原`GET credentials`对View+Launch且无RevealSecrets的操作者只返回id／label／site／
+  revision／autofill_only；有RevealSecrets者保持原密文字段并增加版本。组织密钥仍仅
+  在Tauri，Server和Agent不持有；不得把元数据误显示为损坏密文或在WebView解密。
+- 原凭据下新增`POST .../{credential_id}/autofill`，严格区分issue／consume／revoke。
+  签发和消费都要求当前会话、实时View+Launch、精确用户／环境／有效启动lease；
+  token绑定凭据revision、lease hash及精确签发会话hash，消费必须为同一会话；重登
+  不继承旧授权。30秒、单次、仅password。凭据重存（即使内容
+  相同）、删除、撤权、会话撤销、失锁／force后重开、过期均拒绝旧授权。
+- 同环境的lease行锁串行化签发／消费，等待之后重验会话及权限，凭据行锁防止
+  编辑与消费交叉。消费以单条条件UPDATE争用，只允许一个成功；只返回既有格式
+  的密文，不重复hex编码。失锁返回409而非数据库500。撤销不依赖仍持有lease，
+  同一用户可幂等取消；回执和审计不包含token、锁值、密文或明文。
+- 授权另绑定实际成员角色／项目grant／单环境grant的版本；角色、权限或到期规则
+  改变即换版本，删除再授予使用新版本。撤权再恢复不得复活旧token，也不为此
+  强制关闭浏览器。版本只作用于填充，不替换原RBAC；同权限角色重命名不失效。
+  token行锁和审计等等待后，提交前以新SQL重验wall time，锁等待不延长30秒。
+- 服务端每环境最多20条活动候选，超额拒绝而非淘汰仍有效候选；签发时清除该环境
+  已消费／过期／旧lease／旧凭据版本／失效会话的能力记录，审计保留。并发签发不能突破上限；不以另加
+  定时器或无界历史表替代生命周期。升级只作用于显式授权的测试库；0030在事务中
+  可回滚，历史token通过空版本／空lease失效，正式服务迁移仍待独立部署授权。
+- 真实非超级用户PostgreSQL路由回归覆盖密文往返、无锁／错锁、版本、权限／会话、
+  过期、撤销、跨用户／环境／组织、并发单次与并发上限；保留原凭据显示及CRUD断言。
+  复用`recovery_tests`、RLS fixture和`verify-profile-group-schema.py --server-tests`，
+  只创建带归属标签的tmpfs库，在finally回收，不碰正在使用的其他容器／数据库。
+
+实现／验证（2026-12-23）：0030迁移、服务端issue／consume／revoke与凭据元数据权限、
+桌面／Agent桥接和Logins入口已落在原路径。`python -B tools/verify-profile-group-schema.py
+--server-tests`：79 passed，0 failed，0 ignored；服务端严格Clippy通过；Agent 773 passed、
+2 ignored，Desktop 87 passed，相关严格Clippy通过。上述为源码及隔离PostgreSQL证据；0030
+未部署到正式服务。双平台／双核真实团队操作及run／tab／document／node／focus／origin
+绑定、确认、重验与断连恢复仍未验收，AG15父任务保持开放。
+
+后续原生团队链路仍须绑定run／tab／document／node／focus／origin并独立确认、短时
+解密、写入前重验、断连不重发，复用原Grants回执。跨组织共享另须核实原凭据RLS
+和密钥可达性；现有share只交接环境／代理子密钥，不能把自己的组织密钥当对方密钥。
+未验证或未实现的分支继续保留，不放开团队Gecko的autofill_only启动限制。
+
 ### 38.26 AG17 多地址连接就绪性修复合同（2026-12-20）
 
 承接原 AG17 稳定性与 §38.19.3 的 Windows 公网超时，不修改原公网验收、宿主 DNS、

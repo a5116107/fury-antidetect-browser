@@ -115,6 +115,10 @@ impl State {
     }
 
     pub(crate) async fn fill_credential(&mut self, ws: &str, request: &super::credential::Request, store: &crate::store::Store) -> Result<Value> {
+        if matches!(&request.command, super::credential::Command::Tabs {}) {
+            let tabs = self.client(ws).await?.list(true).await?;
+            return Ok(json!({"selected_tab":self.selected,"tabs":tabs}));
+        }
         if let Some(receipt) = self.credentials.metadata(request)? {
             if let super::credential::Command::Revoke { grant_id } = &request.command {
                 // Revocation succeeds even when the tab closed. In that case
@@ -127,7 +131,13 @@ impl State {
             }
             return Ok(receipt);
         }
-        let credential = store.credential_snapshot(&request.id, self.credentials.credential_id(request)).await?;
+        let credential = if request.is_team_request() {
+            None
+        } else {
+            store
+                .credential_snapshot(&request.id, self.credentials.credential_id(request))
+                .await?
+        };
         let mut page = self.page(ws, Some(&request.tab_id), true).await?;
         let result = self.credentials.dispatch(&mut page, request, credential).await;
         page.detach().await;

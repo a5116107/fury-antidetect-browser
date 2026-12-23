@@ -99,6 +99,10 @@ export interface Credential {
   profile_id: string;
   label: string;
   site: string;
+  /** Team server revision used to bind one-shot fill authorization to this exact record. */
+  revision?: string;
+  /** Metadata-only team row: password/username are intentionally not disclosed. */
+  autofill_only?: boolean;
   username: string | null;
   password: string | null;
   /** An `otpauth://` URI once saved; a bare base32 secret is accepted on input.
@@ -106,9 +110,8 @@ export interface Credential {
    *  they typed — there is nobody on this machine to hide it from. */
   totp: string | null;
   notes: string;
-  /** Team mode only: the server had this login and this machine's organisation
-   *  key did not open it — almost always a key rotated after this copy was
-   *  handed over. Shown, not hidden: an empty row reads as a deleted password. */
+  /** Team mode only: sealed secrets could not be opened with this machine's
+   *  organisation key, usually after a key rotation. */
   unreadable?: boolean;
 }
 

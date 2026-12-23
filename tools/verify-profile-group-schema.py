@@ -10,6 +10,7 @@ import concurrent.futures
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 
@@ -200,6 +201,7 @@ def run(server_tests=False):
             results = list(pool.map(lambda _: sql(query, UA), range(2)))
         assert sum(bool(value) for value in results) == 1
         print("EW03_PG_CAS: PASS (two actual independent sessions; one revision winner, stale write changes nothing)", flush=True)
+        sql((ROOT/'server/migrations/0027_profile_identity.sql').read_text(encoding='utf-8'))
         tree_migration=(ROOT/'server/migrations/0028_profile_group_tree.sql').read_text(encoding='utf-8')
         old_rows=sql("SELECT id::text||':'||rank FROM profile_groups ORDER BY id;",UA)
         sql("BEGIN;\n"+tree_migration+"\nROLLBACK;",atomic=False)
@@ -232,6 +234,32 @@ def run(server_tests=False):
         sql('BEGIN; UPDATE profile_groups SET parent_id=NULL; '+rollback+' ROLLBACK;',UA,atomic=False)
         assert sql(f"SELECT parent_id FROM profile_groups WHERE id='{ids[2]}';",UA)==ids[1]
         print('AG16_PG_TREE: PASS transactional upgrade rollback; original ranks preserved; same-project FK/cycle/depth; old-client edits; parent delete promotes child and retains members; FORCE RLS unchanged',flush=True)
+
+        sql((ROOT/'server/migrations/0029_pending_cookies.sql').read_text(encoding='utf-8'))
+        credential_ids = ('aaaaaaaa-4444-0000-0000-000000000001', 'bbbbbbbb-4444-0000-0000-000000000001')
+        for user, profile, credential, marker in ((UA, FA, credential_ids[0], '11'), (UB, FB, credential_ids[1], '22')):
+            sql(f"""INSERT INTO credentials(id,profile_id,label,site,payload_enc,wrapped_dek)
+                VALUES ('{credential}','{profile}','Historical login','https://fixture.invalid',decode('a1','hex'),decode('b2','hex'));
+              INSERT INTO autofill_tokens(token_hash,credential_id,profile_id,issued_to,field,expires_at)
+                VALUES (decode(repeat('{marker}',32),'hex'),'{credential}','{profile}','{user}','password',clock_timestamp()+interval '5 minutes');""", user)
+        credential_policy = sql("SELECT string_agg(tablename||':'||policyname||':'||COALESCE(qual,'')||':'||COALESCE(with_check,''),'|' ORDER BY tablename,policyname) FROM pg_policies WHERE tablename IN ('credentials','autofill_tokens');")
+        autofill_migration = (ROOT/'server/migrations/0030_credential_autofill_revision.sql').read_text(encoding='utf-8')
+        sql('BEGIN;\n'+autofill_migration+'\nROLLBACK;', atomic=False)
+        assert sql("SELECT count(*) FROM information_schema.columns WHERE (table_name='credentials' AND column_name='revision') OR (table_name IN ('org_members','project_grants','profile_grants') AND column_name='autofill_revision') OR (table_name='autofill_tokens' AND column_name IN ('credential_revision','lock_hash','session_hash','authority_revision'));") == '0'
+        assert sql("SELECT count(*) FROM pg_trigger WHERE tgname IN ('org_members_autofill_revision','project_grants_autofill_revision','profile_grants_autofill_revision');") == '0'
+        for user in (UA, UB):
+            assert sql("SELECT count(*) FROM autofill_tokens;", user) == '1', 'Upgrade rollback retains historical tokens in each tenant'
+        sql(autofill_migration)
+        revisions = [sql("SELECT revision FROM credentials;", user) for user in (UA, UB)]
+        assert len(set(revisions)) == 2 and all(revision and revision != '00000000-0000-0000-0000-000000000000' for revision in revisions)
+        for user in (UA, UB):
+            assert sql("SELECT count(*) FROM credentials;", user) == '1'
+            assert sql("SELECT encode(payload_enc,'hex')||':'||encode(wrapped_dek,'hex') FROM credentials;", user) == 'a1:b2'
+            assert sql("SELECT bool_and(t.credential_revision<>c.revision AND t.lock_hash=decode(repeat('00',32),'hex') AND t.session_hash=decode(repeat('00',32),'hex') AND t.authority_revision='null'::jsonb) FROM autofill_tokens t JOIN credentials c ON c.id=t.credential_id;", user) == 't', 'Historical grants fail closed after upgrade'
+        assert sql("SELECT count(*) FROM information_schema.columns WHERE table_name='autofill_tokens' AND column_name IN ('credential_revision','lock_hash','session_hash','authority_revision') AND is_nullable='NO' AND column_default IS NULL;") == '4'
+        assert sql("SELECT bool_and(relrowsecurity AND relforcerowsecurity) FROM pg_class WHERE relname IN ('credentials','autofill_tokens');") == 't'
+        assert sql("SELECT string_agg(tablename||':'||policyname||':'||COALESCE(qual,'')||':'||COALESCE(with_check,''),'|' ORDER BY tablename,policyname) FROM pg_policies WHERE tablename IN ('credentials','autofill_tokens');") == credential_policy
+        print('AG15_PG_AUTOFILL_MIGRATION: PASS upgrade/transaction rollback; two-tenant revision backfill; ciphertext/RLS preserved; historical grants invalid; new bindings mandatory', flush=True)
         if server_tests:
             port = cmd("docker", "port", cid, "5432/tcp").rsplit(":", 1)[1]
             env = {**os.environ, "DATABASE_URL": f"postgres://fury_ew@127.0.0.1:{port}/fury_fixture",
@@ -239,13 +267,16 @@ def run(server_tests=False):
             result = subprocess.run(["cargo", "test", "--locked", "-p", "fury-server", "--", "--nocapture"], cwd=ROOT,
                                     env=env, timeout=300, capture_output=True, text=True, encoding="utf-8",
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            evidence = ROOT / "dist-win/environment-group-server-tests.log"
+            evidence = ROOT / "dist-win/ag15-team-autofill-server-tests.log"
             evidence.parent.mkdir(parents=True, exist_ok=True)
             evidence.write_text(result.stdout + result.stderr, encoding="utf-8")
             for line in (result.stdout + result.stderr).splitlines():
                 if line.startswith(("running ", "test result:", "SKIPPED")) or "FAILED" in line:
                     print(line, flush=True)
             assert result.returncode == 0, "Real owner/RLS server suite failed"
+            output = result.stdout + result.stderr
+            assert 'SKIPPED' not in output, 'Real owner/RLS server suite skipped database checks'
+            assert re.search(r'(?m)^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;', output), 'Real owner/RLS server suite did not run the complete test set'
             print("EW03_SERVER_SUITE: PASS (DATABASE_URL pointed only at the owned tmpfs fixture)", flush=True)
     finally:
         if cid:
