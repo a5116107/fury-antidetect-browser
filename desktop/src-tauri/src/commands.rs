@@ -438,6 +438,227 @@ mod team_autofill_contract_tests {
         });
     }
 
+    #[test]
+    fn team_fill_consumes_one_sealed_password_through_the_native_agent_bridge() {
+        const CHILD: &str = "FURY_TEST_TEAM_CREDENTIAL_FILL";
+        const TEST_NAME: &str = "commands::team_autofill_contract_tests::team_fill_consumes_one_sealed_password_through_the_native_agent_bridge";
+        if std::env::var_os(CHILD).is_none() {
+            // Keep the fixture endpoint and keychain namespace away from the
+            // running desktop Agent and the operator's signed-in sessions.
+            let root = std::env::temp_dir().join(format!(
+                "fury-team-credential-fill-{}",
+                uuid::Uuid::now_v7()
+            ));
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", TEST_NAME, "--nocapture"])
+                .env(CHILD, "1")
+                .env("FURY_HOME", &root)
+                .env_remove("FURY_SOCKET")
+                .output()
+                .unwrap();
+            assert!(
+                !root.exists(),
+                "The isolated credential bridge test leaves no profile data directory"
+            );
+            assert!(
+                output.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        use tauri::Manager;
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+        let root = PathBuf::from(
+            std::env::var_os("FURY_HOME").expect("The subprocess owns the fixture namespace"),
+        );
+        assert!(root.starts_with(std::env::temp_dir()) && !root.exists());
+        let profile_id = uuid::Uuid::now_v7().to_string();
+        let credential_id = uuid::Uuid::now_v7().to_string();
+        let revision = uuid::Uuid::now_v7().to_string();
+        let run_id = uuid::Uuid::now_v7().to_string();
+        let grant_id = uuid::Uuid::now_v7().to_string();
+        let lock_token = "b".repeat(64);
+        let server_token = "a".repeat(64);
+        let site = "https://example.invalid/login";
+        let username = "team-fixture-user";
+        let password = "TEAM_FILL_PASSWORD_FIXTURE_2026";
+        let org_key = [0x5a; 32];
+        let (payload_enc, wrapped_dek) = crypto::seal_credential(
+            &org_key,
+            &serde_json::json!({"username":username, "password":password}),
+        )
+        .unwrap();
+        let hex = |bytes: &[u8]| {
+            bytes
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        };
+        let payload_enc = hex(&payload_enc);
+        let wrapped_dek = hex(&wrapped_dek);
+
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let http_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let server_url = format!("http://{}", http_listener.local_addr().unwrap());
+            let expected_path = format!("/v1/profiles/{profile_id}/credentials/{credential_id}/autofill");
+            let fixture_payload_enc = payload_enc.clone();
+            let fixture_wrapped_dek = wrapped_dek.clone();
+            let fixture_revision = revision.clone();
+            let fixture_site = site.to_owned();
+            let fixture_token = server_token.clone();
+            let fixture_lock = lock_token.clone();
+            let http_server = tokio::spawn(async move {
+                for expected_action in ["issue", "consume"] {
+                    let (socket, _) = http_listener.accept().await?;
+                    let mut request = BufReader::new(socket);
+                    let mut line = String::new();
+                    request.read_line(&mut line).await?;
+                    anyhow::ensure!(line.starts_with(&format!("POST {expected_path} HTTP/1.")), "Team service received the expected autofill route");
+                    let mut content_length = None;
+                    let mut authorization = None;
+                    loop {
+                        line.clear();
+                        request.read_line(&mut line).await?;
+                        if line == "\r\n" || line.is_empty() { break; }
+                        if let Some((name, value)) = line.trim_end().split_once(':') {
+                            if name.eq_ignore_ascii_case("content-length") {
+                                content_length = value.trim().parse::<usize>().ok();
+                            } else if name.eq_ignore_ascii_case("authorization") {
+                                authorization = Some(value.trim().to_owned());
+                            }
+                        }
+                    }
+                    anyhow::ensure!(authorization.as_deref() == Some("Bearer fixture-session-token"), "The current team session authenticates both requests");
+                    let mut body = vec![0; content_length.ok_or_else(|| anyhow::anyhow!("The fixture request has a bounded JSON body"))?];
+                    request.read_exact(&mut body).await?;
+                    let body: serde_json::Value = serde_json::from_slice(&body)?;
+                    anyhow::ensure!(body["action"] == expected_action, "The service sees issue then consume exactly once");
+                    anyhow::ensure!(body["lock_token"] == fixture_lock, "The service request is bound to the active environment lease");
+                    let response = match expected_action {
+                        "issue" => {
+                            anyhow::ensure!(body["expected_revision"] == fixture_revision, "Issue is bound to the listed credential revision");
+                            serde_json::json!({"token":fixture_token,"revision":fixture_revision,"site":fixture_site,"expires_in_ms":25_000})
+                        }
+                        "consume" => {
+                            anyhow::ensure!(body["token"] == fixture_token, "Consume presents the issued one-shot token");
+                            serde_json::json!({"revision":fixture_revision,"site":fixture_site,"payload_enc":fixture_payload_enc,"wrapped_dek":fixture_wrapped_dek})
+                        }
+                        _ => unreachable!(),
+                    };
+                    let response = serde_json::to_vec(&response)?;
+                    let header = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", response.len());
+                    request.get_mut().write_all(header.as_bytes()).await?;
+                    request.get_mut().write_all(&response).await?;
+                }
+                Ok::<(), anyhow::Error>(())
+            });
+
+            let mut agent_listener = fury_platform::Listener::bind(&crate::agent::ipc_endpoint()).unwrap();
+            let fixture_grant = grant_id.clone();
+            let fixture_password = password.to_owned();
+            let fixture_profile = profile_id.clone();
+            let fixture_credential = credential_id.clone();
+            let fixture_revision_for_agent = revision.clone();
+            let fixture_run = run_id.clone();
+            let agent_server = tokio::spawn(async move {
+                for expected_action in ["prepare", "use"] {
+                    let mut stream = BufReader::new(agent_listener.accept().await?);
+                    let mut line = String::new();
+                    stream.read_line(&mut line).await?;
+                    let request: serde_json::Value = serde_json::from_str(&line)?;
+                    anyhow::ensure!(request["method"] == "credentials.fill", "The desktop uses the restricted credential IPC method");
+                    anyhow::ensure!(request["params"]["id"] == fixture_profile, "The Agent request keeps the exact profile");
+                    anyhow::ensure!(request["params"]["tab_id"] == "team-tab-fixture", "The Agent request keeps the exact tab");
+                    anyhow::ensure!(request["params"]["expected_run_id"] == fixture_run, "The Agent request keeps the current run");
+                    anyhow::ensure!(request["params"]["team_credential"]["id"] == fixture_credential, "The Agent request keeps the exact team credential");
+                    anyhow::ensure!(request["params"]["team_credential"]["revision"] == fixture_revision_for_agent, "The Agent request keeps the sealed revision");
+                    anyhow::ensure!(request["params"]["command"]["action"] == expected_action, "The Agent sees prepare before use");
+                    let response = if expected_action == "prepare" {
+                        anyhow::ensure!(request["params"]["team_credential"].get("password").is_none(), "Preparation sends metadata only");
+                        let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64;
+                        serde_json::json!({"status":"pending","grant_id":fixture_grant,"origin":"https://example.invalid","field":"password","frame":"top","expires_at_ms":now_ms+20_000})
+                    } else {
+                        anyhow::ensure!(request["params"]["team_credential"]["password"] == fixture_password, "Only the trusted Agent IPC receives the decrypted fixture password");
+                        serde_json::json!({"status":"filled","grant_id":fixture_grant})
+                    };
+                    let mut wire = serde_json::to_vec(&serde_json::json!({"id":request["id"],"ok":response}))?;
+                    wire.push(b'\n');
+                    stream.get_mut().write_all(&wire).await?;
+                }
+                Ok::<(), anyhow::Error>(())
+            });
+
+            let session = Session::new();
+            session.bind(&server_url);
+            let app = tauri::test::mock_builder()
+                .manage(AppState {
+                    http: reqwest::Client::new(),
+                    settings: Mutex::new(Settings { server_url: Some(server_url), ..Settings::default() }),
+                    config_dir: root.clone(),
+                    session,
+                    locks: Mutex::new(HashMap::from([(profile_id.clone(), lock_token)])),
+                    team_autofill: Default::default(),
+                    org_key: Mutex::new(Some(org_key)),
+                    recovery: Default::default(),
+                    sso: Default::default(),
+                    proxy_source_import: Default::default(),
+                    switching: Default::default(),
+                })
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            struct ClearFixtureSession<'a>(&'a Session);
+            impl Drop for ClearFixtureSession<'_> {
+                fn drop(&mut self) { self.0.clear(); }
+            }
+            let state: tauri::State<'_, AppState> = app.state();
+            state.session.store("fixture-session-token");
+            let _clear_session = ClearFixtureSession(&state.session);
+
+            let context = serde_json::json!({
+                "id":profile_id,
+                "tab_id":"team-tab-fixture",
+                "expected_run_id":run_id,
+                "team_credential":{"id":credential_id,"revision":revision,"site":site}
+            });
+            let mut prepare = context.clone();
+            prepare["command"] = serde_json::json!({"action":"prepare","credential_id":credential_id});
+            let outcome: anyhow::Result<()> = async {
+                let preview = fill_credential(app.state(), prepare, Some("team".into())).await
+                    .map_err(|error| anyhow::anyhow!("Team prepare returned {:?}", error.code))?;
+                anyhow::ensure!(preview["status"] == "pending" && preview["grant_id"] == grant_id, "Prepare returns the agent-owned candidate");
+                anyhow::ensure!(preview["expires_at_ms"].as_u64().is_some_and(|expiry| expiry <= std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 + 25_000), "The effective confirmation deadline is capped by the service token");
+                anyhow::ensure!(!preview.to_string().contains(password) && !preview.to_string().contains(username), "The preview contains no credential secrets");
+
+                let mut use_request = context.clone();
+                use_request["command"] = serde_json::json!({"action":"use","grant_id":grant_id,"request_id":uuid::Uuid::now_v7().to_string(),"confirmed":true});
+                let mut unconfirmed = use_request.clone();
+                unconfirmed["command"]["confirmed"] = serde_json::json!(false);
+                let denied = fill_credential(app.state(), unconfirmed, Some("team".into())).await;
+                anyhow::ensure!(denied.is_err(), "The desktop command rejects missing native confirmation before consumption");
+
+                let filled = fill_credential(app.state(), use_request.clone(), Some("team".into())).await
+                    .map_err(|error| anyhow::anyhow!("Team use returned {:?}", error.code))?;
+                anyhow::ensure!(filled["status"] == "filled" && filled["grant_id"] == grant_id, "The one-shot result contains status only");
+                anyhow::ensure!(!filled.to_string().contains(password) && !filled.to_string().contains(username), "The fill receipt contains no credential secrets");
+                let replay = fill_credential(app.state(), use_request, Some("team".into())).await;
+                anyhow::ensure!(replay.is_err_and(|error| error.code.as_deref() == Some("cred.fillSpent")), "A consumed desktop grant cannot be replayed");
+                Ok(())
+            }.await;
+
+            if !http_server.is_finished() { http_server.abort(); }
+            if !agent_server.is_finished() { agent_server.abort(); }
+            let http_result = http_server.await;
+            let agent_result = agent_server.await;
+            assert!(outcome.is_ok(), "{}", outcome.unwrap_err());
+            assert!(matches!(http_result, Ok(Ok(()))), "The isolated team API observed exactly issue then one consume");
+            assert!(matches!(agent_result, Ok(Ok(()))), "The isolated Agent observed metadata-only prepare and one password use");
+            assert!(!root.exists(), "The integration test created no profile data directory");
+        });
+    }
     fn ids() -> (String, String, String, String) {
         (
             uuid::Uuid::now_v7().to_string(),

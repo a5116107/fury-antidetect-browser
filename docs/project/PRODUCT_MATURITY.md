@@ -6973,6 +6973,13 @@ DevTools过滤、通用 `page.tabs` 拒绝、撤权／恢复、换租约拒绝�
 服务及其他容器未重启／停止，本次仅移除带既有任务标签的临时PG容器。未安装、迁移或
 新增产品依赖、库存与API。
 
+后台继续闭合Tauri团队填充桥接：新增
+`commands::team_autofill_contract_tests::team_fill_consumes_one_sealed_password_through_the_native_agent_bridge`，在隔离子进程内实际调用既有`fill_credential`命令；临时loopback服务按现有issue／consume合同应答，夹具核对当前session bearer与lock token均被准确传递。样本密文用生产`seal_credential`生成、由生产`open_credential`解封，平台IPC listener核对Agent消息。覆盖先metadata-only prepare、未确认拒绝且不消费、一次consume、明文仅进入可信Agent IPC、预览／回执不含用户名或密码、同请求重放返回`cred.fillSpent`；唯一FURY_HOME下的session由Drop guard清除，不生成profile数据目录。
+
+`cargo test --locked -p fury-desktop`：89 passed／0 failed／0 ignored；
+`cargo clippy --locked -p fury-desktop --all-targets -- -D warnings`：exit 0；
+新增测试块rustfmt检查与`git diff --check`通过。此为真实Tauri命令、加解密和本机IPC的隔离协议集成，不冒充真实PostgreSQL服务、真实浏览器写入或原生确认验收；AG15团队prepare/use双平台双核运行及Linux runtime仍开放，全局仍57=30verified／19partial／8pending。
+
 ### 38.26 AG17 多地址连接就绪性修复合同（2026-12-20）
 
 承接原 AG17 稳定性与 §38.19.3 的 Windows 公网超时，不修改原公网验收、宿主 DNS、

@@ -1,12 +1,12 @@
 # Project state
 <!-- resume:start -->
-Task: AG15 credential tabs; global closure.
+Task: AG15 team fill; global closure.
 Authorization: Continue; push origin/custom/main; protect Docker/WSL/data.
-Verified: Win Agent/Server build; real Chromium158+Firefox159 team tabs; Agent774/2 ignored, Desktop88; fixtures89/19skip.
-Result: Metadata/revoke/regrant/lost-lease/top-page filters PASS; full password fill remains open.
-Evidence: PM§38.25.6; `dist-win/ag15-credential-tabs-windows-runtime-rerun.log`; focused test1; Clippy.
-Next: AG15 prepare/use fill and Linux runtime; ext4 mount approval pending. Background only.
-Attempt: 3
+Verified: Win Agent/Server; Chromium158+Firefox159 team tabs; Agent774/2 ignored; Desktop89; bridge fixture; Clippy.
+Result: Tauri prepare/decrypt/Agent IPC one-shot PASS; unconfirmed/replay denied; replies redacted; real browser fill open.
+Evidence: PM§38.25.6; `dist-win/ag15-credential-tabs-windows-runtime-rerun.log`; Desktop89/89; Clippy.
+Next: real service/browser fill; Linux runtime after ext4 read-only approval. Background only.
+Attempt: 4
 Wait: PID201660 exited normally; ext4 approval/native UI deferred; Docker/WSL intact.
 Release: Operator approves read-only mount/unmount; native UI when available.
 
@@ -63,7 +63,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
   AG15 local fill bothOS/cores verified (§38.25.2); team service/migration verified
-  (§38.25.6; 79 PG tests, strict Clippy); real Windows dual-core team tabs verified; actual password fill/native confirmation and Linux runtime remain open. Gecko
+  (§38.25.6; 79 PG tests, strict Clippy); real Windows dual-core team tabs and isolated Tauri prepare/use bridge verified (Desktop89/0); actual browser write/native confirmation and Linux runtime remain open. Gecko
   media/Agent/config/native UI bothOS verified (§38.25.3–5); Chromium journey open.
 - EW23–26/AG17: integrated regressions/native matrix, dead-path/help/license cleanup,
   authorized package/install/rollback remain. Group/website/Cookie regressions
