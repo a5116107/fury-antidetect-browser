@@ -5,8 +5,8 @@ Authorization: Continue; commit/push origin/custom/main; preserve Docker/WSL and
 Verified command: npm run app:build -- --no-bundle --ci; cargo test/clippy -p fury-desktop; tools/verify-mcp.py --credentials-only.
 Verified result: origin reaches credential list/save/fill/delete/TOTP; 85 Rust tests, Clippy, Vite and isolated Windows Chromium credential flow pass.
 Verification source: Tauri commands/API/Logins; tools/verify-mcp.py.
-Next action: Commit/push credential scope fix; continue EW23-26/AG15/AG17 checks; keep parent counts.
-Attempt: 2
+Next action: Continue EW23-26/AG15/AG17 checks; this fix is committed/pushed as 3a9c6cf.
+Attempt: 3
 Blocker: Chromium158 core/src is an empty mountpoint; Ubuntu stopped while Docker runs.
 Blocker owner: Host/operator mounts source or clears WSL blocker.
 Release condition: core/src has BUILD.gn and chrome/VERSION, or WSL blocker clears.
