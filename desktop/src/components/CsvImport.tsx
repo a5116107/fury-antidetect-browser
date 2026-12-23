@@ -175,10 +175,10 @@ export function CsvImport({
         notes: notes.join("\n"),
       };
       try {
-        await api.saveCredential(credential);
+        await api.saveCredential(credential, "local");
       } catch (e) {
         // A seed that does not parse must not cost the password beside it.
-        await api.saveCredential({ ...credential, totp: null, notes: [...notes, `2FA: ${totp}`].join("\n") });
+        await api.saveCredential({ ...credential, totp: null, notes: [...notes, `2FA: ${totp}`].join("\n") }, "local");
         warnings.push(t("csv.totpFailed", { error: say(e) }));
       }
     }
@@ -195,7 +195,7 @@ export function CsvImport({
         password: get(row, "email_password") || null,
         totp: null,
         notes: backup ? `Backup email: ${backup}` : "",
-      });
+      }, "local");
     }
     return warnings;
   };

@@ -393,10 +393,14 @@ pub struct Shell {
 /// particular profile -- the mode decides, which is exactly the previous
 /// behaviour.
 fn local_for(state: &AppState, origin: Option<&str>) -> bool {
+    local_for_mode(mode_of(state), origin)
+}
+
+fn local_for_mode(mode: &str, origin: Option<&str>) -> bool {
     match origin {
         Some("local") => true,
-        Some("team") => false,
-        _ => mode_of(state) == "local",
+        Some("team") | Some("shared") => false,
+        _ => mode == "local",
     }
 }
 
@@ -2712,8 +2716,9 @@ pub async fn preview(spec: serde_json::Value) -> R<serde_json::Value> {
 pub async fn credentials(
     state: State<'_, AppState>,
     profile_id: String,
+    origin: Option<String>,
 ) -> R<serde_json::Value> {
-    if mode_of(&state) == "local" {
+    if local_for(&state, origin.as_deref()) {
         return Ok(
             crate::agent::call("credentials.list", serde_json::json!({ "profile_id": profile_id }))
                 .await?,
@@ -2767,8 +2772,9 @@ pub async fn credentials(
 pub async fn save_credential(
     state: State<'_, AppState>,
     credential: serde_json::Value,
+    origin: Option<String>,
 ) -> R<serde_json::Value> {
-    if mode_of(&state) == "local" {
+    if local_for(&state, origin.as_deref()) {
         return Ok(crate::agent::call("credentials.upsert", credential).await?);
     }
 
@@ -2837,8 +2843,12 @@ pub async fn save_credential(
 
 /// Native local-vault authority, deliberately absent from the MCP/HTTP catalogs.
 #[tauri::command]
-pub async fn fill_credential(state: State<'_, AppState>, request: serde_json::Value) -> R<serde_json::Value> {
-    if mode_of(&state) != "local" {
+pub async fn fill_credential(
+    state: State<'_, AppState>,
+    request: serde_json::Value,
+    origin: Option<String>,
+) -> R<serde_json::Value> {
+    if !local_for(&state, origin.as_deref()) {
         return Err(ApiErr::coded("cred.fillLocal", "cred.fillLocal"));
     }
     if request.pointer("/command/action").and_then(|v| v.as_str()) == Some("tabs") {
@@ -2858,8 +2868,9 @@ pub async fn delete_credential(
     state: State<'_, AppState>,
     id: String,
     profile_id: String,
+    origin: Option<String>,
 ) -> R<serde_json::Value> {
-    if mode_of(&state) == "local" {
+    if local_for(&state, origin.as_deref()) {
         return Ok(crate::agent::call("credentials.delete", serde_json::json!({ "id": id, "profile_id": profile_id })).await?);
     }
     state
@@ -2884,8 +2895,9 @@ pub async fn totp_code(
     state: State<'_, AppState>,
     profile_id: String,
     id: String,
+    origin: Option<String>,
 ) -> R<serde_json::Value> {
-    if mode_of(&state) == "local" {
+    if local_for(&state, origin.as_deref()) {
         return Ok(crate::agent::call(
             "credentials.code",
             serde_json::json!({ "profile_id": profile_id, "id": id }),
@@ -3939,6 +3951,21 @@ pub fn parse_proxy_line(line: String) -> Option<serde_json::Value> {
         "shape": format!("{:?}", p.shape),
         "session": session,
     }))
+}
+
+#[cfg(test)]
+mod credential_scope_tests {
+    use super::local_for_mode;
+
+    #[test]
+    fn row_origin_overrides_the_shell_mode() {
+        assert!(local_for_mode("team", Some("local")));
+        assert!(!local_for_mode("local", Some("team")));
+        assert!(!local_for_mode("team", Some("shared")));
+        assert!(!local_for_mode("local", Some("shared")));
+        assert!(local_for_mode("local", None));
+        assert!(!local_for_mode("team", None));
+    }
 }
 
 #[cfg(test)]

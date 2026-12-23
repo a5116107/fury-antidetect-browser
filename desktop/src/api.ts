@@ -1562,13 +1562,14 @@ export const api = {
     cmd("recover_proxy_lease", { id, confirmClosed }),
 
   /** Existing local vault or permission-checked team credential inventory. */
-  credentials: (profileId: string): Promise<Credential[]> =>
-    cmd<Credential[]>("credentials", { profileId }),
-  credentialFill: <T>(request: Record<string, unknown>): Promise<T> => cmd("fill_credential", { request }),
-  saveCredential: (credential: Credential): Promise<{ id: string }> =>
-    cmd<{ id: string }>("save_credential", { credential }),
-  deleteCredential: (id: string, profileId: string): Promise<unknown> =>
-    cmd("delete_credential", { id, profileId }),
+  credentials: (profileId: string, origin: Origin): Promise<Credential[]> =>
+    cmd<Credential[]>("credentials", { profileId, origin }),
+  credentialFill: <T>(request: Record<string, unknown>, origin: Origin): Promise<T> =>
+    cmd("fill_credential", { request, origin }),
+  saveCredential: (credential: Credential, origin: Origin): Promise<{ id: string }> =>
+    cmd<{ id: string }>("save_credential", { credential, origin }),
+  deleteCredential: (id: string, profileId: string, origin: Origin): Promise<unknown> =>
+    cmd("delete_credential", { id, profileId, origin }),
   /** Ask the agent to fetch and install the browser. Returns once the download
    *  has started; watch shell.core_download for the rest. */
   downloadCore: (): Promise<void> => cmd<void>("download_core"),
@@ -1600,8 +1601,8 @@ export const api = {
   installUpdate: (): Promise<void> => cmd<void>("install_update"),
   updateProgress: (): Promise<UpdateProgress> => cmd<UpdateProgress>("update_progress"),
 
-  totpCode: (profileId: string, id: string): Promise<TotpCode> =>
-    cmd<TotpCode>("totp_code", { profileId, id }),
+  totpCode: (profileId: string, id: string, origin: Origin): Promise<TotpCode> =>
+    cmd<TotpCode>("totp_code", { profileId, id, origin }),
 
   saveProxy: (proxy: Partial<LocalProxy>, origin?: Origin): Promise<{ id: string }> =>
     cmd<{ id: string }>("save_proxy", { proxy, origin: origin ?? null }),

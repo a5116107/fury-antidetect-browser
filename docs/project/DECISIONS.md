@@ -5928,3 +5928,13 @@ sidecar相同，桌面b15748f3仅bundle标记UNK->NSS，最终包d9a34449，详P
 仅删除退出的本轮capture助手和target重复安装包165487340B，原生LiteralPath并
 检查不存在；最终包／必要首败／缓存／回滚保持。历史拒删根不换工具重试。57父项
 原范围不变，当前安装使用4554762产品代码，后续文档同步不伪装为重新构建程序。
+
+## 2026-12-23 混合工作区凭据按环境来源路由
+
+源码盘点发现连接团队服务器后，凭据五个Tauri命令仍按全局shell模式判断，
+因此同一界面中的本地profile会把列表、保存、删除、TOTP和填充错误地送到团队分支。
+保留既有权限和local-only填充边界，原位让桌面API与Logins携带Profile.origin，
+后端复用local_for：local走Agent vault，team/shared走团队权限分支，缺省origin才保留
+旧的全局模式兼容行为。CSV导入显式标记local。作用域单测、85项Desktop Rust测试、
+Clippy、Vite/Release构建及隔离Windows Chromium凭据验收通过；团队在线服务双客户端
+验收未在本轮重跑，不能据此声称团队部署完成。

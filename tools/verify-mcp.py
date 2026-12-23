@@ -1899,7 +1899,11 @@ def native(args, agent, home, upload=None, url=None, proxy_id=None,engine='chrom
     with (home / 'native.log').open('wb') as log:
         try:
             env, client_configs = assistant_test_environment(agent,home)
-            env.update({'FURY_AGENT':str(args.agent.resolve()),
+            # Keep the Tauri application identifier and its settings/window
+            # state inside this fixture too. Without FURY_HOME, Windows uses
+            # the user's normal app-config directory and the single-instance
+            # plugin can hand this run to an already-open desktop.
+            env.update({'FURY_HOME':str(home), 'FURY_AGENT':str(args.agent.resolve()),
                 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS':'--remote-debugging-port=9336',
                 'WEBVIEW2_USER_DATA_FOLDER':str(home/'webview'),
                 'FURY_ASSISTANT_FIXTURES':json.dumps({key:str(path) for key,path in client_configs.items()})})

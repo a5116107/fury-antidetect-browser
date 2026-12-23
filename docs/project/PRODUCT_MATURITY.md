@@ -6600,7 +6600,12 @@ CDP isolated world／BiDi sandbox只写入该节点。不自动选框、提交�
   Agent／Desktop／UI身份；测试数据仅在自有临时根，finally停进程并回收。
 
 实施前复核：上述入口与调用者已核对；HTTP/DB无需新公开路由或迁移，原凭据显示、
-手动TOTP、编辑删除和普通MCP行为保持。以上为实施前复核，实际完成与保留范围如下。
+手动TOTP、编辑删除和普通MCP行为保持。2026-12-23补齐混合工作区作用域：
+`Profile.origin`现在贯穿凭据列表、保存、一次性填充、删除和TOTP；Tauri按local/team/shared
+选择本地vault或团队服务，shared不再回退到本地shell模式。Logins、ProfileDialog与本地CSV
+导入均传递同一origin，未改变团队RevealSecrets或local-only填充限制。Rust作用域单测、
+Desktop全量单测／Clippy、Vite与Release内嵌构建通过；隔离Windows Chromium本地凭据
+真实填充验收通过。团队在线服务的本轮原生双客户端验收尚未重跑，保留AG01／AG15原待验收边界。
 
 
 本地单字段填充子任务已闭环。最终Windows Agent `47b3f99b…9400c0`／Desktop

@@ -15,7 +15,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { api, type Credential, type TotpCode } from "../api";
+import { api, type Credential, type Origin, type TotpCode } from "../api";
 import { useI18n } from "../i18n";
 
 function blank(profileId: string): Credential {
@@ -38,7 +38,8 @@ type FillStatus = "filled" | "unverified" | "result_unknown" | "rejected";
 type FillSession = { credential: string; account: string; targets: FillTabs | null; tab: string;
   preview: FillPreview | null; confirmed: boolean; result: FillStatus | null };
 
-export function Logins({ profileId, local }: { profileId: string; local: boolean }) {
+export function Logins({ profileId, origin }: { profileId: string; origin: Origin }) {
+  const local = origin === "local";
   const { t, say } = useI18n();
   const [rows, setRows] = useState<Credential[]>([]);
   const [editing, setEditing] = useState<Credential | null>(null);
@@ -63,13 +64,13 @@ export function Logins({ profileId, local }: { profileId: string; local: boolean
     const grant = fillGrant.current;
     fillGrant.current = null;
     if (grant) fillRevocation.current = fillRevocation.current.then(() =>
-      api.credentialFill({ ...grant.context, command: { action: "revoke", grant_id: grant.grant } })).catch(() => {});
+      api.credentialFill({ ...grant.context, command: { action: "revoke", grant_id: grant.grant } }, origin)).catch(() => {});
     return fillRevocation.current;
   };
   useEffect(() => {
     setFilling(null);
     return () => { fillRevision.current++; revokeFill(); };
-  }, [profileId, local]);
+  }, [profileId, origin]);
   useEffect(() => {
     if (!filling?.preview) return;
     setNow(Date.now());
@@ -89,7 +90,7 @@ export function Logins({ profileId, local }: { profileId: string; local: boolean
     setFillBusy(true); fillInFlight.current = true;
     try {
       await revokeFill();
-      const targets = await api.credentialFill<FillTabs>({ id: profileId, command: { action: "tabs" } });
+      const targets = await api.credentialFill<FillTabs>({ id: profileId, command: { action: "tabs" } }, origin);
       if (fillRevision.current === revision) setFilling(value => value && ({ ...value, targets, tab: targets.tabs.length === 1 ? targets.tabs[0].id : "" }));
     } catch (e) { if (fillRevision.current === revision) setError(say(e)); }
     finally { fillInFlight.current = false; setFillBusy(false); }
@@ -103,9 +104,9 @@ export function Logins({ profileId, local }: { profileId: string; local: boolean
     setFilling(value => value && ({ ...value, preview: null, confirmed: false, result: null }));
     try {
       await revokeFill();
-      const preview = await api.credentialFill<FillPreview>({ ...context, command: { action: "prepare", credential_id: filling.credential } });
+      const preview = await api.credentialFill<FillPreview>({ ...context, command: { action: "prepare", credential_id: filling.credential } }, origin);
       if (fillRevision.current !== revision) {
-        void api.credentialFill({ ...context, command: { action: "revoke", grant_id: preview.grant_id } }).catch(() => {});
+        void api.credentialFill({ ...context, command: { action: "revoke", grant_id: preview.grant_id } }, origin).catch(() => {});
       } else {
         fillGrant.current = { context, grant: preview.grant_id };
         setNow(Date.now()); setFilling(value => value && ({ ...value, preview }));
@@ -123,7 +124,7 @@ export function Logins({ profileId, local }: { profileId: string; local: boolean
     setFilling(value => value && ({ ...value, preview: null, confirmed: false }));
     try {
       const result = await api.credentialFill<{ status: FillStatus; code?: string }>({ ...grant.context,
-        command: { action: "use", grant_id: grant.grant, request_id: crypto.randomUUID(), confirmed: true } });
+        command: { action: "use", grant_id: grant.grant, request_id: crypto.randomUUID(), confirmed: true } }, origin);
       if (fillRevision.current === revision) {
         setFilling(value => value && ({ ...value, result: result.status }));
         if (result.code) setError(say({ code: result.code }));
@@ -137,7 +138,7 @@ export function Logins({ profileId, local }: { profileId: string; local: boolean
 
   const load = async () => {
     try {
-      setRows(await api.credentials(profileId));
+      setRows(await api.credentials(profileId, origin));
       setError(null);
     } catch (e) {
       setError(say(e));
@@ -147,12 +148,12 @@ export function Logins({ profileId, local }: { profileId: string; local: boolean
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profileId]);
+  }, [profileId, origin]);
 
   const save = async (c: Credential) => {
     setBusy(true);
     try {
-      await api.saveCredential(c);
+      await api.saveCredential(c, origin);
       setEditing(null);
       await load();
     } catch (e) {
@@ -192,13 +193,14 @@ export function Logins({ profileId, local }: { profileId: string; local: boolean
         <LoginRow
           key={c.id}
           credential={c}
+          origin={origin}
           busy={fillBusy}
           onFill={local && c.password && !c.unreadable ? button => void openFill(c, button) : undefined}
           onEdit={button => { closeFill(); returnFocus.current = button; setEditing(c); }}
           onDelete={async () => {
             closeFill();
             try {
-              await api.deleteCredential(c.id, profileId);
+              await api.deleteCredential(c.id, profileId, origin);
               await load();
               // The deleted row no longer owns focus; keep Escape in this dialog.
               addButton.current?.focus();
@@ -247,12 +249,14 @@ export function Logins({ profileId, local }: { profileId: string; local: boolean
 
 function LoginRow({
   credential,
+  origin,
   onEdit,
   onDelete,
   onFill,
   busy,
 }: {
   credential: Credential;
+  origin: Origin;
   onEdit: (button: HTMLButtonElement) => void;
   onDelete: () => void;
   onFill?: (button: HTMLButtonElement) => void;
@@ -289,7 +293,7 @@ function LoginRow({
           // empty row reads as "somebody deleted the password", which is not.
           <span className="muted">{t("cred.unreadable")}</span>
         ) : (
-          credential.totp && <TotpBadge profileId={credential.profile_id} id={credential.id} />
+          credential.totp && <TotpBadge profileId={credential.profile_id} id={credential.id} origin={origin} />
         )}
       </div>
       <div>
@@ -306,7 +310,7 @@ function LoginRow({
 }
 
 /// Six digits, a countdown, and the next one.
-function TotpBadge({ profileId, id }: { profileId: string; id: string }) {
+function TotpBadge({ profileId, id, origin }: { profileId: string; id: string; origin: Origin }) {
   const { t, say } = useI18n();
   const [code, setCode] = useState<TotpCode | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -316,7 +320,7 @@ function TotpBadge({ profileId, id }: { profileId: string; id: string }) {
     let alive = true;
     const tick = async () => {
       try {
-        const c = await api.totpCode(profileId, id);
+        const c = await api.totpCode(profileId, id, origin);
         if (alive) {
           setCode(c);
           setError(null);
@@ -343,7 +347,7 @@ function TotpBadge({ profileId, id }: { profileId: string; id: string }) {
       if (timer.current) window.clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profileId, id]);
+  }, [profileId, id, origin]);
 
   if (error) return <span className="muted">{error}</span>;
   if (!code) return <span className="muted">…</span>;

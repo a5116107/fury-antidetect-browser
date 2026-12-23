@@ -1,12 +1,12 @@
 # Project state
 <!-- resume:start -->
-Task: Global maturity closure; EW25 obsolete editor comments removed; EW23-26/AG15/AG17 remain.
+Task: Global maturity closure; credential origin routing fixed; EW23-26/AG15/AG17 remain.
 Authorization: Continue; commit/push origin/custom/main; preserve Docker/WSL and user data.
-Verified command: desktop/npm run build; cargo check --locked -p fury-desktop; bridge rg; git diff --check.
-Verified result: Tauri focus helper kept internal; bridge removed; tsc/Vite and Cargo pass; 189 modules.
-Verification source: desktop/src-tauri/src/main.rs; desktop/src-tauri/src/commands.rs; desktop/src/api.ts.
-Next action: Commit bridge cleanup; advance EW23-26/AG15/AG17 checks; keep parent counts.
-Attempt: 1
+Verified command: npm run app:build -- --no-bundle --ci; cargo test/clippy -p fury-desktop; tools/verify-mcp.py --credentials-only.
+Verified result: origin reaches credential list/save/fill/delete/TOTP; 85 Rust tests, Clippy, Vite and isolated Windows Chromium credential flow pass.
+Verification source: Tauri commands/API/Logins; tools/verify-mcp.py.
+Next action: Commit/push credential scope fix; continue EW23-26/AG15/AG17 checks; keep parent counts.
+Attempt: 2
 Blocker: Chromium158 core/src is an empty mountpoint; Ubuntu stopped while Docker runs.
 Blocker owner: Host/operator mounts source or clears WSL blocker.
 Release condition: core/src has BUILD.gn and chrome/VERSION, or WSL blocker clears.
