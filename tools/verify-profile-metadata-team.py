@@ -1273,6 +1273,7 @@ if __name__=='__main__':
     p.add_argument('--launch-restrictions-only',action='store_true')
     p.add_argument('--gecko-extension-xpi',type=Path,help='Qualify signed team extension review/install/encrypted handoff/remove')
     p.add_argument('--gecko-team-only',action='store_true',help='Qualify real Firefox team authority and encrypted data handoff')
+    p.add_argument('--credential-tabs-only',action='store_true',help='With --gecko-team-only, check both headless engines for credential-only tab metadata and current launch authority')
     p.add_argument('--gecko-headed',action='store_true',help='Use visible Firefox windows for standalone team qualification')
     p.add_argument('--gecko-team-native',action='store_true',help='Include Firefox creation/permissions/handoff in the two native clients')
     p.add_argument('--cookie-pending-native',action='store_true')
@@ -1286,6 +1287,8 @@ if __name__=='__main__':
     modes.add_argument('--handoff',action='store_true')
     modes.add_argument('--proxy-source',action='store_true')
     args=p.parse_args()
+    if args.credential_tabs_only and (not args.gecko_team_only or args.gecko_headed):
+        p.error('--credential-tabs-only requires --gecko-team-only without foreground/native modes')
     if args.gecko_extension_xpi and not (args.gecko_team_only or args.gecko_team_native):
         p.error('--gecko-extension-xpi requires --gecko-team-only or --gecko-team-native')
     if args.gecko_headed and not args.gecko_team_only:

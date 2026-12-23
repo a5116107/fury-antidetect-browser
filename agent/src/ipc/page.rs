@@ -84,9 +84,6 @@ impl Agent {
         let credential_request = if method == "credentials.fill" {
             Some(crate::browse::credential::Request::parse(&params)?)
         } else { None };
-        let team_credential_request = credential_request
-            .as_ref()
-            .is_some_and(crate::browse::credential::Request::is_team_request);
         if method == "page.form" {
             crate::browse::form::Request::parse(&params)?;
         }
@@ -165,7 +162,7 @@ impl Agent {
                 entry.background,
                 entry.gecko,
                 entry.tabs.clone(),
-                if team_credential_request {
+                if credential_request.is_some() && entry.server.is_some() {
                     Some((
                         entry.server.as_ref().map(|(server, _)| server.clone())
                             .ok_or_else(|| anyhow::anyhow!("cred.fillMissing"))?,

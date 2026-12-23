@@ -6938,6 +6938,28 @@ BUILD.gn为54878字节，chrome/VERSION为158.0.8127.89，原.git/HEAD为
 和密钥可达性；现有share只交接环境／代理子密钥，不能把自己的组织密钥当对方密钥。
 未验证或未实现的分支继续保留，不放开团队Gecko的autofill_only启动限制。
 
+本轮后台集成检查（2026-12-23）先修复原入口把 `credentials.fill` tabs 动作改写为
+团队禁止的 `page.tabs` 的问题。修复沿用原只读凭据 tabs 命令，保留严格参数与通用
+团队标签页管理拒绝。无窗口Tauri实际命令分发测试，以及Agent对实时团队授权、
+失锁拒绝且浏览器端点零连接的测试通过。Windows相关 Agent／Desktop 测试通过
+（774/0/2 ignored、88/0）；Linux测试通过（785/0/2、87/0）且Agent／Server构建通过。
+两OS既有fixture测试各89项通过，分别19／20个原平台跳过；ruff E9/F通过。
+
+后续补齐正向本地协议夹具：授权服务返回当前launch权限后，Agent仅返回顶层网站page，
+worker与DevTools目标被过滤；403／409仍拒绝且零CDP连接，`page.tabs`仍按团队边界拒绝。
+`cargo test -p fury-agent --bin fury-agent credential_tab_reads_require_the_current_team_launch_lease -- --nocapture`
+为1 passed；`cargo clippy -p fury-agent --bin fury-agent --tests -- -D warnings`通过。
+这证明当前源码的桥接与假服务／假CDP协议行为，不替代下方真实双核团队运行验收。
+
+Windows真实双核fixture暂未验收。首跑在旧 `target/debug/fury-agent.exe` 上于 tabs
+解析返回 `cred.fillArguments`；该文件最后修改为2026-12-22，不能代表当前源码。
+后续两次同参数构建均报告删除该EXE被拒绝；只读进程表确认 PID 201660 正在运行
+此路径，创建于2026-12-23 09:36:29，父 PID 173076 已不存在，FURY_HOME与所有者未知。
+不结束它或访问其环境。Chromium core/src 仍为空挂载点，因此两核源码／运行链不能
+由当前Windows构建补齐。glob命中的标记目录来自已关闭的team profile，不作为运行中profile
+证据。用户选择后台验证，未启动桌面原生窗口；真实操作确认仍待用户提供空闲桌面。
+没有安装、迁移或新增依赖、库存与产品API。
+
 ### 38.26 AG17 多地址连接就绪性修复合同（2026-12-20）
 
 承接原 AG17 稳定性与 §38.19.3 的 Windows 公网超时，不修改原公网验收、宿主 DNS、

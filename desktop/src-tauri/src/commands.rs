@@ -337,6 +337,107 @@ async fn discard_team_autofill_grant(state: &AppState, grant: &TeamAutofillGrant
 mod team_autofill_contract_tests {
     use super::*;
 
+    #[test]
+    fn credential_tabs_use_the_fill_channel_for_local_and_team_runs() {
+        const CHILD: &str = "FURY_TEST_CREDENTIAL_TABS";
+        if std::env::var_os(CHILD).is_none() {
+            // Isolate the real IPC endpoint without changing this process's
+            // environment or contacting the operator's running Agent.
+            let root = std::env::temp_dir().join(format!("fury-credential-tabs-{}", uuid::Uuid::now_v7()));
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "commands::team_autofill_contract_tests::credential_tabs_use_the_fill_channel_for_local_and_team_runs", "--nocapture"])
+                .env(CHILD, "1")
+                .env("FURY_HOME", &root)
+                .env_remove("FURY_SOCKET")
+                .output()
+                .unwrap();
+            assert!(!root.exists(), "The windowless bridge test creates no data directory");
+            assert!(output.status.success(), "{}{}",
+                String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            return;
+        }
+
+        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+        use tauri::Manager;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let root = PathBuf::from(std::env::var_os("FURY_HOME").expect("An isolated child owns the endpoint"));
+        assert!(root.starts_with(std::env::temp_dir()) && !root.exists());
+        let app = tauri::test::mock_builder()
+            .manage(AppState {
+                http: reqwest::Client::new(),
+                settings: Mutex::new(Settings::default()),
+                config_dir: root,
+                session: Session::new(),
+                locks: Default::default(),
+                team_autofill: Default::default(),
+                org_key: Default::default(),
+                recovery: Default::default(),
+                sso: Default::default(),
+                proxy_source_import: Default::default(),
+                switching: Default::default(),
+            })
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let endpoint = crate::agent::ipc_endpoint();
+            let mut listener = fury_platform::Listener::bind(&endpoint).unwrap();
+            let calls = Arc::new(AtomicUsize::new(0));
+            let seen = calls.clone();
+            let expected = serde_json::json!({"run_id":uuid::Uuid::now_v7().to_string(),"tabs":[{"id":"tab-1","title":"Login fixture","url":"https://example.invalid/login"}]});
+            let response = expected.clone();
+            let server = tokio::spawn(async move {
+                loop {
+                    let mut stream = BufReader::new(listener.accept().await.unwrap());
+                    let mut line = String::new();
+                    stream.read_line(&mut line).await.unwrap();
+                    let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    let id = request["params"]["id"].as_str().unwrap();
+                    assert!(matches!(id, "local-profile" | "team-profile"));
+                    let reply = if request["method"] == "credentials.fill" {
+                        assert_eq!(request["params"], serde_json::json!({"id":id,"command":{"action":"tabs"}}));
+                        serde_json::json!({"id":1,"ok":response})
+                    } else {
+                        assert_eq!(request["method"], "page.tabs");
+                        assert_eq!(request["params"], serde_json::json!({"id":id,"command":{"action":"list"}}));
+                        if id == "local-profile" {
+                            serde_json::json!({"id":1,"ok":response})
+                        } else {
+                            serde_json::json!({"id":1,"err":"Team tab management is not available","code":"page.localOnly"})
+                        }
+                    };
+                    let mut bytes = serde_json::to_vec(&reply).unwrap();
+                    bytes.push(b'\n');
+                    stream.get_mut().write_all(&bytes).await.unwrap();
+                }
+            });
+            let outcome = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                for origin in ["local", "team"] {
+                    let request = serde_json::json!({"id":format!("{origin}-profile"),"command":{"action":"tabs"}});
+                    let actual = fill_credential(app.state(), request, Some(origin.into())).await;
+                    assert_eq!(actual.unwrap(), expected, "Both origins use the credential-only read path");
+                }
+                for invalid in [
+                    serde_json::json!({"id":"profile-1","command":{"action":"tabs"},"tab_id":"tab-1"}),
+                    serde_json::json!({"id":"profile-1","command":{"action":"tabs","confirmed":true}}),
+                    serde_json::json!({"id":"profile-1","command":{"action":"tabs"},"team_credential":{}}),
+                    serde_json::json!({"id":" ","command":{"action":"tabs"}}),
+                    serde_json::json!({"id":1,"command":{"action":"tabs"}}),
+                    serde_json::json!({"command":{"action":"tabs"}}),
+                ] {
+                    let error = fill_credential(app.state(), invalid, Some("team".into())).await.unwrap_err();
+                    assert_eq!(error.code.as_deref(), Some("cred.fillArguments"));
+                }
+                assert_eq!(calls.load(Ordering::SeqCst), 2, "Invalid requests never reach the Agent");
+            }).await;
+            server.abort();
+            let stopped = server.await;
+            assert!(stopped.unwrap_err().is_cancelled(), "The fixture listener was live until teardown");
+            assert!(outcome.is_ok(), "Credential tab forwarding completes within its bound");
+        });
+    }
+
     fn ids() -> (String, String, String, String) {
         (
             uuid::Uuid::now_v7().to_string(),
@@ -3444,11 +3545,7 @@ pub async fn fill_credential(
         {
             return Err(ApiErr::coded("cred.fillArguments", "cred.fillArguments"));
         }
-        let id = request["id"].as_str().unwrap_or_default();
-        return Ok(crate::agent::call(
-            "page.tabs",
-            serde_json::json!({"id":id,"command":{"action":"list"}}),
-        ).await?);
+        return Ok(crate::agent::call("credentials.fill", request).await?);
     }
     if local_for(&state, origin.as_deref()) {
         if request.get("team_credential").is_some() {

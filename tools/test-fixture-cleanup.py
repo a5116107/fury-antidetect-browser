@@ -909,6 +909,16 @@ class GroupBuildTests(unittest.TestCase):
 
 
 class ExtensionSessionTests(unittest.TestCase):
+    def test_credential_tabs_mode_rejects_foreground_and_unscoped_runs_before_setup(self):
+        root = Path(__file__).resolve().parent.parent
+        for flags in ([], ['--gecko-team-only', '--gecko-headed']):
+            with self.subTest(flags=flags):
+                result = subprocess.run([sys.executable, '-B', str(root / 'tools/verify-profile-metadata-team.py'),
+                    '--server', 'unused-fixture-server', '--credential-tabs-only', *flags],
+                    cwd=root, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('--credential-tabs-only requires --gecko-team-only without foreground/native modes', result.stderr)
+
     def test_gecko_marker_requires_owned_profile_bounded_loopback_and_exact_port(self):
         endpoint = runpy.run_path(str(Path(__file__).with_name('verify-gecko-team.py')))['native_bidi_endpoint']
         with fixture_home('fury-gecko-marker-') as name:

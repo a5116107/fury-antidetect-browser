@@ -1,14 +1,14 @@
 # Project state
 <!-- resume:start -->
-Task: Global closure; API bridge audit verified; AG15 service done; native fill, EW23-26/AG17/install open.
+Task: AG15 credential tabs source fixture; global closure.
 Authorization: Continue; push origin/custom/main; protect Docker/WSL/data.
-Verified command: tsc --noEmit; cargo clippy -p fury-server --all-targets -- -D warnings; python -B tools/verify-profile-group-schema.py --server-tests; route/command/API static audit.
-Result: TypeScript/Clippy/PG79 pass; 84/84 server routes classified; 208/208 Tauri↔api commands; 238/238 API members used; no public frontend gap.
-Evidence: §38.25.6; migration/API, Agent/Tauri, recovery/RLS; route audit classifies UI, Agent, health and OIDC.
-Next: Run ready EW23-26/AG17 cleanup/integration checks; defer native/install until runtime idle is confirmed.
+Verified: BothOS Agent/Desktop tests+Clippy; Linux Agent/Server build; fixtures; focused bridge/authority/CDP test+Clippy.
+Result: Win774+88/2 ignored; Linux785+87/2; fixtures89 each (19/20 skips); tabs test1 pass.
+Evidence: PM§38.25.6; dist-win/ag15-credential-tabs-{windows,linux}-{checks,fixtures}.log; live-lease denial and CDP filtering fixture.
+Next: Commit/push verified source+records; actual dual-core run waits for PID release and Chromium source. Background only.
 Attempt: 3
-Wait: Runtime owner/idle unknown; Chromium158 core/src empty; Ubuntu/WSL blocked.
-Release: Operator confirms idle; host supplies core source or clears WSL.
+Wait: PID201660 holds target Agent; owner/FURY_HOME unknown. UI deferred; Chromium source mount and WSL blocked.
+Release: Operator/owner closes that process; host supplies source or clears WSL.
 
 Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),delete blocked before execution;releases;no retry.UnknownDec6 retained.
 <!-- resume:end -->
@@ -63,7 +63,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
 - AG13 Windows baseline/config/reset/native/157→158/rollback verified (§38.24.1);
   list/recovery pass (§38.24.3),Linux158/159 baseline+native UI/queue PASS;two-host open.
   AG15 local fill bothOS/cores verified (§38.25.2); team service/migration verified
-  (§38.25.6; 79 PG tests, strict Clippy); native team fill remains open. Gecko
+  (§38.25.6; 79 PG tests, strict Clippy); team tabs source fixture verified, actual dual-core fill remains open. Gecko
   media/Agent/config/native UI bothOS verified (§38.25.3–5); Chromium journey open.
 - EW23–26/AG17: integrated regressions/native matrix, dead-path/help/license cleanup,
   authorized package/install/rollback remain. Group/website/Cookie regressions
@@ -82,7 +82,7 @@ Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a29
 - PM14 operator supplies owned feed/certificate and actual signed target update;
   second physical machine/OS-bound data/agreed dataset/window for restore/RTO.
   WSLg lost focus. XOpenDisplay(:0) failed. Host restores X0 for rerun (PM §28).
-- Live team-service migration/deployment needs separate authorization;0023–29 were
+- Live team-service migration/deployment needs separate authorization;0023–30 were
   verified only in disposable PG, not silently applied to an external service.
 - Host blocked historical memory/Gecko/GTK roots in [DECISIONS.md](DECISIONS.md),
   plus dist-win/gecko-linux-{ui,build.sh,cache-prepare.py}:10files/9869847B;

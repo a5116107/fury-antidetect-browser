@@ -242,6 +242,39 @@ const v=await new Promise((resolve,reject)=>{const r=db.transaction('state').obj
                     port=front.server_address[1], username='fixture-user', password='fixture-secret'))
             first, second = agents
             permissions(full)
+            if getattr(args, 'credential_tabs_only', False):
+                for engine, version in (('CHROMIUM', '158.0.8127.89'), ('FIREFOX', core_version)):
+                    trial = create('Credential tabs ' + engine)
+                    trial['overrides'] = dict(core_version=version)
+                    trial['start_urls'] = ['http://check.invalid/browse/credential-tabs']
+                    api('PATCH', f'/v1/profiles/{trial["id"]}', token, {key: trial[key] for key in
+                        ('name', 'notes', 'tags', 'status', 'timezone', 'languages', 'proxy_id', 'overrides', 'start_urls')})
+                    launch(second, member['token'], trial)
+                    def listing():
+                        return second.call('credentials.fill', dict(id=trial['id'], command=dict(action='tabs')))
+                    def website_tabs():
+                        value = listing()
+                        return value if any(tab['url'] == trial['start_urls'][0] for tab in value['tabs']) else None
+                    tabs = WAIT(website_tabs, 'Actual team credential website tab', 20)
+                    assert tabs['engine'] == engine.lower() and uuid.UUID(tabs['run_id'])
+                    assert all(set(tab) == {'id', 'title', 'url'} for tab in tabs['tabs']), 'Only public target metadata leaves the credential path'
+                    second.call('page.tabs', dict(id=trial['id'], command=dict(action='list')), error=True, code='page.localOnly')
+                    permissions(['view'])
+                    second.call('credentials.fill', dict(id=trial['id'], command=dict(action='tabs')), error=True, code='ck.accessChanged')
+                    assert trial['id'] in second.call('status')['running'], 'Revoked metadata reads do not close the existing browser'
+                    permissions(full)
+                    restored = listing()
+                    assert restored['run_id'] == tabs['run_id'] and restored['tabs'] == tabs['tabs'], 'Regrant reads the same untouched run and pages'
+                    replacement = lease(token, trial, force=True)
+                    try:
+                        second.call('credentials.fill', dict(id=trial['id'], command=dict(action='tabs')), error=True, code='ck.accessChanged')
+                        stopped = second.call('profile.stop', dict(id=trial['id']), error=True)
+                        assert stopped.get('code') != 'ck.cleanupFailed', 'Lost upload authority is distinct from an unflushed browser close'
+                        assert trial['id'] not in second.call('status')['running'], 'The existing stop path closes the test run after lease loss'
+                    finally:
+                        release(token, trial, replacement)
+                    print(f'CREDENTIAL_TABS_TEAM_{engine}: PASS (actual headless core/Agent/server/PG; public website metadata; current revoke/regrant and lost-lease fences; generic team tab management still denied)', flush=True)
+                return
             held = lease(member['token'])
             canary = second.home / 'profiles' / identifier / 'retained-fixture'
             canary.parent.mkdir(parents=True)

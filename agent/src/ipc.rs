@@ -5123,6 +5123,161 @@ mod tests {
 
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
+    async fn credential_tab_reads_require_the_current_team_launch_lease() {
+        use std::io::Write as _;
+        use std::process::{Command, Stdio};
+        use std::sync::{Arc, atomic::{AtomicU16, AtomicUsize, Ordering}};
+        use futures_util::{SinkExt, StreamExt};
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        use tokio_tungstenite::tungstenite::Message;
+
+        let _guard = crate::ENV.lock().unwrap_or_else(|error| error.into_inner());
+        let home = crate::tmp::TempDir::new("credential-tabs-authority");
+        struct RestoreHome(Option<std::ffi::OsString>);
+        impl Drop for RestoreHome {
+            fn drop(&mut self) {
+                match &self.0 {
+                    Some(value) => std::env::set_var("FURY_HOME", value),
+                    None => std::env::remove_var("FURY_HOME"),
+                }
+            }
+        }
+        let _restore = RestoreHome(std::env::var_os("FURY_HOME"));
+        std::env::set_var("FURY_HOME", &*home);
+        let agent = Arc::new(Agent::new().await.unwrap());
+        let authority = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", authority.local_addr().unwrap());
+        let browser = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ws = format!("ws://{}/never-authorized", browser.local_addr().unwrap());
+        let status = Arc::new(AtomicU16::new(403));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let browser_calls = Arc::new(AtomicUsize::new(0));
+        let (reply_status, seen) = (status.clone(), calls.clone());
+        let browser_seen = browser_calls.clone();
+        let browser_server = tokio::spawn(async move {
+            let (stream, _) = browser.accept().await.unwrap();
+            browser_seen.fetch_add(1, Ordering::SeqCst);
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let Some(Ok(Message::Text(text))) = socket.next().await else {
+                panic!("credential metadata request did not reach the CDP fixture");
+            };
+            let request: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(request["method"], "Target.getTargets");
+            socket.send(Message::Text(serde_json::json!({
+                "id": request["id"],
+                "result": {"targetInfos": [
+                    {"targetId":"site-page","type":"page","title":"Login fixture","url":"https://example.invalid/login"},
+                    {"targetId":"worker","type":"service_worker","title":"Worker fixture","url":"https://example.invalid/sw.js"},
+                    {"targetId":"devtools","type":"page","title":"DevTools fixture","url":"devtools://devtools/bundled/inspector.html"}
+                ]}
+            }).to_string())).await.unwrap();
+        });
+        let server = tokio::spawn(async move {
+            loop {
+                let mut stream = BufReader::new(authority.accept().await.unwrap().0);
+                let mut line = String::new();
+                stream.read_line(&mut line).await.unwrap();
+                assert_eq!(line.trim(), "POST /v1/profiles/aaaaaaaa-0000-0000-0000-000000000001/data-access HTTP/1.1");
+                let mut length = 0;
+                loop {
+                    line.clear();
+                    stream.read_line(&mut line).await.unwrap();
+                    if line == "\r\n" { break; }
+                    if let Some((key, value)) = line.split_once(':') {
+                        if key.eq_ignore_ascii_case("content-length") { length = value.trim().parse().unwrap(); }
+                    }
+                }
+                let mut body = vec![0; length];
+                stream.read_exact(&mut body).await.unwrap();
+                assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+                    serde_json::json!({"action":"launch","lock_token":"fixture-lease"}));
+                seen.fetch_add(1, Ordering::SeqCst);
+                let status = reply_status.load(Ordering::SeqCst);
+                let body = if status == 200 {
+                    serde_json::json!({
+                        "profile_id":"aaaaaaaa-0000-0000-0000-000000000001",
+                        "action":"launch",
+                        "launch_restrictions":fury_shared::rbac::LaunchRestrictions::for_perms(
+                            fury_shared::rbac::PermSet::operator()
+                        )
+                    }).to_string()
+                } else { "{}".into() };
+                let reply = format!("HTTP/1.1 {status} Fixture\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                stream.get_mut().write_all(reply.as_bytes()).await.unwrap();
+            }
+        });
+        #[cfg(windows)]
+        let mut command = {
+            use std::os::windows::process::CommandExt;
+            let mut command = Command::new("cmd.exe");
+            command.args(["/D", "/Q", "/C", "set /p fixture_exit="]).creation_flags(0x08000000);
+            command
+        };
+        #[cfg(unix)]
+        let mut command = {
+            let mut command = Command::new("sh");
+            command.args(["-c", "read fixture_exit"]);
+            command
+        };
+        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let mut release = child.stdin.take().unwrap();
+        agent.running.lock().await.insert("aaaaaaaa-0000-0000-0000-000000000001".into(), Running {
+            _cookie_bridge: None, run_id: uuid::Uuid::now_v7().to_string(), headless: true,
+            gecko: false, child, _core_lease: None, proxy_lease_id: None,
+            server: Some((crate::sync::Server { url, token: "fixture-session".into() }, 0)),
+            profile_key: None, key_generation: None, lock_token: Some("fixture-lease".into()),
+            heartbeat: None, ws_endpoint: Some(ws), gecko_quit_port: None, health: None,
+            task_run: None, tabs: Default::default(), background: true, relay: tokio::spawn(async {}),
+        });
+        let verification_browser_calls = browser_calls.clone();
+        let checking = agent.clone();
+        let verification = tokio::spawn(async move {
+            for denied in [403, 409] {
+                status.store(denied, Ordering::SeqCst);
+                let error = tokio::time::timeout(std::time::Duration::from_secs(2), checking.page_request(
+                    "credentials.fill", serde_json::json!({"id":"aaaaaaaa-0000-0000-0000-000000000001","command":{"action":"tabs"}}),
+                )).await.expect("Team authority is checked before any browser connection").unwrap_err();
+                assert_eq!(error.downcast_ref::<Coded>().map(|error| error.code), Some("ck.accessChanged"));
+                assert_eq!(checking.running.lock().await.len(), 1, "Rejected metadata reads leave the existing run open");
+            }
+            let error = checking.page_request("page.tabs", serde_json::json!({"id":"aaaaaaaa-0000-0000-0000-000000000001","command":{"action":"list"}})).await.unwrap_err();
+            assert_eq!(error.to_string(), "page.localOnly", "The general tab-management boundary stays local-only");
+            assert_eq!(verification_browser_calls.load(Ordering::SeqCst), 0, "Denied reads never connect to CDP");
+            status.store(200, Ordering::SeqCst);
+            let tabs = tokio::time::timeout(std::time::Duration::from_secs(2), checking.page_request(
+                "credentials.fill", serde_json::json!({"id":"aaaaaaaa-0000-0000-0000-000000000001","command":{"action":"tabs"}}),
+            )).await.expect("An authorized metadata read reaches its local CDP fixture").unwrap();
+            assert_eq!(tabs["engine"], "chromium");
+            assert!(uuid::Uuid::parse_str(tabs["run_id"].as_str().unwrap()).is_ok());
+            assert_eq!(tabs["tabs"], serde_json::json!([{
+                "id":"site-page","title":"Login fixture","url":"https://example.invalid/login"
+            }]), "Worker and DevTools targets are not exposed as website tabs");
+            assert_eq!(verification_browser_calls.load(Ordering::SeqCst), 1);
+            assert_eq!(calls.load(Ordering::SeqCst), 3, "Every credential-only read checks its current lease once");
+        }).await;
+        let _ = release.write_all(b"done\n");
+        drop(release);
+        let mut running = agent.running.lock().await.remove("aaaaaaaa-0000-0000-0000-000000000001").unwrap();
+        running.child.wait().unwrap();
+        running.relay.abort();
+        drop(running);
+        server.abort();
+        let stopped = server.await;
+        if verification.is_err() {
+            browser_server.abort();
+        }
+        let browser_result = browser_server.await;
+        agent.store.close_for_tests().await;
+        drop(agent);
+        home.close().await;
+        assert!(stopped.unwrap_err().is_cancelled());
+        verification.unwrap();
+        browser_result.unwrap();
+        assert_eq!(browser_calls.load(Ordering::SeqCst), 1, "Only the authorized metadata read connects to the browser");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
     async fn damaged_recovery_stops_pulls_and_state_copies_before_mutation() {
         use serde_json::json;
         let _env = crate::ENV.lock().unwrap_or_else(|error| error.into_inner());
