@@ -1,15 +1,14 @@
 # Project state
 <!-- resume:start -->
-Task: Global maturity closure; AG15 service verified; native fill, EW23-26/AG17 remain.
-Authorization: Continue; commit/push origin/custom/main; preserve Docker/WSL and user data.
-Verified command: python -B tools/verify-profile-group-schema.py --server-tests; cargo clippy -p fury-server --all-targets -- -D warnings; Agent/Desktop suites and strict Clippy.
-Verified result: PG 79/0/0; Agent 773 passed/2 ignored; Desktop 87/0/0; Clippy passes. Native team journey untested.
-Verification source: §38.25.6; migration/API, Agent/Tauri, recovery and RLS fixture.
-Next action: Resume AG15 native team journey plus EW23-26/AG17 ready acceptance; keep WSL/core blocker scoped.
+Task: Global closure; API bridge audit verified; AG15 service done; native fill, EW23-26/AG17/install open.
+Authorization: Continue; push origin/custom/main; protect Docker/WSL/data.
+Verified command: tsc --noEmit; cargo clippy -p fury-server --all-targets -- -D warnings; python -B tools/verify-profile-group-schema.py --server-tests; route/command/API static audit.
+Result: TypeScript/Clippy/PG79 pass; 84/84 server routes classified; 208/208 Tauri↔api commands; 238/238 API members used; no public frontend gap.
+Evidence: §38.25.6; migration/API, Agent/Tauri, recovery/RLS; route audit classifies UI, Agent, health and OIDC.
+Next: Run ready EW23-26/AG17 cleanup/integration checks; defer native/install until runtime idle is confirmed.
 Attempt: 3
-Blocker: Chromium158 core/src is an empty mountpoint; Ubuntu stopped while Docker runs.
-Blocker owner: Host/operator mounts source or clears WSL blocker.
-Release condition: core/src has BUILD.gn and chrome/VERSION, or WSL blocker clears.
+Wait: Runtime owner/idle unknown; Chromium158 core/src empty; Ubuntu/WSL blocked.
+Release: Operator confirms idle; host supplies core source or clears WSL.
 
 Protected: DECISIONS paths,team/memory/Gecko roots;%TEMP%/fury-health-work-01a291b8-b3d6-7943-8503-9fd2a8865c53(3files/539536B),delete blocked before execution;releases;no retry.UnknownDec6 retained.
 <!-- resume:end -->
