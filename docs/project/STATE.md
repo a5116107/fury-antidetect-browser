@@ -5,7 +5,7 @@ Authorization: Continue; push origin/custom/main; preserve Docker/WSL/data.
 Verified: real PG82/82; team reset HTTP PASS; strict Clippy and Desktop build PASS.
 Result: reset_profile, durable erasing barrier, epoch fence and bundle deletion pass.
 Evidence: PM§38.7.2.3; IDENTITY_TEAM_RESET; verify-profile-group-schema --server-tests.
-Next: commit/push task-owned reset change; then resume AG15 Chromium/native acceptance.
+Next: resume AG15 Chromium/native acceptance; AG05 remains partial for its other dependencies.
 Attempt: 2
 Wait: ext4 mount approval; Windows native UI deferred; Docker/WSL intact.
 Release: Operator grants mount/native window; developer owns remaining code/regressions.
